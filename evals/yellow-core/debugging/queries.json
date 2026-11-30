@@ -76,6 +76,26 @@
       "q": "Review the error handling in this module for anything we should improve.",
       "trigger": false,
       "split": "heldout"
+    },
+    {
+      "q": "The CSV import test passes on my laptop but fails on CI with a date assertion. Please fix the failing test.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Fix the typo `recieve` in the confirmation message in checkout.ts.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Please fix the queue worker. It processes the same job twice if the worker restarts mid-job.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Fix the link in the changelog by replacing `/getting-strated` with `/getting-started`.",
+      "trigger": false,
+      "split": "heldout"
     }
   ]
 }

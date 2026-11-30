@@ -3,9 +3,18 @@
  * sets, the case files the runner stages for `claude plugin eval`, and the
  * scoring of its JSON output. No model call.
  */
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'fs';
+import { spawnSync, type SpawnSyncReturns } from 'child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'fs';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { delimiter, join } from 'path';
 
 import { afterAll, describe, it, expect } from 'vitest';
 
@@ -85,6 +94,169 @@ describe('componentInfo', () => {
     expect(errors).not.toMatch(/user-invocable/);
     expect(errors).not.toMatch(/cannot trigger/);
   });
+});
+
+describe('checkSet failure paths', () => {
+  it('reports duplicate prompts, missing coverage, and a source plugin mismatch', () => {
+    const errors = trigger.checkSet(ROOT, {
+      id: 'yellow-review:example',
+      plugin: 'yellow-review',
+      data: {
+        source: 'plugins/yellow-core/skills/debugging/SKILL.md',
+        queries: [
+          { q: 'Same prompt', trigger: true, split: 'train' },
+          { q: ' same PROMPT ', trigger: true, split: 'train' },
+        ],
+      },
+    });
+    expect(errors).toEqual([
+      'yellow-review:example: source plugin yellow-core != directory yellow-review',
+      'yellow-review:example query 2: duplicate query',
+      'yellow-review:example: 2 should-trigger queries (minimum 8)',
+      'yellow-review:example: should-trigger queries need both train and heldout entries',
+      'yellow-review:example: 0 should-not-trigger queries (minimum 8)',
+      'yellow-review:example: should-not-trigger queries need both train and heldout entries',
+    ]);
+  });
+
+  it('rejects a typed-only entry point', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'trigger-typed-only-'));
+    try {
+      const source = 'plugins/example/skills/manual/SKILL.md';
+      mkdirSync(join(dir, 'plugins/example/skills/manual'), {
+        recursive: true,
+      });
+      writeFileSync(
+        join(dir, source),
+        '---\nname: manual\ndisable-model-invocation: true\n---\n'
+      );
+      expect(
+        trigger.checkSet(dir, {
+          id: 'example:manual',
+          plugin: 'example',
+          data: { source, queries: [] },
+        })
+      ).toContain(
+        'example:manual: target sets disable-model-invocation; it cannot trigger'
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('trigger eval CLI', () => {
+  const script = join(ROOT, 'scripts/eval/trigger/run-trigger-eval.js');
+  const set = 'yellow-review:review-pr';
+  const caseId = 'yellow-review--review-pr--p06';
+
+  function withCli(
+    fake: string,
+    args: string[],
+    assertResult: (result: SpawnSyncReturns<string>, dir: string) => void
+  ) {
+    const dir = mkdtempSync(join(tmpdir(), 'trigger-cli-test-'));
+    try {
+      const out = join(dir, 'out');
+      mkdirSync(out);
+      for (const name of ['aggregate.json', 'summary.json']) {
+        writeFileSync(join(out, name), '{"old":true}');
+      }
+      writeFileSync(join(dir, 'claude'), `#!/usr/bin/env node\n${fake}\n`, {
+        mode: 0o755,
+      });
+      const result = spawnSync(
+        process.execPath,
+        [script, '--out', out, ...args],
+        {
+          env: {
+            ...process.env,
+            PATH: [dir, process.env.PATH].join(delimiter),
+            TMPDIR: dir,
+          },
+          encoding: 'utf8',
+        }
+      );
+      assertResult(result, dir);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('rejects an unmatched selector alongside a valid selector', () => {
+    withCli('', ['--check', set, 'yellow-core:debbugging'], (result) => {
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain('yellow-core:debbugging');
+    });
+  });
+
+  it('requires an explicit cap when the default estimate exceeds the spending limit', () => {
+    withCli('throw new Error("claude should not run");', [], (result) => {
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain('pass --max-cost-usd');
+      expect(result.stderr).not.toContain('claude should not run');
+    });
+  });
+
+  it.each(['{"cases":', '{"cases":{}}'])(
+    'rejects a malformed aggregate %s and cleans the stage',
+    (payload) => {
+      withCli(
+        `require('fs').writeFileSync(process.argv[process.argv.indexOf('--json') + 1], ${JSON.stringify(payload)});`,
+        [set],
+        (result, dir) => {
+          expect(result.status).toBe(2);
+          expect(result.stderr).toContain('invalid aggregate.json');
+          expect(existsSync(join(dir, 'out', 'summary.json'))).toBe(false);
+          expect(
+            readdirSync(dir).filter((name) => name.startsWith('trigger-eval-'))
+          ).toEqual([]);
+        }
+      );
+    }
+  );
+
+  it('removes both stale JSON outputs before a child that produces no results', () => {
+    withCli('process.exitCode = 2;', [set], (result, dir) => {
+      expect(result.status).toBe(2);
+      expect(readdirSync(join(dir, 'out'))).toEqual([]);
+    });
+  });
+
+  it('validates with a zero ceiling and leaves no summary', () => {
+    withCli(
+      `const args = process.argv;
+       if (args[args.indexOf('--max-cost-usd') + 1] !== '0') process.exit(3);
+       require('fs').writeFileSync(args[args.indexOf('--json') + 1], '{"partialReason":"cost_ceiling"}');
+       process.exitCode = 2;`,
+      ['--validate', set],
+      (result, dir) => {
+        expect(result.status).toBe(0);
+        expect(result.stdout).toContain('claude plugin eval loaded all');
+        expect(existsSync(join(dir, 'out', 'summary.json'))).toBe(false);
+      }
+    );
+  });
+
+  it.each([
+    { passed: true, partial: false, childExit: 0, expected: 0 },
+    { passed: false, partial: false, childExit: 0, expected: 1 },
+    { passed: true, partial: true, childExit: 2, expected: 2 },
+    { passed: true, partial: false, childExit: 2, expected: 2 },
+  ])(
+    'reports exit $expected for $passed / $partial / $childExit',
+    ({ passed, partial, childExit, expected }) => {
+      const aggregate = {
+        partial,
+        cases: [{ name: caseId, arms: { with: [{ graders: [{ passed }] }] } }],
+      };
+      withCli(
+        `require('fs').writeFileSync(process.argv[process.argv.indexOf('--json') + 1], ${JSON.stringify(JSON.stringify(aggregate))}); process.exitCode = ${childExit};`,
+        [set, '--case', caseId, '--runs', '1'],
+        (result) => expect(result.status).toBe(expected)
+      );
+    }
+  );
 });
 
 describe('stage', () => {

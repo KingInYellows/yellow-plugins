@@ -174,6 +174,10 @@ step inside a workflow that does not own the checkout.
 Defined in `plugins/yellow-review/commands/review/review-pr.md` Step 1 and
 `plugins/yellow-review/references/review-pr/report-only.md`.
 
+When Claude selects `/review:pr` from a natural-language review request, it
+enables report-only mode unless the user explicitly asks it to apply fixes.
+Explicit command and workflow calls follow their flags.
+
 ### Callers
 
 | Caller                                       | Passes `--report-only` | Why                                                                                        |

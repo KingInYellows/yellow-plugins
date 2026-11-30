@@ -27,7 +27,7 @@
       "split": "train"
     },
     {
-      "q": "Look over pull request #2290 for bugs, security problems and test gaps.",
+      "q": "I'm the second pair of eyes on PR #2290. Could you read the patch and send me your findings before I sign off? Please leave the branch as it is.",
       "trigger": true,
       "split": "heldout"
     },

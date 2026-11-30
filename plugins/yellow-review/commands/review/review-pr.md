@@ -45,8 +45,8 @@ Split `$ARGUMENTS` on whitespace into tokens.
    non-interactive mode ON and remove it from the token list. If any token is
    exactly `--report-only`, set report-only mode ON and remove it. Any other
    token beginning with `--` is an error — report
-   `[review:pr] Error: unknown flag <token>.` and stop. Both modes are OFF by
-   default and may be combined.
+   `[review:pr] Error: unknown flag <token>.` and stop. Both modes start OFF
+   and may be combined.
 2. **PR target token**: from the remaining tokens:
    - **If more than one token remains**: report
      `[review:pr] Error: too many arguments — expected at most one PR target.`
@@ -74,6 +74,11 @@ the compound-staging drain instead of spawning the gated knowledge-compounder,
 so the command runs unattended. It is set automatically when `/review:sweep`
 invokes this command; an interactive user can also pass `--non-interactive`
 explicitly. When the flag is absent, every gate behaves exactly as before.
+
+**Natural-language review requests.** When you select this command to review a
+PR from a natural-language request, enable report-only mode unless the user
+explicitly asks you to apply fixes. Turn it on before Step 2. An explicit
+`/review:pr` invocation or workflow call follows its flags.
 
 **Report-only mode** produces the same findings and changes nothing: no
 checkout or branch switch, no edits, no commit or push, no knowledge

@@ -39,6 +39,15 @@ temporary root with copies of the plugins a set needs and one generated
   unrelated chat. Write each prompt so it stands alone: the run starts in an
   empty directory with no repository.
 
+The `debugging` set expects direct fix requests for unexplained failures to
+trigger the skill. It treats known typos and other fully specified mechanical
+edits as near misses (CLAUDE-397).
+
+For the CLAUDE-397 description change, compare two full runs of the same
+expanded set with three attempts per query. Both new positive queries must
+trigger, and every query classified correctly in the first run must remain
+correctly classified.
+
 ## Running
 
 ```bash
@@ -51,10 +60,13 @@ A paid run calls `claude plugin eval` with `--ablation none` (a no-plugin arm
 cannot fire the target), the `tool_used` grader on the `Skill` tool only,
 `max_turns: 2`, Sonnet 5.5, 3 runs per query, 4 runs at once, and
 `COMPOUND_DRAIN_IN_PROGRESS=1`. The CLI already runs each case under a temporary
-home. `--max-cost-usd` defaults to 20. The CLI checks it before starting each
-run, so runs already in flight finish: expect up to concurrency x 0.22 USD
-(about 0.90 USD at `-j 4`) over the ceiling. A run that hits the ceiling is
-partial and exits 2.
+home. If `--max-cost-usd` is omitted, the runner budgets 0.22 USD per selected
+query run, rounded up to a whole dollar. A default estimate over 20 USD stops
+before Claude runs. Get approval for runs above about 20 USD and pass the
+approved cap explicitly. The CLI checks the cap before starting each run, so
+runs already in flight finish: expect up to concurrency x 0.22 USD (about 0.90
+USD at `-j 4`) over the ceiling. A run that hits the ceiling is partial and
+exits 2.
 
 A query triggers when the target fires in at least half its runs. The report
 gives recall (should-trigger queries that trigger), specificity (near misses
@@ -71,8 +83,9 @@ Use `--case '<plugin>--<component>--p*'` (or `--n*`) to rerun one side.
 Measured 2026-11-19 on Claude Code 2.1.328: about 0.09 USD API-equivalent per
 run (not a bill) for a quiet run, 0.15 to 0.22 when the target fires and loads
 its body. Every run pays its own cache write. One set at 3 runs is about 5 to 6
-USD; all four seed sets about 22 USD, above the default ceiling, so a full
-refresh needs `--max-cost-usd 25`. Rerun only the set whose description changed.
+USD; all four seed sets were estimated at about 22 USD, so a full refresh needs
+an approved explicit cap, such as `--max-cost-usd 25`. Rerun only the affected
+sets.
 
 ## What fires instead
 
@@ -103,28 +116,39 @@ map is keyed by set id. Refresh it only from a run without `--case` whose
 `summary.json` has `partial: false`, `failedRuns: 0` and an empty
 `unscoredCases`. After a run of one set, replace only that key in
 `baseline.json` with the same key from the run's `summary.json`. Copy a whole
-`summary.json` over the baseline only after a run of every set.
+`summary.json` over the baseline only after a run of every set. Before starting
+an eval in a reused `--out` directory, the runner removes both the old aggregate
+and the old summary. Use separate output directories for concurrent runs.
 
-2026-11-19, Claude Code 2.1.328, Sonnet 5.5, 3 runs, 19.99 USD API-equivalent
-(not a bill), 304 s, no failed runs:
+The top-level fields come from the full run on 2026-11-19 (Claude Code 2.1.328,
+Sonnet 5.5, 3 runs per query, 19.99 USD API-equivalent, 304 s, no failed runs).
+The table shows the current baseline for each set.
 
 | Set                        | Recall | Specificity | Held-out acc. | Mean rate (should fire) |
 | -------------------------- | -----: | ----------: | ------------: | ----------------------: |
-| `yellow-core:debugging`    |   1.00 |        1.00 |          1.00 |                    0.96 |
+| `yellow-core:debugging`    |   0.80 |        1.00 |          0.88 |                    0.83 |
 | `yellow-core:flow-plan`    |   0.75 |        1.00 |          0.83 |                    0.75 |
 | `yellow-review:resolve-pr` |   1.00 |        1.00 |          1.00 |                    1.00 |
-| `yellow-review:review-pr`  |   1.00 |        1.00 |          1.00 |                    1.00 |
+| `yellow-review:review-pr`  |   0.88 |        1.00 |          0.83 |                    0.88 |
 
-No near miss fired its target. The 2026-11-19 gap was recall: `debugging` (0.13)
-and `/flow:plan` (0.25) rarely fired from a natural prompt. The R2.4
-(CLAUDE-326) rewrite put the trigger condition first and named the neighbours
-each one is not for. Those two keys come from a rerun of just those sets on
-2026-11-25 (Claude Code 2.1.332, Sonnet 5.5, 3 runs, 7.45 USD API-equivalent,
-not a bill, no failed runs); the two `yellow-review` keys come from a rerun of
-just those sets on 2026-11-27 after the second R2.4 slice rewrote most
-yellow-core and yellow-review descriptions (Claude Code 2.1.332, Sonnet 5.5, 3
-runs, 14.05 USD API-equivalent, not a bill, 151 s, no failed runs): `review-pr`
-recall 0.50 to 1.00, and `resolve-pr` held at 1.00 with a shorter description.
-The new `review-pr` description paraphrases held-out query p06 (bugs, security,
-test gaps), so its held-out score is not independent; replace p06 before the
-next rerun (CLAUDE-406). The top-level fields are still the 2026-11-19 full run.
+No near miss fired its target in the listed results. The later runs used Claude
+Code 2.1.332, Sonnet 5.5 and 3 runs per query.
+
+- **2026-11-25.** The first CLAUDE-326 slice raised recall for `debugging` from
+  0.13 to 1.00 and `/flow:plan` from 0.25 to 0.75. The two sets cost 7.45 USD
+  API-equivalent with no failed runs.
+- **2026-11-27.** The second CLAUDE-326 slice raised `review-pr` recall from
+  0.50 to 1.00. `resolve-pr` held at 1.00 with a shorter description. The two
+  sets cost 14.05 USD API-equivalent, took 151 s, and had no failed runs. The
+  `review-pr` score included p06, which paraphrased the description.
+- **2026-11-30.** CLAUDE-406 replaced p06 and reran the full `review-pr` set for
+  6.91 USD API-equivalent in 109 s with no failed runs. The new p06 fired 0/3,
+  the other positive queries fired 3/3, and no near miss fired. Because p06
+  changed, the two held-out scores measure different query sets.
+- **2026-11-30.** CLAUDE-397 expanded `debugging` to 20 queries. The existing
+  description caught all eight original positives, but p17 fired 1/3 and p19
+  fired 0/3. All ten near misses stayed quiet. This run is the baseline (4.09
+  USD API-equivalent, 104 s, no failed runs). A broader description rewrite
+  lowered recall to 0.40. A smaller clause kept recall at 0.80 but both new
+  positives fired 0/3. Both candidates failed the acceptance check, so the skill
+  retains the original description.
