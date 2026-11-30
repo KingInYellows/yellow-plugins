@@ -117,8 +117,8 @@ map is keyed by set id. Refresh it only from a run without `--case` whose
 `unscoredCases`. After a run of one set, replace only that key in
 `baseline.json` with the same key from the run's `summary.json`. Copy a whole
 `summary.json` over the baseline only after a run of every set. Before starting
-an eval in a reused `--out` directory, the runner removes both the old aggregate
-and the old summary. Use separate output directories for concurrent runs.
+an eval in a reused `--out` directory, the runner removes the old aggregate,
+summary, and HTML report. Use separate output directories for concurrent runs.
 
 The top-level fields come from the full run on 2026-11-19 (Claude Code 2.1.328,
 Sonnet 5.5, 3 runs per query, 19.99 USD API-equivalent, 304 s, no failed runs).

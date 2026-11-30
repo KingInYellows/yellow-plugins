@@ -159,7 +159,7 @@ describe.skipIf(process.platform === 'win32')('trigger eval CLI', () => {
     try {
       const out = join(dir, 'out');
       mkdirSync(out);
-      for (const name of ['aggregate.json', 'summary.json']) {
+      for (const name of ['aggregate.json', 'summary.json', 'report.html']) {
         writeFileSync(join(out, name), '{"old":true}');
       }
       writeFileSync(join(dir, 'claude'), `#!/usr/bin/env node\n${fake}\n`, {
@@ -216,7 +216,7 @@ describe.skipIf(process.platform === 'win32')('trigger eval CLI', () => {
     }
   );
 
-  it('removes both stale JSON outputs before a child that produces no results', () => {
+  it('removes stale eval outputs before a child that produces no results', () => {
     withCli('process.exitCode = 2;', [set], (result, dir) => {
       expect(result.status).toBe(2);
       expect(readdirSync(join(dir, 'out'))).toEqual([]);

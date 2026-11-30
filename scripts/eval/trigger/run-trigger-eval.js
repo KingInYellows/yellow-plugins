@@ -532,31 +532,34 @@ function main(argv) {
   }
 }
 
-function runEval(sets, opts, stageDir, outDir) {
+function prepareOutput(outDir) {
   fs.mkdirSync(outDir, { recursive: true });
-  const jsonPath = path.join(outDir, 'aggregate.json');
-  const summaryPath = path.join(outDir, 'summary.json');
+  const files = {
+    aggregate: path.join(outDir, 'aggregate.json'),
+    summary: path.join(outDir, 'summary.json'),
+    report: path.join(outDir, 'report.html'),
+  };
   // A reused --out dir must describe this attempt, even when it fails early.
-  fs.rmSync(jsonPath, { force: true });
-  fs.rmSync(summaryPath, { force: true });
+  for (const file of Object.values(files)) fs.rmSync(file, { force: true });
+  return files;
+}
 
-  const cases = stage(REPO_ROOT, sets, stageDir, opts);
-  const selected = cases.filter((c) => caseMatches(opts.caseGlob, c.name));
-  if (!selected.length) throw new Error('no query selected; check --case');
+function evalCostCeiling(opts, caseCount) {
+  if (opts.validate) return 0;
+  if (opts.maxCostUsd !== null) return opts.maxCostUsd;
   const estimatedCap = Math.ceil(
-    selected.length * opts.runs * ESTIMATED_COST_PER_RUN_USD
+    caseCount * opts.runs * ESTIMATED_COST_PER_RUN_USD
   );
-  if (
-    !opts.validate &&
-    opts.maxCostUsd === null &&
-    estimatedCap > IMPLICIT_CAP_LIMIT_USD
-  ) {
+  if (estimatedCap > IMPLICIT_CAP_LIMIT_USD) {
     throw new Error(
       `estimated cap is ${estimatedCap} USD API-equivalent; ` +
         `pass --max-cost-usd explicitly after approval for runs above ${IMPLICIT_CAP_LIMIT_USD} USD`
     );
   }
-  const maxCostUsd = opts.validate ? 0 : (opts.maxCostUsd ?? estimatedCap);
+  return estimatedCap;
+}
+
+function invokeClaudeEval(opts, stageDir, files, maxCostUsd) {
   const args = [
     'plugin',
     'eval',
@@ -577,18 +580,12 @@ function runEval(sets, opts, stageDir, outDir) {
     '--threshold',
     '0',
     '--json',
-    jsonPath,
+    files.aggregate,
     '--report',
-    path.join(outDir, 'report.html'),
+    files.report,
   ];
   if (opts.caseGlob) args.push('--case', opts.caseGlob);
-  console.log(
-    opts.validate
-      ? `Validating ${selected.length} cases (zero cost ceiling, no model call)`
-      : `Running ${selected.length} cases x ${opts.runs} runs on ${opts.model}, ` +
-          `cap ${maxCostUsd} USD API-equivalent (not a bill)`
-  );
-  const res = spawnSync('claude', args, {
+  return spawnSync('claude', args, {
     cwd: stageDir,
     env: { ...process.env, COMPOUND_DRAIN_IN_PROGRESS: '1' },
     encoding: 'utf8',
@@ -597,48 +594,50 @@ function runEval(sets, opts, stageDir, outDir) {
     timeout: RUN_TIMEOUT_MS,
     killSignal: 'SIGTERM',
   });
-  const cliOut = `${res.stdout || ''}${res.stderr || ''}`;
+}
+
+function readEvalAggregate(res, cliOut, aggregatePath) {
   if (res.error) {
     throw new Error(`claude plugin eval failed: ${res.error.message}`);
   }
   if (/Couldn't load|^✗/m.test(cliOut)) {
     console.error(cliOut);
-    return 2;
+    throw new Error('claude plugin eval failed to load the staged cases');
   }
-  let aggregate;
   try {
-    aggregate = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
+    return JSON.parse(fs.readFileSync(aggregatePath, 'utf8'));
   } catch (e) {
     if (cliOut) console.error(cliOut);
     throw new Error(`invalid aggregate.json: ${e.message}`);
   }
-  if (opts.validate) {
-    // A zero ceiling loads every case, launches no run and exits 2 with
-    // partialReason cost_ceiling. Anything else is a failed validation.
-    const reason = aggregate?.partialReason ?? null;
-    if (res.status !== 2 || reason !== 'cost_ceiling') {
-      console.error(cliOut);
-      throw new Error(
-        `validation did not complete (exit ${res.status}, ` +
-          `partialReason ${reason})`
-      );
-    }
-    console.log(`✓ claude plugin eval loaded all ${selected.length} cases`);
-    return 0;
+}
+
+function assertEvalLoaded(res, cliOut, aggregate) {
+  // A zero ceiling loads every case, launches no run and exits 2 with
+  // partialReason cost_ceiling. Anything else is a failed validation.
+  const reason = aggregate?.partialReason ?? null;
+  if (res.status !== 2 || reason !== 'cost_ceiling') {
+    console.error(cliOut);
+    throw new Error(
+      `validation did not complete (exit ${res.status}, partialReason ${reason})`
+    );
   }
+}
+
+function assertEvalScorable(res, cliOut, aggregate) {
   if (!Array.isArray(aggregate?.cases)) {
     throw new Error('invalid aggregate.json: expected a cases array');
   }
-  if (
-    res.status !== 0 &&
-    res.status !== 1 &&
-    !(res.status === 2 && aggregate.partial === true)
-  ) {
+  const acceptedExitCodes = aggregate.partial === true ? [0, 1, 2] : [0, 1];
+  if (!acceptedExitCodes.includes(res.status)) {
     if (cliOut) console.error(cliOut);
     throw new Error(`claude plugin eval exited ${res.status ?? res.signal}`);
   }
+}
+
+function summarizeEval(aggregate, selected, opts) {
   const scored = score(aggregate, selected);
-  const summary = {
+  return {
     claudeVersion: aggregate.claudeVersion,
     startedAt: aggregate.startedAt,
     model: opts.model,
@@ -652,7 +651,33 @@ function runEval(sets, opts, stageDir, outDir) {
     unscoredCases: scored.unscored,
     sets: scored.sets,
   };
-  fs.writeFileSync(summaryPath, JSON.stringify(summary, null, 2) + '\n');
+}
+
+function runEval(sets, opts, stageDir, outDir) {
+  const files = prepareOutput(outDir);
+  const cases = stage(REPO_ROOT, sets, stageDir, opts);
+  const selected = cases.filter((c) => caseMatches(opts.caseGlob, c.name));
+  if (!selected.length) throw new Error('no query selected; check --case');
+
+  const maxCostUsd = evalCostCeiling(opts, selected.length);
+  console.log(
+    opts.validate
+      ? `Validating ${selected.length} cases (zero cost ceiling, no model call)`
+      : `Running ${selected.length} cases x ${opts.runs} runs on ${opts.model}, ` +
+          `cap ${maxCostUsd} USD API-equivalent (not a bill)`
+  );
+  const res = invokeClaudeEval(opts, stageDir, files, maxCostUsd);
+  const cliOut = [res.stdout, res.stderr].join('');
+  const aggregate = readEvalAggregate(res, cliOut, files.aggregate);
+  if (opts.validate) {
+    assertEvalLoaded(res, cliOut, aggregate);
+    console.log(`✓ claude plugin eval loaded all ${selected.length} cases`);
+    return 0;
+  }
+
+  assertEvalScorable(res, cliOut, aggregate);
+  const summary = summarizeEval(aggregate, selected, opts);
+  fs.writeFileSync(files.summary, JSON.stringify(summary, null, 2) + '\n');
   console.log(report(summary));
   console.log(
     `\nCost ${Number(aggregate.costUsd || 0).toFixed(2)} USD API-equivalent (not a bill), ` +
