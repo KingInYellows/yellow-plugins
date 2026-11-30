@@ -75,7 +75,8 @@ jobs:
           candidates = (
               ("oauth_expired", r"(?:oauth|access|bearer) token (?:has )?expired|token_expired"),
               ("authentication_rejected", r"authentication_error|invalid (?:api key|bearer token|oauth token)|unauthorized|\b401\b"),
-              ("subscription_limit", r"you.ve hit your limit|usage limit|subscription limit|rate_limit_error|rate limit|\b429\b"),
+              ("subscription_usage_limit", r"you.ve hit your limit|usage limit|subscription limit|(?:weekly|session) limit"),
+              ("provider_rate_limit", r"rate_limit_error|rate limit|\b429\b"),
               ("billing_required", r"credit balance|payment required|billing_error|\b402\b"),
               ("model_access_denied", r"permission_error|not have access to (?:the |this )?model|\b403\b"),
               ("model_not_found", r"model_not_found|model.{0,40}not found|\b404\b"),
@@ -88,5 +89,21 @@ jobs:
           )
           print("probe_result=" + category)
           print("claude_exit=" + str(response.returncode))
+          if category in {"subscription_usage_limit", "provider_rate_limit"}:
+              if re.search(r"\bweekly (?:usage )?limit\b", details, re.I):
+                  print("limit_window=weekly")
+              elif re.search(r"\b(?:session|5.hour) (?:usage )?limit\b", details, re.I):
+                  print("limit_window=session")
+              reset = re.search(
+                  r"\bresets?\s+(?:at\s+)?"
+                  r"(?:(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|"
+                  r"Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+(\d{1,2})\s+(?:at\s+)?)?"
+                  r"(\d{1,2}(?::[0-5]\d)?\s*(?:am|pm))"
+                  r"(?:\s*\((UTC|[A-Za-z_]+/[A-Za-z0-9_+/-]+)\))?",
+                  details,
+                  re.I,
+              )
+              if reset:
+                  print("reset_hint=" + " ".join(part for part in reset.groups() if part))
           raise SystemExit(1)
           PYTHON_PROBE
