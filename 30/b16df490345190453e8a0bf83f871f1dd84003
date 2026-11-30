@@ -1,0 +1,31 @@
+tests/integration/trigger-eval.test.ts
+  s_a89e9cf039743b::t_7ec88a24f24fb6 162,219
+evals/README.md
+  s_8d8fca5fa15100::t_7e89b2f8da8022 120-121
+scripts/eval/trigger/run-trigger-eval.js
+  s_8d8fca5fa15100::t_8b37d3157fc382 535,537-541,543-545,547-549,551,553,559-562,583,585,588,597-599,605,608,613-623,625-627,631-632,636-638,640,654-680
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "30b16df490345190453e8a0bf83f871f1dd84003",
+  "prompts": {},
+  "sessions": {
+    "s_8d8fca5fa15100": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22da5-6bbf-79f1-b5b3-dc5ddb84aa76",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    },
+    "s_a89e9cf039743b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d9e-00bc-7e72-825d-492cde417c4b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
