@@ -1,0 +1,19 @@
+.github/workflows/upstream-pins-advisory.yml
+  s_a89e9cf039743b::t_769ce88dbd817f 78-79,92-107
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9fca1aba81d307246388be9188d09fac11d6f84c",
+  "prompts": {},
+  "sessions": {
+    "s_a89e9cf039743b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d9e-00bc-7e72-825d-492cde417c4b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
