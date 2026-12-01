@@ -335,6 +335,19 @@ function scoreQuery(meta, verdicts) {
   };
 }
 
+function indexCaseRuns(entries) {
+  const byName = new Map();
+  for (const entry of entries) {
+    if (byName.has(entry.name)) {
+      throw new Error(
+        `invalid aggregate.json: duplicate case name: ${entry.name}`
+      );
+    }
+    byName.set(entry.name, entry.arms?.with);
+  }
+  return byName;
+}
+
 function summarizeSet(queries) {
   const scored = queries.filter((query) => query.pass !== null);
   if (!scored.length) return null;
@@ -369,9 +382,7 @@ function summarizeSet(queries) {
  * incomplete records, and cases with no valid verdict as unscored.
  */
 function score(aggregate, cases, expectedRuns) {
-  const byName = new Map(
-    (aggregate.cases || []).map((entry) => [entry.name, entry.arms?.with])
-  );
+  const byName = indexCaseRuns(aggregate.cases || []);
   const queriesBySet = new Map();
   const unscored = [];
   let failedRuns = 0;

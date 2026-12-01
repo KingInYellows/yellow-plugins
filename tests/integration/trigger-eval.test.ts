@@ -236,6 +236,24 @@ describe.skipIf(process.platform === 'win32')('trigger eval CLI', () => {
     });
   });
 
+  it('rejects duplicate case records before emitting a summary', () => {
+    const aggregate = {
+      cases: [
+        { name: caseId, arms: { with: [{ error: 'failed' }] } },
+        { name: caseId, arms: { with: [{ graders: [{ passed: true }] }] } },
+      ],
+    };
+    withCli(
+      `require('fs').writeFileSync(process.argv[process.argv.indexOf('--json') + 1], ${JSON.stringify(JSON.stringify(aggregate))});`,
+      [set, '--case', caseId, '--runs', '1'],
+      (result, dir) => {
+        expect(result.status).toBe(2);
+        expect(result.stderr).toContain(`duplicate case name: ${caseId}`);
+        expect(existsSync(join(dir, 'out', 'summary.json'))).toBe(false);
+      }
+    );
+  });
+
   it('validates with a zero ceiling and leaves no summary', () => {
     withCli(
       `const args = process.argv;
