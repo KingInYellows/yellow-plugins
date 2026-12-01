@@ -1,0 +1,28 @@
+scripts/eval/review-intent/README.md
+  s_a89e9cf039743b::t_5b54a13ec6a2fc 43
+scripts/eval/review-intent/test_eval.py
+  s_a89e9cf039743b::t_5d2d946759d149 9,29-30,78-86,166-176,181-187
+  s_a89e9cf039743b::t_951b12f954e06b 177-180
+  s_a89e9cf039743b::t_7aa37538eadd9b 188
+scripts/eval/review-intent/eval.py
+  s_a89e9cf039743b::t_6bbc0bd0928ac3 337,340-344
+  s_a89e9cf039743b::t_951b12f954e06b 385-386
+  s_a89e9cf039743b::t_5b54a13ec6a2fc 139,156-166,205,209-216,219-221,232,237-238,338,372,374,384
+  s_a89e9cf039743b::t_70f9220cb2cee1 339
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3ac6ff9bac58b3d4c3a9e4e5f062b44adf43312e",
+  "prompts": {},
+  "sessions": {
+    "s_a89e9cf039743b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d9e-00bc-7e72-825d-492cde417c4b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
