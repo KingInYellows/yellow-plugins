@@ -19,7 +19,10 @@ import { delimiter, join } from 'path';
 import { afterAll, describe, it, expect } from 'vitest';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
+const debuggingGate = require('../../scripts/eval/trigger/compare-debugging.js');
+// eslint-disable-next-line @typescript-eslint/no-var-requires
 const trigger = require('../../scripts/eval/trigger/run-trigger-eval.js');
+const { compareDebugging } = debuggingGate;
 
 const ROOT = join(__dirname, '..', '..');
 
@@ -93,6 +96,68 @@ describe('componentInfo', () => {
     const errors = trigger.checkSet(ROOT, set).join('\n');
     expect(errors).not.toMatch(/user-invocable/);
     expect(errors).not.toMatch(/cannot trigger/);
+  });
+});
+
+describe('debugging description acceptance', () => {
+  const set = 'yellow-core:debugging';
+
+  function results() {
+    const baseline = JSON.parse(
+      readFileSync(join(ROOT, 'evals', 'baseline.json'), 'utf8')
+    );
+    baseline.unscoredCases = [];
+    const candidate = structuredClone(baseline);
+    for (const row of candidate.sets[set].queries) {
+      if (row.name.endsWith('--p17') || row.name.endsWith('--p19')) {
+        row.fired = 3;
+        row.rate = 1;
+        row.pass = true;
+      }
+    }
+    return { baseline, candidate };
+  }
+
+  it('requires both new positives to fire', () => {
+    const { baseline, candidate } = results();
+    expect(compareDebugging(baseline, candidate).accepted).toBe(true);
+    expect(compareDebugging(baseline, baseline)).toEqual({
+      accepted: false,
+      missedPositives: [
+        'yellow-core--debugging--p17',
+        'yellow-core--debugging--p19',
+      ],
+      regressions: [],
+    });
+  });
+
+  it('rejects a new false positive even when both target cases improve', () => {
+    const { baseline, candidate } = results();
+    const nearMiss = candidate.sets[set].queries.find(
+      (row: { trigger: boolean }) => !row.trigger
+    );
+    Object.assign(nearMiss, { fired: 3, rate: 1, pass: false });
+    expect(compareDebugging(baseline, candidate)).toEqual({
+      accepted: false,
+      missedPositives: [],
+      regressions: [nearMiss.name],
+    });
+  });
+
+  it('rejects slices, partial results, and changed inputs before grading', () => {
+    const { baseline, candidate } = results();
+    expect(() =>
+      compareDebugging(baseline, { ...candidate, partial: true })
+    ).toThrow('complete run');
+    expect(() =>
+      compareDebugging(baseline, { ...candidate, model: 'different' })
+    ).toThrow('matching model');
+    candidate.sets[set].queries[0].q = 'different prompt';
+    expect(() => compareDebugging(baseline, candidate)).toThrow(
+      'current corpus'
+    );
+    candidate.sets[set].queries.pop();
+    expect(() => compareDebugging(baseline, candidate)).toThrow('full');
   });
 });
 

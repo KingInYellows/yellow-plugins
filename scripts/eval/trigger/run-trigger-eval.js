@@ -733,6 +733,7 @@ module.exports = {
   pluginDeps,
   stage,
   score,
+  caseName,
   caseMatches,
   parseArgs,
 };

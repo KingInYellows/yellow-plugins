@@ -48,6 +48,17 @@ expanded set with three attempts per query. Both new positive queries must
 trigger, and every query classified correctly in the first run must remain
 correctly classified.
 
+Pass the two run directories' `summary.json` files to the offline comparator.
+Use the summaries from the runs themselves so the CLI version, model, turn
+limit, and completeness fields describe this set. The comparator exits 0 when
+the candidate meets the bar, 1 when it misses, and 2 when the inputs are
+incomplete or incomparable.
+
+```bash
+node scripts/eval/trigger/compare-debugging.js \
+  /tmp/debugging-base/summary.json /tmp/debugging-candidate/summary.json
+```
+
 ## Running
 
 ```bash
