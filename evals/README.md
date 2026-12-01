@@ -118,7 +118,10 @@ map is keyed by set id. Refresh it only from a run without `--case` whose
 `baseline.json` with the same key from the run's `summary.json`. Copy a whole
 `summary.json` over the baseline only after a run of every set. Before starting
 an eval in a reused `--out` directory, the runner removes the old aggregate,
-summary, and HTML report. Use separate output directories for concurrent runs.
+summary, and HTML report before checking selectors and query sets. The `--check`
+command leaves those files alone. A complete result requires exactly the
+requested number of run records for each selected query, with boolean grader
+verdicts. Use separate output directories for concurrent runs.
 
 The top-level fields come from the full run on 2026-11-19 (Claude Code 2.1.328,
 Sonnet 5.5, 3 runs per query, 19.99 USD API-equivalent, 304 s, no failed runs).
@@ -144,7 +147,9 @@ Code 2.1.332, Sonnet 5.5 and 3 runs per query.
 - **2026-11-30.** CLAUDE-406 replaced p06 and reran the full `review-pr` set for
   6.91 USD API-equivalent in 109 s with no failed runs. The new p06 fired 0/3,
   the other positive queries fired 3/3, and no near miss fired. Because p06
-  changed, the two held-out scores measure different query sets.
+  changed, the two held-out scores measure different query sets. This eval
+  measures command selection. Automatic report-only routing stays under
+  CLAUDE-406 pending an eval that observes the command's actions.
 - **2026-11-30.** CLAUDE-397 expanded `debugging` to 20 queries. The existing
   description caught all eight original positives, but p17 fired 1/3 and p19
   fired 0/3. All ten near misses stayed quiet. This run is the baseline (4.09

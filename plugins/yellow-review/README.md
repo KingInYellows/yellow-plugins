@@ -77,11 +77,6 @@ Linear.
 | `/review:triage`        | Re-verify a PR's review-findings ledger, then fix, dismiss, restore or skip each residual finding (`--non-interactive`, `--prune <PR#>`)                                                                                                                                                   |
 | `/review:merge-ready`   | Read-only merge gate: unresolved threads (outdated included), changes requested, CI, mergeability and pending P0-P2 ledger findings; ends with a `MergeReady:` line                                                                                                                        |
 
-When Claude selects `/review:pr` from a plain-language review request, it uses
-report-only mode unless you ask it to apply fixes. Use `--report-only` to get
-the same behavior when typing `/review:pr` directly. The findings still go in
-the local review ledger.
-
 ### Running unattended
 
 Every `/review:*` command declares `allowed-tools`, so when Claude invokes one

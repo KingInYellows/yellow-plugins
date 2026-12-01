@@ -184,9 +184,22 @@ describe.skipIf(process.platform === 'win32')('trigger eval CLI', () => {
   }
 
   it('rejects an unmatched selector alongside a valid selector', () => {
-    withCli('', ['--check', set, 'yellow-core:debbugging'], (result) => {
+    withCli('', ['--check', set, 'yellow-core:debbugging'], (result, dir) => {
       expect(result.status).toBe(2);
       expect(result.stderr).toContain('yellow-core:debbugging');
+      expect(readdirSync(join(dir, 'out')).sort()).toEqual([
+        'aggregate.json',
+        'report.html',
+        'summary.json',
+      ]);
+    });
+  });
+
+  it('clears old results even when a rerun rejects a selector', () => {
+    withCli('', [set, 'yellow-core:debbugging'], (result, dir) => {
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain('yellow-core:debbugging');
+      expect(readdirSync(join(dir, 'out'))).toEqual([]);
     });
   });
 
@@ -237,6 +250,31 @@ describe.skipIf(process.platform === 'win32')('trigger eval CLI', () => {
       }
     );
   });
+
+  it.each([
+    { runs: 3, graders: [{ passed: true }] },
+    { runs: 1, graders: [{}] },
+    { runs: 1, graders: [{ passed: 'true' }] },
+  ])(
+    'blocks a summary for runs=$runs and graders=$graders',
+    ({ runs, graders }) => {
+      const aggregate = {
+        partial: false,
+        cases: [{ name: caseId, arms: { with: [{ graders }] } }],
+      };
+      withCli(
+        `require('fs').writeFileSync(process.argv[process.argv.indexOf('--json') + 1], ${JSON.stringify(JSON.stringify(aggregate))});`,
+        [set, '--case', caseId, '--runs', String(runs)],
+        (result, dir) => {
+          expect(result.status).toBe(2);
+          const summary = JSON.parse(
+            readFileSync(join(dir, 'out', 'summary.json'), 'utf8')
+          );
+          expect(summary.unscoredCases).toEqual([caseId]);
+        }
+      );
+    }
+  );
 
   it.each([
     { passed: true, partial: false, childExit: 0, expected: 0 },

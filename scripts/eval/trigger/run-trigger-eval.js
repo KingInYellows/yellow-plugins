@@ -309,10 +309,10 @@ function stage(repoRoot, sets, stageDir, opts) {
 
 /**
  * Score `claude plugin eval --json` output against the staged cases the run
- * selected. A selected case the aggregate lacks, or one with no valid run, is
- * reported in `unscored` so the caller can fail closed.
+ * selected. A missing case, a case with the wrong number of run records when
+ * `expectedRuns` is supplied, or one with no valid run is reported in `unscored`.
  */
-function score(aggregate, cases) {
+function score(aggregate, cases, expectedRuns) {
   const byName = new Map((aggregate.cases || []).map((c) => [c.name, c]));
   const perQuery = [];
   const unscored = [];
@@ -320,16 +320,19 @@ function score(aggregate, cases) {
   for (const meta of cases) {
     const c = byName.get(meta.name);
     const runs = c && c.arms && Array.isArray(c.arms.with) ? c.arms.with : [];
-    if (!runs.length) {
+    if (
+      !runs.length ||
+      (expectedRuns !== undefined && runs.length !== expectedRuns)
+    ) {
       unscored.push(meta.name);
       continue;
     }
     let fired = 0;
     let valid = 0;
     for (const r of runs) {
-      const g = (r.graders || [])[0];
-      const benign = !r.error || /maximum number of turns/i.test(r.error);
-      if (!g || !benign) {
+      const g = r?.graders?.[0];
+      const benign = !r?.error || /maximum number of turns/i.test(r.error);
+      if (typeof g?.passed !== 'boolean' || !benign) {
         failedRuns += 1;
         continue;
       }
@@ -481,17 +484,21 @@ function summaryExitCode(summary) {
 }
 
 function main(argv) {
-  let opts;
   try {
-    opts = parseArgs(argv);
+    const opts = parseArgs(argv);
+    if (opts.help) {
+      console.log(fs.readFileSync(__filename, 'utf8').split('*/')[0]);
+      return 0;
+    }
+    const files = opts.out && !opts.check ? prepareOutput(opts.out) : null;
+    return runSelectedSets(opts, files);
   } catch (e) {
     console.error(`run-trigger-eval: ${e.message}`);
     return 2;
   }
-  if (opts.help) {
-    console.log(fs.readFileSync(__filename, 'utf8').split('*/')[0]);
-    return 0;
-  }
+}
+
+function runSelectedSets(opts, files) {
   const sets = loadSets(REPO_ROOT, opts.selectors);
   const unmatched = opts.selectors.filter(
     (selector) =>
@@ -515,10 +522,13 @@ function main(argv) {
   const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'trigger-eval-'));
   const outDir = opts.out || path.join(stageDir, 'results');
   try {
-    return runEval(sets, opts, stageDir, outDir);
-  } catch (e) {
-    console.error(`run-trigger-eval: ${e.message}`);
-    return 2;
+    return runEval(
+      sets,
+      opts,
+      stageDir,
+      outDir,
+      files ?? prepareOutput(outDir)
+    );
   } finally {
     // Keep the stage when it holds the only copy of a scored result.
     if (
@@ -636,7 +646,8 @@ function assertEvalScorable(res, cliOut, aggregate) {
 }
 
 function summarizeEval(aggregate, selected, opts) {
-  const scored = score(aggregate, selected);
+  const expectedRuns = aggregate.partial === true ? undefined : opts.runs;
+  const scored = score(aggregate, selected, expectedRuns);
   return {
     claudeVersion: aggregate.claudeVersion,
     startedAt: aggregate.startedAt,
@@ -653,8 +664,7 @@ function summarizeEval(aggregate, selected, opts) {
   };
 }
 
-function runEval(sets, opts, stageDir, outDir) {
-  const files = prepareOutput(outDir);
+function runEval(sets, opts, stageDir, outDir, files) {
   const cases = stage(REPO_ROOT, sets, stageDir, opts);
   const selected = cases.filter((c) => caseMatches(opts.caseGlob, c.name));
   if (!selected.length) throw new Error('no query selected; check --case');
@@ -686,7 +696,7 @@ function runEval(sets, opts, stageDir, outDir) {
   if (summary.unscoredCases.length) {
     console.error(
       `run-trigger-eval: ${summary.unscoredCases.length} selected case(s) ` +
-        `have no valid run: ${summary.unscoredCases.join(', ')}`
+        `have incomplete or invalid results: ${summary.unscoredCases.join(', ')}`
     );
   }
   return summaryExitCode(summary);

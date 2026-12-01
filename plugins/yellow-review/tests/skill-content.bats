@@ -56,14 +56,6 @@ YR_AGENTS="$BATS_TEST_DIRNAME/../agents/review"
 YC_AGENTS="$BATS_TEST_DIRNAME/../../yellow-core/agents/review"
 VOCAB="$BATS_TEST_DIRNAME/../lib/review-ledger-vocab.json"
 
-@test "review:pr routes natural-language review requests to report-only before checkout" {
-  step1=$(sed -n '/^### Step 1: Resolve PR/,/^### Step 2: Check Working Directory/p' "$REVIEW_PR")
-  [[ "$step1" == *'enable report-only mode unless the user'* ]]
-  [[ "$step1" == *'explicitly asks you to apply fixes. Turn it on before Step 2.'* ]]
-  [[ "$step1" == *'invocation or workflow call follows its flags.'* ]]
-  [[ "$step1" == *'`/review:pr <PR>` keeps applying fixes.'* ]]
-}
-
 producers() {
   local n
   for n in project-compliance correctness maintainability project-standards reliability adversarial plugin-contract cli-readiness agent-cli-readiness agent-native thermonuclear previous-comments; do
