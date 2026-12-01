@@ -307,83 +307,94 @@ function stage(repoRoot, sets, stageDir, opts) {
   return cases;
 }
 
+function hasExpectedRuns(runs, expectedRuns) {
+  return (
+    Array.isArray(runs) &&
+    runs.length > 0 &&
+    (expectedRuns === undefined || runs.length === expectedRuns)
+  );
+}
+
+function isValidRun(run) {
+  return (
+    typeof run?.graders?.[0]?.passed === 'boolean' &&
+    (!run.error || /maximum number of turns/i.test(run.error))
+  );
+}
+
+function scoreQuery(meta, verdicts) {
+  const runs = verdicts.length;
+  const fired = verdicts.filter((passed) => passed === meta.trigger).length;
+  const rate = runs ? fired / runs : null;
+  return {
+    ...meta,
+    runs,
+    fired,
+    rate,
+    pass: rate === null ? null : rate >= TRIGGER_THRESHOLD === meta.trigger,
+  };
+}
+
+function summarizeSet(queries) {
+  const scored = queries.filter((query) => query.pass !== null);
+  if (!scored.length) return null;
+  const pos = scored.filter((query) => query.trigger);
+  const neg = scored.filter((query) => !query.trigger);
+  const tp = pos.filter((query) => query.pass).length;
+  const fp = neg.filter((query) => !query.pass).length;
+  const held = scored.filter((query) => query.split === 'heldout');
+  const ratio = (a, b) => (b ? a / b : null);
+  const mean = (group) =>
+    ratio(
+      group.reduce((n, query) => n + query.rate, 0),
+      group.length
+    );
+  return {
+    queries,
+    recall: ratio(tp, pos.length),
+    precision: ratio(tp, tp + fp),
+    specificity: ratio(neg.length - fp, neg.length),
+    accuracy: ratio(scored.filter((query) => query.pass).length, scored.length),
+    heldoutAccuracy: ratio(
+      held.filter((query) => query.pass).length,
+      held.length
+    ),
+    meanTriggerRatePositive: mean(pos),
+    meanTriggerRateNegative: mean(neg),
+  };
+}
+
 /**
- * Score `claude plugin eval --json` output against the staged cases the run
- * selected. A missing case, a case with the wrong number of run records when
- * `expectedRuns` is supplied, or one with no valid run is reported in `unscored`.
+ * Score the selected cases in a Claude eval aggregate. Mark missing cases,
+ * incomplete records, and cases with no valid verdict as unscored.
  */
 function score(aggregate, cases, expectedRuns) {
-  const byName = new Map((aggregate.cases || []).map((c) => [c.name, c]));
-  const perQuery = [];
+  const byName = new Map(
+    (aggregate.cases || []).map((entry) => [entry.name, entry.arms?.with])
+  );
+  const queriesBySet = new Map();
   const unscored = [];
   let failedRuns = 0;
   for (const meta of cases) {
-    const c = byName.get(meta.name);
-    const runs = c && c.arms && Array.isArray(c.arms.with) ? c.arms.with : [];
-    if (
-      !runs.length ||
-      (expectedRuns !== undefined && runs.length !== expectedRuns)
-    ) {
+    const runs = byName.get(meta.name);
+    if (!hasExpectedRuns(runs, expectedRuns)) {
       unscored.push(meta.name);
       continue;
     }
-    let fired = 0;
-    let valid = 0;
-    for (const r of runs) {
-      const g = r?.graders?.[0];
-      const benign = !r?.error || /maximum number of turns/i.test(r.error);
-      if (typeof g?.passed !== 'boolean' || !benign) {
-        failedRuns += 1;
-        continue;
-      }
-      valid += 1;
-      const triggered = meta.trigger ? g.passed : !g.passed;
-      if (triggered) fired += 1;
-    }
-    if (!valid) unscored.push(meta.name);
-    const rate = valid ? fired / valid : null;
-    const triggers = rate !== null && rate >= TRIGGER_THRESHOLD;
-    perQuery.push({
-      ...meta,
-      runs: valid,
-      fired,
-      rate,
-      pass: rate === null ? null : triggers === meta.trigger,
-    });
+    const verdicts = runs
+      .filter(isValidRun)
+      .map((run) => run.graders[0].passed);
+    failedRuns += runs.length - verdicts.length;
+    if (!verdicts.length) unscored.push(meta.name);
+    const queries = queriesBySet.get(meta.set) ?? [];
+    queries.push(scoreQuery(meta, verdicts));
+    queriesBySet.set(meta.set, queries);
   }
+
   const sets = {};
-  for (const r of perQuery) {
-    const s = (sets[r.set] ||= { queries: [] });
-    s.queries.push(r);
-  }
-  for (const [id, s] of Object.entries(sets)) {
-    const scored = s.queries.filter((q) => q.pass !== null);
-    // Every query errored; `unscored` already names them.
-    if (!scored.length) {
-      delete sets[id];
-      continue;
-    }
-    const pos = scored.filter((q) => q.trigger);
-    const neg = scored.filter((q) => !q.trigger);
-    const tp = pos.filter((q) => q.pass).length;
-    const fp = neg.filter((q) => !q.pass).length;
-    const held = scored.filter((q) => q.split === 'heldout');
-    const ratio = (a, b) => (b ? a / b : null);
-    const mean = (xs) =>
-      ratio(
-        xs.reduce((a, q) => a + q.rate, 0),
-        xs.length
-      );
-    sets[id] = {
-      queries: s.queries,
-      recall: ratio(tp, pos.length),
-      precision: ratio(tp, tp + fp),
-      specificity: ratio(neg.length - fp, neg.length),
-      accuracy: ratio(scored.filter((q) => q.pass).length, scored.length),
-      heldoutAccuracy: ratio(held.filter((q) => q.pass).length, held.length),
-      meanTriggerRatePositive: mean(pos),
-      meanTriggerRateNegative: mean(neg),
-    };
+  for (const [id, queries] of queriesBySet) {
+    const summary = summarizeSet(queries);
+    if (summary) sets[id] = summary;
   }
   return { sets, failedRuns, unscored };
 }
@@ -498,23 +509,25 @@ function main(argv) {
   }
 }
 
-function runSelectedSets(opts, files) {
-  const sets = loadSets(REPO_ROOT, opts.selectors);
-  const unmatched = opts.selectors.filter(
+function selectEvalSets(selectors) {
+  const sets = loadSets(REPO_ROOT, selectors);
+  const unmatched = selectors.filter(
     (selector) =>
       !sets.some((set) => selector === set.plugin || selector === set.id)
   );
   if (unmatched.length || !sets.length) {
-    console.error(
-      `run-trigger-eval: no eval set matches ${unmatched.join(' ') || '(all)'}`
-    );
-    return 2;
+    throw new Error(`no eval set matches ${unmatched.join(' ') || '(all)'}`);
   }
-  const errors = sets.flatMap((s) => checkSet(REPO_ROOT, s));
+  const errors = sets.flatMap((set) => checkSet(REPO_ROOT, set));
   if (errors.length) {
-    errors.forEach((e) => console.error(`✗ ${e}`));
-    return 2;
+    errors.forEach((error) => console.error(`✗ ${error}`));
+    throw new Error('invalid eval query sets');
   }
+  return sets;
+}
+
+function runSelectedSets(opts, files) {
+  const sets = selectEvalSets(opts.selectors);
   const total = sets.reduce((n, s) => n + s.data.queries.length, 0);
   console.log(`✓ ${sets.length} eval set(s), ${total} queries`);
   if (opts.check) return 0;
