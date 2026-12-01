@@ -1,0 +1,19 @@
+scripts/eval/trigger/run-trigger-eval.js
+  s_a89e9cf039743b::t_f3b995daa3c6d5 310-366,368-369,372-375,379-380,384-391,393,395-397,512-514,519,521,523-524,526-530
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0367c7c51ef53ff1971e3bee251dc270b12bcc77",
+  "prompts": {},
+  "sessions": {
+    "s_a89e9cf039743b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d9e-00bc-7e72-825d-492cde417c4b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
