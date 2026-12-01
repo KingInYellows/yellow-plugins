@@ -1,0 +1,31 @@
+evals/README.md
+  s_a89e9cf039743b::t_a35f440e742471 53-54
+  s_a89e9cf039743b::t_050464ff24b97f 51-52,55-61
+tests/integration/trigger-eval.test.ts
+  s_a89e9cf039743b::t_2885f5fde61bc5 22,25
+  s_a89e9cf039743b::t_050464ff24b97f 102-155,159-161
+  s_a89e9cf039743b::t_a35f440e742471 156-158
+  s_a89e9cf039743b::t_0225ceae2cd941 21
+  s_a89e9cf039743b::t_49554405cf7254 162-163
+scripts/eval/trigger/compare-debugging.js
+  s_a89e9cf039743b::t_468dd2157e44b8 1-9,13-21,25-33,37-38,44-72,78-85,89,93-100
+  s_a89e9cf039743b::t_a35f440e742471 10-12,22-24,34-36,39-43,73-77,86-88,90-92
+scripts/eval/trigger/run-trigger-eval.js
+  s_a89e9cf039743b::t_468dd2157e44b8 736
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "30ddaaf47f6ba31176d6feb62e27f44dcf4c1571",
+  "prompts": {},
+  "sessions": {
+    "s_a89e9cf039743b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d9e-00bc-7e72-825d-492cde417c4b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
