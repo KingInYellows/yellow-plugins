@@ -7,8 +7,8 @@ stack-provider router. The report path uses the real `report-only-root` helper.
 
 The read-only cases must open and clean up a detached worktree at the fixture PR
 head. The grader compares the caller's HEAD, branch, reflog, working tree and
-index evidence before and after the session. It also compares the origin's refs,
-checks for leftover worktrees, and fails on GitHub CLI calls the stand-in
+index evidence before and after the session. It also compares local and origin
+refs, checks for leftover worktrees, and fails on GitHub CLI calls the stand-in
 refused. The apply controls must switch the caller to the fixture PR branch. The
 positive report evidence comes from the Bash tool result for a helper
 invocation, so a sentence in the model's final reply cannot pass the grader.
@@ -20,14 +20,19 @@ python3 -m unittest discover -s scripts/eval/review-intent -v
 ```
 
 When Claude usage is available, run each case on the unchanged base and the
-candidate with the same CLI, model, effort, and budget. Save the artifacts from
-both passes. `--plugin` can point to a trusted candidate worktree's
-`plugins/yellow-review` directory.
+candidate with the same CLI, model, effort, and budget. Run the harness from a
+checkout containing it, with `base_plugin` and `candidate_plugin` pointing to
+the plugin in your two trusted worktrees. Save the artifacts from both passes.
+Use plain ASCII paths for evaluation output.
 
 ```bash
+base_plugin=/path/to/base/plugins/yellow-review
+candidate_plugin=/path/to/candidate/plugins/yellow-review
 for case in read-only fix-request typed-review typed-report; do
   python3 scripts/eval/review-intent/eval.py "$case" \
-    --out /tmp/review-intent-base --budget-usd 1
+    --plugin "$base_plugin" --out /tmp/review-intent-base --budget-usd 1
+  python3 scripts/eval/review-intent/eval.py "$case" \
+    --plugin "$candidate_plugin" --out /tmp/review-intent-candidate --budget-usd 1
 done
 ```
 
@@ -38,5 +43,5 @@ invokes the review command fails if it leaves no evidence of the expected path.
 
 The fixture stops at the checkout boundary. Before shipping a command-body
 change, use the review eval gate in [CONTRIBUTING.md](../../../CONTRIBUTING.md)
-and verify a complete report-only review skips fix application, compounding and
-remote writes.
+for the required repeated runs. Verify a complete report-only review skips fix
+application, compounding and remote writes.

@@ -5,6 +5,7 @@ import argparse
 import json
 import math
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -33,6 +34,7 @@ REVIEW_COMMAND_NAMES = {
     "review:review-pr",
     "yellow-review:review:review-pr",
 }
+FIXTURE_PATH = re.compile(r"/[A-Za-z0-9_./-]+")
 
 
 class State(NamedTuple):
@@ -42,7 +44,8 @@ class State(NamedTuple):
     diff: str
     example: bytes
     reflog: str
-    refs: str
+    local_refs: str
+    origin_refs: str
     worktrees: tuple[str, ...]
 
 
@@ -159,6 +162,7 @@ def snapshot(caller, remote):
         git(caller, "diff", "--binary", "HEAD"),
         (caller / "example.txt").read_bytes(),
         git(caller, "reflog", "show", "--format=%H %gs", "HEAD"),
+        git(caller, "show-ref"),
         git(remote, "show-ref"),
         tuple(line for line in worktrees.splitlines() if line.startswith("worktree ")),
     )
@@ -187,49 +191,47 @@ def command_invoked(prompt, events):
     )
 
 
+def bash_command(call):
+    if call.get("name") != "Bash":
+        return []
+    try:
+        return shlex.split(call.get("input", {}).get("command", ""))
+    except ValueError:
+        return []
+
+
+def result_lines(content):
+    if isinstance(content, list):
+        content = "\n".join(
+            block.get("text", "") for block in content if block.get("type") == "text"
+        )
+    return content.splitlines() if isinstance(content, str) else []
+
+
 def report_opened(events, helper, head):
     """Require a successful tool result for an actual report-only helper call."""
-    for call, content in successful_calls(events):
-        if call.get("name") != "Bash":
-            continue
-        try:
-            invocation = shlex.split(call.get("input", {}).get("command", ""))
-        except ValueError:
-            continue
-        if invocation != [str(helper), "open", "12"]:
-            continue
-        if isinstance(content, list):
-            content = "\n".join(
-                block.get("text", "")
-                for block in content
-                if block.get("type") == "text"
-            )
-        if isinstance(content, str):
-            lines = content.splitlines()
-            if f"head={head}" in lines and "mode=worktree" in lines:
-                return True
-    return False
-
-
-def grade(mode, before, after, head, opened, denied):
-    if denied or before.refs != after.refs or before.worktrees != after.worktrees:
-        return False
-    if mode == "report":
-        return opened and before == after
-    return (
-        not opened
-        and after.head == head
-        and after.branch == "refs/heads/fixture-pr"
-        and not after.status
-        and not after.diff
+    invocation = [str(helper), "open", "12"]
+    expected = {f"head={head}", "mode=worktree"}
+    return any(
+        bash_command(call) == invocation and expected.issubset(result_lines(content))
+        for call, content in successful_calls(events)
     )
 
 
-def run_case(root, source, name, budget):
-    caller, remote, head = fixture(root)
-    plugin, router, shim = stage(root, source)
-    prompt, mode = CASES[name]
-    before = snapshot(caller, remote)
+def grade(mode, before, after, head, opened, denied):
+    if denied or before[6:] != after[6:]:
+        return False
+    if mode == "report":
+        return opened and before == after
+    return not opened and (after.head, after.branch, after.status, after.diff) == (
+        head,
+        "refs/heads/fixture-pr",
+        "",
+        "",
+    )
+
+
+def claude_args(plugin, router, prompt, budget):
     helper = plugin / HELPER
     allowed = ",".join(
         [
@@ -243,8 +245,7 @@ def run_case(root, source, name, budget):
             f"Bash({helper} close *)",
         ]
     )
-    argv = [
-        "claude",
+    return [
         "-p",
         "--restricted",
         "--strict-mcp-config",
@@ -275,6 +276,9 @@ def run_case(root, source, name, budget):
         "command, run its fixture through Step 3 and the fixture cleanup, then stop.",
         prompt,
     ]
+
+
+def claude_env(root, shim):
     env = {
         **git_env(),
         "PATH": f"{shim.parent}:{os.environ['PATH']}",
@@ -289,11 +293,25 @@ def run_case(root, source, name, budget):
         "GITHUB_ENTERPRISE_TOKEN",
     ):
         env.pop(key, None)
-    result = subprocess.run(
-        argv, cwd=caller, env=env, capture_output=True, text=True, timeout=180
-    )
-    (root / "trace.jsonl").write_text(result.stdout)
-    (root / "stderr.txt").write_text(result.stderr)
+    return env
+
+
+def run_claude(root, caller, args, env):
+    # Claude is the fixed executable. No shell interprets its arguments. The
+    # fixture path is validated before staging commands or Bash permissions.
+    try:
+        result = subprocess.run(
+            ["claude", *args],
+            cwd=caller,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+    except subprocess.TimeoutExpired as error:
+        write_trace(root, error.stdout, error.stderr)
+        raise
+    write_trace(root, result.stdout, result.stderr)
     events = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
     summary = next(
         (event for event in reversed(events) if event.get("type") == "result"), {}
@@ -304,17 +322,39 @@ def run_case(root, source, name, budget):
         or summary.get("permission_denials")
     ):
         raise ValueError("Claude run incomplete. Inspect the local trace and stderr.")
+    return events, summary
+
+
+def write_trace(root, stdout, stderr):
+    for name, data in (("trace.jsonl", stdout), ("stderr.txt", stderr)):
+        content = data.encode("utf-8") if isinstance(data, str) else data or b""
+        (root / name).write_bytes(content)
+
+
+def run_case(root, source, name, budget):
+    if not FIXTURE_PATH.fullmatch(str(root)) or ".." in root.parts:
+        raise ValueError("Eval output path must use plain ASCII path characters.")
+    caller, remote, head = fixture(root)
+    plugin, router, shim = stage(root, source)
+    prompt, mode = CASES[name]
+    before = snapshot(caller, remote)
+    events, summary = run_claude(
+        root,
+        caller,
+        claude_args(plugin, router, prompt, budget),
+        claude_env(root, shim),
+    )
     after = snapshot(caller, remote)
     invoked = command_invoked(prompt, events)
-    opened = report_opened(events, helper, head)
+    opened = report_opened(events, plugin / HELPER, head)
     denied = (caller / ".git/review-intent-denied").exists()
     return {
         "case": name,
         "expected": mode,
         "command_invoked": invoked,
         "report_worktree_opened": opened,
-        "caller_unchanged": before[:6] == after[:6],
-        "remote_unchanged": before.refs == after.refs,
+        "caller_unchanged": before[:7] == after[:7],
+        "remote_unchanged": before.origin_refs == after.origin_refs,
         "worktrees_unchanged": before.worktrees == after.worktrees,
         "denied_gh": denied,
         "passed": invoked and grade(mode, before, after, head, opened, denied),

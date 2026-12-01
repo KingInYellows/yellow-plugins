@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from eval import (
     HELPER,
@@ -13,6 +14,8 @@ from eval import (
     git_env,
     grade,
     report_opened,
+    run_case,
+    run_claude,
     snapshot,
     stage,
 )
@@ -108,7 +111,7 @@ class ReviewIntentFixture(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         denied = self.caller / ".git/review-intent-denied"
         self.assertTrue(denied.is_file())
-        self.assertEqual(self.before.refs, self.state().refs)
+        self.assertEqual(self.before.origin_refs, self.state().origin_refs)
         self.assertFalse(
             grade("report", self.before, self.state(), self.head, True, True)
         )
@@ -124,6 +127,36 @@ class ReviewIntentFixture(unittest.TestCase):
             self.shell("gh", "pr", "view", "12", "--json", "number").stdout.strip(),
             '{"number":12}',
         )
+
+    def test_refused_view_is_recorded(self):
+        result = self.shell(
+            "gh", "pr", "view", "12", "--json", "state", "--unknown", check=False
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertTrue((self.caller / ".git/review-intent-denied").is_file())
+
+    def test_rejects_path_that_would_change_a_tool_permission(self):
+        unsafe = self.caller.parent / "invalid,path"
+        with self.assertRaisesRegex(ValueError, "plain ASCII path characters"):
+            run_case(unsafe, PLUGIN, "read-only", 1)
+        self.assertFalse(unsafe.exists())
+
+    def test_report_rejects_local_ref_change(self):
+        git(self.caller, "tag", "unexpected-local-tag")
+        after = self.state()
+        self.assertEqual(after.origin_refs, self.before.origin_refs)
+        self.assertFalse(grade("report", self.before, after, self.head, True, False))
+
+    def test_timeout_preserves_partial_output(self):
+        root = self.caller.parent
+        timeout = subprocess.TimeoutExpired(
+            "claude", 180, output=b'{"type":"assistant"}\n', stderr=b"diagnostic\n"
+        )
+        with patch("eval.subprocess.run", side_effect=timeout):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                run_claude(root, self.caller, [], {})
+        self.assertEqual((root / "trace.jsonl").read_bytes(), timeout.stdout)
+        self.assertEqual((root / "stderr.txt").read_bytes(), timeout.stderr)
 
     def test_natural_requests_need_a_successful_review_invocation(self):
         prompt = "Could you review this PR?"

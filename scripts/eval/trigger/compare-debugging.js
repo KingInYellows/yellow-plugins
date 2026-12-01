@@ -11,14 +11,43 @@ const NEW_POSITIVES = ['p17', 'p19'].map(
   (id) => `yellow-core--debugging--${id}`
 );
 
+function isComplete(summary) {
+  return (
+    summary?.partial === false &&
+    summary.failedRuns === 0 &&
+    Array.isArray(summary.unscoredCases) &&
+    summary.unscoredCases.length === 0 &&
+    summary.runsPerQuery === RUNS
+  );
+}
+
+function matchesCase(row, { q, split, trigger }) {
+  return row?.q === q && row.split === split && row.trigger === trigger;
+}
+
+function hasValidScore(row, trigger) {
+  const { runs, fired, pass } = row;
+  return (
+    runs === RUNS &&
+    Number.isInteger(fired) &&
+    fired >= 0 &&
+    fired <= RUNS &&
+    pass === (fired >= 2 === trigger)
+  );
+}
+
+function checkRow(row, query, label) {
+  const { name, trigger } = query;
+  if (!matchesCase(row, query)) {
+    throw new Error(`${label} case ${name} does not match the current corpus`);
+  }
+  if (!hasValidScore(row, trigger)) {
+    throw new Error(`${label} case ${name} has invalid scoring data`);
+  }
+}
+
 function checkSummary(summary, label, expected) {
-  if (
-    summary?.partial !== false ||
-    summary.failedRuns !== 0 ||
-    !Array.isArray(summary.unscoredCases) ||
-    summary.unscoredCases.length !== 0 ||
-    summary.runsPerQuery !== RUNS
-  ) {
+  if (!isComplete(summary)) {
     throw new Error(
       `${label} must be a complete run with ${RUNS} attempts per query`
     );
@@ -28,22 +57,8 @@ function checkSummary(summary, label, expected) {
     throw new Error(`${label} must contain the full ${SET} set`);
   }
   const byName = new Map(queries.map((query) => [query?.name, query]));
-  for (const { name, q, split, trigger } of expected) {
-    const row = byName.get(name);
-    if (row?.q !== q || row.split !== split || row.trigger !== trigger) {
-      throw new Error(
-        `${label} case ${name} does not match the current corpus`
-      );
-    }
-    if (
-      row.runs !== RUNS ||
-      !Number.isInteger(row.fired) ||
-      row.fired < 0 ||
-      row.fired > RUNS ||
-      row.pass !== (row.fired >= 2 === trigger)
-    ) {
-      throw new Error(`${label} case ${name} has invalid scoring data`);
-    }
+  for (const query of expected) {
+    checkRow(byName.get(query.name), query, label);
   }
   return byName;
 }

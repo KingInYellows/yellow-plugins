@@ -46,7 +46,10 @@ edits as near misses (CLAUDE-397).
 For the CLAUDE-397 description change, compare two full runs of the same
 expanded set with three attempts per query. Both new positive queries must
 trigger, and every query classified correctly in the first run must remain
-correctly classified.
+correctly classified. This is the trigger suite's acceptance rule for the
+description change. The separate corpus eval in
+[CONTRIBUTING.md](../CONTRIBUTING.md#eval-gate) applies to command body and
+other behavior changes.
 
 Pass the two run directories' `summary.json` files to the offline comparator.
 Use the summaries from the runs themselves so the CLI version, model, turn

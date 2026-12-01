@@ -144,20 +144,45 @@ describe('debugging description acceptance', () => {
     });
   });
 
-  it('rejects slices, partial results, and changed inputs before grading', () => {
+  it.each([
+    { partial: true },
+    { failedRuns: 1 },
+    { unscoredCases: ['yellow-core--debugging--p17'] },
+  ])('rejects incomplete results with %j before grading', (overrides) => {
     const { baseline, candidate } = results();
     expect(() =>
-      compareDebugging(baseline, { ...candidate, partial: true })
+      compareDebugging(baseline, { ...candidate, ...overrides })
     ).toThrow('complete run');
+  });
+
+  it.each([
+    ['model', 'different'],
+    ['claudeVersion', 'different'],
+    ['maxTurns', 3],
+  ])('requires paired runs with the same %s', (key, value) => {
+    const { baseline, candidate } = results();
     expect(() =>
-      compareDebugging(baseline, { ...candidate, model: 'different' })
-    ).toThrow('matching model');
+      compareDebugging(baseline, { ...candidate, [key]: value })
+    ).toThrow(`matching ${key}`);
+  });
+
+  it('rejects slices and changed inputs before grading', () => {
+    const { baseline, candidate } = results();
     candidate.sets[set].queries[0].q = 'different prompt';
     expect(() => compareDebugging(baseline, candidate)).toThrow(
       'current corpus'
     );
     candidate.sets[set].queries.pop();
     expect(() => compareDebugging(baseline, candidate)).toThrow('full');
+  });
+
+  it('rejects a pass value that disagrees with the observed trigger count', () => {
+    const { baseline, candidate } = results();
+    const row = candidate.sets[set].queries[0];
+    row.pass = !row.pass;
+    expect(() => compareDebugging(baseline, candidate)).toThrow(
+      'invalid scoring data'
+    );
   });
 });
 
