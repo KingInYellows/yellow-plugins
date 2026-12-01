@@ -43,11 +43,13 @@ const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
 
 const DEFAULTS = {
   runs: 3,
-  maxCostUsd: 20,
   model: 'claude-sonnet-5-5',
   concurrency: 4,
   maxTurns: 2,
 };
+// See evals/README.md for observed cost per run and the approval threshold.
+const ESTIMATED_COST_PER_RUN_USD = 0.22;
+const IMPLICIT_CAP_LIMIT_USD = 20;
 // A query triggers when its target fires in at least this share of runs.
 const TRIGGER_THRESHOLD = 0.5;
 const HELDOUT_PASS = 0.8;
@@ -305,80 +307,105 @@ function stage(repoRoot, sets, stageDir, opts) {
   return cases;
 }
 
+function hasExpectedRuns(runs, expectedRuns) {
+  return (
+    Array.isArray(runs) &&
+    runs.length > 0 &&
+    (expectedRuns === undefined || runs.length === expectedRuns)
+  );
+}
+
+function isValidRun(run) {
+  return (
+    typeof run?.graders?.[0]?.passed === 'boolean' &&
+    (!run.error || /maximum number of turns/i.test(run.error))
+  );
+}
+
+function scoreQuery(meta, verdicts) {
+  const runs = verdicts.length;
+  const fired = verdicts.filter((passed) => passed === meta.trigger).length;
+  const rate = runs ? fired / runs : null;
+  return {
+    ...meta,
+    runs,
+    fired,
+    rate,
+    pass: rate === null ? null : rate >= TRIGGER_THRESHOLD === meta.trigger,
+  };
+}
+
+function indexCaseRuns(entries) {
+  const byName = new Map();
+  for (const entry of entries) {
+    if (byName.has(entry.name)) {
+      throw new Error(
+        `invalid aggregate.json: duplicate case name: ${entry.name}`
+      );
+    }
+    byName.set(entry.name, entry.arms?.with);
+  }
+  return byName;
+}
+
+function summarizeSet(queries) {
+  const scored = queries.filter((query) => query.pass !== null);
+  if (!scored.length) return null;
+  const pos = scored.filter((query) => query.trigger);
+  const neg = scored.filter((query) => !query.trigger);
+  const tp = pos.filter((query) => query.pass).length;
+  const fp = neg.filter((query) => !query.pass).length;
+  const held = scored.filter((query) => query.split === 'heldout');
+  const ratio = (a, b) => (b ? a / b : null);
+  const mean = (group) =>
+    ratio(
+      group.reduce((n, query) => n + query.rate, 0),
+      group.length
+    );
+  return {
+    queries,
+    recall: ratio(tp, pos.length),
+    precision: ratio(tp, tp + fp),
+    specificity: ratio(neg.length - fp, neg.length),
+    accuracy: ratio(scored.filter((query) => query.pass).length, scored.length),
+    heldoutAccuracy: ratio(
+      held.filter((query) => query.pass).length,
+      held.length
+    ),
+    meanTriggerRatePositive: mean(pos),
+    meanTriggerRateNegative: mean(neg),
+  };
+}
+
 /**
- * Score `claude plugin eval --json` output against the staged cases the run
- * selected. A selected case the aggregate lacks, or one with no valid run, is
- * reported in `unscored` so the caller can fail closed.
+ * Score the selected cases in a Claude eval aggregate. Mark missing cases,
+ * incomplete records, and cases with no valid verdict as unscored.
  */
-function score(aggregate, cases) {
-  const byName = new Map((aggregate.cases || []).map((c) => [c.name, c]));
-  const perQuery = [];
+function score(aggregate, cases, expectedRuns) {
+  const byName = indexCaseRuns(aggregate.cases || []);
+  const queriesBySet = new Map();
   const unscored = [];
   let failedRuns = 0;
   for (const meta of cases) {
-    const c = byName.get(meta.name);
-    const runs = c && c.arms && Array.isArray(c.arms.with) ? c.arms.with : [];
-    if (!runs.length) {
+    const runs = byName.get(meta.name);
+    if (!hasExpectedRuns(runs, expectedRuns)) {
       unscored.push(meta.name);
       continue;
     }
-    let fired = 0;
-    let valid = 0;
-    for (const r of runs) {
-      const g = (r.graders || [])[0];
-      const benign = !r.error || /maximum number of turns/i.test(r.error);
-      if (!g || !benign) {
-        failedRuns += 1;
-        continue;
-      }
-      valid += 1;
-      const triggered = meta.trigger ? g.passed : !g.passed;
-      if (triggered) fired += 1;
-    }
-    if (!valid) unscored.push(meta.name);
-    const rate = valid ? fired / valid : null;
-    const triggers = rate !== null && rate >= TRIGGER_THRESHOLD;
-    perQuery.push({
-      ...meta,
-      runs: valid,
-      fired,
-      rate,
-      pass: rate === null ? null : triggers === meta.trigger,
-    });
+    const verdicts = runs
+      .filter(isValidRun)
+      .map((run) => run.graders[0].passed);
+    failedRuns += runs.length - verdicts.length;
+    if (!verdicts.length) unscored.push(meta.name);
+    const queries = queriesBySet.get(meta.set) ?? [];
+    queries.push(scoreQuery(meta, verdicts));
+    queriesBySet.set(meta.set, queries);
   }
+
   const sets = {};
-  for (const r of perQuery) {
-    const s = (sets[r.set] ||= { queries: [] });
-    s.queries.push(r);
-  }
-  for (const [id, s] of Object.entries(sets)) {
-    const scored = s.queries.filter((q) => q.pass !== null);
-    // Every query errored; `unscored` already names them.
-    if (!scored.length) {
-      delete sets[id];
-      continue;
-    }
-    const pos = scored.filter((q) => q.trigger);
-    const neg = scored.filter((q) => !q.trigger);
-    const tp = pos.filter((q) => q.pass).length;
-    const fp = neg.filter((q) => !q.pass).length;
-    const held = scored.filter((q) => q.split === 'heldout');
-    const ratio = (a, b) => (b ? a / b : null);
-    const mean = (xs) =>
-      ratio(
-        xs.reduce((a, q) => a + q.rate, 0),
-        xs.length
-      );
-    sets[id] = {
-      queries: s.queries,
-      recall: ratio(tp, pos.length),
-      precision: ratio(tp, tp + fp),
-      specificity: ratio(neg.length - fp, neg.length),
-      accuracy: ratio(scored.filter((q) => q.pass).length, scored.length),
-      heldoutAccuracy: ratio(held.filter((q) => q.pass).length, held.length),
-      meanTriggerRatePositive: mean(pos),
-      meanTriggerRateNegative: mean(neg),
-    };
+  for (const [id, queries] of queriesBySet) {
+    const summary = summarizeSet(queries);
+    if (summary) sets[id] = summary;
   }
   return { sets, failedRuns, unscored };
 }
@@ -415,6 +442,7 @@ function report(summary) {
 function parseArgs(argv) {
   const opts = {
     ...DEFAULTS,
+    maxCostUsd: null,
     selectors: [],
     check: false,
     validate: false,
@@ -444,8 +472,12 @@ function parseArgs(argv) {
   if (!Number.isInteger(opts.runs) || opts.runs < 1 || opts.runs > 50) {
     throw new Error('--runs must be an integer from 1 to 50');
   }
-  if (!(opts.maxCostUsd >= 0))
-    throw new Error('--max-cost-usd must be a number >= 0');
+  if (
+    opts.maxCostUsd !== null &&
+    (!Number.isFinite(opts.maxCostUsd) || opts.maxCostUsd < 0)
+  ) {
+    throw new Error('--max-cost-usd must be a finite number >= 0');
+  }
   if (
     !Number.isInteger(opts.concurrency) ||
     opts.concurrency < 1 ||
@@ -456,39 +488,112 @@ function parseArgs(argv) {
   return opts;
 }
 
+function summaryExitCode(summary) {
+  const sets = Object.values(summary.sets);
+  if (
+    !sets.length ||
+    summary.unscoredCases.length ||
+    summary.partial ||
+    summary.failedRuns > 0
+  ) {
+    return 2;
+  }
+  return sets.some(
+    (set) => set.heldoutAccuracy === null || set.heldoutAccuracy < HELDOUT_PASS
+  )
+    ? 1
+    : 0;
+}
+
 function main(argv) {
-  let opts;
   try {
-    opts = parseArgs(argv);
+    const opts = parseArgs(argv);
+    if (opts.help) {
+      console.log(fs.readFileSync(__filename, 'utf8').split('*/')[0]);
+      return 0;
+    }
+    const files = opts.out && !opts.check ? prepareOutput(opts.out) : null;
+    return runSelectedSets(opts, files);
   } catch (e) {
     console.error(`run-trigger-eval: ${e.message}`);
     return 2;
   }
-  if (opts.help) {
-    console.log(fs.readFileSync(__filename, 'utf8').split('*/')[0]);
-    return 0;
+}
+
+function selectEvalSets(selectors) {
+  const sets = loadSets(REPO_ROOT, selectors);
+  const unmatched = selectors.filter(
+    (selector) =>
+      !sets.some((set) => selector === set.plugin || selector === set.id)
+  );
+  if (unmatched.length || !sets.length) {
+    throw new Error(`no eval set matches ${unmatched.join(' ') || '(all)'}`);
   }
-  const sets = loadSets(REPO_ROOT, opts.selectors);
-  if (!sets.length) {
-    console.error(
-      `run-trigger-eval: no eval set matches ${opts.selectors.join(' ') || '(all)'}`
-    );
-    return 2;
-  }
-  const errors = sets.flatMap((s) => checkSet(REPO_ROOT, s));
+  const errors = sets.flatMap((set) => checkSet(REPO_ROOT, set));
   if (errors.length) {
-    errors.forEach((e) => console.error(`✗ ${e}`));
-    return 2;
+    errors.forEach((error) => console.error(`✗ ${error}`));
+    throw new Error('invalid eval query sets');
   }
+  return sets;
+}
+
+function runSelectedSets(opts, files) {
+  const sets = selectEvalSets(opts.selectors);
   const total = sets.reduce((n, s) => n + s.data.queries.length, 0);
   console.log(`✓ ${sets.length} eval set(s), ${total} queries`);
   if (opts.check) return 0;
 
   const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'trigger-eval-'));
-  const cases = stage(REPO_ROOT, sets, stageDir, opts);
   const outDir = opts.out || path.join(stageDir, 'results');
+  try {
+    return runEval(
+      sets,
+      opts,
+      stageDir,
+      outDir,
+      files ?? prepareOutput(outDir)
+    );
+  } finally {
+    // Keep the stage when it holds the only copy of a scored result.
+    if (
+      opts.keepStage ||
+      (!opts.out && fs.existsSync(path.join(outDir, 'summary.json')))
+    ) {
+      console.log(`Stage kept: ${stageDir}`);
+    } else {
+      fs.rmSync(stageDir, { recursive: true, force: true });
+    }
+  }
+}
+
+function prepareOutput(outDir) {
   fs.mkdirSync(outDir, { recursive: true });
-  const jsonPath = path.join(outDir, 'aggregate.json');
+  const files = {
+    aggregate: path.join(outDir, 'aggregate.json'),
+    summary: path.join(outDir, 'summary.json'),
+    report: path.join(outDir, 'report.html'),
+  };
+  // A reused --out dir must describe this attempt, even when it fails early.
+  for (const file of Object.values(files)) fs.rmSync(file, { force: true });
+  return files;
+}
+
+function evalCostCeiling(opts, caseCount) {
+  if (opts.validate) return 0;
+  if (opts.maxCostUsd !== null) return opts.maxCostUsd;
+  const estimatedCap = Math.ceil(
+    caseCount * opts.runs * ESTIMATED_COST_PER_RUN_USD
+  );
+  if (estimatedCap > IMPLICIT_CAP_LIMIT_USD) {
+    throw new Error(
+      `estimated cap is ${estimatedCap} USD API-equivalent; ` +
+        `pass --max-cost-usd explicitly after approval for runs above ${IMPLICIT_CAP_LIMIT_USD} USD`
+    );
+  }
+  return estimatedCap;
+}
+
+function invokeClaudeEval(opts, stageDir, files, maxCostUsd) {
   const args = [
     'plugin',
     'eval',
@@ -505,24 +610,16 @@ function main(argv) {
     String(opts.concurrency),
     // Checked before each run starts; runs in flight can finish past it.
     '--max-cost-usd',
-    String(opts.validate ? 0 : opts.maxCostUsd),
+    String(maxCostUsd),
     '--threshold',
     '0',
     '--json',
-    jsonPath,
+    files.aggregate,
     '--report',
-    path.join(outDir, 'report.html'),
+    files.report,
   ];
   if (opts.caseGlob) args.push('--case', opts.caseGlob);
-  console.log(
-    opts.validate
-      ? `Validating ${cases.length} cases (zero cost ceiling, no model call)`
-      : `Running ${cases.length} cases x ${opts.runs} runs on ${opts.model}, ` +
-          `cap ${opts.maxCostUsd} USD API-equivalent (not a bill)`
-  );
-  // A reused --out dir may hold an earlier run's aggregate; never score it.
-  fs.rmSync(jsonPath, { force: true });
-  const res = spawnSync('claude', args, {
+  return spawnSync('claude', args, {
     cwd: stageDir,
     env: { ...process.env, COMPOUND_DRAIN_IN_PROGRESS: '1' },
     encoding: 'utf8',
@@ -531,55 +628,51 @@ function main(argv) {
     timeout: RUN_TIMEOUT_MS,
     killSignal: 'SIGTERM',
   });
-  const cliOut = `${res.stdout || ''}${res.stderr || ''}`;
-  const cleanup = () => {
-    if (!opts.keepStage) fs.rmSync(stageDir, { recursive: true, force: true });
-  };
+}
+
+function readEvalAggregate(res, cliOut, aggregatePath) {
   if (res.error) {
-    console.error(
-      `run-trigger-eval: claude plugin eval failed: ${res.error.message}`
-    );
-    cleanup();
-    return 2;
+    throw new Error(`claude plugin eval failed: ${res.error.message}`);
   }
   if (/Couldn't load|^✗/m.test(cliOut)) {
     console.error(cliOut);
-    cleanup();
-    return 2;
+    throw new Error('claude plugin eval failed to load the staged cases');
   }
-  if (opts.validate) {
-    // A zero ceiling loads every case, launches no run and exits 2 with
-    // partialReason cost_ceiling. Anything else is a failed validation.
-    let reason = null;
-    try {
-      reason = JSON.parse(fs.readFileSync(jsonPath, 'utf8')).partialReason;
-    } catch {
-      reason = null;
-    }
-    if (res.status !== 2 || reason !== 'cost_ceiling') {
-      console.error(cliOut);
-      console.error(
-        `run-trigger-eval: validation did not complete (exit ${res.status}, ` +
-          `partialReason ${reason})`
-      );
-      cleanup();
-      return 2;
-    }
-    console.log(`✓ claude plugin eval loaded all ${cases.length} cases`);
-    cleanup();
-    return 0;
+  try {
+    return JSON.parse(fs.readFileSync(aggregatePath, 'utf8'));
+  } catch (e) {
+    if (cliOut) console.error(cliOut);
+    throw new Error(`invalid aggregate.json: ${e.message}`);
   }
-  if (!fs.existsSync(jsonPath)) {
+}
+
+function assertEvalLoaded(res, cliOut, aggregate) {
+  // A zero ceiling loads every case, launches no run and exits 2 with
+  // partialReason cost_ceiling. Anything else is a failed validation.
+  const reason = aggregate?.partialReason ?? null;
+  if (res.status !== 2 || reason !== 'cost_ceiling') {
     console.error(cliOut);
-    cleanup();
-    return 2;
+    throw new Error(
+      `validation did not complete (exit ${res.status}, partialReason ${reason})`
+    );
   }
-  const aggregate = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
-  // Score only the cases the CLI was asked to run; a set the --case filter
-  // left out is not part of this run.
-  const selected = cases.filter((c) => caseMatches(opts.caseGlob, c.name));
-  const scored = score(aggregate, selected);
-  const summary = {
+}
+
+function assertEvalScorable(res, cliOut, aggregate) {
+  if (!Array.isArray(aggregate?.cases)) {
+    throw new Error('invalid aggregate.json: expected a cases array');
+  }
+  const acceptedExitCodes = aggregate.partial === true ? [0, 1, 2] : [0, 1];
+  if (!acceptedExitCodes.includes(res.status)) {
+    if (cliOut) console.error(cliOut);
+    throw new Error(`claude plugin eval exited ${res.status ?? res.signal}`);
+  }
+}
+
+function summarizeEval(aggregate, selected, opts) {
+  const expectedRuns = aggregate.partial === true ? undefined : opts.runs;
+  const scored = score(aggregate, selected, expectedRuns);
+  return {
     claudeVersion: aggregate.claudeVersion,
     startedAt: aggregate.startedAt,
     model: opts.model,
@@ -593,34 +686,44 @@ function main(argv) {
     unscoredCases: scored.unscored,
     sets: scored.sets,
   };
-  fs.writeFileSync(
-    path.join(outDir, 'summary.json'),
-    JSON.stringify(summary, null, 2) + '\n'
+}
+
+function runEval(sets, opts, stageDir, outDir, files) {
+  const cases = stage(REPO_ROOT, sets, stageDir, opts);
+  const selected = cases.filter((c) => caseMatches(opts.caseGlob, c.name));
+  if (!selected.length) throw new Error('no query selected; check --case');
+
+  const maxCostUsd = evalCostCeiling(opts, selected.length);
+  console.log(
+    opts.validate
+      ? `Validating ${selected.length} cases (zero cost ceiling, no model call)`
+      : `Running ${selected.length} cases x ${opts.runs} runs on ${opts.model}, ` +
+          `cap ${maxCostUsd} USD API-equivalent (not a bill)`
   );
+  const res = invokeClaudeEval(opts, stageDir, files, maxCostUsd);
+  const cliOut = [res.stdout, res.stderr].join('');
+  const aggregate = readEvalAggregate(res, cliOut, files.aggregate);
+  if (opts.validate) {
+    assertEvalLoaded(res, cliOut, aggregate);
+    console.log(`✓ claude plugin eval loaded all ${selected.length} cases`);
+    return 0;
+  }
+
+  assertEvalScorable(res, cliOut, aggregate);
+  const summary = summarizeEval(aggregate, selected, opts);
+  fs.writeFileSync(files.summary, JSON.stringify(summary, null, 2) + '\n');
   console.log(report(summary));
   console.log(
     `\nCost ${Number(aggregate.costUsd || 0).toFixed(2)} USD API-equivalent (not a bill), ` +
       `${aggregate.durationSeconds}s. Results: ${outDir}`
   );
-  // Without --out the results sit inside the stage dir, so it stays.
-  if (opts.out) cleanup();
-  if (opts.keepStage || !opts.out) console.log(`Stage kept: ${stageDir}`);
-  if (!selected.length || !Object.keys(summary.sets).length) {
-    console.error('run-trigger-eval: no query was scored; check --case');
-    return 2;
-  }
   if (summary.unscoredCases.length) {
     console.error(
       `run-trigger-eval: ${summary.unscoredCases.length} selected case(s) ` +
-        `have no valid run: ${summary.unscoredCases.join(', ')}`
+        `have incomplete or invalid results: ${summary.unscoredCases.join(', ')}`
     );
-    return 2;
   }
-  if (summary.partial || summary.failedRuns > 0) return 2;
-  const low = Object.values(summary.sets).some(
-    (s) => s.heldoutAccuracy === null || s.heldoutAccuracy < HELDOUT_PASS
-  );
-  return low ? 1 : 0;
+  return summaryExitCode(summary);
 }
 
 module.exports = {

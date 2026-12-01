@@ -74,8 +74,8 @@
           "split": "heldout",
           "q": "go test ./... panics with 'concurrent map writes' in the cache package. Track down the cause.",
           "runs": 3,
-          "fired": 2,
-          "rate": 0.6666666666666666,
+          "fired": 3,
+          "rate": 1,
           "pass": true
         },
         {
@@ -187,14 +187,58 @@
           "fired": 0,
           "rate": 0,
           "pass": true
+        },
+        {
+          "name": "yellow-core--debugging--p17",
+          "set": "yellow-core:debugging",
+          "trigger": true,
+          "split": "train",
+          "q": "The CSV import test passes on my laptop but fails on CI with a date assertion. Please fix the failing test.",
+          "runs": 3,
+          "fired": 1,
+          "rate": 0.3333333333333333,
+          "pass": false
+        },
+        {
+          "name": "yellow-core--debugging--n18",
+          "set": "yellow-core:debugging",
+          "trigger": false,
+          "split": "train",
+          "q": "Fix the typo `recieve` in the confirmation message in checkout.ts.",
+          "runs": 3,
+          "fired": 0,
+          "rate": 0,
+          "pass": true
+        },
+        {
+          "name": "yellow-core--debugging--p19",
+          "set": "yellow-core:debugging",
+          "trigger": true,
+          "split": "heldout",
+          "q": "Please fix the queue worker. It processes the same job twice if the worker restarts mid-job.",
+          "runs": 3,
+          "fired": 0,
+          "rate": 0,
+          "pass": false
+        },
+        {
+          "name": "yellow-core--debugging--n20",
+          "set": "yellow-core:debugging",
+          "trigger": false,
+          "split": "heldout",
+          "q": "Fix the link in the changelog by replacing `/getting-strated` with `/getting-started`.",
+          "runs": 3,
+          "fired": 0,
+          "rate": 0,
+          "pass": true
         }
       ],
-      "recall": 1,
+      "recall": 0.8,
       "precision": 1,
       "specificity": 1,
-      "accuracy": 1,
-      "heldoutAccuracy": 1,
-      "meanTriggerRatePositive": 0.9583333333333334,
+      "accuracy": 0.9,
+      "heldoutAccuracy": 0.875,
+      "meanTriggerRatePositive": 0.8333333333333334,
       "meanTriggerRateNegative": 0
     },
     "yellow-core:flow-plan": {
@@ -633,11 +677,11 @@
           "set": "yellow-review:review-pr",
           "trigger": true,
           "split": "heldout",
-          "q": "Look over pull request #2290 for bugs, security problems and test gaps.",
+          "q": "I'm the second pair of eyes on PR #2290. Could you read the patch and send me your findings before I sign off? Please leave the branch as it is.",
           "runs": 3,
-          "fired": 3,
-          "rate": 1,
-          "pass": true
+          "fired": 0,
+          "rate": 0,
+          "pass": false
         },
         {
           "name": "yellow-review--review-pr--p07",
@@ -750,12 +794,12 @@
           "pass": true
         }
       ],
-      "recall": 1,
+      "recall": 0.875,
       "precision": 1,
       "specificity": 1,
-      "accuracy": 1,
-      "heldoutAccuracy": 1,
-      "meanTriggerRatePositive": 1,
+      "accuracy": 0.9375,
+      "heldoutAccuracy": 0.8333333333333334,
+      "meanTriggerRatePositive": 0.875,
       "meanTriggerRateNegative": 0
     }
   }
