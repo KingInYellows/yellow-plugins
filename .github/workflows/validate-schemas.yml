@@ -1899,6 +1899,7 @@ jobs:
           git config --global user.name "Eval Fixture"
           git config --global user.email "eval@example.invalid"
           python3 -m unittest discover -s scripts/eval/review-gate/tests
+          python3 -m unittest discover -s scripts/eval/review-intent
           python3 -m unittest discover -s scripts/eval/model-swap/tests
 
       # Fetches each case's commit by id (a public repo needs no token): PR

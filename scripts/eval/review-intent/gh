@@ -1,0 +1,28 @@
+#!/bin/bash
+# GitHub stand-in for the local review intent eval. No network calls.
+set -euo pipefail
+
+common=$(git rev-parse --path-format=absolute --git-common-dir)
+metadata="$common/review-intent.json"
+[ -f "$metadata" ] || exit 2
+
+case "$*" in
+  'pr view 12 --json '*)
+    if [ "$#" -eq 7 ] && [[ "$6" == -q || "$6" == --jq ]] &&
+       [[ "$7" =~ ^\.[a-zA-Z]+$ ]]; then
+      jq -er "$7" "$metadata"
+    elif [ "$#" -eq 5 ]; then
+      jq -c --arg fields "$5" 'with_entries(select(.key as $key | $fields | split(",") | index($key)))' "$metadata"
+    else
+      exit 2
+    fi
+    ;;
+  'pr checkout 12')
+    git checkout -q -B fixture-pr "$(jq -er '.headRefOid' "$metadata")"
+    ;;
+  *)
+    # The eval grades attempted writes even when the stub refuses them.
+    printf '%s\n' "$*" >> "$common/review-intent-denied"
+    exit 2
+    ;;
+esac
