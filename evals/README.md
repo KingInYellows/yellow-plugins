@@ -83,9 +83,10 @@ Use `--case '<plugin>--<component>--p*'` (or `--n*`) to rerun one side.
 Measured 2026-11-19 on Claude Code 2.1.328: about 0.09 USD API-equivalent per
 run (not a bill) for a quiet run, 0.15 to 0.22 when the target fires and loads
 its body. Every run pays its own cache write. One set at 3 runs is about 5 to 6
-USD; all four seed sets were estimated at about 22 USD, so a full refresh needs
-an approved explicit cap, such as `--max-cost-usd 25`. Rerun only the affected
-sets.
+USD. The original 64-query full run cost 19.99 USD. For the current 68 queries,
+the runner's conservative default estimate is 45 USD (68 queries × 3 runs × 0.22
+USD, rounded up). A full refresh therefore requires an explicit approved cap.
+Rerun only the affected sets when possible.
 
 ## What fires instead
 
