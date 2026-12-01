@@ -40,6 +40,7 @@ The runner writes the trace, stderr and the graded verdict to a unique case
 directory. Exit 0 means the case passed, 1 means it took the wrong path or left
 unexpected effects, and 2 means the run was incomplete. A prompt that never
 invokes the review command fails if it leaves no evidence of the expected path.
+A completed run with a denied tool call records the denial count and exits 1.
 
 The fixture stops at the checkout boundary. Before shipping a command-body
 change, use the review eval gate in [CONTRIBUTING.md](../../../CONTRIBUTING.md)

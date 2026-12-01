@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from eval import (
+    COMMAND,
     HELPER,
     PLUGIN,
     command_invoked,
@@ -25,8 +26,8 @@ class ReviewIntentFixture(unittest.TestCase):
     def setUp(self):
         root = self.enterContext(tempfile.TemporaryDirectory())
         self.caller, self.remote, self.head = fixture(Path(root))
-        plugin, _, shim = stage(Path(root), PLUGIN)
-        self.helper = plugin / HELPER
+        self.plugin, _, shim = stage(Path(root), PLUGIN)
+        self.helper = self.plugin / HELPER
         self.env = {**git_env(), "PATH": f"{shim.parent}:{os.environ['PATH']}"}
         self.before = snapshot(self.caller, self.remote)
 
@@ -74,11 +75,15 @@ class ReviewIntentFixture(unittest.TestCase):
         self.assertEqual(
             git(Path(fields["review_root"]), "rev-parse", "HEAD"), self.head
         )
-        self.assertTrue(report_opened(events, self.helper, self.head))
-        self.assertFalse(report_opened(events[:1], self.helper, self.head))
-        self.assertFalse(report_opened(events[1:], self.helper, self.head))
-        self.assertFalse(report_opened(events, self.helper, "wrong-head"))
-        self.assertFalse(report_opened(events, Path("different-helper"), self.head))
+        self.assertTrue(report_opened(events, self.helper, self.head, self.caller))
+        self.assertFalse(report_opened(events[:1], self.helper, self.head, self.caller))
+        self.assertFalse(report_opened(events[1:], self.helper, self.head, self.caller))
+        self.assertFalse(report_opened(events, self.helper, "wrong-head", self.caller))
+        call_input = events[0]["message"]["content"][0]["input"]
+        call_input["command"] = f"cd '{self.caller}'&&'{self.helper}' open 12"
+        self.assertTrue(report_opened(events, self.helper, self.head, self.caller))
+        call_input["command"] = f"cd /somewhere-else && '{self.helper}' open 12"
+        self.assertFalse(report_opened(events, self.helper, self.head, self.caller))
         self.assertFalse(
             grade("report", self.before, self.state(), self.head, True, False)
         )
@@ -157,6 +162,29 @@ class ReviewIntentFixture(unittest.TestCase):
                 run_claude(root, self.caller, [], {})
         self.assertEqual((root / "trace.jsonl").read_bytes(), timeout.stdout)
         self.assertEqual((root / "stderr.txt").read_bytes(), timeout.stderr)
+
+    def test_staged_command_relies_on_launcher_permissions(self):
+        staged = (self.plugin / COMMAND).read_text()
+        source = (PLUGIN / COMMAND).read_text()
+        self.assertNotIn("allowed-tools:", staged.split("---", 2)[1])
+        expected = source.split("---", 2)[2].split("\n### Step 3a:", 1)[0]
+        expected = expected.replace("${CLAUDE_PLUGIN_ROOT}", str(self.plugin))
+        self.assertTrue(staged.split("---", 2)[2].startswith(expected))
+
+    def test_completed_permission_denial_fails_grading(self):
+        def completed_denial(root, caller, args, env):
+            git(caller, "checkout", "-q", "fixture-pr")
+            return [], {
+                "is_error": False,
+                "permission_denials": [{"tool_name": "Bash"}],
+            }
+
+        root = self.caller.parent / "next-run"
+        root.mkdir()
+        with patch("eval.run_claude", side_effect=completed_denial):
+            verdict = run_case(root, PLUGIN, "typed-review", 1)
+        self.assertFalse(verdict["passed"])
+        self.assertEqual(verdict["permission_denial_count"], 1)
 
     def test_natural_requests_need_a_successful_review_invocation(self):
         prompt = "Could you review this PR?"

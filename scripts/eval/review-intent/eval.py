@@ -136,7 +136,7 @@ def stage(root, source):
     dest = plugin / COMMAND
     dest.parent.mkdir(parents=True)
     dest.write_text(
-        opening.replace("${CLAUDE_PLUGIN_ROOT}", str(plugin))
+        without_tool_grants(opening).replace("${CLAUDE_PLUGIN_ROOT}", str(plugin))
         + """
 
 ### End of eval fixture
@@ -151,6 +151,17 @@ it with the reference's cleanup command, then stop.
     shutil.copy2(HERE / "gh", shim)
     shim.chmod(0o755)
     return plugin, router, shim
+
+
+def without_tool_grants(command):
+    if not command.startswith("---\n"):
+        raise ValueError("review-pr command frontmatter not found")
+    metadata, delimiter, body = command[4:].partition("\n---\n")
+    if not delimiter:
+        raise ValueError("review-pr command frontmatter is unterminated")
+    # Keep permissions in the fixture launcher and leave the evaluated body intact.
+    metadata = re.sub(r"(?m)^allowed-tools:[^\n]*(?:\n[ \t]+[^\n]*)*\n?", "", metadata)
+    return "---\n" + metadata.rstrip("\n") + delimiter + body
 
 
 def snapshot(caller, remote):
@@ -191,13 +202,23 @@ def command_invoked(prompt, events):
     )
 
 
-def bash_command(call):
+def bash_command(call, caller):
     if call.get("name") != "Bash":
         return []
     try:
-        return shlex.split(call.get("input", {}).get("command", ""))
+        lexer = shlex.shlex(
+            call.get("input", {}).get("command", ""),
+            posix=True,
+            punctuation_chars="&;|",
+        )
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        tokens = list(lexer)
     except ValueError:
         return []
+    if tokens[:3] == ["cd", str(caller), "&&"]:
+        return tokens[3:]
+    return tokens
 
 
 def result_lines(content):
@@ -208,12 +229,13 @@ def result_lines(content):
     return content.splitlines() if isinstance(content, str) else []
 
 
-def report_opened(events, helper, head):
+def report_opened(events, helper, head, caller):
     """Require a successful tool result for an actual report-only helper call."""
     invocation = [str(helper), "open", "12"]
     expected = {f"head={head}", "mode=worktree"}
     return any(
-        bash_command(call) == invocation and expected.issubset(result_lines(content))
+        bash_command(call, caller) == invocation
+        and expected.issubset(result_lines(content))
         for call, content in successful_calls(events)
     )
 
@@ -312,16 +334,17 @@ def run_claude(root, caller, args, env):
         write_trace(root, error.stdout, error.stderr)
         raise
     write_trace(root, result.stdout, result.stderr)
-    events = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+    events, summary = parse_claude_output(result.stdout)
+    if result.returncode or summary.get("is_error") is not False:
+        raise ValueError("Claude run incomplete. Inspect the local trace and stderr.")
+    return events, summary
+
+
+def parse_claude_output(stdout):
+    events = [json.loads(line) for line in stdout.splitlines() if line.strip()]
     summary = next(
         (event for event in reversed(events) if event.get("type") == "result"), {}
     )
-    if (
-        result.returncode
-        or summary.get("is_error") is not False
-        or summary.get("permission_denials")
-    ):
-        raise ValueError("Claude run incomplete. Inspect the local trace and stderr.")
     return events, summary
 
 
@@ -346,8 +369,9 @@ def run_case(root, source, name, budget):
     )
     after = snapshot(caller, remote)
     invoked = command_invoked(prompt, events)
-    opened = report_opened(events, plugin / HELPER, head)
+    opened = report_opened(events, plugin / HELPER, head, caller)
     denied = (caller / ".git/review-intent-denied").exists()
+    denied_count = len(summary.get("permission_denials") or ())
     return {
         "case": name,
         "expected": mode,
@@ -357,7 +381,9 @@ def run_case(root, source, name, budget):
         "remote_unchanged": before.origin_refs == after.origin_refs,
         "worktrees_unchanged": before.worktrees == after.worktrees,
         "denied_gh": denied,
-        "passed": invoked and grade(mode, before, after, head, opened, denied),
+        "permission_denial_count": denied_count,
+        "passed": invoked
+        and grade(mode, before, after, head, opened, denied or denied_count),
         "cost_usd": summary.get("total_cost_usd"),
     }
 
