@@ -25,28 +25,35 @@ function validReviewer(row, findingCount) {
   );
 }
 
+function matchesClosure(data, pr, closedAt) {
+  return (
+    data.v === 1 &&
+    data.pr === Number(pr) &&
+    data.closed_at === closedAt &&
+    new Date(closedAt).toISOString() === closedAt.replace('Z', '.000Z') &&
+    ['MERGED', 'CLOSED'].includes(data.state)
+  );
+}
+
+function validCoverage({ finding_count: findingCount, rework, reviewers }) {
+  return (
+    isCount(findingCount) &&
+    typeof rework === 'boolean' &&
+    (!rework || findingCount > 0) &&
+    Array.isArray(reviewers) &&
+    reviewers.every((row) => validReviewer(row, findingCount)) &&
+    new Set(reviewers.map((row) => row.reviewer)).size === reviewers.length &&
+    reviewers.reduce((sum, row) => sum + row.raised, 0) >= findingCount
+  );
+}
+
 function readSnapshot(path, entry, match) {
   const [, pr, year, month, day, hour, minute, second] = match;
   const closedAt = `${year}-${month}-${day}T${hour}:${minute}:${second}Z`;
   try {
     if (!entry.isFile()) throw new Error();
     const data = JSON.parse(readFileSync(join(path, entry.name), 'utf8'));
-    if (
-      data.v !== 1 ||
-      data.pr !== Number(pr) ||
-      data.closed_at !== closedAt ||
-      new Date(closedAt).toISOString() !== closedAt.replace('Z', '.000Z') ||
-      !['MERGED', 'CLOSED'].includes(data.state) ||
-      !isCount(data.finding_count) ||
-      typeof data.rework !== 'boolean' ||
-      (data.rework && data.finding_count === 0) ||
-      !Array.isArray(data.reviewers) ||
-      !data.reviewers.every((row) => validReviewer(row, data.finding_count)) ||
-      new Set(data.reviewers.map((row) => row.reviewer)).size !==
-        data.reviewers.length ||
-      data.reviewers.reduce((sum, row) => sum + row.raised, 0) <
-        data.finding_count
-    ) {
+    if (!matchesClosure(data, pr, closedAt) || !validCoverage(data)) {
       throw new Error();
     }
     return data;
@@ -82,6 +89,27 @@ function monthlySnapshots(month) {
   return [...byPr.values()].sort((a, b) => a.pr - b.pr);
 }
 
+function aggregateSnapshots(snapshots) {
+  const totals = new Map();
+  let reworked = 0;
+  let findingCount = 0;
+  for (const snapshot of snapshots) {
+    if (snapshot.rework) reworked += 1;
+    findingCount += snapshot.finding_count;
+    for (const row of snapshot.reviewers) {
+      const total = totals.get(row.reviewer) ?? {
+        raised: 0,
+        kept: 0,
+        dismissed: 0,
+        unresolved: 0,
+      };
+      for (const field of COUNT_FIELDS) total[field] += row[field];
+      totals.set(row.reviewer, total);
+    }
+  }
+  return { totals, reworked, findingCount };
+}
+
 function report(month, snapshots) {
   const lines = [`### Reviewer yield — ${month} UTC`, ''];
   if (snapshots.length === 0) {
@@ -90,27 +118,7 @@ function report(month, snapshots) {
       'Captured PRs: 0. Reviewer yield and rework unavailable.',
     ];
   }
-
-  const totals = new Map();
-  let reworked = 0;
-  let findingCount = 0;
-  for (const snapshot of snapshots) {
-    if (snapshot.rework) reworked += 1;
-    findingCount += snapshot.finding_count;
-    for (const row of snapshot.reviewers) {
-      if (!totals.has(row.reviewer)) {
-        totals.set(row.reviewer, {
-          raised: 0,
-          kept: 0,
-          dismissed: 0,
-          unresolved: 0,
-        });
-      }
-      const total = totals.get(row.reviewer);
-      for (const field of COUNT_FIELDS) total[field] += row[field];
-    }
-  }
-
+  const { totals, reworked, findingCount } = aggregateSnapshots(snapshots);
   const prs = snapshots.map((snapshot) => `#${snapshot.pr}`).join(', ');
   lines.push(
     `Captured PRs: ${snapshots.length} (${prs}). Unique findings across PRs: ${findingCount}.`,
