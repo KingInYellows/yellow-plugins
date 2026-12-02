@@ -211,16 +211,18 @@ ssh-keyscan -H 192.168.1.50 >> ~/.ssh/known_hosts
 ## Session start
 
 At session start the plugin reports recent CI failures from a cached result; it
-never calls `gh` in the foreground. A result under 10 minutes old is shown as
-is. An older one, up to 7 days, is shown with its age ("as of 3 h ago") and
-refreshed in the background. A result older than 7 days, or none, is not shown
-and is only refreshed. The refresh runs `gh auth status` and `gh run list` in a
-detached process, so the next session start shows the new result. The refresh
-needs `gh` on `PATH`: without it the hook starts no refresh and shows no CI
-result, only the routing summary. All git worktrees of a repository share one
-cached result, except that a different `GH_REPO` gets its own, and a
-`--separate-git-dir` checkout is keyed on its resolved git identity (its git
-dir, or that dir's parent when it is named `.git`) rather than its path.
+never calls `gh` in the foreground. The hook does nothing unless the session's
+working directory has a `.github/workflows` directory, so start the session from
+the checkout root. A result under 10 minutes old is shown as is. An older one,
+up to 7 days, is shown with its age ("as of 3 h ago") and refreshed in the
+background. A result older than 7 days, or none, is not shown and is only
+refreshed. The refresh runs `gh auth status` and `gh run list` in a detached
+process, so the next session start shows the new result. The refresh needs `gh`
+on `PATH`: without it the hook starts no refresh and shows no CI result, only
+the routing summary. All git worktrees of a repository share one cached result,
+except that a different `GH_REPO` gets its own, and a `--separate-git-dir`
+checkout is keyed on its resolved git identity (its git dir, or that dir's
+parent when it is named `.git`) rather than its path.
 
 ## Agents
 
