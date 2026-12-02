@@ -455,7 +455,9 @@ descriptions first. Critical skills you use frequently stay listed.
 ## Security
 
 Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
-Dependabot keeps the GitHub Actions SHA pins in `.github/workflows/` current.
+Dependabot keeps most GitHub Actions SHA pins in `.github/workflows/` current;
+`anthropics/claude-code-action` is ignored in `.github/dependabot.yml`, so its
+pin is bumped by hand, in `claude.yml` and `claude-code-review.yml` together.
 
 ## License
 

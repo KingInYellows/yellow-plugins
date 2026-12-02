@@ -96,14 +96,19 @@ reaches the skill directly), plus the two reference skills:
   refreshed. The cache key is an md5 of the main checkout's path plus `GH_REPO`
   when set, so every git worktree of a repository shares one result. A
   worktree's `.git` file counts only when its gitdir's back-pointer names that
-  checkout; a `--separate-git-dir` checkout keys on its git dir instead of the
-  path. The cache also stores an md5 of the `origin` URL (not part of the key),
-  so a different repository re-cloned at the same path does not show the old
-  one's result. The refresh (`gh auth status` + `gh run list`) runs in a
-  detached `lib/refresh-cache.js`, guarded by a `refresh-<key>` marker, so the
-  next session start shows it. Its warnings, including why a refresh was skipped
-  (no `gh`, not logged in, `gh run list` failed), go to `refresh-<key>.log`,
-  overwritten each run. A data directory the hook cannot write prints one stderr
+  checkout; a `--separate-git-dir` checkout keys on its resolved git identity
+  (the git dir, or its parent when the git dir is named `.git`) instead of the
+  working-tree path. When the repository has an `origin`, the cache also stores
+  an md5 of its URL with any credentials removed (not part of the key), so a
+  different repository re-cloned at the same path does not show the old one's
+  result. A cache written before that field existed has no fingerprint and is
+  still accepted until it expires or is refreshed. The refresh
+  (`gh auth status` + `gh run list`) runs in a detached `lib/refresh-cache.js`,
+  guarded by a `refresh-<key>` marker, so the next session start shows it. Its
+  warnings, including why a refresh was skipped (not logged in, `gh run list`
+  failed), go to `refresh-<key>.log`, overwritten each run. With no `gh` on
+  `PATH` the foreground hook starts no refresh and writes no log; it shows only
+  the routing summary. A data directory the hook cannot write prints one stderr
   warning per session start. Ported from the original `session-start.sh` to a
   dependency-free Node runtime shared across hosts (`entrypoint-claude.js` /
   `entrypoint-codex.js` → `lib/run-hook.js` → `lib/session-start-core.js`); see

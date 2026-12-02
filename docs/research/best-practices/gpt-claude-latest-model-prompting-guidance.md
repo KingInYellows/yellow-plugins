@@ -97,9 +97,10 @@ during verification.
 
 ## Open questions
 
-- Resolved by the 2026-11-11 addendum for Claude (5.5 generation): whether
-  the newest point releases (GPT-5.6, and Claude's next model) have published
-  updated reasoning-effort/verbosity defaults.
+- Resolved for Claude by the 2026-11-11 addendum (5.5 generation): whether
+  Claude's next model has published updated reasoning-effort/verbosity
+  defaults. Still open for GPT-5.6, which the addendum did not recheck; the
+  July findings stand.
 - Whether Anthropic has published its own data on how prompt length/
   scaffolding affects performance (OpenAI has; no Anthropic equivalent was
   found).
@@ -246,7 +247,7 @@ Partial evidence that vendor-style matching *should* matter:
   where GPT-5 Nano scored best on YAML). Treat as unsupported. Confidence:
   low.
 
-### Freshness check (release cadence since the original pass) — historical, superseded by the 5.5 addendum below
+### Freshness check (release cadence since the original pass) — historical; only its Claude finding is superseded by the 5.5 addendum below
 
 - OpenAI: GPT-5.6 (2026-07-09) is still the newest GPT-5.x release —
   nothing newer as of 2026-07-27. Confidence: high.

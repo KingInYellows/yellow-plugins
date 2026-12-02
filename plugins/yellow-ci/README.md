@@ -215,8 +215,11 @@ never calls `gh` in the foreground. A result under 10 minutes old is shown as
 is. An older one, up to 7 days, is shown with its age ("as of 3 h ago") and
 refreshed in the background. A result older than 7 days, or none, is not shown
 and is only refreshed. The refresh runs `gh auth status` and `gh run list` in a
-detached process, so the next session start shows the new result. All git
-worktrees of a repository share one cached result.
+detached process, so the next session start shows the new result. The refresh
+needs `gh` on `PATH`: without it the hook starts no refresh and shows no CI
+result, only the routing summary. All git worktrees of a repository share one
+cached result, except that a different `GH_REPO` gets its own, and a
+`--separate-git-dir` checkout is keyed on its git dir rather than its path.
 
 ## Agents
 
