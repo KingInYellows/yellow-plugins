@@ -219,7 +219,8 @@ detached process, so the next session start shows the new result. The refresh
 needs `gh` on `PATH`: without it the hook starts no refresh and shows no CI
 result, only the routing summary. All git worktrees of a repository share one
 cached result, except that a different `GH_REPO` gets its own, and a
-`--separate-git-dir` checkout is keyed on its git dir rather than its path.
+`--separate-git-dir` checkout is keyed on its resolved git identity (its git
+dir, or that dir's parent when it is named `.git`) rather than its path.
 
 ## Agents
 
