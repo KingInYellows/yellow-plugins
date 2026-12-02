@@ -236,7 +236,7 @@ use one check).
 One row runs, in its worktree:
 
 ```bash
-claude -p --setting-sources "" --strict-mcp-config \
+CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p --setting-sources "" --strict-mcp-config \
   --plugin-dir plugins/yellow-core --plugin-dir plugins/yellow-linear --plugin-dir plugins/yellow-review \
   --model sonnet --max-budget-usd 25 --permission-mode dontAsk \
   --allowedTools 'Workflow(yellow-review:review-gate),Read(./**),Grep(./**),Glob(./**),Read(/<work>/prompts/**)' \
@@ -244,6 +244,10 @@ claude -p --setting-sources "" --strict-mcp-config \
   --output-format json '<prompt with the args JSON>'
 ```
 
+- `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` is set by `run_env()` in `eval.py`.
+  Without it `claude -p` ends background workflows after about 10 idle minutes.
+  Since Claude Code 2.1.333, SDK sessions also end background commands, monitors
+  and wakeups once the host is gone, which the same variable opts out of.
 - `-p` shows no workflow approval prompt; the launch is allowed by the
   `Workflow(yellow-review:review-gate)` rule (code.claude.com/docs/en/workflows,
   "Approve the plan before it runs"). `dontAsk` denies anything else instead of

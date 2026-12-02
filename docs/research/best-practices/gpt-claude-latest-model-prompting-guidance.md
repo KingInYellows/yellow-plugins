@@ -1,6 +1,7 @@
 # Prompting Best Practices for the Latest GPT and Claude Models
 
 **Date:** 2026-07-27
+**Last updated:** 2026-11-11 (5.5-generation addendum)
 **Method:** `/deep-research` workflow (fan-out web search → source fetch →
 3-vote adversarial claim verification → synthesis)
 **Scope:** 22 sources across 5 search angles (official Anthropic guidance,
@@ -96,8 +97,9 @@ during verification.
 
 ## Open questions
 
-- Whether the newest point releases (GPT-5.6, and Claude's next model) have
-  published updated reasoning-effort/verbosity defaults.
+- Resolved by the 2026-11-11 addendum for Claude (5.5 generation): whether
+  the newest point releases (GPT-5.6, and Claude's next model) have published
+  updated reasoning-effort/verbosity defaults.
 - Whether Anthropic has published its own data on how prompt length/
   scaffolding affects performance (OpenAI has; no Anthropic equivalent was
   found).
@@ -244,7 +246,7 @@ Partial evidence that vendor-style matching *should* matter:
   where GPT-5 Nano scored best on YAML). Treat as unsupported. Confidence:
   low.
 
-### Freshness check (release cadence since the original pass)
+### Freshness check (release cadence since the original pass) — historical, superseded by the 5.5 addendum below
 
 - OpenAI: GPT-5.6 (2026-07-09) is still the newest GPT-5.x release —
   nothing newer as of 2026-07-27. Confidence: high.

@@ -20,7 +20,8 @@ commands, see [commands-reference.md](commands-reference.md).
 
 yellow-core owns the development loop and the stack router. Every plugin that
 branches, commits or submits goes through the router to whichever stacked-PR
-provider is enabled, never to raw `git push` or `gh pr create`.
+provider is enabled, never to `gh pr create` or a push the provider's hook
+blocks.
 
 ```mermaid
 flowchart TB

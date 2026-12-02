@@ -18,22 +18,22 @@ For how these pieces call each other, see
 
 ## gt-workflow
 
-Graphite-native workflow commands for stacked PR development. Provides smart
+Graphite-native workflow skills for stacked PR development. Provides smart
 commit-and-submit with parallel audit agents, stack planning, sync, and
 navigation — all through the gt CLI.
 
 Details: [plugins/gt-workflow/README.md](../plugins/gt-workflow/README.md)
 
-| Skill (invoke as `gt-workflow:<skill>`) | What it does                                                                                         |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `gt-amend`                              | Fold working-tree changes into the current branch commit, audit them, and re-submit via Graphite.    |
-| `gt-cleanup`                            | Scan local branches for staleness and divergence, then delete or reconcile them with safeguards.     |
-| `gt-merge`                              | Merge the current stack's pull requests, from trunk up to the current branch, via Graphite.          |
-| `gt-nav`                                | Visualize your Graphite stack and navigate between its branches.                                     |
-| `gt-setup`                              | Validate Graphite CLI prerequisites and configure settings for AI agent workflows.                   |
-| `gt-stack-plan`                         | Decompose a feature into stacked PRs, ordered by dependency (plan-only).                             |
-| `gt-sync`                               | Pull latest trunk, restack all tracked branches, and untrack branches whose PRs merged.              |
-| `smart-submit`                          | Stage, audit, commit, and submit uncommitted changes via Graphite, with parallel code-review agents. |
+| Skill (invoke as `gt-workflow:<skill>`) | What it does                                                                                                                                                                        |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `gt-amend`                              | Fold working-tree changes into the current branch commit, audit them, and re-submit via Graphite.                                                                                   |
+| `gt-cleanup`                            | Scan local branches for staleness and divergence, then delete or reconcile them with safeguards.                                                                                    |
+| `gt-merge`                              | Merge the current stack's pull requests, from trunk up to the current branch, via Graphite.                                                                                         |
+| `gt-nav`                                | Visualize your Graphite stack and navigate between its branches.                                                                                                                    |
+| `gt-setup`                              | Validate Graphite CLI prerequisites and configure settings for AI agent workflows.                                                                                                  |
+| `gt-stack-plan`                         | Decompose a feature into stacked PRs, ordered by dependency (plan-only). Graphite-only; `/flow:plan` uses yellow-core's `stack-decompose` when Graphite is not the active provider. |
+| `gt-sync`                               | Pull latest trunk, restack all tracked branches, and untrack branches whose PRs merged.                                                                                             |
+| `smart-submit`                          | Stage, audit, commit, and submit uncommitted changes via Graphite, with parallel code-review agents.                                                                                |
 
 ## github-workflow
 
@@ -72,7 +72,7 @@ Details: [plugins/yellow-core/README.md](../plugins/yellow-core/README.md)
 | `/flow:decompose`         | Decompose a spec from plans/specs/ into dependency-ordered shell files in plans/shells/, enforcing R-id coverage and depends_on traceability.                                                                                                                              |
 | `/flow:expand-shell`      | Expand one shell from plans/shells/ into a concrete checkbox plan in plans/, verifying Consumes against the live codebase, then deleting the shell only after approval.                                                                                                    |
 | `/flow:pick-next-shell`   | Pick the lowest-numbered shell whose dependencies are archived in plans/complete/, expand it via /flow:expand-shell, capture learnings, and halt for a fresh /flow:work session.                                                                                           |
-| `/flow:plan`              | Transform feature descriptions into structured implementation plans                                                                                                                                                                                                        |
+| `/flow:plan`              | Transform feature descriptions into structured implementation plans; its stack decomposition option uses `gt-stack-plan` under Graphite and the provider-neutral `stack-decompose` skill otherwise                                                                         |
 | `/flow:review`            | Session-level review of plan adherence, cross-PR coherence, and scope drift with autonomous P1 fix loop                                                                                                                                                                    |
 | `/flow:spec`              | Draft a requirements spec (stable R1..Rn IDs + design) through guided dialogue, written to `plans/specs/<slug>.md` as the input to /flow:decompose.                                                                                                                        |
 | `/flow:work`              | Execute implementation plans systematically with testing and quality checks                                                                                                                                                                                                |

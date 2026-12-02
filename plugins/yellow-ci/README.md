@@ -208,6 +208,16 @@ Or pre-populate:
 ssh-keyscan -H 192.168.1.50 >> ~/.ssh/known_hosts
 ```
 
+## Session start
+
+At session start the plugin reports recent CI failures from a cached result; it
+never calls `gh` in the foreground. A result under 10 minutes old is shown as
+is. An older one, up to 7 days, is shown with its age ("as of 3 h ago") and
+refreshed in the background. A result older than 7 days, or none, is not shown
+and is only refreshed. The refresh runs `gh auth status` and `gh run list` in a
+detached process, so the next session start shows the new result. All git
+worktrees of a repository share one cached result.
+
 ## Agents
 
 - **failure-analyst** — Automatically activated when discussing CI failures

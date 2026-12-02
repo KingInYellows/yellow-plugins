@@ -25,6 +25,11 @@ provider is enabled at a time: check with `/stack:status` and switch with
 `/stack:select`. See
 [docs/stacked-prs-native-migration.md](docs/stacked-prs-native-migration.md).
 
+`/flow:plan` decomposes a plan into stacked PRs under either provider: the
+Graphite-only `gt-stack-plan` skill runs when Graphite is the ready provider,
+and yellow-core's provider-neutral `stack-decompose` skill writes the plan's
+`## Stack Decomposition` section otherwise. Neither creates branches.
+
 ## Plugins
 
 | Plugin                | Description                                                                                                                            | Components                                     |
@@ -57,9 +62,9 @@ provider is enabled at a time: check with `/stack:status` and switch with
 yellow-core runs the development loop (`/flow:brainstorm` → `/flow:plan` →
 `/flow:work` → `/flow:review`) and owns the stack router. Every command that
 branches, commits or submits goes through that router to whichever stacked-PR
-provider is enabled, never to raw `git push`. yellow-review reviews, resolves
-and gates the resulting PRs; the other plugins add context, second opinions,
-quality checks and delegation.
+provider is enabled, never to `gh pr create` or a push the provider blocks.
+yellow-review reviews, resolves and gates the resulting PRs; the other plugins
+add context, second opinions, quality checks and delegation.
 
 ```mermaid
 flowchart TB
@@ -446,6 +451,11 @@ not reduce yellow-plugins' contribution to the budget.)
 
 The warning is informational — Claude Code drops the lowest-priority
 descriptions first. Critical skills you use frequently stay listed.
+
+## Security
+
+Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+Dependabot keeps the GitHub Actions SHA pins in `.github/workflows/` current.
 
 ## License
 

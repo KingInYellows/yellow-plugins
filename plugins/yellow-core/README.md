@@ -18,7 +18,7 @@ skills from Claude command wrappers. See
 ## Prerequisites
 
 - Git
-- Graphite CLI (`gt`) recommended for branch management
+- Stack provider: GitHub-native stacks (`github-workflow`) are recommended. Graphite (`gt`) stays supported for stacks already submitted with it and retires 2026-12-28
 - For the GitHub stacked-PR provider: an authenticated `gh`, the official `github/gh-stack` extension at 0.3.0 or newer, and git 2.36 or newer. `/stack:status` and `/setup:all` report an older gh-stack or git as not ready, and a gh-stack with no version or a git whose version cannot be read as unknown.
 - github-workflow plugin (optional): under `READY_GITHUB`, stack operations run its `lib/github-stack-runtime.js` through this plugin's `lib/run-github-stack-runtime.js`, which finds it in a source checkout or the active installed version (the newest cached one when that is unknown). Without it they report `RUNTIME_NOT_FOUND` and tell you to install it or run `/stack:select`.
 
@@ -31,8 +31,8 @@ skills from Claude command wrappers. See
 | `/flow:decompose`  | Break a spec into dependency-ordered shell files in `plans/shells/` with a blocking R-id coverage gate; single-shell specs bail out to `/flow:plan` |
 | `/flow:pick-next-shell` | Pick the lowest-numbered shell whose `depends_on` are archived in `plans/complete/`, expand it, and halt for a fresh `/flow:work` session; reports cycles and the terminal state |
 | `/flow:expand-shell` | Expand one shell into a concrete `- [ ]` checkbox plan in `plans/`, verifying `Consumes` against the live codebase and deleting the shell only after approval |
-| `/flow:plan`       | Transform feature descriptions into structured plans; carries settled decisions forward and stops when research invalidates one |
-| `/flow:work`       | Execute work plans systematically                                  |
+| `/flow:plan`       | Transform feature descriptions into structured plans; carries settled decisions forward and stops when research invalidates one; stack decomposition uses `gt-stack-plan` under Graphite and `stack-decompose` otherwise |
+| `/flow:work`       | Execute work plans systematically; resumes a partly done plan, skipping merged or deleted items, with or without Graphite |
 | `/flow:review`     | Session-level review of plan adherence, cross-PR coherence, and scope drift |
 | `/flow:compound`   | Document a recently solved problem to compound knowledge. Pass `--in-pr` while on a feature branch with an open PR to draft the doc + MEMORY.md line from the PR body and commits (the default pattern in CONTRIBUTING.md "Solution Docs") |
 | `/compound:review-staged` | Manually drain the background-compounding staging ledger (M3-gated) |
@@ -120,7 +120,7 @@ grep '^STATUSLINE_VERSION' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/yellow-statuslin
 | `agent-native-audit`        | Step-by-step audit checklist for evaluating an existing codebase against agent-native principles — capability mapping, noun test, anti-pattern catalog                                                                                                              |
 | `brainstorming`       | Reference guide for iterative brainstorm dialogues — question techniques, YAGNI, approach exploration, and research escalation                                    |
 | `compound-lifecycle`  | Audit, refresh, and consolidate `docs/solutions/` with composite-scored staleness detection, BM25+cosine overlap clustering, and archive superseded entries; checks each `retire_when` condition read-only and never auto-applies a met one |
-| `create-agent-skills` | Guidance for creating skills and agents: Claude 5 body style, security-fencing for untrusted input, reviewer/scanner confidence-scored findings vs task-specific output for other archetypes, W1.5b `disallowedTools` on memory-backed read-only agents |
+| `create-agent-skills` | Guidance for creating skills and agents: current-Claude-model body style, security-fencing for untrusted input, reviewer/scanner confidence-scored findings vs task-specific output for other archetypes, W1.5b `disallowedTools` on memory-backed read-only agents |
 | `debugging`           | Systematic root-cause debugging with causal-chain gate, prediction-for-uncertain-links hypotheses, three-failed-attempts smart escalation, and conditional defense-in-depth |
 | `git-worktree`        | Git worktree management for parallel development                                                                                                                  |
 | `ideation`            | Generate 3 grounded approaches via the Toulmin warrant contract and MIDAS filtering, then route the winner into `brainstorm-orchestrator` via the Agent tool      |

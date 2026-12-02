@@ -71,7 +71,7 @@ Source of truth for membership and order: `pluginOrder` in
   `credential-status.sh`. Hooks on `SessionStart` / `Stop` / `PreCompact`.
 - **gt-workflow** — Graphite stacked-PR provider (`gt` CLI + Graphite MCP).
   `gt-*` and `smart-submit` commands; Bash hooks block raw `git push`.
-- **github-workflow** — GitHub-native stacked-PR provider (`gh stack`). 9
+- **github-workflow** — GitHub-native stacked-PR provider (`gh stack`). 10
   `/github-stack:*` commands (the GitHub side of the registry's 9 operations)
   plus `lib/github-stack-runtime.js`, the adapter behind `/flow:work`'s
   lower-level stack primitives. Same Bash hook names as gt-workflow, with its
@@ -527,10 +527,11 @@ in `--- ruvector learnings (begin/end) ---` (`session-start.sh`).
 
 gt-workflow and github-workflow (whichever is installed; both declare hooks with
 the same names, each backed by its own policy files): `PreToolUse` on Bash runs
-`check-git-push`, which tokenizes the command and denies raw `git push`
-(including `git -C dir push` and `bash -c` forms). gt-workflow's message points
-at `gt submit --no-interactive`; github-workflow's points at the
-`github-stack-submit` skill / `/github-stack:submit`. `PostToolUse` on Bash runs
+`check-git-push`, which tokenizes the command. gt-workflow's denies raw
+`git push` (including `git -C dir push` and `bash -c` forms) and points at
+`gt submit --no-interactive`. github-workflow's allows a plain `git push` and
+denies force, mirror and delete pushes and pushes it cannot read, pointing at
+the `github-stack-submit` skill / `/github-stack:submit`. `PostToolUse` on Bash runs
 `check-commit-message`, which warns on non-conventional commit messages — on
 `gt modify` / `gt commit` / `gt create` for gt-workflow, on `git commit` for
 github-workflow. Both are Node (`hooks/scripts/entrypoint-claude.js`), 5s
@@ -608,7 +609,7 @@ Operators: `docs/operations/runbook.md` — `gh run view`, local
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Hook crash / write fail             | stderr only; still emit `{"continue": true}` or empty `systemMessage`                                                                                                               |
 | `set -e` avoided in hooks           | unexpected non-zero cannot skip the continue JSON                                                                                                                                   |
-| Raw `git push` in Bash              | stacked-PR provider `PreToolUse` hook denies it (exit 2); a command it cannot tokenize is denied, but a malformed hook envelope is allowed                                          |
+| Blocked `git push` in Bash          | stacked-PR provider `PreToolUse` hook denies it (exit 2): raw push under gt-workflow; force, mirror, delete or unreadable push under github-workflow; a command it cannot tokenize is denied, but a malformed hook envelope is allowed                                          |
 | Missing MCP key                     | varies by server (see MCP and credentials): Perplexity hard-fails at MCP start; Tavily/Exa still exec and error on tool calls; Semgrep execs unconditionally; Morph warns and exits |
 | Morph install lock timeout (20s)    | wrapper exits 1; `/morph:setup`; session continues without Morph                                                                                                                    |
 | Stack not `READY_*`                 | stop; print router `detail` inside an untrusted fence                                                                                                                               |
