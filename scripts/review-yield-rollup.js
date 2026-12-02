@@ -1,0 +1,149 @@
+#!/usr/bin/env node
+'use strict';
+
+const { execFileSync } = require('node:child_process');
+const { readFileSync, readdirSync } = require('node:fs');
+const { join } = require('node:path');
+
+const ARCHIVE_NAME =
+  /^([1-9]\d{0,9})-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z\.json(?![\s\S])/u;
+const COUNT_FIELDS = ['raised', 'kept', 'dismissed', 'unresolved'];
+
+function isCount(value) {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
+function validReviewer(row, findingCount) {
+  return (
+    row &&
+    typeof row.reviewer === 'string' &&
+    /^[A-Za-z0-9._-]{1,64}(?![\s\S])/u.test(row.reviewer) &&
+    COUNT_FIELDS.every((field) => isCount(row[field])) &&
+    row.raised > 0 &&
+    row.raised <= findingCount &&
+    row.raised === row.kept + row.dismissed + row.unresolved
+  );
+}
+
+function readSnapshot(path, entry, match) {
+  const [, pr, year, month, day, hour, minute, second] = match;
+  const closedAt = `${year}-${month}-${day}T${hour}:${minute}:${second}Z`;
+  try {
+    if (!entry.isFile()) throw new Error();
+    const data = JSON.parse(readFileSync(join(path, entry.name), 'utf8'));
+    if (
+      data.v !== 1 ||
+      data.pr !== Number(pr) ||
+      data.closed_at !== closedAt ||
+      new Date(closedAt).toISOString() !== closedAt.replace('Z', '.000Z') ||
+      !['MERGED', 'CLOSED'].includes(data.state) ||
+      !isCount(data.finding_count) ||
+      typeof data.rework !== 'boolean' ||
+      (data.rework && data.finding_count === 0) ||
+      !Array.isArray(data.reviewers) ||
+      !data.reviewers.every((row) => validReviewer(row, data.finding_count)) ||
+      new Set(data.reviewers.map((row) => row.reviewer)).size !==
+        data.reviewers.length ||
+      data.reviewers.reduce((sum, row) => sum + row.raised, 0) <
+        data.finding_count
+    ) {
+      throw new Error();
+    }
+    return data;
+  } catch {
+    throw new Error(`Invalid reviewer yield archive ${entry.name}`);
+  }
+}
+
+function monthlySnapshots(month) {
+  const gitDir = execFileSync(
+    'git',
+    ['rev-parse', '--path-format=absolute', '--git-common-dir'],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
+  ).replace(/\r?\n$/u, '');
+  const path = join(gitDir, 'yellow-review', 'findings-yield');
+  let entries;
+  try {
+    entries = readdirSync(path, { withFileTypes: true });
+  } catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
+  const byPr = new Map();
+  for (const entry of entries) {
+    const match = ARCHIVE_NAME.exec(entry.name);
+    if (!match || `${match[2]}-${match[3]}` !== month) continue;
+    const snapshot = readSnapshot(path, entry, match);
+    const previous = byPr.get(snapshot.pr);
+    if (!previous || snapshot.closed_at > previous.closed_at) {
+      byPr.set(snapshot.pr, snapshot);
+    }
+  }
+  return [...byPr.values()].sort((a, b) => a.pr - b.pr);
+}
+
+function report(month, snapshots) {
+  const lines = [`### Reviewer yield — ${month} UTC`, ''];
+  if (snapshots.length === 0) {
+    return [
+      ...lines,
+      'Captured PRs: 0. Reviewer yield and rework unavailable.',
+    ];
+  }
+
+  const totals = new Map();
+  let reworked = 0;
+  let findingCount = 0;
+  for (const snapshot of snapshots) {
+    if (snapshot.rework) reworked += 1;
+    findingCount += snapshot.finding_count;
+    for (const row of snapshot.reviewers) {
+      if (!totals.has(row.reviewer)) {
+        totals.set(row.reviewer, {
+          raised: 0,
+          kept: 0,
+          dismissed: 0,
+          unresolved: 0,
+        });
+      }
+      const total = totals.get(row.reviewer);
+      for (const field of COUNT_FIELDS) total[field] += row[field];
+    }
+  }
+
+  const prs = snapshots.map((snapshot) => `#${snapshot.pr}`).join(', ');
+  lines.push(
+    `Captured PRs: ${snapshots.length} (${prs}). Unique findings across PRs: ${findingCount}.`,
+    `Rework: ${reworked}/${snapshots.length} PRs (${((100 * reworked) / snapshots.length).toFixed(1)}%).`,
+    ''
+  );
+  if (totals.size === 0) return [...lines, 'No findings in captured reviews.'];
+
+  lines.push(
+    '| Reviewer | Raised | Kept | Dismissed | Unresolved |',
+    '| --- | ---: | ---: | ---: | ---: |'
+  );
+  for (const reviewer of [...totals.keys()].sort()) {
+    const counts = COUNT_FIELDS.map((field) => totals.get(reviewer)[field]);
+    lines.push(`| \`${reviewer}\` | ${counts.join(' | ')} |`);
+  }
+  return lines;
+}
+
+const [, , flag, month, ...extra] = process.argv;
+if (
+  flag !== '--month' ||
+  month?.length !== 7 ||
+  !/^\d{4}-(0[1-9]|1[0-2])$/u.test(month) ||
+  extra.length
+) {
+  console.error('Usage: node scripts/review-yield-rollup.js --month YYYY-MM');
+  process.exitCode = 2;
+} else {
+  try {
+    console.log(report(month, monthlySnapshots(month)).join('\n'));
+  } catch (error) {
+    console.error(`[review-yield-rollup] ${error.message}`);
+    process.exitCode = 1;
+  }
+}

@@ -495,7 +495,12 @@ at a time:
 
 `--non-interactive` reconciles and applies nothing, and keeps the ledger of a PR
 that has merged or closed. Attended triage of such a PR asks before deleting its
-ledger. `--prune <PR#>` deletes the ledger of a merged or closed PR.
+ledger. `--prune <PR#>` archives reviewer counts before deleting the ledger of
+a merged or closed PR. An archive failure preserves the ledger for retry.
+Run `lib/review-ledger.sh export-yield <PR#>` from the reviewed clone using the
+installed plugin script to archive counts and keep the ledger. The
+[quality scorecard](../../docs/research/quality-scorecard.md) documents the
+archive and monthly rollup.
 
 Triage Step 3, sweep Step 3b and sweep-all Step 2b each record a closed or
 merged PR's live state via `review-ledger.sh refresh-state`, so the SessionStart

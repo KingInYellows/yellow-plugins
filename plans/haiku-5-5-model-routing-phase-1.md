@@ -846,6 +846,10 @@ Kept `inherit`, with the reason recorded:
 > the status note at the top. The lists are kept as the record of what was
 > planned.
 
+> CLAUDE-314 resolved Open Question 6. The yellow-review ledger owns the
+> closed-PR export and the maintainer refreshes the
+> [quality scorecard](../docs/research/quality-scorecard.md).
+
 - **Phase 2, replay-gated:** first build the per-reviewer yield rollup from the
   review ledger's `reviewers` array. The ledger is per clone and pruned when a
   PR closes, so it needs an export or retention step; the owner is TBD (Open

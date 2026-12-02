@@ -274,10 +274,11 @@ copies under `references/review-sweep/`, `review-sweep-all/` and
 - `lib/run-github-stack-runtime.js` — entry to github-workflow's runtime;
   byte-identical copy of yellow-core's
 - `lib/review-ledger.sh` — durable per-PR findings ledger (append-only JSONL
-  under the git common dir); never put a PR-controlled file name on a command
-  line; a ledger error never aborts a review; procedure in
-  `references/review-pr/ledger.md`, so keep `/review:pr` and `/review:all` in
-  parity through that file
+  under the Git common directory). Keep `/review:pr` and `/review:all` in
+  parity through `references/review-pr/ledger.md`. Use `export-yield` to
+  snapshot aggregate counts after closure. Explicit prune snapshots counts
+  before deleting the ledger. Keep PR-controlled file names off command lines
+  and let the review continue on a ledger error.
 - `lib/persona-shadow.sh` — opt-in persona-selection shadow log for `/review:pr`
   Step 4; procedure in `references/review-pr/persona-shadow.md`
 - `lib/stage-learning.sh` — stages unattended `/review:pr` learnings in

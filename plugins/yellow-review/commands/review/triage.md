@@ -47,10 +47,12 @@ RL="${CLAUDE_PLUGIN_ROOT}/lib/review-ledger.sh"
 "$RL" prune <PR>
 ```
 
-Exit 0 printed `pruned: …`; exit 3 means the PR is still open and nothing was
-deleted; exit 6 means its state could not be read. Report the one line and stop.
-Prune is the only way a ledger is deleted, and the library checks
-`gh pr view <PR> --json state` itself before deleting anything.
+Exit 0 prints `pruned: …`. Exit 1 reports an archive or filesystem failure,
+exit 3 means the PR is still open, exit 4 means the ledger lock is busy, and
+exit 6 means PR metadata could not be verified. Report the result and stop.
+The library verifies closure and saves aggregate reviewer counts under the
+ledger lock before deleting the ledger. If archiving fails, the ledger is
+preserved for retry.
 
 ## Step 3: Resolve the PR and fetch its head
 
