@@ -32,7 +32,7 @@ skills from Claude command wrappers. See
 | `/flow:pick-next-shell` | Pick the lowest-numbered shell whose `depends_on` are archived in `plans/complete/`, expand it, and halt for a fresh `/flow:work` session; reports cycles and the terminal state |
 | `/flow:expand-shell` | Expand one shell into a concrete `- [ ]` checkbox plan in `plans/`, verifying `Consumes` against the live codebase and deleting the shell only after approval |
 | `/flow:plan`       | Transform feature descriptions into structured plans; carries settled decisions forward and stops when research invalidates one; stack decomposition uses `gt-stack-plan` on `READY_GRAPHITE` with tooling confirmed and `stack-decompose` otherwise |
-| `/flow:work`       | Execute work plans systematically; resumes a partly done plan, skipping an item whose branch was deleted only after verifying its PR merged, with or without Graphite |
+| `/flow:work`       | Execute work plans systematically; resumes a partly done plan, with or without Graphite; an item whose branch was deleted is skipped automatically only after its PR is verified merged, otherwise it asks whether to re-execute or skip it |
 | `/flow:review`     | Session-level review of plan adherence, cross-PR coherence, and scope drift |
 | `/flow:compound`   | Document a recently solved problem to compound knowledge. Pass `--in-pr` while on a feature branch with an open PR to draft the doc + MEMORY.md line from the PR body and commits (the default pattern in CONTRIBUTING.md "Solution Docs") |
 | `/compound:review-staged` | Manually drain the background-compounding staging ledger (M3-gated) |
