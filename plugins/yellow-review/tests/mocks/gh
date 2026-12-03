@@ -41,7 +41,7 @@
 #   pr view --json author,reviews,comments
 #                                        MOCK_GH_PRIOR_FIXTURE, MOCK_GH_FAIL
 #   pr view                              MOCK_GH_{FAIL,PR_STATE,HEAD_OID,
-#                                        BASE_OID}
+#                                        BASE_OID,CLOSED_AT}
 #   */compare/*, repos/.../pulls/<n>     MOCK_GH_COMPARE_{FAIL,FIXTURE},
 #                                        MOCK_GH_PULL_{BASE,DEFAULT,HEAD}
 # The reply arms match bare thread-id substrings, so order matters: a new id
@@ -905,7 +905,7 @@ case "$ALL_ARGS" in
     printf '  PRRT_resolved → already resolved error\n' >&2
     printf '  PRRT_ratelimited / PRRT_ratelimit_once / PRRT_forbidden → rate limit / permission error\n' >&2
     printf '  PRRT_gql* / PRRT_bare429 / PRRT_auth401 / PRRT_plain403 / PRRT_generic500 → typed and bare gh failures (exit 1)\n' >&2
-    printf '  pr view <n>  → {state,headRefOid,baseRefOid} from MOCK_GH_* env\n' >&2
+    printf '  pr view <n>  → {state,headRefOid,baseRefOid,closedAt} from MOCK_GH_* env\n' >&2
     printf '  latestOpinionatedReviews → blockers-response.json (MOCK_GH_BLOCKERS_*)\n' >&2
     printf '  */protection → MOCK_GH_PROTECTION; */rules/branches/* → MOCK_GH_RULES\n' >&2
     printf '  ReplyPrecheck / addPullRequestReviewThreadReply → PRRT_reply_* arms\n' >&2

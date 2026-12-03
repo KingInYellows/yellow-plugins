@@ -127,7 +127,11 @@ setup() {
   [ ! -e "$LEDGER_DIR/$LEDGER_PR.jsonl" ]
   [ ! -e "$LEDGER_DIR/$LEDGER_PR.pending" ]
   [ -f "$LEDGER_DIR/$LEDGER_PR.closed" ]
-  [ -f "${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json" ]
+  jq -e --argjson pr "$LEDGER_PR" '. == {
+    v: 1, pr: $pr, state: "MERGED", closed_at: "2026-10-20T19:34:32Z",
+    finding_count: 1, rework: false, reviewers: [
+      {reviewer: "correctness-reviewer", raised: 1, kept: 0, dismissed: 0, unresolved: 1}
+    ]}' "${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
   MOCK_GH_FAIL=1 run -6 "$RL" prune "$LEDGER_PR"
 }
 

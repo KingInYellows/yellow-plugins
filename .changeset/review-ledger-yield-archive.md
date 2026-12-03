@@ -1,5 +1,5 @@
 ---
-"yellow-review": patch
+"yellow-review": minor
 ---
 
 Preserve aggregate reviewer yield when pruning a closed PR's ledger and add
