@@ -541,7 +541,9 @@ class GradeMathTest(unittest.TestCase):
         g = golden("1895-recall-cache-path-key")
         self.assertTrue(hit(g, "Cache key is only the store path, so a recreated store reuses stale recall"))
         self.assertTrue(hit(g, "Keying by STORE_DIR alone serves a deleted store's memories to a new store"))
+        self.assertTrue(hit(g, "Path-only cache key returns the wrong store's memories"))
         self.assertFalse(hit(g, "cksum output is not portable; use a stable hash for the key"))
+        self.assertFalse(hit(g, "Wrong exit code when the cache path is missing"))
         self.assertFalse(hit(g, "Quote STORE_DIR when building the path"))
 
     def test_a_line_past_the_end_of_the_golden_file_still_matches(self):

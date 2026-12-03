@@ -12,7 +12,7 @@
       "line": 162,
       "match": [
         "key|cksum|path|STORE_DIR",
-        "stale|recreat|replac|reus|inode|same path|(?:old|previous|another|different|deleted) store"
+        "stale|recreat|replac|reus|inode|same path|(?:old|previous|another|different|deleted|wrong) store|wrong memor"
       ]
     }
   ],
