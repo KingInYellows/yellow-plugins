@@ -1,6 +1,6 @@
 ---
 name: design-lens-reviewer
-description: "Reviews planning documents for missing design decisions — information architecture, interaction states, user flows, accessibility, and AI slop risk. Uses dimensional rating (0-10) to identify gaps that would block or derail implementation. Use when reviewing PRDs, specs, or feature plans that include UI/UX surface area via /docs:review."
+description: "Selected by /docs:review. Finds missing design decisions in a plan with UI or UX surface: information architecture, interaction states, user flows and accessibility, each rated 0-10."
 model: sonnet
 effort: medium
 background: true
