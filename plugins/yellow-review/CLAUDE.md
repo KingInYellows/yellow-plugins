@@ -1,7 +1,8 @@
 # yellow-review Plugin
 
 Multi-agent PR review with adaptive agent selection, parallel comment
-resolution, and sequential stack review. Graphite-native workflow.
+resolution, and sequential stack review. Provider-neutral: works with
+GitHub-native or Graphite stacks.
 
 ## Conventions
 
@@ -49,9 +50,9 @@ resolution, and sequential stack review. Graphite-native workflow.
 - Always confirm with user via `AskUserQuestion` before pushing changes — never
   auto-push without human approval. **Exceptions** (commands that intentionally
   run unattended and suppress every push gate by design):
-  - `/review:resolve-stack` — walks a Graphite stack invoking
-    `/review:resolve --non-interactive` per PR (which may file up to 3 follow-up
-    issues per PR unattended)
+  - `/review:resolve-stack` — walks the enabled provider's stack (GitHub-native
+    or Graphite) invoking `/review:resolve --non-interactive` per PR (which may
+    file up to 3 follow-up issues per PR unattended)
   - `/review:sweep` — invokes `/review:pr --non-interactive` then
     `/review:resolve --non-interactive` on a single PR with no gates
   - `/review:sweep-all` — loops `/review:sweep` over every open non-draft PR you
@@ -85,9 +86,9 @@ it before editing a script, library or command.
   `--non-interactive` suppresses all gates. It re-checks the PR head before the
   commit, the submit and the write phase, and stops with a recovery patch when
   another writer pushed meanwhile
-- `/review:resolve-stack` — walk a Graphite stack bottom-up running
-  `/review:resolve --non-interactive`, fully unattended; ends with the
-  `ResolveStack:` outcome line
+- `/review:resolve-stack` — walk the enabled provider's stack (GitHub-native or
+  Graphite) bottom-up running `/review:resolve --non-interactive`, fully
+  unattended; ends with the `ResolveStack:` outcome line
 - `/review:all` — sequential review of multiple PRs (stack, all open, or one)
 - `/review:sweep` — `/review:pr` then `/review:resolve` then `/review:triage` on
   one PR, all non-interactive
