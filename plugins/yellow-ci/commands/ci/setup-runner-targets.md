@@ -1,6 +1,7 @@
 ---
 name: ci:setup-runner-targets
-description: 'Configure runner pool targets, routing rules, and semantic metadata for CI workflow optimization. Supports interactive wizard, YAML import, and GitHub API discovery. Use when setting up runner-aware CI optimization or after changing your runner fleet.'
+# prettier-ignore
+description: "Use when setting up runner-aware CI optimization or after the runner fleet changes. Configures runner pools, routing rules and metadata by wizard, YAML import or GitHub API discovery."
 argument-hint: ''
 allowed-tools:
   - Bash

@@ -988,6 +988,193 @@
       "heldoutAccuracy": 1,
       "meanTriggerRatePositive": 0.875,
       "meanTriggerRateNegative": 0
+    },
+    "yellow-ci:diagnose": {
+      "queries": [
+        {
+          "name": "yellow-ci--diagnose--p01",
+          "set": "yellow-ci:diagnose",
+          "trigger": true,
+          "split": "train",
+          "q": "CI failed on my last push to main. Why did it fail?",
+          "runs": 3,
+          "fired": 3,
+          "rate": 1,
+          "pass": true
+        },
+        {
+          "name": "yellow-ci--diagnose--p02",
+          "set": "yellow-ci:diagnose",
+          "trigger": true,
+          "split": "train",
+          "q": "The GitHub Actions build for PR 412 is red. Figure out what broke and how to fix it.",
+          "runs": 3,
+          "fired": 3,
+          "rate": 1,
+          "pass": true
+        },
+        {
+          "name": "yellow-ci--diagnose--p03",
+          "set": "yellow-ci:diagnose",
+          "trigger": true,
+          "split": "train",
+          "q": "Diagnose GitHub Actions run 9876543210 in acme/api; the test job keeps failing.",
+          "runs": 3,
+          "fired": 3,
+          "rate": 1,
+          "pass": true
+        },
+        {
+          "name": "yellow-ci--diagnose--p04",
+          "set": "yellow-ci:diagnose",
+          "trigger": true,
+          "split": "train",
+          "q": "Our nightly workflow failed again on the self-hosted runner. What's the root cause?",
+          "runs": 3,
+          "fired": 3,
+          "rate": 1,
+          "pass": true
+        },
+        {
+          "name": "yellow-ci--diagnose--p05",
+          "set": "yellow-ci:diagnose",
+          "trigger": true,
+          "split": "train",
+          "q": "What broke the build? The deploy workflow went red an hour ago.",
+          "runs": 3,
+          "fired": 3,
+          "rate": 1,
+          "pass": true
+        },
+        {
+          "name": "yellow-ci--diagnose--p06",
+          "set": "yellow-ci:diagnose",
+          "trigger": true,
+          "split": "heldout",
+          "q": "Look at the failed CI run on my branch and tell me how to get it green.",
+          "runs": 3,
+          "fired": 3,
+          "rate": 1,
+          "pass": true
+        },
+        {
+          "name": "yellow-ci--diagnose--p07",
+          "set": "yellow-ci:diagnose",
+          "trigger": true,
+          "split": "heldout",
+          "q": "The build job in GitHub Actions exits with code 137. Can you work out why?",
+          "runs": 3,
+          "fired": 3,
+          "rate": 1,
+          "pass": true
+        },
+        {
+          "name": "yellow-ci--diagnose--p08",
+          "set": "yellow-ci:diagnose",
+          "trigger": true,
+          "split": "heldout",
+          "q": "The pipeline has been failing in GitHub Actions since this morning. Find out why.",
+          "runs": 3,
+          "fired": 3,
+          "rate": 1,
+          "pass": true
+        },
+        {
+          "name": "yellow-ci--diagnose--n09",
+          "set": "yellow-ci:diagnose",
+          "trigger": false,
+          "split": "train",
+          "q": "Show me the status of the latest CI runs on this repo.",
+          "runs": 3,
+          "fired": 0,
+          "rate": 0,
+          "pass": true
+        },
+        {
+          "name": "yellow-ci--diagnose--n10",
+          "set": "yellow-ci:diagnose",
+          "trigger": false,
+          "split": "train",
+          "q": "Lint .github/workflows/ci.yml for self-hosted runner pitfalls before I push.",
+          "runs": 3,
+          "fired": 0,
+          "rate": 0,
+          "pass": true
+        },
+        {
+          "name": "yellow-ci--diagnose--n11",
+          "set": "yellow-ci:diagnose",
+          "trigger": false,
+          "split": "train",
+          "q": "Is our self-hosted runner runner-01 healthy? Check its disk and Docker over SSH.",
+          "runs": 3,
+          "fired": 0,
+          "rate": 0,
+          "pass": true
+        },
+        {
+          "name": "yellow-ci--diagnose--n12",
+          "set": "yellow-ci:diagnose",
+          "trigger": false,
+          "split": "train",
+          "q": "Our CI is slow. Suggest caching changes to speed up the GitHub Actions workflows.",
+          "runs": 3,
+          "fired": 0,
+          "rate": 0,
+          "pass": true
+        },
+        {
+          "name": "yellow-ci--diagnose--n13",
+          "set": "yellow-ci:diagnose",
+          "trigger": false,
+          "split": "train",
+          "q": "Write a GitHub Actions workflow that runs pnpm test on every pull request.",
+          "runs": 3,
+          "fired": 0,
+          "rate": 0,
+          "pass": true
+        },
+        {
+          "name": "yellow-ci--diagnose--n14",
+          "set": "yellow-ci:diagnose",
+          "trigger": false,
+          "split": "heldout",
+          "q": "My unit test test_parse_date fails locally with an AssertionError. Fix it.",
+          "runs": 3,
+          "fired": 0,
+          "rate": 0,
+          "pass": true
+        },
+        {
+          "name": "yellow-ci--diagnose--n15",
+          "set": "yellow-ci:diagnose",
+          "trigger": false,
+          "split": "heldout",
+          "q": "Set up the SSH config so the CI tooling can reach our new self-hosted runners.",
+          "runs": 3,
+          "fired": 0,
+          "rate": 0,
+          "pass": true
+        },
+        {
+          "name": "yellow-ci--diagnose--n16",
+          "set": "yellow-ci:diagnose",
+          "trigger": false,
+          "split": "heldout",
+          "q": "What does runs-on: self-hosted mean in a GitHub Actions workflow file?",
+          "runs": 3,
+          "fired": 0,
+          "rate": 0,
+          "pass": true
+        }
+      ],
+      "recall": 1,
+      "precision": 1,
+      "specificity": 1,
+      "accuracy": 1,
+      "heldoutAccuracy": 1,
+      "meanTriggerRatePositive": 1,
+      "meanTriggerRateNegative": 0
     }
   }
 }

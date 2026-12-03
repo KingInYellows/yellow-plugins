@@ -1,7 +1,7 @@
 ---
 name: ci:runner-health
 # prettier-ignore
-description: "Check self-hosted runner health via SSH. Use when user asks \"runner status\", \"is runner healthy\", \"check runner\", or wants to verify infrastructure before diagnosing CI failures. Disk cleanup is typed-only: tell the user to run /ci:runner-cleanup."
+description: "Use when the user asks whether a self-hosted runner is healthy, online or short on disk. Checks it over SSH. Disk cleanup is typed-only: tell the user to run /ci:runner-cleanup."
 argument-hint: '[runner-name]'
 allowed-tools:
   - Bash

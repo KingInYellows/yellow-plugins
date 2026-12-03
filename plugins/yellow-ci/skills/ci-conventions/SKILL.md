@@ -1,7 +1,7 @@
 ---
 name: ci-conventions
 # prettier-ignore
-description: 'Shared CI conventions reference (not an executable action) — validation rules, failure patterns (F01-F12), error catalog, and security patterns. Consult when agents or commands need CI-specific validation or pattern-matching reference.'
+description: "Reference, not an action: CI validation rules, failure patterns F01-F12, error catalog and security patterns that yellow-ci commands and agents consult."
 user-invocable: false
 ---
 

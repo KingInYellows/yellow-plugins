@@ -1,6 +1,7 @@
 ---
 name: workflow-optimizer
-description: "GitHub Actions workflow optimization specialist. Use when analyzing CI performance, suggesting caching strategies, or improving workflow efficiency. Triggers on \"optimize workflows\", \"why is CI slow?\", \"add caching\", or when lint finds optimization opportunities (W02, W04, W08)."
+# prettier-ignore
+description: "Use when CI is slow or the user asks to optimize GitHub Actions workflows or add caching, or when lint flags W02, W04 or W08. Suggests caching and efficiency changes."
 model: sonnet
 effort: medium
 color: cyan

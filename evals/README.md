@@ -149,10 +149,11 @@ The table shows the current baseline for each set.
 | `yellow-review:resolve-pr` |   1.00 |        1.00 |          1.00 |                    1.00 |
 | `yellow-review:review-pr`  |   1.00 |        1.00 |          1.00 |                    0.96 |
 | `yellow-docs:review`       |   1.00 |        1.00 |          1.00 |                    0.88 |
+| `yellow-ci:diagnose`       |   1.00 |        1.00 |          1.00 |                    1.00 |
 
 No near miss fired its target in the listed results. The later runs used Sonnet
 5.5 and 3 runs per query, on Claude Code 2.1.332 until 2026-11-30 and 2.1.335
-from 2026-12-03.
+from 2026-12-03 (2.1.336 for `yellow-ci:diagnose`).
 
 - **2026-11-25.** The first CLAUDE-326 slice raised recall for `debugging` from
   0.13 to 1.00 and `/flow:plan` from 0.25 to 0.75. The two sets cost 7.45 USD
@@ -196,3 +197,11 @@ from 2026-12-03.
   focus (they are dispatched by name) and made the other `/docs:*` commands
   trigger-first, lowering yellow-docs from 4,693 to 3,527 characters. Two runs,
   Claude Code 2.1.335: 4.64 USD API-equivalent, not a bill.
+- **2026-12-03.** CLAUDE-326 slice 4 added the `yellow-ci:diagnose` set (8
+  failed-run diagnoses, 8 near misses naming CI status, workflow lint, runner
+  health, runner setup, caching, writing a workflow and a local test failure).
+  The target is the `ci-diagnose` skill that `/ci:diagnose` wraps. The old
+  description already scored 1.00 on every metric. The trigger-first rewrite of
+  every yellow-ci description also scored 1.00 with no near miss firing,
+  lowering yellow-ci from 4,515 to 3,393 characters. Two runs, Claude Code
+  2.1.336: 4.68 USD API-equivalent, not a bill.

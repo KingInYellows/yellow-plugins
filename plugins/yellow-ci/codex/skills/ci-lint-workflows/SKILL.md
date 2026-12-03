@@ -1,6 +1,6 @@
 ---
 name: ci-lint-workflows
-description: Lint GitHub Actions workflows for self-hosted runner issues (W01-W14). Use when checking workflows before pushing or finding common CI pitfalls; previews and confirms before applying any fix.
+description: Use when the user asks to lint or check GitHub Actions workflow files before pushing. Finds self-hosted runner pitfalls (W01-W14); previews and confirms before applying any fix.
 ---
 
 ## What It Does

@@ -1,6 +1,6 @@
 ---
 name: ci-setup
-description: Check CI prerequisites and configure the self-hosted runner SSH config. Use when first installing the plugin, after adding runners, or when CI commands fail with auth or connectivity errors.
+description: Use when first installing yellow-ci, after adding runners, or when CI commands fail with auth or connectivity errors. Checks prerequisites and writes the runner SSH config.
 ---
 
 ## What It Does

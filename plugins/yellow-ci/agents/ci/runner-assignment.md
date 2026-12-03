@@ -1,6 +1,7 @@
 ---
 name: runner-assignment
-description: 'GitHub Actions runner assignment specialist. Analyzes workflow jobs against available self-hosted runner inventory to recommend optimal runs-on values. Use when spawned by ci:setup-self-hosted with a fenced runner inventory.'
+# prettier-ignore
+description: "Selected by ci:setup-self-hosted with a fenced runner inventory. Matches workflow jobs to self-hosted runners and recommends runs-on values."
 model: haiku
 effort: low
 color: yellow

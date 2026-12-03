@@ -1,7 +1,7 @@
 ---
 name: ci-diagnose
 # prettier-ignore
-description: 'Diagnose a CI failure now — fetch the failed run, redact and match its logs against the F01-F12 pattern library, and report root cause with fixes. Use when a GitHub Actions run has failed and you want its root cause and a fix now (for the reference workflow guide, use the diagnose-ci skill).'
+description: "Use when a GitHub Actions run failed and the user asks why CI broke, what broke the build, or how to get it green. Fetches the run, matches its logs to failure patterns F01-F12 and reports root cause and fixes. Not for tests failing locally or the pattern reference (diagnose-ci)."
 user-invocable: false
 ---
 
