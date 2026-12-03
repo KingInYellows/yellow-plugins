@@ -12,9 +12,10 @@ a `## Stack Decomposition` section into the plan for `/flow:work` to execute.
 Plan-only: it creates no branches, runs no `gt` or `gh stack` command, and works
 the same whatever stacked-PR provider is enabled.
 
-It writes the same format that gt-workflow's `gt-stack-plan` writes, so
-`/flow:work` (the consumer, `commands/flow/work.md` Phase 1 step 2a) parses
-either producer's output identically.
+It writes the format defined by yellow-core's `stack-decomposition-format`
+skill, the same contract gt-workflow's `gt-stack-plan` follows, so `/flow:work`
+(the consumer, `commands/flow/work.md` Phase 1 step 2a) parses either producer's
+output identically.
 
 ## When to Use
 
@@ -111,31 +112,9 @@ Write nothing unless the user picks save.
 
 ### Step 3: Write the section
 
-Write this block, one `###` item per branch, numbered from 1 at the base:
-
-```markdown
-## Stack Decomposition
-
-<!-- stack-topology: linear -->
-<!-- stack-trunk: main -->
-
-### 1. feat/branch-slug-one
-
-- **Type:** feat
-- **Description:** One-line summary used as the PR title
-- **Scope:** path/to/file1.ts, path/to/dir/
-- **Tasks:** 1.1, 1.2
-- **Depends on:** (none)
-- **Linear:** ENG-123
-
-### 2. fix/branch-slug-two
-
-- **Type:** fix
-- **Description:** One-line summary used as the PR title
-- **Scope:** path/to/file3.ts
-- **Tasks:** 2.1
-- **Depends on:** #1
-```
+Invoke the `Skill` tool with `skill: "yellow-core:stack-decomposition-format"`
+and write the section in exactly that format, one `###` item per branch,
+numbered from 1 at the base.
 
 - `Type`, `Description`, `Scope`, `Tasks` and `Depends on` are required;
   `Linear` appears only when Step 1 found an issue for the item. `Tasks` lists

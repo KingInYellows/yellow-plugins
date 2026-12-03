@@ -9,6 +9,7 @@ allowed-tools:
   - Glob
   - Grep
   - Write
+  - Edit
   - Agent
   - AskUserQuestion
   - ToolSearch

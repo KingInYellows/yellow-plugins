@@ -167,7 +167,7 @@ pipeline.
   work lives in `skills/git-worktree/scripts/worktree-restack.sh`; the command
   holds no `gt` / `gh stack` literals
 
-## Skills (23)
+## Skills (25)
 
 - `agent-native-architecture` — reference for the five agent-native architecture
   principles (action parity, context parity, shared workspace, primitives over
@@ -246,9 +246,15 @@ pipeline.
   `session-historian` agent against Claude Code + Devin + Codex backends with
   availability detection and graceful degradation per backend
 - `stack-decompose` — provider-neutral producer of a plan's
-  `## Stack Decomposition` section, in the same format as gt-workflow's
-  `gt-stack-plan`. `/flow:plan` Phase 5 uses it whenever the router state is
-  not `READY_GRAPHITE`; it creates no branches and runs no provider command
+  `## Stack Decomposition` section, in the `stack-decomposition-format`
+  contract that gt-workflow's `gt-stack-plan` also follows. `/flow:plan`
+  Phase 5 uses it unless the router state is `READY_GRAPHITE` with tooling
+  confirmed; it creates no branches and runs no provider command
+- `stack-decomposition-format` — the canonical `## Stack Decomposition` and
+  `## Stack Progress` format contract shared by `stack-decompose`,
+  gt-workflow's `gt-stack-plan` and `/flow:work`. gt-workflow keeps two copies
+  with the same body (its Codex skill and output style);
+  `tests/integration/stack-decomposition-contract.test.ts` checks them
 - `stack-provider-guard` — the four invariants that keep the provider model
   single-provider: exactly one enabled, managed scope fails closed, never edit
   settings JSON, never fall back. Consulted by `/stack:select` before it
@@ -257,6 +263,8 @@ pipeline.
   provider-specific work to it. Only `READY_GRAPHITE` and `READY_GITHUB` route;
   the other six states stop with the classifier's own `detail` string. Uses the
   same library-root order as `/stack:status`
+- `worktree-inventory` — read-only list of Git worktrees with branch, detached,
+  lock and prune status; one of the four Codex-exposed skills
 
 ## Shared Libraries
 
