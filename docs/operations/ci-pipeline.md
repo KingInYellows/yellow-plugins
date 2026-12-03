@@ -209,8 +209,9 @@ strategy:
       ]
 ```
 
-The four targets below are documented in detail; the other seven run the
-validator script named for them in `pnpm validate:schemas`.
+The four targets below are documented in detail; the other seven run dedicated
+validator scripts in CI. Six of them are also in `pnpm validate:schemas`;
+`plans` runs `node scripts/validate-plans.js` only in the workflow.
 
 **Job Configuration:**
 

@@ -1,6 +1,6 @@
 ---
 'yellow-review': patch
-'yellow-core': patch
+'yellow-core': minor
 'yellow-ci': patch
 'gt-workflow': patch
 ---

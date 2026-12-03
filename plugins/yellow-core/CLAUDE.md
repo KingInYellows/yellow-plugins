@@ -101,7 +101,8 @@ Reference and workflow skills: `agent-native-architecture`,
 `memory-remember-pattern`, `morph-discovery-pattern`, `multi-host-fleet`,
 `optimize`, `plan-status`, `security-fencing`, `session-handoff`,
 `session-history`, `stack-decompose`, `stack-decomposition-format`,
-`stack-provider-guard`, `stack-provider-router`, `worktree-inventory`. Descriptions are in the reference.
+`stack-provider-guard`, `stack-provider-router`, `worktree-inventory`.
+Descriptions are in the reference.
 
 ### Codex Distribution
 
