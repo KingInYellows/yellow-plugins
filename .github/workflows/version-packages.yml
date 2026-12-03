@@ -46,6 +46,10 @@ concurrency:
 permissions:
   contents: write
   pull-requests: write
+  # changesets/action force-pushes changeset-release/main from the current
+  # main tip, so workflow files on that branch move with Dependabot pins.
+  # Without this scope, git push fails: remote rejected (workflows permission).
+  workflows: write
 
 jobs:
   # ==========================================================================
