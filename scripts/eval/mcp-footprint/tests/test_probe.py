@@ -60,21 +60,31 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(probe.parse_response(body, "text/event-stream", 2), {"ok": 1})
 
     def test_sse_stream_stops_at_the_answer(self):
-        lines = [b'data: {"jsonrpc":"2.0","id":3,"result":{"ok":1}}\n', b"\n"]
+        chunks = [b'data: {"jsonrpc":"2.0","id":3,"result":{"ok":1}}\n', b"\n"]
 
-        def endless():
-            yield from lines
-            raise AssertionError("read past the answer")
+        class Endless:
+            def read1(self, n):
+                if chunks:
+                    return chunks.pop(0)
+                raise AssertionError("read past the answer")
 
-        self.assertEqual(probe._read_sse(endless(), 3), {"ok": 1})
+        self.assertEqual(probe._read_sse(Endless(), 3), {"ok": 1})
 
     def test_sse_keepalives_do_not_outlast_the_deadline(self):
-        def keepalives():
-            while True:
-                yield b": keepalive\n"
+        class Keepalive:
+            def read1(self, n):
+                return b": keepalive\n"
 
         with self.assertRaises(RuntimeError):
-            probe._read_sse(keepalives(), 1, probe.time.monotonic() + 0.05)
+            probe._read_sse(Keepalive(), 1, probe.time.monotonic() + 0.05)
+
+    def test_sse_partial_line_does_not_outlast_the_deadline(self):
+        class Dribble:
+            def read1(self, n):
+                return b"d"
+
+        with self.assertRaises(RuntimeError):
+            probe._read_sse(Dribble(), 1, probe.time.monotonic() + 0.05)
 
     def test_server_request_with_same_id_is_skipped(self):
         body = 'data: {"jsonrpc":"2.0","id":1,"method":"ping"}\n\ndata: {"jsonrpc":"2.0","id":1,"result":{"ok":1}}\n\n'

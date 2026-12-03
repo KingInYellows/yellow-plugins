@@ -106,21 +106,38 @@ def parse_response(body, content_type, want_id):
 
 
 def _read_sse(resp, want_id, deadline=None):
-    """Read SSE events until the response for want_id arrives or the deadline passes."""
+    """Read SSE events until the response for want_id arrives or the deadline passes.
+
+    Reads with read1() so a server that dribbles bytes without a newline
+    still meets the deadline check after every chunk.
+    """
     data = []
-    for raw in resp:
-        if deadline is not None and time.monotonic() > deadline:
-            raise RuntimeError("no response with id %r before the deadline" % want_id)
-        line = raw.decode("utf-8").rstrip("\r\n")
+    buf = b""
+
+    def feed(raw):
+        line = raw.decode("utf-8").rstrip("\r")
         if line.startswith("data:"):
             data.append(line[5:].lstrip())
         elif not line and data:
             text = "\n".join(data)
-            data = []
+            data.clear()
             if text.strip():
-                result = _match([json.loads(text)], want_id)
-                if result is not None:
-                    return result
+                return _match([json.loads(text)], want_id)
+        return None
+
+    while True:
+        if deadline is not None and time.monotonic() > deadline:
+            raise RuntimeError("no response with id %r before the deadline" % want_id)
+        chunk = resp.read1(65536)
+        if not chunk:
+            break
+        *lines, buf = (buf + chunk).split(b"\n")
+        for raw in lines:
+            result = feed(raw)
+            if result is not None:
+                return result
+    if buf:
+        feed(buf)
     if data:
         result = _match([json.loads("\n".join(data))], want_id)
         if result is not None:
