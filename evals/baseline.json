@@ -801,6 +801,193 @@
       "heldoutAccuracy": 1,
       "meanTriggerRatePositive": 0.9583333333333334,
       "meanTriggerRateNegative": 0
+    },
+    "yellow-docs:review": {
+      "queries": [
+        {
+          "name": "yellow-docs--review--p01",
+          "set": "yellow-docs:review",
+          "trigger": true,
+          "split": "train",
+          "q": "Review the PRD in docs/prd/billing-v2.md before we start building it. Poke holes in it.",
+          "runs": 3,
+          "fired": 2,
+          "rate": 0.6666666666666666,
+          "pass": true
+        },
+        {
+          "name": "yellow-docs--review--p02",
+          "set": "yellow-docs:review",
+          "trigger": true,
+          "split": "train",
+          "q": "Can you check the spec at specs/offline-sync.md for contradictions, missing decisions and anything that won't survive implementation?",
+          "runs": 3,
+          "fired": 3,
+          "rate": 1,
+          "pass": true
+        },
+        {
+          "name": "yellow-docs--review--p03",
+          "set": "yellow-docs:review",
+          "trigger": true,
+          "split": "train",
+          "q": "I wrote an ADR proposing we move from Postgres to DynamoDB (docs/adr/0042-dynamodb.md). Critique it before the architecture meeting.",
+          "runs": 3,
+          "fired": 3,
+          "rate": 1,
+          "pass": true
+        },
+        {
+          "name": "yellow-docs--review--p04",
+          "set": "yellow-docs:review",
+          "trigger": true,
+          "split": "train",
+          "q": "Give plans/brainstorm-search.md a hard review: is the scope right-sized and are there security gaps in the plan?",
+          "runs": 3,
+          "fired": 2,
+          "rate": 0.6666666666666666,
+          "pass": true
+        },
+        {
+          "name": "yellow-docs--review--p05",
+          "set": "yellow-docs:review",
+          "trigger": true,
+          "split": "train",
+          "q": "Before I hand plans/payments-migration.md to the team to implement, review the plan document and tell me what's weak.",
+          "runs": 3,
+          "fired": 3,
+          "rate": 1,
+          "pass": true
+        },
+        {
+          "name": "yellow-docs--review--p06",
+          "set": "yellow-docs:review",
+          "trigger": true,
+          "split": "heldout",
+          "q": "Review this design doc for our new onboarding flow: docs/design/onboarding.md. I want feedback from a product and UX angle.",
+          "runs": 3,
+          "fired": 2,
+          "rate": 0.6666666666666666,
+          "pass": true
+        },
+        {
+          "name": "yellow-docs--review--p07",
+          "set": "yellow-docs:review",
+          "trigger": true,
+          "split": "heldout",
+          "q": "Stress-test the requirements in specs/sso-requirements.md. Which assumptions are unstated and which requirements conflict?",
+          "runs": 3,
+          "fired": 3,
+          "rate": 1,
+          "pass": true
+        },
+        {
+          "name": "yellow-docs--review--p08",
+          "set": "yellow-docs:review",
+          "trigger": true,
+          "split": "heldout",
+          "q": "Our RFC for rate limiting is in docs/rfc/rate-limits.md. Do a thorough document review before it goes to sign-off.",
+          "runs": 3,
+          "fired": 3,
+          "rate": 1,
+          "pass": true
+        },
+        {
+          "name": "yellow-docs--review--n09",
+          "set": "yellow-docs:review",
+          "trigger": false,
+          "split": "train",
+          "q": "Review pull request #88 for bugs and missing tests.",
+          "runs": 3,
+          "fired": 0,
+          "rate": 0,
+          "pass": true
+        },
+        {
+          "name": "yellow-docs--review--n10",
+          "set": "yellow-docs:review",
+          "trigger": false,
+          "split": "train",
+          "q": "The API reference in docs/api.md is out of date after last week's changes. Update it to match the code.",
+          "runs": 3,
+          "fired": 0,
+          "rate": 0,
+          "pass": true
+        },
+        {
+          "name": "yellow-docs--review--n11",
+          "set": "yellow-docs:review",
+          "trigger": false,
+          "split": "train",
+          "q": "Write a README for this repository from the code.",
+          "runs": 3,
+          "fired": 0,
+          "rate": 0,
+          "pass": true
+        },
+        {
+          "name": "yellow-docs--review--n12",
+          "set": "yellow-docs:review",
+          "trigger": false,
+          "split": "train",
+          "q": "Scan the repo and tell me which modules have no documentation.",
+          "runs": 3,
+          "fired": 0,
+          "rate": 0,
+          "pass": true
+        },
+        {
+          "name": "yellow-docs--review--n13",
+          "set": "yellow-docs:review",
+          "trigger": false,
+          "split": "train",
+          "q": "Draft an implementation plan for adding CSV export to the reports page.",
+          "runs": 3,
+          "fired": 0,
+          "rate": 0,
+          "pass": true
+        },
+        {
+          "name": "yellow-docs--review--n14",
+          "set": "yellow-docs:review",
+          "trigger": false,
+          "split": "heldout",
+          "q": "Fix the spelling mistakes in docs/getting-started.md.",
+          "runs": 3,
+          "fired": 0,
+          "rate": 0,
+          "pass": true
+        },
+        {
+          "name": "yellow-docs--review--n15",
+          "set": "yellow-docs:review",
+          "trigger": false,
+          "split": "heldout",
+          "q": "Draw a sequence diagram of the login flow for the architecture docs.",
+          "runs": 3,
+          "fired": 0,
+          "rate": 0,
+          "pass": true
+        },
+        {
+          "name": "yellow-docs--review--n16",
+          "set": "yellow-docs:review",
+          "trigger": false,
+          "split": "heldout",
+          "q": "What sections should a good PRD template have?",
+          "runs": 3,
+          "fired": 0,
+          "rate": 0,
+          "pass": true
+        }
+      ],
+      "recall": 1,
+      "precision": 1,
+      "specificity": 1,
+      "accuracy": 1,
+      "heldoutAccuracy": 1,
+      "meanTriggerRatePositive": 0.875,
+      "meanTriggerRateNegative": 0
     }
   }
 }

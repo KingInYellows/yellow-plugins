@@ -1,6 +1,6 @@
 ---
 name: adversarial-document-reviewer
-description: "Conditional document-review persona, selected when the document has more than 5 requirements, makes significant architectural decisions, covers high-stakes domains (auth, payments, migrations, compliance), or proposes new abstractions. Challenges premises, surfaces unstated assumptions, and stress-tests decisions rather than evaluating document quality. Use when reviewing high-stakes plans where premise validation matters via /docs:review."
+description: "Selected by /docs:review for high-stakes documents (more than 5 requirements, major architectural decisions, auth, payments, migrations or compliance, or new abstractions). Challenges premises, surfaces unstated assumptions and stress-tests decisions."
 model: sonnet
 effort: high
 background: true

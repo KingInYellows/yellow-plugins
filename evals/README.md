@@ -97,8 +97,8 @@ Use `--case '<plugin>--<component>--p*'` (or `--n*`) to rerun one side.
 Measured 2026-11-19 on Claude Code 2.1.328: about 0.09 USD API-equivalent per
 run (not a bill) for a quiet run, 0.15 to 0.22 when the target fires and loads
 its body. Every run pays its own cache write. One set at 3 runs is about 5 to 6
-USD. The original 64-query full run cost 19.99 USD. For the current 68 queries,
-the runner's conservative default estimate is 45 USD (68 queries × 3 runs × 0.22
+USD. The original 64-query full run cost 19.99 USD. For the current 84 queries,
+the runner's conservative default estimate is 56 USD (84 queries × 3 runs × 0.22
 USD, rounded up). A full refresh therefore requires an explicit approved cap.
 Rerun only the affected sets when possible.
 
@@ -148,6 +148,7 @@ The table shows the current baseline for each set.
 | `yellow-core:flow-plan`    |   1.00 |        1.00 |          1.00 |                    1.00 |
 | `yellow-review:resolve-pr` |   1.00 |        1.00 |          1.00 |                    1.00 |
 | `yellow-review:review-pr`  |   1.00 |        1.00 |          1.00 |                    0.96 |
+| `yellow-docs:review`       |   1.00 |        1.00 |          1.00 |                    0.88 |
 
 No near miss fired its target in the listed results. The later runs used Sonnet
 5.5 and 3 runs per query, on Claude Code 2.1.332 until 2026-11-30 and 2.1.335
@@ -186,3 +187,12 @@ from 2026-12-03.
   near miss fired in any set. The five full runs (including one of the old
   `/flow:plan` description) and six screening runs of the failing queries cost
   25.31 USD API-equivalent, not a bill.
+- **2026-12-03.** CLAUDE-326 slice 3 added the `yellow-docs:review` set (8
+  planning-document reviews, 8 near misses naming `/review:pr`, `/docs:refresh`,
+  `/docs:generate`, `/docs:audit`, `/flow:plan` and plain edits). The old
+  `/docs:review` description scored recall 0.25 (only p01 and p08 fired). The
+  trigger-first rewrite scored 1.00 on every metric with no near miss firing.
+  The slice also cut the seven document-review persona descriptions to their
+  focus (they are dispatched by name) and made the other `/docs:*` commands
+  trigger-first, lowering yellow-docs from 4,693 to 3,527 characters. Two runs,
+  Claude Code 2.1.335: 4.64 USD API-equivalent, not a bill.
