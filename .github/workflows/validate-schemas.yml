@@ -1473,9 +1473,11 @@ jobs:
     # The required suites took 3m18s before yellow-review's ledger suite
     # landed. Resolve suites later pushed the combined job to 7-11 min
     # against a 15-minute cap, so yellow-review moved to its own job.
-    # The advisory loop now runs in plugin-shell-tests-advisory; 15 minutes
-    # covers only the remaining required suites (core, council, codex).
-    timeout-minutes: 15
+    # The advisory loop now runs in plugin-shell-tests-advisory; the required
+    # suites (core, council, codex) usually finish under 15 minutes but
+    # ubuntu-26.04 apt bootstrap can push the job past the cap and GitHub
+    # cancels it with every step green (run 47164757034).
+    timeout-minutes: 20
     needs: [validate-schemas]
 
     steps:
