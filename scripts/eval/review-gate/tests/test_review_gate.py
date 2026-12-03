@@ -533,7 +533,16 @@ class GradeMathTest(unittest.TestCase):
         g = golden("1863-label-event-unparsed-time")
         self.assertTrue(hit(g, "Label events with an unparsable createdAt are dropped, so a removal is lost"))
         self.assertTrue(hit(g, "Fail closed when a label-event timestamp cannot be parsed"))
+        self.assertTrue(hit(g, "The approval check fails open when a label event's createdAt does not parse"))
         self.assertFalse(hit(g, "Label event timestamps are compared in local time"))
+        self.assertFalse(hit(g, "Parse the label JSON once instead of per event"))
+        g = golden("1914-changeset-non-workspace-package")
+        self.assertFalse(hit(g, "Run the changeset version in every workspace"))
+        g = golden("1895-recall-cache-path-key")
+        self.assertTrue(hit(g, "Cache key is only the store path, so a recreated store reuses stale recall"))
+        self.assertTrue(hit(g, "Keying by STORE_DIR alone serves a deleted store's memories to a new store"))
+        self.assertFalse(hit(g, "cksum output is not portable; use a stable hash for the key"))
+        self.assertFalse(hit(g, "Quote STORE_DIR when building the path"))
 
     def test_a_line_past_the_end_of_the_golden_file_still_matches(self):
         m = rg.finding_matches

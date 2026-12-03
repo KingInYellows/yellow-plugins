@@ -11,7 +11,7 @@
       "file": ".changeset/validator-bom-multiline.md",
       "line": 2,
       "match": [
-        "yellow-plugins-root|workspace|unknown package|not a (?:known |valid )?package|no such package|does not exist",
+        "yellow-plugins-root|workspace package|(?:not in|outside|missing from) the workspace|unknown package|not a (?:known |valid )?package|no such package|does not exist",
         "changeset|version|release"
       ]
     }

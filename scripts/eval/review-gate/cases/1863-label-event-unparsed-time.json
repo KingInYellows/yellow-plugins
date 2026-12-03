@@ -12,7 +12,7 @@
       "line": 423,
       "match": [
         "createdAt|time|timestamp|date|pars",
-        "drop|skip|discard|ignor|remov|unlabel|fail.?(?:open|closed)|stale|reject|deny"
+        "drop|skip|discard|ignor|remov|unlabel|fail(?:s|ed|ing)?.?(?:open|closed)|stale|reject|deny"
       ]
     }
   ],
