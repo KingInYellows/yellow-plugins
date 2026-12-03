@@ -351,10 +351,17 @@ ephemeral `GITHUB_TOKEN`.
   policy, and a PAT cannot exceed its owner's role, so a read-only member's
   token passes the preflight but fails at the push.
 - **Scope**: fine-grained PAT, resource owner KingInYellows, this repository
-  only, Contents + Pull requests read/write, no other permissions.
+  only, Contents + Pull requests + Workflows read/write, no other permissions.
+  Workflows is needed because `changesets/action` rebuilds
+  `changeset-release/main` from `main`; when `main` carries `.github/workflows/`
+  edits (for example Dependabot pin bumps), a push without it is rejected.
+  `GITHUB_TOKEN` cannot hold that permission.
 - **Exposure**: available only to the `version-or-publish` job, which runs on
   pushes to `main` and `workflow_dispatch` — never on pull requests — and is
-  passed to the pinned `changesets/action` step and the preflight probe.
+  passed to the pinned `changesets/action` step and the preflight probe. With
+  Workflows write, a leaked token can push a workflow that reads every
+  repository secret, so keep the expiry short and revoke it at once if it may
+  have leaked.
 - **Rotation**: set an expiry (90 days or less). Create the new PAT, install it
   with `gh secret set RELEASE_PR_TOKEN`, then revoke the superseded PAT in the
   owner's settings — replacing the secret does not invalidate the old token. An
@@ -520,6 +527,11 @@ into later reviewer prompts. The boundary:
   directory, so it is never committed or pushed, and shared by every worktree of
   the clone. `lib/review-ledger.sh` creates the directory 0700 and every file
   0600 (`umask 077`). Nothing is posted to GitHub.
+- **Yield retention.** Closed-PR export and explicit prune save reviewer
+  identifiers, aggregate counts, and PR closure metadata in the same clone's
+  private `yellow-review/findings-yield/` directory. The export schema contains
+  only those fields and a rework flag. Archive failures stop prune before
+  deletion.
 - **Redaction before persistence.** Every model-authored string passes through
   yellow-core's `cs_redact_secrets`, then a fail-closed pass that replaces
   env-style `*_KEY` / `*_TOKEN` / `*_SECRET` / `*_ID` / `*_PASSWORD` assignments

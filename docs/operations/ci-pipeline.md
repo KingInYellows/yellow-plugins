@@ -1,7 +1,7 @@
 # CI Validation Pipeline Specification
 
-**Status:** Partially Current **Last Updated:** 2026-03-19 **Maintainer:** Platform Team
-**Document Type:** Technical Specification (Section 2.1 Artifact)
+**Status:** Partially Current **Last Updated:** 2026-12-03 **Maintainer:**
+Platform Team **Document Type:** Technical Specification (Section 2.1 Artifact)
 
 ---
 
@@ -11,10 +11,10 @@
 ## Overview
 
 > Current repo note: the authoritative CI workflow is
-> `.github/workflows/validate-schemas.yml`. That workflow currently implements
-> `validate-schemas`, `validate-versions`, `changeset-check`,
-> `lint-and-typecheck`, `unit-tests`, `integration-tests`, `contract-drift`,
-> `security-audit`, `build`, `report-metrics`, and `ci-status`.
+> `.github/workflows/validate-schemas.yml`. Its 21 jobs are listed in the "Job
+> Dependency Graph" and "Job Execution Characteristics" below; the per-job
+> specification sections further down cover only the original jobs. Pull
+> requests from forks run `.github/workflows/validate-schemas-fork.yml` instead.
 
 This document specifies the CI Validation Pipeline architecture for the Yellow
 Plugins system. It serves as the formal Section 2.1 artifact referenced in the
@@ -70,7 +70,9 @@ the following triggers:
 
 ```yaml
 concurrency:
-  group: validate-schemas-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  group:
+    validate-schemas-${{ github.event_name }}-${{
+    github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 ```
 
@@ -82,19 +84,19 @@ pending queue and are never automatically cancelled.
 
 **Environment Variables:**
 
-| Variable       | Value      | Purpose                                                    |
-| -------------- | ---------- | ---------------------------------------------------------- |
-| `NODE_VERSION` | `22.22.0`  | Node.js 22 LTS (current stable)                            |
-| `PNPM_VERSION` | `8.15.0`   | Locked pnpm version matching `package.json` packageManager |
+| Variable       | Value     | Purpose                                                    |
+| -------------- | --------- | ---------------------------------------------------------- |
+| `NODE_VERSION` | `22.22.0` | Node.js 22 LTS (current stable)                            |
+| `PNPM_VERSION` | `8.15.0`  | Locked pnpm version matching `package.json` packageManager |
 
 ---
 
 ## Job Dependency Graph
 
-The validation workflow (`.github/workflows/validate-schemas.yml`) runs 21
-jobs. Jobs with no `needs` start in parallel; arrows show `needs` edges.
-`ci-status` is the required gate (`CI Status Summary`). Jobs marked "not
-gated" are not among its dependencies.
+The validation workflow (`.github/workflows/validate-schemas.yml`) runs 21 jobs.
+Jobs with no `needs` start in parallel; arrows show `needs` edges. `ci-status`
+is the required gate (`CI Status Summary`). Jobs marked "not gated" are not
+among its dependencies.
 
 ```
 No dependencies (start immediately)
@@ -135,28 +137,46 @@ ci-status        needs: validate-schemas, validate-versions, lint-and-typecheck,
 
 **Job Execution Characteristics:**
 
-| Job Name                       | Parallelism             | Critical Path         | Timeout | Typical Duration | SLO Target |
-| ------------------------------ | ----------------------- | --------------------- | ------- | ---------------- | ---------- |
-| validate-schemas (marketplace) | Matrix (4 parallel)     | ✅ Yes                | 2 min   | ~30s             | <60s       |
-| validate-schemas (plugins)     | Matrix (4 parallel)     | ✅ Yes                | 2 min   | ~25s             | <60s       |
-| validate-schemas (contracts)   | Matrix (4 parallel)     | ✅ Yes                | 2 min   | ~10s             | <60s       |
-| validate-schemas (examples)    | Matrix (4 parallel)     | ✅ Yes                | 2 min   | ~15s             | <60s       |
-| lint-and-typecheck             | Parallel                | ❌ Independent        | 3 min   | ~45s             | <180s      |
-| unit-tests                     | Sequential              | ⚠️ Depends on lint    | 5 min   | ~90s             | <300s      |
-| integration-tests              | Sequential              | ⚠️ Depends on unit    | 8 min   | ~120s            | <480s      |
-| contract-drift                 | Sequential              | ⚠️ Depends on schemas | 3 min   | ~20s             | <180s      |
-| security-audit                 | Parallel                | ❌ Independent        | 5 min   | ~40s             | <300s      |
-| build                          | Conditional (main only) | ⚠️ Depends on all     | 5 min   | ~60s             | <300s      |
-| report-metrics                 | Always                  | ❌ Aggregation        | -       | ~10s             | -          |
-| ci-status                      | Always                  | ❌ Final gate         | -       | ~5s              | -          |
+Timeouts are the `timeout-minutes` values in the workflow. Durations are from
+`main` run 47010294475 (2026-12-03) and are a guide, not a budget; the two
+PR-only jobs were skipped there, so they show none. "PRs only" means
+same-repository pull requests: on a fork pull request this workflow's jobs are
+skipped and `validate-schemas-fork.yml` runs instead.
+
+| Job                         | Parallelism              | Needs                                            | Gated | Timeout | Duration     |
+| --------------------------- | ------------------------ | ------------------------------------------------ | ----- | ------- | ------------ |
+| validate-schemas            | Matrix (11 targets)      | —                                                | ✅    | 2 min   | ~12-25s each |
+| lint-and-typecheck          | Parallel                 | —                                                | ✅    | 3 min   | ~45s         |
+| security-audit              | Parallel                 | —                                                | ✅    | 5 min   | ~30s         |
+| validate-versions           | Parallel                 | —                                                | ✅    | 2 min   | ~15s         |
+| changeset-check             | Parallel (PRs only)      | —                                                | ✅    | 2 min   | —            |
+| eval-offline                | Parallel                 | —                                                | ✅    | 10 min  | ~70s         |
+| claude-plugin-validate      | Parallel                 | —                                                | ✅    | 5 min   | ~20s         |
+| codex-install-verification  | Matrix (ubuntu, windows) | —                                                | ❌    | 10 min  | ~20-40s      |
+| validate-solutions-advisory | Parallel (PRs only)      | —                                                | ❌    | 2 min   | —            |
+| contract-drift              | Sequential               | validate-schemas                                 | ✅    | 3 min   | ~25s         |
+| plugin-shell-tests          | Sequential               | validate-schemas                                 | ✅    | 15 min  | ~7 min       |
+| plugin-shell-tests-advisory | Sequential               | validate-schemas                                 | ❌    | 20 min  | ~2.5 min     |
+| yellow-review-shell-tests   | Matrix (4 shards)        | validate-schemas                                 | ✅    | 15 min  | ~3-8.5 min   |
+| ruvector-shell-tests        | Sequential               | validate-schemas                                 | ❌    | 20 min  | ~5 min       |
+| shell-compat-tests          | Sequential               | validate-schemas                                 | ✅    | 10 min  | ~2.5 min     |
+| unit-tests                  | Sequential               | lint-and-typecheck                               | ✅    | 10 min  | ~70s         |
+| integration-tests           | Sequential               | unit-tests                                       | ✅    | 8 min   | ~90s         |
+| build                       | Sequential               | validate-schemas, lint-and-typecheck, unit-tests | ✅    | 5 min   | ~25s         |
+| goal-engine-compat          | Sequential               | build                                            | ✅    | 10 min  | ~35s         |
+| report-metrics              | Always                   | 10 jobs (graph above)                            | ❌    | 5 min   | ~5s          |
+| ci-status                   | Always (required gate)   | 15 jobs (graph above)                            | —     | 2 min   | ~5s          |
 
 **Total Pipeline Duration:**
 
-- **Wall-clock time (parallel):** ~4 minutes (typical), <5 minutes (SLO)
-- **Sequential paths:** lint → unit → integration, and validate-schemas +
-  lint → unit → build → goal-engine-compat
-- **Parallelized:** validate-schemas, contract-drift, security-audit run
-  concurrently with lint chain
+- **Wall-clock time:** about 9 minutes on that run (01:17 to 01:26 UTC).
+- **Critical path:** validate-schemas → the slowest `yellow-review-shell-tests`
+  shard (~8.5 min) → ci-status. `plugin-shell-tests` (~7 min) is next.
+- **Other chains:** lint-and-typecheck → unit-tests → integration-tests, and
+  lint-and-typecheck → unit-tests → build → goal-engine-compat, both well under
+  the shell-test path.
+- **Parallelized:** the jobs with no `needs` start at once; contract-drift and
+  the shell-test jobs start once validate-schemas finishes.
 
 ---
 
@@ -173,8 +193,25 @@ examples using AJV and custom business rules.
 strategy:
   fail-fast: false
   matrix:
-    target: [marketplace, plugins, contracts, examples]
+    target:
+      [
+        marketplace,
+        plugins,
+        contracts,
+        examples,
+        solutions,
+        authoring,
+        plans,
+        codex,
+        cursor,
+        generated,
+        shell-compat,
+      ]
 ```
+
+The four targets below are documented in detail; the other seven run dedicated
+validator scripts in CI. Six of them are also in `pnpm validate:schemas`;
+`plans` runs `node scripts/validate-plans.js` only in the workflow.
 
 **Job Configuration:**
 
@@ -246,9 +283,9 @@ done
 ```
 
 **Checks:** Required manifest fields, directory-name consistency, semver
-formatting, keyword structure, hook script validation **Typical Duration:** ~25s (varies with plugin count) **Log File:**
-`.ci-logs/validate-plugins.log` **Metrics File:**
-`.ci-metrics/validate-plugins.prom`
+formatting, keyword structure, hook script validation **Typical Duration:** ~25s
+(varies with plugin count) **Log File:** `.ci-logs/validate-plugins.log`
+**Metrics File:** `.ci-metrics/validate-plugins.prom`
 
 #### Target: contracts
 
@@ -757,9 +794,9 @@ artifact.
 #### 3. Release Artifacts (Not in Validation Workflow)
 
 **Pattern:** `release-artifacts-v{VERSION}` **Workflow:**
-`.github/workflows/version-packages.yml` (build-and-release job) **Content:** Tarball, SBOM, checksums,
-release notes **Retention:** 90 days **Purpose:** Release publishing,
-distribution
+`.github/workflows/version-packages.yml` (build-and-release job) **Content:**
+Tarball, SBOM, checksums, release notes **Retention:** 90 days **Purpose:**
+Release publishing, distribution
 
 ### Artifact Naming Convention
 
@@ -812,8 +849,8 @@ schema validation → lint/typecheck → tests **Measurement:** Sum of job durat
 
 #### Validation Job Runtime (CRIT-021)
 
-**Target:** <60 seconds per validation matrix job **Jobs:** `validate-schemas`
-(marketplace, plugins, contracts, examples) **Measurement:**
+**Target:** <60 seconds per validation matrix job **Jobs:** all 11
+`validate-schemas` targets **Measurement:**
 `yellow_plugins_ci_duration_seconds{stage="schema_validation"}`
 
 **Enforcement Mechanism:**
@@ -832,31 +869,20 @@ schema validation → lint/typecheck → tests **Measurement:** Sum of job durat
 
 ### Current Performance Baseline
 
-Based on typical 10-plugin marketplace:
-
-| Job                            | Target | Typical | Status           |
-| ------------------------------ | ------ | ------- | ---------------- |
-| validate-schemas (marketplace) | <60s   | ~30s    | ✅ Within budget |
-| validate-schemas (plugins)     | <60s   | ~25s    | ✅ Within budget |
-| validate-schemas (contracts)   | <60s   | ~10s    | ✅ Within budget |
-| validate-schemas (examples)    | <60s   | ~15s    | ✅ Within budget |
-| lint-and-typecheck             | <180s  | ~45s    | ✅ Within budget |
-| unit-tests                     | <300s  | ~90s    | ✅ Within budget |
-| integration-tests              | <480s  | ~120s   | ✅ Within budget |
-| contract-drift                 | <180s  | ~20s    | ✅ Within budget |
-| security-audit                 | <300s  | ~40s    | ✅ Within budget |
-| build (main only)              | <300s  | ~60s    | ✅ Within budget |
-
-**Total Wall-Clock Time (Parallel):** ~4 minutes (typical), <5 minutes (SLO)
+See "Job Execution Characteristics" above for per-job timeouts and measured
+durations. The whole workflow now takes about 9 minutes, over the 5-minute
+target above; the shell-test jobs (bats suites, which did not exist when the
+target was set) account for the difference. Schema validation targets still
+finish well inside their 60-second budget.
 
 ### Performance Optimization Techniques
 
-1. **Matrix Parallelization:** Validation targets run concurrently (4 jobs in
-   ~60s vs. ~80s sequential)
+1. **Matrix Parallelization:** the 11 validation targets run concurrently, and
+   the yellow-review bats suite is split into 4 shards
 2. **pnpm Caching:** Shared store across jobs (typical savings: 20-30 seconds
    per job)
-3. **Conditional Job Execution:** Build job only runs on `main` branch (reduces
-   PR execution time)
+3. **Conditional Job Execution:** `changeset-check` and
+   `validate-solutions-advisory` run only on pull requests
 4. **Concurrency Limits:** Cancel stale runs to free runner capacity (prevents
    queue bottlenecks)
 

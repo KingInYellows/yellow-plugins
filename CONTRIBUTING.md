@@ -338,8 +338,10 @@ To remove that step, add a `RELEASE_PR_TOKEN` repo secret: a fine-grained PAT
 owned by a **member of the KingInYellows organization with write access to this
 repository** (an outside collaborator is still subject to the approval policy,
 and a PAT cannot exceed its owner's role), with resource owner KingInYellows,
-this repository only, and **Contents** and **Pull requests** set to read/write.
-See `docs/security.md` for rotation and revocation. `version-packages.yml` then
+this repository only, and **Contents**, **Pull requests** and **Workflows** set
+to read/write (Workflows because the release branch is rebuilt from `main`,
+which can carry `.github/workflows/` edits such as Dependabot pin bumps). See
+`docs/security.md` for rotation and revocation. `version-packages.yml` then
 opens the PR under that identity and CI starts on its own. The token applies
 only to newly opened Version PRs: Changesets updates an already-open
 `changeset-release/main` PR in place, so a bot-authored one stays subject to

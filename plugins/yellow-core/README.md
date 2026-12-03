@@ -32,7 +32,7 @@ skills from Claude command wrappers. See
 | `/flow:pick-next-shell` | Pick the lowest-numbered shell whose `depends_on` are archived in `plans/complete/`, expand it, and halt for a fresh `/flow:work` session; reports cycles and the terminal state |
 | `/flow:expand-shell` | Expand one shell into a concrete `- [ ]` checkbox plan in `plans/`, verifying `Consumes` against the live codebase and deleting the shell only after approval |
 | `/flow:plan`       | Transform feature descriptions into structured plans; carries settled decisions forward and stops when research invalidates one; stack decomposition uses `gt-stack-plan` on `READY_GRAPHITE` with tooling confirmed and `stack-decompose` otherwise |
-| `/flow:work`       | Execute work plans systematically; resumes a partly done plan, with or without Graphite; an item whose branch was deleted is skipped automatically only after its PR is verified merged, otherwise it asks whether to re-execute or skip it |
+| `/flow:work`       | Execute work plans systematically; resumes a partly done plan, with or without Graphite (stack-mode resume needs a ready provider). Ticked items: one whose branch was deleted is skipped automatically once its PR is verified merged, otherwise it asks whether to re-execute or skip it. Unticked items: one whose open PR matches its branch, base and tip is skipped; a merged PR whose branch was deleted and whose head this checkout built asks whether to mark it done or rebuild it; a branch with no PR stops reconciliation; an item with no branch and no PR is built; a mismatched or unreadable PR stops reconciliation |
 | `/flow:review`     | Session-level review of plan adherence, cross-PR coherence, and scope drift |
 | `/flow:compound`   | Document a recently solved problem to compound knowledge. Pass `--in-pr` while on a feature branch with an open PR to draft the doc + MEMORY.md line from the PR body and commits (the default pattern in CONTRIBUTING.md "Solution Docs") |
 | `/compound:review-staged` | Manually drain the background-compounding staging ledger (M3-gated) |
@@ -136,9 +136,11 @@ grep '^STATUSLINE_VERSION' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/yellow-statuslin
 | `security-fencing`    | Canonical prompt-injection hardening block for agents that analyze untrusted content (source code, CI logs, workflow files) — single source of truth for the inlined `CRITICAL SECURITY RULES` block |
 | `session-handoff`     | Write a measured, secret-redacted handoff note at `plans/handoff/<date>-<slug>.md` (identity, HEAD, dirty fingerprint, `context_at_capture` from the opt-in context observer) and resume only from an explicitly named note after a read-only preflight |
 | `session-history`     | Cross-vendor session-history user surface — dispatches the `session-historian` agent against Claude Code + Devin + Codex backends with availability detection and graceful degradation per backend |
-| `stack-decompose` | Provider-neutral stack decomposition for `/flow:plan`: writes a plan's `## Stack Decomposition` section (no branches, no provider command) when Graphite is not the active provider |
+| `stack-decompose` | Provider-neutral stack decomposition for `/flow:plan`: writes a plan's `## Stack Decomposition` section (no branches, no provider command) unless Graphite is active with its tooling confirmed |
+| `stack-decomposition-format` | Canonical format contract for a plan's `## Stack Decomposition` and `## Stack Progress` sections, shared by `stack-decompose`, gt-workflow's `gt-stack-plan` and `/flow:work` |
 | `stack-provider-guard` | Enforces the stacked-PR provider invariants before any provider-changing action — exactly one enabled, managed scopes fail closed, no direct settings-JSON edits, no silent fallback |
 | `stack-provider-router` | Resolves which stacked-PR provider is active from `stack-provider-state.js` (`CLAUDE_PLUGIN_ROOT`, then the first enabled `installPath` with the library for this repository; never the open repository's tree) and routes provider-specific work to it; a failed plugin list is UNKNOWN before any library runs, and any other non-READY state stops rather than guessing |
+| `worktree-inventory` | Read-only list of Git worktrees with branch, detached, lock and prune status, for inspecting worktree locations or diagnosing isolation |
 
 ## Prompt cache TTL
 

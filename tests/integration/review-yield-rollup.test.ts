@@ -1,0 +1,110 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+import { afterEach, beforeEach, expect, it } from 'vitest';
+
+const script = resolve(__dirname, '../../scripts/review-yield-rollup.js');
+let repo: string;
+let archive: string;
+
+beforeEach(() => {
+  repo = mkdtempSync(join(tmpdir(), 'review-yield-'));
+  execFileSync('git', ['init', '-q', repo]);
+  archive = join(repo, '.git', 'yellow-review', 'findings-yield');
+});
+
+afterEach(() => {
+  rmSync(repo, { recursive: true, force: true });
+});
+
+function run(month: string) {
+  return spawnSync(process.execPath, [script, '--month', month], {
+    cwd: repo,
+    encoding: 'utf8',
+  });
+}
+
+function snapshot(
+  pr: number,
+  closedAt: string,
+  reviewers: Array<{
+    reviewer: string;
+    raised: number;
+    kept: number;
+    dismissed: number;
+    unresolved: number;
+  }>,
+  findingCount: number
+) {
+  mkdirSync(archive, { recursive: true });
+  writeFileSync(
+    join(archive, `${pr}-${closedAt.replace(/[-:]/g, '')}.json`),
+    JSON.stringify({
+      v: 1,
+      pr,
+      state: 'CLOSED',
+      closed_at: closedAt,
+      finding_count: findingCount,
+      rework: reviewers.some((row) => row.kept > 0),
+      reviewers,
+    })
+  );
+}
+
+it('uses the latest closure per PR in the month and sums reviewer yield', () => {
+  const kept = {
+    reviewer: 'alpha',
+    raised: 1,
+    kept: 1,
+    dismissed: 0,
+    unresolved: 0,
+  };
+  const dismissed = { ...kept, kept: 0, dismissed: 1 };
+  const unresolved = { ...kept, reviewer: 'beta', kept: 0, unresolved: 1 };
+
+  snapshot(12, '2026-10-08T10:00:00Z', [kept], 1);
+  snapshot(12, '2026-10-20T10:00:00Z', [dismissed, unresolved], 2);
+  snapshot(13, '2026-10-21T10:00:00Z', [kept], 1);
+  snapshot(14, '2026-10-22T10:00:00Z', [], 0);
+  snapshot(12, '2026-11-01T00:00:01Z', [kept], 1);
+
+  const october = run('2026-10');
+  expect(october.status).toBe(0);
+  expect(october.stdout).toContain('Captured PRs: 3 (#12, #13, #14).');
+  expect(october.stdout).toContain('Unique findings across PRs: 3.');
+  expect(october.stdout).toContain('Rework: 1/3 PRs (33.3%).');
+  expect(october.stdout).toContain('| `alpha` | 2 | 1 | 1 | 0 |');
+  expect(october.stdout).toContain('| `beta` | 1 | 0 | 0 | 1 |');
+  expect(run('2026-11').stdout).toContain('Captured PRs: 1 (#12).');
+});
+
+it('distinguishes an unavailable month from a clean captured review', () => {
+  const empty = run('2026-10');
+  expect(empty.status).toBe(0);
+  expect(empty.stdout).toContain(
+    'Captured PRs: 0. Reviewer yield and rework unavailable.'
+  );
+  snapshot(12, '2026-10-08T10:00:00Z', [], 0);
+  const clean = run('2026-10');
+  expect(clean.status).toBe(0);
+  expect(clean.stdout).toContain('Rework: 0/1 PRs (0.0%).');
+  expect(clean.stdout).toContain('No findings in captured reviews.');
+});
+
+it('rejects a malformed snapshot without printing its contents', () => {
+  mkdirSync(archive, { recursive: true });
+  writeFileSync(
+    join(archive, '12-20261008T100000Z.json'),
+    'untrusted sentinel'
+  );
+  const result = run('2026-10');
+  expect(result.status).toBe(1);
+  expect(result.stdout).toBe('');
+  expect(result.stderr).toContain(
+    'Invalid reviewer yield archive 12-20261008T100000Z.json'
+  );
+  expect(result.stderr).not.toContain('untrusted sentinel');
+  expect(run('2026-13').status).toBe(2);
+});
