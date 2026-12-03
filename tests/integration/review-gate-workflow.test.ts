@@ -773,6 +773,126 @@ describe('review-gate dedup', () => {
   });
 });
 
+describe('review-gate corroboration (CLAUDE-417)', () => {
+  const three = [
+    'correctness-reviewer',
+    'adversarial-reviewer',
+    'security-reviewer',
+  ];
+  const titles: Record<string, string> = {
+    'correctness-reviewer': 'Trusted policy is fetched from the origin remote',
+    'adversarial-reviewer':
+      'Policy fetch assumes origin is the base repository',
+    'security-reviewer':
+      'Fork clone: the origin policy fetch reads a fork-controlled branch',
+  };
+  const lines: Record<string, number> = {
+    'correctness-reviewer': 195,
+    'adversarial-reviewer': 191,
+    'security-reviewer': 199,
+  };
+
+  it('raises a P2 that three reviewers raise to P1 and absorbs the rest', async () => {
+    const r = await run(baseArgs({ include: three }), {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: [
+          finding({
+            title: titles[name],
+            line: lines[name],
+            category: 'security',
+            confidence: name === 'security-reviewer' ? 90 : 60,
+          }),
+        ],
+      }),
+    });
+    expect(r.result.findings).toHaveLength(1);
+    expect(r.result.findings[0]).toMatchObject({
+      severity: 'P1',
+      display: 'Important',
+      line: 199,
+    });
+    expect([...r.result.findings[0].reviewers].sort()).toEqual(
+      [...three].sort()
+    );
+    expect(voterCalls(r)).toHaveLength(3);
+    expect(
+      r.result.dropped.filter((d: any) => /^merged into F1$/.test(d.reason))
+    ).toHaveLength(2);
+    expect(r.logs).toContain(
+      'Dedup: src/a.sh:199 raised to P1, corroborated by 3 reviewers'
+    );
+  });
+
+  it('needs three distinct reviewers', async () => {
+    const r = await run(baseArgs({ include: three.slice(0, 2) }), {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: [
+          finding({
+            title: titles[name],
+            line: lines[name],
+            category: 'security',
+          }),
+        ],
+      }),
+    });
+    expect(r.result.findings.map((f: Finding) => f.severity)).toEqual([
+      'P2',
+      'P2',
+    ]);
+  });
+
+  it('leaves maintainability agreement, far lines and unrelated titles alone', async () => {
+    const r = await run(baseArgs({ include: three }), {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: [
+          finding({
+            title: 'Shebang parser is copied three times',
+            line: 50,
+            category: 'maintainability',
+          }),
+          finding({
+            title: titles[name],
+            category: 'security',
+            line: name === 'security-reviewer' ? 230 : lines[name],
+          }),
+          finding({
+            title:
+              name === 'correctness-reviewer'
+                ? 'Unrelated race in lock'
+                : `Other ${name}`,
+            line: 120,
+          }),
+        ],
+      }),
+    });
+    expect(r.result.findings.every((f: Finding) => f.severity !== 'P1')).toBe(
+      true
+    );
+  });
+
+  it('does not promote findings in files outside the change', async () => {
+    const r = await run(baseArgs({ include: three }), {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: [
+          finding({
+            title: titles[name],
+            line: lines[name],
+            category: 'security',
+            file: 'src/untouched.sh',
+          }),
+        ],
+      }),
+    });
+    expect(r.result.findings.every((f: Finding) => f.severity === 'P2')).toBe(
+      true
+    );
+  });
+});
+
 describe('review-gate dismissal scope (CLAUDE-243)', () => {
   const rule = 'correctness/null-handling';
   const hit = (overrides: Finding = {}) =>

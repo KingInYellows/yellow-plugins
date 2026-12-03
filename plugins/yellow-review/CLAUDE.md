@@ -142,21 +142,23 @@ user-invocable.
 2.1.316 loads `workflows/` without a manifest field; `claude-code-action`'s
 2.1.293 is unchecked, so the CI job installs 2.1.316 itself). It is the Hunt →
 Vote → Rank core of the risk-tiered pipeline: one persona agent per
-`args.include` name, a plain-code dedup barrier, 1 or 3 votes per finding by
-severity and tier from the read-only `review-gate-verifier` agent, then
-Important / Nit / Pre-existing display with the REVIEW.md Nit cap. Its `args`
-and return shape are a fixed contract the eval runner builds against; a hunter
-that returns `null`, or an unknown persona name, lands in `coverage.failed`, and
-`coverage.empty` marks a run in which no hunter returned; neither counts as
-clean. Two callers: the repo's `.github/workflows/review-gate.yml` runs it
-headless on non-draft PRs (`scripts/ci/review-gate/README.md`; shadow by
-default, never blocks), and `/review:pr` under `review_pipeline: workflow` runs
-it in shadow mode (`references/review-pr/workflow-shadow.md`): agents read a
-detached checkout of the head commit under the git common dir (removed on every
-exit path), Coverage gets a comparison line, and its findings are never applied
-or written to the ledger. `tests/integration/review-gate-workflow.test.ts` runs
-the body in `node:vm` with stub agents; ESLint ignores `plugins/*/workflows/`
-because no parser accepts top-level `return` beside `export`.
+`args.include` name, a plain-code dedup barrier (a P2 correctness, security or
+reliability finding that three or more reviewers raise near one line is raised
+to P1), 1 or 3 votes per finding by severity and tier from the read-only
+`review-gate-verifier` agent, then Important / Nit / Pre-existing display with
+the REVIEW.md Nit cap. Its `args` and return shape are a fixed contract the eval
+runner builds against; a hunter that returns `null`, or an unknown persona name,
+lands in `coverage.failed`, and `coverage.empty` marks a run in which no hunter
+returned; neither counts as clean. Two callers: the repo's
+`.github/workflows/review-gate.yml` runs it headless on non-draft PRs
+(`scripts/ci/review-gate/README.md`; shadow by default, never blocks), and
+`/review:pr` under `review_pipeline: workflow` runs it in shadow mode
+(`references/review-pr/workflow-shadow.md`): agents read a detached checkout of
+the head commit under the git common dir (removed on every exit path), Coverage
+gets a comparison line, and its findings are never applied or written to the
+ledger. `tests/integration/review-gate-workflow.test.ts` runs the body in
+`node:vm` with stub agents; ESLint ignores `plugins/*/workflows/` because no
+parser accepts top-level `return` beside `export`.
 
 ### Scripts (28)
 
@@ -275,11 +277,11 @@ copies under `references/review-sweep/`, `review-sweep-all/` and
 - `lib/run-github-stack-runtime.js` — entry to github-workflow's runtime;
   byte-identical copy of yellow-core's
 - `lib/review-ledger.sh` — durable per-PR findings ledger (append-only JSONL
-  under the Git common directory). Keep `/review:pr` and `/review:all` in
-  parity through `references/review-pr/ledger.md`. Use `export-yield` to
-  snapshot aggregate counts after closure. Explicit prune snapshots counts
-  before deleting the ledger. Keep PR-controlled file names off command lines
-  and let the review continue on a ledger error.
+  under the Git common directory). Keep `/review:pr` and `/review:all` in parity
+  through `references/review-pr/ledger.md`. Use `export-yield` to snapshot
+  aggregate counts after closure. Explicit prune snapshots counts before
+  deleting the ledger. Keep PR-controlled file names off command lines and let
+  the review continue on a ledger error.
 - `lib/persona-shadow.sh` — opt-in persona-selection shadow log for `/review:pr`
   Step 4; procedure in `references/review-pr/persona-shadow.md`
 - `lib/stage-learning.sh` — stages unattended `/review:pr` learnings in

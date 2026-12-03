@@ -749,6 +749,79 @@ function dedup(raw) {
   });
 }
 
+// Corroboration (CLAUDE-417). Hunters often agree that a defect exists but
+// each rates it P2, and word their titles differently enough that dedup keeps
+// them apart, so the bug ends as several Nits under the cap. When at least
+// CORROBORATION_MIN distinct reviewers raise P2 correctness, security or
+// reliability findings on one changed line range (within CORROBORATION_WINDOW,
+// two or more shared title words), the most severe, most confident one is
+// raised to P1 and absorbs the rest. P1 means three verifier lenses, so the
+// promotion still needs a confirmed majority to show as Important.
+const CORROBORATION_MIN = 3;
+const CORROBORATION_WINDOW = 10;
+const CORROBORATION_CATEGORIES = ['correctness', 'security', 'reliability'];
+
+function relatedTitles(a, b) {
+  const wa = new Set(titleWords(a));
+  return (
+    Array.from(new Set(titleWords(b))).filter((w) => wa.has(w)).length >= 2
+  );
+}
+
+function corroborates(rep, f) {
+  return (
+    f !== rep &&
+    !f.absorbed &&
+    f.file === rep.file &&
+    !f.pre_existing &&
+    (f.severity === 'P2' || f.severity === 'P3') &&
+    Math.abs(f.line - rep.line) <= CORROBORATION_WINDOW &&
+    relatedTitles(rep.title, f.title)
+  );
+}
+
+function corroborate(clusters) {
+  const order = clusters
+    .slice()
+    .sort(
+      (x, y) =>
+        sevRank(x.severity) - sevRank(y.severity) ||
+        y.confidence - x.confidence ||
+        cmp(x.file, y.file) ||
+        x.line - y.line
+    );
+  for (const rep of order) {
+    if (
+      rep.absorbed ||
+      rep.severity !== 'P2' ||
+      rep.pre_existing ||
+      !changed.has(rep.file) ||
+      !CORROBORATION_CATEGORIES.includes(rep.category)
+    ) {
+      continue;
+    }
+    const related = clusters.filter((f) => corroborates(rep, f));
+    const reviewers = new Set(rep.reviewers);
+    for (const f of related) for (const r of f.reviewers) reviewers.add(r);
+    if (reviewers.size < CORROBORATION_MIN) continue;
+    rep.severity = 'P1';
+    rep.reviewers = Array.from(reviewers);
+    for (const f of related) {
+      f.absorbed = true;
+      rep.others.push(
+        ...[{ title: f.title, file: f.file, line: f.line }].concat(f.others)
+      );
+      if (!rep.suggested_fix && f.suggested_fix) {
+        rep.suggested_fix = f.suggested_fix;
+      }
+    }
+    log(
+      `Dedup: ${rep.file}:${rep.line} raised to P1, corroborated by ${reviewers.size} reviewers`
+    );
+  }
+  return clusters.filter((f) => !f.absorbed);
+}
+
 const VOTE_KEYS = { confirmed: true, refuted: true, unverifiable: true };
 
 function tally(verdicts) {
@@ -974,7 +1047,7 @@ const dismissedCount = rawFindings.length - live.length;
 if (dismissedCount) log(`Hunt: ${dismissedCount} dismissed findings dropped`);
 
 // Dedup barrier: voting must not run twice on one bug.
-const candidates = dedup(live);
+const candidates = corroborate(dedup(live));
 candidates.sort(
   (x, y) =>
     sevRank(x.severity) - sevRank(y.severity) ||
