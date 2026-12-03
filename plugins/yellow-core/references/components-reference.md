@@ -167,7 +167,7 @@ pipeline.
   work lives in `skills/git-worktree/scripts/worktree-restack.sh`; the command
   holds no `gt` / `gh stack` literals
 
-## Skills (24)
+## Skills (25)
 
 - `agent-native-architecture` — reference for the five agent-native architecture
   principles (action parity, context parity, shared workspace, primitives over
@@ -263,6 +263,8 @@ pipeline.
   provider-specific work to it. Only `READY_GRAPHITE` and `READY_GITHUB` route;
   the other six states stop with the classifier's own `detail` string. Uses the
   same library-root order as `/stack:status`
+- `worktree-inventory` — read-only list of Git worktrees with branch, detached,
+  lock and prune status; one of the four Codex-exposed skills
 
 ## Shared Libraries
 

@@ -140,6 +140,7 @@ grep '^STATUSLINE_VERSION' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/yellow-statuslin
 | `stack-decomposition-format` | Canonical format contract for a plan's `## Stack Decomposition` and `## Stack Progress` sections, shared by `stack-decompose`, gt-workflow's `gt-stack-plan` and `/flow:work` |
 | `stack-provider-guard` | Enforces the stacked-PR provider invariants before any provider-changing action — exactly one enabled, managed scopes fail closed, no direct settings-JSON edits, no silent fallback |
 | `stack-provider-router` | Resolves which stacked-PR provider is active from `stack-provider-state.js` (`CLAUDE_PLUGIN_ROOT`, then the first enabled `installPath` with the library for this repository; never the open repository's tree) and routes provider-specific work to it; a failed plugin list is UNKNOWN before any library runs, and any other non-READY state stops rather than guessing |
+| `worktree-inventory` | Read-only list of Git worktrees with branch, detached, lock and prune status, for inspecting worktree locations or diagnosing isolation |
 
 ## Prompt cache TTL
 

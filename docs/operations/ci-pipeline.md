@@ -1,6 +1,6 @@
 # CI Validation Pipeline Specification
 
-**Status:** Partially Current **Last Updated:** 2026-03-19 **Maintainer:**
+**Status:** Partially Current **Last Updated:** 2026-12-03 **Maintainer:**
 Platform Team **Document Type:** Technical Specification (Section 2.1 Artifact)
 
 ---
@@ -11,10 +11,10 @@ Platform Team **Document Type:** Technical Specification (Section 2.1 Artifact)
 ## Overview
 
 > Current repo note: the authoritative CI workflow is
-> `.github/workflows/validate-schemas.yml`. That workflow currently implements
-> `validate-schemas`, `validate-versions`, `changeset-check`,
-> `lint-and-typecheck`, `unit-tests`, `integration-tests`, `contract-drift`,
-> `security-audit`, `build`, `report-metrics`, and `ci-status`.
+> `.github/workflows/validate-schemas.yml`. Its 21 jobs are listed in the "Job
+> Dependency Graph" and "Job Execution Characteristics" below; the per-job
+> specification sections further down cover only the original jobs. Pull
+> requests from forks run `.github/workflows/validate-schemas-fork.yml` instead.
 
 This document specifies the CI Validation Pipeline architecture for the Yellow
 Plugins system. It serves as the formal Section 2.1 artifact referenced in the
@@ -139,9 +139,9 @@ ci-status        needs: validate-schemas, validate-versions, lint-and-typecheck,
 
 Timeouts are the `timeout-minutes` values in the workflow. Durations are from
 `main` run 47010294475 (2026-12-03) and are a guide, not a budget; the two
-PR-only jobs were skipped there, so they show none. Every job also runs on pull
-requests except `changeset-check` and `validate-solutions-advisory`, which run
-only on pull requests.
+PR-only jobs were skipped there, so they show none. "PRs only" means
+same-repository pull requests: on a fork pull request this workflow's jobs are
+skipped and `validate-schemas-fork.yml` runs instead.
 
 | Job                         | Parallelism              | Needs                                            | Gated | Timeout | Duration     |
 | --------------------------- | ------------------------ | ------------------------------------------------ | ----- | ------- | ------------ |
@@ -193,8 +193,24 @@ examples using AJV and custom business rules.
 strategy:
   fail-fast: false
   matrix:
-    target: [marketplace, plugins, contracts, examples]
+    target:
+      [
+        marketplace,
+        plugins,
+        contracts,
+        examples,
+        solutions,
+        authoring,
+        plans,
+        codex,
+        cursor,
+        generated,
+        shell-compat,
+      ]
 ```
+
+The four targets below are documented in detail; the other seven run the
+validator script named for them in `pnpm validate:schemas`.
 
 **Job Configuration:**
 
@@ -832,8 +848,8 @@ schema validation → lint/typecheck → tests **Measurement:** Sum of job durat
 
 #### Validation Job Runtime (CRIT-021)
 
-**Target:** <60 seconds per validation matrix job **Jobs:** `validate-schemas`
-(marketplace, plugins, contracts, examples) **Measurement:**
+**Target:** <60 seconds per validation matrix job **Jobs:** all 11
+`validate-schemas` targets **Measurement:**
 `yellow_plugins_ci_duration_seconds{stage="schema_validation"}`
 
 **Enforcement Mechanism:**

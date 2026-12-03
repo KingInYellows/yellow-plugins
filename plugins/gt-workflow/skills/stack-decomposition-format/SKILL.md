@@ -169,4 +169,4 @@ When `flow:work` executes a stack, it writes a `## Stack Progress` section after
 ```
 
 On resume, `flow:work` reconciles this section against `git` and `gh` evidence
-(Phase 2 step 4a) before it builds anything, for either provider.
+(Phase 1 step 4a) before it builds anything, for either provider.

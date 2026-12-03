@@ -92,7 +92,7 @@ it before editing a command, library or the staging pipeline.
   `moved`, `missing`, `replaced`, `owner`, `rebasing`, `busy`, `unreadable`,
   `not recorded`
 
-### Skills (24)
+### Skills (25)
 
 Reference and workflow skills: `agent-native-architecture`,
 `agent-native-audit`, `brainstorming`, `compound-lifecycle`,
@@ -101,7 +101,7 @@ Reference and workflow skills: `agent-native-architecture`,
 `memory-remember-pattern`, `morph-discovery-pattern`, `multi-host-fleet`,
 `optimize`, `plan-status`, `security-fencing`, `session-handoff`,
 `session-history`, `stack-decompose`, `stack-decomposition-format`,
-`stack-provider-guard`, `stack-provider-router`. Descriptions are in the reference.
+`stack-provider-guard`, `stack-provider-router`, `worktree-inventory`. Descriptions are in the reference.
 
 ### Codex Distribution
 

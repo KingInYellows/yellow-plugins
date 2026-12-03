@@ -15,6 +15,7 @@ const CANONICAL = 'yellow-core/skills/stack-decomposition-format/SKILL.md';
 const COPIES = [
   'gt-workflow/skills/stack-decomposition-format/SKILL.md',
   'gt-workflow/output-styles/stack-decomposition.md',
+  'gt-workflow/codex/skills/stack-decomposition-format/SKILL.md',
 ];
 
 function body(rel: string): string {

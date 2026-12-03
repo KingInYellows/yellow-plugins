@@ -365,9 +365,10 @@ which yellow-core's `stack-decompose` also writes to; on Claude Code,
 `gt-stack-plan` loads it as `yellow-core:stack-decomposition-format`.
 `output-styles/stack-decomposition.md` and this plugin's own
 `stack-decomposition-format` skill (the Codex-reachable copy) carry the same
-body. Edit yellow-core's copy first and paste the body into both;
+body. Edit yellow-core's copy first, paste the body into both, then run
+`pnpm generate:manifests` to refresh `codex/skills/stack-decomposition-format/`;
 `tests/integration/stack-decomposition-contract.test.ts` fails when any body
-drifts.
+drifts, the generated Codex copy included.
 
 ### Input Integrations
 
