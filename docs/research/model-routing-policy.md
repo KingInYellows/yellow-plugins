@@ -261,8 +261,8 @@ Watch for two weeks after a release:
 deterministically against golden findings, not with an Opus judge.
 `scripts/eval/model-swap/` grades swaps against planted defects in replayed PRs
 and against a lizard golden set for scanners. The per-reviewer yield rollup
-(`scripts/review-yield-rollup.js`, fed by the closed-PR export in yellow-review's
-`review-ledger.sh`, CLAUDE-314) adds field data; the
+(`scripts/review-yield-rollup.js`, fed by the closed-PR export in
+yellow-review's `review-ledger.sh`, CLAUDE-314) adds field data; the
 [quality scorecard](quality-scorecard.md) reports it monthly. Candidates:
 
 - **Sonnet → Haiku:**
