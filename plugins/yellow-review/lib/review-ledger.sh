@@ -224,14 +224,19 @@ rl_repair_tail() {
 # --- PR state ---------------------------------------------------------------
 
 # Prints OPEN|MERGED|CLOSED, or fails. fd 9 (the lock) is closed for gh.
-rl_gh_state() {
-  local pr="$1" out st
+rl_gh_pr_json() {
+  local pr="$1" fields="$2"
   command -v gh >/dev/null 2>&1 || return 1
   if command -v timeout >/dev/null 2>&1; then
-    out=$(timeout "${RL_GH_TIMEOUT:-15}" gh pr view "$pr" --json state 9>&- 2>/dev/null) || return 1
+    timeout "${RL_GH_TIMEOUT:-15}" gh pr view "$pr" --json "$fields" 9>&- 2>/dev/null
   else
-    out=$(gh pr view "$pr" --json state 9>&- 2>/dev/null) || return 1
+    gh pr view "$pr" --json "$fields" 9>&- 2>/dev/null
   fi
+}
+
+rl_gh_state() {
+  local pr="$1" out st
+  out=$(rl_gh_pr_json "$pr" state) || return 1
   st=$(printf '%s' "$out" | jq -r '.state // empty' 2>/dev/null) || return 1
   case "$st" in
     OPEN | MERGED | CLOSED) printf '%s' "$st" ;;
@@ -929,6 +934,11 @@ rl_occurrence() {
 # Fold in file (append) order, never by `at`. Unparseable lines and records
 # with an unknown `v` are skipped and counted.
 RL_FOLD_JQ='
+  def reviewer_ids:
+    (if (.reviewers | type) == "array" then .reviewers else [.reviewer] end)
+    | if length == 0 then [null] else . end
+    | map(if type == "string" and test("^[A-Za-z0-9._-]{1,64}\\z")
+          then . else "unknown" end);
   split("\n") | map(select(length > 0) | (try fromjson catch "bad"))
   | reduce .[] as $r ({skipped: 0, ids: [], obs: {}, first: {}, fps: {}, st: {}};
       if ($r | type) != "object" or $r.v != 1 then .skipped += 1
@@ -937,7 +947,10 @@ RL_FOLD_JQ='
         | .obs[$r.finding_id] = $r
         | .first[$r.finding_id] = (.first[$r.finding_id] // $r.at)
         | .fps[$r.finding_id] = ((.fps[$r.finding_id] // []) + [$r.fingerprint] | unique)
-      elif $r.type == "transition" and ($r.finding_id | type) == "string" then
+        | if $yield then .reviewers[$r.finding_id] |= ((. // []) + ($r | reviewer_ids) | unique)
+          else . end
+      elif $r.type == "transition" and ($r.finding_id | type) == "string"
+          and ($yield == false or ($r.state | IN("open", "report_only", "applied", "fixed", "dismissed", "stale", "reopened"))) then
         (.st[$r.finding_id] // {}) as $p
         | .st[$r.finding_id] = {
             state: $r.state, reason: $r.reason, actor: $r.actor, at: $r.at,
@@ -947,11 +960,27 @@ RL_FOLD_JQ='
             proof: ($r.proof // $p.proof),
             depends_on: (if $r.state == "dismissed" then ($r.depends_on // []) else $p.depends_on end)
           }
+        | if $yield and ($r.state | IN("applied", "fixed")) then .reworked[$r.finding_id] = true
+          else . end
       else .skipped += 1 end)
   | . as $f
   | [ $f.ids[] | select($f.obs[.] != null and $f.st[.] != null) as $id
       | {finding_id: $id, first_seen: $f.first[$id], fingerprints: $f.fps[$id], obs: $f.obs[$id]} + $f.st[$id] ] as $findings
-  | {
+  | if $yield then {
+      skipped: ($f.skipped + ($f.obs | length) + ($f.st | length) - (2 * ($findings | length))),
+      finding_count: ($findings | length),
+      rework: any($findings[]; .finding_id as $id | $f.reworked[$id] == true),
+      reviewers: ([
+        $findings[] | .state as $state | $f.reviewers[.finding_id][]
+        | {reviewer: ., state: $state}
+      ] | group_by(.reviewer) | map({
+        reviewer: .[0].reviewer,
+        raised: length,
+        kept: (map(select(.state | IN("applied", "fixed"))) | length),
+        dismissed: (map(select(.state == "dismissed")) | length),
+        unresolved: (map(select(.state | IN("applied", "fixed", "dismissed") | not)) | length)
+      }))
+    } else {
       pending: ([ $findings[] | select(.state == "open" or .state == "reopened" or .state == "applied") ] | length),
       attention: ([ $findings[] | select(.state == "report_only" or .state == "stale") ] | length),
       merge_blocking: ([ $findings[] | select((.state == "open" or .state == "reopened" or .state == "applied")
@@ -961,7 +990,7 @@ RL_FOLD_JQ='
                        | group_by(.k) | map(select((map(.c) | unique | length) > 1)) | length),
       skipped: $f.skipped,
       findings: $findings
-    }'
+    } end'
 
 rl_fold_file() {
   local file="$1"
@@ -969,7 +998,7 @@ rl_fold_file() {
     printf '%s' '{"pending":0,"attention":0,"merge_blocking":0,"by_state":{},"category_split":0,"skipped":0,"findings":[]}'
     return 0
   fi
-  jq -R -s -c "$RL_FOLD_JQ" "$file"
+  jq -R -s -c --argjson yield false "$RL_FOLD_JQ" "$file"
 }
 
 # Refresh <pr>.pending from a fold. Caller holds the lock. A fold that
@@ -2161,25 +2190,73 @@ cmd_validate_path() {
   return "$rc"
 }
 
-rl_prune_locked() {
-  local d="$RL_R_DIR" pr="$RL_R_PR"
-  rm -f -- "${d:?}/${pr:?}.jsonl" "${d:?}/${pr:?}.pending" "${d:?}/${pr:?}.state" "${d:?}/${pr:?}.jsonl.corrupt-"*
-  rl_atomic_write "$d/$pr.closed" "$RL_R_STATE $(date -u +%s)"$'\n'
+rl_write_yield() {
+  local d="$1" pr="$2" state="$3" closed_at="$4" ledger archive snapshot
+  ledger="$d/$pr.jsonl"
+  archive="${d%/*}/findings-yield"
+  if [ -L "$ledger" ] || [ -L "$d/$pr.pending" ] || [ -L "$archive" ]; then
+    return 1
+  fi
+  local destination="$archive/$pr-${closed_at//[-:]/}.json"
+  [ ! -L "$destination" ] && { [ ! -e "$destination" ] || [ -f "$destination" ]; } || return 1
+  if [ ! -f "$ledger" ] && [ ! -f "$d/$pr.pending" ]; then
+    if [ -f "$destination" ]; then
+      printf 'already exported: PR #%s\n' "$pr"
+    else
+      printf 'no ledger: PR #%s\n' "$pr"
+    fi
+    return 0
+  fi
+  # A complete clean review may have only the zero-byte pending sidecar.
+  if [ ! -s "$ledger" ]; then
+    [ -f "$d/$pr.pending" ] && [ "$(cat -- "$d/$pr.pending")" = '0 0 0' ] || return 1
+    ledger=/dev/null
+  fi
+  snapshot=$(jq -R -s -c --argjson yield true "$RL_FOLD_JQ" "$ledger" |
+    jq -ce --argjson pr "$pr" --arg state "$state" --arg at "$closed_at" --arg ledger "$ledger" '
+      select(.skipped == 0 and (.finding_count > 0 or $ledger == "/dev/null"))
+      | del(.skipped)
+      | {v: 1, pr: $pr, state: $state, closed_at: $at} + .') || return 1
+  mkdir -p -- "$archive" && chmod 700 -- "$archive" || return 1
+  rl_atomic_write "$destination" "$snapshot"$'\n' || return 1
+  printf 'exported: PR #%s (%s)\n' "$pr" "$closed_at"
 }
 
-cmd_prune() {
-  local pr="${1:-}" st
-  rl_need_pr "$pr"
-  st=$(rl_gh_state "$pr") || rl_die "$RL_EXIT_UNVERIFIABLE" "prune: could not read PR #$pr state"
-  case "$st" in
+rl_closed_ledger_locked() {
+  local pr="$1" action="$2" d="$3" meta state closed_at result
+  meta=$(rl_gh_pr_json "$pr" state,closedAt) ||
+    rl_die "$RL_EXIT_UNVERIFIABLE" "$action: could not read PR #$pr state"
+  state=$(jq -r '.state' <<<"$meta") ||
+    rl_die "$RL_EXIT_UNVERIFIABLE" "$action: could not read PR #$pr state"
+  case "$state" in
+    OPEN) printf 'refused: PR #%s is OPEN\n' "$pr"; return "$RL_EXIT_INVALID" ;;
     MERGED | CLOSED) ;;
-    *) printf 'refused: PR #%s is %s\n' "$pr" "$st"; exit "$RL_EXIT_INVALID" ;;
+    *) rl_die "$RL_EXIT_UNVERIFIABLE" "$action: could not read PR #$pr state" ;;
   esac
-  RL_R_DIR=$(rl_ensure_dir) || rl_die 1 "cannot create ledger directory"
-  RL_R_PR=$pr RL_R_STATE=$st
-  rl_locked "$pr" rl_prune_locked || exit $?
-  printf 'pruned: PR #%s (%s)\n' "$pr" "$st"
+  closed_at=$(jq -er '.closedAt | select(type == "string")
+    | select((try (fromdateiso8601 | todateiso8601) catch null) == .)' <<<"$meta") ||
+    rl_die "$RL_EXIT_UNVERIFIABLE" "$action: could not read PR #$pr closure time"
+  result=$(rl_write_yield "$d" "$pr" "$state" "$closed_at") ||
+    rl_die 1 "$action: could not archive PR #$pr yield; ledger preserved"
+  if [ "$action" = export-yield ]; then
+    printf '%s\n' "$result"
+    return 0
+  fi
+  rm -f -- "${d:?}/${pr:?}.jsonl" "${d:?}/${pr:?}.pending" "${d:?}/${pr:?}.state" "${d:?}/${pr:?}.jsonl.corrupt-"* ||
+    return 1
+  rl_atomic_write "$d/$pr.closed" "$state $(date -u +%s)"$'\n' || return 1
+  printf 'pruned: PR #%s (%s)\n' "$pr" "$state"
 }
+
+rl_closed_ledger() {
+  local action="$1" pr="${2:-}" d
+  rl_need_pr "$pr"
+  d=$(rl_ensure_dir) || rl_die 1 "cannot create ledger directory"
+  rl_locked "$pr" rl_closed_ledger_locked "$pr" "$action" "$d"
+}
+
+cmd_prune() { rl_closed_ledger prune "$@"; }
+cmd_export_yield() { rl_closed_ledger export-yield "$@"; }
 
 # Record the live PR state in <pr>.state without a ledger write. Only the
 # writer gate refreshes it otherwise, so a PR that closed after its last
@@ -2648,12 +2725,12 @@ review-ledger.sh <subcommand> [args]
   reverify <pr> <finding_id> --head <sha>
   publication <pr> <finding_id> --remote-head <sha>
   validate-path <anchor|dependency|restore> <rev> <path> [<base>]
-  prune <pr> | refresh-state <pr> | summary [--all | <pr>] | new-run-id
+  prune <pr> | export-yield <pr> | refresh-state <pr> | summary [--all | <pr>] | new-run-id
           (refresh-state records the live gh state in <pr>.state and prints it,
           or "none: ..." without writing when the PR has no ledger)
 Exit codes: 0 ok, 2 usage, 3 invalid / illegal transition, 4 lock timeout,
 5 PR closed, 6 unverifiable. Most subcommands print JSON; reverify,
-publication, restore, prune and refresh-state print one token or line.
+publication, restore, prune, export-yield and refresh-state print one token or line.
 USAGE
 }
 
@@ -2672,7 +2749,7 @@ rl_main() {
     help | -h | --help) rl_usage ;;
     '') rl_usage >&2; exit "$RL_EXIT_USAGE" ;;
     new-run-id) rl_new_run_id; printf '\n' ;;
-    observe | transition | fold | reverify | publication | prune | refresh-state | summary | dismissed-context | validate-path | remote-head | settle | reconcile | restore | cards | resolve-path)
+    observe | transition | fold | reverify | publication | prune | export-yield | refresh-state | summary | dismissed-context | validate-path | remote-head | settle | reconcile | restore | cards | resolve-path)
       git rev-parse --git-dir >/dev/null 2>&1 || rl_die 1 "not inside a git repository"
       "cmd_${sub//-/_}" "$@"
       ;;

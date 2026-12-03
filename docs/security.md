@@ -520,6 +520,11 @@ into later reviewer prompts. The boundary:
   directory, so it is never committed or pushed, and shared by every worktree of
   the clone. `lib/review-ledger.sh` creates the directory 0700 and every file
   0600 (`umask 077`). Nothing is posted to GitHub.
+- **Yield retention.** Closed-PR export and explicit prune save reviewer
+  identifiers, aggregate counts, and PR closure metadata in the same clone's
+  private `yellow-review/findings-yield/` directory. The export schema contains
+  only those fields and a rework flag. Archive failures stop prune before
+  deletion.
 - **Redaction before persistence.** Every model-authored string passes through
   yellow-core's `cs_redact_secrets`, then a fail-closed pass that replaces
   env-style `*_KEY` / `*_TOKEN` / `*_SECRET` / `*_ID` / `*_PASSWORD` assignments
