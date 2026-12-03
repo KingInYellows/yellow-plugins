@@ -25,6 +25,7 @@ import json
 import os
 import queue
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -83,7 +84,8 @@ def _match(messages, want_id):
             # A server request (a ping, say) can reuse the id; only responses count.
             if isinstance(msg, dict) and "method" not in msg and msg.get("id") == want_id:
                 if "error" in msg:
-                    raise RuntimeError("server error: %s" % compact(msg["error"])[:300])
+                    # Untruncated: HttpSession masks the credential, then cuts the text.
+                    raise RuntimeError("server error: %s" % compact(msg["error"]))
                 result = msg.get("result", {})
                 if not isinstance(result, dict):
                     raise RuntimeError("result for id %r is not an object" % want_id)
@@ -184,7 +186,7 @@ class HttpSession:
         except urllib.error.HTTPError as err:
             raise RuntimeError("HTTP %d from %s" % (err.code, self.url)) from None
         except RuntimeError as err:
-            raise RuntimeError(self._redact(str(err))) from None
+            raise RuntimeError(self._redact(str(err))[:400]) from None
         except ValueError:
             raise RuntimeError("malformed JSON from %s" % self.url) from None
         except Exception as err:  # noqa: BLE001 - messages can echo header values
@@ -208,11 +210,13 @@ class StdioSession:
         self.proc = subprocess.Popen(
             argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
+            start_new_session=True,
         )
         self.timeout = timeout
         self.next_id = 0
         self.lines = queue.Queue()
-        threading.Thread(target=self._pump, daemon=True).start()
+        self._reader = threading.Thread(target=self._pump, daemon=True)
+        self._reader.start()
 
     def _pump(self):
         for line in self.proc.stdout:
@@ -237,7 +241,12 @@ class StdioSession:
             line = line.strip()
             if not line.startswith(("{", "[")):
                 continue
-            result = _match([json.loads(line)], self.next_id)
+            parsed = json.loads(line)
+            for msg in parsed if isinstance(parsed, list) else [parsed]:
+                if isinstance(msg, dict) and "method" in msg and "id" in msg:
+                    # A server request (a ping, say): answer it so the server goes on.
+                    self._send({"jsonrpc": "2.0", "id": msg["id"], "result": {}})
+            result = _match([parsed], self.next_id)
             if result is not None:
                 return result
 
@@ -245,8 +254,13 @@ class StdioSession:
         self._send({"jsonrpc": "2.0", "method": method})
 
     def close(self):
-        self.proc.kill()
+        # Kill the whole group: a wrapper (npx, a shell) can leave a child holding stdout.
+        try:
+            os.killpg(self.proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            self.proc.kill()
         self.proc.wait()
+        self._reader.join(timeout=5)
         for pipe in (self.proc.stdin, self.proc.stdout):
             try:
                 pipe.close()

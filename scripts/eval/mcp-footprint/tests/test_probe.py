@@ -106,6 +106,36 @@ class StdioFailureTest(unittest.TestCase):
         finally:
             session.close()
 
+    def test_server_ping_is_answered(self):
+        pinger = textwrap.dedent(
+            """
+            import json, sys
+            first = json.loads(sys.stdin.readline())
+            print(json.dumps({"jsonrpc": "2.0", "id": first["id"], "method": "ping"}), flush=True)
+            pong = json.loads(sys.stdin.readline())
+            assert pong.get("result") == {} and "method" not in pong
+            print(json.dumps({"jsonrpc": "2.0", "id": first["id"], "result": {"instructions": "ok"}}), flush=True)
+            sys.stdin.readline()
+            """
+        )
+        session = probe.StdioSession([sys.executable, "-c", pinger], timeout=5)
+        try:
+            self.assertEqual(session.request("initialize", {}), {"instructions": "ok"})
+        finally:
+            session.close()
+
+    def test_close_reaps_a_wrapped_child(self):
+        wrapper = "import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); time.sleep(30)"
+        session = probe.StdioSession([sys.executable, "-c", wrapper], timeout=0.3)
+        import time
+        start = time.monotonic()
+        try:
+            with self.assertRaises(RuntimeError):
+                session.request("initialize", {})
+        finally:
+            session.close()
+        self.assertLess(time.monotonic() - start, 5)
+
     def test_repeated_cursor_raises(self):
         loop = FAKE_SERVER.replace('"c1": (["ü"], None)', '"c1": (["ü"], "c1")')
         session = probe.StdioSession([sys.executable, "-c", loop])
@@ -168,6 +198,13 @@ class SecretTest(unittest.TestCase):
         session = probe.HttpSession("https://x", "Bearer sekrit")
         err = session._redact("server error: bad token Bearer sekrit / sekrit")
         self.assertNotIn("sekrit", err)
+
+    def test_long_echoed_credential_is_masked_before_truncation(self):
+        token = "x" * 500
+        session = probe.HttpSession("https://x", "Bearer " + token)
+        with self.assertRaises(RuntimeError) as cm:
+            probe._match([{"id": 1, "error": {"message": "bad " + token}}], 1)
+        self.assertNotIn("xxxx", session._redact(str(cm.exception))[:400])
 
     def test_auth_is_stripped(self):
         self.assertEqual(probe.HttpSession("https://x", "Bearer k\n").auth, "Bearer k")

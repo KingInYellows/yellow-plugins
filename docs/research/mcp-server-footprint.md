@@ -54,7 +54,9 @@ into `_` (`composio-server` reads `MCP_FOOTPRINT_AUTH_COMPOSIO_SERVER`; for
 example `MCP_FOOTPRINT_AUTH_LINEAR="Bearer <api key>"`, or
 `Name: value` for a service that wants another header) and run
 `probe.py catalog --only composio-server devin linear parallel ceramic`.
-The value goes only to that server's URL and is never printed. Record the
+The value goes only to that server's URL, never follows a redirect, is
+refused for a plain `http://` URL (except loopback hosts, for local tests),
+and is never printed. Record the
 key's scope beside each row, because the tool list can depend on it.
 
 1. Read the marketplace plugin sources and resolve each generated Claude
