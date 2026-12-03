@@ -1,5 +1,43 @@
 # Changelog
 
+## 1.5.14
+
+### Patch Changes
+
+- [#1941](https://github.com/KingInYellows/yellow-plugins/pull/1941)
+  [`6683f71`](https://github.com/KingInYellows/yellow-plugins/commit/6683f716141e631fea9ca351ae45e426be88af81)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - The
+  SessionStart hook no longer prints a false "Cannot start a CI refresh" warning
+  when a refresh finishes during the marker check. A `--separate-git-dir`
+  checkout now shares its CI result cache with its worktrees, a set `GH_REPO` is
+  part of the cache key, a worktree `.git` file is trusted only when its git dir
+  points back at it, and a different repository re-cloned at the same path no
+  longer shows the old one's failures.
+
+- [#1962](https://github.com/KingInYellows/yellow-plugins/pull/1962)
+  [`8695a70`](https://github.com/KingInYellows/yellow-plugins/commit/8695a70822f6fc46468389413887518b1d5d5ebe)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/review:all`
+  under Graphite now reads `gt log short --stack`, so its stack scope covers
+  only the current stack instead of every tracked branch.
+
+  yellow-core now owns the `## Stack Decomposition` format contract in a new
+  `stack-decomposition-format` skill. `stack-decompose` loads it instead of
+  restating it, and gt-workflow's `gt-stack-plan` loads it on Claude Code;
+  gt-workflow's Codex skill and output style keep copies with the same body.
+  `/flow:plan` gains `Edit`, so replacing an existing decomposition no longer
+  prompts for permission.
+
+  Docs: the yellow-core README describes `/flow:work` resume for ticked and
+  unticked items, and the yellow-ci CLAUDE.md says caches without a repository
+  fingerprint skip the re-clone check.
+
+- [#1959](https://github.com/KingInYellows/yellow-plugins/pull/1959)
+  [`0230059`](https://github.com/KingInYellows/yellow-plugins/commit/023005990850543ca633d6216971226234935703)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Refresh plugin
+  READMEs and CLAUDE.md files: yellow-ci session-start cache, yellow-core
+  stack-provider and resume notes, and provider-neutral stack wording in
+  yellow-review.
+
 ## 1.5.13
 
 ### Patch Changes

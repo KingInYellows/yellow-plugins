@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.2.2
+
+### Patch Changes
+
+- [#1962](https://github.com/KingInYellows/yellow-plugins/pull/1962)
+  [`8695a70`](https://github.com/KingInYellows/yellow-plugins/commit/8695a70822f6fc46468389413887518b1d5d5ebe)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/review:all`
+  under Graphite now reads `gt log short --stack`, so its stack scope covers
+  only the current stack instead of every tracked branch.
+
+  yellow-core now owns the `## Stack Decomposition` format contract in a new
+  `stack-decomposition-format` skill. `stack-decompose` loads it instead of
+  restating it, and gt-workflow's `gt-stack-plan` loads it on Claude Code;
+  gt-workflow's Codex skill and output style keep copies with the same body.
+  `/flow:plan` gains `Edit`, so replacing an existing decomposition no longer
+  prompts for permission.
+
+  Docs: the yellow-core README describes `/flow:work` resume for ticked and
+  unticked items, and the yellow-ci CLAUDE.md says caches without a repository
+  fingerprint skip the re-clone check.
+
 ## 2.2.1
 
 ### Patch Changes

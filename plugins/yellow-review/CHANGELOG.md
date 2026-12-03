@@ -1,5 +1,70 @@
 # Changelog
 
+## 4.1.0
+
+### Minor Changes
+
+- [#1958](https://github.com/KingInYellows/yellow-plugins/pull/1958)
+  [`5b6d81e`](https://github.com/KingInYellows/yellow-plugins/commit/5b6d81e74c12198301ee359b76e9dd14a53e2254)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Preserve
+  aggregate reviewer yield when pruning a closed PR's ledger and add
+  `review-ledger.sh export-yield` for exporting counts while keeping the ledger.
+
+### Patch Changes
+
+- [#1942](https://github.com/KingInYellows/yellow-plugins/pull/1942)
+  [`07758e3`](https://github.com/KingInYellows/yellow-plugins/commit/07758e34db3748e92205bd42fd8d1ae6aa0de5f2)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Shorten
+  yellow-core and yellow-review command, agent and skill descriptions and put
+  the intended trigger first. The follow-up `/review:pr` eval with an
+  independent held-out query measured 0.88 recall. The `/review:resolve` eval
+  measured 1.00 recall. No near miss triggered either command.
+
+- [#1962](https://github.com/KingInYellows/yellow-plugins/pull/1962)
+  [`8695a70`](https://github.com/KingInYellows/yellow-plugins/commit/8695a70822f6fc46468389413887518b1d5d5ebe)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/review:all`
+  under Graphite now reads `gt log short --stack`, so its stack scope covers
+  only the current stack instead of every tracked branch.
+
+  yellow-core now owns the `## Stack Decomposition` format contract in a new
+  `stack-decomposition-format` skill. `stack-decompose` loads it instead of
+  restating it, and gt-workflow's `gt-stack-plan` loads it on Claude Code;
+  gt-workflow's Codex skill and output style keep copies with the same body.
+  `/flow:plan` gains `Edit`, so replacing an existing decomposition no longer
+  prompts for permission.
+
+  Docs: the yellow-core README describes `/flow:work` resume for ticked and
+  unticked items, and the yellow-ci CLAUDE.md says caches without a repository
+  fingerprint skip the re-clone check.
+
+- [#1959](https://github.com/KingInYellows/yellow-plugins/pull/1959)
+  [`0230059`](https://github.com/KingInYellows/yellow-plugins/commit/023005990850543ca633d6216971226234935703)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Refresh plugin
+  READMEs and CLAUDE.md files: yellow-ci session-start cache, yellow-core
+  stack-provider and resume notes, and provider-neutral stack wording in
+  yellow-review.
+
+- [#1937](https://github.com/KingInYellows/yellow-plugins/pull/1937)
+  [`43b8e74`](https://github.com/KingInYellows/yellow-plugins/commit/43b8e749b7a4923305bc37b53d71d4a1d1c73fd2)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/flow:plan` no
+  longer needs Graphite to decompose a plan into stacked PRs. It asks the
+  stack-provider router which provider is active: Graphite keeps
+  `gt-workflow:gt-stack-plan`, and every other state uses the new
+  provider-neutral `stack-decompose` skill, which writes the same
+  `## Stack Decomposition` section without running any provider command. The
+  `/flow:work` Phase 4 heading and yellow-review's plugin, `/review:all`,
+  `/review:resolve-stack` and `stack-traversal` descriptions no longer name
+  Graphite as the only stack provider.
+
+- [#1965](https://github.com/KingInYellows/yellow-plugins/pull/1965)
+  [`25ad150`](https://github.com/KingInYellows/yellow-plugins/commit/25ad150b8b12d6c9c17248a440a3e75d02823f37)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Trigger-first
+  description fixes measured with the trigger eval suite. The `debugging` skill
+  now fires on fix requests for unexplained bugs and wrong behavior,
+  `/flow:plan` fires on "plan out" and phase-and-task breakdowns, and
+  `/review:pr` tells the model to pass `--report-only` when the user wants the
+  branch left as it is.
+
 ## 4.0.0
 
 ### Major Changes
