@@ -37,6 +37,22 @@ Descriptions on individual tools still provide a separate discovery surface.
 
 ## How to repeat the measurement
 
+[`scripts/eval/mcp-footprint/probe.py`](../../scripts/eval/mcp-footprint/probe.py)
+implements steps 2 to 4 below. `probe.py list` prints the 13 catalog
+servers, `probe.py catalog --markdown` probes every HTTP server and prints
+table rows, and `probe.py stdio --name <server> -- <command>` probes one
+stdio server. On December 3, 2026 its anonymous run reproduced the
+DeepWiki schema and descriptor bytes and tool count above; DeepWiki's
+instructions had shrunk to 3,786 bytes.
+
+To fill the five dashed rows, run it where the credentials live. Put each
+service's Authorization header value in `MCP_FOOTPRINT_AUTH_<SERVER>`
+(for example `MCP_FOOTPRINT_AUTH_LINEAR="Bearer <api key>"`, or
+`Name: value` for a service that wants another header) and run
+`probe.py catalog --only composio-server devin linear parallel ceramic`.
+The value goes only to that server's URL and is never printed. Record the
+key's scope beside each row, because the tool list can depend on it.
+
 1. Read the marketplace plugin sources and resolve each generated Claude
    manifest’s `mcpServers` object or file path. For the file-backed Graphite
    definition, read the plugin’s `.mcp.json`.
