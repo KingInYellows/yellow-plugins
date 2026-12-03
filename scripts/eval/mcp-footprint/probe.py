@@ -216,15 +216,34 @@ class HttpSession:
             # can quote the credential, so only its type is reported.
             raise RuntimeError("%s talking to %s" % (type(err).__name__, self.url)) from None
 
+    def _bounded_post(self, payload, want_id=None):
+        """Run _post on a daemon thread so no read inside urllib can outlast the deadline."""
+        box = {}
+
+        def run():
+            try:
+                box["value"] = self._post(payload, want_id)
+            except BaseException as err:  # noqa: BLE001 - re-raised below
+                box["error"] = err
+
+        worker = threading.Thread(target=run, daemon=True)
+        worker.start()
+        worker.join(self.timeout + 1)
+        if worker.is_alive():
+            raise RuntimeError("%s did not answer within %ss" % (self.url, self.timeout))
+        if "error" in box:
+            raise box["error"]
+        return box.get("value")
+
     def request(self, method, params):
         self.next_id += 1
-        return self._post(
+        return self._bounded_post(
             {"jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params},
             want_id=self.next_id,
         )
 
     def notify(self, method):
-        self._post({"jsonrpc": "2.0", "method": method})
+        self._bounded_post({"jsonrpc": "2.0", "method": method})
 
 
 class StdioSession:

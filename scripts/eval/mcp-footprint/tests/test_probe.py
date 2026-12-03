@@ -225,6 +225,48 @@ class RedirectTest(unittest.TestCase):
         self.assertEqual(hits, [("/mcp", "Bearer k")])
 
 
+class SlowChunkTest(unittest.TestCase):
+    def test_slow_chunk_size_line_meets_the_deadline(self):
+        import http.server
+        import threading
+        import time
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Transfer-Encoding", "chunked")
+                self.end_headers()
+                try:
+                    while True:  # a chunk-size line that never ends
+                        self.wfile.write(b"0")
+                        self.wfile.flush()
+                        time.sleep(0.02)
+                except OSError:
+                    pass
+
+            def log_message(self, *args):
+                pass
+
+        from unittest import mock
+        self.enterContext(mock.patch.dict(os.environ, {"no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1"}))
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        start = time.monotonic()
+        try:
+            session = probe.HttpSession("http://127.0.0.1:%d/mcp" % server.server_port, timeout=0.3)
+            with self.assertRaises(RuntimeError):
+                session.request("initialize", {})
+        finally:
+            server.shutdown()
+            server.server_close()
+        self.assertLess(time.monotonic() - start, 3)
+
+
 class SecretTest(unittest.TestCase):
     def test_transport_error_never_quotes_the_header(self):
         session = probe.HttpSession("http://127.0.0.1:9/mcp", "Bearer sec\nret-value")
