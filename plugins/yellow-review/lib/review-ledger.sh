@@ -273,9 +273,19 @@ rl_writer_gate() {
   fi
   # A ledger already archived by export-yield belongs to that closure; a
   # reopened PR's next review must not count its findings again.
-  if [ -e "$dir/$pr.exported" ] && [ "$st" = OPEN ]; then
-    rl_prune_files "$dir" "$pr"
-    rl_err "PR #$pr was reopened after export-yield; starting a fresh ledger"
+  # Without a state read, a write here could later be deleted with that
+  # ledger, so it is refused for retry instead.
+  if [ -e "$dir/$pr.exported" ]; then
+    case "$st" in
+      OPEN)
+        rl_prune_files "$dir" "$pr"
+        rl_err "PR #$pr was reopened after export-yield; starting a fresh ledger"
+        ;;
+      '')
+        rl_err "could not confirm PR #$pr state after export-yield; refusing to write"
+        return "$RL_EXIT_UNVERIFIABLE"
+        ;;
+    esac
   fi
   case "$st" in
     MERGED | CLOSED)

@@ -243,6 +243,9 @@ setup() {
     run -0 "$RL" export-yield "$LEDGER_PR"
   [[ "$output" == 'already exported: PR #'*'earlier closure'* ]]
   [ ! -e "$archive/$LEDGER_PR-20261101T000102Z.json" ]
+  # an unconfirmed state cannot tell a reopen apart, so the write waits
+  MOCK_GH_FAIL=1 run -6 observe "$BASE" "[$(finding a.sh 3)]"
+  [ -f "$LEDGER_DIR/$LEDGER_PR.exported" ]
   # reopened and reviewed again: the first closure's finding is gone
   observe "$BASE" "[$(finding a.sh 3 '{"reviewers":["next-reviewer"]}')]" >/dev/null
   [ ! -e "$LEDGER_DIR/$LEDGER_PR.exported" ]
