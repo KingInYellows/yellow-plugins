@@ -13,6 +13,54 @@ and this project adheres to
 
 ---
 
+## [2.1.43] - 2026-12-03
+
+### Added
+
+- **yellow-core 2.18.0** lets `/flow:plan` split a plan into stacked PRs without
+  Graphite. It asks the stack-provider router which provider is active: Graphite
+  keeps `gt-workflow:gt-stack-plan`, and every other state uses the new
+  provider-neutral `stack-decompose` skill, which writes the same
+  `## Stack Decomposition` section without running a provider command. A new
+  `stack-decomposition-format` skill owns that section's format, and
+  `/flow:plan` can now replace an existing decomposition without a permission
+  prompt.
+- **gt-workflow 2.2.2** has `gt-stack-plan` load yellow-core's
+  `stack-decomposition-format` skill on Claude Code instead of restating the
+  format.
+- **yellow-review 4.1.0** keeps aggregate reviewer yield when it prunes a closed
+  PR's ledger, and adds `review-ledger.sh export-yield` to export the counts
+  while keeping the ledger.
+
+### Fixed
+
+- **yellow-core 2.18.0** no longer makes `/flow:work` resume rebuild a stack
+  item whose PR merged and whose branch was deleted. A fresh run no longer stops
+  when origin cannot be read, and a half-built branch is no longer reported as
+  ready to submit. `/stack:select` refuses a switch that a narrower-scope
+  disable would undo.
+- **yellow-review 4.1.0** limits `/review:all` under Graphite to the current
+  stack (`gt log short --stack`) instead of every tracked branch.
+- **yellow-core 2.18.0 and yellow-review 4.1.0** rewrite command, agent and
+  skill descriptions trigger-first. Measured with the trigger eval suite,
+  `/review:pr` reached 0.88 recall on a held-out query and `/review:resolve`
+  1.00, with no near miss firing either. The `debugging` skill now fires on fix
+  requests for unexplained bugs, `/flow:plan` on "plan out" asks, and
+  `/review:pr` passes `--report-only` when the user wants the branch left as it
+  is.
+- **yellow-ci 1.5.14** no longer prints a false "Cannot start a CI refresh"
+  warning at session start. A `--separate-git-dir` checkout shares its CI result
+  cache with its worktrees, `GH_REPO` is part of the cache key, and a different
+  repository re-cloned at the same path no longer shows the old one's failures.
+
+### Documentation
+
+- READMEs and CLAUDE.md files for yellow-ci, yellow-core and yellow-review are
+  refreshed for the session-start cache, provider-neutral stacks and
+  `/flow:work` resume.
+
+---
+
 ## [2.1.42] - 2026-11-27
 
 ### Fixed

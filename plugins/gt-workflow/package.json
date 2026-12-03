@@ -1,6 +1,6 @@
 {
   "name": "gt-workflow",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "private": true,
   "description": "Graphite-native workflow commands for stacked PRs, smart commits, sync, and stack navigation"
 }
