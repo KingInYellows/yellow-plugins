@@ -52,7 +52,8 @@ RL="${CLAUDE_PLUGIN_ROOT}/lib/review-ledger.sh"
 Append `--discard-yield` to that command only when the user passed it.
 
 Exit 0 prints `pruned: …` (`pruned without yield: …` when
-`--discard-yield` deleted a ledger whose yield could not be archived). Exit 1 reports an archive or filesystem failure, exit 3
+`--discard-yield` deleted a ledger whose yield could not be archived). Exit 1
+reports an archive or filesystem failure, exit 3
 means the PR is still open, exit 4 means the ledger lock is busy, and exit 6
 means PR metadata could not be verified. Report the result and stop. The
 library verifies closure and saves aggregate reviewer counts under the ledger
