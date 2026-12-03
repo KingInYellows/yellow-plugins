@@ -102,7 +102,7 @@ if [ -n "$SOURCE" ]; then
   case "$SOURCE" in *[!A-Za-z0-9_./-]*) printf 'ERROR: --source is not sources/github/<owner>/<repo>.\n' >&2; exit 1 ;; esac
   printf '%s\n' "$SOURCE" | grep -Eq '^sources/github/[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}$' || { printf 'ERROR: --source is not sources/github/<owner>/<repo>.\n' >&2; exit 1; }
 fi
-shq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+shq() { printf "'%s'" "$(printf '%s' "${1}" | sed "s/'/'\\\\''/g")"; }
 REFS=$(printf '%s\n' "$TASK_REFS" | while IFS= read -r ref; do printf '%s ' "--task-ref $(shq "$ref")"; done)
 CMD="node $(shq "$CLI") authorize --repo $(shq "$REPO") --branch $(shq "$BRANCH") ${REFS}--operations $(shq "$OPERATIONS") --owner $(shq "$OWNER")"
 [ -n "$MAX_SESSIONS" ] && CMD="$CMD --max-active-sessions $MAX_SESSIONS"

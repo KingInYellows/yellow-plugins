@@ -1008,7 +1008,7 @@ rr_net() {
   done
   "$@"
 }
-rr_warn() { printf '[review:resolve] Warning: risk tier unknown (%s)\n' "$1" >&2; }
+rr_warn() { printf '[review:resolve] Warning: risk tier unknown (%s)\n' "${1}" >&2; }
 RISK_FILE=""
 PR_URL=$(rr_net gh pr view "<PR#>" --json url -q .url) || PR_URL=""
 BASE_REMOTE=$("${CLAUDE_PLUGIN_ROOT}/skills/pr-review-workflow/scripts/pr-base-remote" "$PR_URL") || BASE_REMOTE=""

@@ -270,7 +270,7 @@ each server name exactly as `agy mcp list` shows it:
 CLI="${CLAUDE_PLUGIN_ROOT}/dist/cli.js"
 NAME='YELLOW_TODO_SERVER_NAME'
 case "$NAME" in *YELLOW_TODO_*) printf 'ERROR: substitute the placeholder.\n' >&2; exit 1 ;; esac
-_q() { printf '%s' "$1" | sed "s/'/'\\\\''/g"; }
+_q() { printf '%s' "${1}" | sed "s/'/'\\\\''/g"; }
 printf "node '%s' setup --allow-mcp '%s'\n" "$(_q "$CLI")" "$(_q "$NAME")"
 ```
 

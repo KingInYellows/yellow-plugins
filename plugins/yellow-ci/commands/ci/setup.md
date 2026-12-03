@@ -26,7 +26,7 @@ accepting it** — reject and re-prompt on a non-zero exit. The library
 tool may run zsh, so source it in a bash child and pass the value as a
 single-quoted argument (reject any value containing a single quote first, so
 the outer shell never expands it):
-`bash -c '. "$1" && validate_ssh_host "$2"' _ "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/lib/validate.sh" '<host>'`
+`bash -c '. "${1}" && validate_ssh_host "${2}"' _ "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/lib/validate.sh" '<host>'`
 (this preserves the pre-conversion `|| exit 1` gate; the skill's regex prose is
 the host-neutral fallback for Codex, where the lib is unavailable).
 

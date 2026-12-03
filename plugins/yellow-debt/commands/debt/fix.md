@@ -48,7 +48,7 @@ cd "$(git rev-parse --show-toplevel)"
 # Resolve the todo from its numeric id; a path argument only supplies the id
 # and must name the same file. The filename itself is repository-controlled
 # and is never trusted as shell text.
-TODO_ARG="$1"
+TODO_ARG="${1}"
 case "$TODO_ARG" in
   todos/debt/*)
     TODO_ID="${TODO_ARG#todos/debt/}"

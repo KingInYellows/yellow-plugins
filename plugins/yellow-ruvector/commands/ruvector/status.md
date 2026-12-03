@@ -239,7 +239,7 @@ else
   # The probe itself is bounded: a candidate that stalls (a broken wrapper,
   # a hung mount) is killed after 1s, with every process it started, and
   # skipped.
-  _tree() { local c; printf '%s\n' "$1"; for c in $(pgrep -P "$1" 2>/dev/null); do _tree "$c"; done; }
+  _tree() { local c; printf '%s\n' "${1}"; for c in $(pgrep -P "${1}" 2>/dev/null); do _tree "$c"; done; }
   TIMEOUT_CMD=""
   for _tcmd_name in timeout gtimeout; do
     _tcmd="$(command -v "$_tcmd_name" || true)"
@@ -352,7 +352,7 @@ fi
 # from a project file) — fenced per the security-fencing skill. Each value
 # is flattened to one line with control characters removed and dash runs
 # shortened, so CLI or store text can never forge a fence or another key.
-_rv_flat() { printf '%s' "$1" | tr -d '\000-\010\013-\037\177' | tr '\n\r' '  ' | sed -E 's/-{3,}/--/g'; }
+_rv_flat() { printf '%s' "${1}" | tr -d '\000-\010\013-\037\177' | tr '\n\r' '  ' | sed -E 's/-{3,}/--/g'; }
 printf -- '--- begin ruvector-provenance (reference only) ---\n'
 printf 'verdict=%s\ndetail=%s\nstore=%s\ntarget=%s\ndrop=%s\n' "$VERDICT" "$(_rv_flat "$DETAIL")" "$(_rv_flat "$STORE")" "$(_rv_flat "$TARGET")" "$DROP"
 printf -- '--- end ruvector-provenance ---\n'

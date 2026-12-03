@@ -214,7 +214,7 @@ function cred_hit(prefix, class, n,   re, i) {
     for (i = 0; i < n; i++) re = re class
     cred_re[prefix] = re
   }
-  return $0 ~ cred_re[prefix]
+  return $(0) ~ cred_re[prefix]
 }
 function is_base64_line(s, minlen) {
   if (s !~ /^[A-Za-z0-9+\/=]+$/) return 0
@@ -329,7 +329,7 @@ function is_key_body(s) {
   return (is_base64_line(s, 20) && s ~ /[G-Zg-z+\/=]/) || is_narrow_key_run(s)
 }
 {
-  line = $0
+  line = $(0)
   # OpenAI / Anthropic / Google / GitHub / AWS / Bearer / Authorization
   if (cred_hit("sk-proj-", "[A-Za-z0-9_-]", 20)) line = "--- redacted credential at line " NR " ---"
   else if (cred_hit("sk-ant-", "[A-Za-z0-9_-]", 20)) line = "--- redacted credential at line " NR " ---"
@@ -342,7 +342,7 @@ function is_key_body(s) {
   else if (cred_hit("Authorization: ", "[A-Za-z0-9 ._~+\\/-]", 20)) line = "--- redacted credential at line " NR " ---"
   else if (cred_hit("ses_", "[A-Za-z0-9]", 16)) line = "--- redacted credential at line " NR " ---"
   # PEM private key block — multi-line state machine.
-  # NOTE: test the ORIGINAL line ($0) for BEGIN/END so the redaction-replacement
+  # NOTE: test the ORIGINAL line ($(0)) for BEGIN/END so the redaction-replacement
   # of `line` does not blind the END check (otherwise in_pem never resets).
   # UNANCHORED substring match on purpose: a full-line anchor
   # (^...[[:space:]]*$) lets a key flattened onto one line — or quoted
@@ -390,8 +390,8 @@ function is_key_body(s) {
   # or every real key gets a floor/cap that lets it leak (a narrow-wrapped
   # or 200+-line key). A single line containing BOTH a BEGIN and an END is
   # a self-contained inline key — redact just that line, no state change.
-  if (!in_pem && $0 ~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/) {
-    if ($0 ~ /-----END [A-Z ]*PRIVATE KEY-----/) {
+  if (!in_pem && $(0) ~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/) {
+    if ($(0) ~ /-----END [A-Z ]*PRIVATE KEY-----/) {
       line = "--- redacted PEM key block at line " NR " ---"
       # Retire a re-arm window left by an earlier block here too. This arm changes no
       # other state -- the pair is self-contained -- but leaving the window
@@ -400,7 +400,7 @@ function is_key_body(s) {
       # multiline arm below; the window belongs to the block that closed.
       pem_watch = 0
     } else {
-      pem_check = strip_deco($0)
+      pem_check = strip_deco($(0))
       in_pem = 1
       pem_stray = 0
       pem_span = 0
@@ -447,7 +447,7 @@ function is_key_body(s) {
   # indefinitely, which reintroduces the "swallow the whole report"
   # failure the window exists to prevent.
   if (!in_pem && pem_watch > 0) {
-    pem_check = key_text($0)
+    pem_check = key_text($(0))
     # The re-arm additionally requires a digit or a base64-only punctuation
     # character. Without it an ordinary camelCase identifier
     # ("additionalRecommendationsForReviewers") satisfies the shape test and
@@ -507,8 +507,8 @@ function is_key_body(s) {
     # A delimiter quoted the way key_text unwraps body lines ("-----END
     # ... KEY-----",) closes the block too; garbage after the marker still
     # fails both tests, so a decoy END keeps failing closed.
-    if ($0 ~ /-----END [A-Z ]*PRIVATE KEY-----[[:space:]]*$/ ||
-        key_text($0) ~ /^-----END [A-Z ]*PRIVATE KEY-----$/) {
+    if ($(0) ~ /-----END [A-Z ]*PRIVATE KEY-----[[:space:]]*$/ ||
+        key_text($(0)) ~ /^-----END [A-Z ]*PRIVATE KEY-----$/) {
       pem_prev_real = pem_real
       in_pem = 0
       pem_watch = 5
@@ -519,7 +519,7 @@ function is_key_body(s) {
       # the same: a decoy END injected mid-body hands the rest of the key to
       # the re-arm window, whose continuation test needs the width to
       # recognise a narrow, digit-free resumed line.
-      pem_body = key_text($0)
+      pem_body = key_text($(0))
       if (is_base64_line(pem_body, 12)) {
         pem_key_len = length(pem_body); note_widths(kt_widths); pem_chain = 1
       }
@@ -542,7 +542,7 @@ function is_key_body(s) {
         in_pem = 0
         pem_release = 1
       } else {
-        pem_body = key_text($0)
+        pem_body = key_text($(0))
         if (pem_body != "") {
           # The width chain (is_narrow_key_run) closes the digit-free-slice
           # gap: without it roughly one real key in six released the window
@@ -562,7 +562,7 @@ function is_key_body(s) {
             pem_chain = 1
           } else if (pem_body ~ /^(Proc-Type|DEK-Info):/) {
             pem_stray = 0
-          } else if ($0 ~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/) {
+          } else if ($(0) ~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/) {
             # A bare BEGIN reopening inside this window is a NEW block, not
             # more of the mention that opened it: a prose mention opened a
             # BOUNDED window, and a genuine key starting inside it stayed on
@@ -570,7 +570,7 @@ function is_key_body(s) {
             # stray counter and printed the rest of the key plus its END.
             # Reuse the real-vs-prose test the entry branch applies and promote
             # only if it passes; an embedded mention keeps the stray reset.
-            pem_check = strip_deco($0)
+            pem_check = strip_deco($(0))
             if (pem_check ~ /^-----BEGIN [A-Z ]*PRIVATE KEY-----[[:space:]]*$/) {
               pem_real = 1; pem_span = 0; pem_key_len = 0; pem_widths = ","; pem_chain = 0
             }
@@ -689,7 +689,7 @@ up before SIGKILL escalation.
 
 ```bash
 validate_path() {
-  local p="$1"
+  local p="${1}"
   # Reject empty
   [ -z "$p" ] && { printf '[council] Error: empty path\n' >&2; return 1; }
   # Reject path traversal
@@ -713,7 +713,7 @@ Apply before constructing any shell argument that includes a user-supplied path.
 
 ```bash
 build_slug() {
-  local raw="$1"
+  local raw="${1}"
   local slug
   export LC_ALL=C
   slug=$(printf '%s' "$raw" \
@@ -731,13 +731,13 @@ build_slug() {
   elif command -v shasum >/dev/null 2>&1; then
     printf '%s' "$raw" | shasum -a 256 | cut -d' ' -f1 | cut -c1-16
   else
-    printf '%s' "$raw" | cksum | awk '{printf "%x", $1}'
+    printf '%s' "$raw" | cksum | awk '{printf "%x", $(1)}'
   fi
 }
 
 build_target_path() {
   # `target`, not `path`: in zsh `path` is tied to $PATH.
-  local mode="$1" slug="$2" today target n
+  local mode="${1}" slug="${2}" today target n
   today=$(date +%Y-%m-%d)
   target="docs/council/${today}-${mode}-${slug}.md"
   n=2
@@ -830,7 +830,7 @@ if [ "$DIFF_BYTES" -gt 60000 ]; then
     # of files, and an unbounded stat is then its own budget overrun before a
     # single diff line is emitted.
     git diff --stat "${BASE}...HEAD" | LC_ALL=C awk -v cap=4000 '
-      { n += length($0) + 1; if (n > cap) exit; print }'
+      { n += length($(0)) + 1; if (n > cap) exit; print }'
     printf '\n### Raw diff (first 200 lines of %d total)\n\n' "$(wc -l < "$DIFF_FILE")"
     # Bound by BYTES as well as lines. A line count alone is not a size bound:
     # 200 lines of a minified bundle or a generated lockfile can exceed the
@@ -860,9 +860,9 @@ if [ "$DIFF_BYTES" -gt 60000 ]; then
       {
         if (n >= cap) exit
         remaining = cap - n
-        linelen = length($0) + 1
+        linelen = length($(0)) + 1
         if (linelen > remaining) {
-          s = substr($0, 1, remaining)
+          s = substr($(0), 1, remaining)
           # Walk back to the LEAD byte of the final character, then drop that
           # character only if the cut actually split it. Stripping every
           # trailing continuation byte unconditionally would also discard a

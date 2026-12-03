@@ -183,15 +183,15 @@ DIFF_STATUS=$?
 if [ "$DIFF_STATUS" -ne 0 ] || [ ! -s "$DIFF_FILE" ]; then
   printf '[yellow-codex] Error: git diff failed (exit %d) or produced no output — base ref missing, partial diff, or empty.\n' "$DIFF_STATUS" >&2
   # Canonical 11-pattern redaction (council-patterns SKILL.md). PEM state
-  # transitions test the ORIGINAL $0 before any mutation — never the
+  # transitions test the ORIGINAL $(0) before any mutation — never the
   # redacted copy — so redaction cannot blind the END check (see
   # docs/solutions/security-issues/awk-pem-state-machine-variable-mutation.md).
   # Redact first, cap after (see the diagnostics block below).
   awk '{
-    if ($0 ~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/) in_pem = 1
+    if ($(0) ~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/) in_pem = 1
     if (in_pem) {
       print "--- redacted credential at line " NR " ---"
-      if ($0 ~ /-----END [A-Z ]*PRIVATE KEY-----/) in_pem = 0
+      if ($(0) ~ /-----END [A-Z ]*PRIVATE KEY-----/) in_pem = 0
       next
     }
     line = NR
@@ -293,7 +293,7 @@ timeout --signal=TERM --kill-after=10 300 "${CODEX_CMD[@]}" </dev/null >|"$STDER
     # three `error:` lines — never a raw dump of the captured event stream,
     # which can echo repository content Codex read. Canonical 11-pattern
     # redaction (council-patterns SKILL.md). PEM state transitions test the
-    # ORIGINAL $0 before any mutation — never the redacted copy — so
+    # ORIGINAL $(0) before any mutation — never the redacted copy — so
     # redaction cannot blind the END check (see
     # docs/solutions/security-issues/awk-pem-state-machine-variable-mutation.md).
     # Redact BEFORE truncating (order matches rescue.md and setup.md): a
@@ -301,10 +301,10 @@ timeout --signal=TERM --kill-after=10 300 "${CODEX_CMD[@]}" </dev/null >|"$STDER
     # pattern matches.
     printf -- '--- begin codex-diagnostics (reference only) ---\n' >&2
     { [ -n "$codex_api_error" ] && printf 'api-error: %s\n' "$codex_api_error"; grep -m3 -E '^error:' "$STDERR_FILE" 2>/dev/null; } | awk '{
-      if ($0 ~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/) in_pem = 1
+      if ($(0) ~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/) in_pem = 1
       if (in_pem) {
         print "--- redacted credential at line " NR " ---"
-        if ($0 ~ /-----END [A-Z ]*PRIVATE KEY-----/) in_pem = 0
+        if ($(0) ~ /-----END [A-Z ]*PRIVATE KEY-----/) in_pem = 0
         next
       }
       line = NR
@@ -382,16 +382,16 @@ else
   # PEM span via gsub when BEGIN/END share a record and we are not already
   # mid-PEM; otherwise fall back to the per-record placeholder state
   # machine below, which reports the raw fenced output via Step 5s
-  # not-parseable arm. PEM state transitions test the ORIGINAL $0 (see
+  # not-parseable arm. PEM state transitions test the ORIGINAL ${0} (see
   # docs/solutions/security-issues/awk-pem-state-machine-variable-mutation.md).
   REVIEW_OUTPUT=$(printf '%s\n' "$REVIEW_OUTPUT" | awk '{
-    if (!in_pem && $0 ~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/ && $0 ~ /-----END [A-Z ]*PRIVATE KEY-----/) {
+    if (!in_pem && $(0) ~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/ && $(0) ~ /-----END [A-Z ]*PRIVATE KEY-----/) {
       gsub(/-----BEGIN [A-Z ]*PRIVATE KEY-----.*-----END [A-Z ]*PRIVATE KEY-----/, "--- redacted PEM key block ---")
     } else {
-      if ($0 ~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/) in_pem = 1
+      if ($(0) ~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/) in_pem = 1
       if (in_pem) {
         print "--- redacted credential at line " NR " ---"
-        if ($0 ~ /-----END [A-Z ]*PRIVATE KEY-----/) in_pem = 0
+        if ($(0) ~ /-----END [A-Z ]*PRIVATE KEY-----/) in_pem = 0
         next
       }
     }

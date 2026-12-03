@@ -318,9 +318,9 @@ Pattern:
 
 | Plan | Executions/Month | Price |
 |------|-----------------|-------|
-| Free / Hobby | 10,000 | $0 |
-| Starter | 100,000 | $119/month |
-| Growth | 2,000,000 | $229/month |
+| Free / Hobby | 10,000 | Free |
+| Starter | 100,000 | 119 USD/month |
+| Growth | 2,000,000 | 229 USD/month |
 | Enterprise | Custom | Custom |
 
-Overage: $0.249 per 1,000 additional calls. Premium tools cost ~3x standard.
+Overage: 0.249 USD per 1,000 additional calls. Premium tools cost ~3x standard.

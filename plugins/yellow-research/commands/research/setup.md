@@ -100,7 +100,7 @@ has_userconfig() {
   # settings.json. Both are keyed by plugin id ("<name>@yellow-plugins");
   # other marketplaces' entries for the same name are ignored.
   # Presence only: the value is never printed.
-  local plugin="$1" option="$2" file jq_exit
+  local plugin="${1}" option="${2}" file jq_exit
   local config_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}" have_jq=1
   if ! command -v jq >/dev/null 2>&1; then
     have_jq=0
@@ -136,7 +136,7 @@ has_userconfig() {
 check_key() {
   # `eval` for POSIX-compatible indirect expansion. bash/zsh-only ${!var}
   # silently returns empty under dash, which would mis-classify every key.
-  local env_name="$1" cfg_key="$2" label="$3" env_val=""
+  local env_name="${1}" cfg_key="${2}" label="${3}" env_val=""
   local has_env=0 has_cfg=0
   eval "env_val=\${${env_name}:-}"
   [ -n "$env_val" ] && has_env=1
@@ -261,7 +261,7 @@ has_userconfig() {
   # settings.json. Both are keyed by plugin id ("<name>@yellow-plugins");
   # other marketplaces' entries for the same name are ignored.
   # Presence only: the value is never printed.
-  local plugin="$1" option="$2" file jq_exit
+  local plugin="${1}" option="${2}" file jq_exit
   local config_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}" have_jq=1
   if ! command -v jq >/dev/null 2>&1; then
     have_jq=0
@@ -389,7 +389,7 @@ has_userconfig() {
   # settings.json. Both are keyed by plugin id ("<name>@yellow-plugins");
   # other marketplaces' entries for the same name are ignored.
   # Presence only: the value is never printed.
-  local plugin="$1" option="$2" file jq_exit
+  local plugin="${1}" option="${2}" file jq_exit
   local config_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}" have_jq=1
   if ! command -v jq >/dev/null 2>&1; then
     have_jq=0
@@ -516,7 +516,7 @@ has_userconfig() {
   # settings.json. Both are keyed by plugin id ("<name>@yellow-plugins");
   # other marketplaces' entries for the same name are ignored.
   # Presence only: the value is never printed.
-  local plugin="$1" option="$2" file jq_exit
+  local plugin="${1}" option="${2}" file jq_exit
   local config_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}" have_jq=1
   if ! command -v jq >/dev/null 2>&1; then
     have_jq=0

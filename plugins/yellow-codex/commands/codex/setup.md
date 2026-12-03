@@ -58,7 +58,7 @@ installed_version=$(printf '%s\n' "$codex_version_output" | grep -Eo '[0-9]+(\.[
 # awk rather than `read -a` into 0-based arrays, which zsh does not support.
 # `x[i] + 0` keeps a component's leading digits ("1rc2" -> 1, "" -> 0).
 version_gte() {
-  awk -v a="$1" -v b="$2" 'BEGIN {
+  awk -v a="${1}" -v b="${2}" 'BEGIN {
     na = split(a, x, "."); nb = split(b, y, ".")
     n = (na > nb) ? na : nb
     for (i = 1; i <= n; i++) {
@@ -254,14 +254,14 @@ if command -v codex >/dev/null 2>&1 && [ "$auth_ok" -eq 1 ]; then
       # run, so the key body is never left exposed.
       gsub(/-----BEGIN [A-Z ]*PRIVATE KEY-----.*-----END [A-Z ]*PRIVATE KEY-----/, "--- redacted credential at line " NR " ---")
       # Canonical 11-pattern redaction (council-patterns SKILL.md). PEM state
-      # transitions test the ORIGINAL $0 before any mutation — never the
+      # transitions test the ORIGINAL $(0) before any mutation — never the
       # redacted copy — so redaction cannot blind the END check (see
       # docs/solutions/security-issues/awk-pem-state-machine-variable-mutation.md).
       # Covers a truncated/unterminated BEGIN with no END on this record too.
-      if ($0 ~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/) in_pem = 1
+      if ($(0) ~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/) in_pem = 1
       if (in_pem) {
         print "--- redacted credential at line " NR " ---"
-        if ($0 ~ /-----END [A-Z ]*PRIVATE KEY-----/) in_pem = 0
+        if ($(0) ~ /-----END [A-Z ]*PRIVATE KEY-----/) in_pem = 0
         next
       }
       line = NR

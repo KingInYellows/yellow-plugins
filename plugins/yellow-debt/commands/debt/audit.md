@@ -62,9 +62,9 @@ SEVERITY_FILTER=""
 
 shift || true
 while [ $# -gt 0 ]; do
-  case "$1" in
+  case "${1}" in
     --category)
-      CATEGORY_FILTER="$2"
+      CATEGORY_FILTER="${2}"
       validate_category "$CATEGORY_FILTER" || {
         printf 'ERROR: Invalid category "%s". Must be: ai-pattern, complexity, duplication, architecture, security-debt\n' "$CATEGORY_FILTER" >&2
         exit 1
@@ -72,7 +72,7 @@ while [ $# -gt 0 ]; do
       shift 2
       ;;
     --severity)
-      SEVERITY_FILTER="$2"
+      SEVERITY_FILTER="${2}"
       validate_severity "$SEVERITY_FILTER" || {
         printf 'ERROR: Invalid severity "%s". Must be: critical, high, medium, low\n' "$SEVERITY_FILTER" >&2
         exit 1
@@ -80,7 +80,7 @@ while [ $# -gt 0 ]; do
       shift 2
       ;;
     *)
-      printf 'ERROR: Unknown argument "%s"\n' "$1" >&2
+      printf 'ERROR: Unknown argument "%s"\n' "${1}" >&2
       exit 1
       ;;
   esac

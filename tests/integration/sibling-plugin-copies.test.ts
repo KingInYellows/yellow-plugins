@@ -22,7 +22,7 @@ describe('lib/sibling-plugin.sh copies', () => {
     const dir = join(PLUGINS, 'yellow-goal', 'commands', 'goal');
     for (const name of ['setup.md', 'run-stub.md', 'run-real.md']) {
       const text = readFileSync(join(dir, name), 'utf8');
-      expect(text, name).toContain('sp_sibling_file "$1" yellow-core lib/validate-fs.sh');
+      expect(text, name).toContain('sp_sibling_file "${1}" yellow-core lib/validate-fs.sh');
     }
     for (const name of readdirSync(dir)) {
       expect(readFileSync(join(dir, name), 'utf8'), name).not.toMatch(/CLAUDE_PLUGIN_ROOT[^"\n]*\/\.\.\/yellow-core/);

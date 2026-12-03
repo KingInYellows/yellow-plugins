@@ -55,24 +55,24 @@ YES=0
 REMOTE=""
 set_mode() {
   [ "$MODE" = start ] || { echo "ERROR: --continue, --abort and --status are mutually exclusive"; exit 2; }
-  MODE=$1
+  MODE=${1}
 }
 set -f
 set -- $ARGUMENTS
 while [ $# -gt 0 ]; do
-  case "$1" in
+  case "${1}" in
     --continue) set_mode continue ;;
     --abort) set_mode abort ;;
     --status) set_mode status ;;
     --submit) SUBMIT=1 ;;
     --yes) YES=1 ;;
     --remote)
-      [ $# -ge 2 ] && [ -n "$2" ] || { echo "ERROR: --remote needs a remote name"; exit 2; }
-      REMOTE=$2
+      [ $# -ge 2 ] && [ -n "${2}" ] || { echo "ERROR: --remote needs a remote name"; exit 2; }
+      REMOTE=${2}
       shift
       ;;
-    --*) echo "ERROR: Unknown option: $1"; exit 2 ;;
-    *) echo "ERROR: Unexpected argument: $1"; exit 2 ;;
+    --*) echo "ERROR: Unknown option: ${1}"; exit 2 ;;
+    *) echo "ERROR: Unexpected argument: ${1}"; exit 2 ;;
   esac
   shift
 done

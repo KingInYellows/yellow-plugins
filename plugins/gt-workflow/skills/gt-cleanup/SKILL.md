@@ -49,7 +49,7 @@ STALE_DAYS=30
 # in bash but 1-based in zsh, and the Bash tool may run either.
 set -- ...
 while [ $# -gt 0 ]; do
-  case "$1" in
+  case "${1}" in
     --dry-run)
       DRY_RUN=true
       shift
@@ -62,7 +62,7 @@ while [ $# -gt 0 ]; do
           exit 1
           ;;
       esac
-      STALE_DAYS="$2"
+      STALE_DAYS="${2}"
       shift 2
       ;;
     --stale-days=*)

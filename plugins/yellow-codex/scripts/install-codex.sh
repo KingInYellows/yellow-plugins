@@ -29,16 +29,16 @@ readonly YELLOW='\033[0;33m'
 readonly NC='\033[0m'
 
 error() {
-  printf '%bError: %s%b\n' "$RED" "$1" "$NC" >&2
+  printf '%bError: %s%b\n' "$RED" "${1}" "$NC" >&2
   exit 1
 }
 
 warning() {
-  printf '%bWarning: %s%b\n' "$YELLOW" "$1" "$NC" >&2
+  printf '%bWarning: %s%b\n' "$YELLOW" "${1}" "$NC" >&2
 }
 
 success() {
-  printf '%b%s%b\n' "$GREEN" "$1" "$NC"
+  printf '%b%s%b\n' "$GREEN" "${1}" "$NC"
 }
 # <<< generated: install-helpers <<<
 
@@ -64,10 +64,10 @@ trap cleanup EXIT
 # install-codex.sh and install-semgrep.sh (debt findings 014/015).
 # Canonical source: scripts/snippets/install-version-gte.sh — edit there, then
 # run `pnpm generate:snippets`. CI (`pnpm validate:snippets`) fails on drift.
-# Compare two semver strings. Returns 0 if $1 >= $2, 1 otherwise.
+# Compare two semver strings. Returns 0 if ${1} >= ${2}, 1 otherwise.
 # POSIX-compatible: no bash arrays, herestrings, or (( )) arithmetic.
 version_gte() {
-  local left="$1" right="$2"
+  local left="${1}" right="${2}"
   local left_major left_minor left_patch
   local right_major right_minor right_patch
 

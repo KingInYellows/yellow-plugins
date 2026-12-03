@@ -207,12 +207,12 @@ timeout --signal=TERM --kill-after=10 300 codex exec \
       # markers, never raw credential fragments, ever reach the 500-byte cap.
       printf -- '--- begin codex-diagnostics (reference only) ---\n' >&2
       { [ -n "$codex_api_error" ] && printf 'api-error: %s\n' "$codex_api_error"; grep -m3 -E '^error:' "$STDERR_FILE" 2>/dev/null; } | awk '{
-        # PEM state transitions test the ORIGINAL $0 before any mutation —
+        # PEM state transitions test the ORIGINAL $(0) before any mutation —
         # never the redacted copy — so redaction cannot blind the END check.
-        if ($0 ~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/) in_pem = 1
+        if ($(0) ~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/) in_pem = 1
         if (in_pem) {
           print "--- redacted credential at line " NR " ---"
-          if ($0 ~ /-----END [A-Z ]*PRIVATE KEY-----/) in_pem = 0
+          if ($(0) ~ /-----END [A-Z ]*PRIVATE KEY-----/) in_pem = 0
           next
         }
         line = NR
@@ -280,7 +280,7 @@ RESCUE_OUTPUT=$(printf '%s\n' "$RESCUE_OUTPUT" | awk '{
   line = NR
   if (in_pem) {
     print "--- redacted credential at line " line " ---"
-    if ($0 ~ /-----END [A-Z ]*PRIVATE KEY-----/) in_pem=0
+    if ($(0) ~ /-----END [A-Z ]*PRIVATE KEY-----/) in_pem=0
     next
   }
   # OpenAI project keys (must precede generic sk- pattern)
@@ -300,7 +300,7 @@ RESCUE_OUTPUT=$(printf '%s\n' "$RESCUE_OUTPUT" | awk '{
   # Authorization headers with token values
   gsub(/[Aa]uthorization:[[:space:]]*[^ ]{20}[^ ]*/, "--- redacted credential at line " line " ---")
   # PEM private key blocks (multi-line: BEGIN header, base64 body, END marker)
-  if ($0 ~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/) {
+  if ($(0) ~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/) {
     print "--- redacted credential at line " line " ---"
     in_pem=1
     next

@@ -35,7 +35,7 @@ source-tree sibling, then yellow-core's active install, then its newest cached
 version:
 
 ```bash
-HELPER=$(bash -c '. "$1/lib/sibling-plugin.sh" && sp_sibling_file "$1" yellow-core lib/validate-fs.sh' _ "${CLAUDE_PLUGIN_ROOT:-}") || HELPER=""
+HELPER=$(bash -c '. "${1}/lib/sibling-plugin.sh" && sp_sibling_file "${1}" yellow-core lib/validate-fs.sh' _ "${CLAUDE_PLUGIN_ROOT:-}") || HELPER=""
 if [ -z "$HELPER" ] || [ ! -f "$HELPER" ]; then
   printf 'ERROR: yellow-core is required by yellow-goal but its lib/validate-fs.sh was not found next to %s. Install yellow-core@yellow-plugins and rerun /goal:setup.\n' "${CLAUDE_PLUGIN_ROOT:-}" >&2
   exit 1

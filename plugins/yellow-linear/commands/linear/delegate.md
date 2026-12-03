@@ -110,7 +110,7 @@ set -uo pipefail
 # an in-repo dev fallback for developing yellow-plugins itself. Prints
 # nothing if unresolved.
 resolve_plugin_root() {
-  local name="$1" required="$2" root=""
+  local name="${1}" required="${2}" root=""
   if [ -n "${_plugin_list_json:-}" ]; then
     root=$(printf '%s' "$_plugin_list_json" | node -e '
       const fs = require("fs");
@@ -168,7 +168,7 @@ resolve_plugin_root() {
 # run `pnpm generate:snippets`. CI (`pnpm validate:snippets`) fails on drift.
 plugin_list_json() {
   if [ -n "${1:-}" ]; then
-    (cd -- "$1" >/dev/null 2>&1 && claude plugin list --json)
+    (cd -- "${1}" >/dev/null 2>&1 && claude plugin list --json)
   else
     claude plugin list --json
   fi
@@ -533,7 +533,7 @@ REPO_URL=$(git remote get-url origin 2>/dev/null || true)
 BRANCH=$(git branch --show-current 2>/dev/null || true)
 
 resolve_plugin_root() {
-  local name="$1" required="$2" root=""
+  local name="${1}" required="${2}" root=""
   if [ -n "${_plugin_list_json:-}" ]; then
     root=$(printf '%s' "$_plugin_list_json" | node -e '
       const fs = require("fs");
@@ -591,7 +591,7 @@ resolve_plugin_root() {
 # run `pnpm generate:snippets`. CI (`pnpm validate:snippets`) fails on drift.
 plugin_list_json() {
   if [ -n "${1:-}" ]; then
-    (cd -- "$1" >/dev/null 2>&1 && claude plugin list --json)
+    (cd -- "${1}" >/dev/null 2>&1 && claude plugin list --json)
   else
     claude plugin list --json
   fi
@@ -758,7 +758,7 @@ trap cleanup_packet EXIT
 # Re-resolve the yellow-jules CLI from the enabled plugin's installPath here;
 # never execute a root carried over from an earlier call.
 resolve_plugin_root() {
-  local name="$1" required="$2" root=""
+  local name="${1}" required="${2}" root=""
   if [ -n "${_plugin_list_json:-}" ]; then
     root=$(printf '%s' "$_plugin_list_json" | node -e '
       const fs = require("fs");
@@ -816,7 +816,7 @@ resolve_plugin_root() {
 # run `pnpm generate:snippets`. CI (`pnpm validate:snippets`) fails on drift.
 plugin_list_json() {
   if [ -n "${1:-}" ]; then
-    (cd -- "$1" >/dev/null 2>&1 && claude plugin list --json)
+    (cd -- "${1}" >/dev/null 2>&1 && claude plugin list --json)
   else
     claude plugin list --json
   fi
@@ -885,7 +885,7 @@ bind_hash() {
 }
 PACKET_SHA=$(printf '%s' "$PROMPT" | bind_hash)
 make_binding() {
-  printf '%s' "${REPO_PATH}|${BRANCH}|${ISSUE_ID}|${DELEGATION_REV}|${PACKET_SHA}|$1" | bind_hash
+  printf '%s' "${REPO_PATH}|${BRANCH}|${ISSUE_ID}|${DELEGATION_REV}|${PACKET_SHA}|${1}" | bind_hash
 }
 
 if [ "$MODE" = "launch" ]; then
@@ -948,7 +948,7 @@ FOUND=$(printf '%s' "$LIST" | jq -r --arg repo "$REPO_PATH" --arg branch "$BRANC
 if [ -z "$FOUND" ]; then
   printf 'grant_id=NONE\n'
   printf 'No active grant with free session and task capacity covers %s on %s for %s. A slot frees when a session under a grant finishes; otherwise run this yourself in a separate terminal window on this machine (not through Claude Code), then retry:\n' "$REPO_PATH" "$BRANCH" "$ISSUE_ID"
-  shq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+  shq() { printf "'%s'" "$(printf '%s' "${1}" | sed "s/'/'\\\\''/g")"; }
   printf '  node %s authorize --repo %s --branch %s --task-ref %s --operations create,approve,reply --owner YOUR_NAME\n' "$(shq "$CLI")" "$(shq "$REPO_PATH")" "$(shq "$BRANCH")" "$(shq "$ISSUE_ID")"
   exit 0
 fi
@@ -1120,7 +1120,7 @@ trap 'exit 143' TERM
 # Re-resolve the yellow-agy CLI from the enabled plugin's installPath here;
 # never execute a root carried over from an earlier call.
 resolve_plugin_root() {
-  local name="$1" required="$2" root=""
+  local name="${1}" required="${2}" root=""
   if [ -n "${_plugin_list_json:-}" ]; then
     root=$(printf '%s' "$_plugin_list_json" | node -e '
       const fs = require("fs");
@@ -1178,7 +1178,7 @@ resolve_plugin_root() {
 # run `pnpm generate:snippets`. CI (`pnpm validate:snippets`) fails on drift.
 plugin_list_json() {
   if [ -n "${1:-}" ]; then
-    (cd -- "$1" >/dev/null 2>&1 && claude plugin list --json)
+    (cd -- "${1}" >/dev/null 2>&1 && claude plugin list --json)
   else
     claude plugin list --json
   fi
@@ -1263,7 +1263,7 @@ CODE=$(printf '%s' "$OUTPUT" | jq -r '.code // .error.code // empty')
 case "$CODE" in
   AGY_AUTHORITY_DENIED|AGY_GRANT_EXPIRED|AGY_GRANT_EXHAUSTED)
     printf 'No live grant covers %s on %s. Ask the owner to run this in a separate terminal on this machine (not through Claude Code), then retry:\n' "$AGY_REPO" "$NEW_BRANCH"
-    shq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+    shq() { printf "'%s'" "$(printf '%s' "${1}" | sed "s/'/'\\\\''/g")"; }
     printf '  MSYS_NO_PATHCONV=1 node %s authorize --repo %s --branch %s --operations %s\n' "$(shq "$CLI")" "$(shq "$AGY_REPO")" "$(shq "agy/${ISSUE_ID}-*")" "$(shq create,approve,reply,collect)"
     ;;
 esac

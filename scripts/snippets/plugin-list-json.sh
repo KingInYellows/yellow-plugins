@@ -8,7 +8,7 @@
 # run `pnpm generate:snippets`. CI (`pnpm validate:snippets`) fails on drift.
 plugin_list_json() {
   if [ -n "${1:-}" ]; then
-    (cd -- "$1" >/dev/null 2>&1 && claude plugin list --json)
+    (cd -- "${1}" >/dev/null 2>&1 && claude plugin list --json)
   else
     claude plugin list --json
   fi
