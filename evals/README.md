@@ -144,13 +144,14 @@ The table shows the current baseline for each set.
 
 | Set                        | Recall | Specificity | Held-out acc. | Mean rate (should fire) |
 | -------------------------- | -----: | ----------: | ------------: | ----------------------: |
-| `yellow-core:debugging`    |   0.80 |        1.00 |          0.88 |                    0.83 |
-| `yellow-core:flow-plan`    |   0.75 |        1.00 |          0.83 |                    0.75 |
+| `yellow-core:debugging`    |   1.00 |        1.00 |          1.00 |                    1.00 |
+| `yellow-core:flow-plan`    |   1.00 |        1.00 |          1.00 |                    1.00 |
 | `yellow-review:resolve-pr` |   1.00 |        1.00 |          1.00 |                    1.00 |
-| `yellow-review:review-pr`  |   0.88 |        1.00 |          0.83 |                    0.88 |
+| `yellow-review:review-pr`  |   1.00 |        1.00 |          1.00 |                    0.96 |
 
-No near miss fired its target in the listed results. The later runs used Claude
-Code 2.1.332, Sonnet 5.5 and 3 runs per query.
+No near miss fired its target in the listed results. The later runs used Sonnet
+5.5 and 3 runs per query, on Claude Code 2.1.332 until 2026-11-30 and 2.1.335
+from 2026-12-03.
 
 - **2026-11-25.** The first CLAUDE-326 slice raised recall for `debugging` from
   0.13 to 1.00 and `/flow:plan` from 0.25 to 0.75. The two sets cost 7.45 USD
@@ -172,3 +173,15 @@ Code 2.1.332, Sonnet 5.5 and 3 runs per query.
   lowered recall to 0.40. A smaller clause kept recall at 0.80 but both new
   positives fired 0/3. Both candidates failed the acceptance check, so the skill
   retains the original description.
+- **2026-12-03.** Three description changes, each rerun as a full set on Claude
+  Code 2.1.335. `debugging` now names wrong behavior and fix requests as
+  triggers, says to run first even when the user only says "fix it", and lists
+  fully specified edits as a near miss. A fresh run of the old description on
+  the same CLI scored recall 0.80 (p17 and p19 fired 0/3). The candidate scored
+  1.00 on every metric and `compare-debugging.js` accepted it. `/review:pr` now
+  says to pass `--report-only` when the user wants the branch left as it is,
+  which lifted the held-out p06 from 0/3 to 3/3 (recall 1.00). `/flow:plan` now
+  covers "plan out" and phase-and-task breakdowns and says to run instead of
+  planning in chat, which lifted p03 and p08 from 0/3 to 3/3 (recall 1.00). No
+  near miss fired in any set. The five full runs and six screening runs of the
+  failing queries cost 25.31 USD API-equivalent, not a bill.

@@ -107,9 +107,20 @@ describe('debugging description acceptance', () => {
       readFileSync(join(ROOT, 'evals', 'baseline.json'), 'utf8')
     );
     baseline.unscoredCases = [];
+    // Pin the pre-change state so the test does not depend on the committed
+    // baseline, which now records the accepted description (both fire).
+    const isNewPositive = (row: { name: string }) =>
+      row.name.endsWith('--p17') || row.name.endsWith('--p19');
+    for (const row of baseline.sets[set].queries) {
+      if (isNewPositive(row)) {
+        row.fired = 0;
+        row.rate = 0;
+        row.pass = false;
+      }
+    }
     const candidate = structuredClone(baseline);
     for (const row of candidate.sets[set].queries) {
-      if (row.name.endsWith('--p17') || row.name.endsWith('--p19')) {
+      if (isNewPositive(row)) {
         row.fired = 3;
         row.rate = 1;
         row.pass = true;

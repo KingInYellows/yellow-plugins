@@ -1,7 +1,7 @@
 ---
 name: flow:plan
 # prettier-ignore
-description: "Use when the user asks for an implementation plan, a step-by-step or phased plan, or a task breakdown for a feature before code is written (plan it, don't implement yet). Researches the codebase and writes a plan to plans/ for /flow:work. Not for exploring options (/flow:brainstorm), a requirements spec (/flow:spec), or executing an existing plan (/flow:work)."
+description: "Use when the user asks you to plan out a feature or change before code is written: an implementation plan, a step-by-step or phased plan, or a breakdown into phases and tasks (plan it, don't implement yet). Run it instead of writing the plan in chat: it researches the codebase and writes a plan to plans/ for /flow:work. Not for exploring options (/flow:brainstorm), a requirements spec (/flow:spec), or executing an existing plan (/flow:work)."
 argument-hint: '[feature description] [--non-interactive]'
 allowed-tools:
   - Bash
