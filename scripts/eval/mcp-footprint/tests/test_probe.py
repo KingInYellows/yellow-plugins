@@ -68,6 +68,14 @@ class ParseTest(unittest.TestCase):
 
         self.assertEqual(probe._read_sse(endless(), 3), {"ok": 1})
 
+    def test_sse_keepalives_do_not_outlast_the_deadline(self):
+        def keepalives():
+            while True:
+                yield b": keepalive\n"
+
+        with self.assertRaises(RuntimeError):
+            probe._read_sse(keepalives(), 1, probe.time.monotonic() + 0.05)
+
     def test_server_request_with_same_id_is_skipped(self):
         body = 'data: {"jsonrpc":"2.0","id":1,"method":"ping"}\n\ndata: {"jsonrpc":"2.0","id":1,"result":{"ok":1}}\n\n'
         self.assertEqual(probe.parse_response(body, "text/event-stream", 1), {"ok": 1})

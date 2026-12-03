@@ -105,10 +105,12 @@ def parse_response(body, content_type, want_id):
     return result
 
 
-def _read_sse(resp, want_id):
-    """Read SSE events until the response for want_id arrives; keepalive streams stay open."""
+def _read_sse(resp, want_id, deadline=None):
+    """Read SSE events until the response for want_id arrives or the deadline passes."""
     data = []
     for raw in resp:
+        if deadline is not None and time.monotonic() > deadline:
+            raise RuntimeError("no response with id %r before the deadline" % want_id)
         line = raw.decode("utf-8").rstrip("\r\n")
         if line.startswith("data:"):
             data.append(line[5:].lstrip())
@@ -181,7 +183,7 @@ class HttpSession:
                     resp.read()
                     return None
                 if "text/event-stream" in ctype:
-                    return _read_sse(resp, want_id)
+                    return _read_sse(resp, want_id, time.monotonic() + self.timeout)
                 return parse_response(resp.read().decode("utf-8"), ctype, want_id)
         except urllib.error.HTTPError as err:
             raise RuntimeError("HTTP %d from %s" % (err.code, self.url)) from None
