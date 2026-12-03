@@ -2319,8 +2319,11 @@ rl_closed_ledger_locked() {
     # record version, skipped records), so it can never archive; only an
     # explicit --discard-yield deletes it anyway. Any other failure (I/O,
     # symlink refusal) always preserves the ledger for retry.
-    [ "$rc" -eq 5 ] && [ "$action" = prune ] && [ "$discard" = --discard-yield ] ||
-      rl_die 1 "$action: could not archive PR #$pr yield; ledger preserved"
+    if [ "$rc" -ne 5 ]; then
+      rl_die 1 "$action: could not write PR #$pr yield archive; ledger preserved"
+    fi
+    [ "$action" = prune ] && [ "$discard" = --discard-yield ] ||
+      rl_die 1 "$action: could not archive PR #$pr yield (unreadable records); ledger preserved"
     result="yield discarded: PR #$pr"
   fi
   if [ "$action" = export-yield ]; then

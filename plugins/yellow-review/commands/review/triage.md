@@ -59,8 +59,8 @@ library verifies closure and saves aggregate reviewer counts under the ledger
 lock before deleting the ledger. If archiving fails, the ledger is preserved
 for retry, with one exception: with `--discard-yield`, a ledger whose records
 the yield export cannot read is deleted and its reviewer counts are lost; any
-other archive failure still preserves it. When the failure says `could not archive` and `--discard-yield` was
-not given, add one line: the ledger has records the yield export cannot read,
+other archive failure still preserves it. When the failure says
+`unreadable records` and `--discard-yield` was not given, add one line: the ledger has records the yield export cannot read,
 and `/review:triage --prune <PR#> --discard-yield` deletes it without saving
 its reviewer counts. Never add the flag on your own.
 

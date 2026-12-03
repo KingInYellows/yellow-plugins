@@ -267,6 +267,7 @@ setup() {
   rm "$archive" "$LEDGER_DIR/$LEDGER_PR.exported"
   printf '%s\n' '{"v":99}' >>"$ledger"
   MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR"
+  [[ "$output" == *'unreadable records'* ]]
   [ -f "$ledger" ]
   run -2 "$RL" prune "$LEDGER_PR" --bogus
   run -2 "$RL" export-yield "$LEDGER_PR" --discard-yield
@@ -276,6 +277,7 @@ setup() {
   mv "${LEDGER_DIR%/*}/findings-yield" "$BATS_TEST_TMPDIR/real-yield"
   mv "${LEDGER_DIR%/*}/findings-yield.tmp" "${LEDGER_DIR%/*}/findings-yield"
   MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  [[ "$output" == *'could not write'* ]]
   [ -f "$ledger" ]
   rm "${LEDGER_DIR%/*}/findings-yield"
   mv "$BATS_TEST_TMPDIR/real-yield" "${LEDGER_DIR%/*}/findings-yield"
