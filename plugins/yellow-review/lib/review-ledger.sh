@@ -257,6 +257,15 @@ rl_write_state() {
 # ledger exists to prevent.
 rl_writer_gate() {
   local dir="$1" pr="$2" st='' cst='' cts=0
+  # Lineage marker: a ledger started by this version holds only records
+  # written since its last archived closure (prune and the reopen reset
+  # delete it). A ledger without it may predate an earlier v1 archive.
+  if [ ! -s "$dir/$pr.jsonl" ] && [ ! -e "$dir/$pr.fresh" ]; then
+    rl_atomic_write "$dir/$pr.fresh" "$(date -u +%s)"$'\n' || {
+      rl_err "could not mark the new PR #$pr ledger; refusing to write"
+      return 1
+    }
+  fi
   if [ ! -e "$dir/$pr.closed" ] && [ ! -e "$dir/$pr.exported" ] && [ -f "$dir/$pr.state" ] && read -r cst cts <"$dir/$pr.state" &&
     [ "$cst" = OPEN ] && [[ "$cts" =~ ^[0-9]+$ ]] && [ $(($(date +%s) - cts)) -lt "${RL_STATE_FRESH:-120}" ]; then
     return 0
@@ -280,6 +289,10 @@ rl_writer_gate() {
       OPEN)
         rl_prune_files "$dir" "$pr" || {
           rl_err "could not reset the archived PR #$pr ledger; refusing to write"
+          return 1
+        }
+        rl_atomic_write "$dir/$pr.fresh" "$(date -u +%s)"$'\n' || {
+          rl_err "could not mark the new PR #$pr ledger; refusing to write"
           return 1
         }
         rl_err "PR #$pr was reopened after export-yield; starting a fresh ledger"
@@ -2221,13 +2234,16 @@ cmd_validate_path() {
 #                  clean (zero-finding) one; triage alone never writes it
 #   <pr>.exported  the closedAt an export-yield archived; the writer gate
 #                  starts a fresh ledger when the PR reopens after it
+#   <pr>.fresh     the writer gate's lineage marker for a ledger it started;
+#                  without it, a ledger that saw an earlier archive is a
+#                  legacy cumulative one and archives as v1
 # Prints one line and returns 0 when nothing needs archiving.
 rl_write_yield() {
-  local d="$1" pr="$2" state="$3" closed_at="$4" ledger archive snapshot exported=''
+  local d="$1" pr="$2" state="$3" closed_at="$4" ledger archive snapshot exported='' version=2
   ledger="$d/$pr.jsonl"
   archive="${d%/*}/findings-yield"
   if [ -L "$ledger" ] || [ -L "$d/$pr.pending" ] || [ -L "$d/$pr.reviewed" ] ||
-    [ -L "$d/$pr.exported" ] || [ -L "$archive" ]; then
+    [ -L "$d/$pr.exported" ] || [ -L "$d/$pr.fresh" ] || [ -L "$archive" ]; then
     return 1
   fi
   local destination="$archive/$pr-${closed_at//[-:]/}.json"
@@ -2254,12 +2270,21 @@ rl_write_yield() {
     ledger=/dev/null
   else
     rl_repair_tail "$ledger" || return 1
+    # A ledger without the lineage marker that already saw an earlier
+    # archived closure was kept across a reopen by an older version, so it
+    # is cumulative: label it v1 and the rollup keeps it as the latest v1.
+    if [ ! -e "$d/$pr.fresh" ]; then
+      local earlier
+      for earlier in "$archive/$pr"-*.json; do
+        [ -f "$earlier" ] && [ "$earlier" != "$destination" ] && version=1 && break
+      done
+    fi
   fi
   snapshot=$(jq -R -s -c --argjson yield true "$RL_FOLD_JQ" "$ledger" |
-    jq -ce --argjson pr "$pr" --arg state "$state" --arg at "$closed_at" --arg ledger "$ledger" '
+    jq -ce --argjson pr "$pr" --argjson v "$version" --arg state "$state" --arg at "$closed_at" --arg ledger "$ledger" '
       select(.skipped == 0 and (.finding_count > 0 or $ledger == "/dev/null"))
       | del(.skipped)
-      | {v: 2, pr: $pr, state: $state, closed_at: $at} + .') || return 5
+      | {v: $v, pr: $pr, state: $state, closed_at: $at} + .') || return 5
   mkdir -p -- "$archive" && chmod 700 -- "$archive" || return 1
   rl_atomic_write "$destination" "$snapshot"$'\n' || return 1
   rl_atomic_write "$d/$pr.exported" "$closed_at"$'\n' || return 1
@@ -2269,7 +2294,8 @@ rl_write_yield() {
 rl_prune_files() {
   local d="$1" pr="$2"
   rm -f -- "${d:?}/${pr:?}.jsonl" "${d:?}/${pr:?}.pending" "${d:?}/${pr:?}.state" \
-    "${d:?}/${pr:?}.reviewed" "${d:?}/${pr:?}.exported" "${d:?}/${pr:?}.jsonl.corrupt-"*
+    "${d:?}/${pr:?}.reviewed" "${d:?}/${pr:?}.exported" "${d:?}/${pr:?}.fresh" \
+    "${d:?}/${pr:?}.jsonl.corrupt-"*
 }
 
 rl_closed_ledger_locked() {

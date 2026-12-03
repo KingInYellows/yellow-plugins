@@ -286,6 +286,20 @@ setup() {
   [ -f "$LEDGER_DIR/$LEDGER_PR.closed" ]
 }
 
+@test "CLAUDE-412: a legacy ledger kept across an earlier archive exports as cumulative v1" {
+  local yield="${LEDGER_DIR%/*}/findings-yield"
+  local archive="$yield/$LEDGER_PR-20261020T193432Z.json"
+  observe "$BASE" "[$(finding a.sh 2)]" >/dev/null
+  [ -f "$LEDGER_DIR/$LEDGER_PR.fresh" ]
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  jq -e '.v == 2' "$archive"
+  # an older version exported an earlier closure and kept the ledger unmarked
+  rm "$archive" "$LEDGER_DIR/$LEDGER_PR.exported" "$LEDGER_DIR/$LEDGER_PR.fresh"
+  printf '%s\n' '{"v":1}' >"$yield/$LEDGER_PR-20261001T000000Z.json"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  jq -e '.v == 1 and .finding_count == 1' "$archive"
+}
+
 @test "CLAUDE-412: yield maps unsafe reviewer ids to unknown and refuses unknown transition states" {
   local archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
   local id
