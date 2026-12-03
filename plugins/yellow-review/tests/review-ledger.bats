@@ -128,7 +128,7 @@ setup() {
   [ ! -e "$LEDGER_DIR/$LEDGER_PR.pending" ]
   [ -f "$LEDGER_DIR/$LEDGER_PR.closed" ]
   jq -e --argjson pr "$LEDGER_PR" '. == {
-    v: 1, pr: $pr, state: "MERGED", closed_at: "2026-10-20T19:34:32Z",
+    v: 2, pr: $pr, state: "MERGED", closed_at: "2026-10-20T19:34:32Z",
     finding_count: 1, rework: false, reviewers: [
       {reviewer: "correctness-reviewer", raised: 1, kept: 0, dismissed: 0, unresolved: 1}
     ]}' "${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
@@ -150,7 +150,7 @@ setup() {
   MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
   [ -f "$LEDGER_DIR/$LEDGER_PR.jsonl" ]
   jq -e --argjson pr "$LEDGER_PR" '. == {
-    v: 1, pr: $pr, state: "CLOSED", closed_at: "2026-10-20T19:34:32Z",
+    v: 2, pr: $pr, state: "CLOSED", closed_at: "2026-10-20T19:34:32Z",
     finding_count: 3, rework: true, reviewers: [
       {reviewer: "earlier", raised: 1, kept: 1, dismissed: 0, unresolved: 0},
       {reviewer: "later", raised: 1, kept: 1, dismissed: 0, unresolved: 0},

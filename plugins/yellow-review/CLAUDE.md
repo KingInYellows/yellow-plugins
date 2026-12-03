@@ -97,8 +97,9 @@ it before editing a script, library or command.
   `YELLOW_REVIEW_RECENT_PUSH_MINUTES` (another writer); ends with the
   `SweepAll:` outcome line
 - `/review:triage` — own the review-findings ledger lifecycle for one PR
-  (reconcile, apply, dismiss, restore); `rl prune` is the only ledger deletion
-  path
+  (reconcile, apply, dismiss, restore); `rl prune` is the only explicit ledger
+  deletion path (the writer gate also clears a ledger whose yield was exported
+  when the PR reopens)
 - `/review:merge-ready` — read-only merge gate (threads, reviews, CI,
   mergeability, ledger P0-P2); ends with the `MergeReady:` contract line and
   never writes to GitHub or adds ledger records

@@ -27,7 +27,7 @@ function validReviewer(row, findingCount) {
 
 function matchesClosure(data, pr, closedAt) {
   return (
-    data.v === 1 &&
+    (data.v === 1 || data.v === 2) &&
     data.pr === Number(pr) &&
     data.closed_at === closedAt &&
     new Date(closedAt).toISOString() === closedAt.replace('Z', '.000Z') &&
@@ -76,28 +76,39 @@ function monthlySnapshots(month) {
     if (error.code === 'ENOENT') return [];
     throw error;
   }
-  // Each archive is one closure, and the ledger restarts after every
-  // archived closure (prune tombstones it; export-yield resets it on
-  // reopen), so a PR that closed twice in the month sums both.
+  // A v2 archive is one closure: the ledger restarts after every archived
+  // closure (prune tombstones it; the writer gate resets it on reopen), so a
+  // PR that closed twice in the month sums its v2 archives. A v1 archive
+  // came from a ledger that export-yield kept across a reopen, so it holds
+  // every earlier closure too; a PR with any v1 archive in the month keeps
+  // only its latest archive, as before.
   const byPr = new Map();
   for (const entry of entries) {
     const match = ARCHIVE_NAME.exec(entry.name);
     if (!match || `${match[2]}-${match[3]}` !== month) continue;
     const snapshot = readSnapshot(path, entry, match);
-    const previous = byPr.get(snapshot.pr);
-    byPr.set(
-      snapshot.pr,
-      previous
-        ? {
-            pr: snapshot.pr,
-            finding_count: previous.finding_count + snapshot.finding_count,
-            rework: previous.rework || snapshot.rework,
-            reviewers: [...previous.reviewers, ...snapshot.reviewers],
-          }
-        : snapshot
+    const list = byPr.get(snapshot.pr) ?? [];
+    list.push(snapshot);
+    byPr.set(snapshot.pr, list);
+  }
+  const merged = new Map();
+  for (const [pr, list] of byPr) {
+    list.sort((a, b) => a.closed_at.localeCompare(b.closed_at));
+    if (list.some((snapshot) => snapshot.v === 1)) {
+      merged.set(pr, list[list.length - 1]);
+      continue;
+    }
+    merged.set(
+      pr,
+      list.reduce((previous, snapshot) => ({
+        pr,
+        finding_count: previous.finding_count + snapshot.finding_count,
+        rework: previous.rework || snapshot.rework,
+        reviewers: [...previous.reviewers, ...snapshot.reviewers],
+      }))
     );
   }
-  return [...byPr.values()].sort((a, b) => a.pr - b.pr);
+  return [...merged.values()].sort((a, b) => a.pr - b.pr);
 }
 
 function aggregateSnapshots(snapshots) {

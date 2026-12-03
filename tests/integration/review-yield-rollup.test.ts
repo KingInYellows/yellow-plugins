@@ -37,13 +37,14 @@ function snapshot(
     unresolved: number;
   }>,
   findingCount: number,
-  rework = reviewers.some((row) => row.kept > 0)
+  rework = reviewers.some((row) => row.kept > 0),
+  version = 2
 ) {
   mkdirSync(archive, { recursive: true });
   writeFileSync(
     join(archive, `${pr}-${closedAt.replace(/[-:]/g, '')}.json`),
     JSON.stringify({
-      v: 1,
+      v: version,
       pr,
       state: 'CLOSED',
       closed_at: closedAt,
@@ -79,6 +80,30 @@ it('sums every closure of a PR in the month and the reviewer yield', () => {
   expect(october.stdout).toContain('| `alpha` | 3 | 2 | 1 | 0 |');
   expect(october.stdout).toContain('| `beta` | 1 | 0 | 0 | 1 |');
   expect(run('2026-11').stdout).toContain('Captured PRs: 1 (#12).');
+});
+
+it('keeps only the latest closure of a PR with a cumulative v1 archive', () => {
+  const alpha = {
+    reviewer: 'alpha',
+    raised: 1,
+    kept: 0,
+    dismissed: 0,
+    unresolved: 1,
+  };
+  // v1 ledgers survived a reopen, so the second archive repeats the first
+  snapshot(12, '2026-10-08T10:00:00Z', [alpha], 1, false, 1);
+  snapshot(
+    12,
+    '2026-10-20T10:00:00Z',
+    [{ ...alpha, raised: 2, unresolved: 2 }],
+    2,
+    false,
+    1
+  );
+  const result = run('2026-10');
+  expect(result.status).toBe(0);
+  expect(result.stdout).toContain('Unique findings across PRs: 2.');
+  expect(result.stdout).toContain('| `alpha` | 2 | 0 | 0 | 2 |');
 });
 
 it('counts rework from the archive, not from the kept counts', () => {

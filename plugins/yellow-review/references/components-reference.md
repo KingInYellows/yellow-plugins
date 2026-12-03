@@ -80,7 +80,9 @@ flags, exit codes, trust-boundary rules and library behavior.
   never prunes, even for a PR that closed mid-run (used by `/review:sweep`);
   attended triage of a closed PR asks before pruning. `rl prune` — via
   `--prune <PR#>` (used by `/review:sweep-all`) or that confirmed prompt — is
-  the only ledger deletion path. A ledger whose yield cannot be archived
+  the only explicit ledger deletion path; the only other one is the writer
+  gate, which clears a ledger whose yield export-yield already archived when
+  the PR reopens, so the next closure starts fresh. A ledger whose yield cannot be archived
   (unknown record version, unreadable records) is kept; only a user-typed
   `--prune <PR#> --discard-yield` deletes it without its reviewer counts
 - `/review:merge-ready` — Read-only merge gate for one PR via

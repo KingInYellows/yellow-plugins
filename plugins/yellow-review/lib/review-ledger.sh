@@ -2254,7 +2254,7 @@ rl_write_yield() {
     jq -ce --argjson pr "$pr" --arg state "$state" --arg at "$closed_at" --arg ledger "$ledger" '
       select(.skipped == 0 and (.finding_count > 0 or $ledger == "/dev/null"))
       | del(.skipped)
-      | {v: 1, pr: $pr, state: $state, closed_at: $at} + .') || return 1
+      | {v: 2, pr: $pr, state: $state, closed_at: $at} + .') || return 1
   mkdir -p -- "$archive" && chmod 700 -- "$archive" || return 1
   rl_atomic_write "$destination" "$snapshot"$'\n' || return 1
   rl_atomic_write "$d/$pr.exported" "$closed_at"$'\n' || return 1
