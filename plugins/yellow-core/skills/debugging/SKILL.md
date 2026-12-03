@@ -1,7 +1,7 @@
 ---
 name: debugging
 # prettier-ignore
-description: "Use when the user reports a bug, error, stack trace, crash, or failing or flaky test, or says something stopped working, and asks why, asks you to debug or investigate it, or wants the root cause. Run it before reading code or trying a fix: it traces the causal chain from trigger to symptom and tests hypotheses. Not for explaining concepts, setting up a debugger, or reviewing working code. To hand a stuck investigation to an independent Codex session, use /codex:rescue."
+description: "Use when the user reports a bug, error, stack trace, crash, failing or flaky test, or wrong behavior, or says something stopped working, and asks you to fix it, debug or investigate it, explain why, or find the root cause. Run it first, before reading code or editing, even when the user only says 'fix it': it traces the causal chain from trigger to symptom and tests hypotheses. Not for an edit the user already spelled out (a typo, rename or link), explaining concepts, setting up a debugger, or reviewing working code. To hand a stuck investigation to an independent Codex session, use /codex:rescue."
 argument-hint: '[issue reference, error message, test path, or description of broken behavior]'
 user-invocable: true
 ---
