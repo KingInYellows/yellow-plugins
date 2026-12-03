@@ -154,7 +154,10 @@ class HttpSession:
         if self.auth:
             value = auth_header(self.auth)[1]
             # The whole value first, then the token after an auth scheme ("Bearer x").
-            for secret in sorted({self.auth, value, value.split()[-1]}, key=len, reverse=True):
+            raw = {self.auth, value, value.split()[-1]}
+            # Server error text is JSON-encoded, so also mask the escaped spellings.
+            escaped = {json.dumps(s, ensure_ascii=a)[1:-1] for s in raw for a in (True, False)}
+            for secret in sorted(raw | escaped, key=len, reverse=True):
                 if len(secret) >= 4:
                     text = text.replace(secret, "[redacted]")
         return text
@@ -219,15 +222,30 @@ class StdioSession:
         self.lines = queue.Queue()
         self._reader = threading.Thread(target=self._pump, daemon=True)
         self._reader.start()
+        # Writes go through a thread: a server that never reads its stdin must
+        # not block the deadline checks in request().
+        self._outbox = queue.Queue()
+        self._writer = threading.Thread(target=self._drain, daemon=True)
+        self._writer.start()
 
     def _pump(self):
         for line in self.proc.stdout:
             self.lines.put(line)
         self.lines.put(None)
 
+    def _drain(self):
+        while True:
+            text = self._outbox.get()
+            if text is None:
+                return
+            try:
+                self.proc.stdin.write(text)
+                self.proc.stdin.flush()
+            except (OSError, ValueError):
+                return
+
     def _send(self, payload):
-        self.proc.stdin.write(compact(payload) + "\n")
-        self.proc.stdin.flush()
+        self._outbox.put(compact(payload) + "\n")
 
     def request(self, method, params):
         self.next_id += 1
@@ -265,6 +283,8 @@ class StdioSession:
         except (ProcessLookupError, PermissionError):
             self.proc.kill()
         self.proc.wait()
+        self._outbox.put(None)
+        self._writer.join(timeout=5)
         self._reader.join(timeout=5)
         for pipe in (self.proc.stdin, self.proc.stdout):
             try:

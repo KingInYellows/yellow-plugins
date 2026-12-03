@@ -132,6 +132,18 @@ class StdioFailureTest(unittest.TestCase):
         finally:
             session.close()
 
+    def test_server_that_never_reads_still_times_out(self):
+        flood = "import json, time\nwhile True:\n    print(json.dumps({'jsonrpc': '2.0', 'id': 'p', 'method': 'ping'}), flush=True)"
+        session = probe.StdioSession([sys.executable, "-c", flood], timeout=0.5)
+        import time
+        start = time.monotonic()
+        try:
+            with self.assertRaises(RuntimeError):
+                session.request("initialize", {})
+        finally:
+            session.close()
+        self.assertLess(time.monotonic() - start, 5)
+
     def test_close_reaps_a_wrapped_child(self):
         wrapper = "import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); time.sleep(30)"
         session = probe.StdioSession([sys.executable, "-c", wrapper], timeout=0.3)
@@ -222,6 +234,14 @@ class SecretTest(unittest.TestCase):
         with self.assertRaises(RuntimeError) as cm:
             probe._match([{"id": 1, "error": {"message": "bad " + token}}], 1)
         self.assertNotIn("xxxx", session._redact(str(cm.exception))[:400])
+
+    def test_json_escaped_credential_is_redacted(self):
+        secret = 'x-api-key: ab"c\\def'
+        session = probe.HttpSession("https://x", secret)
+        with self.assertRaises(RuntimeError) as cm:
+            probe._match([{"id": 1, "error": {"message": 'bad ab"c\\def'}}], 1)
+        masked = session._redact(str(cm.exception))
+        self.assertNotIn("def", masked)
 
     def test_auth_is_stripped(self):
         self.assertEqual(probe.HttpSession("https://x", "Bearer k\n").auth, "Bearer k")
