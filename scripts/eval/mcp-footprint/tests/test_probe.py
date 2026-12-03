@@ -125,6 +125,30 @@ class CliTest(unittest.TestCase):
         self.assertEqual(cm.exception.code, 2)
 
 
+class StdioArgvTest(unittest.TestCase):
+    def test_only_the_leading_separator_is_dropped(self):
+        import io
+        from contextlib import redirect_stdout
+        seen = []
+        with mock_stdio(seen), redirect_stdout(io.StringIO()):
+            probe.main(["stdio", "--name", "x", "--", "srv", "--", "--stdio"])
+        self.assertEqual(seen, [["srv", "--", "--stdio"]])
+
+
+def mock_stdio(seen):
+    from unittest import mock
+
+    class Fake:
+        def __init__(self, argv):
+            seen.append(argv)
+
+        def close(self):
+            pass
+
+    return mock.patch.multiple(probe, StdioSession=Fake,
+                               probe=lambda session, name: {"server": name, "tools": 0})
+
+
 class CatalogTest(unittest.TestCase):
     def test_every_catalog_server_resolves(self):
         rows = list(probe.catalog_servers())

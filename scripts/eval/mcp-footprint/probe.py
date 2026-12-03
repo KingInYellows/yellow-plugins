@@ -308,7 +308,7 @@ def main(argv=None):
             emit(plugin, row, args.markdown)
         return status
 
-    argv_ = [a for a in args.argv if a != "--"]
+    argv_ = args.argv[1:] if args.argv[:1] == ["--"] else args.argv
     if not argv_:
         ap.error("stdio needs a command")
     session = StdioSession(argv_)
