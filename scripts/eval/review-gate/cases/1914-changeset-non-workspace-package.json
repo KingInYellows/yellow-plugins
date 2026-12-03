@@ -10,7 +10,10 @@
     {
       "file": ".changeset/validator-bom-multiline.md",
       "line": 2,
-      "match": ["yellow-plugins-root|workspace|package", "changeset|version|release"]
+      "match": [
+        "yellow-plugins-root|workspace|unknown package|not a (?:known |valid )?package|no such package|does not exist",
+        "changeset|version|release"
+      ]
     }
   ],
   "source": "post-merge CI failure: Version Packages run 45711070283 failed on the merge commit; fix #1921 removed the changeset",
