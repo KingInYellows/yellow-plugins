@@ -61,7 +61,14 @@ site); update that doc in the same PR if this contract changes.
 Parse `$ARGUMENTS` to determine scope:
 
 **scope=stack** (default if empty or "stack"), using the provider resolved
-in Step 0:
+in Step 0. Both providers read the stack of the shared checkout's current
+branch, which another process can switch. First record the branch and its HEAD
+reflog length, and keep the printed line as `<start-stamp>`:
+
+```bash
+printf '%s %s\n' "$(git symbolic-ref --quiet --short HEAD 2>/dev/null || printf detached)" \
+  "$(git reflog show HEAD 2>/dev/null | wc -l | tr -d ' ')"
+```
 
 **Graphite (`READY_GRAPHITE`):** pass `--stack` — without it, `gt log short`
 lists _every_ tracked branch in the repo, and this command would review (and
@@ -106,6 +113,9 @@ Filter out drafts (`isDraft == false`) via jq. Order by PR number ascending.
 
 ### Step 2: Validate
 
+- `scope=stack` only: run the Step 1 stamp command again. If it no longer
+  prints `<start-stamp>`, stop: report that the checkout moved while the stack
+  was read and that the list may belong to another stack. Act on nothing.
 - If no PRs found: report "No open PRs found for scope '<scope>'." and exit.
 - Check working directory is clean: `git status --porcelain`
 - If dirty: error "Uncommitted changes detected. Commit or stash first."

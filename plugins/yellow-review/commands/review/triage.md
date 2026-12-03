@@ -32,9 +32,10 @@ Split `$ARGUMENTS` on whitespace.
 
 1. `--non-interactive` sets unattended mode and is removed from the list.
 2. `--prune` must be followed by a numeric PR; it selects prune mode.
-   `--discard-yield` is accepted only together with `--prune` and is removed
-   from the list. Any other token beginning with `--` is an error: report
-   `[review:triage] Error: unknown flag <token>.` and stop.
+   `--discard-yield` without `--prune` is an error: report
+   `[review:triage] Error: --discard-yield requires --prune.` and stop. With
+   `--prune`, remove it from the list. Any other token beginning with `--` is an
+   error: report `[review:triage] Error: unknown flag <token>.` and stop.
 3. At most one PR target may remain
    (`[review:triage] Error: too many arguments.` otherwise). Resolve it exactly
    as `review-pr.md` Step 1 does: a number, a PR URL, a branch name
@@ -50,8 +51,8 @@ RL="${CLAUDE_PLUGIN_ROOT}/lib/review-ledger.sh"
 
 Append `--discard-yield` to that command only when the user passed it.
 
-Exit 0 prints `pruned: …` (`pruned without yield: …` after
-`--discard-yield`). Exit 1 reports an archive or filesystem failure, exit 3
+Exit 0 prints `pruned: …` (`pruned without yield: …` when
+`--discard-yield` deleted a ledger whose yield could not be archived). Exit 1 reports an archive or filesystem failure, exit 3
 means the PR is still open, exit 4 means the ledger lock is busy, and exit 6
 means PR metadata could not be verified. Report the result and stop. The
 library verifies closure and saves aggregate reviewer counts under the ledger

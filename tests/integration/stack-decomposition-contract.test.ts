@@ -50,7 +50,7 @@ describe('stack-decomposition contract copies', () => {
     expect(text).toContain(
       'In every other state, including the router\'s stop states, do not stop: invoke `skill: "stack-decompose"`'
     );
-    expect(text).toContain('tell the user its branch prefix was not applied');
+    expect(text).toContain('tell the user that prefix was not applied');
     const router = readFileSync(
       join(PLUGINS, 'yellow-core/skills/stack-provider-router/SKILL.md'),
       'utf8'

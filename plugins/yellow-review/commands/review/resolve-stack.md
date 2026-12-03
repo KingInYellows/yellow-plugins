@@ -140,11 +140,13 @@ to `/review:resolve`, which runs its own recall per PR.
 Enumerate the **current** stack and filter to open PRs (mirrors
 `stack-traversal` skill Steps 1–3), using the provider resolved in Step 0. Both
 providers read the stack of the shared checkout's current branch, which another
-process can switch. First record the starting branch and keep the printed name
-as `<start-branch>`:
+process can switch. First record the branch and its HEAD reflog length, and keep
+the printed line as `<start-stamp>` (every checkout adds a reflog entry, so a
+switch away and back changes it too):
 
 ```bash
-git symbolic-ref --quiet --short HEAD 2>/dev/null || printf 'detached\n'
+printf '%s %s\n' "$(git symbolic-ref --quiet --short HEAD 2>/dev/null || printf detached)" \
+  "$(git reflog show HEAD 2>/dev/null | wc -l | tr -d ' ')"
 ```
 
 **Graphite (`READY_GRAPHITE`):** the `--stack` flag is required — without it,
@@ -195,9 +197,9 @@ Build the ordered walk list:
   `[review:resolve-stack] PR #<N>: draft — skipping`). `branches[]` is already
   base → tip ordered.
 
-Before acting on the list, run the branch command again. If it no longer prints
-`<start-branch>`, report
-`[review:resolve-stack] checkout switched branches while the stack was read; stopping`
+Before acting on the list, run the stamp command again. If it no longer prints
+`<start-stamp>`, report
+`[review:resolve-stack] checkout moved while the stack was read; stopping`
 and end with
 `ResolveStack: blocking=0 ratelimited=0 aborted=1 not_attempted=0 exit=1`: the
 list may belong to another stack.
@@ -485,7 +487,7 @@ ResolveStack: blocking=<n> ratelimited=<0|1> aborted=<0|1> not_attempted=<n> exi
 `verify skipped` or an inconclusive self-verify. `ratelimited=1` means a
 `Resolve:` line reported it (re-run later). `aborted=1` means item 1b or 3b
 stopped the walk (fix the tree or config first), or Step 2 saw the checkout
-switch branches. `not_attempted` counts the `not attempted (…)` rows; `exit` is
+move. `not_attempted` counts the `not attempted (…)` rows; `exit` is
 the exit code. A run without this last line (a pre-flight failure, a failed
 Read, a crash) failed: treat it as `exit=1`.
 
@@ -499,7 +501,7 @@ early, the command exits `1`.
   with a named error.
 - **Not in a tracked stack / empty stack** — Step 2 reports "No open PRs found
   in current stack." and exits 0.
-- **Branch switched while the stack was read** — Step 2 stops before acting on
+- **Checkout moved while the stack was read** — Step 2 stops before acting on
   the list (`aborted=1`).
 - **Checkout failure mid-walk** — log and skip that PR, continue.
 - **A resolve leaves the tree dirty or changes the ignored
