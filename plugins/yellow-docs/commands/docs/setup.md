@@ -1,6 +1,6 @@
 ---
 name: docs:setup
-description: "Validate docs plugin prerequisites and detect project structure. Use when first installing the plugin or when docs commands fail."
+description: "Use when first installing yellow-docs or when a docs command fails: checks prerequisites and detects the project's doc structure."
 argument-hint: ''
 allowed-tools:
   - Bash

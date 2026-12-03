@@ -1,6 +1,6 @@
 ---
 name: docs:audit
-description: "Scan repo for documentation gaps, staleness, and coverage. Use when you want to assess documentation health or find what needs documenting."
+description: "Use when the user asks which parts of the repo are undocumented, what docs are stale, or how healthy the documentation is. Scans for gaps, staleness and coverage and reports findings without editing."
 argument-hint: '[path]'
 allowed-tools:
   - Bash

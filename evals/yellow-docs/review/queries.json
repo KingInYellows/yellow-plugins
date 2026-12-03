@@ -1,0 +1,85 @@
+{
+  "source": "plugins/yellow-docs/commands/docs/review.md",
+  "queries": [
+    {
+      "q": "Review the PRD in docs/prd/billing-v2.md before we start building it. Poke holes in it.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Can you check the spec at specs/offline-sync.md for contradictions, missing decisions and anything that won't survive implementation?",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "I wrote an ADR proposing we move from Postgres to DynamoDB (docs/adr/0042-dynamodb.md). Critique it before the architecture meeting.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Give plans/brainstorm-search.md a hard review: is the scope right-sized and are there security gaps in the plan?",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Before I hand plans/payments-migration.md to the team to implement, review the plan document and tell me what's weak.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Review this design doc for our new onboarding flow: docs/design/onboarding.md. I want feedback from a product and UX angle.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Stress-test the requirements in specs/sso-requirements.md. Which assumptions are unstated and which requirements conflict?",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Our RFC for rate limiting is in docs/rfc/rate-limits.md. Do a thorough document review before it goes to sign-off.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Review pull request #88 for bugs and missing tests.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "The API reference in docs/api.md is out of date after last week's changes. Update it to match the code.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Write a README for this repository from the code.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Scan the repo and tell me which modules have no documentation.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Draft an implementation plan for adding CSV export to the reports page.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Fix the spelling mistakes in docs/getting-started.md.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "Draw a sequence diagram of the login flow for the architecture docs.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "What sections should a good PRD template have?",
+      "trigger": false,
+      "split": "heldout"
+    }
+  ]
+}

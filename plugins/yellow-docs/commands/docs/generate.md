@@ -1,6 +1,6 @@
 ---
 name: docs:generate
-description: "Generate documentation from code analysis with human review. Use when you want to create READMEs, API references, architecture docs, or module documentation."
+description: "Use when the user asks you to write new documentation from the code: a README, API reference, architecture doc or module docs. Drafts from code analysis and stops for human review before writing."
 argument-hint: '[target]'
 allowed-tools:
   - Bash

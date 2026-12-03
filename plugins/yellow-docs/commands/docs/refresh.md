@@ -1,6 +1,6 @@
 ---
 name: docs:refresh
-description: "Update stale documentation by analyzing code changes since a git ref. Use when docs are out of date or after shipping code changes."
+description: "Use when existing docs are out of date after code changes and the user asks to update them. Compares the code since a git ref with the docs and proposes updates."
 argument-hint: '[path] [--since <ref>]'
 allowed-tools:
   - Bash
