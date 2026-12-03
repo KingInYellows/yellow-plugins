@@ -183,5 +183,6 @@ from 2026-12-03.
   which lifted the held-out p06 from 0/3 to 2/3 (recall 1.00). `/flow:plan` now
   covers "plan out" and phase-and-task breakdowns and says to run instead of
   planning in chat, which lifted p03 and p08 from 0/3 to 3/3 (recall 1.00). No
-  near miss fired in any set. The five full runs and six screening runs of the
-  failing queries cost 25.31 USD API-equivalent, not a bill.
+  near miss fired in any set. The five full runs (including one of the old
+  `/flow:plan` description) and six screening runs of the failing queries cost
+  25.31 USD API-equivalent, not a bill.

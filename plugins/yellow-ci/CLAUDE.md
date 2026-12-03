@@ -101,20 +101,21 @@ reaches the skill directly), plus the two reference skills:
   working-tree path. When the repository has an `origin`, the cache also stores
   an md5 of its URL with any credentials removed (not part of the key), so a
   different repository re-cloned at the same path does not show the old one's
-  result. A cache written before that field existed has no fingerprint and is
-  still accepted until it expires or is refreshed. The refresh
-  (`gh auth status` + `gh run list`) runs in a detached `lib/refresh-cache.js`,
-  guarded by a `refresh-<key>` marker, so the next session start shows it. Its
-  warnings, including why a refresh was skipped (not logged in, `gh run list`
-  failed), go to `refresh-<key>.log`, overwritten each run. With no `gh` on
-  `PATH` the foreground hook starts no refresh and writes no log; it shows only
-  the routing summary. A data directory the hook cannot write prints one stderr
-  warning per session start. Ported from the original `session-start.sh` to a
-  dependency-free Node runtime shared across hosts (`entrypoint-claude.js` /
-  `entrypoint-codex.js` → `lib/run-hook.js` → `lib/session-start-core.js`); see
-  "Codex Distribution" below. Carried into the Codex manifest. Codex 0.157.0
-  executes it after exact-definition trust; untrusted controls remain idle (see
-  the canonical distribution doc).
+  result. A cache with no fingerprint is still accepted until it expires or is
+  refreshed: one written before that field existed, or one written when `origin`
+  could not be read. The re-clone check applies only to fingerprinted caches.
+  The refresh (`gh auth status` + `gh run list`) runs in a detached
+  `lib/refresh-cache.js`, guarded by a `refresh-<key>` marker, so the next
+  session start shows it. Its warnings, including why a refresh was skipped (not
+  logged in, `gh run list` failed), go to `refresh-<key>.log`, overwritten each
+  run. With no `gh` on `PATH` the foreground hook starts no refresh and writes
+  no log; it shows only the routing summary. A data directory the hook cannot
+  write prints one stderr warning per session start. Ported from the original
+  `session-start.sh` to a dependency-free Node runtime shared across hosts
+  (`entrypoint-claude.js` / `entrypoint-codex.js` → `lib/run-hook.js` →
+  `lib/session-start-core.js`); see "Codex Distribution" below. Carried into the
+  Codex manifest. Codex 0.157.0 executes it after exact-definition trust;
+  untrusted controls remain idle (see the canonical distribution doc).
 
 ## When to Use What
 

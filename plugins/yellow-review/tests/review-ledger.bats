@@ -127,7 +127,93 @@ setup() {
   [ ! -e "$LEDGER_DIR/$LEDGER_PR.jsonl" ]
   [ ! -e "$LEDGER_DIR/$LEDGER_PR.pending" ]
   [ -f "$LEDGER_DIR/$LEDGER_PR.closed" ]
+  jq -e --argjson pr "$LEDGER_PR" '. == {
+    v: 1, pr: $pr, state: "MERGED", closed_at: "2026-10-20T19:34:32Z",
+    finding_count: 1, rework: false, reviewers: [
+      {reviewer: "correctness-reviewer", raised: 1, kept: 0, dismissed: 0, unresolved: 1}
+    ]}' "${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
   MOCK_GH_FAIL=1 run -6 "$RL" prune "$LEDGER_PR"
+}
+
+@test "yield exports every contributing reviewer once per finding and keeps only counts" {
+  local ids archive
+  observe "$BASE" "[$(finding a.sh 2 '{"reviewers":["earlier","shared"],"title":"private title"}'),
+    $(finding a.sh 3 '{"reviewers":["shared"]}'),
+    $(finding a.sh 4 '{"reviewers":["shared"]}')]" >/dev/null
+  observe "$BASE" "[$(finding a.sh 2 '{"reviewers":["later","shared","shared"]}')]" >/dev/null
+  mapfile -t ids < <(ids)
+  transition "${ids[0]}" applied >/dev/null
+  transition "${ids[1]}" dismissed --reason 'private reasoning' >/dev/null
+  archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
+
+  run -3 "$RL" export-yield "$LEDGER_PR"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  [ -f "$LEDGER_DIR/$LEDGER_PR.jsonl" ]
+  jq -e --argjson pr "$LEDGER_PR" '. == {
+    v: 1, pr: $pr, state: "CLOSED", closed_at: "2026-10-20T19:34:32Z",
+    finding_count: 3, rework: true, reviewers: [
+      {reviewer: "earlier", raised: 1, kept: 1, dismissed: 0, unresolved: 0},
+      {reviewer: "later", raised: 1, kept: 1, dismissed: 0, unresolved: 0},
+      {reviewer: "shared", raised: 3, kept: 1, dismissed: 1, unresolved: 1}
+    ]}' "$archive"
+  cp "$archive" "$BATS_TEST_TMPDIR/first.json"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  cmp "$archive" "$BATS_TEST_TMPDIR/first.json"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" prune "$LEDGER_PR"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  [[ "$output" == 'already exported:'* ]]
+  cmp "$archive" "$BATS_TEST_TMPDIR/first.json"
+}
+
+@test "yield counts a completed clean review and skips a missing ledger" {
+  local archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  [[ "$output" == 'no ledger:'* ]]
+  [ ! -e "$archive" ]
+  observe "$BASE" '[]' >/dev/null
+  [ ! -e "$LEDGER_DIR/$LEDGER_PR.jsonl" ]
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" prune "$LEDGER_PR"
+  jq -e '.finding_count == 0 and .rework == false and .reviewers == []' "$archive"
+}
+
+@test "yield uses the PR lock and preserves the ledger on export failure" {
+  local archive="${LEDGER_DIR%/*}/findings-yield"
+  local ledger="$LEDGER_DIR/$LEDGER_PR.jsonl"
+  observe "$BASE" "[$(finding a.sh 2)]" >/dev/null
+  exec 8>"$LEDGER_DIR/$LEDGER_PR.lock"
+  flock -x 8
+  RL_LOCK_WAIT=0 MOCK_GH_PR_STATE=CLOSED run -4 "$RL" export-yield "$LEDGER_PR"
+  flock -u 8
+  exec 8>&-
+  [ ! -e "$archive" ]
+
+  touch "$archive"
+  cp "$ledger" "$BATS_TEST_TMPDIR/original.jsonl"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR"
+  [[ "$output" == *'ledger preserved'* ]]
+  cmp "$ledger" "$BATS_TEST_TMPDIR/original.jsonl"
+  [ ! -e "$LEDGER_DIR/$LEDGER_PR.closed" ]
+  rm "$archive"
+  printf '%s\n' '{"v":99}' >>"$ledger"
+  cp "$ledger" "$BATS_TEST_TMPDIR/malformed.jsonl"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR"
+  cmp "$ledger" "$BATS_TEST_TMPDIR/malformed.jsonl"
+  [ ! -e "$archive" ]
+  MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=bad run -6 "$RL" prune "$LEDGER_PR"
+  cmp "$ledger" "$BATS_TEST_TMPDIR/malformed.jsonl"
+}
+
+@test "yield retains the earlier closure after a PR reopens and closes again" {
+  local archive="${LEDGER_DIR%/*}/findings-yield"
+  observe "$BASE" "[$(finding a.sh 2)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" prune "$LEDGER_PR"
+  observe "$BASE" "[$(finding a.sh 3 '{"reviewers":["next-reviewer"]}')]" >/dev/null
+  MOCK_GH_PR_STATE=MERGED MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z \
+    run -0 "$RL" prune "$LEDGER_PR"
+  jq -e '.state == "CLOSED" and .reviewers[0].reviewer == "correctness-reviewer"' \
+    "$archive/$LEDGER_PR-20261020T193432Z.json"
+  jq -e '.state == "MERGED" and .reviewers[0].reviewer == "next-reviewer"' \
+    "$archive/$LEDGER_PR-20261101T000102Z.json"
 }
 
 @test "refresh-state records the live PR state and never creates a ledger" {

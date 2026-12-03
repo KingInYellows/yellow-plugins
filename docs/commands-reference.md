@@ -24,16 +24,16 @@ navigation — all through the gt CLI.
 
 Details: [plugins/gt-workflow/README.md](../plugins/gt-workflow/README.md)
 
-| Skill (invoke as `gt-workflow:<skill>`) | What it does                                                                                                                                                                        |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `gt-amend`                              | Fold working-tree changes into the current branch commit, audit them, and re-submit via Graphite.                                                                                   |
-| `gt-cleanup`                            | Scan local branches for staleness and divergence, then delete or reconcile them with safeguards.                                                                                    |
-| `gt-merge`                              | Merge the current stack's pull requests, from trunk up to the current branch, via Graphite.                                                                                         |
-| `gt-nav`                                | Visualize your Graphite stack and navigate between its branches.                                                                                                                    |
-| `gt-setup`                              | Validate Graphite CLI prerequisites and configure settings for AI agent workflows.                                                                                                  |
-| `gt-stack-plan`                         | Decompose a feature into stacked PRs, ordered by dependency (plan-only). Graphite-only; `/flow:plan` uses yellow-core's `stack-decompose` when Graphite is not the active provider. |
-| `gt-sync`                               | Pull latest trunk, restack all tracked branches, and untrack branches whose PRs merged.                                                                                             |
-| `smart-submit`                          | Stage, audit, commit, and submit uncommitted changes via Graphite, with parallel code-review agents.                                                                                |
+| Skill (invoke as `gt-workflow:<skill>`) | What it does                                                                                                                                                                                    |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `gt-amend`                              | Fold working-tree changes into the current branch commit, audit them, and re-submit via Graphite.                                                                                               |
+| `gt-cleanup`                            | Scan local branches for staleness and divergence, then delete or reconcile them with safeguards.                                                                                                |
+| `gt-merge`                              | Merge the current stack's pull requests, from trunk up to the current branch, via Graphite.                                                                                                     |
+| `gt-nav`                                | Visualize your Graphite stack and navigate between its branches.                                                                                                                                |
+| `gt-setup`                              | Validate Graphite CLI prerequisites and configure settings for AI agent workflows.                                                                                                              |
+| `gt-stack-plan`                         | Decompose a feature into stacked PRs, ordered by dependency (plan-only). Graphite-only; `/flow:plan` uses yellow-core's `stack-decompose` unless Graphite is active with its tooling confirmed. |
+| `gt-sync`                               | Pull latest trunk, restack all tracked branches, and untrack branches whose PRs merged.                                                                                                         |
+| `smart-submit`                          | Stage, audit, commit, and submit uncommitted changes via Graphite, with parallel code-review agents.                                                                                            |
 
 ## github-workflow
 

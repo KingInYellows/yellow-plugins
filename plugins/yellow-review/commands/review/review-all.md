@@ -63,10 +63,12 @@ Parse `$ARGUMENTS` to determine scope:
 **scope=stack** (default if empty or "stack"), using the provider resolved
 in Step 0:
 
-**Graphite (`READY_GRAPHITE`):**
+**Graphite (`READY_GRAPHITE`):** pass `--stack` — without it, `gt log short`
+lists _every_ tracked branch in the repo, and this command would review (and
+can locally fix) PRs from unrelated stacks:
 
 ```bash
-gt log short --no-interactive 2>/dev/null
+gt log short --stack --no-interactive 2>/dev/null
 ```
 
 Parse branch names from Graphite stack output (one branch per line, strip
