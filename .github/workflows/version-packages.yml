@@ -159,9 +159,19 @@ jobs:
 
       - name: Create Version PR or tag released packages
         if: steps.detect.outputs.run_changesets == 'true'
-        uses: changesets/action@6a0a831ff30acef54f2c6aa1cbbc1096b066edaf # v1.7.0
+        uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
-          # version: bumps plugin package.json files, propagates to
+          # RELEASE_PR_TOKEN lets the Version PR's CI run without approval —
+          # see the header comment. Falls back to GITHUB_TOKEN when unset.
+          # Action v2 reads the token only from this input: a GITHUB_TOKEN
+          # env var that differs from it fails the step. The action hands
+          # this token to version-script and publish-script as GITHUB_TOKEN
+          # (changelog-github and release-tags.sh both need it).
+          github-token: ${{ secrets.RELEASE_PR_TOKEN || secrets.GITHUB_TOKEN }}
+          # Keep v1's git push of the release branch and tags. v2 defaults to
+          # GitHub API commits; switching is a separate decision.
+          push-with-git-cli: true
+          # version-script: bumps plugin package.json files, propagates to
           # plugin.json + marketplace.json via sync-manifests.js, bumps the
           # root package.json via catalog-version.js patch, and regenerates
           # the manifest characterization snapshot so the Version PR cannot
@@ -177,30 +187,19 @@ jobs:
           # represents a marketplace snapshot timestamp, not semantic compatibility.
           # Each release batch gets one patch increment regardless of whether
           # plugins had patch/minor/major bumps. See docs/operations/versioning.md.
-          version: pnpm run version-packages
-          # publish: called after the Version Packages PR merges (no pending
-          # changesets). Creates per-plugin + catalog tags.
-          publish: bash scripts/ci/release-tags.sh
-          commit: 'chore: version packages'
-          title: 'chore: version packages'
-        env:
-          # RELEASE_PR_TOKEN lets the Version PR's CI run without approval —
-          # see the header comment. Falls back to GITHUB_TOKEN when unset.
-          GITHUB_TOKEN: ${{ secrets.RELEASE_PR_TOKEN || secrets.GITHUB_TOKEN }}
-
-      - name: Configure git credentials (recovery)
-        if: inputs.force_publish == true
-        run: |
-          # persist-credentials: false means checkout did not configure a
-          # credential helper. Set the extraheader manually so release-tags.sh
-          # can git-push and git-ls-remote. The cleanup step removes this.
-          git config --local http.https://github.com/.extraheader \
-            "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')"
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          version-script: pnpm run version-packages
+          # publish-script: called after the Version Packages PR merges (no
+          # pending changesets). Creates per-plugin + catalog tags. The
+          # action reads the per-plugin tags from the CHANGESETS_OUTPUT file
+          # that `changeset git-tag` writes and opens a GitHub Release for
+          # each, as v1 did from stdout.
+          publish-script: bash scripts/ci/release-tags.sh
+          commit-message: 'chore: version packages'
+          pr-title: 'chore: version packages'
 
       - name: Run release tags (force_publish recovery)
         if: inputs.force_publish == true
+        # release-tags.sh authenticates its own git calls from GITHUB_TOKEN.
         run: bash scripts/ci/release-tags.sh
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -224,7 +223,8 @@ jobs:
       - name: Cleanup credentials
         if: always()
         run: |
-          # Remove any credential extraheader left by action steps (e.g. changesets/action, recovery setup)
+          # Remove any credential extraheader left in git config (defense-in-depth;
+          # release-tags.sh and changesets/action v2 pass auth via env only)
           git config --local --unset-all http.https://github.com/.extraheader || echo "::notice::No git credential extraheader to remove"
           git config --global --unset-all http.https://github.com/.extraheader 2>/dev/null || true
           # Remove .npmrc (defense-in-depth on persistent runners)

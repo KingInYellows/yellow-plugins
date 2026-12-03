@@ -4,8 +4,16 @@
 # catalog tag, then pushes them to the remote. Per-plugin tags are pushed
 # individually in Step 1; the catalog tag is pushed in Step 5.
 #
-# Per-plugin tags (e.g. yellow-core@1.1.1) are created by `changeset tag`
+# Per-plugin tags (e.g. yellow-core@1.1.1) are created by `changeset git-tag`
 # for all packages with privatePackages.tag: true in .changeset/config.json.
+# Under changesets/action v2 the CLI also writes each new tag to the
+# CHANGESETS_OUTPUT file the action sets; the action reads it to open one
+# GitHub Release per plugin tag.
+#
+# Credentials: the checkout uses persist-credentials: false and action v2
+# configures no git credentials for this script, so git auth comes from
+# GITHUB_TOKEN (set by the action, or by the recovery step) through
+# GIT_CONFIG_* env vars. Nothing is written to git config on disk.
 #
 # The catalog tag (e.g. v1.1.2) is used by the build-and-release job in
 # version-packages.yml to create the GitHub Release. The root package.json
@@ -18,8 +26,30 @@
 
 set -euo pipefail
 
-# Step 1: Create per-plugin tags via changeset tag and push them to remote.
-# `changeset tag` is idempotent — it skips tags that already exist locally.
+# Authenticate git push / ls-remote against github.com for this process only.
+# The empty first value resets any extraheader already in git config, so the
+# request never carries two Authorization headers.
+if [ -n "${GITHUB_TOKEN:-}" ]; then
+  _auth=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')
+  _n=${GIT_CONFIG_COUNT:-0}
+  export "GIT_CONFIG_KEY_${_n}=http.https://github.com/.extraheader"
+  export "GIT_CONFIG_VALUE_${_n}="
+  export "GIT_CONFIG_KEY_$((_n + 1))=http.https://github.com/.extraheader"
+  export "GIT_CONFIG_VALUE_$((_n + 1))=AUTHORIZATION: basic ${_auth}"
+  export GIT_CONFIG_COUNT=$((_n + 2))
+  unset _auth _n
+fi
+
+# `changeset git-tag` creates annotated tags, which need a committer identity.
+# changesets/action sets one before calling this script; the force_publish
+# recovery path does not.
+if ! git -c user.useConfigOnly=true var GIT_COMMITTER_IDENT >/dev/null 2>&1; then
+  git config user.name 'github-actions[bot]'
+  git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+fi
+
+# Step 1: Create per-plugin tags via changeset git-tag and push them to remote.
+# `changeset git-tag` is idempotent — it skips tags that already exist.
 # To push only tags created in this run (not the remote-fetched tags the
 # checkout already has locally), capture the local tag list before and after,
 # then push only the difference.
