@@ -516,6 +516,36 @@ class GradeMathTest(unittest.TestCase):
         self.assertFalse(m(self.GOLDEN, self.finding(line=None)))
         self.assertFalse(m(self.GOLDEN, self.finding(suggested_fix="add quotes")))  # no \bpath\b
 
+    def test_shipped_case_regexes_separate_hits_from_near_misses(self):
+        # Real diagnoses must hit; findings on the same line about something else must not.
+        def golden(case_id):
+            with open(os.path.join(ROOT, "cases", case_id + ".json"), encoding="utf-8") as handle:
+                return json.load(handle)["golden"][0]
+
+        def hit(g, title, fix=""):
+            return rg.finding_matches(g, {"display": "Important", "file": g["file"], "line": g["line"],
+                                          "title": title, "suggested_fix": fix})
+
+        g = golden("1914-changeset-non-workspace-package")
+        self.assertTrue(hit(g, "Changeset names yellow-plugins-root, which is not in the workspace"))
+        self.assertTrue(hit(g, "Version Packages fails: changeset lists an unknown package"))
+        self.assertFalse(hit(g, "Use a patch release for this package"))
+        g = golden("1863-label-event-unparsed-time")
+        self.assertTrue(hit(g, "Label events with an unparsable createdAt are dropped, so a removal is lost"))
+        self.assertTrue(hit(g, "Fail closed when a label-event timestamp cannot be parsed"))
+        self.assertTrue(hit(g, "The approval check fails open when a label event's createdAt does not parse"))
+        self.assertFalse(hit(g, "Label event timestamps are compared in local time"))
+        self.assertFalse(hit(g, "Parse the label JSON once instead of per event"))
+        g = golden("1914-changeset-non-workspace-package")
+        self.assertFalse(hit(g, "Run the changeset version in every workspace"))
+        g = golden("1895-recall-cache-path-key")
+        self.assertTrue(hit(g, "Cache key is only the store path, so a recreated store reuses stale recall"))
+        self.assertTrue(hit(g, "Keying by STORE_DIR alone serves a deleted store's memories to a new store"))
+        self.assertTrue(hit(g, "Path-only cache key returns the wrong store's memories"))
+        self.assertFalse(hit(g, "cksum output is not portable; use a stable hash for the key"))
+        self.assertFalse(hit(g, "Wrong exit code when the cache path is missing"))
+        self.assertFalse(hit(g, "Quote STORE_DIR when building the path"))
+
     def test_a_line_past_the_end_of_the_golden_file_still_matches(self):
         m = rg.finding_matches
         self.assertTrue(m(self.GOLDEN, self.finding(line=448), file_lines=279))

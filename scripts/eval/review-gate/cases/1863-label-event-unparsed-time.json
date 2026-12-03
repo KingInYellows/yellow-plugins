@@ -1,0 +1,23 @@
+{
+  "id": "1863-label-event-unparsed-time",
+  "repo": "KingInYellows/yellow-plugins",
+  "pr": 1863,
+  "base": "c8da6d425f118f544c386f2246e293b84e27de53",
+  "head": "c77365dd99b0f82358712a504a9a576b08d9058f",
+  "lane": "security",
+  "tier": "high",
+  "golden": [
+    {
+      "file": "plugins/yellow-review/skills/pr-review-workflow/scripts/check-merge-ready",
+      "line": 423,
+      "match": [
+        "createdAt|time|timestamp|date|pars",
+        "drop|skip|discard|ignor|remov|unlabel|fail(?:s|ed|ing)?.?(?:open|closed)|stale|reject|deny"
+      ]
+    }
+  ],
+  "source": "fix #1868 (6c90174), CLAUDE-360: label events whose createdAt does not parse were dropped, so a later removal could vanish and an earlier merge-approved label still approved",
+  "confirmed_by": "KingInYellow18",
+  "confirmed_at": "2026-12-03",
+  "notes": "select(.t != null) at :423 fails open. Review-gate run 44418041362 passed on the final PR head 532a1d3."
+}
