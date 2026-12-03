@@ -86,6 +86,13 @@ const COUNCIL_MD = 'plugins/yellow-council/commands/council/council.md';
  */
 const SCAN_FILES = [
   'plugins/yellow-council/commands/council/council.md',
+  'plugins/yellow-council/references/council/preflight.md',
+  'plugins/yellow-council/references/council/pack.md',
+  'plugins/yellow-council/references/council/fan-out.md',
+  'plugins/yellow-council/references/council/synthesis.md',
+  'plugins/yellow-council/references/council/report.md',
+  'plugins/yellow-council/references/council/save.md',
+  'plugins/yellow-council/references/council/failure-modes.md',
   'plugins/yellow-council/commands/council/setup.md',
   'plugins/yellow-council/CLAUDE.md',
   'plugins/yellow-council/README.md',

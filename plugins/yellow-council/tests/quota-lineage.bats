@@ -17,7 +17,8 @@ setup() {
   load 'lib/extract-council-fences'
   REPO_ROOT="$(repo_root)"
   PLUGIN_DIR="${REPO_ROOT}/plugins/yellow-council"
-  COUNCIL_MD="${PLUGIN_DIR}/commands/council/council.md"
+  COUNCIL_MD="${BATS_TEST_TMPDIR}/council-combined.md"
+  council_md_combined "$REPO_ROOT" "$COUNCIL_MD"
   QUOTA_LIB="${BATS_TEST_TMPDIR}/quota-lib.sh"
   LINEAGE_LIB="${BATS_TEST_TMPDIR}/lineage-lib.sh"
   extract_marked_lib "$COUNCIL_MD" "$QUOTA_LIB" council-quota-lib
@@ -346,7 +347,7 @@ parse_in() {
            plugins/yellow-council/agents/review/opencode-reviewer.md \
            plugins/yellow-codex/agents/review/codex-reviewer.md; do
     # Each copy is two lines: a grep -oiE program and its normalizing sed.
-    run grep -ohE "grep -oiE '[^']*' \| head -n 1 \| LC_ALL=C sed -E '[^']*'" "${REPO_ROOT}/$f"
+    run grep -ohE "grep -oiE '[^']*' \| head -n 1 \| LC_ALL=C sed -E '[^']*'" "$(council_file "$REPO_ROOT" "$f")"
     [ "$status" -eq 0 ] || { echo "$f: no ETA extraction lines"; return 1; }
     per=$(printf '%s\n' "$output" | sort -u | wc -l | tr -d ' ')
     [ "$per" -eq 2 ] || { echo "$f: $per distinct ETA programs, want 2"; return 1; }
@@ -358,7 +359,7 @@ parse_in() {
 @test "the OpenRouter credential matcher is identical in council.md and setup.md" {
   local f all=""
   for f in plugins/yellow-council/commands/council/council.md plugins/yellow-council/commands/council/setup.md; do
-    run grep -ohE "grep -qE '\^\[\^A-Za-z0-9\]\*OpenRouter[^']*'" "${REPO_ROOT}/$f"
+    run grep -ohE "grep -qE '\^\[\^A-Za-z0-9\]\*OpenRouter[^']*'" "$(council_file "$REPO_ROOT" "$f")"
     [ "$status" -eq 0 ] || { echo "$f: no credential matcher"; return 1; }
     all="${all}${output}"$'\n'
   done
@@ -801,7 +802,7 @@ make_oc_stub() {
              plugins/yellow-council/agents/review/gemini-reviewer.md \
              plugins/yellow-council/agents/review/opencode-reviewer.md \
              plugins/yellow-codex/agents/review/codex-reviewer.md; do
-    f="${REPO_ROOT}/${rel}"
+    f="$(council_file "$REPO_ROOT" "$rel")"
     # No case arm may end at UNAVAILABLE: the fallback would normalize the
     # verdict to UNKNOWN.
     run grep -n 'UNAVAILABLE)' "$f"
@@ -820,7 +821,7 @@ make_oc_stub() {
              plugins/yellow-council/commands/council/council.md \
              plugins/yellow-council/commands/council/setup.md \
              plugins/yellow-council/skills/council-patterns/SKILL.md; do
-    run grep -ohE 'OC_MODEL="openrouter/[^"]+"' "${REPO_ROOT}/${rel}"
+    run grep -ohE 'OC_MODEL="openrouter/[^"]+"' "$(council_file "$REPO_ROOT" "$rel")"
     [ "$status" -eq 0 ] || { echo "$rel: no default-slug assignment"; return 1; }
     while IFS= read -r lit; do
       seen="${seen}${lit}"$'\n'

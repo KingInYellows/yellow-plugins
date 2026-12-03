@@ -20,7 +20,8 @@ setup() {
   load 'lib/extract-council-fences'
   REPO_ROOT="$(repo_root)"
   PLUGIN_ROOT="${REPO_ROOT}/plugins/yellow-council"
-  COUNCIL_MD="${PLUGIN_ROOT}/commands/council/council.md"
+  COUNCIL_MD="${BATS_TEST_TMPDIR}/council-combined.md"
+  council_md_combined "$REPO_ROOT" "$COUNCIL_MD"
   LIB="${PLUGIN_ROOT}/lib/council-synthesis.sh"
 
   # One shim per distinct awk binary: plain `awk` is usually an alternative

@@ -86,6 +86,17 @@ const COUNCIL_MD = path.join(
   ROOT,
   'plugins/yellow-council/commands/council/council.md'
 );
+// /council is a spine plus step references; the definition sites live in the
+// references. Rule D reads them in this order, as one text.
+const COUNCIL_REFERENCES = [
+  'preflight.md',
+  'pack.md',
+  'fan-out.md',
+  'synthesis.md',
+  'report.md',
+  'save.md',
+  'failure-modes.md',
+].map((f) => path.join(ROOT, 'plugins/yellow-council/references/council', f));
 const REDACTION_LIB = path.join(
   ROOT,
   'plugins/yellow-council/tests/lib/extract-redaction-awk.bash'
@@ -106,6 +117,13 @@ const colors = { reset: '\x1b[0m', red: '\x1b[31m', green: '\x1b[32m' };
  */
 const SCAN_FILES = [
   'plugins/yellow-council/commands/council/council.md',
+  'plugins/yellow-council/references/council/preflight.md',
+  'plugins/yellow-council/references/council/pack.md',
+  'plugins/yellow-council/references/council/fan-out.md',
+  'plugins/yellow-council/references/council/synthesis.md',
+  'plugins/yellow-council/references/council/report.md',
+  'plugins/yellow-council/references/council/save.md',
+  'plugins/yellow-council/references/council/failure-modes.md',
   'plugins/yellow-council/commands/council/setup.md',
   'plugins/yellow-council/CLAUDE.md',
   'plugins/yellow-council/README.md',
@@ -523,13 +541,16 @@ function checkDefinitionSites(roster, errors) {
     errors.push(`${toPosix(path.relative(ROOT, COUNCIL_MD))} not found`);
     return;
   }
-  const councilBody = readOrReport(
-    toPosix(path.relative(ROOT, COUNCIL_MD)),
-    errors
-  );
-  if (councilBody === null) return;
-  const lines = councilBody.split(/\r?\n/);
-  const rel = toPosix(path.relative(ROOT, COUNCIL_MD));
+  const parts = [];
+  for (const file of [COUNCIL_MD, ...COUNCIL_REFERENCES]) {
+    if (file !== COUNCIL_MD && !fs.existsSync(file)) continue;
+    const body = readOrReport(toPosix(path.relative(ROOT, file)), errors);
+    if (body === null) return;
+    parts.push(body.replace(/\r?\n$/, ''));
+  }
+  // Line numbers count through the spine and its references in order.
+  const lines = parts.join('\n').split(/\r?\n/);
+  const rel = `${toPosix(path.relative(ROOT, COUNCIL_MD))} + references/council`;
 
   // D1 — the fixed-list loop. The character class excludes the state-driven
   // loops (`for reviewer in "${STATE_REVIEWERS[@]}"`), which are
@@ -933,7 +954,12 @@ function checkExceptions(roster, errors) {
  */
 function redactionExcluded(rel) {
   const segs = rel.split('/');
-  if (segs.includes('.git') || segs.includes('node_modules') || segs[0] === '.ruvector') return true;
+  if (
+    segs.includes('.git') ||
+    segs.includes('node_modules') ||
+    segs[0] === '.ruvector'
+  )
+    return true;
   // The detector and its fixtures carry the marker strings as literals. The
   // tool that finds carriers is not itself a carrier.
   return SELF_FILES.has(rel);
