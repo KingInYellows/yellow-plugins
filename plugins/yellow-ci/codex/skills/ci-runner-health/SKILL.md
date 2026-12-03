@@ -1,6 +1,6 @@
 ---
 name: ci-runner-health
-description: Use when the user asks whether a self-hosted runner is healthy, offline or short on disk, or wants infrastructure checked before diagnosing CI. Checks it over SSH, with deep diagnostics.
+description: Use when the user asks for self-hosted runner status, whether a runner is healthy, online or offline, or short on disk, or wants infrastructure checked before diagnosing CI. Checks it over SSH, with deep diagnostics.
 ---
 
 ## What It Does

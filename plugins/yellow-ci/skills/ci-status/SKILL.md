@@ -1,7 +1,7 @@
 ---
 name: ci-status
 # prettier-ignore
-description: "Use when the user asks for CI status, recent builds, what is running, or a run ID to diagnose. Lists recent GitHub Actions runs."
+description: "Use when the user asks for CI status, recent builds, what is running, or needs to find a run ID. Lists recent GitHub Actions runs."
 user-invocable: false
 ---
 

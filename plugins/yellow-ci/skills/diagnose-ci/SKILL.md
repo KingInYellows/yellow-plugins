@@ -1,7 +1,7 @@
 ---
 name: diagnose-ci
 # prettier-ignore
-description: "Reference for CI debugging workflows and the F01-F12 failure-pattern catalog on self-hosted runners. To diagnose a failed run, use the ci-diagnose skill instead."
+description: "Use when the user wants to learn CI debugging workflows or the F01-F12 failure-pattern catalog for self-hosted runners. Reference only: to diagnose a failed run, use the ci-diagnose skill."
 user-invocable: true
 ---
 

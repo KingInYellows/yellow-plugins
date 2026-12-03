@@ -1,6 +1,6 @@
 ---
 name: ci-conventions
-description: "Reference, not an action: CI validation rules, failure patterns F01-F12, error catalog and security patterns that yellow-ci commands and agents consult."
+description: Use when a yellow-ci command or agent needs CI validation rules, failure patterns F01-F12, the error catalog or security patterns. Reference, not an action.
 ---
 
 # CI Conventions for Yellow-CI Plugin

@@ -203,5 +203,5 @@ from 2026-12-03 (2.1.336 for `yellow-ci:diagnose`).
   The target is the `ci-diagnose` skill that `/ci:diagnose` wraps. The old
   description already scored 1.00 on every metric. The trigger-first rewrite of
   every yellow-ci description also scored 1.00 with no near miss firing,
-  lowering yellow-ci from 4,515 to 3,393 characters. Two runs, Claude Code
-  2.1.336: 4.68 USD API-equivalent, not a bill.
+  lowering yellow-ci from 4,515 to 3,551 characters. Three runs, Claude Code
+  2.1.336: 7.02 USD API-equivalent, not a bill.
