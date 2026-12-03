@@ -17,7 +17,9 @@ name: Version Packages
 # member of the KingInYellows organization with write access to this repo (an
 # outside collaborator is still subject to the approval policy, and the PAT
 # cannot exceed its owner's role), resource owner KingInYellows, this repo
-# only, Contents + Pull requests: read/write. See docs/security.md. When
+# only, Contents + Pull requests + Workflows: read/write (Workflows because
+# the branch is rebuilt from main, which can carry .github/workflows edits
+# such as Dependabot pin bumps). See docs/security.md. When
 # set, the Version PR is pushed and opened under that identity, so its
 # pull_request CI (including the required "CI Status Summary") runs without
 # maintainer approval. Without it the PR comes from github-actions[bot], which
@@ -93,7 +95,7 @@ jobs:
             if [ "$HAS_RELEASE_PR_TOKEN" = "true" ]; then
               echo "::error::RELEASE_PR_TOKEN cannot read this repository's pull requests."
               echo "::error::It may be expired, revoked, or not granted this repository."
-              echo "::error::Rotate it (Contents + Pull requests: read/write) or delete the secret."
+              echo "::error::Rotate it (Contents + Pull requests + Workflows: read/write) or delete the secret."
             else
               echo "::error::GITHUB_TOKEN cannot access the pull requests API."
               echo "::error::Enable 'Allow GitHub Actions to create and approve pull requests'"

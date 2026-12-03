@@ -53,7 +53,9 @@ trigger no CI at all; the runs do exist, they are just held.
 - Permanent: set the `RELEASE_PR_TOKEN` repository secret, a fine-grained PAT
   owned by a KingInYellows organization member with write access to this
   repository (resource owner KingInYellows, this repository only, Contents +
-  Pull requests read/write). `version-packages.yml` passes
+  Pull requests + Workflows read/write; Workflows because the release branch is
+  rebuilt from `main`, which can carry `.github/workflows/` edits).
+  `version-packages.yml` passes
   `secrets.RELEASE_PR_TOKEN || secrets.GITHUB_TOKEN` to `changesets/action`, so
   the PR is opened under the member's identity and its CI starts without
   approval. Unset, the workflow falls back to `GITHUB_TOKEN` and the approval
