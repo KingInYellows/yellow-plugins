@@ -25,6 +25,9 @@ and this project adheres to
   `stack-decomposition-format` skill owns that section's format, and
   `/flow:plan` can now replace an existing decomposition without a permission
   prompt.
+- **gt-workflow 2.2.2** has `gt-stack-plan` load yellow-core's
+  `stack-decomposition-format` skill on Claude Code instead of restating the
+  format.
 - **yellow-review 4.1.0** keeps aggregate reviewer yield when it prunes a closed
   PR's ledger, and adds `review-ledger.sh export-yield` to export the counts
   while keeping the ledger.
