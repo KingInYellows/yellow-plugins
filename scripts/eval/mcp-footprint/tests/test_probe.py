@@ -225,6 +225,53 @@ class RedirectTest(unittest.TestCase):
         self.assertEqual(hits, [("/mcp", "Bearer k")])
 
 
+class HttpPingTest(unittest.TestCase):
+    def test_http_ping_is_answered_on_a_separate_post(self):
+        import http.server
+        import json as _json
+        import threading
+
+        pong = threading.Event()
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_POST(self):
+                msg = _json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if "method" not in msg:  # the client's pong
+                    if msg.get("result") == {} and msg.get("id") == "p1":
+                        pong.set()
+                    self.send_response(202)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(b'data: {"jsonrpc":"2.0","id":"p1","method":"ping"}\n\n')
+                self.wfile.flush()
+                if pong.wait(5):
+                    body = {"jsonrpc": "2.0", "id": msg["id"], "result": {"instructions": "ok"}}
+                    self.wfile.write(b"data: " + _json.dumps(body).encode() + b"\n\n")
+                    self.wfile.flush()
+
+            def log_message(self, *args):
+                pass
+
+        from unittest import mock
+        self.enterContext(mock.patch.dict(os.environ, {"no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1"}))
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            session = probe.HttpSession("http://127.0.0.1:%d/mcp" % server.server_port, timeout=5)
+            self.assertEqual(session.request("initialize", {}), {"instructions": "ok"})
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
 class SlowChunkTest(unittest.TestCase):
     def test_slow_chunk_size_line_meets_the_deadline(self):
         import http.server

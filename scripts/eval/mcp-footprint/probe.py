@@ -105,7 +105,7 @@ def parse_response(body, content_type, want_id):
     return result
 
 
-def _read_sse(resp, want_id, deadline=None):
+def _read_sse(resp, want_id, deadline=None, on_request=None):
     """Read SSE events until the response for want_id arrives or the deadline passes.
 
     Reads with read1() so a server that dribbles bytes without a newline
@@ -122,7 +122,12 @@ def _read_sse(resp, want_id, deadline=None):
             text = "\n".join(data)
             data.clear()
             if text.strip():
-                return _match([json.loads(text)], want_id)
+                parsed = json.loads(text)
+                if on_request:
+                    for msg in parsed if isinstance(parsed, list) else [parsed]:
+                        if isinstance(msg, dict) and "method" in msg and "id" in msg:
+                            on_request(msg)
+                return _match([parsed], want_id)
         return None
 
     while True:
@@ -203,7 +208,7 @@ class HttpSession:
                     resp.read()
                     return None
                 if "text/event-stream" in ctype:
-                    return _read_sse(resp, want_id, time.monotonic() + self.timeout)
+                    return _read_sse(resp, want_id, time.monotonic() + self.timeout, self._answer)
                 return parse_response(resp.read().decode("utf-8"), ctype, want_id)
         except urllib.error.HTTPError as err:
             raise RuntimeError("HTTP %d from %s" % (err.code, self.url)) from None
@@ -215,6 +220,10 @@ class HttpSession:
             # A transport error (for example a header value with a newline)
             # can quote the credential, so only its type is reported.
             raise RuntimeError("%s talking to %s" % (type(err).__name__, self.url)) from None
+
+    def _answer(self, msg):
+        """Reply to a server request (a ping, say) on a separate POST while the stream stays open."""
+        self._post({"jsonrpc": "2.0", "id": msg["id"], "result": {}})
 
     def _bounded_post(self, payload, want_id=None):
         """Run _post on a daemon thread so no read inside urllib can outlast the deadline."""
