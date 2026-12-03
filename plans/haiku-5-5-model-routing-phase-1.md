@@ -846,11 +846,15 @@ Kept `inherit`, with the reason recorded:
 > the status note at the top. The lists are kept as the record of what was
 > planned.
 
-- **Phase 2, replay-gated:** first build the per-reviewer yield rollup from the
-  review ledger's `reviewers` array. The ledger is per clone and pruned when a
-  PR closes, so it needs an export or retention step; the owner is TBD (Open
-  Question 6). Then replay these swaps, grading deterministically against
-  golden findings:
+> CLAUDE-314 resolved Open Question 6. The yellow-review ledger owns the
+> closed-PR export and the maintainer refreshes the
+> [quality scorecard](../docs/research/quality-scorecard.md).
+
+- **Phase 2, replay-gated:** the per-reviewer yield rollup and the closed-PR
+  export are done (CLAUDE-314: the export in
+  `plugins/yellow-review/lib/review-ledger.sh`, the rollup in
+  `scripts/review-yield-rollup.js`). Replay these swaps, grading
+  deterministically against golden findings:
   - gemini-reviewer and opencode-reviewer effort to medium.
   - Sonnet→Haiku for scan-verifier (first make `/semgrep:fix` Step 9
     handle a refused or empty verifier answer), comment-analyzer,

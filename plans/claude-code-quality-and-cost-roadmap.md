@@ -159,13 +159,15 @@ Each initiative lists its check. "Gate" means the eval gate applies.
   plugin, skill, subagent and MCP server, plus `/context` and `/doctor` listing
   cost, for one normal week. Check: snapshot committed under `docs/research/`,
   with the caveat that `/usage` covers one machine only.
-- [ ] **R0.3 Quality scorecard and reviewer-yield rollup.** Define the quality
+- [x] **R0.3 Quality scorecard and reviewer-yield rollup.** Define the quality
   numbers the roadmap is judged on: review precision and recall on known
   incident PRs, skill trigger rate, rework after review. Build the
   per-reviewer yield rollup from the review ledger (open question 6 of the
   routing plan: who owns ledger export, since the ledger is pruned when a PR
-  closes). Check: one scorecard file, refreshed monthly; usage share and
-  metered dollars reported as separate pools.
+  closes). Done: `yellow-review` retains counts at explicit prune and can
+  export them before prune. The
+  [monthly scorecard](../docs/research/quality-scorecard.md) records the first
+  refresh and reserves separate rows for subscription share and metered spend.
 
 ### T1 — Eval corpus and gate
 

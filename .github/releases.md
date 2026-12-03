@@ -815,7 +815,9 @@ find them
 
 - **Type**: Fine-grained PAT owned by a KingInYellows organization member with
   write access to this repository
-- **Scope**: This repository only; Contents + Pull requests read/write
+- **Scope**: This repository only; Contents + Pull requests + Workflows
+  read/write (Workflows: the release branch is rebuilt from `main`, which can
+  carry `.github/workflows/` edits)
 - **Purpose**: Opens the Version PR so its CI runs without approval; when unset,
   `GITHUB_TOKEN` is used instead
 - **Rotation**: Expiry of 90 days or less; lifecycle in `docs/security.md`
