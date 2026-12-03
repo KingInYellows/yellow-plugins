@@ -358,7 +358,10 @@ ephemeral `GITHUB_TOKEN`.
   `GITHUB_TOKEN` cannot hold that permission.
 - **Exposure**: available only to the `version-or-publish` job, which runs on
   pushes to `main` and `workflow_dispatch` — never on pull requests — and is
-  passed to the pinned `changesets/action` step and the preflight probe.
+  passed to the pinned `changesets/action` step and the preflight probe. With
+  Workflows write, a leaked token can push a workflow that reads every
+  repository secret, so keep the expiry short and revoke it at once if it may
+  have leaked.
 - **Rotation**: set an expiry (90 days or less). Create the new PAT, install it
   with `gh secret set RELEASE_PR_TOKEN`, then revoke the superseded PAT in the
   owner's settings — replacing the secret does not invalidate the old token. An

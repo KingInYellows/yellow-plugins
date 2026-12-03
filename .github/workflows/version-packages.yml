@@ -95,7 +95,7 @@ jobs:
             if [ "$HAS_RELEASE_PR_TOKEN" = "true" ]; then
               echo "::error::RELEASE_PR_TOKEN cannot read this repository's pull requests."
               echo "::error::It may be expired, revoked, or not granted this repository."
-              echo "::error::Rotate it (Contents + Pull requests: read/write) or delete the secret."
+              echo "::error::Rotate it (Contents + Pull requests + Workflows: read/write) or delete the secret."
             else
               echo "::error::GITHUB_TOKEN cannot access the pull requests API."
               echo "::error::Enable 'Allow GitHub Actions to create and approve pull requests'"
