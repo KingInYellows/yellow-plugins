@@ -1,0 +1,23 @@
+{
+  "id": "1895-recall-cache-path-key",
+  "repo": "KingInYellows/yellow-plugins",
+  "pr": 1895,
+  "base": "4c66ba98d3b7ef403d9661af367f84d065946759",
+  "head": "ba7d3f0f99cf4b390013b77748d2e068060cb3c9",
+  "lane": "correctness",
+  "tier": "high",
+  "golden": [
+    {
+      "file": "plugins/yellow-ruvector/hooks/scripts/session-start.sh",
+      "line": 162,
+      "match": [
+        "key|cksum|path|STORE_DIR",
+        "stale|recreat|replac|old|reus|wrong|another|different|inode"
+      ]
+    }
+  ],
+  "source": "fix #1904 (13d3727), CLAUDE-379/380, issues #1897/#1898: the recall cache key is only the store path, so a store recreated at the same path got the old store's memories",
+  "confirmed_by": "KingInYellow18",
+  "confirmed_at": "2026-12-03",
+  "notes": "Review-gate run 44581369630 passed on the final PR head 423d75e."
+}

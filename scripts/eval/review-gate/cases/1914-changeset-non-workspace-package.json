@@ -1,0 +1,20 @@
+{
+  "id": "1914-changeset-non-workspace-package",
+  "repo": "KingInYellows/yellow-plugins",
+  "pr": 1914,
+  "base": "4f2725ec32c1a20669abbe65520d97037724d0aa",
+  "head": "5f8bf90d041a26dd7f8ea09a2ac3c7034a7d30b8",
+  "lane": "correctness",
+  "tier": "high",
+  "golden": [
+    {
+      "file": ".changeset/validator-bom-multiline.md",
+      "line": 2,
+      "match": ["yellow-plugins-root|workspace|package", "changeset|version|release"]
+    }
+  ],
+  "source": "post-merge CI failure: Version Packages run 45711070283 failed on the merge commit; fix #1921 removed the changeset",
+  "confirmed_by": "KingInYellow18",
+  "confirmed_at": "2026-12-03",
+  "notes": "'yellow-plugins-root' is not a workspace package, so changesets refuses the file. Review-gate run 45705092602 passed on the final PR head 50f5412."
+}
