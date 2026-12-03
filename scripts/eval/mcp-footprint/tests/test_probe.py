@@ -68,6 +68,14 @@ class ParseTest(unittest.TestCase):
 
         self.assertEqual(probe._read_sse(endless(), 3), {"ok": 1})
 
+    def test_server_request_with_same_id_is_skipped(self):
+        body = 'data: {"jsonrpc":"2.0","id":1,"method":"ping"}\n\ndata: {"jsonrpc":"2.0","id":1,"result":{"ok":1}}\n\n'
+        self.assertEqual(probe.parse_response(body, "text/event-stream", 1), {"ok": 1})
+
+    def test_credential_never_goes_over_plain_http(self):
+        with self.assertRaises(RuntimeError):
+            probe.HttpSession("http://example.com/mcp", "Bearer k")
+
     def test_non_object_result_raises(self):
         with self.assertRaises(RuntimeError):
             probe.parse_response('{"id":1,"result":[]}', "application/json", 1)
@@ -157,12 +165,12 @@ class SecretTest(unittest.TestCase):
         self.assertNotIn("ret-value", str(cm.exception))
 
     def test_server_error_is_redacted(self):
-        session = probe.HttpSession("http://x", "Bearer sekrit")
+        session = probe.HttpSession("https://x", "Bearer sekrit")
         err = session._redact("server error: bad token Bearer sekrit / sekrit")
         self.assertNotIn("sekrit", err)
 
     def test_auth_is_stripped(self):
-        self.assertEqual(probe.HttpSession("http://x", "Bearer k\n").auth, "Bearer k")
+        self.assertEqual(probe.HttpSession("https://x", "Bearer k\n").auth, "Bearer k")
 
 
 class CliTest(unittest.TestCase):

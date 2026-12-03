@@ -30,6 +30,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 PROTOCOL = "2025-03-26"
@@ -79,7 +80,8 @@ def _match(messages, want_id):
     """Return the result for want_id from decoded messages (batches unpacked), or None."""
     for parsed in messages:
         for msg in parsed if isinstance(parsed, list) else [parsed]:
-            if isinstance(msg, dict) and msg.get("id") == want_id:
+            # A server request (a ping, say) can reuse the id; only responses count.
+            if isinstance(msg, dict) and "method" not in msg and msg.get("id") == want_id:
                 if "error" in msg:
                     raise RuntimeError("server error: %s" % compact(msg["error"])[:300])
                 result = msg.get("result", {})
@@ -136,6 +138,9 @@ class HttpSession:
     def __init__(self, url, auth=None, timeout=30):
         self.url = url
         self.auth = auth.strip() if auth else None
+        host = urllib.parse.urlsplit(url).hostname or ""
+        if self.auth and not url.lower().startswith("https://") and host not in ("127.0.0.1", "localhost", "::1"):
+            raise RuntimeError("refusing to send a credential to non-HTTPS %s" % url)
         self.timeout = timeout
         self.session_id = None
         self.next_id = 0
@@ -230,7 +235,7 @@ class StdioSession:
             if line is None:
                 raise RuntimeError("stdio server exited before answering %s" % method)
             line = line.strip()
-            if not line.startswith("{"):
+            if not line.startswith(("{", "[")):
                 continue
             result = _match([json.loads(line)], self.next_id)
             if result is not None:
@@ -361,7 +366,7 @@ def main(argv=None):
 
     if args.cmd == "http":
         name = args.name or args.url
-        auth = os.environ.get(args.auth_env) if args.auth_env else None
+        auth = (os.environ.get(args.auth_env) or "").strip() if args.auth_env else None
         if args.auth_env and not auth:
             ap.error("--auth-env %s is not set" % args.auth_env)
         try:
@@ -376,7 +381,7 @@ def main(argv=None):
         for plugin, server, cfg in catalog_servers():
             if "url" not in cfg or (args.only and server not in args.only):
                 continue
-            auth = os.environ.get(auth_env_name(server)) or None
+            auth = (os.environ.get(auth_env_name(server)) or "").strip() or None
             try:
                 row = probe(HttpSession(cfg["url"], auth), server, cfg.get("enabled_tools"))
                 row["authenticated"] = bool(auth)
