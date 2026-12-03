@@ -270,6 +270,15 @@ setup() {
   [ -f "$ledger" ]
   run -2 "$RL" prune "$LEDGER_PR" --bogus
   run -2 "$RL" export-yield "$LEDGER_PR" --discard-yield
+  # --discard-yield never covers an archive I/O or symlink refusal
+  mkdir -p "$BATS_TEST_TMPDIR/elsewhere"
+  ln -s "$BATS_TEST_TMPDIR/elsewhere" "${LEDGER_DIR%/*}/findings-yield.tmp"
+  mv "${LEDGER_DIR%/*}/findings-yield" "$BATS_TEST_TMPDIR/real-yield"
+  mv "${LEDGER_DIR%/*}/findings-yield.tmp" "${LEDGER_DIR%/*}/findings-yield"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  [ -f "$ledger" ]
+  rm "${LEDGER_DIR%/*}/findings-yield"
+  mv "$BATS_TEST_TMPDIR/real-yield" "${LEDGER_DIR%/*}/findings-yield"
   MOCK_GH_PR_STATE=CLOSED run -0 "$RL" prune "$LEDGER_PR" --discard-yield
   [ "$output" = "pruned without yield: PR #$LEDGER_PR (CLOSED)" ]
   [ ! -e "$ledger" ]

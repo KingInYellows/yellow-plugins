@@ -79,9 +79,9 @@ Rework: 1/5 PRs (20.0%).
    valid archived closure of a PR in the month contributes, and the PR counts once in the
    coverage and rework denominators: the ledger restarts after each archived
    closure, so a reopened PR is never counted twice. A clean review recorded
-   by `/review:pr` contributes to PR coverage and rework denominators; a
-   ledger that only `/review:triage` touched, or a missing ledger,
-   contributes no sample.
+   by `/review:pr` or `/review:all` contributes to PR coverage and rework
+   denominators; a ledger that only `/review:triage` touched, or a missing
+   ledger, contributes no sample.
 3. Add the latest dated review-gate and skill-trigger results available for
    the month. Include counts and source dates. Record unavailable when the
    source has no usable sample. Retain older monthly sections.

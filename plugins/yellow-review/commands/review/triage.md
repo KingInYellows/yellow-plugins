@@ -57,7 +57,9 @@ means the PR is still open, exit 4 means the ledger lock is busy, and exit 6
 means PR metadata could not be verified. Report the result and stop. The
 library verifies closure and saves aggregate reviewer counts under the ledger
 lock before deleting the ledger. If archiving fails, the ledger is preserved
-for retry. When the failure says `could not archive` and `--discard-yield` was
+for retry, with one exception: with `--discard-yield`, a ledger whose records
+the yield export cannot read is deleted and its reviewer counts are lost; any
+other archive failure still preserves it. When the failure says `could not archive` and `--discard-yield` was
 not given, add one line: the ledger has records the yield export cannot read,
 and `/review:triage --prune <PR#> --discard-yield` deletes it without saving
 its reviewer counts. Never add the flag on your own.

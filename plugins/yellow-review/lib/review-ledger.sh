@@ -278,7 +278,10 @@ rl_writer_gate() {
   if [ -e "$dir/$pr.exported" ]; then
     case "$st" in
       OPEN)
-        rl_prune_files "$dir" "$pr"
+        rl_prune_files "$dir" "$pr" || {
+          rl_err "could not reset the archived PR #$pr ledger; refusing to write"
+          return 1
+        }
         rl_err "PR #$pr was reopened after export-yield; starting a fresh ledger"
         ;;
       '')
@@ -1859,8 +1862,10 @@ rl_observe_locked() {
   rl_refresh_sidecar "$RL_O_DIR" "$RL_O_PR" "$fold" || rl_err "sidecar refresh failed"
   # Review provenance for the yield export: a completed observe, even one
   # with no findings, is a captured review.
-  rl_atomic_write "$RL_O_DIR/$RL_O_PR.reviewed" "$RL_O_HEAD $(date -u +%s)"$'\n' ||
+  rl_atomic_write "$RL_O_DIR/$RL_O_PR.reviewed" "$RL_O_HEAD $(date -u +%s)"$'\n' || {
     rl_err "review marker write failed"
+    return 1
+  }
   jq -c --arg run "$RL_O_RUN" --argjson new "$new" --argjson merged "$merged" --argjson reopened "$reopened" \
     --argjson sup "$suppressed" --argjson def "$RL_O_DEFAULTED" --argjson unm "$RL_O_UNMAPPED" \
     --argjson rej "$RL_O_REJECTED" --argjson results "$results" '
@@ -2254,7 +2259,7 @@ rl_write_yield() {
     jq -ce --argjson pr "$pr" --arg state "$state" --arg at "$closed_at" --arg ledger "$ledger" '
       select(.skipped == 0 and (.finding_count > 0 or $ledger == "/dev/null"))
       | del(.skipped)
-      | {v: 2, pr: $pr, state: $state, closed_at: $at} + .') || return 1
+      | {v: 2, pr: $pr, state: $state, closed_at: $at} + .') || return 5
   mkdir -p -- "$archive" && chmod 700 -- "$archive" || return 1
   rl_atomic_write "$destination" "$snapshot"$'\n' || return 1
   rl_atomic_write "$d/$pr.exported" "$closed_at"$'\n' || return 1
@@ -2281,10 +2286,14 @@ rl_closed_ledger_locked() {
   closed_at=$(jq -er '.closedAt | select(type == "string")
     | select((try (fromdateiso8601 | todateiso8601) catch null) == .)' <<<"$meta") ||
     rl_die "$RL_EXIT_UNVERIFIABLE" "$action: could not read PR #$pr closure time"
-  if ! result=$(rl_write_yield "$d" "$pr" "$state" "$closed_at"); then
-    # An unreadable ledger (unknown record version, skipped records) can
-    # never archive; only an explicit --discard-yield deletes it anyway.
-    [ "$action" = prune ] && [ "$discard" = --discard-yield ] ||
+  local rc=0
+  result=$(rl_write_yield "$d" "$pr" "$state" "$closed_at") || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    # rc 5: the ledger's records cannot be folded into counts (unknown
+    # record version, skipped records), so it can never archive; only an
+    # explicit --discard-yield deletes it anyway. Any other failure (I/O,
+    # symlink refusal) always preserves the ledger for retry.
+    [ "$rc" -eq 5 ] && [ "$action" = prune ] && [ "$discard" = --discard-yield ] ||
       rl_die 1 "$action: could not archive PR #$pr yield; ledger preserved"
     result="yield discarded: PR #$pr"
   fi
