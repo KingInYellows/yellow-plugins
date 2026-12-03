@@ -72,6 +72,47 @@ class StdioTest(unittest.TestCase):
         self.assertEqual(row["instructions_bytes"], len("Use ü tools.".encode()))
 
 
+class RedirectTest(unittest.TestCase):
+    def test_redirect_is_refused_before_following(self):
+        import http.server
+        import threading
+
+        hits = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                hits.append((self.path, self.headers.get("Authorization")))
+                self.send_response(302)
+                self.send_header("Location", "/elsewhere")
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        from unittest import mock
+        self.enterContext(mock.patch.dict(os.environ, {"no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1"}))
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            session = probe.HttpSession("http://127.0.0.1:%d/mcp" % server.server_port, "Bearer k")
+            with self.assertRaises(RuntimeError):
+                session.request("initialize", {})
+        finally:
+            server.shutdown()
+        self.assertEqual(hits, [("/mcp", "Bearer k")])
+
+
+class CliTest(unittest.TestCase):
+    def test_markdown_after_subcommand(self):
+        import io
+        from contextlib import redirect_stdout
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(probe.main(["list"]), 0)
+        with self.assertRaises(SystemExit) as cm, redirect_stdout(io.StringIO()):
+            probe.main(["stdio", "--markdown"])
+        self.assertEqual(cm.exception.code, 2)
+
+
 class CatalogTest(unittest.TestCase):
     def test_every_catalog_server_resolves(self):
         rows = list(probe.catalog_servers())

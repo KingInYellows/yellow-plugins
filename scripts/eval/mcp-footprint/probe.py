@@ -87,6 +87,16 @@ def parse_response(body, content_type, want_id):
     raise RuntimeError("no response with id %r" % want_id)
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse redirects, so a credential header never reaches another URL."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise RuntimeError("HTTP %d redirect to %s refused" % (code, newurl))
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 class HttpSession:
     def __init__(self, url, auth=None, timeout=30):
         self.url = url
@@ -110,7 +120,7 @@ class HttpSession:
             self.url, data=compact(payload).encode("utf-8"), headers=headers, method="POST"
         )
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            with _OPENER.open(req, timeout=self.timeout) as resp:
                 sid = resp.headers.get("Mcp-Session-Id")
                 if sid:
                     self.session_id = sid
@@ -246,16 +256,17 @@ def emit(plugin, row, markdown):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--markdown", action="store_true", help="print table rows")
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--markdown", action="store_true", help="print table rows")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list")
-    h = sub.add_parser("http")
+    h = sub.add_parser("http", parents=[common])
     h.add_argument("url")
     h.add_argument("--name", default=None)
     h.add_argument("--auth-env", default=None, help="env var holding the Authorization value")
-    c = sub.add_parser("catalog")
+    c = sub.add_parser("catalog", parents=[common])
     c.add_argument("--only", nargs="*", default=None, help="server names to probe")
-    s = sub.add_parser("stdio")
+    s = sub.add_parser("stdio", parents=[common])
     s.add_argument("--name", default="stdio")
     s.add_argument("argv", nargs=argparse.REMAINDER)
     args = ap.parse_args(argv)
