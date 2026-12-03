@@ -100,7 +100,7 @@ _OPENER = urllib.request.build_opener(_NoRedirect)
 class HttpSession:
     def __init__(self, url, auth=None, timeout=30):
         self.url = url
-        self.auth = auth
+        self.auth = auth.strip() if auth else None
         self.timeout = timeout
         self.session_id = None
         self.next_id = 0
@@ -127,6 +127,12 @@ class HttpSession:
                 return resp.read().decode("utf-8"), resp.headers.get("Content-Type", "")
         except urllib.error.HTTPError as err:
             raise RuntimeError("HTTP %d from %s" % (err.code, self.url)) from None
+        except RuntimeError:
+            raise
+        except Exception as err:  # noqa: BLE001 - messages can echo header values
+            # A transport error (for example a header value with a newline)
+            # can quote the credential, so only its type is reported.
+            raise RuntimeError("%s talking to %s" % (type(err).__name__, self.url)) from None
 
     def request(self, method, params):
         self.next_id += 1

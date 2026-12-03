@@ -102,6 +102,18 @@ class RedirectTest(unittest.TestCase):
         self.assertEqual(hits, [("/mcp", "Bearer k")])
 
 
+class SecretTest(unittest.TestCase):
+    def test_transport_error_never_quotes_the_header(self):
+        session = probe.HttpSession("http://127.0.0.1:9/mcp", "Bearer sec\nret-value")
+        session.auth = "Bearer sec\nret-value"  # bypass strip(): an inner newline
+        with self.assertRaises(RuntimeError) as cm:
+            session.request("initialize", {})
+        self.assertNotIn("ret-value", str(cm.exception))
+
+    def test_auth_is_stripped(self):
+        self.assertEqual(probe.HttpSession("http://x", "Bearer k\n").auth, "Bearer k")
+
+
 class CliTest(unittest.TestCase):
     def test_markdown_after_subcommand(self):
         import io
