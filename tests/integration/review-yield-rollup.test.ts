@@ -82,7 +82,7 @@ it('sums every closure of a PR in the month and the reviewer yield', () => {
   expect(run('2026-11').stdout).toContain('Captured PRs: 1 (#12).');
 });
 
-it('keeps only the latest closure of a PR with a cumulative v1 archive', () => {
+it('keeps the latest cumulative v1 archive and adds later v2 closures', () => {
   const alpha = {
     reviewer: 'alpha',
     raised: 1,
@@ -90,20 +90,25 @@ it('keeps only the latest closure of a PR with a cumulative v1 archive', () => {
     dismissed: 0,
     unresolved: 1,
   };
-  // v1 ledgers survived a reopen, so the second archive repeats the first
+  const kept = { ...alpha, reviewer: 'beta', kept: 1, unresolved: 0 };
+  // v1 ledgers survived a reopen, so the second v1 archive repeats the first
   snapshot(12, '2026-10-08T10:00:00Z', [alpha], 1, false, 1);
   snapshot(
     12,
-    '2026-10-20T10:00:00Z',
+    '2026-10-12T10:00:00Z',
     [{ ...alpha, raised: 2, unresolved: 2 }],
     2,
     false,
     1
   );
+  // a later v2 closure is independent of the v1 ones
+  snapshot(12, '2026-10-20T10:00:00Z', [kept], 1, true, 2);
   const result = run('2026-10');
   expect(result.status).toBe(0);
-  expect(result.stdout).toContain('Unique findings across PRs: 2.');
+  expect(result.stdout).toContain('Unique findings across PRs: 3.');
+  expect(result.stdout).toContain('Rework: 1/1 PRs (100.0%).');
   expect(result.stdout).toContain('| `alpha` | 2 | 0 | 0 | 2 |');
+  expect(result.stdout).toContain('| `beta` | 1 | 1 | 0 | 0 |');
 });
 
 it('counts rework from the archive, not from the kept counts', () => {

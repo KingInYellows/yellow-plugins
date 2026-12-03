@@ -77,11 +77,10 @@ function monthlySnapshots(month) {
     throw error;
   }
   // A v2 archive is one closure: the ledger restarts after every archived
-  // closure (prune tombstones it; the writer gate resets it on reopen), so a
-  // PR that closed twice in the month sums its v2 archives. A v1 archive
-  // came from a ledger that export-yield kept across a reopen, so it holds
-  // every earlier closure too; a PR with any v1 archive in the month keeps
-  // only its latest archive, as before.
+  // closure (prune tombstones it; the writer gate resets it on reopen). A v1
+  // archive may also hold earlier closures, because export-yield used to keep
+  // the ledger across a reopen. So per PR, the latest v1 archive stands for
+  // every closure up to it, and each later v2 archive is added to it.
   const byPr = new Map();
   for (const entry of entries) {
     const match = ARCHIVE_NAME.exec(entry.name);
@@ -94,13 +93,11 @@ function monthlySnapshots(month) {
   const merged = new Map();
   for (const [pr, list] of byPr) {
     list.sort((a, b) => a.closed_at.localeCompare(b.closed_at));
-    if (list.some((snapshot) => snapshot.v === 1)) {
-      merged.set(pr, list[list.length - 1]);
-      continue;
-    }
+    const lastV1 = list.findLastIndex((snapshot) => snapshot.v === 1);
+    const kept = lastV1 === -1 ? list : list.slice(lastV1);
     merged.set(
       pr,
-      list.reduce((previous, snapshot) => ({
+      kept.reduce((previous, snapshot) => ({
         pr,
         finding_count: previous.finding_count + snapshot.finding_count,
         rework: previous.rework || snapshot.rework,
