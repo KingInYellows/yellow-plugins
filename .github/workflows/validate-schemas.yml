@@ -473,7 +473,7 @@ jobs:
 
       - name: Upload validation metrics
         if: env.CI_UPLOAD_ARTIFACTS == 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: metrics-validate-${{ matrix.target }}
           path: .ci-metrics/validate-${{ matrix.target }}.prom
@@ -481,7 +481,7 @@ jobs:
 
       - name: Upload validation logs
         if: env.CI_UPLOAD_ARTIFACTS == 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: logs-validate-${{ matrix.target }}
           path: .ci-logs/validate-${{ matrix.target }}.log
@@ -726,7 +726,7 @@ jobs:
 
       - name: Upload lint artifacts
         if: env.CI_UPLOAD_ARTIFACTS == 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: metrics-lint
           path: |
@@ -800,7 +800,7 @@ jobs:
 
       - name: Upload unit test artifacts
         if: env.CI_UPLOAD_ARTIFACTS == 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: metrics-unit-tests
           path: |
@@ -882,7 +882,7 @@ jobs:
 
       - name: Upload integration test artifacts
         if: env.CI_UPLOAD_ARTIFACTS == 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: metrics-integration-tests
           path: |
@@ -1011,7 +1011,7 @@ jobs:
 
       - name: Upload contract drift artifacts
         if: env.CI_UPLOAD_ARTIFACTS == 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: metrics-contract-drift
           path: |
@@ -1147,7 +1147,7 @@ jobs:
 
       - name: Upload security artifacts
         if: env.CI_UPLOAD_ARTIFACTS == 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: metrics-security-audit
           path: |
@@ -1245,7 +1245,7 @@ jobs:
 
       - name: Upload build artifacts
         if: env.CI_UPLOAD_ARTIFACTS == 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: metrics-build
           path: |
@@ -1815,7 +1815,7 @@ jobs:
 
       - name: Upload aggregated metrics
         if: env.CI_UPLOAD_ARTIFACTS == 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ci-metrics-aggregated
           path: aggregated-metrics/ci-metrics.prom
