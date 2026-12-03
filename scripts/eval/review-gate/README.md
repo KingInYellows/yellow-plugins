@@ -249,8 +249,9 @@ CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p --setting-sources "" --strict-m
   Since Claude Code 2.1.333, SDK sessions also end background commands, monitors
   and wakeups once the host is gone, which the same variable opts out of. With
   the ceiling off nothing bounds the wait, so a hand run should wrap the command
-  in `timeout` (for example `timeout 1h claude -p …`); `eval.py` kills each run
-  after `--timeout` seconds (default 3600).
+  in `timeout` (`gtimeout` from Homebrew coreutils on macOS), for example
+  `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 timeout 1h claude -p …`; `eval.py`
+  kills each run after `--timeout` seconds (default 3600).
 - `-p` shows no workflow approval prompt; the launch is allowed by the
   `Workflow(yellow-review:review-gate)` rule (code.claude.com/docs/en/workflows,
   "Approve the plan before it runs"). `dontAsk` denies anything else instead of
