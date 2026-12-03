@@ -1,6 +1,6 @@
 ---
 name: adversarial-document-reviewer
-description: "Selected by /docs:review for long or high-stakes documents (over 1,000 words, more than 5 requirements, major architectural decisions, auth, payments, migrations or compliance, or new abstractions). Challenges premises, surfaces unstated assumptions and stress-tests decisions."
+description: "Selected by /docs:review for long or high-stakes documents (over 1,000 words, more than 5 requirements, or auth, payments, migrations, compliance or secrets). Challenges premises, surfaces unstated assumptions and stress-tests decisions."
 model: sonnet
 effort: high
 background: true

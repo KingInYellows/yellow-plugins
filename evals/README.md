@@ -151,8 +151,8 @@ The table shows the current baseline for each set.
 | `yellow-docs:review`       |   0.88 |        1.00 |          0.83 |                    0.83 |
 
 No near miss fired its target in the listed results. The later runs used Sonnet
-5.5 and 3 runs per query, on Claude Code 2.1.332 until 2026-11-30 and 2.1.335
-from 2026-12-03.
+5.5 and 3 runs per query, on Claude Code 2.1.332 until 2026-11-30, 2.1.335 from
+2026-12-03 and 2.1.336 for the CLAUDE-413/416 refresh.
 
 - **2026-11-25.** The first CLAUDE-326 slice raised recall for `debugging` from
   0.13 to 1.00 and `/flow:plan` from 0.25 to 0.75. The two sets cost 7.45 USD
