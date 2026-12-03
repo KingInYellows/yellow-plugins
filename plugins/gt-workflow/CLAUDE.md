@@ -134,7 +134,8 @@ reaches them through cross-references from the eight skills above or the
   `gt-amend` so both invoke one shared implementation
 - `stack-decomposition-format` / `stack-plan-style` — cross-host copies of
   the two `output-styles/*.md` files (Codex has no `outputStyles` manifest
-  field), referenced by `gt-stack-plan`
+  field), referenced by `gt-stack-plan`. The decomposition contract itself
+  is canonical in yellow-core (see "Stack Decomposition Format" below)
 
 ## Submit Paths
 
@@ -359,11 +360,14 @@ Format contract:
   **Type**, **Description**, **Scope**, **Tasks**, **Depends on**; optional: **Linear**
 - `flow:work` writes a `## Stack Progress` section to track completion
 
-See `output-styles/stack-decomposition.md` for the full specification with
-examples for all topologies. The `stack-decomposition-format` skill is an
-identical Codex-reachable copy (Codex has no `outputStyles` manifest field);
-both stay in sync manually — there is no generator step deriving one from
-the other.
+The canonical contract is yellow-core's `stack-decomposition-format` skill,
+which yellow-core's `stack-decompose` also writes to; on Claude Code,
+`gt-stack-plan` loads it as `yellow-core:stack-decomposition-format`.
+`output-styles/stack-decomposition.md` and this plugin's own
+`stack-decomposition-format` skill (the Codex-reachable copy) carry the same
+body. Edit yellow-core's copy first and paste the body into both;
+`tests/integration/stack-decomposition-contract.test.ts` fails when any body
+drifts.
 
 ### Input Integrations
 

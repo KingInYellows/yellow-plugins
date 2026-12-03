@@ -210,10 +210,10 @@ Use AskUserQuestion to ask the user:
 
 Convert the visual stack plan from Phase 2 Step 2 into the structured
 `## Stack Decomposition` format defined by the `stack-decomposition-format`
-skill (on Claude Code, invoke the `Skill` tool with
-`skill: "stack-decomposition-format"` if the exact field contract is needed;
-on Codex, the skill is Codex-exposed — read and apply its contract directly,
-as there is no Skill tool to call).
+skill. On Claude Code, invoke the `Skill` tool with
+`skill: "yellow-core:stack-decomposition-format"` (the canonical copy) if the
+exact field contract is needed. On Codex there is no Skill tool: read and apply
+gt-workflow's own Codex-exposed copy of that skill, which has the same body.
 
 For each stack item, produce:
 
