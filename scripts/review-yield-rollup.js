@@ -76,15 +76,26 @@ function monthlySnapshots(month) {
     if (error.code === 'ENOENT') return [];
     throw error;
   }
+  // Each archive is one closure, and the ledger restarts after every
+  // archived closure (prune tombstones it; export-yield resets it on
+  // reopen), so a PR that closed twice in the month sums both.
   const byPr = new Map();
   for (const entry of entries) {
     const match = ARCHIVE_NAME.exec(entry.name);
     if (!match || `${match[2]}-${match[3]}` !== month) continue;
     const snapshot = readSnapshot(path, entry, match);
     const previous = byPr.get(snapshot.pr);
-    if (!previous || snapshot.closed_at > previous.closed_at) {
-      byPr.set(snapshot.pr, snapshot);
-    }
+    byPr.set(
+      snapshot.pr,
+      previous
+        ? {
+            pr: snapshot.pr,
+            finding_count: previous.finding_count + snapshot.finding_count,
+            rework: previous.rework || snapshot.rework,
+            reviewers: [...previous.reviewers, ...snapshot.reviewers],
+          }
+        : snapshot
+    );
   }
   return [...byPr.values()].sort((a, b) => a.pr - b.pr);
 }

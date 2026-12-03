@@ -216,6 +216,83 @@ setup() {
     "$archive/$LEDGER_PR-20261101T000102Z.json"
 }
 
+@test "CLAUDE-412: a triage-only ledger is not a captured clean review" {
+  local archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
+  "$RL" reconcile "$LEDGER_PR" --head "$BASE" --base "$BASE" >/dev/null
+  [ "$(cat "$LEDGER_DIR/$LEDGER_PR.pending")" = '0 0 0' ]
+  [ ! -e "$LEDGER_DIR/$LEDGER_PR.reviewed" ]
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  [[ "$output" == 'no review:'* ]]
+  [ ! -e "$archive" ]
+  # an empty ledger file without a review marker no longer blocks prune
+  : >"$LEDGER_DIR/$LEDGER_PR.jsonl"
+  rm -f "$LEDGER_DIR/$LEDGER_PR.pending"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" prune "$LEDGER_PR"
+  [ ! -e "$archive" ]
+  [ ! -e "$LEDGER_DIR/$LEDGER_PR.jsonl" ]
+  [ -f "$LEDGER_DIR/$LEDGER_PR.closed" ]
+}
+
+@test "CLAUDE-412: a PR reopened after export-yield starts a fresh ledger" {
+  local archive="${LEDGER_DIR%/*}/findings-yield"
+  observe "$BASE" "[$(finding a.sh 2)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  [ "$(cat "$LEDGER_DIR/$LEDGER_PR.exported")" = 2026-10-20T19:34:32Z ]
+  # a second closure with no review in between archives nothing new
+  MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z \
+    run -0 "$RL" export-yield "$LEDGER_PR"
+  [[ "$output" == 'already exported: PR #'*'earlier closure'* ]]
+  [ ! -e "$archive/$LEDGER_PR-20261101T000102Z.json" ]
+  # reopened and reviewed again: the first closure's finding is gone
+  observe "$BASE" "[$(finding a.sh 3 '{"reviewers":["next-reviewer"]}')]" >/dev/null
+  [ ! -e "$LEDGER_DIR/$LEDGER_PR.exported" ]
+  [ "$(fold | jq '.findings | length')" -eq 1 ]
+  MOCK_GH_PR_STATE=MERGED MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z \
+    run -0 "$RL" prune "$LEDGER_PR"
+  jq -e '.finding_count == 1 and .reviewers == [
+    {reviewer: "next-reviewer", raised: 1, kept: 0, dismissed: 0, unresolved: 1}]' \
+    "$archive/$LEDGER_PR-20261101T000102Z.json"
+}
+
+@test "CLAUDE-412: prune repairs a torn tail and --discard-yield clears an unreadable ledger" {
+  local archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
+  local ledger="$LEDGER_DIR/$LEDGER_PR.jsonl"
+  observe "$BASE" "[$(finding a.sh 2)]" >/dev/null
+  printf '{"v":1,"type":"trans' >>"$ledger"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  jq -e '.finding_count == 1' "$archive"
+  rm "$archive" "$LEDGER_DIR/$LEDGER_PR.exported"
+  printf '%s\n' '{"v":99}' >>"$ledger"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR"
+  [ -f "$ledger" ]
+  run -2 "$RL" prune "$LEDGER_PR" --bogus
+  run -2 "$RL" export-yield "$LEDGER_PR" --discard-yield
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" prune "$LEDGER_PR" --discard-yield
+  [ "$output" = "pruned without yield: PR #$LEDGER_PR (CLOSED)" ]
+  [ ! -e "$ledger" ]
+  [ ! -e "$archive" ]
+  [ -f "$LEDGER_DIR/$LEDGER_PR.closed" ]
+}
+
+@test "CLAUDE-412: yield maps unsafe reviewer ids to unknown and refuses unknown transition states" {
+  local archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
+  local id
+  observe "$BASE" "[$(finding a.sh 2 '{"reviewers":["ok-id"]}')]" >/dev/null
+  # observe already strips reviewer ids; the fold guards records written
+  # some other way (an older writer, a hand edit)
+  grep '"type":"observation"' "$LEDGER_DIR/$LEDGER_PR.jsonl" | tail -n 1 |
+    jq -c '.reviewers = ["bad id!", 42, "ok-id"]' >>"$LEDGER_DIR/$LEDGER_PR.jsonl"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  jq -e '[.reviewers[] | [.reviewer, .raised]] == [["ok-id", 1], ["unknown", 1]]' "$archive"
+  rm "$archive" "$LEDGER_DIR/$LEDGER_PR.exported"
+  id=$(ids)
+  jq -cn --arg id "$id" '{v: 1, type: "transition", finding_id: $id, state: "bogus",
+    reason: null, head_sha: null, at: "2026-10-20T00:00:00Z", actor: "triage"}' \
+    >>"$LEDGER_DIR/$LEDGER_PR.jsonl"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" export-yield "$LEDGER_PR"
+  [ ! -e "$archive" ]
+}
+
 @test "refresh-state records the live PR state and never creates a ledger" {
   MOCK_GH_FAIL=1 run -0 "$RL" refresh-state "$LEDGER_PR"
   [ "$output" = "none: PR #$LEDGER_PR has no ledger" ]

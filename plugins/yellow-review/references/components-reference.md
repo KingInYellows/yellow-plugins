@@ -80,7 +80,9 @@ flags, exit codes, trust-boundary rules and library behavior.
   never prunes, even for a PR that closed mid-run (used by `/review:sweep`);
   attended triage of a closed PR asks before pruning. `rl prune` — via
   `--prune <PR#>` (used by `/review:sweep-all`) or that confirmed prompt — is
-  the only ledger deletion path
+  the only ledger deletion path. A ledger whose yield cannot be archived
+  (unknown record version, unreadable records) is kept; only a user-typed
+  `--prune <PR#> --discard-yield` deletes it without its reviewer counts
 - `/review:merge-ready` — Read-only merge gate for one PR via
   `check-merge-ready`: unresolved threads (outdated included),
   `CHANGES_REQUESTED` reviewers, a missing required review, CI rollup, draft,

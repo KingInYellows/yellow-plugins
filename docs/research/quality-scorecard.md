@@ -75,10 +75,13 @@ Rework: 1/5 PRs (20.0%).
    saves the aggregate under the ledger lock before removing the ledger.
 2. Run `node scripts/review-yield-rollup.js --month YYYY-MM` and copy the
    table and its coverage into that month's section. Archives live in
-   `yellow-review/findings-yield/` under the Git common directory. Each PR's
-   latest captured closure in the month contributes once. An observed clean
-   review contributes to PR coverage and rework denominators. A missing
-   ledger contributes no sample.
+   `yellow-review/findings-yield/` under the Git common directory. Every
+   closure of a PR in the month contributes, and the PR counts once in the
+   coverage and rework denominators: the ledger restarts after each archived
+   closure, so a reopened PR is never counted twice. A clean review recorded
+   by `/review:pr` contributes to PR coverage and rework denominators; a
+   ledger that only `/review:triage` touched, or a missing ledger,
+   contributes no sample.
 3. Add the latest dated review-gate and skill-trigger results available for
    the month. Include counts and source dates. Record unavailable when the
    source has no usable sample. Retain older monthly sections.
