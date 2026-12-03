@@ -180,8 +180,9 @@ from 2026-12-03.
   the same CLI scored recall 0.80 (p17 and p19 fired 0/3). The candidate scored
   1.00 on every metric and `compare-debugging.js` accepted it. `/review:pr` now
   says to pass `--report-only` when the user wants the branch left as it is,
-  which lifted the held-out p06 from 0/3 to 3/3 (recall 1.00). `/flow:plan` now
-  covers "plan out" and phase-and-task breakdowns and says to run instead of
-  planning in chat, which lifted p03 and p08 from 0/3 to 3/3 (recall 1.00). No
-  near miss fired in any set. The five full runs and six screening runs of the
-  failing queries cost 25.31 USD API-equivalent, not a bill.
+  which lifted the held-out p06 from 0/3 to 2/3 (3/3 when screened alone; recall
+  1.00). `/flow:plan` now covers "plan out" and phase-and-task breakdowns and
+  says to run instead of planning in chat, which lifted p03 and p08 from 0/3 to
+  3/3 (recall 1.00). No near miss fired in any set. The five full runs and six
+  screening runs of the failing queries cost 25.31 USD API-equivalent, not a
+  bill.
