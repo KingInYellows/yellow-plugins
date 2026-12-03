@@ -851,8 +851,10 @@ Kept `inherit`, with the reason recorded:
 > [quality scorecard](../docs/research/quality-scorecard.md).
 
 - **Phase 2, replay-gated:** the per-reviewer yield rollup and the closed-PR
-  export are done (CLAUDE-314, `scripts/review-yield-rollup.js`). Replay these
-  swaps, grading deterministically against golden findings:
+  export are done (CLAUDE-314: the export in
+  `plugins/yellow-review/lib/review-ledger.sh`, the rollup in
+  `scripts/review-yield-rollup.js`). Replay these swaps, grading
+  deterministically against golden findings:
   - gemini-reviewer and opencode-reviewer effort to medium.
   - Sonnet→Haiku for scan-verifier (first make `/semgrep:fix` Step 9
     handle a refused or empty verifier answer), comment-analyzer,

@@ -257,13 +257,13 @@ Watch for two weeks after a release:
 
 ## Phase 2 and 3 entry gates
 
-**Phase 2** swaps ship only after a replay shows they hold. First build a
-per-reviewer yield rollup from the review ledger's `reviewers` array, then grade
-each swap deterministically against golden findings, not with an Opus judge. The
-ledger is per clone and pruned when a PR closes, so the rollup needs an export
-or retention step first. Until that rollup exists, `scripts/eval/model-swap/`
-grades swaps against planted defects in replayed PRs and against a lizard golden
-set for scanners. Candidates:
+**Phase 2** swaps ship only after a replay shows they hold. Grade each swap
+deterministically against golden findings, not with an Opus judge.
+`scripts/eval/model-swap/` grades swaps against planted defects in replayed PRs
+and against a lizard golden set for scanners. The per-reviewer yield rollup
+(`scripts/review-yield-rollup.js`, fed by the closed-PR export in yellow-review's
+`review-ledger.sh`, CLAUDE-314) adds field data; the
+[quality scorecard](quality-scorecard.md) reports it monthly. Candidates:
 
 - **Sonnet → Haiku:**
   - git-history-analyzer, if fencing holds (failed on 2026-10-28).
