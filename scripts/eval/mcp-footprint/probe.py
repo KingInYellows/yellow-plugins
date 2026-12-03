@@ -23,9 +23,12 @@ import argparse
 import glob
 import json
 import os
+import queue
 import re
 import subprocess
 import sys
+import threading
+import time
 import urllib.error
 import urllib.request
 
@@ -53,7 +56,7 @@ def measure(name, init_result, tools, enabled=None):
         "server_version": info.get("version"),
         "instructions_bytes": len(instructions.encode("utf-8")),
         "input_schema_bytes": sum(nbytes(t.get("inputSchema", {})) for t in tools),
-        "descriptor_bytes": nbytes(tools) if tools else 0,
+        "descriptor_bytes": nbytes(tools),
         "tools": len(tools),
         "tool_names": [t.get("name") for t in tools],
         "instructions_prefix": instructions[:PREFIX_CHARS],
@@ -72,18 +75,50 @@ def _sse_messages(text):
         yield "\n".join(data)
 
 
+def _match(messages, want_id):
+    """Return the result for want_id from decoded messages (batches unpacked), or None."""
+    for parsed in messages:
+        for msg in parsed if isinstance(parsed, list) else [parsed]:
+            if isinstance(msg, dict) and msg.get("id") == want_id:
+                if "error" in msg:
+                    raise RuntimeError("server error: %s" % compact(msg["error"])[:300])
+                result = msg.get("result", {})
+                if not isinstance(result, dict):
+                    raise RuntimeError("result for id %r is not an object" % want_id)
+                return result
+    return None
+
+
 def parse_response(body, content_type, want_id):
     """Return the JSON-RPC message with id want_id from a JSON or SSE body."""
     if "text/event-stream" in (content_type or ""):
-        candidates = [json.loads(m) for m in _sse_messages(body) if m.strip()]
+        messages = [json.loads(m) for m in _sse_messages(body) if m.strip()]
     else:
-        parsed = json.loads(body)
-        candidates = parsed if isinstance(parsed, list) else [parsed]
-    for msg in candidates:
-        if isinstance(msg, dict) and msg.get("id") == want_id:
-            if "error" in msg:
-                raise RuntimeError("server error: %s" % compact(msg["error"])[:300])
-            return msg.get("result", {})
+        messages = [json.loads(body)]
+    result = _match(messages, want_id)
+    if result is None:
+        raise RuntimeError("no response with id %r" % want_id)
+    return result
+
+
+def _read_sse(resp, want_id):
+    """Read SSE events until the response for want_id arrives; keepalive streams stay open."""
+    data = []
+    for raw in resp:
+        line = raw.decode("utf-8").rstrip("\r\n")
+        if line.startswith("data:"):
+            data.append(line[5:].lstrip())
+        elif not line and data:
+            text = "\n".join(data)
+            data = []
+            if text.strip():
+                result = _match([json.loads(text)], want_id)
+                if result is not None:
+                    return result
+    if data:
+        result = _match([json.loads("\n".join(data))], want_id)
+        if result is not None:
+            return result
     raise RuntimeError("no response with id %r" % want_id)
 
 
@@ -105,7 +140,17 @@ class HttpSession:
         self.session_id = None
         self.next_id = 0
 
-    def _post(self, payload):
+    def _redact(self, text):
+        """Mask the credential in server-supplied text before it can be printed."""
+        if self.auth:
+            value = auth_header(self.auth)[1]
+            # The whole value first, then the token after an auth scheme ("Bearer x").
+            for secret in sorted({self.auth, value, value.split()[-1]}, key=len, reverse=True):
+                if len(secret) >= 4:
+                    text = text.replace(secret, "[redacted]")
+        return text
+
+    def _post(self, payload, want_id=None):
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
@@ -124,11 +169,19 @@ class HttpSession:
                 sid = resp.headers.get("Mcp-Session-Id")
                 if sid:
                     self.session_id = sid
-                return resp.read().decode("utf-8"), resp.headers.get("Content-Type", "")
+                ctype = resp.headers.get("Content-Type", "")
+                if want_id is None:
+                    resp.read()
+                    return None
+                if "text/event-stream" in ctype:
+                    return _read_sse(resp, want_id)
+                return parse_response(resp.read().decode("utf-8"), ctype, want_id)
         except urllib.error.HTTPError as err:
             raise RuntimeError("HTTP %d from %s" % (err.code, self.url)) from None
-        except RuntimeError:
-            raise
+        except RuntimeError as err:
+            raise RuntimeError(self._redact(str(err))) from None
+        except ValueError:
+            raise RuntimeError("malformed JSON from %s" % self.url) from None
         except Exception as err:  # noqa: BLE001 - messages can echo header values
             # A transport error (for example a header value with a newline)
             # can quote the credential, so only its type is reported.
@@ -136,10 +189,10 @@ class HttpSession:
 
     def request(self, method, params):
         self.next_id += 1
-        body, ctype = self._post(
-            {"jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params}
+        return self._post(
+            {"jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params},
+            want_id=self.next_id,
         )
-        return parse_response(body, ctype, self.next_id)
 
     def notify(self, method):
         self._post({"jsonrpc": "2.0", "method": method})
@@ -151,7 +204,15 @@ class StdioSession:
             argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
         )
+        self.timeout = timeout
         self.next_id = 0
+        self.lines = queue.Queue()
+        threading.Thread(target=self._pump, daemon=True).start()
+
+    def _pump(self):
+        for line in self.proc.stdout:
+            self.lines.put(line)
+        self.lines.put(None)
 
     def _send(self, payload):
         self.proc.stdin.write(compact(payload) + "\n")
@@ -160,16 +221,20 @@ class StdioSession:
     def request(self, method, params):
         self.next_id += 1
         self._send({"jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params})
-        for line in self.proc.stdout:
+        deadline = time.monotonic() + self.timeout
+        while True:
+            try:
+                line = self.lines.get(timeout=max(0, deadline - time.monotonic()))
+            except queue.Empty:
+                raise RuntimeError("stdio server did not answer %s within %ss" % (method, self.timeout)) from None
+            if line is None:
+                raise RuntimeError("stdio server exited before answering %s" % method)
             line = line.strip()
             if not line.startswith("{"):
                 continue
-            msg = json.loads(line)
-            if msg.get("id") == self.next_id:
-                if "error" in msg:
-                    raise RuntimeError("server error: %s" % compact(msg["error"])[:300])
-                return msg.get("result", {})
-        raise RuntimeError("stdio server exited before answering %s" % method)
+            result = _match([json.loads(line)], self.next_id)
+            if result is not None:
+                return result
 
     def notify(self, method):
         self._send({"jsonrpc": "2.0", "method": method})
@@ -177,6 +242,11 @@ class StdioSession:
     def close(self):
         self.proc.kill()
         self.proc.wait()
+        for pipe in (self.proc.stdin, self.proc.stdout):
+            try:
+                pipe.close()
+            except (OSError, ValueError):
+                pass
 
 
 def probe(session, name, enabled=None):
@@ -189,13 +259,19 @@ def probe(session, name, enabled=None):
         },
     )
     session.notify("notifications/initialized")
-    tools, cursor = [], None
+    tools, cursor, seen = [], None, set()
     while True:
         result = session.request("tools/list", {"cursor": cursor} if cursor else {})
-        tools.extend(result.get("tools", []))
+        page = result.get("tools", [])
+        if not isinstance(page, list) or not all(isinstance(t, dict) for t in page):
+            raise RuntimeError("tools/list returned a malformed tools array")
+        tools.extend(page)
         cursor = result.get("nextCursor")
         if not cursor:
             break
+        if cursor in seen:
+            raise RuntimeError("tools/list repeated cursor %r" % cursor)
+        seen.add(cursor)
     return measure(name, init, tools, enabled)
 
 
@@ -286,6 +362,8 @@ def main(argv=None):
     if args.cmd == "http":
         name = args.name or args.url
         auth = os.environ.get(args.auth_env) if args.auth_env else None
+        if args.auth_env and not auth:
+            ap.error("--auth-env %s is not set" % args.auth_env)
         try:
             emit("-", probe(HttpSession(args.url, auth), name), args.markdown)
         except (RuntimeError, OSError, ValueError) as err:
@@ -303,7 +381,8 @@ def main(argv=None):
                 row = probe(HttpSession(cfg["url"], auth), server, cfg.get("enabled_tools"))
                 row["authenticated"] = bool(auth)
             except (RuntimeError, OSError, ValueError) as err:
-                row = {"server": server, "error": "%s (set %s)" % (err, auth_env_name(server))}
+                hint = "" if auth else " (set %s)" % auth_env_name(server)
+                row = {"server": server, "error": "%s%s" % (err, hint)}
                 status = 1
             emit(plugin, row, args.markdown)
         return status
@@ -311,11 +390,16 @@ def main(argv=None):
     argv_ = args.argv[1:] if args.argv[:1] == ["--"] else args.argv
     if not argv_:
         ap.error("stdio needs a command")
-    session = StdioSession(argv_)
+    session = None
     try:
+        session = StdioSession(argv_)
         emit("-", probe(session, args.name), args.markdown)
+    except (RuntimeError, OSError, ValueError) as err:
+        emit("-", {"server": args.name, "error": str(err)}, args.markdown)
+        return 1
     finally:
-        session.close()
+        if session:
+            session.close()
     return 0
 
 

@@ -39,7 +39,7 @@ class MeasureTest(unittest.TestCase):
 
     def test_missing_instructions_count_as_zero(self):
         row = probe.measure("s", {}, [])
-        self.assertEqual((row["instructions_bytes"], row["descriptor_bytes"]), (0, 0))
+        self.assertEqual((row["instructions_bytes"], row["descriptor_bytes"]), (0, 2))
 
     def test_enabled_tools_filter(self):
         tools = [{"name": "keep"}, {"name": "drop"}]
@@ -54,6 +54,23 @@ class ParseTest(unittest.TestCase):
     def test_sse_picks_matching_id(self):
         body = 'event: message\ndata: {"jsonrpc":"2.0","method":"x"}\n\ndata: {"jsonrpc":"2.0","id":2,"result":{"ok":1}}\n\n'
         self.assertEqual(probe.parse_response(body, "text/event-stream", 2), {"ok": 1})
+
+    def test_sse_batch_is_unpacked(self):
+        body = 'data: [{"jsonrpc":"2.0","id":1,"result":{}},{"jsonrpc":"2.0","id":2,"result":{"ok":1}}]\n\n'
+        self.assertEqual(probe.parse_response(body, "text/event-stream", 2), {"ok": 1})
+
+    def test_sse_stream_stops_at_the_answer(self):
+        lines = [b'data: {"jsonrpc":"2.0","id":3,"result":{"ok":1}}\n', b"\n"]
+
+        def endless():
+            yield from lines
+            raise AssertionError("read past the answer")
+
+        self.assertEqual(probe._read_sse(endless(), 3), {"ok": 1})
+
+    def test_non_object_result_raises(self):
+        with self.assertRaises(RuntimeError):
+            probe.parse_response('{"id":1,"result":[]}', "application/json", 1)
 
     def test_json_error_raises(self):
         with self.assertRaises(RuntimeError):
@@ -70,6 +87,34 @@ class StdioTest(unittest.TestCase):
         self.assertEqual(row["tool_names"], ["a", "b", "ü"])
         self.assertEqual(row["server_version"], "9")
         self.assertEqual(row["instructions_bytes"], len("Use ü tools.".encode()))
+
+
+class StdioFailureTest(unittest.TestCase):
+    def test_silent_server_times_out(self):
+        session = probe.StdioSession([sys.executable, "-c", "import time; time.sleep(30)"], timeout=0.5)
+        try:
+            with self.assertRaises(RuntimeError):
+                session.request("initialize", {})
+        finally:
+            session.close()
+
+    def test_repeated_cursor_raises(self):
+        loop = FAKE_SERVER.replace('"c1": (["ü"], None)', '"c1": (["ü"], "c1")')
+        session = probe.StdioSession([sys.executable, "-c", loop])
+        try:
+            with self.assertRaises(RuntimeError):
+                probe.probe(session, "loop")
+        finally:
+            session.close()
+
+    def test_missing_command_prints_an_error_row(self):
+        import contextlib
+        import io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            status = probe.main(["stdio", "--", "/nonexistent/mcp-server"])
+        self.assertEqual(status, 1)
+        self.assertIn('"error"', out.getvalue())
 
 
 class RedirectTest(unittest.TestCase):
@@ -99,6 +144,7 @@ class RedirectTest(unittest.TestCase):
                 session.request("initialize", {})
         finally:
             server.shutdown()
+            server.server_close()
         self.assertEqual(hits, [("/mcp", "Bearer k")])
 
 
@@ -109,6 +155,11 @@ class SecretTest(unittest.TestCase):
         with self.assertRaises(RuntimeError) as cm:
             session.request("initialize", {})
         self.assertNotIn("ret-value", str(cm.exception))
+
+    def test_server_error_is_redacted(self):
+        session = probe.HttpSession("http://x", "Bearer sekrit")
+        err = session._redact("server error: bad token Bearer sekrit / sekrit")
+        self.assertNotIn("sekrit", err)
 
     def test_auth_is_stripped(self):
         self.assertEqual(probe.HttpSession("http://x", "Bearer k\n").auth, "Bearer k")
@@ -152,7 +203,7 @@ def mock_stdio(seen):
 class CatalogTest(unittest.TestCase):
     def test_every_catalog_server_resolves(self):
         rows = list(probe.catalog_servers())
-        self.assertTrue(rows)
+        self.assertEqual(len(rows), 13)
         for plugin, server, cfg in rows:
             self.assertTrue("url" in cfg or "command" in cfg, (plugin, server))
 
