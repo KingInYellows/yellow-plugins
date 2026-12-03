@@ -1,5 +1,5 @@
 ---
-'yellow-review': patch
+'yellow-review': minor
 'yellow-core': patch
 ---
 
