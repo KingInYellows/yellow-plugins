@@ -51,7 +51,11 @@
       "trigger": false,
       "split": "train"
     },
-    { "q": "Write unit tests for the parseDate helper.", "trigger": false, "split": "train" },
+    {
+      "q": "Write unit tests for the parseDate helper.",
+      "trigger": false,
+      "split": "train"
+    },
     {
       "q": "Refactor the billing module so each function does one thing.",
       "trigger": false,
@@ -96,6 +100,16 @@
       "q": "Fix the link in the changelog by replacing `/getting-strated` with `/getting-started`.",
       "trigger": false,
       "split": "heldout"
+    },
+    {
+      "q": "Fix the three review comments on PR 42.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Implement step 2 of plans/export.md.",
+      "trigger": false,
+      "split": "train"
     }
   ]
 }

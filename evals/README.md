@@ -148,7 +148,7 @@ The table shows the current baseline for each set.
 | `yellow-core:flow-plan`    |   1.00 |        1.00 |          1.00 |                    1.00 |
 | `yellow-review:resolve-pr` |   1.00 |        1.00 |          1.00 |                    1.00 |
 | `yellow-review:review-pr`  |   1.00 |        1.00 |          1.00 |                    0.96 |
-| `yellow-docs:review`       |   1.00 |        1.00 |          1.00 |                    0.88 |
+| `yellow-docs:review`       |   0.88 |        1.00 |          0.83 |                    0.83 |
 
 No near miss fired its target in the listed results. The later runs used Sonnet
 5.5 and 3 runs per query, on Claude Code 2.1.332 until 2026-11-30 and 2.1.335
@@ -189,10 +189,21 @@ from 2026-12-03.
   25.31 USD API-equivalent, not a bill.
 - **2026-12-03.** CLAUDE-326 slice 3 added the `yellow-docs:review` set (8
   planning-document reviews, 8 near misses naming `/review:pr`, `/docs:refresh`,
-  `/docs:generate`, `/docs:audit`, `/flow:plan` and plain edits). The old
-  `/docs:review` description scored recall 0.25 (only p01 and p08 fired). The
-  trigger-first rewrite scored 1.00 on every metric with no near miss firing.
-  The slice also cut the seven document-review persona descriptions to their
-  focus (they are dispatched by name) and made the other `/docs:*` commands
-  trigger-first, lowering yellow-docs from 4,693 to 3,527 characters. Two runs,
-  Claude Code 2.1.335: 4.64 USD API-equivalent, not a bill.
+  `/docs:generate`, `/docs:audit`, `/flow:plan`, a plain edit, a diagram request
+  and a PRD-template question). The old `/docs:review` description scored recall
+  0.25 (only p01 and p08 fired). The trigger-first rewrite scored 1.00 on
+  recall, precision, specificity, accuracy and held-out accuracy, with a mean
+  positive trigger rate of 0.88 and no near miss firing. The slice also cut the
+  seven document-review persona descriptions to their focus (they are dispatched
+  by name) and made the other `/docs:*` commands trigger-first, lowering
+  yellow-docs from 4,693 to 3,527 characters. Two runs, Claude Code 2.1.335:
+  4.64 USD API-equivalent, not a bill.
+- **2026-12-03.** CLAUDE-413 added two `debugging` near misses, fixing review
+  comments on a PR and implementing a planned step. Neither fired, so the
+  description gained no exclusion clause; the set scored 1.00 on every rate
+  metric across 22 queries. CLAUDE-416 replaced the `yellow-docs:review` near
+  misses n14 and n16 with a `/docs:refresh` and a `/docs:generate` request and
+  tightened four yellow-docs descriptions. That set scored recall 0.88: p06
+  fired 1/3, against 2/3 before. A 6-run screen of p06 fired 5/6, so the miss is
+  run-to-run variance and the full run stays the baseline. No near miss fired in
+  either set. Claude Code 2.1.336, 7.58 USD API-equivalent in all, not a bill.

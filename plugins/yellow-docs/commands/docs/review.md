@@ -1,6 +1,6 @@
 ---
 name: docs:review
-description: "Use when the user asks you to review, critique, check or stress-test a planning document before implementation: a PRD, spec, RFC, ADR, design doc, brainstorm or plan file. Run it instead of reviewing in chat: six reviewer personas plus a conditional adversarial one check coherence, design, feasibility, product, scope and security, and only confident findings are reported. Not for code or PR review (/review:pr), updating stale docs (/docs:refresh) or writing new docs (/docs:generate)."
+description: "Use when the user asks you to review, critique, check or stress-test a planning document before implementation: a PRD, spec, RFC, ADR, design doc, brainstorm or plan file. Run it instead of reviewing in chat: six reviewer personas plus a conditional adversarial one check coherence, design, feasibility, product, scope and security, and low-confidence findings are filtered out, except likely P1s. Not for code or PR review (/review:pr), updating stale docs (/docs:refresh) or writing new docs (/docs:generate)."
 argument-hint: "<path-to-document>"
 allowed-tools:
   - Read

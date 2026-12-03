@@ -1,6 +1,6 @@
 ---
 name: docs:setup
-description: "Use when first installing yellow-docs or when a docs command fails: checks prerequisites and detects the project's doc structure."
+description: "Use when first installing yellow-docs or when a docs command reports a missing prerequisite or environment problem: checks prerequisites and detects the project's doc structure."
 argument-hint: ''
 allowed-tools:
   - Bash
