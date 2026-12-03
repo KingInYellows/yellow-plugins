@@ -25,6 +25,13 @@ provider is enabled at a time: check with `/stack:status` and switch with
 `/stack:select`. See
 [docs/stacked-prs-native-migration.md](docs/stacked-prs-native-migration.md).
 
+`/flow:plan` can decompose a plan into stacked PRs when you pick that option
+from its final menu (a `--non-interactive` run stops before the menu). On
+`READY_GRAPHITE` with `toolingKnown: true` the Graphite-only `gt-stack-plan`
+skill runs; in every other state, including no ready provider, yellow-core's
+provider-neutral `stack-decompose` skill writes the plan's
+`## Stack Decomposition` section. Neither creates branches.
+
 ## Plugins
 
 | Plugin                | Description                                                                                                                            | Components                                     |
@@ -57,9 +64,11 @@ provider is enabled at a time: check with `/stack:status` and switch with
 yellow-core runs the development loop (`/flow:brainstorm` → `/flow:plan` →
 `/flow:work` → `/flow:review`) and owns the stack router. Every command that
 branches, commits or submits goes through that router to whichever stacked-PR
-provider is enabled, never to raw `git push`. yellow-review reviews, resolves
-and gates the resulting PRs; the other plugins add context, second opinions,
-quality checks and delegation.
+provider is enabled, never to `gh pr create` or a raw `git push`. A plain push
+does not create or link a stacked PR, so it never replaces the provider's submit
+step, even where github-workflow's push hook allows it. yellow-review reviews,
+resolves and gates the resulting PRs; the other plugins add context, second
+opinions, quality checks and delegation.
 
 ```mermaid
 flowchart TB
@@ -446,6 +455,13 @@ not reduce yellow-plugins' contribution to the budget.)
 
 The warning is informational — Claude Code drops the lowest-priority
 descriptions first. Critical skills you use frequently stay listed.
+
+## Security
+
+Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+Dependabot keeps most GitHub Actions SHA pins in `.github/workflows/` current;
+`anthropics/claude-code-action` is ignored in `.github/dependabot.yml`, so its
+pin is bumped by hand, in `claude.yml` and `claude-code-review.yml` together.
 
 ## License
 

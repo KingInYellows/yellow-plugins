@@ -59,7 +59,9 @@ background task once the session has been idle for
 `run_env()`, which this driver shares, sets it to `0`, so `--timeout` is the
 only deadline. Without that, a workflow whose result has not arrived 10 minutes
 after the parent's turn ends (a high-tier PR) is killed, and the job fails with
-"no workflow result in the reply".
+"no workflow result in the reply". Since Claude Code 2.1.333, SDK sessions also
+end background commands, monitors and wakeups once the host is gone, which the
+same variable opts out of.
 
 ## Trust boundaries
 
