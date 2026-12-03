@@ -232,8 +232,11 @@ class StdioSession:
         self._send({"jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params})
         deadline = time.monotonic() + self.timeout
         while True:
+            remaining = deadline - time.monotonic()
             try:
-                line = self.lines.get(timeout=max(0, deadline - time.monotonic()))
+                if remaining <= 0:
+                    raise queue.Empty
+                line = self.lines.get(timeout=remaining)
             except queue.Empty:
                 raise RuntimeError("stdio server did not answer %s within %ss" % (method, self.timeout)) from None
             if line is None:

@@ -136,6 +136,15 @@ class StdioFailureTest(unittest.TestCase):
             session.close()
         self.assertLess(time.monotonic() - start, 5)
 
+    def test_chatty_server_still_times_out(self):
+        chatty = "import time\nwhile True:\n    print('log', flush=True)\n    time.sleep(0.01)"
+        session = probe.StdioSession([sys.executable, "-c", chatty], timeout=0.5)
+        try:
+            with self.assertRaises(RuntimeError):
+                session.request("initialize", {})
+        finally:
+            session.close()
+
     def test_repeated_cursor_raises(self):
         loop = FAKE_SERVER.replace('"c1": (["ü"], None)', '"c1": (["ü"], "c1")')
         session = probe.StdioSession([sys.executable, "-c", loop])
