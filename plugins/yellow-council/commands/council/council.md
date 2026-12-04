@@ -56,8 +56,10 @@ its exact procedure, under `${CLAUDE_PLUGIN_ROOT}/references/council/`.
   Variables, functions and `cd` do not persist across blocks. A block that needs
   `GIT_ROOT`, `MODE` or `REST` re-derives them at its top, and a value one block
   prints that a later block needs is carried as a literal the reference names.
-- **Every file write is gated** by the Step 8 `AskUserQuestion`. Output is
-  advisory: never commit, push or auto-fix.
+- **Publishing is gated.** Staging, state and temp files the steps write before
+  Step 8 are allowed; copying the report into `docs/council/` happens only after
+  the Step 8 `AskUserQuestion`. Output is advisory: never commit, push or
+  auto-fix.
 - When anything fails, read `references/council/failure-modes.md` for the
   required behavior and the configuration variables.
 - When a step before Step 8 says to run the Step 8 Cancel cleanup block, read
