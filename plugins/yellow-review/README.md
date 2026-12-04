@@ -496,8 +496,9 @@ at a time:
 `--non-interactive` reconciles and applies nothing, and keeps the ledger of a PR
 that has merged or closed. Attended triage of such a PR asks before deleting its
 ledger. `--prune <PR#>` archives reviewer counts before deleting the ledger of a
-merged or closed PR. An archive failure preserves the ledger for retry. To
-archive counts and keep the ledger, run
+merged or closed PR. An archive failure preserves the ledger for retry; add
+`--discard-yield` to delete a ledger whose counts cannot be read. To archive
+counts and keep the ledger, run
 `"${CLAUDE_PLUGIN_ROOT}/lib/review-ledger.sh" export-yield <PR#>` from the
 reviewed clone (`plugins/yellow-review/lib/review-ledger.sh` in this
 repository). The [quality scorecard](../../docs/research/quality-scorecard.md)
