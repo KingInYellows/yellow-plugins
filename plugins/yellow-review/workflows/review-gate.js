@@ -774,6 +774,7 @@ function corroborates(rep, f) {
     !f.absorbed &&
     f.file === rep.file &&
     !f.pre_existing &&
+    !distinctRules(rep, f) &&
     f.severity === 'P2' &&
     CORROBORATION_CATEGORIES.includes(f.category) &&
     Math.abs(f.line - rep.line) <= CORROBORATION_WINDOW &&

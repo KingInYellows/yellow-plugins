@@ -893,6 +893,31 @@ describe('review-gate corroboration (CLAUDE-417)', () => {
     );
   });
 
+  it('keeps findings with different known rules apart', async () => {
+    const r = await run(baseArgs({ include: three }), {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: [
+          finding({
+            title: 'Validate input before parsing',
+            rule: 'null-handling',
+            line: 10,
+          }),
+          finding({
+            title: 'Validate input before indexing',
+            rule: 'off-by-one',
+            line: 12,
+          }),
+        ],
+      }),
+    });
+    const titles = r.result.findings.map((f: Finding) => f.title).sort();
+    expect(titles).toEqual([
+      'Validate input before indexing',
+      'Validate input before parsing',
+    ]);
+  });
+
   it('does not promote findings in files outside the change', async () => {
     const r = await run(baseArgs({ include: three }), {
       hunter: (name) => ({
