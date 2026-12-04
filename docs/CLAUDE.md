@@ -81,9 +81,9 @@ pnpm changeset               # record bump type (patch/minor/major) for affected
 syncs `plugin.json`/`marketplace.json`) and
 `node scripts/catalog-version.js patch` (bumps the root catalog version). When
 that PR merges, `scripts/ci/release-tags.sh` creates the per-plugin tags
-(`yellow-core@1.1.1`, via `changeset tag`) and the root catalog tag (`v1.1.2`,
-which `changeset tag` does not create), and the build-and-release job in the
-same workflow builds artifacts and publishes a GitHub Release.
+(`yellow-core@1.1.1`, via `changeset git-tag`) and the root catalog tag
+(`v1.1.2`, which `changeset git-tag` does not create), and the build-and-release
+job in the same workflow builds artifacts and publishes a GitHub Release.
 `apply:changesets`, `catalog-version.js`, and `tag` are CI-run steps, not
 developer commands. Hand-running `apply:changesets` outside CI is an
 **emergency-only** recovery procedure (bot cannot open the PR) that always
