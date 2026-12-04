@@ -2,6 +2,7 @@ import json
 import os
 import sys
 import textwrap
+import time
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -98,6 +99,18 @@ class ParseTest(unittest.TestCase):
                     return self.chunks.pop(0) if self.chunks else b""
 
             self.assertEqual(probe._read_sse(Stream(), 4), {"ok": 1})
+
+    def test_sse_cr_event_returns_while_the_stream_stays_open(self):
+        class OpenStream:
+            def __init__(self):
+                self.chunks = [b'data: {"id":4,"result":{"ok":1}}\r\r']
+
+            def read1(self, n):
+                if self.chunks:
+                    return self.chunks.pop(0)
+                raise AssertionError("read past the complete event")
+
+        self.assertEqual(probe._read_sse(OpenStream(), 4, time.monotonic() + 5), {"ok": 1})
 
     def test_server_request_with_same_id_is_skipped(self):
         body = 'data: {"jsonrpc":"2.0","id":1,"method":"ping"}\n\ndata: {"jsonrpc":"2.0","id":1,"result":{"ok":1}}\n\n'

@@ -113,6 +113,7 @@ def _read_sse(resp, want_id, deadline=None, on_request=None):
     """
     data = []
     buf = b""
+    skip_lf = False
 
     def feed(raw):
         line = raw.decode("utf-8").rstrip("\r")
@@ -136,11 +137,12 @@ def _read_sse(resp, want_id, deadline=None, on_request=None):
         chunk = resp.read1(65536)
         if not chunk:
             break
-        pending = buf + chunk
-        # SSE allows CR, LF or CRLF; hold a trailing CR in case its LF is in the next chunk.
-        hold = b"\r" if pending.endswith(b"\r") else b""
-        *lines, buf = re.split(rb"\r\n|\r|\n", pending[: len(pending) - len(hold)])
-        buf += hold
+        # SSE allows CR, LF or CRLF. A CR ends its line at once; when it ends a
+        # chunk, an LF opening the next chunk belongs to it and is dropped.
+        if skip_lf and chunk.startswith(b"\n"):
+            chunk = chunk[1:]
+        skip_lf = chunk.endswith(b"\r")
+        *lines, buf = re.split(rb"\r\n|\r|\n", buf + chunk)
         for raw in lines:
             result = feed(raw)
             if result is not None:
