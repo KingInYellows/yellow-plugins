@@ -929,7 +929,7 @@ exports[`manifest byte-identity baseline > plugins/yellow-morph/.claude-plugin/p
   },
   "mcpServers": {
     "morph": {
-      "command": "\${CLAUDE_PLUGIN_ROOT}/bin/start-morph.sh",
+      "command": "\${CLAUDE_PLUGIN_ROOT}/scripts/start-morph.sh",
       "args": [],
       "env": {
         "MORPH_API_KEY_USERCONFIG": "\${user_config.morph_api_key}",
@@ -1004,7 +1004,7 @@ exports[`manifest byte-identity baseline > plugins/yellow-research/.claude-plugi
   },
   "mcpServers": {
     "perplexity": {
-      "command": "\${CLAUDE_PLUGIN_ROOT}/bin/start-perplexity.sh",
+      "command": "\${CLAUDE_PLUGIN_ROOT}/scripts/start-perplexity.sh",
       "args": [],
       "env": {
         "PERPLEXITY_API_KEY_USERCONFIG": "\${user_config.perplexity_api_key}",
@@ -1013,7 +1013,7 @@ exports[`manifest byte-identity baseline > plugins/yellow-research/.claude-plugi
       }
     },
     "tavily": {
-      "command": "\${CLAUDE_PLUGIN_ROOT}/bin/start-tavily.sh",
+      "command": "\${CLAUDE_PLUGIN_ROOT}/scripts/start-tavily.sh",
       "args": [],
       "env": {
         "TAVILY_API_KEY_USERCONFIG": "\${user_config.tavily_api_key}",
@@ -1021,7 +1021,7 @@ exports[`manifest byte-identity baseline > plugins/yellow-research/.claude-plugi
       }
     },
     "exa": {
-      "command": "\${CLAUDE_PLUGIN_ROOT}/bin/start-exa.sh",
+      "command": "\${CLAUDE_PLUGIN_ROOT}/scripts/start-exa.sh",
       "args": [],
       "env": {
         "EXA_API_KEY_USERCONFIG": "\${user_config.exa_api_key}",
@@ -1140,7 +1140,7 @@ exports[`manifest byte-identity baseline > plugins/yellow-ruvector/.claude-plugi
   ],
   "mcpServers": {
     "ruvector": {
-      "command": "\${CLAUDE_PLUGIN_ROOT}/bin/start-ruvector.sh",
+      "command": "\${CLAUDE_PLUGIN_ROOT}/scripts/start-ruvector.sh",
       "args": [],
       "env": {
         "RUVECTOR_MCP_ALLOW": "hooks_capabilities,hooks_pretrain,hooks_recall,hooks_remember,hooks_stats"
@@ -1224,7 +1224,7 @@ exports[`manifest byte-identity baseline > plugins/yellow-semgrep/.claude-plugin
   },
   "mcpServers": {
     "semgrep": {
-      "command": "\${CLAUDE_PLUGIN_ROOT}/bin/start-semgrep.sh",
+      "command": "\${CLAUDE_PLUGIN_ROOT}/scripts/start-semgrep.sh",
       "args": [],
       "env": {
         "SEMGREP_APP_TOKEN_USERCONFIG": "\${user_config.semgrep_app_token}",

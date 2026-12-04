@@ -5,7 +5,7 @@ ruvector.
 
 ## MCP Server
 
-- **ruvector** — stdio server started by `bin/start-ruvector.sh`
+- **ruvector** — stdio server started by `scripts/start-ruvector.sh`
   (`mcpServers.ruvector.command` in `catalog/plugins/yellow-ruvector.json`).
   The launcher:
   1. installs the pinned ruvector (`dependencies.ruvector` in this plugin's
@@ -243,9 +243,9 @@ progress.
   `tool_input.file_path` (its `edits[]` carry no paths — earlier versions
   read `edits[].file_path` and never matched)
 
-### Scripts (4) and bin (1)
+### Scripts (5)
 
-- `bin/start-ruvector.sh` — MCP launcher (see MCP Server above)
+- `scripts/start-ruvector.sh` — MCP launcher (see MCP Server above)
 - `scripts/ruvector-cli.sh` — run the plugin-managed CLI from the project
   root (`--version`, `hooks reembed --dry-run`, …); used by
   `/ruvector:seed-solutions`, `/ruvector:status` remediation, and by hand

@@ -42,7 +42,7 @@
   },
   "mcpServers": {
     "perplexity": {
-      "command": "${CLAUDE_PLUGIN_ROOT}/bin/start-perplexity.sh",
+      "command": "${CLAUDE_PLUGIN_ROOT}/scripts/start-perplexity.sh",
       "args": [],
       "env": {
         "PERPLEXITY_API_KEY_USERCONFIG": "${user_config.perplexity_api_key}",
@@ -51,7 +51,7 @@
       }
     },
     "tavily": {
-      "command": "${CLAUDE_PLUGIN_ROOT}/bin/start-tavily.sh",
+      "command": "${CLAUDE_PLUGIN_ROOT}/scripts/start-tavily.sh",
       "args": [],
       "env": {
         "TAVILY_API_KEY_USERCONFIG": "${user_config.tavily_api_key}",
@@ -59,7 +59,7 @@
       }
     },
     "exa": {
-      "command": "${CLAUDE_PLUGIN_ROOT}/bin/start-exa.sh",
+      "command": "${CLAUDE_PLUGIN_ROOT}/scripts/start-exa.sh",
       "args": [],
       "env": {
         "EXA_API_KEY_USERCONFIG": "${user_config.exa_api_key}",

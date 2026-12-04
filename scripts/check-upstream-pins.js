@@ -4,7 +4,7 @@
  *
  * Scans for pinned external npm packages in three places — plugin.json
  * mcpServers args (npx -y <pkg>@<version>), plugins/<name>/package.json exact
- * deps, and plugins/<name>/bin/*.sh wrapper scripts (npx -y <pkg>@<version>) —
+ * deps, and plugins/<name>/scripts/*.sh wrapper scripts (npx -y <pkg>@<version>) —
  * and compares each pin against the `latest` tag on the npm registry. Prints a
  * drift report; exits 0 if no drift exceeds the threshold, exits 1 otherwise.
  *
@@ -105,7 +105,7 @@ function extractGitPins(args) {
 
 // Extract pinned npm packages from a shell wrapper's `npx -y <pkg>@<version>`
 // invocation. Several plugins (e.g. yellow-research) launch their MCP server via
-// a bin/*.sh wrapper named in the mcpServers `command` field, so the pin lives in
+// a scripts/*.sh wrapper named in the mcpServers `command` field, so the pin lives in
 // shell source rather than in mcpServers.args or package.json. Conservative: only
 // matches an npx invocation carrying an explicit pkg@semver, so it will not pick
 // up unrelated @-strings. Optional surrounding quotes are handled.
@@ -237,28 +237,28 @@ function main() {
       }
     }
 
-    // Also scan plugins/<name>/bin/*.sh wrapper scripts. Some plugins launch
+    // Also scan plugins/<name>/scripts/*.sh wrapper scripts. Some plugins launch
     // their MCP server through a shell wrapper (mcpServers `command` points at
-    // bin/<name>.sh), so the `npx -y <pkg>@<version>` pin is in shell source,
+    // scripts/<name>.sh), so the `npx -y <pkg>@<version>` pin is in shell source,
     // not in mcpServers.args or package.json.
-    const binDir = path.join(PLUGINS_DIR, plugin, 'bin');
-    if (fs.existsSync(binDir)) {
+    const wrapperDir = path.join(PLUGINS_DIR, plugin, 'scripts');
+    if (fs.existsSync(wrapperDir)) {
       let shFiles = [];
       try {
-        shFiles = fs.readdirSync(binDir).filter((f) => f.endsWith('.sh'));
+        shFiles = fs.readdirSync(wrapperDir).filter((f) => f.endsWith('.sh'));
       } catch {
         shFiles = [];
       }
       for (const file of shFiles) {
         let content;
         try {
-          content = fs.readFileSync(path.join(binDir, file), 'utf8');
+          content = fs.readFileSync(path.join(wrapperDir, file), 'utf8');
         } catch {
           continue;
         }
         for (const p of extractNpmPinsFromShell(content)) {
           if (!NPM_NAME_OK.test(p.name)) continue;
-          report.npm.push({ plugin, serverName: `bin/${file}`, ...p });
+          report.npm.push({ plugin, serverName: `scripts/${file}`, ...p });
         }
       }
     }

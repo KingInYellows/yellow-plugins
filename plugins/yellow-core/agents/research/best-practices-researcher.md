@@ -72,7 +72,7 @@ generic external sources.
      sub-numbering keeps the safe chain nested under that parent without
      renumbering the agent's outer Phase 1 steps; (2) Step 1.1 adds an
      optional pre-warmed-cache lookup via lc-cache-lookup at
-     ${CLAUDE_PLUGIN_ROOT}/../yellow-research/bin/lc-cache-lookup (the
+     ${CLAUDE_PLUGIN_ROOT}/../yellow-research/scripts/lc-cache-lookup (the
      established cross-plugin path pattern; bash exit 127 when
      yellow-research is absent is absorbed into the empty-output branch
      by 2>/dev/null || true); (3) Step 1.3 pulls in the disambiguation
@@ -84,7 +84,7 @@ generic external sources.
      the unavailable-fallback and rate-limited log strings, since this
      agent owns the inlined safe chain; (6) Step 1.3 and Step 1.4 add
      tier1/tier2 runtime writeback via lc-cache-write at
-     ${CLAUDE_PLUGIN_ROOT}/../yellow-research/bin/lc-cache-write (same
+     ${CLAUDE_PLUGIN_ROOT}/../yellow-research/scripts/lc-cache-write (same
      cross-plugin path pattern, same 2>/dev/null || true absorption) —
      Step 1.4 was split out of the former combined
      resolve-library-id+query-docs step so the tier2 cache-first check
@@ -94,7 +94,7 @@ generic external sources.
 1. **Library documentation lookup (safe chain):**
    1. **(Optional, when yellow-research is installed)** Assign the library name
       to a variable first to prevent shell expansion, then try the pre-warmed
-      cache via `lib_name='<library-name>'; bash "${CLAUDE_PLUGIN_ROOT}/../yellow-research/bin/lc-cache-lookup" "$lib_name" 2>/dev/null || true`.
+      cache via `lib_name='<library-name>'; bash "${CLAUDE_PLUGIN_ROOT}/../yellow-research/scripts/lc-cache-lookup" "$lib_name" 2>/dev/null || true`.
       If output is non-empty, use it as the library-id, skip the
       `mcp__context7__resolve-library-id` call in step 1.3, and proceed
       directly to step 1.4 (tier2 cache-first document lookup). Empty
@@ -113,12 +113,12 @@ generic external sources.
       zero candidates → skip `query-docs` and proceed directly to step 1.5).
       **(Optional, when yellow-research is installed)** After a successful
       resolve, write the result back to tier1 for reuse:
-      `bash "${CLAUDE_PLUGIN_ROOT}/../yellow-research/bin/lc-cache-write" tier1 "$lib_name" "$library_id" 2>/dev/null || true`
+      `bash "${CLAUDE_PLUGIN_ROOT}/../yellow-research/scripts/lc-cache-write" tier1 "$lib_name" "$library_id" 2>/dev/null || true`
       (advisory — always exits 0; a failed write never blocks the agent).
       Proceed to step 1.4 with the resolved ID.
    4. **Tier2 (doc content) cache-first lookup.** **(Optional, when
       yellow-research is installed)** Before calling `query-docs`, try the
-      tier2 cache: `bash "${CLAUDE_PLUGIN_ROOT}/../yellow-research/bin/lc-cache-lookup-docs" "$library_id" "$topic" 2>/dev/null || true`.
+      tier2 cache: `bash "${CLAUDE_PLUGIN_ROOT}/../yellow-research/scripts/lc-cache-lookup-docs" "$library_id" "$topic" 2>/dev/null || true`.
       If output is non-empty, use it directly and skip the MCP call. Empty
       output = cache miss / expired past the 4h TTL / helper absent /
       yellow-research not installed — call `mcp__context7__query-docs`
@@ -131,7 +131,7 @@ generic external sources.
       After a successful `query-docs` call, write the docs body back to
       tier2 via a temp file — this sidesteps shell quoting hazards for
       markdown content containing backticks, `$`, or embedded newlines:
-      `docs_file=$(mktemp); printf '%s' "$docs_body" > "$docs_file"; bash "${CLAUDE_PLUGIN_ROOT}/../yellow-research/bin/lc-cache-write" tier2 "$library_id" "$topic" "$docs_file" 2>/dev/null || true; rm -f "$docs_file"`.
+      `docs_file=$(mktemp); printf '%s' "$docs_body" > "$docs_file"; bash "${CLAUDE_PLUGIN_ROOT}/../yellow-research/scripts/lc-cache-write" tier2 "$library_id" "$topic" "$docs_file" 2>/dev/null || true; rm -f "$docs_file"`.
    5. Fall back to built-in `WebSearch` first to locate authoritative URLs
       (library name + topic as query), then use `WebFetch` to dereference
       specific URLs returned by that search. `WebFetch` is not used

@@ -20,7 +20,7 @@ The plugin pins ruvector in its own `package.json` + `package-lock.json` and
 installs it into the plugin data dir (`$CLAUDE_PLUGIN_DATA`, or
 `${XDG_DATA_HOME:-~/.local/share}/yellow-ruvector` when the host does not set
 it): one `install-<lockhash>/` dir per lockfile plus a `current` symlink. The
-MCP server (`bin/start-ruvector.sh`) and every hook run that one copy. A
+MCP server (`scripts/start-ruvector.sh`) and every hook run that one copy. A
 global `ruvector` on PATH is **not** used; an old one can stay installed
 without effect (`npm uninstall -g ruvector` removes it).
 
@@ -161,7 +161,7 @@ for script in prewarm.sh session-start.sh pre-tool-use.sh post-tool-use.sh; do
   if [ -r "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/${script}" ]; then printf '  ✓ %s\n' "$script"
   else printf '  ✗ %s (missing or unreadable)\n' "$script"; fi
 done
-[ -x "${CLAUDE_PLUGIN_ROOT}/bin/start-ruvector.sh" ] && printf '  ✓ bin/start-ruvector.sh\n' || printf '  ✗ bin/start-ruvector.sh (not executable)\n'
+[ -x "${CLAUDE_PLUGIN_ROOT}/scripts/start-ruvector.sh" ] && printf '  ✓ scripts/start-ruvector.sh\n' || printf '  ✗ scripts/start-ruvector.sh (not executable)\n'
 
 printf '\n=== Cursor PreToolUse repair ===\n'
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/repair-cursor-pretooluse.sh" || printf 'FAILED: Cursor PreToolUse repair failed\n'

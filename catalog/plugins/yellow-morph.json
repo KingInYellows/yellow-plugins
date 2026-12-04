@@ -25,7 +25,7 @@
   },
   "mcpServers": {
     "morph": {
-      "command": "${CLAUDE_PLUGIN_ROOT}/bin/start-morph.sh",
+      "command": "${CLAUDE_PLUGIN_ROOT}/scripts/start-morph.sh",
       "args": [],
       "env": {
         "MORPH_API_KEY_USERCONFIG": "${user_config.morph_api_key}",

@@ -413,7 +413,7 @@ exit 0"
   # npx (or a global binary) would resolve a second copy that can skew from
   # the plugin-managed install the hooks use.
   catalog="$BATS_TEST_DIRNAME/../../../catalog/plugins/yellow-ruvector.json"
-  [ "$(jq -r '.mcpServers.ruvector.command' "$catalog")" = '${CLAUDE_PLUGIN_ROOT}/bin/start-ruvector.sh' ]
+  [ "$(jq -r '.mcpServers.ruvector.command' "$catalog")" = '${CLAUDE_PLUGIN_ROOT}/scripts/start-ruvector.sh' ]
   [ "$(jq -r '.mcpServers.ruvector.args | length' "$catalog")" = 0 ]
   ! grep -q 'ruvector@' "$catalog" || false
 }
@@ -422,7 +422,7 @@ exit 0"
   root="$BATS_TEST_DIRNAME/.."
   pin=$(jq -r '.dependencies.ruvector' "$root/package.json")
   hits=$(grep -rnE 'npx( -y)?( --ignore-scripts)? ruvector|npm (install|update) -g ruvector' \
-      "$root/commands" "$root/agents" "$root/skills" "$root/hooks" "$root/bin" "$root/scripts" "$root/lib" \
+      "$root/commands" "$root/agents" "$root/skills" "$root/hooks" "$root/scripts" "$root/lib" \
       "$root/CLAUDE.md" "$root/README.md" 2>/dev/null \
     | grep -viE 'do not|never|older versions|uninstall' \
     | grep -v 'repair-cursor-pretooluse.sh' || true)

@@ -27,7 +27,7 @@
   },
   "mcpServers": {
     "semgrep": {
-      "command": "${CLAUDE_PLUGIN_ROOT}/bin/start-semgrep.sh",
+      "command": "${CLAUDE_PLUGIN_ROOT}/scripts/start-semgrep.sh",
       "args": [],
       "env": {
         "SEMGREP_APP_TOKEN_USERCONFIG": "${user_config.semgrep_app_token}",

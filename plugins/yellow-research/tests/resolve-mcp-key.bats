@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
-# Tests for bin/lib/resolve-mcp-key.sh — the shared API-key resolver for the
+# Tests for scripts/lib/resolve-mcp-key.sh — the shared API-key resolver for the
 # start-<server>.sh MCP wrappers.
 
 setup() {
-  . "$BATS_TEST_DIRNAME/../bin/lib/resolve-mcp-key.sh"
+  . "$BATS_TEST_DIRNAME/../scripts/lib/resolve-mcp-key.sh"
   # Start each test from a clean slate.
   unset EXA_API_KEY EXA_API_KEY_USERCONFIG 2>/dev/null || true
 }

@@ -12,7 +12,7 @@ enterprise deployment.
 | yellow-composio | composio-server | `https://connect.composio.dev/mcp`                                                | HTTP      | OAuth (browser); headless consumer key is plaintext | Connected-app tool calls      |
 | yellow-research | deepwiki        | `https://mcp.deepwiki.com/mcp`                                                    | HTTP      | None                                                | Repo names, search queries    |
 | yellow-devin    | devin           | `https://mcp.devin.ai/mcp`                                                        | HTTP      | TBD (may require API token)                         | Code, task prompts            |
-| yellow-ruvector | ruvector        | Local stdio (`bin/start-ruvector.sh` → plugin-managed `ruvector@0.3.3 mcp start`) | stdio     | None (local)                                        | Code embeddings (local only)  |
+| yellow-ruvector | ruvector        | Local stdio (`scripts/start-ruvector.sh` → plugin-managed `ruvector@0.3.3 mcp start`) | stdio     | None (local)                                        | Code embeddings (local only)  |
 
 The `ruvector` stdio server is network-free once the plugin-managed install
 exists in the plugin data dir and the ONNX model is cached. The first session
@@ -146,7 +146,7 @@ installation:
 
 - **context7** (yellow-core) — public library documentation endpoint
 - **ruvector** (yellow-ruvector) — local stdio server, no auth configuration (on
-  first use its launcher, `bin/start-ruvector.sh`, installs the pinned ruvector
+  first use its launcher, `scripts/start-ruvector.sh`, installs the pinned ruvector
   from the npm registry and downloads the ONNX model — see
   [MCP Servers Inventory](#mcp-servers-inventory) above)
 - **deepwiki** (yellow-research) — public repository documentation endpoint
@@ -1555,7 +1555,7 @@ plugin's own `package.json` dependency and committed `package-lock.json`
 frequent, and 0.2.40 was once published from an unmerged branch):
 
 ```bash
-# lib/install-ruvector.sh, run by bin/start-ruvector.sh, hooks/scripts/prewarm.sh,
+# lib/install-ruvector.sh, run by scripts/start-ruvector.sh, hooks/scripts/prewarm.sh,
 # and /ruvector:setup
 env -i HOME=… PATH=… [proxy/CA/npm_config_* passthrough] \
   npm ci --ignore-scripts --omit=dev --no-audit --no-fund

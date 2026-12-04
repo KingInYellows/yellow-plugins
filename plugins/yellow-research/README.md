@@ -33,7 +33,7 @@ ast-grep CLI" in `CLAUDE.md` for the file workflow and its limits.
 
 EXA / Tavily / Perplexity API keys are read from `userConfig` (system
 keychain) by default. As of v3.1.0, each MCP server is launched via a
-small wrapper in `bin/start-<server>.sh` that resolves the key with this
+small wrapper in `scripts/start-<server>.sh` that resolves the key with this
 precedence:
 
 1. `userConfig` value (preferred — keychain-encrypted)
@@ -71,7 +71,7 @@ first use (no API key needed).
 
 Power users who already export `EXA_API_KEY`, `TAVILY_API_KEY`, and/or
 `PERPLEXITY_API_KEY` in their shell rc do not need to re-enter them via
-`userConfig` — the bundled `bin/start-<server>.sh` wrappers pick up shell
+`userConfig` — the bundled `scripts/start-<server>.sh` wrappers pick up shell
 env values automatically when no `userConfig` value is set.
 
 ## Usage

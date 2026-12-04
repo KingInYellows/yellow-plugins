@@ -4,7 +4,7 @@ Intelligent code editing and search via Morph Fast Apply and WarpGrep.
 
 ## MCP Server
 
-- **morph** — Stdio transport via `bin/start-morph.sh`, which runs
+- **morph** — Stdio transport via `scripts/start-morph.sh`, which runs
   `node @morphllm/morphmcp@0.8.181` from a per-user install in
   `${CLAUDE_PLUGIN_DATA}/node_modules/`.
 - Requires a Morph API key configured via plugin `userConfig` (Claude Code
@@ -105,7 +105,7 @@ do not apply.
 ## Install Architecture
 
 - `lib/install-morphmcp.sh` is the shared primitive library sourced by the MCP
-  wrapper (`bin/start-morph.sh`), the SessionStart prewarm hook
+  wrapper (`scripts/start-morph.sh`), the SessionStart prewarm hook
   (`hooks/scripts/prewarm-morph.sh`), and `/morph:setup`.
 - Install lock: `${CLAUDE_PLUGIN_DATA}/.install.lock` (`mkdir`, held by whoever
   creates its `pid` file exclusively, since uutils `mkdir` is not exclusive

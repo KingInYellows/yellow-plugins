@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
-# Tests for bin/start-semgrep.sh — verifies the 3-element fallback works.
+# Tests for scripts/start-semgrep.sh — verifies the 3-element fallback works.
 
-WRAPPER="$BATS_TEST_DIRNAME/../bin/start-semgrep.sh"
+WRAPPER="$BATS_TEST_DIRNAME/../scripts/start-semgrep.sh"
 
 # Replace `exec semgrep mcp` with `exec env` so we can capture what the wrapper
 # would have passed to semgrep without needing semgrep installed.

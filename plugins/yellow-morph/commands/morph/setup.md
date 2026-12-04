@@ -93,7 +93,7 @@ than hanging the first tool call.
 export CLAUDE_PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:?CLAUDE_PLUGIN_ROOT must be set (run /morph:setup from within Claude Code)}"
 export CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA:?CLAUDE_PLUGIN_DATA must be set (Claude Code normally sets this; run /morph:setup from within Claude Code)}"
 
-# Source the shared install primitives used by bin/start-morph.sh and the
+# Source the shared install primitives used by scripts/start-morph.sh and the
 # SessionStart prewarm hook. Single source of truth for path validation,
 # the mkdir lock (with PID-file staleness recovery), and the env-isolated
 # npm ci.
@@ -116,7 +116,7 @@ if yellow_morph_needs_install; then
   trap 'yellow_morph_release_install_lock' EXIT INT TERM
 
   if yellow_morph_needs_install; then
-    # Send npm chatter to stderr only — matches bin/start-morph.sh's
+    # Send npm chatter to stderr only — matches scripts/start-morph.sh's
     # `yellow_morph_do_install >&2` pattern. Keeps registry URLs, package
     # metadata, and version output out of the conversation log on success.
     if ! yellow_morph_do_install >&2; then

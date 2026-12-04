@@ -30,7 +30,7 @@ RUVECTOR_DIR="${PROJECT_DIR}/.ruvector"
 
 # Worktree store-heal: a linked worktree whose .ruvector is missing gets a
 # symlink to the main checkout's store (see ruvector_heal_store). The MCP
-# launcher (bin/start-ruvector.sh) runs the same heal before the server
+# launcher (scripts/start-ruvector.sh) runs the same heal before the server
 # starts, so this is a second chance for worktrees created mid-session.
 ruvector_heal_store "$PROJECT_DIR"
 

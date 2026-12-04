@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shared resolution for yellow-ruvector hooks and bin/start-ruvector.sh:
+# Shared resolution for yellow-ruvector hooks and scripts/start-ruvector.sh:
 # project root, worktree store heal, the plugin-managed ruvector binary,
 # the Node version floor, and a budgeted-call wrapper.
 #

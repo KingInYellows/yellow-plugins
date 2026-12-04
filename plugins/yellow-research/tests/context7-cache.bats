@@ -472,9 +472,9 @@ JSON
   [ -z "$output" ]
 }
 
-# --- bin/lc-cache-lookup wrapper (agent-facing) ---
+# --- scripts/lc-cache-lookup wrapper (agent-facing) ---
 
-@test "bin/lc-cache-lookup: returns cached id when invoked from any cwd" {
+@test "scripts/lc-cache-lookup: returns cached id when invoked from any cwd" {
   local cache_path
   cache_path=$(_lc_cache_path)
   local now
@@ -482,13 +482,13 @@ JSON
   printf '{"schema":"1","warmed_at":%s,"tier1":{"axios":{"library_id":"/axios/axios","fetched_at":%s}},"tier2":{},"lockfile_fingerprint":{}}' "$now" "$now" >"$cache_path"
 
   cd "$TEST_TMP"
-  run bash "$BATS_TEST_DIRNAME/../bin/lc-cache-lookup" "axios"
+  run bash "$BATS_TEST_DIRNAME/../scripts/lc-cache-lookup" "axios"
   [ "$status" -eq 0 ]
   [ "$output" = "/axios/axios" ]
 }
 
-@test "bin/lc-cache-lookup: exits 0 with empty output when no arg" {
-  run bash "$BATS_TEST_DIRNAME/../bin/lc-cache-lookup"
+@test "scripts/lc-cache-lookup: exits 0 with empty output when no arg" {
+  run bash "$BATS_TEST_DIRNAME/../scripts/lc-cache-lookup"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
@@ -763,9 +763,9 @@ JSON
   [ "$status" -eq 0 ]
 }
 
-# --- bin/lc-cache-lookup-docs wrapper (agent-facing) ---
+# --- scripts/lc-cache-lookup-docs wrapper (agent-facing) ---
 
-@test "bin/lc-cache-lookup-docs: returns cached docs when invoked from any cwd" {
+@test "scripts/lc-cache-lookup-docs: returns cached docs when invoked from any cwd" {
   local cache_path
   cache_path=$(_lc_cache_path)
   local now
@@ -773,22 +773,22 @@ JSON
   printf '{"schema":"1","warmed_at":%s,"tier1":{},"tier2":{"/facebook/react|hooks":{"docs":"cached docs body","fetched_at":%s}},"lockfile_fingerprint":{}}' "$now" "$now" >"$cache_path"
 
   cd "$TEST_TMP"
-  run bash "$BATS_TEST_DIRNAME/../bin/lc-cache-lookup-docs" "/facebook/react" "hooks"
+  run bash "$BATS_TEST_DIRNAME/../scripts/lc-cache-lookup-docs" "/facebook/react" "hooks"
   [ "$status" -eq 0 ]
   [ "$output" = "cached docs body" ]
 }
 
-@test "bin/lc-cache-lookup-docs: exits 0 with empty output when args missing" {
-  run bash "$BATS_TEST_DIRNAME/../bin/lc-cache-lookup-docs"
+@test "scripts/lc-cache-lookup-docs: exits 0 with empty output when args missing" {
+  run bash "$BATS_TEST_DIRNAME/../scripts/lc-cache-lookup-docs"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
 
-# --- bin/lc-cache-write wrapper (agent-facing) ---
+# --- scripts/lc-cache-write wrapper (agent-facing) ---
 
-@test "bin/lc-cache-write: tier1 subcommand writes an entry" {
+@test "scripts/lc-cache-write: tier1 subcommand writes an entry" {
   cd "$TEST_TMP"
-  run bash "$BATS_TEST_DIRNAME/../bin/lc-cache-write" tier1 react /facebook/react
+  run bash "$BATS_TEST_DIRNAME/../scripts/lc-cache-write" tier1 react /facebook/react
   [ "$status" -eq 0 ]
 
   local cache_path
@@ -797,12 +797,12 @@ JSON
   [ "$output" = "/facebook/react" ]
 }
 
-@test "bin/lc-cache-write: tier2 subcommand reads the docs body from the file-path arg" {
+@test "scripts/lc-cache-write: tier2 subcommand reads the docs body from the file-path arg" {
   local docs_file="$TEST_TMP/docs.md"
   printf '# Docs with `backticks` and $dollar signs' >"$docs_file"
 
   cd "$TEST_TMP"
-  run bash "$BATS_TEST_DIRNAME/../bin/lc-cache-write" tier2 /facebook/react hooks "$docs_file"
+  run bash "$BATS_TEST_DIRNAME/../scripts/lc-cache-write" tier2 /facebook/react hooks "$docs_file"
   [ "$status" -eq 0 ]
 
   local cache_path
@@ -811,12 +811,12 @@ JSON
   [ "$output" = '# Docs with `backticks` and $dollar signs' ]
 }
 
-@test "bin/lc-cache-write: tier2 subcommand preserves quotes and multi-line content" {
+@test "scripts/lc-cache-write: tier2 subcommand preserves quotes and multi-line content" {
   local docs_file="$TEST_TMP/docs-quotes.md"
   printf '# Title\n\nSome "quoted" and '"'"'single-quoted'"'"' text\nacross multiple lines.' >"$docs_file"
 
   cd "$TEST_TMP"
-  run bash "$BATS_TEST_DIRNAME/../bin/lc-cache-write" tier2 /facebook/react hooks "$docs_file"
+  run bash "$BATS_TEST_DIRNAME/../scripts/lc-cache-write" tier2 /facebook/react hooks "$docs_file"
   [ "$status" -eq 0 ]
 
   local cache_path
@@ -827,17 +827,17 @@ JSON
   [[ "$output" == *$'\n'"across multiple lines."* ]]
 }
 
-@test "bin/lc-cache-write: tier2 subcommand exits 0 without writing when the docs file is missing" {
+@test "scripts/lc-cache-write: tier2 subcommand exits 0 without writing when the docs file is missing" {
   cd "$TEST_TMP"
-  run bash "$BATS_TEST_DIRNAME/../bin/lc-cache-write" tier2 /facebook/react hooks "$TEST_TMP/nonexistent.md"
+  run bash "$BATS_TEST_DIRNAME/../scripts/lc-cache-write" tier2 /facebook/react hooks "$TEST_TMP/nonexistent.md"
   [ "$status" -eq 0 ]
   local cache_path
   cache_path=$(_lc_cache_path)
   [ ! -f "$cache_path" ]
 }
 
-@test "bin/lc-cache-write: unknown subcommand exits 0 silently" {
-  run bash "$BATS_TEST_DIRNAME/../bin/lc-cache-write" bogus a b
+@test "scripts/lc-cache-write: unknown subcommand exits 0 silently" {
+  run bash "$BATS_TEST_DIRNAME/../scripts/lc-cache-write" bogus a b
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }

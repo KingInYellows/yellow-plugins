@@ -19,7 +19,7 @@
   ],
   "mcpServers": {
     "ruvector": {
-      "command": "${CLAUDE_PLUGIN_ROOT}/bin/start-ruvector.sh",
+      "command": "${CLAUDE_PLUGIN_ROOT}/scripts/start-ruvector.sh",
       "args": [],
       "env": {
         "RUVECTOR_MCP_ALLOW": "hooks_capabilities,hooks_pretrain,hooks_recall,hooks_remember,hooks_stats"

@@ -17,7 +17,7 @@ hybrid MCP + REST API architecture.
      single-host installs.
   2. Shell `SEMGREP_APP_TOKEN` — power-user / multi-host fleet fallback.
 
-  Resolution happens in `bin/start-semgrep.sh` (the MCP wrapper). Empty
+  Resolution happens in `scripts/start-semgrep.sh` (the MCP wrapper). Empty
   userConfig values do NOT overwrite a working shell env value — this
   was a regression in earlier versions that this wrapper closes.
 
@@ -47,7 +47,7 @@ hybrid MCP + REST API architecture.
     `get_supported_languages`, `semgrep_scan_supply_chain`
   - Auth: `userConfig.semgrep_app_token` is the preferred source —
     Claude Code substitutes it into `SEMGREP_APP_TOKEN_USERCONFIG` and
-    the `bin/start-semgrep.sh` wrapper exports it as `SEMGREP_APP_TOKEN`
+    the `scripts/start-semgrep.sh` wrapper exports it as `SEMGREP_APP_TOKEN`
     for the MCP process. If userConfig is empty, the wrapper falls back
     to the shell `SEMGREP_APP_TOKEN` (passed through via the env block
     in `plugin.json`). See "Required Credentials" above for the full

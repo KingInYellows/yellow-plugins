@@ -62,7 +62,7 @@ plugins.** Instead:
      }
    }
    ```
-   And a wrapper script in `bin/start-foo.sh`:
+   And a wrapper script in `scripts/start-<server>.sh` (not `bin/`, which claude.ai refuses):
    ```bash
    if [ -n "${FOO_API_KEY_USERCONFIG:-}" ]; then
      export FOO_API_KEY="$FOO_API_KEY_USERCONFIG"

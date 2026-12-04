@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # yellow-research perplexity MCP wrapper.
 # Resolves PERPLEXITY_API_KEY from userConfig (preferred) or shell env
-# fallback via the shared resolver in bin/lib/resolve-mcp-key.sh.
+# fallback via the shared resolver in scripts/lib/resolve-mcp-key.sh.
 # PERPLEXITY_TIMEOUT_MS is passed through from plugin.json env unchanged.
 set -euo pipefail
 

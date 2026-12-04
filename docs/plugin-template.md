@@ -21,9 +21,8 @@ plugins/my-plugin/
 ├── hooks/                    ← Hook scripts (optional)
 │   └── scripts/
 │       └── session-start.sh
-├── bin/                      ← MCP server wrappers (optional)
-│   └── start-my-server.sh
-├── scripts/                  ← Lifecycle hooks (optional)
+├── scripts/                  ← MCP server wrappers + lifecycle scripts (optional)
+│   ├── start-my-server.sh    ← not bin/: claude.ai refuses plugins with files in bin/
 │   ├── install.sh
 │   └── uninstall.sh
 ├── package.json              ← name + version (required)
@@ -294,7 +293,7 @@ Markdown output style, or RULES 5b/5c fail the manifest.
   },
   "mcpServers": {
     "my-server": {
-      "command": "${CLAUDE_PLUGIN_ROOT}/bin/start-my-server.sh",
+      "command": "${CLAUDE_PLUGIN_ROOT}/scripts/start-my-server.sh",
       "env": {
         "MY_API_KEY_USERCONFIG": "${user_config.my_api_key}",
         "MY_API_KEY": "${MY_API_KEY:-}"
@@ -371,10 +370,10 @@ The `mcpServers.my-server` entry above points at a wrapper rather than at
 companion script — without it the server has no runnable command. The wrapper
 is where `userConfig` beats the shell env fallback (Rule 12 of
 `plugin-validation-guide.md`; canonical examples in
-`plugins/yellow-research/bin/start-perplexity.sh` and
-`plugins/yellow-semgrep/bin/start-semgrep.sh`).
+`plugins/yellow-research/scripts/start-perplexity.sh` and
+`plugins/yellow-semgrep/scripts/start-semgrep.sh`).
 
-**File**: `bin/start-my-server.sh` (`chmod +x` it)
+**File**: `scripts/start-my-server.sh` (`chmod +x` it)
 
 ```bash
 #!/usr/bin/env bash
@@ -618,7 +617,7 @@ a `SessionStart` hook as shown above.
 {
   "mcpServers": {
     "example-api": {
-      "command": "${CLAUDE_PLUGIN_ROOT}/bin/start-example-api.sh",
+      "command": "${CLAUDE_PLUGIN_ROOT}/scripts/start-example-api.sh",
       "env": {
         "EXAMPLE_API_TOKEN_USERCONFIG": "${user_config.example_api_token}",
         "EXAMPLE_API_TOKEN": "${EXAMPLE_API_TOKEN:-}"
