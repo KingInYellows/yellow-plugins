@@ -95,7 +95,11 @@ GIT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || {
   printf '[council] Error: not in a git repository\n' >&2
   exit 1
 }
-SYNTH_STATE="$GIT_ROOT/.git/council-synth.state"
+COUNCIL_GIT_DIR=$(git rev-parse --absolute-git-dir 2>/dev/null) || {
+  printf '[council] Error: cannot resolve the git directory\n' >&2
+  exit 1
+}
+SYNTH_STATE="$COUNCIL_GIT_DIR/council-synth.state"
 if [ -L "$SYNTH_STATE" ] || { [ -e "$SYNTH_STATE" ] && { [ ! -f "$SYNTH_STATE" ] || [ ! -O "$SYNTH_STATE" ]; }; }; then
   printf '[council] Error: %s is a symlink or not our regular file — refusing to use it; remove it manually and re-run /council\n' "$SYNTH_STATE" >&2
   exit 1
@@ -239,7 +243,11 @@ GIT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || {
   printf '[council] Error: not in a git repository\n' >&2
   exit 1
 }
-SYNTH_STATE="$GIT_ROOT/.git/council-synth.state"
+COUNCIL_GIT_DIR=$(git rev-parse --absolute-git-dir 2>/dev/null) || {
+  printf '[council] Error: cannot resolve the git directory\n' >&2
+  exit 1
+}
+SYNTH_STATE="$COUNCIL_GIT_DIR/council-synth.state"
 if [ ! -f "$SYNTH_STATE" ] || [ -L "$SYNTH_STATE" ] || [ ! -O "$SYNTH_STATE" ]; then
   printf '[council] Error: synthesis state file %s is missing, a symlink, or not ours — re-run /council\n' "$SYNTH_STATE" >&2
   exit 1
@@ -384,7 +392,7 @@ case "$CLAUDE_FENCED" in
     council_synth_abort ;;
 esac
 
-STATE_FILE="$GIT_ROOT/.git/council-state.tsv"
+STATE_FILE="$COUNCIL_GIT_DIR/council-state.tsv"
 [ -f "$STATE_FILE" ] || { printf '[council] Error: state file missing — Step 4 did not run\n' >&2; council_synth_abort; }
 declare -A REVIEWER_VERDICTS REVIEWER_CONFIDENCES REVIEWER_FENCED_PATHS
 STATE_REVIEWERS=()
@@ -693,7 +701,11 @@ GIT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || {
   printf '[council] Error: not in a git repository\n' >&2
   exit 1
 }
-SYNTH_STATE="$GIT_ROOT/.git/council-synth.state"
+COUNCIL_GIT_DIR=$(git rev-parse --absolute-git-dir 2>/dev/null) || {
+  printf '[council] Error: cannot resolve the git directory\n' >&2
+  exit 1
+}
+SYNTH_STATE="$COUNCIL_GIT_DIR/council-synth.state"
 if [ ! -f "$SYNTH_STATE" ] || [ -L "$SYNTH_STATE" ] || [ ! -O "$SYNTH_STATE" ]; then
   printf '[council] Error: synthesis state file %s is missing, a symlink, or not ours — re-run /council\n' "$SYNTH_STATE" >&2
   exit 1
@@ -771,7 +783,11 @@ GIT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || {
   printf '[council] Error: not in a git repository\n' >&2
   exit 1
 }
-SYNTH_STATE="$GIT_ROOT/.git/council-synth.state"
+COUNCIL_GIT_DIR=$(git rev-parse --absolute-git-dir 2>/dev/null) || {
+  printf '[council] Error: cannot resolve the git directory\n' >&2
+  exit 1
+}
+SYNTH_STATE="$COUNCIL_GIT_DIR/council-synth.state"
 if [ ! -f "$SYNTH_STATE" ] || [ -L "$SYNTH_STATE" ] || [ ! -O "$SYNTH_STATE" ]; then
   printf '[council] Error: synthesis state file %s is missing, a symlink, or not ours — re-run /council\n' "$SYNTH_STATE" >&2
   exit 1

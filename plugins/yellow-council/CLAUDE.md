@@ -109,9 +109,11 @@ and never auto-commits. The user decides what to do with the verdicts.
   buckets in shell. `council-patterns` SKILL.md "Synthesis Contract (V2)" has
   the rules.
   The staging directory's capability lives in a shell-owned
-  `.git/council-synth.state`, one synthesis per checkout, though reclaiming a
-  stale state file can race a new run's claim and admit two syntheses in one
-  checkout (a millisecond window, recorded as a residual). The final unlink in
+  `council-synth.state` in the checkout's git dir (`git rev-parse
+  --absolute-git-dir`: `.git/` in a plain clone, the worktree's own directory
+  in a linked worktree; Step 4's `council-state.tsv` lives there too), one
+  synthesis per checkout, though reclaiming a stale state file can race a new
+  run's claim and admit two syntheses in one checkout (a millisecond window, recorded as a residual). The final unlink in
   `council_rm_synth_state` is by pathname after validation, so a reclaim that
   lands between the check and the `rm` can remove another run's fresh claim;
   narrow, same class as the reclaim race. The Step 8 Cancel block also removes

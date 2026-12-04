@@ -242,6 +242,53 @@ parse_in() {
   run_in "$profile" "cd '$repo' && . '$fence' && parse_reviewer_return \"\$(cat '$textfile')\" '$reviewer' && cat .git/council-state.tsv"
 }
 
+@test "the Step 4 parse fence writes its state file into a linked worktree's own git dir" {
+  local profile txt="${BATS_TEST_TMPDIR}/ret.txt" fence="${BATS_TEST_TMPDIR}/parse-fence.sh"
+  local main="${BATS_TEST_TMPDIR}/main-repo" wt="${BATS_TEST_TMPDIR}/wt" gd
+  printf '%s\n' "Agent failed: You've hit your session limit · resets 3:40pm (America/New_York)" >| "$txt"
+  extract_fence_after "$COUNCIL_MD" 'Parse each return value into structured data.' "$fence.raw"
+  sed -e 's|<literal CLAUDE_FENCED_FILE value from Step 4>|/tmp/council-claude-fenced-TESTFIXED.txt|' "$fence.raw" >| "$fence"
+  for profile in $PROFILES; do
+    rm -rf "$main" "$wt"
+    mkdir -p "$main"
+    git -C "$main" init -q
+    git -C "$main" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
+    git -C "$main" worktree add -q --detach "$wt"
+    [ -f "$wt/.git" ]
+    gd=$(git -C "$wt" rev-parse --absolute-git-dir)
+    run_in "$profile" "cd '$wt' && . '$fence' && parse_reviewer_return \"\$(cat '$txt')\" claude"
+    [ "$status" -eq 0 ] || { echo "$profile: $stderr"; return 1; }
+    grep -q '^claude	QUOTA_EXHAUSTED	' "$gd/council-state.tsv" || { echo "$profile: $(cat "$gd/council-state.tsv" 2>&1)"; return 1; }
+    [ ! -e "$main/.git/council-state.tsv" ]
+  done
+  rm -rf "$main" "$wt"
+}
+
+@test "the Step 4 parse fence refuses a symlinked state file and leaves its target intact" {
+  local profile txt="${BATS_TEST_TMPDIR}/ret.txt" fence="${BATS_TEST_TMPDIR}/parse-fence.sh"
+  local repo="${BATS_TEST_TMPDIR}/repo" victim="${BATS_TEST_TMPDIR}/victim.txt"
+  printf '%s\n' 'Verdict: APPROVE' >| "$txt"
+  extract_fence_after "$COUNCIL_MD" 'Parse each return value into structured data.' "$fence.raw"
+  sed -e 's|<literal CLAUDE_FENCED_FILE value from Step 4>|/tmp/council-claude-fenced-TESTFIXED.txt|' "$fence.raw" >| "$fence"
+  for profile in $PROFILES; do
+    rm -rf "$repo"
+    mkdir -p "$repo"
+    git -C "$repo" init -q
+    printf '%s\n' 'keep me' >| "$victim"
+    ln -s "$victim" "$repo/.git/council-state.tsv"
+    run_in "$profile" "cd '$repo' && . '$fence'"
+    [ "$status" -ne 0 ]
+    [[ "$stderr" == *"is a symlink or not a regular file"* ]] || { echo "$profile: $stderr"; return 1; }
+    [ "$(cat "$victim")" = "keep me" ]
+    rm -f "$repo/.git/council-state.tsv"
+    mkdir "$repo/.git/council-state.tsv"
+    run_in "$profile" "cd '$repo' && . '$fence'"
+    [ "$status" -ne 0 ]
+    [[ "$stderr" == *"is a symlink or not a regular file"* ]] || { echo "$profile dir: $stderr"; return 1; }
+  done
+  rm -rf "$repo" "$victim"
+}
+
 @test "a claude spawn failure carrying a quota string is recorded QUOTA_EXHAUSTED with its ETA" {
   local profile txt="${BATS_TEST_TMPDIR}/ret.txt"
   printf '%s\n' "Agent failed: You've hit your session limit · resets 3:40pm (America/New_York)" >| "$txt"

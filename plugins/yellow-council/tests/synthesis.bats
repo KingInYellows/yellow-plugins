@@ -792,10 +792,22 @@ question a  --single-pass   b|1'
 # setup_council_run — a throwaway git repo with a Step 4 state file and fenced
 # files shaped like each reviewer's real output; sets REPO, CF (claude path),
 # GF (gemini path), CX (codex path).
+# With COUNCIL_TEST_WORKTREE=1, REPO is a linked worktree of a throwaway main
+# repo instead, so $REPO/.git is a file and GITDIR is the worktree's own git dir.
 setup_council_run() {
   REPO="${BATS_TEST_TMPDIR}/repo"
-  mkdir -p "$REPO"
-  git -C "$REPO" init -q
+  if [ "${COUNCIL_TEST_WORKTREE:-0}" = 1 ]; then
+    local main="${BATS_TEST_TMPDIR}/main-repo"
+    rm -rf "$main"
+    mkdir -p "$main"
+    git -C "$main" init -q
+    git -C "$main" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
+    git -C "$main" worktree add -q --detach "$REPO"
+  else
+    mkdir -p "$REPO"
+    git -C "$REPO" init -q
+  fi
+  GITDIR=$(git -C "$REPO" rev-parse --absolute-git-dir)
   CF=$(mktemp -u /tmp/council-claude-fenced-XXXXXX.txt)
   GF=$(mktemp /tmp/council-gemini-fenced-XXXXXX.txt)
   CX=$(mktemp /tmp/council-codex-fenced-XXXXXX.txt)
@@ -810,13 +822,13 @@ setup_council_run() {
     '**[P2] codex — src/b.ts:9** Title.' '  Finding: body' \
     '--- end council-output:S1 ---' '--- end codex-output ---' 'Resume' >| "$CX"
   printf 'claude\tREVISE\tHIGH\t%s\ncodex\tREVISE\tLOW\t%s\ngemini\tAPPROVE\tMEDIUM\t%s\nopencode\tTIMEOUT\tN/A\t\n' \
-    "$CF" "$CX" "$GF" >| "$REPO/.git/council-state.tsv"
+    "$CF" "$CX" "$GF" >| "$GITDIR/council-state.tsv"
 }
 
 # write_synth_state <dir> <token> — what 5a writes to the shell-owned state
 # file in $REPO's git dir (line 1 dir, line 2 token).
 write_synth_state() {
-  printf '%s\n%s\n' "$1" "$2" >| "$REPO/.git/council-synth.state"
+  printf '%s\n%s\n' "$1" "$2" >| "$GITDIR/council-synth.state"
 }
 
 # is_mode_600 <path> — portable (no GNU stat): the permission string is -rw-------.
@@ -947,6 +959,48 @@ teardown() {
     [ ! -e "$SD" ]
     [ ! -e "$st" ]
     rm -rf "$REPO"
+  done
+}
+
+@test "Steps 5a-5b-5e keep their state in a linked worktree's own git dir" {
+  local s5a="${BATS_TEST_TMPDIR}/5a.sh" s5b="${BATS_TEST_TMPDIR}/5b.sh" s5e="${BATS_TEST_TMPDIR}/5e.sh"
+  extract_fence_after "$COUNCIL_MD" '#### 5a ' "$s5a"
+  extract_fence_after "$COUNCIL_MD" '#### 5b ' "$s5b"
+  extract_fence_after "$COUNCIL_MD" '#### 5e ' "$s5e"
+  local profile st main_gd
+  for profile in $PROFILES; do
+    COUNCIL_TEST_WORKTREE=1 setup_council_run
+    # .git is a file here: the old "$GIT_ROOT/.git/..." paths failed with
+    # "Not a directory".
+    [ -f "$REPO/.git" ]
+    main_gd=$(git -C "${BATS_TEST_TMPDIR}/main-repo" rev-parse --absolute-git-dir)
+    [ "$GITDIR" != "$main_gd" ]
+    run_in "$profile" "$FIRST_AWK" "cd '$REPO' && . '$s5a'"
+    [ "$status" -eq 0 ] || { echo "$profile 5a: $stderr"; return 1; }
+    SD=$(printf '%s\n' "$output" | sed -n 's/^COUNCIL_SYNTH_DIR=//p')
+    st="$GITDIR/council-synth.state"
+    [ -f "$st" ] && [ ! -L "$st" ]
+    [ ! -e "$main_gd/council-synth.state" ]
+    [ "$(sed -n 1p "$st")" = "$SD" ]
+    printf '%s\n' 'Codex overall summary' >| "$SD/codex.summary.txt"
+    sed -e "s|<literal CLAUDE_FENCED_FILE value from Step 4>|$CF|" "$s5b" >| "$s5b.sub"
+    run_fence "$profile" "$FIRST_AWK" "cd '$REPO' && ARGUMENTS=review && . '$s5b.sub'"
+    [ "$status" -eq 0 ] || { echo "$profile 5b: $stderr"; return 1; }
+    [ -f "$SD/forward.txt" ]
+    local ids
+    ids=$(sed -n 's/^\[\(S[1-4]-F[0-9]*\)\] severity=.*/\1/p' "$SD/forward.txt")
+    {
+      printf '| id | group | citations | conflict | citation | correctness | completeness | severity | constraints | support | ruling | confidence |\n'
+      printf '|---|---|---|---|---|---|---|---|---|---|---|---|\n'
+      printf '%s\n' "$ids" | awk '{ printf "| %s | G%d | 1 | no | x | verified | holds | calibrated | holds | well-supported | upheld | HIGH |\n", $1, NR }'
+    } >| "$SD/pass-a.md"
+    run_fence "$profile" "$FIRST_AWK" "cd '$REPO' && . '$s5e'"
+    [ "$status" -eq 0 ] || { echo "$profile 5e: $stderr"; return 1; }
+    [[ "$output" == *BUCKET_TOTALS* ]]
+    [ ! -e "$SD" ]
+    [ ! -e "$st" ]
+    git -C "${BATS_TEST_TMPDIR}/main-repo" worktree remove --force "$REPO"
+    rm -rf "${BATS_TEST_TMPDIR}/main-repo" "$REPO"
   done
 }
 
