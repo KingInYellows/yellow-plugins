@@ -756,7 +756,7 @@ function dedup(raw) {
 // reliability findings on one changed line range (within CORROBORATION_WINDOW,
 // two or more shared title words), the most severe, most confident one is
 // raised to P1 and absorbs the rest. P1 means three verifier lenses; a
-// promoted finding without a confirmed majority drops back to P2 in Rank.
+// promoted finding with fewer than two confirmations drops back to P2 in Rank.
 // Low tier runs fewer than three hunters and one lens, so it never promotes.
 const CORROBORATION_MIN = 3;
 const CORROBORATION_WINDOW = 10;
@@ -769,9 +769,19 @@ function relatedTitles(a, b) {
   );
 }
 
-// A cluster's representative title and the titles dedup merged into it.
+// A cluster's representative title and the titles of the P2-or-worse
+// corroborating-category reports dedup merged into it. A P3 or off-category
+// title cannot link clusters, since its author does not count either.
+function eligibleReport(o) {
+  return (
+    o.title &&
+    sevRank(o.severity) <= sevRank('P2') &&
+    CORROBORATION_CATEGORIES.includes(o.category)
+  );
+}
+
 function clusterTitles(c) {
-  return [c.title].concat(c.others.map((o) => o.title).filter(Boolean));
+  return [c.title].concat(c.others.filter(eligibleReport).map((o) => o.title));
 }
 
 function relatedClusters(a, b) {
@@ -831,7 +841,15 @@ function corroborate(clusters) {
     ) {
       continue;
     }
-    const related = clusters.filter((f) => corroborates(rep, f));
+    // Every pair in the group must agree on known rules, not only each
+    // member with the representative: an unclassified representative could
+    // otherwise absorb two neighbours with different known rules.
+    const related = [];
+    for (const f of clusters) {
+      if (corroborates(rep, f) && !related.some((g) => distinctRules(g, f))) {
+        related.push(f);
+      }
+    }
     const reviewers = new Set();
     for (const f of [rep, ...related]) {
       for (const r of eligibleReviewers(f)) reviewers.add(r);
@@ -843,7 +861,15 @@ function corroborate(clusters) {
     for (const f of related) {
       f.absorbed = true;
       rep.others.push(
-        ...[{ title: f.title, file: f.file, line: f.line }].concat(f.others)
+        ...[
+          {
+            title: f.title,
+            file: f.file,
+            line: f.line,
+            severity: f.severity,
+            category: f.category,
+          },
+        ].concat(f.others)
       );
       if (!rep.suggested_fix && f.suggested_fix) {
         rep.suggested_fix = f.suggested_fix;
@@ -1144,9 +1170,13 @@ candidates.forEach((f, i) => {
     });
     return;
   }
-  if (f.corroborated && d.unverified) {
+  // A promotion stands only on two or more cited confirmations, so a single
+  // confirmation with the other lenses missing cannot keep it at P1.
+  if (f.corroborated && d.votes.confirmed < 2) {
     f.severity = 'P2';
-    log(`Rank: ${f.id} back to P2, corroborated but no confirmed majority`);
+    log(
+      `Rank: ${f.id} back to P2, corroborated but fewer than two confirmations`
+    );
   }
   kept.push({
     id: f.id,

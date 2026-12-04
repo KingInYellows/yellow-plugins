@@ -852,8 +852,87 @@ describe('review-gate corroboration (CLAUDE-417)', () => {
       unverified: true,
     });
     expect(r.logs).toContain(
-      'Rank: F1 back to P2, corroborated but no confirmed majority'
+      'Rank: F1 back to P2, corroborated but fewer than two confirmations'
     );
+  });
+
+  it('drops a promotion with one confirmation and two missing verdicts', async () => {
+    let i = 0;
+    const r = await corroboratedRun({
+      voter: () => (i++ === 0 ? confirmed('src/a.sh', 199) : null),
+    });
+    expect(r.result.findings[0]).toMatchObject({
+      severity: 'P2',
+      display: 'Nit',
+    });
+  });
+
+  it('does not let a P3 title link P2 clusters', async () => {
+    const r = await run(
+      baseArgs({ include: [...three, 'project-compliance-reviewer'] }),
+      {
+        hunter: (name) => {
+          const t: Record<string, [string, number, string]> = {
+            'correctness-reviewer': [
+              'Unquoted variable in the copy step',
+              40,
+              'P2',
+            ],
+            'project-compliance-reviewer': [
+              'Unquoted variable: filenames with whitespace break the copy step',
+              41,
+              'P3',
+            ],
+            'adversarial-reviewer': [
+              'Filenames containing whitespace split into arguments',
+              44,
+              'P2',
+            ],
+            'security-reviewer': [
+              'Whitespace filenames become extra args',
+              48,
+              'P2',
+            ],
+          };
+          return {
+            reviewer: name,
+            findings: [
+              finding({
+                title: t[name][0],
+                line: t[name][1],
+                severity: t[name][2],
+                category: 'correctness',
+                confidence: name === 'correctness-reviewer' ? 90 : 60,
+              }),
+            ],
+          };
+        },
+      }
+    );
+    expect(r.logs.some((l) => /raised to P1/.test(l))).toBe(false);
+  });
+
+  it('keeps neighbours with different known rules out of one group', async () => {
+    const r = await run(baseArgs({ include: three }), {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: [
+          finding({
+            title: titles[name],
+            line: lines[name] === 195 ? 195 : lines[name] === 191 ? 186 : 204,
+            category: 'security',
+            confidence: name === 'correctness-reviewer' ? 90 : 60,
+            rule:
+              name === 'adversarial-reviewer'
+                ? 'injection'
+                : name === 'security-reviewer'
+                  ? 'path-traversal'
+                  : undefined,
+          }),
+        ],
+      }),
+    });
+    expect(r.logs.some((l) => /raised to P1/.test(l))).toBe(false);
   });
 
   it('does not promote in a low-tier run', async () => {
