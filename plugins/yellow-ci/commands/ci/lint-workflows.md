@@ -1,6 +1,7 @@
 ---
 name: ci:lint-workflows
-description: "Lint GitHub Actions workflows for self-hosted runner issues. Use when user wants to check workflows before pushing, asks \"lint CI\", \"check workflows\", or wants to find common pitfalls in their GitHub Actions configuration."
+# prettier-ignore
+description: "Use when the user asks to lint or check GitHub Actions workflows or find common CI pitfalls, often before pushing. Finds self-hosted runner pitfalls (W01-W14) and previews any fix."
 argument-hint: '[workflow-file.yml]'
 allowed-tools:
   - Bash

@@ -1,6 +1,7 @@
 ---
 name: ci:report-linear
-description: "Diagnose a CI failure and create a Linear bug issue. Use when CI has failed and you want to track the fix in Linear. Requires yellow-linear to be installed."
+# prettier-ignore
+description: "Use when a CI run failed and the user wants it filed as a Linear bug. Diagnoses the run, then creates the issue. Needs yellow-linear."
 argument-hint: '[run-id] [--repo owner/name]'
 allowed-tools:
   - Bash

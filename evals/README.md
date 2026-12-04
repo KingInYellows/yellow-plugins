@@ -97,10 +97,10 @@ Use `--case '<plugin>--<component>--p*'` (or `--n*`) to rerun one side.
 Measured 2026-11-19 on Claude Code 2.1.328: about 0.09 USD API-equivalent per
 run (not a bill) for a quiet run, 0.15 to 0.22 when the target fires and loads
 its body. Every run pays its own cache write. One set at 3 runs is about 5 to 6
-USD. The original 64-query full run cost 19.99 USD. For the current 86 queries,
-the runner's conservative default estimate is 57 USD (86 queries × 3 runs × 0.22
-USD, rounded up). A full refresh therefore requires an explicit approved cap.
-Rerun only the affected sets when possible.
+USD. The original 64-query full run cost 19.99 USD. For the current 102 queries,
+the runner's conservative default estimate is 68 USD (102 queries × 3 runs ×
+0.22 USD, rounded up). A full refresh therefore requires an explicit approved
+cap. Rerun only the affected sets when possible.
 
 ## What fires instead
 
@@ -149,10 +149,11 @@ The table shows the current baseline for each set.
 | `yellow-review:resolve-pr` |   1.00 |        1.00 |          1.00 |                    1.00 |
 | `yellow-review:review-pr`  |   1.00 |        1.00 |          1.00 |                    0.96 |
 | `yellow-docs:review`       |   0.88 |        1.00 |          0.83 |                    0.83 |
+| `yellow-ci:diagnose`       |   1.00 |        1.00 |          1.00 |                    1.00 |
 
 No near miss fired its target in the listed results. The later runs used Sonnet
 5.5 and 3 runs per query, on Claude Code 2.1.332 until 2026-11-30, 2.1.335 from
-2026-12-03 and 2.1.336 for the CLAUDE-413/416 refresh.
+2026-12-03 and 2.1.336 for the CLAUDE-413/416 refresh and `yellow-ci:diagnose`.
 
 - **2026-11-25.** The first CLAUDE-326 slice raised recall for `debugging` from
   0.13 to 1.00 and `/flow:plan` from 0.25 to 0.75. The two sets cost 7.45 USD
@@ -208,3 +209,11 @@ No near miss fired its target in the listed results. The later runs used Sonnet
   to run-to-run variance but does not prove it: no base screen ran on the same
   CLI and query set. The full run stays the baseline. No near miss fired in
   either set. Claude Code 2.1.336, 7.58 USD API-equivalent in all, not a bill.
+- **2026-12-03.** CLAUDE-326 slice 4 added the `yellow-ci:diagnose` set (8
+  failed-run diagnoses, 8 near misses naming CI status, workflow lint, runner
+  health, runner setup, caching, writing a workflow and a local test failure).
+  The target is the `ci-diagnose` skill that `/ci:diagnose` wraps. The old
+  description already scored 1.00 on every metric. The trigger-first rewrite of
+  every yellow-ci description also scored 1.00 with no near miss firing,
+  lowering yellow-ci from 4,515 to 3,599 characters. Three runs, Claude Code
+  2.1.336: 7.02 USD API-equivalent, not a bill.

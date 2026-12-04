@@ -1,6 +1,7 @@
 ---
 name: failure-analyst
-description: "CI failure diagnosis specialist that analyzes GitHub Actions logs against a failure pattern library (F01-F12). Use when CI builds fail and you need to identify root cause, when user asks \"why did CI fail?\", \"diagnose the build\", \"what broke?\", or when analyzing exit codes from failed runs."
+# prettier-ignore
+description: "Use when a CI run failed and its logs need root-cause analysis: why CI failed, what broke, or a failed run's exit code. Matches logs to failure patterns F01-F12."
 model: sonnet
 effort: medium
 color: red

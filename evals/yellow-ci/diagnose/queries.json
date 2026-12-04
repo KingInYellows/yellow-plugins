@@ -1,0 +1,85 @@
+{
+  "source": "plugins/yellow-ci/skills/ci-diagnose/SKILL.md",
+  "queries": [
+    {
+      "q": "CI failed on my last push to main. Why did it fail?",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "The GitHub Actions build for PR 412 is red. Figure out what broke and how to fix it.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Diagnose GitHub Actions run 9876543210 in acme/api; the test job keeps failing.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Our nightly workflow failed again on the self-hosted runner. What's the root cause?",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "What broke the build? The deploy workflow went red an hour ago.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Look at the failed CI run on my branch and tell me how to get it green.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "The build job in GitHub Actions exits with code 137. Can you work out why?",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "The pipeline has been failing in GitHub Actions since this morning. Find out why.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Show me the status of the latest CI runs on this repo.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Lint .github/workflows/ci.yml for self-hosted runner pitfalls before I push.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Is our self-hosted runner runner-01 healthy? Check its disk and Docker over SSH.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Our CI is slow. Suggest caching changes to speed up the GitHub Actions workflows.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Write a GitHub Actions workflow that runs pnpm test on every pull request.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "My unit test test_parse_date fails locally with an AssertionError. Fix it.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "Set up the SSH config so the CI tooling can reach our new self-hosted runners.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "What does runs-on: self-hosted mean in a GitHub Actions workflow file?",
+      "trigger": false,
+      "split": "heldout"
+    }
+  ]
+}

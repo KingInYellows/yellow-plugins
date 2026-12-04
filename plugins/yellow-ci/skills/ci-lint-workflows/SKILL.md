@@ -1,6 +1,7 @@
 ---
 name: ci-lint-workflows
-description: 'Lint GitHub Actions workflows for self-hosted runner issues (W01-W14). Use when checking workflows before pushing or finding common CI pitfalls; previews and confirms before applying any fix.'
+# prettier-ignore
+description: "Use when the user asks to lint or check GitHub Actions workflow files or find common CI pitfalls, often before pushing. Finds self-hosted runner pitfalls (W01-W14); previews and confirms before applying any fix."
 user-invocable: false
 ---
 

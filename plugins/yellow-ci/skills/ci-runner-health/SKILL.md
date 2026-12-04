@@ -1,7 +1,7 @@
 ---
 name: ci-runner-health
 # prettier-ignore
-description: 'Check self-hosted runner health via SSH, with deep runner diagnostics folded in. Use when the user asks for runner status, whether a runner is healthy, or wants to verify infrastructure before diagnosing CI failures.'
+description: "Use when the user asks for self-hosted runner status, whether a runner is healthy, online or offline, or short on disk, or wants infrastructure checked before diagnosing CI. Checks it over SSH, with deep diagnostics."
 user-invocable: false
 ---
 

@@ -1,6 +1,7 @@
 ---
 name: ci:setup-self-hosted
-description: 'Inventory available self-hosted runners and optimize workflow jobs to use the best runner based on labels, OS, and live load. Use when runner assignments look suboptimal, jobs are queuing on the wrong runner, or after registering new self-hosted runners.'
+# prettier-ignore
+description: "Use when jobs queue on the wrong self-hosted runner, runs-on assignments look off, or new runners were registered. Inventories runners and reassigns jobs by labels, OS and live load."
 argument-hint: ''
 allowed-tools:
   - Bash

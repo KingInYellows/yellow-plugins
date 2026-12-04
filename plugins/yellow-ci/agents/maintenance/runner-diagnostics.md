@@ -1,6 +1,7 @@
 ---
 name: runner-diagnostics
-description: "Deep runner diagnostics specialist for self-hosted GitHub Actions runners. Use when runner infrastructure issues are suspected (not application failures). Triggers on \"check runner health\", \"runner offline\", \"investigate runner\", or when failure-analyst identifies runner-side patterns (F02 disk full, F04 Docker, F09 runner agent)."
+# prettier-ignore
+description: "Use when a self-hosted runner problem is suspected rather than an application failure: runner offline, disk full (F02), Docker (F04) or runner agent (F09) faults. Investigates the runner in depth."
 model: sonnet
 effort: medium
 color: yellow

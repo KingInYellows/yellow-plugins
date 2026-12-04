@@ -1,6 +1,7 @@
 ---
 name: ci:diagnose
-description: "Diagnose CI failure and suggest fixes. Use when user wants to analyze a failed GitHub Actions run, understand why CI broke, or get actionable fix suggestions."
+# prettier-ignore
+description: "Use when a GitHub Actions run failed and the user asks why CI broke or how to fix it. Matches the run's logs to failure patterns F01-F12 and reports root cause and fixes."
 argument-hint: '[run-id] [--repo owner/name]'
 allowed-tools:
   - Bash

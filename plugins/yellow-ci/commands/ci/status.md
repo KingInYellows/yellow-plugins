@@ -1,6 +1,7 @@
 ---
 name: ci:status
-description: "Show recent CI workflow run status. Use when user asks \"CI status\", \"recent builds\", \"what's running\", or needs to find run IDs for diagnosis."
+# prettier-ignore
+description: "Use when the user asks for CI status, recent builds, what is running, or needs to find a run ID. Lists recent GitHub Actions runs."
 allowed-tools:
   - Bash
   - Skill
