@@ -97,10 +97,10 @@ Use `--case '<plugin>--<component>--p*'` (or `--n*`) to rerun one side.
 Measured 2026-11-19 on Claude Code 2.1.328: about 0.09 USD API-equivalent per
 run (not a bill) for a quiet run, 0.15 to 0.22 when the target fires and loads
 its body. Every run pays its own cache write. One set at 3 runs is about 5 to 6
-USD. The original 64-query full run cost 19.99 USD. For the current 84 queries,
-the runner's conservative default estimate is 56 USD (84 queries × 3 runs × 0.22
-USD, rounded up). A full refresh therefore requires an explicit approved cap.
-Rerun only the affected sets when possible.
+USD. The original 64-query full run cost 19.99 USD. For the current 100 queries,
+the runner's conservative default estimate is 66 USD (100 queries × 3 runs ×
+0.22 USD, rounded up). A full refresh therefore requires an explicit approved
+cap. Rerun only the affected sets when possible.
 
 ## What fires instead
 
@@ -203,5 +203,5 @@ from 2026-12-03 (2.1.336 for `yellow-ci:diagnose`).
   The target is the `ci-diagnose` skill that `/ci:diagnose` wraps. The old
   description already scored 1.00 on every metric. The trigger-first rewrite of
   every yellow-ci description also scored 1.00 with no near miss firing,
-  lowering yellow-ci from 4,515 to 3,551 characters. Three runs, Claude Code
+  lowering yellow-ci from 4,515 to 3,599 characters. Three runs, Claude Code
   2.1.336: 7.02 USD API-equivalent, not a bill.
