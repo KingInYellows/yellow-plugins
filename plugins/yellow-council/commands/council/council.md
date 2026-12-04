@@ -85,8 +85,8 @@ its exact procedure, under `${CLAUDE_PLUGIN_ROOT}/references/council/`.
    Derive the slug and target path, then stage, write and assemble the full
    report with every reviewer's redacted output.
 6. **Confirm and save** (Steps 8 and 9). Read `references/council/save.md`. Ask
-   with `AskUserQuestion` before any write; on Cancel run its cleanup. On Save,
-   copy the assembled report into `docs/council/` and clean up.
+   with `AskUserQuestion` before saving the report; on Cancel run its cleanup.
+   On Save, copy the assembled report into `docs/council/` and clean up.
 7. **Inline output** (Step 10). No reference. Print the synthesis report
    (Headline, Agreement, Disagreement, Summary) to the user. Do not paste raw
    reviewer outputs inline; give the file path:

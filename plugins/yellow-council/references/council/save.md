@@ -2,8 +2,9 @@
 
 ### Step 8: Confirmation gate (AskUserQuestion)
 
-Every file write must be gated by AskUserQuestion — there is no batch-size
-threshold below which confirmation may be skipped. Show the user:
+Saving the report into `docs/council/` must be gated by AskUserQuestion — there
+is no batch-size threshold below which confirmation may be skipped. Staging,
+state and temp files earlier steps wrote are not gated. Show the user:
 
 - Resolved `$REPORT_PATH` (the `COUNCIL_REPORT_PATH` value Step 6 printed)
 - Headline summary (one line)
