@@ -86,6 +86,13 @@ const COUNCIL_MD = 'plugins/yellow-council/commands/council/council.md';
  */
 const SCAN_FILES = [
   'plugins/yellow-council/commands/council/council.md',
+  'plugins/yellow-council/references/council/preflight.md',
+  'plugins/yellow-council/references/council/pack.md',
+  'plugins/yellow-council/references/council/fan-out.md',
+  'plugins/yellow-council/references/council/synthesis.md',
+  'plugins/yellow-council/references/council/report.md',
+  'plugins/yellow-council/references/council/save.md',
+  'plugins/yellow-council/references/council/failure-modes.md',
   'plugins/yellow-council/commands/council/setup.md',
   'plugins/yellow-council/CLAUDE.md',
   'plugins/yellow-council/README.md',
@@ -112,6 +119,7 @@ const ANCHOR_MARKERS = ['function cred_hit(', 'function strip_deco('];
 const REDACTION_LIB =
   'plugins/yellow-council/tests/lib/extract-redaction-awk.bash';
 const SKILL_MD = 'plugins/yellow-council/skills/council-patterns/SKILL.md';
+const REFERENCES_DIR = 'plugins/yellow-council/references/council';
 
 function agentPath(r: ReviewerSpec): string {
   const owner = r.name === 'codex' ? 'yellow-codex' : 'yellow-council';
@@ -142,6 +150,11 @@ function writeFixture(
     libExtra?: string;
     /** Roster `redaction_extra_sources`; every entry must be in REDACTION_SOURCES. */
     redactionExtraSources?: string[];
+    /**
+     * Put the definition sites in the step references, as the real /council
+     * spine does: the loop in preflight.md and the spawn block in fan-out.md.
+     */
+    splitSites?: boolean;
   } = {}
 ): void {
   const reviewers = opts.reviewers ?? BASE_REVIEWERS;
@@ -173,11 +186,27 @@ function writeFixture(
     .map((id, i) => `${i + 1}. \`Agent(subagent_type="${id}", prompt=<pack>)\``)
     .join('\n');
 
-  writeFile(
-    root,
-    COUNCIL_MD,
-    `# council\n\nSpawn block:\n\n${spawns}\n\n\`\`\`bash\nfor reviewer in ${loop}; do\n  :\ndone\n\`\`\`\n`
-  );
+  const spawnBlock = `Spawn block:\n\n${spawns}\n`;
+  const loopBlock = `\`\`\`bash\nfor reviewer in ${loop}; do\n  :\ndone\n\`\`\`\n`;
+  if (opts.splitSites) {
+    writeFile(
+      root,
+      COUNCIL_MD,
+      '# council\n\nA spine. Steps live in references.\n'
+    );
+    writeFile(
+      root,
+      `${REFERENCES_DIR}/preflight.md`,
+      `# preflight\n\n${loopBlock}`
+    );
+    writeFile(
+      root,
+      `${REFERENCES_DIR}/fan-out.md`,
+      `# fan-out\n\n${spawnBlock}`
+    );
+  } else {
+    writeFile(root, COUNCIL_MD, `# council\n\n${spawnBlock}\n${loopBlock}`);
+  }
 
   const sources = opts.redactionSources ?? [
     ...reviewers.filter((r) => r.awk).map((r) => agentPath(r)),
@@ -260,6 +289,50 @@ describe('validate-council-roster', () => {
 
       expect(status).toBe(0);
       expect(stdout).toMatch(/4 reviewers, 3 CLI/);
+    });
+
+    it('reads the definition sites across the spine and its references', () => {
+      writeFixture(root, { splitSites: true });
+      stamp(root);
+
+      const { status, stdout } = run(root);
+
+      expect(status).toBe(0);
+      expect(stdout).toMatch(/4 reviewers, 3 CLI/);
+    });
+
+    it('fails when a reference loop drops a reviewer', () => {
+      writeFixture(root, {
+        splitSites: true,
+        loopNames: ['claude', 'codex', 'gemini'],
+      });
+
+      const { status, stderr } = run(root);
+
+      expect(status).toBe(1);
+      expect(stderr).toMatch(/reviewer loop is "claude codex gemini"/);
+    });
+
+    it('fails when a reference spawns an agent absent from the roster', () => {
+      writeFixture(root, {
+        splitSites: true,
+        spawnIds: [
+          ...BASE_REVIEWERS.map((r) => agentId(r)),
+          'yellow-grok:review:grok-reviewer',
+        ],
+      });
+
+      expect(run(root).status).toBe(1);
+    });
+
+    it('fails when a step reference is missing', () => {
+      writeFixture(root, { splitSites: true });
+      rmSync(join(root, `${REFERENCES_DIR}/save.md`));
+
+      const { status, stderr } = run(root);
+
+      expect(status).toBe(1);
+      expect(stderr).toMatch(/references\/council\/save\.md not found/);
     });
 
     it('fails when the loop drops a reviewer', () => {

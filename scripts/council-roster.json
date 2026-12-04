@@ -36,7 +36,8 @@
   ],
   "redaction_extra_sources": [
     "plugins/yellow-council/skills/council-patterns/SKILL.md",
-    "plugins/yellow-council/commands/council/council.md"
+    "plugins/yellow-council/references/council/fan-out.md",
+    "plugins/yellow-council/references/council/report.md"
   ],
   "redaction_known_untested": [],
   "prose_sites": {
@@ -63,6 +64,11 @@
     "plugins/yellow-council/commands/council/setup.md": "1efa59b3",
     "plugins/yellow-council/lib/council-synthesis.sh": "1efa59b3",
     "plugins/yellow-council/package.json": "1efa59b3",
+    "plugins/yellow-council/references/council/failure-modes.md": "1efa59b3",
+    "plugins/yellow-council/references/council/fan-out.md": "1efa59b3",
+    "plugins/yellow-council/references/council/preflight.md": "1efa59b3",
+    "plugins/yellow-council/references/council/report.md": "1efa59b3",
+    "plugins/yellow-council/references/council/synthesis.md": "1efa59b3",
     "plugins/yellow-council/skills/council-patterns/SKILL.md": "1efa59b3",
     "plugins/yellow-council/skills/council-patterns/references/cross-references.md": "1efa59b3",
     "plugins/yellow-council/tests/lib/extract-redaction-awk.bash": "1efa59b3",

@@ -55,3 +55,39 @@ extract_fence_after() {
     }
   ' "$src" >| "$out"
 }
+
+# /council is a spine (commands/council/council.md) plus step references under
+# references/council/, read in this order. Tests that grep or extract from
+# "council.md" read all of them, concatenated, so a block that moves between
+# the spine and a reference keeps its test.
+COUNCIL_SOURCES=(
+  "plugins/yellow-council/commands/council/council.md"
+  "plugins/yellow-council/references/council/preflight.md"
+  "plugins/yellow-council/references/council/pack.md"
+  "plugins/yellow-council/references/council/fan-out.md"
+  "plugins/yellow-council/references/council/synthesis.md"
+  "plugins/yellow-council/references/council/report.md"
+  "plugins/yellow-council/references/council/save.md"
+  "plugins/yellow-council/references/council/failure-modes.md"
+)
+
+# council_md_combined <repo-root> <outfile> — write every COUNCIL_SOURCES file,
+# in order, to <outfile>. Fails when one is missing.
+council_md_combined() {
+  local root="$1" out="$2" rel
+  : >"$out" || return 1
+  for rel in "${COUNCIL_SOURCES[@]}"; do
+    [ -f "${root}/${rel}" ] || { echo "council_md_combined: missing ${rel}" >&2; return 1; }
+    cat "${root}/${rel}" >>"$out" || return 1
+  done
+}
+
+# council_file <repo-root> <rel> — the path a cross-file test reads for <rel>:
+# the combined council text for the spine path, the repo file otherwise.
+council_file() {
+  if [ "$2" = "plugins/yellow-council/commands/council/council.md" ]; then
+    printf '%s\n' "$COUNCIL_MD"
+  else
+    printf '%s/%s\n' "$1" "$2"
+  fi
+}

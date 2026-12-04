@@ -61,7 +61,8 @@ REDACTION_SOURCES=(
   "plugins/yellow-council/agents/review/gemini-reviewer.md"
   "plugins/yellow-council/agents/review/opencode-reviewer.md"
   "plugins/yellow-council/skills/council-patterns/SKILL.md"
-  "plugins/yellow-council/commands/council/council.md"
+  "plugins/yellow-council/references/council/fan-out.md"
+  "plugins/yellow-council/references/council/report.md"
 )
 
 # The two function-definition strings that identify the program in a file.
