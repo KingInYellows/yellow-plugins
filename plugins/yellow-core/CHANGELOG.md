@@ -1,5 +1,41 @@
 # Changelog
 
+## 2.18.1
+
+### Patch Changes
+
+- [#1984](https://github.com/KingInYellows/yellow-plugins/pull/1984)
+  [`c33fce6`](https://github.com/KingInYellows/yellow-plugins/commit/c33fce60d384452642638c731ed625f9652c069a)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Commands and
+  skills no longer lose shell positional parameters when invoked with arguments.
+  Claude Code replaces bare `$0`-`$9` in command and skill text with the
+  arguments, so shell fences now use `${1}` and awk programs use `$(1)`
+  (CLAUDE-418).
+
+- [#1991](https://github.com/KingInYellows/yellow-plugins/pull/1991)
+  [`1e99aa8`](https://github.com/KingInYellows/yellow-plugins/commit/1e99aa8c398963327670b09ecfdcb6782cb18cd2)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Move the MCP
+  launchers and helper scripts from `bin/` to `scripts/` so these plugins can be
+  used on claude.ai, which refuses a plugin with files in `bin/`
+  (`claude plugin validate --strict` fails on it from Claude Code 2.1.336). MCP
+  `command` paths, the cross-plugin `lc-cache-*` callers in yellow-core's
+  best-practices-researcher, docs and tests now point at `scripts/`.
+
+- [#1978](https://github.com/KingInYellows/yellow-plugins/pull/1978)
+  [`ec6d608`](https://github.com/KingInYellows/yellow-plugins/commit/ec6d608745af2683654ff85801abe5b7b8e442d9)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Review-ledger
+  yield: only a completed `/review:pr` (a new `<pr>.reviewed` marker) counts as
+  a clean review, so a triage-only ledger is no longer archived as a 0% rework
+  sample. `export-yield` records the closure it archived, and a PR reopened
+  after it starts a fresh ledger, so its findings are never counted twice. Prune
+  repairs a torn tail before folding, skips a ledger with no captured review,
+  and accepts `--discard-yield` (`/review:triage --prune <PR#> --discard-yield`)
+  to clear a ledger whose counts cannot be read. The monthly rollup sums every
+  closure of a PR. `/review:resolve-stack` and the `stack-traversal` skill stop
+  when the checkout switches branches while the stack is read. `/flow:plan` says
+  when a `.graphite.yml` branch prefix was not applied, and
+  `stack-provider-router` notes that classify-only callers do not stop.
+
 ## 2.18.0
 
 ### Minor Changes

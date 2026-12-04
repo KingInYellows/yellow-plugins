@@ -1,5 +1,34 @@
 # Changelog
 
+## 4.2.0
+
+### Minor Changes
+
+- [#1978](https://github.com/KingInYellows/yellow-plugins/pull/1978)
+  [`ec6d608`](https://github.com/KingInYellows/yellow-plugins/commit/ec6d608745af2683654ff85801abe5b7b8e442d9)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Review-ledger
+  yield: only a completed `/review:pr` (a new `<pr>.reviewed` marker) counts as
+  a clean review, so a triage-only ledger is no longer archived as a 0% rework
+  sample. `export-yield` records the closure it archived, and a PR reopened
+  after it starts a fresh ledger, so its findings are never counted twice. Prune
+  repairs a torn tail before folding, skips a ledger with no captured review,
+  and accepts `--discard-yield` (`/review:triage --prune <PR#> --discard-yield`)
+  to clear a ledger whose counts cannot be read. The monthly rollup sums every
+  closure of a PR. `/review:resolve-stack` and the `stack-traversal` skill stop
+  when the checkout switches branches while the stack is read. `/flow:plan` says
+  when a `.graphite.yml` branch prefix was not applied, and
+  `stack-provider-router` notes that classify-only callers do not stop.
+
+### Patch Changes
+
+- [#1984](https://github.com/KingInYellows/yellow-plugins/pull/1984)
+  [`c33fce6`](https://github.com/KingInYellows/yellow-plugins/commit/c33fce60d384452642638c731ed625f9652c069a)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Commands and
+  skills no longer lose shell positional parameters when invoked with arguments.
+  Claude Code replaces bare `$0`-`$9` in command and skill text with the
+  arguments, so shell fences now use `${1}` and awk programs use `$(1)`
+  (CLAUDE-418).
+
 ## 4.1.0
 
 ### Minor Changes

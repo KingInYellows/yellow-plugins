@@ -1,5 +1,31 @@
 # yellow-council
 
+## 0.7.1
+
+### Patch Changes
+
+- [#1984](https://github.com/KingInYellows/yellow-plugins/pull/1984)
+  [`c33fce6`](https://github.com/KingInYellows/yellow-plugins/commit/c33fce60d384452642638c731ed625f9652c069a)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Commands and
+  skills no longer lose shell positional parameters when invoked with arguments.
+  Claude Code replaces bare `$0`-`$9` in command and skill text with the
+  arguments, so shell fences now use `${1}` and awk programs use `$(1)`
+  (CLAUDE-418).
+
+- [#1997](https://github.com/KingInYellows/yellow-plugins/pull/1997)
+  [`ac1c055`](https://github.com/KingInYellows/yellow-plugins/commit/ac1c055bed971dfb1a1f4a27c400c1abad261503)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Fix `/council`
+  in git worktrees: Step 4 and the synthesis, report and save steps now keep
+  `council-state.tsv` and `council-synth.state` in the checkout's own git dir
+  (`git rev-parse --absolute-git-dir`) instead of `$GIT_ROOT/.git/`, which is a
+  file in a linked worktree and failed with "Not a directory".
+
+- [#1994](https://github.com/KingInYellows/yellow-plugins/pull/1994)
+  [`f462a82`](https://github.com/KingInYellows/yellow-plugins/commit/f462a828ef71ff39957f49f4a574c61962d3a2c2)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/council`
+  loads its steps on demand: council.md is now a short spine, and each step's
+  instructions live in `references/council/`. Behaviour is unchanged.
+
 ## 0.7.0
 
 ### Minor Changes

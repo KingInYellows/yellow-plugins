@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.5.15
+
+### Patch Changes
+
+- [#1976](https://github.com/KingInYellows/yellow-plugins/pull/1976)
+  [`adc18ed`](https://github.com/KingInYellows/yellow-plugins/commit/adc18ed97ebcc317595171c6ac7ac24c6900f755)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Trigger-first
+  descriptions for the `/ci:*` commands, skills and agents (yellow-ci 4,515 →
+  3,599 characters), with a new `yellow-ci:diagnose` trigger eval set.
+
+- [#1984](https://github.com/KingInYellows/yellow-plugins/pull/1984)
+  [`c33fce6`](https://github.com/KingInYellows/yellow-plugins/commit/c33fce60d384452642638c731ed625f9652c069a)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Commands and
+  skills no longer lose shell positional parameters when invoked with arguments.
+  Claude Code replaces bare `$0`-`$9` in command and skill text with the
+  arguments, so shell fences now use `${1}` and awk programs use `$(1)`
+  (CLAUDE-418).
+
 ## 1.5.14
 
 ### Patch Changes
