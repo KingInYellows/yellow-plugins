@@ -146,10 +146,13 @@ only through Step 5's stage → normalize → fence pipeline (5a/5b):
 
 ```bash
 GIT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || { printf '[council] Error: not in a git repository\n' >&2; exit 1; }
-# One state file per checkout, inside .git/ (not /tmp — avoids cross-user
-# collisions). Concurrent /council runs in the same checkout are NOT
-# supported: the second run truncates this file.
-STATE_FILE="$GIT_ROOT/.git/council-state.tsv"
+# One state file per checkout, inside the checkout's git dir (not /tmp — avoids
+# cross-user collisions). --absolute-git-dir, not $GIT_ROOT/.git: in a linked
+# worktree .git is a file and each worktree has its own git dir. Concurrent
+# /council runs in the same checkout are NOT supported: the second run
+# truncates this file.
+COUNCIL_GIT_DIR=$(git rev-parse --absolute-git-dir 2>/dev/null) || { printf '[council] Error: cannot resolve the git directory\n' >&2; exit 1; }
+STATE_FILE="$COUNCIL_GIT_DIR/council-state.tsv"
 : >| "$STATE_FILE" || { printf '[council] Error: cannot create state file at %s\n' "$STATE_FILE" >&2; exit 1; }
 
 declare -A REVIEWER_VERDICTS REVIEWER_CONFIDENCES REVIEWER_SUMMARIES \

@@ -124,8 +124,10 @@ council_rm_synth_state() {
 # missing git root only costs us the state file's contents — the minted claude
 # path is still known by substitution and is still unlinked below.
 GIT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || GIT_ROOT=""
-STATE_FILE="${GIT_ROOT:+$GIT_ROOT/.git/council-state.tsv}"
-SYNTH_STATE="${GIT_ROOT:+$GIT_ROOT/.git/council-synth.state}"
+# The checkout's git dir; $GIT_ROOT/.git is a file in a linked worktree.
+COUNCIL_GIT_DIR=$(git rev-parse --absolute-git-dir 2>/dev/null) || COUNCIL_GIT_DIR=""
+STATE_FILE="${COUNCIL_GIT_DIR:+$COUNCIL_GIT_DIR/council-state.tsv}"
+SYNTH_STATE="${COUNCIL_GIT_DIR:+$COUNCIL_GIT_DIR/council-synth.state}"
 declare -A REVIEWER_FENCED_PATHS
 STATE_REVIEWERS=()
 if [ -n "$STATE_FILE" ] && [ -f "$STATE_FILE" ]; then
@@ -356,8 +358,10 @@ fi
 # missing git root only costs us the state file's contents — the minted claude
 # path is still known by substitution and is still unlinked below.
 GIT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || GIT_ROOT=""
-STATE_FILE="${GIT_ROOT:+$GIT_ROOT/.git/council-state.tsv}"
-SYNTH_STATE="${GIT_ROOT:+$GIT_ROOT/.git/council-synth.state}"
+# The checkout's git dir; $GIT_ROOT/.git is a file in a linked worktree.
+COUNCIL_GIT_DIR=$(git rev-parse --absolute-git-dir 2>/dev/null) || COUNCIL_GIT_DIR=""
+STATE_FILE="${COUNCIL_GIT_DIR:+$COUNCIL_GIT_DIR/council-state.tsv}"
+SYNTH_STATE="${COUNCIL_GIT_DIR:+$COUNCIL_GIT_DIR/council-synth.state}"
 declare -A REVIEWER_FENCED_PATHS
 STATE_REVIEWERS=()
 if [ -n "$STATE_FILE" ] && [ -f "$STATE_FILE" ]; then

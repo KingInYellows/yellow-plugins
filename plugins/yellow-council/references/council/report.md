@@ -61,8 +61,10 @@ SLUG=$(build_slug "$SLUG_BASE")
 council_cleanup_temps() {
   # `_v`/`_c` are declared too: an undeclared assignment inside a function
   # leaks into the caller's scope, and this snippet is pasted into other blocks.
-  local sf r _v _c fp
-  sf="$(git rev-parse --show-toplevel 2>/dev/null)/.git/council-state.tsv"
+  local sf r _v _c fp gd
+  # The checkout's git dir, not $GIT_ROOT/.git (a file in a linked worktree).
+  sf=""
+  gd=$(git rev-parse --absolute-git-dir 2>/dev/null) && sf="$gd/council-state.tsv"
   if [ -f "$sf" ]; then
     # Same per-reviewer shape check as Steps 7/8/9 — $STATE_FILE holds the raw
     # reviewer-supplied value, so an unguarded rm here is an arbitrary delete.
@@ -289,13 +291,14 @@ council_cleanup_claude_only() {
   # block), but 5e normally released the claim already and another /council may
   # have created a live one since, so the unlink is tied to the claim AND to
   # ownership: council_rm_synth_state leaves a symlink or another run's file.
-  if [ -n "$GIT_ROOT" ] && [ "$SYNTH_STATE_CLAIMED" = 1 ]; then
-    SYNTH_STATE="$GIT_ROOT/.git/council-synth.state"
+  if [ -n "$COUNCIL_GIT_DIR" ] && [ "$SYNTH_STATE_CLAIMED" = 1 ]; then
+    SYNTH_STATE="$COUNCIL_GIT_DIR/council-synth.state"
     council_rm_synth_state "$SYNTH_OWN_DIR" "$SYNTH_STATE"
   fi
 }
 GIT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || { printf '[council] Error: not in a git repository\n' >&2; council_cleanup_claude_only; exit 1; }
-STATE_FILE="$GIT_ROOT/.git/council-state.tsv"
+COUNCIL_GIT_DIR=$(git rev-parse --absolute-git-dir 2>/dev/null) || { printf '[council] Error: cannot resolve the git directory\n' >&2; council_cleanup_claude_only; exit 1; }
+STATE_FILE="$COUNCIL_GIT_DIR/council-state.tsv"
 [ -f "$STATE_FILE" ] || { printf '[council] Error: state file missing — Step 4 did not run\n' >&2; council_cleanup_claude_only; exit 1; }
 declare -A REVIEWER_VERDICTS REVIEWER_CONFIDENCES REVIEWER_FENCED_PATHS
 while IFS=$'\t' read -r r v c fp; do
