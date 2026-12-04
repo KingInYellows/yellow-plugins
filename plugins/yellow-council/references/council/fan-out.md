@@ -153,6 +153,12 @@ GIT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || { printf '[council] Err
 # truncates this file.
 COUNCIL_GIT_DIR=$(git rev-parse --absolute-git-dir 2>/dev/null) || { printf '[council] Error: cannot resolve the git directory\n' >&2; exit 1; }
 STATE_FILE="$COUNCIL_GIT_DIR/council-state.tsv"
+# Refuse a symlink or non-regular entry: `>|` would follow a link and
+# truncate its target (the git dir is not always one git created).
+if [ -L "$STATE_FILE" ] || { [ -e "$STATE_FILE" ] && [ ! -f "$STATE_FILE" ]; }; then
+  printf '[council] Error: state file path %s is a symlink or not a regular file; remove it and re-run\n' "$STATE_FILE" >&2
+  exit 1
+fi
 : >| "$STATE_FILE" || { printf '[council] Error: cannot create state file at %s\n' "$STATE_FILE" >&2; exit 1; }
 
 declare -A REVIEWER_VERDICTS REVIEWER_CONFIDENCES REVIEWER_SUMMARIES \

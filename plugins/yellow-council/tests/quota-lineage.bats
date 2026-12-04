@@ -264,6 +264,31 @@ parse_in() {
   rm -rf "$main" "$wt"
 }
 
+@test "the Step 4 parse fence refuses a symlinked state file and leaves its target intact" {
+  local profile txt="${BATS_TEST_TMPDIR}/ret.txt" fence="${BATS_TEST_TMPDIR}/parse-fence.sh"
+  local repo="${BATS_TEST_TMPDIR}/repo" victim="${BATS_TEST_TMPDIR}/victim.txt"
+  printf '%s\n' 'Verdict: APPROVE' >| "$txt"
+  extract_fence_after "$COUNCIL_MD" 'Parse each return value into structured data.' "$fence.raw"
+  sed -e 's|<literal CLAUDE_FENCED_FILE value from Step 4>|/tmp/council-claude-fenced-TESTFIXED.txt|' "$fence.raw" >| "$fence"
+  for profile in $PROFILES; do
+    rm -rf "$repo"
+    mkdir -p "$repo"
+    git -C "$repo" init -q
+    printf '%s\n' 'keep me' >| "$victim"
+    ln -s "$victim" "$repo/.git/council-state.tsv"
+    run_in "$profile" "cd '$repo' && . '$fence'"
+    [ "$status" -ne 0 ]
+    [[ "$stderr" == *"is a symlink or not a regular file"* ]] || { echo "$profile: $stderr"; return 1; }
+    [ "$(cat "$victim")" = "keep me" ]
+    rm -f "$repo/.git/council-state.tsv"
+    mkdir "$repo/.git/council-state.tsv"
+    run_in "$profile" "cd '$repo' && . '$fence'"
+    [ "$status" -ne 0 ]
+    [[ "$stderr" == *"is a symlink or not a regular file"* ]] || { echo "$profile dir: $stderr"; return 1; }
+  done
+  rm -rf "$repo" "$victim"
+}
+
 @test "a claude spawn failure carrying a quota string is recorded QUOTA_EXHAUSTED with its ETA" {
   local profile txt="${BATS_TEST_TMPDIR}/ret.txt"
   printf '%s\n' "Agent failed: You've hit your session limit · resets 3:40pm (America/New_York)" >| "$txt"
