@@ -36,24 +36,26 @@ function snapshot(
     dismissed: number;
     unresolved: number;
   }>,
-  findingCount: number
+  findingCount: number,
+  rework = reviewers.some((row) => row.kept > 0),
+  version = 2
 ) {
   mkdirSync(archive, { recursive: true });
   writeFileSync(
     join(archive, `${pr}-${closedAt.replace(/[-:]/g, '')}.json`),
     JSON.stringify({
-      v: 1,
+      v: version,
       pr,
       state: 'CLOSED',
       closed_at: closedAt,
       finding_count: findingCount,
-      rework: reviewers.some((row) => row.kept > 0),
+      rework,
       reviewers,
     })
   );
 }
 
-it('uses the latest closure per PR in the month and sums reviewer yield', () => {
+it('sums every closure of a PR in the month and the reviewer yield', () => {
   const kept = {
     reviewer: 'alpha',
     raised: 1,
@@ -73,11 +75,55 @@ it('uses the latest closure per PR in the month and sums reviewer yield', () => 
   const october = run('2026-10');
   expect(october.status).toBe(0);
   expect(october.stdout).toContain('Captured PRs: 3 (#12, #13, #14).');
-  expect(october.stdout).toContain('Unique findings across PRs: 3.');
-  expect(october.stdout).toContain('Rework: 1/3 PRs (33.3%).');
-  expect(october.stdout).toContain('| `alpha` | 2 | 1 | 1 | 0 |');
+  expect(october.stdout).toContain('Unique findings across PRs: 4.');
+  expect(october.stdout).toContain('Rework: 2/3 PRs (66.7%).');
+  expect(october.stdout).toContain('| `alpha` | 3 | 2 | 1 | 0 |');
   expect(october.stdout).toContain('| `beta` | 1 | 0 | 0 | 1 |');
   expect(run('2026-11').stdout).toContain('Captured PRs: 1 (#12).');
+});
+
+it('keeps the latest cumulative v1 archive and adds later v2 closures', () => {
+  const alpha = {
+    reviewer: 'alpha',
+    raised: 1,
+    kept: 0,
+    dismissed: 0,
+    unresolved: 1,
+  };
+  const kept = { ...alpha, reviewer: 'beta', kept: 1, unresolved: 0 };
+  // v1 ledgers survived a reopen, so the second v1 archive repeats the first
+  snapshot(12, '2026-10-08T10:00:00Z', [alpha], 1, false, 1);
+  snapshot(
+    12,
+    '2026-10-12T10:00:00Z',
+    [{ ...alpha, raised: 2, unresolved: 2 }],
+    2,
+    false,
+    1
+  );
+  // a later v2 closure is independent of the v1 ones
+  snapshot(12, '2026-10-20T10:00:00Z', [kept], 1, true, 2);
+  const result = run('2026-10');
+  expect(result.status).toBe(0);
+  expect(result.stdout).toContain('Unique findings across PRs: 3.');
+  expect(result.stdout).toContain('Rework: 1/1 PRs (100.0%).');
+  expect(result.stdout).toContain('| `alpha` | 2 | 0 | 0 | 2 |');
+  expect(result.stdout).toContain('| `beta` | 1 | 1 | 0 | 0 |');
+});
+
+it('counts rework from the archive, not from the kept counts', () => {
+  // applied, then dismissed: reworked once, nothing kept at closure
+  snapshot(
+    12,
+    '2026-10-08T10:00:00Z',
+    [{ reviewer: 'alpha', raised: 1, kept: 0, dismissed: 1, unresolved: 0 }],
+    1,
+    true
+  );
+  const result = run('2026-10');
+  expect(result.status).toBe(0);
+  expect(result.stdout).toContain('Rework: 1/1 PRs (100.0%).');
+  expect(result.stdout).toContain('| `alpha` | 1 | 0 | 1 | 0 |');
 });
 
 it('distinguishes an unavailable month from a clean captured review', () => {

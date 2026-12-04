@@ -429,7 +429,7 @@ the run it started.
 
 `force_publish=true` skips phase detection and runs `release-tags.sh` in
 recovery mode: it tolerates a catalog tag that already exists, and
-`changeset tag` skips per-plugin tags that exist, so it is safe after a
+`changeset git-tag` skips per-plugin tags that exist, so it is safe after a
 _partial_ run (tags created, Release missing or failed).
 
 > **Danger**: `force_publish=true` unconditionally sets `should_publish=true` —

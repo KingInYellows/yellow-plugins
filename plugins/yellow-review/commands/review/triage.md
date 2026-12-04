@@ -2,7 +2,7 @@
 name: review:triage
 # prettier-ignore
 description: "Use when a sweep summary or the session-start notice reports pending review findings for a PR. Re-verifies each residual finding against the PR head, then fixes, dismisses, restores or skips it; --non-interactive and --prune are the unattended modes the sweeps call."
-argument-hint: '[PR# | URL | branch] [--non-interactive] | --prune <PR#>'
+argument-hint: '[PR# | URL | branch] [--non-interactive] | --prune <PR#> [--discard-yield]'
 allowed-tools:
   - Bash
   - Read
@@ -31,9 +31,11 @@ a file (Step 7).
 Split `$ARGUMENTS` on whitespace.
 
 1. `--non-interactive` sets unattended mode and is removed from the list.
-2. `--prune` must be followed by a numeric PR; it selects prune mode. Any other
-   token beginning with `--` is an error: report
-   `[review:triage] Error: unknown flag <token>.` and stop.
+2. `--prune` must be followed by a numeric PR; it selects prune mode.
+   `--discard-yield` without `--prune` is an error: report
+   `[review:triage] Error: --discard-yield requires --prune.` and stop. With
+   `--prune`, remove it from the list. Any other token beginning with `--` is an
+   error: report `[review:triage] Error: unknown flag <token>.` and stop.
 3. At most one PR target may remain
    (`[review:triage] Error: too many arguments.` otherwise). Resolve it exactly
    as `review-pr.md` Step 1 does: a number, a PR URL, a branch name
@@ -47,12 +49,21 @@ RL="${CLAUDE_PLUGIN_ROOT}/lib/review-ledger.sh"
 "$RL" prune <PR>
 ```
 
-Exit 0 prints `pruned: …`. Exit 1 reports an archive or filesystem failure,
-exit 3 means the PR is still open, exit 4 means the ledger lock is busy, and
-exit 6 means PR metadata could not be verified. Report the result and stop.
-The library verifies closure and saves aggregate reviewer counts under the
-ledger lock before deleting the ledger. If archiving fails, the ledger is
-preserved for retry.
+Append `--discard-yield` to that command only when the user passed it.
+
+Exit 0 prints `pruned: …` (`pruned without yield: …` when
+`--discard-yield` deleted a ledger whose yield could not be archived). Exit 1
+reports an archive or filesystem failure, exit 3
+means the PR is still open, exit 4 means the ledger lock is busy, and exit 6
+means PR metadata could not be verified. Report the result and stop. The
+library verifies closure and saves aggregate reviewer counts under the ledger
+lock before deleting the ledger. If archiving fails, the ledger is preserved
+for retry, with one exception: with `--discard-yield`, a ledger whose records
+the yield export cannot read is deleted and its reviewer counts are lost; any
+other archive failure still preserves it. When the failure says
+`unreadable records` and `--discard-yield` was not given, add one line: the ledger has records the yield export cannot read,
+and `/review:triage --prune <PR#> --discard-yield` deletes it without saving
+its reviewer counts. Never add the flag on your own.
 
 ## Step 3: Resolve the PR and fetch its head
 

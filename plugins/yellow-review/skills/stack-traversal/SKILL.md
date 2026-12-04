@@ -45,6 +45,16 @@ anything.
 
 ### Step 1: Enumerate the stack
 
+Both providers read the stack of the shared checkout's current branch, and
+another process can switch it. Record the branch and its HEAD reflog length
+first, and keep the printed line as `<start-stamp>` (every checkout adds a
+reflog entry, so a switch away and back changes it too):
+
+```bash
+printf '%s %s\n' "$(git symbolic-ref --quiet --short HEAD 2>/dev/null || printf detached)" \
+  "$(git reflog show HEAD 2>/dev/null | wc -l | tr -d ' ')"
+```
+
 **Graphite:**
 
 ```bash
@@ -104,6 +114,9 @@ filtering must issue one additional
 
 ### Step 3: Validate
 
+- Run the Step 1 stamp command again. If it no longer prints
+  `<start-stamp>`, stop: report that the checkout moved while the stack was
+  read and that the list may belong to another stack. Act on nothing.
 - If no open PRs remain: report "No open PRs found in the current stack."
   and exit successfully — there is nothing to walk.
 - Check the working directory is clean:

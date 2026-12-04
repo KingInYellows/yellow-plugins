@@ -653,7 +653,10 @@ Schema migrations if applicable.
      states, do not stop: invoke `skill: "stack-decompose"`. Here the router
      only classifies; decomposition is plan-only and runs no provider command,
      so it needs no ready provider, and `/flow:work` enforces the provider
-     later. Pass the plan file path as args either way.
+     later. Pass the plan file path as args either way. When `stack-decompose`
+     runs in a repository whose `.graphite.yml` sets a non-empty
+     `branch.prefix`, tell the user that prefix was not applied and name the
+     router state.
    - Create GitHub issue: `gh issue create --title "..." --body-file plans/<name>.md`
    - Simplify: Rewrite plan with simpler template
    - Something else: Ask for clarification

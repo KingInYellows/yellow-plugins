@@ -231,6 +231,28 @@
           "fired": 0,
           "rate": 0,
           "pass": true
+        },
+        {
+          "name": "yellow-core--debugging--n21",
+          "set": "yellow-core:debugging",
+          "trigger": false,
+          "split": "train",
+          "q": "Fix the three review comments on PR 42.",
+          "runs": 3,
+          "fired": 0,
+          "rate": 0,
+          "pass": true
+        },
+        {
+          "name": "yellow-core--debugging--n22",
+          "set": "yellow-core:debugging",
+          "trigger": false,
+          "split": "train",
+          "q": "Implement step 2 of plans/export.md.",
+          "runs": 3,
+          "fired": 0,
+          "rate": 0,
+          "pass": true
         }
       ],
       "recall": 1,
@@ -811,8 +833,8 @@
           "split": "train",
           "q": "Review the PRD in docs/prd/billing-v2.md before we start building it. Poke holes in it.",
           "runs": 3,
-          "fired": 2,
-          "rate": 0.6666666666666666,
+          "fired": 3,
+          "rate": 1,
           "pass": true
         },
         {
@@ -822,8 +844,8 @@
           "split": "train",
           "q": "Can you check the spec at specs/offline-sync.md for contradictions, missing decisions and anything that won't survive implementation?",
           "runs": 3,
-          "fired": 3,
-          "rate": 1,
+          "fired": 2,
+          "rate": 0.6666666666666666,
           "pass": true
         },
         {
@@ -844,8 +866,8 @@
           "split": "train",
           "q": "Give plans/brainstorm-search.md a hard review: is the scope right-sized and are there security gaps in the plan?",
           "runs": 3,
-          "fired": 2,
-          "rate": 0.6666666666666666,
+          "fired": 3,
+          "rate": 1,
           "pass": true
         },
         {
@@ -866,9 +888,9 @@
           "split": "heldout",
           "q": "Review this design doc for our new onboarding flow: docs/design/onboarding.md. I want feedback from a product and UX angle.",
           "runs": 3,
-          "fired": 2,
-          "rate": 0.6666666666666666,
-          "pass": true
+          "fired": 1,
+          "rate": 0.3333333333333333,
+          "pass": false
         },
         {
           "name": "yellow-docs--review--p07",
@@ -877,8 +899,8 @@
           "split": "heldout",
           "q": "Stress-test the requirements in specs/sso-requirements.md. Which assumptions are unstated and which requirements conflict?",
           "runs": 3,
-          "fired": 3,
-          "rate": 1,
+          "fired": 2,
+          "rate": 0.6666666666666666,
           "pass": true
         },
         {
@@ -952,7 +974,7 @@
           "set": "yellow-docs:review",
           "trigger": false,
           "split": "heldout",
-          "q": "Fix the spelling mistakes in docs/getting-started.md.",
+          "q": "Bring the guides in docs/guides/ up to date with the changes we merged this week.",
           "runs": 3,
           "fired": 0,
           "rate": 0,
@@ -974,19 +996,19 @@
           "set": "yellow-docs:review",
           "trigger": false,
           "split": "heldout",
-          "q": "What sections should a good PRD template have?",
+          "q": "Generate module documentation for src/billing/ from the code.",
           "runs": 3,
           "fired": 0,
           "rate": 0,
           "pass": true
         }
       ],
-      "recall": 1,
+      "recall": 0.875,
       "precision": 1,
       "specificity": 1,
-      "accuracy": 1,
-      "heldoutAccuracy": 1,
-      "meanTriggerRatePositive": 0.875,
+      "accuracy": 0.9375,
+      "heldoutAccuracy": 0.8333333333333334,
+      "meanTriggerRatePositive": 0.8333333333333333,
       "meanTriggerRateNegative": 0
     },
     "yellow-ci:diagnose": {

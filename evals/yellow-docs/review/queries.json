@@ -67,7 +67,7 @@
       "split": "train"
     },
     {
-      "q": "Fix the spelling mistakes in docs/getting-started.md.",
+      "q": "Bring the guides in docs/guides/ up to date with the changes we merged this week.",
       "trigger": false,
       "split": "heldout"
     },
@@ -77,7 +77,7 @@
       "split": "heldout"
     },
     {
-      "q": "What sections should a good PRD template have?",
+      "q": "Generate module documentation for src/billing/ from the code.",
       "trigger": false,
       "split": "heldout"
     }
