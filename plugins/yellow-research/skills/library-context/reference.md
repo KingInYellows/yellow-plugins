@@ -124,12 +124,12 @@ automatically — no separate gating step is required.
 ## Cache (tier1 wired in PR #538; tier2 + runtime writeback closed the loop)
 
 SKILL.md Step 1 reads the pre-warmed cache via the
-`${CLAUDE_PLUGIN_ROOT}/bin/lc-cache-lookup` helper before calling
+`${CLAUDE_PLUGIN_ROOT}/scripts/lc-cache-lookup` helper before calling
 `mcp__context7__resolve-library-id`; Step 2 reads the tier2 cache via
-`${CLAUDE_PLUGIN_ROOT}/bin/lc-cache-lookup-docs` before calling
+`${CLAUDE_PLUGIN_ROOT}/scripts/lc-cache-lookup-docs` before calling
 `mcp__context7__query-docs`. Both readers are provided by yellow-research;
 cross-plugin consumers reach them via the established
-`${CLAUDE_PLUGIN_ROOT}/../yellow-research/bin/<name>` path pattern and
+`${CLAUDE_PLUGIN_ROOT}/../yellow-research/scripts/<name>` path pattern and
 absorb bash exit 127 (yellow-research not installed) into the
 empty-output branch with `2>/dev/null || true`.
 
@@ -147,7 +147,7 @@ empty-output branch with `2>/dev/null || true`.
 - `schema: "1"` for forward-compatibility
 
 **Runtime writeback (closes the loop).** Both tiers now have a matching
-writer, exposed via `${CLAUDE_PLUGIN_ROOT}/bin/lc-cache-write <tier>
+writer, exposed via `${CLAUDE_PLUGIN_ROOT}/scripts/lc-cache-write <tier>
 <args...>`:
 
 - `lc-cache-write tier1 <name> <library-id>` — after a live

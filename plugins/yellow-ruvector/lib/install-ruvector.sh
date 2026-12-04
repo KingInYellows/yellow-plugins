@@ -1,6 +1,6 @@
 #!/bin/false
 # yellow-ruvector install primitives. Sourced by:
-#   - bin/start-ruvector.sh              (synchronous correctness gate)
+#   - scripts/start-ruvector.sh              (synchronous correctness gate)
 #   - hooks/scripts/prewarm.sh           (SessionStart pre-warmer)
 #   - hooks/scripts/lib/resolve.sh       (read-only: data dir + entry path)
 #   - commands/ruvector/{setup,status}.md

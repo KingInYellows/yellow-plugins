@@ -254,7 +254,7 @@ flowchart LR
   `/setup:all`.
 - MCP: stdio (`gt mcp`, ruvector, Morph, Semgrep) or HTTP/OAuth (Linear,
   Ceramic, Composio). Credential-bearing stdio MCP servers use userConfig +
-  shell env in `plugin.json` and a wrapper in `bin/` that prefers userConfig.
+  shell env in `plugin.json` and a wrapper in `scripts/` that prefers userConfig.
 - Stack state: `stack-provider-state.js` classifies `READY_GRAPHITE` /
   `READY_GITHUB` vs blocked states; `/stack:select` switches.
 - CLI contracts (`api/cli-contracts/*.json`): JSON Schemas for install / update
@@ -474,14 +474,14 @@ its first SessionStart write populates the file.
 
 ### MCP and credentials
 
-Credential-bearing stdio MCP servers use `bin/` wrappers: `userConfig` wins,
+Credential-bearing stdio MCP servers use `scripts/` wrappers (never `bin/`, which claude.ai refuses): `userConfig` wins,
 then shell env. Missing-key behavior varies by server — do not assume all absent
 credentials skip startup. Perplexity hard-fails at MCP start; Tavily and Exa
 still exec and return runtime errors on tool calls; Semgrep execs
 unconditionally; Morph lets morphmcp emit its own warning and exit. Siblings
 keep running when one server fails. Non-credential stdio servers launch directly
 (for example Graphite via `.mcp.json`). ruvector uses a
-morph-style wrapper (`bin/start-ruvector.sh`) that installs the pinned package
+morph-style wrapper (`scripts/start-ruvector.sh`) that installs the pinned package
 into the plugin data dir and starts the server from the git toplevel.
 
 Morph’s wrapper is the install correctness gate (mkdir lock, 20s wait, `exec`

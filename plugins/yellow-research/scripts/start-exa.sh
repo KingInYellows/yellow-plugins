@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # yellow-research exa MCP wrapper.
 # Resolves EXA_API_KEY from userConfig (preferred) or shell env fallback
-# via the shared resolver in bin/lib/resolve-mcp-key.sh.
+# via the shared resolver in scripts/lib/resolve-mcp-key.sh.
 set -euo pipefail
 
 # shellcheck source=lib/resolve-mcp-key.sh

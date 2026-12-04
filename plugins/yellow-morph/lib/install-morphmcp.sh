@@ -1,6 +1,6 @@
 #!/bin/false
 # yellow-morph install primitives. Sourced by:
-#   - bin/start-morph.sh                 (synchronous correctness gate)
+#   - scripts/start-morph.sh                 (synchronous correctness gate)
 #   - hooks/scripts/prewarm-morph.sh     (SessionStart pre-warmer)
 #   - commands/morph/setup.md            (manual /morph:setup)
 #

@@ -128,7 +128,7 @@ MCP server: not responding
 
 Recovery options:
 1. Restart the session (MCP server starts automatically on session start)
-2. Check manually: CLAUDE_PLUGIN_ROOT=<plugin dir> bash <plugin dir>/bin/start-ruvector.sh
+2. Check manually: CLAUDE_PLUGIN_ROOT=<plugin dir> bash <plugin dir>/scripts/start-ruvector.sh
    (stderr names install, Node, or read-only-mode problems)
 3. Re-install: /ruvector:setup
 ```

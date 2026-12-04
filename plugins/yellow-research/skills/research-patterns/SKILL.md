@@ -117,7 +117,7 @@ If an MCP server is unavailable (key not set, connection error, rate limit):
 ## API Key Setup
 
 EXA / Tavily / Perplexity API keys are stored in `userConfig` (system
-keychain). Each MCP starts through a `bin/start-<server>.sh` wrapper that
+keychain). Each MCP starts through a `scripts/start-<server>.sh` wrapper that
 uses the userConfig value and falls back to the `EXA_API_KEY`,
 `TAVILY_API_KEY` or `PERPLEXITY_API_KEY` shell env var; userConfig wins when
 both are set. With neither, Perplexity hard-fails at startup (tools

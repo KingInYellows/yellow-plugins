@@ -31,7 +31,7 @@ Default-on tools (enabled by EXA by default):
 - `web_search_exa` — General neural web search
 - `get_code_context_exa` — Code examples, GitHub, Stack Overflow, docs
 
-The `tools=` argument lives in `bin/start-exa.sh` (not `plugin.json`) and
+The `tools=` argument lives in `scripts/start-exa.sh` (not `plugin.json`) and
 currently enables all seven exa tools, including these heavier ones:
 
 - `company_research_exa` — Company/org research
@@ -174,7 +174,7 @@ Answer the prompts for the sources you want; dismiss the others. Values are
 stored in the system keychain (or `~/.claude/.credentials.json` at 0600 perms on
 minimal Linux).
 
-Each MCP server is launched via a thin wrapper in `bin/start-<server>.sh` that
+Each MCP server is launched via a thin wrapper in `scripts/start-<server>.sh` that
 resolves the API key with the following precedence:
 
 1. `userConfig` value (preferred — keychain-encrypted)
@@ -208,7 +208,7 @@ automatically (no API key needed). You'll be prompted to authorize on first use.
 ## Testing
 
 `bats tests/` from the plugin directory — `context7-cache.bats` and
-`resolve-mcp-key.bats` (the shared key resolver `bin/lib/resolve-mcp-key.sh`
+`resolve-mcp-key.bats` (the shared key resolver `scripts/lib/resolve-mcp-key.sh`
 that all three MCP wrappers source).
 
 ## Optional Dependencies

@@ -44,7 +44,7 @@ Three independent facts compound:
    ruvector's `getIntelPath()` only looks at `process.cwd()`; the
    `RUVECTOR_STORAGE_PATH` env var this doc originally blamed is not read
    by ruvector at all (the plugin no longer sets it). Since the 0.3.3
-   plugin-managed install, `bin/start-ruvector.sh` heals a linked
+   plugin-managed install, `scripts/start-ruvector.sh` heals a linked
    worktree's `.ruvector` symlink and then `cd`s to the git toplevel before
    `exec`, so the server of a session started in a worktree uses the
    worktree's (symlinked, shared) store from the first call.

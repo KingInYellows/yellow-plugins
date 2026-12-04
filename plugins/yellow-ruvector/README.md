@@ -94,7 +94,7 @@ here — `PROVENANCE: MISMATCH` / `UNSTAMPED` prints the remediation block.
   never waits for the model load. Set `RUVECTOR_RECALL_MIN_SCORE` (0-1) to
   move the floor.
 - **MCP integration:** ruvector runs as a stdio MCP server, discovered via
-  ToolSearch. `bin/start-ruvector.sh` starts it from the git toplevel, so
+  ToolSearch. `scripts/start-ruvector.sh` starts it from the git toplevel, so
   sessions launched from a subdirectory or a new worktree use the project
   store.
 - **Plugin-managed install:** the plugin pins ruvector in its own

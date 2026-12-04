@@ -4,7 +4,7 @@
 # not pay the first-install (~119MB npm fetch) or the first model download
 # (~90MB from huggingface.co) on the critical path.
 #
-# Purely an optimization: bin/start-ruvector.sh installs synchronously as
+# Purely an optimization: scripts/start-ruvector.sh installs synchronously as
 # the correctness gate. Follows yellow-morph's prewarm-morph.sh pattern —
 # the parent takes the install lock (2 attempts, within the 5s hook
 # timeout), a detached subshell does the work and is the SOLE owner of the

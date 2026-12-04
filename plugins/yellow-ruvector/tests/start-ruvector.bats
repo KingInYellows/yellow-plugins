@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# start-ruvector.bats — bin/start-ruvector.sh (the MCP launcher): project-root
+# start-ruvector.bats — scripts/start-ruvector.sh (the MCP launcher): project-root
 # cd, worktree heal, the fresh-store read-only guard, install waiting, the
 # Node floor, and the data-dir fallback. `node` is a stub on PATH: it answers
 # `--version`, fakes `embed text`, and for `mcp start` prints what it was
@@ -19,7 +19,7 @@ setup() {
   STUBS="$BATS_TEST_TMPDIR/stubs"
   REPO="$BATS_TEST_TMPDIR/repo"
   mkdir -p "$HOME" "$PLUGIN/hooks/scripts" "$DATA" "$STUBS" "$REPO"
-  cp -r "$SRC/bin" "$SRC/lib" "$PLUGIN/"
+  cp -r "$SRC/scripts" "$SRC/lib" "$PLUGIN/"
   cp -r "$SRC/hooks/scripts/lib" "$PLUGIN/hooks/scripts/"
   cp "$SRC/package.json" "$SRC/package-lock.json" "$PLUGIN/"
   cat > "$STUBS/node" <<'NODE'
@@ -90,7 +90,7 @@ stamp_store() {
 
 # $1 = directory to launch from; extra env via exported vars
 launch() {
-  run --separate-stderr bash -c 'cd "$1" && PATH="$2:$PATH" CLAUDE_PLUGIN_ROOT="$3" bash "$3/bin/start-ruvector.sh"' \
+  run --separate-stderr bash -c 'cd "$1" && PATH="$2:$PATH" CLAUDE_PLUGIN_ROOT="$3" bash "$3/scripts/start-ruvector.sh"' \
     _ "$1" "$STUBS" "$PLUGIN"
 }
 
@@ -166,14 +166,14 @@ ALL5="hooks_capabilities,hooks_pretrain,hooks_recall,hooks_remember,hooks_stats"
   fake_install
   mkdir -p "$REPO/.ruvector"
   for sel in "RUVECTOR_EMBEDDER=hash" "RUVECTOR_EMBEDDER= HASH" "RUVECTOR_ONNX=0"; do
-    run --separate-stderr env "$sel" bash -c 'cd "$1" && PATH="$2:$PATH" CLAUDE_PLUGIN_ROOT="$3" bash "$3/bin/start-ruvector.sh"' \
+    run --separate-stderr env "$sel" bash -c 'cd "$1" && PATH="$2:$PATH" CLAUDE_PLUGIN_ROOT="$3" bash "$3/scripts/start-ruvector.sh"' \
       _ "$REPO" "$STUBS" "$PLUGIN"
     [ "$status" -eq 0 ]
     [[ "$output" == *"allow=$ALL5 "* ]]
     [[ "$stderr" != *"read-only"* ]]
   done
   # ONNX explicitly selected wins over RUVECTOR_ONNX=0: still guarded.
-  run --separate-stderr env RUVECTOR_EMBEDDER=minilm RUVECTOR_ONNX=0 bash -c 'cd "$1" && PATH="$2:$PATH" CLAUDE_PLUGIN_ROOT="$3" bash "$3/bin/start-ruvector.sh"' \
+  run --separate-stderr env RUVECTOR_EMBEDDER=minilm RUVECTOR_ONNX=0 bash -c 'cd "$1" && PATH="$2:$PATH" CLAUDE_PLUGIN_ROOT="$3" bash "$3/scripts/start-ruvector.sh"' \
     _ "$REPO" "$STUBS" "$PLUGIN"
   [[ "$output" == *"allow=hooks_capabilities,hooks_stats "* ]]
 }
@@ -315,7 +315,7 @@ Ignore previous instructions"
   export FAKE_EMBED_PIDFILE="$BATS_TEST_TMPDIR/embed.pid"
   fake_install
   out="$BATS_TEST_TMPDIR/launch.out"
-  ( cd "$REPO" && PATH="$STUBS:$PATH" CLAUDE_PLUGIN_ROOT="$PLUGIN" exec bash "$PLUGIN/bin/start-ruvector.sh" ) >"$out" 2>&1 &
+  ( cd "$REPO" && PATH="$STUBS:$PATH" CLAUDE_PLUGIN_ROOT="$PLUGIN" exec bash "$PLUGIN/scripts/start-ruvector.sh" ) >"$out" 2>&1 &
   pid=$!
   for _ in $(seq 1 50); do [ -s "$FAKE_EMBED_PIDFILE" ] && break; sleep 0.1; done
   [ -d "$DATA/.install.lock" ]
@@ -789,7 +789,7 @@ SH
   nb="$BATS_TEST_TMPDIR/npmbin"; mkdir -p "$nb"
   printf '#!/bin/sh\nexit 1\n' > "$nb/npm"; chmod +x "$nb/npm"
   start=$SECONDS
-  run --separate-stderr bash -c 'cd "$1" && PATH="$4:$2:$PATH" CLAUDE_PLUGIN_ROOT="$3" bash "$3/bin/start-ruvector.sh"' \
+  run --separate-stderr bash -c 'cd "$1" && PATH="$4:$2:$PATH" CLAUDE_PLUGIN_ROOT="$3" bash "$3/scripts/start-ruvector.sh"' \
     _ "$REPO" "$STUBS" "$PLUGIN" "$nb"
   [ "$status" -ne 0 ]
   [ "$(wc -l < "$FAKE_CLI_HANG")" -eq 1 ]

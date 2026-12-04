@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # yellow-semgrep MCP wrapper.
 # Resolves SEMGREP_APP_TOKEN from userConfig (preferred) or shell env fallback.
-# Mirrors the 3-element pattern from yellow-research/bin/start-*.sh.
+# Mirrors the 3-element pattern from yellow-research/scripts/start-*.sh.
 #
 # Before this wrapper existed, plugin.json's env block set
 #   "SEMGREP_APP_TOKEN": "${user_config.semgrep_app_token}"

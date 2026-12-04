@@ -43,12 +43,12 @@ research agents. Skip when:
 
 **First, check the pre-warmed cache.** yellow-research ships a SessionStart
 hook that pre-resolves the project's top library IDs into a per-project
-cache; the reader lives at `${CLAUDE_PLUGIN_ROOT}/bin/lc-cache-lookup`.
+cache; the reader lives at `${CLAUDE_PLUGIN_ROOT}/scripts/lc-cache-lookup`.
 Run it via Bash before any MCP call:
 
 ```bash
 lib_name='<library-name>'
-cached_id=$(bash "${CLAUDE_PLUGIN_ROOT}/bin/lc-cache-lookup" "$lib_name" 2>/dev/null || true)
+cached_id=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/lc-cache-lookup" "$lib_name" 2>/dev/null || true)
 ```
 
 If `cached_id` is non-empty, use it as the library-id and proceed to
@@ -69,7 +69,7 @@ later lookup (this session or a future one) hits the cache instead of
 re-resolving:
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/bin/lc-cache-write" tier1 "$lib_name" "$library_id" 2>/dev/null || true
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/lc-cache-write" tier1 "$lib_name" "$library_id" 2>/dev/null || true
 ```
 
 The writer is advisory and always exits 0 — a failed write never blocks
@@ -78,7 +78,7 @@ the agent; it only means this library's tier1 entry doesn't warm.
 **Cross-plugin consumers** (yellow-core agents, etc.) that inline the
 safe-chain block: the cache lookup is optional. The helper lives in
 yellow-research; reach it via the established cross-plugin path pattern
-`${CLAUDE_PLUGIN_ROOT}/../yellow-research/bin/lc-cache-lookup` (same form
+`${CLAUDE_PLUGIN_ROOT}/../yellow-research/scripts/lc-cache-lookup` (same form
 documented in `AGENTS.md` and `plugins/yellow-core/CLAUDE.md` for
 `${CLAUDE_PLUGIN_ROOT}/../yellow-core/lib/<name>.sh`). Attempt the bash
 call with `2>/dev/null || true` and accept an empty result as the
@@ -86,16 +86,16 @@ fallback signal — this absorbs both binary-absent (yellow-research not
 installed, bash exit 127) and runtime cache miss into the same branch.
 Direct context7 resolve is the correct continuation when output is empty.
 The writeback after a successful resolve uses the same cross-plugin path:
-`bash "${CLAUDE_PLUGIN_ROOT}/../yellow-research/bin/lc-cache-write" tier1 "$lib_name" "$library_id" 2>/dev/null || true`.
+`bash "${CLAUDE_PLUGIN_ROOT}/../yellow-research/scripts/lc-cache-write" tier1 "$lib_name" "$library_id" 2>/dev/null || true`.
 
 ### Step 2 — Document lookup (cache-first)
 
 **First, check the tier2 (doc content) cache.** The reader lives at
-`${CLAUDE_PLUGIN_ROOT}/bin/lc-cache-lookup-docs`. Run it via Bash before
+`${CLAUDE_PLUGIN_ROOT}/scripts/lc-cache-lookup-docs`. Run it via Bash before
 calling `mcp__context7__query-docs`:
 
 ```bash
-cached_docs=$(bash "${CLAUDE_PLUGIN_ROOT}/bin/lc-cache-lookup-docs" "$library_id" "$topic" 2>/dev/null || true)
+cached_docs=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/lc-cache-lookup-docs" "$library_id" "$topic" 2>/dev/null || true)
 ```
 
 If `cached_docs` is non-empty, use it directly and skip the MCP call. The
@@ -113,7 +113,7 @@ containing backticks, `$`, or embedded newlines:
 ```bash
 docs_file=$(mktemp) && {
   printf '%s' "$docs_body" >| "$docs_file"
-  bash "${CLAUDE_PLUGIN_ROOT}/bin/lc-cache-write" tier2 "$library_id" "$topic" "$docs_file" 2>/dev/null || true
+  bash "${CLAUDE_PLUGIN_ROOT}/scripts/lc-cache-write" tier2 "$library_id" "$topic" "$docs_file" 2>/dev/null || true
   rm -f "$docs_file"
 }
 ```
@@ -121,7 +121,7 @@ docs_file=$(mktemp) && {
 The writer is advisory and always exits 0 — a failed write never blocks
 the agent; it only means this (library-id, topic) pair doesn't warm.
 **Cross-plugin consumers** reach the same wrapper via the established
-cross-plugin path: `${CLAUDE_PLUGIN_ROOT}/../yellow-research/bin/lc-cache-lookup-docs`
+cross-plugin path: `${CLAUDE_PLUGIN_ROOT}/../yellow-research/scripts/lc-cache-lookup-docs`
 and `.../lc-cache-write`, with the same `2>/dev/null || true` absorption
 of bash exit 127 (yellow-research absent) into the empty/skip branch.
 

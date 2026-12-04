@@ -372,14 +372,14 @@ existing manifests.
 ${user_config.foo_api_key} directly. Consider the 3-element wrapper pattern
 (FOO_API_KEY_USERCONFIG + FOO_API_KEY with ${FOO_API_KEY:-} fallback) so
 power users on multi-host fleets can use shell env. See
-plugins/yellow-research/bin/start-*.sh for the canonical pattern.
+plugins/yellow-research/scripts/start-*.sh for the canonical pattern.
 ```
 
-**Remediation**: Add a wrapper script under `bin/` that resolves precedence
+**Remediation**: Add a wrapper script under `scripts/` (not `bin/`, which claude.ai refuses) that resolves precedence
 (userConfig wins → shell env fallback → unset empty), and rewrite the env
 block to declare both `_USERCONFIG` and shell-passthrough variants. See
 `plugins/yellow-core/skills/multi-host-fleet/SKILL.md` for the canonical
-contract and `plugins/yellow-research/bin/start-perplexity.sh` for the
+contract and `plugins/yellow-research/scripts/start-perplexity.sh` for the
 ~12-line wrapper template.
 
 ---

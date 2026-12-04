@@ -366,7 +366,7 @@ else
     provider_detail="Shell key probe: HTTP $http_status. A keychain key (macOS) or userConfig key (jq missing, this provider's option found in a settings or credentials file) may be set and takes precedence in the MCP; this check cannot see it. Restart Claude Code, run an exa tool call to check the key the MCP uses, and replace the shell key only if you have no userConfig key."
   fi
   # The shell key passed, but a non-empty userConfig key wins in the MCP
-  # (bin/lib/resolve-mcp-key.sh) and may itself be invalid. Without jq the
+  # (scripts/lib/resolve-mcp-key.sh) and may itself be invalid. Without jq the
   # substring match cannot confirm it, so do not report ACTIVE. macOS alone does
   # not trigger this: only a found userConfig trace does.
   if [ "$provider_status" = "ACTIVE" ] && [ "$userconfig_maybe" -eq 1 ]; then
@@ -493,7 +493,7 @@ else
     provider_detail="Shell key probe: HTTP $http_status. A keychain key (macOS) or userConfig key (jq missing, this provider's option found in a settings or credentials file) may be set and takes precedence in the MCP; this check cannot see it. Restart Claude Code, run a tavily tool call to check the key the MCP uses, and replace the shell key only if you have no userConfig key."
   fi
   # The shell key passed, but a non-empty userConfig key wins in the MCP
-  # (bin/lib/resolve-mcp-key.sh) and may itself be invalid. Without jq the
+  # (scripts/lib/resolve-mcp-key.sh) and may itself be invalid. Without jq the
   # substring match cannot confirm it, so do not report ACTIVE. macOS alone does
   # not trigger this: only a found userConfig trace does.
   if [ "$provider_status" = "ACTIVE" ] && [ "$userconfig_maybe" -eq 1 ]; then
@@ -624,7 +624,7 @@ else
     provider_detail="Shell key probe: HTTP $http_status. A keychain key (macOS) or userConfig key (jq missing, this provider's option found in a settings or credentials file) may be set and takes precedence in the MCP; this check cannot see it. Restart Claude Code, run a perplexity tool call to check the key the MCP uses, and replace the shell key only if you have no userConfig key. Perplexity counts as active only once Step 3.5 sees its MCP tools."
   fi
   # The shell key passed, but a non-empty userConfig key wins in the MCP
-  # (bin/lib/resolve-mcp-key.sh) and may itself be invalid. Without jq the
+  # (scripts/lib/resolve-mcp-key.sh) and may itself be invalid. Without jq the
   # substring match cannot confirm it, so do not report ACTIVE. macOS alone does
   # not trigger this: only a found userConfig trace does. Perplexity stays
   # pending for Step 3.5's MCP-visibility check.
