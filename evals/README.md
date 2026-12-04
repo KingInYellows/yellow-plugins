@@ -220,11 +220,15 @@ No near miss fired its target in the listed results. The later runs used Sonnet
   lowering yellow-ci from 4,515 to 3,599 characters. Three runs, Claude Code
   2.1.336: 7.02 USD API-equivalent, not a bill.
 - **2026-12-04.** CLAUDE-326 slice 5 added the `github-workflow:submit` set (8
-  requests to submit uncommitted work as a stacked PR, 8 near misses naming
-  amend, merge, sync, the stack listing, tooling setup, a commit message, a PR
-  review and an unstacked merge). The old description scored recall 0.75 (p04
-  fired 1/3, p08 0/3). The trigger-first rewrite scored 0.88 (p08 fired 1/3);
-  naming "the next PR in the stack" raised it to 1.00 on every metric with no
-  near miss firing. The rewrite of every github-workflow command and skill
-  description lowered the plugin from 3,729 to 3,232 characters. Three completed
-  runs, Claude Code 2.1.336: 9.49 USD API-equivalent, not a bill.
+  requests to submit uncommitted work on the current stacked branch, 8 near
+  misses naming amend, merge, sync, the stack listing, tooling setup, a commit
+  message, a PR review and an unstacked merge). The old description scored
+  recall 0.75. A first rewrite reached 1.00 by naming "the next PR in the
+  stack", but review showed the skill submits the branch it is on and never
+  opens a new layer (the adapter's `add` does, from `/flow:work`). That phrase
+  was dropped, and p02, p03 and the held-out p08, which asked for a new layer,
+  were reworded to submit the current branch. The final description scored 1.00
+  on every metric with no near miss firing. The rewrite of every github-workflow
+  command and skill description lowered the plugin from 3,729 to 3,322
+  characters. Six runs, Claude Code 2.1.336: 19.02 USD API-equivalent, not a
+  bill.

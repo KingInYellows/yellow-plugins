@@ -7,12 +7,12 @@
       "split": "train"
     },
     {
-      "q": "Ship it. I have uncommitted changes for the next layer of my stack.",
+      "q": "Ship it. I have uncommitted changes on this stacked branch.",
       "trigger": true,
       "split": "train"
     },
     {
-      "q": "Commit and push these changes as a new PR on top of my stack.",
+      "q": "Commit and push these changes and put up the PR for this branch in my stack.",
       "trigger": true,
       "split": "train"
     },
@@ -37,7 +37,7 @@
       "split": "heldout"
     },
     {
-      "q": "Ship this change as the next PR in the stack.",
+      "q": "My changes are done. Ship it on the GitHub stack.",
       "trigger": true,
       "split": "heldout"
     },

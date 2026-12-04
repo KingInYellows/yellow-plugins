@@ -1,6 +1,6 @@
 ---
 name: github-stack:submit
-description: 'Use when the user says submit this, ship it, commit and push, or make it the next PR in the stack, with uncommitted work on the github stacked-PR provider. Opens a draft stacked PR. Not for amending a submitted branch.'
+description: 'Use when the user says submit this, ship it or commit and push, or wants uncommitted work turned into the PR for the current branch, on the github stacked-PR provider. Commits and submits that branch, as a draft unless --open. Not for amending a submitted branch.'
 argument-hint: '[--open]'
 allowed-tools:
   - Skill

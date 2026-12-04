@@ -1,7 +1,7 @@
 {
   "unit": "chars",
   "plugins": {
-    "github-workflow": 3232,
+    "github-workflow": 3322,
     "gt-workflow": 2523,
     "yellow-agy": 1895,
     "yellow-browser-test": 1770,
