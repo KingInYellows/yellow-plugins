@@ -37,7 +37,7 @@ set -uo pipefail
 # Canonical source: scripts/snippets/yellow-core-root.sh — edit there, then
 # run `pnpm generate:snippets`. CI (`pnpm validate:snippets`) fails on drift.
 core_libs_ok() {
-  local root="$1"
+  local root="${1}"
   # Strip every trailing slash: `[ -L dir/ ]` follows the link.
   while [ "${root%/}" != "$root" ]; do root="${root%/}"; done
   [ -n "$root" ] || return 1
@@ -122,7 +122,7 @@ resolve_yellow_core_root() {
 # run `pnpm generate:snippets`. CI (`pnpm validate:snippets`) fails on drift.
 plugin_list_json() {
   if [ -n "${1:-}" ]; then
-    (cd -- "$1" >/dev/null 2>&1 && claude plugin list --json)
+    (cd -- "${1}" >/dev/null 2>&1 && claude plugin list --json)
   else
     claude plugin list --json
   fi

@@ -369,6 +369,12 @@ jobs:
                 echo "::group::Narrative doc counts"
                 node scripts/validate-doc-counts.js
                 echo "::endgroup::"
+                # Claude Code substitutes command/skill arguments into bare
+                # $0-$9, shell fences included (CLAUDE-418). Same rationale
+                # as the gates above.
+                echo "::group::Command argument substitution"
+                node scripts/validate-arg-substitution.js
+                echo "::endgroup::"
                 ;;
               plans)
                 # Diff-scoped stray-checkbox validator for plans/complete/

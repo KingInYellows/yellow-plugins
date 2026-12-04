@@ -72,7 +72,7 @@ installed_version=$(printf '%s\n' "$semgrep_version_output" | grep -Eo '[0-9]+(\
 # awk rather than `read -a` into 0-based arrays, which zsh does not support.
 # `x[i] + 0` keeps a component's leading digits ("1rc2" -> 1, "" -> 0).
 version_gte() {
-  awk -v a="$1" -v b="$2" 'BEGIN {
+  awk -v a="${1}" -v b="${2}" 'BEGIN {
     na = split(a, x, "."); nb = split(b, y, ".")
     n = (na > nb) ? na : nb
     for (i = 1; i <= n; i++) {
@@ -155,7 +155,7 @@ has_userconfig() {
   # settings.json. Both are keyed by plugin id ("<name>@yellow-plugins");
   # other marketplaces' entries for the same name are ignored.
   # Presence only: the value is never printed.
-  local plugin="$1" option="$2" file jq_exit
+  local plugin="${1}" option="${2}" file jq_exit
   local config_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}" have_jq=1
   if ! command -v jq >/dev/null 2>&1; then
     have_jq=0
@@ -238,7 +238,7 @@ has_userconfig() {
   # settings.json. Both are keyed by plugin id ("<name>@yellow-plugins");
   # other marketplaces' entries for the same name are ignored.
   # Presence only: the value is never printed.
-  local plugin="$1" option="$2" file jq_exit
+  local plugin="${1}" option="${2}" file jq_exit
   local config_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}" have_jq=1
   if ! command -v jq >/dev/null 2>&1; then
     have_jq=0
@@ -318,7 +318,7 @@ has_userconfig() {
   # settings.json. Both are keyed by plugin id ("<name>@yellow-plugins");
   # other marketplaces' entries for the same name are ignored.
   # Presence only: the value is never printed.
-  local plugin="$1" option="$2" file jq_exit
+  local plugin="${1}" option="${2}" file jq_exit
   local config_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}" have_jq=1
   if ! command -v jq >/dev/null 2>&1; then
     have_jq=0

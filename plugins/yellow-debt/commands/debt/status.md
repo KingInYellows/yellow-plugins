@@ -37,13 +37,13 @@ set -euo pipefail
 JSON_OUTPUT=false
 
 while [ $# -gt 0 ]; do
-  case "$1" in
+  case "${1}" in
     --json)
       JSON_OUTPUT=true
       shift
       ;;
     *)
-      printf 'ERROR: Unknown argument "%s"\n' "$1" >&2
+      printf 'ERROR: Unknown argument "%s"\n' "${1}" >&2
       exit 1
       ;;
   esac

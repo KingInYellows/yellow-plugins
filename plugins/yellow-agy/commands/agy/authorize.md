@@ -66,7 +66,7 @@ CLI="${CLAUDE_PLUGIN_ROOT}/dist/cli.js"
 [ -f "$CLI" ] || { printf 'ERROR: yellow-agy CLI not found at %s\n' "$CLI" >&2; exit 1; }
 [ "$OPS" = default ] && OPS=create,approve,reply,collect
 # Each value goes inside single quotes on the owner's line, so escape any quote.
-_q() { printf '%s' "$1" | sed "s/'/'\\\\''/g"; }
+_q() { printf '%s' "${1}" | sed "s/'/'\\\\''/g"; }
 printf "node '%s' authorize --repo '%s' --branch '%s' --operations '%s'\n" "$(_q "$CLI")" "$(_q "$REPO")" "$(_q "$BRANCH")" "$(_q "$OPS")"
 ```
 

@@ -35,7 +35,7 @@ if [ -n "$codex_procs" ]; then
     line = NR
     if (in_pem) {
       print "--- redacted credential at line " line " ---"
-      if ($0 ~ /-----END [A-Z ]*PRIVATE KEY-----/) in_pem=0
+      if ($(0) ~ /-----END [A-Z ]*PRIVATE KEY-----/) in_pem=0
       next
     }
     # OpenAI / generic sk- API keys
@@ -50,7 +50,7 @@ if [ -n "$codex_procs" ]; then
     gsub(/gh[pous]_[A-Za-z0-9_]{36,}/, "--- redacted credential at line " line " ---")
     gsub(/github_pat_[A-Za-z0-9_]{22,}/, "--- redacted credential at line " line " ---")
     # PEM private key blocks (multi-line: BEGIN header, base64 body, END marker)
-    if ($0 ~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/) {
+    if ($(0) ~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/) {
       print "--- redacted credential at line " line " ---"
       in_pem=1
       next

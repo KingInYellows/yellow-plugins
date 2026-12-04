@@ -133,7 +133,7 @@ accepted/rejected/deferred/won't-fix in your conversation context (NOT as shell 
 bash /dev/fd/3 '<todo-id>' 3<<'__YELLOW_DEBT_BASH__'
 . "${CLAUDE_PLUGIN_ROOT}/lib/validate.sh"
 cd "$(git rev-parse --show-toplevel)" || exit 1
-todo_file=$(debt_resolve_todo "$1" pending) || exit 1
+todo_file=$(debt_resolve_todo "${1}" pending) || exit 1
 transition_todo_state "$todo_file" ready || {
   printf '[debt:triage] Error: transition failed\n' >&2
   exit 1
@@ -150,7 +150,7 @@ __YELLOW_DEBT_BASH__
 bash /dev/fd/3 '<todo-id>' 3<<'__YELLOW_DEBT_BASH__'
 . "${CLAUDE_PLUGIN_ROOT}/lib/validate.sh"
 cd "$(git rev-parse --show-toplevel)" || exit 1
-todo_file=$(debt_resolve_todo "$1" pending) || exit 1
+todo_file=$(debt_resolve_todo "${1}" pending) || exit 1
 transition_todo_state "$todo_file" deleted || {
   printf '[debt:triage] Error: transition failed\n' >&2
   exit 1
@@ -202,18 +202,18 @@ __YELLOW_DEBT_BASH__
 # tool's shell is zsh (bash reads the script from fd 3, so stdin stays free).
 bash /dev/fd/3 '<todo-id>' '<reason-dir>' 3<<'__YELLOW_DEBT_BASH__'
 . "${CLAUDE_PLUGIN_ROOT}/lib/validate.sh"
-debt_refuse_symlinks "$2" "$2/reason.txt" || exit 1
-[ -f "$2/reason.txt" ] || { printf '[debt:triage] Error: reason file missing\n' >&2; exit 1; }
-DEFER_REASON=$(tr -d '\n\r' < "$2/reason.txt") || exit 1
+debt_refuse_symlinks "${2}" "${2}/reason.txt" || exit 1
+[ -f "${2}/reason.txt" ] || { printf '[debt:triage] Error: reason file missing\n' >&2; exit 1; }
+DEFER_REASON=$(tr -d '\n\r' < "${2}/reason.txt") || exit 1
 cd "$(git rev-parse --show-toplevel)" || exit 1
-todo_file=$(debt_resolve_todo "$1" pending) || exit 1
+todo_file=$(debt_resolve_todo "${1}" pending) || exit 1
 transition_todo_state "$todo_file" deferred "$DEFER_REASON" || {
-printf '[debt:triage] Error: transition failed; the reason is kept in %s for a retry\n' "$2" >&2
+printf '[debt:triage] Error: transition failed; the reason is kept in %s for a retry\n' "${2}" >&2
 exit 1
 }
 # The todo is already closed: a cleanup failure must not read as a failed close.
-rm -f -- "$2/reason.txt" || printf '[debt:triage] Warning: could not remove %s/reason.txt\n' "$2" >&2
-rmdir -- "$2" || printf '[debt:triage] Warning: could not remove %s\n' "$2" >&2
+rm -f -- "${2}/reason.txt" || printf '[debt:triage] Warning: could not remove %s/reason.txt\n' "${2}" >&2
+rmdir -- "${2}" || printf '[debt:triage] Warning: could not remove %s\n' "${2}" >&2
 __YELLOW_DEBT_BASH__
 ```
    If the above exits non-zero, stop. Report the error. Do not increment any count.
@@ -226,7 +226,7 @@ __YELLOW_DEBT_BASH__
 bash /dev/fd/3 '<todo-id>' 3<<'__YELLOW_DEBT_BASH__'
 . "${CLAUDE_PLUGIN_ROOT}/lib/validate.sh"
 cd "$(git rev-parse --show-toplevel)" || exit 1
-todo_file=$(debt_resolve_todo "$1" pending) || exit 1
+todo_file=$(debt_resolve_todo "${1}" pending) || exit 1
 transition_todo_state "$todo_file" deferred || {
 printf '[debt:triage] Error: transition failed\n' >&2
 exit 1
@@ -257,18 +257,18 @@ __YELLOW_DEBT_BASH__
 # tool's shell is zsh (bash reads the script from fd 3, so stdin stays free).
 bash /dev/fd/3 '<todo-id>' '<reason-dir>' 3<<'__YELLOW_DEBT_BASH__'
 . "${CLAUDE_PLUGIN_ROOT}/lib/validate.sh"
-debt_refuse_symlinks "$2" "$2/reason.txt" || exit 1
-[ -f "$2/reason.txt" ] || { printf '[debt:triage] Error: reason file missing\n' >&2; exit 1; }
-REASON=$(tr -d '\n\r' < "$2/reason.txt") || exit 1
+debt_refuse_symlinks "${2}" "${2}/reason.txt" || exit 1
+[ -f "${2}/reason.txt" ] || { printf '[debt:triage] Error: reason file missing\n' >&2; exit 1; }
+REASON=$(tr -d '\n\r' < "${2}/reason.txt") || exit 1
 cd "$(git rev-parse --show-toplevel)" || exit 1
-todo_file=$(debt_resolve_todo "$1" pending) || exit 1
+todo_file=$(debt_resolve_todo "${1}" pending) || exit 1
 transition_todo_state "$todo_file" wont-fix "$REASON" || {
-printf '[debt:triage] Error: transition failed; the reason is kept in %s for a retry\n' "$2" >&2
+printf '[debt:triage] Error: transition failed; the reason is kept in %s for a retry\n' "${2}" >&2
 exit 1
 }
 # The todo is already closed: a cleanup failure must not read as a failed close.
-rm -f -- "$2/reason.txt" || printf '[debt:triage] Warning: could not remove %s/reason.txt\n' "$2" >&2
-rmdir -- "$2" || printf '[debt:triage] Warning: could not remove %s\n' "$2" >&2
+rm -f -- "${2}/reason.txt" || printf '[debt:triage] Warning: could not remove %s/reason.txt\n' "${2}" >&2
+rmdir -- "${2}" || printf '[debt:triage] Warning: could not remove %s\n' "${2}" >&2
 __YELLOW_DEBT_BASH__
 ```
    If the above exits non-zero, stop. Report the error. Do not increment any count.
@@ -281,7 +281,7 @@ __YELLOW_DEBT_BASH__
 bash /dev/fd/3 '<todo-id>' 3<<'__YELLOW_DEBT_BASH__'
 . "${CLAUDE_PLUGIN_ROOT}/lib/validate.sh"
 cd "$(git rev-parse --show-toplevel)" || exit 1
-todo_file=$(debt_resolve_todo "$1" pending) || exit 1
+todo_file=$(debt_resolve_todo "${1}" pending) || exit 1
 transition_todo_state "$todo_file" wont-fix || {
 printf '[debt:triage] Error: transition failed\n' >&2
 exit 1
@@ -342,25 +342,25 @@ Run /debt:fix to begin remediation of accepted findings."
 bash /dev/fd/3 '<todo-id>' '<current-status>' '<reason-dir>' 3<<'__YELLOW_DEBT_BASH__'
 . "${CLAUDE_PLUGIN_ROOT}/lib/validate.sh"
 REASON=""
-if [ "$3" != "-" ]; then
-  debt_refuse_symlinks "$3" "$3/reason.txt" || exit 1
-  [ -f "$3/reason.txt" ] || { printf '[debt:triage] Error: reason file missing\n' >&2; exit 1; }
-  REASON=$(tr -d '\n\r' < "$3/reason.txt") || exit 1
+if [ "${3}" != "-" ]; then
+  debt_refuse_symlinks "${3}" "${3}/reason.txt" || exit 1
+  [ -f "${3}/reason.txt" ] || { printf '[debt:triage] Error: reason file missing\n' >&2; exit 1; }
+  REASON=$(tr -d '\n\r' < "${3}/reason.txt") || exit 1
 fi
 cd "$(git rev-parse --show-toplevel)" || exit 1
-todo_file=$(debt_resolve_todo "$1" "$2") || exit 1
+todo_file=$(debt_resolve_todo "${1}" "${2}") || exit 1
 transition_todo_state "$todo_file" wont-fix "$REASON" || {
-if [ "$3" = "-" ]; then
+if [ "${3}" = "-" ]; then
   printf '[debt:triage] Error: transition failed\n' >&2
 else
-  printf '[debt:triage] Error: transition failed; the reason is kept in %s for a retry\n' "$3" >&2
+  printf '[debt:triage] Error: transition failed; the reason is kept in %s for a retry\n' "${3}" >&2
 fi
 exit 1
 }
-if [ "$3" != "-" ]; then
+if [ "${3}" != "-" ]; then
   # The todo is already closed: a cleanup failure must not read as a failed close.
-  rm -f -- "$3/reason.txt" || printf '[debt:triage] Warning: could not remove %s/reason.txt\n' "$3" >&2
-  rmdir -- "$3" || printf '[debt:triage] Warning: could not remove %s\n' "$3" >&2
+  rm -f -- "${3}/reason.txt" || printf '[debt:triage] Warning: could not remove %s/reason.txt\n' "${3}" >&2
+  rmdir -- "${3}" || printf '[debt:triage] Warning: could not remove %s\n' "${3}" >&2
 fi
 __YELLOW_DEBT_BASH__
 ```

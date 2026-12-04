@@ -105,7 +105,7 @@ worktree-manager.sh go <name>
 eval "$(worktree-manager.sh switch feature-auth)"
 
 # Or create shell function
-wtgo() { eval "$(worktree-manager.sh go "$1")"; }
+wtgo() { eval "$(worktree-manager.sh go "${1}")"; }
 ```
 
 ### copy-env

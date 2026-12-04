@@ -2,10 +2,10 @@
 # install-codex.sh and install-semgrep.sh (debt findings 014/015).
 # Canonical source: scripts/snippets/install-version-gte.sh — edit there, then
 # run `pnpm generate:snippets`. CI (`pnpm validate:snippets`) fails on drift.
-# Compare two semver strings. Returns 0 if $1 >= $2, 1 otherwise.
+# Compare two semver strings. Returns 0 if ${1} >= ${2}, 1 otherwise.
 # POSIX-compatible: no bash arrays, herestrings, or (( )) arithmetic.
 version_gte() {
-  local left="$1" right="$2"
+  local left="${1}" right="${2}"
   local left_major left_minor left_patch
   local right_major right_minor right_patch
 

@@ -279,7 +279,7 @@ function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t\r]+$/, "", s); return s }
 function redact() { print "--- redacted credential at line " NR " ---" }
 BEGIN { inpem = 0; pemend = ""; incont = 0; keyind = 0; bslash = 0 }
 {
-  line = $0
+  line = $(0)
   if (inpem) {
     redact()
     if (trim(line) == pemend) { inpem = 0; pemend = "" }

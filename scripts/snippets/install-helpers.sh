@@ -8,14 +8,14 @@ readonly YELLOW='\033[0;33m'
 readonly NC='\033[0m'
 
 error() {
-  printf '%bError: %s%b\n' "$RED" "$1" "$NC" >&2
+  printf '%bError: %s%b\n' "$RED" "${1}" "$NC" >&2
   exit 1
 }
 
 warning() {
-  printf '%bWarning: %s%b\n' "$YELLOW" "$1" "$NC" >&2
+  printf '%bWarning: %s%b\n' "$YELLOW" "${1}" "$NC" >&2
 }
 
 success() {
-  printf '%b%s%b\n' "$GREEN" "$1" "$NC"
+  printf '%b%s%b\n' "$GREEN" "${1}" "$NC"
 }

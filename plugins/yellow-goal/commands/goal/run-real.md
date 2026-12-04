@@ -80,15 +80,15 @@ requires that ancestor to stay inside `$PWD`. yellow-core is a required
 dependency of this plugin.
 
 ```bash
-HELPER=$(bash -c '. "$1/lib/sibling-plugin.sh" && sp_sibling_file "$1" yellow-core lib/validate-fs.sh' _ "${CLAUDE_PLUGIN_ROOT:-}") || HELPER=""
+HELPER=$(bash -c '. "${1}/lib/sibling-plugin.sh" && sp_sibling_file "${1}" yellow-core lib/validate-fs.sh' _ "${CLAUDE_PLUGIN_ROOT:-}") || HELPER=""
 if [ -z "$HELPER" ] || [ ! -f "$HELPER" ]; then
   printf 'ERROR: yellow-core validate-fs.sh not found; install yellow-core\n' >&2
   exit 1
 fi
 . "$HELPER"
 validate_goal_path() {
-  local label="$1"
-  local candidate="$2"
+  local label="${1}"
+  local candidate="${2}"
   case "$candidate" in
     -*) printf 'ERROR: %s may not start with a hyphen\n' "$label" >&2; exit 2 ;;
   esac
@@ -102,8 +102,8 @@ validate_goal_path() {
   fi
 }
 validate_goal_existing_file() {
-  local label="$1"
-  local candidate="$2"
+  local label="${1}"
+  local candidate="${2}"
   validate_goal_path "$label" "$candidate"
   if [ ! -f "$candidate" ]; then
     printf 'ERROR: %s not found\n' "$label" >&2

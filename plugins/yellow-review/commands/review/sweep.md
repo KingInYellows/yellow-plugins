@@ -235,7 +235,7 @@ fi
 [ "$EXPECTED" = "$ACTUAL" ] || {
   printf '[review:sweep] Error: branch mismatch (expected %s, on %s). Aborting resolve.\n' "$EXPECTED" "$ACTUAL" >&2
   WT=$(git worktree list --porcelain 2>/dev/null |
-    awk -v b="branch refs/heads/$EXPECTED" '/^worktree /{ p = substr($0, 10) } $0 == b { print p; exit }')
+    awk -v b="branch refs/heads/$EXPECTED" '/^worktree /{ p = substr($(0), 10) } $(0) == b { print p; exit }')
   # Quote the path for the suggested cd: each ' becomes '\''.
   QWT=$(printf '%s' "$WT" | sed "s/'/'\\\\''/g")
   [ -z "$WT" ] ||
@@ -260,7 +260,7 @@ if [ "$NEW" -eq 0 ] && [ "$(git rev-parse HEAD 2>/dev/null)" != '<start-head>' ]
   esac
 fi
 START=$(git reflog show --format='%H %gs' HEAD 2>/dev/null | head -n "$NEW" \
-  | awk '{ l[NR] = $0 } END { for (i = NR; i >= 1; i--) { split(l[i], f, " "); if (f[2] ~ /^commit/) break; s = f[1] } print s }')
+  | awk '{ l[NR] = $(0) } END { for (i = NR; i >= 1; i--) { split(l[i], f, " "); if (f[2] ~ /^commit/) break; s = f[1] } print s }')
 [ -n "$START" ] || START='<start-head>'
 [ "$START" = '<head-sha>' ] || {
   printf '[review:sweep] Error: the review started at %s, not the PR head commit <head-sha>. Aborting resolve.\n' "$START" >&2

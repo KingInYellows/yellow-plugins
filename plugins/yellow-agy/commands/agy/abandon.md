@@ -34,7 +34,7 @@ TASK='YELLOW_TODO_task'
 case "$TASK" in *YELLOW_TODO_*) printf 'ERROR: substitute the placeholder.\n' >&2; exit 1 ;; esac
 CLI="${CLAUDE_PLUGIN_ROOT}/dist/cli.js"
 [ -f "$CLI" ] || { printf 'ERROR: yellow-agy CLI not found at %s\n' "$CLI" >&2; exit 1; }
-_q() { printf '%s' "$1" | sed "s/'/'\\\\''/g"; }
+_q() { printf '%s' "${1}" | sed "s/'/'\\\\''/g"; }
 printf "node '%s' abandon --task '%s'\n" "$(_q "$CLI")" "$TASK"
 ```
 

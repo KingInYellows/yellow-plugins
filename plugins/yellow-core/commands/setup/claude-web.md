@@ -140,7 +140,7 @@ if [ -f scripts/install_pkgs.sh ]; then
     printf 'install_pkgs_has_remote_gate: no\n'
   fi
   if git ls-files --error-unmatch scripts/install_pkgs.sh >/dev/null 2>&1; then
-    MODE=$(git ls-files --format='%(objectmode) %(path)' -- scripts/install_pkgs.sh 2>/dev/null | awk '{print $1}')
+    MODE=$(git ls-files --format='%(objectmode) %(path)' -- scripts/install_pkgs.sh 2>/dev/null | awk '{print $(1)}')
     [ "$MODE" = "100755" ] && printf 'install_pkgs_exec_bit: yes\n' || printf 'install_pkgs_exec_bit: no\n'
   else
     printf 'install_pkgs_exec_bit: n/a\n'
@@ -286,7 +286,7 @@ REPO_TOP=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 cd "$REPO_TOP" || exit 1
 
 _ensure_trailing_newline() {
-  local f="$1"
+  local f="${1}"
   if [ -f "$f" ] && [ -s "$f" ]; then
     LAST=$(tail -c1 "$f" | od -An -c | tr -d ' ')
     case "$LAST" in
@@ -297,7 +297,7 @@ _ensure_trailing_newline() {
 }
 
 _append_if_missing() {
-  local f="$1" line="$2"
+  local f="${1}" line="${2}"
   grep -qF -- "$line" "$f" 2>/dev/null && return 0
   _ensure_trailing_newline "$f"
   printf '%s\n' "$line" >> "$f"
@@ -745,7 +745,7 @@ printf '%s\n' "$HOOK_SCRIPTS" | while IFS= read -r raw_path; do
   [ -z "$rel" ] && continue
   [ -f "$rel" ] || continue
   if git ls-files --error-unmatch -- "$rel" >/dev/null 2>&1; then
-    MODE=$(git ls-files --format='%(objectmode) %(path)' -- "$rel" 2>/dev/null | awk 'NR==1 {print $1}')
+    MODE=$(git ls-files --format='%(objectmode) %(path)' -- "$rel" 2>/dev/null | awk 'NR==1 {print $(1)}')
     if [ "$MODE" = "100644" ]; then
       chmod +x "$rel" 2>/dev/null || \
         printf '[setup:claude-web] Warning: chmod +x failed for %s (filesystem may not support exec bit)\n' "$rel" >&2

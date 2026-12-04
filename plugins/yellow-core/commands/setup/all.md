@@ -42,7 +42,7 @@ _gh=$(command -v gh 2>/dev/null || true)
 # run `pnpm generate:snippets`. CI (`pnpm validate:snippets`) fails on drift.
 plugin_list_json() {
   if [ -n "${1:-}" ]; then
-    (cd -- "$1" >/dev/null 2>&1 && claude plugin list --json)
+    (cd -- "${1}" >/dev/null 2>&1 && claude plugin list --json)
   else
     claude plugin list --json
   fi
@@ -59,7 +59,7 @@ else
   _plugin_list_json=""
 fi
 _enabled_install_path() {
-  printf '%s' "$_plugin_list_json" | PLUGIN_ID="$1" ALL_PATHS="${2:-}" PROJECT_PATH="$repo_top" node -e '
+  printf '%s' "$_plugin_list_json" | PLUGIN_ID="${1}" ALL_PATHS="${2:-}" PROJECT_PATH="$repo_top" node -e '
     const fs = require("fs");
     let rows;
     try { rows = JSON.parse(fs.readFileSync(0, "utf8")); } catch { rows = []; }
@@ -191,7 +191,7 @@ else
     _gt_ver=$("$_gt" --version 2>/dev/null | head -n1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1)
     if [ -z "$_gt_ver" ]; then
       printf 'gt_mcp_check:       unknown (could not parse gt --version)\n'
-    elif printf '%s\n' "$_gt_ver" | awk -F. '{ exit !($1 > 1 || ($1 == 1 && ($2 > 6 || ($2 == 6 && $3 >= 7)))) }'; then
+    elif printf '%s\n' "$_gt_ver" | awk -F. '{ exit !($(1) > 1 || ($(1) == 1 && ($(2) > 6 || ($(2) == 6 && $(3) >= 7)))) }'; then
       printf 'gt_mcp_check:       ok\n'
     else
       printf 'gt_mcp_check:       too_old (%s < 1.6.7)\n' "$_gt_ver"
@@ -207,8 +207,8 @@ fi
 # host does not set CLAUDE_PLUGIN_DATA. Count a dir only where the launcher
 # accepts it (lib/install-ruvector.sh validate_paths): physically under HOME
 # or /tmp, or under an absolute, non-system CLAUDE_CONFIG_DIR / XDG_DATA_HOME.
-_rv_sys() { case "$1" in ''|/|/bin|/bin/*|/boot|/boot/*|/dev|/dev/*|/etc|/etc/*|/lib|/lib/*|/lib32|/lib32/*|/lib64|/lib64/*|/libx32|/libx32/*|/proc|/proc/*|/run|/run/*|/sbin|/sbin/*|/sys|/sys/*|/usr|/usr/*|/var|/var/*|/System|/System/*|/Library|/Library/*|/private/etc|/private/etc/*|/private/var|/private/var/*) return 0 ;; esac; return 1; }
-_rv_base_ok() { case "$1" in /*) _rv_b=$(CDPATH= cd -P -- "$1" 2>/dev/null && pwd) && ! _rv_sys "$_rv_b" ;; *) return 1 ;; esac; }
+_rv_sys() { case "${1}" in ''|/|/bin|/bin/*|/boot|/boot/*|/dev|/dev/*|/etc|/etc/*|/lib|/lib/*|/lib32|/lib32/*|/lib64|/lib64/*|/libx32|/libx32/*|/proc|/proc/*|/run|/run/*|/sbin|/sbin/*|/sys|/sys/*|/usr|/usr/*|/var|/var/*|/System|/System/*|/Library|/Library/*|/private/etc|/private/etc/*|/private/var|/private/var/*) return 0 ;; esac; return 1; }
+_rv_base_ok() { case "${1}" in /*) _rv_b=$(CDPATH= cd -P -- "${1}" 2>/dev/null && pwd) && ! _rv_sys "$_rv_b" ;; *) return 1 ;; esac; }
 _rv_home=$(CDPATH= cd -P -- "${HOME:-/nonexistent}" 2>/dev/null && pwd) || _rv_home="/__unset__"
 # _rv_probe <cli.js> — `node <cli.js> --version`, bounded to 10s: GNU
 # timeout or gtimeout when present, otherwise (stock macOS) a background run
@@ -228,12 +228,12 @@ _rv_probe() {
   # orphan cannot fill the disk through the temp file.
   for t in timeout gtimeout; do
     if command -v "$t" >/dev/null 2>&1 && "$t" --kill-after=1 5 true >/dev/null 2>&1; then
-      ( ulimit -f 2048 2>/dev/null; exec "$t" --kill-after=2 10 node "$1" --version ) >|"$out" 2>/dev/null; rc=$?
+      ( ulimit -f 2048 2>/dev/null; exec "$t" --kill-after=2 10 node "${1}" --version ) >|"$out" 2>/dev/null; rc=$?
       cat "$out"; rm -f "$out"
       return "$rc"
     fi
   done
-  ( ulimit -f 2048 2>/dev/null; exec node "$1" --version ) >|"$out" 2>/dev/null &
+  ( ulimit -f 2048 2>/dev/null; exec node "${1}" --version ) >|"$out" 2>/dev/null &
   p=$!
   ( sleep 10; kill -9 "$p" 2>/dev/null ) >/dev/null 2>&1 &
   w=$!
@@ -494,7 +494,7 @@ else
 fi
 if [ -n "$repo_top" ] && [ -f "$repo_top/Cargo.toml" ] && \
    { grep -qE "^[[:space:]]*(\[[^]]*\.)?(axum|actix-web|rocket|warp)(\][[:space:]]*(#.*)?$|[[:space:]]*=)|^[^#]*package[[:space:]]*=[[:space:]]*\"(axum|actix-web|rocket|warp)\"" "$repo_top/Cargo.toml" 2>/dev/null || \
-     awk '/^[ \t]*\[+[^]]*\]+[ \t]*(#.*)?$/ { t = $0; sub(/^[ \t]*\[+[ \t]*/, "", t); sub(/[ \t]*\]+.*$/, "", t); dep = (t ~ /^(workspace\.|target\..*\.)?(dev-|build-)?dependencies$/); next }
+     awk '/^[ \t]*\[+[^]]*\]+[ \t]*(#.*)?$/ { t = $(0); sub(/^[ \t]*\[+[ \t]*/, "", t); sub(/[ \t]*\]+.*$/, "", t); dep = (t ~ /^(workspace\.|target\..*\.)?(dev-|build-)?dependencies$/); next }
           dep && /^[ \t]*(axum|actix-web|rocket|warp)\.[A-Za-z_-]+[ \t]*=/ { found = 1; exit }
           END { exit !found }' "$repo_top/Cargo.toml" 2>/dev/null; }; then
   printf 'web_signal_rust:               present\n'
@@ -594,7 +594,7 @@ if [ "$list_ok" -eq 1 ] || [ "$cache_ok" -eq 1 ]; then
     in_cache=0
     printf '%s\n' "$cached_plugins" | grep -Fxq "$p" && in_cache=1
     if [ "$list_ok" -eq 1 ]; then
-      st=$(printf '%s\n' "$plugin_states" | awk -v p="$p" '$1 == p { print $2; exit }')
+      st=$(printf '%s\n' "$plugin_states" | awk -v p="$p" '$(1) == p { print $(2); exit }')
     elif [ "$in_cache" -eq 1 ]; then
       st=enabled
     else
@@ -656,7 +656,7 @@ else
           printf 'gh_stack_ext: UNAVAILABLE (github/gh-stack version not reported)\n'
         # A prerelease of the minimum (0.3.0-rc1) is older than 0.3.0 itself;
         # build metadata (+...) is dropped first and never counts.
-        elif printf '%s\n' "${_ext_ver%%+*}" | awk -F. '{ v = ($1 + 0) * 1000000 + ($2 + 0) * 1000 + ($3 + 0); exit !(v < 3000 || (v == 3000 && $3 ~ /-/)) }'; then
+        elif printf '%s\n' "${_ext_ver%%+*}" | awk -F. '{ v = ($(1) + 0) * 1000000 + ($(2) + 0) * 1000 + ($(3) + 0); exit !(v < 3000 || (v == 3000 && $(3) ~ /-/)) }'; then
           printf 'gh_stack_ext: OUTDATED (github/gh-stack %s, needs 0.3.0+)\n' "$_ext_ver"
         else
           printf 'gh_stack_ext: OK (github/gh-stack %s)\n' "$_ext_ver"
@@ -678,7 +678,7 @@ else
   _stack_git=$(git --version 2>/dev/null | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+\.[0-9]+/) { split($i, p, "."); printf "%d.%d.%d", p[1], p[2], p[3]; exit } }')
   if [ -z "$_stack_git" ]; then
     printf 'gh_stack_git: UNAVAILABLE (git --version could not be run or read)\n'
-  elif printf '%s\n' "$_stack_git" | awk -F. '{ exit !(($1 + 0) * 1000000 + ($2 + 0) * 1000 + ($3 + 0) < 2036000) }'; then
+  elif printf '%s\n' "$_stack_git" | awk -F. '{ exit !(($(1) + 0) * 1000000 + ($(2) + 0) * 1000 + ($(3) + 0) < 2036000) }'; then
     printf 'gh_stack_git: OUTDATED (git %s, gh-stack needs 2.36+)\n' "$_stack_git"
   else
     printf 'gh_stack_git: OK (git %s)\n' "$_stack_git"

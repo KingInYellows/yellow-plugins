@@ -320,8 +320,8 @@ reason-directory recipe in `/debt:triage` "Triage Decisions", which also closes
 bash /dev/fd/3 '<todo-id>' '<current-status>' '<new-status>' 3<<'__YELLOW_DEBT_BASH__'
 . "${CLAUDE_PLUGIN_ROOT}/lib/validate.sh"
 cd "$(git rev-parse --show-toplevel)" || exit 1
-todo_file=$(debt_resolve_todo "$1" "$2") || exit 1
-transition_todo_state "$todo_file" "$3" || {
+todo_file=$(debt_resolve_todo "${1}" "${2}") || exit 1
+transition_todo_state "$todo_file" "${3}" || {
   printf '[debt] Error: transition failed\n' >&2
   exit 1
 }

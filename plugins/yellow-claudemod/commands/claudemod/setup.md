@@ -22,7 +22,7 @@ Run a single Bash call:
 ```bash
 printf '=== Claude Code ===\n'
 if command -v claude >/dev/null 2>&1; then
-  ver=$(claude --version 2>/dev/null | awk '{print $1}')
+  ver=$(claude --version 2>/dev/null | awk '{print $(1)}')
   printf 'version:   %s\n' "${ver:-unknown}"
   lowest=$(printf '%s\n%s\n' "${ver:-0}" 2.1.301 | sort -V | head -n 1)
   if [ "$lowest" = "2.1.301" ]; then
@@ -46,7 +46,7 @@ fi
 # run `pnpm generate:snippets`. CI (`pnpm validate:snippets`) fails on drift.
 plugin_list_json() {
   if [ -n "${1:-}" ]; then
-    (cd -- "$1" >/dev/null 2>&1 && claude plugin list --json)
+    (cd -- "${1}" >/dev/null 2>&1 && claude plugin list --json)
   else
     claude plugin list --json
   fi

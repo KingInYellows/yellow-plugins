@@ -57,8 +57,8 @@ fi
 printf '\n=== Review Ledger ===\n'
 command -v flock >/dev/null 2>&1 && printf 'flock:         ok\n' || printf 'flock:         NOT FOUND\n'
 command -v realpath >/dev/null 2>&1 && printf 'realpath:      ok\n' || printf 'realpath:      NOT FOUND\n'
-git_ver=$(git --version 2>/dev/null | awk '{print $3}')
-if printf '%s\n' "$git_ver" | awk -F. '{ exit !($1 > 2 || ($1 == 2 && $2 >= 31)) }'; then
+git_ver=$(git --version 2>/dev/null | awk '{print $(3)}')
+if printf '%s\n' "$git_ver" | awk -F. '{ exit !($(1) > 2 || ($(1) == 2 && $(2) >= 31)) }'; then
   printf 'git>=2.31:     ok (%s)\n' "$git_ver"
 else
   printf 'git>=2.31:     TOO OLD (%s)\n' "${git_ver:-none}"
@@ -67,7 +67,7 @@ ledger="${CLAUDE_PLUGIN_ROOT}/lib/review-ledger.sh"
 if [ -x "$ledger" ]; then
   printf 'ledger_lib:    ok\n'
   # the ledger runs under its shebang's bash, not the caller's shell
-  ledger_bash=$(awk 'NR == 1 { sub(/^#![ \t]*/, ""); print (($1 ~ /\/env$/) ? $2 : $1); exit }' "$ledger")
+  ledger_bash=$(awk 'NR == 1 { sub(/^#![ \t]*/, ""); print (($(1) ~ /\/env$/) ? $(2) : $(1)); exit }' "$ledger")
   case "$ledger_bash" in /*) ;; *) ledger_bash=$(command -v "$ledger_bash" 2>/dev/null) ;; esac
   bash_ver=$("$ledger_bash" -c 'printf "%s.%s" "${BASH_VERSINFO[0]}" "${BASH_VERSINFO[1]}"' 2>/dev/null)
   if [ "${bash_ver%%.*}" -ge 4 ] 2>/dev/null || [ "$bash_ver" = 3.2 ]; then
@@ -83,9 +83,9 @@ if [ -x "$ledger" ]; then
 else
   printf 'ledger_lib:    NOT FOUND\n'
 fi
-if [ -x "$ledger" ] && ! bash -c '. "$1"' _ "$ledger" >/dev/null 2>&1; then
+if [ -x "$ledger" ] && ! bash -c '. "${1}"' _ "$ledger" >/dev/null 2>&1; then
   printf 'ctags:         unknown (ledger library failed to load)\n'
-elif [ -x "$ledger" ] && bash -c '. "$1" && rl_ctags_usable' _ "$ledger"; then
+elif [ -x "$ledger" ] && bash -c '. "${1}" && rl_ctags_usable' _ "$ledger"; then
   printf 'ctags:         universal-ctags\n'
 elif command -v ctags >/dev/null 2>&1 && ctags --version 2>/dev/null | grep -q 'Universal Ctags'; then
   if ! command -v timeout >/dev/null 2>&1; then

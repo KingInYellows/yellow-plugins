@@ -58,8 +58,8 @@ If the argument text after the skill name specifies a file:
      define-and-call must always happen together:
 
 ```bash
-validate_workflow_path() {  # $1=path (relative, from argument text or a glob match)
-  local p="$1" workflows_dir target target_dir target_base resolved
+validate_workflow_path() {  # ${1}=path (relative, from argument text or a glob match)
+  local p="${1}" workflows_dir target target_dir target_base resolved
   [ -n "$p" ] || { printf '[yellow-ci] reject: empty path\n' >&2; return 1; }
   printf '%s' "$p" | LC_ALL=C grep -q '[^[:print:]]' && {
     printf '[yellow-ci] reject %s: control characters in path\n' "$p" >&2; return 1; }
@@ -135,8 +135,8 @@ Otherwise:
   validation, and printing all happen together:
 
 ```bash
-validate_workflow_path() {  # $1=path (relative, from argument text or a glob match)
-  local p="$1" workflows_dir target target_dir target_base resolved
+validate_workflow_path() {  # ${1}=path (relative, from argument text or a glob match)
+  local p="${1}" workflows_dir target target_dir target_base resolved
   [ -n "$p" ] || { printf '[yellow-ci] reject: empty path\n' >&2; return 1; }
   printf '%s' "$p" | LC_ALL=C grep -q '[^[:print:]]' && {
     printf '[yellow-ci] reject %s: control characters in path\n' "$p" >&2; return 1; }
