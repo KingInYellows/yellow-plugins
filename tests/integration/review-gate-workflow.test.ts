@@ -873,6 +873,26 @@ describe('review-gate corroboration (CLAUDE-417)', () => {
     );
   });
 
+  it('does not count P3 or maintainability findings as corroboration', async () => {
+    const r = await run(baseArgs({ include: three }), {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: [
+          finding({
+            title: titles[name],
+            line: lines[name],
+            category:
+              name === 'correctness-reviewer' ? 'security' : 'maintainability',
+            severity: name === 'security-reviewer' ? 'P3' : 'P2',
+          }),
+        ],
+      }),
+    });
+    expect(r.result.findings.every((f: Finding) => f.severity !== 'P1')).toBe(
+      true
+    );
+  });
+
   it('does not promote findings in files outside the change', async () => {
     const r = await run(baseArgs({ include: three }), {
       hunter: (name) => ({
