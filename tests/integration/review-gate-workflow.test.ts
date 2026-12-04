@@ -1028,6 +1028,47 @@ describe('review-gate corroboration (CLAUDE-417)', () => {
     expect(r.result.findings.length).toBeGreaterThanOrEqual(2);
   });
 
+  it('applies the line window to the member titles that match', async () => {
+    // Correctness + compliance dedup at 100/97; adversarial + security at
+    // 108/110. Only compliance (97) and security (110) share title words,
+    // 13 lines apart, so nothing may be promoted.
+    const spec: Record<string, [string, number, number]> = {
+      'correctness-reviewer': ['Unquoted variable in the copy step', 100, 90],
+      'project-compliance-reviewer': [
+        'Unquoted variable in the copy step drops whitespace filenames',
+        97,
+        60,
+      ],
+      'adversarial-reviewer': [
+        'Retry loop never sleeps between attempts',
+        108,
+        80,
+      ],
+      'security-reviewer': [
+        'Retry loop never sleeps between attempts on whitespace filenames',
+        110,
+        60,
+      ],
+    };
+    const r = await run(
+      baseArgs({ include: [...three, 'project-compliance-reviewer'] }),
+      {
+        hunter: (name) => ({
+          reviewer: name,
+          findings: [
+            finding({
+              title: spec[name][0],
+              line: spec[name][1],
+              confidence: spec[name][2],
+              category: 'correctness',
+            }),
+          ],
+        }),
+      }
+    );
+    expect(r.logs.some((l) => /raised to P1/.test(l))).toBe(false);
+  });
+
   it('needs three distinct reviewers', async () => {
     const r = await run(baseArgs({ include: three.slice(0, 2) }), {
       hunter: (name) => ({

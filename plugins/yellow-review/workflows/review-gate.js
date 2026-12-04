@@ -781,12 +781,25 @@ function eligibleReport(o) {
 }
 
 function clusterTitles(c) {
-  return [c.title].concat(c.others.filter(eligibleReport).map((o) => o.title));
+  return [{ title: c.title, line: c.line }].concat(
+    c.others
+      .filter(eligibleReport)
+      .map((o) => ({ title: o.title, line: o.line }))
+  );
 }
 
+// Two clusters are related when a pair of their eligible reports shares title
+// words and also sits within the corroboration window, so a member's title
+// cannot link reports further apart than the representatives' window.
 function relatedClusters(a, b) {
   const tb = clusterTitles(b);
-  return clusterTitles(a).some((x) => tb.some((y) => relatedTitles(x, y)));
+  return clusterTitles(a).some((x) =>
+    tb.some(
+      (y) =>
+        Math.abs(x.line - y.line) <= CORROBORATION_WINDOW &&
+        relatedTitles(x.title, y.title)
+    )
+  );
 }
 
 // The known rules named anywhere in a cluster: its representative and every
