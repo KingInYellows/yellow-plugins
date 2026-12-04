@@ -23,6 +23,7 @@ FAKE_SERVER = textwrap.dedent(
             if nxt:
                 result["nextCursor"] = nxt
         print("log line, not json")
+        print("[INFO] bracketed log line, not json")
         print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}), flush=True)
     """
 )

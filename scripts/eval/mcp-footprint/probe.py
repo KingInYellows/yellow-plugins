@@ -309,7 +309,10 @@ class StdioSession:
             line = line.strip()
             if not line.startswith(("{", "[")):
                 continue
-            parsed = json.loads(line)
+            try:
+                parsed = json.loads(line)
+            except ValueError:
+                continue  # a log line such as "[INFO] started"
             for msg in parsed if isinstance(parsed, list) else [parsed]:
                 if isinstance(msg, dict) and "method" in msg and "id" in msg:
                     # A server request (a ping, say): answer it so the server goes on.
