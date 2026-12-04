@@ -47,9 +47,11 @@ its exact procedure, under `${CLAUDE_PLUGIN_ROOT}/references/council/`.
   and the invocation arguments are exactly `$ARGUMENTS` (nothing between the
   backticks means no arguments). Before you run a reference block, replace every
   plugin-root placeholder in it (the name CLAUDE_PLUGIN_ROOT inside a dollar
-  sign and braces) with that root, and every `\$ARGUMENTS` with the arguments,
-  byte for byte. Change nothing else: positional parameters in a block are its
-  own shell variables.
+  sign and braces) with that root. Replace every `"\$ARGUMENTS"`, double quotes
+  included, with the arguments as one single-quoted shell word: wrap them in `'`
+  and write each `'` inside them as `'\''`, so quotes, `$(...)` and backticks in
+  the arguments stay inert text. Change nothing else: positional parameters in a
+  block are its own shell variables.
 - **Subshell isolation.** Each `bash` block runs as a fresh subprocess.
   Variables, functions and `cd` do not persist across blocks. A block that needs
   `GIT_ROOT`, `MODE` or `REST` re-derives them at its top, and a value one block

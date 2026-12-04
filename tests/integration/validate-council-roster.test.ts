@@ -325,6 +325,16 @@ describe('validate-council-roster', () => {
       expect(run(root).status).toBe(1);
     });
 
+    it('fails when a step reference is missing', () => {
+      writeFixture(root, { splitSites: true });
+      rmSync(join(root, `${REFERENCES_DIR}/save.md`));
+
+      const { status, stderr } = run(root);
+
+      expect(status).toBe(1);
+      expect(stderr).toMatch(/references\/council\/save\.md not found/);
+    });
+
     it('fails when the loop drops a reviewer', () => {
       writeFixture(root, { loopNames: ['claude', 'codex', 'gemini'] });
 

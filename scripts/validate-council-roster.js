@@ -543,7 +543,10 @@ function checkDefinitionSites(roster, errors) {
   }
   const parts = [];
   for (const file of [COUNCIL_MD, ...COUNCIL_REFERENCES]) {
-    if (file !== COUNCIL_MD && !fs.existsSync(file)) continue;
+    if (!fs.existsSync(file)) {
+      errors.push(`${toPosix(path.relative(ROOT, file))} not found`);
+      return;
+    }
     const body = readOrReport(toPosix(path.relative(ROOT, file)), errors);
     if (body === null) return;
     parts.push(body.replace(/\r?\n$/, ''));
