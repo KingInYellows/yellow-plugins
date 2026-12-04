@@ -1,5 +1,15 @@
 # github-workflow
 
+## 0.7.1
+
+### Patch Changes
+
+- [#1993](https://github.com/KingInYellows/yellow-plugins/pull/1993)
+  [`75980b1`](https://github.com/KingInYellows/yellow-plugins/commit/75980b1c404cbc3ac249ff7274bef37e78a925f8)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Rewrite every
+  github-workflow command and skill description trigger-first (CLAUDE-326),
+  lowering the plugin from 3,729 to 3,322 description characters.
+
 ## 0.7.0
 
 ### Minor Changes

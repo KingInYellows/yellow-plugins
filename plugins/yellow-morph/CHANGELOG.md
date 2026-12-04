@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.3.6
+
+### Patch Changes
+
+- [#1991](https://github.com/KingInYellows/yellow-plugins/pull/1991)
+  [`1e99aa8`](https://github.com/KingInYellows/yellow-plugins/commit/1e99aa8c398963327670b09ecfdcb6782cb18cd2)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Move the MCP
+  launchers and helper scripts from `bin/` to `scripts/` so these plugins can be
+  used on claude.ai, which refuses a plugin with files in `bin/`
+  (`claude plugin validate --strict` fails on it from Claude Code 2.1.336). MCP
+  `command` paths, the cross-plugin `lc-cache-*` callers in yellow-core's
+  best-practices-researcher, docs and tests now point at `scripts/`.
+
 ## 1.3.5
 
 ### Patch Changes
@@ -8,9 +21,9 @@
   [`3a81b27`](https://github.com/KingInYellows/yellow-plugins/commit/3a81b275b6663b87e3c044f5233db4b02026f644)
   Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Pass proxy, CA
   and npm config variables through the sanitized `npm ci` environment so the
-  morphmcp install works behind a TLS-intercepting proxy (cloud sessions).
-  Both spellings of ALL_PROXY are supported. The installer selects npm
-  settings by name and excludes npm credential variables, including OTPs.
+  morphmcp install works behind a TLS-intercepting proxy (cloud sessions). Both
+  spellings of ALL_PROXY are supported. The installer selects npm settings by
+  name and excludes npm credential variables, including OTPs.
 
 ## 1.3.4
 
