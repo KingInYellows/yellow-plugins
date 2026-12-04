@@ -1,6 +1,6 @@
 ---
 name: github-stack-cleanup
-description: 'Remove local stack tracking, and by default also remote-unstack every PR via the GitHub API. Use when user says "clean up my stack" or "untrack this stack" on the github stacked-PR provider.'
+description: 'Use when the user says clean up or untrack my stack on the github stacked-PR provider. Removes stack tracking and, unless --local, unstacks every PR on GitHub.'
 user-invocable: false
 ---
 

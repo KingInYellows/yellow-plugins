@@ -1,6 +1,6 @@
 ---
 name: github-stack-status
-description: 'Report GitHub-native stacked-PR tooling readiness and point to /stack:status (yellow-core) for the authoritative active-provider answer. Use when checking why gh stack tooling is unavailable or which stacked-PR provider is currently active.'
+description: 'Use when the user asks whether gh stack tooling is ready or why the github stack provider is unavailable. /stack:status names the active provider.'
 user-invocable: false
 ---
 

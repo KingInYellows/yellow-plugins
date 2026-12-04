@@ -1,6 +1,6 @@
 ---
 name: github-stack:sync
-description: 'Sync the local stack with trunk via gh stack sync, optionally pruning merged branches. Use when user says "sync with main" or "pull latest" on the github stacked-PR provider.'
+description: 'Use when the user says sync with main, rebase my stack or pull latest on the github stacked-PR provider. Rebases the stack onto trunk and pushes it.'
 argument-hint: '[--prune]'
 allowed-tools:
   - Skill

@@ -1,0 +1,85 @@
+{
+  "source": "plugins/github-workflow/skills/github-stack-submit/SKILL.md",
+  "queries": [
+    {
+      "q": "Submit this as a stacked PR.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Ship it. I have uncommitted changes for the next layer of my stack.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Commit and push these changes as a new PR on top of my stack.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "I finished the API changes. Turn my working tree into a draft PR in the stack.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Submit my uncommitted work with gh stack.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "These edits are ready. Commit them and open a stacked PR, opened rather than draft.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Put my current changes up as a PR on the GitHub stack.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Ship this change as the next PR in the stack.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Amend my last commit with these fixes and re-submit the PR.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Merge my stack, everything is approved and green.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Sync my stack with main and rebase everything.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Which branches and PRs are in my current stack?",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Check whether gh stack is installed and authenticated.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Write a commit message for the staged changes, but do not commit.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "Review PR 482 and leave comments.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "Merge PR 123; it is a standalone PR, not part of any stack.",
+      "trigger": false,
+      "split": "heldout"
+    }
+  ]
+}

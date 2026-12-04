@@ -1,6 +1,6 @@
 ---
 name: github-stack-setup
-description: 'Check GitHub-native stacked-PR prerequisites — gh CLI, authentication, and the official github/gh-stack extension. Use when first installing the plugin, after gh auth changes, or when /stack:status reports PARTIAL_TOOLING for the github provider.'
+description: 'Use when installing github-workflow, after gh auth changes, or when /stack:status reports PARTIAL_TOOLING for github. Checks gh, its auth and gh-stack.'
 user-invocable: false
 ---
 

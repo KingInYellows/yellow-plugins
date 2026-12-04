@@ -1,6 +1,6 @@
 ---
 name: github-stack:nav
-description: 'Check out a stack target — stack number, PR number, PR URL, or branch. Use when user says "go to PR 42" or "show my stack and let me pick" on the github stacked-PR provider.'
+description: 'Use when the user says go to PR 42 or show my stack and let me pick, on the github stacked-PR provider. Checks out a stack number, PR number, PR URL or branch.'
 argument-hint: '[target]'
 allowed-tools:
   - Skill

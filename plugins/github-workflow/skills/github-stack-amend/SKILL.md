@@ -1,6 +1,6 @@
 ---
 name: github-stack-amend
-description: 'Amend the current branch commit, rebase branches above it, re-submit via gh stack. Use when user says "amend this" or "add this to the current PR" on the github stacked-PR provider.'
+description: 'Use when the user says amend this or add this to the current PR on the github stacked-PR provider. Amends the branch commit, rebases the branches above it and re-submits.'
 user-invocable: false
 ---
 
