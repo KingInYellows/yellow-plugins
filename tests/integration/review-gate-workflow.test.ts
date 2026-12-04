@@ -989,6 +989,45 @@ describe('review-gate corroboration (CLAUDE-417)', () => {
     );
   });
 
+  it('checks known rules of dedup members, not only representatives', async () => {
+    const spec: Record<string, [string, number, number, string | undefined]> = {
+      'correctness-reviewer': [
+        'Parsing drops the trailing field',
+        10,
+        95,
+        undefined,
+      ],
+      'adversarial-reviewer': [
+        'Parsing drops the trailing field on null',
+        10,
+        80,
+        'null-handling',
+      ],
+      'security-reviewer': [
+        'Parsing the trailing field indexes one past',
+        15,
+        75,
+        'off-by-one',
+      ],
+    };
+    const r = await run(baseArgs({ include: three }), {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: [
+          finding({
+            title: spec[name][0],
+            line: spec[name][1],
+            confidence: spec[name][2],
+            rule: spec[name][3],
+            category: 'correctness',
+          }),
+        ],
+      }),
+    });
+    expect(r.logs.some((l) => /raised to P1/.test(l))).toBe(false);
+    expect(r.result.findings.length).toBeGreaterThanOrEqual(2);
+  });
+
   it('needs three distinct reviewers', async () => {
     const r = await run(baseArgs({ include: three.slice(0, 2) }), {
       hunter: (name) => ({

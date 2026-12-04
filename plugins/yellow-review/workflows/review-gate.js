@@ -789,6 +789,13 @@ function relatedClusters(a, b) {
   return clusterTitles(a).some((x) => tb.some((y) => relatedTitles(x, y)));
 }
 
+// The known rules named anywhere in a cluster: its representative and every
+// report dedup or corroboration merged into it.
+function clusterRules(c) {
+  const known = (r) => typeof r === 'string' && r && r !== 'unclassified';
+  return new Set([c.rule].concat(c.others.map((o) => o.rule)).filter(known));
+}
+
 function corroborates(rep, f) {
   return (
     f !== rep &&
@@ -841,14 +848,18 @@ function corroborate(clusters) {
     ) {
       continue;
     }
-    // Every pair in the group must agree on known rules, not only each
-    // member with the representative: an unclassified representative could
-    // otherwise absorb two neighbours with different known rules.
+    // The whole group, dedup members included, may name at most one known
+    // rule: an unclassified representative (or member) could otherwise merge
+    // reports of different known defects and hide one from verification.
+    const rules = clusterRules(rep);
+    if (rules.size > 1) continue;
     const related = [];
     for (const f of clusters) {
-      if (corroborates(rep, f) && !related.some((g) => distinctRules(g, f))) {
-        related.push(f);
-      }
+      if (!corroborates(rep, f)) continue;
+      const merged = new Set([...rules, ...clusterRules(f)]);
+      if (merged.size > 1) continue;
+      for (const r of merged) rules.add(r);
+      related.push(f);
     }
     const reviewers = new Set();
     for (const f of [rep, ...related]) {
@@ -868,6 +879,7 @@ function corroborate(clusters) {
             line: f.line,
             severity: f.severity,
             category: f.category,
+            rule: f.rule,
           },
         ].concat(f.others)
       );
