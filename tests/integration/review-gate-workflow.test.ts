@@ -918,6 +918,23 @@ describe('review-gate corroboration (CLAUDE-417)', () => {
     ]);
   });
 
+  it('counts only reviewers whose own report is a P2', async () => {
+    const r = await run(baseArgs({ include: three }), {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: [
+          finding({
+            title: 'Unquoted path breaks on spaces',
+            severity: name === 'correctness-reviewer' ? 'P2' : 'P3',
+          }),
+        ],
+      }),
+    });
+    expect(r.result.findings).toHaveLength(1);
+    expect(r.result.findings[0].severity).toBe('P2');
+    expect(voterCalls(r)).toHaveLength(1);
+  });
+
   it('does not promote findings in files outside the change', async () => {
     const r = await run(baseArgs({ include: three }), {
       hunter: (name) => ({

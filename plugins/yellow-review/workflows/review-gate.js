@@ -782,6 +782,24 @@ function corroborates(rep, f) {
   );
 }
 
+// The reviewers whose own report in a dedup cluster is a P2 (or worse) in a
+// corroborating category. A cluster's reviewers list also names those whose
+// merged report was only a P3 or another category; they do not count.
+function eligibleReviewers(cluster) {
+  const out = [cluster.reviewers[0]];
+  for (const m of cluster.others) {
+    if (
+      m.reviewer &&
+      sevRank(m.severity) <= sevRank('P2') &&
+      CORROBORATION_CATEGORIES.includes(m.category) &&
+      !out.includes(m.reviewer)
+    ) {
+      out.push(m.reviewer);
+    }
+  }
+  return out;
+}
+
 function corroborate(clusters) {
   const order = clusters
     .slice()
@@ -803,8 +821,10 @@ function corroborate(clusters) {
       continue;
     }
     const related = clusters.filter((f) => corroborates(rep, f));
-    const reviewers = new Set(rep.reviewers);
-    for (const f of related) for (const r of f.reviewers) reviewers.add(r);
+    const reviewers = new Set();
+    for (const f of [rep, ...related]) {
+      for (const r of eligibleReviewers(f)) reviewers.add(r);
+    }
     if (reviewers.size < CORROBORATION_MIN) continue;
     rep.severity = 'P1';
     rep.reviewers = Array.from(reviewers);
