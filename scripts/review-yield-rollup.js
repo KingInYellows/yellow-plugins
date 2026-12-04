@@ -27,7 +27,7 @@ function validReviewer(row, findingCount) {
 
 function matchesClosure(data, pr, closedAt) {
   return (
-    data.v === 1 &&
+    (data.v === 1 || data.v === 2) &&
     data.pr === Number(pr) &&
     data.closed_at === closedAt &&
     new Date(closedAt).toISOString() === closedAt.replace('Z', '.000Z') &&
@@ -76,17 +76,36 @@ function monthlySnapshots(month) {
     if (error.code === 'ENOENT') return [];
     throw error;
   }
+  // A v2 archive is one closure: the ledger restarts after every archived
+  // closure (prune tombstones it; the writer gate resets it on reopen). A v1
+  // archive may also hold earlier closures, because export-yield used to keep
+  // the ledger across a reopen. So per PR, the latest v1 archive stands for
+  // every closure up to it, and each later v2 archive is added to it.
   const byPr = new Map();
   for (const entry of entries) {
     const match = ARCHIVE_NAME.exec(entry.name);
     if (!match || `${match[2]}-${match[3]}` !== month) continue;
     const snapshot = readSnapshot(path, entry, match);
-    const previous = byPr.get(snapshot.pr);
-    if (!previous || snapshot.closed_at > previous.closed_at) {
-      byPr.set(snapshot.pr, snapshot);
-    }
+    const list = byPr.get(snapshot.pr) ?? [];
+    list.push(snapshot);
+    byPr.set(snapshot.pr, list);
   }
-  return [...byPr.values()].sort((a, b) => a.pr - b.pr);
+  const merged = new Map();
+  for (const [pr, list] of byPr) {
+    list.sort((a, b) => a.closed_at.localeCompare(b.closed_at));
+    const lastV1 = list.findLastIndex((snapshot) => snapshot.v === 1);
+    const kept = lastV1 === -1 ? list : list.slice(lastV1);
+    merged.set(
+      pr,
+      kept.reduce((previous, snapshot) => ({
+        pr,
+        finding_count: previous.finding_count + snapshot.finding_count,
+        rework: previous.rework || snapshot.rework,
+        reviewers: [...previous.reviewers, ...snapshot.reviewers],
+      }))
+    );
+  }
+  return [...merged.values()].sort((a, b) => a.pr - b.pr);
 }
 
 function aggregateSnapshots(snapshots) {

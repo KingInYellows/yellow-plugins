@@ -218,7 +218,9 @@ full surface is setup/status/plan/submit/amend/sync/nav/cleanup/merge, see
 equivalent.
 
 **Any other state** — stop and report. Use the `detail` field verbatim; it
-already names the specific problem.
+already names the specific problem. A classify-only caller that dispatches no
+provider command (for example `/flow:plan`'s decomposition step) does not stop:
+it follows its own routing and reports the state instead.
 
 `state` is a fixed enum and is safe to act on. `detail` is NOT: it can quote
 the `provider:` value read from `.yellow-stack.yml`, a tracked file any

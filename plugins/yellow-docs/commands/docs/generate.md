@@ -1,6 +1,6 @@
 ---
 name: docs:generate
-description: "Use when the user asks you to write new documentation from the code: a README, API reference, architecture doc or module docs. Drafts from code analysis and stops for human review before writing."
+description: "Use when the user asks you to write new documentation from the code (a README, API reference, architecture doc or module docs) or to regenerate a README from scratch. Drafts from code analysis and stops for human review before writing. Not for incremental updates to docs gone stale after a code change (/docs:refresh)."
 argument-hint: '[target]'
 allowed-tools:
   - Bash

@@ -1,0 +1,455 @@
+import json
+import os
+import sys
+import textwrap
+import time
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import probe  # noqa: E402
+
+FAKE_SERVER = textwrap.dedent(
+    """
+    import json, sys
+    pages = {None: (["a", "b"], "c1"), "c1": (["ü"], None)}
+    for line in sys.stdin:
+        msg = json.loads(line)
+        if "id" not in msg:
+            continue
+        if msg["method"] == "initialize":
+            result = {"instructions": "Use ü tools.", "serverInfo": {"version": "9"}}
+        else:
+            names, nxt = pages[msg.get("params", {}).get("cursor")]
+            result = {"tools": [{"name": n, "inputSchema": {"type": "object"}} for n in names]}
+            if nxt:
+                result["nextCursor"] = nxt
+        print("log line, not json")
+        print("[INFO] bracketed log line, not json")
+        print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}), flush=True)
+    """
+)
+
+
+class MeasureTest(unittest.TestCase):
+    def test_counts_utf8_bytes_and_compact_json(self):
+        tools = [{"name": "é", "inputSchema": {"type": "object"}}]
+        row = probe.measure("s", {"instructions": "é"}, tools)
+        self.assertEqual(row["instructions_bytes"], 2)
+        self.assertEqual(row["input_schema_bytes"], len('{"type":"object"}'))
+        self.assertEqual(row["descriptor_bytes"], len(json.dumps(tools, ensure_ascii=False, separators=(",", ":")).encode()))
+        self.assertEqual(row["tools"], 1)
+
+    def test_missing_instructions_count_as_zero(self):
+        row = probe.measure("s", {}, [])
+        self.assertEqual((row["instructions_bytes"], row["descriptor_bytes"]), (0, 2))
+
+    def test_enabled_tools_filter(self):
+        tools = [{"name": "keep"}, {"name": "drop"}]
+        self.assertEqual(probe.measure("s", {}, tools, ["keep"])["tool_names"], ["keep"])
+
+    def test_prefix_is_4096_code_points(self):
+        row = probe.measure("s", {"instructions": "ü" * 5000}, [])
+        self.assertEqual(len(row["instructions_prefix"]), 4096)
+
+
+class ParseTest(unittest.TestCase):
+    def test_sse_picks_matching_id(self):
+        body = 'event: message\ndata: {"jsonrpc":"2.0","method":"x"}\n\ndata: {"jsonrpc":"2.0","id":2,"result":{"ok":1}}\n\n'
+        self.assertEqual(probe.parse_response(body, "text/event-stream", 2), {"ok": 1})
+
+    def test_sse_batch_is_unpacked(self):
+        body = 'data: [{"jsonrpc":"2.0","id":1,"result":{}},{"jsonrpc":"2.0","id":2,"result":{"ok":1}}]\n\n'
+        self.assertEqual(probe.parse_response(body, "text/event-stream", 2), {"ok": 1})
+
+    def test_sse_stream_stops_at_the_answer(self):
+        chunks = [b'data: {"jsonrpc":"2.0","id":3,"result":{"ok":1}}\n', b"\n"]
+
+        class Endless:
+            def read1(self, n):
+                if chunks:
+                    return chunks.pop(0)
+                raise AssertionError("read past the answer")
+
+        self.assertEqual(probe._read_sse(Endless(), 3), {"ok": 1})
+
+    def test_sse_keepalives_do_not_outlast_the_deadline(self):
+        class Keepalive:
+            def read1(self, n):
+                return b": keepalive\n"
+
+        with self.assertRaises(RuntimeError):
+            probe._read_sse(Keepalive(), 1, probe.time.monotonic() + 0.05)
+
+    def test_sse_partial_line_does_not_outlast_the_deadline(self):
+        class Dribble:
+            def read1(self, n):
+                return b"d"
+
+        with self.assertRaises(RuntimeError):
+            probe._read_sse(Dribble(), 1, probe.time.monotonic() + 0.05)
+
+    def test_sse_accepts_cr_and_split_crlf(self):
+        for chunks in ([b'data: {"id":4,"result":{"ok":1}}\r\r'],
+                       [b'data: {"id":4,"result":{"ok":1}}\r', b"\n\r", b"\n"]):
+            class Stream:
+                def __init__(self):
+                    self.chunks = list(chunks)
+
+                def read1(self, n):
+                    return self.chunks.pop(0) if self.chunks else b""
+
+            self.assertEqual(probe._read_sse(Stream(), 4), {"ok": 1})
+
+    def test_sse_cr_event_returns_while_the_stream_stays_open(self):
+        class OpenStream:
+            def __init__(self):
+                self.chunks = [b'data: {"id":4,"result":{"ok":1}}\r\r']
+
+            def read1(self, n):
+                if self.chunks:
+                    return self.chunks.pop(0)
+                raise AssertionError("read past the complete event")
+
+        self.assertEqual(probe._read_sse(OpenStream(), 4, time.monotonic() + 5), {"ok": 1})
+
+    def test_server_request_with_same_id_is_skipped(self):
+        body = 'data: {"jsonrpc":"2.0","id":1,"method":"ping"}\n\ndata: {"jsonrpc":"2.0","id":1,"result":{"ok":1}}\n\n'
+        self.assertEqual(probe.parse_response(body, "text/event-stream", 1), {"ok": 1})
+
+    def test_credential_never_goes_over_plain_http(self):
+        with self.assertRaises(RuntimeError):
+            probe.HttpSession("http://example.com/mcp", "Bearer k")
+
+    def test_non_object_result_raises(self):
+        with self.assertRaises(RuntimeError):
+            probe.parse_response('{"id":1,"result":[]}', "application/json", 1)
+
+    def test_json_error_raises(self):
+        with self.assertRaises(RuntimeError):
+            probe.parse_response('{"id":1,"error":{"code":-1}}', "application/json", 1)
+
+
+class StdioTest(unittest.TestCase):
+    def test_paginates_and_skips_non_json(self):
+        session = probe.StdioSession([sys.executable, "-c", FAKE_SERVER])
+        try:
+            row = probe.probe(session, "fake")
+        finally:
+            session.close()
+        self.assertEqual(row["tool_names"], ["a", "b", "ü"])
+        self.assertEqual(row["server_version"], "9")
+        self.assertEqual(row["instructions_bytes"], len("Use ü tools.".encode()))
+
+
+class StdioFailureTest(unittest.TestCase):
+    def test_silent_server_times_out(self):
+        session = probe.StdioSession([sys.executable, "-c", "import time; time.sleep(30)"], timeout=0.5)
+        try:
+            with self.assertRaises(RuntimeError):
+                session.request("initialize", {})
+        finally:
+            session.close()
+
+    def test_server_ping_is_answered(self):
+        pinger = textwrap.dedent(
+            """
+            import json, sys
+            first = json.loads(sys.stdin.readline())
+            print(json.dumps({"jsonrpc": "2.0", "id": first["id"], "method": "ping"}), flush=True)
+            pong = json.loads(sys.stdin.readline())
+            assert pong.get("result") == {} and "method" not in pong
+            print(json.dumps({"jsonrpc": "2.0", "id": first["id"], "result": {"instructions": "ok"}}), flush=True)
+            sys.stdin.readline()
+            """
+        )
+        session = probe.StdioSession([sys.executable, "-c", pinger], timeout=5)
+        try:
+            self.assertEqual(session.request("initialize", {}), {"instructions": "ok"})
+        finally:
+            session.close()
+
+    def test_server_that_never_reads_still_times_out(self):
+        flood = "import json, time\nwhile True:\n    print(json.dumps({'jsonrpc': '2.0', 'id': 'p', 'method': 'ping'}), flush=True)"
+        session = probe.StdioSession([sys.executable, "-c", flood], timeout=0.5)
+        import time
+        start = time.monotonic()
+        try:
+            with self.assertRaises(RuntimeError):
+                session.request("initialize", {})
+        finally:
+            session.close()
+        self.assertLess(time.monotonic() - start, 5)
+
+    def test_close_reaps_a_wrapped_child(self):
+        wrapper = "import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); time.sleep(30)"
+        session = probe.StdioSession([sys.executable, "-c", wrapper], timeout=0.3)
+        import time
+        start = time.monotonic()
+        try:
+            with self.assertRaises(RuntimeError):
+                session.request("initialize", {})
+        finally:
+            session.close()
+        self.assertLess(time.monotonic() - start, 5)
+
+    def test_chatty_server_still_times_out(self):
+        chatty = "import time\nwhile True:\n    print('log', flush=True)\n    time.sleep(0.01)"
+        session = probe.StdioSession([sys.executable, "-c", chatty], timeout=0.5)
+        try:
+            with self.assertRaises(RuntimeError):
+                session.request("initialize", {})
+        finally:
+            session.close()
+
+    def test_repeated_cursor_raises(self):
+        loop = FAKE_SERVER.replace('"c1": (["ü"], None)', '"c1": (["ü"], "c1")')
+        session = probe.StdioSession([sys.executable, "-c", loop])
+        try:
+            with self.assertRaises(RuntimeError):
+                probe.probe(session, "loop")
+        finally:
+            session.close()
+
+    def test_missing_command_prints_an_error_row(self):
+        import contextlib
+        import io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            status = probe.main(["stdio", "--", "/nonexistent/mcp-server"])
+        self.assertEqual(status, 1)
+        self.assertIn('"error"', out.getvalue())
+
+
+class RedirectTest(unittest.TestCase):
+    def test_redirect_is_refused_before_following(self):
+        import http.server
+        import threading
+
+        hits = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                hits.append((self.path, self.headers.get("Authorization")))
+                self.send_response(302)
+                self.send_header("Location", "/elsewhere")
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        from unittest import mock
+        self.enterContext(mock.patch.dict(os.environ, {"no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1"}))
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            session = probe.HttpSession("http://127.0.0.1:%d/mcp" % server.server_port, "Bearer k")
+            with self.assertRaises(RuntimeError):
+                session.request("initialize", {})
+        finally:
+            server.shutdown()
+            server.server_close()
+        self.assertEqual(hits, [("/mcp", "Bearer k")])
+
+
+class HttpPingTest(unittest.TestCase):
+    def test_http_ping_is_answered_on_a_separate_post(self):
+        import http.server
+        import json as _json
+        import threading
+
+        pong = threading.Event()
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_POST(self):
+                msg = _json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if "method" not in msg:  # the client's pong
+                    if msg.get("result") == {} and msg.get("id") == "p1":
+                        pong.set()
+                    self.send_response(202)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(b'data: {"jsonrpc":"2.0","id":"p1","method":"ping"}\n\n')
+                self.wfile.flush()
+                if pong.wait(5):
+                    body = {"jsonrpc": "2.0", "id": msg["id"], "result": {"instructions": "ok"}}
+                    self.wfile.write(b"data: " + _json.dumps(body).encode() + b"\n\n")
+                    self.wfile.flush()
+
+            def log_message(self, *args):
+                pass
+
+        from unittest import mock
+        self.enterContext(mock.patch.dict(os.environ, {"no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1"}))
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            session = probe.HttpSession("http://127.0.0.1:%d/mcp" % server.server_port, timeout=5)
+            self.assertEqual(session.request("initialize", {}), {"instructions": "ok"})
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
+class SlowChunkTest(unittest.TestCase):
+    def test_slow_chunk_size_line_meets_the_deadline(self):
+        import http.server
+        import threading
+        import time
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Transfer-Encoding", "chunked")
+                self.end_headers()
+                try:
+                    while True:  # a chunk-size line that never ends
+                        self.wfile.write(b"0")
+                        self.wfile.flush()
+                        time.sleep(0.02)
+                except OSError:
+                    pass
+
+            def log_message(self, *args):
+                pass
+
+        from unittest import mock
+        self.enterContext(mock.patch.dict(os.environ, {"no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1"}))
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        start = time.monotonic()
+        try:
+            session = probe.HttpSession("http://127.0.0.1:%d/mcp" % server.server_port, timeout=0.3)
+            with self.assertRaises(RuntimeError):
+                session.request("initialize", {})
+        finally:
+            server.shutdown()
+            server.server_close()
+        self.assertLess(time.monotonic() - start, 3)
+
+
+class SecretTest(unittest.TestCase):
+    def test_transport_error_never_quotes_the_header(self):
+        session = probe.HttpSession("http://127.0.0.1:9/mcp", "Bearer sec\nret-value")
+        session.auth = "Bearer sec\nret-value"  # bypass strip(): an inner newline
+        with self.assertRaises(RuntimeError) as cm:
+            session.request("initialize", {})
+        self.assertNotIn("ret-value", str(cm.exception))
+
+    def test_server_error_is_redacted(self):
+        session = probe.HttpSession("https://x", "Bearer sekrit")
+        err = session._redact("server error: bad token Bearer sekrit / sekrit")
+        self.assertNotIn("sekrit", err)
+
+    def test_long_echoed_credential_is_masked_before_truncation(self):
+        token = "x" * 500
+        session = probe.HttpSession("https://x", "Bearer " + token)
+        with self.assertRaises(RuntimeError) as cm:
+            probe._match([{"id": 1, "error": {"message": "bad " + token}}], 1)
+        self.assertNotIn("xxxx", session._redact(str(cm.exception))[:400])
+
+    def test_json_escaped_credential_is_redacted(self):
+        secret = 'x-api-key: ab"c\\def'
+        session = probe.HttpSession("https://x", secret)
+        with self.assertRaises(RuntimeError) as cm:
+            probe._match([{"id": 1, "error": {"message": 'bad ab"c\\def'}}], 1)
+        masked = session._redact(str(cm.exception))
+        self.assertNotIn("def", masked)
+
+    def test_echoed_credential_is_masked_through_request(self):
+        import io
+        from unittest import mock
+
+        for secret in ("x" * 500, 'ab"c\\def'):
+            body = json.dumps({"jsonrpc": "2.0", "id": 1, "error": {"message": "bad " + secret}})
+
+            class Resp(io.BytesIO):
+                headers = {"Content-Type": "application/json"}
+
+            session = probe.HttpSession("https://x", "x-api-key: " + secret)
+            with mock.patch.object(probe._OPENER, "open", return_value=Resp(body.encode())):
+                with self.assertRaises(RuntimeError) as cm:
+                    session.request("initialize", {})
+            self.assertNotIn("xxxx", str(cm.exception))
+            self.assertNotIn("def", str(cm.exception))
+
+    def test_repeated_cursor_error_omits_the_cursor(self):
+        class Fake:
+            def request(self, method, params):
+                return {"tools": [], "nextCursor": "secret-cursor"} if method == "tools/list" else {}
+
+            def notify(self, method):
+                pass
+
+        with self.assertRaises(RuntimeError) as cm:
+            probe.probe(Fake(), "s")
+        self.assertNotIn("secret-cursor", str(cm.exception))
+
+    def test_auth_is_stripped(self):
+        self.assertEqual(probe.HttpSession("https://x", "Bearer k\n").auth, "Bearer k")
+
+
+class CliTest(unittest.TestCase):
+    def test_markdown_after_subcommand(self):
+        import io
+        from contextlib import redirect_stdout
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(probe.main(["list"]), 0)
+        with self.assertRaises(SystemExit) as cm, redirect_stdout(io.StringIO()):
+            probe.main(["stdio", "--markdown"])
+        self.assertEqual(cm.exception.code, 2)
+
+
+class StdioArgvTest(unittest.TestCase):
+    def test_only_the_leading_separator_is_dropped(self):
+        import io
+        from contextlib import redirect_stdout
+        seen = []
+        with mock_stdio(seen), redirect_stdout(io.StringIO()):
+            probe.main(["stdio", "--name", "x", "--", "srv", "--", "--stdio"])
+        self.assertEqual(seen, [["srv", "--", "--stdio"]])
+
+
+def mock_stdio(seen):
+    from unittest import mock
+
+    class Fake:
+        def __init__(self, argv):
+            seen.append(argv)
+
+        def close(self):
+            pass
+
+    return mock.patch.multiple(probe, StdioSession=Fake,
+                               probe=lambda session, name: {"server": name, "tools": 0})
+
+
+class CatalogTest(unittest.TestCase):
+    def test_every_catalog_server_resolves(self):
+        rows = list(probe.catalog_servers())
+        self.assertEqual(len(rows), 13)
+        for plugin, server, cfg in rows:
+            self.assertTrue("url" in cfg or "command" in cfg, (plugin, server))
+
+    def test_auth_header_forms(self):
+        self.assertEqual(probe.auth_header("Bearer k"), ("Authorization", "Bearer k"))
+        self.assertEqual(probe.auth_header("x-api-key: k"), ("x-api-key", "k"))
+
+    def test_auth_env_name(self):
+        self.assertEqual(probe.auth_env_name("composio-server"), "MCP_FOOTPRINT_AUTH_COMPOSIO_SERVER")
+
+
+if __name__ == "__main__":
+    unittest.main()
