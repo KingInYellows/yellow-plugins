@@ -1,6 +1,6 @@
 ---
 name: github-stack:merge
-description: 'Merge a stacked PR via gh stack merge. Use when the user says "merge my stack" or "land this PR" on the github stacked-PR provider and the target is fully reviewed and ready.'
+description: 'Use when the user says merge my stack or land this stacked PR on the github stacked-PR provider. Merges it and every PR below it after confirmation. Not for an unstacked PR.'
 argument-hint: '[pr-number|pr-url] [--merge-method <merge|squash|rebase>]'
 allowed-tools:
   - Skill

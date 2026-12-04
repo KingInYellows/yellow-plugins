@@ -97,8 +97,8 @@ Use `--case '<plugin>--<component>--p*'` (or `--n*`) to rerun one side.
 Measured 2026-11-19 on Claude Code 2.1.328: about 0.09 USD API-equivalent per
 run (not a bill) for a quiet run, 0.15 to 0.22 when the target fires and loads
 its body. Every run pays its own cache write. One set at 3 runs is about 5 to 6
-USD. The original 64-query full run cost 19.99 USD. For the current 102 queries,
-the runner's conservative default estimate is 68 USD (102 queries × 3 runs ×
+USD. The original 64-query full run cost 19.99 USD. For the current 118 queries,
+the runner's conservative default estimate is 78 USD (118 queries × 3 runs ×
 0.22 USD, rounded up). A full refresh therefore requires an explicit approved
 cap. Rerun only the affected sets when possible.
 
@@ -150,10 +150,12 @@ The table shows the current baseline for each set.
 | `yellow-review:review-pr`  |   1.00 |        1.00 |          1.00 |                    0.96 |
 | `yellow-docs:review`       |   0.88 |        1.00 |          0.83 |                    0.83 |
 | `yellow-ci:diagnose`       |   1.00 |        1.00 |          1.00 |                    1.00 |
+| `github-workflow:submit`   |   1.00 |        1.00 |          1.00 |                    1.00 |
 
 No near miss fired its target in the listed results. The later runs used Sonnet
 5.5 and 3 runs per query, on Claude Code 2.1.332 until 2026-11-30, 2.1.335 from
-2026-12-03 and 2.1.336 for the CLAUDE-413/416 refresh and `yellow-ci:diagnose`.
+2026-12-03 and 2.1.336 for the CLAUDE-413/416 refresh, `yellow-ci:diagnose` and
+`github-workflow:submit`.
 
 - **2026-11-25.** The first CLAUDE-326 slice raised recall for `debugging` from
   0.13 to 1.00 and `/flow:plan` from 0.25 to 0.75. The two sets cost 7.45 USD
@@ -217,3 +219,16 @@ No near miss fired its target in the listed results. The later runs used Sonnet
   every yellow-ci description also scored 1.00 with no near miss firing,
   lowering yellow-ci from 4,515 to 3,599 characters. Three runs, Claude Code
   2.1.336: 7.02 USD API-equivalent, not a bill.
+- **2026-12-04.** CLAUDE-326 slice 5 added the `github-workflow:submit` set (8
+  requests to submit uncommitted work on the current stacked branch, 8 near
+  misses naming amend, merge, sync, the stack listing, tooling setup, a commit
+  message, a PR review and an unstacked merge). The old description scored
+  recall 0.75. A first rewrite reached 1.00 by naming "the next PR in the
+  stack", but review showed the skill submits the branch it is on and never
+  opens a new layer (the adapter's `add` does, from `/flow:work`). That phrase
+  was dropped, and p02, p03 and the held-out p08, which asked for a new layer,
+  were reworded to submit the current branch. The final description scored 1.00
+  on every metric with no near miss firing. The rewrite of every github-workflow
+  command and skill description lowered the plugin from 3,729 to 3,322
+  characters. Six runs, Claude Code 2.1.336: 19.02 USD API-equivalent, not a
+  bill.

@@ -1,6 +1,6 @@
 ---
 name: github-stack:merge-single
-description: 'Merge one ordinary, unstacked pull request. Use when the user says "merge this PR" or "land PR 123" on the github stacked-PR provider and the pull request is not part of a stack.'
+description: 'Use when the user says merge or land one PR that is not in a stack, on the github stacked-PR provider. Merges it through the GitHub REST API after confirmation.'
 argument-hint: '<pr-number> [--merge-method <merge|squash|rebase>] [--base <release-branch>]'
 allowed-tools:
   - Skill

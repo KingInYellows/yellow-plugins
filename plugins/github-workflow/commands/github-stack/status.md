@@ -1,6 +1,6 @@
 ---
 name: github-stack:status
-description: 'Report GitHub-native stacked-PR provider readiness — tooling state plus a pointer to the authoritative active-provider answer. Use when checking whether gh stack tooling is usable.'
+description: 'Use when the user asks whether gh stack tooling is ready or why the github stack provider is unavailable. /stack:status names the active provider.'
 argument-hint: ''
 allowed-tools:
   - Skill

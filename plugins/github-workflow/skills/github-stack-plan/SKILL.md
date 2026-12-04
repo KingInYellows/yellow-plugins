@@ -1,6 +1,6 @@
 ---
 name: github-stack-plan
-description: 'Report the current GitHub-native stack structure (read-only). Use when checking what branches/PRs are in the stack before submitting or merging.'
+description: 'Use when the user asks which branches or PRs are in their GitHub-native stack, or checks it before submitting or merging. Read-only.'
 user-invocable: false
 ---
 

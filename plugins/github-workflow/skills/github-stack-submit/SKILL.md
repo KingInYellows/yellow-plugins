@@ -1,6 +1,6 @@
 ---
 name: github-stack-submit
-description: 'Stage, commit, and submit uncommitted changes as a GitHub-native stacked PR. Use when user says "submit this" or "ship it" on the github stacked-PR provider and has uncommitted work to turn into a PR.'
+description: 'Use when the user says submit this, ship it or commit and push, or wants uncommitted work turned into the PR for the current branch, on the github stacked-PR provider. Commits and submits that branch, as a draft unless --open. Not for amending a submitted branch.'
 user-invocable: false
 ---
 
