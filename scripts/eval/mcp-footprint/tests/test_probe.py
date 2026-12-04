@@ -87,6 +87,18 @@ class ParseTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             probe._read_sse(Dribble(), 1, probe.time.monotonic() + 0.05)
 
+    def test_sse_accepts_cr_and_split_crlf(self):
+        for chunks in ([b'data: {"id":4,"result":{"ok":1}}\r\r'],
+                       [b'data: {"id":4,"result":{"ok":1}}\r', b"\n\r", b"\n"]):
+            class Stream:
+                def __init__(self):
+                    self.chunks = list(chunks)
+
+                def read1(self, n):
+                    return self.chunks.pop(0) if self.chunks else b""
+
+            self.assertEqual(probe._read_sse(Stream(), 4), {"ok": 1})
+
     def test_server_request_with_same_id_is_skipped(self):
         body = 'data: {"jsonrpc":"2.0","id":1,"method":"ping"}\n\ndata: {"jsonrpc":"2.0","id":1,"result":{"ok":1}}\n\n'
         self.assertEqual(probe.parse_response(body, "text/event-stream", 1), {"ok": 1})
@@ -342,6 +354,35 @@ class SecretTest(unittest.TestCase):
             probe._match([{"id": 1, "error": {"message": 'bad ab"c\\def'}}], 1)
         masked = session._redact(str(cm.exception))
         self.assertNotIn("def", masked)
+
+    def test_echoed_credential_is_masked_through_request(self):
+        import io
+        from unittest import mock
+
+        for secret in ("x" * 500, 'ab"c\\def'):
+            body = json.dumps({"jsonrpc": "2.0", "id": 1, "error": {"message": "bad " + secret}})
+
+            class Resp(io.BytesIO):
+                headers = {"Content-Type": "application/json"}
+
+            session = probe.HttpSession("https://x", "x-api-key: " + secret)
+            with mock.patch.object(probe._OPENER, "open", return_value=Resp(body.encode())):
+                with self.assertRaises(RuntimeError) as cm:
+                    session.request("initialize", {})
+            self.assertNotIn("xxxx", str(cm.exception))
+            self.assertNotIn("def", str(cm.exception))
+
+    def test_repeated_cursor_error_omits_the_cursor(self):
+        class Fake:
+            def request(self, method, params):
+                return {"tools": [], "nextCursor": "secret-cursor"} if method == "tools/list" else {}
+
+            def notify(self, method):
+                pass
+
+        with self.assertRaises(RuntimeError) as cm:
+            probe.probe(Fake(), "s")
+        self.assertNotIn("secret-cursor", str(cm.exception))
 
     def test_auth_is_stripped(self):
         self.assertEqual(probe.HttpSession("https://x", "Bearer k\n").auth, "Bearer k")

@@ -43,7 +43,10 @@ step 3 stays manual, and the probe keeps the first 4,096 characters of the
 instructions for it. `probe.py list` prints the 13 catalog
 servers, `probe.py catalog --markdown` probes every HTTP server and prints
 table rows, and `probe.py stdio --name <server> -- <command>` probes one
-stdio server. On December 3, 2026 its anonymous run reproduced the
+stdio server. `catalog` keeps only the tools a server's `enabled_tools`
+allowlist names, while `http` counts every tool returned; none of the 13
+catalog servers sets an allowlist today, so both modes count the same
+tools. On December 3, 2026 its anonymous `catalog` run reproduced the
 DeepWiki schema and descriptor bytes and tool count above; DeepWiki's
 instructions had shrunk to 3,786 bytes.
 

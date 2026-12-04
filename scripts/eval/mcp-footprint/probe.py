@@ -136,13 +136,19 @@ def _read_sse(resp, want_id, deadline=None, on_request=None):
         chunk = resp.read1(65536)
         if not chunk:
             break
-        *lines, buf = (buf + chunk).split(b"\n")
+        pending = buf + chunk
+        # SSE allows CR, LF or CRLF; hold a trailing CR in case its LF is in the next chunk.
+        hold = b"\r" if pending.endswith(b"\r") else b""
+        *lines, buf = re.split(rb"\r\n|\r|\n", pending[: len(pending) - len(hold)])
+        buf += hold
         for raw in lines:
             result = feed(raw)
             if result is not None:
                 return result
     if buf:
-        feed(buf)
+        result = feed(buf)
+        if result is not None:
+            return result
     if data:
         result = _match([json.loads("\n".join(data))], want_id)
         if result is not None:
@@ -362,7 +368,8 @@ def probe(session, name, enabled=None):
         if not cursor:
             break
         if cursor in seen:
-            raise RuntimeError("tools/list repeated cursor %r" % cursor)
+            # The cursor is opaque server data, so its value is not printed.
+            raise RuntimeError("tools/list repeated a cursor")
         seen.add(cursor)
     return measure(name, init, tools, enabled)
 
