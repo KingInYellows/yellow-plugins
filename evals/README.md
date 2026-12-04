@@ -204,6 +204,7 @@ No near miss fired its target in the listed results. The later runs used Sonnet
   metric across 22 queries. CLAUDE-416 replaced the `yellow-docs:review` near
   misses n14 and n16 with a `/docs:refresh` and a `/docs:generate` request and
   tightened four yellow-docs descriptions. That set scored recall 0.88: p06
-  fired 1/3, against 2/3 before. A 6-run screen of p06 fired 5/6, so the miss is
-  run-to-run variance and the full run stays the baseline. No near miss fired in
+  fired 1/3, against 2/3 before. A 6-run screen of p06 fired 5/6, which points
+  to run-to-run variance but does not prove it: no base screen ran on the same
+  CLI and query set. The full run stays the baseline. No near miss fired in
   either set. Claude Code 2.1.336, 7.58 USD API-equivalent in all, not a bill.
