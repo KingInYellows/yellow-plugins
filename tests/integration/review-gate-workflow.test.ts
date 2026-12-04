@@ -815,12 +815,98 @@ describe('review-gate corroboration (CLAUDE-417)', () => {
     expect([...r.result.findings[0].reviewers].sort()).toEqual(
       [...three].sort()
     );
-    expect(voterCalls(r)).toHaveLength(3);
+    expect(
+      voterCalls(r)
+        .map((c) => c.opts.label)
+        .sort()
+    ).toEqual(['vote F1 handled', 'vote F1 reachable', 'vote F1 reproduces']);
     expect(
       r.result.dropped.filter((d: any) => /^merged into F1$/.test(d.reason))
     ).toHaveLength(2);
     expect(r.logs).toContain(
       'Dedup: src/a.sh:199 raised to P1, corroborated by 3 reviewers'
+    );
+  });
+
+  const corroboratedRun = (stubs: Partial<Stubs> = {}) =>
+    run(baseArgs({ include: three }), {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: [
+          finding({
+            title: titles[name],
+            line: lines[name],
+            category: 'security',
+          }),
+        ],
+      }),
+      ...stubs,
+    });
+
+  it('drops a promoted finding back to P2 without a confirmed majority', async () => {
+    const r = await corroboratedRun({ voter: () => unverifiable });
+    expect(r.result.findings).toHaveLength(1);
+    expect(r.result.findings[0]).toMatchObject({
+      severity: 'P2',
+      display: 'Nit',
+      unverified: true,
+    });
+    expect(r.logs).toContain(
+      'Rank: F1 back to P2, corroborated but no confirmed majority'
+    );
+  });
+
+  it('does not promote in a low-tier run', async () => {
+    const r = await run(baseArgs({ tier: 'low', include: three }), {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: [
+          finding({
+            title: titles[name],
+            line: lines[name],
+            category: 'correctness',
+          }),
+        ],
+      }),
+    });
+    expect(r.result.findings.every((f: any) => f.severity === 'P2')).toBe(true);
+  });
+
+  it('matches titles that dedup merged into a cluster', async () => {
+    const r = await run(
+      baseArgs({
+        include: [...three, 'project-compliance-reviewer'],
+      }),
+      {
+        hunter: (name) => {
+          const t: Record<string, [string, number]> = {
+            'correctness-reviewer': ['Unquoted variable in the copy step', 40],
+            'project-compliance-reviewer': [
+              'Unquoted variable: filenames with whitespace break the copy step',
+              41,
+            ],
+            'adversarial-reviewer': [
+              'Filenames containing whitespace split into arguments',
+              44,
+            ],
+            'security-reviewer': ['Whitespace filenames become extra args', 48],
+          };
+          return {
+            reviewer: name,
+            findings: [
+              finding({
+                title: t[name][0],
+                line: t[name][1],
+                category: 'correctness',
+                confidence: name === 'correctness-reviewer' ? 90 : 60,
+              }),
+            ],
+          };
+        },
+      }
+    );
+    expect(r.logs.some((l) => /raised to P1, corroborated by 4/.test(l))).toBe(
+      true
     );
   });
 

@@ -238,9 +238,9 @@ share a signal, and `off` never adds the section.
 
 ## Workflows
 
-| Workflow      | Description                                                                                                                                                                            |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `review-gate` | Risk-tiered review core: persona hunters, 1 or 3 verifier votes per finding, Important / Nit / Pre-existing ranking. Runs as `/yellow-review:review-gate` with `args` from the caller. |
+| Workflow      | Description                                                                                                                                                                                                                         |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `review-gate` | Risk-tiered review core: persona hunters, a P2 that 3+ reviewers raise promoted to P1, 1 or 3 verifier votes per finding, Important / Nit / Pre-existing ranking. Runs as `/yellow-review:review-gate` with `args` from the caller. |
 
 `/review:pr` calls it only when `yellow-plugins.local.md` sets
 `review_pipeline: workflow`, and only in shadow mode: the normal persona review

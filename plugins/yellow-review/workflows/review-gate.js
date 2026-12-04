@@ -755,8 +755,9 @@ function dedup(raw) {
 // CORROBORATION_MIN distinct reviewers raise P2 correctness, security or
 // reliability findings on one changed line range (within CORROBORATION_WINDOW,
 // two or more shared title words), the most severe, most confident one is
-// raised to P1 and absorbs the rest. P1 means three verifier lenses, so the
-// promotion still needs a confirmed majority to show as Important.
+// raised to P1 and absorbs the rest. P1 means three verifier lenses; a
+// promoted finding without a confirmed majority drops back to P2 in Rank.
+// Low tier runs fewer than three hunters and one lens, so it never promotes.
 const CORROBORATION_MIN = 3;
 const CORROBORATION_WINDOW = 10;
 const CORROBORATION_CATEGORIES = ['correctness', 'security', 'reliability'];
@@ -766,6 +767,16 @@ function relatedTitles(a, b) {
   return (
     Array.from(new Set(titleWords(b))).filter((w) => wa.has(w)).length >= 2
   );
+}
+
+// A cluster's representative title and the titles dedup merged into it.
+function clusterTitles(c) {
+  return [c.title].concat(c.others.map((o) => o.title).filter(Boolean));
+}
+
+function relatedClusters(a, b) {
+  const tb = clusterTitles(b);
+  return clusterTitles(a).some((x) => tb.some((y) => relatedTitles(x, y)));
 }
 
 function corroborates(rep, f) {
@@ -778,7 +789,7 @@ function corroborates(rep, f) {
     f.severity === 'P2' &&
     CORROBORATION_CATEGORIES.includes(f.category) &&
     Math.abs(f.line - rep.line) <= CORROBORATION_WINDOW &&
-    relatedTitles(rep.title, f.title)
+    relatedClusters(rep, f)
   );
 }
 
@@ -827,6 +838,7 @@ function corroborate(clusters) {
     }
     if (reviewers.size < CORROBORATION_MIN) continue;
     rep.severity = 'P1';
+    rep.corroborated = true;
     rep.reviewers = Array.from(reviewers);
     for (const f of related) {
       f.absorbed = true;
@@ -1069,7 +1081,8 @@ const dismissedCount = rawFindings.length - live.length;
 if (dismissedCount) log(`Hunt: ${dismissedCount} dismissed findings dropped`);
 
 // Dedup barrier: voting must not run twice on one bug.
-const candidates = corroborate(dedup(live));
+const candidates =
+  input.tier === 'low' ? dedup(live) : corroborate(dedup(live));
 candidates.sort(
   (x, y) =>
     sevRank(x.severity) - sevRank(y.severity) ||
@@ -1130,6 +1143,10 @@ candidates.forEach((f, i) => {
       reason: `refuted (${v.confirmed} confirmed, ${v.refuted} refuted, ${v.unverifiable} unverifiable)`,
     });
     return;
+  }
+  if (f.corroborated && d.unverified) {
+    f.severity = 'P2';
+    log(`Rank: ${f.id} back to P2, corroborated but no confirmed majority`);
   }
   kept.push({
     id: f.id,
