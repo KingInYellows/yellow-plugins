@@ -299,8 +299,8 @@ still unlinked at merge and guesses its team, which has misfiled work.
 - Credential-bearing MCP servers should follow the 3-element fallback pattern
   (yellow-research/yellow-morph precedent): `plugin.json` env block declares
   both `${user_config.KEY}` and `${KEY:-}` shell passthrough, and a wrapper
-  script in `bin/` resolves userConfig-wins precedence before exec'ing the
-  MCP binary. `required: true` on credential fields does NOT block install —
+  script in `scripts/` (never `bin/`: claude.ai refuses a plugin with files
+  there) resolves userConfig-wins precedence before exec'ing the MCP binary. `required: true` on credential fields does NOT block install —
   per anthropics/claude-code#39827 it surfaces at MCP startup as a confusing
   error. Prefer optional fields + wrapper-side empty-string detection.
 - Plugins with credential-bearing fields should emit a credential-status JSON
