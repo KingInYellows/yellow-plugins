@@ -91,7 +91,7 @@ If any of the above exits non-zero, stop. Do not proceed.
 The user invokes `/council <mode> [args]`. Parse `$ARGUMENTS`:
 
 ```bash
-MODE=$(printf '%s' "$ARGUMENTS" | awk '{print $1}')
+MODE=$(printf '%s' "$ARGUMENTS" | awk '{print $(1)}')
 RAW_REST=$(printf '%s' "$ARGUMENTS" | sed -E 's|^[^[:space:]]+[[:space:]]*||')
 # `--single-pass` is a synthesis flag, accepted in every mode. Strip every
 # whitespace-delimited token equal to it here (plus one adjacent separator;
@@ -221,7 +221,7 @@ council_resolve_lineage() {
 council_lineage_collisions() {
   local first other a b la lb
   while [ "$#" -gt 1 ]; do
-    first="$1"; shift
+    first="${1}"; shift
     a="${first%%=*}"; la="${first#*=}"
     for other in "$@"; do
       b="${other%%=*}"; lb="${other#*=}"
@@ -247,7 +247,7 @@ fi
 # quotes; a key inside a [table] is not the default and is ignored.
 council_codex_key() {
   [ -r "${CODEX_HOME:-$HOME/.codex}/config.toml" ] || return 0
-  K="$1" awk 'BEGIN { k = ENVIRON["K"] } /^\[/ { exit } $0 ~ "^" k "[ \t]*=" { v = $0; sub(/^[^=]*=[ \t]*/, "", v); sub(/[ \t]*#.*$/, "", v); gsub(/^["\047]|["\047]$/, "", v); print v; exit }' "${CODEX_HOME:-$HOME/.codex}/config.toml" 2>/dev/null
+  K="${1}" awk 'BEGIN { k = ENVIRON["K"] } /^\[/ { exit } $(0) ~ "^" k "[ \t]*=" { v = $(0); sub(/^[^=]*=[ \t]*/, "", v); sub(/[ \t]*#.*$/, "", v); gsub(/^["\047]|["\047]$/, "", v); print v; exit }' "${CODEX_HOME:-$HOME/.codex}/config.toml" 2>/dev/null
 }
 CODEX_RESOLVED="${CODEX_MODEL:-$(council_codex_key model)}"
 CODEX_RESOLVED=$(printf '%s' "${CODEX_RESOLVED:-account-default}" | LC_ALL=C tr -cd 'A-Za-z0-9._~:/@-' | head -c 80)
@@ -303,12 +303,12 @@ fi
 # cannot be read, counts as off. Same rule as yellow-review's cross-model-mode
 # script. Only top-level frontmatter keys count.
 council_cmr_read() {
-  { [ -e "$1" ] || [ -L "$1" ]; } || return 0
-  if [ ! -f "$1" ] || [ ! -r "$1" ]; then printf '(unreadable)\n'; return 0; fi
-  CMR_OUT=$(awk 'NR == 1 { if ($0 !~ /^---[ \t\r]*$/) exit; next }
+  { [ -e "${1}" ] || [ -L "${1}" ]; } || return 0
+  if [ ! -f "${1}" ] || [ ! -r "${1}" ]; then printf '(unreadable)\n'; return 0; fi
+  CMR_OUT=$(awk 'NR == 1 { if ($(0) !~ /^---[ \t\r]*$/) exit; next }
        /^---[ \t\r]*$/ { exit }
-       /^(cross_model_review|"cross_model_review"|\047cross_model_review\047)[ \t]*:/ { v = $0; sub(/^[^:]*:[ \t]*/, "", v); sub(/[ \t]+#.*$/, "", v); sub(/[ \t\r]+$/, "", v)
-         if (v ~ /^".*"$/ || v ~ /^\047.*\047$/) v = substr(v, 2, length(v) - 2); if (v == "") v = "(empty)"; print tolower(v); exit }' "$1" 2>/dev/null) || CMR_OUT='(unreadable)'
+       /^(cross_model_review|"cross_model_review"|\047cross_model_review\047)[ \t]*:/ { v = $(0); sub(/^[^:]*:[ \t]*/, "", v); sub(/[ \t]+#.*$/, "", v); sub(/[ \t\r]+$/, "", v)
+         if (v ~ /^".*"$/ || v ~ /^\047.*\047$/) v = substr(v, 2, length(v) - 2); if (v == "") v = "(empty)"; print tolower(v); exit }' "${1}" 2>/dev/null) || CMR_OUT='(unreadable)'
   printf '%s\n' "$CMR_OUT"
 }
 CMR=auto
@@ -362,10 +362,10 @@ For each mode:
   # shellcheck disable=SC2086
   set -- $REST
   while [ $# -gt 0 ]; do
-    case "$1" in
+    case "${1}" in
       --base)
-        [ -n "$2" ] || { printf '[council] Error: --base requires a ref argument\n' >&2; exit 1; }
-        EXPLICIT_BASE="$2"
+        [ -n "${2}" ] || { printf '[council] Error: --base requires a ref argument\n' >&2; exit 1; }
+        EXPLICIT_BASE="${2}"
         shift 2
         ;;
       *) shift ;;
@@ -652,8 +652,8 @@ council_classify_claude_quota() {
 # <<< council-quota-lib
 
 parse_reviewer_return() {
-  local reviewer_output="$1"
-  local reviewer_name="$2"
+  local reviewer_output="${1}"
+  local reviewer_name="${2}"
   local verdict confidence summary fenced_path findings quota_eta quota_line
   verdict=$(printf '%s' "$reviewer_output" | grep -m1 '^verdict=' | sed 's/^verdict=//')
   confidence=$(printf '%s' "$reviewer_output" | grep -m1 '^confidence=' | sed 's/^confidence=//')
@@ -722,7 +722,7 @@ parse_reviewer_return() {
         for (i = 0; i < n; i++) re = re class
         cred_re[prefix] = re
       }
-      return $0 ~ cred_re[prefix]
+      return $(0) ~ cred_re[prefix]
     }
     function is_base64_line(s, minlen) {
       if (s !~ /^[A-Za-z0-9+\/=]+$/) return 0
@@ -837,7 +837,7 @@ parse_reviewer_return() {
       return (is_base64_line(s, 20) && s ~ /[G-Zg-z+\/=]/) || is_narrow_key_run(s)
     }
     {
-      line = $0
+      line = $(0)
       # OpenAI / Anthropic / Google / GitHub / AWS / Bearer / Authorization
       if (cred_hit("sk-proj-", "[A-Za-z0-9_-]", 20)) line = "--- redacted credential at line " NR " ---"
       else if (cred_hit("sk-ant-", "[A-Za-z0-9_-]", 20)) line = "--- redacted credential at line " NR " ---"
@@ -850,7 +850,7 @@ parse_reviewer_return() {
       else if (cred_hit("Authorization: ", "[A-Za-z0-9 ._~+\\/-]", 20)) line = "--- redacted credential at line " NR " ---"
       else if (cred_hit("ses_", "[A-Za-z0-9]", 16)) line = "--- redacted credential at line " NR " ---"
       # PEM private key block — multi-line state machine.
-      # NOTE: test the ORIGINAL line ($0) for BEGIN/END so the redaction-replacement
+      # NOTE: test the ORIGINAL line ($(0)) for BEGIN/END so the redaction-replacement
       # of `line` does not blind the END check (otherwise in_pem never resets).
       # UNANCHORED substring match on purpose: a full-line anchor
       # (^...[[:space:]]*$) lets a key flattened onto one line — or quoted
@@ -898,8 +898,8 @@ parse_reviewer_return() {
       # or every real key gets a floor/cap that lets it leak (a narrow-wrapped
       # or 200+-line key). A single line containing BOTH a BEGIN and an END is
       # a self-contained inline key — redact just that line, no state change.
-      if (!in_pem && $0 ~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/) {
-        if ($0 ~ /-----END [A-Z ]*PRIVATE KEY-----/) {
+      if (!in_pem && $(0) ~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/) {
+        if ($(0) ~ /-----END [A-Z ]*PRIVATE KEY-----/) {
           line = "--- redacted PEM key block at line " NR " ---"
           # Retire a re-arm window left by an earlier block here too. This arm changes no
           # other state -- the pair is self-contained -- but leaving the window
@@ -908,7 +908,7 @@ parse_reviewer_return() {
           # multiline arm below; the window belongs to the block that closed.
           pem_watch = 0
         } else {
-          pem_check = strip_deco($0)
+          pem_check = strip_deco($(0))
           in_pem = 1
           pem_stray = 0
           pem_span = 0
@@ -955,7 +955,7 @@ parse_reviewer_return() {
       # indefinitely, which reintroduces the "swallow the whole report"
       # failure the window exists to prevent.
       if (!in_pem && pem_watch > 0) {
-        pem_check = key_text($0)
+        pem_check = key_text($(0))
         # The re-arm additionally requires a digit or a base64-only punctuation
         # character. Without it an ordinary camelCase identifier
         # ("additionalRecommendationsForReviewers") satisfies the shape test and
@@ -1015,8 +1015,8 @@ parse_reviewer_return() {
         # A delimiter quoted the way key_text unwraps body lines ("-----END
         # ... KEY-----",) closes the block too; garbage after the marker still
         # fails both tests, so a decoy END keeps failing closed.
-        if ($0 ~ /-----END [A-Z ]*PRIVATE KEY-----[[:space:]]*$/ ||
-            key_text($0) ~ /^-----END [A-Z ]*PRIVATE KEY-----$/) {
+        if ($(0) ~ /-----END [A-Z ]*PRIVATE KEY-----[[:space:]]*$/ ||
+            key_text($(0)) ~ /^-----END [A-Z ]*PRIVATE KEY-----$/) {
           pem_prev_real = pem_real
           in_pem = 0
           pem_watch = 5
@@ -1027,7 +1027,7 @@ parse_reviewer_return() {
           # the same: a decoy END injected mid-body hands the rest of the key to
           # the re-arm window, whose continuation test needs the width to
           # recognise a narrow, digit-free resumed line.
-          pem_body = key_text($0)
+          pem_body = key_text($(0))
           if (is_base64_line(pem_body, 12)) {
             pem_key_len = length(pem_body); note_widths(kt_widths); pem_chain = 1
           }
@@ -1050,7 +1050,7 @@ parse_reviewer_return() {
             in_pem = 0
             pem_release = 1
           } else {
-            pem_body = key_text($0)
+            pem_body = key_text($(0))
             if (pem_body != "") {
               # The width chain (is_narrow_key_run) closes the digit-free-slice
               # gap: without it roughly one real key in six released the window
@@ -1070,7 +1070,7 @@ parse_reviewer_return() {
                 pem_chain = 1
               } else if (pem_body ~ /^(Proc-Type|DEK-Info):/) {
                 pem_stray = 0
-              } else if ($0 ~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/) {
+              } else if ($(0) ~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/) {
                 # A bare BEGIN reopening inside this window is a NEW block, not
                 # more of the mention that opened it: a prose mention opened a
                 # BOUNDED window, and a genuine key starting inside it stayed on
@@ -1078,7 +1078,7 @@ parse_reviewer_return() {
                 # stray counter and printed the rest of the key plus its END.
                 # Reuse the real-vs-prose test the entry branch applies and promote
                 # only if it passes; an embedded mention keeps the stray reset.
-                pem_check = strip_deco($0)
+                pem_check = strip_deco($(0))
                 if (pem_check ~ /^-----BEGIN [A-Z ]*PRIVATE KEY-----[[:space:]]*$/) {
                   pem_real = 1; pem_span = 0; pem_key_len = 0; pem_widths = ","; pem_chain = 0
                 }
@@ -1275,13 +1275,13 @@ parse_reviewer_return() {
       file_verdict=$(awk '
         /^--- begin council-output:claude/ { inf = 1; next }
         /^--- end council-output:claude/   { inf = 0 }
-        inf && /^Verdict: /    { sub(/^Verdict: /, "");    v[++nv] = $0 }
+        inf && /^Verdict: /    { sub(/^Verdict: /, "");    v[++nv] = $(0) }
         END { if (nv == 1) print v[1] }
       ' "$fenced_path")
       file_confidence=$(awk '
         /^--- begin council-output:claude/ { inf = 1; next }
         /^--- end council-output:claude/   { inf = 0 }
-        inf && /^Confidence: / { sub(/^Confidence: /, ""); c[++nc] = $0 }
+        inf && /^Confidence: / { sub(/^Confidence: /, ""); c[++nc] = $(0) }
         END { if (nc == 1) print c[1] }
       ' "$fenced_path")
       # A MISSING file verdict is a mismatch too, not an exemption. Skipping the
@@ -1313,7 +1313,7 @@ parse_reviewer_return() {
       summary=$(awk '
         /^--- begin council-output:claude/ { inf = 1; next }
         /^--- end council-output:claude/   { inf = 0 }
-        inf && /^Summary: / { sub(/^Summary: /, ""); s[++ns] = $0 }
+        inf && /^Summary: / { sub(/^Summary: /, ""); s[++ns] = $(0) }
         END { if (ns == 1) print s[1] }
       ' "$fenced_path")
       # Bound the findings capture by the FENCE END, not by the first
@@ -1326,7 +1326,7 @@ parse_reviewer_return() {
         /^--- begin council-output:claude/ { inf = 1; next }
         inf && /^Findings:/ { c = 1; next }
         /^--- end council-output:claude/ { c = 0; inf = 0 }
-        c { buf[++n] = $0; if ($0 ~ /^Summary: /) last = n }
+        c { buf[++n] = $(0); if ($(0) ~ /^Summary: /) last = n }
         END { for (i = 1; i <= (last ? last - 1 : n); i++) print buf[i] }
       ' "$fenced_path")
       fi
@@ -1485,7 +1485,7 @@ STALE_MINUTES=1440
 # chmod -R u+rwx (it does not follow symlinks) and retry once. 5b, 5e and the
 # Step 8 Cancel block carry the same function (keep the four in step).
 council_rm_synth_dir() {
-  local d="$1"
+  local d="${1}"
   rm -rf -- "$d" 2>/dev/null && return 0
   case "$d" in
     *..*|/tmp/council-synth-*/*) return 1 ;;
@@ -1715,7 +1715,7 @@ done
 # Same function as 5a's (keep the four in step): rm -rf, then one chmod -R
 # u+rwx retry on a real directory we own under the staging root.
 council_rm_synth_dir() {
-  local d="$1"
+  local d="${1}"
   rm -rf -- "$d" 2>/dev/null && return 0
   case "$d" in
     *..*|/tmp/council-synth-*/*) return 1 ;;
@@ -1736,7 +1736,7 @@ council_rm_synth_dir() {
 # lands between the check and the `rm` can remove another run's fresh claim;
 # narrow, same class as the reclaim race.
 council_rm_synth_state() {
-  local own_dir="$1" f="$2" sd="" st=""
+  local own_dir="${1}" f="${2}" sd="" st=""
   [ -e "$f" ] || [ -L "$f" ] || return 0
   case "$own_dir" in
     *..*|/tmp/council-synth-*/*) own_dir="" ;;
@@ -1933,7 +1933,7 @@ __COUNCIL_LABELS__
 
 # Evidence verification (R22-R25) runs in the background while the Pass A and
 # Pass B inputs are built. It classifies every finding and never drops one.
-MODE=$(printf '%s' "$ARGUMENTS" | awk '{print $1}')
+MODE=$(printf '%s' "$ARGUMENTS" | awk '{print $(1)}')
 council_have_rapidfuzz \
   || printf '[council] Warning: rapidfuzz not installed — Tier 2 fuzzy evidence verification skipped (Debian/Ubuntu: sudo apt install python3-rapidfuzz; elsewhere: pip install rapidfuzz)\n' >&2
 council_verify_findings "$MODE" "$SYNTH_DIR/citations.jsonl" "$SYNTH_DIR/verification.tsv.tmp" &
@@ -1972,7 +1972,7 @@ fi
 printf 'COUNCIL_SYNTH_FORWARD=%s/forward.txt (%s lines)\n' "$SYNTH_DIR" "$(wc -l < "$SYNTH_DIR/forward.txt" | tr -d ' ')"
 printf 'COUNCIL_SYNTH_REVERSE=%s/reverse.txt\n' "$SYNTH_DIR"
 printf 'COUNCIL_SYNTH_VERIFICATION=%s/verification.tsv (%s)\n' "$SYNTH_DIR" \
-  "$(awk -F'\t' '!/^#/ && NF >= 6 { n[$4]++ } END { printf "%d verified, %d fuzzy-verified, %d unverified", n["verified"], n["fuzzy-verified"], n["unverified"] }' "$SYNTH_DIR/verification.tsv")"
+  "$(awk -F'\t' '!/^#/ && NF >= 6 { n[$(4)]++ } END { printf "%d verified, %d fuzzy-verified, %d unverified", n["verified"], n["fuzzy-verified"], n["unverified"] }' "$SYNTH_DIR/verification.tsv")"
 ```
 
 Then use the `Read` tool on the `COUNCIL_SYNTH_FORWARD` file, all of it:
@@ -2267,7 +2267,7 @@ fi
 # Same function as 5a's and 5b's (keep the four in step): rm -rf, then one
 # chmod -R u+rwx retry on a real directory we own under the staging root.
 council_rm_synth_dir() {
-  local d="$1"
+  local d="${1}"
   rm -rf -- "$d" 2>/dev/null && return 0
   case "$d" in
     *..*|/tmp/council-synth-*/*) return 1 ;;
@@ -2286,7 +2286,7 @@ council_rm_synth_dir() {
 # lands between the check and the `rm` can remove another run's fresh claim;
 # narrow, same class as the reclaim race.
 council_rm_synth_state() {
-  local own_dir="$1" f="$2" sd="" st=""
+  local own_dir="${1}" f="${2}" sd="" st=""
   [ -e "$f" ] || [ -L "$f" ] || return 0
   case "$own_dir" in
     *..*|/tmp/council-synth-*/*) own_dir="" ;;
@@ -2534,7 +2534,7 @@ and paste them at the top of the block (before the first call site).
 
 ```bash
 # Re-derive state — each bash block runs in a fresh subprocess
-MODE=$(printf '%s' "$ARGUMENTS" | awk '{print $1}')
+MODE=$(printf '%s' "$ARGUMENTS" | awk '{print $(1)}')
 REST=$(printf '%s' "$ARGUMENTS" | sed -E 's|^[^[:space:]]+[[:space:]]*||' \
   | sed -E -e ':a' -e 's/(^|[[:space:]])--single-pass$//' -e 's/(^|[[:space:]])--single-pass[[:space:]]/\1/' -e 'ta')
 GIT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || { printf '[council] Error: not in a git repository\n' >&2; exit 1; }
@@ -2747,7 +2747,7 @@ SYNTH_OWN_DIR="<literal COUNCIL_SYNTH_DIR value from 5a>"
 # lands between the check and the `rm` can remove another run's fresh claim;
 # narrow, same class as the reclaim race.
 council_rm_synth_state() {
-  local own_dir="$1" f="$2" sd="" st=""
+  local own_dir="${1}" f="${2}" sd="" st=""
   [ -e "$f" ] || [ -L "$f" ] || return 0
   case "$own_dir" in
     *..*|/tmp/council-synth-*/*) own_dir="" ;;
@@ -2774,7 +2774,7 @@ REPORT_DIR=""
 # directory this user owns whose .token equals the 7a literal. The suffix must
 # be non-empty, a single path segment, and free of "..".
 council_report_dir_ok() {
-  local d="$1" suffix
+  local d="${1}" suffix
   suffix="${d#/tmp/council-synth-}"
   [ -n "$d" ] && [ "$suffix" != "$d" ] && [ -n "$suffix" ] || return 1
   case "$suffix" in */* | *..*) return 1 ;; esac
@@ -2862,7 +2862,7 @@ CLAUDE_FENCED="<literal CLAUDE_FENCED_FILE value from Step 4>"
 
 for reviewer in claude codex gemini opencode; do
   # Title-case for the report heading (`${reviewer^}` is bash-only).
-  reviewer_title=$(printf '%s' "$reviewer" | awk '{ print toupper(substr($0, 1, 1)) substr($0, 2) }')
+  reviewer_title=$(printf '%s' "$reviewer" | awk '{ print toupper(substr($(0), 1, 1)) substr($(0), 2) }')
   fenced_path="${REVIEWER_FENCED_PATHS[$reviewer]}"
   omit_reason=""
   # A QUOTA_EXHAUSTED stub (R18) carries /dev/null by design: there is no
@@ -2964,7 +2964,7 @@ for reviewer in claude codex gemini opencode; do
           for (i = 0; i < n; i++) re = re class
           cred_re[prefix] = re
         }
-        return $0 ~ cred_re[prefix]
+        return $(0) ~ cred_re[prefix]
       }
       function is_base64_line(s, minlen) {
         if (s !~ /^[A-Za-z0-9+\/=]+$/) return 0
@@ -3079,7 +3079,7 @@ for reviewer in claude codex gemini opencode; do
         return (is_base64_line(s, 20) && s ~ /[G-Zg-z+\/=]/) || is_narrow_key_run(s)
       }
       {
-        line = $0
+        line = $(0)
         # OpenAI / Anthropic / Google / GitHub / AWS / Bearer / Authorization
         if (cred_hit("sk-proj-", "[A-Za-z0-9_-]", 20)) line = "--- redacted credential at line " NR " ---"
         else if (cred_hit("sk-ant-", "[A-Za-z0-9_-]", 20)) line = "--- redacted credential at line " NR " ---"
@@ -3092,7 +3092,7 @@ for reviewer in claude codex gemini opencode; do
         else if (cred_hit("Authorization: ", "[A-Za-z0-9 ._~+\\/-]", 20)) line = "--- redacted credential at line " NR " ---"
         else if (cred_hit("ses_", "[A-Za-z0-9]", 16)) line = "--- redacted credential at line " NR " ---"
         # PEM private key block — multi-line state machine.
-        # NOTE: test the ORIGINAL line ($0) for BEGIN/END so the redaction-replacement
+        # NOTE: test the ORIGINAL line ($(0)) for BEGIN/END so the redaction-replacement
         # of `line` does not blind the END check (otherwise in_pem never resets).
         # UNANCHORED substring match on purpose: a full-line anchor
         # (^...[[:space:]]*$) lets a key flattened onto one line — or quoted
@@ -3140,8 +3140,8 @@ for reviewer in claude codex gemini opencode; do
         # or every real key gets a floor/cap that lets it leak (a narrow-wrapped
         # or 200+-line key). A single line containing BOTH a BEGIN and an END is
         # a self-contained inline key — redact just that line, no state change.
-        if (!in_pem && $0 ~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/) {
-          if ($0 ~ /-----END [A-Z ]*PRIVATE KEY-----/) {
+        if (!in_pem && $(0) ~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/) {
+          if ($(0) ~ /-----END [A-Z ]*PRIVATE KEY-----/) {
             line = "--- redacted PEM key block at line " NR " ---"
             # Retire a re-arm window left by an earlier block here too. This arm changes no
             # other state -- the pair is self-contained -- but leaving the window
@@ -3150,7 +3150,7 @@ for reviewer in claude codex gemini opencode; do
             # multiline arm below; the window belongs to the block that closed.
             pem_watch = 0
           } else {
-            pem_check = strip_deco($0)
+            pem_check = strip_deco($(0))
             in_pem = 1
             pem_stray = 0
             pem_span = 0
@@ -3197,7 +3197,7 @@ for reviewer in claude codex gemini opencode; do
         # indefinitely, which reintroduces the "swallow the whole report"
         # failure the window exists to prevent.
         if (!in_pem && pem_watch > 0) {
-          pem_check = key_text($0)
+          pem_check = key_text($(0))
           # The re-arm additionally requires a digit or a base64-only punctuation
           # character. Without it an ordinary camelCase identifier
           # ("additionalRecommendationsForReviewers") satisfies the shape test and
@@ -3257,8 +3257,8 @@ for reviewer in claude codex gemini opencode; do
           # A delimiter quoted the way key_text unwraps body lines ("-----END
           # ... KEY-----",) closes the block too; garbage after the marker still
           # fails both tests, so a decoy END keeps failing closed.
-          if ($0 ~ /-----END [A-Z ]*PRIVATE KEY-----[[:space:]]*$/ ||
-              key_text($0) ~ /^-----END [A-Z ]*PRIVATE KEY-----$/) {
+          if ($(0) ~ /-----END [A-Z ]*PRIVATE KEY-----[[:space:]]*$/ ||
+              key_text($(0)) ~ /^-----END [A-Z ]*PRIVATE KEY-----$/) {
             pem_prev_real = pem_real
             in_pem = 0
             pem_watch = 5
@@ -3269,7 +3269,7 @@ for reviewer in claude codex gemini opencode; do
             # the same: a decoy END injected mid-body hands the rest of the key to
             # the re-arm window, whose continuation test needs the width to
             # recognise a narrow, digit-free resumed line.
-            pem_body = key_text($0)
+            pem_body = key_text($(0))
             if (is_base64_line(pem_body, 12)) {
               pem_key_len = length(pem_body); note_widths(kt_widths); pem_chain = 1
             }
@@ -3292,7 +3292,7 @@ for reviewer in claude codex gemini opencode; do
               in_pem = 0
               pem_release = 1
             } else {
-              pem_body = key_text($0)
+              pem_body = key_text($(0))
               if (pem_body != "") {
                 # The width chain (is_narrow_key_run) closes the digit-free-slice
                 # gap: without it roughly one real key in six released the window
@@ -3312,7 +3312,7 @@ for reviewer in claude codex gemini opencode; do
                   pem_chain = 1
                 } else if (pem_body ~ /^(Proc-Type|DEK-Info):/) {
                   pem_stray = 0
-                } else if ($0 ~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/) {
+                } else if ($(0) ~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/) {
                   # A bare BEGIN reopening inside this window is a NEW block, not
                   # more of the mention that opened it: a prose mention opened a
                   # BOUNDED window, and a genuine key starting inside it stayed on
@@ -3320,7 +3320,7 @@ for reviewer in claude codex gemini opencode; do
                   # stray counter and printed the rest of the key plus its END.
                   # Reuse the real-vs-prose test the entry branch applies and promote
                   # only if it passes; an embedded mention keeps the stray reset.
-                  pem_check = strip_deco($0)
+                  pem_check = strip_deco($(0))
                   if (pem_check ~ /^-----BEGIN [A-Z ]*PRIVATE KEY-----[[:space:]]*$/) {
                     pem_real = 1; pem_span = 0; pem_key_len = 0; pem_widths = ","; pem_chain = 0
                   }
@@ -3484,7 +3484,7 @@ SYNTH_OWN_DIR="<the COUNCIL_SYNTH_DIR value 5a printed for this run>"
 # no shape check before its first rm -rf, so the caller checks the path first
 # (council_synth_dir_is_ours below).
 council_rm_synth_dir() {
-  local d="$1"
+  local d="${1}"
   rm -rf -- "$d" 2>/dev/null && return 0
   case "$d" in
     *..*|/tmp/council-synth-*/*) return 1 ;;
@@ -3495,15 +3495,15 @@ council_rm_synth_dir() {
   chmod -R u+rwx -- "$d" 2>/dev/null
   rm -rf -- "$d" 2>/dev/null
 }
-# Cancel only (no other fence carries it). True only when $1 is THIS run's
+# Cancel only (no other fence carries it). True only when ${1} is THIS run's
 # staging directory: a /tmp/council-synth-* path with no `..` or extra `/`, a
-# state file ($2) that is a regular non-symlink file we own whose line 1 equals
-# $1 and whose line 2 is a 32-character hex token, a real non-symlink directory
-# we own, and a regular non-symlink $1/.token whose first line equals that token.
+# state file (${2}) that is a regular non-symlink file we own whose line 1 equals
+# ${1} and whose line 2 is a 32-character hex token, a real non-symlink directory
+# we own, and a regular non-symlink ${1}/.token whose first line equals that token.
 # It runs BEFORE the claim is released: afterwards the state file can no longer
 # prove which directory is this run's.
 council_synth_dir_is_ours() {
-  local d="$1" f="$2" sd="" st=""
+  local d="${1}" f="${2}" sd="" st=""
   case "$d" in
     *..*|/tmp/council-synth-*/*) return 1 ;;
     /tmp/council-synth-*) ;;
@@ -3527,7 +3527,7 @@ REPORT_FILE="<literal COUNCIL_REPORT_FILE value from 7a, or this placeholder whe
 REPORT_TOKEN="<literal COUNCIL_REPORT_TOKEN value from 7a, or this placeholder when 7a did not run>"
 # Same function as 7c's and Step 9's (keep the three in step).
 council_report_dir_ok() {
-  local d="$1" suffix
+  local d="${1}" suffix
   suffix="${d#/tmp/council-synth-}"
   [ -n "$d" ] && [ "$suffix" != "$d" ] && [ -n "$suffix" ] || return 1
   case "$suffix" in */* | *..*) return 1 ;; esac
@@ -3545,7 +3545,7 @@ council_report_dir_ok() {
 # lands between the check and the `rm` can remove another run's fresh claim;
 # narrow, same class as the reclaim race.
 council_rm_synth_state() {
-  local own_dir="$1" f="$2" sd="" st=""
+  local own_dir="${1}" f="${2}" sd="" st=""
   [ -e "$f" ] || [ -L "$f" ] || return 0
   case "$own_dir" in
     *..*|/tmp/council-synth-*/*) own_dir="" ;;
@@ -3711,7 +3711,7 @@ REPORT_TOKEN="<literal COUNCIL_REPORT_TOKEN value from 7a>"
 REPORT_DIR=""
 # Same function as 7c's and the Step 8 Cancel block's (keep the three in step).
 council_report_dir_ok() {
-  local d="$1" suffix
+  local d="${1}" suffix
   suffix="${d#/tmp/council-synth-}"
   [ -n "$d" ] && [ "$suffix" != "$d" ] && [ -n "$suffix" ] || return 1
   case "$suffix" in */* | *..*) return 1 ;; esac
@@ -3882,7 +3882,7 @@ SYNTH_OWN_DIR="<literal COUNCIL_SYNTH_DIR value from 5a>"
 # lands between the check and the `rm` can remove another run's fresh claim;
 # narrow, same class as the reclaim race.
 council_rm_synth_state() {
-  local own_dir="$1" f="$2" sd="" st=""
+  local own_dir="${1}" f="${2}" sd="" st=""
   [ -e "$f" ] || [ -L "$f" ] || return 0
   case "$own_dir" in
     *..*|/tmp/council-synth-*/*) own_dir="" ;;

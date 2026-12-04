@@ -20,9 +20,10 @@
  * `plugins/<name>/commands/**\/*.md` and `plugins/<name>/skills/<s>/SKILL.md`.
  * Write `${1}` in shell and `$(1)` in awk.
  *
- * `scripts/arg-substitution-allowlist.json` maps a file to the number of
- * occurrences it may still carry while a fix is in flight elsewhere. The
- * count caps occurrences; it does not exempt the file.
+ * `scripts/arg-substitution-allowlist.json` maps a file to the exact number
+ * of occurrences it may still carry while a fix is in flight elsewhere. The
+ * count is a ratchet: more fails, and fewer fails until the entry is lowered
+ * or removed, so fixed occurrences cannot quietly come back.
  *
  * VALIDATE_ARG_SUBSTITUTION_ROOT overrides the repository root (tests).
  */
@@ -48,8 +49,11 @@ const BARE_RE = /(?<!\$)\$[0-9](?![0-9A-Za-z_])/g;
 function listDir(dir) {
   try {
     return fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return [];
+  } catch (err) {
+    // A plugin without commands/ or skills/ is normal; anything else
+    // (permissions, I/O) must not pass as "no files to check".
+    if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return [];
+    throw err;
   }
 }
 
@@ -115,6 +119,16 @@ function main() {
     const rel = path.relative(ROOT, file).split(path.sep).join('/');
     const hits = findBare(fs.readFileSync(file, 'utf8'));
     const cap = Number.isInteger(allow[rel]) ? allow[rel] : 0;
+    if (cap && hits.length < cap) {
+      failed++;
+      console.error(
+        `[arg-substitution] ✗ ${rel}: ${hits.length} bare positional reference(s), below its allowlist count of ${cap}; ` +
+          (hits.length
+            ? `lower the entry to ${hits.length}`
+            : 'remove the entry')
+      );
+      continue;
+    }
     if (hits.length <= cap) continue;
     failed++;
     console.error(

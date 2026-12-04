@@ -139,6 +139,20 @@ describe('validate-arg-substitution', () => {
     expect(r.stderr).toContain('allowlist caps it at 2');
   });
 
+  it('fails when an allowlisted file drops below its count (ratchet)', () => {
+    write('plugins/p/commands/p/legacy.md', doc('"$1"'));
+    write(
+      'scripts/arg-substitution-allowlist.json',
+      JSON.stringify({ 'plugins/p/commands/p/legacy.md': 2 })
+    );
+    const r = run(root);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('lower the entry to 1');
+
+    write('plugins/p/commands/p/legacy.md', doc('clean'));
+    expect(run(root).stderr).toContain('remove the entry');
+  });
+
   it('fails on an allowlist entry for a missing file', () => {
     write(
       'scripts/arg-substitution-allowlist.json',
