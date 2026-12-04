@@ -1,9 +1,7 @@
 ---
 name: council
-description:
-  'On-demand cross-lineage code review fanning out to an in-process Claude
-  reviewer plus the Codex (via yellow-codex), Gemini, and OpenCode CLIs in
-  parallel for advisory consensus. Modes: plan | review | debug | question.'
+# prettier-ignore
+description: "On-demand cross-lineage code review fanning out to an in-process Claude reviewer plus the Codex (via yellow-codex), Gemini, and OpenCode CLIs in parallel for advisory consensus. Modes: plan | review | debug | question."
 argument-hint: '<plan|review|debug|question> [args]'
 allowed-tools:
   - Bash
@@ -60,6 +58,9 @@ its exact procedure, under `${CLAUDE_PLUGIN_ROOT}/references/council/`.
   advisory: never commit, push or auto-fix.
 - When anything fails, read `references/council/failure-modes.md` for the
   required behavior and the configuration variables.
+- When a step before Step 8 says to run the Step 8 Cancel cleanup block, read
+  `references/council/save.md` at that point and run that block from it. This is
+  the one case where you read a later step's reference early.
 
 ## Workflow
 
