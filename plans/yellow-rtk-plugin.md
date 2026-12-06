@@ -5,8 +5,10 @@
 Measure whether the marketplace should offer RTK for Claude Code. The candidate
 is RTK OSS 1.3.0 with its native `rtk hook claude` handler and telemetry
 disabled. Machine-readable output, actionable test failures and the existing
-stack and co-edit hooks must survive. After seven days, compare normal use with
-the [workflow cost baseline](../docs/research/workflow-cost-baseline.md).
+stack and co-edit hooks must survive. Use the
+[workflow cost baseline](../docs/research/workflow-cost-baseline.md) for
+historical context. Estimate the narrower profile's effect only from concurrent
+control and treatment workflows.
 
 **The unrestricted 1.3.0 hook fails the parser gate.** It removes the final
 newline from `git status --porcelain` output. A line-oriented shell consumer
@@ -52,29 +54,58 @@ root. It invokes RTK's native hook, preserves the original Bash inputs and
 routes accepted rewrites through the pinned binary with `RTK_TELEMETRY=0`. Other
 commands, pipelines and directories pass through intact.
 
-Normal-use tracking and fixture tracking have separate databases. At the end of
-the window the hook stops rewriting. A persistent user timer,
-`yellow-plugins-rtk-325.timer`, is scheduled for December 13 at 15:22 CST. It
-captures the normal-use `rtk gain` export and the matching workflow counts and
-costs, then removes its entry from the project-local settings. Local results are
-under `~/.local/state/yellow-plugins/claude-325/evidence/`. To stop early,
-remove the pilot entry from the checkout's `.claude/settings.local.json`. The
-timer can still collect the partial observation.
+The pilot started with an absent history database at
+`~/.local/state/yellow-plugins/claude-325/run/history.sqlite3`. Only the five
+eligible normal-use rewrites write to this database. Fixtures use a fresh
+temporary database on each run. The frozen pre-pilot reference covered the
+previous seven days and found zero matching completed workflows.
 
-The preceding seven days on this checkout had **zero completed workflows** in
-the five baseline categories. Compare overlapping workflows by name and
-standalone/nested status against R0.1, and report sample counts, input, cache
-writes, cache reads and output. Report RTK's output-token estimates separately
-from workflow usage. An empty sample leaves savings unmeasured.
+The enrolled profile assigns eligible sessions to ordinary output or RTK by the
+low bit of a SHA-256 hash of the session ID. An independent local event table
+contains that hash, timestamp and arm. Requests without a session ID stay on
+ordinary output. Control enrollment began December 6 at 16:08:46 CST, when the
+intervention database was still absent. The readback only matches workflows
+starting after control enrollment with an eligible event during the workflow.
+Compare arms within the same workflow, nested scope, client version and model
+roster. Report unmatched strata as unmeasured. Differences in workload can
+remain within a matched stratum. Confirm any proposed savings with paired replay
+on the same task before distribution.
+
+`scripts/eval/rtk/workflows.js` uses exact checkout and transcript-directory
+matches and the epoch-millisecond interval for the stated Chicago window. It
+admits runs whose start is at or after the lower bound, before the upper bound
+and whose recorded end, including attributable child usage, is inside the
+window. Open-ended transcripts are omitted. Local exports contain aggregate
+usage only. Compare overlapping historical R0.1 cells separately by workflow and
+standalone/nested status. RTK's command-output token estimates are a separate
+measurement.
+
+The filter checks its own expiry on each request. A persistent user timer,
+`yellow-plugins-rtk-325.timer`, fires December 13 at 15:22 CST. It retires the
+exact project-local entry before exporting analytics, retries retirement when
+the service stops, and retains per-capture failures. Local results are under
+`~/.local/state/yellow-plugins/claude-325/evidence/`. To stop early, remove the
+pilot entry from the checkout's `.claude/settings.local.json`. The timer can
+still collect the partial observation.
 
 ## Shipping gate
 
 At readback, record the observed command count, comparable workflow count,
 measured savings and all compatibility findings. Close the plugin proposal if
 there is no measured benefit or a compatibility gate fails. If the narrower
-profile shows a benefit beyond the workflow baseline spread, run the registered
-behavior eval against the same profile before proposing distribution. An
-unrestricted integration needs a version that passes the porcelain fixture.
+profile shows repeatable savings against a matched contemporary baseline, run
+the five-command behavior gate before proposing distribution:
+
+```sh
+python3 scripts/eval/rtk/test_profile.py --rtk /absolute/path/to/rtk
+```
+
+The gate requires the pinned 1.3.0 binary and runs both arms on the same fixture
+checkout. It checks status, diff statistics, both log limits and file listing,
+then checks that machine-readable and out-of-scope commands bypass the filter.
+The gate passed on December 6. Forced collector failure still retired the exact
+hook entry and persisted the failed capture. The unrestricted integration needs
+a version that passes the porcelain fixture.
 
 A passing candidate uses a plugin-local hook wrapper and
 `catalog/plugins/yellow-rtk.json`. Generate manifests with

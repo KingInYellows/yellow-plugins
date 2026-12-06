@@ -236,6 +236,8 @@ async function parseSession(file, seen) {
     parent,
     children: [],
     sessionId: record.sessionId || path.basename(file, '.jsonl'),
+    cwd: record.cwd,
+    clientVersion: record.version,
     entrypoint: record.entrypoint || 'unknown',
     startTs: ts,
     endTs: ts,
@@ -349,6 +351,7 @@ async function parseSession(file, seen) {
 async function parseSubagent(file, seen) {
   const bucket = newBucket();
   const toolUseIds = [];
+  let lastUsageTs = 0;
   await eachRecord(file, (record) => {
     if (record.type !== 'assistant' || !record.message) return;
     const message = record.message;
@@ -358,10 +361,12 @@ async function parseSubagent(file, seen) {
     }
     if (message.usage && message.id && !seen.messageIds.has(message.id)) {
       seen.messageIds.add(message.id);
+      const ts = Date.parse(record.timestamp);
+      lastUsageTs = Math.max(lastUsageTs, Number.isFinite(ts) ? ts : Infinity);
       addUsage(bucket, message.model, message.usage);
     }
   });
-  return { bucket, toolUseIds };
+  return { bucket, toolUseIds, lastUsageTs };
 }
 
 /** Add each subagent's usage to the run whose tool call spawned it. */
@@ -400,6 +405,7 @@ async function attributeSubagents(sessionFile, toolUseOwner, seen) {
       const owner = toolUseOwner.get(agent.toolUseId);
       if (!owner) continue;
       mergeBucket(owner.subagents, agent.bucket);
+      owner.lastChildTs = Math.max(owner.lastChildTs || 0, agent.lastUsageTs);
       owner.subagentCount += 1;
       for (const id of agent.toolUseIds) toolUseOwner.set(id, owner);
       agent.done = true;
@@ -422,7 +428,11 @@ function findSessionFiles(projectsDir, projectFilters) {
     if (!project.isDirectory()) continue;
     if (
       projectFilters.length &&
-      !projectFilters.some((f) => project.name.includes(f))
+      !projectFilters.some((f) =>
+        typeof f === 'string'
+          ? project.name.includes(f)
+          : f.name === project.name
+      )
     )
       continue;
     const dir = path.join(projectsDir, project.name);
@@ -468,6 +478,8 @@ function summarizeRun(run) {
 async function collectRuns({
   projectsDir,
   projectFilters = [],
+  exactCwd = null,
+  containedWindow = false,
   since = null,
   until = null,
 }) {
@@ -483,6 +495,22 @@ async function collectRuns({
       const summary = summarizeRun(run);
       // A run with no model response is a command that never executed.
       if (summary.calls === 0) continue;
+      if (exactCwd && run.cwd !== exactCwd) continue;
+      if (containedWindow) {
+        const end = Math.max(
+          run.endTs,
+          run.lastChildTs || 0,
+          ...run.children.map((child) => child.lastChildTs || 0)
+        );
+        if (
+          run.endedBy === 'eof' ||
+          !Number.isFinite(end) ||
+          (until !== null && end > until)
+        )
+          continue;
+        summary.end = new Date(end).toISOString();
+        summary.clientVersion = run.clientVersion || null;
+      }
       runs.push(summary);
     }
   }
