@@ -146,16 +146,16 @@ function newBucket() {
 function addUsage(bucket, model, usage) {
   const t = usageTokens(usage);
   for (const key of Object.keys(t)) bucket.tokens[key] += t[key];
-  bucket.peakInput = Math.max(
-    bucket.peakInput,
-    t.input + t.cacheWrite5m + t.cacheWrite1h + t.cacheRead
-  );
   bucket.calls += 1;
   const id = normalizeModel(model);
   bucket.models[id] = (bucket.models[id] || 0) + 1;
   const cost = usageCost(model, usage);
   if (cost === null) bucket.unpricedCalls += 1;
   else bucket.costUsd += cost;
+  bucket.peakInput = Math.max(
+    bucket.peakInput,
+    t.input + t.cacheWrite5m + t.cacheWrite1h + t.cacheRead
+  );
 }
 
 function mergeBucket(into, from) {

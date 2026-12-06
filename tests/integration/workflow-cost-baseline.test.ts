@@ -252,7 +252,8 @@ describe('workflow pilot measurements', () => {
     writeSession('empty', [
       command(0, 'council'),
       {
-        ...assistant(0, 'launch', {}, [toolUse('only-worker', 'Agent', {})]),
+        type: 'assistant',
+        timestamp: at(0),
         message: {
           role: 'assistant',
           content: [toolUse('only-worker', 'Agent', {})],
