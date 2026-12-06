@@ -15,6 +15,11 @@ import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
+try:
+    import yaml
+except ImportError:
+    sys.exit("The frontmatter smoke needs PyYAML to validate the fixture definitions.")
+
 CHILD = "YELLOW_TEST_CHILD_20B5"
 RULE = "YELLOW_TEST_PROJECT_RULE_957E"
 ARGUMENT = "YELLOW_TEST_ARG_2CE8"
@@ -25,6 +30,47 @@ def write(path, value):
     path.write_text(
         value if isinstance(value, str) else json.dumps(value), encoding="utf-8"
     )
+
+
+def command_definition(source, command):
+    # Re-emit only the static metadata this experiment measures, so a YAML
+    # spelling recognized differently by two parsers cannot reach the host.
+    check(source.startswith("---\n"), f"{command}: missing frontmatter")
+    head, separator, body = source[4:].partition("\n---\n")
+    check(separator, f"{command}: missing frontmatter delimiter")
+    metadata = yaml.safe_load(head)
+    permitted = {"name", "description", "allowed-tools", "model", "argument-hint"}
+    check(
+        isinstance(metadata, dict) and set(metadata) <= permitted,
+        f"{command}: unsupported command frontmatter",
+    )
+    check(
+        metadata.get("name") == command
+        and metadata.get("model") in {"haiku", "sonnet"},
+        f"{command}: unexpected command identity or model",
+    )
+    check(
+        all(
+            isinstance(metadata.get(key, ""), str)
+            for key in ("description", "argument-hint")
+        ),
+        f"{command}: invalid description or argument hint",
+    )
+    tools = metadata.get("allowed-tools")
+    check(
+        isinstance(tools, list)
+        and all(
+            isinstance(tool, str) and re.fullmatch(r"[A-Za-z]+", tool) for tool in tools
+        ),
+        f"{command}: unsupported tool declaration",
+    )
+    # These six tested bodies are static. Refuse dynamic interpolation anywhere
+    # in the file, including multi-line inline-shell forms.
+    check(
+        not re.search(r"!\s*`", source),
+        f"{command}: dynamic command content requires its own fixture",
+    )
+    return metadata, body
 
 
 def install_fixture(base, cli):
@@ -62,28 +108,18 @@ def install_fixture(base, cli):
         relative = Path(namespace, name + ".md")
         path = repo / "plugins" / ("yellow-" + namespace) / "commands" / relative
         source = path.read_text(encoding="utf-8")
-        head, separator, body = source.removeprefix("---\n").partition("\n---\n")
-        model = re.search(r"^model: (\w+)$", head, re.M)
-        check(
-            source.startswith("---\n") and separator and model,
-            f"{path.name}: missing model frontmatter",
-        )
-        check(
-            not re.search(r"^(context|background):", head, re.M),
-            f"{path.name}: update the baseline when a fork ships",
-        )
-        check(
-            "!`" not in source and not re.search(r"^hooks:", head, re.M),
-            f"{path.name}: dynamic command content requires its own fixture",
-        )
         command = f"{namespace}:{name}"
+        baseline, body = command_definition(source, command)
         heading = next(line for line in body.splitlines() if line.startswith("# "))
-        command_rows.append((command, model[1], heading))
+        command_rows.append((command, baseline["model"], heading))
         for profile in ("direct", "forked"):
-            fields = "" if profile == "direct" else "\ncontext: fork\nbackground: false"
+            metadata_for_profile = dict(baseline)
+            if profile == "forked":
+                metadata_for_profile.update(context="fork", background=False)
+            header = yaml.safe_dump(metadata_for_profile, sort_keys=False, width=4096)
             write(
                 marketplace / profile / "commands" / relative,
-                f"---\n{head}{fields}{separator}{body}",
+                f"---\n{header}---\n{body}",
             )
 
     entries = [dict(metadata, source="./plugin")]

@@ -9,8 +9,8 @@ November 7, 2026 (`c353b6b90`).
 
 ## Local clean-install check
 
-Run `python3 scripts/eval/frontmatter/smoke.py` with Claude Code and Git on
-PATH. The script installs a generated plugin from a temporary local marketplace
+Run `python3 scripts/eval/frontmatter/smoke.py` with PyYAML available to Python
+and Claude Code and Git on PATH. The script installs a generated plugin from a temporary local marketplace
 and runs it against a loopback Messages endpoint with a dummy key. It gives the
 child a file to read and scripts two Read requests followed by a text response.
 The endpoint records which turns contain a marker from the test project's

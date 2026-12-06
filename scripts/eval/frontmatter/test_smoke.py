@@ -4,7 +4,24 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection
 
-from smoke import CHILD, MAX_BODY, LocalServer
+from smoke import CHILD, MAX_BODY, LocalServer, command_definition
+
+
+class CommandDefinitionTest(unittest.TestCase):
+    def test_allowlists_parsed_fields_before_installing_a_definition(self):
+        prefix = "---\nname: ci:status\nmodel: haiku\nallowed-tools: [Read]\n"
+        close = "---\n# Status\n"
+        meta, body = command_definition(prefix + close, "ci:status")
+        self.assertEqual(meta["model"], "haiku")
+        self.assertEqual(body, "# Status\n")
+        for forbidden in (
+            '"hooks": {}',
+            "hooks : {}",
+            "context: fork",
+            "background: true",
+        ):
+            with self.subTest(field=forbidden), self.assertRaises(RuntimeError):
+                command_definition(prefix + forbidden + "\n" + close, "ci:status")
 
 
 class MessagesTest(unittest.TestCase):
