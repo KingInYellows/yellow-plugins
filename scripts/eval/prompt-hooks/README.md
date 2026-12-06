@@ -16,19 +16,23 @@ Exercise the opt-in PostToolUse handler from the repository root:
 bats scripts/eval/prompt-hooks/fenced-shell.bats
 ```
 
-The three Bats groups run the handler from Bash and zsh for Edit, Write and
-MultiEdit. A finding gives Claude a rule ID and source line. Clean edits,
-unrelated tools, bad input, missing or linked files, generated skills and large
-documents return the plain continue response. A loopback model fixture also
-exercised the installed Claude Code 2.1.335 dispatcher. A Write containing an
-SHC-004 violation emitted the hint; the succeeding scripted repair emitted no
-hint. Model-selected repair is still an outstanding behavioral measure.
+The Bats tests run the handler from Bash and zsh for Edit, Write and MultiEdit.
+A finding gives Claude a rule ID and source line. Clean edits, unrelated tools,
+bad input, missing or linked files, generated skills and large documents return
+the plain continue response. A loopback model fixture also exercised the
+installed Claude Code 2.1.335 dispatcher. A Write containing an SHC-004
+violation emitted the hint; the succeeding scripted repair emitted no hint.
+Model-selected repair is still an outstanding behavioral measure.
 
 The candidate handles file-local checks on Markdown up to 16 KiB. That limit
 covers 365 of 432 authoring Markdown files at `ac1c055be`. Cross-file SHC-001
 handoffs, SHC-008 source classification and larger documents retain the full
 validator. The hook reads only the edited regular file and never runs its
-content. It returns no file contents in diagnostics.
+content. It checks the checkout-relative suffix of absolute host paths and
+rejects traversal and symlinks below the checkout root. A Write with a stale
+payload or a replacement during inspection suppresses the hint. Edit checks the
+current file version visible at inspection time. Unexpected failures emit a
+generic stderr diagnostic. File contents stay out of diagnostics.
 
 Two warm-ups followed by 20 serial subprocesses per scenario on Node 22.22.0
 gave the following measurements. Each invocation included process startup. The
@@ -37,11 +41,11 @@ the smaller document limit.
 
 | Node hook scenario                                             | p95 ms | Model context bytes |
 | -------------------------------------------------------------- | -----: | ------------------: |
-| Unrelated package manifest                                     |   26.9 |                   0 |
-| Clean shell fence                                              |   29.3 |                   0 |
-| SHC-004 violation                                              |   33.6 |                  89 |
-| 82 KiB command, outside the limit                              |   30.7 |                   0 |
-| Densest eligible file by fenced-shell bytes, council preflight |   52.8 |                   0 |
+| Unrelated package manifest                                     |   36.8 |                   0 |
+| Clean shell fence                                              |   31.8 |                   0 |
+| SHC-004 violation                                              |   30.8 |                  89 |
+| 82 KiB command, outside the limit                              |   25.5 |                   0 |
+| Densest eligible file by fenced-shell bytes, council preflight |   58.6 |                   0 |
 
 ## Live adherence gate
 

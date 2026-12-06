@@ -13,7 +13,7 @@ setup() {
 probe() {
   local shell=$1 event=$2
   # shellcheck disable=SC2016 # The child shell expands its first positional argument.
-  printf '%s' "$event" | "$shell" -c 'node "$1"' shell "$hook"
+  printf '%s' "$event" | "$shell" -c 'node "$1"' shell "$hook" 2>"$BATS_TEST_TMPDIR/hook.stderr"
 }
 
 event() {
@@ -60,4 +60,29 @@ event() {
       jq -e '. == {"continue":true}' <<<"$output"
     done
   done
+}
+
+
+@test "root aliases work and raw traversal and stale writes produce no hint" {
+  local aliasroot="$BATS_TEST_TMPDIR/alias"
+  ln -s "$CLAUDE_PROJECT_DIR" "$aliasroot"
+  export CLAUDE_PROJECT_DIR="$aliasroot"
+  run probe bash "$(event Edit "$aliasroot/plugins/sample/commands/example.md")"
+  jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004")' <<<"$output"
+  run probe bash "$(event Edit 'plugins/sample/../sample/commands/example.md')"
+  jq -e '. == {"continue":true}' <<<"$output"
+  run probe bash "$(event Write "$file" | jq -c '.tool_input.content = "earlier version"')"
+  jq -e '. == {"continue":true}' <<<"$output"
+}
+
+@test "invalid JSON reports a diagnostic on stderr and valid hook JSON on stdout" {
+  run probe zsh 'bad json'
+  jq -e '. == {"continue":true}' <<<"$output"
+  [ -s "$BATS_TEST_TMPDIR/hook.stderr" ]
+}
+
+@test "an uppercase redirect alone does not trigger a cross-file handoff warning" {
+  printf '%s\n' '```sh' 'printf done > "$OUTPUT_FILE"' '```' > "$file"
+  run probe bash "$(event Edit "$file")"
+  jq -e '. == {"continue":true}' <<<"$output"
 }
