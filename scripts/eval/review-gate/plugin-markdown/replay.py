@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -32,16 +33,22 @@ INCIDENTS = [
 ]
 
 
-def git(cwd, *args):
-    return subprocess.check_output(["git", *args], cwd=cwd)
-
-
 def project(case, base, head, name):
     """Use the exact historical blobs; never run commands from the fixture."""
     if not all(re.fullmatch(r"[0-9a-f]{40}\^?", rev) for rev in (base, head)):
         raise ValueError(f"{case}: expected pinned Git revisions")
     if not re.fullmatch(r"plugins/[a-z0-9-]+/(?:agents|commands|skills)/[a-zA-Z0-9_/-]+\.md", name):
         raise ValueError(f"{case}: invalid fixture path")
+    # These processes only read local objects and build disposable trees.
+    # Never inherit a caller's repository, index, object store or Git config.
+    env = {
+        "PATH": os.environ["PATH"], "LC_ALL": "C",
+        "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+    }
+
+    def git(cwd, *args):
+        return subprocess.check_output(["git", *args], cwd=cwd, env=env)
+
     with tempfile.TemporaryDirectory(prefix="review-trigger-") as scratch:
         repo = Path(scratch)
         git(repo, "init", "-q")
@@ -61,7 +68,7 @@ def project(case, base, head, name):
                          "commit-tree", "--no-gpg-sign", tree, *parent, "-m", "fixture").decode().strip()
             parent = ["-p", commit]
         git(repo, "update-ref", "HEAD", commit)
-        response = subprocess.check_output(["bash", str(SHADOW), "exact", "HEAD^"], cwd=repo)
+        response = subprocess.check_output(["bash", str(SHADOW), "exact", "HEAD^"], cwd=repo, env=env)
         return set(json.loads(response)["exact"])
 
 

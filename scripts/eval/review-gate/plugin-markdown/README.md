@@ -18,8 +18,8 @@ override, and focus settings apply.
 | [#1176](https://github.com/KingInYellows/yellow-plugins/pull/1176), council reviewer and Codex executor (one fixture per file) | Documenting why each agent inherits its model leaves the CLI interface untouched. |
 | `1610-fork-policy-origin`, `1648-egress-after-legacy`, `1649-runs-checkout-validator` | These labeled incidents changed executable or trust-sensitive behavior in Markdown. Preserve coverage for all three. Their complete PRs stay in the normal recall corpus. |
 
-Five October review-ledger exports cover PRs #1286, #1289, #1291, #1292, and
-#1293. Each changed a plugin entry point and at least one non-Markdown file.
+Five October review-ledger exports cover PRs #1286, #1289, #1291, #1292,
+and #1293. Each changed a plugin entry point and at least one non-Markdown file.
 The exact reviewer ID `cli-readiness-reviewer` raised 10 findings, with all
 10 unresolved. `agent-cli-readiness-reviewer` raised 22, with one kept and
 21 unresolved. Short attribution names have their own rows in the ledger
@@ -45,9 +45,15 @@ to executable instructions, frontmatter, command arguments, tool access,
 interactive prompts, schema, or output, and whenever the classification is
 uncertain. To grade a candidate, run the same command with `--candidate`.
 
-Before changing the default, capture the actual `dispatched` names on the
-same fixtures with the same profile, review depth, model and explicit
-overrides. Require fewer dispatches on the editorial cases. Attach the
-separate registered review-quality gate for the complete incident/control
-corpus against a stable reviewer, including the disposition of
+Before changing the default, record the actual `/review:pr` Step 4
+`dispatched` names for each fixture on both builds. Fix the profile, review
+depth, focus, model and explicit overrides. Choose settings where every
+baseline incident dispatches `plugin-contract-reviewer`, `cli-readiness-reviewer`,
+`agent-cli-readiness-reviewer` and `agent-native-reviewer`. A baseline missing
+any of the four cannot qualify this comparison. Require all four on each of
+the three candidate incidents and fewer dispatches on each editorial case.
+Retain both name sets with the case ID.
+
+Attach the separate registered review-quality gate for the complete
+incident/control corpus against a stable reviewer, including the disposition of
 [CLAUDE-417](https://linear.app/kinginyellow/issue/CLAUDE-417).
