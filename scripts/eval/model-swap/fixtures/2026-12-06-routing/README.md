@@ -8,7 +8,7 @@ prepared the inputs below. The new fixtures have no live model grades.
 | --- | --- | --- |
 | Compounder's Category Classifier | `2026-12-06-classifier.json`, 18 cases, three per category. Five are documents from pinned repository commits and 13 are synthetic. Each grader checks the category, lowercase slug, length and exact two-line result. | First compare old and calibrated instructions on Sonnet/medium. Then compare Sonnet and Haiku at medium with the same calibrated text. Three repetitions per case and arm give 162 rows altogether. |
 | Conditional reviewers in `/flow:work` | `2026-12-06-work-reviewers.json`, four defective changes and four clean controls per agent. The security cases concern data disclosure. The performance cases concern unnecessary work. | Both `security-sentinel` and `performance-oracle` use Opus/high. Each has a Sonnet/high arm. Three repetitions give 96 rows. The other two reviewers already use Sonnet. |
-| Research conductor | Use the four fixed questions and blind answer rubric supplied by CLAUDE-324 in `scripts/eval/research-quality/README.md`. Keep the same approved provider availability, versions, request allowance and routing code throughout. | Compare two unchanged Opus/high runs before staging the same plugin with only the conductor's model changed to Sonnet. Use three repetitions per question per build. Record provider receipts, answer grades and model usage separately. |
+| Research conductor | Use the [four fixed questions and blind answer rubric from CLAUDE-324](https://github.com/KingInYellows/yellow-plugins/blob/3d668fc311f3fc90c4df9ea99a9ef527ec14ac57/scripts/eval/research-quality/README.md). Keep the same approved provider availability, versions, request allowance and routing code throughout. | Compare two unchanged Opus/high runs before staging the same plugin with only the conductor's model changed to Sonnet. Use three repetitions per question per build. Record provider receipts, answer grades and model usage separately. |
 
 ## Prepare and grade
 
@@ -60,6 +60,10 @@ cannot establish a successful artifact handoff.
 
 ## Live conductor
 
+The live procedure requires the fixed corpus and guarded launcher from
+[PR #2002](https://github.com/KingInYellows/yellow-plugins/pull/2002).
+Use a checkout containing that change for both builds.
+
 Use two isolated, otherwise identical installs containing the current
 `yellow-research` and its dependencies. Record the installed plugin hashes,
 CLI version and provider configuration by name. Use the request-limited
@@ -78,10 +82,14 @@ transcript with its adjacent `.meta.json` privately. Check the exact child
 for each run:
 
 ```bash
-python3 "$runner_dir/research_trace.py" "$child_transcript" --model opus --min-providers 1
+python3 "$runner_dir/research_trace.py" --model opus --min-providers 1 -- "$child_transcript"
 ```
 
-Set `runner_dir` to the absolute path of `scripts/eval/model-swap`; use
+Set `child_transcript` to the child path relative to the active Claude
+configuration's `projects/` directory, for example
+`-project/<session-UUID>/subagents/agent-abc123.jsonl`. For a custom profile
+set `CLAUDE_CONFIG_DIR` to its configuration directory. Set `runner_dir` to
+the absolute path of `scripts/eval/model-swap`. Use
 `--model sonnet` for the candidate. Register the minimum number of independent
 providers required for each question before the first baseline. The checker
 requires a completed research-conductor launch, matching high effort and model

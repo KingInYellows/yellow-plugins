@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 import sys
 import unittest
+import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import research_trace as trace
@@ -9,7 +10,7 @@ import research_trace as trace
 
 META = {"agentType": "yellow-research:research:research-conductor", "finished": True}
 EXA = "mcp__plugin_yellow-research_exa__web_search_exa"
-LINK = "See https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3"
+LINK = "Sources: [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3). The header accepts either format."
 
 
 def event(kind, block, **kwargs):
@@ -58,6 +59,11 @@ class ResearchTraceTest(unittest.TestCase):
         self.assertFalse(
             self.summarize(events, minimum=2)["eligible_for_quality_grading"]
         )
+        events[-1:] = [use(key="second"), result(key="second"), handback()]
+        self.assertEqual(self.summarize(events)["source_tool_results"], {"exa": 2})
+        self.assertFalse(
+            self.summarize(events, minimum=2)["eligible_for_quality_grading"]
+        )
         events[-1:] = [
             use("mcp__plugin_yellow-research_ceramic__ceramic_search", "search"),
             result(key="search"),
@@ -89,6 +95,81 @@ class ResearchTraceTest(unittest.TestCase):
                     ]
                 )
 
+    def test_reports_require_source_evidence_and_terminal_status_when_present(self):
+        self.assertTrue(
+            trace.has_source(
+                "Sources: [Python](https://www.python.org/). Running Python requires an interpreter."
+            )
+        )
+        self.assertTrue(
+            trace.has_source(
+                {
+                    "status": "completed",
+                    "results": [
+                        {
+                            "url": "https://example.org/article",
+                            "title": "Signal processing",
+                        }
+                    ],
+                }
+            )
+        )
+        self.assertFalse(
+            trace.has_source(
+                {
+                    "status": "running",
+                    "results": [{"url": "https://example.org", "title": "Example"}],
+                }
+            )
+        )
+        self.assertFalse(
+            trace.has_source({"data": {"statusCode": 403, "content": LINK}})
+        )
+        self.assertFalse(trace.has_source({"ok": False, "content": LINK}))
+        self.assertFalse(
+            trace.has_source("Request failed. See [help](https://example.org/help)")
+        )
+        self.assertFalse(
+            trace.has_source("Request reference: https://example.org/help")
+        )
+
+    def test_transcript_paths_stay_inside_configured_projects(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            parent = Path("-project/11111111-1111-1111-1111-111111111111/subagents")
+            (root / parent).mkdir(parents=True)
+            name = parent / "agent-demo.jsonl"
+            (root / name).write_text(
+                "\n".join(map(json.dumps, [use(), result(), handback()]))
+            )
+            meta = (root / name).with_suffix(".meta.json")
+            meta.write_text(json.dumps(META))
+            self.assertTrue(
+                trace.read_transcript(root, str(name), "opus", 1)[
+                    "eligible_for_quality_grading"
+                ]
+            )
+            for wrong in (
+                str(root / name),
+                "../" + str(name),
+                str(name).replace("subagents", "other"),
+            ):
+                with self.assertRaises(ValueError):
+                    trace.read_transcript(root, wrong, "opus", 1)
+            for target in (meta, root / name):
+                contents = target.read_text()
+                target.unlink()
+                target.symlink_to(root / "other")
+                with self.assertRaises(OSError):
+                    trace.read_transcript(root, str(name), "opus", 1)
+                target.unlink()
+                target.write_text(contents)
+            (root / "alias").symlink_to(root / "-project", target_is_directory=True)
+            with self.assertRaises(OSError):
+                trace.read_transcript(
+                    root, str(name).replace("-project", "alias"), "opus", 1
+                )
+
     def test_wrong_agent_effort_model_and_incomplete_launch_are_rejected(self):
         events = [use(), result(), handback()]
         for meta in (
@@ -108,6 +189,11 @@ class ResearchTraceTest(unittest.TestCase):
                     "eligible_for_quality_grading"
                 ]
             )
+        missing = handback()
+        del missing["message"]["model"]
+        self.assertFalse(
+            self.summarize([*events[:-1], missing])["eligible_for_quality_grading"]
+        )
         switched = handback()
         switched["message"]["model"] = "claude-sonnet-5-5"
         self.assertFalse(

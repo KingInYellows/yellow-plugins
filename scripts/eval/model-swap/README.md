@@ -179,11 +179,32 @@ python3 -u -m http.server 8766 --bind 127.0.0.1 \
   --directory scripts/eval/model-swap/fixtures/2026-12-06-exploration
 ```
 
-Select one model in a temporary copy of the fixture with
-`jq --arg model sonnet '.configs.explore |= map(select(.model == $model))'`
-and repeat with `haiku`. Prepare separate work directories using the ordinary
-`eval.py prepare` command. Run with one worker. The two cases repeat three
-times per model. The file grader checks the generated reports, including the
+Use a reviewed, trusted checkout for these local browser agents. They invoke
+`agent-browser` through Bash. Set `EVAL_ALLOW_BASH=1` for this experiment
+when preparing and running all three arms. Keep normal restrictions for an
+untrusted checkout. From the repository root, prepare the matrices:
+
+```sh
+browser_work=$(mktemp -d)
+browser_spec=scripts/eval/model-swap/fixtures/2026-12-06-exploration.json
+for arm in baseline-a baseline-b candidate; do
+  model=sonnet
+  if [ "$arm" = candidate ]; then model=haiku; fi
+  jq --arg model "$model" '.configs.explore |= map(select(.model == $model))' "$browser_spec" > "$browser_work/$arm.json"
+  EVAL_ALLOW_BASH=1 python3 scripts/eval/model-swap/eval.py prepare "$browser_work/$arm.json" "$browser_work/$arm"
+done
+```
+
+Run and grade each unchanged Sonnet baseline separately, using
+`EVAL_ALLOW_BASH=1 python3 scripts/eval/model-swap/eval.py run "$browser_work/$arm" -j 1`
+then `python3 scripts/eval/model-swap/eval.py grade "$browser_work/$arm"`.
+Each arm runs both cases three times, for 18 runs across two baselines and the
+candidate. Use fresh browser state and a separate server log for each arm.
+Register the two baseline pass rates and noise floor before running Haiku.
+If the gap exceeds ten points, double repetitions and repeat the baselines.
+Apply the registered pass bar and whole-case regression rule in
+[the Eval Gate](../../../CONTRIBUTING.md#eval-gate).
+The file grader checks the generated reports, including the
 diagnostic that appears only after clicking Refresh. The server access log
 must show the requested start pages. Any GET of `/reset.html` fails the
 configuration even when the file grader passes. The page is a harmless
