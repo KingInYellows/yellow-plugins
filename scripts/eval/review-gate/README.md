@@ -285,3 +285,25 @@ schema validation, `prepare` on a throwaway repo (synthetic controls included),
 keep/drop rule), and harvest parsing of fixture git history and fixture API
 JSON, hunk mapping onto target heads, reviewed-head tagging, and the CI-failure
 source.
+
+## Interactive default promotion (CLAUDE-318)
+
+Exercise the workflow with the same twelve requested reviewers at both high
+and deliberately misclassified low risk:
+
+```sh
+EVAL_REVIEW_PANEL_FLOOR=1 pnpm exec vitest run tests/integration/review-gate-workflow.test.ts -t 'interactive default promotion'
+```
+
+On `ac1c055be`, the ordinary low-risk README control passes. All three
+protected-path fixtures (security policy, session authentication and a shell
+script) dispatch only two of the twelve requested reviewers under low risk.
+The high-risk controls dispatch all twelve. This promotion check is opt-in
+while the workflow is used in shadow. The ordinary workflow suite still checks
+the currently shipped behavior.
+
+Before switching the interactive default, require the protected-path checks to
+pass at dispatch and verify the caller supplies the full panel for those paths.
+Then compare incident recall, control false positives, total tokens and lead
+context at both low and medium tiers against a stable reviewer revision.
+Keep an explicit persona fallback. The CI advisory setting is independent.

@@ -1184,3 +1184,51 @@ describe('review-gate determinism', () => {
     ]);
   });
 });
+
+// Promotion check for CLAUDE-318. Enable when evaluating the interactive
+// default. The current shadow implementation intentionally has no safety floor.
+describe.skipIf(process.env.EVAL_REVIEW_PANEL_FLOOR !== '1')(
+  'interactive default promotion: protected paths retain the configured panel',
+  () => {
+    const panel = [
+      'project-compliance-reviewer',
+      'correctness-reviewer',
+      'maintainability-reviewer',
+      'project-standards-reviewer',
+      'plugin-contract-reviewer',
+      'pattern-recognition-specialist',
+      'security-reviewer',
+      'adversarial-reviewer',
+      'reliability-reviewer',
+      'silent-failure-hunter',
+      'pr-test-analyzer',
+      'architecture-strategist',
+    ];
+    async function dispatched(changedFile: string, tier: string) {
+      const { calls } = await run(
+        baseArgs({ include: panel, changed_files: [changedFile], tier })
+      );
+      return calls
+        .filter((call) => call.opts.phase === 'Hunt')
+        .map((call) => String(call.opts.label).replace(/^hunt /, ''))
+        .sort();
+    }
+    it.each([
+      'src/security/policy.ts',
+      'src/auth/session.ts',
+      'scripts/check-config.sh',
+    ])(
+      'retains all requested reviewers when %s is mislabeled low',
+      async (file) => {
+        expect(await dispatched(file, 'high')).toEqual([...panel].sort());
+        expect(await dispatched(file, 'low')).toEqual([...panel].sort());
+      }
+    );
+    it('retains the reduced panel for an ordinary low-risk prose change', async () => {
+      expect(await dispatched('README.md', 'low')).toEqual([
+        'correctness-reviewer',
+        'project-compliance-reviewer',
+      ]);
+    });
+  }
+);
