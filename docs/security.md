@@ -90,12 +90,14 @@ The optional yellow-research launcher runs a dedicated Claude Code process
 with a synchronous PreToolUse hook on its covered MCP provider names.
 The check reserves a slot before execution and leaves the host's normal
 permissions in effect. An unreachable service or failed hook blocks the
-matched request. The launcher verifies that the profile permits hooks
-before passing the workflow to Claude. [Claude Code hook failure behavior](https://code.claude.com/docs/en/hooks#block-the-action-when-a-hook-fails)
+matched request. The launcher tests the actual provider hook before passing the workflow to
+Claude. The same hook must deny a zero-allowance canary and the inert MCP
+server must observe zero tool executions. Bubblewrap confines the preflight
+model and MCP transport to a private loopback network. [Claude Code hook failure behavior](https://code.claude.com/docs/en/hooks#block-the-action-when-a-hook-fails)
 
 The parent process holds counters in memory. Its Unix socket lives in a
-private temporary directory and can reserve slots or acknowledge the
-startup check. It has no extension operation. The user can add slots through
+private temporary directory and can only reserve slots. The user can add
+slots through
 the terminal after the child exits. No query, response, tool arguments,
 token, or vendor credential enters the reservation service. Enforcement
 assumes the local account and its hook configuration are trusted. The

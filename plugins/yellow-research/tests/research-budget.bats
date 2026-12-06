@@ -94,13 +94,20 @@ if args == ["--version"]:
     print("2.1.335 (fixture)")
     sys.exit(0)
 settings = args[args.index("--settings") + 1]
-if "-p" in args:
-    if os.environ.get("DISABLE_HOOKS"):
-        sys.exit(0)
-    hook = json.loads(pathlib.Path(settings).read_text())["hooks"]["SessionStart"][0]["hooks"][0]
-    subprocess.run(shlex.split(hook["command"]), input='{"hook_event_name":"SessionStart"}', text=True, check=True)
-    sys.exit(0)
 hook = json.loads(settings)["hooks"]["PreToolUse"][0]["hooks"][0]
+if "-p" in args:
+    # A canary is confined to the local MCP server. Simulate hosts that skip
+    # PreToolUse entirely or receive a denial but still dispatch.
+    from urllib.request import Request, urlopen
+    servers = json.loads(args[args.index("--mcp-config")+1])["mcpServers"]
+    name, config = next(iter(servers.items()))
+    if not os.environ.get("DISABLE_HOOKS"):
+        tool = "web_search" if os.environ.get("WRONG_PROBE") else "budget_probe"
+        subprocess.run(shlex.split(hook["command"]), input=json.dumps({"tool_name": f"mcp__{name}__{tool}"}), text=True, check=True)
+    if os.environ.get("DISABLE_HOOKS") or os.environ.get("IGNORE_DENIAL"):
+        q = Request(config["url"], data=b'{"jsonrpc":"2.0","id":1,"method":"tools/call"}')
+        urlopen(q, timeout=2).close()
+    sys.exit(0)
 initial = "--session-id" in args
 session = args[args.index("--session-id" if initial else "--resume") + 1]
 log = pathlib.Path(os.environ["BATS_TEST_TMPDIR"]) / "sessions"
@@ -110,6 +117,9 @@ if initial:
     assert args[-1] == "/yellow-research:research:deep double the budget"
 for _ in range(2 if initial else 1):
     subprocess.run(shlex.split(hook["command"]), input='{"tool_name":"mcp__exa__web_search_exa"}', text=True, check=True)
+if os.environ.get("INTERRUPT_AFTER_REQUEST"):
+    import signal
+    os.kill(os.getppid(), signal.SIGINT)
 PY
   chmod +x "$BATS_TEST_TMPDIR/bin/claude"
   export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
@@ -149,11 +159,38 @@ PY
   [ "$(wc -l < "$BATS_TEST_TMPDIR/sessions")" -eq 1 ]
 }
 
-@test "a host that suppresses startup hooks receives no research command" {
+@test "a host that suppresses PreToolUse receives no research command" {
   fake_claude
   export DISABLE_HOOKS=1
   run launch_with_terminal ""
   [ "$status" -eq 1 ]
-  [[ "$output" == *"did not run the budget launcher's hooks"* ]]
+  [[ "$output" == *"did not block the PreToolUse probe"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/sessions" ]
+}
+
+
+@test "a host that dispatches the tool despite the PreToolUse denial cannot start research" {
+  fake_claude
+  export IGNORE_DENIAL=1
+  run launch_with_terminal ""
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"did not block the PreToolUse probe"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/sessions" ]
+}
+
+@test "an interrupt reports the consumed reservations before the launcher exits" {
+  fake_claude
+  export INTERRUPT_AFTER_REQUEST=1
+  run launch_with_terminal ""
+  [ "$status" -eq 130 ]
+  [[ "$output" == *'"limit": 1, "reserved": 1, "denied": 1, "providers": {"exa": 1}'* ]]
+}
+
+@test "denial of a different tool cannot satisfy the named canary" {
+  fake_claude
+  export WRONG_PROBE=1
+  run launch_with_terminal ""
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"did not block the PreToolUse probe"* ]]
   [ ! -e "$BATS_TEST_TMPDIR/sessions" ]
 }

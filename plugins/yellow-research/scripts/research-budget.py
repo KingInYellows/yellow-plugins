@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import re
 import shlex
+import shutil
 import socket
 import socketserver
 import subprocess
@@ -19,6 +20,7 @@ import uuid
 PROVIDERS = ("ceramic", "deepwiki", "exa", "parallel", "perplexity", "tavily")
 TOOL = re.compile(r"^mcp__(?:plugin_yellow-research_)?(" + "|".join(PROVIDERS) + r")__")
 GREP = "mcp__grep__searchGitHub"
+CANARY = "mcp__plugin_yellow-research_exa__budget_probe"
 MATCHER = TOOL.pattern + "|" + "^" + GREP + "$"
 SCRIPT = Path(__file__).resolve()
 
@@ -28,13 +30,14 @@ class Budget:
         self.limit = limit
         self.counts = Counter()
         self.denied = 0
+        self.canary_denied = False
         self.lock = threading.Lock()
-        self.ready = threading.Event()
 
-    def reserve(self, provider):
+    def reserve(self, provider, canary=False):
         with self.lock:
             if sum(self.counts.values()) >= self.limit:
                 self.denied += 1
+                self.canary_denied |= canary
                 return False
             self.counts[provider] += 1
             return True
@@ -58,15 +61,15 @@ class Reservation(socketserver.StreamRequestHandler):
         self.request.settimeout(2)
         try:
             name = self.rfile.readline(32).decode("ascii").rstrip("\n")
-            if name == "ready":
-                self.server.budget.ready.set()
-                reply = b"ready\n"
-            elif name not in (*PROVIDERS, "grep"):
+            canary = name == "exa:probe"
+            if canary:
+                name = "exa"
+            if name not in (*PROVIDERS, "grep"):
                 reply = b"invalid\n"
             else:
                 reply = (
                     b"reserved\n"
-                    if self.server.budget.reserve(name)
+                    if self.server.budget.reserve(name, canary)
                     else b"exhausted\n"
                 )
             self.wfile.write(reply)
@@ -110,7 +113,7 @@ def reserve_hook(address):
         provider = match[1] if match else "grep" if name == GREP else None
         if not provider:
             raise ValueError("unexpected tool")
-        reply = ask_server(address, provider)
+        reply = ask_server(address, "exa:probe" if name == CANARY else provider)
         if reply == b"reserved\n":
             print("{}")
             return 0
@@ -146,44 +149,44 @@ def settings(address):
     return {"hooks": {"PreToolUse": [{"matcher": MATCHER, "hooks": [hook]}]}}
 
 
-def check_hooks(directory, address, budget):
-    # With empty stream input there is no model turn and no provider tool can run.
-    # Test host policy in the same project/profile before handing it the workflow.
-    config = directory / "preflight.json"
-    hook = {
-        "type": "command",
-        "command": shlex.join([sys.executable, str(SCRIPT), "ready", address]),
-    }
-    config.write_text(json.dumps({"hooks": {"SessionStart": [{"hooks": [hook]}]}}))
+def check_hooks(address, budget, limit):
+    if not shutil.which("bwrap"):
+        raise RuntimeError("the budget preflight requires Linux bubblewrap")
+    # Exercise this exact provider matcher and hook command in the same
+    # project and profile. An inert local tool must be denied at limit zero.
+    # The isolated network confines every model/provider connection to loopback.
+    probe = SCRIPT.with_name("research-budget-probe.py")
     run = subprocess.run(
         [
-            "claude",
-            "-p",
-            "--model",
-            "haiku",
-            "--max-budget-usd",
-            "0.01",
-            "--input-format",
-            "stream-json",
-            "--output-format",
-            "stream-json",
-            "--verbose",
-            "--no-session-persistence",
-            "--tools",
-            "",
-            "--strict-mcp-config",
-            "--settings",
-            str(config),
+            "bwrap",
+            "--die-with-parent",
+            "--unshare-net",
+            "--bind",
+            "/",
+            "/",
+            "--proc",
+            "/proc",
+            "--dev",
+            "/dev",
+            "--",
+            sys.executable,
+            str(probe),
+            json.dumps(settings(address)),
         ],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        timeout=30,
+        timeout=40,
     )
-    if run.returncode or not budget.ready.is_set():
-        raise RuntimeError(
-            "Claude Code did not run the budget launcher's hooks; research was not started."
-        )
+    with budget.lock:
+        if (
+            run.returncode
+            or not budget.canary_denied
+            or budget.denied != 1
+            or budget.counts
+        ):
+            raise RuntimeError(
+                "Claude Code did not block the PreToolUse probe; research was not started."
+            )
+        budget.denied = 0
+        budget.limit = limit
 
 
 def positive(value):
@@ -192,15 +195,46 @@ def positive(value):
     return int(value)
 
 
+def run_session(args, address, budget):
+    session_id = str(uuid.uuid4())
+    hook_settings = json.dumps(settings(address))
+    session = ["--session-id", session_id]
+    prompt = f"/yellow-research:{args.workflow} {args.request}"
+    while True:
+        before = budget.report()["denied"]
+        try:
+            status = subprocess.run(
+                ["claude", "--settings", hook_settings, *session, "--", prompt]
+            ).returncode
+        except KeyboardInterrupt:
+            status = 130
+        report = budget.report()
+        print(
+            "Research provider request reservations " + json.dumps(report),
+            flush=True,
+        )
+        if status or report["denied"] == before:
+            return status
+        try:
+            answer = input(
+                "Additional requests for this run? [Enter to finish] "
+            ).strip()
+            if not answer:
+                return 0
+            amount = positive(answer)
+        except argparse.ArgumentTypeError as error:
+            print(f"Allowance unchanged: {error}.", file=sys.stderr)
+            return 2
+        except (EOFError, KeyboardInterrupt):
+            return 0
+        budget.extend(amount)
+        session = ["--resume", session_id]
+        prompt = (
+            "Continue the research workflow using the additional provider requests."
+        )
+
+
 def main():
-    if sys.argv[1:2] == ["ready"] and len(sys.argv) == 3:
-        # This mode is only invoked by our generated SessionStart check.
-        if json.load(sys.stdin).get("hook_event_name") != "SessionStart":
-            return 2
-        if ask_server(sys.argv[2], "ready") != b"ready\n":
-            return 2
-        print("{}")
-        return 0
     if sys.argv[1:2] == ["reserve"] and len(sys.argv) == 3:
         return reserve_hook(sys.argv[2])
     parser = argparse.ArgumentParser(description=__doc__)
@@ -220,42 +254,12 @@ def main():
         )
     if not sys.stdin.isatty():
         parser.error("Run this launcher in an interactive terminal.")
-    session_id = str(uuid.uuid4())
-    budget = Budget(args.limit)
+    budget = Budget(0)
     with tempfile.TemporaryDirectory(prefix="research-budget-") as scratch:
         directory = Path(scratch)
         with reserve_server(directory, budget) as address:
-            check_hooks(directory, address, budget)
-            hook_settings = json.dumps(settings(address))
-            session = ["--session-id", session_id]
-            prompt = f"/yellow-research:{args.workflow} {args.request}"
-            while True:
-                before = budget.report()["denied"]
-                result = subprocess.run(
-                    ["claude", "--settings", hook_settings, *session, "--", prompt]
-                )
-                report = budget.report()
-                print(
-                    "Research provider request reservations " + json.dumps(report),
-                    flush=True,
-                )
-                if result.returncode or report["denied"] == before:
-                    return result.returncode
-                try:
-                    answer = input(
-                        "Additional requests for this run? [Enter to finish] "
-                    ).strip()
-                    if not answer:
-                        return 0
-                    amount = positive(answer)
-                except argparse.ArgumentTypeError as error:
-                    print(f"Allowance unchanged: {error}.", file=sys.stderr)
-                    return 2
-                except (EOFError, KeyboardInterrupt):
-                    return 0
-                budget.extend(amount)
-                session = ["--resume", session_id]
-                prompt = "Continue the research workflow using the additional provider requests."
+            check_hooks(address, budget, args.limit)
+            return run_session(args, address, budget)
 
 
 if __name__ == "__main__":
