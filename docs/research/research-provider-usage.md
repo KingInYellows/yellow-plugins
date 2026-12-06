@@ -8,14 +8,17 @@ directory. Further arguments filter project directory names by substring.
 The report joins typed commands or Skill invocations to their conductor via the
 Agent call ID and the matching subagent transcript metadata. It deduplicates
 replayed tool-use IDs, counts retries and polling as separate requests, and
-prints counts for each of the six providers. Arguments, results, session IDs
+prints counts for the six research providers and the optional GitHub code-search tool. Arguments, results, session IDs
 and project paths are omitted. A tool request can fail before a provider bills
 it. Use provider billing data for dollar amounts.
 
 Check `tracedLaunches` against `conductorLaunches`. A missing trace makes the
 reported counts a lower bound. A run with no trace produces `null`, including
 when the command never needed to launch the conductor. A nonempty trace can
-also come from an interrupted run. Use completed representative runs for a
+also come from an interrupted run. Traces with malformed records do not count
+as fully traced. Their readable provider calls are lower bounds. The report
+flags damaged conductors and main transcripts with unreadable records. A user
+extension in the budget launcher remains part of the preceding invocation. Use completed representative runs for a
 typical-call baseline.
 
 On December 6, 2026, the WSL transcript store contained one recognized

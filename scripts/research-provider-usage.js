@@ -11,12 +11,14 @@ const {
   eachRecord,
   findSessionFiles,
   humanPrompt,
+  userText,
 } = require('./workflow-cost-baseline');
 
 const PROVIDERS = [
   'ceramic',
   'deepwiki',
   'exa',
+  'grep',
   'parallel',
   'perplexity',
   'tavily',
@@ -36,12 +38,35 @@ function toolUses(record) {
   return record.message.content.filter((b) => b?.type === 'tool_use' && b.id);
 }
 
+// This exact launcher-supplied continuation resumes the same budgeted run.
+const EXTENSION =
+  'Continue the research workflow using the additional provider requests.';
+
+async function countConductor(source, run, launch) {
+  let hasAssistant = false;
+  const invalid = await eachRecord(source, (record) => {
+    if (record.type === 'assistant') hasAssistant = true;
+    for (const tool of toolUses(record)) {
+      const provider =
+        tool.name === 'mcp__grep__searchGitHub'
+          ? 'grep'
+          : /^mcp__(?:plugin_yellow-research_)?(ceramic|deepwiki|exa|parallel|perplexity|tavily)__/.exec(
+              tool.name
+            )?.[1];
+      if (provider) run.calls.set(tool.id, provider);
+    }
+  });
+  if (invalid) run.damaged.add(launch);
+  else if (hasAssistant) run.traced.add(launch);
+}
+
 async function measure(files) {
   const runs = new Map();
   const skills = new Map();
   for (const file of files) {
     let current;
     const launches = new Map();
+    const sessionRuns = new Set();
     const start = (name, id) => {
       if (!name || !id) return null;
       // Resumed sessions can contain verbatim copies of earlier turns.
@@ -51,13 +76,17 @@ async function measure(files) {
           matchingSkill: null,
           launches: new Set(),
           traced: new Set(),
+          damaged: new Set(),
           calls: new Map(),
         });
-      return runs.get(id);
+      const run = runs.get(id);
+      sessionRuns.add(run);
+      return run;
     };
-    await eachRecord(file, (record) => {
+    const invalidMainRecords = await eachRecord(file, (record) => {
       const prompt = humanPrompt(record, workflow);
-      if (prompt) current = start(prompt.workflow, record.uuid);
+      if (prompt && userText(record.message.content)?.trim() !== EXTENSION)
+        current = start(prompt.workflow, record.uuid);
       if (record.isSidechain) return;
       for (const tool of toolUses(record)) {
         if (tool.name === 'Skill') {
@@ -89,6 +118,9 @@ async function measure(files) {
         }
       }
     });
+    if (invalidMainRecords) {
+      for (const run of sessionRuns) run.mainTraceIncomplete = true;
+    }
     if (!launches.size) continue;
     const dir = path.join(file.slice(0, -6), 'subagents');
     let entries;
@@ -118,17 +150,7 @@ async function measure(files) {
         entry.name.replace(/\.meta\.json$/, '.jsonl')
       );
       try {
-        let hasAssistant = false;
-        await eachRecord(source, (record) => {
-          if (record.type === 'assistant') hasAssistant = true;
-          for (const tool of toolUses(record)) {
-            const provider = /^mcp__plugin_yellow-research_(\w+)__/.exec(
-              tool.name
-            )?.[1];
-            if (PROVIDERS.includes(provider)) run.calls.set(tool.id, provider);
-          }
-        });
-        if (hasAssistant) run.traced.add(metadata.toolUseId);
+        await countConductor(source, run, metadata.toolUseId);
       } catch (error) {
         if (error.code !== 'ENOENT') throw error;
       }
@@ -138,14 +160,20 @@ async function measure(files) {
     workflow: run.name,
     conductorLaunches: run.launches.size,
     tracedLaunches: run.traced.size,
-    providerCalls: run.traced.size
-      ? Object.fromEntries(
-          PROVIDERS.map((provider) => [
-            provider,
-            [...run.calls.values()].filter((p) => p === provider).length,
-          ])
-        )
-      : null,
+    ...(run.mainTraceIncomplete && { mainTraceIncomplete: true }),
+    ...(run.damaged.size && {
+      damagedLaunches: [...run.damaged].filter((id) => !run.traced.has(id))
+        .length,
+    }),
+    providerCalls:
+      run.traced.size || run.calls.size
+        ? Object.fromEntries(
+            PROVIDERS.map((provider) => [
+              provider,
+              [...run.calls.values()].filter((p) => p === provider).length,
+            ])
+          )
+        : null,
   }));
 }
 

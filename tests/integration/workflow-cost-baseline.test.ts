@@ -3,7 +3,13 @@
  * shapes copy what Claude Code 2.1.322 writes; no real session is read.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -532,6 +538,7 @@ describe('research provider calls', () => {
           perplexity: 0,
           tavily: 0,
           deepwiki: 0,
+          grep: 0,
         },
       },
     ]);
@@ -572,6 +579,45 @@ describe('research provider calls', () => {
       tracedLaunches: 1,
       providerCalls: { exa: 1 },
     });
+  });
+
+  it('counts both provider namespaces and flags partial traces across a budget extension', async () => {
+    const file = writeSession('resumed', [
+      command(0, 'research:deep'),
+      assistant(1, 'a1', {}, [launch('first')]),
+      typed(
+        2,
+        'Continue the research workflow using the additional provider requests.'
+      ),
+      assistant(3, 'a2', {}, [launch('second')]),
+      typed(4, 'different work'),
+      assistant(5, 'a3', {}, [launch('other')]),
+    ]);
+    writeSubagent('resumed', 'one', 'first', [
+      assistant(1, 'b1', {}, [toolUse('d', 'mcp__deepwiki__ask_question', {})]),
+    ]);
+    writeSubagent('resumed', 'two', 'second', [
+      assistant(3, 'b2', {}, [
+        toolUse('e', 'mcp__exa__web_search_exa', {}),
+        toolUse('g', 'mcp__grep__searchGitHub', {}),
+      ]),
+    ]);
+    const trace = join(
+      dir,
+      '-home-user-repo',
+      'resumed',
+      'subagents',
+      'agent-two.jsonl'
+    );
+    appendFileSync(trace, 'torn record\n');
+    expect(await measure([file])).toMatchObject([
+      {
+        conductorLaunches: 2,
+        tracedLaunches: 1,
+        damagedLaunches: 1,
+        providerCalls: { exa: 1, grep: 1, deepwiki: 1 },
+      },
+    ]);
   });
 
   it('marks a missing conductor trace as unmeasured for a skill invocation', async () => {

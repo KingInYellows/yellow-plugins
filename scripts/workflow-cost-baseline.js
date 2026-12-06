@@ -160,16 +160,23 @@ async function eachRecord(file, onRecord) {
     input: fs.createReadStream(file),
     crlfDelay: Infinity,
   });
+  let invalidRecords = 0;
   for await (const line of lines) {
     if (!line) continue;
     let record;
     try {
       record = JSON.parse(line);
     } catch {
-      continue; // a torn final line in a live transcript
+      invalidRecords += 1;
+      continue;
+    }
+    if (!record || typeof record !== 'object' || Array.isArray(record)) {
+      invalidRecords += 1;
+      continue;
     }
     onRecord(record);
   }
+  return invalidRecords;
 }
 
 function userText(content) {
@@ -786,4 +793,5 @@ module.exports = {
   readHeadless,
   renderMarkdown,
   usageCost,
+  userText,
 };
