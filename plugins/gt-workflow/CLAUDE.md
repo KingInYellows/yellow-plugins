@@ -389,8 +389,8 @@ drifts, the generated Codex copy included.
 
 ### MCP Tool Integration
 
-- **ruvector** — Not directly integrated. gt-workflow skills call the Graphite CLI; memory operations happen in calling workflows
-  (e.g., `/flow:work`). Graceful skip if yellow-ruvector not installed.
+- **ruvector** — gt-workflow skills call the Graphite CLI. Calling workflows
+  such as `/flow:work` handle memory operations when yellow-ruvector is installed.
 - **morph** — Not applicable. gt-workflow operates on git/Graphite CLI, not
   file editing.
 
