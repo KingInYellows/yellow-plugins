@@ -104,8 +104,9 @@ readiness, so report which profile was sampled.
   [CLAUDE-386](https://linear.app/kinginyellow/issue/CLAUDE-386)
 - Semgrep’s supply-chain tool accounts for 40,675 of 54,079 descriptor
   bytes. The plugin already invokes `semgrep scan` and separately consumes
-  platform findings. Evaluate a narrower tool list and CLI coverage for the
-  existing workflows. [CLAUDE-387](https://linear.app/kinginyellow/issue/CLAUDE-387)
+  platform findings. A tested six-tool profile saves 40,676 descriptor bytes.
+  Keep the full default for new supply-chain scans.
+  [CLI parity measurements](semgrep-mcp-cli-parity.md).
 - Composio offers a CLI-based plugin, but the shipped yellow-composio
   workflows discover and invoke MCP meta-tools. A switch would introduce a
   new required interface. The endpoint’s authenticated schema size is still
