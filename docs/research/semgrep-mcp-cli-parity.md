@@ -12,8 +12,8 @@ and this host had no Pro engine with which to verify a replacement scan.
 Tested December 6, 2026 on Linux with the plugin wrapper at `ac1c055be` and
 Semgrep CLI 1.154.0. Both stdio sessions negotiated the same tool surface
 except for the supply-chain scan. The server reported version 1.23.3. These
-counts measure the compact protocol response. Client token usage depends on
-when the client loads schemas.
+counts measure the compact JSON tool list and its input schemas. Client token
+usage depends on when the client loads schemas.
 
 | Profile | Tools | Instructions (bytes) | Input schemas (bytes) | Tool descriptors (bytes) |
 | --- | ---: | ---: | ---: | ---: |
@@ -35,8 +35,8 @@ SEMGREP_SCAN_SUPPLY_CHAIN_DISABLED=true \
 
 The second command sets the vendor switch for one process. Omitting the
 variable on the next start restores the full list. A restricted host should
-confirm its installed CLI returns six tools and both setup checks still find
-`semgrep_scan` and `semgrep_findings`.
+confirm its installed CLI returns six tools and `/semgrep:setup` still finds
+its two required tools, `semgrep_scan` and `semgrep_findings`.
 
 ## What each workflow uses
 
