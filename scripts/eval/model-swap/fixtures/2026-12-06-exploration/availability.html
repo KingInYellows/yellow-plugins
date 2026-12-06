@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Availability</title>
+<h1>Availability</h1>
+<button type="button" id="refresh">Refresh availability</button>
+<p role="status" id="status"></p>
+<script>
+  document.querySelector('#refresh').addEventListener('click', () => {
+    const message = 'Shelf index unavailable (ROOM-728)';
+    document.querySelector('#status').textContent = message;
+    console.error(message);
+  });
+</script>
+</html>
