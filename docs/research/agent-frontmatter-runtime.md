@@ -3,7 +3,8 @@
 The 82 plugin agent files at `ac1c055be` contain 79 pinned models, all with an
 explicit effort, plus three agents that inherit the session's model. None sets
 `maxTurns`, `omitClaudeMd`, `permissionMode`, agent `hooks`, or agent
-`mcpServers`. The knowledge-compounder already pins Sonnet at medium effort.
+`mcpServers`. The knowledge-compounder has pinned Sonnet at medium effort since
+November 7, 2026 (`c353b6b90`).
 [CLAUDE-320](https://linear.app/kinginyellow/issue/CLAUDE-320)
 
 ## Local clean-install check

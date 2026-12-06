@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Probe installed Claude plugin frontmatter using only a loopback Messages server."""
 
+import hashlib
+import hmac
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 CHILD = "YELLOW_TEST_CHILD_20B5"
@@ -144,6 +147,27 @@ def message_events(model, block, index):
     )
 
 
+MAX_BODY = 2 * 1024 * 1024
+
+
+class LocalServer(HTTPServer):
+    # A single request handler serializes tool IDs and limits concurrent reads.
+    def __init__(self):
+        self.key = secrets.token_urlsafe(32)
+        self.reset_turn()
+        super().__init__(("127.0.0.1", 0), Messages)
+
+    def reset_turn(self):
+        self.rows = []
+        self.delegated = False
+        self.replies = {}
+
+    def get_request(self):
+        connection, address = super().get_request()
+        connection.settimeout(5)
+        return connection, address
+
+
 class Messages(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -152,7 +176,48 @@ class Messages(BaseHTTPRequestHandler):
         if self.path.partition("?")[0] != "/v1/messages":
             self.send_error(404)
             return
-        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if not hmac.compare_digest(
+            self.headers.get("x-api-key", "").encode(), self.server.key.encode()
+        ):
+            self.send_error(403)
+            return
+        length = self.headers.get("Content-Length") or ""
+        if not re.fullmatch(r"[0-9]{1,10}", length) or not 0 < int(length) <= MAX_BODY:
+            self.send_error(413)
+            return
+        try:
+            request = json.loads(self.rfile.read(int(length)))
+        except (ValueError, TimeoutError):
+            self.send_error(400)
+            return
+        if (
+            not isinstance(request, dict)
+            or not isinstance(request.get("model"), str)
+            or not isinstance(request.get("messages"), list)
+        ):
+            self.send_error(400)
+            return
+        # Ignore transport metadata on retries. The conversation and tool set
+        # uniquely identify each logical model turn in a fixture.
+        key = hashlib.sha256(
+            json.dumps(
+                [
+                    request.get(field)
+                    for field in ("model", "system", "messages", "tools")
+                ],
+                sort_keys=True,
+            ).encode()
+        ).digest()
+        if key not in self.server.replies:
+            self.server.replies[key] = self.reply(request)
+        payload = self.server.replies[key]
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def reply(self, request):
         system = json.dumps(request.get("system"))
         messages = json.dumps(request["messages"])
         child = CHILD in system
@@ -195,12 +260,7 @@ class Messages(BaseHTTPRequestHandler):
                 "rule": RULE in messages or RULE in system,
             }
         )
-        payload = message_events(request["model"], block, len(rows)).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Content-Length", str(len(payload)))
-        self.end_headers()
-        self.wfile.write(payload)
+        return message_events(request["model"], block, len(rows)).encode()
 
 
 def check(condition, message):
@@ -208,7 +268,7 @@ def check(condition, message):
         raise RuntimeError(message)
 
 
-def run(base, server, executable):
+def run(base, server):
     work = base / "workspace"
     write(work / "CLAUDE.md", RULE)
     write(work / "fixture.txt", "Read-only fixture\n")
@@ -226,7 +286,7 @@ def run(base, server, executable):
         "XDG_STATE_HOME": str(base / "state"),
         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
         "DISABLE_AUTOUPDATER": "1",
-        "ANTHROPIC_API_KEY": "synthetic-local-key",
+        "ANTHROPIC_API_KEY": server.key,
         "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{server.server_port}",
         "HTTP_PROXY": "http://127.0.0.1:9",
         "HTTPS_PROXY": "http://127.0.0.1:9",
@@ -235,19 +295,27 @@ def run(base, server, executable):
     (base / "home").mkdir()
 
     def cli(args):
-        return subprocess.run(
-            [executable, *args],
+        # Fixed executable and argv, with shell parsing disabled. The resume ID
+        # comes from the local CLI as one argument.
+        process = subprocess.run(
+            ["claude", *args],
             cwd=work,
             env=env,
             capture_output=True,
             text=True,
-            check=True,
             timeout=60,
-        ).stdout
+        )
+        if process.returncode:
+            details = (process.stderr + "\n" + process.stdout).replace(
+                server.key, "[redacted]"
+            )
+            raise RuntimeError(
+                f"claude exited {process.returncode}: {details[-4096:].strip()}"
+            )
+        return process.stdout
 
     def turn(prompt, session=None):
-        server.rows = []
-        server.delegated = False
+        server.reset_turn()
         args = [
             "-p",
             "--max-turns",
@@ -333,13 +401,12 @@ def run(base, server, executable):
 
 
 if __name__ == "__main__":
-    claude = shutil.which("claude")
-    if not claude:
+    if not shutil.which("claude"):
         sys.exit("Install Claude Code to run the frontmatter smoke.")
     with tempfile.TemporaryDirectory(prefix="yellow-frontmatter-") as tmp:
-        with ThreadingHTTPServer(("127.0.0.1", 0), Messages) as server:
+        with LocalServer() as server:
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
-                run(Path(tmp), server, claude)
+                run(Path(tmp), server)
             finally:
                 server.shutdown()
