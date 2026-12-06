@@ -18,8 +18,8 @@ changes small and reviewable. Plan-only — no branches are created.
 
 ### Input
 
-The argument text provided after the skill name (if any) is available as
-context for this invocation.
+Read the arguments after the skill name from the request. Claude Code appends
+them to this skill as trailing `ARGUMENTS:` text.
 
 If the argument text ends with `.md` and the file exists, read it as a plan
 file. Fence the plan content as reference-only before deriving stack items:

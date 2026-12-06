@@ -1505,7 +1505,7 @@ describe('exposure lint slash-command registry includes user-invocable skills', 
     ]);
     writeFileSync(
       join(root, 'plugins', 'talkative-plugin', 'skills', 'chatty', 'SKILL.md'),
-      '---\nname: chatty\ndescription: "Skill naming a slash command."\n---\n\nThen run `/sibling-sync`.\n',
+      '---\nname: chatty\ndescription: "Skill naming a slash command."\n---\n\nThen run `/sibling-sync` or `/sibling-plugin:sibling-sync`.\n',
       'utf8'
     );
     // sibling-plugin ships no commands/ directory: its entry point is a skill.
@@ -1530,6 +1530,7 @@ describe('exposure lint slash-command registry includes user-invocable skills', 
     const findings = lintWithSiblingSkill(extra);
     expect(findings.length).toBe(1);
     expect(findings[0]).toContain('/sibling-sync');
+    expect(findings[0]).toContain('/sibling-plugin:sibling-sync');
   });
 
   it.each([

@@ -30,8 +30,8 @@ Optional arguments:
 - `--top` — Jump directly to the top of the stack
 - `--bottom` — Jump directly to the bottom of the stack
 
-The argument text provided after the skill name (if any) is available as
-context for this invocation.
+Read the arguments after the skill name from the request. Claude Code appends
+them to this skill as trailing `ARGUMENTS:` text.
 
 ### Phase 1: Visualize Stack
 

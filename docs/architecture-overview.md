@@ -508,7 +508,8 @@ The host injects command markdown; the model is the interpreter.
       → Bash / MCP / AskUserQuestion
 ```
 
-Thin commands (e.g. `smart-submit`) only invoke a skill.
+Thin commands such as `plan:status` invoke a skill. Graphite entry points
+such as `gt-workflow:smart-submit` are skills themselves.
 
 `/flow:work` is the long implementation loop: read plan → optional
 stack-decomposition → optional ruvector `hooks_recall` → Skill
