@@ -1,0 +1,19 @@
+docs/research/workflow-script-pilot-measurements.md
+  s_c41952ded56f1a::t_60dc6e8dbeee8e 26-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ec41fc330102a63f1fb00f5346fb839a3e2e8ce2",
+  "prompts": {},
+  "sessions": {
+    "s_c41952ded56f1a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24a4c-86ba-77d3-8c60-28514b0b9d96",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
