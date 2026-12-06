@@ -1,0 +1,63 @@
+#!/usr/bin/env bats
+
+setup() {
+  hook="$BATS_TEST_DIRNAME/fenced-shell.js"
+  export CLAUDE_PROJECT_DIR="$BATS_TEST_TMPDIR/project"
+  mkdir -p "$CLAUDE_PROJECT_DIR/plugins/sample/commands"
+  cd "$CLAUDE_PROJECT_DIR" || return
+  file="$CLAUDE_PROJECT_DIR/plugins/sample/commands/example.md"
+  violation='echo -e "example"'
+  printf '%s\n' '```sh' "$violation" '```' > "$file"
+}
+
+probe() {
+  local shell=$1 event=$2
+  # shellcheck disable=SC2016 # The child shell expands its first positional argument.
+  printf '%s' "$event" | "$shell" -c 'node "$1"' shell "$hook"
+}
+
+event() {
+  jq -nc --arg tool "$1" --arg dir "$PWD" --arg file "$2" \
+    '{hook_event_name:"PostToolUse",tool_name:$tool,cwd:$dir,tool_input:{file_path:$file}}'
+}
+
+@test "Edit, Write and MultiEdit emit a bounded corrective hint under bash and zsh" {
+  for shell in bash zsh; do
+    for tool in Edit Write MultiEdit; do
+      run probe "$shell" "$(event "$tool" "$file")"
+      [ "$status" -eq 0 ]
+      jq -e '.continue and .hookSpecificOutput.hookEventName == "PostToolUse"
+        and (.hookSpecificOutput.additionalContext | contains("SHC-004") and contains("line 2") and length <= 512)' <<<"$output"
+      [[ "$output" != *"$violation"* ]]
+    done
+  done
+}
+
+@test "clean or irrelevant edits add no context" {
+  printf '%s\n' 'ordinary prose, echo -e is only an example' > "$file"
+  for shell in bash zsh; do
+    for tool in Edit Write MultiEdit Bash; do
+      run probe "$shell" "$(event "$tool" "$file")"
+      [ "$status" -eq 0 ]
+      jq -e '. == {"continue":true}' <<<"$output"
+    done
+  done
+}
+
+@test "bad envelopes, missing files, out-of-project paths, links, large documents and generated files fail open" {
+  cp "$file" "$BATS_TEST_TMPDIR/outside.md"
+  ln -s "$BATS_TEST_TMPDIR/outside.md" "$CLAUDE_PROJECT_DIR/plugins/sample/link.md"
+  { cat "$file"; head -c 17000 /dev/zero | tr '\0' ' '; } > plugins/sample/large.md
+  mkdir -p plugins/sample/codex/skills
+  cp "$file" plugins/sample/codex/skills/generated.md
+  for shell in bash zsh; do
+    for payload in 'bad json' '[]' '{}' "$(event Edit '../outside.md')" \
+      "$(event Edit "$BATS_TEST_TMPDIR/outside.md")" \
+      "$(event Edit 'plugins/sample/missing.md')" "$(event Edit 'plugins/sample/link.md')" \
+      "$(event Edit 'plugins/sample/large.md')" "$(event Edit 'plugins/sample/codex/skills/generated.md')"; do
+      run probe "$shell" "$payload"
+      [ "$status" -eq 0 ]
+      jq -e '. == {"continue":true}' <<<"$output"
+    done
+  done
+}
