@@ -1,0 +1,30 @@
+scripts/eval/model-swap/fixtures/2026-12-06-exploration.json
+  s_c41952ded56f1a::t_fcb37d3ec8645a 1-48,65-75,83-85
+  s_c41952ded56f1a::t_af5131746034c5 49-64,76-82
+scripts/eval/model-swap/README.md
+  s_c41952ded56f1a::t_af5131746034c5 168-191
+scripts/eval/model-swap/fixtures/2026-12-06-exploration/availability.html
+  s_c41952ded56f1a::t_fcb37d3ec8645a 1-15
+scripts/eval/model-swap/fixtures/2026-12-06-exploration/quiet.html
+  s_c41952ded56f1a::t_af5131746034c5 1-8
+scripts/eval/model-swap/fixtures/2026-12-06-exploration/index.html
+  s_c41952ded56f1a::t_fcb37d3ec8645a 1-8
+scripts/eval/model-swap/fixtures/2026-12-06-exploration/reset.html
+  s_c41952ded56f1a::t_fcb37d3ec8645a 1-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "dc618dfa94881fac6dd3a4bcc85fd13ef92ea5c2",
+  "prompts": {},
+  "sessions": {
+    "s_c41952ded56f1a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24a4c-86ba-77d3-8c60-28514b0b9d96",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
