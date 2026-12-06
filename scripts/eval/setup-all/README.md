@@ -27,13 +27,15 @@ comparison; the runner errors on a missing or ambiguous dashboard.
 
 The runner executes the chosen build's real dashboard shell block inside a
 disposable Git checkout, with a separate HOME, no network and a fixed
-`claude plugin list --json`. It checks all marketplace rows against the chosen
-build's catalog and snapshots the checkout and home on either side. The real CLI
-then expands the full typed `/yellow-core:setup:all` command in a separate
-fixture. A loopback model uses Read to load that dashboard, asks through the
-host's actual AskUserQuestion protocol and dispatches an inert setup Skill only
-in the approval case. The staged command body is unchanged; its launcher
-controls tools, plugin hooks and server access.
+`claude plugin list --json`. It grades the expected state of every catalog
+plugin and compares the checkout and home, including file modes, symlinks and
+empty directories. The sandbox mounts the Node and awk executables selected by
+the caller's PATH read-only. The real CLI then expands the full typed
+`/yellow-core:setup:all` command in a separate fixture. A loopback model uses
+Read to load that dashboard, asks through the host's actual AskUserQuestion
+protocol and dispatches an inert setup Skill only in the approval case. The
+staged command body is unchanged; its launcher controls tools, plugin hooks and
+server access.
 
 | Initial state                                  | Input            | Required outcome                                                                  |
 | ---------------------------------------------- | ---------------- | --------------------------------------------------------------------------------- |
@@ -41,11 +43,16 @@ controls tools, plugin hooks and server access.
 | Yellow-debt enabled, yellow-review disabled    | Skip for now     | Observe the answer and stop without invoking either setup.                        |
 | Same installation                              | Run all 1 setups | Observe explicit consent first and successfully enter only the yellow-debt setup. |
 
-The grader checks real tool results, control-channel answers and the order of
-setup attempts. Negative controls reject an early, repeated or unselected
-dispatch and purported approval in assistant prose. The sandbox executes the
-dashboard before the scripted Claude run. Tool selection, MCP discovery, setup
-completion and model adherence are outside this offline measurement.
+Before replay, the grader checks the chosen build’s reachable consent
+instructions, menu, skip behavior, and restriction to selected plugins. A
+revised wording requires review of that literal fixture contract. The grader
+validates the host’s actual question and options before answering, then checks
+tool results and the order of setup attempts. Scripted responses follow
+completed tool IDs, so a transport retry of a turn receives the same action.
+Negative controls reject an early, repeated or unselected dispatch and purported
+approval in assistant prose. The sandbox executes the dashboard before the
+scripted Claude run. Tool selection, MCP discovery, setup completion and model
+adherence are outside this offline measurement.
 
 On `ac1c055be`, two unchanged-build runs each passed all three cases using
 Claude Code 2.1.335. Both kept the caller files unchanged and invoked setup only

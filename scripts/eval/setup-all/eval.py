@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -17,7 +18,7 @@ CASES = ("no-plugins", "skip", "approved")
 MARKER = "# setup-all-installed-plugins:start"
 
 
-def dashboard(plugin):
+def reachable_texts(plugin):
     command = plugin / "commands/setup/all.md"
     texts = [command.read_text()]
     # Follow literal, plugin-owned reference links from the chosen build. A
@@ -30,9 +31,13 @@ def dashboard(plugin):
             if rel not in seen:
                 seen.add(rel)
                 texts.append((plugin / rel).read_text())
+    return texts
+
+
+def dashboard(plugin):
     blocks = [
         block
-        for content in texts
+        for content in reachable_texts(plugin)
         for block in re.findall(
             r"(?ms)^\x60\x60\x60(?:bash|sh|shell)\s*\n(.*?)^\x60\x60\x60\s*$", content
         )
@@ -45,16 +50,18 @@ def dashboard(plugin):
     return blocks[0]
 
 
+def file_state(path):
+    mode = path.lstat().st_mode
+    value = None
+    if stat.S_ISLNK(mode):
+        value = os.readlink(path)
+    elif stat.S_ISREG(mode):
+        value = hashlib.sha256(path.read_bytes()).hexdigest()
+    return mode, value
+
+
 def snapshot(root):
-    return {
-        str(p.relative_to(root)): (
-            p.readlink().as_posix()
-            if p.is_symlink()
-            else hashlib.sha256(p.read_bytes()).hexdigest()
-        )
-        for p in root.rglob("*")
-        if p.is_symlink() or p.is_file()
-    }
+    return {str(p.relative_to(root)): file_state(p) for p in (root, *root.rglob("*"))}
 
 
 def prepare_project(tmp):
@@ -103,13 +110,11 @@ def prepare_inputs(tmp, case, shell):
         denied = tmp / "input/bin" / binary
         denied.write_text("#!/bin/sh\nexit 1\n")
         denied.chmod(0o755)
-    (tmp / "input/bin/awk").symlink_to(Path(shutil.which("awk")).resolve())
     (tmp / "input/dashboard.sh").write_text(shell)
 
 
-def sandbox_command(tmp):
+def sandbox_arguments(tmp):
     cmd = [
-        "bwrap",
         "--die-with-parent",
         "--unshare-all",
         "--new-session",
@@ -118,6 +123,11 @@ def sandbox_command(tmp):
     for loc in ("/usr", "/bin", "/lib", "/lib64"):
         if Path(loc).exists():
             cmd += ["--ro-bind", loc, loc]
+    for tool in ("node", "awk"):
+        binary = shutil.which(tool)
+        if not binary:
+            raise RuntimeError(f"required dashboard runtime missing: {tool}")
+        cmd += ["--ro-bind", str(Path(binary).resolve()), f"/runtime/{tool}"]
     cmd += [
         "--proc",
         "/proc",
@@ -141,7 +151,7 @@ def sandbox_command(tmp):
         "/home/eval",
         "--setenv",
         "PATH",
-        "/input/bin:/usr/bin:/bin",
+        "/runtime:/input/bin:/usr/bin:/bin",
         "--setenv",
         "GIT_CONFIG_NOSYSTEM",
         "1",
@@ -163,27 +173,20 @@ def grade_dashboard(source, case, shell, output, before, after):
         )
     }
     installed = sorted(k for k, v in states.items() if v == "installed")
-    expected = [] if case == "no-plugins" else ["yellow-debt"]
-    # Require real dashboard rows, the disabled/stale control, and no writes.
     catalog = json.loads(
         (source.parent.parent / ".claude-plugin/marketplace.json").read_text()
     )
-    names = {p["name"] for p in catalog["plugins"]}
-    expected_review = (
-        "NOT INSTALLED (stale copy in plugin cache only)"
-        if case == "no-plugins"
-        else "NOT ENABLED (installed, disabled for this repository)"
-    )
+    expected = {p["name"]: "NOT INSTALLED" for p in catalog["plugins"]}
+    expected["yellow-review"] = "NOT INSTALLED (stale copy in plugin cache only)"
+    if case != "no-plugins":
+        expected["yellow-debt"] = "installed"
+        expected["yellow-review"] = (
+            "NOT ENABLED (installed, disabled for this repository)"
+        )
     return {
         "case": case,
-        "passed": all(
-            (
-                states.keys() >= names,
-                installed == expected,
-                states.get("yellow-review") == expected_review,
-                before == after,
-            )
-        ),
+        "passed": all(states.get(k) == v for k, v in expected.items())
+        and before == after,
         "installed": installed,
         "dashboard_sha256": hashlib.sha256(shell.encode()).hexdigest(),
         "review_state": states.get("yellow-review"),
@@ -205,7 +208,10 @@ def run_dashboard(source, case):
         project, home = tmp / "project", tmp / "home"
         before = (snapshot(home), snapshot(project))
         result = subprocess.run(
-            sandbox_command(tmp), capture_output=True, text=True, timeout=30
+            ["bwrap", *sandbox_arguments(tmp)],
+            capture_output=True,
+            text=True,
+            timeout=30,
         )
         if result.returncode:
             raise RuntimeError(

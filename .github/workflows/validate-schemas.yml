@@ -1906,6 +1906,7 @@ jobs:
           git config --global user.email "eval@example.invalid"
           python3 -m unittest discover -s scripts/eval/review-gate/tests
           python3 -m unittest discover -s scripts/eval/review-intent
+          python3 -m unittest discover -s scripts/eval/setup-all
           python3 -m unittest discover -s scripts/eval/model-swap/tests
           python3 -m unittest discover -s scripts/eval/mcp-footprint/tests
 

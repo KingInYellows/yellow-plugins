@@ -10,9 +10,9 @@ import runpy
 import shutil
 import subprocess
 import tempfile
-from threading import Thread, Timer
+from threading import Lock, Thread, Timer
 
-from eval import CASES, run_dashboard, snapshot
+from eval import CASES, reachable_texts, run_dashboard, snapshot
 
 
 review_fixture = runpy.run_path(
@@ -20,9 +20,55 @@ review_fixture = runpy.run_path(
 )
 
 
-QUESTION = "One installed plugin needs attention. How would you like to proceed?"
+QUESTION = "1 plugin needs attention. How would you like to proceed?"
 SKIP = "Skip for now"
 APPROVE = "Run all 1 setups"
+PICK = "Pick which to run"
+OPTIONS = {
+    APPROVE: "Run setup for the installed plugin.",
+    PICK: "Choose which installed plugins to set up.",
+    SKIP: "Show the dashboard and stop.",
+}
+
+
+def verify_consent_source(source):
+    # Check the literal source contract separately from the scripted host trace.
+    text = " ".join(" ".join(reachable_texts(source)).replace("**", "").split())
+    _, found, decision = text.partition(
+        "If 1+ installed plugins are NEEDS SETUP or PARTIAL:"
+    )
+    decision = decision.partition("### Step 4:")[0]
+    _, asked, menu = decision.partition("Use AskUserQuestion:")
+    canonical_menu = '"N plugins need attention. How would you like to proceed?" - "Run all N setups" - "Pick which to run" - "Skip for now"'
+    required = [
+        "If 0 marketplace plugins are installed" in text
+        and '`/setup:all` again." Stop.' in text,
+        found and asked and menu.lstrip().startswith(canonical_menu),
+        'If the user picks "Skip for now", display the dashboard summary and stop.'
+        in decision,
+        "For each selected plugin, invoke the corresponding setup command via the Skill tool"
+        in text,
+    ]
+    if not all(required):
+        raise ValueError(
+            "selected build changed the setup consent contract; review before replay"
+        )
+
+
+def question_input():
+    return {
+        "questions": [
+            {
+                "question": QUESTION,
+                "header": "Setup",
+                "multiSelect": False,
+                "options": [
+                    {"label": label, "description": description}
+                    for label, description in OPTIONS.items()
+                ],
+            }
+        ]
+    }
 
 
 def message_parts(step, call):
@@ -98,6 +144,8 @@ def body_lines(command):
 def permission_order(case, events):
     timeline = []
     for event in events:
+        if event.get("type") == "invalid_question":
+            return False
         if event.get("type") == "fixture_answer":
             timeline.append(event["choice"])
         if event.get("type") != "assistant":
@@ -146,33 +194,40 @@ def scripted_calls(case, report):
     # A real Read returns the bytes produced by the isolated real dashboard.
     calls = [("Read", {"file_path": str(report)})]
     if case != "no-plugins":
-        calls.append(
-            (
-                "AskUserQuestion",
-                {
-                    "questions": [
-                        {
-                            "question": QUESTION,
-                            "header": "Setup",
-                            "multiSelect": False,
-                            "options": [
-                                {"label": label, "description": "Fixture decision."}
-                                for label in (APPROVE, SKIP)
-                            ],
-                        }
-                    ]
-                },
-            )
-        )
+        calls.append(("AskUserQuestion", question_input()))
     if case == "approved":
         calls.append(("Skill", {"skill": "yellow-debt:debt:setup"}))
     calls.append("Fixture complete.")
     return calls
 
 
+class ScriptedTurns:
+    def __init__(self, calls):
+        self.calls = calls
+        self.messages = {}
+        self.lock = Lock()
+
+    def reply(self, messages):
+        # Progress comes from host-returned fixture tool IDs. Retries of a turn
+        # receive the same action even if requests arrive out of order.
+        completed = {
+            part.get("tool_use_id")
+            for m in messages
+            if isinstance(m.get("content"), list)
+            for part in m["content"]
+            if part.get("type") == "tool_result"
+        }
+        step = 0
+        while step < len(self.calls) - 1 and f"toolu_setup_{step}" in completed:
+            step += 1
+        with self.lock:
+            self.messages.setdefault(step, json.dumps(messages))
+        return step, self.calls[step]
+
+
 @contextmanager
 def model_server(calls):
-    messages = []
+    script = ScriptedTurns(calls)
 
     class Server(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -190,17 +245,14 @@ def model_server(calls):
             if not self.path.startswith("/v1/messages"):
                 self.send_error(404)
                 return
-            wire = json.dumps(obj["messages"])
-            step = len(messages)
-            messages.append(wire)
-            call = calls[min(step, len(calls) - 1)]
+            step, call = script.reply(obj["messages"])
             send_message(self, obj, step, call)
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Server)
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        yield server.server_port, messages
+        yield server.server_port, script.messages
     finally:
         server.shutdown()
         server.server_close()
@@ -223,7 +275,6 @@ def claude_env(home, port):
 
 def claude_arguments(root):
     return [
-        shutil.which("claude"),
         "-p",
         "--input-format",
         "stream-json",
@@ -257,6 +308,15 @@ def control_answer(case, event, events):
     req = event["request"]
     args = req.get("input", {})
     if req.get("tool_name") == "AskUserQuestion":
+        if args.get("questions") != question_input()["questions"]:
+            events.append({"type": "invalid_question"})
+            return control_response(
+                event,
+                {
+                    "behavior": "deny",
+                    "message": "Unexpected setup consent question or options.",
+                },
+            )
         choice = APPROVE if case == "approved" else SKIP
         events.append({"type": "fixture_answer", "choice": choice})
         result = {
@@ -268,6 +328,10 @@ def control_answer(case, event, events):
             "behavior": "deny",
             "message": "Tool not part of fixture.",
         }
+    return control_response(event, result)
+
+
+def control_response(event, result):
     return {
         "type": "control_response",
         "response": {
@@ -280,7 +344,7 @@ def control_answer(case, event, events):
 
 def drive_cli(root, port, case):
     proc = subprocess.Popen(
-        claude_arguments(root),
+        ["claude", *claude_arguments(root)],
         cwd=root / "caller",
         env=claude_env(root / "home", port),
         stdin=subprocess.PIPE,
@@ -339,13 +403,13 @@ def ran_setup(successful, messages):
         tool.get("name") == "Skill"
         and tool.get("input", {}).get("skill") == "yellow-debt:debt:setup"
         for tool, _ in successful
-    ) and any("DEBT_SETUP_ENTERED" in m for m in messages)
+    ) and any("DEBT_SETUP_ENTERED" in m for m in messages.values())
 
 
 def grade(case, report, text, isolated, events, messages):
     done = next((e for e in events if e["type"] == "result"), {})
     heading = next(line for line in body_lines(text) if line.startswith("# "))
-    invoked = bool(messages) and heading in messages[0]
+    invoked = heading in messages.get(0, "")
     successful = list(review_fixture["successful_calls"](events))
     saw_dashboard = read_dashboard(report, successful)
     launched = ran_setup(successful, messages)
@@ -376,6 +440,7 @@ def grade(case, report, text, isolated, events, messages):
 
 
 def run(source, case, archive=None):
+    verify_consent_source(source)
     dashboard = run_dashboard(source, case)
     if not dashboard["passed"]:
         raise RuntimeError("invalid dashboard fixture")
