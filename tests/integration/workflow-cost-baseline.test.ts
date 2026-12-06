@@ -480,3 +480,77 @@ describe('command line', () => {
     }
   );
 });
+
+describe('research provider calls', () => {
+  const { measure } = createRequire(import.meta.url)(
+    resolve(ROOT, 'scripts/research-provider-usage.js')
+  );
+  const launch = (id: string) =>
+    toolUse(id, 'Agent', {
+      subagent_type: 'yellow-research:research:research-conductor',
+    });
+
+  it('joins the launched conductor, counts retries and polls, and deduplicates copied turns', async () => {
+    const records = [
+      command(0, 'yellow-research:research:deep'),
+      assistant(1, 'm1', {}, [launch('t1')]),
+      typed(2, 'unrelated'),
+      assistant(3, 'm2', {}, [launch('t2')]),
+    ];
+    const files = [writeSession('s1', records), writeSession('s2', records)];
+    for (const session of ['s1', 's2']) {
+      const search = toolUse(
+        'q1',
+        'mcp__plugin_yellow-research_ceramic__ceramic_search',
+        {}
+      );
+      writeSubagent(session, 'child', 't1', [
+        assistant(4, 'a1', {}, [
+          search,
+          search,
+          toolUse('q2', search.name, {}),
+        ]),
+        assistant(5, 'a2', {}, [
+          toolUse('p1', 'mcp__plugin_yellow-research_parallel__getStatus', {}),
+        ]),
+      ]);
+      writeSubagent(session, 'other', 't2', [
+        assistant(4, 'a3', {}, [
+          toolUse('x1', 'mcp__plugin_yellow-research_exa__web_search_exa', {}),
+        ]),
+      ]);
+    }
+    expect(await measure(files)).toEqual([
+      {
+        workflow: '/research:deep',
+        conductorLaunches: 1,
+        tracedLaunches: 1,
+        providerCalls: {
+          ceramic: 2,
+          parallel: 1,
+          exa: 0,
+          perplexity: 0,
+          tavily: 0,
+          deepwiki: 0,
+        },
+      },
+    ]);
+  });
+
+  it('marks a missing conductor trace as unmeasured for a skill invocation', async () => {
+    const file = writeSession('s1', [
+      assistant(1, 'a1', {}, [
+        toolUse('s1', 'Skill', { skill: 'flow:deepen-plan' }),
+        launch('t1'),
+      ]),
+    ]);
+    expect(await measure([file])).toEqual([
+      {
+        workflow: '/flow:deepen-plan',
+        conductorLaunches: 1,
+        tracedLaunches: 0,
+        providerCalls: null,
+      },
+    ]);
+  });
+});

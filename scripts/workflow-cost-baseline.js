@@ -192,7 +192,7 @@ const NON_PROMPT_PREFIX =
  * not one of the tracked commands), or null when the record is a tool result,
  * injected skill body, notification or other harness-written entry.
  */
-function humanPrompt(record) {
+function humanPrompt(record, matchWorkflow = canonicalWorkflow) {
   if (record.type !== 'user' || !record.message || record.isSidechain)
     return null;
   if (record.isMeta || record.isCompactSummary) return null;
@@ -202,7 +202,7 @@ function humanPrompt(record) {
   const trimmed = text.trimStart();
   if (NON_PROMPT_PREFIX.test(trimmed)) return null;
   const command = trimmed.match(/<command-name>([^<]+)<\/command-name>/);
-  return { workflow: command ? canonicalWorkflow(command[1]) : null };
+  return { workflow: command ? matchWorkflow(command[1]) : null };
 }
 
 /**
@@ -779,6 +779,8 @@ module.exports = {
   aggregate,
   canonicalWorkflow,
   collectRuns,
+  eachRecord,
+  findSessionFiles,
   humanPrompt,
   percentile,
   readHeadless,

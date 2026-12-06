@@ -1,0 +1,26 @@
+# Research provider calls
+
+Run `node scripts/research-provider-usage.js` to count provider requests made
+by the conductor for each invocation of `/research:deep` and
+`/flow:deepen-plan`. An optional first argument selects the Claude projects
+directory. Further arguments filter project directory names by substring.
+
+The report joins typed commands or Skill invocations to their conductor via the
+Agent call ID and the matching subagent transcript metadata. It deduplicates
+replayed tool-use IDs, counts retries and polling as separate requests, and
+prints counts for each of the six providers. Arguments, results, session IDs
+and project paths are omitted. A tool request can fail before a provider bills
+it. Use provider billing data for dollar amounts.
+
+Check `tracedLaunches` against `conductorLaunches`. A missing trace makes the
+reported counts a lower bound. A run with no trace produces `null`, including
+when the command never needed to launch the conductor. A nonempty trace can
+also come from an interrupted run. Use completed representative runs for a
+typical-call baseline.
+
+On December 6, 2026, the WSL transcript store contained one recognized
+`/flow:deepen-plan` invocation and no attributable conductor launch. The
+Windows store contained no recognized invocations. Typical counts for both
+commands remain pending. The deterministic integration cases cover parallel
+tool calls, polling, retries, copied turns, missing traces, and unrelated
+conductors.
