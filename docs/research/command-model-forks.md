@@ -9,8 +9,23 @@ real main-cache hit share still need paired live measurements.
 
 ## Clean-install comparison
 
-Run `python3 scripts/eval/frontmatter/smoke.py` from the frontmatter probe
-change tracked in CLAUDE-320. The probe installs a disposable marketplace
+The probe lives in [PR #2008](https://github.com/KingInYellows/yellow-plugins/pull/2008).
+Run these commands in a clone of this repository with PyYAML available to
+Python and Claude Code on PATH.
+They extract the tested probe and its six input command bodies together:
+
+```sh
+git fetch origin refs/pull/2008/head
+probe_root=$(mktemp -d)
+git archive f762c3783c66ed8485b8661649ea2c080b0656c1 \
+  scripts/eval/frontmatter \
+  plugins/yellow-ci/commands plugins/yellow-debt/commands plugins/yellow-semgrep/commands \
+  | tar -x -C "$probe_root"
+python3 "$probe_root/scripts/eval/frontmatter/smoke.py"
+```
+
+The [pinned probe](https://github.com/KingInYellows/yellow-plugins/blob/f762c3783c66ed8485b8661649ea2c080b0656c1/scripts/eval/frontmatter/smoke.py)
+installs a disposable marketplace
 with two profiles containing the six source commands. The forked copies add
 `context: fork` and `background: false`. Each profile receives a warm Opus
 conversation, the typed command with a marker argument, then a follow-up on
