@@ -8,9 +8,40 @@ const { DatabaseSync } = require('node:sqlite');
 
 // The installed collector uses an immutable sibling copy of the baseline code.
 const baselinePath = path.join(__dirname, 'workflow-cost-baseline.js');
-const { aggregate, collectRuns } = require(
+const { aggregate, collectRuns, percentile } = require(
   fs.existsSync(baselinePath) ? baselinePath : '../../workflow-cost-baseline'
 );
+
+function sessionMedians(runs) {
+  const totals = new Map();
+  for (const run of runs) {
+    const t = run.tokens;
+    const total =
+      t.input + t.cacheRead + t.cacheWrite5m + t.cacheWrite1h + t.output;
+    if (!totals.has(run.sessionId)) totals.set(run.sessionId, []);
+    totals.get(run.sessionId).push(total);
+  }
+  return [...totals.values()].map((values) => percentile(values, 0.5));
+}
+
+function benefitGate(arms) {
+  const control = sessionMedians(arms.control);
+  const rtk = sessionMedians(arms.rtk);
+  const counts = { controlSessions: control.length, rtkSessions: rtk.length };
+  if (Math.min(control.length, rtk.length) < 5)
+    return { ...counts, status: 'insufficient-sample' };
+  const controlSpread = percentile(control, 0.9) - percentile(control, 0.1);
+  const tokenReduction = percentile(control, 0.5) - percentile(rtk, 0.5);
+  return {
+    ...counts,
+    controlSpread,
+    tokenReduction,
+    status:
+      tokenReduction > controlSpread
+        ? 'confirm-on-matched-task'
+        : 'no-benefit-beyond-spread',
+  };
+}
 
 async function measure(
   root,
@@ -21,8 +52,9 @@ async function measure(
     fs.readFileSync(path.join(root, 'window.json'), 'utf8')
   );
   const project = window.checkout.replaceAll('/', '-');
-  const since = (reference ? window.start - 7 * 86400 : window.start) * 1000;
-  const until = (reference ? window.start : window.end) * 1000;
+  const since =
+    (reference ? window.control_from - 7 * 86400 : window.control_from) * 1000;
+  const until = (reference ? window.control_from : window.end) * 1000;
   const runs = await collectRuns({
     projectsDir,
     projectFilters: [...new Set([project, project.replaceAll('_', '-')])].map(
@@ -70,6 +102,7 @@ async function measure(
       .filter(([, g]) => g.control.length && g.rtk.length)
       .map(([key, g]) => ({
         strata: JSON.parse(key),
+        benefitGate: benefitGate(g),
         control: aggregate(g.control).filter((r) => r.runs),
         rtk: aggregate(g.rtk).filter((r) => r.runs),
       })),
@@ -83,4 +116,4 @@ if (require.main === module) {
       process.exitCode = 1;
     });
 }
-module.exports = { measure };
+module.exports = { measure, benefitGate };

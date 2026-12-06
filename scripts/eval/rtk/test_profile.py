@@ -48,7 +48,7 @@ class Profile(unittest.TestCase):
         self.window_file.write_text(json.dumps(self.window))
         self.env = {
             **os.environ,
-            "RTK_TELEMETRY": "0",
+            "RTK_TELEMETRY_DISABLED": "1",
             "GIT_CONFIG_GLOBAL": os.devnull,
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_COUNT": "0",
@@ -57,7 +57,10 @@ class Profile(unittest.TestCase):
             "RTK_RECALL": "0",
         }
         self.assertEqual(self.command([str(RTK), "--version"]).strip(), "rtk 1.3.0")
+        status = self.command([str(RTK), "telemetry", "status"])
+        self.assertIn("RTK_TELEMETRY_DISABLED=1 (blocked)", status)
         self.command(["git", "init", "-q"])
+        self.command(["git", "config", "--local", "status.showUntrackedFiles", "all"])
         for i in range(1, 13):
             (self.repo / "tracked.txt").write_text(f"{i}\n")
             self.command(["git", "add", "--", "tracked.txt"])

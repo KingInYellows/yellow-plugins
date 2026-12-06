@@ -25,7 +25,7 @@ if (
 ):
     os.execvp(argv[0], argv)
 os.environ.update(
-    RTK_TELEMETRY="0",
+    RTK_TELEMETRY_DISABLED="1",
     RTK_DB_PATH=str(p / "run/history.sqlite3"),
     RTK_SUPPRESS_HOOK_WARNING="1",
     RTK_RECALL="0",

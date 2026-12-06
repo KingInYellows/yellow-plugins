@@ -35,24 +35,33 @@ with the pinned binary on the path. The last two commands print 2 and 1.
 
 ```bash
 git init -q
+git config --local status.showUntrackedFiles all
 printf 'before\n' > 'spaced file'
 git add -- 'spaced file'
 git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm fixture
 printf 'after\n' > 'spaced file'
 printf 'new\n' > 'untracked file'
 git status --porcelain | wc -l
-RTK_TELEMETRY=0 rtk git status --porcelain | wc -l
+RTK_TELEMETRY_DISABLED=1 rtk git status --porcelain | wc -l
 ```
 
 ## Seven-day observation
 
-The pilot runs December 6 at 15:21:26 through December 13 at 15:21:26, 2026,
+The initial preflight began December 6 at 15:21:26. The matched seven-day
+observation runs December 6 at 16:08:46 through December 13 at 16:08:46, 2026,
 America/Chicago, in the operator's primary yellow-plugins checkout. A
 project-local Bash hook matches only exact `git status`, `git diff --stat`,
 `git log --oneline -5`, `git log --oneline -10` and `ls` calls at the checkout
 root. It invokes RTK's native hook, preserves the original Bash inputs and
-routes accepted rewrites through the pinned binary with `RTK_TELEMETRY=0`. Other
-commands, pipelines and directories pass through intact.
+routes accepted rewrites through the pinned binary with
+`RTK_TELEMETRY_DISABLED=1`. Other commands, pipelines and directories pass
+through intact.
+
+RTK status reported that consent had never been requested and telemetry was
+disabled on this host. The initial hook set an unrecognized override. The
+corrected hook, execution wrapper and collector set the pinned release's
+explicit opt-out. The binary reports the override as blocked.
+[RTK 1.3.0 telemetry](https://github.com/rtk-ai/rtk/blob/v1.3.0/docs/TELEMETRY.md)
 
 The pilot started with an absent history database at
 `~/.local/state/yellow-plugins/claude-325/run/history.sqlite3`. Only the five
@@ -81,7 +90,7 @@ standalone/nested status. RTK's command-output token estimates are a separate
 measurement.
 
 The filter checks its own expiry on each request. A persistent user timer,
-`yellow-plugins-rtk-325.timer`, fires December 13 at 15:22 CST. It retires the
+`yellow-plugins-rtk-325.timer`, fires December 13 at 16:11 CST. It retires the
 exact project-local entry before exporting analytics, retries retirement when
 the service stops, and retains per-capture failures. Local results are under
 `~/.local/state/yellow-plugins/claude-325/evidence/`. To stop early, remove the
@@ -89,6 +98,14 @@ pilot entry from the checkout's `.claude/settings.local.json`. The timer can
 still collect the partial observation.
 
 ## Shipping gate
+
+Within each matched stratum, sum uncached input, cache reads and writes, and
+output per workflow. Take the median total per session so a busy session does
+not supply repeated independent samples. Require five distinct eligible sessions
+in each arm. With fewer, report `insufficient-sample`. The control spread is its
+nearest-rank p90 minus p10 across session medians. Advance to a same-task
+confirmation only when the control median exceeds the RTK median by more than
+that spread. Historical R0.1 rows have no vote in this gate.
 
 At readback, record the observed command count, comparable workflow count,
 measured savings and all compatibility findings. Close the plugin proposal if

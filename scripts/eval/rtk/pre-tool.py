@@ -38,7 +38,9 @@ def filter_event():
     key = hashlib.sha256(session.encode()).hexdigest()
     arm = "control" if int(key[-1], 16) % 2 else "rtk"
     env = dict(
-        os.environ, RTK_TELEMETRY="0", RTK_DB_PATH=str(root / "run" / "history.sqlite3")
+        os.environ,
+        RTK_TELEMETRY_DISABLED="1",
+        RTK_DB_PATH=str(root / "run" / "history.sqlite3"),
     )
     result = subprocess.run(
         [root / "bin" / "rtk", "hook", "claude"],

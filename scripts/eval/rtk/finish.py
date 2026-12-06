@@ -41,7 +41,7 @@ def finish(p, final):
     env = dict(
         os.environ,
         RTK_DB_PATH=str(db),
-        RTK_TELEMETRY="0",
+        RTK_TELEMETRY_DISABLED="1",
         RTK_SUPPRESS_HOOK_WARNING="1",
     )
     gain = (

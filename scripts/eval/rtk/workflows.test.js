@@ -8,7 +8,7 @@ const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const { test } = require('node:test');
 
-const { measure } = require('./workflows');
+const { measure, benefitGate } = require('./workflows');
 
 test('selects exact projects and closed intervals, then matches contemporaneous exposures', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rtk-window-'));
@@ -76,4 +76,34 @@ test('selects exact projects and closed intervals, then matches contemporaneous 
   assert.equal(result.matched[0].control[0].runs, 1);
   assert.equal(result.matched[0].rtk[0].runs, 1);
   assert.ok(!JSON.stringify(result).includes('private-'));
+});
+
+test('requires five distinct sessions per arm and a reduction greater than control spread', () => {
+  const samples = (outputs) =>
+    outputs.map((output, i) => ({
+      sessionId: String(i),
+      tokens: {
+        input: 0,
+        cacheRead: 0,
+        cacheWrite5m: 0,
+        cacheWrite1h: 0,
+        output,
+      },
+    }));
+  const control = samples([10, 11, 12, 13, 14]);
+  assert.equal(
+    benefitGate({ control, rtk: Array(5).fill(samples([6])[0]) }).status,
+    'insufficient-sample'
+  );
+  assert.deepEqual(benefitGate({ control, rtk: samples([5, 6, 7, 8, 9]) }), {
+    controlSessions: 5,
+    rtkSessions: 5,
+    controlSpread: 4,
+    tokenReduction: 5,
+    status: 'confirm-on-matched-task',
+  });
+  assert.equal(
+    benefitGate({ control, rtk: samples([6, 7, 8, 9, 10]) }).status,
+    'no-benefit-beyond-spread'
+  );
 });
