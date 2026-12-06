@@ -1,0 +1,31 @@
+plugins/yellow-research/README.md
+  s_c41952ded56f1a::t_96d52cc2e96955 112-113,120-121
+docs/security.md
+  s_c41952ded56f1a::t_96d52cc2e96955 99-100
+  s_c41952ded56f1a::t_c8b175c317c930 93-96
+plugins/yellow-research/scripts/research-budget.py
+  s_c41952ded56f1a::t_2621d175e73351 23,33,36,40,64-67,72,116,152-158,161-174,176,178-189,198-226,228-237,257,261-262
+  s_c41952ded56f1a::t_ac25793baff290 11
+plugins/yellow-research/scripts/research-budget-probe.py
+  s_c41952ded56f1a::t_2621d175e73351 92-146
+  s_c41952ded56f1a::t_d229942785cf44 1-91,147-154
+plugins/yellow-research/tests/research-budget.bats
+  s_c41952ded56f1a::t_2621d175e73351 105-109,120-122,162,167-194
+  s_c41952ded56f1a::t_d0e12b368d6a80 97,99-104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0f558ea4562aa699aaab0e0760f564c6002365a6",
+  "prompts": {},
+  "sessions": {
+    "s_c41952ded56f1a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24a4c-86ba-77d3-8c60-28514b0b9d96",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
