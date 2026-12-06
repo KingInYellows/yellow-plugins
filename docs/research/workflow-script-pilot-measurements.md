@@ -23,7 +23,8 @@ Run this locally on each participating machine. Keep session identifiers and raw
 transcripts private.
 
 ```sh
-node scripts/workflow-cost-baseline.js --pilot-workflows --json --runs
+node scripts/workflow-cost-baseline.js --pilot-workflows --json --runs |
+  jq '{workflows, runs: [.runs[] | del(.sessionId)]}'
 ```
 
 The per-run `peakLeadInputTokens` is the largest recorded lead response input
