@@ -120,9 +120,10 @@ declaration. [CLAUDE-386](https://linear.app/kinginyellow/issue/CLAUDE-386)
 
 **Fixture.** On Linux/WSL, initialize a disposable Git repository on `main`
 with one commit and run `gt init --trunk main --no-interactive`. Create
-`lower` and then `upper`, add a commit to each and run `gt track --parent`
-with its immediate parent. The repository had no remote. Use it as the
-absolute `cwd` for direct CLI calls and for `run_gt_cmd`.
+`lower` from `main`, commit on it, then run `gt track --parent main --no-interactive`.
+Create `upper` from `lower`, commit on it, then run `gt track --parent lower --no-interactive`.
+The repository had no remote. Use its absolute path as the `cwd` for direct
+CLI calls and for `run_gt_cmd`.
 
 | Check | Result |
 | --- | --- |
