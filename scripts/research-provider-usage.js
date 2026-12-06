@@ -38,6 +38,7 @@ function toolUses(record) {
 
 async function measure(files) {
   const runs = new Map();
+  const skills = new Map();
   for (const file of files) {
     let current;
     const launches = new Map();
@@ -47,6 +48,7 @@ async function measure(files) {
       if (!runs.has(id))
         runs.set(id, {
           name,
+          matchingSkill: null,
           launches: new Set(),
           traced: new Set(),
           calls: new Map(),
@@ -60,7 +62,19 @@ async function measure(files) {
       for (const tool of toolUses(record)) {
         if (tool.name === 'Skill') {
           const name = workflow(tool.input?.skill);
-          if (name && current?.name !== name) current = start(name, tool.id);
+          if (name) {
+            // A typed wrapper can dispatch its own Skill once. Further Skill
+            // calls are separate invocations, even if their names repeat.
+            const typedWrapper =
+              current?.name === name &&
+              current.matchingSkill === null &&
+              current.launches.size === 0;
+            current =
+              skills.get(tool.id) ||
+              (typedWrapper ? current : start(name, tool.id));
+            current.matchingSkill = tool.id;
+            skills.set(tool.id, current);
+          }
         }
         if (
           current &&
@@ -87,10 +101,17 @@ async function measure(files) {
     for (const entry of entries) {
       if (!entry.isFile() || !/^agent-[\w-]+\.meta\.json$/.test(entry.name))
         continue;
-      const metadata = JSON.parse(
-        await fs.promises.readFile(path.join(dir, entry.name), 'utf8')
-      );
-      const run = launches.get(metadata.toolUseId);
+      let metadata;
+      try {
+        metadata = JSON.parse(
+          await fs.promises.readFile(path.join(dir, entry.name), 'utf8')
+        );
+      } catch (error) {
+        // Metadata can still be in flight. Its launch remains untraced.
+        if (error instanceof SyntaxError || error.code === 'ENOENT') continue;
+        throw error;
+      }
+      const run = launches.get(metadata?.toolUseId);
       if (!run) continue;
       const source = path.join(
         dir,

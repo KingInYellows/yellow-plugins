@@ -537,6 +537,43 @@ describe('research provider calls', () => {
     ]);
   });
 
+  it('keeps repeated Skill IDs distinct and tolerates a torn metadata file', async () => {
+    const skill = (id: string) =>
+      toolUse(id, 'Skill', { skill: 'research:deep' });
+    const file = writeSession('s1', [
+      command(0, 'research:deep'),
+      assistant(1, 'a1', {}, [skill('first'), launch('t1')]),
+      assistant(2, 'a2', {}, [skill('second'), launch('t2')]),
+    ]);
+    writeSubagent('s1', 'complete', 't2', [
+      assistant(3, 'a3', {}, [
+        toolUse('call', 'mcp__plugin_yellow-research_exa__web_search_exa', {}),
+      ]),
+    ]);
+    writeFileSync(
+      join(
+        dir,
+        '-home-user-repo',
+        's1',
+        'subagents',
+        'agent-partial.meta.json'
+      ),
+      '{'
+    );
+    const rows = await measure([file]);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({
+      conductorLaunches: 1,
+      tracedLaunches: 0,
+      providerCalls: null,
+    });
+    expect(rows[1]).toMatchObject({
+      conductorLaunches: 1,
+      tracedLaunches: 1,
+      providerCalls: { exa: 1 },
+    });
+  });
+
   it('marks a missing conductor trace as unmeasured for a skill invocation', async () => {
     const file = writeSession('s1', [
       assistant(1, 'a1', {}, [
