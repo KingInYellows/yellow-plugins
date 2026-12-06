@@ -88,6 +88,22 @@ describe('prompt style inventory', () => {
     }
   });
 
+  it('keeps prose following indented fence examples and quoted HTML comments', async () => {
+    const source = [
+      '    ```sh',
+      '',
+      'You MUST confirm first.',
+      '',
+      '> <!--',
+      '',
+      'You ALWAYS ask first.',
+    ].join('\n');
+    expect(await inspect(source)).toEqual([
+      { line: 3, rule: 'emphasis' },
+      { line: 7, rule: 'emphasis' },
+    ]);
+  });
+
   it('reports actionable prose with source line numbers and preserves approvals for human review', async () => {
     const source = [
       '---',

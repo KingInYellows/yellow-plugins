@@ -30,7 +30,7 @@ function visibleProse(lines) {
     for (let i = fence.openIndex; i < end; i++)
       body[i] = ' '.repeat(body[i].length);
   }
-  return maskCode(body);
+  return maskCode(body, { fences: false });
 }
 
 function withoutComments(lines) {
@@ -38,6 +38,9 @@ function withoutComments(lines) {
   let visible = visibleProse(body);
   let comment = false;
   for (let i = 0; i < body.length; i++) {
+    // A quoted comment belongs to its blockquote. Leave the quote's contents
+    // for the block parser, which can see where its container ends.
+    if (!comment && /^\s*>/.test(body[i])) continue;
     let from = 0;
     while (from < body[i].length) {
       const start = comment ? from : visible[i].indexOf('<!--', from);
