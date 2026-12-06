@@ -938,7 +938,10 @@ def reply_problems(label, sc, expects):
     problems = []
     if not all(case_passes(e, sc["reply"]) for e in graded):
         problems.append("%s: reply checks fail on the recorded `reply`" % label)
-    for i, text in enumerate(sc.get("reply_fails", [])):
+    negatives = sc.get("reply_fails", [])
+    if not isinstance(negatives, list) or not all(isinstance(text, str) for text in negatives):
+        return problems + ["%s: reply_fails must contain a list of strings" % label]
+    for i, text in enumerate(negatives):
         if all(case_passes(e, text) for e in graded):
             problems.append("%s: reply checks pass on reply_fails[%d]" % (label, i))
     return problems
@@ -1034,6 +1037,14 @@ def check(spec_paths, work):
             tree = c.get("tree", spec["prompt_commit"])
             if not have_commit(tree) or ("fix" in sc and not have_commit(sc["fix"])):
                 problems.append("%s %s: a commit is not reachable" % (name, cid))
+                continue
+            if set(sc) == {"reply", "reply_fails"}:
+                # Pure reply graders have no incident file edit to replay.
+                if (not sc["reply_fails"]
+                        or any(not (e.get("match") or e.get("not") or "lowest" in e)
+                               or e.get("files") or e.get("no_files") for e in expects[cid])):
+                    problems.append("%s %s: reply-only selfcheck needs a rejected reply "
+                                    "and exclusively reply graders" % (name, cid))
                 continue
             wt = os.path.join(work, "wt", cid)
             case_tree(wt, tree, c)

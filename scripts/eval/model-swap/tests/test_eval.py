@@ -300,6 +300,16 @@ class CheckTest(TempRepo):
         # Each look-alike starts from the restored file: `old` matches once, not twice.
         self.assertNotIn("matches 2 times", self.check(spec))
 
+    def test_reply_only_selfcheck_cannot_skip_file_or_negative_checks(self):
+        spec = self.spec()
+        spec["prompts"][0]["selfcheck"] = {"reply": "THREAD T1 | disposition=fixed",
+                                           "reply_fails": ["wrong thread"]}
+        self.assertIn("exclusively reply graders", self.check(spec))
+        del spec["agents"]["r"]["expect"]["c1"]["files"]
+        self.assertEqual(self.check(spec), "")
+        spec["prompts"][0]["selfcheck"]["reply_fails"] = []
+        self.assertIn("needs a rejected reply", self.check(spec))
+
     def test_reply_fixtures_prove_the_reply_regexes(self):
         self.assertIn("no recorded `reply`", self.check(self.spec(reply=None)))
         self.assertIn("fail on the recorded `reply`",
