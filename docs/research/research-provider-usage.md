@@ -24,3 +24,21 @@ Windows store contained no recognized invocations. Typical counts for both
 commands remain pending. The deterministic integration cases cover parallel
 tool calls, polling, retries, copied turns, missing traces, and unrelated
 conductors.
+
+## Opt-in request allowance
+
+The plugin's `scripts/research-budget.py` runs the existing workflow in a
+dedicated Claude Code session with a shared request allowance. On December
+6, 2026, the launcher opened Claude Code 2.1.335 in a terminal. Each command
+loaded and dispatched its research-conductor definition using a local model
+fixture and a local Exa MCP server. With a limit of two, the conductor issued
+four concurrent tool requests in each run. The launcher printed the totals on
+exit and offered the terminal user an extension.
+
+| Workflow | Attempted | Reached the MCP server | Denied | Exa reservations |
+| --- | ---: | ---: | ---: | ---: |
+| `research:deep` | 4 | 2 | 2 | 2 |
+| `flow:deepen-plan` | 4 | 2 | 2 | 2 |
+
+This measures host enforcement on the fixture. Typical production request
+counts, provider billing, and live answer-quality comparisons remain open.

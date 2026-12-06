@@ -97,6 +97,32 @@ Returns a concise answer in-context. No file saved.
 Saves a structured report to `docs/research/<slug>.md`. For major findings,
 run `/compound` to add to institutional knowledge.
 
+### Limit provider requests for one run
+
+From the project you want to research, launch either workflow with the
+installed plugin's script. Set `research_plugin` to the absolute install path
+from `claude plugin list --json`.
+
+```bash
+python3 "$research_plugin/scripts/research-budget.py" --limit 8 research:deep "Compare local SQLite backup methods"
+python3 "$research_plugin/scripts/research-budget.py" --limit 6 flow:deepen-plan "plans/backup.md"
+```
+
+The launcher opens a dedicated interactive Claude Code session and checks
+that this profile accepts its hooks. Each admitted MCP request uses one slot,
+including retries and polls. Concurrent calls and replacement conductors
+share the allowance. When you exit Claude, the launcher prints the reserved
+and denied counts and reservations by provider. If a request was denied,
+you can enter an additional allowance in the terminal to resume that same
+session, or press Enter to finish.
+
+This opt-in path requires Python 3.8+, Unix-domain sockets, and Claude Code
+2.1.295 or later. The allowance covers Ceramic, DeepWiki, Exa, Parallel,
+Perplexity, Tavily, and the conductor's optional GitHub search tool. Counts
+describe tool requests. One request may generate multiple provider-side jobs
+or charges. The allowance applies only to this launcher and its child
+sessions. Running `claude --resume` separately leaves this budget scope.
+
 ## MCP Servers
 
 | Server | Package | Purpose |

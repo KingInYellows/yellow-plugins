@@ -87,6 +87,14 @@ only; there is no private-repo path through this server. `/devin:wiki`
 via ToolSearch and calls them if yellow-devin is still installed alongside
 yellow-research — DeepWiki's canonical home is here.
 
+## Request allowance
+
+The optional `scripts/research-budget.py` launcher runs a single
+`research:deep` or `flow:deepen-plan` workflow with a provider request
+allowance. It reports reservations when the session exits. When a budgeted
+run exhausts its allowance, use the evidence already collected. Only the
+user can extend the allowance in the launcher's terminal.
+
 ## Conventions
 
 - **Slug format:** `[a-z0-9-]` only, max 40 chars, auto-generated from topic
