@@ -318,6 +318,31 @@ describe('nested workflows', () => {
 });
 
 describe('subagents', () => {
+  it('distinguishes missing and malformed session metadata from an observed empty subagent set', async () => {
+    writeSession('s1', [
+      command(0, 'review:resolve'),
+      assistant(1, 'm1', { output_tokens: 1 }),
+    ]);
+    const [empty] = await collect();
+    expect(empty.subagentTokens).toBeNull();
+    expect(empty.subagentAttribution.status).toBe('no-metadata-errors');
+    const path = join(dir, '-home-user-repo', 's1', 'subagents');
+    for (const agent of ['gone', 'invalid', 'empty']) {
+      writeSubagent('s1', agent, 'unknown', [
+        assistant(2, agent, { input_tokens: 11 }),
+      ]);
+    }
+    rmSync(join(path, 'agent-gone.meta.json'));
+    writeFileSync(join(path, 'agent-invalid.meta.json'), '{');
+    writeFileSync(join(path, 'agent-empty.meta.json'), 'null');
+    const [partial] = await collect();
+    expect(partial.subagentTokens).toBeNull();
+    expect(partial.subagentAttribution).toEqual({
+      status: 'metadata-incomplete',
+      sessionMetadataErrors: { missing: 1, invalid: 2, unreadable: 0 },
+    });
+  });
+
   it('retains unclassified cache creation and infers a missing duration from the total', async () => {
     writeSession('ttl', [
       command(0, 'review:resolve'),
@@ -356,6 +381,7 @@ describe('subagents', () => {
         2,
         'a1',
         {
+          input_tokens: 17,
           output_tokens: 50,
           cache_creation_input_tokens: 15,
           cache_creation: { ephemeral_1h_input_tokens: 10 },
@@ -368,7 +394,7 @@ describe('subagents', () => {
       assistant(
         3,
         'b1',
-        { output_tokens: 7, cache_read_input_tokens: 80 },
+        { input_tokens: 6, output_tokens: 7, cache_read_input_tokens: 80 },
         undefined,
         'claude-haiku-5-5'
       ),
@@ -382,7 +408,7 @@ describe('subagents', () => {
     expect(run.subagentCount).toBe(2);
     expect(run.tokens.output).toBe(58);
     expect(run.subagentTokens).toEqual({
-      input: 0,
+      input: 23,
       output: 57,
       cacheWrite1h: 10,
       cacheWrite5m: 5,

@@ -118,7 +118,12 @@ attributed subagents and their children. Older transcripts sometimes record only
 total writes. Include those writes in the read-share denominator, and report
 their lifetime as unknown. Historical cost estimates price these writes at the
 default five-minute rate. A null `subagentTokens` means the transcript contained
-no attributable subagent usage. The `tokens` field includes the lead as well.
+no attributable subagent usage. Check `subagentAttribution.status` as well.
+`metadata-incomplete` means that the session contained a missing, invalid or
+unreadable metadata record or an unreadable index. Those counts apply to
+each workflow in that session because a missing owner cannot be assigned to
+one run. Treat those results as lower bounds. `no-metadata-errors` describes
+the metadata that was available. The `tokens` field includes the lead as well.
 
 For each of `/review:pr` and `/review:resolve`, capture matched runs under both
 lifetimes using the same change, plugin revision, roster, model and workload

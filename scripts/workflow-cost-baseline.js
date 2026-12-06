@@ -382,11 +382,13 @@ async function parseSubagent(file, seen) {
 /** Add each subagent's usage to the run whose tool call spawned it. */
 async function attributeSubagents(sessionFile, toolUseOwner, seen) {
   const dir = path.join(sessionFile.replace(/\.jsonl$/, ''), 'subagents');
+  const metadata = { missing: 0, invalid: 0, unreadable: 0 };
   let names;
   try {
     names = fs.readdirSync(dir);
-  } catch {
-    return;
+  } catch (error) {
+    if (error.code !== 'ENOENT') metadata.unreadable += 1;
+    return metadata;
   }
   const agents = [];
   for (const name of names) {
@@ -399,8 +401,15 @@ async function attributeSubagents(sessionFile, toolUseOwner, seen) {
           'utf8'
         )
       );
-    } catch {
-      // no metadata: the subagent cannot be tied to a tool call
+    } catch (error) {
+      if (error.code === 'ENOENT') metadata.missing += 1;
+      else if (error instanceof SyntaxError) metadata.invalid += 1;
+      else metadata.unreadable += 1;
+      continue;
+    }
+    if (typeof meta?.toolUseId !== 'string' || !meta.toolUseId) {
+      metadata.invalid += 1;
+      continue;
     }
     const parsed = await parseSubagent(path.join(dir, name), seen);
     agents.push({ toolUseId: meta.toolUseId, ...parsed });
@@ -421,6 +430,7 @@ async function attributeSubagents(sessionFile, toolUseOwner, seen) {
       progressed = true;
     }
   }
+  return metadata;
 }
 
 function findSessionFiles(projectsDir, projectFilters) {
@@ -449,7 +459,7 @@ function findSessionFiles(projectsDir, projectFilters) {
   return files.sort();
 }
 
-function summarizeRun(run) {
+function summarizeRun(run, metadata) {
   const total = newBucket();
   const subagents = newBucket();
   let subagentCount = 0;
@@ -475,6 +485,12 @@ function summarizeRun(run) {
     tokens: total.tokens,
     costUsd: total.costUsd,
     subagentCostUsd: subagents.costUsd,
+    subagentAttribution: {
+      status: Object.values(metadata).some((n) => n > 0)
+        ? 'metadata-incomplete'
+        : 'no-metadata-errors',
+      sessionMetadataErrors: metadata,
+    },
     subagentTokens:
       subagents.calls > 0
         ? {
@@ -500,11 +516,11 @@ async function collectRuns({
   for (const file of findSessionFiles(projectsDir, projectFilters)) {
     const { runs: sessionRuns, toolUseOwner } = await parseSession(file, seen);
     if (!sessionRuns.length) continue;
-    await attributeSubagents(file, toolUseOwner, seen);
+    const metadata = await attributeSubagents(file, toolUseOwner, seen);
     for (const run of sessionRuns) {
       if (since !== null && run.startTs < since) continue;
       if (until !== null && run.startTs >= until) continue;
-      const summary = summarizeRun(run);
+      const summary = summarizeRun(run, metadata);
       // A run with no model response is a command that never executed.
       if (summary.calls === 0) continue;
       runs.push(summary);
