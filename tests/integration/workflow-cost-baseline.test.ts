@@ -124,6 +124,7 @@ describe('run boundaries', () => {
     const runs = await collect();
 
     expect(runs).toHaveLength(1);
+    expect(runs[0].subagentTokens).toBeNull();
     expect(runs[0]).toMatchObject({
       workflow: '/review:resolve',
       trigger: 'typed',
@@ -320,7 +321,9 @@ describe('subagents', () => {
   it('adds a subagent, and the subagent it spawned, to the run that started it', async () => {
     writeSession('s1', [
       command(0, 'yellow-review:review:review-pr'),
-      assistant(1, 'm1', { output_tokens: 1 }, [toolUse('t1', 'Agent', {})]),
+      assistant(1, 'm1', { output_tokens: 1, cache_read_input_tokens: 100 }, [
+        toolUse('t1', 'Agent', {}),
+      ]),
       typed(9, 'unrelated'),
       assistant(10, 'm2', { output_tokens: 1 }, [toolUse('t9', 'Agent', {})]),
     ]);
@@ -328,13 +331,23 @@ describe('subagents', () => {
       assistant(
         2,
         'a1',
-        { output_tokens: 50 },
+        {
+          output_tokens: 50,
+          cache_creation_input_tokens: 15,
+          cache_creation: { ephemeral_1h_input_tokens: 10 },
+        },
         [toolUse('t2', 'Agent', {})],
         'claude-sonnet-5-5'
       ),
     ]);
     writeSubagent('s1', 'b', 't2', [
-      assistant(3, 'b1', { output_tokens: 7 }, undefined, 'claude-haiku-5-5'),
+      assistant(
+        3,
+        'b1',
+        { output_tokens: 7, cache_read_input_tokens: 80 },
+        undefined,
+        'claude-haiku-5-5'
+      ),
     ]);
     writeSubagent('s1', 'c', 't9', [
       assistant(11, 'c1', { output_tokens: 999 }),
@@ -344,6 +357,13 @@ describe('subagents', () => {
 
     expect(run.subagentCount).toBe(2);
     expect(run.tokens.output).toBe(58);
+    expect(run.subagentTokens).toEqual({
+      input: 0,
+      output: 57,
+      cacheWrite1h: 10,
+      cacheWrite5m: 5,
+      cacheRead: 80,
+    });
     expect(run.models).toEqual({
       'claude-opus-5-5': 1,
       'claude-sonnet-5-5': 1,

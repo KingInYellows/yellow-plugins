@@ -460,6 +460,7 @@ function summarizeRun(run) {
     tokens: total.tokens,
     costUsd: total.costUsd,
     subagentCostUsd: subagents.costUsd,
+    subagentTokens: subagents.calls > 0 ? subagents.tokens : null,
     unpricedCalls: total.unpricedCalls,
     models: total.models,
   };
