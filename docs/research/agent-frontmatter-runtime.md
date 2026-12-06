@@ -60,3 +60,57 @@ instructions for agents that read or apply project policy. Register the
 unchanged-build noise floor and quality bar before editing an installed agent.
 The clean-install smoke alone cannot qualify any production cap or omission.
 [Repository eval gate](../../CONTRIBUTING.md#eval-gate)
+
+## Per-agent cap dispositions
+
+The first trial targets one agent. For the other observed agents, retain the uncapped setting until the proposed cap can be graded against representative work. The observed maximum is a lower bound on the turns a future successful run may need. Each row identifies a separate decision.
+
+| Pinned agent | Completed handbacks | Observed turns | Disposition |
+| --- | ---: | ---: | --- |
+| `yellow-codex:review:codex-reviewer` | 3 | 4–4 | Retain uncapped pending a graded trial |
+| `yellow-core:research:best-practices-researcher` | 4 | 7–9 | Retain uncapped pending a graded trial |
+| `yellow-core:research:learnings-researcher` | 7 | 3–5 | Retain uncapped pending a graded trial |
+| `yellow-core:research:repo-research-analyst` | 5 | 9–49 | Retain uncapped pending a graded trial |
+| `yellow-core:review:architecture-strategist` | 3 | 12–19 | Retain uncapped pending a graded trial |
+| `yellow-core:review:code-simplicity-reviewer` | 10 | 3–8 | Trial at 16 on large diffs; live evaluation pending |
+| `yellow-core:review:pattern-recognition-specialist` | 3 | 5–8 | Retain uncapped pending a graded trial |
+| `yellow-core:review:performance-oracle` | 7 | 3–8 | Retain uncapped pending a graded trial |
+| `yellow-core:review:performance-reviewer` | 3 | 3–4 | Retain uncapped pending a graded trial |
+| `yellow-core:review:polyglot-reviewer` | 10 | 4–9 | Retain uncapped pending a graded trial |
+| `yellow-core:review:security-reviewer` | 3 | 4–6 | Retain uncapped pending a graded trial |
+| `yellow-core:review:security-sentinel` | 7 | 6–13 | Retain uncapped pending a graded trial |
+| `yellow-core:workflow:spec-flow-analyzer` | 4 | 1–3 | Retain uncapped pending a graded trial |
+| `yellow-review:review:adversarial-reviewer` | 3 | 25–53 | Retain uncapped pending a graded trial |
+| `yellow-review:review:agent-cli-readiness-reviewer` | 3 | 7–21 | Retain uncapped pending a graded trial |
+| `yellow-review:review:agent-native-reviewer` | 3 | 4–11 | Retain uncapped pending a graded trial |
+| `yellow-review:review:cli-readiness-reviewer` | 3 | 4–6 | Retain uncapped pending a graded trial |
+| `yellow-review:review:code-simplifier` | 3 | 4–6 | Retain uncapped pending a graded trial |
+| `yellow-review:review:comment-analyzer` | 3 | 12–31 | Retain uncapped pending a graded trial |
+| `yellow-review:review:comment-reviewer` | 3 | 4–8 | Retain uncapped pending a graded trial |
+| `yellow-review:review:correctness-reviewer` | 3 | 6–8 | Retain uncapped pending a graded trial |
+| `yellow-review:review:maintainability-reviewer` | 3 | 3–6 | Retain uncapped pending a graded trial |
+| `yellow-review:review:plugin-contract-reviewer` | 3 | 5–9 | Retain uncapped pending a graded trial |
+| `yellow-review:review:pr-test-analyzer` | 3 | 4–5 | Retain uncapped pending a graded trial |
+| `yellow-review:review:previous-comments-reviewer` | 3 | 2–2 | Retain uncapped pending a graded trial |
+| `yellow-review:review:project-compliance-reviewer` | 3 | 5–7 | Retain uncapped pending a graded trial |
+| `yellow-review:review:project-standards-reviewer` | 3 | 10–18 | Retain uncapped pending a graded trial |
+| `yellow-review:review:reliability-reviewer` | 3 | 4–8 | Retain uncapped pending a graded trial |
+| `yellow-review:review:silent-failure-hunter` | 2 | 4–5 | Retain uncapped pending a graded trial |
+| `yellow-review:review:test-value-reviewer` | 3 | 4–5 | Retain uncapped pending a graded trial |
+
+The other 49 pinned agents retain an explicit exception because the sampled archive contains no completed handback for them. The table uses the plugin and the remaining two segments of each agent identifier.
+
+| Plugin | Agents retaining the exception |
+| --- | --- |
+| `yellow-browser-test` | `testing:app-discoverer`, `testing:test-reporter`, `testing:test-runner` |
+| `yellow-ci` | `ci:failure-analyst`, `ci:runner-assignment`, `ci:workflow-optimizer`, `maintenance:runner-diagnostics` |
+| `yellow-codex` | `research:codex-analyst` |
+| `yellow-core` | `research:git-history-analyzer`, `review:security-lens`, `review:test-coverage-analyst`, `workflow:brainstorm-orchestrator`, `workflow:knowledge-compounder`, `workflow:session-historian`, `workflow:staging-promoter`, `workflow:staging-reviewer`, `workflow:staging-scorer` |
+| `yellow-council` | `review:gemini-reviewer`, `review:opencode-reviewer` |
+| `yellow-debt` | `remediation:debt-fixer`, `scanners:ai-pattern-scanner`, `scanners:architecture-scanner`, `scanners:complexity-scanner`, `scanners:duplication-scanner`, `scanners:security-debt-scanner`, `synthesis:audit-synthesizer` |
+| `yellow-docs` | `analysis:doc-auditor`, `generation:diagram-architect`, `generation:doc-generator`, `review:adversarial-document-reviewer`, `review:coherence-reviewer`, `review:design-lens-reviewer`, `review:feasibility-reviewer`, `review:product-lens-reviewer`, `review:scope-guardian-reviewer`, `review:security-lens-reviewer` |
+| `yellow-linear` | `research:linear-explorer`, `workflow:linear-issue-loader`, `workflow:linear-pr-linker` |
+| `yellow-research` | `research:code-researcher`, `research:research-conductor` |
+| `yellow-review` | `review:thermonuclear-reviewer`, `review:type-design-analyzer`, `workflow:pr-comment-resolver`, `workflow:review-gate-verifier` |
+| `yellow-ruvector` | `ruvector:memory-manager`, `ruvector:semantic-search` |
+| `yellow-semgrep` | `semgrep:finding-fixer`, `semgrep:scan-verifier` |
