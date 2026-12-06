@@ -104,6 +104,24 @@ describe('prompt style inventory', () => {
     ]);
   });
 
+  it('preserves paragraph and list classification when hiding inline markup', async () => {
+    const source = [
+      '`NEVER` MUST be set.',
+      '',
+      '- `IF` DO NOT remove this option.',
+      '  Use `MUST` as a literal.',
+      '',
+      '<!-- private --> You ALWAYS confirm first.',
+      '',
+      '    `foo` NEVER include this indented example.',
+    ].join('\n');
+    expect(await inspect(source)).toEqual([
+      { line: 1, rule: 'emphasis' },
+      { line: 3, rule: 'emphasis' },
+      { line: 6, rule: 'emphasis' },
+    ]);
+  });
+
   it('reports actionable prose with source line numbers and preserves approvals for human review', async () => {
     const source = [
       '---',

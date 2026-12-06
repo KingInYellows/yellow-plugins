@@ -21,16 +21,20 @@ const RULES = [
   ],
 ];
 
-// Keep offsets intact while reusing the validators' fence and code-span rules.
-function visibleProse(lines) {
+// Keep offsets intact for the Markdown parser and the prose-only view.
+function maskFences(lines, fences) {
   const body = [...lines];
-  for (const fence of scanFences(body)) {
+  for (const fence of fences) {
     const end =
       fence.endReason === 'closer' ? fence.endIndex + 1 : fence.endIndex;
     for (let i = fence.openIndex; i < end; i++)
       body[i] = ' '.repeat(body[i].length);
   }
-  return maskCode(body, { fences: false });
+  return body;
+}
+
+function visibleProse(lines, fences = scanFences(lines)) {
+  return maskCode(maskFences(lines, fences), { fences: false });
 }
 
 function withoutComments(lines) {
@@ -57,7 +61,7 @@ function withoutComments(lines) {
       from = end;
     }
   }
-  return visibleProse(body);
+  return body;
 }
 
 // Match source offsets within one rendered paragraph, heading or table cell.
@@ -71,8 +75,17 @@ async function inspect(text) {
   const start = delimiter(lines[0])
     ? lines.findIndex((line, i) => i > 0 && delimiter(line)) + 1
     : 0;
-  const source = withoutComments(lines.slice(start)).join('\n');
-  const tree = await parsers.markdown.parse(source, {});
+  const raw = lines.slice(start);
+  const uncommented = withoutComments(raw);
+  const fences = scanFences(uncommented);
+  // Preserve inline code and HTML in input to the block parser. Blanking a
+  // leading span before parsing can turn its paragraph into indented code.
+  // The shared fence scanner supplies container boundaries for both views.
+  const tree = await parsers.markdown.parse(
+    maskFences(raw, fences).join('\n'),
+    {}
+  );
+  const source = visibleProse(uncommented, fences).join('\n');
   const findings = [];
   function scan(node) {
     if (node.type === 'blockquote') return;

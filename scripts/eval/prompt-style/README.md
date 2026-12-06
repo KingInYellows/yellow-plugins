@@ -7,7 +7,7 @@ source files. It excludes generated host copies, yellow-jules, frontmatter,
 fenced examples, block quotes, inline code and quoted examples.
 
 At `ac1c055be` the scan covered 365 files in 21 eligible plugins and returned
-173 emphasis candidates. Yellow-core had 51, yellow-council 17, yellow-debt
+174 emphasis candidates. Yellow-core had 51, yellow-council 18, yellow-debt
 17, yellow-codex 21, and yellow-review 28. The other 16 plugins had 39.
 No line matched the narrower exhortation, unconditional delegation, or
 self-check phrases. Review decisions still require reading the surrounding
