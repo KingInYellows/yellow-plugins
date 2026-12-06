@@ -1,0 +1,23 @@
+scripts/eval/frontmatter/smoke.py
+  s_c41952ded56f1a::t_3c156d5e915c7b 59-62,72-76,286,290,293
+  s_c41952ded56f1a::t_da32f1baaeaf07 47,50-58,64-71,140,197,289,292,296,300
+  s_c41952ded56f1a::t_594df40537fce5 1-46,48-49,63,77-139,141-196,198-285,287-288,291,294-295,297-299,301-345
+docs/research/agent-frontmatter-runtime.md
+  s_c41952ded56f1a::t_2d83f2c4aeb715 1-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a211c53fa3be9a64a6cf520c6d148e9f70040f3f",
+  "prompts": {},
+  "sessions": {
+    "s_c41952ded56f1a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24a4c-86ba-77d3-8c60-28514b0b9d96",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
