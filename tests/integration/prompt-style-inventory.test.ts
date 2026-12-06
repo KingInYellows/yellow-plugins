@@ -1,13 +1,23 @@
+import { execFileSync } from 'node:child_process';
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-const { inspect } = createRequire(import.meta.url)(
+const { inspect, inventory } = createRequire(import.meta.url)(
   '../../scripts/eval/prompt-style/inventory'
 );
 
 describe('prompt style inventory', () => {
-  it('keeps literal comments and nested or multiline code spans out of the prose scan', () => {
+  it('keeps literal comments and nested or multiline code spans out of the prose scan', async () => {
     const source = [
       'Use `<!--` for a literal comment opener.',
       'You MUST confirm a merge.',
@@ -23,14 +33,62 @@ describe('prompt style inventory', () => {
       '> <!--',
       'You MUST keep an outdented instruction.',
     ].join('\n');
-    expect(inspect(source)).toEqual([
+    expect(await inspect(source)).toEqual([
       { line: 2, rule: 'emphasis' },
       { line: 9, rule: 'emphasis' },
       { line: 13, rule: 'emphasis' },
     ]);
   });
 
-  it('reports actionable prose with source line numbers and preserves approvals for human review', () => {
+  it('finds soft-wrapped prose and excludes metadata, lazy quotes and quoted examples', async () => {
+    const source = [
+      '---  ',
+      'name: ALWAYS',
+      '---\t',
+      '> an example',
+      'you MUST never do this',
+      '',
+      'The actual instruction says be',
+      'thorough and verify your',
+      'own work.',
+      '',
+      "Don't repeat 'ALWAYS",
+      "do this' or “NEVER",
+      'do that”.',
+      '',
+      'Always',
+      '',
+      'delegate',
+    ].join('\n');
+    expect(await inspect(source)).toEqual([
+      { line: 7, rule: 'exhortation' },
+      { line: 8, rule: 'self-check' },
+    ]);
+  });
+
+  it('scans through an indexed path disappearing and leaves symlink targets unread', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'prompt-inventory-'));
+    try {
+      execFileSync('git', ['init', '-q', root]);
+      const folder = join(root, 'plugins', 'example', 'commands');
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, 'gone.md'), 'MUST not appear.');
+      writeFileSync(join(folder, 'kept.md'), 'MUST appear.');
+      symlinkSync('kept.md', join(folder, 'link.md'));
+      execFileSync('git', ['add', '.'], { cwd: root });
+      rmSync(join(folder, 'gone.md'));
+      expect(await inventory(root)).toEqual([
+        {
+          file: 'plugins/example/commands/kept.md',
+          findings: [{ line: 1, rule: 'emphasis' }],
+        },
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('reports actionable prose with source line numbers and preserves approvals for human review', async () => {
     const source = [
       '---',
       'description: ALWAYS',
@@ -48,7 +106,7 @@ describe('prompt style inventory', () => {
       'NEVER shown',
       '-->',
     ].join('\n');
-    expect(inspect(source)).toEqual([
+    expect(await inspect(source)).toEqual([
       { line: 9, rule: 'emphasis' },
       { line: 10, rule: 'delegation' },
       { line: 11, rule: 'self-check' },
