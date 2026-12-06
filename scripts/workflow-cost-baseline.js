@@ -86,12 +86,16 @@ function emptyTokens() {
 
 function usageTokens(usage) {
   const creation = usage.cache_creation || {};
-  const write1h = creation.ephemeral_1h_input_tokens || 0;
   const writeTotal = usage.cache_creation_input_tokens || 0;
+  const write1h =
+    creation.ephemeral_1h_input_tokens ??
+    (creation.ephemeral_5m_input_tokens == null
+      ? 0
+      : Math.max(0, writeTotal - creation.ephemeral_5m_input_tokens));
   // Older records carry only the total; without a breakdown it is the
   // 5-minute rate, which is the API default.
   const write5m =
-    creation.ephemeral_5m_input_tokens !== undefined
+    creation.ephemeral_5m_input_tokens != null
       ? creation.ephemeral_5m_input_tokens
       : Math.max(0, writeTotal - write1h);
   return {
@@ -129,6 +133,7 @@ function newBucket() {
     tokens: emptyTokens(),
     costUsd: 0,
     unpricedCalls: 0,
+    writesWithoutTtl: 0,
     models: {},
   };
 }
@@ -136,6 +141,15 @@ function newBucket() {
 function addUsage(bucket, model, usage) {
   const t = usageTokens(usage);
   for (const key of Object.keys(t)) bucket.tokens[key] += t[key];
+  // Historical list-price estimates use the default 5m price when the
+  // transcript omitted both TTL counters. A TTL experiment must preserve
+  // that uncertainty rather than counting the estimate as an observation.
+  if (
+    usage.cache_creation?.ephemeral_5m_input_tokens == null &&
+    usage.cache_creation?.ephemeral_1h_input_tokens == null
+  ) {
+    bucket.writesWithoutTtl += usage.cache_creation_input_tokens || 0;
+  }
   bucket.calls += 1;
   const id = normalizeModel(model);
   bucket.models[id] = (bucket.models[id] || 0) + 1;
@@ -150,6 +164,7 @@ function mergeBucket(into, from) {
   into.calls += from.calls;
   into.costUsd += from.costUsd;
   into.unpricedCalls += from.unpricedCalls;
+  into.writesWithoutTtl += from.writesWithoutTtl;
   for (const [model, n] of Object.entries(from.models)) {
     into.models[model] = (into.models[model] || 0) + n;
   }
@@ -460,7 +475,15 @@ function summarizeRun(run) {
     tokens: total.tokens,
     costUsd: total.costUsd,
     subagentCostUsd: subagents.costUsd,
-    subagentTokens: subagents.calls > 0 ? subagents.tokens : null,
+    subagentTokens:
+      subagents.calls > 0
+        ? {
+            ...subagents.tokens,
+            cacheWrite5m:
+              subagents.tokens.cacheWrite5m - subagents.writesWithoutTtl,
+            cacheWriteUnknownTtl: subagents.writesWithoutTtl,
+          }
+        : null,
     unpricedCalls: total.unpricedCalls,
     models: total.models,
   };

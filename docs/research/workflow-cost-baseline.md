@@ -113,9 +113,12 @@ record if one is wanted later.
 ## Measuring subagent cache lifetime (CLAUDE-321)
 
 The per-run JSON from `--json --runs` includes `subagentTokens`: input, output,
-cache reads, 5-minute writes and 1-hour writes for attributed subagents
-(including their children). A null value means no attributable subagent usage
-was recorded. The `tokens` field includes the lead as well.
+cache reads, 5-minute writes, 1-hour writes and `cacheWriteUnknownTtl` for
+attributed subagents and their children. Older transcripts sometimes record only
+total writes. Include those writes in the read-share denominator, and report
+their lifetime as unknown. Historical cost estimates price these writes at the
+default five-minute rate. A null `subagentTokens` means the transcript contained
+no attributable subagent usage. The `tokens` field includes the lead as well.
 
 For each of `/review:pr` and `/review:resolve`, capture matched runs under both
 lifetimes using the same change, plugin revision, roster, model and workload

@@ -318,6 +318,30 @@ describe('nested workflows', () => {
 });
 
 describe('subagents', () => {
+  it('retains unclassified cache creation and infers a missing duration from the total', async () => {
+    writeSession('ttl', [
+      command(0, 'review:resolve'),
+      assistant(1, 'parent', { output_tokens: 1 }, [
+        toolUse('launch', 'Agent', {}),
+      ]),
+    ]);
+    writeSubagent('ttl', 'child', 'launch', [
+      assistant(2, 'unknown', { cache_creation_input_tokens: 45 }),
+      assistant(3, 'partial', {
+        cache_creation_input_tokens: 30,
+        cache_creation: { ephemeral_5m_input_tokens: 10 },
+      }),
+    ]);
+    const [run] = await collect();
+    expect(run.subagentTokens).toMatchObject({
+      cacheWrite5m: 10,
+      cacheWrite1h: 20,
+      cacheWriteUnknownTtl: 45,
+    });
+    // The pre-existing price estimate still puts unknown writes at the default rate.
+    expect(run.tokens).toMatchObject({ cacheWrite5m: 55, cacheWrite1h: 20 });
+  });
+
   it('adds a subagent, and the subagent it spawned, to the run that started it', async () => {
     writeSession('s1', [
       command(0, 'yellow-review:review:review-pr'),
@@ -362,6 +386,7 @@ describe('subagents', () => {
       output: 57,
       cacheWrite1h: 10,
       cacheWrite5m: 5,
+      cacheWriteUnknownTtl: 0,
       cacheRead: 80,
     });
     expect(run.models).toEqual({
