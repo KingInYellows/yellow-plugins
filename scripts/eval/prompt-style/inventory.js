@@ -6,6 +6,7 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
+const { maskCode } = require('../../lib/doc-claims');
 const { scanFences } = require('../../lib/markdown-fences');
 
 const RULES = [
@@ -18,32 +19,50 @@ const RULES = [
   ],
 ];
 
+// Keep offsets intact while reusing the validators' fence and code-span rules.
+function visibleProse(lines) {
+  const body = [...lines];
+  for (const fence of scanFences(body)) {
+    const end =
+      fence.endReason === 'closer' ? fence.endIndex + 1 : fence.endIndex;
+    for (let i = fence.openIndex; i < end; i++)
+      body[i] = ' '.repeat(body[i].length);
+  }
+  return maskCode(body);
+}
+
+function withoutComments(lines) {
+  const body = [...lines];
+  let visible = visibleProse(body);
+  let comment = false;
+  for (let i = 0; i < body.length; i++) {
+    let from = 0;
+    while (from < body[i].length) {
+      const start = comment ? from : visible[i].indexOf('<!--', from);
+      if (start === -1) break;
+      const close = body[i].indexOf('-->', comment ? start : start + 4);
+      const end = close === -1 ? body[i].length : close + 3;
+      body[i] =
+        body[i].slice(0, start) + ' '.repeat(end - start) + body[i].slice(end);
+      comment = close === -1;
+      if (comment) break;
+      // Markup inside this comment (e.g. an unmatched fence) cannot
+      // affect the visibility of subsequent prose or HTML comments.
+      visible = visibleProse(body);
+      from = end;
+    }
+  }
+  return visibleProse(body);
+}
+
 function inspect(text) {
   const lines = text.split(/\r?\n/);
   const start = lines[0] === '---' ? lines.indexOf('---', 1) + 1 : 0;
-  const body = lines.slice(start);
-  const fences = new Map(scanFences(body).map((f) => [f.openIndex, f]));
+  const visible = withoutComments(lines.slice(start));
   const findings = [];
-  let comment = false;
-  for (let i = 0; i < body.length; i++) {
-    const fence = fences.get(i);
-    if (fence) {
-      i = fence.endIndex - (fence.endReason === 'closer' ? 0 : 1);
-      continue;
-    }
-    let prose = body[i].replace(/<!--.*?-->/g, '');
-    if (comment) {
-      const end = prose.indexOf('-->');
-      if (end === -1) continue;
-      prose = prose.slice(end + 3);
-      comment = false;
-    }
-    if (prose.includes('<!--')) {
-      prose = prose.slice(0, prose.indexOf('<!--'));
-      comment = true;
-    }
-    if (/^\s*>/.test(prose)) continue;
-    prose = prose.replace(/(`+)[^`]*?\1|"[^"]*"|“[^”]*”/g, '');
+  for (let i = 0; i < visible.length; i++) {
+    if (/^\s*>/.test(visible[i])) continue;
+    const prose = visible[i].replace(/"[^"]*"|“[^”]*”/g, '');
     for (const [rule, pattern] of RULES) {
       if (pattern.test(prose)) findings.push({ line: i + start + 1, rule });
     }
