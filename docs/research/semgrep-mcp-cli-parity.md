@@ -26,15 +26,16 @@ metadata at startup, including for local stdio sessions. Tool discovery needs
 network access but does not require an AppSec token.
 
 ```sh
-python3 scripts/eval/mcp-footprint/probe.py stdio --name semgrep -- \
+env -u SEMGREP_SCAN_SUPPLY_CHAIN_DISABLED \
+  python3 scripts/eval/mcp-footprint/probe.py stdio --name semgrep -- \
   bash plugins/yellow-semgrep/scripts/start-semgrep.sh
 SEMGREP_SCAN_SUPPLY_CHAIN_DISABLED=true \
   python3 scripts/eval/mcp-footprint/probe.py stdio --name semgrep -- \
   bash plugins/yellow-semgrep/scripts/start-semgrep.sh
 ```
 
-The second command sets the vendor switch for one process. Omitting the
-variable on the next start restores the full list. A restricted host should
+The second command sets the vendor switch for one process. Unsetting it on the
+next start restores the full list. A restricted host should
 confirm its installed CLI returns six tools and `/semgrep:setup` still finds
 its two required tools, `semgrep_scan` and `semgrep_findings`.
 
