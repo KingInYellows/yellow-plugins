@@ -98,10 +98,9 @@ readiness, so report which profile was sampled.
 
 ## CLI overlap and follow-ups
 
-- Graphite exposes `run_gt_cmd` and `learn_gt`; its plugin already requires
-  and uses the same CLI. Verify help/discovery and host parity before making
-  MCP optional. Existing Graphite stacks still need their provider.
-  [CLAUDE-386](https://linear.app/kinginyellow/issue/CLAUDE-386)
+- Retain the two Graphite MCP tools for the supported Claude Code and Codex
+  installations. Both provide a working stack inspection and guide to clients
+  with shell access disabled. See the [December parity check](#graphite-parity-check-2026-12-06).
 - Semgrep’s supply-chain tool accounts for 40,675 of 54,079 descriptor
   bytes. The plugin already invokes `semgrep scan` and separately consumes
   platform findings. Evaluate a narrower tool list and CLI coverage for the
@@ -110,3 +109,29 @@ readiness, so report which profile was sampled.
   workflows discover and invoke MCP meta-tools. A switch would introduce a
   new required interface. The endpoint’s authenticated schema size is still
   unknown. [Composio agent plugins](https://docs.composio.dev/docs/agent-plugins)
+
+### Graphite parity check, 2026-12-06
+
+**Decision.** Keep the existing shared `.mcp.json` registration. Shell-based
+skills can use the CLI directly. A client without a shell uses `run_gt_cmd`
+for stack inspection and `learn_gt` for discovery. Removing either tool would
+remove a capability exercised below. Both hosts currently load this same
+declaration. [CLAUDE-386](https://linear.app/kinginyellow/issue/CLAUDE-386)
+
+**Fixture.** On Linux/WSL, initialize a disposable Git repository on `main`
+with one commit and run `gt init --trunk main --no-interactive`. Create
+`lower` and then `upper`, add a commit to each and run `gt track --parent`
+with its immediate parent. The repository had no remote. Use it as the
+absolute `cwd` for direct CLI calls and for `run_gt_cmd`.
+
+| Check | Result |
+| --- | --- |
+| Direct CLI and stdio MCP, Graphite 1.7.20 | After trimming trailing whitespace, `branch info`, `log short --no-interactive` and `guide workflow --no-interactive` returned identical text through both routes. The log listed upper, lower and main in order. |
+| Claude Code 2.1.335 | A fresh profile loaded the checkout's yellow-core and gt-workflow plugins. With built-in tools disabled, a loopback model fixture requested the registered Graphite tools. Claude returned the same three-branch log and the solo-developer guide from the real server. |
+| Codex CLI 0.172.0 | Installed gt-workflow from the local marketplace in a fresh profile. The app-server reported both tools under `gt-workflow@yellow-plugins`. Invoking each through `mcpServer/tool/call` returned the same log and guide in a read-only thread. |
+| Discovery and footprint | The two compact descriptors occupied 3,958 bytes on gt 1.7.20 (the table above records 3,980 on 1.8.6). The standalone `learn_gt` guide was 35,304 UTF-8 bytes. The shell's `gt guide workflow` quick-start was 8,280 bytes after trimming. |
+| Setup and doctor | The gt-setup prerequisite report and setup-all dashboard use the existing gt 1.6.7 minimum for MCP availability. Keep that check and the CLI fallback below that version. |
+
+This experiment exercised local reads and discovery. The fixture did not
+exercise remote submission or merge. Existing stacks continue to use their
+selected Graphite provider for those operations.
