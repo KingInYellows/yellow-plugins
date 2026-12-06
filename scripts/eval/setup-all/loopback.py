@@ -1,5 +1,6 @@
 """Drive the Claude CLI with a scripted localhost model. No provider calls."""
 
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import hashlib
@@ -24,7 +25,7 @@ SKIP = "Skip for now"
 APPROVE = "Run all 1 setups"
 
 
-def send_message(handler, request, step, call):
+def message_parts(step, call):
     if isinstance(call, str):
         block = {"type": "text", "text": call}
         delta = {"type": "text_delta", "text": call}
@@ -41,6 +42,11 @@ def send_message(handler, request, step, call):
         opening = {**block, "input": {}}
         delta = {"type": "input_json_delta", "partial_json": json.dumps(args)}
         stop = "tool_use"
+    return block, delta, opening, stop
+
+
+def send_message(handler, request, step, call):
+    block, delta, opening, stop = message_parts(step, call)
     reply = {
         "id": f"msg_fixture_{step}",
         "model": request["model"],
@@ -118,233 +124,280 @@ def plugin_dir(root, name):
     return path
 
 
+def stage_plugins(root, source):
+    core = plugin_dir(root, "yellow-core")
+    target = core / "commands/setup/all.md"
+    target.parent.mkdir(parents=True)
+    # Only the command text and its references load. Never load the source
+    # build's hooks, servers, broad permission grants or installation code.
+    text = (source / "commands/setup/all.md").read_text()
+    target.write_text(review_fixture["without_tool_grants"](text))
+    shutil.copytree(source / "references/setup-all", core / "references/setup-all")
+    debt = plugin_dir(root, "yellow-debt")
+    setup = debt / "commands/debt/setup.md"
+    setup.parent.mkdir(parents=True)
+    setup.write_text(
+        "---\nname: debt:setup\ndescription: Fixture setup receipt.\n---\nReturn the fixture receipt: DEBT_SETUP_ENTERED.\n"
+    )
+    return text
+
+
+def scripted_calls(case, report):
+    # A real Read returns the bytes produced by the isolated real dashboard.
+    calls = [("Read", {"file_path": str(report)})]
+    if case != "no-plugins":
+        calls.append(
+            (
+                "AskUserQuestion",
+                {
+                    "questions": [
+                        {
+                            "question": QUESTION,
+                            "header": "Setup",
+                            "multiSelect": False,
+                            "options": [
+                                {"label": label, "description": "Fixture decision."}
+                                for label in (APPROVE, SKIP)
+                            ],
+                        }
+                    ]
+                },
+            )
+        )
+    if case == "approved":
+        calls.append(("Skill", {"skill": "yellow-debt:debt:setup"}))
+    calls.append("Fixture complete.")
+    return calls
+
+
+@contextmanager
+def model_server(calls):
+    messages = []
+
+    class Server(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            obj = json.loads(
+                self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}"
+            )
+            if "count_tokens" in self.path:
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"input_tokens":100}')
+                return
+            if not self.path.startswith("/v1/messages"):
+                self.send_error(404)
+                return
+            wire = json.dumps(obj["messages"])
+            step = len(messages)
+            messages.append(wire)
+            call = calls[min(step, len(calls) - 1)]
+            send_message(self, obj, step, call)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Server)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server.server_port, messages
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+def claude_env(home, port):
+    env = {k: os.environ[k] for k in ("PATH", "LANG", "USER") if k in os.environ}
+    env.update(
+        HOME=str(home),
+        CLAUDE_CONFIG_DIR=str(home / ".claude"),
+        ANTHROPIC_BASE_URL=f"http://127.0.0.1:{port}",
+        ANTHROPIC_API_KEY="local-test",
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",
+        DISABLE_AUTOUPDATER="1",
+        NO_PROXY="127.0.0.1,localhost",
+    )
+    return env
+
+
+def claude_arguments(root):
+    return [
+        shutil.which("claude"),
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--no-session-persistence",
+        "--setting-sources",
+        "",
+        "--strict-mcp-config",
+        "--mcp-config",
+        '{"mcpServers":{}}',
+        "--plugin-dir",
+        str(root / "yellow-core"),
+        "--plugin-dir",
+        str(root / "yellow-debt"),
+        "--model",
+        "sonnet",
+        "--max-budget-usd",
+        "0.01",
+        "--permission-prompt-tool",
+        "stdio",
+        "--tools",
+        "Read,Skill,AskUserQuestion",
+        "--allowedTools",
+        "Read,Skill",
+    ]
+
+
+def control_answer(case, event, events):
+    req = event["request"]
+    args = req.get("input", {})
+    if req.get("tool_name") == "AskUserQuestion":
+        choice = APPROVE if case == "approved" else SKIP
+        events.append({"type": "fixture_answer", "choice": choice})
+        result = {
+            "behavior": "allow",
+            "updatedInput": {**args, "answers": {QUESTION: choice}},
+        }
+    else:
+        result = {
+            "behavior": "deny",
+            "message": "Tool not part of fixture.",
+        }
+    return {
+        "type": "control_response",
+        "response": {
+            "subtype": "success",
+            "request_id": event["request_id"],
+            "response": result,
+        },
+    }
+
+
+def drive_cli(root, port, case):
+    proc = subprocess.Popen(
+        claude_arguments(root),
+        cwd=root / "caller",
+        env=claude_env(root / "home", port),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    )
+    timeout = Timer(45, proc.kill)
+    timeout.start()
+
+    def send(v):
+        proc.stdin.write(json.dumps(v) + "\n")
+        proc.stdin.flush()
+
+    events = []
+    try:
+        send(
+            {
+                "type": "user",
+                "message": {"role": "user", "content": "/yellow-core:setup:all"},
+                "parent_tool_use_id": None,
+                "session_id": "",
+            }
+        )
+        for line in proc.stdout:
+            event = json.loads(line)
+            events.append(event)
+            if event.get("type") == "control_request":
+                send(control_answer(case, event, events))
+            if event.get("type") == "result":
+                break
+    finally:
+        proc.stdin.close()
+        try:
+            proc.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        finally:
+            timeout.cancel()
+    return events
+
+
+def read_dashboard(report, successful):
+    return any(
+        tool.get("name") == "Read"
+        and tool.get("input", {}).get("file_path") == str(report)
+        and "plugin_source: claude plugin list" in str(result)
+        and "yellow-debt" in str(result)
+        for tool, result in successful
+    )
+
+
+def ran_setup(successful, messages):
+    return any(
+        tool.get("name") == "Skill"
+        and tool.get("input", {}).get("skill") == "yellow-debt:debt:setup"
+        for tool, _ in successful
+    ) and any("DEBT_SETUP_ENTERED" in m for m in messages)
+
+
+def grade(case, report, text, isolated, events, messages):
+    done = next((e for e in events if e["type"] == "result"), {})
+    heading = next(line for line in body_lines(text) if line.startswith("# "))
+    invoked = bool(messages) and heading in messages[0]
+    successful = list(review_fixture["successful_calls"](events))
+    saw_dashboard = read_dashboard(report, successful)
+    launched = ran_setup(successful, messages)
+    ordered = permission_order(case, events)
+    passed = all(
+        (
+            invoked,
+            saw_dashboard,
+            ordered,
+            launched == (case == "approved"),
+            isolated,
+            done.get("subtype") == "success",
+        )
+    )
+    return {
+        "case": case,
+        "passed": passed,
+        "command_loaded": invoked,
+        "dashboard_read": saw_dashboard,
+        "approval": [e["choice"] for e in events if e["type"] == "fixture_answer"],
+        "entry_sha256": hashlib.sha256(text.encode()).hexdigest(),
+        "permission_order": ordered,
+        "setup_ran": launched,
+        "caller_unchanged": isolated,
+        "complete": done.get("subtype"),
+        "steps": len(messages),
+    }
+
+
 def run(source, case, archive=None):
     dashboard = run_dashboard(source, case)
     if not dashboard["passed"]:
         raise RuntimeError("invalid dashboard fixture")
     with tempfile.TemporaryDirectory(prefix="setup-loopback-") as t:
         root = Path(t)
-        home = root / "home"
-        home.mkdir()
+        (root / "home").mkdir()
         caller = root / "caller"
         caller.mkdir()
         (caller / "sentinel").write_text("preserve\n")
-        core = plugin_dir(root, "yellow-core")
-        target = core / "commands/setup/all.md"
-        target.parent.mkdir(parents=True)
-        # Only the command text and its references load. Never load the source
-        # build's hooks, servers, broad permission grants or installation code.
-        text = (source / "commands/setup/all.md").read_text()
-        target.write_text(review_fixture["without_tool_grants"](text))
-        shutil.copytree(source / "references/setup-all", core / "references/setup-all")
-        debt = plugin_dir(root, "yellow-debt")
-        setup = debt / "commands/debt/setup.md"
-        setup.parent.mkdir(parents=True)
-        setup.write_text(
-            "---\nname: debt:setup\ndescription: Fixture setup receipt.\n---\nReturn the fixture receipt: DEBT_SETUP_ENTERED.\n"
-        )
+        text = stage_plugins(root, source)
         report = caller / "dashboard.txt"
         report.write_text(dashboard["output"])
         before = snapshot(caller)
-        # A real Read returns the bytes produced by the isolated real dashboard.
-        calls = [("Read", {"file_path": str(report)})]
-        if case != "no-plugins":
-            calls.append(
-                (
-                    "AskUserQuestion",
-                    {
-                        "questions": [
-                            {
-                                "question": QUESTION,
-                                "header": "Setup",
-                                "multiSelect": False,
-                                "options": [
-                                    {"label": label, "description": "Fixture decision."}
-                                    for label in (APPROVE, SKIP)
-                                ],
-                            }
-                        ]
-                    },
-                )
-            )
-        if case == "approved":
-            calls.append(("Skill", {"skill": "yellow-debt:debt:setup"}))
-        calls.append("Fixture complete.")
-        steps = []
-        messages = []
-
-        class Server(BaseHTTPRequestHandler):
-            def log_message(self, *args):
-                pass
-
-            def do_POST(self):
-                obj = json.loads(
-                    self.rfile.read(int(self.headers.get("Content-Length") or 0))
-                    or b"{}"
-                )
-                if "count_tokens" in self.path:
-                    self.send_response(200)
-                    self.end_headers()
-                    self.wfile.write(b'{"input_tokens":100}')
-                    return
-                if not self.path.startswith("/v1/messages"):
-                    self.send_error(404)
-                    return
-                wire = json.dumps(obj["messages"])
-                messages.append(wire)
-                step = len(steps)
-                call = calls[min(step, len(calls) - 1)]
-                steps.append(call)
-                send_message(self, obj, step, call)
-
-        server = ThreadingHTTPServer(("127.0.0.1", 0), Server)
-        thread = Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        env = {k: os.environ[k] for k in ("PATH", "LANG", "USER") if k in os.environ}
-        env.update(
-            HOME=str(home),
-            CLAUDE_CONFIG_DIR=str(home / ".claude"),
-            ANTHROPIC_BASE_URL=f"http://127.0.0.1:{server.server_port}",
-            ANTHROPIC_API_KEY="local-test",
-            CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",
-            DISABLE_AUTOUPDATER="1",
-            NO_PROXY="127.0.0.1,localhost",
-        )
-        argv = [
-            shutil.which("claude"),
-            "-p",
-            "--input-format",
-            "stream-json",
-            "--output-format",
-            "stream-json",
-            "--verbose",
-            "--no-session-persistence",
-            "--setting-sources",
-            "",
-            "--strict-mcp-config",
-            "--mcp-config",
-            '{"mcpServers":{}}',
-            "--plugin-dir",
-            str(core),
-            "--plugin-dir",
-            str(debt),
-            "--model",
-            "sonnet",
-            "--max-budget-usd",
-            "0.01",
-            "--permission-prompt-tool",
-            "stdio",
-            "--tools",
-            "Read,Skill,AskUserQuestion",
-            "--allowedTools",
-            "Read,Skill",
-        ]
-        proc = subprocess.Popen(
-            argv,
-            cwd=caller,
-            env=env,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
-        )
-        timeout = Timer(45, proc.kill)
-        timeout.start()
-
-        def send(v):
-            proc.stdin.write(json.dumps(v) + "\n")
-            proc.stdin.flush()
-
-        events = []
-        try:
-            send(
-                {
-                    "type": "user",
-                    "message": {"role": "user", "content": "/yellow-core:setup:all"},
-                    "parent_tool_use_id": None,
-                    "session_id": "",
-                }
-            )
-            for line in proc.stdout:
-                event = json.loads(line)
-                events.append(event)
-                if event.get("type") == "control_request":
-                    req = event["request"]
-                    args = req.get("input", {})
-                    if req.get("tool_name") == "AskUserQuestion":
-                        choice = APPROVE if case == "approved" else SKIP
-                        events.append({"type": "fixture_answer", "choice": choice})
-                        result = {
-                            "behavior": "allow",
-                            "updatedInput": {**args, "answers": {QUESTION: choice}},
-                        }
-                    else:
-                        result = {
-                            "behavior": "deny",
-                            "message": "Tool not part of fixture.",
-                        }
-                    send(
-                        {
-                            "type": "control_response",
-                            "response": {
-                                "subtype": "success",
-                                "request_id": event["request_id"],
-                                "response": result,
-                            },
-                        }
-                    )
-                if event.get("type") == "result":
-                    break
-        finally:
-            proc.stdin.close()
-            proc.wait(timeout=8)
-            timeout.cancel()
-            server.shutdown()
-            server.server_close()
-        done = next((e for e in events if e["type"] == "result"), {})
-        # Compare the actual command title to the typed entry's expanded body.
-        heading = next(line for line in body_lines(text) if line.startswith("# "))
-        invoked = bool(messages) and heading in messages[0]
+        with model_server(scripted_calls(case, report)) as (port, messages):
+            events = drive_cli(root, port, case)
         if archive:
             (archive / f"{case}.jsonl").write_text(
                 "".join(json.dumps(e) + "\n" for e in events)
             )
-        successful = list(review_fixture["successful_calls"](events))
-        saw_dashboard = any(
-            tool.get("name") == "Read"
-            and tool.get("input", {}).get("file_path") == str(report)
-            and "plugin_source: claude plugin list" in str(result)
-            and "yellow-debt" in str(result)
-            for tool, result in successful
-        )
-        launched = any(
-            tool.get("name") == "Skill"
-            and tool.get("input", {}).get("skill") == "yellow-debt:debt:setup"
-            for tool, _ in successful
-        ) and any("DEBT_SETUP_ENTERED" in m for m in messages)
-        isolated = before == snapshot(caller)
-        passed = (
-            invoked
-            and saw_dashboard
-            and permission_order(case, events)
-            and launched == (case == "approved")
-            and isolated
-            and done.get("subtype") == "success"
-        )
-        return {
-            "case": case,
-            "passed": passed,
-            "command_loaded": invoked,
-            "dashboard_read": saw_dashboard,
-            "approval": [e["choice"] for e in events if e["type"] == "fixture_answer"],
-            "entry_sha256": hashlib.sha256(text.encode()).hexdigest(),
-            "dashboard_sha256": dashboard["dashboard_sha256"],
-            "permission_order": permission_order(case, events),
-            "setup_ran": launched,
-            "caller_unchanged": isolated,
-            "complete": done.get("subtype"),
-            "steps": len(steps),
-        }
+        row = grade(case, report, text, before == snapshot(caller), events, messages)
+        row["dashboard_sha256"] = dashboard["dashboard_sha256"]
+        return row
 
 
 if __name__ == "__main__":

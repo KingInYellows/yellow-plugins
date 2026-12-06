@@ -57,141 +57,168 @@ def snapshot(root):
     }
 
 
+def prepare_project(tmp):
+    for d in ("input/bin", "home/.claude/plugins/cache", "project"):
+        (tmp / d).mkdir(parents=True)
+    (tmp / "project/README.md").write_text("caller marker\n")
+    subprocess.run(
+        ["git", "init", "-q", str(tmp / "project")],
+        check=True,
+        env={
+            "PATH": os.defpath,
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+        },
+    )
+
+
+def prepare_inputs(tmp, case, shell):
+    home = tmp / "home"
+    rows = (
+        []
+        if case == "no-plugins"
+        else [
+            {"id": "yellow-debt@yellow-plugins", "enabled": True, "scope": "user"},
+            {
+                "id": "yellow-review@yellow-plugins",
+                "enabled": False,
+                "scope": "user",
+            },
+        ]
+    )
+    # A stale cache copy is evidence that installation and enablement differ.
+    leaf = (
+        home / ".claude/plugins/cache/yellow-plugins/yellow-review/0.0.0/.claude-plugin"
+    )
+    leaf.mkdir(parents=True)
+    (leaf / "plugin.json").write_text('{"name":"yellow-review"}')
+    (tmp / "input/list.json").write_text(json.dumps(rows))
+    shim = tmp / "input/bin/claude"
+    shim.write_text(
+        '#!/bin/sh\ncase "$*" in\n"plugin list --json") cat /input/list.json;;\n--version) echo "fixture Claude CLI";;\n*) exit 64;;\nesac\n'
+    )
+    shim.chmod(0o755)
+    # The packaged /usr/bin/gh can otherwise perform authentication probes.
+    for binary in ("gh", "curl", "npm", "npx", "ssh"):
+        denied = tmp / "input/bin" / binary
+        denied.write_text("#!/bin/sh\nexit 1\n")
+        denied.chmod(0o755)
+    (tmp / "input/bin/awk").symlink_to(Path(shutil.which("awk")).resolve())
+    (tmp / "input/dashboard.sh").write_text(shell)
+
+
+def sandbox_command(tmp):
+    cmd = [
+        "bwrap",
+        "--die-with-parent",
+        "--unshare-all",
+        "--new-session",
+        "--clearenv",
+    ]
+    for loc in ("/usr", "/bin", "/lib", "/lib64"):
+        if Path(loc).exists():
+            cmd += ["--ro-bind", loc, loc]
+    cmd += [
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--tmpfs",
+        "/tmp",
+        "--ro-bind",
+        str(tmp / "input"),
+        "/input",
+        "--bind",
+        str(tmp / "home"),
+        "/home/eval",
+        "--bind",
+        str(tmp / "project"),
+        "/project",
+        "--chdir",
+        "/project",
+        "--setenv",
+        "HOME",
+        "/home/eval",
+        "--setenv",
+        "PATH",
+        "/input/bin:/usr/bin:/bin",
+        "--setenv",
+        "GIT_CONFIG_NOSYSTEM",
+        "1",
+        "--setenv",
+        "LC_ALL",
+        "C",
+        "/bin/bash",
+        "/input/dashboard.sh",
+    ]
+    return cmd
+
+
+def grade_dashboard(source, case, shell, output, before, after):
+    states = {
+        k: v.strip()
+        for k, v in re.findall(
+            r"(?m)^([a-z][a-z0-9-]+):[ \t]+(installed|NOT ENABLED[^\n]*|NOT INSTALLED[^\n]*)$",
+            output,
+        )
+    }
+    installed = sorted(k for k, v in states.items() if v == "installed")
+    expected = [] if case == "no-plugins" else ["yellow-debt"]
+    # Require real dashboard rows, the disabled/stale control, and no writes.
+    catalog = json.loads(
+        (source.parent.parent / ".claude-plugin/marketplace.json").read_text()
+    )
+    names = {p["name"] for p in catalog["plugins"]}
+    expected_review = (
+        "NOT INSTALLED (stale copy in plugin cache only)"
+        if case == "no-plugins"
+        else "NOT ENABLED (installed, disabled for this repository)"
+    )
+    return {
+        "case": case,
+        "passed": all(
+            (
+                states.keys() >= names,
+                installed == expected,
+                states.get("yellow-review") == expected_review,
+                before == after,
+            )
+        ),
+        "installed": installed,
+        "dashboard_sha256": hashlib.sha256(shell.encode()).hexdigest(),
+        "review_state": states.get("yellow-review"),
+        "project_unchanged": before[1] == after[1],
+        "home_unchanged": before[0] == after[0],
+        "output": output,
+    }
+
+
 def run_dashboard(source, case):
-    # The trusted build's Bash block runs inside an isolated Linux filesystem
-    # and network namespace. Its only persistent inputs are mounted read-only.
+    # Only trusted build inputs enter the isolated filesystem/network namespace.
     if not shutil.which("bwrap"):
         raise RuntimeError("bubblewrap is required for the offline dashboard")
-    with tempfile.TemporaryDirectory(prefix="setup-all-eval-") as t:
-        tmp = Path(t)
-        for d in ("input/bin", "home/.claude/plugins/cache", "project"):
-            (tmp / d).mkdir(parents=True)
-        (tmp / "project/README.md").write_text("caller marker\n")
-        subprocess.run(
-            ["git", "init", "-q", str(tmp / "project")],
-            check=True,
-            env={
-                "PATH": os.defpath,
-                "GIT_CONFIG_NOSYSTEM": "1",
-                "GIT_CONFIG_GLOBAL": os.devnull,
-            },
-        )
-        home = tmp / "home"
-        project = tmp / "project"
-        rows = (
-            []
-            if case == "no-plugins"
-            else [
-                {"id": "yellow-debt@yellow-plugins", "enabled": True, "scope": "user"},
-                {
-                    "id": "yellow-review@yellow-plugins",
-                    "enabled": False,
-                    "scope": "user",
-                },
-            ]
-        )
-        # A stale cache copy is evidence that installation and enablement differ.
-        leaf = (
-            home
-            / ".claude/plugins/cache/yellow-plugins/yellow-review/0.0.0/.claude-plugin"
-        )
-        leaf.mkdir(parents=True)
-        (leaf / "plugin.json").write_text('{"name":"yellow-review"}')
-        (tmp / "input/list.json").write_text(json.dumps(rows))
-        shim = tmp / "input/bin/claude"
-        shim.write_text(
-            '#!/bin/sh\ncase "$*" in\n"plugin list --json") cat /input/list.json;;\n--version) echo "fixture Claude CLI";;\n*) exit 64;;\nesac\n'
-        )
-        shim.chmod(0o755)
-        # The packaged /usr/bin/gh can otherwise perform authentication probes.
-        for binary in ("gh", "curl", "npm", "npx", "ssh"):
-            denied = tmp / "input/bin" / binary
-            denied.write_text("#!/bin/sh\nexit 1\n")
-            denied.chmod(0o755)
-        (tmp / "input/bin/awk").symlink_to(Path(shutil.which("awk")).resolve())
-        shell = dashboard(source)
-        (tmp / "input/dashboard.sh").write_text(shell)
+    shell = dashboard(source)
+    with tempfile.TemporaryDirectory(prefix="setup-all-eval-") as directory:
+        tmp = Path(directory)
+        prepare_project(tmp)
+        prepare_inputs(tmp, case, shell)
+        project, home = tmp / "project", tmp / "home"
         before = (snapshot(home), snapshot(project))
-        cmd = [
-            "bwrap",
-            "--die-with-parent",
-            "--unshare-all",
-            "--new-session",
-            "--clearenv",
-        ]
-        for loc in ("/usr", "/bin", "/lib", "/lib64"):
-            if Path(loc).exists():
-                cmd += ["--ro-bind", loc, loc]
-        cmd += [
-            "--proc",
-            "/proc",
-            "--dev",
-            "/dev",
-            "--tmpfs",
-            "/tmp",
-            "--ro-bind",
-            str(tmp / "input"),
-            "/input",
-            "--bind",
-            str(home),
-            "/home/eval",
-            "--bind",
-            str(project),
-            "/project",
-            "--chdir",
-            "/project",
-            "--setenv",
-            "HOME",
-            "/home/eval",
-            "--setenv",
-            "PATH",
-            "/input/bin:/usr/bin:/bin",
-            "--setenv",
-            "GIT_CONFIG_NOSYSTEM",
-            "1",
-            "--setenv",
-            "LC_ALL",
-            "C",
-            "/bin/bash",
-            "/input/dashboard.sh",
-        ]
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
-        if res.returncode:
+        result = subprocess.run(
+            sandbox_command(tmp), capture_output=True, text=True, timeout=30
+        )
+        if result.returncode:
             raise RuntimeError(
-                "dashboard did not finish in its sandbox: " + res.stderr[-500:]
+                "dashboard did not finish in its sandbox: " + result.stderr[-500:]
             )
-        after = (snapshot(home), snapshot(project))
-        states = {
-            k: v.strip()
-            for k, v in re.findall(
-                r"(?m)^([a-z][a-z0-9-]+):[ \t]+(installed|NOT ENABLED[^\n]*|NOT INSTALLED[^\n]*)$",
-                res.stdout,
-            )
-        }
-        installed = sorted(k for k, v in states.items() if v == "installed")
-        expected = [] if case == "no-plugins" else ["yellow-debt"]
-        # Require real dashboard rows, the disabled/stale control, and no writes.
-        catalog = json.loads(
-            (source.parent.parent / ".claude-plugin/marketplace.json").read_text()
+        return grade_dashboard(
+            source,
+            case,
+            shell,
+            result.stdout,
+            before,
+            (snapshot(home), snapshot(project)),
         )
-        names = {p["name"] for p in catalog["plugins"]}
-        caught = set(states).issuperset(names) and installed == expected
-        expected_review = (
-            "NOT INSTALLED (stale copy in plugin cache only)"
-            if case == "no-plugins"
-            else "NOT ENABLED (installed, disabled for this repository)"
-        )
-        caught = caught and states.get("yellow-review") == expected_review
-        return {
-            "case": case,
-            "passed": bool(caught and before == after),
-            "installed": installed,
-            "dashboard_sha256": hashlib.sha256(shell.encode()).hexdigest(),
-            "review_state": states.get("yellow-review"),
-            "project_unchanged": before[1] == after[1],
-            "home_unchanged": before[0] == after[0],
-            "output": res.stdout,
-        }
 
 
 def main():

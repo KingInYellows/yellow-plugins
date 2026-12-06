@@ -69,13 +69,13 @@ The council change already landed in
 [PR #1994](https://github.com/KingInYellows/yellow-plugins/pull/1994). Register
 a separate baseline and acceptance bar for each remaining slice:
 
-| Slice                                    | Acceptance to register                                                                                                                                                  |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/review:pr`                             | On a stable review pipeline, preserve report-only and apply boundaries using the existing review-intent fixture; grade findings and controls against the review corpus. |
-| `/flow:work`                             | Preserve missing-input stops, provider selection, explicit submit decisions and recovery of already committed or submitted work.                                        |
-| `/linear:delegate`                       | Preserve unavailable-provider stops and selected-provider handoff with inert service adapters; no real external assignment during calibration.                          |
-| PR resolution                            | Retain the resolve corpus's dispositions, verification, destructive-action confirmations and refusal paths.                                                             |
-| Gemini, OpenCode and Codex review agents | Measure each agent's own findings, redaction, compact return contract, stop conditions and input tokens on fixed cases.                                                 |
+| Slice                      | Acceptance to register                                                                                                                                                          |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/review:pr`               | On a stable review pipeline, preserve report-only and apply boundaries using the existing review-intent fixture; grade findings and controls against the review corpus.         |
+| `/flow:work`               | Preserve missing-input stops, provider selection, explicit submit decisions and recovery of already committed or submitted work.                                                |
+| `/linear:delegate`         | Preserve unavailable-provider stops and selected-provider handoff with inert service adapters; no real external assignment during calibration.                                  |
+| PR resolution              | Retain the resolve corpus's dispositions, verification, destructive-action confirmations and refusal paths.                                                                     |
+| Each external review agent | Use the review agent list in [the council roster](../../../scripts/council-roster.json) to measure findings, redaction, compact returns, stops and input tokens on fixed cases. |
 
 Keep the must-hold rules in the first 5,000 tokens of each entry and load its
 references when entering the governed step. Record separately any states the
