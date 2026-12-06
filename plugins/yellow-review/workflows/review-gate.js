@@ -220,6 +220,12 @@ function validateArgs(raw) {
       fail(`${key} must be a commit SHA (7-64 hex characters)`);
     }
   }
+  if (
+    a.candidate_protected_panel !== undefined &&
+    typeof a.candidate_protected_panel !== 'boolean'
+  ) {
+    fail('candidate_protected_panel must be a boolean when given');
+  }
   if (!TIERS.includes(a.tier)) fail('tier must be low, medium or high');
   if (
     typeof a.diff_path !== 'string' ||
@@ -875,7 +881,11 @@ for (const name of input.include) {
     log(`Hunt: skipped ${name} (in exclude)`);
     continue;
   }
-  if (input.tier === 'low' && !LOW_TIER_HUNTERS.includes(bare)) {
+  if (
+    input.tier === 'low' &&
+    !input.candidate_protected_panel &&
+    !LOW_TIER_HUNTERS.includes(bare)
+  ) {
     coverage.skipped.push(name);
     log(
       `Hunt: skipped ${name} (low tier runs only ${LOW_TIER_HUNTERS.join(', ')})`

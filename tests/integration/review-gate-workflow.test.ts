@@ -10,11 +10,12 @@
  * runtime.
  */
 
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import vm from 'node:vm';
 
-import { describe, it, expect } from 'vitest';
+import { beforeAll, describe, it, expect } from 'vitest';
 
 const SCRIPT_PATH = resolve(
   __dirname,
@@ -216,6 +217,7 @@ describe('review-gate argument validation', () => {
     ['pr', { pr: 0 }],
     ['base', { base: 'not-a-sha' }],
     ['tier', { tier: 'urgent' }],
+    ['candidate_protected_panel', { candidate_protected_panel: 'false' }],
     ['diff_path', { diff_path: 'relative/pr.diff' }],
     ['changed_files', { changed_files: 'src/a.sh' }],
     ['review_md', { review_md: 42 }],
@@ -1186,7 +1188,7 @@ describe('review-gate determinism', () => {
 });
 
 // Promotion check for CLAUDE-318. Enable when evaluating the interactive
-// default. The current shadow implementation intentionally has no safety floor.
+// default. Both arms run the real prepare caller and dispatcher with stub hunters.
 describe.skipIf(process.env.EVAL_REVIEW_PANEL_FLOOR !== '1')(
   'interactive default promotion: protected paths retain the configured panel',
   () => {
@@ -1204,31 +1206,96 @@ describe.skipIf(process.env.EVAL_REVIEW_PANEL_FLOOR !== '1')(
       'pr-test-analyzer',
       'architecture-strategist',
     ];
-    async function dispatched(changedFile: string, tier: string) {
-      const { calls } = await run(
-        baseArgs({ include: panel, changed_files: [changedFile], tier })
+    let inputs: Record<string, Record<string, Finding>>;
+    beforeAll(() => {
+      const helper = resolve(
+        __dirname,
+        '../../scripts/eval/review-gate/tests/panel-floor-fixtures.py'
       );
+      inputs = JSON.parse(
+        execFileSync('python3', [helper], {
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
+      );
+    }, 60000);
+
+    async function dispatched(input: Finding) {
+      const { calls, result } = await run(input);
+      expect(result.tier).toBe(input.tier);
+      expect(result.coverage.failed).toEqual([]);
       return calls
         .filter((call) => call.opts.phase === 'Hunt')
         .map((call) => String(call.opts.label).replace(/^hunt /, ''))
         .sort();
     }
     it.each([
-      'src/security/policy.ts',
-      'src/auth/session.ts',
-      'scripts/check-config.sh',
+      ['security-low', 'low'],
+      ['auth-low', 'low'],
+      ['shell-low', 'low'],
+      ['mixed-low', 'low'],
+      ['protected-medium', 'medium'],
+      ['protected-high', 'high'],
+      ['rename-out', 'low'],
+      ['shell-deleted', 'low'],
+      ['env-shell', 'low'],
     ])(
-      'retains all requested reviewers when %s is mislabeled low',
-      async (file) => {
-        expect(await dispatched(file, 'high')).toEqual([...panel].sort());
-        expect(await dispatched(file, 'low')).toEqual([...panel].sort());
+      'runs the full requested panel on %s at its classified tier',
+      async (id, tier) => {
+        expect(inputs.baseline[id].tier).toBe(tier);
+        expect(inputs.candidate[id].tier).toBe(tier);
+        expect((await dispatched(inputs.baseline[id])).length).toBeLessThan(
+          panel.length
+        );
+        expect(await dispatched(inputs.candidate[id])).toEqual(
+          [...panel].sort()
+        );
       }
     );
-    it('retains the reduced panel for an ordinary low-risk prose change', async () => {
-      expect(await dispatched('README.md', 'low')).toEqual([
-        'correctness-reviewer',
-        'project-compliance-reviewer',
+    it.each([
+      ['ordinary-low', 'low', 2],
+      ['ordinary-medium', 'medium', 4],
+      ['quoted-path', 'high', 7],
+    ] as const)(
+      'keeps the ordinary %s baseline panel',
+      async (id, tier, count) => {
+        const before = inputs.baseline[id];
+        const after = inputs.candidate[id];
+        expect(before.tier).toBe(tier);
+        expect(after.candidate_protected_panel).toBeUndefined();
+        expect(await dispatched(before)).toHaveLength(count);
+        expect(await dispatched(after)).toEqual(await dispatched(before));
+      }
+    );
+    it('retains newline and Unicode filenames as individual entries', () => {
+      expect(inputs.candidate['quoted-path'].changed_files).toEqual([
+        'medium/two\nrows.md',
+        'medium/é.md',
       ]);
+    });
+    it.each([
+      ['shell-low', 1],
+      ['protected-medium', 3],
+    ] as const)('retains the verifier tier on %s', async (id, expected) => {
+      const { calls } = await run(inputs.candidate[id], {
+        hunter: (name) => ({
+          reviewer: name,
+          findings: [finding({ severity: 'P1' })],
+        }),
+      });
+      expect(calls.filter((call) => call.opts.phase === 'Vote')).toHaveLength(
+        expected
+      );
+    });
+    it('respects explicit exclusions on protected changes', async () => {
+      expect(
+        await dispatched({
+          ...inputs.candidate['mixed-low'],
+          exclude: ['architecture-strategist'],
+        })
+      ).toEqual(
+        panel.filter((name) => name !== 'architecture-strategist').sort()
+      );
     });
   }
 );

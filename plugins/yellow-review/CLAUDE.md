@@ -157,7 +157,10 @@ detached checkout of the head commit under the git common dir (removed on every
 exit path), Coverage gets a comparison line, and its findings are never applied
 or written to the ledger. `tests/integration/review-gate-workflow.test.ts` runs
 the body in `node:vm` with stub agents; ESLint ignores `plugins/*/workflows/`
-because no parser accepts top-level `return` beside `export`.
+because no parser accepts top-level `return` beside `export`. The recall eval
+can supply `candidate_protected_panel: true` with its full requested roster
+after inspecting both sides of a protected change. This preserves the hunter
+roster at low tier and keeps the tier's verifier count and explicit exclusions.
 
 ### Scripts (28)
 

@@ -249,7 +249,9 @@ reviews' findings. The workflow's findings are not applied or recorded. Each run
 spends usage on its own agents: one per hunter (two on a low-tier change, more
 on medium and high) plus one verifier per finding, three for a P0/P1 above low.
 A `claude -p` run needs a `Workflow(yellow-review:review-gate)` allow rule to
-launch it.
+launch it. The offline evaluation can prepare a candidate that runs the full
+hunter panel on security, auth and shell changes. Its flag and paired checks
+are in the [review-gate eval guide](../../scripts/eval/review-gate/README.md).
 
 ## Scripts
 

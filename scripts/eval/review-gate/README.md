@@ -288,22 +288,32 @@ source.
 
 ## Interactive default promotion (CLAUDE-318)
 
-Exercise the workflow with the same twelve requested reviewers at both high
-and deliberately misclassified low risk:
+Run paired Git fixtures through the real eval preparation and workflow dispatcher
+with stub hunters:
 
 ```sh
 EVAL_REVIEW_PANEL_FLOOR=1 pnpm exec vitest run tests/integration/review-gate-workflow.test.ts -t 'interactive default promotion'
 ```
 
-On `ac1c055be`, the ordinary low-risk README control passes. All three
-protected-path fixtures (security policy, session authentication and a shell
-script) dispatch only two of the twelve requested reviewers under low risk.
-The high-risk controls dispatch all twelve. This promotion check is opt-in
-while the workflow is used in shadow. The ordinary workflow suite still checks
-the currently shipped behavior.
+The current caller and dispatcher sent two hunters to each deliberately
+low-risk security policy, auth and shell case. The candidate sent the full
+twelve-persona eval roster. A mixed medium-risk auth and docs change also sent
+twelve. Ordinary low-risk prose kept two hunters and ordinary medium kept four.
+The fixtures cover renames out of auth, a deleted extensionless shell script,
+an env shebang, quoted paths and explicit persona exclusions.
 
-Before switching the interactive default, require the protected-path checks to
-pass at dispatch and verify the caller supplies the full panel for those paths.
-Then compare incident recall, control false positives, total tokens and lead
-context at both low and medium tiers against a stable reviewer revision.
-Keep an explicit persona fallback. The CI advisory setting is independent.
+To prepare the candidate side of the existing recall evaluation, add
+`--panel-floor-candidate` to `eval.py prepare` and use a separate work
+directory for each arm. It takes changed paths from the pinned Git trees, sees
+both sides of moves, and checks old and new blob shebangs. A protected security
+or auth path, shell filename or shell interpreter sets
+`candidate_protected_panel`. The eval caller adds the CI roster to the
+requested hunters and the workflow honors explicit exclusions and its ordinary
+verifier tier. The interactive shadow and CI callers omit the candidate field.
+
+Before switching the interactive default, use the same reviewer revision to
+compare incident recall, control false positives, total tokens and lead context
+at low and medium risk. The paired fixture tests measure dispatch, and the
+model-backed recall and cost comparison is still pending. Keep the explicit
+persona fallback. Run the same changed-path extraction and full-roster
+selection in the interactive caller if the candidate passes.

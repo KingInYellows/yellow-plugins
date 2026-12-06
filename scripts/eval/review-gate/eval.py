@@ -54,6 +54,7 @@ hv = _load("review_gate_harvest", os.path.join(HERE, "harvest.py"))
 # select_hunters() is the CI driver's, so a row without its own include runs
 # the reviewer set CI would pick. ci.py loads this file only lazily.
 ci = _load("review_gate_ci", os.path.join(HERE, "..", "..", "ci", "review-gate", "ci.py"))
+floor = _load("review_panel_floor", os.path.join(HERE, "panel_floor.py"))
 REPO = ms.REPO
 
 WORKFLOW = "yellow-review:review-gate"
@@ -288,7 +289,7 @@ def row_fingerprint(args_path, diff_path, model, reviewer):
     return h.hexdigest()[:16]
 
 
-def prepare(work, items, dirs, model, only=None):
+def prepare(work, items, dirs, model, only=None, panel_floor_candidate=False):
     if (os.path.realpath(work) + os.sep).startswith(os.path.realpath(REPO) + os.sep):
         sys.exit("prepare: keep the work dir outside the repo; it holds worktrees and outputs")
     for sub in ("wt", "prompts", "out"):
@@ -318,7 +319,10 @@ def prepare(work, items, dirs, model, only=None):
         diff_text = ms.git("diff", "--no-color", "--no-ext-diff", span, cwd=repo_dir)
         with open(diff_path, "w", encoding="utf-8") as handle:
             handle.write(diff_text)
-        changed = [f for f in ms.git("diff", "--name-only", span, cwd=repo_dir).splitlines() if f]
+        # Git quotes even ordinary Unicode paths without -z and a newline can
+        # occur inside one filename. Preserve the actual names in the prompts.
+        changed_raw = subprocess.check_output(["git", "diff", "--name-only", "-z", span, "--"], cwd=repo_dir)
+        changed = [os.fsdecode(f) for f in changed_raw.split(b"\0") if f]
         risk = classify(repo_dir, doc["base"], doc["head"])
         if risk["tier"] != doc["tier"]:
             print("prepare: %s: classify-risk says %s, the %s file says %s; running at %s"
@@ -338,6 +342,9 @@ def prepare(work, items, dirs, model, only=None):
             "exclude": doc.get("exclude", []),
             "dismissed": [],
         }
+        if panel_floor_candidate and floor.protected_changes(repo_dir, doc["base"], doc["head"]):
+            args["candidate_protected_panel"] = True
+            args["include"] = list(dict.fromkeys([*args["include"], *ci.ORDER]))
         args_path = os.path.join(work, "prompts", rid + ".args.json")
         with open(args_path, "w", encoding="utf-8") as handle:
             json.dump(args, handle, indent=1, sort_keys=True)
@@ -964,6 +971,8 @@ def main(argv=None):
     p.add_argument("--repo-dir", action="append", default=[], metavar="OWNER/NAME=PATH")
     p.add_argument("--model", default="sonnet", help="parent session model; the workflow pins its own")
     p.add_argument("--only", help="comma-separated ids")
+    p.add_argument("--panel-floor-candidate", action="store_true",
+                   help="enable the experimental full hunter roster for protected changes")
     r = sub.add_parser("run")
     r.add_argument("work")
     r.add_argument("-j", "--jobs", type=int, default=1)
@@ -1000,7 +1009,8 @@ def main(argv=None):
         if a.examples:  # format check only: the examples' commits do not exist
             print("prepare: %d example items are valid" % len(items))
             return 0
-        prepare(work, items, repo_dirs(a.repo_dir), a.model, set(a.only.split(",")) if a.only else None)
+        prepare(work, items, repo_dirs(a.repo_dir), a.model,
+                set(a.only.split(",")) if a.only else None, a.panel_floor_candidate)
         return 0
     if a.cmd == "run":
         return run(work, a.jobs, a.dry_run, a.retry_incomplete, a.timeout)
