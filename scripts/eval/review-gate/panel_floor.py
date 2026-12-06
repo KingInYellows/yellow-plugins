@@ -13,7 +13,7 @@ SECURITY_TOKEN = re.compile(
 )
 SHELL_PATH = re.compile(
     r"(?:\.(?:sh|bash|zsh|ksh|csh|tcsh|fish|ps1|psm1|bats)|"
-    r"(?:^|/)\.(?:bashrc|bash_profile|zshrc|zprofile))$",
+    r"(?:^|/)\.(?:profile|bashrc|bash_profile|bash_login|bash_logout|zshenv|zshrc|zprofile|zlogin|zlogout|kshrc|cshrc|tcshrc|login|logout))$",
     re.I,
 )
 SHELL_SHEBANG = re.compile(
@@ -23,7 +23,9 @@ SHELL_SHEBANG = re.compile(
 
 
 def protected_path(raw):
-    path = re.sub(r"([a-z0-9])([A-Z])", r"\1/\2", os.fsdecode(raw))
+    # Tokenize both JWTAuth and handleAuth without treating authorship as auth.
+    path = re.sub(r"([A-Z])([A-Z][a-z])", r"\1/\2", os.fsdecode(raw))
+    path = re.sub(r"([a-z0-9])([A-Z])", r"\1/\2", path)
     return SECURITY_TOKEN.search(path) or SHELL_PATH.search(path)
 
 

@@ -1231,6 +1231,9 @@ describe.skipIf(process.env.EVAL_REVIEW_PANEL_FLOOR !== '1')(
     }
     it.each([
       ['security-low', 'low'],
+      ['zshenv-low', 'low'],
+      ['profile-low', 'low'],
+      ['acronym-auth', 'low'],
       ['auth-low', 'low'],
       ['shell-low', 'low'],
       ['mixed-low', 'low'],

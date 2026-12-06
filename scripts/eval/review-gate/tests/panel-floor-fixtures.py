@@ -10,6 +10,9 @@ import tempfile
 EVAL = Path(__file__).resolve().parents[1] / "eval.py"
 # Each change is relative to the common base; None removes the old path.
 ROWS = {
+    "zshenv-low": {"config/.zshenv": "export LANG=C"},
+    "profile-low": {"shell/.profile": "export LANG=C"},
+    "acronym-auth": {"src/JWTAuthMiddleware.ts": "export {}"},
     "security-low": {"src/security/policy.ts": "a"},
     "auth-low": {"src/auth/session.ts": "a"},
     "shell-low": {"scripts/check-config.sh": "a"},
