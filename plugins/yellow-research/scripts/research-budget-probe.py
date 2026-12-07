@@ -89,10 +89,28 @@ class Probe(BaseHTTPRequestHandler):
         )
 
 
-def run_cli(endpoint, hook_settings):
-    mcp = {"mcpServers": {SERVER: {"type": "http", "url": endpoint + "/mcp"}}}
-    env = dict(
-        os.environ,
+CLOUD_BACKEND_VARS = (
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDE_CODE_USE_FOUNDRY",
+)
+CLOUD_OVERRIDE_VARS = (
+    "ANTHROPIC_VERTEX_PROJECT_ID",
+    "CLOUD_ML_REGION",
+    "AWS_BEARER_TOKEN_BEDROCK",
+    "ANTHROPIC_FOUNDRY_BASE_URL",
+    "ANTHROPIC_FOUNDRY_RESOURCE",
+    "ANTHROPIC_AUTH_TOKEN",
+)
+
+
+def probe_env(endpoint):
+    env = dict(os.environ)
+    for key in CLOUD_OVERRIDE_VARS:
+        env.pop(key, None)
+    for key in CLOUD_BACKEND_VARS:
+        env[key] = "0"
+    env.update(
         ANTHROPIC_BASE_URL=endpoint,
         ANTHROPIC_API_KEY="local-probe",
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",
@@ -101,6 +119,12 @@ def run_cli(endpoint, hook_settings):
         NO_PROXY="*",
         no_proxy="*",
     )
+    return env
+
+
+def run_cli(endpoint, hook_settings):
+    mcp = {"mcpServers": {SERVER: {"type": "http", "url": endpoint + "/mcp"}}}
+    env = probe_env(endpoint)
     subprocess.run(
         [
             "claude",

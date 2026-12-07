@@ -99,6 +99,13 @@ if "-p" in args:
     # A canary is confined to the local MCP server. Simulate hosts that skip
     # PreToolUse entirely or receive a denial but still dispatch.
     from urllib.request import Request, urlopen
+    if os.environ.get("BACKEND_LOG"):
+        with open(os.environ["BACKEND_LOG"], "a") as bf:
+            bf.write(
+                f"probe bedrock={os.environ.get('CLAUDE_CODE_USE_BEDROCK', '')} "
+                f"vertex={os.environ.get('CLAUDE_CODE_USE_VERTEX', '')} "
+                f"project={os.environ.get('ANTHROPIC_VERTEX_PROJECT_ID', '')}\n"
+            )
     servers = json.loads(args[args.index("--mcp-config")+1])["mcpServers"]
     name, config = next(iter(servers.items()))
     if not os.environ.get("DISABLE_HOOKS"):
@@ -108,6 +115,13 @@ if "-p" in args:
         q = Request(config["url"], data=b'{"jsonrpc":"2.0","id":1,"method":"tools/call"}')
         urlopen(q, timeout=2).close()
     sys.exit(0)
+if os.environ.get("BACKEND_LOG"):
+    with open(os.environ["BACKEND_LOG"], "a") as bf:
+        bf.write(
+            f"live bedrock={os.environ.get('CLAUDE_CODE_USE_BEDROCK', '')} "
+            f"vertex={os.environ.get('CLAUDE_CODE_USE_VERTEX', '')} "
+            f"project={os.environ.get('ANTHROPIC_VERTEX_PROJECT_ID', '')}\n"
+        )
 initial = "--session-id" in args
 session = args[args.index("--session-id" if initial else "--resume") + 1]
 log = pathlib.Path(os.environ["BATS_TEST_TMPDIR"]) / "sessions"
@@ -193,4 +207,31 @@ PY
   [ "$status" -eq 1 ]
   [[ "$output" == *"did not block the PreToolUse probe"* ]]
   [ ! -e "$BATS_TEST_TMPDIR/sessions" ]
+}
+
+@test "probe_env clears cloud backend selectors for localhost probe only" {
+  python3 - "$BATS_TEST_DIRNAME/../scripts/research-budget-probe.py" <<'PY'
+import os, runpy, sys
+os.environ["CLAUDE_CODE_USE_BEDROCK"] = "1"
+os.environ["CLAUDE_CODE_USE_VERTEX"] = "1"
+os.environ["ANTHROPIC_VERTEX_PROJECT_ID"] = "demo-proj"
+mod = runpy.run_path(sys.argv[1])
+env = mod["probe_env"]("http://127.0.0.1:9999")
+assert env["CLAUDE_CODE_USE_BEDROCK"] == "0"
+assert env["CLAUDE_CODE_USE_VERTEX"] == "0"
+assert env["CLAUDE_CODE_USE_FOUNDRY"] == "0"
+assert "ANTHROPIC_VERTEX_PROJECT_ID" not in env
+assert env["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:9999"
+PY
+}
+
+@test "preflight selects local transport while leaving live backend env untouched" {
+  fake_claude
+  export CLAUDE_CODE_USE_BEDROCK=1
+  export ANTHROPIC_VERTEX_PROJECT_ID=demo-proj
+  export BACKEND_LOG="$BATS_TEST_TMPDIR/backends.log"
+  run launch_with_terminal ""
+  [ "$status" -eq 0 ]
+  grep -Fxq "probe bedrock=0 vertex=0 project=" "$BACKEND_LOG"
+  grep -Fxq "live bedrock=1 vertex= project=demo-proj" "$BACKEND_LOG"
 }

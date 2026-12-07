@@ -199,11 +199,15 @@ const NON_PROMPT_PREFIX =
  * not one of the tracked commands), or null when the record is a tool result,
  * injected skill body, notification or other harness-written entry.
  */
-function humanPrompt(record, matchWorkflow = canonicalWorkflow) {
+function isEligibleUserRecord(record) {
   if (record.type !== 'user' || !record.message || record.isSidechain)
-    return null;
-  if (record.isMeta || record.isCompactSummary) return null;
-  if (record.origin && record.origin.kind !== 'human') return null;
+    return false;
+  if (record.isMeta || record.isCompactSummary) return false;
+  return !record.origin || record.origin.kind === 'human';
+}
+
+function humanPrompt(record, matchWorkflow = canonicalWorkflow) {
+  if (!isEligibleUserRecord(record)) return null;
   const text = userText(record.message.content);
   if (text === null) return null;
   const trimmed = text.trimStart();
