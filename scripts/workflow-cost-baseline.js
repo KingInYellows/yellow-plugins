@@ -41,6 +41,12 @@ const PILOT_WORKFLOWS = [
   ['/council', /^(?:yellow-council:)?(?:council:)?council$/],
 ];
 
+const PILOT_NAMES = new Set(PILOT_WORKFLOWS.map(([name]) => name));
+const ALL_WORKFLOWS = [
+  ...WORKFLOWS,
+  ...PILOT_WORKFLOWS.filter(([name]) => !WORKFLOWS.some(([w]) => w === name)),
+];
+
 // USD per million tokens, from
 // https://platform.claude.com/docs/en/about-claude/pricing (read 2026-11-11).
 // Columns: base input, 5-minute cache write, 1-hour cache write, cache read,
@@ -201,16 +207,41 @@ function userText(content) {
 const NON_PROMPT_PREFIX =
   /^<(task-notification|wake|local-command-stdout|local-command-caveat|bash-input|bash-stdout|bash-stderr|system-reminder)[ >]/;
 
+function isMetaOrSidechain(record) {
+  return Boolean(
+    record.isSidechain || record.isMeta || record.isCompactSummary
+  );
+}
+
+function isHumanUserRecord(record) {
+  if (record.type !== 'user' || !record.message) return false;
+  if (isMetaOrSidechain(record)) return false;
+  return !record.origin || record.origin.kind === 'human';
+}
+
+function seenAssistantMessage(message, seen) {
+  if (!message.id) return false;
+  if (seen.messageIds.has(message.id)) return true;
+  if (message.usage) return false;
+  if (seen.noUsageIds.has(message.id)) return true;
+  seen.noUsageIds.add(message.id);
+  return false;
+}
+
+function recordAssistantActivity(target, message, blocks, seen) {
+  if (!target || seenAssistantMessage(message, seen)) return;
+  if (blocks.length > 0 || Boolean(message.usage)) {
+    target.assistantRecords += 1;
+  }
+}
+
 /**
  * The human prompt in a user record: `{ workflow }` (null when the prompt is
  * not one of the tracked commands), or null when the record is a tool result,
  * injected skill body, notification or other harness-written entry.
  */
 function humanPrompt(record, matchWorkflow = canonicalWorkflow) {
-  if (record.type !== 'user' || !record.message || record.isSidechain)
-    return null;
-  if (record.isMeta || record.isCompactSummary) return null;
-  if (record.origin && record.origin.kind !== 'human') return null;
+  if (!isHumanUserRecord(record)) return null;
   const text = userText(record.message.content);
   if (text === null) return null;
   const trimmed = text.trimStart();
@@ -254,6 +285,7 @@ async function parseSession(file, seen, matchWorkflow) {
     startTs: ts,
     endTs: ts,
     endedBy: 'eof',
+    assistantRecords: 0,
     lead: newBucket(),
     subagents: newBucket(),
     subagentCount: 0,
@@ -318,6 +350,7 @@ async function parseSession(file, seen, matchWorkflow) {
       }
       if (open && block.id) toolUseOwner.set(block.id, nested || open);
     }
+    recordAssistantActivity(nested || open, message, blocks, seen);
 
     // One API response is written as one record per content block, each
     // repeating the same usage; count it once.
@@ -487,6 +520,32 @@ function summarizeRun(run) {
   };
 }
 
+function hasAssistantActivity(run) {
+  return (
+    run.assistantRecords > 0 ||
+    run.children.some((child) => child.assistantRecords > 0)
+  );
+}
+
+function shouldKeepRun(run, summary, pilotWorkflows) {
+  if (!pilotWorkflows) return summary.calls > 0;
+  if (!PILOT_NAMES.has(run.workflow)) return false;
+  if (summary.calls > 0) {
+    summary.missingUsage = false;
+    return true;
+  }
+  if (!hasAssistantActivity(run)) return false;
+  summary.missingUsage = true;
+  return true;
+}
+
+function buildCollectedRun(run, since, until, pilotWorkflows) {
+  if (since !== null && run.startTs < since) return null;
+  if (until !== null && run.startTs >= until) return null;
+  const summary = summarizeRun(run);
+  return shouldKeepRun(run, summary, pilotWorkflows) ? summary : null;
+}
+
 async function collectRuns({
   projectsDir,
   projectFilters = [],
@@ -494,9 +553,9 @@ async function collectRuns({
   until = null,
   pilotWorkflows = false,
 }) {
-  const workflows = pilotWorkflows ? PILOT_WORKFLOWS : WORKFLOWS;
+  const workflows = pilotWorkflows ? ALL_WORKFLOWS : WORKFLOWS;
   const matchWorkflow = (name) => canonicalWorkflow(name, workflows);
-  const seen = { messageIds: new Set() };
+  const seen = { messageIds: new Set(), noUsageIds: new Set() };
   const runs = [];
   for (const file of findSessionFiles(projectsDir, projectFilters)) {
     const { runs: sessionRuns, toolUseOwner } = await parseSession(
@@ -507,12 +566,8 @@ async function collectRuns({
     if (!sessionRuns.length) continue;
     await attributeSubagents(file, toolUseOwner, seen);
     for (const run of sessionRuns) {
-      if (since !== null && run.startTs < since) continue;
-      if (until !== null && run.startTs >= until) continue;
-      const summary = summarizeRun(run);
-      // A run with no model response is a command that never executed.
-      if (summary.calls === 0) continue;
-      runs.push(summary);
+      const summary = buildCollectedRun(run, since, until, pilotWorkflows);
+      if (summary) runs.push(summary);
     }
   }
   return runs;
@@ -809,6 +864,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  PILOT_WORKFLOWS,
   aggregate,
   canonicalWorkflow,
   collectRuns,

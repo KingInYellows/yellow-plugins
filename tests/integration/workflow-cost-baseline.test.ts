@@ -275,6 +275,66 @@ describe('workflow pilot measurements', () => {
       )
     ).toEqual([null, 0]);
   });
+
+  it('keeps non-pilot parents visible during attribution and filters results to pilots', async () => {
+    writeSession('escalate', [
+      command(0, 'yellow-core:flow:work'),
+      assistant(1, 'w1', { input_tokens: 500 }),
+      assistant(2, 'c1', { input_tokens: 20 }, [
+        toolUse('sk1', 'Skill', { skill: 'yellow-council:council:council' }),
+      ]),
+    ]);
+    const rows = await baseline.collectRuns({
+      projectsDir: dir,
+      pilotWorkflows: true,
+    });
+    expect(
+      rows.map(
+        (r: {
+          workflow: string;
+          parent: string | null;
+          trigger: string;
+          peakLeadInputTokens: number | null;
+        }) => [r.workflow, r.parent, r.trigger, r.peakLeadInputTokens]
+      )
+    ).toEqual([['/council', '/flow:work', 'nested', 20]]);
+    const table = baseline.aggregate(rows, baseline.PILOT_WORKFLOWS);
+    const nestedCouncil = table.find(
+      (entry: { workflow: string; scope: string }) =>
+        entry.workflow === '/council' && entry.scope === 'nested'
+    );
+    expect(nestedCouncil?.runs).toBe(1);
+  });
+
+  it('retains executed pilot runs lacking usage with missingUsage flag and drops unexecuted prompts', async () => {
+    writeSession('no-usage', [
+      command(0, 'yellow-docs:docs:review'),
+      command(1, 'yellow-docs:docs:review'),
+      {
+        type: 'assistant',
+        timestamp: at(2),
+        message: {
+          id: 'doc-no-usage',
+          role: 'assistant',
+          content: [{ type: 'text', text: 'Reviewed.' }],
+        },
+      },
+    ]);
+    const rows = await baseline.collectRuns({
+      projectsDir: dir,
+      pilotWorkflows: true,
+    });
+    expect(
+      rows.map(
+        (r: {
+          workflow: string;
+          calls: number;
+          peakLeadInputTokens: number | null;
+          missingUsage?: boolean;
+        }) => [r.workflow, r.calls, r.peakLeadInputTokens, r.missingUsage]
+      )
+    ).toEqual([['/docs:review', 0, null, true]]);
+  });
 });
 
 describe('copied history', () => {
