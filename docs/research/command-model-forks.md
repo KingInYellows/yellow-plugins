@@ -18,8 +18,11 @@ commands in a clone of this repository with PyYAML available to Python and
 build can produce a different model table from identical source inputs. Check
 the CLI version before running the probe, and label runs on any other CLI build
 as compatibility checks rather than exact reproductions of this measurement.
-These commands verify the CLI version and extract the tested probe with its six
-input command bodies:
+These commands verify the CLI version, ensure the pinned probe commit object is
+present locally (fetching the commit object directly where supported, falling
+back to `main` or `refs/pull/2008/head` if needed, and failing cleanly if
+neither yields that commit), and extract the tested probe with its six input
+command bodies:
 
 ```sh
 claude_version=$(claude --version) || exit 1
@@ -31,12 +34,26 @@ case " $claude_version " in
     exit 1
     ;;
 esac
-git fetch origin refs/pull/2008/head
-probe_root=$(mktemp -d)
-git archive f762c3783c66ed8485b8661649ea2c080b0656c1 \
+probe_sha="f762c3783c66ed8485b8661649ea2c080b0656c1"
+if ! git cat-file -e "${probe_sha}^{commit}" 2>/dev/null; then
+  git fetch origin "$probe_sha" 2>/dev/null \
+    || git fetch origin main 2>/dev/null \
+    || git fetch origin refs/pull/2008/head 2>/dev/null \
+    || true
+fi
+if ! git cat-file -e "${probe_sha}^{commit}" 2>/dev/null; then
+  printf 'Missing pinned probe commit %s; fetch that commit object or supply a verified source archive.\n' \
+    "$probe_sha" >&2
+  exit 1
+fi
+probe_root=$(mktemp -d) || exit 1
+probe_tar="$probe_root/probe.tar"
+git archive "$probe_sha" \
   scripts/eval/frontmatter \
   plugins/yellow-ci/commands plugins/yellow-debt/commands plugins/yellow-semgrep/commands \
-  | tar -x -C "$probe_root"
+  >"$probe_tar" || exit 1
+tar -xf "$probe_tar" -C "$probe_root" || exit 1
+rm -f "$probe_tar"
 python3 "$probe_root/scripts/eval/frontmatter/smoke.py"
 ```
 
@@ -80,23 +97,27 @@ before the production diff. Grade the returned result and any permitted local
 effects inside that run's disposable profile and working directory for these
 cases:
 
-| Command                   | Normal and boundary cases                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ci:diagnose`             | Explicit run ID and repo reach the diagnosis skill. Sanitized failing logs yield the expected diagnosis. An unavailable run produces the existing error with no retry or edit.                                                                                                                                                                                                                                                                                                                     |
-| `ci:setup-runner-targets` | Preview an import and decline it, with zero config or cache writes. Approve a valid import into the disposable override (or disposable `XDG_CONFIG_HOME` global config) and verify `runner-targets-merged.json` and `routing-summary.txt` inside that profile's `CLAUDE_PLUGIN_DATA` (or `XDG_DATA_HOME`/`HOME` fallback) cache. Reject invalid YAML with no writes.                                                                                                                               |
-| `ci:setup-self-hosted`    | Use a fixture repo with a runner inventory, an unreachable SSH host, and at least one eligible workflow job (simple-string `runs-on`). Verify coverage text, the `runner-assignment` handoff, and that a failed handoff leaves workflow files untouched. Run separate interactive cancel and approve cases inside the nested `runner-assignment` agent (`AskUserQuestion` from inside the command fork): cancel leaves the fixture unchanged, and approval makes only the selected `runs-on` edit. |
-| `ci:status`               | Compare the recent-run rows and ordering, an empty history, and an unauthenticated `gh` response.                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `debt:status`             | Compare normal dashboard totals, parsed `--json` output, and an empty inventory.                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `semgrep:status`          | Compare `--severity` and `--repo` routing, triage counts, missing credentials, and rejection of an invalid override.                                                                                                                                                                                                                                                                                                                                                                               |
+| Command                   | Normal and boundary cases                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ci:diagnose`             | Explicit run ID and repo reach the diagnosis skill. Sanitized failing logs yield the expected diagnosis. An unavailable run produces the existing error with no retry or edit.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `ci:setup-runner-targets` | Preview an import and decline it, with zero config or cache writes. Approve a valid import into the disposable override (or disposable `XDG_CONFIG_HOME` global config) and verify `runner-targets-merged.json` and `routing-summary.txt` inside that profile's `CLAUDE_PLUGIN_DATA` (or `XDG_DATA_HOME`/`HOME` fallback) cache. Reject invalid YAML with no writes.                                                                                                                                                                                                                                                                                                                                                                                |
+| `ci:setup-self-hosted`    | Use a fixture repo with an online compatible runner whose OS and labels match the job's inferred needs, an unreachable SSH host, and at least one eligible workflow job whose current simple-string `runs-on` selector differs from the expected runner recommendation so `runner-assignment` emits a nonzero recommendation. Verify coverage text, assert the expected recommendation and `AskUserQuestion` prompt before running the interactive cases, verify that a failed handoff leaves workflow files untouched, and run separate interactive cancel and approve cases inside the nested `runner-assignment` agent (from inside the command fork): cancel leaves the fixture unchanged, and approval makes only the selected `runs-on` edit. |
+| `ci:status`               | Compare the recent-run rows and ordering, an empty history, and an unauthenticated `gh` response.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `debt:status`             | Compare normal dashboard totals, parsed `--json` output, and an empty inventory.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `semgrep:status`          | Compare `--severity` and `--repo` routing, triage counts, missing credentials, and rejection of an invalid override.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 Also exercise typed and plain-language routing, the `ci:setup-runner-targets`
 import confirmation, and both the cancel and approve workflow-edit confirmations
 inside `ci:setup-self-hosted`'s nested `runner-assignment` agent in a real
-interactive Claude session. Capture the dated **Prompt cache (main)** hit share
-from `/usage` on the same machine under comparable normal work before and after.
-The shared scorecard has no measured weekly usage yet. The project archive
-inspected for this run contains no local `/usage` output establishing this
-comparison. A synthetic API counter cannot supply it.
+interactive Claude session. For each typed command, start from the same warmed
+Opus setup and record the command's actual model, whether it consumed a
+main-session turn vs a forked turn, and the model used on the next turn in the
+same session; require the candidate to run the command on its pinned model in
+the fork and resume the main session on Opus. Capture the dated **Prompt cache
+(main)** hit share from `/usage` on the same machine under comparable normal
+work before and after. The shared scorecard has no measured weekly usage yet.
+The project archive inspected for this run contains no local `/usage` output
+establishing this comparison. A synthetic API counter cannot supply it.
 [Repository eval gate](../../CONTRIBUTING.md#eval-gate) ·
 [Usage snapshot](https://linear.app/kinginyellow/issue/CLAUDE-303)
 
