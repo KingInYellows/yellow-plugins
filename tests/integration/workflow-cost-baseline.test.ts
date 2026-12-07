@@ -124,6 +124,7 @@ describe('run boundaries', () => {
     const runs = await collect();
 
     expect(runs).toHaveLength(1);
+    expect(runs[0].subagentTokens).toBeNull();
     expect(runs[0]).toMatchObject({
       workflow: '/review:resolve',
       trigger: 'typed',
@@ -317,10 +318,137 @@ describe('nested workflows', () => {
 });
 
 describe('subagents', () => {
+  it('distinguishes missing and malformed session metadata from an observed empty subagent set', async () => {
+    writeSession('s1', [
+      command(0, 'review:resolve'),
+      assistant(1, 'm1', { output_tokens: 1 }),
+    ]);
+    const [empty] = await collect();
+    expect(empty.subagentTokens).toBeNull();
+    expect(empty.subagentAttribution.status).toBe('no-metadata-errors');
+    const path = join(dir, '-home-user-repo', 's1', 'subagents');
+    for (const agent of ['gone', 'invalid', 'empty']) {
+      writeSubagent('s1', agent, 'unknown', [
+        assistant(2, agent, { input_tokens: 11 }),
+      ]);
+    }
+    rmSync(join(path, 'agent-gone.meta.json'));
+    writeFileSync(join(path, 'agent-invalid.meta.json'), '{');
+    writeFileSync(join(path, 'agent-empty.meta.json'), 'null');
+    const [partial] = await collect();
+    expect(partial.subagentTokens).toBeNull();
+    expect(partial.subagentAttribution).toEqual({
+      status: 'metadata-incomplete',
+      sessionMetadataErrors: {
+        missing: 1,
+        invalid: 2,
+        unreadable: 0,
+        unresolved: 0,
+      },
+    });
+  });
+
+  it('distinguishes unresolved launch IDs from known external tool launches', async () => {
+    writeSession('orphan', [
+      command(0, 'review:resolve'),
+      assistant(1, 'm1', { output_tokens: 1 }),
+      typed(2, 'external work'),
+      assistant(3, 'm2', { output_tokens: 1 }, [
+        toolUse('ext-launch', 'Agent', {}),
+      ]),
+    ]);
+    writeSubagent('orphan', 'known-external', 'ext-launch', [
+      assistant(4, 'e1', { input_tokens: 99 }),
+    ]);
+    const [knownOnly] = await collect();
+    expect(knownOnly.subagentAttribution).toEqual({
+      status: 'no-metadata-errors',
+      sessionMetadataErrors: {
+        missing: 0,
+        invalid: 0,
+        unreadable: 0,
+        unresolved: 0,
+      },
+    });
+
+    writeSubagent('orphan', 'lost-launch', 'missing-id', [
+      assistant(5, 'u1', { input_tokens: 55 }),
+    ]);
+    const [withUnresolved] = await collect();
+    expect(withUnresolved.subagentAttribution).toEqual({
+      status: 'metadata-incomplete',
+      sessionMetadataErrors: {
+        missing: 0,
+        invalid: 0,
+        unreadable: 0,
+        unresolved: 1,
+      },
+    });
+  });
+
+  it('preserves positive remainder as unknown TTL when both TTL counters sum below total', async () => {
+    writeSession('split-gap', [
+      command(0, 'review:resolve'),
+      assistant(1, 'parent', { output_tokens: 1 }, [
+        toolUse('launch', 'Agent', {}),
+      ]),
+    ]);
+    writeSubagent('split-gap', 'child', 'launch', [
+      assistant(2, 'gap', {
+        cache_creation_input_tokens: 50,
+        cache_creation: {
+          ephemeral_5m_input_tokens: 10,
+          ephemeral_1h_input_tokens: 20,
+        },
+      }),
+      assistant(
+        3,
+        'unpriced',
+        { output_tokens: 1 },
+        undefined,
+        'unknown-subagent-model'
+      ),
+    ]);
+    const [run] = await collect();
+    expect(run.subagentTokens).toMatchObject({
+      cacheWrite5m: 10,
+      cacheWrite1h: 20,
+      cacheWriteUnknownTtl: 20,
+    });
+    expect(run.tokens).toMatchObject({ cacheWrite5m: 30, cacheWrite1h: 20 });
+    expect(run.subagentUnpricedCalls).toBe(1);
+  });
+
+  it('retains unclassified cache creation and infers a missing duration from the total', async () => {
+    writeSession('ttl', [
+      command(0, 'review:resolve'),
+      assistant(1, 'parent', { output_tokens: 1 }, [
+        toolUse('launch', 'Agent', {}),
+      ]),
+    ]);
+    writeSubagent('ttl', 'child', 'launch', [
+      assistant(2, 'unknown', { cache_creation_input_tokens: 45 }),
+      assistant(3, 'partial', {
+        cache_creation_input_tokens: 30,
+        cache_creation: { ephemeral_5m_input_tokens: 10 },
+      }),
+    ]);
+    const [run] = await collect();
+    expect(run.subagentTokens).toMatchObject({
+      cacheWrite5m: 10,
+      cacheWrite1h: 20,
+      cacheWriteUnknownTtl: 45,
+    });
+    // The pre-existing price estimate still puts unknown writes at the default rate.
+    expect(run.tokens).toMatchObject({ cacheWrite5m: 55, cacheWrite1h: 20 });
+  });
+
   it('adds a subagent, and the subagent it spawned, to the run that started it', async () => {
     writeSession('s1', [
       command(0, 'yellow-review:review:review-pr'),
-      assistant(1, 'm1', { output_tokens: 1 }, [toolUse('t1', 'Agent', {})]),
+      assistant(1, 'm1', { output_tokens: 1, cache_read_input_tokens: 100 }, [
+        toolUse('t1', 'Agent', {}),
+      ]),
       typed(9, 'unrelated'),
       assistant(10, 'm2', { output_tokens: 1 }, [toolUse('t9', 'Agent', {})]),
     ]);
@@ -328,13 +456,24 @@ describe('subagents', () => {
       assistant(
         2,
         'a1',
-        { output_tokens: 50 },
+        {
+          input_tokens: 17,
+          output_tokens: 50,
+          cache_creation_input_tokens: 15,
+          cache_creation: { ephemeral_1h_input_tokens: 10 },
+        },
         [toolUse('t2', 'Agent', {})],
         'claude-sonnet-5-5'
       ),
     ]);
     writeSubagent('s1', 'b', 't2', [
-      assistant(3, 'b1', { output_tokens: 7 }, undefined, 'claude-haiku-5-5'),
+      assistant(
+        3,
+        'b1',
+        { input_tokens: 6, output_tokens: 7, cache_read_input_tokens: 80 },
+        undefined,
+        'claude-haiku-5-5'
+      ),
     ]);
     writeSubagent('s1', 'c', 't9', [
       assistant(11, 'c1', { output_tokens: 999 }),
@@ -344,6 +483,14 @@ describe('subagents', () => {
 
     expect(run.subagentCount).toBe(2);
     expect(run.tokens.output).toBe(58);
+    expect(run.subagentTokens).toEqual({
+      input: 23,
+      output: 57,
+      cacheWrite1h: 10,
+      cacheWrite5m: 5,
+      cacheWriteUnknownTtl: 0,
+      cacheRead: 80,
+    });
     expect(run.models).toEqual({
       'claude-opus-5-5': 1,
       'claude-sonnet-5-5': 1,

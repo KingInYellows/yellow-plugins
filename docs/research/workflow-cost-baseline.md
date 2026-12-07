@@ -109,3 +109,40 @@ and skill names as `third-party` unless `OTEL_LOG_TOOL_DETAILS=1` is set, so
 these workflows cannot be told apart without that setting, and its cost figures
 are documented as approximations. It is the better source for a continuous
 record if one is wanted later.
+
+## Measuring subagent cache lifetime (CLAUDE-321)
+
+The per-run JSON from `--json --runs` includes `subagentTokens`: input, output,
+cache reads, 5-minute writes, 1-hour writes and `cacheWriteUnknownTtl` for
+attributed subagents and their children. Older transcripts sometimes record only
+total writes, or report 5-minute and 1-hour counters whose sum leaves a positive
+remainder below `cache_creation_input_tokens`. Include that unexplained write
+volume in the read-share denominator, and report its lifetime as unknown
+(`cacheWriteUnknownTtl`). Historical cost estimates price these writes at the
+default five-minute rate. A null `subagentTokens` means the transcript contained
+no attributable subagent usage. Check `subagentAttribution.status` as well.
+`metadata-incomplete` means that the session contained a missing, invalid,
+unreadable, or unresolved metadata record (`unresolved` counts sidecars with a
+nonempty `toolUseId` absent from all known workflow and external launch records)
+or an unreadable index. Those counts apply to each workflow in that session
+because a missing owner cannot be assigned to one run. Treat those results as
+lower bounds. `no-metadata-errors` describes the metadata that was available.
+The `tokens` field includes the lead as well.
+
+For each of `/review:pr` and `/review:resolve`, capture matched runs under both
+lifetimes using the same change, plugin revision, roster, model and workload
+timing. Include a reuse interval longer than five minutes. Compare cache reads
+divided by total input (uncached input plus reads and writes), and compare
+subagent usage cost including the higher price for one-hour writes. Exclude runs
+with `subagentUnpricedCalls > 0` (or require `unpricedCalls === 0` in both arms)
+so partial cost totals from unpriced subagent models cannot mimic a TTL saving.
+Keep lead traffic out of both comparisons. Record the workload and sample count
+beside each result. Adopt a longer lifetime only for a fan-out whose savings
+exceed repeat-run variation.
+
+The available WSL history on December 6, 2026 contained two standalone resolve
+runs. One had attributable subagent usage: three agents, 429,428 cache-read
+tokens, 156,077 five-minute write tokens, 24 uncached input tokens and zero
+one-hour writes. Its observed cache-read share was 73.3%. No standalone review
+run or matched one-hour comparison was available in that archive. A cache
+lifetime change still needs the paired measurements.

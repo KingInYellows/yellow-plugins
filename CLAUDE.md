@@ -62,6 +62,9 @@ requires `validate-versions`, `contract-drift`, `security-audit`, `build`,
 `shell-compat-tests`, `goal-engine-compat`, `eval-offline`, and
 `claude-plugin-validate`.
 
+For per-workflow subagent and cache metrics, see the attribution fields and
+sample limits in [the cost baseline](docs/research/workflow-cost-baseline.md).
+
 ## Architecture in Four Facts
 
 1. **Two concerns.** The marketplace (`plugins/`,
