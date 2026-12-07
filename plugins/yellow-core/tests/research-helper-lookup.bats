@@ -9,13 +9,13 @@ setup() {
   RESEARCH_PLUGIN="$(cd "$PLUGIN_DIR/../yellow-research" && pwd -P)"
   TMP="$(mktemp -d)"
   export CLAUDE_CONFIG_DIR="$TMP/config"
-  export CLAUDE_PLUGIN_DATA="$TMP/data"
-  mkdir -p "$CLAUDE_CONFIG_DIR/plugins" "$CLAUDE_PLUGIN_DATA"
+  export CLAUDE_PLUGIN_DATA="$TMP/yellow-core-data"
+  mkdir -p "$CLAUDE_CONFIG_DIR/plugins/data" "$CLAUDE_PLUGIN_DATA"
   unset CLAUDE_PLUGIN_ROOT
 }
 
 teardown() {
-  unset CLAUDE_CONFIG_DIR CLAUDE_PLUGIN_DATA CLAUDE_PLUGIN_ROOT
+  unset CLAUDE_CONFIG_DIR CLAUDE_PLUGIN_DATA CLAUDE_PLUGIN_ROOT CLAUDE_PROJECT_DIR
   [ -n "${TMP:-}" ] && [ -d "$TMP" ] && rm -rf "$TMP"
   return 0
 }
@@ -31,9 +31,10 @@ EOF
 }
 
 @test "best-practices-researcher.md uses run-research-helper.sh without ../yellow-research paths" {
-  grep -F 'lib/run-research-helper.sh" lc-cache-lookup ' "$AGENT_MD"
-  grep -F 'lib/run-research-helper.sh" lc-cache-lookup-docs ' "$AGENT_MD"
-  grep -F 'lib/run-research-helper.sh" lc-cache-write ' "$AGENT_MD"
+  grep -F 'lib/run-research-helper.sh"' "$AGENT_MD"
+  grep -F 'lc-cache-lookup ' "$AGENT_MD"
+  grep -F 'lc-cache-lookup-docs ' "$AGENT_MD"
+  grep -F 'lc-cache-write ' "$AGENT_MD"
   run grep -F '../yellow-research/scripts/' "$AGENT_MD"
   [ "$status" -eq 1 ]
   run grep -F '${CLAUDE_PLUGIN_ROOT}/../yellow-research' "$AGENT_MD"
@@ -73,6 +74,24 @@ EOF
   [ "$output" = "active-140:react" ]
 }
 
+@test "does not execute cached helpers when registry excludes current workspace scope" {
+  command -v jq >/dev/null 2>&1 || skip "jq not installed"
+  local core_root="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  local v152="$TMP/cache/yellow-plugins/yellow-research/1.5.2"
+  mkdir -p "$core_root" "$TMP/other-repo" "$TMP/active-repo"
+  make_stub_helper "$v152" lc-cache-lookup out-of-scope
+
+  jq -n --arg p152 "$v152" --arg proj "$TMP/other-repo" \
+    '{plugins: {"yellow-research@yellow-plugins": [{scope: "project", projectPath: $proj, installPath: $p152}]}}' \
+    >"$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+
+  export CLAUDE_PLUGIN_ROOT="$core_root"
+  cd "$TMP/active-repo"
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
 @test "resolves source-tree sibling yellow-research scripts" {
   local core_root="$TMP/repo/plugins/yellow-core"
   local res_root="$TMP/repo/plugins/yellow-research"
@@ -100,11 +119,12 @@ EOF
   [ -z "$output" ]
 }
 
-@test "end-to-end cache write and read through real yellow-research helpers in versioned cache" {
+@test "reads and writes yellow-research plugin data dir even when inherited CLAUDE_PLUGIN_DATA is yellow-core or unset" {
   command -v jq >/dev/null 2>&1 || skip "jq not installed"
   local core_root="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
   local res_root="$TMP/cache/yellow-plugins/yellow-research/1.5.2"
-  mkdir -p "$core_root" "$res_root/scripts" "$res_root/hooks/lib" "$TMP/work"
+  local res_data="$CLAUDE_CONFIG_DIR/plugins/data/yellow-research-yellow-plugins"
+  mkdir -p "$core_root" "$res_root/scripts" "$res_root/hooks/lib" "$res_data" "$TMP/work"
   cp "$RESEARCH_PLUGIN/scripts/lc-cache-lookup" "$res_root/scripts/"
   cp "$RESEARCH_PLUGIN/scripts/lc-cache-lookup-docs" "$res_root/scripts/"
   cp "$RESEARCH_PLUGIN/scripts/lc-cache-write" "$res_root/scripts/"
@@ -113,19 +133,26 @@ EOF
 
   export CLAUDE_PLUGIN_ROOT="$core_root"
   export CLAUDE_PROJECT_DIR="$TMP/work"
-
-  run bash "$RUNNER" lc-cache-write tier1 react /facebook/react
+  # Seed cache inside yellow-research's data dir (unset CLAUDE_PLUGIN_DATA).
+  unset CLAUDE_PLUGIN_DATA
+  run bash "$RUNNER" lc-cache-write tier1 prewarmed /owner/prewarmed
   [ "$status" -eq 0 ]
 
-  run bash "$RUNNER" lc-cache-lookup react
+  # Invoke from yellow-core context (CLAUDE_PLUGIN_DATA pointing at yellow-core-data).
+  export CLAUDE_PLUGIN_DATA="$TMP/yellow-core-data"
+  run bash "$RUNNER" lc-cache-lookup prewarmed
   [ "$status" -eq 0 ]
-  [ "$output" = "/facebook/react" ]
+  [ "$output" = "/owner/prewarmed" ]
 
   printf '# Hooks Docs\nuseEffect reference\n' >"$TMP/docs.md"
-  run bash "$RUNNER" lc-cache-write tier2 /facebook/react hooks "$TMP/docs.md"
+  run bash "$RUNNER" lc-cache-write tier2 /owner/prewarmed hooks "$TMP/docs.md"
   [ "$status" -eq 0 ]
 
-  run bash "$RUNNER" lc-cache-lookup-docs /facebook/react hooks
+  run bash "$RUNNER" lc-cache-lookup-docs /owner/prewarmed hooks
   [ "$status" -eq 0 ]
   [[ "$output" == *"useEffect reference"* ]]
+
+  # Verify yellow-core-data remained completely untouched and research dir holds cache.
+  [ -z "$(ls -A "$TMP/yellow-core-data")" ]
+  [ -n "$(ls -A "$res_data")" ]
 }

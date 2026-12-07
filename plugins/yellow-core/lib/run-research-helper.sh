@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Execute a yellow-research context7 cache helper without failing when
-# yellow-research is absent or installed in a versioned plugin cache directory
-# (<marketplace>/yellow-research/<version>/scripts/...). Always exits 0.
+# yellow-research is absent, inactive for the current workspace, or installed
+# in a versioned plugin cache directory. Always exits 0.
 set -uo pipefail
 
 [ "$#" -ge 1 ] || exit 0
@@ -19,14 +19,22 @@ if [ -z "$ROOT" ]; then
 fi
 ROOT="${ROOT%/}"
 
+RESOLVED_MKT=""
+
+# Returns:
+#   0 = active in-scope install found (prints version)
+#   2 = readable valid registry with jq available, no in-scope entry (fail closed)
+#   1 = registry missing/unreadable or jq absent (allow semver scan fallback)
 _active_research_version() {
-  local cache="$1" file real mkt cwd tab ver
+  local cache="$1" file real mkt cwd tab ver rc
   file="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json"
   [ -f "$file" ] && command -v jq >/dev/null 2>&1 || return 1
+  jq empty "$file" >/dev/null 2>&1 || return 1
   real=$(cd -P -- "$cache" 2>/dev/null && pwd -P) || return 1
   cwd=$(pwd -P) || return 1
   mkt="${real%/*}"
   mkt="${mkt##*/}"
+  RESOLVED_MKT="$mkt"
   tab=$(printf '\t')
   ver=$(jq -r --arg key "yellow-research@$mkt" '
       (.plugins[$key] // empty) | if type == "array" then .[] else . end
@@ -49,37 +57,75 @@ _active_research_version() {
         break
       }
     done)
-  [ -n "$ver" ] || return 1
+  rc=$?
+  [ "$rc" -eq 0 ] || return 1
+  [ -n "$ver" ] || return 2
   printf '%s' "$ver"
 }
 
 _resolve_research_helper() {
-  local sibling cache ver dir name
+  local sibling cache real mkt ver rc dir name
   sibling="$ROOT/../yellow-research/scripts/$HELPER"
   if [ -f "$sibling" ]; then
     printf '%s' "$sibling"
     return 0
   fi
   cache="$ROOT/../../yellow-research"
-  if [ -d "$cache" ]; then
-    if ver=$(_active_research_version "$cache") && [ -f "$cache/$ver/scripts/$HELPER" ]; then
-      printf '%s' "$cache/$ver/scripts/$HELPER"
-      return 0
-    fi
-    ver=$(for dir in "$cache"/*/; do
-      [ -d "$dir" ] || continue
-      name="${dir%/}"
-      name="${name##*/}"
-      [[ "$name" =~ ^[0-9]+(\.[0-9]+)*$ ]] && [ -f "$dir/scripts/$HELPER" ] && printf '%s\n' "$name"
-    done | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
-    if [ -n "$ver" ] && [ -f "$cache/$ver/scripts/$HELPER" ]; then
-      printf '%s' "$cache/$ver/scripts/$HELPER"
-      return 0
-    fi
+  [ -d "$cache" ] || return 1
+  real=$(cd -P -- "$cache" 2>/dev/null && pwd -P) || return 1
+  mkt="${real%/*}"
+  RESOLVED_MKT="${mkt##*/}"
+  ver=$(_active_research_version "$cache")
+  rc=$?
+  if [ "$rc" -eq 0 ]; then
+    [ -f "$cache/$ver/scripts/$HELPER" ] && printf '%s' "$cache/$ver/scripts/$HELPER"
+    return $?
+  fi
+  [ "$rc" -eq 2 ] && return 1
+  ver=$(for dir in "$cache"/*/; do
+    [ -d "$dir" ] || continue
+    name="${dir%/}"
+    name="${name##*/}"
+    [[ "$name" =~ ^[0-9]+(\.[0-9]+)*$ ]] && [ -f "$dir/scripts/$HELPER" ] && printf '%s\n' "$name"
+  done | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
+  if [ -n "$ver" ] && [ -f "$cache/$ver/scripts/$HELPER" ]; then
+    printf '%s' "$cache/$ver/scripts/$HELPER"
+    return 0
   fi
   return 1
 }
 
+_resolve_research_data_dir() {
+  local cur="${CLAUDE_PLUGIN_DATA:-}" base data_root safe_mkt d
+  if [ -n "$cur" ]; then
+    base="${cur%/}"
+    base="${base##*/}"
+    case "$base" in
+      yellow-research | yellow-research-*) printf '%s' "$cur"; return 0 ;;
+    esac
+  fi
+  data_root="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/data"
+  if [ -n "$RESOLVED_MKT" ]; then
+    safe_mkt="${RESOLVED_MKT//[^A-Za-z0-9_-]/-}"
+    if [ -d "$data_root/yellow-research-$safe_mkt" ]; then
+      printf '%s' "$data_root/yellow-research-$safe_mkt"
+    elif [ -d "$data_root/yellow-research" ]; then
+      printf '%s' "$data_root/yellow-research"
+    else
+      printf '%s' "$data_root/yellow-research-$safe_mkt"
+    fi
+    return 0
+  fi
+  for d in "$data_root"/yellow-research*/; do
+    [ -d "$d" ] && { printf '%s' "${d%/}"; return 0; }
+  done
+  printf '%s' "$data_root/yellow-research-yellow-plugins"
+}
+
 target=$(_resolve_research_helper) || exit 0
 [ -f "$target" ] || exit 0
+research_data=$(_resolve_research_data_dir)
+if [ -n "$research_data" ]; then
+  export CLAUDE_PLUGIN_DATA="$research_data"
+fi
 exec bash "$target" "$@" 2>/dev/null || exit 0

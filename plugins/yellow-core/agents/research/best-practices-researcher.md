@@ -95,8 +95,14 @@ generic external sources.
 1. **Library documentation lookup (safe chain):**
    1. **(Optional, when yellow-research is installed)** Assign the library name
       to a variable first to prevent shell expansion, then try the pre-warmed
-      cache via
-      `lib_name='<library-name>'; bash "${CLAUDE_PLUGIN_ROOT}/lib/run-research-helper.sh" lc-cache-lookup "$lib_name" 2>/dev/null || true`.
+      cache:
+
+      ```sh
+      lib_name='<library-name>'
+      bash "${CLAUDE_PLUGIN_ROOT}/lib/run-research-helper.sh" \
+        lc-cache-lookup "$lib_name" 2>/dev/null || true
+      ```
+
       If output is non-empty, use it as the library-id, skip the
       `mcp__context7__resolve-library-id` call in step 1.3, and proceed
       directly to step 1.4 (tier2 cache-first document lookup). Empty
@@ -114,14 +120,24 @@ generic external sources.
       pick first result and annotate the matched slug in the citation;
       zero candidates → skip `query-docs` and proceed directly to step 1.5).
       **(Optional, when yellow-research is installed)** After a successful
-      resolve, write the result back to tier1 for reuse:
-      `bash "${CLAUDE_PLUGIN_ROOT}/lib/run-research-helper.sh" lc-cache-write tier1 "$lib_name" "$library_id" 2>/dev/null || true`
-      (advisory — always exits 0; a failed write never blocks the agent).
+      resolve, write the result back to tier1 for reuse (advisory — always exits
+      0; a failed write never blocks the agent):
+
+      ```sh
+      bash "${CLAUDE_PLUGIN_ROOT}/lib/run-research-helper.sh" \
+        lc-cache-write tier1 "$lib_name" "$library_id" 2>/dev/null || true
+      ```
+
       Proceed to step 1.4 with the resolved ID.
    4. **Tier2 (doc content) cache-first lookup.** **(Optional, when
       yellow-research is installed)** Before calling `query-docs`, try the
       tier2 cache:
-      `bash "${CLAUDE_PLUGIN_ROOT}/lib/run-research-helper.sh" lc-cache-lookup-docs "$library_id" "$topic" 2>/dev/null || true`.
+
+      ```sh
+      bash "${CLAUDE_PLUGIN_ROOT}/lib/run-research-helper.sh" \
+        lc-cache-lookup-docs "$library_id" "$topic" 2>/dev/null || true
+      ```
+
       If output is non-empty, use it directly and skip the MCP call. Empty
       output = cache miss / expired past the 4h TTL / helper absent /
       yellow-research not installed — call `mcp__context7__query-docs`
@@ -134,7 +150,15 @@ generic external sources.
       After a successful `query-docs` call, write the docs body back to
       tier2 via a temp file — this sidesteps shell quoting hazards for
       markdown content containing backticks, `$`, or embedded newlines:
-      `docs_file=$(mktemp); printf '%s' "$docs_body" >| "$docs_file"; bash "${CLAUDE_PLUGIN_ROOT}/lib/run-research-helper.sh" lc-cache-write tier2 "$library_id" "$topic" "$docs_file" 2>/dev/null || true; rm -f "$docs_file"`.
+
+      ```sh
+      docs_file=$(mktemp)
+      printf '%s' "$docs_body" >| "$docs_file"
+      bash "${CLAUDE_PLUGIN_ROOT}/lib/run-research-helper.sh" \
+        lc-cache-write tier2 "$library_id" "$topic" "$docs_file" \
+        2>/dev/null || true
+      rm -f "$docs_file"
+      ```
    5. Fall back to built-in `WebSearch` first to locate authoritative URLs
       (library name + topic as query), then use `WebFetch` to dereference
       specific URLs returned by that search. `WebFetch` is not used
