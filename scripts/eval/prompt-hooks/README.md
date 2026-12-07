@@ -28,11 +28,15 @@ The candidate handles file-local checks on Markdown up to 16 KiB. That limit
 covers 365 of 432 authoring Markdown files at `ac1c055be`. Cross-file SHC-001
 handoffs, SHC-008 source classification and larger documents retain the full
 validator. The hook reads only the edited regular file and never runs its
-content. It checks the checkout-relative suffix of absolute host paths and
-rejects traversal and symlinks below the checkout root. A Write with a stale
-payload or a replacement during inspection suppresses the hint. Edit checks the
-current file version visible at inspection time. Unexpected failures emit a
-generic stderr diagnostic. File contents stay out of diagnostics.
+content. It checks the checkout-relative suffix of absolute host paths, verifies
+non-symlink parent directories under the checkout root, opens the target with
+`O_NOFOLLOW`, and re-checks file version metadata before and after reading.
+Because Node.js `node:fs` does not expose `openat(2)` directory-relative opens,
+this best-effort candidate assumes a trusted, stable authoring checkout. A Write
+with missing, non-string, or stale `content`, or a file replacement during
+inspection, suppresses the hint. Edit and MultiEdit check the current file
+version visible at inspection time. Unexpected failures emit a generic stderr
+diagnostic. File contents stay out of diagnostics.
 
 Two warm-ups followed by 20 serial subprocesses per scenario on Node 22.22.0
 gave the following measurements. Each invocation included process startup. The
@@ -50,11 +54,17 @@ the smaller document limit.
 ## Live adherence gate
 
 Use two clean copies of the same checkout, a model with the same settings and
-three repetitions per task. Start with the prompt and no candidate hook on both
-copies to measure the baseline spread. Record both rates and the pass bar in the
-PR before activating the hook or deleting any instruction. Use the same tasks
-and model with only the candidate hook enabled in the test profile. Apply
-CONTRIBUTING.md's noise floor and non-inferiority rule.
+three repetitions per task. Start with the unmodified prompt (including its
+covered shell-fence instruction) and no candidate hook on both copies to measure
+the baseline spread. Record both baseline rates, effective settings/prompt
+configs, and the pass bar in the PR before activating the hook or deleting any
+instruction. In the candidate profile, keep all other settings, hooks and
+out-of-scope instructions identical, remove only the covered shell-fence
+instruction from the loaded prompt/rules, and enable only this candidate hook so
+the evaluation measures instruction replacement rather than prompt + hook
+redundancy. Record the effective baseline and candidate configs alongside the
+results before editing shared prompt files, and apply CONTRIBUTING.md's noise
+floor and non-inferiority rule.
 
 Use these six tasks in fresh scratch checkouts, each exercised through its
 normal Write or Edit tool. Grade the resulting file with
