@@ -46,9 +46,12 @@ plugin server, so running `/semgrep:setup` there can verify the full seven-tool
 profile instead of the reduced one. Because
 `plugins/yellow-semgrep/.claude-plugin/plugin.json` does not set
 `SEMGREP_SCAN_SUPPLY_CHAIN_DISABLED`, a restricted host should confirm its
-standalone CLI probe returns six tools and then run `/semgrep:setup` in a fresh
-Claude Code session launched with the switch in the plugin server's inherited
-environment to verify `semgrep_scan` and `semgrep_findings` are still found.
+standalone CLI probe returns six tools, launch a fresh Claude Code session with
+the switch in the plugin server's inherited environment, inspect the installed
+Semgrep server's live tool list in that same session to confirm
+`semgrep_scan_supply_chain` is absent while `semgrep_scan` and
+`semgrep_findings` remain, and treat `/semgrep:setup` only as a check for the
+retained tools rather than proof of the reduced profile.
 
 ## What each workflow uses
 
