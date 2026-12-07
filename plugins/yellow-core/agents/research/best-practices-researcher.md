@@ -71,11 +71,12 @@ generic external sources.
      in this agent is the broader "Library documentation lookup" step —
      sub-numbering keeps the safe chain nested under that parent without
      renumbering the agent's outer Phase 1 steps; (2) Step 1.1 adds an
-     optional pre-warmed-cache lookup via lc-cache-lookup at
-     ${CLAUDE_PLUGIN_ROOT}/../yellow-research/scripts/lc-cache-lookup (the
-     established cross-plugin path pattern; bash exit 127 when
-     yellow-research is absent is absorbed into the empty-output branch
-     by 2>/dev/null || true); (3) Step 1.3 pulls in the disambiguation
+     optional pre-warmed-cache lookup via
+     `${CLAUDE_PLUGIN_ROOT}/lib/run-research-helper.sh lc-cache-lookup`
+     (resolves both source-tree `yellow-research` siblings and versioned
+     marketplace cache installs under `../../yellow-research/<ver>`; exits 0
+     with empty output when yellow-research is absent); (3) Step 1.3 pulls in
+     the disambiguation
      rule from SKILL.md's separate "Disambiguation" section (kept
      together here for cross-plugin consumers that don't see the rest of
      the skill); (4) Step 1.5 names `WebFetch` alongside `WebSearch`
@@ -83,9 +84,9 @@ generic external sources.
      prefix is `[best-practices-researcher]` not `[library-context]` in
      the unavailable-fallback and rate-limited log strings, since this
      agent owns the inlined safe chain; (6) Step 1.3 and Step 1.4 add
-     tier1/tier2 runtime writeback via lc-cache-write at
-     ${CLAUDE_PLUGIN_ROOT}/../yellow-research/scripts/lc-cache-write (same
-     cross-plugin path pattern, same 2>/dev/null || true absorption) —
+     tier1/tier2 runtime writeback via
+     `${CLAUDE_PLUGIN_ROOT}/lib/run-research-helper.sh lc-cache-write` (same
+     wrapper, same 2>/dev/null || true absorption) —
      Step 1.4 was split out of the former combined
      resolve-library-id+query-docs step so the tier2 cache-first check
      has its own step, symmetric to Step 1.1's tier1 cache-first check.
@@ -94,14 +95,15 @@ generic external sources.
 1. **Library documentation lookup (safe chain):**
    1. **(Optional, when yellow-research is installed)** Assign the library name
       to a variable first to prevent shell expansion, then try the pre-warmed
-      cache via `lib_name='<library-name>'; bash "${CLAUDE_PLUGIN_ROOT}/../yellow-research/scripts/lc-cache-lookup" "$lib_name" 2>/dev/null || true`.
+      cache via
+      `lib_name='<library-name>'; bash "${CLAUDE_PLUGIN_ROOT}/lib/run-research-helper.sh" lc-cache-lookup "$lib_name" 2>/dev/null || true`.
       If output is non-empty, use it as the library-id, skip the
       `mcp__context7__resolve-library-id` call in step 1.3, and proceed
       directly to step 1.4 (tier2 cache-first document lookup). Empty
       output = cache miss / helper absent /
-      yellow-research not installed — proceed to step 1.2 below. The trailing
-      `|| true` ensures bash exit 127 (binary absent when yellow-research is
-      not installed) is treated identically to a cache miss; never treat a
+      yellow-research not installed — proceed to step 1.2 below. The wrapper
+      exits 0 with empty output when yellow-research is not installed so
+      absent helpers are treated identically to a cache miss; never treat a
       missing helper as an error.
    2. Detect context7 via `ToolSearch("context7")`. If
       `mcp__context7__resolve-library-id` is not present, annotate
@@ -113,12 +115,13 @@ generic external sources.
       zero candidates → skip `query-docs` and proceed directly to step 1.5).
       **(Optional, when yellow-research is installed)** After a successful
       resolve, write the result back to tier1 for reuse:
-      `bash "${CLAUDE_PLUGIN_ROOT}/../yellow-research/scripts/lc-cache-write" tier1 "$lib_name" "$library_id" 2>/dev/null || true`
+      `bash "${CLAUDE_PLUGIN_ROOT}/lib/run-research-helper.sh" lc-cache-write tier1 "$lib_name" "$library_id" 2>/dev/null || true`
       (advisory — always exits 0; a failed write never blocks the agent).
       Proceed to step 1.4 with the resolved ID.
    4. **Tier2 (doc content) cache-first lookup.** **(Optional, when
       yellow-research is installed)** Before calling `query-docs`, try the
-      tier2 cache: `bash "${CLAUDE_PLUGIN_ROOT}/../yellow-research/scripts/lc-cache-lookup-docs" "$library_id" "$topic" 2>/dev/null || true`.
+      tier2 cache:
+      `bash "${CLAUDE_PLUGIN_ROOT}/lib/run-research-helper.sh" lc-cache-lookup-docs "$library_id" "$topic" 2>/dev/null || true`.
       If output is non-empty, use it directly and skip the MCP call. Empty
       output = cache miss / expired past the 4h TTL / helper absent /
       yellow-research not installed — call `mcp__context7__query-docs`
@@ -131,7 +134,7 @@ generic external sources.
       After a successful `query-docs` call, write the docs body back to
       tier2 via a temp file — this sidesteps shell quoting hazards for
       markdown content containing backticks, `$`, or embedded newlines:
-      `docs_file=$(mktemp); printf '%s' "$docs_body" > "$docs_file"; bash "${CLAUDE_PLUGIN_ROOT}/../yellow-research/scripts/lc-cache-write" tier2 "$library_id" "$topic" "$docs_file" 2>/dev/null || true; rm -f "$docs_file"`.
+      `docs_file=$(mktemp); printf '%s' "$docs_body" >| "$docs_file"; bash "${CLAUDE_PLUGIN_ROOT}/lib/run-research-helper.sh" lc-cache-write tier2 "$library_id" "$topic" "$docs_file" 2>/dev/null || true; rm -f "$docs_file"`.
    5. Fall back to built-in `WebSearch` first to locate authoritative URLs
       (library name + topic as query), then use `WebFetch` to dereference
       specific URLs returned by that search. `WebFetch` is not used
