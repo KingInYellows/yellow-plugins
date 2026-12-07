@@ -62,136 +62,260 @@ SOURCE_SECTION = re.compile(
 )
 
 
+ASYNC_RESULT_TOOLS = {
+    ("exa", "deep_researcher_check"),
+    ("parallel", "getResultMarkdown"),
+}
+PENDING_ASYNC = re.compile(
+    r"\b(?:pending|in[\s-]+progress|queued|processing|running|waiting|"
+    r"check\s+back|poll\s+again|"
+    r"not\s+(?:yet\s+)?(?:ready|complete|completed|finished)|"
+    r"(?:task|job|request)\s+(?:created|started|submitted)|"
+    r"track(?:ing)?\s+(?:url|link|page)|view\s+progress)\b",
+    re.I,
+)
+STATUS_KEYS = ("status", "state", "status_code", "statusCode", "http_status")
+ERROR_KEYS = ("error", "errors", "isError", "is_error")
+IGNORE_LINK_LABELS = {"help", "docs", "documentation", "status", "job", "details"}
+
+
 def successful(status):
     normalized = str(status).strip().lower()
     return normalized in SUCCESS or bool(re.fullmatch(r"2\d\d", normalized))
 
 
-def has_source(payload):
-    """Accept linked search results or citations. Unrecognized formats need manual grading."""
-    if isinstance(payload, list):
-        return any(has_source(item) for item in payload)
-    if isinstance(payload, dict):
-        for key in ("status", "state", "status_code", "statusCode", "http_status"):
-            if key in payload and not successful(payload[key]):
-                return False
-        if (
-            any(payload.get(k) for k in ("error", "errors", "isError", "is_error"))
-            or payload.get("ok") is False
-            or payload.get("success") is False
-        ):
-            return False
-        if payload.get("type") == "text":
-            return has_source(payload.get("text"))
-        if SOURCE_URL.fullmatch(str(payload.get("url", ""))) and any(
-            isinstance(payload.get(k), str) and payload[k].strip()
-            for k in ("title", "text", "snippet", "content", "description")
-        ):
+def _dict_error_flag(payload):
+    if payload.get("ok") is False or payload.get("success") is False:
+        return True
+    return any(payload.get(k) for k in ERROR_KEYS)
+
+
+def _dict_status_bad(payload):
+    return any(k in payload and not successful(payload[k]) for k in STATUS_KEYS)
+
+
+def _list_has_success_status(payload):
+    for item in payload:
+        if _dict_has_success_status(item):
             return True
-        # Some APIs list bare citation URLs separately from the answer.
-        for key in SOURCE_FIELDS:
-            citations = payload.get(key)
-            if has_source(citations):
-                return True
-            if (
-                isinstance(citations, list)
-                and any(
-                    isinstance(c, str) and SOURCE_URL.fullmatch(c) for c in citations
-                )
-                and any(
-                    isinstance(payload.get(k), str) and payload[k].strip()
-                    for k in ("answer", "report", "content", "text")
-                )
-            ):
-                return True
-        return any(has_source(payload.get(key)) for key in RESULT_FIELDS)
-    if not isinstance(payload, str):
+    return False
+
+
+def _has_direct_success(payload):
+    for key in STATUS_KEYS:
+        if key in payload and successful(payload[key]):
+            return True
+    return False
+
+
+def _dict_has_success_status(payload):
+    if isinstance(payload, list):
+        return _list_has_success_status(payload)
+    if not isinstance(payload, dict):
         return False
-    body = payload.strip()
-    if body.startswith(("{", "[")):
-        try:
-            return has_source(json.loads(body))
-        except ValueError:
-            pass  # Markdown links can also begin with a bracket.
-    if ERROR_LINE.search(body) or any(
-        not successful(s) for s in TEXT_STATUS.findall(body)
-    ):
+    if _dict_error_flag(payload) or _dict_status_bad(payload):
         return False
-    if not SOURCE_URL.search(body):
+    if _has_direct_success(payload):
+        return True
+    return any(_dict_has_success_status(payload.get(k)) for k in RESULT_FIELDS)
+
+
+def _has_nonempty_text(payload, keys):
+    return any(isinstance(payload.get(k), str) and payload[k].strip() for k in keys)
+
+
+def _citations_with_body(payload, citations):
+    if not isinstance(citations, list):
         return False
-    links = MARKDOWN_SOURCE.findall(body)
-    return bool(
-        any(
-            label.strip().lower()
-            not in {"help", "docs", "documentation", "status", "job", "details"}
-            for label in links
-        )
-        or (URL_FIELD.search(body) and SOURCE_TEXT.search(body))
-        or (SOURCE_SECTION.search(body) and len(SOURCE_URL.sub("", body).split()) >= 6)
+    has_url = any(isinstance(c, str) and SOURCE_URL.fullmatch(c) for c in citations)
+    return has_url and _has_nonempty_text(payload, ("answer", "report", "content", "text"))
+
+
+def _url_record_has_source(payload):
+    return SOURCE_URL.fullmatch(str(payload.get("url", ""))) and _has_nonempty_text(
+        payload, ("title", "text", "snippet", "content", "description")
     )
 
 
-def summarize(events, meta, agent_id, model, minimum):
-    calls = {}
-    returned = set()
-    models = set()
-    efforts = set()
+def _dict_sources_present(payload):
+    for key in SOURCE_FIELDS:
+        citations = payload.get(key)
+        if has_source(citations) or _citations_with_body(payload, citations):
+            return True
+    return any(has_source(payload.get(k)) for k in RESULT_FIELDS)
+
+
+def _dict_has_source(payload, async_result=False):
+    if _dict_error_flag(payload) or _dict_status_bad(payload):
+        return False
+    if payload.get("type") == "text":
+        return has_source(payload.get("text"), async_result=async_result)
+    if _url_record_has_source(payload):
+        return True
+    return _dict_sources_present(payload)
+
+
+def _has_real_markdown_link(body):
+    return any(
+        label.strip().lower() not in IGNORE_LINK_LABELS
+        for label in MARKDOWN_SOURCE.findall(body)
+    )
+
+
+def _bad_text_status(body):
+    statuses = TEXT_STATUS.findall(body)
+    return any(not successful(s) for s in statuses)
+
+
+def _async_text_invalid(body):
+    if ERROR_LINE.search(body) or PENDING_ASYNC.search(body):
+        return True
+    return _bad_text_status(body) or not SOURCE_URL.search(body)
+
+
+def _async_str_has_source(body):
+    if _async_text_invalid(body):
+        return False
+    if URL_FIELD.search(body) and SOURCE_TEXT.search(body):
+        return True
+    prose_words = len(SOURCE_URL.sub("", body).split())
+    if prose_words < 10:
+        return False
+    if SOURCE_SECTION.search(body):
+        return True
+    return bool(TEXT_STATUS.findall(body)) and _has_real_markdown_link(body)
+
+
+def _sync_text_invalid(body):
+    return ERROR_LINE.search(body) or _bad_text_status(body) or not SOURCE_URL.search(body)
+
+
+def _sync_str_has_source(body):
+    if _sync_text_invalid(body):
+        return False
+    if _has_real_markdown_link(body):
+        return True
+    if URL_FIELD.search(body) and SOURCE_TEXT.search(body):
+        return True
+    return bool(SOURCE_SECTION.search(body) and len(SOURCE_URL.sub("", body).split()) >= 6)
+
+
+def _str_has_source(payload, async_result=False):
+    body = payload.strip()
+    if body.startswith(("{", "[")):
+        try:
+            return has_source(json.loads(body), async_result=async_result)
+        except ValueError:
+            pass  # Markdown links can also begin with a bracket.
+    return _async_str_has_source(body) if async_result else _sync_str_has_source(body)
+
+
+def _dict_or_wrapped_has_source(payload, async_result=False):
+    if payload.get("type") == "text":
+        return has_source(payload.get("text"), async_result=async_result)
+    if async_result and not _dict_has_success_status(payload):
+        return False
+    return _dict_has_source(payload, async_result=async_result)
+
+
+def has_source(payload, async_result=False):
+    """Accept linked search results or citations. Unrecognized formats need manual grading."""
+    if isinstance(payload, list):
+        return any(has_source(item, async_result=async_result) for item in payload)
+    if isinstance(payload, dict):
+        return _dict_or_wrapped_has_source(payload, async_result=async_result)
+    if isinstance(payload, str):
+        return _str_has_source(payload, async_result=async_result)
+    return False
+
+
+def _is_terminal_block(block, stop_reason):
+    if block.get("type") == "text":
+        return stop_reason == "end_turn" and bool(block.get("text", "").strip())
+    return (
+        block.get("name") == "SubagentHandback"
+        and bool((block.get("input") or {}).get("message", "").strip())
+    )
+
+
+def _record_tool_use(block, calls):
+    match = NAMESPACED_TOOL.fullmatch(block.get("name", ""))
+    if match and match[1] in SOURCE_TOOLS and block.get("id"):
+        calls[block["id"]] = (match[1], match[2])
+
+
+def _consume_assistant(event, message, calls):
+    if event.get("isApiErrorMessage"):
+        return False
     terminal = False
-    for event in events:
-        # Request snapshots also carry messages, but only actual sidechain
-        # assistant/user events document execution in this specific launch.
-        if not event.get("isSidechain") or event.get("agentId") != agent_id:
+    stop_reason = message.get("stop_reason")
+    for block in message.get("content") or []:
+        if not isinstance(block, dict):
             continue
-        kind = event.get("type")
-        message = event.get("message") or {}
-        if kind == "assistant":
-            terminal = False
-            efforts.add(event.get("effort") or "unknown")
-            models.add(message.get("model") or "unknown")
-            for block in message.get("content") or []:
-                if not isinstance(block, dict) or event.get("isApiErrorMessage"):
-                    continue
-                if (
-                    block.get("type") == "text"
-                    and message.get("stop_reason") == "end_turn"
-                    and block.get("text", "").strip()
-                ):
-                    terminal = True
-                if block.get("type") != "tool_use":
-                    continue
-                if (
-                    block.get("name") == "SubagentHandback"
-                    and (block.get("input") or {}).get("message", "").strip()
-                ):
-                    terminal = True
-                match = NAMESPACED_TOOL.fullmatch(block.get("name", ""))
-                if match and match[1] in SOURCE_TOOLS and block.get("id"):
-                    calls[block["id"]] = (match[1], match[2])
-        elif kind == "user":
-            for block in message.get("content") or []:
-                if not isinstance(block, dict) or block.get("type") != "tool_result":
-                    continue
-                key = block.get("tool_use_id")
-                if key not in calls or block.get("is_error") or key in returned:
-                    continue
-                provider, tool = calls[key]
-                if tool in SOURCE_TOOLS[provider] and has_source(block.get("content")):
-                    returned.add(key)
-    expected = f"claude-{model}-"
-    attempted = Counter(provider for provider, _ in calls.values())
-    completed = Counter(calls[key][0] for key in returned)
+        if _is_terminal_block(block, stop_reason):
+            terminal = True
+        if block.get("type") == "tool_use":
+            _record_tool_use(block, calls)
+    return terminal
+
+
+def _qualifying_result(block, calls, returned):
+    key = block.get("tool_use_id")
+    if key not in calls or block.get("is_error") or key in returned:
+        return None
+    provider, tool = calls[key]
+    is_async = (provider, tool) in ASYNC_RESULT_TOOLS
+    if tool in SOURCE_TOOLS[provider] and has_source(block.get("content"), async_result=is_async):
+        return key
+    return None
+
+
+def _consume_user(message, calls, returned):
+    for block in message.get("content") or []:
+        if not isinstance(block, dict) or block.get("type") != "tool_result":
+            continue
+        key = _qualifying_result(block, calls, returned)
+        if key is not None:
+            returned.add(key)
+
+
+def _is_eligible(meta, terminal, efforts, models, expected, completed, minimum):
+    if meta.get("agentType") != "yellow-research:research:research-conductor":
+        return False
+    if meta.get("finished") is not True or not terminal or efforts != {"high"}:
+        return False
+    return (
+        len(models) == 1
+        and next(iter(models)).startswith(expected)
+        and len(completed) >= minimum
+    )
+
+
+def _process_event(event, state):
+    kind, message = event.get("type"), event.get("message") or {}
+    if kind == "assistant":
+        state["efforts"].add(event.get("effort") or "unknown")
+        state["models"].add(message.get("model") or "unknown")
+        state["terminal"] = _consume_assistant(event, message, state["calls"])
+    elif kind == "user":
+        _consume_user(message, state["calls"], state["returned"])
+
+
+def summarize(events, meta, agent_id, model, minimum):
+    state = {"calls": {}, "returned": set(), "models": set(), "efforts": set(), "terminal": False}
+    for event in events:
+        if event.get("isSidechain") and event.get("agentId") == agent_id:
+            _process_event(event, state)
+    attempted = Counter(provider for provider, _ in state["calls"].values())
+    completed = Counter(state["calls"][key][0] for key in state["returned"])
+    eligible = _is_eligible(
+        meta, state["terminal"], state["efforts"], state["models"],
+        f"claude-{model}-", completed, minimum,
+    )
     return {
-        "eligible_for_quality_grading": bool(
-            meta.get("agentType") == "yellow-research:research:research-conductor"
-            and meta.get("finished") is True
-            and terminal
-            and efforts == {"high"}
-            and len(models) == 1
-            and next(iter(models)).startswith(expected)
-            and len(completed) >= minimum
-        ),
-        "models": sorted(models),
-        "efforts": sorted(efforts),
+        "eligible_for_quality_grading": eligible,
+        "models": sorted(state["models"]),
+        "efforts": sorted(state["efforts"]),
         "attempted_provider_calls": dict(sorted(attempted.items())),
         "source_tool_results": dict(sorted(completed.items())),
     }

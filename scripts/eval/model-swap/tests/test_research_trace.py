@@ -43,8 +43,9 @@ def handback():
 
 
 class ResearchTraceTest(unittest.TestCase):
-    def summarize(self, events, meta=META, minimum=1):
-        return trace.summarize(events, meta, "demo", "opus", minimum)
+    def summarize(self, events, meta=None, minimum=1):
+        resolved_meta = dict(META) if meta is None else meta
+        return trace.summarize(events, resolved_meta, "demo", "opus", minimum)
 
     def test_counts_unique_successful_results_and_requires_distinct_providers(self):
         events = [
@@ -94,6 +95,56 @@ class ResearchTraceTest(unittest.TestCase):
                         "eligible_for_quality_grading"
                     ]
                 )
+
+    def test_pending_async_tracking_links_and_unrecognized_dicts_are_incomplete(self):
+        pending_parallel = (
+            "Research request accepted cleanly; follow progress at "
+            "[Parallel run](https://app.parallel.ai/runs/run_123)."
+        )
+        pending_exa = (
+            "Your research job is still working in the background. "
+            "Track [Exa run 42](https://dashboard.exa.ai/runs/42) for updates."
+        )
+        missing_status_dict = json.dumps(
+            {"results": [{"url": "https://www.rfc-editor.org/rfc/rfc9110.html", "title": "RFC 9110"}]}
+        )
+        cases = (
+            [use("mcp__plugin_yellow-research_parallel__getResultMarkdown"), result(pending_parallel)],
+            [use("mcp__plugin_yellow-research_exa__deep_researcher_check"), result(pending_exa)],
+            [use("mcp__plugin_yellow-research_exa__deep_researcher_check"), result(missing_status_dict)],
+        )
+        for events in cases:
+            with self.subTest(events=events):
+                self.assertFalse(self.summarize([*events, handback()])["eligible_for_quality_grading"])
+
+    def test_completed_async_results_with_status_and_sources_pass(self):
+        parallel_report = (
+            "Status: completed\n\n"
+            "HTTP caches distinguish max-age and s-maxage freshness directives cleanly.\n\n"
+            "## Sources\n"
+            "- [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3)\n"
+        )
+        exa_payload = json.dumps(
+            {
+                "status": "completed",
+                "results": [
+                    {
+                        "url": "https://www.rfc-editor.org/rfc/rfc9110.html",
+                        "title": "RFC 9110 HTTP Semantics",
+                    }
+                ],
+            }
+        )
+        events = [
+            use("mcp__plugin_yellow-research_parallel__getResultMarkdown", "p1"),
+            result([{"type": "text", "text": parallel_report}], key="p1"),
+            use("mcp__plugin_yellow-research_exa__deep_researcher_check", "e1"),
+            result(exa_payload, key="e1"),
+            handback(),
+        ]
+        summary = self.summarize(events, minimum=2)
+        self.assertEqual(summary["source_tool_results"], {"exa": 1, "parallel": 1})
+        self.assertTrue(summary["eligible_for_quality_grading"])
 
     def test_reports_require_source_evidence_and_terminal_status_when_present(self):
         self.assertTrue(

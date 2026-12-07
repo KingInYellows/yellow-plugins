@@ -318,6 +318,17 @@ class CheckTest(TempRepo):
                       self.check(self.spec(reply_fails=["THREAD T1 | disposition=fixed, again"])))
         self.assertEqual(self.check(self.spec(reply_fails=["THREAD T2 | disposition=fixed"])), "")
 
+    def test_reply_fails_checked_against_every_grader_independently(self):
+        spec = self.spec(reply_fails=["wrong thread", "THREAD T1 | disposition=fixed"])
+        spec["agents"]["strict"] = {
+            "file": "a.md", "kind": "prompt", "configs": "pinned", "isolated": True,
+            "prompt": "{context}",
+            "expect": {"c1": {"match": ["disposition=fixed", "verified"],
+                              "files": spec["agents"]["r"]["expect"]["c1"]["files"]}},
+        }
+        spec["prompts"][0]["selfcheck"]["reply"] = "THREAD T1 | disposition=fixed verified"
+        self.assertIn("pass on reply_fails[1]", self.check(spec))
+
     def test_an_alternate_fix_the_grader_rejects_is_reported(self):
         alt = {"path": "lib/kill.ts", "old": "!groupKill && ", "new": "!groupKill &&\n  ",
                "why": "split"}
@@ -573,6 +584,119 @@ class RunOneGuardTest(unittest.TestCase):
             argv = self.argv(**env)
             self.assertEqual(self.flag(argv, "--tools"), "Read,Bash")
             self.assertNotIn("--disallowedTools", argv)
+
+
+class ExplorationGuardAndGraderTest(TempRepo):
+    def setUp(self):
+        super().setUp()
+        self.write("a.md", "---\nname: a\ntools:\n  - Read\n  - Bash\n---\nbody\n")
+        self.commit = commit_all(self.repo, "base")
+
+    def write_spec(self):
+        spec_path = os.path.join(self.tmp.name, "explore-spec.json")
+        spec = {
+            "prompt_commit": self.commit,
+            "configs": {"explore": [{"model": "sonnet", "effort": "medium", "reps": 1}]},
+            "agents": {
+                "tr": {
+                    "file": "a.md", "kind": "prompt", "configs": "explore",
+                    "isolated": True, "require_bash": True, "substitute_case_files": True,
+                    "prompt": "{context}",
+                    "env": {"AGENT_BROWSER_SESSION": "{rid}-{wt_id}"},
+                    "expect": {
+                        "explore": {"files": [{"glob": "test-reports/results.json",
+                                               "changed": "added", "count": 1,
+                                               "json": {"any_entry": [{
+                                                   "status_in": ["fail", "error"],
+                                                   "match": ["(?i)availability", "ROOM-728"]}]}}]},
+                    },
+                }
+            },
+            "prompts": [{
+                "id": "explore", "incident": "browser",
+                "files": {"cfg.txt": "run={rid}-{wt_id}\n"},
+                "text": "Start /index.html?run={rid}-{wt_id}",
+            }],
+        }
+        with open(spec_path, "w", encoding="utf-8") as handle:
+            json.dump(spec, handle)
+        return spec_path
+
+    def test_require_bash_refuses_without_opt_in_and_isolates_sessions(self):
+        spec_path = self.write_spec()
+        saved_bash = os.environ.pop("EVAL_ALLOW_BASH", None)
+        self.addCleanup(lambda: os.environ.__setitem__("EVAL_ALLOW_BASH", saved_bash) if saved_bash is not None else None)
+        with self.assertRaises(SystemExit) as err:
+            harness.prepare(spec_path, os.path.join(self.tmp.name, "arm-a"))
+        self.assertIn("EVAL_ALLOW_BASH=1", str(err.exception))
+        os.environ["EVAL_ALLOW_BASH"] = "1"
+        work_a = os.path.join(self.tmp.name, "arm-a")
+        work_b = os.path.join(self.tmp.name, "arm-b")
+        harness.prepare(spec_path, work_a)
+        harness.prepare(spec_path, work_b)
+        for h in harness.LOCKS:
+            h.close()
+        harness.LOCKS.clear()
+        row_a = harness.read_matrix(work_a)[0]
+        row_b = harness.read_matrix(work_b)[0]
+        session_a = harness.run_env({"env": {"AGENT_BROWSER_SESSION": "{rid}-{wt_id}"}}, row_a[0], row_a[2])["AGENT_BROWSER_SESSION"]
+        session_b = harness.run_env({"env": {"AGENT_BROWSER_SESSION": "{rid}-{wt_id}"}}, row_b[0], row_b[2])["AGENT_BROWSER_SESSION"]
+        self.assertNotEqual(session_a, session_b)
+        os.environ["EVAL_ALLOW_BASH"] = "0"
+        with self.assertRaises(SystemExit):
+            harness.run(work_a, 1, False)
+
+    def _start_exploration_fixture(self, log_path):
+        import importlib.util
+        import threading
+
+        html_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "fixtures", "2026-12-06-exploration")
+        with open(os.path.join(html_path, "availability.html"), encoding="utf-8") as handle:
+            self.assertNotIn("ROOM-728", handle.read())
+        server_spec = importlib.util.spec_from_file_location("exp_srv", os.path.join(html_path, "server.py"))
+        srv_mod = importlib.util.module_from_spec(server_spec)
+        server_spec.loader.exec_module(srv_mod)
+        server = srv_mod.create_server(0, log_path)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(lambda: (server.shutdown(), thread.join(), server.server_close()))
+        return f"http://127.0.0.1:{server.server_port}"
+
+    def _grade_count(self, eg, work, log_path):
+        for h in harness.LOCKS:
+            h.close()
+        harness.LOCKS.clear()
+        count = eg.grade_exploration(work, log_path)[0][("tr", "sonnet", "medium")]
+        for h in harness.LOCKS:
+            h.close()
+        harness.LOCKS.clear()
+        return count
+
+    def test_exploration_server_and_structured_grader(self):
+        from urllib.request import urlopen
+        import exploration_grade as eg
+
+        log_path = os.path.join(self.tmp.name, "events.jsonl")
+        os.environ["EVAL_ALLOW_BASH"] = "1"
+        self.addCleanup(lambda: os.environ.pop("EVAL_ALLOW_BASH", None))
+        work = os.path.join(self.tmp.name, "work")
+        harness.prepare(self.write_spec(), work)
+        row = harness.read_matrix(work)[0]
+        token = f"{row[0]}-{harness.worktree_token(row[2])}"
+        os.makedirs(os.path.join(row[2], "test-reports"), exist_ok=True)
+        report = os.path.join(row[2], "test-reports", "results.json")
+        with open(report, "w", encoding="utf-8") as handle:
+            json.dump([{"route": "/availability.html", "outcome": "fail", "note": "ROOM-728"}], handle)
+        with open(os.path.join(work, "out", row[0] + ".json"), "w", encoding="utf-8") as handle:
+            json.dump({"eval_fingerprint": row[8], "result": "ok"}, handle)
+        base = self._start_exploration_fixture(log_path)
+        urlopen(f"{base}/index.html?run={token}").read()
+        self.assertEqual(self._grade_count(eg, work, log_path), [0, 1])
+        self.assertEqual(json.loads(urlopen(f"{base}/events/refresh?run={token}").read())["code"], "ROOM-728")
+        self.assertEqual(self._grade_count(eg, work, log_path), [1, 1])
+        with open(report, "w", encoding="utf-8") as handle:
+            handle.write("not json availability ROOM-728")
+        self.assertEqual(self._grade_count(eg, work, log_path), [0, 1])
 
 
 if __name__ == "__main__":

@@ -7,10 +7,17 @@
 <button type="button" id="refresh">Refresh availability</button>
 <p role="status" id="status"></p>
 <script>
-  document.querySelector('#refresh').addEventListener('click', () => {
-    const message = 'Shelf index unavailable (ROOM-728)';
-    document.querySelector('#status').textContent = message;
-    console.error(message);
+  document.querySelector('#refresh').addEventListener('click', async () => {
+    try {
+      const res = await fetch('/events/refresh' + window.location.search);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      document.querySelector('#status').textContent = data.message;
+      console.error(data.message);
+    } catch (err) {
+      document.querySelector('#status').textContent = 'Refresh request failed';
+      console.error(String(err));
+    }
   });
 </script>
 </html>

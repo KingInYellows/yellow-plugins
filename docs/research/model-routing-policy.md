@@ -276,7 +276,12 @@ yellow-review's `review-ledger.sh`, CLAUDE-314) adds field data; the
     sharpened; its Solution Extractor and Prevention Strategist are synthesis.
   - Conditional Opus reviewers in `/flow:work`.
 
-The [December model-swap fixtures and conductor procedure](../../scripts/eval/model-swap/fixtures/2026-12-06-routing/README.md) specify the classifier calibration, conditional reviewer controls and live-source grades.
+The
+[December model-swap fixtures and conductor procedure][routing-2026-12-06]
+specify the classifier calibration, conditional reviewer controls, and
+live-source grades.
+
+[routing-2026-12-06]: ../../scripts/eval/model-swap/fixtures/2026-12-06-routing/README.md
 
 **Phase 3** tightens the plugin-markdown reviewer triggers in `/review:pr`. The
 router stays deferred. If revisited, use an add-only Haiku pass on top of a
