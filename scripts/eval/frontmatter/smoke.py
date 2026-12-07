@@ -73,15 +73,25 @@ def command_definition(source, command):
     return metadata, body
 
 
-def install_fixture(base, cli):
-    marketplace = base / "market"
-    plugin = marketplace / "plugin"
-    metadata = {
-        "name": "probe",
-        "version": "1.0.0",
-        "description": "Local runtime probe.",
-    }
-    write(plugin / ".claude-plugin/plugin.json", metadata)
+TURN_LIMIT_RE = re.compile(
+    r"(?:max(?:imum)?\s+turns?|turn\s+limit|reached\s+max)", re.I
+)
+BASE_METADATA = {
+    "name": "probe",
+    "version": "1.0.0",
+    "description": "Local runtime probe.",
+}
+TARGET_COMMANDS = [
+    ("ci", "diagnose"),
+    ("ci", "setup-runner-targets"),
+    ("ci", "setup-self-hosted"),
+    ("ci", "status"),
+    ("debt", "status"),
+    ("semgrep", "status"),
+]
+
+
+def _write_agent_fixtures(plugin):
     for name, field in [
         ("control", ""),
         ("cap", "maxTurns: 1\n"),
@@ -94,50 +104,49 @@ def install_fixture(base, cli):
                 f"model: haiku\n{field}---\n{CHILD}\nRead the supplied fixture.\n"
             ),
         )
+
+
+def _write_command_variants(marketplace, repo):
     command_rows = []
-    repo = Path(__file__).resolve().parents[3]
-    commands = [
-        ("ci", "diagnose"),
-        ("ci", "setup-runner-targets"),
-        ("ci", "setup-self-hosted"),
-        ("ci", "status"),
-        ("debt", "status"),
-        ("semgrep", "status"),
-    ]
-    for namespace, name in commands:
+    for namespace, name in TARGET_COMMANDS:
         relative = Path(namespace, name + ".md")
-        path = repo / "plugins" / ("yellow-" + namespace) / "commands" / relative
-        source = path.read_text(encoding="utf-8")
+        source = (repo / "plugins" / f"yellow-{namespace}" / "commands" / relative).read_text(encoding="utf-8")
         command = f"{namespace}:{name}"
         baseline, body = command_definition(source, command)
         heading = next(line for line in body.splitlines() if line.startswith("# "))
         command_rows.append((command, baseline["model"], heading))
         for profile in ("direct", "forked"):
-            metadata_for_profile = dict(baseline)
+            meta = dict(baseline)
             if profile == "forked":
-                metadata_for_profile.update(context="fork", background=False)
-            header = yaml.safe_dump(metadata_for_profile, sort_keys=False, width=4096)
-            write(
-                marketplace / profile / "commands" / relative,
-                f"---\n{header}---\n{body}",
-            )
+                meta.update(context="fork", background=False)
+            header = yaml.safe_dump(meta, sort_keys=False, width=4096)
+            write(marketplace / profile / "commands" / relative, f"---\n{header}---\n{body}")
+    return command_rows
 
-    entries = [dict(metadata, source="./plugin")]
+
+def _register_marketplace(marketplace, cli):
+    entries = [dict(BASE_METADATA, source="./plugin")]
     for profile in ("direct", "forked"):
-        meta = dict(metadata, name=profile)
+        meta = dict(BASE_METADATA, name=profile)
         write(marketplace / profile / ".claude-plugin/plugin.json", meta)
         entries.append(dict(meta, source=f"./{profile}"))
     write(
         marketplace / ".claude-plugin/marketplace.json",
-        {
-            "name": "local-probes",
-            "owner": {"name": "Fixture"},
-            "plugins": entries,
-        },
+        {"name": "local-probes", "owner": {"name": "Fixture"}, "plugins": entries},
     )
     cli(["plugin", "marketplace", "add", str(marketplace)])
     for entry in entries:
         cli(["plugin", "install", entry["name"] + "@local-probes", "--scope", "user"])
+
+
+def install_fixture(base, cli):
+    marketplace = base / "market"
+    plugin = marketplace / "plugin"
+    write(plugin / ".claude-plugin/plugin.json", BASE_METADATA)
+    _write_agent_fixtures(plugin)
+    repo = Path(__file__).resolve().parents[3]
+    command_rows = _write_command_variants(marketplace, repo)
+    _register_marketplace(marketplace, cli)
     return command_rows
 
 
@@ -195,6 +204,7 @@ class LocalServer(HTTPServer):
 
     def reset_turn(self):
         self.rows = []
+        self.agent_results = []
         self.delegated = False
         self.replies = {}
 
@@ -204,78 +214,105 @@ class LocalServer(HTTPServer):
         return connection, address
 
 
+def _flatten_tool_content(content):
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        return ""
+    parts = [b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text"]
+    return "\n".join(parts)
+
+
 class Messages(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def do_POST(self):
+    def _valid_length(self):
         if self.path.partition("?")[0] != "/v1/messages":
             self.send_error(404)
-            return
+            return None
         if not hmac.compare_digest(
             self.headers.get("x-api-key", "").encode(), self.server.key.encode()
         ):
             self.send_error(403)
-            return
+            return None
         length = self.headers.get("Content-Length") or ""
         if not re.fullmatch(r"[0-9]{1,10}", length) or not 0 < int(length) <= MAX_BODY:
             self.send_error(413)
-            return
+            return None
+        return int(length)
+
+    def _read_request(self, length):
         try:
-            request = json.loads(self.rfile.read(int(length)))
+            request = json.loads(self.rfile.read(length))
         except (ValueError, TimeoutError):
             self.send_error(400)
-            return
-        if (
-            not isinstance(request, dict)
-            or not isinstance(request.get("model"), str)
-            or not isinstance(request.get("messages"), list)
+            return None
+        if isinstance(request, dict) and isinstance(request.get("model"), str) and isinstance(
+            request.get("messages"), list
         ):
-            self.send_error(400)
-            return
-        # Ignore transport metadata on retries. The conversation and tool set
-        # uniquely identify each logical model turn in a fixture.
-        key = hashlib.sha256(
-            json.dumps(
-                [
-                    request.get(field)
-                    for field in ("model", "system", "messages", "tools")
-                ],
-                sort_keys=True,
-            ).encode()
-        ).digest()
-        if key not in self.server.replies:
-            self.server.replies[key] = self.reply(request)
-        payload = self.server.replies[key]
+            return request
+        self.send_error(400)
+        return None
+
+    def _request_key(self, request):
+        body = [request.get(f) for f in ("model", "system", "messages", "tools")]
+        return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).digest()
+
+    def _write_sse(self, payload):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
         self.wfile.write(payload)
 
-    def reply(self, request):
-        system = json.dumps(request.get("system"))
-        messages = json.dumps(request["messages"])
-        child = CHILD in system
+    def do_POST(self):
+        length = self._valid_length()
+        if length is None:
+            return
+        request = self._read_request(length)
+        if request is None:
+            return
+        key = self._request_key(request)
+        if key not in self.server.replies:
+            self.server.replies[key] = self.reply(request)
+        self._write_sse(self.server.replies[key])
+
+    def _record_msg_delegate_results(self, msg):
+        content = msg.get("content")
+        if msg.get("role") != "user" or not isinstance(content, list):
+            return
+        for block in content:
+            if isinstance(block, dict) and block.get("type") == "tool_result" and block.get("tool_use_id") == "toolu_delegate":
+                self.server.agent_results.append({
+                    "is_error": bool(block.get("is_error")),
+                    "content": _flatten_tool_content(block.get("content")),
+                })
+
+    def _record_agent_results(self, request_messages):
+        for msg in request_messages:
+            if isinstance(msg, dict):
+                self._record_msg_delegate_results(msg)
+
+    def _should_delegate(self, tools, messages):
+        if not self.server.agent or self.server.delegated:
+            return False
+        return "Agent" in tools and "Launch the test agent" in messages
+
+    def _choose_reply_block(self, request, child, messages):
         rows = self.server.rows
         child_turn = 1 + sum(row["child"] for row in rows)
         tools = {t.get("name") for t in request.get("tools", [])}
-        block = {"type": "text", "text": "fixture complete"}
         if child and child_turn <= 2:
-            block = {
+            return {
                 "type": "tool_use",
                 "id": f"toolu_read_{child_turn}",
                 "name": "Read",
                 "input": {"file_path": str(self.server.fixture)},
             }
-        elif (
-            self.server.agent
-            and "Agent" in tools
-            and "Launch the test agent" in messages
-            and not self.server.delegated
-        ):
+        if self._should_delegate(tools, messages):
             self.server.delegated = True
-            block = {
+            return {
                 "type": "tool_use",
                 "id": "toolu_delegate",
                 "name": "Agent",
@@ -285,18 +322,23 @@ class Messages(BaseHTTPRequestHandler):
                     "prompt": "Read fixture.txt.",
                 },
             }
-        rows.append(
-            {
-                "model": request["model"],
-                "child": child,
-                "command": bool(
-                    self.server.command and self.server.command in messages
-                ),
-                "argument": ARGUMENT in messages,
-                "rule": RULE in messages or RULE in system,
-            }
-        )
-        return message_events(request["model"], block, len(rows)).encode()
+        return {"type": "text", "text": "fixture complete"}
+
+    def reply(self, request):
+        system = json.dumps(request.get("system"))
+        messages = json.dumps(request["messages"])
+        child = CHILD in system
+        if not child:
+            self._record_agent_results(request["messages"])
+        block = self._choose_reply_block(request, child, messages)
+        self.server.rows.append({
+            "model": request["model"],
+            "child": child,
+            "command": bool(self.server.command and self.server.command in messages),
+            "argument": ARGUMENT in messages,
+            "rule": RULE in messages or RULE in system,
+        })
+        return message_events(request["model"], block, len(self.server.rows)).encode()
 
 
 def check(condition, message):
@@ -304,17 +346,46 @@ def check(condition, message):
         raise RuntimeError(message)
 
 
-def run(base, server):
-    work = base / "workspace"
-    write(work / "CLAUDE.md", RULE)
-    write(work / "fixture.txt", "Read-only fixture\n")
-    write(base / "config/settings.json", {"model": "opus"})
-    server.fixture = work / "fixture.txt"
-    subprocess.run(["git", "init", "-q", work], check=True)
-    env = {
+def build_git_env(base):
+    home = base / "home"
+    home.mkdir(parents=True, exist_ok=True)
+    gitconfig = base / "gitconfig"
+    gitconfig.write_text("", encoding="utf-8")
+    return {
         "PATH": os.environ["PATH"],
-        "HOME": str(base / "home"),
+        "HOME": str(home),
         "LANG": "C.UTF-8",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": str(gitconfig),
+    }
+
+
+def init_isolated_repo(base, work):
+    git_env = build_git_env(base)
+    template = base / "git-template"
+    template.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        ["git", "init", "-q", f"--template={template}", str(work)],
+        env=git_env,
+        check=True,
+    )
+    resolved = subprocess.run(
+        ["git", "-C", str(work), "rev-parse", "--path-format=absolute", "--git-dir"],
+        env=git_env,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    check(
+        Path(resolved).resolve() == (work / ".git").resolve(),
+        f"Git metadata escaped fixture worktree: {resolved}",
+    )
+    return git_env
+
+
+def build_claude_env(base, server, git_env):
+    return {
+        **git_env,
         "CLAUDE_CONFIG_DIR": str(base / "config"),
         "XDG_CONFIG_HOME": str(base / "xdg"),
         "XDG_CACHE_HOME": str(base / "cache"),
@@ -328,11 +399,10 @@ def run(base, server):
         "HTTPS_PROXY": "http://127.0.0.1:9",
         "NO_PROXY": "127.0.0.1,localhost",
     }
-    (base / "home").mkdir()
 
+
+def make_cli(work, env, secret_key):
     def cli(args):
-        # Fixed executable and argv, with shell parsing disabled. The resume ID
-        # comes from the local CLI as one argument.
         process = subprocess.run(
             ["claude", *args],
             cwd=work,
@@ -342,98 +412,111 @@ def run(base, server):
             timeout=60,
         )
         if process.returncode:
-            details = (process.stderr + "\n" + process.stdout).replace(
-                server.key, "[redacted]"
-            )
-            raise RuntimeError(
-                f"claude exited {process.returncode}: {details[-4096:].strip()}"
-            )
+            details = (process.stderr + "\n" + process.stdout).replace(secret_key, "[redacted]")
+            raise RuntimeError(f"claude exited {process.returncode}: {details[-4096:].strip()}")
         return process.stdout
 
+    return cli
+
+
+def make_turn(cli, server):
     def turn(prompt, session=None):
         server.reset_turn()
         args = [
-            "-p",
-            "--max-turns",
-            "7",
-            "--max-budget-usd",
-            "1",
-            "--effort",
-            "low",
-            "--strict-mcp-config",
-            "--tools",
-            "Read,Agent,Skill",
-            "--allowedTools",
-            "Read,Agent,Skill",
-            "--output-format",
-            "json",
+            "-p", "--max-turns", "7", "--max-budget-usd", "1", "--effort", "low",
+            "--strict-mcp-config", "--tools", "Read,Agent,Skill",
+            "--allowedTools", "Read,Agent,Skill", "--output-format", "json",
+            *(["--resume", session] if session else ["--model", "opus"]),
         ]
-        if session:
-            args.extend(["--resume", session])
-        else:
-            args.extend(["--model", "opus"])
         result = json.loads(cli([*args, "--", prompt]))
         check(not result.get("is_error"), "Claude returned an error")
         return result, server.rows.copy()
 
-    print(cli(["--version"]).strip(), flush=True)
-    command_rows = install_fixture(base, cli)
+    return turn
+
+
+def _verify_child_rows(agent, count, include, rows):
+    children = [r for r in rows if r["child"]]
+    check(
+        len(children) == count and all(r["rule"] == include for r in children),
+        f"{agent}: expected {count} child turns, project rules present={include}, saw {children}",
+    )
+    check(all("haiku" in r["model"] for r in children), f"{agent}: wrong child model")
+    check(any(r["rule"] and not r["child"] for r in rows), f"{agent}: missing lead control")
+
+
+def _verify_delegate_result(agent, agent_results):
+    check(bool(agent_results), f"{agent}: missing Agent tool_result")
+    last = agent_results[-1]
+    if agent == "cap":
+        check(
+            "fixture complete" not in last["content"] and bool(TURN_LIMIT_RE.search(last["content"])),
+            f"cap: expected turn-limit exhaustion outcome, saw {last!r}",
+        )
+        return
+    check(
+        not last["is_error"] and "fixture complete" in last["content"],
+        f"{agent}: expected successful child handback, saw {last!r}",
+    )
+
+
+def verify_agent_outcome(agent, count, include, rows, agent_results):
+    _verify_child_rows(agent, count, include, rows)
+    _verify_delegate_result(agent, agent_results)
+
+
+def _run_agent_cases(server, turn):
     server.command = None
-    for agent, count, include in [
-        ("control", 3, True),
-        ("cap", 1, True),
-        ("omit", 3, False),
-    ]:
+    for agent, count, include in [("control", 3, True), ("cap", 1, True), ("omit", 3, False)]:
         server.agent = agent
         _, rows = turn("Launch the test agent.")
-        children = [r for r in rows if r["child"]]
-        check(
-            len(children) == count and all(r["rule"] == include for r in children),
-            f"{agent}: expected {count} child turns, project rules present={include}, saw {children}",
-        )
-        check(
-            all("haiku" in r["model"] for r in children), f"{agent}: wrong child model"
-        )
-        check(
-            any(r["rule"] and not r["child"] for r in rows),
-            f"{agent}: missing lead control",
-        )
-        print(
-            f"{agent}: {count} child turns, project marker present={include}",
-            flush=True,
-        )
+        verify_agent_outcome(agent, count, include, rows, server.agent_results)
+        print(f"{agent}: {count} child turns, project marker present={include}", flush=True)
 
+
+def _verify_profile_turn(command, model, kind, turn):
+    opener, initial = turn("Warm up the fixture conversation.")
+    check(any("opus" in r["model"] for r in initial), "Main model missing on warm-up")
+    result, rows = turn(f"/{kind}:{command} {ARGUMENT}", opener["session_id"])
+    calls = [r for r in rows if r["command"] and r["argument"]]
+    check(len(calls) == 1 and model in calls[0]["model"], f"{command} {kind}: {rows}")
+    expected = 1 if kind == "direct" else 0
+    check(result.get("num_turns") == expected, f"{command} {kind}: wrong main turn count")
+    _check_followup_model(command, kind, expected, calls[0]["model"], result["session_id"], turn)
+
+
+def _check_followup_model(command, kind, expected, cmd_model, session_id, turn):
+    _, followup = turn("Continue the fixture.", session_id)
+    if kind == "forked":
+        check(any("opus" in r["model"] for r in followup), "Fork changed the follow-up model")
+    print(
+        f"{command} {kind}: main turns={expected}, command={cmd_model}, follow-up={followup[-1]['model']}",
+        flush=True,
+    )
+
+
+def _verify_command_case(command, model, heading, server, turn):
+    server.command = heading
+    for kind in ("direct", "forked"):
+        _verify_profile_turn(command, model, kind, turn)
+
+
+def run(base, server):
+    work = base / "workspace"
+    write(work / "CLAUDE.md", RULE)
+    write(work / "fixture.txt", "Read-only fixture\n")
+    write(base / "config/settings.json", {"model": "opus"})
+    server.fixture = work / "fixture.txt"
+    git_env = init_isolated_repo(base, work)
+    env = build_claude_env(base, server, git_env)
+    cli = make_cli(work, env, server.key)
+    turn = make_turn(cli, server)
+    print(cli(["--version"]).strip(), flush=True)
+    command_rows = install_fixture(base, cli)
+    _run_agent_cases(server, turn)
     server.agent = None
     for command, model, heading in command_rows:
-        server.command = heading
-        for kind in ("direct", "forked"):
-            opener, initial = turn("Warm up the fixture conversation.")
-            check(
-                any("opus" in r["model"] for r in initial),
-                "Main model missing on warm-up",
-            )
-            result, rows = turn(f"/{kind}:{command} {ARGUMENT}", opener["session_id"])
-            calls = [r for r in rows if r["command"] and r["argument"]]
-            check(
-                len(calls) == 1 and model in calls[0]["model"],
-                f"{command} {kind}: {rows}",
-            )
-            expected = 1 if kind == "direct" else 0
-            check(
-                result.get("num_turns") == expected,
-                f"{command} {kind}: wrong main turn count",
-            )
-            _, followup = turn("Continue the fixture.", result["session_id"])
-            if kind == "forked":
-                check(
-                    any("opus" in r["model"] for r in followup),
-                    "Fork changed the follow-up model",
-                )
-            print(
-                f"{command} {kind}: main turns={expected}, command={calls[0]['model']}, "
-                f"follow-up={followup[-1]['model']}",
-                flush=True,
-            )
+        _verify_command_case(command, model, heading, server, turn)
 
 
 if __name__ == "__main__":

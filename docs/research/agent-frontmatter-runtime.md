@@ -10,7 +10,9 @@ November 7, 2026 (`c353b6b90`).
 ## Local clean-install check
 
 Run `python3 scripts/eval/frontmatter/smoke.py` with PyYAML available to Python
-and Claude Code and Git on PATH. The script installs a generated plugin from a temporary local marketplace
+and Claude Code and Git on PATH. Run `python3 -m unittest discover -s
+scripts/eval/frontmatter` for the offline harness regression tests without Claude
+Code. The script installs a generated plugin from a temporary local marketplace
 and runs it against a loopback Messages endpoint with a dummy key. It gives the
 child a file to read and scripts two Read requests followed by a text response.
 The endpoint records which turns contain a marker from the test project's
@@ -64,7 +66,10 @@ The clean-install smoke alone cannot qualify any production cap or omission.
 
 ## Per-agent cap dispositions
 
-The first trial targets one agent. For the other observed agents, retain the uncapped setting until the proposed cap can be graded against representative work. The observed maximum is a lower bound on the turns a future successful run may need. Each row identifies a separate decision.
+The first trial targets one agent. For the other observed agents, retain the
+uncapped setting until the proposed cap can be graded against representative
+work. The observed maximum is a lower bound on the turns a future successful run
+may need. Each row identifies a separate decision.
 
 | Pinned agent | Completed handbacks | Observed turns | Disposition |
 | --- | ---: | ---: | --- |
@@ -99,7 +104,9 @@ The first trial targets one agent. For the other observed agents, retain the unc
 | `yellow-review:review:silent-failure-hunter` | 2 | 4–5 | Retain uncapped pending a graded trial |
 | `yellow-review:review:test-value-reviewer` | 3 | 4–5 | Retain uncapped pending a graded trial |
 
-The other 49 pinned agents retain an explicit exception because the sampled archive contains no completed handback for them. The table uses the plugin and the remaining two segments of each agent identifier.
+The other 49 pinned agents retain an explicit exception because the sampled
+archive contains no completed handback for them. The table uses the plugin and
+the remaining two segments of each agent identifier.
 
 | Plugin | Agents retaining the exception |
 | --- | --- |
