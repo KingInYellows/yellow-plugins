@@ -1,0 +1,188 @@
+import { execFileSync } from 'node:child_process';
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+const { inspect, inventory } = createRequire(import.meta.url)(
+  '../../scripts/eval/prompt-style/inventory'
+);
+
+describe('prompt style inventory', () => {
+  it('keeps literal comments and nested or multiline code spans out of the prose scan', async () => {
+    const source = [
+      'Use `<!--` for a literal comment opener.',
+      'You MUST confirm a merge.',
+      'A wrapped code span `hides',
+      'NEVER as an example`.',
+      'A double-delimited span ``literal `MUST` and NEVER``.',
+      '<!--',
+      '```sh',
+      '-->',
+      'You ALWAYS ask before removing data.',
+      '<!-- NEVER publish this example -->',
+      '> ~~~sh',
+      '> <!--',
+      'You MUST keep an outdented instruction.',
+    ].join('\n');
+    expect(await inspect(source)).toEqual([
+      { line: 2, rule: 'emphasis' },
+      { line: 9, rule: 'emphasis' },
+      { line: 13, rule: 'emphasis' },
+    ]);
+  });
+
+  it('finds soft-wrapped prose and excludes metadata, lazy quotes and quoted examples', async () => {
+    const source = [
+      '---  ',
+      'name: ALWAYS',
+      '---\t',
+      '> an example',
+      'you MUST never do this',
+      '',
+      'The actual instruction says be',
+      'thorough and verify your',
+      'own work.',
+      '',
+      "Don't repeat 'ALWAYS",
+      "do this' or “NEVER",
+      'do that”.',
+      '',
+      'Always',
+      '',
+      'delegate',
+    ].join('\n');
+    expect(await inspect(source)).toEqual([
+      { line: 7, rule: 'exhortation' },
+      { line: 8, rule: 'self-check' },
+    ]);
+  });
+
+  it('scans through an indexed path disappearing and leaves symlink targets unread', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'prompt-inventory-'));
+    try {
+      execFileSync('git', ['init', '-q', root]);
+      const folder = join(root, 'plugins', 'example', 'commands');
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, 'gone.md'), 'MUST not appear.');
+      writeFileSync(join(folder, 'kept.md'), 'MUST appear.');
+      symlinkSync('kept.md', join(folder, 'link.md'));
+      const trackedSubdir = join(folder, 'nested');
+      mkdirSync(trackedSubdir, { recursive: true });
+      writeFileSync(
+        join(trackedSubdir, 'cached.md'),
+        'MUST not survive symlink.'
+      );
+      const externalDir = mkdtempSync(join(tmpdir(), 'prompt-inventory-ext-'));
+      writeFileSync(join(externalDir, 'cached.md'), 'MUST not escape.');
+      execFileSync('git', ['add', '.'], { cwd: root });
+      rmSync(join(folder, 'gone.md'));
+      rmSync(trackedSubdir, { recursive: true, force: true });
+      symlinkSync(externalDir, trackedSubdir);
+      try {
+        expect(await inventory(root)).toEqual([
+          {
+            file: 'plugins/example/commands/kept.md',
+            findings: [{ line: 1, rule: 'emphasis' }],
+          },
+        ]);
+      } finally {
+        rmSync(externalDir, { recursive: true, force: true });
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('ignores indented comment openers, keeps prose after two-digit list fences, and matches formatted phrases', async () => {
+    const source = [
+      '    <!-- unclosed indented comment example',
+      '',
+      'You MUST still see prose after an indented comment opener.',
+      '',
+      '10. ```sh',
+      '    echo NEVER',
+      '    ```',
+      '',
+      '    You ALWAYS see prose after a two-digit list fence.',
+      '',
+      'Be **thorough** when checking `MUST` literals.',
+      'Please **verify** your _own_ work and **DO** _NOT_ skip.',
+    ].join('\n');
+    expect(await inspect(source)).toEqual([
+      { line: 3, rule: 'emphasis' },
+      { line: 9, rule: 'emphasis' },
+      { line: 11, rule: 'exhortation' },
+      { line: 12, rule: 'emphasis' },
+      { line: 12, rule: 'self-check' },
+    ]);
+  });
+
+  it('keeps prose following indented fence examples and quoted HTML comments', async () => {
+    const source = [
+      '    ```sh',
+      '',
+      'You MUST confirm first.',
+      '',
+      '> <!--',
+      '',
+      'You ALWAYS ask first.',
+    ].join('\n');
+    expect(await inspect(source)).toEqual([
+      { line: 3, rule: 'emphasis' },
+      { line: 7, rule: 'emphasis' },
+    ]);
+  });
+
+  it('preserves paragraph and list classification when hiding inline markup', async () => {
+    const source = [
+      '`NEVER` MUST be set.',
+      '',
+      '- `IF` DO NOT remove this option.',
+      '  Use `MUST` as a literal.',
+      '',
+      '<!-- private --> You ALWAYS confirm first.',
+      '',
+      '    `foo` NEVER include this indented example.',
+    ].join('\n');
+    expect(await inspect(source)).toEqual([
+      { line: 1, rule: 'emphasis' },
+      { line: 3, rule: 'emphasis' },
+      { line: 6, rule: 'emphasis' },
+    ]);
+  });
+
+  it('reports actionable prose with source line numbers and preserves approvals for human review', async () => {
+    const source = [
+      '---',
+      'description: ALWAYS',
+      '---',
+      '> NEVER quoted',
+      '```sh',
+      '# ALWAYS',
+      '```',
+      'Use `MUST` as the literal output. “Be thorough” is quoted.',
+      'You MUST ask before a merge.',
+      'Always delegate each request.',
+      'Double-check your answer.',
+      'Be conservative.',
+      '<!--',
+      'NEVER shown',
+      '-->',
+    ].join('\n');
+    expect(await inspect(source)).toEqual([
+      { line: 9, rule: 'emphasis' },
+      { line: 10, rule: 'delegation' },
+      { line: 11, rule: 'self-check' },
+      { line: 12, rule: 'exhortation' },
+    ]);
+  });
+});

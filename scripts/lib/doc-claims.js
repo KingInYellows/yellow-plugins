@@ -163,7 +163,7 @@ function maskInlineCode(text) {
 // Blank fenced blocks, and inline code spans unless `inline` is false,
 // keeping line count and length. Spans are paired across the lines of a
 // paragraph, since a blank line or a fence is the only thing that ends one.
-function maskCode(lines, { inline = true } = {}) {
+function maskCode(lines, { inline = true, fences = true } = {}) {
   const masked = [];
   let para = [];
   const flush = () => {
@@ -175,7 +175,7 @@ function maskCode(lines, { inline = true } = {}) {
   };
   let fence = null;
   for (const line of lines) {
-    const m = line.match(FENCE_RE);
+    const m = fences && line.match(FENCE_RE);
     if (fence === null && m) {
       flush();
       fence = m[1];

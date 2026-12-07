@@ -152,6 +152,9 @@ the colon.
 
 ### Authoring gotchas the validators do not catch
 
+Run the [manual prompt-style inventory](scripts/eval/prompt-style/README.md)
+when surveying shipped prose for the per-plugin style sweep.
+
 CI enforces most authoring rules (`AGENTS.md` "Command, Agent, And Skill
 Authoring" lists them with their rule numbers). These are the ones that
 still rely on review:
