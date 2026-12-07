@@ -160,16 +160,23 @@ async function eachRecord(file, onRecord) {
     input: fs.createReadStream(file),
     crlfDelay: Infinity,
   });
+  let invalidRecords = 0;
   for await (const line of lines) {
     if (!line) continue;
     let record;
     try {
       record = JSON.parse(line);
     } catch {
-      continue; // a torn final line in a live transcript
+      invalidRecords += 1;
+      continue;
+    }
+    if (!record || typeof record !== 'object' || Array.isArray(record)) {
+      invalidRecords += 1;
+      continue;
     }
     onRecord(record);
   }
+  return invalidRecords;
 }
 
 function userText(content) {
@@ -192,17 +199,21 @@ const NON_PROMPT_PREFIX =
  * not one of the tracked commands), or null when the record is a tool result,
  * injected skill body, notification or other harness-written entry.
  */
-function humanPrompt(record) {
+function isEligibleUserRecord(record) {
   if (record.type !== 'user' || !record.message || record.isSidechain)
-    return null;
-  if (record.isMeta || record.isCompactSummary) return null;
-  if (record.origin && record.origin.kind !== 'human') return null;
+    return false;
+  if (record.isMeta || record.isCompactSummary) return false;
+  return !record.origin || record.origin.kind === 'human';
+}
+
+function humanPrompt(record, matchWorkflow = canonicalWorkflow) {
+  if (!isEligibleUserRecord(record)) return null;
   const text = userText(record.message.content);
   if (text === null) return null;
   const trimmed = text.trimStart();
   if (NON_PROMPT_PREFIX.test(trimmed)) return null;
   const command = trimmed.match(/<command-name>([^<]+)<\/command-name>/);
-  return { workflow: command ? canonicalWorkflow(command[1]) : null };
+  return { workflow: command ? matchWorkflow(command[1]) : null };
 }
 
 /**
@@ -779,9 +790,12 @@ module.exports = {
   aggregate,
   canonicalWorkflow,
   collectRuns,
+  eachRecord,
+  findSessionFiles,
   humanPrompt,
   percentile,
   readHeadless,
   renderMarkdown,
   usageCost,
+  userText,
 };
