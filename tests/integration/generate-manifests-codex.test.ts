@@ -1639,6 +1639,42 @@ describe('exposure lint slash-command registry retains declared and path-derived
     expect(findings).toEqual([]);
   });
 
+  it('strips inline YAML comments from declared skill and command names before checking aliases', () => {
+    const { registry, findings } = setupAliasFixture(
+      'Run `/declared-alias`, `/sibling-plugin:declared-alias`, `/custom-cmd`, or `/sibling-plugin:custom-cmd`.',
+      (siblingDir) => {
+        mkdirSync(join(siblingDir, 'skills', 'dir-alias'), { recursive: true });
+        writeFileSync(
+          join(siblingDir, 'skills', 'dir-alias', 'SKILL.md'),
+          '---\nname: declared-alias # compatibility name\ndescription: fixture\nuser-invocable: true\n---\n\nBody.\n',
+          'utf8'
+        );
+        mkdirSync(join(siblingDir, 'commands', 'sub'), { recursive: true });
+        writeFileSync(
+          join(siblingDir, 'commands', 'sub', 'cmd.md'),
+          '---\nname: custom-cmd # inline comment\ndescription: fixture\n---\n\nBody.\n',
+          'utf8'
+        );
+      }
+    );
+
+    for (const token of [
+      'declared-alias',
+      'sibling-plugin:declared-alias',
+      'custom-cmd',
+      'sibling-plugin:custom-cmd',
+    ]) {
+      expect(registry.has(token)).toBe(true);
+    }
+    expect(findings.length).toBe(1);
+    expect(extractMatchedRefs(findings[0]).sort()).toEqual([
+      '/custom-cmd',
+      '/declared-alias',
+      '/sibling-plugin:custom-cmd',
+      '/sibling-plugin:declared-alias',
+    ]);
+  });
+
   it('catches both declared and path-derived forms (bare and qualified) for a nested command with a mismatched name', () => {
     const { registry, findings } = setupAliasFixture(
       'Then run `/custom-cmd`, `/sibling-plugin:custom-cmd`, `/sub:cmd`, or `/sibling-plugin:sub:cmd`.',
