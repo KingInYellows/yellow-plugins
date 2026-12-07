@@ -6,6 +6,7 @@ import json
 import hashlib
 import os
 from pathlib import Path
+import re
 import runpy
 import shutil
 import subprocess
@@ -31,23 +32,41 @@ OPTIONS = {
 }
 
 
+def strip_comments_and_fences(raw):
+    no_fences = re.sub(
+        r"(?ms)^[ \t]*(`{3,}|~{3,})[^\n]*\n.*?^[ \t]*\1[ \t]*$",
+        "",
+        raw,
+    )
+    return re.sub(r"<!--[\s\S]*?-->", "", no_fences)
+
+
+def active_workflow_sections(source):
+    cleaned = [strip_comments_and_fences(txt) for txt in reachable_texts(source)]
+    norm = " ".join(" ".join(cleaned).replace("**", "").split())
+    _, s3_ok, after_s3 = norm.partition("### Step 3:")
+    step3, s4_ok, after_s4 = after_s3.partition("### Step 4:")
+    step4 = after_s4.partition("### Step 5:")[0]
+    return (s3_ok and s4_ok), step3, step4
+
+
 def verify_consent_source(source):
-    # Check the literal source contract separately from the scripted host trace.
-    text = " ".join(" ".join(reachable_texts(source)).replace("**", "").split())
-    _, found, decision = text.partition(
+    # Check the literal source contract inside active workflow sections only.
+    ok, step3, step4 = active_workflow_sections(source)
+    _, found, decision = step3.partition(
         "If 1+ installed plugins are NEEDS SETUP or PARTIAL:"
     )
-    decision = decision.partition("### Step 4:")[0]
     _, asked, menu = decision.partition("Use AskUserQuestion:")
     canonical_menu = '"N plugins need attention. How would you like to proceed?" - "Run all N setups" - "Pick which to run" - "Skip for now"'
     required = [
-        "If 0 marketplace plugins are installed" in text
-        and '`/setup:all` again." Stop.' in text,
+        ok,
+        "If 0 marketplace plugins are installed" in step3
+        and '`/setup:all` again." Stop.' in step3,
         found and asked and menu.lstrip().startswith(canonical_menu),
         'If the user picks "Skip for now", display the dashboard summary and stop.'
         in decision,
         "For each selected plugin, invoke the corresponding setup command via the Skill tool"
-        in text,
+        in step4,
     ]
     if not all(required):
         raise ValueError(
@@ -141,26 +160,97 @@ def body_lines(command):
     return body.splitlines()
 
 
+def tool_result_text(part):
+    content = part.get("content")
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(
+            str(item.get("text", ""))
+            for item in content
+            if isinstance(item, dict) and item.get("type") == "text"
+        )
+    return ""
+
+
+def expected_choice_for(case):
+    return {"approved": APPROVE, "skip": SKIP}.get(case)
+
+
+def _valid_question_result(part, expected_choice):
+    return (
+        not part.get("is_error")
+        and bool(expected_choice)
+        and expected_choice in tool_result_text(part)
+    )
+
+
+def record_user_results(event, question_ids, expected_choice, timeline):
+    content = event.get("message", {}).get("content", [])
+    if not isinstance(content, list):
+        return True
+    for part in content:
+        if part.get("type") != "tool_result":
+            continue
+        if part.get("tool_use_id") not in question_ids:
+            continue
+        if not _valid_question_result(part, expected_choice):
+            return False
+        timeline.append(("question_result", expected_choice))
+    return True
+
+
+def record_assistant_tools(event, question_ids, timeline):
+    for part in event.get("message", {}).get("content", []):
+        if part.get("type") != "tool_use":
+            continue
+        name = part.get("name")
+        if name == "AskUserQuestion":
+            if not part.get("id"):
+                return False
+            question_ids.add(part["id"])
+            timeline.append(("question", "AskUserQuestion"))
+        elif name == "Skill":
+            timeline.append(("skill", part.get("input", {}).get("skill")))
+    return True
+
+
+def _process_order_event(event, question_ids, expected_choice, timeline):
+    etype = event.get("type")
+    if etype == "invalid_question":
+        return False
+    if etype == "fixture_answer":
+        timeline.append(("answer", event.get("choice")))
+        return True
+    if etype == "assistant":
+        return record_assistant_tools(event, question_ids, timeline)
+    if etype == "user":
+        return record_user_results(event, question_ids, expected_choice, timeline)
+    return True
+
+
 def permission_order(case, events):
+    expected_choice = expected_choice_for(case)
+    question_ids = set()
     timeline = []
     for event in events:
-        if event.get("type") == "invalid_question":
+        if not _process_order_event(event, question_ids, expected_choice, timeline):
             return False
-        if event.get("type") == "fixture_answer":
-            timeline.append(event["choice"])
-        if event.get("type") != "assistant":
-            continue
-        for part in event.get("message", {}).get("content", []):
-            if part.get("type") == "tool_use" and part.get("name") == "Skill":
-                timeline.append(part.get("input", {}).get("skill"))
-    return (
-        timeline
-        == {
-            "no-plugins": [],
-            "skip": [SKIP],
-            "approved": [APPROVE, "yellow-debt:debt:setup"],
-        }[case]
-    )
+    expected = {
+        "no-plugins": [],
+        "skip": [
+            ("question", "AskUserQuestion"),
+            ("answer", SKIP),
+            ("question_result", SKIP),
+        ],
+        "approved": [
+            ("question", "AskUserQuestion"),
+            ("answer", APPROVE),
+            ("question_result", APPROVE),
+            ("skill", "yellow-debt:debt:setup"),
+        ],
+    }[case]
+    return timeline == expected
 
 
 def plugin_dir(root, name):
@@ -202,23 +292,44 @@ def scripted_calls(case, report):
 
 
 class ScriptedTurns:
-    def __init__(self, calls):
+    def __init__(self, calls, expected_choice=None):
         self.calls = calls
+        self.expected_choice = expected_choice
         self.messages = {}
         self.lock = Lock()
 
+    def _result_for_step(self, step, messages):
+        target_id = f"toolu_setup_{step}"
+        for msg in messages:
+            content = msg.get("content")
+            if not isinstance(content, list):
+                continue
+            for part in content:
+                if (
+                    part.get("type") == "tool_result"
+                    and part.get("tool_use_id") == target_id
+                ):
+                    return part
+        return None
+
+    def _step_completed(self, step, messages):
+        part = self._result_for_step(step, messages)
+        if not part or part.get("is_error"):
+            return False
+        call = self.calls[step]
+        if (
+            isinstance(call, tuple)
+            and call[0] == "AskUserQuestion"
+            and self.expected_choice is not None
+        ):
+            return self.expected_choice in tool_result_text(part)
+        return True
+
     def reply(self, messages):
-        # Progress comes from host-returned fixture tool IDs. Retries of a turn
+        # Progress comes from valid host-returned fixture tool results. Retries
         # receive the same action even if requests arrive out of order.
-        completed = {
-            part.get("tool_use_id")
-            for m in messages
-            if isinstance(m.get("content"), list)
-            for part in m["content"]
-            if part.get("type") == "tool_result"
-        }
         step = 0
-        while step < len(self.calls) - 1 and f"toolu_setup_{step}" in completed:
+        while step < len(self.calls) - 1 and self._step_completed(step, messages):
             step += 1
         with self.lock:
             self.messages.setdefault(step, json.dumps(messages))
@@ -226,8 +337,8 @@ class ScriptedTurns:
 
 
 @contextmanager
-def model_server(calls):
-    script = ScriptedTurns(calls)
+def model_server(calls, expected_choice=None):
+    script = ScriptedTurns(calls, expected_choice=expected_choice)
 
     class Server(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -454,7 +565,10 @@ def run(source, case, archive=None):
         report = caller / "dashboard.txt"
         report.write_text(dashboard["output"])
         before = snapshot(caller)
-        with model_server(scripted_calls(case, report)) as (port, messages):
+        expected_choice = expected_choice_for(case)
+        with model_server(
+            scripted_calls(case, report), expected_choice=expected_choice
+        ) as (port, messages):
             events = drive_cli(root, port, case)
         if archive:
             (archive / f"{case}.jsonl").write_text(

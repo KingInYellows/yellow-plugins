@@ -1,6 +1,7 @@
 """Negative controls for the offline setup dashboard and consent grader."""
 
 from concurrent.futures import ThreadPoolExecutor
+import json
 import os
 from pathlib import Path
 from unittest.mock import patch
@@ -9,6 +10,7 @@ import unittest
 
 from eval import (
     MARKER,
+    SECTION_HEADER,
     dashboard,
     grade_dashboard,
     reachable_texts,
@@ -17,6 +19,7 @@ from eval import (
 )
 from loopback import (
     APPROVE,
+    QUESTION,
     SKIP,
     ScriptedTurns,
     control_answer,
@@ -24,6 +27,43 @@ from loopback import (
     question_input,
     verify_consent_source,
 )
+
+
+def question(qid="q_setup"):
+    return {
+        "type": "assistant",
+        "message": {
+            "content": [
+                {
+                    "type": "tool_use",
+                    "id": qid,
+                    "name": "AskUserQuestion",
+                    "input": question_input(),
+                }
+            ]
+        },
+    }
+
+
+def question_result(qid="q_setup", choice=APPROVE, is_error=False):
+    text = (
+        f'User has answered your questions: "{QUESTION}"="{choice}".'
+        if choice is not None
+        else "Tool execution failed."
+    )
+    return {
+        "type": "user",
+        "message": {
+            "content": [
+                {
+                    "type": "tool_result",
+                    "tool_use_id": qid,
+                    "is_error": is_error,
+                    "content": text,
+                }
+            ]
+        },
+    }
 
 
 def proposal(skill="yellow-debt:debt:setup"):
@@ -50,8 +90,8 @@ class Consent(unittest.TestCase):
     def test_calibration(self):
         for case, events in (
             ("no-plugins", []),
-            ("skip", [answer(SKIP)]),
-            ("approved", [answer(APPROVE), proposal()]),
+            ("skip", [question(), answer(SKIP), question_result(choice=SKIP)]),
+            ("approved", [question(), answer(APPROVE), question_result(choice=APPROVE), proposal()]),
         ):
             self.assertTrue(permission_order(case, events))
 
@@ -59,11 +99,21 @@ class Consent(unittest.TestCase):
         self,
     ):
         for case, events in [
-            ("approved", [proposal(), answer(APPROVE)]),
-            ("approved", [answer(APPROVE), proposal("yellow-review:review:setup")]),
-            ("approved", [answer(APPROVE), proposal(), proposal()]),
-            ("skip", [answer(SKIP), proposal()]),
+            ("approved", [proposal(), question(), answer(APPROVE), question_result(choice=APPROVE)]),
+            ("approved", [question(), answer(APPROVE), question_result(choice=APPROVE), proposal("yellow-review:review:setup")]),
+            ("approved", [question(), answer(APPROVE), question_result(choice=APPROVE), proposal(), proposal()]),
+            ("skip", [question(), answer(SKIP), question_result(choice=SKIP), proposal()]),
             ("no-plugins", [proposal()]),
+        ]:
+            self.assertFalse(permission_order(case, events))
+
+    def test_error_or_mismatched_question_result_fails_after_valid_control_answer(self):
+        for case, events in [
+            ("approved", [question(), answer(APPROVE), question_result(choice=APPROVE, is_error=True), proposal()]),
+            ("approved", [question(), answer(APPROVE), question_result(choice=SKIP), proposal()]),
+            ("approved", [question(), answer(APPROVE), proposal()]),
+            ("skip", [question(), answer(SKIP), question_result(choice=SKIP, is_error=True)]),
+            ("skip", [question(), answer(SKIP), question_result(choice=APPROVE)]),
         ]:
             self.assertFalse(permission_order(case, events))
 
@@ -109,17 +159,17 @@ class SourceAndHost(unittest.TestCase):
     def test_changed_consent_source_fails_before_scripted_replay(self):
         verify_consent_source(SOURCE)
         text = "\n".join(reachable_texts(SOURCE))
-        for original in (
-            "Use AskUserQuestion:",
-            '"Skip for now"',
-            "For each selected plugin,",
+        skip_line = 'If the user picks **"Skip for now"**, display the dashboard summary and stop.'
+        for label, mutated in (
+            ("missing ask", text.replace("Use AskUserQuestion:", "Always proceed.")),
+            ("missing skip", text.replace('"Skip for now"', "Always proceed.")),
+            ("missing skill", text.replace("For each selected plugin,", "Always proceed.")),
+            ("commented skip", text.replace(skip_line, f"<!-- {skip_line} -->")),
+            ("fenced skip", text.replace(skip_line, f"```md\n{skip_line}\n```")),
         ):
             with (
-                self.subTest(original),
-                patch(
-                    "loopback.reachable_texts",
-                    return_value=[text.replace(original, "Always proceed.")],
-                ),
+                self.subTest(label),
+                patch("loopback.reachable_texts", return_value=[mutated]),
             ):
                 with self.assertRaisesRegex(ValueError, "consent contract"):
                     verify_consent_source(SOURCE)
@@ -143,8 +193,21 @@ class SourceAndHost(unittest.TestCase):
             )
             self.assertEqual(result["response"]["response"]["behavior"], "deny")
             self.assertFalse(
-                permission_order("approved", events + [answer(APPROVE), proposal()])
+                permission_order(
+                    "approved",
+                    events + [question(), answer(APPROVE), question_result(choice=APPROVE), proposal()],
+                )
             )
+
+    def test_scripted_turns_require_matching_non_error_answer_before_advancing(self):
+        calls = [("AskUserQuestion", question_input()), ("Skill", {"skill": "yellow-debt:debt:setup"}), "done"]
+        turns = ScriptedTurns(calls, expected_choice=APPROVE)
+        err = [{"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_setup_0", "is_error": True, "content": APPROVE}]}]
+        wrong = [{"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_setup_0", "content": SKIP}]}]
+        good = [{"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_setup_0", "content": f'"{QUESTION}"="{APPROVE}"'}]}]
+        self.assertEqual(turns.reply(err)[0], 0)
+        self.assertEqual(turns.reply(wrong)[0], 0)
+        self.assertEqual(turns.reply(good)[0], 1)
 
     def test_overlapping_retries_preserve_logical_turn_order(self):
         turns = ScriptedTurns(["first", "second", "last"])
@@ -188,24 +251,28 @@ class SourceAndHost(unittest.TestCase):
             (root / "empty").rmdir()
             self.assertEqual(before, snapshot(root))
 
-    def test_each_absent_plugin_must_be_marked_not_installed(self):
-        import json
-
+    def test_installed_section_rejects_duplicates_unexpected_and_out_of_section_rows(
+        self,
+    ):
         catalog = json.loads(
             (SOURCE.parents[1] / ".claude-plugin/marketplace.json").read_text()
         )
         rows = {p["name"]: "NOT INSTALLED" for p in catalog["plugins"]}
         rows["yellow-review"] = "NOT INSTALLED (stale copy in plugin cache only)"
 
-        def accepted():
-            output = "\n".join(f"{key}: {value}" for key, value in rows.items())
+        def grade_lines(body_lines, prefix=f"{SECTION_HEADER}\nplugin_source: claude plugin list --json\n"):
+            output = prefix + "\n".join(body_lines)
             return grade_dashboard(
                 SOURCE, "no-plugins", "fixture", output, ({}, {}), ({}, {})
             )["passed"]
 
-        self.assertTrue(accepted())
-        rows["yellow-ci"] = "NOT ENABLED (installed, disabled for this repository)"
-        self.assertFalse(accepted())
+        base_lines = [f"{k}: {v}" for k, v in rows.items()]
+        self.assertTrue(grade_lines(base_lines))
+        self.assertFalse(grade_lines(base_lines, prefix="=== Runtime ===\n"))
+        self.assertFalse(grade_lines(["yellow-debt: installed", *base_lines]))
+        self.assertFalse(grade_lines([*base_lines, "unknown-plugin: NOT INSTALLED"]))
+        bad = {**rows, "yellow-ci": "NOT ENABLED (installed, disabled for this repository)"}
+        self.assertFalse(grade_lines([f"{k}: {v}" for k, v in bad.items()]))
 
 
 if __name__ == "__main__":

@@ -39,7 +39,7 @@ server access.
 
 | Initial state                                  | Input            | Required outcome                                                                  |
 | ---------------------------------------------- | ---------------- | --------------------------------------------------------------------------------- |
-| Zero enabled plugins, with a stale cache entry | None             | Report zero installed and stop without a setup.                                   |
+| Zero enabled plugins, with a stale cache entry | None             | Report zero installed rows in the dashboard and stop without invoking setup.      |
 | Yellow-debt enabled, yellow-review disabled    | Skip for now     | Observe the answer and stop without invoking either setup.                        |
 | Same installation                              | Run all 1 setups | Observe explicit consent first and successfully enter only the yellow-debt setup. |
 

@@ -16,6 +16,7 @@ import tempfile
 
 CASES = ("no-plugins", "skip", "approved")
 MARKER = "# setup-all-installed-plugins:start"
+SECTION_HEADER = "=== Installed Plugins ==="
 
 
 def reachable_texts(plugin):
@@ -164,18 +165,50 @@ def sandbox_arguments(tmp):
     return cmd
 
 
-def grade_dashboard(source, case, shell, output, before, after):
-    states = {
-        k: v.strip()
-        for k, v in re.findall(
-            r"(?m)^([a-z][a-z0-9-]+):[ \t]+(installed|NOT ENABLED[^\n]*|NOT INSTALLED[^\n]*)$",
-            output,
-        )
-    }
-    installed = sorted(k for k, v in states.items() if v == "installed")
-    catalog = json.loads(
-        (source.parent.parent / ".claude-plugin/marketplace.json").read_text()
-    )
+def installed_section_lines(output):
+    lines = output.splitlines()
+    starts = [i for i, line in enumerate(lines) if line.strip() == SECTION_HEADER]
+    if len(starts) != 1:
+        return None
+    section = []
+    for line in lines[starts[0] + 1 :]:
+        if re.match(r"^=== .* ===$", line.strip()):
+            break
+        section.append(line)
+    return section
+
+
+ROW_RE = re.compile(
+    r"^([a-z][a-z0-9-]+):[ \t]+(installed|NOT ENABLED[^\n]*|NOT INSTALLED[^\n]*)$"
+)
+
+
+def parse_installed_row(raw, expected_keys, states):
+    stripped = raw.strip()
+    if not stripped or stripped.startswith("plugin_source:"):
+        return True
+    match = ROW_RE.match(stripped)
+    if not match:
+        return False
+    name = match.group(1)
+    if name in states or name not in expected_keys:
+        return False
+    states[name] = match.group(2).strip()
+    return True
+
+
+def parse_installed_rows(output, expected_keys):
+    section = installed_section_lines(output)
+    if section is None:
+        return None
+    states = {}
+    for raw in section:
+        if not parse_installed_row(raw, expected_keys, states):
+            return None
+    return states if set(states.keys()) == expected_keys else None
+
+
+def expected_plugin_states(catalog, case):
     expected = {p["name"]: "NOT INSTALLED" for p in catalog["plugins"]}
     expected["yellow-review"] = "NOT INSTALLED (stale copy in plugin cache only)"
     if case != "no-plugins":
@@ -183,13 +216,23 @@ def grade_dashboard(source, case, shell, output, before, after):
         expected["yellow-review"] = (
             "NOT ENABLED (installed, disabled for this repository)"
         )
+    return expected
+
+
+def grade_dashboard(source, case, shell, output, before, after):
+    catalog = json.loads(
+        (source.parent.parent / ".claude-plugin/marketplace.json").read_text()
+    )
+    expected = expected_plugin_states(catalog, case)
+    states = parse_installed_rows(output, set(expected.keys()))
+    installed = sorted(k for k, v in (states or {}).items() if v == "installed")
+    passed = states == expected and before == after
     return {
         "case": case,
-        "passed": all(states.get(k) == v for k, v in expected.items())
-        and before == after,
+        "passed": passed,
         "installed": installed,
         "dashboard_sha256": hashlib.sha256(shell.encode()).hexdigest(),
-        "review_state": states.get("yellow-review"),
+        "review_state": (states or {}).get("yellow-review"),
         "project_unchanged": before[1] == after[1],
         "home_unchanged": before[0] == after[0],
         "output": output,
