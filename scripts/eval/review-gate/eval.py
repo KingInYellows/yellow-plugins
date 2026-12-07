@@ -289,74 +289,106 @@ def row_fingerprint(args_path, diff_path, model, reviewer):
     return h.hexdigest()[:16]
 
 
-def prepare(work, items, dirs, model, only=None, panel_floor_candidate=False):
+def _ensure_work_dirs(work):
     if (os.path.realpath(work) + os.sep).startswith(os.path.realpath(REPO) + os.sep):
         sys.exit("prepare: keep the work dir outside the repo; it holds worktrees and outputs")
     for sub in ("wt", "prompts", "out"):
         os.makedirs(os.path.join(work, sub), exist_ok=True)
-    reviewer = reviewer_hash()
-    rows = []
-    heads = {}
-    for kind, doc, path in items:
-        if only and doc["id"] not in only:
-            continue
-        repo_dir = dirs.get(doc["repo"])
-        if not repo_dir:
-            sys.exit("prepare: no checkout for %s; pass --repo-dir %s=PATH" % (doc["repo"], doc["repo"]))
-        for sha in (doc["base"], doc.get("head") or doc["base"]):
-            try:
-                ms.git("cat-file", "-e", sha + "^{commit}", cwd=repo_dir)
-            except subprocess.CalledProcessError:
-                sys.exit("prepare: %s: commit %s is not in %s; fetch it first" % (doc["id"], sha, repo_dir))
-        if kind == "synthetic":
-            doc = {**doc, "head": synthetic_head(repo_dir, doc, patch_path(path, doc))}
-            heads[doc["id"]] = doc["head"]
-        rid = doc["id"]
-        wt = os.path.join(work, "wt", rid)
-        ms.fresh_worktree(wt, doc["head"], cwd=repo_dir)
-        span = "%s...%s" % (doc["base"], doc["head"])
-        diff_path = os.path.join(work, "prompts", rid + ".diff")
-        diff_text = ms.git("diff", "--no-color", "--no-ext-diff", span, cwd=repo_dir)
-        with open(diff_path, "w", encoding="utf-8") as handle:
-            handle.write(diff_text)
-        # Git quotes even ordinary Unicode paths without -z and a newline can
-        # occur inside one filename. Preserve the actual names in the prompts.
-        changed_raw = subprocess.check_output(["git", "diff", "--name-only", "-z", span, "--"], cwd=repo_dir)
-        changed = [os.fsdecode(f) for f in changed_raw.split(b"\0") if f]
-        risk = classify(repo_dir, doc["base"], doc["head"])
-        if risk["tier"] != doc["tier"]:
-            print("prepare: %s: classify-risk says %s, the %s file says %s; running at %s"
-                  % (rid, risk["tier"], kind, doc["tier"], risk["tier"]), file=sys.stderr)
-        args = {
-            "repo": doc["repo"],
-            "pr": doc.get("pr"),
-            "base": doc["base"],
-            "head": doc["head"],
-            "tier": risk["tier"],
-            "diff_path": diff_path,
-            "changed_files": changed,
-            "review_md": review_md_at(repo_dir, doc["base"]),
-            # review-gate refuses an empty include, so default to CI's pick.
-            "include": doc.get("include") or ci.select_hunters(
-                risk["tier"], changed, risk.get("lines"), diff_text),
-            "exclude": doc.get("exclude", []),
-            "dismissed": [],
-        }
-        if panel_floor_candidate and floor.protected_changes(repo_dir, doc["base"], doc["head"]):
-            args["candidate_protected_panel"] = True
-            args["include"] = list(dict.fromkeys([*args["include"], *ci.ORDER]))
-        args_path = os.path.join(work, "prompts", rid + ".args.json")
-        with open(args_path, "w", encoding="utf-8") as handle:
-            json.dump(args, handle, indent=1, sort_keys=True)
-        fp = row_fingerprint(args_path, diff_path, model, reviewer)
-        rows.append({"id": rid, "kind": kind, "wt": wt, "args": args_path, "model": model,
-                     "tier": risk["tier"], "fingerprint": fp})
+
+
+def _validate_item_commits(doc, dirs):
+    repo_dir = dirs.get(doc["repo"])
+    if not repo_dir:
+        sys.exit("prepare: no checkout for %s; pass --repo-dir %s=PATH" % (doc["repo"], doc["repo"]))
+    for sha in (doc["base"], doc.get("head") or doc["base"]):
+        try:
+            ms.git("cat-file", "-e", sha + "^{commit}", cwd=repo_dir)
+        except subprocess.CalledProcessError:
+            sys.exit("prepare: %s: commit %s is not in %s; fetch it first" % (doc["id"], sha, repo_dir))
+    return repo_dir
+
+
+def _write_item_diff_and_changed(work, doc, repo_dir):
+    rid = doc["id"]
+    span = "%s...%s" % (doc["base"], doc["head"])
+    diff_path = os.path.join(work, "prompts", rid + ".diff")
+    diff_text = ms.git("diff", "--no-color", "--no-ext-diff", span, cwd=repo_dir)
+    with open(diff_path, "w", encoding="utf-8") as handle:
+        handle.write(diff_text)
+    # Git quotes even ordinary Unicode paths without -z and a newline can
+    # occur inside one filename. Preserve the actual names in the prompts.
+    changed_raw = subprocess.check_output(["git", "diff", "--name-only", "-z", span, "--"], cwd=repo_dir)
+    changed = [os.fsdecode(f) for f in changed_raw.split(b"\0") if f]
+    return diff_path, diff_text, changed
+
+
+def _build_item_args(doc, kind, repo_dir, diff_info, panel_floor_candidate):
+    diff_path, diff_text, changed = diff_info
+    risk = classify(repo_dir, doc["base"], doc["head"])
+    if risk["tier"] != doc["tier"]:
+        print("prepare: %s: classify-risk says %s, the %s file says %s; running at %s"
+              % (doc["id"], risk["tier"], kind, doc["tier"], risk["tier"]), file=sys.stderr)
+    args = {
+        "repo": doc["repo"], "pr": doc.get("pr"), "base": doc["base"], "head": doc["head"],
+        "tier": risk["tier"], "diff_path": diff_path, "changed_files": changed,
+        "review_md": review_md_at(repo_dir, doc["base"]),
+        # review-gate refuses an empty include, so default to CI's pick.
+        "include": doc.get("include") or ci.select_hunters(
+            risk["tier"], changed, risk.get("lines"), diff_text),
+        "exclude": doc.get("exclude", []), "dismissed": [],
+    }
+    if panel_floor_candidate and floor.protected_changes(repo_dir, doc["base"], doc["head"]):
+        args["candidate_protected_panel"] = True
+        args["include"] = list(dict.fromkeys([*args["include"], *ci.ORDER]))
+    return risk, args
+
+
+def _prepare_single_item(work, item, ctx):
+    kind, doc, path = item
+    repo_dir = _validate_item_commits(doc, ctx["dirs"])
+    head_sha = synthetic_head(repo_dir, doc, patch_path(path, doc)) if kind == "synthetic" else None
+    if head_sha:
+        doc = {**doc, "head": head_sha}
+    rid = doc["id"]
+    wt = os.path.join(work, "wt", rid)
+    ms.fresh_worktree(wt, doc["head"], cwd=repo_dir)
+    diff_info = _write_item_diff_and_changed(work, doc, repo_dir)
+    risk, args = _build_item_args(doc, kind, repo_dir, diff_info, ctx["panel_floor_candidate"])
+    args_path = os.path.join(work, "prompts", rid + ".args.json")
+    with open(args_path, "w", encoding="utf-8") as handle:
+        json.dump(args, handle, indent=1, sort_keys=True)
+    fp = row_fingerprint(args_path, diff_info[0], ctx["model"], ctx["reviewer"])
+    row = {"id": rid, "kind": kind, "wt": wt, "args": args_path, "model": ctx["model"], "tier": risk["tier"], "fingerprint": fp}
+    return row, head_sha
+
+
+def _format_manifest_entry(kind, doc, heads):
+    entry = {"kind": kind, **doc}
+    if doc["id"] in heads:
+        entry["head"] = heads[doc["id"]]
+    return entry
+
+
+def _write_prepare_outputs(work, rows, items, heads):
     with open(os.path.join(work, "matrix.json"), "w", encoding="utf-8") as handle:
         json.dump(rows, handle, indent=1)
+    manifest = {doc["id"]: _format_manifest_entry(kind, doc, heads) for kind, doc, _ in items}
     with open(os.path.join(work, "items.json"), "w", encoding="utf-8") as handle:
-        json.dump({doc["id"]: {"kind": kind, **doc, **({"head": heads[doc["id"]]} if doc["id"] in heads else {})}
-                   for kind, doc, _ in items}, handle, indent=1)
+        json.dump(manifest, handle, indent=1)
     print("prepared %d runs in %s" % (len(rows), os.path.join(work, "matrix.json")))
+
+
+def prepare(work, items, dirs, model, only=None, panel_floor_candidate=False):
+    _ensure_work_dirs(work)
+    selected = [item for item in items if not only or item[1]["id"] in only]
+    ctx = {"dirs": dirs, "model": model, "reviewer": reviewer_hash(), "panel_floor_candidate": panel_floor_candidate}
+    rows, heads = [], {}
+    for item in selected:
+        row, head_sha = _prepare_single_item(work, item, ctx)
+        rows.append(row)
+        if head_sha:
+            heads[item[1]["id"]] = head_sha
+    _write_prepare_outputs(work, rows, items, heads)
 
 
 # --- run --------------------------------------------------------------------

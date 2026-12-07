@@ -1187,25 +1187,83 @@ describe('review-gate determinism', () => {
   });
 });
 
+const PANEL_FLOOR_ROSTER = [
+  'project-compliance-reviewer',
+  'correctness-reviewer',
+  'maintainability-reviewer',
+  'project-standards-reviewer',
+  'plugin-contract-reviewer',
+  'pattern-recognition-specialist',
+  'security-reviewer',
+  'adversarial-reviewer',
+  'reliability-reviewer',
+  'silent-failure-hunter',
+  'pr-test-analyzer',
+  'architecture-strategist',
+];
+
+async function dispatchedHunters(input: Finding) {
+  const { calls, result } = await run(input);
+  expect(result.tier).toBe(input.tier);
+  expect(result.coverage.failed).toEqual([]);
+  return calls
+    .filter((call) => call.opts.phase === 'Hunt')
+    .map((call) => String(call.opts.label).replace(/^hunt /, ''))
+    .sort();
+}
+
+describe('candidate_protected_panel opt-in dispatch and prompt path escaping', () => {
+  it('dispatches the full roster only when candidate_protected_panel is true', async () => {
+    const lowBase = (extra: Record<string, unknown> = {}) =>
+      baseArgs({ tier: 'low', include: PANEL_FLOOR_ROSTER, ...extra });
+    expect(await dispatchedHunters(lowBase())).toHaveLength(2);
+    expect(
+      await dispatchedHunters(lowBase({ candidate_protected_panel: false }))
+    ).toHaveLength(2);
+    expect(
+      await dispatchedHunters(lowBase({ candidate_protected_panel: true }))
+    ).toEqual([...PANEL_FLOOR_ROSTER].sort());
+    expect(
+      await dispatchedHunters(
+        lowBase({
+          candidate_protected_panel: true,
+          exclude: ['architecture-strategist'],
+        })
+      )
+    ).toEqual(
+      PANEL_FLOOR_ROSTER.filter((n) => n !== 'architecture-strategist').sort()
+    );
+  });
+
+  it('keeps newline filenames on one bullet line while preserving raw changed-file matching', async () => {
+    const args = baseArgs({
+      changed_files: ['medium/two\nrows.md', 'medium/é.md'],
+      include: ['correctness-reviewer'],
+    });
+    const { calls, result } = await run(args, {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: [
+          finding({
+            severity: 'P1',
+            file: 'medium/two\nrows.md',
+            requires_verification: false,
+          }),
+        ],
+      }),
+    });
+    const prompt = calls.find((c) => c.opts.phase === 'Hunt')?.prompt ?? '';
+    expect(prompt).toContain('- medium/two\\nrows.md\n- medium/é.md');
+    expect(prompt).not.toContain('- medium/two\nrows.md');
+    expect(result.findings[0].display).toBe('Important');
+  });
+});
+
 // Promotion check for CLAUDE-318. Enable when evaluating the interactive
 // default. Both arms run the real prepare caller and dispatcher with stub hunters.
 describe.skipIf(process.env.EVAL_REVIEW_PANEL_FLOOR !== '1')(
   'interactive default promotion: protected paths retain the configured panel',
   () => {
-    const panel = [
-      'project-compliance-reviewer',
-      'correctness-reviewer',
-      'maintainability-reviewer',
-      'project-standards-reviewer',
-      'plugin-contract-reviewer',
-      'pattern-recognition-specialist',
-      'security-reviewer',
-      'adversarial-reviewer',
-      'reliability-reviewer',
-      'silent-failure-hunter',
-      'pr-test-analyzer',
-      'architecture-strategist',
-    ];
     let inputs: Record<string, Record<string, Finding>>;
     beforeAll(() => {
       const helper = resolve(
@@ -1220,15 +1278,6 @@ describe.skipIf(process.env.EVAL_REVIEW_PANEL_FLOOR !== '1')(
       );
     }, 60000);
 
-    async function dispatched(input: Finding) {
-      const { calls, result } = await run(input);
-      expect(result.tier).toBe(input.tier);
-      expect(result.coverage.failed).toEqual([]);
-      return calls
-        .filter((call) => call.opts.phase === 'Hunt')
-        .map((call) => String(call.opts.label).replace(/^hunt /, ''))
-        .sort();
-    }
     it.each([
       ['security-low', 'low'],
       ['zshenv-low', 'low'],
@@ -1242,16 +1291,17 @@ describe.skipIf(process.env.EVAL_REVIEW_PANEL_FLOOR !== '1')(
       ['rename-out', 'low'],
       ['shell-deleted', 'low'],
       ['env-shell', 'low'],
+      ['env-abs-shell', 'low'],
     ])(
       'runs the full requested panel on %s at its classified tier',
       async (id, tier) => {
         expect(inputs.baseline[id].tier).toBe(tier);
         expect(inputs.candidate[id].tier).toBe(tier);
-        expect((await dispatched(inputs.baseline[id])).length).toBeLessThan(
-          panel.length
-        );
-        expect(await dispatched(inputs.candidate[id])).toEqual(
-          [...panel].sort()
+        expect(
+          (await dispatchedHunters(inputs.baseline[id])).length
+        ).toBeLessThan(PANEL_FLOOR_ROSTER.length);
+        expect(await dispatchedHunters(inputs.candidate[id])).toEqual(
+          [...PANEL_FLOOR_ROSTER].sort()
         );
       }
     );
@@ -1266,15 +1316,21 @@ describe.skipIf(process.env.EVAL_REVIEW_PANEL_FLOOR !== '1')(
         const after = inputs.candidate[id];
         expect(before.tier).toBe(tier);
         expect(after.candidate_protected_panel).toBeUndefined();
-        expect(await dispatched(before)).toHaveLength(count);
-        expect(await dispatched(after)).toEqual(await dispatched(before));
+        expect(await dispatchedHunters(before)).toHaveLength(count);
+        expect(await dispatchedHunters(after)).toEqual(
+          await dispatchedHunters(before)
+        );
       }
     );
-    it('retains newline and Unicode filenames as individual entries', () => {
+    it('retains newline and Unicode filenames as individual entries', async () => {
       expect(inputs.candidate['quoted-path'].changed_files).toEqual([
         'medium/two\nrows.md',
         'medium/é.md',
       ]);
+      const { calls } = await run(inputs.candidate['quoted-path']);
+      const prompt = calls.find((c) => c.opts.phase === 'Hunt')?.prompt ?? '';
+      expect(prompt).toContain('- medium/two\\nrows.md\n- medium/é.md');
+      expect(prompt).not.toContain('- medium/two\nrows.md');
     });
     it.each([
       ['shell-low', 1],
@@ -1292,12 +1348,14 @@ describe.skipIf(process.env.EVAL_REVIEW_PANEL_FLOOR !== '1')(
     });
     it('respects explicit exclusions on protected changes', async () => {
       expect(
-        await dispatched({
+        await dispatchedHunters({
           ...inputs.candidate['mixed-low'],
           exclude: ['architecture-strategist'],
         })
       ).toEqual(
-        panel.filter((name) => name !== 'architecture-strategist').sort()
+        PANEL_FLOOR_ROSTER.filter(
+          (name) => name !== 'architecture-strategist'
+        ).sort()
       );
     });
   }

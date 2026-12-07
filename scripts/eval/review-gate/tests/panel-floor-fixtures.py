@@ -21,6 +21,7 @@ ROWS = {
     "rename-out": {"src/auth/retire.ts": None, "src/public.ts": "renamed content"},
     "shell-deleted": {"tools/run": None},
     "env-shell": {"tools/task": "#!/usr/bin/env -S bash -eu\necho done"},
+    "env-abs-shell": {"tools/abs-task": "#!/usr/bin/env -S /bin/bash -eu\necho done"},
     "quoted-path": {"medium/two\nrows.md": "a", "medium/é.md": "b"},
     "ordinary-low": {"docs/authorship.md": "a new example\n#!/bin/sh\n"},
     "ordinary-medium": {"medium/doc.md": "a"},
@@ -28,65 +29,62 @@ ROWS = {
 }
 
 
-def prepare_fixture(tmp):
-    repo = tmp / "repo"
+def _git(repo, *args):
+    return subprocess.check_output(
+        [
+            "git",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "commit.gpgSign=false",
+            *args,
+        ],
+        cwd=repo,
+        text=True,
+        stderr=subprocess.DEVNULL,
+    ).strip()
+
+
+def _write_file(repo, name, data):
+    path = repo / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(data, encoding="utf-8")
+
+
+def _commit(repo):
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "fixture")
+    return _git(repo, "rev-parse", "HEAD")
+
+
+def _init_base_repo(repo):
     repo.mkdir()
-
-    def git(*args):
-        return subprocess.check_output(
-            [
-                "git",
-                "-c",
-                "core.hooksPath=/dev/null",
-                "-c",
-                "commit.gpgSign=false",
-                *args,
-            ],
-            cwd=repo,
-            text=True,
-            stderr=subprocess.DEVNULL,
-        ).strip()
-
-    def write(name, data):
-        path = repo / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(data, encoding="utf-8")
-
-    def commit():
-        git("add", "-A")
-        git("commit", "-qm", "fixture")
-        return git("rev-parse", "HEAD")
-
-    git("init", "-q")
-    git("config", "user.email", "fixture@example.invalid")
-    git("config", "user.name", "Review fixture")
-    write("src/auth/retire.ts", "renamed content")
-    write("tools/run", "#!/bin/dash\nexit 0")
-    write(
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.email", "fixture@example.invalid")
+    _git(repo, "config", "user.name", "Review fixture")
+    _write_file(repo, "src/auth/retire.ts", "renamed content")
+    _write_file(repo, "tools/run", "#!/bin/dash\nexit 0")
+    rules = [
+        {"tier": tier, "why": tier, "paths": [tier + "/*"]}
+        for tier in ("medium", "high")
+    ]
+    _write_file(
+        repo,
         ".github/review-risk.json",
-        json.dumps(
-            {
-                "version": 1,
-                "default_tier": "low",
-                "rules": [
-                    {"tier": tier, "why": tier, "paths": [tier + "/*"]}
-                    for tier in ("medium", "high")
-                ],
-            }
-        ),
+        json.dumps({"version": 1, "default_tier": "low", "rules": rules}),
     )
-    base = commit()
-    cases, controls = tmp / "cases", tmp / "controls"
-    cases.mkdir()
-    controls.mkdir()
+    return _commit(repo)
+
+
+def _write_control_cases(repo, base, controls):
     for key, changes in ROWS.items():
-        git("checkout", "--quiet", "--detach", base)
+        _git(repo, "checkout", "--quiet", "--detach", base)
         for name, value in changes.items():
             if value is None:
                 (repo / name).unlink()
             else:
-                write(name, value)
-        head = commit()
+                _write_file(repo, name, value)
+        head = _commit(repo)
         doc = {
             "id": key,
             "repo": "fixture/panel",
@@ -96,32 +94,45 @@ def prepare_fixture(tmp):
             "source": "panel floor dispatch fixture",
         }
         (controls / (key + ".json")).write_text(json.dumps(doc))
-    git("checkout", "--quiet", "--detach", base)
-    args = {}
-    for label, flag in (("baseline", []), ("candidate", ["--panel-floor-candidate"])):
-        work = tmp / label
-        subprocess.run(
-            [
-                sys.executable,
-                EVAL,
-                "prepare",
-                work,
-                "--cases",
-                cases,
-                "--controls",
-                controls,
-                "--repo-dir",
-                "fixture/panel=" + str(repo),
-                *flag,
-            ],
-            check=True,
-            stdout=sys.stderr,
-        )
-        args[label] = {
-            row["id"]: json.loads(Path(row["args"]).read_text())
-            for row in json.loads((work / "matrix.json").read_text())
-        }
-    return args
+    _git(repo, "checkout", "--quiet", "--detach", base)
+
+
+def _run_eval_prepare(tmp, repo, cases, controls, label, flag):
+    work = tmp / label
+    subprocess.run(
+        [
+            sys.executable,
+            EVAL,
+            "prepare",
+            work,
+            "--cases",
+            cases,
+            "--controls",
+            controls,
+            "--repo-dir",
+            "fixture/panel=" + str(repo),
+            *flag,
+        ],
+        check=True,
+        stdout=sys.stderr,
+    )
+    return {
+        row["id"]: json.loads(Path(row["args"]).read_text())
+        for row in json.loads((work / "matrix.json").read_text())
+    }
+
+
+def prepare_fixture(tmp):
+    repo = tmp / "repo"
+    base = _init_base_repo(repo)
+    cases, controls = tmp / "cases", tmp / "controls"
+    cases.mkdir()
+    controls.mkdir()
+    _write_control_cases(repo, base, controls)
+    return {
+        label: _run_eval_prepare(tmp, repo, cases, controls, label, flag)
+        for label, flag in (("baseline", []), ("candidate", ["--panel-floor-candidate"]))
+    }
 
 
 if __name__ == "__main__":
