@@ -99,11 +99,12 @@ readiness, so report which profile was sampled.
 ## CLI overlap and follow-ups
 
 - Retain the two Graphite MCP tools (`run_gt_cmd` and `learn_gt`) for the
-  supported Claude Code and Codex installations. Claude Code exercised both in a
-  model turn with built-in tools disabled; Codex coverage verified app-server
-  registration and direct `mcpServer/tool/call` execution in a read-only thread,
-  not a shell-disabled model turn. See the
-  [December parity check](#graphite-parity-check-2026-12-06).
+  supported Claude Code and Codex installations. With built-in tools disabled
+  on Claude Code, a loopback model fixture dispatched both tools against the
+  real server (fixture-directed invocation, not autonomous model tool
+  selection); Codex coverage verified app-server registration and direct
+  `mcpServer/tool/call` execution in a read-only thread, not a shell-disabled
+  model turn. See the [December parity check](#graphite-parity-check-2026-12-06).
 - Semgrep’s supply-chain tool accounts for 40,675 of 54,079 descriptor
   bytes. The plugin already invokes `semgrep scan` and separately consumes
   platform findings. Evaluate a narrower tool list and CLI coverage for the
@@ -131,14 +132,15 @@ CLI calls and for `run_gt_cmd`.
 | Check | Result |
 | --- | --- |
 | Direct CLI and stdio MCP, Graphite 1.7.20 | After trimming trailing whitespace, `branch info`, `log short --no-interactive` and `guide workflow --no-interactive` returned identical text through both routes. The log listed upper, lower and main in order. |
-| Claude Code 2.1.335 | A fresh profile loaded the checkout's yellow-core and gt-workflow plugins. With built-in tools disabled, a loopback model fixture requested the registered Graphite tools. Claude returned the same three-branch log and the solo-developer guide from the real server. |
+| Claude Code 2.1.335 | A fresh profile loaded the checkout's yellow-core and gt-workflow plugins. With built-in tools disabled, a loopback model fixture requested the registered Graphite tools and Claude returned the same three-branch log and solo-developer guide from the real server. This confirms fixture-directed tool dispatch, not autonomous model selection from a task prompt. |
 | Codex CLI 0.172.0 (app-server RPC) | Installed gt-workflow from the local marketplace in a fresh profile. Direct app-server coverage reported both tools under `gt-workflow@yellow-plugins` and invoked each via `mcpServer/tool/call` in a read-only thread, returning the same log and guide. This verifies registration and direct RPC execution, not that a Codex model turn selects and invokes both tools with its shell tool disabled. |
 | Discovery and footprint | The two compact descriptors occupied 3,958 bytes on gt 1.7.20 (the table above records 3,980 on 1.8.6). The standalone `learn_gt` guide was 35,304 UTF-8 bytes. The shell's `gt guide workflow` quick-start was 8,280 bytes after trimming. |
 | Setup and doctor | The gt-setup prerequisite report and setup-all dashboard use the existing gt 1.6.7 minimum for MCP availability. Keep that check and the CLI fallback below that version. |
 
-This experiment exercised local reads and discovery. Shell-disabled model-turn
-selection was exercised only on Claude Code; the Codex check covered direct
-app-server registration and `mcpServer/tool/call` RPC execution without testing
-a shell-disabled model turn. The fixture did not exercise remote submission or
-merge. Existing stacks continue to use their selected Graphite provider for
-those operations.
+This experiment exercised local reads and discovery. With built-in tools
+disabled on Claude Code, the loopback fixture verified fixture-directed tool
+invocation rather than autonomous model tool selection from a task prompt; the
+Codex check covered direct app-server registration and `mcpServer/tool/call` RPC
+execution without testing a shell-disabled model turn. The fixture did not
+exercise remote submission or merge. Existing stacks continue to use their
+selected Graphite provider for those operations.
