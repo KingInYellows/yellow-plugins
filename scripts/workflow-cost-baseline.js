@@ -242,6 +242,7 @@ async function parseSession(file, seen) {
     startTs: ts,
     endTs: ts,
     endedBy: 'eof',
+    toolUseIds: new Set(),
     lead: newBucket(),
     subagents: newBucket(),
     subagentCount: 0,
@@ -304,7 +305,11 @@ async function parseSession(file, seen) {
           open.children.push(nested);
         }
       }
-      if (open && block.id) toolUseOwner.set(block.id, nested || open);
+      if (open && block.id) {
+        const owner = nested || open;
+        owner.toolUseIds.add(block.id);
+        toolUseOwner.set(block.id, owner);
+      }
     }
 
     // One API response is written as one record per content block, each
@@ -404,13 +409,20 @@ async function attributeSubagents(sessionFile, toolUseOwner, seen) {
       if (agent.done) continue;
       const owner = toolUseOwner.get(agent.toolUseId);
       if (!owner) continue;
-      mergeBucket(owner.subagents, agent.bucket);
-      owner.lastChildTs = Math.max(owner.lastChildTs || 0, agent.lastUsageTs);
-      owner.subagentCount += 1;
-      for (const id of agent.toolUseIds) toolUseOwner.set(id, owner);
+      linkAttributedAgent(owner, agent, toolUseOwner);
       agent.done = true;
       progressed = true;
     }
+  }
+}
+
+function linkAttributedAgent(owner, agent, toolUseOwner) {
+  mergeBucket(owner.subagents, agent.bucket);
+  owner.lastChildTs = Math.max(owner.lastChildTs || 0, agent.lastUsageTs);
+  owner.subagentCount += 1;
+  for (const id of agent.toolUseIds) {
+    owner.toolUseIds.add(id);
+    toolUseOwner.set(id, owner);
   }
 }
 
@@ -475,6 +487,53 @@ function summarizeRun(run) {
   };
 }
 
+function collectToolUseIds(run) {
+  const ids = new Set();
+  for (const part of [run, ...run.children]) {
+    for (const id of part.toolUseIds) ids.add(id);
+  }
+  return [...ids];
+}
+
+function childEndTs(child) {
+  return child.lastChildTs || 0;
+}
+
+function maxContainedEnd(run) {
+  return Math.max(run.endTs, childEndTs(run), ...run.children.map(childEndTs));
+}
+
+function applyContainedWindow(run, summary, until) {
+  const end = maxContainedEnd(run);
+  if (run.endedBy === 'eof' || !Number.isFinite(end)) return false;
+  if (until !== null && end > until) return false;
+  summary.end = new Date(run.endTs).toISOString();
+  summary.windowEnd = new Date(end).toISOString();
+  summary.clientVersion = run.clientVersion || null;
+  summary.toolUseIds = collectToolUseIds(run);
+  return true;
+}
+
+function inTimeWindow(startTs, since, until) {
+  if (since !== null && startTs < since) return false;
+  return until === null || startTs < until;
+}
+
+function matchesRunWindow(run, since, until, exactCwd) {
+  if (!inTimeWindow(run.startTs, since, until)) return false;
+  return !exactCwd || run.cwd === exactCwd;
+}
+
+function buildRunSummary(run, opts) {
+  if (!matchesRunWindow(run, opts.since, opts.until, opts.exactCwd))
+    return null;
+  const summary = summarizeRun(run);
+  // A run with no model response is a command that never executed.
+  if (summary.calls === 0) return null;
+  if (!opts.containedWindow) return summary;
+  return applyContainedWindow(run, summary, opts.until) ? summary : null;
+}
+
 async function collectRuns({
   projectsDir,
   projectFilters = [],
@@ -485,33 +544,14 @@ async function collectRuns({
 }) {
   const seen = { messageIds: new Set() };
   const runs = [];
+  const opts = { exactCwd, containedWindow, since, until };
   for (const file of findSessionFiles(projectsDir, projectFilters)) {
     const { runs: sessionRuns, toolUseOwner } = await parseSession(file, seen);
     if (!sessionRuns.length) continue;
     await attributeSubagents(file, toolUseOwner, seen);
     for (const run of sessionRuns) {
-      if (since !== null && run.startTs < since) continue;
-      if (until !== null && run.startTs >= until) continue;
-      const summary = summarizeRun(run);
-      // A run with no model response is a command that never executed.
-      if (summary.calls === 0) continue;
-      if (exactCwd && run.cwd !== exactCwd) continue;
-      if (containedWindow) {
-        const end = Math.max(
-          run.endTs,
-          run.lastChildTs || 0,
-          ...run.children.map((child) => child.lastChildTs || 0)
-        );
-        if (
-          run.endedBy === 'eof' ||
-          !Number.isFinite(end) ||
-          (until !== null && end > until)
-        )
-          continue;
-        summary.end = new Date(end).toISOString();
-        summary.clientVersion = run.clientVersion || null;
-      }
-      runs.push(summary);
+      const summary = buildRunSummary(run, opts);
+      if (summary) runs.push(summary);
     }
   }
   return runs;

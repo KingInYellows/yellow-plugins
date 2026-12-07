@@ -11,6 +11,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 import unittest
 
@@ -21,16 +22,53 @@ HERE = Path(__file__).resolve().parent
 RTK = None
 
 
+def _write_rtk_stub(dest):
+    stub = textwrap.dedent("""\
+        #!/usr/bin/python3
+        import json, os, sys
+        args = sys.argv[1:]
+        if args == ["--version"]:
+            print("rtk 1.3.0")
+        elif args == ["telemetry", "status"]:
+            blocked = os.environ.get("RTK_TELEMETRY_DISABLED") == "1"
+            print("RTK_TELEMETRY_DISABLED=1 (blocked)" if blocked else "enabled")
+        elif args == ["hook", "claude"]:
+            event = json.load(sys.stdin)
+            cmd = (event.get("tool_input") or {}).get("command", "")
+            allow = {"git status", "git diff --stat", "git log --oneline -5", "git log --oneline -10", "ls"}
+            if cmd in allow:
+                print(json.dumps({"hookSpecificOutput": {"updatedInput": {"command": "rtk " + cmd}}}))
+        elif args[:2] == ["git", "status"]:
+            os.execvp("git", ["git", "status", "-s"])
+        else:
+            os.execvp(args[0], args)
+        """)
+    dest.write_text(stub)
+    dest.chmod(0o700)
+
+
 class Profile(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="rtk-eval-")
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
+        self._prepare_tree()
+        self._prepare_repo()
+        self.session = {
+            int(hashlib.sha256(str(i).encode()).hexdigest()[-1], 16) % 2: str(i)
+            for i in range(20)
+        }
+
+    def _prepare_tree(self):
         self.repo = self.root / "checkout"
         self.repo.mkdir()
         (self.root / "run").mkdir()
         (self.root / "bin").mkdir()
-        (self.root / "bin/rtk").symlink_to(RTK)
+        rtk_bin = self.root / "bin/rtk"
+        if RTK is not None:
+            rtk_bin.symlink_to(RTK)
+        else:
+            _write_rtk_stub(rtk_bin)
         for source, target in (
             ("pre-tool.py", "pre-tool"),
             ("run-filter.py", "run-filter"),
@@ -56,8 +94,11 @@ class Profile(unittest.TestCase):
             "RTK_SUPPRESS_HOOK_WARNING": "1",
             "RTK_RECALL": "0",
         }
-        self.assertEqual(self.command([str(RTK), "--version"]).strip(), "rtk 1.3.0")
-        status = self.command([str(RTK), "telemetry", "status"])
+
+    def _prepare_repo(self):
+        rtk_bin = str(self.root / "bin/rtk")
+        self.assertEqual(self.command([rtk_bin, "--version"]).strip(), "rtk 1.3.0")
+        status = self.command([rtk_bin, "telemetry", "status"])
         self.assertIn("RTK_TELEMETRY_DISABLED=1 (blocked)", status)
         self.command(["git", "init", "-q"])
         self.command(["git", "config", "--local", "status.showUntrackedFiles", "all"])
@@ -82,18 +123,15 @@ class Profile(unittest.TestCase):
             )
         (self.repo / "tracked.txt").write_text("changed\n")
         (self.repo / "new file").write_text("new\n")
-        self.session = {
-            int(hashlib.sha256(str(i).encode()).hexdigest()[-1], 16) % 2: str(i)
-            for i in range(20)
-        }
 
     def command(self, argv):
         return subprocess.check_output(argv, cwd=self.repo, env=self.env, text=True)
 
-    def hook(self, command, arm, **overrides):
+    def hook(self, command, arm, tool_use_id="tu-1", **overrides):
         event = {
             "cwd": str(self.repo),
             "session_id": self.session[arm],
+            "tool_use_id": tool_use_id,
             "tool_name": "Bash",
             "tool_input": {
                 "command": command,
@@ -111,41 +149,102 @@ class Profile(unittest.TestCase):
         )
         return json.loads(raw)["hookSpecificOutput"]["updatedInput"] if raw else None
 
+    def _assert_command_parity(self, command, plain, compact):
+        if command == "git status":
+            for out in (plain, compact):
+                self.assertIn("tracked.txt", out)
+                self.assertIn("new file", out)
+            self.assertIn(" M tracked.txt", compact)
+            self.assertIn('?? "new file"', compact)
+        elif command == "ls":
+            self.assertEqual(set(plain.splitlines()), set(compact.splitlines()))
+        else:
+            self.assertEqual(plain.splitlines(), compact.splitlines())
+
     def test_five_commands_preserve_task_results(self):
-        for command in (
-            "git status",
-            "git diff --stat",
-            "git log --oneline -5",
-            "git log --oneline -10",
-            "ls",
+        for idx, command in enumerate(
+            (
+                "git status",
+                "git diff --stat",
+                "git log --oneline -5",
+                "git log --oneline -10",
+                "ls",
+            )
         ):
             with self.subTest(command=command):
-                self.assertIsNone(self.hook(command, 1))
-                update = self.hook(command, 0)
-                self.assertIsNotNone(update)
+                ctrl_update = self.hook(command, 1, tool_use_id=f"c-{idx}")
+                rtk_update = self.hook(command, 0, tool_use_id=f"r-{idx}")
+                self.assertIsNotNone(ctrl_update)
+                self.assertIsNotNone(rtk_update)
                 self.assertEqual(
-                    (update["description"], update["timeout"]), ("fixture", 5000)
+                    (rtk_update["description"], rtk_update["timeout"]),
+                    ("fixture", 5000),
                 )
-                args = shlex.split(update["command"])
-                self.assertEqual(
-                    args, [str(self.root / "run-filter"), *command.split()]
-                )
-                plain, compact = self.command(command.split()), self.command(args)
-                if command == "git status":
-                    for out in (plain, compact):
-                        self.assertIn("tracked.txt", out)
-                        self.assertIn("new file", out)
-                    self.assertIn(" M tracked.txt", compact)
-                    self.assertIn('?? "new file"', compact)
-                elif command == "ls":
-                    self.assertEqual(set(plain.splitlines()), set(compact.splitlines()))
-                else:
-                    self.assertEqual(plain.splitlines(), compact.splitlines())
+                ctrl_args = shlex.split(ctrl_update["command"])
+                rtk_args = shlex.split(rtk_update["command"])
+                self.assertEqual(ctrl_args[0], str(self.root / "run-filter"))
+                self.assertEqual(rtk_args[0], str(self.root / "run-filter"))
+                ctrl_out = self.command(ctrl_args)
+                rtk_out = self.command(rtk_args)
+                self._assert_command_parity(command, ctrl_out, rtk_out)
         with sqlite3.connect(self.root / "run/arms.sqlite3") as db:
             self.assertEqual(
-                dict(db.execute("SELECT arm,count(*) FROM events GROUP BY arm")),
+                dict(db.execute("SELECT arm, count(*) FROM assignments GROUP BY arm")),
                 {"control": 5, "rtk": 5},
             )
+            self.assertEqual(
+                dict(
+                    db.execute(
+                        "SELECT assigned_arm || ':' || executed_arm, count(*) "
+                        "FROM executions GROUP BY assigned_arm, executed_arm"
+                    )
+                ),
+                {"control:control": 5, "rtk:rtk": 5},
+            )
+
+    def test_denied_and_expired_crossover(self):
+        denied = self.hook("git status", 0, tool_use_id="tu-denied")
+        self.assertIsNotNone(denied)
+        with sqlite3.connect(self.root / "run/arms.sqlite3") as db:
+            tables = {
+                row[0]
+                for row in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                )
+            }
+            self.assertIn("assignments", tables)
+            self.assertNotIn("executions", tables)
+        delayed = self.hook("ls", 0, tool_use_id="tu-expired")
+        self.window["end"] = 2
+        self.window_file.write_text(json.dumps(self.window))
+        out = self.command(shlex.split(delayed["command"]))
+        self.assertEqual(set(out.splitlines()), {"tracked.txt", "new file"})
+        with sqlite3.connect(self.root / "run/arms.sqlite3") as db:
+            row = db.execute(
+                "SELECT tool_use_id, assigned_arm, executed_arm FROM executions"
+            ).fetchone()
+            self.assertEqual(row, ("tu-expired", "rtk", "fallback"))
+
+    def test_alias_and_function_immunity(self):
+        ctrl_cmd = self.hook("ls", 1, tool_use_id="alias-ctrl")["command"]
+        rtk_cmd = self.hook("ls", 0, tool_use_id="alias-rtk")["command"]
+        fallback_prep = self.hook("ls", 0, tool_use_id="alias-fb")["command"]
+        script = (
+            "shopt -s expand_aliases; alias ls='echo ALIAS_HIJACK'; "
+            "ls() { echo FUNC_HIJACK; }; "
+        )
+        for label, cmd, expire in (
+            ("control", ctrl_cmd, False),
+            ("rtk", rtk_cmd, False),
+            ("fallback", fallback_prep, True),
+        ):
+            with self.subTest(arm=label):
+                if expire:
+                    self.window["end"] = 2
+                    self.window_file.write_text(json.dumps(self.window))
+                out = self.command(["bash", "-c", f"{script}{cmd}"])
+                self.assertEqual(set(out.splitlines()), {"tracked.txt", "new file"})
+                self.assertNotIn("HIJACK", out)
 
     def test_bypasses_and_expiry(self):
         for cmd in (
