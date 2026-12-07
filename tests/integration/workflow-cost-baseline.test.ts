@@ -208,6 +208,135 @@ describe('run boundaries', () => {
   });
 });
 
+describe('workflow pilot measurements', () => {
+  it('selects the pilot workloads explicitly and measures peak lead input including cache', async () => {
+    writeSession('pilots', [
+      command(0, 'yellow-docs:docs:review'),
+      assistant(1, 'd1', {
+        input_tokens: 10,
+        cache_read_input_tokens: 80,
+        cache_creation_input_tokens: 10,
+      }),
+      assistant(2, 'd2', { input_tokens: 25 }),
+      command(3, 'yellow-debt:debt:audit'),
+      assistant(4, 'a1', { input_tokens: 11 }),
+      command(5, 'yellow-council:council:council'),
+      assistant(6, 'c1', { input_tokens: 13 }, [toolUse('child', 'Agent', {})]),
+      command(7, 'yellow-core:flow:plan'),
+      assistant(8, 'p1', { input_tokens: 15 }),
+    ]);
+    writeSubagent('pilots', 'worker', 'child', [
+      assistant(6, 'w1', { input_tokens: 500 }),
+    ]);
+    expect(
+      (await collect()).map((r: { workflow: string }) => r.workflow)
+    ).toEqual(['/flow:plan']);
+    const rows = await baseline.collectRuns({
+      projectsDir: dir,
+      pilotWorkflows: true,
+    });
+    expect(
+      rows.map((r: { workflow: string; peakLeadInputTokens: number }) => [
+        r.workflow,
+        r.peakLeadInputTokens,
+      ])
+    ).toEqual([
+      ['/docs:review', 100],
+      ['/debt:audit', 11],
+      ['/council', 13],
+      ['/flow:plan', 15],
+    ]);
+  });
+
+  it('reports missing lead usage separately from a measured zero', async () => {
+    writeSession('empty', [
+      command(0, 'council'),
+      {
+        type: 'assistant',
+        timestamp: at(0),
+        message: {
+          role: 'assistant',
+          content: [toolUse('only-worker', 'Agent', {})],
+        },
+      },
+      command(1, 'council:council'),
+      assistant(2, 'zero', { input_tokens: 0 }),
+    ]);
+    writeSubagent('empty', 'worker', 'only-worker', [
+      assistant(0, 'child-only', { input_tokens: 42 }),
+    ]);
+    const rows = await baseline.collectRuns({
+      projectsDir: dir,
+      pilotWorkflows: true,
+    });
+    expect(
+      rows.map(
+        (r: { peakLeadInputTokens: number | null }) => r.peakLeadInputTokens
+      )
+    ).toEqual([null, 0]);
+  });
+
+  it('keeps non-pilot parents visible during attribution and filters results to pilots', async () => {
+    writeSession('escalate', [
+      command(0, 'yellow-core:flow:work'),
+      assistant(1, 'w1', { input_tokens: 500 }),
+      assistant(2, 'c1', { input_tokens: 20 }, [
+        toolUse('sk1', 'Skill', { skill: 'yellow-council:council:council' }),
+      ]),
+    ]);
+    const rows = await baseline.collectRuns({
+      projectsDir: dir,
+      pilotWorkflows: true,
+    });
+    expect(
+      rows.map(
+        (r: {
+          workflow: string;
+          parent: string | null;
+          trigger: string;
+          peakLeadInputTokens: number | null;
+        }) => [r.workflow, r.parent, r.trigger, r.peakLeadInputTokens]
+      )
+    ).toEqual([['/council', '/flow:work', 'nested', 20]]);
+    const table = baseline.aggregate(rows, baseline.PILOT_WORKFLOWS);
+    const nestedCouncil = table.find(
+      (entry: { workflow: string; scope: string }) =>
+        entry.workflow === '/council' && entry.scope === 'nested'
+    );
+    expect(nestedCouncil?.runs).toBe(1);
+  });
+
+  it('retains executed pilot runs lacking usage with missingUsage flag and drops unexecuted prompts', async () => {
+    writeSession('no-usage', [
+      command(0, 'yellow-docs:docs:review'),
+      command(1, 'yellow-docs:docs:review'),
+      {
+        type: 'assistant',
+        timestamp: at(2),
+        message: {
+          id: 'doc-no-usage',
+          role: 'assistant',
+          content: [{ type: 'text', text: 'Reviewed.' }],
+        },
+      },
+    ]);
+    const rows = await baseline.collectRuns({
+      projectsDir: dir,
+      pilotWorkflows: true,
+    });
+    expect(
+      rows.map(
+        (r: {
+          workflow: string;
+          calls: number;
+          peakLeadInputTokens: number | null;
+          missingUsage?: boolean;
+        }) => [r.workflow, r.calls, r.peakLeadInputTokens, r.missingUsage]
+      )
+    ).toEqual([['/docs:review', 0, null, true]]);
+  });
+});
+
 describe('copied history', () => {
   it('gives a forked session a run holding only the responses it added', async () => {
     const prompt = { ...command(0, 'yellow-core:flow:work'), uuid: 'same' };

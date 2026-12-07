@@ -11,7 +11,7 @@
  * Usage:
  *   node scripts/workflow-cost-baseline.js [--projects-dir <dir>]
  *        [--project <substring>]... [--since YYYY-MM-DD] [--until YYYY-MM-DD]
- *        [--headless <file-or-dir>]... [--json] [--runs]
+ *        [--headless <file-or-dir>]... [--pilot-workflows] [--json] [--runs]
  *
  * Method and limits: docs/research/workflow-cost-baseline.md.
  */
@@ -30,6 +30,21 @@ const WORKFLOWS = [
   ['/review:sweep', /(^|:)review:sweep$/],
   ['/flow:plan', /(^|:)flow:plan$/],
   ['/flow:work', /(^|:)flow:work$/],
+];
+
+// The four workflow-script pilots use their own reporting set so enabling
+// measurement never changes attribution in the established five-workflow table.
+const PILOT_WORKFLOWS = [
+  ['/docs:review', /(^|:)docs:review$/],
+  ['/debt:audit', /(^|:)debt:audit$/],
+  ['/flow:plan', /(^|:)flow:plan$/],
+  ['/council', /^(?:yellow-council:)?(?:council:)?council$/],
+];
+
+const PILOT_NAMES = new Set(PILOT_WORKFLOWS.map(([name]) => name));
+const ALL_WORKFLOWS = [
+  ...WORKFLOWS,
+  ...PILOT_WORKFLOWS.filter(([name]) => !WORKFLOWS.some(([w]) => w === name)),
 ];
 
 // USD per million tokens, from
@@ -59,10 +74,10 @@ const HAIKU_55_LARGE_PROMPT_TOKENS = 100000;
 // Fast mode is exactly twice the standard rate on the models that offer it.
 const FAST_MODE_MULTIPLIER = 2;
 
-function canonicalWorkflow(name) {
+function canonicalWorkflow(name, workflows = WORKFLOWS) {
   if (typeof name !== 'string') return null;
   const bare = name.trim().replace(/^\//, '');
-  for (const [canonical, pattern] of WORKFLOWS) {
+  for (const [canonical, pattern] of workflows) {
     if (pattern.test(bare)) return canonical;
   }
   return null;
@@ -126,6 +141,7 @@ function usageCost(model, usage) {
 function newBucket() {
   return {
     calls: 0,
+    peakInput: 0,
     tokens: emptyTokens(),
     costUsd: 0,
     unpricedCalls: 0,
@@ -142,6 +158,10 @@ function addUsage(bucket, model, usage) {
   const cost = usageCost(model, usage);
   if (cost === null) bucket.unpricedCalls += 1;
   else bucket.costUsd += cost;
+  bucket.peakInput = Math.max(
+    bucket.peakInput,
+    t.input + t.cacheWrite5m + t.cacheWrite1h + t.cacheRead
+  );
 }
 
 function mergeBucket(into, from) {
@@ -187,22 +207,47 @@ function userText(content) {
 const NON_PROMPT_PREFIX =
   /^<(task-notification|wake|local-command-stdout|local-command-caveat|bash-input|bash-stdout|bash-stderr|system-reminder)[ >]/;
 
+function isMetaOrSidechain(record) {
+  return Boolean(
+    record.isSidechain || record.isMeta || record.isCompactSummary
+  );
+}
+
+function isHumanUserRecord(record) {
+  if (record.type !== 'user' || !record.message) return false;
+  if (isMetaOrSidechain(record)) return false;
+  return !record.origin || record.origin.kind === 'human';
+}
+
+function seenAssistantMessage(message, seen) {
+  if (!message.id) return false;
+  if (seen.messageIds.has(message.id)) return true;
+  if (message.usage) return false;
+  if (seen.noUsageIds.has(message.id)) return true;
+  seen.noUsageIds.add(message.id);
+  return false;
+}
+
+function recordAssistantActivity(target, message, blocks, seen) {
+  if (!target || seenAssistantMessage(message, seen)) return;
+  if (blocks.length > 0 || Boolean(message.usage)) {
+    target.assistantRecords += 1;
+  }
+}
+
 /**
  * The human prompt in a user record: `{ workflow }` (null when the prompt is
  * not one of the tracked commands), or null when the record is a tool result,
  * injected skill body, notification or other harness-written entry.
  */
-function humanPrompt(record) {
-  if (record.type !== 'user' || !record.message || record.isSidechain)
-    return null;
-  if (record.isMeta || record.isCompactSummary) return null;
-  if (record.origin && record.origin.kind !== 'human') return null;
+function humanPrompt(record, matchWorkflow = canonicalWorkflow) {
+  if (!isHumanUserRecord(record)) return null;
   const text = userText(record.message.content);
   if (text === null) return null;
   const trimmed = text.trimStart();
   if (NON_PROMPT_PREFIX.test(trimmed)) return null;
   const command = trimmed.match(/<command-name>([^<]+)<\/command-name>/);
-  return { workflow: command ? canonicalWorkflow(command[1]) : null };
+  return { workflow: command ? matchWorkflow(command[1]) : null };
 }
 
 /**
@@ -213,7 +258,7 @@ function humanPrompt(record) {
  * run, which ends at the next nested run or with its parent; the parent's
  * totals include it.
  */
-async function parseSession(file, seen) {
+async function parseSession(file, seen, matchWorkflow) {
   const runs = [];
   const toolUseOwner = new Map();
   const turns = []; // [startMs, endMs] of every completed turn
@@ -240,6 +285,7 @@ async function parseSession(file, seen) {
     startTs: ts,
     endTs: ts,
     endedBy: 'eof',
+    assistantRecords: 0,
     lead: newBucket(),
     subagents: newBucket(),
     subagentCount: 0,
@@ -273,7 +319,7 @@ async function parseSession(file, seen) {
       return;
     }
 
-    const prompt = humanPrompt(record);
+    const prompt = humanPrompt(record, matchWorkflow);
     if (prompt) {
       flush();
       close(lastTs, 'prompt');
@@ -293,7 +339,7 @@ async function parseSession(file, seen) {
     for (const block of blocks) {
       if (!block || block.type !== 'tool_use') continue;
       if (block.name === 'Skill') {
-        const workflow = canonicalWorkflow(block.input && block.input.skill);
+        const workflow = matchWorkflow(block.input && block.input.skill);
         if (workflow && !open) {
           start(record, workflow, 'model', lastTs);
         } else if (workflow && workflow !== open.workflow) {
@@ -304,6 +350,7 @@ async function parseSession(file, seen) {
       }
       if (open && block.id) toolUseOwner.set(block.id, nested || open);
     }
+    recordAssistantActivity(nested || open, message, blocks, seen);
 
     // One API response is written as one record per content block, each
     // repeating the same usage; count it once.
@@ -438,11 +485,18 @@ function summarizeRun(run) {
   const total = newBucket();
   const subagents = newBucket();
   let subagentCount = 0;
+  let peakLeadInputTokens = null;
   for (const part of [run, ...run.children]) {
     mergeBucket(total, part.lead);
     mergeBucket(total, part.subagents);
     mergeBucket(subagents, part.subagents);
     subagentCount += part.subagentCount;
+    if (part.lead.calls) {
+      peakLeadInputTokens = Math.max(
+        peakLeadInputTokens ?? 0,
+        part.lead.peakInput
+      );
+    }
   }
   return {
     workflow: run.workflow,
@@ -455,6 +509,7 @@ function summarizeRun(run) {
     wallSeconds: Math.round((run.endTs - run.startTs) / 1000),
     activeSeconds: Math.round(run.activeMs / 1000),
     nested: run.children.map((child) => child.workflow),
+    peakLeadInputTokens,
     subagentCount,
     calls: total.calls,
     tokens: total.tokens,
@@ -465,25 +520,54 @@ function summarizeRun(run) {
   };
 }
 
+function hasAssistantActivity(run) {
+  return (
+    run.assistantRecords > 0 ||
+    run.children.some((child) => child.assistantRecords > 0)
+  );
+}
+
+function shouldKeepRun(run, summary, pilotWorkflows) {
+  if (!pilotWorkflows) return summary.calls > 0;
+  if (!PILOT_NAMES.has(run.workflow)) return false;
+  if (summary.calls > 0) {
+    summary.missingUsage = false;
+    return true;
+  }
+  if (!hasAssistantActivity(run)) return false;
+  summary.missingUsage = true;
+  return true;
+}
+
+function buildCollectedRun(run, since, until, pilotWorkflows) {
+  if (since !== null && run.startTs < since) return null;
+  if (until !== null && run.startTs >= until) return null;
+  const summary = summarizeRun(run);
+  return shouldKeepRun(run, summary, pilotWorkflows) ? summary : null;
+}
+
 async function collectRuns({
   projectsDir,
   projectFilters = [],
   since = null,
   until = null,
+  pilotWorkflows = false,
 }) {
-  const seen = { messageIds: new Set() };
+  const workflows = pilotWorkflows ? ALL_WORKFLOWS : WORKFLOWS;
+  const matchWorkflow = (name) => canonicalWorkflow(name, workflows);
+  const seen = { messageIds: new Set(), noUsageIds: new Set() };
   const runs = [];
   for (const file of findSessionFiles(projectsDir, projectFilters)) {
-    const { runs: sessionRuns, toolUseOwner } = await parseSession(file, seen);
+    const { runs: sessionRuns, toolUseOwner } = await parseSession(
+      file,
+      seen,
+      matchWorkflow
+    );
     if (!sessionRuns.length) continue;
     await attributeSubagents(file, toolUseOwner, seen);
     for (const run of sessionRuns) {
-      if (since !== null && run.startTs < since) continue;
-      if (until !== null && run.startTs >= until) continue;
-      const summary = summarizeRun(run);
-      // A run with no model response is a command that never executed.
-      if (summary.calls === 0) continue;
-      runs.push(summary);
+      const summary = buildCollectedRun(run, since, until, pilotWorkflows);
+      if (summary) runs.push(summary);
     }
   }
   return runs;
@@ -498,9 +582,9 @@ function percentile(values, p) {
   ];
 }
 
-function aggregate(runs) {
+function aggregate(runs, workflows = WORKFLOWS) {
   const rows = [];
-  for (const [workflow, scope] of WORKFLOWS.flatMap(([name]) => [
+  for (const [workflow, scope] of workflows.flatMap(([name]) => [
     [name, 'standalone'],
     [name, 'nested'],
   ])) {
@@ -736,6 +820,7 @@ function parseArgs(argv) {
     else if (arg === '--headless') options.headless.push(value());
     else if (arg === '--json') options.json = true;
     else if (arg === '--runs') options.runs = true;
+    else if (arg === '--pilot-workflows') options.pilotWorkflows = true;
     else throw new Error(`unknown argument: ${arg}`);
   }
   return options;
@@ -750,7 +835,10 @@ async function main(argv) {
     !options.projectsDirGiven &&
     !fs.existsSync(options.projectsDir);
   const runs = noTranscripts ? [] : await collectRuns(options);
-  const rows = aggregate(runs);
+  const rows = aggregate(
+    runs,
+    options.pilotWorkflows ? PILOT_WORKFLOWS : WORKFLOWS
+  );
   const headless = readHeadless(options.headless);
   if (options.json) {
     const payload = { workflows: rows, headless };
@@ -776,6 +864,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  PILOT_WORKFLOWS,
   aggregate,
   canonicalWorkflow,
   collectRuns,
