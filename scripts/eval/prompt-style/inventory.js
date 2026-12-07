@@ -112,23 +112,28 @@ function appendTextWithLines(out, value, startLine) {
   }
 }
 
+const INLINE_LEAF_TEXT = { inlineCode: ' ', html: ' ', break: '\n' };
+
+function nodeStartLine(node) {
+  return node.position ? node.position.start.line : 1;
+}
+
+function leafText(node) {
+  if (node.type === 'text') return node.value || '';
+  if (Object.hasOwn(INLINE_LEAF_TEXT, node.type)) {
+    return INLINE_LEAF_TEXT[node.type];
+  }
+  return null;
+}
+
 function collectInlineVisible(node, out) {
-  if (node.type === 'inlineCode' || node.type === 'html') {
-    const line = node.position ? node.position.start.line : 1;
-    appendTextWithLines(out, ' ', line);
+  const text = leafText(node);
+  if (text !== null) {
+    appendTextWithLines(out, text, nodeStartLine(node));
     return;
   }
-  if (node.type === 'break') {
-    const line = node.position ? node.position.start.line : 1;
-    appendTextWithLines(out, '\n', line);
-    return;
-  }
-  if (node.type === 'text') {
-    const line = node.position ? node.position.start.line : 1;
-    appendTextWithLines(out, node.value || '', line);
-    return;
-  }
-  for (const child of node.children || []) collectInlineVisible(child, out);
+  const children = Array.isArray(node.children) ? node.children : [];
+  for (const child of children) collectInlineVisible(child, out);
 }
 
 function extractNodeProse(node) {
@@ -201,30 +206,43 @@ function hasRealAncestors(realRoot, parts) {
   return true;
 }
 
-function readSource(realRoot, relFile) {
-  const parts = relFile.split('/').filter(Boolean);
-  if (parts.some((p) => p === '.' || p === '..')) return null;
+function isInsideRoot(realRoot, target) {
+  const resolved = fs.realpathSync(target);
+  if (resolved === realRoot) return true;
+  return resolved.startsWith(realRoot + path.sep);
+}
+
+function openCheckoutFile(target) {
+  const flags =
+    fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK;
+  if (!fs.constants.O_NOFOLLOW && !fs.lstatSync(target).isFile()) return null;
+  return fs.openSync(target, flags);
+}
+
+function closeQuietly(fd) {
+  if (fd !== undefined) fs.closeSync(fd);
+}
+
+function readFdChecked(realRoot, target) {
   let fd;
   try {
+    fd = openCheckoutFile(target);
+    if (fd === null || !fs.fstatSync(fd).isFile()) return null;
+    return isInsideRoot(realRoot, target) ? fs.readFileSync(fd, 'utf8') : null;
+  } finally {
+    closeQuietly(fd);
+  }
+}
+
+function readSource(realRoot, relFile) {
+  const parts = relFile.split('/').filter(Boolean);
+  if (parts.includes('.') || parts.includes('..')) return null;
+  try {
     if (!hasRealAncestors(realRoot, parts)) return null;
-    const target = path.join(realRoot, ...parts);
-    if (!fs.constants.O_NOFOLLOW && !fs.lstatSync(target).isFile()) return null;
-    fd = fs.openSync(
-      target,
-      fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
-    );
-    const stat = fs.fstatSync(fd);
-    if (!stat.isFile()) return null;
-    const resolved = fs.realpathSync(target);
-    if (resolved !== realRoot && !resolved.startsWith(realRoot + path.sep)) {
-      return null;
-    }
-    return fs.readFileSync(fd, 'utf8');
+    return readFdChecked(realRoot, path.join(realRoot, ...parts));
   } catch (error) {
     if (['ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code)) return null;
     throw error;
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd);
   }
 }
 
