@@ -31,6 +31,7 @@ def load(name, path):
 
 rg = load("review_gate_eval", EVAL)
 hv = load("review_gate_harvest", HARVEST)
+pf = load("review_gate_panel_floor", os.path.join(ROOT, "panel_floor.py"))
 
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COMMITTER_NAME": "t",
            "GIT_COMMITTER_EMAIL": "t@example.invalid", "GIT_CONFIG_GLOBAL": os.devnull,
@@ -1041,6 +1042,17 @@ class HarvestCiTest(Tmp):
         self.assertEqual([c["run_id"] for c in found], [2])
         self.assertEqual(found[0]["previous"], "success")
         self.assertEqual(found[0]["failed_jobs"], [{"job": "test", "steps": ["bats"]}])
+
+
+class PanelFloorShebangTest(unittest.TestCase):
+    def test_shell_shebang_matches_absolute_paths_after_env_s(self):
+        for line in (
+            b"#!/usr/bin/env -S /bin/bash -eu\n",
+            b"#!/usr/bin/env -S bash -eu\n",
+            b"#!/bin/dash\n",
+        ):
+            self.assertIsNotNone(pf.SHELL_SHEBANG.match(line), line)
+        self.assertIsNone(pf.SHELL_SHEBANG.match(b"#!/usr/bin/env python3\n"))
 
 
 if __name__ == "__main__":

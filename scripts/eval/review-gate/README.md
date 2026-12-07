@@ -285,3 +285,35 @@ schema validation, `prepare` on a throwaway repo (synthetic controls included),
 keep/drop rule), and harvest parsing of fixture git history and fixture API
 JSON, hunk mapping onto target heads, reviewed-head tagging, and the CI-failure
 source.
+
+## Interactive default promotion (CLAUDE-318)
+
+Run paired Git fixtures through the real eval preparation and workflow dispatcher
+with stub hunters:
+
+```sh
+EVAL_REVIEW_PANEL_FLOOR=1 pnpm exec vitest run tests/integration/review-gate-workflow.test.ts -t 'interactive default promotion'
+```
+
+The current caller and dispatcher sent two hunters to each deliberately
+low-risk security policy, auth and shell case. The candidate sent the full
+twelve-persona eval roster. A mixed medium-risk auth and docs change also sent
+twelve. Ordinary low-risk prose kept two hunters and ordinary medium kept four.
+The fixtures cover renames out of auth, a deleted extensionless shell script,
+an env shebang, quoted paths and explicit persona exclusions.
+
+To prepare the candidate side of the existing recall evaluation, add
+`--panel-floor-candidate` to `eval.py prepare` and use a separate work
+directory for each arm. It takes changed paths from the pinned Git trees, sees
+both sides of moves, and checks old and new blob shebangs. A protected security
+or auth path, shell filename or shell interpreter sets
+`candidate_protected_panel`. The eval caller adds the CI roster to the
+requested hunters and the workflow honors explicit exclusions and its ordinary
+verifier tier. The interactive shadow and CI callers omit the candidate field.
+
+Before switching the interactive default, use the same reviewer revision to
+compare incident recall, control false positives, total tokens and lead context
+at low and medium risk. The paired fixture tests measure dispatch, and the
+model-backed recall and cost comparison is still pending. Keep the explicit
+persona fallback. Run the same changed-path extraction and full-roster
+selection in the interactive caller if the candidate passes.

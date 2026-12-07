@@ -220,6 +220,12 @@ function validateArgs(raw) {
       fail(`${key} must be a commit SHA (7-64 hex characters)`);
     }
   }
+  if (
+    a.candidate_protected_panel !== undefined &&
+    typeof a.candidate_protected_panel !== 'boolean'
+  ) {
+    fail('candidate_protected_panel must be a boolean when given');
+  }
   if (!TIERS.includes(a.tier)) fail('tier must be low, medium or high');
   if (
     typeof a.diff_path !== 'string' ||
@@ -489,9 +495,27 @@ function prLabel(a) {
   return a.pr === null ? `the change in ${a.repo}` : `${a.repo}#${a.pr}`;
 }
 
+const ESCAPED_CONTROL = { '\\': '\\\\', '\n': '\\n', '\r': '\\r', '\t': '\\t' };
+
+function formatChangedPath(filePath) {
+  let out = '';
+  for (const ch of filePath) {
+    if (ESCAPED_CONTROL[ch]) {
+      out += ESCAPED_CONTROL[ch];
+      continue;
+    }
+    const code = ch.charCodeAt(0);
+    out +=
+      code < 0x20 || code === 0x7f
+        ? `\\x${code.toString(16).padStart(2, '0')}`
+        : ch;
+  }
+  return out;
+}
+
 function contextBlock(a) {
   const files = a.changed_files.length
-    ? a.changed_files.map((f) => `- ${f}`).join('\n')
+    ? a.changed_files.map((f) => `- ${formatChangedPath(f)}`).join('\n')
     : '- (none listed)';
   const where = a.repo_root
     ? `The head commit is checked out at ${a.repo_root}: read every file from there, because the session's own working tree may change while you work.`
@@ -875,7 +899,11 @@ for (const name of input.include) {
     log(`Hunt: skipped ${name} (in exclude)`);
     continue;
   }
-  if (input.tier === 'low' && !LOW_TIER_HUNTERS.includes(bare)) {
+  if (
+    input.tier === 'low' &&
+    !input.candidate_protected_panel &&
+    !LOW_TIER_HUNTERS.includes(bare)
+  ) {
     coverage.skipped.push(name);
     log(
       `Hunt: skipped ${name} (low tier runs only ${LOW_TIER_HUNTERS.join(', ')})`
