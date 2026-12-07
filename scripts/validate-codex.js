@@ -454,13 +454,20 @@ function parseFrontmatterName(markdown) {
   return nameMatch ? nameMatch[1].trim().replace(/^['"]|['"]$/g, '') : null;
 }
 
+function addEntryPointAliases(names, declaredName, pathName) {
+  const declared = typeof declaredName === 'string' ? declaredName.trim() : '';
+  if (declared) names.add(declared);
+  names.add(pathName);
+}
+
 /**
  * Build the real Claude slash-command-name registry: the frontmatter
- * `name:` of every *.md under each plugin's commands/ directory
- * (recursively) and of every user-invocable skills/<name>/SKILL.md. That
- * name is the literal invocation token (e.g. "ci:setup", "gt-amend") Claude
- * Code slash syntax refers to. Include the qualified form and infer missing
- * names from the relative command path or skill directory.
+ * `name:` (when present) and the path-derived name (relative command path or
+ * skill directory) of every *.md under each plugin's commands/ directory
+ * (recursively) and of every user-invocable skills/<name>/SKILL.md. Those
+ * names are the literal invocation tokens (e.g. "ci:setup", "gt-amend")
+ * Claude Code slash syntax refers to; also include the `<plugin>:<name>`
+ * qualified form of each.
  */
 function buildCommandNameRegistry(rootDir, pluginOrder) {
   const names = new Set();
@@ -490,8 +497,7 @@ function collectInvocableSkillNames(skillsDir, names) {
     if (!existsSync(skillPath)) continue;
     const text = readFileSync(skillPath, 'utf8');
     if (!isUserInvocableSkill(text)) continue;
-    const skillName = parseFrontmatterName(text);
-    names.add(skillName || entry.name);
+    addEntryPointAliases(names, parseFrontmatterName(text), entry.name);
   }
 }
 
@@ -501,8 +507,11 @@ function collectCommandNames(dir, names, namespace = '') {
     if (entry.isDirectory()) {
       collectCommandNames(entryPath, names, `${namespace}${entry.name}:`);
     } else if (entry.isFile() && entry.name.endsWith('.md')) {
-      const commandName = parseFrontmatterName(readFileSync(entryPath, 'utf8'));
-      names.add(commandName || namespace + entry.name.slice(0, -3));
+      addEntryPointAliases(
+        names,
+        parseFrontmatterName(readFileSync(entryPath, 'utf8')),
+        `${namespace}${entry.name.slice(0, -3)}`
+      );
     }
   }
 }
