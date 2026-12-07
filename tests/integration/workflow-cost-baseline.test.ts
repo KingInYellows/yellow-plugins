@@ -339,8 +339,84 @@ describe('subagents', () => {
     expect(partial.subagentTokens).toBeNull();
     expect(partial.subagentAttribution).toEqual({
       status: 'metadata-incomplete',
-      sessionMetadataErrors: { missing: 1, invalid: 2, unreadable: 0 },
+      sessionMetadataErrors: {
+        missing: 1,
+        invalid: 2,
+        unreadable: 0,
+        unresolved: 0,
+      },
     });
+  });
+
+  it('distinguishes unresolved launch IDs from known external tool launches', async () => {
+    writeSession('orphan', [
+      command(0, 'review:resolve'),
+      assistant(1, 'm1', { output_tokens: 1 }),
+      typed(2, 'external work'),
+      assistant(3, 'm2', { output_tokens: 1 }, [
+        toolUse('ext-launch', 'Agent', {}),
+      ]),
+    ]);
+    writeSubagent('orphan', 'known-external', 'ext-launch', [
+      assistant(4, 'e1', { input_tokens: 99 }),
+    ]);
+    const [knownOnly] = await collect();
+    expect(knownOnly.subagentAttribution).toEqual({
+      status: 'no-metadata-errors',
+      sessionMetadataErrors: {
+        missing: 0,
+        invalid: 0,
+        unreadable: 0,
+        unresolved: 0,
+      },
+    });
+
+    writeSubagent('orphan', 'lost-launch', 'missing-id', [
+      assistant(5, 'u1', { input_tokens: 55 }),
+    ]);
+    const [withUnresolved] = await collect();
+    expect(withUnresolved.subagentAttribution).toEqual({
+      status: 'metadata-incomplete',
+      sessionMetadataErrors: {
+        missing: 0,
+        invalid: 0,
+        unreadable: 0,
+        unresolved: 1,
+      },
+    });
+  });
+
+  it('preserves positive remainder as unknown TTL when both TTL counters sum below total', async () => {
+    writeSession('split-gap', [
+      command(0, 'review:resolve'),
+      assistant(1, 'parent', { output_tokens: 1 }, [
+        toolUse('launch', 'Agent', {}),
+      ]),
+    ]);
+    writeSubagent('split-gap', 'child', 'launch', [
+      assistant(2, 'gap', {
+        cache_creation_input_tokens: 50,
+        cache_creation: {
+          ephemeral_5m_input_tokens: 10,
+          ephemeral_1h_input_tokens: 20,
+        },
+      }),
+      assistant(
+        3,
+        'unpriced',
+        { output_tokens: 1 },
+        undefined,
+        'unknown-subagent-model'
+      ),
+    ]);
+    const [run] = await collect();
+    expect(run.subagentTokens).toMatchObject({
+      cacheWrite5m: 10,
+      cacheWrite1h: 20,
+      cacheWriteUnknownTtl: 20,
+    });
+    expect(run.tokens).toMatchObject({ cacheWrite5m: 30, cacheWrite1h: 20 });
+    expect(run.subagentUnpricedCalls).toBe(1);
   });
 
   it('retains unclassified cache creation and infers a missing duration from the total', async () => {

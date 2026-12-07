@@ -84,20 +84,37 @@ function emptyTokens() {
   };
 }
 
-function usageTokens(usage) {
+function unexplainedWrites(usage, write5m, write1h) {
   const creation = usage.cache_creation || {};
-  const writeTotal = usage.cache_creation_input_tokens || 0;
-  const write1h =
-    creation.ephemeral_1h_input_tokens ??
-    (creation.ephemeral_5m_input_tokens == null
-      ? 0
-      : Math.max(0, writeTotal - creation.ephemeral_5m_input_tokens));
-  // Older records carry only the total; without a breakdown it is the
-  // 5-minute rate, which is the API default.
-  const write5m =
-    creation.ephemeral_5m_input_tokens != null
-      ? creation.ephemeral_5m_input_tokens
-      : Math.max(0, writeTotal - write1h);
+  const has5m = creation.ephemeral_5m_input_tokens != null;
+  const has1h = creation.ephemeral_1h_input_tokens != null;
+  const total = usage.cache_creation_input_tokens || 0;
+  if (!has5m && !has1h) return total;
+  if (has5m && has1h) return Math.max(0, total - (write5m + write1h));
+  return 0;
+}
+
+function writeSplit(creation, writeTotal) {
+  const has5m = creation.ephemeral_5m_input_tokens != null;
+  const has1h = creation.ephemeral_1h_input_tokens != null;
+  const write1h = has1h
+    ? creation.ephemeral_1h_input_tokens
+    : has5m
+      ? Math.max(0, writeTotal - creation.ephemeral_5m_input_tokens)
+      : 0;
+  const write5m = has5m
+    ? creation.ephemeral_5m_input_tokens
+    : Math.max(0, writeTotal - write1h);
+  const remainder =
+    has5m && has1h ? Math.max(0, writeTotal - (write5m + write1h)) : 0;
+  return { write5m: write5m + remainder, write1h };
+}
+
+function usageTokens(usage) {
+  const { write5m, write1h } = writeSplit(
+    usage.cache_creation || {},
+    usage.cache_creation_input_tokens || 0
+  );
   return {
     input: usage.input_tokens || 0,
     cacheWrite5m: write5m,
@@ -141,15 +158,11 @@ function newBucket() {
 function addUsage(bucket, model, usage) {
   const t = usageTokens(usage);
   for (const key of Object.keys(t)) bucket.tokens[key] += t[key];
-  // Historical list-price estimates use the default 5m price when the
-  // transcript omitted both TTL counters. A TTL experiment must preserve
-  // that uncertainty rather than counting the estimate as an observation.
-  if (
-    usage.cache_creation?.ephemeral_5m_input_tokens == null &&
-    usage.cache_creation?.ephemeral_1h_input_tokens == null
-  ) {
-    bucket.writesWithoutTtl += usage.cache_creation_input_tokens || 0;
-  }
+  bucket.writesWithoutTtl += unexplainedWrites(
+    usage,
+    usage.cache_creation?.ephemeral_5m_input_tokens || 0,
+    t.cacheWrite1h
+  );
   bucket.calls += 1;
   const id = normalizeModel(model);
   bucket.models[id] = (bucket.models[id] || 0) + 1;
@@ -231,6 +244,7 @@ function humanPrompt(record) {
 async function parseSession(file, seen) {
   const runs = [];
   const toolUseOwner = new Map();
+  const externalToolUseIds = new Set();
   const turns = []; // [startMs, endMs] of every completed turn
   let open = null;
   let nested = null;
@@ -317,7 +331,10 @@ async function parseSession(file, seen) {
           open.children.push(nested);
         }
       }
-      if (open && block.id) toolUseOwner.set(block.id, nested || open);
+      if (block.id) {
+        if (open) toolUseOwner.set(block.id, nested || open);
+        else externalToolUseIds.add(block.id);
+      }
     }
 
     // One API response is written as one record per content block, each
@@ -357,7 +374,7 @@ async function parseSession(file, seen) {
       0
     );
   }
-  return { runs, toolUseOwner };
+  return { runs, toolUseOwner, externalToolUseIds };
 }
 
 /** Usage of one subagent transcript, plus the tool-use ids it issued itself. */
@@ -379,34 +396,46 @@ async function parseSubagent(file, seen) {
   return { bucket, toolUseIds };
 }
 
-/** Add each subagent's usage to the run whose tool call spawned it. */
-async function attributeSubagents(sessionFile, toolUseOwner, seen) {
-  const dir = path.join(sessionFile.replace(/\.jsonl$/, ''), 'subagents');
-  const metadata = { missing: 0, invalid: 0, unreadable: 0 };
-  let names;
-  try {
-    names = fs.readdirSync(dir);
-  } catch (error) {
-    if (error.code !== 'ENOENT') metadata.unreadable += 1;
-    return metadata;
+function resolveAgentPass(agents, toolUseOwner, externalToolUseIds) {
+  let progressed = false;
+  for (const agent of agents) {
+    if (agent.done) continue;
+    const owner = toolUseOwner.get(agent.toolUseId);
+    if (owner) {
+      mergeBucket(owner.subagents, agent.bucket);
+      owner.subagentCount += 1;
+      for (const id of agent.toolUseIds) toolUseOwner.set(id, owner);
+      agent.done = true;
+      progressed = true;
+    } else if (externalToolUseIds.has(agent.toolUseId)) {
+      for (const id of agent.toolUseIds) externalToolUseIds.add(id);
+      agent.done = true;
+      progressed = true;
+    }
   }
+  return progressed;
+}
+
+function readMetaJson(metaPath, metadata) {
+  try {
+    return JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+  } catch (error) {
+    if (error.code === 'ENOENT') metadata.missing += 1;
+    else if (error instanceof SyntaxError) metadata.invalid += 1;
+    else metadata.unreadable += 1;
+    return undefined;
+  }
+}
+
+async function readSubagentEntries(dir, names, metadata, seen) {
   const agents = [];
   for (const name of names) {
     if (!/^agent-.*\.jsonl$/.test(name)) continue;
-    let meta = {};
-    try {
-      meta = JSON.parse(
-        fs.readFileSync(
-          path.join(dir, name.replace(/\.jsonl$/, '.meta.json')),
-          'utf8'
-        )
-      );
-    } catch (error) {
-      if (error.code === 'ENOENT') metadata.missing += 1;
-      else if (error instanceof SyntaxError) metadata.invalid += 1;
-      else metadata.unreadable += 1;
-      continue;
-    }
+    const meta = readMetaJson(
+      path.join(dir, name.replace(/\.jsonl$/, '.meta.json')),
+      metadata
+    );
+    if (meta === undefined) continue;
     if (typeof meta?.toolUseId !== 'string' || !meta.toolUseId) {
       metadata.invalid += 1;
       continue;
@@ -414,22 +443,32 @@ async function attributeSubagents(sessionFile, toolUseOwner, seen) {
     const parsed = await parseSubagent(path.join(dir, name), seen);
     agents.push({ toolUseId: meta.toolUseId, ...parsed });
   }
+  return agents;
+}
+
+/** Add each subagent's usage to the run whose tool call spawned it. */
+async function attributeSubagents(
+  sessionFile,
+  toolUseOwner,
+  externalToolUseIds,
+  seen
+) {
+  const dir = path.join(sessionFile.replace(/\.jsonl$/, ''), 'subagents');
+  const metadata = { missing: 0, invalid: 0, unreadable: 0, unresolved: 0 };
+  let names;
+  try {
+    names = fs.readdirSync(dir);
+  } catch (error) {
+    if (error.code !== 'ENOENT') metadata.unreadable += 1;
+    return metadata;
+  }
+  const agents = await readSubagentEntries(dir, names, metadata, seen);
   // A subagent spawned by another subagent inherits that subagent's run, so
   // resolve until no new owner is found.
-  let progressed = true;
-  while (progressed) {
-    progressed = false;
-    for (const agent of agents) {
-      if (agent.done) continue;
-      const owner = toolUseOwner.get(agent.toolUseId);
-      if (!owner) continue;
-      mergeBucket(owner.subagents, agent.bucket);
-      owner.subagentCount += 1;
-      for (const id of agent.toolUseIds) toolUseOwner.set(id, owner);
-      agent.done = true;
-      progressed = true;
-    }
+  while (resolveAgentPass(agents, toolUseOwner, externalToolUseIds)) {
+    // continue attributing nested subagents
   }
+  metadata.unresolved = agents.filter((agent) => !agent.done).length;
   return metadata;
 }
 
@@ -469,6 +508,7 @@ function summarizeRun(run, metadata) {
     mergeBucket(subagents, part.subagents);
     subagentCount += part.subagentCount;
   }
+  const hasErrors = Object.values(metadata).some((n) => n > 0);
   return {
     workflow: run.workflow,
     trigger: run.trigger,
@@ -486,23 +526,32 @@ function summarizeRun(run, metadata) {
     costUsd: total.costUsd,
     subagentCostUsd: subagents.costUsd,
     subagentAttribution: {
-      status: Object.values(metadata).some((n) => n > 0)
-        ? 'metadata-incomplete'
-        : 'no-metadata-errors',
+      status: hasErrors ? 'metadata-incomplete' : 'no-metadata-errors',
       sessionMetadataErrors: metadata,
     },
-    subagentTokens:
-      subagents.calls > 0
-        ? {
-            ...subagents.tokens,
-            cacheWrite5m:
-              subagents.tokens.cacheWrite5m - subagents.writesWithoutTtl,
-            cacheWriteUnknownTtl: subagents.writesWithoutTtl,
-          }
-        : null,
+    subagentTokens: formatSubagentTokens(subagents),
     unpricedCalls: total.unpricedCalls,
+    subagentUnpricedCalls: subagents.unpricedCalls,
     models: total.models,
   };
+}
+
+function formatSubagentTokens(subagents) {
+  if (subagents.calls <= 0) return null;
+  return {
+    ...subagents.tokens,
+    cacheWrite5m: subagents.tokens.cacheWrite5m - subagents.writesWithoutTtl,
+    cacheWriteUnknownTtl: subagents.writesWithoutTtl,
+  };
+}
+
+function collectMatchingSessionRuns(sessionRuns, metadata, since, until, out) {
+  for (const run of sessionRuns) {
+    if (since !== null && run.startTs < since) continue;
+    if (until !== null && run.startTs >= until) continue;
+    const summary = summarizeRun(run, metadata);
+    if (summary.calls > 0) out.push(summary);
+  }
 }
 
 async function collectRuns({
@@ -514,17 +563,19 @@ async function collectRuns({
   const seen = { messageIds: new Set() };
   const runs = [];
   for (const file of findSessionFiles(projectsDir, projectFilters)) {
-    const { runs: sessionRuns, toolUseOwner } = await parseSession(file, seen);
+    const {
+      runs: sessionRuns,
+      toolUseOwner,
+      externalToolUseIds,
+    } = await parseSession(file, seen);
     if (!sessionRuns.length) continue;
-    const metadata = await attributeSubagents(file, toolUseOwner, seen);
-    for (const run of sessionRuns) {
-      if (since !== null && run.startTs < since) continue;
-      if (until !== null && run.startTs >= until) continue;
-      const summary = summarizeRun(run, metadata);
-      // A run with no model response is a command that never executed.
-      if (summary.calls === 0) continue;
-      runs.push(summary);
-    }
+    const metadata = await attributeSubagents(
+      file,
+      toolUseOwner,
+      externalToolUseIds,
+      seen
+    );
+    collectMatchingSessionRuns(sessionRuns, metadata, since, until, runs);
   }
   return runs;
 }
