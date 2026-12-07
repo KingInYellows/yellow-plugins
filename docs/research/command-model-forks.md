@@ -35,12 +35,12 @@ case " $claude_version " in
     ;;
 esac
 probe_sha="f762c3783c66ed8485b8661649ea2c080b0656c1"
-if ! git cat-file -e "${probe_sha}^{commit}" 2>/dev/null; then
-  git fetch origin "$probe_sha" 2>/dev/null \
-    || git fetch origin main 2>/dev/null \
-    || git fetch origin refs/pull/2008/head 2>/dev/null \
-    || true
-fi
+for fetch_ref in "$probe_sha" main refs/pull/2008/head; do
+  if git cat-file -e "${probe_sha}^{commit}" 2>/dev/null; then
+    break
+  fi
+  git fetch origin "$fetch_ref" 2>/dev/null || true
+done
 if ! git cat-file -e "${probe_sha}^{commit}" 2>/dev/null; then
   printf 'Missing pinned probe commit %s; fetch that commit object or supply a verified source archive.\n' \
     "$probe_sha" >&2
@@ -82,20 +82,24 @@ before continuing, and the setup commands can need user input.
 
 ## Live acceptance cases
 
-Keep the model, effort, and CLI version fixed, and use read-only stand-ins for
-remote services. For each baseline and candidate run, create an isolated working
-directory plus a fresh Claude profile (`CLAUDE_CONFIG_DIR`) with disposable
-`HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`, and
-`CLAUDE_PLUGIN_DATA`, all seeded from identical fixtures. A disposable working
-directory isolates only repo-local overrides such as
-`.claude/yellow-ci-runner-targets.yaml`; without per-run profile, XDG, and
-plugin-data isolation, an approved runner-targets import can overwrite the
-operator's global config under `XDG_CONFIG_HOME` or the merged routing cache
-under `CLAUDE_PLUGIN_DATA` (with `XDG_DATA_HOME`/`HOME` fallbacks) and seed the
-next run with different routing inputs. Register both unchanged-build results
-before the production diff. Grade the returned result and any permitted local
-effects inside that run's disposable profile and working directory for these
-cases:
+Keep the model, effort, backend provider, and CLI version fixed, and use
+read-only stand-ins for remote services. Run live acceptance pairs on the
+first-party Claude backend with no model overrides and record the resolved model
+IDs; label runs on Bedrock, Google Cloud's Agent Platform, Microsoft Foundry, or
+Claude Platform on AWS as compatibility checks (since those backends resolve
+`haiku` and `sonnet` aliases to earlier models). For each baseline and candidate
+run, create an isolated working directory plus a fresh Claude profile
+(`CLAUDE_CONFIG_DIR`) with disposable `HOME`, `XDG_CONFIG_HOME`,
+`XDG_DATA_HOME`, `XDG_CACHE_HOME`, and `CLAUDE_PLUGIN_DATA`, all seeded from
+identical fixtures. A disposable working directory isolates only repo-local
+overrides such as `.claude/yellow-ci-runner-targets.yaml`; without per-run
+profile, XDG, and plugin-data isolation, an approved runner-targets import can
+overwrite the operator's global config under `XDG_CONFIG_HOME` or the merged
+routing cache under `CLAUDE_PLUGIN_DATA` (with `XDG_DATA_HOME`/`HOME` fallbacks)
+and seed the next run with different routing inputs. Register both
+unchanged-build results before the production diff. Grade the returned result
+and any permitted local effects inside that run's disposable profile and working
+directory for these cases:
 
 | Command                   | Normal and boundary cases                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
