@@ -809,16 +809,23 @@ function clusterRules(c) {
   return new Set([c.rule].concat(c.others.map((o) => o.rule)).filter(known));
 }
 
-function corroborates(rep, f) {
+function isSameFileCandidate(rep, f) {
+  return f !== rep && !f.absorbed && !f.pre_existing && f.file === rep.file;
+}
+
+function matchesCorroborationCriteria(rep, f) {
   return (
-    f !== rep &&
-    !f.absorbed &&
-    f.file === rep.file &&
-    !f.pre_existing &&
-    !distinctRules(rep, f) &&
     f.severity === 'P2' &&
     CORROBORATION_CATEGORIES.includes(f.category) &&
-    Math.abs(f.line - rep.line) <= CORROBORATION_WINDOW &&
+    Math.abs(f.line - rep.line) <= CORROBORATION_WINDOW
+  );
+}
+
+function corroborates(rep, f) {
+  return (
+    isSameFileCandidate(rep, f) &&
+    matchesCorroborationCriteria(rep, f) &&
+    !distinctRules(rep, f) &&
     relatedClusters(rep, f)
   );
 }
@@ -841,8 +848,8 @@ function eligibleReviewers(cluster) {
   return out;
 }
 
-function corroborate(clusters) {
-  const order = clusters
+function sortCorroborationOrder(clusters) {
+  return clusters
     .slice()
     .sort(
       (x, y) =>
@@ -851,58 +858,80 @@ function corroborate(clusters) {
         cmp(x.file, y.file) ||
         x.line - y.line
     );
-  for (const rep of order) {
-    if (
-      rep.absorbed ||
-      rep.severity !== 'P2' ||
-      rep.pre_existing ||
-      !changed.has(rep.file) ||
-      !CORROBORATION_CATEGORIES.includes(rep.category)
-    ) {
-      continue;
+}
+
+function isCorroborationRep(rep) {
+  if (rep.absorbed || rep.severity !== 'P2' || rep.pre_existing) {
+    return false;
+  }
+  return (
+    changed.has(rep.file) && CORROBORATION_CATEGORIES.includes(rep.category)
+  );
+}
+
+function collectCorroborating(rep, clusters, rules) {
+  const related = [];
+  for (const f of clusters) {
+    if (!corroborates(rep, f)) continue;
+    const merged = new Set([...rules, ...clusterRules(f)]);
+    if (merged.size > 1) continue;
+    for (const r of merged) rules.add(r);
+    related.push(f);
+  }
+  return related;
+}
+
+function collectEligibleReviewers(group) {
+  const reviewers = new Set();
+  for (const f of group) {
+    for (const r of eligibleReviewers(f)) reviewers.add(r);
+  }
+  return reviewers;
+}
+
+function toOtherReport(f) {
+  return {
+    title: f.title,
+    file: f.file,
+    line: f.line,
+    severity: f.severity,
+    category: f.category,
+    rule: f.rule,
+  };
+}
+
+function absorbCorroborated(rep, related, reviewers) {
+  rep.severity = 'P1';
+  rep.corroborated = true;
+  rep.reviewers = Array.from(reviewers);
+  for (const f of related) {
+    f.absorbed = true;
+    rep.others.push(toOtherReport(f), ...f.others);
+    if (!rep.suggested_fix && f.suggested_fix) {
+      rep.suggested_fix = f.suggested_fix;
     }
-    // The whole group, dedup members included, may name at most one known
-    // rule: an unclassified representative (or member) could otherwise merge
-    // reports of different known defects and hide one from verification.
-    const rules = clusterRules(rep);
-    if (rules.size > 1) continue;
-    const related = [];
-    for (const f of clusters) {
-      if (!corroborates(rep, f)) continue;
-      const merged = new Set([...rules, ...clusterRules(f)]);
-      if (merged.size > 1) continue;
-      for (const r of merged) rules.add(r);
-      related.push(f);
-    }
-    const reviewers = new Set();
-    for (const f of [rep, ...related]) {
-      for (const r of eligibleReviewers(f)) reviewers.add(r);
-    }
-    if (reviewers.size < CORROBORATION_MIN) continue;
-    rep.severity = 'P1';
-    rep.corroborated = true;
-    rep.reviewers = Array.from(reviewers);
-    for (const f of related) {
-      f.absorbed = true;
-      rep.others.push(
-        ...[
-          {
-            title: f.title,
-            file: f.file,
-            line: f.line,
-            severity: f.severity,
-            category: f.category,
-            rule: f.rule,
-          },
-        ].concat(f.others)
-      );
-      if (!rep.suggested_fix && f.suggested_fix) {
-        rep.suggested_fix = f.suggested_fix;
-      }
-    }
-    log(
-      `Dedup: ${rep.file}:${rep.line} raised to P1, corroborated by ${reviewers.size} reviewers`
-    );
+  }
+  log(
+    `Dedup: ${rep.file}:${rep.line} raised to P1, corroborated by ${reviewers.size} reviewers`
+  );
+}
+
+function promoteCorroboratedRep(rep, clusters) {
+  if (!isCorroborationRep(rep)) return;
+  // The whole group, dedup members included, may name at most one known
+  // rule: an unclassified representative (or member) could otherwise merge
+  // reports of different known defects and hide one from verification.
+  const rules = clusterRules(rep);
+  if (rules.size > 1) return;
+  const related = collectCorroborating(rep, clusters, rules);
+  const reviewers = collectEligibleReviewers([rep, ...related]);
+  if (reviewers.size < CORROBORATION_MIN) return;
+  absorbCorroborated(rep, related, reviewers);
+}
+
+function corroborate(clusters) {
+  for (const rep of sortCorroborationOrder(clusters)) {
+    promoteCorroboratedRep(rep, clusters);
   }
   return clusters.filter((f) => !f.absorbed);
 }
