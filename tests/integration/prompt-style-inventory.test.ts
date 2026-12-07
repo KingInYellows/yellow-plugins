@@ -75,17 +75,55 @@ describe('prompt style inventory', () => {
       writeFileSync(join(folder, 'gone.md'), 'MUST not appear.');
       writeFileSync(join(folder, 'kept.md'), 'MUST appear.');
       symlinkSync('kept.md', join(folder, 'link.md'));
+      const trackedSubdir = join(folder, 'nested');
+      mkdirSync(trackedSubdir, { recursive: true });
+      writeFileSync(
+        join(trackedSubdir, 'cached.md'),
+        'MUST not survive symlink.'
+      );
+      const externalDir = mkdtempSync(join(tmpdir(), 'prompt-inventory-ext-'));
+      writeFileSync(join(externalDir, 'cached.md'), 'MUST not escape.');
       execFileSync('git', ['add', '.'], { cwd: root });
       rmSync(join(folder, 'gone.md'));
-      expect(await inventory(root)).toEqual([
-        {
-          file: 'plugins/example/commands/kept.md',
-          findings: [{ line: 1, rule: 'emphasis' }],
-        },
-      ]);
+      rmSync(trackedSubdir, { recursive: true, force: true });
+      symlinkSync(externalDir, trackedSubdir);
+      try {
+        expect(await inventory(root)).toEqual([
+          {
+            file: 'plugins/example/commands/kept.md',
+            findings: [{ line: 1, rule: 'emphasis' }],
+          },
+        ]);
+      } finally {
+        rmSync(externalDir, { recursive: true, force: true });
+      }
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it('ignores indented comment openers, keeps prose after two-digit list fences, and matches formatted phrases', async () => {
+    const source = [
+      '    <!-- unclosed indented comment example',
+      '',
+      'You MUST still see prose after an indented comment opener.',
+      '',
+      '10. ```sh',
+      '    echo NEVER',
+      '    ```',
+      '',
+      '    You ALWAYS see prose after a two-digit list fence.',
+      '',
+      'Be **thorough** when checking `MUST` literals.',
+      'Please **verify** your _own_ work and **DO** _NOT_ skip.',
+    ].join('\n');
+    expect(await inspect(source)).toEqual([
+      { line: 3, rule: 'emphasis' },
+      { line: 9, rule: 'emphasis' },
+      { line: 11, rule: 'exhortation' },
+      { line: 12, rule: 'emphasis' },
+      { line: 12, rule: 'self-check' },
+    ]);
   });
 
   it('keeps prose following indented fence examples and quoted HTML comments', async () => {

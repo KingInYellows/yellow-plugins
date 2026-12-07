@@ -21,53 +21,154 @@ const RULES = [
   ],
 ];
 
-// Keep offsets intact for the Markdown parser and the prose-only view.
+// Match source offsets within one rendered paragraph, heading or table cell.
+// Apostrophes within words do not open or close a quoted example.
+const QUOTES =
+  /"[^"]*"|“[^”]*”|(?<![\p{L}\p{N}])'(?:[^']|(?<=[\p{L}\p{N}])'(?=[\p{L}\p{N}]))*'(?![\p{L}\p{N}])|‘[^’]*’/gu;
+
+function collectCodeRanges(node, out = []) {
+  if (node.type === 'code' && node.position) {
+    out.push([node.position.start.offset, node.position.end.offset]);
+    return out;
+  }
+  for (const child of node.children || []) collectCodeRanges(child, out);
+  return out;
+}
+
+function maskRanges(text, ranges) {
+  if (!ranges.length) return text;
+  const chars = text.split('');
+  for (const [start, end] of ranges) {
+    for (let i = start; i < end && i < chars.length; i++) {
+      if (chars[i] !== '\n') chars[i] = ' ';
+    }
+  }
+  return chars.join('');
+}
+
+// Keep list-item container prefixes intact on fence-opener lines so trailing
+// paragraphs stay inside the item instead of reading as indented code.
 function maskFences(lines, fences) {
   const body = [...lines];
   for (const fence of fences) {
     const end =
       fence.endReason === 'closer' ? fence.endIndex + 1 : fence.endIndex;
-    for (let i = fence.openIndex; i < end; i++)
-      body[i] = ' '.repeat(body[i].length);
-  }
-  return body;
-}
-
-function visibleProse(lines, fences = scanFences(lines)) {
-  return maskCode(maskFences(lines, fences), { fences: false });
-}
-
-function withoutComments(lines) {
-  const body = [...lines];
-  let visible = visibleProse(body);
-  let comment = false;
-  for (let i = 0; i < body.length; i++) {
-    // A quoted comment belongs to its blockquote. Leave the quote's contents
-    // for the block parser, which can see where its container ends.
-    if (!comment && /^\s*>/.test(body[i])) continue;
-    let from = 0;
-    while (from < body[i].length) {
-      const start = comment ? from : visible[i].indexOf('<!--', from);
-      if (start === -1) break;
-      const close = body[i].indexOf('-->', comment ? start : start + 4);
-      const end = close === -1 ? body[i].length : close + 3;
+    for (let i = fence.openIndex; i < end; i++) {
+      const keep = i === fence.openIndex ? fence.listColumn : 0;
+      const prefix = keep > 0 ? body[i].slice(0, keep) : '';
       body[i] =
-        body[i].slice(0, start) + ' '.repeat(end - start) + body[i].slice(end);
-      comment = close === -1;
-      if (comment) break;
-      // Markup inside this comment (e.g. an unmatched fence) cannot
-      // affect the visibility of subsequent prose or HTML comments.
-      visible = visibleProse(body);
-      from = end;
+        prefix + ' '.repeat(Math.max(0, body[i].length - prefix.length));
     }
   }
   return body;
 }
 
-// Match source offsets within one rendered paragraph, heading or table cell.
-// Apostrophes within words do not open or close a quoted example.
-const QUOTES =
-  /"[^"]*"|“[^”]*”|(?<![\p{L}\p{N}])'(?:[^']|(?<=[\p{L}\p{N}])'(?=[\p{L}\p{N}]))*'(?![\p{L}\p{N}])|‘[^’]*’/gu;
+function visibleForComments(lines, codeRanges) {
+  const masked = maskRanges(lines.join('\n'), codeRanges).split('\n');
+  return maskCode(masked, { fences: false });
+}
+
+function stripLineComments(line, visibleLine, comment) {
+  let out = line;
+  let from = 0;
+  let inComment = comment;
+  while (from < out.length) {
+    const start = inComment ? from : visibleLine.indexOf('<!--', from);
+    if (start === -1) break;
+    const close = out.indexOf('-->', inComment ? start : start + 4);
+    const end = close === -1 ? out.length : close + 3;
+    out = out.slice(0, start) + ' '.repeat(end - start) + out.slice(end);
+    inComment = close === -1;
+    if (inComment) break;
+    from = end;
+  }
+  return { line: out, comment: inComment };
+}
+
+function withoutComments(lines, codeRanges) {
+  const body = [...lines];
+  let visible = visibleForComments(body, codeRanges);
+  let comment = false;
+  for (let i = 0; i < body.length; i++) {
+    // A quoted comment belongs to its blockquote; leave it for the block parser.
+    if (!comment && /^\s*>/.test(body[i])) continue;
+    const prevComment = comment;
+    const step = stripLineComments(body[i], visible[i], comment);
+    body[i] = step.line;
+    comment = step.comment;
+    if (step.line !== lines[i] && !comment && !prevComment) {
+      visible = visibleForComments(body, codeRanges);
+    }
+  }
+  return body;
+}
+
+function appendTextWithLines(out, value, startLine) {
+  let line = startLine;
+  for (const ch of value) {
+    out.chars.push(ch);
+    out.lines.push(line);
+    if (ch === '\n') line += 1;
+  }
+}
+
+function collectInlineVisible(node, out) {
+  if (node.type === 'inlineCode' || node.type === 'html') {
+    const line = node.position ? node.position.start.line : 1;
+    appendTextWithLines(out, ' ', line);
+    return;
+  }
+  if (node.type === 'break') {
+    const line = node.position ? node.position.start.line : 1;
+    appendTextWithLines(out, '\n', line);
+    return;
+  }
+  if (node.type === 'text') {
+    const line = node.position ? node.position.start.line : 1;
+    appendTextWithLines(out, node.value || '', line);
+    return;
+  }
+  for (const child of node.children || []) collectInlineVisible(child, out);
+}
+
+function extractNodeProse(node) {
+  const out = { chars: [], lines: [] };
+  if (node.type === 'html') {
+    const cleaned = (node.value || '').replace(/<!--[\s\S]*?-->/g, (m) =>
+      m.replace(/[^\n]/g, ' ')
+    );
+    appendTextWithLines(out, cleaned, node.position.start.line);
+    return { text: out.chars.join(''), lines: out.lines };
+  }
+  collectInlineVisible(node, out);
+  return { text: out.chars.join(''), lines: out.lines };
+}
+
+function matchProseRules(prose, lines, startOffset, findings) {
+  const masked = prose.replace(QUOTES, (s) => s.replace(/[^\n]/g, ' '));
+  const seen = new Set();
+  for (const [rule, pattern] of RULES) {
+    const re = new RegExp(pattern.source, pattern.flags + 'g');
+    for (const hit of masked.matchAll(re)) {
+      const line = startOffset + (lines[hit.index] || 1);
+      const key = `${line}/${rule}`;
+      if (!seen.has(key)) findings.push({ line, rule });
+      seen.add(key);
+    }
+  }
+}
+
+function scanTree(node, startOffset, findings) {
+  if (node.type === 'blockquote' || node.type === 'code') return;
+  if (['paragraph', 'heading', 'tableCell', 'html'].includes(node.type)) {
+    const { text, lines } = extractNodeProse(node);
+    if (text) matchProseRules(text, lines, startOffset, findings);
+    return;
+  }
+  for (const child of node.children || []) {
+    scanTree(child, startOffset, findings);
+  }
+}
 
 async function inspect(text) {
   const lines = text.split(/\r?\n/);
@@ -76,57 +177,49 @@ async function inspect(text) {
     ? lines.findIndex((line, i) => i > 0 && delimiter(line)) + 1
     : 0;
   const raw = lines.slice(start);
-  const uncommented = withoutComments(raw);
+  const rawTree = await parsers.markdown.parse(raw.join('\n'), {});
+  const uncommented = withoutComments(raw, collectCodeRanges(rawTree));
   const fences = scanFences(uncommented);
-  // Preserve inline code and HTML in input to the block parser. Blanking a
-  // leading span before parsing can turn its paragraph into indented code.
-  // The shared fence scanner supplies container boundaries for both views.
+  // Preserve inline code, formatting, and HTML before block parsing.
+  // The shared fence scanner supplies container boundaries for blockquote fences.
   const tree = await parsers.markdown.parse(
     maskFences(raw, fences).join('\n'),
     {}
   );
-  const source = visibleProse(uncommented, fences).join('\n');
   const findings = [];
-  function scan(node) {
-    if (node.type === 'blockquote') return;
-    if (['paragraph', 'heading', 'tableCell', 'html'].includes(node.type)) {
-      const { start: from, end } = node.position;
-      const prose = source
-        .slice(from.offset, end.offset)
-        .replace(QUOTES, (s) => s.replace(/[^\n]/g, ' '));
-      const seen = new Set();
-      for (const [rule, pattern] of RULES) {
-        const matches = prose.matchAll(
-          new RegExp(pattern.source, pattern.flags + 'g')
-        );
-        for (const hit of matches) {
-          const line =
-            start +
-            from.line +
-            prose.slice(0, hit.index).split('\n').length -
-            1;
-          const key = line + '/' + rule;
-          if (!seen.has(key)) findings.push({ line, rule });
-          seen.add(key);
-        }
-      }
-    } else {
-      for (const child of node.children || []) scan(child);
-    }
-  }
-  scan(tree);
+  scanTree(tree, start, findings);
   return findings.sort((a, b) => a.line - b.line);
 }
 
-function readSource(file) {
+function hasRealAncestors(realRoot, parts) {
+  let current = realRoot;
+  for (let i = 0; i < parts.length - 1; i++) {
+    current = path.join(current, parts[i]);
+    const stat = fs.lstatSync(current);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) return false;
+  }
+  return true;
+}
+
+function readSource(realRoot, relFile) {
+  const parts = relFile.split('/').filter(Boolean);
+  if (parts.some((p) => p === '.' || p === '..')) return null;
   let fd;
   try {
-    if (!fs.constants.O_NOFOLLOW && !fs.lstatSync(file).isFile()) return null;
+    if (!hasRealAncestors(realRoot, parts)) return null;
+    const target = path.join(realRoot, ...parts);
+    if (!fs.constants.O_NOFOLLOW && !fs.lstatSync(target).isFile()) return null;
     fd = fs.openSync(
-      file,
+      target,
       fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
     );
-    return fs.fstatSync(fd).isFile() ? fs.readFileSync(fd, 'utf8') : null;
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile()) return null;
+    const resolved = fs.realpathSync(target);
+    if (resolved !== realRoot && !resolved.startsWith(realRoot + path.sep)) {
+      return null;
+    }
+    return fs.readFileSync(fd, 'utf8');
   } catch (error) {
     if (['ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code)) return null;
     throw error;
@@ -136,6 +229,7 @@ function readSource(file) {
 }
 
 async function inventory(root) {
+  const realRoot = fs.realpathSync(root);
   const paths = execFileSync(
     'git',
     [
@@ -151,15 +245,14 @@ async function inventory(root) {
       ':(glob)plugins/*/skills/*/references/**/*.md',
       ':(glob)plugins/*/references/**/*.md',
     ],
-    { cwd: root, encoding: 'utf8' }
+    { cwd: realRoot, encoding: 'utf8' }
   )
     .split('\0')
     .filter(Boolean);
   const rows = [];
   for (const file of paths) {
     if (file.startsWith('plugins/yellow-jules/')) continue;
-    const absolute = path.join(root, file);
-    const source = readSource(absolute);
+    const source = readSource(realRoot, file);
     if (source === null) continue;
     const findings = await inspect(source);
     rows.push({ file, findings });
