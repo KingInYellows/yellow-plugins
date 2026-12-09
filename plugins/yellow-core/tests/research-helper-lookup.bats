@@ -1,0 +1,232 @@
+#!/usr/bin/env bats
+# Smoke tests for lib/run-research-helper.sh resolving yellow-research
+# cache helpers across source siblings and versioned marketplace cache installs.
+
+setup() {
+  PLUGIN_DIR="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd -P)"
+  RUNNER="$PLUGIN_DIR/lib/run-research-helper.sh"
+  AGENT_MD="$PLUGIN_DIR/agents/research/best-practices-researcher.md"
+  RESEARCH_PLUGIN="$(cd "$PLUGIN_DIR/../yellow-research" && pwd -P)"
+  TMP="$(mktemp -d)"
+  export CLAUDE_CONFIG_DIR="$TMP/config"
+  export CLAUDE_PLUGIN_DATA="$TMP/yellow-core-data"
+  mkdir -p "$CLAUDE_CONFIG_DIR/plugins/data" "$CLAUDE_PLUGIN_DATA"
+  unset CLAUDE_PLUGIN_ROOT CLAUDE_PROJECT_DIR
+}
+
+teardown() {
+  unset CLAUDE_CONFIG_DIR CLAUDE_PLUGIN_DATA CLAUDE_PLUGIN_ROOT CLAUDE_PROJECT_DIR
+  [ -n "${TMP:-}" ] && [ -d "$TMP" ] && rm -rf "$TMP"
+  return 0
+}
+
+make_stub_helper() {
+  local dir="$1" name="$2" label="$3"
+  mkdir -p "$dir/scripts"
+  cat >"$dir/scripts/$name" <<EOF
+#!/usr/bin/env bash
+printf '%s:%s\n' "$label" "\$*"
+EOF
+  chmod +x "$dir/scripts/$name"
+}
+
+@test "best-practices-researcher.md uses run-research-helper.sh without ../yellow-research paths" {
+  grep -F 'lib/run-research-helper.sh"' "$AGENT_MD"
+  grep -F 'lc-cache-lookup ' "$AGENT_MD"
+  grep -F 'lc-cache-lookup-docs ' "$AGENT_MD"
+  grep -F 'lc-cache-write ' "$AGENT_MD"
+  run grep -F '../yellow-research/scripts/' "$AGENT_MD"
+  [ "$status" -eq 1 ]
+  run grep -F '${CLAUDE_PLUGIN_ROOT}/../yellow-research' "$AGENT_MD"
+  [ "$status" -eq 1 ]
+}
+
+@test "resolves newest numeric version in marketplace cache over adjacent folder" {
+  local core_root="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  mkdir -p "$core_root" "$TMP/cache/yellow-plugins/yellow-research"
+  make_stub_helper "$core_root/yellow-research" lc-cache-lookup wrong-adjacent
+  make_stub_helper "$TMP/cache/yellow-plugins/yellow-research/1.4.0" lc-cache-lookup v140
+  make_stub_helper "$TMP/cache/yellow-plugins/yellow-research/1.5.2" lc-cache-lookup v152
+
+  export CLAUDE_PLUGIN_ROOT="$core_root"
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ "$output" = "v152:react" ]
+}
+
+@test "honors active install version in installed_plugins.json over newer cache dir" {
+  command -v jq >/dev/null 2>&1 || skip "jq not installed"
+  local core_root="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  local v140="$TMP/cache/yellow-plugins/yellow-research/1.4.0"
+  local v152="$TMP/cache/yellow-plugins/yellow-research/1.5.2"
+  mkdir -p "$core_root" "$TMP/project"
+  make_stub_helper "$v140" lc-cache-lookup active-140
+  make_stub_helper "$v152" lc-cache-lookup orphaned-152
+
+  jq -n --arg p140 "$v140" --arg proj "$TMP/project" \
+    '{plugins: {"yellow-research@yellow-plugins": [{scope: "project", projectPath: $proj, installPath: $p140}]}}' \
+    >"$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+
+  export CLAUDE_PLUGIN_ROOT="$core_root"
+  cd "$TMP/project"
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ "$output" = "active-140:react" ]
+}
+
+@test "does not execute cached helpers when registry excludes current workspace scope" {
+  command -v jq >/dev/null 2>&1 || skip "jq not installed"
+  local core_root="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  local v152="$TMP/cache/yellow-plugins/yellow-research/1.5.2"
+  mkdir -p "$core_root" "$TMP/other-repo" "$TMP/active-repo"
+  make_stub_helper "$v152" lc-cache-lookup out-of-scope
+
+  jq -n --arg p152 "$v152" --arg proj "$TMP/other-repo" \
+    '{plugins: {"yellow-research@yellow-plugins": [{scope: "project", projectPath: $proj, installPath: $p152}]}}' \
+    >"$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+
+  export CLAUDE_PLUGIN_ROOT="$core_root"
+  cd "$TMP/active-repo"
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "resolves source-tree sibling yellow-research scripts" {
+  local core_root="$TMP/repo/plugins/yellow-core"
+  local res_root="$TMP/repo/plugins/yellow-research"
+  mkdir -p "$core_root"
+  make_stub_helper "$res_root" lc-cache-lookup sibling-src
+
+  export CLAUDE_PLUGIN_ROOT="$core_root"
+  run bash "$RUNNER" lc-cache-lookup zod
+  [ "$status" -eq 0 ]
+  [ "$output" = "sibling-src:zod" ]
+}
+
+@test "exits 0 silently when yellow-research is missing or helper name is disallowed" {
+  local core_root="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  mkdir -p "$core_root"
+  make_stub_helper "$TMP/cache/yellow-plugins/yellow-research/1.5.2" evil bad
+
+  export CLAUDE_PLUGIN_ROOT="$core_root"
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+
+  run bash "$RUNNER" ../evil arg
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "reads and writes yellow-research plugin data dir even when inherited CLAUDE_PLUGIN_DATA is yellow-core or unset" {
+  command -v jq >/dev/null 2>&1 || skip "jq not installed"
+  local core_root="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  local res_root="$TMP/cache/yellow-plugins/yellow-research/1.5.2"
+  local res_data="$CLAUDE_CONFIG_DIR/plugins/data/yellow-research-yellow-plugins"
+  mkdir -p "$core_root" "$res_root/scripts" "$res_root/hooks/lib" "$res_data" "$TMP/work"
+  cp "$RESEARCH_PLUGIN/scripts/lc-cache-lookup" "$res_root/scripts/"
+  cp "$RESEARCH_PLUGIN/scripts/lc-cache-lookup-docs" "$res_root/scripts/"
+  cp "$RESEARCH_PLUGIN/scripts/lc-cache-write" "$res_root/scripts/"
+  cp "$RESEARCH_PLUGIN/hooks/lib/context7-cache.sh" "$res_root/hooks/lib/"
+  chmod +x "$res_root/scripts/lc-cache-lookup" "$res_root/scripts/lc-cache-lookup-docs" "$res_root/scripts/lc-cache-write"
+
+  export CLAUDE_PLUGIN_ROOT="$core_root"
+  export CLAUDE_PROJECT_DIR="$TMP/work"
+  # Seed cache inside yellow-research's data dir (unset CLAUDE_PLUGIN_DATA).
+  unset CLAUDE_PLUGIN_DATA
+  run bash "$RUNNER" lc-cache-write tier1 prewarmed /owner/prewarmed
+  [ "$status" -eq 0 ]
+
+  # Invoke from yellow-core context (CLAUDE_PLUGIN_DATA pointing at yellow-core-data).
+  export CLAUDE_PLUGIN_DATA="$TMP/yellow-core-data"
+  run bash "$RUNNER" lc-cache-lookup prewarmed
+  [ "$status" -eq 0 ]
+  [ "$output" = "/owner/prewarmed" ]
+
+  printf '# Hooks Docs\nuseEffect reference\n' >"$TMP/docs.md"
+  run bash "$RUNNER" lc-cache-write tier2 /owner/prewarmed hooks "$TMP/docs.md"
+  [ "$status" -eq 0 ]
+
+  run bash "$RUNNER" lc-cache-lookup-docs /owner/prewarmed hooks
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"useEffect reference"* ]]
+
+  # Verify yellow-core-data remained completely untouched and research dir holds cache.
+  [ -z "$(ls -A "$TMP/yellow-core-data")" ]
+  [ -n "$(ls -A "$res_data")" ]
+}
+
+make_data_echo_helper() {
+  local dir="$1" name="$2"
+  mkdir -p "$dir/scripts"
+  cat >"$dir/scripts/$name" <<'EOF2'
+#!/usr/bin/env bash
+printf '%s\n' "${CLAUDE_PLUGIN_DATA##*/}"
+EOF2
+  chmod +x "$dir/scripts/$name"
+}
+
+@test "uses the resolved marketplace's data dir when several marketplaces have one" {
+  local core_root="$TMP/cache/z-market/yellow-core/2.18.1"
+  mkdir -p "$core_root" \
+    "$CLAUDE_CONFIG_DIR/plugins/data/yellow-research-a-market" \
+    "$CLAUDE_CONFIG_DIR/plugins/data/yellow-research-z-market"
+  make_data_echo_helper "$TMP/cache/z-market/yellow-research/1.5.2" lc-cache-lookup
+
+  export CLAUDE_PLUGIN_ROOT="$core_root"
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ "$output" = "yellow-research-z-market" ]
+}
+
+@test "fails closed when the in-scope registry entry points at another cache" {
+  command -v jq >/dev/null 2>&1 || skip "jq not installed"
+  local core_root="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  local v152="$TMP/cache/yellow-plugins/yellow-research/1.5.2"
+  local elsewhere="$TMP/elsewhere/yellow-research/1.4.0"
+  mkdir -p "$core_root" "$elsewhere" "$TMP/project"
+  make_stub_helper "$v152" lc-cache-lookup not-registered
+
+  jq -n --arg p "$elsewhere" \
+    '{plugins: {"yellow-research@yellow-plugins": [{scope: "user", installPath: $p}]}}' \
+    >"$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+
+  export CLAUDE_PLUGIN_ROOT="$core_root"
+  cd "$TMP/project"
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "matches install scope against CLAUDE_PROJECT_DIR when cwd is elsewhere" {
+  command -v jq >/dev/null 2>&1 || skip "jq not installed"
+  local core_root="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  local v140="$TMP/cache/yellow-plugins/yellow-research/1.4.0"
+  mkdir -p "$core_root" "$TMP/project" "$TMP/worktree"
+  make_stub_helper "$v140" lc-cache-lookup project-140
+
+  jq -n --arg p140 "$v140" --arg proj "$TMP/project" \
+    '{plugins: {"yellow-research@yellow-plugins": [{scope: "project", projectPath: $proj, installPath: $p140}]}}' \
+    >"$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+
+  export CLAUDE_PLUGIN_ROOT="$core_root"
+  export CLAUDE_PROJECT_DIR="$TMP/project"
+  cd "$TMP/worktree"
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ "$output" = "project-140:react" ]
+}
+
+@test "exits 0 when the helper itself fails" {
+  local core_root="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  local res="$TMP/cache/yellow-plugins/yellow-research/1.5.2"
+  mkdir -p "$core_root" "$res/scripts"
+  printf '#!/usr/bin/env bash\nprintf partial\nexit 3\n' >"$res/scripts/lc-cache-lookup"
+  chmod +x "$res/scripts/lc-cache-lookup"
+
+  export CLAUDE_PLUGIN_ROOT="$core_root"
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ "$output" = "partial" ]
+}
