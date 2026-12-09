@@ -46,6 +46,11 @@ and this project adheres to
   call Graphite skills by their qualified `gt-workflow:<name>` identity, and the
   validators check both declared and path-derived names (CLAUDE-333).
 
+- **yellow-review 4.2.0** review-gate raises a P2 correctness, security or
+  reliability finding to P1 when three or more reviewers report it near the same
+  line, so their agreement no longer ends as several Nits under the cap
+  (CLAUDE-417).
+
 ### Changed
 
 - **yellow-ci 1.5.15, yellow-docs 1.5.1 and github-workflow 0.7.1** rewrite
