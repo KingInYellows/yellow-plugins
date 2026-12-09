@@ -144,22 +144,28 @@ the Codex check covered direct app-server registration and `mcpServer/tool/call`
 RPC execution without testing a shell-disabled model turn. To repeat both host
 parity checks on the disposable three-branch repository at `<repo>` (with
 `gt 1.7.20` on `PATH` alongside the checkout's plugins at `ac1c055be`), isolate
-each client profile and check the identical trimmed outputs:
+each client profile. Compare `run_gt_cmd` output with the same `gt` subcommands
+run directly (identical after trimming trailing whitespace). Check `learn_gt` on
+its own: it returns the standalone guide (35,304 bytes on 1.7.20), not the
+8,280-byte `gt guide workflow` quick-start, so a different size is expected.
 
 - **Claude Code host recipe.** Launch a fresh profile (`CLAUDE_CONFIG_DIR`)
   pointing `ANTHROPIC_BASE_URL` at a local loopback server with built-in tools
   disabled (disallowing `Bash`/`Read`/`Edit`/etc. via `--tools ""`) and both
-  `yellow-core` and `gt-workflow` plugins loaded from checkout `ac1c055be`. Have
-  the loopback script issue `run_gt_cmd` (`branch info`,
-  `log short --no-interactive` with `cwd` `<repo>`) and `learn_gt`, confirming
-  responses equal direct `gt` CLI output on the same stack (`upper`, `lower`,
-  `main`).
+  `yellow-core` and `gt-workflow` plugins loaded from checkout `ac1c055be`. The
+  loopback server used here was an uncommitted one-off: any local Messages API
+  stand-in works if its first reply is `tool_use` blocks for `run_gt_cmd`
+  (`branch info`, then `log short --no-interactive`, each with `cwd` `<repo>`)
+  and `learn_gt`, and its second reply is plain text. Check the session's tool
+  results: the log lists `upper`, `lower` and `main`, and `learn_gt` returns the
+  guide.
 - **Codex app-server recipe.** Start `codex app-server` against a fresh
   `CODEX_HOME` with the local marketplace `gt-workflow@yellow-plugins` plugin
   installed from `ac1c055be`, open a thread (`thread/start` with `read-only`
   sandbox, `never` approval policy, `cwd` `<repo>`), and send
-  `mcpServer/tool/call` requests for `run_gt_cmd` and `learn_gt`, confirming the
-  returned stack and workflow guide match the direct CLI output.
+  `mcpServer/tool/call` requests for `run_gt_cmd` and `learn_gt`. Compare the
+  `run_gt_cmd` stack with the direct CLI output, and check that `learn_gt`
+  returns the standalone guide.
 
 The fixture did not exercise remote submission or merge. Existing stacks
 continue to use their selected Graphite provider for those operations.
