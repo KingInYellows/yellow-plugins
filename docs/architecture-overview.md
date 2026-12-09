@@ -158,9 +158,9 @@ Catalog field `capabilityProvider` marks interchangeable implementations.
 (`stack-provider-state.js`, `stack-tooling-probe.js`).
 `stack-operation-registry.js` is the provider-operation contract: nine neutral
 operations (setup, status, plan, submit, amend, sync, nav, cleanup, merge) map
-to each provider's own commands — gt-workflow's `gt-*` / `smart-submit`, or
-github-workflow's `/github-stack:*` — and `/flow:work`'s lower-level primitives
-map to a `gt` CLI call, a `github-stack-runtime.js` adapter operation, or a
+to gt-workflow's `gt-*` and `smart-submit` skills or github-workflow's
+`/github-stack:*` commands. The lower-level primitives in `/flow:work` map
+to a `gt` CLI call, a `github-stack-runtime.js` adapter operation, or a
 shared step. An entry may be explicit `null` (unsupported: stop; never fall back
 to the other provider or to raw `git push` / `gh pr create`). No entry is `null`
 today. `/flow:work`'s per-provider steps follow the registry, and
@@ -508,7 +508,8 @@ The host injects command markdown; the model is the interpreter.
       → Bash / MCP / AskUserQuestion
 ```
 
-Thin commands (e.g. `smart-submit`) only invoke a skill.
+Thin commands such as `plan:status` invoke a skill. Graphite entry points
+such as `gt-workflow:smart-submit` are skills themselves.
 
 `/flow:work` is the long implementation loop: read plan → optional
 stack-decomposition → optional ruvector `hooks_recall` → Skill

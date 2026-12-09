@@ -1082,7 +1082,7 @@ step 5. Phase 4 becomes a summary phase:
 
    **Graphite:** Invoke the Skill tool with `skill: "gt-workflow:smart-submit"`.
 
-   `/smart-submit` will:
+   `/gt-workflow:smart-submit` will:
    - Run 3 parallel audit agents (code review, security, silent failures)
    - Stage files individually (no blanket `git add .`)
    - Generate a conventional commit message from the diff

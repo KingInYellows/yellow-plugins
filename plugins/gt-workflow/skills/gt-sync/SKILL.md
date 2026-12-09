@@ -31,8 +31,8 @@ Optional arguments:
   (Phase 2 Step 3) when there are no divergence markers; `gt sync` itself
   (Phase 2 Step 1) always runs regardless
 
-The argument text provided after the skill name (if any) is available as
-context for this invocation.
+Read the arguments after the skill name from the request. Claude Code appends
+them to this skill as trailing `ARGUMENTS:` text.
 
 ### Phase 1: Pre-Sync State
 

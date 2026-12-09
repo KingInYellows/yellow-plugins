@@ -1291,7 +1291,7 @@ function validateDurableBar(markdownFiles, errors) {
 // using the shell-03 wrapper idiom ("Invoke the `Skill` tool with `skill:
 // "<name>"`.") must have a matching skills/<name>/SKILL.md in the SAME
 // plugin, and the wrapper's own "allowed-tools" frontmatter must include
-// "Skill". Generic (not gt-workflow-specific) — also covers
+// "Skill". An example is
 // plugins/yellow-core/commands/plan/status.md. This only checks that
 // "Skill" is PRESENT in allowed-tools, not that the wrapper's original
 // tools were preserved alongside it (anti-pattern #28: dropping Bash from
@@ -1303,7 +1303,7 @@ function validateDurableBar(markdownFiles, errors) {
 // a naive whole-body scan false-flagged pre-existing, unrelated
 // cross-plugin composition references (e.g.
 // plugins/yellow-core/commands/flow/work.md invoking
-// `skill: "smart-submit"` as one step of a much larger multi-phase
+// `skill: "gt-workflow:smart-submit"` as one step of a much larger multi-phase
 // document, where smart-submit belongs to a DIFFERENT plugin — a
 // legitimate pattern this rule was never meant to validate). Every false
 // positive found empirically lacked a "## Usage" heading entirely, while
@@ -1371,7 +1371,8 @@ function validateSkillWrapperDrift(commandFiles, errors) {
   }
 }
 
-// RULES 18, 24 and 25 name an entry point the same way. A command is its
+// RULES 18 and 25 use the preferred entry-point identity. RULE 24 also checks
+// its path-derived name for collisions. A command is its
 // `name:`, else its path under commands/ (`commands/ci/setup.md` is
 // `ci:setup`). A skill is `<plugin>:<name:>`, else `<plugin>:<directory>`.
 // `declared` is false when the name came from the path: RULE 18 indexes only
@@ -1386,25 +1387,27 @@ function entryPointId(filePath, kind) {
   );
   const declared = typeof raw === 'string' && raw.trim() ? raw.trim() : null;
   if (kind === 'command') {
-    const name =
-      declared ||
-      parts
-        .slice(parts.indexOf('commands') + 1)
-        .join(':')
-        .replace(/\.md$/, '');
+    const pathName = parts
+      .slice(parts.indexOf('commands') + 1)
+      .join(':')
+      .replace(/\.md$/, '');
+    const name = declared || pathName;
     return {
       plugin,
       name,
+      pathName,
       id: name,
       declared: Boolean(declared),
       primary: true,
     };
   }
-  const name = declared || parts[parts.length - 2];
+  const pathName = parts[parts.length - 2];
+  const name = declared || pathName;
   return {
     plugin,
     name,
     id: `${plugin}:${name}`,
+    pathName,
     declared: Boolean(declared),
     primary: parts.length === 4 && parts[1] === 'skills',
   };
@@ -1869,16 +1872,18 @@ function validateCommandDescriptions(commandFiles, errors, warnings) {
 function validateCommandSkillNameCollisions(commandFiles, skillFiles, errors) {
   const commandNames = new Map();
   for (const filePath of commandFiles) {
-    const { plugin, name } = entryPointId(filePath, 'command');
+    const { plugin, name, pathName } = entryPointId(filePath, 'command');
     commandNames.set(`${plugin}\0${name}`, filePath);
+    commandNames.set(`${plugin}\0${pathName}`, filePath);
   }
   for (const filePath of skillFiles) {
-    const { plugin, name, primary } = entryPointId(filePath, 'skill');
+    const { plugin, name, pathName, primary } = entryPointId(filePath, 'skill');
     if (!primary) continue;
-    const commandPath = commandNames.get(`${plugin}\0${name}`);
-    if (commandPath) {
+    for (const identity of new Set([name, pathName])) {
+      const commandPath = commandNames.get(`${plugin}\0${identity}`);
+      if (!commandPath) continue;
       errors.push(
-        `${relative(filePath)}: RULE 24 — skill name "${name}" is also the ` +
+        `${relative(filePath)}: RULE 24 — skill name "${identity}" is also the ` +
           `name of the command ${relative(commandPath)}. Claude Code resolves ` +
           `the pair to the command, so the skill body is unreachable; keep ` +
           `one of them, or give them different names.`

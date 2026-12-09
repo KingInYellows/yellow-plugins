@@ -24,7 +24,7 @@ provider model:
   so and stop.
 - **Never edit settings JSON directly.** Plugin state changes go through
   `claude plugin install|enable|disable` plus `/reload-plugins`.
-- **Never introduce a command name that collides with `gt-workflow`'s.** This
+- **Never introduce a command name that collides with a `gt-workflow` skill.** This
   plugin's namespace is `github-stack:`.
 
 ## Components

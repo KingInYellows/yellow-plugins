@@ -71,7 +71,7 @@ reported, never silently resolved.
 | `/github-stack:merge`        | Merges a PR and every unmerged PR below it via `gh stack merge` (never `gh pr merge`), always behind confirmation. The preview reads the set from the stack on GitHub, as `gh stack merge` does, so a branch you do not have locally is shown too. It names the repository gh-stack resolves (`GH_REPO`, `gh repo set-default`, or the remotes ranked upstream, github, origin), and the merge is refused if the repository, the set, a head commit, the base or the method changed since the preview, or the repository is ambiguous. |
 | `/github-stack:merge-single` | Merges one ordinary PR with an explicit merge method, pinned to the head commit you confirmed. Refuses a PR that belongs to a stack (its own answer or the Stacks API). A PR into a release or hotfix branch needs `--base <branch>`. The preview lists open PRs built on its branch.                                                                                                                                                                                                                                                  |
 
-Each is a thin wrapper over a same-named skill, matching the `/plan:status` →
+Each is a thin wrapper over a skill with a distinct name, matching the `/plan:status` →
 `plan-status` pattern used elsewhere in this marketplace.
 
 ## Hooks
@@ -102,7 +102,7 @@ See `CLAUDE.md` for detail.
   command or skill's Bash block calls `gh stack <verb>` directly.
 - No edits to settings JSON, branch protections, rulesets, merge queues, or
   required checks.
-- No duplicate command names with `gt-workflow`.
+- Command names are distinct from the skills in `gt-workflow`.
 - No `modify`/`switch` support — both are TUI-only in the upstream `gh stack`
   CLI with no noninteractive flag surface; conflict recovery only uses
   `rebase --continue`/`--abort`.

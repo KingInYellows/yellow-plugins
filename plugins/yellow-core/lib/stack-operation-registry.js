@@ -52,7 +52,7 @@ const PROVIDER_IDS = Object.freeze(['graphite', 'github']);
  * the run, `--no-interactive` on continue, and `--force` on abort (the verified
  * non-interactive forms), and uses the adapter's `--mode` spelling for GitHub.
  * `status` deliberately maps Graphite to the SAME `gt-setup`
- * command as `setup` — Graphite has no separate stack-status surface
+ * skill as `setup` — Graphite has no separate stack-status surface
  * distinct from its readiness report, and `github-stack-status` (already
  * shipped) genuinely is a distinct readiness command, so collapsing them
  * for Graphite only is an honest reflection of what exists, not a

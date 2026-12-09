@@ -24,7 +24,7 @@ skills:
 
 Fetch Linear issue context, write a brainstorm doc for downstream consumption,
 and route to the appropriate workflow command (`/flow:plan` or
-`/gt-stack-plan`).
+`/gt-workflow:gt-stack-plan`).
 
 **Sanitize every Linear MCP response in this command, including re-fetches,
 immediately after it returns.** See "Remote Content Sanitization" in
@@ -203,11 +203,11 @@ Present options via `AskUserQuestion`:
 
 **Single issue:**
 1. "Plan this issue (`/flow:plan <issue-title>`)" (Recommended)
-2. "Plan as stacked PRs (`/gt-stack-plan <brainstorm-path>`)"
+2. "Plan as stacked PRs (`/gt-workflow:gt-stack-plan <brainstorm-path>`)"
 3. "Just load context (skip planning)"
 
 **Multiple issues:**
-1. "Plan as stacked PRs (`/gt-stack-plan <brainstorm-path>`)" (Recommended)
+1. "Plan as stacked PRs (`/gt-workflow:gt-stack-plan <brainstorm-path>`)" (Recommended)
 2. "Plan each issue separately"
 3. "Just load context (skip planning)"
 
@@ -250,7 +250,7 @@ Based on user's choice in Step 5:
 - Describe the manual workflow equivalent:
   - For `/flow:plan`: "Read the brainstorm doc at `<path>` and create a
     plan manually in `plans/`."
-  - For `/gt-stack-plan`: "Break the work into branches manually via the
+  - For `/gt-workflow:gt-stack-plan`: "Break the work into branches manually via the
     active stacked-PR provider's tooling (see `/stack:status`)."
 
 ## Security Patterns

@@ -53,13 +53,37 @@ describe('validate-agent-authoring RULE 24 (command/skill name collision)', () =
     expect(stderr).toContain('RULE 24 — skill name "demo"');
   });
 
-  it('compares the skill name key, not its directory', () => {
+  it('checks the declared skill name even when its directory differs', () => {
     writeAgent(dir, 'alpha/commands/demo.md', command('demo'));
     writeAgent(dir, 'alpha/skills/other-dir/SKILL.md', skill('demo'));
     const { status, stderr } = runValidator(dir);
     expect(status).toBe(1);
     expect(stderr).toContain('RULE 24 — skill name "demo"');
   });
+
+  it.each([
+    ['demo/run.md', 'other-command', 'nested', 'demo:run', 'demo:run'],
+    ['demo/run.md', '', 'nested', 'demo:run', 'demo:run'],
+    ['demo.md', 'alternate', 'demo', 'other-skill', 'demo'],
+    ['demo.md', 'alternate', 'alternate', '', 'alternate'],
+  ])(
+    'checks declared and path identities for %s and %s',
+    (path, cmd, folder, name, collision) => {
+      writeAgent(
+        dir,
+        `alpha/commands/${path}`,
+        cmd ? command(cmd) : command('').replace('name: \n', '')
+      );
+      writeAgent(
+        dir,
+        `alpha/skills/${folder}/SKILL.md`,
+        name ? skill(name) : skill('').replace('name: \n', '')
+      );
+      const { status, stderr } = runValidator(dir);
+      expect(status).toBe(1);
+      expect(stderr).toContain(`RULE 24 — skill name "${collision}"`);
+    }
+  );
 
   it('fails for a user-invocable: false skill too, which the command still shadows', () => {
     writeAgent(dir, 'alpha/commands/demo.md', command('demo'));
