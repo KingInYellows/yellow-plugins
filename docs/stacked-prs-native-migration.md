@@ -1,9 +1,9 @@
 # Moving stacked pull requests from Graphite to GitHub
 
-Status as of 2026-11-17, with provider observations added on 2026-11-22. The
-Graphite subscription is planned to end on 2026-12-28. This guide makes GitHub's
-own stacked pull requests the path for new work and keeps Graphite usable for
-stacks that already live there.
+Status as of 2026-11-17, with provider observations added on 2026-11-22 and
+2026-12-09. The Graphite subscription is planned to end on 2026-12-28. This
+guide makes GitHub's own stacked pull requests the path for new work and keeps
+Graphite usable for stacks that already live there.
 
 Nothing in this guide cancels a subscription, uninstalls an app, removes a
 credential, changes a required check, or merges a pull request. Those are steps
@@ -121,6 +121,30 @@ provider state, tooling probe, runtime, runtime shim and operation registry
 suites passed on Host A. These checks used separate temporary Git, Claude and gh
 configuration paths and mocked runtime executables; they do not prove live PR
 creation. The dated pilot remains separate evidence of the live lifecycle.
+
+### Provider observations, 2026-12-09
+
+Read-only checks in the same checkouts. The state is the installed yellow-core
+classifier's own output, the one `/stack:status` prints:
+
+| Host                  | Effective provider      | Scope | github-workflow | yellow-core | gh-stack | gh / Git         |
+| --------------------- | ----------------------- | ----- | --------------- | ----------- | -------- | ---------------- |
+| Host A (Ubuntu-24.04) | GitHub (`READY_GITHUB`) | user  | 0.7.0           | 2.18.0      | 0.3.0    | 2.106.0 / 2.56.1 |
+| Host B (Ubuntu)       | GitHub (`READY_GITHUB`) | user  | 0.7.0           | 2.17.3      | 0.3.0    | 2.100.0 / 2.43.0 |
+| Host C (Ubuntu-24.04) | Not checked             |       |                 |             |          |                  |
+
+`gt-workflow` is no longer installed on Host A or Host B. Host B had
+`github-workflow` installed on 2026-11-27. Host C did not answer on the network,
+so its 2026-11-22 row still stands.
+
+Graphite stack inventory for the same date: every WSL clone on Host A and Host B
+with a `.graphite_repo_config` was read with `gt log short`, and all 82 open
+pull requests in the organization's unarchived repositories were listed with
+their base branches. Some clones still track old local branches, a few of them
+chained, but none of those chains has an open pull request stacked on another.
+Nothing needs to land through Graphite from these two hosts. The one open chain
+is `skill-recorder` #2 on #1, and neither host has a Graphite-tracked clone of
+that repository.
 
 ## Versions
 
