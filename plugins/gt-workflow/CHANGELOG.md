@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.2.3
+
+### Patch Changes
+
+- [#1984](https://github.com/KingInYellows/yellow-plugins/pull/1984)
+  [`c33fce6`](https://github.com/KingInYellows/yellow-plugins/commit/c33fce60d384452642638c731ed625f9652c069a)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Commands and
+  skills no longer lose shell positional parameters when invoked with arguments.
+  Claude Code replaces bare `$0`-`$9` in command and skill text with the
+  arguments, so shell fences now use `${1}` and awk programs use `$(1)`
+  (CLAUDE-418).
+
+- [#2004](https://github.com/KingInYellows/yellow-plugins/pull/2004)
+  [`3b04adf`](https://github.com/KingInYellows/yellow-plugins/commit/3b04adfc9769f592643f5aa543268853e0ec7d50)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Clarify
+  Graphite skill invocation and qualify Graphite references in workflow
+  guidance. Check both declared and path-derived command and skill names for
+  collisions and reject qualified Claude slash forms in Codex-exposed skills.
+
 ## 2.2.2
 
 ### Patch Changes
