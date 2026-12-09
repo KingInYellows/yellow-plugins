@@ -36,14 +36,17 @@ misses the last file. This is the same class of failure as upstream issues
 pipeline led `xargs rm` to delete a file the filter was meant to keep). The
 pilot had to narrow RTK to five human-readable commands to run at all.
 
-**Independent paired measurements show no billed saving.**
+**Independent paired measurements find no reliable billed saving.** The best
+result is a small pooled saving that a frozen holdout does not confirm; other
+studies find no change or a cost increase.
 
-| Study                                                                                        | Setup                                                                                 | Result                                                                        |
-| -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| [JetBrains, July 2026](https://blog.jetbrains.com/ai/2026/07/rtk-claude-code-token-savings/) | Claude Code 2.1.201, Sonnet 5, 86 SkillsBench tasks, RTK 0.43.0 as shipped            | +7.6% cost at low effort (p=0.004), ±0% at high effort, quality unchanged     |
-| [arXiv 2607.12161](https://arxiv.org/html/2607.12161)                                        | 2,908 provider-billed Claude Code runs; RTK 0.44.1 replication on Opus 4.8 and Opus 5 | Pooled −0.1% (95% CI −9.3 to +7.8); cache traffic is about 80-87% of the bill |
-| [Dasein code-compression bench](https://github.com/daseinlabs/code-compression-bench)        | 100 SWE-bench Verified tasks, headless Claude Code, Sonnet 4.6                        | 54 solved against 57 at baseline; +19% cost per solved task                   |
-| [TokenEconomizer, arXiv 2610.22732](https://arxiv.org/html/2610.22732v1)                     | 60 SWE-bench tasks, 6 repositories                                                    | RTK alone raised cost in 12 of 30 repository and model cells                  |
+| Study                                                                                        | Setup                                                                      | Result                                                                                              |
+| -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| [JetBrains, July 2026](https://blog.jetbrains.com/ai/2026/07/rtk-claude-code-token-savings/) | Claude Code 2.1.201, Sonnet 5, 86 SkillsBench tasks, RTK 0.43.0 as shipped | +7.6% cost at low effort (p=0.004), ±0% at high effort, quality unchanged                           |
+| [arXiv 2607.12161](https://arxiv.org/html/2607.12161), main campaign                         | 2,848 analyzed provider-billed Claude Code runs, 103 tasks, RTK 0.44.1     | −2.7% (95% CI −5.6 to −0.1) pooled; frozen holdout alone −2.3% (95% CI −7.4 to +2.1), crossing zero |
+| arXiv 2607.12161, post-hoc replication                                                       | RTK 0.44.1 on Opus 4.8 and Opus 5 at medium effort, 52 tasks               | Pooled −0.1% (95% CI −9.3 to +7.8); cache traffic is about 80% of the bill                          |
+| [Dasein code-compression bench](https://github.com/daseinlabs/code-compression-bench)        | 100 SWE-bench Verified tasks, headless Claude Code, Sonnet 4.6             | 54 solved against 57 at baseline; +19% cost per solved task                                         |
+| [TokenEconomizer, arXiv 2610.22732](https://arxiv.org/html/2610.22732v1)                     | 277 SWE-bench tasks, 6 repositories, five agent and model settings         | −8.9% to +4.5% by setting; RTK alone raised cost in 12 of 30 repository and setting cells           |
 
 The studies agree on why. The hook sees only Bash, and Read, Grep and Glob
 bypass it. Claude Code already moves results over about 30,000 characters to a
