@@ -63,17 +63,18 @@ edition is Apache-2.0.
 
 ## Alternatives that stay open
 
-These are tracked as separate tickets and are not part of this decision:
+These are not part of this decision:
 
-- Shrink the shipped MCP tool descriptors. The
-  [MCP server footprint](mcp-server-footprint.md) puts semgrep at 54 KB of
-  descriptors in every session, and
-  [arXiv 2609.22114](https://arxiv.org/abs/2609.22114) found tool-schema
-  filtering to be the one reliably positive lever.
-- Try Claude Code's built-in
-  [`bashOutputMaxChars`](https://code.claude.com/docs/en/settings-reference) cap
-  in one checkout, measured with the control and treatment split the RTK pilot
-  built.
+- Tool descriptors. [arXiv 2609.22114](https://arxiv.org/abs/2609.22114) found
+  tool-schema filtering to be the one reliably positive lever. The
+  [MCP server footprint](mcp-server-footprint.md) and the
+  [Semgrep parity study](semgrep-mcp-cli-parity.md) (CLAUDE-387) already cover
+  the largest shipped surface: Semgrep keeps all seven tools, and a deployment
+  can drop the 40 KB supply-chain descriptor with an environment switch.
+- Claude Code's built-in
+  [`bashOutputMaxChars`](https://code.claude.com/docs/en/settings-reference)
+  cap. A trial in one checkout, measured with the control and treatment split
+  the RTK pilot built, is tracked as CLAUDE-435.
 
 ## What would reopen this
 
