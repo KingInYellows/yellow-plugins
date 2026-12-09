@@ -11,7 +11,7 @@ setup() {
   export CLAUDE_CONFIG_DIR="$TMP/config"
   export CLAUDE_PLUGIN_DATA="$TMP/yellow-core-data"
   mkdir -p "$CLAUDE_CONFIG_DIR/plugins/data" "$CLAUDE_PLUGIN_DATA"
-  unset CLAUDE_PLUGIN_ROOT
+  unset CLAUDE_PLUGIN_ROOT CLAUDE_PROJECT_DIR
 }
 
 teardown() {
@@ -155,4 +155,65 @@ EOF
   # Verify yellow-core-data remained completely untouched and research dir holds cache.
   [ -z "$(ls -A "$TMP/yellow-core-data")" ]
   [ -n "$(ls -A "$res_data")" ]
+}
+
+make_data_echo_helper() {
+  local dir="$1" name="$2"
+  mkdir -p "$dir/scripts"
+  cat >"$dir/scripts/$name" <<'EOF2'
+#!/usr/bin/env bash
+printf '%s\n' "${CLAUDE_PLUGIN_DATA##*/}"
+EOF2
+  chmod +x "$dir/scripts/$name"
+}
+
+@test "uses the resolved marketplace's data dir when several marketplaces have one" {
+  local core_root="$TMP/cache/z-market/yellow-core/2.18.1"
+  mkdir -p "$core_root" \
+    "$CLAUDE_CONFIG_DIR/plugins/data/yellow-research-a-market" \
+    "$CLAUDE_CONFIG_DIR/plugins/data/yellow-research-z-market"
+  make_data_echo_helper "$TMP/cache/z-market/yellow-research/1.5.2" lc-cache-lookup
+
+  export CLAUDE_PLUGIN_ROOT="$core_root"
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ "$output" = "yellow-research-z-market" ]
+}
+
+@test "fails closed when the in-scope registry entry points at another cache" {
+  command -v jq >/dev/null 2>&1 || skip "jq not installed"
+  local core_root="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  local v152="$TMP/cache/yellow-plugins/yellow-research/1.5.2"
+  local elsewhere="$TMP/elsewhere/yellow-research/1.4.0"
+  mkdir -p "$core_root" "$elsewhere" "$TMP/project"
+  make_stub_helper "$v152" lc-cache-lookup not-registered
+
+  jq -n --arg p "$elsewhere" \
+    '{plugins: {"yellow-research@yellow-plugins": [{scope: "user", installPath: $p}]}}' \
+    >"$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+
+  export CLAUDE_PLUGIN_ROOT="$core_root"
+  cd "$TMP/project"
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "matches install scope against CLAUDE_PROJECT_DIR when cwd is elsewhere" {
+  command -v jq >/dev/null 2>&1 || skip "jq not installed"
+  local core_root="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  local v140="$TMP/cache/yellow-plugins/yellow-research/1.4.0"
+  mkdir -p "$core_root" "$TMP/project" "$TMP/worktree"
+  make_stub_helper "$v140" lc-cache-lookup project-140
+
+  jq -n --arg p140 "$v140" --arg proj "$TMP/project" \
+    '{plugins: {"yellow-research@yellow-plugins": [{scope: "project", projectPath: $proj, installPath: $p140}]}}' \
+    >"$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+
+  export CLAUDE_PLUGIN_ROOT="$core_root"
+  export CLAUDE_PROJECT_DIR="$TMP/project"
+  cd "$TMP/worktree"
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ "$output" = "project-140:react" ]
 }

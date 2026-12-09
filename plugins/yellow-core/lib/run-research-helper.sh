@@ -20,6 +20,7 @@ fi
 ROOT="${ROOT%/}"
 
 RESOLVED_MKT=""
+TARGET=""
 
 # Returns:
 #   0 = active in-scope install found (prints version)
@@ -31,10 +32,11 @@ _active_research_version() {
   [ -f "$file" ] && command -v jq >/dev/null 2>&1 || return 1
   jq empty "$file" >/dev/null 2>&1 || return 1
   real=$(cd -P -- "$cache" 2>/dev/null && pwd -P) || return 1
-  cwd=$(pwd -P) || return 1
+  # Scope is matched against the session project Claude loaded, not the
+  # current directory, which a Bash call may have moved elsewhere.
+  cwd=$(cd -P -- "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null && pwd -P) || return 1
   mkt="${real%/*}"
   mkt="${mkt##*/}"
-  RESOLVED_MKT="$mkt"
   tab=$(printf '\t')
   ver=$(jq -r --arg key "yellow-research@$mkt" '
       (.plugins[$key] // empty) | if type == "array" then .[] else . end
@@ -52,10 +54,10 @@ _active_research_version() {
     done | sort -s -t "$tab" -k1,1nr -k2,2nr |
     while IFS="$tab" read -r _rank _scope dir; do
       dir=$(cd -P -- "$dir" 2>/dev/null && pwd -P) || continue
-      [ "${dir%/*}" = "$real" ] && {
+      if [ "${dir%/*}" = "$real" ]; then
         printf '%s' "${dir##*/}"
         break
-      }
+      fi
     done)
   rc=$?
   [ "$rc" -eq 0 ] || return 1
@@ -63,11 +65,13 @@ _active_research_version() {
   printf '%s' "$ver"
 }
 
+# Sets TARGET (helper path) and RESOLVED_MKT (marketplace) in this shell, so
+# call it directly, never inside $(...).
 _resolve_research_helper() {
   local sibling cache real mkt ver rc dir name
   sibling="$ROOT/../yellow-research/scripts/$HELPER"
   if [ -f "$sibling" ]; then
-    printf '%s' "$sibling"
+    TARGET="$sibling"
     return 0
   fi
   cache="$ROOT/../../yellow-research"
@@ -78,8 +82,9 @@ _resolve_research_helper() {
   ver=$(_active_research_version "$cache")
   rc=$?
   if [ "$rc" -eq 0 ]; then
-    [ -f "$cache/$ver/scripts/$HELPER" ] && printf '%s' "$cache/$ver/scripts/$HELPER"
-    return $?
+    [ -f "$cache/$ver/scripts/$HELPER" ] || return 1
+    TARGET="$cache/$ver/scripts/$HELPER"
+    return 0
   fi
   [ "$rc" -eq 2 ] && return 1
   ver=$(for dir in "$cache"/*/; do
@@ -89,7 +94,7 @@ _resolve_research_helper() {
     [[ "$name" =~ ^[0-9]+(\.[0-9]+)*$ ]] && [ -f "$dir/scripts/$HELPER" ] && printf '%s\n' "$name"
   done | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
   if [ -n "$ver" ] && [ -f "$cache/$ver/scripts/$HELPER" ]; then
-    printf '%s' "$cache/$ver/scripts/$HELPER"
+    TARGET="$cache/$ver/scripts/$HELPER"
     return 0
   fi
   return 1
@@ -122,7 +127,8 @@ _resolve_research_data_dir() {
   printf '%s' "$data_root/yellow-research-yellow-plugins"
 }
 
-target=$(_resolve_research_helper) || exit 0
+_resolve_research_helper || exit 0
+target="$TARGET"
 [ -f "$target" ] || exit 0
 research_data=$(_resolve_research_data_dir)
 if [ -n "$research_data" ]; then
