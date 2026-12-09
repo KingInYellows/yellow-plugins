@@ -134,4 +134,6 @@ research_data=$(_resolve_research_data_dir)
 if [ -n "$research_data" ]; then
   export CLAUDE_PLUGIN_DATA="$research_data"
 fi
-exec bash "$target" "$@" 2>/dev/null || exit 0
+# No exec: the wrapper promises exit 0 even when the helper fails.
+bash "$target" "$@" 2>/dev/null
+exit 0

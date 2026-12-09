@@ -217,3 +217,16 @@ EOF2
   [ "$status" -eq 0 ]
   [ "$output" = "project-140:react" ]
 }
+
+@test "exits 0 when the helper itself fails" {
+  local core_root="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  local res="$TMP/cache/yellow-plugins/yellow-research/1.5.2"
+  mkdir -p "$core_root" "$res/scripts"
+  printf '#!/usr/bin/env bash\nprintf partial\nexit 3\n' >"$res/scripts/lc-cache-lookup"
+  chmod +x "$res/scripts/lc-cache-lookup"
+
+  export CLAUDE_PLUGIN_ROOT="$core_root"
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ "$output" = "partial" ]
+}
