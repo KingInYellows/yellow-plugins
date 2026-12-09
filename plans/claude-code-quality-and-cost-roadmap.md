@@ -101,8 +101,8 @@ log and `docs/research/model-routing-policy.md`, checked 2026-11-09.
   current model generation.
 - **CLAUDE-262** (Todo) — remove yellow-jules after Jules shuts down on
   2026-12-31.
-- `plans/yellow-rtk-plugin.md` — deferred behind a one-week pilot; the plan
-  needs a rewrite before any work.
+- `plans/yellow-rtk-plugin.md` — deferred behind a one-week pilot when this
+  roadmap was written; decided against on 2026-12-09 (R8.3).
 - Rule packs `prompt-style-current-models` and `trim-before-offloading`, and
   the standing preference that line ceilings are advisory: prune by content
   value, not by line count.
@@ -310,8 +310,10 @@ Each initiative lists its check. "Gate" means the eval gate applies.
   for measured values and the outstanding authenticated captures.
 - [ ] **R8.2 Research-provider spend controls** in `/flow:deepen-plan` and
   `/research:deep`: the metered-dollar hot spot.
-- [ ] **R8.3 yellow-rtk pilot decision.** Rewrite the plan, run the one-week
-  pilot against the `R0.1` baseline, then ship or close.
+- [x] **R8.3 yellow-rtk pilot decision.** Decided 2026-12-09: not shipping,
+  without the plan rewrite. The narrowed one-week pilot (PR #2000) runs to
+  2026-12-13; its readback is recorded on CLAUDE-325 afterwards. See the
+  [RTK adoption decision](../docs/research/2026-12-09-rtk-adoption-decision.md).
 
 ## Mapping of open plans
 
@@ -328,7 +330,7 @@ Each initiative lists its check. "Gate" means the eval gate applies.
 | CLAUDE-292 | T3 | Existing ticket; precedes R3.2 |
 | CLAUDE-50 | T0 | Existing ledger ticket; related to R0.3 |
 | CLAUDE-262 | none | yellow-jules removal; excluded from T2 and T3 |
-| `plans/yellow-rtk-plugin.md` | T8 | Rewrite, pilot, decide (R8.3) |
+| `plans/yellow-rtk-plugin.md` | T8 | Decided not to ship (R8.3, 2026-12-09) |
 | `plans/cycle-1-resolve-hardening-and-ci-split.md` | none | 33 of 40 boxes per the file; reconcile on its own |
 | `plans/shell-alias-hardening.md` | none | Complete; archive with `/plan:complete` |
 
