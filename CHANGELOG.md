@@ -13,6 +13,45 @@ and this project adheres to
 
 ---
 
+## [2.1.44] - 2026-12-09
+
+### Added
+
+- **yellow-review 4.2.0** counts a review-ledger yield sample only after a
+  completed `/review:pr`, so a triage-only ledger is no longer archived as a 0%
+  rework sample. `export-yield` records the closure it archived, a PR reopened
+  after export starts a fresh ledger, and
+  `/review:triage --prune <PR#> --discard-yield` clears a ledger whose counts
+  cannot be read. `/review:resolve-stack` stops when the checkout switches
+  branches while the stack is read.
+
+### Fixed
+
+- **All plugins with shell in commands or skills** no longer lose shell
+  positional parameters when invoked with arguments. Claude Code substitutes
+  bare `$0`-`$9` in command and skill text, so shell fences now use `${1}` and
+  awk programs use `$(1)` (CLAUDE-418).
+- **yellow-core, yellow-research, yellow-ruvector, yellow-semgrep and
+  yellow-morph** move their MCP launchers and helper scripts from `bin/` to
+  `scripts/`, so the plugins can be used on claude.ai, which refuses a plugin
+  with files in `bin/`. yellow-morph's morphmcp install also works behind a
+  TLS-intercepting proxy.
+- **yellow-core 2.18.1** finds yellow-research's Context7 cache helpers in
+  versioned marketplace installs as well as source checkouts. It uses
+  yellow-research's own data directory for the resolved marketplace and runs
+  nothing when the install registry has no in-scope entry (CLAUDE-432).
+- **yellow-council 0.7.1** keeps `/council` state in the checkout's own git dir,
+  so it works in linked worktrees, and loads each step's instructions on demand.
+- **gt-workflow 2.2.3, github-workflow 0.7.1, yellow-core and yellow-linear**
+  call Graphite skills by their qualified `gt-workflow:<name>` identity, and the
+  validators check both declared and path-derived names (CLAUDE-333).
+
+### Changed
+
+- **yellow-ci 1.5.15, yellow-docs 1.5.1 and github-workflow 0.7.1** rewrite
+  their descriptions trigger-first with new trigger eval sets. `/docs:review`
+  trigger recall rose from 0.25 to 1.00 with no near miss firing.
+
 ## [2.1.43] - 2026-12-03
 
 ### Added
