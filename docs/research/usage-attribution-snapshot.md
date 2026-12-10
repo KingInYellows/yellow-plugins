@@ -12,9 +12,9 @@ estimate, not a bill, and its shares overlap, so they do not add up to 100%.
   seven-day usage, at 88k tokens per request.
 - No yellow plugin appears in the Windows top lists. In WSL on the same PC,
   yellow-core leads with 76%, but of only 10 requests.
-- This was not an evenly spread week. Requests fall on four UTC dates, and 79%
-  of them came in the last 24 hours. Treat it as a first reading, not as a
-  normal week.
+- This was not an evenly spread week. Requests fall on four UTC dates, and
+  `/usage` puts 1,965 of the 2,493 (79%) in its own rolling last-24-hours
+  window. Treat it as a first reading, not as a normal week.
 
 ## Usage, last seven days
 
@@ -99,9 +99,10 @@ For the cache table and the per-date counts, read every `*.jsonl` file under
 `~/.claude/projects/`, including subdirectories:
 
 1. Keep `assistant` entries whose `timestamp` is within the last seven days.
-   Skip entries whose `message.model` is `<synthetic>`.
-2. Keep one entry per `requestId`, or per `message.id` where that is missing.
-   Streaming writes the same request more than once.
+   Skip entries whose `message.model` is `<synthetic>`, entries without
+   `message.usage`, and entries with neither a `requestId` nor a `message.id`.
+2. Keep the last entry per `requestId`, or per `message.id` where that is
+   missing. Streaming writes the same request more than once.
 3. Sum `input_tokens`, `cache_creation_input_tokens` and
    `cache_read_input_tokens` from `message.usage`. The cache read share is the
    third divided by the sum of all three.
