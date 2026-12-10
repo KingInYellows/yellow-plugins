@@ -277,18 +277,18 @@ Land or close every stack that GitHub tracks first, while `github-workflow` is
 still enabled. Moving an open stack back to Graphite is not supported here:
 unstacking it on GitHub cannot be undone by the runtime.
 
-Then switch. `/stack:select graphite` changes the user scope, so it affects
-every repository on that machine that does not override it; add `--scope local`
-to change only this checkout. Check the scope on the printed plan before you
-approve it. The plan installs `gt-workflow` where it is missing. If a step
-fails, no provider may be enabled: run `/stack:status`, then fix the cause and
-run the switch again, or go back with `/stack:select github` at the same scope.
+Then run `/stack:select graphite`, `/reload-plugins` and `/stack:status`, and
+continue only on `READY_GRAPHITE`. The command is the reference for the details:
+it prints the plan with every scope it changes, asks before it applies anything,
+and reports which steps completed if one fails. Read that plan and report rather
+than assuming the switch runs the same way in reverse.
 
-If the repository has a `.yellow-stack.yml` with `provider: github`, let the
-command change it, or stack commands stop on `CONFIG_MISMATCH`. Run
-`/reload-plugins`, then `/stack:status`, and continue only on `READY_GRAPHITE`.
-That state checks the `gt` CLI, not your Graphite access; `/gt-setup` covers
-sign-in and the trunk.
+Changing `.yellow-stack.yml` is a separate decision. It is a tracked file that
+affects every collaborator, so leave it alone, and stay on GitHub, if the
+project still intends `provider: github`.
+
+`READY_GRAPHITE` checks the `gt` CLI, not your Graphite access. `/gt-setup`
+covers sign-in and the trunk.
 
 ## Conflicts and worktrees
 
