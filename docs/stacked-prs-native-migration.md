@@ -135,7 +135,9 @@ classifier's own output, the one `/stack:status` prints:
 
 Hosts A and B had already switched; `gt-workflow` is no longer installed there.
 Host C was switched on this date: gh-stack and `github-workflow` were installed
-and `gt-workflow` was disabled but left installed.
+and `gt-workflow` was disabled but left installed. Going back to Graphite on
+Host A or B therefore means approving a `gt-workflow` install, not only
+re-enabling it as on Host C; CLAUDE-436 tracks the rest of the rollback section.
 
 Chain check for the same date: the WSL clones found on each host with a
 `.graphite_repo_config` were read with `gt log short`, and the open pull
