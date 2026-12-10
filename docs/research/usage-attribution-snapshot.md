@@ -94,3 +94,18 @@ the 9.9k the category table reports for skills, so use them for proportion only.
 Run `claude -p "/usage"` and `claude -p "/context"` from PowerShell or a Linux
 shell. Git Bash on Windows rewrites the leading slash into a path, so set
 `MSYS_NO_PATHCONV=1` there. Run `/doctor` in an interactive session.
+
+For the cache table and the per-date counts, read every `*.jsonl` file under
+`~/.claude/projects/`, including subdirectories:
+
+1. Keep `assistant` entries whose `timestamp` is within the last seven days.
+   Skip entries whose `message.model` is `<synthetic>`.
+2. Keep one entry per `requestId`, or per `message.id` where that is missing.
+   Streaming writes the same request more than once.
+3. Sum `input_tokens`, `cache_creation_input_tokens` and
+   `cache_read_input_tokens` from `message.usage`. The cache read share is the
+   third divided by the sum of all three.
+4. Count the kept entries by the UTC date of their `timestamp`.
+
+Entries with `isSidechain: true` belong to subagents and are counted apart from
+the main session. This reading had none.
