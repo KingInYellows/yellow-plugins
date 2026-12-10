@@ -273,10 +273,12 @@ If step 4 does not link them, nothing has been closed: switch back with
 
 ## Going back to Graphite
 
-`/stack:select graphite`, then `/reload-plugins`. Graphite stays installed
-throughout. For a stack that GitHub now tracks, run `/github-stack:cleanup`
-first (it unstacks the pull requests on GitHub and keeps the branches), then
-`gt track` the branches. After 2026-12-28 this needs an active Graphite plan.
+`/stack:select graphite`, then `/reload-plugins`. The `gt` CLI stays installed
+throughout. The `gt-workflow` plugin stays only on Host C; on Hosts A and B the
+plan installs it again, and you approve that. For a stack that GitHub now
+tracks, run `/github-stack:cleanup` first (it unstacks the pull requests on
+GitHub and keeps the branches), then `gt track` the branches. After 2026-12-28
+this needs an active Graphite plan.
 
 ## Conflicts and worktrees
 
