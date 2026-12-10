@@ -124,27 +124,30 @@ creation. The dated pilot remains separate evidence of the live lifecycle.
 
 ### Provider observations, 2026-12-09
 
-Read-only checks in the same checkouts. The state is the installed yellow-core
+Checks in the same checkouts. The state is the installed yellow-core
 classifier's own output, the one `/stack:status` prints:
 
 | Host                  | Effective provider      | Scope | github-workflow | yellow-core | gh-stack | gh / Git         |
 | --------------------- | ----------------------- | ----- | --------------- | ----------- | -------- | ---------------- |
 | Host A (Ubuntu-24.04) | GitHub (`READY_GITHUB`) | user  | 0.7.0           | 2.18.0      | 0.3.0    | 2.106.0 / 2.56.1 |
 | Host B (Ubuntu)       | GitHub (`READY_GITHUB`) | user  | 0.7.0           | 2.17.3      | 0.3.0    | 2.100.0 / 2.43.0 |
-| Host C (Ubuntu-24.04) | Not checked             |       |                 |             |          |                  |
+| Host C (Ubuntu-24.04) | GitHub (`READY_GITHUB`) | user  | 0.7.1           | 2.18.1      | 0.3.0    | 2.100.0 / 2.43.0 |
 
-`gt-workflow` is no longer installed on Host A or Host B. Host B had
-`github-workflow` installed on 2026-11-27. Host C did not answer on the network,
-so its 2026-11-22 row still stands.
+Hosts A and B had already switched; `gt-workflow` is no longer installed there.
+Host C was switched on this date: gh-stack and `github-workflow` were installed
+and `gt-workflow` was disabled but left installed.
 
-Graphite stack inventory for the same date: every WSL clone on Host A and Host B
-with a `.graphite_repo_config` was read with `gt log short`, and all 82 open
-pull requests in the organization's unarchived repositories were listed with
-their base branches. Some clones still track old local branches, a few of them
-chained, but none of those chains has an open pull request stacked on another.
-Nothing needs to land through Graphite from these two hosts. The one open chain
-is `skill-recorder` #2 on #1, and neither host has a Graphite-tracked clone of
-that repository.
+Chain check for the same date: the WSL clones found on each host with a
+`.graphite_repo_config` were read with `gt log short`, and the open pull
+requests of the organization's unarchived repositories were listed with their
+base branches. Several clones still track old local branches, some of them
+chained, but no open pull request chain matched the tracked branches on any of
+the three hosts.
+
+This does not show that Graphite holds nothing. A pull request Graphite opened
+can target the trunk after its lower layers land, and `gt log short` does not
+show Graphite's remote merge queue. Check Graphite's own dashboard for both
+before removing its access.
 
 ## Versions
 
@@ -268,10 +271,13 @@ If step 4 does not link them, nothing has been closed: switch back with
 
 ## Going back to Graphite
 
-`/stack:select graphite`, then `/reload-plugins`. Graphite stays installed
-throughout. For a stack that GitHub now tracks, run `/github-stack:cleanup`
-first (it unstacks the pull requests on GitHub and keeps the branches), then
-`gt track` the branches. After 2026-12-28 this needs an active Graphite plan.
+`/stack:select graphite`, then `/reload-plugins`. The `gt` CLI stays installed
+throughout, but the `gt-workflow` plugin may not be: where it was removed (Hosts
+A and B above), `/stack:select graphite` proposes installing it again, and you
+approve that before `/reload-plugins`. For a stack that GitHub now tracks, run
+`/github-stack:cleanup` first (it unstacks the pull requests on GitHub and keeps
+the branches), then `gt track` the branches. After 2026-12-28 this needs an
+active Graphite plan.
 
 ## Conflicts and worktrees
 
