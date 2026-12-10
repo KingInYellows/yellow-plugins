@@ -265,23 +265,31 @@ requests opened by plain `gh`, not yet with ones Graphite opened.
 5. Stop using `gt` on those branches. `gt untrack <branch>` removes Graphite's
    local tracking; it is optional and local.
 
-If step 4 does not link them, nothing has been closed: switch back with
-`/stack:select graphite` and finish with Graphite.
-`/github-stack:cleanup --local` removes the local GitHub tracking.
+If step 4 does not link them, nothing has been closed. Check on GitHub that no
+stack was created, run `/github-stack:cleanup --local` to remove the local
+GitHub tracking while `github-workflow` is still enabled, then switch back with
+`/stack:select graphite` at the scope you switched before, and finish with
+Graphite.
 
 ## Going back to Graphite
 
 After 2026-12-28 this needs an active Graphite plan.
 
-Land or close every stack that GitHub tracks first, while `github-workflow` is
-still enabled. Moving an open stack back to Graphite is not supported here:
-unstacking it on GitHub cannot be undone by the runtime.
+First land or close every open stack that is linked on GitHub, in every checkout
+the switch will affect, while `github-workflow` is still enabled. Moving a
+linked stack back to Graphite is not supported here: unstacking it on GitHub
+cannot be undone by the runtime. A failed adoption that never linked is the case
+above, not this one.
 
-Then run `/stack:select graphite`, `/reload-plugins` and `/stack:status`, and
-continue only on `READY_GRAPHITE`. The command is the reference for the details:
-it prints the plan with every scope it changes, asks before it applies anything,
-and reports which steps completed if one fails. Read that plan and report rather
-than assuming the switch runs the same way in reverse.
+Then run `/stack:select graphite --scope <user|project|local>` with the scope
+you mean. Without `--scope` it uses `user`, which reaches every checkout on the
+machine that does not override it. Run `/reload-plugins` and `/stack:status` in
+each affected checkout, and continue there only on `READY_GRAPHITE`.
+
+The command is the reference for the details: it prints the plan with every
+scope it changes, asks before it applies anything, and reports which steps
+completed if one fails. Read that plan and report rather than assuming the
+switch runs the same way in reverse.
 
 Changing `.yellow-stack.yml` is a separate decision. It is a tracked file that
 affects every collaborator, so leave it alone, and stay on GitHub, if the
