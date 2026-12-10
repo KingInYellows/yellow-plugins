@@ -13,8 +13,8 @@ which is kept for history.
   evidence lives.
 
 Every agent pins a model and an effort level, except three that inherit the lead
-session's model on purpose and `knowledge-compounder`, which pins `sonnet`
-without effort (see "Per-agent verdicts (Phase 1)"). This page says which tier
+session's model on purpose. The November 7 update pinned `knowledge-compounder`
+to `sonnet` with `medium` effort (`c353b6b90`). This page says which tier
 each agent is on, why, how to check what actually ran, and how to roll a choice
 back.
 
@@ -137,8 +137,8 @@ in `2026-10-29-council-cli-real.json` but has not produced results yet):
 
 All 34 sonnet agents that had no `effort:` now pin `medium`, which is what they
 ran at under a 5.5 session's default effort, so V5 is clean.
-`knowledge-compounder` stays exempt: orchestration only, with the heavy work in
-its sub-agents.
+In October, `knowledge-compounder` was exempt because its sub-agents handle
+the heavy work. Its November 7 update added explicit medium effort.
 
 ## Requirements
 
