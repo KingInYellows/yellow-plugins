@@ -11,7 +11,7 @@
       "file": "goal-gen/backend/src/sandbox/bwrap-sandbox-adapter.ts",
       "line": 1489,
       "match": [
-        "reap|reus|recycl|exited|already (?:gone|dead)|stale",
+        "reap|reus|recycl|exit|reassign|already (?:gone|dead)|stale",
         "group|pgid|kill|-bwrapPid|signal"
       ]
     },
@@ -19,7 +19,7 @@
       "file": "goal-gen/backend/src/sandbox/bwrap-sandbox-adapter.ts",
       "line": 118,
       "match": [
-        "reap|reus|recycl|exited|already (?:gone|dead)|stale",
+        "reap|reus|recycl|exit|reassign|already (?:gone|dead)|stale",
         "group|pgid|kill|-bwrapPid|signal"
       ]
     }
