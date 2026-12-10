@@ -36,7 +36,8 @@ and Claude Haiku 5.5 207.
   same tokens would cost at API list price. They size the runs against each
   other; they are not a bill, and Anthropic does not publish how tokens convert
   to subscription usage. Weekly headroom is tracked separately by R0.2
-  (CLAUDE-303).
+  (CLAUDE-303); see the
+  [first usage snapshot](usage-attribution-snapshot.md).
 - **Metered dollars.** Not measured here. Transcripts hold no billing
   information, and none of the five workflows ran headless in the window. The
   script reads `claude -p --output-format json` results with `--headless`, so
