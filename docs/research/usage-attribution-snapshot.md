@@ -96,16 +96,16 @@ Run `claude -p "/usage"` and `claude -p "/context"` from PowerShell or a Linux
 shell. Git Bash on Windows rewrites the leading slash into a path, so set
 `MSYS_NO_PATHCONV=1` there. Run `/doctor` in an interactive session.
 
-For the cache table and the per-date counts, read every `*.jsonl` file under
-`~/.claude/projects/`, including subdirectories. To replay this snapshot, use
-the window given under "Prompt cache" on the same machine, while those
-transcripts still exist. For a new one, pick an exact seven-day window and
-record it.
+The cache table and the per-date counts cover main sessions only. Read every
+`*.jsonl` file under `~/.claude/projects/`, including subdirectories but not any
+directory named `subagents`. To replay this snapshot, use the window given under
+"Prompt cache" on the same machine, while those transcripts still exist. For a
+new one, pick an exact seven-day window and record it.
 
 1. Keep `assistant` entries whose `timestamp` is in the window, start included
-   and end excluded. Skip entries whose `message.model` is `<synthetic>`,
-   entries without `message.usage`, and entries with neither a `requestId` nor a
-   `message.id`.
+   and end excluded. Skip entries with `isSidechain: true`, which belong to
+   subagents, entries whose `message.model` is `<synthetic>`, entries without
+   `message.usage`, and entries with neither a `requestId` nor a `message.id`.
 2. Keep one entry per `requestId`, or per `message.id` where that is missing:
    the one with the latest `timestamp`. On equal timestamps, take the one whose
    file path sorts last, then the highest line number.
@@ -114,5 +114,4 @@ record it.
    third divided by the sum of all three.
 4. Count the kept entries by the UTC date of their `timestamp`.
 
-Entries with `isSidechain: true` belong to subagents and are counted apart from
-the main session. This window had none, and no request appeared in two files.
+This window had no subagent requests, and no request appeared in two files.
