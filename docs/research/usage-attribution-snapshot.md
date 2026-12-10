@@ -35,7 +35,7 @@ Windows breakdown by the four attribution types:
 | Subagents   | None listed                                                                                           |
 
 Requests per UTC date, counted from the Windows transcripts: 408 on December 3,
-120 on December 4, 1,136 on December 9 and 838 on December 10 up to the reading.
+120 on December 4, 1,136 on December 9 and 836 on December 10 up to 15:27 UTC.
 
 Both environments reported 39% of the weekly limit used for all models and 3%
 for Fable, about one day into a week that resets on December 16. That figure is
@@ -49,10 +49,11 @@ the one `/usage` shows in a terminal.
 
 | Requests | Uncached input | Cache write | Cache read | Cache read share of input |
 | -------: | -------------: | ----------: | ---------: | ------------------------: |
-|    2,502 |          5,626 |      24.99M |    661.74M |                     96.4% |
+|    2,500 |          5,620 |      24.98M |    661.26M |                     96.4% |
 
-Each request is counted once by request ID. The count is slightly above the
-`/usage` one because it was taken a few minutes later.
+The table and the per-date counts cover 2026-12-03T15:27:00Z (included) to
+2026-12-10T15:27:00Z (excluded). Each request is counted once. `/usage` reported
+2,493 requests at its own reading; why the two differ was not established.
 
 ## Context of a fresh session
 
@@ -96,17 +97,22 @@ shell. Git Bash on Windows rewrites the leading slash into a path, so set
 `MSYS_NO_PATHCONV=1` there. Run `/doctor` in an interactive session.
 
 For the cache table and the per-date counts, read every `*.jsonl` file under
-`~/.claude/projects/`, including subdirectories:
+`~/.claude/projects/`, including subdirectories. To replay this snapshot, use
+the window given under "Prompt cache" on the same machine, while those
+transcripts still exist. For a new one, pick an exact seven-day window and
+record it.
 
-1. Keep `assistant` entries whose `timestamp` is within the last seven days.
-   Skip entries whose `message.model` is `<synthetic>`, entries without
-   `message.usage`, and entries with neither a `requestId` nor a `message.id`.
-2. Keep the last entry per `requestId`, or per `message.id` where that is
-   missing. Streaming writes the same request more than once.
+1. Keep `assistant` entries whose `timestamp` is in the window, start included
+   and end excluded. Skip entries whose `message.model` is `<synthetic>`,
+   entries without `message.usage`, and entries with neither a `requestId` nor a
+   `message.id`.
+2. Keep one entry per `requestId`, or per `message.id` where that is missing:
+   the one with the latest `timestamp`. On equal timestamps, take the one whose
+   file path sorts last, then the highest line number.
 3. Sum `input_tokens`, `cache_creation_input_tokens` and
    `cache_read_input_tokens` from `message.usage`. The cache read share is the
    third divided by the sum of all three.
 4. Count the kept entries by the UTC date of their `timestamp`.
 
 Entries with `isSidechain: true` belong to subagents and are counted apart from
-the main session. This reading had none.
+the main session. This window had none, and no request appeared in two files.
