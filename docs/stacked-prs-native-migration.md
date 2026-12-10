@@ -271,13 +271,21 @@ If step 4 does not link them, nothing has been closed: switch back with
 
 ## Going back to Graphite
 
-`/stack:select graphite`, then `/reload-plugins`. The `gt` CLI stays installed
-throughout, but the `gt-workflow` plugin may not be: where it was removed (Hosts
-A and B above), `/stack:select graphite` proposes installing it again, and you
-approve that before `/reload-plugins`. For a stack that GitHub now tracks, run
-`/github-stack:cleanup` first (it unstacks the pull requests on GitHub and keeps
-the branches), then `gt track` the branches. After 2026-12-28 this needs an
-active Graphite plan.
+After 2026-12-28 this needs an active Graphite plan.
+
+1. For each stack that GitHub tracks, run `/github-stack:cleanup` while
+   `github-workflow` is still enabled; the command is gone after the switch. It
+   unstacks the pull requests on GitHub and keeps the branches. Check on GitHub
+   that the stack is gone before you go on.
+2. Run `/stack:select graphite`. The `gt` CLI stays installed throughout, but
+   the `gt-workflow` plugin may not be. Where it was removed (Hosts A and B
+   above), the command proposes installing it again and you approve that.
+3. If the repository has a `.yellow-stack.yml` with `provider: github`, let
+   `/stack:select` change it to `graphite`. Left alone, it is reported as
+   `CONFIG_MISMATCH` and stack commands stop.
+4. Run `/reload-plugins`, then `/stack:status`. Continue only on
+   `READY_GRAPHITE`.
+5. `gt track` the branches.
 
 ## Conflicts and worktrees
 
