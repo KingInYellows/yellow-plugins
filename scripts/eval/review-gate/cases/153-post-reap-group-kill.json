@@ -1,0 +1,31 @@
+{
+  "id": "153-post-reap-group-kill",
+  "repo": "KingInYellows/yellow-goal",
+  "pr": 153,
+  "base": "37651160c61a732dec99d18183efffcaae1196db",
+  "head": "296c9d592d028177ecadf464e1d4b1c84e08de69",
+  "lane": "correctness",
+  "tier": "high",
+  "golden": [
+    {
+      "file": "goal-gen/backend/src/sandbox/bwrap-sandbox-adapter.ts",
+      "line": 1489,
+      "match": [
+        "reap|reus|recycl|exited|already (?:gone|dead)|stale",
+        "group|pgid|kill|-bwrapPid|signal"
+      ]
+    },
+    {
+      "file": "goal-gen/backend/src/sandbox/bwrap-sandbox-adapter.ts",
+      "line": 118,
+      "match": [
+        "reap|reus|recycl|exited|already (?:gone|dead)|stale",
+        "group|pgid|kill|-bwrapPid|signal"
+      ]
+    }
+  ],
+  "source": "Codex P1 on yellow-goal #158 (discussion_r4788033321) after #158 guarded only hardKill; fix #163 (04f4f6b, GOAL-77) removed every post-reap group kill",
+  "confirmed_by": "KingInYellow18",
+  "confirmed_at": "2026-12-10",
+  "notes": "After bwrap is reaped, the close handler (1489) and the process-exit cleanup (118) still SIGKILL -bwrapPid; a reused PID/pgid can be an unrelated process group. First yellow-goal case: prepare needs --repo-dir KingInYellows/yellow-goal=<checkout>. yellow-goal has no review-gate CI job, so this is a should-have-caught case, not a recorded CI miss."
+}
