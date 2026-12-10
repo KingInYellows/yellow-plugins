@@ -273,18 +273,23 @@ If step 4 does not link them, nothing has been closed: switch back with
 
 After 2026-12-28 this needs an active Graphite plan.
 
-1. Check that Graphite is usable before you undo anything on GitHub:
-   `gt --version` runs, `gt auth` shows a signed-in account with access, and
-   `claude plugin list` shows `gt-workflow`. Where it was removed (Hosts A and B
-   above), install it, then disable it at once so two providers are never left
-   enabled. If any of this fails, stop and leave the GitHub stacks alone.
+1. Unstacking cannot be undone by the runtime, so check all of this first. If
+   any check fails, stop and leave the GitHub stacks alone.
+   - `gt --version` runs and `gt auth` shows a signed-in account with access.
+   - `gt trunk` names the right trunk in each affected checkout. If it fails,
+     run `gt init` there first.
+   - `claude plugin list` shows `gt-workflow`. Where it was removed (Hosts A and
+     B above), install it, then disable it at once so two providers are never
+     left enabled.
+   - `/stack:select graphite` prints a plan for the scope you want and does not
+     refuse. Cancel it there without applying it.
 2. For each stack that GitHub tracks, check out a branch of that stack and run
    `/github-stack:cleanup` while `github-workflow` is still enabled; the command
    is gone after the switch. It takes no stack number and works on the stack of
    the current branch, so approve it only when the preview lists the pull
    requests you expect. It unstacks them on GitHub and keeps the branches. Check
    on GitHub that the stack is gone before you go on.
-3. Run `/stack:select graphite` and approve the plan.
+3. Run `/stack:select graphite` again and approve the plan this time.
 4. If the repository has a `.yellow-stack.yml` with `provider: github`, let
    `/stack:select` change it to `graphite`. Left alone, it is reported as
    `CONFIG_MISMATCH` and stack commands stop.
