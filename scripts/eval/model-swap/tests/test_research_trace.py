@@ -1,0 +1,253 @@
+import json
+from pathlib import Path
+import sys
+import unittest
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import research_trace as trace
+
+
+META = {"agentType": "yellow-research:research:research-conductor", "finished": True}
+EXA = "mcp__plugin_yellow-research_exa__web_search_exa"
+LINK = "Sources: [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3). The header accepts either format."
+
+
+def event(kind, block, **kwargs):
+    return {
+        "type": kind,
+        "agentId": "demo",
+        "isSidechain": True,
+        "effort": "high",
+        "message": {"model": "claude-opus-5-5", "content": [block]},
+        **kwargs,
+    }
+
+
+def use(name=EXA, key="tool1"):
+    return event("assistant", {"type": "tool_use", "name": name, "id": key})
+
+
+def result(payload=LINK, key="tool1", **kwargs):
+    return event(
+        "user",
+        {"type": "tool_result", "content": payload, "tool_use_id": key, **kwargs},
+    )
+
+
+def handback():
+    return event(
+        "assistant",
+        {"type": "tool_use", "name": "SubagentHandback", "input": {"message": "Done"}},
+    )
+
+
+class ResearchTraceTest(unittest.TestCase):
+    def summarize(self, events, meta=None, minimum=1):
+        resolved_meta = dict(META) if meta is None else meta
+        return trace.summarize(events, resolved_meta, "demo", "opus", minimum)
+
+    def test_counts_unique_successful_results_and_requires_distinct_providers(self):
+        events = [
+            use(),
+            result([{"type": "text", "text": LINK}]),
+            result(),
+            use("mcp__plugin_yellow-research_parallel__createDeepResearch", "start"),
+            result(key="start"),
+            handback(),
+        ]
+        self.assertEqual(self.summarize(events)["source_tool_results"], {"exa": 1})
+        self.assertFalse(
+            self.summarize(events, minimum=2)["eligible_for_quality_grading"]
+        )
+        events[-1:] = [use(key="second"), result(key="second"), handback()]
+        self.assertEqual(self.summarize(events)["source_tool_results"], {"exa": 2})
+        self.assertFalse(
+            self.summarize(events, minimum=2)["eligible_for_quality_grading"]
+        )
+        events[-1:] = [
+            use("mcp__plugin_yellow-research_ceramic__ceramic_search", "search"),
+            result(key="search"),
+            handback(),
+        ]
+        self.assertTrue(
+            self.summarize(events, minimum=2)["eligible_for_quality_grading"]
+        )
+
+    def test_discovery_poll_errors_and_unmatched_results_are_incomplete(self):
+        cases = (
+            [use("ToolSearch"), result()],
+            [use(), result(key="other")],
+            [use(), result(is_error=True)],
+            [use(), result("   ")],
+            [use(), result("answer with no link")],
+            [use(), result(json.dumps({"error": LINK}))],
+            [use("mcp__plugin_yellow-research_parallel__getStatus"), result()],
+            [
+                use("mcp__plugin_yellow-research_parallel__getResultMarkdown"),
+                result("Status: pending. Sources: " + LINK),
+            ],
+        )
+        for events in cases:
+            with self.subTest(events=events):
+                self.assertFalse(
+                    self.summarize([*events, handback()])[
+                        "eligible_for_quality_grading"
+                    ]
+                )
+
+    def test_pending_async_tracking_links_and_unrecognized_dicts_are_incomplete(self):
+        pending_parallel = (
+            "Research request accepted cleanly; follow progress at "
+            "[Parallel run](https://app.parallel.ai/runs/run_123)."
+        )
+        pending_exa = (
+            "Your research job is still working in the background. "
+            "Track [Exa run 42](https://dashboard.exa.ai/runs/42) for updates."
+        )
+        missing_status_dict = json.dumps(
+            {"results": [{"url": "https://www.rfc-editor.org/rfc/rfc9110.html", "title": "RFC 9110"}]}
+        )
+        cases = (
+            [use("mcp__plugin_yellow-research_parallel__getResultMarkdown"), result(pending_parallel)],
+            [use("mcp__plugin_yellow-research_exa__deep_researcher_check"), result(pending_exa)],
+            [use("mcp__plugin_yellow-research_exa__deep_researcher_check"), result(missing_status_dict)],
+        )
+        for events in cases:
+            with self.subTest(events=events):
+                self.assertFalse(self.summarize([*events, handback()])["eligible_for_quality_grading"])
+
+    def test_completed_async_results_with_status_and_sources_pass(self):
+        parallel_report = (
+            "Status: completed\n\n"
+            "HTTP caches distinguish max-age and s-maxage freshness directives cleanly.\n\n"
+            "## Sources\n"
+            "- [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3)\n"
+        )
+        exa_payload = json.dumps(
+            {
+                "status": "completed",
+                "results": [
+                    {
+                        "url": "https://www.rfc-editor.org/rfc/rfc9110.html",
+                        "title": "RFC 9110 HTTP Semantics",
+                    }
+                ],
+            }
+        )
+        events = [
+            use("mcp__plugin_yellow-research_parallel__getResultMarkdown", "p1"),
+            result([{"type": "text", "text": parallel_report}], key="p1"),
+            use("mcp__plugin_yellow-research_exa__deep_researcher_check", "e1"),
+            result(exa_payload, key="e1"),
+            handback(),
+        ]
+        summary = self.summarize(events, minimum=2)
+        self.assertEqual(summary["source_tool_results"], {"exa": 1, "parallel": 1})
+        self.assertTrue(summary["eligible_for_quality_grading"])
+
+    def test_reports_require_source_evidence_and_terminal_status_when_present(self):
+        self.assertTrue(
+            trace.has_source(
+                "Sources: [Python](https://www.python.org/). Running Python requires an interpreter."
+            )
+        )
+        self.assertTrue(
+            trace.has_source(
+                {
+                    "status": "completed",
+                    "results": [
+                        {
+                            "url": "https://example.org/article",
+                            "title": "Signal processing",
+                        }
+                    ],
+                }
+            )
+        )
+        self.assertFalse(
+            trace.has_source(
+                {
+                    "status": "running",
+                    "results": [{"url": "https://example.org", "title": "Example"}],
+                }
+            )
+        )
+        self.assertFalse(
+            trace.has_source({"data": {"statusCode": 403, "content": LINK}})
+        )
+        self.assertFalse(trace.has_source({"ok": False, "content": LINK}))
+        self.assertFalse(
+            trace.has_source("Request failed. See [help](https://example.org/help)")
+        )
+        self.assertFalse(
+            trace.has_source("Request reference: https://example.org/help")
+        )
+
+    def test_transcript_paths_stay_inside_configured_projects(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            parent = Path("-project/11111111-1111-1111-1111-111111111111/subagents")
+            (root / parent).mkdir(parents=True)
+            name = parent / "agent-demo.jsonl"
+            (root / name).write_text(
+                "\n".join(map(json.dumps, [use(), result(), handback()]))
+            )
+            meta = (root / name).with_suffix(".meta.json")
+            meta.write_text(json.dumps(META))
+            self.assertTrue(
+                trace.read_transcript(root, str(name), "opus", 1)[
+                    "eligible_for_quality_grading"
+                ]
+            )
+            for wrong in (
+                str(root / name),
+                "../" + str(name),
+                str(name).replace("subagents", "other"),
+            ):
+                with self.assertRaises(ValueError):
+                    trace.read_transcript(root, wrong, "opus", 1)
+            for target in (meta, root / name):
+                contents = target.read_text()
+                target.unlink()
+                target.symlink_to(root / "other")
+                with self.assertRaises(OSError):
+                    trace.read_transcript(root, str(name), "opus", 1)
+                target.unlink()
+                target.write_text(contents)
+            (root / "alias").symlink_to(root / "-project", target_is_directory=True)
+            with self.assertRaises(OSError):
+                trace.read_transcript(
+                    root, str(name).replace("-project", "alias"), "opus", 1
+                )
+
+    def test_wrong_agent_effort_model_and_incomplete_launch_are_rejected(self):
+        events = [use(), result(), handback()]
+        for meta in (
+            {**META, "agentType": "general-purpose"},
+            {**META, "finished": False},
+        ):
+            self.assertFalse(
+                self.summarize(events, meta=meta)["eligible_for_quality_grading"]
+            )
+        for extra in (
+            {"agentId": "some-other-launch"},
+            {"effort": "medium"},
+            {"isSidechain": False},
+        ):
+            self.assertFalse(
+                self.summarize([{**use(), **extra}, *events[1:]])[
+                    "eligible_for_quality_grading"
+                ]
+            )
+        missing = handback()
+        del missing["message"]["model"]
+        self.assertFalse(
+            self.summarize([*events[:-1], missing])["eligible_for_quality_grading"]
+        )
+        switched = handback()
+        switched["message"]["model"] = "claude-sonnet-5-5"
+        self.assertFalse(
+            self.summarize([*events[:-1], switched])["eligible_for_quality_grading"]
+        )
+        self.assertFalse(self.summarize(events[:-1])["eligible_for_quality_grading"])

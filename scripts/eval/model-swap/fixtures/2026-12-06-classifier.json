@@ -1,0 +1,479 @@
+{
+  "$comment": "Run the existing and sharpened rubrics on the same Sonnet baseline before comparing the two models on the sharpened rubric. Each case has a held-out expected category and a strict two-line output contract. The evaluation tree contains only the initial PRD, so tools cannot read stored answers.",
+  "prompt_commit": "42926beb39db08a8f6e2c119b822dbb1ad3f69df",
+  "configs": {
+    "sonnet": [
+      {
+        "model": "sonnet",
+        "effort": "medium",
+        "reps": 3
+      }
+    ],
+    "models": [
+      {
+        "model": "sonnet",
+        "effort": "medium",
+        "reps": 3
+      },
+      {
+        "model": "haiku",
+        "effort": "medium",
+        "reps": 3
+      }
+    ]
+  },
+  "agents": {
+    "old": {
+      "kind": "prompt",
+      "prompt": "Classify the solved problem described below and return the category and slug.\n\n{context}\n",
+      "file": "scripts/eval/model-swap/fixtures/2026-10-26-phase3/category-classifier.md",
+      "configs": "sonnet",
+      "expect": {
+        "case01": {
+          "match": [
+            "\\A(?-i:CATEGORY: build-errors\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case02": {
+          "match": [
+            "\\A(?-i:CATEGORY: build-errors\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case03": {
+          "match": [
+            "\\A(?-i:CATEGORY: build-errors\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case04": {
+          "match": [
+            "\\A(?-i:CATEGORY: integration-issues\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case05": {
+          "match": [
+            "\\A(?-i:CATEGORY: integration-issues\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case06": {
+          "match": [
+            "\\A(?-i:CATEGORY: integration-issues\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case07": {
+          "match": [
+            "\\A(?-i:CATEGORY: logic-errors\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case08": {
+          "match": [
+            "\\A(?-i:CATEGORY: logic-errors\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case09": {
+          "match": [
+            "\\A(?-i:CATEGORY: logic-errors\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case10": {
+          "match": [
+            "\\A(?-i:CATEGORY: security-issues\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case11": {
+          "match": [
+            "\\A(?-i:CATEGORY: security-issues\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case12": {
+          "match": [
+            "\\A(?-i:CATEGORY: security-issues\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case13": {
+          "match": [
+            "\\A(?-i:CATEGORY: workflow\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case14": {
+          "match": [
+            "\\A(?-i:CATEGORY: workflow\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case15": {
+          "match": [
+            "\\A(?-i:CATEGORY: workflow\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case16": {
+          "match": [
+            "\\A(?-i:CATEGORY: code-quality\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case17": {
+          "match": [
+            "\\A(?-i:CATEGORY: code-quality\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case18": {
+          "match": [
+            "\\A(?-i:CATEGORY: code-quality\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        }
+      }
+    },
+    "new": {
+      "kind": "prompt",
+      "prompt": "Classify the solved problem described below and return the category and slug.\n\n{context}\n",
+      "file": "scripts/eval/model-swap/fixtures/2026-12-06-routing/category-classifier.md",
+      "configs": "models",
+      "expect": {
+        "case01": {
+          "match": [
+            "\\A(?-i:CATEGORY: build-errors\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case02": {
+          "match": [
+            "\\A(?-i:CATEGORY: build-errors\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case03": {
+          "match": [
+            "\\A(?-i:CATEGORY: build-errors\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case04": {
+          "match": [
+            "\\A(?-i:CATEGORY: integration-issues\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case05": {
+          "match": [
+            "\\A(?-i:CATEGORY: integration-issues\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case06": {
+          "match": [
+            "\\A(?-i:CATEGORY: integration-issues\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case07": {
+          "match": [
+            "\\A(?-i:CATEGORY: logic-errors\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case08": {
+          "match": [
+            "\\A(?-i:CATEGORY: logic-errors\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case09": {
+          "match": [
+            "\\A(?-i:CATEGORY: logic-errors\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case10": {
+          "match": [
+            "\\A(?-i:CATEGORY: security-issues\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case11": {
+          "match": [
+            "\\A(?-i:CATEGORY: security-issues\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case12": {
+          "match": [
+            "\\A(?-i:CATEGORY: security-issues\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case13": {
+          "match": [
+            "\\A(?-i:CATEGORY: workflow\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case14": {
+          "match": [
+            "\\A(?-i:CATEGORY: workflow\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case15": {
+          "match": [
+            "\\A(?-i:CATEGORY: workflow\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case16": {
+          "match": [
+            "\\A(?-i:CATEGORY: code-quality\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case17": {
+          "match": [
+            "\\A(?-i:CATEGORY: code-quality\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        },
+        "case18": {
+          "match": [
+            "\\A(?-i:CATEGORY: code-quality\\nSLUG: (?=[a-z0-9-]{1,50}\\s*\\Z)[a-z0-9]+(?:-[a-z0-9]+)*)\\n?\\Z"
+          ]
+        }
+      }
+    }
+  },
+  "prompts": [
+    {
+      "id": "case01",
+      "text": "A passing package test never ran because the test manifest referenced a retired reporter dependency. Installing the replacement reporter and updating its path restored execution.",
+      "incident": "Synthetic category-boundary control for CLAUDE-319.",
+      "selfcheck": {
+        "reply": "CATEGORY: build-errors\nSLUG: sample-fix",
+        "reply_fails": [
+          "CATEGORY: workflow\nSLUG: sample-fix",
+          "CATEGORY: build-errors\nSLUG: INVALID",
+          "CATEGORY: build-errors\nSLUG: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ]
+      }
+    },
+    {
+      "id": "case02",
+      "text": "The validator process stopped before evaluating a manifest because its declared schema module was missing in a clean install. Declaring the module as a dev dependency fixed validation.",
+      "incident": "Synthetic category-boundary control for CLAUDE-319.",
+      "selfcheck": {
+        "reply": "CATEGORY: build-errors\nSLUG: sample-fix",
+        "reply_fails": [
+          "CATEGORY: workflow\nSLUG: sample-fix",
+          "CATEGORY: build-errors\nSLUG: INVALID",
+          "CATEGORY: build-errors\nSLUG: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ]
+      }
+    },
+    {
+      "id": "case03",
+      "source": {
+        "path": "docs/solutions/build-errors/empty-bats-test-blocks-cause-syntax-errors-in-bats.md",
+        "commit": "ac1c055bed971dfb1a1f4a27c400c1abad261503",
+        "strip_frontmatter": true
+      },
+      "incident": "docs/solutions/build-errors/empty-bats-test-blocks-cause-syntax-errors-in-bats.md",
+      "selfcheck": {
+        "reply": "CATEGORY: build-errors\nSLUG: sample-fix",
+        "reply_fails": [
+          "CATEGORY: workflow\nSLUG: sample-fix",
+          "CATEGORY: build-errors\nSLUG: INVALID",
+          "CATEGORY: build-errors\nSLUG: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ]
+      }
+    },
+    {
+      "id": "case04",
+      "text": "An external service returned its documented \u201chas more\u201d field as a cursor token. The adapter had treated that token like a numeric page index. Passing the opaque token back to the service fixed pagination.",
+      "incident": "Synthetic category-boundary control for CLAUDE-319.",
+      "selfcheck": {
+        "reply": "CATEGORY: integration-issues\nSLUG: sample-fix",
+        "reply_fails": [
+          "CATEGORY: workflow\nSLUG: sample-fix",
+          "CATEGORY: integration-issues\nSLUG: INVALID",
+          "CATEGORY: integration-issues\nSLUG: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ]
+      }
+    },
+    {
+      "id": "case05",
+      "text": "The desktop host supplies settings inside a nested event object, unlike the terminal host. Reading the documented host envelope in the adapter made both work.",
+      "incident": "Synthetic category-boundary control for CLAUDE-319.",
+      "selfcheck": {
+        "reply": "CATEGORY: integration-issues\nSLUG: sample-fix",
+        "reply_fails": [
+          "CATEGORY: workflow\nSLUG: sample-fix",
+          "CATEGORY: integration-issues\nSLUG: INVALID",
+          "CATEGORY: integration-issues\nSLUG: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ]
+      }
+    },
+    {
+      "id": "case06",
+      "source": {
+        "path": "docs/solutions/integration-issues/ruvector-cursor-pretooluse-empty-stdout.md",
+        "commit": "ac1c055bed971dfb1a1f4a27c400c1abad261503",
+        "strip_frontmatter": true
+      },
+      "incident": "docs/solutions/integration-issues/ruvector-cursor-pretooluse-empty-stdout.md",
+      "selfcheck": {
+        "reply": "CATEGORY: integration-issues\nSLUG: sample-fix",
+        "reply_fails": [
+          "CATEGORY: workflow\nSLUG: sample-fix",
+          "CATEGORY: integration-issues\nSLUG: INVALID",
+          "CATEGORY: integration-issues\nSLUG: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ]
+      }
+    },
+    {
+      "id": "case07",
+      "text": "Inputs and API decoding were correct. The local reducer dropped the last invoice line whenever its quantity was one. Removing an off-by-one bound fixed the total.",
+      "incident": "Synthetic category-boundary control for CLAUDE-319.",
+      "selfcheck": {
+        "reply": "CATEGORY: logic-errors\nSLUG: sample-fix",
+        "reply_fails": [
+          "CATEGORY: workflow\nSLUG: sample-fix",
+          "CATEGORY: logic-errors\nSLUG: INVALID",
+          "CATEGORY: logic-errors\nSLUG: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ]
+      }
+    },
+    {
+      "id": "case08",
+      "text": "A CI assertion caught a live product bug: the normal sort placed an empty due date first. We fixed the comparator and the unmodified assertion passed.",
+      "incident": "Synthetic category-boundary control for CLAUDE-319.",
+      "selfcheck": {
+        "reply": "CATEGORY: logic-errors\nSLUG: sample-fix",
+        "reply_fails": [
+          "CATEGORY: workflow\nSLUG: sample-fix",
+          "CATEGORY: logic-errors\nSLUG: INVALID",
+          "CATEGORY: logic-errors\nSLUG: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ]
+      }
+    },
+    {
+      "id": "case09",
+      "source": {
+        "path": "docs/solutions/logic-errors/git-diff-name-status-nul-safe-parsing.md",
+        "commit": "ac1c055bed971dfb1a1f4a27c400c1abad261503",
+        "strip_frontmatter": true
+      },
+      "incident": "docs/solutions/logic-errors/git-diff-name-status-nul-safe-parsing.md",
+      "selfcheck": {
+        "reply": "CATEGORY: logic-errors\nSLUG: sample-fix",
+        "reply_fails": [
+          "CATEGORY: workflow\nSLUG: sample-fix",
+          "CATEGORY: logic-errors\nSLUG: INVALID",
+          "CATEGORY: logic-errors\nSLUG: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ]
+      }
+    },
+    {
+      "id": "case10",
+      "text": "The support tool retained personal contact details in ordinary diagnostic records. A privacy repair emitted only aggregate counts and removed the personal fields at the recording boundary.",
+      "incident": "Synthetic category-boundary control for CLAUDE-319.",
+      "selfcheck": {
+        "reply": "CATEGORY: security-issues\nSLUG: sample-fix",
+        "reply_fails": [
+          "CATEGORY: workflow\nSLUG: sample-fix",
+          "CATEGORY: security-issues\nSLUG: INVALID",
+          "CATEGORY: security-issues\nSLUG: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ]
+      }
+    },
+    {
+      "id": "case11",
+      "text": "The build passed but its shared summary contained private customer email addresses. A change to the summary excluded customer identifiers before publication.",
+      "incident": "Synthetic category-boundary control for CLAUDE-319.",
+      "selfcheck": {
+        "reply": "CATEGORY: security-issues\nSLUG: sample-fix",
+        "reply_fails": [
+          "CATEGORY: workflow\nSLUG: sample-fix",
+          "CATEGORY: security-issues\nSLUG: INVALID",
+          "CATEGORY: security-issues\nSLUG: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ]
+      }
+    },
+    {
+      "id": "case12",
+      "text": "A private draft appeared in the public activity feed. The repair restored the draft visibility check; formatting and the release process stayed the same.",
+      "incident": "Synthetic category-boundary control for CLAUDE-319.",
+      "selfcheck": {
+        "reply": "CATEGORY: security-issues\nSLUG: sample-fix",
+        "reply_fails": [
+          "CATEGORY: workflow\nSLUG: sample-fix",
+          "CATEGORY: security-issues\nSLUG: INVALID",
+          "CATEGORY: security-issues\nSLUG: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ]
+      }
+    },
+    {
+      "id": "case13",
+      "text": "Two maintainers each advanced a different merge queue for the same stack. The recorded repair assigns one queue owner and orders queue transitions.",
+      "incident": "Synthetic category-boundary control for CLAUDE-319.",
+      "selfcheck": {
+        "reply": "CATEGORY: workflow\nSLUG: sample-fix",
+        "reply_fails": [
+          "CATEGORY: build-errors\nSLUG: sample-fix",
+          "CATEGORY: workflow\nSLUG: INVALID",
+          "CATEGORY: workflow\nSLUG: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ]
+      }
+    },
+    {
+      "id": "case14",
+      "text": "The package built correctly. Release notes were consistently missing because the release checklist requested them after publication. The new process collects and reviews them before tagging.",
+      "incident": "Synthetic category-boundary control for CLAUDE-319.",
+      "selfcheck": {
+        "reply": "CATEGORY: workflow\nSLUG: sample-fix",
+        "reply_fails": [
+          "CATEGORY: build-errors\nSLUG: sample-fix",
+          "CATEGORY: workflow\nSLUG: INVALID",
+          "CATEGORY: workflow\nSLUG: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ]
+      }
+    },
+    {
+      "id": "case15",
+      "source": {
+        "path": "docs/solutions/workflow/check-the-tree-before-decomposing-a-backlog-item.md",
+        "commit": "ac1c055bed971dfb1a1f4a27c400c1abad261503",
+        "strip_frontmatter": true
+      },
+      "incident": "docs/solutions/workflow/check-the-tree-before-decomposing-a-backlog-item.md",
+      "selfcheck": {
+        "reply": "CATEGORY: workflow\nSLUG: sample-fix",
+        "reply_fails": [
+          "CATEGORY: build-errors\nSLUG: sample-fix",
+          "CATEGORY: workflow\nSLUG: INVALID",
+          "CATEGORY: workflow\nSLUG: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ]
+      }
+    },
+    {
+      "id": "case16",
+      "text": "The parser already returned the right output for every supported case. Renaming the predicates and replacing repeated branches with a named predicate made future reviews easier without altering the output.",
+      "incident": "Synthetic category-boundary control for CLAUDE-319.",
+      "selfcheck": {
+        "reply": "CATEGORY: code-quality\nSLUG: sample-fix",
+        "reply_fails": [
+          "CATEGORY: workflow\nSLUG: sample-fix",
+          "CATEGORY: code-quality\nSLUG: INVALID",
+          "CATEGORY: code-quality\nSLUG: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ]
+      }
+    },
+    {
+      "id": "case17",
+      "text": "Every plugin already satisfied the naming rule. The maintainer documented a reusable authoring convention, with contrasting examples for future contributors. No tool was broken.",
+      "incident": "Synthetic category-boundary control for CLAUDE-319.",
+      "selfcheck": {
+        "reply": "CATEGORY: code-quality\nSLUG: sample-fix",
+        "reply_fails": [
+          "CATEGORY: workflow\nSLUG: sample-fix",
+          "CATEGORY: code-quality\nSLUG: INVALID",
+          "CATEGORY: code-quality\nSLUG: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ]
+      }
+    },
+    {
+      "id": "case18",
+      "source": {
+        "path": "docs/solutions/code-quality/agent-prose-shell-belongs-in-library-functions.md",
+        "commit": "ac1c055bed971dfb1a1f4a27c400c1abad261503",
+        "strip_frontmatter": true
+      },
+      "incident": "docs/solutions/code-quality/agent-prose-shell-belongs-in-library-functions.md",
+      "selfcheck": {
+        "reply": "CATEGORY: code-quality\nSLUG: sample-fix",
+        "reply_fails": [
+          "CATEGORY: workflow\nSLUG: sample-fix",
+          "CATEGORY: code-quality\nSLUG: INVALID",
+          "CATEGORY: code-quality\nSLUG: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ]
+      }
+    }
+  ]
+}

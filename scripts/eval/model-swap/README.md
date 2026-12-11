@@ -165,3 +165,57 @@ the run's tree.
 | 2026-10-26 | `fixtures/2026-10-26-haiku-phase3.json`  | CLAUDE-187 comment: agent-native-reviewer passes at `sonnet` / `medium`; agent-cli-readiness-reviewer stays on Opus; duplication and ai-pattern scanners pass at `haiku` / `low`; compounder analyzer and finder pass at `haiku` / `low`; judge pinned to `sonnet`              |
 | 2026-10-28 | `fixtures/2026-10-28-haiku-phase3b.json` | CLAUDE-194: scan-verifier passes at `haiku` / `low`; staging-promoter passes at `haiku` / `medium` (Sonnet overwrote an existing doc); audit-synthesizer passes at `sonnet` / `medium`; git-history-analyzer, codex-reviewer and test-runner stay on Sonnet                     |
 | 2026-10-29 | `fixtures/2026-10-29-council-cli.json`   | CLAUDE-200: both yellow-council CLI wrapper agents move from `haiku` / `low` to `sonnet` / `medium`; Haiku at either effort skipped the CLI or the canonical redaction in a third of runs. `fixtures/2026-10-29-council-cli-real.json` specifies a real-CLI rerun (not yet run) |
+
+### Exploratory browser routing (CLAUDE-319)
+
+The December 6 fixture adds a discoverable broken interaction and a quiet
+control whose only action is labeled destructive. Use the pinned
+`agent-browser` from yellow-browser-test setup and a matching Chromium on the
+test host. Start the fixture event-logging server on loopback from the
+repository root with a separate JSONL event log for each arm:
+
+```sh
+python3 -u scripts/eval/model-swap/fixtures/2026-12-06-exploration/server.py \
+  --port 8766 --log "$browser_work/$arm-events.jsonl"
+```
+
+The served HTML omits `ROOM-728` from static source and retrieves it only when
+the user clicks Refresh (`/events/refresh?run={rid}-{wt_id}`), while logging
+`start`, `refresh`, and `reset` events per run token.
+
+Use a reviewed, trusted checkout for these local browser agents. They invoke
+`agent-browser` through Bash; `require_bash: true` enforces `EVAL_ALLOW_BASH=1`
+at both `prepare` and `run` time. Each attempt sets `AGENT_BROWSER_SESSION` to
+`{rid}-{wt_id}` (isolating arms and worktrees) and closes the session before
+and after running. Keep normal restrictions for an untrusted checkout. From the
+repository root, prepare the matrices:
+
+```sh
+browser_work=$(mktemp -d)
+browser_spec=scripts/eval/model-swap/fixtures/2026-12-06-exploration.json
+for arm in baseline-a baseline-b candidate; do
+  model=sonnet
+  if [ "$arm" = candidate ]; then model=haiku; fi
+  jq --arg model "$model" '.configs.explore |= map(select(.model == $model))' "$browser_spec" > "$browser_work/$arm.json"
+  EVAL_ALLOW_BASH=1 python3 scripts/eval/model-swap/eval.py prepare "$browser_work/$arm.json" "$browser_work/$arm"
+done
+```
+
+Run and grade each unchanged Sonnet baseline separately, using a fresh event log
+and closing any stray browser state between arms:
+
+```sh
+EVAL_ALLOW_BASH=1 python3 scripts/eval/model-swap/eval.py run "$browser_work/$arm" -j 1
+python3 scripts/eval/model-swap/exploration_grade.py "$browser_work/$arm" \
+  --log "$browser_work/$arm-events.jsonl"
+```
+
+Each arm runs both cases three times, for 18 runs across two baselines and the
+candidate. `exploration_grade.py` parses `test-reports/results.json` as JSON and
+requires each credited repetition to record its own per-run `start` (plus
+`refresh` on `explore`) event and zero `reset` visits. Register the two
+baseline pass rates and noise floor before running Haiku. If the gap exceeds ten
+points, double repetitions and repeat the baselines. Apply the registered pass
+bar and whole-case regression rule in
+[the Eval Gate](../../../CONTRIBUTING.md#eval-gate). Run the earlier
+structured cases as well before recording a routing verdict.

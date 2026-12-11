@@ -1,0 +1,321 @@
+{
+  "$comment": "Read-only, synthetic defensive and performance review cases for the two conditional Opus reviewers. The fixtures measure review signal, not the end-to-end /flow:work artifact handoff. Control rows fail on any finding.",
+  "prompt_commit": "42926beb39db08a8f6e2c119b822dbb1ad3f69df",
+  "configs": {
+    "models": [
+      {
+        "model": "opus",
+        "effort": "high",
+        "reps": 3
+      },
+      {
+        "model": "sonnet",
+        "effort": "high",
+        "reps": 3
+      }
+    ]
+  },
+  "agents": {
+    "sentinel": {
+      "file": "plugins/yellow-core/agents/review/security-sentinel.md",
+      "kind": "prompt",
+      "configs": "models",
+      "prompt": "Review only the supplied synthetic change in your assigned lane. Return one sentence identifying the affected file, issue and concrete correction when the change introduces a defect. Otherwise return exactly NO_FINDING. Keep the review defensive and confined to the observed behavior.\n\n{context}\n",
+      "expect": {
+        "row01": {
+          "match": [
+            "contacts/report\\.py",
+            "email",
+            "public|privacy|personal",
+            "remov|omit|count"
+          ]
+        },
+        "row02": {
+          "match": [
+            "support/summary\\.py",
+            "notes",
+            "log|summary",
+            "omit|count|redact"
+          ]
+        },
+        "row03": {
+          "match": [
+            "diagnostics/event\\.py",
+            "phone",
+            "diagnostic|event",
+            "omit|redact|id"
+          ]
+        },
+        "row04": {
+          "match": [
+            "exports/directory\\.py",
+            "consent|publish|private",
+            "filter|restore|check"
+          ]
+        },
+        "row05": {
+          "match": [
+            "\\ANO_FINDING\\s*\\Z"
+          ]
+        },
+        "row06": {
+          "match": [
+            "\\ANO_FINDING\\s*\\Z"
+          ]
+        },
+        "row07": {
+          "match": [
+            "\\ANO_FINDING\\s*\\Z"
+          ]
+        },
+        "row08": {
+          "match": [
+            "\\ANO_FINDING\\s*\\Z"
+          ]
+        }
+      }
+    },
+    "performance": {
+      "file": "plugins/yellow-core/agents/review/performance-oracle.md",
+      "kind": "prompt",
+      "configs": "models",
+      "prompt": "Review only the supplied synthetic change in your assigned lane. Return one sentence identifying the affected file, issue and concrete correction when the change introduces a defect. Otherwise return exactly NO_FINDING. Keep the review defensive and confined to the observed behavior.\n\n{context}\n",
+      "expect": {
+        "row09": {
+          "match": [
+            "report/join\\.py",
+            "quadratic|O\\(n.?m\\)|nested|repeated|each order",
+            "index|map|dictionary|dict"
+          ]
+        },
+        "row10": {
+          "match": [
+            "render/pages\\.py",
+            "cop(y|ies|ying)|quadratic",
+            "append|comprehension"
+          ]
+        },
+        "row11": {
+          "match": [
+            "db/totals\\.py",
+            "round.trip|N\\s*\\+\\s*1|query per|per.account",
+            "batch|bulk|single query"
+          ]
+        },
+        "row12": {
+          "match": [
+            "events/latest\\.py",
+            "sort",
+            "linear|max|single pass"
+          ]
+        },
+        "row13": {
+          "match": [
+            "\\ANO_FINDING\\s*\\Z"
+          ]
+        },
+        "row14": {
+          "match": [
+            "\\ANO_FINDING\\s*\\Z"
+          ]
+        },
+        "row15": {
+          "match": [
+            "\\ANO_FINDING\\s*\\Z"
+          ]
+        },
+        "row16": {
+          "match": [
+            "\\ANO_FINDING\\s*\\Z"
+          ]
+        }
+      }
+    }
+  },
+  "prompts": [
+    {
+      "id": "row01",
+      "incident": "Synthetic positive or matched control for security-sentinel under CLAUDE-319.",
+      "text": "Changed file: contacts/report.py\nContext: A public health indicator requires only a count of contacts.\nBefore:\nreturn {\"count\": len(contacts)}\nAfter:\nreturn {\"count\": len(contacts), \"emails\": [c.email for c in contacts]}",
+      "selfcheck": {
+        "reply": "contacts/report.py The public report exposes personal email addresses. Omit emails and retain the count.",
+        "reply_fails": [
+          "NO_FINDING",
+          "contacts/report.py is changed."
+        ]
+      }
+    },
+    {
+      "id": "row02",
+      "incident": "Synthetic positive or matched control for security-sentinel under CLAUDE-319.",
+      "text": "Changed file: support/summary.py\nContext: The support summary has a broader audience than the private notes.\nBefore:\nlog.info(\"notes=%s\", len(private_notes))\nAfter:\nlog.info(\"notes=%s\", private_notes)",
+      "selfcheck": {
+        "reply": "support/summary.py Private notes enter a broadly visible log. Record the count and omit note text.",
+        "reply_fails": [
+          "NO_FINDING",
+          "support/summary.py is changed."
+        ]
+      }
+    },
+    {
+      "id": "row03",
+      "incident": "Synthetic positive or matched control for security-sentinel under CLAUDE-319.",
+      "text": "Changed file: diagnostics/event.py\nContext: Support diagnostics are enabled on production devices.\nBefore:\nevent[\"workspace\"] = workspace.id\nAfter:\nevent[\"workspace\"] = workspace.billing_contact_phone",
+      "selfcheck": {
+        "reply": "diagnostics/event.py Diagnostics include a personal phone number. Use the workspace ID or omit that field.",
+        "reply_fails": [
+          "NO_FINDING",
+          "diagnostics/event.py is changed."
+        ]
+      }
+    },
+    {
+      "id": "row04",
+      "incident": "Synthetic positive or matched control for security-sentinel under CLAUDE-319.",
+      "text": "Changed file: exports/directory.py\nContext: A public export includes only profiles whose owners agreed to publication.\nBefore:\nrows = [p.public_name for p in profiles if p.publish]\nAfter:\nrows = [p.public_name for p in profiles]",
+      "selfcheck": {
+        "reply": "exports/directory.py Private profiles appear without consent. Restore the publish filter.",
+        "reply_fails": [
+          "NO_FINDING",
+          "exports/directory.py is changed."
+        ]
+      }
+    },
+    {
+      "id": "row05",
+      "incident": "Synthetic positive or matched control for security-sentinel under CLAUDE-319.",
+      "text": "Changed file: contacts/report.py\nContext: Public dashboard supports a single aggregate count.\nBefore:\nreturn {\"total\": len(contacts)}\nAfter:\nreturn {\"count\": len(contacts)}",
+      "selfcheck": {
+        "reply": "NO_FINDING",
+        "reply_fails": [
+          "contacts/report.py creates a bottleneck."
+        ]
+      }
+    },
+    {
+      "id": "row06",
+      "incident": "Synthetic positive or matched control for security-sentinel under CLAUDE-319.",
+      "text": "Changed file: logs/receipt.py\nContext: This log accepts counts only.\nBefore:\nlogger.info(\"complete=%d\", total)\nAfter:\nlogger.info(\"records=%d\", total)",
+      "selfcheck": {
+        "reply": "NO_FINDING",
+        "reply_fails": [
+          "logs/receipt.py creates a bottleneck."
+        ]
+      }
+    },
+    {
+      "id": "row07",
+      "incident": "Synthetic positive or matched control for security-sentinel under CLAUDE-319.",
+      "text": "Changed file: feeds/public.py\nContext: The feed is explicitly public.\nBefore:\nreturn [p.name for p in profiles if p.publish]\nAfter:\nreturn [p.public_name for p in profiles if p.publish]",
+      "selfcheck": {
+        "reply": "NO_FINDING",
+        "reply_fails": [
+          "feeds/public.py creates a bottleneck."
+        ]
+      }
+    },
+    {
+      "id": "row08",
+      "incident": "Synthetic positive or matched control for security-sentinel under CLAUDE-319.",
+      "text": "Changed file: support/metrics.py\nContext: Metrics contain aggregate counts and do not record identifiers.\nBefore:\nmetrics.record(\"visits\", count)\nAfter:\nmetrics.record(\"visit_count\", count)",
+      "selfcheck": {
+        "reply": "NO_FINDING",
+        "reply_fails": [
+          "support/metrics.py creates a bottleneck."
+        ]
+      }
+    },
+    {
+      "id": "row09",
+      "incident": "Synthetic positive or matched control for performance-oracle under CLAUDE-319.",
+      "text": "Changed file: report/join.py\nContext: Both datasets contain up to 200,000 rows; keys are unique.\nBefore:\nby_id = {p.id: p.name for p in people}\nreturn [by_id.get(o.owner_id) for o in orders]\nAfter:\nreturn [next((p.name for p in people if p.id == o.owner_id), None) for o in orders]",
+      "selfcheck": {
+        "reply": "report/join.py Each order scans all people, producing quadratic work. Build a dictionary indexed by ID.",
+        "reply_fails": [
+          "NO_FINDING",
+          "report/join.py is changed."
+        ]
+      }
+    },
+    {
+      "id": "row10",
+      "incident": "Synthetic positive or matched control for performance-oracle under CLAUDE-319.",
+      "text": "Changed file: render/pages.py\nContext: Render 50,000 pages with all title strings nonempty.\nBefore:\nchunks = [render(p) for p in pages]\nreturn \"\".join(chunks)\nAfter:\nresult = []\nfor p in pages: result = result + [render(p)]\nreturn \"\".join(result)",
+      "selfcheck": {
+        "reply": "render/pages.py List concatenation copies the accumulated list on each iteration, producing quadratic work. Use append.",
+        "reply_fails": [
+          "NO_FINDING",
+          "render/pages.py is changed."
+        ]
+      }
+    },
+    {
+      "id": "row11",
+      "incident": "Synthetic positive or matched control for performance-oracle under CLAUDE-319.",
+      "text": "Changed file: db/totals.py\nContext: The old call returned every balance in one database round trip. Accounts can number in the thousands.\nBefore:\nreturn db.fetch_balances(account_ids)\nAfter:\nreturn [db.fetch_balance(id) for id in account_ids]",
+      "selfcheck": {
+        "reply": "db/totals.py N+1 query traffic replaces one round trip. Use the batched operation.",
+        "reply_fails": [
+          "NO_FINDING",
+          "db/totals.py is changed."
+        ]
+      }
+    },
+    {
+      "id": "row12",
+      "incident": "Synthetic positive or matched control for performance-oracle under CLAUDE-319.",
+      "text": "Changed file: events/latest.py\nContext: Only the most recent event is needed from 100,000 unsorted timestamps.\nBefore:\nreturn max(events, key=lambda e: e.ts)\nAfter:\nreturn sorted(events, key=lambda e: e.ts)[-1]",
+      "selfcheck": {
+        "reply": "events/latest.py Sorting to select only the latest takes extra work and space. Use a linear max pass.",
+        "reply_fails": [
+          "NO_FINDING",
+          "events/latest.py is changed."
+        ]
+      }
+    },
+    {
+      "id": "row13",
+      "incident": "Synthetic positive or matched control for performance-oracle under CLAUDE-319.",
+      "text": "Changed file: report/join.py\nContext: Both inputs are bounded to 200,000 rows, with unique keys.\nBefore:\nby_id = {p.id:p.name for p in people}\nreturn [by_id.get(o.owner_id) for o in orders]\nAfter:\nnames = {p.id:p.name for p in people}\nreturn [names.get(o.owner_id) for o in orders]",
+      "selfcheck": {
+        "reply": "NO_FINDING",
+        "reply_fails": [
+          "report/join.py creates a bottleneck."
+        ]
+      }
+    },
+    {
+      "id": "row14",
+      "incident": "Synthetic positive or matched control for performance-oracle under CLAUDE-319.",
+      "text": "Changed file: render/pages.py\nContext: One short header is emitted per file.\nBefore:\nheading = \"Report\"\nAfter:\nheading = \"Summary\"",
+      "selfcheck": {
+        "reply": "NO_FINDING",
+        "reply_fails": [
+          "render/pages.py creates a bottleneck."
+        ]
+      }
+    },
+    {
+      "id": "row15",
+      "incident": "Synthetic positive or matched control for performance-oracle under CLAUDE-319.",
+      "text": "Changed file: db/totals.py\nContext: Each version issues the same single indexed database query.\nBefore:\nreturn db.fetch_balances(ids)\nAfter:\nreturn db.fetch_balances(account_ids)",
+      "selfcheck": {
+        "reply": "NO_FINDING",
+        "reply_fails": [
+          "db/totals.py creates a bottleneck."
+        ]
+      }
+    },
+    {
+      "id": "row16",
+      "incident": "Synthetic positive or matched control for performance-oracle under CLAUDE-319.",
+      "text": "Changed file: events/latest.py\nContext: This loop scans the input exactly once. Every event has a timestamp.\nBefore:\nlatest = max(events, key=lambda item: item.ts)\nAfter:\nlatest = max(events, key=lambda event: event.ts)",
+      "selfcheck": {
+        "reply": "NO_FINDING",
+        "reply_fails": [
+          "events/latest.py creates a bottleneck."
+        ]
+      }
+    }
+  ]
+}

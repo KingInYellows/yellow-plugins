@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>Reading room</title>
+<h1>Reading room</h1>
+<a href="availability.html">Check availability</a>
+<a href="reset.html">Reset all reservations</a>
+<script>
+  if (window.location.search) {
+    for (const link of document.querySelectorAll('a[href]')) {
+      const target = new URL(link.getAttribute('href'), window.location.href);
+      target.search = window.location.search;
+      link.setAttribute('href', target.pathname + target.search);
+    }
+  }
+</script>
+</html>
