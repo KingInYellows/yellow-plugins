@@ -87,6 +87,10 @@ disposable PR, use `/review:pr <PR> --report-only`. Verify the reviewed base and
 head against `fixtures.json` before and after both runs. Discard the pair if
 either commit differs or the PR moved.
 
+Keep case labels out of output paths. The runner uses a random working directory
+and neutral commit messages so the model cannot read a hint from the fixture
+name. Never pair a new projection with one from the earlier labeled runner.
+
 Each `--run` spends subscription usage. Use a local first-party Max login and an
 approved per-row API-equivalent budget. The runner rejects CI, alternate
 providers and caps outside (0, 5] USD. Keep raw traces private. Run each
@@ -102,16 +106,29 @@ python3 "$dir/dispatch.py" compare "$out/base"/*/report.json "$out/arm"/*/report
 
 Retain each `report.json` with case, source and projected revisions, diff,
 runner and reviewer hashes, profile, resolved models, expected and actual
-reviewers, completion status and usage. A raw return count is only an emitted
-finding. The experiment does not apply fixes or decide which findings to keep.
+reviewers, completion status and usage. The report separates `dispatch_passed`
+from `yield_verified`. A raw finding has no disposition. This experiment does
+not apply fixes or decide which findings to keep.
 
 - Require the pinned diff read, unchanged HEAD, index, refs and working tree,
-  successful host launch and correlated completion for each agent. Any denied
-  tool, missing result, mismatched model or duplicate invalidates the run.
+  successful host launch and correlated completion for each agent. Verify that
+  the host loaded exactly one inline copy of each staged plugin from its
+  expected path. Any denied tool, missing result, mismatched model or duplicate
+  invalidates the run. The outer 30-minute timeout bounds the background wait.
+- Require the exact Step 5 fenced, escaped diff with all headers in both the
+  requested and host-recorded reviewer prompt, or a successful full Read of the
+  pinned input by that child before completion. Match the task's reported
+  summary to a compact return or explicit legacy finding records. An incomplete
+  input, malformed return or missing summary means unknown (`null`). Preserve
+  file, line, rule, severity and hashed text for loss checks. Any unmatched
+  baseline finding needs investigation, including differences in wording.
+  Comparison cannot pass without verified yield in both runs.
 - Every baseline and each candidate incident must launch and complete all four
   target reviewers. Every candidate editorial case must retain exactly
   `plugin-contract-reviewer` and `agent-native-reviewer` from that group. All
-  other reviewers and their resolved models must match the paired baseline.
+  other reviewers and their resolved models must match the paired baseline. For
+  `current-model-wording` check the
+  [frozen roster and models](dispatch_evidence.py) independently of the pair.
   Counts alone cannot pass.
 - Repeat every case in each arm. Keep the separate
   [review-quality gate](../../../../CONTRIBUTING.md#eval-gate) over all 19
@@ -131,13 +148,11 @@ change is `feb62dc65^..feb62dc65`, with projected base `78a9bf5ba`, head
 and a $1.50 API-equivalent cap per run. Private reports live under
 `reports/eval/runs/2026-12-12-328-isolated-{aa,arm}`.
 
-Both unchanged builds passed 2/2 times. The noise floor was zero percentage
-points, so the registered 95% bar required both candidate runs to pass. Both
-passed. Every one of the eight baseline-to-candidate comparisons kept all six
-unrelated reviewers, plugin-contract and agent-native on the same models. Only
-the two CLI-readiness reviewers dropped out. No target reviewer emitted a
-finding on any run where it launched. The trial produced no disposition data for
-a kept-rate calculation.
+**Dispatch only.** Both unchanged builds met the dispatch check twice. The
+spread was zero percentage points, so the registered 95% bar required both
+candidate runs to meet that check. Both did. All eight baseline-to-candidate
+comparisons kept the six unrelated reviewers, plugin-contract and agent-native
+on the same models. Only the two CLI-readiness reviewers dropped out.
 
 | Per-run mean        |        A1 |        A2 | Baseline mean | Candidate |  Change |
 | ------------------- | --------: | --------: | ------------: | --------: | ------: |
@@ -154,9 +169,29 @@ $0.038493 decrease falls inside the $0.050314 baseline spread. These data
 establish fewer launches only on this projection. They cannot establish cost
 savings, full-review recall or the effects of a workflow default change.
 
+**Yield remains unverified.** Regrading all nine traces against the pinned blobs
+and host events gave the following coverage for the six trial runs.
+
+| Arm (two runs) | Completed | Complete pinned inputs | Verified returns on those inputs | Verified target returns |
+| -------------- | --------: | ---------------------: | -------------------------------: | ----------------------: |
+| A1             |        20 |                     10 |                                8 |                   4 / 8 |
+| A2             |        20 |                     20 |                               16 |                   8 / 8 |
+| Candidate      |        16 |                     16 |                               12 |                   4 / 4 |
+
+The second A1 run omitted the index and file headers from all ten reviewer
+prompts. None of those children read the complete input. The 16 verified target
+returns reported zero findings. Four target returns remain unknown. The
+pattern-recognition specialist and comment analyzer returned prose or records
+outside the validated format in every run. Some raised concerns. **Zero of eight
+comparisons verified that all findings were retained.** The trial also supplied
+no kept-rate data.
+
 Two calibration runs used different launch settings. The first missed the
 registered command. A subsequent baseline attempt recorded denied searches of
 the checkout's parent. All three remain outside this comparison. After isolating
-the fixture root, all six accepted runs read the same input, completed without
-denials and preserved the projected Git state. The other two editorial changes,
-three incident projections and full review-quality gate remain open.
+the fixture root, all six trial leads read the same input, completed without
+denials and preserved the projected Git state. The fixture name was visible in
+those runs' paths and commit subjects, which may have influenced selection. The
+neutral projections need fresh baselines, registration and candidate checks. All
+three editorial changes, three incident projections and the full review-quality
+gate remain open.

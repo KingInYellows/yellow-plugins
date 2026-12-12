@@ -107,7 +107,7 @@ def build_fixture_repo(repo, case, base, head, name, env):
                 tree,
                 *parent,
                 "-m",
-                f"fixture {case}",
+                "Review fixture",
             )
             .decode()
             .strip()

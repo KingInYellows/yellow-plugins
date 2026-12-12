@@ -138,6 +138,7 @@ class ReplayIsolationTest(unittest.TestCase):
             row = json.loads((export_dir / "fixtures.json").read_text())[0]
             self.assertEqual((row["source_base"], row["source_head"]), (base, head))
             repo = Path(row["repo_dir"])
+            self.assertEqual(git(repo, "log", "--pretty=%s"), b"Review fixture\nReview fixture")
             self.assertEqual(
                 git(repo, "show", f"{row['base_sha']}:{name}"), b"Pinned base one"
             )

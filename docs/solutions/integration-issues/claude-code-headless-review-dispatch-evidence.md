@@ -37,14 +37,20 @@ the second none. Both reported the same cumulative cost.
 ## How to verify a run
 
 1. Check the exact slash command and available agents in the host's init event.
-   Keep the input in a private directory beside the checkout. Put only those two
+   Require exactly one matching inline plugin registration at each staged path.
+   Keep case labels out of working directories and commit subjects. Keep the
+   input in a private directory beside the checkout. Put only those two
    directories under a dedicated fixture root. Keep all traces, stderr, plugin
    files and unrelated repositories outside it.
 2. Match the lead's successful Read result to the input commit pair and diff
    digest. Correlate each top-level Agent or Task call with its host
    `task_started` event, launch result and `task_notification` by tool ID and
    task ID. Verify the subagent type, resolved model and completed status.
-3. Check every result for errors or denials and use the final cumulative model
+3. Verify each child received the entire fenced diff or read the pinned input.
+   In one baseline run the lead read the full diff and omitted three headers
+   from every reviewer prompt. Match a parseable report to each completed task.
+   Count an absent or malformed return as unknown, even on a successful launch.
+4. Check every result for errors or denials and use the final cumulative model
    usage once. A planned roster or a lead's textual report cannot prove a
    reviewer ran. Keep emitted findings separate from ledger outcomes.
 
