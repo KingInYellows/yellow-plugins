@@ -269,8 +269,11 @@ yellow-review's `review-ledger.sh`, CLAUDE-314) adds field data; the
     6 vitest (Haiku failed the contract check on 2026-10-28).
 - **Opus → Sonnet:** research-conductor, in a run with its MCP sources.
 - **Other:**
-  - The compounder's Category Classifier, after its category definitions are
-    sharpened; its Solution Extractor and Prevention Strategist are synthesis.
+  - The compounder's Category Classifier stays on Sonnet at medium effort.
+    The [December 12 definition replay](category-classifier-replay.md) improved
+    strict replies from 105/126 to 124/126 with no measured saving. A model
+    swap still needs a comparison on that calibrated production role. The
+    Solution Extractor and Prevention Strategist are synthesis tasks.
   - Conditional Opus reviewers in `/flow:work`.
 
 The
