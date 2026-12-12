@@ -1,5 +1,26 @@
 # Changelog
 
+## 5.2.2
+
+### Patch Changes
+
+- [#1984](https://github.com/KingInYellows/yellow-plugins/pull/1984)
+  [`c33fce6`](https://github.com/KingInYellows/yellow-plugins/commit/c33fce60d384452642638c731ed625f9652c069a)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Commands and
+  skills no longer lose shell positional parameters when invoked with arguments.
+  Claude Code replaces bare `$0`-`$9` in command and skill text with the
+  arguments, so shell fences now use `${1}` and awk programs use `$(1)`
+  (CLAUDE-418).
+
+- [#1991](https://github.com/KingInYellows/yellow-plugins/pull/1991)
+  [`1e99aa8`](https://github.com/KingInYellows/yellow-plugins/commit/1e99aa8c398963327670b09ecfdcb6782cb18cd2)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Move the MCP
+  launchers and helper scripts from `bin/` to `scripts/` so these plugins can be
+  used on claude.ai, which refuses a plugin with files in `bin/`
+  (`claude plugin validate --strict` fails on it from Claude Code 2.1.336). MCP
+  `command` paths, the cross-plugin `lc-cache-*` callers in yellow-core's
+  best-practices-researcher, docs and tests now point at `scripts/`.
+
 ## 5.2.1
 
 ### Patch Changes

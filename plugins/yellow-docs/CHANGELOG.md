@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.5.1
+
+### Patch Changes
+
+- [#1970](https://github.com/KingInYellows/yellow-plugins/pull/1970)
+  [`f5ee4ed`](https://github.com/KingInYellows/yellow-plugins/commit/f5ee4edf863ae6eca076dc0e3056d5e79b0ae753)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Trigger-first
+  descriptions for the `/docs:*` commands and shorter document-review persona
+  descriptions (yellow-docs 4,693 → 3,527 characters). `/docs:review` trigger
+  recall rose from 0.25 to 1.00 on the new `yellow-docs:review` eval set with no
+  near miss firing.
+
+- [#1981](https://github.com/KingInYellows/yellow-plugins/pull/1981)
+  [`679b57a`](https://github.com/KingInYellows/yellow-plugins/commit/679b57a5dfaf4860b268cabd1a027e4462c5edf9)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Tighten four
+  descriptions from the CLAUDE-416 review: the adversarial document reviewer
+  names its 1,000-word trigger, `/docs:setup` covers missing prerequisites
+  rather than any failure, `/docs:generate` covers regenerating a README and
+  points stale docs to `/docs:refresh`, and `/docs:review` no longer overstates
+  its confidence gate.
+
 ## 1.5.0
 
 ### Minor Changes
