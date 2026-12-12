@@ -85,6 +85,7 @@ it before editing a command, library or the staging pipeline.
   cloud bootstrap. Only `--github-actions` offers an inactive example through
   `lib/claude-web-workflow.py`. Preview and save require separate choices.
   Keep the example's action SHAs aligned with the repository's `claude.yml`.
+  Bound and validate the README before invoking the Action with tools disabled.
   Never infer authorization to activate it or configure credentials.
 - `/worktree:cleanup`, `/worktree:restack` (logic lives in
   `skills/git-worktree/scripts/worktree-restack.sh`; the command holds no `gt` /

@@ -85,19 +85,34 @@ describe('/setup:claude-web', () => {
     }
   });
 
-  it.each([
+  const choices = [
     ['subscription', 'claude_code_oauth_token', 'CLAUDE_MANUAL_OAUTH_TOKEN'],
     ['api', 'anthropic_api_key', 'CLAUDE_MANUAL_API_KEY'],
-  ])(
+  ];
+
+  it.each(choices)(
     'only saves the reviewed %s example, once, outside workflow discovery',
-    (mode, input, secret) => {
+    (mode) => {
       const preview = fence(`preview ${mode}`);
       const shown = run(preview);
       expect(existsSync(example)).toBe(false);
       expect(run(preview.replace('preview', 'write'))).toContain('Wrote');
       expect(readFileSync(example, 'utf8')).toBe(shown);
       expect(readdirSync(workflows)).toEqual([]);
-      const workflow = parse(shown);
+      expect(run(fence('audit'))).toContain(
+        'claude_workflow: existing_example'
+      );
+      expect(run(fence('preview api').replace('preview', 'write'))).toContain(
+        'existing_example'
+      );
+      expect(readFileSync(example, 'utf8')).toBe(shown);
+    }
+  );
+
+  it.each(choices)(
+    'requires explicit activation and dispatch for %s',
+    (mode) => {
+      const workflow = parse(run(fence(`preview ${mode}`)));
       expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch']);
       expect(workflow.on.workflow_dispatch.inputs.approve).toMatchObject({
         type: 'boolean',
@@ -115,31 +130,70 @@ describe('/setup:claude-web', () => {
       expect(job['runs-on']).toBe('${{ vars.CLAUDE_MANUAL_RUNNER }}');
       expect(job.environment).toBe('claude-manual');
       expect(job['timeout-minutes']).toBe(10);
+    }
+  );
+
+  it.each(choices)(
+    'matches the repository checkout and Claude Action pins for %s',
+    (mode) => {
+      const installed = readFileSync(
+        resolve(__dirname, '../../.github/workflows/claude.yml'),
+        'utf8'
+      );
+      const pins = parse(installed).jobs.claude.steps.map(
+        (step: { uses?: string }) => step.uses
+      );
+      const [, checkout, , action] = parse(run(fence(`preview ${mode}`))).jobs
+        .summary.steps;
+      expect(pins).toContain(checkout.uses);
+      expect(pins).toContain(action.uses);
+    }
+  );
+
+  it.each(choices)(
+    'requires the selected %s credential before checkout',
+    (mode, input, secret) => {
+      const job = parse(run(fence(`preview ${mode}`))).jobs.summary;
       expect(job.env.HAS_AUTH).toBe('${{ secrets.' + secret + " != '' }}");
-      const [auth, checkout, action, publish] = job.steps;
-      expect(job.steps).toHaveLength(4);
+      const [auth, checkout, readme, action] = job.steps;
+      expect(job.steps).toHaveLength(5);
       expect(auth.if).toBe("env.HAS_AUTH != 'true'");
       const missing = spawnSync('bash', ['-c', auth.run], { encoding: 'utf8' });
       expect(missing.status).toBe(1);
       expect(missing.stdout).toContain('::error::Missing ' + secret);
-      expect(checkout.with).toEqual({ 'persist-credentials': false });
+      expect(checkout.with).toEqual({
+        'persist-credentials': false,
+        'sparse-checkout': '/README.md',
+        'sparse-checkout-cone-mode': false,
+      });
       expect(checkout.uses).toMatch(/^actions\/checkout@[a-f0-9]{40}$/);
+      expect(readme.id).toBe('readme');
       expect(action.uses).toMatch(
         /^anthropics\/claude-code-action@[a-f0-9]{40}$/
       );
-      expect(action.if).toBe("env.HAS_AUTH == 'true'");
+      expect(action.if).toBe(
+        "env.HAS_AUTH == 'true' && steps.readme.outputs.content != ''"
+      );
       expect(action.with).toEqual({
         github_token: '${{ github.token }}',
         [input]: '${{ secrets.' + secret + ' }}',
         display_report: 'false',
         show_full_output: 'false',
-        prompt: expect.stringContaining('Read only README.md'),
+        prompt: expect.stringContaining('${{ steps.readme.outputs.content }}'),
         claude_args: expect.stringContaining(
           '--max-turns 4 --max-budget-usd 1'
         ),
       });
+    }
+  );
+
+  it.each(choices)(
+    'disables model tools and publishes a fixed %s verdict',
+    (mode) => {
+      const [, , , action, publish] = parse(run(fence(`preview ${mode}`))).jobs
+        .summary.steps;
       expect(action.with.claude_args).toContain(
-        '--setting-sources user --tools Read'
+        '--setting-sources user --tools= --strict-mcp-config --disallowedTools "mcp__*"'
       );
       const schema = JSON.parse(
         action.with.claude_args.split("--json-schema '")[1].slice(0, -1)
@@ -147,11 +201,11 @@ describe('/setup:claude-web', () => {
       expect(schema.properties.coverage.enum).toEqual([
         'complete',
         'incomplete',
-        'missing',
       ]);
       expect(schema.additionalProperties).toBe(false);
       expect(schema.required).toEqual(['coverage']);
       expect(action.id).toBe('review');
+      expect(publish.if).toBe("steps.readme.outputs.content != ''");
       expect(publish.env.VERDICT).toContain(
         'fromJSON(steps.review.outputs.structured_output).coverage'
       );
@@ -164,17 +218,94 @@ describe('/setup:claude-web', () => {
         });
       expect(report('invalid').status).toBe(1);
       expect(existsSync(summaryPath)).toBe(false);
-      expect(report('README.md missing').status).toBe(0);
-      expect(readFileSync(summaryPath, 'utf8')).toContain('README.md missing');
-      expect(run(fence('audit'))).toContain(
-        'claude_workflow: existing_example'
-      );
-      expect(run(fence('preview api').replace('preview', 'write'))).toContain(
-        'existing_example'
-      );
-      expect(readFileSync(example, 'utf8')).toBe(shown);
+      const label = 'Installation and usage documented';
+      expect(publish.env.VERDICT).toContain(label);
+      expect(report(label).status).toBe(0);
+      expect(readFileSync(summaryPath, 'utf8')).toContain(label);
     }
   );
+
+  function prepareReadme() {
+    const step = parse(run(fence('preview api'))).jobs.summary.steps[2];
+    expect(step.run).not.toContain('${{');
+    return spawnSync('bash', ['-c', step.run], {
+      cwd: repo,
+      env: {
+        PATH: process.env.PATH,
+        GITHUB_STEP_SUMMARY: join(root, 'summary'),
+        GITHUB_OUTPUT: join(root, 'output'),
+      },
+      timeout: 5000,
+      encoding: 'utf8',
+    });
+  }
+
+  it('passes only the bounded regular README as one JSON string', () => {
+    const text =
+      '# Guide\n"quoted"\ncontent=fake\n${{ github.token }}\n'.padEnd(
+        16384,
+        'x'
+      );
+    writeFileSync(join(repo, 'README.md'), text);
+    writeFileSync(join(repo, 'other.md'), 'unrelated data');
+    expect(prepareReadme().status).toBe(0);
+    expect(readFileSync(join(root, 'output'), 'utf8')).toBe(
+      `content=${JSON.stringify(text)}\n`
+    );
+    expect(existsSync(join(root, 'summary'))).toBe(false);
+  });
+
+  it('reports a missing README locally without supplying model input', () => {
+    expect(prepareReadme().status).toBe(0);
+    expect(existsSync(join(root, 'output'))).toBe(false);
+    expect(readFileSync(join(root, 'summary'), 'utf8')).toContain(
+      'README.md missing'
+    );
+  });
+
+  it.each(['directory', 'symlink', 'oversize', 'binary', 'invalid utf8'])(
+    'rejects a README that is %s before the Action',
+    (kind) => {
+      const path = join(repo, 'README.md');
+      if (kind === 'directory') mkdirSync(path);
+      if (kind === 'symlink') {
+        writeFileSync(join(root, 'outside'), 'outside');
+        symlinkSync(join(root, 'outside'), path);
+      }
+      if (kind === 'oversize') writeFileSync(path, 'x'.repeat(16385));
+      if (kind === 'binary') writeFileSync(path, 'test\0');
+      if (kind === 'invalid utf8') writeFileSync(path, Buffer.from([0xff]));
+      expect(prepareReadme().status).toBe(1);
+      expect(existsSync(join(root, 'output'))).toBe(false);
+      expect(existsSync(join(root, 'summary'))).toBe(false);
+    }
+  );
+
+  it('keeps exclusive creation in the audited directory if .github is replaced', () => {
+    const swap = `
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("workflow", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+audit = module.audit
+
+def replace_after_audit(*args):
+    state = audit(*args)
+    os.rename(".github", ".saved")
+    os.symlink("..", ".github")
+    return state
+
+module.audit = replace_after_audit
+module.main(["write", "api"])
+`;
+    execFileSync(
+      'python3',
+      ['-I', '-B', '-c', swap, join(plugin, 'lib/claude-web-workflow.py')],
+      { cwd: repo }
+    );
+    expect(existsSync(join(root, 'claude.yml.example'))).toBe(false);
+    expect(existsSync(join(repo, '.saved/claude.yml.example'))).toBe(true);
+  });
 
   it.each([
     ['claude.yml', 'name: unrelated', 'occupied'],
@@ -193,6 +324,27 @@ describe('/setup:claude-web', () => {
       expect(run(fence('audit'))).toContain(`claude_workflow: ${status}`);
       expect(run(block.replace('preview', 'write'))).toContain(status);
       expect(readFileSync(join(workflows, name), 'utf8')).toBe(original);
+      expect(existsSync(example)).toBe(false);
+    }
+  );
+
+  it.each(['linked directory', 'linked file', 'non-file'])(
+    'skips an unsafe workflow path (%s)',
+    (kind) => {
+      const path = join(workflows, 'review.yml');
+      if (kind === 'linked directory') {
+        rmSync(workflows, { recursive: true });
+        symlinkSync(root, workflows);
+      }
+      if (kind === 'linked file') {
+        writeFileSync(join(root, 'outside'), 'name: unrelated');
+        symlinkSync(join(root, 'outside'), path);
+      }
+      if (kind === 'non-file') mkdirSync(path);
+      expect(run(fence('audit'))).toContain('claude_workflow: unsafe');
+      expect(run(fence('preview api').replace('preview', 'write'))).toContain(
+        'unsafe'
+      );
       expect(existsSync(example)).toBe(false);
     }
   );

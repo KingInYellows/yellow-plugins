@@ -635,10 +635,12 @@ Skip without a prompt for `no_workflows`, `existing_action`, `occupied`
 (`claude.yml` or `claude.yaml`), or `existing_example`. Report any unsafe,
 unknown or failed audit and skip. Preserve all existing files.
 
-Explain that the example checks README.md for installation and usage
-instructions on manual dispatch only. A retry needs a fresh dispatch.
-It needs a separate activation decision, protected environment and trusted
-runner. Runner minutes and model use can cost money. The
+Explain that the example checks a regular UTF-8 README.md of at most 16 KiB
+for installation and usage instructions on manual dispatch only. It supplies
+the text with tools disabled and skips the model when the README is missing.
+A retry needs a fresh dispatch. Activation requires a separate decision, a
+protected environment and a trusted Linux runner with Git, Bash and Python 3.
+Runner minutes and model use can cost money. The
 [official Claude Code Action](https://code.claude.com/docs/en/github-actions#manual-setup)
 supports both a subscription token and a metered API key. OAuth authenticates
 a subscription but does not guarantee included usage. Check plan limits and

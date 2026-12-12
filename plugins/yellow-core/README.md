@@ -53,8 +53,12 @@ skills from Claude command wrappers. See
 workflow, API key or CI subscription token.
 
 `/setup:claude-web --github-actions` also offers to preview a manual README
-check. The job summary reports whether installation and usage guidance are
-present using fixed labels. It never publishes free-form model output.
+check. The example checks out only `README.md` and passes its text to the
+model with tools disabled. A missing README gets a fixed summary without a
+model call. The job rejects symlinks, non-regular files, invalid UTF-8, NUL
+bytes and files over 16 KiB. The summary uses fixed labels to report whether
+installation and usage guidance are present.
+
 Setup skips repositories without a workflows directory, existing
 Claude actions, occupied `claude.yml` or `claude.yaml` paths and existing examples.
 Saving the preview creates only `.github/claude.yml.example` outside workflow
@@ -74,15 +78,18 @@ Leave the example inactive unless an owner approves the following steps.
 
 1. Review the pins, permissions, costs and trusted default branch. Protect that
    branch and restrict the `claude-manual` environment to it with required
-   reviewers. If those protections are unavailable, leave the example inactive.
+   reviewers and self-review disabled. If those protections are unavailable,
+   leave the example inactive.
 2. Store only the chosen secret in that environment. Avoid same-named repository
-   or organization secrets. Use a clean, isolated runner without ambient
-   credentials. Never expose the token to untrusted CI or a PR checkout.
+   or organization secrets. Use a clean, isolated Linux runner with Git,
+   Bash and Python 3 and without ambient credentials. Never expose the token
+   to untrusted CI or a PR checkout.
 3. Set the repository variable `CLAUDE_MANUAL_RUNNER` to the approved runner
    label. After reviewing the file, move it to `.github/workflows/claude.yml`
    on the default branch and set `CLAUDE_MANUAL_ENABLED` to `true`.
-4. Dispatch from the protected default branch and explicitly authorize usage
-   for that run. A missing secret fails the job before the model runs.
+4. Check the usage box when dispatching from the protected default branch.
+   A separate reviewer must approve the environment under the rules you set
+   in step 1. A missing secret fails the job before the model runs.
    Retries require a fresh dispatch with new approval. Unset
    `CLAUDE_MANUAL_ENABLED` to block future runs.
 
