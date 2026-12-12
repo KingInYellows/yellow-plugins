@@ -20,36 +20,101 @@ fi
 ROOT="${ROOT%/}"
 
 RESOLVED_MKT=""
+ENABLED_INSTALL=""
 TARGET=""
+
+# >>> generated: plugin-list-json (source: scripts/snippets/plugin-list-json.sh) >>>
+# DO NOT EDIT — regenerate with: pnpm generate:snippets
+# shellcheck shell=bash
+# `claude plugin list --json` folds project/local enable and disable
+# overrides into each row's `enabled` value only for the settings under the
+# CURRENT directory's .claude/. From a subdirectory, a project-scope disable
+# of a user-scope plugin still reads as enabled. Run it from the repository
+# root; an unreachable root is a failed read, never a read from elsewhere.
+# Canonical source: scripts/snippets/plugin-list-json.sh — edit there, then
+# run `pnpm generate:snippets`. CI (`pnpm validate:snippets`) fails on drift.
+plugin_list_json() {
+  if [ -n "${1:-}" ]; then
+    (cd -- "${1}" >/dev/null 2>&1 && claude plugin list --json)
+  else
+    claude plugin list --json
+  fi
+}
+# <<< generated: plugin-list-json <<<
+
+# Installation records outlive workspace disables. Require a positive answer
+# for this exact plugin ID before consulting the registry or scanning versions.
+# An explicit session directory can have its own settings and install scope.
+# Without one, a Bash call's current subdirectory is not a session boundary.
+PROJECT=$(cd -P -- "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null && pwd -P) || exit 0
+# Only Git's explicit no-repository result permits a standalone session.
+# Other errors (including unsafe ownership) leave root settings unknown.
+if ! REPO_ROOT=$(LC_ALL=C git -C "$PROJECT" rev-parse --show-toplevel 2>&1); then
+  [ "$REPO_ROOT" = 'fatal: not a git repository (or any of the parent directories): .git' ] || exit 0
+  REPO_ROOT="$PROJECT"
+fi
+[ -n "$REPO_ROOT" ] && [ -d "$REPO_ROOT" ] || exit 0
+[ -n "${CLAUDE_PROJECT_DIR:-}" ] || PROJECT="$REPO_ROOT"
+
+_research_enabled_at() {
+  local plugins install
+  plugins=$(plugin_list_json "$2" 2>/dev/null) || return 1
+  # Ignore other workspaces. Unknown scopes or ambiguous paths cannot
+  # establish which install is active. Fall back only if installPath is absent.
+  install=$(printf '%s' "$plugins" | jq -esr --arg id "yellow-research@$1" \
+    --arg queried "$2" '
+    select(length == 1) | .[0] | select(type == "array")
+    | map(select(.id == $id))
+    | select(all(.scope == "user" or .scope == "managed" or .scope == "session"
+                 or .scope == "project" or .scope == "local"))
+    | map(select((.scope != "project" and .scope != "local") or
+                 .projectPath == $queried))
+    | select(length > 0 and all(.enabled == true))
+    | map(select(has("installPath")) | .installPath) | unique
+    | select(length <= 1 and all(type == "string" and startswith("/")
+                                 and (test("[[:cntrl:]]") | not)))
+    | .[0] // ""
+  ' 2>/dev/null) || return 1
+  [ -n "$install" ] || return 0
+  install=$(cd -P -- "$install" 2>/dev/null && pwd -P) || return 1
+  [ -z "$ENABLED_INSTALL" ] || [ "$ENABLED_INSTALL" = "$install" ] || return 1
+  ENABLED_INSTALL="$install"
+}
+
+_research_enabled() {
+  # Each CLI call folds in only the settings under its own working directory.
+  _research_enabled_at "$1" "$REPO_ROOT" || return 1
+  [ "$PROJECT" = "$REPO_ROOT" ] || _research_enabled_at "$1" "$PROJECT"
+}
 
 # Returns:
 #   0 = active in-scope install found (prints version)
 #   2 = readable valid registry with jq available, no in-scope entry (fail closed)
-#   1 = registry missing/unreadable or jq absent (allow semver scan fallback)
+#   1 = registry missing/unreadable (allow semver scan fallback)
 _active_research_version() {
-  local cache="$1" file real mkt cwd tab ver rc
+  local cache="$1" file real mkt tab ver rc
   file="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json"
   [ -f "$file" ] && command -v jq >/dev/null 2>&1 || return 1
   jq empty "$file" >/dev/null 2>&1 || return 1
   real=$(cd -P -- "$cache" 2>/dev/null && pwd -P) || return 1
-  # Scope is matched against the session project Claude loaded, not the
-  # current directory, which a Bash call may have moved elsewhere.
-  cwd=$(cd -P -- "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null && pwd -P) || return 1
   mkt="${real%/*}"
   mkt="${mkt##*/}"
   tab=$(printf '\t')
+  # @tsv escapes literal backslashes. Filter control characters before
+  # joining so read -r and the tab-delimited ranking pass keep paths intact.
   ver=$(jq -r --arg key "yellow-research@$mkt" '
       (.plugins[$key] // empty) | if type == "array" then .[] else . end
         | select(type == "object" and (.installPath | type) == "string")
         | [ (if .scope == "local" then 2 elif .scope == "project" then 1 else 0 end),
             ("p" + (.projectPath | if type == "string" then . else "" end)),
-            .installPath ] | @tsv' "$file" 2>/dev/null |
+            .installPath ] | map(tostring)
+        | select(all(test("[[:cntrl:]]") | not)) | join("\t")' "$file" 2>/dev/null |
     while IFS="$tab" read -r sc pp dir; do
       pp="${pp#p}"
       if [ -z "$pp" ]; then
         printf '0\t%s\t%s\n' "$sc" "$dir"
       elif pp=$(cd -P -- "$pp" 2>/dev/null && pwd -P); then
-        case "$cwd/" in "$pp"/*) printf '%s\t%s\t%s\n' "$((1 + ${#pp}))" "$sc" "$dir" ;; esac
+        case "$PROJECT/" in "$pp"/*) printf '%s\t%s\t%s\n' "$((1 + ${#pp}))" "$sc" "$dir" ;; esac
       fi
     done | sort -s -t "$tab" -k1,1nr -k2,2nr |
     while IFS="$tab" read -r _rank _scope dir; do
@@ -71,6 +136,9 @@ _resolve_research_helper() {
   local sibling cache real mkt ver rc dir name
   sibling="$ROOT/../yellow-research/scripts/$HELPER"
   if [ -f "$sibling" ]; then
+    RESOLVED_MKT=inline
+    _research_enabled "$RESOLVED_MKT" || return 1
+    [ -z "$ENABLED_INSTALL" ] || [ "$ENABLED_INSTALL" -ef "$ROOT/../yellow-research" ] || return 1
     TARGET="$sibling"
     return 0
   fi
@@ -79,6 +147,13 @@ _resolve_research_helper() {
   real=$(cd -P -- "$cache" 2>/dev/null && pwd -P) || return 1
   mkt="${real%/*}"
   RESOLVED_MKT="${mkt##*/}"
+  _research_enabled "$RESOLVED_MKT" || return 1
+  if [ -n "$ENABLED_INSTALL" ]; then
+    [ "${ENABLED_INSTALL%/*}" = "$real" ] || return 1
+    [ -f "$ENABLED_INSTALL/scripts/$HELPER" ] || return 1
+    TARGET="$ENABLED_INSTALL/scripts/$HELPER"
+    return 0
+  fi
   ver=$(_active_research_version "$cache")
   rc=$?
   if [ "$rc" -eq 0 ]; then
@@ -100,40 +175,11 @@ _resolve_research_helper() {
   return 1
 }
 
-_resolve_research_data_dir() {
-  local cur="${CLAUDE_PLUGIN_DATA:-}" base data_root safe_mkt d
-  if [ -n "$cur" ]; then
-    base="${cur%/}"
-    base="${base##*/}"
-    case "$base" in
-      yellow-research | yellow-research-*) printf '%s' "$cur"; return 0 ;;
-    esac
-  fi
-  data_root="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/data"
-  if [ -n "$RESOLVED_MKT" ]; then
-    safe_mkt="${RESOLVED_MKT//[^A-Za-z0-9_-]/-}"
-    if [ -d "$data_root/yellow-research-$safe_mkt" ]; then
-      printf '%s' "$data_root/yellow-research-$safe_mkt"
-    elif [ -d "$data_root/yellow-research" ]; then
-      printf '%s' "$data_root/yellow-research"
-    else
-      printf '%s' "$data_root/yellow-research-$safe_mkt"
-    fi
-    return 0
-  fi
-  for d in "$data_root"/yellow-research*/; do
-    [ -d "$d" ] && { printf '%s' "${d%/}"; return 0; }
-  done
-  printf '%s' "$data_root/yellow-research-yellow-plugins"
-}
-
 _resolve_research_helper || exit 0
-target="$TARGET"
-[ -f "$target" ] || exit 0
-research_data=$(_resolve_research_data_dir)
-if [ -n "$research_data" ]; then
-  export CLAUDE_PLUGIN_DATA="$research_data"
-fi
+# Claude derives the data directory from the full plugin ID, including
+# @inline for --plugin-dir. It may not exist before the first cache write.
+safe_mkt="${RESOLVED_MKT//[^A-Za-z0-9_-]/-}"
+export CLAUDE_PLUGIN_DATA="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/data/yellow-research-$safe_mkt"
 # No exec: the wrapper promises exit 0 even when the helper fails.
-bash "$target" "$@" 2>/dev/null
+bash "$TARGET" "$@" 2>/dev/null
 exit 0

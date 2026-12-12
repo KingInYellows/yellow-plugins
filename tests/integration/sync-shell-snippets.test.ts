@@ -133,6 +133,7 @@ function seedAllTargets(tmp: string, focusBlock: string): void {
   for (const target of [
     'plugins/yellow-core/skills/stack-provider-guard/SKILL.md',
     'plugins/yellow-core/commands/setup/all.md',
+    'plugins/yellow-core/lib/run-research-helper.sh',
     'plugins/yellow-core/commands/statusline/setup.md',
     'plugins/yellow-core/commands/stack/select.md',
     'plugins/yellow-claudemod/commands/claudemod/setup.md',

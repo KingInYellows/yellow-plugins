@@ -75,6 +75,7 @@ const TARGETS = {
     'plugin-list-json',
   ],
   'plugins/yellow-core/commands/setup/all.md': ['plugin-list-json'],
+  'plugins/yellow-core/lib/run-research-helper.sh': ['plugin-list-json'],
   'plugins/yellow-core/commands/statusline/setup.md': ['plugin-list-json'],
   'plugins/yellow-core/commands/stack/select.md': ['plugin-list-json'],
   'plugins/yellow-claudemod/commands/claudemod/setup.md': ['plugin-list-json'],
