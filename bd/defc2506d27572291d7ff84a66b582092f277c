@@ -1,0 +1,58 @@
+scripts/eval/model-swap/fixtures/2026-12-06-work-reviewers.json
+  s_27b4262e97fd58::t_2a02b0fb2401c9 23-24,83-84
+docs/research/model-routing-policy.md
+  s_27b4262e97fd58::t_917145c790fb88 15-17,138
+scripts/eval/model-swap/README.md
+  s_27b4262e97fd58::t_c7ad42ec70082e 174-176,189-191,194-206,209-214,216-222
+scripts/eval/model-swap/eval.py
+  s_27b4262e97fd58::t_439cb04c6a5b14 38,226-240,242-243,246,251-253,1182
+  s_27b4262e97fd58::t_77b931eca345aa 241,441-450,454-461
+  s_27b4262e97fd58::t_fb81a6d684db82 295,297,770,775-777,783,841-844
+  s_27b4262e97fd58::t_e85473973bacba 123-128,763-769,771-774,778-782,784-804,807,817-831,836-838,840,849,854-860,864,885-887,890-892
+  s_27b4262e97fd58::t_f01a0820b95059 462-463
+scripts/eval/model-swap/fixtures/2026-12-06-exploration/quiet.html
+  s_27b4262e97fd58::t_878e3998a65207 6
+scripts/eval/model-swap/fixtures/2026-12-06-exploration.json
+  s_27b4262e97fd58::t_10f47b6aadb0b9 2,53-55,77,81-83,91-92,99,101,106,108
+scripts/eval/model-swap/fixtures/2026-12-06-exploration/trace.js
+  s_27b4262e97fd58::t_a93113feb68cb2 1-2
+  s_27b4262e97fd58::t_878e3998a65207 3-11
+scripts/eval/model-swap/research_trace.py
+  s_27b4262e97fd58::t_21dff51e089405 70-72
+  s_27b4262e97fd58::t_487528d0438361 115,118,120,123,126-130,132-134,137,158-159,168,185,189,192,195,198,200,202
+scripts/eval/model-swap/fixtures/2026-12-06-exploration/index.html
+  s_27b4262e97fd58::t_878e3998a65207 6
+scripts/eval/model-swap/tests/test_research_trace.py
+  s_27b4262e97fd58::t_21dff51e089405 149-162
+  s_27b4262e97fd58::t_0e1fa4734178c9 163-177
+scripts/eval/model-swap/tests/test_eval.py
+  s_27b4262e97fd58::t_8af7b3ace974cc 769-835
+  s_27b4262e97fd58::t_a93113feb68cb2 13-14,123-143,628,634-635,641-642,666,691,707,712-715,717-718,721,723-726,728-731,736-744,756-767
+  s_27b4262e97fd58::t_7cdeb540ef2ae2 745-755
+  s_27b4262e97fd58::t_3200824cfc2612 768
+scripts/eval/model-swap/exploration_grade.py
+  s_27b4262e97fd58::t_93b27bedadf9ac 8,28-29,31-35,37,43-49,51-59,73-80,86-87,117
+scripts/eval/model-swap/fixtures/2026-12-06-routing/README.md
+  s_27b4262e97fd58::t_917145c790fb88 43-44,68-69,95,110-111
+  s_27b4262e97fd58::t_31baf58e8790cc 3-5,9-10,31-42,61-67,93-94,108-109
+scripts/eval/model-swap/fixtures/2026-12-06-exploration/availability.html
+  s_27b4262e97fd58::t_878e3998a65207 6,11,16
+scripts/eval/model-swap/fixtures/2026-12-06-exploration/server.py
+  s_27b4262e97fd58::t_878e3998a65207 55-60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bddefc2506d27572291d7ff84a66b582092f277c",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
