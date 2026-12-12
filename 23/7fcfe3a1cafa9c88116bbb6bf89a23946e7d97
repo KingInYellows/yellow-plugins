@@ -1,0 +1,19 @@
+plans/yellow-rtk-plugin.md
+  s_27b4262e97fd58::t_41d9d15ee16d69 3-4,15-17,19-21,25-30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "237fcfe3a1cafa9c88116bbb6bf89a23946e7d97",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
