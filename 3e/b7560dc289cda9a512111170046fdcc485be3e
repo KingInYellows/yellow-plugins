@@ -1,0 +1,34 @@
+scripts/eval/review-gate/plugin-markdown/dispatch.py
+  s_27b4262e97fd58::t_f4da150418a3ea 12,14-15,43-48,123,174-176,215-217,220,222-223,231-232,241,252-253,258-259,264-272,284,286,289,314-316,330-336,339-340,348,350-352,359-372,374-376,383-384,397-398,404-405,411-412,436-439
+  s_27b4262e97fd58::t_c8f4b8dff954a6 440-441,458
+scripts/eval/review-gate/plugin-markdown/replay.py
+  s_27b4262e97fd58::t_f4da150418a3ea 110
+docs/solutions/integration-issues/claude-code-headless-review-dispatch-evidence.md
+  s_27b4262e97fd58::t_7d6623ca3512f7 40-42,49-53
+scripts/eval/review-gate/plugin-markdown/dispatch_evidence.py
+  s_27b4262e97fd58::t_dd6431b84f175d 1-186
+  s_27b4262e97fd58::t_9500b993ce4f4f 187-197
+scripts/eval/review-gate/plugin-markdown/README.md
+  s_27b4262e97fd58::t_7d6623ca3512f7 90-93,109-111,114-125,129-131,151-155,172-188,192-197
+scripts/eval/review-gate/tests/test_plugin_markdown_dispatch.py
+  s_27b4262e97fd58::t_667c6fce5788a7 4,15,25-27,29,32-40,87-89,127,138-142,144-146,148-149,152,155,157,160-161,163,166-167,169,172-173,208,282-407
+  s_27b4262e97fd58::t_7cbcd5b4c7750d 408-421
+scripts/eval/review-gate/tests/test_plugin_markdown_replay.py
+  s_27b4262e97fd58::t_ac7092c017a76d 141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3eb7560dc289cda9a512111170046fdcc485be3e",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
