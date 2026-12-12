@@ -32,6 +32,8 @@ Check the join in both directions. Resolve each launching tool-use ID through
 the session, including nested and external launches. Keep unresolved metadata
 visible at session scope because the missing owner could be any workflow.
 Group assistant records by message ID before declaring a response unmeasured.
+Check for valid usage locally even when another session has already counted
+the same message. A copied child can be complete and add no new tokens.
 Keep partial totals for diagnosis. Exclude a comparison if either arm has
 entries in `subagentTtlExclusions`.
 

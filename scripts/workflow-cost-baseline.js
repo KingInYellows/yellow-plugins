@@ -403,7 +403,10 @@ async function parseSubagent(file, seen) {
   const bucket = newBucket();
   const toolUseIds = [];
   // A split response can supply usage on any block with the same ID.
-  const missing = new Set();
+  // Coverage is local to this transcript. Billing deduplication is global
+  // because a fork can retain the earlier session's child records.
+  const responses = new Set();
+  const measured = new Set();
   await eachRecord(file, (record) => {
     if (record.type !== 'assistant' || !record.message) return;
     const message = record.message;
@@ -411,16 +414,18 @@ async function parseSubagent(file, seen) {
       if (block && block.type === 'tool_use' && block.id)
         toolUseIds.push(block.id);
     }
+    responses.add(message.id);
+    if (!message.id || !validSubagentUsage(message.usage)) return;
+    measured.add(message.id);
     if (seen.messageIds.has(message.id)) return;
-    if (!message.id || !validSubagentUsage(message.usage)) {
-      missing.add(message.id);
-      return;
-    }
-    missing.delete(message.id);
     seen.messageIds.add(message.id);
     addUsage(bucket, message.model, message.usage);
   });
-  return { bucket, toolUseIds, missingUsage: missing.size > 0 };
+  return {
+    bucket,
+    toolUseIds,
+    missingUsage: !measured.size || responses.size !== measured.size,
+  };
 }
 
 function resolveAgentPass(agents, toolUseOwner, externalToolUseIds) {
@@ -431,8 +436,7 @@ function resolveAgentPass(agents, toolUseOwner, externalToolUseIds) {
     if (owner) {
       mergeBucket(owner.subagents, agent.bucket);
       owner.subagentCount += 1;
-      if (!agent.bucket.calls || agent.missingUsage)
-        owner.unmeasuredSubagents += 1;
+      if (agent.missingUsage) owner.unmeasuredSubagents += 1;
       for (const id of agent.toolUseIds) toolUseOwner.set(id, owner);
       agent.done = true;
       progressed = true;

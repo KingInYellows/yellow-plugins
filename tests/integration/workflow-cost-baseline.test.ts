@@ -210,6 +210,38 @@ describe('run boundaries', () => {
 });
 
 describe('copied history', () => {
+  it('keeps incremental child usage eligible when a fork also copies a measured child', async () => {
+    const prompt = { ...command(0, 'review:pr'), uuid: 'same' };
+    const oldLead = assistant(1, 'lead1', { output_tokens: 1 }, [
+      toolUse('old', 'Agent', {}),
+    ]);
+    const oldChild = assistant(2, 'child1', { input_tokens: 40 });
+    writeSession('a', [prompt, oldLead]);
+    writeSubagent('a', 'old', 'old', [oldChild]);
+    writeSession('b', [
+      prompt,
+      oldLead,
+      assistant(3, 'lead2', { output_tokens: 1 }, [
+        toolUse('new', 'Agent', {}),
+      ]),
+    ]);
+    writeSubagent('b', 'old', 'old', [oldChild]);
+    writeSubagent('b', 'new', 'new', [
+      assistant(4, 'child2', { input_tokens: 20 }),
+    ]);
+
+    const [original, fork] = await collect();
+    expect(original.subagentTokens.input).toBe(40);
+    expect(fork.subagentTokens.input).toBe(20);
+    expect(fork.subagentTtlExclusions).toEqual([]);
+
+    writeSubagent('b', 'old', 'old', [
+      { ...oldChild, message: { ...oldChild.message, usage: undefined } },
+    ]);
+    const [, missing] = await collect();
+    expect(missing.subagentTtlExclusions).toEqual(['no-usage']);
+  });
+
   it('gives a forked session a run holding only the responses it added', async () => {
     const prompt = { ...command(0, 'yellow-core:flow:work'), uuid: 'same' };
     const first = assistant(1, 'm1', { output_tokens: 10 });
