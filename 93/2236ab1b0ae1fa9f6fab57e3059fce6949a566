@@ -1,0 +1,32 @@
+scripts/eval/model-swap/README.md
+  s_27b4262e97fd58::t_536ccc14abbeef 213-216,220-222
+scripts/eval/model-swap/eval.py
+  s_27b4262e97fd58::t_cf7a46da7f82fe 123,127,445-447,515-518,765-775,783,787-791,807-808,815-828,831-832,835-836,855,865,868,872-879,881,886-887
+  s_27b4262e97fd58::t_536ccc14abbeef 124,130-131,134,829-830,833-834,880,882-885
+  s_27b4262e97fd58::t_20c349cac28d7b 837-838,845-851,859,862
+  s_27b4262e97fd58::t_cd598c417dcd63 888-889
+scripts/eval/model-swap/exploration_grade.py
+  s_27b4262e97fd58::t_536ccc14abbeef 14-31,40,75-83,88,90
+scripts/eval/model-swap/research_trace.py
+  s_27b4262e97fd58::t_536ccc14abbeef 125-126
+  s_27b4262e97fd58::t_20c349cac28d7b 123-124,132
+scripts/eval/model-swap/tests/test_eval.py
+  s_27b4262e97fd58::t_408f611eb92147 649,652,697,735-817
+  s_27b4262e97fd58::t_d8992959739dbc 818
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "932236ab1b0ae1fa9f6fab57e3059fce6949a566",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
