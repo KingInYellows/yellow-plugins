@@ -1,0 +1,35 @@
+scripts/eval/frontmatter/test_smoke.py
+  s_27b4262e97fd58::t_a24a70204b056b 24,26,31,129-140,189-190,271-276,281-290
+  s_27b4262e97fd58::t_7e8bc7ebffa408 13,15-20
+  s_27b4262e97fd58::t_41c3036a69bbac 231,248,252
+  s_27b4262e97fd58::t_b4978d7a48966a 101-102,114-128
+  s_27b4262e97fd58::t_df753f076af77a 291-292
+scripts/eval/frontmatter/smoke.py
+  s_27b4262e97fd58::t_41c3036a69bbac 214,473,506-507,514
+  s_27b4262e97fd58::t_61f0a1104f3e45 27,82,221,257,280-289,313-317,353,361-363,449-454
+  s_27b4262e97fd58::t_7e8bc7ebffa408 19-26,28-30
+docs/research/agent-frontmatter-runtime.md
+  s_27b4262e97fd58::t_6af478cccc0357 119-123
+  s_27b4262e97fd58::t_3895faf9a00c66 12-13,30-31,107-108
+  s_27b4262e97fd58::t_f6139daa06b3e2 17-19,21-22,24-25,61-83,100-106
+scripts/eval/frontmatter/frontmatter_checks.py
+  s_27b4262e97fd58::t_61f0a1104f3e45 17-45
+  s_27b4262e97fd58::t_41c3036a69bbac 58-63,67,80,82-89,91,96-98,100-103,135,138-141,155-156
+  s_27b4262e97fd58::t_7e8bc7ebffa408 1-16,46-57,64-66,68-79,81,90,92-95,99,104-134,136-137,142-154,157-172
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "74a7e0b797d29cd4c8b2ed2af4d45a072892a35a",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
