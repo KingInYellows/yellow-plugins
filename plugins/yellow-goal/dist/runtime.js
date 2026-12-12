@@ -7,12 +7,15 @@ exports.requestValidate = requestValidate;
 exports.realRunConsumerDeadlineMs = realRunConsumerDeadlineMs;
 exports.runStub = runStub;
 exports.runReal = runReal;
+exports.runTargetBound = runTargetBound;
 const node_fs_1 = require("node:fs");
 const errors_js_1 = require("./errors.js");
 const pin_js_1 = require("./pin.js");
 const provider_process_js_1 = require("./provider-process.js");
 const provider_protocol_js_1 = require("./provider-protocol.js");
 const spawn_js_1 = require("./spawn.js");
+const target_manifest_js_1 = require("./target-manifest.js");
+const target_protocol_js_1 = require("./target-protocol.js");
 function firstJsonLine(text) {
     const lines = text
         .split(/\r?\n/)
@@ -548,10 +551,31 @@ function requireRealText(value, flag) {
     if (value.length === 0)
         runStubUsageError(`missing required flag ${flag}`);
 }
+function validateTargetInput(input) {
+    requireRealText(input.prompt, '--prompt');
+    if (!/^[a-f0-9]{40}$/.test(input.baseSha) ||
+        ![1, 2, 3].includes(input.maxAttempts)) {
+        runStubUsageError('expected --base-sha (40 lowercase hex) and --max-attempts (1..3)');
+    }
+    if (!input.allowedPaths.length || !input.requiredChecks.length) {
+        runStubUsageError('at least one --allowed-path and --required-check are required');
+    }
+    // parseArgs accepts --key=--flag. Never reinterpret a value as engine authority.
+    const { expectedManifestHash: _previewHash, ...engineInput } = input;
+    if (Object.values(engineInput).flat().some(isInvalidTargetArgument)) {
+        runStubUsageError('target-bound values must be nonempty and cannot begin with a hyphen');
+    }
+}
+function isInvalidTargetArgument(value) {
+    return typeof value === 'string' && (!value.trim() || value.startsWith('-'));
+}
 function validateRealInput(input) {
     requireRealText(input.request, '<request>');
     requireRealText(input.approvalPath, '--approval');
-    requireRealText(input.profile, '--profile');
+    if ('baseSha' in input)
+        validateTargetInput(input);
+    else
+        requireRealText(input.profile, '--profile');
     requireRealText(input.maxTurns, '--max-turns');
     requireRealText(input.perActionUsd, '--per-action-usd');
     requireRealText(input.totalUsd, '--total-usd');
@@ -568,23 +592,35 @@ function validateRealInput(input) {
         runStubUsageError('--auth-mode must be subscription or api-key');
     }
 }
+function targetFlags(input) {
+    const argv = [
+        '--target-bound',
+        '--base-sha',
+        input.baseSha,
+        '--prompt',
+        input.prompt,
+        '--max-attempts',
+        String(input.maxAttempts),
+    ];
+    for (const path of input.allowedPaths)
+        argv.push('--allowed-path', path);
+    for (const check of input.requiredChecks)
+        argv.push('--required-check', check);
+    for (const mount of input.roMounts)
+        argv.push('--ro-mount', mount);
+    return argv;
+}
 /** Flags shared by `run manifest` and the real run. Never `--yes`. */
 function realRunFlagArgv(input) {
-    const argv = [
-        '--profile',
-        input.profile,
-        '--max-turns',
-        input.maxTurns,
-        '--per-action-usd',
-        input.perActionUsd,
-        '--total-usd',
-        input.totalUsd,
-        '--auth-mode',
-        input.authMode,
-    ];
+    const argv = 'baseSha' in input ? targetFlags(input) : ['--profile', input.profile];
+    argv.push('--max-turns', input.maxTurns, '--per-action-usd', input.perActionUsd, '--total-usd', input.totalUsd, '--auth-mode', input.authMode);
     for (const tool of input.allowedTools)
         argv.push('--allowed-tool', tool);
     argv.push('--bundle-dir', input.bundleDir, '--spend-ledger', input.spendLedger);
+    return argv.concat(optionalRunFlags(input));
+}
+function optionalRunFlags(input) {
+    const argv = [];
     if (input.model !== undefined && input.model.length > 0) {
         argv.push('--model', input.model);
     }
@@ -607,7 +643,16 @@ function assertForwardingOnly(argv) {
         throw new errors_js_1.GoalEngineError('GOAL_INVALID_INPUT', 'real-run cannot pass --yes or mint an approval');
     }
 }
-async function runReal(deps, input) {
+function runReal(deps, input) {
+    return runApproved(deps, input, 'v2');
+}
+function runTargetBound(deps, input) {
+    return runApproved(deps, input, 'v3');
+}
+async function runApproved(deps, input, protocol) {
+    if ('baseSha' in input !== (protocol === 'v3')) {
+        runStubUsageError('manifest flags do not match the selected command');
+    }
     validateRealInput(input);
     const scratch = (0, provider_process_js_1.createOperationScratchDir)(deps.env);
     try {
@@ -673,7 +718,11 @@ async function runRealPhases(deps, input, scratchDir, lifecycle) {
         sourceEnv: deps.env,
         scratchDir,
         childEnvOverride: deps.childEnvOverride,
-        realRunAuthMode: input.authMode === 'api-key' ? 'api-key' : 'subscription',
+        realRunAuthMode: 'baseSha' in input && input.preview
+            ? undefined
+            : input.authMode === 'api-key'
+                ? 'api-key'
+                : 'subscription',
     });
     function runChild(argv, limits, onStdout) {
         assertForwardingOnly(argv);
@@ -699,7 +748,8 @@ async function runRealPhases(deps, input, scratchDir, lifecycle) {
     }
     const engineVersion = (0, provider_protocol_js_1.validateVersionProbe)((0, provider_protocol_js_1.parseSingleJsonObject)(versionResult.stdout, 'version probe', provider_protocol_js_1.CONSUMER_LIMITS.bootstrapMaxStdoutBytes), pin_js_1.PINNED_ENGINE_VERSION);
     checkNotCancelled();
-    const capabilitiesResult = await runChild(['capabilities', '--json', '--protocol', 'v2'], BOOTSTRAP_LIMITS);
+    const protocol = 'baseSha' in input ? 'v3' : 'v2';
+    const capabilitiesResult = await runChild(['capabilities', '--json', '--protocol', protocol], BOOTSTRAP_LIMITS);
     probeOutcome(capabilitiesResult, 'capabilities');
     if (capabilitiesResult.stdout.length === 0) {
         throw (0, provider_protocol_js_1.classifyPreflightFailure)({
@@ -709,7 +759,8 @@ async function runRealPhases(deps, input, scratchDir, lifecycle) {
             stderr: capabilitiesResult.stderr,
         });
     }
-    const capabilities = (0, provider_protocol_js_1.validateCapabilities)((0, provider_protocol_js_1.parseSingleJsonObject)(capabilitiesResult.stdout, 'capabilities probe', provider_protocol_js_1.CONSUMER_LIMITS.bootstrapMaxStdoutBytes), pin_js_1.PINNED_ENGINE_VERSION);
+    const discover = protocol === 'v3' ? provider_protocol_js_1.validateTargetCapabilities : provider_protocol_js_1.validateCapabilities;
+    const capabilities = discover((0, provider_protocol_js_1.parseSingleJsonObject)(capabilitiesResult.stdout, 'capabilities probe', provider_protocol_js_1.CONSUMER_LIMITS.bootstrapMaxStdoutBytes), pin_js_1.PINNED_ENGINE_VERSION);
     checkNotCancelled();
     const flags = realRunFlagArgv(input);
     const manifestArgv = [
@@ -735,7 +786,7 @@ async function runRealPhases(deps, input, scratchDir, lifecycle) {
     const runArgv = [
         'run',
         '--protocol',
-        'v2',
+        protocol,
         '--executor',
         'agx-claude-code',
         ...flags,
@@ -748,7 +799,22 @@ async function runRealPhases(deps, input, scratchDir, lifecycle) {
         maxRecordBytes: Math.min(provider_protocol_js_1.CONSUMER_LIMITS.maxEventBytes, capabilities.limits.maxEventBytes),
         maxTotalBytes: provider_protocol_js_1.CONSUMER_LIMITS.maxStdoutBytes,
     });
-    const validator = new provider_protocol_js_1.RealRunStreamValidator();
+    const validator = 'baseSha' in input
+        ? new target_protocol_js_1.TargetRunStreamValidator((0, target_manifest_js_1.validateTargetManifest)(manifest, input))
+        : new provider_protocol_js_1.RealRunStreamValidator();
+    if ('baseSha' in input && input.preview) {
+        return {
+            engineVersion,
+            protocolVersion: capabilities.protocolVersion,
+            manifest,
+            outcome: 'preview',
+            eventCount: 0,
+        };
+    }
+    if ('baseSha' in input &&
+        input.expectedManifestHash !== manifest['manifestHash']) {
+        throw new errors_js_1.GoalEngineError('GOAL_PROTOCOL_INVALID', 'missing or mismatched target-bound preview hash');
+    }
     const onStdout = (chunk) => {
         for (const record of framer.push(chunk))
             validator.accept(record);
@@ -783,6 +849,9 @@ async function runRealPhases(deps, input, scratchDir, lifecycle) {
         manifest,
     };
     if (framer.bytesConsumed === 0) {
+        // A partial first event is a broken stream, never a zero-event refusal.
+        if (protocol === 'v3')
+            framer.finish();
         if (runResult.exitCode === 1 &&
             (0, provider_protocol_js_1.isEngineStdoutTransportFailure)(runResult.stderr)) {
             throw new errors_js_1.GoalEngineError('GOAL_PROTOCOL_TRANSPORT', 'engine reported stdout transport failure before any event');
@@ -799,6 +868,12 @@ async function runRealPhases(deps, input, scratchDir, lifecycle) {
             throw new errors_js_1.GoalEngineError('GOAL_PROTOCOL_INVALID', `refusal requires exit 1, received ${String(runResult.exitCode)}`);
         }
         const refusal = (0, provider_protocol_js_1.validateRealRunRefusal)(runResult.stderr);
+        if (protocol === 'v3' &&
+            (['RUN_VERIFICATION_REJECTED', 'RUN_WORKER_FAILED'].includes(refusal.code) ||
+                (refusal.approvalId !== undefined &&
+                    !(0, target_protocol_js_1.validApprovalId)(refusal.approvalId)))) {
+            throw new errors_js_1.GoalEngineError('GOAL_PROTOCOL_INVALID', 'invalid target-bound refusal or missing event stream');
+        }
         return {
             ...base,
             outcome: 'refused',
@@ -852,7 +927,10 @@ async function runRealPhases(deps, input, scratchDir, lifecycle) {
         eventCount: snapshot.eventCount,
         runId: snapshot.runId,
         approvalId: snapshot.summary.approvalId,
-        ...(snapshot.spend !== undefined ? { spend: snapshot.spend } : {}),
+        ...('spends' in snapshot.summary ? snapshot.summary : {}),
+        ...('spend' in snapshot && snapshot.spend !== undefined
+            ? { spend: snapshot.spend }
+            : {}),
         ...(snapshot.summary.bundleDir !== undefined
             ? { bundleDir: snapshot.summary.bundleDir }
             : {}),

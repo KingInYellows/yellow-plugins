@@ -1180,8 +1180,8 @@ version, URL and SHA-256 are recorded in `plugins/yellow-goal/src/pin.ts`) as a
 child process and never imports it. Containment assumptions:
 
 - **Executable**: resolved once per operation from `PATH` (or the test-only
-  `GOAL_GEN_BIN` override); every operation first probes `version --json` and
-  `capabilities --json --protocol v2` and refuses an engine whose identity,
+  `GOAL_GEN_BIN` override). Runs probe `version --json` and the fixed protocol
+  (v2 for stub and scratch, v3 for target-bound) and refuse an engine whose identity,
   version or capabilities disagree with the pin. **The locally installed
   executable is a trusted boundary**: the operator installs the verified release
   asset and controls `PATH`; the runtime probes validate an already trusted
@@ -1198,6 +1198,12 @@ child process and never imports it. Containment assumptions:
   `run --protocol v2 --executor agx-claude-code` with the operator's approval
   path. It never passes `--yes`, never runs `run approve`, and never lets the
   caller choose `claude-code` or a protocol.
+  The user-only `/goal:run-target-bound` uses the same path and credential
+  rules with explicit v3 discovery. It previews the engine manifest, including
+  prompt and check text. Treat the output as untrusted data. A matching
+  operator approval permits bounded attempts against a detached base and
+  local creation of a verified candidate ref. Never infer publication from
+  partial output or treat verification as permission to merge or push.
 - **Environment**: a stub child receives only `PATH`, `LANG`/`LC_ALL` and a
   disposable `HOME`/`TMPDIR`/`XDG_*` under a per-operation scratch directory
   that is removed afterwards. Ambient credentials and `NODE_OPTIONS` are never
@@ -1210,10 +1216,10 @@ child process and never imports it. Containment assumptions:
 - **Bounds**: stdout/stderr are byte-bounded before buffering, the JSON Lines
   stream is validated incrementally, one absolute deadline and AbortSignal span
   all phases, cancellation is SIGTERM then SIGKILL after 5 s, and results carry
-  only the validated terminal summary plus bounded scalar diagnostics — never
-  raw engine output, request contents or environment.
+  the validated result and bounded diagnostics. Approved operations also
+  return the engine manifest, which may include sensitive prompt text.
 - **Request path**: `/goal:run-stub` validates the request path, and
-  `/goal:run-real` validates the request path, the approval path, and the
+  both user-only commands validate the request path, the approval path, and the
   `--bundle-dir` / `--spend-ledger` write destinations, with yellow-core's
   `validate_file_path` (relative, inside the working directory, no symlink
   escape; output paths may omit a nonexistent final component) before invoking

@@ -1,5 +1,5 @@
 // Explicit released-artifact Provider Protocol v2 smoke through the consumer
-// CLI. Not discovered by the fake-only unit suite. Drives only the fixed
+// CLI. Not discovered by the fake-only unit suite. Exercises offline v3 manifest rendering and the fixed
 // `run-stub` operation against the installed public engine: every scenario,
 // the noninteractive DoD gate, the engine timeout and a consumer-forwarded
 // SIGTERM. A failing `claude`/`codex` trap sits first on PATH and the scratch
@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  existsSync,
   mkdtempSync,
   mkdirSync,
   readFileSync,
@@ -19,6 +20,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { PINNED_ENGINE_VERSION } from '../dist/pin.js';
+import { validateTargetManifest } from '../dist/target-manifest.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cli = path.join(root, 'dist', 'cli.js');
@@ -152,6 +154,44 @@ try {
   ]);
   assert.equal(validated.status, 0, validated.stderr);
 
+  // Offline rendering has no approval path or executor. Never start a v3 worker.
+  const expected = {
+    baseSha: before.head, prompt: 'Check the fixture', maxAttempts: 2, maxTurns: '3',
+    allowedPaths: ['src/**'], roMounts: [],
+    requiredChecks: [JSON.stringify({ id: 'fixture', command: 'true', cwd: '.' })],
+    bundleDir: path.join(scratch, 'bundle'), spendLedger: path.join(scratch, 'ledger'),
+    perActionUsd: '0.5', totalUsd: '1', authMode: 'subscription',
+  };
+  const flags = [
+    '--base-sha', expected.baseSha,
+    '--prompt', expected.prompt, '--allowed-path', expected.allowedPaths[0],
+    '--required-check', expected.requiredChecks[0],
+    '--max-attempts', String(expected.maxAttempts), '--max-turns', expected.maxTurns,
+    '--per-action-usd', expected.perActionUsd, '--total-usd', expected.totalUsd,
+    '--auth-mode', expected.authMode, '--allowed-tool', 'Read(./**)',
+    '--bundle-dir', expected.bundleDir,
+    '--spend-ledger', expected.spendLedger,
+  ];
+  const rendered = invoke(bin, [
+    'run', 'manifest', '--target-bound', ...flags, '--json', '--', request,
+  ]);
+  assert.equal(rendered.status, 0, rendered.stderr);
+  assert.equal(rendered.stderr, '');
+  validateTargetManifest(json(rendered.stdout), expected);
+  // Exercise the actual bridge without creating an approval or a worker.
+  const missing = path.join(scratch, 'no-approval');
+  const preview = invoke(process.execPath, [
+    cli, 'run-target-bound', '--preview', '--approval', missing, ...flags, '--', request,
+  ]);
+  assert.equal(preview.status, 0, preview.stderr || preview.stdout);
+  const result = json(preview.stdout);
+  assert.equal(result.outcome, 'preview');
+  assert.equal(result.eventCount, 0);
+  assert.deepEqual(result.manifest, json(rendered.stdout));
+  assert.equal(existsSync(missing), false);
+  assert.equal(existsSync(expected.bundleDir), false);
+  assert.equal(existsSync(expected.spendLedger), false);
+
   // success
   {
     const { result, body } = runStub([
@@ -228,7 +268,9 @@ try {
     child.stderr.on('data', (chunk) => {
       stderr += chunk;
     });
-    setTimeout(() => child.kill('SIGTERM'), 3000);
+    // Allow all three cold engine starts on loaded runners. A signal during
+    // discovery exercises no forwarding and produces no runId.
+    const cancel = setTimeout(() => child.kill('SIGTERM'), 10_000);
     const exit = await new Promise((resolve, reject) => {
       // Bounded like every invoke(): a stalled consumer or engine must fail
       // the gate, never hang it.
@@ -237,6 +279,7 @@ try {
         reject(new Error('forwarded-SIGTERM smoke did not close within 60s'));
       }, 60_000);
       child.once('close', (code, signal) => {
+        clearTimeout(cancel);
         clearTimeout(watchdog);
         resolve({ code, signal });
       });

@@ -404,7 +404,10 @@ describe('run-real against the portable fake provider engine', () => {
     'fake-provider-engine.mjs'
   );
 
-  function realArgs(name: string, approval: string): {
+  function realArgs(
+    name: string,
+    approval: string
+  ): {
     args: string[];
     bundle: string;
   } {
@@ -464,7 +467,9 @@ describe('run-real against the portable fake provider engine', () => {
     expect(body.operation).toBe('run-real');
     expect(body.outcome).toBe('verified');
     expect(body.manifest).toEqual(recordedManifest['body']);
-    const spend = recordedRun.events.find((event) => event.type === 'run.spend');
+    const spend = recordedRun.events.find(
+      (event) => event.type === 'run.spend'
+    );
     const summary = recordedRun.events.find(
       (event) => event.type === 'run.summary'
     );
@@ -507,7 +512,9 @@ describe('run-real against the portable fake provider engine', () => {
     const recordedRun = readJson(path.join(bundle, 'fake-run.json')) as {
       events: { type: string; payload: { costUsd?: number } }[];
     };
-    const spend = recordedRun.events.find((event) => event.type === 'run.spend');
+    const spend = recordedRun.events.find(
+      (event) => event.type === 'run.spend'
+    );
     expect(body.ok).toBe(false);
     expect(body.outcome).toBe('worker-failed');
     expect(body.spend?.costUsd).toBe(spend?.payload.costUsd);
@@ -557,10 +564,8 @@ describe('run-real against the portable fake provider engine', () => {
     expect(unreadBody.refusalCode).toBe('APPROVAL_MISSING');
 
     const known = await runCli(
-      realArgs(
-        'refusal-known',
-        path.join(scratch, 'mode-refusal-known.json')
-      ).args,
+      realArgs('refusal-known', path.join(scratch, 'mode-refusal-known.json'))
+        .args,
       { GOAL_GEN_BIN: providerFixturePath }
     );
     expect(known.exitCode).toBe(1);
@@ -582,10 +587,7 @@ describe('run-real against the portable fake provider engine', () => {
   it.each(['simulation-true', 'missing-approval', 'target-honored'])(
     'rejects a real-run stream with %s',
     async (mode) => {
-      const { args } = realArgs(
-        mode,
-        path.join(scratch, `mode-${mode}.json`)
-      );
+      const { args } = realArgs(mode, path.join(scratch, `mode-${mode}.json`));
       const result = await runCli(args, { GOAL_GEN_BIN: providerFixturePath });
       expect(result.exitCode).toBe(1);
       expect(parseSingleJsonLine(result.stdout)).toMatchObject({
@@ -601,7 +603,10 @@ describe('run-real against the portable fake provider engine', () => {
     ['--protocol', 'v1'],
     ['approve'],
   ])('refuses %j before spawning the engine', async (...extra) => {
-    const { args, bundle } = realArgs('refused-flag', path.join(scratch, 'a.json'));
+    const { args, bundle } = realArgs(
+      'refused-flag',
+      path.join(scratch, 'a.json')
+    );
     const result = await runCli([...args, ...extra], {
       GOAL_GEN_BIN: providerFixturePath,
     });
@@ -613,4 +618,376 @@ describe('run-real against the portable fake provider engine', () => {
     expect(fs.existsSync(path.join(bundle, 'fake-run.json'))).toBe(false);
     expect(fs.existsSync(path.join(bundle, 'fake-manifest.json'))).toBe(false);
   });
+});
+
+const invalidTargetModes = [
+  'exhausted',
+  'relative-target',
+  'relative-ledger',
+  'wrong-turns',
+  'simulation',
+  'wrong-target',
+  'missing-approval',
+  'wrong-hash',
+  'wrong-base',
+  'wrong-limit',
+  'wrong-approval',
+  'bad-sequence',
+  'duplicate-attempt',
+  'wrong-total',
+  'false-verdict',
+  'base-as-candidate',
+  'invalid-approval',
+  'missing-commit',
+  'missing-branch',
+  'missing-bundle',
+  'missing-summary',
+  'malformed',
+];
+
+function expectTargetAuthority(
+  manifestArgs: string[],
+  runArgs: string[],
+  approval: string
+): void {
+  expect(manifestArgs.slice(0, 2)).toEqual(['run', 'manifest']);
+  expect(manifestArgs).toContain('--target-bound');
+  expect(manifestArgs).not.toContain('--approval');
+  expect(runArgs[runArgs.indexOf('--protocol') + 1]).toBe('v3');
+  expect(runArgs[runArgs.indexOf('--executor') + 1]).toBe('agx-claude-code');
+  expect(runArgs[runArgs.indexOf('--approval') + 1]).toBe(approval);
+  expect(fs.readFileSync(approval, 'utf8')).toBe('operator fixture');
+  for (const argv of [manifestArgs, runArgs]) {
+    expect(argv).not.toContain('approve');
+    expect(argv).not.toContain('--yes');
+    expect(argv).not.toContain('--profile');
+    expect(argv).not.toContain('--expected-manifest-hash');
+    expect(argv.slice(-2)).toEqual(['--', 'req.json']);
+  }
+}
+
+const targetEnv = {
+  GOAL_GEN_BIN: path.join(
+    packageRoot,
+    'tests/fixtures/fake-provider-engine.mjs'
+  ),
+};
+const baseSha = 'a'.repeat(40);
+const check = { id: 'unit', command: 'pnpm test:unit', cwd: '.' };
+const prompt = 'Repair the parser and its tests';
+
+const targetHash = 'cd'.repeat(32);
+
+function targetArgs(mode: string, includeHash = true) {
+  const bundle = path.join(scratch, `target-bundle-${mode}`);
+  const approval = path.join(scratch, `mode-${mode}.json`);
+  const args = [
+    'run-target-bound',
+    'req.json',
+    '--approval',
+    approval,
+    ...(includeHash ? ['--expected-manifest-hash', targetHash] : []),
+    '--base-sha',
+    baseSha,
+    '--prompt',
+    prompt,
+    '--allowed-path',
+    'src/parser.ts',
+    '--allowed-path',
+    'tests/parser.test.ts',
+    '--required-check',
+    JSON.stringify(check),
+    '--ro-mount',
+    'node_modules',
+    '--max-attempts',
+    '2',
+    '--max-turns',
+    '4',
+    '--per-action-usd',
+    '1',
+    '--total-usd',
+    '5',
+    '--auth-mode',
+    'subscription',
+    '--allowed-tool',
+    'Edit',
+    '--bundle-dir',
+    bundle,
+    '--spend-ledger',
+    path.join(scratch, `ledger-${mode}.jsonl`),
+  ];
+  return { args, bundle, approval };
+}
+
+describe('run-target-bound preview and execution consent', () => {
+  it('can display the manifest without starting a run', async () => {
+    const { args, bundle } = targetArgs('preview', false);
+    const result = await runCli([...args, '--preview'], targetEnv);
+    expect(result.exitCode).toBe(0);
+    expect(parseSingleJsonLine(result.stdout)).toMatchObject({
+      outcome: 'preview',
+      eventCount: 0,
+      manifest: { manifest: { baseSha } },
+    });
+    expect(fs.existsSync(path.join(bundle, 'fake-run.json'))).toBe(false);
+  });
+
+  it('refuses a changed engine rendering before starting the worker', async () => {
+    const { args, bundle } = targetArgs('changed-render', false);
+    const preview = await runCli([...args, '--preview'], targetEnv);
+    expect(preview.exitCode).toBe(0);
+    expect(parseSingleJsonLine(preview.stdout)).toMatchObject({
+      manifest: { manifestHash: targetHash },
+    });
+    const result = await runCli(
+      [...args, '--expected-manifest-hash', targetHash],
+      targetEnv
+    );
+    expect(result.exitCode).toBe(1);
+    expect(parseSingleJsonLine(result.stdout)).toMatchObject({
+      ok: false,
+      error: { code: 'GOAL_PROTOCOL_INVALID' },
+    });
+    const rendered = JSON.parse(
+      fs.readFileSync(path.join(bundle, 'fake-manifest.json'), 'utf8')
+    );
+    expect(rendered.body.manifestHash).not.toBe(targetHash);
+    expect(fs.existsSync(path.join(bundle, 'fake-run.json'))).toBe(false);
+  });
+
+  it('requires an expected manifest hash before execution', async () => {
+    const { args, bundle } = targetArgs('missing-hash', false);
+    const result = await runCli(args, targetEnv);
+    expect(result.exitCode).toBe(2);
+    expect(parseSingleJsonLine(result.stdout)).toMatchObject({
+      ok: false,
+      error: { code: 'GOAL_INVALID_INPUT' },
+    });
+    expect(fs.existsSync(path.join(bundle, 'fake-run.json'))).toBe(false);
+  });
+});
+
+describe('run-target-bound against the portable fake provider engine', () => {
+  it('reports the rendered manifest, both attempts, total and verified candidate', async () => {
+    const { args, bundle, approval } = targetArgs('verified');
+    fs.writeFileSync(approval, 'operator fixture');
+    const result = await runCli(args, targetEnv);
+    expect(result.exitCode).toBe(0);
+    const rendered = JSON.parse(
+      fs.readFileSync(path.join(bundle, 'fake-manifest.json'), 'utf8')
+    );
+    const run = JSON.parse(
+      fs.readFileSync(path.join(bundle, 'fake-run.json'), 'utf8')
+    );
+    expectTargetAuthority(rendered.argv, run.argv, approval);
+    const body = parseSingleJsonLine(result.stdout);
+    expect(body).toMatchObject({
+      ok: true,
+      operation: 'run-target-bound',
+      outcome: 'verified',
+      protocolVersion: 'yellow-goal/provider-protocol/v3',
+      engineVersion: PINNED_ENGINE_VERSION,
+      manifest: {
+        manifest: {
+          baseSha,
+          milestonePrompt: prompt,
+          maxAttempts: 2,
+          allowedPaths: ['src/parser.ts', 'tests/parser.test.ts'],
+          requiredChecks: [check],
+          roMounts: ['node_modules'],
+          caps: { perActionUsd: 1, totalUsd: 5 },
+        },
+        manifestHash: rendered.body.manifestHash,
+      },
+      spends: [
+        { attemptIndex: 1, costUsd: 0.25 },
+        { attemptIndex: 2, costUsd: 0.5 },
+      ],
+      totalCostUsd: 0.75,
+      bundleDir: bundle,
+      candidateCommit: 'e'.repeat(40),
+      candidateBranch: `refs/heads/goal-gen/candidate/${run.events[0].payload.approvalId}`,
+      outOfScopeChanges: [],
+    });
+    expect(body).toHaveProperty('manifest', rendered.body);
+  });
+
+  it.each(['refusal', 'refusal-known'])(
+    'reports %s without inventing a run or candidate',
+    async (mode) => {
+      const result = await runCli(targetArgs(mode).args, targetEnv);
+      expect(result.exitCode).toBe(1);
+      const body = parseSingleJsonLine(result.stdout);
+      expect(body).toMatchObject({
+        ok: false,
+        outcome: 'refused',
+        eventCount: 0,
+        refusalCode:
+          mode === 'refusal' ? 'APPROVAL_MISSING' : 'APPROVAL_CONSUMED',
+      });
+      expect(body).not.toHaveProperty('runId');
+      expect(body).not.toHaveProperty('bundleDir');
+      expect(body).not.toHaveProperty('candidateCommit');
+      if (mode === 'refusal') expect(body).not.toHaveProperty('approvalId');
+      else
+        expect(body).toHaveProperty(
+          'approvalId',
+          '11111111-1111-4111-8111-111111111111'
+        );
+    }
+  );
+
+  it('keeps unmetered worker spend unknown even after a metered attempt', async () => {
+    const result = await runCli(targetArgs('worker-failed').args, targetEnv);
+    expect(result.exitCode).toBe(1);
+    const body = parseSingleJsonLine(result.stdout);
+    expect(body).toMatchObject({
+      ok: false,
+      outcome: 'worker-failed',
+      totalCostUsd: null,
+      spends: [{ costUsd: 0.25 }, { costUsd: null }],
+    });
+    expect(body).not.toHaveProperty('bundleDir');
+    expect(body).not.toHaveProperty('candidateBranch');
+  });
+
+  it('reports rejection with the evidence bundle and scope changes only', async () => {
+    const { args, bundle } = targetArgs('verification-rejected');
+    const result = await runCli(args, targetEnv);
+    expect(result.exitCode).toBe(1);
+    const body = parseSingleJsonLine(result.stdout);
+    expect(body).toMatchObject({
+      ok: false,
+      outcome: 'verification-rejected',
+      totalCostUsd: 0.75,
+      bundleDir: bundle,
+      outOfScopeChanges: ['other.txt'],
+    });
+    expect(body).not.toHaveProperty('candidateBranch');
+    expect(body).not.toHaveProperty('candidateCommit');
+  });
+
+  it('retains the observed spend but leaves the total unknown on engine error', async () => {
+    const result = await runCli(targetArgs('engine-error').args, targetEnv);
+    expect(result.exitCode).toBe(1);
+    const body = parseSingleJsonLine(result.stdout);
+    expect(body).toMatchObject({
+      ok: false,
+      outcome: 'worker-failed',
+      reason: 'engine-error',
+      eventCount: 3,
+      spends: [{ attemptIndex: 1, costUsd: 0.25 }],
+      totalCostUsd: null,
+    });
+    expect(body).not.toHaveProperty('bundleDir');
+    expect(body).not.toHaveProperty('candidateBranch');
+  });
+
+  it('reports stripped paths alongside a verified candidate', async () => {
+    const { args, bundle } = targetArgs('verified-stripped');
+    const result = await runCli(args, targetEnv);
+    expect(result.exitCode).toBe(0);
+    expect(parseSingleJsonLine(result.stdout)).toMatchObject({
+      ok: true,
+      outcome: 'verified',
+      bundleDir: bundle,
+      candidateCommit: 'e'.repeat(40),
+      outOfScopeChanges: ['other.txt'],
+      outOfScopeChangesCount: 1,
+    });
+  });
+});
+
+describe('run-target-bound validation boundaries', () => {
+  it.each(invalidTargetModes)(
+    'rejects invalid v3 output (%s)',
+    async (mode) => {
+      const result = await runCli(targetArgs(mode).args, targetEnv);
+      expect(result.exitCode).toBe(1);
+      expect(parseSingleJsonLine(result.stdout)).toMatchObject({
+        ok: false,
+        error: { code: 'GOAL_PROTOCOL_INVALID' },
+      });
+    }
+  );
+
+  it.each([
+    ['0.49999999', 0],
+    ['0.4999994', 1],
+  ] as const)(
+    'uses six-decimal attempt budgets for cap %s',
+    async (cap, exitCode) => {
+      const { args } = targetArgs('round-' + cap);
+      args[args.indexOf('--per-action-usd') + 1] = cap;
+      const result = await runCli(args, targetEnv);
+      expect(result.exitCode).toBe(exitCode);
+      expect(parseSingleJsonLine(result.stdout)).toMatchObject(
+        exitCode === 0
+          ? { ok: true, outcome: 'verified' }
+          : { ok: false, error: { code: 'GOAL_PROTOCOL_INVALID' } }
+      );
+    }
+  );
+
+  it('accepts a budget stop only before a remaining attempt', async () => {
+    const { args } = targetArgs('exhausted');
+    args[args.indexOf('--max-attempts') + 1] = '3';
+    args[args.indexOf('--per-action-usd') + 1] = '0.5';
+    args[args.indexOf('--total-usd') + 1] = '0.75';
+    const result = await runCli(args, targetEnv);
+    expect(parseSingleJsonLine(result.stdout)).toMatchObject({
+      outcome: 'verification-rejected',
+      reason: 'budget-exhausted',
+      totalCostUsd: 0.75,
+    });
+  });
+
+  it('distinguishes incomplete evidence from a completed bundle', async () => {
+    const { args, bundle } = targetArgs('incomplete-bundle');
+    const result = await runCli(args, targetEnv);
+    const body = parseSingleJsonLine(result.stdout);
+    expect(body).toMatchObject({
+      ok: false,
+      outcome: 'worker-failed',
+      totalCostUsd: 0.75,
+      incompleteBundle: { bundleDir: bundle, bundleComplete: false },
+    });
+    expect(body).not.toHaveProperty('bundleDir');
+    expect(body).not.toHaveProperty('candidateCommit');
+    expect(body).not.toHaveProperty('candidateBranch');
+  });
+
+  it.each(['truncated', 'refusal-fragment'])(
+    'reports a partial record as a transport failure (%s)',
+    async (mode) => {
+      const result = await runCli(targetArgs(mode).args, targetEnv);
+      expect(result.exitCode).toBe(1);
+      expect(parseSingleJsonLine(result.stdout)).toMatchObject({
+        ok: false,
+        error: { code: 'GOAL_PROTOCOL_TRANSPORT' },
+      });
+    }
+  );
+
+  it.each([
+    [],
+    ['--yes'],
+    ['--executor', 'claude-code'],
+    ['--protocol=v2'],
+    ['--profile', 'config-repair'],
+    ['approve'],
+  ])(
+    'requires operator approval and denies overrides (%j)',
+    async (...extra) => {
+      const { args, bundle } = targetArgs('denied');
+      if (extra.length === 0) args.splice(args.indexOf('--approval'), 2);
+      const result = await runCli([...args, ...extra], targetEnv);
+      expect(result.exitCode).toBe(2);
+      expect(parseSingleJsonLine(result.stdout)).toMatchObject({
+        ok: false,
+        error: { code: 'GOAL_INVALID_INPUT' },
+      });
+      expect(fs.existsSync(bundle)).toBe(false);
+    }
+  );
 });
