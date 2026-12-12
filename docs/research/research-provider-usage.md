@@ -45,12 +45,26 @@ polling, retries, copied turns, missing traces, and unrelated conductors.
 ## Opt-in request allowance
 
 The plugin's `scripts/research-budget.py` runs the existing workflow in a
-dedicated Claude Code session with a shared request allowance. On December 6,
-2026, the launcher opened Claude Code 2.1.335 in a terminal. Each command loaded
-and dispatched its research-conductor definition using a local model fixture and
-a local Exa MCP server. With a limit of two, the conductor issued four
-concurrent tool requests in each run. The launcher printed the totals on exit
-and offered the terminal user an extension.
+dedicated Claude Code session with a shared request allowance. Its report shows
+the cumulative totals each time Claude exits, including after extensions.
+
+| Field                   | Meaning                                                                                                                   |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `reserved`, `providers` | Total slots consumed and reservations by provider.                                                                        |
+| `observed`, `completed` | Total results and results by provider, including errors. The host must report a matching tool-use ID and provider.        |
+| `failed`                | Errors among the completed requests by provider.                                                                          |
+| `pending`               | Reservations without a confirmed result by provider. Interrupted requests or missing IDs can leave a reservation pending. |
+| `denied`, `denials`     | Total requests refused by the budget and refusals by provider.                                                            |
+
+The allowance covers every matching request in the dedicated session. The
+transcript collector above attributes requests to a particular workflow. Neither
+source measures the number of jobs a provider runs internally.
+
+On December 6, 2026, the launcher opened Claude Code 2.1.335 in a terminal. Each
+command dispatched its research conductor using a local model fixture and a
+local Exa MCP server. With a limit of two, the conductor issued four concurrent
+tool requests in each run. The launcher printed the totals on exit and offered
+the terminal user an extension.
 
 | Workflow           | Attempted | Reached the MCP server | Denied | Exa reservations |
 | ------------------ | --------: | ---------------------: | -----: | ---------------: |
@@ -60,10 +74,16 @@ and offered the terminal user an extension.
 On December 12, a loopback-only replay on Claude Code 2.1.335 loaded the two
 command definitions and their actual conductor with a scripted local model and
 Exa fixture. In each case the preflight finished with a matching host denial and
-no dispatched canary. The table above held for both routes. The collector
-matched four attempts, two host denials and two calls to the receiving server's
-two requests. A separate injected MCP 403 returned an accepted permission
-decision and an error result.
+no dispatched canary. The table above held for both routes. The launcher and
+transcript collector each reported two completed calls and two denials. A second
+replay of each workflow injected an MCP 403. Both reports counted one failure
+among two completed calls with no pending reservations.
+
+Another isolated check issued one DeepWiki request from the lead and one request
+each to Ceramic, Exa, Parallel, Perplexity, Tavily and GitHub search from the
+conductor. In each workflow the receivers saw five calls with five slots and
+seven with seven slots. Per-provider counts in the launcher and the transcript
+report matched the receiving fixtures at both limits.
 
 This measures host enforcement and reporting on the fixture. Typical production
 request counts, provider billing, and live answer-quality comparisons remain

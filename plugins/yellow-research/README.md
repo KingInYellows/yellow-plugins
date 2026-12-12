@@ -112,10 +112,15 @@ Before opening a dedicated interactive session, the launcher checks that
 Claude reports a denial for the exact local test request at zero allowance
 and that the test server saw no dispatch. Each admitted MCP request uses one
 slot, including failures, retries and polls. Concurrent calls and replacement
-conductors share the allowance. When you exit Claude, the launcher prints the reserved
-and denied counts and reservations by provider. If a request was denied,
-you can enter an additional allowance in the terminal to resume that same
-session, or press Enter to finish.
+conductors share the allowance.
+
+When you exit Claude, the launcher reports total slots used (`reserved`),
+host results (`observed`) and budget refusals (`denied`). The per-provider
+counts show reservations (`providers`), completed requests (`completed`),
+errors among those completions (`failed`), reservations still missing a
+confirmed result (`pending`) and budget refusals (`denials`). Pending slots
+stay consumed. If the launcher denied a request, enter an additional allowance
+in the terminal to resume that session, or press Enter to finish.
 
 This opt-in path requires Linux with bubblewrap, Python 3.8+, Unix-domain
 sockets, and Claude Code 2.1.295 or later. The allowance covers Ceramic,

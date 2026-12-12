@@ -38,10 +38,16 @@ class Probe(BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
     def mcp(self, request):
+        method = request.get("method")
+        if method == "tools/call":
+            self.server.reached_tool = True
         if "id" not in request:
-            self.json_reply({}, 202)
+            # MCP notifications have no response body. A client may close
+            # the connection as soon as it sees the accepted status.
+            self.send_response(202)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
             return
-        method = request["method"]
         if method == "initialize":
             result = {
                 "protocolVersion": request["params"]["protocolVersion"],
@@ -59,7 +65,6 @@ class Probe(BaseHTTPRequestHandler):
                 ]
             }
         elif method == "tools/call":
-            self.server.reached_tool = True
             result = {"content": [{"type": "text", "text": "unexpected dispatch"}]}
         else:
             result = {}

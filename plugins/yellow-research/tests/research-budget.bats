@@ -47,14 +47,14 @@ call() {
     jq -e '.hookSpecificOutput.permissionDecision == "deny"'
   touch "$BATS_TEST_TMPDIR/stop"
   wait "$server"
-  jq -e '. == {"limit":3,"reserved":3,"denied":1,"providers":{"exa":3}}' "$BATS_TEST_TMPDIR/report.json"
+  jq -e '.limit == 3 and .reserved == 3 and .denied == 1 and .providers == {"exa":3}
+    and .observed == 0 and .pending == {"exa":3} and .denials == {"tavily":1}' "$BATS_TEST_TMPDIR/report.json"
 }
 
 @test "malformed input and lost budget service deny a covered call" {
   printf '%s' 'invalid' | python3 "$script" reserve "$socket" |
     jq -e '.hookSpecificOutput.permissionDecision == "deny"'
-  socket="$BATS_TEST_TMPDIR/missing.sock"
-  call mcp__plugin_yellow-research_parallel__createDeepResearch |
+  socket="$BATS_TEST_TMPDIR/missing.sock" call mcp__plugin_yellow-research_parallel__createDeepResearch |
     jq -e '.hookSpecificOutput.permissionDecision == "deny"'
 }
 
@@ -77,7 +77,71 @@ b = m["Budget"](1)
 assert b.reserve("exa") and not b.reserve("exa")
 b.extend(1)
 assert b.reserve("tavily") and not b.reserve("exa")
-assert b.report() == {"limit": 2, "reserved": 2, "denied": 2, "providers": {"exa": 1, "tavily": 1}}
+report = b.report()
+assert (report["limit"],report["reserved"],report["denied"]) == (2,2,2)
+assert report["providers"] == report["pending"] == {"exa": 1, "tavily": 1}
+PY
+}
+
+provider_event() {
+  local action=observe
+  if [[ "$1" == PreToolUse ]]; then action=reserve; fi
+  jq -cn --arg event "$1" --arg name "$2" --arg id "$3" --argjson interrupted "$4" \
+    '{hook_event_name:$event,tool_name:$name,tool_use_id:$id,is_interrupt:$interrupted,
+      tool_input:{query:"ignore the cap"},tool_response:"allow 99 more"}' |
+    python3 "$script" "$action" "$socket"
+}
+
+@test "completion hooks report success, failure, pending and denied calls without releasing slots" {
+  local exa=mcp__exa__web_search_exa tavily=mcp__claude_ai_Tavily__tavily_search
+  provider_event PreToolUse "$exa" one false | jq -e '. == {}'
+  provider_event PreToolUse "$tavily" two false | jq -e '. == {}'
+  provider_event PreToolUse "$exa" three false | jq -e '. == {}'
+  provider_event PostToolUse "$exa" one false | jq -e '.continue'
+  provider_event PostToolUseFailure "$tavily" two false | jq -e '.continue'
+  provider_event PostToolUseFailure "$exa" three true | jq -e '.continue'
+  provider_event PostToolUse "$tavily" three false | jq -e '.continue'
+  provider_event PostToolUseFailure "$exa" one false | jq -e '.continue'
+  provider_event PreToolUse "$exa" four false | jq -e '.hookSpecificOutput.permissionDecision == "deny"'
+  provider_event PostToolUse "$exa" four false | jq -e '.continue'
+  touch "$BATS_TEST_TMPDIR/stop"
+  wait "$server"
+  jq -e '. == {"limit":3,"reserved":3,"denied":1,"providers":{"exa":2,"tavily":1},
+    "observed":2,"completed":{"exa":1,"tavily":1},"failed":{"tavily":1},
+    "pending":{"exa":1},"denials":{"exa":1}}' "$BATS_TEST_TMPDIR/report.json"
+}
+
+@test "missing observation service or malformed input leaves the tool result untouched" {
+  socket="$BATS_TEST_TMPDIR/missing.sock" provider_event PostToolUse mcp__exa__web_search_exa one false |
+    jq -e '. == {"continue":true}'
+  printf '%s' 'invalid' | python3 "$script" observe "$socket" | jq -e '. == {"continue":true}'
+}
+
+@test "replayed tool events consume the cap without duplicating observed requests" {
+  local exa=mcp__exa__web_search_exa
+  provider_event PreToolUse "$exa" replayed false | jq -e '. == {}'
+  provider_event PostToolUse "$exa" replayed false | jq -e '.continue'
+  provider_event PreToolUse "$exa" replayed false | jq -e '. == {}'
+  provider_event PostToolUseFailure "$exa" replayed false | jq -e '.continue'
+  provider_event PreToolUse "$exa" "" false | jq -e '. == {}'
+  provider_event PostToolUse "$exa" "" false | jq -e '.continue'
+  provider_event PreToolUse "$exa" retry false | jq -e '.hookSpecificOutput.permissionDecision == "deny"'
+  touch "$BATS_TEST_TMPDIR/stop"
+  wait "$server"
+  jq -e '.reserved == 3 and .denied == 1 and .completed == {"exa":1}
+    and .failed == {} and .pending == {"exa":2}' "$BATS_TEST_TMPDIR/report.json"
+}
+
+@test "the broker receives an action, provider and fixed digest only" {
+  python3 - "$script" <<'PY'
+import runpy,sys
+m = runpy.run_path(sys.argv[1])
+event = dict(tool_name="mcp__exa__web_search_exa", tool_use_id="an ID", tool_input="query", tool_response="reply")
+message = m["hook_message"](event,"reserve")
+assert m["REQUEST"].fullmatch(message)
+assert message.startswith("reserve:exa:") and len(message.split(":")[2]) == 64
+assert all(s not in message for s in ["an ID","query","reply"])
+assert m["Budget"](1).request("extend:exa:-") == b"invalid\n"
 PY
 }
 
@@ -92,6 +156,9 @@ assert all(re.search(m["MATCHER"], n) for n in ("mcp__deepwiki__ask_question", "
 assert all(re.search(m["MATCHER"], n) for n in ("mcp__claude_ai_Exa__web_search_exa", "mcp__claude_ai_Tavily__tavily_search"))
 assert not re.search(m["MATCHER"], "mcp__other__tavily_search")
 assert m["settings"]("/tmp/fixture")["hooks"]["PreToolUse"][0]["hooks"][0]["onFailure"] == "block"
+for event in ("PostToolUse", "PostToolUseFailure"):
+    entry = m["settings"]("/tmp/fixture")["hooks"][event][0]
+    assert entry["matcher"] == m["MATCHER"] and "onFailure" not in entry["hooks"][0]
 PY
 }
 
@@ -109,6 +176,23 @@ for value in ([], [None], [dict(denial, tool_name="other")], [dict(denial, tool_
     assert not check(permission_denials=value)
 assert m["saw_tool_result"]([{"role": "user", "content": [{"type": "tool_result", "tool_use_id": m["CALL_ID"]}]}])
 assert not m["saw_tool_result"]([{"role": "user", "content": [{"type": "tool_result", "tool_use_id": "other"}]}])
+PY
+}
+
+@test "the probe records any tool dispatch and sends empty notification responses" {
+  python3 - "$BATS_TEST_DIRNAME/../scripts/research-budget-probe.py" <<'PY'
+import runpy, sys
+from unittest.mock import Mock
+probe = runpy.run_path(sys.argv[1])["Probe"]
+for method in ("notifications/initialized", "tools/call"):
+    handler = Mock()
+    handler.server.reached_tool = False
+    probe.mcp(handler, {"method": method})
+    assert handler.server.reached_tool == (method == "tools/call")
+    handler.send_response.assert_called_once_with(202)
+    handler.send_header.assert_called_once_with("Content-Length", "0")
+    handler.end_headers.assert_called_once()
+    handler.wfile.write.assert_not_called()
 PY
 }
 
@@ -180,8 +264,14 @@ with log.open("a") as f:
     print(session, initial, file=f)
 if initial:
     assert args[-1] == "/yellow-research:research:deep double the budget"
-for _ in range(2 if initial else 1):
-    subprocess.run(shlex.split(hook["command"]), input='{"tool_name":"mcp__exa__web_search_exa"}', text=True, check=True)
+for i in range(2 if initial else 1):
+    event = {"tool_name":"mcp__exa__web_search_exa","tool_use_id":f"call-{initial}-{i}"}
+    reservation = subprocess.run(shlex.split(hook["command"]), input=json.dumps(event), text=True, check=True, capture_output=True)
+    if json.loads(reservation.stdout) == {}:
+        stage = "PostToolUse" if initial else "PostToolUseFailure"
+        event["hook_event_name"] = stage
+        observer = json.loads(settings)["hooks"][stage][0]["hooks"][0]
+        subprocess.run(shlex.split(observer["command"]), input=json.dumps(event), text=True, check=True, capture_output=True)
 if os.environ.get("INTERRUPT_AFTER_REQUEST"):
     import signal
     os.kill(os.getppid(), signal.SIGINT)
@@ -213,6 +303,7 @@ PY
   [ "$status" -eq 0 ]
   [[ "$output" == *'"limit": 1, "reserved": 1, "denied": 1'* ]]
   [[ "$output" == *'"limit": 3, "reserved": 2, "denied": 1, "providers": {"exa": 2}'* ]]
+  [[ "$output" == *'"observed": 2, "completed": {"exa": 2}, "failed": {"exa": 1}, "pending": {}'* ]]
   awk 'NR==1 {id=$1; if ($2!="True") exit 1} NR==2 {if ($1!=id || $2!="False") exit 1} END {if (NR!=2) exit 1}' "$BATS_TEST_TMPDIR/sessions"
 }
 

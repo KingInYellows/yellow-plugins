@@ -99,9 +99,14 @@ loopback network. See
 [Claude Code hook failure behavior](https://code.claude.com/docs/en/hooks#block-the-action-when-a-hook-fails).
 
 The parent process holds counters in memory. Its Unix socket lives in a
-private temporary directory and can only reserve slots. The user can add
-slots through the terminal after the child exits. No query, response, tool
-arguments, token, or vendor credential enters the reservation service. Enforcement
+private temporary directory and accepts reservations and result observations.
+PostToolUse and PostToolUseFailure report only an outcome, provider name and
+SHA-256 digest of the tool-use ID. No query, response, tool arguments, token
+or vendor credential enters the reservation service. Missed observations
+leave the reservation pending. Only the terminal user can add slots after the
+child exits.
+
+The launcher supplies the hooks in process settings for this run. Enforcement
 assumes the local account and its hook configuration are trusted. The
 boundary covers matching host MCP requests in the launched session, including
 its subagents and native Exa and Tavily connectors. It excludes other OS

@@ -93,9 +93,11 @@ The optional `scripts/research-budget.py` launcher runs a single
 `research:deep` or `flow:deepen-plan` workflow with a provider request
 allowance, including the native Exa and Tavily connectors. A local probe
 must finish with a matching Claude denial and no MCP tool execution.
-The launcher reports reservations when the session exits. When a budgeted
-run exhausts its allowance, use the evidence already collected. Only the
-user can extend the allowance in the launcher's terminal.
+The launcher reports reservations, host results including failures, pending
+requests and budget refusals by provider on exit. Missing results stay pending
+and consume a slot. When a budgeted run exhausts its allowance, use the
+evidence already collected. Only the user can extend the allowance in the
+launcher's terminal.
 
 ## Conventions
 
