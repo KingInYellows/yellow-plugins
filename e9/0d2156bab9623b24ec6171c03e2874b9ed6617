@@ -1,0 +1,47 @@
+scripts/eval/review-intent/test_eval.py
+  s_a89e9cf039743b::t_4dd7c15eaedd8b 74-78
+  s_a89e9cf039743b::t_a35f440e742471 31-38,47-69,71-73,79-81,83-88,91-93,95-100,102-104,112-114,118-120
+  s_a89e9cf039743b::t_2a1b58157ff34f 13,27
+  s_a89e9cf039743b::t_e810078f0f7cf9 1-6,19-26,28-30,39-46,70,82,89-90,94,101,105-111,115-117,121-126
+  s_a89e9cf039743b::t_603d185585c98b 7,18,127-130,134-141
+  s_a89e9cf039743b::t_739bcd7ae09233 8-12,14-17,131-133
+scripts/eval/review-intent/gh
+  s_a89e9cf039743b::t_8a812f4d95064c 11-15
+  s_a89e9cf039743b::t_991fbe9c19eace 1-10,16-28
+.github/workflows/validate-schemas.yml
+  s_a89e9cf039743b::t_603d185585c98b 1902
+.changeset/claude-326-core-review-descriptions.md
+  s_a89e9cf039743b::t_8aae7eac753c9a 6-7
+  s_a89e9cf039743b::t_979408bf0cb941 8-9
+scripts/eval/review-intent/eval.py
+  s_a89e9cf039743b::t_e810078f0f7cf9 14,38-48,154-155,157,161,163,215
+  s_a89e9cf039743b::t_e6d48943f33e51 6,332-333
+  s_a89e9cf039743b::t_4dd7c15eaedd8b 8,219,225,309
+  s_a89e9cf039743b::t_2a1b58157ff34f 49-55,61,279
+  s_a89e9cf039743b::t_0774dc88917608 287
+  s_a89e9cf039743b::t_991fbe9c19eace 1-5,7,9-13,15-21,26-29,36-37,56-57,62-87,106-121,130-134,138-143,146-153,156,158-160,162,164-166,169-170,211-214,216-218,226-233,246,275-277,291,295-297,306-307,310,323-331,334-347
+  s_a89e9cf039743b::t_739bcd7ae09233 203-205
+  s_a89e9cf039743b::t_a35f440e742471 22-25,58-60,88-105,127-129,135-137,144-145,173-174,176-177,220-224,234-245,247-274,278,280-286,288-290,292-294,298-305,311-313,315-319,321-322
+  s_a89e9cf039743b::t_e41ceaed3e299f 30-35,167-168,171-172,175,178-202,206-210,308,314,320
+  s_a89e9cf039743b::t_31e43049fb9c1f 122-126
+scripts/eval/review-intent/README.md
+  s_a89e9cf039743b::t_0774dc88917608 16
+  s_a89e9cf039743b::t_e6d48943f33e51 1-7,14-15,17-42
+  s_a89e9cf039743b::t_6fd267f19591b7 8-13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e90d2156bab9623b24ec6171c03e2874b9ed6617",
+  "prompts": {},
+  "sessions": {
+    "s_a89e9cf039743b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d9e-00bc-7e72-825d-492cde417c4b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}

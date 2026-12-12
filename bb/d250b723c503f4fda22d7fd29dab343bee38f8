@@ -1,0 +1,49 @@
+scripts/eval/review-intent/eval.py
+  s_a89e9cf039743b::t_fa93e73c3f64a6 303
+  s_a89e9cf039743b::t_15a2ad708ea02c 47-48,165,222,302,304-314,326-331,356-357
+  s_a89e9cf039743b::t_95e3cb004e37cf 8,37,194-210,213-218,226-229,234,248,279-281,296-301,325,332-344,346,349
+  s_a89e9cf039743b::t_941c37a7b703c4 230
+  s_a89e9cf039743b::t_d84490004662d9 345
+tests/integration/trigger-eval.test.ts
+  s_a89e9cf039743b::t_4c485e84b16548 147-151,154,156-163,165-170,178-186
+scripts/eval/trigger/compare-debugging.js
+  s_a89e9cf039743b::t_963d2f0878e3e9 24-34,36-41,44
+  s_a89e9cf039743b::t_8417059ce2003b 14-23,42-43,45-48,50,60-61
+  s_a89e9cf039743b::t_ffa23e1c43827b 35
+scripts/eval/review-intent/test_eval.py
+  s_a89e9cf039743b::t_15a2ad708ea02c 6,18,114,143-159
+  s_a89e9cf039743b::t_4c485e84b16548 17,131-142
+  s_496e3759442d1a::t_180dd4a4b91f60 160
+evals/README.md
+  s_a89e9cf039743b::t_237125b9acbe12 49-52
+scripts/eval/review-intent/gh
+  s_a89e9cf039743b::t_963d2f0878e3e9 9-13,20,22,26,28,32
+  s_a89e9cf039743b::t_4c485e84b16548 18,27
+scripts/eval/review-intent/README.md
+  s_a89e9cf039743b::t_237125b9acbe12 10-11
+  s_a89e9cf039743b::t_4c485e84b16548 23-26,29-30,33-35,46-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bbd250b723c503f4fda22d7fd29dab343bee38f8",
+  "prompts": {},
+  "sessions": {
+    "s_496e3759442d1a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2326c-f04b-70b2-a0e7-a82089f70f38",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    },
+    "s_a89e9cf039743b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d9e-00bc-7e72-825d-492cde417c4b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}

@@ -1,0 +1,50 @@
+tests/integration/review-yield-rollup.test.ts
+  s_55c39dbe49cc0a::t_8064e571b2ffa8 1-56,64-85,89-97,102-104,108-110
+  s_55c39dbe49cc0a::t_22ea908b95130d 57-63,86-88,98-101,105-107
+plugins/yellow-review/commands/review/triage.md
+  s_55c39dbe49cc0a::t_533a8ca7259e19 50-55
+plugins/yellow-review/README.md
+  s_55c39dbe49cc0a::t_533a8ca7259e19 498-503
+scripts/review-yield-rollup.js
+  s_55c39dbe49cc0a::t_8064e571b2ffa8 8-9,63,75,134-139
+  s_55c39dbe49cc0a::t_22ea908b95130d 88-91,102-107
+  s_55c39dbe49cc0a::t_2c645230ffc5db 1-7,10-62,64-74,76-87,92-101,108-133,140-149
+plugins/yellow-review/tests/mocks/gh
+  s_55c39dbe49cc0a::t_2c645230ffc5db 890-892
+docs/security.md
+  s_55c39dbe49cc0a::t_533a8ca7259e19 523-527
+plugins/yellow-review/lib/review-ledger.sh
+  s_55c39dbe49cc0a::t_65f68c9c0e81a1 952-953,970,2196-2197,2200-2201,2203,2216-2218,2221
+  s_55c39dbe49cc0a::t_b723daffc6b3a1 227-228,231,233,235-239,937-941,950-951,963-964,969,971-983,993,1001,2193-2195,2198-2199,2202,2204-2215,2219-2220,2222-2236,2238-2248,2251-2252,2254-2255,2258-2260,2728,2733,2752
+  s_55c39dbe49cc0a::t_2c645230ffc5db 2237
+.changeset/review-ledger-yield-archive.md
+  s_55c39dbe49cc0a::t_533a8ca7259e19 1-6
+docs/research/quality-scorecard.md
+  s_55c39dbe49cc0a::t_096352f542fb08 8-24,28-29
+  s_55c39dbe49cc0a::t_df365a1a9edc2c 1-7,25-27,30-113
+plans/claude-code-quality-and-cost-roadmap.md
+  s_55c39dbe49cc0a::t_533a8ca7259e19 162,167-170
+plugins/yellow-review/tests/review-ledger.bats
+  s_55c39dbe49cc0a::t_a9c550729dbf6c 130,134-213
+  s_55c39dbe49cc0a::t_87b19a87269f33 214
+plugins/yellow-review/CLAUDE.md
+  s_55c39dbe49cc0a::t_533a8ca7259e19 277-281
+plans/haiku-5-5-model-routing-phase-1.md
+  s_55c39dbe49cc0a::t_533a8ca7259e19 849-852
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "87eb5693a02dbec9989818507151af01b7491f32",
+  "prompts": {},
+  "sessions": {
+    "s_55c39dbe49cc0a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23429-3f0b-77d1-907b-391b01a03202",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}

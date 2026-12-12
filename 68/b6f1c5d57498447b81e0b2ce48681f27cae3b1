@@ -1,0 +1,23 @@
+docs/architecture-overview.md
+  s_c41952ded56f1a::t_6976437e8f1161 161-163
+AGENTS.md
+  s_c41952ded56f1a::t_6976437e8f1161 224-226
+plugins/gt-workflow/CLAUDE.md
+  s_c41952ded56f1a::t_6976437e8f1161 392-393
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "68b6f1c5d57498447b81e0b2ce48681f27cae3b1",
+  "prompts": {},
+  "sessions": {
+    "s_c41952ded56f1a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24a4c-86ba-77d3-8c60-28514b0b9d96",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}

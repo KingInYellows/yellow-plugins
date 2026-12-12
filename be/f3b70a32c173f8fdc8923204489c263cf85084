@@ -1,0 +1,19 @@
+evals/README.md
+  s_a89e9cf039743b::t_adfaf7612ce0c7 86-89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bef3b70a32c173f8fdc8923204489c263cf85084",
+  "prompts": {},
+  "sessions": {
+    "s_a89e9cf039743b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d9e-00bc-7e72-825d-492cde417c4b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}

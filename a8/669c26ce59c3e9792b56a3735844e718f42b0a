@@ -1,0 +1,19 @@
+scripts/review-yield-rollup.js
+  s_55c39dbe49cc0a::t_5790dc3bba2946 28-49,56,92,100-105,107,110-111,113-121
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a8669c26ce59c3e9792b56a3735844e718f42b0a",
+  "prompts": {},
+  "sessions": {
+    "s_55c39dbe49cc0a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23429-3f0b-77d1-907b-391b01a03202",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
