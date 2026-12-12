@@ -47,7 +47,13 @@ plugin_list_json() {
 # An explicit session directory can have its own settings and install scope.
 # Without one, a Bash call's current subdirectory is not a session boundary.
 PROJECT=$(cd -P -- "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null && pwd -P) || exit 0
-REPO_ROOT=$(git -C "$PROJECT" rev-parse --show-toplevel 2>/dev/null) || REPO_ROOT="$PROJECT"
+# Only Git's explicit no-repository result permits a standalone session.
+# Other errors (including unsafe ownership) leave root settings unknown.
+if ! REPO_ROOT=$(LC_ALL=C git -C "$PROJECT" rev-parse --show-toplevel 2>&1); then
+  [ "$REPO_ROOT" = 'fatal: not a git repository (or any of the parent directories): .git' ] || exit 0
+  REPO_ROOT="$PROJECT"
+fi
+[ -n "$REPO_ROOT" ] && [ -d "$REPO_ROOT" ] || exit 0
 [ -n "${CLAUDE_PROJECT_DIR:-}" ] || PROJECT="$REPO_ROOT"
 
 _research_enabled_at() {
@@ -56,13 +62,13 @@ _research_enabled_at() {
   # Ignore other workspaces. Unknown scopes or ambiguous paths cannot
   # establish which install is active. Fall back only if installPath is absent.
   install=$(printf '%s' "$plugins" | jq -esr --arg id "yellow-research@$1" \
-    --arg root "$REPO_ROOT" --arg project "$PROJECT" '
+    --arg queried "$2" '
     select(length == 1) | .[0] | select(type == "array")
     | map(select(.id == $id))
     | select(all(.scope == "user" or .scope == "managed" or .scope == "session"
                  or .scope == "project" or .scope == "local"))
     | map(select((.scope != "project" and .scope != "local") or
-                 .projectPath == $root or .projectPath == $project))
+                 .projectPath == $queried))
     | select(length > 0 and all(.enabled == true))
     | map(select(has("installPath")) | .installPath) | unique
     | select(length <= 1 and all(type == "string" and startswith("/")

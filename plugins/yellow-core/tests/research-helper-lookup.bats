@@ -375,6 +375,45 @@ EOF2
   done
 }
 
+@test "a single scoped install cannot establish access in both queried directories" {
+  export EXPECT_ROOT="$TMP/project"
+  export SESSION_DIR="$EXPECT_ROOT/sub"
+  export CLAUDE_PROJECT_DIR="$SESSION_DIR"
+  export CLAUDE_PLUGIN_ROOT="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  local res="$TMP/cache/yellow-plugins/yellow-research/1.4.0" helper scope dir
+  git init -q "$EXPECT_ROOT"
+  mkdir -p "$SESSION_DIR" "$CLAUDE_PLUGIN_ROOT"
+  for helper in lc-cache-lookup lc-cache-write; do
+    make_stub_helper "$res" "$helper" unexpected
+    for scope in project local; do
+      for dir in "$SESSION_DIR" "$EXPECT_ROOT"; do
+        LIST_JSON=$(jq -n --arg dir "$dir" --arg scope "$scope" --arg res "$res" \
+          '[{id:"yellow-research@yellow-plugins",scope:$scope,projectPath:$dir,enabled:true,installPath:$res}]')
+        run bash "$RUNNER" "$helper" react
+        [ "$status" -eq 0 ]
+        [ -z "$output" ]
+      done
+    done
+  done
+}
+
+@test "a failed Git root lookup is a miss before any plugin or helper call" {
+  export CLAUDE_PROJECT_DIR="$TMP/project/sub"
+  export CLAUDE_PLUGIN_ROOT="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  local res="$TMP/cache/yellow-plugins/yellow-research/1.4.0" helper
+  git init -q "$TMP/project"
+  mkdir -p "$CLAUDE_PROJECT_DIR" "$CLAUDE_PLUGIN_ROOT"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "fatal: detected dubious ownership" >&2' 'exit 128' >"$TMP/bin/git"
+  chmod +x "$TMP/bin/git"
+  for helper in lc-cache-lookup lc-cache-write; do
+    make_stub_helper "$res" "$helper" unexpected
+    run bash "$RUNNER" "$helper" react
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+    [ ! -e "$LIST_LOG" ]
+  done
+}
+
 @test "uses the enabled nested session install over a different git-root version" {
   export EXPECT_ROOT="$TMP/project"
   export SESSION_DIR="$EXPECT_ROOT/sub"

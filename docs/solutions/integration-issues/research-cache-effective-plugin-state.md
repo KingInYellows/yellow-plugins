@@ -25,7 +25,10 @@ Use the generated `plugin_list_json` function from the session repository
 root first. On Claude Code 2.1.335 in WSL, running the query from a
 subdirectory could miss a root-level disable. The list can also include
 other projects. Match the exact plugin ID and exclude local or project rows
-outside the current root. Require a positive enabled state even on the
+outside the directory being queried. For an explicit nested session, check
+the root and the session separately. A single scoped row cannot enable both.
+Treat Git discovery errors as unknown unless Git explicitly reports no
+repository. Require a positive enabled state even on the
 version fallback path. An empty result preserves the caller's cache miss
 contract. The agent can still proceed to an external lookup.
 
