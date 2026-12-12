@@ -11,12 +11,14 @@ from http.client import HTTPConnection
 import yaml
 
 from smoke import (
+    ARGUMENT,
     CHILD,
     MAX_BODY,
     READ_MARKERS,
     RULE,
     LocalServer,
     _check_followup_model,
+    _verify_profile_turn,
     _write_command_variants,
     command_definition,
     init_isolated_repo,
@@ -49,6 +51,34 @@ class CommandDefinitionTest(unittest.TestCase):
         ]))
         with self.assertRaisesRegex(RuntimeError, "follow-up model"):
             _check_followup_model("ci:status", "direct", 1, "haiku", "same", turn)
+
+    def test_fork_cannot_replace_the_original_session_even_if_opus_resumes(self):
+        turn = mock.Mock(side_effect=[
+            ({"session_id": "parent"}, [{"model": "opus"}]),
+            ({"session_id": "replacement", "num_turns": 0},
+             [{"command": True, "argument": True, "model": "haiku"}]),
+            ({"session_id": "replacement"}, [{"followup": True, "child": False, "model": "opus"}]),
+        ])
+        with self.assertRaisesRegex(RuntimeError, "parent session"):
+            _verify_profile_turn("ci:status", "haiku", "forked", turn)
+        self.assertEqual(turn.call_count, 2)
+
+    def test_main_turn_count_and_model_match_each_profile(self):
+        for profile, count, model in (("direct", 1, "haiku"), ("forked", 0, "opus")):
+            for actual in (0, 1):
+                turn = mock.Mock(side_effect=[
+                    ({"session_id": "s"}, [{"model": "opus"}]),
+                    ({"session_id": "s", "num_turns": actual},
+                     [{"command": True, "argument": True, "model": "haiku"}]),
+                    ({"session_id": "s"}, [{"followup": True, "child": False, "model": model}]),
+                ])
+                with self.subTest(profile=profile, turns=actual):
+                    if actual == count:
+                        _verify_profile_turn("ci:status", "haiku", profile, turn)
+                        self.assertEqual(turn.call_count, 3)
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "wrong main turn count"):
+                            _verify_profile_turn("ci:status", "haiku", profile, turn)
 
     def test_all_six_installed_command_pairs_come_from_the_real_sources(self):
         expected = {
@@ -88,6 +118,19 @@ class CommandDefinitionTest(unittest.TestCase):
         meta, body = command_definition(prefix + close, "ci:status")
         self.assertEqual(meta["model"], "haiku")
         self.assertEqual(body, "# Status\n")
+        for source in (
+            prefix.replace("haiku", "opus") + close,
+            prefix.replace("ci:status", "ci:other") + close,
+            prefix.replace("[Read]", "Read") + close,
+            prefix.replace("[Read]", "[Read, 3]") + close,
+            prefix.replace("[Read]", "[Read, Bash(*)]") + close,
+            prefix + "description: [text]\n" + close,
+            prefix + "argument-hint: true\n" + close,
+            prefix + close + "!`echo example`",
+            prefix + close + "!\n```sh\necho example\n```",
+        ):
+            with self.subTest(source=source), self.assertRaises(RuntimeError):
+                command_definition(source, "ci:status")
         for forbidden in (
             '"hooks": {}',
             "hooks : {}",
@@ -112,14 +155,41 @@ class MessagesTest(unittest.TestCase):
         self.worker.join()
         self.server.server_close()
 
-    def post(self, request, **headers):
+    def post(self, request, path="/v1/messages", **headers):
         conn = HTTPConnection(*self.server.server_address, timeout=3)
         try:
-            conn.request("POST", "/v1/messages", json.dumps(request), headers)
+            body = request if isinstance(request, bytes) else json.dumps(request)
+            conn.request("POST", path, body, headers)
             response = conn.getresponse()
             return response.status, response.read()
         finally:
             conn.close()
+
+    def test_only_the_expanded_user_prompt_can_receive_the_argument(self):
+        heading = "# Recent CI Runs"
+        self.server.command = heading
+        for i, (label, payload, forwarded) in enumerate((
+            ("invocation only", f"{heading}\nMissing argument", False),
+            ("metadata only", f"{heading}\n<command-args>{ARGUMENT}</command-args>", False),
+            ("similar argument", f"{heading}\n`{ARGUMENT}_extra`", False),
+            ("in body", f"{heading}\nPass `{ARGUMENT}`", True),
+            ("appended", f"<!-- source -->\n{heading}\nARGUMENTS: {ARGUMENT}", True),
+        )):
+            with self.subTest(label=label):
+                messages = [
+                    {"role": "assistant", "content": f"{heading}\nPass `{ARGUMENT}`"},
+                    {"role": "user", "content": [
+                        {"type": "text", "text": f"/direct:ci:ci:status {ARGUMENT}"},
+                        {"type": "text", "text": payload},
+                        {"type": "text", "text": f"<command-args>{ARGUMENT}</command-args>"},
+                    ]},
+                ]
+                status, _ = self.post(
+                    {"model": "haiku", "messages": messages}, **{"x-api-key": self.server.key}
+                )
+                self.assertEqual(status, 200)
+                self.assertTrue(self.server.rows[i]["command"])
+                self.assertEqual(self.server.rows[i]["argument"], forwarded)
 
     def test_checks_auth_and_length_before_reading_body(self):
         self.assertEqual(self.post({})[0], 403)
@@ -130,6 +200,15 @@ class MessagesTest(unittest.TestCase):
             )[0],
             413,
         )
+        self.assertEqual(self.server.rows, [])
+
+    def test_invalid_request_does_not_advance_the_fixture(self):
+        headers = {"x-api-key": self.server.key}
+        self.assertEqual(self.post({}, path="/other", **headers)[0], 404)
+        self.assertEqual(self.post({}, **headers, **{"Content-Length": "abc"})[0], 413)
+        for body in (b"{", {"model": "haiku"}, {"messages": []}):
+            with self.subTest(body=body):
+                self.assertEqual(self.post(body, **headers)[0], 400)
         self.assertEqual(self.server.rows, [])
 
     def test_concurrent_retries_replay_one_turn(self):

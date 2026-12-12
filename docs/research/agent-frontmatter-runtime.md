@@ -11,7 +11,9 @@ November 7, 2026 (`c353b6b90`).
 
 Run `python3 -m unittest discover -s scripts/eval/frontmatter` for the offline
 tests with PyYAML. These tests generate all six direct and forked command pairs
-from the shipped files and need no Claude Code installation.
+from the shipped files and need no Claude Code installation. The smoke checks
+the argument inside the expanded user text block containing the command
+heading. The warm-up, command and follow-up must share one session ID.
 
 For the runtime check, run `python3 scripts/eval/frontmatter/smoke.py` from a
 trusted checkout on Linux or WSL with user namespaces, Bubblewrap, Git,

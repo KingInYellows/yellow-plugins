@@ -1899,11 +1899,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install PyYAML for frontmatter tests
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends python3-yaml
-
       - name: Grader unit tests and recorded-output replay
         run: |
           set -euo pipefail
@@ -1913,12 +1908,20 @@ jobs:
           python3 -m unittest discover -s scripts/eval/review-intent
           python3 -m unittest discover -s scripts/eval/model-swap/tests
           python3 -m unittest discover -s scripts/eval/mcp-footprint/tests
-          python3 -m unittest discover -s scripts/eval/frontmatter
 
       # Fetches each case's commit by id (a public repo needs no token): PR
       # heads that never reached the default branch are not in the clone.
       - name: Corpus self-check
         run: python3 scripts/eval/model-swap/eval.py check "$RUNNER_TEMP/eval-check" scripts/eval/corpus/*.json scripts/eval/model-swap/fixtures/2026-12-03-council-spine.json
+
+      - name: Frontmatter fixture tests
+        run: |
+          set -euo pipefail
+          if ! /usr/bin/python3 -c 'import yaml'; then
+            sudo apt-get -o Acquire::Retries=3 update -qq
+            sudo apt-get -o Acquire::Retries=3 install -y -qq --no-install-recommends python3-yaml
+          fi
+          /usr/bin/python3 -m unittest discover -s scripts/eval/frontmatter
 
   claude-plugin-validate:
     # Claude Code's own validator beside the in-repo ones (CLAUDE-323). It

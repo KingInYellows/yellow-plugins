@@ -202,6 +202,9 @@ class LocalServer(HTTPServer):
     # A single request handler serializes tool IDs and limits concurrent reads.
     def __init__(self):
         self.key = secrets.token_urlsafe(32)
+        self.agent = None
+        self.command = None
+        self.fixtures = []
         self.reset_turn()
         super().__init__(("127.0.0.1", 0), Messages)
 
@@ -246,6 +249,29 @@ def _read_succeeded(messages, number):
         and not matches[0].get("is_error")
         and READ_MARKERS[number - 1] in _flatten_tool_content(matches[0].get("content"))
     )
+
+
+def _command_evidence(messages, heading):
+    """Look for the argument in the expansion, not the slash invocation."""
+    if not heading:
+        return False, False
+    for msg in reversed(messages):
+        if msg.get("role") != "user":
+            continue
+        content = msg.get("content")
+        if isinstance(content, str):
+            content = [{"type": "text", "text": content}]
+        for part in content or []:
+            if part.get("type") != "text":
+                continue
+            lines = part.get("text", "").splitlines()
+            if heading not in lines:
+                continue
+            # The CLI substitutes $ARGUMENTS or appends an ARGUMENTS line.
+            body = "\n".join(lines[lines.index(heading) + 1:])
+            body = re.sub(r"<command-args>.*?</command-args>", "", body, flags=re.S)
+            return True, bool(re.search(rf"\b{re.escape(ARGUMENT)}\b", body))
+    return False, False
 
 
 class Messages(BaseHTTPRequestHandler):
@@ -363,12 +389,13 @@ class Messages(BaseHTTPRequestHandler):
             block = self._choose_reply_block(request, child_turn, messages)
         else:
             block = {"type": "text", "text": "fixture read failed"}
+        command, argument = _command_evidence(request["messages"], self.server.command)
         self.server.rows.append({
             "model": request["model"],
             "child": child,
             "read_ok": read_ok,
-            "command": bool(self.server.command and self.server.command in messages),
-            "argument": ARGUMENT in messages,
+            "command": command,
+            "argument": argument,
             "followup": "Continue the fixture." in messages,
             "rule": RULE in messages or RULE in system,
         })
@@ -514,12 +541,15 @@ def _run_agent_cases(server, turn):
 def _verify_profile_turn(command, model, kind, turn):
     opener, initial = turn("Warm up the fixture conversation.")
     check(any("opus" in r["model"] for r in initial), "Main model missing on warm-up")
-    result, rows = turn(f"/{kind}:{command} {ARGUMENT}", opener["session_id"])
+    session_id = opener.get("session_id")
+    check(session_id, "Missing parent session after warm-up")
+    result, rows = turn(f"/{kind}:{command} {ARGUMENT}", session_id)
+    check(result.get("session_id") == session_id, f"{command} {kind}: replaced parent session")
     calls = [r for r in rows if r["command"] and r["argument"]]
     check(len(calls) == 1 and model in calls[0]["model"], f"{command} {kind}: {rows}")
     expected = 1 if kind == "direct" else 0
     check(result.get("num_turns") == expected, f"{command} {kind}: wrong main turn count")
-    _check_followup_model(command, kind, expected, calls[0]["model"], result["session_id"], turn)
+    _check_followup_model(command, kind, expected, calls[0]["model"], session_id, turn)
 
 
 def _check_followup_model(command, kind, expected, cmd_model, session_id, turn):
