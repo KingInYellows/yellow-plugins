@@ -79,6 +79,35 @@ EOF
   [ "$output" = "v152:react" ]
 }
 
+@test "an enabled installPath selects the active cache version without a registry" {
+  export CLAUDE_PLUGIN_ROOT="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  local res="$TMP/cache/yellow-plugins/yellow-research"
+  mkdir -p "$CLAUDE_PLUGIN_ROOT"
+  make_stub_helper "$res/1.4.0" lc-cache-lookup active
+  make_stub_helper "$res/1.5.2" lc-cache-lookup stale
+  ln -s "$res/1.4.0" "$TMP/active"
+  LIST_JSON=$(jq -n --arg path "$TMP/active" \
+    '[{id:"yellow-research@yellow-plugins",scope:"managed",enabled:true,installPath:$path}]')
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ "$output" = "active:react" ]
+}
+
+@test "a missing, malformed or foreign enabled path cannot fall back to the cache" {
+  export CLAUDE_PLUGIN_ROOT="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  local res="$TMP/cache/yellow-plugins/yellow-research" path
+  mkdir -p "$CLAUDE_PLUGIN_ROOT" "$res/1.3.0"
+  make_stub_helper "$res/1.5.2" lc-cache-write stale
+  make_stub_helper "$TMP/foreign" lc-cache-write foreign
+  for path in "$res/gone" "$res/1.3.0" "$TMP/foreign" "" "relative" "$res/1.5.2"$'\n'; do
+    LIST_JSON=$(jq -n --arg path "$path" \
+      '[{id:"yellow-research@yellow-plugins",scope:"user",enabled:true,installPath:$path}]')
+    run bash "$RUNNER" lc-cache-write react
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+  done
+}
+
 @test "honors active install version in installed_plugins.json over newer cache dir" {
   command -v jq >/dev/null 2>&1 || skip "jq not installed"
   local core_root="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
@@ -248,8 +277,8 @@ EOF2
   export CLAUDE_PLUGIN_ROOT="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
   local res="$TMP/cache/yellow-plugins/yellow-research/1.4.0"
   local registry="$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json" helper pass
-  export LIST_JSON='[{"id":"yellow-research@yellow-plugins","enabled":false},
-                     {"id":"yellow-research@another","enabled":true}]'
+  export LIST_JSON='[{"id":"yellow-research@yellow-plugins","scope":"user","enabled":false},
+                     {"id":"yellow-research@another","scope":"user","enabled":true}]'
   mkdir -p "$CLAUDE_PLUGIN_ROOT" "$res/scripts"
   jq -n --arg dir "$res" '{plugins: {"yellow-research@yellow-plugins": [{scope:"user",installPath:$dir}]}}' >"$registry"
   export TOUCHED="$TMP/touched"
@@ -272,16 +301,20 @@ EOF2
   mkdir -p "$CLAUDE_PLUGIN_ROOT"
   make_stub_helper "$TMP/cache/yellow-plugins/yellow-research/1.4.0" lc-cache-lookup stale
   for LIST_JSON in '' 'invalid' '[]' '{"enabled":true}' \
-    '[{"id":"yellow-research@other","enabled":true}]' \
-    '[{"id":"yellow-research@yellow-plugins"}]' \
-    '[{"id":"yellow-research@yellow-plugins","enabled":"true"}]' \
-    '[{"id":"yellow-research@yellow-plugins","enabled":true},{"id":"yellow-research@yellow-plugins","enabled":false}]' \
-    '[] [{"id":"yellow-research@yellow-plugins","enabled":true}]'; do
+    '[{"id":"yellow-research@other","scope":"user","enabled":true}]' \
+    '[{"id":"yellow-research@yellow-plugins","scope":"user"}]' \
+    '[{"id":"yellow-research@yellow-plugins","scope":"user","enabled":"true"}]' \
+    '[{"id":"yellow-research@yellow-plugins","enabled":true}]' \
+    '[{"id":"yellow-research@yellow-plugins","enabled":true,"scope":null}]' \
+    '[{"id":"yellow-research@yellow-plugins","enabled":true,"scope":"unknown","projectPath":"/other"}]' \
+    '[{"id":"yellow-research@yellow-plugins","enabled":true,"scope":"user","installPath":null}]' \
+    '[{"id":"yellow-research@yellow-plugins","scope":"user","enabled":true},{"id":"yellow-research@yellow-plugins","scope":"user","enabled":false}]' \
+    '[] [{"id":"yellow-research@yellow-plugins","scope":"user","enabled":true}]'; do
     run bash "$RUNNER" lc-cache-lookup react
     [ "$status" -eq 0 ]
     [ -z "$output" ]
   done
-  export LIST_JSON='[{"id":"yellow-research@yellow-plugins","enabled":true}]' LIST_STATUS=1
+  export LIST_JSON='[{"id":"yellow-research@yellow-plugins","scope":"user","enabled":true}]' LIST_STATUS=1
   run bash "$RUNNER" lc-cache-lookup react
   [ "$status" -eq 0 ]
   [ -z "$output" ]
@@ -366,6 +399,25 @@ EOF2
   [ "$output" = "nested:react" ]
 }
 
+@test "conflicting enabled paths at the session and git root give a miss" {
+  export EXPECT_ROOT="$TMP/project"
+  export SESSION_DIR="$EXPECT_ROOT/sub"
+  export CLAUDE_PROJECT_DIR="$SESSION_DIR"
+  export CLAUDE_PLUGIN_ROOT="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  local res="$TMP/cache/yellow-plugins/yellow-research"
+  git init -q "$EXPECT_ROOT"
+  mkdir -p "$SESSION_DIR" "$CLAUDE_PLUGIN_ROOT"
+  make_stub_helper "$res/1.4.0" lc-cache-lookup nested
+  make_stub_helper "$res/1.5.2" lc-cache-lookup root
+  LIST_JSON=$(jq -n --arg path "$res/1.5.2" \
+    '[{id:"yellow-research@yellow-plugins",scope:"user",enabled:true,installPath:$path}]')
+  SESSION_JSON=$(jq --arg path "$res/1.4.0" '.[0].installPath = $path' <<<"$LIST_JSON")
+  export SESSION_JSON
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
 @test "a foreign local or project row cannot enable the numeric fallback" {
   export CLAUDE_PROJECT_DIR="$TMP/project"
   export CLAUDE_PLUGIN_ROOT="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
@@ -410,7 +462,24 @@ EOF2
   run bash "$RUNNER" lc-cache-lookup react
   [ "$status" -eq 0 ]
   [ "$output" = "yellow-research-inline" ]
-  export LIST_JSON='[{"id":"yellow-research@inline","enabled":false},{"id":"yellow-research@aaa","enabled":true}]'
+  export LIST_JSON='[{"id":"yellow-research@inline","scope":"session","enabled":false},{"id":"yellow-research@aaa","scope":"user","enabled":true}]'
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "the reported inline install must resolve to the source sibling" {
+  export CLAUDE_PLUGIN_ROOT="$TMP/repo/plugins/yellow-core"
+  local sibling="$TMP/repo/plugins/yellow-research"
+  mkdir -p "$CLAUDE_PLUGIN_ROOT" "$TMP/other"
+  make_stub_helper "$sibling" lc-cache-lookup inline
+  ln -s "$sibling" "$TMP/alias"
+  LIST_JSON=$(jq -n --arg path "$TMP/alias" \
+    '[{id:"yellow-research@inline",scope:"session",enabled:true,installPath:$path}]')
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ "$output" = "inline:react" ]
+  LIST_JSON=$(jq --arg path "$TMP/other" '.[0].installPath = $path' <<<"$LIST_JSON")
   run bash "$RUNNER" lc-cache-lookup react
   [ "$status" -eq 0 ]
   [ -z "$output" ]

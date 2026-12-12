@@ -162,10 +162,12 @@ the reference.
 - `context-observer.py`, `statusline-settings.py` (only writer of
   `statusLine.command`), `jev-category-eval.py` (manual, offline)
 - `run-research-helper.sh` — check `claude plugin list --json` at the Git root
-  and any distinct explicit session directory. Rank registry installs against
-  that session directory. Use the data directory for the matching plugin ID
-  only, including `yellow-research@inline` for source siblings. Unknown or
-  disabled state at either location returns empty success, even for writes.
+  and any distinct explicit session directory. Require the reported install
+  path to match the source sibling or a version in the same marketplace.
+  Only when the path is omitted, rank registry installs against the session
+  directory. Use the data directory for the matching plugin ID only, including
+  `yellow-research@inline` for source siblings. Unknown or disabled state at
+  either location returns empty success, even for writes.
 - Sourceable shell: `credential-status.sh`, `compound-staging.sh`,
   `plan-gate-provenance.sh`, `jev-prefilter.sh`, `validate-fs.sh`,
   `repo-profile.sh`, `plugin-identity.sh`, `context-observer.sh`

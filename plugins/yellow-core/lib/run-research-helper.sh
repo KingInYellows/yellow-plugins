@@ -20,6 +20,7 @@ fi
 ROOT="${ROOT%/}"
 
 RESOLVED_MKT=""
+ENABLED_INSTALL=""
 TARGET=""
 
 # >>> generated: plugin-list-json (source: scripts/snippets/plugin-list-json.sh) >>>
@@ -50,17 +51,28 @@ REPO_ROOT=$(git -C "$PROJECT" rev-parse --show-toplevel 2>/dev/null) || REPO_ROO
 [ -n "${CLAUDE_PROJECT_DIR:-}" ] || PROJECT="$REPO_ROOT"
 
 _research_enabled_at() {
-  local plugins
+  local plugins install
   plugins=$(plugin_list_json "$2" 2>/dev/null) || return 1
-  # The host can list local/project installs for other workspaces too.
-  printf '%s' "$plugins" | jq -es --arg id "yellow-research@$1" \
+  # Ignore other workspaces. Unknown scopes or ambiguous paths cannot
+  # establish which install is active. Fall back only if installPath is absent.
+  install=$(printf '%s' "$plugins" | jq -esr --arg id "yellow-research@$1" \
     --arg root "$REPO_ROOT" --arg project "$PROJECT" '
-    length == 1 and (.[0] | type == "array" and
-      ([.[] | select(.id == $id)
-        | select((.scope != "project" and .scope != "local") or
-                 .projectPath == $root or .projectPath == $project)]
-       | length > 0 and all(.enabled == true)))
-  ' >/dev/null 2>&1
+    select(length == 1) | .[0] | select(type == "array")
+    | map(select(.id == $id))
+    | select(all(.scope == "user" or .scope == "managed" or .scope == "session"
+                 or .scope == "project" or .scope == "local"))
+    | map(select((.scope != "project" and .scope != "local") or
+                 .projectPath == $root or .projectPath == $project))
+    | select(length > 0 and all(.enabled == true))
+    | map(select(has("installPath")) | .installPath) | unique
+    | select(length <= 1 and all(type == "string" and startswith("/")
+                                 and (test("[[:cntrl:]]") | not)))
+    | .[0] // ""
+  ' 2>/dev/null) || return 1
+  [ -n "$install" ] || return 0
+  install=$(cd -P -- "$install" 2>/dev/null && pwd -P) || return 1
+  [ -z "$ENABLED_INSTALL" ] || [ "$ENABLED_INSTALL" = "$install" ] || return 1
+  ENABLED_INSTALL="$install"
 }
 
 _research_enabled() {
@@ -120,6 +132,7 @@ _resolve_research_helper() {
   if [ -f "$sibling" ]; then
     RESOLVED_MKT=inline
     _research_enabled "$RESOLVED_MKT" || return 1
+    [ -z "$ENABLED_INSTALL" ] || [ "$ENABLED_INSTALL" -ef "$ROOT/../yellow-research" ] || return 1
     TARGET="$sibling"
     return 0
   fi
@@ -129,6 +142,12 @@ _resolve_research_helper() {
   mkt="${real%/*}"
   RESOLVED_MKT="${mkt##*/}"
   _research_enabled "$RESOLVED_MKT" || return 1
+  if [ -n "$ENABLED_INSTALL" ]; then
+    [ "${ENABLED_INSTALL%/*}" = "$real" ] || return 1
+    [ -f "$ENABLED_INSTALL/scripts/$HELPER" ] || return 1
+    TARGET="$ENABLED_INSTALL/scripts/$HELPER"
+    return 0
+  fi
   ver=$(_active_research_version "$cache")
   rc=$?
   if [ "$rc" -eq 0 ]; then
