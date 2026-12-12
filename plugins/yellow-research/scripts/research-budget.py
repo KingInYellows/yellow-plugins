@@ -19,9 +19,10 @@ import uuid
 
 PROVIDERS = ("ceramic", "deepwiki", "exa", "parallel", "perplexity", "tavily")
 TOOL = re.compile(r"^mcp__(?:plugin_yellow-research_)?(" + "|".join(PROVIDERS) + r")__")
+CONNECTOR = re.compile(r"^mcp__claude_ai_(Exa|Tavily)__")
 GREP = "mcp__grep__searchGitHub"
 CANARY = "mcp__plugin_yellow-research_exa__budget_probe"
-MATCHER = TOOL.pattern + "|" + "^" + GREP + "$"
+MATCHER = "|".join((TOOL.pattern, CONNECTOR.pattern, "^" + GREP + "$"))
 SCRIPT = Path(__file__).resolve()
 
 
@@ -109,8 +110,8 @@ def reserve_hook(address):
     try:
         event = json.load(sys.stdin)
         name = event["tool_name"]
-        match = TOOL.match(name)
-        provider = match[1] if match else "grep" if name == GREP else None
+        match = TOOL.match(name) or CONNECTOR.match(name)
+        provider = match[1].lower() if match else "grep" if name == GREP else None
         if not provider:
             raise ValueError("unexpected tool")
         reply = ask_server(address, "exa:probe" if name == CANARY else provider)

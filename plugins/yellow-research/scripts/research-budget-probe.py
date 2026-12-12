@@ -11,6 +11,18 @@ from threading import Thread
 SERVER = "plugin_yellow-research_exa"
 TOOL = "budget_probe"
 QUALIFIED = f"mcp__{SERVER}__{TOOL}"
+CALL_ID = "toolu_budget"
+
+
+def saw_tool_result(messages):
+    return any(
+        isinstance(block, dict)
+        and block.get("type") == "tool_result"
+        and block.get("tool_use_id") == CALL_ID
+        for message in messages
+        if message.get("role") == "user" and isinstance(message.get("content"), list)
+        for block in message["content"]
+    )
 
 
 class Probe(BaseHTTPRequestHandler):
@@ -68,21 +80,22 @@ class Probe(BaseHTTPRequestHandler):
         if not has_tool:
             self.send_error(400)
             return
+        # Finish the second turn normally. A max-turns exit could hide a
+        # failure between the hook process and the host applying its decision.
+        done = saw_tool_result(request.get("messages", ()))
+        block = (
+            {"type": "text", "text": "Probe finished."}
+            if done
+            else {"type": "tool_use", "id": CALL_ID, "name": QUALIFIED, "input": {}}
+        )
         self.json_reply(
             {
-                "id": "msg_probe",
+                "id": "msg_done" if done else "msg_probe",
                 "type": "message",
                 "role": "assistant",
                 "model": request["model"],
-                "content": [
-                    {
-                        "type": "tool_use",
-                        "id": "toolu_budget",
-                        "name": QUALIFIED,
-                        "input": {},
-                    }
-                ],
-                "stop_reason": "tool_use",
+                "content": [block],
+                "stop_reason": "end_turn" if done else "tool_use",
                 "stop_sequence": None,
                 "usage": {"input_tokens": 1, "output_tokens": 1},
             }
@@ -122,17 +135,43 @@ def probe_env(endpoint):
     return env
 
 
+def host_denied(run):
+    if run.returncode:
+        return False
+    try:
+        result = json.loads(run.stdout)
+    except ValueError:
+        return False
+    if not isinstance(result, dict):
+        return False
+    denials = result.get("permission_denials")
+    return (
+        result.get("type") == "result"
+        and result.get("subtype") == "success"
+        and result.get("is_error") is False
+        and isinstance(denials, list)
+        and len(denials) == 1
+        and isinstance(denials[0], dict)
+        and denials[0].get("tool_name") == QUALIFIED
+        and denials[0].get("tool_use_id") == CALL_ID
+    )
+
+
 def run_cli(endpoint, hook_settings):
     mcp = {"mcpServers": {SERVER: {"type": "http", "url": endpoint + "/mcp"}}}
     env = probe_env(endpoint)
-    subprocess.run(
+    run = subprocess.run(
         [
             "claude",
             "-p",
             "--model",
             "haiku",
             "--max-turns",
-            "1",
+            "2",
+            "--max-budget-usd",
+            "0.10",
+            "--output-format",
+            "json",
             "--no-session-persistence",
             "--tools",
             "",
@@ -150,10 +189,11 @@ def run_cli(endpoint, hook_settings):
         ],
         env=env,
         stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         timeout=30,
     )
+    return host_denied(run)
 
 
 def main(hook_settings):
@@ -167,11 +207,11 @@ def main(hook_settings):
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            run_cli(endpoint, hook_settings)
+            denied = run_cli(endpoint, hook_settings)
         finally:
             server.shutdown()
             thread.join()
-        return int(server.reached_tool)
+        return int(not denied or server.reached_tool)
 
 
 if __name__ == "__main__":

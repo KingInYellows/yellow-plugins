@@ -108,18 +108,19 @@ python3 "$research_plugin/scripts/research-budget.py" --limit 8 research:deep "C
 python3 "$research_plugin/scripts/research-budget.py" --limit 6 flow:deepen-plan "plans/backup.md"
 ```
 
-The launcher opens a dedicated interactive Claude Code session and checks
-that its provider hook denies an inert local MCP request at zero allowance.
-Each admitted MCP request uses one slot,
-including retries and polls. Concurrent calls and replacement conductors
-share the allowance. When you exit Claude, the launcher prints the reserved
+Before opening a dedicated interactive session, the launcher checks that
+Claude reports a denial for the exact local test request at zero allowance
+and that the test server saw no dispatch. Each admitted MCP request uses one
+slot, including failures, retries and polls. Concurrent calls and replacement
+conductors share the allowance. When you exit Claude, the launcher prints the reserved
 and denied counts and reservations by provider. If a request was denied,
 you can enter an additional allowance in the terminal to resume that same
 session, or press Enter to finish.
 
 This opt-in path requires Linux with bubblewrap, Python 3.8+, Unix-domain
-sockets, and Claude Code 2.1.295 or later. The allowance covers Ceramic, DeepWiki, Exa, Parallel,
-Perplexity, Tavily, and the conductor's optional GitHub search tool. Counts
+sockets, and Claude Code 2.1.295 or later. The allowance covers Ceramic,
+DeepWiki, Exa, Parallel, Perplexity, Tavily, the native Exa and Tavily
+connectors, and the conductor's optional GitHub search tool. Counts
 describe tool requests. One request may generate multiple provider-side jobs
 or charges. The allowance applies only to this launcher and its child
 sessions. Running `claude --resume` separately leaves this budget scope.

@@ -91,7 +91,9 @@ yellow-research — DeepWiki's canonical home is here.
 
 The optional `scripts/research-budget.py` launcher runs a single
 `research:deep` or `flow:deepen-plan` workflow with a provider request
-allowance. It reports reservations when the session exits. When a budgeted
+allowance, including the native Exa and Tavily connectors. A local probe
+must finish with a matching Claude denial and no MCP tool execution.
+The launcher reports reservations when the session exits. When a budgeted
 run exhausts its allowance, use the evidence already collected. Only the
 user can extend the allowance in the launcher's terminal.
 
@@ -218,6 +220,10 @@ automatically (no API key needed). You'll be prompted to authorize on first use.
 `bats tests/` from the plugin directory — `context7-cache.bats` and
 `resolve-mcp-key.bats` (the shared key resolver `scripts/lib/resolve-mcp-key.sh`
 that all three MCP wrappers source).
+
+The broker tests in `research-budget.bats` run without bubblewrap. Only the
+launcher fixtures require a working network namespace. The required Linux CI
+job sets `YELLOW_RESEARCH_REQUIRE_BWRAP=1` to fail if it is unavailable.
 
 ## Optional Dependencies
 

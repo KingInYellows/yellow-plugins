@@ -90,19 +90,22 @@ The optional yellow-research launcher runs a dedicated Claude Code process
 with a synchronous PreToolUse hook on its covered MCP provider names.
 The check reserves a slot before execution and leaves the host's normal
 permissions in effect. An unreachable service or failed hook blocks the
-matched request. The launcher tests the actual provider hook before passing the workflow to
-Claude. The same hook must deny a zero-allowance canary and the inert MCP
-server must observe zero tool executions. Bubblewrap confines the preflight
-model and MCP transport to a private loopback network. [Claude Code hook failure behavior](https://code.claude.com/docs/en/hooks#block-the-action-when-a-hook-fails)
+matched request. The launcher tests the actual provider hook before passing
+the workflow to Claude. The broker must deny exactly one zero-allowance
+canary, Claude must finish successfully with a denial for that tool name and
+tool-use ID, and the inert MCP server must observe zero tool executions.
+Bubblewrap confines the preflight model and MCP transport to a private
+loopback network. See
+[Claude Code hook failure behavior](https://code.claude.com/docs/en/hooks#block-the-action-when-a-hook-fails).
 
 The parent process holds counters in memory. Its Unix socket lives in a
 private temporary directory and can only reserve slots. The user can add
-slots through
-the terminal after the child exits. No query, response, tool arguments,
-token, or vendor credential enters the reservation service. Enforcement
+slots through the terminal after the child exits. No query, response, tool
+arguments, token, or vendor credential enters the reservation service. Enforcement
 assumes the local account and its hook configuration are trusted. The
 boundary covers matching host MCP requests in the launched session, including
-its subagents, and excludes other OS processes and provider-side fan-out.
+its subagents and native Exa and Tavily connectors. It excludes other OS
+processes and provider-side fan-out.
 
 ## Setting Up Authentication
 

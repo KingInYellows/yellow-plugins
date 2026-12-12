@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
-// Count provider tool requests without reading or exporting their arguments.
+// Count provider tool requests without exporting their arguments or results.
 // A conductor may outlive the main turn. Join it by tool use ID, never time.
 const fs = require('node:fs');
 const os = require('node:os');
@@ -30,8 +30,11 @@ const AGENT_TYPES = [
 ];
 const PROVIDER_RE =
   /^mcp__(?:plugin_yellow-research_)?(ceramic|deepwiki|exa|parallel|perplexity|tavily)__/;
-const DENIAL_RE =
-  /PreToolUse|permission denied|Provider request (?:limit reached|budget is unavailable)/i;
+const CONNECTOR_RE = /^mcp__claude_ai_(Exa|Tavily)__/;
+// Older transcripts lack permissionDecision. Match only the host prefix,
+// never a provider's own "permission denied" explanation.
+const LEGACY_DENIAL_RE =
+  /^\s*PreToolUse(?::mcp__\S+ hook error:|: Provider request (?:limit reached|budget is unavailable)\.| hook denied tool call\b)/i;
 
 // This exact launcher-supplied continuation resumes the same budgeted run.
 const EXTENSION =
@@ -46,8 +49,9 @@ function workflow(name) {
 
 function providerForTool(name) {
   if (name === 'mcp__grep__searchGitHub') return 'grep';
-  const match = PROVIDER_RE.exec(name || '');
-  return match ? match[1] : null;
+  if (typeof name !== 'string') return null;
+  const match = PROVIDER_RE.exec(name) || CONNECTOR_RE.exec(name);
+  return match ? match[1].toLowerCase() : null;
 }
 
 function contentText(content) {
@@ -72,22 +76,56 @@ function recordAssistantBlocks(blocks, run) {
   }
 }
 
-function recordUserBlocks(blocks, run) {
-  for (const block of blocks) {
-    if (!block || block.type !== 'tool_result' || !block.tool_use_id) continue;
-    if (!block.is_error) continue;
-    if (DENIAL_RE.test(contentText(block.content))) {
-      run.denied.add(block.tool_use_id);
-    }
+function resultOutcome(record, result, single) {
+  // JSONL records use camelCase. Stream events carry per-tool metadata.
+  const meta = Array.isArray(record.tool_result_meta)
+    ? record.tool_result_meta.find((item) => item?.id === result.tool_use_id)
+    : null;
+  const decision =
+    meta?.permission_decision?.decision ??
+    (single ? record.permissionDecision?.decision : null);
+  if (
+    decision === 'reject' ||
+    meta?.non_execution_kind ||
+    (single && record.toolDenialKind)
+  )
+    return 'denied';
+  if (result.is_error !== true) return 'success';
+  return decision !== 'accept' &&
+    LEGACY_DENIAL_RE.test(contentText(result.content))
+    ? 'denied'
+    : 'error';
+}
+
+function recordUserBlocks(record, blocks, owner) {
+  const results = blocks.filter((block) => block?.type === 'tool_result');
+  for (const block of results) {
+    const id = block.tool_use_id;
+    const run = owner(id);
+    if (!run?.calls.has(id)) continue;
+    const outcome = resultOutcome(record, block, results.length === 1);
+    const previous = run.outcomes.get(id);
+    // Contradictory copies are inconclusive, regardless of read order.
+    run.outcomes.set(
+      id,
+      previous && previous !== outcome ? 'pending' : outcome
+    );
   }
 }
 
 function inspectConductorRecord(record, run, state) {
   if (record.type === 'assistant') {
     const blocks = validContentBlocks(record);
-    if (!blocks) {
+    if (!blocks?.length) {
       state.malformed = true;
       return;
+    }
+    if (
+      blocks.some(
+        (b) => !b?.type || (b.type === 'tool_use' && (!b.id || !b.name))
+      )
+    ) {
+      state.malformed = true;
     }
     state.validAssistant = true;
     recordAssistantBlocks(blocks, run);
@@ -95,7 +133,7 @@ function inspectConductorRecord(record, run, state) {
   }
   if (record.type === 'user') {
     const blocks = validContentBlocks(record);
-    if (blocks) recordUserBlocks(blocks, run);
+    if (blocks) recordUserBlocks(record, blocks, () => run);
   }
 }
 
@@ -119,7 +157,7 @@ function getOrCreateRun(runs, sessionRuns, name, id) {
       traced: new Set(),
       damaged: new Set(),
       calls: new Map(),
-      denied: new Set(),
+      outcomes: new Map(),
     });
   }
   const run = runs.get(id);
@@ -131,8 +169,9 @@ function selectOrStartSkillRun(tool, name, state) {
   if (state.skills.has(tool.id)) return state.skills.get(tool.id);
   const reuseOpen =
     state.current?.name === name &&
-    state.current.matchingSkill === null &&
-    state.current.launches.size === 0;
+    (state.resumed ||
+      (state.current.matchingSkill === null &&
+        state.current.launches.size === 0));
   return reuseOpen
     ? state.current
     : getOrCreateRun(state.runs, state.sessionRuns, name, tool.id);
@@ -144,6 +183,8 @@ function handleSkillTool(tool, state) {
   const run = selectOrStartSkillRun(tool, name, state);
   run.matchingSkill = tool.id;
   state.current = run;
+  state.lastResearch = run;
+  state.resumed = false;
   state.skills.set(tool.id, run);
 }
 
@@ -160,18 +201,30 @@ function handleMainToolUse(tool, state) {
   if (state.current && isConductorLaunch(tool)) {
     state.current.launches.add(tool.id);
     state.launches.set(tool.id, state.current);
+    state.resumed = false;
+  }
+  // A lead may issue a direct request, e.g. after a failed conductor.
+  if (state.current && providerForTool(tool.name)) {
+    recordAssistantBlocks([tool], state.current);
+    state.direct.set(tool.id, state.current);
   }
 }
 
 function maybeStartPromptRun(record, state) {
   const prompt = humanPrompt(record, workflow);
-  if (!prompt || userText(record.message.content)?.trim() === EXTENSION) return;
+  if (!prompt) return;
+  state.resumed = userText(record.message.content)?.trim() === EXTENSION;
+  if (state.resumed) {
+    state.current = state.lastResearch;
+    return;
+  }
   state.current = getOrCreateRun(
     state.runs,
     state.sessionRuns,
     prompt.workflow,
     record.uuid
   );
+  if (state.current) state.lastResearch = state.current;
 }
 
 function scanAssistantBlocks(blocks, state) {
@@ -185,8 +238,11 @@ function scanAssistantBlocks(blocks, state) {
 function handleMainRecord(record, state) {
   maybeStartPromptRun(record, state);
   const blocks = validContentBlocks(record);
-  if (record.isSidechain || record.type !== 'assistant' || !blocks) return;
-  scanAssistantBlocks(blocks, state);
+  if (record.isSidechain || !blocks) return;
+  if (record.type === 'assistant') scanAssistantBlocks(blocks, state);
+  if (record.type === 'user') {
+    recordUserBlocks(record, blocks, (id) => state.direct.get(id));
+  }
 }
 
 async function readSubagentMeta(metaPath) {
@@ -230,12 +286,14 @@ async function attributeSessionConductors(file, launches) {
   }
 }
 
-function countByProvider(run, includeDenied) {
+function countByProvider(run, ...include) {
   if (!run.traced.size && !run.calls.size) return null;
   const counts = Object.fromEntries(PROVIDERS.map((p) => [p, 0]));
   for (const [id, provider] of run.calls.entries()) {
-    const isDenied = run.denied.has(id);
-    if (includeDenied === null || includeDenied === isDenied) {
+    if (
+      !include.length ||
+      include.includes(run.outcomes.get(id) ?? 'pending')
+    ) {
       counts[provider] += 1;
     }
   }
@@ -243,9 +301,15 @@ function countByProvider(run, includeDenied) {
 }
 
 function formatRunRow(run) {
-  const deniedCount = [...run.calls.keys()].filter((id) =>
-    run.denied.has(id)
-  ).length;
+  const details = {};
+  for (const [name, outcome] of [
+    ['deniedProviderCalls', 'denied'],
+    ['pendingProviderCalls', 'pending'],
+    ['failedProviderCalls', 'error'],
+  ]) {
+    const counts = countByProvider(run, outcome);
+    if (counts && Object.values(counts).some(Boolean)) details[name] = counts;
+  }
   const damagedCount = [...run.damaged].filter(
     (id) => !run.traced.has(id)
   ).length;
@@ -255,11 +319,9 @@ function formatRunRow(run) {
     tracedLaunches: run.traced.size,
     ...(run.mainTraceIncomplete && { mainTraceIncomplete: true }),
     ...(damagedCount > 0 && { damagedLaunches: damagedCount }),
-    attemptedProviderCalls: countByProvider(run, null),
-    ...(deniedCount > 0 && {
-      deniedProviderCalls: countByProvider(run, true),
-    }),
-    providerCalls: countByProvider(run, false),
+    attemptedProviderCalls: countByProvider(run),
+    ...details,
+    providerCalls: countByProvider(run, 'success', 'error'),
   };
 }
 
@@ -271,6 +333,9 @@ async function measure(files) {
       runs,
       skills,
       current: null,
+      lastResearch: null,
+      resumed: false,
+      direct: new Map(),
       launches: new Map(),
       sessionRuns: new Set(),
     };

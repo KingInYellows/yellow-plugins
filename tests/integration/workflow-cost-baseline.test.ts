@@ -495,7 +495,30 @@ describe('research provider calls', () => {
     toolUse(id, 'Agent', {
       subagent_type: 'yellow-research:research:research-conductor',
     });
+  const toolResult = (toolUseId: string, content = 'ok', isError = false) => ({
+    type: 'user',
+    message: {
+      role: 'user',
+      content: [
+        {
+          type: 'tool_result',
+          tool_use_id: toolUseId,
+          content,
+          is_error: isError,
+        },
+      ],
+    },
+  });
 
+  const expectedCalls = {
+    ceramic: 2,
+    parallel: 1,
+    exa: 0,
+    perplexity: 0,
+    tavily: 0,
+    deepwiki: 0,
+    grep: 0,
+  };
   it('joins the launched conductor, counts retries and polls, and deduplicates copied turns', async () => {
     const records = [
       command(0, 'yellow-research:research:deep'),
@@ -516,9 +539,12 @@ describe('research provider calls', () => {
           search,
           toolUse('q2', search.name, {}),
         ]),
+        toolResult('q1'),
+        toolResult('q2'),
         assistant(5, 'a2', {}, [
           toolUse('p1', 'mcp__plugin_yellow-research_parallel__getStatus', {}),
         ]),
+        toolResult('p1'),
       ]);
       writeSubagent(session, 'other', 't2', [
         assistant(4, 'a3', {}, [
@@ -531,24 +557,8 @@ describe('research provider calls', () => {
         workflow: '/research:deep',
         conductorLaunches: 1,
         tracedLaunches: 1,
-        attemptedProviderCalls: {
-          ceramic: 2,
-          parallel: 1,
-          exa: 0,
-          perplexity: 0,
-          tavily: 0,
-          deepwiki: 0,
-          grep: 0,
-        },
-        providerCalls: {
-          ceramic: 2,
-          parallel: 1,
-          exa: 0,
-          perplexity: 0,
-          tavily: 0,
-          deepwiki: 0,
-          grep: 0,
-        },
+        attemptedProviderCalls: expectedCalls,
+        providerCalls: expectedCalls,
       },
     ]);
   });
@@ -565,6 +575,7 @@ describe('research provider calls', () => {
       assistant(3, 'a3', {}, [
         toolUse('call', 'mcp__plugin_yellow-research_exa__web_search_exa', {}),
       ]),
+      toolResult('call'),
     ]);
     writeFileSync(
       join(
@@ -596,22 +607,30 @@ describe('research provider calls', () => {
     const file = writeSession('resumed', [
       command(0, 'research:deep'),
       assistant(1, 'a1', {}, [launch('first')]),
+      typed(2, 'How many requests are left?'),
+      assistant(2, 'followup', {}, [launch('not-attributed')]),
       typed(
         2,
         'Continue the research workflow using the additional provider requests.'
       ),
-      assistant(3, 'a2', {}, [launch('second')]),
+      assistant(3, 'a2', {}, [
+        toolUse('resumed-skill', 'Skill', { skill: 'research:deep' }),
+        launch('second'),
+      ]),
       typed(4, 'different work'),
       assistant(5, 'a3', {}, [launch('other')]),
     ]);
     writeSubagent('resumed', 'one', 'first', [
       assistant(1, 'b1', {}, [toolUse('d', 'mcp__deepwiki__ask_question', {})]),
+      toolResult('d'),
     ]);
     writeSubagent('resumed', 'two', 'second', [
       assistant(3, 'b2', {}, [
         toolUse('e', 'mcp__exa__web_search_exa', {}),
         toolUse('g', 'mcp__grep__searchGitHub', {}),
       ]),
+      toolResult('e'),
+      toolResult('g'),
     ]);
     const trace = join(
       dir,
@@ -633,24 +652,6 @@ describe('research provider calls', () => {
   });
 
   it('separates PreToolUse-denied attempts from confirmed dispatches and flags malformed assistant records', async () => {
-    const toolResult = (
-      toolUseId: string,
-      content: string,
-      isError: boolean
-    ) => ({
-      type: 'user',
-      message: {
-        role: 'user',
-        content: [
-          {
-            type: 'tool_result',
-            tool_use_id: toolUseId,
-            content,
-            is_error: isError,
-          },
-        ],
-      },
-    });
     const file = writeSession('budget', [
       command(0, 'research:deep'),
       assistant(1, 'a1', {}, [launch('deniedRun')]),
@@ -685,7 +686,99 @@ describe('research provider calls', () => {
         damagedLaunches: 1,
         attemptedProviderCalls: { exa: 4, tavily: 1 },
         deniedProviderCalls: { exa: 2, tavily: 0 },
-        providerCalls: { exa: 2, tavily: 1 },
+        pendingProviderCalls: { exa: 0, tavily: 1 },
+        providerCalls: { exa: 2, tavily: 0 },
+      },
+    ]);
+  });
+
+  it('separates accepted provider failures from host denials and interrupted calls', async () => {
+    const file = writeSession('results', [
+      command(0, 'flow:deepen-plan'),
+      assistant(1, 'a1', {}, [launch('c')]),
+    ]);
+    const exa = 'mcp__plugin_yellow-research_exa__web_search_exa';
+    writeSubagent('results', 'agent', 'c', [
+      assistant(
+        1,
+        'b1',
+        {},
+        ['ok', 'error', 'denied', 'pending'].map((id) => toolUse(id, exa, {}))
+      ),
+      toolResult('ok'),
+      {
+        ...toolResult('error', '403 permission denied', true),
+        permissionDecision: { decision: 'accept', source: 'config' },
+      },
+      {
+        ...toolResult('denied', 'No additional requests.', true),
+        toolDenialKind: 'permission-rule',
+        permissionDecision: { decision: 'reject', source: 'hook' },
+      },
+    ]);
+    expect(await measure([file])).toMatchObject([
+      {
+        attemptedProviderCalls: { exa: 4 },
+        deniedProviderCalls: { exa: 1 },
+        pendingProviderCalls: { exa: 1 },
+        failedProviderCalls: { exa: 1 },
+        providerCalls: { exa: 2 },
+      },
+    ]);
+  });
+
+  it('uses per-tool host metadata without treating provider text as a denial', async () => {
+    const file = writeSession('native', [
+      command(0, 'research:deep'),
+      assistant(1, 'a1', {}, [
+        toolUse('e', 'mcp__claude_ai_Exa__web_search_exa', {}),
+        toolUse('t', 'mcp__claude_ai_Tavily__tavily_search', {}),
+        toolUse('g', 'mcp__grep__searchGitHub', {}),
+      ]),
+      {
+        type: 'user',
+        message: {
+          role: 'user',
+          content: [
+            ...toolResult('e', '403 permission denied', true).message.content,
+            ...toolResult('t', 'policy', true).message.content,
+          ],
+        },
+        tool_result_meta: [{ id: 't', non_execution_kind: 'permission-rule' }],
+      },
+      {
+        ...toolResult('g', 'PreToolUse hook denied tool call', true),
+        permissionDecision: { decision: 'accept' },
+      },
+    ]);
+    expect(await measure([file])).toMatchObject([
+      {
+        attemptedProviderCalls: { exa: 1, tavily: 1, grep: 1 },
+        deniedProviderCalls: { exa: 0, tavily: 1, grep: 0 },
+        failedProviderCalls: { exa: 1, tavily: 0, grep: 1 },
+        providerCalls: { exa: 1, tavily: 0, grep: 1 },
+      },
+    ]);
+  });
+
+  it('flags malformed assistant blocks and never counts conflicting results as dispatches', async () => {
+    const file = writeSession('conflict', [
+      command(0, 'research:deep'),
+      assistant(1, 'a1', {}, [launch('c')]),
+    ]);
+    writeSubagent('conflict', 'agent', 'c', [
+      assistant(1, 'b1', {}, [toolUse('e', 'mcp__exa__web_search_exa', {})]),
+      toolResult('e'),
+      toolResult('e', 'PreToolUse hook denied tool call', true),
+      assistant(2, 'b2', {}, [{ type: 'tool_use' }]),
+    ]);
+    expect(await measure([file])).toMatchObject([
+      {
+        tracedLaunches: 0,
+        damagedLaunches: 1,
+        attemptedProviderCalls: { exa: 1 },
+        pendingProviderCalls: { exa: 1 },
+        providerCalls: { exa: 0 },
       },
     ]);
   });

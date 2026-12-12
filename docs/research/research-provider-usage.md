@@ -1,32 +1,42 @@
 # Research provider calls
 
 Run `node scripts/research-provider-usage.js` to count provider requests made by
-the conductor for each invocation of `/research:deep` and `/flow:deepen-plan`.
-An optional first argument selects the Claude projects directory. Further
-arguments filter project directory names by substring.
+the lead and conductor for each invocation of `/research:deep` and
+`/flow:deepen-plan`. An optional first argument selects the Claude projects
+directory. Further arguments filter project directory names by substring.
 
 The report joins typed commands or Skill invocations to their conductor via the
-Agent call ID and the matching subagent transcript metadata. It deduplicates
-replayed tool-use IDs, counts retries and polling as separate requests, and
-reports `attemptedProviderCalls` (all deduplicated requests),
-`deniedProviderCalls` (present when PreToolUse or budget hooks return an error
-tool result), and `providerCalls` (confirmed non-denied dispatches) across the
-six research providers and the optional GitHub code-search tool. Arguments,
-results, session IDs and project paths are omitted. Use provider billing data
-for dollar amounts.
+Agent call ID and the matching subagent transcript metadata. The report covers
+the six providers under their bundled and generic MCP names, the native Exa and
+Tavily connectors and the optional GitHub code-search tool. Replayed IDs count
+once. Retries and polls with distinct IDs count separately.
+
+| Field                    | Meaning                                                                                                           |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `attemptedProviderCalls` | All observed tool uses.                                                                                           |
+| `deniedProviderCalls`    | Calls blocked by the host. Host permission metadata takes precedence over a legacy PreToolUse message prefix.     |
+| `pendingProviderCalls`   | Attempts with no matching result or contradictory copies of a result.                                             |
+| `providerCalls`          | Attempts with an observed, non-denied result, including failures.                                                 |
+| `failedProviderCalls`    | The subset of `providerCalls` with an error result. For example, a provider's HTTP 403 still counts as a request. |
+
+The denied, pending and failed fields appear when nonzero. Attempts equal denied
+plus pending plus observed calls. A result shows what Claude observed at the
+tool boundary. Check receiving-server logs for actual deliveries and provider
+billing data for dollar amounts. Arguments, results, session IDs and project
+paths stay out of the report.
 
 Check `tracedLaunches` against `conductorLaunches`. A missing trace makes the
-reported counts a lower bound. A run with no trace produces `null`, including
-when the command never needed to launch the conductor. A nonempty trace can also
-come from an interrupted run. Traces with torn lines or malformed assistant
-records (missing a usable `message.content` array) are flagged in
-`damagedLaunches` and excluded from `tracedLaunches`, while any valid records in
-the same file still contribute counts as lower bounds. The report also flags
-main transcripts with unreadable records. A user extension in the budget
-launcher remains part of the preceding invocation. Use completed representative
-runs for a typical-call baseline.
+reported counts a lower bound. A run without a usable conductor trace or any
+direct requests produces `null`. A nonempty trace can also come from an
+interrupted run. Traces with torn lines or malformed assistant records (missing
+a usable `message.content` array) are flagged in `damagedLaunches` and excluded
+from `tracedLaunches`, while any valid records in the same file still contribute
+counts as lower bounds. The report also flags main transcripts with unreadable
+records. A launcher continuation resumes the preceding research invocation even
+after an ordinary follow-up. Use completed representative runs without pending
+calls for a typical-call baseline.
 
-On December 6, 2026, the WSL transcript store contained one recognized
+On December 12, 2026, the WSL transcript store contained one recognized
 `/flow:deepen-plan` invocation and no attributable conductor launch. The Windows
 store contained no recognized invocations. Typical counts for both commands
 remain pending. The deterministic integration cases cover parallel tool calls,
@@ -47,5 +57,14 @@ and offered the terminal user an extension.
 | `research:deep`    |         4 |                      2 |      2 |                2 |
 | `flow:deepen-plan` |         4 |                      2 |      2 |                2 |
 
-This measures host enforcement on the fixture. Typical production request
-counts, provider billing, and live answer-quality comparisons remain open.
+On December 12, a loopback-only replay on Claude Code 2.1.335 loaded the two
+command definitions and their actual conductor with a scripted local model and
+Exa fixture. In each case the preflight finished with a matching host denial and
+no dispatched canary. The table above held for both routes. The collector
+matched four attempts, two host denials and two calls to the receiving server's
+two requests. A separate injected MCP 403 returned an accepted permission
+decision and an error result.
+
+This measures host enforcement and reporting on the fixture. Typical production
+request counts, provider billing, and live answer-quality comparisons remain
+open.

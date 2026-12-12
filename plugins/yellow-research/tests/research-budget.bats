@@ -58,6 +58,16 @@ call() {
     jq -e '.hookSpecificOutput.permissionDecision == "deny"'
 }
 
+@test "bundled, generic and native connectors share the same allowance" {
+  call mcp__plugin_yellow-research_exa__web_search_exa | jq -e '. == {}'
+  call mcp__claude_ai_Exa__web_search_exa | jq -e '. == {}'
+  call mcp__claude_ai_Tavily__tavily_search | jq -e '. == {}'
+  call mcp__tavily__tavily_search | jq -e '.hookSpecificOutput.permissionDecision == "deny"'
+  touch "$BATS_TEST_TMPDIR/stop"
+  wait "$server"
+  jq -e '.providers == {"exa":2,"tavily":1}' "$BATS_TEST_TMPDIR/report.json"
+}
+
 @test "the reservation socket cannot extend the limit and the launcher can explicitly add slots" {
   python3 - "$script" "$socket" <<'PY'
 import runpy, sys
@@ -79,12 +89,43 @@ frontmatter = pathlib.Path(sys.argv[2]).read_text().split("---", 2)[1]
 tools = re.findall(r"^  - (mcp__\S+)$", frontmatter, re.M)
 assert tools and all(re.search(m["MATCHER"], t) for t in tools)
 assert all(re.search(m["MATCHER"], n) for n in ("mcp__deepwiki__ask_question", "mcp__grep__searchGitHub"))
+assert all(re.search(m["MATCHER"], n) for n in ("mcp__claude_ai_Exa__web_search_exa", "mcp__claude_ai_Tavily__tavily_search"))
 assert not re.search(m["MATCHER"], "mcp__other__tavily_search")
 assert m["settings"]("/tmp/fixture")["hooks"]["PreToolUse"][0]["hooks"][0]["onFailure"] == "block"
 PY
 }
 
+@test "the canary requires a completed host result for its exact tool name and ID" {
+  python3 - "$BATS_TEST_DIRNAME/../scripts/research-budget-probe.py" <<'PY'
+import json, runpy, subprocess, sys
+m = runpy.run_path(sys.argv[1])
+denial = {"tool_name": m["QUALIFIED"], "tool_use_id": m["CALL_ID"]}
+result = {"type": "result", "subtype": "success", "is_error": False, "permission_denials": [denial]}
+def check(rc=0, **kwargs):
+    return m["host_denied"](subprocess.CompletedProcess([], rc, json.dumps(dict(result, **kwargs))))
+assert check() and not check(1) and not check(is_error=True) and not check(subtype="error_max_turns")
+assert not m["host_denied"](subprocess.CompletedProcess([], 0, "invalid"))
+for value in ([], [None], [dict(denial, tool_name="other")], [dict(denial, tool_use_id="other")]):
+    assert not check(permission_denials=value)
+assert m["saw_tool_result"]([{"role": "user", "content": [{"type": "tool_result", "tool_use_id": m["CALL_ID"]}]}])
+assert not m["saw_tool_result"]([{"role": "user", "content": [{"type": "tool_result", "tool_use_id": "other"}]}])
+PY
+}
+
+require_budget_namespace() {
+  if command -v bwrap >/dev/null &&
+    bwrap --die-with-parent --unshare-net --bind / / --proc /proc --dev /dev -- true 2>/dev/null; then
+    return 0
+  fi
+  if [[ "${YELLOW_RESEARCH_REQUIRE_BWRAP:-}" == 1 ]]; then
+    echo "A working bubblewrap network namespace is required" >&2
+    return 1
+  fi
+  skip "bubblewrap network namespace unavailable"
+}
+
 fake_claude() {
+  require_budget_namespace
   mkdir "$BATS_TEST_TMPDIR/bin"
   cat > "$BATS_TEST_TMPDIR/bin/claude" <<'PY'
 #!/usr/bin/env python3
@@ -110,10 +151,20 @@ if "-p" in args:
     name, config = next(iter(servers.items()))
     if not os.environ.get("DISABLE_HOOKS"):
         tool = "web_search" if os.environ.get("WRONG_PROBE") else "budget_probe"
-        subprocess.run(shlex.split(hook["command"]), input=json.dumps({"tool_name": f"mcp__{name}__{tool}"}), text=True, check=True)
+        subprocess.run(shlex.split(hook["command"]), input=json.dumps({"tool_name": f"mcp__{name}__{tool}"}), text=True, check=True, capture_output=True)
+    if os.environ.get("EXIT_AFTER_HOOK"):
+        sys.exit(3)
     if os.environ.get("DISABLE_HOOKS") or os.environ.get("IGNORE_DENIAL"):
         q = Request(config["url"], data=b'{"jsonrpc":"2.0","id":1,"method":"tools/call"}')
         urlopen(q, timeout=2).close()
+    assert args[args.index("--output-format") + 1] == "json"
+    print(json.dumps({
+        "type": "result", "subtype": "success", "is_error": False,
+        "permission_denials": [{
+            "tool_name": f"mcp__{name}__budget_probe",
+            "tool_use_id": "other" if os.environ.get("WRONG_DENIAL_ID") else "toolu_budget",
+        }],
+    }))
     sys.exit(0)
 if os.environ.get("BACKEND_LOG"):
     with open(os.environ["BACKEND_LOG"], "a") as bf:
@@ -182,6 +233,23 @@ PY
   [ ! -e "$BATS_TEST_TMPDIR/sessions" ]
 }
 
+@test "an unrelated Claude exit after the reservation hook cannot start research" {
+  fake_claude
+  export EXIT_AFTER_HOOK=1
+  run launch_with_terminal ""
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"did not block the PreToolUse probe"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/sessions" ]
+}
+
+@test "the host must report the denial for the actual canary tool use" {
+  fake_claude
+  export WRONG_DENIAL_ID=1
+  run launch_with_terminal ""
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"did not block the PreToolUse probe"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/sessions" ]
+}
 
 @test "a host that dispatches the tool despite the PreToolUse denial cannot start research" {
   fake_claude
