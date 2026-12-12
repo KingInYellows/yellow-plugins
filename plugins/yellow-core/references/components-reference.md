@@ -153,9 +153,11 @@ pipeline.
   dashboard
 - `/setup:claude-web` — audit a repository and scaffold the files Claude Code
   Web needs (`.claude/settings.json`, `scripts/install_pkgs.sh`,
-  `.gitattributes`, `.gitignore`, `.github/workflows/claude.yml`). Tiered
-  interaction: auto-write safe additive edits, AskUserQuestion gate before new
-  files / config merges, warn-only for STDIO MCP and oversized CLAUDE.md
+  `.gitattributes`, `.gitignore`). Auto-write safe additive edits and ask before
+  new files or config merges. Warn for STDIO MCP and oversized CLAUDE.md.
+  `--github-actions` offers an opt-in, inactive `.github/claude.yml.example`
+  with a choice of subscription or metered API authentication. Preserve
+  existing workflows and leave activation to the owner.
 - `/worktree:cleanup` — scan git worktrees, classify by state, and remove stale
   worktrees with safeguards
 - `/worktree:restack` — restack a stack whose branches are each checked out in

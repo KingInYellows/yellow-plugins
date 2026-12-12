@@ -42,9 +42,49 @@ skills from Claude command wrappers. See
 | `/stack:select`         | Select the active stacked-PR provider (`graphite` or `github`) at `user`/`project`/`local` scope — shows the exact `claude plugin` commands first, refuses managed-scope conflicts, never edits settings JSON, never falls back |
 | `/statusline:setup`     | Generate and install an adaptive statusline for plugins; `observer` enables, refreshes or disables the opt-in context observer |
 | `/setup:all`            | Run setup for all installed marketplace plugins with unified dashboard; probes only the repository's stack provider and ignores plugins left only in the plugin cache |
-| `/setup:claude-web`     | Audit a repository and scaffold files Claude Code Web needs (`.claude/settings.json`, `scripts/install_pkgs.sh`, `.gitattributes`, `.gitignore`, `.github/workflows/claude.yml`) |
+| `/setup:claude-web`     | Prepare cloud session bootstrap files. Add `--github-actions` to review an optional inactive example. |
 | `/worktree:cleanup`     | Scan git worktrees, classify by state, and remove stale worktrees with safeguards |
 | `/worktree:restack` | Restack branches in separate worktrees; restore after; pause with `--continue` / `--abort` |
+
+### Cloud setup
+
+`/setup:claude-web` checks cloud bootstrap files, including
+`.claude/settings.json` and `scripts/install_pkgs.sh`. It needs no Actions
+workflow, API key or CI subscription token.
+
+`/setup:claude-web --github-actions` also offers to preview a manual README
+check. The job summary reports whether installation and usage guidance are
+present using fixed labels. It never publishes free-form model output.
+Setup skips repositories without a workflows directory, existing
+Claude actions, occupied `claude.yml` or `claude.yaml` paths and existing examples.
+Saving the preview creates only `.github/claude.yml.example` outside workflow
+discovery. Re-running preserves it. Setup never changes an installed workflow,
+creates secrets or starts a run.
+
+The [Claude Code Action](https://code.claude.com/docs/en/github-actions#manual-setup)
+accepts a subscription token or a metered API key. The example uses its own
+secret names. Subscription mode passes `CLAUDE_MANUAL_OAUTH_TOKEN` to
+`claude_code_oauth_token`. API mode passes `CLAUDE_MANUAL_API_KEY` to
+`anthropic_api_key`. OAuth alone cannot establish included usage. Check
+[usage credits](https://code.claude.com/docs/en/costs#add-usage-credits-to-your-subscription),
+plan limits and runner charges separately. Turn and budget caps limit a run
+but cannot guarantee zero cost.
+
+Leave the example inactive unless an owner approves the following steps.
+
+1. Review the pins, permissions, costs and trusted default branch. Protect that
+   branch and restrict the `claude-manual` environment to it with required
+   reviewers. If those protections are unavailable, leave the example inactive.
+2. Store only the chosen secret in that environment. Avoid same-named repository
+   or organization secrets. Use a clean, isolated runner without ambient
+   credentials. Never expose the token to untrusted CI or a PR checkout.
+3. Set the repository variable `CLAUDE_MANUAL_RUNNER` to the approved runner
+   label. After reviewing the file, move it to `.github/workflows/claude.yml`
+   on the default branch and set `CLAUDE_MANUAL_ENABLED` to `true`.
+4. Dispatch from the protected default branch and explicitly authorize usage
+   for that run. A missing secret fails the job before the model runs.
+   Retries require a fresh dispatch with new approval. Unset
+   `CLAUDE_MANUAL_ENABLED` to block future runs.
 
 ### `/worktree:restack` recovery
 

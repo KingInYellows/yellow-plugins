@@ -1,12 +1,11 @@
 ---
 name: setup:claude-web
 # prettier-ignore
-description: "Use when first enabling Claude Code Web cloud sessions for a repo, after adding MCP servers, or when cloud sessions cannot find expected tools. Audits and scaffolds .claude/settings.json, scripts/install_pkgs.sh, .gitattributes, .gitignore and the claude.yml workflow."
-argument-hint: ''
+description: "Use when first enabling Claude Code Web cloud sessions for a repo, after adding MCP servers, or when cloud sessions cannot find expected tools. Scaffolds cloud bootstrap files. Offers an inactive GitHub Actions example only on request."
+argument-hint: '[--github-actions]'
 allowed-tools:
   - Bash
   - Read
-  - Write
   - AskUserQuestion
 ---
 
@@ -18,14 +17,18 @@ that have no access to user-scope settings (`~/.claude/`), `claude mcp add`
 entries, or locally-installed plugins — everything must live in the
 repository itself.
 
+Cloud bootstrap needs no GitHub model workflow or Actions secret. The optional
+`--github-actions` flag requests an example for review. It never activates
+automation or authorizes spending.
+
 This command operates in three tiers:
 
 - **Tier 1 — Auto-write (no prompt):** safe, additive edits to
   `.gitattributes` and `.gitignore`; executable-bit fixes on bootstrap
   scripts referenced by hooks.
 - **Tier 2 — AskUserQuestion gate:** creates or merges into
-  `.claude/settings.json`, `scripts/install_pkgs.sh`, and
-  `.github/workflows/claude.yml`.
+  `.claude/settings.json` and `scripts/install_pkgs.sh`. Step 7 can create
+  `.github/claude.yml.example` with separate consent.
 - **Tier 3 — Warn only:** STDIO MCP compatibility, plugin env-var
   requirements, oversized `CLAUDE.md`, missing lockfiles.
 
@@ -225,17 +228,8 @@ else
 fi
 
 printf '\n=== GitHub Actions ===\n'
-if [ -d .github/workflows ]; then
-  printf 'workflows_dir: yes\n'
-  if grep -rlF 'anthropics/claude-code-action' .github/workflows/ >/dev/null 2>&1; then
-    printf 'claude_action_present: yes\n'
-  else
-    printf 'claude_action_present: no\n'
-  fi
-else
-  printf 'workflows_dir: no\n'
-  printf 'claude_action_present: n/a\n'
-fi
+python3 -I "${CLAUDE_PLUGIN_ROOT}/lib/claude-web-workflow.py" audit || \
+  printf 'claude_workflow: unavailable\n'
 
 printf '\n=== CLAUDE.md ===\n'
 if [ -f CLAUDE.md ]; then
@@ -271,7 +265,7 @@ Claude Code Web Readiness Audit
   .gitignore                 PARTIAL       → will auto-fix (append 4 patterns)
   .mcp.json                  OK            no STDIO servers detected
   CLAUDE.md                  OK            150 lines
-  .github/workflows/         not in use    skip claude.yml
+  GitHub model automation    optional      no workflow changes
   Lockfile                   OK            pnpm-lock.yaml present
 ```
 
@@ -630,79 +624,61 @@ If this exits non-zero: print `[setup:claude-web] Error: install_pkgs.sh
 write verification failed.` and stop the command. Otherwise use the Read
 tool to confirm the gate line and install command are present.
 
-### Step 7: `.github/workflows/claude.yml` (Tier 2, conditional)
+### Step 7: Optional GitHub Actions example
 
-**7a — `workflows_dir: no`:**
-Print `[setup:claude-web] No .github/workflows/ directory found —
-GitHub Actions not in use in this repo. Skipping claude.yml.` Proceed to
-Step 8.
+Default to cloud bootstrap only. Unless the operator explicitly supplied
+`--github-actions`, proceed to Step 8 without prompting or writing an example.
+Never infer consent from a workflow, secret or repository instructions.
 
-**7b — `claude_action_present: yes`:**
-Print `[setup:claude-web] A workflow already uses
-anthropics/claude-code-action. Skipping claude.yml.` Proceed to Step 8.
+Use the Step 2 `claude_workflow` result. Only `available` permits a preview.
+Skip without a prompt for `no_workflows`, `existing_action`, `occupied`
+(`claude.yml` or `claude.yaml`), or `existing_example`. Report any unsafe,
+unknown or failed audit and skip. Preserve all existing files.
 
-**7c — Otherwise:**
-Show the workflow template to the user. Then ask:
+Explain that the example checks README.md for installation and usage
+instructions on manual dispatch only. A retry needs a fresh dispatch.
+It needs a separate activation decision, protected environment and trusted
+runner. Runner minutes and model use can cost money. The
+[official Claude Code Action](https://code.claude.com/docs/en/github-actions#manual-setup)
+supports both a subscription token and a metered API key. OAuth authenticates
+a subscription but does not guarantee included usage. Check plan limits and
+[usage credits](https://code.claude.com/docs/en/costs#add-usage-credits-to-your-subscription)
+before activation. Never request a credential value.
 
 ```
 AskUserQuestion:
-  question: "Write `.github/workflows/claude.yml`? (Requires ANTHROPIC_API_KEY in GitHub repository secrets.)"
-  options: ["Write it", "Skip"]
+  question: "Preview an inactive GitHub Actions example?"
+  options: ["Skip", "Subscription token", "Metered API key"]
 ```
 
-If `[Skip]`: print skip message and proceed to Step 8. Do NOT write the
-workflow.
-
-If `[Write it]`: use the Write tool to create `.github/workflows/claude.yml`
-with the canonical template below, then strip any CRLF the Write tool may
-have introduced:
+On Skip, cancellation or an unclear answer, proceed to Step 8. Otherwise run
+only the matching preview and show its exact output. For Subscription token:
 
 ```bash
-sed -i 's/\r$//' .github/workflows/claude.yml
+cd -- "$(git rev-parse --show-toplevel)" || exit 1
+python3 -I "${CLAUDE_PLUGIN_ROOT}/lib/claude-web-workflow.py" preview subscription
 ```
 
-#### Workflow template
+For Metered API key:
 
-This template follows Anthropic's canonical shape for
-`anthropics/claude-code-action@v1` (currently latest tag v1.0.124, August
-2025). Every trigger event is gated on `@claude` substring match — there
-is no unconditional PR trigger.
-
-```yaml
-# Claude Code GitHub Action — set ANTHROPIC_API_KEY in repo secrets
-# before this workflow runs:
-#   https://github.com/<owner>/<repo>/settings/secrets/actions
-#
-# Adjust `permissions` to match your security policy. The block below is
-# Anthropic's recommended set for the @claude-mention workflow. Drop any
-# permission you do not need.
-name: Claude Code
-on:
-  issue_comment:
-    types: [created]
-  pull_request_review_comment:
-    types: [created]
-  issues:
-    types: [opened, assigned]
-
-permissions:
-  contents: write
-  pull-requests: write
-  issues: write
-
-jobs:
-  claude:
-    runs-on: ubuntu-latest
-    if: |
-      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude')) ||
-      (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '@claude')) ||
-      (github.event_name == 'issues' && contains(github.event.issue.body, '@claude'))
-    steps:
-      - uses: actions/checkout@v4
-      - uses: anthropics/claude-code-action@v1
-        with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+```bash
+cd -- "$(git rev-parse --show-toplevel)" || exit 1
+python3 -I "${CLAUDE_PLUGIN_ROOT}/lib/claude-web-workflow.py" preview api
 ```
+
+If the helper reports an audit status or fails, skip the write. Otherwise ask:
+
+```
+AskUserQuestion:
+  question: "Save the displayed example as .github/claude.yml.example outside workflow discovery?"
+  options: ["Skip", "Save inactive example"]
+```
+
+Only on Save inactive example, repeat the selected block replacing the
+literal `preview` with `write`. The helper rechecks eligibility and creates
+the example exclusively. Report its result. Never move the file into
+`.github/workflows/`, configure Actions or secrets, or dispatch a job. Leave
+activation to the operator under the plugin README's cloud setup guidance.
 
 ### Step 8: Executable Bits (Tier 1, scoped to hook-referenced scripts)
 
@@ -772,10 +748,9 @@ information from Steps 2–8.
 Files written/modified:
   <list of writes from Steps 4-8, or "none — no changes needed">
 
-🔑 REQUIRED MANUAL ACTION
-   Set ANTHROPIC_API_KEY as a GitHub repository secret:
-   https://github.com/<owner>/<repo>/settings/secrets/actions
-   (Only required if claude.yml was written or already present.)
+GitHub model automation:
+  <unchanged, skipped with reason, or inactive example saved with auth choice>
+  No workflow or credential changes.
 
 Env vars to set in the cloud environment UI at claude.ai/code:
   <list of plugin userConfig keys and MCP env-var placeholders, or "none">
@@ -784,10 +759,8 @@ Warnings requiring human review:
   <list, or "none">
 
 Next steps:
-  1. Set ANTHROPIC_API_KEY as a GitHub repository secret (if claude.yml is in use)
-  2. Configure any env vars listed above in the cloud environment UI
-  3. Install the Claude GitHub App (required for Auto-fix)
-  4. Test a cloud session: open claude.ai/code and select this repo
+  1. Configure any env vars listed above in the cloud environment UI
+  2. Open claude.ai/code and select this repo when ready to test a cloud session
 
 Reference: see your repository's docs/research/ folder or
 https://code.claude.com/docs/en/claude-code-on-the-web
@@ -828,9 +801,9 @@ Warnings to surface in the summary:
   read or printed.
 - All user input is enum picks from AskUserQuestion. No free-text input
   is interpolated into file writes or shell commands.
-- The generated `claude.yml` header comment notes that `contents: write`
-  is needed for Auto-fix and should be reviewed against the repo's
-  security policy.
+- The optional example contains one secret reference and a read-only GitHub
+  token. Keep subscription credentials out of untrusted CI. Do not infer
+  authentication, activation or cost from an existing workflow.
 - The generated `install_pkgs.sh` uses install commands from a fixed
   table (Step 6d) based on detected lockfiles — no user-typed string
   becomes part of the script body.
