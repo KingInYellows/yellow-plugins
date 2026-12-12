@@ -110,8 +110,8 @@ row's id.
 
 `cases/examples/` holds two files marked `"example": true` that only show the
 format. Their SHAs are made up; `prepare` loads them only with `--examples` and
-a real case must never set `example`. Ten confirmed cases ship (confirmed
-2026-11-04). Three of them (`1645-`, `1648-`, `1649-`) point at intermediate PR
+a real case must never set `example`. The December 12 corpus has 19 confirmed
+cases. Three of them (`1645-`, `1648-`, `1649-`) point at intermediate PR
 commits that are not on `main`; if `prepare` says a commit is missing, fetch it
 by SHA (`git fetch origin <sha>`).
 
@@ -279,41 +279,92 @@ CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p --setting-sources "" --strict-m
 python3 -m unittest discover scripts/eval/review-gate/tests
 ```
 
-They spend nothing and are not run by CI (no Python tests are). They cover
-schema validation, `prepare` on a throwaway repo (synthetic controls included),
+CI runs these tests in the free `eval-offline` job. They cover schema
+validation, `prepare` on a throwaway repo (synthetic controls included),
 `--dry-run`, fingerprint skips, grading (recall, FP rate, incomplete runs, the
 keep/drop rule), and harvest parsing of fixture git history and fixture API
 JSON, hunk mapping onto target heads, reviewed-head tagging, and the CI-failure
 source.
 
-## Interactive default promotion (CLAUDE-318)
+## Protected-panel dispatch experiment (CLAUDE-318)
 
-Run paired Git fixtures through the real eval preparation and workflow dispatcher
-with stub hunters:
+The installed plugin, the persona default and advisory CI are unchanged.
+`panel_stage.py` copies the three reviewer plugins and the eval runner to a new
+directory, applies `panel-floor.patch` there, and installs the same
+`panel_floor.py` the evaluator calls as the interactive shadow's argument
+builder. It checks the exact Git blob IDs before and after application. If a
+source file changes, review and regenerate the patch on that revision before
+collecting a new baseline. Never apply this experiment to an installed plugin.
 
 ```sh
-EVAL_REVIEW_PANEL_FLOOR=1 pnpm exec vitest run tests/integration/review-gate-workflow.test.ts -t 'interactive default promotion'
+EVAL_REVIEW_PANEL_FLOOR=1 pnpm exec vitest run tests/integration/review-gate-workflow.test.ts
 ```
 
-The current caller and dispatcher sent two hunters to each deliberately
-low-risk security policy, auth and shell case. The candidate sent the full
-twelve-persona eval roster. A mixed medium-risk auth and docs change also sent
-twelve. Ordinary low-risk prose kept two hunters and ordinary medium kept four.
-The fixtures cover renames out of auth, a deleted extensionless shell script,
-an env shebang, quoted paths and explicit persona exclusions.
+The regular suite exercises the candidate dispatcher with the flag missing,
+false and true. It also round-trips names echoed from the displayed list.
+Backslashes, control characters and fence delimiters have reversible spellings.
+An exact lookup maps a hunter or verifier's copy back to the raw Git path.
 
-To prepare the candidate side of the existing recall evaluation, add
-`--panel-floor-candidate` to `eval.py prepare` and use a separate work
-directory for each arm. It takes changed paths from the pinned Git trees, sees
-both sides of moves, and checks old and new blob shebangs. A protected security
-or auth path, shell filename or shell interpreter sets
-`candidate_protected_panel`. The eval caller adds the CI roster to the
-requested hunters and the workflow honors explicit exclusions and its ordinary
-verifier tier. The interactive shadow and CI callers omit the candidate field.
+The opt-in Git fixtures exercise two separate inputs with stub agents.
 
-Before switching the interactive default, use the same reviewer revision to
-compare incident recall, control false positives, total tokens and lead context
-at low and medium risk. The paired fixture tests measure dispatch, and the
-model-backed recall and cost comparison is still pending. Keep the explicit
-persona fallback. Run the same changed-path extraction and full-roster
-selection in the interactive caller if the candidate passes.
+- The eval starts with `ci.select_hunters`. Fourteen deliberately protected
+  changes, including `OAuth2Middleware`, a rename out of auth and a deleted
+  extensionless shell script, request all twelve hunters. Ordinary low and
+  medium controls keep two and four. Those are eval counts.
+- The staged interactive shadow reference calls the same builder with a sample
+  final Step 4 roster containing an extra persona. The workflow retains that
+  persona on protected rows and ordinary medium rows. The helper checks both
+  sides of renames and old and new shebangs. The dispatch tests also check
+  explicit exclusions and the original verifier tier. This fixture cannot
+  establish which names a real Step 4 run chose.
+
+### Matched recall inputs
+
+Use a full checkout of each source repo at its trusted default branch. Set
+`YELLOW_GOAL` to the yellow-goal checkout and `RUN` to a private directory
+outside both repos. The following commands prepare inputs without using a model.
+
+```sh
+eval_dir=scripts/eval/review-gate
+python3 "$eval_dir/panel_stage.py" --stage "$RUN/reviewer"
+python3 "$eval_dir/eval.py" prepare "$RUN/base" \
+  --repo-dir "KingInYellows/yellow-goal=$YELLOW_GOAL"
+python3 "$RUN/reviewer/$eval_dir/eval.py" prepare "$RUN/panel" \
+  --panel-floor-candidate --repo-dir "KingInYellows/yellow-plugins=$PWD" \
+  --repo-dir "KingInYellows/yellow-goal=$YELLOW_GOAL"
+cmp "$RUN/base/items.json" "$RUN/panel/items.json"
+python3 "$eval_dir/eval.py" run "$RUN/base" --dry-run
+python3 "$RUN/reviewer/$eval_dir/eval.py" run "$RUN/panel" --dry-run
+```
+
+Use each arm's own runner throughout. Its fingerprint covers the plugins it
+loads and rejects inputs that drift after preparation. On December 12 at
+`332a323ce`, all 29 pairs had identical diffs, grading inputs and tiers. The
+protected floor expanded the following **requested** eval rosters. No row
+excluded a reviewer.
+
+| Tier   | Rows | Protected | Base hunters | Candidate hunters |
+| ------ | ---: | --------: | -----------: | ----------------: |
+| Low    |    2 |         0 |            4 |                 4 |
+| Medium |   10 |         4 |           76 |                90 |
+| High   |   17 |        12 |          180 |               196 |
+
+### Promotion remains gated
+
+Run the [eval gate](../../../CONTRIBUTING.md#eval-gate) at a fixed revision with
+19 incidents (22 goldens) and 10 controls. Register the two baseline rates,
+noise floor, pass bar, repetitions and result directory in the PR before editing
+the default. The single December 10 pass omitted the new yellow-goal case. It
+cannot establish the floor. Use separate directories for each repetition.
+Require unchanged or better Important recall, no rise in control false positives
+and a passing `grade --baseline` verdict. Missing or incomplete rows cannot
+qualify the change.
+
+Separately compare real report-only persona and workflow runs using the same
+pinned base and head, settings, model and depth. Verify each launched roster and
+the protected floor against the actual Step 4 selection. Include the verifier
+and every child in total tokens. Record lead input separately. Both measures
+must drop beyond the baseline spread at **each** of low and medium risk. A
+parent cost, a planned roster or a shadow run alongside the full persona fan-out
+cannot establish those savings. Until both gates pass, retain the persona
+default. Keep an explicit persona fallback after promotion.

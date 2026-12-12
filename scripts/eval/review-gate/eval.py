@@ -55,6 +55,7 @@ hv = _load("review_gate_harvest", os.path.join(HERE, "harvest.py"))
 # the reviewer set CI would pick. ci.py loads this file only lazily.
 ci = _load("review_gate_ci", os.path.join(HERE, "..", "..", "ci", "review-gate", "ci.py"))
 floor = _load("review_panel_floor", os.path.join(HERE, "panel_floor.py"))
+panel_stage = _load("review_panel_stage", os.path.join(HERE, "panel_stage.py"))
 REPO = ms.REPO
 
 WORKFLOW = "yellow-review:review-gate"
@@ -315,10 +316,7 @@ def _write_item_diff_and_changed(work, doc, repo_dir):
     diff_text = ms.git("diff", "--no-color", "--no-ext-diff", span, cwd=repo_dir)
     with open(diff_path, "w", encoding="utf-8") as handle:
         handle.write(diff_text)
-    # Git quotes even ordinary Unicode paths without -z and a newline can
-    # occur inside one filename. Preserve the actual names in the prompts.
-    changed_raw = subprocess.check_output(["git", "diff", "--name-only", "-z", span, "--"], cwd=repo_dir)
-    changed = [os.fsdecode(f) for f in changed_raw.split(b"\0") if f]
+    changed = floor.changed_files(repo_dir, doc["base"], doc["head"])
     return diff_path, diff_text, changed
 
 
@@ -337,9 +335,8 @@ def _build_item_args(doc, kind, repo_dir, diff_info, panel_floor_candidate):
             risk["tier"], changed, risk.get("lines"), diff_text),
         "exclude": doc.get("exclude", []), "dismissed": [],
     }
-    if panel_floor_candidate and floor.protected_changes(repo_dir, doc["base"], doc["head"]):
-        args["candidate_protected_panel"] = True
-        args["include"] = list(dict.fromkeys([*args["include"], *ci.ORDER]))
+    if panel_floor_candidate:
+        args.update(floor.panel_args(repo_dir, doc["base"], doc["head"], args["include"], changed))
     return risk, args
 
 
@@ -379,6 +376,13 @@ def _write_prepare_outputs(work, rows, items, heads):
 
 
 def prepare(work, items, dirs, model, only=None, panel_floor_candidate=False):
+    if panel_floor_candidate:
+        try:
+            panel_stage.check_files(panel_stage.ROOT, True)
+        except (OSError, ValueError) as err:
+            sys.exit(f"prepare: {err}. Stage the candidate with panel_stage.py --stage DIR first.")
+    elif (panel_stage.ROOT / panel_stage.HELPER).exists():
+        sys.exit("prepare: use --panel-floor-candidate with the staged reviewer only")
     _ensure_work_dirs(work)
     selected = [item for item in items if not only or item[1]["id"] in only]
     ctx = {"dirs": dirs, "model": model, "reviewer": reviewer_hash(), "panel_floor_candidate": panel_floor_candidate}

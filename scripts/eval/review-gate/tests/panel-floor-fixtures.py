@@ -1,18 +1,26 @@
 """Prepare paired real Git changes and print the actual args consumed by the VM test."""
 
 import json
+import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
 
 
 EVAL = Path(__file__).resolve().parents[1] / "eval.py"
+STAGE = EVAL.with_name("panel_stage.py")
+STEP4 = [
+    "project-compliance-reviewer", "correctness-reviewer",
+    "maintainability-reviewer", "project-standards-reviewer", "agent-native-reviewer",
+]
 # Each change is relative to the common base; None removes the old path.
 ROWS = {
     "zshenv-low": {"config/.zshenv": "export LANG=C"},
     "profile-low": {"shell/.profile": "export LANG=C"},
     "acronym-auth": {"src/JWTAuthMiddleware.ts": "export {}"},
+    "oauth2-low": {"src/OAuth2Middleware.ts": "export {}"},
     "security-low": {"src/security/policy.ts": "a"},
     "auth-low": {"src/auth/session.ts": "a"},
     "shell-low": {"scripts/check-config.sh": "a"},
@@ -97,12 +105,12 @@ def _write_control_cases(repo, base, controls):
     _git(repo, "checkout", "--quiet", "--detach", base)
 
 
-def _run_eval_prepare(tmp, repo, cases, controls, label, flag):
+def _run_eval_prepare(tmp, repo, cases, controls, label, flag, script=EVAL):
     work = tmp / label
     subprocess.run(
         [
             sys.executable,
-            EVAL,
+            script,
             "prepare",
             work,
             "--cases",
@@ -122,19 +130,50 @@ def _run_eval_prepare(tmp, repo, cases, controls, label, flag):
     }
 
 
+def _interactive_args(root, repo, baseline):
+    # Exercise the exact helper wired into the candidate shadow reference.
+    # These are example final Step 4 inputs, not counts of real Agent calls.
+    plugin = root / "plugins/yellow-review"
+    reference = (plugin / "references/review-pr/workflow-shadow.md").read_text()
+    path = "skills/pr-review-workflow/scripts/panel-floor"
+    commands = [line for line in reference.splitlines() if path in line]
+    expected = ["python3", "${CLAUDE_PLUGIN_ROOT}/" + path, "<base>", "<head>", "<reviewer>"]
+    if len(commands) != 1 or shlex.split(commands[0]) != expected:
+        raise ValueError("candidate shadow caller no longer invokes the panel helper")
+    if "candidate_protected_panel" not in reference:
+        raise ValueError("candidate shadow caller omits the panel flag")
+    rows = {}
+    for key, args in baseline.items():
+        fields = subprocess.check_output(
+            [sys.executable, plugin / path, args["base"], args["head"], *STEP4], cwd=repo
+        )
+        rows[key] = {**args, **json.loads(fields)}
+    return rows
+
+
 def prepare_fixture(tmp):
+    root = tmp / "candidate-reviewer"
+    subprocess.run([sys.executable, STAGE, "--stage", root], check=True)
     repo = tmp / "repo"
     base = _init_base_repo(repo)
     cases, controls = tmp / "cases", tmp / "controls"
     cases.mkdir()
     controls.mkdir()
     _write_control_cases(repo, base, controls)
-    return {
-        label: _run_eval_prepare(tmp, repo, cases, controls, label, flag)
-        for label, flag in (("baseline", []), ("candidate", ["--panel-floor-candidate"]))
-    }
+    baseline = _run_eval_prepare(tmp, repo, cases, controls, "baseline", [])
+    candidate = _run_eval_prepare(
+        tmp, repo, cases, controls, "candidate", ["--panel-floor-candidate"],
+        root / "scripts/eval/review-gate/eval.py",
+    )
+    return {"baseline": baseline, "candidate": candidate,
+            "interactive": _interactive_args(root, repo, baseline)}
 
 
 if __name__ == "__main__":
+    # Never inherit a wrapper's GIT_DIR or GIT_INDEX_FILE in scratch fixtures.
+    for name in list(os.environ):
+        if name.startswith("GIT_"):
+            del os.environ[name]
+    os.environ.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
     with tempfile.TemporaryDirectory(prefix="review-panel-fixture-") as scratch:
         print(json.dumps(prepare_fixture(Path(scratch))))

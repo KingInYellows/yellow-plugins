@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
@@ -1044,7 +1045,40 @@ class HarvestCiTest(Tmp):
         self.assertEqual(found[0]["failed_jobs"], [{"job": "test", "steps": ["bats"]}])
 
 
-class PanelFloorShebangTest(unittest.TestCase):
+class PanelFloorTest(unittest.TestCase):
+    def test_candidate_does_not_diverge_from_the_ci_roster(self):
+        self.assertEqual(pf.PANEL, rg.ci.ORDER)
+
+    def test_cannot_prepare_a_candidate_on_the_unmodified_reviewer(self):
+        with self.assertRaisesRegex(SystemExit, "panel_stage.py --stage"):
+            rg.prepare("", [], {}, "sonnet", panel_floor_candidate=True)
+
+    def test_staging_refuses_to_overwrite_or_mix_inputs(self):
+        stage = rg.panel_stage
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "reviewer"
+            stage.stage(root)
+            stage.check_files(root, True)
+            with self.assertRaises(FileExistsError):
+                stage.stage(root)
+            with self.assertRaisesRegex(ValueError, "wrong panel build"):
+                stage.check_files(root, False)
+            (root / stage.HELPER).write_text("drift\n")
+            with self.assertRaisesRegex(ValueError, "helper differs"):
+                stage.check_files(root, True)
+            (root / stage.WORKFLOW).write_text("drift\n")
+            with self.assertRaisesRegex(ValueError, "wrong panel build"):
+                stage.check_files(root, True)
+
+    def test_auth_words_survive_camel_case_and_acronym_boundaries(self):
+        for name in ("JWTAuthMiddleware", "OAuth2Middleware", "OAuthClient", "useOAuth2",
+                     "JWTOAuth2Verifier", "handleAuth", "OAuth2", "HTTPAuthorization"):
+            with self.subTest(name=name):
+                self.assertTrue(pf.protected_path(f"src/{name}.ts".encode()))
+        for name in ("authorship", "Authors", "AutoFormat", "AuthoredBy"):
+            with self.subTest(name=name):
+                self.assertFalse(pf.protected_path(f"docs/{name}.md".encode()))
+
     def test_shell_shebang_matches_absolute_paths_after_env_s(self):
         for line in (
             b"#!/usr/bin/env -S /bin/bash -eu\n",
