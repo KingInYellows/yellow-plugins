@@ -17,6 +17,33 @@ const { inspect, inventory } = createRequire(import.meta.url)(
 );
 
 describe('prompt style inventory', () => {
+  it('counts each rule once per table row and includes heading prose', async () => {
+    expect(
+      await inspect(
+        [
+          '# NEVER skip this',
+          '',
+          '| MUST keep | ALWAYS review |',
+          '| --- | --- |',
+          '| Be thorough | MUST ask |',
+          '| `NEVER` | "MUST" |',
+        ].join('\n')
+      )
+    ).toEqual([
+      { line: 1, rule: 'emphasis' },
+      { line: 3, rule: 'emphasis' },
+      { line: 5, rule: 'exhortation' },
+      { line: 5, rule: 'emphasis' },
+    ]);
+  });
+
+  it('keeps live instructions between code possessives and hides quoted examples', async () => {
+    expect(await inspect("`git`'s output MUST match `gh`'s.")).toEqual([
+      { line: 1, rule: 'emphasis' },
+    ]);
+    expect(await inspect("Example: '`git`'s output MUST match'.")).toEqual([]);
+  });
+
   it('keeps literal comments and nested or multiline code spans out of the prose scan', async () => {
     const source = [
       'Use `<!--` for a literal comment opener.',
@@ -108,6 +135,7 @@ describe('prompt style inventory', () => {
       mkdirSync(folder, { recursive: true });
       writeFileSync(join(folder, 'gone.md'), 'MUST not appear.');
       writeFileSync(join(folder, 'directory.md'), 'MUST not appear.');
+      writeFileSync(join(folder, 'pipe.md'), 'MUST not appear.');
       writeFileSync(join(folder, 'kept.md'), 'MUST appear.');
       symlinkSync('kept.md', join(folder, 'link.md'));
       const trackedSubdir = join(folder, 'nested');
@@ -121,16 +149,30 @@ describe('prompt style inventory', () => {
       execFileSync('git', ['add', '.'], { cwd: root });
       rmSync(join(folder, 'gone.md'));
       rmSync(join(folder, 'directory.md'));
+      rmSync(join(folder, 'pipe.md'));
+      execFileSync('mkfifo', [join(folder, 'pipe.md')]);
       mkdirSync(join(folder, 'directory.md'));
       rmSync(trackedSubdir, { recursive: true, force: true });
       symlinkSync(externalDir, trackedSubdir);
       try {
-        expect(await inventory(root)).toEqual([
+        const skipped: string[] = [];
+        expect(
+          await inventory(root, (file: string) => skipped.push(file))
+        ).toEqual([
           {
             file: 'plugins/example/commands/kept.md',
             findings: [{ line: 1, rule: 'emphasis' }],
           },
         ]);
+        expect(skipped.sort()).toEqual(
+          [
+            'directory.md',
+            'gone.md',
+            'link.md',
+            'nested/cached.md',
+            'pipe.md',
+          ].map((name) => 'plugins/example/commands/' + name)
+        );
       } finally {
         rmSync(externalDir, { recursive: true, force: true });
       }

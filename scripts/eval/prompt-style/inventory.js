@@ -22,9 +22,10 @@ const RULES = [
 ];
 
 // Match source offsets within one rendered paragraph, heading or table cell.
-// Apostrophes within words do not open or close a quoted example.
+// Preserve an inline code boundary until possessives like `git`'s are
+// disambiguated. Its contents never participate in matching.
 const QUOTES =
-  /"[^"]*"|“[^”]*”|(?<![\p{L}\p{N}])'(?:[^']|(?<=[\p{L}\p{N}])'(?=[\p{L}\p{N}]))*'(?![\p{L}\p{N}])|‘[^’]*’/gu;
+  /"[^"]*"|“[^”]*”|(?<![\p{L}\p{N}\uFFFC])'(?:[^']|(?<=[\p{L}\p{N}\uFFFC])'(?=[\p{L}\p{N}]))*'(?![\p{L}\p{N}])|‘[^’]*’/gu;
 
 // The Markdown parser handles examples, including indentation and tabs. It
 // permits a lazy continuation even inside an unclosed list or quote fence.
@@ -78,7 +79,7 @@ function appendTextWithLines(out, value, startLine) {
   }
 }
 
-const INLINE_LEAF_TEXT = { inlineCode: ' ', html: ' ', break: '\n' };
+const INLINE_LEAF_TEXT = { inlineCode: '\uFFFC', html: ' ', break: '\n' };
 
 function nodeStartLine(node) {
   return node.position ? node.position.start.line : 1;
@@ -116,15 +117,15 @@ function extractNodeProse(node) {
 }
 
 function matchProseRules(prose, lines, startOffset, findings) {
-  const masked = prose.replace(QUOTES, (s) => s.replace(/[^\n]/g, ' '));
-  const seen = new Set();
+  const masked = prose
+    .replace(QUOTES, (s) => s.replace(/[^\n]/g, ' '))
+    .replaceAll('\uFFFC', ' ');
   for (const [rule, pattern] of RULES) {
     const re = new RegExp(pattern.source, pattern.flags + 'g');
     for (const hit of masked.matchAll(re)) {
       const line = startOffset + (lines[hit.index] || 1);
       const key = `${line}/${rule}`;
-      if (!seen.has(key)) findings.push({ line, rule });
-      seen.add(key);
+      findings.set(key, { line, rule });
     }
   }
 }
@@ -148,9 +149,9 @@ async function inspect(text) {
   // Prettier otherwise reinterprets two ordinary rules as frontmatter.
   if (/^---[ \t]*$/.test(raw[0])) raw[0] = '***';
   const tree = await parseBody(raw);
-  const findings = [];
+  const findings = new Map();
   scanTree(tree, start, findings);
-  return findings.sort((a, b) => a.line - b.line);
+  return [...findings.values()].sort((a, b) => a.line - b.line);
 }
 
 function hasRealAncestors(realRoot, parts) {
@@ -197,7 +198,14 @@ function readSource(realRoot, relFile) {
   }
 }
 
-async function inventory(root) {
+function reportSkipped(file) {
+  console.warn(
+    'Skipped unavailable or non-regular source:',
+    JSON.stringify(file)
+  );
+}
+
+async function inventory(root, onSkip = reportSkipped) {
   const realRoot = fs.realpathSync(root);
   const paths = execFileSync(
     'git',
@@ -221,7 +229,10 @@ async function inventory(root) {
   for (const file of paths) {
     if (file.startsWith('plugins/yellow-jules/')) continue;
     const source = readSource(realRoot, file);
-    if (source === null) continue;
+    if (source === null) {
+      onSkip(file);
+      continue;
+    }
     const findings = await inspect(source);
     rows.push({ file, findings });
   }

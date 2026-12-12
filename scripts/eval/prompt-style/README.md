@@ -5,6 +5,9 @@ contains source paths and line numbers for the editorial sweep. It scans
 commands, agents, skills, and their shipped references, including files
 next to `SKILL.md` and untracked source files. It excludes generated host copies, yellow-jules, frontmatter,
 fenced examples, block quotes, inline code and quoted examples.
+It counts each rule once per source line, including headings and tables.
+Missing or non-regular sources produce warnings on stderr. Reconcile each
+warning before treating the inventory as complete.
 
 At `fcf692228` the scan covered 369 files in 21 eligible plugins and returned
 176 emphasis candidates. Yellow-core had 51, yellow-council 18, yellow-debt
