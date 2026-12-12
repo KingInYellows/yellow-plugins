@@ -32,9 +32,9 @@ import {
 } from './provider-protocol.js';
 import type { SpawnEngine, SpawnResult } from './spawn.js';
 import { resolveEngineBin } from './spawn.js';
+import { validateTargetManifest } from './target-manifest.js';
 import {
   TargetRunStreamValidator,
-  validateTargetManifest,
   validApprovalId,
   type TargetSummary,
 } from './target-protocol.js';

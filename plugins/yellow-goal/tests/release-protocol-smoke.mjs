@@ -20,7 +20,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { PINNED_ENGINE_VERSION } from '../dist/pin.js';
-import { validateTargetManifest } from '../dist/target-protocol.js';
+import { validateTargetManifest } from '../dist/target-manifest.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cli = path.join(root, 'dist', 'cli.js');

@@ -14,6 +14,7 @@ const pin_js_1 = require("./pin.js");
 const provider_process_js_1 = require("./provider-process.js");
 const provider_protocol_js_1 = require("./provider-protocol.js");
 const spawn_js_1 = require("./spawn.js");
+const target_manifest_js_1 = require("./target-manifest.js");
 const target_protocol_js_1 = require("./target-protocol.js");
 function firstJsonLine(text) {
     const lines = text
@@ -799,7 +800,7 @@ async function runRealPhases(deps, input, scratchDir, lifecycle) {
         maxTotalBytes: provider_protocol_js_1.CONSUMER_LIMITS.maxStdoutBytes,
     });
     const validator = 'baseSha' in input
-        ? new target_protocol_js_1.TargetRunStreamValidator((0, target_protocol_js_1.validateTargetManifest)(manifest, input))
+        ? new target_protocol_js_1.TargetRunStreamValidator((0, target_manifest_js_1.validateTargetManifest)(manifest, input))
         : new provider_protocol_js_1.RealRunStreamValidator();
     if ('baseSha' in input && input.preview) {
         return {

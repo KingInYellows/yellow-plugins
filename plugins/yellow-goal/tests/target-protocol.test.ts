@@ -7,10 +7,8 @@ import {
   PROTOCOL_V3,
   RUN_EVENT_SCHEMA_VERSION,
 } from '../src/provider-protocol.js';
-import {
-  TargetRunStreamValidator,
-  validateTargetManifest,
-} from '../src/target-protocol.js';
+import { validateTargetManifest } from '../src/target-manifest.js';
+import { TargetRunStreamValidator } from '../src/target-protocol.js';
 
 const check = { id: 'build', command: 'pnpm build', cwd: '.' };
 const expected = {
