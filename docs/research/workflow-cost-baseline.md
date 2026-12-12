@@ -124,19 +124,27 @@ no attributable subagent usage. Check `subagentAttribution.status` as well.
 `metadata-incomplete` means that the session contained a missing, invalid,
 unreadable, or unresolved metadata record (`unresolved` counts sidecars with a
 nonempty `toolUseId` absent from all known workflow and external launch records)
-or an unreadable index. Those counts apply to each workflow in that session
-because a missing owner cannot be assigned to one run. Treat those results as
-lower bounds. `no-metadata-errors` describes the metadata that was available.
-The `tokens` field includes the lead as well.
+or an unreadable index. The `missingTranscripts` counter flags a retained
+sidecar without its matching transcript. The counts apply to each workflow in
+the session because a missing owner cannot be assigned to one run. Incomplete
+token counts and costs are lower bounds. Read share can move in either direction.
+`no-metadata-errors` describes only the available metadata. The `tokens` field
+includes the lead as well.
 
 For each of `/review:pr` and `/review:resolve`, capture matched runs under both
 lifetimes using the same change, plugin revision, roster, model and workload
 timing. Include a reuse interval longer than five minutes. Compare cache reads
 divided by total input (uncached input plus reads and writes), and compare
-subagent usage cost including the higher price for one-hour writes. Exclude runs
-with `subagentUnpricedCalls > 0` (or require `unpricedCalls === 0` in both arms)
-so partial cost totals from unpriced subagent models cannot mimic a TTL saving.
-Keep lead traffic out of both comparisons. Record the workload and sample count
+subagent usage cost including the higher price for one-hour writes. Require an
+empty `subagentTtlExclusions` array in **both** arms. Exclude the whole pair for
+incomplete attribution, null subagent usage, unknown-lifetime writes or
+`subagentUnpricedCalls > 0`. The `no-usage` reason also covers any attributed
+agent with no measured calls or a response missing valid counters on every
+block of its message ID. A measured sibling cannot fill those gaps.
+Independently verify the actual launches against the intended roster, completed
+responses and observed write lifetimes. The archive cannot detect a missing
+transcript if its sidecar is gone too. Keep lead traffic out of both
+comparisons. Record the workload and sample count
 beside each result. Adopt a longer lifetime only for a fan-out whose savings
 exceed repeat-run variation.
 

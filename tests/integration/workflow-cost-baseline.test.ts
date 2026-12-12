@@ -326,6 +326,7 @@ describe('subagents', () => {
     const [empty] = await collect();
     expect(empty.subagentTokens).toBeNull();
     expect(empty.subagentAttribution.status).toBe('no-metadata-errors');
+    expect(empty.subagentTtlExclusions).toEqual(['no-usage']);
     const path = join(dir, '-home-user-repo', 's1', 'subagents');
     for (const agent of ['gone', 'invalid', 'empty']) {
       writeSubagent('s1', agent, 'unknown', [
@@ -341,11 +342,90 @@ describe('subagents', () => {
       status: 'metadata-incomplete',
       sessionMetadataErrors: {
         missing: 1,
+        missingTranscripts: 0,
         invalid: 2,
         unreadable: 0,
         unresolved: 0,
       },
     });
+  });
+
+  it('excludes a partial sample when one launch has only its sidecar', async () => {
+    writeSession('partial', [
+      command(0, 'review:pr'),
+      assistant(1, 'lead', { output_tokens: 1 }, [
+        toolUse('kept', 'Agent', {}),
+        toolUse('lost', 'Agent', {}),
+      ]),
+    ]);
+    writeSubagent('partial', 'kept', 'kept', [
+      assistant(2, 'observed', {
+        input_tokens: 34,
+        cache_read_input_tokens: 51,
+      }),
+    ]);
+    const path = join(dir, '-home-user-repo', 'partial', 'subagents');
+    writeFileSync(
+      join(path, 'agent-lost.meta.json'),
+      JSON.stringify({ toolUseId: 'lost' })
+    );
+    writeFileSync(join(path, 'other.meta.json'), '{}');
+    const [partial] = await collect();
+    expect(partial.subagentTokens.input).toBe(34);
+    expect(partial.subagentAttribution).toMatchObject({
+      status: 'metadata-incomplete',
+      sessionMetadataErrors: { missingTranscripts: 1, missing: 0 },
+    });
+    expect(partial.subagentTtlExclusions).toEqual(['incomplete-attribution']);
+
+    writeSubagent('partial', 'lost', 'lost', []);
+    const [empty] = await collect();
+    expect(empty.subagentTtlExclusions).toEqual(['no-usage']);
+
+    writeSubagent('partial', 'lost', 'lost', [
+      assistant(3, 'restored', { input_tokens: 8 }),
+    ]);
+    const [complete] = await collect();
+    expect(complete.subagentTokens.input).toBe(42);
+    expect(complete.subagentTtlExclusions).toEqual([]);
+  });
+
+  it('rejects gaps inside an attributed child but accepts usage on a later split block', async () => {
+    writeSession('gaps', [
+      command(0, 'review:pr'),
+      assistant(1, 'lead', { output_tokens: 1 }, [
+        toolUse('launch', 'Agent', {}),
+      ]),
+    ]);
+    const measured = assistant(2, 'first', { input_tokens: 10 });
+    const split = assistant(3, 'second', {});
+    for (const usage of [
+      undefined,
+      {},
+      { input_tokens: '12' },
+      {
+        cache_creation_input_tokens: 5,
+        cache_creation: { ephemeral_1h_input_tokens: 10 },
+      },
+    ]) {
+      writeSubagent('gaps', 'child', 'launch', [
+        measured,
+        { ...split, message: { ...split.message, usage } },
+      ]);
+      const [gap] = await collect();
+      expect(gap.subagentTtlExclusions).toEqual(['no-usage']);
+      expect(gap.subagentTokens.input).toBe(10);
+    }
+
+    writeSubagent('gaps', 'child', 'launch', [
+      measured,
+      split,
+      assistant(3, 'second', { input_tokens: 2 }),
+      split,
+    ]);
+    const [complete] = await collect();
+    expect(complete.subagentTtlExclusions).toEqual([]);
+    expect(complete.subagentTokens.input).toBe(12);
   });
 
   it('distinguishes unresolved launch IDs from known external tool launches', async () => {
@@ -365,6 +445,7 @@ describe('subagents', () => {
       status: 'no-metadata-errors',
       sessionMetadataErrors: {
         missing: 0,
+        missingTranscripts: 0,
         invalid: 0,
         unreadable: 0,
         unresolved: 0,
@@ -379,6 +460,7 @@ describe('subagents', () => {
       status: 'metadata-incomplete',
       sessionMetadataErrors: {
         missing: 0,
+        missingTranscripts: 0,
         invalid: 0,
         unreadable: 0,
         unresolved: 1,
@@ -417,6 +499,7 @@ describe('subagents', () => {
     });
     expect(run.tokens).toMatchObject({ cacheWrite5m: 30, cacheWrite1h: 20 });
     expect(run.subagentUnpricedCalls).toBe(1);
+    expect(run.subagentTtlExclusions).toEqual(['unknown-ttl', 'unpriced']);
   });
 
   it('retains unclassified cache creation and infers a missing duration from the total', async () => {

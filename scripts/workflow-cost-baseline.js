@@ -272,6 +272,7 @@ async function parseSession(file, seen) {
     lead: newBucket(),
     subagents: newBucket(),
     subagentCount: 0,
+    unmeasuredSubagents: 0,
   });
   const closeNested = (endTs, endedBy) => {
     if (!nested) return;
@@ -377,10 +378,32 @@ async function parseSession(file, seen) {
   return { runs, toolUseOwner, externalToolUseIds };
 }
 
+function validSubagentUsage(usage) {
+  if (!usage) return false;
+  const total = usage.cache_creation_input_tokens;
+  const five = usage.cache_creation?.ephemeral_5m_input_tokens;
+  const hour = usage.cache_creation?.ephemeral_1h_input_tokens;
+  const counters = [
+    usage.input_tokens,
+    usage.output_tokens,
+    usage.cache_read_input_tokens,
+    total,
+    five,
+    hour,
+  ].filter((n) => n !== undefined);
+  return (
+    counters.length > 0 &&
+    counters.every((n) => Number.isSafeInteger(n) && n >= 0) &&
+    (total === undefined || total >= (five ?? 0) + (hour ?? 0))
+  );
+}
+
 /** Usage of one subagent transcript, plus the tool-use ids it issued itself. */
 async function parseSubagent(file, seen) {
   const bucket = newBucket();
   const toolUseIds = [];
+  // A split response can supply usage on any block with the same ID.
+  const missing = new Set();
   await eachRecord(file, (record) => {
     if (record.type !== 'assistant' || !record.message) return;
     const message = record.message;
@@ -388,12 +411,16 @@ async function parseSubagent(file, seen) {
       if (block && block.type === 'tool_use' && block.id)
         toolUseIds.push(block.id);
     }
-    if (message.usage && message.id && !seen.messageIds.has(message.id)) {
-      seen.messageIds.add(message.id);
-      addUsage(bucket, message.model, message.usage);
+    if (seen.messageIds.has(message.id)) return;
+    if (!message.id || !validSubagentUsage(message.usage)) {
+      missing.add(message.id);
+      return;
     }
+    missing.delete(message.id);
+    seen.messageIds.add(message.id);
+    addUsage(bucket, message.model, message.usage);
   });
-  return { bucket, toolUseIds };
+  return { bucket, toolUseIds, missingUsage: missing.size > 0 };
 }
 
 function resolveAgentPass(agents, toolUseOwner, externalToolUseIds) {
@@ -404,6 +431,8 @@ function resolveAgentPass(agents, toolUseOwner, externalToolUseIds) {
     if (owner) {
       mergeBucket(owner.subagents, agent.bucket);
       owner.subagentCount += 1;
+      if (!agent.bucket.calls || agent.missingUsage)
+        owner.unmeasuredSubagents += 1;
       for (const id of agent.toolUseIds) toolUseOwner.set(id, owner);
       agent.done = true;
       progressed = true;
@@ -429,7 +458,14 @@ function readMetaJson(metaPath, metadata) {
 
 async function readSubagentEntries(dir, names, metadata, seen) {
   const agents = [];
+  const files = new Set(names);
   for (const name of names) {
+    if (
+      /^agent-.*\.meta\.json$/.test(name) &&
+      !files.has(name.replace(/\.meta\.json$/, '.jsonl'))
+    ) {
+      metadata.missingTranscripts += 1;
+    }
     if (!/^agent-.*\.jsonl$/.test(name)) continue;
     const meta = readMetaJson(
       path.join(dir, name.replace(/\.jsonl$/, '.meta.json')),
@@ -454,7 +490,13 @@ async function attributeSubagents(
   seen
 ) {
   const dir = path.join(sessionFile.replace(/\.jsonl$/, ''), 'subagents');
-  const metadata = { missing: 0, invalid: 0, unreadable: 0, unresolved: 0 };
+  const metadata = {
+    missing: 0,
+    missingTranscripts: 0,
+    invalid: 0,
+    unreadable: 0,
+    unresolved: 0,
+  };
   let names;
   try {
     names = fs.readdirSync(dir);
@@ -502,13 +544,21 @@ function summarizeRun(run, metadata) {
   const total = newBucket();
   const subagents = newBucket();
   let subagentCount = 0;
+  let unmeasuredSubagents = 0;
   for (const part of [run, ...run.children]) {
     mergeBucket(total, part.lead);
     mergeBucket(total, part.subagents);
     mergeBucket(subagents, part.subagents);
     subagentCount += part.subagentCount;
+    unmeasuredSubagents += part.unmeasuredSubagents;
   }
   const hasErrors = Object.values(metadata).some((n) => n > 0);
+  const subagentTtlExclusions = [];
+  if (hasErrors) subagentTtlExclusions.push('incomplete-attribution');
+  if (!subagents.calls || unmeasuredSubagents)
+    subagentTtlExclusions.push('no-usage');
+  if (subagents.writesWithoutTtl) subagentTtlExclusions.push('unknown-ttl');
+  if (subagents.unpricedCalls) subagentTtlExclusions.push('unpriced');
   return {
     workflow: run.workflow,
     trigger: run.trigger,
@@ -530,6 +580,7 @@ function summarizeRun(run, metadata) {
       sessionMetadataErrors: metadata,
     },
     subagentTokens: formatSubagentTokens(subagents),
+    subagentTtlExclusions,
     unpricedCalls: total.unpricedCalls,
     subagentUnpricedCalls: subagents.unpricedCalls,
     models: total.models,
