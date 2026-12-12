@@ -9,15 +9,24 @@ November 7, 2026 (`c353b6b90`).
 
 ## Local clean-install check
 
-Run `python3 scripts/eval/frontmatter/smoke.py` with PyYAML available to Python
-and Claude Code and Git on PATH. Run `python3 -m unittest discover -s
-scripts/eval/frontmatter` for the offline harness regression tests without Claude
-Code. The script installs a generated plugin from a temporary local marketplace
-and runs it against a loopback Messages endpoint with a dummy key. It gives the
-child a file to read and scripts two Read requests followed by a text response.
-The endpoint records which turns contain a marker from the test project's
-CLAUDE.md. Synthetic token counters and replies are unsuitable for evaluating
-cost or answer quality.
+Run `python3 -m unittest discover -s scripts/eval/frontmatter` for the offline
+tests with PyYAML. These tests generate all six direct and forked command pairs
+from the shipped files and need no Claude Code installation.
+
+For the runtime check, run `python3 scripts/eval/frontmatter/smoke.py` from a
+trusted checkout on Linux or WSL with user namespaces, Bubblewrap, Git,
+PyYAML for `/usr/bin/python3` and the native Claude Code binary on PATH. The
+launcher creates a disposable root with no user profiles or managed settings,
+an empty environment and only loopback networking. It exposes the system
+tools, the probe, the six command files and the CLI read-only. It stops if
+isolation fails. A temporary home alone can still load host-managed hooks.
+
+The script installs from a temporary marketplace and serves scripted Messages
+responses locally. The lead requests a foreground agent so its tool result
+contains the handback. Each uncapped child must read two files with distinct
+markers and return both successful tool results under the expected IDs. The
+capped child must report the one-turn limit. A launch receipt, a failed Read
+or an early exit cannot count as success.
 
 | Installed plugin agent | Child requests observed on Claude Code 2.1.335 | Project marker in child requests |
 | --- | ---: | --- |
@@ -25,9 +34,14 @@ cost or answer quality.
 | `maxTurns: 1` | 1 | Present |
 | `omitClaudeMd: true` | 3 | Absent from all 3 |
 
-The parent retained its project marker and each child used the requested Haiku
-model. This exercises nested agents through the Agent tool. Running the fixture
-as the main session with `--agent` exercises different loading semantics.
+On December 12, 2026, the parent retained its project marker and each child
+used the requested Haiku model. All six direct commands took one main turn
+and the next turn used the command model. All six foreground forks took zero
+main turns, ran on their pinned model with the supplied argument and resumed
+on Opus. These scripted replies verify dispatch and field handling only.
+Quality, interactive consent and cache hit share require live trials.
+Running the fixture as the main session with `--agent` exercises different
+loading semantics.
 [Claude Code subagent frontmatter](https://code.claude.com/docs/en/sub-agents#frontmatter-reference)
 
 ## Selecting a cap

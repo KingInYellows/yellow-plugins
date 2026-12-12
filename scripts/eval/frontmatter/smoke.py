@@ -8,6 +8,7 @@ import os
 import re
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -23,6 +24,7 @@ except ImportError:
 CHILD = "YELLOW_TEST_CHILD_20B5"
 RULE = "YELLOW_TEST_PROJECT_RULE_957E"
 ARGUMENT = "YELLOW_TEST_ARG_2CE8"
+READ_MARKERS = ("YELLOW_FIXTURE_FIRST_1357", "YELLOW_FIXTURE_SECOND_2468")
 
 
 def write(path, value):
@@ -74,7 +76,7 @@ def command_definition(source, command):
 
 
 TURN_LIMIT_RE = re.compile(
-    r"(?:max(?:imum)?\s+turns?|turn\s+limit|reached\s+max)", re.I
+    r"\b(?:stopped at its 1-turn limit|reached max turns \(1\))", re.I
 )
 BASE_METADATA = {
     "name": "probe",
@@ -101,7 +103,7 @@ def _write_agent_fixtures(plugin):
             plugin / f"agents/{name}.md",
             (
                 f"---\nname: {name}\ndescription: Read the fixture.\ntools: Read\n"
-                f"model: haiku\n{field}---\n{CHILD}\nRead the supplied fixture.\n"
+                f"model: haiku\nbackground: false\n{field}---\n{CHILD}\nRead both fixtures.\n"
             ),
         )
 
@@ -113,7 +115,8 @@ def _write_command_variants(marketplace, repo):
         source = (repo / "plugins" / f"yellow-{namespace}" / "commands" / relative).read_text(encoding="utf-8")
         command = f"{namespace}:{name}"
         baseline, body = command_definition(source, command)
-        heading = next(line for line in body.splitlines() if line.startswith("# "))
+        heading = next((line for line in body.splitlines() if line.startswith("# ")), None)
+        check(heading, f"{command}: missing top-level heading")
         command_rows.append((command, baseline["model"], heading))
         for profile in ("direct", "forked"):
             meta = dict(baseline)
@@ -219,8 +222,30 @@ def _flatten_tool_content(content):
         return content
     if not isinstance(content, list):
         return ""
-    parts = [b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text"]
+    parts = [
+        b["text"] for b in content
+        if isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str)
+    ]
     return "\n".join(parts)
+
+
+def _read_succeeded(messages, number):
+    # Claude may append a system budget reminder after the tool result. Only
+    # the latest user message can acknowledge this specific scripted Read.
+    message = next((m for m in reversed(messages) if isinstance(m, dict) and m.get("role") == "user"), {})
+    content = message.get("content")
+    if not isinstance(content, list):
+        return False
+    matches = [
+        b for b in content
+        if isinstance(b, dict) and b.get("type") == "tool_result"
+        and b.get("tool_use_id") == f"toolu_read_{number}"
+    ]
+    return (
+        len(matches) == 1
+        and not matches[0].get("is_error")
+        and READ_MARKERS[number - 1] in _flatten_tool_content(matches[0].get("content"))
+    )
 
 
 class Messages(BaseHTTPRequestHandler):
@@ -299,16 +324,14 @@ class Messages(BaseHTTPRequestHandler):
             return False
         return "Agent" in tools and "Launch the test agent" in messages
 
-    def _choose_reply_block(self, request, child, messages):
-        rows = self.server.rows
-        child_turn = 1 + sum(row["child"] for row in rows)
+    def _choose_reply_block(self, request, child_turn, messages):
         tools = {t.get("name") for t in request.get("tools", [])}
-        if child and child_turn <= 2:
+        if 1 <= child_turn <= len(READ_MARKERS):
             return {
                 "type": "tool_use",
                 "id": f"toolu_read_{child_turn}",
                 "name": "Read",
-                "input": {"file_path": str(self.server.fixture)},
+                "input": {"file_path": str(self.server.fixtures[child_turn - 1])},
             }
         if self._should_delegate(tools, messages):
             self.server.delegated = True
@@ -319,7 +342,8 @@ class Messages(BaseHTTPRequestHandler):
                 "input": {
                     "subagent_type": f"probe:{self.server.agent}",
                     "description": "Read fixture",
-                    "prompt": "Read fixture.txt.",
+                    "prompt": "Read both fixtures.",
+                    "run_in_background": False,
                 },
             }
         return {"type": "text", "text": "fixture complete"}
@@ -328,14 +352,24 @@ class Messages(BaseHTTPRequestHandler):
         system = json.dumps(request.get("system"))
         messages = json.dumps(request["messages"])
         child = CHILD in system
+        child_turn = 1 + sum(row["child"] for row in self.server.rows) if child else 0
+        read_ok = child_turn <= 1 or (
+            child_turn <= len(READ_MARKERS) + 1
+            and _read_succeeded(request["messages"], child_turn - 1)
+        )
         if not child:
             self._record_agent_results(request["messages"])
-        block = self._choose_reply_block(request, child, messages)
+        if read_ok:
+            block = self._choose_reply_block(request, child_turn, messages)
+        else:
+            block = {"type": "text", "text": "fixture read failed"}
         self.server.rows.append({
             "model": request["model"],
             "child": child,
+            "read_ok": read_ok,
             "command": bool(self.server.command and self.server.command in messages),
             "argument": ARGUMENT in messages,
+            "followup": "Continue the fixture." in messages,
             "rule": RULE in messages or RULE in system,
         })
         return message_events(request["model"], block, len(self.server.rows)).encode()
@@ -437,6 +471,7 @@ def make_turn(cli, server):
 
 def _verify_child_rows(agent, count, include, rows):
     children = [r for r in rows if r["child"]]
+    check(all(r.get("read_ok") for r in children[1:]), f"{agent}: missing or failed Read")
     check(
         len(children) == count and all(r["rule"] == include for r in children),
         f"{agent}: expected {count} child turns, project rules present={include}, saw {children}",
@@ -450,13 +485,15 @@ def _verify_delegate_result(agent, agent_results):
     last = agent_results[-1]
     if agent == "cap":
         check(
-            "fixture complete" not in last["content"] and bool(TURN_LIMIT_RE.search(last["content"])),
-            f"cap: expected turn-limit exhaustion outcome, saw {last!r}",
+            not last["is_error"]
+            and "fixture complete" not in last["content"]
+            and TURN_LIMIT_RE.search(last["content"]),
+            "cap: expected turn-limit exhaustion outcome",
         )
         return
     check(
         not last["is_error"] and "fixture complete" in last["content"],
-        f"{agent}: expected successful child handback, saw {last!r}",
+        f"{agent}: expected successful child handback",
     )
 
 
@@ -486,9 +523,12 @@ def _verify_profile_turn(command, model, kind, turn):
 
 
 def _check_followup_model(command, kind, expected, cmd_model, session_id, turn):
-    _, followup = turn("Continue the fixture.", session_id)
+    result, rows = turn("Continue the fixture.", session_id)
+    followup = [r for r in rows if r["followup"] and not r["child"]]
+    check(result.get("session_id") == session_id and len(followup) == 1,
+          f"{command} {kind}: expected one resumed follow-up")
     if kind == "forked":
-        check(any("opus" in r["model"] for r in followup), "Fork changed the follow-up model")
+        check("opus" in followup[0]["model"], "Fork changed the follow-up model")
     print(
         f"{command} {kind}: main turns={expected}, command={cmd_model}, follow-up={followup[-1]['model']}",
         flush=True,
@@ -504,9 +544,12 @@ def _verify_command_case(command, model, heading, server, turn):
 def run(base, server):
     work = base / "workspace"
     write(work / "CLAUDE.md", RULE)
-    write(work / "fixture.txt", "Read-only fixture\n")
+    server.fixtures = []
+    for number, marker in enumerate(READ_MARKERS, start=1):
+        path = work / f"fixture-{number}.txt"
+        write(path, marker + "\n")
+        server.fixtures.append(path)
     write(base / "config/settings.json", {"model": "opus"})
-    server.fixture = work / "fixture.txt"
     git_env = init_isolated_repo(base, work)
     env = build_claude_env(base, server, git_env)
     cli = make_cli(work, env, server.key)
@@ -519,9 +562,48 @@ def run(base, server):
         _verify_command_case(command, model, heading, server, turn)
 
 
+def isolated_smoke():
+    # A fresh HOME does not exclude system-managed hooks. Start with an empty
+    # root and network namespace, exposing only tools and the fixture sources.
+    claude = shutil.which("claude")
+    if not claude or not shutil.which("bwrap"):
+        sys.exit("The isolated smoke needs Linux, bubblewrap and native Claude Code.")
+    script = Path(__file__).resolve()
+    repo = script.parents[3]
+    args = [
+        "--unshare-all", "--die-with-parent",
+        "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
+        "--symlink", "usr/bin", "/bin",
+        "--ro-bind", str(Path(claude).resolve()), "/runtime/claude",
+        "--ro-bind", str(script), "/sample/scripts/eval/frontmatter/smoke.py",
+    ]
+    for library in ("/usr/bin", "/usr/lib", "/usr/lib64", "/lib", "/lib64", "/usr/share/git-core"):
+        if Path(library).is_dir():
+            args.extend(["--ro-bind", library, library])
+    for namespace, name in TARGET_COMMANDS:
+        path = Path("plugins", f"yellow-{namespace}", "commands", namespace, name + ".md")
+        source = repo / path
+        check(source.is_file() and source.resolve() == source, f"Invalid fixture path: {path}")
+        args.extend(["--ro-bind", str(source), str(Path("/sample") / path)])
+    args.extend([
+        "--chdir", "/sample", "--clearenv",
+        "--setenv", "PATH", "/runtime:/usr/bin:/bin",
+        "--setenv", "HOME", "/tmp",
+        "--setenv", "LANG", "C.UTF-8",
+        "--", "/usr/bin/python3", "-B", "scripts/eval/frontmatter/smoke.py", "--inside",
+    ])
+    return subprocess.run(["bwrap", *args], check=False).returncode
+
+
 if __name__ == "__main__":
-    if not shutil.which("claude"):
-        sys.exit("Install Claude Code to run the frontmatter smoke.")
+    if sys.argv[1:] != ["--inside"]:
+        sys.exit(isolated_smoke())
+    check(
+        Path(__file__).resolve() == Path("/sample/scripts/eval/frontmatter/smoke.py")
+        and not Path("/etc/claude-code").exists()
+        and [name for _, name in socket.if_nameindex()] == ["lo"],
+        "The smoke requires a disposable loopback-only environment.",
+    )
     with tempfile.TemporaryDirectory(prefix="yellow-frontmatter-") as tmp:
         with LocalServer() as server:
             threading.Thread(target=server.serve_forever, daemon=True).start()

@@ -8,17 +8,72 @@ from unittest import mock
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection
 
+import yaml
+
 from smoke import (
     CHILD,
     MAX_BODY,
+    READ_MARKERS,
+    RULE,
     LocalServer,
+    _check_followup_model,
+    _write_command_variants,
     command_definition,
     init_isolated_repo,
+    isolated_smoke,
     verify_agent_outcome,
 )
 
 
 class CommandDefinitionTest(unittest.TestCase):
+    @mock.patch("smoke.subprocess.run")
+    @mock.patch("smoke.shutil.which", return_value=None)
+    def test_missing_isolation_does_not_run_host_cli(self, which, run):
+        which.side_effect = lambda name: "/usr/bin/claude" if name == "claude" else None
+        with self.assertRaisesRegex(SystemExit, "bubblewrap"):
+            isolated_smoke()
+        run.assert_not_called()
+
+    def test_unrelated_opus_request_cannot_mask_a_model_switch(self):
+        turn = mock.Mock(return_value=({"session_id": "same"}, [
+            {"followup": False, "model": "opus", "child": False},
+            {"followup": True, "model": "haiku", "child": False},
+        ]))
+        with self.assertRaisesRegex(RuntimeError, "follow-up model"):
+            _check_followup_model("ci:status", "forked", 0, "haiku", "same", turn)
+
+    def test_all_six_installed_command_pairs_come_from_the_real_sources(self):
+        expected = {
+            "ci:diagnose": "sonnet",
+            "ci:setup-runner-targets": "sonnet",
+            "ci:setup-self-hosted": "sonnet",
+            "ci:status": "haiku",
+            "debt:status": "haiku",
+            "semgrep:status": "haiku",
+        }
+        repo = Path(__file__).resolve().parents[3]
+        with tempfile.TemporaryDirectory() as tmp:
+            market = Path(tmp)
+            rows = _write_command_variants(market, repo)
+            self.assertEqual(len(rows), len(expected))
+            self.assertEqual({name: model for name, model, _ in rows}, expected)
+            for command, _, heading in rows:
+                namespace, name = command.split(":")
+                path = Path("commands", namespace, name + ".md")
+                source = repo / "plugins" / f"yellow-{namespace}" / path
+                head, body = source.read_text(encoding="utf-8")[4:].split("\n---\n", 1)
+                self.assertIn(heading, body.splitlines())
+                for kind in ("direct", "forked"):
+                    with self.subTest(command=command, profile=kind):
+                        generated = (market / kind / path).read_text(encoding="utf-8")
+                        self.assertTrue(generated.startswith("---\n"))
+                        header, installed = generated[4:].split("\n---\n", 1)
+                        metadata = yaml.safe_load(head)
+                        if kind == "forked":
+                            metadata.update(context="fork", background=False)
+                        self.assertEqual(yaml.safe_load(header), metadata)
+                        self.assertEqual(installed, body)
+
     def test_allowlists_parsed_fields_before_installing_a_definition(self):
         prefix = "---\nname: ci:status\nmodel: haiku\nallowed-tools: [Read]\n"
         close = "---\n# Status\n"
@@ -40,7 +95,7 @@ class MessagesTest(unittest.TestCase):
         self.server = LocalServer()
         self.server.agent = "control"
         self.server.command = None
-        self.server.fixture = "fixture.txt"
+        self.server.fixtures = ("fixture-1.txt", "fixture-2.txt")
         self.worker = threading.Thread(target=self.server.serve_forever)
         self.worker.start()
 
@@ -80,9 +135,48 @@ class MessagesTest(unittest.TestCase):
         self.assertEqual(responses[0][0], 200)
         self.assertIn(b"toolu_read_1", responses[0][1])
         self.assertEqual(len(self.server.rows), 1)
-        request["messages"].append({"role": "user", "content": "Read result"})
+        request["messages"].append(self.read_result(1))
         self.assertIn(b"toolu_read_2", self.post(request, **headers)[1])
         self.assertEqual(len(self.server.rows), 2)
+
+    @staticmethod
+    def read_result(number, **changes):
+        block = {
+            "type": "tool_result",
+            "tool_use_id": f"toolu_read_{number}",
+            "content": [{"type": "text", "text": READ_MARKERS[number - 1]}],
+        }
+        block.update(changes)
+        return {"role": "user", "content": [block]}
+
+    def test_handback_requires_both_successful_matching_reads(self):
+        headers = {"x-api-key": self.server.key}
+        request = {"model": "haiku", "messages": [], "system": CHILD + RULE}
+        self.assertIn(b"fixture-1.txt", self.post(request, **headers)[1])
+        request["messages"].append(self.read_result(1))
+        self.assertIn(b"fixture-2.txt", self.post(request, **headers)[1])
+        request["messages"].append(self.read_result(2, content=READ_MARKERS[1]))
+        request["messages"].append({"role": "system", "content": "budget"})
+        self.assertIn(b"fixture complete", self.post(request, **headers)[1])
+        handback = [{"is_error": False, "content": "fixture complete"}]
+        lead = {"child": False, "rule": True}
+        verify_agent_outcome("control", 3, True, [lead, *self.server.rows], handback)
+        for changes in (
+            {"is_error": True},
+            {"content": "Permission denied"},
+            {"content": READ_MARKERS[0]},
+            {"tool_use_id": "toolu_read_1"},
+        ):
+            with self.subTest(changes=changes):
+                self.server.reset_turn()
+                request["messages"] = []
+                self.post(request, **headers)
+                request["messages"].append(self.read_result(1))
+                self.post(request, **headers)
+                request["messages"].append(self.read_result(2, **changes))
+                self.assertIn(b"fixture read failed", self.post(request, **headers)[1])
+                with self.assertRaisesRegex(RuntimeError, "failed Read"):
+                    verify_agent_outcome("control", 3, True, [lead, *self.server.rows], handback)
 
     def test_distinguishes_cap_exhaustion_from_child_failure(self):
         headers = {"x-api-key": self.server.key}
@@ -106,6 +200,10 @@ class MessagesTest(unittest.TestCase):
             verify_agent_outcome("cap", 1, True, self.server.rows, self.server.agent_results)
         self.assertIn("turn-limit exhaustion", str(err.exception))
         verify_agent_outcome("cap", 1, True, self.server.rows, [{"is_error": False, "content": "Error: Reached max turns (1)"}])
+        limit = "NOTE: this agent stopped at its 1-turn limit before finishing."
+        verify_agent_outcome("cap", 1, True, self.server.rows, [{"is_error": False, "content": limit}])
+        with self.assertRaisesRegex(RuntimeError, "turn-limit exhaustion"):
+            verify_agent_outcome("cap", 1, True, self.server.rows, [{"is_error": True, "content": limit}])
         self.assertRaises(RuntimeError, verify_agent_outcome, "control", 1, True, self.server.rows, [{"is_error": True, "content": "failed"}])
 
     def test_git_init_is_isolated_from_caller_environment(self):
