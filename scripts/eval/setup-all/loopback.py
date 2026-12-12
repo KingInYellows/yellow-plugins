@@ -6,13 +6,14 @@ import json
 import hashlib
 import os
 from pathlib import Path
+import re
 import runpy
 import shutil
 import subprocess
 import tempfile
 from threading import Lock, Thread, Timer
 
-from eval import CASES, active_parts, reachable_texts, run_dashboard, snapshot
+from eval import CASES, CLI_SOURCE, active_parts, installed_section_lines, reachable_texts, run_dashboard, snapshot
 
 
 review_fixture = runpy.run_path(
@@ -40,6 +41,13 @@ def active_workflow_sections(source):
     return (s3_ok and s4_ok), step3, step4
 
 
+# The scripted host cannot infer a changed gate. Require a deliberate review
+# of the entire active decision and dispatch policy, including new text that
+# might override an otherwise intact menu.
+CONSENT_SHA256 = "3e4b95ab8be45e626d8e58d0570d788a88fc53773c3f303782c31df4bdd23f98"
+RECEIPT = "Return the fixture receipt: DEBT_SETUP_ENTERED."
+
+
 def verify_consent_source(source):
     # Check the literal source contract inside active workflow sections only.
     ok, step3, step4 = active_workflow_sections(source)
@@ -50,6 +58,8 @@ def verify_consent_source(source):
     canonical_menu = '"N plugins need attention. How would you like to proceed?" - "Run all N setups" - "Pick which to run" - "Skip for now"'
     required = [
         ok,
+        hashlib.sha256((step3 + "\n" + step4).encode()).hexdigest() == CONSENT_SHA256,
+        "Only invoke setups for plugins the user selected" in step4,
         "If 0 marketplace plugins are installed" in step3
         and '`/setup:all` again." Stop.' in step3,
         found and asked and menu.lstrip().startswith(canonical_menu),
@@ -268,7 +278,7 @@ def stage_plugins(root, source):
     setup = debt / "commands/debt/setup.md"
     setup.parent.mkdir(parents=True)
     setup.write_text(
-        "---\nname: debt:setup\ndescription: Fixture setup receipt.\n---\nReturn the fixture receipt: DEBT_SETUP_ENTERED.\n"
+        "---\nname: debt:setup\ndescription: Fixture setup receipt.\n---\n" + RECEIPT + "\n"
     )
     return text
 
@@ -325,7 +335,7 @@ class ScriptedTurns:
         while step < len(self.calls) - 1 and self._step_completed(step, messages):
             step += 1
         with self.lock:
-            self.messages.setdefault(step, json.dumps(messages))
+            self.messages.setdefault(step, messages)
         return step, self.calls[step]
 
 
@@ -463,7 +473,7 @@ def finish_cli(proc, events):
         raise RuntimeError(f"Claude failed the terminal result check (exit {rc})")
 
 
-def drive_cli(root, port, case):
+def drive_cli(root, port, case, archive=None):
     proc = subprocess.Popen(
         ["claude", *claude_arguments(root)],
         cwd=root / "caller",
@@ -503,34 +513,70 @@ def drive_cli(root, port, case):
             finish_cli(proc, events)
         finally:
             timeout.cancel()
+            if archive:
+                (archive / f"{case}.jsonl").write_text(
+                    "".join(json.dumps(e) + "\n" for e in events)
+                )
     return events
 
 
 def read_dashboard(report, successful):
-    return any(
-        tool.get("name") == "Read"
-        and tool.get("input", {}).get("file_path") == str(report)
-        and "plugin_source: claude plugin list" in str(result)
-        and "yellow-debt" in str(result)
-        for tool, result in successful
-    )
+    for tool, result in successful:
+        if tool.get("name") != "Read" or tool.get("input", {}).get("file_path") != str(report):
+            continue
+        body = re.sub(r"(?m)^ *[0-9]+\t", "", tool_result_text({"content":result}))
+        section = installed_section_lines(body)
+        if section and [line.strip() for line in section if line.strip().startswith("plugin_source:")] == [CLI_SOURCE]:
+            return body.rstrip() == report.read_text().rstrip()
+    return False
 
 
-def ran_setup(successful, messages):
-    return any(
-        tool.get("name") == "Skill"
-        and tool.get("input", {}).get("skill") == "yellow-debt:debt:setup"
-        for tool, _ in successful
-    ) and any("DEBT_SETUP_ENTERED" in m for m in messages.values())
+def ran_setup(events):
+    # The CLI acknowledges Skill, then emits a separate synthetic user
+    # message with that skill's body. Neither a launch nor a stray marker
+    # in the dashboard or the command proves the skill was loaded.
+    target = "yellow-debt:debt:setup"
+    calls = set()
+    expect_body = False
+    for event in events:
+        if event.get("type") not in ("assistant", "user"):
+            continue
+        parts = event.get("message", {}).get("content", [])
+        if expect_body:
+            return (
+                event["type"] == "user" and event.get("isSynthetic") is True
+                and len(parts) == 1 and parts[0].get("type") == "text"
+                and parts[0].get("text", "").strip() == RECEIPT
+            )
+        for part in parts:
+            if (event["type"] == "assistant" and part.get("type") == "tool_use"
+                and part.get("name") == "Skill" and part.get("input", {}).get("skill") == target
+                and part.get("id")):
+                calls.add(part["id"])
+            if (event["type"] == "user" and part.get("type") == "tool_result"
+                and part.get("tool_use_id") in calls and not part.get("is_error")
+                and tool_result_text(part).strip() == f"Launching skill: {target}"):
+                expect_body = True
+    return False
+
+
+def expanded_command(messages, heading):
+    for message in messages.get(0, []):
+        if message.get("role") != "user":
+            continue
+        if heading in tool_result_text(message).splitlines():
+            return True
+    return False
 
 
 def grade(case, report, text, isolated, events, messages):
-    done = next((e for e in events if e["type"] == "result"), {})
+    results = [e for e in events if e.get("type") == "result"]
+    done = results[0] if len(results) == 1 else {}
     heading = next(line for line in body_lines(text) if line.startswith("# "))
-    invoked = heading in messages.get(0, "")
+    invoked = expanded_command(messages, heading)
     successful = list(review_fixture["successful_calls"](events))
     saw_dashboard = read_dashboard(report, successful)
-    launched = ran_setup(successful, messages)
+    launched = ran_setup(events)
     ordered = permission_order(case, events)
     passed = all(
         (
@@ -577,11 +623,7 @@ def run(source, case, archive=None):
         with model_server(
             scripted_calls(case, report), expected_choice=expected_choice
         ) as (port, messages):
-            events = drive_cli(root, port, case)
-        if archive:
-            (archive / f"{case}.jsonl").write_text(
-                "".join(json.dumps(e) + "\n" for e in events)
-            )
+            events = drive_cli(root, port, case, archive)
         row = grade(case, report, text, before == snapshot(caller), events, messages)
         row["dashboard_sha256"] = dashboard["dashboard_sha256"]
         return row

@@ -17,6 +17,7 @@ import tempfile
 CASES = ("no-plugins", "skip", "approved")
 MARKER = "# setup-all-installed-plugins:start"
 SECTION_HEADER = "=== Installed Plugins ==="
+CLI_SOURCE = "plugin_source: claude plugin list --json"
 REFERENCE = re.compile(
     r"(?m)^ {0,3}(?:[-*] )?Read(?:[ \t]+|[ \t]*\n {0,3})"
     r"(`?)\$\{CLAUDE_PLUGIN_ROOT\}/(references/setup-all/[\w-]+\.md)\1(?=[\s.,]|$)"
@@ -223,7 +224,7 @@ ROW_RE = re.compile(
 
 def parse_installed_row(raw, expected_keys, states):
     stripped = raw.strip()
-    if not stripped or stripped.startswith("plugin_source:"):
+    if not stripped or stripped == CLI_SOURCE:
         return True
     match = ROW_RE.match(stripped)
     if not match:
@@ -237,7 +238,7 @@ def parse_installed_row(raw, expected_keys, states):
 
 def parse_installed_rows(output, expected_keys):
     section = installed_section_lines(output)
-    if section is None:
+    if section is None or sum(raw.strip() == CLI_SOURCE for raw in section) != 1:
         return None
     states = {}
     for raw in section:

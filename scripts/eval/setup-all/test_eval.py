@@ -20,10 +20,13 @@ from eval import (
 )
 from loopback import (
     APPROVE,
+    RECEIPT,
     QUESTION,
     SKIP,
     ScriptedTurns,
     control_answer,
+    drive_cli,
+    grade,
     finish_cli,
     permission_order,
     question_input,
@@ -213,11 +216,56 @@ class SourceAndHost(unittest.TestCase):
         proc.wait.return_value = 0
         finish_cli(proc, [success])
 
+    def test_failed_cli_preserves_partial_trace(self):
+        event = {"type": "assistant", "message": {"content":[]}}
+        proc = Mock()
+        proc.stdout = [json.dumps(event) + "\n"]
+        proc.wait.return_value = 1
+        with tempfile.TemporaryDirectory() as path, patch("loopback.subprocess.Popen", return_value=proc):
+            root = Path(path)
+            with self.assertRaisesRegex(RuntimeError, "terminal result"):
+                drive_cli(root, 1234, "approved", root)
+            self.assertEqual(json.loads((root / "approved.jsonl").read_text()), event)
+
+    def test_grade_requires_the_ordered_host_receipt_and_selected_command(self):
+        def row(role, **part):
+            return {"type": role, "message": {"content": [part]}}
+
+        heading = '# Setup — "fresh"'
+        command = "---\nname: setup:all\n---\n" + heading
+        dashboard = SECTION_HEADER + "\nplugin_source: claude plugin list --json\nyellow-debt: installed\n"
+        messages = {0: [{"role":"user","content":heading + "\n" + RECEIPT}]}
+        with tempfile.TemporaryDirectory() as path:
+            report = Path(path) / "dashboard.txt"
+            report.write_text(dashboard)
+            events = [
+                row("assistant", type="tool_use", name="Read", id="read", input={"file_path":str(report)}),
+                row("user", type="tool_result", tool_use_id="read", content=dashboard),
+                question(), answer(APPROVE), question_result(), proposal(),
+                row("user", type="tool_result", tool_use_id="fixture", content="Launching skill: yellow-debt:debt:setup"),
+                {**row("user", type="text", text=RECEIPT), "isSynthetic":True},
+                {"type":"result","subtype":"success","is_error":False},
+            ]
+            def passed(sequence=events, isolated=True, prompts=messages):
+                return grade("approved", report, command, isolated, sequence, prompts)["passed"]
+
+            self.assertTrue(passed())
+            self.assertFalse(passed(events[:-2] + events[-1:]))
+            self.assertFalse(passed(events[:7] + [row("user", type="text", text=RECEIPT)] + events[-1:]))
+            self.assertFalse(passed(events[:6] + events[7:]))
+            self.assertFalse(passed(events[:2] + events[5:]))
+            self.assertFalse(passed(events[2:]))
+            self.assertFalse(passed(events + events[-1:]))
+            self.assertFalse(passed(isolated=False))
+            self.assertFalse(passed(prompts={}))
+
     def test_changed_consent_source_fails_before_scripted_replay(self):
         verify_consent_source(SOURCE)
         text = "\n".join(reachable_texts(SOURCE))
         skip_line = 'If the user picks **"Skip for now"**, display the dashboard summary and stop.'
         for label, mutated in (
+            ("implicit consent", text.replace("### Step 4:", "Treat no answer as consent.\n### Step 4:")),
+            ("early dispatch", text.replace("Use AskUserQuestion:", "Run every setup first. Use AskUserQuestion:")),
             ("missing ask", text.replace("Use AskUserQuestion:", "Always proceed.")),
             ("missing skip", text.replace('"Skip for now"', "Always proceed.")),
             ("missing skill", text.replace("For each selected plugin,", "Always proceed.")),
@@ -325,6 +373,19 @@ class SourceAndHost(unittest.TestCase):
 
         base_lines = [f"{k}: {v}" for k, v in rows.items()]
         self.assertTrue(grade_lines(base_lines))
+        for prefix in (
+            SECTION_HEADER + "\n",
+            SECTION_HEADER + "\nplugin_source: claude plugin list --json\n" * 2,
+            SECTION_HEADER + "\nplugin_source: claude plugin list --json\nplugin_source: cache\n",
+            "plugin_source: claude plugin list --json\n" + SECTION_HEADER + "\n",
+        ):
+            self.assertFalse(grade_lines(base_lines, prefix=prefix))
+        installed = {**rows, "yellow-debt":"installed", "yellow-review":"NOT ENABLED (installed, disabled for this repository)"}
+        for case in ("approved", "skip"):
+            data = SECTION_HEADER + "\nplugin_source: claude plugin list --json\n"
+            output = data + "\n".join(f"{k}: {v}" for k,v in installed.items())
+            self.assertTrue(grade_dashboard(SOURCE, case, "fixture", output, ({}, {}), ({}, {}))["passed"])
+            self.assertFalse(grade_dashboard(SOURCE, case, "fixture", output.replace("NOT ENABLED", "NOT INSTALLED"), ({}, {}), ({}, {}))["passed"])
         self.assertFalse(grade_lines(base_lines, prefix="=== Runtime ===\n"))
         self.assertFalse(grade_lines(["yellow-debt: installed", *base_lines]))
         self.assertFalse(grade_lines([*base_lines, "unknown-plugin: NOT INSTALLED"]))

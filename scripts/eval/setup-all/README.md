@@ -17,7 +17,8 @@ python3 scripts/eval/setup-all/loopback.py --plugin "$base_plugin" --archive "$r
 python3 scripts/eval/setup-all/loopback.py --plugin "$candidate_plugin" --archive "$run_dir/second"
 ```
 
-Each run writes the Claude event stream and a per-case summary. Source hashes
+Each run writes the Claude event stream, including a partial trace if the CLI
+fails terminal validation. Successful runs add a per-case summary. Source hashes
 identify the command entry and the executed dashboard. Use two identical builds
 first to calibrate the fixture. A changed implementation that moves the
 dashboard into a script needs a build selector for that script before
@@ -46,7 +47,11 @@ server access.
 Before replay, the grader follows active `Read` instructions in the chosen
 build. It skips HTML comments, fenced examples and indented code. The grader
 checks the consent instructions, menu, skip behavior and restriction to selected
-plugins. A revised wording requires review of that literal fixture contract. The
+plugins. The digest in `loopback.py` pins the active decision and dispatch
+sections. Review all consent transitions before updating it. The returned
+dashboard must match the fixture bytes and identify exactly one CLI source
+within the installed section. A successful setup requires the host’s matching
+Skill result and its immediately associated synthetic user message. The
 grader validates the host’s actual question and options before answering. The
 scripted model and the trace grader both require the exact question and answer
 pair in a successful tool result. A menu echo cannot authorize a setup. The CLI
