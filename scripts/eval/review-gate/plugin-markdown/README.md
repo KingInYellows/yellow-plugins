@@ -119,3 +119,44 @@ finding. The experiment does not apply fixes or decide which findings to keep.
   [CLAUDE-417](https://linear.app/kinginyellow/issue/CLAUDE-417). Isolate the
   workflow evaluation from this trigger change. Keep production unchanged until
   recall, control false positives and the matched launches all pass.
+
+## Measured editorial dispatch on December 12, 2026
+
+The
+[registered trial](https://github.com/KingInYellows/yellow-plugins/pull/2010) at
+`945b411a6` covers **one** projection, `current-model-wording`. The source
+change is `feb62dc65^..feb62dc65`, with projected base `78a9bf5ba`, head
+`a00b5b82e` and diff SHA-256 prefix `07d33332aeea`. Both arms used runner
+`f762b458d603`, reviewer `3e4682631277`, Claude Code 2.1.335, Sonnet 5.5 medium
+and a $1.50 API-equivalent cap per run. Private reports live under
+`reports/eval/runs/2026-12-12-328-isolated-{aa,arm}`.
+
+Both unchanged builds passed 2/2 times. The noise floor was zero percentage
+points, so the registered 95% bar required both candidate runs to pass. Both
+passed. Every one of the eight baseline-to-candidate comparisons kept all six
+unrelated reviewers, plugin-contract and agent-native on the same models. Only
+the two CLI-readiness reviewers dropped out. No target reviewer emitted a
+finding on any run where it launched. The trial produced no disposition data for
+a kept-rate calculation.
+
+| Per-run mean        |        A1 |        A2 | Baseline mean | Candidate |  Change |
+| ------------------- | --------: | --------: | ------------: | --------: | ------: |
+| Completed reviewers |        10 |        10 |            10 |         8 | −20.00% |
+| Target reviewers    |         4 |         4 |             4 |         2 | −50.00% |
+| All-model tokens    |   364,400 |   349,199 |     356,799.5 | 335,786.5 |  −5.89% |
+| Lead input tokens   | 210,152.5 | 207,036.5 |     208,594.5 |   200,876 |  −3.70% |
+| API-equivalent USD  |  0.497413 |  0.447099 |      0.472256 |  0.433763 |  −8.15% |
+
+All-model totals include input, output, cache reads and cache creation from the
+final cumulative `modelUsage`. Lead input includes both cache categories and
+matches the sum over distinct top-level assistant message IDs. The observed
+$0.038493 decrease falls inside the $0.050314 baseline spread. These data
+establish fewer launches only on this projection. They cannot establish cost
+savings, full-review recall or the effects of a workflow default change.
+
+Two calibration runs used different launch settings. The first missed the
+registered command. A subsequent baseline attempt recorded denied searches of
+the checkout's parent. All three remain outside this comparison. After isolating
+the fixture root, all six accepted runs read the same input, completed without
+denials and preserved the projected Git state. The other two editorial changes,
+three incident projections and full review-quality gate remain open.
