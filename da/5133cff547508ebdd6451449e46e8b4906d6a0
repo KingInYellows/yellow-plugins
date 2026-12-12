@@ -1,0 +1,32 @@
+docs/research/category-classifier-replay.md
+  s_27b4262e97fd58::t_a79cc36ca71e50 43-68
+.changeset/claude-319-classifier-definitions.md
+  s_27b4262e97fd58::t_a79cc36ca71e50 1-7
+scripts/eval/model-swap/results-2026-12-12.md
+  s_27b4262e97fd58::t_2780d61db2731c 1-57
+  s_27b4262e97fd58::t_663ea3c077c1b0 58-59
+plugins/yellow-core/CLAUDE.md
+  s_27b4262e97fd58::t_a79cc36ca71e50 58-61
+docs/research/model-routing-policy.md
+  s_27b4262e97fd58::t_a79cc36ca71e50 275-279
+plugins/yellow-core/README.md
+  s_27b4262e97fd58::t_a79cc36ca71e50 115-120
+plugins/yellow-core/agents/workflow/knowledge-compounder.md
+  s_27b4262e97fd58::t_ea6cd9d8ab9917 236-252
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "da5133cff547508ebdd6451449e46e8b4906d6a0",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
