@@ -529,6 +529,8 @@ def _check_followup_model(command, kind, expected, cmd_model, session_id, turn):
           f"{command} {kind}: expected one resumed follow-up")
     if kind == "forked":
         check("opus" in followup[0]["model"], "Fork changed the follow-up model")
+    else:
+        check(followup[0]["model"] == cmd_model, "Direct command lost its follow-up model")
     print(
         f"{command} {kind}: main turns={expected}, command={cmd_model}, follow-up={followup[-1]['model']}",
         flush=True,

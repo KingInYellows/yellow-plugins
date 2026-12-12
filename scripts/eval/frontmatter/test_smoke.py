@@ -42,6 +42,14 @@ class CommandDefinitionTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "follow-up model"):
             _check_followup_model("ci:status", "forked", 0, "haiku", "same", turn)
 
+    def test_direct_followup_must_retain_the_command_model(self):
+        turn = mock.Mock(return_value=({"session_id": "same"}, [
+            {"followup": False, "model": "haiku", "child": False},
+            {"followup": True, "model": "opus", "child": False},
+        ]))
+        with self.assertRaisesRegex(RuntimeError, "follow-up model"):
+            _check_followup_model("ci:status", "direct", 1, "haiku", "same", turn)
+
     def test_all_six_installed_command_pairs_come_from_the_real_sources(self):
         expected = {
             "ci:diagnose": "sonnet",
