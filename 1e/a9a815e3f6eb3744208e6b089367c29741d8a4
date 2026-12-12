@@ -1,0 +1,34 @@
+CLAUDE.md
+  s_27b4262e97fd58::t_57197f91d52076 50-52
+scripts/eval/prompt-style/inventory.js
+  s_27b4262e97fd58::t_57197f91d52076 213
+tests/integration/prompt-style-inventory.test.ts
+  s_27b4262e97fd58::t_57197f91d52076 11,69-97,102
+  s_27b4262e97fd58::t_db2ba0b605c2ae 98-101
+scripts/eval/prompt-style/README.md
+  s_a095f0ef83da6b::t_c3ac96020d17f9 5-6,9-11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1ea9a815e3f6eb3744208e6b089367c29741d8a4",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    },
+    "s_a095f0ef83da6b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c83-fa92-7bf2-a2e4-522f4847216a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
