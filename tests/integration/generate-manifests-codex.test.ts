@@ -1608,12 +1608,13 @@ describe('exposure lint slash-command registry retains declared and path-derived
 
   it('keeps sentence punctuation outside the matched reference', () => {
     const { findings } = aliasSkill(
-      'Run /declared-alias: then /sibling-plugin:dir-alias.',
+      'Run /declared-alias: then /sibling-plugin:dir-alias. Use (/dir-alias)',
       'name: declared-alias'
     );
     expect(extractMatchedRefs(findings[0])).toEqual([
       '/declared-alias',
       '/sibling-plugin:dir-alias',
+      '/dir-alias',
     ]);
   });
 
@@ -1622,6 +1623,8 @@ describe('exposure lint slash-command registry retains declared and path-derived
       [
         '(https://example.org/sibling-plugin:declared-alias)',
         '[docs](/dir-alias/reference.md)',
+        '[docs](/dir-alias)',
+        '[docs](/sibling-plugin:declared-alias)',
         '[guide](/dir-alias.md)',
         '[guide](/sibling-plugin:declared-alias.txt)',
         '[/sibling-plugin:dir-alias/README.md]',
@@ -1636,6 +1639,16 @@ describe('exposure lint slash-command registry retains declared and path-derived
     const { registry } = aliasSkill('Plain prose.', 'name: declared-alias\nbad: [');
     expect(registry.has('declared-alias')).toBe(false);
     expect(registry.has('sibling-plugin:dir-alias')).toBe(true);
+  });
+
+  it('keeps the existing visibility fallback when malformed YAML disables a skill', () => {
+    const { registry, findings } = aliasSkill(
+      '/dir-alias /sibling-plugin:dir-alias',
+      'name: declared-alias\nuser-invocable: false # internal\nbad: ['
+    );
+    expect(registry.has('dir-alias')).toBe(false);
+    expect(registry.has('sibling-plugin:dir-alias')).toBe(false);
+    expect(findings).toEqual([]);
   });
 
   it('catches both bare and qualified path-derived aliases when a skill name differs from its directory', () => {
