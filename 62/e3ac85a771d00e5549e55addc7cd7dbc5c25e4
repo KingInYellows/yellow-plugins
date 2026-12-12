@@ -1,0 +1,46 @@
+scripts/eval/review-gate/eval.py
+  s_27b4262e97fd58::t_b12a8a8eaf3c2a 58,319,338-339,379-385
+tests/integration/review-gate-workflow.test.ts
+  s_27b4262e97fd58::t_dfaf3eb9706ded 1686-1696,1698-1702,1706-1707,1709-1715,1749,1759,1828
+  s_27b4262e97fd58::t_8000b142775dca 1780,1803-1805
+  s_27b4262e97fd58::t_eb6eeb47ae13c1 65-67,125-129,191,1635-1640,1697,1703-1705,1708,1736-1738,1801,1850
+  s_27b4262e97fd58::t_5f6f20f05c0a1a 1641-1647,1657-1663,1716-1728,1734-1735,1739-1748,1757,1796,1802,1806,1820,1822-1827,1837-1841,1851-1859
+scripts/eval/review-gate/panel_floor.py
+  s_27b4262e97fd58::t_6c2c863da7a00a 36-41
+  s_27b4262e97fd58::t_a214dcd5d74b87 1,3-4,10-17,25,48,65,87-124
+scripts/eval/review-gate/tests/test_review_gate.py
+  s_27b4262e97fd58::t_e080060ed93be7 1049-1058,1060-1065,1067-1068,1070-1072
+  s_27b4262e97fd58::t_10445cdf384cba 15,1048,1059,1066,1069
+  s_27b4262e97fd58::t_dfaf3eb9706ded 1073-1081
+scripts/eval/review-gate/README.md
+  s_27b4262e97fd58::t_47394281e1195b 113-114,282-283,289,291-297,300,303-370
+scripts/eval/review-gate/tests/panel-floor-fixtures.py
+  s_27b4262e97fd58::t_2ccca9a8af6ab1 4,6,13-17,108,113,133-153,155-156,163-169,173-177
+  s_27b4262e97fd58::t_dfaf3eb9706ded 23
+plugins/yellow-review/CLAUDE.md
+  s_27b4262e97fd58::t_54b2193af5ff86 162
+plugins/yellow-review/README.md
+  s_27b4262e97fd58::t_4b7d1a412d18c8 252
+plugins/yellow-review/workflows/review-gate.js
+  s_27b4262e97fd58::t_bb7fe01397dd45 494,1065
+scripts/eval/review-gate/panel-floor.patch
+  s_27b4262e97fd58::t_a4e8baf2c782b0 1-171
+scripts/eval/review-gate/panel_stage.py
+  s_27b4262e97fd58::t_eb008130816f15 1-97
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "62e3ac85a771d00e5549e55addc7cd7dbc5c25e4",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
