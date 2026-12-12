@@ -49,6 +49,12 @@ function run(block: string): string {
   });
 }
 
+function saveBlock(mode: string, preview: string): string {
+  const id = preview.match(/^# Preview SHA-256: ([a-f0-9]{64})$/m)?.[1];
+  if (!id) throw new Error('Expected preview digest');
+  return fence('preview ' + mode).replace('preview', 'write') + ' ' + id;
+}
+
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'setup-claude-web-'));
   repo = join(root, 'test repo');
@@ -62,12 +68,20 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe('/setup:claude-web', () => {
   it('keeps bootstrap independent and defaults both approval prompts to Skip', () => {
-    expect(run(fence('audit'))).toContain('claude_workflow: available');
+    const beforeOptIn = source.split('### Step 7:')[0];
+    expect(beforeOptIn).not.toContain('claude-web-workflow.py');
+    const bootstrapAudit = blocks.find((b) =>
+      b.body.includes('=== Settings ===')
+    );
+    expect(run(bootstrapAudit!.body)).not.toContain('claude_workflow:');
     expect(existsSync(example)).toBe(false);
     expect(readdirSync(workflows)).toEqual([]);
     const step = source.split('### Step 7:')[1].split('### Step 8:')[0];
     expect(step).toContain(
       '`--github-actions`, proceed to Step 8 without prompting'
+    );
+    expect(step.indexOf('claude-web-workflow.py')).toBeGreaterThan(
+      step.indexOf('--github-actions')
     );
     expect(step.match(/options: \["Skip"/g)).toHaveLength(2);
     expect(source.split('### Step 9:')[1]).not.toMatch(
@@ -75,9 +89,33 @@ describe('/setup:claude-web', () => {
     );
   });
 
+  it('refuses a different worktree, lost Git metadata or a changed choice after preview', () => {
+    const shown = run(fence('preview api'));
+    expect(shown).toContain('# Worktree: ' + JSON.stringify(repo));
+    const save = saveBlock('api', shown);
+    expect(() =>
+      run(saveBlock('subscription', shown) + ' 2>/dev/null')
+    ).toThrow();
+    const original = repo;
+    repo = join(root, 'other');
+    mkdirSync(join(repo, '.github/workflows'), { recursive: true });
+    run('git init -q');
+    expect(() => run(save + ' 2>/dev/null')).toThrow();
+    expect(existsSync(join(repo, '.github/claude.yml.example'))).toBe(false);
+    repo = original;
+    rmSync(join(repo, '.git'), { recursive: true });
+    expect(() => run(save + ' 2>/dev/null')).toThrow();
+    expect(existsSync(example)).toBe(false);
+  });
+
   it('rejects missing or unknown authentication choices without writing', () => {
     const block = fence('preview api');
-    for (const choice of ['write', 'write auto', 'write api subscription']) {
+    for (const choice of [
+      'write',
+      'write auto',
+      'write api',
+      'write api subscription',
+    ]) {
       expect(() =>
         run(block.replace('preview api', choice) + ' 2>/dev/null')
       ).toThrow();
@@ -96,16 +134,19 @@ describe('/setup:claude-web', () => {
       const preview = fence(`preview ${mode}`);
       const shown = run(preview);
       expect(existsSync(example)).toBe(false);
-      expect(run(preview.replace('preview', 'write'))).toContain('Wrote');
-      expect(readFileSync(example, 'utf8')).toBe(shown);
+      const save = saveBlock(mode, shown);
+      expect(run(save)).toContain('Wrote');
+      expect(readFileSync(example, 'utf8')).toBe(
+        shown.split('\n').slice(2).join('\n')
+      );
       expect(readdirSync(workflows)).toEqual([]);
       expect(run(fence('audit'))).toContain(
         'claude_workflow: existing_example'
       );
-      expect(run(fence('preview api').replace('preview', 'write'))).toContain(
-        'existing_example'
+      expect(run(save)).toContain('existing_example');
+      expect(readFileSync(example, 'utf8')).toBe(
+        shown.split('\n').slice(2).join('\n')
       );
-      expect(readFileSync(example, 'utf8')).toBe(shown);
     }
   );
 
@@ -157,8 +198,18 @@ describe('/setup:claude-web', () => {
       expect(job.env.HAS_AUTH).toBe('${{ secrets.' + secret + " != '' }}");
       const [auth, checkout, readme, action] = job.steps;
       expect(job.steps).toHaveLength(5);
-      expect(auth.if).toBe("env.HAS_AUTH != 'true'");
-      const missing = spawnSync('bash', ['-c', auth.run], { encoding: 'utf8' });
+      expect(auth.if).toBeUndefined();
+      expect(auth.env.DEFAULT_BRANCH).toBe(
+        '${{ github.event.repository.default_branch }}'
+      );
+      const check = (ref: string, hasAuth: string) =>
+        spawnSync('bash', ['-c', auth.run], {
+          env: { GITHUB_REF: ref, DEFAULT_BRANCH: 'main', HAS_AUTH: hasAuth },
+          encoding: 'utf8',
+        });
+      expect(check('refs/heads/main', 'true').status).toBe(0);
+      expect(check('refs/heads/Main', 'true').status).toBe(1);
+      const missing = check('refs/heads/main', 'false');
       expect(missing.status).toBe(1);
       expect(missing.stdout).toContain('::error::Missing ' + secret);
       expect(checkout.with).toEqual({
@@ -222,6 +273,10 @@ describe('/setup:claude-web', () => {
       expect(publish.env.VERDICT).toContain(label);
       expect(report(label).status).toBe(0);
       expect(readFileSync(summaryPath, 'utf8')).toContain(label);
+      const incomplete = 'Installation or usage guidance missing';
+      expect(publish.env.VERDICT).toContain(incomplete);
+      expect(report(incomplete).status).toBe(0);
+      expect(readFileSync(summaryPath, 'utf8')).toContain(incomplete);
     }
   );
 });
@@ -300,11 +355,21 @@ def replace_after_audit(*args):
     return state
 
 module.audit = replace_after_audit
-module.main(["write", "api"])
+module.main(["write", "api", sys.argv[2]])
 `;
+    const digest = saveBlock('api', run(fence('preview api')))
+      .split(' ')
+      .at(-1)!;
     execFileSync(
       'python3',
-      ['-I', '-B', '-c', swap, join(plugin, 'lib/claude-web-workflow.py')],
+      [
+        '-I',
+        '-B',
+        '-c',
+        swap,
+        join(plugin, 'lib/claude-web-workflow.py'),
+        digest,
+      ],
       { cwd: repo }
     );
     expect(existsSync(join(root, 'claude.yml.example'))).toBe(false);
@@ -323,19 +388,21 @@ module.main(["write", "api"])
     'preserves %s even if added between preview and consent',
     (name, original, status) => {
       const block = fence('preview subscription');
-      expect(run(block)).toContain('workflow_dispatch');
+      const shown = run(block);
+      expect(shown).toContain('workflow_dispatch');
       writeFileSync(join(workflows, name), original);
       expect(run(fence('audit'))).toContain(`claude_workflow: ${status}`);
-      expect(run(block.replace('preview', 'write'))).toContain(status);
+      expect(run(saveBlock('subscription', shown))).toContain(status);
       expect(readFileSync(join(workflows, name), 'utf8')).toBe(original);
       expect(existsSync(example)).toBe(false);
     }
   );
 
-  it.each(['linked directory', 'linked file', 'non-file'])(
+  it.each(['linked directory', 'linked file', 'non-file', 'oversize'])(
     'skips an unsafe workflow path (%s)',
     (kind) => {
       const path = join(workflows, 'review.yml');
+      const reviewed = run(fence('preview api'));
       if (kind === 'linked directory') {
         rmSync(workflows, { recursive: true });
         symlinkSync(root, workflows);
@@ -344,18 +411,18 @@ module.main(["write", "api"])
         writeFileSync(join(root, 'outside'), 'name: unrelated');
         symlinkSync(join(root, 'outside'), path);
       }
+      const save = saveBlock('api', reviewed);
       if (kind === 'non-file') mkdirSync(path);
+      if (kind === 'oversize') writeFileSync(path, 'x'.repeat(1048577));
       expect(run(fence('audit'))).toContain('claude_workflow: unsafe');
-      expect(run(fence('preview api').replace('preview', 'write'))).toContain(
-        'unsafe'
-      );
+      expect(run(save)).toContain('unsafe');
       expect(existsSync(example)).toBe(false);
     }
   );
 
   it('does not create a workflows directory or follow a linked .github', () => {
+    const write = saveBlock('api', run(fence('preview api')));
     rmSync(join(repo, '.github'), { recursive: true });
-    const write = fence('preview api').replace('preview', 'write');
     expect(run(write)).toContain('no_workflows');
     expect(existsSync(workflows)).toBe(false);
     mkdirSync(join(root, 'workflows'));

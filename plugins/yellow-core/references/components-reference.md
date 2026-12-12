@@ -270,7 +270,7 @@ pipeline.
 
 ## Shared Libraries
 
-`lib/` also carries six Node modules and three Python scripts, invoked rather
+`lib/` also carries six Node modules and four Python scripts, invoked rather
 than sourced:
 
 - `stack-provider-state.js` — the single owner of stacked-PR provider state.
@@ -331,6 +331,10 @@ than sourced:
   a `RUNTIME_NOT_FOUND` result; `--locate` prints the path. yellow-review,
   yellow-debt, yellow-devin and yellow-semgrep ship byte-identical copies
   (`tests/integration/run-github-stack-runtime.test.ts`)
+- `claude-web-workflow.py` — Step 7 of `/setup:claude-web --github-actions`
+  runs `audit`, then `preview MODE` and optionally `write MODE PREVIEW_SHA256`.
+  The digest binds the worktree, destination directory, choice and content.
+  Only an inactive example can be written. Never activate it from setup.
 - `context-observer.py` — opt-in statusline stage (installed as
   `<config>/yellow-context-observer.py`): passes the payload through, always
   exits 0, and records context-window numbers to

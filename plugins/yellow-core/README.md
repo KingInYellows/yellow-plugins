@@ -61,6 +61,8 @@ installation and usage guidance are present.
 
 Setup skips repositories without a workflows directory, existing
 Claude actions, occupied `claude.yml` or `claude.yaml` paths and existing examples.
+Setup skips a workflow it cannot safely inspect, including files over 1 MiB.
+Changing the worktree, example or authentication choice requires a fresh preview.
 Saving the preview creates only `.github/claude.yml.example` outside workflow
 discovery. Re-running preserves it. Setup never changes an installed workflow,
 creates secrets or starts a run.

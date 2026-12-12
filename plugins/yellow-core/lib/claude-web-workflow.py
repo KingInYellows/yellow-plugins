@@ -1,7 +1,10 @@
 """Audit or create an inactive example for /setup:claude-web. No GitHub calls."""
 
+import hashlib
+import json
 import os
 import stat
+import subprocess
 import sys
 
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -37,12 +40,19 @@ jobs:
     env:
       HAS_AUTH: ${{ secrets.__SECRET__ != '' }}
     steps:
-      - name: Require the selected credential
-        if: env.HAS_AUTH != 'true'
+      - name: Require the exact default branch and selected credential
         shell: bash
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          echo "::error::Missing __SECRET__ in the protected environment"
-          exit 1
+          if [ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]; then
+            echo "::error::Run only on the default branch"
+            exit 1
+          fi
+          if [ "$HAS_AUTH" != true ]; then
+            echo "::error::Missing __SECRET__ in the protected environment"
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -128,7 +138,11 @@ def inspect_workflow(workflows, name):
         os.close(fd)
         return "unsafe"
     with os.fdopen(fd, "rb") as stream:
-        if any(b"anthropics/claude-code-action" in line.lower() for line in stream):
+        limit = 1024 * 1024
+        data = stream.read(limit + 1)
+        if len(data) > limit:
+            return "unsafe"
+        if b"anthropics/claude-code-action" in data.lower():
             return "existing_action"
     return None
 
@@ -159,9 +173,18 @@ def handle_request(github, args):
         return
     action_input, secret = AUTH[args[1]]
     content = TEMPLATE.replace("__INPUT__", action_input).replace("__SECRET__", secret)
+    # Bind the displayed choice and bytes to this checkout and directory.
+    root = os.getcwd()
+    dest = os.fstat(github)
+    identity = json.dumps([root, dest.st_dev, dest.st_ino, args[1], content])
+    digest = hashlib.sha256(identity.encode()).hexdigest()
     if args[0] == "preview":
+        print(f"# Worktree: {json.dumps(root)}")
+        print(f"# Preview SHA-256: {digest}")
         print(content, end="")
         return
+    if args[2] != digest:
+        sys.exit("Preview changed. Start a new preview before saving.")
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
     fd = os.open(EXAMPLE, flags, 0o644, dir_fd=github)
     with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
@@ -171,9 +194,18 @@ def handle_request(github, args):
 
 def main(args):
     if args != ["audit"] and (
-        len(args) != 2 or args[0] not in ("preview", "write") or args[1] not in AUTH
+        not args
+        or len(args) != {"preview": 2, "write": 3}.get(args[0])
+        or args[1] not in AUTH
     ):
-        sys.exit("Expected audit or (preview|write) (subscription|api)")
+        sys.exit("Expected audit, preview MODE or write MODE PREVIEW_SHA256")
+    git = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"], stdout=subprocess.PIPE
+    )
+    top = git.stdout[:-1] if git.stdout.endswith(b"\n") else b""
+    if git.returncode or not os.path.isabs(top):
+        sys.exit("No Git worktree. Skipping the example.")
+    os.chdir(top)
     # Hold the same directory across audit and exclusive creation.
     try:
         github = os.open(".github", DIRECTORY_FLAGS)
