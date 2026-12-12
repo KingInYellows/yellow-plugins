@@ -1,0 +1,29 @@
+docs/solutions/code-quality/subagent-frontmatter-field-catalog.md
+  s_27b4262e97fd58::t_40b17be03a3428 58,261-272
+  s_27b4262e97fd58::t_a1a43c31466039 273
+docs/research/agent-frontmatter-runtime.md
+  s_27b4262e97fd58::t_40b17be03a3428 12-29,37-44
+scripts/eval/frontmatter/test_smoke.py
+  s_27b4262e97fd58::t_a243ab8bdf58bc 11-12,16-17,20,45-76,98,138,142-180,203-206
+  s_27b4262e97fd58::t_2b5a727e7da6d5 19,23,29-44
+scripts/eval/frontmatter/smoke.py
+  s_27b4262e97fd58::t_0df9dde8b90e51 565-573,575-584,588-594,596-597,599-606
+  s_27b4262e97fd58::t_23fe81c2c82cb2 11,27,79,106,118-119,232-250,327,329,334,345-346,355-359,362-365,369,474,488-491,496,547-551
+  s_27b4262e97fd58::t_3d510cda2c0151 225-228,372,526-529,531,574,585-587,595
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a20fce09cabc5a4af044c16b4d89b68b2fc72b7e",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
