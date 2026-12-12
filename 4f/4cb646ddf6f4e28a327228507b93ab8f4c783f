@@ -1,0 +1,29 @@
+plugins/yellow-core/tests/research-helper-lookup.bats
+  s_dc790818e9bd28::t_5561c955b2de7b 11-12,26-30,35-37,290,300-304,309,316-320,322-367
+  s_dc790818e9bd28::t_00f94142e31942 321,368
+plugins/yellow-core/lib/run-research-helper.sh
+  s_dc790818e9bd28::t_5561c955b2de7b 46-47,49-52,54,56-57,60-61,66-69
+  s_dc790818e9bd28::t_0bd0cc702f7a8e 70-71
+docs/security.md
+  s_dc790818e9bd28::t_f91a1605418c85 206-213
+plugins/yellow-core/CLAUDE.md
+  s_dc790818e9bd28::t_893d11a1154fb3 164-168
+plugins/yellow-core/README.md
+  s_dc790818e9bd28::t_5e055c9c82c875 201-205
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4f4cb646ddf6f4e28a327228507b93ab8f4c783f",
+  "prompts": {},
+  "sessions": {
+    "s_dc790818e9bd28": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26b7a-4ad9-7f23-bb5c-28e4ad95817b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
