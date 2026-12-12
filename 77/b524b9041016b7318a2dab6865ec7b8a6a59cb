@@ -1,0 +1,29 @@
+scripts/eval/frontmatter/test_smoke.py
+  s_27b4262e97fd58::t_ffaaaf00f99d5f 21,66-82,121-133,158,161-162,205-211
+  s_27b4262e97fd58::t_2ff36b3c0f7314 14,55-65,168-192
+  s_27b4262e97fd58::t_c9e600abd14aaf 193,212-213
+scripts/eval/frontmatter/smoke.py
+  s_27b4262e97fd58::t_ffaaaf00f99d5f 205-207
+  s_27b4262e97fd58::t_9d0f73d62302f9 254-276,392,397-398,544-547,552
+.github/workflows/validate-schemas.yml
+  s_27b4262e97fd58::t_ffaaaf00f99d5f 1917-1924
+  s_27b4262e97fd58::t_06597e3912142c 1925
+docs/research/agent-frontmatter-runtime.md
+  s_27b4262e97fd58::t_9d0f73d62302f9 14-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "77b524b9041016b7318a2dab6865ec7b8a6a59cb",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
