@@ -192,13 +192,17 @@ def handle_request(github, args):
     print(f"Wrote .github/{EXAMPLE} (inactive, {args[1]})")
 
 
-def main(args):
+def validate_request(args):
     if args != ["audit"] and (
         not args
         or len(args) != {"preview": 2, "write": 3}.get(args[0])
         or args[1] not in AUTH
     ):
         sys.exit("Expected audit, preview MODE or write MODE PREVIEW_SHA256")
+
+
+def main(args):
+    validate_request(args)
     git = subprocess.run(
         ["git", "rev-parse", "--show-toplevel"], stdout=subprocess.PIPE
     )
