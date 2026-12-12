@@ -106,6 +106,16 @@ function daysInMonth(year: number, month: number): number {
   return [4, 6, 9, 11].includes(month) ? 30 : 31;
 }
 
+function validCalendarDate(year: number, month: number, day: number): boolean {
+  return (
+    month >= 1 && month <= 12 && day >= 1 && day <= daysInMonth(year, month)
+  );
+}
+
+function validHourMinute(hour: number, minute: number): boolean {
+  return hour <= 23 && minute <= 59;
+}
+
 /** Strict RFC 3339 date-time check on the literal calendar fields. Date.parse
  *  is deliberately not used: it normalizes impossible dates (Feb 30 -> Mar 2)
  *  instead of rejecting them. Leap second 60 is accepted per RFC 3339. */
@@ -113,21 +123,13 @@ export function isRfc3339Timestamp(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   const match = RFC3339_RE.exec(value);
   if (match === null) return false;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const hour = Number(match[4]);
-  const minute = Number(match[5]);
-  const second = Number(match[6]);
-  if (month < 1 || month > 12) return false;
-  if (day < 1 || day > daysInMonth(year, month)) return false;
-  if (hour > 23 || minute > 59 || second > 60) return false;
-  if (match[7] !== undefined) {
-    const offsetHour = Number(match[8]);
-    const offsetMinute = Number(match[9]);
-    if (offsetHour > 23 || offsetMinute > 59) return false;
-  }
-  return true;
+  return (
+    validCalendarDate(Number(match[1]), Number(match[2]), Number(match[3])) &&
+    validHourMinute(Number(match[4]), Number(match[5])) &&
+    Number(match[6]) <= 60 &&
+    (match[7] === undefined ||
+      validHourMinute(Number(match[8]), Number(match[9])))
+  );
 }
 
 function isUniqueNonEmptyStringArray(value: unknown): value is string[] {
@@ -250,19 +252,26 @@ export interface CapabilitiesLimits {
   readonly writerFinalizationTimeoutMs: number;
 }
 
-export interface ValidatedCapabilities<
-  P extends string = typeof PROTOCOL_VERSION,
-> {
-  readonly schemaVersion: typeof CAPABILITIES_SCHEMA_VERSION;
-  readonly protocolVersion: P;
+interface Discovery {
+  readonly schemaVersion: string;
+  readonly protocolVersion: string;
   readonly supportedProtocols: readonly string[];
   readonly engineVersion: string;
-  readonly requestSchemaVersion: typeof REQUEST_SCHEMA_VERSION;
-  readonly runEventSchemaVersion: typeof RUN_EVENT_SCHEMA_VERSION;
+  readonly requestSchemaVersion: string;
+  readonly runEventSchemaVersion: string;
   readonly operations: readonly string[];
   readonly capabilities: readonly string[];
   readonly stubScenarios: readonly string[];
   readonly limits: CapabilitiesLimits;
+}
+
+export interface ValidatedCapabilities<
+  P extends string = typeof PROTOCOL_VERSION,
+> extends Discovery {
+  readonly schemaVersion: typeof CAPABILITIES_SCHEMA_VERSION;
+  readonly protocolVersion: P;
+  readonly requestSchemaVersion: typeof REQUEST_SCHEMA_VERSION;
+  readonly runEventSchemaVersion: typeof RUN_EVENT_SCHEMA_VERSION;
 }
 
 function incompatible(
@@ -286,77 +295,68 @@ export function validateTargetCapabilities(
   return validateDiscovery(value, pinnedVersion, PROTOCOL_V3);
 }
 
-function validateDiscovery<
-  P extends typeof PROTOCOL_VERSION | typeof PROTOCOL_V3,
->(
-  value: unknown,
-  pinnedVersion: string,
-  expected: P
-): ValidatedCapabilities<P> {
+// Read the entire shape before comparing versions. Malformed data is a
+// protocol error even if the same response also advertises an incompatible pin.
+function readDiscovery(value: unknown): Discovery {
   if (!isPlainObject(value)) invalid('capabilities must be a JSON object');
+  const text = (key: string): string => {
+    const field = value[key];
+    if (!isNonEmptyString(field)) {
+      invalid(`capabilities.${key} must be a nonempty string`);
+    }
+    return field;
+  };
+  const names = (key: string): readonly string[] => {
+    const field = value[key];
+    if (!isUniqueNonEmptyStringArray(field)) {
+      invalid(`capabilities.${key} must be unique nonempty strings`);
+    }
+    return Object.freeze([...field]);
+  };
+  return {
+    schemaVersion: text('schemaVersion'),
+    protocolVersion: text('protocolVersion'),
+    supportedProtocols: names('supportedProtocols'),
+    engineVersion: text('engineVersion'),
+    requestSchemaVersion: text('requestSchemaVersion'),
+    runEventSchemaVersion: text('runEventSchemaVersion'),
+    operations: names('operations'),
+    capabilities: names('capabilities'),
+    stubScenarios: names('stubScenarios'),
+    limits: readDiscoveryLimits(value['limits']),
+  };
+}
 
-  const schemaVersion = value['schemaVersion'];
-  const protocolVersion = value['protocolVersion'];
-  const supportedProtocols = value['supportedProtocols'];
-  const engineVersion = value['engineVersion'];
-  const requestSchemaVersion = value['requestSchemaVersion'];
-  const runEventSchemaVersion = value['runEventSchemaVersion'];
-  const operations = value['operations'];
-  const capabilities = value['capabilities'];
-  const stubScenarios = value['stubScenarios'];
-  const limits = value['limits'];
-
-  if (!isNonEmptyString(schemaVersion)) {
-    invalid('capabilities.schemaVersion must be a nonempty string');
-  }
-  if (!isNonEmptyString(protocolVersion)) {
-    invalid('capabilities.protocolVersion must be a nonempty string');
-  }
-  if (!isUniqueNonEmptyStringArray(supportedProtocols)) {
-    invalid('capabilities.supportedProtocols must be unique nonempty strings');
-  }
-  if (!isNonEmptyString(engineVersion)) {
-    invalid('capabilities.engineVersion must be a nonempty string');
-  }
-  if (!isNonEmptyString(requestSchemaVersion)) {
-    invalid('capabilities.requestSchemaVersion must be a nonempty string');
-  }
-  if (!isNonEmptyString(runEventSchemaVersion)) {
-    invalid('capabilities.runEventSchemaVersion must be a nonempty string');
-  }
-  if (!isUniqueNonEmptyStringArray(operations)) {
-    invalid('capabilities.operations must be unique nonempty strings');
-  }
-  if (!isUniqueNonEmptyStringArray(capabilities)) {
-    invalid('capabilities.capabilities must be unique nonempty strings');
-  }
-  if (!isUniqueNonEmptyStringArray(stubScenarios)) {
-    invalid('capabilities.stubScenarios must be unique nonempty strings');
-  }
-  if (!isPlainObject(limits)) {
+function readDiscoveryLimits(limits: unknown): CapabilitiesLimits {
+  if (!isPlainObject(limits))
     invalid('capabilities.limits must be a JSON object');
-  }
+  const limit = (key: keyof CapabilitiesLimits): number => {
+    const field = limits[key];
+    if (!isPositiveSafeInteger(field)) {
+      invalid(`capabilities.limits.${key} must be a positive safe integer`);
+    }
+    return field;
+  };
+  return Object.freeze({
+    maxEventBytes: limit('maxEventBytes'),
+    maxQueuedBytes: limit('maxQueuedBytes'),
+    writerFinalizationTimeoutMs: limit('writerFinalizationTimeoutMs'),
+  });
+}
 
-  const maxEventBytes = limits['maxEventBytes'];
-  const maxQueuedBytes = limits['maxQueuedBytes'];
-  const writerFinalizationTimeoutMs = limits['writerFinalizationTimeoutMs'];
-  if (!isPositiveSafeInteger(maxEventBytes)) {
-    invalid(
-      'capabilities.limits.maxEventBytes must be a positive safe integer'
-    );
-  }
-  if (!isPositiveSafeInteger(maxQueuedBytes)) {
-    invalid(
-      'capabilities.limits.maxQueuedBytes must be a positive safe integer'
-    );
-  }
-  if (!isPositiveSafeInteger(writerFinalizationTimeoutMs)) {
-    invalid(
-      'capabilities.limits.writerFinalizationTimeoutMs must be a positive safe integer'
-    );
-  }
+type DiscoveryProtocol = typeof PROTOCOL_VERSION | typeof PROTOCOL_V3;
+type DiscoveryVersions = { engineVersion: string; pinnedVersion: string };
 
-  const extras = { engineVersion, pinnedVersion };
+function checkProtocolSupport(
+  {
+    schemaVersion,
+    protocolVersion,
+    supportedProtocols,
+    capabilities,
+  }: Discovery,
+  expected: DiscoveryProtocol,
+  extras: DiscoveryVersions
+): void {
   if (schemaVersion !== CAPABILITIES_SCHEMA_VERSION) {
     incompatible('unexpected capabilities schemaVersion', extras);
   }
@@ -373,15 +373,12 @@ function validateDiscovery<
   ) {
     incompatible('missing v3 protocol or run.target-bound capability', extras);
   }
-  if (requestSchemaVersion !== REQUEST_SCHEMA_VERSION) {
-    incompatible('unexpected requestSchemaVersion', extras);
-  }
-  if (runEventSchemaVersion !== RUN_EVENT_SCHEMA_VERSION) {
-    incompatible('unexpected runEventSchemaVersion', extras);
-  }
-  if (engineVersion !== pinnedVersion) {
-    incompatible('engineVersion does not match pin', extras);
-  }
+}
+
+function checkRunSupport(
+  { operations, capabilities, stubScenarios }: Discovery,
+  extras: DiscoveryVersions
+): void {
   if (!containsAll(operations, REQUIRED_OPERATIONS)) {
     incompatible('capabilities is missing a required operation', extras);
   }
@@ -404,6 +401,16 @@ function validateDiscovery<
   if (!containsAll(stubScenarios, STUB_SCENARIOS)) {
     incompatible('capabilities is missing a required stub scenario', extras);
   }
+}
+
+function checkDiscoveryLimits(
+  {
+    maxEventBytes,
+    maxQueuedBytes,
+    writerFinalizationTimeoutMs,
+  }: CapabilitiesLimits,
+  extras: DiscoveryVersions
+): void {
   if (maxEventBytes > CONSUMER_LIMITS.maxEventBytes) {
     incompatible(
       'capabilities.limits.maxEventBytes exceeds the consumer bound',
@@ -422,22 +429,36 @@ function validateDiscovery<
       extras
     );
   }
+}
+
+function validateDiscovery<P extends DiscoveryProtocol>(
+  value: unknown,
+  pinnedVersion: string,
+  expected: P
+): ValidatedCapabilities<P> {
+  const discovery = readDiscovery(value);
+  const { engineVersion, requestSchemaVersion, runEventSchemaVersion } =
+    discovery;
+  const extras = { engineVersion, pinnedVersion };
+  checkProtocolSupport(discovery, expected, extras);
+  if (requestSchemaVersion !== REQUEST_SCHEMA_VERSION) {
+    incompatible('unexpected requestSchemaVersion', extras);
+  }
+  if (runEventSchemaVersion !== RUN_EVENT_SCHEMA_VERSION) {
+    incompatible('unexpected runEventSchemaVersion', extras);
+  }
+  if (engineVersion !== pinnedVersion) {
+    incompatible('engineVersion does not match pin', extras);
+  }
+  checkRunSupport(discovery, extras);
+  checkDiscoveryLimits(discovery.limits, extras);
 
   return Object.freeze({
+    ...discovery,
     schemaVersion: CAPABILITIES_SCHEMA_VERSION,
     protocolVersion: expected,
-    supportedProtocols: Object.freeze([...supportedProtocols]),
-    engineVersion,
-    requestSchemaVersion: REQUEST_SCHEMA_VERSION,
-    runEventSchemaVersion: RUN_EVENT_SCHEMA_VERSION,
-    operations: Object.freeze([...operations]),
-    capabilities: Object.freeze([...capabilities]),
-    stubScenarios: Object.freeze([...stubScenarios]),
-    limits: Object.freeze({
-      maxEventBytes,
-      maxQueuedBytes,
-      writerFinalizationTimeoutMs,
-    }),
+    requestSchemaVersion,
+    runEventSchemaVersion,
   });
 }
 

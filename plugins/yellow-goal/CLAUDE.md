@@ -43,7 +43,8 @@ second source of truth.
   bundle path when the outcome has them.
 - `/goal:run-target-bound` — user-only, fixed v3. Display the offline
   `--preview` rendering before forwarding the same flags and operator approval
-  path. `src/target-protocol.ts` binds ordered attempt spend and the terminal
+  path. Supply its hash as `--expected-manifest-hash` to the bridge only.
+  `src/target-protocol.ts` binds ordered attempt spend and the terminal
   verdict to the rendered target, caps, base, manifest hash and approval ID.
   Unknown cost stays unknown. The candidate is local and awaits review.
   [Engine issue #168](https://github.com/KingInYellows/yellow-goal/issues/168)

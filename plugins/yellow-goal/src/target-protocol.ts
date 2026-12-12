@@ -1,4 +1,6 @@
 /** Observable Protocol v3 evidence. Approval verification remains in goal-gen. */
+import { realpathSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, posix } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import { PINNED_ENGINE_VERSION } from './pin.js';
@@ -23,6 +25,11 @@ export interface TargetSummary {
   spends: readonly AttemptSpend[];
   totalCostUsd: number | null;
   bundleDir?: string;
+  incompleteBundle?: {
+    bundleDir: string;
+    bundleComplete: false;
+    candidateRefRolledBack?: boolean;
+  };
   candidateCommit?: string;
   candidateBranch?: string;
   outOfScopeChanges?: string[];
@@ -62,10 +69,128 @@ interface Target {
 interface ExpectedTarget {
   baseSha: string;
   maxAttempts: number;
+  maxTurns: string;
+  allowedPaths: readonly string[];
+  roMounts: readonly string[];
+  requiredChecks: readonly string[];
+  bundleDir: string;
+  spendLedger: string;
   perActionUsd: string;
   totalUsd: string;
   authMode: string;
   prompt: string;
+}
+
+function validCaps(
+  caps: unknown,
+  input: ExpectedTarget
+): caps is Target['caps'] {
+  return (
+    object(caps) &&
+    amount(caps['perActionUsd']) &&
+    amount(caps['totalUsd']) &&
+    caps['perActionUsd'] > 0 &&
+    caps['totalUsd'] >= caps['perActionUsd'] &&
+    caps['perActionUsd'] === Number(input.perActionUsd) &&
+    caps['totalUsd'] === Number(input.totalUsd)
+  );
+}
+
+// Manifest path lists are sets. Required checks, by contrast, run in order.
+function pathSet(paths: readonly string[]): Set<string> {
+  return new Set(
+    paths.map((path) => posix.normalize(path.trim()).replace(/\/$/, ''))
+  );
+}
+
+function matchesCheck(actual: unknown, raw: string): boolean {
+  let requested: unknown;
+  try {
+    requested = JSON.parse(raw);
+  } catch {
+    return false;
+  }
+  if (
+    !object(requested) ||
+    !text(requested['id']) ||
+    !text(requested['cwd']) ||
+    !text(requested['command'])
+  )
+    return false;
+  return isDeepStrictEqual(actual, {
+    id: requested['id'].trim(),
+    command: requested['command'],
+    cwd: posix.normalize(requested['cwd'].trim()).replace(/\/$/, ''),
+  });
+}
+
+function matchesDestination(actual: unknown, requested: string): boolean {
+  // The leaf need not exist when the manifest is rendered.
+  try {
+    return (
+      actual === join(realpathSync(dirname(requested)), basename(requested))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function validScope(
+  m: Fields,
+  input: ExpectedTarget
+): m is Fields & { roMounts: string[] } {
+  const checks = m['requiredChecks'];
+  const paths = m['allowedPaths'];
+  return (
+    strings(paths) &&
+    paths.length > 0 &&
+    strings(m['roMounts']) &&
+    isDeepStrictEqual(new Set(paths), pathSet(input.allowedPaths)) &&
+    isDeepStrictEqual(new Set(m['roMounts']), pathSet(input.roMounts)) &&
+    Array.isArray(checks) &&
+    matchesChecks(checks, input.requiredChecks)
+  );
+}
+
+function matchesChecks(
+  actual: unknown[],
+  requested: readonly string[]
+): boolean {
+  return (
+    actual.length > 0 &&
+    actual.length === requested.length &&
+    requested.every((raw, i) => matchesCheck(actual[i], raw))
+  );
+}
+
+function matchesRequest(m: Fields, input: ExpectedTarget): boolean {
+  return (
+    m['schemaVersion'] === 'yellow-goal/target-bound-manifest/v1' &&
+    m['engineVersion'] === PINNED_ENGINE_VERSION &&
+    m['protocolId'] === PROTOCOL_V3 &&
+    m['authMode'] === input.authMode &&
+    m['milestonePrompt'] === input.prompt &&
+    oid(m['baseSha']) &&
+    m['baseSha'] === input.baseSha
+  );
+}
+
+function validLimits(m: Fields, input: ExpectedTarget): boolean {
+  const n = m['maxAttempts'];
+  const turns = m['maxTurns'];
+  return (
+    count(n) &&
+    n === input.maxAttempts &&
+    n >= 1 &&
+    n <= 3 &&
+    count(turns) &&
+    turns > 0 &&
+    turns === Number(input.maxTurns)
+  );
+}
+
+function absolutePath(value: unknown): value is string {
+  return text(value) && isAbsolute(value);
 }
 
 /** Bind the event stream to the same offline rendering the operator sees. */
@@ -79,54 +204,41 @@ export function validateTargetManifest(
     !object(m) ||
     !text(hash) ||
     !/^[a-f0-9]{64}$/.test(hash) ||
-    m['schemaVersion'] !== 'yellow-goal/target-bound-manifest/v1' ||
-    m['engineVersion'] !== PINNED_ENGINE_VERSION ||
-    m['protocolId'] !== PROTOCOL_V3 ||
-    m['authMode'] !== input.authMode ||
-    m['milestonePrompt'] !== input.prompt ||
-    !oid(m['baseSha']) ||
-    m['baseSha'] !== input.baseSha ||
-    !text(m['targetRepository']) ||
-    m['maxAttempts'] !== input.maxAttempts ||
-    !count(m['maxAttempts']) ||
-    m['maxAttempts'] < 1 ||
-    m['maxAttempts'] > 3
+    !matchesRequest(m, input) ||
+    !absolutePath(m['targetRepository']) ||
+    !validLimits(m, input)
   ) {
     invalid('invalid target manifest identity');
-  }
-  const checks = m['requiredChecks'];
-  const evidence = m['evidence'];
-  const caps = m['caps'];
-  if (
-    !strings(m['allowedPaths']) ||
-    !m['allowedPaths'].length ||
-    !strings(m['roMounts']) ||
-    !Array.isArray(checks) ||
-    !checks.length ||
-    !checks.every(
-      (c) => object(c) && text(c['id']) && text(c['command']) && text(c['cwd'])
-    ) ||
-    !object(evidence) ||
-    !text(evidence['bundleDir']) ||
-    !text(evidence['spendLedgerPath']) ||
-    !object(caps) ||
-    !amount(caps['perActionUsd']) ||
-    !amount(caps['totalUsd']) ||
-    caps['perActionUsd'] <= 0 ||
-    caps['totalUsd'] < caps['perActionUsd'] ||
-    caps['perActionUsd'] !== Number(input.perActionUsd) ||
-    caps['totalUsd'] !== Number(input.totalUsd)
-  ) {
-    invalid('invalid target scope, checks, evidence or spend caps');
   }
   return {
     manifestHash: hash,
     targetRepository: m['targetRepository'],
-    baseSha: m['baseSha'],
-    maxAttempts: m['maxAttempts'],
-    roMounts: m['roMounts'],
+    baseSha: input.baseSha,
+    maxAttempts: input.maxAttempts,
+    ...readPolicy(m, input),
+  };
+}
+
+function readPolicy(
+  m: Fields,
+  input: ExpectedTarget
+): Pick<Target, 'roMounts' | 'bundleDir' | 'caps'> {
+  const evidence = m['evidence'];
+  const caps = m['caps'];
+  if (
+    !validScope(m, input) ||
+    !object(evidence) ||
+    !absolutePath(evidence['bundleDir']) ||
+    !matchesDestination(evidence['bundleDir'], input.bundleDir) ||
+    !matchesDestination(evidence['spendLedgerPath'], input.spendLedger) ||
+    !validCaps(caps, input)
+  ) {
+    invalid('invalid target scope, checks, evidence or spend caps');
+  }
+  return {
+    roMounts: m.roMounts,
     bundleDir: evidence['bundleDir'],
-    caps: { perActionUsd: caps['perActionUsd'], totalUsd: caps['totalUsd'] },
+    caps: { perActionUsd: caps.perActionUsd, totalUsd: caps.totalUsd },
   };
 }
 
@@ -141,6 +253,199 @@ const START_FIELDS = [
 
 function microDollars(usd: number): number {
   return Math.round(usd * 1e6);
+}
+
+const RUN_IDENTITY = {
+  simulation: false,
+  protocolVersion: PROTOCOL_V3,
+  executor: 'agx-claude-code',
+  targetRepositoryHonored: true,
+};
+
+function consistentPayload(p: Fields, type: unknown, target: Target): boolean {
+  const match = (key: string, value: unknown): boolean =>
+    !(key in p) || isDeepStrictEqual(p[key], value);
+  return (
+    Object.entries(RUN_IDENTITY).every(([key, value]) => match(key, value)) &&
+    START_FIELDS.every((key) => match(key, target[key])) &&
+    (type === 'run.summary' ||
+      !['candidateCommit', 'candidateBranch', 'bundleDir'].some(
+        (key) => key in p
+      ))
+  );
+}
+
+function validEnvelope(
+  record: unknown,
+  sequence: number
+): record is Fields & { runId: string; payload: Fields } {
+  return (
+    object(record) &&
+    record['schemaVersion'] === RUN_EVENT_SCHEMA_VERSION &&
+    text(record['runId']) &&
+    record['sequence'] === sequence &&
+    isRfc3339Timestamp(record['timestamp']) &&
+    object(record['payload'])
+  );
+}
+
+function validMeasurements(
+  cost: unknown,
+  turns: unknown,
+  duration: unknown
+): boolean {
+  return (
+    (cost === null || amount(cost)) &&
+    (turns === null || count(turns)) &&
+    count(duration)
+  );
+}
+
+function validAttempt(a: unknown, i: number, attempts: unknown[]): boolean {
+  return (
+    object(a) &&
+    a['attemptIndex'] === i + 1 &&
+    typeof a['accepted'] === 'boolean' &&
+    (!a['accepted'] || i === attempts.length - 1) &&
+    strings(a['reasons']) &&
+    count(a['candidatePatchBytes']) &&
+    count(a['outOfScopeChangesCount'])
+  );
+}
+
+function checkSummaryIdentity(p: Fields, target: Target): void {
+  if (
+    p['targetRepositoryHonored'] !== true ||
+    p['baseSha'] !== target.baseSha ||
+    p['manifestHash'] !== target.manifestHash ||
+    'bundlePath' in p ||
+    (p['outcome'] !== 'verified' &&
+      ('candidateCommit' in p || 'candidateBranch' in p))
+  ) {
+    invalid('inconsistent v3 summary identity');
+  }
+}
+
+// The 0.5.0 protocol fallback has no accounting or terminal attempt evidence.
+function isEngineError(p: Fields): boolean {
+  return (
+    p['outcome'] === 'worker-failed' &&
+    p['reason'] === 'engine-error' &&
+    object(p['evidence']) &&
+    p['evidence']['stage'] === 'protocol' &&
+    !['attempts', 'attemptIndex', 'totalCostUsd', 'bundleDir'].some(
+      (key) => key in p
+    )
+  );
+}
+
+function incompleteBundle(
+  evidence: unknown,
+  target: Target
+): TargetSummary['incompleteBundle'] {
+  if (
+    !object(evidence) ||
+    !('bundleComplete' in evidence || 'bundleDir' in evidence)
+  )
+    return;
+  const rolledBack = evidence['candidateRefRolledBack'];
+  if (
+    evidence['bundleComplete'] !== false ||
+    evidence['bundleDir'] !== target.bundleDir ||
+    (rolledBack !== undefined && typeof rolledBack !== 'boolean')
+  )
+    invalid('invalid incomplete bundle evidence');
+  return {
+    bundleDir: target.bundleDir,
+    bundleComplete: false,
+    candidateRefRolledBack: rolledBack,
+  };
+}
+
+function checkWorkerFailure(
+  p: Fields,
+  target: Target,
+  spent: number,
+  attempts: number
+): string {
+  const index = p['attemptIndex'];
+  if (
+    'bundleDir' in p ||
+    !text(p['reason']) ||
+    !object(p['evidence']) ||
+    !count(index) ||
+    index > target.maxAttempts ||
+    index < spent ||
+    index > attempts + 1
+  )
+    invalid('invalid worker failure');
+  return p['reason'];
+}
+
+function checkRejection(
+  p: Fields,
+  target: Target,
+  attempts: number,
+  cost: number
+): string {
+  const stop = p['stopReason'];
+  if (stop === 'max-attempts' && attempts === target.maxAttempts) return stop;
+  if (stop === 'loop-detected' && attempts >= 2) return stop;
+  // Only a pending next attempt can stop for lack of remaining budget.
+  if (
+    stop === 'budget-exhausted' &&
+    attempts < target.maxAttempts &&
+    microDollars(target.caps.totalUsd - cost) <= 0
+  )
+    return stop;
+  invalid('invalid rejection');
+}
+
+function readCandidate(
+  p: Fields,
+  target: Target,
+  approvalId: string
+): { candidateCommit: string; candidateBranch: string } {
+  const { candidateCommit, candidateBranch } = p;
+  if (
+    p['outcome'] !== 'verified' ||
+    !oid(candidateCommit) ||
+    candidateCommit === target.baseSha ||
+    candidateBranch !== 'refs/heads/goal-gen/candidate/' + approvalId ||
+    'stopReason' in p ||
+    'reason' in p
+  )
+    invalid('invalid verified candidate');
+  return { candidateCommit, candidateBranch };
+}
+
+// R17 strips out-of-scope changes from the patch but retains their evidence,
+// including on a verified attempt. The wire list is capped at 200 entries.
+function readScopeEvidence(
+  p: Fields,
+  last: Fields
+): Pick<
+  TargetSummary,
+  'outOfScopeChanges' | 'outOfScopeChangesCount' | 'outOfScopeChangesTruncated'
+> {
+  const {
+    outOfScopeChanges: paths,
+    outOfScopeChangesCount: n,
+    outOfScopeChangesTruncated: truncated,
+  } = p;
+  if (
+    !strings(paths) ||
+    !count(n) ||
+    last['outOfScopeChangesCount'] !== n ||
+    paths.length !== Math.min(200, n) ||
+    truncated !== (n > 200 ? true : undefined)
+  )
+    invalid('invalid v3 scope evidence');
+  return {
+    outOfScopeChanges: paths,
+    outOfScopeChangesCount: n,
+    ...(truncated ? { outOfScopeChangesTruncated: true } : {}),
+  };
 }
 
 export class TargetRunStreamValidator {
@@ -171,70 +476,69 @@ export class TargetRunStreamValidator {
   accept(record: unknown): void {
     if (
       this.summary ||
-      !object(record) ||
-      record['schemaVersion'] !== RUN_EVENT_SCHEMA_VERSION ||
-      !text(record['runId']) ||
-      (this.runId !== undefined && record['runId'] !== this.runId) ||
-      record['sequence'] !== this.eventCount ||
-      !isRfc3339Timestamp(record['timestamp']) ||
-      !object(record['payload'])
+      !validEnvelope(record, this.eventCount) ||
+      (this.runId !== undefined && record.runId !== this.runId)
     )
       invalid('invalid or out-of-order v3 event');
-    const p = record['payload'];
+    this.acceptEvent(record['type'], record.runId, record.payload);
+    this.eventCount++;
+  }
+
+  private acceptEvent(type: unknown, runId: string, p: Fields): void {
     const approvalId = p['approvalId'];
-    const type = record['type'];
     if (
       !validApprovalId(approvalId) ||
-      (type !== 'run.summary' &&
-        ('candidateCommit' in p ||
-          'candidateBranch' in p ||
-          'bundleDir' in p)) ||
       (this.approvalId !== undefined && approvalId !== this.approvalId) ||
-      ('simulation' in p && p['simulation'] !== false) ||
-      ('protocolVersion' in p && p['protocolVersion'] !== PROTOCOL_V3) ||
-      ('executor' in p && p['executor'] !== 'agx-claude-code') ||
-      ('targetRepositoryHonored' in p && p['targetRepositoryHonored'] !== true)
+      !consistentPayload(p, type, this.target)
     ) {
       invalid('inconsistent v3 approval, executor or protocol');
     }
-    for (const field of START_FIELDS) {
-      if (field in p && !isDeepStrictEqual(p[field], this.target[field]))
-        invalid('v3 event disagrees with rendered ' + field);
-    }
+    this.acceptPayload(type, runId, p, approvalId);
+  }
+
+  private acceptPayload(
+    type: unknown,
+    runId: string,
+    p: Fields,
+    approvalId: string
+  ): void {
     if (!this.approvalId) {
-      if (
-        type !== 'run.start' ||
-        p['protocolVersion'] !== PROTOCOL_V3 ||
-        p['executor'] !== 'agx-claude-code' ||
-        p['simulation'] !== false ||
-        p['targetRepositoryHonored'] !== true ||
-        !START_FIELDS.every((k) => k in p)
-      ) {
+      const required = [...Object.keys(RUN_IDENTITY), ...START_FIELDS];
+      if (type !== 'run.start' || !required.every((key) => key in p))
         invalid('expected a complete v3 run.start');
-      }
-      this.runId = record['runId'];
+      this.runId = runId;
       this.approvalId = approvalId;
     } else if (type === 'run.spend') {
       this.acceptSpend(p, approvalId);
     } else if (type === 'run.summary') {
       this.summary = this.readSummary(p, approvalId);
     } else invalid('unexpected v3 event');
-    this.eventCount++;
   }
 
   private acceptSpend(p: Fields, approvalId: string): void {
     const { attemptIndex, costUsd, turns, durationMs, exitClass } = p;
+    const previous = this.spends.at(-1);
     if (
       attemptIndex !== this.spends.length + 1 ||
       attemptIndex > this.target.maxAttempts ||
-      (costUsd !== null && !amount(costUsd)) ||
-      (turns !== null && !count(turns)) ||
-      !count(durationMs) ||
+      !validMeasurements(costUsd, turns, durationMs) ||
       !text(exitClass) ||
-      (this.spends.length && this.spends.at(-1)?.exitClass !== 'success')
-    ) {
+      (previous && previous.exitClass !== 'success')
+    )
       invalid('invalid v3 per-attempt spend');
-    }
+    const spend = {
+      approvalId,
+      attemptIndex,
+      costUsd,
+      turns,
+      durationMs,
+      exitClass,
+    } as AttemptSpend;
+    if (exitClass === 'success') this.checkBudget(spend);
+    this.spends.push(spend);
+  }
+
+  private checkBudget({ attemptIndex, costUsd }: AttemptSpend): void {
     // The approved budget and remaining balance use six-decimal USD.
     const remaining = microDollars(
       this.target.caps.totalUsd - this.knownCost()
@@ -244,21 +548,12 @@ export class TargetRunStreamValidator {
       remaining
     );
     if (
-      exitClass === 'success' &&
-      (costUsd === null ||
-        (attemptIndex > 1 && remaining <= 0) ||
-        costUsd > limit / 1e6)
+      costUsd === null ||
+      (attemptIndex > 1 && remaining <= 0) ||
+      costUsd > limit / 1e6
     ) {
       invalid('unmetered or over-budget successful attempt');
     }
-    this.spends.push({
-      approvalId,
-      attemptIndex,
-      costUsd,
-      turns,
-      durationMs,
-      exitClass,
-    });
   }
 
   private knownCost(): number {
@@ -271,126 +566,86 @@ export class TargetRunStreamValidator {
   }
 
   private readSummary(p: Fields, approvalId: string): TargetSummary {
-    const {
-      outcome,
-      attempts,
-      totalCostUsd,
-      candidateCommit,
-      candidateBranch,
-      bundleDir,
-    } = p;
-    if (
-      p['targetRepositoryHonored'] !== true ||
-      p['baseSha'] !== this.target.baseSha ||
-      p['manifestHash'] !== this.target.manifestHash ||
-      'bundlePath' in p ||
-      (outcome !== 'verified' &&
-        ('candidateCommit' in p || 'candidateBranch' in p))
-    ) {
-      invalid('inconsistent v3 summary identity');
+    checkSummaryIdentity(p, this.target);
+    const observed = { approvalId, spends: this.spends };
+    if (isEngineError(p)) {
+      return {
+        ...observed,
+        outcome: 'worker-failed',
+        reason: 'engine-error',
+        totalCostUsd: null,
+      };
     }
-    const spend = {
-      approvalId,
-      spends: this.spends,
-      totalCostUsd: this.spends.some((s) => s.costUsd === null)
-        ? null
-        : this.knownCost(),
-    };
-    // 0.5.0 also emits a minimal worker failure on an unexpected engine throw.
-    if (
-      outcome === 'worker-failed' &&
-      p['reason'] === 'engine-error' &&
-      object(p['evidence']) &&
-      p['evidence']['stage'] === 'protocol' &&
-      !(
-        'attempts' in p ||
-        'attemptIndex' in p ||
-        'totalCostUsd' in p ||
-        'bundleDir' in p
-      )
-    ) {
-      return { outcome, ...spend, reason: 'engine-error' };
+    const attempts = this.checkedAttempts(p);
+    const totalCostUsd = this.spends.some((s) => s.costUsd === null)
+      ? null
+      : this.knownCost();
+    const evidence = { ...observed, totalCostUsd };
+    if (p['outcome'] === 'worker-failed') {
+      const reason = checkWorkerFailure(
+        p,
+        this.target,
+        this.spends.length,
+        attempts.length
+      );
+      return {
+        ...evidence,
+        outcome: 'worker-failed',
+        reason,
+        incompleteBundle: incompleteBundle(p['evidence'], this.target),
+      };
     }
+    return { ...evidence, ...this.readVerification(p, attempts, approvalId) };
+  }
+
+  private checkedAttempts(p: Fields): unknown[] {
+    const attempts = p['attempts'];
     if (
-      totalCostUsd !== this.knownCost() ||
+      p['totalCostUsd'] !== this.knownCost() ||
       !Array.isArray(attempts) ||
       attempts.length > this.spends.length ||
-      !attempts.every(
-        (a, i) =>
-          object(a) &&
-          a['attemptIndex'] === i + 1 &&
-          typeof a['accepted'] === 'boolean' &&
-          (!a['accepted'] || i === attempts.length - 1) &&
-          strings(a['reasons']) &&
-          count(a['candidatePatchBytes']) &&
-          count(a['outOfScopeChangesCount']) &&
-          this.spends[i]?.exitClass === 'success'
-      )
+      !attempts.every(validAttempt) ||
+      !attempts.every((_, i) => this.spends[i]?.exitClass === 'success')
     )
       invalid('invalid v3 attempt evidence or cost');
-    if (outcome === 'worker-failed') {
-      const index = p['attemptIndex'];
-      if (
-        'bundleDir' in p ||
-        !text(p['reason']) ||
-        !object(p['evidence']) ||
-        !count(index) ||
-        index > this.target.maxAttempts ||
-        index < this.spends.length ||
-        index > attempts.length + 1
-      )
-        invalid('invalid worker failure');
-      return { outcome, ...spend, reason: p['reason'] };
-    }
-    const {
-      outOfScopeChanges: paths,
-      outOfScopeChangesCount: n,
-      outOfScopeChangesTruncated: truncated,
-    } = p;
-    const last: unknown = attempts.at(-1);
+    return attempts;
+  }
+
+  private readVerification(
+    p: Fields,
+    attempts: unknown[],
+    approvalId: string
+  ): Omit<TargetSummary, 'approvalId' | 'spends' | 'totalCostUsd'> {
+    const last = attempts.at(-1);
+    const outcome = p['outcome'];
     if (
       !object(last) ||
       attempts.length !== this.spends.length ||
       last['accepted'] !== (outcome === 'verified') ||
-      bundleDir !== this.target.bundleDir ||
-      !strings(paths) ||
-      !count(n) ||
-      last['outOfScopeChangesCount'] !== n ||
-      paths.length !== Math.min(200, n) ||
-      truncated !== (n > 200 ? true : undefined)
-    ) {
+      p['bundleDir'] !== this.target.bundleDir
+    )
       invalid('invalid v3 verification evidence or bundle');
-    }
     const evidence = {
-      ...spend,
-      bundleDir,
-      outOfScopeChanges: paths,
-      outOfScopeChangesCount: n,
-      ...(truncated ? { outOfScopeChangesTruncated: true } : {}),
+      bundleDir: this.target.bundleDir,
+      ...readScopeEvidence(p, last),
     };
     if (outcome === 'verification-rejected') {
-      const stop = p['stopReason'];
-      if (
-        !strings(p['reasons']) ||
-        (stop === 'max-attempts' &&
-          attempts.length !== this.target.maxAttempts) ||
-        (stop === 'loop-detected' && attempts.length < 2) ||
-        (stop !== 'loop-detected' &&
-          stop !== 'budget-exhausted' &&
-          stop !== 'max-attempts')
-      )
-        invalid('invalid rejection');
-      return { outcome, ...evidence, reason: stop };
+      if (!strings(p['reasons'])) invalid('invalid rejection reasons');
+      return {
+        outcome,
+        ...evidence,
+        reason: checkRejection(
+          p,
+          this.target,
+          attempts.length,
+          this.knownCost()
+        ),
+      };
     }
-    if (
-      outcome !== 'verified' ||
-      !oid(candidateCommit) ||
-      candidateCommit === this.target.baseSha ||
-      candidateBranch !== 'refs/heads/goal-gen/candidate/' + approvalId ||
-      'stopReason' in p ||
-      'reason' in p
-    )
-      invalid('invalid verified candidate');
-    return { outcome, ...evidence, candidateCommit, candidateBranch };
+    return {
+      outcome: 'verified',
+      ...evidence,
+      ...readCandidate(p, this.target, approvalId),
+    };
   }
 }

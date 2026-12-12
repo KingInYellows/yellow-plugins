@@ -550,28 +550,29 @@ function requireRealText(value, flag) {
     if (value.length === 0)
         runStubUsageError(`missing required flag ${flag}`);
 }
+function validateTargetInput(input) {
+    requireRealText(input.prompt, '--prompt');
+    if (!/^[a-f0-9]{40}$/.test(input.baseSha) ||
+        ![1, 2, 3].includes(input.maxAttempts)) {
+        runStubUsageError('expected --base-sha (40 lowercase hex) and --max-attempts (1..3)');
+    }
+    if (!input.allowedPaths.length || !input.requiredChecks.length) {
+        runStubUsageError('at least one --allowed-path and --required-check are required');
+    }
+    // parseArgs accepts --key=--flag. Never reinterpret a value as engine authority.
+    const { expectedManifestHash: _previewHash, ...engineInput } = input;
+    if (Object.values(engineInput).flat().some(isInvalidTargetArgument)) {
+        runStubUsageError('target-bound values must be nonempty and cannot begin with a hyphen');
+    }
+}
+function isInvalidTargetArgument(value) {
+    return typeof value === 'string' && (!value.trim() || value.startsWith('-'));
+}
 function validateRealInput(input) {
     requireRealText(input.request, '<request>');
     requireRealText(input.approvalPath, '--approval');
-    if ('baseSha' in input) {
-        requireRealText(input.prompt, '--prompt');
-        if (!/^[a-f0-9]{40}$/.test(input.baseSha) ||
-            !Number.isInteger(input.maxAttempts) ||
-            input.maxAttempts < 1 ||
-            input.maxAttempts > 3) {
-            runStubUsageError('expected --base-sha (40 lowercase hex) and --max-attempts (1..3)');
-        }
-        if (!input.allowedPaths.length || !input.requiredChecks.length) {
-            runStubUsageError('at least one --allowed-path and --required-check are required');
-        }
-        // parseArgs accepts --key=--flag. Never reinterpret a value as engine authority.
-        for (const value of Object.values(input).flat()) {
-            if (typeof value === 'string' &&
-                (!value.trim() || value.startsWith('-'))) {
-                runStubUsageError('target-bound values must be nonempty and cannot begin with a hyphen');
-            }
-        }
-    }
+    if ('baseSha' in input)
+        validateTargetInput(input);
     else
         requireRealText(input.profile, '--profile');
     requireRealText(input.maxTurns, '--max-turns');
@@ -590,24 +591,35 @@ function validateRealInput(input) {
         runStubUsageError('--auth-mode must be subscription or api-key');
     }
 }
+function targetFlags(input) {
+    const argv = [
+        '--target-bound',
+        '--base-sha',
+        input.baseSha,
+        '--prompt',
+        input.prompt,
+        '--max-attempts',
+        String(input.maxAttempts),
+    ];
+    for (const path of input.allowedPaths)
+        argv.push('--allowed-path', path);
+    for (const check of input.requiredChecks)
+        argv.push('--required-check', check);
+    for (const mount of input.roMounts)
+        argv.push('--ro-mount', mount);
+    return argv;
+}
 /** Flags shared by `run manifest` and the real run. Never `--yes`. */
 function realRunFlagArgv(input) {
-    const argv = [];
-    if ('baseSha' in input) {
-        argv.push('--target-bound', '--base-sha', input.baseSha, '--prompt', input.prompt, '--max-attempts', String(input.maxAttempts));
-        for (const path of input.allowedPaths)
-            argv.push('--allowed-path', path);
-        for (const check of input.requiredChecks)
-            argv.push('--required-check', check);
-        for (const mount of input.roMounts)
-            argv.push('--ro-mount', mount);
-    }
-    else
-        argv.push('--profile', input.profile);
+    const argv = 'baseSha' in input ? targetFlags(input) : ['--profile', input.profile];
     argv.push('--max-turns', input.maxTurns, '--per-action-usd', input.perActionUsd, '--total-usd', input.totalUsd, '--auth-mode', input.authMode);
     for (const tool of input.allowedTools)
         argv.push('--allowed-tool', tool);
     argv.push('--bundle-dir', input.bundleDir, '--spend-ledger', input.spendLedger);
+    return argv.concat(optionalRunFlags(input));
+}
+function optionalRunFlags(input) {
+    const argv = [];
     if (input.model !== undefined && input.model.length > 0) {
         argv.push('--model', input.model);
     }
@@ -798,6 +810,10 @@ async function runRealPhases(deps, input, scratchDir, lifecycle) {
             eventCount: 0,
         };
     }
+    if ('baseSha' in input &&
+        input.expectedManifestHash !== manifest['manifestHash']) {
+        throw new errors_js_1.GoalEngineError('GOAL_PROTOCOL_INVALID', 'missing or mismatched target-bound preview hash');
+    }
     const onStdout = (chunk) => {
         for (const record of framer.push(chunk))
             validator.accept(record);
@@ -832,6 +848,9 @@ async function runRealPhases(deps, input, scratchDir, lifecycle) {
         manifest,
     };
     if (framer.bytesConsumed === 0) {
+        // A partial first event is a broken stream, never a zero-event refusal.
+        if (protocol === 'v3')
+            framer.finish();
         if (runResult.exitCode === 1 &&
             (0, provider_protocol_js_1.isEngineStdoutTransportFailure)(runResult.stderr)) {
             throw new errors_js_1.GoalEngineError('GOAL_PROTOCOL_TRANSPORT', 'engine reported stdout transport failure before any event');

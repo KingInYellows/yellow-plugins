@@ -892,6 +892,8 @@ export interface RunRealInput {
 
 export interface RunTargetInput extends Omit<RunRealInput, 'profile'> {
   readonly preview?: boolean;
+  /** Consumer-only identity from the operator's preview. Never sent to the engine. */
+  readonly expectedManifestHash?: string;
   readonly baseSha: string;
   readonly prompt: string;
   readonly allowedPaths: readonly string[];
@@ -921,38 +923,39 @@ function requireRealText(value: string, flag: string): void {
   if (value.length === 0) runStubUsageError(`missing required flag ${flag}`);
 }
 
+function validateTargetInput(input: RunTargetInput): void {
+  requireRealText(input.prompt, '--prompt');
+  if (
+    !/^[a-f0-9]{40}$/.test(input.baseSha) ||
+    ![1, 2, 3].includes(input.maxAttempts)
+  ) {
+    runStubUsageError(
+      'expected --base-sha (40 lowercase hex) and --max-attempts (1..3)'
+    );
+  }
+  if (!input.allowedPaths.length || !input.requiredChecks.length) {
+    runStubUsageError(
+      'at least one --allowed-path and --required-check are required'
+    );
+  }
+  // parseArgs accepts --key=--flag. Never reinterpret a value as engine authority.
+  const { expectedManifestHash: _previewHash, ...engineInput } = input;
+  if (Object.values(engineInput).flat().some(isInvalidTargetArgument)) {
+    runStubUsageError(
+      'target-bound values must be nonempty and cannot begin with a hyphen'
+    );
+  }
+}
+
+function isInvalidTargetArgument(value: unknown): boolean {
+  return typeof value === 'string' && (!value.trim() || value.startsWith('-'));
+}
+
 function validateRealInput(input: ApprovedInput): void {
   requireRealText(input.request, '<request>');
   requireRealText(input.approvalPath, '--approval');
-  if ('baseSha' in input) {
-    requireRealText(input.prompt, '--prompt');
-    if (
-      !/^[a-f0-9]{40}$/.test(input.baseSha) ||
-      !Number.isInteger(input.maxAttempts) ||
-      input.maxAttempts < 1 ||
-      input.maxAttempts > 3
-    ) {
-      runStubUsageError(
-        'expected --base-sha (40 lowercase hex) and --max-attempts (1..3)'
-      );
-    }
-    if (!input.allowedPaths.length || !input.requiredChecks.length) {
-      runStubUsageError(
-        'at least one --allowed-path and --required-check are required'
-      );
-    }
-    // parseArgs accepts --key=--flag. Never reinterpret a value as engine authority.
-    for (const value of Object.values(input).flat()) {
-      if (
-        typeof value === 'string' &&
-        (!value.trim() || value.startsWith('-'))
-      ) {
-        runStubUsageError(
-          'target-bound values must be nonempty and cannot begin with a hyphen'
-        );
-      }
-    }
-  } else requireRealText(input.profile, '--profile');
+  if ('baseSha' in input) validateTargetInput(input);
+  else requireRealText(input.profile, '--profile');
   requireRealText(input.maxTurns, '--max-turns');
   requireRealText(input.perActionUsd, '--per-action-usd');
   requireRealText(input.totalUsd, '--total-usd');
@@ -970,24 +973,27 @@ function validateRealInput(input: ApprovedInput): void {
   }
 }
 
+function targetFlags(input: RunTargetInput): string[] {
+  const argv = [
+    '--target-bound',
+    '--base-sha',
+    input.baseSha,
+    '--prompt',
+    input.prompt,
+    '--max-attempts',
+    String(input.maxAttempts),
+  ];
+  for (const path of input.allowedPaths) argv.push('--allowed-path', path);
+  for (const check of input.requiredChecks)
+    argv.push('--required-check', check);
+  for (const mount of input.roMounts) argv.push('--ro-mount', mount);
+  return argv;
+}
+
 /** Flags shared by `run manifest` and the real run. Never `--yes`. */
 function realRunFlagArgv(input: ApprovedInput): string[] {
-  const argv: string[] = [];
-  if ('baseSha' in input) {
-    argv.push(
-      '--target-bound',
-      '--base-sha',
-      input.baseSha,
-      '--prompt',
-      input.prompt,
-      '--max-attempts',
-      String(input.maxAttempts)
-    );
-    for (const path of input.allowedPaths) argv.push('--allowed-path', path);
-    for (const check of input.requiredChecks)
-      argv.push('--required-check', check);
-    for (const mount of input.roMounts) argv.push('--ro-mount', mount);
-  } else argv.push('--profile', input.profile);
+  const argv =
+    'baseSha' in input ? targetFlags(input) : ['--profile', input.profile];
   argv.push(
     '--max-turns',
     input.maxTurns,
@@ -1005,6 +1011,11 @@ function realRunFlagArgv(input: ApprovedInput): string[] {
     '--spend-ledger',
     input.spendLedger
   );
+  return argv.concat(optionalRunFlags(input));
+}
+
+function optionalRunFlags(input: ApprovedInput): string[] {
+  const argv: string[] = [];
   if (input.model !== undefined && input.model.length > 0) {
     argv.push('--model', input.model);
   }
@@ -1254,6 +1265,15 @@ async function runRealPhases(
       eventCount: 0,
     };
   }
+  if (
+    'baseSha' in input &&
+    input.expectedManifestHash !== manifest['manifestHash']
+  ) {
+    throw new GoalEngineError(
+      'GOAL_PROTOCOL_INVALID',
+      'missing or mismatched target-bound preview hash'
+    );
+  }
   const onStdout = (chunk: Buffer): void => {
     for (const record of framer.push(chunk)) validator.accept(record);
   };
@@ -1303,6 +1323,8 @@ async function runRealPhases(
   };
 
   if (framer.bytesConsumed === 0) {
+    // A partial first event is a broken stream, never a zero-event refusal.
+    if (protocol === 'v3') framer.finish();
     if (
       runResult.exitCode === 1 &&
       isEngineStdoutTransportFailure(runResult.stderr)

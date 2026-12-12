@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  existsSync,
   mkdtempSync,
   mkdirSync,
   readFileSync,
@@ -155,22 +156,41 @@ try {
 
   // Offline rendering has no approval path or executor. Never start a v3 worker.
   const expected = {
-    baseSha: before.head, prompt: 'Check the fixture', maxAttempts: 2,
+    baseSha: before.head, prompt: 'Check the fixture', maxAttempts: 2, maxTurns: '3',
+    allowedPaths: ['src/**'], roMounts: [],
+    requiredChecks: [JSON.stringify({ id: 'fixture', command: 'true', cwd: '.' })],
+    bundleDir: path.join(scratch, 'bundle'), spendLedger: path.join(scratch, 'ledger'),
     perActionUsd: '0.5', totalUsd: '1', authMode: 'subscription',
   };
-  const rendered = invoke(bin, [
-    'run', 'manifest', '--target-bound', '--base-sha', expected.baseSha,
-    '--prompt', expected.prompt, '--allowed-path', 'src/**', '--required-check',
-    JSON.stringify({ id: 'fixture', command: 'true', cwd: '.' }),
-    '--max-attempts', String(expected.maxAttempts), '--max-turns', '3',
+  const flags = [
+    '--base-sha', expected.baseSha,
+    '--prompt', expected.prompt, '--allowed-path', expected.allowedPaths[0],
+    '--required-check', expected.requiredChecks[0],
+    '--max-attempts', String(expected.maxAttempts), '--max-turns', expected.maxTurns,
     '--per-action-usd', expected.perActionUsd, '--total-usd', expected.totalUsd,
     '--auth-mode', expected.authMode, '--allowed-tool', 'Read(./**)',
-    '--bundle-dir', path.join(scratch, 'bundle'),
-    '--spend-ledger', path.join(scratch, 'ledger'), '--json', '--', request,
+    '--bundle-dir', expected.bundleDir,
+    '--spend-ledger', expected.spendLedger,
+  ];
+  const rendered = invoke(bin, [
+    'run', 'manifest', '--target-bound', ...flags, '--json', '--', request,
   ]);
   assert.equal(rendered.status, 0, rendered.stderr);
   assert.equal(rendered.stderr, '');
   validateTargetManifest(json(rendered.stdout), expected);
+  // Exercise the actual bridge without creating an approval or a worker.
+  const missing = path.join(scratch, 'no-approval');
+  const preview = invoke(process.execPath, [
+    cli, 'run-target-bound', '--preview', '--approval', missing, ...flags, '--', request,
+  ]);
+  assert.equal(preview.status, 0, preview.stderr || preview.stdout);
+  const result = json(preview.stdout);
+  assert.equal(result.outcome, 'preview');
+  assert.equal(result.eventCount, 0);
+  assert.deepEqual(result.manifest, json(rendered.stdout));
+  assert.equal(existsSync(missing), false);
+  assert.equal(existsSync(expected.bundleDir), false);
+  assert.equal(existsSync(expected.spendLedger), false);
 
   // success
   {

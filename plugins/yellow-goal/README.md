@@ -35,7 +35,9 @@ Follow the [0.5.0 operator instructions](https://github.com/KingInYellows/yellow
 on Linux. Supply the request file, `--approval`, base SHA, prompt, paths,
 checks, tools, authentication mode, caps and evidence flags from the
 operator's approval. The command supplies the executor, protocol and
-target-bound switch itself. Keep request, approval, bundle and ledger paths
+target-bound switch itself. It passes the preview hash back to the bridge
+as `--expected-manifest-hash`. A changed rendering stops before the worker.
+Keep request, approval, bundle and ledger paths
 relative to the current directory. Evidence must stay outside the target.
 No plugin command issues an approval. A subscription login alone does not
 guarantee included usage.

@@ -194,6 +194,7 @@ function dispatchRunReal(target, rest, deps, controller) {
             approval: { type: 'string' },
             profile: { type: 'string' },
             preview: { type: 'boolean' },
+            'expected-manifest-hash': { type: 'string' },
             'base-sha': { type: 'string' },
             prompt: { type: 'string' },
             'allowed-path': { type: 'string', multiple: true },
@@ -225,6 +226,7 @@ function dispatchRunReal(target, rest, deps, controller) {
             ? key === 'profile'
             : [
                 'preview',
+                'expected-manifest-hash',
                 'base-sha',
                 'prompt',
                 'allowed-path',
@@ -298,6 +300,9 @@ function dispatchRunReal(target, rest, deps, controller) {
         return runtime.runTargetBound(deps, {
             ...shared,
             preview: values.preview,
+            expectedManifestHash: values.preview
+                ? undefined
+                : requireString(values['expected-manifest-hash'], '--expected-manifest-hash'),
             baseSha: requireString(values['base-sha'], '--base-sha'),
             prompt: requireString(values.prompt, '--prompt'),
             allowedPaths: values['allowed-path'] ?? [],

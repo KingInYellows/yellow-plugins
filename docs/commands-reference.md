@@ -462,13 +462,13 @@ scratch or target-bound runs. Never imports the engine.
 
 Details: [plugins/yellow-goal/README.md](../plugins/yellow-goal/README.md)
 
-| Command          | What it does                                                                                                                                                                                               |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/goal:request`  | Create or validate a yellow-goal request packet by spawning goal-gen (request create / request validate).                                                                                                  |
-| `/goal:run-target-bound` | Preview an approved v3 manifest and report cumulative spend and any verified candidate. |
-| `/goal:run-real` | User-only approval-gated real run.                                                                                                                                                                         |
-| `/goal:run-stub` | Run one zero-spend, deterministic Provider Protocol v2 stub scenario (success \| failed \| budget-exhausted \| await-cancel) through the pinned goal-gen engine and report the validated terminal summary. |
-| `/goal:setup`    | Probe the pinned goal-gen engine (version --json) and fail closed on missing binary or version mismatch.                                                                                                   |
+| Command                  | What it does                                                                                                                                                                                               |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/goal:request`          | Create or validate a yellow-goal request packet by spawning goal-gen (request create / request validate).                                                                                                  |
+| `/goal:run-target-bound` | Preview an approved v3 manifest and report cumulative spend and any verified candidate.                                                                                                                    |
+| `/goal:run-real`         | User-only approval-gated real run.                                                                                                                                                                         |
+| `/goal:run-stub`         | Run one zero-spend, deterministic Provider Protocol v2 stub scenario (success \| failed \| budget-exhausted \| await-cancel) through the pinned goal-gen engine and report the validated terminal summary. |
+| `/goal:setup`            | Probe the pinned goal-gen engine (version --json) and fail closed on missing binary or version mismatch.                                                                                                   |
 
 ## yellow-claudemod
 

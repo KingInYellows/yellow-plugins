@@ -9,7 +9,7 @@
 //     preload runs, so the verb is recovered via basename(), same as
 //     fake-engine.mjs's FAKE_GOAL_CLI_PATH sibling technique.
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -451,11 +451,158 @@ async function handleManifest() {
   };
   if (args.includes('--target-bound')) {
     body.manifest = targetManifest();
+    // Re-render the same request path with different content after preview.
+    const bundle = body.manifest.evidence.bundleDir;
+    if (basename(bundle) === 'target-bundle-wrong-turns') body.manifest.maxTurns++;
+    if (basename(bundle) === 'target-bundle-relative-target') body.manifest.targetRepository = '.';
+    if (basename(bundle) === 'target-bundle-relative-ledger') body.manifest.evidence.spendLedgerPath = 'ledger';
+    if (
+      basename(bundle) === 'target-bundle-changed-render' &&
+      existsSync(join(bundle, 'fake-manifest.json'))
+    ) {
+      body.manifest.requestHash = 'ac'.repeat(32);
+      body.manifestHash = 'dc'.repeat(32);
+    }
     delete body.challenge;
   }
   writeBundleRecord('fake-manifest.json', { body, argv: args });
   await emit(body);
   process.exit(0);
+}
+
+function targetWorkerFailure(identity, attempts) {
+  // A protocol failure can follow spend without a final attempts or cost record.
+  const details =
+    attempts === undefined
+      ? {
+          reason: 'engine-error',
+          evidence: { stage: 'protocol' },
+        }
+      : {
+          attempts,
+          // The engine sums known costs even if a later cost is null.
+          totalCostUsd: 0.25,
+          attemptIndex: 2,
+          reason: 'cost-unmetered',
+          evidence: { stage: 'worker' },
+        };
+  return {
+    payload: { ...identity, outcome: 'worker-failed', ...details },
+    stderr: {
+      code: 'RUN_WORKER_FAILED',
+      message: details.reason,
+      approvalId: identity.approvalId,
+    },
+  };
+}
+
+function targetSummary(mode, identity, bundleDir) {
+  if (mode === 'engine-error') return targetWorkerFailure(identity);
+  const failed = mode === 'worker-failed';
+  const rejected = ['verification-rejected', 'exhausted'].includes(mode);
+  const attempts = [
+    {
+      attemptIndex: 1,
+      accepted: false,
+      reasons: ['check failed'],
+      candidatePatchBytes: 35,
+      outOfScopeChangesCount: 0,
+    },
+  ];
+  if (failed) return targetWorkerFailure(identity, attempts);
+  const outOfScopeChanges =
+    rejected || mode === 'verified-stripped' ? ['other.txt'] : [];
+  attempts.push({
+    attemptIndex: 2,
+    accepted: !rejected,
+    reasons: rejected ? ['check failed'] : [],
+    candidatePatchBytes: 78,
+    outOfScopeChangesCount: outOfScopeChanges.length,
+  });
+  if (mode === 'incomplete-bundle') return failedPublication(identity, bundleDir, attempts);
+  return targetVerdict(
+    {
+      ...identity,
+      attempts,
+      totalCostUsd: 0.75,
+      bundleDir,
+      outOfScopeChanges,
+      outOfScopeChangesCount: outOfScopeChanges.length,
+    },
+    rejected
+  );
+}
+
+function targetVerdict(summary, rejected) {
+  const { approvalId } = summary;
+  if (rejected) {
+    return {
+      payload: {
+        ...summary,
+        outcome: 'verification-rejected',
+        stopReason: 'max-attempts',
+        reasons: ['check failed'],
+      },
+      stderr: {
+        code: 'RUN_VERIFICATION_REJECTED',
+        message: 'check failed',
+        approvalId,
+      },
+    };
+  }
+  return {
+    payload: {
+      ...summary,
+      outcome: 'verified',
+      candidateCommit: 'e'.repeat(40),
+      candidateBranch: `refs/heads/goal-gen/candidate/${approvalId}`,
+    },
+    stderr: null,
+  };
+}
+
+function applyTargetStartDefect(mode, payload) {
+  if (mode === 'simulation') payload.simulation = true;
+  if (mode === 'wrong-target') payload.targetRepositoryHonored = false;
+  if (mode === 'missing-approval') delete payload.approvalId;
+  if (mode === 'wrong-hash') payload.manifestHash = 'f'.repeat(64);
+  if (mode === 'wrong-limit') payload.maxAttempts = 3;
+}
+
+function failedPublication(identity, bundleDir, attempts) {
+  return {
+    payload: {
+      ...identity, attempts, totalCostUsd: 0.75,
+      outcome: 'worker-failed', attemptIndex: 2, reason: 'candidate-publish-failed',
+      evidence: { stage: 'ref-update', bundleDir, bundleComplete: false },
+    },
+    stderr: {code:'RUN_WORKER_FAILED', message:'candidate publication failed', approvalId:identity.approvalId},
+  };
+}
+
+function applyTargetSummaryDefect(mode, payload) {
+  if (mode === 'wrong-base') payload.baseSha = 'b'.repeat(40);
+  if (mode === 'wrong-total') payload.totalCostUsd = 0.5;
+  if (mode === 'false-verdict') payload.attempts[1].accepted = false;
+  if (mode === 'base-as-candidate') payload.candidateCommit = payload.baseSha;
+  if (mode === 'missing-commit') delete payload.candidateCommit;
+  if (mode === 'missing-branch') delete payload.candidateBranch;
+  if (mode === 'missing-bundle') delete payload.bundleDir;
+}
+
+function applyTargetStreamDefect(mode, records) {
+  const [start, , secondSpend] = records;
+  const summary = records.at(-1);
+  applyTargetStartDefect(mode, start.payload);
+  applyTargetSummaryDefect(mode, summary.payload);
+  if (mode === 'wrong-approval') secondSpend.payload.approvalId = randomUUID();
+  if (mode === 'bad-sequence') secondSpend.sequence++;
+  if (mode === 'duplicate-attempt') secondSpend.payload.attemptIndex = 1;
+  if (mode === 'invalid-approval') {
+    for (const record of records) record.payload.approvalId = 'invalid';
+    summary.payload.candidateBranch = 'refs/heads/goal-gen/candidate/invalid';
+  }
+  if (mode === 'missing-summary') records.pop();
 }
 
 // A rejected first attempt, followed by a second attempt. The approval
@@ -480,8 +627,8 @@ async function handleTargetRun(mode, approvalId, event) {
     caps,
   });
   const failed = mode === 'worker-failed';
-  const rejected = mode === 'verification-rejected';
-  const spends = [1, 2].map((attemptIndex) => {
+  const indices = mode === 'engine-error' ? [1] : [1, 2];
+  const spends = indices.map((attemptIndex) => {
     const unmetered = failed && attemptIndex === 2;
     return event('run.spend', {
       approvalId,
@@ -492,86 +639,10 @@ async function handleTargetRun(mode, approvalId, event) {
       exitClass: unmetered ? 'cost-unmetered' : 'success',
     });
   });
-  const attempts = [
-    {
-      attemptIndex: 1,
-      accepted: false,
-      reasons: ['check failed'],
-      candidatePatchBytes: 35,
-      outOfScopeChangesCount: 0,
-    },
-  ];
-  const outOfScopeChanges = rejected ? ['other.txt'] : [];
-  if (!failed) {
-    attempts.push({
-      attemptIndex: 2,
-      accepted: !rejected,
-      reasons: rejected ? ['out of scope'] : [],
-      candidatePatchBytes: 78,
-      outOfScopeChangesCount: outOfScopeChanges.length,
-    });
-  }
-  const payload = {
-    ...identity,
-    attempts,
-    // The engine sums known costs even if a later cost is null.
-    totalCostUsd: failed ? 0.25 : 0.75,
-  };
-  let stderr = null;
-  if (failed) {
-    Object.assign(payload, {
-      outcome: 'worker-failed',
-      attemptIndex: 2,
-      reason: 'cost-unmetered',
-      evidence: { stage: 'worker' },
-    });
-    stderr = { code: 'RUN_WORKER_FAILED', message: 'unmetered', approvalId };
-  } else {
-    Object.assign(payload, {
-      bundleDir: evidence.bundleDir,
-      outOfScopeChanges,
-      outOfScopeChangesCount: outOfScopeChanges.length,
-    });
-    if (rejected) {
-      Object.assign(payload, {
-        outcome: 'verification-rejected',
-        stopReason: 'max-attempts',
-        reasons: ['out of scope'],
-      });
-      stderr = {
-        code: 'RUN_VERIFICATION_REJECTED',
-        message: 'out of scope',
-        approvalId,
-      };
-    } else {
-      Object.assign(payload, {
-        outcome: 'verified',
-        candidateCommit: 'e'.repeat(40),
-        candidateBranch: `refs/heads/goal-gen/candidate/${approvalId}`,
-      });
-    }
-  }
+  const { payload, stderr } = targetSummary(mode, identity, evidence.bundleDir);
+  if (mode === 'exhausted') payload.stopReason = 'budget-exhausted';
   const records = [start, ...spends, event('run.summary', payload)];
-  if (mode === 'simulation') start.payload.simulation = true;
-  if (mode === 'wrong-target') start.payload.targetRepositoryHonored = false;
-  if (mode === 'missing-approval') delete start.payload.approvalId;
-  if (mode === 'wrong-hash') start.payload.manifestHash = 'f'.repeat(64);
-  if (mode === 'wrong-base') payload.baseSha = 'b'.repeat(40);
-  if (mode === 'wrong-limit') start.payload.maxAttempts = 3;
-  if (mode === 'wrong-approval') spends[1].payload.approvalId = randomUUID();
-  if (mode === 'bad-sequence') spends[1].sequence++;
-  if (mode === 'duplicate-attempt') spends[1].payload.attemptIndex = 1;
-  if (mode === 'wrong-total') payload.totalCostUsd = 0.5;
-  if (mode === 'false-verdict') attempts[1].accepted = false;
-  if (mode === 'base-as-candidate') payload.candidateCommit = baseSha;
-  if (mode === 'invalid-approval') {
-    for (const record of records) record.payload.approvalId = 'invalid';
-    payload.candidateBranch = 'refs/heads/goal-gen/candidate/invalid';
-  }
-  if (mode === 'missing-commit') delete payload.candidateCommit;
-  if (mode === 'missing-branch') delete payload.candidateBranch;
-  if (mode === 'missing-bundle') delete payload.bundleDir;
-  if (mode === 'missing-summary') records.pop();
+  applyTargetStreamDefect(mode, records);
   writeBundleRecord('fake-run.json', { argv: args, events: records, stderr });
   let wire = serializeRecords(records);
   if (mode === 'malformed') wire = 'not-json\n' + wire;
@@ -688,6 +759,10 @@ async function handleRealRun() {
       message: 'approval file is missing',
     };
     exitCode = Number(process.env.FAKE_PROVIDER_EXIT_CODE || '1');
+  } else if (mode === 'refusal-fragment') {
+    await writeOut('{"type":"run.start"');
+    stderrError = { code: 'APPROVAL_MISSING', message: 'approval file is missing' };
+    exitCode = 1;
   } else if (mode === 'refusal-known') {
     stderrError = {
       code: 'APPROVAL_CONSUMED',
