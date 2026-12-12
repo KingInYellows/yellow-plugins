@@ -1,0 +1,48 @@
+plugins/yellow-research/scripts/research-budget.py
+  s_27b4262e97fd58::t_d2d269b11c900f 22,25,113-114
+plugins/yellow-research/CLAUDE.md
+  s_27b4262e97fd58::t_c324766bac6d77 94-96,224-226
+  s_27b4262e97fd58::t_9ad824673f6fd1 227
+scripts/research-provider-usage.js
+  s_27b4262e97fd58::t_e10081b401507a 4,33-37,52-54,79-112,119,123-129,136,160,172-174,186-187,204-209,215-220,227,241-245,289,293-296,304-312,322-324,336-338
+docs/security.md
+  s_27b4262e97fd58::t_c324766bac6d77 93-96,107-108
+  s_27b4262e97fd58::t_a7f212e18e31eb 97-99,103-104
+docs/solutions/integration-issues/claude-mcp-attempts-and-hook-denials.md
+  s_27b4262e97fd58::t_ea5950b7548914 1-5,9-13,19-23,27-29,32-35,44
+  s_27b4262e97fd58::t_b22316bcc16542 6-8,14-18,24-26,30-31,36-43
+plugins/yellow-research/scripts/research-budget-probe.py
+  s_27b4262e97fd58::t_1d3d36429d12f5 14-25,83-90,93,97-98,138-159,163,170-174,192,196,210,214
+plugins/yellow-research/README.md
+  s_27b4262e97fd58::t_c324766bac6d77 111-113,121-123
+  s_27b4262e97fd58::t_a7f212e18e31eb 114-115
+.github/workflows/validate-schemas.yml
+  s_27b4262e97fd58::t_c08d96c7d12959 1498,1515-1522
+plugins/yellow-research/tests/research-budget.bats
+  s_27b4262e97fd58::t_d2d269b11c900f 61-70,92,98-126,128,154-156,160-167,236-252
+docs/research/research-provider-usage.md
+  s_27b4262e97fd58::t_3cf72ea3a59fc9 39
+  s_27b4262e97fd58::t_b22316bcc16542 5-6,10-26,30-37,60-70
+  s_27b4262e97fd58::t_c324766bac6d77 4,9,29
+  s_27b4262e97fd58::t_271aafcb175447 38
+tests/integration/workflow-cost-baseline.test.ts
+  s_27b4262e97fd58::t_e36b69d1a6fa6a 498-511,542-543,547,578,610-611,616-619,625,632-633,689-705,707-781
+  s_27b4262e97fd58::t_3cf72ea3a59fc9 513-521,560-561
+  s_27b4262e97fd58::t_6595db8953855a 706
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c7d564459ac4636dfe50f85f406d063691fcd39e",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
