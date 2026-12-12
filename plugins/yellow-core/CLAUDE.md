@@ -161,6 +161,10 @@ the reference.
   byte-identical copies
 - `context-observer.py`, `statusline-settings.py` (only writer of
   `statusLine.command`), `jev-category-eval.py` (manual, offline)
+- `run-research-helper.sh` — query `claude plugin list --json` at the project
+  root before using the matching enabled yellow-research installation.
+  Source siblings use `yellow-research@inline`. Treat unknown or disabled
+  state as an empty result with exit status 0, including for writes.
 - Sourceable shell: `credential-status.sh`, `compound-staging.sh`,
   `plan-gate-provenance.sh`, `jev-prefilter.sh`, `validate-fs.sh`,
   `repo-profile.sh`, `plugin-identity.sh`, `context-observer.sh`

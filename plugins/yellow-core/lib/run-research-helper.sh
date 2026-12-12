@@ -22,34 +22,70 @@ ROOT="${ROOT%/}"
 RESOLVED_MKT=""
 TARGET=""
 
+# >>> generated: plugin-list-json (source: scripts/snippets/plugin-list-json.sh) >>>
+# DO NOT EDIT — regenerate with: pnpm generate:snippets
+# shellcheck shell=bash
+# `claude plugin list --json` folds project/local enable and disable
+# overrides into each row's `enabled` value only for the settings under the
+# CURRENT directory's .claude/. From a subdirectory, a project-scope disable
+# of a user-scope plugin still reads as enabled. Run it from the repository
+# root; an unreachable root is a failed read, never a read from elsewhere.
+# Canonical source: scripts/snippets/plugin-list-json.sh — edit there, then
+# run `pnpm generate:snippets`. CI (`pnpm validate:snippets`) fails on drift.
+plugin_list_json() {
+  if [ -n "${1:-}" ]; then
+    (cd -- "${1}" >/dev/null 2>&1 && claude plugin list --json)
+  else
+    claude plugin list --json
+  fi
+}
+# <<< generated: plugin-list-json <<<
+
+# Installation records outlive workspace disables. Require a positive answer
+# for this exact plugin ID before consulting the registry or scanning versions.
+# The session may have started below the root and changed directories since.
+PROJECT=$(cd -P -- "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null && pwd -P) || exit 0
+PROJECT=$(git -C "$PROJECT" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$PROJECT")
+_research_enabled() {
+  local plugins
+  plugins=$(plugin_list_json "$PROJECT" 2>/dev/null) || return 1
+  # The host can list local/project installs for other workspaces too.
+  printf '%s' "$plugins" | jq -es --arg id "yellow-research@$1" --arg root "$PROJECT" '
+    length == 1 and (.[0] | type == "array" and
+      ([.[] | select(.id == $id)
+        | select((.scope != "project" and .scope != "local") or .projectPath == $root)]
+       | length > 0 and all(.enabled == true)))
+  ' >/dev/null 2>&1
+}
+
 # Returns:
 #   0 = active in-scope install found (prints version)
 #   2 = readable valid registry with jq available, no in-scope entry (fail closed)
-#   1 = registry missing/unreadable or jq absent (allow semver scan fallback)
+#   1 = registry missing/unreadable (allow semver scan fallback)
 _active_research_version() {
-  local cache="$1" file real mkt cwd tab ver rc
+  local cache="$1" file real mkt tab ver rc
   file="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json"
   [ -f "$file" ] && command -v jq >/dev/null 2>&1 || return 1
   jq empty "$file" >/dev/null 2>&1 || return 1
   real=$(cd -P -- "$cache" 2>/dev/null && pwd -P) || return 1
-  # Scope is matched against the session project Claude loaded, not the
-  # current directory, which a Bash call may have moved elsewhere.
-  cwd=$(cd -P -- "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null && pwd -P) || return 1
   mkt="${real%/*}"
   mkt="${mkt##*/}"
   tab=$(printf '\t')
+  # @tsv escapes literal backslashes. Filter control characters before
+  # joining so read -r and the tab-delimited ranking pass keep paths intact.
   ver=$(jq -r --arg key "yellow-research@$mkt" '
       (.plugins[$key] // empty) | if type == "array" then .[] else . end
         | select(type == "object" and (.installPath | type) == "string")
         | [ (if .scope == "local" then 2 elif .scope == "project" then 1 else 0 end),
             ("p" + (.projectPath | if type == "string" then . else "" end)),
-            .installPath ] | @tsv' "$file" 2>/dev/null |
+            .installPath ] | map(tostring)
+        | select(all(test("[[:cntrl:]]") | not)) | join("\t")' "$file" 2>/dev/null |
     while IFS="$tab" read -r sc pp dir; do
       pp="${pp#p}"
       if [ -z "$pp" ]; then
         printf '0\t%s\t%s\n' "$sc" "$dir"
       elif pp=$(cd -P -- "$pp" 2>/dev/null && pwd -P); then
-        case "$cwd/" in "$pp"/*) printf '%s\t%s\t%s\n' "$((1 + ${#pp}))" "$sc" "$dir" ;; esac
+        case "$PROJECT/" in "$pp"/*) printf '%s\t%s\t%s\n' "$((1 + ${#pp}))" "$sc" "$dir" ;; esac
       fi
     done | sort -s -t "$tab" -k1,1nr -k2,2nr |
     while IFS="$tab" read -r _rank _scope dir; do
@@ -71,6 +107,8 @@ _resolve_research_helper() {
   local sibling cache real mkt ver rc dir name
   sibling="$ROOT/../yellow-research/scripts/$HELPER"
   if [ -f "$sibling" ]; then
+    RESOLVED_MKT=inline
+    _research_enabled "$RESOLVED_MKT" || return 1
     TARGET="$sibling"
     return 0
   fi
@@ -79,6 +117,7 @@ _resolve_research_helper() {
   real=$(cd -P -- "$cache" 2>/dev/null && pwd -P) || return 1
   mkt="${real%/*}"
   RESOLVED_MKT="${mkt##*/}"
+  _research_enabled "$RESOLVED_MKT" || return 1
   ver=$(_active_research_version "$cache")
   rc=$?
   if [ "$rc" -eq 0 ]; then
@@ -100,40 +139,11 @@ _resolve_research_helper() {
   return 1
 }
 
-_resolve_research_data_dir() {
-  local cur="${CLAUDE_PLUGIN_DATA:-}" base data_root safe_mkt d
-  if [ -n "$cur" ]; then
-    base="${cur%/}"
-    base="${base##*/}"
-    case "$base" in
-      yellow-research | yellow-research-*) printf '%s' "$cur"; return 0 ;;
-    esac
-  fi
-  data_root="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/data"
-  if [ -n "$RESOLVED_MKT" ]; then
-    safe_mkt="${RESOLVED_MKT//[^A-Za-z0-9_-]/-}"
-    if [ -d "$data_root/yellow-research-$safe_mkt" ]; then
-      printf '%s' "$data_root/yellow-research-$safe_mkt"
-    elif [ -d "$data_root/yellow-research" ]; then
-      printf '%s' "$data_root/yellow-research"
-    else
-      printf '%s' "$data_root/yellow-research-$safe_mkt"
-    fi
-    return 0
-  fi
-  for d in "$data_root"/yellow-research*/; do
-    [ -d "$d" ] && { printf '%s' "${d%/}"; return 0; }
-  done
-  printf '%s' "$data_root/yellow-research-yellow-plugins"
-}
-
 _resolve_research_helper || exit 0
-target="$TARGET"
-[ -f "$target" ] || exit 0
-research_data=$(_resolve_research_data_dir)
-if [ -n "$research_data" ]; then
-  export CLAUDE_PLUGIN_DATA="$research_data"
-fi
+# Claude derives the data directory from the full plugin ID, including
+# @inline for --plugin-dir. It may not exist before the first cache write.
+safe_mkt="${RESOLVED_MKT//[^A-Za-z0-9_-]/-}"
+export CLAUDE_PLUGIN_DATA="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/data/yellow-research-$safe_mkt"
 # No exec: the wrapper promises exit 0 even when the helper fails.
-bash "$target" "$@" 2>/dev/null
+bash "$TARGET" "$@" 2>/dev/null
 exit 0

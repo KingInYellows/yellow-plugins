@@ -200,6 +200,15 @@ claude plugin add kinginyellow/yellow-plugins --plugin yellow-linear
 claude plugin add kinginyellow/yellow-plugins --plugin gt-workflow
 ```
 
+### Context7 cache access
+
+Before running a yellow-research cache helper, yellow-core checks the exact
+plugin ID with `claude plugin list --json` from the project root. Only a
+confirmed enabled installation can read or write its own data directory.
+The source sibling uses `yellow-research@inline`. Disabled or unknown state
+skips the helper. A cache miss leaves the agent's external lookup policy
+unchanged.
+
 ### Network-Free Plugins
 
 These plugins work entirely offline with no external network calls:

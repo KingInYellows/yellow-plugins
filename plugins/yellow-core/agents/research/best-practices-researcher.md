@@ -74,8 +74,9 @@ generic external sources.
      optional pre-warmed-cache lookup via
      `${CLAUDE_PLUGIN_ROOT}/lib/run-research-helper.sh lc-cache-lookup`
      (resolves both source-tree `yellow-research` siblings and versioned
-     marketplace cache installs under `../../yellow-research/<ver>`; exits 0
-     with empty output when yellow-research is absent); (3) Step 1.3 pulls in
+     marketplace cache installs under `../../yellow-research/<ver>`. Reads
+     and writes return empty success unless Claude reports the matching
+     plugin enabled for this project); (3) Step 1.3 pulls in
      the disambiguation
      rule from SKILL.md's separate "Disambiguation" section (kept
      together here for cross-plugin consumers that don't see the rest of

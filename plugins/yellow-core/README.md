@@ -197,6 +197,13 @@ you want richer library docs:
 /plugin install context7@upstash
 ```
 
+`best-practices-researcher` can also reuse yellow-research's Context7 cache.
+It checks the plugin's effective enabled state at the project root before
+reading or writing. A disabled plugin or an unavailable status check gives
+a cache miss. This includes a session-only install when the child CLI omits
+`yellow-research@inline`. The usual documentation lookup can still make a
+network request.
+
 ## Quote grounding
 
 `lib/quote-ground.sh` grounds a single-line quote inside a cited window.

@@ -11,6 +11,22 @@ setup() {
   export CLAUDE_CONFIG_DIR="$TMP/config"
   export CLAUDE_PLUGIN_DATA="$TMP/yellow-core-data"
   mkdir -p "$CLAUDE_CONFIG_DIR/plugins/data" "$CLAUDE_PLUGIN_DATA"
+  # Only the offline plugin-state query is allowed. Never call the host CLI
+  # or invoke the research agent's network fallback on a cache miss.
+  mkdir -p "$TMP/bin"
+  export PATH="$TMP/bin:$PATH"
+  export LIST_JSON='[{"id":"yellow-research@yellow-plugins","scope":"user","enabled":true},
+                     {"id":"yellow-research@z-market","scope":"user","enabled":true},
+                     {"id":"yellow-research@inline","scope":"session","enabled":true}]'
+  cat >"$TMP/bin/claude" <<'STUB'
+#!/usr/bin/env bash
+[ "$*" = 'plugin list --json' ] || exit 1
+[ -z "$EXPECT_ROOT" ] || [ "$PWD" = "$EXPECT_ROOT" ] || exit 1
+printf '%s\n' "$LIST_JSON"
+exit "$LIST_STATUS"
+STUB
+  export EXPECT_ROOT="" LIST_STATUS=0
+  chmod +x "$TMP/bin/claude"
   unset CLAUDE_PLUGIN_ROOT CLAUDE_PROJECT_DIR
 }
 
@@ -212,10 +228,125 @@ EOF2
 
   export CLAUDE_PLUGIN_ROOT="$core_root"
   export CLAUDE_PROJECT_DIR="$TMP/project"
+  export EXPECT_ROOT="$CLAUDE_PROJECT_DIR"
   cd "$TMP/worktree"
   run bash "$RUNNER" lc-cache-lookup react
   [ "$status" -eq 0 ]
   [ "$output" = "project-140:react" ]
+}
+
+@test "disabled research never runs a cached reader or writer with or without a registry" {
+  export CLAUDE_PLUGIN_ROOT="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  local res="$TMP/cache/yellow-plugins/yellow-research/1.4.0"
+  local registry="$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json" helper pass
+  export LIST_JSON='[{"id":"yellow-research@yellow-plugins","enabled":false},
+                     {"id":"yellow-research@another","enabled":true}]'
+  mkdir -p "$CLAUDE_PLUGIN_ROOT" "$res/scripts"
+  jq -n --arg dir "$res" '{plugins: {"yellow-research@yellow-plugins": [{scope:"user",installPath:$dir}]}}' >"$registry"
+  export TOUCHED="$TMP/touched"
+  for helper in lc-cache-lookup lc-cache-lookup-docs lc-cache-write; do
+    printf '%s\n' 'touch "$TOUCHED"' 'echo should-never-run' >"$res/scripts/$helper"
+  done
+  for pass in registered fallback; do
+    if [ "$pass" = fallback ]; then rm "$registry"; fi
+    for helper in lc-cache-lookup lc-cache-lookup-docs lc-cache-write; do
+      run bash "$RUNNER" "$helper" react
+      [ "$status" -eq 0 ]
+      [ -z "$output" ]
+      [ ! -e "$TOUCHED" ]
+    done
+  done
+}
+
+@test "missing, malformed, ambiguous and failed plugin-state reads are silent misses" {
+  export CLAUDE_PLUGIN_ROOT="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  mkdir -p "$CLAUDE_PLUGIN_ROOT"
+  make_stub_helper "$TMP/cache/yellow-plugins/yellow-research/1.4.0" lc-cache-lookup stale
+  for LIST_JSON in '' 'invalid' '[]' '{"enabled":true}' \
+    '[{"id":"yellow-research@other","enabled":true}]' \
+    '[{"id":"yellow-research@yellow-plugins"}]' \
+    '[{"id":"yellow-research@yellow-plugins","enabled":"true"}]' \
+    '[{"id":"yellow-research@yellow-plugins","enabled":true},{"id":"yellow-research@yellow-plugins","enabled":false}]' \
+    '[] [{"id":"yellow-research@yellow-plugins","enabled":true}]'; do
+    run bash "$RUNNER" lc-cache-lookup react
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+  done
+  export LIST_JSON='[{"id":"yellow-research@yellow-plugins","enabled":true}]' LIST_STATUS=1
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "queries from the repository root when invoked below it with or without a project hint" {
+  export EXPECT_ROOT="$TMP/project"
+  export CLAUDE_PLUGIN_ROOT="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  git init -q "$EXPECT_ROOT"
+  mkdir -p "$EXPECT_ROOT/sub" "$CLAUDE_PLUGIN_ROOT"
+  make_stub_helper "$TMP/cache/yellow-plugins/yellow-research/1.4.0" lc-cache-lookup active
+  cd "$EXPECT_ROOT/sub"
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ "$output" = "active:react" ]
+  export CLAUDE_PROJECT_DIR="$EXPECT_ROOT/sub"
+  cd "$TMP"
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ "$output" = "active:react" ]
+  export CLAUDE_PROJECT_DIR="$TMP/gone"
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "a foreign local or project row cannot enable the numeric fallback" {
+  export CLAUDE_PROJECT_DIR="$TMP/project"
+  export CLAUDE_PLUGIN_ROOT="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  local res="$TMP/cache/yellow-plugins/yellow-research/1.4.0" helper
+  mkdir -p "$CLAUDE_PROJECT_DIR" "$CLAUDE_PLUGIN_ROOT"
+  export LIST_JSON='[{"id":"yellow-research@yellow-plugins","scope":"project","projectPath":"/other","enabled":true},
+                     {"id":"yellow-research@yellow-plugins","scope":"local","enabled":true}]'
+  for helper in lc-cache-lookup lc-cache-write; do
+    make_stub_helper "$res" "$helper" active
+    run bash "$RUNNER" "$helper" react
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+  done
+  LIST_JSON=$(jq -n --arg p "$CLAUDE_PROJECT_DIR" \
+    '[{id:"yellow-research@yellow-plugins",scope:"local",projectPath:$p,enabled:true}]')
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ "$output" = "active:react" ]
+}
+
+@test "preserves literal backslashes in both registry paths and the selected install" {
+  local cache="$TMP/cache\dir/yellow-plugins"
+  local active="$cache/yellow-research/1.4.0"
+  export CLAUDE_PROJECT_DIR="$TMP/project\name"
+  export CLAUDE_PLUGIN_ROOT="$cache/yellow-core/2.18.1"
+  mkdir -p "$CLAUDE_PROJECT_DIR" "$CLAUDE_PLUGIN_ROOT"
+  make_stub_helper "$active" lc-cache-lookup registered
+  make_stub_helper "$cache/yellow-research/1.5.2" lc-cache-lookup stale
+  jq -n --arg p "$CLAUDE_PROJECT_DIR" --arg dir "$active" \
+    '{plugins: {"yellow-research@yellow-plugins": [{scope:"project",projectPath:$p,installPath:$dir}]}}' \
+    >"$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ "$output" = "registered:react" ]
+}
+
+@test "source siblings use only the enabled inline data directory, even before it exists" {
+  export CLAUDE_PLUGIN_ROOT="$TMP/repo/plugins/yellow-core"
+  export CLAUDE_PLUGIN_DATA="$CLAUDE_CONFIG_DIR/plugins/data/yellow-research-aaa"
+  mkdir -p "$CLAUDE_PLUGIN_ROOT" "$CLAUDE_PLUGIN_DATA" "$CLAUDE_CONFIG_DIR/plugins/data/yellow-research"
+  make_data_echo_helper "$TMP/repo/plugins/yellow-research" lc-cache-lookup
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ "$output" = "yellow-research-inline" ]
+  export LIST_JSON='[{"id":"yellow-research@inline","enabled":false},{"id":"yellow-research@aaa","enabled":true}]'
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
 }
 
 @test "exits 0 when the helper itself fails" {
