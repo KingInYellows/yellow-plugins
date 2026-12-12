@@ -308,6 +308,7 @@ describe('validate-setup-all', () => {
     it.each([
       ['false', 'user-invocable: false\n'],
       ['a quoted false', 'user-invocable: "false"\n'],
+      ['a quoted key', '"user-invocable": false # internal\n'],
       ['false with a trailing comment', 'user-invocable: false  # internal\n'],
       ['false in a CRLF file', 'user-invocable: false\r\n'],
     ])('fails with -003 when the skill sets %s', (_label, extra) => {

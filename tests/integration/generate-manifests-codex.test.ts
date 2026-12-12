@@ -1573,6 +1573,86 @@ describe('exposure lint slash-command registry retains declared and path-derived
     return raw.replace(/\)$/, '').split(', ').filter(Boolean);
   }
 
+  function aliasSkill(body: string, frontmatter: string) {
+    return setupAliasFixture(body, (siblingDir) => {
+      const dir = join(siblingDir, 'skills', 'dir-alias');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'SKILL.md'), `---\n${frontmatter}\n---\n\nBody.\n`);
+    });
+  }
+
+  it('recognizes qualified names after opening punctuation and YAML comments', () => {
+    const { findings } = aliasSkill(
+      'Use (/sibling-plugin:declared-alias) or [/sibling-plugin:dir-alias].',
+      '"name": declared-alias # compat\n"user-invocable": true'
+    );
+    expect(findings).toHaveLength(1);
+    expect(extractMatchedRefs(findings[0])).toEqual([
+      '/sibling-plugin:declared-alias',
+      '/sibling-plugin:dir-alias',
+    ]);
+  });
+
+  it.each(['"user-invocable": false', "'user-invocable': 'False' # private"])(
+    'excludes both aliases for %s',
+    (visibility) => {
+      const { registry, findings } = aliasSkill(
+        '/sibling-plugin:declared-alias /dir-alias',
+        `name: declared-alias # compat\n${visibility}`
+      );
+      expect(registry.has('declared-alias')).toBe(false);
+      expect(registry.has('sibling-plugin:dir-alias')).toBe(false);
+      expect(findings).toEqual([]);
+    }
+  );
+
+  it('keeps sentence punctuation outside the matched reference', () => {
+    const { findings } = aliasSkill(
+      'Run /declared-alias: then /sibling-plugin:dir-alias. Use (/dir-alias)',
+      'name: declared-alias'
+    );
+    expect(extractMatchedRefs(findings[0])).toEqual([
+      '/declared-alias',
+      '/sibling-plugin:dir-alias',
+      '/dir-alias',
+    ]);
+  });
+
+  it('ignores URLs, filesystem paths and unregistered references', () => {
+    const { findings } = aliasSkill(
+      [
+        '(https://example.org/sibling-plugin:declared-alias)',
+        '[docs](/dir-alias/reference.md)',
+        '[docs](/dir-alias)',
+        '[docs]( /dir-alias)',
+        '[docs](\n  /sibling-plugin:declared-alias "title")',
+        '[docs](/sibling-plugin:declared-alias)',
+        '[guide](/dir-alias.md)',
+        '[guide](/sibling-plugin:declared-alias.txt)',
+        '[/sibling-plugin:dir-alias/README.md]',
+        'src/sibling-plugin:dir-alias (/sibling-plugin:unknown)',
+      ].join(' '),
+      'name: declared-alias'
+    );
+    expect(findings).toEqual([]);
+  });
+
+  it('retains only the path alias when frontmatter cannot be parsed', () => {
+    const { registry } = aliasSkill('Plain prose.', 'name: declared-alias\nbad: [');
+    expect(registry.has('declared-alias')).toBe(false);
+    expect(registry.has('sibling-plugin:dir-alias')).toBe(true);
+  });
+
+  it('keeps the existing visibility fallback when malformed YAML disables a skill', () => {
+    const { registry, findings } = aliasSkill(
+      '/dir-alias /sibling-plugin:dir-alias',
+      'name: declared-alias\nuser-invocable: false # internal\nbad: ['
+    );
+    expect(registry.has('dir-alias')).toBe(false);
+    expect(registry.has('sibling-plugin:dir-alias')).toBe(false);
+    expect(findings).toEqual([]);
+  });
+
   it('catches both bare and qualified path-derived aliases when a skill name differs from its directory', () => {
     const { registry, findings } = setupAliasFixture(
       'Then run `/declared-alias`, `/sibling-plugin:declared-alias`, `/dir-alias`, or `/sibling-plugin:dir-alias`.',

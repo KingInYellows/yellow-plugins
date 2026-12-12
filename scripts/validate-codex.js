@@ -62,7 +62,6 @@ const { join, resolve, sep } = require('path');
 
 const Ajv = require('ajv');
 const addFormats = require('ajv-formats');
-const YAML = require('yaml');
 
 const {
   loadCatalog,
@@ -71,7 +70,7 @@ const {
 const { isClaudeEnabled } = require('./lib/generate/emit-claude');
 const { isCodexEnabled, REF_FILE_RE } = require('./lib/generate/emit-codex');
 const { assertWithinRoot } = require('./lib/generate/write');
-const { isUserInvocableSkill } = require('./lib/skill-frontmatter');
+const { isUserInvocableSkill, parseFrontmatter } = require('./lib/skill-frontmatter');
 
 const DEFAULT_ROOT = resolve(__dirname, '..');
 const SCHEMAS_DIR_NAME = 'schemas';
@@ -286,7 +285,7 @@ const DIRECT_CHECKS = [
 
 // A leading "/" followed by a lowercase command-name token, optionally
 // namespaced (plugin:command), immediately after start-of-line/space/
-// backtick — the shape Claude Code slash commands are invoked with.
+// backtick or an opening parenthesis or bracket.
 // Deliberately excludes bare filesystem paths like "a/b" by requiring the
 // preceding character be a command-invocation boundary, not any "/". Moved
 // out of DIRECT_CHECKS (and into runRegistryGatedChecks below) because a
@@ -294,8 +293,11 @@ const DIRECT_CHECKS = [
 // prose like "write to /tmp" or "read /etc" — registry-gating against the
 // real command-name set (below) resolves that without losing detection of
 // an actually-leaked Claude command reference.
+// A Markdown destination can have whitespace after ]( before its root path.
+// The final lookahead excludes path separators and file extensions. It also
+// prevents a shorter match when the engine backtracks over a hyphen or colon.
 const SLASH_COMMAND_PATTERN =
-  /(^|[\s`])\/([a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)*)\b(?!\/)/gm;
+  /(^|[\s`]|\[|\()(?<!\]\(\s*)\/([a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)*)\b(?![/-]|:[a-z]|\.[a-zA-Z0-9])/gm;
 
 /**
  * Build the per-plugin-name RegExp registry for the sibling-path check,
@@ -443,29 +445,6 @@ function buildMcpToolNameRegistry(rootDir, pluginOrder, sources) {
   return names;
 }
 
-// Duplicated from scripts/validate-setup-all.js's parseFrontmatterName (not
-// imported — that file has no module.exports) for the same reason emit-codex.js
-// duplicates its own FRONTMATTER_RE: match Claude Code's own frontmatter
-// parsing, not a hand-rolled approximation. Keep in sync if the source
-// regex changes.
-function parseFrontmatterYaml(frontmatter) {
-  try {
-    const data = YAML.parse(frontmatter);
-    return data && typeof data === 'object' && !Array.isArray(data)
-      ? data
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-function parseFrontmatterName(markdown) {
-  const match = markdown.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
-  if (!match) return null;
-  const data = parseFrontmatterYaml(match[1]);
-  return data && typeof data.name === 'string' ? data.name : null;
-}
-
 function addEntryPointAliases(names, declaredName, pathName) {
   const declared = typeof declaredName === 'string' ? declaredName.trim() : '';
   if (declared) names.add(declared);
@@ -507,9 +486,10 @@ function collectInvocableSkillNames(skillsDir, names) {
     if (!entry.isDirectory()) continue;
     const skillPath = join(skillsDir, entry.name, 'SKILL.md');
     if (!existsSync(skillPath)) continue;
-    const text = readFileSync(skillPath, 'utf8');
-    if (!isUserInvocableSkill(text)) continue;
-    addEntryPointAliases(names, parseFrontmatterName(text), entry.name);
+    const markdown = readFileSync(skillPath, 'utf8');
+    const metadata = parseFrontmatter(markdown);
+    if (!isUserInvocableSkill(markdown, metadata)) continue;
+    addEntryPointAliases(names, metadata?.name, entry.name);
   }
 }
 
@@ -521,7 +501,7 @@ function collectCommandNames(dir, names, namespace = '') {
     } else if (entry.isFile() && entry.name.endsWith('.md')) {
       addEntryPointAliases(
         names,
-        parseFrontmatterName(readFileSync(entryPath, 'utf8')),
+        parseFrontmatter(readFileSync(entryPath, 'utf8'))?.name,
         `${namespace}${entry.name.slice(0, -3)}`
       );
     }
