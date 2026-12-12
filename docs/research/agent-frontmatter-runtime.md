@@ -9,23 +9,26 @@ November 7, 2026 (`c353b6b90`).
 
 ## Local clean-install check
 
-Run `python3 -m unittest discover -s scripts/eval/frontmatter` for the offline
-tests with PyYAML. These tests generate all six direct and forked command pairs
+Run `/usr/bin/python3 -m unittest discover -s scripts/eval/frontmatter` for
+the offline tests with PyYAML. These generate all six direct and forked command pairs
 from the shipped files and need no Claude Code installation. The smoke checks
 the argument inside the expanded user text block containing the command
 heading. The warm-up, command and follow-up must share one session ID.
+Before resuming the parent, the probe requires the CLI to return the exact
+completion marker for that command and profile. A launch receipt fails even
+if the expected model started and the turn count matched.
 
-The fixture pins the six commands in the December fork experiment. New
-model-pinned commands need a separate scope decision before inclusion. The
+The fixture pins the six commands in the December fork experiment. An offline
+inventory check flags changes to that set for explicit review. The
 static fixture rejects extra frontmatter fields, scoped tool declarations
-and an exclamation point followed by optional whitespace and a backtick,
-even in examples. Review any such change before expanding the fixture. When
+and dynamic inline or fenced command syntax, even in examples. Review any
+such change before expanding the fixture. When
 converting a command, preserve its direct control in the comparison and test
 the new fields explicitly. Never install arbitrary dynamic command content
 into the probe.
 
-For the runtime check, run `python3 scripts/eval/frontmatter/smoke.py` from a
-trusted checkout on Linux or WSL with user namespaces, Bubblewrap, Git,
+For the runtime check, run `/usr/bin/python3 scripts/eval/frontmatter/smoke.py`
+from a trusted checkout on Linux or WSL with user namespaces, Bubblewrap, Git,
 PyYAML for `/usr/bin/python3` and the native Claude Code binary on PATH. The
 launcher creates a disposable root with no user profiles or managed settings,
 an empty environment and only loopback networking. It exposes the system
@@ -55,6 +58,29 @@ Running the fixture as the main session with `--agent` exercises different
 loading semantics.
 [Claude Code subagent frontmatter](https://code.claude.com/docs/en/sub-agents#frontmatter-reference)
 
+## Interactive setup checks
+
+A separate December 12 diagnostic used the same CLI in a disposable terminal
+with manual permissions, an empty profile, loopback-only networking and
+scripted responses. It installed the CI skills and the nested
+`runner-assignment` agent from `9b6789881`. It requested a harmless choice
+between keeping and changing a fixture.
+
+- For `/ci:setup-runner-targets` the direct command displayed
+  `AskUserQuestion` and returned the choice to keep the fixture. The fork
+  rejected the tool and displayed no question.
+- For `/ci:setup-self-hosted` both command profiles received an asynchronous
+  launch receipt. Neither displayed the nested agent's question or returned
+  the nested result. The interactive Agent tool did not advertise
+  `run_in_background`. Supplying `false` and testing an explicit
+  `background: false` on a disposable child copy did not restore the dialog.
+
+The scripted command check above cannot establish interactive consent.
+Keep the current routes. Test both approval and cancellation with real
+command inputs and verify the resulting file changes before moving either
+setup. The four other commands still need output comparisons. No before/after
+`Prompt cache (main)` readings were available, so no cache saving is claimed.
+
 ## Selecting a cap
 
 This checkout's local Claude archive supplied 119 completed handbacks across
@@ -71,8 +97,15 @@ only when its metadata marks it finished and its final message invokes
 | yellow-core repo-research-analyst | 5 | 9–49 |
 | yellow-review adversarial-reviewer | 3 | 25–53 |
 
-A blanket cap of 10 would interrupt observed long runs. The other 49 pinned
-agents had no matching completed trace in this archive. Retain the current
+A December 12 recount verified the disposition tables against all 79 pinned
+agent paths at `fcf692228`. The same 119 handbacks qualified. Of 100 additional
+finished pinned-agent records under 39 other local project directories
+matching the repository name, 76 lacked a corresponding trace and 24 lacked
+a final `SubagentHandback`. None could extend the sample. Missing transcripts
+cannot establish either completion quality or a safe turn limit.
+
+Twenty handbacks across eight agents took more than ten messages. For 49 of
+the 79 pinned agents the archive had no qualifying trace. Retain the current
 settings while sizing and grading candidates. For a first bounded trial, use
 16 turns for code-simplicity-reviewer and include the largest representative
 diffs. Record completions, handbacks, cap exhaustion, recall, and false
@@ -83,7 +116,11 @@ not grade this change.
 
 Audit `omitClaudeMd` separately. An eligible leaf must receive every required
 rule through its caller, instructions, and tools. Include one case with a
-repository-specific rule and inspect the final output. Keep project
+repository-specific rule and inspect the final output. Three archived
+report-only reviews included both the code-simplicity and previous-comments
+reviewers. None of their six traces included an explicit repository-rule
+control, so they cannot establish the effect of omitting project instructions.
+Keep project
 instructions for agents that read or apply project policy. Register the
 unchanged-build noise floor and quality bar before editing an installed agent.
 The clean-install smoke alone cannot qualify any production cap or omission.

@@ -10,20 +10,25 @@ from http.client import HTTPConnection
 
 import yaml
 
-from smoke import (
+from frontmatter_checks import (
     ARGUMENT,
-    CHILD,
-    MAX_BODY,
     READ_MARKERS,
-    RULE,
-    LocalServer,
     _check_followup_model,
     _verify_profile_turn,
+    verify_agent_outcome,
+)
+from smoke import (
+    CHILD,
+    MAX_BODY,
+    RULE,
+    TARGET_COMMANDS,
+    LocalServer,
+    Messages,
     _write_command_variants,
     command_definition,
     init_isolated_repo,
     isolated_smoke,
-    verify_agent_outcome,
+    make_turn,
 )
 
 
@@ -93,7 +98,8 @@ class CommandDefinitionTest(unittest.TestCase):
             for actual in (0, 1):
                 turn = mock.Mock(side_effect=[
                     ({"session_id": "s"}, [{"model": "opus"}]),
-                    ({"session_id": "s", "num_turns": actual},
+                    ({"session_id": "s", "num_turns": actual,
+                      "result": f"YELLOW_COMMAND_COMPLETE {profile}:ci:status"},
                      [{"command": True, "argument": True, "model": "haiku"}]),
                     ({"session_id": "s"}, [{"followup": True, "child": False, "model": model}]),
                 ])
@@ -104,6 +110,33 @@ class CommandDefinitionTest(unittest.TestCase):
                     else:
                         with self.assertRaisesRegex(RuntimeError, "wrong main turn count"):
                             _verify_profile_turn("ci:status", "haiku", profile, turn)
+
+    def test_expected_request_and_turns_do_not_prove_a_foreground_handback(self):
+        for text in ("Agent launched in background", "fixture complete", None,
+                     "YELLOW_COMMAND_COMPLETE direct:ci:status",
+                     "YELLOW_COMMAND_COMPLETE forked:debt:status"):
+            with self.subTest(result=text):
+                turn = mock.Mock(side_effect=[
+                    ({"session_id": "parent"}, [{"model": "opus"}]),
+                    ({"session_id": "parent", "num_turns": 0, "result": text},
+                     [{"command": True, "argument": True, "model": "haiku"}]),
+                    ({"session_id": "parent"}, [{"followup": True, "child": False, "model": "opus"}]),
+                ])
+                with self.assertRaisesRegex(RuntimeError, "missing command handback"):
+                    _verify_profile_turn("ci:status", "haiku", "forked", turn)
+                self.assertEqual(turn.call_count, 2)
+
+    def test_pinned_command_inventory_stays_explicit(self):
+        plugins = Path(__file__).resolve().parents[3] / "plugins"
+        pinned = set()
+        for source in plugins.glob("*/commands/**/*.md"):
+            header = source.read_text(encoding="utf-8").split("---", 2)[1]
+            if "model" in yaml.safe_load(header):
+                pinned.add(source.relative_to(plugins))
+        self.assertEqual(pinned, {
+            Path(f"yellow-{ns}", "commands", ns, name + ".md")
+            for ns, name in TARGET_COMMANDS
+        }, "Review the fixture scope when the command model inventory changes")
 
     def test_all_six_installed_command_pairs_come_from_the_real_sources(self):
         expected = {
@@ -153,6 +186,8 @@ class CommandDefinitionTest(unittest.TestCase):
             prefix + "argument-hint: true\n" + close,
             prefix + close + "!`echo example`",
             prefix + close + "!\n```sh\necho example\n```",
+            prefix + close + "```!\nfixture\n```",
+            prefix + close + "  ~~~ !\nfixture\n~~~",
         ):
             with self.subTest(source=source), self.assertRaises(RuntimeError):
                 command_definition(source, "ci:status")
@@ -193,6 +228,7 @@ class MessagesTest(unittest.TestCase):
     def test_only_the_expanded_user_prompt_can_receive_the_argument(self):
         heading = "# Recent CI Runs"
         self.server.command = heading
+        self.server.command_reply = "YELLOW_COMMAND_COMPLETE forked:ci:status"
         for i, (label, payload, forwarded) in enumerate((
             ("invocation only", f"{heading}\nMissing argument", False),
             ("metadata only", f"{heading}\n<command-args>{ARGUMENT}</command-args>", False),
@@ -209,10 +245,11 @@ class MessagesTest(unittest.TestCase):
                         {"type": "text", "text": f"<command-args>{ARGUMENT}</command-args>"},
                     ]},
                 ]
-                status, _ = self.post(
+                status, response = self.post(
                     {"model": "haiku", "messages": messages}, **{"x-api-key": self.server.key}
                 )
                 self.assertEqual(status, 200)
+                self.assertEqual(self.server.command_reply.encode() in response, forwarded)
                 self.assertTrue(self.server.rows[i]["command"])
                 self.assertEqual(self.server.rows[i]["argument"], forwarded)
 
@@ -231,9 +268,26 @@ class MessagesTest(unittest.TestCase):
         headers = {"x-api-key": self.server.key}
         self.assertEqual(self.post({}, path="/other", **headers)[0], 404)
         self.assertEqual(self.post({}, **headers, **{"Content-Length": "abc"})[0], 413)
-        for body in (b"{", {"model": "haiku"}, {"messages": []}):
+        for body in (b"{", {"model": "haiku"}, {"messages": []},
+                     {"model": "haiku", "messages": [None]},
+                     {"model": "haiku", "messages": [{"role": "user", "content": [4]}]},
+                     {"model": "haiku", "messages": [{"role": "user", "content": [
+                         {"type": "text", "text": 4}]}]},
+                     {"model": "haiku", "messages": [], "tools": [1]}):
             with self.subTest(body=body):
                 self.assertEqual(self.post(body, **headers)[0], 400)
+        self.assertEqual(self.server.rows, [])
+
+    def test_command_surfaces_handler_failure_without_echoing_the_request(self):
+        def broken_cli(_args):
+            status, _ = self.post({"model": "haiku", "messages": []},
+                                  **{"x-api-key": self.server.key})
+            self.assertEqual(status, 400)
+            raise RuntimeError("opaque CLI failure")
+
+        with mock.patch.object(Messages, "reply", side_effect=ValueError("private fixture value")):
+            with self.assertRaisesRegex(RuntimeError, "^Messages fixture failed: ValueError$"):
+                make_turn(broken_cli, self.server)("Warm up")
         self.assertEqual(self.server.rows, [])
 
     def test_concurrent_retries_replay_one_turn(self):

@@ -16,6 +16,18 @@ import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
+from frontmatter_checks import (
+    READ_MARKERS,
+    _command_evidence,
+    _flatten_tool_content,
+    _read_succeeded,
+    _verify_profile_turn,
+    check,
+    command_marker,
+    valid_request,
+    verify_agent_outcome,
+)
+
 try:
     import yaml
 except ImportError:
@@ -23,8 +35,6 @@ except ImportError:
 
 CHILD = "YELLOW_TEST_CHILD_20B5"
 RULE = "YELLOW_TEST_PROJECT_RULE_957E"
-ARGUMENT = "YELLOW_TEST_ARG_2CE8"
-READ_MARKERS = ("YELLOW_FIXTURE_FIRST_1357", "YELLOW_FIXTURE_SECOND_2468")
 
 
 def write(path, value):
@@ -69,15 +79,12 @@ def command_definition(source, command):
     # These six tested bodies are static. Refuse dynamic interpolation anywhere
     # in the file, including multi-line inline-shell forms.
     check(
-        not re.search(r"!\s*`", source),
+        not re.search(r"!\s*`|(?:```|~~~)\s*!", source),
         f"{command}: dynamic command content requires its own fixture",
     )
     return metadata, body
 
 
-TURN_LIMIT_RE = re.compile(
-    r"\b(?:stopped at its 1-turn limit|reached max turns \(1\))", re.I
-)
 BASE_METADATA = {
     "name": "probe",
     "version": "1.0.0",
@@ -204,12 +211,14 @@ class LocalServer(HTTPServer):
         self.key = secrets.token_urlsafe(32)
         self.agent = None
         self.command = None
+        self.command_reply = None
         self.fixtures = []
         self.reset_turn()
         super().__init__(("127.0.0.1", 0), Messages)
 
     def reset_turn(self):
         self.rows = []
+        self.failure = None
         self.agent_results = []
         self.delegated = False
         self.replies = {}
@@ -218,60 +227,6 @@ class LocalServer(HTTPServer):
         connection, address = super().get_request()
         connection.settimeout(5)
         return connection, address
-
-
-def _flatten_tool_content(content):
-    if isinstance(content, str):
-        return content
-    if not isinstance(content, list):
-        return ""
-    parts = [
-        b["text"] for b in content
-        if isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str)
-    ]
-    return "\n".join(parts)
-
-
-def _read_succeeded(messages, number):
-    # Claude may append a system budget reminder after the tool result. Only
-    # the latest user message can acknowledge this specific scripted Read.
-    message = next((m for m in reversed(messages) if isinstance(m, dict) and m.get("role") == "user"), {})
-    content = message.get("content")
-    if not isinstance(content, list):
-        return False
-    matches = [
-        b for b in content
-        if isinstance(b, dict) and b.get("type") == "tool_result"
-        and b.get("tool_use_id") == f"toolu_read_{number}"
-    ]
-    return (
-        len(matches) == 1
-        and not matches[0].get("is_error")
-        and READ_MARKERS[number - 1] in _flatten_tool_content(matches[0].get("content"))
-    )
-
-
-def _command_evidence(messages, heading):
-    """Look for the argument in the expansion, not the slash invocation."""
-    if not heading:
-        return False, False
-    for msg in reversed(messages):
-        if msg.get("role") != "user":
-            continue
-        content = msg.get("content")
-        if isinstance(content, str):
-            content = [{"type": "text", "text": content}]
-        for part in content or []:
-            if part.get("type") != "text":
-                continue
-            lines = part.get("text", "").splitlines()
-            if heading not in lines:
-                continue
-            # The CLI substitutes $ARGUMENTS or appends an ARGUMENTS line.
-            body = "\n".join(lines[lines.index(heading) + 1:])
-            body = re.sub(r"<command-args>.*?</command-args>", "", body, flags=re.S)
-            return True, bool(re.search(rf"\b{re.escape(ARGUMENT)}\b", body))
-    return False, False
 
 
 class Messages(BaseHTTPRequestHandler):
@@ -299,9 +254,7 @@ class Messages(BaseHTTPRequestHandler):
         except (ValueError, TimeoutError):
             self.send_error(400)
             return None
-        if isinstance(request, dict) and isinstance(request.get("model"), str) and isinstance(
-            request.get("messages"), list
-        ):
+        if valid_request(request):
             return request
         self.send_error(400)
         return None
@@ -324,9 +277,16 @@ class Messages(BaseHTTPRequestHandler):
         request = self._read_request(length)
         if request is None:
             return
-        key = self._request_key(request)
-        if key not in self.server.replies:
-            self.server.replies[key] = self.reply(request)
+        try:
+            key = self._request_key(request)
+            if key not in self.server.replies:
+                self.server.replies[key] = self.reply(request)
+        except Exception as err:
+            # Surface the original failure to the calling thread. Exception
+            # text can include request data, so report just the type.
+            self.server.failure = type(err).__name__
+            self.send_error(400)
+            return
         self._write_sse(self.server.replies[key])
 
     def _record_msg_delegate_results(self, msg):
@@ -350,7 +310,11 @@ class Messages(BaseHTTPRequestHandler):
             return False
         return "Agent" in tools and "Launch the test agent" in messages
 
-    def _choose_reply_block(self, request, child_turn, messages):
+    def _choose_reply_block(self, request, child_turn, messages, row):
+        if not row["read_ok"]:
+            return {"type": "text", "text": "fixture read failed"}
+        if row["command"] and row["argument"] and not row["followup"]:
+            return {"type": "text", "text": self.server.command_reply}
         tools = {t.get("name") for t in request.get("tools", [])}
         if 1 <= child_turn <= len(READ_MARKERS):
             return {
@@ -385,12 +349,8 @@ class Messages(BaseHTTPRequestHandler):
         )
         if not child:
             self._record_agent_results(request["messages"])
-        if read_ok:
-            block = self._choose_reply_block(request, child_turn, messages)
-        else:
-            block = {"type": "text", "text": "fixture read failed"}
         command, argument = _command_evidence(request["messages"], self.server.command)
-        self.server.rows.append({
+        row = {
             "model": request["model"],
             "child": child,
             "read_ok": read_ok,
@@ -398,13 +358,10 @@ class Messages(BaseHTTPRequestHandler):
             "argument": argument,
             "followup": "Continue the fixture." in messages,
             "rule": RULE in messages or RULE in system,
-        })
+        }
+        block = self._choose_reply_block(request, child_turn, messages, row)
+        self.server.rows.append(row)
         return message_events(request["model"], block, len(self.server.rows)).encode()
-
-
-def check(condition, message):
-    if not condition:
-        raise RuntimeError(message)
 
 
 def build_git_env(base):
@@ -489,44 +446,16 @@ def make_turn(cli, server):
             "--allowedTools", "Read,Agent,Skill", "--output-format", "json",
             *(["--resume", session] if session else ["--model", "opus"]),
         ]
-        result = json.loads(cli([*args, "--", prompt]))
+        try:
+            output = cli([*args, "--", prompt])
+        finally:
+            if server.failure:
+                raise RuntimeError(f"Messages fixture failed: {server.failure}") from None
+        result = json.loads(output)
         check(not result.get("is_error"), "Claude returned an error")
         return result, server.rows.copy()
 
     return turn
-
-
-def _verify_child_rows(agent, count, include, rows):
-    children = [r for r in rows if r["child"]]
-    check(all(r.get("read_ok") for r in children[1:]), f"{agent}: missing or failed Read")
-    check(
-        len(children) == count and all(r["rule"] == include for r in children),
-        f"{agent}: expected {count} child turns, project rules present={include}, saw {children}",
-    )
-    check(all("haiku" in r["model"] for r in children), f"{agent}: wrong child model")
-    check(any(r["rule"] and not r["child"] for r in rows), f"{agent}: missing lead control")
-
-
-def _verify_delegate_result(agent, agent_results):
-    check(bool(agent_results), f"{agent}: missing Agent tool_result")
-    last = agent_results[-1]
-    if agent == "cap":
-        check(
-            not last["is_error"]
-            and "fixture complete" not in last["content"]
-            and TURN_LIMIT_RE.search(last["content"]),
-            "cap: expected turn-limit exhaustion outcome",
-        )
-        return
-    check(
-        not last["is_error"] and "fixture complete" in last["content"],
-        f"{agent}: expected successful child handback",
-    )
-
-
-def verify_agent_outcome(agent, count, include, rows, agent_results):
-    _verify_child_rows(agent, count, include, rows)
-    _verify_delegate_result(agent, agent_results)
 
 
 def _run_agent_cases(server, turn):
@@ -538,38 +467,10 @@ def _run_agent_cases(server, turn):
         print(f"{agent}: {count} child turns, project marker present={include}", flush=True)
 
 
-def _verify_profile_turn(command, model, kind, turn):
-    opener, initial = turn("Warm up the fixture conversation.")
-    check(any("opus" in r["model"] for r in initial), "Main model missing on warm-up")
-    session_id = opener.get("session_id")
-    check(session_id, "Missing parent session after warm-up")
-    result, rows = turn(f"/{kind}:{command} {ARGUMENT}", session_id)
-    check(result.get("session_id") == session_id, f"{command} {kind}: replaced parent session")
-    calls = [r for r in rows if r["command"] and r["argument"]]
-    check(len(calls) == 1 and model in calls[0]["model"], f"{command} {kind}: {rows}")
-    expected = 1 if kind == "direct" else 0
-    check(result.get("num_turns") == expected, f"{command} {kind}: wrong main turn count")
-    _check_followup_model(command, kind, expected, calls[0]["model"], session_id, turn)
-
-
-def _check_followup_model(command, kind, expected, cmd_model, session_id, turn):
-    result, rows = turn("Continue the fixture.", session_id)
-    followup = [r for r in rows if r["followup"] and not r["child"]]
-    check(result.get("session_id") == session_id and len(followup) == 1,
-          f"{command} {kind}: expected one resumed follow-up")
-    if kind == "forked":
-        check("opus" in followup[0]["model"], "Fork changed the follow-up model")
-    else:
-        check(followup[0]["model"] == cmd_model, "Direct command lost its follow-up model")
-    print(
-        f"{command} {kind}: main turns={expected}, command={cmd_model}, follow-up={followup[-1]['model']}",
-        flush=True,
-    )
-
-
 def _verify_command_case(command, model, heading, server, turn):
     server.command = heading
     for kind in ("direct", "forked"):
+        server.command_reply = command_marker(command, kind)
         _verify_profile_turn(command, model, kind, turn)
 
 
@@ -602,12 +503,15 @@ def isolated_smoke():
         sys.exit("The isolated smoke needs Linux, bubblewrap and native Claude Code.")
     script = Path(__file__).resolve()
     repo = script.parents[3]
+    checks = script.with_name("frontmatter_checks.py")
+    check(checks.is_file() and checks.resolve() == checks, "Invalid fixture checks path")
     args = [
         "--unshare-all", "--die-with-parent",
         "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
         "--symlink", "usr/bin", "/bin",
         "--ro-bind", str(Path(claude).resolve()), "/runtime/claude",
         "--ro-bind", str(script), "/sample/scripts/eval/frontmatter/smoke.py",
+        "--ro-bind", str(checks), "/sample/scripts/eval/frontmatter/frontmatter_checks.py",
     ]
     for library in ("/usr/bin", "/usr/lib", "/usr/lib64", "/lib", "/lib64", "/usr/share/git-core"):
         if Path(library).is_dir():
