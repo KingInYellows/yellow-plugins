@@ -257,6 +257,7 @@ async function parseSession(file, seen) {
     subagents: newBucket(),
     subagentCount: 0,
     copiedSubagentCalls: 0,
+    sharedSubagentHistory: false,
     unmeasuredSubagents: 0,
   });
   const closeNested = (endTs, endedBy) => {
@@ -278,7 +279,7 @@ async function parseSession(file, seen) {
     open = newRun(record, workflow, trigger, ts, null);
   };
 
-  await eachRecord(file, (record) => {
+  const leadComplete = await eachRecord(file, (record) => {
     const ts = record.timestamp ? Date.parse(record.timestamp) : null;
     if (ts !== null && !Number.isNaN(ts)) lastTs = ts;
 
@@ -353,6 +354,7 @@ async function parseSession(file, seen) {
     else merged.push([...turn]);
   }
   for (const run of runs) {
+    run.leadTranscriptComplete = leadComplete;
     run.activeMs = merged.reduce(
       (total, [from, to]) =>
         total +
@@ -373,67 +375,81 @@ function validSubagentUsage(usage) {
     usage.output_tokens,
     usage.cache_read_input_tokens,
     total,
-    five,
-    hour,
-  ].filter((n) => n !== undefined);
+  ];
+  if (five !== undefined) counters.push(five);
+  if (hour !== undefined) counters.push(hour);
   return (
-    counters.length > 0 &&
     counters.every((n) => Number.isSafeInteger(n) && n >= 0) &&
-    (total === undefined || total >= (five ?? 0) + (hour ?? 0))
+    total >= (five ?? 0) + (hour ?? 0)
   );
 }
 
-/** Usage of one subagent transcript, plus the tool-use ids it issued itself. */
-async function parseSubagent(file, seen) {
-  const bucket = newBucket();
-  const toolUseIds = [];
-  // A split response can supply usage on any block with the same ID.
-  // Coverage is local to this transcript. Billing deduplication is global
-  // because a fork can retain the earlier session's child records.
-  const responses = new Set();
-  const measured = new Set();
+/** Keep only accounting fields. A later block can complete a split response. */
+async function parseSubagent(file) {
+  const toolUseIds = new Set();
+  const responses = new Map();
+  let missingId = false;
   const complete = await eachRecord(file, (record) => {
-    if (record.type !== 'assistant' || !record.message) return;
-    const message = record.message;
-    for (const block of Array.isArray(message.content) ? message.content : []) {
-      if (block && block.type === 'tool_use' && block.id)
-        toolUseIds.push(block.id);
+    if (record.type !== 'assistant') return;
+    const { content, id, usage, model } = record.message || {};
+    for (const block of Array.isArray(content) ? content : []) {
+      if (block?.type === 'tool_use' && block.id) toolUseIds.add(block.id);
     }
-    responses.add(message.id);
-    if (!message.id || !validSubagentUsage(message.usage)) return;
-    measured.add(message.id);
-    if (seen.messageIds.has(message.id)) return;
-    seen.messageIds.add(message.id);
-    addUsage(bucket, message.model, message.usage);
+    if (typeof id !== 'string' || !id) {
+      missingId = true;
+      return;
+    }
+    if (!responses.has(id)) responses.set(id, null);
+    if (validSubagentUsage(usage)) responses.set(id, { model, usage });
   });
   return {
-    bucket,
+    responses,
     toolUseIds,
-    copiedCalls: measured.size - bucket.calls,
     missingUsage:
-      !complete || !measured.size || responses.size !== measured.size,
+      !complete ||
+      missingId ||
+      !responses.size ||
+      [...responses.values()].includes(null),
   };
 }
 
-function resolveAgentPass(agents, toolUseOwner, externalToolUseIds) {
+// Only an attributed workflow can claim a response. Unresolved archive
+// copies and external jobs must not consume IDs needed by a later owner.
+function chargeSubagent(owner, agent, seen) {
+  let charged = false;
+  for (const [id, response] of agent.responses) {
+    if (!response) continue;
+    if (seen.messageIds.has(id)) {
+      owner.copiedSubagentCalls += 1;
+      owner.sharedSubagentHistory = true;
+      const previous = seen.childOwners.get(id);
+      if (previous) previous.sharedSubagentHistory = true;
+      continue;
+    }
+    seen.messageIds.add(id);
+    seen.childOwners.set(id, owner);
+    addUsage(owner.subagents, response.model, response.usage);
+    charged = true;
+  }
+  if (charged || agent.missingUsage) owner.subagentCount += 1;
+  if (agent.missingUsage) owner.unmeasuredSubagents += 1;
+}
+
+function resolveAgentPass(agents, toolUseOwner, externalToolUseIds, seen) {
   let progressed = false;
   for (const agent of agents) {
     if (agent.done) continue;
     const owner = toolUseOwner.get(agent.toolUseId);
     if (owner) {
-      mergeBucket(owner.subagents, agent.bucket);
-      // A copied-only transcript adds no new launch or cost to this run.
-      if (agent.bucket.calls || agent.missingUsage) owner.subagentCount += 1;
-      owner.copiedSubagentCalls += agent.copiedCalls;
-      if (agent.missingUsage) owner.unmeasuredSubagents += 1;
+      chargeSubagent(owner, agent, seen);
       for (const id of agent.toolUseIds) toolUseOwner.set(id, owner);
-      agent.done = true;
-      progressed = true;
     } else if (externalToolUseIds.has(agent.toolUseId)) {
       for (const id of agent.toolUseIds) externalToolUseIds.add(id);
-      agent.done = true;
-      progressed = true;
+    } else {
+      continue;
     }
+    agent.done = true;
+    progressed = true;
   }
   return progressed;
 }
@@ -449,7 +465,7 @@ function readMetaJson(metaPath, metadata) {
   }
 }
 
-async function readSubagentEntries(dir, names, metadata, seen) {
+async function readSubagentEntries(dir, names, metadata) {
   const agents = [];
   const files = new Set(names);
   for (const name of names) {
@@ -470,7 +486,7 @@ async function readSubagentEntries(dir, names, metadata, seen) {
       continue;
     }
     try {
-      const parsed = await parseSubagent(path.join(dir, name), seen);
+      const parsed = await parseSubagent(path.join(dir, name));
       agents.push({ toolUseId: meta.toolUseId, ...parsed });
     } catch (error) {
       if (error.code === 'ENOENT') metadata.missingTranscripts += 1;
@@ -503,10 +519,10 @@ async function attributeSubagents(
     if (error.code !== 'ENOENT') metadata.unreadable += 1;
     return metadata;
   }
-  const agents = await readSubagentEntries(dir, names, metadata, seen);
+  const agents = await readSubagentEntries(dir, names, metadata);
   // A subagent spawned by another subagent inherits that subagent's run, so
   // resolve until no new owner is found.
-  while (resolveAgentPass(agents, toolUseOwner, externalToolUseIds)) {
+  while (resolveAgentPass(agents, toolUseOwner, externalToolUseIds, seen)) {
     // continue attributing nested subagents
   }
   metadata.unresolved = agents.filter((agent) => !agent.done).length;
@@ -555,6 +571,8 @@ function summarizeRun(run, metadata) {
   }
   const hasErrors = Object.values(metadata).some((n) => n > 0);
   const subagentTtlExclusions = [];
+  if (!run.leadTranscriptComplete)
+    subagentTtlExclusions.push('incomplete-lead');
   if (hasErrors) subagentTtlExclusions.push('incomplete-attribution');
   if (!subagents.calls || unmeasuredSubagents)
     subagentTtlExclusions.push('no-usage');
@@ -574,6 +592,10 @@ function summarizeRun(run, metadata) {
     nested: run.children.map((child) => child.workflow),
     subagentCount,
     copiedSubagentCalls,
+    sharedSubagentHistory: [run, ...run.children].some(
+      (part) => part.sharedSubagentHistory
+    ),
+    leadTranscriptComplete: run.leadTranscriptComplete,
     calls: total.calls,
     tokens: pricedTokens(total.tokens),
     costUsd: total.costUsd,
@@ -605,8 +627,8 @@ async function collectRuns({
   since = null,
   until = null,
 }) {
-  const seen = { messageIds: new Set() };
-  const runs = [];
+  const seen = { messageIds: new Set(), childOwners: new Map() };
+  const sessions = [];
   for (const file of findSessionFiles(projectsDir, projectFilters)) {
     const {
       runs: sessionRuns,
@@ -620,6 +642,12 @@ async function collectRuns({
       externalToolUseIds,
       seen
     );
+    sessions.push({ sessionRuns, metadata });
+  }
+  // Filename order does not identify the original session. A later copy
+  // also disqualifies the first owner from full-roster comparisons.
+  const runs = [];
+  for (const { sessionRuns, metadata } of sessions) {
     collectMatchingSessionRuns(sessionRuns, metadata, since, until, runs);
   }
   return runs;

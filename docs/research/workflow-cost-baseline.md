@@ -145,12 +145,18 @@ Forks can copy previous responses. The `copiedSubagentCalls` field counts
 already measured responses in this run's child transcripts. A wholly copied
 child contributes neither a launch to `subagentCount` nor new usage. Compare
 only the incremental work in these sessions. For a full fan-out comparison
-require zero copied calls and verify the complete roster across the two arms.
-Independently verify the actual launches against the intended roster, completed
-responses and observed write lifetimes. The archive cannot detect a missing
-transcript if its sidecar is gone too. Keep lead traffic out of both
-comparisons. Record the workload and sample count beside each result. Adopt a
-longer lifetime only for a fan-out whose savings exceed repeat-run variation.
+require `sharedSubagentHistory: false` and verify the complete roster across the
+two arms. Shared history flags both owners regardless of archive order. A
+malformed lead record marks every workflow in that session with
+`incomplete-lead`. A complete child response records explicit input, output,
+cache read and cache creation totals, including zeroes. A later block with the
+same message ID can supply the complete counters. The collector charges each
+message only after resolving its owner. An earlier unassigned copy cannot
+consume that ID. Independently verify the actual launches against the intended
+roster, completed responses and observed write lifetimes. The archive cannot
+detect a missing transcript if its sidecar is gone too. Keep lead traffic out of
+both comparisons. Record the workload and sample count beside each result. Adopt
+a longer lifetime only for a fan-out whose savings exceed repeat-run variation.
 
 The available WSL history on December 6, 2026 contained two standalone resolve
 runs. One had attributable subagent usage: three agents, 429,428 cache-read

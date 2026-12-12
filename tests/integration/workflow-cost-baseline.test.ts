@@ -8,6 +8,7 @@ import {
   mkdirSync,
   mkdtempSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -62,6 +63,29 @@ function assistant(
     entrypoint: 'cli',
     message: { id, model, role: 'assistant', content, usage },
   };
+}
+
+// Match the explicit counters emitted by the CLI, including real zeroes.
+function measuredChild(
+  minute: number,
+  id: string,
+  usage: Usage,
+  content?: unknown[],
+  model?: string
+) {
+  return assistant(
+    minute,
+    id,
+    {
+      input_tokens: 0,
+      output_tokens: 0,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 0,
+      ...usage,
+    },
+    content,
+    model
+  );
 }
 
 function toolUse(id: string, name: string, input: unknown) {
@@ -221,7 +245,7 @@ describe('copied history', () => {
     const oldLead = assistant(1, 'lead1', { output_tokens: 1 }, [
       toolUse('old', 'Agent', {}),
     ]);
-    const oldChild = assistant(2, 'child1', { input_tokens: 40 });
+    const oldChild = measuredChild(2, 'child1', { input_tokens: 40 });
     writeSession('a', [prompt, oldLead]);
     writeSubagent('a', 'old', 'old', [oldChild]);
     writeSession('b', [
@@ -233,7 +257,7 @@ describe('copied history', () => {
     ]);
     writeSubagent('b', 'old', 'old', [oldChild]);
     writeSubagent('b', 'new', 'new', [
-      assistant(4, 'child2', { input_tokens: 20 }),
+      measuredChild(4, 'child2', { input_tokens: 20 }),
     ]);
 
     const [original, fork] = await collect();
@@ -251,6 +275,34 @@ describe('copied history', () => {
     ]);
     const [, missing] = await collect();
     expect(missing.subagentTtlExclusions).toEqual(['no-usage']);
+  });
+
+  it('flags shared child history even when the longer fork sorts first', async () => {
+    const prompt = command(0, 'review:pr');
+    const old = assistant(1, 'lead', { output_tokens: 1 }, [
+      toolUse('child', 'Agent', {}),
+    ]);
+    const child = measuredChild(2, 'copied', { input_tokens: 7 });
+    writeSession('a-fork', [
+      prompt,
+      old,
+      assistant(3, 'lead2', { output_tokens: 1 }, [
+        toolUse('extra', 'Agent', {}),
+      ]),
+    ]);
+    writeSubagent('a-fork', 'child', 'child', [child]);
+    writeSubagent('a-fork', 'extra', 'extra', [
+      measuredChild(4, 'fresh', { input_tokens: 2 }),
+    ]);
+    writeSession('z-original', [prompt, old]);
+    writeSubagent('z-original', 'child', 'child', [child]);
+    const rows = await collect();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      subagentTokens: { input: 9 },
+      copiedSubagentCalls: 0,
+      sharedSubagentHistory: true,
+    });
   });
 
   it('gives a forked session a run holding only the responses it added', async () => {
@@ -402,7 +454,7 @@ describe('subagents', () => {
       ]),
     ]);
     writeSubagent('partial', 'kept', 'kept', [
-      assistant(2, 'observed', {
+      measuredChild(2, 'observed', {
         input_tokens: 34,
         cache_read_input_tokens: 51,
       }),
@@ -426,7 +478,7 @@ describe('subagents', () => {
     expect(empty.subagentTtlExclusions).toEqual(['no-usage']);
 
     writeSubagent('partial', 'lost', 'lost', [
-      assistant(3, 'restored', { input_tokens: 8 }),
+      measuredChild(3, 'restored', { input_tokens: 8 }),
     ]);
     const [complete] = await collect();
     expect(complete.subagentTokens.input).toBe(42);
@@ -440,7 +492,7 @@ describe('subagents', () => {
         toolUse('launch', 'Agent', {}),
       ]),
     ]);
-    const measured = assistant(2, 'first', { input_tokens: 10 });
+    const measured = measuredChild(2, 'first', { input_tokens: 10 });
     const split = assistant(3, 'second', {});
     for (const usage of [
       undefined,
@@ -463,7 +515,7 @@ describe('subagents', () => {
     writeSubagent('gaps', 'child', 'launch', [
       measured,
       split,
-      assistant(3, 'second', { input_tokens: 2 }),
+      measuredChild(3, 'second', { input_tokens: 2 }),
       split,
     ]);
     const [complete] = await collect();
@@ -479,7 +531,9 @@ describe('subagents', () => {
       assistant(3, 'second', { output_tokens: 1 }, [toolUse('b', 'Agent', {})]),
     ]);
     for (const id of ['a', 'b', 'lost']) {
-      writeSubagent('lost', id, id, [assistant(4, id, { input_tokens: 9 })]);
+      writeSubagent('lost', id, id, [
+        measuredChild(4, id, { input_tokens: 9 }),
+      ]);
     }
     const file = join(dir, '-home-user-repo/lost/subagents/agent-lost.jsonl');
     rmSync(file);
@@ -502,10 +556,12 @@ describe('subagents', () => {
       assistant(2, 'lead', { output_tokens: 1 }, [toolUse('t1', 'Agent', {})]),
     ]);
     writeSubagent('nested', 'z', 't1', [
-      assistant(3, 'child', { input_tokens: 3 }, [toolUse('t2', 'Agent', {})]),
+      measuredChild(3, 'child', { input_tokens: 3 }, [
+        toolUse('t2', 'Agent', {}),
+      ]),
     ]);
     writeSubagent('nested', 'a', 't2', [
-      assistant(4, 'grandchild', { input_tokens: 6 }),
+      measuredChild(4, 'grandchild', { input_tokens: 6 }),
     ]);
     appendFileSync(
       join(dir, '-home-user-repo/nested/subagents/agent-a.jsonl'),
@@ -518,6 +574,111 @@ describe('subagents', () => {
       expect(run.subagentTokens.input).toBe(9);
       expect(run.subagentTtlExclusions).toEqual(['no-usage']);
     }
+  });
+
+  it('only accepts complete child counters, including after a partial first block', async () => {
+    writeSession('split', [
+      command(0, 'review:pr'),
+      assistant(1, 'lead', { output_tokens: 1 }, [
+        toolUse('launch', 'Agent', {}),
+      ]),
+    ]);
+    const partial = assistant(2, 'response', { output_tokens: 10 });
+    writeSubagent('split', 'a', 'launch', [partial]);
+    const [incomplete] = await collect();
+    expect(incomplete.subagentTtlExclusions).toEqual(['no-usage']);
+    expect(incomplete.subagentTokens).toBeNull();
+    const full = measuredChild(2, 'response', {
+      input_tokens: 3,
+      output_tokens: 10,
+      cache_read_input_tokens: 55,
+    });
+    for (const rows of [
+      [partial, full],
+      [full, partial],
+    ]) {
+      writeSubagent('split', 'a', 'launch', rows);
+      const [measured] = await collect();
+      expect(measured.subagentTokens).toMatchObject({
+        input: 3,
+        output: 10,
+        cacheRead: 55,
+      });
+      expect(measured.subagentTtlExclusions).toEqual([]);
+      expect(measured.copiedSubagentCalls).toBe(0);
+    }
+  });
+
+  it('does not let an unresolved archive copy claim later attributed usage', async () => {
+    const copied = measuredChild(2, 'same', { input_tokens: 50 });
+    writeSession('a', [
+      command(0, 'review:pr'),
+      assistant(1, 'original', { output_tokens: 1 }),
+    ]);
+    writeSubagent('a', 'orphan', 'lost', [copied]);
+    writeSession('b', [
+      command(3, 'review:pr'),
+      assistant(4, 'later', { output_tokens: 1 }, [
+        toolUse('t1', 'Agent', {}),
+        toolUse('t2', 'Agent', {}),
+      ]),
+    ]);
+    writeSubagent('b', 'one', 't1', [copied]);
+    writeSubagent('b', 'two', 't2', [
+      measuredChild(5, 'other', { input_tokens: 9 }),
+    ]);
+    const [first, later] = await collect();
+    expect(first.subagentTtlExclusions).toContain('incomplete-attribution');
+    expect(later.subagentTokens.input).toBe(59);
+    expect(later.subagentCount).toBe(2);
+    expect(later.copiedSubagentCalls).toBe(0);
+    expect(later.subagentTtlExclusions).toEqual([]);
+  });
+
+  it('keeps partial totals but reports torn and non-object lead and child lines', async () => {
+    const session = writeSession('broken', [
+      command(0, 'review:pr'),
+      assistant(1, 'm', { output_tokens: 1 }, [toolUse('launch', 'Agent', {})]),
+      null,
+    ]);
+    appendFileSync(session, '{"type":');
+    writeSubagent('broken', 'child', 'launch', [
+      measuredChild(2, 'c', { input_tokens: 3 }),
+      [],
+    ]);
+    const [run] = await collect();
+    expect(run.leadTranscriptComplete).toBe(false);
+    expect(run.subagentTokens.input).toBe(3);
+    expect(run.subagentTtlExclusions).toEqual(['incomplete-lead', 'no-usage']);
+  });
+
+  it('reports unavailable indexes, metadata files and listed transcripts', async () => {
+    writeSession('archive', [
+      command(0, 'review:pr'),
+      assistant(1, 'm', { output_tokens: 1 }),
+    ]);
+    const folder = join(dir, '-home-user-repo/archive/subagents');
+    mkdirSync(join(folder, 'agent-bad.meta.json'), { recursive: true });
+    writeFileSync(join(folder, 'agent-bad.jsonl'), '');
+    writeFileSync(
+      join(folder, 'agent-stale.meta.json'),
+      JSON.stringify({ toolUseId: 't' })
+    );
+    symlinkSync('absent', join(folder, 'agent-stale.jsonl'));
+    const [broken] = await collect();
+    expect(broken.subagentAttribution.sessionMetadataErrors).toMatchObject({
+      unreadable: 1,
+      missingTranscripts: 1,
+    });
+    rmSync(folder, { recursive: true });
+    writeFileSync(folder, '');
+    const [missingIndex] = await collect();
+    expect(
+      missingIndex.subagentAttribution.sessionMetadataErrors.unreadable
+    ).toBe(1);
+    expect(missingIndex.subagentTtlExclusions).toContain(
+      'incomplete-attribution'
+    );
   });
 
   it('distinguishes unresolved launch IDs from known external tool launches', async () => {
@@ -568,14 +729,14 @@ describe('subagents', () => {
       ]),
     ]);
     writeSubagent('split-gap', 'child', 'launch', [
-      assistant(2, 'gap', {
+      measuredChild(2, 'gap', {
         cache_creation_input_tokens: 50,
         cache_creation: {
           ephemeral_5m_input_tokens: 10,
           ephemeral_1h_input_tokens: 20,
         },
       }),
-      assistant(
+      measuredChild(
         3,
         'unpriced',
         { output_tokens: 1 },
@@ -602,8 +763,8 @@ describe('subagents', () => {
       ]),
     ]);
     writeSubagent('ttl', 'child', 'launch', [
-      assistant(2, 'unknown', { cache_creation_input_tokens: 45 }),
-      assistant(3, 'partial', {
+      measuredChild(2, 'unknown', { cache_creation_input_tokens: 45 }),
+      measuredChild(3, 'partial', {
         cache_creation_input_tokens: 30,
         cache_creation: { ephemeral_5m_input_tokens: 10 },
       }),
@@ -630,7 +791,7 @@ describe('subagents', () => {
       assistant(10, 'm2', { output_tokens: 1 }, [toolUse('t9', 'Agent', {})]),
     ]);
     writeSubagent('s1', 'a', 't1', [
-      assistant(
+      measuredChild(
         2,
         'a1',
         {
@@ -644,7 +805,7 @@ describe('subagents', () => {
       ),
     ]);
     writeSubagent('s1', 'b', 't2', [
-      assistant(
+      measuredChild(
         3,
         'b1',
         { input_tokens: 6, output_tokens: 7, cache_read_input_tokens: 80 },
@@ -653,7 +814,7 @@ describe('subagents', () => {
       ),
     ]);
     writeSubagent('s1', 'c', 't9', [
-      assistant(11, 'c1', { output_tokens: 999 }),
+      measuredChild(11, 'c1', { output_tokens: 999 }),
     ]);
 
     const [run] = await collect();
@@ -729,6 +890,31 @@ describe('usageCost', () => {
 });
 
 describe('readHeadless', () => {
+  it('keeps every headless write at its recorded or historical rate', () => {
+    const file = join(dir, 'cache.json');
+    writeFileSync(
+      file,
+      JSON.stringify({
+        total_cost_usd: 0.1,
+        usage: {
+          cache_creation_input_tokens: 30,
+          cache_creation: {
+            ephemeral_1h_input_tokens: 7,
+            ephemeral_5m_input_tokens: 13,
+          },
+        },
+      })
+    );
+    const [result] = baseline.readHeadless([file]);
+    expect(result.tokens).toEqual({
+      cacheWrite1h: 7,
+      cacheWrite5m: 23,
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+    });
+  });
+
   it('sums the result objects of claude -p --output-format json', () => {
     const file = join(dir, 'drain.jsonl');
     writeFileSync(
