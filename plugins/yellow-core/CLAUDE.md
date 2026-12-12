@@ -81,7 +81,12 @@ it before editing a command, library or the staging pipeline.
   `installPath` with the library for this repository (never the open
   repository's tree), before classify),
   `/stack:select` (switch provider; never edits settings JSON, never falls back)
-- `/statusline:setup`, `/setup:all`, `/setup:claude-web`
+- `/statusline:setup`, `/setup:all`, `/setup:claude-web`. The last defaults to
+  cloud bootstrap. Only `--github-actions` offers an inactive example through
+  `lib/claude-web-workflow.py`. Preview and save require separate choices.
+  Keep the example's action SHAs aligned with the repository's `claude.yml`.
+  Bound and validate the README before invoking the Action with tools disabled.
+  Never infer authorization to activate it or configure credentials.
 - `/worktree:cleanup`, `/worktree:restack` (logic lives in
   `skills/git-worktree/scripts/worktree-restack.sh`; the command holds no `gt` /
   `gh stack` literals). `--abort` / `--continue` touch only recorded worktrees

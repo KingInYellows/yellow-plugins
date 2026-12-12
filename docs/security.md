@@ -337,6 +337,24 @@ Before enabling any plugin with hooks:
 - OAuth tokens managed by Claude Code MCP client (not stored in plugin code)
 - No credentials or API keys stored in plugin files
 
+### Cloud bootstrap and optional GitHub Actions
+
+`/setup:claude-web` leaves installed workflows and credentials alone.
+`--github-actions` offers to save an inactive example outside the workflows
+directory. The example grants read access to contents through the job token
+and references one authentication secret. The dispatcher must check the
+usage box for each run on the protected default branch. Independent approval
+depends on environment protection rules. Before activation, configure the
+`claude-manual` environment to require trusted reviewers, prevent self-review
+and restrict deployments to that branch. Use a clean, isolated runner without
+ambient credentials. Keep subscription tokens out of untrusted CI.
+The example uses a sparse checkout and passes only a validated, regular
+`README.md` of at most 16 KiB as repository input. It disables model tools
+and publishes fixed labels. Review the README for sensitive data before
+authorizing a run.
+[Cloud setup](../plugins/yellow-core/README.md#cloud-setup) describes the
+separate decisions about runner cost, subscription usage and metered API calls.
+
 ### Release PR token (`RELEASE_PR_TOKEN`)
 
 `version-packages.yml` optionally uses a `RELEASE_PR_TOKEN` repository secret to

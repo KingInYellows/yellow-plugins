@@ -324,6 +324,11 @@ Run `/plugin` to browse all available plugins in the Discover tab. Every command
 and user-invocable skill is listed, by plugin, in
 [docs/commands-reference.md](docs/commands-reference.md).
 
+For cloud sessions, `/setup:claude-web` prepares the repository without GitHub
+model automation. The optional [GitHub Actions example](plugins/yellow-core/README.md#cloud-setup)
+stays inactive until the owner chooses a trusted runner, authentication and
+activation.
+
 ## Update, Disable, Remove
 
 ```

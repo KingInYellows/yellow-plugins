@@ -153,9 +153,11 @@ pipeline.
   dashboard
 - `/setup:claude-web` — audit a repository and scaffold the files Claude Code
   Web needs (`.claude/settings.json`, `scripts/install_pkgs.sh`,
-  `.gitattributes`, `.gitignore`, `.github/workflows/claude.yml`). Tiered
-  interaction: auto-write safe additive edits, AskUserQuestion gate before new
-  files / config merges, warn-only for STDIO MCP and oversized CLAUDE.md
+  `.gitattributes`, `.gitignore`). Auto-write safe additive edits and ask before
+  new files or config merges. Warn for STDIO MCP and oversized CLAUDE.md.
+  `--github-actions` offers an opt-in, inactive `.github/claude.yml.example`
+  with a choice of subscription or metered API authentication. Preserve
+  existing workflows and leave activation to the owner.
 - `/worktree:cleanup` — scan git worktrees, classify by state, and remove stale
   worktrees with safeguards
 - `/worktree:restack` — restack a stack whose branches are each checked out in
@@ -268,7 +270,7 @@ pipeline.
 
 ## Shared Libraries
 
-`lib/` also carries six Node modules and three Python scripts, invoked rather
+`lib/` also carries six Node modules and four Python scripts, invoked rather
 than sourced:
 
 - `stack-provider-state.js` — the single owner of stacked-PR provider state.
@@ -329,6 +331,10 @@ than sourced:
   a `RUNTIME_NOT_FOUND` result; `--locate` prints the path. yellow-review,
   yellow-debt, yellow-devin and yellow-semgrep ship byte-identical copies
   (`tests/integration/run-github-stack-runtime.test.ts`)
+- `claude-web-workflow.py` — Step 7 of `/setup:claude-web --github-actions`
+  runs `audit`, then `preview MODE` and optionally `write MODE PREVIEW_SHA256`.
+  The digest binds the worktree, destination directory, choice and content.
+  Only an inactive example can be written. Never activate it from setup.
 - `context-observer.py` — opt-in statusline stage (installed as
   `<config>/yellow-context-observer.py`): passes the payload through, always
   exits 0, and records context-window numbers to
