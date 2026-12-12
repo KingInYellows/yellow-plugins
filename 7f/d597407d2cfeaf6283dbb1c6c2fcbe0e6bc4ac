@@ -1,0 +1,257 @@
+.claude-plugin/marketplace.json
+  s_27b4262e97fd58::t_603a8f8f5c644a 17,27,37,47,67,77,87,97,107,117,127,137,147,157,167,177,187,197,207,217,227
+.github/workflows/validate-schemas.yml
+  s_27b4262e97fd58::t_c80d0e0fee23b5 1482-1486
+AGENTS.md
+  s_27b4262e97fd58::t_5eac963dfb7e74 224-226,342-343
+CHANGELOG.md
+  s_27b4262e97fd58::t_4fe2a6fb39e7fc 16-59
+docs/architecture-overview.md
+  s_27b4262e97fd58::t_978f6b578a5911 161-163,511-512
+docs/research/2026-12-09-rtk-adoption-decision.md
+  s_27b4262e97fd58::t_0c26dd006beb62 1-89
+docs/research/command-model-forks.md
+  s_27b4262e97fd58::t_bf6db1396e25c8 1-138
+docs/research/mcp-server-footprint.md
+  s_27b4262e97fd58::t_e2d25b19ca66cb 3-35,41-50,54-62,68-88,91-95,99-172
+docs/research/semgrep-mcp-cli-parity.md
+  s_27b4262e97fd58::t_179798b4fa0ee9 1-95
+docs/research/usage-attribution-snapshot.md
+  s_27b4262e97fd58::t_b0306959339bcb 1-117
+docs/research/workflow-cost-baseline.md
+  s_27b4262e97fd58::t_1ee3613a1a6b94 39-40
+docs/stacked-prs-native-migration.md
+  s_27b4262e97fd58::t_1251cda6735573 3-6,125-153,276-281
+package.json
+  s_27b4262e97fd58::t_dcf104a52d5af3 3
+plans/claude-code-quality-and-cost-roadmap.md
+  s_27b4262e97fd58::t_2e5e633f93a5c4 104-105,313-316,333
+plugins/github-workflow/.claude-plugin/plugin.json
+  s_27b4262e97fd58::t_70f453e2be5b49 4
+plugins/github-workflow/CHANGELOG.md
+  s_27b4262e97fd58::t_7198081445876e 3-19
+plugins/github-workflow/CLAUDE.md
+  s_27b4262e97fd58::t_e74e0bb842fa35 27
+plugins/github-workflow/README.md
+  s_27b4262e97fd58::t_95b996af26b49a 74,105
+plugins/github-workflow/package.json
+  s_27b4262e97fd58::t_d74c491025471e 3
+plugins/gt-workflow/.claude-plugin/plugin.json
+  s_27b4262e97fd58::t_b053cbbc17e7c2 4
+plugins/gt-workflow/.codex-plugin/plugin.json
+  s_27b4262e97fd58::t_b47ef5449e6ae2 3
+plugins/gt-workflow/CHANGELOG.md
+  s_27b4262e97fd58::t_2612db5ec04ddc 3-21
+plugins/gt-workflow/CLAUDE.md
+  s_27b4262e97fd58::t_96d81633bee4a1 3,96,107-113,161,184,198-200,392-393
+plugins/gt-workflow/README.md
+  s_27b4262e97fd58::t_1b0d87e3de851b 3,8,23,34,175,179
+plugins/gt-workflow/codex/skills/gt-amend/SKILL.md
+  s_27b4262e97fd58::t_1df3183e8d197f 27-28
+plugins/gt-workflow/codex/skills/gt-cleanup/SKILL.md
+  s_27b4262e97fd58::t_f841b9d6df64fd 26-27,238
+plugins/gt-workflow/codex/skills/gt-nav/SKILL.md
+  s_27b4262e97fd58::t_e8cc93ab528eaf 28-29
+plugins/gt-workflow/codex/skills/gt-stack-plan/SKILL.md
+  s_27b4262e97fd58::t_456c8a3d2611d1 21-22
+plugins/gt-workflow/codex/skills/gt-sync/SKILL.md
+  s_27b4262e97fd58::t_17c9290066960e 30-31
+plugins/gt-workflow/codex/skills/smart-submit/SKILL.md
+  s_27b4262e97fd58::t_9a43c0eb60872f 30-31
+plugins/gt-workflow/package.json
+  s_27b4262e97fd58::t_d9d711bd82fa1c 3
+plugins/gt-workflow/skills/gt-amend/SKILL.md
+  s_27b4262e97fd58::t_34f31c145be968 34-35
+plugins/gt-workflow/skills/gt-cleanup/SKILL.md
+  s_27b4262e97fd58::t_ad4e975d497a9a 32-33,244
+plugins/gt-workflow/skills/gt-nav/SKILL.md
+  s_27b4262e97fd58::t_7db14cb60cb70e 33-34
+plugins/gt-workflow/skills/gt-stack-plan/SKILL.md
+  s_27b4262e97fd58::t_5119ff4b189497 33-34
+plugins/gt-workflow/skills/gt-sync/SKILL.md
+  s_27b4262e97fd58::t_5df0737ed69114 34-35
+plugins/gt-workflow/skills/smart-submit/SKILL.md
+  s_27b4262e97fd58::t_297e88ee3cec17 40-41
+plugins/yellow-agy/.claude-plugin/plugin.json
+  s_27b4262e97fd58::t_ed4bb3f1ab6b6c 4
+plugins/yellow-agy/CHANGELOG.md
+  s_27b4262e97fd58::t_083df9ef9d0c27 3-14
+plugins/yellow-agy/package.json
+  s_27b4262e97fd58::t_ea74f1c84bb6a5 3
+plugins/yellow-browser-test/.claude-plugin/plugin.json
+  s_27b4262e97fd58::t_cb49bc75471954 4
+plugins/yellow-browser-test/CHANGELOG.md
+  s_27b4262e97fd58::t_0e14fe3cfa7f07 3-14
+plugins/yellow-browser-test/package.json
+  s_27b4262e97fd58::t_7b27d9a732d40d 3
+plugins/yellow-ci/.claude-plugin/plugin.json
+  s_27b4262e97fd58::t_ec7780eb32ab1d 4
+plugins/yellow-ci/.codex-plugin/plugin.json
+  s_27b4262e97fd58::t_620643b491cbef 3
+plugins/yellow-ci/CHANGELOG.md
+  s_27b4262e97fd58::t_97e83c59f7df17 3-20
+plugins/yellow-ci/package.json
+  s_27b4262e97fd58::t_7b9986531150cf 3
+plugins/yellow-claudemod/.claude-plugin/plugin.json
+  s_27b4262e97fd58::t_870e489d44af10 4
+plugins/yellow-claudemod/CHANGELOG.md
+  s_27b4262e97fd58::t_9a39f3849f07c5 3-14
+plugins/yellow-claudemod/package.json
+  s_27b4262e97fd58::t_63312a83d1d13d 3
+plugins/yellow-codex/.claude-plugin/plugin.json
+  s_27b4262e97fd58::t_24a6750c14c33e 4
+plugins/yellow-codex/.codex-plugin/plugin.json
+  s_27b4262e97fd58::t_f557b61d9571cc 3
+plugins/yellow-codex/CHANGELOG.md
+  s_27b4262e97fd58::t_2229c44a3f2f1b 3-14
+plugins/yellow-codex/package.json
+  s_27b4262e97fd58::t_c898c89d181efd 3
+plugins/yellow-composio/.claude-plugin/plugin.json
+  s_27b4262e97fd58::t_b5bb2f71e44e93 4
+plugins/yellow-composio/CHANGELOG.md
+  s_27b4262e97fd58::t_1684bc6626f05d 3-14
+plugins/yellow-composio/package.json
+  s_27b4262e97fd58::t_73ccee4da64f93 3
+plugins/yellow-core/.claude-plugin/plugin.json
+  s_27b4262e97fd58::t_e60f21d5efe9d7 4
+plugins/yellow-core/.codex-plugin/plugin.json
+  s_27b4262e97fd58::t_6bab12b294e306 3
+plugins/yellow-core/CHANGELOG.md
+  s_27b4262e97fd58::t_8c993155a726f8 3-40
+plugins/yellow-core/agents/research/best-practices-researcher.md
+  s_27b4262e97fd58::t_acd7b097cb54aa 74-79,87-89,98-105,110-112,123-130,134-140,153-161
+plugins/yellow-core/commands/flow/work.md
+  s_27b4262e97fd58::t_8a1abccbd4375f 1085
+plugins/yellow-core/lib/run-research-helper.sh
+  s_27b4262e97fd58::t_658d830e68b653 1-139
+plugins/yellow-core/lib/stack-operation-registry.js
+  s_27b4262e97fd58::t_883f15c65adb6c 55
+plugins/yellow-core/package.json
+  s_27b4262e97fd58::t_9c950920e15a81 3
+plugins/yellow-core/tests/research-helper-lookup.bats
+  s_27b4262e97fd58::t_25039e72e42676 1-232
+plugins/yellow-council/.claude-plugin/plugin.json
+  s_27b4262e97fd58::t_ac8002c5abe6b4 4
+plugins/yellow-council/CHANGELOG.md
+  s_27b4262e97fd58::t_908f7c194d24d1 3-28
+plugins/yellow-council/package.json
+  s_27b4262e97fd58::t_972af20dd11044 3
+plugins/yellow-debt/.claude-plugin/plugin.json
+  s_27b4262e97fd58::t_1c7e125f3432e5 4
+plugins/yellow-debt/.codex-plugin/plugin.json
+  s_27b4262e97fd58::t_a7cec951da117c 3
+plugins/yellow-debt/CHANGELOG.md
+  s_27b4262e97fd58::t_f4e3183dca7280 3-14
+plugins/yellow-debt/package.json
+  s_27b4262e97fd58::t_c58c442317c152 3
+plugins/yellow-devin/.claude-plugin/plugin.json
+  s_27b4262e97fd58::t_d9dc9d979c4017 4
+plugins/yellow-devin/CHANGELOG.md
+  s_27b4262e97fd58::t_de6a9a6f1993fa 3-14
+plugins/yellow-devin/package.json
+  s_27b4262e97fd58::t_46cf1736d3a9ce 3
+plugins/yellow-docs/.claude-plugin/plugin.json
+  s_27b4262e97fd58::t_ce1f1d45762844 4
+plugins/yellow-docs/.codex-plugin/plugin.json
+  s_27b4262e97fd58::t_7a449ef4f07089 3
+plugins/yellow-docs/CHANGELOG.md
+  s_27b4262e97fd58::t_1de8c1cd61c8c4 3-23
+plugins/yellow-docs/package.json
+  s_27b4262e97fd58::t_c2a44f752929a4 3
+plugins/yellow-goal/.claude-plugin/plugin.json
+  s_27b4262e97fd58::t_d86ff28022c55f 4
+plugins/yellow-goal/CHANGELOG.md
+  s_27b4262e97fd58::t_e3e9c0e16dc60c 3-14
+plugins/yellow-goal/package.json
+  s_27b4262e97fd58::t_acf49e93fc049d 3
+plugins/yellow-jules/.claude-plugin/plugin.json
+  s_27b4262e97fd58::t_99683c856afa82 4
+plugins/yellow-jules/.codex-plugin/plugin.json
+  s_27b4262e97fd58::t_b7f2b6fafa0a0d 3
+plugins/yellow-jules/CHANGELOG.md
+  s_27b4262e97fd58::t_4dfaf24085a81b 3-14
+plugins/yellow-jules/package.json
+  s_27b4262e97fd58::t_f0c9fa128f96e0 3
+plugins/yellow-linear/.claude-plugin/plugin.json
+  s_27b4262e97fd58::t_97d64785350e30 4
+plugins/yellow-linear/CHANGELOG.md
+  s_27b4262e97fd58::t_5a2fccba95d859 3-21
+plugins/yellow-linear/commands/linear/work.md
+  s_27b4262e97fd58::t_868d0ff89087cb 27,206,210,253
+plugins/yellow-linear/package.json
+  s_27b4262e97fd58::t_95fa69ba7456f7 3
+plugins/yellow-morph/.claude-plugin/plugin.json
+  s_27b4262e97fd58::t_b57d88cb342d7a 4
+plugins/yellow-morph/CHANGELOG.md
+  s_27b4262e97fd58::t_20211b8ef5d5ce 3-15,24-26
+plugins/yellow-morph/package.json
+  s_27b4262e97fd58::t_58b12b2b9bb931 3
+plugins/yellow-research/.claude-plugin/plugin.json
+  s_27b4262e97fd58::t_78caed44d23c45 4
+plugins/yellow-research/.codex-plugin/plugin.json
+  s_27b4262e97fd58::t_b0629a7cbe4a6e 3
+plugins/yellow-research/CHANGELOG.md
+  s_27b4262e97fd58::t_34961dc65f289f 3-23
+plugins/yellow-research/package.json
+  s_27b4262e97fd58::t_c41b8c8cc195d5 3
+plugins/yellow-review/.claude-plugin/plugin.json
+  s_27b4262e97fd58::t_f157267f6a94b4 4
+plugins/yellow-review/.codex-plugin/plugin.json
+  s_27b4262e97fd58::t_94ed591afcaa31 3
+plugins/yellow-review/.cursor-plugin/plugin.json
+  s_27b4262e97fd58::t_b6ec93be8f7b5d 4
+plugins/yellow-review/CHANGELOG.md
+  s_27b4262e97fd58::t_354ff0081a2f6c 3-36
+plugins/yellow-review/CLAUDE.md
+  s_27b4262e97fd58::t_c79f5cefdbc340 146-162,284-288
+plugins/yellow-review/README.md
+  s_27b4262e97fd58::t_63141678905e9b 241-243
+plugins/yellow-review/package.json
+  s_27b4262e97fd58::t_3cfb1454d3f2a4 3
+plugins/yellow-review/workflows/review-gate.js
+  s_27b4262e97fd58::t_ecbe5ae8681cf9 776-962,1192-1193,1255-1262
+plugins/yellow-ruvector/.claude-plugin/plugin.json
+  s_27b4262e97fd58::t_b38fd9cd312c07 4
+plugins/yellow-ruvector/CHANGELOG.md
+  s_27b4262e97fd58::t_9ac9945b3ffa2d 3-23
+plugins/yellow-ruvector/package.json
+  s_27b4262e97fd58::t_63170010d5992a 3
+plugins/yellow-semgrep/.claude-plugin/plugin.json
+  s_27b4262e97fd58::t_3e70003e474f35 4
+plugins/yellow-semgrep/CHANGELOG.md
+  s_27b4262e97fd58::t_899167622563f0 3-23
+plugins/yellow-semgrep/package.json
+  s_27b4262e97fd58::t_4bff816cc7b00e 3
+scripts/eval/review-gate/cases/153-post-reap-group-kill.json
+  s_27b4262e97fd58::t_f54ff55f749683 1-31
+scripts/eval/review-gate/results-2026-12-10.md
+  s_27b4262e97fd58::t_4736c325fd815c 1-91
+scripts/validate-agent-authoring.js
+  s_27b4262e97fd58::t_2a391d1a1fbee7 1294,1306,1374-1375,1390-1394,1398,1404-1405,1410,1875,1877,1880,1882-1884,1886
+scripts/validate-codex.js
+  s_27b4262e97fd58::t_de533aa88a7fb9 65,451-461,465-472,477-482,488-497,512,516,520,522-526
+tests/integration/__snapshots__/generate-manifests-characterization.test.ts.snap
+  s_27b4262e97fd58::t_be765c9fec50a8 20,30,40,50,70,80,90,100,110,120,130,140,150,160,170,180,190,200,210,220,230,273,328,388,413,436,482,523,548,578,641,701,751,794,818,850,875,906,964,1074,1125,1201
+tests/integration/generate-manifests-codex.test.ts
+  s_27b4262e97fd58::t_eca316b0a314bd 43,1508,1533,1544-1729
+tests/integration/review-gate-workflow.test.ts
+  s_27b4262e97fd58::t_bd20c0f899a886 778-1204
+tests/integration/validate-agent-authoring-rule24.test.ts
+  s_27b4262e97fd58::t_70cff37d88f7a2 56,64-87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7fd597407d2cfeaf6283dbb1c6c2fcbe0e6bc4ac",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
