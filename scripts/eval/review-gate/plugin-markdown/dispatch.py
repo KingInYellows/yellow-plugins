@@ -2,6 +2,7 @@
 """Run /review:pr Steps 4–5 on a one-file local PR in report-only mode."""
 
 import argparse
+from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
@@ -176,8 +177,13 @@ def snapshot(root):
                     digest((root / "inputs/change.txt").read_bytes()))
 
 
-def argv(root, budget):
-    return ["claude", "-p", "--restricted", "--strict-mcp-config",
+def valid_budget(budget):
+    return (isinstance(budget, (int, float)) and not isinstance(budget, bool)
+            and 0 < budget <= 5 and not os.environ.get("CI"))
+
+
+def launch_args(root, budget):
+    return ["-p", "--restricted", "--strict-mcp-config",
             "--model", "sonnet", "--effort", "medium", "--max-budget-usd", str(budget),
             "--output-format", "stream-json", "--verbose", "--no-session-persistence",
             "--tools", TOOLS, "--allowedTools", TOOLS, "--permission-mode", "dontAsk",
@@ -209,11 +215,51 @@ def local_tools(events, root):
     return True
 
 
+@dataclass
+class Launch:
+    name: str
+    prompt: str
+    failed: bool
+    task: str | None = None
+    model: str | None = None
+    delivered: bool = False
+    finished: bool = False
+    findings: list | None = None
+
+    def start(self, event, diff, tasks):
+        task = event.get("task_id")
+        if (not task or self.task or task in tasks or event.get("subagent_type") != self.name
+                or event.get("is_backgrounded") is not True):
+            self.failed = True
+            return
+        tasks[task] = self
+        self.task = task
+        self.delivered = event.get("prompt") == self.prompt and proof.fenced_diff(self.prompt, diff)
+
+    def result(self, block, host):
+        model = host.get("resolvedModel") if isinstance(host, dict) else None
+        if (block.get("is_error") or not model or self.model or not self.task
+                or host.get("status") != "async_launched" or host.get("agentId") != self.task):
+            self.failed = True
+            return
+        self.model = model
+
+    def finish(self, event, root):
+        if (not self.task or event.get("task_id") != self.task or self.finished
+                or event.get("status") != "completed"):
+            self.failed = True
+            return
+        self.finished = True
+        self.findings = proof.observed_findings(event, self.name, root)
+
+    @property
+    def complete(self):
+        return self.model is not None and self.finished and not self.failed
+
+
 def launches(events, root, meta):
     """Match top-level Agent calls to host results and background completions."""
-    reads, agents, succeeded, finished, failed = {}, {}, set(), set(), set()
-    tasks, models, returns = {}, {}, {}
-    prompts, delivered = {}, set()
+    reads, agents, tasks = {}, {}, {}
     diff = proof.input_diff(root, meta)
     seen_input = False
     for event in events:
@@ -222,23 +268,12 @@ def launches(events, root, meta):
             if parent:
                 continue
             key = event.get("tool_use_id")
-            task = event.get("task_id")
-            if event.get("subtype") == "task_started" and key in agents and task:
-                if (event.get("subagent_type") != agents[key] or task in tasks
-                        or key in tasks.values() or event.get("is_backgrounded") is not True):
-                    failed.add(key)
-                tasks[task] = key
-                if event.get("prompt") == prompts[key] and proof.fenced_diff(prompts[key], diff):
-                    delivered.add(key)
+            if event.get("subtype") == "task_started" and key in agents:
+                agents[key].start(event, diff, tasks)
             if event.get("subtype") == "task_notification":
-                key = key or tasks.get(task)
-                if key in agents:
-                    if (tasks.get(task) != key or key in finished
-                            or event.get("status") != "completed"):
-                        failed.add(key)
-                    else:
-                        finished.add(key)
-                        returns[agents[key]] = proof.observed_findings(event, agents[key], root)
+                launch = agents.get(key) if key else tasks.get(event.get("task_id"))
+                if launch:
+                    launch.finish(event, root)
             continue
         if event.get("type") not in ("assistant", "user"):
             continue
@@ -254,10 +289,8 @@ def launches(events, root, meta):
                     name = args.get("subagent_type", "")
                     if key in agents or not re.fullmatch(r"yellow-(?:review|core):review:[a-z0-9-]+", name):
                         raise ValueError("ambiguous agent launch")
-                    agents[key] = name
-                    prompts[key] = args.get("prompt", "")
-                    if not seen_input or args.get("run_in_background") is not True:
-                        failed.add(key)
+                    failed = not seen_input or args.get("run_in_background") is not True
+                    agents[key] = Launch(name, args.get("prompt", ""), failed)
             if event.get("type") != "user" or block.get("type") != "tool_result":
                 continue
             key = block.get("tool_use_id")
@@ -267,21 +300,17 @@ def launches(events, root, meta):
                     read, block.get("content"), host, root, meta):
                 if not parent:
                     seen_input = True
-                elif parent in tasks.values() and parent not in finished:
-                    delivered.add(parent)
+                elif parent in agents and agents[parent].task and not agents[parent].finished:
+                    agents[parent].delivered = True
             if not parent and key in agents:
-                model = host.get("resolvedModel") if isinstance(host, dict) else None
-                if (block.get("is_error") or not model or key in succeeded
-                        or host.get("status") != "async_launched"
-                        or tasks.get(host.get("agentId")) != key):
-                    failed.add(key)
-                else:
-                    succeeded.add(key)
-                    models[agents[key]] = model
-    launched = sorted(agents[key] for key in succeeded)
-    completed = sorted(agents[key] for key in (succeeded & finished) - failed)
-    missing = sorted(agents[key] for key in (set(agents) - (succeeded & finished)) | failed)
-    inputs = {agents[key] for key in delivered}
+                agents[key].result(block, host)
+    calls = agents.values()
+    launched = sorted(call.name for call in calls if call.model)
+    completed = sorted(call.name for call in calls if call.complete)
+    missing = sorted(call.name for call in calls if not call.complete)
+    inputs = {call.name for call in calls if call.delivered}
+    models = {call.name: call.model for call in calls if call.model}
+    returns = {call.name: call.findings for call in calls if call.complete}
     return {"read": seen_input, "launched": launched, "completed": completed, "failed": missing,
             "reviewer_models": models, **proof.reviewer_evidence(completed, inputs, returns)}
 
@@ -413,13 +442,15 @@ def run(root, fixture, candidate, budget):
         raise ValueError("unexpected fixture header or dirty tree")
     if budget is None:
         return {**meta, "candidate": candidate, "dry_run": True}
+    if not valid_budget(budget):
+        raise ValueError("model runs require a local budget in (0, 5]")
     env = max_env()
     meta["cap_usd"] = budget
     meta["cli"] = subprocess.check_output(
         ["claude", "--version"], env=env, text=True, timeout=30
     ).strip()
     with (root / "trace.jsonl").open("xb") as trace, (root / "stderr.txt").open("xb") as stderr:
-        subprocess.run(argv(root, budget), cwd=workspace / "review", env=env,
+        subprocess.run(["claude", *launch_args(root, budget)], cwd=workspace / "review", env=env,
                        stdout=trace, stderr=stderr, timeout=1800, check=True)
     events = [json.loads(line) for line in (root / "trace.jsonl").read_text().splitlines() if line]
     return grade(events, workspace, meta, candidate, before == snapshot(workspace))
@@ -449,7 +480,7 @@ def main():
     parser.add_argument("--run", action="store_true", help="spend subscription usage on one row")
     parser.add_argument("--budget-usd", type=float, help="per-row API-equivalent cap, at most 5")
     args = parser.parse_args()
-    if args.run and (os.environ.get("CI") or not args.budget_usd or not 0 < args.budget_usd <= 5):
+    if args.run and not valid_budget(args.budget_usd):
         parser.error("model runs require local --run --budget-usd (0, 5]")
     out = args.out.resolve()
     if out.is_relative_to(replay.ROOT):

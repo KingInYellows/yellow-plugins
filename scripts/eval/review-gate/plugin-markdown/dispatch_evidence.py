@@ -72,14 +72,22 @@ def fenced_diff(prompt, diff):
     return bool(close) and actual.removeprefix("\n") == diff
 
 
+def _integer(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _whole_read(read):
+    return (isinstance(read, dict) and _integer(read.get("startLine")) and read["startLine"] == 1
+            and _integer(read.get("numLines")) and read["numLines"] > 0
+            and _integer(read.get("totalLines")) and read["numLines"] == read["totalLines"])
+
+
 def read_proof(call, result, host, root, meta):
     """Verify the complete host Read, including the expected file and input bytes."""
     path = root / "inputs/change.txt"
     read = host.get("file") if isinstance(host, dict) else None
-    if (not isinstance(read, dict) or read.get("filePath") != str(path)
+    if (not _whole_read(read) or read.get("filePath") != str(path)
             or (root / "review" / Path(call.get("file_path", ""))).resolve() != path
-            or read.get("startLine") != 1 or not read.get("numLines")
-            or read.get("numLines") != read.get("totalLines")
             or not isinstance(read.get("content"), str)
             or digest(read.get("content", "").encode()) != meta["input_sha256"]):
         return False
@@ -101,12 +109,12 @@ def _finding(item):
             or ".." in Path(item["file"]).parts
             or not re.fullmatch(r"[a-zA-Z0-9_./-]+", item["rule"])
             or item.get("severity") not in ("P0", "P1", "P2", "P3")
-            or type(item.get("line")) is not int or item["line"] < 1
-            or type(item.get("confidence")) is not int or not 0 <= item["confidence"] <= 100
+            or not _integer(item.get("line")) or item["line"] < 1
+            or not _integer(item.get("confidence")) or not 0 <= item["confidence"] <= 100
             or item.get("owner") not in ("review-fixer", "downstream-resolver", "human", "release")
             or item.get("autofix_class") not in ("safe_auto", "gated_auto", "manual", "advisory")
-            or type(item.get("pre_existing")) is not bool
-            or type(item.get("requires_verification")) is not bool
+            or not isinstance(item.get("pre_existing"), bool)
+            or not isinstance(item.get("requires_verification"), bool)
             or "suggested_fix" not in item or not isinstance(item["suggested_fix"], (str, type(None)))):
         return None
     return {"file": item["file"], "line": item["line"], "rule": item["rule"],
