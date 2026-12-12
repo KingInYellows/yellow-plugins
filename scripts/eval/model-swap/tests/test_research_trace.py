@@ -160,10 +160,27 @@ class ResearchTraceTest(unittest.TestCase):
                 with self.subTest(tool=tool, flag=flag):
                     self.assertFalse(eligible({**wrapper, **flag}))
 
+    def test_retry_delay_report_can_discuss_response_codes(self):
+        report = (
+            "HTTP 429 responses can include a retry delay.\n\n"
+            "HTTP 503 can also carry Retry-After as a date or delay in seconds.\n" + LINK
+        )
+        for tool, prefix in ((EXA, ""), ("mcp__plugin_yellow-research_parallel__getResultMarkdown",
+                                        "Status: completed\n\n")):
+            with self.subTest(tool=tool):
+                self.assertTrue(self.summarize([use(tool), result(prefix + report), handback()])[
+                    "eligible_for_quality_grading"])
+                for error in ("HTTP 429 Too Many Requests", "HTTP/1.1 503 Service Unavailable",
+                              "HTTP 403", "Error: authentication denied", "Status: failed"):
+                    payload = prefix + error + "\n" + LINK
+                    self.assertFalse(self.summarize([use(tool), result(payload), handback()])[
+                        "eligible_for_quality_grading"])
+
     def test_async_completion_must_cover_the_result_containing_the_source(self):
         result_link = {"title": "RFC 9110", "url": "https://example.org/source"}
         incomplete = (
             {"statusCode": 200, "results": [result_link]},
+            "Status: 200\n" + LINK + " The provider acknowledged the asynchronous request.",
             {"results": [{"status": "completed"}, result_link]},
             {"status": "completed", "results": [{"status": "pending", **result_link}]},
             {"type": "text", "text": "URL: https://example.org/job\nTitle: Current job"},

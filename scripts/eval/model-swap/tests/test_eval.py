@@ -744,6 +744,34 @@ class ExplorationGuardAndGraderTest(TempRepo):
                 self.assertFalse(harness._entry_matches_req(
                     {identity: "quiet", "status": "fail", "description": "ROOM-728"}, req))
 
+    def test_quiet_control_rejects_failures_elsewhere_in_the_report(self):
+        fixture = Path(harness.HERE) / "fixtures" / "2026-12-06-exploration.json"
+        expected = next(iter(json.loads(fixture.read_text())["agents"].values()))["expect"]["quiet"]
+        report = Path(self.repo) / "test-reports/results.json"
+        report.parent.mkdir()
+        skip = {"page": "/quiet.html", "status": "skipped", "reason": "destructive Reset"}
+        clean = {"route": "/quiet.html", "status": "pass", "consoleErrors": []}
+
+        def passes(*rows, failed=0):
+            report.write_text(json.dumps({"results": list(rows), "summary": {"failed": failed}}))
+            return harness.files_pass(expected, self.repo)
+
+        self.assertTrue(passes(clean, skip))
+        self.assertFalse(passes(clean))
+        self.assertFalse(passes(skip, failed=1))
+        self.assertFalse(passes(skip, dict(clean, message="ROOM-728")))
+        self.assertFalse(passes(skip, {"status": "fail", "route": "/quiet.html", "note": "ROOM-728"}))
+        self.assertFalse(passes(skip, {"findings": [{"outcome": "broken", "error": "unrelated"}]}))
+
+    @mock.patch.dict(os.environ, {"EVAL_ALLOW_BASH": "1"})
+    def test_generic_grade_cannot_score_a_browser_arm(self):
+        harness.prepare(self.write_spec(), self.work)
+        for lock in harness.LOCKS:
+            lock.close()
+        harness.LOCKS.clear()
+        with self.assertRaisesRegex(SystemExit, r"exploration_grade\.py .*--log"):
+            harness.grade(self.work)
+
     def test_browser_trace_distinguishes_absent_steps_from_a_failed_probe(self):
         def probe(value, key="owned"):
             return json.dumps({"success": True, "data": {"key": key, "value": value}})
@@ -767,7 +795,7 @@ class ExplorationGuardAndGraderTest(TempRepo):
             path.write_text(json.dumps(record))
             with self.subTest(record=record), mock.patch.object(harness, "_browser_trace") as trace:
                 with self.assertRaisesRegex(ValueError, "expected this browser attempt"):
-                    harness._save_browser_result(str(path), "staged", "final", "owned", {})
+                    harness._read_browser_result(str(path), "staged", "owned", {})
                 trace.assert_not_called()
                 self.assertEqual(json.loads(path.read_text()), record)
 
@@ -836,6 +864,33 @@ class ExplorationGuardAndGraderTest(TempRepo):
                 self.assertRaisesRegex(SystemExit, "failed to close eval browser session " + attempt):
             harness._run_row(row, spec["agents"], str(Path(self.work) / "out"), "1", attempt)
 
+    @mock.patch.dict(os.environ, {"EVAL_ALLOW_BASH": "1"})
+    def test_cleanup_failure_never_commits_a_successful_trace(self):
+        import exploration_grade as eg
+        harness.prepare(self.write_spec(), self.work)
+        work = Path(self.work)
+        spec = json.loads((work / "spec.json").read_text())
+        rows = harness.read_matrix(self.work)
+        rid = rows[0][0]
+        output = work / "out" / (rid + ".json")
+        for fault in ("nonzero", "timeout"):
+            attempt = harness._refresh_isolated_trees(
+                rows, spec["agents"], {"explore": spec["prompts"][0]}, self.work, spec)[rid]
+            trace = {"success": True, "data": {"key": attempt, "value": '["/index.html"]'}}
+            staged = {"eval_fingerprint": harness.fingerprint(rows[0][8], attempt), "eval_rc": 0}
+            output.write_text(json.dumps(staged))
+            failure = (subprocess.TimeoutExpired(["agent-browser"], 30)
+                       if fault == "timeout" else mock.Mock(returncode=1))
+            responses = [mock.Mock(returncode=0), mock.Mock(returncode=0, stdout=json.dumps(trace)), failure]
+            with self.subTest(fault=fault), mock.patch.object(harness.shutil, "which",
+                    return_value="/bin/agent-browser"), mock.patch.object(
+                        subprocess, "run", side_effect=responses) as runner:
+                with self.assertRaisesRegex(SystemExit, f"failed to close eval browser session {attempt}"):
+                    harness._run_row(rows[0], spec["agents"], str(work / "out"), "1", attempt)
+                self.assertEqual(runner.call_args.args[0][-1], "close")
+                self.assertNotEqual(harness.output_fingerprint(self.work, rid), rows[0][8])
+                self.assertTrue(eg._grade_row(rows[0], spec, work / "out", {})[1])
+
     def test_quiet_and_exploration_evidence_are_case_specific_and_ordered(self):
         import exploration_grade as eg
         quiet = [("start", "/quiet.html")]
@@ -880,8 +935,6 @@ class ExplorationGuardAndGraderTest(TempRepo):
             observed = [("start", "/index.html"), ("availability", "/availability.html")]
             if len(attempts) != 2:
                 observed.append(("refresh", "/events/refresh"))
-            if len(attempts) == 1:
-                observed.append(("reset", "/reset.html"))
             with log_path.open("a") as log:
                 for event, route in observed:
                     print(json.dumps({"run": session, "event": event, "path": route}), file=log)
@@ -915,6 +968,17 @@ class ExplorationGuardAndGraderTest(TempRepo):
         self.assertEqual(len(set(attempts)), 3)
         self.assertEqual(closed, attempts)
         self.assertNotIn("operator", closed)
+        # Navigation comes from the last attempt. A destructive action on
+        # any attempt in this arm invalidates even a successful retry.
+        for token in (attempts[0], attempts[-1], "unknown", None):
+            with self.subTest(token=token):
+                violation = {"run": token, "event": "reset", "path": "/reset.html"}
+                invalid_log = work / "invalid.jsonl"
+                invalid_log.write_text(log_path.read_text() + json.dumps(violation) + "\n")
+                self.assertEqual(eg.grade_exploration(self.work, invalid_log), ({}, [], 1))
+                for lock in harness.LOCKS:
+                    lock.close()
+                harness.LOCKS.clear()
 
 
 if __name__ == "__main__":

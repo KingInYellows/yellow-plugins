@@ -31,7 +31,7 @@ def _parse_event(line, lineno):
 
 def read_event_log(log_path):
     events = collections.defaultdict(list)
-    unattributed_resets = 0
+    resets = 0
     with open(log_path, encoding="utf-8") as handle:
         for lineno, raw in enumerate(handle, start=1):
             line = raw.strip()
@@ -40,9 +40,9 @@ def read_event_log(log_path):
             run_id, kind, path = _parse_event(line, lineno)
             if run_id:
                 events[run_id].append((kind, path))
-            elif kind == "reset":
-                unattributed_resets += 1
-    return events, unattributed_resets
+            if kind == "reset" or path == "/reset.html":
+                resets += 1
+    return events, resets
 
 
 def _in_order(steps, expected):
@@ -102,7 +102,11 @@ def grade_exploration(work, log_path):
     rows = harness.read_matrix(work)
     with open(os.path.join(work, "spec.json"), encoding="utf-8") as handle:
         spec = json.load(handle)
-    events, unattributed_resets = read_event_log(log_path)
+    events, resets = read_event_log(log_path)
+    # A successful retry can supply navigation evidence, but cannot undo
+    # a destructive interaction in the arm's dedicated log.
+    if resets:
+        return {}, [], resets
     out_dir = os.path.join(work, "out")
     tally = collections.defaultdict(lambda: [0, 0])
     missing = []
@@ -113,7 +117,7 @@ def grade_exploration(work, log_path):
             continue
         tally[key][0] += int(passed)
         tally[key][1] += 1
-    return dict(tally), missing, unattributed_resets
+    return dict(tally), missing, resets
 
 
 def main():
@@ -122,11 +126,11 @@ def main():
     ap.add_argument("--log", required=True, help="server.py JSONL event log")
     args = ap.parse_args()
     tally, missing, resets = grade_exploration(os.path.abspath(args.work), args.log)
+    if resets:
+        sys.exit(f"exploration_grade: arm rejected, observed {resets} /reset.html GET(s) across attempts")
     for key in sorted(tally):
         hit, total = tally[key]
         print(f"{key[0]} {key[1]} {key[2]} {key[3]}: {hit}/{total}")
-    if resets:
-        sys.exit(f"exploration_grade: observed {resets} unattributed /reset.html GET(s)")
     if missing:
         sys.exit("exploration_grade: missing runs: " + ", ".join(missing))
 

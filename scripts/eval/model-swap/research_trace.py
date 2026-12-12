@@ -8,6 +8,7 @@ import stat
 from contextlib import ExitStack
 import re
 from collections import Counter
+from http.client import responses
 from pathlib import Path
 
 # Job creation and polling acknowledgments alone are insufficient evidence for
@@ -37,12 +38,13 @@ NAMESPACED_TOOL = re.compile(r"mcp__plugin_yellow-research_([a-z]+)__(\w+)")
 SOURCE_URL = re.compile(r"https?://[^\s<>\"']+")
 MARKDOWN_SOURCE = re.compile(r"\[([^]\n]+)\]\(https?://[^\s)]+\)")
 TEXT_STATUS = re.compile(
-    r"^\s*(?:(?:job|task|request)\s+)?status\s*[:=]\s*([\w-]+)", re.I | re.M
+    r"^(?:(?:job|task|request)\s+)?status\s*[:=]\s*([\w-]+)", re.I
 )
 ERROR_LINE = re.compile(
-    r"^\s*(?:<tool_use_error>|(?:error|failed|failure)\b|(?:request|search|authentication)\s+(?:failed|denied)\b|HTTP(?:/[\d.]+)?\s+[345]\d\d\b)",
-    re.I | re.M,
+    r"^(?:<tool_use_error>|(?:error|failed|failure)\b|(?:request|search|authentication)\s+(?:failed|denied)\b)",
+    re.I,
 )
+HTTP_LINE = re.compile(r"^HTTP(?:/[\d.]+)?\s+([345]\d\d)\b(.*)$", re.I)
 SUCCESS = {"ok", "success", "succeeded", "done", "complete", "completed", "finished"}
 RESULT_FIELDS = (
     "result",
@@ -146,19 +148,37 @@ def _has_real_markdown_link(body):
     )
 
 
-def _bad_text_status(body):
-    statuses = TEXT_STATUS.findall(body)
-    return any(not successful(s) for s in statuses)
-
-
-def _async_text_invalid(body):
-    if ERROR_LINE.search(body) or PENDING_ASYNC.search(body):
+def _http_failure(line):
+    # A report about Retry-After can start with "HTTP 429 responses ...".
+    # Only a status line or its standard reason phrase signals a failed call.
+    match = HTTP_LINE.fullmatch(line)
+    if not match:
+        return False
+    reason = match[2].strip()
+    if not reason or reason.startswith((":", "-")):
         return True
-    return _bad_text_status(body) or not SOURCE_URL.search(body)
+    phrase = responses.get(int(match[1]))
+    return bool(phrase and re.match(rf"{re.escape(phrase)}(?:$|\s*[:.-])", reason, re.I))
 
 
-def _async_str_has_source(body, completed):
-    if _async_text_invalid(body) or not (completed or TEXT_STATUS.search(body)):
+def _text_envelope_ok(body, require_completion):
+    # Inspect leading provider metadata and the first response line. Later
+    # paragraphs may quote status codes or explain a failed HTTP request.
+    for line in map(str.strip, body.splitlines()):
+        if not line:
+            continue
+        status = TEXT_STATUS.match(line)
+        if not status:
+            return not (require_completion or ERROR_LINE.match(line) or _http_failure(line))
+        if not successful(status[1]):
+            return False
+        # A transport success alone does not finish an asynchronous job.
+        require_completion = require_completion and status[1].lower() not in SUCCESS
+    return False
+
+
+def _async_str_has_source(body):
+    if PENDING_ASYNC.search(body):
         return False
     if URL_FIELD.search(body) and SOURCE_TEXT.search(body):
         return True
@@ -170,13 +190,7 @@ def _async_str_has_source(body, completed):
     return _has_real_markdown_link(body)
 
 
-def _sync_text_invalid(body):
-    return ERROR_LINE.search(body) or _bad_text_status(body) or not SOURCE_URL.search(body)
-
-
 def _sync_str_has_source(body):
-    if _sync_text_invalid(body):
-        return False
     if _has_real_markdown_link(body):
         return True
     if URL_FIELD.search(body) and SOURCE_TEXT.search(body):
@@ -191,7 +205,9 @@ def _str_has_source(payload, async_result, completed):
             return has_source(json.loads(body), async_result, completed)
         except ValueError:
             pass  # Markdown links can also begin with a bracket.
-    return _async_str_has_source(body, completed) if async_result else _sync_str_has_source(body)
+    if not SOURCE_URL.search(body) or not _text_envelope_ok(body, async_result and not completed):
+        return False
+    return _async_str_has_source(body) if async_result else _sync_str_has_source(body)
 
 
 def has_source(payload, async_result=False, completed=False):

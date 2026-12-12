@@ -476,9 +476,18 @@ def _collect_json_entries(found):
     return entries
 
 
+def _reports_failure(entry):
+    if _entry_has_status(entry, {"fail", "failed", "failure", "error", "broken"}):
+        return True
+    return any(entry.get(field) for field in
+               ("failed", "failures", "error", "errors", "consoleErrors", "console_errors"))
+
+
 def _json_check_passes(spec, found):
     entries = _collect_json_entries(found)
     if entries is None:
+        return False
+    if spec.get("no_failures") and any(map(_reports_failure, entries)):
         return False
     return all(
         any(_entry_matches_req(entry, req) for entry in entries)
@@ -799,17 +808,14 @@ def _browser_prompt(prompt, rid, attempt):
     return rendered
 
 
-def _save_browser_result(path, staged_fp, fp, attempt, env):
-    # Until this atomic replacement a killed process leaves a mismatched
-    # fingerprint, so the next invocation retries with a fresh tree and ID.
+def _read_browser_result(path, staged_fp, attempt, env):
     with open(path, encoding="utf-8") as handle:
         record = json.load(handle)
     if (not isinstance(record, dict) or record.get("eval_fingerprint") != staged_fp
             or record.get("eval_rc") != 0 or record.get("is_error")):
         raise ValueError("expected this browser attempt's successful run record")
-    record.update(eval_browser_attempt=attempt, eval_browser_steps=_browser_trace(attempt, env),
-                  eval_fingerprint=fp)
-    write_atomic(path, json.dumps(record) + "\n")
+    record.update(eval_browser_attempt=attempt, eval_browser_steps=_browser_trace(attempt, env))
+    return record
 
 
 def _configure_browser(env, attempt):
@@ -854,25 +860,32 @@ def _run_row(row, agents, out, allow_bash, attempt=None):
             return rid, 0  # Already graded or reusable. Never open or close a browser on a cache hit.
         _configure_browser(env, attempt)
         prompt = _browser_prompt(prompt, rid, attempt)
-    else:
-        attempt = None
     tools = agent_tools(sys_prompt, bool(agent.get("plugins")))
-    try:
-        rc = subprocess.run([os.path.join(HERE, "run-one.sh"), out, rid, sys_prompt, wt,
-                             model, effort, prompt, tools],
-                            env=env, pass_fds=[h.fileno() for h in LOCKS]).returncode
-        if attempt and rc == 0:
-            rc = _finish_browser_row(out, rid, env, row[8], attempt)
-    finally:
-        if attempt:
-            _close_browser(attempt, env)
-    return rid, rc
+
+    def execute():
+        return subprocess.run([os.path.join(HERE, "run-one.sh"), out, rid, sys_prompt, wt,
+                               model, effort, prompt, tools],
+                              env=env, pass_fds=[h.fileno() for h in LOCKS]).returncode
+
+    if agent.get("browser_session"):
+        return rid, _run_browser_row(out, rid, env, row[8], attempt, execute)
+    return rid, execute()
 
 
-def _finish_browser_row(out, rid, env, fp, attempt):
+def _run_browser_row(out, rid, env, fp, attempt, execute):
     path = os.path.join(out, rid + ".json")
     try:
-        _save_browser_result(path, env["EVAL_FINGERPRINT"], fp, attempt, env)
+        try:
+            rc = execute()
+            if rc:
+                return rc
+            record = _read_browser_result(path, env["EVAL_FINGERPRINT"], attempt, env)
+        finally:
+            _close_browser(attempt, env)
+        # Publish only after confirmed cleanup. A failed close or interrupted
+        # process leaves a staged fingerprint that neither grades nor caches.
+        record["eval_fingerprint"] = fp
+        write_atomic(path, json.dumps(record) + "\n")
     except (OSError, ValueError, subprocess.SubprocessError) as err:
         # Preserve the raw result for usage accounting. Never cache a probe
         # failure as a completed miss or abandon unrelated rows in the pool.
@@ -1108,6 +1121,8 @@ def grade(work):
     read_matrix(work)  # stops cleanly after an interrupted prepare
     with open(os.path.join(work, "spec.json"), encoding="utf-8") as handle:
         spec = json.load(handle)
+    if any(agent.get("browser_session") for agent in spec["agents"].values()):
+        sys.exit("grade: browser rows need exploration_grade.py <work> --log <arm-event-log>")
     spec.setdefault("replays", [])
     spec.setdefault("scans", [])
     replays = {r["id"]: r for r in spec["replays"]}

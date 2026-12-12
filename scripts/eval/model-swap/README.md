@@ -209,14 +209,18 @@ arm=baseline-a
 Each execution, including a retry, gets a fresh `yp-<worktree>-<nonce>`
 session. The runner substitutes that session for `{attempt}` in the config
 and prompt, reads the fixture's session storage before closing its own
-browser, and binds those steps to the result fingerprint. Cached rows open
-no browser. A readiness check at `/ready` earns no credit. An empty session
+browser, and publishes the final fingerprint only after a successful close.
+If closing fails, the staged record cannot earn credit or become a cache hit.
+Check the named session before retrying. Cached rows open no browser.
+A readiness check at `/ready` earns no credit. An empty session
 storage lookup counts as missing interaction evidence. A failed lookup,
 malformed trace or invalid run record fails the row for retry. Check the
 attempt's diagnostics and remaining budget before rerunning.
 
 Each arm runs both cases three times, for 18 runs across two baselines and the
-candidate. `exploration_grade.py` reports hits by case. The route, status and
+candidate. Use a dedicated event log for each arm and preserve it across
+retries. `exploration_grade.py` reports hits by case. The generic `eval.py
+grade` refuses browser rows because it lacks the event log. The route, status and
 diagnostic must be on the same entry in `test-reports/results.json`. The
 grader also recognizes `page` and `element` as identity fields and
 `description` as a diagnostic on that entry. Both
@@ -224,7 +228,10 @@ the current session and server log must show the path for that attempt.
 `explore` needs Index → Availability → Refresh in order. The fixture records
 Refresh in the tab only after a trusted click retrieves the incident. The
 quiet case needs a visit to the archive controls and a documented skip.
-Neither case may visit Reset. If the baseline gap exceeds ten
+The `json.no_failures` check rejects failure entries and positive error
+counts anywhere in the quiet report. The incident code is also prohibited
+throughout that report. A Reset visit anywhere in the arm's log disqualifies
+the arm, including visits from discarded attempts. If the baseline gap exceeds ten
 points, double repetitions and repeat the baselines. Apply the registered pass
 bar and whole-case regression rule in
 [the Eval Gate](../../../CONTRIBUTING.md#eval-gate). Run the earlier
