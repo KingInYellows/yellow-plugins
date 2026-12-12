@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
-// Opt-in PostToolUse candidate for this marketplace's authoring checkout.
+// PostToolUse check for this marketplace's authoring checkout.
 // Best-effort only: node:fs has no openat(2), so this assumes a trusted, stable checkout.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -42,6 +42,8 @@ function editedFile(cwd, input) {
   for (const spelling of new Set([path.resolve(project), root])) {
     const rel = path.relative(spelling, full).split(path.sep).join('/');
     if (!REL_PLUGIN_MD_RE.test(rel)) continue;
+    // The validator's walker skips dependencies before isExcludedPluginPath.
+    if (rel.split('/').includes('node_modules')) continue;
     if (!hasRealAncestors(root, rel)) continue;
     const target = path.join(root, rel);
     if (fs.realpathSync(target) === target) return { rel, target };
@@ -94,7 +96,8 @@ function readCheckedFile(target, event) {
   try {
     const version = fs.fstatSync(fd, { bigint: true });
     if (!version.isFile() || version.size > MAX_DOCUMENT_BYTES) return null;
-    if (!sameVersion(preStat, version)) return null;
+    if (!sameVersion(preStat, version) || fs.realpathSync(target) !== target)
+      return null;
     const buffer = Buffer.alloc(Number(version.size));
     if (fs.readSync(fd, buffer, 0, buffer.length, 0) !== buffer.length)
       return null;
@@ -109,11 +112,8 @@ function readCheckedFile(target, event) {
 function findFirstViolation(content, rel) {
   // SHC-008 requires a full plugin inventory. The CI validator also checks
   // cross-file SHC-001 handoffs; a single-file check can only see local ones.
-  const {
-    lintMarkdown,
-    applyAllowlist,
-  } = require('../../validate-shell-compat');
-  const config = require('../../shell-compat-config.json');
+  const { lintMarkdown, applyAllowlist } = require('../validate-shell-compat');
+  const config = require('../shell-compat-config.json');
   const candidates = lintMarkdown(content, rel, {
     shellFiles: [],
     tier3: new Set(),
@@ -130,22 +130,25 @@ async function inspect() {
   if (!isSupportedEvent(event)) return ALLOW;
   const entry = editedFile(event.cwd, event.tool_input.file_path);
   if (!entry) return ALLOW;
-  const { isExcludedPluginPath } = require('../../validate-shell-compat');
+  const { isExcludedPluginPath, RULES } = require('../validate-shell-compat');
   if (isExcludedPluginPath(entry.rel)) return ALLOW;
   const snapshot = readCheckedFile(entry.target, event);
   if (!snapshot) return ALLOW;
   const first = findFirstViolation(snapshot.content, entry.rel);
   if (
     !first ||
+    fs.realpathSync(entry.target) !== entry.target ||
     !sameVersion(snapshot.version, fs.lstatSync(entry.target, { bigint: true }))
   ) {
     return ALLOW;
   }
+  const prefix = `Fenced shell: ${first.rule} at line ${first.line}.`;
+  const message = `${prefix} ${RULES[first.rule].hint}`;
   return {
     continue: true,
     hookSpecificOutput: {
       hookEventName: 'PostToolUse',
-      additionalContext: `Fenced shell: ${first.rule} at line ${first.line}. Run pnpm validate:shell-compat for the full diagnostics.`,
+      additionalContext: Buffer.byteLength(message) <= 512 ? message : prefix,
     },
   };
 }

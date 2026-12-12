@@ -38,7 +38,7 @@
     "validate:shell-compat": "node scripts/validate-shell-compat.js",
     "validate:arg-substitution": "node scripts/validate-arg-substitution.js",
     "check:shell-parse": "node scripts/check-shell-parse.js",
-    "test:shell-compat": "bats tests/shell-compat/",
+    "test:shell-compat": "bats tests/shell-compat/ scripts/eval/prompt-hooks/",
     "generate:manifests": "node scripts/generate-manifests.js",
     "validate:setup-all": "node scripts/validate-setup-all.js",
     "validate:doc-counts": "node scripts/validate-doc-counts.js",
