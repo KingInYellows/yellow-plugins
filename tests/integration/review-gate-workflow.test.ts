@@ -11,7 +11,8 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import vm from 'node:vm';
 
@@ -1632,8 +1633,33 @@ const PANEL_FLOOR_ROSTER = [
   'architecture-strategist',
 ];
 
-// Stage lazily so a stale overlay or missing tool never prevents collection
-// of the production tests. The regular suite still tests the dispatcher.
+// Ordinary CI must stay independent of a retired experiment after a production
+// hotfix. An explicitly requested trial always stages and rejects any drift.
+function matchesPanelBase() {
+  const root = resolve(__dirname, '../..');
+  const lock = JSON.parse(
+    readFileSync(
+      resolve(root, 'scripts/eval/review-gate/panel-floor-lock.json'),
+      'utf8'
+    )
+  );
+  return [
+    'plugins/yellow-review/workflows/review-gate.js',
+    'plugins/yellow-review/references/review-pr/workflow-shadow.md',
+  ].every((path) => {
+    const file = resolve(root, path);
+    return (
+      existsSync(file) &&
+      createHash('sha256').update(readFileSync(file)).digest('hex') ===
+        lock.base[path]
+    );
+  });
+}
+
+const explicitPanel = process.env.EVAL_REVIEW_PANEL_FLOOR === '1';
+const describePanel = describe.skipIf(!explicitPanel && !matchesPanelBase());
+
+// Stage lazily so the production-only selection needs neither Git nor Python.
 let cachedPanelSource: string | undefined;
 
 function panelSource() {
@@ -1666,7 +1692,7 @@ async function dispatchedHunters(input: Finding, source = panelSource()) {
     .sort();
 }
 
-describe('candidate_protected_panel opt-in dispatch and prompt path escaping', () => {
+describePanel('candidate_protected_panel dispatch and path escaping', () => {
   it('leaves the production dispatcher alone and rejects invalid candidate flags', async () => {
     expect(SOURCE).not.toContain('candidate_protected_panel');
     await expect(
@@ -1739,6 +1765,31 @@ describe('candidate_protected_panel opt-in dispatch and prompt path escaping', (
     }
   });
 
+  it('keeps distinct raw absolute paths even when one matches another displayed path', async () => {
+    const repo = '/tmp/review-gate/head';
+    const raw = ['medium/two\nrows.md', 'medium/two\\nrows.md'];
+    const input = baseArgs({ repo_root: repo, changed_files: raw });
+    for (const name of raw) {
+      const file = repo + '/' + name;
+      const { result } = await run(
+        input,
+        {
+          hunter: (reviewer) => ({
+            reviewer,
+            findings: [finding({ severity: 'P1', file })],
+          }),
+          voter: () => confirmed(file),
+        },
+        panelSource()
+      );
+      expect(result.findings[0]).toMatchObject({
+        display: 'Important',
+        file: name,
+        evidence: { file: name, line: 10 },
+      });
+    }
+  });
+
   it('preserves literal backslashes in absolute hunter and voter paths', async () => {
     const repo = '/tmp/review-gate/head';
     const raw = 'src/folder\\part.ts';
@@ -1807,7 +1858,7 @@ describe('candidate_protected_panel opt-in dispatch and prompt path escaping', (
 });
 
 // These counts come from eval.py, not the interactive Step 4 selection.
-describe.skipIf(process.env.EVAL_REVIEW_PANEL_FLOOR !== '1')(
+describe.skipIf(!explicitPanel)(
   'eval dispatch: protected paths retain the configured panel',
   () => {
     let inputs: Record<string, Record<string, Finding>>;
@@ -1840,6 +1891,7 @@ describe.skipIf(process.env.EVAL_REVIEW_PANEL_FLOOR !== '1')(
       ['env-shell', 'low'],
       ['env-abs-shell', 'low'],
       ['mksh', 'low'],
+      ['busybox', 'low'],
       ['quoted-shell', 'high'],
     ])(
       'runs the full requested panel on %s at its classified tier',

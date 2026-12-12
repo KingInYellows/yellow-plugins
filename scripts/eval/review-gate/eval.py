@@ -309,19 +309,16 @@ def _validate_item_commits(doc, dirs):
     return repo_dir
 
 
-def _write_item_diff_and_changed(work, doc, repo_dir, panel_floor_candidate):
+def _write_item_diff_and_changed(work, doc, repo_dir):
     rid = doc["id"]
     span = "%s...%s" % (doc["base"], doc["head"])
     diff_path = os.path.join(work, "prompts", rid + ".diff")
     diff_text = ms.git("diff", "--no-color", "--no-ext-diff", span, cwd=repo_dir)
     with open(diff_path, "w", encoding="utf-8") as handle:
         handle.write(diff_text)
-    if panel_floor_candidate:
-        changed = floor.changed_files(repo_dir, doc["base"], doc["head"])
-    else:
-        # Match advisory CI's existing quoting, including the inputs to
-        # select_hunters. Only the staged workflow can render raw Git names.
-        changed = [f for f in ms.git("diff", "--name-only", span, cwd=repo_dir).splitlines() if f]
+    # Both arms select on the advisory driver's Git spelling. Decoding first
+    # can switch an anchored path predicate before the panel floor applies.
+    changed = [f for f in ms.git("diff", "--name-only", span, cwd=repo_dir).splitlines() if f]
     return diff_path, diff_text, changed
 
 
@@ -341,7 +338,7 @@ def _build_item_args(doc, kind, repo_dir, diff_info, panel_floor_candidate):
         "exclude": doc.get("exclude", []), "dismissed": [],
     }
     if panel_floor_candidate:
-        args.update(floor.panel_args(repo_dir, doc["base"], doc["head"], args["include"], changed))
+        args.update(floor.panel_args(repo_dir, doc["base"], doc["head"], args["include"]))
     return risk, args
 
 
@@ -354,7 +351,7 @@ def _prepare_single_item(work, item, ctx):
     rid = doc["id"]
     wt = os.path.join(work, "wt", rid)
     ms.fresh_worktree(wt, doc["head"], cwd=repo_dir)
-    diff_info = _write_item_diff_and_changed(work, doc, repo_dir, ctx["panel_floor_candidate"])
+    diff_info = _write_item_diff_and_changed(work, doc, repo_dir)
     risk, args = _build_item_args(doc, kind, repo_dir, diff_info, ctx["panel_floor_candidate"])
     args_path = os.path.join(work, "prompts", rid + ".args.json")
     with open(args_path, "w", encoding="utf-8") as handle:
@@ -380,14 +377,18 @@ def _write_prepare_outputs(work, rows, items, heads):
     print("prepared %d runs in %s" % (len(rows), os.path.join(work, "matrix.json")))
 
 
-def prepare(work, items, dirs, model, only=None, panel_floor_candidate=False):
+def _check_panel_build(panel_floor_candidate):
     if panel_floor_candidate:
         try:
             panel_stage.check_files(panel_stage.ROOT, True)
         except (OSError, ValueError) as err:
             sys.exit(f"prepare: {err}. Stage the candidate with panel_stage.py --stage DIR first.")
-    elif (panel_stage.ROOT / panel_stage.HELPER).exists():
+    elif panel_stage.is_staged():
         sys.exit("prepare: use --panel-floor-candidate with the staged reviewer only")
+
+
+def prepare(work, items, dirs, model, only=None, panel_floor_candidate=False):
+    _check_panel_build(panel_floor_candidate)
     _ensure_work_dirs(work)
     selected = [item for item in items if not only or item[1]["id"] in only]
     ctx = {"dirs": dirs, "model": model, "reviewer": reviewer_hash(), "panel_floor_candidate": panel_floor_candidate}
@@ -645,12 +646,22 @@ def stale_rows(rows):
     return stale
 
 
-def run(work, jobs, dry_run, retry_incomplete=False, timeout=3600):
+def _validated_rows(work):
     rows = read_matrix(work)
     stale = stale_rows(rows)
     if stale:
         sys.exit("run: inputs changed since prepare for %s; run prepare again"
                  % ", ".join(stale))
+    if panel_stage.is_staged():
+        try:
+            panel_stage.check_files(panel_stage.ROOT, True)
+        except (OSError, ValueError) as err:
+            sys.exit(f"run: {err}. Stage and prepare the candidate again.")
+    return rows
+
+
+def run(work, jobs, dry_run, retry_incomplete=False, timeout=3600):
+    rows = _validated_rows(work)
     claude = os.environ.get("CLAUDE_BIN", "claude")
     todo, skipped = [], []
     for row in rows:

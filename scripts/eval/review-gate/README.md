@@ -292,29 +292,38 @@ The installed plugin, the persona default and advisory CI are unchanged.
 `panel_stage.py` copies the three reviewer plugins and the eval runner to a new
 directory, applies `panel-floor.patch` there, and installs the same
 `panel_floor.py` the evaluator calls as the interactive shadow's argument
-builder. It checks the exact Git blob IDs before and after application. If a
-source file changes, review and regenerate the patch on that revision before
-collecting a new baseline. Never apply this experiment to an installed plugin.
+builder. The [SHA-256 lock](panel-floor-lock.json) pins both source files before
+and after application, the patch and the helper. A production hotfix can
+invalidate the experiment. Review and regenerate the patch and lock on the new
+revision before collecting a new baseline. Never apply this experiment to an
+installed plugin.
 
 ```sh
 EVAL_REVIEW_PANEL_FLOOR=1 pnpm exec vitest run tests/integration/review-gate-workflow.test.ts
 ```
 
 `pnpm test:integration` needs Git and Python 3.9 or later on `PATH` as `git` and
-`python3` for the panel tests. Production tests load independently. The regular
-suite stages the candidate on first use and exercises the dispatcher with the
-flag missing, false and true. It also round-trips names echoed from the
-displayed list. Backslashes, control characters and fence delimiters have
-reversible spellings. An exact lookup maps a hunter or verifier's copy back to
-the raw Git path.
+`python3` for the panel tests. Production tests load independently. After
+production drift, default CI skips only tests that stage the old overlay. The
+explicit command above and candidate preparation still fail on drift. Default
+Python tests always exercise protected paths, old and new regular blobs, skipped
+links and submodules, unreadable blobs and truncated shebangs. With matching
+inputs, they stage and dry-run an incident, a control and a synthetic patch,
+then verify that subsequent changes stop the run.
+
+The regular VM suite stages the candidate on first use and exercises the
+dispatcher with the flag missing, false and true. It also round-trips names
+echoed from the displayed list. Backslashes, control characters and fence
+delimiters have reversible spellings. An exact lookup maps a hunter or
+verifier's copy back to the raw Git path.
 
 The opt-in Git fixtures exercise two separate inputs with stub agents.
 
-- The eval starts with `ci.select_hunters`. Sixteen deliberately protected
+- The eval starts with `ci.select_hunters`. Seventeen deliberately protected
   changes, including `OAuth2Middleware`, a rename out of auth and a deleted
   extensionless shell script, request all twelve hunters. This includes
-  extensionless mksh and a Unicode shell filename. Ordinary low and medium
-  controls keep two and four. Those are eval counts.
+  extensionless mksh and BusyBox sh as well as a Unicode shell filename.
+  Ordinary low and medium controls keep two and four. Those are eval counts.
 - The staged interactive shadow reference calls the same builder with a sample
   final Step 4 roster containing an extra persona. The workflow retains that
   persona on protected rows and ordinary medium rows. The helper checks both
@@ -322,12 +331,15 @@ The opt-in Git fixtures exercise two separate inputs with stub agents.
   explicit exclusions and the original verifier tier. This fixture cannot
   establish which names a real Step 4 run chose.
 
-The control uses advisory CI's line-split Git names. The tests compare the
-actual CI and control arguments for newline, Unicode and shell paths. Only the
-candidate reads NUL-separated names. Hunter and verifier prompts stay
-byte-identical when paths need no escaping. For quoted names compare the path
-handling separately before attributing a change to panel size. The control
-remains the production build even on these rows.
+Both arms select the initial roster with advisory CI's line-split Git names.
+Only after selection does the candidate supply NUL-separated names to its
+workflow. A quoted plugin hook path must keep its original roster. For ambiguous
+file names, a relative answer uses the displayed spelling and an absolute path
+under the known checkout uses the exact raw Git spelling. The tests compare the
+actual CI and control arguments for newline, Unicode and shell paths. Hunter and
+verifier prompts stay byte-identical when paths need no escaping. For quoted
+names compare the path handling separately before attributing a change to panel
+size. The control remains the production build even on these rows.
 
 ### Matched recall inputs
 

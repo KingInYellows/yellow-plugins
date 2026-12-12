@@ -31,6 +31,7 @@ ROWS = {
     "env-shell": {"tools/task": "#!/usr/bin/env -S bash -eu\necho done"},
     "env-abs-shell": {"tools/abs-task": "#!/usr/bin/env -S /bin/bash -eu\necho done"},
     "mksh": {"tools/bsd": "#!/bin/mksh\necho done"},
+    "busybox": {"tools/busy": "#!/bin/busybox sh\necho done"},
     "quoted-path": {"medium/two\nrows.md": "a", "medium/é.md": "b"},
     "quoted-shell": {"medium/é.sh": "echo done"},
     "ordinary-low": {"docs/authorship.md": "a new example\n#!/bin/sh\n"},

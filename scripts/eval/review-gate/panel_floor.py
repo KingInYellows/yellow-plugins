@@ -16,9 +16,10 @@ PANEL = (
     "pr-test-analyzer", "architecture-strategist",
 )
 SECURITY_TOKEN = re.compile(
-    r"(?:^|[^a-z0-9])(?:security|auth|authn|authz|authentication|authenticator|authorization|"
-    r"authenticate[ds]?|authorize[ds]?|oauth2?|"
-    r"crypto|cryptography)(?:[^a-z0-9]|$)",
+    r"(?:^|[^a-z0-9])(?:security|auth[0nz]?|oauth2?|"
+    r"(?:un)?authenticat(?:ion|or|e[ds]?|ing)|"
+    r"(?:un)?authori[sz](?:ation|e[drs]?|ing)|"
+    r"crypto|cryptograph(?:y|ic))(?:[^a-z0-9]|$)",
     re.I,
 )
 SHELL_PATH = re.compile(
@@ -28,7 +29,8 @@ SHELL_PATH = re.compile(
 )
 SHELL_SHEBANG = re.compile(
     rb"^\#![ \t]*(?:[^ \t\r\n]*/)?(?:env[ \t]+(?:-S[ \t]+)?)?"
-    rb"(?:[^ \t\r\n]*/)?(?:(?:ba|da|a|z|k|mk|tc|c)?sh|fish|pwsh)(?:[ \t\r\n]|$)"
+    rb"(?:[^ \t\r\n]*/)?(?:busybox[ \t]+(?:ash|sh|hush)|"
+    rb"(?:ba|da|a|z|k|mk|tc|c)?sh|fish|pwsh)(?:[ \t\r\n]|$)"
 )
 
 
@@ -41,6 +43,13 @@ def protected_path(raw):
     return bool(SECURITY_TOKEN.search(words) or SHELL_PATH.search(path))
 
 
+def shell_interpreter(first):
+    # A truncated interpreter cannot establish that this is a non-shell file.
+    if first.startswith(b"#!") and len(first) == 512 and not first.endswith(b"\n"):
+        return True
+    return bool(SHELL_SHEBANG.match(first))
+
+
 def shell_blob(repo, oid):
     # Read an interpreter line, including on an extensionless file. A PR's
     # blob is data: never check it out, execute it or apply Git text filters.
@@ -51,7 +60,7 @@ def shell_blob(repo, oid):
             first = proc.stdout.readline(512)
             if not first and proc.wait():
                 raise ValueError("cannot inspect changed blob " + oid)
-            return bool(SHELL_SHEBANG.match(first))
+            return shell_interpreter(first)
         finally:
             proc.stdout.close()
 
@@ -95,29 +104,27 @@ def changed_files(repo, base, head):
     return [os.fsdecode(path) for path in raw.split(b"\0") if path]
 
 
-def panel_args(repo, base, head, include, paths=None):
+def panel_args(repo, base, head, include):
     """Keep the caller's own roster. Only protected rows get the extra hunters."""
-    if paths is None:
-        paths = changed_files(repo, base, head)
-    result = {"changed_files": paths, "include": include}
+    result = {"changed_files": changed_files(repo, base, head), "include": include}
     if protected_changes(repo, base, head):
         result["candidate_protected_panel"] = True
         result["include"] = list(dict.fromkeys([*include, *PANEL]))
     return result
 
 
-def main():
+def main(argv=None, repo="."):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base")
     parser.add_argument("head")
     parser.add_argument("include", nargs="+")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if not all(re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", sha)
                for sha in (args.base, args.head)):
         parser.error("base and head must be full commit hashes")
     if not all(re.fullmatch(r"[a-z0-9][a-z0-9-]*", name) for name in args.include):
         parser.error("expected bare reviewer names")
-    print(json.dumps(panel_args(".", args.base, args.head, args.include)))
+    print(json.dumps(panel_args(repo, args.base, args.head, args.include)))
 
 
 if __name__ == "__main__":
