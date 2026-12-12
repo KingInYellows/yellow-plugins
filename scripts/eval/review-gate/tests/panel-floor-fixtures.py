@@ -30,7 +30,9 @@ ROWS = {
     "shell-deleted": {"tools/run": None},
     "env-shell": {"tools/task": "#!/usr/bin/env -S bash -eu\necho done"},
     "env-abs-shell": {"tools/abs-task": "#!/usr/bin/env -S /bin/bash -eu\necho done"},
+    "mksh": {"tools/bsd": "#!/bin/mksh\necho done"},
     "quoted-path": {"medium/two\nrows.md": "a", "medium/é.md": "b"},
+    "quoted-shell": {"medium/é.sh": "echo done"},
     "ordinary-low": {"docs/authorship.md": "a new example\n#!/bin/sh\n"},
     "ordinary-medium": {"medium/doc.md": "a"},
     "protected-high": {"high/security.md": "a"},
@@ -130,6 +132,26 @@ def _run_eval_prepare(tmp, repo, cases, controls, label, flag, script=EVAL):
     }
 
 
+def _advisory_args(tmp, baseline):
+    """Run the production CI driver against the same checked-out commits."""
+    ci = EVAL.parents[2] / "ci/review-gate/ci.py"
+    rows = {}
+    for key in ("quoted-path", "quoted-shell"):
+        args = baseline[key]
+        work = tmp / "advisory" / key
+        subprocess.run(
+            [
+                sys.executable, ci, "prepare", "--work", work,
+                "--pr-dir", tmp / "baseline/wt" / key, "--repo", args["repo"],
+                "--pr", "42", "--base", args["base"], "--head", args["head"],
+                "--policy-ref", args["base"],
+            ],
+            check=True, stdout=sys.stderr,
+        )
+        rows[key] = json.loads((work / "prompts/args.json").read_text())
+    return rows
+
+
 def _interactive_args(root, repo, baseline):
     # Exercise the exact helper wired into the candidate shadow reference.
     # These are example final Step 4 inputs, not counts of real Agent calls.
@@ -166,6 +188,7 @@ def prepare_fixture(tmp):
         root / "scripts/eval/review-gate/eval.py",
     )
     return {"baseline": baseline, "candidate": candidate,
+            "advisory": _advisory_args(tmp, baseline),
             "interactive": _interactive_args(root, repo, baseline)}
 
 

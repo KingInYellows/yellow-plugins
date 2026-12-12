@@ -300,23 +300,34 @@ collecting a new baseline. Never apply this experiment to an installed plugin.
 EVAL_REVIEW_PANEL_FLOOR=1 pnpm exec vitest run tests/integration/review-gate-workflow.test.ts
 ```
 
-The regular suite exercises the candidate dispatcher with the flag missing,
-false and true. It also round-trips names echoed from the displayed list.
-Backslashes, control characters and fence delimiters have reversible spellings.
-An exact lookup maps a hunter or verifier's copy back to the raw Git path.
+`pnpm test:integration` needs Git and Python 3.9 or later on `PATH` as `git` and
+`python3` for the panel tests. Production tests load independently. The regular
+suite stages the candidate on first use and exercises the dispatcher with the
+flag missing, false and true. It also round-trips names echoed from the
+displayed list. Backslashes, control characters and fence delimiters have
+reversible spellings. An exact lookup maps a hunter or verifier's copy back to
+the raw Git path.
 
 The opt-in Git fixtures exercise two separate inputs with stub agents.
 
-- The eval starts with `ci.select_hunters`. Fourteen deliberately protected
+- The eval starts with `ci.select_hunters`. Sixteen deliberately protected
   changes, including `OAuth2Middleware`, a rename out of auth and a deleted
-  extensionless shell script, request all twelve hunters. Ordinary low and
-  medium controls keep two and four. Those are eval counts.
+  extensionless shell script, request all twelve hunters. This includes
+  extensionless mksh and a Unicode shell filename. Ordinary low and medium
+  controls keep two and four. Those are eval counts.
 - The staged interactive shadow reference calls the same builder with a sample
   final Step 4 roster containing an extra persona. The workflow retains that
   persona on protected rows and ordinary medium rows. The helper checks both
   sides of renames and old and new shebangs. The dispatch tests also check
   explicit exclusions and the original verifier tier. This fixture cannot
   establish which names a real Step 4 run chose.
+
+The control uses advisory CI's line-split Git names. The tests compare the
+actual CI and control arguments for newline, Unicode and shell paths. Only the
+candidate reads NUL-separated names. Hunter and verifier prompts stay
+byte-identical when paths need no escaping. For quoted names compare the path
+handling separately before attributing a change to panel size. The control
+remains the production build even on these rows.
 
 ### Matched recall inputs
 

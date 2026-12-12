@@ -39,7 +39,7 @@ index eb03e2cfa711b8ca8adf02f53d124c04a060dbdf..faca3e7e9eae01e1c2455a3b3458291e
  | `dismissed`        | one `{file, line, rule, scope}` per `<finding>` in the Step 3e dismissed-findings block (see below), or `[]`                                              |
  | `file_line_counts` | only when `include` has `thermonuclear-reviewer`: see below                                                                                               |
 diff --git a/plugins/yellow-review/workflows/review-gate.js b/plugins/yellow-review/workflows/review-gate.js
-index 3651ba496eec8dad8d85e731bdd085bf84412e55..7dfb8fcb8264721378920c0b404d988085435248 100644
+index 3651ba496eec8dad8d85e731bdd085bf84412e55..8adfb647bd1c6bb9dde62f6d2ec0e8287d895379 100644
 --- a/plugins/yellow-review/workflows/review-gate.js
 +++ b/plugins/yellow-review/workflows/review-gate.js
 @@ -220,6 +220,12 @@ function validateArgs(raw) {
@@ -55,7 +55,7 @@ index 3651ba496eec8dad8d85e731bdd085bf84412e55..7dfb8fcb8264721378920c0b404d9880
    if (!TIERS.includes(a.tier)) fail('tier must be low, medium or high');
    if (
      typeof a.diff_path !== 'string' ||
-@@ -489,9 +495,31 @@ function prLabel(a) {
+@@ -489,9 +495,33 @@ function prLabel(a) {
    return a.pr === null ? `the change in ${a.repo}` : `${a.repo}#${a.pr}`;
  }
 
@@ -82,22 +82,27 @@ index 3651ba496eec8dad8d85e731bdd085bf84412e55..7dfb8fcb8264721378920c0b404d9880
 +}
 +
  function contextBlock(a) {
-   const files = a.changed_files.length
+-  const files = a.changed_files.length
 -    ? a.changed_files.map((f) => `- ${f}`).join('\n')
-+    ? a.changed_files.map((f) => `- ${formatChangedPath(f)}`).join('\n')
++  const paths = a.changed_files.map(formatChangedPath);
++  const escaped = paths.some((p, i) => p !== a.changed_files[i]);
++  const files = paths.length
++    ? paths.map((f) => `- ${f}`).join('\n')
      : '- (none listed)';
    const where = a.repo_root
      ? `The head commit is checked out at ${a.repo_root}: read every file from there, because the session's own working tree may change while you work.`
-@@ -499,7 +527,7 @@ function contextBlock(a) {
+@@ -499,7 +529,9 @@ function contextBlock(a) {
    const lines = [
      `Base commit: ${a.base}. Head commit: ${a.head}. Risk tier: ${a.tier}.`,
      `The unified diff is at ${a.diff_path}; read it with the Read tool. ${where}`,
 -    'Give every file path in your answer relative to the repository root, as the changed-files list below spells them.',
-+    'Give repo-relative paths. Copy each spelling below exactly, including any backslash escapes for control characters, backslashes or fence delimiters.',
++    escaped
++      ? 'Give repo-relative paths. Copy each spelling below exactly, including any backslash escapes for control characters, backslashes or fence delimiters.'
++      : 'Give every file path in your answer relative to the repository root, as the changed-files list below spells them.',
      '',
      'Changed files:',
      fence('changed-files', files),
-@@ -520,7 +548,7 @@ function dismissedBlock(dismissed) {
+@@ -520,7 +552,7 @@ function dismissedBlock(dismissed) {
    if (!dismissed.length) return '';
    const rows = dismissed
      .map((d) =>
@@ -106,7 +111,7 @@ index 3651ba496eec8dad8d85e731bdd085bf84412e55..7dfb8fcb8264721378920c0b404d9880
      )
      .join('\n');
    return [
-@@ -604,7 +632,7 @@ function verifierPrompt(a, f, lens) {
+@@ -604,7 +636,7 @@ function verifierPrompt(a, f, lens) {
    const finding = [
      `Title: ${f.title}`,
      `Severity: ${f.severity}. Category: ${f.category}.`,
@@ -115,7 +120,7 @@ index 3651ba496eec8dad8d85e731bdd085bf84412e55..7dfb8fcb8264721378920c0b404d9880
      `Reported by: ${f.reviewers.join(', ')}`,
      `Suggested fix: ${f.suggested_fix === null ? 'none' : f.suggested_fix}`,
    ].join('\n');
-@@ -983,14 +1011,20 @@ const changedList = input.changed_files.map((p) =>
+@@ -983,17 +1015,29 @@ const changedList = input.changed_files.map((p) =>
    String(p).replace(/^\.\//, '')
  );
  const changed = new Set(changedList);
@@ -128,17 +133,28 @@ index 3651ba496eec8dad8d85e731bdd085bf84412e55..7dfb8fcb8264721378920c0b404d9880
  // that ends in "/<changed file>" to that changed file (longest match).
 -function cleanPath(p) {
 -  let s = String(p).replace(/\\/g, '/').replace(/^\.\//, '');
+-  if (rootPrefix && s.startsWith(rootPrefix.replace(/\\/g, '/'))) {
+-    return s.slice(rootPrefix.length);
 +function cleanPath(p, fromPrompt = false) {
++  // Normalize only the known checkout prefix before exact lookup. The
++  // remainder can contain a literal backslash in a valid Git filename.
++  let s = String(p).replace(/^\.\//, '');
++  if (
++    rootPrefix &&
++    s.slice(0, rootPrefix.length).replace(/\\/g, '/') ===
++      rootPrefix.replace(/\\/g, '/')
++  ) {
++    s = s.slice(rootPrefix.length);
+   }
 +  // Only resolve exact spellings from the displayed list. Never decode
 +  // arbitrary escapes or reinterpret raw dismissal entries as model text.
-+  let s = String(p).replace(/^\.\//, '');
 +  if (fromPrompt && displayed.has(s)) return displayed.get(s);
 +  if (changed.has(s)) return s;
 +  s = s.replace(/\\/g, '/').replace(/^\.\//, '');
-   if (rootPrefix && s.startsWith(rootPrefix.replace(/\\/g, '/'))) {
-     return s.slice(rootPrefix.length);
-   }
-@@ -1020,7 +1054,7 @@ function evidenceFrom(verdicts) {
+   if (ABSOLUTE.test(s)) {
+     let best = null;
+     for (const c of changedList) {
+@@ -1020,7 +1064,7 @@ function evidenceFrom(verdicts) {
        typeof x.evidence_file === 'string' &&
        Number.isInteger(x.evidence_line)
    );
@@ -147,7 +163,7 @@ index 3651ba496eec8dad8d85e731bdd085bf84412e55..7dfb8fcb8264721378920c0b404d9880
  }
 
  let agentCount = 0;
-@@ -1062,7 +1096,11 @@ for (const name of input.include) {
+@@ -1062,7 +1106,11 @@ for (const name of input.include) {
      log(`Hunt: skipped ${name} (in exclude)`);
      continue;
    }
@@ -160,7 +176,7 @@ index 3651ba496eec8dad8d85e731bdd085bf84412e55..7dfb8fcb8264721378920c0b404d9880
      coverage.skipped.push(name);
      log(
        `Hunt: skipped ${name} (low tier runs only ${LOW_TIER_HUNTERS.join(', ')})`
-@@ -1125,7 +1163,7 @@ hunters.forEach((name, i) => {
+@@ -1125,7 +1173,7 @@ hunters.forEach((name, i) => {
        category: normCategory(f.category),
        rule: normRule(normCategory(f.category), f.rule),
        scope: typeof f.scope === 'string' ? f.scope : null,

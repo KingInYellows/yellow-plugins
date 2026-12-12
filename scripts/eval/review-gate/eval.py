@@ -309,14 +309,19 @@ def _validate_item_commits(doc, dirs):
     return repo_dir
 
 
-def _write_item_diff_and_changed(work, doc, repo_dir):
+def _write_item_diff_and_changed(work, doc, repo_dir, panel_floor_candidate):
     rid = doc["id"]
     span = "%s...%s" % (doc["base"], doc["head"])
     diff_path = os.path.join(work, "prompts", rid + ".diff")
     diff_text = ms.git("diff", "--no-color", "--no-ext-diff", span, cwd=repo_dir)
     with open(diff_path, "w", encoding="utf-8") as handle:
         handle.write(diff_text)
-    changed = floor.changed_files(repo_dir, doc["base"], doc["head"])
+    if panel_floor_candidate:
+        changed = floor.changed_files(repo_dir, doc["base"], doc["head"])
+    else:
+        # Match advisory CI's existing quoting, including the inputs to
+        # select_hunters. Only the staged workflow can render raw Git names.
+        changed = [f for f in ms.git("diff", "--name-only", span, cwd=repo_dir).splitlines() if f]
     return diff_path, diff_text, changed
 
 
@@ -349,7 +354,7 @@ def _prepare_single_item(work, item, ctx):
     rid = doc["id"]
     wt = os.path.join(work, "wt", rid)
     ms.fresh_worktree(wt, doc["head"], cwd=repo_dir)
-    diff_info = _write_item_diff_and_changed(work, doc, repo_dir)
+    diff_info = _write_item_diff_and_changed(work, doc, repo_dir, ctx["panel_floor_candidate"])
     risk, args = _build_item_args(doc, kind, repo_dir, diff_info, ctx["panel_floor_candidate"])
     args_path = os.path.join(work, "prompts", rid + ".args.json")
     with open(args_path, "w", encoding="utf-8") as handle:

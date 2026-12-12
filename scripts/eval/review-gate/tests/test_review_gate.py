@@ -1084,9 +1084,68 @@ class PanelFloorTest(unittest.TestCase):
             b"#!/usr/bin/env -S /bin/bash -eu\n",
             b"#!/usr/bin/env -S bash -eu\n",
             b"#!/bin/dash\n",
+            b"#!/bin/mksh\n",
+            b"#!/usr/bin/env mksh\n",
         ):
             self.assertIsNotNone(pf.SHELL_SHEBANG.match(line), line)
         self.assertIsNone(pf.SHELL_SHEBANG.match(b"#!/usr/bin/env python3\n"))
+
+
+class PanelFloorGitTest(Tmp):
+    def setUp(self):
+        super().setUp()
+        self.repo = Path(self.tmp) / "repo"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q")
+        self.base = commit(self.repo, "base", {"readme.md": "before\n"})
+
+    def test_interpreter_addition_and_removal_require_the_panel(self):
+        path = "bin/release"
+        head = commit(self.repo, "add", {path: "#!/bin/mksh\necho done\n"})
+        end = commit(self.repo, "delete", {path: None})
+        self.assertTrue(pf.shell_blob(self.repo, git(self.repo, "rev-parse", head + ":" + path)))
+        for start, stop in ((self.base, head), (head, end)):
+            with self.subTest(start=start):
+                self.assertTrue(pf.protected_changes(self.repo, start, stop))
+                names = ["agent-native-reviewer", "correctness-reviewer"]
+                args = pf.panel_args(self.repo, start, stop, names)
+                self.assertTrue(args["candidate_protected_panel"])
+                self.assertEqual(args["changed_files"], [path])
+                self.assertEqual(args["include"][:len(names)], names)
+                self.assertCountEqual(args["include"], ["agent-native-reviewer", *pf.PANEL])
+
+    def test_ordinary_change_keeps_the_supplied_roster_and_raw_paths(self):
+        path = "docs/a\nline-é.md"
+        head = commit(self.repo, "docs", {path: "description\n#!/bin/sh\n"})
+        self.assertFalse(pf.protected_changes(self.repo, self.base, head))
+        self.assertEqual(pf.changed_files(self.repo, self.base, head), [path])
+        names = ["agent-native-reviewer"]
+        self.assertEqual(pf.panel_args(self.repo, self.base, head, names),
+                         {"include": names, "changed_files": [path]})
+
+    def test_cli_requires_full_commits_and_bare_reviewer_names(self):
+        head = commit(self.repo, "protected", {"auth/a.ts": "a"})
+        argv = [sys.executable, pf.__file__, self.base, head]
+        env = {**os.environ, **GIT_ENV}
+        result = subprocess.check_output(
+            [*argv, "correctness-reviewer"], cwd=self.repo, env=env, text=True
+        )
+        self.assertEqual(json.loads(result), pf.panel_args(
+            self.repo, self.base, head, ["correctness-reviewer"]
+        ))
+        for bad in (
+            [self.base[:8], head, "correctness-reviewer"],
+            [self.base, "HEAD", "correctness-reviewer"],
+            [self.base, head, "yellow-review:review:correctness-reviewer"],
+            [self.base, head, "../traversal"],
+            [self.base, head],
+        ):
+            with self.subTest(bad=bad):
+                result = subprocess.run(
+                    [*argv[:2], *bad], cwd=self.repo, env=env, capture_output=True, text=True
+                )
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, "")
 
 
 if __name__ == "__main__":

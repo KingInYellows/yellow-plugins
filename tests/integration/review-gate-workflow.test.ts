@@ -1632,18 +1632,31 @@ const PANEL_FLOOR_ROSTER = [
   'architecture-strategist',
 ];
 
-// The overlay is only an eval candidate. Exercise production for the
-// control arm, the exact staged source for the candidate arm.
-const PANEL_SOURCE = execFileSync(
-  'python3',
-  [
-    resolve(__dirname, '../../scripts/eval/review-gate/panel_stage.py'),
-    '--workflow',
-  ],
-  { encoding: 'utf8' }
-);
+// Stage lazily so a stale overlay or missing tool never prevents collection
+// of the production tests. The regular suite still tests the dispatcher.
+let cachedPanelSource: string | undefined;
 
-async function dispatchedHunters(input: Finding, source = PANEL_SOURCE) {
+function panelSource() {
+  const stage = resolve(
+    __dirname,
+    '../../scripts/eval/review-gate/panel_stage.py'
+  );
+  try {
+    cachedPanelSource ??= execFileSync('python3', [stage, '--workflow'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    return cachedPanelSource;
+  } catch (cause) {
+    throw new Error(
+      'Cannot stage the panel candidate. Check python3, Git and the overlay hashes with ' +
+        'python3 scripts/eval/review-gate/panel_stage.py --workflow',
+      { cause }
+    );
+  }
+}
+
+async function dispatchedHunters(input: Finding, source = panelSource()) {
   const { calls, result } = await run(input, {}, source);
   expect(result.tier).toBe(input.tier);
   expect(result.coverage.failed).toEqual([]);
@@ -1657,7 +1670,7 @@ describe('candidate_protected_panel opt-in dispatch and prompt path escaping', (
   it('leaves the production dispatcher alone and rejects invalid candidate flags', async () => {
     expect(SOURCE).not.toContain('candidate_protected_panel');
     await expect(
-      run(baseArgs({ candidate_protected_panel: 'false' }), {}, PANEL_SOURCE)
+      run(baseArgs({ candidate_protected_panel: 'false' }), {}, panelSource())
     ).rejects.toThrow('candidate_protected_panel');
   });
 
@@ -1710,7 +1723,7 @@ describe('candidate_protected_panel opt-in dispatch and prompt path escaping', (
           }),
           voter: () => confirmed(file),
         },
-        PANEL_SOURCE
+        panelSource()
       );
       expect(review.calls[0].prompt).toContain(
         displayed.map((f) => '- ' + f).join('\n')
@@ -1724,6 +1737,45 @@ describe('candidate_protected_panel opt-in dispatch and prompt path escaping', (
         evidence: { file: raw[i], line: 10 },
       });
     }
+  });
+
+  it('preserves literal backslashes in absolute hunter and voter paths', async () => {
+    const repo = '/tmp/review-gate/head';
+    const raw = 'src/folder\\part.ts';
+    const absolute = repo + '/' + raw;
+    const args = baseArgs({ repo_root: repo, changed_files: [raw] });
+    for (const file of [absolute, absolute.replace('\\', '\\\\')]) {
+      const { result } = await run(
+        args,
+        {
+          hunter: (name) => ({
+            reviewer: name,
+            findings: [finding({ severity: 'P1', file })],
+          }),
+          voter: () => confirmed(file),
+        },
+        panelSource()
+      );
+      expect(result.findings[0]).toMatchObject({
+        display: 'Important',
+        file: raw,
+        evidence: { file: raw, line: 10 },
+      });
+    }
+  });
+
+  it('sends identical hunter and verifier prompts for ordinary names', async () => {
+    const input = baseArgs({ changed_files: ['src/calc.ts'] });
+    const stubs = {
+      hunter: (name: string) => ({
+        reviewer: name,
+        findings: [finding({ severity: 'P1', file: 'src/calc.ts' })],
+      }),
+      voter: () => confirmed('src/calc.ts'),
+    };
+    const base = await run(input, stubs);
+    expect(voterCalls(base).length).toBeGreaterThan(0);
+    expect((await run(input, stubs, panelSource())).calls).toEqual(base.calls);
   });
 
   it('keeps newline filenames on one bullet line while preserving raw changed-file matching', async () => {
@@ -1745,7 +1797,7 @@ describe('candidate_protected_panel opt-in dispatch and prompt path escaping', (
           ],
         }),
       },
-      PANEL_SOURCE
+      panelSource()
     );
     const prompt = calls.find((c) => c.opts.phase === 'Hunt')?.prompt ?? '';
     expect(prompt).toContain('- medium/two\\nrows.md\n- medium/é.md');
@@ -1787,6 +1839,8 @@ describe.skipIf(process.env.EVAL_REVIEW_PANEL_FLOOR !== '1')(
       ['shell-deleted', 'low'],
       ['env-shell', 'low'],
       ['env-abs-shell', 'low'],
+      ['mksh', 'low'],
+      ['quoted-shell', 'high'],
     ])(
       'runs the full requested panel on %s at its classified tier',
       async (id, tier) => {
@@ -1829,6 +1883,22 @@ describe.skipIf(process.env.EVAL_REVIEW_PANEL_FLOOR !== '1')(
         );
       }
     );
+    it.each(['quoted-path', 'quoted-shell'])(
+      'matches advisory CI control paths and selection on %s',
+      (id) => {
+        const ci = inputs.advisory[id];
+        expect(inputs.baseline[id]).toMatchObject({
+          base: ci.base,
+          head: ci.head,
+          tier: ci.tier,
+          changed_files: ci.changed_files,
+          include: ci.include,
+        });
+        expect(ci.changed_files).not.toEqual(
+          inputs.candidate[id].changed_files
+        );
+      }
+    );
     it('retains newline and Unicode filenames as individual entries', async () => {
       expect(inputs.candidate['quoted-path'].changed_files).toEqual([
         'medium/two\nrows.md',
@@ -1837,7 +1907,7 @@ describe.skipIf(process.env.EVAL_REVIEW_PANEL_FLOOR !== '1')(
       const { calls } = await run(
         inputs.candidate['quoted-path'],
         {},
-        PANEL_SOURCE
+        panelSource()
       );
       const prompt = calls.find((c) => c.opts.phase === 'Hunt')?.prompt ?? '';
       expect(prompt).toContain('- medium/two\\nrows.md\n- medium/é.md');
@@ -1855,7 +1925,7 @@ describe.skipIf(process.env.EVAL_REVIEW_PANEL_FLOOR !== '1')(
             findings: [finding({ severity: 'P1' })],
           }),
         },
-        PANEL_SOURCE
+        panelSource()
       );
       expect(calls.filter((call) => call.opts.phase === 'Vote')).toHaveLength(
         expected

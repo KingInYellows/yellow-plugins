@@ -28,7 +28,7 @@ SHELL_PATH = re.compile(
 )
 SHELL_SHEBANG = re.compile(
     rb"^\#![ \t]*(?:[^ \t\r\n]*/)?(?:env[ \t]+(?:-S[ \t]+)?)?"
-    rb"(?:[^ \t\r\n]*/)?(?:(?:ba|da|a|z|k|tc|c)?sh|fish|pwsh)(?:[ \t\r\n]|$)"
+    rb"(?:[^ \t\r\n]*/)?(?:(?:ba|da|a|z|k|mk|tc|c)?sh|fish|pwsh)(?:[ \t\r\n]|$)"
 )
 
 
