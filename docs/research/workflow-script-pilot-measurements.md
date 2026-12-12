@@ -30,11 +30,17 @@ node scripts/workflow-cost-baseline.js --pilot-workflows --json --runs |
 The per-run `peakLeadInputTokens` is the largest recorded lead response input
 including fresh input, cache writes and cache reads. It includes nested workflow
 steps running in the lead and excludes separate subagent inputs. No recorded
-lead response yields `null`; in `--pilot-workflows` mode, an executed run with
-assistant activity but no recorded `usage` fields stays in the sample with
-`peakLeadInputTokens: null` and `missingUsage: true` (unexecuted prompts stay
-dropped). This is a per-response context proxy. Weekly usage comes from a paired
-account snapshot.
+lead usage yields `null`, even if workers recorded usage. This peak is a
+per-response context proxy. Weekly usage comes from a paired account snapshot.
+
+Pilot mode retains executed runs when one or more lead responses lack usage. A
+split response counts once, after its last block selects the workflow.
+Unexecuted prompts stay out of the sample. A run with `missingUsage: true`
+contributes to execution and timing counts only. Any per-run token counters are
+partial observations. Use `measuredRuns` and `missingUsageRuns` to check
+coverage. With no measured runs, usage statistics are unavailable (`null` in
+JSON and `n/a` in Markdown). A recorded zero still counts as measured. Require
+complete coverage on both sides before comparing costs.
 
 On December 6, the local WSL transcript sample had five standalone plan runs
 with peak lead inputs ranging from 135,871 to 966,219 tokens. The other three

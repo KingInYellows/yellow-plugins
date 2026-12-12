@@ -274,6 +274,20 @@ describe('workflow pilot measurements', () => {
         (r: { peakLeadInputTokens: number | null }) => r.peakLeadInputTokens
       )
     ).toEqual([null, 0]);
+    expect(rows.map((r: { missingUsage: boolean }) => r.missingUsage)).toEqual([
+      true,
+      false,
+    ]);
+    const council = baseline
+      .aggregate(rows, baseline.PILOT_WORKFLOWS)
+      .find((row: { workflow: string }) => row.workflow === '/council');
+    expect(council).toMatchObject({
+      runs: 2,
+      measuredRuns: 1,
+      missingUsageRuns: 1,
+      input: { median: 0, max: 0 },
+      totalCostUsd: 0,
+    });
   });
 
   it('keeps non-pilot parents visible during attribution and filters results to pilots', async () => {
@@ -334,6 +348,95 @@ describe('workflow pilot measurements', () => {
         }) => [r.workflow, r.calls, r.peakLeadInputTokens, r.missingUsage]
       )
     ).toEqual([['/docs:review', 0, null, true]]);
+    const table = baseline.aggregate(rows, baseline.PILOT_WORKFLOWS);
+    expect(table[0]).toMatchObject({
+      runs: 1,
+      measuredRuns: 0,
+      missingUsageRuns: 1,
+      totalCostUsd: null,
+      input: { median: null },
+      calls: { median: null },
+      costUsd: { max: null },
+    });
+    const report = baseline.renderMarkdown(table, []);
+    expect(report).toContain('1 missing usage');
+    expect(report).not.toContain('$0.00');
+  });
+
+  it('attributes split activity to the nested pilot even without usage', async () => {
+    const launch = toolUse('nested', 'Skill', { skill: 'council' });
+    writeSession('split', [
+      command(0, 'flow:work'),
+      {
+        type: 'assistant',
+        timestamp: at(1),
+        message: { id: 's1', content: [{ type: 'text', text: 'Review' }] },
+      },
+      {
+        type: 'assistant',
+        timestamp: at(1),
+        message: { id: 's1', content: [launch] },
+      },
+      command(2, 'flow:work'),
+      {
+        type: 'assistant',
+        timestamp: at(3),
+        message: { id: 's2', content: [launch] },
+      },
+      assistant(3, 's2', { input_tokens: 90 }),
+    ]);
+    const rows = await baseline.collectRuns({
+      projectsDir: dir,
+      pilotWorkflows: true,
+    });
+    expect(rows).toMatchObject([
+      {
+        workflow: '/council',
+        parent: '/flow:work',
+        missingUsage: true,
+        calls: 0,
+      },
+      {
+        workflow: '/council',
+        parent: '/flow:work',
+        missingUsage: false,
+        calls: 1,
+      },
+    ]);
+    const nested = baseline
+      .aggregate(rows, baseline.PILOT_WORKFLOWS)
+      .find((row: { scope: string }) => row.scope === 'nested');
+    expect(nested).toMatchObject({
+      runs: 2,
+      measuredRuns: 1,
+      missingUsageRuns: 1,
+      input: { median: 90 },
+      wallSeconds: { median: 0 },
+    });
+  });
+
+  it('does not price a partially measured response sequence as complete', async () => {
+    writeSession('partial', [
+      command(0, 'docs:review'),
+      assistant(1, 'p1', { input_tokens: 10 }),
+      {
+        type: 'assistant',
+        timestamp: at(2),
+        message: { id: 'p2', content: [{ type: 'text', text: 'Done' }] },
+      },
+    ]);
+    const rows = await baseline.collectRuns({
+      projectsDir: dir,
+      pilotWorkflows: true,
+    });
+    expect(rows[0]).toMatchObject({
+      calls: 1,
+      missingUsage: true,
+      peakLeadInputTokens: 10,
+    });
+    expect(
+      baseline.aggregate(rows, baseline.PILOT_WORKFLOWS)[0].costUsd.median
+    ).toBeNull();
   });
 });
 
