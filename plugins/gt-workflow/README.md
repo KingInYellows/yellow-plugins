@@ -1,11 +1,11 @@
 # gt-workflow
 
-Graphite-native workflow commands for Claude Code. Manages stacked PRs, smart
+Graphite-native workflow skills for Claude Code. Manages stacked PRs, smart
 commits with code auditing, repo sync, and stack navigation — all through the
 `gt` CLI.
 
 The plugin ships skills only: eight user-invocable ones, listed under
-"Commands" below because you type them as slash commands, and three internal
+"Skills" below, and three internal
 ones. Type `/gt-workflow:<name>` if a bare name such as `/smart-submit` is
 also used by one of your own commands.
 
@@ -20,7 +20,7 @@ repository-access probes pass. Installed model tasks verify gt-setup
 prerequisite reporting, missing-tool behavior and unrelated nonactivation;
 settings changes and remote stack operations were not executed.
 
-## Commands
+## Skills
 
 ### `/gt-setup`
 
@@ -31,7 +31,7 @@ Validate Graphite CLI, configure AI agent settings, and generate a
 - **Phase 2:** Guided wizard configures `gt user` settings for AI agents (branch
   prefix, branch dates, restack date, submit body, pager)
 - **Phase 3:** Generates `.graphite.yml` (repo-level convention file read by
-  other gt-workflow commands) and `.github/pull_request_template.md`
+  other gt-workflow skills) and `.github/pull_request_template.md`
 
 ```
 /gt-setup
@@ -172,11 +172,11 @@ Controls: draft mode, merge-when-ready, restack before submit, audit agent count
 CLAUDE.md for the full schema reference.
 
 Requires [`yq`](https://kislyuk.github.io/yq/) (kislyuk variant) for parsing.
-When `yq` is absent, commands fall back to defaults.
+When `yq` is absent, skills fall back to defaults.
 
 ## Requirements
 
-- Claude Code 2.1.63 or later — commands list the `Agent` tool; on older
+- Claude Code 2.1.63 or later — skills list the `Agent` tool; on older
   versions the same tool was named `Task`.
 - [Graphite CLI](https://graphite.dev/docs/graphite-cli) (`gt`) v1.6.7+
   installed and authenticated

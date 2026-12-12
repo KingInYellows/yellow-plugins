@@ -1,9 +1,9 @@
 # Moving stacked pull requests from Graphite to GitHub
 
-Status as of 2026-11-17, with provider observations added on 2026-11-22. The
-Graphite subscription is planned to end on 2026-12-28. This guide makes GitHub's
-own stacked pull requests the path for new work and keeps Graphite usable for
-stacks that already live there.
+Status as of 2026-11-17, with provider observations added on 2026-11-22 and
+2026-12-09. The Graphite subscription is planned to end on 2026-12-28. This
+guide makes GitHub's own stacked pull requests the path for new work and keeps
+Graphite usable for stacks that already live there.
 
 Nothing in this guide cancels a subscription, uninstalls an app, removes a
 credential, changes a required check, or merges a pull request. Those are steps
@@ -121,6 +121,35 @@ provider state, tooling probe, runtime, runtime shim and operation registry
 suites passed on Host A. These checks used separate temporary Git, Claude and gh
 configuration paths and mocked runtime executables; they do not prove live PR
 creation. The dated pilot remains separate evidence of the live lifecycle.
+
+### Provider observations, 2026-12-09
+
+Checks in the same checkouts. The state is the installed yellow-core
+classifier's own output, the one `/stack:status` prints:
+
+| Host                  | Effective provider      | Scope | github-workflow | yellow-core | gh-stack | gh / Git         |
+| --------------------- | ----------------------- | ----- | --------------- | ----------- | -------- | ---------------- |
+| Host A (Ubuntu-24.04) | GitHub (`READY_GITHUB`) | user  | 0.7.0           | 2.18.0      | 0.3.0    | 2.106.0 / 2.56.1 |
+| Host B (Ubuntu)       | GitHub (`READY_GITHUB`) | user  | 0.7.0           | 2.17.3      | 0.3.0    | 2.100.0 / 2.43.0 |
+| Host C (Ubuntu-24.04) | GitHub (`READY_GITHUB`) | user  | 0.7.1           | 2.18.1      | 0.3.0    | 2.100.0 / 2.43.0 |
+
+Hosts A and B had already switched; `gt-workflow` is no longer installed there.
+Host C was switched on this date: gh-stack and `github-workflow` were installed
+and `gt-workflow` was disabled but left installed. Going back to Graphite on
+Host A or B therefore means approving a `gt-workflow` install, not only
+re-enabling it as on Host C; CLAUDE-436 tracks the rest of the rollback section.
+
+Chain check for the same date: the WSL clones found on each host with a
+`.graphite_repo_config` were read with `gt log short`, and the open pull
+requests of the organization's unarchived repositories were listed with their
+base branches. Several clones still track old local branches, some of them
+chained, but no open pull request chain matched the tracked branches on any of
+the three hosts.
+
+This does not show that Graphite holds nothing. A pull request Graphite opened
+can target the trunk after its lower layers land, and `gt log short` does not
+show Graphite's remote merge queue. Check Graphite's own dashboard for both
+before removing its access.
 
 ## Versions
 
@@ -244,10 +273,12 @@ If step 4 does not link them, nothing has been closed: switch back with
 
 ## Going back to Graphite
 
-`/stack:select graphite`, then `/reload-plugins`. Graphite stays installed
-throughout. For a stack that GitHub now tracks, run `/github-stack:cleanup`
-first (it unstacks the pull requests on GitHub and keeps the branches), then
-`gt track` the branches. After 2026-12-28 this needs an active Graphite plan.
+`/stack:select graphite`, then `/reload-plugins`. The `gt` CLI stays installed
+throughout. The `gt-workflow` plugin stays only on Host C; on Hosts A and B the
+plan installs it again, and you approve that. For a stack that GitHub now
+tracks, run `/github-stack:cleanup` first (it unstacks the pull requests on
+GitHub and keeps the branches), then `gt track` the branches. After 2026-12-28
+this needs an active Graphite plan.
 
 ## Conflicts and worktrees
 
