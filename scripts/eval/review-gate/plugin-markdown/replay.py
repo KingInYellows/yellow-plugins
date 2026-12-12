@@ -61,11 +61,15 @@ def isolated_git_env():
         "LC_ALL": "C",
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_CONFIG_NOSYSTEM": "1",
+        # A replacement commit or blob can silently change a pinned revision.
+        "GIT_NO_REPLACE_OBJECTS": "1",
         **FIXTURE_ENV_DEFAULTS,
     }
 
 
 def validate_fixture_inputs(case, base, head, name):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", case):
+        raise ValueError("invalid fixture id")
     if not all(re.fullmatch(r"[0-9a-f]{40}\^?", rev) for rev in (base, head)):
         raise ValueError(f"{case}: expected pinned Git revisions")
     if not re.fullmatch(
@@ -85,7 +89,7 @@ def build_fixture_repo(repo, case, base, head, name, env):
     parent = []
     commits = []
     for rev in (base, head):
-        content = git(ROOT, "show", f"{rev}:{name}")
+        content = git(ROOT, "cat-file", "blob", f"{rev}:{name}")
         if content == previous:
             raise ValueError(f"{case} has no file delta")
         previous = content

@@ -77,6 +77,12 @@ class ReplayIsolationTest(unittest.TestCase):
             init_fixture_repo(
                 source, name, "Pinned base sentinel\n", "Pinned head sentinel\n"
             )
+            # Replacement refs live in the source repository itself, outside
+            # the caller environment and system/global config overrides.
+            original = git(source, "rev-parse", f"HEAD:{name}").decode()
+            replacement = git(source, "rev-parse", f"HEAD^:{name}").decode()
+            git(source, "replace", original, replacement)
+            self.assertEqual(git(source, "show", f"HEAD:{name}"), b"Pinned base sentinel")
             init_fixture_repo(caller, "notes.md", "Caller base\n", "Caller head\n")
             (source / name).write_text("Staged index sentinel\n")
             git(source, "add", "--", name)
@@ -93,9 +99,10 @@ class ReplayIsolationTest(unittest.TestCase):
             }
             observed = []
             real_check = replay.subprocess.check_output
-            spy = lambda cmd, **kw: capture_projected_diff(
-                observed, real_check, name, cmd, kw
-            )
+
+            def spy(cmd, **kw):
+                return capture_projected_diff(observed, real_check, name, cmd, kw)
+
             for context in (source, caller):
                 exported = {
                     "GIT_DIR": str(context / ".git"),
@@ -121,6 +128,8 @@ class ReplayIsolationTest(unittest.TestCase):
             init_fixture_repo(source, name, "Pinned base one\n", "Pinned head two\n")
             base = git(source, "rev-parse", "HEAD^").decode()
             head = git(source, "rev-parse", "HEAD").decode()
+            git(source, "replace", head, base)
+            self.assertEqual(git(source, "show", f"{head}:{name}"), b"Pinned base one")
             with patch.object(replay, "ROOT", source):
                 rc = replay.export_fixtures(
                     export_dir, [("demo-row", base, head, name, True)]
@@ -135,3 +144,12 @@ class ReplayIsolationTest(unittest.TestCase):
             self.assertEqual(
                 git(repo, "show", f"{row['head_sha']}:{name}"), b"Pinned head two"
             )
+
+    def test_reject_unpinned_input_or_unsafe_export_name(self):
+        path = "plugins/demo/commands/status.md"
+        for case, base, name in (
+            ("../escape", "a" * 40, path), ("-option", "a" * 40, path),
+            ("row", "HEAD", path), ("row", "a" * 40, "../demo.md"),
+        ):
+            with self.subTest(case=case, base=base, name=name), self.assertRaises(ValueError):
+                replay.validate_fixture_inputs(case, base, "b" * 40, name)
