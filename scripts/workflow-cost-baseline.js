@@ -79,48 +79,32 @@ function emptyTokens() {
     input: 0,
     cacheWrite5m: 0,
     cacheWrite1h: 0,
+    cacheWriteUnknownTtl: 0,
     cacheRead: 0,
     output: 0,
   };
 }
 
-function unexplainedWrites(usage, write5m, write1h) {
-  const creation = usage.cache_creation || {};
-  const has5m = creation.ephemeral_5m_input_tokens != null;
-  const has1h = creation.ephemeral_1h_input_tokens != null;
-  const total = usage.cache_creation_input_tokens || 0;
-  if (!has5m && !has1h) return total;
-  if (has5m && has1h) return Math.max(0, total - (write5m + write1h));
-  return 0;
-}
-
-function writeSplit(creation, writeTotal) {
-  const has5m = creation.ephemeral_5m_input_tokens != null;
-  const has1h = creation.ephemeral_1h_input_tokens != null;
-  const write1h = has1h
-    ? creation.ephemeral_1h_input_tokens
-    : has5m
-      ? Math.max(0, writeTotal - creation.ephemeral_5m_input_tokens)
-      : 0;
-  const write5m = has5m
-    ? creation.ephemeral_5m_input_tokens
-    : Math.max(0, writeTotal - write1h);
-  const remainder =
-    has5m && has1h ? Math.max(0, writeTotal - (write5m + write1h)) : 0;
-  return { write5m: write5m + remainder, write1h };
-}
-
 function usageTokens(usage) {
-  const { write5m, write1h } = writeSplit(
-    usage.cache_creation || {},
-    usage.cache_creation_input_tokens || 0
-  );
+  const cacheWrite5m = usage.cache_creation?.ephemeral_5m_input_tokens || 0;
+  const cacheWrite1h = usage.cache_creation?.ephemeral_1h_input_tokens || 0;
+  const total = usage.cache_creation_input_tokens || 0;
   return {
     input: usage.input_tokens || 0,
-    cacheWrite5m: write5m,
-    cacheWrite1h: write1h,
+    cacheWrite5m,
+    cacheWrite1h,
+    cacheWriteUnknownTtl: Math.max(0, total - cacheWrite5m - cacheWrite1h),
     cacheRead: usage.cache_read_input_tokens || 0,
     output: usage.output_tokens || 0,
+  };
+}
+
+// Preserve the historical total and cost estimate without inventing a TTL
+// for one-sided or incomplete breakdowns in the measurement itself.
+function pricedTokens({ cacheWriteUnknownTtl, ...tokens }) {
+  return {
+    ...tokens,
+    cacheWrite5m: tokens.cacheWrite5m + cacheWriteUnknownTtl,
   };
 }
 
@@ -129,7 +113,7 @@ function usageCost(model, usage) {
   const id = normalizeModel(model);
   let price = PRICES[id];
   if (!price) return null;
-  const t = usageTokens(usage);
+  const t = pricedTokens(usageTokens(usage));
   if (id === 'claude-haiku-5-5') {
     const prompt = t.input + t.cacheWrite5m + t.cacheWrite1h + t.cacheRead;
     if (prompt > HAIKU_55_LARGE_PROMPT_TOKENS) price = HAIKU_55_LARGE_PROMPT;
@@ -150,7 +134,6 @@ function newBucket() {
     tokens: emptyTokens(),
     costUsd: 0,
     unpricedCalls: 0,
-    writesWithoutTtl: 0,
     models: {},
   };
 }
@@ -158,11 +141,6 @@ function newBucket() {
 function addUsage(bucket, model, usage) {
   const t = usageTokens(usage);
   for (const key of Object.keys(t)) bucket.tokens[key] += t[key];
-  bucket.writesWithoutTtl += unexplainedWrites(
-    usage,
-    usage.cache_creation?.ephemeral_5m_input_tokens || 0,
-    t.cacheWrite1h
-  );
   bucket.calls += 1;
   const id = normalizeModel(model);
   bucket.models[id] = (bucket.models[id] || 0) + 1;
@@ -177,7 +155,6 @@ function mergeBucket(into, from) {
   into.calls += from.calls;
   into.costUsd += from.costUsd;
   into.unpricedCalls += from.unpricedCalls;
-  into.writesWithoutTtl += from.writesWithoutTtl;
   for (const [model, n] of Object.entries(from.models)) {
     into.models[model] = (into.models[model] || 0) + n;
   }
@@ -188,16 +165,23 @@ async function eachRecord(file, onRecord) {
     input: fs.createReadStream(file),
     crlfDelay: Infinity,
   });
+  let complete = true;
   for await (const line of lines) {
     if (!line) continue;
     let record;
     try {
       record = JSON.parse(line);
     } catch {
-      continue; // a torn final line in a live transcript
+      complete = false; // a torn final line in a live transcript
+      continue;
+    }
+    if (!record || typeof record !== 'object' || Array.isArray(record)) {
+      complete = false;
+      continue;
     }
     onRecord(record);
   }
+  return complete;
 }
 
 function userText(content) {
@@ -272,6 +256,7 @@ async function parseSession(file, seen) {
     lead: newBucket(),
     subagents: newBucket(),
     subagentCount: 0,
+    copiedSubagentCalls: 0,
     unmeasuredSubagents: 0,
   });
   const closeNested = (endTs, endedBy) => {
@@ -407,7 +392,7 @@ async function parseSubagent(file, seen) {
   // because a fork can retain the earlier session's child records.
   const responses = new Set();
   const measured = new Set();
-  await eachRecord(file, (record) => {
+  const complete = await eachRecord(file, (record) => {
     if (record.type !== 'assistant' || !record.message) return;
     const message = record.message;
     for (const block of Array.isArray(message.content) ? message.content : []) {
@@ -424,7 +409,9 @@ async function parseSubagent(file, seen) {
   return {
     bucket,
     toolUseIds,
-    missingUsage: !measured.size || responses.size !== measured.size,
+    copiedCalls: measured.size - bucket.calls,
+    missingUsage:
+      !complete || !measured.size || responses.size !== measured.size,
   };
 }
 
@@ -435,7 +422,9 @@ function resolveAgentPass(agents, toolUseOwner, externalToolUseIds) {
     const owner = toolUseOwner.get(agent.toolUseId);
     if (owner) {
       mergeBucket(owner.subagents, agent.bucket);
-      owner.subagentCount += 1;
+      // A copied-only transcript adds no new launch or cost to this run.
+      if (agent.bucket.calls || agent.missingUsage) owner.subagentCount += 1;
+      owner.copiedSubagentCalls += agent.copiedCalls;
       if (agent.missingUsage) owner.unmeasuredSubagents += 1;
       for (const id of agent.toolUseIds) toolUseOwner.set(id, owner);
       agent.done = true;
@@ -480,8 +469,14 @@ async function readSubagentEntries(dir, names, metadata, seen) {
       metadata.invalid += 1;
       continue;
     }
-    const parsed = await parseSubagent(path.join(dir, name), seen);
-    agents.push({ toolUseId: meta.toolUseId, ...parsed });
+    try {
+      const parsed = await parseSubagent(path.join(dir, name), seen);
+      agents.push({ toolUseId: meta.toolUseId, ...parsed });
+    } catch (error) {
+      if (error.code === 'ENOENT') metadata.missingTranscripts += 1;
+      else if (error.syscall) metadata.unreadable += 1;
+      else throw error;
+    }
   }
   return agents;
 }
@@ -548,12 +543,14 @@ function summarizeRun(run, metadata) {
   const total = newBucket();
   const subagents = newBucket();
   let subagentCount = 0;
+  let copiedSubagentCalls = 0;
   let unmeasuredSubagents = 0;
   for (const part of [run, ...run.children]) {
     mergeBucket(total, part.lead);
     mergeBucket(total, part.subagents);
     mergeBucket(subagents, part.subagents);
     subagentCount += part.subagentCount;
+    copiedSubagentCalls += part.copiedSubagentCalls;
     unmeasuredSubagents += part.unmeasuredSubagents;
   }
   const hasErrors = Object.values(metadata).some((n) => n > 0);
@@ -561,7 +558,8 @@ function summarizeRun(run, metadata) {
   if (hasErrors) subagentTtlExclusions.push('incomplete-attribution');
   if (!subagents.calls || unmeasuredSubagents)
     subagentTtlExclusions.push('no-usage');
-  if (subagents.writesWithoutTtl) subagentTtlExclusions.push('unknown-ttl');
+  if (subagents.tokens.cacheWriteUnknownTtl)
+    subagentTtlExclusions.push('unknown-ttl');
   if (subagents.unpricedCalls) subagentTtlExclusions.push('unpriced');
   return {
     workflow: run.workflow,
@@ -575,28 +573,20 @@ function summarizeRun(run, metadata) {
     activeSeconds: Math.round(run.activeMs / 1000),
     nested: run.children.map((child) => child.workflow),
     subagentCount,
+    copiedSubagentCalls,
     calls: total.calls,
-    tokens: total.tokens,
+    tokens: pricedTokens(total.tokens),
     costUsd: total.costUsd,
     subagentCostUsd: subagents.costUsd,
     subagentAttribution: {
       status: hasErrors ? 'metadata-incomplete' : 'no-metadata-errors',
       sessionMetadataErrors: metadata,
     },
-    subagentTokens: formatSubagentTokens(subagents),
+    subagentTokens: subagents.calls ? subagents.tokens : null,
     subagentTtlExclusions,
     unpricedCalls: total.unpricedCalls,
     subagentUnpricedCalls: subagents.unpricedCalls,
     models: total.models,
-  };
-}
-
-function formatSubagentTokens(subagents) {
-  if (subagents.calls <= 0) return null;
-  return {
-    ...subagents.tokens,
-    cacheWrite5m: subagents.tokens.cacheWrite5m - subagents.writesWithoutTtl,
-    cacheWriteUnknownTtl: subagents.writesWithoutTtl,
   };
 }
 
@@ -746,7 +736,7 @@ function readHeadless(paths) {
       errors: results.filter((result) => result.is_error).length,
       turns: sum((result) => result.num_turns),
       durationSeconds: Math.round(sum((result) => result.duration_ms) / 1000),
-      tokens,
+      tokens: pricedTokens(tokens),
       costUsd: sum((result) => result.total_cost_usd),
     });
   }

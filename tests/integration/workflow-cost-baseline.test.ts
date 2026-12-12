@@ -3,7 +3,13 @@
  * shapes copy what Claude Code 2.1.322 writes; no real session is read.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -233,6 +239,11 @@ describe('copied history', () => {
     const [original, fork] = await collect();
     expect(original.subagentTokens.input).toBe(40);
     expect(fork.subagentTokens.input).toBe(20);
+    expect(original).toMatchObject({
+      subagentCount: 1,
+      copiedSubagentCalls: 0,
+    });
+    expect(fork).toMatchObject({ subagentCount: 1, copiedSubagentCalls: 1 });
     expect(fork.subagentTtlExclusions).toEqual([]);
 
     writeSubagent('b', 'old', 'old', [
@@ -460,6 +471,55 @@ describe('subagents', () => {
     expect(complete.subagentTokens.input).toBe(12);
   });
 
+  it('marks every run in a session when an unreadable transcript has no reliable owner', async () => {
+    writeSession('lost', [
+      command(0, 'review:pr'),
+      assistant(1, 'first', { output_tokens: 1 }, [toolUse('a', 'Agent', {})]),
+      command(2, 'review:resolve'),
+      assistant(3, 'second', { output_tokens: 1 }, [toolUse('b', 'Agent', {})]),
+    ]);
+    for (const id of ['a', 'b', 'lost']) {
+      writeSubagent('lost', id, id, [assistant(4, id, { input_tokens: 9 })]);
+    }
+    const file = join(dir, '-home-user-repo/lost/subagents/agent-lost.jsonl');
+    rmSync(file);
+    mkdirSync(file);
+    const runs = await collect();
+    expect(runs).toHaveLength(2);
+    for (const run of runs) {
+      expect(run.subagentTokens.input).toBe(9);
+      expect(run.subagentAttribution.sessionMetadataErrors.unreadable).toBe(1);
+      expect(run.subagentTtlExclusions).toEqual(['incomplete-attribution']);
+    }
+  });
+
+  it('propagates a torn grandchild through its nested workflow into the parent', async () => {
+    writeSession('nested', [
+      command(0, 'review:sweep'),
+      assistant(1, 'first', { output_tokens: 1 }, [
+        toolUse('skill', 'Skill', { skill: 'review:pr' }),
+      ]),
+      assistant(2, 'lead', { output_tokens: 1 }, [toolUse('t1', 'Agent', {})]),
+    ]);
+    writeSubagent('nested', 'z', 't1', [
+      assistant(3, 'child', { input_tokens: 3 }, [toolUse('t2', 'Agent', {})]),
+    ]);
+    writeSubagent('nested', 'a', 't2', [
+      assistant(4, 'grandchild', { input_tokens: 6 }),
+    ]);
+    appendFileSync(
+      join(dir, '-home-user-repo/nested/subagents/agent-a.jsonl'),
+      '{"type":'
+    );
+    const runs = await collect();
+    expect(runs).toHaveLength(2);
+    for (const run of runs) {
+      expect(run.subagentCount).toBe(2);
+      expect(run.subagentTokens.input).toBe(9);
+      expect(run.subagentTtlExclusions).toEqual(['no-usage']);
+    }
+  });
+
   it('distinguishes unresolved launch IDs from known external tool launches', async () => {
     writeSession('orphan', [
       command(0, 'review:resolve'),
@@ -534,7 +594,7 @@ describe('subagents', () => {
     expect(run.subagentTtlExclusions).toEqual(['unknown-ttl', 'unpriced']);
   });
 
-  it('retains unclassified cache creation and infers a missing duration from the total', async () => {
+  it('does not invent the other duration when one cache counter is missing', async () => {
     writeSession('ttl', [
       command(0, 'review:resolve'),
       assistant(1, 'parent', { output_tokens: 1 }, [
@@ -551,11 +611,13 @@ describe('subagents', () => {
     const [run] = await collect();
     expect(run.subagentTokens).toMatchObject({
       cacheWrite5m: 10,
-      cacheWrite1h: 20,
-      cacheWriteUnknownTtl: 45,
+      cacheWrite1h: 0,
+      cacheWriteUnknownTtl: 65,
     });
     // The pre-existing price estimate still puts unknown writes at the default rate.
-    expect(run.tokens).toMatchObject({ cacheWrite5m: 55, cacheWrite1h: 20 });
+    expect(run.tokens).toMatchObject({ cacheWrite5m: 75, cacheWrite1h: 0 });
+    expect(run.subagentTtlExclusions).toEqual(['unknown-ttl']);
+    expect(run.subagentCostUsd).toBeCloseTo((75 * 5) / 1e6, 8);
   });
 
   it('adds a subagent, and the subagent it spawned, to the run that started it', async () => {
@@ -602,8 +664,8 @@ describe('subagents', () => {
       input: 23,
       output: 57,
       cacheWrite1h: 10,
-      cacheWrite5m: 5,
-      cacheWriteUnknownTtl: 0,
+      cacheWrite5m: 0,
+      cacheWriteUnknownTtl: 5,
       cacheRead: 80,
     });
     expect(run.models).toEqual({
