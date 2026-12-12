@@ -1,0 +1,117 @@
+plugins/yellow-goal/src/cli.ts
+  s_dc790818e9bd28::t_930508adc144d0 17-23,183-185,192-194,256-285,292-295,299,329-334,340-342,358-360,363-365,393-398,458,461-465,469-473
+  s_dc790818e9bd28::t_9dc6bb91a6f7c1 178,217,222-223,225,229-235,308,348-351,353-357,361-362,389
+  s_dc790818e9bd28::t_349c65f992408f 252-255,352
+scripts/description-budget-baseline.json
+  s_dc790818e9bd28::t_38de725d872eda 18
+catalog/plugins/yellow-goal.json
+  s_dc790818e9bd28::t_38de725d872eda 3,27
+.changeset/target-bound-consumer.md
+  s_dc790818e9bd28::t_38de725d872eda 1-9
+plugins/yellow-goal/.claude-plugin/plugin.json
+  s_dc790818e9bd28::t_38de725d872eda 5,25
+plugins/yellow-goal/commands/goal/run-stub.md
+  s_dc790818e9bd28::t_38de725d872eda 4
+plugins/yellow-goal/tests/release-protocol-smoke.mjs
+  s_dc790818e9bd28::t_c6ffd45b32396e 251-253,262
+  s_dc790818e9bd28::t_2e8e2590ee0ed6 2,22,156-174
+docs/commands-reference.md
+  s_dc790818e9bd28::t_38de725d872eda 460-461,468
+docs/upstream-pins.md
+  s_dc790818e9bd28::t_3f9755f0869d77 93,95-97
+plugins/yellow-core/CLAUDE.md
+  s_dc790818e9bd28::t_38de725d872eda 84
+plugins/yellow-goal/dist/pin.js
+  s_dc790818e9bd28::t_eef99435cb5cc0 6-7,14-15,17-22
+plugins/yellow-goal/tests/fixtures/fake-engine.mjs
+  s_dc790818e9bd28::t_3f9755f0869d77 8
+README.md
+  s_dc790818e9bd28::t_38de725d872eda 54,308-311,404
+plugins/yellow-goal/dist/target-protocol.js
+  s_dc790818e9bd28::t_eef99435cb5cc0 1-3,5-18,22-50,52-72,84-98,100-118,124-130,132-140,142-167,171-172,175-182,184-187,189-190,192-202,204,206-241,243-259,261-264,268-275,277-284
+  s_dc790818e9bd28::t_ce678ace96ddaa 4,19-21,73-83,119-123,131,141,168-170,173-174,265-267,276
+  s_dc790818e9bd28::t_736191f5433c27 51,99,183,188,191,203,205,242,260
+scripts/verify-goal-release.sh
+  s_dc790818e9bd28::t_3f9755f0869d77 10-14
+plugins/yellow-goal/src/provider-protocol.ts
+  s_dc790818e9bd28::t_930508adc144d0 4,76-78,253-255,282-285,289-291,369-373,1206,1339-1343
+  s_dc790818e9bd28::t_3f9755f0869d77 11-12,72,86,94,112,257,279-281,286-288,292-295,363,374-375,428,1333
+plugins/yellow-goal/src/target-protocol.ts
+  s_dc790818e9bd28::t_ce678ace96ddaa 46-61,72-75,132-140,142-144,155-159,187-191,200,211,238-245,249-250,375-377,388
+  s_dc790818e9bd28::t_5a670a4131cd6e 1-45,62-71,76-106,108-131,141,145-154,160-162,164-186,192-199,201-210,212-237,246-248,251-259,261-265,267-269,271-279,281-294,296,298-347,349-368,370-374,378-387,389-396
+  s_dc790818e9bd28::t_30e63afc887f09 107,163,260,266,270,280,295,297,348,369
+plugins/yellow-goal/src/pin.ts
+  s_dc790818e9bd28::t_3f9755f0869d77 3-4,11-12,14-15,17-18,20,22
+plugins/yellow-goal/README.md
+  s_dc790818e9bd28::t_3f9755f0869d77 16,21
+  s_dc790818e9bd28::t_38de725d872eda 4,29-43,45,57
+plugins/yellow-goal/src/runtime.ts
+  s_dc790818e9bd28::t_930508adc144d0 929-937,940-942,946-952,977-985,987-988,999,1035,1042-1045,1053-1054,1130-1134,1187-1188,1244-1247,1249-1256,1330-1341,1409-1411
+  s_dc790818e9bd28::t_ce678ace96ddaa 38
+  s_dc790818e9bd28::t_9dc6bb91a6f7c1 22,35-37,39-40,893,895-905,910,924,927-928,938-939,943-945,953-955,974-976,986,989-991,1000,1039-1041,1046-1052,1055-1056,1074,1107,1173,1175,1189,1228,1342,1408
+  s_dc790818e9bd28::t_e658c2572435d7 894,1248
+plugins/yellow-core/README.md
+  s_dc790818e9bd28::t_38de725d872eda 44
+docs/security.md
+  s_dc790818e9bd28::t_930508adc144d0 1183-1184,1219-1220,1222
+  s_dc790818e9bd28::t_38de725d872eda 1201-1206
+.claude-plugin/marketplace.json
+  s_dc790818e9bd28::t_38de725d872eda 216
+plugins/yellow-goal/commands/goal/setup.md
+  s_dc790818e9bd28::t_3f9755f0869d77 13
+plugins/yellow-goal/dist/runtime.js
+  s_dc790818e9bd28::t_930508adc144d0 558-561,569-570,640,708-712,793-800,851-854,911-913
+  s_dc790818e9bd28::t_ce678ace96ddaa 17,855
+  s_dc790818e9bd28::t_eef99435cb5cc0 10,556-557,562-568,571-576,595-607,633-639,641-642,738-739,749-750,776,789-791,856,910
+  s_dc790818e9bd28::t_bdc2340c0128b2 792
+plugins/yellow-goal/CLAUDE.md
+  s_dc790818e9bd28::t_38de725d872eda 4,44-52,78
+  s_dc790818e9bd28::t_3f9755f0869d77 12,76
+  s_dc790818e9bd28::t_930508adc144d0 25-26
+plugins/yellow-goal/tests/release-pin.test.ts
+  s_dc790818e9bd28::t_3f9755f0869d77 69-71,73,75,77,80,82-83,85,88,91
+plugins/yellow-goal/dist/cli.js
+  s_dc790818e9bd28::t_eef99435cb5cc0 161,188-189,197-202,268,296-299,301-308,329,333
+  s_dc790818e9bd28::t_930508adc144d0 50-56,163-165,168-170,224-249,254-255,280-282,288-290,309-311,381,384-386,390-392
+  s_dc790818e9bd28::t_8db3577794f1bf 190,192,196,219-223,300
+plugins/yellow-goal/tests/fixtures/fake-provider-engine.mjs
+  s_dc790818e9bd28::t_9dc6bb91a6f7c1 250-252,409-411,497-501,507-508,510-511,523-525,537-538,541-545
+  s_dc790818e9bd28::t_ce678ace96ddaa 566-570
+  s_dc790818e9bd28::t_b33db220ec6f7b 2,25,157,199-202,205-206,211-215,246-249,253,290,396-408,412-434,437,452-455,461-496,502-506,509,512-522,526-536,539-540,546-565,571-583,603-605
+plugins/yellow-goal/dist/provider-protocol.js
+  s_dc790818e9bd28::t_eef99435cb5cc0 3-8,13,28-29,225-230,289,295,298-299,335
+  s_dc790818e9bd28::t_930508adc144d0 22,296-297,1031-1033
+plugins/yellow-goal/commands/goal/run-target-bound.md
+  s_dc790818e9bd28::t_38de725d872eda 1-76
+plugins/yellow-goal/tests/release-smoke.mjs
+  s_dc790818e9bd28::t_3f9755f0869d77 20,101-109
+plugins/yellow-goal/package.json
+  s_dc790818e9bd28::t_38de725d872eda 5
+plugins/yellow-goal/tests/cli-contract.test.ts
+  s_dc790818e9bd28::t_0edad55cc654ce 673,677,817-818,827-833
+  s_dc790818e9bd28::t_ce678ace96ddaa 804-805,819-826
+  s_dc790818e9bd28::t_9dc6bb91a6f7c1 617-668,672,675,679-803,806-816,834-857
+  s_dc790818e9bd28::t_b82c1ecaf593d1 669-671,674,676,678,858
+plugins/yellow-core/commands/setup/all.md
+  s_dc790818e9bd28::t_3f9755f0869d77 316,1233,1236,1240
+plugins/yellow-goal/tests/provider-protocol.test.ts
+  s_dc790818e9bd28::t_2892f99fa5e024 13,27,72-92
+tests/integration/__snapshots__/generate-manifests-characterization.test.ts.snap
+  s_dc790818e9bd28::t_ffbdd543cd39d7 219,819,839
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9eb953c5a167711659c07185f4054605fe236ec3",
+  "prompts": {},
+  "sessions": {
+    "s_dc790818e9bd28": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26b7a-4ad9-7f23-bb5c-28e4ad95817b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
