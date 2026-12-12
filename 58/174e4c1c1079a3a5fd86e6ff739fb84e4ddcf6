@@ -1,0 +1,51 @@
+scripts/eval/review-gate/tests/panel-floor-fixtures.py
+  s_27b4262e97fd58::t_d1b24efd3665fd 34
+scripts/eval/review-gate/panel_stage.py
+  s_27b4262e97fd58::t_5caed8896fd281 47-51
+  s_27b4262e97fd58::t_f82e9bd2af8d10 5,17,25-39,44-46,52-53,56-57,59,61,83,95,113
+  s_27b4262e97fd58::t_6e5721ff0ede7c 18,40-43,99-100
+scripts/eval/review-gate/panel_floor.py
+  s_27b4262e97fd58::t_df4f4c044bb900 32-33,107,109
+  s_27b4262e97fd58::t_f82e9bd2af8d10 19-22,46-52,63,116,121,127
+tests/integration/review-gate-workflow.test.ts
+  s_27b4262e97fd58::t_5caed8896fd281 14-15,1636-1640,1645-1650,1656-1662
+  s_27b4262e97fd58::t_d1b24efd3665fd 1695,1768-1785,1787-1792
+  s_27b4262e97fd58::t_6e5721ff0ede7c 1641-1644,1651-1655,1786
+  s_27b4262e97fd58::t_0b477902ec192a 1861,1894
+scripts/eval/review-gate/eval.py
+  s_27b4262e97fd58::t_df4f4c044bb900 312,319-321,341,354
+  s_27b4262e97fd58::t_f82e9bd2af8d10 380,388-391,656-659
+  s_27b4262e97fd58::t_6e5721ff0ede7c 386,655
+  s_27b4262e97fd58::t_5caed8896fd281 649,660-664
+scripts/eval/review-gate/tests/test_review_gate.py
+  s_27b4262e97fd58::t_173d5458253f91 8,38-43,259-274,278-285,292-297,301-302,1108,1125-1139,1142-1144,1147,1224-1253,1256-1258,1273-1274
+  s_27b4262e97fd58::t_df4f4c044bb900 1213
+  s_27b4262e97fd58::t_d1b24efd3665fd 1158-1159,1163,1198-1212,1214-1223
+  s_27b4262e97fd58::t_f82e9bd2af8d10 1269-1272
+  s_27b4262e97fd58::t_6e5721ff0ede7c 298-300
+  s_27b4262e97fd58::t_0c1fe594a02d05 275-277,286-291
+scripts/eval/review-gate/README.md
+  s_27b4262e97fd58::t_0c1fe594a02d05 306,313
+  s_27b4262e97fd58::t_df4f4c044bb900 295-299,307-312,314-318,322,325-326,334-341
+  s_27b4262e97fd58::t_d2d09ecadf286e 342
+scripts/eval/review-gate/panel-floor-lock.json
+  s_27b4262e97fd58::t_35ab17d0f208bd 1-12
+scripts/eval/review-gate/panel-floor.patch
+  s_27b4262e97fd58::t_5cc47a0386dc2b 42,123,148-150,160,169,182
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "58174e4c1c1079a3a5fd86e6ff739fb84e4ddcf6",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
