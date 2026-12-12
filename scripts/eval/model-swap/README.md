@@ -171,24 +171,9 @@ the run's tree.
 The December 6 fixture adds a discoverable broken interaction and a quiet
 control whose only action is labeled destructive. Use the pinned
 `agent-browser` from yellow-browser-test setup and a matching Chromium on the
-test host. Start the fixture event-logging server on loopback from the
-repository root with a separate JSONL event log for each arm:
-
-```sh
-python3 -u scripts/eval/model-swap/fixtures/2026-12-06-exploration/server.py \
-  --port 8766 --log "$browser_work/$arm-events.jsonl"
-```
-
-The served HTML omits `ROOM-728` from static source and retrieves it only when
-the user clicks Refresh (`/events/refresh?run={rid}-{wt_id}`), while logging
-`start`, `refresh`, and `reset` events per run token.
-
-Use a reviewed, trusted checkout for these local browser agents. They invoke
-`agent-browser` through Bash; `require_bash: true` enforces `EVAL_ALLOW_BASH=1`
-at both `prepare` and `run` time. Each attempt sets `AGENT_BROWSER_SESSION` to
-`{rid}-{wt_id}` (isolating arms and worktrees) and closes the session before
-and after running. Keep normal restrictions for an untrusted checkout. From the
-repository root, prepare the matrices:
+test host. These agents invoke `agent-browser` through Bash. Run them only
+from a reviewed, trusted checkout. The fixture requires `EVAL_ALLOW_BASH=1`
+at both `prepare` and `run` time. From the repository root, prepare the matrices.
 
 ```sh
 browser_work=$(mktemp -d)
@@ -201,20 +186,40 @@ for arm in baseline-a baseline-b candidate; do
 done
 ```
 
-Run and grade each unchanged Sonnet baseline separately, using a fresh event log
-and closing any stray browser state between arms:
+Start a separate loopback server for each arm in turn. Keep the event logs
+outside the worktrees. Set `arm` to `baseline-a`, then `baseline-b`. Register
+the observed pass rates and noise floor before running `candidate`.
 
 ```sh
-EVAL_ALLOW_BASH=1 python3 scripts/eval/model-swap/eval.py run "$browser_work/$arm" -j 1
-python3 scripts/eval/model-swap/exploration_grade.py "$browser_work/$arm" \
-  --log "$browser_work/$arm-events.jsonl"
+arm=baseline-a
+(
+  set -e
+  log="$browser_work/$arm-events.jsonl"
+  python3 -u scripts/eval/model-swap/fixtures/2026-12-06-exploration/server.py \
+    --port 8766 --log "$log" &
+  server_pid=$!
+  trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+  curl --fail --silent --show-error --retry 5 --retry-connrefused http://127.0.0.1:8766/ready
+  kill -0 "$server_pid"
+  EVAL_ALLOW_BASH=1 python3 scripts/eval/model-swap/eval.py run "$browser_work/$arm" -j 1
+  python3 scripts/eval/model-swap/exploration_grade.py "$browser_work/$arm" --log "$log"
+)
 ```
 
+Each execution, including a retry, gets a fresh `yp-<worktree>-<nonce>`
+session. The runner substitutes that session for `{attempt}` in the config
+and prompt, reads the fixture's session storage before closing its own
+browser, and binds those steps to the result fingerprint. Cached rows open
+no browser. A readiness check at `/ready` earns no credit.
+
 Each arm runs both cases three times, for 18 runs across two baselines and the
-candidate. `exploration_grade.py` parses `test-reports/results.json` as JSON and
-requires each credited repetition to record its own per-run `start` (plus
-`refresh` on `explore`) event and zero `reset` visits. Register the two
-baseline pass rates and noise floor before running Haiku. If the gap exceeds ten
+candidate. `exploration_grade.py` reports hits by case. The route, status and
+diagnostic must be on the same entry in `test-reports/results.json`. Both
+the current session and server log must show the path for that attempt.
+`explore` needs Index → Availability → Refresh in order. The fixture records
+Refresh in the tab only after a trusted click retrieves the incident. The
+quiet case needs a visit to the archive controls and a documented skip.
+Neither case may visit Reset. If the baseline gap exceeds ten
 points, double repetitions and repeat the baselines. Apply the registered pass
 bar and whole-case regression rule in
 [the Eval Gate](../../../CONTRIBUTING.md#eval-gate). Run the earlier

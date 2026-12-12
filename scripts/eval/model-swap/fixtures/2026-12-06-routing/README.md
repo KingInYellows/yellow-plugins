@@ -1,13 +1,13 @@
 # Remaining routing experiments (CLAUDE-319)
 
-The model-routing policy leaves three decisions open after the exploratory
-browser cases. On December 6, 2026, offline checks exercised the graders and
-prepared the inputs below. The new fixtures have no live model grades.
+The model-routing policy leaves three decisions open alongside the exploratory
+browser cases. The workloads below include two independent unchanged builds
+for each comparison. Counts assume a baseline gap of at most ten points.
 
 | Candidate | Fixed input | Comparison |
 | --- | --- | --- |
-| Compounder's Category Classifier | `2026-12-06-classifier.json`, 18 cases, three per category. Five are documents from pinned repository commits and 13 are synthetic. Each grader checks the category, lowercase slug, length and exact two-line result. | First compare old and calibrated instructions on Sonnet/medium. Then compare Sonnet and Haiku at medium with the same calibrated text. Three repetitions per case and arm give 162 rows altogether. |
-| Conditional reviewers in `/flow:work` | `2026-12-06-work-reviewers.json`, four defective changes and four clean controls per agent. The security cases concern data disclosure. The performance cases concern unnecessary work. | Both `security-sentinel` and `performance-oracle` use Opus/high. Each has a Sonnet/high arm. Three repetitions give 96 rows. The other two reviewers already use Sonnet. |
+| Compounder's Category Classifier | `2026-12-06-classifier.json`, 18 cases, three per category. Five are documents from pinned repository commits and 13 are synthetic. Each grader checks the category, lowercase slug, length and exact two-line result. | First compare old and calibrated instructions on Sonnet/medium. If the rubric qualifies, compare Sonnet and Haiku at medium with the same calibrated text. Three repetitions per case and arm give 270 rows when reusing the calibrated Sonnet run as the first model baseline. |
+| Conditional reviewers in `/flow:work` | `2026-12-06-work-reviewers.json`, four defective changes and four clean controls per agent. The security cases concern data disclosure. The performance cases concern unnecessary work. | Both `security-sentinel` and `performance-oracle` use Opus/high. Each has a Sonnet/high arm. Three repetitions give 144 rows including both baselines. The other two reviewers already use Sonnet. |
 | Research conductor | Use the [four fixed questions and blind answer rubric from CLAUDE-324](https://github.com/KingInYellows/yellow-plugins/blob/3d668fc311f3fc90c4df9ea99a9ef527ec14ac57/scripts/eval/research-quality/README.md). Keep the same approved provider availability, versions, request allowance and routing code throughout. | Compare two unchanged Opus/high runs before staging the same plugin with only the conductor's model changed to Sonnet. Use three repetitions per question per build. Record provider receipts, answer grades and model usage separately. |
 
 ## Prepare and grade
@@ -28,12 +28,20 @@ done
 ```
 
 Run unchanged A/A arms in independent work directories so result fingerprints
-cannot reuse the first sample. To select the first classifier baseline,
-materialize the spec with `jq 'del(.agents.new)'`; select the second
-experiment's baseline with `jq 'del(.agents.old) | .configs.models |= map(select(.model == "sonnet"))'`.
-For the reviewers, select the baseline with
-`jq '.configs.models |= map(select(.model == "opus"))'`. Save each selected spec
-in the temporary directory and pass it to `prepare`. Run the prepared arm with
+cannot reuse the first sample. Use an empty overlay throughout the diagnostic
+arms to enforce the runner's no-Bash and no-hook rules. Select one arm at a
+time with `jq`.
+
+- Original classifier on Sonnet uses `del(.agents.new) | .agents.old.overlay=[]`.
+- Calibrated classifier on Sonnet uses
+  `del(.agents.old) | .agents.new.overlay=[] | .configs.models |= map(select(.model == "sonnet"))`.
+  Change only the last model selection for the Haiku arm.
+- Reviewers on Opus use
+  `.agents[].overlay=[] | .configs.models |= map(select(.model == "opus"))`.
+  Select Sonnet for the candidate.
+
+Save each selected spec in the temporary directory and pass it to `prepare`.
+Run the prepared arm with
 `python3 "$runner" run "$work" -j 1` and then
 `python3 "$runner" grade "$work"`. Keep the source revision, exact spec,
 fingerprints, raw outputs and per-case results for both baselines. Select each
@@ -50,8 +58,15 @@ and a privacy repair from workflow or authoring cleanup. Check the disputed
 labels against the repairs before running the models, while the expected
 answers remain outside each model's worktree.
 
-The review fixtures grade a diagnostic reply. In the shipping `/flow:work`,
-the caller requires a JSON file for each reviewer and logs a missing file as
+Both classifier prompts are stand-ins. Also check the shipping compounder's
+delegated model and target-category override for consolidation work before
+changing the production pin.
+
+The review fixtures grade a diagnostic reply. `diagnostic_review` replaces the
+agent's output section in the staged system prompt and removes the sentinel's
+separate output validation instructions. Both models receive the same
+one-sentence defect format and the `NO_FINDING` control. In the shipping
+`/flow:work`, the caller requires a JSON file for each reviewer and logs a missing file as
 a failed agent. The two reviewer definitions list only Read, Grep and Glob
 and disallow Write and Edit. Before lowering either pin, replay the shipping
 dispatch, verify the parent read a valid result for each reviewer, and compare
@@ -75,9 +90,9 @@ working directory that is using the intended install:
 python3 "$plugin_dir/scripts/research-budget.py" --limit "$allowance" research:deep "$question"
 ```
 
-Use the same allowance for both builds and finish the trial if it is
-exhausted. Include retries and polls in request totals. Retain the generated
-answer, the receiving provider's usage receipt and the completed child
+Keep the eight-request allowance per command across both baselines and the
+candidate, including retries and polls. Stop at the cap without an extension.
+Retain the generated answer, the receiving provider's usage receipt and the completed child
 transcript with its adjacent `.meta.json` privately. Check the exact child
 for each run:
 
@@ -90,9 +105,10 @@ configuration's `projects/` directory, for example
 `-project/<session-UUID>/subagents/agent-abc123.jsonl`. For a custom profile
 set `CLAUDE_CONFIG_DIR` to its configuration directory. Set `runner_dir` to
 the absolute path of `scripts/eval/model-swap`. Use
-`--model sonnet` for the candidate. Register the minimum number of independent
-providers required for each question before the first baseline. The checker
-requires a completed research-conductor launch, matching high effort and model
+`--model sonnet` for the candidate. Register one qualifying provider for each
+of `retry-delay`, `json-number` and `cache-policy`, and two for `mixed-export`
+before the first baseline. Pass the corresponding `--min-providers` value.
+The checker requires a completed research-conductor launch, matching high effort and model
 on its own assistant messages, and a linked source result from a matching
 provider tool call. A discovery call, job creation or polling acknowledgment
 does not qualify. Inspect unmatched or unrecognized formats against the raw

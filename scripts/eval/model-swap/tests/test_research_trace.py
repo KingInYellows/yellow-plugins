@@ -146,6 +146,35 @@ class ResearchTraceTest(unittest.TestCase):
         self.assertEqual(summary["source_tool_results"], {"exa": 1, "parallel": 1})
         self.assertTrue(summary["eligible_for_quality_grading"])
 
+    def test_wrapped_provider_errors_cannot_become_sources(self):
+        for tool in (EXA, "mcp__plugin_yellow-research_parallel__getResultMarkdown"):
+            body = "Status: completed\n" + LINK + " Running Python requires an interpreter."
+            wrapper = {"type": "text", "text": body}
+            def eligible(item):
+                return self.summarize([use(tool), result([item]), handback()])[
+                    "eligible_for_quality_grading"
+                ]
+            self.assertTrue(eligible(wrapper))
+            for flag in ({"status": "failed"}, {"isError": True}, {"error": "denied"},
+                         {"statusCode": 429}, {"ok": False}, {"state": "processing"}):
+                with self.subTest(tool=tool, flag=flag):
+                    self.assertFalse(eligible({**wrapper, **flag}))
+
+    def test_async_completion_must_cover_the_result_containing_the_source(self):
+        result_link = {"title": "RFC 9110", "url": "https://example.org/source"}
+        incomplete = (
+            {"statusCode": 200, "results": [result_link]},
+            {"results": [{"status": "completed"}, result_link]},
+            {"status": "completed", "results": [{"status": "pending", **result_link}]},
+            {"type": "text", "text": "URL: https://example.org/job\nTitle: Current job"},
+            {"status": "completed", "output": "The job is still running. " + LINK},
+        )
+        for payload in incomplete:
+            with self.subTest(payload=payload):
+                self.assertFalse(trace.has_source(payload, async_result=True))
+        payload = {"data": [{"state": "completed", "results": [result_link]}]}
+        self.assertTrue(trace.has_source(payload, async_result=True))
+
     def test_reports_require_source_evidence_and_terminal_status_when_present(self):
         self.assertTrue(
             trace.has_source(

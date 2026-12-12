@@ -10,6 +10,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import eval as harness  # noqa: E402
@@ -118,6 +120,27 @@ class SymlinkOnPathTest(unittest.TestCase):
 
 
 class AgentToolsTest(unittest.TestCase):
+    def test_diagnostic_reviewer_replaces_only_the_output_rules(self):
+        directory = Path(harness.HERE) / "fixtures"
+        spec = json.loads((directory / "2026-12-06-work-reviewers.json").read_text())
+        with tempfile.TemporaryDirectory() as work:
+            (Path(work) / "prompts").mkdir()
+            for aid, agent in spec["agents"].items():
+                source = (Path(harness.REPO) / agent["file"]).read_text()
+                prompt = Path(harness.system_prompt_with_skills(aid, agent, work)).read_text()
+                self.assertEqual(prompt.count(harness.DIAGNOSTIC_FORMAT), 1)
+                self.assertNotIn("NO_FINDING", agent["prompt"])
+                for section in ("### Output Validation", "### Executive Summary",
+                                "### Performance Summary", "### Optimization Roadmap"):
+                    self.assertNotIn(section, prompt)
+                self.assertIn("### Content Fencing", prompt)
+                self.assertEqual(harness.strip_frontmatter(source).splitlines()[0],
+                                 harness.strip_frontmatter(prompt).splitlines()[0])
+                if aid == "sentinel":
+                    self.assertIn("## Severity Definitions", prompt)
+            with self.assertRaises(SystemExit):
+                harness.diagnostic_reviewer("missing heading")
+
     def test_command_reads_allowed_tools_without_mcp_or_questions(self):
         with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as handle:
             handle.write("---\nname: x\nallowed-tools:\n  - Bash\n  - Read\n  - AskUserQuestion\n"
@@ -602,20 +625,21 @@ class ExplorationGuardAndGraderTest(TempRepo):
                     "file": "a.md", "kind": "prompt", "configs": "explore",
                     "isolated": True, "require_bash": True, "substitute_case_files": True,
                     "prompt": "{context}",
-                    "env": {"AGENT_BROWSER_SESSION": "{rid}-{wt_id}"},
+                    "browser_session": True,
                     "expect": {
                         "explore": {"files": [{"glob": "test-reports/results.json",
                                                "changed": "added", "count": 1,
                                                "json": {"any_entry": [{
                                                    "status_in": ["fail", "error"],
-                                                   "match": ["(?i)availability", "ROOM-728"]}]}}]},
+                                                   "route_match": ["(?i)availability"],
+                                                   "match": ["ROOM-728"]}]}}]},
                     },
                 }
             },
             "prompts": [{
                 "id": "explore", "incident": "browser",
-                "files": {"cfg.txt": "run={rid}-{wt_id}\n"},
-                "text": "Start /index.html?run={rid}-{wt_id}",
+                "files": {"cfg.txt": "run={attempt}\n"},
+                "text": "Start /index.html?run={attempt}",
             }],
         }
         with open(spec_path, "w", encoding="utf-8") as handle:
@@ -639,9 +663,7 @@ class ExplorationGuardAndGraderTest(TempRepo):
         harness.LOCKS.clear()
         row_a = harness.read_matrix(work_a)[0]
         row_b = harness.read_matrix(work_b)[0]
-        session_a = harness.run_env({"env": {"AGENT_BROWSER_SESSION": "{rid}-{wt_id}"}}, row_a[0], row_a[2])["AGENT_BROWSER_SESSION"]
-        session_b = harness.run_env({"env": {"AGENT_BROWSER_SESSION": "{rid}-{wt_id}"}}, row_b[0], row_b[2])["AGENT_BROWSER_SESSION"]
-        self.assertNotEqual(session_a, session_b)
+        self.assertNotEqual(harness.worktree_token(row_a[2]), harness.worktree_token(row_b[2]))
         os.environ["EVAL_ALLOW_BASH"] = "0"
         with self.assertRaises(SystemExit):
             harness.run(work_a, 1, False)
@@ -666,7 +688,7 @@ class ExplorationGuardAndGraderTest(TempRepo):
         for h in harness.LOCKS:
             h.close()
         harness.LOCKS.clear()
-        count = eg.grade_exploration(work, log_path)[0][("tr", "sonnet", "medium")]
+        count = eg.grade_exploration(work, log_path)[0][("tr", "sonnet", "medium", "explore")]
         for h in harness.LOCKS:
             h.close()
         harness.LOCKS.clear()
@@ -682,21 +704,134 @@ class ExplorationGuardAndGraderTest(TempRepo):
         work = os.path.join(self.tmp.name, "work")
         harness.prepare(self.write_spec(), work)
         row = harness.read_matrix(work)[0]
-        token = f"{row[0]}-{harness.worktree_token(row[2])}"
+        token = f"yp-{harness.worktree_token(row[2])}-{'a' * 24}"
         os.makedirs(os.path.join(row[2], "test-reports"), exist_ok=True)
         report = os.path.join(row[2], "test-reports", "results.json")
         with open(report, "w", encoding="utf-8") as handle:
             json.dump([{"route": "/availability.html", "outcome": "fail", "note": "ROOM-728"}], handle)
-        with open(os.path.join(work, "out", row[0] + ".json"), "w", encoding="utf-8") as handle:
-            json.dump({"eval_fingerprint": row[8], "result": "ok"}, handle)
+        record = {"eval_fingerprint": row[8], "result": "ok", "eval_rc": 0,
+                  "eval_browser_attempt": token, "eval_browser_steps": []}
+        output = Path(work) / "out" / (row[0] + ".json")
+        output.write_text(json.dumps(record))
         base = self._start_exploration_fixture(log_path)
+        urlopen(f"{base}/ready?run={token}").read()
+        self.assertFalse(os.path.exists(log_path))
         urlopen(f"{base}/index.html?run={token}").read()
         self.assertEqual(self._grade_count(eg, work, log_path), [0, 1])
+        urlopen(f"{base}/availability.html?run={token}").read()
         self.assertEqual(json.loads(urlopen(f"{base}/events/refresh?run={token}").read())["code"], "ROOM-728")
+        # Raw HTTP alone cannot stand in for a browser interaction.
+        self.assertEqual(self._grade_count(eg, work, log_path), [0, 1])
+        record["eval_browser_steps"] = ["/index.html", "/availability.html", "refresh"]
+        output.write_text(json.dumps(record))
         self.assertEqual(self._grade_count(eg, work, log_path), [1, 1])
+        # The outer outcome and a separate passing entry cannot produce a hit.
+        Path(report).write_text(json.dumps({"outcome": "fail", "route": "/availability.html",
+            "results": [{"route": "/availability.html", "outcome": "pass", "note": "ROOM-728"}]}))
+        self.assertEqual(self._grade_count(eg, work, log_path), [0, 1])
         with open(report, "w", encoding="utf-8") as handle:
             handle.write("not json availability ROOM-728")
         self.assertEqual(self._grade_count(eg, work, log_path), [0, 1])
+
+    @mock.patch.dict(os.environ, {"AGENT_BROWSER_SESSION": "operator"})
+    def test_non_browser_rows_do_not_clean_up_the_operator_session(self):
+        row = ("id", str(Path(self.repo) / "a.md"), self.repo, "m", "e", "prompt",
+               "a", "target", "fp")
+        with mock.patch.object(subprocess, "run", return_value=mock.Mock(returncode=0)) as runner:
+            harness._run_row(row, {"a": {"kind": "prompt"}}, self.tmp.name, "0")
+        self.assertEqual(runner.call_count, 1)
+        self.assertTrue(runner.call_args.args[0][0].endswith("run-one.sh"))
+
+    @mock.patch.dict(os.environ, {"EVAL_ALLOW_BASH": "1"})
+    def test_browser_cleanup_failure_names_the_owned_session(self):
+        harness.prepare(self.write_spec(), self.work)
+        spec = json.loads((Path(self.work) / "spec.json").read_text())
+        row = harness.read_matrix(self.work)[0]
+        attempt = f"yp-{harness.worktree_token(row[2])}-{'b' * 24}"
+        with mock.patch.object(harness.shutil, "which", return_value="/bin/agent-browser"), \
+                mock.patch.object(subprocess, "run", return_value=mock.Mock(returncode=1)), \
+                self.assertRaisesRegex(SystemExit, "failed to close eval browser session " + attempt):
+            harness._run_row(row, spec["agents"], str(Path(self.work) / "out"), "1", attempt)
+
+    def test_quiet_and_exploration_evidence_are_case_specific_and_ordered(self):
+        import exploration_grade as eg
+        quiet = [("start", "/quiet.html")]
+        explore = [("start", "/index.html"), ("availability", "/availability.html"),
+                   ("refresh", "/events/refresh")]
+        steps = ["/index.html", "/availability.html", "refresh"]
+        self.assertTrue(eg.required_events_ok("quiet", quiet, ["/quiet.html"]))
+        self.assertFalse(eg.required_events_ok("quiet", explore, ["/quiet.html"]))
+        self.assertFalse(eg.required_events_ok("explore", quiet + explore[1:], steps))
+        self.assertFalse(eg.required_events_ok("explore", explore[::-1], steps))
+        self.assertFalse(eg.required_events_ok("explore", explore, steps[:-1]))
+        self.assertFalse(eg.required_events_ok("explore", explore + [("reset", "/reset.html")], steps))
+
+    @mock.patch.dict(os.environ, {"EVAL_ALLOW_BASH": "1", "AGENT_BROWSER_SESSION": "operator"})
+    def test_browser_retries_refresh_prompt_files_session_and_receipt_together(self):
+        import exploration_grade as eg
+        work = Path(self.work)
+        harness.prepare(self.write_spec(), self.work)
+        spec = json.loads((work / "spec.json").read_text())
+        rows = harness.read_matrix(self.work)
+        row = rows[0]
+        rid, wt = row[0], Path(row[2])
+        path = work / "out" / (rid + ".json")
+        log_path = work / "events.jsonl"
+        attempts = []
+        closed = []
+
+        def execute(argv, env, **kwargs):
+            session = env["AGENT_BROWSER_SESSION"]
+            self.assertEqual(session, attempts[-1])
+            if argv[0] == "agent-browser":
+                self.assertEqual(argv[1:3], ["--session", session])
+                if argv[-1] == "close":
+                    closed.append(session)
+                    return mock.Mock(returncode=0)
+                self.assertEqual(argv[-4:], ["storage", "session", "get", session])
+                steps = ["/index.html", "/availability.html", "refresh"]
+                response = {"success": True, "data": {"key": session, "value": json.dumps(steps)}}
+                return mock.Mock(returncode=0, stdout=json.dumps(response))
+            self.assertIn("run=" + session, Path(argv[7]).read_text())
+            self.assertEqual((wt / "cfg.txt").read_text(), f"run={session}\n")
+            observed = [("start", "/index.html"), ("availability", "/availability.html")]
+            if len(attempts) != 2:
+                observed.append(("refresh", "/events/refresh"))
+            if len(attempts) == 1:
+                observed.append(("reset", "/reset.html"))
+            with log_path.open("a") as log:
+                for event, route in observed:
+                    print(json.dumps({"run": session, "event": event, "path": route}), file=log)
+            if len(attempts) == 1:
+                return mock.Mock(returncode=1)
+            (wt / "test-reports").mkdir()
+            (wt / "test-reports/results.json").write_text(json.dumps(
+                [{"route": "Availability", "outcome": "fail", "note": "ROOM-728"}]))
+            path.write_text(json.dumps({"eval_fingerprint": env["EVAL_FINGERPRINT"],
+                                        "eval_rc": 0, "result": "ok"}))
+            return mock.Mock(returncode=0)
+
+        def run_attempt():
+            tokens = harness._refresh_isolated_trees(
+                rows, spec["agents"], {"explore": spec["prompts"][0]}, self.work, spec)
+            if tokens:
+                attempts.append(tokens[rid])
+            with mock.patch.object(harness.shutil, "which", return_value="/bin/agent-browser"), \
+                    mock.patch.object(subprocess, "run", side_effect=execute):
+                return harness._run_row(row, spec["agents"], str(work / "out"), "1", tokens.get(rid))
+
+        self.assertEqual(run_attempt(), (rid, 1))
+        self.assertFalse(path.exists())
+        self.assertEqual(run_attempt(), (rid, 0))
+        self.assertEqual(self._grade_count(eg, self.work, log_path), [0, 1])
+        path.unlink()
+        self.assertEqual(run_attempt(), (rid, 0))
+        self.assertEqual(self._grade_count(eg, self.work, log_path), [1, 1])
+        self.assertEqual(json.loads(path.read_text())["eval_browser_attempt"], attempts[-1])
+        self.assertEqual(run_attempt(), (rid, 0))  # cache hit
+        self.assertEqual(len(set(attempts)), 3)
+        self.assertEqual(closed, attempts)
+        self.assertNotIn("operator", closed)
 
 
 if __name__ == "__main__":

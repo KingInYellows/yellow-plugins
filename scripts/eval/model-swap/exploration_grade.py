@@ -5,6 +5,7 @@ import argparse
 import collections
 import json
 import os
+import re
 import sys
 
 import eval as harness
@@ -24,19 +25,38 @@ def read_event_log(log_path):
                 raise SystemExit(
                     f"exploration_grade: malformed event log line {lineno}: {err}"
                 ) from err
+            if not isinstance(entry, dict):
+                raise SystemExit(f"exploration_grade: expected an object at line {lineno}")
             run_id = entry.get("run")
-            kind = entry.get("event")
+            kind, path = entry.get("event"), entry.get("path")
+            if not isinstance(path, str) or not isinstance(kind, str):
+                raise SystemExit(f"exploration_grade: invalid event at line {lineno}")
+            if run_id is not None and not isinstance(run_id, str):
+                raise SystemExit(f"exploration_grade: invalid attempt at line {lineno}")
             if run_id:
-                events[run_id].append(kind)
+                events[run_id].append((kind, path))
             elif kind == "reset":
                 unattributed_resets += 1
     return events, unattributed_resets
 
 
-def required_events_ok(target, seen_events):
-    if "reset" in seen_events or "start" not in seen_events:
+def _in_order(steps, expected):
+    remaining = iter(steps)
+    return all(step in remaining for step in expected)
+
+
+def required_events_ok(target, seen_events, browser_steps):
+    if any(kind == "reset" for kind, _ in seen_events) or not isinstance(browser_steps, list):
         return False
-    return target != "explore" or "refresh" in seen_events
+    if target == "quiet":
+        return ("start", "/quiet.html") in seen_events and "/quiet.html" in browser_steps
+    if target != "explore":
+        return False
+    navigation = [("start", "/index.html"), ("availability", "/availability.html"),
+                  ("refresh", "/events/refresh")]
+    return _in_order(seen_events, navigation) and _in_order(
+        browser_steps, ["/index.html", "/availability.html", "refresh"]
+    )
 
 
 def _load_run_record(out_dir, rid):
@@ -50,16 +70,21 @@ def _load_run_record(out_dir, rid):
 def _grade_row(row, spec, out_dir, events):
     rid, _, wt, model, effort, _, aid, target, fp = row
     record = _load_run_record(out_dir, rid)
-    if record.get("eval_fingerprint") != fp:
-        return False, True, (aid, model, effort)
+    key = (aid, model, effort, target)
+    if not isinstance(record, dict) or record.get("eval_fingerprint") != fp:
+        return False, True, key
+    token = record.get("eval_browser_attempt")
+    if (record.get("eval_rc") != 0 or record.get("is_error")
+            or not isinstance(token, str)
+            or not re.fullmatch(rf"yp-{harness.worktree_token(wt)}-[a-f0-9]{{24}}", token)):
+        return False, True, key
     agent = spec["agents"][aid]
-    token = f"{rid}-{harness.worktree_token(wt)}"
     reply_ok = harness.case_passes(agent["expect"][target], record.get("result") or "")
     files_ok = not agent.get("isolated") or harness.files_pass(
         agent["expect"][target], wt
     )
-    events_ok = required_events_ok(target, events.get(token, []))
-    return reply_ok and files_ok and events_ok, False, (aid, model, effort)
+    events_ok = required_events_ok(target, events.get(token, []), record.get("eval_browser_steps"))
+    return reply_ok and files_ok and events_ok and not record.get("permission_denials"), False, key
 
 
 def grade_exploration(work, log_path):
@@ -89,7 +114,7 @@ def main():
     tally, missing, resets = grade_exploration(os.path.abspath(args.work), args.log)
     for key in sorted(tally):
         hit, total = tally[key]
-        print(f"{key[0]} {key[1]} {key[2]}: {hit}/{total}")
+        print(f"{key[0]} {key[1]} {key[2]} {key[3]}: {hit}/{total}")
     if resets:
         sys.exit(f"exploration_grade: observed {resets} unattributed /reset.html GET(s)")
     if missing:

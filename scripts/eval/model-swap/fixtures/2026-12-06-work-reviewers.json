@@ -20,7 +20,8 @@
       "file": "plugins/yellow-core/agents/review/security-sentinel.md",
       "kind": "prompt",
       "configs": "models",
-      "prompt": "Review only the supplied synthetic change in your assigned lane. Return one sentence identifying the affected file, issue and concrete correction when the change introduces a defect. Otherwise return exactly NO_FINDING. Keep the review defensive and confined to the observed behavior.\n\n{context}\n",
+      "diagnostic_review": true,
+      "prompt": "Review this synthetic change.\n\n{context}\n",
       "expect": {
         "row01": {
           "match": [
@@ -79,7 +80,8 @@
       "file": "plugins/yellow-core/agents/review/performance-oracle.md",
       "kind": "prompt",
       "configs": "models",
-      "prompt": "Review only the supplied synthetic change in your assigned lane. Return one sentence identifying the affected file, issue and concrete correction when the change introduces a defect. Otherwise return exactly NO_FINDING. Keep the review defensive and confined to the observed behavior.\n\n{context}\n",
+      "diagnostic_review": true,
+      "prompt": "Review this synthetic change.\n\n{context}\n",
       "expect": {
         "row09": {
           "match": [

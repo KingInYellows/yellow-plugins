@@ -67,8 +67,9 @@ ASYNC_RESULT_TOOLS = {
     ("parallel", "getResultMarkdown"),
 }
 PENDING_ASYNC = re.compile(
-    r"\b(?:pending|in[\s-]+progress|queued|processing|running|waiting|"
-    r"check\s+back|poll\s+again|"
+    r"\b(?:(?:task|job|request|research)\s+(?:is\s+)?(?:still\s+)?"
+    r"(?:pending|in[\s-]+progress|queued|processing|running|waiting)|"
+    r"check\s+back|poll\s+again|follow\s+progress|"
     r"not\s+(?:yet\s+)?(?:ready|complete|completed|finished)|"
     r"(?:task|job|request)\s+(?:created|started|submitted)|"
     r"track(?:ing)?\s+(?:url|link|page)|view\s+progress)\b",
@@ -94,32 +95,6 @@ def _dict_status_bad(payload):
     return any(k in payload and not successful(payload[k]) for k in STATUS_KEYS)
 
 
-def _list_has_success_status(payload):
-    for item in payload:
-        if _dict_has_success_status(item):
-            return True
-    return False
-
-
-def _has_direct_success(payload):
-    for key in STATUS_KEYS:
-        if key in payload and successful(payload[key]):
-            return True
-    return False
-
-
-def _dict_has_success_status(payload):
-    if isinstance(payload, list):
-        return _list_has_success_status(payload)
-    if not isinstance(payload, dict):
-        return False
-    if _dict_error_flag(payload) or _dict_status_bad(payload):
-        return False
-    if _has_direct_success(payload):
-        return True
-    return any(_dict_has_success_status(payload.get(k)) for k in RESULT_FIELDS)
-
-
 def _has_nonempty_text(payload, keys):
     return any(isinstance(payload.get(k), str) and payload[k].strip() for k in keys)
 
@@ -137,22 +112,29 @@ def _url_record_has_source(payload):
     )
 
 
-def _dict_sources_present(payload):
+def _dict_sources_present(payload, async_result):
     for key in SOURCE_FIELDS:
         citations = payload.get(key)
-        if has_source(citations) or _citations_with_body(payload, citations):
+        if has_source(citations, async_result, True) or _citations_with_body(payload, citations):
             return True
-    return any(has_source(payload.get(k)) for k in RESULT_FIELDS)
+    return any(has_source(payload.get(k), async_result, True) for k in RESULT_FIELDS)
 
 
-def _dict_has_source(payload, async_result=False):
+def _dict_has_source(payload, async_result, completed):
     if _dict_error_flag(payload) or _dict_status_bad(payload):
         return False
+    # An HTTP 200 can acknowledge a pending job. Completion must belong to
+    # this result or one of its ancestors, never to an unrelated sibling.
+    completed = completed or any(
+        str(payload.get(key)).lower() in SUCCESS for key in ("status", "state")
+    )
     if payload.get("type") == "text":
-        return has_source(payload.get("text"), async_result=async_result)
+        return has_source(payload.get("text"), async_result, completed)
+    if async_result and not completed:
+        return any(has_source(payload.get(key), True) for key in RESULT_FIELDS)
     if _url_record_has_source(payload):
         return True
-    return _dict_sources_present(payload)
+    return _dict_sources_present(payload, async_result)
 
 
 def _has_real_markdown_link(body):
@@ -173,8 +155,8 @@ def _async_text_invalid(body):
     return _bad_text_status(body) or not SOURCE_URL.search(body)
 
 
-def _async_str_has_source(body):
-    if _async_text_invalid(body):
+def _async_str_has_source(body, completed):
+    if _async_text_invalid(body) or not (completed or TEXT_STATUS.search(body)):
         return False
     if URL_FIELD.search(body) and SOURCE_TEXT.search(body):
         return True
@@ -183,7 +165,7 @@ def _async_str_has_source(body):
         return False
     if SOURCE_SECTION.search(body):
         return True
-    return bool(TEXT_STATUS.findall(body)) and _has_real_markdown_link(body)
+    return _has_real_markdown_link(body)
 
 
 def _sync_text_invalid(body):
@@ -200,32 +182,24 @@ def _sync_str_has_source(body):
     return bool(SOURCE_SECTION.search(body) and len(SOURCE_URL.sub("", body).split()) >= 6)
 
 
-def _str_has_source(payload, async_result=False):
+def _str_has_source(payload, async_result, completed):
     body = payload.strip()
     if body.startswith(("{", "[")):
         try:
-            return has_source(json.loads(body), async_result=async_result)
+            return has_source(json.loads(body), async_result, completed)
         except ValueError:
             pass  # Markdown links can also begin with a bracket.
-    return _async_str_has_source(body) if async_result else _sync_str_has_source(body)
+    return _async_str_has_source(body, completed) if async_result else _sync_str_has_source(body)
 
 
-def _dict_or_wrapped_has_source(payload, async_result=False):
-    if payload.get("type") == "text":
-        return has_source(payload.get("text"), async_result=async_result)
-    if async_result and not _dict_has_success_status(payload):
-        return False
-    return _dict_has_source(payload, async_result=async_result)
-
-
-def has_source(payload, async_result=False):
+def has_source(payload, async_result=False, completed=False):
     """Accept linked search results or citations. Unrecognized formats need manual grading."""
     if isinstance(payload, list):
-        return any(has_source(item, async_result=async_result) for item in payload)
+        return any(has_source(item, async_result, completed) for item in payload)
     if isinstance(payload, dict):
-        return _dict_or_wrapped_has_source(payload, async_result=async_result)
+        return _dict_has_source(payload, async_result, completed)
     if isinstance(payload, str):
-        return _str_has_source(payload, async_result=async_result)
+        return _str_has_source(payload, async_result, completed)
     return False
 
 

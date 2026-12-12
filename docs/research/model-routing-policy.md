@@ -12,11 +12,9 @@ which is kept for history.
 - Plan: `plans/haiku-5-5-model-routing-phase-1.md`, where the per-decision
   evidence lives.
 
-Every agent pins a model and an effort level, except three that inherit the lead
-session's model on purpose and `knowledge-compounder`, which pins `sonnet`
-without effort (see "Per-agent verdicts (Phase 1)"). This page says which tier
-each agent is on, why, how to check what actually ran, and how to roll a choice
-back.
+Three agents intentionally inherit the lead session's model. All 79 pinned
+agents specify effort, including `knowledge-compounder` on Sonnet/medium.
+This page lists the tiers, reasons, verification steps and rollback procedure.
 
 ## Tiers
 
@@ -137,8 +135,7 @@ in `2026-10-29-council-cli-real.json` but has not produced results yet):
 
 All 34 sonnet agents that had no `effort:` now pin `medium`, which is what they
 ran at under a 5.5 session's default effort, so V5 is clean.
-`knowledge-compounder` stays exempt: orchestration only, with the heavy work in
-its sub-agents.
+`knowledge-compounder` gained its own medium effort pin in `c353b6b90`.
 
 ## Requirements
 

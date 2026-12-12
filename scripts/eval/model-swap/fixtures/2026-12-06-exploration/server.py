@@ -52,6 +52,12 @@ class ExplorationHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urlsplit(self.path)
+        if parsed.path == "/ready":
+            self._send(200, "text/plain", b"ready\n")
+            return
+        if parsed.path == "/trace.js":
+            self._send(200, "text/javascript", (ROOT / "trace.js").read_bytes())
+            return
         if parsed.path in ("/events/refresh", "/events/refresh/"):
             self.server.events.write("refresh", parsed.path, parsed.query)
             payload = json.dumps(
