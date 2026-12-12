@@ -210,8 +210,7 @@ async function inventory(root) {
       '--',
       ':(glob)plugins/*/commands/**/*.md',
       ':(glob)plugins/*/agents/**/*.md',
-      ':(glob)plugins/*/skills/*/SKILL.md',
-      ':(glob)plugins/*/skills/*/references/**/*.md',
+      ':(glob)plugins/*/skills/*/**/*.md',
       ':(glob)plugins/*/references/**/*.md',
     ],
     { cwd: realRoot, encoding: 'utf8' }

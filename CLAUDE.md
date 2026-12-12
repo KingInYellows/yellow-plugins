@@ -47,6 +47,9 @@ pnpm changeset                # create a changeset for plugin file changes
 pnpm apply:changesets         # version + run scripts/sync-manifests.js
 ```
 
+Run the [manual prompt-style inventory](scripts/eval/prompt-style/README.md)
+when surveying shipped prose for the per-plugin style sweep.
+
 Run a single Vitest file: `pnpm vitest run path/to/file.test.ts`. Bats shell
 tests: run `bats tests/` inside any `plugins/<name>/` whose `tests/` holds
 `.bats` files (`yellow-core` also has a required nested suite at
@@ -151,9 +154,6 @@ the colon.
 4. Update the plugin's `README.md` and `CLAUDE.md` if behaviour changed.
 
 ### Authoring gotchas the validators do not catch
-
-Run the [manual prompt-style inventory](scripts/eval/prompt-style/README.md)
-when surveying shipped prose for the per-plugin style sweep.
 
 CI enforces most authoring rules (`AGENTS.md` "Command, Agent, And Skill
 Authoring" lists them with their rule numbers). These are the ones that

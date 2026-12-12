@@ -2,13 +2,13 @@
 
 Run `node scripts/eval/prompt-style/inventory.js` from a checkout. The JSON
 contains source paths and line numbers for the editorial sweep. It scans
-commands, agents, skills, and their shipped references, including untracked
-source files. It excludes generated host copies, yellow-jules, frontmatter,
+commands, agents, skills, and their shipped references, including files
+next to `SKILL.md` and untracked source files. It excludes generated host copies, yellow-jules, frontmatter,
 fenced examples, block quotes, inline code and quoted examples.
 
-At `ac1c055be` the scan covered 365 files in 21 eligible plugins and returned
-174 emphasis candidates. Yellow-core had 51, yellow-council 18, yellow-debt
-17, yellow-codex 21, and yellow-review 28. The other 16 plugins had 39.
+At `fcf692228` the scan covered 369 files in 21 eligible plugins and returned
+176 emphasis candidates. Yellow-core had 51, yellow-council 18, yellow-debt
+17, yellow-codex 21, and yellow-review 28. The other 16 plugins had 41.
 No line matched the narrower exhortation, unconditional delegation, or
 self-check phrases. Review decisions still require reading the surrounding
 steps: this inventory cannot detect a stale caution by its wording alone.

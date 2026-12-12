@@ -8,7 +8,7 @@ import {
 } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -64,6 +64,40 @@ describe('prompt style inventory', () => {
       { line: 7, rule: 'exhortation' },
       { line: 8, rule: 'self-check' },
     ]);
+  });
+
+  it('includes untracked skill siblings and nested references only from source trees', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'prompt-paths-'));
+    try {
+      execFileSync('git', ['init', '-q', root]);
+      const sources = [
+        'agents/workflow/a.md',
+        'commands/x/task.md',
+        'references/x/steps.md',
+        'skills/y/SKILL.md',
+        'skills/y/api-reference.md',
+        'skills/y/references/sub/probe.md',
+      ].map((file) => 'plugins/example/' + file);
+      for (const file of [
+        ...sources,
+        'plugins/example/codex/skills/y/SKILL.md',
+        'plugins/example/cursor/skills/y/SKILL.md',
+        'plugins/yellow-jules/commands/jules/go.md',
+        'plugins/example/README.md',
+      ]) {
+        const target = join(root, file);
+        mkdirSync(dirname(target), { recursive: true });
+        writeFileSync(target, 'You MUST confirm first.');
+      }
+      const rows = await inventory(root);
+      expect(rows.map((row: { file: string }) => row.file).sort()).toEqual(
+        sources.sort()
+      );
+      for (const row of rows)
+        expect(row.findings).toEqual([{ line: 1, rule: 'emphasis' }]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('scans through an indexed path disappearing and leaves symlink targets unread', async () => {
