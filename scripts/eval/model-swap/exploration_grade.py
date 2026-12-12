@@ -11,6 +11,24 @@ import sys
 import eval as harness
 
 
+def _parse_event(line, lineno):
+    try:
+        entry = json.loads(line)
+    except ValueError as err:
+        raise SystemExit(
+            f"exploration_grade: malformed event log line {lineno}: {err}"
+        ) from err
+    if not isinstance(entry, dict):
+        raise SystemExit(f"exploration_grade: expected an object at line {lineno}")
+    run_id = entry.get("run")
+    kind, path = entry.get("event"), entry.get("path")
+    if not isinstance(path, str) or not isinstance(kind, str):
+        raise SystemExit(f"exploration_grade: invalid event at line {lineno}")
+    if run_id is not None and not isinstance(run_id, str):
+        raise SystemExit(f"exploration_grade: invalid attempt at line {lineno}")
+    return run_id, kind, path
+
+
 def read_event_log(log_path):
     events = collections.defaultdict(list)
     unattributed_resets = 0
@@ -19,20 +37,7 @@ def read_event_log(log_path):
             line = raw.strip()
             if not line:
                 continue
-            try:
-                entry = json.loads(line)
-            except ValueError as err:
-                raise SystemExit(
-                    f"exploration_grade: malformed event log line {lineno}: {err}"
-                ) from err
-            if not isinstance(entry, dict):
-                raise SystemExit(f"exploration_grade: expected an object at line {lineno}")
-            run_id = entry.get("run")
-            kind, path = entry.get("event"), entry.get("path")
-            if not isinstance(path, str) or not isinstance(kind, str):
-                raise SystemExit(f"exploration_grade: invalid event at line {lineno}")
-            if run_id is not None and not isinstance(run_id, str):
-                raise SystemExit(f"exploration_grade: invalid attempt at line {lineno}")
+            run_id, kind, path = _parse_event(line, lineno)
             if run_id:
                 events[run_id].append((kind, path))
             elif kind == "reset":
@@ -67,17 +72,22 @@ def _load_run_record(out_dir, rid):
         return {}
 
 
+def _valid_attempt(record, wt, fp):
+    if not isinstance(record, dict) or record.get("eval_fingerprint") != fp:
+        return False
+    token = record.get("eval_browser_attempt")
+    return (record.get("eval_rc") == 0 and not record.get("is_error")
+            and isinstance(token, str)
+            and re.fullmatch(rf"yp-{harness.worktree_token(wt)}-[a-f0-9]{{24}}", token) is not None)
+
+
 def _grade_row(row, spec, out_dir, events):
     rid, _, wt, model, effort, _, aid, target, fp = row
     record = _load_run_record(out_dir, rid)
     key = (aid, model, effort, target)
-    if not isinstance(record, dict) or record.get("eval_fingerprint") != fp:
+    if not _valid_attempt(record, wt, fp):
         return False, True, key
-    token = record.get("eval_browser_attempt")
-    if (record.get("eval_rc") != 0 or record.get("is_error")
-            or not isinstance(token, str)
-            or not re.fullmatch(rf"yp-{harness.worktree_token(wt)}-[a-f0-9]{{24}}", token)):
-        return False, True, key
+    token = record["eval_browser_attempt"]
     agent = spec["agents"][aid]
     reply_ok = harness.case_passes(agent["expect"][target], record.get("result") or "")
     files_ok = not agent.get("isolated") or harness.files_pass(

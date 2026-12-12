@@ -120,16 +120,18 @@ def corpus_agent(agent):
 
 
 def require_bash_consent(agents, allow_bash):
+    browser_flags = ("require_bash", "isolated", "substitute_case_files")
+    flagged = []
     for aid, agent in agents.items():
         if agent.get("browser_session") and not (
-            agent.get("kind") == "prompt" and agent.get("require_bash")
-            and agent.get("isolated") and agent.get("substitute_case_files")
+            agent.get("kind") == "prompt" and all(map(agent.get, browser_flags))
         ):
             sys.exit(f"eval: browser agent {aid} needs isolated prompt files and explicit Bash consent")
-    flagged = [aid for aid, agent in sorted(agents.items()) if agent.get("require_bash")]
+        if agent.get("require_bash"):
+            flagged.append(aid)
     if flagged and allow_bash != "1":
         sys.exit("eval: agent(s) %s require EVAL_ALLOW_BASH=1 on a trusted checkout"
-                 % ", ".join(flagged))
+                 % ", ".join(sorted(flagged)))
 
 
 def fixture_parts(agent, allow_bash="0"):
@@ -440,8 +442,9 @@ def _entry_matches_req(entry, req):
         return False
     # A summary can enclose many unrelated results. Match the route, outcome
     # and diagnostic on this one record only, never across child records.
-    identity = _entry_text(entry, ("route", "path", "url", "name", "interaction", "action"))
-    details = _entry_text(entry, ("error", "errors", "message", "detail", "details",
+    identity = _entry_text(entry, ("route", "path", "url", "page", "name", "element",
+                                   "interaction", "action"))
+    details = _entry_text(entry, ("error", "errors", "message", "detail", "details", "description",
                                   "note", "notes", "observed", "reason", "diagnostic",
                                   "console", "consoleErrors", "console_errors", "findings"))
     if not identity or reply_misses(req.get("route_match", []), identity):
@@ -509,12 +512,11 @@ def _count_mismatch(found, check):
 
 def _one_file_check(check, wt, changed, content_only):
     found = sorted(glob.glob(os.path.join(wt, check["glob"])))
-    if check.get("changed") and not content_only:
-        found = _matched_changed_files(check, wt, found, changed)
-        if found is None:
+    if not content_only:
+        if check.get("changed"):
+            found = _matched_changed_files(check, wt, found, changed)
+        if found is None or _count_mismatch(found, check):
             return False
-    if not content_only and _count_mismatch(found, check):
-        return False
     if check.get("json") and not _json_check_passes(check["json"], found):
         return False
     text = _read_concat(found)
@@ -760,6 +762,17 @@ def prepare(spec_path, work):
     print("prepared %d runs in %s/matrix.tsv" % (len(rows), work))
 
 
+def _browser_steps(value):
+    # A successful lookup with no matching key is a genuine absence of
+    # interaction evidence. A broken read is a runner failure instead.
+    if value is None:
+        return []
+    steps = json.loads(value)
+    if not isinstance(steps, list) or not all(isinstance(step, str) for step in steps):
+        raise ValueError("invalid browser steps")
+    return steps
+
+
 def _browser_trace(attempt, env):
     """Read this attempt's fixture events directly from its own browser tab."""
     probe = subprocess.run(
@@ -767,21 +780,15 @@ def _browser_trace(attempt, env):
         env=env, capture_output=True, text=True, timeout=30, check=False,
     )
     if probe.returncode:
-        print(f"eval: no browser trace from {attempt} (exit {probe.returncode})", file=sys.stderr)
-        return []
+        raise ValueError(f"browser trace read failed (exit {probe.returncode})")
     try:
         result = json.loads(probe.stdout)
         data = result["data"]
-        if result["success"] is True and data["key"] == attempt:
-            if data["value"] is None:
-                return []
-            steps = json.loads(data["value"])
-            if isinstance(steps, list) and all(isinstance(step, str) for step in steps):
-                return steps
-    except (KeyError, TypeError, ValueError):
-        pass
-    print(f"eval: unrecognized browser trace from {attempt}", file=sys.stderr)
-    return []
+        if result["success"] is not True or data["key"] != attempt:
+            raise ValueError("browser trace does not match the attempt")
+        return _browser_steps(data["value"])
+    except (KeyError, TypeError, ValueError) as err:
+        raise ValueError("unrecognized browser trace") from err
 
 
 def _browser_prompt(prompt, rid, attempt):
@@ -797,52 +804,87 @@ def _save_browser_result(path, staged_fp, fp, attempt, env):
     # fingerprint, so the next invocation retries with a fresh tree and ID.
     with open(path, encoding="utf-8") as handle:
         record = json.load(handle)
-    if record.get("eval_fingerprint") != staged_fp or record.get("eval_rc") != 0 or record.get("is_error"):
+    if (not isinstance(record, dict) or record.get("eval_fingerprint") != staged_fp
+            or record.get("eval_rc") != 0 or record.get("is_error")):
         raise ValueError("expected this browser attempt's successful run record")
     record.update(eval_browser_attempt=attempt, eval_browser_steps=_browser_trace(attempt, env),
                   eval_fingerprint=fp)
     write_atomic(path, json.dumps(record) + "\n")
 
 
-def _run_row(row, agents, out, allow_bash, attempt=None):
-    rid, sys_prompt, wt, model, effort, prompt = row[:6]
-    agent = agents[row[6]]
-    env = run_env(agent, rid, wt)
+def _configure_browser(env, attempt):
+    if env["EVAL_ALLOW_BASH"] != "1" or os.environ.get("EVAL_ALLOW_BASH") != "1":
+        sys.exit("run: browser session requires current EVAL_ALLOW_BASH=1")
+    if not shutil.which("agent-browser"):
+        sys.exit("run: install agent-browser before running browser rows")
+    for name in list(env):
+        if name.startswith("AGENT_BROWSER_") and name != "AGENT_BROWSER_EXECUTABLE_PATH":
+            del env[name]
+    env["AGENT_BROWSER_SESSION"] = attempt
+    env["EVAL_FINGERPRINT"] = fingerprint(env["EVAL_FINGERPRINT"], attempt)
+
+
+def _close_browser(attempt, env):
+    try:
+        closed = subprocess.run(["agent-browser", "--session", attempt, "close"],
+                                env=env, check=False, capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as err:
+        sys.exit(f"run: failed to close eval browser session {attempt}: {err}")
+    if closed.returncode:
+        sys.exit(f"run: failed to close eval browser session {attempt}")
+
+
+def _row_env(row, agent, allow_bash):
+    env = run_env(agent, row[0], row[2])
     env["EVAL_FINGERPRINT"] = row[8]
     env["EVAL_ALLOW_BASH"] = allow_bash
     env["EVAL_UNTRUSTED"] = "1" if corpus_agent(agent) else "0"
     env["EVAL_SCAN"] = "1" if agent["kind"] == "scan" else "0"
     plugins = agent.get("plugins", [])
     env["EVAL_PLUGIN_DIRS"] = ":".join(os.path.join(REPO, "plugins", n) for n in plugins)
+    return env
+
+
+def _run_row(row, agents, out, allow_bash, attempt=None):
+    rid, sys_prompt, wt, model, effort, prompt = row[:6]
+    agent = agents[row[6]]
+    env = _row_env(row, agent, allow_bash)
     if agent.get("browser_session"):
         if attempt is None:
             return rid, 0  # Already graded or reusable. Never open or close a browser on a cache hit.
-        if allow_bash != "1" or os.environ.get("EVAL_ALLOW_BASH") != "1":
-            sys.exit("run: browser session requires current EVAL_ALLOW_BASH=1")
-        if not shutil.which("agent-browser"):
-            sys.exit("run: install agent-browser before running browser rows")
-        for name in list(env):
-            if name.startswith("AGENT_BROWSER_") and name != "AGENT_BROWSER_EXECUTABLE_PATH":
-                del env[name]
-        env["AGENT_BROWSER_SESSION"] = attempt
-        env["EVAL_FINGERPRINT"] = fingerprint(row[8], attempt)
+        _configure_browser(env, attempt)
         prompt = _browser_prompt(prompt, rid, attempt)
     else:
         attempt = None
+    tools = agent_tools(sys_prompt, bool(agent.get("plugins")))
     try:
         rc = subprocess.run([os.path.join(HERE, "run-one.sh"), out, rid, sys_prompt, wt,
-                             model, effort, prompt, agent_tools(sys_prompt, bool(plugins))],
+                             model, effort, prompt, tools],
                             env=env, pass_fds=[h.fileno() for h in LOCKS]).returncode
         if attempt and rc == 0:
-            _save_browser_result(os.path.join(out, rid + ".json"), env["EVAL_FINGERPRINT"],
-                                 row[8], attempt, env)
+            rc = _finish_browser_row(out, rid, env, row[8], attempt)
     finally:
         if attempt:
-            closed = subprocess.run(["agent-browser", "--session", attempt, "close"],
-                                    env=env, check=False, capture_output=True, timeout=30)
-            if closed.returncode:
-                sys.exit(f"run: failed to close eval browser session {attempt}")
+            _close_browser(attempt, env)
     return rid, rc
+
+
+def _finish_browser_row(out, rid, env, fp, attempt):
+    path = os.path.join(out, rid + ".json")
+    try:
+        _save_browser_result(path, env["EVAL_FINGERPRINT"], fp, attempt, env)
+    except (OSError, ValueError, subprocess.SubprocessError) as err:
+        # Preserve the raw result for usage accounting. Never cache a probe
+        # failure as a completed miss or abandon unrelated rows in the pool.
+        print(f"run: {rid} browser attempt {attempt}: {err}", file=sys.stderr)
+        try:
+            os.replace(path, os.path.join(out, rid + ".bad"))
+        except FileNotFoundError:
+            pass  # The runner never wrote a record.
+        except OSError as move_error:
+            print(f"run: {rid} could not move staged result: {move_error}", file=sys.stderr)
+        return 1
+    return 0
 
 
 def _refresh_isolated_trees(rows, agents, cases, work, spec):

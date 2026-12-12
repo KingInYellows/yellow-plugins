@@ -646,10 +646,10 @@ class ExplorationGuardAndGraderTest(TempRepo):
             json.dump(spec, handle)
         return spec_path
 
+    @mock.patch.dict(os.environ)
     def test_require_bash_refuses_without_opt_in_and_isolates_sessions(self):
         spec_path = self.write_spec()
-        saved_bash = os.environ.pop("EVAL_ALLOW_BASH", None)
-        self.addCleanup(lambda: os.environ.__setitem__("EVAL_ALLOW_BASH", saved_bash) if saved_bash is not None else None)
+        os.environ.pop("EVAL_ALLOW_BASH", None)
         with self.assertRaises(SystemExit) as err:
             harness.prepare(spec_path, os.path.join(self.tmp.name, "arm-a"))
         self.assertIn("EVAL_ALLOW_BASH=1", str(err.exception))
@@ -694,13 +694,12 @@ class ExplorationGuardAndGraderTest(TempRepo):
         harness.LOCKS.clear()
         return count
 
+    @mock.patch.dict(os.environ, {"EVAL_ALLOW_BASH": "1"})
     def test_exploration_server_and_structured_grader(self):
         from urllib.request import urlopen
         import exploration_grade as eg
 
         log_path = os.path.join(self.tmp.name, "events.jsonl")
-        os.environ["EVAL_ALLOW_BASH"] = "1"
-        self.addCleanup(lambda: os.environ.pop("EVAL_ALLOW_BASH", None))
         work = os.path.join(self.tmp.name, "work")
         harness.prepare(self.write_spec(), work)
         row = harness.read_matrix(work)[0]
@@ -732,6 +731,90 @@ class ExplorationGuardAndGraderTest(TempRepo):
         with open(report, "w", encoding="utf-8") as handle:
             handle.write("not json availability ROOM-728")
         self.assertEqual(self._grade_count(eg, work, log_path), [0, 1])
+
+    def test_json_finding_aliases_keep_the_same_record_boundary(self):
+        req = {"status_in": ["fail"], "route_match": ["availability"], "match": ["ROOM-728"]}
+        for identity in ("page", "element"):
+            with self.subTest(identity=identity):
+                finding = {identity: "availability", "status": "fail", "description": "ROOM-728"}
+                self.assertTrue(harness._entry_matches_req(finding, req))
+                self.assertFalse(harness._entry_matches_req(dict(finding, status="pass"), req))
+                self.assertFalse(harness._entry_matches_req(
+                    dict(finding, description={"nested": "ROOM-728"}), req))
+                self.assertFalse(harness._entry_matches_req(
+                    {identity: "quiet", "status": "fail", "description": "ROOM-728"}, req))
+
+    def test_browser_trace_distinguishes_absent_steps_from_a_failed_probe(self):
+        def probe(value, key="owned"):
+            return json.dumps({"success": True, "data": {"key": key, "value": value}})
+
+        for value in (None, "[]"):
+            with mock.patch.object(subprocess, "run", return_value=mock.Mock(
+                    returncode=0, stdout=probe(value))):
+                self.assertEqual(harness._browser_trace("owned", {}), [])
+        for response in ("bad", "{}", probe("[]", "other"), probe("bad"), probe("[1]"),
+                         probe("{}"), '{"success":false,"data":{"key":"owned","value":null}}'):
+            with self.subTest(response=response), mock.patch.object(
+                    subprocess, "run", return_value=mock.Mock(returncode=0, stdout=response)):
+                with self.assertRaisesRegex(ValueError, "unrecognized browser trace"):
+                    harness._browser_trace("owned", {})
+
+    def test_rejected_browser_record_never_reads_or_attaches_a_trace(self):
+        path = Path(self.tmp.name) / "staged.json"
+        valid = {"eval_fingerprint": "staged", "eval_rc": 0}
+        for record in ([], {}, dict(valid, eval_fingerprint="other"),
+                       dict(valid, eval_rc=1), dict(valid, is_error=True)):
+            path.write_text(json.dumps(record))
+            with self.subTest(record=record), mock.patch.object(harness, "_browser_trace") as trace:
+                with self.assertRaisesRegex(ValueError, "expected this browser attempt"):
+                    harness._save_browser_result(str(path), "staged", "final", "owned", {})
+                trace.assert_not_called()
+                self.assertEqual(json.loads(path.read_text()), record)
+
+    @mock.patch.dict(os.environ, {"EVAL_ALLOW_BASH": "1"})
+    def test_browser_probe_and_record_faults_are_retryable_and_close_the_session(self):
+        harness.prepare(self.write_spec(), self.work)
+        work = Path(self.work)
+        spec = json.loads((work / "spec.json").read_text())
+        rows = harness.read_matrix(self.work)
+        rid = rows[0][0]
+        output = work / "out" / (rid + ".json")
+        tokens = set()
+        for fault in ("nonzero", "timeout", "unreadable", "invalid", "missing"):
+            attempts = harness._refresh_isolated_trees(
+                rows, spec["agents"], {"explore": spec["prompts"][0]}, self.work, spec)
+            token = attempts[rid]
+            self.assertNotIn(token, tokens)
+            tokens.add(token)
+            closed = []
+
+            def execute(argv, env, **kwargs):
+                if argv[0] != "agent-browser":
+                    if fault == "invalid":
+                        output.write_text("not json")
+                    elif fault != "missing":
+                        output.write_text(json.dumps({"eval_fingerprint": env["EVAL_FINGERPRINT"],
+                                                      "eval_rc": 0, "total_cost_usd": 0.01}))
+                    return mock.Mock(returncode=0)
+                if argv[-1] == "close":
+                    closed.append(argv[2])
+                    return mock.Mock(returncode=0)
+                if fault == "timeout":
+                    raise subprocess.TimeoutExpired(argv, 30)
+                if fault == "unreadable":
+                    raise OSError("unavailable")
+                self.assertEqual(fault, "nonzero")
+                return mock.Mock(returncode=1)
+
+            with self.subTest(fault=fault), mock.patch.object(harness.shutil, "which",
+                    return_value="/bin/agent-browser"), mock.patch.object(
+                        subprocess, "run", side_effect=execute):
+                self.assertEqual(harness._run_row(
+                    rows[0], spec["agents"], str(work / "out"), "1", token), (rid, 1))
+                self.assertEqual(closed, [token])
+                self.assertFalse(output.exists())
+                if fault not in ("invalid", "missing"):
+                    self.assertEqual(json.loads(output.with_suffix(".bad").read_text())["total_cost_usd"], 0.01)
 
     @mock.patch.dict(os.environ, {"AGENT_BROWSER_SESSION": "operator"})
     def test_non_browser_rows_do_not_clean_up_the_operator_session(self):

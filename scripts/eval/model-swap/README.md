@@ -210,11 +210,16 @@ Each execution, including a retry, gets a fresh `yp-<worktree>-<nonce>`
 session. The runner substitutes that session for `{attempt}` in the config
 and prompt, reads the fixture's session storage before closing its own
 browser, and binds those steps to the result fingerprint. Cached rows open
-no browser. A readiness check at `/ready` earns no credit.
+no browser. A readiness check at `/ready` earns no credit. An empty session
+storage lookup counts as missing interaction evidence. A failed lookup,
+malformed trace or invalid run record fails the row for retry. Check the
+attempt's diagnostics and remaining budget before rerunning.
 
 Each arm runs both cases three times, for 18 runs across two baselines and the
 candidate. `exploration_grade.py` reports hits by case. The route, status and
-diagnostic must be on the same entry in `test-reports/results.json`. Both
+diagnostic must be on the same entry in `test-reports/results.json`. The
+grader also recognizes `page` and `element` as identity fields and
+`description` as a diagnostic on that entry. Both
 the current session and server log must show the path for that attempt.
 `explore` needs Index → Availability → Refresh in order. The fixture records
 Refresh in the tab only after a trusted click retrieves the incident. The

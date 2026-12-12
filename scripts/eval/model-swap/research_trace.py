@@ -120,14 +120,16 @@ def _dict_sources_present(payload, async_result):
     return any(has_source(payload.get(k), async_result, True) for k in RESULT_FIELDS)
 
 
+def _dict_completed(payload, inherited):
+    return inherited or any(str(payload.get(key)).lower() in SUCCESS for key in ("status", "state"))
+
+
 def _dict_has_source(payload, async_result, completed):
     if _dict_error_flag(payload) or _dict_status_bad(payload):
         return False
     # An HTTP 200 can acknowledge a pending job. Completion must belong to
     # this result or one of its ancestors, never to an unrelated sibling.
-    completed = completed or any(
-        str(payload.get(key)).lower() in SUCCESS for key in ("status", "state")
-    )
+    completed = _dict_completed(payload, completed)
     if payload.get("type") == "text":
         return has_source(payload.get("text"), async_result, completed)
     if async_result and not completed:
