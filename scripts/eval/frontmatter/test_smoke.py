@@ -28,6 +28,31 @@ from smoke import (
 
 
 class CommandDefinitionTest(unittest.TestCase):
+    def test_child_identity_turn_count_and_project_rules_must_match(self):
+        lead = {"child": False, "rule": True}
+        child = {"child": True, "rule": True, "model": "haiku", "read_ok": True}
+        handback = [{"is_error": False, "content": "fixture complete"}]
+        for count, update, reason in (
+            (2, {}, "child turns"),
+            (3, {"rule": False}, "project rules"),
+            (3, {"model": "sonnet"}, "wrong child model"),
+        ):
+            with self.subTest(count=count, change=update), self.assertRaisesRegex(RuntimeError, reason):
+                verify_agent_outcome("control", 3, True, [lead, *([child] * (count-1)), {**child, **update}], handback)
+
+    def test_command_must_run_once_with_its_argument_and_own_model(self):
+        call = {"command": True, "argument": True, "model": "haiku"}
+        for calls in ([], [call, call], [{**call, "command": False}],
+                      [{**call, "argument": False}], [{**call, "model": "opus"}]):
+            with self.subTest(calls=calls):
+                turn = mock.Mock(side_effect=[
+                    ({"session_id": "s"}, [{"model": "opus"}]),
+                    ({"session_id": "s", "num_turns": 1}, calls),
+                ])
+                with self.assertRaisesRegex(RuntimeError, "ci:status direct"):
+                    _verify_profile_turn("ci:status", "haiku", "direct", turn)
+                self.assertEqual(turn.call_count, 2)
+
     @mock.patch("smoke.subprocess.run")
     @mock.patch("smoke.shutil.which", return_value=None)
     def test_missing_isolation_does_not_run_host_cli(self, which, run):

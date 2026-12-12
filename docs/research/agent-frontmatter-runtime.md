@@ -15,6 +15,15 @@ from the shipped files and need no Claude Code installation. The smoke checks
 the argument inside the expanded user text block containing the command
 heading. The warm-up, command and follow-up must share one session ID.
 
+The fixture pins the six commands in the December fork experiment. New
+model-pinned commands need a separate scope decision before inclusion. The
+static fixture rejects extra frontmatter fields, scoped tool declarations
+and an exclamation point followed by optional whitespace and a backtick,
+even in examples. Review any such change before expanding the fixture. When
+converting a command, preserve its direct control in the comparison and test
+the new fields explicitly. Never install arbitrary dynamic command content
+into the probe.
+
 For the runtime check, run `python3 scripts/eval/frontmatter/smoke.py` from a
 trusted checkout on Linux or WSL with user namespaces, Bubblewrap, Git,
 PyYAML for `/usr/bin/python3` and the native Claude Code binary on PATH. The
