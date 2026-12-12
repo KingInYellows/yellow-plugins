@@ -1624,6 +1624,8 @@ describe('exposure lint slash-command registry retains declared and path-derived
         '(https://example.org/sibling-plugin:declared-alias)',
         '[docs](/dir-alias/reference.md)',
         '[docs](/dir-alias)',
+        '[docs]( /dir-alias)',
+        '[docs](\n  /sibling-plugin:declared-alias "title")',
         '[docs](/sibling-plugin:declared-alias)',
         '[guide](/dir-alias.md)',
         '[guide](/sibling-plugin:declared-alias.txt)',

@@ -62,7 +62,6 @@ const { join, resolve, sep } = require('path');
 
 const Ajv = require('ajv');
 const addFormats = require('ajv-formats');
-const YAML = require('yaml');
 
 const {
   loadCatalog,
@@ -71,7 +70,7 @@ const {
 const { isClaudeEnabled } = require('./lib/generate/emit-claude');
 const { isCodexEnabled, REF_FILE_RE } = require('./lib/generate/emit-codex');
 const { assertWithinRoot } = require('./lib/generate/write');
-const { isUserInvocableSkill } = require('./lib/skill-frontmatter');
+const { isUserInvocableSkill, parseFrontmatter } = require('./lib/skill-frontmatter');
 
 const DEFAULT_ROOT = resolve(__dirname, '..');
 const SCHEMAS_DIR_NAME = 'schemas';
@@ -294,11 +293,11 @@ const DIRECT_CHECKS = [
 // prose like "write to /tmp" or "read /etc" — registry-gating against the
 // real command-name set (below) resolves that without losing detection of
 // an actually-leaked Claude command reference.
-// Exclude Markdown destinations after ](, even extensionless root paths.
+// A Markdown destination can have whitespace after ]( before its root path.
 // The final lookahead excludes path separators and file extensions. It also
 // prevents a shorter match when the engine backtracks over a hyphen or colon.
 const SLASH_COMMAND_PATTERN =
-  /(^|[\s`]|\[|(?<!\])\()\/([a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)*)\b(?![/-]|:[a-z]|\.[a-zA-Z0-9])/gm;
+  /(^|[\s`]|\[|\()(?<!\]\(\s*)\/([a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)*)\b(?![/-]|:[a-z]|\.[a-zA-Z0-9])/gm;
 
 /**
  * Build the per-plugin-name RegExp registry for the sibling-path check,
@@ -444,21 +443,6 @@ function buildMcpToolNameRegistry(rootDir, pluginOrder, sources) {
     }
   }
   return names;
-}
-
-// Absent or malformed frontmatter contributes no declared alias. Preserve
-// the existing text-only visibility fallback for such skills.
-function parseFrontmatter(markdown) {
-  const match = markdown.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
-  if (!match) return null;
-  try {
-    const data = YAML.parse(match[1]);
-    return data && typeof data === 'object' && !Array.isArray(data)
-      ? data
-      : null;
-  } catch {
-    return null;
-  }
 }
 
 function addEntryPointAliases(names, declaredName, pathName) {
