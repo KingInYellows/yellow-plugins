@@ -40,3 +40,29 @@ separately, after the instruction comparison.
 Keep the private case matrix, fingerprints, raw traces, grades and runtime
 receipt under `eval/runs/2026-12-12-319-production-classifier`. The
 [model routing policy](model-routing-policy.md) records adoption decisions.
+
+## Calibrated results
+
+The [graded runs](../../scripts/eval/model-swap/results-2026-12-12.md) passed
+63/63 and 61/63 full contracts. Across the two runs the pass rate rose from
+83.33% to 98.41%, a gain of 15.08 percentage points. Case 17 now chose
+`code-quality` in all six attempts. No slug exceeded 50 characters. Every case
+passed at least once in each run and all 18 consolidation outcomes held.
+
+Every reply contained the exact expected label or sentinel. In calibrated B two
+case 13 replies added explanations before the correct `workflow` line. Both
+failed the full contract. A separate check requiring the category on the first
+line in all three repetitions therefore failed for that case. The compounder
+asks the model to extract the fields. Its Bash validation accepted the extracted
+category and slug from both replies and rejected an unknown category, an invalid
+slug and a 51-character slug. This check cannot establish how reliably the
+parent would extract those fields.
+
+The calibrated foreground dispatch preserved the role, conversation fence and
+conflicting case 19 target. The Sonnet child returned a valid reply that the
+parent relayed verbatim. The two dispatch checks used $0.0436341 and $0.0331126
+API-equivalent respectively, outside the direct replay totals.
+
+Keep Sonnet at medium effort and adopt the category distinctions and shorter
+slug guidance. Mean usage per 63-row run rose from $0.1352692 to $0.1580077
+API-equivalent, within the baseline spread. There is no measured saving.
