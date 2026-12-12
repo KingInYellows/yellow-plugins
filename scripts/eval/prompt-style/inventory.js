@@ -7,8 +7,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { parsers } = require('prettier/plugins/markdown');
+const { isMap, parseDocument } = require('yaml');
 
-const { maskCode } = require('../../lib/doc-claims');
 const { scanFences } = require('../../lib/markdown-fences');
 
 const RULES = [
@@ -26,86 +26,52 @@ const RULES = [
 const QUOTES =
   /"[^"]*"|“[^”]*”|(?<![\p{L}\p{N}])'(?:[^']|(?<=[\p{L}\p{N}])'(?=[\p{L}\p{N}]))*'(?![\p{L}\p{N}])|‘[^’]*’/gu;
 
-function collectCodeRanges(node, out = []) {
-  if (node.type === 'code' && node.position) {
-    out.push([node.position.start.offset, node.position.end.offset]);
-    return out;
-  }
-  for (const child of node.children || []) collectCodeRanges(child, out);
-  return out;
-}
-
-function maskRanges(text, ranges) {
-  if (!ranges.length) return text;
-  const chars = text.split('');
-  for (const [start, end] of ranges) {
-    for (let i = start; i < end && i < chars.length; i++) {
-      if (chars[i] !== '\n') chars[i] = ' ';
+// The Markdown parser handles examples, including indentation and tabs. It
+// permits a lazy continuation even inside an unclosed list or quote fence.
+// Repair only those container boundaries, preserving all other block syntax.
+function markFences(node, lines, scan) {
+  if (node.type === 'code') {
+    const { start, end } = node.position;
+    const opener = lines[start.line - 1].slice(start.column - 1);
+    if (/^ {0,3}(?:`{3,}|~{3,})/.test(opener)) {
+      for (let i = start.line - 1; i < end.line; i++) scan[i] = lines[i];
     }
   }
-  return chars.join('');
+  for (const child of node.children || []) markFences(child, lines, scan);
 }
 
-// Keep list-item container prefixes intact on fence-opener lines so trailing
-// paragraphs stay inside the item instead of reading as indented code.
-function maskFences(lines, fences) {
+async function parseBody(lines) {
+  const tree = await parsers.markdown.parse(lines.join('\n'), {});
+  // Keep list prefixes, but don't let literals in HTML comments or indented
+  // examples look like an open fence to the line scanner.
+  const scan = lines.map((line) => line.replace(/[`~]/g, 'x'));
+  markFences(tree, lines, scan);
+  const fences = scanFences(scan).filter(
+    (fence) => fence.endReason === 'container'
+  );
+  if (fences.length === 0) return tree;
   const body = [...lines];
-  for (const fence of fences) {
-    const end =
-      fence.endReason === 'closer' ? fence.endIndex + 1 : fence.endIndex;
-    for (let i = fence.openIndex; i < end; i++) {
-      const keep = i === fence.openIndex ? fence.listColumn : 0;
-      const prefix = keep > 0 ? body[i].slice(0, keep) : '';
-      body[i] =
-        prefix + ' '.repeat(Math.max(0, body[i].length - prefix.length));
-    }
+  for (const { openIndex, endIndex, listColumn } of fences) {
+    body[openIndex] = body[openIndex].slice(0, listColumn);
+    body.fill('', openIndex + 1, endIndex);
   }
-  return body;
+  return parsers.markdown.parse(body.join('\n'), {});
 }
 
-function visibleForComments(lines, codeRanges) {
-  const masked = maskRanges(lines.join('\n'), codeRanges).split('\n');
-  return maskCode(masked, { fences: false });
-}
-
-function stripLineComments(line, visibleLine, comment) {
-  let out = line;
-  let from = 0;
-  let inComment = comment;
-  while (from < out.length) {
-    const start = inComment ? from : visibleLine.indexOf('<!--', from);
-    if (start === -1) break;
-    const close = out.indexOf('-->', inComment ? start : start + 4);
-    const end = close === -1 ? out.length : close + 3;
-    out = out.slice(0, start) + ' '.repeat(end - start) + out.slice(end);
-    inComment = close === -1;
-    if (inComment) break;
-    from = end;
-  }
-  return { line: out, comment: inComment };
-}
-
-function withoutComments(lines, codeRanges) {
-  const body = [...lines];
-  let visible = visibleForComments(body, codeRanges);
-  let comment = false;
-  for (let i = 0; i < body.length; i++) {
-    // A quoted comment belongs to its blockquote; leave it for the block parser.
-    if (!comment && /^\s*>/.test(body[i])) continue;
-    const prevComment = comment;
-    const step = stripLineComments(body[i], visible[i], comment);
-    body[i] = step.line;
-    comment = step.comment;
-    if (step.line !== lines[i] && !comment && !prevComment) {
-      visible = visibleForComments(body, codeRanges);
-    }
-  }
-  return body;
+function frontmatterLength(lines) {
+  const delimiter = (line) => /^---[ \t]*$/.test(line);
+  if (!delimiter(lines[0])) return 0;
+  const end = lines.findIndex((line, i) => i > 0 && delimiter(line));
+  if (end === -1) return 0;
+  const doc = parseDocument(lines.slice(1, end).join('\n'));
+  return !doc.errors.length && isMap(doc.contents) ? end + 1 : 0;
 }
 
 function appendTextWithLines(out, value, startLine) {
   let line = startLine;
-  for (const ch of value) {
+  // RegExp match indices count UTF-16 code units, including surrogate pairs.
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i];
     out.chars.push(ch);
     out.lines.push(line);
     if (ch === '\n') line += 1;
@@ -177,20 +143,11 @@ function scanTree(node, startOffset, findings) {
 
 async function inspect(text) {
   const lines = text.split(/\r?\n/);
-  const delimiter = (line) => /^---[ \t]*$/.test(line);
-  const start = delimiter(lines[0])
-    ? lines.findIndex((line, i) => i > 0 && delimiter(line)) + 1
-    : 0;
+  const start = frontmatterLength(lines);
   const raw = lines.slice(start);
-  const rawTree = await parsers.markdown.parse(raw.join('\n'), {});
-  const uncommented = withoutComments(raw, collectCodeRanges(rawTree));
-  const fences = scanFences(uncommented);
-  // Preserve inline code, formatting, and HTML before block parsing.
-  // The shared fence scanner supplies container boundaries for blockquote fences.
-  const tree = await parsers.markdown.parse(
-    maskFences(raw, fences).join('\n'),
-    {}
-  );
+  // Prettier otherwise reinterprets two ordinary rules as frontmatter.
+  if (/^---[ \t]*$/.test(raw[0])) raw[0] = '***';
+  const tree = await parseBody(raw);
   const findings = [];
   scanTree(tree, start, findings);
   return findings.sort((a, b) => a.line - b.line);
@@ -212,25 +169,19 @@ function isInsideRoot(realRoot, target) {
   return resolved.startsWith(realRoot + path.sep);
 }
 
-function openCheckoutFile(target) {
+function readFdChecked(realRoot, target) {
+  // Reject special files before opening, including on hosts without O_NOFOLLOW.
+  if (!fs.lstatSync(target).isFile() || !isInsideRoot(realRoot, target)) {
+    return null;
+  }
   const flags =
     fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK;
-  if (!fs.constants.O_NOFOLLOW && !fs.lstatSync(target).isFile()) return null;
-  return fs.openSync(target, flags);
-}
-
-function closeQuietly(fd) {
-  if (fd !== undefined) fs.closeSync(fd);
-}
-
-function readFdChecked(realRoot, target) {
-  let fd;
+  const fd = fs.openSync(target, flags);
   try {
-    fd = openCheckoutFile(target);
-    if (fd === null || !fs.fstatSync(fd).isFile()) return null;
+    if (!fs.fstatSync(fd).isFile()) return null;
     return isInsideRoot(realRoot, target) ? fs.readFileSync(fd, 'utf8') : null;
   } finally {
-    closeQuietly(fd);
+    fs.closeSync(fd);
   }
 }
 

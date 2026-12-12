@@ -73,6 +73,7 @@ describe('prompt style inventory', () => {
       const folder = join(root, 'plugins', 'example', 'commands');
       mkdirSync(folder, { recursive: true });
       writeFileSync(join(folder, 'gone.md'), 'MUST not appear.');
+      writeFileSync(join(folder, 'directory.md'), 'MUST not appear.');
       writeFileSync(join(folder, 'kept.md'), 'MUST appear.');
       symlinkSync('kept.md', join(folder, 'link.md'));
       const trackedSubdir = join(folder, 'nested');
@@ -85,6 +86,8 @@ describe('prompt style inventory', () => {
       writeFileSync(join(externalDir, 'cached.md'), 'MUST not escape.');
       execFileSync('git', ['add', '.'], { cwd: root });
       rmSync(join(folder, 'gone.md'));
+      rmSync(join(folder, 'directory.md'));
+      mkdirSync(join(folder, 'directory.md'));
       rmSync(trackedSubdir, { recursive: true, force: true });
       symlinkSync(externalDir, trackedSubdir);
       try {
@@ -157,6 +160,39 @@ describe('prompt style inventory', () => {
       { line: 1, rule: 'emphasis' },
       { line: 3, rule: 'emphasis' },
       { line: 6, rule: 'emphasis' },
+    ]);
+  });
+
+  it('retains prose between thematic rules, even after real frontmatter', async () => {
+    const body = '---\nYou MUST confirm first.\n---\n';
+    expect(await inspect(body)).toEqual([{ line: 2, rule: 'emphasis' }]);
+    expect(await inspect('---\nname: ALWAYS\n---\n' + body)).toEqual([
+      { line: 5, rule: 'emphasis' },
+    ]);
+  });
+
+  it('tracks regex offsets through surrogate pairs in a wrapped paragraph', async () => {
+    expect(await inspect('👋👋👋👋👋 MUST\nconfirm before editing.')).toEqual([
+      { line: 1, rule: 'emphasis' },
+    ]);
+  });
+
+  it('distinguishes tab-indented examples and container boundaries', async () => {
+    const source = [
+      '\t```sh',
+      '',
+      'You MUST confirm first.',
+      '',
+      '10. ~~~',
+      '    NEVER in a sample.',
+      'You ALWAYS see the outdented instruction.',
+      '',
+      '~~~sh',
+      'NEVER in an unclosed top-level example.',
+    ].join('\n');
+    expect(await inspect(source)).toEqual([
+      { line: 3, rule: 'emphasis' },
+      { line: 7, rule: 'emphasis' },
     ]);
   });
 
