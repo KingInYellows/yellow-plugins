@@ -1,0 +1,44 @@
+.changeset/claude-web-optional-actions.md
+  s_dc790818e9bd28::t_f62fbefa5ac3d3 1-8
+plugins/yellow-core/commands/setup/claude-web.md
+  s_dc790818e9bd28::t_cb0639c054edf9 4-5,20-23,30-31,231-232,268,627,629-631,633-636,640-646,650-651,654-655,657-662,665-666,669-670,672-681,751-753,762-763,804-806
+  s_dc790818e9bd28::t_d6e6c85af622fc 638-639
+plugins/yellow-core/README.md
+  s_dc790818e9bd28::t_f62fbefa5ac3d3 45,49-55,59-84
+  s_dc790818e9bd28::t_d6e6c85af622fc 56-58,85-87
+  s_dc790818e9bd28::t_293c0abb261018 88
+plugins/yellow-core/lib/claude-web-workflow.py
+  s_dc790818e9bd28::t_d2202c02f1a3c8 1-16,18-30,32-39,46-49,51-54,61-64,80-129
+  s_dc790818e9bd28::t_d6e6c85af622fc 17,31,40-45,50,55-60,65-78
+  s_dc790818e9bd28::t_37fb7945dcbf18 79
+docs/commands-reference.md
+  s_dc790818e9bd28::t_f62fbefa5ac3d3 82
+plugins/yellow-core/references/components-reference.md
+  s_dc790818e9bd28::t_f62fbefa5ac3d3 156-160
+plugins/yellow-core/CLAUDE.md
+  s_dc790818e9bd28::t_f62fbefa5ac3d3 84-88
+README.md
+  s_dc790818e9bd28::t_f62fbefa5ac3d3 327-331
+docs/security.md
+  s_dc790818e9bd28::t_f62fbefa5ac3d3 340-351
+scripts/description-budget-baseline.json
+  s_dc790818e9bd28::t_876d0696fcb4f5 12
+tests/integration/setup-claude-web.test.ts
+  s_dc790818e9bd28::t_976d5ed2006cac 1-210
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b7b9fc3cd2b578eb7a8486d653ceab9de1639747",
+  "prompts": {},
+  "sessions": {
+    "s_dc790818e9bd28": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26b7a-4ad9-7f23-bb5c-28e4ad95817b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
