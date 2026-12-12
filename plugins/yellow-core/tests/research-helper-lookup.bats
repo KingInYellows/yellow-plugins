@@ -8,6 +8,8 @@ setup() {
   AGENT_MD="$PLUGIN_DIR/agents/research/best-practices-researcher.md"
   RESEARCH_PLUGIN="$(cd "$PLUGIN_DIR/../yellow-research" && pwd -P)"
   TMP="$(mktemp -d)"
+  # macOS can hand out /var/... while pwd -P and Git see /private/var/...
+  TMP="$(cd -P -- "$TMP" && pwd -P)"
   export CLAUDE_CONFIG_DIR="$TMP/config"
   export CLAUDE_PLUGIN_DATA="$TMP/yellow-core-data"
   mkdir -p "$CLAUDE_CONFIG_DIR/plugins/data" "$CLAUDE_PLUGIN_DATA"
@@ -21,11 +23,18 @@ setup() {
   cat >"$TMP/bin/claude" <<'STUB'
 #!/usr/bin/env bash
 [ "$*" = 'plugin list --json' ] || exit 1
+printf '%s\n' "$PWD" >>"$LIST_LOG"
+if [ "$PWD" = "$SESSION_DIR" ]; then
+  printf '%s\n' "${SESSION_JSON-$LIST_JSON}"
+  exit "$SESSION_STATUS"
+fi
 [ -z "$EXPECT_ROOT" ] || [ "$PWD" = "$EXPECT_ROOT" ] || exit 1
 printf '%s\n' "$LIST_JSON"
 exit "$LIST_STATUS"
 STUB
-  export EXPECT_ROOT="" LIST_STATUS=0
+  export EXPECT_ROOT="" LIST_STATUS=0 LIST_LOG="$TMP/queries"
+  export SESSION_DIR="" SESSION_STATUS=0
+  unset SESSION_JSON
   chmod +x "$TMP/bin/claude"
   unset CLAUDE_PLUGIN_ROOT CLAUDE_PROJECT_DIR
 }
@@ -278,7 +287,7 @@ EOF2
   [ -z "$output" ]
 }
 
-@test "queries from the repository root when invoked below it with or without a project hint" {
+@test "queries the root plus a distinct explicit session, resolving symlinks physically" {
   export EXPECT_ROOT="$TMP/project"
   export CLAUDE_PLUGIN_ROOT="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
   git init -q "$EXPECT_ROOT"
@@ -288,15 +297,73 @@ EOF2
   run bash "$RUNNER" lc-cache-lookup react
   [ "$status" -eq 0 ]
   [ "$output" = "active:react" ]
-  export CLAUDE_PROJECT_DIR="$EXPECT_ROOT/sub"
+  [ "$(cat "$LIST_LOG")" = "$EXPECT_ROOT" ]
+  : >"$LIST_LOG"
+  ln -s "$EXPECT_ROOT" "$TMP/session-link"
+  export CLAUDE_PROJECT_DIR="$TMP/session-link/sub"
+  export SESSION_DIR="$EXPECT_ROOT/sub"
   cd "$TMP"
   run bash "$RUNNER" lc-cache-lookup react
   [ "$status" -eq 0 ]
   [ "$output" = "active:react" ]
+  [ "$(cat "$LIST_LOG")" = "$(printf '%s\n' "$EXPECT_ROOT" "$SESSION_DIR")" ]
   export CLAUDE_PROJECT_DIR="$TMP/gone"
   run bash "$RUNNER" lc-cache-lookup react
   [ "$status" -eq 0 ]
   [ -z "$output" ]
+}
+
+@test "a nested session and its git root must both confirm access before reading or writing" {
+  export EXPECT_ROOT="$TMP/project"
+  export SESSION_DIR="$EXPECT_ROOT/sub"
+  export CLAUDE_PROJECT_DIR="$SESSION_DIR"
+  export CLAUDE_PLUGIN_ROOT="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  local res="$TMP/cache/yellow-plugins/yellow-research/1.4.0" helper state
+  local enabled="$LIST_JSON" disabled='[{"id":"yellow-research@yellow-plugins","scope":"user","enabled":false}]'
+  git init -q "$EXPECT_ROOT"
+  mkdir -p "$SESSION_DIR" "$CLAUDE_PLUGIN_ROOT" "$res/scripts"
+  export TOUCHED="$TMP/touched"
+  for helper in lc-cache-lookup lc-cache-write; do
+    printf '%s\n' 'touch "$TOUCHED"' 'echo should-never-run' >"$res/scripts/$helper"
+    for state in session-disabled root-disabled session-unknown root-unknown session-error; do
+      export LIST_JSON="$enabled" SESSION_JSON="$enabled" SESSION_STATUS=0
+      case "$state" in
+        session-disabled) SESSION_JSON="$disabled" ;;
+        root-disabled) LIST_JSON="$disabled" ;;
+        session-unknown) SESSION_JSON='[]' ;;
+        root-unknown) LIST_JSON='[]' ;;
+        session-error) SESSION_STATUS=1 ;;
+      esac
+      run bash "$RUNNER" "$helper" react
+      [ "$status" -eq 0 ]
+      [ -z "$output" ]
+      [ ! -e "$TOUCHED" ]
+    done
+  done
+}
+
+@test "uses the enabled nested session install over a different git-root version" {
+  export EXPECT_ROOT="$TMP/project"
+  export SESSION_DIR="$EXPECT_ROOT/sub"
+  export CLAUDE_PROJECT_DIR="$SESSION_DIR"
+  export CLAUDE_PLUGIN_ROOT="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  local res="$TMP/cache/yellow-plugins/yellow-research"
+  git init -q "$EXPECT_ROOT"
+  mkdir -p "$SESSION_DIR" "$CLAUDE_PLUGIN_ROOT"
+  make_stub_helper "$res/1.4.0" lc-cache-lookup nested
+  make_stub_helper "$res/1.5.2" lc-cache-lookup root
+  LIST_JSON=$(jq -n --arg root "$EXPECT_ROOT" --arg session "$SESSION_DIR" \
+    '[{id:"yellow-research@yellow-plugins",scope:"project",projectPath:$root,enabled:true},
+      {id:"yellow-research@yellow-plugins",scope:"local",projectPath:$session,enabled:true}]')
+  jq -n --arg root "$EXPECT_ROOT" --arg session "$SESSION_DIR" --arg res "$res" \
+    '{plugins: {"yellow-research@yellow-plugins": [
+      {scope:"project",projectPath:$root,installPath:($res + "/1.5.2")},
+      {scope:"local",projectPath:$session,installPath:($res + "/1.4.0")}]}}' \
+    >"$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+  cd "$TMP"
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ "$output" = "nested:react" ]
 }
 
 @test "a foreign local or project row cannot enable the numeric fallback" {

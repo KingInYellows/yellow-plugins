@@ -198,11 +198,11 @@ you want richer library docs:
 ```
 
 `best-practices-researcher` can also reuse yellow-research's Context7 cache.
-It checks the plugin's effective enabled state at the project root before
-reading or writing. A disabled plugin or an unavailable status check gives
-a cache miss. This includes a session-only install when the child CLI omits
-`yellow-research@inline`. The usual documentation lookup can still make a
-network request.
+Before reading or writing, it checks both the repository root and the session
+directory when Claude identifies a nested project. A disable or unavailable
+status at either location gives a cache miss. This includes a session-only
+install when the child CLI omits `yellow-research@inline`. The usual
+documentation lookup can still make a network request.
 
 ## Quote grounding
 

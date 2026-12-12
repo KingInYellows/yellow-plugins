@@ -43,19 +43,30 @@ plugin_list_json() {
 
 # Installation records outlive workspace disables. Require a positive answer
 # for this exact plugin ID before consulting the registry or scanning versions.
-# The session may have started below the root and changed directories since.
+# An explicit session directory can have its own settings and install scope.
+# Without one, a Bash call's current subdirectory is not a session boundary.
 PROJECT=$(cd -P -- "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null && pwd -P) || exit 0
-PROJECT=$(git -C "$PROJECT" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$PROJECT")
-_research_enabled() {
+REPO_ROOT=$(git -C "$PROJECT" rev-parse --show-toplevel 2>/dev/null) || REPO_ROOT="$PROJECT"
+[ -n "${CLAUDE_PROJECT_DIR:-}" ] || PROJECT="$REPO_ROOT"
+
+_research_enabled_at() {
   local plugins
-  plugins=$(plugin_list_json "$PROJECT" 2>/dev/null) || return 1
+  plugins=$(plugin_list_json "$2" 2>/dev/null) || return 1
   # The host can list local/project installs for other workspaces too.
-  printf '%s' "$plugins" | jq -es --arg id "yellow-research@$1" --arg root "$PROJECT" '
+  printf '%s' "$plugins" | jq -es --arg id "yellow-research@$1" \
+    --arg root "$REPO_ROOT" --arg project "$PROJECT" '
     length == 1 and (.[0] | type == "array" and
       ([.[] | select(.id == $id)
-        | select((.scope != "project" and .scope != "local") or .projectPath == $root)]
+        | select((.scope != "project" and .scope != "local") or
+                 .projectPath == $root or .projectPath == $project)]
        | length > 0 and all(.enabled == true)))
   ' >/dev/null 2>&1
+}
+
+_research_enabled() {
+  # Each CLI call folds in only the settings under its own working directory.
+  _research_enabled_at "$1" "$REPO_ROOT" || return 1
+  [ "$PROJECT" = "$REPO_ROOT" ] || _research_enabled_at "$1" "$PROJECT"
 }
 
 # Returns:
