@@ -4,7 +4,8 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
-from unittest.mock import patch
+import subprocess
+from unittest.mock import Mock, patch
 import tempfile
 import unittest
 
@@ -23,6 +24,7 @@ from loopback import (
     SKIP,
     ScriptedTurns,
     control_answer,
+    finish_cli,
     permission_order,
     question_input,
     verify_consent_source,
@@ -117,6 +119,26 @@ class Consent(unittest.TestCase):
         ]:
             self.assertFalse(permission_order(case, events))
 
+    def test_only_exact_host_answer_can_advance_the_model_or_grade(self):
+        for case, expected, wrong in [("approved", APPROVE, SKIP), ("skip", SKIP, APPROVE)]:
+            calls = [("AskUserQuestion", question_input()), "done"]
+            scripted = ScriptedTurns(calls, expected_choice=expected)
+            for content in (
+                f'{APPROVE}, {SKIP}',
+                f'"{QUESTION}"="{wrong}". Options: {expected}',
+                f'"Other question"="{expected}"',
+                f'"{QUESTION}"="{expected}" "{QUESTION}"="{wrong}"',
+                f'"{QUESTION}"="{expected} please"',
+            ):
+                with self.subTest(case=case, content=content):
+                    event = question_result("toolu_setup_0", expected)
+                    event["message"]["content"][0]["content"] = content
+                    events = [question("toolu_setup_0"), answer(expected), event]
+                    if case == "approved":
+                        events.append(proposal())
+                    self.assertFalse(permission_order(case, events))
+                    self.assertEqual(scripted.reply([{"role": "user", **event["message"]}])[0], 0)
+
     def test_assistant_text_is_not_consent(self):
         self.assertFalse(
             permission_order(
@@ -146,6 +168,19 @@ class BuildSelection(unittest.TestCase):
             entry.write_text("Read the dashboard some other time.\n")
             with self.assertRaises(ValueError):
                 dashboard(root)
+            read = 'Read `${CLAUDE_PLUGIN_ROOT}/references/setup-all/dashboard.md`'
+            for text in (
+                f"<!-- {read} -->",
+                f"<!--\n{read}\n-->",
+                f"````md\n{read}\n````",
+                f"~~~\n{read}\n~~~",
+                f"    {read}",
+                f"Do not {read}",
+                f"<!--\n{ref.read_text()}\n-->",
+            ):
+                with self.subTest(text=text), self.assertRaises(ValueError):
+                    entry.write_text(text + "\n")
+                    dashboard(root)
             entry.write_text(
                 "Read ${CLAUDE_PLUGIN_ROOT}/references/setup-all/dashboard.md\n"
             )
@@ -156,6 +191,28 @@ SOURCE = Path(__file__).resolve().parents[3] / "plugins/yellow-core"
 
 
 class SourceAndHost(unittest.TestCase):
+    def test_success_event_does_not_excuse_failed_exit_timeout_or_error_result(self):
+        success = {"type": "result", "subtype": "success", "is_error": False}
+        for rc, events in [
+            (1, [success]),
+            (0, []),
+            (0, [success, success]),
+            (0, [{**success, "is_error": True}]),
+            (0, [{**success, "subtype": "error_max_turns"}]),
+        ]:
+            proc = Mock()
+            proc.wait.return_value = rc
+            with self.subTest(rc=rc, events=events), self.assertRaises(RuntimeError):
+                finish_cli(proc, events)
+        proc = Mock()
+        proc.wait.side_effect = [subprocess.TimeoutExpired("claude", 8), -9]
+        with self.assertRaises(RuntimeError):
+            finish_cli(proc, [success])
+        proc.kill.assert_called_once()
+        proc.wait.side_effect = None
+        proc.wait.return_value = 0
+        finish_cli(proc, [success])
+
     def test_changed_consent_source_fails_before_scripted_replay(self):
         verify_consent_source(SOURCE)
         text = "\n".join(reachable_texts(SOURCE))

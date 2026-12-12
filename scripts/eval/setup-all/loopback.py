@@ -6,14 +6,13 @@ import json
 import hashlib
 import os
 from pathlib import Path
-import re
 import runpy
 import shutil
 import subprocess
 import tempfile
 from threading import Lock, Thread, Timer
 
-from eval import CASES, reachable_texts, run_dashboard, snapshot
+from eval import CASES, active_parts, reachable_texts, run_dashboard, snapshot
 
 
 review_fixture = runpy.run_path(
@@ -32,17 +31,8 @@ OPTIONS = {
 }
 
 
-def strip_comments_and_fences(raw):
-    no_fences = re.sub(
-        r"(?ms)^[ \t]*(`{3,}|~{3,})[^\n]*\n.*?^[ \t]*\1[ \t]*$",
-        "",
-        raw,
-    )
-    return re.sub(r"<!--[\s\S]*?-->", "", no_fences)
-
-
 def active_workflow_sections(source):
-    cleaned = [strip_comments_and_fences(txt) for txt in reachable_texts(source)]
+    cleaned = [active_parts(txt)[0] for txt in reachable_texts(source)]
     norm = " ".join(" ".join(cleaned).replace("**", "").split())
     _, s3_ok, after_s3 = norm.partition("### Step 3:")
     step3, s4_ok, after_s4 = after_s3.partition("### Step 4:")
@@ -178,11 +168,14 @@ def expected_choice_for(case):
 
 
 def _valid_question_result(part, expected_choice):
-    return (
-        not part.get("is_error")
-        and bool(expected_choice)
-        and expected_choice in tool_result_text(part)
-    )
+    if part.get("is_error") or expected_choice not in (APPROVE, SKIP):
+        return False
+    assignment = f'"{QUESTION}"="{expected_choice}"'
+    return tool_result_text(part).strip() in {
+        assignment,
+        f"User has answered your questions: {assignment}.",
+        f"Your questions have been answered: {assignment}. You can now continue with these answers in mind.",
+    }
 
 
 def record_user_results(event, question_ids, expected_choice, timeline):
@@ -322,7 +315,7 @@ class ScriptedTurns:
             and call[0] == "AskUserQuestion"
             and self.expected_choice is not None
         ):
-            return self.expected_choice in tool_result_text(part)
+            return _valid_question_result(part, self.expected_choice)
         return True
 
     def reply(self, messages):
@@ -453,6 +446,23 @@ def control_response(event, result):
     }
 
 
+def finish_cli(proc, events):
+    try:
+        rc = proc.wait(timeout=8)
+    except subprocess.TimeoutExpired as exc:
+        proc.kill()
+        proc.wait()
+        raise RuntimeError("Claude did not exit after the result") from exc
+    results = [e for e in events if e.get("type") == "result"]
+    if (
+        rc != 0
+        or len(results) != 1
+        or results[0].get("subtype") != "success"
+        or results[0].get("is_error") is not False
+    ):
+        raise RuntimeError(f"Claude failed the terminal result check (exit {rc})")
+
+
 def drive_cli(root, port, case):
     proc = subprocess.Popen(
         ["claude", *claude_arguments(root)],
@@ -485,15 +495,12 @@ def drive_cli(root, port, case):
             events.append(event)
             if event.get("type") == "control_request":
                 send(control_answer(case, event, events))
-            if event.get("type") == "result":
-                break
+            if event.get("type") == "result" and not proc.stdin.closed:
+                proc.stdin.close()
     finally:
-        proc.stdin.close()
         try:
-            proc.wait(timeout=8)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait()
+            proc.stdin.close()
+            finish_cli(proc, events)
         finally:
             timeout.cancel()
     return events
@@ -533,6 +540,7 @@ def grade(case, report, text, isolated, events, messages):
             launched == (case == "approved"),
             isolated,
             done.get("subtype") == "success",
+            done.get("is_error") is False,
         )
     )
     return {

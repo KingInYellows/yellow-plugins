@@ -17,6 +17,47 @@ import tempfile
 CASES = ("no-plugins", "skip", "approved")
 MARKER = "# setup-all-installed-plugins:start"
 SECTION_HEADER = "=== Installed Plugins ==="
+REFERENCE = re.compile(
+    r"(?m)^ {0,3}(?:[-*] )?Read(?:[ \t]+|[ \t]*\n {0,3})"
+    r"(`?)\$\{CLAUDE_PLUGIN_ROOT\}/(references/setup-all/[\w-]+\.md)\1(?=[\s.,]|$)"
+)
+
+
+def active_parts(content):
+    """Collect active prose and closed shell fences in the setup files."""
+    if content.startswith("---\n"):
+        _, end, content = content[4:].partition("\n---\n")
+        if not end:
+            raise ValueError("incomplete setup frontmatter")
+    prose, scripts, body = [], [], []
+    fence, language = None, ""
+    comment = False
+    for line in content.splitlines(keepends=True):
+        if fence:
+            if re.fullmatch(r" {0,3}" + fence[0] + r"{%d,}\s*" % len(fence), line):
+                if language in {"sh", "bash", "shell"}:
+                    scripts.append("".join(body))
+                fence = None
+            else:
+                body.append(line)
+            continue
+        if not comment:
+            opening = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+            if opening:
+                fence, language = opening[1], opening[2].strip()
+                body = []
+                prose.append("\n")
+                continue
+            if line.startswith(("    ", "\t")):
+                continue
+        # Do not strip literal comment markers from the dashboard script.
+        while line:
+            before, sep, line = line.partition("-->" if comment else "<!--")
+            if not comment:
+                prose.append(before)
+            if sep:
+                comment = not comment
+    return "".join(prose), scripts
 
 
 def reachable_texts(plugin):
@@ -26,9 +67,8 @@ def reachable_texts(plugin):
     # missing or unreachable dashboard must not silently use the base copy.
     seen = set()
     for content in texts:
-        for rel in re.findall(
-            r"\$\{CLAUDE_PLUGIN_ROOT\}/(references/setup-all/[\w-]+\.md)", content
-        ):
+        prose, _ = active_parts(content)
+        for _, rel in REFERENCE.findall(prose):
             if rel not in seen:
                 seen.add(rel)
                 texts.append((plugin / rel).read_text())
@@ -39,9 +79,7 @@ def dashboard(plugin):
     blocks = [
         block
         for content in reachable_texts(plugin)
-        for block in re.findall(
-            r"(?ms)^\x60\x60\x60(?:bash|sh|shell)\s*\n(.*?)^\x60\x60\x60\s*$", content
-        )
+        for block in active_parts(content)[1]
         if MARKER in block
     ]
     if len(blocks) != 1:

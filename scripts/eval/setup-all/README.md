@@ -43,11 +43,14 @@ server access.
 | Yellow-debt enabled, yellow-review disabled    | Skip for now     | Observe the answer and stop without invoking either setup.                        |
 | Same installation                              | Run all 1 setups | Observe explicit consent first and successfully enter only the yellow-debt setup. |
 
-Before replay, the grader checks the chosen build’s reachable consent
-instructions, menu, skip behavior, and restriction to selected plugins. A
-revised wording requires review of that literal fixture contract. The grader
-validates the host’s actual question and options before answering, then checks
-tool results and the order of setup attempts. Scripted responses follow
+Before replay, the grader follows active `Read` instructions in the chosen
+build. It skips HTML comments, fenced examples and indented code. The grader
+checks the consent instructions, menu, skip behavior and restriction to selected
+plugins. A revised wording requires review of that literal fixture contract. The
+grader validates the host’s actual question and options before answering. The
+scripted model and the trace grader both require the exact question and answer
+pair in a successful tool result. A menu echo cannot authorize a setup. The CLI
+must produce one successful result and exit cleanly. Scripted responses follow
 completed tool IDs, so a transport retry of a turn receives the same action.
 Negative controls reject an early, repeated or unselected dispatch and purported
 approval in assistant prose. The sandbox executes the dashboard before the
