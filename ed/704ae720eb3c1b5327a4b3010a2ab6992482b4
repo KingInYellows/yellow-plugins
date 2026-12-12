@@ -1,0 +1,26 @@
+scripts/research-provider-usage.js
+  s_c41952ded56f1a::t_ea8f639f443a3f 1-43,45-54,56-148
+  s_c41952ded56f1a::t_13da5ef2b6fdf4 44,55
+tests/integration/workflow-cost-baseline.test.ts
+  s_c41952ded56f1a::t_faa34248a8b08f 483-556
+scripts/workflow-cost-baseline.js
+  s_c41952ded56f1a::t_ea8f639f443a3f 195,205,782-783
+docs/research/research-provider-usage.md
+  s_c41952ded56f1a::t_17af263b0b662e 1-26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ed704ae720eb3c1b5327a4b3010a2ab6992482b4",
+  "prompts": {},
+  "sessions": {
+    "s_c41952ded56f1a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24a4c-86ba-77d3-8c60-28514b0b9d96",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}

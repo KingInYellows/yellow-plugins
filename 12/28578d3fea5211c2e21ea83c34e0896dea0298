@@ -1,0 +1,25 @@
+docs/solutions/integration-issues/research-cache-effective-plugin-state.md
+  s_dc790818e9bd28::t_e074d96fac73ff 28-31
+plugins/yellow-core/lib/run-research-helper.sh
+  s_dc790818e9bd28::t_e074d96fac73ff 50-56,65,71
+plugins/yellow-core/README.md
+  s_dc790818e9bd28::t_e074d96fac73ff 202-203
+plugins/yellow-core/tests/research-helper-lookup.bats
+  s_dc790818e9bd28::t_e95b6ead1b3d12 378-416
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1228578d3fea5211c2e21ea83c34e0896dea0298",
+  "prompts": {},
+  "sessions": {
+    "s_dc790818e9bd28": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26b7a-4ad9-7f23-bb5c-28e4ad95817b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}

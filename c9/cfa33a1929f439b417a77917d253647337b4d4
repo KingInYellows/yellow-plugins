@@ -1,0 +1,43 @@
+plugins/yellow-core/CLAUDE.md
+  s_dc790818e9bd28::t_4bb0081a4c5c5f 164-167
+docs/security.md
+  s_dc790818e9bd28::t_4bb0081a4c5c5f 203-211
+.changeset/research-enabled-cache.md
+  s_dc790818e9bd28::t_4bb0081a4c5c5f 1-7
+plugins/yellow-core/tests/research-helper-lookup.bats
+  s_dc790818e9bd28::t_ab99fe0e377b7f 18-20,300-309,311-318
+  s_dc790818e9bd28::t_97f1fb6d2adf71 14-17,21-29,231,238-280,282-290,320-350
+  s_dc790818e9bd28::t_65d4cbfb74f2ce 281,291-299,310,319
+  s_dc790818e9bd28::t_9ec0e189e0ea5a 351
+tests/integration/sync-shell-snippets.test.ts
+  s_dc790818e9bd28::t_8abf6029faf389 136
+plugins/yellow-core/README.md
+  s_dc790818e9bd28::t_4bb0081a4c5c5f 200-202,206
+  s_dc790818e9bd28::t_65d4cbfb74f2ce 203-205
+plugins/yellow-core/lib/run-research-helper.sh
+  s_dc790818e9bd28::t_ab99fe0e377b7f 52-53,55-57,66,88
+  s_dc790818e9bd28::t_8abf6029faf389 25-45,49-51,54,58-60,64,74-75,81-82,110-111,120,143-146,148
+  s_dc790818e9bd28::t_65d4cbfb74f2ce 46-48
+scripts/sync-shell-snippets.js
+  s_dc790818e9bd28::t_8abf6029faf389 78
+docs/solutions/integration-issues/research-cache-effective-plugin-state.md
+  s_dc790818e9bd28::t_20b632e62fa31f 1-47
+plugins/yellow-core/agents/research/best-practices-researcher.md
+  s_dc790818e9bd28::t_4bb0081a4c5c5f 77-79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c9cfa33a1929f439b417a77917d253647337b4d4",
+  "prompts": {},
+  "sessions": {
+    "s_dc790818e9bd28": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26b7a-4ad9-7f23-bb5c-28e4ad95817b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+tests/integration/review-gate-workflow.test.ts
+  s_c41952ded56f1a::t_ca846c2d0e41b2 1187-1234
+scripts/eval/review-gate/README.md
+  s_c41952ded56f1a::t_3349d26b04affa 288-309
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "64c3619df9e385ce67c2753923db7832dbe6c0e4",
+  "prompts": {},
+  "sessions": {
+    "s_c41952ded56f1a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24a4c-86ba-77d3-8c60-28514b0b9d96",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}

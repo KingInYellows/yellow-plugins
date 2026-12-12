@@ -1,0 +1,72 @@
+plugins/github-workflow/README.md
+  s_c41952ded56f1a::t_12e1ed538547f7 74,105
+scripts/validate-codex.js
+  s_c41952ded56f1a::t_12e1ed538547f7 462-463,469-478,494,498,502,505
+plugins/gt-workflow/README.md
+  s_c41952ded56f1a::t_12e1ed538547f7 8,23,34,175,179
+  s_c41952ded56f1a::t_7d06669ba0495b 3
+docs/architecture-overview.md
+  s_c41952ded56f1a::t_12e1ed538547f7 511-512
+plugins/gt-workflow/codex/skills/gt-cleanup/SKILL.md
+  s_c41952ded56f1a::t_ff5b6b4e727182 26-27,238
+plugins/gt-workflow/codex/skills/smart-submit/SKILL.md
+  s_c41952ded56f1a::t_ff5b6b4e727182 30-31
+plugins/gt-workflow/skills/gt-stack-plan/SKILL.md
+  s_c41952ded56f1a::t_12e1ed538547f7 33-34
+plugins/yellow-core/lib/stack-operation-registry.js
+  s_c41952ded56f1a::t_12e1ed538547f7 55
+tests/integration/validate-agent-authoring-rule24.test.ts
+  s_c41952ded56f1a::t_ff5b6b4e727182 56,64-84
+  s_c41952ded56f1a::t_3e45ec99bc8116 85-87
+plugins/gt-workflow/codex/skills/gt-stack-plan/SKILL.md
+  s_c41952ded56f1a::t_ff5b6b4e727182 21-22
+plugins/gt-workflow/codex/skills/gt-nav/SKILL.md
+  s_c41952ded56f1a::t_ff5b6b4e727182 28-29
+plugins/gt-workflow/codex/skills/gt-sync/SKILL.md
+  s_c41952ded56f1a::t_ff5b6b4e727182 30-31
+tests/integration/generate-manifests-codex.test.ts
+  s_c41952ded56f1a::t_ff5b6b4e727182 1508,1533
+plugins/github-workflow/CLAUDE.md
+  s_c41952ded56f1a::t_12e1ed538547f7 27
+plugins/gt-workflow/skills/gt-cleanup/SKILL.md
+  s_c41952ded56f1a::t_12e1ed538547f7 32-33,244
+plugins/gt-workflow/skills/gt-nav/SKILL.md
+  s_c41952ded56f1a::t_12e1ed538547f7 33-34
+plugins/gt-workflow/skills/gt-amend/SKILL.md
+  s_c41952ded56f1a::t_12e1ed538547f7 34-35
+plugins/gt-workflow/CLAUDE.md
+  s_c41952ded56f1a::t_7d06669ba0495b 107-113
+  s_c41952ded56f1a::t_12e1ed538547f7 3,96,161,184,198-200,392
+.changeset/graphite-skill-identities.md
+  s_c41952ded56f1a::t_ff5b6b4e727182 1-10
+AGENTS.md
+  s_c41952ded56f1a::t_12e1ed538547f7 343-344
+plugins/yellow-linear/commands/linear/work.md
+  s_c41952ded56f1a::t_12e1ed538547f7 27,206,210,253
+scripts/validate-agent-authoring.js
+  s_c41952ded56f1a::t_12e1ed538547f7 1294,1306,1374-1375,1390-1394,1398,1404-1405,1410,1875,1877,1880,1882-1884,1886
+plugins/gt-workflow/skills/gt-sync/SKILL.md
+  s_c41952ded56f1a::t_12e1ed538547f7 34-35
+plugins/gt-workflow/codex/skills/gt-amend/SKILL.md
+  s_c41952ded56f1a::t_ff5b6b4e727182 27-28
+plugins/yellow-core/commands/flow/work.md
+  s_c41952ded56f1a::t_12e1ed538547f7 1085
+plugins/gt-workflow/skills/smart-submit/SKILL.md
+  s_c41952ded56f1a::t_12e1ed538547f7 40-41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d8f3f9c4aef5e9fc0191e5d60f29af71d4ca1826",
+  "prompts": {},
+  "sessions": {
+    "s_c41952ded56f1a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24a4c-86ba-77d3-8c60-28514b0b9d96",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}

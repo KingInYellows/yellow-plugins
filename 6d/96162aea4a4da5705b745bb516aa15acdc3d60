@@ -1,0 +1,26 @@
+scripts/eval/prompt-hooks/fenced-shell.bats
+  s_c41952ded56f1a::t_6f22812bea7f77 16,64-88
+scripts/eval/prompt-hooks/fenced-shell.js
+  s_c41952ded56f1a::t_c28ce56ad8c0b0 18-29,34-39,47-53,98-103,117-118
+  s_c41952ded56f1a::t_6f22812bea7f77 13-17,30-33,40-46,54-55,73-75,82,86,90,92-94,96,129-134
+scripts/eval/prompt-hooks/README.md
+  s_c41952ded56f1a::t_6f22812bea7f77 31-32
+  s_c41952ded56f1a::t_c9148e066d8774 44-48
+  s_c41952ded56f1a::t_c28ce56ad8c0b0 19-25,33-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6d96162aea4a4da5705b745bb516aa15acdc3d60",
+  "prompts": {},
+  "sessions": {
+    "s_c41952ded56f1a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24a4c-86ba-77d3-8c60-28514b0b9d96",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}

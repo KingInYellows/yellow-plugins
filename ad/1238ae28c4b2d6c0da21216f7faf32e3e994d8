@@ -1,0 +1,40 @@
+tests/integration/review-gate-workflow.test.ts
+  s_c41952ded56f1a::t_cad9b625ce6c52 1276-1289,1299
+  s_c41952ded56f1a::t_a00340128cca67 220,1191,1209-1213,1215-1226,1233-1241,1243-1252,1255-1273,1291-1298
+  s_c41952ded56f1a::t_28ebb430474cc4 13,18,1290
+scripts/eval/review-gate/tests/panel-floor-fixtures.py
+  s_c41952ded56f1a::t_cad9b625ce6c52 2-120
+  s_c41952ded56f1a::t_832f5d6da72122 1,121-126
+scripts/eval/review-gate/eval.py
+  s_c41952ded56f1a::t_1de3c1defe7265 57,292,322-325,345-347,974-975,1012-1013
+plugins/yellow-review/README.md
+  s_c41952ded56f1a::t_a00340128cca67 252-254
+plugins/yellow-review/workflows/review-gate.js
+  s_c41952ded56f1a::t_cad9b625ce6c52 223-226,884-888
+  s_c41952ded56f1a::t_1de3c1defe7265 227-228
+scripts/eval/review-gate/panel_floor.py
+  s_c41952ded56f1a::t_1de3c1defe7265 1-8,13-15,18-32,36-48,61-71
+  s_c41952ded56f1a::t_cad9b625ce6c52 9-12,16-17,33-35,49-60
+.changeset/review-panel-floor-eval.md
+  s_c41952ded56f1a::t_a00340128cca67 1-6
+scripts/eval/review-gate/README.md
+  s_c41952ded56f1a::t_a00340128cca67 291-292,298-319
+plugins/yellow-review/CLAUDE.md
+  s_c41952ded56f1a::t_a00340128cca67 160-163
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ad1238ae28c4b2d6c0da21216f7faf32e3e994d8",
+  "prompts": {},
+  "sessions": {
+    "s_c41952ded56f1a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24a4c-86ba-77d3-8c60-28514b0b9d96",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}

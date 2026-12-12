@@ -1,0 +1,22 @@
+scripts/eval/review-gate/plugin-markdown/replay.py
+  s_c41952ded56f1a::t_3eb886e99ffb32 1-6,8-40,45-48,50-58,64-88
+  s_c41952ded56f1a::t_5c46b30077d0a9 7,41-44,49,59-63
+scripts/eval/review-gate/plugin-markdown/README.md
+  s_c41952ded56f1a::t_26ab6dafb847c5 1-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8824358e50f4cb01445483313eef86a76cbbf40c",
+  "prompts": {},
+  "sessions": {
+    "s_c41952ded56f1a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24a4c-86ba-77d3-8c60-28514b0b9d96",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}

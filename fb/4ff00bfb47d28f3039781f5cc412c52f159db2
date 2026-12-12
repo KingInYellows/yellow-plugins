@@ -1,0 +1,35 @@
+plugins/yellow-goal/src/target-protocol.ts
+  s_dc790818e9bd28::t_92d539c5c4a2c7 15
+plugins/yellow-goal/CLAUDE.md
+  s_dc790818e9bd28::t_92d539c5c4a2c7 47
+plugins/yellow-goal/dist/target-manifest.js
+  s_dc790818e9bd28::t_92d539c5c4a2c7 1-138
+plugins/yellow-goal/dist/runtime.js
+  s_dc790818e9bd28::t_92d539c5c4a2c7 17,803
+plugins/yellow-goal/tests/target-protocol.test.ts
+  s_dc790818e9bd28::t_92d539c5c4a2c7 10-11
+plugins/yellow-goal/tests/release-protocol-smoke.mjs
+  s_dc790818e9bd28::t_92d539c5c4a2c7 23
+plugins/yellow-goal/src/runtime.ts
+  s_dc790818e9bd28::t_92d539c5c4a2c7 35
+plugins/yellow-goal/src/target-manifest.ts
+  s_dc790818e9bd28::t_92d539c5c4a2c7 1-213
+plugins/yellow-goal/dist/target-protocol.js
+  s_dc790818e9bd28::t_92d539c5c4a2c7 8,10,39,54,94,119,131,204,283
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fb4ff00bfb47d28f3039781f5cc412c52f159db2",
+  "prompts": {},
+  "sessions": {
+    "s_dc790818e9bd28": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26b7a-4ad9-7f23-bb5c-28e4ad95817b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}

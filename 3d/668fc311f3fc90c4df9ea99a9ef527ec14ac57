@@ -1,0 +1,35 @@
+docs/research/research-provider-usage.md
+  s_c41952ded56f1a::t_5a736878a857a8 27-31,37-44
+  s_c41952ded56f1a::t_4ad30f80cf1ba6 32-36
+docs/security.md
+  s_c41952ded56f1a::t_5a736878a857a8 87-104
+plugins/yellow-research/tests/research-budget.bats
+  s_c41952ded56f1a::t_5a736878a857a8 1-159
+plugins/yellow-research/scripts/research-budget.py
+  s_c41952ded56f1a::t_a6b7c90812ae60 32,61-64,96-104,113,149,153-156,183,200,228
+  s_c41952ded56f1a::t_10d2cc659013ed 36,48-50,146-148,150-152,157-182,184-186,196-199,201-203,264
+  s_c41952ded56f1a::t_25d3835dd31285 1-31,33-35,37-47,51-60,65-95,105-112,114-145,187-195,204-227,230-250,255-263,265-266
+  s_c41952ded56f1a::t_56333af08bbff9 229,251-254
+plugins/yellow-research/CLAUDE.md
+  s_c41952ded56f1a::t_5a736878a857a8 90-97
+.changeset/research-provider-request-budget.md
+  s_c41952ded56f1a::t_57dfd58ef311ae 1-6
+plugins/yellow-research/README.md
+  s_c41952ded56f1a::t_670aa57dac1cd1 100-125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3d668fc311f3fc90c4df9ea99a9ef527ec14ac57",
+  "prompts": {},
+  "sessions": {
+    "s_c41952ded56f1a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24a4c-86ba-77d3-8c60-28514b0b9d96",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}

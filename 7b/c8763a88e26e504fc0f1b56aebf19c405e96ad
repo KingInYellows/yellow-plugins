@@ -1,0 +1,23 @@
+scripts/eval/review-gate/panel_floor.py
+  s_c41952ded56f1a::t_7de7f54cf890d3 16,26-28
+scripts/eval/review-gate/tests/panel-floor-fixtures.py
+  s_c41952ded56f1a::t_52476d871183ac 13-15
+tests/integration/review-gate-workflow.test.ts
+  s_c41952ded56f1a::t_e490560c977dd3 1234-1236
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7bc8763a88e26e504fc0f1b56aebf19c405e96ad",
+  "prompts": {},
+  "sessions": {
+    "s_c41952ded56f1a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24a4c-86ba-77d3-8c60-28514b0b9d96",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}

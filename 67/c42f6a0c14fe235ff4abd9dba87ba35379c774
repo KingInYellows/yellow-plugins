@@ -1,0 +1,35 @@
+scripts/eval/rtk/workflows.test.js
+  s_c41952ded56f1a::t_78bdc110e6b8c3 11,80-108
+  s_c41952ded56f1a::t_865f1645ca55e8 109
+scripts/eval/rtk/pre-tool.py
+  s_c41952ded56f1a::t_78bdc110e6b8c3 41-43
+scripts/eval/rtk/run-filter.py
+  s_c41952ded56f1a::t_37a3b5f0213865 28
+scripts/eval/rtk/finish.py
+  s_c41952ded56f1a::t_37a3b5f0213865 44
+scripts/eval/rtk/test_profile.py
+  s_c41952ded56f1a::t_37a3b5f0213865 51
+  s_c41952ded56f1a::t_78bdc110e6b8c3 60-61,63
+scripts/eval/rtk/workflows.js
+  s_c41952ded56f1a::t_78bdc110e6b8c3 11,15-45,55-57,105,119
+plans/yellow-rtk-plugin.md
+  s_c41952ded56f1a::t_78bdc110e6b8c3 56-58,102-108
+  s_c41952ded56f1a::t_37a3b5f0213865 38,45,50-51,60-64,93
+  s_c41952ded56f1a::t_704ec54dffc834 59,109
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "67c42f6a0c14fe235ff4abd9dba87ba35379c774",
+  "prompts": {},
+  "sessions": {
+    "s_c41952ded56f1a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24a4c-86ba-77d3-8c60-28514b0b9d96",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}

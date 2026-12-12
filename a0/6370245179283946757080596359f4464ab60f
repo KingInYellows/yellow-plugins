@@ -1,0 +1,25 @@
+docs/research/agent-frontmatter-runtime.md
+  s_c41952ded56f1a::t_53516e58824278 6-7
+docs/research/model-routing-policy.md
+  s_c41952ded56f1a::t_62d3381ef5b5a5 16-17,140-141
+scripts/eval/frontmatter/smoke.py
+  s_c41952ded56f1a::t_9d9841f228fe71 4-5,9,15,150-170,179-220,263,271,289,298-301,307-315,318,404,407,410
+scripts/eval/frontmatter/test_smoke.py
+  s_c41952ded56f1a::t_0678a9542c6f14 1-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a06370245179283946757080596359f4464ab60f",
+  "prompts": {},
+  "sessions": {
+    "s_c41952ded56f1a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24a4c-86ba-77d3-8c60-28514b0b9d96",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
