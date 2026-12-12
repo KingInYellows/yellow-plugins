@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Portable fake Provider Protocol v1/v2 engine for yellow-goal tests only. Runs
+// Portable fake Provider Protocol v1/v2/v3 engine for yellow-goal tests only. Runs
 // two ways, both handled below, and never proxies to a real engine:
 //  1. Directly executable — GOAL_GEN_BIN points straight at this file, so
 //     argv is [thisFile, verb, ...flags].
@@ -22,6 +22,7 @@ const args = isPreloadMode
 
 const PROTOCOL_V1 = 'yellow-goal/provider-protocol/v1';
 const PROTOCOL_V2 = 'yellow-goal/provider-protocol/v2';
+const PROTOCOL_V3 = 'yellow-goal/provider-protocol/v3';
 const CAPABILITIES_SCHEMA_VERSION = 'yellow-goal/provider-capabilities/v1';
 const REQUEST_SCHEMA_VERSION = 'yellow-goal/request/v1';
 const RUN_EVENT_SCHEMA_VERSION = 'yellow-goal/run-event/v1';
@@ -153,7 +154,7 @@ async function handleVersion() {
   installIgnoreSigterm();
   maybeSelfSignal();
   await maybeCancellableDelay('FAKE_PROVIDER_VERSION_DELAY_MS');
-  const version = process.env.FAKE_PROVIDER_VERSION || '0.4.0';
+  const version = process.env.FAKE_PROVIDER_VERSION || '0.5.0';
   const mode = process.env.FAKE_PROVIDER_VERSION_MODE || 'ok';
   if (mode === 'empty') process.exit(1);
   if (mode === 'usage-error') {
@@ -195,22 +196,23 @@ function wantsProtocolV2() {
 }
 
 function baseCapabilities(version) {
-  const v2 = wantsProtocolV2();
+  const v3 = argOf('--protocol') === 'v3';
+  const supportedProtocols = [PROTOCOL_V1, PROTOCOL_V2];
+  if (v3) supportedProtocols.push(PROTOCOL_V3);
+  const real = wantsProtocolV2() || v3;
   return {
     schemaVersion: CAPABILITIES_SCHEMA_VERSION,
-    protocolVersion: v2 ? PROTOCOL_V2 : PROTOCOL_V1,
-    ...(v2 ? { supportedProtocols: [PROTOCOL_V1, PROTOCOL_V2] } : {}),
+    protocolVersion: v3 ? PROTOCOL_V3 : selectedProtocolId(),
+    ...(real ? { supportedProtocols } : {}),
     engineVersion: version,
     requestSchemaVersion: REQUEST_SCHEMA_VERSION,
     runEventSchemaVersion: RUN_EVENT_SCHEMA_VERSION,
     operations: [...REQUIRED_OPERATIONS],
-    capabilities: v2
-      ? [
-          'run.cancel.os-signal',
-          'run.executor.agx-claude-code',
-          ...REQUIRED_CAPABILITIES.filter((item) => item !== 'run.cancel.os-signal'),
-        ]
-      : [...REQUIRED_CAPABILITIES],
+    capabilities: [
+      ...REQUIRED_CAPABILITIES,
+      ...(real ? ['run.executor.agx-claude-code'] : []),
+      ...(v3 ? ['run.target-bound'] : []),
+    ].sort(),
     stubScenarios: [...STUB_SCENARIOS],
     limits: {
       maxEventBytes: 1_048_576,
@@ -240,6 +242,14 @@ function applyCapabilitiesDefect(caps, field) {
       break;
     case 'operations-missing':
       out.operations = out.operations.filter((o) => o !== 'run');
+      break;
+    case 'supportedProtocols':
+      out.supportedProtocols = [PROTOCOL_V1, PROTOCOL_V2];
+      break;
+    case 'target-bound':
+      out.capabilities = out.capabilities.filter(
+        (c) => c !== 'run.target-bound'
+      );
       break;
     case 'capabilities-missing':
       out.capabilities = out.capabilities.filter((c) => c !== 'run.timeout');
@@ -277,7 +287,7 @@ async function handleCapabilities() {
   installIgnoreSigterm();
   maybeSelfSignal();
   await maybeCancellableDelay('FAKE_PROVIDER_CAPABILITIES_DELAY_MS');
-  const version = process.env.FAKE_PROVIDER_VERSION || '0.4.0';
+  const version = process.env.FAKE_PROVIDER_VERSION || '0.5.0';
   const mode = process.env.FAKE_PROVIDER_CAPABILITIES_MODE || 'ok';
   if (mode === 'empty') process.exit(1);
   if (mode === 'usage-error') {
@@ -383,9 +393,48 @@ function writeBundleRecord(name, value) {
   writeFileSync(join(bundle, name), JSON.stringify(value));
 }
 
+function targetManifest() {
+  const values = (key) =>
+    args.flatMap((arg, index) => (arg === key ? [args[index + 1]] : []));
+  return {
+    schemaVersion: 'yellow-goal/target-bound-manifest/v1',
+    protocolId: PROTOCOL_V3,
+    engineVersion: process.env.FAKE_PROVIDER_VERSION || '0.5.0',
+    targetRepository: join(process.cwd(), 'fixture-target'),
+    baseSha: argOf('--base-sha'),
+    requestHash: 'ab'.repeat(32),
+    milestonePrompt: argOf('--prompt'),
+    promptDigest: '12'.repeat(32),
+    allowedPaths: values('--allowed-path'),
+    requiredChecks: values('--required-check').map((check) =>
+      JSON.parse(check)
+    ),
+    requiredChecksDigest: '34'.repeat(32),
+    roMounts: values('--ro-mount'),
+    maxAttempts: Number(argOf('--max-attempts')),
+    model: 'fixture-model',
+    permissionMode: 'acceptEdits',
+    allowedTools: values('--allowed-tool'),
+    disallowedTools: [],
+    maxTurns: Number(argOf('--max-turns')),
+    caps: {
+      perActionUsd: Number(argOf('--per-action-usd')),
+      totalUsd: Number(argOf('--total-usd')),
+    },
+    actionTimeoutMs: 60000,
+    runWallClockMs: 120000,
+    authMode: argOf('--auth-mode'),
+    expiresInMinutes: 15,
+    evidence: {
+      bundleDir: argOf('--bundle-dir'),
+      spendLedgerPath: argOf('--spend-ledger'),
+    },
+  };
+}
+
 async function handleManifest() {
   captureInvocation();
-  const version = process.env.FAKE_PROVIDER_VERSION || '0.4.0';
+  const version = process.env.FAKE_PROVIDER_VERSION || '0.5.0';
   const body = {
     manifest: {
       schemaVersion: 'yellow-goal/run-manifest/v1',
@@ -400,9 +449,136 @@ async function handleManifest() {
     manifestHash: 'cd'.repeat(32),
     challenge: 'cdcd-cdcd',
   };
+  if (args.includes('--target-bound')) {
+    body.manifest = targetManifest();
+    delete body.challenge;
+  }
   writeBundleRecord('fake-manifest.json', { body, argv: args });
   await emit(body);
   process.exit(0);
+}
+
+// A rejected first attempt, followed by a second attempt. The approval
+// filename selects a fixture, never an executable or a real approval.
+async function handleTargetRun(mode, approvalId, event) {
+  const { targetRepository, baseSha, maxAttempts, roMounts, caps, evidence } =
+    targetManifest();
+  const identity = {
+    approvalId,
+    manifestHash: 'cd'.repeat(32),
+    targetRepositoryHonored: true,
+    baseSha,
+  };
+  const start = event('run.start', {
+    ...identity,
+    protocolVersion: PROTOCOL_V3,
+    executor: 'agx-claude-code',
+    simulation: false,
+    targetRepository,
+    maxAttempts,
+    roMounts,
+    caps,
+  });
+  const failed = mode === 'worker-failed';
+  const rejected = mode === 'verification-rejected';
+  const spends = [1, 2].map((attemptIndex) => {
+    const unmetered = failed && attemptIndex === 2;
+    return event('run.spend', {
+      approvalId,
+      attemptIndex,
+      costUsd: unmetered ? null : attemptIndex * 0.25,
+      turns: 2,
+      durationMs: 50,
+      exitClass: unmetered ? 'cost-unmetered' : 'success',
+    });
+  });
+  const attempts = [
+    {
+      attemptIndex: 1,
+      accepted: false,
+      reasons: ['check failed'],
+      candidatePatchBytes: 35,
+      outOfScopeChangesCount: 0,
+    },
+  ];
+  const outOfScopeChanges = rejected ? ['other.txt'] : [];
+  if (!failed) {
+    attempts.push({
+      attemptIndex: 2,
+      accepted: !rejected,
+      reasons: rejected ? ['out of scope'] : [],
+      candidatePatchBytes: 78,
+      outOfScopeChangesCount: outOfScopeChanges.length,
+    });
+  }
+  const payload = {
+    ...identity,
+    attempts,
+    // The engine sums known costs even if a later cost is null.
+    totalCostUsd: failed ? 0.25 : 0.75,
+  };
+  let stderr = null;
+  if (failed) {
+    Object.assign(payload, {
+      outcome: 'worker-failed',
+      attemptIndex: 2,
+      reason: 'cost-unmetered',
+      evidence: { stage: 'worker' },
+    });
+    stderr = { code: 'RUN_WORKER_FAILED', message: 'unmetered', approvalId };
+  } else {
+    Object.assign(payload, {
+      bundleDir: evidence.bundleDir,
+      outOfScopeChanges,
+      outOfScopeChangesCount: outOfScopeChanges.length,
+    });
+    if (rejected) {
+      Object.assign(payload, {
+        outcome: 'verification-rejected',
+        stopReason: 'max-attempts',
+        reasons: ['out of scope'],
+      });
+      stderr = {
+        code: 'RUN_VERIFICATION_REJECTED',
+        message: 'out of scope',
+        approvalId,
+      };
+    } else {
+      Object.assign(payload, {
+        outcome: 'verified',
+        candidateCommit: 'e'.repeat(40),
+        candidateBranch: `refs/heads/goal-gen/candidate/${approvalId}`,
+      });
+    }
+  }
+  const records = [start, ...spends, event('run.summary', payload)];
+  if (mode === 'simulation') start.payload.simulation = true;
+  if (mode === 'wrong-target') start.payload.targetRepositoryHonored = false;
+  if (mode === 'missing-approval') delete start.payload.approvalId;
+  if (mode === 'wrong-hash') start.payload.manifestHash = 'f'.repeat(64);
+  if (mode === 'wrong-base') payload.baseSha = 'b'.repeat(40);
+  if (mode === 'wrong-limit') start.payload.maxAttempts = 3;
+  if (mode === 'wrong-approval') spends[1].payload.approvalId = randomUUID();
+  if (mode === 'bad-sequence') spends[1].sequence++;
+  if (mode === 'duplicate-attempt') spends[1].payload.attemptIndex = 1;
+  if (mode === 'wrong-total') payload.totalCostUsd = 0.5;
+  if (mode === 'false-verdict') attempts[1].accepted = false;
+  if (mode === 'base-as-candidate') payload.candidateCommit = baseSha;
+  if (mode === 'invalid-approval') {
+    for (const record of records) record.payload.approvalId = 'invalid';
+    payload.candidateBranch = 'refs/heads/goal-gen/candidate/invalid';
+  }
+  if (mode === 'missing-commit') delete payload.candidateCommit;
+  if (mode === 'missing-branch') delete payload.candidateBranch;
+  if (mode === 'missing-bundle') delete payload.bundleDir;
+  if (mode === 'missing-summary') records.pop();
+  writeBundleRecord('fake-run.json', { argv: args, events: records, stderr });
+  let wire = serializeRecords(records);
+  if (mode === 'malformed') wire = 'not-json\n' + wire;
+  if (mode === 'truncated') wire = wire.slice(0, -8);
+  await writeOut(wire);
+  if (stderr) await writeStderr(stderr);
+  process.exit(stderr ? 1 : 0);
 }
 
 async function handleRealRun() {
@@ -424,6 +600,9 @@ async function handleRealRun() {
   const bundleDir = argOf('--bundle-dir');
   const runId = process.env.FAKE_PROVIDER_RUN_ID || randomUUID();
   const event = makeEventFactory(runId);
+  if (argOf('--protocol') === 'v3' && !mode.startsWith('refusal')) {
+    return handleTargetRun(mode, approvalId, event);
+  }
   const startPayload = {
     protocolVersion: PROTOCOL_V2,
     executor: 'agx-claude-code',

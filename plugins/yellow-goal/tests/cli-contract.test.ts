@@ -614,3 +614,245 @@ describe('run-real against the portable fake provider engine', () => {
     expect(fs.existsSync(path.join(bundle, 'fake-manifest.json'))).toBe(false);
   });
 });
+
+describe('run-target-bound against the portable fake provider engine', () => {
+  const env = {
+    GOAL_GEN_BIN: path.join(
+      packageRoot,
+      'tests/fixtures/fake-provider-engine.mjs'
+    ),
+  };
+  const baseSha = 'a'.repeat(40);
+  const check = { id: 'unit', command: 'pnpm test:unit', cwd: '.' };
+  const prompt = 'Repair the parser and its tests';
+
+  function targetArgs(mode: string) {
+    const bundle = path.join(scratch, `target-bundle-${mode}`);
+    const approval = path.join(scratch, `mode-${mode}.json`);
+    const args = [
+      'run-target-bound',
+      'req.json',
+      '--approval',
+      approval,
+      '--base-sha',
+      baseSha,
+      '--prompt',
+      prompt,
+      '--allowed-path',
+      'src/parser.ts',
+      '--allowed-path',
+      'tests/parser.test.ts',
+      '--required-check',
+      JSON.stringify(check),
+      '--ro-mount',
+      'node_modules',
+      '--max-attempts',
+      '2',
+      '--max-turns',
+      '4',
+      '--per-action-usd',
+      '1',
+      '--total-usd',
+      '5',
+      '--auth-mode',
+      'subscription',
+      '--allowed-tool',
+      'Edit',
+      '--bundle-dir',
+      bundle,
+      '--spend-ledger',
+      path.join(scratch, `ledger-${mode}.jsonl`),
+    ];
+    return { args, bundle, approval };
+  }
+
+  it('can display the manifest without starting a run', async () => {
+    const {args, bundle} = targetArgs('preview');
+    const result = await runCli([...args, '--preview'], env);
+    expect(result.exitCode).toBe(0);
+    expect(parseSingleJsonLine(result.stdout)).toMatchObject({
+      outcome: 'preview', eventCount: 0, manifest: {manifest: {baseSha}},
+    });
+    expect(fs.existsSync(path.join(bundle, 'fake-run.json'))).toBe(false);
+  });
+
+  it('reports the rendered manifest, both attempts, total and verified candidate', async () => {
+    const { args, bundle, approval } = targetArgs('verified');
+    fs.writeFileSync(approval, 'operator fixture');
+    const result = await runCli(args, env);
+    expect(result.exitCode).toBe(0);
+    const rendered = JSON.parse(
+      fs.readFileSync(path.join(bundle, 'fake-manifest.json'), 'utf8')
+    );
+    const run = JSON.parse(
+      fs.readFileSync(path.join(bundle, 'fake-run.json'), 'utf8')
+    );
+    expect(rendered.argv.slice(0, 2)).toEqual(['run', 'manifest']);
+    expect(rendered.argv).toContain('--target-bound');
+    expect(rendered.argv).not.toContain('--approval');
+    expect(run.argv[run.argv.indexOf('--protocol') + 1]).toBe('v3');
+    expect(run.argv[run.argv.indexOf('--executor') + 1]).toBe(
+      'agx-claude-code'
+    );
+    expect(run.argv[run.argv.indexOf('--approval') + 1]).toBe(approval);
+    expect(fs.readFileSync(approval, 'utf8')).toBe('operator fixture');
+    for (const argv of [rendered.argv, run.argv]) {
+      expect(argv).not.toContain('approve');
+      expect(argv).not.toContain('--yes');
+      expect(argv).not.toContain('--profile');
+      expect(argv.slice(-2)).toEqual(['--', 'req.json']);
+    }
+    const body = parseSingleJsonLine(result.stdout);
+    expect(body).toMatchObject({
+      ok: true,
+      operation: 'run-target-bound',
+      outcome: 'verified',
+      protocolVersion: 'yellow-goal/provider-protocol/v3',
+      engineVersion: PINNED_ENGINE_VERSION,
+      manifest: {
+        manifest: {
+          baseSha,
+          milestonePrompt: prompt,
+          maxAttempts: 2,
+          allowedPaths: ['src/parser.ts', 'tests/parser.test.ts'],
+          requiredChecks: [check],
+          roMounts: ['node_modules'],
+          caps: { perActionUsd: 1, totalUsd: 5 },
+        },
+        manifestHash: rendered.body.manifestHash,
+      },
+      spends: [
+        { attemptIndex: 1, costUsd: 0.25 },
+        { attemptIndex: 2, costUsd: 0.5 },
+      ],
+      totalCostUsd: 0.75,
+      bundleDir: bundle,
+      candidateCommit: 'e'.repeat(40),
+      candidateBranch: `refs/heads/goal-gen/candidate/${run.events[0].payload.approvalId}`,
+      outOfScopeChanges: [],
+    });
+    expect(body).toHaveProperty('manifest', rendered.body);
+  });
+
+  it.each(['refusal', 'refusal-known'])(
+    'reports %s without inventing a run or candidate',
+    async (mode) => {
+      const result = await runCli(targetArgs(mode).args, env);
+      expect(result.exitCode).toBe(1);
+      const body = parseSingleJsonLine(result.stdout);
+      expect(body).toMatchObject({
+        ok: false,
+        outcome: 'refused',
+        eventCount: 0,
+        refusalCode:
+          mode === 'refusal' ? 'APPROVAL_MISSING' : 'APPROVAL_CONSUMED',
+      });
+      expect(body).not.toHaveProperty('runId');
+      expect(body).not.toHaveProperty('bundleDir');
+      expect(body).not.toHaveProperty('candidateCommit');
+      if (mode === 'refusal') expect(body).not.toHaveProperty('approvalId');
+      else
+        expect(body).toHaveProperty(
+          'approvalId',
+          '11111111-1111-4111-8111-111111111111'
+        );
+    }
+  );
+
+  it('keeps unmetered worker spend unknown even after a metered attempt', async () => {
+    const result = await runCli(targetArgs('worker-failed').args, env);
+    expect(result.exitCode).toBe(1);
+    const body = parseSingleJsonLine(result.stdout);
+    expect(body).toMatchObject({
+      ok: false,
+      outcome: 'worker-failed',
+      totalCostUsd: null,
+      spends: [{ costUsd: 0.25 }, { costUsd: null }],
+    });
+    expect(body).not.toHaveProperty('bundleDir');
+    expect(body).not.toHaveProperty('candidateBranch');
+  });
+
+  it('reports rejection with the evidence bundle and scope changes only', async () => {
+    const { args, bundle } = targetArgs('verification-rejected');
+    const result = await runCli(args, env);
+    expect(result.exitCode).toBe(1);
+    const body = parseSingleJsonLine(result.stdout);
+    expect(body).toMatchObject({
+      ok: false,
+      outcome: 'verification-rejected',
+      totalCostUsd: 0.75,
+      bundleDir: bundle,
+      outOfScopeChanges: ['other.txt'],
+    });
+    expect(body).not.toHaveProperty('candidateBranch');
+    expect(body).not.toHaveProperty('candidateCommit');
+  });
+
+  it.each([
+    'simulation',
+    'wrong-target',
+    'missing-approval',
+    'wrong-hash',
+    'wrong-base',
+    'wrong-limit',
+    'wrong-approval',
+    'bad-sequence',
+    'duplicate-attempt',
+    'wrong-total',
+    'false-verdict',
+    'base-as-candidate',
+    'invalid-approval',
+    'missing-commit',
+    'missing-branch',
+    'missing-bundle',
+    'missing-summary',
+    'malformed',
+  ])('rejects invalid v3 output (%s)', async (mode) => {
+    const result = await runCli(targetArgs(mode).args, env);
+    expect(result.exitCode).toBe(1);
+    expect(parseSingleJsonLine(result.stdout)).toMatchObject({
+      ok: false,
+      error: { code: 'GOAL_PROTOCOL_INVALID' },
+    });
+  });
+
+  it.each([['0.49999999', 0], ['0.4999994', 1]] as const)(
+    'uses six-decimal attempt budgets for cap %s', async (cap, exitCode) => {
+      const {args} = targetArgs('round-' + cap);
+      args[args.indexOf('--per-action-usd') + 1] = cap;
+      expect((await runCli(args, env)).exitCode).toBe(exitCode);
+    }
+  );
+
+  it('reports a truncated terminal record as a transport failure', async () => {
+    const result = await runCli(targetArgs('truncated').args, env);
+    expect(result.exitCode).toBe(1);
+    expect(parseSingleJsonLine(result.stdout)).toMatchObject({
+      ok: false,
+      error: { code: 'GOAL_PROTOCOL_TRANSPORT' },
+    });
+  });
+
+  it.each([
+    [],
+    ['--yes'],
+    ['--executor', 'claude-code'],
+    ['--protocol=v2'],
+    ['--profile', 'config-repair'],
+    ['approve'],
+  ])(
+    'requires operator approval and denies overrides (%j)',
+    async (...extra) => {
+      const { args, bundle } = targetArgs('denied');
+      if (extra.length === 0) args.splice(args.indexOf('--approval'), 2);
+      const result = await runCli([...args, ...extra], env);
+      expect(result.exitCode).toBe(2);
+      expect(parseSingleJsonLine(result.stdout)).toMatchObject({
+        ok: false,
+        error: { code: 'GOAL_INVALID_INPUT' },
+      });
+      expect(fs.existsSync(bundle)).toBe(false);
+    }
+  );
+});

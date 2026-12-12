@@ -17,6 +17,7 @@ import {
   CONSUMER_LIMITS,
   parseSingleJsonObject,
   validateCapabilities,
+  validateTargetCapabilities,
   validateVersionProbe,
 } from '../dist/provider-protocol.js';
 
@@ -97,6 +98,15 @@ try {
   assert.ok(validated.supportedProtocols.includes('yellow-goal/provider-protocol/v2'));
   assert.ok(validated.capabilities.includes('run.executor.agx-claude-code'));
   assert.ok(!validated.capabilities.includes('run.executor.claude-code'));
+  const discovery = invoke(bin, ['capabilities', '--json', '--protocol', 'v3'], {}, { raw: true });
+  assert.equal(discovery.status, 0);
+  assert.equal(discovery.stderr.length, 0);
+  const v3 = validateTargetCapabilities(
+    parseSingleJsonObject(discovery.stdout, 'v3 discovery', CONSUMER_LIMITS.bootstrapMaxStdoutBytes),
+    PINNED_ENGINE_VERSION
+  );
+  assert.equal(v3.protocolVersion, 'yellow-goal/provider-protocol/v3');
+  assert.ok(v3.capabilities.includes('run.target-bound'));
   const capabilitiesUsage = invoke(bin, ['capabilities', 'extra']);
   assert.equal(capabilitiesUsage.status, 2);
   assert.equal(capabilitiesUsage.stdout, '');

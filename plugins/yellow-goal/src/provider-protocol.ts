@@ -1,14 +1,15 @@
 /**
  * Pure Provider Protocol validators. Stub streams are the v1 run-event
  * contract with the v2 protocol id (PP-01..PP-11 plus R23). Real-run streams
- * are the v2 `agx-claude-code` contract (R24, R29). No I/O, no child_process,
+ * use v2 for scratch runs and target-protocol.ts for v3. No I/O, no child_process,
  * no imports from yellow-goal source: these are consumer guards over
  * observable JSON/bytes, not a copy of the engine's schemas.
  */
 import { GoalEngineError } from './errors.js';
 
 export const PROTOCOL_V1 = 'yellow-goal/provider-protocol/v1' as const;
-/** Every consumer command that selects a protocol speaks v2. */
+export const PROTOCOL_V3 = 'yellow-goal/provider-protocol/v3' as const;
+/** Stub and scratch runs stay on v2. */
 export const PROTOCOL_VERSION = 'yellow-goal/provider-protocol/v2' as const;
 export const SUPPORTED_PROTOCOLS = [PROTOCOL_V1, PROTOCOL_VERSION] as const;
 export const REAL_RUN_EXECUTOR_CAPABILITY =
@@ -68,11 +69,13 @@ const ENGINE_STDOUT_TRANSPORT_CODE = 'RUN_STDOUT_TRANSPORT_FAILED';
 // Small shared predicates
 // ---------------------------------------------------------------------------
 
-function invalid(message: string): never {
+export function invalid(message: string): never {
   throw new GoalEngineError('GOAL_PROTOCOL_INVALID', message);
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
+export function isPlainObject(
+  value: unknown
+): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
@@ -80,7 +83,7 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
 }
 
-function isNonNegativeSafeInteger(value: unknown): value is number {
+export function isNonNegativeSafeInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
@@ -88,7 +91,7 @@ function isPositiveSafeInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
 
-function isFiniteNonNegativeNumber(value: unknown): value is number {
+export function isFiniteNonNegativeNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
 
@@ -106,7 +109,7 @@ function daysInMonth(year: number, month: number): number {
 /** Strict RFC 3339 date-time check on the literal calendar fields. Date.parse
  *  is deliberately not used: it normalizes impossible dates (Feb 30 -> Mar 2)
  *  instead of rejecting them. Leap second 60 is accepted per RFC 3339. */
-function isRfc3339Timestamp(value: unknown): value is string {
+export function isRfc3339Timestamp(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   const match = RFC3339_RE.exec(value);
   if (match === null) return false;
@@ -247,9 +250,11 @@ export interface CapabilitiesLimits {
   readonly writerFinalizationTimeoutMs: number;
 }
 
-export interface ValidatedCapabilities {
+export interface ValidatedCapabilities<
+  P extends string = typeof PROTOCOL_VERSION,
+> {
   readonly schemaVersion: typeof CAPABILITIES_SCHEMA_VERSION;
-  readonly protocolVersion: typeof PROTOCOL_VERSION;
+  readonly protocolVersion: P;
   readonly supportedProtocols: readonly string[];
   readonly engineVersion: string;
   readonly requestSchemaVersion: typeof REQUEST_SCHEMA_VERSION;
@@ -271,6 +276,23 @@ export function validateCapabilities(
   value: unknown,
   pinnedVersion: string
 ): ValidatedCapabilities {
+  return validateDiscovery(value, pinnedVersion, PROTOCOL_VERSION);
+}
+
+export function validateTargetCapabilities(
+  value: unknown,
+  pinnedVersion: string
+): ValidatedCapabilities<typeof PROTOCOL_V3> {
+  return validateDiscovery(value, pinnedVersion, PROTOCOL_V3);
+}
+
+function validateDiscovery<
+  P extends typeof PROTOCOL_VERSION | typeof PROTOCOL_V3,
+>(
+  value: unknown,
+  pinnedVersion: string,
+  expected: P
+): ValidatedCapabilities<P> {
   if (!isPlainObject(value)) invalid('capabilities must be a JSON object');
 
   const schemaVersion = value['schemaVersion'];
@@ -338,11 +360,18 @@ export function validateCapabilities(
   if (schemaVersion !== CAPABILITIES_SCHEMA_VERSION) {
     incompatible('unexpected capabilities schemaVersion', extras);
   }
-  if (protocolVersion !== PROTOCOL_VERSION) {
+  if (protocolVersion !== expected) {
     incompatible('unexpected protocolVersion', extras);
   }
   if (!containsAll(supportedProtocols, SUPPORTED_PROTOCOLS)) {
     incompatible('capabilities.supportedProtocols is missing v1 or v2', extras);
+  }
+  if (
+    expected === PROTOCOL_V3 &&
+    (!supportedProtocols.includes(PROTOCOL_V3) ||
+      !capabilities.includes('run.target-bound'))
+  ) {
+    incompatible('missing v3 protocol or run.target-bound capability', extras);
   }
   if (requestSchemaVersion !== REQUEST_SCHEMA_VERSION) {
     incompatible('unexpected requestSchemaVersion', extras);
@@ -396,7 +425,7 @@ export function validateCapabilities(
 
   return Object.freeze({
     schemaVersion: CAPABILITIES_SCHEMA_VERSION,
-    protocolVersion: PROTOCOL_VERSION,
+    protocolVersion: expected,
     supportedProtocols: Object.freeze([...supportedProtocols]),
     engineVersion,
     requestSchemaVersion: REQUEST_SCHEMA_VERSION,
@@ -1174,9 +1203,7 @@ export class RealRunStreamValidator {
     }
     const costUsd = payload['costUsd'];
     if (costUsd !== null && !isFiniteNonNegativeNumber(costUsd)) {
-      invalid(
-        'run.spend costUsd must be null or a finite nonnegative number'
-      );
+      invalid('run.spend costUsd must be null or a finite nonnegative number');
     }
     const turns = payload['turns'];
     if (turns !== null && !isNonNegativeSafeInteger(turns)) {
@@ -1303,13 +1330,17 @@ export function validateRealRunTerminalAgreement(input: {
   readonly exitCode: number | null;
   readonly signal: string | null;
   readonly stderr: Buffer;
-  readonly summary: ValidatedRealSummary;
+  readonly summary: Pick<ValidatedRealSummary, 'outcome' | 'approvalId'>;
 }): void {
   const { exitCode, signal, stderr, summary } = input;
   if (signal !== null) {
     invalid('process terminated by a signal, not a protocol terminal');
   }
-  if (exitCode === 1 && stderr.length > 0 && isEngineStdoutTransportFailure(stderr)) {
+  if (
+    exitCode === 1 &&
+    stderr.length > 0 &&
+    isEngineStdoutTransportFailure(stderr)
+  ) {
     throw new GoalEngineError(
       'GOAL_PROTOCOL_TRANSPORT',
       'engine reported stdout transport failure after the summary'

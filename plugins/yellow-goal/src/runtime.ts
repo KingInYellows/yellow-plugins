@@ -19,6 +19,7 @@ import {
   isEngineStdoutTransportFailure,
   parseSingleJsonObject,
   validateCapabilities,
+  validateTargetCapabilities,
   validateRealRunRefusal,
   validateRealRunTerminalAgreement,
   validateTerminalAgreement,
@@ -31,6 +32,12 @@ import {
 } from './provider-protocol.js';
 import type { SpawnEngine, SpawnResult } from './spawn.js';
 import { resolveEngineBin } from './spawn.js';
+import {
+  TargetRunStreamValidator,
+  validateTargetManifest,
+  validApprovalId,
+  type TargetSummary,
+} from './target-protocol.js';
 
 export interface RuntimeDeps {
   readonly spawn: SpawnEngine;
@@ -883,12 +890,24 @@ export interface RunRealInput {
   readonly signal?: AbortSignal;
 }
 
-export interface RunRealResult {
+export interface RunTargetInput extends Omit<RunRealInput, 'profile'> {
+  readonly preview?: boolean;
+  readonly baseSha: string;
+  readonly prompt: string;
+  readonly allowedPaths: readonly string[];
+  readonly requiredChecks: readonly string[];
+  readonly roMounts: readonly string[];
+  readonly maxAttempts: number;
+}
+
+type ApprovedInput = RunRealInput | RunTargetInput;
+
+export interface RunRealResult extends Partial<Omit<TargetSummary, 'outcome'>> {
   readonly engineVersion: string;
   readonly protocolVersion: string;
   /** Body returned by `run manifest --json`, unchanged. */
   readonly manifest: Record<string, unknown>;
-  readonly outcome: RealRunOutcomeKind | 'refused';
+  readonly outcome: RealRunOutcomeKind | 'refused' | 'preview';
   readonly eventCount: number;
   readonly runId?: string;
   readonly approvalId?: string;
@@ -902,10 +921,38 @@ function requireRealText(value: string, flag: string): void {
   if (value.length === 0) runStubUsageError(`missing required flag ${flag}`);
 }
 
-function validateRealInput(input: RunRealInput): void {
+function validateRealInput(input: ApprovedInput): void {
   requireRealText(input.request, '<request>');
   requireRealText(input.approvalPath, '--approval');
-  requireRealText(input.profile, '--profile');
+  if ('baseSha' in input) {
+    requireRealText(input.prompt, '--prompt');
+    if (
+      !/^[a-f0-9]{40}$/.test(input.baseSha) ||
+      !Number.isInteger(input.maxAttempts) ||
+      input.maxAttempts < 1 ||
+      input.maxAttempts > 3
+    ) {
+      runStubUsageError(
+        'expected --base-sha (40 lowercase hex) and --max-attempts (1..3)'
+      );
+    }
+    if (!input.allowedPaths.length || !input.requiredChecks.length) {
+      runStubUsageError(
+        'at least one --allowed-path and --required-check are required'
+      );
+    }
+    // parseArgs accepts --key=--flag. Never reinterpret a value as engine authority.
+    for (const value of Object.values(input).flat()) {
+      if (
+        typeof value === 'string' &&
+        (!value.trim() || value.startsWith('-'))
+      ) {
+        runStubUsageError(
+          'target-bound values must be nonempty and cannot begin with a hyphen'
+        );
+      }
+    }
+  } else requireRealText(input.profile, '--profile');
   requireRealText(input.maxTurns, '--max-turns');
   requireRealText(input.perActionUsd, '--per-action-usd');
   requireRealText(input.totalUsd, '--total-usd');
@@ -924,10 +971,24 @@ function validateRealInput(input: RunRealInput): void {
 }
 
 /** Flags shared by `run manifest` and the real run. Never `--yes`. */
-function realRunFlagArgv(input: RunRealInput): string[] {
-  const argv = [
-    '--profile',
-    input.profile,
+function realRunFlagArgv(input: ApprovedInput): string[] {
+  const argv: string[] = [];
+  if ('baseSha' in input) {
+    argv.push(
+      '--target-bound',
+      '--base-sha',
+      input.baseSha,
+      '--prompt',
+      input.prompt,
+      '--max-attempts',
+      String(input.maxAttempts)
+    );
+    for (const path of input.allowedPaths) argv.push('--allowed-path', path);
+    for (const check of input.requiredChecks)
+      argv.push('--required-check', check);
+    for (const mount of input.roMounts) argv.push('--ro-mount', mount);
+  } else argv.push('--profile', input.profile);
+  argv.push(
     '--max-turns',
     input.maxTurns,
     '--per-action-usd',
@@ -935,8 +996,8 @@ function realRunFlagArgv(input: RunRealInput): string[] {
     '--total-usd',
     input.totalUsd,
     '--auth-mode',
-    input.authMode,
-  ];
+    input.authMode
+  );
   for (const tool of input.allowedTools) argv.push('--allowed-tool', tool);
   argv.push(
     '--bundle-dir',
@@ -971,10 +1032,28 @@ function assertForwardingOnly(argv: readonly string[]): void {
   }
 }
 
-export async function runReal(
+export function runReal(
   deps: ProtocolRuntimeDeps,
   input: RunRealInput
 ): Promise<RunRealResult> {
+  return runApproved(deps, input, 'v2');
+}
+
+export function runTargetBound(
+  deps: ProtocolRuntimeDeps,
+  input: RunTargetInput
+): Promise<RunRealResult> {
+  return runApproved(deps, input, 'v3');
+}
+
+async function runApproved(
+  deps: ProtocolRuntimeDeps,
+  input: ApprovedInput,
+  protocol: 'v2' | 'v3'
+): Promise<RunRealResult> {
+  if ('baseSha' in input !== (protocol === 'v3')) {
+    runStubUsageError('manifest flags do not match the selected command');
+  }
   validateRealInput(input);
   const scratch = createOperationScratchDir(deps.env);
   try {
@@ -992,7 +1071,7 @@ export async function runReal(
 
 async function runRealInScratch(
   deps: ProtocolRuntimeDeps,
-  input: RunRealInput,
+  input: ApprovedInput,
   scratchDir: string
 ): Promise<RunRealResult> {
   const controller = new AbortController();
@@ -1025,7 +1104,7 @@ async function runRealInScratch(
 
 async function runRealPhases(
   deps: ProtocolRuntimeDeps,
-  input: RunRealInput,
+  input: ApprovedInput,
   scratchDir: string,
   lifecycle: RunStubLifecycle
 ): Promise<RunRealResult> {
@@ -1048,7 +1127,11 @@ async function runRealPhases(
     scratchDir,
     childEnvOverride: deps.childEnvOverride,
     realRunAuthMode:
-      input.authMode === 'api-key' ? 'api-key' : 'subscription',
+      'baseSha' in input && input.preview
+        ? undefined
+        : input.authMode === 'api-key'
+          ? 'api-key'
+          : 'subscription',
   });
   function runChild(
     argv: readonly string[],
@@ -1087,8 +1170,9 @@ async function runRealPhases(
   );
 
   checkNotCancelled();
+  const protocol = 'baseSha' in input ? 'v3' : 'v2';
   const capabilitiesResult = await runChild(
-    ['capabilities', '--json', '--protocol', 'v2'],
+    ['capabilities', '--json', '--protocol', protocol],
     BOOTSTRAP_LIMITS
   );
   probeOutcome(capabilitiesResult, 'capabilities');
@@ -1100,7 +1184,9 @@ async function runRealPhases(
       stderr: capabilitiesResult.stderr,
     });
   }
-  const capabilities = validateCapabilities(
+  const discover =
+    protocol === 'v3' ? validateTargetCapabilities : validateCapabilities;
+  const capabilities = discover(
     parseSingleJsonObject(
       capabilitiesResult.stdout,
       'capabilities probe',
@@ -1139,7 +1225,7 @@ async function runRealPhases(
   const runArgv = [
     'run',
     '--protocol',
-    'v2',
+    protocol,
     '--executor',
     'agx-claude-code',
     ...flags,
@@ -1155,7 +1241,19 @@ async function runRealPhases(
     ),
     maxTotalBytes: CONSUMER_LIMITS.maxStdoutBytes,
   });
-  const validator = new RealRunStreamValidator();
+  const validator =
+    'baseSha' in input
+      ? new TargetRunStreamValidator(validateTargetManifest(manifest, input))
+      : new RealRunStreamValidator();
+  if ('baseSha' in input && input.preview) {
+    return {
+      engineVersion,
+      protocolVersion: capabilities.protocolVersion,
+      manifest,
+      outcome: 'preview',
+      eventCount: 0,
+    };
+  }
   const onStdout = (chunk: Buffer): void => {
     for (const record of framer.push(chunk)) validator.accept(record);
   };
@@ -1229,6 +1327,19 @@ async function runRealPhases(
       );
     }
     const refusal = validateRealRunRefusal(runResult.stderr);
+    if (
+      protocol === 'v3' &&
+      (['RUN_VERIFICATION_REJECTED', 'RUN_WORKER_FAILED'].includes(
+        refusal.code
+      ) ||
+        (refusal.approvalId !== undefined &&
+          !validApprovalId(refusal.approvalId)))
+    ) {
+      throw new GoalEngineError(
+        'GOAL_PROTOCOL_INVALID',
+        'invalid target-bound refusal or missing event stream'
+      );
+    }
     return {
       ...base,
       outcome: 'refused',
@@ -1294,7 +1405,10 @@ async function runRealPhases(
     eventCount: snapshot.eventCount,
     runId: snapshot.runId,
     approvalId: snapshot.summary.approvalId,
-    ...(snapshot.spend !== undefined ? { spend: snapshot.spend } : {}),
+    ...('spends' in snapshot.summary ? snapshot.summary : {}),
+    ...('spend' in snapshot && snapshot.spend !== undefined
+      ? { spend: snapshot.spend }
+      : {}),
     ...(snapshot.summary.bundleDir !== undefined
       ? { bundleDir: snapshot.summary.bundleDir }
       : {}),

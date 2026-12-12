@@ -10,6 +10,7 @@ import {
   CONSUMER_LIMITS,
   JsonLinesFramer,
   PROTOCOL_V1,
+  PROTOCOL_V3,
   PROTOCOL_VERSION,
   REAL_RUN_EXECUTOR_CAPABILITY,
   REQUEST_SCHEMA_VERSION,
@@ -23,6 +24,7 @@ import {
   classifyPreflightFailure,
   parseSingleJsonObject,
   validateCapabilities,
+  validateTargetCapabilities,
   validateRealRunRefusal,
   validateRealRunTerminalAgreement,
   validateTerminalAgreement,
@@ -66,6 +68,27 @@ function makeCapabilities(
     ...overrides,
   };
 }
+
+describe('target-bound discovery', () => {
+  const v3 = makeCapabilities({
+    protocolVersion: PROTOCOL_V3,
+    supportedProtocols: [PROTOCOL_V1, PROTOCOL_VERSION, PROTOCOL_V3],
+    capabilities: [...REQUIRED_CAPABILITIES, REAL_RUN_EXECUTOR_CAPABILITY, 'run.target-bound'],
+  });
+  it('keeps the v2 and v3 handshakes distinct', () => {
+    expect(validateTargetCapabilities(v3, PIN).protocolVersion).toBe(PROTOCOL_V3);
+    expectGoalError(() => validateCapabilities(v3, PIN), 'GOAL_PROTOCOL_INCOMPATIBLE');
+  });
+  it.each([
+    {protocolVersion: PROTOCOL_VERSION},
+    {supportedProtocols: [PROTOCOL_V1, PROTOCOL_VERSION]},
+    {supportedProtocols: [PROTOCOL_V3]},
+    {capabilities: makeCapabilities()['capabilities']},
+    {engineVersion: 'wrong-pin'},
+  ])('refuses incomplete v3 discovery %j', defect => {
+    expectGoalError(() => validateTargetCapabilities({...v3, ...defect}, PIN), 'GOAL_PROTOCOL_INCOMPATIBLE');
+  });
+});
 
 describe('validateCapabilities', () => {
   it('accepts the exact engine-shaped happy path', () => {

@@ -81,7 +81,7 @@ it before editing a command, library or the staging pipeline.
   `installPath` with the library for this repository (never the open
   repository's tree), before classify),
   `/stack:select` (switch provider; never edits settings JSON, never falls back)
-- `/statusline:setup`, `/setup:all`, `/setup:claude-web`
+- `/statusline:setup`, `/setup:all` (goal-gen 0.5.0 for yellow-goal), `/setup:claude-web`
 - `/worktree:cleanup`, `/worktree:restack` (logic lives in
   `skills/git-worktree/scripts/worktree-restack.sh`; the command holds no `gt` /
   `gh stack` literals). `--abort` / `--continue` touch only recorded worktrees

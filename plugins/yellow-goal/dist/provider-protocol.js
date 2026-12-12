@@ -1,10 +1,16 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.RealRunStreamValidator = exports.REAL_RUN_OUTCOMES = exports.RunStreamValidator = exports.JsonLinesFramer = exports.CONSUMER_LIMITS = exports.STUB_SCENARIOS = exports.REQUIRED_CAPABILITIES = exports.REQUIRED_OPERATIONS = exports.RUN_EVENT_SCHEMA_VERSION = exports.REQUEST_SCHEMA_VERSION = exports.CAPABILITIES_SCHEMA_VERSION = exports.REAL_RUN_EXECUTOR_CAPABILITY = exports.SUPPORTED_PROTOCOLS = exports.PROTOCOL_VERSION = exports.PROTOCOL_V1 = void 0;
+exports.RealRunStreamValidator = exports.REAL_RUN_OUTCOMES = exports.RunStreamValidator = exports.JsonLinesFramer = exports.CONSUMER_LIMITS = exports.STUB_SCENARIOS = exports.REQUIRED_CAPABILITIES = exports.REQUIRED_OPERATIONS = exports.RUN_EVENT_SCHEMA_VERSION = exports.REQUEST_SCHEMA_VERSION = exports.CAPABILITIES_SCHEMA_VERSION = exports.REAL_RUN_EXECUTOR_CAPABILITY = exports.SUPPORTED_PROTOCOLS = exports.PROTOCOL_VERSION = exports.PROTOCOL_V3 = exports.PROTOCOL_V1 = void 0;
+exports.invalid = invalid;
+exports.isPlainObject = isPlainObject;
+exports.isNonNegativeSafeInteger = isNonNegativeSafeInteger;
+exports.isFiniteNonNegativeNumber = isFiniteNonNegativeNumber;
+exports.isRfc3339Timestamp = isRfc3339Timestamp;
 exports.boundedString = boundedString;
 exports.parseSingleJsonObject = parseSingleJsonObject;
 exports.validateVersionProbe = validateVersionProbe;
 exports.validateCapabilities = validateCapabilities;
+exports.validateTargetCapabilities = validateTargetCapabilities;
 exports.isEngineStdoutTransportFailure = isEngineStdoutTransportFailure;
 exports.validateTerminalAgreement = validateTerminalAgreement;
 exports.classifyPreflightFailure = classifyPreflightFailure;
@@ -13,13 +19,14 @@ exports.validateRealRunTerminalAgreement = validateRealRunTerminalAgreement;
 /**
  * Pure Provider Protocol validators. Stub streams are the v1 run-event
  * contract with the v2 protocol id (PP-01..PP-11 plus R23). Real-run streams
- * are the v2 `agx-claude-code` contract (R24, R29). No I/O, no child_process,
+ * use v2 for scratch runs and target-protocol.ts for v3. No I/O, no child_process,
  * no imports from yellow-goal source: these are consumer guards over
  * observable JSON/bytes, not a copy of the engine's schemas.
  */
 const errors_js_1 = require("./errors.js");
 exports.PROTOCOL_V1 = 'yellow-goal/provider-protocol/v1';
-/** Every consumer command that selects a protocol speaks v2. */
+exports.PROTOCOL_V3 = 'yellow-goal/provider-protocol/v3';
+/** Stub and scratch runs stay on v2. */
 exports.PROTOCOL_VERSION = 'yellow-goal/provider-protocol/v2';
 exports.SUPPORTED_PROTOCOLS = [exports.PROTOCOL_V1, exports.PROTOCOL_VERSION];
 exports.REAL_RUN_EXECUTOR_CAPABILITY = 'run.executor.agx-claude-code';
@@ -215,6 +222,12 @@ function incompatible(message, extras = {}) {
     throw new errors_js_1.GoalEngineError('GOAL_PROTOCOL_INCOMPATIBLE', message, extras);
 }
 function validateCapabilities(value, pinnedVersion) {
+    return validateDiscovery(value, pinnedVersion, exports.PROTOCOL_VERSION);
+}
+function validateTargetCapabilities(value, pinnedVersion) {
+    return validateDiscovery(value, pinnedVersion, exports.PROTOCOL_V3);
+}
+function validateDiscovery(value, pinnedVersion, expected) {
     if (!isPlainObject(value))
         invalid('capabilities must be a JSON object');
     const schemaVersion = value['schemaVersion'];
@@ -273,11 +286,16 @@ function validateCapabilities(value, pinnedVersion) {
     if (schemaVersion !== exports.CAPABILITIES_SCHEMA_VERSION) {
         incompatible('unexpected capabilities schemaVersion', extras);
     }
-    if (protocolVersion !== exports.PROTOCOL_VERSION) {
+    if (protocolVersion !== expected) {
         incompatible('unexpected protocolVersion', extras);
     }
     if (!containsAll(supportedProtocols, exports.SUPPORTED_PROTOCOLS)) {
         incompatible('capabilities.supportedProtocols is missing v1 or v2', extras);
+    }
+    if (expected === exports.PROTOCOL_V3 &&
+        (!supportedProtocols.includes(exports.PROTOCOL_V3) ||
+            !capabilities.includes('run.target-bound'))) {
+        incompatible('missing v3 protocol or run.target-bound capability', extras);
     }
     if (requestSchemaVersion !== exports.REQUEST_SCHEMA_VERSION) {
         incompatible('unexpected requestSchemaVersion', extras);
@@ -314,7 +332,7 @@ function validateCapabilities(value, pinnedVersion) {
     }
     return Object.freeze({
         schemaVersion: exports.CAPABILITIES_SCHEMA_VERSION,
-        protocolVersion: exports.PROTOCOL_VERSION,
+        protocolVersion: expected,
         supportedProtocols: Object.freeze([...supportedProtocols]),
         engineVersion,
         requestSchemaVersion: exports.REQUEST_SCHEMA_VERSION,
@@ -1010,7 +1028,9 @@ function validateRealRunTerminalAgreement(input) {
     if (signal !== null) {
         invalid('process terminated by a signal, not a protocol terminal');
     }
-    if (exitCode === 1 && stderr.length > 0 && isEngineStdoutTransportFailure(stderr)) {
+    if (exitCode === 1 &&
+        stderr.length > 0 &&
+        isEngineStdoutTransportFailure(stderr)) {
         throw new errors_js_1.GoalEngineError('GOAL_PROTOCOL_TRANSPORT', 'engine reported stdout transport failure after the summary');
     }
     if (summary.outcome === 'verified') {

@@ -3,20 +3,20 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.PINNED_ENGINE_ASSET_SHA256 = exports.PINNED_ENGINE_ASSET_URL = exports.PINNED_ENGINE_ASSET_NAME = exports.PINNED_ENGINE_COMMIT = exports.PINNED_ENGINE_TAG = exports.PINNED_ENGINE_VERSION = void 0;
 /**
  * Consumer pin for the yellow-goal engine. The blocking checks are the
- * runtime probes (`version --json` and `capabilities --json --protocol v2`
- * must report this exact engine version and the v2 protocol identity), not
+ * runtime probes (`version --json` and `capabilities --json --protocol v2|v3`
+ * must report this exact engine version and the selected protocol identity), not
  * the advisory registry pin linter. Bump only when a new engine tag has been
  * cut and verified: annotated tag, public GitHub Release asset, SHA-256, and
  * the blocking public-artifact compatibility job.
  *
  * `scripts/verify-goal-release.sh` and `tests/release-pin.test.ts` keep the
  * shell-side download/hash gate in agreement with these constants. This pin
- * is the already-published v0.4.0 asset (annotated tag peeled at
- * 63647f18cec3e1b1a7e8480914ec2efbff60b3c9). It is not a newer main commit.
+ * is the already-published v0.5.0 asset (annotated tag peeled at
+ * 3b8e85eac6276e71cad9c61b111d8d589975dc1b). It is not a newer main commit.
  */
-exports.PINNED_ENGINE_VERSION = '0.4.0';
-exports.PINNED_ENGINE_TAG = 'v0.4.0';
-exports.PINNED_ENGINE_COMMIT = '63647f18cec3e1b1a7e8480914ec2efbff60b3c9';
-exports.PINNED_ENGINE_ASSET_NAME = 'goal-gen-0.4.0.tgz';
-exports.PINNED_ENGINE_ASSET_URL = 'https://github.com/KingInYellows/yellow-goal/releases/download/v0.4.0/goal-gen-0.4.0.tgz';
-exports.PINNED_ENGINE_ASSET_SHA256 = 'e95639e3fcd9943d2ad996508f75d9012da71346699dbf0970fcac956db4ba78';
+exports.PINNED_ENGINE_VERSION = '0.5.0';
+exports.PINNED_ENGINE_TAG = 'v0.5.0';
+exports.PINNED_ENGINE_COMMIT = '3b8e85eac6276e71cad9c61b111d8d589975dc1b';
+exports.PINNED_ENGINE_ASSET_NAME = 'goal-gen-0.5.0.tgz';
+exports.PINNED_ENGINE_ASSET_URL = 'https://github.com/KingInYellows/yellow-goal/releases/download/v0.5.0/goal-gen-0.5.0.tgz';
+exports.PINNED_ENGINE_ASSET_SHA256 = 'fff0f99d1b849782ec67239377d7d5156a6dd6c05fdc9c777f6be16bef5e53ee';

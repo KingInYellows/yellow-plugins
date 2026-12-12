@@ -14,7 +14,13 @@ import { STUB_SCENARIOS, type StubScenario } from './provider-protocol.js';
 import * as runtime from './runtime.js';
 import { createDefaultSpawn } from './spawn.js';
 
-const KNOWN_OPERATIONS = ['setup', 'request', 'run-stub', 'run-real'] as const;
+const KNOWN_OPERATIONS = [
+  'setup',
+  'request',
+  'run-stub',
+  'run-real',
+  'run-target-bound',
+] as const;
 
 type DispatchResult =
   | runtime.SetupResult
@@ -169,19 +175,23 @@ function dispatchRunStub(
   });
 }
 
-function refuseRealRunSelector(rest: readonly string[]): void {
+function refuseRealRunSelector(rest: readonly string[], target: boolean): void {
   if (
     rest.some((arg) => arg === '--executor' || arg.startsWith('--executor='))
   ) {
     throw new UsageError(
-      'refusing --executor; run-real always uses agx-claude-code'
+      target
+        ? 'refusing --executor for target-bound runs'
+        : 'refusing --executor; run-real always uses agx-claude-code'
     );
   }
   if (
     rest.some((arg) => arg === '--protocol' || arg.startsWith('--protocol='))
   ) {
     throw new UsageError(
-      'refusing --protocol; run-real always uses protocol v2'
+      target
+        ? 'refusing --protocol; run-target-bound always uses protocol v3'
+        : 'refusing --protocol; run-real always uses protocol v2'
     );
   }
   if (rest.some((arg) => arg === '--yes' || arg.startsWith('--yes='))) {
@@ -204,16 +214,25 @@ function requireUsd(value: string, flag: string): string {
 }
 
 function dispatchRunReal(
+  target: boolean,
   rest: readonly string[],
   deps: runtime.ProtocolRuntimeDeps,
   controller: AbortController
 ): Promise<runtime.RunRealResult> {
-  refuseRealRunSelector(rest);
-  const { values, positionals } = parseArgs({
+  refuseRealRunSelector(rest, target);
+  const { values, positionals, tokens } = parseArgs({
     args: rest,
+    tokens: true,
     options: {
       approval: { type: 'string' },
       profile: { type: 'string' },
+      preview: { type: 'boolean' },
+      'base-sha': { type: 'string' },
+      prompt: { type: 'string' },
+      'allowed-path': { type: 'string', multiple: true },
+      'required-check': { type: 'string', multiple: true },
+      'ro-mount': { type: 'string', multiple: true },
+      'max-attempts': { type: 'string' },
       'max-turns': { type: 'string' },
       'per-action-usd': { type: 'string' },
       'total-usd': { type: 'string' },
@@ -230,19 +249,54 @@ function dispatchRunReal(
     strict: true,
     allowPositionals: true,
   });
+  const seen = new Set<string>();
+  for (const token of tokens) {
+    if (token.kind !== 'option') continue;
+    const key = token.name;
+    if (
+      target
+        ? key === 'profile'
+        : [
+            'preview',
+            'base-sha',
+            'prompt',
+            'allowed-path',
+            'required-check',
+            'ro-mount',
+            'max-attempts',
+          ].includes(key)
+    ) {
+      throw new UsageError('unsupported option --' + key);
+    }
+    if (
+      target &&
+      seen.has(key) &&
+      ![
+        'allowed-tool',
+        'disallowed-tool',
+        'allowed-path',
+        'required-check',
+        'ro-mount',
+      ].includes(key)
+    ) {
+      throw new UsageError('duplicate option --' + key);
+    }
+    seen.add(key);
+  }
   const request = positionals[0];
   if (
     positionals.length !== 1 ||
     typeof request !== 'string' ||
     request.length === 0
   ) {
-    throw new UsageError('run-real requires exactly one <request> argument');
+    throw new UsageError(
+      (target ? 'run-target-bound' : 'run-real') +
+        ' requires exactly one <request> argument'
+    );
   }
   const authMode = requireString(values['auth-mode'], '--auth-mode');
   if (authMode !== 'subscription' && authMode !== 'api-key') {
-    throw new UsageError(
-      '--auth-mode must be subscription or api-key'
-    );
+    throw new UsageError('--auth-mode must be subscription or api-key');
   }
   const allowedTools = values['allowed-tool'] ?? [];
   if (allowedTools.length === 0) {
@@ -251,10 +305,9 @@ function dispatchRunReal(
   const actionTimeout = values['action-timeout-ms'];
   const wallClock = values['run-wall-clock-ms'];
   const expires = values['expires-in-minutes'];
-  return runtime.runReal(deps, {
+  const shared = {
     request,
     approvalPath: requireString(values.approval, '--approval'),
-    profile: requireString(values.profile, '--profile'),
     maxTurns: requirePositiveInt(
       requireString(values['max-turns'], '--max-turns'),
       '--max-turns'
@@ -273,18 +326,43 @@ function dispatchRunReal(
     spendLedger: requireString(values['spend-ledger'], '--spend-ledger'),
     ...(values.model !== undefined ? { model: values.model } : {}),
     ...(actionTimeout !== undefined
-      ? { actionTimeoutMs: requirePositiveInt(actionTimeout, '--action-timeout-ms') }
+      ? {
+          actionTimeoutMs: requirePositiveInt(
+            actionTimeout,
+            '--action-timeout-ms'
+          ),
+        }
       : {}),
     ...(wallClock !== undefined
       ? { runWallClockMs: requirePositiveInt(wallClock, '--run-wall-clock-ms') }
       : {}),
     ...(expires !== undefined
-      ? { expiresInMinutes: requirePositiveInt(expires, '--expires-in-minutes') }
+      ? {
+          expiresInMinutes: requirePositiveInt(expires, '--expires-in-minutes'),
+        }
       : {}),
     ...(values['disallowed-tool'] !== undefined
       ? { disallowedTools: values['disallowed-tool'] }
       : {}),
     signal: controller.signal,
+  };
+  if (target) {
+    return runtime.runTargetBound(deps, {
+      ...shared,
+      preview: values.preview,
+      baseSha: requireString(values['base-sha'], '--base-sha'),
+      prompt: requireString(values.prompt, '--prompt'),
+      allowedPaths: values['allowed-path'] ?? [],
+      requiredChecks: values['required-check'] ?? [],
+      roMounts: values['ro-mount'] ?? [],
+      maxAttempts: Number(
+        requirePositiveInt(values['max-attempts'] ?? '1', '--max-attempts')
+      ),
+    });
+  }
+  return runtime.runReal(deps, {
+    ...shared,
+    profile: requireString(values.profile, '--profile'),
   });
 }
 
@@ -308,10 +386,16 @@ async function dispatch(
       void _testOnlyScratch;
       return dispatchRunStub(rest, { env: productionEnv }, controller);
     }
+    case 'run-target-bound':
     case 'run-real': {
       const { GOAL_GEN_SCRATCH: _testOnlyScratch, ...productionEnv } = deps.env;
       void _testOnlyScratch;
-      return dispatchRunReal(rest, { env: productionEnv }, controller);
+      return dispatchRunReal(
+        operation === 'run-target-bound',
+        rest,
+        { env: productionEnv },
+        controller
+      );
     }
     default:
       throw new UsageError(
@@ -371,14 +455,22 @@ async function main(): Promise<void> {
   }
 
   try {
-    // Only the async run-stub and run-real lifecycles listen to the
+    // Only the asynchronous run commands listen to the
     // controller; the synchronous setup/request paths keep Node's default
     // signal behavior.
-    if (operation === 'run-stub' || operation === 'run-real') {
+    if (
+      operation === 'run-stub' ||
+      operation === 'run-real' ||
+      operation === 'run-target-bound'
+    ) {
       installSignalForwarding();
     }
     const result = await dispatch(operation, rest, buildDeps(), controller);
-    if ('outcome' in result && result.outcome !== 'verified') {
+    if (
+      'outcome' in result &&
+      result.outcome !== 'verified' &&
+      result.outcome !== 'preview'
+    ) {
       printJson({ ok: false, operation: resolvedOperation, ...result });
       process.exitCode = 1;
       return;

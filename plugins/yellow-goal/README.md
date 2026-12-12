@@ -1,7 +1,7 @@
 # yellow-goal
 
 Claude Code bridge to the yellow-goal engine: read-only request operations, a
-zero-spend stub run, and a user-only approval-gated real run that can spend.
+zero-spend stub run, and user-only approved runs that can spend.
 Installs as `yellow-goal@yellow-plugins` and talks to `goal-gen` **as a
 process**.
 
@@ -13,12 +13,12 @@ process**.
 ```
 
 Put a pinned `goal-gen` binary on PATH (GitHub Release tarball
-`goal-gen-0.4.0.tgz` from annotated tag `v0.4.0`; URL and SHA-256 in
+`goal-gen-0.5.0.tgz` from annotated tag `v0.5.0`; URL and SHA-256 in
 `src/pin.ts`), then run `/goal:setup`.
 
 ## Commands
 
-- `/goal:setup` — probe `goal-gen version --json` against pin `0.4.0`
+- `/goal:setup` — probe `goal-gen version --json` against pin `0.5.0`
 - `/goal:request` — `request create` / `request validate`
 - `/goal:run-stub` — one deterministic, zero-spend Provider Protocol v2 stub
   scenario (`success`, `failed`, `budget-exhausted`, `await-cancel`) through the
@@ -26,10 +26,23 @@ Put a pinned `goal-gen` binary on PATH (GitHub Release tarball
 - `/goal:run-real` — user-only real run. Displays the engine-rendered manifest,
   forwards an operator approval path, never passes `--yes`, never mints an
   approval, and reports spend and the bundle path when the outcome has them
+- `/goal:run-target-bound` — user-only v3. Preview the approved manifest,
+  then report each attempt, cumulative spend (unknown if unmetered), scope
+  changes and the evidence bundle. Only verification success returns a local
+  candidate branch and commit for the operator to review.
 
-This plugin spawns the engine's version, capabilities (`--protocol v2`),
+Follow the [0.5.0 operator instructions](https://github.com/KingInYellows/yellow-goal/blob/v0.5.0/goal-gen/docs/operator-target-bound-run.md)
+on Linux. Supply the request file, `--approval`, base SHA, prompt, paths,
+checks, tools, authentication mode, caps and evidence flags from the
+operator's approval. The command supplies the executor, protocol and
+target-bound switch itself. Keep request, approval, bundle and ledger paths
+relative to the current directory. Evidence must stay outside the target.
+No plugin command issues an approval. A subscription login alone does not
+guarantee included usage.
+
+This plugin spawns the engine's version, capabilities (v2 or v3),
 request-create, request-validate, stub `run --executor stub --protocol v2`,
-and real `run --protocol v2 --executor agx-claude-code` operations.
+manifest and approved `run` operations with `agx-claude-code`.
 The real-run executor id is fixed; callers cannot select `--executor claude-code`
 or a protocol. It never invokes `analyze` or `claude -p`, and never imports
 yellow-goal source. Every request probes the pinned artifact version before
@@ -41,4 +54,4 @@ identities.
 - [Loop/graph lineage note](../../docs/research/2026-09-17-loop-graph-vs-yellow-harness.md)
   — community Loop Engineering, ADK 2, and goal-gen GOAP are three lineages.
   Mappings are analogous, not identity. This plugin remains a process bridge
-  (`/goal:setup`, `/goal:request`, `/goal:run-stub`, `/goal:run-real`).
+  (`/goal:setup`, `/goal:request`, `/goal:run-stub`, `/goal:run-real`, `/goal:run-target-bound`).

@@ -213,7 +213,7 @@
     },
     {
       "name": "yellow-goal",
-      "description": "yellow-goal engine bridge — probe a pinned goal-gen process, create/validate request packets, run zero-spend stub scenarios, and forward a user-only approval-gated real run. Never imports the engine.",
+      "description": "yellow-goal engine bridge — probe a pinned goal-gen process, create/validate request packets, run zero-spend stub scenarios, and forward operator approvals for scratch or target-bound runs. Never imports the engine.",
       "version": "0.4.3",
       "author": {
         "name": "KingInYellows"

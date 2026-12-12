@@ -1,7 +1,7 @@
 ---
 name: goal:run-stub
 # prettier-ignore
-description: 'Run one zero-spend, deterministic Provider Protocol v2 stub scenario (success | failed | budget-exhausted | await-cancel) through the pinned goal-gen engine and report the validated terminal summary. Use when verifying the engine process contract or a request packet end to end without any real executor. A real, paid run is typed-only: tell the user to run /goal:run-real.'
+description: 'Run one zero-spend, deterministic Provider Protocol v2 stub scenario (success | failed | budget-exhausted | await-cancel) through the pinned goal-gen engine and report the validated terminal summary. Use when verifying the engine process contract or a request packet end to end without any real executor. Typed-only: /goal:run-real and /goal:run-target-bound.'
 argument-hint:
   '<request-file> [--scenario success|failed|budget-exhausted|await-cancel]
   [--timeout-ms <n>] [--yes]'

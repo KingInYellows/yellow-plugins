@@ -1,7 +1,7 @@
 # yellow-goal Plugin
 
 Process bridge to the yellow-goal `goal-gen` engine: read-only request
-operations, a fixed-authority zero-spend stub run, and a user-only real run.
+operations, a fixed-authority zero-spend stub run, and user-only approved runs.
 Spawn the engine, parse
 JSON stdout / structured stderr, discriminate exit codes 0 / 2 / 1. **Never**
 import TypeScript from yellow-goal, `npm link` it, or copy its schemas as a
@@ -9,7 +9,7 @@ second source of truth.
 
 ## Process contract
 
-- Pin: `0.4.0` in `src/pin.ts` (annotated tag `v0.4.0`, public Release asset URL
+- Pin: `0.5.0` in `src/pin.ts` (annotated tag `v0.5.0`, public Release asset URL
   and SHA-256 live there too). `/goal:setup` fail-closes on missing binary
   (`GOAL_ENGINE_MISSING`) or `engineVersion` mismatch
   (`GOAL_ENGINE_VERSION_MISMATCH`). `tests/release-pin.test.ts` keeps
@@ -22,8 +22,8 @@ second source of truth.
   pin the run-stub scratch directory with `GOAL_GEN_SCRATCH`) in tests only.
   Create/validate probe the pin before acting. `run-stub` uses the async
   transport with a consumer deadline of 120 s plus the engine timeout.
-- Each successful engine operation emits exactly one JSON line with empty
-  stderr. Usage failures use structured stderr and exit 2. Schema-invalid
+- Successful probes emit one JSON line with empty stderr. Runs stream
+  JSON Lines. Usage failures use structured stderr and exit 2. Schema-invalid
   validation uses `{valid:false,errors}` on stdout, empty stderr, and exit 1.
 - Never `run --executor claude-code`, never `npm run runner`, never live
   `analyze` (it can spawn `claude -p`).
@@ -41,6 +41,15 @@ second source of truth.
   passes `--yes`, and never mints an approval (`run approve` is not invoked).
   After the CLI returns, report the `manifest` body first, then spend and the
   bundle path when the outcome has them.
+- `/goal:run-target-bound` — user-only, fixed v3. Display the offline
+  `--preview` rendering before forwarding the same flags and operator approval
+  path. `src/target-protocol.ts` binds ordered attempt spend and the terminal
+  verdict to the rendered target, caps, base, manifest hash and approval ID.
+  Unknown cost stays unknown. The candidate is local and awaits review.
+  [Engine issue #168](https://github.com/KingInYellows/yellow-goal/issues/168)
+  is outside the pin. Recheck summary truncation, refusal approval IDs and
+  interrupted finalization at the next release. Missing terminal evidence
+  cannot establish success or absence of a candidate.
 
 Out of scope: inspect / analyze / compile / the legacy `claude-code` executor.
 Callers cannot select an executor, protocol, target, provider, raw argv, or
@@ -64,9 +73,9 @@ test-only preload (`tests/fixtures/fake-engine.mjs`), so no shell fixture or
 ambient engine is needed. Do not point tests at a product clone.
 
 The blocking `Released Goal Engine Compatibility` CI job downloads the public
-GitHub Release `v0.4.0` tarball, verifies its SHA-256 before installing it into
+GitHub Release `v0.5.0` tarball, verifies its SHA-256 before installing it into
 a temporary consumer with lifecycle scripts ignored, and verifies version, the
-`capabilities --json --protocol v2` handshake, create/validate, usage errors, schema
+v2 and v3 discovery handshakes, offline target manifest rendering, create/validate, usage errors, schema
 rejection, and incompatible identity, then `tests/release-protocol-smoke.mjs`
 drives `run-stub` through the consumer CLI against that installed asset:
 success, failed, budget-exhausted, the noninteractive DoD gate, the engine

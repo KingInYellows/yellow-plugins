@@ -1,5 +1,5 @@
 // Explicit released-artifact Provider Protocol v2 smoke through the consumer
-// CLI. Not discovered by the fake-only unit suite. Drives only the fixed
+// CLI. Not discovered by the fake-only unit suite. Exercises offline v3 manifest rendering and the fixed
 // `run-stub` operation against the installed public engine: every scenario,
 // the noninteractive DoD gate, the engine timeout and a consumer-forwarded
 // SIGTERM. A failing `claude`/`codex` trap sits first on PATH and the scratch
@@ -19,6 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { PINNED_ENGINE_VERSION } from '../dist/pin.js';
+import { validateTargetManifest } from '../dist/target-protocol.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cli = path.join(root, 'dist', 'cli.js');
@@ -152,6 +153,25 @@ try {
   ]);
   assert.equal(validated.status, 0, validated.stderr);
 
+  // Offline rendering has no approval path or executor. Never start a v3 worker.
+  const expected = {
+    baseSha: before.head, prompt: 'Check the fixture', maxAttempts: 2,
+    perActionUsd: '0.5', totalUsd: '1', authMode: 'subscription',
+  };
+  const rendered = invoke(bin, [
+    'run', 'manifest', '--target-bound', '--base-sha', expected.baseSha,
+    '--prompt', expected.prompt, '--allowed-path', 'src/**', '--required-check',
+    JSON.stringify({ id: 'fixture', command: 'true', cwd: '.' }),
+    '--max-attempts', String(expected.maxAttempts), '--max-turns', '3',
+    '--per-action-usd', expected.perActionUsd, '--total-usd', expected.totalUsd,
+    '--auth-mode', expected.authMode, '--allowed-tool', 'Read(./**)',
+    '--bundle-dir', path.join(scratch, 'bundle'),
+    '--spend-ledger', path.join(scratch, 'ledger'), '--json', '--', request,
+  ]);
+  assert.equal(rendered.status, 0, rendered.stderr);
+  assert.equal(rendered.stderr, '');
+  validateTargetManifest(json(rendered.stdout), expected);
+
   // success
   {
     const { result, body } = runStub([
@@ -228,7 +248,9 @@ try {
     child.stderr.on('data', (chunk) => {
       stderr += chunk;
     });
-    setTimeout(() => child.kill('SIGTERM'), 3000);
+    // Allow all three cold engine starts on loaded runners. A signal during
+    // discovery exercises no forwarding and produces no runId.
+    const cancel = setTimeout(() => child.kill('SIGTERM'), 10_000);
     const exit = await new Promise((resolve, reject) => {
       // Bounded like every invoke(): a stalled consumer or engine must fail
       // the gate, never hang it.
@@ -237,6 +259,7 @@ try {
         reject(new Error('forwarded-SIGTERM smoke did not close within 60s'));
       }, 60_000);
       child.once('close', (code, signal) => {
+        clearTimeout(cancel);
         clearTimeout(watchdog);
         resolve({ code, signal });
       });

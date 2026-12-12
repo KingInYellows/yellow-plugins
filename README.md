@@ -51,7 +51,7 @@ provider-neutral `stack-decompose` skill writes the plan's
 | `yellow-devin`        | Devin.AI V3 API integration — delegate tasks, manage sessions, orchestrate plan-implement-review chains (legacy — see yellow-cursor)   | 1 agent, 9 commands, 1 skill, 1 MCP            |
 | `yellow-jules`        | Google Jules integration (deprecated: read-only after 2026-11-11, off 2026-12-31) — delegate, supervise, review sessions under grants  | 10 commands, 2 skills                          |
 | `yellow-docs`         | Documentation audit, generation, and evidence-backed technical diagrams for any repository                                             | 10 agents, 6 commands, 3 skills                |
-| `yellow-goal`         | Process bridge to the yellow-goal `goal-gen` engine (setup/request, stub run, approval-gated real run that may spend)                  | 4 commands                                     |
+| `yellow-goal`         | Process bridge to the yellow-goal `goal-gen` engine (setup/request, stub run, approved scratch and target-bound runs that may spend)    | 5 commands                                     |
 | `yellow-linear`       | Linear MCP integration with PM workflows for issues, projects, initiatives, cycles, and documents                                      | 3 agents, 9 commands, 1 skill, 1 MCP           |
 | `yellow-morph`        | Intelligent code editing and search via Morph Fast Apply and WarpGrep                                                                  | 2 commands, 1 hook, 1 MCP                      |
 | `yellow-research`     | Deep research with Ceramic, DeepWiki, Perplexity, Tavily, EXA, and Parallel Task MCPs                                                  | 2 agents, 4 commands, 3 skills, 1 hook, 6 MCPs |
@@ -305,9 +305,10 @@ project's `.ruvector/` store.
 
 ### yellow-goal (process bridge)
 
-`/goal:setup`, `/goal:request`, and `/goal:run-stub` stay zero-spend. The fourth
-command, `/goal:run-real`, is user-only: it displays the engine manifest,
-forwards an operator-supplied approval path, and may spend. Default
+`/goal:setup`, `/goal:request`, and `/goal:run-stub` stay zero-spend. Only the user
+can start `/goal:run-real` (v2 scratch) or `/goal:run-target-bound` (v3
+candidate at an approved base commit). Both require an operator approval
+path and can spend. The engine pin is 0.5.0. Explicit
 `--auth-mode subscription` uses the operator Claude Code login.
 `--auth-mode api-key` forwards `ANTHROPIC_API_KEY` from the environment. Never
 commit that key. Put the pinned `goal-gen` binary on PATH, then run
@@ -400,7 +401,7 @@ yellow-plugins/
 │   ├── yellow-debt/           # Debt audit (7 agents, 6 commands, 2 skills, 1 hook)
 │   ├── yellow-devin/          # Devin.AI, legacy (1 agent, 9 commands, 1 skill, 1 MCP)
 │   ├── yellow-docs/           # Documentation (10 agents, 6 commands, 3 skills)
-│   ├── yellow-goal/           # yellow-goal engine bridge (4 commands)
+│   ├── yellow-goal/           # yellow-goal engine bridge (5 commands)
 │   ├── yellow-jules/          # Google Jules, deprecated, grant-gated (10 commands, 2 skills)
 │   ├── yellow-linear/         # Linear PM (3 agents, 9 commands, 1 skill, 1 MCP)
 │   ├── yellow-morph/          # Morph code editing and search (2 commands, 1 hook, 1 MCP)
