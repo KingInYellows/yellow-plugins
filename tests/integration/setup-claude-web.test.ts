@@ -224,7 +224,9 @@ describe('/setup:claude-web', () => {
       expect(readFileSync(summaryPath, 'utf8')).toContain(label);
     }
   );
+});
 
+describe('/setup:claude-web README input', () => {
   function prepareReadme() {
     const step = parse(run(fence('preview api'))).jobs.summary.steps[2];
     expect(step.run).not.toContain('${{');
@@ -280,7 +282,9 @@ describe('/setup:claude-web', () => {
       expect(existsSync(join(root, 'summary'))).toBe(false);
     }
   );
+});
 
+describe('/setup:claude-web existing files and directories', () => {
   it('keeps exclusive creation in the audited directory if .github is replaced', () => {
     const swap = `
 import importlib.util, os, sys
