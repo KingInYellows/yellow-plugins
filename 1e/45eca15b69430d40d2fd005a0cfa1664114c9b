@@ -1,0 +1,39 @@
+plugins/yellow-research/tests/research-budget.bats
+  s_27b4262e97fd58::t_00b29f5a39b6dc 120-134
+  s_27b4262e97fd58::t_7d6130dac40677 50-51,80-114,117-119,135-144,159-161,267-274,306
+  s_27b4262e97fd58::t_2bd5d302f3caf2 57,115-116
+  s_27b4262e97fd58::t_55715a2df27445 182-198
+plugins/yellow-research/scripts/research-budget-probe.py
+  s_27b4262e97fd58::t_55715a2df27445 42-43,45-49
+  s_27b4262e97fd58::t_e3da2a4b52a50a 41
+plugins/yellow-research/README.md
+  s_27b4262e97fd58::t_f4f0a799ab894b 115-123
+.changeset/research-provider-request-budget.md
+  s_27b4262e97fd58::t_1398469058dc35 5-7
+plugins/yellow-research/scripts/research-budget.py
+  s_27b4262e97fd58::t_00b29f5a39b6dc 42,54,61,63-65,93,248,278
+  s_27b4262e97fd58::t_354795c42e3195 7,28-32,39-41,46,49,53,57-60,62,66-83,95-99,107-108,141-173,177,204-215,254,303-304
+docs/research/research-provider-usage.md
+  s_27b4262e97fd58::t_1398469058dc35 48-49,51-57,60-61,63-67,78-86
+  s_27b4262e97fd58::t_f4f0a799ab894b 50,58-59,62,77
+plugins/yellow-research/CLAUDE.md
+  s_27b4262e97fd58::t_f4f0a799ab894b 96-100
+docs/security.md
+  s_27b4262e97fd58::t_f4f0a799ab894b 102-109
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1e45eca15b69430d40d2fd005a0cfa1664114c9b",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
