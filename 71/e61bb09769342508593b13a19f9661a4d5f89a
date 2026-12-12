@@ -1,0 +1,32 @@
+tests/integration/workflow-cost-baseline.test.ts
+  s_27b4262e97fd58::t_512f07fe43ae00 402-410
+  s_27b4262e97fd58::t_1243a46501897e 381-384
+  s_27b4262e97fd58::t_f419d2024c0156 329,345,353-361,366-367,372-380,388-392,448,463,502
+  s_27b4262e97fd58::t_755ec03b4e904d 362-365,368-371,385-387
+  s_27b4262e97fd58::t_5d3b3f9b6eafd6 393-401,411-430
+docs/research/workflow-cost-baseline.md
+  s_27b4262e97fd58::t_1243a46501897e 127-132,138-139,144-147
+  s_27b4262e97fd58::t_981f9a67e2fb26 140-143
+docs/solutions/logic-errors/partial-subagent-usage-in-cache-comparisons.md
+  s_27b4262e97fd58::t_afde034c3ab876 1-49
+scripts/workflow-cost-baseline.js
+  s_27b4262e97fd58::t_755ec03b4e904d 463-466,493-499,558-559
+  s_27b4262e97fd58::t_1243a46501897e 275,461,467-468,547,553,556-557,560-561,583
+  s_27b4262e97fd58::t_981f9a67e2fb26 381-400,405-406,414-417,419-421,423,434-435
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "71e61bb09769342508593b13a19f9661a4d5f89a",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
