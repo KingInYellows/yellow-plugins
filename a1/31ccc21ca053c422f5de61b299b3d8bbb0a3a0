@@ -1,0 +1,35 @@
+scripts/eval/prompt-style/inventory.js
+  s_51899a197f975b::t_12bb6d8a99cfd4 318-327
+scripts/lint-plugins.sh
+  s_51899a197f975b::t_5dfc79076926f9 46,52-53,57-60,195-199
+scripts/lint-prompt-style.js
+  s_51899a197f975b::t_54216150de3fa4 12,21-31,55,78,92
+tests/integration/prompt-style-inventory.test.ts
+  s_5df951eefacd83::t_4ad7649418a05b 278,300-306
+tests/lint-plugins.bats
+  s_51899a197f975b::t_e434166dbf3a53 349-360
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a131ccc21ca053c422f5de61b299b3d8bbb0a3a0",
+  "prompts": {},
+  "sessions": {
+    "s_51899a197f975b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27119-6f66-7ff0-81ae-9357a5aa7ecb",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    },
+    "s_5df951eefacd83": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27099-32f7-7e01-a987-9a498f97dec5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
