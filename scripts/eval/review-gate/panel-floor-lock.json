@@ -4,9 +4,9 @@
     "plugins/yellow-review/references/review-pr/workflow-shadow.md": "8b44dc8ce91388c243ee5c6b6a076a045e2d7150e9292670bc944d93c13068be"
   },
   "candidate": {
-    "plugins/yellow-review/workflows/review-gate.js": "eaf597b5f62ba2cf4f7b7720dfc35b53c9d3243b22499ad4f72af4da711e72e4",
+    "plugins/yellow-review/workflows/review-gate.js": "2f7dce2e58c8deb68a317054fb0500a822e8452b60ab1efd96948483c1e1029e",
     "plugins/yellow-review/references/review-pr/workflow-shadow.md": "882ce99e8e4448f7887a7997fea7b7a1f2034b8ce31186cae8e4e80eee31302d"
   },
-  "patch": "241b5362274e012f350495e490bf3eb5546803e33fd0bd0c8caf89f3127e45c1",
+  "patch": "c0fa90d1c945b9d97e4fa3eb8964e2aa714e9bfc606ce2f1a6cdb2679675a74f",
   "helper": "bf45dea0689f4dd614c65e62c0fb134e33b4a540aeee0658868434dd7e146dd9"
 }

@@ -1806,55 +1806,67 @@ describePanel('candidate_protected_panel dispatch and path escaping', () => {
     }
   });
 
-  it('keeps distinct raw absolute paths even when one matches another displayed path', async () => {
-    const repo = '/tmp/review-gate/head';
-    const raw = ['medium/two\nrows.md', 'medium/two\\nrows.md'];
-    const input = baseArgs({ repo_root: repo, changed_files: raw });
-    for (const name of raw) {
-      const file = repo + '/' + name;
-      const { result } = await run(
-        input,
-        {
-          hunter: (reviewer) => ({
-            reviewer,
-            findings: [finding({ severity: 'P1', file })],
-          }),
-          voter: () => confirmed(file),
-        },
-        panelSource()
-      );
-      expect(result.findings[0]).toMatchObject({
-        display: 'Important',
-        file: name,
-        evidence: { file: name, line: 10 },
+  it.each([true, false])(
+    'keeps raw absolute paths distinct from displayed ones (repo_root=%s)',
+    async (withRoot) => {
+      const repo = '/tmp/review-gate/head';
+      const raw = ['medium/two\nrows.md', 'medium/two\\nrows.md'];
+      const input = baseArgs({
+        ...(withRoot ? { repo_root: repo } : {}),
+        changed_files: raw,
       });
+      for (const name of raw) {
+        const file = repo + '/' + name;
+        const { result } = await run(
+          input,
+          {
+            hunter: (reviewer) => ({
+              reviewer,
+              findings: [finding({ severity: 'P1', file })],
+            }),
+            voter: () => confirmed(file),
+          },
+          panelSource()
+        );
+        expect(result.findings[0]).toMatchObject({
+          display: 'Important',
+          file: name,
+          evidence: { file: name, line: 10 },
+        });
+      }
     }
-  });
+  );
 
-  it('preserves literal backslashes in absolute hunter and voter paths', async () => {
-    const repo = '/tmp/review-gate/head';
-    const raw = 'src/folder\\part.ts';
-    const absolute = repo + '/' + raw;
-    const args = baseArgs({ repo_root: repo, changed_files: [raw] });
-    for (const file of [absolute, absolute.replace('\\', '\\\\')]) {
-      const { result } = await run(
-        args,
-        {
-          hunter: (name) => ({
-            reviewer: name,
-            findings: [finding({ severity: 'P1', file })],
-          }),
-          voter: () => confirmed(file),
-        },
-        panelSource()
-      );
-      expect(result.findings[0]).toMatchObject({
-        display: 'Important',
-        file: raw,
-        evidence: { file: raw, line: 10 },
+  it.each([true, false])(
+    'preserves literal backslashes in absolute hunter and voter paths (repo_root=%s)',
+    async (withRoot) => {
+      const repo = '/tmp/review-gate/head';
+      const raw = 'src/folder\\part.ts';
+      const absolute = repo + '/' + raw;
+      const args = baseArgs({
+        ...(withRoot ? { repo_root: repo } : {}),
+        changed_files: ['part.ts', 'src/folder/part.ts', raw],
       });
+      for (const file of [absolute, absolute.replace('\\', '\\\\')]) {
+        const { result } = await run(
+          args,
+          {
+            hunter: (name) => ({
+              reviewer: name,
+              findings: [finding({ severity: 'P1', file })],
+            }),
+            voter: () => confirmed(file),
+          },
+          panelSource()
+        );
+        expect(result.findings[0]).toMatchObject({
+          display: 'Important',
+          file: raw,
+          evidence: { file: raw, line: 10 },
+        });
+      }
     }
-  });
+  );
 
   it('sends identical hunter and verifier prompts for ordinary names', async () => {
     const input = baseArgs({ changed_files: ['src/calc.ts'] });

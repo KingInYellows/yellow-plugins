@@ -39,7 +39,7 @@ index eb03e2cfa711b8ca8adf02f53d124c04a060dbdf..faca3e7e9eae01e1c2455a3b3458291e
  | `dismissed`        | one `{file, line, rule, scope}` per `<finding>` in the Step 3e dismissed-findings block (see below), or `[]`                                              |
  | `file_line_counts` | only when `include` has `thermonuclear-reviewer`: see below                                                                                               |
 diff --git a/plugins/yellow-review/workflows/review-gate.js b/plugins/yellow-review/workflows/review-gate.js
-index 3651ba496eec8dad8d85e731bdd085bf84412e55..7797972639b578926e9fea8f0ad612040b40b129 100644
+index 3651ba496eec8dad8d85e731bdd085bf84412e55..e793527b06acca15b301938f8966edb68b3168c2 100644
 --- a/plugins/yellow-review/workflows/review-gate.js
 +++ b/plugins/yellow-review/workflows/review-gate.js
 @@ -220,6 +220,12 @@ function validateArgs(raw) {
@@ -120,7 +120,7 @@ index 3651ba496eec8dad8d85e731bdd085bf84412e55..7797972639b578926e9fea8f0ad61204
      `Reported by: ${f.reviewers.join(', ')}`,
      `Suggested fix: ${f.suggested_fix === null ? 'none' : f.suggested_fix}`,
    ].join('\n');
-@@ -983,17 +1015,32 @@ const changedList = input.changed_files.map((p) =>
+@@ -983,25 +1015,53 @@ const changedList = input.changed_files.map((p) =>
    String(p).replace(/^\.\//, '')
  );
  const changed = new Set(changedList);
@@ -129,6 +129,16 @@ index 3651ba496eec8dad8d85e731bdd085bf84412e55..7797972639b578926e9fea8f0ad61204
    ? String(input.repo_root).replace(/[\\/]+$/, '') + '/'
    : null;
 
++function longestSuffix(path, names) {
++  let best = null;
++  for (const name of names) {
++    if (path.endsWith('/' + name) && (!best || name.length > best.length)) {
++      best = name;
++    }
++  }
++  return best;
++}
++
  // Repo-relative path: strip "./" and repo_root; map any other absolute path
  // that ends in "/<changed file>" to that changed file (longest match).
 -function cleanPath(p) {
@@ -149,15 +159,32 @@ index 3651ba496eec8dad8d85e731bdd085bf84412e55..7797972639b578926e9fea8f0ad61204
 +    // literal backslash can spell another changed file's displayed escape.
 +    if (changed.has(s)) return s;
    }
+-  if (ABSOLUTE.test(s)) {
+-    let best = null;
+-    for (const c of changedList) {
+-      if (s.endsWith(`/${c}`) && (!best || c.length > best.length)) best = c;
 +  // Only resolve exact spellings from the displayed list. Never decode
 +  // arbitrary escapes or reinterpret raw dismissal entries as model text.
 +  if (fromPrompt && displayed.has(s)) return displayed.get(s);
 +  if (changed.has(s)) return s;
++  // The eval caller has no repo_root. Preserve literal backslashes in
++  // changed names before treating Windows separators as slashes.
++  if (ABSOLUTE.test(s) && s.includes('\\')) {
++    const raw = longestSuffix(s, changedList);
++    if (raw && raw.includes('\\')) return raw;
++    if (fromPrompt) {
++      const shown = longestSuffix(s, displayed.keys());
++      if (shown && shown.includes('\\')) return displayed.get(shown);
+     }
+-    if (best) s = best;
+   }
+-  return s;
 +  s = s.replace(/\\/g, '/').replace(/^\.\//, '');
-   if (ABSOLUTE.test(s)) {
-     let best = null;
-     for (const c of changedList) {
-@@ -1020,7 +1067,7 @@ function evidenceFrom(verdicts) {
++  return ABSOLUTE.test(s) ? longestSuffix(s, changedList) || s : s;
+ }
+
+ function cited(v) {
+@@ -1020,7 +1080,7 @@ function evidenceFrom(verdicts) {
        typeof x.evidence_file === 'string' &&
        Number.isInteger(x.evidence_line)
    );
@@ -166,7 +193,7 @@ index 3651ba496eec8dad8d85e731bdd085bf84412e55..7797972639b578926e9fea8f0ad61204
  }
 
  let agentCount = 0;
-@@ -1062,7 +1109,11 @@ for (const name of input.include) {
+@@ -1062,7 +1122,11 @@ for (const name of input.include) {
      log(`Hunt: skipped ${name} (in exclude)`);
      continue;
    }
@@ -179,7 +206,7 @@ index 3651ba496eec8dad8d85e731bdd085bf84412e55..7797972639b578926e9fea8f0ad61204
      coverage.skipped.push(name);
      log(
        `Hunt: skipped ${name} (low tier runs only ${LOW_TIER_HUNTERS.join(', ')})`
-@@ -1125,7 +1176,7 @@ hunters.forEach((name, i) => {
+@@ -1125,7 +1189,7 @@ hunters.forEach((name, i) => {
        category: normCategory(f.category),
        rule: normRule(normCategory(f.category), f.rule),
        scope: typeof f.scope === 'string' ? f.scope : null,
