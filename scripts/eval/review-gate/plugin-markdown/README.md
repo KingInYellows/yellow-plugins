@@ -128,11 +128,20 @@ usage. Include its recorded cost. When `cost_complete` is false, the highest
 observed cumulative cost is only a lower bound. A null cost is unknown. Withhold
 cost comparisons until every attempt is accounted for.
 
+- Check subscription headroom before a launch. A Max login alone cannot
+  establish how a run was billed. Require at least one rate event and an
+  explicit `isUsingOverage: false` on every event. Check each result's
+  cumulative first-party model usage, including input, output, both cache
+  counters, no paid web searches and per-model costs that sum to the reported
+  total. Missing evidence blocks qualification. Keep the attempt and investigate
+  the private trace before authorizing any further usage.
 - Require the pinned diff read and unchanged HEAD, index, refs and working tree.
   Match each top-level Agent or Task call to one local worker start, launch
-  result and completion in order, including the tool and worker IDs. An extra
-  worker start, denied tool, missing result, mismatched model or duplicate
-  invalidates the run. The outer 30-minute timeout bounds the background wait.
+  result and completion in order, including the tool, worker and run IDs.
+  Require one session, distinct event and tool IDs, one answer per tool call and
+  a final sequence of results. An extra worker start, denied tool, missing
+  result, mismatched model or duplicate invalidates the run. The outer 30-minute
+  timeout bounds the background wait.
 - Pin Claude Code 2.1.335 before launch. Require an init before the first tool
   call. Every init, including any later repeats, must register exactly one
   inline copy of yellow-core and yellow-review at their staged paths, each at
@@ -140,10 +149,12 @@ cost comparisons until every attempt is accounted for.
   any other plugin inventory, even when no MCP servers load.
 - Require the exact Step 5 fenced, escaped diff with all headers in both the
   requested and host-recorded reviewer prompt, or a successful full Read of the
-  pinned input by that child before completion. For lead and child Reads, match
-  the verified host bytes to every numbered line the CLI showed the model.
-  Recover the raw diff from its outer fence and verify its digest before
-  applying Step 5's eight literal substitutions and XML escaping.
+  pinned input by that child. Both the Read call and its result must carry the
+  worker's parent tool ID, agent ID and reviewer type between launch and
+  completion. For lead and child Reads, match the verified host bytes to every
+  numbered line the CLI showed the model. Recover the raw diff from its outer
+  fence and verify its digest before applying Step 5's eight literal
+  substitutions and XML escaping.
 - Require the whole task summary to be one compact JSON document (raw or fenced)
   or explicit legacy records. Apply the production Step 6 confidence values (0,
   25, 50, 75 or 100). A fix is optional. Default missing, empty or non-string
@@ -156,11 +167,13 @@ cost comparisons until every attempt is accounted for.
   missing summary means unknown (`null`).
 - For both formats, require every location to name the tracked file at the
   projected head and a real one-based line in that Git blob. Check the head, its
-  parent and the rendered diff against the pins. An anchor that exists only in
-  the base or the working tree invalidates the entire return. Preserve file,
-  line, rule, severity and hashed text for loss checks. Any unmatched baseline
-  finding needs investigation, including differences in wording. Comparison
-  cannot pass without verified yield in both runs.
+  parent and the rendered diff against the pins even when all reviewers report
+  zero findings. A missing or mismatched checkout leaves every return unknown.
+  An anchor that exists only in the base or the working tree invalidates the
+  entire return. Preserve file, line, rule, severity and hashed text for loss
+  checks. Any unmatched baseline finding needs investigation, including
+  differences in wording. Comparison cannot pass without verified yield in both
+  runs.
 - Every baseline and each candidate incident must launch and complete all four
   target reviewers. Every candidate editorial case must retain exactly
   `plugin-contract-reviewer` and `agent-native-reviewer` from that group. All
@@ -206,6 +219,13 @@ matches the sum over distinct top-level assistant message IDs. The observed
 $0.038493 decrease falls inside the $0.050314 baseline spread. These data
 establish fewer launches only on this projection. They cannot establish cost
 savings, full-review recall or the effects of a workflow default change.
+
+All nine archived attempts, including the three excluded runs, had an explicit
+negative overage flag on every rate event (10 total). All 18 cumulative result
+records matched their per-model usage and costs. The traces contained 76 worker
+completions and 155 distinct tool calls, each with a matching result. All 259
+child events fell within their matching worker's lifetime. This evidence applies
+only to the recorded attempts.
 
 **Yield remains unverified.** Regrading all nine traces against the pinned blobs
 and host events gave the following coverage for the six trial runs.

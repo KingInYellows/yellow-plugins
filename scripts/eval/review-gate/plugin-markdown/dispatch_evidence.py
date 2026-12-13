@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 from pathlib import Path
 import re
 import subprocess
@@ -89,6 +90,72 @@ def startup_recorded(events):
             if any(b.get("type") == "tool_use" for b in blocks):
                 return False
     return False
+
+
+def coherent_trace(events):
+    """The pinned CLI emits one session ID and a fresh UUID for each record."""
+    session = events[0].get("session_id") if events else None
+    seen = set()
+    terminal = False
+    for event in events:
+        key = event.get("uuid")
+        if (event.get("session_id") != session or not isinstance(key, str) or not key or key in seen):
+            return False
+        seen.add(key)
+        if terminal and event.get("type") != "result":
+            return False
+        terminal = event.get("type") == "result"
+    return isinstance(session, str) and bool(session)
+
+
+def no_overage_verified(events):
+    limits = [e.get("rate_limit_info") for e in events if e.get("type") == "rate_limit_event"]
+    return bool(limits) and all(isinstance(info, dict) and info.get("isUsingOverage") is False
+                                and info.get("status") in ("allowed", "allowed_warning")
+                                for info in limits)
+
+
+def complete_usage(results, models):
+    """Check all cumulative model ledgers, including results before the last."""
+    prior = {}
+    inputs = ("inputTokens", "cacheCreationInputTokens", "cacheReadInputTokens")
+    for event in results:
+        usage = event.get("modelUsage")
+        if not isinstance(usage, dict) or not usage or prior.keys() - usage.keys():
+            return False
+        for name, row in usage.items():
+            if (not isinstance(row, dict) or row.get("provider") != "firstParty"
+                    or not _integer(row.get("webSearchRequests")) or row["webSearchRequests"] != 0):
+                return False
+            last = prior.get(name, {})
+            if (any(not _integer(row.get(k)) or row[k] < last.get(k, 0) for k in (*inputs, "outputTokens"))
+                    or not row["outputTokens"] or not sum(row[k] for k in inputs)):
+                return False
+            amount = row.get("costUSD")
+            if not (valid_amount(amount) and amount >= last.get("costUSD", 0)):
+                return False
+        total = event.get("total_cost_usd")
+        if not valid_amount(total) or not math.isclose(
+                total, sum(r["costUSD"] for r in usage.values()), abs_tol=1e-9):
+            return False
+        prior = usage
+    return bool(prior) and prior.keys() == models
+
+
+def valid_amount(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value < float("inf")
+
+
+def verified_dispatch(row):
+    """Old or incomplete reports cannot certify a pair. Recheck the final ledger."""
+    flags = ("dispatch_passed", "git_verified", "trace_verified", "no_overage_verified",
+             "usage_complete", "cost_complete")
+    amount = row.get("cost_usd")
+    if not all(row.get(k) is True for k in flags) or not valid_amount(amount):
+        return False
+    final = {"total_cost_usd": amount, "modelUsage": row.get("model_usage")}
+    models = {row["model"], *row["reviewer_models"].values()}
+    return 0 < amount <= row["cap_usd"] and complete_usage([final], models)
 
 
 def digest(data):
@@ -251,6 +318,10 @@ def _invalid_number(_value):
     raise ValueError("non-JSON numeric constant")
 
 
+def strict_json(text):
+    return json.loads(text, object_pairs_hook=_unique_keys, parse_constant=_invalid_number)
+
+
 def observed_findings(event, name, root, stage=None):
     if event.get("summary_is_report") is not True:
         return None
@@ -269,8 +340,7 @@ def observed_findings(event, name, root, stage=None):
         return None
     block = re.fullmatch(r"```(?:json)?[ \t]*\r?\n(.*?)\r?\n```", summary, flags=re.S)
     try:
-        result = json.loads(block[1] if block else summary, object_pairs_hook=_unique_keys,
-                            parse_constant=_invalid_number)
+        result = strict_json(block[1] if block else summary)
     except ValueError:
         return _legacy(summary, bare) if bare in LEGACY and not block else None
     if (not isinstance(result, dict)
@@ -291,28 +361,28 @@ def _head_lines(root, meta):
     base, head, name = meta["base_sha"], meta["head_sha"], meta["file"]
     replay.validate_fixture_inputs(meta["case"], base, head, name)
     if git("rev-list", "-1", "--parents", "HEAD") != f"{head} {base}\n".encode():
-        return 0
+        return None
     if digest(git("diff", "--no-ext-diff", "--no-textconv", base, head, "--")) != meta["diff_sha256"]:
-        return 0
+        return None
     # Read the committed regular blob by object ID, never a model-provided
     # path, the mutable checkout or the longer of the two revisions.
     entry = re.fullmatch(rb"100(?:644|755) blob ([a-f0-9]{40})\t([^\0]+)\0",
                          git("ls-tree", "-rz", head))
     if not entry or entry[2] != name.encode():
-        return 0
+        return None
     data = git("cat-file", "blob", entry[1].decode())
     return data.count(b"\n") + int(bool(data) and not data.endswith(b"\n"))
 
 
 def anchored_returns(root, meta, returns):
-    """One impossible anchor invalidates the whole compact or legacy return."""
-    if not any(returns.values()):
-        return returns
+    """Check the projection even on an all-zero run. Empty files have zero lines."""
     try:
         limit = _head_lines(root, meta)
     except (OSError, ValueError, subprocess.CalledProcessError):
-        limit = 0
-    return {name: records if not records or all(
+        limit = None
+    if limit is None:
+        return False, dict.fromkeys(returns)
+    return True, {name: records if not records or all(
         item["file"] == meta["file"] and 1 <= item["line"] <= limit for item in records
     ) else None for name, records in returns.items()}
 

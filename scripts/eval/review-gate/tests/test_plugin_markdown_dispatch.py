@@ -1,5 +1,6 @@
 """Offline controls for the production Step 4 dispatch comparison."""
 
+import copy
 import json
 from io import StringIO
 import os
@@ -206,12 +207,14 @@ class DispatchTest(unittest.TestCase):
                                      "run_in_background": True, "prompt": prompt}),
                 {"type": "system", "subtype": "task_started",
                  "task_type": "local_agent", "spawn_depth": 1,
+                 "run_id": "run-" + name,
                  "subagent_type": agent, "is_backgrounded": True, "prompt": prompt,
                  "tool_use_id": name, "task_id": "agent-" + name},
                 {**response(name, "launched"), "tool_use_result": {
                     "status": "async_launched", "resolvedModel": proof.CURRENT_MODELS.get(agent, model),
                     "agentId": "agent-" + name}},
                 {"type": "system", "subtype": "task_notification",
+                 "run_id": "run-" + name,
                  "tool_use_id": name, "summary_is_report": True,
                  "summary": report.get(name, json.dumps(summary)),
                  "task_id": "agent-" + name, "status": "completed"},
@@ -225,11 +228,28 @@ class DispatchTest(unittest.TestCase):
                 "claude_code_version": "2.1.335",
                 "permissionMode": "dontAsk", "agents": agents, "plugins": plugins,
                 "slash_commands": [dispatch.SLASH], "mcp_servers": []}
+        models = {model, *(proof.CURRENT_MODELS.get(a, model) for a in agents)}
         result = {"type": "result", "subtype": "success", "is_error": False,
-                  "modelUsage": {m: {"provider": "firstParty", "webSearchRequests": 0}
-                                 for m in set(proof.CURRENT_MODELS.values())},
+                  "modelUsage": {m: {"provider": "firstParty", "webSearchRequests": 0,
+                                     "costUSD": 1 / len(models), "inputTokens": 2, "outputTokens": 1,
+                                     "cacheReadInputTokens": 20, "cacheCreationInputTokens": 0}
+                                 for m in models},
                   "permission_denials": [], "total_cost_usd": 1}
-        return [init, *events, result]
+        limit = {"type": "rate_limit_event",
+                 "rate_limit_info": {"status": "allowed_warning", "isUsingOverage": False}}
+        return [{**event, "session_id": "fixture", "uuid": f"event-{i}"}
+                for i, event in enumerate([init, *events, limit, result])]
+
+    @staticmethod
+    def child_read(events):
+        start = events[START]
+        child = copy.deepcopy(events[READ:CALL])
+        for e in child:
+            e.update(uuid="child-" + e["uuid"], parent_tool_use_id=start["tool_use_id"],
+                     agent_id=start["task_id"], subagent_type=start["subagent_type"])
+        child[0]["message"]["content"][0]["id"] = "child-read"
+        child[1]["message"]["content"][0]["tool_use_id"] = "child-read"
+        return child
 
     def passes(self, events, candidate=False, unchanged=True):
         return dispatch.grade(events, self.root, self.meta, candidate, unchanged)["passed"]
@@ -327,6 +347,7 @@ class DispatchTest(unittest.TestCase):
         workspace, events, meta = self.frozen_fixture(True)
 
         def grade(extra):
+            extra = {**extra, "session_id": "fixture", "uuid": "extra"}
             return dispatch.grade([*events[:-1], extra, events[-1]], workspace, meta, True, True)
 
         self.assertTrue(grade({"type": "system", "subtype": "task_started",
@@ -377,8 +398,7 @@ class DispatchTest(unittest.TestCase):
                 events = self.events()
                 events[READ_RESULT]["message"]["content"][0]["content"] = text
                 self.assertFalse(self.passes(events))
-                parent = events[START]["tool_use_id"]
-                child = [{**e, "parent_tool_use_id": parent} for e in events[READ:CALL]]
+                child = self.child_read(events)
                 events = self.events()
                 events[CALL]["message"]["content"][0]["input"]["prompt"] = self.meta["file"]
                 events[START]["prompt"] = self.meta["file"]
@@ -390,7 +410,7 @@ class DispatchTest(unittest.TestCase):
     def test_every_result_must_pass_and_last_usage_is_cumulative(self):
         events = self.events()
         events[-1]["num_turns"] = 10
-        events.append({**events[-1], "num_turns": 1})
+        events.append({**events[-1], "num_turns": 1, "uuid": "later"})
         report = dispatch.grade(events, self.root, self.meta, False, True)
         self.assertTrue(report["passed"])
         self.assertEqual(report["turns"], 11)
@@ -399,11 +419,77 @@ class DispatchTest(unittest.TestCase):
         self.assertFalse(self.passes(events))
         for event in ({"status": "rejected"}, {"status": "allowed", "isUsingOverage": True}):
             self.assertFalse(self.passes([
-                {"type": "rate_limit_event", "rate_limit_info": event}, *self.events()
+                {"type": "rate_limit_event", "rate_limit_info": event,
+                 "session_id": "fixture", "uuid": "extra"}, *self.events()
             ]))
         events = self.events()
         events[-1]["total_cost_usd"] = 2
         self.assertFalse(self.passes(events))
+
+    def test_affirmative_billing_and_complete_model_ledgers_required(self):
+        for flag in ("absent-event", "absent-field", None, 0, True, "false"):
+            events = self.events()
+            if flag == "absent-event":
+                del events[-2]
+            elif flag == "absent-field":
+                del events[-2]["rate_limit_info"]["isUsingOverage"]
+            else:
+                events[-2]["rate_limit_info"]["isUsingOverage"] = flag
+            row = dispatch.grade(events, self.root, self.meta, False, True)
+            self.assertIn("subscription", row["failed_checks"])
+            self.assertFalse(row["no_overage_verified"])
+            self.assertEqual(row["cost_usd"], 1)
+        for key, value in (("provider", "other"), ("outputTokens", 0), ("inputTokens", -1),
+                           ("cacheCreationInputTokens", None), ("webSearchRequests", False),
+                           ("costUSD", 3), ("costUSD", float("nan"))):
+            events = self.events()
+            model = events[0]["model"]
+            ledger = events[-1]["modelUsage"]
+            changed = {**ledger, model: {**ledger[model], key: value}}
+            # Even a later valid result cannot erase the earlier discrepancy.
+            events.insert(-1, {**events[-1], "uuid": "first-result", "modelUsage": changed})
+            row = dispatch.grade(events, self.root, self.meta, False, True)
+            self.assertFalse(row["usage_complete"])
+            self.assertFalse(row["dispatch_passed"])
+            self.assertEqual(row["cost_usd"], 1)
+        events = self.events()
+        del events[-1]["modelUsage"]
+        self.assertFalse(self.passes(events))
+        events = self.events()
+        events.insert(-1, {**events[-1], "uuid": "middle", "total_cost_usd": 0.5})
+        events.insert(-2, {**events[-1], "uuid": "initial"})
+        self.assertEqual(dispatch.metering(events), {"cost_usd": 1, "cost_complete": False})
+
+    def test_duplicate_tool_ids_cross_session_or_stale_reports_cannot_qualify(self):
+        for i in (READ, READ_RESULT):
+            events = self.events()
+            events.insert(i + 1, {**events[i], "uuid": "extra"})
+            row = dispatch.grade(events, self.root, self.meta, False, True)
+            self.assertIn("agent_launches", row["failed_checks"])
+        for index, key, value in ((DONE, "run_id", "other"), (READ_RESULT, "session_id", "other"),
+                                  (LAUNCH, "uuid", "event-2"), (DONE, "uuid", None)):
+            events = self.events()
+            events[index][key] = value
+            self.assertFalse(self.passes(events))
+        before = dispatch.grade(self.events(), self.root, self.meta, False, True)
+        after = dispatch.grade(self.events(replay.SURFACE - replay.READINESS),
+                               self.root, self.meta, True, True)
+        for key in ("git_verified", "trace_verified", "usage_complete", "no_overage_verified",
+                    "model_usage", "cost_usd"):
+            prior = before.copy()
+            del prior[key]
+            self.assertFalse(dispatch.compare(prior, after)["passed"])
+        events = self.events()
+        events.insert(START, {**events[-1], "uuid": "premature-result"})
+        self.assertFalse(self.passes(events))
+
+    def test_trace_rejects_duplicate_fields_without_discarding_later_usage(self):
+        trace = self.root / "trace.jsonl"
+        trace.write_bytes(b'{"type":"result","total_cost_usd":3,"total_cost_usd":0}\n'
+                          b'{"type":"result","total_cost_usd":1.5}\n')
+        events, malformed = dispatch.read_trace(trace)
+        self.assertTrue(malformed)
+        self.assertEqual(events, [{"type": "result", "total_cost_usd": 1.5}])
 
     def test_unknown_agent_and_ambiguous_ids_fail_without_losing_usage(self):
         for bad_name in ("unexpected-agent", None, "yellow-review:review:wrong/private",
@@ -501,7 +587,7 @@ class DispatchTest(unittest.TestCase):
         events = self.events()
         init = events[INIT]
         inventory = init["plugins"]
-        self.assertTrue(self.passes([{**init, "plugins": inventory[::-1]}, *events]))
+        self.assertTrue(self.passes([{**init, "uuid": "earlier", "plugins": inventory[::-1]}, *events]))
         for change in ({"path": "/installed"}, {"source": "yellow-review@installed"},
                        {"version": "1.0.0"}):
             events = self.events()
@@ -525,7 +611,7 @@ class DispatchTest(unittest.TestCase):
     def test_late_only_init_cannot_establish_startup(self):
         events = self.events()
         init = events[INIT]
-        self.assertTrue(self.passes([*events[:-1], init, events[-1]]))
+        self.assertTrue(self.passes([*events[:-1], {**init, "uuid": "later"}, events[-1]]))
         for index in (READ_RESULT, CALL, START, -1):
             late = [*events[READ:index], init, *events[index:]]
             row = dispatch.grade(late, self.root, self.meta, False, True)
@@ -561,8 +647,27 @@ class DispatchTest(unittest.TestCase):
         parent = events[START]["tool_use_id"]
         events[CALL]["message"]["content"][0]["input"]["prompt"] = self.meta["file"]
         events[START]["prompt"] = self.meta["file"]
-        child = [{**event, "parent_tool_use_id": parent} for event in self.events()[READ:CALL]]
+        child = self.child_read(events)
         self.assertTrue(self.passes(events[:DONE] + child + events[DONE:]))
+        duplicate = copy.deepcopy(child)
+        duplicate[0]["message"]["content"][0]["id"] = "r"
+        duplicate[1]["message"]["content"][0]["tool_use_id"] = "r"
+        self.assertFalse(self.passes(events[:DONE] + duplicate + events[DONE:]))
+        self.assertFalse(self.passes(events[:DONE] + [
+            {**e, "parent_tool_use_id": None} for e in child
+        ] + events[DONE:]))
+        # Neither an early request nor a late result belongs to this worker.
+        for begin, end in ((START, DONE), (LAUNCH, DONE), (DONE, DONE + 1)):
+            reordered = [*events[:begin], child[0], *events[begin:end], child[1], *events[end:]]
+            row = dispatch.grade(reordered, self.root, self.meta, False, True)
+            self.assertIn("agent_launches", row["failed_checks"])
+            self.assertNotIn(events[START]["subagent_type"], row["verified_inputs"])
+            self.assertFalse(row["yield_verified"])
+        for index in (0, 1):
+            for field in ("agent_id", "subagent_type"):
+                invalid = list(child)
+                invalid[index] = {**invalid[index], field: "another"}
+                self.assertFalse(self.passes(events[:DONE] + invalid + events[DONE:]))
         self.assertFalse(self.passes(events[:DONE + 1] + child + events[DONE + 1:]))
         child[1]["parent_tool_use_id"] = "other"
         self.assertFalse(self.passes(events[:DONE] + child + events[DONE:]))
@@ -726,6 +831,31 @@ class DispatchTest(unittest.TestCase):
         self.assertTrue(invalid["dispatch_passed"])
         self.assertIn("reviewer_returns", invalid["failed_checks"])
         self.assertIsNone(dispatch.compare(baseline, invalid)["missing_findings"])
+
+    def test_zero_returns_still_require_a_verified_checkout(self):
+        repo = self.root / "review"
+        events = self.events()
+        clean = dispatch.grade(events, self.root, self.meta, False, True)
+        self.assertTrue(clean["git_verified"])
+        self.assertEqual(set(clean["raw_findings"].values()), {0})
+        for change in ("wrong-head", "missing-checkout"):
+            if change == "wrong-head":
+                self.git(repo, "update-ref", "HEAD", self.base)
+            else:
+                repo.rename(self.root / "aside")
+            for mixed in (False, True):
+                events = self.events()
+                if mixed:
+                    finding = json.loads(events[DONE]["summary"])
+                    finding["findings"] = [self.finding()]
+                    events[DONE]["summary"] = json.dumps(finding)
+                row = dispatch.grade(events, self.root, self.meta, False, True)
+                self.assertTrue(row["read"])
+                self.assertFalse(row["git_verified"])
+                self.assertIn("git", row["failed_checks"])
+                self.assertFalse(row["dispatch_passed"])
+                self.assertFalse(row["yield_verified"])
+                self.assertEqual(set(row["raw_findings"].values()), {None})
 
     def test_matching_impossible_anchors_do_not_establish_retention(self):
         self.meta["editorial"] = False

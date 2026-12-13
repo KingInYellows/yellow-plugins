@@ -231,6 +231,7 @@ class Launch:
     prompt: str
     failed: bool
     task: str | None = None
+    run_id: str | None = None
     model: str | None = None
     delivered: bool = False
     finished: bool = False
@@ -238,7 +239,9 @@ class Launch:
 
     def start(self, event, diff, tasks):
         task = event.get("task_id")
+        run_id = event.get("run_id")
         if (not isinstance(task, str) or not task or self.task or task in tasks
+                or not isinstance(run_id, str) or not run_id
                 or event.get("subagent_type") != self.name or event.get("task_type") != "local_agent"
                 or type(event.get("spawn_depth")) is not int or event["spawn_depth"] != 1
                 or event.get("is_backgrounded") is not True):
@@ -246,11 +249,12 @@ class Launch:
             return
         tasks[task] = self
         self.task = task
+        self.run_id = run_id
         self.delivered = event.get("prompt") == self.prompt and proof.fenced_diff(self.prompt, diff)
 
     def result(self, block, host):
         model = host.get("resolvedModel") if isinstance(host, dict) else None
-        if (block.get("is_error") or not model or self.model or not self.task
+        if (block.get("is_error") or not isinstance(model, str) or not model or self.model or not self.task
                 or host.get("status") != "async_launched" or host.get("agentId") != self.task):
             self.failed = True
             return
@@ -258,7 +262,7 @@ class Launch:
 
     def finish(self, event, root, stage):
         if (not self.model or event.get("task_id") != self.task or self.finished
-                or event.get("status") != "completed"):
+                or event.get("run_id") != self.run_id or event.get("status") != "completed"):
             self.failed = True
             return
         self.finished = True
@@ -268,10 +272,15 @@ class Launch:
     def complete(self):
         return self.model is not None and self.finished and not self.failed
 
+    def active_child(self, event):
+        return (self.model is not None and not self.finished and not self.failed
+                and event.get("agent_id") == self.task and event.get("subagent_type") == self.name)
+
 
 def launches(events, root, meta, stage=None):
     """Match top-level Agent calls to host results and background completions."""
-    reads, agents, tasks = {}, {}, {}
+    pending, agents, tasks = {}, {}, {}
+    seen = set()
     invalid = 0
     approved = {f"{plugin}:review:{agent.stem}" for plugin in ("yellow-review", "yellow-core")
                 for agent in (replay.ROOT / "plugins" / plugin / "agents/review").glob("*.md")}
@@ -295,18 +304,28 @@ def launches(events, root, meta, stage=None):
             continue
         if event.get("type") not in ("assistant", "user"):
             continue
+        # Check both ends of every child Read. An early request cannot be
+        # assigned to a worker merely because its result arrived later.
+        if parent is None and (event.get("agent_id") or event.get("subagent_type")):
+            invalid += 1
+            continue
+        if parent is not None and (parent not in agents or not agents[parent].active_child(event)):
+            invalid += 1
+            continue
         blocks = (event.get("message") or {}).get("content", [])
         if not isinstance(blocks, list):
             continue
         for block in blocks:
             if event.get("type") == "assistant" and block.get("type") == "tool_use":
                 key, args = block["id"], block["input"]
-                if block["name"] == "Read":
-                    reads[parent, key] = args
+                if not isinstance(key, str) or not key or key in seen:
+                    invalid += 1
+                    continue
+                seen.add(key)
+                pending[parent, key] = (block["name"], args)
                 if block["name"] in ("Agent", "Task"):
                     name = args.get("subagent_type", "")
-                    if (parent or not isinstance(key, str) or not key or key in agents
-                            or not isinstance(name, str) or name not in approved):
+                    if parent or not isinstance(name, str) or name not in approved:
                         # Never include unknown model-supplied names in reports.
                         invalid += 1
                         continue
@@ -316,12 +335,16 @@ def launches(events, root, meta, stage=None):
                 continue
             key = block.get("tool_use_id")
             host = event.get("tool_use_result") or {}
-            read = reads.pop((parent, key), None)
-            if read and diff and not block.get("is_error") and proof.read_proof(
-                    read, block.get("content"), host, root, meta):
+            pair = pending.pop((parent, key), None)
+            if pair is None:
+                invalid += 1
+                continue
+            name, args = pair
+            if name == "Read" and diff and not block.get("is_error") and proof.read_proof(
+                    args, block.get("content"), host, root, meta):
                 if not parent:
                     seen_input = True
-                elif parent in agents and agents[parent].task and not agents[parent].finished:
+                else:
                     agents[parent].delivered = True
             if not parent and key in agents:
                 agents[key].result(block, host)
@@ -334,20 +357,20 @@ def launches(events, root, meta, stage=None):
     inputs = {call.name for call in calls if call.delivered}
     models = {call.name: call.model for call in calls if call.model}
     returns = {call.name: call.findings for call in calls if call.complete}
-    returns = proof.anchored_returns(root, meta, returns)
+    verified, returns = proof.anchored_returns(root, meta, returns)
     return {"read": seen_input, "launched": launched, "completed": completed, "failed": missing,
-            "invalid_launches": invalid,
-            "reviewer_models": models, **proof.reviewer_evidence(completed, inputs, returns)}
+            "invalid_launches": invalid + len(pending), "git_verified": verified,
+            "reviewer_models": models, **proof.reviewer_evidence(completed, inputs if verified else set(),
+                                                                returns)}
 
 
 def metering(events):
     """Result costs are cumulative. Keep the highest observed value even on failure."""
     results = [e for e in events if e.get("type") == "result"]
     amounts = [e.get("total_cost_usd") for e in results]
-    valid = [n for n in amounts if isinstance(n, (int, float)) and not isinstance(n, bool)
-             and 0 <= n < float("inf")]
+    valid = [n for n in amounts if proof.valid_amount(n)]
     cost = max(valid, default=None)
-    complete = (cost is not None and len(valid) == len(results) and valid[-1] == cost
+    complete = (cost is not None and len(valid) == len(results) and valid == sorted(valid)
                 and events[-1] is results[-1])
     return {"cost_usd": cost, "cost_complete": complete}
 
@@ -359,7 +382,6 @@ def grade(events, root, meta, candidate, unchanged, stage_root=None):
     results = [e for e in events if e.get("type") == "result"]
     result = results[-1] if results else {}
     cost = metering(events)
-    limits = [e.get("rate_limit_info", {}) for e in events if e.get("type") == "rate_limit_event"]
     model = inits[0].get("model") if inits else None
     registered = proof.startup_recorded(events) and all(SLASH in e.get("slash_commands", []) for e in inits)
     isolated = all(e.get("mcp_servers") == [] and e.get("permissionMode") == "dontAsk"
@@ -368,17 +390,18 @@ def grade(events, root, meta, candidate, unchanged, stage_root=None):
     # Background agents can produce multiple final events. Usage is cumulative.
     clean = all(e.get("subtype") == "success" and e.get("is_error") is False
                 and e.get("permission_denials") == [] for e in results)
-    allowed = all(e.get("status") in ("allowed", "allowed_warning") and not e.get("isUsingOverage")
-                  for e in limits)
+    no_overage = proof.no_overage_verified(events)
     usage = result.get("modelUsage", {})
-    first_party = all(row.get("provider") == "firstParty" and row.get("webSearchRequests") == 0
-                      for row in usage.values())
+    usage_complete = proof.complete_usage(results, {model, *evidence["reviewer_models"].values()})
+    coherent = proof.coherent_trace(events)
     wanted = replay.SURFACE - replay.READINESS if candidate and meta["editorial"] else replay.SURFACE
     expected = sorted("yellow-review:review:" + name for name in wanted)
     actual = [name for name in evidence["completed"] if name.rsplit(":", 1)[-1] in replay.SURFACE]
     always = {"yellow-review:review:" + name for name in ALWAYS}
     checks = {
         "cli_exit": meta.get("returncode", 0) == 0,
+        "trace": coherent,
+        "git": evidence["git_verified"],
         "agent_launches": not evidence["invalid_launches"],
         "registered": registered,
         "staged_plugins": meta.get("cli") == CLI_BANNER and bool(inits) and all(
@@ -386,9 +409,9 @@ def grade(events, root, meta, candidate, unchanged, stage_root=None):
         "registered_roster": proof.frozen_roster(meta["case"], candidate, evidence, model),
         "isolated": isolated and local_tools(events, root),
         "all_results_clean": clean and bool(results) and events[-1] is result,
-        "subscription": allowed and first_party,
+        "subscription": no_overage,
         "unchanged": unchanged,
-        "models": model and {model, *evidence["reviewer_models"].values()} <= usage.keys(),
+        "models": model and usage_complete,
         "input": evidence["read"],
         "completed": not evidence["failed"],
         "targets": actual == expected,
@@ -408,7 +431,8 @@ def grade(events, root, meta, candidate, unchanged, stage_root=None):
             "registered": registered, "model": model, "command": TYPED,
             "unchanged": unchanged, "dispatch_passed": dispatch_passed,
             "passed": not failures, "failed_checks": failures,
-            **cost,
+            **cost, "usage_complete": usage_complete, "no_overage_verified": no_overage,
+            "trace_verified": coherent,
             "model_usage": usage, "turns": sum(e.get("num_turns", 0) for e in results)}
 
 
@@ -435,14 +459,14 @@ def compare(before, after):
     models = {n: before["reviewer_models"][n] for n in expected}
     rows = (before, after)
     checks = {
-        "dispatch": all(row["dispatch_passed"] is True for row in rows),
+        "dispatch": all(proof.verified_dispatch(row) for row in rows),
         "registered_roster": all(proof.frozen_roster(row["case"], row["candidate"], row, row["model"])
                                  for row in rows),
         "reviewers": current == expected and all(r["completed"] == r["launched"] for r in rows),
         "models": models == after["reviewer_models"],
     }
     dispatch_passed = all(checks.values())
-    verified = all(proof.complete_yield(row) for row in rows)
+    verified = dispatch_passed and all(proof.complete_yield(row) for row in rows)
     losses = proof.missing_findings(before, after) if verified else None
     checks["yield"] = verified
     if verified:
@@ -505,7 +529,7 @@ def read_trace(path):
             if not line.strip():
                 continue
             try:
-                event = json.loads(line)
+                event = proof.strict_json(line)
             except ValueError:
                 malformed = True
                 continue
@@ -594,7 +618,7 @@ def main():
         parser.add_argument("after", type=Path)
         args = parser.parse_args(sys.argv[2:])
         try:
-            result = compare(json.loads(args.before.read_text()), json.loads(args.after.read_text()))
+            result = compare(proof.strict_json(args.before.read_text()), proof.strict_json(args.after.read_text()))
         except (OSError, json.JSONDecodeError):
             parser.error("unreadable report or invalid JSON")
         except (KeyError, TypeError):
