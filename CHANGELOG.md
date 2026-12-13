@@ -13,6 +13,42 @@ and this project adheres to
 
 ---
 
+## [2.1.45] - 2026-12-13
+
+### Breaking changes
+
+- **yellow-core 3.0.0** no longer creates active workflows. Use
+  `/setup:claude-web --github-actions` to preview
+  and save an inactive manual README check. The default command only prepares
+  cloud bootstrap files. Activation now requires a manual move to
+  `.github/workflows/claude.yml` after configuring a protected environment.
+
+### Added
+
+- **yellow-goal 0.5.0** adds `/goal:run-target-bound` for approved Protocol v3
+  runs with goal-gen 0.5.0. It previews the manifest and reports cumulative
+  spend and verified candidate evidence.
+- **yellow-research 5.3.0** adds an opt-in launcher that limits provider
+  requests across a research or plan enrichment run. Its exit report shows
+  completed requests, failures, pending reservations and budget refusals.
+
+### Changed
+
+- **yellow-core 3.0.0** asks before starting setup, refreshes readiness
+  after the last selected setup and previews statusline changes. The solution
+  classifier runs on Haiku at medium effort and favors shorter filenames.
+
+### Fixed
+
+- **yellow-core 3.0.0** skips Context7 cache access when yellow-research is
+  disabled or its status is unknown. It honors the enabled installation scope.
+- **yellow-research 5.3.0** corrects the Ceramic pricing reference and
+  explains Exa job availability and how failed starts count toward the limit.
+- **yellow-semgrep 4.2.11** handles missing or renamed files in
+  `/semgrep:fix` under both Bash and zsh.
+
+---
+
 ## [2.1.44] - 2026-12-09
 
 ### Added

@@ -1,5 +1,26 @@
 # Changelog
 
+## 5.3.0
+
+### Minor Changes
+
+- [#2002](https://github.com/KingInYellows/yellow-plugins/pull/2002)
+  [`7892a16`](https://github.com/KingInYellows/yellow-plugins/commit/7892a16c3128604d4122f71f8775988b9b84e845)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Add an opt-in
+  interactive launcher that shares a provider request limit across a deep
+  research or plan enrichment run. See completed requests, failures, pending
+  reservations and budget refusals for each provider on exit. Check async
+  starts, polls and result fetches before extending the allowance.
+
+### Patch Changes
+
+- [#2036](https://github.com/KingInYellows/yellow-plugins/pull/2036)
+  [`ff58ce8`](https://github.com/KingInYellows/yellow-plugins/commit/ff58ce8cb44b8ae4ab0f0e76610dae3e28b4ffb4)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Correct the
+  Ceramic pricing reference and explain why the bundled Exa research jobs can
+  fail even when the tools appear in the session. Describe how failed starts
+  count toward the request limit.
+
 ## 5.2.2
 
 ### Patch Changes
