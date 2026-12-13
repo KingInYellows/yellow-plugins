@@ -1,5 +1,22 @@
 # github-workflow
 
+## 0.7.1
+
+### Patch Changes
+
+- [#1993](https://github.com/KingInYellows/yellow-plugins/pull/1993)
+  [`75980b1`](https://github.com/KingInYellows/yellow-plugins/commit/75980b1c404cbc3ac249ff7274bef37e78a925f8)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Rewrite every
+  github-workflow command and skill description trigger-first (CLAUDE-326),
+  lowering the plugin from 3,729 to 3,322 description characters.
+
+- [#2004](https://github.com/KingInYellows/yellow-plugins/pull/2004)
+  [`3b04adf`](https://github.com/KingInYellows/yellow-plugins/commit/3b04adfc9769f592643f5aa543268853e0ec7d50)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Clarify
+  Graphite skill invocation and qualify Graphite references in workflow
+  guidance. Check both declared and path-derived command and skill names for
+  collisions and reject qualified Claude slash forms in Codex-exposed skills.
+
 ## 0.7.0
 
 ### Minor Changes

@@ -42,6 +42,14 @@ coverage. With no measured runs, usage statistics are unavailable (`null` in
 JSON and `n/a` in Markdown). A recorded zero still counts as measured. Require
 complete coverage on both sides before comparing costs.
 
+Pilot totals require complete input, output and cache counters for every
+response, a known write lifetime and a price for each model. A missing or
+failed launch, a torn record, conflicting split blocks, ambiguous metadata,
+an unmeasured worker or copied worker history excludes the affected run.
+Exclusions propagate through nested workflows. A zero-worker run with full
+lead accounting remains measurable. Inspect the launch, transcript, partial,
+shared history and unpriced counters alongside the execution count.
+
 On December 6, the local WSL transcript sample had five standalone plan runs
 with peak lead inputs ranging from 135,871 to 966,219 tokens. The other three
 commands had no standalone samples in this store. These historical counts supply

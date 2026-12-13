@@ -749,6 +749,193 @@ function dedup(raw) {
   });
 }
 
+// Corroboration (CLAUDE-417). Hunters often agree that a defect exists but
+// each rates it P2, and word their titles differently enough that dedup keeps
+// them apart, so the bug ends as several Nits under the cap. When at least
+// CORROBORATION_MIN distinct reviewers raise P2 correctness, security or
+// reliability findings on one changed line range (within CORROBORATION_WINDOW,
+// two or more shared title words), the most severe, most confident one is
+// raised to P1 and absorbs the rest. P1 means three verifier lenses; a
+// promoted finding with fewer than two confirmations drops back to P2 in Rank.
+// Low tier runs fewer than three hunters and one lens, so it never promotes.
+const CORROBORATION_MIN = 3;
+const CORROBORATION_WINDOW = 10;
+const CORROBORATION_CATEGORIES = ['correctness', 'security', 'reliability'];
+
+function relatedTitles(a, b) {
+  const wa = new Set(titleWords(a));
+  return (
+    Array.from(new Set(titleWords(b))).filter((w) => wa.has(w)).length >= 2
+  );
+}
+
+// A cluster's representative title and the titles of the P2-or-worse
+// corroborating-category reports dedup merged into it. A P3 or off-category
+// title cannot link clusters, since its author does not count either.
+function eligibleReport(o) {
+  return (
+    o.title &&
+    sevRank(o.severity) <= sevRank('P2') &&
+    CORROBORATION_CATEGORIES.includes(o.category)
+  );
+}
+
+function clusterTitles(c) {
+  return [{ title: c.title, line: c.line }].concat(
+    c.others
+      .filter(eligibleReport)
+      .map((o) => ({ title: o.title, line: o.line }))
+  );
+}
+
+// Two clusters are related when a pair of their eligible reports shares title
+// words and also sits within the corroboration window, so a member's title
+// cannot link reports further apart than the representatives' window.
+function relatedClusters(a, b) {
+  const tb = clusterTitles(b);
+  return clusterTitles(a).some((x) =>
+    tb.some(
+      (y) =>
+        Math.abs(x.line - y.line) <= CORROBORATION_WINDOW &&
+        relatedTitles(x.title, y.title)
+    )
+  );
+}
+
+// The known rules named anywhere in a cluster: its representative and every
+// report dedup or corroboration merged into it.
+function clusterRules(c) {
+  const known = (r) => typeof r === 'string' && r && r !== 'unclassified';
+  return new Set([c.rule].concat(c.others.map((o) => o.rule)).filter(known));
+}
+
+function isSameFileCandidate(rep, f) {
+  return f !== rep && !f.absorbed && !f.pre_existing && f.file === rep.file;
+}
+
+function matchesCorroborationCriteria(rep, f) {
+  return (
+    f.severity === 'P2' &&
+    CORROBORATION_CATEGORIES.includes(f.category) &&
+    Math.abs(f.line - rep.line) <= CORROBORATION_WINDOW
+  );
+}
+
+function corroborates(rep, f) {
+  return (
+    isSameFileCandidate(rep, f) &&
+    matchesCorroborationCriteria(rep, f) &&
+    !distinctRules(rep, f) &&
+    relatedClusters(rep, f)
+  );
+}
+
+// The reviewers whose own report in a dedup cluster is a P2 (or worse) in a
+// corroborating category. A cluster's reviewers list also names those whose
+// merged report was only a P3 or another category; they do not count.
+function eligibleReviewers(cluster) {
+  const out = [cluster.reviewers[0]];
+  for (const m of cluster.others) {
+    if (
+      m.reviewer &&
+      sevRank(m.severity) <= sevRank('P2') &&
+      CORROBORATION_CATEGORIES.includes(m.category) &&
+      !out.includes(m.reviewer)
+    ) {
+      out.push(m.reviewer);
+    }
+  }
+  return out;
+}
+
+function sortCorroborationOrder(clusters) {
+  return clusters
+    .slice()
+    .sort(
+      (x, y) =>
+        sevRank(x.severity) - sevRank(y.severity) ||
+        y.confidence - x.confidence ||
+        cmp(x.file, y.file) ||
+        x.line - y.line
+    );
+}
+
+function isCorroborationRep(rep) {
+  if (rep.absorbed || rep.severity !== 'P2' || rep.pre_existing) {
+    return false;
+  }
+  return (
+    changed.has(rep.file) && CORROBORATION_CATEGORIES.includes(rep.category)
+  );
+}
+
+function collectCorroborating(rep, clusters, rules) {
+  const related = [];
+  for (const f of clusters) {
+    if (!corroborates(rep, f)) continue;
+    const merged = new Set([...rules, ...clusterRules(f)]);
+    if (merged.size > 1) continue;
+    for (const r of merged) rules.add(r);
+    related.push(f);
+  }
+  return related;
+}
+
+function collectEligibleReviewers(group) {
+  const reviewers = new Set();
+  for (const f of group) {
+    for (const r of eligibleReviewers(f)) reviewers.add(r);
+  }
+  return reviewers;
+}
+
+function toOtherReport(f) {
+  return {
+    title: f.title,
+    file: f.file,
+    line: f.line,
+    severity: f.severity,
+    category: f.category,
+    rule: f.rule,
+  };
+}
+
+function absorbCorroborated(rep, related, reviewers) {
+  rep.severity = 'P1';
+  rep.corroborated = true;
+  rep.reviewers = Array.from(reviewers);
+  for (const f of related) {
+    f.absorbed = true;
+    rep.others.push(toOtherReport(f), ...f.others);
+    if (!rep.suggested_fix && f.suggested_fix) {
+      rep.suggested_fix = f.suggested_fix;
+    }
+  }
+  log(
+    `Dedup: ${rep.file}:${rep.line} raised to P1, corroborated by ${reviewers.size} reviewers`
+  );
+}
+
+function promoteCorroboratedRep(rep, clusters) {
+  if (!isCorroborationRep(rep)) return;
+  // The whole group, dedup members included, may name at most one known
+  // rule: an unclassified representative (or member) could otherwise merge
+  // reports of different known defects and hide one from verification.
+  const rules = clusterRules(rep);
+  if (rules.size > 1) return;
+  const related = collectCorroborating(rep, clusters, rules);
+  const reviewers = collectEligibleReviewers([rep, ...related]);
+  if (reviewers.size < CORROBORATION_MIN) return;
+  absorbCorroborated(rep, related, reviewers);
+}
+
+function corroborate(clusters) {
+  for (const rep of sortCorroborationOrder(clusters)) {
+    promoteCorroboratedRep(rep, clusters);
+  }
+  return clusters.filter((f) => !f.absorbed);
+}
+
 const VOTE_KEYS = { confirmed: true, refuted: true, unverifiable: true };
 
 function tally(verdicts) {
@@ -974,7 +1161,8 @@ const dismissedCount = rawFindings.length - live.length;
 if (dismissedCount) log(`Hunt: ${dismissedCount} dismissed findings dropped`);
 
 // Dedup barrier: voting must not run twice on one bug.
-const candidates = dedup(live);
+const candidates =
+  input.tier === 'low' ? dedup(live) : corroborate(dedup(live));
 candidates.sort(
   (x, y) =>
     sevRank(x.severity) - sevRank(y.severity) ||
@@ -1035,6 +1223,14 @@ candidates.forEach((f, i) => {
       reason: `refuted (${v.confirmed} confirmed, ${v.refuted} refuted, ${v.unverifiable} unverifiable)`,
     });
     return;
+  }
+  // A promotion stands only on two or more cited confirmations, so a single
+  // confirmation with the other lenses missing cannot keep it at P1.
+  if (f.corroborated && d.votes.confirmed < 2) {
+    f.severity = 'P2';
+    log(
+      `Rank: ${f.id} back to P2, corroborated but fewer than two confirmations`
+    );
   }
   kept.push({
     id: f.id,
