@@ -32,19 +32,28 @@ ids, or the same ids with different definitions (each `summary.json` carries a
 and golden list; a synthetic control's head is the one `prepare` built, so an
 edited patch changes it), or when they were graded by different rules (`grader`
 in `summary.json`; a summary without it is grader 1). After a grader change,
-bring the baseline up to date first, which spends nothing:
+bring the baseline up to date first. This spends nothing. Set `OLD` to the
+archived run directory and `YELLOW_GOAL` to the yellow-goal checkout.
 
 ```bash
-python3 scripts/eval/review-gate/eval.py regrade <old>/summary.json \
-  --out <old>/summary-grader2.json [--repo-dir owner/name=PATH]
+python3 scripts/eval/review-gate/eval.py regrade "$OLD/summary.json" \
+  --out "$OLD/summary-grader3.json" \
+  --repo-dir "KingInYellows/yellow-goal=$YELLOW_GOAL"
 ```
 
 `regrade` checks each case's kept unmatched findings against today's rules (a
 finding that matched stays matched). It refuses when today's cases and controls
-no longer hash to the summary's `grading_set` (run it from the commit the
-summary was graded at), and stops when a golden file's length at `head` cannot
+no longer hash to the summary's `grading_set` (point `--cases` and `--controls`
+at the original corpus), and stops when a golden file's length at `head` cannot
 be read but would decide a match (fetch the head, or pass `--repo-dir`). `grade`
 stops the same way when a row's worktree is gone.
+
+Grader 3 counts Git lines by LF in the original blob. It retains the same
+matching window and past-end rule. On the December 10 corpus, only case
+`1895-recall-cache-path-key` changes length, from 247 to 245. Grader 2 counted
+two Unicode separators as line breaks. That
+[archived run](results-2026-12-10.md) reported no Important findings for this
+case, so its 9/20 recall and 0/10 control false positives are unaffected.
 
 ## Cases and controls
 
@@ -405,12 +414,13 @@ above compares the grading inputs.
 Preparation and status use the same Git user configuration, including
 `core.autocrlf`. Neither inherits a hook's repository or index overrides.
 Preparation, grading and regrading ignore Git replacement objects, so the
-past-end rule counts lines in the reviewed blob at the pinned commit.
-Preparation also hashes the tracked files as checked out, including modes,
-materialized bytes and symlink targets. Both arms must match even if Git reports
-two different line endings as clean. The runner rejects dirty trees,
-assume-unchanged and skip-worktree entries and unverified submodules. It
-rechecks the digest before launch and before accepting output.
+past-end rule counts lines in the reviewed blob at the pinned commit. Each LF
+ends a line. A final unterminated line also counts. Preparation also hashes the
+tracked files as checked out, including modes, materialized bytes and symlink
+targets. Both arms must match even if Git reports two different line endings as
+clean. The runner rejects dirty trees, assume-unchanged and skip-worktree
+entries and unverified submodules. It rechecks the digest before launch and
+before accepting output.
 
 Use each arm's own runner throughout. `grade --baseline` gives no panel verdict
 for two candidates, a different source reviewer, missing or divergent advisory

@@ -375,6 +375,22 @@ class PipelineTest(Tmp):
     CLEAN_PATCH = ("diff --git a/lib/x.sh b/lib/x.sh\n--- a/lib/x.sh\n+++ b/lib/x.sh\n"
                    "@@ -1,3 +1,3 @@\n line 1\n-line 2\n+line two\n line 3\n")
 
+    def test_golden_lines_count_lf_and_any_unterminated_tail_in_the_pinned_blob(self):
+        git(self.repo, "config", "core.autocrlf", "false")
+        (Path(self.repo) / "invalid").write_bytes(b"\xff\n")
+        head = commit(self.repo, "literal separators", {
+            "empty": "", "blank": "\n\n", "partial": "first\r\nsecond",
+            "cr": "a\rb\r", "unicode": "a\u2028b\u2029c\u0085d" * 10 + "\n",
+        })
+        for path, expected in (("empty", 0), ("blank", 2), ("partial", 2), ("cr", 1),
+                               ("unicode", 1), ("invalid", None), ("missing", None)):
+            with self.subTest(path=path):
+                self.assertEqual(rg.file_lines(self.repo, head, path), expected)
+        golden = {"file": "unicode", "line": 1, "match": ["unquoted"]}
+        finding = {"file": "unicode", "line": 20, "display": "Important", "title": "unquoted"}
+        self.assertTrue(rg.finding_matches(golden, finding, rg.file_lines(self.repo, head, "unicode")))
+        self.assertFalse(rg.finding_matches(golden, finding, 31))  # grader 2 counted Unicode separators
+
     def test_grade_and_regrade_count_the_reviewed_blob_despite_git_replace(self):
         longer = commit(self.repo, "longer", {"lib/x.sh": lines(30)})
         git(self.repo, "replace", git(self.repo, "rev-parse", self.head + ":lib/x.sh"),
@@ -412,6 +428,16 @@ class PipelineTest(Tmp):
             self.assertEqual((regraded["golden_hit"], regraded["recall"]), (1, 1.0))
             self.assertTrue(all(os.environ[k] == v for k, v in overrides.items()))
         self.assertFalse((foreign / "index").exists())
+        # The documented CLI revisits a grader-2 miss, retaining the raw summary.
+        old, new = Path(self.tmp) / "summary.json", Path(self.tmp) / "summary-grader3.json"
+        summary.update(grader=2, golden_hit=0, cases_found=0, recall=0.0)
+        rg.write_json(str(old), summary)
+        result = self.cli("regrade", str(old), "--out", str(new),
+                          "--cases", self.cases, "--controls", self.controls,
+                          "--repo-dir", "test/demo=" + self.repo, env={**self.env, **overrides})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(old.read_text()), summary)
+        self.assertEqual(json.loads(new.read_text()), regraded)
 
     def test_synthetic_control_is_built_from_base_plus_patch(self):
         self.add_synthetic("syn-clean", self.CLEAN_PATCH)
@@ -1152,6 +1178,7 @@ class GradeMathTest(unittest.TestCase):
 
     def test_different_grader_gives_no_verdict(self):
         base = self.summary(0.5, 0.1, 10)  # no grader key: graded by rules 1
+        self.assertEqual(rg.verdict({**base, "grader": rg.GRADER}, {**base, "grader": 2})[0], "no verdict")
         decision, why = rg.verdict({**self.summary(0.9, 0.0, 5), "grader": rg.GRADER}, base)
         self.assertEqual(decision, "no verdict")
         self.assertIn("regrade", why)

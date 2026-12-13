@@ -935,8 +935,9 @@ def run(work, jobs, dry_run, retry_incomplete=False, timeout=3600):
 # graded by other rules gives no verdict until `regrade` brings it up to date.
 # 1: within 3 lines. 2: within LINE_WINDOW, or a line past the golden file's
 # end at head (2026-11-09: 1648 cited 491 for 496, 1095 cited 448 in a
-# 279-line file, both with matching regexes).
-GRADER = 2
+# 279-line file, both with matching regexes). 3: count LF-delimited lines
+# in the original blob. Other separators no longer inflate the past-end bound.
+GRADER = 3
 LINE_WINDOW = 10
 UNBOUNDED = 10 ** 9  # a file length no line exceeds: the past-end rule never applies
 
@@ -966,9 +967,11 @@ def finding_matches(golden, f, file_lines=None):
 def file_lines(repo_dir, rev, path):
     """Line count of path at rev, or None when it cannot be read there."""
     try:
-        text = subprocess.check_output(["git", "show", "%s:%s" % (rev, path)], cwd=repo_dir,
-                                       env=_checkout_env(), text=True, stderr=subprocess.DEVNULL)
-        return len(text.splitlines())
+        blob = subprocess.check_output(["git", "cat-file", "blob", f"{rev}:{path}"], cwd=repo_dir,
+                                       env=_checkout_env(), stderr=subprocess.DEVNULL)
+        blob.decode("utf-8")  # Keep unreadable text unknown.
+        # Git splits only at LF. Bare CR and Unicode separators are file content.
+        return blob.count(b"\n") + int(bool(blob) and not blob.endswith(b"\n"))
     except (subprocess.CalledProcessError, OSError, UnicodeDecodeError):
         return None
 
