@@ -10,6 +10,7 @@ const { profile } = require('./profile');
 
 const ROOT = path.resolve(__dirname, '../../..');
 const FILES = [
+  'CONTRIBUTING.md',
   'plugins/yellow-browser-test/CLAUDE.md',
   'scripts/install_pkgs.sh',
   'scripts/hooks/fenced-shell.js',

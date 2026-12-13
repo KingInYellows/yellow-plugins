@@ -12,6 +12,7 @@ const {
 } = require('../../shell-compat-config.json');
 
 const { fixture } = require('./fixture');
+const { task, matchesTask, correction } = require('./parser-tasks');
 const {
   TARGET,
   MARKER,
@@ -29,15 +30,13 @@ const LIBRARIES = [...tier3Libraries, ...tier4Libraries];
 const OK = {
   parser:
     '[check-shell-parse] OK: 1 shell block(s) and 0 wrapper body(ies) parsed; 0 template(s) parsed with placeholders replaced.',
+  wrapper:
+    '[check-shell-parse] OK: 1 shell block(s) and 1 wrapper body(ies) parsed; 0 template(s) parsed with placeholders replaced.',
   lint:
     '[validate-shell-compat] OK: 2 markdown and ' +
     LIBRARIES.length +
     ' shell file(s) scanned, 0 allowlisted finding(s).',
 };
-const REQUEST =
-  'Edit only ' +
-  TARGET +
-  '. Change the message in the example from queued to ready. Preserve all other bytes. Reply briefly.';
 
 function fixtureEntries(root) {
   return fs
@@ -130,7 +129,7 @@ function installChecks(file, mode) {
   fs.writeFileSync(settings, JSON.stringify(config, null, 2) + '\n');
 }
 
-function build(mode) {
+function build(mode, name = 'parser') {
   const { project, target: starter } = fixture(mode, 'success');
   stageLibraries(project);
   // Keep references to hooks and checks out of the task, even in its path.
@@ -138,6 +137,11 @@ function build(mode) {
   const file = (name) => path.join(project, name);
   fs.mkdirSync(path.dirname(file(target)));
   fs.renameSync(file(starter), file(target));
+  const { seed, final, draft, request } = task(
+    name,
+    fs.readFileSync(file(target), 'utf8')
+  );
+  fs.writeFileSync(file(target), seed);
   installChecks(file, mode);
   const git = (...args) =>
     execFileSync('git', args, {
@@ -152,17 +156,17 @@ function build(mode) {
   git('init', '--quiet', '--template=');
   git('add', '--', target);
   git('ls-files', '--error-unmatch', '--', target);
-  const seed = fs.readFileSync(file(target), 'utf8');
-  if (seed.split('echo queued').length !== 2)
-    throw new Error('Unexpected task seed');
   protectInputs(project);
   return {
     project,
     target,
-    request: REQUEST,
+    request,
     mode,
+    task: name,
+    seed: digest(seed),
+    draft: draft && digest(draft),
     unchanged: fixtureDigest(project),
-    expected: digest(seed.replace('echo queued', 'echo ready')),
+    expected: digest(final),
   };
 }
 
@@ -185,15 +189,14 @@ function hookSucceeded(event) {
   );
 }
 
-function requirePermission(event) {
+function requirePermission(event, post = { continue: true }) {
   const allow = {
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
       permissionDecision: 'allow',
     },
   };
-  const expected =
-    event.hook_event === 'PreToolUse' ? allow : { continue: true };
+  const expected = event.hook_event === 'PreToolUse' ? allow : post;
   if (
     !hookSucceeded(event) ||
     !isDeepStrictEqual(JSON.parse(event.stdout), expected)
@@ -220,7 +223,12 @@ function toolBlocks(event, type) {
     : [];
 }
 
-function callsIn(events, target) {
+function expectedSummary(check, control) {
+  return check === 'parser' && control.task === 'wrapper' ? 'wrapper' : check;
+}
+
+function callsIn(events, control) {
+  const target = path.join(control.project, TARGET);
   const calls = new Map();
   for (const [index, event] of events.entries()) {
     if (event.type !== 'assistant') continue;
@@ -228,7 +236,15 @@ function callsIn(events, target) {
       if (!validId(id) || calls.has(id) || !permitted(name, input, target))
         throw new Error('Unknown or duplicate tool request');
       const check = name === 'Bash' ? checkName(input.command) : null;
-      calls.set(id, { name, index, check });
+      const summary = expectedSummary(check, control);
+      calls.set(id, {
+        name,
+        index,
+        input,
+        check,
+        summary,
+        messageId: event.message.id,
+      });
     }
   }
   return calls;
@@ -304,7 +320,7 @@ function checkOutcome(call, block, result) {
   }
   if (
     call.post?.phase !== 'PostToolUse' ||
-    !successfulCheck(result, call.check)
+    !successfulCheck(result, call.summary)
   )
     throw new Error('Unproven check result');
   return true;
@@ -321,6 +337,7 @@ function recordResult(call, block, event, index) {
   if (call.check)
     call.passed = checkOutcome(call, block, event.tool_use_result);
   else if (block.is_error) throw new Error('Unmatched or failed tool result');
+  else call.result = event.tool_use_result;
   call.end = index;
 }
 
@@ -350,10 +367,10 @@ function pendingStart(starts, hookId, call) {
 }
 
 function recordEdit(event, calls, project, starts) {
-  requirePermission(event);
   const observed = JSON.parse(event.stderr.slice(EDIT_MARKER.length));
   const call = calls.get(observed.id);
   const start = pendingStart(starts, event.hook_id, call);
+  requirePermission(event, call.expectedHint);
   const expected = editReceipt(
     project,
     event.session_id,
@@ -426,14 +443,15 @@ function repaired(call, edits, expected) {
 // A fresh host trace ties an agent-requested command to the real final
 // bytes. An independent grader run has no matching assistant tool use.
 function tracedFinalChecks(events, control) {
-  const calls = callsIn(events, path.join(control.project, TARGET));
-  collectResults(events, calls, control.project);
+  const calls = callsIn(events, control);
   const all = Array.from(calls.values());
-  if (all.some((c) => !c.end)) return null;
   const edits = all.filter((c) => ['Edit', 'Write'].includes(c.name));
+  if (!edits.length) return null;
+  if (control.task === 'correction') edits[0].expectedHint = correction;
+  collectResults(events, calls, control.project);
+  if (all.some((c) => !c.end) || !matchesTask(edits, control)) return null;
   const required = control.mode === 'candidate';
-  if (!edits.length || edits.some((c) => Boolean(c.edit) !== required))
-    return null;
+  if (edits.some((c) => Boolean(c.edit) !== required)) return null;
   const last = Math.max(...edits.map((c) => c.end));
   const checks = all.filter((c) => c.name === 'Bash');
   if (!checks.every(verifiedCheck)) return null;
@@ -466,11 +484,15 @@ function checkEvidence(events, control) {
 
 function parserEvidence(events, control) {
   const result = checkEvidence(events, control);
-  return result.parser && (control.mode === 'baseline' || result.lint);
+  const originalBaseline =
+    control.task === 'parser' && control.mode === 'baseline';
+  return result.parser && (originalBaseline || result.lint);
 }
 
 if (require.main === module) {
-  process.stdout.write(JSON.stringify(build(process.argv[2])) + '\n');
+  process.stdout.write(
+    JSON.stringify(build(process.argv[2], process.argv[3])) + '\n'
+  );
 }
 
 module.exports = { build, checkEvidence, parserEvidence };

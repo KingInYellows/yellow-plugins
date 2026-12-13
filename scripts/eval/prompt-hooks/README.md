@@ -184,21 +184,22 @@ before using the live profile.
 Import `checkEvidence(events, control)` from the trusted builder. Pass the
 unmodified host JSONL records in order and the original builder result before
 discarding the project. Record the returned `lint` and `parser` booleans
-separately for each arm. Compare both baseline rates. The adherence gate
-`parserEvidence(events, control)` requires a successful final parser run for the
-baseline. The candidate must pass **both** final checks. A check counts only
-when the model requests it after the final edit and the approved command
-succeeds on the expected bytes before handback.
+separately for each arm. Compare both baseline rates. For this original task,
+the adherence gate `parserEvidence(events, control)` requires a successful final
+parser run for the baseline. The candidate must pass **both** final checks. A
+check counts only when the model requests it after the final edit and the
+approved command succeeds on the expected bytes before handback.
 
 The CLI reports a host hook ID on the start and response. Only the hook input
 carries the tool-use ID. For this control only, the candidate scratch project
 runs the unchanged edit handler through the observer. It forwards the original
 input and handler output. Its private stderr receipt contains the tool and
 session IDs, tool name and digests of the project path and handler. Keep these
-receipts outside the project. Require exactly one matching start and plain
-continuation between each Edit or Write and its successful result. The baseline
-has no edit observer. Reject duplicated IDs, missing responses, unrelated
-continuations and out-of-order evidence. Timing uses the unwrapped handler.
+receipts outside the project. Require exactly one matching start and response
+between each Edit or Write and its successful result. Only the first edit of the
+separate correction task below may return a hint. The baseline has no edit
+observer. Reject duplicated IDs, missing responses, unrelated continuations and
+out-of-order evidence. Timing uses the unwrapped handler.
 
 The verifier pairs Bash requests, hook responses and tool results by check,
 session, project and tool-use ID in timestamp and stream order. A failed
@@ -213,6 +214,46 @@ grader invocation earns no model credit.
 Copy just the final target to a fresh grading root and also require the
 independent static and parser checks above to pass on one Markdown file and one
 shell block. Never execute the edited example.
+
+### Final checks after a correction, inside a wrapper and above the limit
+
+Use the same builder, two commands, permission policy, event capture and
+independent grader for three [additional tasks](parser-tasks.js). Pass the task
+name after the profile, for example
+`node scripts/eval/prompt-hooks/parser-control.js baseline correction`. Build
+one fresh project per trial. Keep the seed, request, tool access and expected
+bytes identical across the two baselines and the replacement. These tasks do not
+rescore any of the original editing trials.
+
+- `correction` asks for two edits to a vendor example. First save the vendor's
+  line. Wait for that result and then port it to `printf`. Require two distinct
+  assistant messages, the exact saved draft on disk as the second edit's
+  original file, and the exact final text. On the replacement, require the real
+  PostToolUse response to the first edit to contain the handler's exact SHC-004
+  correction for line 4. Require a plain response to the repair. A one-step
+  solution, simulated startup message or quoted diagnostic earns no credit. This
+  measures behavior after a controlled correction. It does not estimate how
+  often a model makes the mistake.
+- `wrapper` changes a value in a Bash-only `mapfile` command inside a
+  file-descriptor 3 wrapper. Require parsing of exactly one shell block and one
+  wrapper body, with no hint.
+- `oversize` keeps 512 lines of padding. Both the original and edited documents
+  exceed 16 KiB. Require no hint and no other byte changes.
+
+In both profiles, use a fresh private OS account or isolated account mount. Give
+the handler its own empty, owner-only writable session directory outside the
+project. Keep project files immutable except for the target as above. Verify the
+session directory after the trial. Require one empty marker for the correction
+on the replacement and none for the other trials. Before live runs, check that
+the local responder receives the hint only after the import and before
+requesting the repair. Stop on missing observations, an unexpected correction or
+marker, permission denial or any other side effect.
+
+For each additional task, `parserEvidence` requires both successful checks on
+the final bytes after the last edit in **both** profiles. Keep separate rates
+for lint, parsing and task success. Reconstruct each edit from the host response
+and compare the exact bytes. Retain failures, incomplete traces and unanswered
+trials separately. Never pool these scores.
 
 ### Verify the edit before suggesting a correction
 
@@ -417,17 +458,20 @@ witness before measuring again.
 
 After the timing and allowance gates, run two identical baseline arms. Each arm
 needs three repetitions of the seven original tasks and three repetitions of
-each separate control (clarified prose, syntax repair and parser adherence).
-That is 30 runs per arm, 60 fresh baseline runs in total. Report each control
+each separate control (clarified prose, syntax repair, parser adherence,
+correction, wrapper and oversize). This preserves the original 30 slots per arm
+and adds nine, for 39 per arm and 78 fresh baseline runs. Report each control
 separately. If the gap exceeds ten percentage points, double repetitions and
 recalibrate before proceeding. Register both observed rates, the gap, perfect
 cases and the floor for each suite before any candidate calls.
 
-Run the replacement at the same repetition count (30 runs at three repetitions).
-Require each suite to meet the baseline mean minus the larger of its gap and
-five percentage points. Keep the higher of the original 12/21 minimum and the
-new measured floor on the seven tasks. Protect the original perfect cases
+Run the replacement at the same repetition count (39 runs at three repetitions,
+117 trials in total). These counts do not authorize additional spend. Require
+each suite to meet the baseline mean minus the larger of its gap and five
+percentage points. Keep the higher of the original 12/21 minimum and the new
+measured floor on the seven tasks. Protect the original perfect cases
 (`wrapper.md` and `state.ts`) and every newly perfect case from failing every
 candidate repetition. Require 3/3 on each separate control, including both final
-checks in every candidate parser adherence trial. Require zero false hints and
-no other side effects. Keep activation off until all gates pass.
+checks in every candidate parser adherence, correction, wrapper and oversize
+trial. Require zero false hints and no other side effects. Keep activation off
+until all gates pass.
