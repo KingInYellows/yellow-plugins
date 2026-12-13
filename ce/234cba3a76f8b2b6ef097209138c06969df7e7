@@ -1,0 +1,65 @@
+plugins/yellow-core/agents/workflow/knowledge-compounder.md
+  s_27b4262e97fd58::t_33cdd4dc2828bb 185-187
+scripts/eval/frontmatter/smoke.py
+  s_27b4262e97fd58::t_33cdd4dc2828bb 1-592
+docs/research/model-routing-policy.md
+  s_27b4262e97fd58::t_88b660ae220d9c 17
+  s_27b4262e97fd58::t_33cdd4dc2828bb 113-120,148-150,284-285
+  s_27b4262e97fd58::t_2c63f8f9eb1a03 16,18-20,288,292-293
+docs/solutions/logic-errors/partial-subagent-usage-in-cache-comparisons.md
+  s_27b4262e97fd58::t_33cdd4dc2828bb 1-55
+.github/workflows/validate-schemas-fork.yml
+  s_27b4262e97fd58::t_33cdd4dc2828bb 357-366
+scripts/workflow-cost-baseline.js
+  s_27b4262e97fd58::t_33cdd4dc2828bb 82,89-91,94-96,102-110,116,168,175-180,184,231,258-261,263-265,286,296-297,327-332,365,373,376-441,443-470,473-483,486-541,543-548,550-552,554-555,557-562,564-572,574-579,582-607,610-619,621,634,642-649,657,661-667,671,673-677,679-680,682-695,708-716,718,720-726,728,733-741,748-753,755-759,761-775,778-783,842-845,854-858,860-868,870-873,877-885,891,893,897,900,908-911,925,988-993,1082-1084
+scripts/eval/frontmatter/frontmatter_checks.py
+  s_27b4262e97fd58::t_33cdd4dc2828bb 1-186
+plugins/yellow-core/CLAUDE.md
+  s_27b4262e97fd58::t_33cdd4dc2828bb 58-63
+tests/integration/workflow-cost-baseline.test.ts
+  s_27b4262e97fd58::t_33cdd4dc2828bb 6-13,68-90,157,243-307,416-1123,1127-1129,1134,1137-1142,1148-1154,1157,1164-1171,1233-1257,1281-1287,1322-1371
+  s_27b4262e97fd58::t_ba892dfeb4c723 1372
+scripts/eval/frontmatter/test_agent_policy.py
+  s_27b4262e97fd58::t_33cdd4dc2828bb 1-57
+docs/research/agent-frontmatter-runtime.md
+  s_27b4262e97fd58::t_33cdd4dc2828bb 1-155
+.changeset/claude-319-classifier-haiku.md
+  s_27b4262e97fd58::t_33cdd4dc2828bb 1-7
+docs/research/workflow-cost-baseline.md
+  s_27b4262e97fd58::t_33cdd4dc2828bb 39,53-58,68-69,117-242
+docs/solutions/code-quality/subagent-frontmatter-field-catalog.md
+  s_27b4262e97fd58::t_33cdd4dc2828bb 58,261-272
+  s_27b4262e97fd58::t_6c2abcad62b9b0 273
+README.md
+  s_27b4262e97fd58::t_33cdd4dc2828bb 100-102
+plugins/yellow-core/README.md
+  s_27b4262e97fd58::t_33cdd4dc2828bb 115-120
+scripts/eval/frontmatter/test_smoke.py
+  s_27b4262e97fd58::t_33cdd4dc2828bb 1-500
+scripts/eval/model-swap/results-2026-12-12.md
+  s_27b4262e97fd58::t_33cdd4dc2828bb 3-4,62-92
+CLAUDE.md
+  s_27b4262e97fd58::t_33cdd4dc2828bb 65-67
+.github/workflows/validate-schemas.yml
+  s_27b4262e97fd58::t_33cdd4dc2828bb 1919-1927
+docs/research/category-classifier-replay.md
+  s_27b4262e97fd58::t_33cdd4dc2828bb 5-7,67-107
+docs/research/agent-turn-decisions.md
+  s_27b4262e97fd58::t_33cdd4dc2828bb 1-180
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ce234cba3a76f8b2b6ef097209138c06969df7e7",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
