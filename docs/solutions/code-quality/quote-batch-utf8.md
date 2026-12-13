@@ -24,8 +24,10 @@ Run `bats plugins/yellow-core/tests/quote-ground.bats` after changing the
 reader. Keep the malformed identifier and diagnostic checks together.
 A rejected batch should return status 2 without echoing the offending row.
 
-Also test a valid prefix. In the same fixture, send a valid row for
-the sample file followed by a second row containing byte 0xff in its identifier
-through one batch invocation. Assert exit status 2 and no result for either
-row, including the valid first row. The single malformed row in the suite
-cannot detect a reader that accepts a truncated prefix.
+Test truncation separately. First verify that a valid row for the sample
+file produces a result on its own. In a second batch invocation, send that
+row followed by its terminating newline and immediately append byte 0xff
+before any bytes of the next row. Assert exit status 2 and no results,
+including for the valid first row. With the bad byte at the row boundary,
+the converted prefix is complete JSON. A partial second row could cause a
+JSON parse error and hide a missing conversion failure marker.

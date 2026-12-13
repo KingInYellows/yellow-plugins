@@ -27,7 +27,10 @@ checkout with `CLAUDE_PLUGIN_ROOT` unset. Keep `stack-provider-state.js` and
 Have the CLI stub report a single enabled user installation at an absolute,
 versioned path outside the checkout. Put both libraries in its `lib` directory.
 
-Check that the first run prints a classification. Remove only the installed
+Leave `.yellow-stack.yml` absent and report no other plugins. On the first
+run, parse the JSON after `=== classification ===` and require `state` to
+equal `UNSELECTED`. Reject any `stack_provider_error:` line. The heading
+alone appears even when the classifier fails. Remove only the installed
 copy of `stack-provider-state.js` and repeat Step 1. Assert that stdout
 contains `stack_provider_error: state library not found`. Both runs can exit
 successfully, so the exit code alone cannot distinguish these outcomes.
