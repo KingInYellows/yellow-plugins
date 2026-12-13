@@ -239,6 +239,505 @@ describe('run boundaries', () => {
   });
 });
 
+describe('workflow pilot measurements', () => {
+  it('selects the pilot workloads explicitly and measures peak lead input including cache', async () => {
+    writeSession('pilots', [
+      command(0, 'yellow-docs:docs:review'),
+      assistant(1, 'd1', {
+        input_tokens: 10,
+        cache_read_input_tokens: 80,
+        cache_creation_input_tokens: 10,
+      }),
+      assistant(2, 'd2', { input_tokens: 25 }),
+      command(3, 'yellow-debt:debt:audit'),
+      assistant(4, 'a1', { input_tokens: 11 }),
+      command(5, 'yellow-council:council:council'),
+      assistant(6, 'c1', { input_tokens: 13 }, [toolUse('child', 'Agent', {})]),
+      command(7, 'yellow-core:flow:plan'),
+      assistant(8, 'p1', { input_tokens: 15 }),
+    ]);
+    writeSubagent('pilots', 'worker', 'child', [
+      assistant(6, 'w1', { input_tokens: 500 }),
+    ]);
+    expect(
+      (await collect()).map((r: { workflow: string }) => r.workflow)
+    ).toEqual(['/flow:plan']);
+    const rows = await baseline.collectRuns({
+      projectsDir: dir,
+      pilotWorkflows: true,
+    });
+    expect(
+      rows.map((r: { workflow: string; peakLeadInputTokens: number }) => [
+        r.workflow,
+        r.peakLeadInputTokens,
+      ])
+    ).toEqual([
+      ['/docs:review', 100],
+      ['/debt:audit', 11],
+      ['/council', 13],
+      ['/flow:plan', 15],
+    ]);
+  });
+
+  it('reports missing lead usage separately from a measured zero', async () => {
+    writeSession('empty', [
+      command(0, 'council'),
+      {
+        type: 'assistant',
+        timestamp: at(0),
+        message: {
+          role: 'assistant',
+          content: [toolUse('only-worker', 'Agent', {})],
+        },
+      },
+      command(1, 'council:council'),
+      measuredChild(2, 'zero', { input_tokens: 0 }),
+    ]);
+    writeSubagent('empty', 'worker', 'only-worker', [
+      assistant(0, 'child-only', { input_tokens: 42 }),
+    ]);
+    const rows = await baseline.collectRuns({
+      projectsDir: dir,
+      pilotWorkflows: true,
+    });
+    expect(
+      rows.map(
+        (r: { peakLeadInputTokens: number | null }) => r.peakLeadInputTokens
+      )
+    ).toEqual([null, 0]);
+    expect(rows.map((r: { missingUsage: boolean }) => r.missingUsage)).toEqual([
+      true,
+      false,
+    ]);
+    const council = baseline
+      .aggregate(rows, baseline.PILOT_WORKFLOWS)
+      .find((row: { workflow: string }) => row.workflow === '/council');
+    expect(council).toMatchObject({
+      runs: 2,
+      measuredRuns: 1,
+      missingUsageRuns: 1,
+      input: { median: 0, max: 0 },
+      totalCostUsd: 0,
+    });
+  });
+
+  it('keeps non-pilot parents visible during attribution and filters results to pilots', async () => {
+    writeSession('escalate', [
+      command(0, 'yellow-core:flow:work'),
+      assistant(1, 'w1', { input_tokens: 500 }),
+      assistant(2, 'c1', { input_tokens: 20 }, [
+        toolUse('sk1', 'Skill', { skill: 'yellow-council:council:council' }),
+      ]),
+    ]);
+    const rows = await baseline.collectRuns({
+      projectsDir: dir,
+      pilotWorkflows: true,
+    });
+    expect(
+      rows.map(
+        (r: {
+          workflow: string;
+          parent: string | null;
+          trigger: string;
+          peakLeadInputTokens: number | null;
+        }) => [r.workflow, r.parent, r.trigger, r.peakLeadInputTokens]
+      )
+    ).toEqual([['/council', '/flow:work', 'nested', 20]]);
+    const table = baseline.aggregate(rows, baseline.PILOT_WORKFLOWS);
+    const nestedCouncil = table.find(
+      (entry: { workflow: string; scope: string }) =>
+        entry.workflow === '/council' && entry.scope === 'nested'
+    );
+    expect(nestedCouncil?.runs).toBe(1);
+  });
+
+  it('retains executed pilot runs lacking usage with missingUsage flag and drops unexecuted prompts', async () => {
+    writeSession('no-usage', [
+      command(0, 'yellow-docs:docs:review'),
+      command(1, 'yellow-docs:docs:review'),
+      {
+        type: 'assistant',
+        timestamp: at(2),
+        message: {
+          id: 'doc-no-usage',
+          role: 'assistant',
+          content: [{ type: 'text', text: 'Reviewed.' }],
+        },
+      },
+    ]);
+    const rows = await baseline.collectRuns({
+      projectsDir: dir,
+      pilotWorkflows: true,
+    });
+    expect(
+      rows.map(
+        (r: {
+          workflow: string;
+          calls: number;
+          peakLeadInputTokens: number | null;
+          missingUsage?: boolean;
+        }) => [r.workflow, r.calls, r.peakLeadInputTokens, r.missingUsage]
+      )
+    ).toEqual([['/docs:review', 0, null, true]]);
+    const table = baseline.aggregate(rows, baseline.PILOT_WORKFLOWS);
+    expect(table[0]).toMatchObject({
+      runs: 1,
+      measuredRuns: 0,
+      missingUsageRuns: 1,
+      totalCostUsd: null,
+      input: { median: null },
+      calls: { median: null },
+      costUsd: { max: null },
+    });
+    const report = baseline.renderMarkdown(table, []);
+    expect(report).toContain('1 missing usage');
+    expect(report).not.toContain('$0.00');
+  });
+
+  it('attributes split activity to the nested pilot even without usage', async () => {
+    const launch = toolUse('nested', 'Skill', { skill: 'council' });
+    writeSession('split', [
+      command(0, 'flow:work'),
+      {
+        type: 'assistant',
+        timestamp: at(1),
+        message: { id: 's1', content: [{ type: 'text', text: 'Review' }] },
+      },
+      {
+        type: 'assistant',
+        timestamp: at(1),
+        message: { id: 's1', content: [launch] },
+      },
+      command(2, 'flow:work'),
+      {
+        type: 'assistant',
+        timestamp: at(3),
+        message: { id: 's2', content: [launch] },
+      },
+      measuredChild(3, 's2', { input_tokens: 90 }),
+    ]);
+    const rows = await baseline.collectRuns({
+      projectsDir: dir,
+      pilotWorkflows: true,
+    });
+    expect(rows).toMatchObject([
+      {
+        workflow: '/council',
+        parent: '/flow:work',
+        missingUsage: true,
+        calls: 0,
+      },
+      {
+        workflow: '/council',
+        parent: '/flow:work',
+        missingUsage: false,
+        calls: 1,
+      },
+    ]);
+    const nested = baseline
+      .aggregate(rows, baseline.PILOT_WORKFLOWS)
+      .find((row: { scope: string }) => row.scope === 'nested');
+    expect(nested).toMatchObject({
+      runs: 2,
+      measuredRuns: 1,
+      missingUsageRuns: 1,
+      input: { median: 90 },
+      wallSeconds: { median: 0 },
+    });
+  });
+
+  it('does not price a partially measured response sequence as complete', async () => {
+    writeSession('partial', [
+      command(0, 'docs:review'),
+      measuredChild(1, 'p1', { input_tokens: 10 }),
+      {
+        type: 'assistant',
+        timestamp: at(2),
+        message: { id: 'p2', content: [{ type: 'text', text: 'Done' }] },
+      },
+    ]);
+    const rows = await baseline.collectRuns({
+      projectsDir: dir,
+      pilotWorkflows: true,
+    });
+    expect(rows[0]).toMatchObject({
+      calls: 1,
+      missingUsage: true,
+      peakLeadInputTokens: 10,
+    });
+    expect(
+      baseline.aggregate(rows, baseline.PILOT_WORKFLOWS)[0].costUsd.median
+    ).toBeNull();
+  });
+
+  const pilots = () =>
+    baseline.collectRuns({ projectsDir: dir, pilotWorkflows: true });
+
+  it.each(['Agent', 'Task'])(
+    'attributes %s launches to the final split response owner',
+    async (kind) => {
+      for (const [name, first, present] of [
+        ['a', true, false],
+        ['b', false, false],
+        ['c', true, true],
+        ['d', false, true],
+      ] as const) {
+        const call = measuredChild(1, name, { input_tokens: 12 }, [
+          toolUse('launch', kind, {}),
+        ]);
+        const skill = measuredChild(1, name, { input_tokens: 12 }, [
+          toolUse('route', 'Skill', { skill: 'council' }),
+        ]);
+        writeSession(name, [
+          command(0, 'flow:work'),
+          ...(first ? [call, skill] : [skill, call]),
+        ]);
+        if (present)
+          writeSubagent(name, 'worker', 'launch', [
+            measuredChild(2, name + '-worker', { input_tokens: 30 }),
+          ]);
+      }
+      const expected = {
+        workflow: '/council',
+        parent: '/flow:work',
+        peakLeadInputTokens: 12,
+      };
+      const lost = {
+        ...expected,
+        missingUsage: true,
+        missingSubagentLaunches: 1,
+      };
+      const present = {
+        ...expected,
+        missingUsage: false,
+        subagentCount: 1,
+        tokens: { input: 42 },
+      };
+      expect(await pilots()).toMatchObject([lost, lost, present, present]);
+    }
+  );
+
+  it.each([true, false])(
+    'does not measure a resumed pilot tail (fork first=%s)',
+    async (first) => {
+      const start = [
+        command(0, 'flow:plan'),
+        measuredChild(1, 'common', { input_tokens: 500 }),
+      ];
+      writeSession(first ? 'b' : 'a', start);
+      writeSession(first ? 'a' : 'b', [
+        ...start,
+        measuredChild(2, 'added', { input_tokens: 10 }),
+      ]);
+      writeSession('c', [
+        command(0, 'flow:plan'),
+        measuredChild(1, 'fresh', { input_tokens: 30 }),
+      ]);
+      const rows = await pilots();
+      expect(rows).toHaveLength(first ? 2 : 3);
+      for (const copied of rows.slice(0, -1)) {
+        expect(copied).toMatchObject({
+          sharedLeadHistory: true,
+          missingUsage: true,
+        });
+      }
+      const group = baseline
+        .aggregate(rows, baseline.PILOT_WORKFLOWS)
+        .find((item: { workflow: string }) => item.workflow === '/flow:plan');
+      expect(group).toMatchObject({
+        measuredRuns: 1,
+        input: { median: 30, max: 30 },
+      });
+      expect(rows.at(-1)).toMatchObject({
+        sharedLeadHistory: false,
+        missingUsage: false,
+      });
+    }
+  );
+
+  it('distinguishes an empty pilot from an observed free run in the CLI report', () => {
+    writeSession('observed', [
+      command(0, 'docs:review'),
+      measuredChild(1, 'free', {}),
+    ]);
+    const result = spawnSync(
+      process.execPath,
+      [
+        resolve(ROOT, 'scripts/workflow-cost-baseline.js'),
+        '--projects-dir',
+        dir,
+        '--pilot-workflows',
+        '--json',
+        '--runs',
+      ],
+      { encoding: 'utf8' }
+    );
+    expect(result.status).toBe(0);
+    const { workflows } = JSON.parse(result.stdout);
+    expect(workflows[0]).toMatchObject({
+      runs: 1,
+      measuredRuns: 1,
+      totalCostUsd: 0,
+    });
+    for (const other of workflows.slice(1)) {
+      expect(other).toMatchObject({
+        runs: 0,
+        measuredRuns: 0,
+        totalCostUsd: null,
+      });
+    }
+  });
+
+  it('keeps a real zero with no launches separate from lost, partial and failed workers', async () => {
+    const launch = (minute: number, id: string) =>
+      measuredChild(minute, id, { input_tokens: 11 }, [
+        toolUse(id, 'Agent', {}),
+      ]);
+    writeSession('coverage', [
+      command(0, 'docs:review'),
+      measuredChild(1, 'standalone', {}),
+      command(2, 'docs:review'),
+      launch(2, 'lost'),
+      command(3, 'docs:review'),
+      launch(3, 'partial'),
+      command(4, 'docs:review'),
+      launch(4, 'failed'),
+      {
+        type: 'user',
+        timestamp: at(5),
+        message: {
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'failed',
+              is_error: true,
+              content: 'Agent not found',
+            },
+          ],
+        },
+      },
+      command(6, 'docs:review'),
+      launch(6, 'present'),
+    ]);
+    writeSubagent('coverage', 'incomplete', 'partial', [
+      assistant(3, 'partial-child', { input_tokens: 23 }),
+    ]);
+    writeSubagent('coverage', 'full', 'present', [
+      measuredChild(7, 'full-child', { input_tokens: 41 }),
+    ]);
+    const rows = await pilots();
+    expect(rows).toMatchObject([
+      { missingUsage: false, peakLeadInputTokens: 0 },
+      { missingUsage: true, missingSubagentLaunches: 1 },
+      { missingUsage: true, partialSubagentCalls: 1, unmeasuredSubagents: 1 },
+      { missingUsage: true, failedSubagentLaunches: 1 },
+      { missingUsage: false, peakLeadInputTokens: 11, tokens: { input: 52 } },
+    ]);
+    expect(baseline.aggregate(rows, baseline.PILOT_WORKFLOWS)[0]).toMatchObject(
+      {
+        runs: 5,
+        measuredRuns: 2,
+        missingUsageRuns: 3,
+        partialSubagentCalls: 1,
+        input: { median: 0, max: 52 },
+      }
+    );
+  });
+
+  it('rejects both owners of a copied worker and a nested pilot with a missing transcript', async () => {
+    for (const prefix of ['a', 'b']) {
+      writeSession(prefix, [
+        command(0, 'docs:review'),
+        measuredChild(1, prefix, {}, [toolUse(prefix, 'Task', {})]),
+      ]);
+      writeSubagent(prefix, prefix, prefix, [
+        measuredChild(2, 'shared', { input_tokens: 10 }),
+      ]);
+    }
+    writeSession('nested', [
+      command(0, 'docs:review'),
+      measuredChild(1, 'parent', {}),
+      measuredChild(2, 'nested', {}, [
+        toolUse('route', 'Skill', { skill: 'council' }),
+        toolUse('launch', 'Agent', {}),
+      ]),
+    ]);
+    writeSubagent('nested', 'missing', 'launch', []);
+    rmSync(
+      join(dir, '-home-user-repo', 'nested', 'subagents', 'agent-missing.jsonl')
+    );
+    const rows = await pilots();
+    expect(rows).toMatchObject([
+      { missingUsage: true, sharedSubagentHistory: true },
+      { missingUsage: true, sharedSubagentHistory: true },
+      {
+        missingUsage: true,
+        workflow: '/council',
+        missingSubagentTranscripts: 1,
+      },
+      {
+        missingUsage: true,
+        workflow: '/docs:review',
+        missingSubagentTranscripts: 1,
+      },
+    ]);
+  });
+
+  it('uses complete split usage and rejects conflicting, sparse or unpriced lead costs', async () => {
+    writeSession('pilot-lead', [
+      command(0, 'docs:review'),
+      assistant(1, 'a', { input_tokens: 2 }),
+      measuredChild(1, 'a', { input_tokens: 10 }),
+      command(2, 'docs:review'),
+      measuredChild(3, 'b', { input_tokens: 20 }),
+      measuredChild(3, 'b', { input_tokens: 21 }),
+      command(4, 'docs:review'),
+      assistant(5, 'c', { input_tokens: 22 }),
+      command(6, 'docs:review'),
+      measuredChild(7, 'd', { input_tokens: 23 }, undefined, 'unknown'),
+      command(8, 'docs:review'),
+      measuredChild(9, 'e', {
+        input_tokens: 24,
+        cache_creation_input_tokens: 3,
+      }),
+      command(10, 'docs:review'),
+      measuredChild(11, 'f', {
+        input_tokens: 10,
+        cache_creation_input_tokens: 3,
+        cache_creation: { ephemeral_5m_input_tokens: 3 },
+      }),
+    ]);
+    const rows = await pilots();
+    expect(rows).toMatchObject([
+      { missingUsage: false, peakLeadInputTokens: 10, calls: 1 },
+      { missingUsage: true, calls: 0, peakLeadInputTokens: null },
+      { missingUsage: true, peakLeadInputTokens: 22 },
+      { missingUsage: true, unpricedCalls: 1 },
+      { missingUsage: true, unknownWriteTtl: 3, peakLeadInputTokens: 27 },
+      { missingUsage: false, peakLeadInputTokens: 13 },
+    ]);
+    expect(baseline.aggregate(rows, baseline.PILOT_WORKFLOWS)[0]).toMatchObject(
+      {
+        measuredRuns: 2,
+        missingUsageRuns: 4,
+        unpricedCalls: 1,
+        input: { median: 10, max: 10 },
+      }
+    );
+  });
+
+  it('does not compare a torn lead transcript even when an earlier record has usage', async () => {
+    const file = writeSession('torn-lead', [
+      command(0, 'docs:review'),
+      measuredChild(1, 'ok', {}),
+    ]);
+    appendFileSync(file, '{"type":');
+    expect(await pilots()).toMatchObject([
+      { leadTranscriptComplete: false, missingUsage: true },
+    ]);
+  });
+});
+
 describe('copied history', () => {
   it('keeps incremental child usage eligible when a fork also copies a measured child', async () => {
     const prompt = { ...command(0, 'review:pr'), uuid: 'same' };
