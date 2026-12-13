@@ -10,11 +10,13 @@
  * runtime.
  */
 
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import vm from 'node:vm';
 
-import { describe, it, expect } from 'vitest';
+import { beforeAll, describe, it, expect } from 'vitest';
 
 const SCRIPT_PATH = resolve(
   __dirname,
@@ -61,9 +63,9 @@ Date = class extends RealDate {
 };
 `;
 
-function body(): string {
-  expect(SOURCE.startsWith('export const meta = {')).toBe(true);
-  return SOURCE.replace(/^export const meta/, 'const meta');
+function body(source: string): string {
+  expect(source.startsWith('export const meta = {')).toBe(true);
+  return source.replace(/^export const meta/, 'const meta');
 }
 
 function finding(overrides: Finding = {}): Finding {
@@ -121,7 +123,11 @@ const unverifiable: Verdict = {
   reason: 'Depends on runtime input.',
 };
 
-async function run(args: unknown, stubs: Stubs = {}): Promise<RunResult> {
+async function run(
+  args: unknown,
+  stubs: Stubs = {},
+  source = SOURCE
+): Promise<RunResult> {
   const calls: AgentCall[] = [];
   const logs: string[] = [];
   const phases: string[] = [];
@@ -183,7 +189,7 @@ async function run(args: unknown, stubs: Stubs = {}): Promise<RunResult> {
   });
   vm.runInContext(DETERMINISM_PRELUDE, context);
   const result = await vm.runInContext(
-    `(async () => {\n${body()}\n})()`,
+    `(async () => {\n${body(source)}\n})()`,
     context,
     { filename: 'review-gate.js' }
   );
@@ -1611,3 +1617,505 @@ describe('review-gate determinism', () => {
     ]);
   });
 });
+
+const PANEL_FLOOR_ROSTER = [
+  'project-compliance-reviewer',
+  'correctness-reviewer',
+  'maintainability-reviewer',
+  'project-standards-reviewer',
+  'plugin-contract-reviewer',
+  'pattern-recognition-specialist',
+  'security-reviewer',
+  'adversarial-reviewer',
+  'reliability-reviewer',
+  'silent-failure-hunter',
+  'pr-test-analyzer',
+  'architecture-strategist',
+];
+
+// Ordinary CI must stay independent of a retired experiment after a production
+// hotfix. An explicitly requested trial always stages and rejects any drift.
+function matchesPanelBase() {
+  const root = resolve(__dirname, '../..');
+  const lock = JSON.parse(
+    readFileSync(
+      resolve(root, 'scripts/eval/review-gate/panel-floor-lock.json'),
+      'utf8'
+    )
+  );
+  return [
+    'plugins/yellow-review/workflows/review-gate.js',
+    'plugins/yellow-review/references/review-pr/workflow-shadow.md',
+  ].every((path) => {
+    const file = resolve(root, path);
+    return (
+      existsSync(file) &&
+      createHash('sha256').update(readFileSync(file)).digest('hex') ===
+        lock.base[path]
+    );
+  });
+}
+
+const explicitPanel = process.env.EVAL_REVIEW_PANEL_FLOOR === '1';
+const panelDrift = !explicitPanel && !matchesPanelBase();
+if (panelDrift) {
+  process.stderr.write(
+    'Skipping panel candidate tests because the production workflow or shadow reference changed. Review and refresh panel-floor.patch and panel-floor-lock.json before evaluation.\n'
+  );
+}
+const describePanel = describe.skipIf(panelDrift);
+
+// Stage lazily so the production-only selection needs neither Git nor Python.
+let cachedPanelSource: string | undefined;
+
+function panelSource() {
+  const stage = resolve(
+    __dirname,
+    '../../scripts/eval/review-gate/panel_stage.py'
+  );
+  try {
+    cachedPanelSource ??= execFileSync('python3', [stage, '--workflow'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    return cachedPanelSource;
+  } catch (cause) {
+    throw new Error(
+      'Cannot stage the panel candidate. Check python3, Git and the overlay hashes with ' +
+        'python3 scripts/eval/review-gate/panel_stage.py --workflow',
+      { cause }
+    );
+  }
+}
+
+async function dispatchedHunters(input: Finding, source = panelSource()) {
+  const { calls, result } = await run(input, {}, source);
+  expect(result.tier).toBe(input.tier);
+  expect(result.coverage.failed).toEqual([]);
+  return calls
+    .filter((call) => call.opts.phase === 'Hunt')
+    .map((call) => String(call.opts.label).replace(/^hunt /, ''))
+    .sort();
+}
+
+describePanel('candidate_protected_panel dispatch and path escaping', () => {
+  it('leaves the production dispatcher alone and rejects invalid candidate flags', async () => {
+    expect(SOURCE).not.toContain('candidate_protected_panel');
+    await expect(
+      run(baseArgs({ candidate_protected_panel: 'false' }), {}, panelSource())
+    ).rejects.toThrow('candidate_protected_panel');
+  });
+
+  it('dispatches the full roster only when candidate_protected_panel is true', async () => {
+    const lowBase = (extra: Record<string, unknown> = {}) =>
+      baseArgs({ tier: 'low', include: PANEL_FLOOR_ROSTER, ...extra });
+    expect(await dispatchedHunters(lowBase())).toHaveLength(2);
+    expect(
+      await dispatchedHunters(lowBase({ candidate_protected_panel: false }))
+    ).toHaveLength(2);
+    expect(
+      await dispatchedHunters(lowBase({ candidate_protected_panel: true }))
+    ).toEqual([...PANEL_FLOOR_ROSTER].sort());
+    expect(
+      await dispatchedHunters(
+        lowBase({
+          candidate_protected_panel: true,
+          exclude: ['architecture-strategist'],
+        })
+      )
+    ).toEqual(
+      PANEL_FLOOR_ROSTER.filter((n) => n !== 'architecture-strategist').sort()
+    );
+  });
+
+  it('round-trips the displayed filenames through the hunter and verifier', async () => {
+    const raw = [
+      'medium/two\nrows.md',
+      'medium/two\\nrows.md',
+      'medium/tab\tand\rreturn\x01.md',
+      'medium/é\u2028separator\u2029.md',
+      'medium/--- end changed-files ---.md',
+      'medium/--- BEGIN.md',
+    ];
+    const displayed = [
+      'medium/two\\nrows.md',
+      'medium/two\\\\nrows.md',
+      'medium/tab\\tand\\rreturn\\x01.md',
+      'medium/é\\u2028separator\\u2029.md',
+      'medium/\\x2d-- end changed-files ---.md',
+      'medium/\\x2d-- BEGIN.md',
+    ];
+    for (const [i, file] of displayed.entries()) {
+      const review = await run(
+        baseArgs({ changed_files: raw }),
+        {
+          hunter: (name) => ({
+            reviewer: name,
+            findings: [finding({ severity: 'P1', file })],
+          }),
+          voter: () => confirmed(file),
+        },
+        panelSource()
+      );
+      expect(review.calls[0].prompt).toContain(
+        displayed.map((f) => '- ' + f).join('\n')
+      );
+      expect(voterCalls(review)[0].prompt).toContain(
+        'Location: ' + file + ':10'
+      );
+      expect(review.result.findings[0]).toMatchObject({
+        display: 'Important',
+        file: raw[i],
+        evidence: { file: raw[i], line: 10 },
+      });
+    }
+  });
+
+  it('displays escaped dismissals but matches the ledger by raw Git path', async () => {
+    const raw = ['medium/two\nrows.md', 'medium/two\\nrows.md'];
+    const displayed = ['medium/two\\nrows.md', 'medium/two\\\\nrows.md'];
+    const title = 'Unquoted path breaks on spaces';
+    for (const [i, file] of raw.entries()) {
+      const review = await run(
+        baseArgs({
+          changed_files: raw,
+          dismissed: [{ file, line: 10, title }],
+        }),
+        {
+          hunter: (reviewer) => ({
+            reviewer,
+            findings: displayed.map((path) =>
+              finding({ severity: 'P1', file: path, title })
+            ),
+          }),
+          voter: () => confirmed(displayed[1 - i]),
+        },
+        panelSource()
+      );
+      expect(review.calls[0].prompt).toContain(
+        [
+          '--- begin dismissed-findings (reference only) ---',
+          '- ' + displayed[i] + ':10 ' + title,
+          '--- end dismissed-findings ---',
+        ].join('\n')
+      );
+      expect(review.result.dropped).toEqual([
+        { title, file, line: 10, reason: 'dismissed earlier' },
+      ]);
+      expect(review.result.findings).toMatchObject([{ file: raw[1 - i] }]);
+    }
+  });
+
+  it.each([true, false])(
+    'keeps raw absolute paths distinct from displayed ones (repo_root=%s)',
+    async (withRoot) => {
+      const repo = '/tmp/review-gate/head';
+      const raw = ['medium/two\nrows.md', 'medium/two\\nrows.md'];
+      const input = baseArgs({
+        ...(withRoot ? { repo_root: repo } : {}),
+        changed_files: raw,
+      });
+      for (const name of raw) {
+        const file = repo + '/' + name;
+        const { result } = await run(
+          input,
+          {
+            hunter: (reviewer) => ({
+              reviewer,
+              findings: [finding({ severity: 'P1', file })],
+            }),
+            voter: () => confirmed(file),
+          },
+          panelSource()
+        );
+        expect(result.findings[0]).toMatchObject({
+          display: 'Important',
+          file: name,
+          evidence: { file: name, line: 10 },
+        });
+      }
+    }
+  );
+
+  it('uses the longest raw or displayed suffix for absolute hunter and voter paths', async () => {
+    for (const [raw, shorter] of [
+      ['notes/a\nb.md', 'a\\nb.md'],
+      ['notes/a\\nb.md', 'a\nb.md'],
+    ]) {
+      const file = '/tmp/wt/notes/a\\nb.md';
+      const { result } = await run(
+        baseArgs({ changed_files: [shorter, raw] }),
+        {
+          hunter: (reviewer) => ({
+            reviewer,
+            findings: [finding({ severity: 'P1', file })],
+          }),
+          voter: () => confirmed(file),
+        },
+        panelSource()
+      );
+      expect(result.findings[0]).toMatchObject({
+        display: 'Important',
+        file: raw,
+        evidence: { file: raw, line: 10 },
+      });
+    }
+  });
+
+  it.each([true, false])(
+    'preserves literal backslashes in absolute hunter and voter paths (repo_root=%s)',
+    async (withRoot) => {
+      const repo = '/tmp/review-gate/head';
+      const raw = 'src/folder\\part.ts';
+      const absolute = repo + '/' + raw;
+      const args = baseArgs({
+        ...(withRoot ? { repo_root: repo } : {}),
+        changed_files: ['part.ts', 'src/folder/part.ts', raw],
+      });
+      for (const file of [absolute, absolute.replace('\\', '\\\\')]) {
+        const { result } = await run(
+          args,
+          {
+            hunter: (name) => ({
+              reviewer: name,
+              findings: [finding({ severity: 'P1', file })],
+            }),
+            voter: () => confirmed(file),
+          },
+          panelSource()
+        );
+        expect(result.findings[0]).toMatchObject({
+          display: 'Important',
+          file: raw,
+          evidence: { file: raw, line: 10 },
+        });
+      }
+    }
+  );
+
+  it('sends identical hunter and verifier prompts for ordinary names', async () => {
+    const input = baseArgs({ changed_files: ['src/calc.ts'] });
+    const stubs = {
+      hunter: (name: string) => ({
+        reviewer: name,
+        findings: [finding({ severity: 'P1', file: 'src/calc.ts' })],
+      }),
+      voter: () => confirmed('src/calc.ts'),
+    };
+    const base = await run(input, stubs);
+    expect(voterCalls(base).length).toBeGreaterThan(0);
+    expect((await run(input, stubs, panelSource())).calls).toEqual(base.calls);
+  });
+
+  it('keeps newline filenames on one bullet line while preserving raw changed-file matching', async () => {
+    const args = baseArgs({
+      changed_files: ['medium/two\nrows.md', 'medium/é.md'],
+      include: ['correctness-reviewer'],
+    });
+    const { calls, result } = await run(
+      args,
+      {
+        hunter: (name) => ({
+          reviewer: name,
+          findings: [
+            finding({
+              severity: 'P1',
+              file: 'medium/two\nrows.md',
+              requires_verification: false,
+            }),
+          ],
+        }),
+      },
+      panelSource()
+    );
+    const prompt = calls.find((c) => c.opts.phase === 'Hunt')?.prompt ?? '';
+    expect(prompt).toContain('- medium/two\\nrows.md\n- medium/é.md');
+    expect(prompt).not.toContain('- medium/two\nrows.md');
+    expect(result.findings[0].display).toBe('Important');
+  });
+});
+
+// These counts come from eval.py, not the interactive Step 4 selection.
+describe.skipIf(!explicitPanel)(
+  'eval dispatch: protected paths retain the configured panel',
+  () => {
+    let inputs: Record<string, Record<string, Finding>>;
+    beforeAll(() => {
+      const helper = resolve(
+        __dirname,
+        '../../scripts/eval/review-gate/tests/panel-floor-fixtures.py'
+      );
+      inputs = JSON.parse(
+        execFileSync('python3', [helper], {
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
+      );
+    }, 60000);
+
+    it.each([
+      ['security-low', 'low'],
+      ['zshenv-low', 'low'],
+      ['profile-low', 'low'],
+      ['acronym-auth', 'low'],
+      ['lowercase-auth', 'low'],
+      ['plural-auth', 'low'],
+      ['oauth2-low', 'low'],
+      ['auth-low', 'low'],
+      ['shell-low', 'low'],
+      ['mixed-low', 'low'],
+      ['protected-medium', 'medium'],
+      ['protected-high', 'high'],
+      ['rename-out', 'low'],
+      ['shell-deleted', 'low'],
+      ['env-shell', 'low'],
+      ['env-abs-shell', 'low'],
+      ['mksh', 'low'],
+      ['busybox', 'low'],
+      ['quoted-shell', 'high'],
+    ])(
+      'runs the full requested panel on %s at its classified tier',
+      async (id, tier) => {
+        expect(inputs.baseline[id].tier).toBe(tier);
+        expect(inputs.candidate[id].tier).toBe(tier);
+        expect(
+          (await dispatchedHunters(inputs.baseline[id], SOURCE)).length
+        ).toBeLessThan(PANEL_FLOOR_ROSTER.length);
+        expect(await dispatchedHunters(inputs.candidate[id])).toEqual(
+          [...PANEL_FLOOR_ROSTER].sort()
+        );
+        const step4 = inputs.interactive[id];
+        expect(step4.changed_files).toEqual(inputs.candidate[id].changed_files);
+        expect(step4.candidate_protected_panel).toBe(true);
+        expect(await dispatchedHunters(step4)).toEqual(
+          [...PANEL_FLOOR_ROSTER, 'agent-native-reviewer'].sort()
+        );
+      }
+    );
+    it.each([
+      ['ordinary-low', 'low', 2],
+      ['ordinary-medium', 'medium', 4],
+      ['quoted-path', 'high', 7],
+    ] as const)(
+      'keeps the ordinary %s baseline panel',
+      async (id, tier, count) => {
+        const before = inputs.baseline[id];
+        const after = inputs.candidate[id];
+        expect(before.tier).toBe(tier);
+        expect(after.candidate_protected_panel).toBeUndefined();
+        expect(await dispatchedHunters(before, SOURCE)).toHaveLength(count);
+        expect(await dispatchedHunters(after)).toEqual(
+          await dispatchedHunters(before, SOURCE)
+        );
+        const step4 = inputs.interactive[id];
+        expect(step4.candidate_protected_panel).toBeUndefined();
+        expect(step4.changed_files).toEqual(after.changed_files);
+        expect(await dispatchedHunters(step4)).toHaveLength(
+          tier === 'low' ? 2 : 5
+        );
+      }
+    );
+    it.each(['quoted-path', 'quoted-shell', 'rename-out'])(
+      'matches advisory CI control paths and selection on %s',
+      (id) => {
+        const ci = inputs.advisory[id];
+        expect(inputs.baseline[id]).toMatchObject({
+          base: ci.base,
+          head: ci.head,
+          tier: ci.tier,
+          changed_files: ci.changed_files,
+          include: ci.include,
+        });
+        expect(ci.changed_files).not.toEqual(
+          inputs.candidate[id].changed_files
+        );
+      }
+    );
+    it('exposes a path-only difference on the quoted-path holdout', async () => {
+      const id = 'quoted-path';
+      const raw = 'medium/é.md';
+      const stubs = {
+        hunter: (name: string) => ({
+          reviewer: name,
+          findings: [finding({ severity: 'P1', file: raw })],
+        }),
+        voter: () => confirmed(raw),
+      };
+      const before = await run(inputs.baseline[id], stubs);
+      const after = await run(inputs.candidate[id], stubs, panelSource());
+      expect(inputs.baseline[id].include).toEqual(inputs.candidate[id].include);
+      expect(before.result.findings[0].display).toBe('Pre-existing');
+      expect(after.result.findings[0].display).toBe('Important');
+    });
+    it('classifies the removed side of a rename on the candidate only', async () => {
+      const file = 'src/auth/retire.ts';
+      const before = inputs.baseline['rename-out'];
+      const after = inputs.candidate['rename-out'];
+      expect(before.changed_files).toEqual(['src/public.ts']);
+      expect(after.changed_files).toEqual([file, 'src/public.ts']);
+      const stubs = {
+        hunter: (reviewer: string) => ({
+          reviewer,
+          findings: [finding({ severity: 'P1', file })],
+        }),
+        voter: () => confirmed(file),
+      };
+      // Isolate classification from the separately tested roster change.
+      const control = await run(before, stubs);
+      const candidate = await run(
+        { ...after, include: before.include, candidate_protected_panel: false },
+        stubs,
+        panelSource()
+      );
+      expect(control.result.findings[0].display).toBe('Pre-existing');
+      expect(candidate.result.findings[0]).toMatchObject({
+        file,
+        display: 'Important',
+      });
+    });
+    it('retains newline and Unicode filenames as individual entries', async () => {
+      expect(inputs.candidate['quoted-path'].changed_files).toEqual([
+        'medium/two\nrows.md',
+        'medium/é.md',
+      ]);
+      const { calls } = await run(
+        inputs.candidate['quoted-path'],
+        {},
+        panelSource()
+      );
+      const prompt = calls.find((c) => c.opts.phase === 'Hunt')?.prompt ?? '';
+      expect(prompt).toContain('- medium/two\\nrows.md\n- medium/é.md');
+      expect(prompt).not.toContain('- medium/two\nrows.md');
+    });
+    it.each([
+      ['shell-low', 1],
+      ['protected-medium', 3],
+    ] as const)('retains the verifier tier on %s', async (id, expected) => {
+      const { calls } = await run(
+        inputs.candidate[id],
+        {
+          hunter: (name) => ({
+            reviewer: name,
+            findings: [finding({ severity: 'P1' })],
+          }),
+        },
+        panelSource()
+      );
+      expect(calls.filter((call) => call.opts.phase === 'Vote')).toHaveLength(
+        expected
+      );
+    });
+    it('respects explicit exclusions on protected changes', async () => {
+      expect(
+        await dispatchedHunters({
+          ...inputs.candidate['mixed-low'],
+          exclude: ['architecture-strategist'],
+        })
+      ).toEqual(
+        PANEL_FLOOR_ROSTER.filter(
+          (name) => name !== 'architecture-strategist'
+        ).sort()
+      );
+    });
+  }
+);

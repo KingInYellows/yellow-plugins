@@ -26,6 +26,7 @@ prepare, run --dry-run, grade and regrade spend nothing.
 
 import argparse
 import concurrent.futures
+import contextlib
 import datetime
 import hashlib
 import importlib.util
@@ -33,6 +34,7 @@ import json
 import os
 import re
 import shlex
+import stat
 import subprocess
 import sys
 import time
@@ -40,6 +42,30 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
+def _checkout_env():
+    # Honor the same user normalization settings that materialize the files.
+    # A hook's repository, index and object database must not follow its cwd.
+    config = {"GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k in config}
+    return {**env, "GIT_NO_REPLACE_OBJECTS": "1"}
+
+
+@contextlib.contextmanager
+def _git_context():
+    """Scope inherited Git settings for serial helpers without an env argument."""
+    clean = _checkout_env()
+    saved = {k: v for k, v in os.environ.items() if k.startswith("GIT_")}
+    try:
+        for key in saved.keys() - clean.keys():
+            del os.environ[key]
+        os.environ["GIT_NO_REPLACE_OBJECTS"] = "1"
+        yield
+    finally:
+        os.environ.pop("GIT_NO_REPLACE_OBJECTS", None)
+        os.environ.update(saved)
+
+
+@_git_context()
 def _load(name, path):
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
@@ -54,12 +80,14 @@ hv = _load("review_gate_harvest", os.path.join(HERE, "harvest.py"))
 # select_hunters() is the CI driver's, so a row without its own include runs
 # the reviewer set CI would pick. ci.py loads this file only lazily.
 ci = _load("review_gate_ci", os.path.join(HERE, "..", "..", "ci", "review-gate", "ci.py"))
+floor = _load("review_panel_floor", os.path.join(HERE, "panel_floor.py"))
+panel_stage = _load("review_panel_stage", os.path.join(HERE, "panel_stage.py"))
 REPO = ms.REPO
 
 WORKFLOW = "yellow-review:review-gate"
 # yellow-review does not load from --plugin-dir without both dependencies,
 # even the one its manifest marks optional (thermonuclear results-2026-10-26).
-PLUGINS = ("yellow-core", "yellow-linear", "yellow-review")
+PLUGINS = panel_stage.PLUGINS
 CLASSIFY = os.path.join(REPO, "plugins", "yellow-review", "skills", "pr-review-workflow",
                         "scripts", "classify-risk")
 # The reviewer under test: every plugin passed with --plugin-dir, whole. Their
@@ -200,6 +228,7 @@ def load_items(cases_dir, controls_dir, examples=False):
 
 # --- prepare ----------------------------------------------------------------
 
+@_git_context()
 def repo_dirs(pairs):
     dirs = {}
     own = hv.origin_repo(REPO)
@@ -213,13 +242,15 @@ def repo_dirs(pairs):
     return dirs
 
 
-def classify(repo_dir, base, head):
+def classify(repo_dir, base, head, policy_ref=None):
     """classify-risk's JSON for base...head, with the policy committed at the
     checkout's HEAD. CI passes --policy-ref at its reviewer checkout's HEAD
     (the default branch tip); here the checkout is the reviewer, so its HEAD
     is the same trusted ref. A row's own head never supplies the policy, and
-    an uncommitted policy edit does not count."""
-    policy_ref = ms.git("rev-parse", "HEAD", cwd=repo_dir).strip()
+    an uncommitted policy edit does not count. A paired preparation supplies
+    the first build's pinned commit even if the checkout has advanced."""
+    if policy_ref is None:
+        policy_ref = ms.git("rev-parse", "HEAD", cwd=repo_dir).strip()
     cmd = [CLASSIFY, "--policy-ref", policy_ref, base, head]
     res = subprocess.run(cmd, cwd=repo_dir, capture_output=True, text=True, check=False)
     if res.returncode != 0:
@@ -264,8 +295,14 @@ def synthetic_head(repo_dir, doc, patch):
             os.remove(index)
 
 
-def reviewer_hash():
-    return ms.fixture_parts({"fixtures": list(REVIEWER_PATHS)})[0]
+def reviewer_hash(source=None):
+    runner = ms
+    if source is not None:
+        # Use our own hasher against the verified source without changing the
+        # module shared by workers or importing code from the stage marker.
+        runner = _load("panel_source_hash", ms.__file__)
+        runner.REPO = str(source)
+    return runner.fixture_parts({"fixtures": list(REVIEWER_PATHS)})[0]
 
 
 def row_fingerprint(args_path, diff_path, model, reviewer):
@@ -278,78 +315,223 @@ def row_fingerprint(args_path, diff_path, model, reviewer):
     does not depend on the process's working directory."""
     h = hashlib.sha256()
     argv = headless_argv("<claude>", model, "<prompts>", "<repo>", "<args>")
-    parts = [("argv", "\0".join(argv)), ("reviewer", reviewer)]
+    parts = [("argv", "\0".join(argv).encode()), ("reviewer", reviewer.encode())]
     for label, path in (("args", args_path), ("diff", diff_path)):
         with open(path, "rb") as handle:
-            parts.append((label, handle.read().decode("utf-8", "replace")))
-    for label, value in parts:
-        data = value.encode("utf-8")
+            parts.append((label, handle.read()))
+    for label, data in parts:
         h.update(b"%s:%d:" % (label.encode(), len(data)) + data)
     return h.hexdigest()[:16]
 
 
-def prepare(work, items, dirs, model, only=None):
+def advisory_digest(args, policy_ref, model):
+    """Bind the exact pre-floor prompt, replacing only the arm-local diff path."""
+    with open(args["diff_path"], "rb") as handle:
+        diff = hashlib.sha256(handle.read()).hexdigest()
+    inputs = [{**args, "diff_path": diff}, policy_ref, model]
+    return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
+
+
+def _sha256(value):
+    return isinstance(value, str) and re.fullmatch("[a-f0-9]{64}", value) is not None
+
+
+def panel_paths_digest(paths):
+    """Fingerprint actual workflow paths. Hold out names the overlay escapes."""
+    if any(re.search(r"[\\\x00-\x1f\x7f-\x9f\u2028\u2029]|--- (?:begin|end)", p, re.I)
+           for p in paths):
+        return None
+    return hashlib.sha256(json.dumps(paths).encode()).hexdigest()
+
+
+def _ensure_work_dirs(work):
     if (os.path.realpath(work) + os.sep).startswith(os.path.realpath(REPO) + os.sep):
         sys.exit("prepare: keep the work dir outside the repo; it holds worktrees and outputs")
     for sub in ("wt", "prompts", "out"):
         os.makedirs(os.path.join(work, sub), exist_ok=True)
-    reviewer = reviewer_hash()
-    rows = []
-    heads = {}
-    for kind, doc, path in items:
-        if only and doc["id"] not in only:
-            continue
-        repo_dir = dirs.get(doc["repo"])
-        if not repo_dir:
-            sys.exit("prepare: no checkout for %s; pass --repo-dir %s=PATH" % (doc["repo"], doc["repo"]))
-        for sha in (doc["base"], doc.get("head") or doc["base"]):
-            try:
-                ms.git("cat-file", "-e", sha + "^{commit}", cwd=repo_dir)
-            except subprocess.CalledProcessError:
-                sys.exit("prepare: %s: commit %s is not in %s; fetch it first" % (doc["id"], sha, repo_dir))
-        if kind == "synthetic":
-            doc = {**doc, "head": synthetic_head(repo_dir, doc, patch_path(path, doc))}
-            heads[doc["id"]] = doc["head"]
-        rid = doc["id"]
-        wt = os.path.join(work, "wt", rid)
-        ms.fresh_worktree(wt, doc["head"], cwd=repo_dir)
-        span = "%s...%s" % (doc["base"], doc["head"])
-        diff_path = os.path.join(work, "prompts", rid + ".diff")
-        diff_text = ms.git("diff", "--no-color", "--no-ext-diff", span, cwd=repo_dir)
-        with open(diff_path, "w", encoding="utf-8") as handle:
-            handle.write(diff_text)
-        changed = [f for f in ms.git("diff", "--name-only", span, cwd=repo_dir).splitlines() if f]
-        risk = classify(repo_dir, doc["base"], doc["head"])
-        if risk["tier"] != doc["tier"]:
-            print("prepare: %s: classify-risk says %s, the %s file says %s; running at %s"
-                  % (rid, risk["tier"], kind, doc["tier"], risk["tier"]), file=sys.stderr)
-        args = {
-            "repo": doc["repo"],
-            "pr": doc.get("pr"),
-            "base": doc["base"],
-            "head": doc["head"],
-            "tier": risk["tier"],
-            "diff_path": diff_path,
-            "changed_files": changed,
-            "review_md": review_md_at(repo_dir, doc["base"]),
-            # review-gate refuses an empty include, so default to CI's pick.
-            "include": doc.get("include") or ci.select_hunters(
-                risk["tier"], changed, risk.get("lines"), diff_text),
-            "exclude": doc.get("exclude", []),
-            "dismissed": [],
-        }
-        args_path = os.path.join(work, "prompts", rid + ".args.json")
-        with open(args_path, "w", encoding="utf-8") as handle:
-            json.dump(args, handle, indent=1, sort_keys=True)
-        fp = row_fingerprint(args_path, diff_path, model, reviewer)
-        rows.append({"id": rid, "kind": kind, "wt": wt, "args": args_path, "model": model,
-                     "tier": risk["tier"], "fingerprint": fp})
+
+
+def _validate_item_commits(doc, dirs):
+    repo_dir = dirs.get(doc["repo"])
+    if not repo_dir:
+        sys.exit("prepare: no checkout for %s; pass --repo-dir %s=PATH" % (doc["repo"], doc["repo"]))
+    for sha in (doc["base"], doc.get("head") or doc["base"]):
+        try:
+            ms.git("cat-file", "-e", sha + "^{commit}", cwd=repo_dir)
+        except subprocess.CalledProcessError:
+            sys.exit("prepare: %s: commit %s is not in %s; fetch it first" % (doc["id"], sha, repo_dir))
+    return repo_dir
+
+
+def _write_item_diff_and_changed(work, doc, repo_dir):
+    rid = doc["id"]
+    span = "%s...%s" % (doc["base"], doc["head"])
+    diff_path = os.path.join(work, "prompts", rid + ".diff")
+    diff_text = ms.git("diff", "--no-color", "--no-ext-diff", span, cwd=repo_dir)
+    with open(diff_path, "w", encoding="utf-8") as handle:
+        handle.write(diff_text)
+    # Both arms select on the advisory driver's Git spelling. Decoding first
+    # can switch an anchored path predicate before the panel floor applies.
+    changed = [f for f in ms.git("diff", "--name-only", span, cwd=repo_dir).splitlines() if f]
+    return diff_path, diff_text, changed
+
+
+def _build_item_args(doc, kind, repo_dir, diff_info, policy_ref=None):
+    diff_path, diff_text, changed = diff_info
+    risk = classify(repo_dir, doc["base"], doc["head"], policy_ref)
+    if risk["tier"] != doc["tier"]:
+        print("prepare: %s: classify-risk says %s, the %s file says %s; running at %s"
+              % (doc["id"], risk["tier"], kind, doc["tier"], risk["tier"]), file=sys.stderr)
+    args = {
+        "repo": doc["repo"], "pr": doc.get("pr"), "base": doc["base"], "head": doc["head"],
+        "tier": risk["tier"], "diff_path": diff_path, "changed_files": changed,
+        "review_md": review_md_at(repo_dir, doc["base"]),
+        # review-gate refuses an empty include, so default to CI's pick.
+        "include": doc.get("include") or ci.select_hunters(
+            risk["tier"], changed, risk.get("lines"), diff_text),
+        "exclude": doc.get("exclude", []), "dismissed": [],
+    }
+    return risk, args
+
+
+def _prepare_single_item(work, item, ctx):
+    kind, doc, path = item
+    repo_dir = _validate_item_commits(doc, ctx["dirs"])
+    head_sha = synthetic_head(repo_dir, doc, patch_path(path, doc)) if kind == "synthetic" else None
+    if head_sha:
+        doc = {**doc, "head": head_sha}
+    rid = doc["id"]
+    if doc["repo"] not in ctx["policies"]:
+        ctx["policies"][doc["repo"]] = ms.git("rev-parse", "HEAD", cwd=repo_dir).strip()
+    policy_ref = ctx["policies"][doc["repo"]]
+    diff_info = _write_item_diff_and_changed(work, doc, repo_dir)
+    risk, args = _build_item_args(doc, kind, repo_dir, diff_info, policy_ref)
+    advisory = advisory_digest(args, policy_ref, ctx["model"])
+    if ctx["paired"]:
+        before = ctx["paired"][rid]
+        if any(before[key] != args[key] for key in ("repo", "base", "head")):
+            sys.exit(f"prepare: {rid}: different source revisions across the pair")
+        if before["tier"] != args["tier"]:
+            sys.exit(f"prepare: {rid}: different effective tier across the pair")
+        if before["advisory_sha256"] != advisory:
+            sys.exit(f"prepare: {rid}: different rendered diff or advisory inputs across the pair")
+    if ctx["panel_floor_candidate"]:
+        args.update(floor.panel_args(repo_dir, doc["base"], doc["head"], args["include"]))
+    wt = os.path.join(work, "wt", rid)
+    ms.fresh_worktree(wt, doc["head"], cwd=repo_dir)
+    checkout = checkout_digest(wt, doc["head"])
+    if not checkout:
+        sys.exit(f"prepare: {rid}: cannot verify the materialized worktree")
+    if ctx["paired"] and before["checkout_sha256"] != checkout:
+        sys.exit(f"prepare: {rid}: different materialized worktrees across the pair")
+    args_path = os.path.join(work, "prompts", rid + ".args.json")
+    with open(args_path, "w", encoding="utf-8") as handle:
+        json.dump(args, handle, indent=1, sort_keys=True)
+    fp = row_fingerprint(args_path, diff_info[0], ctx["model"], ctx["build"]["reviewer_sha256"])
+    row = {"id": rid, "kind": kind, "wt": wt, "args": args_path, "model": ctx["model"],
+           "build": ctx["build"], "advisory_sha256": advisory,
+           "paths_sha256": panel_paths_digest(args["changed_files"]), "checkout_sha256": checkout,
+           "tier": risk["tier"], "policy_ref": policy_ref, "fingerprint": fp}
+    return row, head_sha
+
+
+def _format_manifest_entry(kind, doc, heads):
+    entry = {"kind": kind, **doc}
+    if doc["id"] in heads:
+        entry["head"] = heads[doc["id"]]
+    return entry
+
+
+def manifest_digest(items):
+    return hashlib.sha256(json.dumps(items, sort_keys=True).encode()).hexdigest()
+
+
+def _write_prepare_outputs(work, rows, items, heads):
+    manifest = {doc["id"]: _format_manifest_entry(kind, doc, heads) for kind, doc, _ in items}
+    digest = manifest_digest(manifest)
+    for row in rows:
+        row["manifest_sha256"] = digest
     with open(os.path.join(work, "matrix.json"), "w", encoding="utf-8") as handle:
         json.dump(rows, handle, indent=1)
     with open(os.path.join(work, "items.json"), "w", encoding="utf-8") as handle:
-        json.dump({doc["id"]: {"kind": kind, **doc, **({"head": heads[doc["id"]]} if doc["id"] in heads else {})}
-                   for kind, doc, _ in items}, handle, indent=1)
+        json.dump(manifest, handle, indent=1)
     print("prepared %d runs in %s" % (len(rows), os.path.join(work, "matrix.json")))
+
+
+def _check_panel_build(panel_floor_candidate):
+    source = None
+    if panel_floor_candidate:
+        try:
+            source = panel_stage.check_stage()
+        except (OSError, ValueError) as err:
+            sys.exit(f"prepare: {err}. Stage the candidate with panel_stage.py --stage DIR first.")
+    elif panel_stage.is_staged():
+        sys.exit("prepare: use --panel-floor-candidate with the staged reviewer only")
+    reviewer = reviewer_hash()
+    return {"arm": "panel-floor" if panel_floor_candidate else "baseline",
+            "runner_sha256": panel_stage.runner_snapshot(panel_stage.ROOT),
+            "reviewer_sha256": reviewer, "source_sha256": reviewer_hash(source) if source else reviewer}
+
+
+def _source_build(source, runner):
+    return {"arm": "baseline", "reviewer_sha256": source, "source_sha256": source, "runner_sha256": runner}
+
+
+def _paired_inputs(work, selected, source_hash, runner):
+    """Carry the first build's per-repo policy commits and actual tiers forward."""
+    policies, paired = {}, {}
+    if not work:
+        return policies, paired
+    rows = read_matrix(work)
+    if len(rows) != len(selected) or {r["id"] for r in rows} != {doc["id"] for _, doc, _ in selected}:
+        sys.exit("prepare: different row IDs across the pair")
+    _check_manifest(work, rows)
+    for row in rows:
+        if row.get("build") != _source_build(source_hash, runner):
+            sys.exit("prepare: --paired-base requires the unmodified source reviewer and runner")
+        with open(row["args"], encoding="utf-8") as handle:
+            args = json.load(handle)
+        pin = row.get("policy_ref")
+        if (not isinstance(pin, str) or not re.fullmatch("[a-f0-9]{40}", pin)
+                or policies.setdefault(args["repo"], pin) != pin):
+            sys.exit("prepare: missing or inconsistent policy commit, prepare the baseline again")
+        if row["tier"] != args["tier"]:
+            sys.exit(f"prepare: {row['id']}: baseline effective tier disagrees with its arguments")
+        advisory = advisory_digest(args, pin, row["model"])
+        if (advisory != row.get("advisory_sha256")
+                or row["paths_sha256"] != panel_paths_digest(args["changed_files"])
+                or row_fingerprint(row["args"], args["diff_path"], row["model"], source_hash)
+                != row["fingerprint"]):
+            sys.exit(f"prepare: {row['id']}: baseline inputs changed since preparation")
+        if not _checkout_matches(row, args):
+            sys.exit(f"prepare: {row['id']}: baseline worktree changed since preparation")
+        paired[row["id"]] = {**args, "advisory_sha256": advisory, "checkout_sha256": row["checkout_sha256"]}
+    return policies, paired
+
+
+@_git_context()
+def prepare(work, items, dirs, model, only=None, panel_floor_candidate=False, paired_base=None):
+    build = _check_panel_build(panel_floor_candidate)
+    if panel_floor_candidate and not paired_base:
+        sys.exit("prepare: --panel-floor-candidate requires --paired-base WORK")
+    if paired_base and os.path.realpath(paired_base) == os.path.realpath(work):
+        sys.exit("prepare: use a separate work directory for each arm")
+    _ensure_work_dirs(work)
+    selected = [item for item in items if not only or item[1]["id"] in only]
+    try:
+        policies, paired = _paired_inputs(paired_base, selected, build["source_sha256"],
+                                          build["runner_sha256"])
+    except (OSError, KeyError, TypeError, ValueError) as err:
+        sys.exit(f"prepare: cannot read paired baseline inputs: {err}")
+    ctx = {"dirs": dirs, "model": model, "build": build,
+           "panel_floor_candidate": panel_floor_candidate, "policies": policies, "paired": paired}
+    rows, heads = [], {}
+    for item in selected:
+        row, head_sha = _prepare_single_item(work, item, ctx)
+        rows.append(row)
+        if head_sha:
+            heads[item[1]["id"]] = head_sha
+    _write_prepare_outputs(work, rows, items, heads)
 
 
 # --- run --------------------------------------------------------------------
@@ -357,6 +539,13 @@ def prepare(work, items, dirs, model, only=None):
 def read_matrix(work):
     with open(os.path.join(work, "matrix.json"), encoding="utf-8") as handle:
         return json.load(handle)
+
+
+def _check_manifest(work, rows):
+    with open(os.path.join(work, "items.json"), encoding="utf-8") as handle:
+        digest = manifest_digest(json.load(handle))
+    if any(r.get("manifest_sha256") != digest for r in rows):
+        sys.exit("manifest changed since preparation, prepare both arms again")
 
 
 def headless_cmd(row, work, claude="claude"):
@@ -486,12 +675,24 @@ def coverage_failed(wf):
     return list(cov.get("failed") or []) if isinstance(cov, dict) else []
 
 
-def load_output(work, rid):
+def load_output(work, rid, *, resume_manifest=None):
+    """Allow diagnostic grading across manifest edits, but never silently
+    reuse or overwrite an incompatible cache on a paid resume."""
+    path = os.path.join(work, "out", rid + ".json")
     try:
-        with open(os.path.join(work, "out", rid + ".json"), encoding="utf-8") as handle:
-            return json.load(handle)
+        with open(path, encoding="utf-8") as handle:
+            out = json.load(handle)
+    except FileNotFoundError:
+        if not os.path.islink(path):
+            return None
+        out = None
     except (OSError, ValueError):
-        return None
+        out = None
+    if resume_manifest is not None and (
+            not isinstance(out, dict) or out.get("eval_manifest_sha256") != resume_manifest):
+        sys.exit(f"run: {rid}: cached output is unreadable or lacks the current manifest. "
+                 "Preserve it for diagnostics and prepare in a fresh directory.")
+    return out
 
 
 def run_env():
@@ -534,9 +735,103 @@ def write_json(path, data):
     os.replace(tmp, path)
 
 
+def _materialized_digest(root, entries):
+    """Hash tracked paths, modes, file bytes and link targets without following links."""
+    digest = hashlib.sha256()
+    checked = {root}
+    for entry in entries:
+        # Only normal cached entries. Lowercase tags and S can conceal edits
+        # from status via assume-unchanged and skip-worktree respectively.
+        if not entry.startswith(b"H "):
+            return None
+        name = entry[2:]
+        path = os.path.join(root, name)
+        parent = os.path.dirname(path)
+        if parent not in checked:
+            if os.path.realpath(parent) != parent:
+                return None
+            checked.add(parent)
+        mode = os.lstat(path).st_mode
+        contents = hashlib.sha256()
+        if stat.S_ISLNK(mode):
+            contents.update(os.readlink(path))
+        elif stat.S_ISREG(mode):
+            with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as handle:
+                for chunk in iter(lambda: handle.read(131072), b""):
+                    contents.update(chunk)
+        else:
+            return None  # Unverified directories, including submodules.
+        digest.update(name + b"\0" + str(mode).encode() + b"\0" + contents.digest())
+    return digest.hexdigest()
+
+
+def checkout_digest(path, expected_head):
+    """Git-clean checkouts can still materialize different bytes, e.g. core.autocrlf."""
+    env = _checkout_env()
+
+    def git_bytes(*args):
+        return subprocess.check_output(["git", *args], cwd=path, env=env)
+
+    try:
+        root, head = git_bytes("rev-parse", "--show-toplevel", "HEAD").splitlines()
+        if (head != os.fsencode(expected_head) or not os.path.samefile(root, path)
+                or git_bytes("status", "--porcelain", "-z", "--untracked-files=all", "--ignored",
+                             "--ignore-submodules=none")):
+            return None
+        entries = git_bytes("ls-files", "-v", "-z").split(b"\0")
+        return _materialized_digest(os.path.realpath(root), entries[:-1])
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        return None
+
+
+def _checkout_matches(row, args):
+    return (_sha256(row.get("checkout_sha256"))
+            and checkout_digest(row["wt"], args["head"]) == row["checkout_sha256"])
+
+
+def _row_error(row, reviewer=None):
+    """Share a digest for preflight, but recheck all files at both worker boundaries."""
+    try:
+        staged = panel_stage.is_staged()
+        if reviewer is None:
+            if staged:
+                panel_stage.check_stage()
+            reviewer = reviewer_hash()
+        with open(row["args"], encoding="utf-8") as handle:
+            args = json.load(handle)
+        if (row["build"]["arm"] != ("panel-floor" if staged else "baseline")
+                or row["build"]["reviewer_sha256"] != reviewer
+                or row["build"]["runner_sha256"] != panel_stage.runner_snapshot(panel_stage.ROOT)
+                or row["paths_sha256"] != panel_paths_digest(args["changed_files"])
+                or not _sha256(row["advisory_sha256"])
+                or not _sha256(row["manifest_sha256"])
+                or (not staged and row["build"]["source_sha256"] != reviewer)
+                or row["tier"] != args["tier"]
+                or row_fingerprint(row["args"], args["diff_path"], row["model"], reviewer)
+                != row["fingerprint"]):
+            return "inputs changed"
+        if not _checkout_matches(row, args):
+            return "worktree changed"
+    except (OSError, ValueError, KeyError, TypeError, SystemExit):
+        return "inputs changed"
+    return None
+
+
+def _current_output(out, row):
+    """Check the launch inputs. Resume also requires the manifest at load time."""
+    return (isinstance(out, dict) and out.get("eval_fingerprint") == row["fingerprint"]
+            and out.get("eval_build") == row.get("build")
+            and out.get("eval_paths_sha256") == row.get("paths_sha256")
+            and out.get("eval_checkout_sha256") == row.get("checkout_sha256")
+            and out.get("eval_advisory_sha256") == row.get("advisory_sha256"))
+
+
 def run_one(row, work, claude, timeout):
     out_dir = os.path.join(work, "out")
     rid = row["id"]
+    error = _row_error(row)
+    if error:
+        return rid, False, error + " before launch"
     cmd = headless_cmd(row, work, claude)
     start = time.monotonic()
     try:
@@ -559,8 +854,11 @@ def run_one(row, work, claude, timeout):
         cli = next((m for m in reversed(cli) if isinstance(m, dict) and m.get("type") == "result"), None)
     wf = parse_workflow(cli.get("result")) if isinstance(cli, dict) else None
     blocked = model_blocked(stderr)
+    error = _row_error(row)
+    if not blocked and error:
+        blocked = error + " during review"
     if blocked:
-        # Graded as the row's model, it would skew the comparison.
+        # The run used a different model or checkout than the row records.
         with open(os.path.join(out_dir, rid + ".bad"), "w", encoding="utf-8") as handle:
             handle.write(stdout or "")
         return rid, False, blocked
@@ -572,6 +870,9 @@ def run_one(row, work, claude, timeout):
         return rid, False, why
     write_json(os.path.join(out_dir, rid + ".json"), {
         "eval_fingerprint": row["fingerprint"], "eval_rc": rc, "eval_wall_s": wall,
+        "eval_build": row["build"], "eval_advisory_sha256": row["advisory_sha256"],
+        "eval_manifest_sha256": row["manifest_sha256"],
+        "eval_paths_sha256": row["paths_sha256"], "eval_checkout_sha256": row["checkout_sha256"],
         "cli": {k: cli.get(k) for k in COST_KEYS if k in cli}, "workflow": wf,
     })
     why = ungradable(wf)
@@ -580,34 +881,38 @@ def run_one(row, work, claude, timeout):
 
 def stale_rows(rows):
     """Rows whose inputs changed since prepare: the args or diff file, the
-    reviewer's files, or the argv headless_argv builds. Their stored
+    reviewer's files, checkout or the argv headless_argv builds. Their stored
     fingerprint no longer names what a run would consume, so an output
     stamped with it would be graded against the wrong reviewer."""
     reviewer = reviewer_hash()
-    stale = []
-    for row in rows:
+    return [row["id"] for row in rows if _row_error(row, reviewer)]
+
+
+def _validated_rows(work):
+    rows = read_matrix(work)
+    _check_manifest(work, rows)
+    if panel_stage.is_staged():
         try:
-            with open(row["args"], encoding="utf-8") as handle:
-                diff_path = json.load(handle)["diff_path"]
-            fp = row_fingerprint(row["args"], diff_path, row["model"], reviewer)
-        except (OSError, ValueError, KeyError, TypeError):
-            fp = None
-        if fp != row["fingerprint"]:
-            stale.append(row["id"])
-    return stale
+            source = reviewer_hash(panel_stage.check_stage())
+            if any(not isinstance(row.get("build"), dict) or row["build"].get("source_sha256") != source
+                   for row in rows):
+                raise ValueError("different source reviewer since preparation")
+        except (OSError, ValueError) as err:
+            sys.exit(f"run: inputs changed, {err}. Stage and prepare the candidate again.")
+    stale = stale_rows(rows)
+    if stale:
+        sys.exit("run: inputs changed since prepare for %s; run prepare again in a fresh directory"
+                 % ", ".join(stale))
+    return rows
 
 
 def run(work, jobs, dry_run, retry_incomplete=False, timeout=3600):
-    rows = read_matrix(work)
-    stale = stale_rows(rows)
-    if stale:
-        sys.exit("run: inputs changed since prepare for %s; run prepare again"
-                 % ", ".join(stale))
+    rows = _validated_rows(work)
     claude = os.environ.get("CLAUDE_BIN", "claude")
     todo, skipped = [], []
     for row in rows:
-        out = load_output(work, row["id"])
-        current = isinstance(out, dict) and out.get("eval_fingerprint") == row["fingerprint"]
+        out = load_output(work, row["id"], resume_manifest=row["manifest_sha256"])
+        current = _current_output(out, row)
         if current and not (retry_incomplete and ungradable(out.get("workflow"))):
             skipped.append(row)
         else:
@@ -643,8 +948,9 @@ def run(work, jobs, dry_run, retry_incomplete=False, timeout=3600):
 # graded by other rules gives no verdict until `regrade` brings it up to date.
 # 1: within 3 lines. 2: within LINE_WINDOW, or a line past the golden file's
 # end at head (2026-11-09: 1648 cited 491 for 496, 1095 cited 448 in a
-# 279-line file, both with matching regexes).
-GRADER = 2
+# 279-line file, both with matching regexes). 3: count LF-delimited lines
+# in the original blob. Other separators no longer inflate the past-end bound.
+GRADER = 3
 LINE_WINDOW = 10
 UNBOUNDED = 10 ** 9  # a file length no line exceeds: the past-end rule never applies
 
@@ -674,7 +980,11 @@ def finding_matches(golden, f, file_lines=None):
 def file_lines(repo_dir, rev, path):
     """Line count of path at rev, or None when it cannot be read there."""
     try:
-        return len(ms.git("show", "%s:%s" % (rev, path), cwd=repo_dir).splitlines())
+        blob = subprocess.check_output(["git", "cat-file", "blob", f"{rev}:{path}"], cwd=repo_dir,
+                                       env=_checkout_env(), stderr=subprocess.DEVNULL)
+        blob.decode("utf-8")  # Keep unreadable text unknown.
+        # Git splits only at LF. Bare CR and Unicode separators are file content.
+        return blob.count(b"\n") + int(bool(blob) and not blob.endswith(b"\n"))
     except (subprocess.CalledProcessError, OSError, UnicodeDecodeError):
         return None
 
@@ -730,13 +1040,24 @@ def summarize(work):
          "controls_complete": 0, "controls_with_fp": 0, "control_important": 0,
          "synthetic_complete": 0, "synthetic_with_fp": 0,
          "agents": 0, "cost_usd": 0.0, "wall_s": 0.0, "tokens": 0, "complete": 0,
-         "incomplete": [], "missing": [], "rows": []}
-    for row in read_matrix(work):
+         "incomplete": [], "missing": [], "rows": [], "manifest_ids": sorted(items),
+         "manifest_sha256": manifest_digest(items)}
+    rows = read_matrix(work)
+    if rows and any(row.get("build") != rows[0].get("build") for row in rows):
+        sys.exit("grade: mixed reviewer builds in the same matrix")
+    if rows and "build" in rows[0]:
+        s["build"] = rows[0]["build"]
+    for row in rows:
         rid, item = row["id"], items[row["id"]]
         out = load_output(work, rid)
-        if not isinstance(out, dict) or out.get("eval_fingerprint") != row["fingerprint"]:
+        if not _current_output(out, row):
             s["missing"].append(rid)
             continue
+        # Ordinary diagnostic regrades can reuse output after a golden edit.
+        # Such output is not evidence for the registered panel experiment.
+        if (row.get("manifest_sha256") != s["manifest_sha256"]
+                or out.get("eval_manifest_sha256") != s["manifest_sha256"]):
+            s["manifest_sha256"] = None
         wf = out.get("workflow")
         why = ungradable(wf)
         if why:
@@ -748,6 +1069,12 @@ def summarize(work):
              "agents": wf["agents"],
              "cost_usd": cli.get("total_cost_usd") or 0, "wall_s": out.get("eval_wall_s") or 0,
              "tokens": tokens_in(cli), "unmatched": []}
+        if "advisory_sha256" in row:
+            r["advisory_sha256"] = row["advisory_sha256"]
+        if "paths_sha256" in row:
+            r["paths_sha256"] = row["paths_sha256"]
+        if "checkout_sha256" in row:
+            r["checkout_sha256"] = row["checkout_sha256"]
         if row["kind"] == "case":
             lines = [file_lines(row["wt"], item["head"], g["file"]) if os.path.isdir(row["wt"]) else None
                      for g in item["golden"]]
@@ -785,6 +1112,7 @@ def finish(s):
     return s
 
 
+@_git_context()
 def current_items(cases_dir, controls_dir, dirs):
     """items.json as prepare would write it today (synthetic heads built),
     without worktrees, so its grading_set can be checked."""
@@ -839,6 +1167,33 @@ def regrade(old, items, dirs):
     return finish(s)
 
 
+def _matched_panel(new, base):
+    """Ordinary review-gate runs may compare different builds. This overlay has one source."""
+    after, before = new.get("build", {}), base.get("build", {})
+    if not isinstance(after, dict) or not isinstance(before, dict):
+        return False
+    if "panel-floor" not in (after.get("arm"), before.get("arm")):
+        return True
+    source = after.get("source_sha256")
+    candidate = after.get("reviewer_sha256")
+    runner = after.get("runner_sha256")
+    if (after.get("arm") != "panel-floor" or source == candidate
+            or not _sha256(runner) or before != _source_build(source, runner)):
+        return False
+    inputs = {r["id"]: r.get("advisory_sha256") for r in base["rows"]}
+    return (all(_sha256(s) for s in (source, candidate, *inputs.values()))
+            and inputs == {r["id"]: r.get("advisory_sha256") for r in new["rows"]})
+
+
+def _registered_panel(summary, corpus):
+    """Check identity and content against the lock, independently of CLI inputs."""
+    kinds = {r["id"]: r.get("kind") for r in summary["rows"]}
+    return (summary.get("manifest_ids") == sorted(kinds)
+            and summary.get("manifest_sha256") == corpus["manifest_sha256"]
+            and summary.get("grading_set") == corpus["grading_set"]
+            and manifest_digest(kinds) == corpus["rows_sha256"])
+
+
 def verdict(new, base):
     """The keep/drop rule: keep only if Important recall rises, or holds
     while cost drops, and the control FP rate does not rise."""
@@ -846,10 +1201,29 @@ def verdict(new, base):
         return "no verdict", "a run is missing or incomplete; rerun before comparing"
     if {r["id"] for r in new["rows"]} != {r["id"] for r in base["rows"]}:
         return "no verdict", "the two runs graded different cases or controls"
+    tiers = [{r["id"]: r.get("tier") for r in s["rows"]} for s in (base, new)]
+    if (tiers[0] != tiers[1] or any(t not in ("low", "medium", "high") for t in tiers[0].values())
+            or any(len(s["rows"]) != len(tiers[0]) for s in (base, new))):
+        return "no verdict", "missing, ambiguous or different effective tiers"
     if new.get("grading_set") != base.get("grading_set"):
         return "no verdict", "the two runs graded different golden entries; prepare and grade both from the same cases"
     if new.get("grader", 1) != base.get("grader", 1):
         return "no verdict", "the two runs were graded by different rules; `regrade` the older summary first"
+    if not _matched_panel(new, base):
+        return "no verdict", "the panel needs its unmodified source reviewer, runner and identical advisory inputs"
+    if new.get("build", {}).get("arm") == "panel-floor":
+        corpus = panel_stage.verified_lock()["corpus"]
+        if not all(_registered_panel(s, corpus) for s in (base, new)):
+            return "no verdict", "the panel needs the full registered manifest in both arms"
+        trees = {r["id"]: r.get("checkout_sha256") for r in base["rows"]}
+        if any(not _sha256(trees[r["id"]]) or r.get("checkout_sha256") != trees[r["id"]]
+               for r in new["rows"]):
+            return "no verdict", "missing or different materialized worktrees"
+        paths = {r["id"]: r.get("paths_sha256") for r in base["rows"]}
+        holdouts = [r["id"] for r in new["rows"] if not _sha256(paths[r["id"]])
+                    or r.get("paths_sha256") != paths[r["id"]]]
+        if holdouts:
+            return "no verdict", "panel path holdouts (compare separately): " + ", ".join(holdouts)
     if new["recall"] is None or new["fp_rate"] is None:
         return "no verdict", "needs at least one case and one control"
     if new["fp_rate"] > base["fp_rate"]:
@@ -964,6 +1338,10 @@ def main(argv=None):
     p.add_argument("--repo-dir", action="append", default=[], metavar="OWNER/NAME=PATH")
     p.add_argument("--model", default="sonnet", help="parent session model; the workflow pins its own")
     p.add_argument("--only", help="comma-separated ids")
+    p.add_argument("--panel-floor-candidate", action="store_true",
+                   help="enable the experimental full hunter roster for protected changes")
+    p.add_argument("--paired-base", metavar="WORK",
+                   help="reuse baseline policy commits and verify the effective tier of every row")
     r = sub.add_parser("run")
     r.add_argument("work")
     r.add_argument("-j", "--jobs", type=int, default=1)
@@ -1000,7 +1378,8 @@ def main(argv=None):
         if a.examples:  # format check only: the examples' commits do not exist
             print("prepare: %d example items are valid" % len(items))
             return 0
-        prepare(work, items, repo_dirs(a.repo_dir), a.model, set(a.only.split(",")) if a.only else None)
+        prepare(work, items, repo_dirs(a.repo_dir), a.model,
+                set(a.only.split(",")) if a.only else None, a.panel_floor_candidate, a.paired_base)
         return 0
     if a.cmd == "run":
         return run(work, a.jobs, a.dry_run, a.retry_incomplete, a.timeout)
