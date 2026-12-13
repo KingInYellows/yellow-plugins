@@ -1,0 +1,33 @@
+scripts/eval/model-swap/browser_canary.py
+  s_27b4262e97fd58::t_d2f1c2df014030 1-130,132-145,148,150-151,155,157-211
+  s_27b4262e97fd58::t_21451c33ec1d44 131,146-147,149,152-154,156
+scripts/eval/model-swap/tests/test_browser_canary.py
+  s_27b4262e97fd58::t_b1a2324700861c 1-9,12-13,16-24,27-33
+  s_27b4262e97fd58::t_84c93c69e39407 10-11,14-15,25-26,34-93,96-171
+  s_27b4262e97fd58::t_1c15c5d172b53e 94-95,172-210
+scripts/eval/model-swap/exploration_grade.py
+  s_27b4262e97fd58::t_b6d74e043600f6 2,63-65,96-97
+scripts/eval/model-swap/eval.py
+  s_27b4262e97fd58::t_50f801fe0e6acd 1037-1049,1062
+scripts/eval/model-swap/README.md
+  s_27b4262e97fd58::t_c3a429f2492981 169,201,203,214,221-222,228-229,241,243-257,305-306
+  s_27b4262e97fd58::t_3f47c8e1b51894 174-179,191-195,197-199,223-225,233-239,258-269,271-304
+  s_27b4262e97fd58::t_7523c2881a201d 204-213,215-218,230,242,270
+  s_27b4262e97fd58::t_5ed861ac469232 240
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "27fd1da7ad939e1921a12c06555b254585c2cab3",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
