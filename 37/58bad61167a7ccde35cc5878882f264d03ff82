@@ -1,0 +1,29 @@
+scripts/eval/review-gate/eval.py
+  s_27b4262e97fd58::t_b5da567b5a2f1f 223-224,431-434,670-671,673
+  s_27b4262e97fd58::t_852fdd6c0f1b3d 218,225-226,327,329,354-364,371-372,402-423,425-428,435-436,628-639,644-648,693,701-704,716,971-974,1095-1096,1134
+scripts/eval/review-gate/tests/test_review_gate.py
+  s_27b4262e97fd58::t_b5da567b5a2f1f 169-170,280,557-558,561-571,583-588
+  s_27b4262e97fd58::t_6c4317a49cf385 185,272,274-279,281,284-286,311-312,540-556,559-560,572-582,589,759-771
+  s_27b4262e97fd58::t_2e0add8069cadc 590
+scripts/eval/review-gate/tests/panel-floor-fixtures.py
+  s_27b4262e97fd58::t_6c4317a49cf385 189
+scripts/eval/review-gate/README.md
+  s_27b4262e97fd58::t_b5da567b5a2f1f 28-35,192-195,210-211
+  s_27b4262e97fd58::t_58ca00bcf30a3b 212-214,366-367,374-380
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3758bad61167a7ccde35cc5878882f264d03ff82",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
