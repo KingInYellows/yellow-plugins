@@ -250,8 +250,11 @@ The first eligible violation claims the host's
 returning at most 512 UTF-8 bytes. Clean edits spend nothing. A missing or
 malformed session ID, a concurrent claim or a repeat returns plain continue. The
 claim is an empty mode-0600 file named with the SHA-256 digest of the ID. It
-holds no prompt, path, source text or credential. Exclusive creation prevents
-simultaneous edits from claiming the same session twice.
+holds no prompt, path, source text or credential. The handler checks for hard
+links and an existing session marker before opening the target or loading the
+validator. This lookup creates no directories or files. For a new violation the
+handler rechecks the cache and claims the marker with exclusive creation so
+concurrent edits cannot spend the same correction twice.
 
 The mode-0700 directory `~/.cache/yellow-plugins-fenced-shell` uses the home
 directory from the OS account. Redirecting `HOME`, the project or the cache

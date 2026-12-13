@@ -62,7 +62,11 @@ function editedFile(cwd, input) {
     if (!isPluginMarkdown(rel)) continue;
     if (!hasRealAncestors(root, rel)) continue;
     const target = path.join(root, rel);
-    if (fs.realpathSync(target) === target) return { rel, target };
+    if (fs.realpathSync(target) !== target) continue;
+    // Skip shared and special files before opening or loading the validator.
+    const preStat = fs.lstatSync(target, { bigint: true });
+    if (!preStat.isFile() || preStat.nlink !== 1n) return null;
+    return { rel, target, preStat };
   }
   return null;
 }
@@ -94,14 +98,16 @@ async function readStdinJson() {
 function isSupportedEvent(event) {
   if (event?.hook_event_name !== 'PostToolUse') return false;
   if (!['Edit', 'Write', 'MultiEdit'].includes(event.tool_name)) return false;
+  if (
+    typeof event.session_id !== 'string' ||
+    !/^[a-zA-Z0-9_-]{1,128}$/.test(event.session_id)
+  )
+    return false;
   const input = event.tool_input?.file_path;
   return typeof input === 'string' && input.endsWith('.md');
 }
 
-function readCheckedFile(target) {
-  const preStat = fs.lstatSync(target, { bigint: true });
-  if (!preStat.isFile()) return null;
-  // Skip special files and keep the per-edit read bounded.
+function readCheckedFile({ target, preStat }) {
   const fd = fs.openSync(
     target,
     fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
@@ -360,9 +366,9 @@ function firstNewViolation(content, before, rel, lines) {
 }
 
 function ownedDirectory(dir, uid, forbiddenMode) {
-  const stat = fs.lstatSync(dir);
+  const stat = fs.lstatSync(dir, { throwIfNoEntry: false });
   return (
-    stat.isDirectory() &&
+    stat?.isDirectory() &&
     stat.uid === uid &&
     (stat.mode & forbiddenMode) === 0 &&
     fs.realpathSync(dir) === dir
@@ -389,7 +395,7 @@ function overlapsProject(dir, root) {
 // Never resolve state from the edit, project, HOME or a cache override.
 // The OS account owns each directory. A link or a writable parent disables
 // suggestions rather than lending another process control of the budget.
-function sessionDirectory() {
+function sessionDirectory(checkDirectory) {
   const { homedir, uid } = require('node:os').userInfo();
   if (uid < 0 || !path.isAbsolute(homedir)) return null;
   const root = fs.realpathSync(process.env.CLAUDE_PROJECT_DIR);
@@ -398,8 +404,8 @@ function sessionDirectory() {
   if (
     overlapsProject(dir, root) ||
     !ownedDirectory(homedir, uid, 0o022) ||
-    !ensureCache(cache, uid, 0o022) ||
-    !ensureCache(dir, uid, 0o077)
+    !checkDirectory(cache, uid, 0o022) ||
+    !checkDirectory(dir, uid, 0o077)
   ) {
     return null;
   }
@@ -424,26 +430,32 @@ function cacheFull() {
   return false;
 }
 
-function correctionDirectory(session) {
-  if (typeof session !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(session))
-    return null;
-  const dir = sessionDirectory();
-  if (!dir) {
-    process.stderr.write(
-      'Fenced-shell suggestion skipped. Unsafe session cache.\n'
-    );
-  }
-  return dir;
-}
-
-function claimCorrection(session) {
-  const dir = correctionDirectory(session);
-  if (!dir) return false;
+function sessionMarker(dir, session) {
   const key = require('node:crypto')
     .createHash('sha256')
     .update(session)
     .digest('hex');
-  const marker = path.join(dir, key);
+  return path.join(dir, key);
+}
+
+// Only an existing marker can short-circuit the edit. Do not create any
+// state here. A miss still needs a fresh ownership check and atomic claim.
+function alreadySpent(session) {
+  const dir = sessionDirectory(ownedDirectory);
+  return (
+    dir && fs.lstatSync(sessionMarker(dir, session), { throwIfNoEntry: false })
+  );
+}
+
+function claimCorrection(session) {
+  const dir = sessionDirectory(ensureCache);
+  if (!dir) {
+    process.stderr.write(
+      'Fenced-shell suggestion skipped. Unsafe session cache.\n'
+    );
+    return false;
+  }
+  const marker = sessionMarker(dir, session);
   if (fs.lstatSync(marker, { throwIfNoEntry: false })) return false;
   if (!withinLimit(dir, MAX_SESSIONS - 1)) return cacheFull();
   // Exclusive creation claims a session even with simultaneous edits.
@@ -477,7 +489,7 @@ function currentViolation(entry, event) {
   if (isExcludedPluginPath(entry.rel)) return null;
   const before = originalContent(event);
   if (before === null) return null;
-  const snapshot = readCheckedFile(entry.target);
+  const snapshot = readCheckedFile(entry);
   if (!snapshot || snapshot.content === before) return null;
   const lines = matchedLines(event, before, snapshot.content);
   if (!lines) return null;
@@ -489,7 +501,7 @@ async function inspect() {
   const event = await readStdinJson();
   if (!isSupportedEvent(event)) return ALLOW;
   const entry = editedFile(event.cwd, event.tool_input.file_path);
-  if (!entry) return ALLOW;
+  if (!entry || alreadySpent(event.session_id)) return ALLOW;
   const first = currentViolation(entry, event);
   if (!first) return ALLOW;
   const { RULES } = require('../validate-shell-compat');

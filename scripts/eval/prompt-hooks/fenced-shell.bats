@@ -31,6 +31,40 @@ probe() {
   printf '%s' "$event" | "$shell" -c 'node --require "$2" "$1"' shell "$hook" "$BATS_TEST_TMPDIR/test-account.cjs" 2>"$BATS_TEST_TMPDIR/hook.stderr"
 }
 
+# Count work in the child itself. Keep instrumentation outside the hook and
+# the startup-inclusive timing runs. Positive controls check each counter.
+count_work() {
+  export EDIT_TARGET="$file"
+  cat >> "$BATS_TEST_TMPDIR/test-account.cjs" <<'JS'
+const fs = require('node:fs');
+const { openSync, mkdirSync } = fs;
+const work = { opens: 0, directories: 0, claims: 0 };
+const cache = path.join(__dirname, 'home', '.cache');
+fs.openSync = (name, flags, ...args) => {
+  if (name === process.env.EDIT_TARGET) work.opens++;
+  if (flags === 'wx') work.claims++;
+  return openSync(name, flags, ...args);
+};
+fs.mkdirSync = (name, ...args) => {
+  if (name.startsWith(cache)) work.directories++;
+  return mkdirSync(name, ...args);
+};
+process.on('exit', () => {
+  work.validator = Object.keys(require.cache).some(name =>
+    path.basename(name) === 'validate-shell-compat.js');
+  fs.writeFileSync(path.join(__dirname, 'work.json'), JSON.stringify(work));
+});
+JS
+}
+
+assert_skipped_work() {
+  [ "$status" -eq 0 ]
+  jq -e '. == {"continue":true}' <<<"$output"
+  [ ! -s "$BATS_TEST_TMPDIR/hook.stderr" ]
+  jq -ce '. as $work | if . == {opens:0,directories:0,claims:0,validator:false}
+    then . else error($work|tostring) end' "$BATS_TEST_TMPDIR/work.json"
+}
+
 event() {
   local tool=$1 target=$2 session=${3:-test-session}
   if [ "$tool" = "Write" ] && [ -f "$target" ]; then
@@ -443,6 +477,60 @@ JS
     "$BATS_TEST_TMPDIR"/result-*.json
 }
 
+@test "a spent session skips the target and validator while fresh clean edits never create state" {
+  local shell prior="$BATS_TEST_TMPDIR/prior.md" marker
+  count_work
+  for shell in bash zsh; do
+    marker=$(node -p 'require("node:crypto").createHash("sha256").update(process.argv[1]).digest("hex")' "$shell")
+    printf '%s\n' '```sh' 'echo clean' '```' > "$file"
+    run probe "$shell" "$(event Edit "$file" "$shell")"
+    jq -e '. == {"continue":true}' <<<"$output"
+    jq -e '.opens == 1 and .validator and .directories == 0 and .claims == 0' "$BATS_TEST_TMPDIR/work.json"
+    [ ! -e "$cache/$marker" ]
+    cp "$file" "$prior"
+    printf '%s\n' '```sh' "$violation # example" '```' > "$file"
+    run probe "$shell" "$(update_event Edit "$shell" "$prior")"
+    jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004 at line 2.")' <<<"$output"
+    jq -e '.opens == 1 and .validator and .claims == 1' "$BATS_TEST_TMPDIR/work.json"
+    if [ "$shell" = bash ]; then
+      jq -e '.directories > 0' "$BATS_TEST_TMPDIR/work.json"
+    fi
+    [ -f "$cache/$marker" ] && [ ! -s "$cache/$marker" ]
+    # Resumed sessions keep their correction limit regardless of marker age.
+    touch -t 200001010000 "$cache/$marker"
+    cp "$file" "$prior"
+    # shellcheck disable=SC2016 # Keep the literal zsh status assignment.
+    printf '%s\n' '```sh' "$violation # example" 'status=$?' '```' > "$file"
+    run probe "$shell" "$(update_event Edit "$shell" "$prior")"
+    assert_skipped_work
+    [ -f "$cache/$marker" ] && [ ! -s "$cache/$marker" ]
+    run probe "$shell" "$(update_event Edit "fresh-$shell" "$prior")"
+    jq -e '.hookSpecificOutput.additionalContext | contains("SHC-002 at line 3.")' <<<"$output"
+    jq -e '.opens == 1 and .validator and .claims == 1' "$BATS_TEST_TMPDIR/work.json"
+  done
+}
+
+@test "a competing claim after the initial lookup still wins the session" {
+  local shell marker
+  mkdir -m 700 "$home/.cache" "$cache"
+  cat >> "$BATS_TEST_TMPDIR/test-account.cjs" <<'JS'
+const fs = require('node:fs');
+const open = fs.openSync;
+fs.openSync = (name, flags, ...args) => {
+  if (flags === 'wx') fs.closeSync(open(name, 'wx', 0o600));
+  return open(name, flags, ...args);
+};
+JS
+  for shell in bash zsh; do
+    marker=$(node -p 'require("node:crypto").createHash("sha256").update(process.argv[1]).digest("hex")' "$shell")
+    run probe "$shell" "$(event Edit "$file" "$shell")"
+    [ "$status" -eq 0 ]
+    jq -e '. == {"continue":true}' <<<"$output"
+    [ ! -s "$BATS_TEST_TMPDIR/hook.stderr" ]
+    [ -f "$cache/$marker" ] && [ ! -s "$cache/$marker" ]
+  done
+}
+
 @test "missing or unsafe session IDs cannot inject a hint or create state" {
   local expr
   for expr in 'del(.session_id)' '.session_id=null' '.session_id=7' '.session_id=""' \
@@ -682,16 +770,17 @@ JS
 
 @test "a hard-linked Markdown file leaves the session correction available" {
   local shell key other="$BATS_TEST_TMPDIR/shared.md"
+  count_work
   for shell in bash zsh; do
     key=$(node -p 'require("node:crypto").createHash("sha256").update(process.argv[1]).digest("hex")' "$shell")
     ln "$file" "$other"
     run probe "$shell" "$(event Edit "$file" "$shell")"
-    [ "$status" -eq 0 ]
-    jq -e '. == {"continue":true}' <<<"$output"
+    assert_skipped_work
     [ ! -e "$cache/$key" ]
     unlink "$other"
     run probe "$shell" "$(event Edit "$file" "$shell")"
     jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004 at line 2.")' <<<"$output"
+    jq -e '.opens == 1 and .validator and .claims == 1' "$BATS_TEST_TMPDIR/work.json"
     [ -f "$cache/$key" ]
   done
 }
