@@ -1837,6 +1837,31 @@ describePanel('candidate_protected_panel dispatch and path escaping', () => {
     }
   );
 
+  it('uses the longest raw or displayed suffix for absolute hunter and voter paths', async () => {
+    for (const [raw, shorter] of [
+      ['notes/a\nb.md', 'a\\nb.md'],
+      ['notes/a\\nb.md', 'a\nb.md'],
+    ]) {
+      const file = '/tmp/wt/notes/a\\nb.md';
+      const { result } = await run(
+        baseArgs({ changed_files: [shorter, raw] }),
+        {
+          hunter: (reviewer) => ({
+            reviewer,
+            findings: [finding({ severity: 'P1', file })],
+          }),
+          voter: () => confirmed(file),
+        },
+        panelSource()
+      );
+      expect(result.findings[0]).toMatchObject({
+        display: 'Important',
+        file: raw,
+        evidence: { file: raw, line: 10 },
+      });
+    }
+  });
+
   it.each([true, false])(
     'preserves literal backslashes in absolute hunter and voter paths (repo_root=%s)',
     async (withRoot) => {
@@ -1990,7 +2015,7 @@ describe.skipIf(!explicitPanel)(
         );
       }
     );
-    it.each(['quoted-path', 'quoted-shell'])(
+    it.each(['quoted-path', 'quoted-shell', 'rename-out'])(
       'matches advisory CI control paths and selection on %s',
       (id) => {
         const ci = inputs.advisory[id];
@@ -2021,6 +2046,32 @@ describe.skipIf(!explicitPanel)(
       expect(inputs.baseline[id].include).toEqual(inputs.candidate[id].include);
       expect(before.result.findings[0].display).toBe('Pre-existing');
       expect(after.result.findings[0].display).toBe('Important');
+    });
+    it('classifies the removed side of a rename on the candidate only', async () => {
+      const file = 'src/auth/retire.ts';
+      const before = inputs.baseline['rename-out'];
+      const after = inputs.candidate['rename-out'];
+      expect(before.changed_files).toEqual(['src/public.ts']);
+      expect(after.changed_files).toEqual([file, 'src/public.ts']);
+      const stubs = {
+        hunter: (reviewer: string) => ({
+          reviewer,
+          findings: [finding({ severity: 'P1', file })],
+        }),
+        voter: () => confirmed(file),
+      };
+      // Isolate classification from the separately tested roster change.
+      const control = await run(before, stubs);
+      const candidate = await run(
+        { ...after, include: before.include, candidate_protected_panel: false },
+        stubs,
+        panelSource()
+      );
+      expect(control.result.findings[0].display).toBe('Pre-existing');
+      expect(candidate.result.findings[0]).toMatchObject({
+        file,
+        display: 'Important',
+      });
     });
     it('retains newline and Unicode filenames as individual entries', async () => {
       expect(inputs.candidate['quoted-path'].changed_files).toEqual([

@@ -8,6 +8,11 @@ import shlex
 import subprocess
 
 
+# A caller in a Git hook may be operating on a different checkout or index.
+GIT_ENV = {"PATH": os.environ["PATH"], "GIT_CONFIG_GLOBAL": os.devnull,
+           "GIT_CONFIG_NOSYSTEM": "1", "GIT_NO_REPLACE_OBJECTS": "1"}
+
+
 # Kept with the candidate so an installed plugin does not need the CI driver.
 # The Python suite checks this is exactly the reviewed CI roster.
 PANEL = (
@@ -61,7 +66,8 @@ def shell_interpreter(first):
         word = words.pop(0)
         if word in ("-u", "--unset", "-C", "--chdir", "-a", "--argv0"):
             words = words[1:]
-        elif not word.startswith("-") and not re.match(r"[A-Za-z_][A-Za-z_0-9]*=", word):
+        # GNU env accepts assignment names outside shell identifier syntax.
+        elif not word.startswith("-") and "=" not in word:
             command = " ".join([word, *words[:1]])
             return bool(SHELL_SHEBANG.match(b"#!" + os.fsencode(command)))
     return False
@@ -71,7 +77,7 @@ def shell_blob(repo, oid):
     # Read an interpreter line, including on an extensionless file. A PR's
     # blob is data: never check it out, execute it or apply Git text filters.
     with subprocess.Popen(
-        ["git", "--no-replace-objects", "cat-file", "blob", oid], cwd=repo, stdout=subprocess.PIPE
+        ["git", "cat-file", "blob", oid], cwd=repo, env=GIT_ENV, stdout=subprocess.PIPE
     ) as proc:
         try:
             first = proc.stdout.readline(512)
@@ -88,7 +94,6 @@ def protected_changes(repo, base, head):
     raw = subprocess.check_output(
         [
             "git",
-            "--no-replace-objects",
             "diff",
             "--no-ext-diff",
             "--raw",
@@ -99,6 +104,7 @@ def protected_changes(repo, base, head):
             "--",
         ],
         cwd=repo,
+        env=GIT_ENV,
     )
     fields = raw.split(b"\0")
     blobs = set()
@@ -113,10 +119,11 @@ def protected_changes(repo, base, head):
 
 
 def changed_files(repo, base, head):
-    # Without -z Git quotes ordinary Unicode paths and escapes newlines.
+    # Include the removed side of a rename in finding classification. Keep
+    # the original advisory spelling for selection in the caller.
     raw = subprocess.check_output(
-        ["git", "--no-replace-objects", "diff", "--no-ext-diff", "--name-only", "-z",
-         base + "..." + head, "--"], cwd=repo
+        ["git", "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z",
+         base + "..." + head, "--"], cwd=repo, env=GIT_ENV
     )
     return [os.fsdecode(path) for path in raw.split(b"\0") if path]
 

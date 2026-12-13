@@ -319,8 +319,8 @@ production drift, default CI warns and skips only tests that stage the old
 overlay. The explicit command above and candidate preparation still fail on
 drift. Default Python tests always exercise protected paths, old and new regular
 blobs, skipped links and submodules, unreadable blobs and truncated shebangs. An
-extensionless script using `#!/usr/bin/env -S LC_ALL=C sh` retains the full
-panel on addition and deletion. The helper inspects the first line without
+extensionless script using `#!/usr/bin/env -S feature-flag=1 sh` retains the
+full panel on addition and deletion. The helper inspects the first line without
 executing the script. GNU `env -S` escapes and variable expansions keep the full
 panel because their token boundaries can differ from shell quoting. With
 matching inputs, the tests stage and dry-run an incident, a control and a
@@ -348,28 +348,36 @@ The opt-in Git fixtures exercise two separate inputs with stub agents.
   establish which names a real Step 4 run chose.
 
 Both arms select the initial roster with advisory CI's line-split Git names.
-Only after selection does the candidate supply NUL-separated names to its
-workflow. A quoted plugin hook path must keep its original roster. For ambiguous
+Only after selection does the candidate read NUL-separated names with
+`--no-renames`, so the workflow can classify findings on the removed side of a
+move. A quoted plugin hook path must keep its original roster. For ambiguous
 file names, a relative answer uses the displayed spelling and an absolute path
-under the known checkout uses the exact raw Git spelling. The tests compare the
-actual CI and control arguments for newline, Unicode and shell paths. Hunter and
-verifier prompts stay byte-identical when paths need no escaping. The control
-remains the production build even on rows with quoted names.
+under the known checkout uses the exact raw Git spelling. Other absolute
+citations use the longest matching suffix, preferring raw paths on ties. The
+tests compare the actual CI and control arguments for newline, Unicode and shell
+paths. Hunter and verifier prompts stay byte-identical when paths need no
+escaping. The control remains the production build even on rows with quoted
+names.
 
 Each row also fingerprints the paths the workflow actually receives. Paths
 requiring display escapes get a null digest. If either digest is missing, null
 or different across arms, the grader lists the affected IDs as path holdouts and
 withholds the entire panel verdict. For example, with identical P1 reports for a
-Unicode filename, only the raw path may count as Important. Investigate these
-cases separately. Never remove them to qualify a smaller corpus.
+Unicode filename or a removed rename path, only the candidate may count it as
+Important. Investigate these cases separately. Never remove them to qualify a
+smaller corpus.
 
 ### Matched recall inputs
 
 Use a full checkout of each source repo at its trusted default branch. Set
 `YELLOW_GOAL` to the yellow-goal checkout and `RUN` to a private directory
-outside both repos. The following commands prepare inputs without using a model.
+outside both repos. The resolved `RUN` path must contain no whitespace, commas
+or parentheses. This example assumes sibling checkouts and prepares inputs
+without using a model.
 
 ```sh
+RUN=$(mktemp -d /tmp/review-panel-XXXXXXXX) || exit 1
+YELLOW_GOAL="$PWD/../yellow-goal"
 eval_dir=scripts/eval/review-gate
 python3 "$eval_dir/panel_stage.py" --stage "$RUN/reviewer"
 python3 "$eval_dir/eval.py" prepare "$RUN/base" \
@@ -393,12 +401,19 @@ advisory arguments, including the effective tier, Git path spellings and ordered
 hunter list. Only the local diff path can differ. The separate manifest check
 above compares the grading inputs.
 
+Preparation also hashes the tracked files as checked out, including modes,
+materialized bytes and symlink targets. Both arms must match even if Git reports
+two different line endings as clean. The runner rejects dirty trees,
+assume-unchanged and skip-worktree entries and unverified submodules. It
+rechecks the digest before launch and before accepting output.
+
 Use each arm's own runner throughout. `grade --baseline` gives no panel verdict
-for two candidates, a different source reviewer or missing or divergent advisory
-digests. Start fresh paired runs for this protocol. On December 12 at
-`332a323ce`, all 29 pairs had identical diffs, grading inputs and tiers. The
-protected floor expanded the following **requested** eval rosters. No row
-excluded a reviewer.
+for two candidates, a different source reviewer, missing or divergent advisory
+or checkout digests, or any omitted manifest rows. A subset selected with
+`--only` is diagnostic even when both arms use it. Start fresh paired runs for
+this protocol. On December 12 at `332a323ce`, all 29 pairs had identical diffs,
+grading inputs and tiers. The protected floor expanded the following
+**requested** eval rosters. No row excluded a reviewer.
 
 | Tier   | Rows | Protected | Base hunters | Candidate hunters |
 | ------ | ---: | --------: | -----------: | ----------------: |

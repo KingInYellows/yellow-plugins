@@ -39,7 +39,7 @@ index eb03e2cfa711b8ca8adf02f53d124c04a060dbdf..faca3e7e9eae01e1c2455a3b3458291e
  | `dismissed`        | one `{file, line, rule, scope}` per `<finding>` in the Step 3e dismissed-findings block (see below), or `[]`                                              |
  | `file_line_counts` | only when `include` has `thermonuclear-reviewer`: see below                                                                                               |
 diff --git a/plugins/yellow-review/workflows/review-gate.js b/plugins/yellow-review/workflows/review-gate.js
-index 3651ba496eec8dad8d85e731bdd085bf84412e55..e793527b06acca15b301938f8966edb68b3168c2 100644
+index 3651ba496eec8dad8d85e731bdd085bf84412e55..36a1f84d753496522ce7e399202beec1da43d97e 100644
 --- a/plugins/yellow-review/workflows/review-gate.js
 +++ b/plugins/yellow-review/workflows/review-gate.js
 @@ -220,6 +220,12 @@ function validateArgs(raw) {
@@ -120,7 +120,7 @@ index 3651ba496eec8dad8d85e731bdd085bf84412e55..e793527b06acca15b301938f8966edb6
      `Reported by: ${f.reviewers.join(', ')}`,
      `Suggested fix: ${f.suggested_fix === null ? 'none' : f.suggested_fix}`,
    ].join('\n');
-@@ -983,25 +1015,53 @@ const changedList = input.changed_files.map((p) =>
+@@ -983,25 +1015,55 @@ const changedList = input.changed_files.map((p) =>
    String(p).replace(/^\.\//, '')
  );
  const changed = new Set(changedList);
@@ -171,12 +171,14 @@ index 3651ba496eec8dad8d85e731bdd085bf84412e55..e793527b06acca15b301938f8966edb6
 +  // changed names before treating Windows separators as slashes.
 +  if (ABSOLUTE.test(s) && s.includes('\\')) {
 +    const raw = longestSuffix(s, changedList);
-+    if (raw && raw.includes('\\')) return raw;
-+    if (fromPrompt) {
-+      const shown = longestSuffix(s, displayed.keys());
-+      if (shown && shown.includes('\\')) return displayed.get(shown);
++    const shown = fromPrompt ? longestSuffix(s, displayed.keys()) : null;
++    // A shorter raw suffix can also end a longer displayed citation.
++    // Equal spellings still prefer the raw absolute path.
++    if (shown && shown.includes('\\') && (!raw || shown.length > raw.length)) {
++      return displayed.get(shown);
      }
 -    if (best) s = best;
++    if (raw && raw.includes('\\')) return raw;
    }
 -  return s;
 +  s = s.replace(/\\/g, '/').replace(/^\.\//, '');
@@ -184,7 +186,7 @@ index 3651ba496eec8dad8d85e731bdd085bf84412e55..e793527b06acca15b301938f8966edb6
  }
 
  function cited(v) {
-@@ -1020,7 +1080,7 @@ function evidenceFrom(verdicts) {
+@@ -1020,7 +1082,7 @@ function evidenceFrom(verdicts) {
        typeof x.evidence_file === 'string' &&
        Number.isInteger(x.evidence_line)
    );
@@ -193,7 +195,7 @@ index 3651ba496eec8dad8d85e731bdd085bf84412e55..e793527b06acca15b301938f8966edb6
  }
 
  let agentCount = 0;
-@@ -1062,7 +1122,11 @@ for (const name of input.include) {
+@@ -1062,7 +1124,11 @@ for (const name of input.include) {
      log(`Hunt: skipped ${name} (in exclude)`);
      continue;
    }
@@ -206,7 +208,7 @@ index 3651ba496eec8dad8d85e731bdd085bf84412e55..e793527b06acca15b301938f8966edb6
      coverage.skipped.push(name);
      log(
        `Hunt: skipped ${name} (low tier runs only ${LOW_TIER_HUNTERS.join(', ')})`
-@@ -1125,7 +1189,7 @@ hunters.forEach((name, i) => {
+@@ -1125,7 +1191,7 @@ hunters.forEach((name, i) => {
        category: normCategory(f.category),
        rule: normRule(normCategory(f.category), f.rule),
        scope: typeof f.scope === 'string' ? f.scope : null,

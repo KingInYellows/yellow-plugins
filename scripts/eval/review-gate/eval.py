@@ -33,6 +33,7 @@ import json
 import os
 import re
 import shlex
+import stat
 import subprocess
 import sys
 import time
@@ -392,13 +393,18 @@ def _prepare_single_item(work, item, ctx):
         args.update(floor.panel_args(repo_dir, doc["base"], doc["head"], args["include"]))
     wt = os.path.join(work, "wt", rid)
     ms.fresh_worktree(wt, doc["head"], cwd=repo_dir)
+    checkout = checkout_digest(wt, doc["head"])
+    if not checkout:
+        sys.exit(f"prepare: {rid}: cannot verify the materialized worktree")
+    if ctx["paired"] and before["checkout_sha256"] != checkout:
+        sys.exit(f"prepare: {rid}: different materialized worktrees across the pair")
     args_path = os.path.join(work, "prompts", rid + ".args.json")
     with open(args_path, "w", encoding="utf-8") as handle:
         json.dump(args, handle, indent=1, sort_keys=True)
     fp = row_fingerprint(args_path, diff_info[0], ctx["model"], ctx["build"]["reviewer_sha256"])
     row = {"id": rid, "kind": kind, "wt": wt, "args": args_path, "model": ctx["model"],
            "build": ctx["build"], "advisory_sha256": advisory,
-           "paths_sha256": panel_paths_digest(args["changed_files"]),
+           "paths_sha256": panel_paths_digest(args["changed_files"]), "checkout_sha256": checkout,
            "tier": risk["tier"], "policy_ref": policy_ref, "fingerprint": fp}
     return row, head_sha
 
@@ -463,7 +469,9 @@ def _paired_inputs(work, selected, source_hash, runner):
                 or row_fingerprint(row["args"], args["diff_path"], row["model"], source_hash)
                 != row["fingerprint"]):
             sys.exit(f"prepare: {row['id']}: baseline inputs changed since preparation")
-        paired[row["id"]] = {**args, "advisory_sha256": advisory}
+        if not _checkout_matches(row, args):
+            sys.exit(f"prepare: {row['id']}: baseline worktree changed since preparation")
+        paired[row["id"]] = {**args, "advisory_sha256": advisory, "checkout_sha256": row["checkout_sha256"]}
     return policies, paired
 
 
@@ -673,16 +681,56 @@ def write_json(path, data):
     os.replace(tmp, path)
 
 
-def _checkout_matches(row, args):
-    """Reject a moved, dirty or missing checkout, including stray context files."""
-    path = row["wt"]
+def _materialized_digest(root, entries):
+    """Hash tracked paths, modes, file bytes and link targets without following links."""
+    digest = hashlib.sha256()
+    checked = {root}
+    for entry in entries:
+        # Only normal cached entries. Lowercase tags and S can conceal edits
+        # from status via assume-unchanged and skip-worktree respectively.
+        if not entry.startswith(b"H "):
+            return None
+        name = entry[2:]
+        path = os.path.join(root, name)
+        parent = os.path.dirname(path)
+        if parent not in checked:
+            if os.path.realpath(parent) != parent:
+                return None
+            checked.add(parent)
+        mode = os.lstat(path).st_mode
+        contents = hashlib.sha256()
+        if stat.S_ISLNK(mode):
+            contents.update(os.readlink(path))
+        elif stat.S_ISREG(mode):
+            with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as handle:
+                for chunk in iter(lambda: handle.read(131072), b""):
+                    contents.update(chunk)
+        else:
+            return None  # Unverified directories, including submodules.
+        digest.update(name + b"\0" + str(mode).encode() + b"\0" + contents.digest())
+    return digest.hexdigest()
+
+
+def checkout_digest(path, expected_head):
+    """Git-clean checkouts can still materialize different bytes, e.g. core.autocrlf."""
+    def git_bytes(*args):
+        return subprocess.check_output(["git", *args], cwd=path, env=floor.GIT_ENV)
+
     try:
-        root, head = ms.git("rev-parse", "--show-toplevel", "HEAD", cwd=path).splitlines()
-        return (head == args["head"] and os.path.samefile(root, path)
-                and not ms.git("status", "--porcelain", "--untracked-files=all", "--ignored",
-                               "--ignore-submodules=none", cwd=path))
+        root, head = git_bytes("rev-parse", "--show-toplevel", "HEAD").splitlines()
+        if (head != os.fsencode(expected_head) or not os.path.samefile(root, path)
+                or git_bytes("status", "--porcelain", "-z", "--untracked-files=all", "--ignored",
+                             "--ignore-submodules=none")):
+            return None
+        entries = git_bytes("ls-files", "-v", "-z").split(b"\0")
+        return _materialized_digest(os.path.realpath(root), entries[:-1])
     except (OSError, ValueError, subprocess.CalledProcessError):
-        return False
+        return None
+
+
+def _checkout_matches(row, args):
+    return (_sha256(row.get("checkout_sha256"))
+            and checkout_digest(row["wt"], args["head"]) == row["checkout_sha256"])
 
 
 def _row_error(row, reviewer=None):
@@ -716,6 +764,7 @@ def _current_output(out, row):
     return (isinstance(out, dict) and out.get("eval_fingerprint") == row["fingerprint"]
             and out.get("eval_build") == row.get("build")
             and out.get("eval_paths_sha256") == row.get("paths_sha256")
+            and out.get("eval_checkout_sha256") == row.get("checkout_sha256")
             and out.get("eval_advisory_sha256") == row.get("advisory_sha256"))
 
 
@@ -764,7 +813,7 @@ def run_one(row, work, claude, timeout):
     write_json(os.path.join(out_dir, rid + ".json"), {
         "eval_fingerprint": row["fingerprint"], "eval_rc": rc, "eval_wall_s": wall,
         "eval_build": row["build"], "eval_advisory_sha256": row["advisory_sha256"],
-        "eval_paths_sha256": row["paths_sha256"],
+        "eval_paths_sha256": row["paths_sha256"], "eval_checkout_sha256": row["checkout_sha256"],
         "cli": {k: cli.get(k) for k in COST_KEYS if k in cli}, "workflow": wf,
     })
     why = ungradable(wf)
@@ -926,7 +975,7 @@ def summarize(work):
          "controls_complete": 0, "controls_with_fp": 0, "control_important": 0,
          "synthetic_complete": 0, "synthetic_with_fp": 0,
          "agents": 0, "cost_usd": 0.0, "wall_s": 0.0, "tokens": 0, "complete": 0,
-         "incomplete": [], "missing": [], "rows": []}
+         "incomplete": [], "missing": [], "rows": [], "manifest_ids": sorted(items)}
     rows = read_matrix(work)
     if rows and any(row.get("build") != rows[0].get("build") for row in rows):
         sys.exit("grade: mixed reviewer builds in the same matrix")
@@ -953,6 +1002,8 @@ def summarize(work):
             r["advisory_sha256"] = row["advisory_sha256"]
         if "paths_sha256" in row:
             r["paths_sha256"] = row["paths_sha256"]
+        if "checkout_sha256" in row:
+            r["checkout_sha256"] = row["checkout_sha256"]
         if row["kind"] == "case":
             lines = [file_lines(row["wt"], item["head"], g["file"]) if os.path.isdir(row["wt"]) else None
                      for g in item["golden"]]
@@ -1080,6 +1131,12 @@ def verdict(new, base):
     if not _matched_panel(new, base):
         return "no verdict", "the panel needs its unmodified source reviewer, runner and identical advisory inputs"
     if new.get("build", {}).get("arm") == "panel-floor":
+        if any(s.get("manifest_ids") != sorted(r["id"] for r in s["rows"]) for s in (base, new)):
+            return "no verdict", "the panel needs all manifest rows in both arms"
+        trees = {r["id"]: r.get("checkout_sha256") for r in base["rows"]}
+        if any(not _sha256(trees[r["id"]]) or r.get("checkout_sha256") != trees[r["id"]]
+               for r in new["rows"]):
+            return "no verdict", "missing or different materialized worktrees"
         paths = {r["id"]: r.get("paths_sha256") for r in base["rows"]}
         holdouts = [r["id"] for r in new["rows"] if not _sha256(paths[r["id"]])
                     or r.get("paths_sha256") != paths[r["id"]]]

@@ -138,7 +138,7 @@ def _advisory_args(tmp, baseline):
     """Run the production CI driver against the same checked-out commits."""
     ci = EVAL.parents[2] / "ci/review-gate/ci.py"
     rows = {}
-    for key in ("quoted-path", "quoted-shell"):
+    for key in ("quoted-path", "quoted-shell", "rename-out"):
         args = baseline[key]
         work = tmp / "advisory" / key
         subprocess.run(

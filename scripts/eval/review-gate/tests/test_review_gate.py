@@ -46,9 +46,13 @@ GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT
            "GIT_CONFIG_NOSYSTEM": "1"}
 
 
+def fixture_env():
+    return {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, **GIT_ENV}
+
+
 def git(repo, *args):
     return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=True,
-                          env={**os.environ, **GIT_ENV}).stdout.strip()
+                          env=fixture_env()).stdout.strip()
 
 
 def write(path, text):
@@ -75,6 +79,9 @@ def lines(n, changed=None):
 
 class Tmp(unittest.TestCase):
     def setUp(self):
+        clean = mock.patch.dict(os.environ, fixture_env(), clear=True)
+        clean.start()
+        self.addCleanup(clean.stop)
         self.tmp = tempfile.mkdtemp(prefix="review-gate-test-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
 
@@ -212,7 +219,7 @@ class PipelineTest(Tmp):
         self.work = os.path.join(self.tmp, "work")
         self.log = os.path.join(self.tmp, "log")
         self.results = os.path.join(self.tmp, "results")
-        self.env = {**os.environ, "CLAUDE_BIN": STANDIN, "STANDIN_LOG": self.log,
+        self.env = {**fixture_env(), "CLAUDE_BIN": STANDIN, "STANDIN_LOG": self.log,
                     "STANDIN_RESPONSES": os.path.join(FIXTURES, "responses")}
 
     def cli(self, *args, env=None):
@@ -612,6 +619,77 @@ class PipelineTest(Tmp):
         self.assertFalse(rg.load_output(self.work, row["id"]))
         self.assertTrue((Path(self.work) / "out/case-hit.bad").is_file())
 
+    def test_index_flags_cannot_hide_changes_at_preflight_or_pairing(self):
+        self.prepare("--only", "case-hit")
+        row, = rg.read_matrix(self.work)
+        wt = Path(row["wt"])
+        tracked = wt / "lib/x.sh"
+        original = tracked.read_bytes()
+        for flag in ("assume-unchanged", "skip-worktree"):
+            with self.subTest(flag=flag):
+                git(wt, "update-index", "--" + flag, "lib/x.sh")
+                self.assertIsNone(rg.checkout_digest(wt, self.head))
+                tracked.write_text("edited\n")
+                self.assertEqual(git(wt, "status", "--porcelain"), "")
+                self.assertEqual(rg.stale_rows([row]), ["case-hit"])
+                with self.assertRaisesRegex(SystemExit, "baseline worktree changed"):
+                    rg.prepare(os.path.join(self.tmp, "pair"), rg.load_items(self.cases, self.controls),
+                               {"test/demo": self.repo}, "sonnet", only={"case-hit"}, paired_base=self.work)
+                tracked.write_bytes(original)
+                git(wt, "update-index", "--no-" + flag, "lib/x.sh")
+                self.assertEqual(rg.stale_rows([row]), [])
+        self.assertEqual(self.logged(), [])
+
+    def test_clean_lf_and_crlf_checkouts_do_not_pair(self):
+        git(self.repo, "config", "core.autocrlf", "false")
+        self.prepare("--only", "case-hit")
+        row, = rg.read_matrix(self.work)
+        paired = Path(self.tmp) / "paired"
+        git(self.repo, "config", "core.autocrlf", "true")
+        with self.assertRaisesRegex(SystemExit, "different materialized worktrees"):
+            rg.prepare(str(paired), rg.load_items(self.cases, self.controls), {"test/demo": self.repo},
+                       "sonnet", only={"case-hit"}, paired_base=self.work)
+        wt = paired / "wt/case-hit"
+        self.assertEqual(git(wt, "status", "--porcelain"), "")
+        self.assertEqual(git(wt, "rev-parse", "HEAD"), self.head)
+        self.assertEqual(git(row["wt"], "status", "--porcelain"), "")
+        self.assertIn(b"\r\n", (wt / "lib/x.sh").read_bytes())
+        self.assertNotIn(b"\r\n", (Path(row["wt"]) / "lib/x.sh").read_bytes())
+        self.assertFalse((paired / "matrix.json").exists())
+
+    def test_digest_checks_mode_at_launch_and_acceptance_even_if_git_ignores_it(self):
+        git(self.repo, "config", "core.filemode", "false")
+        self.prepare("--only", "case-hit")
+        row, = rg._validated_rows(self.work)
+        path = Path(row["wt"]) / "lib/x.sh"
+        mode = path.stat().st_mode
+        env = rg.run_env
+
+        def drift():
+            path.chmod(mode ^ 0o100)
+            return env()
+
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(rg, "run_env", drift):
+            self.assertEqual(rg.run_one(row, self.work, STANDIN, 30),
+                             ("case-hit", False, "worktree changed during review"))
+        self.assertEqual(git(row["wt"], "status", "--porcelain"), "")
+        self.assertFalse(rg.load_output(self.work, row["id"]))
+        self.assertEqual(rg.run_one(row, self.work, STANDIN, 30),
+                         ("case-hit", False, "worktree changed before launch"))
+        path.chmod(mode)
+        self.assertEqual(rg.stale_rows([row]), [])
+
+    def test_materialized_digest_includes_link_target_without_following_it(self):
+        root = os.fsencode(self.tmp)
+        link = Path(self.tmp) / "link"
+        link.symlink_to("one")
+        before = rg._materialized_digest(root, [b"H link"])
+        self.assertTrue(rg._sha256(before))
+        link.unlink()
+        link.symlink_to("two")
+        self.assertNotEqual(rg._materialized_digest(root, [b"H link"]), before)
+        self.assertIsNone(rg._materialized_digest(root, [b"H link/nested"]))
+
     def test_worker_rechecks_queued_diff_args_and_reviewer_before_and_after_launch(self):
         self.prepare("--only", "case-hit")
         row, = rg._validated_rows(self.work)
@@ -638,6 +716,7 @@ class PipelineTest(Tmp):
                 self.assertEqual(self.logged(), ["case-hit.json"])
                 self.assertFalse(rg.load_output(self.work, row["id"]))
                 self.assertTrue((Path(self.work) / "out/case-hit.bad").is_file())
+                (Path(self.work) / "out/case-hit.bad").unlink()
                 path.write_bytes(data)
                 shutil.rmtree(self.log)
         with (mock.patch.dict(os.environ, self.env),
@@ -645,6 +724,37 @@ class PipelineTest(Tmp):
             self.assertEqual(rg.run_one(row, self.work, STANDIN, 30),
                              ("case-hit", False, "inputs changed during review"))
         self.assertFalse(rg.load_output(self.work, row["id"]))
+
+    def test_paired_subset_retains_manifest_coverage_and_materialized_inputs(self):
+        require_panel_source(self)
+        self.prepare("--only", "case-hit,control-clean")
+        root = (Path(self.tmp) / "reviewer").resolve()
+        rg.panel_stage.stage(root)
+        candidate = load("subset_review_gate", root / "scripts/eval/review-gate/eval.py")
+        other = os.path.join(self.tmp, "paired")
+        items = rg.load_items(self.cases, self.controls)
+        summaries = []
+        with mock.patch.dict(os.environ, self.env), mock.patch("sys.stdout", new_callable=io.StringIO):
+            candidate.prepare(other, items, {"test/demo": self.repo}, "sonnet",
+                              only={"case-hit", "control-clean"}, paired_base=self.work,
+                              panel_floor_candidate=True)
+            for code, work in ((rg, self.work), (candidate, other)):
+                for row in code._validated_rows(work):
+                    self.assertEqual(code.run_one(row, work, STANDIN, 30), (row["id"], True, ""))
+                summary = code.summarize(work)
+                self.assertEqual(summary["manifest_ids"], sorted(doc["id"] for _, doc, _ in items))
+                self.assertEqual(summary["complete"], 2)
+                self.assertEqual(summary["missing"], [])
+                for row in summary["rows"]:
+                    out = code.load_output(work, row["id"])
+                    self.assertEqual(out["eval_checkout_sha256"], row["checkout_sha256"])
+                summaries.append(summary)
+        self.assertEqual(rg.verdict(summaries[1], summaries[0]),
+                         ("no verdict", "the panel needs all manifest rows in both arms"))
+        out = rg.load_output(self.work, "case-hit")
+        out.pop("eval_checkout_sha256")
+        rg.write_json(os.path.join(self.work, "out", "case-hit.json"), out)
+        self.assertEqual(rg.summarize(self.work)["missing"], ["case-hit"])
 
     def test_pair_refuses_different_ids_or_effective_tier(self):
         self.prepare("--only", "case-hit")
@@ -877,10 +987,19 @@ class GradeMathTest(unittest.TestCase):
         base = {**self.summary(0.5, 0.1, 10), "build": source}
         arm = {**self.summary(0.9, 0.1, 5), "build": staged}
         for summary in (base, arm):
+            summary["manifest_ids"] = ["a", "b"]
             for row in summary["rows"]:
                 row["advisory_sha256"] = row["id"] * 64
+                row["checkout_sha256"] = "e" * 64
                 row["paths_sha256"] = rg.panel_paths_digest(["src/main.ts"])
         self.assertEqual(rg.verdict(arm, base)[0], "keep")
+        for replacement in (None, "f" * 64):
+            arm["rows"][0]["checkout_sha256"] = replacement
+            self.assertIn("materialized", rg.verdict(arm, base)[1])
+        arm["rows"][0]["checkout_sha256"] = "e" * 64
+        for ids in (None, ["a", "b", "omitted"]):
+            self.assertIn("manifest", rg.verdict({**arm, "manifest_ids": ids},
+                                                 {**base, "manifest_ids": ids})[1])
         for build in (staged, {**staged, "reviewer_sha256": "c" * 64}, {},
                       {**source, "runner_sha256": "d" * 64}, {**source, "runner_sha256": None},
                       {**source, "reviewer_sha256": "c" * 64}):
@@ -896,9 +1015,12 @@ class GradeMathTest(unittest.TestCase):
         base = {**self.summary(0.5, 0.1, 10), "build": source}
         arm = {**self.summary(0.9, 0.1, 10), "build": staged}
         for summary in (base, arm):
+            summary["manifest_ids"] = ["a", "b"]
             for row in summary["rows"]:
-                row.update(advisory_sha256=row["id"] * 64, paths_sha256=rg.panel_paths_digest(["x"]))
+                row.update(advisory_sha256=row["id"] * 64, checkout_sha256="e" * 64,
+                           paths_sha256=rg.panel_paths_digest(["x"]))
         for original, actual in [(['"medium/\\303\\251.md"'], ["medium/é.md"]),
+                                 (["src/public.ts"], ["src/auth/retire.ts", "src/public.ts"]),
                                  (["a.md"], ["b.md"]), (["--- End.md"], ["--- End.md"]),
                                  (["a\u2028b.md"], ["a\u2028b.md"])]:
             base["rows"][0]["paths_sha256"] = rg.panel_paths_digest(original)
@@ -1044,7 +1166,7 @@ class HarvestGitTest(Tmp):
 
         def dated(day, message, files):
             env = {"GIT_AUTHOR_DATE": day + "T12:00:00Z", "GIT_COMMITTER_DATE": day + "T12:00:00Z"}
-            with mock.patch.dict(os.environ, env):
+            with mock.patch.dict(GIT_ENV, env):
                 return commit(repo, message, files)
 
         dated("2026-08-01", "chore: init", {"README.md": "x\n"})
@@ -1153,7 +1275,7 @@ class HarvestBotsTest(Tmp):
         os.symlink(shutil.which("git"), os.path.join(bin_dir, "git"))
         res = subprocess.run([sys.executable, HARVEST, "--repo-dir", repo, "--repo", "test/demo",
                               "--ref", "main", "--bots", "--ci"], capture_output=True, text=True, check=False,
-                             env={**os.environ, **GIT_ENV, "PATH": bin_dir})
+                             env={**fixture_env(), "PATH": bin_dir})
         self.assertEqual(res.returncode, 0, res.stderr)
         out = json.loads(res.stdout)
         self.assertEqual(out["sources"], {"git": "ok", "bots": "skipped: gh not found",
@@ -1493,13 +1615,32 @@ class PanelFloorGitTest(Tmp):
         self.assertTrue(pf.protected_changes(self.repo, head, end))
 
     def test_env_assignment_shell_keeps_the_full_panel_on_add_and_remove(self):
-        for command in ("-S LC_ALL=C sh", r"-S sh\_-e", r"--split-string=LC_ALL=C\_bash\_-u"):
+        for command in ("-S LC_ALL=C sh", "-S MY-VAR=x sh", "-S feature-flag=1 sh",
+                        "-S 'my var=x' sh", r"-S sh\_-e", r"--split-string=LC_ALL=C\_bash\_-u"):
             head = commit(self.repo, "add", {"bin/task": f"#!/usr/bin/env {command}\nexit 1\n"})
             end = commit(self.repo, "delete", {"bin/task": None})
             for base, new in ((self.base, head), (head, end)):
                 args = pf.panel_args(self.repo, base, new, list(pf.PANEL[:2]))
                 self.assertTrue(args["candidate_protected_panel"])
                 self.assertEqual(args["include"], list(pf.PANEL))
+
+    def test_hook_environment_cannot_redirect_the_fixture_or_panel_helper(self):
+        foreign = Path(self.tmp) / "other"
+        foreign.mkdir()
+        git(foreign, "init", "-q")
+        head = commit(foreign, "untouched", {"untouched": "ok\n"})
+        with mock.patch.dict(os.environ, {
+            "GIT_DIR": str(foreign / ".git"), "GIT_WORK_TREE": str(foreign),
+            "GIT_OBJECT_DIRECTORY": str(foreign / ".git/objects"),
+            "GIT_INDEX_FILE": str(foreign / ".git/index"),
+        }):
+            rev = commit(self.repo, "protected", {"bin/task": "#!/bin/sh\n"})
+            args = pf.panel_args(self.repo, self.base, rev, list(pf.PANEL[:2]))
+            self.assertEqual(args["changed_files"], ["bin/task"])
+            self.assertTrue(args["candidate_protected_panel"])
+            self.assertTrue(rg._sha256(rg.checkout_digest(self.repo, rev)))
+        self.assertEqual(git(foreign, "rev-parse", "HEAD"), head)
+        self.assertEqual(git(foreign, "status", "--porcelain"), "")
 
     def test_advisory_quoted_plugin_selector_precedes_candidate_path_decoding(self):
         name = "plugins/yellow-review/hooks/é.js"
