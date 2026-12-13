@@ -1,0 +1,50 @@
+scripts/eval/prompt-hooks/parser-control.bats
+  s_27b4262e97fd58::t_00a39998c0d3fb 63,66,68,70-71,108,110,113,129,138,151-209,246,251,253,257
+scripts/eval/prompt-hooks/profile.js
+  s_27b4262e97fd58::t_dca554545272a4 30-33
+scripts/eval/prompt-hooks/parser-witness.js
+  s_27b4262e97fd58::t_59a2a480a642b0 41-44
+  s_27b4262e97fd58::t_0e6a0fc6efc4ef 60-61
+  s_27b4262e97fd58::t_dca554545272a4 40,45-47,49-59,62-64,70,93-94,124
+  s_27b4262e97fd58::t_e37fd3eb2cdc91 39,48
+scripts/eval/prompt-hooks/parser-control.js
+  s_27b4262e97fd58::t_0e6a0fc6efc4ef 279-282,289-292,297,367-369
+  s_27b4262e97fd58::t_5190acd300c2cb 174-180,187-189,278,301-302,304-307,313,319-320
+  s_27b4262e97fd58::t_59a2a480a642b0 312
+  s_27b4262e97fd58::t_e37fd3eb2cdc91 303,308-311
+  s_27b4262e97fd58::t_497bde1255845f 181-186
+  s_27b4262e97fd58::t_5023bb4e5a74d4 7,20,88,114-115,117-127,159,195-196,223-237,245,250-251,256-257,261,266,269-277,283-284,294-296,299,329,340-347,364-365,392-393
+  s_27b4262e97fd58::t_0c8336e912c933 287,298,300
+scripts/eval/prompt-hooks/fenced-shell.bats
+  s_27b4262e97fd58::t_1b60618d095f91 776,873-885,888-906
+  s_27b4262e97fd58::t_e37fd3eb2cdc91 886-887
+  s_b2218da34b4cc6::t_427c7fbee25097 907-908
+scripts/eval/prompt-hooks/README.md
+  s_27b4262e97fd58::t_497bde1255845f 45,188-190,195-205,418-419
+  s_27b4262e97fd58::t_59a2a480a642b0 46
+  s_27b4262e97fd58::t_be6fe9d0307ffd 43-44,187,191-194
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "355200df834c2b16753aad7f0e19b192ce186c6a",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    },
+    "s_b2218da34b4cc6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c2d-5cd6-7a21-b01d-122f36b71794",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
