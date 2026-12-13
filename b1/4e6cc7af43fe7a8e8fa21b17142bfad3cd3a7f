@@ -1,0 +1,21 @@
+scripts/eval/prompt-style/inventory.js
+  s_ba4c8b4ba6c9e7::t_debfa65f6af3c6 309-314,318
+tests/lint-plugins.bats
+  s_ba4c8b4ba6c9e7::t_a031125def9e9d 223-224,338-348
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b14e6cc7af43fe7a8e8fa21b17142bfad3cd3a7f",
+  "prompts": {},
+  "sessions": {
+    "s_ba4c8b4ba6c9e7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27153-4f65-7873-b481-982e4ab3921c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
