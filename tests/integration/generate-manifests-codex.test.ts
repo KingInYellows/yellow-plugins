@@ -1623,6 +1623,15 @@ describe('exposure lint slash-command registry retains declared and path-derived
     expect(extractMatchedRefs(findings[0])).toEqual(['/dir-alias']);
   });
 
+  it.each([
+    '\\[docs]( /dir-alias)',
+    '[docs]( /dir-alias',
+    '[docs](/guide "try /dir-alias")',
+  ])('keeps command prose visible in %s', (input) => {
+    const { findings } = aliasSkill(input, 'name: declared-alias');
+    expect(extractMatchedRefs(findings[0])).toEqual(['/dir-alias']);
+  });
+
   it('checks adjacent invocations after a balanced URL destination', () => {
     const { findings } = aliasSkill(
       '[docs](https://example.org/topic(v2))(/dir-alias)[more](https://example.org/topic(/declared-alias))',
@@ -1639,6 +1648,8 @@ describe('exposure lint slash-command registry retains declared and path-derived
         '[docs](https://example.org/topic(/dir-alias))',
         '[docs](/dir-alias/reference.md)',
         '[docs](/dir-alias)',
+        '[docs](/guide(/dir-alias))',
+        '<ftp://example.org/topic(/dir-alias)>',
         '[docs]( /dir-alias)',
         '[docs](\n  /sibling-plugin:declared-alias "title")',
         '[docs](/sibling-plugin:declared-alias)',

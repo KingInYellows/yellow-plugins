@@ -293,16 +293,62 @@ const DIRECT_CHECKS = [
 // prose like "write to /tmp" or "read /etc" — registry-gating against the
 // real command-name set (below) resolves that without losing detection of
 // an actually-leaked Claude command reference.
-// A Markdown destination can have whitespace after ]( before its root path.
 // The final lookahead excludes path separators and file extensions. It also
 // prevents a shorter match when the engine backtracks over a hyphen or colon.
 const SLASH_COMMAND_PATTERN =
-  /(^|[\s`]|\[|\()(?<!\]\([ \t]*(?:\r?\n[ \t]*)?)\/([a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)*)\b(?![/-]|:[a-z]|\.[a-zA-Z0-9])/gm;
+  /(^|[\s`]|\[|\()\/([a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)*)\b(?![/-]|:[a-z]|\.[a-zA-Z0-9])/gm;
+
+// Keep labels and titles visible to the command check. Only mask the
+// destination when the inline link closes, including balanced parentheses.
+function maskDestinations(text) {
+  const parts = [];
+  const space = /[ \t]*(?:\r?\n[ \t]*)?/y;
+  const close =
+    /[ \t]*(?:\r?\n[ \t]*)?(?:(?:"(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*'|\((?:[^()\\\r\n]|\\.)*\))[ \t]*)?\)/y;
+  let labels = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '\\') {
+      i++;
+      continue;
+    }
+    if (text[i] === '[') labels++;
+    if (text[i] !== ']' || !labels) continue;
+    labels--;
+    if (text[i + 1] !== '(') continue;
+    space.lastIndex = i + 2;
+    space.exec(text);
+    const from = space.lastIndex;
+    const angle = text[from] === '<';
+    let end = from + Number(angle);
+    let depth = 0;
+    for (; end < text.length; end++) {
+      const ch = text[end];
+      if (ch === '\\' && /[()<>\\]/.test(text[end + 1])) end++;
+      else if (angle) {
+        if (/[<>\r\n]/.test(ch)) break;
+      } else if (/\s/.test(ch)) break;
+      else if (ch === '(') depth++;
+      else if (ch === ')') {
+        if (!depth) break;
+        depth--;
+      }
+    }
+    if (depth || (angle && text[end] !== '>')) continue;
+    if (angle) end++;
+    close.lastIndex = end;
+    if (!close.test(text)) continue;
+    parts.push(text.slice(start, from), ' ');
+    start = end;
+    i = end - 1;
+  }
+  return parts.join('') + text.slice(start);
+}
 
 // A URL may contain balanced parentheses. An unmatched close belongs
 // to the surrounding Markdown, so resume scanning there, even without space.
 function maskUrls(text) {
-  const scheme = /https?:\/\//gi;
+  const scheme = /(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:\/\//gi;
   const parts = [];
   let start = 0;
   let match;
@@ -413,7 +459,7 @@ function runRegistryGatedChecks(
   }
 
   const slashCommandMatches = new Set();
-  const prose = maskUrls(content);
+  const prose = maskUrls(maskDestinations(content));
   SLASH_COMMAND_PATTERN.lastIndex = 0;
   let slashMatch;
   while ((slashMatch = SLASH_COMMAND_PATTERN.exec(prose)) !== null) {
