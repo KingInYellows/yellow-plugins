@@ -1,0 +1,25 @@
+plugins/yellow-core/CLAUDE.md
+  s_a8f66734dd8aad::t_da257eb65be5ff 173-174
+plugins/yellow-core/README.md
+  s_a8f66734dd8aad::t_e94145ab4a3eef 210-211
+plugins/yellow-core/lib/run-research-helper.sh
+  s_a8f66734dd8aad::t_b99d31583a39e2 52,78,96-101
+plugins/yellow-core/tests/research-helper-lookup.bats
+  s_a8f66734dd8aad::t_8823dac0573db9 340,372,473-480
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c229169be600f1a4a4e930b66b078239843af6b8",
+  "prompts": {},
+  "sessions": {
+    "s_a8f66734dd8aad": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27112-bf9e-7641-a35d-6484fa593b4e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
