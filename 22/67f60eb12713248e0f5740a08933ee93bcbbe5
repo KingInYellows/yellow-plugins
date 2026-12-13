@@ -1,0 +1,21 @@
+scripts/validate-codex.js
+  s_0bd82f4c825d49::t_e496df2d681a25 299-346,351,462
+tests/integration/generate-manifests-codex.test.ts
+  s_0bd82f4c825d49::t_34190fcf53fb8a 1626-1634,1651-1652
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2267f60eb12713248e0f5740a08933ee93bcbbe5",
+  "prompts": {},
+  "sessions": {
+    "s_0bd82f4c825d49": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27125-c08a-7ae1-88fa-9db5c75a6ec5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
