@@ -1,0 +1,31 @@
+scripts/eval/prompt-hooks/README.md
+  s_27b4262e97fd58::t_7cf254d58f2870 5-7,66-69,72-76,82-83,88-91,150-152,162-169
+  s_27b4262e97fd58::t_d77ed4ed8b2ce8 21-24,64-65,70-71,77-81,84-87,92,170-173
+  s_27b4262e97fd58::t_5a7dbb1151bce4 148-149,153-156
+scripts/hooks/fenced-shell.js
+  s_27b4262e97fd58::t_6d73e78f8a96e7 184,187-188,195-201,206,210-211,218-220,222,226-231,233-234
+  s_27b4262e97fd58::t_57a4b0448b02e6 13-31,61,143-183,185-186,189-194,202-205,216-217,221,223-225,232,255
+  s_27b4262e97fd58::t_389d6b2c9d97cc 207-209,212-215
+  s_27b4262e97fd58::t_394117627fd884 235
+scripts/eval/prompt-hooks/fenced-shell.bats
+  s_27b4262e97fd58::t_715491a94d6587 65-154,156,158-160,173,175-182,184-185,210-233
+  s_27b4262e97fd58::t_11aecffb9fe78c 155,157,161-172,174,191-205,207-209
+  s_27b4262e97fd58::t_1f64522694520d 6-16,27,31,33-34,36-37,42-43,46,48-51,281,285,287,363,370-371,374
+  s_27b4262e97fd58::t_13ad1c66bd7b4e 183,186-190,206
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7faf6f97ea2183c6018e370929527f6df6d0b9c2",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
