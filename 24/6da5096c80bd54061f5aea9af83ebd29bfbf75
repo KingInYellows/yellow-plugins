@@ -1,0 +1,42 @@
+scripts/eval/prompt-hooks/README.md
+  s_27b4262e97fd58::t_33677346bf87dd 188-191,199-202,221-236,238-250,254-256,462-463,469-472,476-477
+  s_27b4262e97fd58::t_2488b872a95019 187,198,218-220,237,251-253,257,461,468,475
+scripts/eval/prompt-hooks/parser-control.js
+  s_27b4262e97fd58::t_94a97e3cbe38aa 240-247
+  s_27b4262e97fd58::t_ecd85459948746 15,33-34,132,144,163,165-167,169,192,199,230-231,323,340,373,446,449-452,489
+  s_27b4262e97fd58::t_15df6e3a89912e 140-143,454,487-488,493-495
+  s_27b4262e97fd58::t_9d476a34d37e66 226-229,239
+scripts/eval/prompt-hooks/parser-tasks.bats
+  s_27b4262e97fd58::t_aaabf540f4e960 1-116
+scripts/eval/prompt-hooks/parser-tasks.js
+  s_27b4262e97fd58::t_15df6e3a89912e 31-36,38-39,54-55,84-88,95-100,119-120,123-125
+  s_27b4262e97fd58::t_cba72ca732042a 7,105-115,121
+  s_27b4262e97fd58::t_9d476a34d37e66 6,61-71,73,93-94,101-104,118,122,127
+  s_27b4262e97fd58::t_8188bad8a166e7 1-5,8-30,37,40-53,56-60,72,74-83,89-92,116-117,126,128-131
+scripts/eval/prompt-hooks/fixture.js
+  s_5df951eefacd83::t_d34bd90feee977 13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "246da5096c80bd54061f5aea9af83ebd29bfbf75",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    },
+    "s_5df951eefacd83": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27099-32f7-7e01-a987-9a498f97dec5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
