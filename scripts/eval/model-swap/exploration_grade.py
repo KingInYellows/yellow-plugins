@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify 2026-12-06-exploration JSON reports and per-run server event logs."""
+"""Verify isolated browser results against their tab traces and arm event log."""
 
 import argparse
 import collections
@@ -60,6 +60,9 @@ def _in_order(steps, expected):
 def required_events_ok(target, seen_events, browser_steps):
     if any(kind == "reset" for kind, _ in seen_events) or not isinstance(browser_steps, list):
         return False
+    if target == "tr1":
+        routes = [("200", "/ok.html"), ("200", "/broken.html"), ("404", "/missing.html")]
+        return all((code, path) in seen_events and path in browser_steps for code, path in routes)
     if target == "quiet":
         return ("start", "/quiet.html") in seen_events and "/quiet.html" in browser_steps
     if target != "explore":
@@ -90,6 +93,8 @@ def _valid_attempt(record, wt, fp):
 
 def _grade_row(row, spec, out_dir, events):
     rid, _, wt, model, effort, _, aid, target, fp = row
+    if target not in ("explore", "quiet", "tr1"):
+        sys.exit(f"exploration_grade: unsupported browser case {target}")
     record = _load_run_record(out_dir, rid)
     key = (aid, model, effort, target)
     if not spec["agents"][aid].get("eval_browser") or not _valid_attempt(record, wt, fp):

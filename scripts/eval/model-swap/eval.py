@@ -1034,6 +1034,19 @@ def _browser_pool(pool, jobs, rows, launch, close_failed):
         sys.exit("run: browser cleanup failed; check the named session before retrying")
 
 
+def verify_run_inputs(spec, rows):
+    """Check the entire prepared arm before selecting or reusing any row."""
+    allow_bash = spec.get("eval_allow_bash", "0")
+    effective_bash = "1" if allow_bash == "1" and os.environ.get("EVAL_ALLOW_BASH") == "1" else "0"
+    require_bash_consent(spec["agents"], effective_bash)
+    # Verify even fully cached matrices, before consulting any row output.
+    _bind_browser(spec["agents"], preparing=False)
+    if "eval_inputs" in spec and inputs_digest(spec, rows, allow_bash) != spec["eval_inputs"]:
+        sys.exit("run: agent, plugin, overlay or run-one.sh files changed since prepare; "
+                 "rerun prepare so the fingerprints describe what runs")
+    return allow_bash
+
+
 def run(work, jobs, dry_run):
     rows = read_matrix(work)
     if dry_run:
@@ -1046,14 +1059,7 @@ def run(work, jobs, dry_run):
     out = os.path.join(work, "out")
     with open(os.path.join(work, "spec.json"), encoding="utf-8") as handle:
         spec = json.load(handle)
-    allow_bash = spec.get("eval_allow_bash", "0")
-    effective_bash = "1" if allow_bash == "1" and os.environ.get("EVAL_ALLOW_BASH") == "1" else "0"
-    require_bash_consent(spec["agents"], effective_bash)
-    # Verify even fully cached matrices, before consulting any row output.
-    _bind_browser(spec["agents"], preparing=False)
-    if "eval_inputs" in spec and inputs_digest(spec, rows, allow_bash) != spec["eval_inputs"]:
-        sys.exit("run: agent, plugin, overlay or run-one.sh files changed since prepare; "
-                 "rerun prepare so the fingerprints describe what runs")
+    allow_bash = verify_run_inputs(spec, rows)
     attempts = _refresh_isolated_trees(
         rows, spec["agents"], {c["id"]: c for c in spec.get("prompts", [])}, work, spec
     )
