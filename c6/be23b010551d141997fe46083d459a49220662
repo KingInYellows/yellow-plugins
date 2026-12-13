@@ -1,0 +1,40 @@
+scripts/eval/model-swap/README.md
+  s_27b4262e97fd58::t_6cc93154433a0c 294-295
+  s_27b4262e97fd58::t_3fe5bd38f9a6c1 287-293,296
+  s_27b4262e97fd58::t_aaa2254646ef54 174-179,191-195,262-285,297-310
+  s_b2218da34b4cc6::t_4e0db8f0b23169 286
+scripts/eval/model-swap/browser_canary.py
+  s_27b4262e97fd58::t_fd56f669e1f712 186
+  s_27b4262e97fd58::t_ef6e08ee25160f 123-127,178-181
+  s_27b4262e97fd58::t_974efa7790c385 120-122,128-129,144-145,155-159,161-177,184-185,188-190,215
+scripts/eval/model-swap/tests/test_browser_canary.py
+  s_27b4262e97fd58::t_f2e7c2223a1d43 56,253-255
+  s_27b4262e97fd58::t_7b10864018f3c4 19-28,30-32,34-44,46-49,51-53,55,57-65,92,109,111,113,186,202-204,206,208-213,235,249-250,257-279,281-287
+  s_27b4262e97fd58::t_1f7acd910eff76 29,45,50,54,280
+scripts/eval/model-swap/eval.py
+  s_27b4262e97fd58::t_684fa0397bca06 935,952-953,971,985-986,988-989
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c6be23b010551d141997fe46083d459a49220662",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    },
+    "s_b2218da34b4cc6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c2d-5cd6-7a21-b01d-122f36b71794",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
