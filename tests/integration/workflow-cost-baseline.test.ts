@@ -485,6 +485,79 @@ describe('subagents', () => {
     expect(complete.subagentTtlExclusions).toEqual([]);
   });
 
+  it('finds lost launches even when nothing remains in the subagents directory', async () => {
+    writeSession('lost', [
+      command(0, 'review:pr'),
+      assistant(1, 'lead', { output_tokens: 1 }, [
+        toolUse('lost', 'Agent', {}),
+      ]),
+      command(2, 'review:resolve'),
+      assistant(3, 'second', { output_tokens: 1 }, [
+        toolUse('read', 'Read', {}),
+      ]),
+    ]);
+    const [lost, unrelated] = await collect();
+    expect(lost.missingSubagentLaunches).toBe(1);
+    expect(lost.subagentAttribution.status).toBe('metadata-incomplete');
+    expect(lost.subagentTtlExclusions).toEqual([
+      'incomplete-attribution',
+      'no-usage',
+    ]);
+    expect(unrelated.missingSubagentLaunches).toBe(0);
+    expect(unrelated.subagentTtlExclusions).toEqual(['no-usage']);
+  });
+
+  it('excludes a measured roster with a missing lead or child launch', async () => {
+    for (const nested of [false, true]) {
+      const missing = toolUse('missing', nested ? 'Task' : 'Agent', {});
+      writeSession('fork', [
+        command(0, 'review:sweep'),
+        assistant(1, 'lead', { output_tokens: 1 }, [
+          toolUse('skill', 'Skill', { skill: 'review:pr' }),
+          toolUse('kept', 'Agent', {}),
+          ...(nested ? [] : [missing]),
+        ]),
+      ]);
+      writeSubagent('fork', 'kept', 'kept', [
+        measuredChild(
+          2,
+          'child',
+          { input_tokens: 10 },
+          nested ? [missing] : []
+        ),
+      ]);
+      const runs = await collect();
+      expect(runs).toHaveLength(2);
+      for (const run of runs) {
+        expect(run.missingSubagentLaunches).toBe(1);
+        expect(run.subagentTokens.input).toBe(10);
+        expect(run.subagentTtlExclusions).toEqual(['incomplete-attribution']);
+      }
+    }
+  });
+
+  it.each([undefined, '', 15, {}])(
+    'excludes a child with a bad message ID (%j)',
+    async (id) => {
+      writeSession('bad-id', [
+        command(0, 'review:pr'),
+        assistant(1, 'lead', { output_tokens: 1 }, [
+          toolUse('child', 'Agent', {}),
+        ]),
+      ]);
+      const bad = measuredChild(3, 'placeholder', { input_tokens: 300 });
+      writeSubagent('bad-id', 'child', 'child', [
+        measuredChild(2, 'known', { input_tokens: 5 }),
+        { ...bad, message: { ...bad.message, id } },
+      ]);
+      const [run] = await collect();
+      expect(run.subagentTtlExclusions).toEqual(['no-usage']);
+      expect(run.tokens.input).toBe(5);
+      expect(run.subagentTokens.input).toBe(5);
+      expect(run.calls).toBe(2);
+    }
+  );
+
   it('rejects gaps inside an attributed child but accepts usage on a later split block', async () => {
     writeSession('gaps', [
       command(0, 'review:pr'),
@@ -576,7 +649,7 @@ describe('subagents', () => {
     }
   });
 
-  it('only accepts complete child counters, including after a partial first block', async () => {
+  it('prices sparse counters once but only admits complete responses to TTL measurements', async () => {
     writeSession('split', [
       command(0, 'review:pr'),
       assistant(1, 'lead', { output_tokens: 1 }, [
@@ -584,10 +657,17 @@ describe('subagents', () => {
       ]),
     ]);
     const partial = assistant(2, 'response', { output_tokens: 10 });
-    writeSubagent('split', 'a', 'launch', [partial]);
+    writeSubagent('split', 'a', 'launch', [partial, partial]);
     const [incomplete] = await collect();
     expect(incomplete.subagentTtlExclusions).toEqual(['no-usage']);
     expect(incomplete.subagentTokens).toBeNull();
+    expect(incomplete.partialSubagentCalls).toBe(1);
+    expect(incomplete.calls).toBe(2);
+    expect(incomplete.tokens.output).toBe(11);
+    expect(incomplete.costUsd).toBeCloseTo((11 * 20) / 1e6, 8);
+    expect(incomplete.subagentCostUsd).toBeCloseTo((10 * 20) / 1e6, 8);
+    const rows = baseline.aggregate([incomplete]);
+    expect(baseline.renderMarkdown(rows, [])).toContain('partial usage');
     const full = measuredChild(2, 'response', {
       input_tokens: 3,
       output_tokens: 10,
@@ -605,8 +685,34 @@ describe('subagents', () => {
         cacheRead: 55,
       });
       expect(measured.subagentTtlExclusions).toEqual([]);
+      expect(measured.partialSubagentCalls).toBe(0);
+      expect(measured.tokens.output).toBe(11);
       expect(measured.copiedSubagentCalls).toBe(0);
     }
+  });
+
+  it('does not let a partial historical copy take the complete response from its owner', async () => {
+    for (const name of ['a', 'b']) {
+      writeSession(name, [
+        command(0, 'review:resolve'),
+        assistant(1, name, { output_tokens: 1 }, [
+          toolUse('launch', 'Agent', {}),
+        ]),
+      ]);
+      writeSubagent(name, 'child', 'launch', [
+        name === 'a'
+          ? assistant(2, 'shared', { input_tokens: 5 })
+          : measuredChild(2, 'shared', { input_tokens: 15 }),
+      ]);
+    }
+    const [early, full] = await collect();
+    expect(early.tokens.input).toBe(0);
+    expect(early.subagentTtlExclusions).toEqual(['no-usage']);
+    expect(early.sharedSubagentHistory).toBe(true);
+    expect(full.tokens.input).toBe(15);
+    expect(full.subagentTokens.input).toBe(15);
+    expect(full.sharedSubagentHistory).toBe(true);
+    expect(full.subagentTtlExclusions).toEqual([]);
   });
 
   it('does not let an unresolved archive copy claim later attributed usage', async () => {
@@ -719,6 +825,41 @@ describe('subagents', () => {
         unresolved: 1,
       },
     });
+  });
+
+  it('propagates external ownership to an earlier-sorting grandchild without claiming its ID', async () => {
+    writeSession('a', [
+      command(0, 'review:pr'),
+      assistant(1, 'lead', { input_tokens: 1 }, [toolUse('mine', 'Agent', {})]),
+      typed(2, 'unrelated work'),
+      assistant(3, 'outside', { input_tokens: 77 }, [
+        toolUse('ext', 'Agent', {}),
+      ]),
+    ]);
+    writeSubagent('a', 'mine', 'mine', [
+      measuredChild(2, 'my-child', { input_tokens: 4 }),
+    ]);
+    writeSubagent('a', 'z', 'ext', [
+      measuredChild(4, 'external', { input_tokens: 50 }, [
+        toolUse('nested', 'Agent', {}),
+      ]),
+    ]);
+    const grandchild = measuredChild(5, 'nested-child', { input_tokens: 80 });
+    writeSubagent('a', 'a', 'nested', [grandchild]);
+    writeSession('b', [
+      command(6, 'review:resolve'),
+      assistant(7, 'second', { input_tokens: 2 }, [
+        toolUse('another', 'Agent', {}),
+      ]),
+    ]);
+    writeSubagent('b', 'other', 'another', [grandchild]);
+    const [first, second] = await collect();
+    expect(first.tokens.input).toBe(5);
+    expect(first.subagentAttribution.sessionMetadataErrors.unresolved).toBe(0);
+    expect(first.subagentTtlExclusions).toEqual([]);
+    expect(second.tokens.input).toBe(82);
+    expect(second.sharedSubagentHistory).toBe(false);
+    expect(second.subagentTtlExclusions).toEqual([]);
   });
 
   it('preserves positive remainder as unknown TTL when both TTL counters sum below total', async () => {
@@ -938,7 +1079,13 @@ describe('readHeadless', () => {
       ].join('\n')
     );
 
-    const [row] = baseline.readHeadless([file]);
+    const warnings: string[] = [];
+    const [row] = baseline.readHeadless([file], (message: string) =>
+      warnings.push(message)
+    );
+    expect(warnings).toEqual([
+      'workflow-cost-baseline: headless input #1: skipped 1 non-JSON line(s)',
+    ]);
 
     expect(row).toMatchObject({
       label: 'drain',
@@ -971,6 +1118,28 @@ describe('command line', () => {
 
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('| eval | 1 | 0 | 2 |');
+  });
+
+  it('warns about unreadable headless files and non-JSON lines without leaking their contents', () => {
+    symlinkSync('missing', join(dir, 'broken.json'));
+    writeFileSync(
+      join(dir, 'good.jsonl'),
+      ['private line', ' ', JSON.stringify({ total_cost_usd: 2 }), ''].join(
+        '\n'
+      )
+    );
+    const result = run(
+      ['--headless', dir, '--json'],
+      join(dir, 'no-such-config')
+    );
+    expect(result.status).toBe(0);
+    expect(JSON.parse(result.stdout).headless).toMatchObject([
+      { label: 'good', costUsd: 2 },
+    ]);
+    expect(result.stderr).toContain('skipped unreadable file (ENOENT)');
+    expect(result.stderr).toContain('skipped 1 non-JSON line(s)');
+    expect(result.stderr).not.toContain('private line');
+    expect(result.stderr).not.toContain(dir);
   });
 
   it('fails when a named projects directory is missing', () => {

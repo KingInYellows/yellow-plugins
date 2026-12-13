@@ -50,7 +50,9 @@ Run `node scripts/workflow-cost-baseline.js`. It reads
 `~/.claude/projects/*/*.jsonl` and each session's `subagents/` directory, adds
 no hook and calls no model. `--since` and `--until` bound the window,
 `--project` filters by project directory name, `--runs` lists single runs and
-`--json` prints the data.
+`--json` prints the data. When reading `--headless` results, the collector warns
+on stderr about unreadable files and malformed nonblank lines. It reports the
+input number and keeps valid results without printing the input text.
 
 - **Run.** A run starts at a typed command for one of the five workflows, or at
   a `Skill` tool call for one when no run is open. It ends at the next prompt a
@@ -119,14 +121,21 @@ total writes, or report one or both lifetime counters with a positive remainder
 below `cache_creation_input_tokens`. Include that unexplained write volume in
 the read-share denominator, and report its lifetime as unknown
 (`cacheWriteUnknownTtl`). Historical cost estimates price these writes at the
-default five-minute rate. A null `subagentTokens` means the transcript contained
-no attributable subagent usage. Check `subagentAttribution.status` as well.
-`metadata-incomplete` means that the session contained a missing, invalid,
+default five-minute rate. A null `subagentTokens` means no attributable subagent
+response had complete usage. The general `tokens`, `costUsd` and
+`subagentCostUsd` estimates also count valid partial responses, once per message
+ID, using only the recorded counters. A complete copy takes precedence. The
+`partialSubagentCalls` field counts these estimates. Partial responses exclude
+the run from cache lifetime comparisons. Check `subagentAttribution.status` as
+well. `metadata-incomplete` means that the session contained a missing, invalid,
 unreadable, or unresolved metadata record (`unresolved` counts sidecars with a
 nonempty `toolUseId` absent from all known workflow and external launch records)
 or an unreadable transcript or index. The `missingTranscripts` counter flags a
-retained sidecar without its matching transcript. The counts apply to each
-workflow in the session because a missing owner cannot be assigned to one run.
+retained sidecar without its matching transcript. The session counts apply to
+each workflow because a missing owner cannot be assigned to one run. The same
+status flags a run whose recorded `Agent` or legacy `Task` launches lack
+matching transcripts, even when the sidecar is gone too. The run's
+`missingSubagentLaunches` includes these gaps in nested agents and workflows.
 Incomplete token counts and costs are lower bounds. Read share can move in
 either direction. `no-metadata-errors` describes only the available metadata.
 The `tokens` field includes the lead as well.
@@ -154,9 +163,9 @@ same message ID can supply the complete counters. The collector charges each
 message only after resolving its owner. An earlier unassigned copy cannot
 consume that ID. Independently verify the actual launches against the intended
 roster, completed responses and observed write lifetimes. The archive cannot
-detect a missing transcript if its sidecar is gone too. Keep lead traffic out of
-both comparisons. Record the workload and sample count beside each result. Adopt
-a longer lifetime only for a fan-out whose savings exceed repeat-run variation.
+detect a launch missing from all records. Keep lead traffic out of both
+comparisons. Record the workload and sample count beside each result. Adopt a
+longer lifetime only for a fan-out whose savings exceed repeat-run variation.
 
 The available WSL history on December 6, 2026 contained two standalone resolve
 runs. One had attributable subagent usage: three agents, 429,428 cache-read
