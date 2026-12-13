@@ -142,11 +142,12 @@ class DispatchTest(unittest.TestCase):
         root = workspace or self.root
         path = root / "inputs/change.txt"
         text = path.read_text()
-        lines = len(text.splitlines())
+        lines = len(text.split("\n"))
+        rendered = "\n".join(f"{i}\t{line}" for i, line in enumerate(text.split("\n"), 1))
         read = {"file": {"filePath": str(path), "content": text,
                          "startLine": 1, "numLines": lines, "totalLines": lines}}
         events = [tool("r", "Read", {"file_path": "../inputs/change.txt"}),
-                  {**response("r", text), "tool_use_result": read}]
+                  {**response("r", rendered), "tool_use_result": read}]
         agents = ["yellow-review:review:" + n for n in sorted(targets | dispatch.ALWAYS)]
         if frozen:
             agents = sorted(key for key in proof.CURRENT_MODELS
@@ -281,6 +282,27 @@ class DispatchTest(unittest.TestCase):
                 events[1]["tool_use_result"]["file"].update(edit)
                 self.assertFalse(self.passes(events))
 
+    def test_rendered_read_must_include_each_numbered_line_for_lead_and_child(self):
+        rendered = self.events()[1]["message"]["content"][0]["content"]
+        self.assertIn("6\t+<a>&b\n", rendered)
+        for text in (rendered.replace("6\t+<a>&b\n", ""),
+                     rendered.replace("6\t+<a>&b", "6\t+altered"),
+                     rendered.replace("6\t", "7\t"), rendered[:-1],
+                     self.text, [rendered]):
+            with self.subTest(rendered_type=type(text)):
+                events = self.events()
+                events[1]["message"]["content"][0]["content"] = text
+                self.assertFalse(self.passes(events))
+                parent = events[3]["tool_use_id"]
+                child = [{**e, "parent_tool_use_id": parent} for e in events[:2]]
+                events = self.events()
+                events[2]["message"]["content"][0]["input"]["prompt"] = self.meta["file"]
+                events[3]["prompt"] = self.meta["file"]
+                self.assertFalse(self.passes(events[:5] + child + events[5:]))
+        events = self.events()
+        events[1]["tool_use_result"]["file"].update(numLines=2, totalLines=2)
+        self.assertFalse(self.passes(events))
+
     def test_every_result_must_pass_and_last_usage_is_cumulative(self):
         events = self.events()
         events[-1]["num_turns"] = 10
@@ -365,7 +387,10 @@ class DispatchTest(unittest.TestCase):
     def test_missing_or_malformed_returns_are_unknown(self):
         valid = self.events()[5]["summary"]
         block = f"```json\n{valid}\n```"
+        concern = "**[P1] concern — plugins/demo/agents/review/check.md:4**"
         for text in (None, "summary only", block + "\n" + block, "{}",
+                     concern + "\n" + block, block + "\n" + concern,
+                     valid + "\n" + concern, block + "\nno concerns",
                      valid.replace("[]", "[{}]"), valid.replace("agent-cli", "wrong"),
                      valid.replace('"findings":', '"findings":[{}], "findings":')):
             events = self.events()
@@ -384,6 +409,29 @@ class DispatchTest(unittest.TestCase):
         self.assertTrue(self.passes(events))
         events[5]["summary_is_report"] = False
         self.assertFalse(self.passes(events))
+
+    def test_comment_footer_is_exact_and_totals_must_match(self):
+        name = "yellow-review:review:comment-analyzer"
+        zero = "Found 0 inaccurate, 0 stale, 0 missing comments"
+        one = "Found 0 inaccurate, 1 stale, 0 missing comments"
+        record = ("**[P2] comment-accuracy — plugins/demo/agents/review/check.md:4**\n"
+                  "Finding: Stale example.\nFix: Update example.")
+
+        def parse(text, reviewer=name):
+            event = {"summary_is_report": True, "summary": text}
+            return proof.observed_findings(event, reviewer, self.root)
+
+        self.assertEqual(parse(zero), [])
+        self.assertEqual(parse(record + "\n\n" + one), parse(record))
+        two = "Found 1 inaccurate, 1 stale, 0 missing comments"
+        self.assertEqual(len(parse(record + "\n\n" + record + "\n" + two)), 2)
+        for text in (one, record + "\n\n" + zero, record + "\n" + two,
+                     zero + ".", "Nothing wrong\n\n" + zero, zero + "\n" + record,
+                     zero.replace("0 stale", "-1 stale"), zero + "\n" + zero,
+                     record.replace("comment-accuracy", "other") + "\n" + one):
+            self.assertIsNone(parse(text))
+        self.assertIsNone(parse(zero, "yellow-core:review:pattern-recognition-specialist"))
+        self.assertIsNone(parse(record + "\n\n" + one, "yellow-core:review:pattern-recognition-specialist"))
 
     def test_explicit_legacy_records_cannot_be_confused_with_prose(self):
         text = ("**[P2] comment-accuracy — plugins/demo/agents/review/check.md:4**\n"

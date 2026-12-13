@@ -83,15 +83,21 @@ def _whole_read(read):
 
 
 def read_proof(call, result, host, root, meta):
-    """Verify the complete host Read, including the expected file and input bytes."""
+    """Verify both the host bytes and what Claude Code 2.1.335 showed the model."""
     path = root / "inputs/change.txt"
     read = host.get("file") if isinstance(host, dict) else None
     if (not _whole_read(read) or read.get("filePath") != str(path)
-            or (root / "review" / Path(call.get("file_path", ""))).resolve() != path
+            or not isinstance(call.get("file_path"), str)
+            or (root / "review" / call["file_path"]).resolve() != path
             or not isinstance(read.get("content"), str)
-            or digest(read.get("content", "").encode()) != meta["input_sha256"]):
+            or digest(read["content"].encode()) != meta["input_sha256"]):
         return False
-    text = json.dumps(result, ensure_ascii=False)
+    # The pinned CLI prefixes every line, including the trailing empty line.
+    text = read["content"]
+    lines = text.split("\n")
+    rendered = "\n".join(f"{i}\t{line}" for i, line in enumerate(lines, 1))
+    if read["numLines"] != len(lines) or result != rendered:
+        return False
     return all(s in text for s in (
         "Base=" + meta["base_sha"], "Head=" + meta["head_sha"],
         "Diff-SHA256=" + meta["diff_sha256"], meta["file"],
@@ -122,8 +128,21 @@ def _finding(item):
             "title_sha256": digest(item["title"].encode())}
 
 
-def _legacy(summary, root):
+def _legacy(summary, root, reviewer):
     """Accept explicit line-anchored production records, never infer zero from prose."""
+    expected = None
+    if reviewer == "comment-analyzer":
+        body, _, last = summary.rpartition("\n")
+        footer = re.fullmatch(
+            r"Found ([0-9]{1,9}) inaccurate, ([0-9]{1,9}) stale, ([0-9]{1,9}) missing comments",
+            last,
+        )
+        if footer:
+            # Records all use comment-accuracy. Only their total is checkable.
+            expected = sum(int(value) for value in footer.groups())
+            summary = body.rstrip("\n")
+            if not summary:
+                return [] if expected == 0 else None
     pattern = re.compile(
         r"\*\*\[(P[123])\] ([a-zA-Z0-9_-]+) — ([a-zA-Z0-9_./-]+):([1-9][0-9]*)\*\*\n"
         r"Finding: (\S[^\n]*)\nFix: \S[^\n]*"
@@ -134,12 +153,14 @@ def _legacy(summary, root):
         if not match:
             return None
         severity, rule, path, line, title = match.groups()
+        if reviewer == "comment-analyzer" and rule != "comment-accuracy":
+            return None
         file = (root / "review" / path).resolve()
         if not file.is_relative_to(root / "review") or file == root / "review":
             return None
         records.append({"file": str(file.relative_to(root / "review")), "line": int(line),
                         "rule": rule, "severity": severity, "title_sha256": digest(title.encode())})
-    return records
+    return records if expected is None or len(records) == expected else None
 
 
 def _unique_keys(pairs):
@@ -156,13 +177,12 @@ def observed_findings(event, name, root):
     if not isinstance(summary, str):
         return None
     bare = name.rsplit(":", 1)[-1]
-    blocks = re.findall(r"```(?:json)?\s*(\{.*?\})\s*```", summary, flags=re.S)
-    if len(blocks) > 1 or (blocks and summary.count('"findings"') > 1):
-        return None
+    summary = summary.strip()
+    block = re.fullmatch(r"```(?:json)?[ \t]*\r?\n(.*?)\r?\n```", summary, flags=re.S)
     try:
-        result = json.loads(blocks[0] if blocks else summary, object_pairs_hook=_unique_keys)
+        result = json.loads(block[1] if block else summary, object_pairs_hook=_unique_keys)
     except ValueError:
-        return _legacy(summary.strip(), root) if bare in LEGACY else None
+        return _legacy(summary, root, bare) if bare in LEGACY and not block else None
     if (not isinstance(result, dict)
             or result.get("reviewer") not in (bare, bare.removesuffix("-reviewer"))
             or not isinstance(result.get("findings"), list)

@@ -117,12 +117,16 @@ not apply fixes or decide which findings to keep.
   invalidates the run. The outer 30-minute timeout bounds the background wait.
 - Require the exact Step 5 fenced, escaped diff with all headers in both the
   requested and host-recorded reviewer prompt, or a successful full Read of the
-  pinned input by that child before completion. Match the task's reported
-  summary to a compact return or explicit legacy finding records. An incomplete
-  input, malformed return or missing summary means unknown (`null`). Preserve
-  file, line, rule, severity and hashed text for loss checks. Any unmatched
-  baseline finding needs investigation, including differences in wording.
-  Comparison cannot pass without verified yield in both runs.
+  pinned input by that child before completion. For lead and child Reads, match
+  the verified host bytes to every numbered line the CLI showed the model.
+- Require the whole task summary to be one compact JSON document (raw or fenced)
+  or explicit legacy records. The comment analyzer's exact footer must total the
+  number of records when present. Its all-zero footer alone is a valid empty
+  return. An incomplete input, mixed report, malformed return or missing summary
+  means unknown (`null`). Preserve file, line, rule, severity and hashed text
+  for loss checks. Any unmatched baseline finding needs investigation, including
+  differences in wording. Comparison cannot pass without verified yield in both
+  runs.
 - Every baseline and each candidate incident must launch and complete all four
   target reviewers. Every candidate editorial case must retain exactly
   `plugin-contract-reviewer` and `agent-native-reviewer` from that group. All
@@ -174,17 +178,19 @@ and host events gave the following coverage for the six trial runs.
 
 | Arm (two runs) | Completed | Complete pinned inputs | Verified returns on those inputs | Verified target returns |
 | -------------- | --------: | ---------------------: | -------------------------------: | ----------------------: |
-| A1             |        20 |                     10 |                                8 |                   4 / 8 |
-| A2             |        20 |                     20 |                               16 |                   8 / 8 |
-| Candidate      |        16 |                     16 |                               12 |                   4 / 4 |
+| A1             |        20 |                     10 |                                6 |                   3 / 8 |
+| A2             |        20 |                     20 |                               14 |                   7 / 8 |
+| Candidate      |        16 |                     16 |                               10 |                   2 / 4 |
 
 The second A1 run omitted the index and file headers from all ten reviewer
-prompts. None of those children read the complete input. The 16 verified target
-returns reported zero findings. Four target returns remain unknown. The
-pattern-recognition specialist and comment analyzer returned prose or records
-outside the validated format in every run. Some raised concerns. **Zero of eight
-comparisons verified that all findings were retained.** The trial also supplied
-no kept-rate data.
+prompts. None of those children read the complete input. Of the 46 calls with
+complete inputs, 30 produced verified returns. Six others mixed compact JSON
+with prose outside the fence. The pattern-recognition specialist and comment
+analyzer returned prose or records outside the validated format in every run.
+Some raised concerns. The 12 verified target returns reported zero findings.
+Eight target returns remain unknown, four due to incomplete inputs and four due
+to mixed reports. **Zero of eight comparisons verified that all findings were
+retained.** The trial also supplied no kept-rate data.
 
 Two calibration runs used different launch settings. The first missed the
 registered command. A subsequent baseline attempt recorded denied searches of
