@@ -18,6 +18,7 @@ import replay
 
 
 COMMAND = Path("commands/review/review-pr.md")
+CLI_BANNER = f"{proof.CLI_VERSION} (Claude Code)"
 PROFILE = {
     "review_pipeline": "persona",
     "review_depth": "medium",
@@ -102,8 +103,12 @@ def stage(root, candidate):
             rel = agent.relative_to(src)
             (dest / rel).parent.mkdir(parents=True, exist_ok=True)
             data = agent.read_bytes()
+            if Path(name) / rel == proof.PATTERN_FILE:
+                data += proof.PATTERN_INSTRUCTION
             (dest / rel).write_bytes(data)
             files[str(Path(name) / rel)] = digest(data)
+    if str(proof.PATTERN_FILE) not in files:
+        raise ValueError("missing pattern specialist")
     source = replay.ROOT / "plugins/yellow-review"
     command = (source / COMMAND).read_text()
     body = step_body(command, candidate)
@@ -233,7 +238,9 @@ class Launch:
 
     def start(self, event, diff, tasks):
         task = event.get("task_id")
-        if (not task or self.task or task in tasks or event.get("subagent_type") != self.name
+        if (not isinstance(task, str) or not task or self.task or task in tasks
+                or event.get("subagent_type") != self.name or event.get("task_type") != "local_agent"
+                or type(event.get("spawn_depth")) is not int or event["spawn_depth"] != 1
                 or event.get("is_backgrounded") is not True):
             self.failed = True
             return
@@ -249,20 +256,20 @@ class Launch:
             return
         self.model = model
 
-    def finish(self, event, root):
-        if (not self.task or event.get("task_id") != self.task or self.finished
+    def finish(self, event, root, stage):
+        if (not self.model or event.get("task_id") != self.task or self.finished
                 or event.get("status") != "completed"):
             self.failed = True
             return
         self.finished = True
-        self.findings = proof.observed_findings(event, self.name, root)
+        self.findings = proof.observed_findings(event, self.name, root, stage)
 
     @property
     def complete(self):
         return self.model is not None and self.finished and not self.failed
 
 
-def launches(events, root, meta):
+def launches(events, root, meta, stage=None):
     """Match top-level Agent calls to host results and background completions."""
     reads, agents, tasks = {}, {}, {}
     invalid = 0
@@ -273,15 +280,18 @@ def launches(events, root, meta):
     for event in events:
         parent = event.get("parent_tool_use_id")
         if event.get("type") == "system":
-            if parent:
-                continue
             key = event.get("tool_use_id")
-            if event.get("subtype") == "task_started" and key in agents:
-                agents[key].start(event, diff, tasks)
-            if event.get("subtype") == "task_notification":
-                launch = agents.get(key) if key else tasks.get(event.get("task_id"))
-                if launch:
-                    launch.finish(event, root)
+            if event.get("subtype") == "task_started":
+                if not parent and key in agents:
+                    agents[key].start(event, diff, tasks)
+                elif event.get("subagent_type") or event.get("task_type") == "local_agent":
+                    invalid += 1
+            elif event.get("subtype") == "task_notification":
+                if not parent and key in agents:
+                    agents[key].finish(event, root, stage)
+                elif (event.get("task_id") in tasks or (event.get("summary_is_report") is True
+                      and event.get("task_type") in (None, "local_agent"))):
+                    invalid += 1
             continue
         if event.get("type") not in ("assistant", "user"):
             continue
@@ -293,9 +303,10 @@ def launches(events, root, meta):
                 key, args = block["id"], block["input"]
                 if block["name"] == "Read":
                     reads[parent, key] = args
-                if not parent and block["name"] in ("Agent", "Task"):
+                if block["name"] in ("Agent", "Task"):
                     name = args.get("subagent_type", "")
-                    if key in agents or not isinstance(name, str) or name not in approved:
+                    if (parent or not isinstance(key, str) or not key or key in agents
+                            or not isinstance(name, str) or name not in approved):
                         # Never include unknown model-supplied names in reports.
                         invalid += 1
                         continue
@@ -314,6 +325,8 @@ def launches(events, root, meta):
                     agents[parent].delivered = True
             if not parent and key in agents:
                 agents[key].result(block, host)
+            elif isinstance(host, dict) and host.get("status") == "async_launched" and host.get("agentId"):
+                invalid += 1
     calls = agents.values()
     launched = sorted(call.name for call in calls if call.model)
     completed = sorted(call.name for call in calls if call.complete)
@@ -339,7 +352,8 @@ def metering(events):
 
 
 def grade(events, root, meta, candidate, unchanged, stage_root=None):
-    evidence = launches(events, root, meta)
+    stage = stage_root or root.parent
+    evidence = launches(events, root, meta, stage)
     inits = [e for e in events if e.get("type") == "system" and e.get("subtype") == "init"]
     results = [e for e in events if e.get("type") == "result"]
     result = results[-1] if results else {}
@@ -366,8 +380,8 @@ def grade(events, root, meta, candidate, unchanged, stage_root=None):
         "cli_exit": meta.get("returncode", 0) == 0,
         "agent_launches": not evidence["invalid_launches"],
         "registered": registered,
-        "staged_plugins": bool(inits) and all(
-            proof.staged_plugins(e, stage_root or root.parent) for e in inits),
+        "staged_plugins": meta.get("cli") == CLI_BANNER and bool(inits) and all(
+            proof.staged_plugins(e, stage) for e in inits),
         "registered_roster": proof.frozen_roster(meta["case"], candidate, evidence, model),
         "isolated": isolated and local_tools(events, root),
         "all_results_clean": clean and bool(results) and events[-1] is result,
@@ -509,6 +523,8 @@ def _attempt(root, meta, candidate, before, budget):
     meta["cli"] = subprocess.check_output(
         ["claude", "--version"], env=env, stderr=subprocess.DEVNULL, text=True, timeout=30
     ).strip()
+    if meta["cli"] != CLI_BANNER:
+        raise ValueError(f"this evaluation requires {CLI_BANNER}")
     workspace = root / "fixture"
     trace_path = root / "trace.jsonl"
     # If the parent is interrupted, this attempt still counts against the bar.

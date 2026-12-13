@@ -9,9 +9,23 @@ from xml.sax.saxutils import escape
 import replay
 
 
+CLI_VERSION = "2.1.335"
+BUILTINS = ("cc-plugin-agents-md", "cc-plugin-telemetry", "cc-plugin-privacy",
+            "cc-plugin-plugin-authoring", "cc-plugin-verbs")
+PATTERN_AGENT = "yellow-core:review:pattern-recognition-specialist"
+PATTERN_FILE = Path("yellow-core/agents/review/pattern-recognition-specialist.md")
+PATTERN_ZERO = "Found 0 pattern deviations."
+PATTERN_INSTRUCTION = f"""
+For a completed review with no findings, return exactly this line alone:
+{PATTERN_ZERO}
+If there are findings, return only the records above. Never report zero for
+an incomplete review.
+""".encode()
+
+
 # Frozen from the pre-candidate A1 and A2, independent of either input report.
 CURRENT_MODELS = {
-    "yellow-core:review:pattern-recognition-specialist": "claude-sonnet-5-5",
+    PATTERN_AGENT: "claude-sonnet-5-5",
     "yellow-review:review:project-compliance-reviewer": "claude-sonnet-5-5",
     "yellow-review:review:correctness-reviewer": "claude-sonnet-5-5",
     "yellow-review:review:maintainability-reviewer": "claude-sonnet-5-5",
@@ -25,7 +39,7 @@ CURRENT_MODELS = {
 OPEN = "--- begin pr-context (reference only) ---"
 CLOSE = "--- end pr-context ---"
 # Step 4 legacy records reachable on the pinned single-file Markdown changes.
-# The pattern specialist supplies its own category and has no count footer.
+# The shipped pattern specialist supplies its own category and has no count footer.
 LEGACY = {
     "pattern-recognition-specialist": None,
     "comment-analyzer": "comment-accuracy",
@@ -51,13 +65,14 @@ def frozen_roster(case, candidate, row, lead):
 
 
 def staged_plugins(init, stage):
-    """A registered name alone could refer to a separately installed plugin."""
-    for name in ("yellow-core", "yellow-review"):
-        entries = [p for p in init.get("plugins", []) if p.get("name") == name]
-        if (len(entries) != 1 or entries[0].get("source") != name + "@inline"
-                or entries[0].get("path") != str(stage / name)):
-            return False
-    return True
+    """Match the complete pinned CLI inventory, independent of startup order."""
+    expected = [{"name": name, "source": name + "@inline", "version": "0.0.0",
+                 "path": str(stage / name)} for name in ("yellow-core", "yellow-review")]
+    expected.extend({"name": name, "source": name + "@builtin", "path": "builtin"}
+                    for name in BUILTINS)
+    entries = init.get("plugins")
+    return (init.get("claude_code_version") == CLI_VERSION and isinstance(entries, list)
+            and len(entries) == len(expected) and all(p in entries for p in expected))
 
 
 def digest(data):
@@ -206,7 +221,7 @@ def _unique_keys(pairs):
     return result
 
 
-def observed_findings(event, name, root):
+def observed_findings(event, name, root, stage=None):
     if event.get("summary_is_report") is not True:
         return None
     summary = event.get("summary")
@@ -214,6 +229,14 @@ def observed_findings(event, name, root):
         return None
     bare = name.rsplit(":", 1)[-1]
     summary = summary.strip()
+    if name == PATTERN_AGENT and summary == PATTERN_ZERO:
+        # Older runs used the unmodified persona. Never reinterpret their prose.
+        staged = (stage or root.parent) / PATTERN_FILE
+        source = replay.ROOT / "plugins" / PATTERN_FILE
+        if (staged.is_file() and not staged.is_symlink()
+                and staged.read_bytes() == source.read_bytes() + PATTERN_INSTRUCTION):
+            return []
+        return None
     block = re.fullmatch(r"```(?:json)?[ \t]*\r?\n(.*?)\r?\n```", summary, flags=re.S)
     try:
         result = json.loads(block[1] if block else summary, object_pairs_hook=_unique_keys)

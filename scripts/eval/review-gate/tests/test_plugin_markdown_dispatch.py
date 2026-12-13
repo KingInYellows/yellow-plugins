@@ -25,7 +25,7 @@ class DispatchTest(unittest.TestCase):
         self.meta = {
             "case": "example", "source_base": "d", "source_head": "e",
             "reviewer_sha256": "f", "profile": dispatch.PROFILE,
-            "runner_sha256": "g", "cli": "2.1.335",
+            "runner_sha256": "g", "cli": "2.1.335 (Claude Code)",
             "file": "plugins/demo/agents/review/check.md",
             "head_sha": "a" * 40, "base_sha": "b" * 40,
             "editorial": True, "cap_usd": 1.5,
@@ -48,6 +48,13 @@ class DispatchTest(unittest.TestCase):
         source = (replay.ROOT / "plugins/yellow-review" / dispatch.COMMAND).read_text()
         self.assertIn(dispatch.step_body(source, False), before)
         self.assertEqual(after.replace(dispatch.CANDIDATE, ""), before)
+        specialist = Path("yellow-core/agents/review/pattern-recognition-specialist.md")
+        shipped = (replay.ROOT / "plugins" / specialist).read_bytes()
+        self.assertNotIn(b"Found 0 pattern deviations.", shipped)
+        for root in (base, candidate):
+            copied = (root / specialist).read_bytes()
+            self.assertEqual(copied, shipped + proof.PATTERN_INSTRUCTION)
+            self.assertEqual(copied.count(b"\nFound 0 pattern deviations.\n"), 1)
         self.assertNotIn("allowed-tools:", before)
         self.assertNotIn("### Step 6:", before)
         self.assertNotIn("### Step 1:", before)
@@ -172,22 +179,30 @@ class DispatchTest(unittest.TestCase):
         for agent in agents:
             name = agent.rsplit(":", 1)[-1]
             summary = {"reviewer": name, "findings": [], "residual_risks": [], "testing_gaps": []}
+            report = {"pattern-recognition-specialist": "Found 0 pattern deviations.",
+                      "comment-analyzer": "Found 0 inaccurate, 0 stale, 0 missing comments"}
             events += [
                 tool(name, "Agent", {"subagent_type": agent,
                                      "run_in_background": True, "prompt": prompt}),
                 {"type": "system", "subtype": "task_started",
+                 "task_type": "local_agent", "spawn_depth": 1,
                  "subagent_type": agent, "is_backgrounded": True, "prompt": prompt,
                  "tool_use_id": name, "task_id": "agent-" + name},
                 {**response(name, "launched"), "tool_use_result": {
                     "status": "async_launched", "resolvedModel": proof.CURRENT_MODELS.get(agent, model),
                     "agentId": "agent-" + name}},
                 {"type": "system", "subtype": "task_notification",
-                 "summary_is_report": True, "summary": json.dumps(summary),
+                 "tool_use_id": name, "summary_is_report": True,
+                 "summary": report.get(name, json.dumps(summary)),
                  "task_id": "agent-" + name, "status": "completed"},
             ]
-        plugins = [{"name": name, "source": name + "@inline", "path": str(root.parent / name)}
-                   for name in ("yellow-core", "yellow-review")]
+        plugins = [{"name": name, "source": name + "@inline", "path": str(root.parent / name),
+                    "version": "0.0.0"} for name in ("yellow-core", "yellow-review")]
+        plugins.extend({"name": name, "source": name + "@builtin", "path": "builtin"}
+                       for name in ("cc-plugin-agents-md", "cc-plugin-telemetry", "cc-plugin-privacy",
+                                    "cc-plugin-plugin-authoring", "cc-plugin-verbs"))
         return events + [{"type": "system", "subtype": "init", "model": model,
+                          "claude_code_version": "2.1.335",
                           "permissionMode": "dontAsk", "agents": agents, "plugins": plugins,
                           "slash_commands": [dispatch.SLASH], "mcp_servers": []},
                          {"type": "result", "subtype": "success", "is_error": False,
@@ -213,7 +228,7 @@ class DispatchTest(unittest.TestCase):
 
     def test_matched_reduction_cannot_hide_a_missing_unrelated_reviewer(self):
         self.meta.update(case="example", source_base="d", source_head="e", reviewer_sha256="f",
-                         profile=dispatch.PROFILE, runner_sha256="g", cli="2.1.335", cap_usd=5)
+                         profile=dispatch.PROFILE, runner_sha256="g", cli="2.1.335 (Claude Code)", cap_usd=5)
         base = dispatch.grade(self.events(), self.root, self.meta, False, True)
         arm = dispatch.grade(self.events(replay.SURFACE - replay.READINESS),
                              self.root, self.meta, True, True)
@@ -286,6 +301,39 @@ class DispatchTest(unittest.TestCase):
             events = self.events()
             events.insert(index + 1, events[index])
             self.assertFalse(self.passes(events))
+
+    def test_correlate_every_reviewer_event_but_ignore_unrelated_host_tasks(self):
+        workspace, events, meta = self.frozen_fixture(True)
+
+        def grade(extra):
+            return dispatch.grade([*events[:-2], extra, *events[-2:]], workspace, meta, True, True)
+
+        self.assertTrue(grade({"type": "system", "subtype": "task_started",
+                               "task_type": "local_bash", "task_id": "other"})["passed"])
+        self.assertTrue(grade({"type": "system", "subtype": "task_notification",
+                               "task_type": "local_bash", "summary_is_report": True,
+                               "task_id": "other"})["passed"])
+        extra = {**events[3], "task_id": "other", "tool_use_id": "unknown"}
+        host = {**events[4]["tool_use_result"], "agentId": "other"}
+        result = {"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "unknown"}]}, "tool_use_result": host}
+        for event in (extra, {**extra, "tool_use_id": None}, {**extra, "subagent_type": None},
+                      {**extra, "task_type": None}, {**extra, "parent_tool_use_id": "nested"},
+                      result, {**events[5], "tool_use_id": "unknown"}):
+            with self.subTest(kind=event.get("subtype")):
+                row = grade(event)
+                self.assertEqual(len(row["completed"]), 8)
+                self.assertIn("agent_launches", row["failed_checks"])
+                self.assertFalse(row["dispatch_passed"])
+                self.assertFalse(row["yield_verified"])
+                self.assertEqual(row["cost_usd"], 1)
+        for index, edit in ((3, {"spawn_depth": 2}), (3, {"task_type": "local_bash"}),
+                            (5, {"tool_use_id": None}), (5, {"parent_tool_use_id": "nested"})):
+            altered = list(events)
+            altered[index] = {**events[index], **edit}
+            self.assertFalse(dispatch.grade(altered, workspace, meta, True, True)["passed"])
+        events[4], events[5] = events[5], events[4]
+        self.assertFalse(dispatch.grade(events, workspace, meta, True, True)["passed"])
 
     def test_partial_or_misidentified_host_read_cannot_pass(self):
         for edit in ({"startLine": 2}, {"startLine": True}, {"numLines": 1},
@@ -362,12 +410,27 @@ class DispatchTest(unittest.TestCase):
             self.assertIsNone(row["cost_usd"])
             self.assertFalse(row["passed"])
 
+    def frozen_fixture(self, candidate):
+        root = self.root / ("two" if candidate else "one")
+        workspace = root / "fixture"
+        (workspace / "inputs").mkdir(parents=True)
+        (workspace / "inputs/change.txt").write_text(self.text)
+        meta = {**self.meta, "case": "current-model-wording",
+                "reviewer_sha256": dispatch.stage(root, candidate)}
+        targets = replay.SURFACE - replay.READINESS if candidate else replay.SURFACE
+        return workspace, self.events(targets, True, workspace), meta
+
     def test_exact_registered_models_and_roster(self):
         self.meta["case"] = "current-model-wording"
         narrow = replay.SURFACE - replay.READINESS
-        base = dispatch.grade(self.events(frozen=True), self.root, self.meta, False, True)
-        arm = dispatch.grade(self.events(narrow, True), self.root, self.meta, True, True)
+        workspace, events, meta = self.frozen_fixture(False)
+        base = dispatch.grade(events, workspace, meta, False, True)
+        other, reduced, changed = self.frozen_fixture(True)
+        arm = dispatch.grade(reduced, other, changed, True, True)
         self.assertEqual((len(base["completed"]), len(arm["completed"])), (10, 8))
+        for row in (base, arm):
+            self.assertEqual(row["raw_findings"][proof.PATTERN_AGENT], 0)
+            self.assertTrue(proof.complete_yield(row))
         self.assertTrue(dispatch.compare(base, arm)["passed"])
         self.assertFalse(self.passes(self.events()))
         self.assertFalse(self.passes(self.events(narrow), True))
@@ -379,21 +442,68 @@ class DispatchTest(unittest.TestCase):
                     row["launched"].remove(key)
                     row["completed"].remove(key)
         self.assertIn("registered_roster", dispatch.compare(base, arm)["failed_checks"])
-        events = self.events(frozen=True)
         events[4]["tool_use_result"]["resolvedModel"] = "claude-opus-5-5"
-        self.assertFalse(self.passes(events))
-        events = self.events(frozen=True)
+        self.assertFalse(dispatch.grade(events, workspace, meta, False, True)["passed"])
+        events = self.events(frozen=True, workspace=workspace)
         events[-2]["model"] = "claude-haiku-5-5"
-        self.assertFalse(self.passes(events))
+        self.assertFalse(dispatch.grade(events, workspace, meta, False, True)["passed"])
 
-    def test_staged_plugins_must_be_registered_exactly_once(self):
-        for change in ({"path": "/installed"}, {"source": "yellow-review@installed"}):
+    def test_specialist_zero_requires_the_exact_staged_contract_and_report(self):
+        workspace, events, meta = self.frozen_fixture(True)
+        self.assertEqual(events[3]["subagent_type"], proof.PATTERN_AGENT)
+        summary = events[5]
+        zero = summary["summary"]
+        finding = ("**[P2] convention — plugins/demo/agents/review/check.md:4**\n"
+                   "Finding: Pattern changed.\nFix: Keep the convention.")
+        self.assertIsNone(proof.observed_findings(summary, "yellow-review:review:comment-analyzer",
+                                                  workspace))
+        summary["summary"] = finding
+        row = dispatch.grade(events, workspace, meta, True, True)
+        self.assertTrue(row["passed"])
+        self.assertEqual(row["raw_findings"][proof.PATTERN_AGENT], 1)
+        for text in (None, "", "Looks fine.", zero + "\n" + zero, zero + " More.",
+                     "Partial.\n" + zero, finding + "\n\n" + zero, zero + "\n" + finding):
+            summary["summary"] = text
+            row = dispatch.grade(events, workspace, meta, True, True)
+            self.assertTrue(row["dispatch_passed"])
+            self.assertFalse(row["passed"])
+            self.assertIsNone(row["raw_findings"][proof.PATTERN_AGENT])
+        summary["summary"] = zero
+        self.assertIsNone(proof.observed_findings(summary, proof.PATTERN_AGENT, workspace, self.root))
+        staged = workspace.parent / proof.PATTERN_FILE
+        staged.write_bytes((replay.ROOT / "plugins" / proof.PATTERN_FILE).read_bytes())
+        self.assertIsNone(proof.observed_findings(summary, proof.PATTERN_AGENT, workspace))
+
+    def test_staged_plugins_match_the_entire_pinned_inventory_on_every_init(self):
+        events = self.events()
+        init = events[-2]
+        inventory = init["plugins"]
+        self.assertTrue(self.passes([{**init, "plugins": inventory[::-1]}, *events]))
+        for change in ({"path": "/installed"}, {"source": "yellow-review@installed"},
+                       {"version": "1.0.0"}):
             events = self.events()
             events[-2]["plugins"][1].update(change)
             self.assertFalse(self.passes(events))
         events = self.events()
-        events[-2]["plugins"].append(events[-2]["plugins"][0])
+        extra = {"name": "other", "path": "/installed", "source": "other@installed"}
+        builtin = {"name": "extra", "path": "builtin", "source": "extra@builtin"}
+        for entries in (None, {}, inventory + [extra], inventory + [inventory[0]],
+                        inventory + [builtin], inventory[:2], inventory[:-1] + [builtin],
+                        inventory[:-1] + [inventory[2]], inventory[:-1] + [None],
+                        *[inventory[:i] + inventory[i+1:] for i in range(len(inventory))]):
+            row = dispatch.grade([{**init, "plugins": entries}, *events], self.root, self.meta, False, True)
+            self.assertIn("staged_plugins", row["failed_checks"])
+            self.assertFalse(row["dispatch_passed"])
+        self.assertFalse(self.passes([{**init, "claude_code_version": "2.1.336"}, *events]))
+        self.meta["cli"] = "2.1.336 (Claude Code)"
         self.assertFalse(self.passes(events))
+
+    def test_unknown_cli_stops_before_a_model_launch(self):
+        with (patch.dict(os.environ, CI=""), patch.object(dispatch, "max_env", return_value={}),
+              patch.object(subprocess, "check_output", return_value="2.1.336 (Claude Code)"),
+              patch.object(subprocess, "run") as launch, self.assertRaisesRegex(ValueError, "2.1.335")):
+            dispatch._attempt(self.root, self.meta, False, None, 1.5)
+        launch.assert_not_called()
 
     def test_launch_without_whole_fenced_diff_cannot_establish_yield(self):
         prompt = self.events()[3]["prompt"]
@@ -677,7 +787,7 @@ class DispatchTest(unittest.TestCase):
                           "subscriptionType": "max"}
                 return subprocess.CompletedProcess(args, 0, json.dumps(status).encode())
             if args == ["claude", "--version"]:
-                return subprocess.CompletedProcess(args, 0, "fixture CLI")
+                return subprocess.CompletedProcess(args, 0, "2.1.335 (Claude Code)")
             workspace = kwargs["cwd"].parent
             self.assertEqual(args, ["claude", *dispatch.launch_args(workspace.parent, 1.5)])
             self.assertEqual(kwargs["env"]["CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"], "0")
@@ -719,7 +829,7 @@ class DispatchTest(unittest.TestCase):
                     self.assertEqual(dispatch.main(), code)
                     report = calls[-1].parent / "report.json"
                     row = json.loads(report.read_text())
-                    self.assertEqual(row["cli"], "fixture CLI")
+                    self.assertEqual(row["cli"], "2.1.335 (Claude Code)")
                     self.assertEqual(row["passed"], code == 0)
                     self.assertEqual(row["dispatch_passed"], code == 0)
                     self.assertNotIn("private", report.read_text())

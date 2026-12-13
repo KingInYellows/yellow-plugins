@@ -75,6 +75,13 @@ from the pinned diff without receiving any expected names. The headless
 workflow's required `include` list and advisory CI's `select_hunters` cannot
 exercise this selector.
 
+The shipped pattern specialist specifies a record for each finding but gives no
+format for a clean review. Both arms append the same instruction to its staged
+copy and include the amended bytes in the reviewer hash. Only a complete clean
+review may return the line `Found 0 pattern deviations.` alone. The grader
+checks the staged instruction before accepting that line. The earlier unmodified
+runs remain historical. Start new baselines for this protocol.
+
 The fixture supplies prior-step results with persona routing, medium depth,
 cross-model review off and no overrides. Both arms use Sonnet medium and keep
 the personas' individual model and effort settings. Claude Code 2.1.335
@@ -121,11 +128,15 @@ usage. Include its recorded cost. When `cost_complete` is false, the highest
 observed cumulative cost is only a lower bound. A null cost is unknown. Withhold
 cost comparisons until every attempt is accounted for.
 
-- Require the pinned diff read, unchanged HEAD, index, refs and working tree,
-  successful host launch and correlated completion for each agent. Verify that
-  the host loaded exactly one inline copy of each staged plugin from its
-  expected path. Any denied tool, missing result, mismatched model or duplicate
+- Require the pinned diff read and unchanged HEAD, index, refs and working tree.
+  Match each top-level Agent or Task call to one local worker start, launch
+  result and completion in order, including the tool and worker IDs. An extra
+  worker start, denied tool, missing result, mismatched model or duplicate
   invalidates the run. The outer 30-minute timeout bounds the background wait.
+- Pin Claude Code 2.1.335 before launch. Every init must register exactly one
+  inline copy of yellow-core and yellow-review at their staged paths, each at
+  version 0.0.0, plus all five [pinned built-ins](dispatch_evidence.py). Reject
+  any other plugin inventory, even when no MCP servers load.
 - Require the exact Step 5 fenced, escaped diff with all headers in both the
   requested and host-recorded reviewer prompt, or a successful full Read of the
   pinned input by that child before completion. For lead and child Reads, match
@@ -136,11 +147,11 @@ cost comparisons until every attempt is accounted for.
   or explicit legacy records. The pattern specialist gives each record a
   category. For the comment analyzer, test analyzer and silent failure hunter,
   require their documented category and check any footer against the records.
-  The test analyzer's counts must also match each severity. Only an exact footer
-  with zero findings can establish an empty prose return. An incomplete input,
-  mixed report, malformed return or missing summary means unknown (`null`).
-  Preserve file, line, rule, severity and hashed text for loss checks. Any
-  unmatched baseline finding needs investigation, including differences in
+  The test analyzer's counts must also match each severity. Only the exact
+  reviewer-specific zero line can establish an empty prose return. An incomplete
+  input, mixed report, malformed return or missing summary means unknown
+  (`null`). Preserve file, line, rule, severity and hashed text for loss checks.
+  Any unmatched baseline finding needs investigation, including differences in
   wording. Comparison cannot pass without verified yield in both runs.
 - Every baseline and each candidate incident must launch and complete all four
   target reviewers. Every candidate editorial case must retain exactly
