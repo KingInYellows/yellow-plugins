@@ -2,6 +2,7 @@
 """Loopback fixture server logging per-run navigation and Refresh events as JSONL."""
 
 import argparse
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -20,17 +21,26 @@ PAGES = {
 
 
 class EventLog:
-    def __init__(self, path):
+    def __init__(self, path, work):
+        # The prepared matrix includes arm-specific worktree paths and row
+        # fingerprints. It stays unchanged across retries of this arm.
+        self.arm = hashlib.sha256((Path(work) / "matrix.tsv").read_bytes()).hexdigest()
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        # A ready server can observe zero visits. Never erase earlier attempts.
-        with self.path.open("a", encoding="utf-8"):
-            pass
+        header = json.dumps({"arm": self.arm}) + "\n"
+        try:
+            with self.path.open("x", encoding="utf-8") as handle:
+                handle.write(header)
+        except FileExistsError:
+            with self.path.open(encoding="utf-8") as handle:
+                if handle.readline() != header:
+                    raise SystemExit("server: event log does not match the prepared arm")
         self.lock = threading.Lock()
 
     def write(self, event, route, query):
         runs = parse_qs(query).get("run") or []
         entry = {
+            "arm": self.arm,
             "ts": round(time.time(), 3),
             "event": event,
             "path": route,
@@ -56,7 +66,7 @@ class ExplorationHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urlsplit(self.path)
         if parsed.path == "/ready":
-            self._send(200, "text/plain", b"ready\n")
+            self._send(200, "text/plain", (self.server.events.arm + "\n").encode())
             return
         if parsed.path == "/trace.js":
             self._send(200, "text/javascript", (ROOT / "trace.js").read_bytes())
@@ -80,8 +90,8 @@ class ExplorationHandler(BaseHTTPRequestHandler):
         self._send(200, "text/html; charset=utf-8", (ROOT / filename).read_bytes())
 
 
-def create_server(port, log_path):
-    events = EventLog(log_path)
+def create_server(port, log_path, work):
+    events = EventLog(log_path, work)
     server = ThreadingHTTPServer(("127.0.0.1", port), ExplorationHandler)
     server.events = events
     return server
@@ -90,9 +100,10 @@ def create_server(port, log_path):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--port", type=int, default=8766)
+    ap.add_argument("--work", required=True, help="prepared eval work directory for this arm")
     ap.add_argument("--log", required=True, help="JSONL event log path outside the worktree")
     args = ap.parse_args()
-    with create_server(args.port, args.log) as server:
+    with create_server(args.port, args.log, args.work) as server:
         server.serve_forever()
 
 

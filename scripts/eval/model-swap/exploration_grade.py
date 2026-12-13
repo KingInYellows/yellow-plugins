@@ -3,15 +3,17 @@
 
 import argparse
 import collections
+import hashlib
 import json
 import os
+from pathlib import Path
 import re
 import sys
 
 import eval as harness
 
 
-def _parse_event(line, lineno):
+def _parse_event(line, lineno, arm):
     try:
         entry = json.loads(line)
     except ValueError as err:
@@ -26,18 +28,23 @@ def _parse_event(line, lineno):
         raise SystemExit(f"exploration_grade: invalid event at line {lineno}")
     if run_id is not None and not isinstance(run_id, str):
         raise SystemExit(f"exploration_grade: invalid attempt at line {lineno}")
+    if entry.get("arm") != arm:
+        raise SystemExit(f"exploration_grade: event belongs to a different arm at line {lineno}")
     return run_id, kind, path
 
 
-def read_event_log(log_path):
+def read_event_log(log_path, work):
+    arm = hashlib.sha256((Path(work) / "matrix.tsv").read_bytes()).hexdigest()
     events = collections.defaultdict(list)
     resets = 0
     with open(log_path, encoding="utf-8") as handle:
-        for lineno, raw in enumerate(handle, start=1):
+        if handle.readline() != json.dumps({"arm": arm}) + "\n":
+            raise SystemExit("exploration_grade: event log does not match the prepared arm")
+        for lineno, raw in enumerate(handle, start=2):
             line = raw.strip()
             if not line:
                 continue
-            run_id, kind, path = _parse_event(line, lineno)
+            run_id, kind, path = _parse_event(line, lineno, arm)
             if run_id:
                 events[run_id].append((kind, path))
             if kind == "reset" or path == "/reset.html":
@@ -102,7 +109,7 @@ def grade_exploration(work, log_path):
     rows = harness.read_matrix(work)
     with open(os.path.join(work, "spec.json"), encoding="utf-8") as handle:
         spec = json.load(handle)
-    events, resets = read_event_log(log_path)
+    events, resets = read_event_log(log_path, work)
     # A successful retry can supply navigation evidence, but cannot undo
     # a destructive interaction in the arm's dedicated log.
     if resets:

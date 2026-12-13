@@ -76,6 +76,25 @@ class ResearchTraceTest(unittest.TestCase):
             self.summarize(events, minimum=2)["eligible_for_quality_grading"]
         )
 
+    def test_tavily_extract_needs_a_successful_url_and_nonempty_raw_content(self):
+        tool = "mcp__plugin_yellow-research_tavily__tavily_extract"
+        page = {"url": "https://www.rfc-editor.org/rfc/rfc9110.html", "raw_content": "Retry-After"}
+        for payload, expected in (
+            ({"results": [page]}, {"tavily": 1}),
+            ({"results": [page], "failed_results": [page]}, {"tavily": 1}),
+            ({"failed_results": [page]}, {}),
+            ({"results": [dict(page, status="failed")]}, {}),
+            ({"results": [page], "success": False}, {}),
+            ({"results": [dict(page, raw_content="  ")]}, {}),
+            ({"results": [dict(page, raw_content=True)]}, {}),
+            ({"results": [dict(page, url="")]}, {}),
+        ):
+            with self.subTest(payload=payload):
+                block = {"type": "text", "text": json.dumps(payload)}
+                summary = self.summarize([use(tool), result([block]), handback()])
+                self.assertEqual(summary["source_tool_results"], expected)
+                self.assertEqual(summary["eligible_for_quality_grading"], bool(expected))
+
     def test_discovery_poll_errors_and_unmatched_results_are_incomplete(self):
         cases = (
             [use("ToolSearch"), result()],

@@ -4,6 +4,7 @@ Run: python3 -m unittest discover -s scripts/eval/model-swap/tests
 Nothing here calls a model.
 """
 
+import hashlib
 import io
 import json
 import os
@@ -735,7 +736,11 @@ class ExplorationGuardAndGraderTest(TempRepo):
         with self.assertRaises(SystemExit):
             harness.run(work_a, 1, False)
 
-    def _start_exploration_fixture(self, log_path):
+    @staticmethod
+    def _arm(work):
+        return hashlib.sha256((Path(work) / "matrix.tsv").read_bytes()).hexdigest()
+
+    def _start_exploration_fixture(self, log_path, work):
         import runpy
         import threading
 
@@ -747,7 +752,7 @@ class ExplorationGuardAndGraderTest(TempRepo):
         before = set(Path(html_path).rglob("*"))
         module = runpy.run_path(os.path.join(html_path, "server.py"))
         self.assertEqual(set(Path(html_path).rglob("*")), before)
-        server = module["create_server"](0, log_path)
+        server = module["create_server"](0, log_path, work)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         self.addCleanup(lambda: (server.shutdown(), thread.join(), server.server_close()))
@@ -781,9 +786,9 @@ class ExplorationGuardAndGraderTest(TempRepo):
                   "eval_browser_attempt": token, "eval_browser_steps": []}
         output = Path(work) / "out" / (row[0] + ".json")
         output.write_text(json.dumps(record))
-        base = self._start_exploration_fixture(log_path)
-        urlopen(f"{base}/ready?run={token}").read()
-        self.assertEqual(Path(log_path).read_text(), "")
+        base = self._start_exploration_fixture(log_path, work)
+        self.assertEqual(urlopen(f"{base}/ready?run={token}").read().decode().strip(), self._arm(work))
+        self.assertEqual(json.loads(Path(log_path).read_text()), {"arm": self._arm(work)})
         self.assertEqual(self._grade_count(eg, work, log_path), [0, 1])
         urlopen(f"{base}/index.html?run={token}").read()
         self.assertEqual(self._grade_count(eg, work, log_path), [0, 1])
@@ -802,14 +807,49 @@ class ExplorationGuardAndGraderTest(TempRepo):
             handle.write("not json availability ROOM-728")
         self.assertEqual(self._grade_count(eg, work, log_path), [0, 1])
 
+    @mock.patch.dict(os.environ, {"EVAL_ALLOW_BASH": "1"})
     def test_exploration_server_start_does_not_truncate_prior_reset(self):
         from urllib.request import urlopen
         import exploration_grade as eg
+        harness.prepare(self.write_spec(), self.work)
         log_path = Path(self.tmp.name) / "events.jsonl"
-        log_path.write_text('{"event":"reset","path":"/reset.html","run":"old"}\n')
-        base = self._start_exploration_fixture(log_path)
+        arm = self._arm(self.work)
+        prior = {"arm": arm, "event": "reset", "path": "/reset.html", "run": "old"}
+        log_path.write_text(json.dumps({"arm": arm}) + "\n" + json.dumps(prior) + "\n")
+        base = self._start_exploration_fixture(log_path, self.work)
         urlopen(f"{base}/ready").read()
-        self.assertEqual(eg.read_event_log(log_path)[1], 1)
+        self.assertEqual(eg.read_event_log(log_path, self.work)[1], 1)
+
+    @mock.patch.dict(os.environ, {"EVAL_ALLOW_BASH": "1"})
+    def test_swapped_and_mixed_logs_are_rejected_before_scoring_or_counting_resets(self):
+        from urllib.request import urlopen
+        import exploration_grade as eg
+        spec = self.write_spec()
+        other = os.path.join(self.tmp.name, "other")
+        harness.prepare(spec, self.work)
+        harness.prepare(spec, other)
+        log = Path(self.tmp.name) / "events.jsonl"
+        base = self._start_exploration_fixture(log, self.work)
+        header = log.read_text()
+        self.assertNotEqual(self._arm(self.work), self._arm(other))
+        with mock.patch.object(harness, "lock_work"), mock.patch.object(eg, "_grade_row") as score:
+            for visit in (False, True):
+                if visit:
+                    urlopen(f"{base}/reset.html").read()
+                with self.assertRaisesRegex(SystemExit, "does not match the prepared arm"):
+                    eg.grade_exploration(other, log)
+                with self.assertRaisesRegex(SystemExit, "does not match the prepared arm"):
+                    self._start_exploration_fixture(log, other)
+            self.assertEqual(eg.grade_exploration(self.work, log), ({}, [], 1))
+            mixed = Path(self.tmp.name) / "mixed.jsonl"
+            mixed.write_text(json.dumps({"arm": self._arm(other)}) + "\n" + log.read_text()[len(header):])
+            with self.assertRaisesRegex(SystemExit, "different arm at line 2"):
+                eg.grade_exploration(other, mixed)
+            for bad_header in ("", "{}", log.read_text()[len(header):]):
+                mixed.write_text(bad_header)
+                with self.assertRaisesRegex(SystemExit, "does not match the prepared arm"):
+                    eg.grade_exploration(self.work, mixed)
+            score.assert_not_called()
 
     def test_explicit_location_takes_precedence_over_an_action_label(self):
         req = {"status_in": ["fail"], "route_match": ["(?i)availability"], "match": ["ROOM-728"]}
@@ -893,15 +933,17 @@ class ExplorationGuardAndGraderTest(TempRepo):
 
     def test_event_log_rejects_invalid_entries_at_the_original_line(self):
         import exploration_grade as eg
+        (Path(self.tmp.name) / "matrix.tsv").write_text("test\n")
+        header = json.dumps({"arm": self._arm(self.tmp.name)})
         log = Path(self.tmp.name) / "events.jsonl"
         for entry, error in (("not-json", "malformed event log line"),
                              ("[]", "expected an object at line"),
                              ('{"event":"start","path":true}', "invalid event at line"),
                              ('{"event":null,"path":"/"}', "invalid event at line"),
                              ('{"event":"start","path":"/","run":1}', "invalid attempt at line")):
-            log.write_text("\n" + entry + "\n")
+            log.write_text(header + "\n" + entry + "\n")
             with self.subTest(entry=entry), self.assertRaisesRegex(SystemExit, error + " 2"):
-                eg.read_event_log(log)
+                eg.read_event_log(log, self.tmp.name)
 
     def test_exploration_main_reports_scores_and_rejects_incomplete_or_reset_arms(self):
         import exploration_grade as eg
@@ -1165,6 +1207,8 @@ class ExplorationGuardAndGraderTest(TempRepo):
         rid, wt = row[0], Path(row[2])
         path = work / "out" / (rid + ".json")
         log_path = work / "events.jsonl"
+        arm = self._arm(work)
+        log_path.write_text(json.dumps({"arm": arm}) + "\n")
         attempts = []
         closed = []
 
@@ -1188,7 +1232,7 @@ class ExplorationGuardAndGraderTest(TempRepo):
                 observed.append(("refresh", "/events/refresh"))
             with log_path.open("a") as log:
                 for event, route in observed:
-                    print(json.dumps({"run": session, "event": event, "path": route}), file=log)
+                    print(json.dumps({"arm": arm, "run": session, "event": event, "path": route}), file=log)
             if len(attempts) == 1:
                 return mock.Mock(returncode=1)
             (wt / "test-reports").mkdir()
@@ -1225,7 +1269,7 @@ class ExplorationGuardAndGraderTest(TempRepo):
         # any attempt in this arm invalidates even a successful retry.
         for token in (attempts[0], attempts[-1], "unknown", None):
             with self.subTest(token=token):
-                violation = {"run": token, "event": "reset", "path": "/reset.html"}
+                violation = {"arm": arm, "run": token, "event": "reset", "path": "/reset.html"}
                 invalid_log = work / "invalid.jsonl"
                 invalid_log.write_text(log_path.read_text() + json.dumps(violation) + "\n")
                 self.assertEqual(eg.grade_exploration(self.work, invalid_log), ({}, [], 1))

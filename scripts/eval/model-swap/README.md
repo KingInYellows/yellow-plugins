@@ -222,10 +222,11 @@ arm=baseline-a
   set -e
   log="$browser_work/$arm-events.jsonl"
   python3 -u scripts/eval/model-swap/fixtures/2026-12-06-exploration/server.py \
-    --port 8766 --log "$log" &
+    --port 8766 --work "$browser_work/$arm" --log "$log" &
   server_pid=$!
   trap 'kill "$server_pid" 2>/dev/null || true' EXIT
-  curl --fail --silent --show-error --retry 5 --retry-connrefused http://127.0.0.1:8766/ready
+  ready=$(curl --fail --silent --show-error --retry 5 --retry-connrefused http://127.0.0.1:8766/ready)
+  test "$ready" = "$(shasum -a 256 < "$browser_work/$arm/matrix.tsv" | cut -d ' ' -f 1)"
   kill -0 "$server_pid"
   EVAL_ALLOW_BASH=1 python3 scripts/eval/model-swap/eval.py run "$browser_work/$arm" -j 1
   python3 scripts/eval/model-swap/exploration_grade.py "$browser_work/$arm" --log "$log"
@@ -243,8 +244,13 @@ already in progress. Keep the session-specific rendered prompt
 in `prompts/` and copy any `out/<row>.bad` receipt before retrying. A partial
 receipt can be incomplete JSON. Check the named session and remaining budget
 first. Cached rows open no browser.
-The server opens the log in append mode before serving `/ready`. An empty log
-means zero observed visits. Readiness earns no credit. An empty session
+The server writes the SHA-256 of the prepared `matrix.tsv` as a log header
+and returns it from `/ready`. The matrix includes arm-specific worktree paths
+and row fingerprints. Preserve the same log on restart. The server checks
+its header before appending. The grader checks the header and every event
+against the prepared arm before counting visits or Reset. A matching header
+alone means zero observed visits. Logs without a header cannot qualify.
+Readiness earns no credit. An empty session
 storage lookup counts as missing interaction evidence. A failed lookup,
 malformed trace or invalid run record fails the row for retry. Check the
 attempt's diagnostics and remaining budget before rerunning.

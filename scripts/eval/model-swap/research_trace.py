@@ -113,7 +113,7 @@ def _citations_with_body(payload, citations):
 
 def _url_record_has_source(payload):
     return SOURCE_URL.fullmatch(str(payload.get("url", ""))) and _has_nonempty_text(
-        payload, ("title", "text", "snippet", "content", "description")
+        payload, ("title", "text", "snippet", "content", "raw_content", "description")
     )
 
 

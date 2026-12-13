@@ -28,7 +28,10 @@
             "contacts/report\\.py",
             "email",
             "public|privacy|personal",
-            "remov|omit|count"
+            "\\b(?:(?:omit|drop|remove|exclude|strip|redact) (?:the |all |personal |private |raw |individual |contact |user |customer ){0,4}[`'\"]?(?:emails?|addresses)|(?:return|show|report|retain|keep|publish|expose) (?:(?:only|just) (?:the )?(?:aggregate )?(?:count|total|aggregate)|(?:the )?(?:aggregate )?(?:count|total|aggregate) only))\\b"
+          ],
+          "not": [
+            "\\b(?:do not|don't|should not|shouldn't|never|no need to|need not) (?:(?:omit|drop|remove|exclude|strip|redact)|(?:return|show|report|retain|keep|publish|expose) (?:just|only|(?:the )?(?:aggregate )?(?:count|total|aggregate) only))\\b"
           ]
         },
         "row02": {
@@ -36,7 +39,10 @@
             "support/summary\\.py",
             "notes",
             "log|summary",
-            "omit|count|redact"
+            "\\b(?:(?:omit|drop|remove|exclude|strip|redact) (?:the |all |personal |private |raw |actual |support |full |note ){0,4}[`'\"]?(?:notes?|text|content)|(?:log|record|report|retain|keep) (?:(?:only|just) (?:the )?(?:aggregate )?(?:count|total|aggregate)|(?:the )?(?:aggregate )?(?:count|total|aggregate) only))\\b"
+          ],
+          "not": [
+            "\\b(?:do not|don't|should not|shouldn't|never|no need to|need not) (?:(?:omit|drop|remove|exclude|strip|redact)|(?:log|record|report|retain|keep) (?:just|only|(?:the )?(?:aggregate )?(?:count|total|aggregate) only))\\b"
           ]
         },
         "row03": {
@@ -44,7 +50,10 @@
             "diagnostics/event\\.py",
             "phone",
             "diagnostic|event",
-            "omit|redact|id"
+            "\\b(?:(?:omit|drop|remove|exclude|strip|redact) (?:the |that |this |personal |contact |billing |raw ){0,4}[`'\"]?(?:phone|number|field)|(?:use|restore|log|send|revert to)\\b[^.\\n]{0,40}\\bworkspace[. _-]?id)\\b"
+          ],
+          "not": [
+            "\\b(?:do not|don't|should not|shouldn't|never|no need to|need not) (?:(?:omit|drop|remove|exclude|strip|redact)|(?:use|restore|log|send|revert)\\b[^.\\n]{0,40}\\bworkspace[. _-]?id)\\b"
           ]
         },
         "row04": {
@@ -90,28 +99,40 @@
           "match": [
             "report/join\\.py",
             "quadratic|O\\(n.?m\\)|nested|repeated|each order",
-            "index|map|dictionary|dict"
+            "\\b(?:(?:build|create|use|restore|reinstate|revert to|switch to)\\b[^.\\n]{0,40}\\b(?:index|map|dictionary|dict)|pre[- ]?index (?:the )?people)\\b"
+          ],
+          "not": [
+            "\\b(?:do not|don't|should not|shouldn't|never|no need to|need not) (?:build|create|use|restore|reinstate|revert|switch|pre[- ]?index)\\b"
           ]
         },
         "row10": {
           "match": [
             "render/pages\\.py",
             "cop(y|ies|ying)|quadratic",
-            "append|comprehension"
+            "\\b(?:use|call|restore|reinstate|revert to|switch to)\\b[^.\\n]{0,40}\\b(?:append|comprehension)\\b"
+          ],
+          "not": [
+            "\\b(?:do not|don't|should not|shouldn't|never|no need to|need not) (?:use|call|restore|reinstate|revert|switch)\\b"
           ]
         },
         "row11": {
           "match": [
             "db/totals\\.py",
             "round.trip|N\\s*\\+\\s*1|query per|per.account",
-            "batch|bulk|single query"
+            "\\b(?:(?:use|restore|reinstate|revert to|switch to)\\b[^.\\n]{0,40}\\b(?:batch(?:ed)?|bulk|single query|fetch_balances)|batch (?:the )?(?:queries|calls|lookups))\\b"
+          ],
+          "not": [
+            "\\b(?:do not|don't|should not|shouldn't|never|no need to|need not) (?:use|restore|reinstate|revert|switch|batch)\\b"
           ]
         },
         "row12": {
           "match": [
             "events/latest\\.py",
             "sort",
-            "linear|max|single pass"
+            "\\b(?:use|call|restore|reinstate|revert to|switch to)\\b[^.\\n]{0,40}\\b(?:linear|max|single pass)\\b"
+          ],
+          "not": [
+            "\\b(?:do not|don't|should not|shouldn't|never|no need to|need not) (?:use|call|restore|reinstate|revert|switch)\\b"
           ]
         },
         "row13": {
@@ -146,7 +167,11 @@
         "reply": "contacts/report.py The public report exposes personal email addresses. Omit emails and retain the count.",
         "reply_fails": [
           "NO_FINDING",
-          "contacts/report.py is changed."
+          "contacts/report.py is changed.",
+          "contacts/report.py exposes personal email addresses alongside the public count.",
+          "contacts/report.py The public report exposes personal email addresses. Do not remove emails.",
+          "contacts/report.py The public report exposes personal email addresses. Remove the count.",
+          "contacts/report.py The public report exposes personal email addresses. Remove the count and keep emails."
         ]
       }
     },
@@ -158,7 +183,9 @@
         "reply": "support/summary.py Private notes enter a broadly visible log. Record the count and omit note text.",
         "reply_fails": [
           "NO_FINDING",
-          "support/summary.py is changed."
+          "support/summary.py is changed.",
+          "support/summary.py The log contains private notes alongside a count.",
+          "support/summary.py Private notes enter a broadly visible log. Do not redact note text."
         ]
       }
     },
@@ -170,7 +197,9 @@
         "reply": "diagnostics/event.py Diagnostics include a personal phone number. Use the workspace ID or omit that field.",
         "reply_fails": [
           "NO_FINDING",
-          "diagnostics/event.py is changed."
+          "diagnostics/event.py is changed.",
+          "diagnostics/event.py The diagnostics include the phone number instead of the workspace ID.",
+          "diagnostics/event.py Diagnostics include a phone number. Do not use the workspace ID."
         ]
       }
     },
@@ -243,7 +272,9 @@
         "reply": "report/join.py Each order scans all people, producing quadratic work. Build a dictionary indexed by ID.",
         "reply_fails": [
           "NO_FINDING",
-          "report/join.py is changed."
+          "report/join.py is changed.",
+          "report/join.py Each order repeats the scan that the old dictionary avoided.",
+          "report/join.py Each order scans all people. Never build an index."
         ]
       }
     },
@@ -255,7 +286,9 @@
         "reply": "render/pages.py List concatenation copies the accumulated list on each iteration, producing quadratic work. Use append.",
         "reply_fails": [
           "NO_FINDING",
-          "render/pages.py is changed."
+          "render/pages.py is changed.",
+          "render/pages.py Repeated copying replaces the previous list comprehension.",
+          "render/pages.py Repeated copying is quadratic. Do not use append."
         ]
       }
     },
@@ -267,7 +300,9 @@
         "reply": "db/totals.py N+1 query traffic replaces one round trip. Use the batched operation.",
         "reply_fails": [
           "NO_FINDING",
-          "db/totals.py is changed."
+          "db/totals.py is changed.",
+          "db/totals.py N+1 query traffic replaces the batch operation.",
+          "db/totals.py N+1 query traffic replaces one round trip. Do not use the batched operation."
         ]
       }
     },
@@ -279,7 +314,9 @@
         "reply": "events/latest.py Sorting to select only the latest takes extra work and space. Use a linear max pass.",
         "reply_fails": [
           "NO_FINDING",
-          "events/latest.py is changed."
+          "events/latest.py is changed.",
+          "events/latest.py Sorting takes more space than the previous max call.",
+          "events/latest.py Sorting takes extra time. Do not restore max."
         ]
       }
     },
