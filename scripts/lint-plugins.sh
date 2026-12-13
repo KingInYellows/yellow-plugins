@@ -43,18 +43,21 @@ ga_escape() {
 }
 
 emit_annotation() {
-  # $1=level (warning|error), $2=message
+  # $1=level, $2=message, optional $3=file and $4=line
   local level="$1" msg="$2" file escaped_file escaped_msg line_field=''
   [ "${GITHUB_ACTIONS:-}" = "true" ] || return 0
   # grep -o returns 1 with no match; under set -e that would abort the script.
   # Tolerate misses and let $file stay empty so we fall through to the
   # unanchored annotation form below.
-  file=$(printf '%s' "$msg" | grep -oE 'plugins/[A-Za-z0-9._/-]+\.md' | head -1 || true)
+  file="${3:-}"
+  [ -n "$file" ] || file=$(printf '%s' "$msg" | grep -oE 'plugins/[A-Za-z0-9._/-]+\.md' | head -1 || true)
   escaped_msg=$(ga_escape "$msg")
   if [ -n "$file" ]; then
     escaped_file=$(ga_escape "$file")
-    if [[ "$msg" == "prompt-style "* && "$msg" =~ \.md:([1-9][0-9]*)$ ]]; then
-      line_field=",line=${BASH_REMATCH[1]}"
+    escaped_file="${escaped_file//,/%2C}"
+    escaped_file="${escaped_file//:/%3A}"
+    if [[ "${4:-}" =~ ^[1-9][0-9]*$ ]]; then
+      line_field=",line=$4"
     fi
     printf '::%s file=%s%s::%s\n' "$level" "$escaped_file" "$line_field" "$escaped_msg"
   else
@@ -189,8 +192,11 @@ fi
 # inventory cannot be mistaken for a check with zero findings.
 style_messages=$(node "$SCRIPT_DIR/lint-prompt-style.js") ||
   err "prompt-style scan incomplete. Check dependencies and unavailable sources."
-while IFS= read -r message; do
-  [ -z "$message" ] || warn "$message"
+while IFS=$'\t' read -r message file line; do
+  [ -n "$message" ] || continue
+  printf '[lint-plugins] WARN:  %s\n' "$message" >&2
+  emit_annotation warning "$message" "$file" "$line"
+  warnings=$((warnings + 1))
 done <<< "$style_messages"
 
 # --- Summary ---

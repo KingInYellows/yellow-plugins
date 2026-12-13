@@ -315,7 +315,16 @@ async function inventory(
   const rows = [];
   // Git lists the same path for each unmerged index stage.
   for (const file of new Set(paths)) {
-    if (deleted.has(file) || file.startsWith('plugins/yellow-jules/')) continue;
+    if (file.startsWith('plugins/yellow-jules/')) continue;
+    if (deleted.has(file)) {
+      // Git also reports deletions below a replaced or linked directory.
+      try {
+        if (!hasRealAncestors(realRoot, file.split('/'))) onSkip(file);
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+      continue;
+    }
     const source = readSource(realRoot, file);
     if (source === null) {
       onSkip(file);

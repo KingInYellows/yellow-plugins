@@ -275,6 +275,7 @@ describe('prompt style inventory', () => {
         join(trackedSubdir, 'cached.md'),
         'MUST not survive symlink.'
       );
+      writeFileSync(join(trackedSubdir, 'missing.md'), 'MUST be skipped.');
       const externalDir = mkdtempSync(join(tmpdir(), 'prompt-inventory-ext-'));
       writeFileSync(join(externalDir, 'cached.md'), 'MUST not escape.');
       execFileSync('git', ['add', '.'], { cwd: root });
@@ -296,9 +297,13 @@ describe('prompt style inventory', () => {
           },
         ]);
         expect(skipped.sort()).toEqual(
-          ['directory.md', 'link.md', 'nested/cached.md', 'pipe.md'].map(
-            (name) => 'plugins/example/commands/' + name
-          )
+          [
+            'directory.md',
+            'link.md',
+            'nested/cached.md',
+            'nested/missing.md',
+            'pipe.md',
+          ].map((name) => 'plugins/example/commands/' + name)
         );
       } finally {
         rmSync(externalDir, { recursive: true, force: true });

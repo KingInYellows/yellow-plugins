@@ -346,3 +346,15 @@ write_style_exception() {
   [[ "$output" == *"renamed.md"* ]]
   [[ "$output" != *"source unavailable"* ]]
 }
+
+@test "prompt style: nested dotted paths retain escaped CI locations" {
+  setup_style_fixture
+  local dir='plugins/sample/skills/guide/v1.2'
+  mkdir -p "$dir"
+  printf '%s\n' 'Be thorough.' > "$dir/usage.md"
+  printf '%s\n' 'Be thorough.' > "$dir/guide,100%:intro.md"
+  run env GITHUB_ACTIONS=true bash "$LINT_SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"::warning file=$dir/usage.md,line=1::prompt-style"* ]]
+  [[ "$output" == *"::warning file=$dir/guide%2C100%25%3Aintro.md,line=1::prompt-style"* ]]
+}

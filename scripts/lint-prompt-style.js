@@ -9,7 +9,7 @@ const { inventory, readSource } = require('./eval/prompt-style/inventory');
 const EXCEPTIONS = 'scripts/prompt-style-exceptions.yml';
 const isDigest = (value) =>
   typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
-const LOCATION =
+const PIN_LOCATION =
   /^plugins\/[a-z0-9-]+\/(?:commands|agents|skills|references)\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_.-]+\.md:[1-9]\d*$/;
 const ADVICE = {
   emphasis: 'Use sentence case for instructions',
@@ -17,6 +17,17 @@ const ADVICE = {
   delegation: 'Specify when to delegate',
   'self-check': 'Name the concrete check and when it gates an action',
 };
+
+// Keep the path and line in separate fields for the shell annotation writer.
+// A control character could split a diagnostic record.
+function diagnostic(message, file, line) {
+  if (/\p{Cc}/u.test(file)) {
+    console.log(message + ': unusual path omitted');
+    return;
+  }
+  const label = line ? file + ':' + line : file;
+  console.log([message + ': ' + label, file, line].join('\t'));
+}
 
 function exceptions(root) {
   const pins = new Map();
@@ -41,7 +52,7 @@ function exceptions(root) {
     }
     for (const [location, digest] of Object.entries(locations)) {
       const key = rule + ' ' + location;
-      if (!LOCATION.test(location) || !isDigest(digest) || pins.has(key)) {
+      if (!PIN_LOCATION.test(location) || !isDigest(digest) || pins.has(key)) {
         throw new Error('Invalid or duplicate location');
       }
       pins.set(key, { digest, lineSha256 });
@@ -64,8 +75,7 @@ async function main(root) {
   const rows = await inventory(
     root,
     (file) => {
-      const label = LOCATION.test(file + ':1') ? file : 'unusual path omitted';
-      console.log('prompt-style source unavailable: ' + label);
+      diagnostic('prompt-style source unavailable', file);
       process.exitCode = 1;
     },
     { fingerprint: true }
@@ -79,8 +89,7 @@ async function main(root) {
         remaining.delete(key);
         continue;
       }
-      const label = LOCATION.test(location) ? location : 'unusual path omitted';
-      console.log('prompt-style [' + rule + '] ' + ADVICE[rule] + ': ' + label);
+      diagnostic('prompt-style [' + rule + '] ' + ADVICE[rule], file, line);
     }
   }
   for (const key of remaining.keys()) {
