@@ -159,7 +159,7 @@ def inspect_workflow(workflows, name):
         if len(data) > limit:
             return "unsafe"
         if b"anthropics/claude-code-action" in data.lower():
-            return "existing_action"
+            return "action_reference"
     return None
 
 
@@ -217,7 +217,11 @@ def handle_request(github, args):
                 follow_symlinks=False)
     finally:
         os.unlink(temp, dir_fd=github)
-    check_directory()
+    try:
+        check_directory()
+    except (OSError, SystemExit):
+        sys.exit(f"Directory changed. The original directory may contain {EXAMPLE}. "
+                 "Inspect it before retrying.")
     print(f"Wrote .github/{EXAMPLE} (inactive, {args[1]})")
 
 

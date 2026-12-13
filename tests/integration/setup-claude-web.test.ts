@@ -400,51 +400,59 @@ module.main(["write", "api", sys.argv[2]])
     expect(run(write)).toContain('Wrote');
   });
 
-  it('refuses to save if .github is replaced', () => {
-    const swap = `
+  it.each([false, true])(
+    'reports replacement of .github (after publication: %s)',
+    (late) => {
+      const swap = `
 import importlib.util, os, sys
 spec = importlib.util.spec_from_file_location("workflow", sys.argv[1])
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
-audit = module.audit
+original = module.os.link if ${late ? 'True' : 'False'} else module.audit
 
-def replace_after_audit(*args):
-    state = audit(*args)
+def replace_directory(*args, **kwargs):
+    state = original(*args, **kwargs)
     os.rename(".github", ".saved")
     os.symlink("..", ".github")
     return state
 
-module.audit = replace_after_audit
+${late ? 'module.os.link' : 'module.audit'} = replace_directory
 module.main(["write", "api", sys.argv[2]])
 `;
-    const digest = saveBlock('api', run(fence('preview api')))
-      .split(' ')
-      .at(-1)!;
-    const saved = spawnSync(
-      'python3',
-      [
-        '-I',
-        '-B',
-        '-c',
-        swap,
-        join(plugin, 'lib/claude-web-workflow.py'),
-        digest,
-      ],
-      { cwd: repo }
-    );
-    expect(saved.status).toBe(1);
-    expect(saved.stderr.toString()).toContain('Directory changed');
-    expect(existsSync(join(root, 'claude.yml.example'))).toBe(false);
-    expect(existsSync(join(repo, '.saved/claude.yml.example'))).toBe(false);
-  });
+      const digest = saveBlock('api', run(fence('preview api')))
+        .split(' ')
+        .at(-1)!;
+      const saved = spawnSync(
+        'python3',
+        [
+          '-I',
+          '-B',
+          '-c',
+          swap,
+          join(plugin, 'lib/claude-web-workflow.py'),
+          digest,
+        ],
+        { cwd: repo }
+      );
+      expect(saved.status).toBe(1);
+      expect(saved.stderr.toString()).toContain('Directory changed');
+      expect(existsSync(join(root, 'claude.yml.example'))).toBe(false);
+      expect(existsSync(join(repo, '.saved/claude.yml.example'))).toBe(late);
+      if (late)
+        expect(saved.stderr.toString()).toContain(
+          'original directory may contain claude.yml.example'
+        );
+    }
+  );
 
   it.each([
+    ['comment.yml', '# anthropics/claude-code-action@v1', 'action_reference'],
     ['claude.yml', 'name: unrelated', 'occupied'],
     ['claude.yaml', 'name: unrelated', 'occupied'],
     [
       'review.yaml',
       'uses: Anthropics/Claude-Code-Action@v1',
-      'existing_action',
+      'action_reference',
     ],
   ])(
     'preserves %s even if added between preview and consent',

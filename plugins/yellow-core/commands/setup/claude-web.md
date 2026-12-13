@@ -642,7 +642,8 @@ python3 -I "${CLAUDE_PLUGIN_ROOT}/lib/claude-web-workflow.py" audit || \
 ```
 
 Only `claude_workflow: available` permits a preview.
-Skip without a prompt for `no_workflows`, `existing_action`, `occupied`
+Report `action_reference` as an unverified text match, including comments.
+Skip without a prompt for `no_workflows`, `action_reference`, `occupied`
 (`claude.yml` or `claude.yaml`), or `existing_example`. Report any unsafe,
 unknown or failed audit and skip. Preserve all existing files.
 

@@ -59,8 +59,8 @@ model call. The job rejects symlinks, non-regular files, invalid UTF-8, NUL
 bytes and files over 16 KiB. The summary uses fixed labels to report whether
 installation and usage guidance are present.
 
-Setup skips repositories without a workflows directory, existing
-Claude actions, occupied `claude.yml` or `claude.yaml` paths and existing examples.
+Setup skips repositories without a workflows directory, text references to the
+Claude Action (including comments), occupied `claude.yml` or `claude.yaml` paths and existing examples.
 Setup skips a workflow it cannot safely inspect, including files over 1 MiB.
 Changing the worktree, example or authentication choice requires a fresh preview.
 Saving the preview creates only `.github/claude.yml.example` outside workflow
