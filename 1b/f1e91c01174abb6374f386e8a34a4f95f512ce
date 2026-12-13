@@ -1,0 +1,20 @@
+docs/research/command-model-forks.md
+  s_27b4262e97fd58::t_eeb46b2d145f6d 127-128
+  s_27b4262e97fd58::t_0d564e054b1e6e 129-134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1bf1e91c01174abb6374f386e8a34a4f95f512ce",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
