@@ -112,6 +112,13 @@ grep '^STATUSLINE_VERSION' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/yellow-statuslin
 | `staging-scorer`         | Haiku-backed rubric scorer for one transcript excerpt; structured JSON output with hardened prompt covering injection-attempt detection |
 | `staging-promoter`       | Non-interactive writer that creates `docs/solutions/<category>/<slug>.md` and appends to MEMORY.md `## Session Notes` only (frontmatter `disallowedTools: [AskUserQuestion]` is load-bearing, enforced by RULE 14 in `scripts/validate-agent-authoring.js`) |
 
+During normal extraction the compounder calls the Category Classifier on
+Haiku at medium effort. It uses the repair to choose the solution's folder.
+For example, a test that catches a parsing bug points to `logic-errors`.
+Repairing a test harness that could not run points to `build-errors`. The
+classifier favors a short filename and honors a valid target category
+supplied during consolidation.
+
 ## Skills
 
 | Skill                 | Description                                                                                                                                                       |

@@ -135,11 +135,7 @@ const HIGH_EFFORT = new Set(['high', 'xhigh', 'max']);
 const SYNTHESIZER_NAME_PATTERN =
   /(synthesizer|orchestrator|conductor|aggregator|compounder)/i;
 
-// Files exempt from V3/V4 advisory warnings (V5 has its own exemption) — intentional inheritance
-// or intentional default-effort. Each entry must be a plugins-relative
-// POSIX path. Adding a file here is a documented decision that the
-// agent's role does NOT match the rule's intent (e.g., failure-analyst
-// in agents/ci/ is a workflow integration agent, not a scanner).
+// V3 covers intentional model inheritance. Use plugins-relative POSIX paths.
 const MODEL_RULE_ALLOWLIST = new Set([
   // The council's claude slot stands for the lead session's model lineage,
   // so it must follow the lead model — intentional inherit.
@@ -147,14 +143,16 @@ const MODEL_RULE_ALLOWLIST = new Set([
   // codex-executor makes rescue decisions on the lead session's behalf —
   // intentional inherit.
   'yellow-codex/agents/workflow/codex-executor.md',
-  // devin-orchestrator coordinates Devin V3 sessions; its name matches V4's
-  // synthesizer/orchestrator pattern but the effort default is intentional —
-  // sub-sessions run independently in Devin.
+  // The lead coordinates independent Devin sessions.
   'yellow-devin/agents/workflow/devin-orchestrator.md',
-  // knowledge-compounder dispatches sub-agents that handle synthesis;
-  // its own role is orchestration without Opus-level reasoning. The name
-  // matches V4's pattern but the brainstorm explicitly decided no
-  // effort: high because the heavy work happens in sub-agents.
+]);
+
+// V4 exceptions affect only the suggestion to use high effort. A pinned
+// model still needs explicit effort (V5), including on these orchestrators.
+const HIGH_EFFORT_EXCEPTIONS = new Set([
+  // Devin performs the implementation in separate sessions.
+  'yellow-devin/agents/workflow/devin-orchestrator.md',
+  // The synthesis work runs in subagents. The coordinator uses medium.
   'yellow-core/agents/workflow/knowledge-compounder.md',
 ]);
 
@@ -592,13 +590,26 @@ function validateAgentFile(filePath, ctx) {
   // Malformed YAML would make every parseScalar/parseList return null/[],
   // silently disabling W1.5/W1.5b/V1/V2/RULE 14. Fail loud with the parser's
   // message instead of letting the security gates go dark.
+  let metadata;
   try {
-    YAML.parse(frontmatter);
+    // Match the offline PyYAML policy check for fields inherited through
+    // YAML merges. Other authoring rules keep their existing parser.
+    metadata = YAML.parse(frontmatter, { merge: true });
   } catch (e) {
     errors.push(
       `${relative(filePath)}: malformed YAML frontmatter — ${String(e.message).split('\n')[0]}`
     );
     return;
+  }
+
+  // RULE 26 applies to plugin agents regardless of model or effort. Check
+  // key presence so null values cannot hide an ignored field.
+  for (const key of ['permissionMode', 'hooks', 'mcpServers']) {
+    if (metadata && Object.hasOwn(metadata, key)) {
+      errors.push(
+        `${relative(filePath)}: RULE 26 — Claude Code ignores ${key} in plugin agent frontmatter.`
+      );
+    }
   }
 
   checkDescriptionSingleLine(frontmatter, filePath, warnings);
@@ -614,7 +625,7 @@ function validateAgentFile(filePath, ctx) {
   const agentsIdx = relSegments.indexOf('agents');
   const subdir = agentsIdx >= 0 ? relSegments[agentsIdx + 1] : null;
   const pluginsRelPath = relSegments.join('/');
-  const allowlisted = MODEL_RULE_ALLOWLIST.has(pluginsRelPath);
+  const inheritsByDesign = MODEL_RULE_ALLOWLIST.has(pluginsRelPath);
 
   // V1: effort: enum (low | medium | high | xhigh | max). Hard error.
   // Catches typos (e.g., effort: hight) that would otherwise silently fall
@@ -647,7 +658,7 @@ function validateAgentFile(filePath, ctx) {
   // Opus or Fable lead a lookup or wrapper agent costs 40-100x a pinned
   // Haiku one. Inheritance is a deliberate choice recorded in the allowlist.
   // An omitted model: also inherits at runtime, so it warns the same way.
-  if ((modelVal === 'inherit' || modelVal === null) && !allowlisted) {
+  if ((modelVal === 'inherit' || modelVal === null) && !inheritsByDesign) {
     const shape = modelVal === null ? 'no model: (inherits)' : 'model: inherit';
     warnings.push(
       `[V3 advisory] ${relative(filePath)}: ${shape} on a ` +
@@ -667,7 +678,7 @@ function validateAgentFile(filePath, ctx) {
     SYNTHESIZER_NAME_PATTERN.test(name) &&
     effortValid &&
     !HIGH_EFFORT.has(effortVal) &&
-    !allowlisted
+    !HIGH_EFFORT_EXCEPTIONS.has(pluginsRelPath)
   ) {
     warnings.push(
       `[V4 advisory] ${relative(filePath)}: synthesizer/orchestrator ` +
@@ -677,19 +688,13 @@ function validateAgentFile(filePath, ctx) {
 
   // V5: a pinned model: without effort: — non-blocking warning. A subagent
   // without effort: inherits the session's effort, not the pinned model's
-  // default, so the level it runs at depends on whoever launched it. Only
-  // knowledge-compounder (sonnet, no effort, intentional default effort) is
-  // exempt. The other MODEL_RULE_ALLOWLIST entries are there for
-  // `model: inherit`, so a stale one that gains a pinned model still warns.
+  // default, so the level it runs at depends on whoever launched it.
   // Skipped when V2 already errors on the model value.
-  const v5Exempt =
-    pluginsRelPath === 'yellow-core/agents/workflow/knowledge-compounder.md';
   if (
     modelVal !== null &&
     modelVal !== 'inherit' &&
     MODEL_VALUE_PATTERN.test(modelVal) &&
-    effortVal === null &&
-    !v5Exempt
+    effortVal === null
   ) {
     warnings.push(
       `[V5 advisory] ${relative(filePath)}: model: ${modelVal} pinned ` +
