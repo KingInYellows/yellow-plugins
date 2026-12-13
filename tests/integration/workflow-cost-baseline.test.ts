@@ -469,8 +469,9 @@ describe('subagents', () => {
     expect(partial.subagentTokens.input).toBe(34);
     expect(partial.subagentAttribution).toMatchObject({
       status: 'metadata-incomplete',
-      sessionMetadataErrors: { missingTranscripts: 1, missing: 0 },
+      sessionMetadataErrors: { missingTranscripts: 0, missing: 0 },
     });
+    expect(partial.missingSubagentTranscripts).toBe(1);
     expect(partial.subagentTtlExclusions).toEqual(['incomplete-attribution']);
 
     writeSubagent('partial', 'lost', 'lost', []);
@@ -828,6 +829,38 @@ describe('subagents', () => {
     expect(run.leadTranscriptComplete).toBe(false);
     expect(run.subagentTokens.input).toBe(3);
     expect(run.subagentTtlExclusions).toEqual(['incomplete-lead', 'no-usage']);
+  });
+
+  it('isolates a missing transcript with a known owner but preserves unknown gaps', async () => {
+    writeSession('separate', [
+      command(0, 'review:pr'),
+      assistant(1, 'first', { output_tokens: 1 }, [
+        toolUse('lost', 'Agent', {}),
+      ]),
+      command(2, 'review:resolve'),
+      assistant(3, 'second', { output_tokens: 1 }, [
+        toolUse('ok', 'Agent', {}),
+      ]),
+    ]);
+    writeSubagent('separate', 'good', 'ok', [
+      measuredChild(4, 'present', { input_tokens: 7 }),
+    ]);
+    const sidecar = join(
+      dir,
+      '-home-user-repo/separate/subagents/agent-lost.meta.json'
+    );
+    writeFileSync(sidecar, JSON.stringify({ toolUseId: 'lost' }));
+    const [first, second] = await collect();
+    expect(first.missingSubagentTranscripts).toBe(1);
+    expect(first.subagentTtlExclusions).toContain('incomplete-attribution');
+    expect(second.missingSubagentTranscripts).toBe(0);
+    expect(second.subagentTtlExclusions).toEqual([]);
+    writeFileSync(sidecar, JSON.stringify({ toolUseId: 'unmatched' }));
+    const [, uncertain] = await collect();
+    expect(
+      uncertain.subagentAttribution.sessionMetadataErrors.missingTranscripts
+    ).toBe(1);
+    expect(uncertain.subagentTtlExclusions).toContain('incomplete-attribution');
   });
 
   it('disregards a lone sidecar proved external to the workflow', async () => {
@@ -1252,6 +1285,21 @@ describe('command line', () => {
     expect(warnings.join('\n')).toContain('ENOENT');
     expect(warnings.join('\n')).toContain('no priced results');
     expect(warnings.join('\n')).not.toContain(dir);
+  });
+
+  it('fails when any explicit headless path is unavailable and reports only its position', () => {
+    const input = join(dir, 'ok.json');
+    writeFileSync(input, '{"total_cost_usd":1}');
+    const result = run(
+      ['--headless', input, '--headless', join(dir, 'private.json'), '--json'],
+      dir
+    );
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain('headless path #2');
+    expect(result.stderr).toContain('ENOENT');
+    expect(result.stderr).not.toContain('private.json');
+    expect(result.stderr).not.toContain(dir);
   });
 
   it('fails when a named projects directory is missing', () => {

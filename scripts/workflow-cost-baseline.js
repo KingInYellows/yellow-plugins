@@ -258,6 +258,7 @@ async function parseSession(file, seen) {
     partialSubagents: newBucket(),
     pendingLaunches: new Set(),
     failedLaunches: new Set(),
+    missingTranscripts: 0,
     subagentCount: 0,
     copiedSubagentCalls: 0,
     sharedSubagentHistory: false,
@@ -608,9 +609,13 @@ async function attributeSubagents(
     // continue attributing nested subagents
   }
   metadata.unresolved = agents.filter((agent) => !agent.done).length;
-  metadata.missingTranscripts = absent.filter(
-    (id) => !externalToolUseIds.has(id) || toolUseOwner.has(id)
-  ).length;
+  // A sidecar can identify its missing transcript's owner even when we
+  // cannot recover the charge. Only unknown owners affect every workflow.
+  for (const id of absent) {
+    const owner = toolUseOwner.get(id);
+    if (owner) owner.missingTranscripts += 1;
+    else if (!externalToolUseIds.has(id)) metadata.missingTranscripts += 1;
+  }
   return metadata;
 }
 
@@ -624,7 +629,7 @@ function findSessionFiles(projectsDir, projectFilters) {
       `cannot read projects directory ${projectsDir}: ${error.message}`
     );
   }
-  for (const project of projects) {
+  for (const [index, project] of projects.entries()) {
     if (!project.isDirectory()) continue;
     if (
       projectFilters.length &&
@@ -632,7 +637,14 @@ function findSessionFiles(projectsDir, projectFilters) {
     )
       continue;
     const dir = path.join(projectsDir, project.name);
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch (error) {
+      // A partial project scan cannot represent the requested population.
+      throw new Error(`cannot list project #${index + 1} (${error.code})`);
+    }
+    for (const entry of entries) {
       if (entry.isFile() && entry.name.endsWith('.jsonl'))
         files.push(path.join(dir, entry.name));
     }
@@ -647,6 +659,7 @@ function summarizeRun(run, metadata) {
   let copiedSubagentCalls = 0;
   let unmeasuredSubagents = 0;
   let missingSubagentLaunches = 0;
+  let missingSubagentTranscripts = 0;
   let failedSubagentLaunches = 0;
   let partialSubagentCalls = 0;
   let partialCostUsd = 0;
@@ -658,13 +671,16 @@ function summarizeRun(run, metadata) {
     partialSubagentCalls += part.partialSubagents.calls;
     partialCostUsd += part.partialSubagents.costUsd;
     missingSubagentLaunches += part.pendingLaunches.size;
+    missingSubagentTranscripts += part.missingTranscripts;
     failedSubagentLaunches += part.failedLaunches.size;
     subagentCount += part.subagentCount;
     copiedSubagentCalls += part.copiedSubagentCalls;
     unmeasuredSubagents += part.unmeasuredSubagents;
   }
   const hasErrors =
-    missingSubagentLaunches > 0 || Object.values(metadata).some((n) => n > 0);
+    missingSubagentLaunches > 0 ||
+    missingSubagentTranscripts > 0 ||
+    Object.values(metadata).some((n) => n > 0);
   const subagentTtlExclusions = [];
   if (!run.leadTranscriptComplete)
     subagentTtlExclusions.push('incomplete-lead');
@@ -688,6 +704,7 @@ function summarizeRun(run, metadata) {
     nested: run.children.map((child) => child.workflow),
     subagentCount,
     missingSubagentLaunches,
+    missingSubagentTranscripts,
     failedSubagentLaunches,
     partialSubagentCalls,
     copiedSubagentCalls,
@@ -832,7 +849,11 @@ function aggregate(runs) {
 /**
  * Result objects of `claude -p --output-format json`, one row per file.
  */
-function readHeadless(paths, warn = console.warn) {
+function readHeadless(
+  paths,
+  warn = console.warn,
+  { requirePaths = false } = {}
+) {
   const files = [];
   for (const [index, target] of paths.entries()) {
     try {
@@ -845,9 +866,9 @@ function readHeadless(paths, warn = console.warn) {
         files.push(target);
       }
     } catch (error) {
-      warn(
-        `workflow-cost-baseline: headless path #${index + 1}: skipped unavailable path (${error.code})`
-      );
+      const reason = `headless path #${index + 1}: unavailable path (${error.code})`;
+      if (requirePaths) throw new Error(reason);
+      warn(`workflow-cost-baseline: ${reason}`);
     }
   }
   const rows = [];
@@ -1056,7 +1077,9 @@ async function main(argv) {
     !fs.existsSync(options.projectsDir);
   const runs = noTranscripts ? [] : await collectRuns(options);
   const rows = aggregate(runs);
-  const headless = readHeadless(options.headless);
+  const headless = readHeadless(options.headless, console.warn, {
+    requirePaths: true,
+  });
   if (options.json) {
     const payload = { workflows: rows, headless };
     if (options.runs) payload.runs = runs;

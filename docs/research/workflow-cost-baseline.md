@@ -52,7 +52,10 @@ no hook and calls no model. `--since` and `--until` bound the window,
 `--project` filters by project directory name, `--runs` lists single runs and
 `--json` prints the data. When reading `--headless` results, the collector warns
 on stderr about unreadable files and malformed nonblank lines. It reports the
-input number and keeps valid results without printing the input text.
+input number and keeps valid results without printing the input text. An
+unavailable explicit `--headless` path or a project that cannot be enumerated
+stops the command. Missing input could otherwise look like a successful scan
+with no usage.
 
 - **Run.** A run starts at a typed command for one of the five workflows, or at
   a `Skill` tool call for one when no run is open. It ends at the next prompt a
@@ -130,19 +133,22 @@ the run from cache lifetime comparisons. Check `subagentAttribution.status` as
 well. `metadata-incomplete` means that the session contained a missing, invalid,
 unreadable, or unresolved metadata record (`unresolved` counts sidecars with a
 nonempty `toolUseId` absent from all known workflow and external launch records)
-or an unreadable transcript or index. The `missingTranscripts` counter flags a
-retained sidecar without its matching transcript. The session counts apply to
-each workflow because a missing owner cannot be assigned to one run. The same
-status flags a run whose recorded `Agent` or legacy `Task` launches lack
-matching transcripts, even when the sidecar is gone too. The run's
-`missingSubagentLaunches` includes these gaps in nested agents and workflows.
-An explicit host error naming a missing agent increments
-`failedSubagentLaunches`. It excludes the run with `failed-launch` even
-when all other transcripts are intact. A lone sidecar for a proven external
-launch does not imply missing workflow usage.
-Incomplete token counts and costs are lower bounds. Read share can move in
-either direction. `no-metadata-errors` describes only the available metadata.
-The `tokens` field includes the lead as well.
+or an unreadable transcript or index. A sidecar missing its transcript
+increments `missingSubagentTranscripts` on its known workflow and parent. Only
+unknown owners add to the session's `missingTranscripts` count. These
+diagnostics can refer to the same gap as a missing launch. Never sum them. A
+child without a sidecar remains unassigned even if its filename suggests
+background work. The session counts apply to each workflow because a missing
+owner cannot be assigned to one run. The same status flags a run whose recorded
+`Agent` or legacy `Task` launches lack matching transcripts, even when the
+sidecar is gone too. The run's `missingSubagentLaunches` includes these gaps in
+nested agents and workflows. An explicit host error naming a missing agent
+increments `failedSubagentLaunches`. It excludes the run with `failed-launch`
+even when all other transcripts are intact. A lone sidecar for a proven external
+launch does not imply missing workflow usage. Incomplete token counts and costs
+are lower bounds. Read share can move in either direction. `no-metadata-errors`
+describes only the available metadata. The `tokens` field includes the lead as
+well.
 
 For each of `/review:pr` and `/review:resolve`, capture matched runs under both
 lifetimes using the same change, plugin revision, roster, model and workload
@@ -154,10 +160,9 @@ incomplete attribution, null subagent usage, unknown-lifetime writes or
 `subagentUnpricedCalls > 0`. The `no-usage` reason also covers any attributed
 agent with a torn record, no measured calls or a response missing valid counters
 on every block of its message ID. If two otherwise complete blocks of one
-message disagree on model or usage, the collector omits that response from
-cost and token totals and excludes the run. A measured sibling cannot fill
-those gaps.
-Forks can copy previous responses. The `copiedSubagentCalls` field counts
+message disagree on model or usage, the collector omits that response from cost
+and token totals and excludes the run. A measured sibling cannot fill those
+gaps. Forks can copy previous responses. The `copiedSubagentCalls` field counts
 already measured responses in this run's child transcripts. A wholly copied
 child contributes neither a launch to `subagentCount` nor new usage. Compare
 only the incremental work in these sessions. For a full fan-out comparison
@@ -180,3 +185,57 @@ tokens, 156,077 five-minute write tokens, 24 uncached input tokens and zero
 one-hour writes. Its observed cache-read share was 73.3%. No standalone review
 run or matched one-hour comparison was available in that archive. A cache
 lifetime change still needs the paired measurements.
+
+## Controlled cache comparison, December 12–13, 2026
+
+Retain the current settings for both fan-outs. The resolver paid more for the
+one-hour arm in its first matched pair. Review has no usable matched pair yet.
+Neither result supports a rollout.
+
+The experiment isolated the fan-out stages at `332a323ce`. It used the installed
+Claude Code 2.1.335, a Sonnet lead at medium effort and the original agent
+files. The review workload exercised four unconditional reviewers on two
+sentence-case label edits. Resolve used two independent comment clusters that
+the same edits had already addressed. A small entry per command reproduced the
+relevant dispatch step inside a read-only fixture. These measurements exclude
+the lead, the earlier workflow steps, review publication and any downstream
+edits. The fixture digest starts with `3402a974d7c3`.
+
+Each pair used a fresh session per invocation, an explicit five-minute or
+one-hour `subagentPromptCacheTtl`, and a 330–420 second wait between the first
+completion and reuse. The measured delays ranged from 337 to 369 seconds after
+rounding. The first invocation was eligible after at least one hour of
+inactivity on the fixture. Initial reads can still hit shared prefixes. All
+attributed writes in the table match the requested lifetime. Read share divides
+the sum of reads by total input, including reads and writes. Dollar amounts
+estimate the subagents' usage at API list prices.
+
+| Panel and arm              | Invocations | Uncached input |   Reads |  Writes | Read share | Output |      USD |
+| -------------------------- | ----------: | -------------: | ------: | ------: | ---------: | -----: | -------: |
+| Resolve A, 5m              |           2 |             16 |  49,824 | 112,370 |     30.72% |  2,191 | 0.307849 |
+| Resolve A, 1h              |           2 |             18 |  93,926 | 100,655 |     48.27% |  2,603 | 0.438079 |
+| Resolve B, 5m              |           2 |             18 |  74,080 | 120,484 |     38.07% |  2,794 | 0.336594 |
+| Review A, 5m               |           2 |             36 | 102,721 |  49,449 |     67.49% |  4,255 | 0.105964 |
+| Review A, 1h, initial only |           1 |             20 |  74,783 |  12,696 |     85.47% |  2,145 | 0.059211 |
+| Review B, 5m               |           2 |             42 | 131,083 |  49,793 |     72.45% |  4,185 | 0.108314 |
+
+The preregistered rule required two matched comparisons per command, a lower
+cost in each pair, a mean saving larger than the greater within-arm spread, and
+preserved quality. All twelve resolver dispositions matched the files and
+included evidence. The increase in read share in resolve A came with a **42.3%
+increase** in estimated cost. That fails the per-pair condition even before B
+completes.
+
+Review A's one-hour reuse ran an unexpected lead `Glob`. Exclude both arms of A
+from adoption evidence. Keep the five-minute observations and the one-hour
+initial measurement above for diagnosis only. Two of the four reviewers added
+prose outside their JSON on five-minute A reuse, one on the initial one-hour A
+and one on the initial five-minute B. All otherwise attributable reviewers
+returned the expected identity and empty findings. Preserve these format
+failures.
+
+The subscription allowance ended before the one-hour B trials. Finish that arm
+for both commands, then run the registered supplemental review C pair at both
+lifetimes after the cooldowns. Require the same CLI, inputs, roster, models,
+launch completeness and timing. Restart the comparison if these change. An
+incomplete trial cannot justify a setting change.
