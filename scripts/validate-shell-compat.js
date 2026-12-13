@@ -1950,6 +1950,7 @@ module.exports = {
   findFdWrappers,
   SHELL_LANGS,
   RULES,
+  maskShell,
   classifyLines,
   lintShellText,
   lintMarkdown,

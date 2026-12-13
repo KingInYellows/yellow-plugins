@@ -217,9 +217,10 @@ put first on `PATH` because the runner image ships mikefarah yq), then runs:
   `bash -n` and `zsh -n`, plus the body of each `bash /dev/fd/3` wrapper through
   `bash -n`. A block accepted by only one shell fails. If both shells reject a
   block, both must accept it after its `<placeholder>` tokens are replaced.
-- `bats tests/shell-compat/`: tier 4 libraries under bash, zsh and zsh with
-  snapshot options, and tier 3 libraries through the bash wrapper from a zsh
-  `noclobber` parent
+- `bats tests/shell-compat/ scripts/eval/prompt-hooks/` checks tier 4 libraries
+  under bash, zsh and zsh with snapshot options, tier 3 libraries through the
+  bash wrapper from a zsh `noclobber` parent, and the fenced-shell hook and
+  parser controls. Missing zsh or jq fails the affected checks in CI.
 - `bats plugins/yellow-debt/tests/` (required): the todo state machine,
   fingerprint matching and status-parity tests. They need kislyuk `yq`, so they
   live here; `require_kislyuk_yq` skips locally and fails when `CI` is set. The

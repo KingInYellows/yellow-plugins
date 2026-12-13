@@ -1,6 +1,10 @@
 #!/usr/bin/env bats
 
+load ../../../tests/shell-compat/helpers/shells
+
 setup() {
+  require_zsh
+  require_jq
   hook="$BATS_TEST_DIRNAME/../../hooks/fenced-shell.js"
   export CLAUDE_PROJECT_DIR="$BATS_TEST_TMPDIR/project"
   home="$BATS_TEST_TMPDIR/home"
@@ -85,6 +89,54 @@ update_event() {
       run probe "$shell" "$(update_event "$tool" "$session" "$old")"
       jq -e '. == {"continue":true}' <<<"$output"
     done
+  done
+}
+
+@test "a trailing comment leaves the correction for a new violation in the same session" {
+  local old="$BATS_TEST_TMPDIR/old.md" session key tool shell
+  for shell in bash zsh; do
+    for tool in Edit Write MultiEdit; do
+      session="$tool-$shell"
+      key=$(node -p 'require("node:crypto").createHash("sha256").update(process.argv[1]).digest("hex")' "$session")
+      printf '%s\n' '```sh' "$violation" '```' > "$old"
+      printf '%s\n' '```sh' "$violation  # just a comment" '```' > "$file"
+      run probe "$shell" "$(update_event "$tool" "$session" "$old")"
+      jq -e '. == {"continue":true}' <<<"$output"
+      [ ! -e "$cache/$key" ]
+      cp "$file" "$old"
+      # shellcheck disable=SC2016 # Neither example runs, both are in a comment.
+      printf '%s\n' '```sh' "$violation"' # avoid this; status=$?; echo -e ignored' '```' > "$file"
+      run probe "$shell" "$(update_event "$tool" "$session" "$old")"
+      jq -e '. == {"continue":true}' <<<"$output"
+      [ ! -e "$cache/$key" ]
+      cp "$file" "$old"
+      # shellcheck disable=SC2016 # Preserve the literal zsh status assignment.
+      printf '%s\n' '```sh' 'status=$?' '```' >> "$file"
+      run probe "$shell" "$(update_event "$tool" "$session" "$old")"
+      jq -e '.hookSpecificOutput.additionalContext | contains("SHC-002 at line 5.")' <<<"$output"
+      [ -f "$cache/$key" ] && [ ! -s "$cache/$key" ]
+      run probe "$shell" "$(update_event "$tool" "$session" "$old")"
+      jq -e '. == {"continue":true}' <<<"$output"
+    done
+  done
+}
+
+@test "an inserted duplicate points to its own line even when its trailing comment differs" {
+  local old="$BATS_TEST_TMPDIR/old.md"
+  printf '%s\n' '```sh' "$violation # old" '```' > "$old"
+  printf '%s\n' '```sh' "$violation # edited note" "$violation # new copy" '```' > "$file"
+  run probe bash "$(update_event Edit duplicate-insertion "$old")"
+  jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004 at line 3.")' <<<"$output"
+}
+
+@test "a quoted or escaped hash stays part of the changed shell command" {
+  local old="$BATS_TEST_TMPDIR/old.md" label index=0
+  for label in '"quoted # old"' "'quoted # old'" 'escaped \# old' 'escaped\ #old'; do
+    printf '%s\n' '```sh' "echo -e $label # note" '```' > "$old"
+    printf '%s\n' '```sh' "echo -e ${label/old/new} # note" '```' > "$file"
+    index=$((index+1))
+    run probe zsh "$(update_event Edit "hash-$index" "$old")"
+    jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004 at line 2.")' <<<"$output"
   done
 }
 
@@ -427,7 +479,7 @@ JS
   [ "$(cat "$target")" = untouched ]
 }
 
-@test "the session cache never evicts markers or grows past its limit" {
+@test "the session cache never evicts markers and stops new claims at its limit" {
   mkdir -m 700 "$home/.cache" "$cache"
   node - "$cache" <<'JS'
 const fs = require('node:fs');
@@ -446,6 +498,38 @@ JS
   jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004")' <<<"$output"
   run probe zsh "$(event Edit "$file" last-slot)"
   jq -e '. == {"continue":true}' <<<"$output"
+}
+
+@test "interrupted last-slot claims stay protected during over-capacity recovery" {
+  mkdir -m 700 "$home/.cache" "$cache"
+  # Two interrupted claims after 1,023 spent slots. Their empty markers
+  # cannot be distinguished from markers that already delivered a hint.
+  node - "$cache" <<'JS'
+const fs = require('node:fs');
+const crypto = require('node:crypto');
+for (let i = 0; i < 1025; i++) {
+  const marker = crypto.createHash('sha256').update('prior-' + i).digest('hex');
+  fs.writeFileSync(process.argv[2] + '/' + marker, '', { mode: 0o600, flag: 'wx' });
+}
+JS
+  local retired marker session
+  for retired in 0 1; do
+    run probe bash "$(event Edit "$file" new-after-interruption)"
+    jq -e '. == {"continue":true}' <<<"$output"
+    grep -q 'Session cache full.*README.md' "$BATS_TEST_TMPDIR/hook.stderr"
+    [ "$(node -p 'require("node:fs").readdirSync(process.argv[1]).length' "$cache")" -eq $((1025 - retired)) ]
+    marker=$(node -p 'require("node:crypto").createHash("sha256").update(process.argv[1]).digest("hex")' "prior-$retired")
+    unlink "$cache/$marker"
+  done
+  for session in prior-1023 prior-1024; do
+    run probe zsh "$(event Edit "$file" "$session")"
+    jq -e '. == {"continue":true}' <<<"$output"
+  done
+  run probe bash "$(event Edit "$file" new-after-interruption)"
+  jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004")' <<<"$output"
+  run probe zsh "$(event Edit "$file" new-after-interruption)"
+  jq -e '. == {"continue":true}' <<<"$output"
+  [ "$(node -p 'require("node:fs").readdirSync(process.argv[1]).length' "$cache")" -eq 1024 ]
 }
 
 @test "losing the final cache slot rolls back only the provisional marker" {

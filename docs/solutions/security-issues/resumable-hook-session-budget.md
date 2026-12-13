@@ -48,9 +48,12 @@ the edit in place.
 
 Check capacity before claiming and again after creating the marker. Different
 sessions can race for the final slot. A losing process rolls back only its own
-unspent claim. No shared lock survives a crash. Once the 1,024-entry cache is
-full, the handler reports the condition on stderr and leaves existing entries
-intact.
+unspent claim. No shared lock survives a crash. The 1,024-entry limit governs
+new claims. Two processes can both see 1,023 entries and create markers. If both
+stop before rollback, 1,025 entries remain. The handler cannot tell a
+provisional marker from a spent claim. At or above capacity, new sessions
+receive a diagnostic on stderr and existing entries stay intact. Retire enough
+known sessions to leave fewer than 1,024 entries before retrying.
 
 Only retire a marker when the corresponding session can no longer resume. Verify
 the digest against the exact session ID without a trailing newline. Check that

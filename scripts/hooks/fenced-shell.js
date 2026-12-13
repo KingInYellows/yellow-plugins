@@ -269,17 +269,42 @@ function matchedLines(event, before, content) {
   return state?.text === content ? state.lines : null;
 }
 
+// Match the validator's comment boundaries without discarding the original
+// quoted code. An escaped space before a literal # is masked as a character,
+// so there must still be unescaped whitespace before the comment.
+function trimFindingComments(content, findings) {
+  const { maskShell } = require('../validate-shell-compat');
+  const checked = new Set();
+  let lines;
+  for (const { text, line } of findings) {
+    if (checked.has(line) || !text.includes('#')) continue;
+    checked.add(line);
+    const end = maskShell(text).trimEnd().length;
+    if (!/^[ \t]+#/.test(text.slice(end))) continue;
+    lines ??= content.split('\n');
+    const raw = lines[line - 1];
+    lines[line - 1] = raw.slice(0, raw.length - raw.trimStart().length + end);
+  }
+  return lines?.join('\n');
+}
+
 function eligibleViolations(content, rel) {
   // SHC-008 requires a full plugin inventory. The CI validator also checks
   // cross-file SHC-001 handoffs; a single-file check can only see local ones.
   const { lintMarkdown, applyAllowlist } = require('../validate-shell-compat');
   const config = require('../shell-compat-config.json');
-  const candidates = lintMarkdown(content, rel, {
+  const options = {
     shellFiles: [],
     tier3: new Set(),
     tier4: new Set(),
     aliasGuarded: config.aliasGuardedCommands,
-  }).filter((f) => f.rule !== 'SHC-008');
+  };
+  let findings = lintMarkdown(content, rel, options);
+  // An example inside a trailing comment can itself look like another
+  // violation. Recheck the code once instead of just changing the map key.
+  const code = trimFindingComments(content, findings);
+  if (code !== undefined) findings = lintMarkdown(code, rel, options);
+  const candidates = findings.filter((f) => f.rule !== 'SHC-008');
   return applyAllowlist(candidates, config.allowlist || {}).violations;
 }
 
@@ -421,6 +446,8 @@ function claimCorrection(session) {
   }
   // Distinct sessions can race for the last slot. Roll back only our
   // unspent claim, never a marker that could belong to a resumed session.
+  // An interruption before this check can leave excess entries. Treat
+  // them as spent until the owner retires the corresponding sessions.
   if (!withinLimit(dir, MAX_SESSIONS)) {
     fs.unlinkSync(marker);
     return cacheFull();

@@ -12,6 +12,7 @@ load helpers/shells
 
 setup() {
   require_zsh
+  require_jq
   profile_cmd zsh-snapshot
 }
 

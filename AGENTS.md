@@ -111,9 +111,11 @@ Use pnpm only. `preinstall` enforces Node and pnpm through
   zsh it prints SKIP and exits 0 locally. A SKIP verifies nothing. Set
   `SHELL_COMPAT_REQUIRE_ZSH=1` to fail when zsh is missing. Any `CI` value
   except empty, `false` or `0` also requires zsh.
-- `pnpm test:shell-compat`: Run `tests/shell-compat/` (needs zsh): Tier 4
-  libraries under bash, zsh and zsh with snapshot options; Tier 3 libraries
-  through the bash wrapper from a zsh `noclobber` parent.
+- `pnpm test:shell-compat` runs the shell library tests and
+  `scripts/eval/prompt-hooks/`. It covers Tier 4 libraries under bash, zsh
+  and zsh with snapshot options, and Tier 3 through the bash wrapper from
+  a zsh `noclobber` parent. A missing zsh or jq skips affected tests locally
+  and fails them in CI or with `SHELL_COMPAT_REQUIRE_ZSH=1`.
 - `pnpm validate:marketplace`: Validate `.claude-plugin/marketplace.json`.
 - `pnpm validate:plugins`: Validate plugin manifests plus plugin-specific
   filesystem and hook rules.

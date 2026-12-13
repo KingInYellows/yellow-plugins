@@ -33,6 +33,10 @@ node scripts/eval/prompt-hooks/profile.js candidate
 pnpm test:shell-compat
 ```
 
+Install Bats, zsh and jq to run the hook tests. A missing zsh or jq skips
+affected checks locally. Set `SHELL_COMPAT_REQUIRE_ZSH=1` to make missing tools
+fail as they do in CI.
+
 [profile.js](profile.js) pins the entire before and after paragraph of the root
 `CLAUDE.md` and the one added command in `.claude/settings.json`. The candidate
 replaces the four lines beginning “Fenced shell blocks run under”. The updated
@@ -199,16 +203,18 @@ current file. A stable file from a later edit cannot spend the earlier event's
 correction.
 
 The handler maps retained text to its original line and counts occurrences by
-rule, trimmed text and validator detail. This keeps two existing redirects on
-the same line distinct, even with identical diagnostics. Moving that fence by
-inserting prose spends no marker. Inserting an identical violation above or
-below one already present points at the inserted occurrence. A whole-file
-replacement with two indistinguishable copies and no identifying context gets no
-hint. Missing or mismatched history, either version over 16 KiB, clean edits,
-non-targets, dependencies, generated skills, linked files, missing or stale data
-and unexpected errors all return plain continue. Unexpected failures add a
-generic stderr diagnostic. No edited text is executed or copied into
-diagnostics.
+rule, trimmed shell code and validator detail. The validator's mask locates a
+trailing comment. The comparison retains the original quoted and escaped
+characters. Editing a trailing comment spends no marker. This keeps two existing
+redirects on the same line distinct, even with identical diagnostics. Moving
+that fence by inserting prose spends no marker. Inserting an identical violation
+above or below one already present points at the inserted occurrence. A
+whole-file replacement with two indistinguishable copies and no identifying
+context gets no hint. Missing or mismatched history, either version over 16 KiB,
+clean edits, non-targets, dependencies, generated skills, linked files, missing
+or stale data and unexpected errors all return plain continue. Unexpected
+failures add a generic stderr diagnostic. No edited text is executed or copied
+into diagnostics.
 
 ### Session budget and recovery
 
@@ -231,8 +237,13 @@ environment does not move the claims. A linked directory, a group- or
 world-writable parent or a cache inside the checkout prevents suggestions. Use
 the normal full validator if this host cannot supply a private cache.
 
-The handler checks up to 1,024 retained sessions and never evicts a claim
-automatically. A full cache reports a diagnostic on stderr. To free a slot,
+The handler stops admitting new sessions at 1,024 entries. Simultaneous claims
+can briefly exceed capacity. If the processes stop between exclusive creation
+and rollback, excess markers can remain on disk. They look identical to spent
+claims. The handler never evicts them automatically and reports a full cache on
+stderr for new sessions.
+
+To resume suggestions, bring the count below 1,024. For each retired session,
 remove only an empty, user-owned regular file whose name matches the SHA-256
 digest of a session ID you have retired permanently. Compute the digest from the
 ID alone, without a trailing newline. Leave all other entries alone. A resumed
@@ -337,6 +348,11 @@ or marker. Confirm the line of a prepended duplicate and plain continue on the
 syntax-only seed. Repeat the prose shift and new violation with two existing
 redirects on a single line.
 
+Add a trailing comment to a failing command and check that the session marker
+stays absent. Introduce a fresh violation in the same session, require exactly
+one hint at its location and verify a repeated edit produces none. Include an
+inserted duplicate with different comments and a changed quoted hash.
+
 Use a disposable OS account or an isolated mount namespace for the whole
 benchmark. Changing `HOME` alone leaves the OS account's cache selected. For
 Linux timing runs, bind an empty mode-0700 temporary directory over the
@@ -349,9 +365,11 @@ For each sample, check the decoded JSON, expected rule and line, byte limit and
 marker count, including the two warmups. Require exactly plain continue on clean
 events and repeats. Start the last-slot case with 1,023 temporary markers,
 remove only the sample's new marker after verifying it, and fill all 1,024 slots
-for the full-cache control. Require plain continue and the capacity diagnostic
-on every full-cache event. Discard a benchmark with any mismatched response or
-unexpected cache state.
+for the full-cache control. Simulate interrupted claims with 1,025 markers.
+Require plain continue and the capacity diagnostic on every new session at or
+over capacity. Verify no evictions or repeat hints as retired sessions are
+removed. Discard a benchmark with any mismatched response or unexpected cache
+state.
 
 The
 [December 13 registration](https://github.com/KingInYellows/yellow-plugins/pull/2005)

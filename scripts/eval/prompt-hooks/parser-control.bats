@@ -1,5 +1,7 @@
 #!/usr/bin/env bats
 
+load ../../../tests/shell-compat/helpers/shells
+
 setup() {
   export TMPDIR="$BATS_TEST_TMPDIR"
   export CLAUDE_CODE_REMOTE=false
@@ -37,6 +39,7 @@ JS
 }
 
 @test "parser credit requires a fresh invocation on the final bytes with both host observations" {
+  require_zsh
   # The CI shell job supplies Bash, zsh, Git and Node. Run the exact
   # package script directly here. The offline CLI exercise also uses pnpm.
   node - "$BATS_TEST_DIRNAME" <<'JS'
