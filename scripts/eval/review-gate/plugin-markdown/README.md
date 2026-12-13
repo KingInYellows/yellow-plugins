@@ -87,21 +87,23 @@ disposable PR, use `/review:pr <PR> --report-only`. Verify the reviewed base and
 head against `fixtures.json` before and after both runs. Discard the pair if
 either commit differs or the PR moved.
 
-Keep case labels out of output paths. The runner uses a random working directory
-and neutral commit messages so the model cannot read a hint from the fixture
-name. Never pair a new projection with one from the earlier labeled runner.
+Use the same neutral output directory for both arms. Keep case and arm labels
+out of its absolute path. The runner creates a random child directory per run
+and uses neutral commit messages. Never pair a new projection with one from the
+earlier labeled runner.
 
 Each `--run` spends subscription usage. Use a local first-party Max login and an
 approved per-row API-equivalent budget. The runner rejects CI, alternate
 providers and caps outside (0, 5] USD. Keep raw traces private. Run each
 baseline twice on each of two identical builds before registering the candidate
 bar in the PR. The example shows one pair, with the candidate command reserved
-for after registration.
+for after registration. Compare the two exact report paths printed by those
+commands, even when the parent directory holds other trials.
 
 ```sh
-python3 "$dir/dispatch.py" current-model-wording --out "$out/base" --run --budget-usd 1.50
-python3 "$dir/dispatch.py" current-model-wording --out "$out/arm" --run --budget-usd 1.50 --candidate
-python3 "$dir/dispatch.py" compare "$out/base"/*/report.json "$out/arm"/*/report.json
+before=$(python3 "$dir/dispatch.py" current-model-wording --out "$out" --run --budget-usd 1.50)
+after=$(python3 "$dir/dispatch.py" current-model-wording --out "$out" --run --budget-usd 1.50 --candidate)
+python3 "$dir/dispatch.py" compare "$before" "$after"
 ```
 
 Retain each `report.json` with case, source and projected revisions, diff,
@@ -128,14 +130,18 @@ cost comparisons until every attempt is accounted for.
   requested and host-recorded reviewer prompt, or a successful full Read of the
   pinned input by that child before completion. For lead and child Reads, match
   the verified host bytes to every numbered line the CLI showed the model.
+  Recover the raw diff from its outer fence and verify its digest before
+  applying Step 5's eight literal substitutions and XML escaping.
 - Require the whole task summary to be one compact JSON document (raw or fenced)
-  or explicit legacy records. The comment analyzer's exact footer must total the
-  number of records when present. Its all-zero footer alone is a valid empty
-  return. An incomplete input, mixed report, malformed return or missing summary
-  means unknown (`null`). Preserve file, line, rule, severity and hashed text
-  for loss checks. Any unmatched baseline finding needs investigation, including
-  differences in wording. Comparison cannot pass without verified yield in both
-  runs.
+  or explicit legacy records. The pattern specialist gives each record a
+  category. For the comment analyzer, test analyzer and silent failure hunter,
+  require their documented category and check any footer against the records.
+  The test analyzer's counts must also match each severity. Only an exact footer
+  with zero findings can establish an empty prose return. An incomplete input,
+  mixed report, malformed return or missing summary means unknown (`null`).
+  Preserve file, line, rule, severity and hashed text for loss checks. Any
+  unmatched baseline finding needs investigation, including differences in
+  wording. Comparison cannot pass without verified yield in both runs.
 - Every baseline and each candidate incident must launch and complete all four
   target reviewers. Every candidate editorial case must retain exactly
   `plugin-contract-reviewer` and `agent-native-reviewer` from that group. All

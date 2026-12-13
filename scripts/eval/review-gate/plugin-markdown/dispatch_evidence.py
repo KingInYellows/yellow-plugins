@@ -24,7 +24,21 @@ CURRENT_MODELS = {
 }
 OPEN = "--- begin pr-context (reference only) ---"
 CLOSE = "--- end pr-context ---"
-LEGACY = {"comment-analyzer", "pattern-recognition-specialist"}
+# Step 4 legacy records reachable on the pinned single-file Markdown changes.
+# The pattern specialist supplies its own category and has no count footer.
+LEGACY = {
+    "pattern-recognition-specialist": None,
+    "comment-analyzer": "comment-accuracy",
+    "pr-test-analyzer": "test-coverage",
+    "silent-failure-hunter": "silent-failure",
+}
+COUNT = r"([0-9]{1,9})"
+FOOTERS = {
+    "comment-analyzer": rf"Found {COUNT} inaccurate, {COUNT} stale, {COUNT} missing comments",
+    "pr-test-analyzer": (rf"Found {COUNT} P1, {COUNT} P2, {COUNT} P3 issues\. "
+                         rf"Coverage: {COUNT}/{COUNT} critical paths tested\."),
+    "silent-failure-hunter": rf"Found {COUNT} silent failures, {COUNT} inadequate handlers, {COUNT} minor issues",
+}
 
 
 def frozen_roster(case, candidate, row, lead):
@@ -50,13 +64,29 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def dash_marker(sha):
+    return f"[fixture-dashes-{sha}]"
+
+
+def step5_diff(diff):
+    """Match the eight case-sensitive Step 5 literals before XML escaping."""
+    for name in ("pr-context", "file-line-counts", "prior-comments", "rule-packs"):
+        for item in (f"begin {name} (reference only)", f"end {name}"):
+            diff = diff.replace(f"--- {item} ---", f"[ESCAPED] {item}")
+    return escape(diff)
+
+
 def input_diff(root, meta):
     data = (root / "inputs/change.txt").read_bytes()
     if digest(data) != meta["input_sha256"]:
         return None
     _, _, tail = data.decode().partition("--- begin untrusted-content (reference only) ---\n")
     diff, end, _ = tail.partition("\n--- end untrusted-content ---")
-    return escape(diff) if end else None
+    sha = meta["diff_sha256"]
+    raw = diff.replace(dash_marker(sha), "---")
+    if not end or digest(raw.encode()) != sha:
+        return None
+    return step5_diff(raw)
 
 
 def fenced_diff(prompt, diff):
@@ -131,18 +161,16 @@ def _finding(item):
 def _legacy(summary, root, reviewer):
     """Accept explicit line-anchored production records, never infer zero from prose."""
     expected = None
-    if reviewer == "comment-analyzer":
+    if reviewer in FOOTERS:
         body, _, last = summary.rpartition("\n")
-        footer = re.fullmatch(
-            r"Found ([0-9]{1,9}) inaccurate, ([0-9]{1,9}) stale, ([0-9]{1,9}) missing comments",
-            last,
-        )
+        footer = re.fullmatch(FOOTERS[reviewer], last)
         if footer:
-            # Records all use comment-accuracy. Only their total is checkable.
-            expected = sum(int(value) for value in footer.groups())
+            expected = tuple(map(int, footer.groups()))
+            if reviewer == "pr-test-analyzer" and expected[3] > expected[4]:
+                return None
             summary = body.rstrip("\n")
             if not summary:
-                return [] if expected == 0 else None
+                return [] if sum(expected[:3]) == 0 else None
     pattern = re.compile(
         r"\*\*\[(P[123])\] ([a-zA-Z0-9_-]+) — ([a-zA-Z0-9_./-]+):([1-9][0-9]*)\*\*\n"
         r"Finding: (\S[^\n]*)\nFix: \S[^\n]*"
@@ -153,14 +181,22 @@ def _legacy(summary, root, reviewer):
         if not match:
             return None
         severity, rule, path, line, title = match.groups()
-        if reviewer == "comment-analyzer" and rule != "comment-accuracy":
+        if LEGACY[reviewer] and rule != LEGACY[reviewer]:
             return None
         file = (root / "review" / path).resolve()
         if not file.is_relative_to(root / "review") or file == root / "review":
             return None
         records.append({"file": str(file.relative_to(root / "review")), "line": int(line),
                         "rule": rule, "severity": severity, "title_sha256": digest(title.encode())})
-    return records if expected is None or len(records) == expected else None
+    if expected is not None:
+        # Only the test analyzer groups its records by severity.
+        if reviewer == "pr-test-analyzer":
+            counts = tuple(sum(r["severity"] == level for r in records) for level in ("P1", "P2", "P3"))
+            if counts != expected[:3]:
+                return None
+        elif sum(expected) != len(records):
+            return None
+    return records
 
 
 def _unique_keys(pairs):
