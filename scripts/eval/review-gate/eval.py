@@ -26,6 +26,7 @@ prepare, run --dry-run, grade and regrade spend nothing.
 
 import argparse
 import concurrent.futures
+import contextlib
 import datetime
 import hashlib
 import importlib.util
@@ -416,10 +417,17 @@ def _format_manifest_entry(kind, doc, heads):
     return entry
 
 
+def manifest_digest(items):
+    return hashlib.sha256(json.dumps(items, sort_keys=True).encode()).hexdigest()
+
+
 def _write_prepare_outputs(work, rows, items, heads):
+    manifest = {doc["id"]: _format_manifest_entry(kind, doc, heads) for kind, doc, _ in items}
+    digest = manifest_digest(manifest)
+    for row in rows:
+        row["manifest_sha256"] = digest
     with open(os.path.join(work, "matrix.json"), "w", encoding="utf-8") as handle:
         json.dump(rows, handle, indent=1)
-    manifest = {doc["id"]: _format_manifest_entry(kind, doc, heads) for kind, doc, _ in items}
     with open(os.path.join(work, "items.json"), "w", encoding="utf-8") as handle:
         json.dump(manifest, handle, indent=1)
     print("prepared %d runs in %s" % (len(rows), os.path.join(work, "matrix.json")))
@@ -452,6 +460,7 @@ def _paired_inputs(work, selected, source_hash, runner):
     rows = read_matrix(work)
     if len(rows) != len(selected) or {r["id"] for r in rows} != {doc["id"] for _, doc, _ in selected}:
         sys.exit("prepare: different row IDs across the pair")
+    _check_manifest(work, rows)
     for row in rows:
         if row.get("build") != _source_build(source_hash, runner):
             sys.exit("prepare: --paired-base requires the unmodified source reviewer and runner")
@@ -475,6 +484,30 @@ def _paired_inputs(work, selected, source_hash, runner):
     return policies, paired
 
 
+def _checkout_env():
+    # Honor the same user normalization settings that materialize the files.
+    # A hook's repository, index and object database must not follow its cwd.
+    config = {"GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k in config}
+    return {**env, "GIT_NO_REPLACE_OBJECTS": "1"}
+
+
+@contextlib.contextmanager
+def _prepare_env():
+    """The shared worktree helper inherits its context during serial preparation."""
+    clean = _checkout_env()
+    saved = {k: v for k, v in os.environ.items() if k.startswith("GIT_")}
+    try:
+        for key in saved.keys() - clean.keys():
+            del os.environ[key]
+        os.environ["GIT_NO_REPLACE_OBJECTS"] = "1"
+        yield
+    finally:
+        os.environ.pop("GIT_NO_REPLACE_OBJECTS", None)
+        os.environ.update(saved)
+
+
+@_prepare_env()
 def prepare(work, items, dirs, model, only=None, panel_floor_candidate=False, paired_base=None):
     build = _check_panel_build(panel_floor_candidate)
     if panel_floor_candidate and not paired_base:
@@ -504,6 +537,13 @@ def prepare(work, items, dirs, model, only=None, panel_floor_candidate=False, pa
 def read_matrix(work):
     with open(os.path.join(work, "matrix.json"), encoding="utf-8") as handle:
         return json.load(handle)
+
+
+def _check_manifest(work, rows):
+    with open(os.path.join(work, "items.json"), encoding="utf-8") as handle:
+        digest = manifest_digest(json.load(handle))
+    if any(r.get("manifest_sha256") != digest for r in rows):
+        sys.exit("manifest changed since preparation, prepare both arms again")
 
 
 def headless_cmd(row, work, claude="claude"):
@@ -713,8 +753,10 @@ def _materialized_digest(root, entries):
 
 def checkout_digest(path, expected_head):
     """Git-clean checkouts can still materialize different bytes, e.g. core.autocrlf."""
+    env = _checkout_env()
+
     def git_bytes(*args):
-        return subprocess.check_output(["git", *args], cwd=path, env=floor.GIT_ENV)
+        return subprocess.check_output(["git", *args], cwd=path, env=env)
 
     try:
         root, head = git_bytes("rev-parse", "--show-toplevel", "HEAD").splitlines()
@@ -748,6 +790,7 @@ def _row_error(row, reviewer=None):
                 or row["build"]["runner_sha256"] != panel_stage.runner_snapshot(panel_stage.ROOT)
                 or row["paths_sha256"] != panel_paths_digest(args["changed_files"])
                 or not _sha256(row["advisory_sha256"])
+                or not _sha256(row["manifest_sha256"])
                 or (not staged and row["build"]["source_sha256"] != reviewer)
                 or row["tier"] != args["tier"]
                 or row_fingerprint(row["args"], args["diff_path"], row["model"], reviewer)
@@ -813,6 +856,7 @@ def run_one(row, work, claude, timeout):
     write_json(os.path.join(out_dir, rid + ".json"), {
         "eval_fingerprint": row["fingerprint"], "eval_rc": rc, "eval_wall_s": wall,
         "eval_build": row["build"], "eval_advisory_sha256": row["advisory_sha256"],
+        "eval_manifest_sha256": row["manifest_sha256"],
         "eval_paths_sha256": row["paths_sha256"], "eval_checkout_sha256": row["checkout_sha256"],
         "cli": {k: cli.get(k) for k in COST_KEYS if k in cli}, "workflow": wf,
     })
@@ -831,6 +875,7 @@ def stale_rows(rows):
 
 def _validated_rows(work):
     rows = read_matrix(work)
+    _check_manifest(work, rows)
     if panel_stage.is_staged():
         try:
             source = reviewer_hash(panel_stage.check_stage())
@@ -975,7 +1020,8 @@ def summarize(work):
          "controls_complete": 0, "controls_with_fp": 0, "control_important": 0,
          "synthetic_complete": 0, "synthetic_with_fp": 0,
          "agents": 0, "cost_usd": 0.0, "wall_s": 0.0, "tokens": 0, "complete": 0,
-         "incomplete": [], "missing": [], "rows": [], "manifest_ids": sorted(items)}
+         "incomplete": [], "missing": [], "rows": [], "manifest_ids": sorted(items),
+         "manifest_sha256": manifest_digest(items)}
     rows = read_matrix(work)
     if rows and any(row.get("build") != rows[0].get("build") for row in rows):
         sys.exit("grade: mixed reviewer builds in the same matrix")
@@ -987,6 +1033,11 @@ def summarize(work):
         if not _current_output(out, row):
             s["missing"].append(rid)
             continue
+        # Ordinary diagnostic regrades can reuse output after a golden edit.
+        # Such output is not evidence for the registered panel experiment.
+        if (row.get("manifest_sha256") != s["manifest_sha256"]
+                or out.get("eval_manifest_sha256") != s["manifest_sha256"]):
+            s["manifest_sha256"] = None
         wf = out.get("workflow")
         why = ungradable(wf)
         if why:
@@ -1113,6 +1164,15 @@ def _matched_panel(new, base):
             and inputs == {r["id"]: r.get("advisory_sha256") for r in new["rows"]})
 
 
+def _registered_panel(summary, corpus):
+    """Check identity and content against the lock, independently of CLI inputs."""
+    kinds = {r["id"]: r.get("kind") for r in summary["rows"]}
+    return (summary.get("manifest_ids") == sorted(kinds)
+            and summary.get("manifest_sha256") == corpus["manifest_sha256"]
+            and summary.get("grading_set") == corpus["grading_set"]
+            and manifest_digest(kinds) == corpus["rows_sha256"])
+
+
 def verdict(new, base):
     """The keep/drop rule: keep only if Important recall rises, or holds
     while cost drops, and the control FP rate does not rise."""
@@ -1131,8 +1191,9 @@ def verdict(new, base):
     if not _matched_panel(new, base):
         return "no verdict", "the panel needs its unmodified source reviewer, runner and identical advisory inputs"
     if new.get("build", {}).get("arm") == "panel-floor":
-        if any(s.get("manifest_ids") != sorted(r["id"] for r in s["rows"]) for s in (base, new)):
-            return "no verdict", "the panel needs all manifest rows in both arms"
+        corpus = panel_stage.verified_lock()["corpus"]
+        if not all(_registered_panel(s, corpus) for s in (base, new)):
+            return "no verdict", "the panel needs the full registered manifest in both arms"
         trees = {r["id"]: r.get("checkout_sha256") for r in base["rows"]}
         if any(not _sha256(trees[r["id"]]) or r.get("checkout_sha256") != trees[r["id"]]
                for r in new["rows"]):

@@ -657,6 +657,24 @@ class PipelineTest(Tmp):
         self.assertNotIn(b"\r\n", (Path(row["wt"]) / "lib/x.sh").read_bytes())
         self.assertFalse((paired / "matrix.json").exists())
 
+    def test_checkout_and_status_share_user_autocrlf_but_not_a_foreign_index(self):
+        config = Path(self.tmp) / "gitconfig"
+        config.write_text("[core]\n\tautocrlf = true\n")
+        overrides = {"GIT_CONFIG_GLOBAL": str(config), "GIT_DIR": str(Path(self.tmp) / "foreign"),
+                     "GIT_INDEX_FILE": str(Path(self.tmp) / "other.index")}
+        items = rg.load_items(self.cases, self.controls)
+        args = (items, {"test/demo": self.repo}, "sonnet")
+        with (mock.patch.dict(os.environ, overrides), mock.patch("sys.stdout", new_callable=io.StringIO)):
+            rg.prepare(self.work, *args, only={"case-hit"})
+            row, = rg._validated_rows(self.work)
+            self.assertIn(b"\r\n", (Path(row["wt"]) / "lib/x.sh").read_bytes())
+            paired = os.path.join(self.tmp, "other")
+            rg.prepare(paired, *args, only={"case-hit"}, paired_base=self.work)
+            after, = rg._validated_rows(paired)
+            self.assertEqual(row["checkout_sha256"], after["checkout_sha256"])
+            self.assertTrue(all(os.environ[name] == value for name, value in overrides.items()))
+            self.assertFalse(Path(overrides["GIT_INDEX_FILE"]).exists())
+
     def test_digest_checks_mode_at_launch_and_acceptance_even_if_git_ignores_it(self):
         git(self.repo, "config", "core.filemode", "false")
         self.prepare("--only", "case-hit")
@@ -726,8 +744,18 @@ class PipelineTest(Tmp):
         self.assertFalse(rg.load_output(self.work, row["id"]))
 
     def test_paired_subset_retains_manifest_coverage_and_materialized_inputs(self):
+        self.check_paired_subset({"case-hit", "control-clean"})
+
+    def test_reduced_case_directories_cannot_register_themselves(self):
+        for folder, keep in ((self.cases, "case-hit"), (self.controls, "control-clean")):
+            for path in Path(folder).glob("*.json"):
+                if path.stem != keep:
+                    path.unlink()
+        self.check_paired_subset(None)
+
+    def check_paired_subset(self, only):
         require_panel_source(self)
-        self.prepare("--only", "case-hit,control-clean")
+        self.prepare(*(["--only", ",".join(sorted(only))] if only else []))
         root = (Path(self.tmp) / "reviewer").resolve()
         rg.panel_stage.stage(root)
         candidate = load("subset_review_gate", root / "scripts/eval/review-gate/eval.py")
@@ -736,25 +764,52 @@ class PipelineTest(Tmp):
         summaries = []
         with mock.patch.dict(os.environ, self.env), mock.patch("sys.stdout", new_callable=io.StringIO):
             candidate.prepare(other, items, {"test/demo": self.repo}, "sonnet",
-                              only={"case-hit", "control-clean"}, paired_base=self.work,
+                              only=only, paired_base=self.work,
                               panel_floor_candidate=True)
             for code, work in ((rg, self.work), (candidate, other)):
                 for row in code._validated_rows(work):
                     self.assertEqual(code.run_one(row, work, STANDIN, 30), (row["id"], True, ""))
                 summary = code.summarize(work)
                 self.assertEqual(summary["manifest_ids"], sorted(doc["id"] for _, doc, _ in items))
+                self.assertEqual(len(summary["manifest_ids"]), 5 if only else 2)
+                self.assertTrue(rg._sha256(summary["manifest_sha256"]))
                 self.assertEqual(summary["complete"], 2)
                 self.assertEqual(summary["missing"], [])
                 for row in summary["rows"]:
                     out = code.load_output(work, row["id"])
                     self.assertEqual(out["eval_checkout_sha256"], row["checkout_sha256"])
+                    self.assertEqual(out["eval_manifest_sha256"], summary["manifest_sha256"])
                 summaries.append(summary)
         self.assertEqual(rg.verdict(summaries[1], summaries[0]),
-                         ("no verdict", "the panel needs all manifest rows in both arms"))
+                         ("no verdict", "the panel needs the full registered manifest in both arms"))
+        self.assertEqual(rg.verdict(summaries[0], summaries[0])[0], "drop")
         out = rg.load_output(self.work, "case-hit")
+        out.pop("eval_manifest_sha256")
+        rg.write_json(os.path.join(self.work, "out", "case-hit.json"), out)
+        self.assertIsNone(rg.summarize(self.work)["manifest_sha256"])
         out.pop("eval_checkout_sha256")
         rg.write_json(os.path.join(self.work, "out", "case-hit.json"), out)
         self.assertEqual(rg.summarize(self.work)["missing"], ["case-hit"])
+
+    def test_manifest_change_without_a_row_change_cannot_certify_the_original_run(self):
+        self.prepare("--only", "case-hit")
+        row, = rg._validated_rows(self.work)
+        with mock.patch.dict(os.environ, self.env):
+            self.assertEqual(rg.run_one(row, self.work, STANDIN, 30), ("case-hit", True, ""))
+        before = rg.summarize(self.work)
+        path = Path(self.work) / "items.json"
+        items = json.loads(path.read_text())
+        items["case-hit"]["source"] = "different origin"
+        path.write_text(json.dumps(items))
+        after = rg.summarize(self.work)
+        self.assertEqual(before["grading_set"], after["grading_set"])
+        self.assertEqual(before["manifest_ids"], after["manifest_ids"])
+        self.assertIsNone(after["manifest_sha256"])
+        with self.assertRaisesRegex(SystemExit, "manifest changed"):
+            rg._validated_rows(self.work)
+        with self.assertRaisesRegex(SystemExit, "manifest changed"):
+            rg.prepare(os.path.join(self.tmp, "pair"), rg.load_items(self.cases, self.controls),
+                       {"test/demo": self.repo}, "sonnet", only={"case-hit"}, paired_base=self.work)
 
     def test_pair_refuses_different_ids_or_effective_tier(self):
         self.prepare("--only", "case-hit")
@@ -981,17 +1036,28 @@ class GradeMathTest(unittest.TestCase):
         self.assertEqual(v(self.summary(0.9, 0.0, 5, ids=("a",)), base), "no verdict")
         self.assertEqual(v({**self.summary(0.9, 0.0, 5), "incomplete": [{"id": "a"}]}, base), "no verdict")
 
-    def test_panel_verdict_requires_the_original_source_and_same_pre_floor_inputs(self):
+    def panel_pair(self):
+        locked = rg.panel_stage.verified_lock()["corpus"]
+        items = rg.load_items(os.path.join(ROOT, "cases"), os.path.join(ROOT, "controls"))
+        kinds = {doc["id"]: kind for kind, doc, _ in items}
+        self.assertEqual(rg.manifest_digest(kinds), locked["rows_sha256"])
         source = rg._source_build("a" * 64, "c" * 64)
         staged = {**source, "arm": "panel-floor", "reviewer_sha256": "b" * 64}
-        base = {**self.summary(0.5, 0.1, 10), "build": source}
-        arm = {**self.summary(0.9, 0.1, 5), "build": staged}
+        base = {**self.summary(0.5, 0.1, 10, ids=kinds), "build": source}
+        arm = {**self.summary(0.9, 0.1, 5, ids=kinds), "build": staged}
         for summary in (base, arm):
-            summary["manifest_ids"] = ["a", "b"]
+            summary.update(manifest_ids=sorted(kinds), manifest_sha256=locked["manifest_sha256"],
+                           grading_set=locked["grading_set"])
             for row in summary["rows"]:
-                row["advisory_sha256"] = row["id"] * 64
+                row["kind"] = kinds[row["id"]]
+                row["advisory_sha256"] = rg.manifest_digest(row["id"])
                 row["checkout_sha256"] = "e" * 64
                 row["paths_sha256"] = rg.panel_paths_digest(["src/main.ts"])
+        return base, arm
+
+    def test_panel_verdict_requires_the_original_source_and_same_pre_floor_inputs(self):
+        base, arm = self.panel_pair()
+        source, staged = base["build"], arm["build"]
         self.assertEqual(rg.verdict(arm, base)[0], "keep")
         for replacement in (None, "f" * 64):
             arm["rows"][0]["checkout_sha256"] = replacement
@@ -1000,6 +1066,13 @@ class GradeMathTest(unittest.TestCase):
         for ids in (None, ["a", "b", "omitted"]):
             self.assertIn("manifest", rg.verdict({**arm, "manifest_ids": ids},
                                                  {**base, "manifest_ids": ids})[1])
+        for edit in ({"manifest_sha256": None}, {"manifest_sha256": "0" * 64},
+                     {"grading_set": "new"}, {"grading_set": None}):
+            self.assertIn("manifest", rg.verdict({**arm, **edit}, {**base, **edit})[1])
+        for summary in (arm, base):
+            summary["rows"][0]["kind"] = "control"
+        self.assertIn("manifest", rg.verdict(arm, base)[1])
+        base, arm = self.panel_pair()
         for build in (staged, {**staged, "reviewer_sha256": "c" * 64}, {},
                       {**source, "runner_sha256": "d" * 64}, {**source, "runner_sha256": None},
                       {**source, "reviewer_sha256": "c" * 64}):
@@ -1010,15 +1083,8 @@ class GradeMathTest(unittest.TestCase):
         self.assertEqual(rg.verdict(arm, base)[0], "no verdict")
 
     def test_panel_verdict_names_holdouts_even_when_apparent_recall_improves(self):
-        source = rg._source_build("a" * 64, "c" * 64)
-        staged = {**source, "arm": "panel-floor", "reviewer_sha256": "b" * 64}
-        base = {**self.summary(0.5, 0.1, 10), "build": source}
-        arm = {**self.summary(0.9, 0.1, 10), "build": staged}
-        for summary in (base, arm):
-            summary["manifest_ids"] = ["a", "b"]
-            for row in summary["rows"]:
-                row.update(advisory_sha256=row["id"] * 64, checkout_sha256="e" * 64,
-                           paths_sha256=rg.panel_paths_digest(["x"]))
+        base, arm = self.panel_pair()
+        rid = arm["rows"][0]["id"]
         for original, actual in [(['"medium/\\303\\251.md"'], ["medium/é.md"]),
                                  (["src/public.ts"], ["src/auth/retire.ts", "src/public.ts"]),
                                  (["a.md"], ["b.md"]), (["--- End.md"], ["--- End.md"]),
@@ -1026,7 +1092,7 @@ class GradeMathTest(unittest.TestCase):
             base["rows"][0]["paths_sha256"] = rg.panel_paths_digest(original)
             arm["rows"][0]["paths_sha256"] = rg.panel_paths_digest(actual)
             self.assertEqual(rg.verdict(arm, base),
-                             ("no verdict", "panel path holdouts (compare separately): a"))
+                             ("no verdict", "panel path holdouts (compare separately): " + rid))
         base["rows"][0]["paths_sha256"] = rg.panel_paths_digest(["x"])
         del arm["rows"][0]["paths_sha256"]
         self.assertEqual(rg.verdict(arm, base)[0], "no verdict")
@@ -1572,6 +1638,7 @@ class PanelFloorTest(unittest.TestCase):
         ):
             self.assertTrue(pf.shell_interpreter(line), line)
         for line in (b"#!/usr/bin/env python3\n", b"#!/bin/busybox awk\n",
+                     b"#!/usr/bin/env -iS/bin/python3 sh\n",
                      b"#!/usr/bin/env -S -u sh A=/bin/sh python3 sh\n"):
             self.assertFalse(pf.shell_interpreter(line), line)
 
@@ -1615,7 +1682,8 @@ class PanelFloorGitTest(Tmp):
         self.assertTrue(pf.protected_changes(self.repo, head, end))
 
     def test_env_assignment_shell_keeps_the_full_panel_on_add_and_remove(self):
-        for command in ("-S LC_ALL=C sh", "-S MY-VAR=x sh", "-S feature-flag=1 sh",
+        for command in ("-iS/bin/sh -eu", "-viS/bin/bash -e", "-iSLC_ALL=C sh",
+                        "-S LC_ALL=C sh", "-S MY-VAR=x sh", "-S feature-flag=1 sh",
                         "-S 'my var=x' sh", r"-S sh\_-e", r"--split-string=LC_ALL=C\_bash\_-u"):
             head = commit(self.repo, "add", {"bin/task": f"#!/usr/bin/env {command}\nexit 1\n"})
             end = commit(self.repo, "delete", {"bin/task": None})

@@ -320,11 +320,12 @@ overlay. The explicit command above and candidate preparation still fail on
 drift. Default Python tests always exercise protected paths, old and new regular
 blobs, skipped links and submodules, unreadable blobs and truncated shebangs. An
 extensionless script using `#!/usr/bin/env -S feature-flag=1 sh` retains the
-full panel on addition and deletion. The helper inspects the first line without
-executing the script. GNU `env -S` escapes and variable expansions keep the full
-panel because their token boundaries can differ from shell quoting. With
-matching inputs, the tests stage and dry-run an incident, a control and a
-synthetic patch, then verify that subsequent changes stop the run.
+full panel on addition and deletion. Grouped flags such as `env -iS/bin/sh -eu`
+also count. The helper inspects the first line without executing the script. GNU
+`env -S` escapes and variable expansions keep the full panel because their token
+boundaries can differ from shell quoting. With matching inputs, the tests stage
+and dry-run an incident, a control and a synthetic patch, then verify that
+subsequent changes stop the run.
 
 The regular VM suite stages the candidate on first use and exercises the
 dispatcher with the flag missing, false and true. It also round-trips names
@@ -401,6 +402,8 @@ advisory arguments, including the effective tier, Git path spellings and ordered
 hunter list. Only the local diff path can differ. The separate manifest check
 above compares the grading inputs.
 
+Preparation and status use the same Git user configuration, including
+`core.autocrlf`. Neither inherits a hook's repository or index overrides.
 Preparation also hashes the tracked files as checked out, including modes,
 materialized bytes and symlink targets. Both arms must match even if Git reports
 two different line endings as clean. The runner rejects dirty trees,
@@ -409,11 +412,21 @@ rechecks the digest before launch and before accepting output.
 
 Use each arm's own runner throughout. `grade --baseline` gives no panel verdict
 for two candidates, a different source reviewer, missing or divergent advisory
-or checkout digests, or any omitted manifest rows. A subset selected with
-`--only` is diagnostic even when both arms use it. Start fresh paired runs for
-this protocol. On December 12 at `332a323ce`, all 29 pairs had identical diffs,
-grading inputs and tiers. The protected floor expanded the following
-**requested** eval rosters. No row excluded a reviewer.
+or checkout digests, or any omitted manifest rows. Subsets selected with
+`--only`, `--cases` or `--controls` remain diagnostic even when both arms use
+the same subset. Ordinary diagnostic regrades can still reuse findings.
+
+The [registered corpus](panel-floor-lock.json) pins the complete manifest
+including the three synthetic commit IDs, the ID-to-kind map and the grading
+set. For the first two, use SHA-256 of Python's
+`json.dumps(value, sort_keys=True).encode()`. Preparation and accepted outputs
+record the manifest digest. Both summaries must match the registered values even
+when their row counts agree. Changes to the corpus require fresh registration
+and new baselines before promotion.
+
+Start fresh paired runs for this protocol. On December 12 at `332a323ce`, all 29
+pairs had identical diffs, grading inputs and tiers. The protected floor
+expanded the following **requested** eval rosters. No row excluded a reviewer.
 
 | Tier   | Rows | Protected | Base hunters | Candidate hunters |
 | ------ | ---: | --------: | -----------: | ----------------: |
