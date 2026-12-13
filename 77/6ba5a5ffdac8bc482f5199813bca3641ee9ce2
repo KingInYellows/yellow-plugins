@@ -1,0 +1,71 @@
+tests/shell-compat/drivers/yellow-core--setup-all-dashboard.sh
+  s_27b4262e97fd58::t_a51589ec9e624e 13,66-80
+scripts/eval/setup-all/loopback.py
+  s_27b4262e97fd58::t_65ee817d158fb7 118
+  s_27b4262e97fd58::t_6b38d937f65769 53
+scripts/eval/setup-all/test_eval.py
+  s_27b4262e97fd58::t_d7ac1490c8e881 405-406
+  s_27b4262e97fd58::t_7db59a8a87157b 16,278-283,356-357,445-446,456,481
+  s_27b4262e97fd58::t_584978416dffd1 22,691-700,703-709
+  s_27b4262e97fd58::t_5bd185bc14ed37 701-702
+  s_27b4262e97fd58::t_f780300e70c6e2 366-374,376
+  s_27b4262e97fd58::t_803624a023d6e5 358-360,385-404,407-419
+  s_b2218da34b4cc6::t_1c016fc938b5c1 420,710
+scripts/eval/setup-all/eval.py
+  s_27b4262e97fd58::t_7db59a8a87157b 23,148-149,155-158,215-218,391
+  s_27b4262e97fd58::t_8a3a8ad2ad4080 387
+plugins/yellow-core/CLAUDE.md
+  s_27b4262e97fd58::t_7e4a8927e675a6 35-37
+docs/security.md
+  s_27b4262e97fd58::t_7e4a8927e675a6 976-982
+plugins/yellow-core/lib/setup-all-dashboard.sh
+  s_27b4262e97fd58::t_860ecbeea2c6b8 452,455-466,469
+plugins/yellow-core/references/setup-all/classification.md
+  s_27b4262e97fd58::t_860ecbeea2c6b8 379-383
+plugins/yellow-core/tests/context-observer.bats
+  s_27b4262e97fd58::t_a51589ec9e624e 390-437
+  s_27b4262e97fd58::t_8a3a8ad2ad4080 438-466
+scripts/eval/setup-all/README.md
+  s_27b4262e97fd58::t_7e4a8927e675a6 60
+  s_27b4262e97fd58::t_9425a565e50d13 25-26
+  s_27b4262e97fd58::t_d7ac1490c8e881 42-44
+  s_27b4262e97fd58::t_35f126a466dd0f 61-65,182-188
+  s_27b4262e97fd58::t_abee8437a2f1f3 189
+plugins/yellow-core/commands/statusline/setup.md
+  s_27b4262e97fd58::t_eb4a97094a73f5 48-49,165-167,169,171,313-315,317,319,343-350,359-361,363,365,384-386,410-412,414,416,442,459
+  s_27b4262e97fd58::t_65ee817d158fb7 168,170,316,318,341-342,362,364,413,415
+  s_27b4262e97fd58::t_9acc268abf5b26 494,497
+  s_27b4262e97fd58::t_860ecbeea2c6b8 306-309,320
+plugins/yellow-core/README.md
+  s_27b4262e97fd58::t_7e4a8927e675a6 70-76,80
+  s_27b4262e97fd58::t_d7ac1490c8e881 77-79
+.changeset/claude-216-setup-dashboard.md
+  s_27b4262e97fd58::t_7e4a8927e675a6 10-12
+plugins/yellow-core/lib/statusline-settings.py
+  s_27b4262e97fd58::t_860ecbeea2c6b8 14-15,328-344,535-546,549-554,718,722,752
+  s_27b4262e97fd58::t_a51589ec9e624e 516-534,547-548
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "776ba5a5ffdac8bc482f5199813bca3641ee9ce2",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    },
+    "s_b2218da34b4cc6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c2d-5cd6-7a21-b01d-122f36b71794",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
