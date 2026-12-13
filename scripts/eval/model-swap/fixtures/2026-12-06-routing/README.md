@@ -97,15 +97,18 @@ transcript with its adjacent `.meta.json` privately. Check the exact child
 for each run:
 
 ```bash
-python3 "$runner_dir/research_trace.py" --model opus --min-providers 1 -- "$child_transcript"
+python3 "$runner_dir/research_trace.py" --model claude-opus-5-5 --min-providers 1 -- "$child_transcript"
 ```
 
 Set `child_transcript` to the child path relative to the active Claude
 configuration's `projects/` directory, for example
 `-project/<session-UUID>/subagents/agent-abc123.jsonl`. For a custom profile
 set `CLAUDE_CONFIG_DIR` to its configuration directory. Set `runner_dir` to
-the absolute path of `scripts/eval/model-swap`. Use
-`--model sonnet` for the candidate. Register one qualifying provider for each
+the absolute path of `scripts/eval/model-swap`. Register the full model IDs
+before launch. Both baselines require `claude-opus-5-5`. Use
+`--model claude-sonnet-5-5` for the candidate. The plugin keeps its aliases.
+Reject any trace where the resolved child ID differs from its registered
+arm, even when the family matches. Register one qualifying provider for each
 of `retry-delay`, `json-number` and `cache-policy`, and two for `mixed-export`
 before the first baseline. Pass the corresponding `--min-providers` value.
 The checker requires a completed research-conductor launch, matching high effort and model

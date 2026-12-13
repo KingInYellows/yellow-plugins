@@ -11,6 +11,8 @@ from collections import Counter
 from http.client import responses
 from pathlib import Path
 
+REGISTERED_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5")
+
 # Job creation and polling acknowledgments alone are insufficient evidence for
 # a research answer. Only calls that can return source material qualify.
 SOURCE_TOOLS = {
@@ -278,11 +280,7 @@ def _is_eligible(meta, terminal, efforts, models, expected, completed, minimum):
         return False
     if meta.get("finished") is not True or not terminal or efforts != {"high"}:
         return False
-    return (
-        len(models) == 1
-        and next(iter(models)).startswith(expected)
-        and len(completed) >= minimum
-    )
+    return expected in REGISTERED_MODELS and models == {expected} and len(completed) >= minimum
 
 
 def _process_event(event, state):
@@ -304,10 +302,11 @@ def summarize(events, meta, agent_id, model, minimum):
     completed = Counter(state["calls"][key][0] for key in state["returned"])
     eligible = _is_eligible(
         meta, state["terminal"], state["efforts"], state["models"],
-        f"claude-{model}-", completed, minimum,
+        model, completed, minimum,
     )
     return {
         "eligible_for_quality_grading": eligible,
+        "expected_model": model,
         "models": sorted(state["models"]),
         "efforts": sorted(state["efforts"]),
         "attempted_provider_calls": dict(sorted(attempted.items())),
@@ -355,7 +354,7 @@ def main():
         "trace",
         help="child transcript relative to the active Claude config's projects directory",
     )
-    parser.add_argument("--model", choices=["opus", "sonnet"], required=True)
+    parser.add_argument("--model", choices=REGISTERED_MODELS, required=True)
     parser.add_argument(
         "--min-providers",
         type=int,

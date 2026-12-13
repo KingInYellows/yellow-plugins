@@ -141,8 +141,9 @@ def fixture_parts(agent, allow_bash="0"):
     Empty when the agent lists none, so other specs keep their fingerprints.
     allow_bash is "1" or "0", as prepare records it."""
     rels = [*agent.get("fixtures", []), *agent.get("overlay", [])]
+    browser = [agent["eval_browser"]] if agent.get("browser_session") else []
     if not rels:
-        return []
+        return browser
     h = hashlib.sha256()
     for f in (f for rel in rels for f in fixture_files(rel)):
         with open(f, "rb") as handle:
@@ -158,7 +159,7 @@ def fixture_parts(agent, allow_bash="0"):
         h.update(json.dumps(agent.get("plugins", [])).encode())
         # Whether Bash was approved changes what the run can do.
         h.update(b"bash:" + allow_bash.encode())
-    return [h.hexdigest()]
+    return [h.hexdigest(), *browser]
 
 
 def inputs_digest(spec, rows, allow_bash):
@@ -418,14 +419,20 @@ def _parse_json_docs(text):
         return _parse_ndjson(stripped)
 
 
-def _collect_dicts(node, out):
+def _collect_dicts(node, observations, failures, observed=True):
     if isinstance(node, dict):
-        out.append(node)
-        for value in node.values():
-            _collect_dicts(value, out)
+        if observed:
+            observations.append(node)
+        if _reports_failure(node):
+            failures.append(node)
+        for field, value in node.items():
+            # A summary can invalidate the quiet control, but only an actual
+            # result can establish a hit. Unknown containers never earn credit.
+            if field not in REPORT_METADATA:
+                _collect_dicts(value, observations, failures, observed and field in RESULT_FIELDS)
     elif isinstance(node, list):
         for item in node:
-            _collect_dicts(item, out)
+            _collect_dicts(item, observations, failures, observed)
 
 
 ENTRY_STATUS = ("status", "outcome", "state", "result", "disposition")
@@ -433,6 +440,10 @@ ENTRY_LOCATION = ("route", "path", "url", "page")
 ENTRY_LABEL = ("name", "element", "interaction", "action")
 DIAGNOSTIC_OBJECTS = ("error", "errors", "console", "consoleErrors", "console_errors",
                       "finding", "findings", "diagnostic", "diagnostics")
+RESULT_FIELDS = ("result", "results", "routes", "tests", "steps", "interactions",
+                 "observations", "observed", "actual") + DIAGNOSTIC_OBJECTS
+REPORT_METADATA = ("expected", "expect", "expectations", "expectedResults", "expected_results",
+                   "metadata", "meta", "config", "fixture", "screenshots", "screenshot")
 
 
 def _entry_has_status(entry, wanted, fields=ENTRY_STATUS):
@@ -473,9 +484,7 @@ def _diagnostic_text(entry):
     # The runner specifies what to record but leaves diagnostic field names
     # open. Only descend into diagnostic objects, never into a separate result.
     boundary = ENTRY_LOCATION + ENTRY_LABEL + ENTRY_STATUS
-    excluded = boundary + (
-        "id", "expected", "screenshot", "screenshots", "summary", "results", "routes", "tests"
-    )
+    excluded = boundary + REPORT_METADATA + ("id", "summary", "results", "routes", "tests")
     texts = [_entry_text(entry, (field for field in entry if field not in excluded))]
     for field in DIAGNOSTIC_OBJECTS:
         value = entry.get(field)
@@ -486,15 +495,15 @@ def _diagnostic_text(entry):
 
 
 def _collect_json_entries(found):
-    entries = []
+    entries, failures = [], []
     for path in found:
         with open(path, encoding="utf-8", errors="replace") as handle:
             parsed = _parse_json_docs(handle.read())
         if parsed is None:
             return None
         for doc in parsed:
-            _collect_dicts(doc, entries)
-    return entries
+            _collect_dicts(doc, entries, failures)
+    return entries, failures
 
 
 def _reports_failure(entry):
@@ -507,10 +516,11 @@ def _reports_failure(entry):
 
 
 def _json_check_passes(spec, found):
-    entries = _collect_json_entries(found)
-    if entries is None:
+    report = _collect_json_entries(found)
+    if report is None:
         return False
-    if spec.get("no_failures") and any(map(_reports_failure, entries)):
+    entries, failures = report
+    if spec.get("no_failures") and failures:
         return False
     return all(
         any(_entry_matches_req(entry, req) for entry in entries)
@@ -663,6 +673,7 @@ def prepare(spec_path, work):
     # Recorded so `run` approves Bash exactly as the fingerprints say.
     allow_bash = "1" if os.environ.get("EVAL_ALLOW_BASH") == "1" else "0"
     require_bash_consent(spec["agents"], allow_bash)
+    _bind_browser(spec["agents"], preparing=True)
     spec["eval_allow_bash"] = allow_bash
     # Hashed before anything under <work> changes: a missing fixture stops here.
     fixtures = {aid: fixture_parts(agent, allow_bash) for aid, agent in spec["agents"].items()}
@@ -794,6 +805,46 @@ def prepare(spec_path, work):
     print("prepared %d runs in %s/matrix.tsv" % (len(rows), work))
 
 
+def _browser_binary(path, label, pattern):
+    if not path or not os.path.isabs(path) or not os.path.isfile(path) or not os.access(path, os.X_OK):
+        sys.exit(f"eval: {label} must resolve to an absolute executable path")
+    path = os.path.realpath(path)
+    try:
+        version = subprocess.run([path, "--version"], check=True, capture_output=True,
+                                 text=True, timeout=15).stdout.strip()
+        digest = hashlib.sha256()
+        with open(path, "rb") as binary:
+            for chunk in iter(lambda: binary.read(1024 * 1024), b""):
+                digest.update(chunk)
+    except (OSError, UnicodeError, subprocess.SubprocessError) as err:
+        sys.exit(f"eval: cannot identify {label}: {err}")
+    if not re.fullmatch(pattern, version, re.I):
+        sys.exit(f"eval: unexpected {label} version, check the browser fixture requirements")
+    return {"path": path, "version": version, "sha256": digest.hexdigest()}
+
+
+def _bind_browser(agents, *, preparing):
+    browsers = [agent for agent in agents.values() if agent.get("browser_session")]
+    if not browsers:
+        return
+    # A default Playwright executable can vary with the launch mode and
+    # cache. Require one explicit Chromium for preparation, launch and resume.
+    identity = {
+        "cli": _browser_binary(shutil.which("agent-browser"), "agent-browser", r"agent-browser 0\.10\.0"),
+        "chromium": _browser_binary(
+            os.environ.get("AGENT_BROWSER_EXECUTABLE_PATH"), "AGENT_BROWSER_EXECUTABLE_PATH",
+            r"(?:Chromium|Google Chrome(?: for Testing)?|Chrome Headless Shell|HeadlessChrome) \d+(?:\.\d+){3}",
+        ),
+    }
+    for agent in browsers:
+        if {"PATH", "AGENT_BROWSER_EXECUTABLE_PATH"}.intersection(agent.get("env", {})):
+            sys.exit("eval: browser agents cannot override the verified browser paths")
+        if preparing:
+            agent["eval_browser"] = identity
+        elif agent.get("eval_browser") != identity:
+            sys.exit("run: browser identity differs from prepare; restore the registered CLI and Chromium")
+
+
 def _browser_steps(value):
     # A successful lookup with no matching key is a genuine absence of
     # interaction evidence. A broken read is a runner failure instead.
@@ -841,15 +892,17 @@ def _read_browser_result(path, staged_fp, attempt, env):
     return record
 
 
-def _configure_browser(env, attempt):
+def _configure_browser(env, attempt, identity):
     if env["EVAL_ALLOW_BASH"] != "1" or os.environ.get("EVAL_ALLOW_BASH") != "1":
         sys.exit("run: browser session requires current EVAL_ALLOW_BASH=1")
-    if not shutil.which("agent-browser"):
-        sys.exit("run: install agent-browser before running browser rows")
+    resolved = shutil.which("agent-browser", path=env.get("PATH"))
+    if not resolved or os.path.realpath(resolved) != identity["cli"]["path"]:
+        sys.exit("run: agent-browser path changed after verification")
     for name in list(env):
         if name.startswith("AGENT_BROWSER_") and name != "AGENT_BROWSER_EXECUTABLE_PATH":
             del env[name]
     env["AGENT_BROWSER_SESSION"] = attempt
+    env["AGENT_BROWSER_EXECUTABLE_PATH"] = identity["chromium"]["path"]
     env["EVAL_FINGERPRINT"] = fingerprint(env["EVAL_FINGERPRINT"], attempt)
 
 
@@ -886,7 +939,7 @@ def _run_row(row, agents, out, allow_bash, attempt=None, close_failed=None):
     if agent.get("browser_session"):
         if attempt is None:
             return rid, 0  # Already graded or reusable. Never open or close a browser on a cache hit.
-        _configure_browser(env, attempt)
+        _configure_browser(env, attempt, agent["eval_browser"])
         prompt = _browser_prompt(prompt, rid, attempt)
     tools = agent_tools(sys_prompt, bool(agent.get("plugins")))
 
@@ -996,6 +1049,8 @@ def run(work, jobs, dry_run):
     allow_bash = spec.get("eval_allow_bash", "0")
     effective_bash = "1" if allow_bash == "1" and os.environ.get("EVAL_ALLOW_BASH") == "1" else "0"
     require_bash_consent(spec["agents"], effective_bash)
+    # Verify even fully cached matrices, before consulting any row output.
+    _bind_browser(spec["agents"], preparing=False)
     if "eval_inputs" in spec and inputs_digest(spec, rows, allow_bash) != spec["eval_inputs"]:
         sys.exit("run: agent, plugin, overlay or run-one.sh files changed since prepare; "
                  "rerun prepare so the fingerprints describe what runs")

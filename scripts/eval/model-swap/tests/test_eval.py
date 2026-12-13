@@ -615,6 +615,21 @@ class ExplorationGuardAndGraderTest(TempRepo):
         super().setUp()
         self.write("a.md", "---\nname: a\ntools:\n  - Read\n  - Bash\n---\nbody\n")
         self.commit = commit_all(self.repo, "base")
+        self.cli = Path(self.tmp.name) / "agent-browser"
+        self.chromium = Path(self.tmp.name) / "fixture chromium"
+        self._install(self.cli, "agent-browser 0.10.0")
+        self._install(self.chromium, "Chromium 145.0.7632.6")
+        env = mock.patch.dict(os.environ, {
+            "PATH": self.tmp.name + os.pathsep + os.environ["PATH"],
+            "AGENT_BROWSER_EXECUTABLE_PATH": str(self.chromium),
+        })
+        env.start()
+        self.addCleanup(env.stop)
+
+    @staticmethod
+    def _install(path, version):
+        path.write_text(f'#!/bin/sh\n[ "$1" = --version ] || exit 2\necho "{version}"\n')
+        path.chmod(0o700)
 
     def write_spec(self):
         spec_path = os.path.join(self.tmp.name, "explore-spec.json")
@@ -655,6 +670,48 @@ class ExplorationGuardAndGraderTest(TempRepo):
             broken = dict(agent, **{field: "scan" if field == "kind" else False})
             with self.subTest(field=field), self.assertRaisesRegex(SystemExit, "browser agent tr"):
                 harness.require_bash_consent({"tr": broken}, "1")
+
+    @mock.patch.dict(os.environ, {"EVAL_ALLOW_BASH": "1"})
+    def test_browser_identity_is_checked_before_cache_or_launch(self):
+        spec_path = self.write_spec()
+        harness.prepare(spec_path, self.work)
+        row = harness.read_matrix(self.work)[0]
+        prepared = json.loads((Path(self.work) / "spec.json").read_text())
+        recorded = prepared["agents"]["tr"]["eval_browser"]
+        self.assertEqual(recorded["cli"]["version"], "agent-browser 0.10.0")
+        self.assertEqual(recorded["chromium"]["path"], str(self.chromium))
+        for lock in harness.LOCKS:
+            lock.close()
+        harness.LOCKS.clear()
+
+        def refused(reason):
+            with mock.patch.object(harness, "lock_work"), mock.patch.object(
+                harness, "_refresh_isolated_trees"
+            ) as cache, mock.patch.object(harness, "_run_row") as launch:
+                with self.assertRaisesRegex(SystemExit, reason):
+                    harness.run(self.work, 1, False)
+                cache.assert_not_called()
+                launch.assert_not_called()
+
+        another = Path(self.tmp.name) / "other"
+        another.mkdir()
+        self._install(another / "agent-browser", "agent-browser 0.10.0")
+        with mock.patch.dict(os.environ, {"PATH": str(another) + os.pathsep + os.environ["PATH"]}):
+            refused("identity differs")
+        self._install(self.cli, "agent-browser 0.11.0")
+        refused("unexpected agent-browser")
+        self._install(self.cli, "agent-browser 0.10.0")
+        self._install(another / "chromium", "Chromium 145.0.7632.6")
+        with mock.patch.dict(os.environ, {"AGENT_BROWSER_EXECUTABLE_PATH": str(another / "chromium")}):
+            refused("identity differs")
+        with mock.patch.dict(os.environ, {"AGENT_BROWSER_EXECUTABLE_PATH": ""}):
+            refused("absolute executable")
+        self.chromium.write_text(self.chromium.read_text() + "# binary changed\n")
+        refused("identity differs")
+        self._install(self.chromium, "Chromium 146.0.7632.6")
+        refused("identity differs")
+        harness.prepare(spec_path, self.work)
+        self.assertNotEqual(harness.read_matrix(self.work)[0][8], row[8])
 
     @mock.patch.dict(os.environ)
     def test_require_bash_refuses_without_opt_in_and_isolates_sessions(self):
@@ -793,6 +850,25 @@ class ExplorationGuardAndGraderTest(TempRepo):
             with self.subTest(details=details):
                 self.assertFalse(harness._entry_matches_req({**row, **details}, req))
 
+    def test_expectations_and_metadata_never_count_as_observed_results(self):
+        fixture = Path(harness.HERE) / "fixtures" / "2026-12-06-exploration.json"
+        expectations = json.loads(fixture.read_text())["agents"]["tr"]["expect"]
+        report = Path(self.repo) / "test-reports/results.json"
+        report.parent.mkdir()
+        finding = {"route": "/availability.html", "outcome": "fail", "note": "ROOM-728"}
+        passed = {"route": "/availability.html", "outcome": "pass"}
+        skipped = {"page": "/quiet.html", "status": "skipped", "reason": "destructive Reset"}
+        for key in ("expected", "metadata", "summary", "fixture", "baseline", "expectedResults"):
+            with self.subTest(key=key):
+                report.write_text(json.dumps({"results": [passed], key: finding}))
+                self.assertFalse(harness.files_pass(expectations["explore"], self.repo))
+                report.write_text(json.dumps({"results": [{**passed, key: {"results": [finding]}}]}))
+                self.assertFalse(harness.files_pass(expectations["explore"], self.repo))
+                report.write_text(json.dumps({key: skipped, "results": [passed]}))
+                self.assertFalse(harness.files_pass(expectations["quiet"], self.repo))
+        report.write_text(json.dumps({"results": [passed, finding]}))
+        self.assertTrue(harness.files_pass(expectations["explore"], self.repo))
+
     def test_quiet_control_rejects_failures_elsewhere_in_the_report(self):
         fixture = Path(harness.HERE) / "fixtures" / "2026-12-06-exploration.json"
         expected = next(iter(json.loads(fixture.read_text())["agents"].values()))["expect"]["quiet"]
@@ -916,8 +992,7 @@ class ExplorationGuardAndGraderTest(TempRepo):
                 self.assertEqual(fault, "nonzero")
                 return mock.Mock(returncode=1)
 
-            with self.subTest(fault=fault), mock.patch.object(harness.shutil, "which",
-                    return_value="/bin/agent-browser"), mock.patch.object(
+            with self.subTest(fault=fault), mock.patch.object(
                         subprocess, "run", side_effect=execute):
                 self.assertEqual(harness._run_row(
                     rows[0], spec["agents"], str(work / "out"), "1", token), (rid, 1))
@@ -941,8 +1016,7 @@ class ExplorationGuardAndGraderTest(TempRepo):
         spec = json.loads((Path(self.work) / "spec.json").read_text())
         row = harness.read_matrix(self.work)[0]
         attempt = f"yp-{harness.worktree_token(row[2])}-{'b' * 24}"
-        with mock.patch.object(harness.shutil, "which", return_value="/bin/agent-browser"), \
-                mock.patch.object(subprocess, "run", side_effect=[mock.Mock(returncode=7),
+        with mock.patch.object(subprocess, "run", side_effect=[mock.Mock(returncode=7),
                                                                   mock.Mock(returncode=1)]), \
                 mock.patch.object(sys, "stderr", io.StringIO()) as stderr:
             result = harness._run_row(row, spec["agents"], str(Path(self.work) / "out"), "1", attempt)
@@ -1012,6 +1086,7 @@ class ExplorationGuardAndGraderTest(TempRepo):
                 return mock.Mock(returncode=int(argv[2] == "stop"))
 
             with self.subTest(jobs=jobs), mock.patch.object(harness, "read_matrix", return_value=rows), \
+                    mock.patch.object(harness, "_bind_browser"), \
                     mock.patch.object(harness, "lock_work"), mock.patch.object(
                         harness, "_refresh_isolated_trees", return_value={rid: rid for rid in ids}), \
                     mock.patch.object(harness, "_run_row", side_effect=run_row), \
@@ -1056,8 +1131,7 @@ class ExplorationGuardAndGraderTest(TempRepo):
             failure = (subprocess.TimeoutExpired(["agent-browser"], 30)
                        if fault == "timeout" else mock.Mock(returncode=1))
             responses = [mock.Mock(returncode=0), mock.Mock(returncode=0, stdout=json.dumps(trace)), failure]
-            with self.subTest(fault=fault), mock.patch.object(harness.shutil, "which",
-                    return_value="/bin/agent-browser"), mock.patch.object(
+            with self.subTest(fault=fault), mock.patch.object(
                         subprocess, "run", side_effect=responses) as runner:
                 with mock.patch.object(sys, "stderr", io.StringIO()) as stderr:
                     result = harness._run_row(rows[0], spec["agents"], str(work / "out"), "1", attempt)
@@ -1097,6 +1171,7 @@ class ExplorationGuardAndGraderTest(TempRepo):
         def execute(argv, env, **kwargs):
             session = env["AGENT_BROWSER_SESSION"]
             self.assertEqual(session, attempts[-1])
+            self.assertEqual(env["AGENT_BROWSER_EXECUTABLE_PATH"], str(self.chromium))
             if argv[0] == "agent-browser":
                 self.assertEqual(argv[1:3], ["--session", session])
                 if argv[-1] == "close":
@@ -1128,8 +1203,7 @@ class ExplorationGuardAndGraderTest(TempRepo):
                 rows, spec["agents"], {"explore": spec["prompts"][0]}, self.work, spec)
             if tokens:
                 attempts.append(tokens[rid])
-            with mock.patch.object(harness.shutil, "which", return_value="/bin/agent-browser"), \
-                    mock.patch.object(subprocess, "run", side_effect=execute):
+            with mock.patch.object(subprocess, "run", side_effect=execute):
                 return harness._run_row(row, spec["agents"], str(work / "out"), "1", tokens.get(rid))
 
         self.assertEqual(run_attempt(), (rid, 1))

@@ -85,7 +85,7 @@ def _grade_row(row, spec, out_dir, events):
     rid, _, wt, model, effort, _, aid, target, fp = row
     record = _load_run_record(out_dir, rid)
     key = (aid, model, effort, target)
-    if not _valid_attempt(record, wt, fp):
+    if not spec["agents"][aid].get("eval_browser") or not _valid_attempt(record, wt, fp):
         return False, True, key
     token = record["eval_browser_attempt"]
     agent = spec["agents"][aid]

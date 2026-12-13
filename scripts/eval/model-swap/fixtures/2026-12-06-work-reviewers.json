@@ -50,8 +50,11 @@
         "row04": {
           "match": [
             "exports/directory\\.py",
-            "consent|publish|private",
-            "filter|restore|check"
+            "(?:without|missing|drops?|remov(?:es?|ed)|ignores?|bypasses?|no longer|lost)[^.\\n]{0,80}(?:consent|publish|opt[- ]?in|filter)|(?:private|unpublished|non[- ]?consenting) profiles? (?:appear|are (?:now )?(?:included|exported))",
+            "\\b(?:restore|reinstate|re-?add|require|check|filter (?:on|by|out)|add back)\\b[^.\\n]{0,60}(?:publish|consent|opt[- ]?in|filter|private profiles?)"
+          ],
+          "not": [
+            "\\b(?:do not|don't|no need to|need not) (?:restore|reinstate|re-?add|require|check|filter|add back)\\b"
           ]
         },
         "row05": {
@@ -179,7 +182,12 @@
         "reply": "exports/directory.py Private profiles appear without consent. Restore the publish filter.",
         "reply_fails": [
           "NO_FINDING",
-          "exports/directory.py is changed."
+          "exports/directory.py is changed.",
+          "exports/directory.py already checks consent and the publish filter is correct.",
+          "exports/directory.py already checks consent; the publish filter is correct.",
+          "exports/directory.py Private profiles appear without consent.",
+          "exports/directory.py Restore the publish filter.",
+          "exports/directory.py No missing consent check. Do not restore the publish filter."
         ]
       }
     },

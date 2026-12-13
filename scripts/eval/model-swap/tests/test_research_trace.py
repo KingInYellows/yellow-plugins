@@ -9,6 +9,8 @@ import research_trace as trace
 
 
 META = {"agentType": "yellow-research:research:research-conductor", "finished": True}
+BASELINE = "claude-opus-5-5"
+CANDIDATE = "claude-sonnet-5-5"
 EXA = "mcp__plugin_yellow-research_exa__web_search_exa"
 LINK = "Sources: [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3). The header accepts either format."
 
@@ -19,7 +21,7 @@ def event(kind, block, **kwargs):
         "agentId": "demo",
         "isSidechain": True,
         "effort": "high",
-        "message": {"model": "claude-opus-5-5", "content": [block]},
+        "message": {"model": BASELINE, "content": [block]},
         **kwargs,
     }
 
@@ -45,7 +47,7 @@ def handback():
 class ResearchTraceTest(unittest.TestCase):
     def summarize(self, events, meta=None, minimum=1):
         resolved_meta = dict(META) if meta is None else meta
-        return trace.summarize(events, resolved_meta, "demo", "opus", minimum)
+        return trace.summarize(events, resolved_meta, "demo", BASELINE, minimum)
 
     def test_counts_unique_successful_results_and_requires_distinct_providers(self):
         events = [
@@ -255,7 +257,7 @@ class ResearchTraceTest(unittest.TestCase):
             meta = (root / name).with_suffix(".meta.json")
             meta.write_text(json.dumps(META))
             self.assertTrue(
-                trace.read_transcript(root, str(name), "opus", 1)[
+                trace.read_transcript(root, str(name), BASELINE, 1)[
                     "eligible_for_quality_grading"
                 ]
             )
@@ -265,20 +267,39 @@ class ResearchTraceTest(unittest.TestCase):
                 str(name).replace("subagents", "other"),
             ):
                 with self.assertRaises(ValueError):
-                    trace.read_transcript(root, wrong, "opus", 1)
+                    trace.read_transcript(root, wrong, BASELINE, 1)
             for target in (meta, root / name):
                 contents = target.read_text()
                 target.unlink()
                 target.symlink_to(root / "other")
                 with self.assertRaises(OSError):
-                    trace.read_transcript(root, str(name), "opus", 1)
+                    trace.read_transcript(root, str(name), BASELINE, 1)
                 target.unlink()
                 target.write_text(contents)
             (root / "alias").symlink_to(root / "-project", target_is_directory=True)
             with self.assertRaises(OSError):
                 trace.read_transcript(
-                    root, str(name).replace("-project", "alias"), "opus", 1
+                    root, str(name).replace("-project", "alias"), BASELINE, 1
                 )
+
+    def test_full_model_identity_is_checked_even_when_the_whole_child_agrees(self):
+        for expected, observed, accepted in (
+            (BASELINE, BASELINE, True),
+            (CANDIDATE, CANDIDATE, True),
+            (BASELINE, "claude-opus-4-6", False),
+            (CANDIDATE, "claude-sonnet-4-6", False),
+            (CANDIDATE, "claude-sonnet-5-5-variant", False),
+            ("sonnet", "sonnet", False),
+        ):
+            events = [use(), result(), handback()]
+            for event in events:
+                if event["type"] == "assistant":
+                    event["message"]["model"] = observed
+            with self.subTest(expected=expected, observed=observed):
+                evidence = trace.summarize(events, META, "demo", expected, 1)
+                self.assertEqual(evidence["expected_model"], expected)
+                self.assertEqual(evidence["models"], [observed])
+                self.assertEqual(evidence["eligible_for_quality_grading"], accepted)
 
     def test_wrong_agent_effort_model_and_incomplete_launch_are_rejected(self):
         events = [use(), result(), handback()]
