@@ -6,7 +6,6 @@ argument-hint: '[observer [enable|disable [--yes] | status]]'
 allowed-tools:
   - Bash
   - Read
-  - Write
   - AskUserQuestion
 ---
 
@@ -45,11 +44,13 @@ nothing), which the reference file lists.
 
 ## Workflow
 
-Batch operations into single Bash calls to minimize round-trips.
+Keep each expanded plugin root on its own line as literal data. Stop before
+running a block if the root spans lines or the placeholder is unresolved.
+Keep `--session` on every settings helper call. Use the state labels below.
+Never read the settings or backup contents into the conversation. A previous
+command or a custom field can contain private arguments.
 
 ### Step 1: Check Prerequisites and Existing State (ONE Bash call)
-
-Run all checks in a single command:
 
 ```bash
 CONFIG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
@@ -68,20 +69,6 @@ printf '\n=== Existing State ===\n'
 [ -d "$CONFIG" ] && printf 'claude_dir: exists\n' || printf 'claude_dir: missing\n'
 [ -f "$CONFIG/yellow-statusline.py" ] && printf 'script: exists\n' || printf 'script: missing\n'
 [ -f "$CONFIG/settings.json" ] && printf 'settings: exists\n' || printf 'settings: missing\n'
-
-if [ -f "$CONFIG/settings.json" ]; then
-  if python3 -c "import json, sys; d=json.load(open(sys.argv[1])); print('statusLine:', json.dumps(d.get('statusLine', 'NONE')))" "$CONFIG/settings.json" 2>/dev/null; then
-    :
-  else
-    # Check if failure is due to JSONC comments
-    if python3 -c "import re, sys; raw=open(sys.argv[1]).read(); exit(0 if re.search(r'(^\s*//|/\*)', raw, re.MULTILINE) else 1)" "$CONFIG/settings.json" 2>/dev/null; then
-      printf 'settings_parse: ERROR (JSONC comments detected)\n'
-    else
-      printf 'settings_parse: ERROR (invalid JSON)\n'
-    fi
-  fi
-  python3 -c "import json, sys; d=json.load(open(sys.argv[1])); print('disableAllHooks:', d.get('disableAllHooks', False))" "$CONFIG/settings.json" 2>/dev/null
-fi
 
 printf '\n=== Plugin Detection ===\n'
 plugin_cache="$CONFIG/plugins/cache"
@@ -163,10 +150,27 @@ else
 fi
 
 printf '\n=== Context Observer ===\n'
-python3 "${CLAUDE_PLUGIN_ROOT}/lib/statusline-settings.py" status --settings "$CONFIG/settings.json" \
-  --observer-src "${CLAUDE_PLUGIN_ROOT}/lib/context-observer.py" \
+{ IFS= read -r _sl_root && ! IFS= read -r _sl_extra; } <<'YP_SL_842a641666d093f99a2051b0c008de65' || exit 1
+${CLAUDE_PLUGIN_ROOT}
+YP_SL_842a641666d093f99a2051b0c008de65
+case "$_sl_root/" in /|*//*|*/./*|*/../*) exit 1 ;; /*) ;; *) exit 1 ;; esac
+[ ! -L "$_sl_root" ] && [ ! -L "$_sl_root/lib" ] && [ ! -L "$_sl_root/lib/statusline-settings.py" ] || exit 1
+[ -f "$_sl_root/lib/statusline-settings.py" ] && [ -r "$_sl_root/lib/statusline-settings.py" ] || exit 1
+python3 "$_sl_root/lib/statusline-settings.py" status --session --revision --settings "$CONFIG/settings.json" \
   --observer-dest "$CONFIG/yellow-context-observer.py" \
-  | python3 -c 'import json, sys; d = json.load(sys.stdin); print("observer:", d["action"], d.get("error_code") or "", d.get("reason") or "")' \
+  | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+if d["error_code"] == "settings_jsonc":
+    print("settings_parse: ERROR (JSONC comments detected)")
+elif d["error_code"] == "settings_invalid":
+    print("settings_parse: ERROR (invalid JSON)")
+if "entry_revision" in d:
+    print("entry_revision:", d["entry_revision"])
+    print("statusLine:", "configured" if d["configured"] else "NONE")
+    print("disableAllHooks:", d["hooks"])
+print("observer:", d["action"], d["error_code"] or "", d.get("reason") or "")
+' \
   || printf 'observer: error probe_failed\n'
 ```
 
@@ -179,7 +183,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/lib/statusline-settings.py" status --settings "$C
   "Python 3.7+ required (found X.Y). Please upgrade."
 - `disableAllHooks: True` → warn: "Your settings have `disableAllHooks: true`.
   The statusline will not appear until you disable that setting."
-- `statusLine:` not `NONE` → note the existing config for Step 4.
+- `statusLine: configured` → require the existing-statusline choice in Step 5.
 - `plugin_filter: NONE` → tell the user the plugin list could not be read, so
   a plugin left only in the cache (uninstalled) may still get a segment.
 - `settings_parse: ERROR (JSONC comments detected)` → stop with error:
@@ -234,34 +238,13 @@ Rules for building these dicts:
 If no plugins with MCP servers were detected, set `DETECTED_PLUGINS = {}` and
 skip the MCP health segment in the generated script.
 
-### Step 3: Generate and Write the Python Script
+### Step 3: Prepare the Script Inputs
 
-Resolve the absolute home path first:
-
-```bash
-python3 -c "import os; print(os.path.expanduser('~'))"
-```
-
-Use the Write tool to create `$CONFIG/yellow-statusline.py` (with
-`CONFIG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"` resolved to an absolute path) from the
-template below, replacing every `REPLACE_WITH_…` placeholder: `GENERATED_AT`
-(ISO timestamp), `DETECTED_PLUGINS`, `ENV_REQUIREMENTS` (Step 2), and
-`RUVECTOR_CHECK` (`True` when yellow-ruvector is installed).
-
-Create `$CONFIG` if it does not exist:
+Resolve the absolute config directory. Keep the template values in memory
+until the user approves the installation in Step 5.
 
 ```bash
-mkdir -p "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-```
-
-The generated script content is the template at
-`${CLAUDE_PLUGIN_ROOT}/references/statusline-setup/statusline-template.py`.
-Read it and write it verbatim except for those placeholders.
-
-After writing, set executable:
-
-```bash
-chmod +x "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/yellow-statusline.py"
+python3 -c "import os; print(os.path.abspath(os.environ.get('CLAUDE_CONFIG_DIR') or os.path.expanduser('~/.claude')))"
 ```
 
 ### Step 4: Preview and Conflict Check
@@ -291,13 +274,8 @@ Alert (2 lines):
 Use actual detected plugin data for the preview. Show which env vars are
 currently missing.
 
-If an existing `statusLine` was found in Step 1, show it prominently, and say
-when it includes the context observer (Step 5 keeps that stage):
-
-```text
-Existing statusline detected:
-  command: "python3 /home/user/.claude/some-other-statusline.py"
-```
+When Step 1 reports an existing statusline, say "Existing statusline
+detected." Explain that replacement keeps the observer stage if enabled.
 
 ### Step 5: Confirm and Install
 
@@ -315,52 +293,68 @@ Use AskUserQuestion to get confirmation.
 >
 > Options: "Replace existing" / "Back up existing and replace" / "Cancel"
 
-If the user cancels the fresh install: print "Setup cancelled. statusLine was
-not set (the generated script at $CONFIG/yellow-statusline.py remains)." and
-stop.
+On "No, cancel", "Cancel", or a missing or ambiguous answer, report
+"Setup cancelled. Statusline unchanged." and return immediately. Make no
+further tool calls. Skip Steps 5b and 6, including when `/setup:all` requested
+the refresh. The user can run `/statusline:setup observer` separately.
 
-If the user cancels replacing an existing statusline: print "statusLine not
-replaced (the generated script at $CONFIG/yellow-statusline.py was
-updated).", run Step 5b (the observer can still be composed ahead of the
-existing statusline), report what it changed, and stop without Step 6.
+For both blocks that take `--expected-entry`, substitute only the exact
+64 lowercase hex characters from Step 1 for `STEP1_REVISION`. Stop if missing
+or malformed. If the helper reports `settings_changed`, stop and tell the
+user to restart setup to confirm the new entry. Never reuse the old consent.
 
-If user chose "Back up existing and replace":
+On "Back up existing and replace", save the full `statusLine` entry and the
+generated script if present. Leave files named by the old command alone.
+Require exit 0 and `action: "backed-up"`. Report the private `backup`
+directory. On any failure, report the error and stop before replacement.
 
 ```bash
 CONFIG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-python3 -c "
-import json, os, shlex, shutil, sys
-settings_path = sys.argv[1]
-try:
-    with open(settings_path) as f:
-        cmd = json.load(f).get('statusLine', {}).get('command', '')
-    # Extract the script path (last token handles 'python3 /path/to/script.py')
-    parts = shlex.split(cmd)
-    script = parts[-1] if parts else ''
-    if script and os.path.isfile(script):
-        shutil.copy2(script, script + '.backup')
-        print(f'Backed up {script} -> {script}.backup')
-    else:
-        print('No existing statusline script found to back up.', file=__import__('sys').stderr)
-except Exception as e:
-    print(f'Backup skipped: {e}', file=__import__('sys').stderr)
-" "$CONFIG/settings.json"
+{ IFS= read -r _sl_root && ! IFS= read -r _sl_extra; } <<'YP_SL_842a641666d093f99a2051b0c008de65' || exit 1
+${CLAUDE_PLUGIN_ROOT}
+YP_SL_842a641666d093f99a2051b0c008de65
+case "$_sl_root/" in /|*//*|*/./*|*/../*) exit 1 ;; /*) ;; *) exit 1 ;; esac
+[ ! -L "$_sl_root" ] && [ ! -L "$_sl_root/lib" ] && [ ! -L "$_sl_root/lib/statusline-settings.py" ] || exit 1
+[ -f "$_sl_root/lib/statusline-settings.py" ] && [ -r "$_sl_root/lib/statusline-settings.py" ] || exit 1
+python3 "$_sl_root/lib/statusline-settings.py" backup --session --expected-entry STEP1_REVISION \
+  --settings "$CONFIG/settings.json" --statusline "$CONFIG/yellow-statusline.py"
 ```
 
-Then point `statusLine` at the script. `statusline-settings.py` is the only
-writer of `statusLine.command`: it keeps an already-composed context observer
-stage, writes atomically (through a symlinked settings.json), refuses JSONC,
-and backs up invalid JSON to `settings.json.corrupt.backup` before starting
-fresh:
+Only after "Yes, install", "Replace existing", or a successful requested
+backup, create the config directory if needed.
+
+```bash
+mkdir -p "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+```
+
+Pass the detected configuration as one JSON line in the quoted block below.
+Replace `plugins` and `env` with the two Step 2 dictionaries and set `ruvector`
+to `true` when yellow-ruvector is installed. Use names only, never values.
+Use an empty map only for an empty detection result.
+
+The helper renders the shipped template to a private executable sibling and
+runs it with mock data. It requires nonempty output and exit 0 within five
+seconds. It checks the approved entry again before replacing the live script atomically.
+It retains unrelated edits and the observer stage when writing settings.
 
 ```bash
 CONFIG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-python3 "${CLAUDE_PLUGIN_ROOT}/lib/statusline-settings.py" statusline --settings "$CONFIG/settings.json" \
+{ IFS= read -r _sl_root && ! IFS= read -r _sl_extra; } <<'YP_SL_842a641666d093f99a2051b0c008de65' || exit 1
+${CLAUDE_PLUGIN_ROOT}
+YP_SL_842a641666d093f99a2051b0c008de65
+case "$_sl_root/" in /|*//*|*/./*|*/../*) exit 1 ;; /*) ;; *) exit 1 ;; esac
+[ ! -L "$_sl_root" ] && [ ! -L "$_sl_root/lib" ] && [ ! -L "$_sl_root/lib/statusline-settings.py" ] || exit 1
+[ -f "$_sl_root/lib/statusline-settings.py" ] && [ -r "$_sl_root/lib/statusline-settings.py" ] || exit 1
+python3 "$_sl_root/lib/statusline-settings.py" statusline --session --settings "$CONFIG/settings.json" \
+  --expected-entry STEP1_REVISION \
   --observer-dest "$CONFIG/yellow-context-observer.py" \
-  --statusline "$CONFIG/yellow-statusline.py"
+  --statusline "$CONFIG/yellow-statusline.py" <<'YP_SL_DATA_c4bed06bb425cee2fc8064d867f4ce98'
+{"plugins":{},"env":{},"ruvector":false}
+YP_SL_DATA_c4bed06bb425cee2fc8064d867f4ce98
 ```
 
-On `action: "statusline-set"` report `proposed_command`. On
+Require exit 0 and a success action. On `action: "statusline-set"` report
+the new `proposed_command`. On
 `action: "recovered"` also say settings.json was not valid JSON and was reset,
 with the original saved at `backup`. On `action: "error"` show `reason` and
 stop.
@@ -374,20 +368,16 @@ turns it on here. Headless `claude -p` sessions render no statusline, so
 composition rules, the manual merge or the removal steps, Read
 `${CLAUDE_PLUGIN_ROOT}/references/statusline-setup/context-observer.md`.
 
-Every command below uses `CONFIG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"`,
-`--settings "$CONFIG/settings.json"`, `--observer-dest
-"$CONFIG/yellow-context-observer.py"` and `--statusline
-"$CONFIG/yellow-statusline.py"`; `install` also takes `--observer-src
-"${CLAUDE_PLUGIN_ROOT}/lib/context-observer.py"` (all of these are the
-script's defaults, so they may be left out). Each prints one JSON object
-(`action`, `error_code`, `existing_command`, `proposed_command`, `settings`,
-`backup`, `observer`, `reason`).
+Use the install block for all observer actions, replacing only `install`
+with `plan` or `remove` as needed. Keep `--session`. Report the action,
+backup path when present and any error code and reason. Observer changes
+can wrap an existing private command, so describe the change by its action.
 
 **Non-interactive (`observer enable --yes`, `observer disable --yes`,
 `observer status`).** `status`: run the Step 1 probe and print `enabled`,
 `refresh`, `not-enabled` or `unknown` (with `error_code`) plus `reason`;
 stop. `enable --yes`: skip the questions and run `install` (report
-`installed`, `upgraded` or `refreshed`, `backup`, and `proposed_command`).
+`installed`, `upgraded` or `refreshed`, and `backup` if present).
 `disable --yes`: skip the question and run `remove`. Any `action: "error"` is
 handled as below. Without `--yes`, use the questions. When Step 1 reported
 the observer state unknown (after re-probing if Step 5 returned
@@ -397,14 +387,19 @@ of changing anything.
 **Observer not enabled (Step 1).** Ask via AskUserQuestion: "Record context
 observations for session handoffs? (opt-in, off by default)" — "No, leave it
 off" (first) / "Yes, enable it". On No, print "Context observer not enabled."
-and continue. On Yes, run `plan`, show `existing_command` and
-`proposed_command`, and confirm via AskUserQuestion ("Apply" / "Cancel"). On
+and continue. On Yes, run `plan`. Explain that the observer will run before
+the configured command and confirm via AskUserQuestion ("Apply" / "Cancel"). On
 Apply run:
 
 ```bash
 CONFIG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-python3 "${CLAUDE_PLUGIN_ROOT}/lib/statusline-settings.py" install --settings "$CONFIG/settings.json" \
-  --observer-src "${CLAUDE_PLUGIN_ROOT}/lib/context-observer.py" \
+{ IFS= read -r _sl_root && ! IFS= read -r _sl_extra; } <<'YP_SL_842a641666d093f99a2051b0c008de65' || exit 1
+${CLAUDE_PLUGIN_ROOT}
+YP_SL_842a641666d093f99a2051b0c008de65
+case "$_sl_root/" in /|*//*|*/./*|*/../*) exit 1 ;; /*) ;; *) exit 1 ;; esac
+[ ! -L "$_sl_root" ] && [ ! -L "$_sl_root/lib" ] && [ ! -L "$_sl_root/lib/statusline-settings.py" ] || exit 1
+[ -f "$_sl_root/lib/statusline-settings.py" ] && [ -r "$_sl_root/lib/statusline-settings.py" ] || exit 1
+python3 "$_sl_root/lib/statusline-settings.py" install --session --settings "$CONFIG/settings.json" \
   --observer-dest "$CONFIG/yellow-context-observer.py" \
   --statusline "$CONFIG/yellow-statusline.py"
 ```
@@ -430,46 +425,46 @@ file's Removal section (edit the prefix by hand); `settings_jsonc` and the
 other settings-shape codes → offer the manual merge from the reference file
 with `${CLAUDE_PLUGIN_ROOT}` resolved.
 
-### Step 6: Validate and Report
+### Step 6: Verify Installation and Report
 
-Run the generated script with mock data to verify it works:
+Re-run Step 1's `=== Context Observer ===` probe. Report its `action` as
+enabled, not enabled or unknown (`error_code`). For `refresh`, report enabled
+with an outdated copy or stage and suggest `/statusline:setup observer`.
 
-```bash
-echo '{"model":{"display_name":"Test","id":"test"},"context_window":{"used_percentage":45,"remaining_percentage":55,"context_window_size":200000},"cost":{"total_duration_ms":120000},"cwd":"/tmp"}' | python3 "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/yellow-statusline.py"
-```
-
-If the output is non-empty and the exit code is 0, report success.
-
-Re-run Step 1's `=== Context Observer ===` probe and report the observer from
-its `action` (`enabled` → enabled; `refresh` → enabled, but the installed
-copy or stage is outdated, so suggest re-running `/statusline:setup observer`;
-`not-enabled` → not enabled; `error` → unknown, with `error_code`), not from
-the Step 5b answer.
-
-Read back `$CONFIG/settings.json` (same `CONFIG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"`
-as Step 1) to confirm `statusLine` is present:
+Verify the installed command, including its optional observer. On failure or
+a missing label, report verification failure and stop. Keep the command private.
 
 ```bash
 CONFIG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-python3 -c "import json, sys; d=json.load(open(sys.argv[1])); print('statusLine:', json.dumps(d.get('statusLine'), indent=2))" "$CONFIG/settings.json"
-sed -n 's/^STATUSLINE_VERSION = "\(.*\)"$/version: \1/p' "$CONFIG/yellow-statusline.py"
+{ IFS= read -r _sl_root && ! IFS= read -r _sl_extra; } <<'YP_SL_842a641666d093f99a2051b0c008de65' || exit 1
+${CLAUDE_PLUGIN_ROOT}
+YP_SL_842a641666d093f99a2051b0c008de65
+case "$_sl_root/" in /|*//*|*/./*|*/../*) exit 1 ;; /*) ;; *) exit 1 ;; esac
+_sl_helper="$_sl_root/lib/statusline-settings.py"
+[ ! -L "$_sl_root" ] && [ ! -L "$_sl_root/lib" ] && [ ! -L "$_sl_helper" ] || exit 1
+[ -f "$_sl_helper" ] && [ -r "$_sl_helper" ] || exit 1
+python3 -I -B - "$_sl_helper" "$CONFIG" 2>/dev/null <<'PY' || exit 1
+import runpy, sys
+probe = runpy.run_path(sys.argv[1])["installation_fields"]
+_, version, command, _ = probe(sys.argv[2])
+if not version or command != "yellow":
+    sys.exit(1)
+print("statusLine: configured\nversion:", version)
+PY
 ```
 
-Display the final report, substituting the actual `$CONFIG` value and the
-`version:` line printed above (the installed script's `STATUSLINE_VERSION`, so
-the report never drifts from the template):
+Fill in the actual configuration directory and version.
 
 ```text
 Yellow Plugins Statusline — Installed
-======================================
 
   Script:    $CONFIG/yellow-statusline.py
-  Settings:  $CONFIG/settings.json (statusLine key added)
+  Settings:  $CONFIG/settings.json (statusLine configured)
   Plugins:   X detected (Y with MCP servers)
   Observer:  enabled | not enabled | unknown (<error_code>)   (measured)
   Version:   <version printed above>
 
-The statusline will appear after your next assistant message.
+With hooks enabled, look for the statusline after the next assistant message.
 
 To reconfigure:  /statusline:setup  (re-run after installing new plugins)
 To disable the observer only:  /statusline:setup observer
@@ -490,11 +485,10 @@ Then ask via AskUserQuestion: "What would you like to do next?" with options:
 | settings.json has JSONC comments | "Your settings.json contains JSONC comments. Please remove all comments." | Stop |
 | settings.json invalid JSON | "Could not parse settings.json. A fresh file will be created." | Warn, create new |
 | settings.json write failed | "Could not write settings.json. Check permissions on $CONFIG/." | Stop |
-| Script validation failed | "Generated script produced no output. Check Python installation." | Stop before writing settings |
+| Script validation failed | "The generated script failed validation. The previous script and settings are unchanged." | Stop before replacement |
 | disableAllHooks is true | "Warning: disableAllHooks is true — statusline won't appear." | Warn, continue |
-| User cancels the fresh install | "Setup cancelled. statusLine was not set (the generated script remains)." | Stop |
-| User cancels replacing a statusline | "statusLine not replaced (the generated script was updated)." | Run Step 5b, then stop |
+| User cancels installation or replacement | "Setup cancelled. Statusline unchanged." | Stop before any write or observer action |
 | Observer plan/install/remove error | Show `reason`; statusLine.command unchanged | Route by `error_code` (Step 5b), continue |
 | Observer probe error | "Observer state unknown: `<error_code>`" | Report it; do not offer to enable |
-| Backup copy failed | "Could not back up existing script. Proceeding without backup." | Warn, continue |
+| Backup failed | Report the error and leave the statusline unchanged. | Stop before replacement |
 

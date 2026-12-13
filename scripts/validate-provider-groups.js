@@ -89,6 +89,12 @@ const PROVIDER_ROUTER_TABLE_DRIFT = PROVIDER + '-006';
 const PROVIDER_ARTIFACT_MISSING = PROVIDER + '-007';
 const PROVIDER_CONSUMER_SITE_DRIFT = PROVIDER + '-008';
 
+const SETUP_DASHBOARD = path.join(
+  'plugins',
+  'yellow-core',
+  'lib',
+  'setup-all-dashboard.sh'
+);
 const SETUP_ALL_RELATIVE = path.join(
   'plugins',
   'yellow-core',
@@ -206,7 +212,7 @@ const CONSUMER_SITES = [
   },
   {
     group: 'remote-agent',
-    path: SETUP_ALL_RELATIVE,
+    path: SETUP_DASHBOARD,
     marker: 'setup-all-remote-agent-tooling',
     obligations: [
       {
@@ -265,7 +271,7 @@ const LOCAL_AGENT_SITES = [
     },
   },
   {
-    path: SETUP_ALL_RELATIVE,
+    path: SETUP_DASHBOARD,
     marker: 'setup-all-remote-agent-tooling',
     describe: 'the executable provider tooling probe (comments do not count)',
     check: (slice, agent) => {

@@ -137,6 +137,8 @@ const SCAN_FILES = [
   'docs/security.md',
   'plugins/yellow-codex/CLAUDE.md',
   'plugins/yellow-core/commands/setup/all.md',
+  'plugins/yellow-core/lib/setup-all-dashboard.sh',
+  'plugins/yellow-core/references/setup-all/classification.md',
 ];
 
 const WORD_NUMBERS = Object.assign(Object.create(null), {
@@ -162,7 +164,7 @@ const NEG =
 
 const PATTERNS = [
   // TOTAL. The trailing lookahead stops double-firing on "3 reviewer CLIs",
-  // which family C owns (three real cases in yellow-core/setup/all.md).
+  // which family C owns (including the setup classification reference).
   {
     id: 'T1',
     family: 'TOTAL',

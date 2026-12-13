@@ -41,7 +41,7 @@ skills from Claude command wrappers. See
 | `/stack:status`         | Report which stacked-PR provider is active and classify the state as `UNSELECTED`, `READY_GRAPHITE`, `READY_GITHUB`, `CONFLICT`, `CONFIG_MISMATCH`, `MANAGED_CONFLICT`, or `PARTIAL_TOOLING` (read-only) |
 | `/stack:select`         | Select the active stacked-PR provider (`graphite` or `github`) at `user`/`project`/`local` scope — shows the exact `claude plugin` commands first, refuses managed-scope conflicts, never edits settings JSON, never falls back |
 | `/statusline:setup`     | Generate and install an adaptive statusline for plugins; `observer` enables, refreshes or disables the opt-in context observer |
-| `/setup:all`            | Run setup for all installed marketplace plugins with unified dashboard; probes only the repository's stack provider and ignores plugins left only in the plugin cache. The yellow-goal row requires goal-gen 0.5.0 |
+| `/setup:all`            | Check installed plugins, run the setups you choose, then refresh readiness. Recommendations, unknown status, inactive providers and stale cache entries stay out of the setup menu. The yellow-goal row requires goal-gen 0.5.0 |
 | `/setup:claude-web`     | Audit a repository and scaffold files Claude Code Web needs (`.claude/settings.json`, `scripts/install_pkgs.sh`, `.gitattributes`, `.gitignore`, `.github/workflows/claude.yml`) |
 | `/worktree:cleanup`     | Scan git worktrees, classify by state, and remove stale worktrees with safeguards |
 | `/worktree:restack` | Restack branches in separate worktrees; restore after; pause with `--continue` / `--abort` |
@@ -62,7 +62,27 @@ labels each recorded worktree `on branch`, `detached`, `moved`, `missing`,
 
 `/statusline:setup` copies a generated `yellow-statusline.py` into your Claude
 config directory. That copy does not change when yellow-core updates, so re-run
-`/statusline:setup` after an upgrade to pick up template fixes.
+`/statusline:setup` after an upgrade to pick up template fixes. The command
+previews the change before writing. Cancel leaves the script and settings
+alone and ends the refresh. Run `/statusline:setup observer` separately to
+change just the observer.
+
+Choosing **Back up existing and replace** creates a new private directory
+under the config directory. It contains `statusLine.json` with the full
+previous entry and, if present, the old `yellow-statusline.py`. It leaves
+other commands and their arguments alone. To restore, put the saved script
+back if one was saved and restore just the `statusLine` entry in
+`settings.json`. Keep the backup private. Both the setup dashboard and
+the final installation check verify that the configured command runs the
+generated script, including through the supported observer. The final
+check reports failure if a different command is active or the script
+has links. The previous command and custom fields stay private.
+
+After approval, setup tests a private executable copy with sample data.
+An error, timeout or blank result leaves the active script and settings
+unchanged. A successful test lets setup replace the script atomically,
+then update settings. If only the settings write fails, the validated
+script can already be installed. Check permissions before retrying.
 
 Statusline 1.0.1 runs `git --no-optional-locks status`, so a refresh killed by
 its 2-second timeout no longer leaves a stale `.git/index.lock` that blocks your
