@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import secrets
 import stat
 import subprocess
 import sys
@@ -17,6 +18,7 @@ AUTH = {
 # Keep the checkout and Claude Action revisions aligned with claude.yml.
 TEMPLATE = """\
 # Inactive example. Review costs, runner isolation and environment protection first.
+# The resolved prompt can expose the entire README in run logs.
 name: Manual README check
 on:
   workflow_dispatch:
@@ -67,6 +69,7 @@ jobs:
           import os
           import stat
           import sys
+          import tempfile
 
           try:
               fd = os.open("README.md", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -85,11 +88,15 @@ jobs:
           except UnicodeDecodeError:
               sys.exit("Expected a UTF-8 README.md")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              config = tempfile.mkdtemp(dir=os.environ["RUNNER_TEMP"])
+              print("config=" + config, file=output)
               print("content=" + content, file=output)
           PY
       - uses: anthropics/claude-code-action@6fed3ca145920b639991cb756090506e1bcaf515 # v1.0.245
         id: review
         if: env.HAS_AUTH == 'true' && steps.readme.outputs.content != ''
+        env:
+          CLAUDE_CONFIG_DIR: ${{ steps.readme.outputs.config }}
         with:
           github_token: ${{ github.token }}
           __INPUT__: ${{ secrets.__SECRET__ }}
@@ -200,9 +207,16 @@ def handle_request(github, args):
 
     check_directory()
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
-    fd = os.open(EXAMPLE, flags, 0o644, dir_fd=github)
-    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
-        stream.write(content)
+    temp = f".{EXAMPLE}.{secrets.token_hex(16)}"
+    fd = os.open(temp, flags, 0o644, dir_fd=github)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
+            stream.write(content)
+        check_directory()
+        os.link(temp, EXAMPLE, src_dir_fd=github, dst_dir_fd=github,
+                follow_symlinks=False)
+    finally:
+        os.unlink(temp, dir_fd=github)
     check_directory()
     print(f"Wrote .github/{EXAMPLE} (inactive, {args[1]})")
 

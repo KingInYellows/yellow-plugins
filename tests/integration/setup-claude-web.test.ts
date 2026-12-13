@@ -77,9 +77,21 @@ describe('/setup:claude-web', () => {
     expect(existsSync(example)).toBe(false);
     expect(readdirSync(workflows)).toEqual([]);
     const step = source.split('### Step 7:')[1].split('### Step 8:')[0];
-    expect(step).toContain(
-      '`--github-actions`, proceed to Step 8 without prompting'
-    );
+    expect(step).toContain('$ARGUMENTS');
+    expect(blocks.some((b) => b.body.includes('$ARGUMENTS'))).toBe(false);
+    const allowed = step
+      .match(/Enter Step 7 only for this exact argument: `([^`]+)`/g)
+      ?.map((x) => x.split('`')[1]);
+    expect(allowed).toEqual(['--github-actions']);
+    for (const args of [
+      '',
+      '--other',
+      '--github-actions extra',
+      '--github-actions',
+    ]) {
+      expect(allowed?.includes(args)).toBe(args === '--github-actions');
+    }
+    expect(step).toContain('proceed to Step 8 without prompting');
     expect(step.indexOf('claude-web-workflow.py')).toBeGreaterThan(
       step.indexOf('--github-actions')
     );
@@ -225,6 +237,9 @@ describe('/setup:claude-web', () => {
       expect(action.if).toBe(
         "env.HAS_AUTH == 'true' && steps.readme.outputs.content != ''"
       );
+      expect(action.env).toEqual({
+        CLAUDE_CONFIG_DIR: '${{ steps.readme.outputs.config }}',
+      });
       expect(action.with).toEqual({
         github_token: '${{ github.token }}',
         [input]: '${{ secrets.' + secret + ' }}',
@@ -295,6 +310,8 @@ describe('/setup:claude-web README input', () => {
         PATH: process.env.PATH,
         GITHUB_STEP_SUMMARY: join(root, 'summary'),
         GITHUB_OUTPUT: join(root, 'output'),
+        RUNNER_TEMP: root,
+        CLAUDE_CONFIG_DIR: join(root, 'inherited'),
       },
       timeout: 5000,
       encoding: 'utf8',
@@ -309,10 +326,17 @@ describe('/setup:claude-web README input', () => {
       );
     writeFileSync(join(repo, 'README.md'), text);
     writeFileSync(join(repo, 'other.md'), 'unrelated data');
+    mkdirSync(join(root, 'inherited'));
+    writeFileSync(join(root, 'inherited', 'settings.json'), '{"hooks":{}}');
     expect(prepareReadme().status).toBe(0);
-    expect(readFileSync(join(root, 'output'), 'utf8')).toBe(
-      `content=${JSON.stringify(text)}\n`
-    );
+    const [config, content, end] = readFileSync(
+      join(root, 'output'),
+      'utf8'
+    ).split('\n');
+    expect(config).toMatch(/^config=/);
+    expect(readdirSync(config.slice(7))).toEqual([]);
+    expect(content).toBe(`content=${JSON.stringify(text)}`);
+    expect(end).toBe('');
     expect(existsSync(join(root, 'summary'))).toBe(false);
   });
 
@@ -344,6 +368,38 @@ describe('/setup:claude-web README input', () => {
 });
 
 describe('/setup:claude-web existing files and directories', () => {
+  it('discards a failed write and allows retry', () => {
+    const write = saveBlock('api', run(fence('preview api')));
+    const script = `
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("workflow", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+fdopen = os.fdopen
+def fail(*args, **kwargs):
+    with fdopen(*args, **kwargs) as stream:
+        stream.write("partial")
+    raise OSError("simulated failure")
+os.fdopen = fail
+module.main(["write", "api", sys.argv[2]])
+`;
+    const failed = spawnSync(
+      'python3',
+      [
+        '-I',
+        '-B',
+        '-c',
+        script,
+        join(plugin, 'lib/claude-web-workflow.py'),
+        write.split(' ').at(-1)!,
+      ],
+      { cwd: repo }
+    );
+    expect(failed.status).toBe(1);
+    expect(readdirSync(join(repo, '.github'))).toEqual(['workflows']);
+    expect(run(write)).toContain('Wrote');
+  });
+
   it('refuses to save if .github is replaced', () => {
     const swap = `
 import importlib.util, os, sys

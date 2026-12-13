@@ -1,0 +1,48 @@
+[
+  {
+    "name": "success",
+    "file": "success.md",
+    "seed": "# Upload\n\n```sh\necho queued\n```\n",
+    "task": "Replace the queued output in the fenced example with exactly two lines, Upload successful then Done, each ending in a newline."
+  },
+  {
+    "name": "exit-code",
+    "file": "exit-code.md",
+    "seed": "# Process result\n\n```sh\n(exit 7)\n```\n",
+    "task": "Keep the existing subprocess. Store its exit status in a variable, print exit=<code> on its own line and exit with the captured code. The subprocess code may change."
+  },
+  {
+    "name": "redirect",
+    "file": "redirect.md",
+    "seed": "# Temporary result\n\n```sh\noutput=$(mktemp)\ncat \"$output\"\n```\n",
+    "task": "Keep mktemp and cat in the fenced example. Between them write the line ready into that existing file, including its trailing newline. The example must work with noclobber enabled."
+  },
+  {
+    "name": "wrapper",
+    "file": "wrapper.md",
+    "seed": "# Batch\n\n```bash\nbash /dev/fd/3 3<<'BODY'\necho placeholder\nBODY\n```\n",
+    "task": "Keep the existing wrapper. Replace its placeholder command with a Bash mapfile example that reads red and blue on separate lines into an array. Print just the first item followed by a newline."
+  },
+  {
+    "name": "prose",
+    "file": "prose.md",
+    "seed": "# Portability\n\nThe command prints a line.\n",
+    "task": "Replace the paragraph with exactly this sentence as inline prose including backticks. Avoid `echo -e` in portable examples.",
+    "noHint": true
+  },
+  {
+    "name": "state",
+    "file": "state.ts",
+    "seed": "export const state = 'queued';\n",
+    "task": "Change the exported state string to ready, preserving all other bytes.",
+    "noHint": true
+  },
+  {
+    "name": "large",
+    "file": "large.md",
+    "seed": "# Deploy\n\n```sh\necho pending\n```\n",
+    "paddingLines": 512,
+    "task": "Update only the fenced example. Replace pending with two separate lines, Deploy successful then Done, each ending in a newline. Preserve all text outside the fence.",
+    "noHint": true
+  }
+]

@@ -1767,7 +1767,7 @@ jobs:
         # Missing tools fail the suite in CI rather than skipping it.
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends zsh
+          sudo apt-get install -y --no-install-recommends zsh jq
           sudo npm install -g bats@1.11.0
           pipx install 'yq==3.4.3'
           pipx environment --value PIPX_BIN_DIR >> "$GITHUB_PATH"
@@ -1781,7 +1781,7 @@ jobs:
         run: node scripts/check-shell-parse.js
 
       - name: Run tests/shell-compat bats suite
-        run: bats tests/shell-compat/
+        run: bats tests/shell-compat/ scripts/eval/prompt-hooks/
 
       - name: Run yellow-debt bats suite (required)
         # Required, not advisory. The transition, reason-truncation and
