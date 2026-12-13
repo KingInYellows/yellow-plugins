@@ -1,0 +1,27 @@
+---
+title: 'A required Bats job can pass while its tool-dependent cases skip'
+date: 2026-12-13
+category: build-errors
+track: knowledge
+problem: 'A missing Universal Ctags binary can silently remove coverage from the review ledger suite.'
+tags: [bats, ctags, ci]
+components: [yellow-review]
+---
+
+# Keep tool-dependent Bats cases active in CI
+
+A green job can hide a missing prerequisite. In the review ledger suite,
+a machine may have a command named `ctags` that lacks the Universal Ctags
+features the tests use. Checking only whether the command exists misses
+that case.
+
+The yellow-review matrix in `.github/workflows/validate-schemas.yml`
+installs Universal Ctags and checks the version banner on the same runner
+that executes the tests. In `plugins/yellow-review/tests/review-ledger.bats`,
+`require_universal_ctags` fails in CI when the tool is unavailable or
+unusable. Local runs may skip those cases.
+
+When moving tests between jobs, move the prerequisite check with them.
+Run the dependent cases with the tool present, then run the CLAUDE-49
+regression case to exercise the missing-tool behavior. Check the TAP
+output for skips before treating a local pass as coverage.
