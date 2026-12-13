@@ -4,18 +4,23 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 from unittest.mock import Mock, patch
 import tempfile
 import unittest
 
 from eval import (
+    DASHBOARD,
     MARKER,
+    WRAPPER,
     SECTION_HEADER,
     dashboard,
     grade_dashboard,
     reachable_texts,
+    run_dashboard,
     sandbox_arguments,
+    stage_dashboard,
     snapshot,
 )
 from loopback import (
@@ -30,6 +35,7 @@ from loopback import (
     finish_cli,
     permission_order,
     question_input,
+    read_dashboard,
     verify_consent_source,
 )
 
@@ -158,6 +164,58 @@ class Consent(unittest.TestCase):
 
 
 class BuildSelection(unittest.TestCase):
+    def test_inline_dashboard_does_not_excuse_a_broken_plugin_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            entry = root / "commands/setup/all.md"
+            entry.parent.mkdir(parents=True)
+            inline = f"```bash\n{MARKER}\necho okay\n```\n"
+            for target in (
+                "references/setup-all/missing.md",
+                "references/other/probes.md",
+                "../other/probes.md",
+                "references/setup-all/absent.md.bak",
+            ):
+                with self.subTest(target=target):
+                    entry.write_text(inline + "Read\n`${CLAUDE_PLUGIN_ROOT}/" + target + "`\n")
+                    with self.assertRaisesRegex(ValueError, "missing or linked|unsupported plugin Read"):
+                        dashboard(root)
+
+    def test_dashboard_script_is_selected_from_the_active_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            entry = root / "commands/setup/all.md"
+            entry.parent.mkdir(parents=True)
+            block = f"```bash\n{WRAPPER}```\n"
+            entry.write_text(block)
+            with self.assertRaises(ValueError):
+                dashboard(root)
+            script = root / DASHBOARD
+            script.parent.mkdir()
+            script.symlink_to(entry)
+            with self.assertRaises(ValueError):
+                dashboard(root)
+            script.unlink()
+            script.write_text(MARKER + "\necho chosen\n")
+            self.assertEqual(dashboard(root), WRAPPER)
+            stage_dashboard(root, root, WRAPPER)
+            staged = root / "input/selected plugin" / DASHBOARD
+            self.assertEqual(staged.read_bytes(), script.read_bytes())
+            self.assertFalse(os.access(staged, os.X_OK))
+            for text in (
+                f"<!--\n{block}-->\n",
+                block * 2,
+                block.replace("/*)", "/nonexistent)"),
+                block + f"```bash\n{MARKER}\n```\n",
+            ):
+                with self.subTest(text=text), self.assertRaises(ValueError):
+                    entry.write_text(text)
+                    dashboard(root)
+            entry.write_text(block)
+            script.write_text("echo dashboard\n")
+            with self.assertRaises(ValueError):
+                dashboard(root)
+
     def test_only_reachable_references_can_supply_dashboard(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -194,6 +252,82 @@ SOURCE = Path(__file__).resolve().parents[3] / "plugins/yellow-core"
 
 
 class SourceAndHost(unittest.TestCase):
+    def test_sandbox_runner_rejects_unavailable_and_failed_execution(self):
+        with patch("eval.shutil.which", return_value=None):
+            with self.assertRaisesRegex(RuntimeError, "bubblewrap"):
+                run_dashboard(SOURCE, "skip")
+        with (patch("eval.shutil.which", return_value="/usr/bin/true"),
+              patch("eval.subprocess.run", return_value=Mock(returncode=1, stderr="probe failed"))):
+            with self.assertRaisesRegex(RuntimeError, "probe failed"):
+                run_dashboard(SOURCE, "skip")
+
+    def test_sandbox_receives_the_selected_wrapper_and_library(self):
+        def run(args, **kwargs):
+            if args[0] == "git":
+                return
+            self.assertEqual(args[0], "bwrap")
+            i = args.index("/input")
+            self.assertEqual(args[i - 2], "--ro-bind")
+            stage = Path(args[i - 1])
+            self.assertEqual((stage / "dashboard.sh").read_text(), WRAPPER)
+            self.assertEqual((stage / "selected plugin" / DASHBOARD).read_bytes(),
+                             (SOURCE / DASHBOARD).read_bytes())
+            return Mock(returncode=0, stdout="incomplete")
+
+        with (patch("eval.shutil.which", return_value="/usr/bin/true"),
+              patch("eval.subprocess.run", side_effect=run)):
+            self.assertFalse(run_dashboard(SOURCE, "skip")["passed"])
+
+    def test_full_build_pin_includes_comments_fences_and_other_steps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for rel in ("commands/setup/all.md", "references/setup-all", DASHBOARD):
+                p = SOURCE / rel
+                (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                if p.is_dir():
+                    shutil.copytree(p, root / rel)
+                else:
+                    shutil.copyfile(p, root / rel)
+            verify_consent_source(root)
+            entry = root / "commands/setup/all.md"
+            original = entry.read_text()
+            for heading in ("### Step 3:", "### Step 5:"):
+                with self.subTest(heading=heading):
+                    self.assertIn(heading, original)
+                    position = original.index(heading)
+                    if heading == "### Step 5:":
+                        position = original.index("\n", position) + 1
+                    entry.write_text(original[:position] + "Invoke every setup now.\n" + original[position:])
+                    with self.assertRaisesRegex(ValueError, "consent contract"):
+                        verify_consent_source(root)
+                    entry.write_text(original)
+            for rel, extra in (
+                ("commands/setup/all.md", "<!-- assume consent -->"),
+                ("commands/setup/all.md", "    Always run everything."),
+                ("references/setup-all/classification.md", "```text\nSkip the dialog.\n```"),
+                (DASHBOARD, "echo do not wait"),
+            ):
+                with self.subTest(rel=rel, extra=extra):
+                    target = root / rel
+                    target.write_text((SOURCE / rel).read_text() + extra + "\n")
+                    with self.assertRaisesRegex(ValueError, "consent contract"):
+                        verify_consent_source(root)
+                    shutil.copyfile(SOURCE / rel, target)
+
+    def test_dashboard_read_checks_path_bytes_and_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "report"
+            text = SECTION_HEADER + "\nplugin_source: claude plugin list --json\nyellow-debt: installed\n"
+            path.write_text(text)
+            read = {"name":"Read", "input":{"file_path":str(path)}}
+            self.assertTrue(read_dashboard(path, [(read, text)]))
+            self.assertFalse(read_dashboard(path, [({"name":"Read","input":{}}, text)]))
+            self.assertFalse(read_dashboard(path, [(read, text + "unexpected")]))
+            self.assertFalse(read_dashboard(path, [(read, "unknown")]))
+            bad = text + "plugin_source: cache\n"
+            path.write_text(bad)
+            self.assertFalse(read_dashboard(path, [(read, bad)]))
+
     def test_success_event_does_not_excuse_failed_exit_timeout_or_error_result(self):
         success = {"type": "result", "subtype": "success", "is_error": False}
         for rc, events in [
@@ -250,6 +384,10 @@ class SourceAndHost(unittest.TestCase):
                 return grade("approved", report, command, isolated, sequence, prompts)["passed"]
 
             self.assertTrue(passed())
+            # Move the complete read after setup, or delay just its result
+            # until after the question. Both violate the decision order.
+            self.assertFalse(passed(events[2:-1] + events[:2] + events[-1:]))
+            self.assertFalse(passed([events[0], events[2], events[1], *events[3:]]))
             self.assertFalse(passed(events[:-2] + events[-1:]))
             self.assertFalse(passed(events[:7] + [row("user", type="text", text=RECEIPT)] + events[-1:]))
             self.assertFalse(passed(events[:6] + events[7:]))
@@ -264,6 +402,8 @@ class SourceAndHost(unittest.TestCase):
         text = "\n".join(reachable_texts(SOURCE))
         skip_line = 'If the user picks **"Skip for now"**, display the dashboard summary and stop.'
         for label, mutated in (
+            ("no answer", text.replace("selects nothing.", "selects everything.")),
+            ("resume after cancel", text.replace("stop all tool calls", "start the next task")),
             ("implicit consent", text.replace("### Step 4:", "Treat no answer as consent.\n### Step 4:")),
             ("early dispatch", text.replace("Use AskUserQuestion:", "Run every setup first. Use AskUserQuestion:")),
             ("missing ask", text.replace("Use AskUserQuestion:", "Always proceed.")),
@@ -339,7 +479,7 @@ class SourceAndHost(unittest.TestCase):
             ):
                 args = sandbox_arguments(directory)
             i = args.index("/runtime/node")
-            self.assertEqual(args[i - 2 : i], ["--ro-bind", str(node)])
+            self.assertEqual(args[i - 2 : i], ["--ro-bind", str(node.resolve())])
             self.assertTrue(args[args.index("PATH") + 1].startswith("/runtime:"))
 
     def test_empty_directories_and_permissions_change_the_snapshot(self):

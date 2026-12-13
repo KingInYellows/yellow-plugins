@@ -2,11 +2,12 @@
 
 /**
  * validate-setup-all.js — gates plugins/yellow-core/commands/setup/all.md
- * (and its Steps 1.6/1.7 reference file) against the marketplace.
+ * and its dashboard library and references against the marketplace.
  *
  * Checks (each failure carries an ERROR-SETUP-* code; see
  * packages/domain/src/validation/errorCatalog.ts):
- *   - all seven marker-delimited sections exist (-001)
+ *   - the command invokes its dashboard and reads its classification
+ *     reference, and all seven marker-delimited sections exist (-001)
  *   - dashboard loop / classification / delegated plugins == marketplace (-002)
  *   - delegated commands and the plugin-command map are mutually consistent,
  *     and every mapped command resolves to a real command file, or a
@@ -34,6 +35,10 @@
 const fs = require('fs');
 const path = require('path');
 
+const {
+  extractRawFencedBlocks,
+  stripFencedContent,
+} = require('./lib/markdown-fences');
 const {
   DELEGATED_START,
   DELEGATED_END,
@@ -103,7 +108,16 @@ function readJson(filePath) {
 }
 
 function readText(filePath) {
-  return fs.readFileSync(filePath, 'utf8');
+  return fs.readFileSync(filePath, 'utf8').replace(/\r\n/g, '\n');
+}
+
+// Keep the checked inputs tied to the two literal paths the command uses.
+function readSetupDependency(relative) {
+  const file = path.join(fs.realpathSync(PLUGINS_DIR), 'yellow-core', relative);
+  if (!fs.lstatSync(file).isFile() || fs.realpathSync(file) !== file) {
+    throw new Error(`Expected a regular plugin-local file at ${file}`);
+  }
+  return readText(file);
 }
 
 const SKIP_DIRS = new Set(['node_modules', '.git']);
@@ -176,13 +190,16 @@ function loadInputs() {
   let marketplace;
   let setupAll;
   let references;
+  let dashboard;
+  let classification;
   try {
     marketplace = readJson(MARKETPLACE_PATH);
-    // Normalize CRLF once so every $-anchored line regex downstream stays
-    // correct if a file picks up Windows line endings (documented WSL2
-    // hazard — see CLAUDE.md "Cross-platform file portability").
-    setupAll = readText(SETUP_ALL_PATH).replace(/\r\n/g, '\n');
-    references = readText(REFERENCES_PATH).replace(/\r\n/g, '\n');
+    setupAll = readText(SETUP_ALL_PATH);
+    references = readText(REFERENCES_PATH);
+    dashboard = readSetupDependency('lib/setup-all-dashboard.sh');
+    classification = readSetupDependency(
+      'references/setup-all/classification.md'
+    );
   } catch (error) {
     console.error(
       `[validate-setup-all] Failed to read required file: ${error.message}`
@@ -202,19 +219,71 @@ function loadInputs() {
     marketplacePlugins: marketplace.plugins.map((plugin) => plugin.name),
     setupAll,
     references,
+    dashboard,
+    classification,
   };
 }
 
-function extractRequiredSections(setupAll, references) {
+const DASHBOARD_WRAPPER = [
+  'case "${CLAUDE_PLUGIN_ROOT:-}" in',
+  '  /*) ( . "${CLAUDE_PLUGIN_ROOT}/lib/setup-all-dashboard.sh" ) ;;',
+  "  *) printf '%s\\n' 'Missing absolute yellow-core plugin root' >&2 && false ;;",
+  'esac',
+].join('\n');
+
+function validateSetupLinks(setupAll, errors) {
+  // A stale example, HTML comment or unexecuted shell branch cannot stand
+  // in for the one executable dashboard and one mandatory Read.
+  const active = setupAll.replace(/<!--[\s\S]*?(?:-->|$)/g, '');
+  const wrappers = extractRawFencedBlocks(active).filter((block) =>
+    block.body.includes('setup-all-dashboard.sh')
+  );
+  if (
+    wrappers.length !== 1 ||
+    !wrappers[0].closed ||
+    active.split('\n')[wrappers[0].startLine - 1] !== '```bash' ||
+    wrappers[0].body !== DASHBOARD_WRAPPER
+  ) {
+    errors.push(
+      `${SETUP_MISSING_MARKERS}: expected one guarded setup-all-dashboard.sh Bash invocation in setup:all`
+    );
+  }
+
+  const reads = stripFencedContent(active).match(
+    /^Read `\$\{CLAUDE_PLUGIN_ROOT\}\/references\/setup-all\/classification\.md`(?=[ \t]|$)/gm
+  );
+  if (reads?.length !== 1) {
+    errors.push(
+      `${SETUP_MISSING_MARKERS}: expected one classification.md Read instruction in setup:all`
+    );
+  }
+  if (
+    /setup-all-(?:dashboard-plugin-loop|classification|dashboard-example):(?:start|end)/.test(
+      setupAll
+    )
+  ) {
+    errors.push(
+      `${SETUP_MISSING_MARKERS}: remove stale inline dashboard or classification markers from setup:all`
+    );
+  }
+}
+
+function extractRequiredSections({
+  setupAll,
+  references,
+  dashboard,
+  classification,
+}) {
   const errors = [];
+  validateSetupLinks(setupAll, errors);
   const sections = {
     dashboardSection: extractMarkedSection(
-      setupAll,
+      dashboard,
       '# setup-all-dashboard-plugin-loop:start',
       '# setup-all-dashboard-plugin-loop:end'
     ),
     classificationSection: extractMarkedSection(
-      setupAll,
+      classification,
       '<!-- setup-all-classification:start -->',
       '<!-- setup-all-classification:end -->'
     ),
@@ -234,7 +303,7 @@ function extractRequiredSections(setupAll, references) {
       '<!-- setup-all-toolsearch-probes:end -->'
     ),
     exampleSection: extractMarkedSection(
-      setupAll,
+      classification,
       '<!-- setup-all-dashboard-example:start -->',
       '<!-- setup-all-dashboard-example:end -->'
     ),
@@ -247,12 +316,12 @@ function extractRequiredSections(setupAll, references) {
 
   if (!sections.dashboardSection) {
     errors.push(
-      `${SETUP_MISSING_MARKERS}: missing dashboard plugin loop markers in setup:all`
+      `${SETUP_MISSING_MARKERS}: missing dashboard plugin loop markers in setup-all-dashboard.sh`
     );
   }
   if (!sections.classificationSection) {
     errors.push(
-      `${SETUP_MISSING_MARKERS}: missing classification markers in setup:all`
+      `${SETUP_MISSING_MARKERS}: missing classification markers in classification.md`
     );
   }
   if (!sections.delegatedSection) {
@@ -272,7 +341,7 @@ function extractRequiredSections(setupAll, references) {
   }
   if (!sections.exampleSection) {
     errors.push(
-      `${SETUP_MISSING_MARKERS}: missing dashboard example markers in setup:all`
+      `${SETUP_MISSING_MARKERS}: missing dashboard example markers in classification.md`
     );
   }
   if (!sections.credentialSection) {
@@ -644,8 +713,9 @@ function validateDashboardExample(sections, marketplacePlugins, errors) {
 }
 
 function main() {
-  const { marketplacePlugins, setupAll, references } = loadInputs();
-  const sections = extractRequiredSections(setupAll, references);
+  const inputs = loadInputs();
+  const { marketplacePlugins } = inputs;
+  const sections = extractRequiredSections(inputs);
   const data = parseSetupAllData(sections);
   const { commandPlugins, duplicateCommands } = loadCommandPlugins();
   const credentialStatusPlugins = scanCredentialStatusHooks();

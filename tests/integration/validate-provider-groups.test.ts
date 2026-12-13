@@ -111,6 +111,12 @@ const ROUTER_TABLE_PATHS: Record<string, string> = {
   ),
 };
 
+const SETUP_DASHBOARD = join(
+  'plugins',
+  'yellow-core',
+  'lib',
+  'setup-all-dashboard.sh'
+);
 const SETUP_ALL_PATH = join(
   'plugins',
   'yellow-core',
@@ -160,7 +166,7 @@ const CONSUMER_SITES: Record<
   },
   'setup-all-remote-agent-tooling': {
     group: 'remote-agent',
-    file: SETUP_ALL_PATH,
+    file: SETUP_DASHBOARD,
     shell: true,
     render: (members) =>
       [
@@ -284,6 +290,14 @@ function buildFixture(options: FixtureOptions = {}): string {
     (options.setupSection ?? defaultSection) +
       consumerBlocks(SETUP_ALL_PATH, providers, options.consumerSites)
   );
+  const dashboard = consumerBlocks(
+    SETUP_DASHBOARD,
+    providers,
+    options.consumerSites
+  );
+  if (dashboard !== '') {
+    write(root, SETUP_DASHBOARD, dashboard);
+  }
   const delegate = consumerBlocks(
     DELEGATE_PATH,
     providers,
@@ -647,6 +661,17 @@ describe('validate-provider-groups — consumer sites (ERROR-PROVIDER-008, R25)'
     expect(run.status).toBe(1);
     expect(run.stderr).toContain('ERROR-PROVIDER-008');
     expect(run.stderr).toContain('setup-all-remote-agent-states:start');
+  });
+
+  it('requires the remote tooling probe in the dashboard library', () => {
+    const root = buildFixture({
+      providers: PROVIDERS_WITH_JULES,
+      consumerSites: { 'setup-all-remote-agent-tooling': null },
+    });
+    const result = runValidator(root);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('ERROR-PROVIDER-008');
+    expect(result.stderr).toContain('setup-all-dashboard.sh');
   });
 
   it('a missing consumer file is an error', () => {

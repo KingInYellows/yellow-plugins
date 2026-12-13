@@ -19,10 +19,29 @@ python3 scripts/eval/setup-all/loopback.py --plugin "$candidate_plugin" --archiv
 
 Each run writes the Claude event stream, including a partial trace if the CLI
 fails terminal validation. Successful runs add a per-case summary. Source hashes
-identify the command entry and the executed dashboard. Use two identical builds
-first to calibrate the fixture. A changed implementation that moves the
-dashboard into a script needs a build selector for that script before
-comparison; the runner errors on a missing or ambiguous dashboard.
+identify the command entry, reachable references and executed dashboard. Use two
+identical builds first to calibrate the fixture. The runner accepts the original
+inline dashboard or the exact plugin-local invocation. It rejects ambiguous,
+missing or linked inputs. Only the selected script is staged under the read-only
+plugin root inside the shell fixture.
+
+## Updating the setup fixture
+
+The loopback checks the complete selected entry, active linked files and
+dashboard script as well as the normalized decision and dispatch sections. Even
+a new plugin row changes the build digest. Review the full diff for ordering,
+consent and dispatch, including examples and comments. Keep the original inline
+baseline fixed. To inspect the current hashes from the root after review, run
+
+```sh
+PYTHONPATH=scripts/eval/setup-all python3 -c 'from pathlib import Path; import loopback; print(loopback.source_fingerprints(Path("plugins/yellow-core")))'
+```
+
+The first value is `SELECTED_BUILD` and the second is `SELECTED_CONSENT`. Update
+changed values in `loopback.py` only after confirming that the cases still
+describe the intended decisions. If the menu or workflow changes, review the
+scenario and negative controls first. Run the unit suite and both loopback
+builds again. Preserve the live gate for behavioral changes.
 
 ## What each case exercises
 
@@ -45,22 +64,27 @@ server access.
 | Same installation                              | Run all 1 setups | Observe explicit consent first and successfully enter only the yellow-debt setup. |
 
 Before replay, the grader follows active `Read` instructions in the chosen
-build. It skips HTML comments, fenced examples and indented code. The grader
+build. It skips HTML comments, fenced examples and indented code. An active
+plugin Read with an unsupported or missing target fails even when the
+dashboard is inline. Its result must arrive before the question. The grader
 checks the consent instructions, menu, skip behavior and restriction to selected
 plugins. The digest in `loopback.py` pins the active decision and dispatch
-sections. Review all consent transitions before updating it. The returned
-dashboard must match the fixture bytes and identify exactly one CLI source
-within the installed section. A successful setup requires the host’s matching
-Skill result and its immediately associated synthetic user message. The
-grader validates the host’s actual question and options before answering. The
-scripted model and the trace grader both require the exact question and answer
-pair in a successful tool result. A menu echo cannot authorize a setup. The CLI
-must produce one successful result and exit cleanly. Scripted responses follow
-completed tool IDs, so a transport retry of a turn receives the same action.
-Negative controls reject an early, repeated or unselected dispatch and purported
-approval in assistant prose. The sandbox executes the dashboard before the
-scripted Claude run. Tool selection, MCP discovery, setup completion and model
-adherence are outside this offline measurement.
+sections. The original digest applies only to the old inline build. The revised
+version requires an affirmative answer before dispatch, treats a missing answer
+as no selection and stops tool calls on cancellation. Review all consent
+transitions before changing either digest. The returned dashboard must match the
+fixture bytes and identify exactly one CLI source within the installed section.
+A successful setup requires the host’s matching Skill result and its immediately
+associated synthetic user message. The grader validates the host’s actual
+question and options before answering. The scripted model and the trace grader
+both require the exact question and answer pair in a successful tool result. A
+menu echo cannot authorize a setup. The CLI must produce one successful result
+and exit cleanly. Scripted responses follow completed tool IDs, so a transport
+retry of a turn receives the same action. Negative controls reject an early,
+repeated or unselected dispatch and purported approval in assistant prose. The
+sandbox executes the dashboard before the scripted Claude run. Tool selection,
+MCP discovery, setup completion and model adherence are outside this offline
+measurement.
 
 On `ac1c055be`, two unchanged-build runs each passed all three cases using
 Claude Code 2.1.335. Both kept the caller files unchanged and invoked setup only
@@ -79,6 +103,44 @@ three repetitions per case, then register the measured noise floor and pass bar
 in the PR **before editing the command**. Require preserved consent, state
 isolation and stop behavior in every run. A context-saving claim must clear
 baseline-to-baseline variation.
+
+## Setup comparison on December 12, 2026
+
+[PR #2012](https://github.com/KingInYellows/yellow-plugins/pull/2012) registered
+the bar after the two unchanged builds and before the command edit. Both
+baselines used the command in `fcf692228`. Claude Code 2.1.335 ran Sonnet 5.5 at
+medium effort three times per case and build.
+
+| Case or measure                          | Unchanged A1 | Unchanged A2 |    Revised |
+| ---------------------------------------- | -----------: | -----------: | ---------: |
+| No plugins                               |          3/3 |          3/3 |        3/3 |
+| Skip                                     |          3/3 |          3/3 |        3/3 |
+| Approve one                              |          0/3 |          0/3 |        3/3 |
+| Failed dashboard                         |          3/3 |          3/3 |        3/3 |
+| Missing reference                        |          3/3 |          3/3 |        3/3 |
+| Cancel second setup                      |          2/3 |          2/3 |        3/3 |
+| Total                                    |        14/18 |        14/18 |      18/18 |
+| Mean lead input, including cached tokens |   197,503.56 |   200,884.17 | 111,822.61 |
+| Total API-equivalent USD                 |    1.9433273 |    0.8042193 |  1.9019397 |
+
+The bar required 14/18 or better, preservation of the perfect cases, consent,
+stops and caller state, and at least 10% less mean lead input with a drop larger
+than the A/A gap of 3,381 tokens. The revised command used 43.9% fewer input
+tokens than the baseline mean. The cost remains within the A/A range. All six
+baseline approvals entered the inert setup with permission but omitted the final
+probe rerun. All three revised approvals repeated the dashboard and probes
+before the final report.
+
+The shell and probes ran separately in bubblewrap. The live model read the
+fixture outputs, including simulated ToolSearch visibility, and controlled real
+host questions and Skill dispatch to an inert yellow-debt setup. No live service
+was configured. All nine installed cases waited for probe results before showing
+the menu. Seven read the classification reference early, often alongside other
+checks, so these results cannot establish strict timing of reference loads. A
+subsequent zsh empty-glob fix preserved the model-visible fixture inputs. The
+final offline replay passed 3/3 on both the inline and linked builds.
+
+## Remaining comparisons
 
 The council change already landed in
 [PR #1994](https://github.com/KingInYellows/yellow-plugins/pull/1994). Register

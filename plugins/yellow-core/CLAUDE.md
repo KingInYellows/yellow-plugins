@@ -13,7 +13,8 @@ Comprehensive dev toolkit for TypeScript, Python, Rust, and Go projects.
 - Write tests for non-trivial logic
 - **Shell libraries and zsh:** Markdown blocks run under the user's shell, often
   zsh with `noclobber`. `lib/compound-staging.sh`,
-  `lib/plan-gate-provenance.sh`, `lib/repo-profile.sh` and `lib/validate-fs.sh`
+  `lib/plan-gate-provenance.sh`, `lib/repo-profile.sh`,
+  `lib/setup-all-dashboard.sh` and `lib/validate-fs.sh`
   are dual-shell (Tier 4) and are sourced directly; keep them that way —
   `tests/shell-compat/` runs them under bash and zsh. Bash-only code goes in a
   `bash /dev/fd/3 3<<'__YELLOW_CORE_BASH__'` wrapper (as in `staging-reviewer`);

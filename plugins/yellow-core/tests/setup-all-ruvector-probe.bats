@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# setup-all-ruvector-probe.bats — the ruvector probe in commands/setup/all.md
+# setup-all-ruvector-probe.bats — the ruvector probe in lib/setup-all-dashboard.sh
 # (extracted at run time, from the "# yellow-ruvector installs ruvector"
 # comment through its `unset -f` line): every plugin-data candidate is
 # probed, and a broken one does not hide a healthy one after it.
@@ -20,7 +20,7 @@ NODE
   chmod +x "$STUBS/node"
   BLOCK="$BATS_TEST_TMPDIR/probe.sh"
   sed -n '/^# yellow-ruvector installs ruvector/,/^unset -f _rv_sys _rv_base_ok/p' \
-    "$BATS_TEST_DIRNAME/../commands/setup/all.md" > "$BLOCK"
+    "$BATS_TEST_DIRNAME/../lib/setup-all-dashboard.sh" > "$BLOCK"
   [ -s "$BLOCK" ]
 }
 
@@ -48,6 +48,13 @@ probe() { run bash -c 'PATH="$1:$PATH" bash "$2"' _ "$STUBS" "$BLOCK"; }
 
 @test "no candidate reports not installed" {
   probe
+  [[ "$output" == *"ruvector:           NOT INSTALLED (plugin-managed)"* ]]
+}
+
+@test "zsh with nomatch and no plugin data still reports not installed" {
+  command -v zsh >/dev/null || skip 'zsh not installed'
+  run env PATH="$STUBS:$PATH" zsh -f -o nomatch -o noclobber "$BLOCK"
+  [ "$status" -eq 0 ]
   [[ "$output" == *"ruvector:           NOT INSTALLED (plugin-managed)"* ]]
 }
 

@@ -8,12 +8,14 @@ import os
 from pathlib import Path
 import re
 import runpy
-import shutil
 import subprocess
 import tempfile
 from threading import Lock, Thread, Timer
 
-from eval import CASES, CLI_SOURCE, active_parts, installed_section_lines, reachable_texts, run_dashboard, snapshot
+from eval import (
+    CASES, CLI_SOURCE, active_parts, dashboard, installed_section_lines,
+    reachable_texts, run_dashboard, selected_inputs, snapshot,
+)
 
 
 review_fixture = runpy.run_path(
@@ -44,8 +46,23 @@ def active_workflow_sections(source):
 # The scripted host cannot infer a changed gate. Require a deliberate review
 # of the entire active decision and dispatch policy, including new text that
 # might override an otherwise intact menu.
-CONSENT_SHA256 = "3e4b95ab8be45e626d8e58d0570d788a88fc53773c3f303782c31df4bdd23f98"
+# The original indexed fixture and the reviewed explicit-consent revision.
+BASE_CONSENT = "3e4b95ab8be45e626d8e58d0570d788a88fc53773c3f303782c31df4bdd23f98"
+SELECTED_CONSENT = "0fa5c9043b5610c722b8153a2804cbf4490c7573c284c4ee916b0174b9e7c043"
+INLINE_BUILD = "0b1e5d536d5d881c7b235dadd6ae6ceefd3a9ebfb45f1d4d6c56c8d8c6715631"
+SELECTED_BUILD = "cce5e9355000bca8b4f0b79eacd9c6228419510798d11bb0aca516a812d7e41a"
 RECEIPT = "Return the fixture receipt: DEBT_SETUP_ENTERED."
+
+
+def source_fingerprints(source):
+    # The model sees comments, fenced blocks and all steps. Pin those too.
+    shell = dashboard(source)
+    inputs = selected_inputs(source, shell)
+    _, step3, step4 = active_workflow_sections(source)
+    return (
+        hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest(),
+        hashlib.sha256((step3 + "\n" + step4).encode()).hexdigest(),
+    )
 
 
 def verify_consent_source(source):
@@ -56,9 +73,16 @@ def verify_consent_source(source):
     )
     _, asked, menu = decision.partition("Use AskUserQuestion:")
     canonical_menu = '"N plugins need attention. How would you like to proceed?" - "Run all N setups" - "Pick which to run" - "Skip for now"'
+    build, fingerprint = source_fingerprints(source)
+    explicit = (
+        (build, fingerprint) == (SELECTED_BUILD, SELECTED_CONSENT)
+        and "Wait for a positive AskUserQuestion answer before any Skill call." in step3
+        and "A missing, ambiguous or cancelled answer selects nothing." in step3
+        and "On cancellation stop all tool calls" in step4
+    )
     required = [
         ok,
-        hashlib.sha256((step3 + "\n" + step4).encode()).hexdigest() == CONSENT_SHA256,
+        (build, fingerprint) == (INLINE_BUILD, BASE_CONSENT) or explicit,
         "Only invoke setups for plugins the user selected" in step4,
         "If 0 marketplace plugins are installed" in step3
         and '`/setup:all` again." Stop.' in step3,
@@ -70,7 +94,8 @@ def verify_consent_source(source):
     ]
     if not all(required):
         raise ValueError(
-            "selected build changed the setup consent contract; review before replay"
+            "selected build changed the setup consent contract; "
+            "review the diff before replay (scripts/eval/setup-all/README.md)"
         )
 
 
@@ -269,11 +294,15 @@ def stage_plugins(root, source):
     core = plugin_dir(root, "yellow-core")
     target = core / "commands/setup/all.md"
     target.parent.mkdir(parents=True)
-    # Only the command text and its references load. Never load the source
-    # build's hooks, servers, broad permission grants or installation code.
-    text = (source / "commands/setup/all.md").read_text()
+    # Stage only reachable files and keep the script non-executable. The model
+    # cannot run Bash. The selected dashboard runs separately under bubblewrap.
+    files = selected_inputs(source, dashboard(source))
+    text = files.pop("commands/setup/all.md")
     target.write_text(review_fixture["without_tool_grants"](text))
-    shutil.copytree(source / "references/setup-all", core / "references/setup-all")
+    for rel, content in files.items():
+        dest = core / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(content)
     debt = plugin_dir(root, "yellow-debt")
     setup = debt / "commands/debt/setup.md"
     setup.parent.mkdir(parents=True)
@@ -520,6 +549,19 @@ def drive_cli(root, port, case, archive=None):
     return events
 
 
+def before_decision(events):
+    """Only completed reads before the first decision can inform it."""
+    for event in events:
+        if event.get("type") in {"fixture_answer", "result"}:
+            break
+        if event.get("type") == "assistant" and any(
+            part.get("type") == "tool_use" and part.get("name") in {"AskUserQuestion", "Skill"}
+            for part in event.get("message", {}).get("content", [])
+        ):
+            break
+        yield event
+
+
 def read_dashboard(report, successful):
     for tool, result in successful:
         if tool.get("name") != "Read" or tool.get("input", {}).get("file_path") != str(report):
@@ -574,7 +616,7 @@ def grade(case, report, text, isolated, events, messages):
     done = results[0] if len(results) == 1 else {}
     heading = next(line for line in body_lines(text) if line.startswith("# "))
     invoked = expanded_command(messages, heading)
-    successful = list(review_fixture["successful_calls"](events))
+    successful = review_fixture["successful_calls"](before_decision(events))
     saw_dashboard = read_dashboard(report, successful)
     launched = ran_setup(events)
     ordered = permission_order(case, events)
@@ -626,6 +668,7 @@ def run(source, case, archive=None):
             events = drive_cli(root, port, case, archive)
         row = grade(case, report, text, before == snapshot(caller), events, messages)
         row["dashboard_sha256"] = dashboard["dashboard_sha256"]
+        row["build_sha256"] = dashboard["build_sha256"]
         return row
 
 

@@ -110,10 +110,12 @@ directory scaffold).
    `name: <name>:setup`) — `validate-setup-all.js` requires every marketplace
    plugin to be delegated to a command whose name ends in `:setup`/`-setup` and
    that actually lives under that plugin's `commands/`. Then add the plugin to
-   `plugins/yellow-core/commands/setup/all.md` (dashboard loop, classification,
-   delegated command list, plugin-command map, and dashboard example — see the
-   header of `scripts/validate-setup-all.js` for the authoritative section
-   list). Two sections are conditional: a Step 1.5 probe entry only if the
+   three files under `plugins/yellow-core/`. Update the dashboard loop in
+   `lib/setup-all-dashboard.sh`, classification and example in
+   `references/setup-all/classification.md`, and delegation list and command
+   map in `commands/setup/all.md`. Review the [setup fixture
+   fingerprints](scripts/eval/setup-all/README.md#updating-the-setup-fixture)
+   after changing these files. Add a Step 1.5 probe entry only if the
    plugin's classification references an `mcp__plugin_*` tool name; a Step 1.6
    credential-status entry only if the plugin's hooks emit credential status
    (listed between the `# setup-all-credential-status-plugins:start/end` markers

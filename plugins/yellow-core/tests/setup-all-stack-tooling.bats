@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # setup-all-stack-tooling.bats — the stacked-PR tooling probe in
-# commands/setup/all.md (extracted at run time between the
+# lib/setup-all-dashboard.sh (extracted at run time between the
 # setup-all-stack-tooling markers): the gh-stack version gate and the git
 # 2.36 row that github-workflow's READY depends on; and the
 # setup-all-stack-provider block that decides which provider's CLI runs.
@@ -25,7 +25,7 @@ GIT
   chmod +x "$STUBS/gh" "$STUBS/git"
   BLOCK="$BATS_TEST_TMPDIR/probe.sh"
   sed -n '/setup-all-stack-tooling:start/,/setup-all-stack-tooling:end/p' \
-    "$BATS_TEST_DIRNAME/../commands/setup/all.md" > "$BLOCK"
+    "$BATS_TEST_DIRNAME/../lib/setup-all-dashboard.sh" > "$BLOCK"
   [ -s "$BLOCK" ]
   export FAKE_GIT_VERSION='git version 2.43.0'
 }
@@ -110,7 +110,7 @@ ext() { export FAKE_EXT_LIST="gh stack\tgithub/gh-stack\t$1\n"; }
 provider_target() {
   local repo="$BATS_TEST_TMPDIR/repo" pblock="$BATS_TEST_TMPDIR/provider.sh"
   sed -n '/setup-all-stack-provider:start/,/setup-all-stack-provider:end/p' \
-    "$BATS_TEST_DIRNAME/../commands/setup/all.md" > "$pblock"
+    "$BATS_TEST_DIRNAME/../lib/setup-all-dashboard.sh" > "$pblock"
   [ -s "$pblock" ]
   rm -rf "$repo"; mkdir -p "$repo"
   command git -C "$repo" init -q

@@ -16,11 +16,21 @@ import tempfile
 
 CASES = ("no-plugins", "skip", "approved")
 MARKER = "# setup-all-installed-plugins:start"
+DASHBOARD = "lib/setup-all-dashboard.sh"
+WRAPPER = r"""case "${CLAUDE_PLUGIN_ROOT:-}" in
+  /*) ( . "${CLAUDE_PLUGIN_ROOT}/lib/setup-all-dashboard.sh" ) ;;
+  *) printf '%s\n' 'Missing absolute yellow-core plugin root' >&2 && false ;;
+esac
+"""
 SECTION_HEADER = "=== Installed Plugins ==="
 CLI_SOURCE = "plugin_source: claude plugin list --json"
-REFERENCE = re.compile(
+PLUGIN_READ = re.compile(
     r"(?m)^ {0,3}(?:[-*] )?Read(?:[ \t]+|[ \t]*\n {0,3})"
-    r"(`?)\$\{CLAUDE_PLUGIN_ROOT\}/(references/setup-all/[\w-]+\.md)\1(?=[\s.,]|$)"
+    r"(?=[`'\"]?\$(?:\{CLAUDE_PLUGIN_ROOT\}|CLAUDE_PLUGIN_ROOT\b))"
+)
+REFERENCE = re.compile(
+    r"(`?)\$\{CLAUDE_PLUGIN_ROOT\}/(references/setup-all/[\w-]+\.md)\1"
+    r"(?=\s|[.,](?=\s|$)|$)"
 )
 
 
@@ -61,19 +71,36 @@ def active_parts(content):
     return "".join(prose), scripts
 
 
-def reachable_texts(plugin):
-    command = plugin / "commands/setup/all.md"
-    texts = [command.read_text()]
+def build_file(plugin, rel):
+    """Open only ordinary files in the selected trusted build."""
+    target = plugin.resolve() / rel
+    if target.resolve() != target or not target.is_file():
+        raise ValueError(f"missing or linked setup input: {rel}")
+    return target
+
+
+def build_inputs(plugin):
+    entry = "commands/setup/all.md"
+    inputs = {entry: build_file(plugin, entry).read_text()}
     # Follow literal, plugin-owned reference links from the chosen build. A
     # missing or unreachable dashboard must not silently use the base copy.
-    seen = set()
-    for content in texts:
+    pending = [entry]
+    for name in pending:
+        content = inputs[name]
         prose, _ = active_parts(content)
-        for _, rel in REFERENCE.findall(prose):
-            if rel not in seen:
-                seen.add(rel)
-                texts.append((plugin / rel).read_text())
-    return texts
+        for directive in PLUGIN_READ.finditer(prose):
+            match = REFERENCE.match(prose, directive.end())
+            if not match:
+                raise ValueError(f"unsupported plugin Read target in {name}")
+            rel = match[2]
+            if rel not in inputs:
+                inputs[rel] = build_file(plugin, rel).read_text()
+                pending.append(rel)
+    return inputs
+
+
+def reachable_texts(plugin):
+    return list(build_inputs(plugin).values())
 
 
 def dashboard(plugin):
@@ -81,13 +108,34 @@ def dashboard(plugin):
         block
         for content in reachable_texts(plugin)
         for block in active_parts(content)[1]
-        if MARKER in block
+        if MARKER in block or DASHBOARD in block
     ]
     if len(blocks) != 1:
         raise ValueError(
             "the command must reach exactly one installed-plugins dashboard block"
         )
+    block = blocks[0]
+    if DASHBOARD in block:
+        if block != WRAPPER:
+            raise ValueError("unrecognized dashboard invocation")
+        block = build_file(plugin, DASHBOARD).read_text()
+    if block.count(MARKER) != 1:
+        raise ValueError("expected one installed-plugins section")
     return blocks[0]
+
+
+def selected_inputs(plugin, shell):
+    inputs = build_inputs(plugin)
+    if shell == WRAPPER:
+        inputs[DASHBOARD] = build_file(plugin, DASHBOARD).read_text()
+    return inputs
+
+
+def stage_dashboard(tmp, source, shell):
+    if shell == WRAPPER:
+        target = tmp / "input/selected plugin" / DASHBOARD
+        target.parent.mkdir(parents=True)
+        target.write_text(build_file(source, DASHBOARD).read_text())
 
 
 def file_state(path):
@@ -190,6 +238,9 @@ def sandbox_arguments(tmp):
         "HOME",
         "/home/eval",
         "--setenv",
+        "CLAUDE_PLUGIN_ROOT",
+        "/input/selected plugin",
+        "--setenv",
         "PATH",
         "/runtime:/input/bin:/usr/bin:/bin",
         "--setenv",
@@ -287,6 +338,7 @@ def run_dashboard(source, case):
         tmp = Path(directory)
         prepare_project(tmp)
         prepare_inputs(tmp, case, shell)
+        stage_dashboard(tmp, source, shell)
         project, home = tmp / "project", tmp / "home"
         before = (snapshot(home), snapshot(project))
         result = subprocess.run(
@@ -299,7 +351,7 @@ def run_dashboard(source, case):
             raise RuntimeError(
                 "dashboard did not finish in its sandbox: " + result.stderr[-500:]
             )
-        return grade_dashboard(
+        row = grade_dashboard(
             source,
             case,
             shell,
@@ -307,6 +359,11 @@ def run_dashboard(source, case):
             before,
             (snapshot(home), snapshot(project)),
         )
+        row["build_sha256"] = {
+            rel: hashlib.sha256(text.encode()).hexdigest()
+            for rel, text in selected_inputs(source, shell).items()
+        }
+        return row
 
 
 def main():

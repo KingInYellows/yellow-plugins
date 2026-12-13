@@ -132,7 +132,7 @@ function seedAllTargets(tmp: string, focusBlock: string): void {
   );
   for (const target of [
     'plugins/yellow-core/skills/stack-provider-guard/SKILL.md',
-    'plugins/yellow-core/commands/setup/all.md',
+    'plugins/yellow-core/lib/setup-all-dashboard.sh',
     'plugins/yellow-core/commands/statusline/setup.md',
     'plugins/yellow-core/commands/stack/select.md',
     'plugins/yellow-claudemod/commands/claudemod/setup.md',
@@ -152,6 +152,19 @@ describe('sync-shell-snippets.js', () => {
 
   afterEach(() => {
     rmSync(tmp, { recursive: true, force: true });
+  });
+
+  it('checks plugin-list-json in the setup dashboard library', () => {
+    seedAllTargets(tmp, generatedBlock('install-helpers', HELPERS_BODY));
+    const target = 'plugins/yellow-core/lib/setup-all-dashboard.sh';
+    write(tmp, target, generatedBlock('plugin-list-json', 'stale_probe'));
+    const result = run(tmp, ['--check']);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(`drift: ${target}`);
+    expect(run(tmp).status).toBe(0);
+    expect(readFileSync(join(tmp, target), 'utf8')).toContain(
+      generatedBlock('plugin-list-json', LIST_BODY)
+    );
   });
 
   it('--check exits 0 when every target is in sync', () => {

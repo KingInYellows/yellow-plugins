@@ -3,7 +3,7 @@
  *
  * Mirrors the fixture-tmpdir pattern of
  * `tests/integration/validate-solutions.test.ts`: each test builds a
- * synthetic marketplace + setup:all command + references file + plugins tree
+ * synthetic marketplace + setup:all command + library + references + plugins tree
  * under `os.tmpdir()` and points the script at it via the
  * `VALIDATE_SETUP_ALL_*` env overrides.
  *
@@ -13,9 +13,15 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import {
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  rmSync,
+  symlinkSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 
@@ -37,31 +43,29 @@ interface FixturePaths {
   root: string;
   marketplacePath: string;
   commandPath: string;
+  dashboardPath: string;
+  classificationPath: string;
   referencesPath: string;
   pluginsDir: string;
 }
 
-const DEFAULT_SETUP_ALL = `# Setup All fixture
+const DASHBOARD_BLOCK = `\`\`\`bash
+case "\${CLAUDE_PLUGIN_ROOT:-}" in
+  /*) ( . "\${CLAUDE_PLUGIN_ROOT}/lib/setup-all-dashboard.sh" ) ;;
+  *) printf '%s\\n' 'Missing absolute yellow-core plugin root' >&2 && false ;;
+esac
+\`\`\``;
+const CLASSIFICATION_READ =
+  'Read `${CLAUDE_PLUGIN_ROOT}/references/setup-all/classification.md` and apply its rules.';
 
-# setup-all-dashboard-plugin-loop:start
+const DEFAULT_DASHBOARD = `# setup-all-dashboard-plugin-loop:start
 for p in alpha beta; do
   echo "$p"
 done
 # setup-all-dashboard-plugin-loop:end
+`;
 
-<!-- setup-all-toolsearch-probes:start -->
-Run two ToolSearch probes to capture current-session MCP visibility:
-
-- \`alpha_tool\`
-- \`beta_tool\`
-
-Record whether these exact tools are present in the results:
-
-- \`mcp__plugin_alpha_serverone__alpha_tool\`
-- \`mcp__plugin_beta_servertwo__beta_tool\`
-<!-- setup-all-toolsearch-probes:end -->
-
-<!-- setup-all-classification:start -->
+const DEFAULT_CLASSIFICATION = `<!-- setup-all-classification:start -->
 **alpha:**
 
 - READY: yes
@@ -79,6 +83,25 @@ Record whether these exact tools are present in the results:
   beta                 NEEDS SETUP     thing missing
 \`\`\`
 <!-- setup-all-dashboard-example:end -->
+`;
+
+const DEFAULT_SETUP_ALL = `# Setup All fixture
+
+${DASHBOARD_BLOCK}
+
+<!-- setup-all-toolsearch-probes:start -->
+Run two ToolSearch probes to capture current-session MCP visibility:
+
+- \`alpha_tool\`
+- \`beta_tool\`
+
+Record whether these exact tools are present in the results:
+
+- \`mcp__plugin_alpha_serverone__alpha_tool\`
+- \`mcp__plugin_beta_servertwo__beta_tool\`
+<!-- setup-all-toolsearch-probes:end -->
+
+${CLASSIFICATION_READ}
 
 <!-- setup-all-delegated-commands:start -->
 1. \`alpha:setup\`
@@ -106,6 +129,19 @@ function buildFixture(root: string): FixturePaths {
   const pluginsDir = join(root, 'plugins');
   const marketplacePath = join(root, 'marketplace.json');
   const commandPath = join(root, 'all.md');
+  const dashboardPath = join(
+    pluginsDir,
+    'yellow-core',
+    'lib',
+    'setup-all-dashboard.sh'
+  );
+  const classificationPath = join(
+    pluginsDir,
+    'yellow-core',
+    'references',
+    'setup-all',
+    'classification.md'
+  );
   const referencesPath = join(root, 'references.md');
 
   writeFileSync(
@@ -113,6 +149,10 @@ function buildFixture(root: string): FixturePaths {
     JSON.stringify({ plugins: [{ name: 'alpha' }, { name: 'beta' }] }),
     'utf8'
   );
+  mkdirSync(dirname(dashboardPath), { recursive: true });
+  mkdirSync(dirname(classificationPath), { recursive: true });
+  writeFileSync(dashboardPath, DEFAULT_DASHBOARD, 'utf8');
+  writeFileSync(classificationPath, DEFAULT_CLASSIFICATION, 'utf8');
   writeFileSync(commandPath, DEFAULT_SETUP_ALL, 'utf8');
   writeFileSync(referencesPath, DEFAULT_REFERENCES, 'utf8');
 
@@ -144,7 +184,15 @@ function buildFixture(root: string): FixturePaths {
     'utf8'
   );
 
-  return { root, marketplacePath, commandPath, referencesPath, pluginsDir };
+  return {
+    root,
+    marketplacePath,
+    commandPath,
+    dashboardPath,
+    classificationPath,
+    referencesPath,
+    pluginsDir,
+  };
 }
 
 function runValidator(fixture: FixturePaths): RunResult {
@@ -203,6 +251,75 @@ describe('validate-setup-all', () => {
     expect(result.stdout).toContain('OK: 2 marketplace plugins');
   });
 
+  it.each([
+    ['missing', ''],
+    ['commented out', `<!--\n${DASHBOARD_BLOCK}\n-->`],
+    ['duplicated', `${DASHBOARD_BLOCK}\n${DASHBOARD_BLOCK}`],
+    ['unguarded', mutate(DASHBOARD_BLOCK, '/*)', '*)')],
+    ['unreachable', mutate(DASHBOARD_BLOCK, 'case ', 'exit 0\ncase ')],
+    ['misdirected', mutate(DASHBOARD_BLOCK, '/lib/', '/scripts/')],
+    ['quoted', DASHBOARD_BLOCK.replace(/^/gm, '> ')],
+  ])('rejects a %s dashboard wrapper', (_name, block) => {
+    writeFileSync(
+      fixture.commandPath,
+      mutate(DEFAULT_SETUP_ALL, DASHBOARD_BLOCK, block)
+    );
+    const result = runValidator(fixture);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      `${SETUP}-001: expected one guarded setup-all-dashboard.sh`
+    );
+  });
+
+  it.each([
+    ['missing', ''],
+    ['commented out', `<!--\n${CLASSIFICATION_READ}\n-->`],
+    ['duplicated', `${CLASSIFICATION_READ}\n${CLASSIFICATION_READ}`],
+    ['fenced', `~~~text\n${CLASSIFICATION_READ}\n~~~`],
+    ['optional', `Optionally ${CLASSIFICATION_READ}`],
+    [
+      'misdirected',
+      mutate(CLASSIFICATION_READ, 'classification.md', 'other.md'),
+    ],
+  ])('rejects a %s classification instruction', (_name, read) => {
+    writeFileSync(
+      fixture.commandPath,
+      mutate(DEFAULT_SETUP_ALL, CLASSIFICATION_READ, read)
+    );
+    const result = runValidator(fixture);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      `${SETUP}-001: expected one classification.md Read`
+    );
+  });
+
+  it.each([
+    ['dashboardPath', DEFAULT_DASHBOARD],
+    ['classificationPath', DEFAULT_CLASSIFICATION],
+  ] as const)('checks the extracted %s', (key, content) => {
+    const file = fixture[key];
+    rmSync(file);
+    const missing = runValidator(fixture);
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toContain('Failed to read required file');
+    const decoy = join(root, 'decoy');
+    writeFileSync(decoy, content);
+    symlinkSync(decoy, file);
+    const linked = runValidator(fixture);
+    expect(linked.status).toBe(1);
+    expect(linked.stderr).toContain('regular plugin-local file');
+    rmSync(file);
+    writeFileSync(file, content + content);
+    const duplicate = runValidator(fixture);
+    expect(duplicate.status).toBe(1);
+    expect(duplicate.stderr).toContain(`${SETUP}-001`);
+    writeFileSync(file, content);
+    writeFileSync(fixture.commandPath, DEFAULT_SETUP_ALL + content);
+    const mixed = runValidator(fixture);
+    expect(mixed.status).toBe(1);
+    expect(mixed.stderr).toContain(`${SETUP}-001: remove stale inline`);
+  });
+
   it('fails with -001 when a marker section is missing', () => {
     writeFileSync(
       fixture.commandPath,
@@ -221,8 +338,12 @@ describe('validate-setup-all', () => {
 
   it('fails with -002 when a plugin is missing from the dashboard loop', () => {
     writeFileSync(
-      fixture.commandPath,
-      mutate(DEFAULT_SETUP_ALL, 'for p in alpha beta; do', 'for p in alpha; do'),
+      fixture.dashboardPath,
+      mutate(
+        DEFAULT_DASHBOARD,
+        'for p in alpha beta; do',
+        'for p in alpha; do'
+      ),
       'utf8'
     );
     const result = runValidator(fixture);
@@ -403,8 +524,12 @@ describe('validate-setup-all', () => {
 
   it('fails with -007 when the dashboard example omits a plugin (council-row class)', () => {
     writeFileSync(
-      fixture.commandPath,
-      mutate(DEFAULT_SETUP_ALL, '  beta                 NEEDS SETUP     thing missing\n', ''),
+      fixture.classificationPath,
+      mutate(
+        DEFAULT_CLASSIFICATION,
+        '  beta                 NEEDS SETUP     thing missing\n',
+        ''
+      ),
       'utf8'
     );
     const result = runValidator(fixture);
@@ -422,8 +547,8 @@ describe('validate-setup-all', () => {
 
   it('fails with -002 when a classification heading is missing', () => {
     writeFileSync(
-      fixture.commandPath,
-      mutate(DEFAULT_SETUP_ALL, '**beta:**\n\n- READY: yes\n', ''),
+      fixture.classificationPath,
+      mutate(DEFAULT_CLASSIFICATION, '**beta:**\n\n- READY: yes\n', ''),
       'utf8'
     );
     const result = runValidator(fixture);
@@ -493,9 +618,9 @@ describe('validate-setup-all', () => {
 
   it('fails with -005 when classification references an unprobed tool', () => {
     writeFileSync(
-      fixture.commandPath,
+      fixture.classificationPath,
       mutate(
-        DEFAULT_SETUP_ALL,
+        DEFAULT_CLASSIFICATION,
         '**alpha:**\n\n- READY: yes',
         '**alpha:**\n\n- READY: `mcp__plugin_alpha_serverone__other_tool` is visible'
       ),
@@ -522,9 +647,9 @@ describe('validate-setup-all', () => {
 
   it('fails with -007 on a stale example row for a removed plugin', () => {
     writeFileSync(
-      fixture.commandPath,
+      fixture.classificationPath,
       mutate(
-        DEFAULT_SETUP_ALL,
+        DEFAULT_CLASSIFICATION,
         '  beta                 NEEDS SETUP     thing missing',
         '  beta                 NEEDS SETUP     thing missing\n  gamma                READY           stale row'
       ),
@@ -538,9 +663,13 @@ describe('validate-setup-all', () => {
 
   it('reports multiple drift classes in a single run', () => {
     writeFileSync(
+      fixture.dashboardPath,
+      mutate(DEFAULT_DASHBOARD, 'for p in alpha beta; do', 'for p in alpha; do')
+    );
+    writeFileSync(
       fixture.commandPath,
       mutate(
-        mutate(DEFAULT_SETUP_ALL, 'for p in alpha beta; do', 'for p in alpha; do'),
+        DEFAULT_SETUP_ALL,
         '- `alpha_tool`',
         '- `orphaned_tool`\n- `alpha_tool`'
       ),
@@ -552,8 +681,20 @@ describe('validate-setup-all', () => {
     expect(result.stderr).toContain(`${SETUP}-005`);
   });
 
-  it('passes when the command file uses CRLF line endings', () => {
-    writeFileSync(fixture.commandPath, DEFAULT_SETUP_ALL.replace(/\n/g, '\r\n'), 'utf8');
+  it('passes when the command and its dependencies use CRLF line endings', () => {
+    writeFileSync(
+      fixture.dashboardPath,
+      DEFAULT_DASHBOARD.replace(/\n/g, '\r\n')
+    );
+    writeFileSync(
+      fixture.classificationPath,
+      DEFAULT_CLASSIFICATION.replace(/\n/g, '\r\n')
+    );
+    writeFileSync(
+      fixture.commandPath,
+      DEFAULT_SETUP_ALL.replace(/\n/g, '\r\n'),
+      'utf8'
+    );
     const result = runValidator(fixture);
     expect(result.stderr).toBe('');
     expect(result.status).toBe(0);
@@ -653,9 +794,9 @@ describe('validate-setup-all', () => {
 
   it('fails with -007 on a duplicated example row', () => {
     writeFileSync(
-      fixture.commandPath,
+      fixture.classificationPath,
       mutate(
-        DEFAULT_SETUP_ALL,
+        DEFAULT_CLASSIFICATION,
         '  beta                 NEEDS SETUP     thing missing',
         '  beta                 NEEDS SETUP     thing missing\n  beta                 READY           duplicate row'
       ),

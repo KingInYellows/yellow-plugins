@@ -501,8 +501,11 @@ rule id in parentheses is what the failure message cites.
 
 ## Setup-All Maintenance
 
-`plugins/yellow-core/commands/setup/all.md` is validated against marketplace
-state by `scripts/validate-setup-all.js`.
+`scripts/validate-setup-all.js` checks the yellow-core setup command and its
+linked files against the marketplace. The dashboard loop lives in
+`lib/setup-all-dashboard.sh`, the classification and dashboard example in
+`references/setup-all/classification.md`, and the probes, provider groups and
+delegation lists in `commands/setup/all.md`.
 
 - Keep the dashboard plugin loop, classification section, delegated command
   list, and plugin-command mapping in sync with

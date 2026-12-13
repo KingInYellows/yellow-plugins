@@ -149,8 +149,11 @@ pipeline.
   context, git, MCP health; Step 5b (or `/statusline:setup observer`) enables,
   refreshes or disables the opt-in context observer.
   `lib/statusline-settings.py` is the only writer of `statusLine.command`
-- `/setup:all` — run setup for all installed marketplace plugins with unified
-  dashboard
+- `/setup:all` — run `lib/setup-all-dashboard.sh` in the caller's shell
+  inside a subshell, then check MCP visibility, credentials and versions.
+  `references/setup-all/classification.md` defines each plugin's readiness.
+  Wait for explicit selection before setup. Refresh all probes when setups
+  finish. Cancellation stops tool calls and gives a partial summary.
 - `/setup:claude-web` — audit a repository and scaffold the files Claude Code
   Web needs (`.claude/settings.json`, `scripts/install_pkgs.sh`,
   `.gitattributes`, `.gitignore`, `.github/workflows/claude.yml`). Tiered
@@ -302,7 +305,7 @@ than sourced:
   row with no version, or a git version that cannot be read, is `unknown`, never
   ready. `/stack:status`, `stack-provider-router`, and github-workflow's
   `github-stack-status` / `github-stack-setup` call it. Exception:
-  `commands/setup/all.md`'s dashboard still inlines its own `gt` / `gh` checks
+  `lib/setup-all-dashboard.sh` runs its own `gt` / `gh` checks
   (`gh_stack_ext`, `gh_stack_git`, tested by
   `tests/setup-all-stack-tooling.bats`), so a readiness change must update it
   too

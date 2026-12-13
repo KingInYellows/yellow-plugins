@@ -1,15 +1,15 @@
 #!/usr/bin/env bats
 # setup-all-installed-plugins.bats — the Installed Plugins rows and the gt
-# probe in commands/setup/all.md, extracted at run time between their
+# probe in lib/setup-all-dashboard.sh, extracted at run time between their
 # setup-all-installed-plugins and setup-all-gt-probe markers (CLAUDE-398).
 
 bats_require_minimum_version 1.5.0
 
 setup() {
-  ALL="$BATS_TEST_DIRNAME/../commands/setup/all.md"
+  DASHBOARD="$BATS_TEST_DIRNAME/../lib/setup-all-dashboard.sh"
   BLOCK="$BATS_TEST_TMPDIR/installed.sh"
   sed -n '/# setup-all-installed-plugins:start/,/# setup-all-installed-plugins:end/p' \
-    "$ALL" > "$BLOCK"
+    "$DASHBOARD" > "$BLOCK"
   [ -s "$BLOCK" ]
   export HOME="$BATS_TEST_TMPDIR/home"
   mkdir -p "$HOME"
@@ -79,7 +79,7 @@ row() { # row <name> <scope> <enabled> [projectPath]
 
 @test "github as the stack provider skips the gt probe" {
   local gblock="$BATS_TEST_TMPDIR/gt.sh" stubs="$BATS_TEST_TMPDIR/stubs"
-  sed -n '/# setup-all-gt-probe:start/,/# setup-all-gt-probe:end/p' "$ALL" > "$gblock"
+  sed -n '/# setup-all-gt-probe:start/,/# setup-all-gt-probe:end/p' "$DASHBOARD" > "$gblock"
   [ -s "$gblock" ]
   mkdir -p "$stubs"
   printf '#!/bin/sh\necho called >> "%s/gt.log"\necho 1.7.0\n' "$BATS_TEST_TMPDIR" > "$stubs/gt"

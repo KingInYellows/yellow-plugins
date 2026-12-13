@@ -106,6 +106,8 @@ const SCAN_FILES = [
   'docs/security.md',
   'plugins/yellow-codex/CLAUDE.md',
   'plugins/yellow-core/commands/setup/all.md',
+  'plugins/yellow-core/lib/setup-all-dashboard.sh',
+  'plugins/yellow-core/references/setup-all/classification.md',
 ];
 
 /** The markers Rule R uses to detect a copy of the canonical redaction awk. */
@@ -438,6 +440,20 @@ describe('validate-council-roster', () => {
       expect(status).toBe(1);
       expect(stderr).toMatch(
         /docs\/security\.md:3.*TOTAL.*is 5 but roster derives 4/s
+      );
+    });
+
+    it('checks the reviewer CLI count in the setup classification reference', () => {
+      writeFixture(root);
+      writeFile(
+        root,
+        'plugins/yellow-core/references/setup-all/classification.md',
+        '- READY: all 4 reviewer CLIs installed.\n'
+      );
+      const { status, stderr } = run(root);
+      expect(status).toBe(1);
+      expect(stderr).toMatch(
+        /classification\.md.*CLI.*is 4 but roster derives 3/s
       );
     });
 
