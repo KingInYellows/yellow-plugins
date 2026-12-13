@@ -10,8 +10,25 @@ const MAX_EVENT_BYTES = 256 * 1024;
 // A full 82 KB command exceeded the per-edit budget. Larger documents keep
 // the normal full-repository validator as their only check.
 const MAX_DOCUMENT_BYTES = 16 * 1024;
-const REL_PLUGIN_MD_RE =
-  /^plugins\/[a-z0-9][a-z0-9-]*\/(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*\/)*[a-zA-Z0-9_][a-zA-Z0-9_.-]*\.md$/;
+const MAX_SESSIONS = 1024;
+
+function isPluginMarkdown(rel) {
+  const parts = rel.split('/');
+  // Match the validator's walker, including ordinary hidden references.
+  return (
+    parts[0] === 'plugins' &&
+    parts.length >= 3 &&
+    rel.endsWith('.md') &&
+    parts.every(
+      (part) =>
+        /^[a-zA-Z0-9_.][a-zA-Z0-9_.-]*$/.test(part) &&
+        part !== '.' &&
+        part !== '..' &&
+        !part.startsWith('.git') &&
+        part !== 'node_modules'
+    )
+  );
+}
 
 function isValidPathInputs(project, cwd, input) {
   if (!project || !path.isAbsolute(project)) return false;
@@ -41,9 +58,7 @@ function editedFile(cwd, input) {
   const full = path.resolve(cwd, input);
   for (const spelling of new Set([path.resolve(project), root])) {
     const rel = path.relative(spelling, full).split(path.sep).join('/');
-    if (!REL_PLUGIN_MD_RE.test(rel)) continue;
-    // The validator's walker skips dependencies before isExcludedPluginPath.
-    if (rel.split('/').includes('node_modules')) continue;
+    if (!isPluginMarkdown(rel)) continue;
     if (!hasRealAncestors(root, rel)) continue;
     const target = path.join(root, rel);
     if (fs.realpathSync(target) === target) return { rel, target };
@@ -125,6 +140,99 @@ function findFirstViolation(content, rel) {
   );
 }
 
+function ownedDirectory(dir, uid, forbiddenMode) {
+  const stat = fs.lstatSync(dir);
+  return (
+    stat.isDirectory() &&
+    stat.uid === uid &&
+    (stat.mode & forbiddenMode) === 0 &&
+    fs.realpathSync(dir) === dir
+  );
+}
+
+function ensureCache(dir, uid, forbiddenMode) {
+  try {
+    fs.mkdirSync(dir, { mode: 0o700 });
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+  }
+  return ownedDirectory(dir, uid, forbiddenMode);
+}
+
+// Never resolve state from the edit, project, HOME or a cache override.
+// The OS account owns each directory. A link or a writable parent disables
+// suggestions rather than lending another process control of the budget.
+function sessionDirectory() {
+  const { homedir, uid } = require('node:os').userInfo();
+  if (uid < 0 || !path.isAbsolute(homedir)) return null;
+  const root = fs.realpathSync(process.env.CLAUDE_PROJECT_DIR);
+  const cache = path.join(homedir, '.cache');
+  const dir = path.join(cache, 'yellow-plugins-fenced-shell');
+  if (
+    dir === root ||
+    dir.startsWith(path.join(root, path.sep)) ||
+    root.startsWith(path.join(dir, path.sep)) ||
+    !ownedDirectory(homedir, uid, 0o022) ||
+    !ensureCache(cache, uid, 0o022) ||
+    !ensureCache(dir, uid, 0o077)
+  ) {
+    return null;
+  }
+  return dir;
+}
+
+function withinLimit(dir, limit) {
+  const entries = fs.opendirSync(dir);
+  try {
+    for (let count = 0; entries.readSync(); count += 1)
+      if (count >= limit) return false;
+    return true;
+  } finally {
+    entries.closeSync();
+  }
+}
+
+function cacheFull() {
+  process.stderr.write(
+    'Fenced-shell suggestion skipped. Session cache full. See scripts/eval/prompt-hooks/README.md for cleanup.\n'
+  );
+  return false;
+}
+
+function claimCorrection(session) {
+  if (typeof session !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(session))
+    return false;
+  const dir = sessionDirectory();
+  if (!dir) {
+    process.stderr.write(
+      'Fenced-shell suggestion skipped. Unsafe session cache.\n'
+    );
+    return false;
+  }
+  const key = require('node:crypto')
+    .createHash('sha256')
+    .update(session)
+    .digest('hex');
+  const marker = path.join(dir, key);
+  if (fs.lstatSync(marker, { throwIfNoEntry: false })) return false;
+  if (!withinLimit(dir, MAX_SESSIONS - 1)) return cacheFull();
+  // Exclusive creation claims a session even with simultaneous edits.
+  // No global lock can strand other sessions after an interruption.
+  try {
+    fs.closeSync(fs.openSync(marker, 'wx', 0o600));
+  } catch (error) {
+    if (error.code === 'EEXIST') return false;
+    throw error;
+  }
+  // Distinct sessions can race for the last slot. Roll back only our
+  // unspent claim, never a marker that could belong to a resumed session.
+  if (!withinLimit(dir, MAX_SESSIONS)) {
+    fs.unlinkSync(marker);
+    return cacheFull();
+  }
+  return true;
+}
+
 async function inspect() {
   const event = await readStdinJson();
   if (!isSupportedEvent(event)) return ALLOW;
@@ -144,6 +252,7 @@ async function inspect() {
   }
   const prefix = `Fenced shell: ${first.rule} at line ${first.line}.`;
   const message = `${prefix} ${RULES[first.rule].hint}`;
+  if (!claimCorrection(event.session_id)) return ALLOW;
   return {
     continue: true,
     hookSpecificOutput: {

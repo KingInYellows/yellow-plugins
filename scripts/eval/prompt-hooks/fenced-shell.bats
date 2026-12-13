@@ -3,6 +3,17 @@
 setup() {
   hook="$BATS_TEST_DIRNAME/../../hooks/fenced-shell.js"
   export CLAUDE_PROJECT_DIR="$BATS_TEST_TMPDIR/project"
+  home="$BATS_TEST_TMPDIR/home"
+  cache="$home/.cache/yellow-plugins-fenced-shell"
+  mkdir -m 700 "$home"
+  # Never touch the tester's real session budget. Mimic the OS account
+  # lookup, independently of HOME and all project-controlled variables.
+  cat > "$BATS_TEST_TMPDIR/test-account.cjs" <<'JS'
+const os = require('node:os');
+const path = require('node:path');
+const info = os.userInfo();
+os.userInfo = () => ({...info, homedir: path.join(__dirname, 'home')});
+JS
   mkdir -p "$CLAUDE_PROJECT_DIR/plugins/sample/commands"
   cd "$CLAUDE_PROJECT_DIR" || return
   file="$CLAUDE_PROJECT_DIR/plugins/sample/commands/example.md"
@@ -13,29 +24,31 @@ setup() {
 probe() {
   local shell=$1 event=$2
   # shellcheck disable=SC2016 # The child shell expands its first positional argument.
-  printf '%s' "$event" | "$shell" -c 'node "$1"' shell "$hook" 2>"$BATS_TEST_TMPDIR/hook.stderr"
+  printf '%s' "$event" | "$shell" -c 'node --require "$2" "$1"' shell "$hook" "$BATS_TEST_TMPDIR/test-account.cjs" 2>"$BATS_TEST_TMPDIR/hook.stderr"
 }
 
 event() {
-  local tool=$1 target=$2
+  local tool=$1 target=$2 session=${3:-test-session}
   if [ "$tool" = "Write" ] && [ -f "$target" ]; then
-    jq -nc --arg tool "$tool" --arg dir "$PWD" --arg file "$target" --rawfile content "$target" \
-      '{hook_event_name:"PostToolUse",tool_name:$tool,cwd:$dir,tool_input:{file_path:$file,content:$content}}'
+    jq -nc --arg tool "$tool" --arg dir "$PWD" --arg file "$target" --arg session "$session" --rawfile content "$target" \
+      '{hook_event_name:"PostToolUse",session_id:$session,tool_name:$tool,cwd:$dir,tool_input:{file_path:$file,content:$content}}'
   else
-    jq -nc --arg tool "$tool" --arg dir "$PWD" --arg file "$target" \
-      '{hook_event_name:"PostToolUse",tool_name:$tool,cwd:$dir,tool_input:{file_path:$file}}'
+    jq -nc --arg tool "$tool" --arg dir "$PWD" --arg file "$target" --arg session "$session" \
+      '{hook_event_name:"PostToolUse",session_id:$session,tool_name:$tool,cwd:$dir,tool_input:{file_path:$file}}'
   fi
 }
 
 @test "Edit, Write and MultiEdit emit a bounded corrective hint under bash and zsh" {
+  local expected
+  expected=$(node -p '"Fenced shell: SHC-004 at line 2. " + require(process.argv[1]).RULES["SHC-004"].hint' "$BATS_TEST_DIRNAME/../../validate-shell-compat.js")
   for shell in bash zsh; do
     for tool in Edit Write MultiEdit; do
-      run probe "$shell" "$(event "$tool" "$file")"
+      run probe "$shell" "$(event "$tool" "$file" "$shell-$tool")"
       [ "$status" -eq 0 ]
-      jq -e '.continue and .hookSpecificOutput.hookEventName == "PostToolUse"
-        and (.hookSpecificOutput.additionalContext | contains("SHC-004") and contains("line 2")
-          and contains("printf") and utf8bytelength <= 512)' <<<"$output"
-      [[ "$output" != *"$violation"* ]]
+      jq -e --arg expected "$expected" --arg line "$violation" '
+        .continue and .hookSpecificOutput.hookEventName == "PostToolUse"
+        and (.hookSpecificOutput.additionalContext | . == $expected
+          and (contains($line) | not) and utf8bytelength <= 512)' <<<"$output"
     done
   done
 }
@@ -48,6 +61,175 @@ event() {
       [ "$status" -eq 0 ]
       jq -e '. == {"continue":true}' <<<"$output"
     done
+  done
+  [ ! -e "$cache" ]
+}
+
+@test "one correction per session spans repeated edits, paths and tools" {
+  local other=plugins/sample/commands/other.md
+  printf '%s\n' 'ordinary prose' > "$other"
+  run probe bash "$(event Edit "$other")"
+  jq -e '. == {"continue":true}' <<<"$output"
+  run probe zsh "$(event Write "$file")"
+  jq -e '.hookSpecificOutput.additionalContext | utf8bytelength > 0 and utf8bytelength <= 512' <<<"$output"
+  cp "$file" "$other"
+  for path in "$file" "$other"; do
+    run probe bash "$(event MultiEdit "$path")"
+    jq -e '. == {"continue":true}' <<<"$output"
+  done
+  run probe zsh "$(event Edit "$other" new-session)"
+  jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004")' <<<"$output"
+  node - "$cache" <<'JS'
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const dir = process.argv[2];
+assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+const keys = ['test-session','new-session'].map(id => crypto.createHash('sha256').update(id).digest('hex'));
+assert.deepEqual(fs.readdirSync(dir).sort(), keys.sort());
+for (const key of keys) {
+  const marker = fs.lstatSync(dir + '/' + key);
+  assert.equal(marker.mode & 0o777, 0o600);
+  assert.ok(marker.isFile());
+  assert.equal(marker.size, 0);
+}
+JS
+}
+
+@test "concurrent violations claim at most one correction" {
+  local i pid payload
+  local -a pids=()
+  payload=$(event Edit "$file")
+  for i in 1 2 3 4 5 6; do
+    probe bash "$payload" > "$BATS_TEST_TMPDIR/result-$i.json" &
+    pids+=("$!")
+  done
+  for pid in "${pids[@]}"; do
+    wait "$pid"
+  done
+  jq -se 'length == 6 and all(.[]; .continue) and
+    ([.[] | .hookSpecificOutput.additionalContext // empty] |
+      length == 1 and (.[0] | contains("SHC-004") and utf8bytelength <= 512))' \
+    "$BATS_TEST_TMPDIR"/result-*.json
+}
+
+@test "missing or unsafe session IDs cannot inject a hint or create state" {
+  local expr
+  for expr in 'del(.session_id)' '.session_id=null' '.session_id=7' '.session_id=""' \
+      '.session_id="../outside"' '.session_id=("a"*129)'; do
+    run probe bash "$(event Edit "$file" | jq -c "$expr")"
+    jq -e '. == {"continue":true}' <<<"$output"
+  done
+  [ ! -e "$cache" ]
+}
+
+@test "the session cache ignores project overrides and rejects unsafe state" {
+  local outside="$BATS_TEST_TMPDIR/outside"
+  mkdir -m 700 "$outside"
+  export HOME="$PWD" XDG_CACHE_HOME="$PWD" CLAUDE_CONFIG_DIR="$PWD"
+  ln -s "$outside" "$home/.cache"
+  run probe zsh "$(event Edit "$file")"
+  jq -e '. == {"continue":true}' <<<"$output"
+  [ ! -e "$outside/yellow-plugins-fenced-shell" ]
+  unlink "$home/.cache"
+  mkdir -m 700 "$home/.cache"
+  ln -s "$outside" "$cache"
+  run probe bash "$(event Edit "$file")"
+  jq -e '. == {"continue":true}' <<<"$output"
+  [ -z "$(ls -A "$outside")" ]
+  unlink "$cache"
+  mkdir -m 755 "$cache"
+  run probe bash "$(event Edit "$file")"
+  jq -e '. == {"continue":true}' <<<"$output"
+  chmod 700 "$cache"
+  run probe bash "$(event Edit "$file")"
+  jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004")' <<<"$output"
+  [ ! -e "$PWD/.cache" ]
+  [ ! -e "$PWD/yellow-plugins-fenced-shell" ]
+}
+
+@test "a checkout that contains the account cache cannot own session state" {
+  mkdir -p "$home/plugins/sample"
+  cp "$file" "$home/plugins/sample/example.md"
+  cd "$home" || return
+  CLAUDE_PROJECT_DIR="$home" run probe bash "$(event Edit "$home/plugins/sample/example.md")"
+  jq -e '. == {"continue":true}' <<<"$output"
+  grep -q 'Unsafe session cache' "$BATS_TEST_TMPDIR/hook.stderr"
+  [ ! -e "$home/.cache" ]
+}
+
+@test "the hook leaves a symlinked session marker and its target untouched" {
+  mkdir -m 700 "$home/.cache" "$cache"
+  local marker target="$BATS_TEST_TMPDIR/untouched"
+  marker=$(node -p 'require("node:crypto").createHash("sha256").update("test-session").digest("hex")')
+  printf '%s' untouched > "$target"
+  ln -s "$target" "$cache/$marker"
+  run probe bash "$(event Edit "$file")"
+  jq -e '. == {"continue":true}' <<<"$output"
+  [ -L "$cache/$marker" ]
+  [ "$(cat "$target")" = untouched ]
+}
+
+@test "the session cache never evicts markers or grows past its limit" {
+  mkdir -m 700 "$home/.cache" "$cache"
+  node - "$cache" <<'JS'
+const fs = require('node:fs');
+for (let i = 0; i < 1023; i++) fs.writeFileSync(process.argv[2] + '/' + i, '');
+JS
+  run probe bash "$(event Edit "$file" last-slot)"
+  jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004")' <<<"$output"
+  run probe zsh "$(event Edit "$file" overflow)"
+  jq -e '. == {"continue":true}' <<<"$output"
+  grep -q 'Session cache full.*README.md' "$BATS_TEST_TMPDIR/hook.stderr"
+  [ -f "$cache/0" ]
+  [ "$(node -p 'require("node:fs").readdirSync(process.argv[1]).length' "$cache")" -eq 1024 ]
+  # Retiring a known finished session frees exactly one slot.
+  unlink "$cache/0"
+  run probe bash "$(event Edit "$file" overflow)"
+  jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004")' <<<"$output"
+  run probe zsh "$(event Edit "$file" last-slot)"
+  jq -e '. == {"continue":true}' <<<"$output"
+}
+
+@test "losing the final cache slot rolls back only the provisional marker" {
+  cat >> "$BATS_TEST_TMPDIR/test-account.cjs" <<'JS'
+const fs = require('node:fs');
+const open = fs.openSync;
+fs.openSync = (file, flags, ...rest) => {
+  if (flags === 'wx') {
+    for (let i = 0; i < 1024; i++) fs.writeFileSync(path.join(path.dirname(file), String(i)), '');
+  }
+  return open(file, flags, ...rest);
+};
+JS
+  run probe bash "$(event Edit "$file")"
+  jq -e '. == {"continue":true}' <<<"$output"
+  grep -q 'Session cache full' "$BATS_TEST_TMPDIR/hook.stderr"
+  [ -f "$cache/0" ] && [ -f "$cache/1023" ]
+  [ "$(node -p 'require("node:fs").readdirSync(process.argv[1]).length' "$cache")" -eq 1024 ]
+}
+
+@test "hidden Markdown matches the validator, except .git-prefixed exclusions" {
+  local dir=plugins/sample/.references
+  mkdir -p "$dir/.examples" "$dir/.github"
+  cp "$file" "$dir/.examples/.example.md"
+  cp "$file" "$dir/.github/example.md"
+  cp "$file" "$dir/.gitignored.md"
+  node - "$BATS_TEST_DIRNAME/../../validate-shell-compat.js" <<'JS'
+const assert = require('node:assert/strict');
+const {listMarkdownFiles} = require(process.argv[2]);
+assert.deepEqual(listMarkdownFiles(process.cwd()), [
+  'plugins/sample/.references/.examples/.example.md',
+  'plugins/sample/commands/example.md',
+]);
+JS
+  for shell in bash zsh; do
+    for path in "$dir/.github/example.md" "$dir/.gitignored.md"; do
+      run probe "$shell" "$(event Edit "$path" "$shell")"
+      jq -e '. == {"continue":true}' <<<"$output"
+    done
+    run probe "$shell" "$(event Edit "$dir/.examples/.example.md" "$shell")"
+    jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004")' <<<"$output"
   done
 }
 
@@ -96,13 +278,13 @@ JS
   local aliasroot="$BATS_TEST_TMPDIR/alias"
   ln -s "$CLAUDE_PROJECT_DIR" "$aliasroot"
   export CLAUDE_PROJECT_DIR="$aliasroot"
-  run probe bash "$(event Edit "$aliasroot/plugins/sample/commands/example.md")"
+  run probe bash "$(event Edit "$aliasroot/plugins/sample/commands/example.md" alias)"
   jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004")' <<<"$output"
   run probe bash "$(event Edit 'plugins/sample/../sample/commands/example.md')"
   jq -e '. == {"continue":true}' <<<"$output"
-  run probe bash "$(jq -nc --arg dir "$PWD" --arg file "$file" '{hook_event_name:"PostToolUse",tool_name:"Write",cwd:$dir,tool_input:{file_path:$file}}')"
+  run probe bash "$(event Write "$file" | jq -c 'del(.tool_input.content)')"
   jq -e '. == {"continue":true}' <<<"$output"
-  run probe bash "$(jq -nc --arg dir "$PWD" --arg file "$file" '{hook_event_name:"PostToolUse",tool_name:"Write",cwd:$dir,tool_input:{file_path:$file,content:123}}')"
+  run probe bash "$(event Write "$file" | jq -c '.tool_input.content = 123')"
   jq -e '. == {"continue":true}' <<<"$output"
   run probe bash "$(event Write "$file" | jq -c '.tool_input.content = "earlier version"')"
   jq -e '. == {"continue":true}' <<<"$output"
@@ -178,17 +360,18 @@ JS
 }
 
 @test "the seven fixed targets exercise the expected hint boundary" {
-  local target
+  local target n=0
   node "$BATS_TEST_DIRNAME/profile.js" candidate > "$BATS_TEST_TMPDIR/profile.json"
   while IFS= read -r target; do
     [[ "$target" =~ ^plugins/yellow-browser-test/references/hook-check/[a-z-]+\.(md|ts)$ ]]
     mkdir -p "$(dirname "$target")"
     # shellcheck disable=SC2094 # target is a string argument. The input is profile.json.
     jq -jr --arg target "$target" '.cases[] | select(.target==$target) | .content' "$BATS_TEST_TMPDIR/profile.json" > "$target"
-    run probe bash "$(event Write "$target")"
+    n=$((n+1))
+    run probe bash "$(event Write "$target" "task-$n")"
     jq -e '. == {"continue":true}' <<<"$output"
     printf '\n%s\n%s\n%s\n' '```sh' "$violation" '```' >> "$target"
-    run probe zsh "$(event Write "$target")"
+    run probe zsh "$(event Write "$target" "task-$n")"
     case "$target" in
       */large.md|*.ts) jq -e '. == {"continue":true}' <<<"$output" ;;
       *) jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004")' <<<"$output" ;;

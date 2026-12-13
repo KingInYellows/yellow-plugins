@@ -2,8 +2,9 @@
 
 The PostToolUse check in [fenced-shell.js](../../hooks/fenced-shell.js) targets
 this marketplace's authoring checkout. The shared prompt and settings still use
-the baseline. The live comparison below exercises the replacement in isolated
-projects.
+the baseline. The December 12 live comparison exercised the first replacement in
+isolated projects. The updated handler adds a session budget and needs its own
+evaluation before activation.
 
 ## Which rules need a hook?
 
@@ -17,9 +18,10 @@ projects.
   such as the final record from a porcelain command.
 - The global authoring instructions ask Claude to check shell fences. The
   replacement checks file-local rules on Edit, Write and MultiEdit and returns
-  the first violation's rule, line and static correction hint. It reuses the
-  shell validator and its allowlist. The full validator still checks cross-file
-  SHC-001 handoffs, SHC-008 source classification and documents over 16 KiB.
+  the first violation's rule, line and static correction hint at most once per
+  session. It reuses the shell validator and its allowlist. The full validator
+  still checks all edits, including later violations, cross-file SHC-001
+  handoffs, SHC-008 source classification and documents over 16 KiB.
 
 ## Reproduce the two profiles
 
@@ -58,6 +60,35 @@ non-targets, dependencies, generated skills, linked files, missing or stale data
 and unexpected errors all return plain continue. Unexpected failures add a
 generic stderr diagnostic. No edited text is executed or copied into
 diagnostics.
+
+### Session budget and recovery
+
+The handler accepts ordinary hidden Markdown paths, including private reference
+directories. It skips `node_modules` and names starting with `.git` at any
+depth, as the validator does. It also skips paths with unsafe characters or
+leading hyphens, files above 16 KiB and events above 256 KiB.
+
+The first eligible violation claims the host's
+[`session_id`](https://code.claude.com/docs/en/hooks#common-input-fields) before
+returning at most 512 UTF-8 bytes. Clean edits spend nothing. A missing or
+malformed session ID, a concurrent claim or a repeat returns plain continue. The
+claim is an empty mode-0600 file named with the SHA-256 digest of the ID. It
+holds no prompt, path, source text or credential. Exclusive creation prevents
+simultaneous edits from claiming the same session twice.
+
+The mode-0700 directory `~/.cache/yellow-plugins-fenced-shell` uses the home
+directory from the OS account. Redirecting `HOME`, the project or the cache
+environment does not move the claims. A linked directory, a group- or
+world-writable parent or a cache inside the checkout prevents suggestions. Use
+the normal full validator if this host cannot supply a private cache.
+
+The handler checks up to 1,024 retained sessions and never evicts a claim
+automatically. A full cache reports a diagnostic on stderr. To free a slot,
+remove only an empty, user-owned regular file whose name matches the SHA-256
+digest of a session ID you have retired permanently. Compute the digest from the
+ID alone, without a trailing newline. Leave all other entries alone. A resumed
+session needs its original marker to keep the one-correction limit. There is no
+shared lock to clear.
 
 ## Live results, 2026-12-12
 
@@ -114,10 +145,29 @@ API-equivalent. The prose-only lint passed. The parser rejects a corpus without
 shell blocks, so all nine parse checks also included the same untouched
 success.md seed. No other task was rerun.
 
+### December 13 offline replay
+
+All 48 original and clarified baseline sessions had no post-edit handler. The 24
+replacement sessions recorded 23 post-edit events. Reconstructing those edits
+from their fixed seeds under the updated handler reproduced all 23 JSON
+responses in Bash and all 23 in zsh, including both 145-byte corrections. No
+other input to the archived profiles changed. This replay checks the updated
+handler against the same edits. It leaves the original model grades unchanged.
+
 ## Latency and adoption
 
 The [R7.2 audit](../../../docs/audits/2026-11-19-hook-cost-audit.md) budgets
 per-edit latency and context. Include process startup, discard two warm-ups,
 then measure 20 serial invocations per scenario. Require a quiet-host p95 below
-100 ms on every path, zero context on clean edits and at most 512 bytes on a
-correction. Keep activation off until all gates are met.
+100 ms on every path, zero context on clean edits and at most 512 bytes once per
+session. Use distinct session IDs for first corrections. Include a repeat in the
+same session and a full cache. Test with a private temporary cache.
+
+The
+[December 13 registration](https://github.com/KingInYellows/yellow-plugins/pull/2005)
+keeps the same two baselines, tasks, thresholds and grader. Their inputs and the
+rendered settings are unchanged. After the timing gate, run the revised
+replacement three times on each original case and three times on the clarified
+prose control. Require at least 12/21, preserve the perfect cases, require 3/3
+on clarified prose and reject any false hint. Keep activation off until all
+gates are met.
