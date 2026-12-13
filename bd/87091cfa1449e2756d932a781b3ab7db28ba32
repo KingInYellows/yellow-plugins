@@ -1,0 +1,42 @@
+scripts/eval/prompt-hooks/fixture.js
+  s_27b4262e97fd58::t_e7475a89fa7aa4 23-26
+  s_27b4262e97fd58::t_917b11d7eeeb45 34
+scripts/hooks/fenced-shell.js
+  s_27b4262e97fd58::t_6bce2afa0019af 136-143,149-151,155-156,206-208,223,240,245,249-257,259-260,405,422
+  s_27b4262e97fd58::t_95f84adf480a28 97,113,122,152-154,157-158,165-184,187-205,215-217,224,227,230-233,238-239,242-244,246-248,258,261-262,277,280-285,290-291,293-294,298,410,417,419-421
+  s_27b4262e97fd58::t_e7475a89fa7aa4 159-164,185-186,218-222,225-226,228-229,234-237,241,295-297
+  s_27b4262e97fd58::t_655797c63b0de1 144-148,209-214,406-409
+  s_27b4262e97fd58::t_22384731bede02 411
+scripts/eval/prompt-hooks/profile.js
+  s_27b4262e97fd58::t_6bce2afa0019af 46-64,93
+  s_27b4262e97fd58::t_917b11d7eeeb45 11-19,29-32,65,99
+docs/solutions/security-issues/resumable-hook-session-budget.md
+  s_27b4262e97fd58::t_6d9463dfb639d5 24-30
+  s_27b4262e97fd58::t_ad5f45e909391d 31-34
+scripts/eval/prompt-hooks/fenced-shell.bats
+  s_27b4262e97fd58::t_e3ed80b4d06c9a 36-37,45-55,57-65
+  s_27b4262e97fd58::t_9de359990d6a9c 106-107,109,111,121-124,126-162,165,178
+  s_27b4262e97fd58::t_6bce2afa0019af 125,587,595,598,604
+  s_27b4262e97fd58::t_bb67f54b5c5d6a 112-115,163-164,166-177,179-194,610
+  s_27b4262e97fd58::t_8f7f0036b0be31 566,568,585-586,588-594,596-597,599-603,605-609
+  s_27b4262e97fd58::t_a8bdbf8069d91a 195,611
+scripts/eval/prompt-hooks/README.md
+  s_27b4262e97fd58::t_6d9463dfb639d5 38-45,96-118,122-137,236-237,244-245,256-259,279-284
+  s_27b4262e97fd58::t_f2cc56113aadb9 285-287
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bd87091cfa1449e2756d932a781b3ab7db28ba32",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
