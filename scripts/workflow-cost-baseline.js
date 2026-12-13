@@ -266,11 +266,29 @@ async function parseSession(file, seen, matchWorkflow) {
   let open = null;
   let nested = null;
   let lastTs = null;
+  function bindLaunch(id, owner) {
+    if (owner) owner.pendingLaunches.add(id);
+    if (typeof id !== 'string' || !id) return;
+    if (owner) toolUseOwner.set(id, owner);
+    else externalToolUseIds.add(id);
+  }
   // The response being read. Its usage is charged when the next response,
   // a human prompt or the end of the file arrives, to the run that was open
   // at its last record, so the order of its content blocks does not matter.
   let pending = null;
   const flush = () => {
+    if (pending && seen.pilotWorkflows) {
+      // Skill may arrive after Agent in the same lead response. Both
+      // the lead and every worker must use the final owner.
+      for (const id of pending.launches) bindLaunch(id, pending.owner);
+      if (pending.copied) {
+        flagSharedLead(seen, pending);
+        pending = null;
+        return;
+      }
+      if (pending.id && pending.owner)
+        seen.leadOwners.set(pending.id, pending.owner);
+    }
     if (pending?.owner) {
       pending.owner.assistantRecords += 1;
       if (
@@ -305,6 +323,7 @@ async function parseSession(file, seen, matchWorkflow) {
     endedBy: 'eof',
     assistantRecords: 0,
     missingUsage: false,
+    sharedLeadHistory: false,
     lead: newBucket(),
     subagents: newBucket(),
     partialSubagents: newBucket(),
@@ -345,6 +364,16 @@ async function parseSession(file, seen, matchWorkflow) {
       return;
     }
 
+    if (
+      seen.pilotWorkflows &&
+      !record.isSidechain &&
+      record.type === 'user' &&
+      Array.isArray(record.message?.content) &&
+      record.message.content.some((part) => part?.type === 'tool_result')
+    ) {
+      // Finish the response before handling a failed dispatch.
+      flush();
+    }
     if (!record.isSidechain)
       recordSpawnErrors(record, (id) => toolUseOwner.get(id));
     const prompt = humanPrompt(record, matchWorkflow);
@@ -363,6 +392,7 @@ async function parseSession(file, seen, matchWorkflow) {
       return;
     const message = record.message;
     const blocks = Array.isArray(message.content) ? message.content : [];
+    const launches = [];
 
     for (const block of blocks) {
       if (!block || block.type !== 'tool_use') continue;
@@ -377,11 +407,8 @@ async function parseSession(file, seen, matchWorkflow) {
         }
       }
       if (!isAgentLaunch(block)) continue;
-      if (open) (nested || open).pendingLaunches.add(block.id);
-      if (typeof block.id === 'string' && block.id) {
-        if (open) toolUseOwner.set(block.id, nested || open);
-        else externalToolUseIds.add(block.id);
-      }
+      if (seen.pilotWorkflows) launches.push(block.id);
+      else bindLaunch(block.id, nested || open);
     }
     // Count activity with its usage, after the last block has established
     // ownership. A later Skill block can move a response into a nested run.
@@ -391,16 +418,20 @@ async function parseSession(file, seen, matchWorkflow) {
       seen.pilotWorkflows && typeof message.id !== 'string' ? null : message.id;
     if (id && pending?.id === id) {
       pending.owner = nested || open || pending.owner;
-      if (seen.pilotWorkflows) updateLeadUsage(pending, message);
+      if (seen.pilotWorkflows) {
+        pending.launches.push(...launches);
+        updateLeadUsage(pending, message);
+      }
       return;
     }
     flush();
-    if (id) {
-      if (seen.messageIds.has(id)) return;
-      seen.messageIds.add(id);
-    }
+    const copied = Boolean(id && seen.messageIds.has(id));
+    if (copied && !seen.pilotWorkflows) return;
+    if (id) seen.messageIds.add(id);
     pending = {
       id,
+      copied,
+      launches,
       model: message.model,
       usage: message.usage,
       owner: nested || open,
@@ -477,6 +508,16 @@ function usageKind(usage) {
   )
     return null;
   return recorded.length === counters.length ? 'full' : 'partial';
+}
+
+// A copied session can contain only the tail of a run after deduplication.
+// Exclude both owners from comparisons regardless of filename order.
+function flagSharedLead(seen, pending) {
+  if (pending.owner) pending.owner.sharedLeadHistory = true;
+  const other = seen.leadOwners.get(pending.id);
+  if (other) other.sharedLeadHistory = true;
+  const child = seen.childOwners.get(pending.id);
+  if (child) child.sharedSubagentHistory = true;
 }
 
 function conflictingUsage(previous, next) {
@@ -583,6 +624,8 @@ function chargeSubagent(owner, agent, seen) {
     if (seen.messageIds.has(id)) {
       owner.copiedSubagentCalls += 1;
       owner.sharedSubagentHistory = true;
+      const lead = seen.leadOwners.get(id);
+      if (lead) lead.sharedLeadHistory = true;
       const previous = seen.childOwners.get(id);
       if (previous) previous.sharedSubagentHistory = true;
       continue;
@@ -797,6 +840,9 @@ function summarizeRun(run, metadata) {
     failedSubagentLaunches,
     partialSubagentCalls,
     copiedSubagentCalls,
+    sharedLeadHistory: [run, ...run.children].some(
+      (part) => part.sharedLeadHistory
+    ),
     sharedSubagentHistory: [run, ...run.children].some(
       (part) => part.sharedSubagentHistory
     ),
@@ -825,6 +871,7 @@ function pilotUsageIncomplete(run, summary) {
     !summary.leadTranscriptComplete ||
     summary.subagentAttribution.status !== 'no-metadata-errors' ||
     summary.failedSubagentLaunches > 0 ||
+    summary.sharedLeadHistory ||
     summary.sharedSubagentHistory ||
     summary.partialSubagentCalls > 0 ||
     summary.unpricedCalls > 0 ||
@@ -873,6 +920,7 @@ async function collectRuns({
   const seen = {
     pilotWorkflows,
     messageIds: new Set(),
+    leadOwners: new Map(),
     childOwners: new Map(),
     partial: new Map(),
   };
@@ -972,7 +1020,10 @@ function aggregate(runs, workflows = WORKFLOWS) {
       cacheRead: stat((run) => run.tokens.cacheRead),
       output: stat((run) => run.tokens.output),
       costUsd: stat((run) => run.costUsd),
-      totalCostUsd: !measured.length && group.length ? null : totalCost,
+      totalCostUsd:
+        !measured.length && (group.length || workflows === PILOT_WORKFLOWS)
+          ? null
+          : totalCost,
       subagentCostShare: totalCost > 0 ? subCost / totalCost : null,
       unpricedCalls: group.reduce((sum, run) => sum + run.unpricedCalls, 0),
       partialSubagentCalls: group.reduce(

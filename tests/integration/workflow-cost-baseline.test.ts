@@ -473,6 +473,121 @@ describe('workflow pilot measurements', () => {
   const pilots = () =>
     baseline.collectRuns({ projectsDir: dir, pilotWorkflows: true });
 
+  it.each(['Agent', 'Task'])(
+    'attributes %s launches to the final split response owner',
+    async (kind) => {
+      for (const [name, first, present] of [
+        ['a', true, false],
+        ['b', false, false],
+        ['c', true, true],
+        ['d', false, true],
+      ] as const) {
+        const call = measuredChild(1, name, { input_tokens: 12 }, [
+          toolUse('launch', kind, {}),
+        ]);
+        const skill = measuredChild(1, name, { input_tokens: 12 }, [
+          toolUse('route', 'Skill', { skill: 'council' }),
+        ]);
+        writeSession(name, [
+          command(0, 'flow:work'),
+          ...(first ? [call, skill] : [skill, call]),
+        ]);
+        if (present)
+          writeSubagent(name, 'worker', 'launch', [
+            measuredChild(2, name + '-worker', { input_tokens: 30 }),
+          ]);
+      }
+      const expected = {
+        workflow: '/council',
+        parent: '/flow:work',
+        peakLeadInputTokens: 12,
+      };
+      const lost = {
+        ...expected,
+        missingUsage: true,
+        missingSubagentLaunches: 1,
+      };
+      const present = {
+        ...expected,
+        missingUsage: false,
+        subagentCount: 1,
+        tokens: { input: 42 },
+      };
+      expect(await pilots()).toMatchObject([lost, lost, present, present]);
+    }
+  );
+
+  it.each([true, false])(
+    'does not measure a resumed pilot tail (fork first=%s)',
+    async (first) => {
+      const start = [
+        command(0, 'flow:plan'),
+        measuredChild(1, 'common', { input_tokens: 500 }),
+      ];
+      writeSession(first ? 'b' : 'a', start);
+      writeSession(first ? 'a' : 'b', [
+        ...start,
+        measuredChild(2, 'added', { input_tokens: 10 }),
+      ]);
+      writeSession('c', [
+        command(0, 'flow:plan'),
+        measuredChild(1, 'fresh', { input_tokens: 30 }),
+      ]);
+      const rows = await pilots();
+      expect(rows).toHaveLength(first ? 2 : 3);
+      for (const copied of rows.slice(0, -1)) {
+        expect(copied).toMatchObject({
+          sharedLeadHistory: true,
+          missingUsage: true,
+        });
+      }
+      const group = baseline
+        .aggregate(rows, baseline.PILOT_WORKFLOWS)
+        .find((item: { workflow: string }) => item.workflow === '/flow:plan');
+      expect(group).toMatchObject({
+        measuredRuns: 1,
+        input: { median: 30, max: 30 },
+      });
+      expect(rows.at(-1)).toMatchObject({
+        sharedLeadHistory: false,
+        missingUsage: false,
+      });
+    }
+  );
+
+  it('distinguishes an empty pilot from an observed free run in the CLI report', () => {
+    writeSession('observed', [
+      command(0, 'docs:review'),
+      measuredChild(1, 'free', {}),
+    ]);
+    const result = spawnSync(
+      process.execPath,
+      [
+        resolve(ROOT, 'scripts/workflow-cost-baseline.js'),
+        '--projects-dir',
+        dir,
+        '--pilot-workflows',
+        '--json',
+        '--runs',
+      ],
+      { encoding: 'utf8' }
+    );
+    expect(result.status).toBe(0);
+    const { workflows } = JSON.parse(result.stdout);
+    expect(workflows[0]).toMatchObject({
+      runs: 1,
+      measuredRuns: 1,
+      totalCostUsd: 0,
+    });
+    for (const other of workflows.slice(1)) {
+      expect(other).toMatchObject({
+        runs: 0,
+        measuredRuns: 0,
+        totalCostUsd: null,
+      });
+    }
+  });
+
   it('keeps a real zero with no launches separate from lost, partial and failed workers', async () => {
     const launch = (minute: number, id: string) =>
       measuredChild(minute, id, { input_tokens: 11 }, [
