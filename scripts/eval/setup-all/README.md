@@ -2,10 +2,13 @@
 
 CLAUDE-216 uses one before/after gate per command. This fixture exercises the
 setup dashboard and the user decision at Step 3. It runs with Linux bubblewrap,
-Bash, Git, Node, awk, Python 3 and a local Claude CLI. It needs no model
+Bash, zsh, Git, Node, awk, Python 3 and a local Claude CLI. It needs no model
 account, host credentials or marketplace installation.
 
 ## Run a pair
+
+The unit tests require both Bash and zsh to check the four statusline helper
+calls with the expanded install path. CI installs zsh before the offline tests.
 
 Run the same harness from a checkout containing it. Point `--plugin` at the
 `plugins/yellow-core` directory in each trusted worktree. The archive paths must
