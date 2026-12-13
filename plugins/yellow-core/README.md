@@ -204,7 +204,7 @@ to their own directory. An unknown Git root gives a cache miss. If Claude report
 install path, only that copy can provide the helper. A disable, unknown
 scope, conflicting path or unavailable status gives a cache miss. This
 includes a session-only install when the child CLI omits
-`yellow-research@inline`. The usual documentation lookup can still make a
+`yellow-research@inline` or its matching install path. The usual documentation lookup can still make a
 network request.
 
 ## Quote grounding

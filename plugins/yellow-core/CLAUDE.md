@@ -164,9 +164,9 @@ the reference.
 - `run-research-helper.sh` — check `claude plugin list --json` at the Git root
   and any distinct explicit session directory. Require the reported install
   path to match the source sibling or a version in the same marketplace.
-  Only when the path is omitted, rank registry installs against the session
+  Only when a marketplace path is omitted, rank registry installs against the session
   directory. Use the data directory for the matching plugin ID only, including
-  `yellow-research@inline` for source siblings. Unknown or disabled state at
+  `yellow-research@inline` for source siblings with a matching install path. Unknown or disabled state at
   either location returns empty success, even for writes.
 - Sourceable shell: `credential-status.sh`, `compound-staging.sh`,
   `plan-gate-provenance.sh`, `jev-prefilter.sh`, `validate-fs.sh`,

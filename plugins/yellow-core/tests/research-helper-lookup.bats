@@ -35,6 +35,7 @@ STUB
   export EXPECT_ROOT="" LIST_STATUS=0 LIST_LOG="$TMP/queries"
   export SESSION_DIR="" SESSION_STATUS=0
   unset SESSION_JSON
+  LIST_JSON=$(jq --arg path "$TMP/repo/plugins/yellow-research" '.[2].installPath = $path' <<<"$LIST_JSON")
   chmod +x "$TMP/bin/claude"
   unset CLAUDE_PLUGIN_ROOT CLAUDE_PROJECT_DIR
 }
@@ -470,6 +471,14 @@ EOF2
     [ "$status" -eq 0 ]
     [ -z "$output" ]
   done
+  for row in '{}' '{"projectPath":42}' '{"projectPath":"relative"}'; do
+    LIST_JSON=$(jq -n --argjson row "$row" '
+      [{id:"yellow-research@yellow-plugins",scope:"user",enabled:true},
+       ({id:"yellow-research@yellow-plugins",scope:"local",enabled:false} + $row)]')
+    run bash "$RUNNER" lc-cache-lookup react
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+  done
   LIST_JSON=$(jq -n --arg p "$CLAUDE_PROJECT_DIR" \
     '[{id:"yellow-research@yellow-plugins",scope:"local",projectPath:$p,enabled:true}]')
   run bash "$RUNNER" lc-cache-lookup react
@@ -512,6 +521,10 @@ EOF2
   local sibling="$TMP/repo/plugins/yellow-research"
   mkdir -p "$CLAUDE_PLUGIN_ROOT" "$TMP/other"
   make_stub_helper "$sibling" lc-cache-lookup inline
+  LIST_JSON='[{"id":"yellow-research@inline","scope":"session","enabled":true}]'
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
   ln -s "$sibling" "$TMP/alias"
   LIST_JSON=$(jq -n --arg path "$TMP/alias" \
     '[{id:"yellow-research@inline",scope:"session",enabled:true,installPath:$path}]')

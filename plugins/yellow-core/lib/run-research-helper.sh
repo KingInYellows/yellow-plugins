@@ -67,6 +67,9 @@ _research_enabled_at() {
     | map(select(.id == $id))
     | select(all(.scope == "user" or .scope == "managed" or .scope == "session"
                  or .scope == "project" or .scope == "local"))
+    | select(all((.scope != "project" and .scope != "local") or
+                 (.projectPath | type == "string" and startswith("/") and
+                   (test("[[:cntrl:]]|//|/\\.\\.?(/|$)|^/.+/$") | not))))
     | map(select((.scope != "project" and .scope != "local") or
                  .projectPath == $queried))
     | select(length > 0 and all(.enabled == true))
@@ -75,7 +78,7 @@ _research_enabled_at() {
                                  and (test("[[:cntrl:]]") | not)))
     | .[0] // ""
   ' 2>/dev/null) || return 1
-  [ -n "$install" ] || return 0
+  [ -n "$install" ] || { [ "$1" != inline ]; return; }
   install=$(cd -P -- "$install" 2>/dev/null && pwd -P) || return 1
   [ -z "$ENABLED_INSTALL" ] || [ "$ENABLED_INSTALL" = "$install" ] || return 1
   ENABLED_INSTALL="$install"
@@ -138,7 +141,7 @@ _resolve_research_helper() {
   if [ -f "$sibling" ]; then
     RESOLVED_MKT=inline
     _research_enabled "$RESOLVED_MKT" || return 1
-    [ -z "$ENABLED_INSTALL" ] || [ "$ENABLED_INSTALL" -ef "$ROOT/../yellow-research" ] || return 1
+    [ "$ENABLED_INSTALL" -ef "$ROOT/../yellow-research" ] || return 1
     TARGET="$sibling"
     return 0
   fi
