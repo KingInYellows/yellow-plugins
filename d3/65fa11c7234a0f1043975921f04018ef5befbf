@@ -1,0 +1,61 @@
+plugins/yellow-research/tests/research-budget.bats
+  s_27b4262e97fd58::t_15da626a9815f3 223,257,264-265,270-271,273-274,285,287,332-342,344-365,369,405-406,408-411,413-414,416-426,428-431,477,487-513,520,529,538,547,564
+  s_27b4262e97fd58::t_566aca586e9737 51,55-68,70-94,206-208,210,212-214,227-231,234-256,388-389,447-476
+  s_27b4262e97fd58::t_936691e099e5e5 69,209,211,215-222,224-226,232-233
+  s_27b4262e97fd58::t_a2e7a4953df3de 258,478,514
+scripts/research-provider-usage.js
+  s_27b4262e97fd58::t_c013180f21dab3 71,73,75-83,134-135,245-248,250-251,345,353
+  s_27b4262e97fd58::t_3389ba4420b53c 104-106,110-111
+  s_27b4262e97fd58::t_c4df4b5449c8cc 92,97-103,107-108
+  s_27b4262e97fd58::t_400570018fbe6a 72,74
+docs/security.md
+  s_27b4262e97fd58::t_355e9cb77fed27 94-99,113-114
+  s_27b4262e97fd58::t_5f6632e634f6c5 106-108
+.github/workflows/validate-schemas.yml
+  s_27b4262e97fd58::t_db845a6961a4cb 1605-1614,1616
+docs/research/research-provider-usage.md
+  s_27b4262e97fd58::t_355e9cb77fed27 34-37,66-67,100-104
+  s_27b4262e97fd58::t_5f6632e634f6c5 59-65,68-69
+  s_27b4262e97fd58::t_9f8295bc8e3ecc 38,105
+plugins/yellow-research/scripts/research-budget.py
+  s_27b4262e97fd58::t_db845a6961a4cb 411-413
+  s_27b4262e97fd58::t_cc8b9b9fd00b88 39
+  s_27b4262e97fd58::t_1ef4b7a0c87be0 18,58,86-96,122-129,131-132,137-148,150-152,171-172,239-240,242,283,286-287,289-314,326-328,337-338,415-416
+  s_27b4262e97fd58::t_3389ba4420b53c 130,133-136,149,193-202,207-209,241
+  s_27b4262e97fd58::t_bc27adc0829f70 24-25,30-38,41,54,60-64,105,116-121,323-325,329-336,346-351,362-367,370-371,375-380
+  s_27b4262e97fd58::t_566aca586e9737 381-386
+  s_27b4262e97fd58::t_da9459f40c0bc5 339-340
+plugins/yellow-research/README.md
+  s_27b4262e97fd58::t_355e9cb77fed27 111-114,129-132
+  s_27b4262e97fd58::t_5f6632e634f6c5 116-118,125-128
+.changeset/research-provider-request-budget.md
+  s_27b4262e97fd58::t_5f6632e634f6c5 7-8
+plugins/yellow-research/scripts/research-budget-probe.py
+  s_27b4262e97fd58::t_455193c9ffc22b 14,16-17,20-22,26-29,47-50,75,98-109,113,117,182-188,202,238-240,248-252
+  s_27b4262e97fd58::t_3389ba4420b53c 91-93,175-181
+plugins/yellow-research/CLAUDE.md
+  s_27b4262e97fd58::t_936691e099e5e5 101
+  s_27b4262e97fd58::t_5f6632e634f6c5 98-100
+  s_27b4262e97fd58::t_355e9cb77fed27 94-96,102-103
+tests/integration/research-provider-usage.test.ts
+  s_27b4262e97fd58::t_400570018fbe6a 1-12,14-22,24-71,73-84
+  s_27b4262e97fd58::t_0ea3dc70fbcc32 13,23,72
+docs/solutions/integration-issues/claude-mcp-attempts-and-hook-denials.md
+  s_27b4262e97fd58::t_355e9cb77fed27 35-51,54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d365fa11c7234a0f1043975921f04018ef5befbf",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
