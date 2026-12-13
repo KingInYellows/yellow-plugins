@@ -386,9 +386,12 @@ function runRegistryGatedChecks(
   }
 
   const slashCommandMatches = new Set();
+  // A URL path can contain parentheses, including "topic(/command)".
+  // Strip URL tokens only for this check, leaving link labels in scope.
+  const prose = content.replace(/https?:\/\/[^\s<>`]+/gi, ' ');
   SLASH_COMMAND_PATTERN.lastIndex = 0;
   let slashMatch;
-  while ((slashMatch = SLASH_COMMAND_PATTERN.exec(content)) !== null) {
+  while ((slashMatch = SLASH_COMMAND_PATTERN.exec(prose)) !== null) {
     if (commandNames.has(slashMatch[2])) {
       slashCommandMatches.add(`/${slashMatch[2]}`);
     }

@@ -1622,6 +1622,7 @@ describe('exposure lint slash-command registry retains declared and path-derived
     const { findings } = aliasSkill(
       [
         '(https://example.org/sibling-plugin:declared-alias)',
+        '[docs](https://example.org/topic(/dir-alias))',
         '[docs](/dir-alias/reference.md)',
         '[docs](/dir-alias)',
         '[docs]( /dir-alias)',
