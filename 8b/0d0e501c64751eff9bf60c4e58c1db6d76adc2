@@ -1,0 +1,28 @@
+tests/integration/research-provider-usage.test.ts
+  s_27b4262e97fd58::t_14af14f7126d89 82,85,88,90,113,120-121,126-149,159-190
+  s_27b4262e97fd58::t_4f0ca2a8c54b95 47-51,53-55
+  s_27b4262e97fd58::t_a5abe65b5e5550 62-64,66-67,150-158
+  s_27b4262e97fd58::t_1e84f2a0ae919c 75-79,96-99,122-125
+  s_27b4262e97fd58::t_c5ff10181dff11 65,89,91-95,100-112,114-119
+  s_27b4262e97fd58::t_3adc89690eac4f 52,191
+scripts/research-provider-usage.js
+  s_27b4262e97fd58::t_4f0ca2a8c54b95 191,254-257
+  s_27b4262e97fd58::t_cb9cf837747bb0 84-94,99,127-135,143,167-168,171,186-187,190,192-196,202-203,207,245-253,356-365,367,369,382-384,391-419,422,426,440,444
+  s_27b4262e97fd58::t_39567aac742836 166,173-174,181-182,188-189,206,226,239-241,339,427,430
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8b0d0e501c64751eff9bf60c4e58c1db6d76adc2",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
