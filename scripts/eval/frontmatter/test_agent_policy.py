@@ -12,6 +12,10 @@ def documented_values(text, field):
     return re.findall(rf"`{re.escape(field)}: ([^`]+)`", text)
 
 
+def ignored_agent_fields(metadata):
+    return {"permissionMode", "hooks", "mcpServers"}.intersection(metadata)
+
+
 class AgentPolicyTest(unittest.TestCase):
     def test_cap_values_are_exact_and_unambiguous(self):
         self.assertEqual(documented_values("`maxTurns: 1` [results](trial)", "maxTurns"), ["1"])
@@ -19,11 +23,24 @@ class AgentPolicyTest(unittest.TestCase):
             with self.subTest(cell=cell):
                 self.assertNotEqual(documented_values(cell, "maxTurns"), ["1"])
 
-    def test_each_pinned_agent_has_effort_and_both_decisions(self):
+    def test_ignored_fields_after_yaml_merge(self):
+        for fields, expected in [
+            ("<<: *defaults", {"hooks"}),
+            ("<<: [*defaults, {mcpServers: []}]", {"hooks", "mcpServers"}),
+            ('"<<": *defaults\nmetadata: {<<: *defaults}', set()),
+        ]:
+            with self.subTest(fields=fields):
+                source = f"---\ndefaults: &defaults {{hooks: {{}}}}\n{fields}\n---\nBody."
+                metadata, _ = command_frontmatter(source, "sample")
+                self.assertEqual(ignored_agent_fields(metadata), expected)
+
+    def test_plugin_agent_fields_and_pinned_model_decisions(self):
         repo = Path(__file__).resolve().parents[3]
         pinned = {}
         for source in (repo / "plugins").glob("*/agents/**/*.md"):
             metadata, _ = command_frontmatter(source.read_text(encoding="utf-8"), source)
+            ignored = ignored_agent_fields(metadata)
+            self.assertFalse(ignored, f"{source}: unsupported plugin agent fields {sorted(ignored)}")
             if metadata.get("model") in (None, "inherit"):
                 continue
             self.assertTrue(metadata.get("effort"), source)
