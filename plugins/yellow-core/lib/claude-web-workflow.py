@@ -113,15 +113,23 @@ jobs:
         env:
           ASSESSMENT: ${{ steps.review.outputs.structured_output }}
         run: |
-          case "$(jq -ser 'select(length == 1) | .[0] | select(keys == ["coverage"]) | .coverage | select(type == "string")' <<< "$ASSESSMENT" 2>/dev/null)" in
-            complete) VERDICT='Installation and usage documented' ;;
-            incomplete) VERDICT='Installation or usage guidance missing' ;;
-            *)
-              echo "::error::Missing or invalid README assessment"
-              exit 1
-              ;;
-          esac
-          printf 'README assessment — %s\\n' "$VERDICT" >> "$GITHUB_STEP_SUMMARY"
+          python3 -I - <<'PY'
+          import json, os
+          labels = {
+              "complete": "Installation and usage documented",
+              "incomplete": "Installation or usage guidance missing",
+          }
+          try:
+              data = json.loads(os.environ["ASSESSMENT"])
+              if not isinstance(data, dict) or set(data) != {"coverage"}:
+                  raise ValueError
+              label = labels[data["coverage"]]
+          except (KeyError, TypeError, ValueError, RecursionError):
+              print("::error::Missing or invalid README assessment")
+              raise SystemExit(1)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              print("README assessment —", label, file=summary)
+          PY
 """
 
 
