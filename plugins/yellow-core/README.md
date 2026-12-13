@@ -74,9 +74,14 @@ other commands and their arguments alone. To restore, put the saved script
 back if one was saved and restore just the `statusLine` entry in
 `settings.json`. Keep the backup private. The setup dashboard checks that
 the configured command runs the generated script, including through the
-supported observer. After approval, setup tests the generated script before
-it updates settings. If the test fails, the script has already changed.
-Restore the saved script if you requested a backup.
+supported observer. The preview reports whether a statusline exists. Its
+command and custom fields stay private.
+
+After approval, setup tests a private executable copy with sample data.
+An error, timeout or blank result leaves the active script and settings
+unchanged. A successful test lets setup replace the script atomically,
+then update settings. If only the settings write fails, the validated
+script can already be installed. Check permissions before retrying.
 
 Statusline 1.0.1 runs `git --no-optional-locks status`, so a refresh killed by
 its 2-second timeout no longer leaves a stale `.git/index.lock` that blocks your

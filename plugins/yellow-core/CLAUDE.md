@@ -32,8 +32,11 @@ Comprehensive dev toolkit for TypeScript, Python, Rust, and Go projects.
 - In `/statusline:setup`, preview before writing. On cancellation, return
   immediately without touching the script or settings or starting the
   observer flow. Complete any requested backup before replacing the script.
-  Use `statusline-settings.py backup` to preserve the full entry and existing
-  generated script. Never take backup paths from the configured command.
+  Keep `--session` on every settings helper call. The backup action preserves
+  the full entry and generated script in a private directory. Report only
+  its path. Never take backup paths from the configured command. The
+  statusline action reads JSON labels, tests a private rendering of the
+  shipped template, then publishes the script and writes settings.
   Only the dashboard's `yellow` label verifies the active command.
 - Review agents (`security-sentinel`, `security-reviewer`, `security-lens`,
   `architecture-strategist`, `polyglot-reviewer`, `test-coverage-analyst`,
@@ -285,8 +288,8 @@ marketplace/plugins/contracts/examples/solutions targets), not inside
 `plan-commands`, `plan-status-parity`, `plan-gate-tier`, `plugin-identity`,
 `plugin-list-json`, `setup-all-installed-plugins`, `setup-all-stack-tooling`,
 `stack-provider-root`, `pre-compact-hook`, `quote-ground`, `repo-profile`,
-`setup-all-ruvector-probe`,
-`statusline-template`, `validate-fs`) plus `skills/git-worktree/tests/`
+`setup-all-ruvector-probe`, `statusline-refresh`, `statusline-template`,
+`validate-fs`) plus `skills/git-worktree/tests/`
 (`worktree-manager.bats`, `worktree-restack.bats` with stub `gt` / `gh` / `git`
 shims under `tests/mocks/`). Manifest hook budgets: Stop 5s, SessionStart 3s,
 PreCompact 3s (`catalog/plugins/yellow-core.json`).

@@ -42,14 +42,17 @@ refresh case loads the selected build's actual `statusline:setup` body with its
 tool grants removed. The fixture checks the full expanded command in the host's
 Skill receipt and requires zero tool calls after Cancel. Before updating
 `STATUSLINE_BUILD`, check both cancellation paths, backup and write order, and
-the independent observer arguments. Validate the generated script before the
-settings write. Run the four helper calls in both shells with a literal dollar
-sign and quotes in the plugin path. The cache-only dashboard reports every
-installation as unknown, including one cached copy. The recommendation case uses
-an unconfigured browser plugin in a web project with a ready core. It requires
-an informational summary with no setup or refresh question. These controls
-exercise CLI dispatch and receipts. A scripted endpoint cannot establish live
-model compliance.
+the independent observer arguments. The approval test adds the shipped template
+and observer to a separate disposable copy. Run all four helper calls in both
+shells with a literal dollar sign and quotes in the plugin path. Check that
+session results omit the old command and custom fields. Run
+`bats plugins/yellow-core/tests/statusline-refresh.bats` to verify that failed,
+empty and timed-out mock runs preserve the previous executable and settings. The
+cache-only dashboard reports every installation as unknown, including one cached
+copy. The recommendation case uses an unconfigured browser plugin in a web
+project with a ready core. It requires an informational summary with no setup or
+refresh question. These controls exercise CLI dispatch and receipts. A scripted
+endpoint cannot establish live model compliance.
 
 ```sh
 for scenario in cache-only provider-skip refresh-cancel recommended; do

@@ -65,7 +65,7 @@ Backups: settings.json.pre-observer.backup, then .2, .3, ... (always one past
 the highest) when the file differs from every existing backup; the original
 and the newest MAX_BACKUPS - 1 are kept.
 
-Every run prints one JSON object on stdout with the same keys:
+Direct automation prints one JSON object on stdout with the same keys:
   {action, error_code, existing_command, proposed_command, settings, backup,
    observer, reason}
 action: statusline-set, recovered (statusline reset invalid settings.json),
@@ -78,7 +78,12 @@ error_code is null unless action is error, and is then one of ERROR_CODES:
 settings_unreadable, settings_jsonc, settings_invalid, settings_not_object,
 statusline_not_object, command_not_string, statusline_missing,
 observer_src_missing, observer_not_removable, prune_incomplete, io_error,
-internal, usage. A failure also prints "error_code: reason" on stderr.
+internal, usage, script_invalid. A failure also prints "error_code: reason" on stderr.
+
+The plugin command passes --session to keep configured commands out of
+tool output. Only a new yellow command may be displayed. With statusline,
+this mode accepts {"plugins": {...}, "env": {...}, "ruvector": false}
+on stdin and checks the rendered script before replacing an active copy.
 
 Stdlib only; Python 3.7+.
 """
@@ -90,6 +95,7 @@ import re
 import shlex
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import time
@@ -108,7 +114,7 @@ ERROR_CODES = frozenset((
     "settings_unreadable", "settings_jsonc", "settings_invalid", "settings_not_object",
     "statusline_not_object", "command_not_string", "statusline_missing",
     "observer_src_missing", "observer_not_removable", "prune_incomplete",
-    "io_error", "internal", "usage",
+    "io_error", "internal", "usage", "script_invalid",
 ))
 
 # One shell word, possibly several quoted segments joined (shlex.quote emits
@@ -457,13 +463,13 @@ def backup_settings(path, raw):
     return numbered_backup(path, BACKUP_SUFFIX, raw)
 
 
-def publish_atomically(dest, populate, mode_from=None, mode=None, prefix=".tmp."):
-    """Sibling temp -> populate(tmp) -> chmod -> os.replace; returns the real destination.
+def publish_atomically(dest, populate, mode_from=None, mode=None, prefix=".tmp.", follow=True):
+    """Sibling temp -> populate(tmp) -> chmod -> os.replace. Return the destination.
 
-    A symlinked destination is written through to its target so the link
-    survives, and a concurrent reader never sees a truncated or partial file.
+    Preserve settings symlinks. A fresh statusline replaces the directory
+    entry itself after verifying that any existing copy is a regular file.
     """
-    dest = os.path.realpath(dest)
+    dest = os.path.realpath(dest) if follow else normalize(dest)
     directory = os.path.dirname(dest) or "."
     os.makedirs(directory, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=directory, prefix=prefix, suffix=".tmp")
@@ -552,6 +558,83 @@ def run_backup(args, result):
     result.update(action="backed-up", backup=directory)
 
 
+def name_list_map(value):
+    """Only configuration labels are embedded in the installed program."""
+    def label(item):
+        return isinstance(item, str) and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", item)
+
+    return isinstance(value, dict) and all(
+        label(key) and isinstance(items, list) and all(label(i) for i in items)
+        for key, items in value.items()
+    )
+
+
+def render_script():
+    try:
+        data = json.load(sys.stdin)
+    except ValueError:
+        data = None
+    if (not isinstance(data, dict) or set(data) != {"plugins", "env", "ruvector"}
+            or not name_list_map(data["plugins"]) or not name_list_map(data["env"])
+            or not isinstance(data["ruvector"], bool)):
+        raise SetupError("script_invalid", "expected plugin, server and environment labels")
+    root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    template = os.path.join(root, "references", "statusline-setup", "statusline-template.py")
+    if os.path.realpath(template) != template or not os.path.isfile(template):
+        raise SetupError("script_invalid", "expected the shipped statusline template")
+    with open(template, encoding="utf-8") as handle:
+        source = handle.read()
+    replacements = {
+        "REPLACE_WITH_ISO_TIMESTAMP": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "REPLACE_WITH_DETECTED_PLUGINS": repr(data["plugins"]),
+        "REPLACE_WITH_ENV_REQUIREMENTS": repr(data["env"]),
+        "REPLACE_WITH_BOOLEAN": repr(data["ruvector"]),
+    }
+    if any(source.count(key) != 1 for key in replacements):
+        raise SetupError("script_invalid", "unexpected statusline template")
+    # One pass. A server name that looks like a placeholder stays a name.
+    return re.sub("|".join(replacements), lambda m: replacements[m.group()], source)
+
+
+def check_script(tmp):
+    """Exercise the private candidate away from the user's caches and settings."""
+    with tempfile.TemporaryDirectory() as scratch:
+        mock = {"model": {"display_name": "Test", "id": "test"}, "cwd": scratch,
+                "context_window": {"used_percentage": 45, "remaining_percentage": 55,
+                                   "context_window_size": 200000},
+                "cost": {"total_duration_ms": 120000}}
+        try:
+            run = subprocess.run(
+                [sys.executable, "-I", "-B", tmp], cwd=scratch,
+                env={"HOME": scratch, "CLAUDE_CONFIG_DIR": scratch, "PATH": os.defpath},
+                input=json.dumps(mock).encode(), stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL, timeout=5,
+            )
+        except subprocess.TimeoutExpired:
+            raise SetupError("script_invalid", "statusline check timed out") from None
+    if run.returncode or not run.stdout.strip():
+        raise SetupError("script_invalid", "statusline check failed")
+
+
+def publish_script(args):
+    dest = normalize(args.statusline)
+    if os.path.lexists(dest):
+        info = os.lstat(dest)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise SetupError("io_error", "expected a regular statusline file without links")
+    if os.path.realpath(args.settings) == os.path.realpath(dest):
+        raise SetupError("io_error", "settings and statusline must be separate files")
+    source = render_script()
+
+    def populate(tmp):
+        with open(tmp, "w", encoding="utf-8") as handle:
+            handle.write(source)
+        os.chmod(tmp, 0o700)
+        check_script(tmp)
+
+    publish_atomically(dest, populate, prefix=".yellow-statusline.", follow=False)
+
+
 def run_statusline(args, result):
     settings, _, recovered = load_settings(
         args.settings, recover_invalid=True, result=result, dry_run=args.dry_run)
@@ -563,6 +646,8 @@ def run_statusline(args, result):
     if args.dry_run:
         result["action"] = "recover" if recovered else "statusline"
         return
+    if args.session:
+        publish_script(args)
     set_command(settings, command)
     write_settings(args.settings, settings)
     result["action"] = "recovered" if recovered else "statusline-set"
@@ -728,6 +813,7 @@ def parse_args(argv):
     }
     for name, text in helps.items():
         cmd = sub.add_parser(name, help=text, description=text)
+        cmd.add_argument("--session", action="store_true", help=argparse.SUPPRESS)
         cmd.add_argument("--settings", default=os.path.join(config_dir(), "settings.json"),
                          help="path to settings.json (default: <config dir>/settings.json)")
         cmd.add_argument("--observer-dest", default=os.path.join(config_dir(), OBSERVER_NAME),
@@ -744,6 +830,24 @@ def parse_args(argv):
     args = parser.parse_args(argv)
     args.dry_run = getattr(args, "dry_run", False)
     return args
+
+
+def session_result(args, result):
+    """Observer proposals can contain an entire private command, including its arguments."""
+    public = {key: result[key] for key in ("action", "error_code", "backup")}
+    if result["action"] in ("statusline-set", "recovered"):
+        public["proposed_command"] = result["proposed_command"]
+    if result["error_code"]:
+        public["reason"] = {
+            "script_invalid": "Script generation or validation failed. Check the inputs and template.",
+            "io_error": "Check the file types and permissions in the config directory.",
+            "settings_invalid": "The settings file is not valid JSON.",
+            "settings_jsonc": "Remove JSONC comments or merge the settings manually.",
+            "statusline_missing": "Install a base statusline before enabling the observer.",
+        }.get(result["error_code"], "Check the reported error code before continuing.")
+    elif args.command == "status":
+        public["reason"] = result["reason"]
+    return public
 
 
 def main(argv=None):
@@ -763,6 +867,8 @@ def main(argv=None):
     except Exception as exc:  # last resort: still one JSON object, never a traceback
         fail(result, "internal", "%s: %s" % (type(exc).__name__, exc))
         code = 1
+    if args.session:
+        result = session_result(args, result)
     sys.stdout.write(json.dumps(result, sort_keys=True) + "\n")
     if code:
         sys.stderr.write("%s: %s\n" % (result["error_code"], result["reason"]))

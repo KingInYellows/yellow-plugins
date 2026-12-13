@@ -84,7 +84,12 @@ observer stage has nothing after it), edit the command by hand.
 
 ## Non-interactive use
 
-Agents can call the script directly instead of the Step 5b questions, or use
+For agent sessions, keep `--session` on helper calls. A raw automation
+response can contain private arguments from the existing command or an
+observer proposal. Display only the session response. For the base
+`statusline` action, use the approved JSON input from Step 5.
+
+Local automation can call the script directly or use
 `/statusline:setup observer enable --yes` or `observer disable --yes`
 (`observer status` is read-only and takes no flag). Every path has a
 default (`--settings`, `--observer-dest` and `--statusline` follow
@@ -102,7 +107,7 @@ flags.
 | `prune --older-than-days N` | delete observation records not modified for N days (default 30) |
 
 `--dry-run` (on `statusline`, `install`, `remove`, `prune`) reports what would
-happen and writes nothing. Each run prints one JSON object with `action`,
+happen and writes nothing. Without `--session` each run prints one JSON object with `action`,
 `error_code`, `existing_command`, `proposed_command`, `settings`, `backup`,
 `observer`, `reason`; a failure also prints `error_code: reason` on stderr.
 A dry run reports the present tense (`install`, `upgrade`, `refresh`,
@@ -122,7 +127,8 @@ that recovers from invalid settings.json resets it, saves the original as
 | `observer_src_missing` | the plugin's `lib/context-observer.py` is missing: pass `--observer-src` or reinstall yellow-core |
 | `observer_not_removable` | the observer stage has nothing after it: edit `statusLine.command` by hand |
 | `prune_incomplete` | some old records could not be deleted: `reason` names the first failure |
-| `io_error`, `internal` | unexpected failure; `reason` has the detail |
+| `script_invalid` | verify the detected names and the installed template before retrying the script check |
+| `io_error`, `internal` | check the reported reason and the file permissions before retrying |
 | `usage` | bad arguments (exit 2) |
 
 `handoff.sh context` (session-handoff) reads the context back without git and

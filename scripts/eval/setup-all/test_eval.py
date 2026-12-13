@@ -355,13 +355,16 @@ class SourceAndHost(unittest.TestCase):
                 '"Setup cancelled. Statusline unchanged." and return immediately.',
                 "Skip Steps 5b and 6", 'action: "backed-up"', 'statusline-settings.py" backup',
                 'Only after "Yes, install"',
-                "mkdir -p", "Use the Write tool", "chmod +x", "Run the generated script with mock data",
-                "Stop before writing settings", "Then point `statusLine`",
-                'statusline-settings.py" statusline --settings',
+                "mkdir -p", "private executable sibling", "runs it with mock data",
+                "nonempty output and exit 0", "replacing the live script atomically",
+                'statusline-settings.py" statusline --session --settings',
+                '{"plugins":{},"env":{},"ruvector":false}',
                 "### Step 5b: Context Observer",
             ]
             positions = [body.index(fragment) for fragment in order]
             self.assertEqual(positions, sorted(positions))
+            self.assertNotIn("Use the Write tool", body)
+            self.assertNotIn("existing_command", body)
             self.assertIn("`observer` → Step 1, then Step 5b", body)
             errors = body.split("## Error Handling\n", 1)[1]
             self.assertIn('| User cancels installation or replacement | '
@@ -382,6 +385,51 @@ class SourceAndHost(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "statusline cancellation"):
                     statusline_body(core)
 
+    def test_expanded_refresh_blocks_keep_previous_state_private(self):
+        for shell in ("bash", "zsh"):
+            with self.subTest(shell=shell), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp) / "installed $TEST (plugin) 'with quotes'"
+                stage_plugins(root, SOURCE, "refresh-cancel")
+                core = root / "yellow-core"
+                # Cancellation stops before the template or observer can run.
+                # Add those two shipped files for the approved path only.
+                for name in ("references/statusline-setup/statusline-template.py", "lib/context-observer.py"):
+                    target = core / name
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(SOURCE / name, target)
+                config = Path(tmp) / "config $TEST 'quoted'"
+                config.mkdir()
+                settings = config / "settings.json"
+                prior = {"type": "command", "command": "custom fixture-marker", "extra": "fixture-marker"}
+                settings.write_text(json.dumps({"statusLine": prior, "disableAllHooks": "fixture-marker"}))
+                env = {"PATH": os.defpath, "HOME": tmp, "CLAUDE_CONFIG_DIR": str(config), "TEST": "wrong"}
+                body = statusline_body(core)
+                blocks = [s.split("\n```", 1)[0] for s in body.split("```bash\n")[1:]]
+
+                def call(fragment):
+                    (command,) = [code for code in blocks if fragment in code]
+                    result = subprocess.run(
+                        [shell, "-fc", "claude() { printf '%s\\n' '[]'; }\n" + command],
+                        cwd=tmp, env=env, capture_output=True, text=True, timeout=15,
+                        stdin=subprocess.DEVNULL,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertNotIn("fixture-marker", result.stdout + result.stderr)
+                    return result.stdout
+
+                self.assertIn("statusLine: configured", call("=== Prerequisites ==="))
+                backup = json.loads(call('statusline-settings.py" backup'))
+                self.assertEqual(backup["action"], "backed-up")
+                entry = json.loads((Path(backup["backup"]) / "statusLine.json").read_text())
+                self.assertEqual(entry, {"statusLine": prior})
+                self.assertEqual(json.loads(call('statusline-settings.py" install'))["action"], "installed")
+                result = json.loads(call('statusline-settings.py" statusline'))
+                self.assertEqual(result["action"], "statusline-set")
+                saved = json.loads(settings.read_text())["statusLine"]
+                self.assertEqual(saved["command"], result["proposed_command"])
+                self.assertEqual(saved["extra"], prior["extra"])
+                self.assertIn("version: ", call("^STATUSLINE_VERSION"))
+
     def test_settings_calls_preserve_the_expanded_install_path(self):
         # Exercise only the path and invocation. Stub the helper to record
         # its arguments, never run the plugin inventory or touch settings.
@@ -396,6 +444,7 @@ class SourceAndHost(unittest.TestCase):
             for shell in ("bash", "zsh"):
                 for action, call in zip(("status", "backup", "statusline", "install"), calls):
                     with self.subTest(shell=shell, action=action):
+                        self.assertIn(f'statusline-settings.py" {action} --session', call)
                         # Keep the exact prelude and first command, including
                         # continuations, but omit the status output formatter.
                         prelude = call.split("=== Context Observer ===\\n'\n")[-1]

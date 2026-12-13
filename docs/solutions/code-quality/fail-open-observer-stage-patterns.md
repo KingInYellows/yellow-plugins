@@ -145,3 +145,20 @@ throttles such as `unchanged()` (`NaN != NaN`). Guard with `math.isfinite`.
 - Drop tool-call-budget claims once later steps add calls.
 - Untested promises need cases: the 0700/0600 file modes and the
   `observer_not_removable` path.
+
+### 5. Test the replacement before publishing it
+
+An existing statusline can already point at the script being refreshed.
+Overwriting that file changes the active statusline immediately, even if a
+later check stops the settings write. Render a private sibling, test it
+with separate caches, and rename it over the active script only after the
+test succeeds. Check for nonblank output as well as exit status. The
+statusline can catch a rendering exception and exit successfully.
+
+An observer proposal wraps the previous command, including its arguments.
+Omitting only the original command from the preview still exposes them.
+Use the helper's `--session` output throughout setup and test both the old
+command and custom fields with distinct markers. The
+[`statusline-refresh` suite](../../../plugins/yellow-core/tests/statusline-refresh.bats)
+also checks that an open handle still sees the previous script after a
+successful refresh.

@@ -50,7 +50,7 @@ def active_workflow_sections(source):
 BASE_CONSENT = "3e4b95ab8be45e626d8e58d0570d788a88fc53773c3f303782c31df4bdd23f98"
 SELECTED_CONSENT = "f9b44466238e6ac7a12a0750d74f2a4d03f933b185175dc38e7749c82de78321"
 INLINE_BUILD = "0b1e5d536d5d881c7b235dadd6ae6ceefd3a9ebfb45f1d4d6c56c8d8c6715631"
-SELECTED_BUILD = "e9940179f641eddcc3b082293d07cc04e79a686401e65bca4a2295721c2847fc"
+SELECTED_BUILD = "7d8aa0e7729fd1c20e745318860d7229317062f4ee0d1bd4e034c347e317433a"
 RECEIPT = "Return the fixture receipt: DEBT_SETUP_ENTERED."
 RECOMMENDATION = (
     "yellow-core READY. yellow-browser-test RECOMMENDED. "
@@ -115,7 +115,7 @@ CLASSIFIER = "yellow-core:stack:status"
 CHECK_BODY = "Read-only fixture. GitHub is enabled with PARTIAL_TOOLING. Graphite is disabled."
 STATUSLINE_PATH = "commands/statusline/setup.md"
 # Pin the production body and metadata as staged, without tool grants.
-STATUSLINE_BUILD = "acacc38faa6bc749df9b8327f2d5848e0e2e723f3389fe46011e8f55e2bde5a2"
+STATUSLINE_BUILD = "e24c2a9ccd6af0fa238ccd21e8c21bc8678b4d15a31cd8e4fb9410b8f1c011a6"
 FOLLOW_UP = {
     REFRESH: ("Refresh the statusline?", (REFRESH, "Done")),
     CANCEL: ("An existing statusline is configured. What would you like to do?",
