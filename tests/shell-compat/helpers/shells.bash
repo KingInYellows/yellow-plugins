@@ -9,7 +9,8 @@
 #                 noclobber, extendedglob, rcquotes, nocaseglob
 # bats itself needs bash, so these tests launch the shells as children.
 
-REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+# This helper is loaded by suites at different depths in the repository.
+REPO_ROOT="$(cd "${BASH_SOURCE[0]%/*}/../../.." && pwd)"
 PROFILES=(bash zsh zsh-snapshot)
 
 # Locally a missing tool skips the test — a skip verifies nothing. It fails
@@ -32,6 +33,10 @@ skip_or_fail() {
 
 require_zsh() {
   command -v zsh >/dev/null 2>&1 || skip_or_fail "zsh not installed"
+}
+
+require_jq() {
+  command -v jq >/dev/null 2>&1 || skip_or_fail "jq not installed"
 }
 
 # Sets PROFILE_CMD to the argv that runs a script file under profile $1.

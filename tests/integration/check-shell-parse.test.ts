@@ -168,7 +168,23 @@ describe.skipIf(!HAS_ZSH)('with zsh installed', () => {
     );
     const failed = run();
     expect(failed.status).toBe(1);
-    expect(failed.stderr).toContain('plugins/demo/skills/lock/SKILL.md:3');
+    expect(failed.stderr).toContain(
+      'plugins/demo/skills/lock/SKILL.md:3 — zsh:'
+    );
+  });
+
+  it('fails a block that parses in zsh but not in bash, with file and line', () => {
+    // A zsh glob qualifier is invalid Bash syntax.
+    write(
+      'plugins/demo/commands/list.md',
+      '# List\n\n```sh\nprint -r -- *.md(N)\n```\n'
+    );
+    const failed = run();
+    expect(failed.status).toBe(1);
+    expect(failed.stderr).toContain(
+      'plugins/demo/commands/list.md:3 — bash: line 1:'
+    );
+    expect(failed.stderr).not.toContain('both shells reject it');
   });
 
   it('only checks bash/sh/shell fences and skips generated skill copies', () => {
@@ -221,7 +237,7 @@ describe('fails closed', () => {
     const result = run({ SHELL_PARSE_ZSH: zsh });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(
-      'plugins/demo/commands/a.md:1 — line 1: first problem'
+      'plugins/demo/commands/a.md:1 — zsh: line 1: first problem'
     );
     expect(result.stderr).not.toContain('second line');
   });

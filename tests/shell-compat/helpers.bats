@@ -39,3 +39,26 @@ call_skip_or_fail() {
   [ "$status" -eq 1 ]
   [[ "$stderr" == *"required by SHELL_COMPAT_REQUIRE_ZSH=1"* ]]
 }
+
+@test "missing zsh and jq each skip locally and fail clearly in CI" {
+  local tool ci
+  for tool in zsh jq; do
+    for ci in false true; do
+      # shellcheck disable=SC2016 # Let the clean child bash expand its arguments.
+      run --separate-stderr env -i PATH="$PATH" CI="$ci" bash --norc --noprofile -c '
+        BATS_TEST_DIRNAME=$1
+        . "$1/helpers/shells.bash"
+        skip() { printf "skipped: %s\n" "$1"; }
+        PATH=$3
+        "require_$2"
+      ' _ "$BATS_TEST_DIRNAME" "$tool" "$BATS_TEST_TMPDIR"
+      if [ "$ci" = true ]; then
+        [ "$status" -eq 1 ]
+        [ "$stderr" = "$tool not installed (required in CI)" ]
+      else
+        [ "$status" -eq 0 ]
+        [ "$output" = "skipped: $tool not installed" ]
+      fi
+    done
+  done
+}
