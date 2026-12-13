@@ -1,0 +1,101 @@
+.changeset/claude-216-setup-dashboard.md
+  s_5df951eefacd83::t_0a78bd59c01142 1-13
+.github/workflows/validate-schemas.yml
+  s_5df951eefacd83::t_a540a003220fdc 1921,1923-1925,1927-1928,1937
+AGENTS.md
+  s_5df951eefacd83::t_6cdf799a552deb 511-515
+CONTRIBUTING.md
+  s_5df951eefacd83::t_84fbd669c214c5 113-118
+docs/security.md
+  s_5df951eefacd83::t_51efb314330005 1050-1062
+docs/solutions/code-quality/bash-zsh-tiered-shell-contract.md
+  s_5df951eefacd83::t_efbbffb9f4d65b 85-90
+docs/solutions/code-quality/fail-open-observer-stage-patterns.md
+  s_5df951eefacd83::t_7b56deb46ae65b 148-164
+plugins/yellow-core/CLAUDE.md
+  s_5df951eefacd83::t_a50579f76728bd 16-17,24-42,299-300
+plugins/yellow-core/README.md
+  s_51899a197f975b::t_6f398874dd909d 44,118-138
+plugins/yellow-core/commands/setup/all.md
+  s_5df951eefacd83::t_7a7c30988be1fa 16-23,27,29-33,36-50,52-53,83-85,89-98,121,131-133,135-137,165-166,209-219,226-231,237,242-243,245-246,250-251,259-261,297-300,334-338,346-354
+plugins/yellow-core/commands/statusline/setup.md
+  s_5df951eefacd83::t_995c298867a147 47-51,153-159,161-173,186,241,243-244,247,277-278,296-299,301-304,306-309,313-327,330-338,342-349,351-353,356-357,371-374,380,390-391,396-402,428,430-432,434-435,439-453,456,462,467,488,490,493
+plugins/yellow-core/lib/setup-all-dashboard.sh
+  s_5df951eefacd83::t_09dac0ee4ac5aa 1-857
+plugins/yellow-core/lib/statusline-settings.py
+  s_5df951eefacd83::t_59e66c5a0cd0e3 14-15,68,81-87,93,100,104,120,184-200,205-206,221-235,357-402,518-519,521-522,524,553,561-562,576-709,711-720,729-730,732,738-744,889,893,902-906,925-945,949,963-964
+plugins/yellow-core/references/components-reference.md
+  s_5df951eefacd83::t_5b935645647716 148-151,154-158,312
+plugins/yellow-core/references/setup-all/classification.md
+  s_5df951eefacd83::t_c9f12998e5a4ee 1-436
+plugins/yellow-core/references/statusline-setup/context-observer.md
+  s_5df951eefacd83::t_ab8ff2ecab4f5d 87-92,110,130-131
+plugins/yellow-core/tests/context-observer.bats
+  s_5df951eefacd83::t_43484cb6113968 390-466
+plugins/yellow-core/tests/setup-all-installed-plugins.bats
+  s_5df951eefacd83::t_afbea6ecf7e219 3,9-18,21,75,79-92,103,116-142
+plugins/yellow-core/tests/setup-all-ruvector-probe.bats
+  s_5df951eefacd83::t_a95a9b37de9e76 2,23,54-60
+plugins/yellow-core/tests/setup-all-stack-tooling.bats
+  s_5df951eefacd83::t_40e170dbddfc68 3,28,113
+plugins/yellow-core/tests/statusline-refresh.bats
+  s_5df951eefacd83::t_fa20a809a74df5 1-379
+plugins/yellow-core/tests/web-app-signals.bats
+  s_5df951eefacd83::t_379488f644f02d 3,12,16,19,56,66
+scripts/council-roster.json
+  s_5df951eefacd83::t_0443045e7ce9cd 57-58
+scripts/eval/setup-all/README.md
+  s_5df951eefacd83::t_65447de32d91c1 1-214
+scripts/eval/setup-all/eval.py
+  s_5df951eefacd83::t_92752a5dd9e0fa 1-468
+scripts/eval/setup-all/loopback.py
+  s_5df951eefacd83::t_63a9f72264883a 1-1066
+scripts/eval/setup-all/test_eval.py
+  s_5df951eefacd83::t_512e2be9a13b7c 1-870
+scripts/lib/setup-all-list.js
+  s_5df951eefacd83::t_35d9311da65875 12-21
+scripts/shell-compat-config.json
+  s_5df951eefacd83::t_8119527a8ee840 16
+scripts/sync-shell-snippets.js
+  s_5df951eefacd83::t_c12d59bb59c70a 77
+scripts/validate-council-roster.js
+  s_5df951eefacd83::t_28f4cca616a58e 140-141,167
+scripts/validate-provider-groups.js
+  s_5df951eefacd83::t_f5b6d33207f927 92-97,215,274
+scripts/validate-setup-all.js
+  s_5df951eefacd83::t_83f18bb5b7fbe4 5,9-10,38-41,111-120,193-194,197-202,222-223,227-290,292,295,300,320,333,338,358,595,642-644,655-657,685-687,733-735
+tests/integration/sync-shell-snippets.test.ts
+  s_5df951eefacd83::t_be4d84c6bcc531 135,157-169
+tests/integration/validate-council-roster.test.ts
+  s_5df951eefacd83::t_4b574e10ceac44 109-110,446-459
+tests/integration/validate-provider-groups.test.ts
+  s_5df951eefacd83::t_c30ee76c5dc947 114-119,169,293-300,666-676
+tests/integration/validate-setup-all.test.ts
+  s_5df951eefacd83::t_c414caa2f14fb5 6,16-22,24,46-47,52-75,80,82,100-118,146-158,166-169,201-209,268-365,370-374,388-393,405-409,422-426,439-440,464-468,498-500,507-509,552-556,584-588,599-604,622-623,629-631,638-642,650-652,658-662,668-670,707,709,725-729,740,742,755-758,762,774-787,796-799,808-813,853-855,897,899,907-909,942-944
+tests/shell-compat/drivers/yellow-core--setup-all-dashboard.sh
+  s_5df951eefacd83::t_db3b5702211d63 1-105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "50c8059a72bb543ed6f524adc6f59a2b3eae4a6b",
+  "prompts": {},
+  "sessions": {
+    "s_51899a197f975b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27119-6f66-7ff0-81ae-9357a5aa7ecb",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    },
+    "s_5df951eefacd83": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27099-32f7-7e01-a987-9a498f97dec5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
