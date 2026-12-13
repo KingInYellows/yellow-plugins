@@ -148,8 +148,9 @@ def verify_profile_turn(command, model, kind, turn):
     check(session_id, "Missing parent session after warm-up")
     result, rows = turn(f"/{kind}:{command} {ARGUMENT}", session_id)
     check(result.get("session_id") == session_id, f"{command} {kind}: replaced parent session")
-    calls = [r for r in rows if r["command"] and r["argument"]]
-    check(len(calls) == 1 and model in calls[0]["model"], f"{command} {kind}: {rows}")
+    calls = [r for r in rows if r["command"]]
+    check(len(calls) == 1 and calls[0]["argument"] and model in calls[0]["model"],
+          f"{command} {kind}: {rows}")
     expected = 1 if kind == "direct" else 0
     check(result.get("num_turns") == expected, f"{command} {kind}: wrong main turn count")
     check(result.get("result") == command_marker(command, kind),

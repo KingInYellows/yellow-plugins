@@ -26,6 +26,7 @@ from smoke import (
     LocalServer,
     Messages,
     command_definition,
+    command_frontmatter,
     command_source,
     init_isolated_repo,
     isolated_smoke,
@@ -49,12 +50,15 @@ class CommandDefinitionTest(unittest.TestCase):
 
     def test_command_must_run_once_with_its_argument_and_own_model(self):
         call = {"command": True, "argument": True, "model": "haiku"}
-        for calls in ([], [call, call], [{**call, "command": False}],
+        for calls in ([], [call, call], [call, {**call, "argument": False}],
+                      [{**call, "argument": False}, call], [{**call, "command": False}],
                       [{**call, "argument": False}], [{**call, "model": "opus"}]):
             with self.subTest(calls=calls):
                 turn = mock.Mock(side_effect=[
                     ({"session_id": "s"}, [{"model": "opus"}]),
-                    ({"session_id": "s", "num_turns": 1}, calls),
+                    ({"session_id": "s", "num_turns": 1,
+                      "result": "YELLOW_COMMAND_COMPLETE direct:ci:status"}, calls),
+                    ({"session_id": "s"}, [{"followup": True, "child": False, "model": "haiku"}]),
                 ])
                 with self.assertRaisesRegex(RuntimeError, "ci:status direct"):
                     verify_profile_turn("ci:status", "haiku", "direct", turn)
@@ -155,12 +159,20 @@ class CommandDefinitionTest(unittest.TestCase):
                     verify_profile_turn("ci:status", "haiku", "forked", turn)
                 self.assertEqual(turn.call_count, 2)
 
+    def test_inventory_keeps_fields_after_an_embedded_delimiter(self):
+        source = '---\ndescription: "Before --- after"\nmodel: sonnet\n---\n# Heading\n'
+        metadata, body = command_frontmatter(source, "flat")
+        self.assertEqual(metadata, {"description": "Before --- after", "model": "sonnet"})
+        self.assertEqual(body, "# Heading\n")
+        with self.assertRaisesRegex(RuntimeError, "missing frontmatter delimiter"):
+            command_frontmatter(source.replace("\n---\n# Heading", "\n# Heading"), "flat")
+
     def test_pinned_command_inventory_stays_explicit(self):
         plugins = Path(__file__).resolve().parents[3] / "plugins"
         pinned = set()
         for source in plugins.glob("*/commands/**/*.md"):
-            header = source.read_text(encoding="utf-8").split("---", 2)[1]
-            if "model" in yaml.safe_load(header):
+            metadata, _ = command_frontmatter(source.read_text(encoding="utf-8"), source)
+            if "model" in metadata:
                 pinned.add(source.relative_to(plugins))
         self.assertEqual(pinned, {Path(p) for p in TARGET_COMMANDS.values()},
                          "Review the fixture scope when the command model inventory changes")

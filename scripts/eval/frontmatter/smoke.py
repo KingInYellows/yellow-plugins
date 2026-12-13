@@ -49,16 +49,23 @@ def write(path, value):
     )
 
 
-def command_definition(source, command, path_name=None):
-    # Re-emit only the static metadata this experiment measures, so a YAML
-    # spelling recognized differently by two parsers cannot reach the host.
+def command_frontmatter(source, command):
+    """Split on delimiter lines only. A description may contain three dashes."""
     check(source.startswith("---\n"), f"{command}: missing frontmatter")
     head, separator, body = source[4:].partition("\n---\n")
     check(separator, f"{command}: missing frontmatter delimiter")
     metadata = yaml.safe_load(head)
+    check(isinstance(metadata, dict), f"{command}: invalid frontmatter")
+    return metadata, body
+
+
+def command_definition(source, command, path_name=None):
+    # Re-emit only the static metadata this experiment measures, so a YAML
+    # spelling recognized differently by two parsers cannot reach the host.
+    metadata, body = command_frontmatter(source, command)
     permitted = {"name", "description", "allowed-tools", "model", "argument-hint"}
     check(
-        isinstance(metadata, dict) and set(metadata) <= permitted,
+        set(metadata) <= permitted,
         f"{command}: unsupported command frontmatter",
     )
     # Match entryPointId in validate-agent-authoring.js. A declared name
