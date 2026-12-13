@@ -1618,6 +1618,11 @@ describe('exposure lint slash-command registry retains declared and path-derived
     ]);
   });
 
+  it('stops link destination whitespace at a blank line', () => {
+    const { findings } = aliasSkill('[docs](\n\n/dir-alias', 'name: declared-alias');
+    expect(extractMatchedRefs(findings[0])).toEqual(['/dir-alias']);
+  });
+
   it('checks adjacent invocations after a balanced URL destination', () => {
     const { findings } = aliasSkill(
       '[docs](https://example.org/topic(v2))(/dir-alias)[more](https://example.org/topic(/declared-alias))',
@@ -1630,6 +1635,7 @@ describe('exposure lint slash-command registry retains declared and path-derived
     const { findings } = aliasSkill(
       [
         '(https://example.org/sibling-plugin:declared-alias)',
+        '<https://example.org/topic)/more(/dir-alias)>',
         '[docs](https://example.org/topic(/dir-alias))',
         '[docs](/dir-alias/reference.md)',
         '[docs](/dir-alias)',

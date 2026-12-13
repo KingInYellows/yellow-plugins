@@ -297,7 +297,7 @@ const DIRECT_CHECKS = [
 // The final lookahead excludes path separators and file extensions. It also
 // prevents a shorter match when the engine backtracks over a hyphen or colon.
 const SLASH_COMMAND_PATTERN =
-  /(^|[\s`]|\[|\()(?<!\]\(\s*)\/([a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)*)\b(?![/-]|:[a-z]|\.[a-zA-Z0-9])/gm;
+  /(^|[\s`]|\[|\()(?<!\]\([ \t]*(?:\r?\n[ \t]*)?)\/([a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)*)\b(?![/-]|:[a-z]|\.[a-zA-Z0-9])/gm;
 
 // A URL may contain balanced parentheses. An unmatched close belongs
 // to the surrounding Markdown, so resume scanning there, even without space.
@@ -308,9 +308,11 @@ function maskUrls(text) {
   let match;
   while ((match = scheme.exec(text)) !== null) {
     parts.push(text.slice(start, match.index), ' ');
+    const angle = text[match.index - 1] === '<';
     let depth = 0;
     let i = scheme.lastIndex;
     for (; i < text.length && !/[\s<>`]/.test(text[i]); i++) {
+      if (angle) continue;
       if (text[i] === '\\' && /[()\\]/.test(text[i + 1])) i++;
       else if (text[i] === '(') depth++;
       else if (text[i] === ')') {
