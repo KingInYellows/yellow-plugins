@@ -34,7 +34,20 @@ function markFences(node, lines, scan) {
   if (node.type === 'code') {
     const { start, end } = node.position;
     const opener = lines[start.line - 1].slice(start.column - 1);
-    if (/^ {0,3}(?:`{3,}|~{3,})/.test(opener)) {
+    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(opener)?.[1];
+    if (marker) {
+      // A literal greater-than sign inside a list fence is code. Scanning
+      // it as a blockquote can split an already closed parser node.
+      const closer = lines[end.line - 1]
+        .slice((node.position.indent?.at(-1) ?? 1) - 1)
+        .trim();
+      if (
+        end.line > start.line &&
+        closer.startsWith(marker) &&
+        [...closer].every((ch) => ch === marker[0]) &&
+        (start.column === 1 || node.position.indent?.at(-1) > 1)
+      )
+        return;
       for (let i = start.line - 1; i < end.line; i++) scan[i] = lines[i];
     }
   }

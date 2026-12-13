@@ -253,6 +253,20 @@ describe('prompt style inventory', () => {
     ]);
   });
 
+  it('preserves closed list fences containing literal quote markers', async () => {
+    for (const marker of ['~~~', '```']) {
+      const body = [
+        '- ' + marker,
+        '  > NEVER in code',
+        '  ' + marker,
+        '  You MUST confirm first.',
+      ];
+      expect(await inspect(body.join('\n'))).toEqual([
+        { line: 4, rule: 'emphasis' },
+      ]);
+    }
+  });
+
   it('distinguishes tab-indented examples and container boundaries', async () => {
     const source = [
       '\t```sh',
