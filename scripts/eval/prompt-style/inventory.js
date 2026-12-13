@@ -28,7 +28,7 @@ const RULES = [
 // Preserve an inline code boundary until possessives like `git`'s are
 // disambiguated. Its contents never participate in matching.
 const QUOTES =
-  /"[^"]*"|“[^”]*”|(?<![\p{L}\p{N}\uFFFC])'(?:[^']|(?<=[\p{L}\p{N}\uFFFC])'(?=[\p{L}\p{N}]))*'(?![\p{L}\p{N}])|‘[^’]*’/gu;
+  /"[^"]*"|“[^”]*”|(?<![\p{L}\p{N}\uFFFC])'(?:[^']|(?<=[\p{L}\p{N}\uFFFC])'(?=[\p{L}\p{N}]))*'(?![\p{L}\p{N}])|‘(?:[^’]|(?<=[\p{L}\p{N}\uFFFC])’(?=[\p{L}\p{N}]))*’(?![\p{L}\p{N}])/gu;
 
 function hasClosingFence({ start, end, indent }, lines, marker) {
   if (end.line <= start.line) return false;
@@ -43,7 +43,7 @@ function hasClosingFence({ start, end, indent }, lines, marker) {
 // The Markdown parser handles examples, including indentation and tabs. It
 // permits a lazy continuation even inside an unclosed list or quote fence.
 // Repair only those container boundaries, preserving all other block syntax.
-function markFences(node, lines, scan) {
+function markFences(node, lines, scan, quoteDepth = 0) {
   if (node.type === 'code') {
     const { start, end } = node.position;
     const opener = lines[start.line - 1].slice(start.column - 1);
@@ -52,10 +52,20 @@ function markFences(node, lines, scan) {
       // A literal greater-than sign inside a list fence is code. Scanning
       // it as a blockquote can split an already closed parser node.
       if (hasClosingFence(node.position, lines, marker)) return;
-      for (let i = start.line - 1; i < end.line; i++) scan[i] = lines[i];
+      scan[start.line - 1] = lines[start.line - 1];
+      for (let i = start.line; i < end.line; i++) {
+        // Only the surrounding blockquotes own a prefix. A further '>'
+        // is code, and its leading spaces still count toward list indent.
+        let depth = 0;
+        scan[i] = lines[i].replace(/>/g, () =>
+          depth++ < quoteDepth ? '>' : 'x'
+        );
+      }
     }
   }
-  for (const child of node.children || []) markFences(child, lines, scan);
+  const childDepth = node.type === 'blockquote' ? quoteDepth + 1 : quoteDepth;
+  for (const child of node.children || [])
+    markFences(child, lines, scan, childDepth);
 }
 
 async function parseBody(lines) {
@@ -101,11 +111,39 @@ const INLINE_LEAF_TEXT = { inlineCode: '\uFFFC', break: '\n' };
 // Markdown can return <pre> as one HTML block, but <code> inside a
 // paragraph as separate opening and closing nodes with normal text inside.
 // Match pairs after joining those nodes. Preserve UTF-16 and line offsets.
-const HTML_LITERAL =
-  /<!--[\s\S]*?-->|<(pre|code|kbd|samp)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>/gi;
+const HTML_LITERAL_TAG = /<(\/?)(pre|code|kbd|samp)(?:\s[^>]*)?>/gi;
 
 function maskExample(value) {
   return value.replace(/[^\n]/g, ' ');
+}
+
+function literalRanges(text) {
+  const stack = [];
+  const ranges = [];
+  for (const match of text.matchAll(HTML_LITERAL_TAG)) {
+    const name = match[2].toLowerCase();
+    if (!match[1]) {
+      stack.push({ name, start: match.index, previous: ranges.length });
+    } else if (stack.at(-1)?.name === name) {
+      const open = stack.pop();
+      // A matched outer pair supersedes its children. An unclosed tag
+      // never hides subsequent prose or invalidates earlier pairs.
+      ranges.length = open.previous;
+      ranges.push([open.start, match.index + match[0].length]);
+    }
+  }
+  return ranges;
+}
+
+function maskHtmlExamples(prose) {
+  const text = prose.replace(/<!--[\s\S]*?-->/g, maskExample);
+  let start = 0;
+  let masked = '';
+  for (const [from, to] of literalRanges(text)) {
+    masked += text.slice(start, from) + maskExample(text.slice(from, to));
+    start = to;
+  }
+  return masked + text.slice(start);
 }
 
 function nodeStartLine(node) {
@@ -145,8 +183,7 @@ function extractNodeProse(node) {
 }
 
 function matchProseRules(prose, lines, startOffset, findings) {
-  const masked = prose
-    .replace(HTML_LITERAL, maskExample)
+  const masked = maskHtmlExamples(prose)
     .replace(QUOTES, maskExample)
     .replaceAll('\uFFFC', ' ');
   for (const [rule, pattern] of RULES) {

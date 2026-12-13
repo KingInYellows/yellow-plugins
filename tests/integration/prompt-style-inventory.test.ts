@@ -58,6 +58,32 @@ describe('prompt style inventory', () => {
     ]);
   });
 
+  it('keeps word-internal apostrophes inside smart-quoted examples', async () => {
+    const source = [
+      'Example: ‘NEVER assume it’s safe; ALWAYS ask’.',
+      'Example: ‘Check `git`’s status.',
+      'Do NOT assume it’s clean’.',
+      'You MUST confirm it’s safe before merging.',
+    ].join('\n');
+    expect(await inspect(source)).toEqual([{ line: 4, rule: 'emphasis' }]);
+  });
+
+  it('masks nested literal tags through the outer closer and keeps adjacent instructions', async () => {
+    const source = [
+      'Keys: <kbd><kbd>Ctrl</kbd> + <kbd>ALWAYS</kbd> or NEVER</kbd>.',
+      '👋 <KBD class="keys"><samp>CRITICAL</samp> and <kbd>MUST</kbd>',
+      'NEVER</KBD> then verify your work.',
+      'You MUST still ask.',
+      '',
+      'An unmatched <kbd> leaves live prose. Do NOT erase it.',
+    ].join('\n');
+    expect(await inspect(source)).toEqual([
+      { line: 3, rule: 'self-check' },
+      { line: 4, rule: 'emphasis' },
+      { line: 6, rule: 'emphasis' },
+    ]);
+  });
+
   it('writes readable JSON once per conflicted path and signals skipped sources separately', async () => {
     const root = mkdtempSync(join(tmpdir(), 'prompt-cli-'));
     const file = 'plugins/example/commands/one.md';
@@ -353,6 +379,23 @@ describe('prompt style inventory', () => {
       expect(await inspect(body.join('\n'))).toEqual([
         { line: 4, rule: 'emphasis' },
       ]);
+    }
+  });
+
+  it('keeps indented quote markers inside unclosed list fences until a real exit', async () => {
+    for (const marker of ['~~~', '```']) {
+      for (const prefix of ['', '> ', '> > ']) {
+        const body = [
+          '- ' + marker,
+          '  > literal',
+          '  # NEVER in a sample',
+        ].map((line) => prefix + line);
+        expect(await inspect(body.join('\n'))).toEqual([]);
+        body.push('You MUST confirm first.');
+        expect(await inspect(body.join('\n'))).toEqual([
+          { line: 4, rule: 'emphasis' },
+        ]);
+      }
     }
   });
 

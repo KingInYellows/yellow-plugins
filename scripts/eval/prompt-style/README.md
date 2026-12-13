@@ -5,13 +5,16 @@ contains source paths and line numbers for the editorial sweep. It scans
 commands, agents, skills, and their shipped references, including files next to
 `SKILL.md` and untracked source files. It excludes generated host copies,
 yellow-jules, frontmatter, fenced examples, block quotes, inline code, paired
-HTML code examples (`pre`, `code`, `kbd` and `samp`) and quoted examples. It
-counts each rule once per source line, including headings and tables. Missing or
-non-regular sources produce warnings on stderr and exit status 1. Treat that
-JSON as partial. Each unmerged path counts once. The emphasis rule includes
-mixed-case imperatives ending in uppercase `NOT`.
+HTML code examples (`pre`, `code`, `kbd` and `samp`) and quoted examples. Nested
+literal tags stay masked through the outer closing tag. A contraction inside a
+quoted example keeps the example open. An unclosed list fence can contain
+literal `>` markers until the list or enclosing quote ends. The inventory counts
+each rule once per line, including headings and tables. Missing or non-regular
+sources produce warnings on stderr and exit status 1. Treat that JSON as
+partial. Each unmerged path counts once. The emphasis rule includes mixed-case
+imperatives ending in uppercase `NOT`.
 
-At `fcf692228` the scan covered 369 files in 21 eligible plugins and returned
+At `f4c491f70` the scan covered 369 files in 21 eligible plugins and returned
 346 emphasis candidates. Yellow-core had 113, yellow-council 33, yellow-debt 26,
 yellow-codex 24, and yellow-review 74. The other 16 plugins had 76. Including
 `Do NOT` and `do NOT` adds 170 candidates to the original 176. No line matched
