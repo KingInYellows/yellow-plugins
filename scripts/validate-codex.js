@@ -299,6 +299,31 @@ const DIRECT_CHECKS = [
 const SLASH_COMMAND_PATTERN =
   /(^|[\s`]|\[|\()(?<!\]\(\s*)\/([a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)*)\b(?![/-]|:[a-z]|\.[a-zA-Z0-9])/gm;
 
+// A URL may contain balanced parentheses. An unmatched close belongs
+// to the surrounding Markdown, so resume scanning there, even without space.
+function maskUrls(text) {
+  const scheme = /https?:\/\//gi;
+  const parts = [];
+  let start = 0;
+  let match;
+  while ((match = scheme.exec(text)) !== null) {
+    parts.push(text.slice(start, match.index), ' ');
+    let depth = 0;
+    let i = scheme.lastIndex;
+    for (; i < text.length && !/[\s<>`]/.test(text[i]); i++) {
+      if (text[i] === '\\' && /[()\\]/.test(text[i + 1])) i++;
+      else if (text[i] === '(') depth++;
+      else if (text[i] === ')') {
+        if (!depth) break;
+        depth--;
+      }
+    }
+    start = scheme.lastIndex = i;
+  }
+  parts.push(text.slice(start));
+  return parts.join('');
+}
+
 /**
  * Build the per-plugin-name RegExp registry for the sibling-path check,
  * once per run (not per exposed file). Matches both the
@@ -386,9 +411,7 @@ function runRegistryGatedChecks(
   }
 
   const slashCommandMatches = new Set();
-  // A URL path can contain parentheses, including "topic(/command)".
-  // Strip URL tokens only for this check, leaving link labels in scope.
-  const prose = content.replace(/https?:\/\/[^\s<>`]+/gi, ' ');
+  const prose = maskUrls(content);
   SLASH_COMMAND_PATTERN.lastIndex = 0;
   let slashMatch;
   while ((slashMatch = SLASH_COMMAND_PATTERN.exec(prose)) !== null) {

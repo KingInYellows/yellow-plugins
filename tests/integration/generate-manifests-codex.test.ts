@@ -1618,6 +1618,14 @@ describe('exposure lint slash-command registry retains declared and path-derived
     ]);
   });
 
+  it('checks adjacent invocations after a balanced URL destination', () => {
+    const { findings } = aliasSkill(
+      '[docs](https://example.org/topic(v2))(/dir-alias)[more](https://example.org/topic(/declared-alias))',
+      'name: declared-alias'
+    );
+    expect(extractMatchedRefs(findings[0])).toEqual(['/dir-alias']);
+  });
+
   it('ignores URLs, filesystem paths and unregistered references', () => {
     const { findings } = aliasSkill(
       [
