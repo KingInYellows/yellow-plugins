@@ -146,10 +146,10 @@ function inspectConductorRecord(record, evidence, state) {
 async function countConductor(source, run, launch) {
   const state = { validAssistant: false, malformed: false };
   const evidence = run.launches.get(launch);
-  const invalid = await eachRecord(source, (record) =>
+  const complete = await eachRecord(source, (record) =>
     inspectConductorRecord(record, evidence, state)
   );
-  if (invalid || state.malformed) run.damaged.add(launch);
+  if (!complete || state.malformed) run.damaged.add(launch);
   else if (state.validAssistant) run.traced.add(launch);
 }
 
@@ -362,10 +362,10 @@ async function measure(files) {
       launches: new Map(),
       sessionRuns: new Set(),
     };
-    const invalidMain = await eachRecord(file, (record) =>
+    const completeMain = await eachRecord(file, (record) =>
       handleMainRecord(record, state)
     );
-    if (invalidMain || state.malformed) {
+    if (!completeMain || state.malformed) {
       for (const run of state.sessionRuns) run.mainTraceIncomplete = true;
     }
     await attributeSessionConductors(file, state.launches);

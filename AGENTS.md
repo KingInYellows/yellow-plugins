@@ -221,10 +221,9 @@ and `pnpm test:lint-plugins` when `scripts/lint-plugins.sh` changes.
   alternative providers (Graphite `gt-workflow`, GitHub-native
   `github-workflow`), exactly one enabled at a time. Only `READY_GRAPHITE`
   and `READY_GITHUB` route to work; every other state stops and reports
-  why. Use only the resolved provider's own commands (`gt-workflow`'s `gt`
-  wrappers for Graphite; `github-workflow`'s runtime adapter for GitHub) —
-  never fall
-  back to raw `git push`/`gh pr create` as a substitute for either
+  why. Use the resolved provider's own submission path. Graphite skills in
+  `gt-workflow` invoke `gt`, and `github-workflow` uses its runtime adapter.
+  Never fall back to raw `git push`/`gh pr create` as a substitute for either
   provider's submission path, and never fall back to the other provider.
   See `plugins/yellow-core/lib/stack-operation-registry.js` for the full
   operation-to-provider mapping. GitHub-native is the recommended provider
@@ -340,7 +339,8 @@ rule id in parentheses is what the failure message cites.
 - Skill frontmatter key is `user-invocable` (RULE 20 rejects `user-invokable`,
   which Claude Code ignores). Internal skills set it `false`; user-facing
   skills `true`.
-- A command and a skill in one plugin never share a `name:` (RULE 24). Claude
+- A command and a skill in one plugin must have distinct declared and path-derived names
+  (RULE 24). Claude
   Code resolves the pair to the command, so a wrapper that invokes its
   same-named skill returns itself. Give a wrapper a different name from its
   skill (`ci:setup` and `ci-setup`), or ship a user-invocable skill with no
