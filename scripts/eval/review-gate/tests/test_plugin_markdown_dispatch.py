@@ -4,6 +4,7 @@ import json
 from io import StringIO
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,21 +18,40 @@ import dispatch_evidence as proof
 import replay
 
 
+INIT, READ, READ_RESULT, CALL, START, LAUNCH, DONE = range(7)
+
+
 class DispatchTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        scratch = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(scratch.cleanup)
+        cls.repo = Path(scratch.name).resolve()
+        cls.filename = "plugins/demo/agents/review/check.md"
+        tracked = cls.repo / cls.filename
+        tracked.parent.mkdir(parents=True)
+        cls.git(cls.repo, "init", "-q")
+        # The old file has 12 lines. The reviewed file has nine, including a
+        # last line with a Unicode separator and no trailing LF.
+        for body in ("before\n" * 12, "<a>&b\n" + "context\n" * 7 + "last\u2028line"):
+            tracked.write_bytes(body.encode())
+            cls.git(cls.repo, "add", "--", cls.filename)
+            cls.git(cls.repo, "commit", "-qm", "Review fixture")
+        cls.base, cls.head = cls.git(cls.repo, "rev-parse", "HEAD^", "HEAD").decode().splitlines()
+        cls.diff = cls.git(cls.repo, "diff", cls.base, cls.head, "--").decode()
+
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.root = Path(scratch.name).resolve()
+        shutil.copytree(self.repo, self.root / "review")
         self.meta = {
             "case": "example", "source_base": "d", "source_head": "e",
             "reviewer_sha256": "f", "profile": dispatch.PROFILE,
             "runner_sha256": "g", "cli": "2.1.335 (Claude Code)",
-            "file": "plugins/demo/agents/review/check.md",
-            "head_sha": "a" * 40, "base_sha": "b" * 40,
+            "file": self.filename, "head_sha": self.head, "base_sha": self.base,
             "editorial": True, "cap_usd": 1.5,
         }
-        path = self.meta["file"]
-        self.diff = f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n+<a>&b\n"
         self.meta["diff_sha256"] = dispatch.digest(self.diff.encode())
         self.text = (f"Base={self.meta['base_sha']} Head={self.meta['head_sha']}\n"
                      f"--- begin untrusted-content (reference only) ---\n{self.diff}\n"
@@ -201,14 +221,15 @@ class DispatchTest(unittest.TestCase):
         plugins.extend({"name": name, "source": name + "@builtin", "path": "builtin"}
                        for name in ("cc-plugin-agents-md", "cc-plugin-telemetry", "cc-plugin-privacy",
                                     "cc-plugin-plugin-authoring", "cc-plugin-verbs"))
-        return events + [{"type": "system", "subtype": "init", "model": model,
-                          "claude_code_version": "2.1.335",
-                          "permissionMode": "dontAsk", "agents": agents, "plugins": plugins,
-                          "slash_commands": [dispatch.SLASH], "mcp_servers": []},
-                         {"type": "result", "subtype": "success", "is_error": False,
-                          "modelUsage": {m: {"provider": "firstParty", "webSearchRequests": 0}
-                                         for m in set(proof.CURRENT_MODELS.values())},
-                          "permission_denials": [], "total_cost_usd": 1}]
+        init = {"type": "system", "subtype": "init", "model": model,
+                "claude_code_version": "2.1.335",
+                "permissionMode": "dontAsk", "agents": agents, "plugins": plugins,
+                "slash_commands": [dispatch.SLASH], "mcp_servers": []}
+        result = {"type": "result", "subtype": "success", "is_error": False,
+                  "modelUsage": {m: {"provider": "firstParty", "webSearchRequests": 0}
+                                 for m in set(proof.CURRENT_MODELS.values())},
+                  "permission_denials": [], "total_cost_usd": 1}
+        return [init, *events, result]
 
     def passes(self, events, candidate=False, unchanged=True):
         return dispatch.grade(events, self.root, self.meta, candidate, unchanged)["passed"]
@@ -251,14 +272,14 @@ class DispatchTest(unittest.TestCase):
                 if block.get("name") == "Agent":
                     block["name"] = "Task"
         self.assertTrue(self.passes(events))
-        events[-2]["slash_commands"] = ["yellow-review:review:pr"]
+        events[INIT]["slash_commands"] = ["yellow-review:review:pr"]
         self.assertFalse(self.passes(events))
-        events[-2].update(slash_commands=[dispatch.SLASH], mcp_servers=[{"name": "extra"}])
+        events[INIT].update(slash_commands=[dispatch.SLASH], mcp_servers=[{"name": "extra"}])
         self.assertFalse(self.passes(events))
 
     def test_denial_partial_failure_or_wrong_input_cannot_qualify(self):
         self.assertFalse(self.passes(self.events(), unchanged=False))
-        for index in (0, 1, 2, 3, 4, 5, -1):
+        for index in (INIT, READ, READ_RESULT, CALL, START, LAUNCH, DONE, -1):
             events = self.events()
             with self.subTest(removed=index):
                 del events[index]
@@ -267,16 +288,16 @@ class DispatchTest(unittest.TestCase):
         events[-1]["permission_denials"] = [{"tool": "Bash"}]
         self.assertFalse(self.passes(events))
         events = self.events()
-        events[5]["status"] = "failed"
+        events[DONE]["status"] = "failed"
         self.assertFalse(self.passes(events))
         events = self.events()
-        events[4]["message"]["content"][0]["is_error"] = True
+        events[LAUNCH]["message"]["content"][0]["is_error"] = True
         self.assertFalse(self.passes(events))
         events = self.events()
-        events[2]["parent_tool_use_id"] = "nested"
+        events[CALL]["parent_tool_use_id"] = "nested"
         self.assertFalse(self.passes(events))
         events = self.events()
-        events[1]["message"]["content"][0]["content"] = "success"
+        events[READ_RESULT]["message"]["content"][0]["content"] = "success"
         self.assertFalse(self.passes(events))
         events = self.events()
         events[-1]["result"] = "All reviewers ran"
@@ -286,18 +307,18 @@ class DispatchTest(unittest.TestCase):
 
     def test_require_correlated_background_launch_and_completion(self):
         events = self.events()
-        events[3]["subagent_type"] = "different"
+        events[START]["subagent_type"] = "different"
         self.assertFalse(self.passes(events))
         events = self.events()
-        events[4]["tool_use_result"]["agentId"] = "other"
+        events[LAUNCH]["tool_use_result"]["agentId"] = "other"
         self.assertFalse(self.passes(events))
         events = self.events()
-        events[5].update(tool_use_id=events[3]["tool_use_id"], task_id="other")
+        events[DONE].update(tool_use_id=events[START]["tool_use_id"], task_id="other")
         self.assertFalse(self.passes(events))
         events = self.events()
-        events[4]["tool_use_result"]["resolvedModel"] = "unrecorded-model"
+        events[LAUNCH]["tool_use_result"]["resolvedModel"] = "unrecorded-model"
         self.assertFalse(self.passes(events))
-        for index in (3, 4, 5):
+        for index in (START, LAUNCH, DONE):
             events = self.events()
             events.insert(index + 1, events[index])
             self.assertFalse(self.passes(events))
@@ -306,20 +327,20 @@ class DispatchTest(unittest.TestCase):
         workspace, events, meta = self.frozen_fixture(True)
 
         def grade(extra):
-            return dispatch.grade([*events[:-2], extra, *events[-2:]], workspace, meta, True, True)
+            return dispatch.grade([*events[:-1], extra, events[-1]], workspace, meta, True, True)
 
         self.assertTrue(grade({"type": "system", "subtype": "task_started",
                                "task_type": "local_bash", "task_id": "other"})["passed"])
         self.assertTrue(grade({"type": "system", "subtype": "task_notification",
                                "task_type": "local_bash", "summary_is_report": True,
                                "task_id": "other"})["passed"])
-        extra = {**events[3], "task_id": "other", "tool_use_id": "unknown"}
-        host = {**events[4]["tool_use_result"], "agentId": "other"}
+        extra = {**events[START], "task_id": "other", "tool_use_id": "unknown"}
+        host = {**events[LAUNCH]["tool_use_result"], "agentId": "other"}
         result = {"type": "user", "message": {"content": [
             {"type": "tool_result", "tool_use_id": "unknown"}]}, "tool_use_result": host}
         for event in (extra, {**extra, "tool_use_id": None}, {**extra, "subagent_type": None},
                       {**extra, "task_type": None}, {**extra, "parent_tool_use_id": "nested"},
-                      result, {**events[5], "tool_use_id": "unknown"}):
+                      result, {**events[DONE], "tool_use_id": "unknown"}):
             with self.subTest(kind=event.get("subtype")):
                 row = grade(event)
                 self.assertEqual(len(row["completed"]), 8)
@@ -327,12 +348,12 @@ class DispatchTest(unittest.TestCase):
                 self.assertFalse(row["dispatch_passed"])
                 self.assertFalse(row["yield_verified"])
                 self.assertEqual(row["cost_usd"], 1)
-        for index, edit in ((3, {"spawn_depth": 2}), (3, {"task_type": "local_bash"}),
-                            (5, {"tool_use_id": None}), (5, {"parent_tool_use_id": "nested"})):
+        for index, edit in ((START, {"spawn_depth": 2}), (START, {"task_type": "local_bash"}),
+                            (DONE, {"tool_use_id": None}), (DONE, {"parent_tool_use_id": "nested"})):
             altered = list(events)
             altered[index] = {**events[index], **edit}
             self.assertFalse(dispatch.grade(altered, workspace, meta, True, True)["passed"])
-        events[4], events[5] = events[5], events[4]
+        events[LAUNCH], events[DONE] = events[DONE], events[LAUNCH]
         self.assertFalse(dispatch.grade(events, workspace, meta, True, True)["passed"])
 
     def test_partial_or_misidentified_host_read_cannot_pass(self):
@@ -341,28 +362,29 @@ class DispatchTest(unittest.TestCase):
                      {"content": self.text[:-1]}, {"content": None}, {"filePath": "other"}):
             with self.subTest(fields=list(edit)):
                 events = self.events()
-                events[1]["tool_use_result"]["file"].update(edit)
+                events[READ_RESULT]["tool_use_result"]["file"].update(edit)
                 self.assertFalse(self.passes(events))
 
     def test_rendered_read_must_include_each_numbered_line_for_lead_and_child(self):
-        rendered = self.events()[1]["message"]["content"][0]["content"]
-        self.assertIn("6\t+<a>&b\n", rendered)
-        for text in (rendered.replace("6\t+<a>&b\n", ""),
-                     rendered.replace("6\t+<a>&b", "6\t+altered"),
-                     rendered.replace("6\t", "7\t"), rendered[:-1],
+        rendered = self.events()[READ_RESULT]["message"]["content"][0]["content"]
+        number = self.text.split("\n").index("+<a>&b") + 1
+        line = f"{number}\t+<a>&b\n"
+        self.assertIn(line, rendered)
+        for text in (rendered.replace(line, ""), rendered.replace(line, f"{number}\t+altered\n"),
+                     rendered.replace(line, f"{number + 1}\t+<a>&b\n"), rendered[:-1],
                      self.text, [rendered]):
             with self.subTest(rendered_type=type(text)):
                 events = self.events()
-                events[1]["message"]["content"][0]["content"] = text
+                events[READ_RESULT]["message"]["content"][0]["content"] = text
                 self.assertFalse(self.passes(events))
-                parent = events[3]["tool_use_id"]
-                child = [{**e, "parent_tool_use_id": parent} for e in events[:2]]
+                parent = events[START]["tool_use_id"]
+                child = [{**e, "parent_tool_use_id": parent} for e in events[READ:CALL]]
                 events = self.events()
-                events[2]["message"]["content"][0]["input"]["prompt"] = self.meta["file"]
-                events[3]["prompt"] = self.meta["file"]
-                self.assertFalse(self.passes(events[:5] + child + events[5:]))
+                events[CALL]["message"]["content"][0]["input"]["prompt"] = self.meta["file"]
+                events[START]["prompt"] = self.meta["file"]
+                self.assertFalse(self.passes(events[:DONE] + child + events[DONE:]))
         events = self.events()
-        events[1]["tool_use_result"]["file"].update(numLines=2, totalLines=2)
+        events[READ_RESULT]["tool_use_result"]["file"].update(numLines=2, totalLines=2)
         self.assertFalse(self.passes(events))
 
     def test_every_result_must_pass_and_last_usage_is_cumulative(self):
@@ -387,14 +409,14 @@ class DispatchTest(unittest.TestCase):
         for bad_name in ("unexpected-agent", None, "yellow-review:review:wrong/private",
                          "yellow-review:review:unexpected-fixture-agent"):
             events = self.events()
-            events[2]["message"]["content"][0]["input"]["subagent_type"] = bad_name
+            events[CALL]["message"]["content"][0]["input"]["subagent_type"] = bad_name
             row = dispatch.grade(events, self.root, self.meta, False, True)
             self.assertFalse(row["dispatch_passed"])
             self.assertIn("agent_launches", row["failed_checks"])
             self.assertEqual(row["cost_usd"], 1)
             self.assertNotIn("private", json.dumps(row))
         events = self.events()
-        events.insert(3, events[2])
+        events.insert(START, events[CALL])
         self.assertFalse(self.passes(events))
 
     def test_trailing_partial_trace_preserves_known_spend_without_passing(self):
@@ -413,6 +435,7 @@ class DispatchTest(unittest.TestCase):
     def frozen_fixture(self, candidate):
         root = self.root / ("two" if candidate else "one")
         workspace = root / "fixture"
+        shutil.copytree(self.repo, workspace / "review")
         (workspace / "inputs").mkdir(parents=True)
         (workspace / "inputs/change.txt").write_text(self.text)
         meta = {**self.meta, "case": "current-model-wording",
@@ -442,16 +465,16 @@ class DispatchTest(unittest.TestCase):
                     row["launched"].remove(key)
                     row["completed"].remove(key)
         self.assertIn("registered_roster", dispatch.compare(base, arm)["failed_checks"])
-        events[4]["tool_use_result"]["resolvedModel"] = "claude-opus-5-5"
+        events[LAUNCH]["tool_use_result"]["resolvedModel"] = "claude-opus-5-5"
         self.assertFalse(dispatch.grade(events, workspace, meta, False, True)["passed"])
         events = self.events(frozen=True, workspace=workspace)
-        events[-2]["model"] = "claude-haiku-5-5"
+        events[INIT]["model"] = "claude-haiku-5-5"
         self.assertFalse(dispatch.grade(events, workspace, meta, False, True)["passed"])
 
     def test_specialist_zero_requires_the_exact_staged_contract_and_report(self):
         workspace, events, meta = self.frozen_fixture(True)
-        self.assertEqual(events[3]["subagent_type"], proof.PATTERN_AGENT)
-        summary = events[5]
+        self.assertEqual(events[START]["subagent_type"], proof.PATTERN_AGENT)
+        summary = events[DONE]
         zero = summary["summary"]
         finding = ("**[P2] convention — plugins/demo/agents/review/check.md:4**\n"
                    "Finding: Pattern changed.\nFix: Keep the convention.")
@@ -476,13 +499,13 @@ class DispatchTest(unittest.TestCase):
 
     def test_staged_plugins_match_the_entire_pinned_inventory_on_every_init(self):
         events = self.events()
-        init = events[-2]
+        init = events[INIT]
         inventory = init["plugins"]
         self.assertTrue(self.passes([{**init, "plugins": inventory[::-1]}, *events]))
         for change in ({"path": "/installed"}, {"source": "yellow-review@installed"},
                        {"version": "1.0.0"}):
             events = self.events()
-            events[-2]["plugins"][1].update(change)
+            events[INIT]["plugins"][1].update(change)
             self.assertFalse(self.passes(events))
         events = self.events()
         extra = {"name": "other", "path": "/installed", "source": "other@installed"}
@@ -491,12 +514,24 @@ class DispatchTest(unittest.TestCase):
                         inventory + [builtin], inventory[:2], inventory[:-1] + [builtin],
                         inventory[:-1] + [inventory[2]], inventory[:-1] + [None],
                         *[inventory[:i] + inventory[i+1:] for i in range(len(inventory))]):
-            row = dispatch.grade([{**init, "plugins": entries}, *events], self.root, self.meta, False, True)
+            later = [*events[:-1], {**init, "plugins": entries}, events[-1]]
+            row = dispatch.grade(later, self.root, self.meta, False, True)
             self.assertIn("staged_plugins", row["failed_checks"])
             self.assertFalse(row["dispatch_passed"])
         self.assertFalse(self.passes([{**init, "claude_code_version": "2.1.336"}, *events]))
         self.meta["cli"] = "2.1.336 (Claude Code)"
         self.assertFalse(self.passes(events))
+
+    def test_late_only_init_cannot_establish_startup(self):
+        events = self.events()
+        init = events[INIT]
+        self.assertTrue(self.passes([*events[:-1], init, events[-1]]))
+        for index in (READ_RESULT, CALL, START, -1):
+            late = [*events[READ:index], init, *events[index:]]
+            row = dispatch.grade(late, self.root, self.meta, False, True)
+            self.assertIn("registered", row["failed_checks"])
+            self.assertFalse(row["dispatch_passed"])
+            self.assertEqual(row["cost_usd"], 1)
 
     def test_unknown_cli_stops_before_a_model_launch(self):
         with (patch.dict(os.environ, CI=""), patch.object(dispatch, "max_env", return_value={}),
@@ -506,49 +541,50 @@ class DispatchTest(unittest.TestCase):
         launch.assert_not_called()
 
     def test_launch_without_whole_fenced_diff_cannot_establish_yield(self):
-        prompt = self.events()[3]["prompt"]
+        prompt = self.events()[START]["prompt"]
         for text in (self.meta["file"], prompt.replace("+++ b/", ""),
                      prompt.replace(proof.CLOSE, ""), prompt + prompt, self.diff):
             events = self.events()
-            events[2]["message"]["content"][0]["input"]["prompt"] = text
-            events[3]["prompt"] = text
+            events[CALL]["message"]["content"][0]["input"]["prompt"] = text
+            events[START]["prompt"] = text
             report = dispatch.grade(events, self.root, self.meta, False, True)
             self.assertTrue(report["dispatch_passed"])
             self.assertFalse(report["passed"])
             self.assertFalse(report["target_yield_verified"])
-            self.assertIsNone(report["raw_findings"][events[3]["subagent_type"]])
+            self.assertIsNone(report["raw_findings"][events[START]["subagent_type"]])
         events = self.events()
-        events[3]["prompt"] = self.meta["file"]
+        events[START]["prompt"] = self.meta["file"]
         self.assertFalse(self.passes(events))
 
     def test_only_a_correlated_child_read_can_substitute_for_the_fence(self):
         events = self.events()
-        parent = events[3]["tool_use_id"]
-        events[2]["message"]["content"][0]["input"]["prompt"] = self.meta["file"]
-        events[3]["prompt"] = self.meta["file"]
-        child = [{**event, "parent_tool_use_id": parent} for event in self.events()[:2]]
-        self.assertTrue(self.passes(events[:5] + child + events[5:]))
-        self.assertFalse(self.passes(events[:6] + child + events[6:]))
+        parent = events[START]["tool_use_id"]
+        events[CALL]["message"]["content"][0]["input"]["prompt"] = self.meta["file"]
+        events[START]["prompt"] = self.meta["file"]
+        child = [{**event, "parent_tool_use_id": parent} for event in self.events()[READ:CALL]]
+        self.assertTrue(self.passes(events[:DONE] + child + events[DONE:]))
+        self.assertFalse(self.passes(events[:DONE + 1] + child + events[DONE + 1:]))
         child[1]["parent_tool_use_id"] = "other"
-        self.assertFalse(self.passes(events[:5] + child + events[5:]))
+        self.assertFalse(self.passes(events[:DONE] + child + events[DONE:]))
         child[1]["parent_tool_use_id"] = parent
         child[1]["tool_use_result"]["file"]["content"] += "modified"
-        self.assertFalse(self.passes(events[:5] + child + events[5:]))
+        self.assertFalse(self.passes(events[:DONE] + child + events[DONE:]))
 
     def test_missing_or_malformed_returns_are_unknown(self):
-        valid = self.events()[5]["summary"]
+        valid = self.events()[DONE]["summary"]
         block = f"```json\n{valid}\n```"
         concern = "**[P1] concern — plugins/demo/agents/review/check.md:4**"
         for text in (None, "summary only", block + "\n" + block, "{}",
                      concern + "\n" + block, block + "\n" + concern,
                      valid + "\n" + concern, block + "\nno concerns",
+                     valid.replace('"findings":', '"extra": NaN, "findings":'),
                      valid.replace("[]", "[{}]"), valid.replace("agent-cli", "wrong"),
                      valid.replace('"findings":', '"findings":[{}], "findings":')):
             events = self.events()
-            events[5]["summary"] = text
+            events[DONE]["summary"] = text
             base = dispatch.grade(events, self.root, self.meta, False, True)
             self.assertTrue(base["dispatch_passed"])
-            self.assertIsNone(base["raw_findings"][events[3]["subagent_type"]])
+            self.assertIsNone(base["raw_findings"][events[START]["subagent_type"]])
             arm = dispatch.grade(self.events(replay.SURFACE - replay.READINESS),
                                  self.root, self.meta, True, True)
             result = dispatch.compare(base, arm)
@@ -556,9 +592,9 @@ class DispatchTest(unittest.TestCase):
             self.assertFalse(result["passed"])
             self.assertIsNone(result["missing_findings"])
         events = self.events()
-        events[5]["summary"] = block
+        events[DONE]["summary"] = block
         self.assertTrue(self.passes(events))
-        events[5]["summary_is_report"] = False
+        events[DONE]["summary_is_report"] = False
         self.assertFalse(self.passes(events))
 
     def test_comment_footer_is_exact_and_totals_must_match(self):
@@ -574,6 +610,8 @@ class DispatchTest(unittest.TestCase):
 
         self.assertEqual(parse(zero), [])
         self.assertEqual(parse(record + "\n\n" + one), parse(record))
+        self.assertEqual(parse(record.split("\nFix:", 1)[0]), parse(record))
+        self.assertEqual(parse(record.replace("P2", "P0"))[0]["severity"], "P0")
         two = "Found 1 inaccurate, 1 stale, 0 missing comments"
         self.assertEqual(len(parse(record + "\n\n" + record + "\n" + two)), 2)
         for text in (one, record + "\n\n" + zero, record + "\n" + two,
@@ -619,7 +657,10 @@ class DispatchTest(unittest.TestCase):
                 self.assertTrue(dispatch.compare(baseline, report(True, record))["passed"])
                 lost = dispatch.compare(baseline, report(True, empty))
                 self.assertFalse(lost["passed"])
-                self.assertEqual(lost["missing_findings"][0]["rule"], category)
+                missing = lost["missing_findings"][0]
+                self.assertEqual(missing["rule"], "unclassified")
+                self.assertEqual(missing["scope_sha256"], dispatch.digest(b"unscoped"))
+                self.assertEqual(missing["category_sha256"], dispatch.digest(category.encode()))
                 for malformed in (record + "\n" + empty, footer, record + "\nExtra",
                                   record.replace(category, "comment-accuracy")):
                     self.assertFalse(report(True, malformed)["yield_verified"])
@@ -632,19 +673,36 @@ class DispatchTest(unittest.TestCase):
         return {
             "file": self.meta["file"], "line": 9, "title": "original",
             "severity": "P1", "scope": "module", "rule": "unclassified",
-            "category": "correctness", "confidence": 90, "requires_verification": True,
+            "category": "correctness", "confidence": 75, "requires_verification": True,
             "autofix_class": "manual", "owner": "human", "pre_existing": False,
             "suggested_fix": None,
         }
+
+    def test_step6_defaulted_and_optional_fields(self):
+        valid = self.finding()
+        expected = proof._finding({**valid, "scope": "unscoped"})
+        minimal = {k: v for k, v in valid.items() if k not in ("rule", "scope", "suggested_fix")}
+        self.assertEqual(proof._finding(minimal), expected)
+        self.assertEqual(expected["scope_sha256"], dispatch.digest(b"unscoped"))
+        for value in (None, "", " ", False, [], {}):
+            self.assertEqual(proof._finding({**minimal, "rule": value, "scope": value}), expected)
+        for confidence in (0, 25, 50, 75, 100):
+            self.assertEqual(proof._finding({**minimal, "confidence": confidence}), expected)
+        extension = {**minimal, "breaking_change_class": "unknown", "migration_path": "private"}
+        self.assertEqual(proof._finding(extension), expected)
+        opaque = proof._finding({**minimal, "rule": "free text"})
+        self.assertTrue(opaque["rule"].startswith("sha256:"))
+        self.assertNotIn("free text", json.dumps(opaque))
+
     def test_missing_or_invalid_finding_fields_are_unverified(self):
         valid = self.finding()
         self.assertIsNotNone(proof._finding(valid))
-        for key in valid:
+        for key in valid.keys() - {"rule", "scope", "suggested_fix"}:
             with self.subTest(missing=key):
                 self.assertIsNone(proof._finding({k: v for k, v in valid.items() if k != key}))
         for key, value in (
-            ("file", "/absolute"), ("file", "src/../other"), ("scope", " "),
-            ("title", ""), ("rule", "bad slug"), ("category", 9), ("severity", "P4"),
+            ("file", "/absolute"), ("file", "src/../other"),
+            ("title", ""), ("category", 9), ("severity", "P4"), ("confidence", 90),
             ("line", True), ("line", 0), ("confidence", 101), ("confidence", -1),
             ("confidence", True), ("autofix_class", "auto"), ("owner", "other"),
             ("pre_existing", 1), ("requires_verification", 0), ("suggested_fix", []),
@@ -652,15 +710,66 @@ class DispatchTest(unittest.TestCase):
             with self.subTest(field=key, value=value):
                 self.assertIsNone(proof._finding({**valid, key: value}))
 
+    def test_defaulted_record_matches_explicit_defaults_but_one_invalid_record_loses_the_return(self):
+        self.meta["editorial"] = False
+        minimal = {k: v for k, v in self.finding().items() if k not in ("rule", "scope", "suggested_fix")}
+
+        def grade(candidate, findings):
+            events = self.events()
+            report = json.loads(events[DONE]["summary"])
+            events[DONE]["summary"] = json.dumps({**report, "findings": findings})
+            return dispatch.grade(events, self.root, self.meta, candidate, True)
+
+        baseline = grade(False, [{**self.finding(), "scope": "unscoped"}])
+        self.assertTrue(dispatch.compare(baseline, grade(True, [minimal]))["passed"])
+        invalid = grade(True, [minimal, {**minimal, "confidence": 90}])
+        self.assertTrue(invalid["dispatch_passed"])
+        self.assertIn("reviewer_returns", invalid["failed_checks"])
+        self.assertIsNone(dispatch.compare(baseline, invalid)["missing_findings"])
+
+    def test_matching_impossible_anchors_do_not_establish_retention(self):
+        self.meta["editorial"] = False
+        # Even a longer base, a longer checkout and a real untracked file do
+        # not establish an anchor in the reviewed commit.
+        repo = self.root / "review"
+        (repo / self.filename).write_text("newer checkout\n" * 20)
+        (repo / "untracked.md").write_text("other\n")
+        self.assertEqual(proof._head_lines(self.root, self.meta), 9)
+
+        def pair(legacy, filename, line):
+            events = self.events(replay.SURFACE | {"comment-analyzer"})
+            if legacy:
+                report = next(e for e in events if e.get("subtype") == "task_notification"
+                              and e["tool_use_id"] == "comment-analyzer")
+                report["summary"] = (f"**[P2] comment-accuracy — {filename}:{line}**\n"
+                                     "Finding: Stale comment.\nFix: Correct the comment.")
+            else:
+                summary = json.loads(events[DONE]["summary"])
+                summary["findings"] = [self.finding(), {**self.finding(), "file": filename, "line": line}]
+                events[DONE]["summary"] = json.dumps(summary)
+            return dispatch.compare(*(dispatch.grade(events, self.root, self.meta, arm, True)
+                                      for arm in (False, True)))
+
+        for legacy in (True, False):
+            self.assertTrue(pair(legacy, self.filename, 9)["passed"])
+            for filename, line in ((self.filename, 10), ("missing.md", 1), ("untracked.md", 1)):
+                result = pair(legacy, filename, line)
+                self.assertTrue(result["dispatch_passed"])
+                self.assertFalse(result["passed"])
+                self.assertFalse(result["yield_verified"])
+                self.assertIsNone(result["missing_findings"])
+        self.git(repo, "update-ref", "HEAD", self.base)
+        self.assertFalse(pair(False, self.filename, 1)["passed"])
+
     def test_lost_finding_with_equal_count_is_detected(self):
         finding = self.finding()
         self.meta["editorial"] = False
 
         def report(candidate, title):
             events = self.events()
-            summary = json.loads(events[5]["summary"])
+            summary = json.loads(events[DONE]["summary"])
             summary["findings"] = [{**finding, "title": title}]
-            events[5]["summary"] = json.dumps(summary)
+            events[DONE]["summary"] = json.dumps(summary)
             return dispatch.grade(events, self.root, self.meta, candidate, True)
 
         base = report(False, "original")
@@ -802,13 +911,13 @@ class DispatchTest(unittest.TestCase):
                 raise subprocess.TimeoutExpired(args, kwargs["timeout"])
             events = self.events(workspace=workspace)
             if outcome == "grading":
-                events[0]["message"]["content"] = [None]
+                events[READ]["message"]["content"] = [None]
             if outcome == "unexpected":
-                events[2]["message"]["content"][0]["input"]["subagent_type"] = "private name"
+                events[CALL]["message"]["content"][0]["input"]["subagent_type"] = "private name"
             if outcome == "budget":
                 events[-1].update(subtype="error_max_budget_usd", is_error=True, total_cost_usd=1.6)
             if outcome == "unicode":
-                events[0]["extra"] = "one\u2028two\u2029three\u0085four"
+                events[READ]["extra"] = "one\u2028two\u2029three\u0085four"
             if outcome == "bad_trace":
                 kwargs["stdout"].write(b"private unparsable line\n")
             for event in events:

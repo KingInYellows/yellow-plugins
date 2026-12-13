@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import subprocess
 from xml.sax.saxutils import escape
 
 import replay
@@ -46,6 +47,8 @@ LEGACY = {
     "pr-test-analyzer": "test-coverage",
     "silent-failure-hunter": "silent-failure",
 }
+LEGACY_DEFAULTS = {"confidence": 75, "owner": "downstream-resolver", "autofix_class": "gated_auto",
+                   "requires_verification": True, "pre_existing": False}
 COUNT = r"([0-9]{1,9})"
 FOOTERS = {
     "comment-analyzer": rf"Found {COUNT} inaccurate, {COUNT} stale, {COUNT} missing comments",
@@ -71,8 +74,21 @@ def staged_plugins(init, stage):
     expected.extend({"name": name, "source": name + "@builtin", "path": "builtin"}
                     for name in BUILTINS)
     entries = init.get("plugins")
-    return (init.get("claude_code_version") == CLI_VERSION and isinstance(entries, list)
+    return (not init.get("parent_tool_use_id") and init.get("claude_code_version") == CLI_VERSION
+            and isinstance(entries, list)
             and len(entries) == len(expected) and all(p in entries for p in expected))
+
+
+def startup_recorded(events):
+    """A later reinitialization cannot establish what the lead originally saw."""
+    for event in events:
+        if event.get("type") == "system" and event.get("subtype") == "init":
+            return True
+        if event.get("type") == "assistant":
+            blocks = event["message"]["content"]
+            if any(b.get("type") == "tool_use" for b in blocks):
+                return False
+    return False
 
 
 def digest(data):
@@ -149,31 +165,41 @@ def read_proof(call, result, host, root, meta):
     ))
 
 
+def _defaulted(value, default):
+    return value if isinstance(value, str) and value.strip() else default
+
+
 def _finding(item):
     """Keep comparable identities, never copy free-text titles or fixes to reports."""
     if not isinstance(item, dict):
         return None
-    strings = ("file", "title", "category", "rule", "scope")
+    strings = ("file", "title", "category")
     if not all(isinstance(item.get(k), str) and item[k].strip() for k in strings):
         return None
     if (not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_./-]*", item["file"])
             or ".." in Path(item["file"]).parts
-            or not re.fullmatch(r"[a-zA-Z0-9_./-]+", item["rule"])
             or item.get("severity") not in ("P0", "P1", "P2", "P3")
             or not _integer(item.get("line")) or item["line"] < 1
-            or not _integer(item.get("confidence")) or not 0 <= item["confidence"] <= 100
+            or not _integer(item.get("confidence")) or item["confidence"] not in (0, 25, 50, 75, 100)
             or item.get("owner") not in ("review-fixer", "downstream-resolver", "human", "release")
             or item.get("autofix_class") not in ("safe_auto", "gated_auto", "manual", "advisory")
             or not isinstance(item.get("pre_existing"), bool)
             or not isinstance(item.get("requires_verification"), bool)
-            or "suggested_fix" not in item or not isinstance(item["suggested_fix"], (str, type(None)))):
+            or not isinstance(item.get("suggested_fix"), (str, type(None)))):
         return None
-    return {"file": item["file"], "line": item["line"], "rule": item["rule"],
-            "severity": item["severity"], "scope_sha256": digest(item["scope"].encode()),
+    # Step 6 defers vocabulary and scope checks to the ledger. Preserve a
+    # non-slug rule as a digest instead of copying arbitrary prose to reports.
+    rule = _defaulted(item.get("rule"), "unclassified")
+    scope = _defaulted(item.get("scope"), "unscoped")
+    if not re.fullmatch(r"[a-zA-Z0-9_./-]+", rule):
+        rule = "sha256:" + digest(rule.encode())
+    return {"file": item["file"], "line": item["line"], "rule": rule,
+            "severity": item["severity"], "scope_sha256": digest(scope.encode()),
+            "category_sha256": digest(item["category"].encode()),
             "title_sha256": digest(item["title"].encode())}
 
 
-def _legacy(summary, root, reviewer):
+def _legacy(summary, reviewer):
     """Accept explicit line-anchored production records, never infer zero from prose."""
     expected = None
     if reviewer in FOOTERS:
@@ -187,30 +213,30 @@ def _legacy(summary, root, reviewer):
             if not summary:
                 return [] if sum(expected[:3]) == 0 else None
     pattern = re.compile(
-        r"\*\*\[(P[123])\] ([a-zA-Z0-9_-]+) — ([a-zA-Z0-9_./-]+):([1-9][0-9]*)\*\*\n"
-        r"Finding: (\S[^\n]*)\nFix: \S[^\n]*"
+        r"\*\*\[(P[0123])\] ([a-zA-Z0-9_-]+) — ([a-zA-Z0-9_./-]+):([1-9][0-9]{0,8})\*\*\n"
+        r"Finding: (\S[^\n]*)(?:\nFix: \S[^\n]*)?"
     )
     records = []
     for block in re.split(r"\n{2,}", summary):
         match = pattern.fullmatch(block)
         if not match:
             return None
-        severity, rule, path, line, title = match.groups()
-        if LEGACY[reviewer] and rule != LEGACY[reviewer]:
+        severity, category, path, line, title = match.groups()
+        if LEGACY[reviewer] and category != LEGACY[reviewer]:
             return None
-        file = (root / "review" / path).resolve()
-        if not file.is_relative_to(root / "review") or file == root / "review":
+        finding = _finding({**LEGACY_DEFAULTS, "severity": severity, "category": category,
+                            "file": path, "line": int(line), "title": title})
+        if finding is None:
             return None
-        records.append({"file": str(file.relative_to(root / "review")), "line": int(line),
-                        "rule": rule, "severity": severity, "title_sha256": digest(title.encode())})
+        records.append(finding)
     if expected is not None:
+        if sum(expected[:3]) != len(records):
+            return None
         # Only the test analyzer groups its records by severity.
         if reviewer == "pr-test-analyzer":
             counts = tuple(sum(r["severity"] == level for r in records) for level in ("P1", "P2", "P3"))
             if counts != expected[:3]:
                 return None
-        elif sum(expected) != len(records):
-            return None
     return records
 
 
@@ -219,6 +245,10 @@ def _unique_keys(pairs):
     if len(result) != len(pairs):
         raise ValueError("duplicate return field")
     return result
+
+
+def _invalid_number(_value):
+    raise ValueError("non-JSON numeric constant")
 
 
 def observed_findings(event, name, root, stage=None):
@@ -239,9 +269,10 @@ def observed_findings(event, name, root, stage=None):
         return None
     block = re.fullmatch(r"```(?:json)?[ \t]*\r?\n(.*?)\r?\n```", summary, flags=re.S)
     try:
-        result = json.loads(block[1] if block else summary, object_pairs_hook=_unique_keys)
+        result = json.loads(block[1] if block else summary, object_pairs_hook=_unique_keys,
+                            parse_constant=_invalid_number)
     except ValueError:
-        return _legacy(summary, root, bare) if bare in LEGACY and not block else None
+        return _legacy(summary, bare) if bare in LEGACY and not block else None
     if (not isinstance(result, dict)
             or result.get("reviewer") not in (bare, bare.removesuffix("-reviewer"))
             or not isinstance(result.get("findings"), list)
@@ -249,6 +280,41 @@ def observed_findings(event, name, root, stage=None):
         return None
     findings = [_finding(item) for item in result["findings"]]
     return findings if None not in findings else None
+
+
+def _head_lines(root, meta):
+    """The one-file fixture reviews the head. Its base is only the diff parent."""
+    def git(*args):
+        return subprocess.check_output(["git", "--git-dir=.git", *args], cwd=root / "review",
+                                       env=replay.isolated_git_env(), stderr=subprocess.DEVNULL)
+
+    base, head, name = meta["base_sha"], meta["head_sha"], meta["file"]
+    replay.validate_fixture_inputs(meta["case"], base, head, name)
+    if git("rev-list", "-1", "--parents", "HEAD") != f"{head} {base}\n".encode():
+        return 0
+    if digest(git("diff", "--no-ext-diff", "--no-textconv", base, head, "--")) != meta["diff_sha256"]:
+        return 0
+    # Read the committed regular blob by object ID, never a model-provided
+    # path, the mutable checkout or the longer of the two revisions.
+    entry = re.fullmatch(rb"100(?:644|755) blob ([a-f0-9]{40})\t([^\0]+)\0",
+                         git("ls-tree", "-rz", head))
+    if not entry or entry[2] != name.encode():
+        return 0
+    data = git("cat-file", "blob", entry[1].decode())
+    return data.count(b"\n") + int(bool(data) and not data.endswith(b"\n"))
+
+
+def anchored_returns(root, meta, returns):
+    """One impossible anchor invalidates the whole compact or legacy return."""
+    if not any(returns.values()):
+        return returns
+    try:
+        limit = _head_lines(root, meta)
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        limit = 0
+    return {name: records if not records or all(
+        item["file"] == meta["file"] and 1 <= item["line"] <= limit for item in records
+    ) else None for name, records in returns.items()}
 
 
 def reviewer_evidence(names, inputs, returns):

@@ -334,6 +334,7 @@ def launches(events, root, meta, stage=None):
     inputs = {call.name for call in calls if call.delivered}
     models = {call.name: call.model for call in calls if call.model}
     returns = {call.name: call.findings for call in calls if call.complete}
+    returns = proof.anchored_returns(root, meta, returns)
     return {"read": seen_input, "launched": launched, "completed": completed, "failed": missing,
             "invalid_launches": invalid,
             "reviewer_models": models, **proof.reviewer_evidence(completed, inputs, returns)}
@@ -360,7 +361,7 @@ def grade(events, root, meta, candidate, unchanged, stage_root=None):
     cost = metering(events)
     limits = [e.get("rate_limit_info", {}) for e in events if e.get("type") == "rate_limit_event"]
     model = inits[0].get("model") if inits else None
-    registered = bool(inits) and all(SLASH in e.get("slash_commands", []) for e in inits)
+    registered = proof.startup_recorded(events) and all(SLASH in e.get("slash_commands", []) for e in inits)
     isolated = all(e.get("mcp_servers") == [] and e.get("permissionMode") == "dontAsk"
                    and e.get("model") == model and set(evidence["launched"]) <= set(e.get("agents", []))
                    for e in inits)

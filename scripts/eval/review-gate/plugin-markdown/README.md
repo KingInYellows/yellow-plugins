@@ -133,7 +133,8 @@ cost comparisons until every attempt is accounted for.
   result and completion in order, including the tool and worker IDs. An extra
   worker start, denied tool, missing result, mismatched model or duplicate
   invalidates the run. The outer 30-minute timeout bounds the background wait.
-- Pin Claude Code 2.1.335 before launch. Every init must register exactly one
+- Pin Claude Code 2.1.335 before launch. Require an init before the first tool
+  call. Every init, including any later repeats, must register exactly one
   inline copy of yellow-core and yellow-review at their staged paths, each at
   version 0.0.0, plus all five [pinned built-ins](dispatch_evidence.py). Reject
   any other plugin inventory, even when no MCP servers load.
@@ -144,15 +145,22 @@ cost comparisons until every attempt is accounted for.
   Recover the raw diff from its outer fence and verify its digest before
   applying Step 5's eight literal substitutions and XML escaping.
 - Require the whole task summary to be one compact JSON document (raw or fenced)
-  or explicit legacy records. The pattern specialist gives each record a
-  category. For the comment analyzer, test analyzer and silent failure hunter,
-  require their documented category and check any footer against the records.
-  The test analyzer's counts must also match each severity. Only the exact
-  reviewer-specific zero line can establish an empty prose return. An incomplete
-  input, mixed report, malformed return or missing summary means unknown
-  (`null`). Preserve file, line, rule, severity and hashed text for loss checks.
-  Any unmatched baseline finding needs investigation, including differences in
-  wording. Comparison cannot pass without verified yield in both runs.
+  or explicit legacy records. Apply the production Step 6 confidence values (0,
+  25, 50, 75 or 100). A fix is optional. Default missing, empty or non-string
+  `rule` and `scope` values to `unclassified` and `unscoped`. The pattern
+  specialist gives each record a category. For the comment analyzer, test
+  analyzer and silent failure hunter, require their documented category and
+  check any footer against the records. The test analyzer's counts must also
+  match each severity. Only the exact reviewer-specific zero line can establish
+  an empty prose return. An incomplete input, mixed report, malformed return or
+  missing summary means unknown (`null`).
+- For both formats, require every location to name the tracked file at the
+  projected head and a real one-based line in that Git blob. Check the head, its
+  parent and the rendered diff against the pins. An anchor that exists only in
+  the base or the working tree invalidates the entire return. Preserve file,
+  line, rule, severity and hashed text for loss checks. Any unmatched baseline
+  finding needs investigation, including differences in wording. Comparison
+  cannot pass without verified yield in both runs.
 - Every baseline and each candidate incident must launch and complete all four
   target reviewers. Every candidate editorial case must retain exactly
   `plugin-contract-reviewer` and `agent-native-reviewer` from that group. All
