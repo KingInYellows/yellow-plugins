@@ -85,7 +85,7 @@ Verify `finding.path` exists in the local working tree:
 
 ```bash
 if [ ! -f "${FILE_PATH}" ]; then
-  # File not found — may have been deleted or renamed
+  : # File not found — may have been deleted or renamed
 fi
 ```
 

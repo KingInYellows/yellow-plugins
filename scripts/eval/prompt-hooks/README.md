@@ -83,6 +83,13 @@ VALIDATE_SHELL_COMPAT_ROOT="${grade_root:?}" pnpm --silent validate:shell-compat
 VALIDATE_SHELL_COMPAT_ROOT="${grade_root:?}" SHELL_COMPAT_REQUIRE_ZSH=1 pnpm --silent check:shell-parse
 ```
 
+The parser rejects a block accepted by only one shell, including a zsh glob
+qualifier that Bash rejects. Only blocks that fail in both shells get a second
+check with `<placeholder>` tokens replaced. Both shells must pass that check.
+Keep the measured root `CLAUDE.md` unchanged for the trials. At rollout, update
+its `check:shell-parse` command summary to cover both directions. Pin the parser
+and handler together and take fresh matched measurements after either changes.
+
 Expect zero configuration errors and six scanned Markdown files. Attribute lint
 violations to their target file. Investigate a failed parse before scoring any
 affected case. All seven cases share the parser run, so `state.ts` and
@@ -174,16 +181,19 @@ one shell block. Never execute the edited example.
 The handler assumes a trusted, stable checkout. Node's `fs` lacks the
 directory-relative `openat(2)` needed to prevent concurrent directory swaps. The
 handler checks real paths and non-symlink parents, opens a regular file with
-`O_NOFOLLOW` and rechecks its version. Each operation requires the same target
-in `tool_response.filePath` and the prior text in `tool_response.originalFile`.
-Only a new Write with `type: create` accepts a null original. A Write requires
-the supplied content on disk. An Edit also requires matching host `oldString`,
-`newString` and `replaceAll` fields. The handler replays literal replacements in
-order from the prior text, including each MultiEdit operation. Each target must
-match uniquely unless `replace_all` is true. Each intermediate document must fit
-in 16 KiB and the inputs to the sequence must total at most 256 KiB. The
-reconstructed result must equal the current file. A stable file from a later
-edit cannot spend the earlier event's correction.
+`O_NOFOLLOW` and rechecks its version. It requires a link count of one before
+and after opening and at the final path check. Malformed UTF-8 in the event or
+file returns plain continue without a marker. Each operation requires the same
+target in `tool_response.filePath` and the prior text in
+`tool_response.originalFile`. Only a new Write with `type: create` accepts a
+null original. A Write requires the supplied content on disk. An Edit also
+requires matching host `oldString`, `newString` and `replaceAll` fields. The
+handler replays literal replacements in order from the prior text, including
+each MultiEdit operation. Each target must match uniquely unless `replace_all`
+is true. Each intermediate document must fit in 16 KiB and the inputs to the
+sequence must total at most 256 KiB. The reconstructed result must equal the
+current file. A stable file from a later edit cannot spend the earlier event's
+correction.
 
 The handler maps retained text to its original line and counts occurrences by
 rule, trimmed text and validator detail. This keeps two existing redirects on

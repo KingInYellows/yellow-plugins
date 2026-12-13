@@ -553,6 +553,75 @@ JS
   [ -s "$BATS_TEST_TMPDIR/hook.stderr" ]
 }
 
+@test "invalid UTF-8 in the file or event cannot match a literal replacement character" {
+  local shell payload key bad=$'\377' valid=$'\357\277\275'
+  for shell in bash zsh; do
+    key=$(node -p 'require("node:crypto").createHash("sha256").update(process.argv[1]).digest("hex")' "$shell")
+    printf '%s\n' "# $valid" '```sh' "$violation" '```' > "$file"
+    payload=$(event Write "$file" "$shell")
+    printf '%s\n' "# $bad" '```sh' "$violation" '```' > "$file"
+    run probe "$shell" "$payload"
+    [ "$status" -eq 0 ]
+    jq -e '. == {"continue":true}' <<<"$output"
+    [ ! -e "$cache/$key" ]
+    printf '%s\n' "# $valid" '```sh' "$violation" '```' > "$file"
+    run probe "$shell" "${payload/"$valid"/"$bad"}"
+    [ "$status" -eq 0 ]
+    jq -e '. == {"continue":true}' <<<"$output"
+    [ ! -e "$cache/$key" ]
+    run probe "$shell" "$payload"
+    jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004 at line 3.")' <<<"$output"
+    [ -f "$cache/$key" ]
+  done
+}
+
+@test "a hard-linked Markdown file leaves the session correction available" {
+  local shell key other="$BATS_TEST_TMPDIR/shared.md"
+  for shell in bash zsh; do
+    key=$(node -p 'require("node:crypto").createHash("sha256").update(process.argv[1]).digest("hex")' "$shell")
+    ln "$file" "$other"
+    run probe "$shell" "$(event Edit "$file" "$shell")"
+    [ "$status" -eq 0 ]
+    jq -e '. == {"continue":true}' <<<"$output"
+    [ ! -e "$cache/$key" ]
+    unlink "$other"
+    run probe "$shell" "$(event Edit "$file" "$shell")"
+    jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004 at line 2.")' <<<"$output"
+    [ -f "$cache/$key" ]
+  done
+}
+
+@test "the opened file and final pathname must each have one link even if timestamps match" {
+  # Change only the reported link count to exercise the check independently of ctime.
+  cat >> "$BATS_TEST_TMPDIR/test-account.cjs" <<'JS'
+const fs = require('node:fs');
+const { lstatSync, fstatSync } = fs;
+let opened = false;
+fs.fstatSync = (fd, opts) => {
+  const stat = fstatSync(fd, opts);
+  if (opts?.bigint) {
+    opened = true;
+    if (process.env.SHARED_AT === 'open') stat.nlink = 2n;
+  }
+  return stat;
+};
+fs.lstatSync = (file, opts) => {
+  const stat = lstatSync(file, opts);
+  if (opened && file === process.env.LINK_TARGET && process.env.SHARED_AT === 'final')
+    stat.nlink = 2n;
+  return stat;
+};
+JS
+  export LINK_TARGET="$file"
+  for phase in open final; do
+    export SHARED_AT="$phase"
+    run probe bash "$(event Write "$file" "$phase")"
+    [ "$status" -eq 0 ]
+    jq -e '. == {"continue":true}' <<<"$output"
+    [ ! -e "$cache" ]
+  done
+}
+
 @test "a changed parent directory suppresses a stale hint even if the inode is unchanged" {
   cat > "$BATS_TEST_TMPDIR/replace-parent.cjs" <<'JS'
 const fs = require('node:fs');

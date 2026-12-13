@@ -3,6 +3,7 @@
 
 // PostToolUse check for this marketplace's authoring checkout.
 // Best-effort only: node:fs has no openat(2), so this assumes a trusted, stable checkout.
+const { isUtf8 } = require('node:buffer');
 const fs = require('node:fs');
 const path = require('node:path');
 const ALLOW = { continue: true };
@@ -68,6 +69,8 @@ function editedFile(cwd, input) {
 
 function sameVersion(a, b) {
   return (
+    a.nlink === 1n &&
+    b.nlink === 1n &&
     a.dev === b.dev &&
     a.ino === b.ino &&
     a.size === b.size &&
@@ -84,7 +87,8 @@ async function readStdinJson() {
     if (bytes > MAX_EVENT_BYTES) return null;
     chunks.push(chunk);
   }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  const buffer = Buffer.concat(chunks);
+  return isUtf8(buffer) ? JSON.parse(buffer.toString('utf8')) : null;
 }
 
 function isSupportedEvent(event) {
@@ -110,6 +114,8 @@ function readCheckedFile(target) {
     const buffer = Buffer.alloc(Number(version.size));
     if (fs.readSync(fd, buffer, 0, buffer.length, 0) !== buffer.length)
       return null;
+    // Lossy decoding could otherwise match an edit containing a literal U+FFFD.
+    if (!isUtf8(buffer)) return null;
     return { content: buffer.toString('utf8'), version };
   } finally {
     fs.closeSync(fd);

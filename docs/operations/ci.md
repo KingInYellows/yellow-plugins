@@ -214,10 +214,9 @@ only on non-PR events and same-repo pull requests, and is required by
 put first on `PATH` because the runner image ships mikefarah yq), then runs:
 
 - `node scripts/check-shell-parse.js`: every fenced shell block through
-  `bash -n` and `zsh -n`, plus the body of each `bash /dev/fd/3` wrapper
-  through `bash -n`. A block bash accepts and zsh rejects fails; so does a
-  block both shells reject, unless both accept it once its `<placeholder>`
-  tokens are replaced
+  `bash -n` and `zsh -n`, plus the body of each `bash /dev/fd/3` wrapper through
+  `bash -n`. A block accepted by only one shell fails. If both shells reject a
+  block, both must accept it after its `<placeholder>` tokens are replaced.
 - `bats tests/shell-compat/`: tier 4 libraries under bash, zsh and zsh with
   snapshot options, and tier 3 libraries through the bash wrapper from a zsh
   `noclobber` parent
