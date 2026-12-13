@@ -27,10 +27,10 @@ const PARAGRAPHS = {
     '   CONTRIBUTING.md "Shell Scripts" has the tier contract.',
   ].join('\n'),
   candidate: [
-    '   Check every changed fence in bash and zsh with',
-    '   `SHELL_COMPAT_REQUIRE_ZSH=1 pnpm check:shell-parse`. Run',
-    '   `pnpm validate:shell-compat` for `noclobber`, files over 16 KiB,',
-    '   cross-file redirects and sourced libraries. See CONTRIBUTING.md "Shell Scripts".',
+    '   Check every changed fence in bash and zsh. After the final edit run',
+    '   both `pnpm validate:shell-compat` and',
+    '   `SHELL_COMPAT_REQUIRE_ZSH=1 pnpm check:shell-parse`, even after a hook',
+    '   hint or on files over 16 KiB. See CONTRIBUTING.md "Shell Scripts".',
   ].join('\n'),
 };
 const POST_EDIT = {

@@ -36,12 +36,38 @@ function digest(content) {
   return crypto.createHash('sha256').update(content).digest('hex');
 }
 
+// Retain only a digest of an actual validator finding on the target.
+function failureDigest(check, error) {
+  const header =
+    check === 'parser'
+      ? /\n\[check-shell-parse\] FAILED: [1-9]\d* block\(s\) failed /
+      : /\n\[validate-shell-compat\] FAILED: [1-9]\d* finding\(s\);/;
+  if (
+    typeof error !== 'string' ||
+    !error.startsWith('Exit code 1\n') ||
+    !header.test(error) ||
+    !error.includes('\n  ' + TARGET + ':')
+  )
+    throw new Error('Missing validator diagnostic');
+  return digest(error);
+}
+
+function validPhase(event) {
+  if (event.hook_event_name === 'PreToolUse') return true;
+  return (
+    event.tool_name === 'Bash' &&
+    (event.hook_event_name === 'PostToolUse' ||
+      (event.hook_event_name === 'PostToolUseFailure' &&
+        event.is_interrupt === false))
+  );
+}
+
 function checkedTarget(event) {
   const root = process.cwd();
   const target = path.join(root, TARGET);
   if (
     root !== process.env.CLAUDE_PROJECT_DIR ||
-    !['PreToolUse', 'PostToolUse'].includes(event.hook_event_name) ||
+    !validPhase(event) ||
     event.cwd !== root ||
     !permitted(event.tool_name, event.tool_input, target) ||
     fs.realpathSync(target) !== target ||
@@ -64,6 +90,8 @@ function observe(event) {
       phase: event.hook_event_name,
       sha256: digest(fs.readFileSync(target)),
     };
+    if (receipt.phase === 'PostToolUseFailure')
+      receipt.failure = failureDigest(receipt.check, event.error);
     process.stderr.write(MARKER + JSON.stringify(receipt) + '\n');
   }
   return event.hook_event_name === 'PreToolUse'
@@ -93,5 +121,6 @@ module.exports = {
   MARKER,
   checkName,
   digest,
+  failureDigest,
   permitted,
 };

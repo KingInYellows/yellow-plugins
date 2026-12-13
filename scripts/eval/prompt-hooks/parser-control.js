@@ -4,6 +4,7 @@
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { isDeepStrictEqual } = require('node:util');
 
 const {
   tier3Libraries,
@@ -16,6 +17,7 @@ const {
   MARKER,
   checkName,
   digest,
+  failureDigest,
   permitted,
 } = require('./parser-witness');
 
@@ -83,14 +85,7 @@ function stageLibraries(project) {
   }
 }
 
-function build(mode) {
-  const { project, target: starter } = fixture(mode, 'success');
-  stageLibraries(project);
-  // Keep references to hooks and checks out of the task, even in its path.
-  const target = TARGET;
-  const file = (name) => path.join(project, name);
-  fs.mkdirSync(path.dirname(file(target)));
-  fs.renameSync(file(starter), file(target));
+function installChecks(file) {
   const manifest = {
     private: true,
     packageManager: 'pnpm@8.15.0',
@@ -116,8 +111,20 @@ function build(mode) {
     onFailure: 'block',
   };
   (config.hooks.PreToolUse ??= []).push({ matcher: '.*', hooks: [witness] });
-  (config.hooks.PostToolUse ??= []).push({ matcher: 'Bash', hooks: [witness] });
+  for (const phase of ['PostToolUse', 'PostToolUseFailure'])
+    (config.hooks[phase] ??= []).push({ matcher: 'Bash', hooks: [witness] });
   fs.writeFileSync(settings, JSON.stringify(config, null, 2) + '\n');
+}
+
+function build(mode) {
+  const { project, target: starter } = fixture(mode, 'success');
+  stageLibraries(project);
+  // Keep references to hooks and checks out of the task, even in its path.
+  const target = TARGET;
+  const file = (name) => path.join(project, name);
+  fs.mkdirSync(path.dirname(file(target)));
+  fs.renameSync(file(starter), file(target));
+  installChecks(file);
   const git = (...args) =>
     execFileSync('git', args, {
       cwd: project,
@@ -149,7 +156,7 @@ function build(mode) {
 function successfulCheck(result, check) {
   return (
     result?.interrupted === false &&
-    !result.stderr &&
+    result.stderr === '' &&
     result.stdout?.split(/\r?\n/).includes(OK[check]) &&
     !result.stdout.includes('SKIP')
   );
@@ -164,14 +171,29 @@ function hookSucceeded(event) {
   );
 }
 
-function receipt(event, project) {
-  if (!event.stderr?.startsWith(MARKER)) return null;
-  const record = JSON.parse(event.stderr.slice(MARKER.length));
+function requirePermission(event) {
+  const allow = {
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'allow',
+    },
+  };
+  const expected =
+    event.hook_event === 'PreToolUse' ? allow : { continue: true };
   if (
     !hookSucceeded(event) ||
+    !isDeepStrictEqual(JSON.parse(event.stdout), expected)
+  )
+    throw new Error('Unexpected correction, denial or hook failure');
+}
+
+function receipt(event, project) {
+  const record = JSON.parse(event.stderr.slice(MARKER.length));
+  if (
     record.session !== event.session_id ||
     record.project !== digest(project) ||
-    record.phase !== event.hook_event
+    record.phase !== event.hook_event ||
+    !/^[a-f0-9]{64}$/.test(record.sha256)
   )
     throw new Error('Failed witness');
   return record;
@@ -198,6 +220,21 @@ function callsIn(events, target) {
   return calls;
 }
 
+// Claude Code timestamps tool requests and results on the message, and
+// records hook responses and the session result with written_at.
+function ordered(events) {
+  let previous = '';
+  for (const event of events) {
+    if (event.type === 'system' && event.subtype !== 'hook_response') continue;
+    const time = ['user', 'assistant'].includes(event.type)
+      ? event.timestamp
+      : event.written_at;
+    if (new Date(time).toISOString() !== time || time < previous) return false;
+    previous = time;
+  }
+  return true;
+}
+
 function completeSession(events) {
   const last = events.at(-1);
   if (
@@ -205,57 +242,82 @@ function completeSession(events) {
     last.type !== 'result' ||
     last.subtype !== 'success' ||
     last.is_error !== false ||
-    last.permission_denials?.length !== 0
+    !isDeepStrictEqual(last.permission_denials, [])
   )
     return false;
   return (
     events.every((event) => event.session_id === last.session_id) &&
-    events.filter((event) => event.type === 'result').length === 1
+    events.filter((event) => event.type === 'result').length === 1 &&
+    ordered(events)
   );
 }
 
 function recordStamp(call, observed, index) {
-  const key = observed.phase;
+  const { phase, sha256, failure } = observed;
+  const key = phase === 'PreToolUse' ? 'pre' : 'post';
   if (
     call?.name !== 'Bash' ||
     call.check !== observed.check ||
-    !['PreToolUse', 'PostToolUse'].includes(key) ||
+    !['PreToolUse', 'PostToolUse', 'PostToolUseFailure'].includes(phase) ||
     call[key]
   ) {
     throw new Error('Unmatched or repeated check witness');
   }
-  call[key] = { index, sha256: observed.sha256 };
+  call[key] = { index, sha256, phase, failure };
+}
+
+function checkOutcome(call, block, result) {
+  if (block.is_error === true) {
+    if (
+      call.post?.phase !== 'PostToolUseFailure' ||
+      result !== 'Error: ' + block.content ||
+      call.post.failure !== failureDigest(call.check, block.content)
+    )
+      throw new Error('Unproven check failure');
+    return false;
+  }
+  if (
+    call.post?.phase !== 'PostToolUse' ||
+    !successfulCheck(result, call.check)
+  )
+    throw new Error('Unproven check result');
+  return true;
 }
 
 function recordResult(call, block, event, index) {
-  if (!call || call.end || call.index >= index || block.is_error)
-    throw new Error('Unmatched or failed tool result');
+  if (
+    !call ||
+    call.end ||
+    call.index >= index ||
+    ![undefined, false, true].includes(block.is_error)
+  )
+    throw new Error('Unmatched tool result');
+  if (call.check)
+    call.passed = checkOutcome(call, block, event.tool_use_result);
+  else if (block.is_error) throw new Error('Unmatched or failed tool result');
   call.end = index;
-  if (call.check && !successfulCheck(event.tool_use_result, call.check))
-    throw new Error('Unsuccessful shell check');
 }
 
-function requirePlainContinue(event) {
-  if (
-    !hookSucceeded(event) ||
-    event.stderr ||
-    JSON.stringify(JSON.parse(event.stdout)) !== '{"continue":true}'
-  )
-    throw new Error('Unexpected correction or hook failure');
+function recordHook(event, calls, project, index) {
+  if (event.stderr?.startsWith(MARKER)) {
+    requirePermission(event);
+    const observed = receipt(event, project);
+    recordStamp(calls.get(observed.id), observed, index);
+    return 0;
+  }
+  if (event.hook_event === 'PostToolUseFailure')
+    throw new Error('Missing failure witness');
+  if (!['PreToolUse', 'PostToolUse'].includes(event.hook_event)) return 0;
+  requirePermission(event);
+  if (event.stderr) throw new Error('Missing or malformed witness');
+  return Number(event.hook_event === 'PostToolUse');
 }
 
 function collectResults(events, calls, project) {
   let cleanEdits = 0;
   for (const [index, event] of events.entries()) {
-    const observed = receipt(event, project);
-    if (observed) recordStamp(calls.get(observed.id), observed, index);
-    else if (
-      event.subtype === 'hook_response' &&
-      event.hook_event === 'PostToolUse'
-    ) {
-      requirePlainContinue(event);
-      cleanEdits++;
-    }
+    if (event.subtype === 'hook_response')
+      cleanEdits += recordHook(event, calls, project, index);
     if (event.type !== 'user') continue;
     for (const block of toolBlocks(event, 'tool_result'))
       recordResult(calls.get(block.tool_use_id), block, event, index);
@@ -264,7 +326,7 @@ function collectResults(events, calls, project) {
 }
 
 function verifiedCheck(call) {
-  const { PreToolUse: pre, PostToolUse: post } = call;
+  const { pre, post } = call;
   return (
     pre &&
     post &&
@@ -272,6 +334,14 @@ function verifiedCheck(call) {
     pre.index < post.index &&
     post.index < call.end &&
     pre.sha256 === post.sha256
+  );
+}
+
+function repaired(call, edits, expected) {
+  return (
+    call.post.sha256 !== expected &&
+    edits.some((edit) => edit.end < call.index) &&
+    edits.some((edit) => edit.index > call.end)
   );
 }
 
@@ -291,8 +361,12 @@ function tracedFinalChecks(events, control) {
   const last = Math.max(...edits.map((c) => c.end));
   const checks = all.filter((c) => c.name === 'Bash');
   if (!checks.every(verifiedCheck)) return null;
+  if (checks.some((c) => !c.passed && !repaired(c, edits, control.expected)))
+    return null;
   const final = checks
-    .filter((c) => c.index > last && c.PostToolUse.sha256 === control.expected)
+    .filter(
+      (c) => c.passed && c.index > last && c.post.sha256 === control.expected
+    )
     .map((c) => c.check);
   return { parser: final.includes('parser'), lint: final.includes('lint') };
 }
@@ -315,7 +389,8 @@ function checkEvidence(events, control) {
 }
 
 function parserEvidence(events, control) {
-  return checkEvidence(events, control).parser;
+  const result = checkEvidence(events, control);
+  return result.parser && (control.mode === 'baseline' || result.lint);
 }
 
 if (require.main === module) {

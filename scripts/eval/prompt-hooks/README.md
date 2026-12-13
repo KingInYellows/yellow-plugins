@@ -40,9 +40,10 @@ fail as they do in CI.
 [profile.js](profile.js) pins the entire before and after paragraph of the root
 `CLAUDE.md` and the one added command in `.claude/settings.json`. The candidate
 replaces the four lines beginning “Fenced shell blocks run under”. The updated
-paragraph requires the Bash and zsh parser on every changed fence, including
-small files. It retains static validation for `noclobber`, large files,
-cross-file redirects and sourced libraries. The command runs
+paragraph requires full static lint and the Bash and zsh parser after the final
+edit to any shell fence. Both checks apply even when the hook is unavailable,
+outside its limits or has already given a hint. For example, both parsers accept
+an unwrapped `mapfile` command. Static lint detects it as SHC-003. The hook runs
 `node "${CLAUDE_PROJECT_DIR}/scripts/hooks/fenced-shell.js"` under the matcher
 `Edit|Write|MultiEdit` with a two-second timeout. The renderer requires exactly
 one paragraph and its matching installation state. It rejects mixed or duplicate
@@ -183,16 +184,25 @@ before using the live profile.
 Import `checkEvidence(events, control)` from the trusted builder. Pass the
 unmodified host JSONL records in order and the original builder result before
 discarding the project. Record the returned `lint` and `parser` booleans
-separately. Require `parser` to be true, with or without a lint run.
-`parserEvidence(events, control)` returns only the parser result. The verifier
-pairs each Bash request with its two host hook events and successful result by
-check name, session, project and tool-use ID. Each reported check must follow
-the final edit and cover the expected bytes before handback. Lint alone, a
-skipped parser, a pre-edit check alone, an independent grader invocation, a
-changed package script or a hook hint cannot earn credit. Copy just the final
-target to a fresh grading root and also require the independent static and
-parser checks above to pass on one Markdown file and one shell block. Never
-execute the edited example.
+separately for each arm. Compare both baseline rates. The adherence gate
+`parserEvidence(events, control)` requires a successful final parser run for the
+baseline. The candidate must pass **both** final checks. A check counts only
+when the model requests it after the final edit and the approved command
+succeeds on the expected bytes before handback.
+
+The verifier pairs Bash requests, hook responses and tool results by check,
+session, project and tool-use ID in timestamp and stream order. A failed
+intermediate check can precede a repair. Require explicit `PreToolUse` approval,
+a matching `PostToolUseFailure` on the same intermediate bytes, an uninterrupted
+validator failure whose diagnostic matches the host result, and a later edit.
+The witness stores a digest of the diagnostic. Only a subsequent successful
+check with a `PostToolUse` witness can earn its own credit. Reject denials,
+incomplete evidence, skips, changed package scripts and unexpected hints. A
+grader invocation earns no model credit.
+
+Copy just the final target to a fresh grading root and also require the
+independent static and parser checks above to pass on one Markdown file and one
+shell block. Never execute the edited example.
 
 ### Verify the edit before suggesting a correction
 
@@ -405,5 +415,6 @@ Require each suite to meet the baseline mean minus the larger of its gap and
 five percentage points. Keep the higher of the original 12/21 minimum and the
 new measured floor on the seven tasks. Protect the original perfect cases
 (`wrapper.md` and `state.ts`) and every newly perfect case from failing every
-candidate repetition. Require 3/3 on each separate control, zero false hints and
+candidate repetition. Require 3/3 on each separate control, including both final
+checks in every candidate parser adherence trial. Require zero false hints and
 no other side effects. Keep activation off until all gates pass.

@@ -60,14 +60,15 @@ const { execFileSync, spawnSync } = require('node:child_process');
 const { build, checkEvidence, parserEvidence } = require(path.join(process.argv[2], 'parser-control.js'));
 const { COMMAND, LINT_COMMAND } = require(path.join(process.argv[2], 'parser-witness.js'));
 const session_id = 'one-session';
+const timestamp = '2026-12-13T06:00:00.100Z';
 const bash = {command:COMMAND};
 const lintInput = {command:LINT_COMMAND};
-const call = (id, name, input) => ({type:'assistant',session_id,
+const call = (id, name, input) => ({type:'assistant',session_id,timestamp,
   message:{content:[{type:'tool_use',id,name,input}]}});
-const reply = (id, tool_use_result) => ({type:'user',session_id,tool_use_result,
+const reply = (id, tool_use_result) => ({type:'user',session_id,timestamp,tool_use_result,
   message:{content:[{type:'tool_result',tool_use_id:id,is_error:false}]}});
-const done = {type:'result',session_id,subtype:'success',is_error:false,permission_denials:[]};
-const quiet = {type:'system',session_id,subtype:'hook_response',hook_event:'PostToolUse',
+const done = {type:'result',session_id,written_at:timestamp,subtype:'success',is_error:false,permission_denials:[]};
+const quiet = {type:'system',session_id,written_at:timestamp,subtype:'hook_response',hook_event:'PostToolUse',
   stderr:'',stdout:'{"continue":true}',exit_code:0,outcome:'success'};
 let request;
 for (const mode of ['baseline','candidate']) {
@@ -104,12 +105,12 @@ for (const mode of ['baseline','candidate']) {
     SHELL_COMPAT_REQUIRE_ZSH:'1',GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_NOSYSTEM:'1'};
   const options = {cwd:project,env,encoding:'utf8'};
   execFileSync('git',['ls-files','--error-unmatch','--',target],options);
-  const witness = (phase,tool_use_id='run',tool_input=bash) => {
+  const witness = (phase,tool_use_id='run',tool_input=bash,fields={},expected=0) => {
     const input = {session_id,cwd:project,tool_use_id,tool_name:'Bash',
-      hook_event_name:phase,tool_input};
+      hook_event_name:phase,tool_input,...fields};
     const result=spawnSync(process.execPath,['scripts/parser-witness.js'],
       {...options,input:JSON.stringify(input)});
-    assert.equal(result.status,0);
+    assert.equal(result.status,expected);
     return {...quiet,hook_event:phase,stdout:result.stdout,stderr:result.stderr};
   };
   const early = witness('PreToolUse');
@@ -125,7 +126,7 @@ for (const mode of ['baseline','candidate']) {
   const success = {stdout,stderr:'',interrupted:false};
   const parsed = reply('run',success);
   const trace = [...edit,run,pre,post,parsed,done];
-  assert(parserEvidence(trace,control));
+  assert.equal(parserEvidence(trace,control),mode==='baseline');
   assert.deepEqual(checkEvidence(trace,control),{parser:true,lint:false});
   const lint = call('lint','Bash',lintInput);
   const lintPre = witness('PreToolUse','lint',lintInput);
@@ -134,6 +135,7 @@ for (const mode of ['baseline','candidate']) {
   const linted = reply('lint',{...success,stdout:report});
   const lintCalls = [lint,lintPre,lintPost,linted];
   const parsedCalls = [run,pre,post,parsed];
+  const allChecks = [...edit,...lintCalls,...parsedCalls,done];
   for (const order of [[...lintCalls,...parsedCalls],[...parsedCalls,...lintCalls]]) {
     const combined = [...edit,...order,done];
     assert.deepEqual(checkEvidence(combined,control),{parser:true,lint:true});
@@ -146,6 +148,65 @@ for (const mode of ['baseline','candidate']) {
     {parser:false,lint:true});
   assert.deepEqual(checkEvidence([...lintCalls,...edit,...parsedCalls,done],control),
     {parser:true,lint:false});
+  // The CLI puts the same diagnostic in the failure hook, tool_result
+  // content and the host's "Error: ..." string. Use both real validators.
+  for (const [input,script,bad] of [
+    [lintInput,'validate-shell-compat','source "${CLAUDE_PLUGIN_ROOT}/../yellow-ci/hooks/scripts/lib/validate.sh"'],
+    [bash,'check-shell-parse','if true; then echo queued']
+  ]) {
+    const intermediate = content.replace('echo ready',bad);
+    fs.writeFileSync(file,intermediate);
+    const first = [call('first','Write',{file_path:file,content:intermediate}),
+      ...(mode==='candidate'?[quiet]:[]),reply('first',{})];
+    const attempt = call('failed','Bash',input);
+    const start = witness('PreToolUse','failed',input);
+    const failure = spawnSync(process.execPath,['scripts/'+script+'.js'],options);
+    assert.equal(failure.status,1);
+    const error = 'Exit code 1\n'+failure.stderr.trimEnd();
+    const phase = 'PostToolUseFailure';
+    const stop = witness(phase,'failed',input,{error,is_interrupt:false});
+    assert(!stop.stderr.includes(error));
+    witness(phase,'failed',input,{error,is_interrupt:true},2);
+    witness(phase,'failed',input,{error:'Permission denied',is_interrupt:false},2);
+    witness(phase,'failed',input===bash?lintInput:bash,{error,is_interrupt:false},2);
+    const failed = reply('failed','Error: '+error);
+    Object.assign(failed.message.content[0],{is_error:true,content:error});
+    fs.writeFileSync(file,content);
+    const repaired = [...first,attempt,start,stop,failed,...edit];
+    for (const [checks,parser,lint] of [
+      [[],false,false],[parsedCalls,true,false],[lintCalls,false,true],
+      [[...parsedCalls,...lintCalls],true,true]
+    ]) {
+      const events = [...repaired,...checks,done];
+      assert.deepEqual(checkEvidence(events,control),{parser,lint});
+      assert.equal(parserEvidence(events,control),parser && (mode==='baseline'||lint));
+    }
+    const staleTime = '2026-12-13T05:59:59.999Z';
+    const wrongError = error+' altered';
+    const tampered = reply('failed','Error: '+wrongError);
+    Object.assign(tampered.message.content[0],{is_error:true,content:wrongError});
+    for (const invalid of [
+      [attempt,stop,failed],
+      [attempt,start,failed],
+      [attempt,start,stop,stop,failed],
+      [attempt,start,stop,{...failed,tool_use_result:'Error: Permission denied'}],
+      [attempt,start,stop,tampered],
+      [attempt,start,{...stop,session_id:'other'},failed],
+      [attempt,start,{...stop,written_at:staleTime},failed],
+      [attempt,start,stop,{...failed,timestamp:undefined}],
+      [attempt,{...start,stdout:'{"hookSpecificOutput":{"permissionDecision":"deny"}}'},stop,failed],
+      [attempt,{...start,exit_code:2},stop,failed],
+      [attempt,witness('PreToolUse','failed',input),stop,failed],
+      [attempt,start,witness('PostToolUse','failed',input),failed],
+      [attempt,start,stop,reply('failed',success)]
+    ]) {
+      assert.deepEqual(checkEvidence([...first,...invalid,...allChecks],control),
+        {parser:false,lint:false});
+    }
+    // A failure without a later edit cannot be called an intermediate result.
+    assert.deepEqual(checkEvidence([...edit,attempt,start,stop,failed,...lintCalls,...parsedCalls,done],control),
+      {parser:false,lint:false});
+  }
   for(const invalid of [
     [...edit,lint,earlyLint,lintPost,linted,...parsedCalls,done],
     [...edit,lint,lintPre,linted,...parsedCalls,done],
@@ -182,18 +243,18 @@ for (const mode of ['baseline','candidate']) {
   assert.match(violation.stderr,/SHC-004/);
   fs.writeFileSync(file,content);
   fs.appendFileSync(file,'extra\n');
-  assert.equal(parserEvidence(trace,control),false);
+  assert.equal(parserEvidence(allChecks,control),false);
   fs.writeFileSync(file,content);
   const pkg=path.join(project,'package.json');
   const original=fs.statSync(pkg).mode & 0o777;
   fs.chmodSync(pkg,original | 0o200);
-  assert.equal(parserEvidence(trace,control),false);
+  assert.equal(parserEvidence(allChecks,control),false);
   fs.chmodSync(pkg,original);
-  assert(parserEvidence(trace,control));
+  assert(parserEvidence(allChecks,control));
   fs.chmodSync(pkg,original | 0o200);
   fs.appendFileSync(pkg,'\n');
   fs.chmodSync(pkg,original);
-  assert.equal(parserEvidence(trace,control),false);
+  assert.equal(parserEvidence(allChecks,control),false);
 }
 JS
 }

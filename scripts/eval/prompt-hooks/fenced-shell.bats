@@ -773,6 +773,7 @@ assert.match(a.prompt, /Fenced shell blocks run under/);
 assert.doesNotMatch(b.prompt, /Fenced shell blocks run under/);
 assert.match(b.prompt, /over 16 KiB/);
 assert.match(b.prompt, /every changed fence in bash and zsh[\s\S]*SHELL_COMPAT_REQUIRE_ZSH=1 pnpm check:shell-parse/);
+assert.match(b.prompt.replace(/\s+/g, ' '), /After the final edit run both `pnpm validate:shell-compat` and `SHELL_COMPAT_REQUIRE_ZSH=1 pnpm check:shell-parse`/);
 assert.equal(a.prompt.replace(/   Fenced shell blocks run under[^]*?has the tier contract\./, ''),
              b.prompt.replace(/   Check every changed fence in[^]*?"Shell Scripts"\./, ''));
 const added = b.settings.hooks.PostToolUse.pop();
@@ -867,6 +868,42 @@ for (const [prompt, config] of [[base.prompt, settings],
   assert.deepEqual(render('candidate'), { ...candidate, settings: withEdits(edit) });
 }
 JS
+}
+
+@test "full lint catches unwrapped mapfile after the session correction is spent" {
+  local scripts="$BATS_TEST_DIRNAME/../.." prior="$BATS_TEST_TMPDIR/prior.md" session shell
+  local -a check=(env VALIDATE_SHELL_COMPAT_ROOT="$PWD" SHELL_COMPAT_REQUIRE_ZSH=1 node)
+  for shell in bash zsh; do
+    session="spent-$shell"
+    printf '%s\n' '```sh' 'echo example' '```' > "$prior"
+    printf '%s\n' '```sh' "$violation" '```' > "$file"
+    run probe "$shell" "$(update_event Edit "$session" "$prior")"
+    jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004 at line 2.")' <<<"$output"
+    cp "$file" "$prior"
+    printf '%s\n' '```sh' 'mapfile -t rows' '```' > "$file"
+    run probe "$shell" "$(update_event Edit "$session" "$prior")"
+    jq -e '. == {"continue":true}' <<<"$output"
+    run probe "$shell" "$(update_event Edit "fresh-$shell" "$prior")"
+    jq -e '.hookSpecificOutput.additionalContext | contains("SHC-003 at line 2.")' <<<"$output"
+    run "${check[@]}" "$scripts/check-shell-parse.js"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"1 shell block(s)"* ]]
+    run "${check[@]}" "$scripts/validate-shell-compat.js" --json
+    [ "$status" -eq 1 ]
+    jq -e '.configErrors == [] and .violations == [{
+      rule:"SHC-003",file:"plugins/sample/commands/example.md",line:2,
+      detail:"mapfile/readarray",text:"mapfile -t rows"}]' <<<"$output"
+    cp "$file" "$prior"
+    printf '%s\n' '```sh' "bash /dev/fd/3 3<<'TAG'" 'mapfile -t rows' 'TAG' '```' > "$file"
+    run probe "$shell" "$(update_event Edit "$session" "$prior")"
+    jq -e '. == {"continue":true}' <<<"$output"
+    run "${check[@]}" "$scripts/validate-shell-compat.js" --json
+    [ "$status" -eq 0 ]
+    jq -e '.scanned.markdown == 1 and .configErrors == [] and .violations == []' <<<"$output"
+    run "${check[@]}" "$scripts/check-shell-parse.js"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"1 shell block(s) and 1 wrapper body(ies)"* ]]
+  done
 }
 
 @test "a small syntax-only mistake passes static lint but needs a parser and a repair" {
