@@ -18,20 +18,25 @@ from pathlib import Path
 
 from frontmatter_checks import (
     READ_MARKERS,
-    _command_evidence,
-    _flatten_tool_content,
-    _read_succeeded,
-    _verify_profile_turn,
     check,
+    command_evidence,
     command_marker,
+    flatten_tool_content,
+    read_succeeded,
     valid_request,
     verify_agent_outcome,
+    verify_profile_turn,
 )
 
+SYSTEM_YAML = Path("/usr/lib/python3/dist-packages/yaml/__init__.py")
+YAML_REQUIRED = (
+    "Install the system python3-yaml package for /usr/bin/python3. "
+    "The sandbox does not mount /usr/local or user packages."
+)
 try:
     import yaml
 except ImportError:
-    sys.exit("The frontmatter smoke needs PyYAML to validate the fixture definitions.")
+    sys.exit(YAML_REQUIRED)
 
 CHILD = "YELLOW_TEST_CHILD_20B5"
 RULE = "YELLOW_TEST_PROJECT_RULE_957E"
@@ -44,7 +49,7 @@ def write(path, value):
     )
 
 
-def command_definition(source, command):
+def command_definition(source, command, path_name=None):
     # Re-emit only the static metadata this experiment measures, so a YAML
     # spelling recognized differently by two parsers cannot reach the host.
     check(source.startswith("---\n"), f"{command}: missing frontmatter")
@@ -56,8 +61,11 @@ def command_definition(source, command):
         isinstance(metadata, dict) and set(metadata) <= permitted,
         f"{command}: unsupported command frontmatter",
     )
+    # Match entryPointId in validate-agent-authoring.js. A declared name
+    # takes precedence over the colon-joined path under commands/.
+    name = metadata.get("name", "")
     check(
-        metadata.get("name") == command
+        isinstance(name, str) and (name.strip() or path_name) == command
         and metadata.get("model") in {"haiku", "sonnet"},
         f"{command}: unexpected command identity or model",
     )
@@ -76,10 +84,14 @@ def command_definition(source, command):
         ),
         f"{command}: unsupported tool declaration",
     )
-    # These six tested bodies are static. Refuse dynamic interpolation anywhere
-    # in the file, including multi-line inline-shell forms.
+    # Refuse inline and fenced execution markers, including after YAML
+    # unescaping. Also reserve a standalone bang before a code fence.
+    # Sentence punctuation followed by whitespace and code is ordinary prose.
+    dynamic = re.compile(r"!`|(?:```|~~~)\s*!|^[ \t]*!\s*```", re.M)
     check(
-        not re.search(r"!\s*`|(?:```|~~~)\s*!", source),
+        not any(dynamic.search(text) for text in (
+            source, metadata.get("description", ""), metadata.get("argument-hint", "")
+        )),
         f"{command}: dynamic command content requires its own fixture",
     )
     return metadata, body
@@ -90,14 +102,25 @@ BASE_METADATA = {
     "version": "1.0.0",
     "description": "Local runtime probe.",
 }
-TARGET_COMMANDS = [
-    ("ci", "diagnose"),
-    ("ci", "setup-runner-targets"),
-    ("ci", "setup-self-hosted"),
-    ("ci", "status"),
-    ("debt", "status"),
-    ("semgrep", "status"),
-]
+TARGET_COMMANDS = {
+    "ci:diagnose": "yellow-ci/commands/ci/diagnose.md",
+    "ci:setup-runner-targets": "yellow-ci/commands/ci/setup-runner-targets.md",
+    "ci:setup-self-hosted": "yellow-ci/commands/ci/setup-self-hosted.md",
+    "ci:status": "yellow-ci/commands/ci/status.md",
+    "debt:status": "yellow-debt/commands/debt/status.md",
+    "semgrep:status": "yellow-semgrep/commands/semgrep/status.md",
+}
+
+
+def command_source(path):
+    check(
+        re.fullmatch(
+            r"[a-z0-9][a-z0-9-]*/commands/(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/)*"
+            r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.md", path,
+        ),
+        f"Invalid command fixture path: {path}",
+    )
+    return Path("plugins", path)
 
 
 def _write_agent_fixtures(plugin):
@@ -115,13 +138,13 @@ def _write_agent_fixtures(plugin):
         )
 
 
-def _write_command_variants(marketplace, repo):
+def write_command_variants(marketplace, repo):
     command_rows = []
-    for namespace, name in TARGET_COMMANDS:
-        relative = Path(namespace, name + ".md")
-        source = (repo / "plugins" / f"yellow-{namespace}" / "commands" / relative).read_text(encoding="utf-8")
-        command = f"{namespace}:{name}"
-        baseline, body = command_definition(source, command)
+    for command, path in TARGET_COMMANDS.items():
+        source = command_source(path)
+        relative = Path(*source.parts[3:])
+        path_name = ":".join(relative.with_suffix("").parts)
+        baseline, body = command_definition((repo / source).read_text(encoding="utf-8"), command, path_name)
         heading = next((line for line in body.splitlines() if line.startswith("# ")), None)
         check(heading, f"{command}: missing top-level heading")
         command_rows.append((command, baseline["model"], heading))
@@ -155,7 +178,7 @@ def install_fixture(base, cli):
     write(plugin / ".claude-plugin/plugin.json", BASE_METADATA)
     _write_agent_fixtures(plugin)
     repo = Path(__file__).resolve().parents[3]
-    command_rows = _write_command_variants(marketplace, repo)
+    command_rows = write_command_variants(marketplace, repo)
     _register_marketplace(marketplace, cli)
     return command_rows
 
@@ -297,7 +320,7 @@ class Messages(BaseHTTPRequestHandler):
             if isinstance(block, dict) and block.get("type") == "tool_result" and block.get("tool_use_id") == "toolu_delegate":
                 self.server.agent_results.append({
                     "is_error": bool(block.get("is_error")),
-                    "content": _flatten_tool_content(block.get("content")),
+                    "content": flatten_tool_content(block.get("content")),
                 })
 
     def _record_agent_results(self, request_messages):
@@ -345,11 +368,11 @@ class Messages(BaseHTTPRequestHandler):
         child_turn = 1 + sum(row["child"] for row in self.server.rows) if child else 0
         read_ok = child_turn <= 1 or (
             child_turn <= len(READ_MARKERS) + 1
-            and _read_succeeded(request["messages"], child_turn - 1)
+            and read_succeeded(request["messages"], child_turn - 1)
         )
         if not child:
             self._record_agent_results(request["messages"])
-        command, argument = _command_evidence(request["messages"], self.server.command)
+        command, argument = command_evidence(request["messages"], self.server.command)
         row = {
             "model": request["model"],
             "child": child,
@@ -471,7 +494,11 @@ def _verify_command_case(command, model, heading, server, turn):
     server.command = heading
     for kind in ("direct", "forked"):
         server.command_reply = command_marker(command, kind)
-        _verify_profile_turn(command, model, kind, turn)
+        count, actual, followup = verify_profile_turn(command, model, kind, turn)
+        print(
+            f"{command} {kind}: main turns={count}, command={actual}, follow-up={followup}",
+            flush=True,
+        )
 
 
 def run(base, server):
@@ -501,6 +528,8 @@ def isolated_smoke():
     claude = shutil.which("claude")
     if not claude or not shutil.which("bwrap"):
         sys.exit("The isolated smoke needs Linux, bubblewrap and native Claude Code.")
+    if not SYSTEM_YAML.is_file() or SYSTEM_YAML.resolve() != SYSTEM_YAML:
+        sys.exit(YAML_REQUIRED)
     script = Path(__file__).resolve()
     repo = script.parents[3]
     checks = script.with_name("frontmatter_checks.py")
@@ -516,8 +545,8 @@ def isolated_smoke():
     for library in ("/usr/bin", "/usr/lib", "/usr/lib64", "/lib", "/lib64", "/usr/share/git-core"):
         if Path(library).is_dir():
             args.extend(["--ro-bind", library, library])
-    for namespace, name in TARGET_COMMANDS:
-        path = Path("plugins", f"yellow-{namespace}", "commands", namespace, name + ".md")
+    for relative in TARGET_COMMANDS.values():
+        path = command_source(relative)
         source = repo / path
         check(source.is_file() and source.resolve() == source, f"Invalid fixture path: {path}")
         args.extend(["--ro-bind", str(source), str(Path("/sample") / path)])
@@ -526,7 +555,8 @@ def isolated_smoke():
         "--setenv", "PATH", "/runtime:/usr/bin:/bin",
         "--setenv", "HOME", "/tmp",
         "--setenv", "LANG", "C.UTF-8",
-        "--", "/usr/bin/python3", "-B", "scripts/eval/frontmatter/smoke.py", "--inside",
+        "--setenv", "PYTHONPATH", str(SYSTEM_YAML.parent.parent),
+        "--", "/usr/bin/python3", "-S", "-B", "scripts/eval/frontmatter/smoke.py", "--inside",
     ])
     return subprocess.run(["bwrap", *args], check=False).returncode
 
@@ -534,6 +564,7 @@ def isolated_smoke():
 if __name__ == "__main__":
     if sys.argv[1:] != ["--inside"]:
         sys.exit(isolated_smoke())
+    check(Path(yaml.__file__).resolve() == SYSTEM_YAML, YAML_REQUIRED)
     check(
         Path(__file__).resolve() == Path("/sample/scripts/eval/frontmatter/smoke.py")
         and not Path("/etc/claude-code").exists()

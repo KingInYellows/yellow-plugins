@@ -10,8 +10,8 @@ November 7, 2026 (`c353b6b90`).
 ## Local clean-install check
 
 Run `/usr/bin/python3 -m unittest discover -s scripts/eval/frontmatter` for
-the offline tests with PyYAML. These generate all six direct and forked command pairs
-from the shipped files and need no Claude Code installation. The smoke checks
+the offline tests with PyYAML. These generate all six direct and forked command
+pairs from the shipped files and need no Claude Code installation. The smoke checks
 the argument inside the expanded user text block containing the command
 heading. The warm-up, command and follow-up must share one session ID.
 Before resuming the parent, the probe requires the CLI to return the exact
@@ -19,18 +19,28 @@ completion marker for that command and profile. A launch receipt fails even
 if the expected model started and the turn count matched.
 
 The fixture pins the six commands in the December fork experiment. An offline
-inventory check flags changes to that set for explicit review. The
-static fixture rejects extra frontmatter fields, scoped tool declarations
-and dynamic inline or fenced command syntax, even in examples. Review any
-such change before expanding the fixture. When
+inventory check flags changes to that set for explicit review. In
+`TARGET_COMMANDS` pair each command ID with its source path under `plugins/`.
+As in `entryPointId` in `scripts/validate-agent-authoring.js`, a declared
+`name` takes precedence. Otherwise the ID is the path under `commands/` with
+colons between components and the `.md` suffix removed.
+
+The static fixture rejects extra frontmatter fields, scoped tool declarations
+and dynamic inline or fenced command syntax, even in examples and decoded YAML
+strings. A standalone exclamation mark before a code fence remains reserved.
+Sentence punctuation separated from code by whitespace is ordinary prose. When
 converting a command, preserve its direct control in the comparison and test
 the new fields explicitly. Never install arbitrary dynamic command content
 into the probe.
 
-For the runtime check, run `/usr/bin/python3 scripts/eval/frontmatter/smoke.py`
-from a trusted checkout on Linux or WSL with user namespaces, Bubblewrap, Git,
-PyYAML for `/usr/bin/python3` and the native Claude Code binary on PATH. The
-launcher creates a disposable root with no user profiles or managed settings,
+The runtime check needs Debian or Ubuntu (including WSL) with user namespaces,
+Bubblewrap, Git and native Claude Code on PATH. Install the system package
+`python3-yaml` for `/usr/bin/python3`. The sandbox imports PyYAML from
+`/usr/lib/python3/dist-packages` with Python site initialization disabled.
+Pip installations under `/usr/local` or a user home are outside its mounts.
+
+Run `/usr/bin/python3 scripts/eval/frontmatter/smoke.py` from a trusted checkout.
+The launcher creates a disposable root with no user profiles or managed settings,
 an empty environment and only loopback networking. It exposes the system
 tools, the probe, the six command files and the CLI read-only. It stops if
 isolation fails. A temporary home alone can still load host-managed hooks.

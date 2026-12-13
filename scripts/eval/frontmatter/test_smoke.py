@@ -13,22 +13,24 @@ import yaml
 from frontmatter_checks import (
     ARGUMENT,
     READ_MARKERS,
-    _check_followup_model,
-    _verify_profile_turn,
+    check_followup_model,
+    verify_profile_turn,
     verify_agent_outcome,
 )
 from smoke import (
     CHILD,
     MAX_BODY,
     RULE,
+    SYSTEM_YAML,
     TARGET_COMMANDS,
     LocalServer,
     Messages,
-    _write_command_variants,
     command_definition,
+    command_source,
     init_isolated_repo,
     isolated_smoke,
     make_turn,
+    write_command_variants,
 )
 
 
@@ -55,7 +57,7 @@ class CommandDefinitionTest(unittest.TestCase):
                     ({"session_id": "s", "num_turns": 1}, calls),
                 ])
                 with self.assertRaisesRegex(RuntimeError, "ci:status direct"):
-                    _verify_profile_turn("ci:status", "haiku", "direct", turn)
+                    verify_profile_turn("ci:status", "haiku", "direct", turn)
                 self.assertEqual(turn.call_count, 2)
 
     @mock.patch("smoke.subprocess.run")
@@ -66,13 +68,39 @@ class CommandDefinitionTest(unittest.TestCase):
             isolated_smoke()
         run.assert_not_called()
 
+    @mock.patch("smoke.subprocess.run")
+    @mock.patch("smoke.shutil.which", return_value="/usr/bin/claude")
+    def test_host_import_does_not_substitute_for_system_yaml(self, _which, run):
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp) / "yaml"
+            with mock.patch("smoke.SYSTEM_YAML", package):
+                with self.assertRaisesRegex(SystemExit, "python3-yaml"):
+                    isolated_smoke()
+                package.symlink_to(yaml.__file__)
+                with self.assertRaisesRegex(SystemExit, "python3-yaml"):
+                    isolated_smoke()
+        run.assert_not_called()
+
+    @mock.patch("smoke.subprocess.run")
+    @mock.patch("smoke.shutil.which", return_value="/usr/bin/claude")
+    def test_launcher_restricts_python_to_the_mounted_distribution(self, _which, run):
+        with mock.patch.object(Path, "is_file", return_value=True):
+            isolated_smoke()
+        args = run.call_args.args[0]
+        self.assertEqual(args[args.index("PYTHONPATH") + 1], str(SYSTEM_YAML.parent.parent))
+        self.assertIn("-S", args[args.index("/usr/bin/python3") + 1:])
+        self.assertEqual(SYSTEM_YAML, Path("/usr/lib/python3/dist-packages/yaml/__init__.py"))
+        mounts = [args[i+2] for i, arg in enumerate(args) if arg == "--ro-bind"]
+        self.assertNotIn("/usr/local", mounts)
+        self.assertNotIn(str(Path.home()), mounts)
+
     def test_unrelated_opus_request_cannot_mask_a_model_switch(self):
         turn = mock.Mock(return_value=({"session_id": "same"}, [
             {"followup": False, "model": "opus", "child": False},
             {"followup": True, "model": "haiku", "child": False},
         ]))
         with self.assertRaisesRegex(RuntimeError, "follow-up model"):
-            _check_followup_model("ci:status", "forked", 0, "haiku", "same", turn)
+            check_followup_model("ci:status", "forked", "haiku", "same", turn)
 
     def test_direct_followup_must_retain_the_command_model(self):
         turn = mock.Mock(return_value=({"session_id": "same"}, [
@@ -80,7 +108,7 @@ class CommandDefinitionTest(unittest.TestCase):
             {"followup": True, "model": "opus", "child": False},
         ]))
         with self.assertRaisesRegex(RuntimeError, "follow-up model"):
-            _check_followup_model("ci:status", "direct", 1, "haiku", "same", turn)
+            check_followup_model("ci:status", "direct", "haiku", "same", turn)
 
     def test_fork_cannot_replace_the_original_session_even_if_opus_resumes(self):
         turn = mock.Mock(side_effect=[
@@ -90,7 +118,7 @@ class CommandDefinitionTest(unittest.TestCase):
             ({"session_id": "replacement"}, [{"followup": True, "child": False, "model": "opus"}]),
         ])
         with self.assertRaisesRegex(RuntimeError, "parent session"):
-            _verify_profile_turn("ci:status", "haiku", "forked", turn)
+            verify_profile_turn("ci:status", "haiku", "forked", turn)
         self.assertEqual(turn.call_count, 2)
 
     def test_main_turn_count_and_model_match_each_profile(self):
@@ -105,11 +133,12 @@ class CommandDefinitionTest(unittest.TestCase):
                 ])
                 with self.subTest(profile=profile, turns=actual):
                     if actual == count:
-                        _verify_profile_turn("ci:status", "haiku", profile, turn)
+                        result = verify_profile_turn("ci:status", "haiku", profile, turn)
+                        self.assertEqual(result, (count, "haiku", model))
                         self.assertEqual(turn.call_count, 3)
                     else:
                         with self.assertRaisesRegex(RuntimeError, "wrong main turn count"):
-                            _verify_profile_turn("ci:status", "haiku", profile, turn)
+                            verify_profile_turn("ci:status", "haiku", profile, turn)
 
     def test_expected_request_and_turns_do_not_prove_a_foreground_handback(self):
         for text in ("Agent launched in background", "fixture complete", None,
@@ -123,7 +152,7 @@ class CommandDefinitionTest(unittest.TestCase):
                     ({"session_id": "parent"}, [{"followup": True, "child": False, "model": "opus"}]),
                 ])
                 with self.assertRaisesRegex(RuntimeError, "missing command handback"):
-                    _verify_profile_turn("ci:status", "haiku", "forked", turn)
+                    verify_profile_turn("ci:status", "haiku", "forked", turn)
                 self.assertEqual(turn.call_count, 2)
 
     def test_pinned_command_inventory_stays_explicit(self):
@@ -133,10 +162,31 @@ class CommandDefinitionTest(unittest.TestCase):
             header = source.read_text(encoding="utf-8").split("---", 2)[1]
             if "model" in yaml.safe_load(header):
                 pinned.add(source.relative_to(plugins))
-        self.assertEqual(pinned, {
-            Path(f"yellow-{ns}", "commands", ns, name + ".md")
-            for ns, name in TARGET_COMMANDS
-        }, "Review the fixture scope when the command model inventory changes")
+        self.assertEqual(pinned, {Path(p) for p in TARGET_COMMANDS.values()},
+                         "Review the fixture scope when the command model inventory changes")
+
+    def test_command_paths_are_independent_of_plugin_name_and_declared_name(self):
+        sources = {
+            "flat": "github-workflow/commands/flat.md",
+            "a:deep:task": "yellow-core/commands/a/deep/task.md",
+            "custom:status": "yellow-core/commands/check.md",
+        }
+        with tempfile.TemporaryDirectory() as tmp, mock.patch("smoke.TARGET_COMMANDS", sources):
+            root = Path(tmp)
+            for command, path in sources.items():
+                source = root / "plugins" / path
+                source.parent.mkdir(parents=True, exist_ok=True)
+                name = "name: custom:status\n" if command == "custom:status" else ""
+                source.write_text(f"---\n{name}model: haiku\nallowed-tools: [Read]\n---\n# Check\n")
+            rows = write_command_variants(root / "market", root)
+            self.assertEqual([row[0] for row in rows], list(sources))
+            for kind in ("direct", "forked"):
+                for path in sources.values():
+                    self.assertTrue((root / "market" / kind / path.split("/", 1)[1]).is_file())
+        for path in ("../commands/flat.md", "p/commands/../file.md", "/p/commands/root.md",
+                     "p/agents/root.md", "p/commands/-option.md"):
+            with self.subTest(path=path), self.assertRaisesRegex(RuntimeError, "fixture path"):
+                command_source(path)
 
     def test_all_six_installed_command_pairs_come_from_the_real_sources(self):
         expected = {
@@ -150,13 +200,12 @@ class CommandDefinitionTest(unittest.TestCase):
         repo = Path(__file__).resolve().parents[3]
         with tempfile.TemporaryDirectory() as tmp:
             market = Path(tmp)
-            rows = _write_command_variants(market, repo)
+            rows = write_command_variants(market, repo)
             self.assertEqual(len(rows), len(expected))
             self.assertEqual({name: model for name, model, _ in rows}, expected)
             for command, _, heading in rows:
-                namespace, name = command.split(":")
-                path = Path("commands", namespace, name + ".md")
-                source = repo / "plugins" / f"yellow-{namespace}" / path
+                source = repo / "plugins" / TARGET_COMMANDS[command]
+                path = Path(TARGET_COMMANDS[command].split("/", 1)[1])
                 head, body = source.read_text(encoding="utf-8")[4:].split("\n---\n", 1)
                 self.assertIn(heading, body.splitlines())
                 for kind in ("direct", "forked"):
@@ -176,6 +225,9 @@ class CommandDefinitionTest(unittest.TestCase):
         meta, body = command_definition(prefix + close, "ci:status")
         self.assertEqual(meta["model"], "haiku")
         self.assertEqual(body, "# Status\n")
+        for prose in ("Done! `field`", "Done!\n`field`", "Done!\n```sh\necho example\n```"):
+            with self.subTest(prose=prose):
+                self.assertTrue(command_definition(prefix + close + prose, "ci:status")[1].endswith(prose))
         for source in (
             prefix.replace("haiku", "opus") + close,
             prefix.replace("ci:status", "ci:other") + close,
@@ -184,6 +236,8 @@ class CommandDefinitionTest(unittest.TestCase):
             prefix.replace("[Read]", "[Read, Bash(*)]") + close,
             prefix + "description: [text]\n" + close,
             prefix + "argument-hint: true\n" + close,
+            prefix + 'description: "!\\u0060echo example\\u0060"\n' + close,
+            prefix + 'argument-hint: "\\u0021`echo example`"\n' + close,
             prefix + close + "!`echo example`",
             prefix + close + "!\n```sh\necho example\n```",
             prefix + close + "```!\nfixture\n```",

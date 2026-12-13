@@ -43,7 +43,7 @@ def _valid_tool(tool):
     return isinstance(tool, dict) and isinstance(tool.get("name"), str)
 
 
-def _flatten_tool_content(content):
+def flatten_tool_content(content):
     if isinstance(content, str):
         return content
     if not isinstance(content, list):
@@ -61,7 +61,7 @@ def _user_messages(messages):
             yield message.get("content")
 
 
-def _read_succeeded(messages, number):
+def read_succeeded(messages, number):
     # Claude may append a system budget reminder after the tool result. Only
     # the latest user message can acknowledge this specific scripted Read.
     content = next(_user_messages(messages), None)
@@ -75,7 +75,7 @@ def _read_succeeded(messages, number):
     return (
         len(matches) == 1
         and not matches[0].get("is_error")
-        and READ_MARKERS[number - 1] in _flatten_tool_content(matches[0].get("content"))
+        and READ_MARKERS[number - 1] in flatten_tool_content(matches[0].get("content"))
     )
 
 
@@ -89,7 +89,7 @@ def _user_texts(messages):
                     yield part["text"]
 
 
-def _command_evidence(messages, heading):
+def command_evidence(messages, heading):
     """Look for the argument in the expansion, not the slash invocation."""
     if not heading:
         return False, False
@@ -141,7 +141,7 @@ def command_marker(command, kind):
     return f"YELLOW_COMMAND_COMPLETE {kind}:{command}"
 
 
-def _verify_profile_turn(command, model, kind, turn):
+def verify_profile_turn(command, model, kind, turn):
     opener, initial = turn("Warm up the fixture conversation.")
     check(any("opus" in r["model"] for r in initial), "Main model missing on warm-up")
     session_id = opener.get("session_id")
@@ -154,10 +154,12 @@ def _verify_profile_turn(command, model, kind, turn):
     check(result.get("num_turns") == expected, f"{command} {kind}: wrong main turn count")
     check(result.get("result") == command_marker(command, kind),
           f"{command} {kind}: missing command handback")
-    _check_followup_model(command, kind, expected, calls[0]["model"], session_id, turn)
+    cmd_model = calls[0]["model"]
+    followup = check_followup_model(command, kind, cmd_model, session_id, turn)
+    return expected, cmd_model, followup
 
 
-def _check_followup_model(command, kind, expected, cmd_model, session_id, turn):
+def check_followup_model(command, kind, cmd_model, session_id, turn):
     result, rows = turn("Continue the fixture.", session_id)
     followup = [r for r in rows if r["followup"] and not r["child"]]
     check(result.get("session_id") == session_id and len(followup) == 1,
@@ -166,7 +168,4 @@ def _check_followup_model(command, kind, expected, cmd_model, session_id, turn):
         check("opus" in followup[0]["model"], "Fork changed the follow-up model")
     else:
         check(followup[0]["model"] == cmd_model, "Direct command lost its follow-up model")
-    print(
-        f"{command} {kind}: main turns={expected}, command={cmd_model}, follow-up={followup[-1]['model']}",
-        flush=True,
-    )
+    return followup[0]["model"]
