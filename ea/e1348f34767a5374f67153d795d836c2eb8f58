@@ -1,0 +1,23 @@
+docs/solutions/integration-issues/versioned-plugin-root-lookup.md
+  s_5df951eefacd83::t_7b0a4b9960b2a7 1-31
+docs/solutions/build-errors/bats-skips-in-required-ci.md
+  s_5df951eefacd83::t_4540740c3b5407 1-27
+docs/solutions/code-quality/quote-batch-utf8.md
+  s_5df951eefacd83::t_18647d73704c22 1-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "eae1348f34767a5374f67153d795d836c2eb8f58",
+  "prompts": {},
+  "sessions": {
+    "s_5df951eefacd83": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27099-32f7-7e01-a987-9a498f97dec5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
