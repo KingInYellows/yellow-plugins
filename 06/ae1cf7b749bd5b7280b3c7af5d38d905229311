@@ -1,0 +1,24 @@
+tests/integration/review-gate-workflow.test.ts
+  s_27b4262e97fd58::t_4966e1d43565c7 1809-1816,1818-1836,1838,1840-1848,1850-1859
+  s_27b4262e97fd58::t_39ee9a667cad0a 1860-1867,1869
+scripts/eval/review-gate/panel-floor-lock.json
+  s_27b4262e97fd58::t_3e594fee18103a 7,10
+scripts/eval/review-gate/panel-floor.patch
+  s_27b4262e97fd58::t_7657e16eda1bc6 42,123,132-141,162-165,170-181,183-187,196,209
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "06ae1cf7b749bd5b7280b3c7af5d38d905229311",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
