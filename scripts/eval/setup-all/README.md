@@ -45,7 +45,9 @@ Skill receipt and requires zero tool calls after Cancel. Before updating
 the independent observer arguments. The approval test adds the shipped template
 and observer to a separate disposable copy. Run all four helper calls in both
 shells with a literal dollar sign and quotes in the plugin path. Check that
-session results omit the old command and custom fields. Run
+session results omit the old command and custom fields. Verify the final check
+accepts the writer's command with or without its observer and rejects a
+different command even with a current script still installed. Run
 `bats plugins/yellow-core/tests/statusline-refresh.bats` to verify that failed,
 empty and timed-out mock runs preserve the previous executable and settings. The
 cache-only dashboard reports every installation as unknown, including one cached

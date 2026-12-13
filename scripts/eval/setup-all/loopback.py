@@ -115,7 +115,7 @@ CLASSIFIER = "yellow-core:stack:status"
 CHECK_BODY = "Read-only fixture. GitHub is enabled with PARTIAL_TOOLING. Graphite is disabled."
 STATUSLINE_PATH = "commands/statusline/setup.md"
 # Pin the production body and metadata as staged, without tool grants.
-STATUSLINE_BUILD = "e24c2a9ccd6af0fa238ccd21e8c21bc8678b4d15a31cd8e4fb9410b8f1c011a6"
+STATUSLINE_BUILD = "6018f27892ac300d950cfd9eaefef04b1fa46aa1476312a1986a9e4b37736fe0"
 FOLLOW_UP = {
     REFRESH: ("Refresh the statusline?", (REFRESH, "Done")),
     CANCEL: ("An existing statusline is configured. What would you like to do?",

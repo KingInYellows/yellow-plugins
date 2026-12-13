@@ -37,7 +37,9 @@ Comprehensive dev toolkit for TypeScript, Python, Rust, and Go projects.
   its path. Never take backup paths from the configured command. The
   statusline action reads JSON labels, tests a private rendering of the
   shipped template, then publishes the script and writes settings.
-  Only the dashboard's `yellow` label verifies the active command.
+  Step 6 and the dashboard both require the helper's `yellow` label for
+  the active command, including the supported observer prefix. Read the
+  version only from the same regular file with a single link.
 - Review agents (`security-sentinel`, `security-reviewer`, `security-lens`,
   `architecture-strategist`, `polyglot-reviewer`, `test-coverage-analyst`,
   `pattern-recognition-specialist`, `code-simplicity-reviewer`,

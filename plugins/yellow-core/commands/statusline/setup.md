@@ -423,34 +423,53 @@ with `${CLAUDE_PLUGIN_ROOT}` resolved.
 
 ### Step 6: Verify Installation and Report
 
-Re-run Step 1's `=== Context Observer ===` probe and report the observer from
-its `action` (`enabled` → enabled; `refresh` → enabled, but the installed
-copy or stage is outdated, so suggest re-running `/statusline:setup observer`;
-`not-enabled` → not enabled; `error` → unknown, with `error_code`), not from
-the Step 5b answer.
+Re-run Step 1's `=== Context Observer ===` probe. Report its `action` as
+enabled, not enabled or unknown (`error_code`). For `refresh`, report enabled
+with an outdated copy or stage and suggest `/statusline:setup observer`.
 
-Confirm a configured command and a numeric version with these fixed labels.
-Stop on failure or a missing label before reporting an installation.
+Verify the installed command, including its optional observer. On failure or
+a missing label, report verification failure and stop. Keep the command private.
 
 ```bash
 CONFIG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-python3 -c "import json, sys; d=json.load(open(sys.argv[1])); v=d['statusLine']['command']; sys.exit(1) if not isinstance(v, str) or not v.strip() else print('statusLine: configured')" "$CONFIG/settings.json" 2>/dev/null || exit 1
-sed -n 's/^STATUSLINE_VERSION = "\([0-9][0-9.]*\)"$/version: \1/p' "$CONFIG/yellow-statusline.py"
+{ IFS= read -r _sl_root && ! IFS= read -r _sl_extra; } <<'YP_SL_842a641666d093f99a2051b0c008de65' || exit 1
+${CLAUDE_PLUGIN_ROOT}
+YP_SL_842a641666d093f99a2051b0c008de65
+case "$_sl_root/" in /|*//*|*/./*|*/../*) exit 1 ;; /*) ;; *) exit 1 ;; esac
+_sl_helper="$_sl_root/lib/statusline-settings.py"
+[ ! -L "$_sl_root" ] && [ ! -L "$_sl_root/lib" ] && [ ! -L "$_sl_helper" ] || exit 1
+[ -f "$_sl_helper" ] && [ -r "$_sl_helper" ] || exit 1
+python3 -I -B - "$_sl_helper" "$CONFIG" 2>/dev/null <<'PY' || exit 1
+import os, re, runpy, stat, sys
+script = os.path.join(sys.argv[2], "yellow-statusline.py")
+info = os.lstat(script)
+if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+    sys.exit(1)
+flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+with os.fdopen(os.open(script, flags), encoding="utf-8") as f:
+    opened = os.fstat(f.fileno())
+    if not os.path.samestat(info, opened) or opened.st_nlink != 1:
+        sys.exit(1)
+    version = re.search(r'^STATUSLINE_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"$', f.read(4096), re.M)
+probe = runpy.run_path(sys.argv[1])["dashboard_fields"]
+if not version or probe(sys.argv[2])[0] != "yellow":
+    sys.exit(1)
+print("statusLine: configured\nversion:", version[1])
+PY
 ```
 
-Use the actual `$CONFIG` and the installed script's `version:` in the report:
+Fill in the actual configuration directory and version.
 
 ```text
 Yellow Plugins Statusline — Installed
-======================================
 
   Script:    $CONFIG/yellow-statusline.py
-  Settings:  $CONFIG/settings.json (statusLine key added)
+  Settings:  $CONFIG/settings.json (statusLine configured)
   Plugins:   X detected (Y with MCP servers)
   Observer:  enabled | not enabled | unknown (<error_code>)   (measured)
   Version:   <version printed above>
 
-The statusline will appear after your next assistant message.
+With hooks enabled, look for the statusline after the next assistant message.
 
 To reconfigure:  /statusline:setup  (re-run after installing new plugins)
 To disable the observer only:  /statusline:setup observer

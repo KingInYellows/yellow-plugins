@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 from unittest.mock import Mock, patch
@@ -406,14 +407,14 @@ class SourceAndHost(unittest.TestCase):
                 body = statusline_body(core)
                 blocks = [s.split("\n```", 1)[0] for s in body.split("```bash\n")[1:]]
 
-                def call(fragment):
+                def call(fragment, expected=0):
                     (command,) = [code for code in blocks if fragment in code]
                     result = subprocess.run(
                         [shell, "-fc", "claude() { printf '%s\\n' '[]'; }\n" + command],
                         cwd=tmp, env=env, capture_output=True, text=True, timeout=15,
                         stdin=subprocess.DEVNULL,
                     )
-                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.returncode, expected, result.stderr)
                     self.assertNotIn("fixture-marker", result.stdout + result.stderr)
                     return result.stdout
 
@@ -429,6 +430,35 @@ class SourceAndHost(unittest.TestCase):
                 self.assertEqual(saved["command"], result["proposed_command"])
                 self.assertEqual(saved["extra"], prior["extra"])
                 self.assertIn("version: ", call("^STATUSLINE_VERSION"))
+
+                # A concurrent edit during observer consent must not turn a
+                # leftover script into evidence of an active installation.
+                script = config / "yellow-statusline.py"
+                direct = "python3 " + shlex.quote(str(script))
+                self.assertTrue(saved["command"].endswith(" | " + direct))
+                prefix = saved["command"][:-len(direct)]
+                data = script.read_bytes()
+                for changed in (prior, {**prior, "command": prefix + prior["command"]},
+                                {"type": "other", "command": direct}):
+                    settings.write_text(json.dumps({"statusLine": changed}))
+                    self.assertEqual(call("^STATUSLINE_VERSION", 1), "")
+                    self.assertEqual(json.loads(settings.read_text())["statusLine"], changed)
+                    self.assertEqual(script.read_bytes(), data)
+                settings.unlink()
+                self.assertEqual(call("^STATUSLINE_VERSION", 1), "")
+                settings.write_text(json.dumps({"statusLine": {**prior, "command": direct}}))
+                self.assertIn("version: ", call("^STATUSLINE_VERSION"))
+                second = config / "second"
+                os.link(script, second)
+                self.assertEqual(call("^STATUSLINE_VERSION", 1), "")
+                self.assertEqual(second.read_bytes(), data)
+                second.unlink()
+                script.write_text('STATUSLINE_VERSION = "fixture-marker"\n')
+                self.assertEqual(call("^STATUSLINE_VERSION", 1), "")
+                script.unlink()
+                self.assertEqual(call("^STATUSLINE_VERSION", 1), "")
+                script.symlink_to(core / "references/statusline-setup/statusline-template.py")
+                self.assertEqual(call("^STATUSLINE_VERSION", 1), "")
 
     def test_settings_calls_preserve_the_expanded_install_path(self):
         # Exercise only the path and invocation. Stub the helper to record

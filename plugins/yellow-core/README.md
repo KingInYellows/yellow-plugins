@@ -72,10 +72,11 @@ under the config directory. It contains `statusLine.json` with the full
 previous entry and, if present, the old `yellow-statusline.py`. It leaves
 other commands and their arguments alone. To restore, put the saved script
 back if one was saved and restore just the `statusLine` entry in
-`settings.json`. Keep the backup private. The setup dashboard checks that
-the configured command runs the generated script, including through the
-supported observer. The preview reports whether a statusline exists. Its
-command and custom fields stay private.
+`settings.json`. Keep the backup private. Both the setup dashboard and
+the final installation check verify that the configured command runs the
+generated script, including through the supported observer. The final
+check reports failure if a different command is active or the script
+has links. The previous command and custom fields stay private.
 
 After approval, setup tests a private executable copy with sample data.
 An error, timeout or blank result leaves the active script and settings
