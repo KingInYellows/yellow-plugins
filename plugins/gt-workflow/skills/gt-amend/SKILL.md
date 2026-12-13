@@ -31,8 +31,8 @@ Optional arguments:
 - `--publish` — Override draft mode: submit as published even if
   `submit.draft: true` in `.graphite.yml`
 
-The argument text provided after the skill name (if any) is available as
-context for this invocation.
+Read the arguments after the skill name from the request. Claude Code appends
+them to this skill as trailing `ARGUMENTS:` text.
 
 ### Phase 0: Read Convention File
 

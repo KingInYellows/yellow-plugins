@@ -773,6 +773,433 @@ describe('review-gate dedup', () => {
   });
 });
 
+describe('review-gate corroboration (CLAUDE-417)', () => {
+  const three = [
+    'correctness-reviewer',
+    'adversarial-reviewer',
+    'security-reviewer',
+  ];
+  const titles: Record<string, string> = {
+    'correctness-reviewer': 'Trusted policy is fetched from the origin remote',
+    'adversarial-reviewer':
+      'Policy fetch assumes origin is the base repository',
+    'security-reviewer':
+      'Fork clone: the origin policy fetch reads a fork-controlled branch',
+  };
+  const lines: Record<string, number> = {
+    'correctness-reviewer': 195,
+    'adversarial-reviewer': 191,
+    'security-reviewer': 199,
+  };
+
+  it('raises a P2 that three reviewers raise to P1 and absorbs the rest', async () => {
+    const r = await run(baseArgs({ include: three }), {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: [
+          finding({
+            title: titles[name],
+            line: lines[name],
+            category: 'security',
+            confidence: name === 'security-reviewer' ? 90 : 60,
+          }),
+        ],
+      }),
+    });
+    expect(r.result.findings).toHaveLength(1);
+    expect(r.result.findings[0]).toMatchObject({
+      severity: 'P1',
+      display: 'Important',
+      line: 199,
+    });
+    expect([...r.result.findings[0].reviewers].sort()).toEqual(
+      [...three].sort()
+    );
+    expect(
+      voterCalls(r)
+        .map((c) => c.opts.label)
+        .sort()
+    ).toEqual(['vote F1 handled', 'vote F1 reachable', 'vote F1 reproduces']);
+    expect(
+      r.result.dropped.filter((d: any) => /^merged into F1$/.test(d.reason))
+    ).toHaveLength(2);
+    expect(r.logs).toContain(
+      'Dedup: src/a.sh:199 raised to P1, corroborated by 3 reviewers'
+    );
+  });
+
+  const corroboratedRun = (stubs: Partial<Stubs> = {}) =>
+    run(baseArgs({ include: three }), {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: [
+          finding({
+            title: titles[name],
+            line: lines[name],
+            category: 'security',
+          }),
+        ],
+      }),
+      ...stubs,
+    });
+
+  it('drops a promoted finding back to P2 without a confirmed majority', async () => {
+    const r = await corroboratedRun({ voter: () => unverifiable });
+    expect(r.result.findings).toHaveLength(1);
+    expect(r.result.findings[0]).toMatchObject({
+      severity: 'P2',
+      display: 'Nit',
+      unverified: true,
+    });
+    expect(r.logs).toContain(
+      'Rank: F1 back to P2, corroborated but fewer than two confirmations'
+    );
+  });
+
+  it('drops a promotion with one confirmation and two missing verdicts', async () => {
+    let i = 0;
+    const r = await corroboratedRun({
+      voter: () => (i++ === 0 ? confirmed('src/a.sh', 199) : null),
+    });
+    expect(r.result.findings[0]).toMatchObject({
+      severity: 'P2',
+      display: 'Nit',
+    });
+  });
+
+  it('does not let a P3 title link P2 clusters', async () => {
+    const r = await run(
+      baseArgs({ include: [...three, 'project-compliance-reviewer'] }),
+      {
+        hunter: (name) => {
+          const t: Record<string, [string, number, string]> = {
+            'correctness-reviewer': [
+              'Unquoted variable in the copy step',
+              40,
+              'P2',
+            ],
+            'project-compliance-reviewer': [
+              'Unquoted variable: filenames with whitespace break the copy step',
+              41,
+              'P3',
+            ],
+            'adversarial-reviewer': [
+              'Filenames containing whitespace split into arguments',
+              44,
+              'P2',
+            ],
+            'security-reviewer': [
+              'Whitespace filenames become extra args',
+              48,
+              'P2',
+            ],
+          };
+          return {
+            reviewer: name,
+            findings: [
+              finding({
+                title: t[name][0],
+                line: t[name][1],
+                severity: t[name][2],
+                category: 'correctness',
+                confidence: name === 'correctness-reviewer' ? 90 : 60,
+              }),
+            ],
+          };
+        },
+      }
+    );
+    expect(r.logs.some((l) => /raised to P1/.test(l))).toBe(false);
+  });
+
+  it('keeps neighbours with different known rules out of one group', async () => {
+    const r = await run(baseArgs({ include: three }), {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: [
+          finding({
+            title: titles[name],
+            line: lines[name] === 195 ? 195 : lines[name] === 191 ? 186 : 204,
+            category: 'security',
+            confidence: name === 'correctness-reviewer' ? 90 : 60,
+            rule:
+              name === 'adversarial-reviewer'
+                ? 'injection'
+                : name === 'security-reviewer'
+                  ? 'path-traversal'
+                  : undefined,
+          }),
+        ],
+      }),
+    });
+    expect(r.logs.some((l) => /raised to P1/.test(l))).toBe(false);
+  });
+
+  it('does not promote in a low-tier run', async () => {
+    const r = await run(baseArgs({ tier: 'low', include: three }), {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: [
+          finding({
+            title: titles[name],
+            line: lines[name],
+            category: 'correctness',
+          }),
+        ],
+      }),
+    });
+    expect(r.result.findings.every((f: any) => f.severity === 'P2')).toBe(true);
+  });
+
+  it('matches titles that dedup merged into a cluster', async () => {
+    const r = await run(
+      baseArgs({
+        include: [...three, 'project-compliance-reviewer'],
+      }),
+      {
+        hunter: (name) => {
+          const t: Record<string, [string, number]> = {
+            'correctness-reviewer': ['Unquoted variable in the copy step', 40],
+            'project-compliance-reviewer': [
+              'Unquoted variable: filenames with whitespace break the copy step',
+              41,
+            ],
+            'adversarial-reviewer': [
+              'Filenames containing whitespace split into arguments',
+              44,
+            ],
+            'security-reviewer': ['Whitespace filenames become extra args', 48],
+          };
+          return {
+            reviewer: name,
+            findings: [
+              finding({
+                title: t[name][0],
+                line: t[name][1],
+                category: 'correctness',
+                confidence: name === 'correctness-reviewer' ? 90 : 60,
+              }),
+            ],
+          };
+        },
+      }
+    );
+    expect(r.logs.some((l) => /raised to P1, corroborated by 4/.test(l))).toBe(
+      true
+    );
+  });
+
+  it('checks known rules of dedup members, not only representatives', async () => {
+    const spec: Record<string, [string, number, number, string | undefined]> = {
+      'correctness-reviewer': [
+        'Parsing drops the trailing field',
+        10,
+        95,
+        undefined,
+      ],
+      'adversarial-reviewer': [
+        'Parsing drops the trailing field on null',
+        10,
+        80,
+        'null-handling',
+      ],
+      'security-reviewer': [
+        'Parsing the trailing field indexes one past',
+        15,
+        75,
+        'off-by-one',
+      ],
+    };
+    const r = await run(baseArgs({ include: three }), {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: [
+          finding({
+            title: spec[name][0],
+            line: spec[name][1],
+            confidence: spec[name][2],
+            rule: spec[name][3],
+            category: 'correctness',
+          }),
+        ],
+      }),
+    });
+    expect(r.logs.some((l) => /raised to P1/.test(l))).toBe(false);
+    expect(r.result.findings.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('applies the line window to the member titles that match', async () => {
+    // Correctness + compliance dedup at 100/97; adversarial + security at
+    // 108/110. Only compliance (97) and security (110) share title words,
+    // 13 lines apart, so nothing may be promoted.
+    const spec: Record<string, [string, number, number]> = {
+      'correctness-reviewer': ['Unquoted variable in the copy step', 100, 90],
+      'project-compliance-reviewer': [
+        'Unquoted variable in the copy step drops whitespace filenames',
+        97,
+        60,
+      ],
+      'adversarial-reviewer': [
+        'Retry loop never sleeps between attempts',
+        108,
+        80,
+      ],
+      'security-reviewer': [
+        'Retry loop never sleeps between attempts on whitespace filenames',
+        110,
+        60,
+      ],
+    };
+    const r = await run(
+      baseArgs({ include: [...three, 'project-compliance-reviewer'] }),
+      {
+        hunter: (name) => ({
+          reviewer: name,
+          findings: [
+            finding({
+              title: spec[name][0],
+              line: spec[name][1],
+              confidence: spec[name][2],
+              category: 'correctness',
+            }),
+          ],
+        }),
+      }
+    );
+    expect(r.logs.some((l) => /raised to P1/.test(l))).toBe(false);
+  });
+
+  it('needs three distinct reviewers', async () => {
+    const r = await run(baseArgs({ include: three.slice(0, 2) }), {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: [
+          finding({
+            title: titles[name],
+            line: lines[name],
+            category: 'security',
+          }),
+        ],
+      }),
+    });
+    expect(r.result.findings.map((f: Finding) => f.severity)).toEqual([
+      'P2',
+      'P2',
+    ]);
+  });
+
+  it('leaves maintainability agreement, far lines and unrelated titles alone', async () => {
+    const r = await run(baseArgs({ include: three }), {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: [
+          finding({
+            title: 'Shebang parser is copied three times',
+            line: 50,
+            category: 'maintainability',
+          }),
+          finding({
+            title: titles[name],
+            category: 'security',
+            line: name === 'security-reviewer' ? 230 : lines[name],
+          }),
+          finding({
+            title:
+              name === 'correctness-reviewer'
+                ? 'Unrelated race in lock'
+                : `Other ${name}`,
+            line: 120,
+          }),
+        ],
+      }),
+    });
+    expect(r.result.findings.every((f: Finding) => f.severity !== 'P1')).toBe(
+      true
+    );
+  });
+
+  it('does not count P3 or maintainability findings as corroboration', async () => {
+    const r = await run(baseArgs({ include: three }), {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: [
+          finding({
+            title: titles[name],
+            line: lines[name],
+            category:
+              name === 'correctness-reviewer' ? 'security' : 'maintainability',
+            severity: name === 'security-reviewer' ? 'P3' : 'P2',
+          }),
+        ],
+      }),
+    });
+    expect(r.result.findings.every((f: Finding) => f.severity !== 'P1')).toBe(
+      true
+    );
+  });
+
+  it('keeps findings with different known rules apart', async () => {
+    const r = await run(baseArgs({ include: three }), {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: [
+          finding({
+            title: 'Validate input before parsing',
+            rule: 'null-handling',
+            line: 10,
+          }),
+          finding({
+            title: 'Validate input before indexing',
+            rule: 'off-by-one',
+            line: 12,
+          }),
+        ],
+      }),
+    });
+    const titles = r.result.findings.map((f: Finding) => f.title).sort();
+    expect(titles).toEqual([
+      'Validate input before indexing',
+      'Validate input before parsing',
+    ]);
+  });
+
+  it('counts only reviewers whose own report is a P2', async () => {
+    const r = await run(baseArgs({ include: three }), {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: [
+          finding({
+            title: 'Unquoted path breaks on spaces',
+            severity: name === 'correctness-reviewer' ? 'P2' : 'P3',
+          }),
+        ],
+      }),
+    });
+    expect(r.result.findings).toHaveLength(1);
+    expect(r.result.findings[0].severity).toBe('P2');
+    expect(voterCalls(r)).toHaveLength(1);
+  });
+
+  it('does not promote findings in files outside the change', async () => {
+    const r = await run(baseArgs({ include: three }), {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: [
+          finding({
+            title: titles[name],
+            line: lines[name],
+            category: 'security',
+            file: 'src/untouched.sh',
+          }),
+        ],
+      }),
+    });
+    expect(r.result.findings.every((f: Finding) => f.severity === 'P2')).toBe(
+      true
+    );
+  });
+});
+
 describe('review-gate dismissal scope (CLAUDE-243)', () => {
   const rule = 'correctness/null-handling';
   const hit = (overrides: Finding = {}) =>
