@@ -7,7 +7,18 @@ from pathlib import Path
 from smoke import command_frontmatter
 
 
+def documented_values(text, field):
+    """Settings use the inline code syntax shown in the policy."""
+    return re.findall(rf"`{re.escape(field)}: ([^`]+)`", text)
+
+
 class AgentPolicyTest(unittest.TestCase):
+    def test_cap_values_are_exact_and_unambiguous(self):
+        self.assertEqual(documented_values("`maxTurns: 1` [results](trial)", "maxTurns"), ["1"])
+        for cell in ("`maxTurns: 10`", "`maxTurns: 1.5`", "`maxTurns: 1` or `maxTurns: 10`"):
+            with self.subTest(cell=cell):
+                self.assertNotEqual(documented_values(cell, "maxTurns"), ["1"])
+
     def test_each_pinned_agent_has_effort_and_both_decisions(self):
         repo = Path(__file__).resolve().parents[3]
         pinned = {}
@@ -35,11 +46,11 @@ class AgentPolicyTest(unittest.TestCase):
             metadata = pinned[path]
             self.assertEqual(name, metadata.get("name", Path(path).stem), path)
             if "maxTurns" in metadata:
-                self.assertIn(f"maxTurns: {metadata['maxTurns']}", turns, path)
+                self.assertEqual(documented_values(turns, "maxTurns"), [str(metadata["maxTurns"])], path)
             else:
                 self.assertRegex(turns, r"^(Retain|Trial) \S", path)
             if metadata.get("omitClaudeMd"):
-                self.assertIn("omitClaudeMd: true", instructions, path)
+                self.assertEqual(documented_values(instructions, "omitClaudeMd"), ["true"], path)
             else:
                 self.assertRegex(instructions, r"^(Keep|Trial) \S", path)
 

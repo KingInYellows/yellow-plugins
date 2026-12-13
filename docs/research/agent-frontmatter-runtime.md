@@ -13,7 +13,10 @@ Run `/usr/bin/python3 -m unittest discover -s scripts/eval/frontmatter` for
 the offline tests with PyYAML. These generate all six direct and forked command
 pairs from the shipped files and need no Claude Code installation. The smoke checks
 the argument inside the expanded user text block containing the command
-heading. The warm-up, command and follow-up must share one session ID.
+heading. The warm-up, command and follow-up must share one session ID. The
+probe identifies each parent request by its current user prompt. The warm-up
+must use Opus. A fork must resume on that exact model, and a direct command
+must resume on its command model.
 Before resuming the parent, the probe requires the CLI to return the exact
 completion marker for that command and profile. A launch receipt fails even
 if the expected model started and the turn count matched.
@@ -48,9 +51,11 @@ isolation fails. A temporary home alone can still load host-managed hooks.
 The script installs from a temporary marketplace and serves scripted Messages
 responses locally. The lead requests a foreground agent so its tool result
 contains the handback. Each uncapped child must read two files with distinct
-markers and return both successful tool results under the expected IDs. The
-capped child must report the one-turn limit. A launch receipt, a failed Read
-or an early exit cannot count as success.
+markers and return both successful tool results under the expected IDs.
+A missing or failed Read invalidates either uncapped case. The capped child
+must report the one-turn limit. It has no second request carrying the first
+Read result, so the probe cannot verify whether that Read succeeded. A launch
+receipt or an early exit alone cannot establish the limit outcome.
 
 | Installed plugin agent | Child requests observed on Claude Code 2.1.335 | Project marker in child requests |
 | --- | ---: | --- |

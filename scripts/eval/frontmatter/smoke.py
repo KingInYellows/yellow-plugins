@@ -17,10 +17,13 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 from frontmatter_checks import (
+    FOLLOWUP,
     READ_MARKERS,
+    WARMUP,
     check,
     command_evidence,
     command_marker,
+    fixture_prompt,
     flatten_tool_content,
     read_succeeded,
     valid_request,
@@ -380,13 +383,15 @@ class Messages(BaseHTTPRequestHandler):
         if not child:
             self._record_agent_results(request["messages"])
         command, argument = command_evidence(request["messages"], self.server.command)
+        prompt = fixture_prompt(request["messages"])
         row = {
             "model": request["model"],
             "child": child,
             "read_ok": read_ok,
             "command": command,
             "argument": argument,
-            "followup": "Continue the fixture." in messages,
+            "warmup": prompt == WARMUP,
+            "followup": prompt == FOLLOWUP,
             "rule": RULE in messages or RULE in system,
         }
         block = self._choose_reply_block(request, child_turn, messages, row)

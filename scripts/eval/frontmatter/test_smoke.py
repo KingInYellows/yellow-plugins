@@ -12,7 +12,9 @@ import yaml
 
 from frontmatter_checks import (
     ARGUMENT,
+    FOLLOWUP,
     READ_MARKERS,
+    WARMUP,
     check_followup_model,
     verify_profile_turn,
     verify_agent_outcome,
@@ -55,7 +57,7 @@ class CommandDefinitionTest(unittest.TestCase):
                       [{**call, "argument": False}], [{**call, "model": "opus"}]):
             with self.subTest(calls=calls):
                 turn = mock.Mock(side_effect=[
-                    ({"session_id": "s"}, [{"model": "opus"}]),
+                    ({"session_id": "s"}, [{"warmup": True, "child": False, "model": "opus"}]),
                     ({"session_id": "s", "num_turns": 1,
                       "result": "YELLOW_COMMAND_COMPLETE direct:ci:status"}, calls),
                     ({"session_id": "s"}, [{"followup": True, "child": False, "model": "haiku"}]),
@@ -98,13 +100,43 @@ class CommandDefinitionTest(unittest.TestCase):
         self.assertNotIn("/usr/local", mounts)
         self.assertNotIn(str(Path.home()), mounts)
 
+    def test_warmup_requires_exactly_one_parent_request_on_opus(self):
+        parent = {"warmup": True, "child": False, "model": "claude-opus-5-5"}
+        noise = {**parent, "warmup": False}
+        for rows in ([noise], [noise, {**parent, "model": "haiku"}],
+                     [{**parent, "child": True}], [parent, parent]):
+            turn = mock.Mock(side_effect=[({"session_id": "same"}, rows)])
+            with self.subTest(rows=rows), self.assertRaisesRegex(RuntimeError, "parent warm-up"):
+                verify_profile_turn("ci:status", "haiku", "forked", turn)
+            turn.assert_called_once_with(WARMUP)
+
+    def test_fork_followup_matches_the_full_warmup_model(self):
+        for resumed in ("claude-opus-5-5", "claude-opus-4-6"):
+            turn = mock.Mock(side_effect=[
+                ({"session_id": "s"}, [
+                    {"warmup": False, "child": False, "model": "haiku"},
+                    {"warmup": True, "child": False, "model": "claude-opus-5-5"},
+                ]),
+                ({"session_id": "s", "num_turns": 0,
+                  "result": "YELLOW_COMMAND_COMPLETE forked:ci:status"},
+                 [{"command": True, "argument": True, "model": "haiku"}]),
+                ({"session_id": "s"}, [{"followup": True, "child": False, "model": resumed}]),
+            ])
+            with self.subTest(resumed=resumed):
+                if resumed == "claude-opus-5-5":
+                    self.assertEqual(verify_profile_turn("ci:status", "haiku", "forked", turn),
+                                     (0, "haiku", resumed))
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "follow-up model"):
+                        verify_profile_turn("ci:status", "haiku", "forked", turn)
+
     def test_unrelated_opus_request_cannot_mask_a_model_switch(self):
         turn = mock.Mock(return_value=({"session_id": "same"}, [
             {"followup": False, "model": "opus", "child": False},
             {"followup": True, "model": "haiku", "child": False},
         ]))
         with self.assertRaisesRegex(RuntimeError, "follow-up model"):
-            check_followup_model("ci:status", "forked", "haiku", "same", turn)
+            check_followup_model("ci:status", "forked", "opus", "same", turn)
 
     def test_direct_followup_must_retain_the_command_model(self):
         turn = mock.Mock(return_value=({"session_id": "same"}, [
@@ -116,7 +148,7 @@ class CommandDefinitionTest(unittest.TestCase):
 
     def test_fork_cannot_replace_the_original_session_even_if_opus_resumes(self):
         turn = mock.Mock(side_effect=[
-            ({"session_id": "parent"}, [{"model": "opus"}]),
+            ({"session_id": "parent"}, [{"warmup": True, "child": False, "model": "opus"}]),
             ({"session_id": "replacement", "num_turns": 0},
              [{"command": True, "argument": True, "model": "haiku"}]),
             ({"session_id": "replacement"}, [{"followup": True, "child": False, "model": "opus"}]),
@@ -129,7 +161,7 @@ class CommandDefinitionTest(unittest.TestCase):
         for profile, count, model in (("direct", 1, "haiku"), ("forked", 0, "opus")):
             for actual in (0, 1):
                 turn = mock.Mock(side_effect=[
-                    ({"session_id": "s"}, [{"model": "opus"}]),
+                    ({"session_id": "s"}, [{"warmup": True, "child": False, "model": "opus"}]),
                     ({"session_id": "s", "num_turns": actual,
                       "result": f"YELLOW_COMMAND_COMPLETE {profile}:ci:status"},
                      [{"command": True, "argument": True, "model": "haiku"}]),
@@ -150,7 +182,7 @@ class CommandDefinitionTest(unittest.TestCase):
                      "YELLOW_COMMAND_COMPLETE forked:debt:status"):
             with self.subTest(result=text):
                 turn = mock.Mock(side_effect=[
-                    ({"session_id": "parent"}, [{"model": "opus"}]),
+                    ({"session_id": "parent"}, [{"warmup": True, "child": False, "model": "opus"}]),
                     ({"session_id": "parent", "num_turns": 0, "result": text},
                      [{"command": True, "argument": True, "model": "haiku"}]),
                     ({"session_id": "parent"}, [{"followup": True, "child": False, "model": "opus"}]),
@@ -318,6 +350,22 @@ class MessagesTest(unittest.TestCase):
                 self.assertEqual(self.server.command_reply.encode() in response, forwarded)
                 self.assertTrue(self.server.rows[i]["command"])
                 self.assertEqual(self.server.rows[i]["argument"], forwarded)
+
+    def test_parent_markers_come_from_the_latest_user_prompt(self):
+        for current, warmup, followup in (
+            (WARMUP, True, False),
+            ([{"type": "text", "text": FOLLOWUP}], False, True),
+            ([{"type": "tool_result", "content": WARMUP}], False, False),
+            ("Quoted: " + FOLLOWUP, False, False),
+        ):
+            messages = [{"role": "user", "content": WARMUP},
+                        {"role": "assistant", "content": FOLLOWUP},
+                        {"role": "user", "content": current}]
+            status, _ = self.post({"model": "opus", "messages": messages},
+                                  **{"x-api-key": self.server.key})
+            self.assertEqual(status, 200)
+            row = self.server.rows[-1]
+            self.assertEqual((row["warmup"], row["followup"]), (warmup, followup))
 
     def test_checks_auth_and_length_before_reading_body(self):
         self.assertEqual(self.post({})[0], 403)

@@ -3,6 +3,8 @@
 import re
 
 ARGUMENT = "YELLOW_TEST_ARG_2CE8"
+WARMUP = "Warm up the fixture conversation."
+FOLLOWUP = "Continue the fixture."
 READ_MARKERS = ("YELLOW_FIXTURE_FIRST_1357", "YELLOW_FIXTURE_SECOND_2468")
 TURN_LIMIT_RE = re.compile(
     r"\b(?:stopped at its 1-turn limit|reached max turns \(1\))", re.I
@@ -79,14 +81,26 @@ def read_succeeded(messages, number):
     )
 
 
+def _text_parts(content):
+    if isinstance(content, str):
+        yield content
+    elif isinstance(content, list):
+        for part in content:
+            if isinstance(part, dict) and part.get("type") == "text" and isinstance(part.get("text"), str):
+                yield part["text"]
+
+
 def _user_texts(messages):
     for content in _user_messages(messages):
-        if isinstance(content, str):
-            yield content
-        elif isinstance(content, list):
-            for part in content:
-                if isinstance(part, dict) and part.get("type") == "text" and isinstance(part.get("text"), str):
-                    yield part["text"]
+        yield from _text_parts(content)
+
+
+def fixture_prompt(messages):
+    """Ignore historical user turns, assistant text and tool results."""
+    latest = next(_user_messages(messages), None)
+    texts = _text_parts(latest)
+    markers = [text.strip() for text in texts if text.strip() in (WARMUP, FOLLOWUP)]
+    return markers[0] if len(markers) == 1 else None
 
 
 def command_evidence(messages, heading):
@@ -142,8 +156,10 @@ def command_marker(command, kind):
 
 
 def verify_profile_turn(command, model, kind, turn):
-    opener, initial = turn("Warm up the fixture conversation.")
-    check(any("opus" in r["model"] for r in initial), "Main model missing on warm-up")
+    opener, initial = turn(WARMUP)
+    warmup = [r for r in initial if r["warmup"] and not r["child"]]
+    check(len(warmup) == 1 and re.fullmatch(r"(?:claude-)?opus(?:-\d+)*(?:\[1m\])?", warmup[0]["model"]),
+          f"{command} {kind}: expected one Opus parent warm-up")
     session_id = opener.get("session_id")
     check(session_id, "Missing parent session after warm-up")
     result, rows = turn(f"/{kind}:{command} {ARGUMENT}", session_id)
@@ -156,17 +172,15 @@ def verify_profile_turn(command, model, kind, turn):
     check(result.get("result") == command_marker(command, kind),
           f"{command} {kind}: missing command handback")
     cmd_model = calls[0]["model"]
-    followup = check_followup_model(command, kind, cmd_model, session_id, turn)
+    expected_model = warmup[0]["model"] if kind == "forked" else cmd_model
+    followup = check_followup_model(command, kind, expected_model, session_id, turn)
     return expected, cmd_model, followup
 
 
-def check_followup_model(command, kind, cmd_model, session_id, turn):
-    result, rows = turn("Continue the fixture.", session_id)
+def check_followup_model(command, kind, expected_model, session_id, turn):
+    result, rows = turn(FOLLOWUP, session_id)
     followup = [r for r in rows if r["followup"] and not r["child"]]
     check(result.get("session_id") == session_id and len(followup) == 1,
           f"{command} {kind}: expected one resumed follow-up")
-    if kind == "forked":
-        check("opus" in followup[0]["model"], "Fork changed the follow-up model")
-    else:
-        check(followup[0]["model"] == cmd_model, "Direct command lost its follow-up model")
+    check(followup[0]["model"] == expected_model, f"{command} {kind}: wrong follow-up model")
     return followup[0]["model"]
