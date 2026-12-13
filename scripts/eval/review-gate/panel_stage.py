@@ -118,6 +118,7 @@ def check_stage():
     for root in (source, ROOT):
         if shared_snapshot(root) != stamp.get("inputs"):
             raise ValueError("reviewer inputs changed since staging")
+    return source
 
 
 def apply_overlay(dest):

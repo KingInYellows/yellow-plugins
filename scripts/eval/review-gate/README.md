@@ -208,10 +208,12 @@ python3 scripts/eval/review-gate/eval.py grade "$W" --baseline <old>/summary.jso
   output carries the current fingerprint, so a stopped run resumes. `run` first
   recomputes every row's fingerprint and refuses to start when any input changed
   since `prepare`. It verifies that every worktree is clean at the expected
-  head, including untracked and ignored files, and checks again before and after
-  each launch. Preserve any local edits and prepare in a fresh directory after
-  drift. A failed run leaves `out/<id>.bad` and reruns next time. A run whose
-  stderr says settings blocked the row's model
+  head, including untracked and ignored files. Before launching a queued row and
+  before accepting its output, the worker checks the worktree, arguments, diff,
+  reviewer files and any overlay against the prepared inputs. Preserve any local
+  edits and prepare in a fresh directory after drift. A failed run leaves
+  `out/<id>.bad` and reruns next time. A run whose stderr says settings blocked
+  the row's model
   (`Model "<name>" is restricted by your organization's settings`, Claude Code
   2.1.323 and later) also fails, because it ran on another model. Runs set
   `CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES=1` to skip the subagent
@@ -316,9 +318,12 @@ EVAL_REVIEW_PANEL_FLOOR=1 pnpm exec vitest run tests/integration/review-gate-wor
 production drift, default CI warns and skips only tests that stage the old
 overlay. The explicit command above and candidate preparation still fail on
 drift. Default Python tests always exercise protected paths, old and new regular
-blobs, skipped links and submodules, unreadable blobs and truncated shebangs.
-With matching inputs, they stage and dry-run an incident, a control and a
-synthetic patch, then verify that subsequent changes stop the run.
+blobs, skipped links and submodules, unreadable blobs and truncated shebangs. An
+extensionless script using `#!/usr/bin/env -S LC_ALL=C sh` retains the full
+panel on addition and deletion. The helper inspects the first line without
+executing the script. With matching inputs, they stage and dry-run an incident,
+a control and a synthetic patch, then verify that subsequent changes stop the
+run.
 
 The regular VM suite stages the candidate on first use and exercises the
 dispatcher with the flag missing, false and true. It also round-trips names
@@ -371,13 +376,20 @@ python3 "$eval_dir/eval.py" run "$RUN/base" --dry-run
 python3 "$RUN/reviewer/$eval_dir/eval.py" run "$RUN/panel" --dry-run
 ```
 
-Candidate preparation requires a paired baseline. It compares effective risk
-tiers by row ID before either arm spends usage. The separate manifest check
-above compares the grading inputs. Use each arm's own runner throughout. Its
-fingerprint covers the plugins it loads and rejects inputs that drift after
-preparation. On December 12 at `332a323ce`, all 29 pairs had identical diffs,
-grading inputs and tiers. The protected floor expanded the following
-**requested** eval rosters. No row excluded a reviewer.
+Candidate preparation requires the unmodified reviewer used to stage the
+overlay. The matrix, row outputs and summary record each arm and the SHA-256
+digests of the loaded reviewer and its source. Before applying the floor,
+preparation compares each row's rendered diff bytes, policy commit, model and
+advisory arguments, including the effective tier, Git path spellings and ordered
+hunter list. Only the local diff path can differ. The separate manifest check
+above compares the grading inputs.
+
+Use each arm's own runner throughout. `grade --baseline` gives no panel verdict
+for two candidates, a different source reviewer or missing or divergent advisory
+digests. Start fresh paired runs for this protocol. On December 12 at
+`332a323ce`, all 29 pairs had identical diffs, grading inputs and tiers. The
+protected floor expanded the following **requested** eval rosters. No row
+excluded a reviewer.
 
 | Tier   | Rows | Protected | Base hunters | Candidate hunters |
 | ------ | ---: | --------: | -----------: | ----------------: |

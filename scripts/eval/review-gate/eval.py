@@ -268,8 +268,14 @@ def synthetic_head(repo_dir, doc, patch):
             os.remove(index)
 
 
-def reviewer_hash():
-    return ms.fixture_parts({"fixtures": list(REVIEWER_PATHS)})[0]
+def reviewer_hash(source=None):
+    runner = ms
+    if source is not None:
+        # Use our own hasher against the verified source without changing the
+        # module shared by workers or importing code from the stage marker.
+        runner = _load("panel_source_hash", ms.__file__)
+        runner.REPO = str(source)
+    return runner.fixture_parts({"fixtures": list(REVIEWER_PATHS)})[0]
 
 
 def row_fingerprint(args_path, diff_path, model, reviewer):
@@ -282,14 +288,25 @@ def row_fingerprint(args_path, diff_path, model, reviewer):
     does not depend on the process's working directory."""
     h = hashlib.sha256()
     argv = headless_argv("<claude>", model, "<prompts>", "<repo>", "<args>")
-    parts = [("argv", "\0".join(argv)), ("reviewer", reviewer)]
+    parts = [("argv", "\0".join(argv).encode()), ("reviewer", reviewer.encode())]
     for label, path in (("args", args_path), ("diff", diff_path)):
         with open(path, "rb") as handle:
-            parts.append((label, handle.read().decode("utf-8", "replace")))
-    for label, value in parts:
-        data = value.encode("utf-8")
+            parts.append((label, handle.read()))
+    for label, data in parts:
         h.update(b"%s:%d:" % (label.encode(), len(data)) + data)
     return h.hexdigest()[:16]
+
+
+def advisory_digest(args, policy_ref, model):
+    """Bind the exact pre-floor prompt, replacing only the arm-local diff path."""
+    with open(args["diff_path"], "rb") as handle:
+        diff = hashlib.sha256(handle.read()).hexdigest()
+    inputs = [{**args, "diff_path": diff}, policy_ref, model]
+    return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
+
+
+def _sha256(value):
+    return isinstance(value, str) and re.fullmatch("[a-f0-9]{64}", value) is not None
 
 
 def _ensure_work_dirs(work):
@@ -324,7 +341,7 @@ def _write_item_diff_and_changed(work, doc, repo_dir):
     return diff_path, diff_text, changed
 
 
-def _build_item_args(doc, kind, repo_dir, diff_info, panel_floor_candidate, policy_ref=None):
+def _build_item_args(doc, kind, repo_dir, diff_info, policy_ref=None):
     diff_path, diff_text, changed = diff_info
     risk = classify(repo_dir, doc["base"], doc["head"], policy_ref)
     if risk["tier"] != doc["tier"]:
@@ -339,8 +356,6 @@ def _build_item_args(doc, kind, repo_dir, diff_info, panel_floor_candidate, poli
             risk["tier"], changed, risk.get("lines"), diff_text),
         "exclude": doc.get("exclude", []), "dismissed": [],
     }
-    if panel_floor_candidate:
-        args.update(floor.panel_args(repo_dir, doc["base"], doc["head"], args["include"]))
     return risk, args
 
 
@@ -355,20 +370,26 @@ def _prepare_single_item(work, item, ctx):
         ctx["policies"][doc["repo"]] = ms.git("rev-parse", "HEAD", cwd=repo_dir).strip()
     policy_ref = ctx["policies"][doc["repo"]]
     diff_info = _write_item_diff_and_changed(work, doc, repo_dir)
-    risk, args = _build_item_args(doc, kind, repo_dir, diff_info, ctx["panel_floor_candidate"], policy_ref)
+    risk, args = _build_item_args(doc, kind, repo_dir, diff_info, policy_ref)
+    advisory = advisory_digest(args, policy_ref, ctx["model"])
     if ctx["paired"]:
         before = ctx["paired"][rid]
         if any(before[key] != args[key] for key in ("repo", "base", "head")):
             sys.exit(f"prepare: {rid}: different source revisions across the pair")
         if before["tier"] != args["tier"]:
             sys.exit(f"prepare: {rid}: different effective tier across the pair")
+        if before["advisory_sha256"] != advisory:
+            sys.exit(f"prepare: {rid}: different rendered diff or advisory inputs across the pair")
+    if ctx["panel_floor_candidate"]:
+        args.update(floor.panel_args(repo_dir, doc["base"], doc["head"], args["include"]))
     wt = os.path.join(work, "wt", rid)
     ms.fresh_worktree(wt, doc["head"], cwd=repo_dir)
     args_path = os.path.join(work, "prompts", rid + ".args.json")
     with open(args_path, "w", encoding="utf-8") as handle:
         json.dump(args, handle, indent=1, sort_keys=True)
-    fp = row_fingerprint(args_path, diff_info[0], ctx["model"], ctx["reviewer"])
+    fp = row_fingerprint(args_path, diff_info[0], ctx["model"], ctx["build"]["reviewer_sha256"])
     row = {"id": rid, "kind": kind, "wt": wt, "args": args_path, "model": ctx["model"],
+           "build": ctx["build"], "advisory_sha256": advisory,
            "tier": risk["tier"], "policy_ref": policy_ref, "fingerprint": fp}
     return row, head_sha
 
@@ -390,16 +411,20 @@ def _write_prepare_outputs(work, rows, items, heads):
 
 
 def _check_panel_build(panel_floor_candidate):
+    source = None
     if panel_floor_candidate:
         try:
-            panel_stage.check_stage()
+            source = panel_stage.check_stage()
         except (OSError, ValueError) as err:
             sys.exit(f"prepare: {err}. Stage the candidate with panel_stage.py --stage DIR first.")
     elif panel_stage.is_staged():
         sys.exit("prepare: use --panel-floor-candidate with the staged reviewer only")
+    reviewer = reviewer_hash()
+    return {"arm": "panel-floor" if panel_floor_candidate else "baseline",
+            "reviewer_sha256": reviewer, "source_sha256": reviewer_hash(source) if source else reviewer}
 
 
-def _paired_inputs(work, selected):
+def _paired_inputs(work, selected, source_hash):
     """Carry the first build's per-repo policy commits and actual tiers forward."""
     policies, paired = {}, {}
     if not work:
@@ -408,6 +433,9 @@ def _paired_inputs(work, selected):
     if len(rows) != len(selected) or {r["id"] for r in rows} != {doc["id"] for _, doc, _ in selected}:
         sys.exit("prepare: different row IDs across the pair")
     for row in rows:
+        if row.get("build") != {"arm": "baseline", "reviewer_sha256": source_hash,
+                                "source_sha256": source_hash}:
+            sys.exit("prepare: --paired-base requires the unmodified source reviewer")
         with open(row["args"], encoding="utf-8") as handle:
             args = json.load(handle)
         pin = row.get("policy_ref")
@@ -416,12 +444,17 @@ def _paired_inputs(work, selected):
             sys.exit("prepare: missing or inconsistent policy commit, prepare the baseline again")
         if row["tier"] != args["tier"]:
             sys.exit(f"prepare: {row['id']}: baseline effective tier disagrees with its arguments")
-        paired[row["id"]] = args
+        advisory = advisory_digest(args, pin, row["model"])
+        if (advisory != row.get("advisory_sha256")
+                or row_fingerprint(row["args"], args["diff_path"], row["model"], source_hash)
+                != row["fingerprint"]):
+            sys.exit(f"prepare: {row['id']}: baseline inputs changed since preparation")
+        paired[row["id"]] = {**args, "advisory_sha256": advisory}
     return policies, paired
 
 
 def prepare(work, items, dirs, model, only=None, panel_floor_candidate=False, paired_base=None):
-    _check_panel_build(panel_floor_candidate)
+    build = _check_panel_build(panel_floor_candidate)
     if panel_floor_candidate and not paired_base:
         sys.exit("prepare: --panel-floor-candidate requires --paired-base WORK")
     if paired_base and os.path.realpath(paired_base) == os.path.realpath(work):
@@ -429,10 +462,10 @@ def prepare(work, items, dirs, model, only=None, panel_floor_candidate=False, pa
     _ensure_work_dirs(work)
     selected = [item for item in items if not only or item[1]["id"] in only]
     try:
-        policies, paired = _paired_inputs(paired_base, selected)
+        policies, paired = _paired_inputs(paired_base, selected, build["source_sha256"])
     except (OSError, KeyError, TypeError, ValueError) as err:
         sys.exit(f"prepare: cannot read paired baseline inputs: {err}")
-    ctx = {"dirs": dirs, "model": model, "reviewer": reviewer_hash(),
+    ctx = {"dirs": dirs, "model": model, "build": build,
            "panel_floor_candidate": panel_floor_candidate, "policies": policies, "paired": paired}
     rows, heads = [], {}
     for item in selected:
@@ -637,15 +670,44 @@ def _checkout_matches(row, args):
         return False
 
 
+def _row_error(row, reviewer=None):
+    """Share a digest for preflight, but recheck all files at both worker boundaries."""
+    try:
+        staged = panel_stage.is_staged()
+        if reviewer is None:
+            if staged:
+                panel_stage.check_stage()
+            reviewer = reviewer_hash()
+        with open(row["args"], encoding="utf-8") as handle:
+            args = json.load(handle)
+        if (row["build"]["arm"] != ("panel-floor" if staged else "baseline")
+                or row["build"]["reviewer_sha256"] != reviewer
+                or not _sha256(row["advisory_sha256"])
+                or (not staged and row["build"]["source_sha256"] != reviewer)
+                or row["tier"] != args["tier"]
+                or row_fingerprint(row["args"], args["diff_path"], row["model"], reviewer)
+                != row["fingerprint"]):
+            return "inputs changed"
+        if not _checkout_matches(row, args):
+            return "worktree changed"
+    except (OSError, ValueError, KeyError, TypeError, SystemExit):
+        return "inputs changed"
+    return None
+
+
+def _current_output(out, row):
+    return (isinstance(out, dict) and out.get("eval_fingerprint") == row["fingerprint"]
+            and out.get("eval_build") == row.get("build")
+            and out.get("eval_advisory_sha256") == row.get("advisory_sha256"))
+
+
 def run_one(row, work, claude, timeout):
     out_dir = os.path.join(work, "out")
     rid = row["id"]
+    error = _row_error(row)
+    if error:
+        return rid, False, error + " before launch"
     cmd = headless_cmd(row, work, claude)
-    # A queued row can change after the all-row preflight.
-    with open(row["args"], encoding="utf-8") as handle:
-        args = json.load(handle)
-    if not _checkout_matches(row, args):
-        return rid, False, "worktree changed before launch"
     start = time.monotonic()
     try:
         res = subprocess.run(cmd, cwd=row["wt"], env=run_env(), capture_output=True, text=True,
@@ -667,8 +729,9 @@ def run_one(row, work, claude, timeout):
         cli = next((m for m in reversed(cli) if isinstance(m, dict) and m.get("type") == "result"), None)
     wf = parse_workflow(cli.get("result")) if isinstance(cli, dict) else None
     blocked = model_blocked(stderr)
-    if not blocked and not _checkout_matches(row, args):
-        blocked = "worktree changed during review"
+    error = _row_error(row)
+    if not blocked and error:
+        blocked = error + " during review"
     if blocked:
         # The run used a different model or checkout than the row records.
         with open(os.path.join(out_dir, rid + ".bad"), "w", encoding="utf-8") as handle:
@@ -682,6 +745,7 @@ def run_one(row, work, claude, timeout):
         return rid, False, why
     write_json(os.path.join(out_dir, rid + ".json"), {
         "eval_fingerprint": row["fingerprint"], "eval_rc": rc, "eval_wall_s": wall,
+        "eval_build": row["build"], "eval_advisory_sha256": row["advisory_sha256"],
         "cli": {k: cli.get(k) for k in COST_KEYS if k in cli}, "workflow": wf,
     })
     why = ungradable(wf)
@@ -694,19 +758,7 @@ def stale_rows(rows):
     fingerprint no longer names what a run would consume, so an output
     stamped with it would be graded against the wrong reviewer."""
     reviewer = reviewer_hash()
-    stale = []
-    for row in rows:
-        try:
-            with open(row["args"], encoding="utf-8") as handle:
-                args = json.load(handle)
-            fp = row_fingerprint(row["args"], args["diff_path"], row["model"], reviewer)
-            if row["tier"] != args["tier"] or not _checkout_matches(row, args):
-                fp = None
-        except (OSError, ValueError, KeyError, TypeError):
-            fp = None
-        if fp != row["fingerprint"]:
-            stale.append(row["id"])
-    return stale
+    return [row["id"] for row in rows if _row_error(row, reviewer)]
 
 
 def _validated_rows(work):
@@ -717,7 +769,9 @@ def _validated_rows(work):
                  % ", ".join(stale))
     if panel_stage.is_staged():
         try:
-            panel_stage.check_stage()
+            source = reviewer_hash(panel_stage.check_stage())
+            if any(row["build"].get("source_sha256") != source for row in rows):
+                raise ValueError("different source reviewer since preparation")
         except (OSError, ValueError) as err:
             sys.exit(f"run: {err}. Stage and prepare the candidate again.")
     return rows
@@ -729,7 +783,7 @@ def run(work, jobs, dry_run, retry_incomplete=False, timeout=3600):
     todo, skipped = [], []
     for row in rows:
         out = load_output(work, row["id"])
-        current = isinstance(out, dict) and out.get("eval_fingerprint") == row["fingerprint"]
+        current = _current_output(out, row)
         if current and not (retry_incomplete and ungradable(out.get("workflow"))):
             skipped.append(row)
         else:
@@ -853,10 +907,15 @@ def summarize(work):
          "synthetic_complete": 0, "synthetic_with_fp": 0,
          "agents": 0, "cost_usd": 0.0, "wall_s": 0.0, "tokens": 0, "complete": 0,
          "incomplete": [], "missing": [], "rows": []}
-    for row in read_matrix(work):
+    rows = read_matrix(work)
+    if rows and any(row.get("build") != rows[0].get("build") for row in rows):
+        sys.exit("grade: mixed reviewer builds in the same matrix")
+    if rows and "build" in rows[0]:
+        s["build"] = rows[0]["build"]
+    for row in rows:
         rid, item = row["id"], items[row["id"]]
         out = load_output(work, rid)
-        if not isinstance(out, dict) or out.get("eval_fingerprint") != row["fingerprint"]:
+        if not _current_output(out, row):
             s["missing"].append(rid)
             continue
         wf = out.get("workflow")
@@ -870,6 +929,8 @@ def summarize(work):
              "agents": wf["agents"],
              "cost_usd": cli.get("total_cost_usd") or 0, "wall_s": out.get("eval_wall_s") or 0,
              "tokens": tokens_in(cli), "unmatched": []}
+        if "advisory_sha256" in row:
+            r["advisory_sha256"] = row["advisory_sha256"]
         if row["kind"] == "case":
             lines = [file_lines(row["wt"], item["head"], g["file"]) if os.path.isdir(row["wt"]) else None
                      for g in item["golden"]]
@@ -961,6 +1022,23 @@ def regrade(old, items, dirs):
     return finish(s)
 
 
+def _matched_panel(new, base):
+    """Ordinary review-gate runs may compare different builds. This overlay has one source."""
+    after, before = new.get("build", {}), base.get("build", {})
+    if not isinstance(after, dict) or not isinstance(before, dict):
+        return False
+    if "panel-floor" not in (after.get("arm"), before.get("arm")):
+        return True
+    source = after.get("source_sha256")
+    candidate = after.get("reviewer_sha256")
+    if (after.get("arm") != "panel-floor" or source == candidate
+            or before != {"arm": "baseline", "reviewer_sha256": source, "source_sha256": source}):
+        return False
+    inputs = {r["id"]: r.get("advisory_sha256") for r in base["rows"]}
+    return (all(_sha256(s) for s in (source, candidate, *inputs.values()))
+            and inputs == {r["id"]: r.get("advisory_sha256") for r in new["rows"]})
+
+
 def verdict(new, base):
     """The keep/drop rule: keep only if Important recall rises, or holds
     while cost drops, and the control FP rate does not rise."""
@@ -976,6 +1054,8 @@ def verdict(new, base):
         return "no verdict", "the two runs graded different golden entries; prepare and grade both from the same cases"
     if new.get("grader", 1) != base.get("grader", 1):
         return "no verdict", "the two runs were graded by different rules; `regrade` the older summary first"
+    if not _matched_panel(new, base):
+        return "no verdict", "the panel needs its unmodified source reviewer and identical advisory inputs"
     if new["recall"] is None or new["fp_rate"] is None:
         return "no verdict", "needs at least one case and one control"
     if new["fp_rate"] > base["fp_rate"]:

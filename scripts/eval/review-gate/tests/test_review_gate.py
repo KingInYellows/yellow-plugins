@@ -281,6 +281,17 @@ class PipelineTest(Tmp):
             candidate.prepare(*args, only=selected, panel_floor_candidate=True, paired_base=baseline)
             self.assertEqual(candidate.run(self.work, 1, dry_run=True), 0)
         rows = candidate.read_matrix(self.work)
+        source = rg.reviewer_hash()
+        self.assertEqual(rows[0]["build"], {"arm": "panel-floor", "source_sha256": source,
+                                            "reviewer_sha256": candidate.reviewer_hash()})
+        self.assertNotEqual(rows[0]["build"]["reviewer_sha256"], source)
+        wrong_source = [{**r, "build": {**r["build"], "source_sha256": "a" * 64}} for r in rows]
+        with (mock.patch.object(candidate, "read_matrix", return_value=wrong_source),
+              self.assertRaisesRegex(SystemExit, "different source reviewer")):
+            candidate.run(self.work, 1, dry_run=True)
+        with self.assertRaisesRegex(SystemExit, "unmodified source reviewer"):
+            candidate.prepare(os.path.join(self.tmp, "another"), *args[1:], only=selected,
+                              panel_floor_candidate=True, paired_base=self.work)
         self.assertTrue(all(r["policy_ref"] == self.head for r in rows))
         self.assertEqual({r["id"]: r["tier"] for r in rows},
                          {r["id"]: r["tier"] for r in rg.read_matrix(baseline)})
@@ -319,6 +330,8 @@ class PipelineTest(Tmp):
                     candidate.run(self.work, 1, dry_run=True)
                 path.write_bytes(original)
         (paired / "plugins/yellow-core/agents/review/security-reviewer.md").write_text("new\n")
+        self.assertEqual(candidate.run_one(rows[0], self.work, STANDIN, 30),
+                         (rows[0]["id"], False, "inputs changed before launch"))
         with self.assertRaisesRegex(SystemExit, "reviewer inputs changed since staging"):
             candidate.prepare(*args, panel_floor_candidate=True)
         with self.assertRaisesRegex(SystemExit, "reviewer inputs changed since staging"):
@@ -569,6 +582,40 @@ class PipelineTest(Tmp):
         self.assertFalse(rg.load_output(self.work, row["id"]))
         self.assertTrue((Path(self.work) / "out/case-hit.bad").is_file())
 
+    def test_worker_rechecks_queued_diff_args_and_reviewer_before_and_after_launch(self):
+        self.prepare("--only", "case-hit")
+        row, = rg._validated_rows(self.work)
+        self.assertEqual(rg.run_one({**row, "advisory_sha256": None}, self.work, STANDIN, 30),
+                         ("case-hit", False, "inputs changed before launch"))
+        args = Path(row["args"])
+        for path in (Path(json.loads(args.read_text())["diff_path"]), args):
+            with self.subTest(path=path.name):
+                data = path.read_bytes()
+                path.write_bytes(data + b" ")
+                self.assertEqual(rg.run_one(row, self.work, STANDIN, 30),
+                                 ("case-hit", False, "inputs changed before launch"))
+                path.write_bytes(data)
+                self.assertEqual(self.logged(), [])
+                env = rg.run_env
+
+                def drift():
+                    path.write_bytes(data + b" ")
+                    return env()
+
+                with mock.patch.dict(os.environ, self.env), mock.patch.object(rg, "run_env", drift):
+                    result = rg.run_one(row, self.work, STANDIN, 30)
+                self.assertEqual(result, ("case-hit", False, "inputs changed during review"))
+                self.assertEqual(self.logged(), ["case-hit.json"])
+                self.assertFalse(rg.load_output(self.work, row["id"]))
+                self.assertTrue((Path(self.work) / "out/case-hit.bad").is_file())
+                path.write_bytes(data)
+                shutil.rmtree(self.log)
+        with (mock.patch.dict(os.environ, self.env),
+              mock.patch.object(rg, "reviewer_hash", side_effect=[rg.reviewer_hash(), "drift"])):
+            self.assertEqual(rg.run_one(row, self.work, STANDIN, 30),
+                             ("case-hit", False, "inputs changed during review"))
+        self.assertFalse(rg.load_output(self.work, row["id"]))
+
     def test_pair_refuses_different_ids_or_effective_tier(self):
         self.prepare("--only", "case-hit")
         work = os.path.join(self.tmp, "paired-work")
@@ -586,6 +633,15 @@ class PipelineTest(Tmp):
             matrix.write_text(json.dumps([{**row, **invalid}]))
             with self.assertRaisesRegex(SystemExit, message):
                 rg.prepare(*args, only={"case-hit"}, paired_base=self.work)
+        wrong = {"arm": "baseline", "reviewer_sha256": "a" * 64, "source_sha256": "a" * 64}
+        matrix.write_text(json.dumps([{**row, "build": wrong}]))
+        with self.assertRaisesRegex(SystemExit, "unmodified source reviewer"):
+            rg.prepare(*args, only={"case-hit"}, paired_base=self.work)
+        matrix.write_text(json.dumps([row]))
+        diff = Path(json.loads(Path(row["args"]).read_text())["diff_path"])
+        diff.write_bytes(diff.read_bytes() + b" ")
+        with self.assertRaisesRegex(SystemExit, "baseline inputs changed"):
+            rg.prepare(*args, only={"case-hit"}, paired_base=self.work)
         self.assertEqual(self.logged(), [])
 
     def test_grade_counts_recall_fp_and_incomplete(self):
@@ -610,6 +666,10 @@ class PipelineTest(Tmp):
         with open(os.path.join(self.work, "summary.json"), encoding="utf-8") as handle:
             summary = json.load(handle)
         self.assertEqual(summary["date"], "2026-11-02")
+        self.assertEqual(summary["build"]["arm"], "baseline")
+        self.assertEqual(summary["build"]["reviewer_sha256"], rg.reviewer_hash())
+        self.assertEqual(summary["build"], rg.load_output(self.work, "case-hit")["eval_build"])
+        self.assertTrue(all(len(r["advisory_sha256"]) == 64 for r in summary["rows"]))
         # An edited golden entry keeps every id but changes the grading set.
         items_path = os.path.join(self.work, "items.json")
         with open(items_path, encoding="utf-8") as handle:
@@ -780,6 +840,23 @@ class GradeMathTest(unittest.TestCase):
         self.assertEqual(v(self.summary(0.4, 0.0, 5), base), "drop")
         self.assertEqual(v(self.summary(0.9, 0.0, 5, ids=("a",)), base), "no verdict")
         self.assertEqual(v({**self.summary(0.9, 0.0, 5), "incomplete": [{"id": "a"}]}, base), "no verdict")
+
+    def test_panel_verdict_requires_the_original_source_and_same_pre_floor_inputs(self):
+        source = {"arm": "baseline", "source_sha256": "a" * 64, "reviewer_sha256": "a" * 64}
+        staged = {**source, "arm": "panel-floor", "reviewer_sha256": "b" * 64}
+        base = {**self.summary(0.5, 0.1, 10), "build": source}
+        arm = {**self.summary(0.9, 0.1, 5), "build": staged}
+        for summary in (base, arm):
+            for row in summary["rows"]:
+                row["advisory_sha256"] = row["id"] * 64
+        self.assertEqual(rg.verdict(arm, base)[0], "keep")
+        for build in (staged, {**staged, "reviewer_sha256": "c" * 64}, {},
+                      {**source, "reviewer_sha256": "c" * 64}):
+            self.assertEqual(rg.verdict(arm, {**base, "build": build})[0], "no verdict")
+        arm["rows"][0]["advisory_sha256"] = "f" * 64
+        self.assertEqual(rg.verdict(arm, base)[0], "no verdict")
+        del arm["rows"][0]["advisory_sha256"]
+        self.assertEqual(rg.verdict(arm, base)[0], "no verdict")
 
     def test_different_golden_entries_give_no_verdict(self):
         base = {**self.summary(0.5, 0.1, 10), "grading_set": "aaaa"}
@@ -1314,10 +1391,14 @@ class PanelFloorTest(unittest.TestCase):
             b"#!/usr/bin/env mksh\n",
             b"#!/bin/busybox sh\n",
             b"#!/usr/bin/env -S /bin/busybox ash -e\n",
+            b"#!/usr/bin/env -S -i -u LANG LC_ALL=C /bin/sh\n",
+            b"#!/usr/bin/env --split-string=--unset=LANG LANG='a b' bash -e\n",
+            b"#!/usr/bin/env -S LC_ALL=C /bin/busybox sh\n",
         ):
-            self.assertIsNotNone(pf.SHELL_SHEBANG.match(line), line)
-        self.assertIsNone(pf.SHELL_SHEBANG.match(b"#!/usr/bin/env python3\n"))
-        self.assertIsNone(pf.SHELL_SHEBANG.match(b"#!/bin/busybox awk\n"))
+            self.assertTrue(pf.shell_interpreter(line), line)
+        for line in (b"#!/usr/bin/env python3\n", b"#!/bin/busybox awk\n",
+                     b"#!/usr/bin/env -S -u sh A=/bin/sh python3 sh\n"):
+            self.assertFalse(pf.shell_interpreter(line), line)
 
 
 class PanelFloorGitTest(Tmp):
@@ -1358,6 +1439,14 @@ class PanelFloorGitTest(Tmp):
         self.assertTrue(pf.protected_changes(self.repo, self.base, head))
         self.assertTrue(pf.protected_changes(self.repo, head, end))
 
+    def test_env_assignment_shell_keeps_the_full_panel_on_add_and_remove(self):
+        head = commit(self.repo, "add", {"bin/task": "#!/usr/bin/env -S LC_ALL=C sh\nexit 1\n"})
+        end = commit(self.repo, "delete", {"bin/task": None})
+        for base, new in ((self.base, head), (head, end)):
+            args = pf.panel_args(self.repo, base, new, list(pf.PANEL[:2]))
+            self.assertTrue(args["candidate_protected_panel"])
+            self.assertEqual(args["include"], list(pf.PANEL))
+
     def test_advisory_quoted_plugin_selector_precedes_candidate_path_decoding(self):
         name = "plugins/yellow-review/hooks/é.js"
         head = commit(self.repo, "quoted", {name: "export {};\n"})
@@ -1365,12 +1454,9 @@ class PanelFloorGitTest(Tmp):
                "tier": "medium"}
         work = Path(self.tmp)
         (work / "prompts").mkdir()
-        arms = []
-        for candidate in (False, True):
-            diff = rg._write_item_diff_and_changed(work, doc, self.repo)
-            _, args = rg._build_item_args(doc, "control", self.repo, diff, candidate)
-            arms.append(args)
-        before, after = arms
+        diff = rg._write_item_diff_and_changed(work, doc, self.repo)
+        _, before = rg._build_item_args(doc, "control", self.repo, diff)
+        after = {**before, **pf.panel_args(self.repo, self.base, head, before["include"])}
         self.assertNotEqual(before["tier"], "low")
         self.assertNotEqual(before["changed_files"], [name])
         self.assertEqual(after["changed_files"], [name])
@@ -1378,6 +1464,19 @@ class PanelFloorGitTest(Tmp):
         self.assertIn("plugin-contract-reviewer", rg.ci.select_hunters(before["tier"], [name], 1, ""))
         self.assertNotIn("plugin-contract-reviewer", before["include"])
         self.assertEqual(after["include"], before["include"])
+        items = [("control", doc, None)]
+        inputs = (items, {"test/demo": self.repo}, "sonnet")
+        baseline = str(work / "baseline")
+        paired = str(work / "paired")
+        with mock.patch("sys.stdout", new_callable=io.StringIO):
+            rg.prepare(baseline, *inputs)
+        with (mock.patch.object(rg.ci, "select_hunters", return_value=["correctness-reviewer"]),
+              self.assertRaisesRegex(SystemExit, "advisory inputs")):
+            rg.prepare(paired, *inputs, paired_base=baseline)
+        git(self.repo, "config", "core.quotePath", "false")
+        with self.assertRaisesRegex(SystemExit, "rendered diff"):
+            rg.prepare(paired, *inputs, paired_base=baseline)
+        self.assertFalse((Path(paired) / "matrix.json").exists())
 
     def test_skip_link_and_submodule_blob_lookups_but_check_previous_file(self):
         (self.repo / "shortcut").symlink_to("notes")

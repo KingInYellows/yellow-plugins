@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import subprocess
 
 
@@ -24,10 +25,10 @@ SHELL_PATH = re.compile(
     re.I,
 )
 SHELL_SHEBANG = re.compile(
-    rb"^\#![ \t]*(?:[^ \t\r\n]*/)?(?:env[ \t]+(?:-S[ \t]+)?)?"
-    rb"(?:[^ \t\r\n]*/)?(?:busybox[ \t]+(?:ash|sh|hush)|"
+    rb"^\#![ \t]*(?:[^ \t\r\n]*/)?(?:busybox[ \t]+(?:ash|sh|hush)|"
     rb"(?:ba|da|a|z|k|mk|tc|c)?sh|fish|pwsh)(?:[ \t\r\n]|$)"
 )
+ENV_SHEBANG = re.compile(rb"^#![ \t]*(?:[^ \t\r\n]*/)?env[ \t]+(.*)")
 
 
 def protected_path(raw):
@@ -41,7 +42,24 @@ def shell_interpreter(first):
     # A truncated interpreter cannot establish that this is a non-shell file.
     if first.startswith(b"#!") and len(first) == 512 and not first.endswith(b"\n"):
         return True
-    return bool(SHELL_SHEBANG.match(first))
+    env = ENV_SHEBANG.match(first)
+    if not env:
+        return bool(SHELL_SHEBANG.match(first))
+    # Tokenize data only. Skip env's options and assignments, then inspect just
+    # the command (and any BusyBox applet), never the script's arguments.
+    text = os.fsdecode(env[1]).removeprefix("--split-string=").removeprefix("-S")
+    try:
+        words = shlex.split(text)
+    except ValueError:
+        return True  # ambiguous quoting keeps the floor
+    while words:
+        word = words.pop(0)
+        if word in ("-u", "--unset", "-C", "--chdir", "-a", "--argv0"):
+            words = words[1:]
+        elif not word.startswith("-") and not re.match(r"[A-Za-z_][A-Za-z_0-9]*=", word):
+            command = " ".join([word, *words[:1]])
+            return bool(SHELL_SHEBANG.match(b"#!" + os.fsencode(command)))
+    return False
 
 
 def shell_blob(repo, oid):
