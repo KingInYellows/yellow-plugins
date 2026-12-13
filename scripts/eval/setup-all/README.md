@@ -65,8 +65,8 @@ server access.
 
 Before replay, the grader follows active `Read` instructions in the chosen
 build. It skips HTML comments, fenced examples and indented code. An active
-plugin Read with an unsupported or missing target fails even when the
-dashboard is inline. Its result must arrive before the question. The grader
+plugin Read with an unsupported or missing target fails even when the dashboard
+is inline. The dashboard result must arrive before the question. The grader
 checks the consent instructions, menu, skip behavior and restriction to selected
 plugins. The digest in `loopback.py` pins the active decision and dispatch
 sections. The original digest applies only to the old inline build. The revised
