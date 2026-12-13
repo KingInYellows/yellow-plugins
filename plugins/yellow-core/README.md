@@ -62,7 +62,10 @@ labels each recorded worktree `on branch`, `detached`, `moved`, `missing`,
 
 `/statusline:setup` copies a generated `yellow-statusline.py` into your Claude
 config directory. That copy does not change when yellow-core updates, so re-run
-`/statusline:setup` after an upgrade to pick up template fixes.
+`/statusline:setup` after an upgrade to pick up template fixes. The command
+previews the change before writing. Cancel leaves the script and settings
+alone and ends the refresh. Run `/statusline:setup observer` separately to
+change just the observer.
 
 Statusline 1.0.1 runs `git --no-optional-locks status`, so a refresh killed by
 its 2-second timeout no longer leaves a stale `.git/index.lock` that blocks your

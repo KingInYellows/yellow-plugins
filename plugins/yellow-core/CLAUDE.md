@@ -29,6 +29,9 @@ Comprehensive dev toolkit for TypeScript, Python, Rust, and Go projects.
   Offer only eligible rows and require explicit consent for setup, including
   the optional statusline refresh. Stop on cancellation. A recommendation
   alone ends with the dashboard and no setup or refresh.
+- In `/statusline:setup`, preview before writing. On cancellation, return
+  immediately without touching the script or settings or starting the
+  observer flow. Complete any requested backup before replacing the script.
 - Review agents (`security-sentinel`, `security-reviewer`, `security-lens`,
   `architecture-strategist`, `polyglot-reviewer`, `test-coverage-analyst`,
   `pattern-recognition-specialist`, `code-simplicity-reviewer`,

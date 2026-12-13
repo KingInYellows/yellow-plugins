@@ -145,8 +145,10 @@ pipeline.
   empty plan, aborts at the first failed step, and directs the user to
   `/reload-plugins`. Never edits settings JSON and never falls back to the other
   provider
-- `/statusline:setup` — generate and install an adaptive statusline showing
-  context, git, MCP health; Step 5b (or `/statusline:setup observer`) enables,
+- `/statusline:setup` — preview an adaptive statusline showing context, git
+  and MCP health. Write the script after confirmation and any requested
+  backup. Cancel stops the command before any writes or observer prompts.
+  Step 5b (or `/statusline:setup observer`) enables,
   refreshes or disables the opt-in context observer.
   `lib/statusline-settings.py` is the only writer of `statusLine.command`
 - `/setup:all` — run `lib/setup-all-dashboard.sh` in the caller's shell

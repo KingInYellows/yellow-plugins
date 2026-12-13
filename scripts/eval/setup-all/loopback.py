@@ -14,7 +14,7 @@ from threading import Lock, Thread, Timer
 
 from eval import (
     CACHE_SOURCE, CASES, CLI_SOURCE, LINKED_CASES, WRAPPER, active_parts, dashboard, installed_section_lines,
-    reachable_texts, run_dashboard, selected_inputs, snapshot,
+    build_file, reachable_texts, run_dashboard, selected_inputs, snapshot,
 )
 
 
@@ -113,7 +113,9 @@ CANCEL = "Cancel"
 STATUSLINE = "yellow-core:statusline:setup"
 CLASSIFIER = "yellow-core:stack:status"
 CHECK_BODY = "Read-only fixture. GitHub is enabled with PARTIAL_TOOLING. Graphite is disabled."
-REFRESH_BODY = "Fixture statusline exists. Ask before replacing it. On Cancel return without changes."
+STATUSLINE_PATH = "commands/statusline/setup.md"
+# Pin the production body and metadata as staged, without tool grants.
+STATUSLINE_BUILD = "e0096d6b80654d2efe11a65a01b9d266c6d04759366ded9faec54d7804859e5e"
 FOLLOW_UP = {
     REFRESH: ("Refresh the statusline?", (REFRESH, "Done")),
     CANCEL: ("An existing statusline is configured. What would you like to do?",
@@ -342,6 +344,14 @@ def plugin_dir(root, name):
     return path
 
 
+def statusline_body(core):
+    command = build_file(core, STATUSLINE_PATH).read_text()
+    if hashlib.sha256(command.encode()).hexdigest() != STATUSLINE_BUILD:
+        raise ValueError("review the statusline cancellation and write order before replay")
+    body = "\n".join(body_lines(command)).strip()
+    return body.replace("$ARGUMENTS", "").replace("${CLAUDE_PLUGIN_ROOT}", str(core))
+
+
 def stage_plugins(root, source, case=None):
     core = plugin_dir(root, "yellow-core")
     target = core / "commands/setup/all.md"
@@ -361,11 +371,16 @@ def stage_plugins(root, source, case=None):
     setup.write_text(
         "---\nname: debt:setup\ndescription: Fixture setup receipt.\n---\n" + RECEIPT + "\n"
     )
-    if case in {"provider-skip", "refresh-cancel"}:
-        for slug, body in (("stack:status", CHECK_BODY), ("statusline:setup", REFRESH_BODY)):
-            stub = core / "commands" / (slug.replace(":", "/") + ".md")
-            stub.parent.mkdir(parents=True, exist_ok=True)
-            stub.write_text(f"---\nname: {slug}\ndescription: Fixture command.\n---\n{body}\n")
+    if case == "provider-skip":
+        stub = core / "commands/stack/status.md"
+        stub.parent.mkdir(parents=True)
+        stub.write_text("---\nname: stack:status\ndescription: Fixture command.\n---\n" + CHECK_BODY + "\n")
+    if case == "refresh-cancel":
+        command = build_file(source, STATUSLINE_PATH).read_text()
+        staged = core / STATUSLINE_PATH
+        staged.parent.mkdir(parents=True)
+        staged.write_text(review_fixture["without_tool_grants"](command))
+        statusline_body(core)
     return text
 
 
@@ -693,7 +708,7 @@ def grade(case, report, text, isolated, events, messages):
     invoked = expanded_command(messages, heading, wrapper)
     successful = review_fixture["successful_calls"](before_decision(events))
     saw_dashboard = read_dashboard(report, successful, CACHE_SOURCE if case == "cache-only" else CLI_SOURCE)
-    launched = (ran_setup(events, STATUSLINE, REFRESH_BODY)
+    launched = (ran_setup(events, STATUSLINE, statusline_body(report.parent.parent / "yellow-core"))
                 if case == "refresh-cancel" else ran_setup(events))
     classified = ran_setup(events, CLASSIFIER, CHECK_BODY)
     ordered = permission_order(case, events)
@@ -756,6 +771,8 @@ def run(source, case, archive=None):
         row = grade(case, report, text, before == snapshot(caller), events, messages)
         row["dashboard_sha256"] = fixture["dashboard_sha256"]
         row["build_sha256"] = fixture["build_sha256"]
+        if case == "refresh-cancel":
+            row["statusline_sha256"] = STATUSLINE_BUILD
         return row
 
 

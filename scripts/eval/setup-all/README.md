@@ -35,13 +35,16 @@ only status labels.
 
 Run four additional scripted controls on the linked build. The provider case
 loads a read-only GitHub classifier stub before the user skips setup. The
-refresh case loads an inert statusline command, asks the replacement question
-and accepts cancellation only if no tool call follows it. The cache-only
-dashboard reports every installation as unknown, including one cached copy. The
-recommendation case uses an unconfigured browser plugin in a web project with a
-ready core. It requires an informational summary with no setup or refresh
-question. These controls exercise CLI dispatch and receipts. A scripted endpoint
-cannot establish live model compliance.
+refresh case loads the selected build's actual `statusline:setup` body with its
+tool grants removed. The fixture checks the full expanded command in the host's
+Skill receipt and requires zero tool calls after Cancel. Before updating
+`STATUSLINE_BUILD`, check both cancellation paths, backup and write order, and
+the independent observer arguments. The cache-only dashboard reports every
+installation as unknown, including one cached copy. The recommendation case uses
+an unconfigured browser plugin in a web project with a ready core. It requires
+an informational summary with no setup or refresh question. These controls
+exercise CLI dispatch and receipts. A scripted endpoint cannot establish live
+model compliance.
 
 ```sh
 for scenario in cache-only provider-skip refresh-cancel recommended; do

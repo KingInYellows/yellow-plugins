@@ -36,6 +36,7 @@ from loopback import (
     QUESTION,
     SKIP,
     ScriptedTurns,
+    STATUSLINE_PATH,
     control_answer,
     drive_cli,
     grade,
@@ -43,6 +44,8 @@ from loopback import (
     permission_order,
     question_input,
     read_dashboard,
+    stage_plugins,
+    statusline_body,
     verify_consent_source,
 )
 
@@ -325,6 +328,39 @@ SOURCE = Path(__file__).resolve().parents[3] / "plugins/yellow-core"
 
 
 class SourceAndHost(unittest.TestCase):
+    def test_refresh_cancel_loads_the_actual_command_and_stops_before_writes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stage_plugins(root, SOURCE, "refresh-cancel")
+            core = root / "yellow-core"
+            staged = core / STATUSLINE_PATH
+            text = staged.read_text()
+            self.assertNotIn("allowed-tools:", text.split("\n---\n", 1)[0])
+            source = (SOURCE / STATUSLINE_PATH).read_text()
+            self.assertEqual(text.split("\n---\n", 1)[1], source.split("\n---\n", 1)[1])
+            body = statusline_body(core)
+            self.assertNotIn("$ARGUMENTS", body)
+            self.assertIn(str(core / "lib/statusline-settings.py"), body)
+            order = [
+                "### Step 4: Preview", "### Step 5: Confirm", "Use AskUserQuestion",
+                'On "No, cancel", "Cancel", or a missing or ambiguous answer',
+                '"Setup cancelled. Statusline unchanged." and return immediately.',
+                "Skip Steps 5b and 6", "shutil.copy2(", 'Only after "Yes, install"',
+                "mkdir -p", "Use the Write tool", "chmod +x", "Then point `statusLine`",
+                "### Step 5b: Context Observer",
+            ]
+            positions = [body.index(fragment) for fragment in order]
+            self.assertEqual(positions, sorted(positions))
+            self.assertIn("`observer` → Step 1, then Step 5b", body)
+            for changed in (
+                text.replace("return immediately.", "run Step 5b."),
+                text.replace("### Step 3:", "Overwrite the script.\n### Step 3:"),
+                "---\nname: statusline:setup\n---\nAsk then return on Cancel.",
+            ):
+                staged.write_text(changed)
+                with self.assertRaisesRegex(ValueError, "statusline cancellation"):
+                    statusline_body(core)
+
     def test_sandbox_runner_rejects_unavailable_and_failed_execution(self):
         with patch("eval.shutil.which", return_value=None):
             with self.assertRaisesRegex(RuntimeError, "bubblewrap"):

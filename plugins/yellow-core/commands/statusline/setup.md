@@ -234,34 +234,13 @@ Rules for building these dicts:
 If no plugins with MCP servers were detected, set `DETECTED_PLUGINS = {}` and
 skip the MCP health segment in the generated script.
 
-### Step 3: Generate and Write the Python Script
+### Step 3: Prepare the Script Inputs
 
-Resolve the absolute home path first:
-
-```bash
-python3 -c "import os; print(os.path.expanduser('~'))"
-```
-
-Use the Write tool to create `$CONFIG/yellow-statusline.py` (with
-`CONFIG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"` resolved to an absolute path) from the
-template below, replacing every `REPLACE_WITH_…` placeholder: `GENERATED_AT`
-(ISO timestamp), `DETECTED_PLUGINS`, `ENV_REQUIREMENTS` (Step 2), and
-`RUVECTOR_CHECK` (`True` when yellow-ruvector is installed).
-
-Create `$CONFIG` if it does not exist:
+Resolve the absolute config directory. Keep the template values in memory
+until the user approves the installation in Step 5.
 
 ```bash
-mkdir -p "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-```
-
-The generated script content is the template at
-`${CLAUDE_PLUGIN_ROOT}/references/statusline-setup/statusline-template.py`.
-Read it and write it verbatim except for those placeholders.
-
-After writing, set executable:
-
-```bash
-chmod +x "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/yellow-statusline.py"
+python3 -c "import os; print(os.path.abspath(os.environ.get('CLAUDE_CONFIG_DIR') or os.path.expanduser('~/.claude')))"
 ```
 
 ### Step 4: Preview and Conflict Check
@@ -315,16 +294,13 @@ Use AskUserQuestion to get confirmation.
 >
 > Options: "Replace existing" / "Back up existing and replace" / "Cancel"
 
-If the user cancels the fresh install: print "Setup cancelled. statusLine was
-not set (the generated script at $CONFIG/yellow-statusline.py remains)." and
-stop.
+On "No, cancel", "Cancel", or a missing or ambiguous answer, report
+"Setup cancelled. Statusline unchanged." and return immediately. Make no
+further tool calls. Skip Steps 5b and 6, including when `/setup:all` requested
+the refresh. The user can run `/statusline:setup observer` separately.
 
-If the user cancels replacing an existing statusline: print "statusLine not
-replaced (the generated script at $CONFIG/yellow-statusline.py was
-updated).", run Step 5b (the observer can still be composed ahead of the
-existing statusline), report what it changed, and stop without Step 6.
-
-If user chose "Back up existing and replace":
+On "Back up existing and replace", run this before writing anything.
+If the backup fails, report the error and stop.
 
 ```bash
 CONFIG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
@@ -341,12 +317,31 @@ try:
         shutil.copy2(script, script + '.backup')
         print(f'Backed up {script} -> {script}.backup')
     else:
-        print('No existing statusline script found to back up.', file=__import__('sys').stderr)
+        sys.exit('No existing statusline script found to back up.')
 except Exception as e:
-    print(f'Backup skipped: {e}', file=__import__('sys').stderr)
+    sys.exit(f'Backup failed: {e}')
 " "$CONFIG/settings.json"
 ```
 
+Only after "Yes, install", "Replace existing", or a successful requested
+backup, create the config directory if needed.
+
+```bash
+mkdir -p "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+```
+
+Read `${CLAUDE_PLUGIN_ROOT}/references/statusline-setup/statusline-template.py`.
+Use the Write tool to create `$CONFIG/yellow-statusline.py` in the absolute
+directory from Step 3. Copy the template verbatim except for its
+`REPLACE_WITH_…` placeholders. Fill `GENERATED_AT` (ISO timestamp),
+`DETECTED_PLUGINS`, `ENV_REQUIREMENTS` (Step 2) and `RUVECTOR_CHECK` (`True`
+when yellow-ruvector is installed). Set executable permission.
+
+```bash
+chmod +x "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/yellow-statusline.py"
+```
+
+Stop on any failure before updating settings.
 Then point `statusLine` at the script. `statusline-settings.py` is the only
 writer of `statusLine.command`: it keeps an already-composed context observer
 stage, writes atomically (through a symlinked settings.json), refuses JSONC,
