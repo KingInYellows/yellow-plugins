@@ -7,6 +7,18 @@ explicit effort, plus three agents that inherit the session's model. None sets
 November 7, 2026 (`c353b6b90`).
 [CLAUDE-320](https://linear.app/kinginyellow/issue/CLAUDE-320)
 
+`pnpm validate:agents` rejects top-level `permissionMode`, `hooks` and
+`mcpServers` on every plugin agent (RULE 26), including agents that inherit
+their model. Both the validator and the offline policy test check fields
+merged into the top-level mapping with a YAML `<<` key. Fields that stay
+inside a nested mapping do not trigger this rule.
+[Claude Code ignores these fields on plugin agents](https://code.claude.com/docs/en/sub-agents).
+
+The V4 exception for the knowledge-compounder allows medium effort for
+the coordinator. V3 warns
+if it starts inheriting a model and V5 warns if its pinned model loses the
+effort setting. Neither advisory changes the shipped model or effort.
+
 ## Local clean-install check
 
 Run `/usr/bin/python3 -m unittest discover -s scripts/eval/frontmatter` for

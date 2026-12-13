@@ -148,7 +148,7 @@ leaves this budget scope.
 
 | Server | Package | Purpose |
 |--------|---------|---------|
-| Ceramic | `mcp.ceramic.ai` | Lexical web search, ~$0.05/1K queries |
+| Ceramic | `mcp.ceramic.ai` | Lexical web search. See [current rates](https://www.ceramic.ai/pricing) |
 | DeepWiki | `mcp.deepwiki.com` | AI docs for public GitHub repos, no key |
 | Perplexity | `@perplexity-ai/mcp-server` | Web-grounded research and reasoning |
 | Tavily | `tavily-mcp` | Fast web search and page extraction |
@@ -162,7 +162,15 @@ complexity:
 
 - **Simple topics** → Ceramic first (keyword-tight); Perplexity fallback
 - **Moderate topics** → Ceramic + Perplexity + Tavily in parallel
-- **Complex topics** → Full fan-out: Ceramic + Perplexity + Tavily + async EXA + async Parallel Task
+- **Complex topics** → Ceramic, Perplexity, Tavily and Parallel Task, plus
+  an attempted Exa research job.
+
+The bundled `exa-mcp-server@3.1.8` still lists `deep_researcher_start` and
+`deep_researcher_check`. Both use
+[Exa's retired Research API](https://exa.ai/docs/reference/deprecations#research-api),
+which returns HTTP 410. This affects the async research job. Exa web search
+and code context use other endpoints. An admitted request still uses a
+budget slot on failure. Extra slots cannot restore a retired endpoint.
 
 ## Output Format
 

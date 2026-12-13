@@ -459,7 +459,7 @@ describe('validate-agent-authoring V4: synthesizer effort:high advisory', () => 
     expect(stdout).not.toMatch(/V4 advisory/);
   });
 
-  it('honors MODEL_RULE_ALLOWLIST for devin-orchestrator.md', () => {
+  it('allows devin-orchestrator to inherit both model and effort', () => {
     writeAgent(
       tmpRoot,
       'yellow-devin/agents/workflow/devin-orchestrator.md',
@@ -467,19 +467,38 @@ describe('validate-agent-authoring V4: synthesizer effort:high advisory', () => 
     );
     const { status, stdout } = runValidator(tmpRoot);
     expect(status).toBe(0);
-    expect(stdout).not.toMatch(/V4 advisory/);
+    expect(stdout).not.toMatch(/V[345] advisory/);
   });
 
-  it('honors MODEL_RULE_ALLOWLIST for knowledge-compounder.md', () => {
+  it('retains the high-effort exception for the shipped knowledge-compounder pin', () => {
     writeAgent(
       tmpRoot,
       'yellow-core/agents/workflow/knowledge-compounder.md',
-      agentBody({ name: 'knowledge-compounder', model: 'sonnet' })
+      agentBody({
+        name: 'knowledge-compounder',
+        model: 'sonnet',
+        effort: 'medium',
+      })
     );
     const { status, stdout } = runValidator(tmpRoot);
     expect(status).toBe(0);
-    expect(stdout).not.toMatch(/V4 advisory/);
+    expect(stdout).not.toMatch(/V[345] advisory/);
   });
+
+  it.each([undefined, 'inherit'])(
+    'warns on knowledge-compounder model %s despite its V4 exception',
+    (model) => {
+      writeAgent(
+        tmpRoot,
+        'yellow-core/agents/workflow/knowledge-compounder.md',
+        agentBody({ name: 'knowledge-compounder', model, effort: 'medium' })
+      );
+      const { status, stdout } = runValidator(tmpRoot);
+      expect(status).toBe(0);
+      expect(stdout).toMatch(/\[V3 advisory\].*knowledge-compounder\.md/);
+      expect(stdout).not.toMatch(/V4 advisory/);
+    }
+  );
 
   it('does NOT fire spuriously when V1 already errors on a typo effort', () => {
     // Synthesizer name + invalid effort: V1 must error, V4 must NOT also
@@ -568,7 +587,7 @@ describe('validate-agent-authoring V5: pinned model without effort advisory', ()
     expect(stdout).not.toMatch(/V5 advisory/);
   });
 
-  it('honors MODEL_RULE_ALLOWLIST for knowledge-compounder.md', () => {
+  it('warns when knowledge-compounder loses its explicit effort', () => {
     writeAgent(
       tmpRoot,
       'yellow-core/agents/workflow/knowledge-compounder.md',
@@ -576,7 +595,8 @@ describe('validate-agent-authoring V5: pinned model without effort advisory', ()
     );
     const { status, stdout } = runValidator(tmpRoot);
     expect(status).toBe(0);
-    expect(stdout).not.toMatch(/V5 advisory/);
+    expect(stdout).toMatch(/\[V5 advisory\].*knowledge-compounder\.md/);
+    expect(stdout).not.toMatch(/V4 advisory/);
   });
 
   it('does NOT fire when V2 already errors on the model value', () => {

@@ -25,26 +25,35 @@ the control false-positive rate does not rise. Otherwise drop it. Cost here is
 the mean number of agents the workflow reports; the CLI's `total_cost_usd` is
 shown next to it but never decides (see the cost note below).
 `grade --baseline <old summary.json>` applies this rule and refuses a verdict
-while any run is missing or incomplete, or when the two runs graded different
-sets: different ids, or the same ids with different definitions (each
-`summary.json` carries a `grading_set` hash of every item's id, kind, repo,
-base, head, include/exclude and golden list; a synthetic control's head is the
-one `prepare` built, so an edited patch changes it), or when they were graded by
-different rules (`grader` in `summary.json`; a summary without it is grader 1).
-After a grader change, bring the baseline up to date first, which spends
-nothing:
+while any run is missing or incomplete, when effective risk tiers differ for any
+row ID or are missing, or when the two runs graded different sets: different
+ids, or the same ids with different definitions (each `summary.json` carries a
+`grading_set` hash of every item's id, kind, repo, base, head, include/exclude
+and golden list; a synthetic control's head is the one `prepare` built, so an
+edited patch changes it), or when they were graded by different rules (`grader`
+in `summary.json`; a summary without it is grader 1). After a grader change,
+bring the baseline up to date first. This spends nothing. Set `OLD` to the
+archived run directory and `YELLOW_GOAL` to the yellow-goal checkout.
 
 ```bash
-python3 scripts/eval/review-gate/eval.py regrade <old>/summary.json \
-  --out <old>/summary-grader2.json [--repo-dir owner/name=PATH]
+python3 scripts/eval/review-gate/eval.py regrade "$OLD/summary.json" \
+  --out "$OLD/summary-grader3.json" \
+  --repo-dir "KingInYellows/yellow-goal=$YELLOW_GOAL"
 ```
 
 `regrade` checks each case's kept unmatched findings against today's rules (a
 finding that matched stays matched). It refuses when today's cases and controls
-no longer hash to the summary's `grading_set` (run it from the commit the
-summary was graded at), and stops when a golden file's length at `head` cannot
+no longer hash to the summary's `grading_set` (point `--cases` and `--controls`
+at the original corpus), and stops when a golden file's length at `head` cannot
 be read but would decide a match (fetch the head, or pass `--repo-dir`). `grade`
 stops the same way when a row's worktree is gone.
+
+Grader 3 counts Git lines by LF in the original blob. It retains the same
+matching window and past-end rule. On the December 10 corpus, only case
+`1895-recall-cache-path-key` changes length, from 247 to 245. Grader 2 counted
+two Unicode separators as line breaks. That
+[archived run](results-2026-12-10.md) reported no Important findings for this
+case, so its 9/20 recall and 0/10 control false positives are unaffected.
 
 ## Cases and controls
 
@@ -110,8 +119,8 @@ row's id.
 
 `cases/examples/` holds two files marked `"example": true` that only show the
 format. Their SHAs are made up; `prepare` loads them only with `--examples` and
-a real case must never set `example`. Ten confirmed cases ship (confirmed
-2026-11-04). Three of them (`1645-`, `1648-`, `1649-`) point at intermediate PR
+a real case must never set `example`. The December 12 corpus has 19 confirmed
+cases. Three of them (`1645-`, `1648-`, `1649-`) point at intermediate PR
 commits that are not on `main`; if `prepare` says a commit is missing, fetch it
 by SHA (`git fetch origin <sha>`).
 
@@ -189,7 +198,10 @@ python3 scripts/eval/review-gate/eval.py grade "$W" --baseline <old>/summary.jso
   the same trusted ref CI passes (its reviewer checkout's HEAD), so neither the
   row's own head nor an uncommitted policy edit sets the tier; commit a policy
   change to try it. Run from the default branch to match CI. A tier that differs
-  from the file's `tier` is reported and the computed one is used. `review_md`
+  from the file's `tier` is reported and the computed one is used. The first
+  preparation pins one policy commit per repo in `matrix.json`. Use
+  `--paired-base <first-work-dir>` for subsequent builds to reuse those commits
+  and verify the selected IDs, source revisions and effective tiers. `review_md`
   is `REVIEW.md` at `base`, so the PR under test cannot weaken its own review.
   Cases from another repo need `--repo-dir owner/name=PATH`. Keep the work
   directory outside the repo. Each worktree is registered in the checkout it
@@ -201,12 +213,20 @@ python3 scripts/eval/review-gate/eval.py grade "$W" --baseline <old>/summary.jso
   machine-specific paths left out), and the full content of the three
   `--plugin-dir` plugins (yellow-core, yellow-linear, yellow-review).
   Grading-only fields (`golden`, `notes`, `source`, `confirmed_*`) are left out,
-  so fixing a golden regex regrades without rerunning. `run` skips a row whose
-  output carries the current fingerprint, so a stopped run resumes. `run` first
-  recomputes every row's fingerprint and refuses to start when any input changed
-  since `prepare` (an edited plugin file, diff or args); run `prepare` again,
-  and then every changed row reruns. A failed run leaves `out/<id>.bad` and
-  reruns next time. A run whose stderr says settings blocked the row's model
+  so a diagnostic grade can reuse findings after a golden regex correction. A
+  stopped run resumes when the output matches the launch inputs and the complete
+  manifest. If a selected row has an unreadable cache or lacks the current
+  manifest digest, `run` stops before launching any row. This also applies to
+  `--dry-run` and `--retry-incomplete`. Preserve the original output and prepare
+  in a fresh directory before spending on another run. `run` recomputes every
+  row's fingerprint and refuses to start when any input changed since `prepare`.
+  It verifies that every worktree is clean at the expected head, including
+  untracked and ignored files. Before launching a queued row and before
+  accepting its output, the worker checks the worktree, arguments, diff,
+  reviewer files and any overlay against the prepared inputs. Preserve any local
+  edits and prepare in a fresh directory after drift. A failed run leaves
+  `out/<id>.bad` and reruns next time. A run whose stderr says settings blocked
+  the row's model
   (`Model "<name>" is restricted by your organization's settings`, Claude Code
   2.1.323 and later) also fails, because it ran on another model. Runs set
   `CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES=1` to skip the subagent
@@ -279,9 +299,176 @@ CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p --setting-sources "" --strict-m
 python3 -m unittest discover scripts/eval/review-gate/tests
 ```
 
-They spend nothing and are not run by CI (no Python tests are). They cover
-schema validation, `prepare` on a throwaway repo (synthetic controls included),
+CI runs these tests in the free `eval-offline` job. They cover schema
+validation, `prepare` on a throwaway repo (synthetic controls included),
 `--dry-run`, fingerprint skips, grading (recall, FP rate, incomplete runs, the
 keep/drop rule), and harvest parsing of fixture git history and fixture API
 JSON, hunk mapping onto target heads, reviewed-head tagging, and the CI-failure
 source.
+
+## Protected-panel dispatch experiment (CLAUDE-318)
+
+The installed plugin, the persona default and advisory CI are unchanged.
+`panel_stage.py` copies the three reviewer plugins and the eval runner to a new
+directory, applies `panel-floor.patch` there, and installs the same
+`panel_floor.py` the evaluator calls as the interactive shadow's argument
+builder. The [SHA-256 lock](panel-floor-lock.json) pins both source files before
+and after application, the patch and the helper. The stage records its source
+checkout and a digest of the shared plugin, runner and corpus files. Keep the
+checkout available. Candidate preparation and launch reject drift on either
+side. Restage and prepare both arms again if any input changes.
+
+A production hotfix can invalidate the experiment. Review and regenerate the
+patch and lock on the new revision before collecting a new baseline. Never apply
+this experiment to an installed plugin.
+
+```sh
+EVAL_REVIEW_PANEL_FLOOR=1 pnpm exec vitest run tests/integration/review-gate-workflow.test.ts
+```
+
+`pnpm test:integration` needs Git and Python 3.9 or later on `PATH` as `git` and
+`python3` for the panel tests. Production tests load independently. After
+production drift, default CI warns and skips only tests that stage the old
+overlay. The explicit command above and candidate preparation still fail on
+drift. Default Python tests always exercise protected paths, old and new regular
+blobs, skipped links and submodules, unreadable blobs and truncated shebangs. An
+extensionless script using `#!/usr/bin/env -S feature-flag=1 sh` retains the
+full panel on addition and deletion. Grouped and nested flags such as
+`env -S -iS/bin/sh -eu` also count. The helper follows nested commands such as
+`env -S /usr/bin/env sh` within the first 512 bytes without executing the
+script. An unresolved interpreter retains the panel. A resolved interpreter ends
+the scan, so `env -S env python3 sh` keeps the original roster. GNU `env -S`
+escapes and variable expansions keep the full panel because their token
+boundaries can differ from shell quoting. With matching inputs, the tests stage
+and dry-run an incident, a control and a synthetic patch, then verify that
+subsequent changes stop the run.
+
+The regular VM suite stages the candidate on first use and exercises the
+dispatcher with the flag missing, false and true. It also round-trips names
+echoed from the displayed list. Backslashes, control characters and fence
+delimiters have reversible spellings. An exact lookup maps a hunter or
+verifier's copy back to the raw Git path.
+
+The opt-in Git fixtures exercise two separate inputs with stub agents.
+
+- The eval starts with `ci.select_hunters`. Nineteen deliberately protected
+  changes, including `authmiddleware`, `OAuth2Middleware`, `app/authorizers/`, a
+  rename out of auth and a deleted extensionless shell script, request all
+  twelve hunters. This includes extensionless mksh and BusyBox sh as well as a
+  Unicode shell filename. Ordinary low and medium controls keep two and four.
+  Those are eval counts.
+- The staged interactive shadow reference calls the same builder with a sample
+  final Step 4 roster containing an extra persona. The workflow retains that
+  persona on protected rows and ordinary medium rows. The helper checks both
+  sides of renames and old and new shebangs. The dispatch tests also check
+  explicit exclusions and the original verifier tier. This fixture cannot
+  establish which names a real Step 4 run chose.
+
+Both arms select the initial roster with advisory CI's line-split Git names.
+Only after selection does the candidate read NUL-separated names with
+`--no-renames`, so the workflow can classify findings on the removed side of a
+move. A quoted plugin hook path must keep its original roster. For ambiguous
+file names, a relative answer uses the displayed spelling and an absolute path
+under the known checkout uses the exact raw Git spelling. Other absolute
+citations use the longest matching suffix, preferring raw paths on ties. The
+tests compare the actual CI and control arguments for newline, Unicode and shell
+paths. Hunter and verifier prompts stay byte-identical when paths need no
+escaping. The control remains the production build even on rows with quoted
+names.
+
+Each row also fingerprints the paths the workflow actually receives. Paths
+requiring display escapes get a null digest. If either digest is missing, null
+or different across arms, the grader lists the affected IDs as path holdouts and
+withholds the entire panel verdict. For example, with identical P1 reports for a
+Unicode filename or a removed rename path, only the candidate may count it as
+Important. Investigate these cases separately. Never remove them to qualify a
+smaller corpus.
+
+### Matched recall inputs
+
+Use a full checkout of each source repo at its trusted default branch. Set
+`YELLOW_GOAL` to the yellow-goal checkout and `RUN` to a private directory
+outside both repos. The resolved `RUN` path must contain no whitespace, commas
+or parentheses. This example assumes sibling checkouts and prepares inputs
+without using a model.
+
+```sh
+RUN=$(mktemp -d /tmp/review-panel-XXXXXXXX) || exit 1
+YELLOW_GOAL="$PWD/../yellow-goal"
+eval_dir=scripts/eval/review-gate
+python3 "$eval_dir/panel_stage.py" --stage "$RUN/reviewer"
+python3 "$eval_dir/eval.py" prepare "$RUN/base" \
+  --repo-dir "KingInYellows/yellow-goal=$YELLOW_GOAL"
+python3 "$RUN/reviewer/$eval_dir/eval.py" prepare "$RUN/panel" \
+  --panel-floor-candidate --paired-base "$RUN/base" \
+  --repo-dir "KingInYellows/yellow-plugins=$PWD" \
+  --repo-dir "KingInYellows/yellow-goal=$YELLOW_GOAL"
+cmp "$RUN/base/items.json" "$RUN/panel/items.json"
+python3 "$eval_dir/eval.py" run "$RUN/base" --dry-run
+python3 "$RUN/reviewer/$eval_dir/eval.py" run "$RUN/panel" --dry-run
+```
+
+Candidate preparation requires the unmodified reviewer used to stage the
+overlay. The matrix, row outputs and summary record each arm and the SHA-256
+digests of the loaded reviewer, its source and the shared runner files. The
+runner digest includes executable modes and is checked before and after each
+launch, even when the command line is unchanged. Before applying the floor,
+preparation compares each row's rendered diff bytes, policy commit, model and
+advisory arguments, including the effective tier, Git path spellings and ordered
+hunter list. Only the local diff path can differ. The separate manifest check
+above compares the grading inputs.
+
+Preparation and status use the same Git user configuration, including
+`core.autocrlf`. Neither inherits a hook's repository or index overrides.
+Preparation, grading and regrading ignore Git replacement objects, so the
+past-end rule counts lines in the reviewed blob at the pinned commit. Each LF
+ends a line. A final unterminated line also counts. Preparation also hashes the
+tracked files as checked out, including modes, materialized bytes and symlink
+targets. Both arms must match even if Git reports two different line endings as
+clean. The runner rejects dirty trees, assume-unchanged and skip-worktree
+entries and unverified submodules. It rechecks the digest before launch and
+before accepting output.
+
+Use each arm's own runner throughout. `grade --baseline` gives no panel verdict
+for two candidates, a different source reviewer, missing or divergent advisory
+or checkout digests, or any omitted manifest rows. Subsets selected with
+`--only`, `--cases` or `--controls` remain diagnostic even when both arms use
+the same subset. Ordinary diagnostic regrades can still reuse findings.
+
+The [registered corpus](panel-floor-lock.json) pins the complete manifest
+including the three synthetic commit IDs, the ID-to-kind map and the grading
+set. For the first two, use SHA-256 of Python's
+`json.dumps(value, sort_keys=True).encode()`. Preparation and accepted outputs
+record the manifest digest. Both summaries must match the registered values even
+when their row counts agree. Changes to the corpus require fresh registration
+and new baselines before promotion.
+
+Start fresh paired runs for this protocol. On December 12 at `332a323ce`, all 29
+pairs had identical diffs, grading inputs and tiers. The protected floor
+expanded the following **requested** eval rosters. No row excluded a reviewer.
+
+| Tier   | Rows | Protected | Base hunters | Candidate hunters |
+| ------ | ---: | --------: | -----------: | ----------------: |
+| Low    |    2 |         0 |            4 |                 4 |
+| Medium |   10 |         4 |           76 |                90 |
+| High   |   17 |        12 |          180 |               196 |
+
+### Promotion remains gated
+
+Run the [eval gate](../../../CONTRIBUTING.md#eval-gate) at a fixed revision with
+19 incidents (22 goldens) and 10 controls. Register the two baseline rates,
+noise floor, pass bar, repetitions and result directory in the PR before editing
+the default. The single December 10 pass omitted the new yellow-goal case. It
+cannot establish the floor. Use separate directories for each repetition.
+Require unchanged or better Important recall, no rise in control false positives
+and a passing `grade --baseline` verdict. Missing or incomplete rows cannot
+qualify the change.
+
+Separately compare real report-only persona and workflow runs using the same
+pinned base and head, settings, model and depth. Verify each launched roster and
+the protected floor against the actual Step 4 selection. Include the verifier
+and every child in total tokens. Record lead input separately. Both measures
+must drop beyond the baseline spread at **each** of low and medium risk. A
+parent cost, a planned roster or a shadow run alongside the full persona fan-out
+cannot establish those savings. Until both gates pass, retain the persona
+default. Keep an explicit persona fallback after promotion.
