@@ -37,7 +37,7 @@ def arm_spec(suite, model, reps):
     # Bind both suites to the launcher and the offline receipt checks.
     agent = spec["agents"]["tr"]
     agent["browser_protocol"] = harness.BROWSER_PROTOCOL
-    for path in (Path(__file__), Path(harness.HERE) / "exploration_grade.py"):
+    for path in (Path(__file__), Path(harness.HERE) / "exploration_grade.py", Path(harness.HERE) / "eval.py"):
         agent["fixtures"].append(str(path.relative_to(harness.REPO)))
     key = agent["configs"]
     spec["configs"] = {key: [dict(model=model, effort="medium", reps=reps)]}
@@ -81,7 +81,7 @@ def registered_matrix(work, spec, cases, model, reps):
     return registered
 
 
-def select_row(work, spec, rows, rid):
+def verify_matrix(work, spec, rows):
     """Reconstruct the whole matrix before selecting a single owned directory."""
     model, reps = verify_spec(spec)
     cases = {case["id"]: case for case in spec["prompts"]}
@@ -89,6 +89,11 @@ def select_row(work, spec, rows, rid):
         sys.exit("canary: incomplete matrix")
     if rows != registered_matrix(work, spec, cases, model, reps):
         sys.exit("canary: matrix or prompt changed since prepare")
+    return cases
+
+
+def select_row(work, spec, rows, rid):
+    cases = verify_matrix(work, spec, rows)
     harness.verify_run_inputs(spec, rows)
     for row in rows:
         if row[0] == rid:
@@ -130,6 +135,20 @@ class StructuredHandler(CanaryHandler):
         self._send(code, "text/html; charset=utf-8", body + trace.encode())
 
 
+def reset_marker(work):
+    import hashlib
+    arm = hashlib.sha256((work / "matrix.tsv").read_bytes()).hexdigest()
+    return work / (".reset-" + arm)
+
+
+def remember_reset(work):
+    # Exclusive creation makes repeated observations idempotent.
+    try:
+        reset_marker(work).touch(exist_ok=False)
+    except FileExistsError:
+        pass
+
+
 def verified_events(log, work, prior=b""):
     if not log.is_file() or log.is_symlink():
         sys.exit("canary: missing or invalid prior arm log")
@@ -137,6 +156,7 @@ def verified_events(log, work, prior=b""):
         sys.exit("canary: prior arm log was truncated or replaced")
     events, resets = read_event_log(log, work)
     if resets:
+        remember_reset(work)
         sys.exit("canary: Reset observed, this arm is disqualified")
     return events
 
@@ -164,6 +184,14 @@ def serve_one(work, log, row, spec, token, budget, prior):
         verified_events(log, work, prior)
     with ExitStack() as stack:
         server = stack.enter_context(fixture["create_server"](port, log, work))
+        write = server.events.write
+
+        def record(event, route, query):
+            if event == "reset" or route == "/reset.html":
+                remember_reset(work)
+            write(event, route, query)
+
+        server.events.write = record
         server.daemon_threads = False  # server_close joins non-daemon handlers.
         server.RequestHandlerClass = CanaryHandler
         if structured:
@@ -204,6 +232,8 @@ def arm_evidence(work, rid):
         verified_events(log, work, prior)
     elif log.exists() or any(out.iterdir()) or any((work / "prompts").glob("*.attempt.txt")):
         sys.exit("canary: missing arm log for existing attempts")
+    if os.path.lexists(reset_marker(work)):
+        sys.exit("canary: Reset observed, this arm is disqualified")
     if any(out.glob(rid + ".*")):
         sys.exit("canary: row has evidence, grade it or archive a failed attempt before retrying")
     return log, prior

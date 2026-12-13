@@ -195,7 +195,8 @@ arms together. Earlier rows without a recorded identity qualify only as
 diagnostics. These agents invoke the CLI through Bash. The fixture requires
 `EVAL_ALLOW_BASH=1` for preparation, checks and launch on a reviewed, trusted
 checkout. Prepare **fresh, independent arms for both suites** from the
-repository root. The `browser-canary-v1` protocol binds the launcher and grader
+repository root. The `browser-canary-v1` protocol binds the launcher, shared
+`eval.py` runner and grader
 to each row fingerprint and the prepared inputs. Earlier exploration and
 structured rows cannot fill these slots. Compare the browser identity across all
 six matrices. These commands spend no model usage.
@@ -301,7 +302,11 @@ and row fingerprints. Preserve the same log on restart. The canary checks
 that all previous log bytes survive staging and capture. The server checks
 its header before appending. The grader checks the header and every event
 against the prepared arm before counting visits or Reset. A matching header
-alone means zero observed visits. Logs without a header cannot qualify.
+alone means zero observed visits. A Reset also leaves a
+`.reset-<matrix SHA-256>` marker in the arm directory. Restoring an earlier
+log cannot qualify that arm. Preserve the marker and prepare a new arm.
+The offline grader rechecks the registered rubric and every matrix row
+without launching a browser. Logs without a header cannot qualify.
 Readiness earns no credit. An empty session
 storage lookup counts as missing interaction evidence. A failed lookup,
 malformed trace or invalid run record fails the row for retry. Check the

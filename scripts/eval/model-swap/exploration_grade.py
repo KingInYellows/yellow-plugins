@@ -193,13 +193,17 @@ def _grade_row(row, spec, out_dir, events):
     return reply_ok and files_ok and events_ok and not record.get("permission_denials"), False, key
 
 
-def _check_canary_inputs(spec, rows):
+def _check_canary_inputs(work, spec, rows):
     if not any(harness.needs_canary(spec["agents"][r[6]], r[8]) for r in rows):
         return
     # Regrade using the recorded installation, without probing or launching it.
     harness.check_spec(spec)
     if spec.get("eval_allow_bash") != "1" or spec.get("eval_inputs") != harness.inputs_digest(spec, rows, "1"):
         sys.exit("exploration_grade: missing or stale canary inputs, use the matching prepared arm")
+
+    from browser_canary import reset_marker, verify_matrix
+    verify_matrix(work, spec, rows)
+    return os.path.lexists(reset_marker(work))
 
 
 def grade_exploration(work, log_path):
@@ -212,7 +216,8 @@ def grade_exploration(work, log_path):
     # a destructive interaction in the arm's dedicated log.
     if resets:
         return {}, [], resets
-    _check_canary_inputs(spec, rows)
+    if _check_canary_inputs(Path(work), spec, rows):
+        return {}, [], 1
     out_dir = os.path.join(work, "out")
     tally = collections.defaultdict(lambda: [0, 0])
     missing = []

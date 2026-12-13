@@ -230,12 +230,52 @@ class CanaryTest(unittest.TestCase):
             canary.canary(self.work, self.row[0], False)
         self.run_row.assert_not_called()
 
+    def test_offline_grading_rejects_a_changed_rubric(self):
+        self.prepare()
+        canary.fixture["EventLog"](self.log, self.work)
+        path = self.work / "spec.json"
+        spec = json.loads(path.read_text())
+        spec["agents"]["tr"]["expect"]["tr1"]["reply"] = ".*"
+        path.write_text(json.dumps(spec))
+        with mock.patch.object(harness, "_bind_browser") as bind, self.assertRaises(SystemExit):
+            grade.grade_exploration(str(self.work), self.log)
+        bind.assert_not_called()
+
+    def test_runner_change_invalidates_launch_and_offline_grading(self):
+        self.prepare()
+        canary.fixture["EventLog"](self.log, self.work)
+        changed = self.work / "changed.py"
+        changed.write_text("# different runner")
+        original = harness.fixture_files
+
+        def files(rel):
+            return [str(changed)] if rel.endswith("/model-swap/eval.py") else original(rel)
+
+        with mock.patch.object(harness, "fixture_files", side_effect=files):
+            with self.assertRaisesRegex(SystemExit, "matrix or prompt"):
+                canary.canary(self.work, self.row[0], False)
+            self.unlock()
+            with self.assertRaisesRegex(SystemExit, "stale canary inputs"):
+                grade.grade_exploration(str(self.work), self.log)
+
+    def test_runner_is_part_of_both_registered_arms(self):
+        for suite in ("tr1", "explore"):
+            agent = canary.arm_spec(suite, "sonnet", 1)["agents"]["tr"]
+            self.assertIn("scripts/eval/model-swap/eval.py", agent["fixtures"])
+
     def test_prior_reset_wrong_arm_and_missing_log_all_stop_before_launch(self):
         self.prepare("explore")
         events = canary.fixture["EventLog"](self.log, self.work)
+        clean = self.log.read_bytes()
         events.write("reset", "/reset.html", "run=discarded")
         with self.assertRaisesRegex(SystemExit, "Reset"):
             canary.canary(self.work, self.row[0], True)
+        self.unlock()
+        self.log.write_bytes(clean)
+        with self.assertRaisesRegex(SystemExit, "Reset"):
+            canary.canary(self.work, self.row[0], True)
+        self.unlock()
+        self.assertEqual(grade.grade_exploration(str(self.work), self.log), ({}, [], 1))
         self.unlock()
         self.log.write_text('{"arm":"other"}\n')
         with self.assertRaisesRegex(SystemExit, "prepared arm"):
