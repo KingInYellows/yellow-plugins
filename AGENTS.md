@@ -331,6 +331,9 @@ rule id in parentheses is what the failure message cites.
 
 - Agents use `tools:` in frontmatter, never `allowed-tools:`; commands use
   `allowed-tools:` and list only the tools the command body calls directly.
+- Omit `permissionMode`, `hooks`, and `mcpServers` from plugin agent
+  frontmatter (RULE 26). Claude Code ignores those fields on plugin agents.
+  Configure plugin-wide hooks and MCP servers in the catalog.
 - A command that delegates to an agent lists `Agent` in `allowed-tools:`
   (`Task` is the pre-2.1.63 alias) and spells out the literal
   `subagent_type`, always in the three-segment form
