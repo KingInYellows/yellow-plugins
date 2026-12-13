@@ -21,11 +21,19 @@ yellow-core installations reported by the CLI. A project or local row
 must match this checkout. A missing library in a higher-ranked candidate
 lets the lookup continue to the next matching installation.
 
-For a regression test, unset the plugin root and give the CLI fixture an
+For a manual check, unset the plugin root and give the CLI fixture an
 absolute, versioned install path. Include a separate checkout with the
 same library names. Verify that a complete install wins and that removing
 a required library produces a lookup error when no other install qualifies.
 The checkout must never supply the missing library.
 
-Run `bats plugins/yellow-core/tests/stack-provider-root.bats` and
-`pnpm validate:snippets` to cover lookup behavior and both generated copies.
+## Automated coverage
+
+Run `bats plugins/yellow-core/tests/stack-provider-root.bats` for resolver
+behavior. Its install fixture uses an unversioned directory. The missing
+library test expects an empty resolver result, and a separate test searches
+for the error message in the command source. Neither executes the command
+against a versioned installation. Keep the manual check above until a test
+covers that layout and observes `stack_provider_error` at runtime.
+
+Run `pnpm validate:snippets` to detect drift in the generated copies.
