@@ -126,6 +126,10 @@ EOF
   cd "$TMP/project"
   run bash "$RUNNER" lc-cache-lookup react
   [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  LIST_JSON=$(jq -n --arg p "$TMP/project" '[{id:"yellow-research@yellow-plugins",scope:"project",projectPath:$p,enabled:true}]')
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
   [ "$output" = "active-140:react" ]
 }
 
@@ -271,6 +275,10 @@ EOF2
   cd "$TMP/worktree"
   run bash "$RUNNER" lc-cache-lookup react
   [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  LIST_JSON=$(jq -n --arg p "$CLAUDE_PROJECT_DIR" '[{id:"yellow-research@yellow-plugins",scope:"project",projectPath:$p,enabled:true}]')
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
   [ "$output" = "project-140:react" ]
 }
 
@@ -328,6 +336,8 @@ EOF2
   mkdir -p "$EXPECT_ROOT/sub" "$CLAUDE_PLUGIN_ROOT"
   make_stub_helper "$TMP/cache/yellow-plugins/yellow-research/1.4.0" lc-cache-lookup active
   cd "$EXPECT_ROOT/sub"
+  git init -q "$TMP/unrelated"
+  export GIT_DIR="$TMP/unrelated/.git" GIT_WORK_TREE="$TMP/unrelated"
   run bash "$RUNNER" lc-cache-lookup react
   [ "$status" -eq 0 ]
   [ "$output" = "active:react" ]
@@ -357,6 +367,8 @@ EOF2
   git init -q "$EXPECT_ROOT"
   mkdir -p "$SESSION_DIR" "$CLAUDE_PLUGIN_ROOT" "$res/scripts"
   export TOUCHED="$TMP/touched"
+  git init -q "$TMP/unrelated"
+  export GIT_DIR="$TMP/unrelated/.git" GIT_WORK_TREE="$TMP/unrelated"
   for helper in lc-cache-lookup lc-cache-write; do
     printf '%s\n' 'touch "$TOUCHED"' 'echo should-never-run' >"$res/scripts/$helper"
     for state in session-disabled root-disabled session-unknown root-unknown session-error; do
@@ -497,6 +509,10 @@ EOF2
   jq -n --arg p "$CLAUDE_PROJECT_DIR" --arg dir "$active" \
     '{plugins: {"yellow-research@yellow-plugins": [{scope:"project",projectPath:$p,installPath:$dir}]}}' \
     >"$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  LIST_JSON=$(jq -n --arg p "$CLAUDE_PROJECT_DIR" '[{id:"yellow-research@yellow-plugins",scope:"project",projectPath:$p,enabled:true}]')
   run bash "$RUNNER" lc-cache-lookup react
   [ "$status" -eq 0 ]
   [ "$output" = "registered:react" ]

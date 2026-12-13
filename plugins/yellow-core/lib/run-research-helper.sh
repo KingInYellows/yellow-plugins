@@ -49,6 +49,7 @@ plugin_list_json() {
 PROJECT=$(cd -P -- "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null && pwd -P) || exit 0
 # Only Git's explicit no-repository result permits a standalone session.
 # Other errors (including unsafe ownership) leave root settings unknown.
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_PREFIX
 if ! REPO_ROOT=$(LC_ALL=C git -C "$PROJECT" rev-parse --show-toplevel 2>&1); then
   [ "$REPO_ROOT" = 'fatal: not a git repository (or any of the parent directories): .git' ] || exit 0
   REPO_ROOT="$PROJECT"
@@ -57,11 +58,11 @@ fi
 [ -n "${CLAUDE_PROJECT_DIR:-}" ] || PROJECT="$REPO_ROOT"
 
 _research_enabled_at() {
-  local plugins install
+  local plugins install rows
   plugins=$(plugin_list_json "$2" 2>/dev/null) || return 1
   # Ignore other workspaces. Unknown scopes or ambiguous paths cannot
   # establish which install is active. Fall back only if installPath is absent.
-  install=$(printf '%s' "$plugins" | jq -esr --arg id "yellow-research@$1" \
+  rows=$(printf '%s' "$plugins" | jq -esr --arg id "yellow-research@$1" \
     --arg queried "$2" '
     select(length == 1) | .[0] | select(type == "array")
     | map(select(.id == $id))
@@ -73,7 +74,12 @@ _research_enabled_at() {
     | map(select((.scope != "project" and .scope != "local") or
                  .projectPath == $queried))
     | select(length > 0 and all(.enabled == true))
-    | map(select(has("installPath")) | .installPath) | unique
+    | select(all((has("installPath") | not) or (.installPath | type == "string" and startswith("/"))))
+    | @json
+  ' 2>/dev/null) || return 1
+  ENABLED_ROWS="$rows"
+  install=$(printf '%s' "$rows" | jq -er '
+    map(select(has("installPath")) | .installPath) | unique
     | select(length <= 1 and all(type == "string" and startswith("/")
                                  and (test("[[:cntrl:]]") | not)))
     | .[0] // ""
@@ -105,9 +111,13 @@ _active_research_version() {
   tab=$(printf '\t')
   # @tsv escapes literal backslashes. Filter control characters before
   # joining so read -r and the tab-delimited ranking pass keep paths intact.
-  ver=$(jq -r --arg key "yellow-research@$mkt" '
+  ver=$(jq -r --argjson enabled "$ENABLED_ROWS" --arg key "yellow-research@$mkt" '
       (.plugins[$key] // empty) | if type == "array" then .[] else . end
         | select(type == "object" and (.installPath | type) == "string")
+        | . as $row
+        | select(any($enabled[]; .scope == $row.scope and
+            (if .scope == "project" or .scope == "local" then .projectPath == $row.projectPath
+             else $row.projectPath == null end)))
         | [ (if .scope == "local" then 2 elif .scope == "project" then 1 else 0 end),
             ("p" + (.projectPath | if type == "string" then . else "" end)),
             .installPath ] | map(tostring)
