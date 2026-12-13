@@ -1,0 +1,29 @@
+scripts/eval/prompt-hooks/profile.js
+  s_27b4262e97fd58::t_7c8a617ef182b7 80
+  s_27b4262e97fd58::t_cda7191752503e 8,66-79,81-88,92-102,111-112,114
+  s_27b4262e97fd58::t_a7b881e7b1a71f 89-91
+scripts/eval/prompt-hooks/fenced-shell.bats
+  s_27b4262e97fd58::t_7c8a617ef182b7 708,740,753-757
+  s_27b4262e97fd58::t_83d691289ee6d5 689-707,709-739,741-752,758-766
+scripts/hooks/fenced-shell.js
+  s_27b4262e97fd58::t_cda7191752503e 223-227,235
+scripts/eval/prompt-hooks/README.md
+  s_27b4262e97fd58::t_a7b881e7b1a71f 44-48,363-365,376-377
+  s_27b4262e97fd58::t_11ca2d2aee5078 43,358-362,366-375
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b2835f2566cf8b4a097ba82768a72a319dd46ac1",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
