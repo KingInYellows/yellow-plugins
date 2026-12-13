@@ -31,10 +31,19 @@ and report "Dashboard check failed. Verify shell environment." Include the path
 if the script is unavailable. Do not reconstruct or read the script as a prompt.
 
 ```bash
-case "${CLAUDE_PLUGIN_ROOT:-}" in
-  /*) ( . "${CLAUDE_PLUGIN_ROOT}/lib/setup-all-dashboard.sh" ) ;;
-  *) printf '%s\n' 'Missing absolute yellow-core plugin root' >&2 && false ;;
-esac
+(
+  _setup_root="${CLAUDE_PLUGIN_ROOT}"
+  while [ "${_setup_root%/}" != "$_setup_root" ]; do _setup_root=${_setup_root%/}; done
+  case "$_setup_root" in /*) ;; *) exit 1 ;; esac
+  case "$_setup_root/" in */./* | */../*) exit 1 ;; esac
+  _dashboard="$_setup_root/lib/setup-all-dashboard.sh"
+  if [ -L "$_setup_root" ] || [ -L "$_setup_root/lib" ] || [ -L "$_dashboard" ] ||
+     [ ! -f "$_dashboard" ] || [ ! -r "$_dashboard" ]; then
+    printf 'Unavailable dashboard: %s\n' "$_dashboard" >&2
+    exit 1
+  fi
+  . "$_dashboard"
+)
 ```
 
 ### Step 1.5: Session MCP Visibility (ToolSearch probes)
@@ -70,7 +79,12 @@ Do not infer readiness from missing evidence.
 
 ### Step 2: Classify Plugin Status
 
-Classify each installed plugin as **READY**, **PARTIAL**, or **NEEDS SETUP**.
+If `plugin_source` names the plugin cache, installation and enablement are
+UNKNOWN for every row. Report the cached copies as diagnostic evidence, ask
+the user to retry `claude plugin list --json` and stop without offering setup.
+
+For a confirmed install, use the status in its classification rule. Retain
+UNKNOWN when a probe cannot establish readiness.
 
 If Step 1 printed `plugin_cache: NOT FOUND` OR
 `plugin_cache_warning: unable to inspect plugin cache` (both only appear when
@@ -93,9 +107,7 @@ copy belongs to a project- or local-scope install in another repository:
 never suggest clearing it, which would break that repository. If a plugin shows `NOT
 ENABLED`, classify it as **DISABLED**, skip all other checks, and never offer
 its setup; wherever a rule below requires another plugin to be "installed",
-`NOT ENABLED` counts as not installed. If `plugin_source` names the plugin
-cache, say in the summary that installed state may include stale copies
-because `claude plugin list --json` could not be read.
+`NOT ENABLED` counts as not installed.
 
 `stack_probe_target` says which stacked-PR provider's CLI Step 1 probed
 (`/stack:status` uses the same rule). When it is `github`, the `gt`,
@@ -105,7 +117,8 @@ when it is `graphite`, the `gh_stack_ext` and `gh_stack_git` rows read
 report the other provider as needing setup because of it, and never run `gt`
 or `gh stack` yourself to fill the gap.
 
-If all rows are NOT INSTALLED, go directly to the no-plugins branch of Step 3.
+If all rows are NOT INSTALLED, skip classification. On the first pass use the
+no-plugins branch of Step 3. During Step 5 report the result and stop.
 Otherwise use the following rules before displaying or offering anything.
 
 Read `${CLAUDE_PLUGIN_ROOT}/references/setup-all/classification.md` and apply its
@@ -138,7 +151,8 @@ drift from the marketplace silently.
 member appears in the dashboard, because all can be installed and their
 readiness is worth reporting. Only the **enabled** one is offered for setup:
 
-1. Determine the group's enabled member. For `stacked-pr`, use `/stack:status`
+1. Skip groups with no installed members. Otherwise determine the group's
+   enabled member. For `stacked-pr`, use `/stack:status`
    (or the `stack-provider-router` skill). For `remote-agent`, read Step 1's
    `remote_agent_state` row: the dashboard already ran
    `lib/remote-agent-provider-state.js classify` (the classifier
@@ -181,38 +195,44 @@ readiness is worth reporting. Only the **enabled** one is offered for setup:
 
 ### Step 3: Decision — Interactive Setup
 
-Wait for a positive AskUserQuestion answer before any Skill call. A missing,
+Step 2.5 permits the read-only provider check before consent. Wait for a
+positive AskUserQuestion answer before any setup Skill call. A missing,
 ambiguous or cancelled answer selects nothing. Stop and show the dashboard.
-Never treat the initial request to check readiness as consent.
+The initial request to check readiness grants no setup consent.
+
+Build one selection list. Include only installed, enabled plugins classified
+NEEDS SETUP or PARTIAL after Step 2.5. For provider groups require the selected
+member and an unambiguous state. Never count or offer UNKNOWN, DISABLED,
+NOT USED, inactive providers or stale cache copies. Report their details.
 
 **If 0 marketplace plugins are installed (all are NOT INSTALLED):**
 
 Display: "No marketplace plugins are installed. Install plugins first, then run
 `/setup:all` again." Stop.
 
-**If all installed plugins are READY** (ignoring DISABLED and NOT USED rows,
-which never need setup):
+**If the list is empty and any status or provider is unresolved**, report the
+dashboard and the unresolved checks, then stop. Do the same if all installed
+plugins are disabled or unused.
+
+**If all active installed plugins are READY** (ignoring DISABLED and NOT USED
+rows, which never need setup):
 
 Display: "All installed plugins are configured." If any plugins are NOT
 INSTALLED, also display: "X plugin(s) not installed: [list]." If any are
 DISABLED or NOT USED, list them too, with their detail.
 
-If `yellow-core` is installed, use AskUserQuestion with options:
+If `yellow-core` is READY, use AskUserQuestion with options:
 
 - "Run statusline refresh"
 - "Done"
 
-If the user chooses "Run statusline refresh", invoke `Skill` with
-`skill: "statusline:setup"` and continue to Step 5. For "Done", stop.
-
-If `yellow-core` is not installed, stop after the summary.
+For "Run statusline refresh", select only `yellow-core` and go to Step 4.
+For "Done" or if `yellow-core` is unavailable, stop after the summary.
 
 **If 1+ installed plugins are NEEDS SETUP or PARTIAL:**
 
-Count only installed plugins that are not READY. Exclude NOT INSTALLED,
-DISABLED and NOT USED plugins from the count and from selection lists. Also exclude the non-enabled member of
-any alternative provider group (Step 2.5) — it is reported, never offered, and
-must not inflate the "N plugins need attention" count. Use AskUserQuestion:
+Use the selection list above. If it is empty, report the excluded rows and
+stop. Otherwise N is its length. Use AskUserQuestion:
 
 "N plugins need attention. How would you like to proceed?"
 
@@ -307,12 +327,13 @@ failure and continue with the next selection.
 
 ### Step 5: Final Summary
 
-After the final Skill returns, repeat Steps 1 through 2.5 once. Run a fresh
+After the final setup returns, repeat Steps 1 through 2.5 once. Run a fresh
 dashboard, repeat all four ToolSearch probes, read the credential and drift
 reference again and rerun both probes. Read the classification rules again
 for installed plugins. Apply the same failure stops. A setup acknowledgement
 alone cannot establish readiness. If a refresh fails, report what ran and mark
-the resulting status unknown. Never retry a setup automatically.
+the resulting status unknown. End with the summary below. Do not return to
+the menu or retry any setup.
 
 Show only status changes, counts and remaining issues.
 

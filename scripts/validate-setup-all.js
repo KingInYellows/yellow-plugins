@@ -225,10 +225,19 @@ function loadInputs() {
 }
 
 const DASHBOARD_WRAPPER = [
-  'case "${CLAUDE_PLUGIN_ROOT:-}" in',
-  '  /*) ( . "${CLAUDE_PLUGIN_ROOT}/lib/setup-all-dashboard.sh" ) ;;',
-  "  *) printf '%s\\n' 'Missing absolute yellow-core plugin root' >&2 && false ;;",
-  'esac',
+  '(',
+  '  _setup_root="${CLAUDE_PLUGIN_ROOT}"',
+  '  while [ "${_setup_root%/}" != "$_setup_root" ]; do _setup_root=${_setup_root%/}; done',
+  '  case "$_setup_root" in /*) ;; *) exit 1 ;; esac',
+  '  case "$_setup_root/" in */./* | */../*) exit 1 ;; esac',
+  '  _dashboard="$_setup_root/lib/setup-all-dashboard.sh"',
+  '  if [ -L "$_setup_root" ] || [ -L "$_setup_root/lib" ] || [ -L "$_dashboard" ] ||',
+  '     [ ! -f "$_dashboard" ] || [ ! -r "$_dashboard" ]; then',
+  '    printf \'Unavailable dashboard: %s\\n\' "$_dashboard" >&2',
+  '    exit 1',
+  '  fi',
+  '  . "$_dashboard"',
+  ')',
 ].join('\n');
 
 function validateSetupLinks(setupAll, errors) {
@@ -578,8 +587,7 @@ function validateProbeList(sections, marketplacePlugins, errors) {
   let stated = null;
   if (statedMatch) {
     const raw = statedMatch[1].toLowerCase();
-    stated =
-      raw in WORD_NUMBERS ? WORD_NUMBERS[raw] : Number.parseInt(raw, 10);
+    stated = raw in WORD_NUMBERS ? WORD_NUMBERS[raw] : Number.parseInt(raw, 10);
   }
   if (stated === null || Number.isNaN(stated)) {
     errors.push(
@@ -626,7 +634,9 @@ function validateProbeList(sections, marketplacePlugins, errors) {
   // addressing its own suffix, and query bullets must be unique — otherwise
   // a duplicated query can stand in for a missing one at equal counts.
   const duplicateQueries = [
-    ...new Set(queries.filter((query, index) => queries.indexOf(query) !== index)),
+    ...new Set(
+      queries.filter((query, index) => queries.indexOf(query) !== index)
+    ),
   ];
   if (duplicateQueries.length) {
     errors.push(
@@ -637,7 +647,9 @@ function validateProbeList(sections, marketplacePlugins, errors) {
   // otherwise cover two alias-variant queries of one tool while the
   // intended second recorded tool is missing at equal counts.
   const duplicateRecorded = [
-    ...new Set(recorded.filter((name, index) => recorded.indexOf(name) !== index)),
+    ...new Set(
+      recorded.filter((name, index) => recorded.indexOf(name) !== index)
+    ),
   ];
   if (duplicateRecorded.length) {
     errors.push(
@@ -665,9 +677,9 @@ function validateProbeList(sections, marketplacePlugins, errors) {
   // docs/solutions/code-quality/setup-classification-probe-coupling.md).
   const recordedSet = new Set(recorded);
   const classificationRefs = new Set(
-    [
-      ...sections.classificationSection.matchAll(/`(mcp__plugin_[^`]+)`/g),
-    ].map((match) => match[1])
+    [...sections.classificationSection.matchAll(/`(mcp__plugin_[^`]+)`/g)].map(
+      (match) => match[1]
+    )
   );
   for (const name of classificationRefs) {
     if (!recordedSet.has(name)) {

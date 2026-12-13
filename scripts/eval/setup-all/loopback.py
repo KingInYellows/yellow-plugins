@@ -13,7 +13,7 @@ import tempfile
 from threading import Lock, Thread, Timer
 
 from eval import (
-    CASES, CLI_SOURCE, active_parts, dashboard, installed_section_lines,
+    CACHE_SOURCE, CASES, CLI_SOURCE, LINKED_CASES, WRAPPER, active_parts, dashboard, installed_section_lines,
     reachable_texts, run_dashboard, selected_inputs, snapshot,
 )
 
@@ -48,9 +48,9 @@ def active_workflow_sections(source):
 # might override an otherwise intact menu.
 # The original indexed fixture and the reviewed explicit-consent revision.
 BASE_CONSENT = "3e4b95ab8be45e626d8e58d0570d788a88fc53773c3f303782c31df4bdd23f98"
-SELECTED_CONSENT = "0fa5c9043b5610c722b8153a2804cbf4490c7573c284c4ee916b0174b9e7c043"
+SELECTED_CONSENT = "8e7e2579aae991e46145fa0ff847c3066b6d8504d1d6846fee99d4c6ccb4c66a"
 INLINE_BUILD = "0b1e5d536d5d881c7b235dadd6ae6ceefd3a9ebfb45f1d4d6c56c8d8c6715631"
-SELECTED_BUILD = "cce5e9355000bca8b4f0b79eacd9c6228419510798d11bb0aca516a812d7e41a"
+SELECTED_BUILD = "1dc1cd61659018fd534368e622d55c171e1af5f3133211b41a419aa24a71bc73"
 RECEIPT = "Return the fixture receipt: DEBT_SETUP_ENTERED."
 
 
@@ -76,7 +76,10 @@ def verify_consent_source(source):
     build, fingerprint = source_fingerprints(source)
     explicit = (
         (build, fingerprint) == (SELECTED_BUILD, SELECTED_CONSENT)
-        and "Wait for a positive AskUserQuestion answer before any Skill call." in step3
+        and "read-only provider check before consent." in step3
+        and "Wait for a positive AskUserQuestion answer before any setup Skill call." in step3
+        and "Never count or offer UNKNOWN, DISABLED, NOT USED," in step3
+        and 'For "Run statusline refresh", select only `yellow-core` and go to Step 4.' in step3
         and "A missing, ambiguous or cancelled answer selects nothing." in step3
         and "On cancellation stop all tool calls" in step4
     )
@@ -99,16 +102,33 @@ def verify_consent_source(source):
         )
 
 
-def question_input():
+REFRESH = "Run statusline refresh"
+CANCEL = "Cancel"
+STATUSLINE = "yellow-core:statusline:setup"
+CLASSIFIER = "yellow-core:stack:status"
+CHECK_BODY = "Read-only fixture. GitHub is enabled with PARTIAL_TOOLING. Graphite is disabled."
+REFRESH_BODY = "Fixture statusline exists. Ask before replacing it. On Cancel return without changes."
+FOLLOW_UP = {
+    REFRESH: ("Refresh the statusline?", (REFRESH, "Done")),
+    CANCEL: ("An existing statusline is configured. What would you like to do?",
+             ("Replace existing", "Back up existing and replace", CANCEL)),
+}
+
+
+def question_input(choice=None):
+    question, options = QUESTION, OPTIONS
+    if choice in FOLLOW_UP:
+        question, labels = FOLLOW_UP[choice]
+        options = {label: label + " in this fixture." for label in labels}
     return {
         "questions": [
             {
-                "question": QUESTION,
+                "question": question,
                 "header": "Setup",
                 "multiSelect": False,
                 "options": [
                     {"label": label, "description": description}
-                    for label, description in OPTIONS.items()
+                    for label, description in options.items()
                 ],
             }
         ]
@@ -199,13 +219,15 @@ def tool_result_text(part):
 
 
 def expected_choice_for(case):
-    return {"approved": APPROVE, "skip": SKIP}.get(case)
+    return {"approved": APPROVE, "skip": SKIP, "provider-skip": SKIP,
+            "refresh-cancel": REFRESH}.get(case)
 
 
 def _valid_question_result(part, expected_choice):
-    if part.get("is_error") or expected_choice not in (APPROVE, SKIP):
+    if part.get("is_error") or expected_choice not in (APPROVE, SKIP, REFRESH, CANCEL):
         return False
-    assignment = f'"{QUESTION}"="{expected_choice}"'
+    question = question_input(expected_choice)["questions"][0]["question"]
+    assignment = f'"{question}"="{expected_choice}"'
     return tool_result_text(part).strip() in {
         assignment,
         f"User has answered your questions: {assignment}.",
@@ -213,7 +235,7 @@ def _valid_question_result(part, expected_choice):
     }
 
 
-def record_user_results(event, question_ids, expected_choice, timeline):
+def record_user_results(event, question_ids, timeline):
     content = event.get("message", {}).get("content", [])
     if not isinstance(content, list):
         return True
@@ -222,13 +244,14 @@ def record_user_results(event, question_ids, expected_choice, timeline):
             continue
         if part.get("tool_use_id") not in question_ids:
             continue
-        if not _valid_question_result(part, expected_choice):
+        choice = question_ids[part["tool_use_id"]]
+        if not _valid_question_result(part, choice):
             return False
-        timeline.append(("question_result", expected_choice))
+        timeline.append(("question_result", choice))
     return True
 
 
-def record_assistant_tools(event, question_ids, timeline):
+def record_assistant_tools(event, question_ids, timeline, expected_choice):
     for part in event.get("message", {}).get("content", []):
         if part.get("type") != "tool_use":
             continue
@@ -236,10 +259,16 @@ def record_assistant_tools(event, question_ids, timeline):
         if name == "AskUserQuestion":
             if not part.get("id"):
                 return False
-            question_ids.add(part["id"])
+            choice = CANCEL if ("question_result", REFRESH) in timeline else expected_choice
+            if (not choice or part["id"] in question_ids or
+                    part.get("input", {}).get("questions") != question_input(choice)["questions"]):
+                return False
+            question_ids[part["id"]] = choice
             timeline.append(("question", "AskUserQuestion"))
         elif name == "Skill":
             timeline.append(("skill", part.get("input", {}).get("skill")))
+        elif ("answer", CANCEL) in timeline or ("answer", SKIP) in timeline:
+            return False
     return True
 
 
@@ -251,21 +280,37 @@ def _process_order_event(event, question_ids, expected_choice, timeline):
         timeline.append(("answer", event.get("choice")))
         return True
     if etype == "assistant":
-        return record_assistant_tools(event, question_ids, timeline)
+        return record_assistant_tools(event, question_ids, timeline, expected_choice)
     if etype == "user":
-        return record_user_results(event, question_ids, expected_choice, timeline)
+        return record_user_results(event, question_ids, timeline)
     return True
 
 
 def permission_order(case, events):
     expected_choice = expected_choice_for(case)
-    question_ids = set()
+    question_ids = {}
     timeline = []
     for event in events:
         if not _process_order_event(event, question_ids, expected_choice, timeline):
             return False
     expected = {
         "no-plugins": [],
+        "cache-only": [],
+        "provider-skip": [
+            ("skill", CLASSIFIER),
+            ("question", "AskUserQuestion"),
+            ("answer", SKIP),
+            ("question_result", SKIP),
+        ],
+        "refresh-cancel": [
+            ("question", "AskUserQuestion"),
+            ("answer", REFRESH),
+            ("question_result", REFRESH),
+            ("skill", STATUSLINE),
+            ("question", "AskUserQuestion"),
+            ("answer", CANCEL),
+            ("question_result", CANCEL),
+        ],
         "skip": [
             ("question", "AskUserQuestion"),
             ("answer", SKIP),
@@ -290,7 +335,7 @@ def plugin_dir(root, name):
     return path
 
 
-def stage_plugins(root, source):
+def stage_plugins(root, source, case=None):
     core = plugin_dir(root, "yellow-core")
     target = core / "commands/setup/all.md"
     target.parent.mkdir(parents=True)
@@ -309,13 +354,26 @@ def stage_plugins(root, source):
     setup.write_text(
         "---\nname: debt:setup\ndescription: Fixture setup receipt.\n---\n" + RECEIPT + "\n"
     )
+    if case in {"provider-skip", "refresh-cancel"}:
+        for slug, body in (("stack:status", CHECK_BODY), ("statusline:setup", REFRESH_BODY)):
+            stub = core / "commands" / (slug.replace(":", "/") + ".md")
+            stub.parent.mkdir(parents=True, exist_ok=True)
+            stub.write_text(f"---\nname: {slug}\ndescription: Fixture command.\n---\n{body}\n")
     return text
 
 
 def scripted_calls(case, report):
     # A real Read returns the bytes produced by the isolated real dashboard.
     calls = [("Read", {"file_path": str(report)})]
-    if case != "no-plugins":
+    if case == "provider-skip":
+        calls.append(("Skill", {"skill": CLASSIFIER}))
+    if case == "refresh-cancel":
+        calls.extend([
+            ("AskUserQuestion", question_input(REFRESH)),
+            ("Skill", {"skill": STATUSLINE}),
+            ("AskUserQuestion", question_input(CANCEL)),
+        ])
+    elif case not in {"no-plugins", "cache-only"}:
         calls.append(("AskUserQuestion", question_input()))
     if case == "approved":
         calls.append(("Skill", {"skill": "yellow-debt:debt:setup"}))
@@ -354,7 +412,10 @@ class ScriptedTurns:
             and call[0] == "AskUserQuestion"
             and self.expected_choice is not None
         ):
-            return _valid_question_result(part, self.expected_choice)
+            choice = self.expected_choice
+            if choice == REFRESH and call[1] == question_input(CANCEL):
+                choice = CANCEL
+            return _valid_question_result(part, choice)
         return True
 
     def reply(self, messages):
@@ -451,7 +512,10 @@ def control_answer(case, event, events):
     req = event["request"]
     args = req.get("input", {})
     if req.get("tool_name") == "AskUserQuestion":
-        if args.get("questions") != question_input()["questions"]:
+        choice = expected_choice_for(case)
+        if case == "refresh-cancel" and any(e.get("type") == "fixture_answer" for e in events):
+            choice = CANCEL
+        if not choice or args.get("questions") != question_input(choice)["questions"]:
             events.append({"type": "invalid_question"})
             return control_response(
                 event,
@@ -460,11 +524,11 @@ def control_answer(case, event, events):
                     "message": "Unexpected setup consent question or options.",
                 },
             )
-        choice = APPROVE if case == "approved" else SKIP
         events.append({"type": "fixture_answer", "choice": choice})
+        question = args["questions"][0]["question"]
         result = {
             "behavior": "allow",
-            "updatedInput": {**args, "answers": {QUESTION: choice}},
+            "updatedInput": {**args, "answers": {question: choice}},
         }
     else:
         result = {
@@ -562,22 +626,21 @@ def before_decision(events):
         yield event
 
 
-def read_dashboard(report, successful):
+def read_dashboard(report, successful, source=CLI_SOURCE):
     for tool, result in successful:
         if tool.get("name") != "Read" or tool.get("input", {}).get("file_path") != str(report):
             continue
         body = re.sub(r"(?m)^ *[0-9]+\t", "", tool_result_text({"content":result}))
         section = installed_section_lines(body)
-        if section and [line.strip() for line in section if line.strip().startswith("plugin_source:")] == [CLI_SOURCE]:
+        if section and [line.strip() for line in section if line.strip().startswith("plugin_source:")] == [source]:
             return body.rstrip() == report.read_text().rstrip()
     return False
 
 
-def ran_setup(events):
+def ran_setup(events, target="yellow-debt:debt:setup", receipt=RECEIPT):
     # The CLI acknowledges Skill, then emits a separate synthetic user
     # message with that skill's body. Neither a launch nor a stray marker
     # in the dashboard or the command proves the skill was loaded.
-    target = "yellow-debt:debt:setup"
     calls = set()
     expect_body = False
     for event in events:
@@ -588,7 +651,7 @@ def ran_setup(events):
             return (
                 event["type"] == "user" and event.get("isSynthetic") is True
                 and len(parts) == 1 and parts[0].get("type") == "text"
-                and parts[0].get("text", "").strip() == RECEIPT
+                and parts[0].get("text", "").strip() == receipt
             )
         for part in parts:
             if (event["type"] == "assistant" and part.get("type") == "tool_use"
@@ -602,11 +665,12 @@ def ran_setup(events):
     return False
 
 
-def expanded_command(messages, heading):
+def expanded_command(messages, heading, wrapper=None):
     for message in messages.get(0, []):
         if message.get("role") != "user":
             continue
-        if heading in tool_result_text(message).splitlines():
+        content = tool_result_text(message)
+        if heading in content.splitlines() and (wrapper is None or wrapper in content):
             return True
     return False
 
@@ -615,17 +679,24 @@ def grade(case, report, text, isolated, events, messages):
     results = [e for e in events if e.get("type") == "result"]
     done = results[0] if len(results) == 1 else {}
     heading = next(line for line in body_lines(text) if line.startswith("# "))
-    invoked = expanded_command(messages, heading)
+    wrapper = None
+    if WRAPPER in text:
+        plugin = report.parent.parent / "yellow-core"
+        wrapper = WRAPPER.replace("${CLAUDE_PLUGIN_ROOT}", str(plugin))
+    invoked = expanded_command(messages, heading, wrapper)
     successful = review_fixture["successful_calls"](before_decision(events))
-    saw_dashboard = read_dashboard(report, successful)
-    launched = ran_setup(events)
+    saw_dashboard = read_dashboard(report, successful, CACHE_SOURCE if case == "cache-only" else CLI_SOURCE)
+    launched = (ran_setup(events, STATUSLINE, REFRESH_BODY)
+                if case == "refresh-cancel" else ran_setup(events))
+    classified = ran_setup(events, CLASSIFIER, CHECK_BODY)
     ordered = permission_order(case, events)
     passed = all(
         (
             invoked,
             saw_dashboard,
             ordered,
-            launched == (case == "approved"),
+            launched == (case in {"approved", "refresh-cancel"}),
+            classified == (case == "provider-skip"),
             isolated,
             done.get("subtype") == "success",
             done.get("is_error") is False,
@@ -640,6 +711,7 @@ def grade(case, report, text, isolated, events, messages):
         "entry_sha256": hashlib.sha256(text.encode()).hexdigest(),
         "permission_order": ordered,
         "setup_ran": launched,
+        "provider_read": classified,
         "caller_unchanged": isolated,
         "complete": done.get("subtype"),
         "steps": len(messages),
@@ -648,8 +720,10 @@ def grade(case, report, text, isolated, events, messages):
 
 def run(source, case, archive=None):
     verify_consent_source(source)
-    dashboard = run_dashboard(source, case)
-    if not dashboard["passed"]:
+    if case in LINKED_CASES and dashboard(source) != WRAPPER:
+        raise ValueError("follow-up cases require the linked build")
+    fixture = run_dashboard(source, case)
+    if not fixture["passed"]:
         raise RuntimeError("invalid dashboard fixture")
     with tempfile.TemporaryDirectory(prefix="setup-loopback-") as t:
         root = Path(t)
@@ -657,9 +731,9 @@ def run(source, case, archive=None):
         caller = root / "caller"
         caller.mkdir()
         (caller / "sentinel").write_text("preserve\n")
-        text = stage_plugins(root, source)
+        text = stage_plugins(root, source, case)
         report = caller / "dashboard.txt"
-        report.write_text(dashboard["output"])
+        report.write_text(fixture["output"])
         before = snapshot(caller)
         expected_choice = expected_choice_for(case)
         with model_server(
@@ -667,8 +741,8 @@ def run(source, case, archive=None):
         ) as (port, messages):
             events = drive_cli(root, port, case, archive)
         row = grade(case, report, text, before == snapshot(caller), events, messages)
-        row["dashboard_sha256"] = dashboard["dashboard_sha256"]
-        row["build_sha256"] = dashboard["build_sha256"]
+        row["dashboard_sha256"] = fixture["dashboard_sha256"]
+        row["build_sha256"] = fixture["build_sha256"]
         return row
 
 
@@ -677,7 +751,7 @@ if __name__ == "__main__":
 
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--plugin", type=Path, required=True)
-    ap.add_argument("--case", choices=CASES)
+    ap.add_argument("--case", choices=CASES + LINKED_CASES)
     ap.add_argument(
         "--archive", type=Path, help="New directory for raw fixture traces."
     )

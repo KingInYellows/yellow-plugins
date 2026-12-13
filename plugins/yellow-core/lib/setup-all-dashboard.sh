@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # shell-compat: library
 # Source inside a subshell so the probes see the caller's shell and cwd.
 # Snapshot tool paths upfront to avoid PATH drift in long scripts
@@ -82,7 +83,8 @@ if [ -z "$repo_top" ] && [ -n "$_stack_cores" ]; then
   ' 2>/dev/null) || _stack_rows=$_plugin_list_json
 fi
 _stack_target=$(printf '%s\n' "$_stack_cores" | while IFS= read -r _stack_core; do
-  [ -n "$_stack_core" ] && [ -f "$_stack_core/lib/stack-provider-state.js" ] || continue
+  [ -n "$_stack_core" ] || continue
+  [ -f "$_stack_core/lib/stack-provider-state.js" ] || continue
   if _t=$(printf '%s' "$_stack_rows" | node "$_stack_core/lib/stack-provider-state.js" target \
       --plugins-file - --intent-file "${repo_top:-.}/.yellow-stack.yml" --project-path "$repo_top" 2>/dev/null); then
     printf '%s' "$_t"
@@ -183,8 +185,8 @@ fi
 # accepts it (lib/install-ruvector.sh validate_paths): physically under HOME
 # or /tmp, or under an absolute, non-system CLAUDE_CONFIG_DIR / XDG_DATA_HOME.
 _rv_sys() { case "${1}" in ''|/|/bin|/bin/*|/boot|/boot/*|/dev|/dev/*|/etc|/etc/*|/lib|/lib/*|/lib32|/lib32/*|/lib64|/lib64/*|/libx32|/libx32/*|/proc|/proc/*|/run|/run/*|/sbin|/sbin/*|/sys|/sys/*|/usr|/usr/*|/var|/var/*|/System|/System/*|/Library|/Library/*|/private/etc|/private/etc/*|/private/var|/private/var/*) return 0 ;; esac; return 1; }
-_rv_base_ok() { case "${1}" in /*) _rv_b=$(CDPATH= cd -P -- "${1}" 2>/dev/null && pwd) && ! _rv_sys "$_rv_b" ;; *) return 1 ;; esac; }
-_rv_home=$(CDPATH= cd -P -- "${HOME:-/nonexistent}" 2>/dev/null && pwd) || _rv_home="/__unset__"
+_rv_base_ok() { case "${1}" in /*) _rv_b=$(CDPATH='' cd -P -- "${1}" 2>/dev/null && pwd) && ! _rv_sys "$_rv_b" ;; *) return 1 ;; esac; }
+_rv_home=$(CDPATH='' cd -P -- "${HOME:-/nonexistent}" 2>/dev/null && pwd) || _rv_home="/__unset__"
 # _rv_probe <cli.js> — `node <cli.js> --version`, bounded to 10s: GNU
 # timeout or gtimeout when present, otherwise (stock macOS) a background run
 # with a watchdog that kills it, so a hanging install never stalls /setup:all.
@@ -231,11 +233,19 @@ case "${XDG_DATA_HOME:-}" in /*) _rv_xdg=$XDG_DATA_HOME ;; *) _rv_xdg="$HOME/.lo
 if [ -n "${ZSH_VERSION:-}" ]; then setopt NULL_GLOB; fi
 for _rv_d in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/data/yellow-ruvector*/ "${_rv_xdg}/yellow-ruvector/"; do
   [ -f "${_rv_d}current/node_modules/ruvector/bin/cli.js" ] || continue
-  _rv_p=$(CDPATH= cd -P -- "$_rv_d" 2>/dev/null && pwd) || continue
+  _rv_p=$(CDPATH='' cd -P -- "$_rv_d" 2>/dev/null && pwd) || continue
   case "$_rv_p" in
     "$_rv_home"/*|/tmp/*|/private/tmp/*) ;;
-    */plugins/data/*) [ -n "${CLAUDE_CONFIG_DIR:-}" ] && _rv_base_ok "$CLAUDE_CONFIG_DIR" && case "$_rv_p" in "$_rv_b"/plugins/data/?*) ;; *) false ;; esac || continue ;;
-    *) [ "$_rv_xdg" = "${XDG_DATA_HOME:-}" ] && _rv_base_ok "$_rv_xdg" && [ "$_rv_p" = "$_rv_b/yellow-ruvector" ] || continue ;;
+    */plugins/data/*)
+      [ -n "${CLAUDE_CONFIG_DIR:-}" ] || continue
+      _rv_base_ok "$CLAUDE_CONFIG_DIR" || continue
+      case "$_rv_p" in "$_rv_b"/plugins/data/?*) ;; *) continue ;; esac
+      ;;
+    *)
+      [ "$_rv_xdg" = "${XDG_DATA_HOME:-}" ] || continue
+      _rv_base_ok "$_rv_xdg" || continue
+      [ "$_rv_p" = "$_rv_b/yellow-ruvector" ] || continue
+      ;;
   esac
   # `current` must name a sibling install-* dir, and every component down to
   # cli.js must be a real directory or regular file inside it: a tampered
@@ -244,10 +254,14 @@ for _rv_d in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/data/yellow-ruvector*
   case "$_rv_t" in */*|'') continue ;; install-?*) ;; *) continue ;; esac
   _rv_i="${_rv_p}/${_rv_t}"
   for _rv_c in "$_rv_i" "$_rv_i/node_modules" "$_rv_i/node_modules/ruvector" "$_rv_i/node_modules/ruvector/bin"; do
-    [ -d "$_rv_c" ] && [ ! -L "$_rv_c" ] || continue 2
+    [ -d "$_rv_c" ] || continue 2
+    [ ! -L "$_rv_c" ] || continue 2
   done
   _rv_cli="$_rv_i/node_modules/ruvector/bin/cli.js"
-  [ -f "$_rv_cli" ] && [ ! -L "$_rv_cli" ] || { _rv_cli=""; continue; }
+  if [ ! -f "$_rv_cli" ] || [ -L "$_rv_cli" ]; then
+    _rv_cli=""
+    continue
+  fi
   _rv_ver=$(_rv_probe "$_rv_cli") || _rv_ver=""
   # The output comes from files on disk (a stale or tampered install): keep
   # it only when its first line is a plain version string, else the install
@@ -330,37 +344,72 @@ else
 fi
 
 printf '\n=== Environment Variables ===\n'
+# Pass names and fixed status labels only. Values stay in presence tests.
+_setup_env_row() {
+  printf '%-27s%s\n' "$1:" "$2"
+}
 if [ -n "${MORPH_API_KEY:-}" ]; then
-  printf 'MORPH_API_KEY:             set (shell env)\n'
+  _setup_env_row MORPH_API_KEY 'set (shell env)'
 elif grep -qE '"morph_api_key"[[:space:]]*:' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json" 2>/dev/null; then
-  printf 'MORPH_API_KEY:             set (userConfig)\n'
+  _setup_env_row MORPH_API_KEY 'set (userConfig)'
 else
-  printf 'MORPH_API_KEY:             NOT SET (run /morph:setup if you configured via keychain)\n'
+  _setup_env_row MORPH_API_KEY 'NOT SET (run /morph:setup if you configured via keychain)'
 fi
 # yellow-cursor has no userConfig: the CLI reads CURSOR_API_KEY or the SDK's stored login.
-[ -n "${CURSOR_API_KEY:-}" ] && printf 'CURSOR_API_KEY:            set (shell env)\n' || printf 'CURSOR_API_KEY:            NOT SET (export it, or use the Cursor stored login; /cursor:setup verifies)\n'
-[ -f "$HOME/.cursor/sdk/auth.json" ] && printf 'cursor_stored_login:       present\n' || printf 'cursor_stored_login:       missing\n'
-if [ -n "${DEVIN_SERVICE_USER_TOKEN:-}" ]; then
-  printf 'DEVIN_SERVICE_USER_TOKEN:  set (shell env)\n'
-elif grep -qE '"devin_service_user_token"[[:space:]]*:' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json" 2>/dev/null; then
-  printf 'DEVIN_SERVICE_USER_TOKEN:  set (userConfig)\n'
+if [ -n "${CURSOR_API_KEY:-}" ]; then
+  _setup_env_row CURSOR_API_KEY 'set (shell env)'
 else
-  printf 'DEVIN_SERVICE_USER_TOKEN:  NOT SET (run /devin:setup if you configured via keychain)\n'
+  _setup_env_row CURSOR_API_KEY 'NOT SET (export it, or use the Cursor stored login; /cursor:setup verifies)'
+fi
+if [ -f "$HOME/.cursor/sdk/auth.json" ]; then
+  _setup_env_row cursor_stored_login 'present'
+else
+  _setup_env_row cursor_stored_login 'missing'
+fi
+if [ -n "${DEVIN_SERVICE_USER_TOKEN:-}" ]; then
+  _setup_env_row DEVIN_SERVICE_USER_TOKEN 'set (shell env)'
+elif grep -qE '"devin_service_user_token"[[:space:]]*:' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json" 2>/dev/null; then
+  _setup_env_row DEVIN_SERVICE_USER_TOKEN 'set (userConfig)'
+else
+  _setup_env_row DEVIN_SERVICE_USER_TOKEN 'NOT SET (run /devin:setup if you configured via keychain)'
 fi
 if [ -n "${DEVIN_ORG_ID:-}" ]; then
-  printf 'DEVIN_ORG_ID:              set (shell env)\n'
+  _setup_env_row DEVIN_ORG_ID 'set (shell env)'
 elif grep -qE '"devin_org_id"[[:space:]]*:' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json" 2>/dev/null; then
-  printf 'DEVIN_ORG_ID:              set (userConfig)\n'
+  _setup_env_row DEVIN_ORG_ID 'set (userConfig)'
 else
-  printf 'DEVIN_ORG_ID:              NOT SET (run /devin:setup if you configured via keychain)\n'
+  _setup_env_row DEVIN_ORG_ID 'NOT SET (run /devin:setup if you configured via keychain)'
 fi
-[ -n "${JULES_API_KEY:-}" ] && printf 'JULES_API_KEY:             set (shell env)\n' || printf 'JULES_API_KEY:             NOT SET (export it in your shell; see /jules:setup)\n'
-[ -n "${SEMGREP_APP_TOKEN:-}" ] && printf 'SEMGREP_APP_TOKEN:         set\n' || printf 'SEMGREP_APP_TOKEN:         NOT SET\n'
-[ -n "${OPENAI_API_KEY:-}" ] && printf 'OPENAI_API_KEY:            set\n' || printf 'OPENAI_API_KEY:            NOT SET\n'
-[ -n "${EXA_API_KEY:-}" ] && printf 'EXA_API_KEY:               set\n' || printf 'EXA_API_KEY:               NOT SET\n'
-[ -n "${TAVILY_API_KEY:-}" ] && printf 'TAVILY_API_KEY:            set\n' || printf 'TAVILY_API_KEY:            NOT SET\n'
-[ -n "${PERPLEXITY_API_KEY:-}" ] && printf 'PERPLEXITY_API_KEY:        set\n' || printf 'PERPLEXITY_API_KEY:        NOT SET\n'
-
+if [ -n "${JULES_API_KEY:-}" ]; then
+  _setup_env_row JULES_API_KEY 'set (shell env)'
+else
+  _setup_env_row JULES_API_KEY 'NOT SET (export it in your shell; see /jules:setup)'
+fi
+if [ -n "${SEMGREP_APP_TOKEN:-}" ]; then
+  _setup_env_row SEMGREP_APP_TOKEN 'set'
+else
+  _setup_env_row SEMGREP_APP_TOKEN 'NOT SET'
+fi
+if [ -n "${OPENAI_API_KEY:-}" ]; then
+  _setup_env_row OPENAI_API_KEY 'set'
+else
+  _setup_env_row OPENAI_API_KEY 'NOT SET'
+fi
+if [ -n "${EXA_API_KEY:-}" ]; then
+  _setup_env_row EXA_API_KEY 'set'
+else
+  _setup_env_row EXA_API_KEY 'NOT SET'
+fi
+if [ -n "${TAVILY_API_KEY:-}" ]; then
+  _setup_env_row TAVILY_API_KEY 'set'
+else
+  _setup_env_row TAVILY_API_KEY 'NOT SET'
+fi
+if [ -n "${PERPLEXITY_API_KEY:-}" ]; then
+  _setup_env_row PERPLEXITY_API_KEY 'set'
+else
+  _setup_env_row PERPLEXITY_API_KEY 'NOT SET'
+fi
 
 printf '\n=== Repository State ===\n'
 [ -n "$repo_top" ] && printf 'git_repo:           ok\n' || printf 'git_repo:           NOT A GIT REPOSITORY\n'
@@ -513,9 +562,8 @@ printf '\n=== Installed Plugins ===\n'
 # setup-all-installed-plugins:start
 # Installed state comes from `claude plugin list --json` (scope rule as in
 # _enabled_install_path): `installed` means enabled for this repository.
-# The plugin cache keeps copies of uninstalled plugins, so it is only a
-# fallback when the CLI list is unavailable, and otherwise only explains a
-# NOT INSTALLED row.
+# A cached copy can remain after uninstall. Only the CLI list can establish
+# installation and enablement for this repository.
 plugin_cache="$HOME/.claude/plugins/cache"
 cached_plugins=""
 cache_ok=0
@@ -565,7 +613,7 @@ if [ "$list_ok" -eq 1 ] || [ "$cache_ok" -eq 1 ]; then
   if [ "$list_ok" -eq 1 ]; then
     printf 'plugin_source: claude plugin list --json\n'
   else
-    printf 'plugin_source: plugin cache (claude plugin list --json unavailable; a stale cached copy shows as installed)\n'
+    printf 'plugin_source: plugin cache (claude plugin list --json unavailable)\n'
   fi
   # setup-all-dashboard-plugin-loop:start
   for p in gt-workflow github-workflow yellow-ruvector yellow-morph yellow-cursor yellow-devin yellow-jules yellow-agy yellow-semgrep yellow-research yellow-linear yellow-debt yellow-ci yellow-review yellow-browser-test yellow-docs yellow-composio yellow-codex yellow-council yellow-goal yellow-claudemod yellow-core; do
@@ -573,10 +621,13 @@ if [ "$list_ok" -eq 1 ] || [ "$cache_ok" -eq 1 ]; then
     printf '%s\n' "$cached_plugins" | grep -Fxq "$p" && in_cache=1
     if [ "$list_ok" -eq 1 ]; then
       st=$(printf '%s\n' "$plugin_states" | awk -v p="$p" '$(1) == p { print $(2); exit }')
-    elif [ "$in_cache" -eq 1 ]; then
-      st=enabled
     else
-      st=""
+      if [ "$in_cache" -eq 1 ]; then
+        printf '%-22s UNKNOWN (cached copy only)\n' "$p:"
+      else
+        printf '%-22s UNKNOWN (no cached copy)\n' "$p:"
+      fi
+      continue
     fi
     if [ "$st" = enabled ]; then
       printf '%-22s installed\n' "$p:"

@@ -21,6 +21,12 @@ Comprehensive dev toolkit for TypeScript, Python, Rust, and Go projects.
   see CONTRIBUTING.md "Bash and zsh". `lib/quote-ground.sh` is executed with
   bash and is never sourced. It is not a dual-shell library and is not
   registered in `tests/shell-compat/`.
+- In `/setup:all`, assign the literal `${CLAUDE_PLUGIN_ROOT}` once. Claude
+  expands it before Bash runs. It leaves shell fallback expressions untouched.
+  Reject linked roots, library directories and dashboards. Cache entries alone
+  cannot confirm installation. The Step 2.5 provider lookup is read-only.
+  Offer only eligible rows and require explicit consent for setup, including
+  the optional statusline refresh. Stop on cancellation.
 - Review agents (`security-sentinel`, `security-reviewer`, `security-lens`,
   `architecture-strategist`, `polyglot-reviewer`, `test-coverage-analyst`,
   `pattern-recognition-specialist`, `code-simplicity-reviewer`,

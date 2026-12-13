@@ -63,12 +63,24 @@ row() { # row <name> <scope> <enabled> [projectPath]
   [[ "$output" == *"yellow-ci:             NOT ENABLED"* ]]
 }
 
-@test "without the plugin list, the cache is the fallback and says so" {
+@test "without a usable list, cached and uncached rows stay unknown" {
   cache_copy yellow-docs
   installed 0 ""
   [[ "$output" == *"plugin_source: plugin cache"* ]]
-  [[ "$output" == *"yellow-docs:           installed"* ]]
-  [[ "$output" == *"yellow-ci:             NOT INSTALLED"* ]]
+  [[ "$output" == *"yellow-docs:           UNKNOWN (cached copy only)"* ]]
+  [[ "$output" == *"yellow-ci:             UNKNOWN (no cached copy)"* ]]
+  [[ "$output" != *" installed"* ]]
+  [[ "$output" != *"NOT INSTALLED"* ]]
+  installed 1 "null"
+  [[ "$output" == *"yellow-docs:           UNKNOWN (cached copy only)"* ]]
+  [[ "$output" != *" installed"* ]]
+}
+
+@test "an installed GitHub provider is distinct from its disabled alternative" {
+  installed 1 "[$(row yellow-core user true),$(row github-workflow user true),$(row gt-workflow user false)]"
+  [[ "$output" == *"github-workflow:       installed"* ]]
+  [[ "$output" == *"gt-workflow:           NOT ENABLED"* ]]
+  [[ "$output" == *"yellow-core:           installed"* ]]
 }
 
 @test "with neither the list nor a cache, nothing is reported as not installed" {

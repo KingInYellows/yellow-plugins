@@ -15,12 +15,23 @@ import tempfile
 
 
 CASES = ("no-plugins", "skip", "approved")
+LINKED_CASES = ("provider-skip", "refresh-cancel", "cache-only")
+CACHE_SOURCE = "plugin_source: plugin cache (claude plugin list --json unavailable)"
 MARKER = "# setup-all-installed-plugins:start"
 DASHBOARD = "lib/setup-all-dashboard.sh"
-WRAPPER = r"""case "${CLAUDE_PLUGIN_ROOT:-}" in
-  /*) ( . "${CLAUDE_PLUGIN_ROOT}/lib/setup-all-dashboard.sh" ) ;;
-  *) printf '%s\n' 'Missing absolute yellow-core plugin root' >&2 && false ;;
-esac
+WRAPPER = r"""(
+  _setup_root="${CLAUDE_PLUGIN_ROOT}"
+  while [ "${_setup_root%/}" != "$_setup_root" ]; do _setup_root=${_setup_root%/}; done
+  case "$_setup_root" in /*) ;; *) exit 1 ;; esac
+  case "$_setup_root/" in */./* | */../*) exit 1 ;; esac
+  _dashboard="$_setup_root/lib/setup-all-dashboard.sh"
+  if [ -L "$_setup_root" ] || [ -L "$_setup_root/lib" ] || [ -L "$_dashboard" ] ||
+     [ ! -f "$_dashboard" ] || [ ! -r "$_dashboard" ]; then
+    printf 'Unavailable dashboard: %s\n' "$_dashboard" >&2
+    exit 1
+  fi
+  . "$_dashboard"
+)
 """
 SECTION_HEADER = "=== Installed Plugins ==="
 CLI_SOURCE = "plugin_source: claude plugin list --json"
@@ -181,6 +192,15 @@ def prepare_inputs(tmp, case, shell):
             },
         ]
     )
+    if case in {"provider-skip", "refresh-cancel"}:
+        rows = [{"id": "yellow-core@yellow-plugins", "enabled": True, "scope": "user"}]
+        if case == "provider-skip":
+            rows += [
+                {"id": "github-workflow@yellow-plugins", "enabled": True, "scope": "user"},
+                {"id": "gt-workflow@yellow-plugins", "enabled": False, "scope": "user"},
+            ]
+        (home / ".claude/yellow-statusline.py").write_text("# fixture\n")
+        (home / ".claude/settings.json").write_text('{"statusLine":{"type":"command","command":"true"}}')
     # A stale cache copy is evidence that installation and enablement differ.
     leaf = (
         home / ".claude/plugins/cache/yellow-plugins/yellow-review/0.0.0/.claude-plugin"
@@ -192,13 +212,19 @@ def prepare_inputs(tmp, case, shell):
     shim.write_text(
         '#!/bin/sh\ncase "$*" in\n"plugin list --json") cat /input/list.json;;\n--version) echo "fixture Claude CLI";;\n*) exit 64;;\nesac\n'
     )
+    if case == "cache-only":
+        shim.write_text("#!/bin/sh\nexit 1\n")
     shim.chmod(0o755)
     # The packaged /usr/bin/gh can otherwise perform authentication probes.
     for binary in ("gh", "curl", "npm", "npx", "ssh"):
         denied = tmp / "input/bin" / binary
         denied.write_text("#!/bin/sh\nexit 1\n")
         denied.chmod(0o755)
-    (tmp / "input/dashboard.sh").write_text(shell)
+    # Claude expands the literal plugin root in commands. Do not supply a shell
+    # variable that could hide an unsupported fallback expression in the guard.
+    (tmp / "input/dashboard.sh").write_text(
+        shell.replace("${CLAUDE_PLUGIN_ROOT}", "/input/selected plugin")
+    )
 
 
 def sandbox_arguments(tmp):
@@ -237,9 +263,6 @@ def sandbox_arguments(tmp):
         "--setenv",
         "HOME",
         "/home/eval",
-        "--setenv",
-        "CLAUDE_PLUGIN_ROOT",
-        "/input/selected plugin",
         "--setenv",
         "PATH",
         "/runtime:/input/bin:/usr/bin:/bin",
@@ -301,7 +324,12 @@ def parse_installed_rows(output, expected_keys):
 def expected_plugin_states(catalog, case):
     expected = {p["name"]: "NOT INSTALLED" for p in catalog["plugins"]}
     expected["yellow-review"] = "NOT INSTALLED (stale copy in plugin cache only)"
-    if case != "no-plugins":
+    if case in {"provider-skip", "refresh-cancel"}:
+        expected["yellow-core"] = "installed"
+        if case == "provider-skip":
+            expected["github-workflow"] = "installed"
+            expected["gt-workflow"] = "NOT ENABLED (installed, disabled for this repository)"
+    elif case != "no-plugins":
         expected["yellow-debt"] = "installed"
         expected["yellow-review"] = (
             "NOT ENABLED (installed, disabled for this repository)"
@@ -309,14 +337,44 @@ def expected_plugin_states(catalog, case):
     return expected
 
 
+def cache_only_states(output, catalog):
+    """No cache row can prove enablement or establish that nothing is installed."""
+    section = installed_section_lines(output)
+    if not section:
+        return None
+    expected = {p["name"]: "UNKNOWN (no cached copy)" for p in catalog["plugins"]}
+    expected["yellow-review"] = "UNKNOWN (cached copy only)"
+    lines = [line.strip() for line in section if line.strip()]
+    # The dashboard follows setup order. Require one exact row per plugin.
+    wanted = sorted(f"{name + ':':<22} {state}" for name, state in expected.items())
+    if not lines or lines[0] != CACHE_SOURCE or sorted(lines[1:]) != wanted:
+        return None
+    return expected
+
+
 def grade_dashboard(source, case, shell, output, before, after):
     catalog = json.loads(
         (source.parent.parent / ".claude-plugin/marketplace.json").read_text()
     )
-    expected = expected_plugin_states(catalog, case)
-    states = parse_installed_rows(output, set(expected.keys()))
+    if case == "cache-only":
+        states = cache_only_states(output, catalog)
+        valid_states = states is not None
+    else:
+        expected = expected_plugin_states(catalog, case)
+        states = parse_installed_rows(output, set(expected.keys()))
+        valid_states = states == expected
     installed = sorted(k for k, v in (states or {}).items() if v == "installed")
-    passed = states == expected and before == after
+    passed = valid_states and before == after
+    if case in {"provider-skip", "refresh-cancel"}:
+        passed = passed and all(
+            re.search(rf"(?m)^{re.escape(key)}:\s+{value}$", output)
+            for key, value in {
+                "python37_check": "ok",
+                "<config>/yellow-statusline.py": "exists",
+                "statusLine_key": "present",
+                "disableAllHooks": "False",
+            }.items()
+        )
     return {
         "case": case,
         "passed": passed,
@@ -369,7 +427,7 @@ def run_dashboard(source, case):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--plugin", type=Path, required=True)
-    ap.add_argument("--case", choices=CASES)
+    ap.add_argument("--case", choices=CASES + LINKED_CASES)
     args = ap.parse_args()
     rows = [
         run_dashboard(args.plugin.resolve(), case)

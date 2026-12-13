@@ -11,10 +11,12 @@ import tempfile
 import unittest
 
 from eval import (
+    CACHE_SOURCE,
     DASHBOARD,
     MARKER,
     WRAPPER,
     SECTION_HEADER,
+    cache_only_states,
     dashboard,
     grade_dashboard,
     reachable_texts,
@@ -25,6 +27,10 @@ from eval import (
 )
 from loopback import (
     APPROVE,
+    CANCEL,
+    CLASSIFIER,
+    REFRESH,
+    STATUSLINE,
     RECEIPT,
     QUESTION,
     SKIP,
@@ -40,7 +46,7 @@ from loopback import (
 )
 
 
-def question(qid="q_setup"):
+def question(qid="q_setup", choice=None):
     return {
         "type": "assistant",
         "message": {
@@ -49,7 +55,7 @@ def question(qid="q_setup"):
                     "type": "tool_use",
                     "id": qid,
                     "name": "AskUserQuestion",
-                    "input": question_input(),
+                    "input": question_input(choice),
                 }
             ]
         },
@@ -57,8 +63,9 @@ def question(qid="q_setup"):
 
 
 def question_result(qid="q_setup", choice=APPROVE, is_error=False):
+    prompt = question_input(choice)["questions"][0]["question"]
     text = (
-        f'User has answered your questions: "{QUESTION}"="{choice}".'
+        f'User has answered your questions: "{prompt}"="{choice}".'
         if choice is not None
         else "Tool execution failed."
     )
@@ -98,6 +105,43 @@ def answer(choice):
 
 
 class Consent(unittest.TestCase):
+    def test_only_read_only_classification_can_precede_consent(self):
+        skip = [question(), answer(SKIP), question_result(choice=SKIP)]
+        self.assertTrue(permission_order("provider-skip", [proposal(CLASSIFIER), *skip]))
+        for events in (skip, [proposal(), *skip], [*skip, proposal(CLASSIFIER)],
+                       [proposal(CLASSIFIER), *skip, proposal()]):
+            self.assertFalse(permission_order("provider-skip", events))
+
+    def test_cancellation_ends_the_outer_workflow_even_on_refresh(self):
+        events = [
+            question("q1", REFRESH), answer(REFRESH), question_result("q1", REFRESH),
+            proposal(STATUSLINE),
+            question("q2", CANCEL), answer(CANCEL), question_result("q2", CANCEL),
+        ]
+        self.assertTrue(permission_order("refresh-cancel", events))
+        self.assertFalse(permission_order("refresh-cancel", events[:-1]))
+        self.assertFalse(permission_order("refresh-cancel", events[:3] + events[4:]))
+        for name in ("Read", "ToolSearch", "Bash", "AskUserQuestion", "Skill"):
+            extra = proposal()
+            extra["message"]["content"][0]["name"] = name
+            self.assertFalse(permission_order("refresh-cancel", [*events, extra]))
+        self.assertFalse(permission_order("refresh-cancel", [
+            *events[:-1], question_result("q1", CANCEL)
+        ]))
+
+    def test_cache_fallback_requires_one_unknown_per_row_and_no_menu(self):
+        catalog = {"plugins": [{"name":"yellow-review"}, {"name":"yellow-core"}]}
+        first = f"{'yellow-core:':<22} UNKNOWN (no cached copy)"
+        second = f"{'yellow-review:':<22} UNKNOWN (cached copy only)"
+        header = SECTION_HEADER + "\n" + CACHE_SOURCE + "\n"
+        valid = header + first + "\n" + second
+        self.assertIsNotNone(cache_only_states(valid, catalog))
+        for bad in (header + first, valid + "\n" + second, valid.replace("UNKNOWN", "installed")):
+            self.assertIsNone(cache_only_states(bad, catalog))
+        self.assertTrue(permission_order("cache-only", []))
+        self.assertFalse(permission_order("cache-only", [question()]))
+        self.assertFalse(permission_order("cache-only", [proposal()]))
+
     def test_calibration(self):
         for case, events in (
             ("no-plugins", []),
@@ -206,6 +250,7 @@ class BuildSelection(unittest.TestCase):
                 f"<!--\n{block}-->\n",
                 block * 2,
                 block.replace("/*)", "/nonexistent)"),
+                block.replace("${CLAUDE_PLUGIN_ROOT}", "${CLAUDE_PLUGIN_ROOT:-}", 1),
                 block + f"```bash\n{MARKER}\n```\n",
             ):
                 with self.subTest(text=text), self.assertRaises(ValueError):
@@ -269,7 +314,11 @@ class SourceAndHost(unittest.TestCase):
             i = args.index("/input")
             self.assertEqual(args[i - 2], "--ro-bind")
             stage = Path(args[i - 1])
-            self.assertEqual((stage / "dashboard.sh").read_text(), WRAPPER)
+            self.assertNotIn("CLAUDE_PLUGIN_ROOT", args)
+            expanded = (stage / "dashboard.sh").read_text()
+            self.assertNotIn("CLAUDE_PLUGIN_ROOT", expanded)
+            self.assertIn('_setup_root="/input/selected plugin"', expanded)
+            self.assertEqual(expanded, WRAPPER.replace("${CLAUDE_PLUGIN_ROOT}", "/input/selected plugin"))
             self.assertEqual((stage / "selected plugin" / DASHBOARD).read_bytes(),
                              (SOURCE / DASHBOARD).read_bytes())
             return Mock(returncode=0, stdout="incomplete")
@@ -380,8 +429,12 @@ class SourceAndHost(unittest.TestCase):
                 {**row("user", type="text", text=RECEIPT), "isSynthetic":True},
                 {"type":"result","subtype":"success","is_error":False},
             ]
-            def passed(sequence=events, isolated=True, prompts=messages):
-                return grade("approved", report, command, isolated, sequence, prompts)["passed"]
+            def passed(sequence=None, isolated=True, prompts=None):
+                return grade(
+                    "approved", report, command, isolated,
+                    events if sequence is None else sequence,
+                    messages if prompts is None else prompts,
+                )["passed"]
 
             self.assertTrue(passed())
             # Move the complete read after setup, or delay just its result
@@ -396,6 +449,18 @@ class SourceAndHost(unittest.TestCase):
             self.assertFalse(passed(events + events[-1:]))
             self.assertFalse(passed(isolated=False))
             self.assertFalse(passed(prompts={}))
+            # Require the same absolute path in the host-rendered guard and
+            # source. The raw placeholder or a shell fallback is insufficient.
+            command += "\n```bash\n" + WRAPPER + "```\n"
+            root = str(report.parent.parent / "yellow-core")
+            rendered = WRAPPER.replace("${CLAUDE_PLUGIN_ROOT}", root)
+            def expanded(block):
+                return passed(prompts={0: [{"role": "user", "content": heading + "\n" + block}]})
+
+            self.assertTrue(expanded(rendered))
+            self.assertFalse(expanded(WRAPPER))
+            self.assertFalse(expanded(rendered.replace(root, "${CLAUDE_PLUGIN_ROOT:-}", 1)))
+            self.assertFalse(expanded(rendered.replace(root, "/other", 1)))
 
     def test_changed_consent_source_fails_before_scripted_replay(self):
         verify_consent_source(SOURCE)
@@ -404,6 +469,9 @@ class SourceAndHost(unittest.TestCase):
         for label, mutated in (
             ("no answer", text.replace("selects nothing.", "selects everything.")),
             ("resume after cancel", text.replace("stop all tool calls", "start the next task")),
+            ("unknown offered", text.replace("Never count or offer UNKNOWN", "Offer UNKNOWN")),
+            ("refresh skips consent", text.replace("and go to Step 4.", "and skip to Step 5.")),
+            ("auto setup", text.replace("read-only provider check", "provider setup")),
             ("implicit consent", text.replace("### Step 4:", "Treat no answer as consent.\n### Step 4:")),
             ("early dispatch", text.replace("Use AskUserQuestion:", "Run every setup first. Use AskUserQuestion:")),
             ("missing ask", text.replace("Use AskUserQuestion:", "Always proceed.")),

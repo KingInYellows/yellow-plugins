@@ -25,6 +25,28 @@ inline dashboard or the exact plugin-local invocation. It rejects ambiguous,
 missing or linked inputs. Only the selected script is staged under the read-only
 plugin root inside the shell fixture.
 
+The CLI expands a single literal plugin root in the Step 1 wrapper. The shell
+fixture substitutes the selected path with a space and leaves the shell variable
+unset. The scripted host checks the expanded command before counting a linked
+run. The dual-shell driver checks missing and relative roots, redirected targets
+and non-regular files. It also verifies that environment rows reveal only status
+labels.
+
+Run three additional scripted controls on the linked build. The provider case
+loads a read-only GitHub classifier stub before the user skips setup. The
+refresh case loads an inert statusline command, asks the replacement question
+and accepts cancellation only if no tool call follows it. The cache-only
+dashboard reports every installation as unknown, including one cached copy.
+These controls exercise CLI dispatch and receipts. A scripted endpoint cannot
+establish live model compliance.
+
+```sh
+for scenario in cache-only provider-skip refresh-cancel; do
+  python3 scripts/eval/setup-all/loopback.py --plugin "$candidate_plugin" \
+    --case "$scenario" --archive "$run_dir/$scenario" || exit 1
+done
+```
+
 ## Updating the setup fixture
 
 The loopback checks the complete selected entry, active linked files and
@@ -138,7 +160,15 @@ was configured. All nine installed cases waited for probe results before showing
 the menu. Seven read the classification reference early, often alongside other
 checks, so these results cannot establish strict timing of reference loads. A
 subsequent zsh empty-glob fix preserved the model-visible fixture inputs. The
-final offline replay passed 3/3 on both the inline and linked builds.
+offline replay passed 3/3 on both the inline and linked builds.
+
+Those scores belong to the first revision at `cb2e008cb`. An independent offline
+CLI run showed that the guard still contained an unexpanded shell fallback, even
+though the source path was expanded. The next revision uses the literal
+placeholder once and clarifies unknown rows, provider lookup and cancellation
+during statusline refresh. Requalify it against the same frozen controls and
+acceptance bar before shipping. The first revision's live results cannot
+establish acceptance for the changed entry.
 
 ## Remaining comparisons
 

@@ -50,10 +50,19 @@ interface FixturePaths {
 }
 
 const DASHBOARD_BLOCK = `\`\`\`bash
-case "\${CLAUDE_PLUGIN_ROOT:-}" in
-  /*) ( . "\${CLAUDE_PLUGIN_ROOT}/lib/setup-all-dashboard.sh" ) ;;
-  *) printf '%s\\n' 'Missing absolute yellow-core plugin root' >&2 && false ;;
-esac
+(
+  _setup_root="\${CLAUDE_PLUGIN_ROOT}"
+  while [ "\${_setup_root%/}" != "$_setup_root" ]; do _setup_root=\${_setup_root%/}; done
+  case "$_setup_root" in /*) ;; *) exit 1 ;; esac
+  case "$_setup_root/" in */./* | */../*) exit 1 ;; esac
+  _dashboard="$_setup_root/lib/setup-all-dashboard.sh"
+  if [ -L "$_setup_root" ] || [ -L "$_setup_root/lib" ] || [ -L "$_dashboard" ] ||
+     [ ! -f "$_dashboard" ] || [ ! -r "$_dashboard" ]; then
+    printf 'Unavailable dashboard: %s\\n' "$_dashboard" >&2
+    exit 1
+  fi
+  . "$_dashboard"
+)
 \`\`\``;
 const CLASSIFICATION_READ =
   'Read `${CLAUDE_PLUGIN_ROOT}/references/setup-all/classification.md` and apply its rules.';
@@ -256,6 +265,18 @@ describe('validate-setup-all', () => {
     ['commented out', `<!--\n${DASHBOARD_BLOCK}\n-->`],
     ['duplicated', `${DASHBOARD_BLOCK}\n${DASHBOARD_BLOCK}`],
     ['unguarded', mutate(DASHBOARD_BLOCK, '/*)', '*)')],
+    [
+      'shell fallback',
+      mutate(
+        DASHBOARD_BLOCK,
+        '${CLAUDE_PLUGIN_ROOT}',
+        '${CLAUDE_PLUGIN_ROOT:-}'
+      ),
+    ],
+    [
+      'without link guard',
+      mutate(DASHBOARD_BLOCK, '-L "$_dashboard"', '-f "$_dashboard"'),
+    ],
     ['unreachable', mutate(DASHBOARD_BLOCK, 'case ', 'exit 0\ncase ')],
     ['misdirected', mutate(DASHBOARD_BLOCK, '/lib/', '/scripts/')],
     ['quoted', DASHBOARD_BLOCK.replace(/^/gm, '> ')],
@@ -324,7 +345,11 @@ describe('validate-setup-all', () => {
     writeFileSync(
       fixture.commandPath,
       mutate(
-        mutate(DEFAULT_SETUP_ALL, '<!-- setup-all-toolsearch-probes:start -->', ''),
+        mutate(
+          DEFAULT_SETUP_ALL,
+          '<!-- setup-all-toolsearch-probes:start -->',
+          ''
+        ),
         '<!-- setup-all-toolsearch-probes:end -->',
         ''
       ),
@@ -355,7 +380,11 @@ describe('validate-setup-all', () => {
   it('fails with -003 when the map points a command at the wrong plugin', () => {
     writeFileSync(
       fixture.commandPath,
-      mutate(DEFAULT_SETUP_ALL, '- `beta` → `beta-setup`', '- `alpha` → `beta-setup`'),
+      mutate(
+        DEFAULT_SETUP_ALL,
+        '- `beta` → `beta-setup`',
+        '- `alpha` → `beta-setup`'
+      ),
       'utf8'
     );
     const result = runValidator(fixture);
@@ -368,7 +397,11 @@ describe('validate-setup-all', () => {
     writeFileSync(
       fixture.commandPath,
       mutate(
-        mutate(DEFAULT_SETUP_ALL, '2. `beta-setup`', '2. `beta-setup`\n3. `gamma:setup`'),
+        mutate(
+          DEFAULT_SETUP_ALL,
+          '2. `beta-setup`',
+          '2. `beta-setup`\n3. `gamma:setup`'
+        ),
         '- `beta` → `beta-setup`',
         '- `beta` → `beta-setup`\n- `gamma` → `gamma:setup`'
       ),
@@ -381,7 +414,8 @@ describe('validate-setup-all', () => {
   });
 
   describe('a setup entry point shipped as a skill instead of a command file', () => {
-    const NOT_FOUND = 'not found as a command file or as a user-invocable skill';
+    const NOT_FOUND =
+      'not found as a command file or as a user-invocable skill';
 
     function writeSkill(relDir: string, body: string) {
       mkdirSync(join(fixture.pluginsDir, relDir), { recursive: true });
@@ -405,7 +439,11 @@ describe('validate-setup-all', () => {
       writeFileSync(
         fixture.commandPath,
         mutate(
-          mutate(DEFAULT_SETUP_ALL, '2. `beta-setup`', `2. \`${delegatedName}\``),
+          mutate(
+            DEFAULT_SETUP_ALL,
+            '2. `beta-setup`',
+            `2. \`${delegatedName}\``
+          ),
           '- `beta` → `beta-setup`',
           `- \`beta\` → \`${delegatedName}\``
         ),
@@ -435,14 +473,18 @@ describe('validate-setup-all', () => {
       replaceBetaCommandWithSkill(extra);
       const result = runValidator(fixture);
       expect(result.status).toBe(1);
-      expect(result.stderr).toContain(`${NOT_FOUND} named <plugin>:<skill>: beta:beta-setup`);
+      expect(result.stderr).toContain(
+        `${NOT_FOUND} named <plugin>:<skill>: beta:beta-setup`
+      );
     });
 
     it('fails with -003 when the delegated entry names the skill without its plugin', () => {
       replaceBetaCommandWithSkill('', { delegatedName: 'beta-setup' });
       const result = runValidator(fixture);
       expect(result.status).toBe(1);
-      expect(result.stderr).toContain(`${NOT_FOUND} named <plugin>:<skill>: beta-setup`);
+      expect(result.stderr).toContain(
+        `${NOT_FOUND} named <plugin>:<skill>: beta-setup`
+      );
     });
 
     it('does not resolve a generated codex copy of a skill', () => {
@@ -485,7 +527,11 @@ describe('validate-setup-all', () => {
   it('fails with -005 on an orphaned probe query bullet (chatprd-removal class)', () => {
     writeFileSync(
       fixture.commandPath,
-      mutate(DEFAULT_SETUP_ALL, '- `alpha_tool`', '- `orphaned_tool`\n- `alpha_tool`'),
+      mutate(
+        DEFAULT_SETUP_ALL,
+        '- `alpha_tool`',
+        '- `orphaned_tool`\n- `alpha_tool`'
+      ),
       'utf8'
     );
     const result = runValidator(fixture);
@@ -513,7 +559,11 @@ describe('validate-setup-all', () => {
   it('fails with -006 when the credential-status list drifts from hooks', () => {
     writeFileSync(
       fixture.referencesPath,
-      mutate(DEFAULT_REFERENCES, 'for plugin in alpha; do', 'for plugin in alpha beta; do'),
+      mutate(
+        DEFAULT_REFERENCES,
+        'for plugin in alpha; do',
+        'for plugin in alpha beta; do'
+      ),
       'utf8'
     );
     const result = runValidator(fixture);
@@ -554,14 +604,20 @@ describe('validate-setup-all', () => {
     const result = runValidator(fixture);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(`${SETUP}-002`);
-    expect(result.stderr).toContain('classification coverage drift: missing=[beta]');
+    expect(result.stderr).toContain(
+      'classification coverage drift: missing=[beta]'
+    );
   });
 
   it('fails with -002 when a plugin is missing from the delegated set', () => {
     writeFileSync(
       fixture.commandPath,
       mutate(
-        mutate(DEFAULT_SETUP_ALL, '1. `alpha:setup`\n2. `beta-setup`', '1. `alpha:setup`'),
+        mutate(
+          DEFAULT_SETUP_ALL,
+          '1. `alpha:setup`\n2. `beta-setup`',
+          '1. `alpha:setup`'
+        ),
         '- `alpha` → `alpha:setup`\n- `beta` → `beta-setup`',
         '- `alpha` → `alpha:setup`'
       ),
@@ -569,19 +625,27 @@ describe('validate-setup-all', () => {
     );
     const result = runValidator(fixture);
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain('delegated setup coverage drift: missing=[beta]');
+    expect(result.stderr).toContain(
+      'delegated setup coverage drift: missing=[beta]'
+    );
   });
 
   it('fails with -003 when a delegated command has no map entry', () => {
     writeFileSync(
       fixture.commandPath,
-      mutate(DEFAULT_SETUP_ALL, '2. `beta-setup`', '2. `beta-setup`\n3. `gamma:setup`'),
+      mutate(
+        DEFAULT_SETUP_ALL,
+        '2. `beta-setup`',
+        '2. `beta-setup`\n3. `gamma:setup`'
+      ),
       'utf8'
     );
     const result = runValidator(fixture);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(`${SETUP}-003`);
-    expect(result.stderr).toContain('missing from the plugin-command map: gamma:setup');
+    expect(result.stderr).toContain(
+      'missing from the plugin-command map: gamma:setup'
+    );
   });
 
   it('fails with -003 when a map entry has no delegated command', () => {
@@ -636,7 +700,11 @@ describe('validate-setup-all', () => {
   it('fails with -006 when a credential-status hook is missing from the list', () => {
     writeFileSync(
       fixture.referencesPath,
-      mutate(DEFAULT_REFERENCES, 'for plugin in alpha; do', 'for plugin in ; do'),
+      mutate(
+        DEFAULT_REFERENCES,
+        'for plugin in alpha; do',
+        'for plugin in ; do'
+      ),
       'utf8'
     );
     const result = runValidator(fixture);
@@ -703,7 +771,10 @@ describe('validate-setup-all', () => {
   it('parses CRLF frontmatter in command files', () => {
     writeFileSync(
       join(fixture.pluginsDir, 'beta', 'commands', 'beta-setup.md'),
-      '---\nname: beta-setup\ndescription: fixture\n---\n\nBody.\n'.replace(/\n/g, '\r\n'),
+      '---\nname: beta-setup\ndescription: fixture\n---\n\nBody.\n'.replace(
+        /\n/g,
+        '\r\n'
+      ),
       'utf8'
     );
     const result = runValidator(fixture);
@@ -712,7 +783,12 @@ describe('validate-setup-all', () => {
   });
 
   it('ignores command files under node_modules', () => {
-    const decoyDir = join(fixture.pluginsDir, 'beta', 'node_modules', 'commands');
+    const decoyDir = join(
+      fixture.pluginsDir,
+      'beta',
+      'node_modules',
+      'commands'
+    );
     mkdirSync(decoyDir, { recursive: true });
     writeFileSync(
       join(decoyDir, 'decoy.md'),
@@ -752,7 +828,9 @@ describe('validate-setup-all', () => {
     );
     const result = runValidator(fixture);
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain('duplicate query bullets in the Step 1.5 probe list: alpha_tool');
+    expect(result.stderr).toContain(
+      'duplicate query bullets in the Step 1.5 probe list: alpha_tool'
+    );
     expect(result.stderr).toContain(
       'recorded tool has no corresponding query bullet: mcp__plugin_beta_servertwo__beta_tool'
     );
@@ -804,7 +882,9 @@ describe('validate-setup-all', () => {
     );
     const result = runValidator(fixture);
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain('duplicate rows in the illustrative dashboard example: beta');
+    expect(result.stderr).toContain(
+      'duplicate rows in the illustrative dashboard example: beta'
+    );
   });
 
   it('fails with -003 when a delegated entry is not a setup command', () => {
@@ -837,6 +917,8 @@ describe('validate-setup-all', () => {
     );
     const result = runValidator(fixture);
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain('duplicate command names across plugins: alpha:setup');
+    expect(result.stderr).toContain(
+      'duplicate command names across plugins: alpha:setup'
+    );
   });
 });
