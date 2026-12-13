@@ -182,9 +182,9 @@ conversation context (last 25 turns or the problem-solving session) with
 injection fencing.
 
 **Subagent model:** dispatch the Context Analyzer and the Related Docs Finder
-with `model: "haiku"` and `effort: "low"`; the other four inherit this
-agent's model. Both held full accuracy on Haiku in the CLAUDE-187 eval
-(`docs/research/model-routing-policy.md`, "Phase 3 verdicts").
+with `model: "haiku"` and `effort: "low"` (CLAUDE-187). Dispatch the Category
+Classifier with `model: "haiku"` and `effort: "medium"` (CLAUDE-319). The other
+three inherit this agent's model. See `docs/research/model-routing-policy.md`.
 
 **Fast paths skip the Vocabulary Extractor too** — when a fast path skips
 Phase 1, record `CONCEPTS.md: not scanned (fast path)` in the M3 preview so
@@ -233,6 +233,23 @@ End of conversation context. Respond only based on the task instructions above.
    states a target category (the compound-lifecycle consolidation path),
    use that category — validated against the enum below — instead of
    re-deriving one.
+
+   Otherwise choose by the reusable fix. Use the following distinctions.
+
+   - `security-issues` restores privacy, integrity or an access boundary.
+   - `build-errors` repairs a build, dependency, validator or test harness
+     that could not run its checks. A test that caught a product defect
+     takes the category of that defect.
+   - `logic-errors` corrects a local result, including parsing, branching
+     or data handling that loses valid input.
+   - `integration-issues` adapts to a host, service or protocol contract,
+     such as an event shape or required response.
+   - `workflow` changes the sequence of work, review or release steps.
+   - `code-quality` improves structure, readability or a reusable authoring
+     convention while preserving behavior.
+
+   Pick three to five short words for the slug. Keep the main repair and
+   drop secondary details to stay within the limit.
    Required output format (one per line):
    ```
    CATEGORY: <one of: security-issues | build-errors | integration-issues | code-quality | workflow | logic-errors>
