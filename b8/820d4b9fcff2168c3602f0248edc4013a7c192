@@ -1,0 +1,28 @@
+scripts/eval/review-gate/tests/test_review_gate.py
+  s_27b4262e97fd58::t_56ddbc01a1b1c1 434
+  s_27b4262e97fd58::t_d4352762ae35bf 392,431-433,435-440,1181
+  s_27b4262e97fd58::t_3ca8184e3ee540 378-391,393
+scripts/eval/review-gate/README.md
+  s_27b4262e97fd58::t_d4352762ae35bf 35-36,39-41,46-47,51-56
+  s_27b4262e97fd58::t_01d08da28ac872 417-418
+  s_27b4262e97fd58::t_23d27e4dce5b39 57,419-423
+scripts/eval/review-gate/eval.py
+  s_27b4262e97fd58::t_82d32bb05e1bd6 938-940
+  s_27b4262e97fd58::t_01d08da28ac872 970-974
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b8820d4b9fcff2168c3602f0248edc4013a7c192",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
