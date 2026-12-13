@@ -62,7 +62,6 @@ const { join, resolve, sep } = require('path');
 
 const Ajv = require('ajv');
 const addFormats = require('ajv-formats');
-const YAML = require('yaml');
 
 const {
   loadCatalog,
@@ -71,7 +70,7 @@ const {
 const { isClaudeEnabled } = require('./lib/generate/emit-claude');
 const { isCodexEnabled, REF_FILE_RE } = require('./lib/generate/emit-codex');
 const { assertWithinRoot } = require('./lib/generate/write');
-const { isUserInvocableSkill } = require('./lib/skill-frontmatter');
+const { isUserInvocableSkill, parseFrontmatter } = require('./lib/skill-frontmatter');
 
 const DEFAULT_ROOT = resolve(__dirname, '..');
 const SCHEMAS_DIR_NAME = 'schemas';
@@ -286,7 +285,7 @@ const DIRECT_CHECKS = [
 
 // A leading "/" followed by a lowercase command-name token, optionally
 // namespaced (plugin:command), immediately after start-of-line/space/
-// backtick — the shape Claude Code slash commands are invoked with.
+// backtick or an opening parenthesis or bracket.
 // Deliberately excludes bare filesystem paths like "a/b" by requiring the
 // preceding character be a command-invocation boundary, not any "/". Moved
 // out of DIRECT_CHECKS (and into runRegistryGatedChecks below) because a
@@ -294,8 +293,84 @@ const DIRECT_CHECKS = [
 // prose like "write to /tmp" or "read /etc" — registry-gating against the
 // real command-name set (below) resolves that without losing detection of
 // an actually-leaked Claude command reference.
+// The final lookahead excludes path separators and file extensions. It also
+// prevents a shorter match when the engine backtracks over a hyphen or colon.
 const SLASH_COMMAND_PATTERN =
-  /(^|[\s`])\/([a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)*)\b(?!\/)/gm;
+  /(^|[\s`]|\[|\()\/([a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)*)\b(?![/-]|:[a-z]|\.[a-zA-Z0-9])/gm;
+
+// Keep labels and titles visible to the command check. Only mask the
+// destination when the inline link closes, including balanced parentheses.
+function maskDestinations(text) {
+  const parts = [];
+  const space = /[ \t]*(?:\r?\n[ \t]*)?/y;
+  const close =
+    /[ \t]*(?:\r?\n[ \t]*)?(?:(?:"(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*'|\((?:[^()\\\r\n]|\\.)*\))[ \t]*)?\)/y;
+  let labels = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '\\') {
+      i++;
+      continue;
+    }
+    if (text[i] === '[') labels++;
+    if (text[i] !== ']' || !labels) continue;
+    labels--;
+    if (text[i + 1] !== '(') continue;
+    space.lastIndex = i + 2;
+    space.exec(text);
+    const from = space.lastIndex;
+    const angle = text[from] === '<';
+    let end = from + Number(angle);
+    let depth = 0;
+    for (; end < text.length; end++) {
+      const ch = text[end];
+      if (ch === '\\' && /[()<>\\]/.test(text[end + 1])) end++;
+      else if (angle) {
+        if (/[<>\r\n]/.test(ch)) break;
+      } else if (/\s/.test(ch)) break;
+      else if (ch === '(') depth++;
+      else if (ch === ')') {
+        if (!depth) break;
+        depth--;
+      }
+    }
+    if (depth || (angle && text[end] !== '>')) continue;
+    if (angle) end++;
+    close.lastIndex = end;
+    if (!close.test(text)) continue;
+    parts.push(text.slice(start, from), ' ');
+    start = end;
+    i = end - 1;
+  }
+  return parts.join('') + text.slice(start);
+}
+
+// A URL may contain balanced parentheses. An unmatched close belongs
+// to the surrounding Markdown, so resume scanning there, even without space.
+function maskUrls(text) {
+  const scheme = /(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:\/\//gi;
+  const parts = [];
+  let start = 0;
+  let match;
+  while ((match = scheme.exec(text)) !== null) {
+    parts.push(text.slice(start, match.index), ' ');
+    const angle = text[match.index - 1] === '<';
+    let depth = 0;
+    let i = scheme.lastIndex;
+    for (; i < text.length && !/[\s<>`]/.test(text[i]); i++) {
+      if (angle) continue;
+      if (text[i] === '\\' && /[()\\]/.test(text[i + 1])) i++;
+      else if (text[i] === '(') depth++;
+      else if (text[i] === ')') {
+        if (!depth) break;
+        depth--;
+      }
+    }
+    start = scheme.lastIndex = i;
+  }
+  parts.push(text.slice(start));
+  return parts.join('');
+}
 
 /**
  * Build the per-plugin-name RegExp registry for the sibling-path check,
@@ -384,9 +459,10 @@ function runRegistryGatedChecks(
   }
 
   const slashCommandMatches = new Set();
+  const prose = maskUrls(maskDestinations(content));
   SLASH_COMMAND_PATTERN.lastIndex = 0;
   let slashMatch;
-  while ((slashMatch = SLASH_COMMAND_PATTERN.exec(content)) !== null) {
+  while ((slashMatch = SLASH_COMMAND_PATTERN.exec(prose)) !== null) {
     if (commandNames.has(slashMatch[2])) {
       slashCommandMatches.add(`/${slashMatch[2]}`);
     }
@@ -443,29 +519,6 @@ function buildMcpToolNameRegistry(rootDir, pluginOrder, sources) {
   return names;
 }
 
-// Duplicated from scripts/validate-setup-all.js's parseFrontmatterName (not
-// imported — that file has no module.exports) for the same reason emit-codex.js
-// duplicates its own FRONTMATTER_RE: match Claude Code's own frontmatter
-// parsing, not a hand-rolled approximation. Keep in sync if the source
-// regex changes.
-function parseFrontmatterYaml(frontmatter) {
-  try {
-    const data = YAML.parse(frontmatter);
-    return data && typeof data === 'object' && !Array.isArray(data)
-      ? data
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-function parseFrontmatterName(markdown) {
-  const match = markdown.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
-  if (!match) return null;
-  const data = parseFrontmatterYaml(match[1]);
-  return data && typeof data.name === 'string' ? data.name : null;
-}
-
 function addEntryPointAliases(names, declaredName, pathName) {
   const declared = typeof declaredName === 'string' ? declaredName.trim() : '';
   if (declared) names.add(declared);
@@ -507,9 +560,10 @@ function collectInvocableSkillNames(skillsDir, names) {
     if (!entry.isDirectory()) continue;
     const skillPath = join(skillsDir, entry.name, 'SKILL.md');
     if (!existsSync(skillPath)) continue;
-    const text = readFileSync(skillPath, 'utf8');
-    if (!isUserInvocableSkill(text)) continue;
-    addEntryPointAliases(names, parseFrontmatterName(text), entry.name);
+    const markdown = readFileSync(skillPath, 'utf8');
+    const metadata = parseFrontmatter(markdown);
+    if (!isUserInvocableSkill(markdown, metadata)) continue;
+    addEntryPointAliases(names, metadata?.name, entry.name);
   }
 }
 
@@ -521,7 +575,7 @@ function collectCommandNames(dir, names, namespace = '') {
     } else if (entry.isFile() && entry.name.endsWith('.md')) {
       addEntryPointAliases(
         names,
-        parseFrontmatterName(readFileSync(entryPath, 'utf8')),
+        parseFrontmatter(readFileSync(entryPath, 'utf8'))?.name,
         `${namespace}${entry.name.slice(0, -3)}`
       );
     }
