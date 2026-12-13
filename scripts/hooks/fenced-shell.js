@@ -269,18 +269,28 @@ function matchedLines(event, before, content) {
   return state?.text === content ? state.lines : null;
 }
 
-// Match the validator's comment boundaries without discarding the original
-// quoted code. An escaped space before a literal # is masked as a character,
-// so there must still be unescaped whitespace before the comment.
-function trimFindingComments(content, findings) {
+// The validator recognizes comments after whitespace. Show it a space for
+// a separator immediately before #, keeping the offsets and quote context.
+// Consume escaped pairs first so literal hashes stay part of the command.
+function codeBeforeComment(text) {
   const { maskShell } = require('../validate-shell-compat');
+  const prepared = text.replace(/\\[\\ \t;&|]|[;&|]#/g, (pair) =>
+    pair[0] === '\\' ? '\\_' : ' #'
+  );
+  const end = maskShell(prepared).trimEnd().length;
+  const tail = text.slice(end);
+  if (/^[ \t]*[;&|]#/.test(tail)) return text.indexOf('#', end);
+  return /^[ \t]+#/.test(tail) ? end : null;
+}
+
+function trimFindingComments(content, findings) {
   const checked = new Set();
   let lines;
   for (const { text, line } of findings) {
     if (checked.has(line) || !text.includes('#')) continue;
     checked.add(line);
-    const end = maskShell(text).trimEnd().length;
-    if (!/^[ \t]+#/.test(text.slice(end))) continue;
+    const end = codeBeforeComment(text);
+    if (end === null) continue;
     lines ??= content.split('\n');
     const raw = lines[line - 1];
     lines[line - 1] = raw.slice(0, raw.length - raw.trimStart().length + end);

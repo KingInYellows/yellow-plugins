@@ -121,6 +121,26 @@ update_event() {
   done
 }
 
+@test "a compact comment after a separator leaves the correction for the next edit" {
+  local old="$BATS_TEST_TMPDIR/old.md" session shell tool
+  for shell in bash zsh; do
+    for tool in Edit Write MultiEdit; do
+      session="compact-$shell-$tool"
+      printf '%s\n' '```sh' "$violation;" '```' > "$old"
+      # shellcheck disable=SC2016 # Neither example runs, both are in a comment.
+      printf '%s\n' '```sh' "$violation;"'# status=$?; echo -e ignored' '```' > "$file"
+      run probe "$shell" "$(update_event "$tool" "$session" "$old")"
+      jq -e '. == {"continue":true}' <<<"$output"
+      cp "$file" "$old"
+      printf '%s\n' '```sh' "$violation;# new copy" '```' >> "$file"
+      run probe "$shell" "$(update_event "$tool" "$session" "$old")"
+      jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004 at line 5.")' <<<"$output"
+      run probe "$shell" "$(update_event "$tool" "$session" "$old")"
+      jq -e '. == {"continue":true}' <<<"$output"
+    done
+  done
+}
+
 @test "an inserted duplicate points to its own line even when its trailing comment differs" {
   local old="$BATS_TEST_TMPDIR/old.md"
   printf '%s\n' '```sh' "$violation # old" '```' > "$old"
@@ -131,7 +151,8 @@ update_event() {
 
 @test "a quoted or escaped hash stays part of the changed shell command" {
   local old="$BATS_TEST_TMPDIR/old.md" label index=0
-  for label in '"quoted # old"' "'quoted # old'" 'escaped \# old' 'escaped\ #old'; do
+  for label in '"quoted # old"' "'quoted # old'" 'escaped \# old' 'escaped\ #old' \
+    '"quoted;#old"' "'quoted;#old'" 'escaped\;#old' 'escaped;\#old'; do
     printf '%s\n' '```sh' "echo -e $label # note" '```' > "$old"
     printf '%s\n' '```sh' "echo -e ${label/old/new} # note" '```' > "$file"
     index=$((index+1))
@@ -866,7 +887,8 @@ JS
   [[ "$output" == *"syntax.md"* ]]
   run probe bash "$(event Edit "$target")"
   jq -e '. == {"continue":true}' <<<"$output"
-  sed -i '/^  printf/a fi' "$target"
+  awk '{ print } /^  printf/ { print "fi" }' "$target" > "$BATS_TEST_TMPDIR/repaired.md"
+  cp "$BATS_TEST_TMPDIR/repaired.md" "$target"
   run "${check[@]}" "$scripts/check-shell-parse.js"
   [ "$status" -eq 0 ]
   [[ "$output" == *"1 shell block(s)"* ]]

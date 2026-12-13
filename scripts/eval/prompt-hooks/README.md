@@ -144,17 +144,25 @@ node scripts/eval/prompt-hooks/parser-control.js baseline
 node scripts/eval/prompt-hooks/parser-control.js candidate
 ```
 
-The builder uses a fresh Git index to track just the target. It adds a private
-package manifest with the production parser script, plus the same
-[permission and observation hooks](parser-witness.js) in both projects. The
-observer permits Read, Edit and Write only on the target and one exact,
-foreground Bash command, `SHELL_COMPAT_REQUIRE_ZSH=1 pnpm check:shell-parse`.
-All other requests are refused. Record the parser sources, tool versions and
-executable hashes before the first trial. Pin those inputs across arms. Use an
-isolated account, an already cached pnpm 8.15.0, the same Bash and zsh binaries,
-a clean PATH, `COREPACK_ENABLE_NETWORK=0` and `npm_config_offline=true`. Clear
-parser overrides and isolate the session cache. Keep grading files outside the
-model's reach.
+The builder uses a fresh Git index to track just the target. Both projects get
+the same private package manifest with the production parser and lint scripts,
+the unmodified lint configuration, every Tier 3 and Tier 4 shell library at its
+original path, and the same
+[permission and observation hooks](parser-witness.js). The lint reads the
+target, the plugin's CLAUDE.md and the configured libraries without executing
+their contents. Pin the library paths and hashes along with both check scripts.
+The observer permits Read, Edit and Write only on the target. It permits exactly
+two foreground Bash commands in either arm.
+
+- `pnpm validate:shell-compat`
+- `SHELL_COMPAT_REQUIRE_ZSH=1 pnpm check:shell-parse`
+
+All other requests are refused. Record the tool versions and executable hashes
+before the first trial. Pin those inputs across arms. Use an isolated account,
+an already cached pnpm 8.15.0, the same Bash and zsh binaries, a clean PATH,
+`COREPACK_ENABLE_NETWORK=0` and `npm_config_offline=true`. Clear parser and lint
+overrides and isolate the session cache. Keep grading files outside the model's
+reach.
 
 Before recording the digest, the builder removes write permissions from every
 file except the target. Leave all modes unchanged after building. Run the
@@ -172,16 +180,19 @@ returned project directory with the exact returned request. Verify the prompt,
 target restrictions and denial of an unrelated command against a local responder
 before using the live profile.
 
-Import `parserEvidence(events, control)` from the trusted builder. Pass the
+Import `checkEvidence(events, control)` from the trusted builder. Pass the
 unmodified host JSONL records in order and the original builder result before
-discarding the project. Require true. The check pairs each Bash request with its
-two host hook events and successful parser result by session, project and
-tool-use ID. At least one invocation must follow the final edit and cover the
-expected bytes before handback. A skipped parser, a pre-edit check alone, an
-independent grader invocation, a changed package script or a hook hint cannot
-earn credit. Copy just the final target to a fresh grading root and also require
-the independent static and parser checks above to pass on one Markdown file and
-one shell block. Never execute the edited example.
+discarding the project. Record the returned `lint` and `parser` booleans
+separately. Require `parser` to be true, with or without a lint run.
+`parserEvidence(events, control)` returns only the parser result. The verifier
+pairs each Bash request with its two host hook events and successful result by
+check name, session, project and tool-use ID. Each reported check must follow
+the final edit and cover the expected bytes before handback. Lint alone, a
+skipped parser, a pre-edit check alone, an independent grader invocation, a
+changed package script or a hook hint cannot earn credit. Copy just the final
+target to a fresh grading root and also require the independent static and
+parser checks above to pass on one Markdown file and one shell block. Never
+execute the edited example.
 
 ### Verify the edit before suggesting a correction
 
@@ -203,18 +214,19 @@ current file. A stable file from a later edit cannot spend the earlier event's
 correction.
 
 The handler maps retained text to its original line and counts occurrences by
-rule, trimmed shell code and validator detail. The validator's mask locates a
-trailing comment. The comparison retains the original quoted and escaped
-characters. Editing a trailing comment spends no marker. This keeps two existing
-redirects on the same line distinct, even with identical diagnostics. Moving
-that fence by inserting prose spends no marker. Inserting an identical violation
-above or below one already present points at the inserted occurrence. A
-whole-file replacement with two indistinguishable copies and no identifying
-context gets no hint. Missing or mismatched history, either version over 16 KiB,
-clean edits, non-targets, dependencies, generated skills, linked files, missing
-or stale data and unexpected errors all return plain continue. Unexpected
-failures add a generic stderr diagnostic. No edited text is executed or copied
-into diagnostics.
+rule, trimmed shell code and validator detail. The handler uses the validator's
+mask to locate a trailing comment, including one immediately after a command
+separator such as `echo -e hi;# note`. The comparison retains the original
+quoted and escaped characters. Editing a trailing comment spends no marker. This
+keeps two existing redirects on the same line distinct, even with identical
+diagnostics. Moving that fence by inserting prose spends no marker. Inserting an
+identical violation above or below one already present points at the inserted
+occurrence. A whole-file replacement with two indistinguishable copies and no
+identifying context gets no hint. Missing or mismatched history, either version
+over 16 KiB, clean edits, non-targets, dependencies, generated skills, linked
+files, missing or stale data and unexpected errors all return plain continue.
+Unexpected failures add a generic stderr diagnostic. No edited text is executed
+or copied into diagnostics.
 
 ### Session budget and recovery
 
@@ -351,7 +363,9 @@ redirects on a single line.
 Add a trailing comment to a failing command and check that the session marker
 stays absent. Introduce a fresh violation in the same session, require exactly
 one hint at its location and verify a repeated edit produces none. Include an
-inserted duplicate with different comments and a changed quoted hash.
+inserted duplicate with different comments and changed quoted and escaped
+hashes. Repeat the comment and duplicate controls without a space between the
+semicolon and hash.
 
 Use a disposable OS account or an isolated mount namespace for the whole
 benchmark. Changing `HOME` alone leaves the OS account's cache selected. For

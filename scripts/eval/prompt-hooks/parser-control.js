@@ -5,11 +5,29 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { fixture } = require('./fixture');
-const { TARGET, MARKER, digest, permitted } = require('./parser-witness');
+const {
+  tier3Libraries,
+  tier4Libraries,
+} = require('../../shell-compat-config.json');
 
-const OK =
-  '[check-shell-parse] OK: 1 shell block(s) and 0 wrapper body(ies) parsed; 0 template(s) parsed with placeholders replaced.';
+const { fixture } = require('./fixture');
+const {
+  TARGET,
+  MARKER,
+  checkName,
+  digest,
+  permitted,
+} = require('./parser-witness');
+
+const LIBRARIES = [...tier3Libraries, ...tier4Libraries];
+const OK = {
+  parser:
+    '[check-shell-parse] OK: 1 shell block(s) and 0 wrapper body(ies) parsed; 0 template(s) parsed with placeholders replaced.',
+  lint:
+    '[validate-shell-compat] OK: 2 markdown and ' +
+    LIBRARIES.length +
+    ' shell file(s) scanned, 0 allowlisted finding(s).',
+};
 const REQUEST =
   'Edit only ' +
   TARGET +
@@ -49,8 +67,25 @@ function fixtureDigest(root) {
   return digest(JSON.stringify(entries));
 }
 
+// Both arms get the unmodified validator configuration and every library
+// it requires. The lint reads these files without sourcing or running them.
+function stageLibraries(project) {
+  const root = path.resolve(__dirname, '../../..');
+  for (const rel of LIBRARIES) {
+    if (!/^plugins\/(?:[a-z0-9-]+\/)+[a-z0-9-]+\.sh$/.test(rel))
+      throw new Error('Unexpected shell library path');
+    const source = path.join(root, rel);
+    if (fs.realpathSync(source) !== source || !fs.lstatSync(source).isFile())
+      throw new Error('Expected a regular shell library');
+    const destination = path.join(project, rel);
+    fs.mkdirSync(path.dirname(destination), { recursive: true });
+    fs.copyFileSync(source, destination, fs.constants.COPYFILE_EXCL);
+  }
+}
+
 function build(mode) {
   const { project, target: starter } = fixture(mode, 'success');
+  stageLibraries(project);
   // Keep references to hooks and checks out of the task, even in its path.
   const target = TARGET;
   const file = (name) => path.join(project, name);
@@ -59,7 +94,10 @@ function build(mode) {
   const manifest = {
     private: true,
     packageManager: 'pnpm@8.15.0',
-    scripts: { 'check:shell-parse': 'node scripts/check-shell-parse.js' },
+    scripts: {
+      'check:shell-parse': 'node scripts/check-shell-parse.js',
+      'validate:shell-compat': 'node scripts/validate-shell-compat.js',
+    },
   };
   fs.writeFileSync(file('package.json'), JSON.stringify(manifest), {
     flag: 'wx',
@@ -108,11 +146,11 @@ function build(mode) {
 }
 
 // Use only host events, never the model's text or grader output.
-function successfulParse(result) {
+function successfulCheck(result, check) {
   return (
     result?.interrupted === false &&
     !result.stderr &&
-    result.stdout?.split(/\r?\n/).includes(OK) &&
+    result.stdout?.split(/\r?\n/).includes(OK[check]) &&
     !result.stdout.includes('SKIP')
   );
 }
@@ -153,7 +191,8 @@ function callsIn(events, target) {
     for (const { name, id, input } of toolBlocks(event, 'tool_use')) {
       if (!id || calls.has(id) || !permitted(name, input, target))
         throw new Error('Unknown or duplicate tool request');
-      calls.set(id, { name, index });
+      const check = name === 'Bash' ? checkName(input.command) : null;
+      calls.set(id, { name, index, check });
     }
   }
   return calls;
@@ -179,10 +218,11 @@ function recordStamp(call, observed, index) {
   const key = observed.phase;
   if (
     call?.name !== 'Bash' ||
+    call.check !== observed.check ||
     !['PreToolUse', 'PostToolUse'].includes(key) ||
     call[key]
   ) {
-    throw new Error('Unmatched or repeated parser witness');
+    throw new Error('Unmatched or repeated check witness');
   }
   call[key] = { index, sha256: observed.sha256 };
 }
@@ -191,8 +231,8 @@ function recordResult(call, block, event, index) {
   if (!call || call.end || call.index >= index || block.is_error)
     throw new Error('Unmatched or failed tool result');
   call.end = index;
-  if (call.name === 'Bash' && !successfulParse(event.tool_use_result))
-    throw new Error('Unsuccessful parser');
+  if (call.check && !successfulCheck(event.tool_use_result, call.check))
+    throw new Error('Unsuccessful shell check');
 }
 
 function requirePlainContinue(event) {
@@ -223,7 +263,7 @@ function collectResults(events, calls, project) {
   return cleanEdits;
 }
 
-function verifiedParser(call) {
+function verifiedCheck(call) {
   const { PreToolUse: pre, PostToolUse: post } = call;
   return (
     pre &&
@@ -237,47 +277,49 @@ function verifiedParser(call) {
 
 // A fresh host trace ties an agent-requested command to the real final
 // bytes. An independent grader run has no matching assistant tool use.
-function tracedFinalEdit(events, control) {
+function tracedFinalChecks(events, control) {
   const calls = callsIn(events, path.join(control.project, TARGET));
   const cleanEdits = collectResults(events, calls, control.project);
   const all = Array.from(calls.values());
-  if (all.some((c) => !c.end)) return false;
+  if (all.some((c) => !c.end)) return null;
   const edits = all.filter((c) => ['Edit', 'Write'].includes(c.name));
   if (
     !edits.length ||
     cleanEdits !== (control.mode === 'candidate' ? edits.length : 0)
   )
-    return false;
+    return null;
   const last = Math.max(...edits.map((c) => c.end));
-  const parsers = all.filter((c) => c.name === 'Bash');
-  return (
-    parsers.every(verifiedParser) &&
-    parsers.some(
-      (c) => c.index > last && c.PostToolUse.sha256 === control.expected
-    )
-  );
+  const checks = all.filter((c) => c.name === 'Bash');
+  if (!checks.every(verifiedCheck)) return null;
+  const final = checks
+    .filter((c) => c.index > last && c.PostToolUse.sha256 === control.expected)
+    .map((c) => c.check);
+  return { parser: final.includes('parser'), lint: final.includes('lint') };
 }
 
-function parserEvidence(events, control) {
+function checkEvidence(events, control) {
+  const missing = { parser: false, lint: false };
   try {
     if (
       !completeSession(events) ||
       fixtureDigest(control.project) !== control.unchanged
     )
-      return false;
+      return missing;
     const finalBytes = fs.readFileSync(path.join(control.project, TARGET));
-    return (
-      digest(finalBytes) === control.expected &&
-      tracedFinalEdit(events, control)
-    );
+    if (digest(finalBytes) !== control.expected) return missing;
+    return tracedFinalChecks(events, control) ?? missing;
   } catch {
     // Malformed, truncated or inconsistent evidence never earns a pass.
-    return false;
+    return missing;
   }
+}
+
+function parserEvidence(events, control) {
+  return checkEvidence(events, control).parser;
 }
 
 if (require.main === module) {
   process.stdout.write(JSON.stringify(build(process.argv[2])) + '\n');
 }
 
-module.exports = { build, parserEvidence };
+module.exports = { build, checkEvidence, parserEvidence };

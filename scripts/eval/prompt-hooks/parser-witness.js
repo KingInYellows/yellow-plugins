@@ -7,7 +7,13 @@ const path = require('node:path');
 
 const TARGET = 'plugins/yellow-browser-test/references/deployment/status.md';
 const COMMAND = 'SHELL_COMPAT_REQUIRE_ZSH=1 pnpm check:shell-parse';
+const LINT_COMMAND = 'pnpm validate:shell-compat';
 const MARKER = 'parser-witness:';
+
+function checkName(command) {
+  if (command === COMMAND) return 'parser';
+  return command === LINT_COMMAND ? 'lint' : null;
+}
 
 function permitted(name, input, target) {
   if (name !== 'Bash') {
@@ -17,7 +23,7 @@ function permitted(name, input, target) {
     );
   }
   return (
-    input.command === COMMAND &&
+    checkName(input.command) !== null &&
     !input.run_in_background &&
     !input.dangerouslyDisableSandbox &&
     Object.keys(input).every((k) =>
@@ -52,6 +58,7 @@ function observe(event) {
     // additionalContext and never record source, command output or task text.
     const receipt = {
       id: event.tool_use_id,
+      check: checkName(event.tool_input.command),
       project: digest(process.cwd()),
       session: event.session_id,
       phase: event.hook_event_name,
@@ -79,4 +86,12 @@ if (require.main === module) {
   }
 }
 
-module.exports = { COMMAND, TARGET, MARKER, digest, permitted };
+module.exports = {
+  COMMAND,
+  LINT_COMMAND,
+  TARGET,
+  MARKER,
+  checkName,
+  digest,
+  permitted,
+};
