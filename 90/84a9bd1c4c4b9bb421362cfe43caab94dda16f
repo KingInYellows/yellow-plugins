@@ -1,0 +1,33 @@
+scripts/eval/review-gate/plugin-markdown/dispatch.py
+  s_27b4262e97fd58::t_bad86e66cb73c1 376-378
+  s_27b4262e97fd58::t_a94a2357ba6cae 257-258,281-322,326,336,358,375,394-396,400-401,467-468
+scripts/eval/review-gate/plugin-markdown/dispatch_evidence.py
+  s_27b4262e97fd58::t_bad86e66cb73c1 244-245
+  s_27b4262e97fd58::t_420121322fa1e8 235-243,246-259,262-274
+  s_27b4262e97fd58::t_606bcad4970426 260-261,449-450
+scripts/eval/review-gate/tests/test_plugin_markdown_dispatch.py
+  s_27b4262e97fd58::t_75a3e8f5005d47 758-762
+  s_27b4262e97fd58::t_ab1a124f4c7852 478,484,681-702,705-753,763-767
+  s_27b4262e97fd58::t_606bcad4970426 482-483,703-704,754-757
+  s_27b4262e97fd58::t_2a302af04521ab 768
+scripts/eval/review-gate/plugin-markdown/README.md
+  s_27b4262e97fd58::t_1785ce590a7187 106-107,110-113,116-122,129-134
+  s_27b4262e97fd58::t_606bcad4970426 114-115,125-128,179-185,255-259
+  s_27b4262e97fd58::t_5e6a32b0b80a17 123-124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9084a9bd1c4c4b9bb421362cfe43caab94dda16f",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
