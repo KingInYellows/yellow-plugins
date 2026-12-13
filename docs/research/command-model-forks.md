@@ -124,12 +124,14 @@ runner used the following changes to the launcher and checks.
    manifest and command bytes against that archive. Run two unchanged builds
    before the fork.
 3. Replace the synthetic command turns and marker checks. Use
-   `-p --strict-mcp-config --tools Bash,Read --max-budget-usd 0.25 --max-turns 1 --effort medium --output-format stream-json --verbose`.
-   Keep default permissions and discovery. For each row, start with
-   `--model opus` and the prompt `Warm up the fixture conversation.` Switch to
-   `--resume` with the returned session ID for the qualified command and then
-   `Continue the fixture.` Pass the table argument only for debt. Test the short
-   names separately in fresh sessions.
+   `-p --strict-mcp-config --tools Bash,Read` with
+   `--max-budget-usd 0.25 --max-turns 1 --effort medium` and
+   `--output-format stream-json --verbose`. Keep default permissions and
+   discovery. For each row, start with `--model opus` and the prompt
+   `Warm up the fixture conversation.` Switch to `--resume` with the returned
+   session ID for the qualified command and then `Continue the fixture.` Pass
+   the table argument only for debt. Test the short names separately in fresh
+   sessions.
 4. Override `Messages.reply` to return fixed text and reject second requests and
    tool calls. Check the full user text block against the installed body after
    root and argument substitution, including empty arguments. Record the actual
