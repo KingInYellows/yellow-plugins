@@ -111,15 +111,16 @@ jobs:
         if: steps.readme.outputs.content != ''
         shell: bash
         env:
-          VERDICT: >-
-            ${{ fromJSON(steps.review.outputs.structured_output).coverage == 'complete' && 'Installation and usage documented' ||
-                fromJSON(steps.review.outputs.structured_output).coverage == 'incomplete' && 'Installation or usage guidance missing' ||
-                'invalid' }}
+          ASSESSMENT: ${{ steps.review.outputs.structured_output }}
         run: |
-          if [ "$VERDICT" = invalid ]; then
-            echo "::error::Missing or invalid README assessment"
-            exit 1
-          fi
+          case "$(jq -ser 'select(length == 1) | .[0] | select(keys == ["coverage"]) | .coverage | select(type == "string")' <<< "$ASSESSMENT" 2>/dev/null)" in
+            complete) VERDICT='Installation and usage documented' ;;
+            incomplete) VERDICT='Installation or usage guidance missing' ;;
+            *)
+              echo "::error::Missing or invalid README assessment"
+              exit 1
+              ;;
+          esac
           printf 'README assessment — %s\\n' "$VERDICT" >> "$GITHUB_STEP_SUMMARY"
 """
 
@@ -185,10 +186,16 @@ def handle_request(github, args):
         return
     if args[2] != digest:
         sys.exit("Preview changed. Start a new preview before saving.")
+    def check_directory():
+        if not os.path.samestat(dest, os.stat(".github", follow_symlinks=False)):
+            sys.exit("Directory changed. Start a new preview before saving.")
+
+    check_directory()
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
     fd = os.open(EXAMPLE, flags, 0o644, dir_fd=github)
     with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
         stream.write(content)
+    check_directory()
     print(f"Wrote .github/{EXAMPLE} (inactive, {args[1]})")
 
 

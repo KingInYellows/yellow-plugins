@@ -257,25 +257,29 @@ describe('/setup:claude-web', () => {
       expect(schema.required).toEqual(['coverage']);
       expect(action.id).toBe('review');
       expect(publish.if).toBe("steps.readme.outputs.content != ''");
-      expect(publish.env.VERDICT).toContain(
-        'fromJSON(steps.review.outputs.structured_output).coverage'
+      expect(publish.env.ASSESSMENT).toContain(
+        'steps.review.outputs.structured_output'
       );
       expect(publish.run).not.toContain('${{');
       const summaryPath = join(root, 'summary');
       const report = (verdict: string) =>
         spawnSync('bash', ['-c', publish.run], {
-          env: { VERDICT: verdict, GITHUB_STEP_SUMMARY: summaryPath },
+          env: { ASSESSMENT: verdict, GITHUB_STEP_SUMMARY: summaryPath },
           encoding: 'utf8',
         });
-      expect(report('invalid').status).toBe(1);
+      for (const invalid of ['', 'invalid', '{}', '{"coverage":"other"}']) {
+        const result = report(invalid);
+        expect(result.status).toBe(1);
+        expect(result.stdout).toContain('Missing or invalid README assessment');
+      }
       expect(existsSync(summaryPath)).toBe(false);
       const label = 'Installation and usage documented';
-      expect(publish.env.VERDICT).toContain(label);
-      expect(report(label).status).toBe(0);
+      expect(publish.run).toContain(label);
+      expect(report('{"coverage":"complete"}').status).toBe(0);
       expect(readFileSync(summaryPath, 'utf8')).toContain(label);
       const incomplete = 'Installation or usage guidance missing';
-      expect(publish.env.VERDICT).toContain(incomplete);
-      expect(report(incomplete).status).toBe(0);
+      expect(publish.run).toContain(incomplete);
+      expect(report('{"coverage":"incomplete"}').status).toBe(0);
       expect(readFileSync(summaryPath, 'utf8')).toContain(incomplete);
     }
   );
@@ -340,7 +344,7 @@ describe('/setup:claude-web README input', () => {
 });
 
 describe('/setup:claude-web existing files and directories', () => {
-  it('keeps exclusive creation in the audited directory if .github is replaced', () => {
+  it('refuses to save if .github is replaced', () => {
     const swap = `
 import importlib.util, os, sys
 spec = importlib.util.spec_from_file_location("workflow", sys.argv[1])
@@ -360,7 +364,7 @@ module.main(["write", "api", sys.argv[2]])
     const digest = saveBlock('api', run(fence('preview api')))
       .split(' ')
       .at(-1)!;
-    execFileSync(
+    const saved = spawnSync(
       'python3',
       [
         '-I',
@@ -372,8 +376,10 @@ module.main(["write", "api", sys.argv[2]])
       ],
       { cwd: repo }
     );
+    expect(saved.status).toBe(1);
+    expect(saved.stderr.toString()).toContain('Directory changed');
     expect(existsSync(join(root, 'claude.yml.example'))).toBe(false);
-    expect(existsSync(join(repo, '.saved/claude.yml.example'))).toBe(true);
+    expect(existsSync(join(repo, '.saved/claude.yml.example'))).toBe(false);
   });
 
   it.each([
