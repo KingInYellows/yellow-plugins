@@ -1,0 +1,43 @@
+scripts/eval/model-swap/tests/test_eval.py
+  s_27b4262e97fd58::t_c5717868dad479 1111
+scripts/eval/model-swap/exploration_grade.py
+  s_27b4262e97fd58::t_c7280442dc17d1 98-160
+  s_27b4262e97fd58::t_483e3d7683af99 66-69
+  s_27b4262e97fd58::t_1ec3e9f850ae39 161-167,174-175,179
+  s_27b4262e97fd58::t_967841e1c6d56c 168-173,176-177,184,196-204,215
+scripts/eval/model-swap/browser_canary.py
+  s_27b4262e97fd58::t_28c056bc555302 133-137,144,149,162-164,183,189,193-196,201-205,209-218,223-224
+  s_27b4262e97fd58::t_13b12bae1120f9 5,32,37-42,50,52,77-79,99-104,146-148,157-158,165-168,174-182
+  s_27b4262e97fd58::t_5852a975b2e7ec 25,47-48,51,54,62-66,81-90
+  s_27b4262e97fd58::t_c7280442dc17d1 16,138,225-226
+scripts/eval/model-swap/README.md
+  s_27b4262e97fd58::t_2779370bf2db61 200-201,251-255,268-273
+  s_27b4262e97fd58::t_00bf3bee746730 196-199,240-241,264-266,274-280,284-285
+  s_27b4262e97fd58::t_ddb77b05cc70cb 281-283,286-291,300-301
+  s_27b4262e97fd58::t_e0f80110c43f4b 267
+scripts/eval/model-swap/eval.py
+  s_27b4262e97fd58::t_d69b43a0a60a89 106-110,158-166,173,968-969,1098
+  s_27b4262e97fd58::t_d7a1bf85caac6b 47,92-105,787-791
+scripts/eval/model-swap/tests/test_browser_canary.py
+  s_27b4262e97fd58::t_8ce58fd0e17181 205-231,352-360
+  s_27b4262e97fd58::t_2bcf4d5312dfee 5,8,36-45,56,173-203,270,329-331,345-351,361-417
+  s_27b4262e97fd58::t_4ca48008e3254c 71-89,204,250-269,271,292-293,303
+  s_27b4262e97fd58::t_15410d5c1c42dc 272-288
+  s_27b4262e97fd58::t_b4be8fbd06c18c 232,289,418
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "74cbd8edbe164b5e75f7b567ae1ca9b36e3d291b",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
