@@ -11,6 +11,8 @@ settings.json is written through to its target.
 Subcommands:
   statusline  point statusLine.command at the yellow statusline, keeping the
               observer stage when it is already composed
+  backup      save the complete statusLine entry and the generated script,
+              if present, to a new private directory before replacement
   status      read-only: is the observer enabled, and is its installed copy
               current? Never fails on an unconfigured statusLine
   plan        print what install would do; write nothing (install --dry-run)
@@ -323,6 +325,23 @@ def decompose(existing):
     return rest.strip() or None
 
 
+def dashboard_fields(config):
+    """Return fixed labels only. Never execute or disclose the configured command."""
+    settings, _, _ = load_settings(os.path.join(config, "settings.json"))
+    disabled = settings.get("disableAllHooks", False)
+    hooks = str(disabled) if isinstance(disabled, bool) else "unknown"
+    if "statusLine" not in settings:
+        return "missing", hooks
+    line = settings["statusLine"]
+    if not isinstance(line, dict) or line.get("type") != "command":
+        return "other", hooks
+    command = existing_command(settings)
+    if command and contains_observer(command, os.path.join(config, OBSERVER_NAME)):
+        command = decompose(command)
+    generated = statusline_stage(os.path.join(config, "yellow-statusline.py"))
+    return ("yellow" if command == generated else "other"), hooks
+
+
 def observer_is_current(src, dest):
     """True when dest exists and matches src byte for byte."""
     try:
@@ -494,6 +513,45 @@ def set_command(settings, command):
         status_line["command"] = command
 
 
+def save_script(script, directory):
+    """Never follow an alias, copy a special file or block on a pipe."""
+    try:
+        info = os.lstat(script)
+    except FileNotFoundError:
+        return
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise SetupError("io_error", "expected a regular statusline file without links")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    with os.fdopen(os.open(script, flags), "rb") as src:
+        actual = os.fstat(src.fileno())
+        if not os.path.samestat(info, actual) or actual.st_nlink != 1:
+            raise SetupError("io_error", "statusline file changed during backup")
+        dest = os.path.join(directory, "yellow-statusline.py")
+        with open(dest, "xb") as out:
+            shutil.copyfileobj(src, out)
+        os.chmod(dest, 0o600 | (info.st_mode & 0o100))
+
+
+def run_backup(args, result):
+    """Save only what this installation can replace, regardless of command syntax."""
+    settings, _, _ = load_settings(args.settings)
+    if existing_command(settings) is None:
+        raise SetupError("statusline_missing", "no configured statusline to back up")
+    directory = tempfile.mkdtemp(prefix="yellow-statusline-backup-",
+                                 dir=os.path.dirname(normalize(args.settings)))
+    try:
+        entry = os.path.join(directory, "statusLine.json")
+        with open(entry, "x", encoding="utf-8") as out:
+            json.dump({"statusLine": settings["statusLine"]}, out, indent=2)
+            out.write("\n")
+        os.chmod(entry, 0o600)
+        save_script(args.statusline, directory)
+    except BaseException:
+        shutil.rmtree(directory, ignore_errors=True)
+        raise
+    result.update(action="backed-up", backup=directory)
+
+
 def run_statusline(args, result):
     settings, _, recovered = load_settings(
         args.settings, recover_invalid=True, result=result, dry_run=args.dry_run)
@@ -657,10 +715,11 @@ def parse_args(argv):
     )
     # parser_class is explicit: subparser usage errors must print JSON too.
     sub = parser.add_subparsers(dest="command", required=True,
-                                metavar="{statusline,status,plan,install,remove,prune}",
+                                metavar="{statusline,backup,status,plan,install,remove,prune}",
                                 parser_class=JsonArgumentParser)
     helps = {
         "statusline": "point statusLine.command at the yellow statusline, keeping a composed observer",
+        "backup": "save statusLine and the current yellow statusline script before replacement",
         "status": "read-only: enabled, refresh (outdated copy or older stage form) or not-enabled",
         "plan": "print what install would do; writes nothing",
         "install": "copy the observer, back up settings.json, compose the observer ahead of statusLine.command",
@@ -690,7 +749,7 @@ def parse_args(argv):
 def main(argv=None):
     args = parse_args(sys.argv[1:] if argv is None else argv)
     result = new_result(args.settings)
-    runners = {"statusline": run_statusline, "status": run_status, "plan": run_install,
+    runners = {"statusline": run_statusline, "backup": run_backup, "status": run_status, "plan": run_install,
                "install": run_install, "remove": run_remove, "prune": run_prune}
     code = 0
     try:

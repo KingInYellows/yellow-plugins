@@ -376,9 +376,11 @@ Classify from Step 1's `goal-gen` row (`$GOAL_GEN_BIN` or `goal-gen`,
 **yellow-core:**
 
 - READY: `python37_check` ok AND `<config>/yellow-statusline.py` exists AND
-  `statusLine_key` is `present` AND `disableAllHooks` is not `True`
-- PARTIAL: script exists AND `statusLine_key` is present AND `python37_check` is
-  ok, but `disableAllHooks` is `True`
+  `statusLine_key` is `yellow` (the installed command, optionally preceded by
+  its observer) AND `disableAllHooks` is `False`
+- PARTIAL: same checks as READY, except `disableAllHooks` is `True`
+- A different command (`other`) never confirms a refresh. Keep any custom
+  command until the user approves a replacement.
 - NEEDS SETUP: any other READY condition not met
 <!-- setup-all-classification:end -->
 

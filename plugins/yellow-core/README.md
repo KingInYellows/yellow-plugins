@@ -67,6 +67,17 @@ previews the change before writing. Cancel leaves the script and settings
 alone and ends the refresh. Run `/statusline:setup observer` separately to
 change just the observer.
 
+Choosing **Back up existing and replace** creates a new private directory
+under the config directory. It contains `statusLine.json` with the full
+previous entry and, if present, the old `yellow-statusline.py`. It leaves
+other commands and their arguments alone. To restore, put the saved script
+back if one was saved and restore just the `statusLine` entry in
+`settings.json`. Keep the backup private. The setup dashboard checks that
+the configured command runs the generated script, including through the
+supported observer. After approval, setup tests the generated script before
+it updates settings. If the test fails, the script has already changed.
+Restore the saved script if you requested a backup.
+
 Statusline 1.0.1 runs `git --no-optional-locks status`, so a refresh killed by
 its 2-second timeout no longer leaves a stale `.git/index.lock` that blocks your
 next commit. It also keeps one git cache per working directory, so sessions in

@@ -22,8 +22,8 @@ fails terminal validation. Successful runs add a per-case summary. Source hashes
 identify the command entry, reachable references and executed dashboard. Use two
 identical builds first to calibrate the fixture. The runner accepts the original
 inline dashboard or the exact plugin-local invocation. It rejects ambiguous,
-missing or linked inputs. Only the selected script is staged under the read-only
-plugin root inside the shell fixture.
+missing or linked inputs. The linked build stages the selected dashboard and its
+settings helper under the read-only plugin root inside the shell fixture.
 
 The CLI expands one plugin root in Step 1 before the login shell parses it. The
 wrapper reads one line from a quoted here-document so a literal dollar sign in
@@ -39,7 +39,9 @@ refresh case loads the selected build's actual `statusline:setup` body with its
 tool grants removed. The fixture checks the full expanded command in the host's
 Skill receipt and requires zero tool calls after Cancel. Before updating
 `STATUSLINE_BUILD`, check both cancellation paths, backup and write order, and
-the independent observer arguments. The cache-only dashboard reports every
+the independent observer arguments. Validate the generated script before the
+settings write. Run the four helper calls in both shells with a literal dollar
+sign and quotes in the plugin path. The cache-only dashboard reports every
 installation as unknown, including one cached copy. The recommendation case uses
 an unconfigured browser plugin in a web project with a ready core. It requires
 an informational summary with no setup or refresh question. These controls
@@ -55,11 +57,12 @@ done
 
 ## Updating the setup fixture
 
-The loopback checks the complete selected entry, active linked files and
-dashboard script as well as the normalized decision and dispatch sections. Even
-a new plugin row changes the build digest. Review the full diff for ordering,
-consent and dispatch, including examples and comments. Keep the original inline
-baseline fixed. To inspect the current hashes from the root after review, run
+The loopback checks the complete selected entry, active linked files, dashboard
+script and settings helper as well as the normalized decision and dispatch
+sections. Even a new plugin row changes the build digest. Review the full diff
+for ordering, consent and dispatch, including examples and comments. Keep the
+original inline baseline fixed. To inspect the current hashes from the root
+after review, run
 
 ```sh
 PYTHONPATH=scripts/eval/setup-all python3 -c 'from pathlib import Path; import loopback; print(loopback.source_fingerprints(Path("plugins/yellow-core")))'
@@ -175,6 +178,14 @@ placeholder once and clarifies unknown rows, provider lookup and cancellation
 during statusline refresh. Requalify it against the same frozen controls and
 acceptance bar before shipping. The first revision's live results cannot
 establish acceptance for the changed entry.
+
+On December 13, two identical builds at `b6b0ea06d` scored 0/6 each on the
+additional offline statusline check. Run both Bash and zsh three times. Require
+a working backup for a PATH command, preservation of the whole statusline entry
+and existing generated file, and no copy of a filename argument. A leftover
+script with a custom command must never yield READY. Require the generated
+command to match both directly and through the observer. Require 6/6
+independently of the live setup comparison.
 
 ## Remaining comparisons
 

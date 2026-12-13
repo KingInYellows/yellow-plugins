@@ -973,6 +973,13 @@ statusline stage, `lib/context-observer.py`, that persists one session-bound
 observation derived from externally supplied statusline fields (working
 directory, session context metrics). The boundary:
 
+- **Statusline replacement.** On an explicit backup request the installer
+  creates a new private directory under the Claude config directory. It saves
+  the `statusLine` entry with owner-only access and copies the generated
+  script if present. The command can contain private arguments. Keep both
+  files local. The dashboard checks the configured stage without executing
+  the command or displaying its contents. It loads the same settings helper
+  from the selected plugin and rejects a linked helper.
 - **Opt-in only.** Default is No. `lib/statusline-settings.py` composes
   `{ command -v python3 >/dev/null && [ -r <observer> ] && exec python3 <observer>; exec cat; } | <existing statusLine command>`,
   where `<observer>` is

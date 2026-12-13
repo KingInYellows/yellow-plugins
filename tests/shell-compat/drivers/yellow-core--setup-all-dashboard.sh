@@ -10,7 +10,7 @@ unset YELLOW_CURSOR_DATA_DIR CLAUDE_PLUGIN_DATA
 mkdir -p "$TMPD" && cd "$TMPD" || exit 1
 mkdir -p "$HOME" "$installed_root/lib" bin || exit 1
 core="$REPO_ROOT/plugins/yellow-core"
-cp "$core/lib/setup-all-dashboard.sh" "$installed_root/lib/" || exit 1
+cp "$core/lib/setup-all-dashboard.sh" "$core/lib/statusline-settings.py" "$installed_root/lib/" || exit 1
 awk '/^```bash$/ { active=1; next } active && /^```$/ { exit } active' \
   "$core/commands/setup/all.md" >| step.sh || exit 1
 ln -s "$(command -v node)" bin/node || exit 1
@@ -63,6 +63,21 @@ done
 for name in SEMGREP_APP_TOKEN OPENAI_API_KEY EXA_API_KEY TAVILY_API_KEY PERPLEXITY_API_KEY; do
   grep -Fxq "$(printf '%-27s%s' "$name:" set)" configured || exit 1
 done
+# A leftover generated file is not evidence that the configured command runs it.
+mkdir -p "$CLAUDE_CONFIG_DIR" || exit 1
+printf '# fixture\n' >| "$CLAUDE_CONFIG_DIR/yellow-statusline.py"
+printf '%s\n' '{"statusLine":{"type":"command","command":"custom --theme fixture-marker"}}' >| "$CLAUDE_CONFIG_DIR/settings.json"
+. ./expanded.sh >| stale || exit 1
+grep -Eq '^statusLine_key: +other$' stale || exit 1
+if grep -Fq fixture-marker stale; then exit 1; fi
+python3 "$installed_root/lib/statusline-settings.py" statusline >/dev/null || exit 1
+python3 "$installed_root/lib/statusline-settings.py" install --observer-src "$core/lib/context-observer.py" >/dev/null || exit 1
+. ./expanded.sh >| refreshed || exit 1
+grep -Eq '^statusLine_key: +yellow$' refreshed || exit 1
+mv "$installed_root/lib/statusline-settings.py" external-probe.py || exit 1
+ln -s "$TMPD/external-probe.py" "$installed_root/lib/statusline-settings.py" || exit 1
+. ./expanded.sh >| linked || exit 1
+grep -Eq '^statusLine_key: +parse_error$' linked || exit 1
 # A linked root, library or dashboard must not run a replacement script.
 mkdir -p external/lib root-link-parent lib-link file-link/lib pipe/lib || exit 1
 printf '%s\n' 'touch "$HOME/untrusted-ran"' >| external/lib/setup-all-dashboard.sh || exit 1

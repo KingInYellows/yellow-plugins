@@ -449,24 +449,24 @@ printf '\n=== Config Files ===\n'
 [ -n "$repo_top" ] && [ -f "$repo_top/.claude/composio-usage.json" ] && printf '.claude/composio-usage.json:        exists\n' || printf '.claude/composio-usage.json:        missing\n'
 [ -f ~/.codex/auth.json ] && printf '~/.codex/auth.json:                 exists\n' || printf '~/.codex/auth.json:                 missing\n'
 claude_config="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-[ -f "$claude_config/yellow-statusline.py" ] && printf '<config>/yellow-statusline.py:      exists\n' || printf '<config>/yellow-statusline.py:      missing\n'
+[ -f "$claude_config/yellow-statusline.py" ] && [ -r "$claude_config/yellow-statusline.py" ] && printf '<config>/yellow-statusline.py:      exists\n' || printf '<config>/yellow-statusline.py:      missing\n'
 
 if [ -f "$claude_config/settings.json" ] && command -v python3 >/dev/null 2>&1; then
-  CLAUDE_SETTINGS_PATH="$claude_config/settings.json" python3 -c '
-import json, os
-try:
-    d = json.load(open(os.environ["CLAUDE_SETTINGS_PATH"]))
-    sl = "present" if "statusLine" in d else "missing"
-    dh = d.get("disableAllHooks", False)
-    print(f"statusLine_key:      {sl}")
-    print(f"disableAllHooks:     {dh}")
-except Exception:
-    print("statusLine_key:      parse_error")
-    print("disableAllHooks:     unknown")
-' 2>/dev/null || {
+  # Use the writer's exact command and observer grammar. Keep the configured
+  # command and arbitrary settings values out of the dashboard.
+  _settings_helper="${_setup_root:-}/lib/statusline-settings.py"
+  if [ -z "${_setup_root:-}" ] || [ -L "$_settings_helper" ] ||
+     [ ! -f "$_settings_helper" ] || [ ! -r "$_settings_helper" ] ||
+     ! python3 -I -B -c '
+import runpy, sys
+probe = runpy.run_path(sys.argv[1])["dashboard_fields"]
+sl, dh = probe(sys.argv[2])
+print(f"statusLine_key:      {sl}")
+print(f"disableAllHooks:     {dh}")
+' "$_settings_helper" "$claude_config" 2>/dev/null; then
     printf 'statusLine_key:      parse_error\n'
     printf 'disableAllHooks:     unknown\n'
-  }
+  fi
 else
   printf 'statusLine_key:      missing\n'
   printf 'disableAllHooks:     unknown\n'

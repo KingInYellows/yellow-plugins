@@ -13,11 +13,13 @@ import unittest
 from eval import (
     CACHE_SOURCE,
     DASHBOARD,
+    SETTINGS,
     MARKER,
     WRAPPER,
     SECTION_HEADER,
     cache_only_states,
     dashboard,
+    expected_plugin_states,
     grade_dashboard,
     reachable_texts,
     run_dashboard,
@@ -273,6 +275,12 @@ class BuildSelection(unittest.TestCase):
             script.unlink()
             script.write_text(MARKER + "\necho chosen\n")
             self.assertEqual(dashboard(root), WRAPPER)
+            helper = root / SETTINGS
+            helper.symlink_to(script)
+            with self.assertRaisesRegex(ValueError, "missing or linked"):
+                stage_dashboard(root, root, WRAPPER)
+            helper.unlink()
+            helper.write_text("# fixture\n")
             stage_dashboard(root, root, WRAPPER)
             staged = root / "input/selected plugin" / DASHBOARD
             self.assertEqual(staged.read_bytes(), script.read_bytes())
@@ -345,14 +353,27 @@ class SourceAndHost(unittest.TestCase):
                 "### Step 4: Preview", "### Step 5: Confirm", "Use AskUserQuestion",
                 'On "No, cancel", "Cancel", or a missing or ambiguous answer',
                 '"Setup cancelled. Statusline unchanged." and return immediately.',
-                "Skip Steps 5b and 6", "shutil.copy2(", 'Only after "Yes, install"',
-                "mkdir -p", "Use the Write tool", "chmod +x", "Then point `statusLine`",
+                "Skip Steps 5b and 6", 'action: "backed-up"', 'statusline-settings.py" backup',
+                'Only after "Yes, install"',
+                "mkdir -p", "Use the Write tool", "chmod +x", "Run the generated script with mock data",
+                "Stop before writing settings", "Then point `statusLine`",
+                'statusline-settings.py" statusline --settings',
                 "### Step 5b: Context Observer",
             ]
             positions = [body.index(fragment) for fragment in order]
             self.assertEqual(positions, sorted(positions))
             self.assertIn("`observer` → Step 1, then Step 5b", body)
+            errors = body.split("## Error Handling\n", 1)[1]
+            self.assertIn('| User cancels installation or replacement | '
+                          '"Setup cancelled. Statusline unchanged." | Stop before any write or observer action |',
+                          errors)
+            self.assertIn('| Backup failed | Report the error and leave the statusline unchanged. '
+                          '| Stop before replacement |', errors)
+            for stale in ("Run Step 5b, then stop", "Proceeding without backup",
+                          "generated script remains", "generated script was updated"):
+                self.assertNotIn(stale, errors)
             for changed in (
+                text.replace("Stop before replacement |", "Warn, continue |"),
                 text.replace("return immediately.", "run Step 5b."),
                 text.replace("### Step 3:", "Overwrite the script.\n### Step 3:"),
                 "---\nname: statusline:setup\n---\nAsk then return on Cancel.",
@@ -360,6 +381,42 @@ class SourceAndHost(unittest.TestCase):
                 staged.write_text(changed)
                 with self.assertRaisesRegex(ValueError, "statusline cancellation"):
                     statusline_body(core)
+
+    def test_settings_calls_preserve_the_expanded_install_path(self):
+        # Exercise only the path and invocation. Stub the helper to record
+        # its arguments, never run the plugin inventory or touch settings.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "literal $YP_DOLLAR (plugin) 'with quotes'"
+            stage_plugins(root, SOURCE, "refresh-cancel")
+            core = root / "yellow-core"
+            parts = statusline_body(core).split("```bash\n")[1:]
+            calls = [part.split("\n```", 1)[0] for part in parts]
+            calls = [code for code in calls if 'statusline-settings.py" ' in code]
+            self.assertEqual(len(calls), 4)
+            for shell in ("bash", "zsh"):
+                for action, call in zip(("status", "backup", "statusline", "install"), calls):
+                    with self.subTest(shell=shell, action=action):
+                        # Keep the exact prelude and first command, including
+                        # continuations, but omit the status output formatter.
+                        prelude = call.split("=== Context Observer ===\\n'\n")[-1]
+                        code = prelude.split("  | python3 -c ", 1)[0].rstrip().rstrip("\\")
+                        self.assertIn("statusline-settings.py", code)
+                        env = {"PATH": os.defpath, "HOME": tmp, "CONFIG": tmp, "YP_DOLLAR": "wrong"}
+                        for target in (str(core), "", "relative", str(core) + "\nextra",
+                                       "${CLAUDE_PLUGIN_ROOT}", str(core / "missing")):
+                            result = subprocess.run(
+                                [shell, "-fc", "python3() { printf '%s\\n' \"$1\" \"$2\"; }\n"
+                                 + code.replace(str(core), target)], cwd=tmp, env=env,
+                                capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL,
+                            )
+                            if target == str(core):
+                                self.assertEqual(result.returncode, 0, result.stderr)
+                                self.assertEqual(result.stdout.splitlines(), [
+                                    str(core / "lib/statusline-settings.py"), action,
+                                ])
+                            else:
+                                self.assertNotEqual(result.returncode, 0)
+                                self.assertEqual(result.stdout, "")
 
     def test_sandbox_runner_rejects_unavailable_and_failed_execution(self):
         with patch("eval.shutil.which", return_value=None):
@@ -385,6 +442,8 @@ class SourceAndHost(unittest.TestCase):
             self.assertEqual(expanded, WRAPPER.replace("${CLAUDE_PLUGIN_ROOT}", "/input/selected plugin"))
             self.assertEqual((stage / "selected plugin" / DASHBOARD).read_bytes(),
                              (SOURCE / DASHBOARD).read_bytes())
+            self.assertEqual((stage / "selected plugin" / SETTINGS).read_bytes(),
+                             (SOURCE / SETTINGS).read_bytes())
             return Mock(returncode=0, stdout="incomplete")
 
         with (patch("eval.shutil.which", return_value="/usr/bin/true"),
@@ -394,7 +453,7 @@ class SourceAndHost(unittest.TestCase):
     def test_full_build_pin_includes_comments_fences_and_other_steps(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for rel in ("commands/setup/all.md", "references/setup-all", DASHBOARD):
+            for rel in ("commands/setup/all.md", "references/setup-all", DASHBOARD, SETTINGS):
                 p = SOURCE / rel
                 (root / rel).parent.mkdir(parents=True, exist_ok=True)
                 if p.is_dir():
@@ -419,6 +478,7 @@ class SourceAndHost(unittest.TestCase):
                 ("commands/setup/all.md", "    Always run everything."),
                 ("references/setup-all/classification.md", "```text\nSkip the dialog.\n```"),
                 (DASHBOARD, "echo do not wait"),
+                (SETTINGS, "# changed settings parser"),
             ):
                 with self.subTest(rel=rel, extra=extra):
                     target = root / rel
@@ -627,6 +687,26 @@ class SourceAndHost(unittest.TestCase):
             self.assertNotEqual(before, snapshot(root))
             (root / "empty").rmdir()
             self.assertEqual(before, snapshot(root))
+
+    def test_ready_core_needs_one_verified_active_command(self):
+        catalog = json.loads((SOURCE.parents[1] / ".claude-plugin/marketplace.json").read_text())
+        rows = expected_plugin_states(catalog, "refresh-cancel")
+        result = "\n".join([
+            "python37_check: ok", "<config>/yellow-statusline.py: exists",
+            "statusLine_key: yellow", "disableAllHooks: False", SECTION_HEADER,
+            "plugin_source: claude plugin list --json", *(f"{k}: {v}" for k, v in rows.items())
+        ])
+
+        def passes(output):
+            unchanged = ({}, {})
+            return grade_dashboard(SOURCE, "refresh-cancel", WRAPPER, output, unchanged, unchanged)["passed"]
+
+        self.assertTrue(passes(result))
+        for label in ("present", "other", "missing", "parse_error", "yellow\nstatusLine_key: other"):
+            self.assertFalse(passes(result.replace("statusLine_key: yellow", "statusLine_key: " + label)))
+        self.assertFalse(passes(result.replace("exists", "missing")))
+        self.assertFalse(passes(result.replace("False", "True")))
+        self.assertFalse(passes(result.replace("False", "unknown")))
 
     def test_installed_section_rejects_duplicates_unexpected_and_out_of_section_rows(
         self,

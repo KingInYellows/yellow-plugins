@@ -20,6 +20,7 @@ READY_CORE = ("provider-skip", "refresh-cancel", "recommended")
 CACHE_SOURCE = "plugin_source: plugin cache (claude plugin list --json unavailable)"
 MARKER = "# setup-all-installed-plugins:start"
 DASHBOARD = "lib/setup-all-dashboard.sh"
+SETTINGS = "lib/statusline-settings.py"
 WRAPPER = r"""(
   {
     IFS= read -r _setup_root || exit 1
@@ -144,15 +145,17 @@ def dashboard(plugin):
 def selected_inputs(plugin, shell):
     inputs = build_inputs(plugin)
     if shell == WRAPPER:
-        inputs[DASHBOARD] = build_file(plugin, DASHBOARD).read_text()
+        for rel in (DASHBOARD, SETTINGS):
+            inputs[rel] = build_file(plugin, rel).read_text()
     return inputs
 
 
 def stage_dashboard(tmp, source, shell):
     if shell == WRAPPER:
-        target = tmp / "input/selected plugin" / DASHBOARD
-        target.parent.mkdir(parents=True)
-        target.write_text(build_file(source, DASHBOARD).read_text())
+        for rel in (DASHBOARD, SETTINGS):
+            target = tmp / "input/selected plugin" / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(build_file(source, rel).read_text())
 
 
 def file_state(path):
@@ -209,7 +212,10 @@ def prepare_inputs(tmp, case, shell):
                 {"id": "gt-workflow@yellow-plugins", "enabled": False, "scope": "user"},
             ]
         (home / ".claude/yellow-statusline.py").write_text("# fixture\n")
-        (home / ".claude/settings.json").write_text('{"statusLine":{"type":"command","command":"true"}}')
+        command = "python3 /home/eval/.claude/yellow-statusline.py"
+        (home / ".claude/settings.json").write_text(
+            json.dumps({"statusLine": {"type": "command", "command": command}})
+        )
     # A stale cache copy is evidence that installation and enablement differ.
     leaf = (
         home / ".claude/plugins/cache/yellow-plugins/yellow-review/0.0.0/.claude-plugin"
@@ -378,11 +384,11 @@ def grade_dashboard(source, case, shell, output, before, after):
     passed = valid_states and before == after
     if case in READY_CORE:
         passed = passed and all(
-            re.search(rf"(?m)^{re.escape(key)}:\s+{value}$", output)
+            re.findall(rf"(?m)^{re.escape(key)}:[ \t]*(.*)$", output) == [value]
             for key, value in {
                 "python37_check": "ok",
                 "<config>/yellow-statusline.py": "exists",
-                "statusLine_key": "present",
+                "statusLine_key": "yellow",
                 "disableAllHooks": "False",
             }.items()
         )

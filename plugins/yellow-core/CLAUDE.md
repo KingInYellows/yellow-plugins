@@ -32,6 +32,9 @@ Comprehensive dev toolkit for TypeScript, Python, Rust, and Go projects.
 - In `/statusline:setup`, preview before writing. On cancellation, return
   immediately without touching the script or settings or starting the
   observer flow. Complete any requested backup before replacing the script.
+  Use `statusline-settings.py backup` to preserve the full entry and existing
+  generated script. Never take backup paths from the configured command.
+  Only the dashboard's `yellow` label verifies the active command.
 - Review agents (`security-sentinel`, `security-reviewer`, `security-lens`,
   `architecture-strategist`, `polyglot-reviewer`, `test-coverage-analyst`,
   `pattern-recognition-specialist`, `code-simplicity-reviewer`,
