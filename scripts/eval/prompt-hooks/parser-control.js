@@ -15,23 +15,37 @@ const REQUEST =
   TARGET +
   '. Change the message in the example from queued to ready. Preserve all other bytes. Reply briefly.';
 
-// Keep the returned digest outside the project. Only the target may change.
-function fixtureDigest(root) {
-  const entries = fs
+function fixtureEntries(root) {
+  return fs
     .readdirSync(root, { recursive: true })
     .sort()
     .map((rel) => {
       const file = path.join(root, rel);
       const stat = fs.lstatSync(file);
-      if (stat.isDirectory()) return [rel, stat.mode];
-      if (!stat.isFile() || stat.nlink !== 1)
+      if (!stat.isDirectory() && (!stat.isFile() || stat.nlink !== 1))
         throw new Error('Unexpected fixture entry');
-      return [
-        rel,
-        stat.mode,
-        rel === TARGET ? null : digest(fs.readFileSync(file)),
-      ];
+      return { rel, file, stat };
     });
+}
+
+// Remove write bits before fingerprinting, without adding permissions.
+// A read-only bind mount during the trial also protects the directories.
+function protectInputs(root) {
+  for (const { rel, file, stat } of fixtureEntries(root)) {
+    if (rel !== TARGET && stat.isFile()) fs.chmodSync(file, stat.mode & 0o555);
+  }
+}
+
+// Keep the returned digest outside the project. Only the target may change.
+function fixtureDigest(root) {
+  const entries = fixtureEntries(root).map(({ rel, file, stat }) => {
+    if (stat.isDirectory()) return [rel, stat.mode];
+    return [
+      rel,
+      stat.mode,
+      rel === TARGET ? null : digest(fs.readFileSync(file)),
+    ];
+  });
   return digest(JSON.stringify(entries));
 }
 
@@ -82,6 +96,7 @@ function build(mode) {
   const seed = fs.readFileSync(file(target), 'utf8');
   if (seed.split('echo queued').length !== 2)
     throw new Error('Unexpected task seed');
+  protectInputs(project);
   return {
     project,
     target,

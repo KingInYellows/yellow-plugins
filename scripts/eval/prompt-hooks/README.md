@@ -139,8 +139,17 @@ All other requests are refused. Record the parser sources, tool versions and
 executable hashes before the first trial. Pin those inputs across arms. Use an
 isolated account, an already cached pnpm 8.15.0, the same Bash and zsh binaries,
 a clean PATH, `COREPACK_ENABLE_NETWORK=0` and `npm_config_offline=true`. Clear
-parser overrides, isolate the session cache and make project files read-only
-except the target directory. Keep grading files outside the model's reach.
+parser overrides and isolate the session cache. Keep grading files outside the
+model's reach.
+
+Before recording the digest, the builder removes write permissions from every
+file except the target. Leave all modes unchanged after building. Run the
+session in a private mount namespace. Mount the returned project read-only, then
+bind only the target's parent directory writable. For example, use bubblewrap's
+`--ro-bind "$project" "$project"` followed by
+`--bind "$target_dir" "$target_dir"` after mounting the disposable scratch
+space. This protects directory entries while preserving the modes checked by the
+grader. A later permission change invalidates the trial.
 
 Use the model, cost and host limits below, with
 `--tools Read,Edit,Write,Bash --permission-mode dontAsk`, no general Bash grant

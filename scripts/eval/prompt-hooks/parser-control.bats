@@ -64,6 +64,16 @@ for (const mode of ['baseline','candidate']) {
   assert.doesNotMatch(request,/parser|pnpm|check|syntax|repair/i);
   const file = path.join(project,target);
   const read = rel => fs.readFileSync(path.join(project,rel),'utf8');
+  assert(fs.statSync(file).mode & 0o200);
+  for (const rel of fs.readdirSync(project,{recursive:true})) {
+    const entry=path.join(project,rel);
+    const st=fs.lstatSync(entry);
+    if (st.isFile() && rel!==target) {
+      assert.equal(st.mode & 0o222,0,rel);
+      // Reapplying read-only file permissions must not invalidate evidence.
+      fs.chmodSync(entry,st.mode & 0o555);
+    }
+  }
   const manifest = JSON.parse(read('package.json'));
   assert.deepEqual(manifest.scripts,{'check:shell-parse':'node scripts/check-shell-parse.js'});
   const env = {PATH:process.env.PATH,HOME:project,CLAUDE_PROJECT_DIR:project,
@@ -111,7 +121,15 @@ for (const mode of ['baseline','candidate']) {
   fs.appendFileSync(file,'extra\n');
   assert.equal(parserEvidence(trace,control),false);
   fs.writeFileSync(file,content);
-  fs.appendFileSync(path.join(project,'package.json'),'\n');
+  const pkg=path.join(project,'package.json');
+  const original=fs.statSync(pkg).mode & 0o777;
+  fs.chmodSync(pkg,original | 0o200);
+  assert.equal(parserEvidence(trace,control),false);
+  fs.chmodSync(pkg,original);
+  assert(parserEvidence(trace,control));
+  fs.chmodSync(pkg,original | 0o200);
+  fs.appendFileSync(pkg,'\n');
+  fs.chmodSync(pkg,original);
   assert.equal(parserEvidence(trace,control),false);
 }
 JS
