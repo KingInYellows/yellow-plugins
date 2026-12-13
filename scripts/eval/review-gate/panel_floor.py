@@ -34,6 +34,7 @@ SHELL_SHEBANG = re.compile(
     rb"(?:ba|da|a|z|k|mk|tc|c)?sh|fish|pwsh)(?:[ \t\r\n]|$)"
 )
 ENV_SHEBANG = re.compile(rb"^#![ \t]*(?:[^ \t\r\n]*/)?env[ \t]+(.*)")
+ENV_SPLIT = re.compile(r"(?:--split-string(?:=|$)|-[iv0]*S)(.*)")
 
 
 def protected_path(raw):
@@ -50,24 +51,31 @@ def shell_interpreter(first):
     env = ENV_SHEBANG.match(first)
     if not env:
         return bool(SHELL_SHEBANG.match(first))
-    # Tokenize data only. Skip env's options and assignments, then inspect just
-    # the command (and any BusyBox applet), never the script's arguments.
     text = os.fsdecode(env[1])
-    # GNU env permits -S after other short flags, e.g. -iS/bin/sh -eu.
-    split = re.match(r"(?:--split-string=|-[iv0]*S)(.*)", text)
+    split = ENV_SPLIT.match(text)
     if split and ("\\" in text or "$" in text):
         # GNU env -S interprets escapes such as \_ as argument separators
         # and can expand variables. shlex does neither. Keep the floor.
         return True
-    if split:
-        text = split[1]
     try:
-        words = shlex.split(text)
+        return env_shell(shlex.split(split[1] if split else text))
     except ValueError:
         return True  # ambiguous quoting keeps the floor
+
+
+def env_shell(words):
+    """Inspect only env's command and optional BusyBox applet, never its arguments."""
     while words:
         word = words.pop(0)
-        if word in ("-u", "--unset", "-C", "--chdir", "-a", "--argv0"):
+        nested = ENV_SPLIT.fullmatch(word)
+        if nested:
+            # GNU env rescans options after expanding -S, including short
+            # groups such as -iS/bin/sh. Each split consumes its own flag.
+            operand = nested[1] or (words.pop(0) if words else "")
+            if not operand:
+                return True
+            words[:0] = shlex.split(operand)
+        elif word in ("-u", "--unset", "-C", "--chdir", "-a", "--argv0"):
             words = words[1:]
         # GNU env accepts assignment names outside shell identifier syntax.
         elif not word.startswith("-") and "=" not in word:

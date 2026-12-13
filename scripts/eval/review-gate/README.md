@@ -320,12 +320,12 @@ overlay. The explicit command above and candidate preparation still fail on
 drift. Default Python tests always exercise protected paths, old and new regular
 blobs, skipped links and submodules, unreadable blobs and truncated shebangs. An
 extensionless script using `#!/usr/bin/env -S feature-flag=1 sh` retains the
-full panel on addition and deletion. Grouped flags such as `env -iS/bin/sh -eu`
-also count. The helper inspects the first line without executing the script. GNU
-`env -S` escapes and variable expansions keep the full panel because their token
-boundaries can differ from shell quoting. With matching inputs, the tests stage
-and dry-run an incident, a control and a synthetic patch, then verify that
-subsequent changes stop the run.
+full panel on addition and deletion. Grouped and nested flags such as
+`env -S -iS/bin/sh -eu` also count. The helper inspects the first line without
+executing the script. GNU `env -S` escapes and variable expansions keep the full
+panel because their token boundaries can differ from shell quoting. With
+matching inputs, the tests stage and dry-run an incident, a control and a
+synthetic patch, then verify that subsequent changes stop the run.
 
 The regular VM suite stages the candidate on first use and exercises the
 dispatcher with the flag missing, false and true. It also round-trips names
@@ -404,6 +404,8 @@ above compares the grading inputs.
 
 Preparation and status use the same Git user configuration, including
 `core.autocrlf`. Neither inherits a hook's repository or index overrides.
+Preparation, grading and regrading ignore Git replacement objects, so the
+past-end rule counts lines in the reviewed blob at the pinned commit.
 Preparation also hashes the tracked files as checked out, including modes,
 materialized bytes and symlink targets. Both arms must match even if Git reports
 two different line endings as clean. The runner rejects dirty trees,

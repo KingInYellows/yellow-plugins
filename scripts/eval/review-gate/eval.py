@@ -42,6 +42,30 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
+def _checkout_env():
+    # Honor the same user normalization settings that materialize the files.
+    # A hook's repository, index and object database must not follow its cwd.
+    config = {"GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k in config}
+    return {**env, "GIT_NO_REPLACE_OBJECTS": "1"}
+
+
+@contextlib.contextmanager
+def _git_context():
+    """Scope inherited Git settings for serial helpers without an env argument."""
+    clean = _checkout_env()
+    saved = {k: v for k, v in os.environ.items() if k.startswith("GIT_")}
+    try:
+        for key in saved.keys() - clean.keys():
+            del os.environ[key]
+        os.environ["GIT_NO_REPLACE_OBJECTS"] = "1"
+        yield
+    finally:
+        os.environ.pop("GIT_NO_REPLACE_OBJECTS", None)
+        os.environ.update(saved)
+
+
+@_git_context()
 def _load(name, path):
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
@@ -204,6 +228,7 @@ def load_items(cases_dir, controls_dir, examples=False):
 
 # --- prepare ----------------------------------------------------------------
 
+@_git_context()
 def repo_dirs(pairs):
     dirs = {}
     own = hv.origin_repo(REPO)
@@ -484,30 +509,7 @@ def _paired_inputs(work, selected, source_hash, runner):
     return policies, paired
 
 
-def _checkout_env():
-    # Honor the same user normalization settings that materialize the files.
-    # A hook's repository, index and object database must not follow its cwd.
-    config = {"GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"}
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k in config}
-    return {**env, "GIT_NO_REPLACE_OBJECTS": "1"}
-
-
-@contextlib.contextmanager
-def _prepare_env():
-    """The shared worktree helper inherits its context during serial preparation."""
-    clean = _checkout_env()
-    saved = {k: v for k, v in os.environ.items() if k.startswith("GIT_")}
-    try:
-        for key in saved.keys() - clean.keys():
-            del os.environ[key]
-        os.environ["GIT_NO_REPLACE_OBJECTS"] = "1"
-        yield
-    finally:
-        os.environ.pop("GIT_NO_REPLACE_OBJECTS", None)
-        os.environ.update(saved)
-
-
-@_prepare_env()
+@_git_context()
 def prepare(work, items, dirs, model, only=None, panel_floor_candidate=False, paired_base=None):
     build = _check_panel_build(panel_floor_candidate)
     if panel_floor_candidate and not paired_base:
@@ -964,7 +966,9 @@ def finding_matches(golden, f, file_lines=None):
 def file_lines(repo_dir, rev, path):
     """Line count of path at rev, or None when it cannot be read there."""
     try:
-        return len(ms.git("show", "%s:%s" % (rev, path), cwd=repo_dir).splitlines())
+        text = subprocess.check_output(["git", "show", "%s:%s" % (rev, path)], cwd=repo_dir,
+                                       env=_checkout_env(), text=True, stderr=subprocess.DEVNULL)
+        return len(text.splitlines())
     except (subprocess.CalledProcessError, OSError, UnicodeDecodeError):
         return None
 
@@ -1092,6 +1096,7 @@ def finish(s):
     return s
 
 
+@_git_context()
 def current_items(cases_dir, controls_dir, dirs):
     """items.json as prepare would write it today (synthetic heads built),
     without worktrees, so its grading_set can be checked."""

@@ -375,6 +375,44 @@ class PipelineTest(Tmp):
     CLEAN_PATCH = ("diff --git a/lib/x.sh b/lib/x.sh\n--- a/lib/x.sh\n+++ b/lib/x.sh\n"
                    "@@ -1,3 +1,3 @@\n line 1\n-line 2\n+line two\n line 3\n")
 
+    def test_grade_and_regrade_count_the_reviewed_blob_despite_git_replace(self):
+        longer = commit(self.repo, "longer", {"lib/x.sh": lines(30)})
+        git(self.repo, "replace", git(self.repo, "rev-parse", self.head + ":lib/x.sh"),
+            git(self.repo, "rev-parse", longer + ":lib/x.sh"))
+        self.assertEqual(len(git(self.repo, "show", self.head + ":lib/x.sh").splitlines()), 30)
+        self.add_synthetic("syn-clean", self.CLEAN_PATCH)
+        self.prepare("--only", "case-hit,syn-clean")
+        row = next(r for r in rg.read_matrix(self.work) if r["id"] == "case-hit")
+        self.assertEqual(len((Path(row["wt"]) / "lib/x.sh").read_text().splitlines()), 10)
+        with mock.patch.dict(os.environ, self.env):
+            self.assertTrue(rg.run_one(row, self.work, STANDIN, 30)[1])
+        out = rg.load_output(self.work, row["id"])
+        finding = out["workflow"]["findings"][0]
+        finding["line"] = 20  # past the reviewed file, within its local replacement
+        rg.write_json(os.path.join(self.work, "out", "case-hit.json"), out)
+        summary = rg.summarize(self.work)
+        graded, = summary["rows"]
+        self.assertEqual((graded["golden_lines"], graded["hits"]), ([10], [True]))
+        # Re-evaluate a previously unmatched finding under a foreign hook's Git context.
+        graded.update(hit=0, hits=[False], unmatched=[finding])
+        foreign = Path(self.tmp) / "foreign"
+        foreign.mkdir()
+        git(foreign, "init", "-q")
+        git(foreign, "remote", "add", "origin", "https://github.com/foreign/repo.git")
+        overrides = {"GIT_DIR": str(foreign / ".git"), "GIT_WORK_TREE": str(foreign),
+                     "GIT_INDEX_FILE": str(foreign / "index")}
+        with mock.patch.dict(os.environ, overrides):
+            gate = load("review_gate_foreign", EVAL)
+            self.assertEqual(gate.REPO, rg.REPO)
+            dirs = gate.repo_dirs(["test/demo=" + self.repo])
+            self.assertNotIn("foreign/repo", dirs)
+            items = gate.current_items(self.cases, self.controls, dirs)
+            regraded = gate.regrade(summary, items, dirs)
+            self.assertEqual(regraded["rows"][0]["golden_lines"], [10])
+            self.assertEqual((regraded["golden_hit"], regraded["recall"]), (1, 1.0))
+            self.assertTrue(all(os.environ[k] == v for k, v in overrides.items()))
+        self.assertFalse((foreign / "index").exists())
+
     def test_synthetic_control_is_built_from_base_plus_patch(self):
         self.add_synthetic("syn-clean", self.CLEAN_PATCH)
         before = git(self.repo, "status", "--porcelain")
@@ -1635,10 +1673,17 @@ class PanelFloorTest(unittest.TestCase):
             b"#!/usr/bin/env -S LC_ALL=C /bin/busybox sh\n",
             b"#!/usr/bin/env -S bash\\_-eu\n",
             b"#!/usr/bin/env --split-string=sh\\_-e\n",
+            b"#!/usr/bin/env -S -iS/bin/sh -eu\n",
+            b"#!/usr/bin/env -S --split-string=/bin/sh\n",
+            b"#!/usr/bin/env -S -u LANG -S 'LC_ALL=C /bin/busybox sh'\n",
+            b"#!/usr/bin/env -S --split-string='-S /bin/bash -eu'\n",
         ):
             self.assertTrue(pf.shell_interpreter(line), line)
         for line in (b"#!/usr/bin/env python3\n", b"#!/bin/busybox awk\n",
                      b"#!/usr/bin/env -iS/bin/python3 sh\n",
+                     b"#!/usr/bin/env -S -iS/bin/python3 sh\n",
+                     b"#!/usr/bin/env -S --split-string=/bin/python3 -iS/bin/sh\n",
+                     b"#!/usr/bin/env -S python3 -S /bin/bash\n",
                      b"#!/usr/bin/env -S -u sh A=/bin/sh python3 sh\n"):
             self.assertFalse(pf.shell_interpreter(line), line)
 
@@ -1683,6 +1728,7 @@ class PanelFloorGitTest(Tmp):
 
     def test_env_assignment_shell_keeps_the_full_panel_on_add_and_remove(self):
         for command in ("-iS/bin/sh -eu", "-viS/bin/bash -e", "-iSLC_ALL=C sh",
+                        "-S -iS/bin/sh -eu", "-S --split-string=/bin/sh",
                         "-S LC_ALL=C sh", "-S MY-VAR=x sh", "-S feature-flag=1 sh",
                         "-S 'my var=x' sh", r"-S sh\_-e", r"--split-string=LC_ALL=C\_bash\_-u"):
             head = commit(self.repo, "add", {"bin/task": f"#!/usr/bin/env {command}\nexit 1\n"})
@@ -1691,6 +1737,12 @@ class PanelFloorGitTest(Tmp):
                 args = pf.panel_args(self.repo, base, new, list(pf.PANEL[:2]))
                 self.assertTrue(args["candidate_protected_panel"])
                 self.assertEqual(args["include"], list(pf.PANEL))
+
+    def test_nested_env_python_does_not_promote_its_shell_argument(self):
+        head = commit(self.repo, "add", {"bin/task": "#!/usr/bin/env -S -iS/bin/python3 sh\n"})
+        end = commit(self.repo, "delete", {"bin/task": None})
+        for base, new in ((self.base, head), (head, end)):
+            self.assertFalse(pf.protected_changes(self.repo, base, new))
 
     def test_hook_environment_cannot_redirect_the_fixture_or_panel_helper(self):
         foreign = Path(self.tmp) / "other"
