@@ -592,7 +592,9 @@ function validateAgentFile(filePath, ctx) {
   // message instead of letting the security gates go dark.
   let metadata;
   try {
-    metadata = YAML.parse(frontmatter);
+    // Match the offline PyYAML policy check for fields inherited through
+    // YAML merges. Other authoring rules keep their existing parser.
+    metadata = YAML.parse(frontmatter, { merge: true });
   } catch (e) {
     errors.push(
       `${relative(filePath)}: malformed YAML frontmatter — ${String(e.message).split('\n')[0]}`

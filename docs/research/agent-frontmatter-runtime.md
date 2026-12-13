@@ -9,7 +9,9 @@ November 7, 2026 (`c353b6b90`).
 
 `pnpm validate:agents` rejects top-level `permissionMode`, `hooks` and
 `mcpServers` on every plugin agent (RULE 26), including agents that inherit
-their model. The offline policy test checks the same fields.
+their model. Both the validator and the offline policy test check fields
+merged into the top-level mapping with a YAML `<<` key. Fields that stay
+inside a nested mapping do not trigger this rule.
 [Claude Code ignores these fields on plugin agents](https://code.claude.com/docs/en/sub-agents).
 
 The V4 exception for the knowledge-compounder allows medium effort for
