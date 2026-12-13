@@ -1108,7 +1108,7 @@ class ExplorationGuardAndGraderTest(TempRepo):
         (work / "spec.json").write_text(json.dumps(spec))
         for jobs in (1, 2):
             ids = (["slow"] if jobs == 2 else []) + ["stop", "later", "last"]
-            rows = [(rid, "", "", "", "", "", "tr") for rid in ids]
+            rows = [(rid, "", "", "", "", "", "tr", "explore", "fp") for rid in ids]
             entered = threading.Event()
             finished = []
 
