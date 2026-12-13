@@ -1,0 +1,48 @@
+plugins/yellow-core/README.md
+  s_27b4262e97fd58::t_061af350eaec63 77-84
+docs/security.md
+  s_27b4262e97fd58::t_061af350eaec63 1024-1030
+scripts/eval/setup-all/README.md
+  s_27b4262e97fd58::t_061af350eaec63 45-51
+  s_27b4262e97fd58::t_70a338e7dfd173 52-55
+.changeset/claude-216-setup-dashboard.md
+  s_27b4262e97fd58::t_061af350eaec63 12-13
+plugins/yellow-core/CLAUDE.md
+  s_27b4262e97fd58::t_061af350eaec63 35-39
+  s_27b4262e97fd58::t_84ce9ed3091c15 291-292
+plugins/yellow-core/tests/statusline-refresh.bats
+  s_27b4262e97fd58::t_a729b7b26083ba 215
+  s_27b4262e97fd58::t_b40d7a3dd10cbd 1-39,41-109,111-134,171-214,216-233
+  s_27b4262e97fd58::t_386513ce066e6b 40,110,136,147,161
+  s_27b4262e97fd58::t_6313fa27b9ce2e 135,137-146,148-160,162-170
+scripts/eval/setup-all/loopback.py
+  s_27b4262e97fd58::t_45f206a59a02bc 53,118
+plugins/yellow-core/references/statusline-setup/context-observer.md
+  s_27b4262e97fd58::t_386513ce066e6b 130-131
+  s_27b4262e97fd58::t_061af350eaec63 87-92,110
+plugins/yellow-core/commands/statusline/setup.md
+  s_27b4262e97fd58::t_532bbb276224b8 49-51,74,84,173,188,279-280,316,327-330,332-335,345,347-349,352-353,367-370,376,386-387,398,432-433,437-438,474
+docs/solutions/code-quality/fail-open-observer-stage-patterns.md
+  s_27b4262e97fd58::t_84ce9ed3091c15 148-164
+scripts/eval/setup-all/test_eval.py
+  s_27b4262e97fd58::t_9d0f18acae2e2a 358-361,366-367,388-432,447
+plugins/yellow-core/lib/statusline-settings.py
+  s_27b4262e97fd58::t_e53be6d7a56981 68,81-86,98,117,466,472,561-580,582,585-592,595-637,649-650,816,835-843,847-852,870-871
+  s_27b4262e97fd58::t_3aab04d24bd52f 467,469-470,581,583-584,593-594,844-846
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ffa8844f7d02afdfe2be2fe4827b1bd86df1b5af",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
