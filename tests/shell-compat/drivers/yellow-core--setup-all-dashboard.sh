@@ -69,11 +69,18 @@ printf '# fixture\n' >| "$CLAUDE_CONFIG_DIR/yellow-statusline.py"
 printf '%s\n' '{"statusLine":{"type":"command","command":"custom --theme fixture-marker"}}' >| "$CLAUDE_CONFIG_DIR/settings.json"
 . ./expanded.sh >| stale || exit 1
 grep -Eq '^statusLine_key: +other$' stale || exit 1
+grep -Eq '^<config>/yellow-statusline.py: +invalid$' stale || exit 1
 if grep -Fq fixture-marker stale; then exit 1; fi
+printf '%s\n' 'STATUSLINE_VERSION = "1.0.1"' >| "$CLAUDE_CONFIG_DIR/yellow-statusline.py"
 python3 "$installed_root/lib/statusline-settings.py" statusline >/dev/null || exit 1
 python3 "$installed_root/lib/statusline-settings.py" install --observer-src "$core/lib/context-observer.py" >/dev/null || exit 1
 . ./expanded.sh >| refreshed || exit 1
 grep -Eq '^statusLine_key: +yellow$' refreshed || exit 1
+grep -Eq '^<config>/yellow-statusline.py: +exists$' refreshed || exit 1
+ln "$CLAUDE_CONFIG_DIR/yellow-statusline.py" hardlink || exit 1
+. ./expanded.sh >| aliased || exit 1
+grep -Eq '^<config>/yellow-statusline.py: +invalid$' aliased || exit 1
+rm hardlink || exit 1
 mv "$installed_root/lib/statusline-settings.py" external-probe.py || exit 1
 ln -s "$TMPD/external-probe.py" "$installed_root/lib/statusline-settings.py" || exit 1
 . ./expanded.sh >| linked || exit 1

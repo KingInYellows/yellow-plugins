@@ -375,13 +375,17 @@ Classify from Step 1's `goal-gen` row (`$GOAL_GEN_BIN` or `goal-gen`,
 
 **yellow-core:**
 
+- UNKNOWN takes priority if `statusLine_key` is `parse_error`, the script is
+  `invalid` or `unknown`, `disableAllHooks` is unverified, or any required
+  probe is absent. Report the failed checks. Offer no setup or refresh.
 - READY: `python37_check` ok AND `<config>/yellow-statusline.py` exists AND
   `statusLine_key` is `yellow` (the installed command, optionally preceded by
   its observer) AND `disableAllHooks` is `False`
 - PARTIAL: same checks as READY, except `disableAllHooks` is `True`
 - A different command (`other`) never confirms a refresh. Keep any custom
   command until the user approves a replacement.
-- NEEDS SETUP: any other READY condition not met
+- NEEDS SETUP: a known missing script or setting, a different command,
+  or a failed Python prerequisite when all status probes are conclusive
 <!-- setup-all-classification:end -->
 
 Show **NOT USED** and **DISABLED** rows in the dashboard but leave them out of

@@ -231,3 +231,127 @@ PY
   cmp "$HOME/old.py" "$LIVE"
   cmp "$HOME/old.json" "$SETTINGS"
 }
+
+# Emit a concurrent editor save while the actual private mock is running.
+change_during_mock() {
+  python3 - "$ORIGINAL" "$TEMPLATE" "$SETTINGS" "$1" <<'PY'
+import sys
+from pathlib import Path
+original, template, settings = map(Path, sys.argv[1:4])
+update = {
+    "unrelated": 's["external"] = {"nested": True}',
+    "command": 's["statusLine"]["command"] = "new fixture-private-cmd"',
+    "remove": 'del s["statusLine"]',
+    "padding": 's["statusLine"]["padding"] = 3',
+    "added": 's["statusLine"] = {"command": "new fixture-private-cmd"}',
+}[sys.argv[4]]
+mock = f"""
+import json, pathlib
+p = pathlib.Path({str(settings)!r})
+s = json.loads(p.read_text())
+{update}
+p.write_text(json.dumps(s))
+print("ok")
+raise SystemExit
+"""
+template.write_text(mock + original.read_text())
+PY
+}
+
+@test "a refresh preserves unrelated settings saved during mock validation" {
+  seed_settings "$CUSTOM"
+  change_during_mock unrelated
+  session statusline
+  expect_action statusline-set
+  jq -e --arg base "$BASE" '.external.nested and .statusLine.command == $base' "$SETTINGS"
+}
+
+@test "changes to the selected entry during validation stop before either file is published" {
+  local change
+  for change in command padding remove added; do
+    seed_settings "$CUSTOM"
+    if [ "$change" = added ]; then printf '{}\n' > "$SETTINGS"; fi
+    change_during_mock "$change"
+    session statusline
+    expect_error
+    jq -e '.error_code == "settings_changed"' <<< "$output"
+    cmp "$LIVE" "$HOME/old.py"
+    case "$change" in
+      remove) jq -e 'has("statusLine") | not' "$SETTINGS" ;;
+      padding) jq -e '.statusLine.padding == 3' "$SETTINGS" ;;
+      *) jq -e '.statusLine.command == "new fixture-private-cmd"' "$SETTINGS" ;;
+    esac
+  done
+}
+
+@test "backup preserves a present entry with no command or a blank command" {
+  local entry dir
+  for entry in '{"padding":0}' '{"command":"   ","extra":"fixture-private-extension"}' null; do
+    jq -n --argjson value "$entry" '{unrelated:1,statusLine:$value}' > "$SETTINGS"
+    session backup
+    expect_action backed-up
+    dir=$(jq -r '.backup' <<< "$output")
+    jq -e --argjson value "$entry" '. == {statusLine:$value}' "$dir/statusLine.json"
+    cmp "$LIVE" "$dir/yellow-statusline.py"
+  done
+  printf '{}\n' > "$SETTINGS"
+  session backup
+  expect_error
+  jq -e '.error_code == "statusline_missing"' <<< "$output"
+}
+
+
+# Exercise just the statusline probe. The inputs use the same temp profile
+# as the installer. Capture before the NEXT section of the dashboard.
+dashboard() {
+  local block
+  block=$(sed -n '/^claude_config=/,/^printf .*Optional Working Paths/p' \
+    "$BATS_TEST_DIRNAME/../lib/setup-all-dashboard.sh")
+  run "$1" -fc "$block"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *fixture-private-* ]]
+}
+
+@test "dashboard and final report both require one regular file with a version" {
+  local shell
+  export _setup_root="$(dirname "$(dirname "$HELPER")")"
+  for shell in bash zsh; do
+    cp "$ORIGINAL" "$LIVE"
+    dashboard "$shell"
+    [[ "$output" == *"yellow-statusline.py:      exists"* && "$output" == *"statusLine_key:      yellow"* ]]
+    ln "$LIVE" "$HOME/alias"
+    dashboard "$shell"
+    [[ "$output" == *"yellow-statusline.py:      invalid"* ]]
+    rm "$LIVE"
+    ln -s "$HOME/alias" "$LIVE"
+    dashboard "$shell"
+    [[ "$output" == *"yellow-statusline.py:      invalid"* ]]
+    rm "$HOME/alias" "$LIVE"
+    printf 'STATUSLINE_VERSION = "fixture-private-version"\n' > "$LIVE"
+    dashboard "$shell"
+    [[ "$output" == *"yellow-statusline.py:      invalid"* ]]
+    rm "$LIVE"
+    dashboard "$shell"
+    [[ "$output" == *"yellow-statusline.py:      missing"* ]]
+  done
+}
+
+@test "dashboard keeps failed status and hook probes separate from missing configuration" {
+  local shell
+  export _setup_root="$(dirname "$(dirname "$HELPER")")"
+  for shell in bash zsh; do
+    printf '{// invalid\n}\n' > "$SETTINGS"
+    dashboard "$shell"
+    [[ "$output" == *"statusLine_key:      parse_error"* && "$output" == *"disableAllHooks:     unknown"* ]]
+    printf '{"disableAllHooks":"fixture-private-bad"}\n' > "$SETTINGS"
+    dashboard "$shell"
+    [[ "$output" == *"statusLine_key:      missing"* && "$output" == *"disableAllHooks:     unknown"* ]]
+    rm "$SETTINGS"
+    dashboard "$shell"
+    [[ "$output" == *"statusLine_key:      missing"* && "$output" == *"disableAllHooks:     False"* ]]
+    mv "$HELPER" "$HELPER-away"
+    dashboard "$shell"
+    [[ "$output" == *"statusLine_key:      parse_error"* && "$output" == *"disableAllHooks:     unknown"* ]]
+    mv "$HELPER-away" "$HELPER"
+  done
+}

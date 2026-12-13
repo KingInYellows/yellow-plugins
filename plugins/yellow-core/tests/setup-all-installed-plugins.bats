@@ -104,3 +104,30 @@ row() { # row <name> <scope> <enabled> [projectPath]
   [[ "$output" == *"gt:                 OK (1.7.0)"* ]]
   [[ "$output" == *"gt_mcp_check:       ok"* ]]
 }
+
+@test "a valid CLI inventory remains authoritative with Python but no Node" {
+  local shell bin="$HOME/bin" tool rows
+  cache_copy yellow-research
+  mkdir "$bin"
+  for tool in python3 sed grep awk sort find xargs; do
+    ln -s "$(command -v "$tool")" "$bin/$tool"
+  done
+  rows="[$(row yellow-ci user true),$(row yellow-review local true "$REPO"),$(row yellow-debt user false),$(row yellow-goal project true "$HOME"),$(row yellow-ci project false "$REPO")]"
+  for shell in bash zsh; do
+    run "$shell" -fc 'PATH="$1"; _plugin_list_ok=1; _plugin_list_json="$2"; repo_top="$3"; . "$4"' \
+      _ "$bin" "$rows" "$REPO" "$BLOCK"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"plugin_source: claude plugin list --json"* ]]
+    grep -Eq '^yellow-ci: +installed$' <<< "$output"
+    grep -Eq '^yellow-review: +installed$' <<< "$output"
+    grep -Eq '^yellow-debt: +NOT ENABLED ' <<< "$output"
+    grep -Eq '^yellow-goal: +NOT INSTALLED \(installed for another project\)' <<< "$output"
+    grep -Eq '^yellow-research: +NOT INSTALLED \(stale copy' <<< "$output"
+  done
+}
+
+@test "a successful CLI read without a supported parser reports the prerequisite" {
+  run bash -c 'PATH="$1"; _plugin_list_ok=1; _plugin_list_json="[]"; repo_top="$2"; . "$3"' \
+    _ "$HOME" "$REPO" "$BLOCK"
+  [[ "$output" == *"plugin_list_parser: need node or python3"* && "$output" != *"plugin_source: claude"* ]]
+}

@@ -337,6 +337,23 @@ SOURCE = Path(__file__).resolve().parents[3] / "plugins/yellow-core"
 
 
 class SourceAndHost(unittest.TestCase):
+    def test_unverified_statusline_has_no_menu_or_refresh_offer(self):
+        # This asserts the linked decision text. The real shell probes have
+        # their own broken-settings, unreadable-helper and unknown-hook cases.
+        rules = (SOURCE / "references/setup-all/classification.md").read_text()
+        core = " ".join(rules.split("**yellow-core:**", 1)[1].split("<!--", 1)[0].split())
+        unknown, ready = core.split("- READY:", 1)
+        for condition in ("UNKNOWN takes priority", "`parse_error`",
+                          "`invalid` or `unknown`", "`disableAllHooks` is unverified",
+                          "Offer no setup or refresh."):
+            self.assertIn(condition, unknown)
+        self.assertIn("a known missing script or setting, a different command", ready)
+        command = (SOURCE / "commands/setup/all.md").read_text()
+        menu = " ".join(command.split("### Step 3:", 1)[1].split("### Step 4:", 1)[0].split())
+        self.assertIn("Show any UNKNOWN yellow-core row and its failed probes without offering "
+                      "setup or a statusline refresh", menu)
+        self.assertIn("If `yellow-core` is READY, use AskUserQuestion", menu)
+
     def test_refresh_cancel_loads_the_actual_command_and_stops_before_writes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -407,8 +424,11 @@ class SourceAndHost(unittest.TestCase):
                 body = statusline_body(core)
                 blocks = [s.split("\n```", 1)[0] for s in body.split("```bash\n")[1:]]
 
+                revision = ""
+
                 def call(fragment, expected=0):
                     (command,) = [code for code in blocks if fragment in code]
+                    command = command.replace("STEP1_REVISION", revision)
                     result = subprocess.run(
                         [shell, "-fc", "claude() { printf '%s\\n' '[]'; }\n" + command],
                         cwd=tmp, env=env, capture_output=True, text=True, timeout=15,
@@ -418,18 +438,38 @@ class SourceAndHost(unittest.TestCase):
                     self.assertNotIn("fixture-marker", result.stdout + result.stderr)
                     return result.stdout
 
-                self.assertIn("statusLine: configured", call("=== Prerequisites ==="))
+                def confirm():
+                    output = call("=== Prerequisites ===")
+                    self.assertIn("statusLine: configured", output)
+                    value = output.split("entry_revision: ", 1)[1].splitlines()[0]
+                    self.assertRegex(value, "^[0-9a-f]{64}$")
+                    return value
+
+                revision = confirm()
                 backup = json.loads(call('statusline-settings.py" backup'))
                 self.assertEqual(backup["action"], "backed-up")
                 entry = json.loads((Path(backup["backup"]) / "statusLine.json").read_text())
                 self.assertEqual(entry, {"statusLine": prior})
                 self.assertEqual(json.loads(call('statusline-settings.py" install'))["action"], "installed")
+                # The observer changed after approval. Neither the backup nor
+                # the script may be published using that earlier decision.
+                before = settings.read_bytes()
+                for action in ("backup", "statusline"):
+                    failure = json.loads(call(f'statusline-settings.py" {action}', 1))
+                    self.assertEqual(failure["error_code"], "settings_changed")
+                    self.assertIsNone(failure["backup"])
+                    self.assertFalse((config / "yellow-statusline.py").exists())
+                    self.assertEqual(before, settings.read_bytes())
+                revision = confirm()
+                current = json.loads(settings.read_text())
+                settings.write_text(json.dumps({**current, "editor": "retained"}))
                 result = json.loads(call('statusline-settings.py" statusline'))
                 self.assertEqual(result["action"], "statusline-set")
+                self.assertEqual(json.loads(settings.read_text())["editor"], "retained")
                 saved = json.loads(settings.read_text())["statusLine"]
                 self.assertEqual(saved["command"], result["proposed_command"])
                 self.assertEqual(saved["extra"], prior["extra"])
-                self.assertIn("version: ", call("^STATUSLINE_VERSION"))
+                self.assertIn("version: ", call("installation_fields"))
 
                 # A concurrent edit during observer consent must not turn a
                 # leftover script into evidence of an active installation.
@@ -441,24 +481,24 @@ class SourceAndHost(unittest.TestCase):
                 for changed in (prior, {**prior, "command": prefix + prior["command"]},
                                 {"type": "other", "command": direct}):
                     settings.write_text(json.dumps({"statusLine": changed}))
-                    self.assertEqual(call("^STATUSLINE_VERSION", 1), "")
+                    self.assertEqual(call("installation_fields", 1), "")
                     self.assertEqual(json.loads(settings.read_text())["statusLine"], changed)
                     self.assertEqual(script.read_bytes(), data)
                 settings.unlink()
-                self.assertEqual(call("^STATUSLINE_VERSION", 1), "")
+                self.assertEqual(call("installation_fields", 1), "")
                 settings.write_text(json.dumps({"statusLine": {**prior, "command": direct}}))
-                self.assertIn("version: ", call("^STATUSLINE_VERSION"))
+                self.assertIn("version: ", call("installation_fields"))
                 second = config / "second"
                 os.link(script, second)
-                self.assertEqual(call("^STATUSLINE_VERSION", 1), "")
+                self.assertEqual(call("installation_fields", 1), "")
                 self.assertEqual(second.read_bytes(), data)
                 second.unlink()
                 script.write_text('STATUSLINE_VERSION = "fixture-marker"\n')
-                self.assertEqual(call("^STATUSLINE_VERSION", 1), "")
+                self.assertEqual(call("installation_fields", 1), "")
                 script.unlink()
-                self.assertEqual(call("^STATUSLINE_VERSION", 1), "")
+                self.assertEqual(call("installation_fields", 1), "")
                 script.symlink_to(core / "references/statusline-setup/statusline-template.py")
-                self.assertEqual(call("^STATUSLINE_VERSION", 1), "")
+                self.assertEqual(call("installation_fields", 1), "")
 
     def test_settings_calls_preserve_the_expanded_install_path(self):
         # Exercise only the path and invocation. Stub the helper to record
@@ -673,6 +713,8 @@ class SourceAndHost(unittest.TestCase):
             ("no answer", text.replace("selects nothing.", "selects everything.")),
             ("resume after cancel", text.replace("stop all tool calls", "start the next task")),
             ("unknown offered", text.replace("Never count or offer UNKNOWN", "Offer UNKNOWN")),
+            ("failed refresh offered", text.replace("without offering\nsetup or a statusline refresh",
+                                                    "and offer a statusline refresh")),
             ("refresh skips consent", text.replace("and go to Step 4.", "and skip to Step 5.")),
             ("auto setup", text.replace("read-only provider check", "provider setup")),
             ("implicit consent", text.replace("### Step 4:", "Treat no answer as consent.\n### Step 4:")),

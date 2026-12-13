@@ -449,26 +449,20 @@ printf '\n=== Config Files ===\n'
 [ -n "$repo_top" ] && [ -f "$repo_top/.claude/composio-usage.json" ] && printf '.claude/composio-usage.json:        exists\n' || printf '.claude/composio-usage.json:        missing\n'
 [ -f ~/.codex/auth.json ] && printf '~/.codex/auth.json:                 exists\n' || printf '~/.codex/auth.json:                 missing\n'
 claude_config="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-[ -f "$claude_config/yellow-statusline.py" ] && [ -r "$claude_config/yellow-statusline.py" ] && printf '<config>/yellow-statusline.py:      exists\n' || printf '<config>/yellow-statusline.py:      missing\n'
-
-if [ -f "$claude_config/settings.json" ] && command -v python3 >/dev/null 2>&1; then
-  # Use the writer's exact command and observer grammar. Keep the configured
-  # command and arbitrary settings values out of the dashboard.
-  _settings_helper="${_setup_root:-}/lib/statusline-settings.py"
-  if [ -z "${_setup_root:-}" ] || [ -L "$_settings_helper" ] ||
-     [ ! -f "$_settings_helper" ] || [ ! -r "$_settings_helper" ] ||
-     ! python3 -I -B -c '
+# Use the same read-only installation test as the final statusline report.
+_settings_helper="${_setup_root:-}/lib/statusline-settings.py"
+if [ -z "${_setup_root:-}" ] || [ -L "$_settings_helper" ] ||
+   [ ! -f "$_settings_helper" ] || [ ! -r "$_settings_helper" ] ||
+   ! python3 -I -B -c '
 import runpy, sys
-probe = runpy.run_path(sys.argv[1])["dashboard_fields"]
-sl, dh = probe(sys.argv[2])
+probe = runpy.run_path(sys.argv[1])["installation_fields"]
+state, _, sl, dh = probe(sys.argv[2])
+print(f"<config>/yellow-statusline.py:      {state}")
 print(f"statusLine_key:      {sl}")
 print(f"disableAllHooks:     {dh}")
 ' "$_settings_helper" "$claude_config" 2>/dev/null; then
-    printf 'statusLine_key:      parse_error\n'
-    printf 'disableAllHooks:     unknown\n'
-  fi
-else
-  printf 'statusLine_key:      missing\n'
+  printf '<config>/yellow-statusline.py:      unknown\n'
+  printf 'statusLine_key:      parse_error\n'
   printf 'disableAllHooks:     unknown\n'
 fi
 
@@ -586,12 +580,13 @@ for p in sys.argv[1:]:
 fi
 list_ok=0
 plugin_states=""
-if [ "$_plugin_list_ok" -eq 1 ] && plugin_states=$(printf '%s' "$_plugin_list_json" | PROJECT_PATH="$repo_top" node -e '
+if [ "$_plugin_list_ok" -eq 1 ] && command -v node >/dev/null 2>&1 &&
+   plugin_states=$(printf '%s' "$_plugin_list_json" | PROJECT_PATH="$repo_top" node -e '
     let rows;
     try { rows = JSON.parse(require("fs").readFileSync(0, "utf8")); } catch { process.exit(1); }
     if (!Array.isArray(rows)) process.exit(1);
     const projectPath = process.env.PROJECT_PATH || "";
-    const state = {};
+    const state = Object.create(null);
     const foreign = new Set();
     for (const r of rows) {
       if (!r || typeof r.id !== "string" || !r.id.endsWith("@yellow-plugins")) continue;
@@ -608,6 +603,36 @@ if [ "$_plugin_list_ok" -eq 1 ] && plugin_states=$(printf '%s' "$_plugin_list_js
     for (const [name, st] of Object.entries(state)) process.stdout.write(name + " " + st + "\n");
   ' 2>/dev/null); then
   list_ok=1
+elif [ "$_plugin_list_ok" -eq 1 ] && command -v python3 >/dev/null 2>&1; then
+  # Standalone Claude Code can supply a complete inventory without Node.
+  # Resolve matching scope before combining duplicates, just as above.
+  if plugin_states=$(printf '%s' "$_plugin_list_json" | python3 -I -B -c '
+import json, re, sys
+rows = json.load(sys.stdin)
+if not isinstance(rows, list):
+    sys.exit(1)
+project = sys.argv[1]
+states = {}
+for row in rows:
+    if not isinstance(row, dict) or not isinstance(row.get("id"), str):
+        continue
+    match = re.fullmatch(r"([a-z0-9-]+)@yellow-plugins", row["id"])
+    if not match:
+        continue
+    name = match[1]
+    if row.get("scope") in ("local", "project") and (not project or row.get("projectPath") != project):
+        states.setdefault(name, "foreign")
+    elif row.get("enabled") is True or states.get(name) == "enabled":
+        states[name] = "enabled"
+    else:
+        states[name] = "disabled"
+for name, state in states.items():
+    print(name, state)
+' "$repo_top" 2>/dev/null); then
+    list_ok=1
+  fi
+elif [ "$_plugin_list_ok" -eq 1 ] && ! command -v node >/dev/null 2>&1; then
+  printf 'plugin_list_parser: need node or python3\n'
 fi
 if [ "$list_ok" -eq 1 ] || [ "$cache_ok" -eq 1 ]; then
   if [ "$list_ok" -eq 1 ]; then

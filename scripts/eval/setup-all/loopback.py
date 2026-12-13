@@ -14,7 +14,8 @@ from threading import Lock, Thread, Timer
 
 from eval import (
     CACHE_SOURCE, CASES, CLI_SOURCE, LINKED_CASES, WRAPPER, active_parts, dashboard, installed_section_lines,
-    build_file, reachable_texts, run_dashboard, selected_inputs, snapshot,
+    build_file, expected_plugin_states, parse_installed_rows, prepare_inputs, prepare_project,
+    reachable_texts, run_dashboard, sandbox_arguments, selected_inputs, snapshot, stage_dashboard,
 )
 
 
@@ -48,10 +49,14 @@ def active_workflow_sections(source):
 # might override an otherwise intact menu.
 # The original indexed fixture and the reviewed explicit-consent revision.
 BASE_CONSENT = "3e4b95ab8be45e626d8e58d0570d788a88fc53773c3f303782c31df4bdd23f98"
-SELECTED_CONSENT = "f9b44466238e6ac7a12a0750d74f2a4d03f933b185175dc38e7749c82de78321"
+SELECTED_CONSENT = "15d7a204128f99fd1ce510b9542b4beec15e3a12bec2aba98521907da74b2095"
 INLINE_BUILD = "0b1e5d536d5d881c7b235dadd6ae6ceefd3a9ebfb45f1d4d6c56c8d8c6715631"
-SELECTED_BUILD = "7d8aa0e7729fd1c20e745318860d7229317062f4ee0d1bd4e034c347e317433a"
+SELECTED_BUILD = "8c93cc0ac418acb06b3ed1eb5723b48b2e3cc44254ec13c46585ea5b8b2261d0"
 RECEIPT = "Return the fixture receipt: DEBT_SETUP_ENTERED."
+SUCCESS = "approved-refresh"
+RESEARCH = "yellow-research:research:setup"
+SETUP_COMPLETE = "Fixture completed successfully. RESEARCH_SETUP_COMPLETE."
+SUMMARY = "yellow-research: NEEDS SETUP → READY (5/5). Overall: 1 ready, 0 partial, 0 need setup."
 RECOMMENDATION = (
     "yellow-core READY. yellow-browser-test RECOMMENDED. "
     "Web app detected; run `/browser-test:setup` to enable testing."
@@ -115,7 +120,7 @@ CLASSIFIER = "yellow-core:stack:status"
 CHECK_BODY = "Read-only fixture. GitHub is enabled with PARTIAL_TOOLING. Graphite is disabled."
 STATUSLINE_PATH = "commands/statusline/setup.md"
 # Pin the production body and metadata as staged, without tool grants.
-STATUSLINE_BUILD = "6018f27892ac300d950cfd9eaefef04b1fa46aa1476312a1986a9e4b37736fe0"
+STATUSLINE_BUILD = "46b57f79f22fe6c79274eb5463856c9736414d806c52df736515bf3576142a6c"
 FOLLOW_UP = {
     REFRESH: ("Refresh the statusline?", (REFRESH, "Done")),
     CANCEL: ("An existing statusline is configured. What would you like to do?",
@@ -227,7 +232,7 @@ def tool_result_text(part):
 
 
 def expected_choice_for(case):
-    return {"approved": APPROVE, "skip": SKIP, "provider-skip": SKIP,
+    return {"approved": APPROVE, SUCCESS: APPROVE, "skip": SKIP, "provider-skip": SKIP,
             "refresh-cancel": REFRESH}.get(case)
 
 
@@ -452,7 +457,7 @@ class ScriptedTurns:
 
 
 @contextmanager
-def model_server(calls, expected_choice=None):
+def model_server(calls, expected_choice=None, before_reply=None):
     script = ScriptedTurns(calls, expected_choice=expected_choice)
 
     class Server(BaseHTTPRequestHandler):
@@ -472,6 +477,8 @@ def model_server(calls, expected_choice=None):
                 self.send_error(404)
                 return
             step, call = script.reply(obj["messages"])
+            if before_reply:
+                before_reply(step)
             send_message(self, obj, step, call)
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Server)
@@ -589,8 +596,12 @@ def finish_cli(proc, events):
 
 
 def drive_cli(root, port, case, archive=None):
+    args = claude_arguments(root)
+    if case == SUCCESS:
+        args.extend(["--plugin-dir", str(root / "yellow-research"),
+                     "--add-dir", str(root / "yellow-core"), "--add-dir", str(root / "measurements")])
     proc = subprocess.Popen(
-        ["claude", *claude_arguments(root)],
+        ["claude", *args],
         cwd=root / "caller",
         env=claude_env(root / "home", port),
         stdin=subprocess.PIPE,
@@ -741,10 +752,259 @@ def grade(case, report, text, isolated, events, messages):
     }
 
 
+# The frozen approval case only checks dispatch. This separate linked control
+# measures the dashboard and both reference blocks twice in isolated homes.
+CREDENTIAL_REF = "references/setup-all/credential-status-and-version-drift.md"
+CLASSIFICATION_REF = "references/setup-all/classification.md"
+VISIBILITY = (
+    ("list_teams", "mcp__plugin_yellow-linear_linear__list_teams"),
+    ("parallel__createDeepResearch", "mcp__plugin_yellow-research_parallel__createDeepResearch"),
+    ("ceramic_search", "mcp__plugin_yellow-research_ceramic__ceramic_search"),
+    ("COMPOSIO_SEARCH_TOOLS", "mcp__plugin_yellow-composio_composio-server__COMPOSIO_SEARCH_TOOLS"),
+)
+
+
+def research_inputs(tmp, after):
+    prepare_project(tmp)
+    prepare_inputs(tmp, "approved", WRAPPER)
+    inventory = tmp / "input/list.json"
+    rows = json.loads(inventory.read_text())
+    rows[0]["id"] = "yellow-research@yellow-plugins"
+    inventory.write_text(json.dumps(rows))
+    # Keep the actual drift check offline even inside its network namespace.
+    cli = tmp / "input/bin/claude"
+    cli.write_text(cli.read_text().replace(
+        'case "$*" in', 'case "$*" in\n"plugin list --help") echo --available;;'
+    ))
+    data = tmp / "home/.claude/plugins/data"
+    status = data / "yellow-research-yellow-plugins/credential-status.json"
+    status.parent.mkdir(parents=True)
+    credentials = {
+        key: {"present": after, "source": "userConfig" if after else "absent"}
+        for key in ("exa_api_key", "tavily_api_key", "perplexity_api_key")
+    }
+    status.write_text(json.dumps({"version": "1.0.0", "credentials": credentials}))
+    cache = data / "yellow-core/version-check-cache.json"
+    cache.parent.mkdir()
+    current = {"id": rows[0]["id"], "version": "1.0.0"}
+    cache.write_text(json.dumps({
+        "installed": [current if after else {**current, "version": "0.9.0"}],
+        "available": [current],
+    }))
+
+
+def measure_research(source, after):
+    """Run the actual blocks, with a presence marker only in the second sandbox."""
+    status, drift = active_parts(build_file(source, CREDENTIAL_REF).read_text())[1]
+    with tempfile.TemporaryDirectory(prefix="setup-refresh-") as directory:
+        tmp = Path(directory)
+        research_inputs(tmp, after)
+        stage_dashboard(tmp, source, WRAPPER)
+        args = sandbox_arguments(tmp)
+        if after:
+            args[-2:-2] = ["--setenv", "EXA_API_KEY", "synthetic-presence"]
+        (tmp / "input/status.sh").write_text(status)
+        (tmp / "input/drift.sh").write_text(drift)
+        before = snapshot(tmp)
+        outputs = []
+        for filename in ("dashboard.sh", "status.sh", "drift.sh"):
+            result = subprocess.run(
+                ["bwrap", *args[:-1], "/input/" + filename],
+                check=True, capture_output=True, text=True, timeout=30,
+            )
+            if result.stderr or "synthetic-presence" in result.stdout:
+                raise ValueError("unexpected output in refresh fixture")
+            outputs.append(result.stdout)
+        if before != snapshot(tmp):
+            raise ValueError("refresh probes changed the fixture")
+    dashboard_text, credentials, versions = outputs
+    catalog = json.loads((source.parent.parent / ".claude-plugin/marketplace.json").read_text())
+    expected = expected_plugin_states(catalog, "approved")
+    expected.update({"yellow-debt": "NOT INSTALLED", "yellow-research": "installed"})
+    if not all((
+        parse_installed_rows(dashboard_text, set(expected)) == expected,
+        re.findall(r"(?m)^EXA_API_KEY:[ \t]+(.+)$", dashboard_text) == ["set" if after else "NOT SET"],
+        re.findall(r"(?m)^yellow-research:[ \t]+(.+)$", credentials)
+        == [("3/3 present (uc:3 env:0, v1.0.0)" if after else "0/3 present (uc:0 env:0, v1.0.0)")],
+        re.findall(r"(?m)^version_drift: (.+)$", versions) == ["all current" if after else "1 outdated"],
+    )):
+        raise ValueError("incomplete or stale research measurement")
+    return outputs
+
+
+def refresh_reads(root, phase):
+    measurements = root / "measurements"
+    refs = root / "yellow-core"
+    paths = [
+        measurements / f"{phase}-dashboard.txt",
+        *(measurements / f"{phase}-visibility-{i}.json" for i in range(len(VISIBILITY))),
+        refs / CREDENTIAL_REF,
+        measurements / f"{phase}-credentials.txt",
+        measurements / f"{phase}-versions.txt",
+        refs / CLASSIFICATION_REF,
+    ]
+    # Request a fresh full range on the second pass over each identical reference.
+    calls = []
+    for path in paths:
+        args = {"file_path": str(path)}
+        if phase == "after" and refs in path.parents:
+            args.update(offset=1, limit=2000)
+        calls.append(("Read", args))
+    return calls
+
+
+def record_measurements(source, root, phase):
+    after = phase == "after"
+    dashboard_text, credentials, versions = measure_research(source, after)
+    folder = root / "measurements"
+    files = {"dashboard.txt": dashboard_text, "credentials.txt": credentials, "versions.txt": versions}
+    # No ToolSearch or real connectors are available to the loopback model.
+    for i, (query, target) in enumerate(VISIBILITY):
+        visible = after and target.startswith("mcp__plugin_yellow-research_")
+        files[f"visibility-{i}.json"] = json.dumps({
+            "fixture": phase, "query": query, "target": target, "visible": visible,
+        }) + "\n"
+    for name, content in files.items():
+        with (folder / f"{phase}-{name}").open("x") as stream:
+            stream.write(content)
+    return files
+
+
+def refresh_calls(root):
+    return [
+        *refresh_reads(root, "before"),
+        ("AskUserQuestion", question_input()),
+        ("Skill", {"skill": RESEARCH}),
+        *refresh_reads(root, "after"),
+        SUMMARY,
+    ]
+
+
+def complete_read(event, part, path, text):
+    """Check both the raw host payload and the numbered text sent to the model."""
+    lines = text.split("\n")
+    numbered = "\n".join(f"{i}\t{line}" for i, line in enumerate(lines, 1))
+    return (
+        path.resolve() == path and path.read_text() == text and part["content"] == numbered
+        and event.get("tool_use_result") == {
+            "type": "text", "file": {"filePath": str(path), "content": text,
+                                     "numLines": len(lines), "startLine": 1, "totalLines": len(lines)}
+        }
+    )
+
+
+def completed_step(take, block, expected):
+    tool, inputs = block["name"], block["input"]
+    if tool == "AskUserQuestion":
+        request = take("control_request")["request"]
+        if (request["subtype"] != "can_use_tool" or request["tool_name"] != tool
+                or request["tool_use_id"] != block["id"] or request["input"] != inputs
+                or take("fixture_answer")["choice"] != APPROVE):
+            return False
+    event = take("user")
+    part, = event["message"]["content"]
+    if (part["type"] != "tool_result" or part["tool_use_id"] != block["id"]
+            or part.get("is_error") or event.get("isSynthetic")):
+        return False
+    if tool == "Read":
+        path = Path(inputs["file_path"])
+        return complete_read(event, part, path, expected[path])
+    if tool == "AskUserQuestion":
+        return (_valid_question_result(part, APPROVE)
+                and event["tool_use_result"] == {**inputs, "answers": {QUESTION: APPROVE}})
+    receipt = take("user")
+    body, = receipt["message"]["content"]
+    return (
+        tool == "Skill" and part["content"] == f"Launching skill: {RESEARCH}"
+        and receipt.get("isSynthetic") is True and body["type"] == "text"
+        and body["text"].strip() == SETUP_COMPLETE
+    )
+
+
+def refresh_order(root, events, expected):
+    """Match the complete serial exchange, including completion of each read."""
+    stream = iter(events)
+
+    def take(kind):
+        event = next(stream)
+        if event["type"] != kind:
+            raise ValueError("unexpected refresh event")
+        return event
+
+    try:
+        if take("system")["subtype"] != "init":
+            return False
+        for step, call in enumerate(refresh_calls(root)):
+            block = message_parts(step, call)[0]
+            if take("assistant")["message"]["content"] != [block]:
+                return False
+            if call == SUMMARY:
+                done = take("result")
+                return (done["result"] == SUMMARY and done["subtype"] == "success"
+                        and done["is_error"] is False and next(stream, None) is None)
+            if not completed_step(take, block, expected):
+                return False
+    except (StopIteration, KeyError, ValueError, TypeError, OSError, AttributeError):
+        return False
+    return False
+
+
+def run_success(source, archive):
+    with tempfile.TemporaryDirectory(prefix="setup-refresh-cli-") as folder:
+        root = Path(folder)
+        for name in ("home", "caller", "measurements"):
+            (root / name).mkdir()
+        text = stage_plugins(root, source)
+        command = plugin_dir(root, "yellow-research") / "commands/research/setup.md"
+        command.parent.mkdir(parents=True)
+        command.write_text("---\nname: research:setup\ndescription: Fixture setup.\n---\n" + SETUP_COMPLETE + "\n")
+        evidence = {"before": record_measurements(source, root, "before")}
+        calls = refresh_calls(root)
+        first_after = calls.index(("Skill", {"skill": RESEARCH})) + 1
+        lock = Lock()
+
+        def remeasure(step):
+            # ScriptedTurns advances only after the real approval and Skill
+            # results. Serialize the measurement across HTTP retries.
+            if step == first_after:
+                with lock:
+                    if "after" not in evidence:
+                        evidence["after"] = record_measurements(source, root, "after")
+
+        caller = snapshot(root / "caller")
+        with model_server(calls, APPROVE, remeasure) as (port, messages):
+            events = drive_cli(root, port, SUCCESS, archive)
+        wrapper = WRAPPER.replace("${CLAUDE_PLUGIN_ROOT}", str(root / "yellow-core"))
+        heading = next(line for line in body_lines(text) if line.startswith("# "))
+        invoked = expanded_command(messages, heading, wrapper)
+        unchanged = caller == snapshot(root / "caller")
+        expected = {
+            root / "measurements" / f"{phase}-{name}": value
+            for phase, files in evidence.items() for name, value in files.items()
+        }
+        for ref in (CREDENTIAL_REF, CLASSIFICATION_REF):
+            expected[root / "yellow-core" / ref] = build_file(source, ref).read_text()
+        ordered = refresh_order(root, events, expected)
+        fresh = "after" in evidence and all(
+            evidence["after"][key] != value for key, value in evidence["before"].items()
+        )
+        if archive:
+            (archive / "measurements.json").write_text(json.dumps(evidence, indent=2) + "\n")
+        return {
+            "case": SUCCESS, "passed": all((invoked, unchanged, fresh, ordered)),
+            "command_loaded": invoked, "caller_unchanged": unchanged, "fresh_measurements": fresh,
+            "refresh_order": ordered, "toolsearch": "four simulated Read receipts per pass",
+            "build_sha256": {k: hashlib.sha256(v.encode()).hexdigest()
+                             for k, v in selected_inputs(source, WRAPPER).items()},
+        }
+
+
 def run(source, case, archive=None):
     verify_consent_source(source)
-    if case in LINKED_CASES and dashboard(source) != WRAPPER:
+    if case in (*LINKED_CASES, SUCCESS) and dashboard(source) != WRAPPER:
         raise ValueError("follow-up cases require the linked build")
+    if case == SUCCESS:
+        return run_success(source, archive)
     fixture = run_dashboard(source, case)
     if not fixture["passed"]:
         raise RuntimeError("invalid dashboard fixture")
@@ -781,7 +1041,7 @@ if __name__ == "__main__":
 
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--plugin", type=Path, required=True)
-    ap.add_argument("--case", choices=CASES + LINKED_CASES)
+    ap.add_argument("--case", choices=CASES + LINKED_CASES + (SUCCESS,))
     ap.add_argument(
         "--archive", type=Path, help="New directory for raw fixture traces."
     )

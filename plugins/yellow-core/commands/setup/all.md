@@ -86,6 +86,10 @@ Do not infer readiness from missing evidence.
 
 ### Step 2: Classify Plugin Status
 
+First check for `plugin_list_parser: need node or python3`. The CLI returned
+an inventory but there is no parser. Report UNKNOWN for all plugins, ask for
+Node or Python 3 and stop without offering setup or a CLI retry.
+
 If `plugin_source` names the plugin cache, installation and enablement are
 UNKNOWN for every row. Report the cached copies as diagnostic evidence, ask
 the user to retry `claude plugin list --json` and stop without offering setup.
@@ -211,6 +215,8 @@ Build one selection list. Include only installed, enabled plugins classified
 NEEDS SETUP or PARTIAL after Step 2.5. For provider groups require the selected
 member and an unambiguous state. Never count or offer UNKNOWN, DISABLED,
 NOT USED, inactive providers or stale cache copies. Report their details.
+Show any UNKNOWN yellow-core row and its failed probes without offering
+setup or a statusline refresh, including when other plugins are eligible.
 
 **If 0 marketplace plugins are installed (all are NOT INSTALLED):**
 

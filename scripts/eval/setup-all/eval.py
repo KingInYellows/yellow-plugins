@@ -211,7 +211,7 @@ def prepare_inputs(tmp, case, shell):
                 {"id": "github-workflow@yellow-plugins", "enabled": True, "scope": "user"},
                 {"id": "gt-workflow@yellow-plugins", "enabled": False, "scope": "user"},
             ]
-        (home / ".claude/yellow-statusline.py").write_text("# fixture\n")
+        (home / ".claude/yellow-statusline.py").write_text('STATUSLINE_VERSION = "1.0.1"\n')
         command = "python3 /home/eval/.claude/yellow-statusline.py"
         (home / ".claude/settings.json").write_text(
             json.dumps({"statusLine": {"type": "command", "command": command}})

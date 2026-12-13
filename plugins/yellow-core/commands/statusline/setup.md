@@ -70,20 +70,6 @@ printf '\n=== Existing State ===\n'
 [ -f "$CONFIG/yellow-statusline.py" ] && printf 'script: exists\n' || printf 'script: missing\n'
 [ -f "$CONFIG/settings.json" ] && printf 'settings: exists\n' || printf 'settings: missing\n'
 
-if [ -f "$CONFIG/settings.json" ]; then
-  if python3 -c "import json, sys; d=json.load(open(sys.argv[1])); print('statusLine:', 'configured' if 'statusLine' in d else 'NONE')" "$CONFIG/settings.json" 2>/dev/null; then
-    :
-  else
-    # Check if failure is due to JSONC comments
-    if python3 -c "import re, sys; raw=open(sys.argv[1]).read(); exit(0 if re.search(r'(^\s*//|/\*)', raw, re.MULTILINE) else 1)" "$CONFIG/settings.json" 2>/dev/null; then
-      printf 'settings_parse: ERROR (JSONC comments detected)\n'
-    else
-      printf 'settings_parse: ERROR (invalid JSON)\n'
-    fi
-  fi
-  python3 -c "import json, sys; d=json.load(open(sys.argv[1])); v=d.get('disableAllHooks', False); print('disableAllHooks:', v if isinstance(v,bool) else 'unknown')" "$CONFIG/settings.json" 2>/dev/null
-fi
-
 printf '\n=== Plugin Detection ===\n'
 plugin_cache="$CONFIG/plugins/cache"
 # The cache keeps copies of uninstalled plugins and old versions, so only a
@@ -170,9 +156,21 @@ YP_SL_842a641666d093f99a2051b0c008de65
 case "$_sl_root/" in /|*//*|*/./*|*/../*) exit 1 ;; /*) ;; *) exit 1 ;; esac
 [ ! -L "$_sl_root" ] && [ ! -L "$_sl_root/lib" ] && [ ! -L "$_sl_root/lib/statusline-settings.py" ] || exit 1
 [ -f "$_sl_root/lib/statusline-settings.py" ] && [ -r "$_sl_root/lib/statusline-settings.py" ] || exit 1
-python3 "$_sl_root/lib/statusline-settings.py" status --session --settings "$CONFIG/settings.json" \
+python3 "$_sl_root/lib/statusline-settings.py" status --session --revision --settings "$CONFIG/settings.json" \
   --observer-dest "$CONFIG/yellow-context-observer.py" \
-  | python3 -c 'import json, sys; d = json.load(sys.stdin); print("observer:", d["action"], d.get("error_code") or "", d.get("reason") or "")' \
+  | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+if d["error_code"] == "settings_jsonc":
+    print("settings_parse: ERROR (JSONC comments detected)")
+elif d["error_code"] == "settings_invalid":
+    print("settings_parse: ERROR (invalid JSON)")
+if "entry_revision" in d:
+    print("entry_revision:", d["entry_revision"])
+    print("statusLine:", "configured" if d["configured"] else "NONE")
+    print("disableAllHooks:", d["hooks"])
+print("observer:", d["action"], d["error_code"] or "", d.get("reason") or "")
+' \
   || printf 'observer: error probe_failed\n'
 ```
 
@@ -300,6 +298,11 @@ On "No, cancel", "Cancel", or a missing or ambiguous answer, report
 further tool calls. Skip Steps 5b and 6, including when `/setup:all` requested
 the refresh. The user can run `/statusline:setup observer` separately.
 
+For both blocks that take `--expected-entry`, substitute only the exact
+64 lowercase hex characters from Step 1 for `STEP1_REVISION`. Stop if missing
+or malformed. If the helper reports `settings_changed`, stop and tell the
+user to restart setup to confirm the new entry. Never reuse the old consent.
+
 On "Back up existing and replace", save the full `statusLine` entry and the
 generated script if present. Leave files named by the old command alone.
 Require exit 0 and `action: "backed-up"`. Report the private `backup`
@@ -313,7 +316,7 @@ YP_SL_842a641666d093f99a2051b0c008de65
 case "$_sl_root/" in /|*//*|*/./*|*/../*) exit 1 ;; /*) ;; *) exit 1 ;; esac
 [ ! -L "$_sl_root" ] && [ ! -L "$_sl_root/lib" ] && [ ! -L "$_sl_root/lib/statusline-settings.py" ] || exit 1
 [ -f "$_sl_root/lib/statusline-settings.py" ] && [ -r "$_sl_root/lib/statusline-settings.py" ] || exit 1
-python3 "$_sl_root/lib/statusline-settings.py" backup --session \
+python3 "$_sl_root/lib/statusline-settings.py" backup --session --expected-entry STEP1_REVISION \
   --settings "$CONFIG/settings.json" --statusline "$CONFIG/yellow-statusline.py"
 ```
 
@@ -331,8 +334,8 @@ Use an empty map only for an empty detection result.
 
 The helper renders the shipped template to a private executable sibling and
 runs it with mock data. It requires nonempty output and exit 0 within five
-seconds before replacing the live script atomically. Then it updates
-`statusLine` through the settings writer, preserving the observer stage.
+seconds. It checks the approved entry again before replacing the live script atomically.
+It retains unrelated edits and the observer stage when writing settings.
 
 ```bash
 CONFIG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
@@ -343,6 +346,7 @@ case "$_sl_root/" in /|*//*|*/./*|*/../*) exit 1 ;; /*) ;; *) exit 1 ;; esac
 [ ! -L "$_sl_root" ] && [ ! -L "$_sl_root/lib" ] && [ ! -L "$_sl_root/lib/statusline-settings.py" ] || exit 1
 [ -f "$_sl_root/lib/statusline-settings.py" ] && [ -r "$_sl_root/lib/statusline-settings.py" ] || exit 1
 python3 "$_sl_root/lib/statusline-settings.py" statusline --session --settings "$CONFIG/settings.json" \
+  --expected-entry STEP1_REVISION \
   --observer-dest "$CONFIG/yellow-context-observer.py" \
   --statusline "$CONFIG/yellow-statusline.py" <<'YP_SL_DATA_c4bed06bb425cee2fc8064d867f4ce98'
 {"plugins":{},"env":{},"ruvector":false}
@@ -440,21 +444,12 @@ _sl_helper="$_sl_root/lib/statusline-settings.py"
 [ ! -L "$_sl_root" ] && [ ! -L "$_sl_root/lib" ] && [ ! -L "$_sl_helper" ] || exit 1
 [ -f "$_sl_helper" ] && [ -r "$_sl_helper" ] || exit 1
 python3 -I -B - "$_sl_helper" "$CONFIG" 2>/dev/null <<'PY' || exit 1
-import os, re, runpy, stat, sys
-script = os.path.join(sys.argv[2], "yellow-statusline.py")
-info = os.lstat(script)
-if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+import runpy, sys
+probe = runpy.run_path(sys.argv[1])["installation_fields"]
+_, version, command, _ = probe(sys.argv[2])
+if not version or command != "yellow":
     sys.exit(1)
-flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-with os.fdopen(os.open(script, flags), encoding="utf-8") as f:
-    opened = os.fstat(f.fileno())
-    if not os.path.samestat(info, opened) or opened.st_nlink != 1:
-        sys.exit(1)
-    version = re.search(r'^STATUSLINE_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"$', f.read(4096), re.M)
-probe = runpy.run_path(sys.argv[1])["dashboard_fields"]
-if not version or probe(sys.argv[2])[0] != "yellow":
-    sys.exit(1)
-print("statusLine: configured\nversion:", version[1])
+print("statusLine: configured\nversion:", version)
 PY
 ```
 
