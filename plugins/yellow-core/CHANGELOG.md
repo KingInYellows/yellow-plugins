@@ -1,5 +1,64 @@
 # Changelog
 
+## 3.0.0
+
+### Major Changes
+
+- [#2027](https://github.com/KingInYellows/yellow-plugins/pull/2027)
+  [`063ade4`](https://github.com/KingInYellows/yellow-plugins/commit/063ade4ac1e260e05e5f162ef7e215bef58d6cf9)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Breaking
+  change: `/setup:claude-web` no longer writes an active
+  `.github/workflows/claude.yml`. To migrate, run the command with
+  `--github-actions` to preview and save an inactive manual workflow example
+  with an explicit choice of subscription or metered API authentication.
+  Preserve existing workflows on every run. To activate the example, follow the
+  cloud setup instructions in the plugin README, configure the protected
+  environment, then manually move `.github/claude.yml.example` to
+  `.github/workflows/claude.yml`.
+
+### Patch Changes
+
+- [#2012](https://github.com/KingInYellows/yellow-plugins/pull/2012)
+  [`af297a3`](https://github.com/KingInYellows/yellow-plugins/commit/af297a3fae8b4a72d5265d212a81e1cc114eb3e6)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Reduce the
+  context loaded by `/setup:all`. Run the dashboard from the installed plugin,
+  require a positive answer before setup, and refresh readiness after the last
+  selected setup. Exclude unknown rows and inactive providers from the menu.
+  Cancellation ends tool calls and gives a partial summary, including during a
+  statusline refresh. Preview the statusline before changing its script, and
+  finish any requested backup before replacement. Save the full statusline
+  setting and previous generated script together. Verify the active command
+  before reporting a successful refresh. Test a private script before replacing
+  the active one and keep existing arguments out of setup output.
+
+- [#2030](https://github.com/KingInYellows/yellow-plugins/pull/2030)
+  [`1618867`](https://github.com/KingInYellows/yellow-plugins/commit/16188676f970c6e046b3e231523ebcb30a611b36)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - The knowledge
+  compounder now classifies solutions by the repair and favors short filenames.
+  Consolidation still uses the requested category when valid (CLAUDE-319).
+
+- [#2032](https://github.com/KingInYellows/yellow-plugins/pull/2032)
+  [`3e4b9fb`](https://github.com/KingInYellows/yellow-plugins/commit/3e4b9fb6a4eab56db645168dfbc9204c0af30fd3)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Run the
+  knowledge compounder's Category Classifier on Haiku at medium effort during
+  normal extraction. The classifier still honors valid consolidation targets and
+  rejects invalid ones (CLAUDE-319).
+
+- [#2029](https://github.com/KingInYellows/yellow-plugins/pull/2029)
+  [`b37de64`](https://github.com/KingInYellows/yellow-plugins/commit/b37de64a9b3d78c905801d6ce069e8a926244c3b)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Skip Context7
+  cache reads and writes when yellow-research is disabled or its status is
+  unknown. Preserve literal backslashes in registry paths and use the inline
+  plugin's own cache for source installs.
+
+- [#2026](https://github.com/KingInYellows/yellow-plugins/pull/2026)
+  [`cad7b9b`](https://github.com/KingInYellows/yellow-plugins/commit/cad7b9b0aa69d690df36d86abb5eca7511dbade6)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Install
+  goal-gen 0.5.0 for the new user-only `/goal:run-target-bound` command. It
+  previews an approved v3 manifest and reports cumulative spend and verified
+  candidate evidence. The setup dashboard checks the new pin. Scratch and stub
+  runs stay on v2.
+
 ## 2.18.1
 
 ### Patch Changes

@@ -1,5 +1,17 @@
 # yellow-goal
 
+## 0.5.0
+
+### Minor Changes
+
+- [#2026](https://github.com/KingInYellows/yellow-plugins/pull/2026)
+  [`cad7b9b`](https://github.com/KingInYellows/yellow-plugins/commit/cad7b9b0aa69d690df36d86abb5eca7511dbade6)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Install
+  goal-gen 0.5.0 for the new user-only `/goal:run-target-bound` command. It
+  previews an approved v3 manifest and reports cumulative spend and verified
+  candidate evidence. The setup dashboard checks the new pin. Scratch and stub
+  runs stay on v2.
+
 ## 0.4.3
 
 ### Patch Changes

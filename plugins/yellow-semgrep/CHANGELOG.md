@@ -1,5 +1,15 @@
 # Changelog
 
+## 4.2.11
+
+### Patch Changes
+
+- [#2005](https://github.com/KingInYellows/yellow-plugins/pull/2005)
+  [`ea74f1c`](https://github.com/KingInYellows/yellow-plugins/commit/ea74f1c8e9e53abc4c7732214cd9a5edebe44966)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Make the
+  missing-file branch in `/semgrep:fix` valid in Bash and zsh while preserving
+  the existing choices for a deleted or renamed file (CLAUDE-322).
+
 ## 4.2.10
 
 ### Patch Changes
