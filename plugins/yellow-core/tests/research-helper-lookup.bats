@@ -337,6 +337,7 @@ EOF2
   make_stub_helper "$TMP/cache/yellow-plugins/yellow-research/1.4.0" lc-cache-lookup active
   cd "$EXPECT_ROOT/sub"
   git init -q "$TMP/unrelated"
+  export GIT_CEILING_DIRECTORIES="$EXPECT_ROOT"
   export GIT_DIR="$TMP/unrelated/.git" GIT_WORK_TREE="$TMP/unrelated"
   run bash "$RUNNER" lc-cache-lookup react
   [ "$status" -eq 0 ]
@@ -368,6 +369,7 @@ EOF2
   mkdir -p "$SESSION_DIR" "$CLAUDE_PLUGIN_ROOT" "$res/scripts"
   export TOUCHED="$TMP/touched"
   git init -q "$TMP/unrelated"
+  export GIT_CEILING_DIRECTORIES="$EXPECT_ROOT"
   export GIT_DIR="$TMP/unrelated/.git" GIT_WORK_TREE="$TMP/unrelated"
   for helper in lc-cache-lookup lc-cache-write; do
     printf '%s\n' 'touch "$TOUCHED"' 'echo should-never-run' >"$res/scripts/$helper"
@@ -468,6 +470,14 @@ EOF2
   run bash "$RUNNER" lc-cache-lookup react
   [ "$status" -eq 0 ]
   [ -z "$output" ]
+  SESSION_JSON=$(jq -n --arg dir "$SESSION_DIR" \
+    '[{id:"yellow-research@yellow-plugins",scope:"local",projectPath:$dir,enabled:true}]')
+  make_stub_helper "$res/1.5.2" lc-cache-write root
+  for helper in lc-cache-lookup lc-cache-write; do
+    run bash "$RUNNER" "$helper" react
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+  done
 }
 
 @test "a foreign local or project row cannot enable the numeric fallback" {

@@ -49,7 +49,7 @@ plugin_list_json() {
 PROJECT=$(cd -P -- "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null && pwd -P) || exit 0
 # Only Git's explicit no-repository result permits a standalone session.
 # Other errors (including unsafe ownership) leave root settings unknown.
-unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_PREFIX
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_PREFIX GIT_CEILING_DIRECTORIES
 if ! REPO_ROOT=$(LC_ALL=C git -C "$PROJECT" rev-parse --show-toplevel 2>&1); then
   [ "$REPO_ROOT" = 'fatal: not a git repository (or any of the parent directories): .git' ] || exit 0
   REPO_ROOT="$PROJECT"
@@ -75,6 +75,7 @@ _research_enabled_at() {
                  .projectPath == $queried))
     | select(length > 0 and all(.enabled == true))
     | select(all((has("installPath") | not) or (.installPath | type == "string" and startswith("/"))))
+    | select(all(has("installPath")) or all(has("installPath") | not))
     | @json
   ' 2>/dev/null) || return 1
   ENABLED_ROWS="$rows"
@@ -86,14 +87,18 @@ _research_enabled_at() {
   ' 2>/dev/null) || return 1
   [ -n "$install" ] || { [ "$1" != inline ]; return; }
   install=$(cd -P -- "$install" 2>/dev/null && pwd -P) || return 1
-  [ -z "$ENABLED_INSTALL" ] || [ "$ENABLED_INSTALL" = "$install" ] || return 1
   ENABLED_INSTALL="$install"
 }
 
 _research_enabled() {
   # Each CLI call folds in only the settings under its own working directory.
   _research_enabled_at "$1" "$REPO_ROOT" || return 1
-  [ "$PROJECT" = "$REPO_ROOT" ] || _research_enabled_at "$1" "$PROJECT"
+  [ "$PROJECT" != "$REPO_ROOT" ] || return 0
+  # Never borrow a path from one query to fill a pathless result in the other.
+  local root_install="$ENABLED_INSTALL"
+  ENABLED_INSTALL=""
+  _research_enabled_at "$1" "$PROJECT" || return 1
+  [ "$root_install" = "$ENABLED_INSTALL" ]
 }
 
 # Returns:

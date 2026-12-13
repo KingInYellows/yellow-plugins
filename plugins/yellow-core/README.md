@@ -207,8 +207,8 @@ you want richer library docs:
 `best-practices-researcher` can also reuse yellow-research's Context7 cache.
 Before reading or writing, it checks both the repository root and the session
 directory when Claude identifies a nested project. Scoped entries apply only
-to their own directory. An unknown Git root gives a cache miss. If Claude reports an
-install path, only that copy can provide the helper. A disable, unknown
+to their own directory. An unknown Git root gives a cache miss. If either
+query reports an install path, both must identify the same installation. A disable, unknown
 scope, conflicting path or unavailable status gives a cache miss. This
 includes a session-only install when the child CLI omits
 `yellow-research@inline` or its matching install path. The usual documentation lookup can still make a
