@@ -1,0 +1,32 @@
+scripts/hooks/fenced-shell.js
+  s_27b4262e97fd58::t_60c914c83fb9ad 272-275,277-286,292-293
+scripts/eval/prompt-hooks/parser-witness.js
+  s_27b4262e97fd58::t_d83c6479660747 10,13-17,26,61,89-97
+scripts/eval/prompt-hooks/parser-control.bats
+  s_27b4262e97fd58::t_54a1610e07fa99 10,15,25-30,34-37,60-61,64,92-102,107-109,116,129-148,150-159,175-183
+scripts/eval/prompt-hooks/README.md
+  s_27b4262e97fd58::t_742060b888f58e 147-150,154-155,160-165,187-195,219-229,367-368
+  s_27b4262e97fd58::t_c65f867df8d028 151-153,156-159,183,185-186,217-218,366
+scripts/eval/prompt-hooks/fenced-shell.bats
+  s_27b4262e97fd58::t_d83c6479660747 890-891
+  s_27b4262e97fd58::t_bb2bad33f48f3e 124-143,154-155
+scripts/eval/prompt-hooks/parser-control.js
+  s_27b4262e97fd58::t_374a5f5b5bb0fd 22-30,70-85,88,97-100,149,153,194-195,221,225,234-235,266,280,284,290,292-297,300-301,307,309-310,313,317-320,325
+  s_27b4262e97fd58::t_742060b888f58e 8-12,14-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5b520b6ea07f501bec4f35f3d555a6bbd871466c",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
