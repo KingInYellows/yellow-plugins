@@ -1,0 +1,29 @@
+plugins/yellow-core/lib/run-research-helper.sh
+  s_ba4c8b4ba6c9e7::t_defabc022de0a3 52,61,65,77-82,114,117-120
+plugins/yellow-core/tests/research-helper-lookup.bats
+  s_51899a197f975b::t_fe4bf5ab4c28d8 129-132,278-281,339-340,370-371,514-517
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "26f08ac61d5642a1a036dd9d7d4b06bf14624dad",
+  "prompts": {},
+  "sessions": {
+    "s_51899a197f975b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27119-6f66-7ff0-81ae-9357a5aa7ecb",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    },
+    "s_ba4c8b4ba6c9e7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27153-4f65-7873-b481-982e4ab3921c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
