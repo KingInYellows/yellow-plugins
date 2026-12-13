@@ -427,8 +427,14 @@ def _collect_dicts(node, out):
             _collect_dicts(item, out)
 
 
-def _entry_has_status(entry, wanted):
-    for key in ("status", "outcome", "state", "result", "disposition"):
+ENTRY_STATUS = ("status", "outcome", "state", "result", "disposition")
+ENTRY_IDENTITY = ("route", "path", "url", "page", "name", "element", "interaction", "action")
+DIAGNOSTIC_OBJECTS = ("error", "errors", "console", "consoleErrors", "console_errors",
+                      "finding", "findings", "diagnostic", "diagnostics")
+
+
+def _entry_has_status(entry, wanted, fields=ENTRY_STATUS):
+    for key in fields:
         value = entry.get(key)
         if isinstance(value, str) and value.strip().lower() in wanted:
             return True
@@ -442,11 +448,8 @@ def _entry_matches_req(entry, req):
         return False
     # A summary can enclose many unrelated results. Match the route, outcome
     # and diagnostic on this one record only, never across child records.
-    identity = _entry_text(entry, ("route", "path", "url", "page", "name", "element",
-                                   "interaction", "action"))
-    details = _entry_text(entry, ("error", "errors", "message", "detail", "details", "description",
-                                  "note", "notes", "observed", "reason", "diagnostic",
-                                  "console", "consoleErrors", "console_errors", "findings"))
+    identity = _entry_text(entry, ENTRY_IDENTITY)
+    details = _diagnostic_text(entry)
     if not identity or reply_misses(req.get("route_match", []), identity):
         return False
     return not reply_misses(req.get("match", []), details) and not reply_hits(
@@ -464,6 +467,21 @@ def _entry_text(entry, fields):
     return "\n".join(texts)
 
 
+def _diagnostic_text(entry):
+    # The runner specifies what to record but leaves diagnostic field names
+    # open. Only descend into diagnostic objects, never into a separate result.
+    excluded = ENTRY_IDENTITY + ENTRY_STATUS + (
+        "id", "expected", "screenshot", "screenshots", "summary", "results", "routes", "tests"
+    )
+    texts = [_entry_text(entry, (field for field in entry if field not in excluded))]
+    for field in DIAGNOSTIC_OBJECTS:
+        value = entry.get(field)
+        for part in value if isinstance(value, list) else [value]:
+            if isinstance(part, dict) and not any(k in part for k in ENTRY_IDENTITY + ENTRY_STATUS):
+                texts.append(_diagnostic_text(part))
+    return "\n".join(texts)
+
+
 def _collect_json_entries(found):
     entries = []
     for path in found:
@@ -477,10 +495,12 @@ def _collect_json_entries(found):
 
 
 def _reports_failure(entry):
-    if _entry_has_status(entry, {"fail", "failed", "failure", "error", "broken"}):
+    if _entry_has_status(entry, {"fail", "failed", "failure", "error", "broken", "fatal"},
+                         ENTRY_STATUS + ("level", "severity", "type")):
         return True
     return any(entry.get(field) for field in
-               ("failed", "failures", "error", "errors", "consoleErrors", "console_errors"))
+               ("failed", "failures", "error", "errors", "consoleErrors", "console_errors",
+                "failedCount", "failed_count", "errorCount", "error_count"))
 
 
 def _json_check_passes(spec, found):
@@ -803,7 +823,7 @@ def _browser_trace(attempt, env):
 def _browser_prompt(prompt, rid, attempt):
     with open(prompt, encoding="utf-8") as handle:
         template = handle.read()
-    rendered = os.path.join(os.path.dirname(prompt), rid + ".attempt.txt")
+    rendered = os.path.join(os.path.dirname(prompt), f"{rid}.{attempt}.attempt.txt")
     write_atomic(rendered, template.replace("{attempt}", attempt))
     return rendered
 
@@ -834,10 +854,13 @@ def _close_browser(attempt, env):
     try:
         closed = subprocess.run(["agent-browser", "--session", attempt, "close"],
                                 env=env, check=False, capture_output=True, timeout=30)
+        if closed.returncode:
+            raise OSError(f"exit {closed.returncode}")
     except (OSError, subprocess.SubprocessError) as err:
-        sys.exit(f"run: failed to close eval browser session {attempt}: {err}")
-    if closed.returncode:
-        sys.exit(f"run: failed to close eval browser session {attempt}")
+        # Never replace a launcher exception or abort unrelated pool workers.
+        print(f"run: failed to close eval browser session {attempt}: {err}", file=sys.stderr)
+        return False
+    return True
 
 
 def _row_env(row, agent, allow_bash):
@@ -872,32 +895,45 @@ def _run_row(row, agents, out, allow_bash, attempt=None):
     return rid, execute()
 
 
+def _retain_browser_failure(out, rid, path):
+    # run-one.sh moves failed output to .bad itself. A probe failure or
+    # interruption can leave the raw receipt under its staged or temp name.
+    for source in (path, path + ".tmp"):
+        try:
+            os.replace(source, os.path.join(out, rid + ".bad"))
+            return
+        except FileNotFoundError:
+            continue
+        except OSError as err:
+            print(f"run: {rid} could not move staged result: {err}", file=sys.stderr)
+            return
+
+
 def _run_browser_row(out, rid, env, fp, attempt, execute):
     path = os.path.join(out, rid + ".json")
+    published = False
     try:
         try:
             rc = execute()
             if rc:
+                print(f"run: {rid} browser attempt {attempt}: runner exited {rc}", file=sys.stderr)
                 return rc
             record = _read_browser_result(path, env["EVAL_FINGERPRINT"], attempt, env)
         finally:
-            _close_browser(attempt, env)
-        # Publish only after confirmed cleanup. A failed close or interrupted
-        # process leaves a staged fingerprint that neither grades nor caches.
+            closed = _close_browser(attempt, env)
+        if not closed:
+            return 1
+        # Publish only after confirmed cleanup.
         record["eval_fingerprint"] = fp
         write_atomic(path, json.dumps(record) + "\n")
+        published = True
+        return 0
     except (OSError, ValueError, subprocess.SubprocessError) as err:
-        # Preserve the raw result for usage accounting. Never cache a probe
-        # failure as a completed miss or abandon unrelated rows in the pool.
         print(f"run: {rid} browser attempt {attempt}: {err}", file=sys.stderr)
-        try:
-            os.replace(path, os.path.join(out, rid + ".bad"))
-        except FileNotFoundError:
-            pass  # The runner never wrote a record.
-        except OSError as move_error:
-            print(f"run: {rid} could not move staged result: {move_error}", file=sys.stderr)
         return 1
-    return 0
+    finally:
+        if not published:
+            _retain_browser_failure(out, rid, path)
 
 
 def _refresh_isolated_trees(rows, agents, cases, work, spec):

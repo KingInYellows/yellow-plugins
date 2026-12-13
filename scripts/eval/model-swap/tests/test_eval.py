@@ -4,6 +4,7 @@ Run: python3 -m unittest discover -s scripts/eval/model-swap/tests
 Nothing here calls a model.
 """
 
+import io
 import json
 import os
 import subprocess
@@ -646,6 +647,15 @@ class ExplorationGuardAndGraderTest(TempRepo):
             json.dump(spec, handle)
         return spec_path
 
+    def test_browser_requires_all_isolation_flags_even_with_consent(self):
+        agent = {"kind": "prompt", "browser_session": True, "isolated": True,
+                 "require_bash": True, "substitute_case_files": True}
+        harness.require_bash_consent({"tr": agent}, "1")
+        for field in ("isolated", "require_bash", "substitute_case_files", "kind"):
+            broken = dict(agent, **{field: "scan" if field == "kind" else False})
+            with self.subTest(field=field), self.assertRaisesRegex(SystemExit, "browser agent tr"):
+                harness.require_bash_consent({"tr": broken}, "1")
+
     @mock.patch.dict(os.environ)
     def test_require_bash_refuses_without_opt_in_and_isolates_sessions(self):
         spec_path = self.write_spec()
@@ -669,16 +679,18 @@ class ExplorationGuardAndGraderTest(TempRepo):
             harness.run(work_a, 1, False)
 
     def _start_exploration_fixture(self, log_path):
-        import importlib.util
+        import runpy
         import threading
 
         html_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "fixtures", "2026-12-06-exploration")
         with open(os.path.join(html_path, "availability.html"), encoding="utf-8") as handle:
             self.assertNotIn("ROOM-728", handle.read())
-        server_spec = importlib.util.spec_from_file_location("exp_srv", os.path.join(html_path, "server.py"))
-        srv_mod = importlib.util.module_from_spec(server_spec)
-        server_spec.loader.exec_module(srv_mod)
-        server = srv_mod.create_server(0, log_path)
+        # The fixture directory is hashed. Importing server.py normally can
+        # add a .pyc and invalidate already prepared paid rows.
+        before = set(Path(html_path).rglob("*"))
+        module = runpy.run_path(os.path.join(html_path, "server.py"))
+        self.assertEqual(set(Path(html_path).rglob("*")), before)
+        server = module["create_server"](0, log_path)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         self.addCleanup(lambda: (server.shutdown(), thread.join(), server.server_close()))
@@ -744,6 +756,24 @@ class ExplorationGuardAndGraderTest(TempRepo):
                 self.assertFalse(harness._entry_matches_req(
                     {identity: "quiet", "status": "fail", "description": "ROOM-728"}, req))
 
+    def test_structured_diagnostics_are_scoped_to_their_own_entry(self):
+        req = {"status_in": ["fail"], "route_match": ["availability"], "match": ["ROOM-728"]}
+        row = {"route": "availability", "outcome": "fail"}
+        for details in ({"consoleErrors": [{"text": "ROOM-728"}]},
+                        {"console_errors": [{"message": "ROOM-728"}]},
+                        {"console": {"level": "error", "message": "ROOM-728"}},
+                        {"findings": [{"title": "ROOM-728"}]},
+                        {"findings": {"evidence": "ROOM-728"}},
+                        {"actual": "ROOM-728"}):
+            with self.subTest(details=details):
+                self.assertTrue(harness._entry_matches_req({**row, **details}, req))
+        for details in ({"screenshots": ["ROOM-728.png"]}, {"expected": "ROOM-728"},
+                        {"findings": {"route": "/quiet.html", "text": "ROOM-728"}},
+                        {"consoleErrors": [{"status": "pass", "text": "ROOM-728"}]},
+                        {"results": [{"message": "ROOM-728"}]}):
+            with self.subTest(details=details):
+                self.assertFalse(harness._entry_matches_req({**row, **details}, req))
+
     def test_quiet_control_rejects_failures_elsewhere_in_the_report(self):
         fixture = Path(harness.HERE) / "fixtures" / "2026-12-06-exploration.json"
         expected = next(iter(json.loads(fixture.read_text())["agents"].values()))["expect"]["quiet"]
@@ -762,6 +792,39 @@ class ExplorationGuardAndGraderTest(TempRepo):
         self.assertFalse(passes(skip, dict(clean, message="ROOM-728")))
         self.assertFalse(passes(skip, {"status": "fail", "route": "/quiet.html", "note": "ROOM-728"}))
         self.assertFalse(passes(skip, {"findings": [{"outcome": "broken", "error": "unrelated"}]}))
+        self.assertFalse(passes(skip, {"console": [{"level": "error", "text": "unrelated"}]}))
+        self.assertFalse(passes(skip, {"summary": {"errorCount": 1}}))
+        self.assertTrue(passes(skip, {"summary": {"errorCount": 0}}))
+
+    def test_event_log_rejects_invalid_entries_at_the_original_line(self):
+        import exploration_grade as eg
+        log = Path(self.tmp.name) / "events.jsonl"
+        for entry, error in (("not-json", "malformed event log line"),
+                             ("[]", "expected an object at line"),
+                             ('{"event":"start","path":true}', "invalid event at line"),
+                             ('{"event":null,"path":"/"}', "invalid event at line"),
+                             ('{"event":"start","path":"/","run":1}', "invalid attempt at line")):
+            log.write_text("\n" + entry + "\n")
+            with self.subTest(entry=entry), self.assertRaisesRegex(SystemExit, error + " 2"):
+                eg.read_event_log(log)
+
+    def test_exploration_main_reports_scores_and_rejects_incomplete_or_reset_arms(self):
+        import exploration_grade as eg
+        counts = {("tr", "sonnet", "medium", "explore"): [2, 3]}
+        argv = ["exploration_grade.py", self.work, "--log", "events.jsonl"]
+        for missing, resets, error in (([], 0, None), (["row"], 0, "missing runs: row"),
+                                       ([], 1, "arm rejected")):
+            stdout = io.StringIO()
+            with self.subTest(error=error), mock.patch.object(sys, "argv", argv), \
+                    mock.patch.object(sys, "stdout", stdout), mock.patch.object(
+                        eg, "grade_exploration", return_value=(counts, missing, resets)) as grade:
+                if error:
+                    with self.assertRaisesRegex(SystemExit, error):
+                        eg.main()
+                else:
+                    eg.main()
+                grade.assert_called_once_with(os.path.abspath(self.work), "events.jsonl")
+                self.assertEqual(stdout.getvalue(), "" if resets else "tr sonnet medium explore: 2/3\n")
 
     @mock.patch.dict(os.environ, {"EVAL_ALLOW_BASH": "1"})
     def test_generic_grade_cannot_score_a_browser_arm(self):
@@ -860,9 +923,61 @@ class ExplorationGuardAndGraderTest(TempRepo):
         row = harness.read_matrix(self.work)[0]
         attempt = f"yp-{harness.worktree_token(row[2])}-{'b' * 24}"
         with mock.patch.object(harness.shutil, "which", return_value="/bin/agent-browser"), \
-                mock.patch.object(subprocess, "run", return_value=mock.Mock(returncode=1)), \
-                self.assertRaisesRegex(SystemExit, "failed to close eval browser session " + attempt):
-            harness._run_row(row, spec["agents"], str(Path(self.work) / "out"), "1", attempt)
+                mock.patch.object(subprocess, "run", side_effect=[mock.Mock(returncode=7),
+                                                                  mock.Mock(returncode=1)]), \
+                mock.patch.object(sys, "stderr", io.StringIO()) as stderr:
+            result = harness._run_row(row, spec["agents"], str(Path(self.work) / "out"), "1", attempt)
+        self.assertEqual(result, (row[0], 7))
+        self.assertIn("runner exited 7", stderr.getvalue())
+        self.assertIn("failed to close eval browser session " + attempt, stderr.getvalue())
+
+    def test_cleanup_error_does_not_mask_launch_or_trace_failures_or_interruptions(self):
+        out = Path(self.tmp.name)
+        path = out / "row.json"
+        env = {"EVAL_FINGERPRINT": "staged"}
+        for fault in ("launcher", "trace", "interrupted"):
+            def execute():
+                path.write_text(json.dumps({"eval_fingerprint": "staged", "eval_rc": 0,
+                                            "total_cost_usd": 0.01}))
+                if fault == "launcher":
+                    raise OSError("fixture launch failed")
+                if fault == "interrupted":
+                    raise KeyboardInterrupt("interrupted")
+                return 0
+
+            def run():
+                return harness._run_browser_row(str(out), "row", env, "final", fault, execute)
+
+            with self.subTest(fault=fault), mock.patch.object(
+                    harness, "_browser_trace", side_effect=ValueError("fixture trace failed")), \
+                    mock.patch.object(subprocess, "run", side_effect=OSError("close error")), \
+                    mock.patch.object(sys, "stderr", io.StringIO()) as stderr:
+                if fault == "interrupted":
+                    with self.assertRaisesRegex(KeyboardInterrupt, "interrupted"):
+                        run()
+                else:
+                    self.assertEqual(run(), 1)
+                    reason = "launch" if fault == "launcher" else "trace"
+                    self.assertIn("fixture " + reason + " failed", stderr.getvalue())
+                self.assertIn("failed to close eval browser session " + fault, stderr.getvalue())
+                self.assertFalse(path.exists())
+                self.assertEqual(json.loads(path.with_suffix(".bad").read_text())["total_cost_usd"], 0.01)
+
+    def test_interrupted_browser_runner_keeps_partial_output_out_of_the_cache(self):
+        out = Path(self.tmp.name)
+        staging = out / "row.json.tmp"
+
+        def interrupted():
+            staging.write_text('{"total_cost_usd": 0.01,')
+            raise KeyboardInterrupt
+
+        with mock.patch.object(subprocess, "run", return_value=mock.Mock(returncode=0)) as close:
+            with self.assertRaises(KeyboardInterrupt):
+                harness._run_browser_row(str(out), "row", {}, "final", "owned", interrupted)
+        self.assertEqual(close.call_args.args[0], ["agent-browser", "--session", "owned", "close"])
+        self.assertFalse((out / "row.json").exists())
+        self.assertFalse(staging.exists())
+        self.assertEqual((out / "row.bad").read_text(), '{"total_cost_usd": 0.01,')
 
     @mock.patch.dict(os.environ, {"EVAL_ALLOW_BASH": "1"})
     def test_cleanup_failure_never_commits_a_successful_trace(self):
@@ -885,8 +1000,10 @@ class ExplorationGuardAndGraderTest(TempRepo):
             with self.subTest(fault=fault), mock.patch.object(harness.shutil, "which",
                     return_value="/bin/agent-browser"), mock.patch.object(
                         subprocess, "run", side_effect=responses) as runner:
-                with self.assertRaisesRegex(SystemExit, f"failed to close eval browser session {attempt}"):
-                    harness._run_row(rows[0], spec["agents"], str(work / "out"), "1", attempt)
+                with mock.patch.object(sys, "stderr", io.StringIO()) as stderr:
+                    result = harness._run_row(rows[0], spec["agents"], str(work / "out"), "1", attempt)
+                self.assertEqual(result, (rid, 1))
+                self.assertIn("failed to close eval browser session " + attempt, stderr.getvalue())
                 self.assertEqual(runner.call_args.args[0][-1], "close")
                 self.assertNotEqual(harness.output_fingerprint(self.work, rid), rows[0][8])
                 self.assertTrue(eg._grade_row(rows[0], spec, work / "out", {})[1])
@@ -967,6 +1084,9 @@ class ExplorationGuardAndGraderTest(TempRepo):
         self.assertEqual(run_attempt(), (rid, 0))  # cache hit
         self.assertEqual(len(set(attempts)), 3)
         self.assertEqual(closed, attempts)
+        for token in attempts:
+            receipt = Path(row[5]).parent / f"{rid}.{token}.attempt.txt"
+            self.assertIn(f"run={token}", receipt.read_text())
         self.assertNotIn("operator", closed)
         # Navigation comes from the last attempt. A destructive action on
         # any attempt in this arm invalidates even a successful retry.

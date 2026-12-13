@@ -211,7 +211,11 @@ session. The runner substitutes that session for `{attempt}` in the config
 and prompt, reads the fixture's session storage before closing its own
 browser, and publishes the final fingerprint only after a successful close.
 If closing fails, the staged record cannot earn credit or become a cache hit.
-Check the named session before retrying. Cached rows open no browser.
+The worker reports both a launch or trace error and a cleanup error when
+both occur. Other rows can finish. Keep the session-specific rendered prompt
+in `prompts/` and copy any `out/<row>.bad` receipt before retrying. A partial
+receipt can be incomplete JSON. Check the named session and remaining budget
+first. Cached rows open no browser.
 A readiness check at `/ready` earns no credit. An empty session
 storage lookup counts as missing interaction evidence. A failed lookup,
 malformed trace or invalid run record fails the row for retry. Check the
@@ -222,9 +226,11 @@ candidate. Use a dedicated event log for each arm and preserve it across
 retries. `exploration_grade.py` reports hits by case. The generic `eval.py
 grade` refuses browser rows because it lacks the event log. The route, status and
 diagnostic must be on the same entry in `test-reports/results.json`. The
-grader also recognizes `page` and `element` as identity fields and
-`description` as a diagnostic on that entry. Both
-the current session and server log must show the path for that attempt.
+grader accepts `page` and `element` as identities. It reads diagnostic text
+on the entry and inside its console, error or finding objects. A nested
+record with its own identity or outcome must qualify independently. Neither
+an expected value nor a screenshot name can establish the incident. Both the
+current session and server log must show the path for that attempt.
 `explore` needs Index → Availability → Refresh in order. The fixture records
 Refresh in the tab only after a trusted click retrieves the incident. The
 quiet case needs a visit to the archive controls and a documented skip.
