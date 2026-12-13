@@ -258,7 +258,7 @@ class PipelineTest(Tmp):
 
     def test_candidate_prepare_real_rows_and_reject_drift_before_launch(self):
         require_panel_source(self)
-        root = Path(self.tmp) / "reviewer"
+        root = (Path(self.tmp) / "reviewer").resolve()
         rg.panel_stage.stage(root)
         candidate = load("staged_review_gate", root / "scripts/eval/review-gate/eval.py")
         self.add_synthetic("syn-clean", self.CLEAN_PATCH)
@@ -283,19 +283,31 @@ class PipelineTest(Tmp):
             self.assertIn("lib/x.sh", inputs["changed_files"])
             self.assertTrue(inputs["candidate_protected_panel"])
             self.assertTrue(set(pf.PANEL).issubset(inputs["include"]))
-        # Move the source plugin snapshot to a disposable copy so this test
+        # Move the source snapshot to a disposable copy so this test
         # can edit a different reviewer without touching the checkout.
         marker = candidate.panel_stage.STAGED
         original_marker = marker.read_bytes()
-        paired = Path(self.tmp) / "paired-source"
-        for rel in rg.REVIEWER_PATHS:
+        paired = (Path(self.tmp) / "paired-source").resolve()
+        for rel in rg.panel_stage.SHARED_TREES:
             shutil.copytree(rg.panel_stage.ROOT / rel, paired / rel, symlinks=True)
+        for rel in rg.panel_stage.RUNNER_FILES:
+            (paired / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(rg.panel_stage.ROOT / rel, paired / rel)
         marker.write_text(json.dumps({**json.loads(original_marker), "source": str(paired)}))
         candidate.panel_stage.check_stage()
+        for path in (paired / "scripts/ci/review-gate/ci.py", root / "scripts/eval/model-swap/eval.py",
+                     paired / "scripts/eval/review-gate/eval.py",
+                     next((root / "scripts/eval/review-gate/cases").glob("*.json"))):
+            with self.subTest(path=path):
+                original = path.read_bytes()
+                path.write_bytes(original + b"\n")
+                with self.assertRaisesRegex(SystemExit, "reviewer inputs changed since staging"):
+                    candidate.run(self.work, 1, dry_run=True)
+                path.write_bytes(original)
         (paired / "plugins/yellow-core/agents/review/security-reviewer.md").write_text("new\n")
-        with self.assertRaisesRegex(SystemExit, "reviewer plugins changed"):
+        with self.assertRaisesRegex(SystemExit, "reviewer inputs changed since staging"):
             candidate.prepare(*args, panel_floor_candidate=True)
-        with self.assertRaisesRegex(SystemExit, "reviewer plugins changed"):
+        with self.assertRaisesRegex(SystemExit, "reviewer inputs changed since staging"):
             candidate.run(self.work, 1, dry_run=True)
         marker.unlink()
         with self.assertRaisesRegex(SystemExit, "stage marker"):
@@ -304,7 +316,7 @@ class PipelineTest(Tmp):
         staged_plugin = root / "plugins/yellow-linear/README.md"
         previous = staged_plugin.read_bytes()
         staged_plugin.write_bytes(previous + b"\n")
-        with self.assertRaisesRegex(SystemExit, "reviewer plugins changed"):
+        with self.assertRaisesRegex(SystemExit, "reviewer inputs changed since staging"):
             candidate.prepare(*args, panel_floor_candidate=True)
         staged_plugin.write_bytes(previous)
         patch = candidate.panel_stage.PATCH
@@ -1197,8 +1209,9 @@ class PanelFloorTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "patch differs"):
                     stage.check_files(root, False)
 
-    def test_auth_words_survive_camel_case_and_acronym_boundaries(self):
+    def test_auth_paths_include_compounds_and_exclude_authorship(self):
         for name in ("JWTAuthMiddleware", "OAuth2Middleware", "OAuthClient", "useOAuth2",
+                     "jwtauth", "authmiddleware", "oauthclient", "reauthenticate", "AuthOrigin",
                      "JWTOAuth2Verifier", "handleAuth", "OAuth2", "HTTPAuthorization",
                      "Auth0Provider", "LambdaAuthorizer", "unauthorized", "cryptographic",
                      "unauthenticated", "Authorisation", "UnauthorizedError"):

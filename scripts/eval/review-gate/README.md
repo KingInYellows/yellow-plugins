@@ -294,9 +294,9 @@ directory, applies `panel-floor.patch` there, and installs the same
 `panel_floor.py` the evaluator calls as the interactive shadow's argument
 builder. The [SHA-256 lock](panel-floor-lock.json) pins both source files before
 and after application, the patch and the helper. The stage records its source
-checkout and a digest of the other files in all three plugins. Keep that
+checkout and a digest of the shared plugin, runner and corpus files. Keep the
 checkout available. Candidate preparation and launch reject drift on either
-side. Restage and prepare both arms again if any reviewer changes.
+side. Restage and prepare both arms again if any input changes.
 
 A production hotfix can invalidate the experiment. Review and regenerate the
 patch and lock on the new revision before collecting a new baseline. Never apply
@@ -308,12 +308,12 @@ EVAL_REVIEW_PANEL_FLOOR=1 pnpm exec vitest run tests/integration/review-gate-wor
 
 `pnpm test:integration` needs Git and Python 3.9 or later on `PATH` as `git` and
 `python3` for the panel tests. Production tests load independently. After
-production drift, default CI skips only tests that stage the old overlay. The
-explicit command above and candidate preparation still fail on drift. Default
-Python tests always exercise protected paths, old and new regular blobs, skipped
-links and submodules, unreadable blobs and truncated shebangs. With matching
-inputs, they stage and dry-run an incident, a control and a synthetic patch,
-then verify that subsequent changes stop the run.
+production drift, default CI warns and skips only tests that stage the old
+overlay. The explicit command above and candidate preparation still fail on
+drift. Default Python tests always exercise protected paths, old and new regular
+blobs, skipped links and submodules, unreadable blobs and truncated shebangs.
+With matching inputs, they stage and dry-run an incident, a control and a
+synthetic patch, then verify that subsequent changes stop the run.
 
 The regular VM suite stages the candidate on first use and exercises the
 dispatcher with the flag missing, false and true. It also round-trips names
@@ -323,12 +323,12 @@ verifier's copy back to the raw Git path.
 
 The opt-in Git fixtures exercise two separate inputs with stub agents.
 
-- The eval starts with `ci.select_hunters`. Eighteen deliberately protected
-  changes, including `OAuth2Middleware`, `app/authorizers/`, a rename out of
-  auth and a deleted extensionless shell script, request all twelve hunters.
-  This includes extensionless mksh and BusyBox sh as well as a Unicode shell
-  filename. Ordinary low and medium controls keep two and four. Those are eval
-  counts.
+- The eval starts with `ci.select_hunters`. Nineteen deliberately protected
+  changes, including `authmiddleware`, `OAuth2Middleware`, `app/authorizers/`, a
+  rename out of auth and a deleted extensionless shell script, request all
+  twelve hunters. This includes extensionless mksh and BusyBox sh as well as a
+  Unicode shell filename. Ordinary low and medium controls keep two and four.
+  Those are eval counts.
 - The staged interactive shadow reference calls the same builder with a sample
   final Step 4 roster containing an extra persona. The workflow retains that
   persona on protected rows and ordinary medium rows. The helper checks both

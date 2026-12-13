@@ -20,6 +20,7 @@ ROWS = {
     "zshenv-low": {"config/.zshenv": "export LANG=C"},
     "profile-low": {"shell/.profile": "export LANG=C"},
     "acronym-auth": {"src/JWTAuthMiddleware.ts": "export {}"},
+    "lowercase-auth": {"src/authmiddleware.ts": "export {}"},
     "plural-auth": {"app/authorizers/guard.ts": "export {}"},
     "oauth2-low": {"src/OAuth2Middleware.ts": "export {}"},
     "security-low": {"src/security/policy.ts": "a"},
@@ -53,7 +54,6 @@ def _git(repo, *args):
         ],
         cwd=repo,
         text=True,
-        stderr=subprocess.DEVNULL,
     ).strip()
 
 

@@ -1657,7 +1657,13 @@ function matchesPanelBase() {
 }
 
 const explicitPanel = process.env.EVAL_REVIEW_PANEL_FLOOR === '1';
-const describePanel = describe.skipIf(!explicitPanel && !matchesPanelBase());
+const panelDrift = !explicitPanel && !matchesPanelBase();
+if (panelDrift) {
+  process.stderr.write(
+    'Skipping panel candidate tests because the production workflow or shadow reference changed. Review and refresh panel-floor.patch and panel-floor-lock.json before evaluation.\n'
+  );
+}
+const describePanel = describe.skipIf(panelDrift);
 
 // Stage lazily so the production-only selection needs neither Git nor Python.
 let cachedPanelSource: string | undefined;
@@ -1915,6 +1921,7 @@ describe.skipIf(!explicitPanel)(
       ['zshenv-low', 'low'],
       ['profile-low', 'low'],
       ['acronym-auth', 'low'],
+      ['lowercase-auth', 'low'],
       ['plural-auth', 'low'],
       ['oauth2-low', 'low'],
       ['auth-low', 'low'],

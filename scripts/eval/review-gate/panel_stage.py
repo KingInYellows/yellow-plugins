@@ -17,6 +17,17 @@ PATCH = HERE / "panel-floor.patch"
 LOCK = HERE / "panel-floor-lock.json"
 STAGED = HERE / ".panel-floor-stage"
 PLUGINS = ("yellow-core", "yellow-linear", "yellow-review")
+EVAL_DIR = HERE.relative_to(ROOT)
+SHARED_TREES = (
+    *(Path("plugins") / name for name in PLUGINS),
+    *(EVAL_DIR / name for name in ("cases", "controls", "schema")),
+)
+RUNNER_FILES = (
+    Path("scripts/ci/review-gate/ci.py"),
+    Path("scripts/eval/model-swap/eval.py"),
+    *(EVAL_DIR / name for name in ("eval.py", "harvest.py", "panel_floor.py", "panel_stage.py",
+                                   PATCH.name, LOCK.name)),
+)
 WORKFLOW = Path("plugins/yellow-review/workflows/review-gate.js")
 REFERENCE = Path("plugins/yellow-review/references/review-pr/workflow-shadow.md")
 HELPER = Path("plugins/yellow-review/skills/pr-review-workflow/scripts/panel-floor")
@@ -67,13 +78,14 @@ def check_files(root, candidate):
         raise ValueError("unexpected panel helper in the source checkout")
 
 
-def plugin_snapshot(root):
-    """Hash all other reviewer inputs shared by the two arms."""
-    parts = []
-    for name in PLUGINS:
-        directory = root / "plugins" / name
+def shared_snapshot(root):
+    """Hash the same runner, corpus and plugin inputs that stage copies."""
+    parts = [(str(rel), os.access(root / rel, os.X_OK), digest(root / rel))
+             for rel in RUNNER_FILES]
+    for name in SHARED_TREES:
+        directory = root / name
         if not directory.is_dir() or directory.resolve() != directory:
-            raise ValueError(f"missing or linked reviewer plugin: {name}")
+            raise ValueError(f"missing or linked reviewer directory: {name}")
         for path in sorted(directory.rglob("*")):
             rel = path.relative_to(root)
             if rel == HELPER:
@@ -104,8 +116,8 @@ def check_stage():
         raise ValueError("invalid panel stage source")
     check_files(source, False)
     for root in (source, ROOT):
-        if plugin_snapshot(root) != stamp.get("plugins"):
-            raise ValueError("reviewer plugins changed since staging")
+        if shared_snapshot(root) != stamp.get("inputs"):
+            raise ValueError("reviewer inputs changed since staging")
 
 
 def apply_overlay(dest):
@@ -127,24 +139,19 @@ def stage(dest):
     if dest.is_relative_to(ROOT):
         raise ValueError("keep the candidate outside the checkout")
     check_files(ROOT, False)
-    stamp = {"source": str(ROOT), "plugins": plugin_snapshot(ROOT)}
+    stamp = {"source": str(ROOT), "inputs": shared_snapshot(ROOT)}
     dest.mkdir(mode=0o700, parents=True, exist_ok=False)
     # A failed or damaged stage must never double as a production baseline.
-    runner = dest / HERE.relative_to(ROOT)
+    runner = dest / EVAL_DIR
     runner.mkdir(parents=True)
     (runner / STAGED.name).write_text(json.dumps(stamp), encoding="utf-8")
     # The shared model-swap runner discovers its plugin root via git.
     subprocess.run(["git", "init", "-q"], cwd=dest, env=ENV, check=True)
-    for name in PLUGINS:
-        rel = Path("plugins") / name
+    for rel in SHARED_TREES:
         shutil.copytree(ROOT / rel, dest / rel, symlinks=True)
-    for rel in ("scripts/ci/review-gate/ci.py", "scripts/eval/model-swap/eval.py"):
+    for rel in RUNNER_FILES:
         (dest / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / rel, dest / rel)
-    for name in ("eval.py", "harvest.py", "panel_floor.py", "panel_stage.py", PATCH.name, LOCK.name):
-        shutil.copy2(HERE / name, runner / name)
-    for name in ("cases", "controls", "schema"):
-        shutil.copytree(HERE / name, runner / name)
     apply_overlay(dest)
 
 

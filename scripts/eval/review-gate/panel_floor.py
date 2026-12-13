@@ -15,13 +15,9 @@ PANEL = (
     "security-reviewer", "adversarial-reviewer", "reliability-reviewer", "silent-failure-hunter",
     "pr-test-analyzer", "architecture-strategist",
 )
-SECURITY_TOKEN = re.compile(
-    r"(?:^|[^a-z0-9])(?:security|auth[0nz]?|oauth2?|"
-    r"(?:un)?authenticat(?:ions?|ors?|e[ds]?|ing)|"
-    r"(?:un)?authori[sz](?:ations?|ers?|e[ds]?|ing)|"
-    r"crypto|cryptograph(?:y|ic))(?:[^a-z0-9]|$)",
-    re.I,
-)
+# Include compound names such as jwtauth and reauthenticate. Exclude "author"
+# and "authorship", while keeping both spellings of "authorize".
+SECURITY_TOKEN = re.compile(r"security|crypto|oauth|authori[sz]|auth(?!or)", re.I)
 SHELL_PATH = re.compile(
     r"(?:\.(?:sh|bash|dash|ash|zsh|ksh|mksh|csh|tcsh|fish|ps1|psm1|bats)|"
     r"(?:^|/)\.(?:profile|bashrc|bash_profile|bash_login|bash_logout|zshenv|zshrc|zprofile|zlogin|zlogout|kshrc|cshrc|tcshrc|login|logout))$",
@@ -35,12 +31,10 @@ SHELL_SHEBANG = re.compile(
 
 
 def protected_path(raw):
-    # Normalize OAuth as one word before the acronym split in JWTAuth.
-    # Otherwise OAuth2 becomes O/Auth2, which matches neither OAuth nor Auth.
     path = os.fsdecode(raw)
-    words = re.sub(r"([A-Z])([A-Z][a-z])", r"\1/\2", path.replace("OAuth", "Oauth"))
-    words = re.sub(r"([a-z0-9])([A-Z])", r"\1/\2", words)
-    return bool(SECURITY_TOKEN.search(words) or SHELL_PATH.search(path))
+    # AuthOrigin starts with "author" only if we ignore its word boundary.
+    words = re.sub(r"([a-z0-9])([A-Z])", r"\1/\2", path)
+    return bool(SECURITY_TOKEN.search(path) or SECURITY_TOKEN.search(words) or SHELL_PATH.search(path))
 
 
 def shell_interpreter(first):
