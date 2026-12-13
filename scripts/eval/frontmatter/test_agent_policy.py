@@ -19,11 +19,13 @@ class AgentPolicyTest(unittest.TestCase):
             with self.subTest(cell=cell):
                 self.assertNotEqual(documented_values(cell, "maxTurns"), ["1"])
 
-    def test_each_pinned_agent_has_effort_and_both_decisions(self):
+    def test_plugin_agent_fields_and_pinned_model_decisions(self):
         repo = Path(__file__).resolve().parents[3]
         pinned = {}
         for source in (repo / "plugins").glob("*/agents/**/*.md"):
             metadata, _ = command_frontmatter(source.read_text(encoding="utf-8"), source)
+            ignored = {"permissionMode", "hooks", "mcpServers"}.intersection(metadata)
+            self.assertFalse(ignored, f"{source}: unsupported plugin agent fields {sorted(ignored)}")
             if metadata.get("model") in (None, "inherit"):
                 continue
             self.assertTrue(metadata.get("effort"), source)
