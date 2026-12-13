@@ -590,13 +590,24 @@ function validateAgentFile(filePath, ctx) {
   // Malformed YAML would make every parseScalar/parseList return null/[],
   // silently disabling W1.5/W1.5b/V1/V2/RULE 14. Fail loud with the parser's
   // message instead of letting the security gates go dark.
+  let metadata;
   try {
-    YAML.parse(frontmatter);
+    metadata = YAML.parse(frontmatter);
   } catch (e) {
     errors.push(
       `${relative(filePath)}: malformed YAML frontmatter — ${String(e.message).split('\n')[0]}`
     );
     return;
+  }
+
+  // RULE 26 applies to plugin agents regardless of model or effort. Check
+  // key presence so null values cannot hide an ignored field.
+  for (const key of ['permissionMode', 'hooks', 'mcpServers']) {
+    if (metadata && Object.hasOwn(metadata, key)) {
+      errors.push(
+        `${relative(filePath)}: RULE 26 — Claude Code ignores ${key} in plugin agent frontmatter.`
+      );
+    }
   }
 
   checkDescriptionSingleLine(frontmatter, filePath, warnings);
