@@ -1,0 +1,25 @@
+scripts/eval/frontmatter/test_agent_policy.py
+  s_27b4262e97fd58::t_84f969ed38acfa 15-18,26-36,42
+docs/research/agent-frontmatter-runtime.md
+  s_27b4262e97fd58::t_98ff7f28354690 12-14
+tests/integration/validate-agent-authoring-plugin-fields.test.ts
+  s_27b4262e97fd58::t_84f969ed38acfa 65-96
+scripts/validate-agent-authoring.js
+  s_27b4262e97fd58::t_98ff7f28354690 595-597
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1a67409b37b9a32a5f4834ceafc15e150b960df6",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
