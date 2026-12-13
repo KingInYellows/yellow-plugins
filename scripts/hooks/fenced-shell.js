@@ -274,6 +274,29 @@ function eligibleViolations(content, rel) {
   return applyAllowlist(candidates, config.allowlist || {}).violations;
 }
 
+function priorFindings(before, rel) {
+  const prior = new Map();
+  for (const { rule, text, detail, line } of eligibleViolations(before, rel)) {
+    // A single command can have several redirects, even to the same
+    // destination. Preserve counts without copying its text per finding.
+    const id = rule + '\0' + detail;
+    if (!prior.has(id)) prior.set(id, new Map());
+    const byText = prior.get(id);
+    if (!byText.has(text)) byText.set(text, new Map());
+    const counts = byText.get(text);
+    counts.set(line, (counts.get(line) || 0) + 1);
+  }
+  return ({ rule, text, detail }) => prior.get(rule + '\0' + detail)?.get(text);
+}
+
+function takeOccurrence(counts, line) {
+  const count = counts?.get(line);
+  if (!count) return false;
+  if (count === 1) counts.delete(line);
+  else counts.set(line, count - 1);
+  return true;
+}
+
 function firstNewViolation(content, before, rel, lines) {
   const current = eligibleViolations(content, rel);
   if (!current.length || !before) return current[0] || null;
@@ -283,19 +306,13 @@ function firstNewViolation(content, before, rel, lines) {
     priorLine.push(lines[offset + line.length - line.trimStart().length]);
     offset += line.length + 1;
   }
-  const key = (finding) => finding.rule + '\0' + finding.text;
-  const prior = new Map();
-  for (const item of eligibleViolations(before, rel)) {
-    const id = key(item);
-    if (!prior.has(id)) prior.set(id, new Set());
-    prior.get(id).add(item.line);
-  }
+  const counts = priorFindings(before, rel);
   // Match every retained occurrence before considering any insertion.
   // An unmatched prior copy makes an identical new occurrence ambiguous.
   const added = current.filter(
-    (item) => !prior.get(key(item))?.delete(priorLine[item.line])
+    (item) => !takeOccurrence(counts(item), priorLine[item.line])
   );
-  return added.find((item) => !prior.get(key(item))?.size) || null;
+  return added.find((item) => !counts(item)?.size) || null;
 }
 
 function ownedDirectory(dir, uid, forbiddenMode) {

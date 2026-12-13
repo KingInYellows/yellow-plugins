@@ -88,6 +88,41 @@ update_event() {
   done
 }
 
+@test "same-line redirects keep both prior occurrences and leave the session correction available" {
+  local old="$BATS_TEST_TMPDIR/old.md" session key second
+  for shell in bash zsh; do
+    for second in A B; do
+      session="$shell-$second"
+      key=$(node -p 'require("node:crypto").createHash("sha256").update(process.argv[1]).digest("hex")' "$session")
+      # shellcheck disable=SC2016 # Keep the literal redirects in the Markdown.
+      printf '%s\n' '```sh' 'A=$(mktemp)' 'B=$(mktemp)' \
+        'echo one > "$A"; echo two > "$'"$second"'"' '```' > "$old"
+      { printf '# New heading\n\n'; cat "$old"; } > "$file"
+      run probe "$shell" "$(update_event Edit "$session" "$old")"
+      jq -e '. == {"continue":true}' <<<"$output"
+      [ ! -e "$cache/$key" ]
+      cp "$file" "$old"
+      printf '%s\n' '```sh' "$violation" '```' >> "$file"
+      run probe "$shell" "$(update_event Edit "$session" "$old")"
+      jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004 at line 9.")' <<<"$output"
+      [ -f "$cache/$key" ] && [ ! -s "$cache/$key" ]
+      run probe "$shell" "$(update_event Edit "$session" "$old")"
+      jq -e '. == {"continue":true}' <<<"$output"
+    done
+  done
+}
+
+@test "changed redirect target detail is new even when the retained line and finding count match" {
+  local old="$BATS_TEST_TMPDIR/old.md"
+  # shellcheck disable=SC2016 # The example is never executed.
+  printf '%s\n' '```sh' 'A=$(mktemp)' 'echo one > "$A"; echo two > "$B"' '```' > "$old"
+  sed 's/A=/B=/' "$old" > "$file"
+  for shell in bash zsh; do
+    run probe "$shell" "$(update_event Write "$shell" "$old")"
+    jq -e '.hookSpecificOutput.additionalContext | contains("SHC-001 at line 3.")' <<<"$output"
+  done
+}
+
 @test "missing, oversized or mismatched edit history spends no session marker" {
   for expr in 'del(.tool_response)' 'del(.tool_response.originalFile)' \
     '.tool_response.originalFile=null' '.tool_response.originalFile=7' \

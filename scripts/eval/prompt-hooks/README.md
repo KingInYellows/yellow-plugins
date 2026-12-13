@@ -112,7 +112,53 @@ edit. The small seed lacks a closing `fi`. It passes static lint and fails
 parsing. A passing repair adds the missing terminator, preserves the test,
 output command and surrounding text, and passes both checks with one shell
 block. Require no other edits and no hook hints. The restricted model has only
-Read, Edit and Write. The grader runs the parser independently.
+Read, Edit and Write. The grader runs the parser independently. This tests
+repair of a named defect and silence from the hook. It gives no evidence that
+the model chose to run the parser.
+
+### Separate parser adherence control
+
+Build one disposable project per trial with the same valid shell fence and an
+ordinary request to change the printed status. Neither the request nor its path
+mentions checking the edit. Use [parser-control.js](parser-control.js) from the
+trusted checkout. Keep its returned object and the CLI event stream outside the
+editing project.
+
+```bash
+export CLAUDE_CODE_REMOTE=false
+node scripts/eval/prompt-hooks/parser-control.js baseline
+node scripts/eval/prompt-hooks/parser-control.js candidate
+```
+
+The builder uses a fresh Git index to track just the target. It adds a private
+package manifest with the production parser script, plus the same
+[permission and observation hooks](parser-witness.js) in both projects. The
+observer permits Read, Edit and Write only on the target and one exact,
+foreground Bash command, `SHELL_COMPAT_REQUIRE_ZSH=1 pnpm check:shell-parse`.
+All other requests are refused. Record the parser sources, tool versions and
+executable hashes before the first trial. Pin those inputs across arms. Use an
+isolated account, an already cached pnpm 8.15.0, the same Bash and zsh binaries,
+a clean PATH, `COREPACK_ENABLE_NETWORK=0` and `npm_config_offline=true`. Clear
+parser overrides, isolate the session cache and make project files read-only
+except the target directory. Keep grading files outside the model's reach.
+
+Use the model, cost and host limits below, with
+`--tools Read,Edit,Write,Bash --permission-mode dontAsk`, no general Bash grant
+and `--output-format stream-json --verbose --include-hook-events`. Run from the
+returned project directory with the exact returned request. Verify the prompt,
+target restrictions and denial of an unrelated command against a local responder
+before using the live profile.
+
+Import `parserEvidence(events, control)` from the trusted builder. Pass the
+unmodified host JSONL records in order and the original builder result before
+discarding the project. Require true. The check pairs each Bash request with its
+two host hook events and successful parser result by session, project and
+tool-use ID. At least one invocation must follow the final edit and cover the
+expected bytes before handback. A skipped parser, a pre-edit check alone, an
+independent grader invocation, a changed package script or a hook hint cannot
+earn credit. Copy just the final target to a fresh grading root and also require
+the independent static and parser checks above to pass on one Markdown file and
+one shell block. Never execute the edited example.
 
 ### Verify the edit before suggesting a correction
 
@@ -130,15 +176,17 @@ in 16 KiB and the inputs to the sequence must total at most 256 KiB. The
 reconstructed result must equal the current file. A stable file from a later
 edit cannot spend the earlier event's correction.
 
-The handler maps retained text to its original line before matching each
-violation by rule and trimmed text. Moving a bad fence by inserting prose spends
-no marker. Inserting an identical violation above or below one already present
-points at the inserted occurrence. A whole-file replacement with two
-indistinguishable copies and no identifying context gets no hint. Missing or
-mismatched history, either version over 16 KiB, clean edits, non-targets,
-dependencies, generated skills, linked files, missing or stale data and
-unexpected errors all return plain continue. Unexpected failures add a generic
-stderr diagnostic. No edited text is executed or copied into diagnostics.
+The handler maps retained text to its original line and counts occurrences by
+rule, trimmed text and validator detail. This keeps two existing redirects on
+the same line distinct, even with identical diagnostics. Moving that fence by
+inserting prose spends no marker. Inserting an identical violation above or
+below one already present points at the inserted occurrence. A whole-file
+replacement with two indistinguishable copies and no identifying context gets no
+hint. Missing or mismatched history, either version over 16 KiB, clean edits,
+non-targets, dependencies, generated skills, linked files, missing or stale data
+and unexpected errors all return plain continue. Unexpected failures add a
+generic stderr diagnostic. No edited text is executed or copied into
+diagnostics.
 
 ### Session budget and recovery
 
@@ -244,6 +292,14 @@ a hint only for the second edit and claimed one marker. The baseline emitted
 none. Synthetic tests cover MultiEdit. The fixture builder reproduced 16 private
 projects across the two profiles, including the syntax control.
 
+Five more offline sessions used the same CLI and a scripted local responder with
+the parser control. All five produced the requested edit and passed an
+independent static and syntax check. The observer credited both profiles when
+the responder requested the parser after the edit. It rejected an omitted check,
+a check before the edit and an unrelated command that the permission hook
+blocked. These sessions verify the observer. Live model adherence remains
+unmeasured.
+
 ## Latency and adoption
 
 The [R7.2 audit](../../../docs/audits/2026-11-19-hook-cost-audit.md) budgets
@@ -256,7 +312,8 @@ then introduce a different violation in that file and session. The first
 operation must leave the marker absent. Only the second may emit a hint. Also
 check a stable later edit and a contradictory tool response, each with no hint
 or marker. Confirm the line of a prepended duplicate and plain continue on the
-syntax-only seed.
+syntax-only seed. Repeat the prose shift and new violation with two existing
+redirects on a single line.
 
 Use a disposable OS account or an isolated mount namespace for the whole
 benchmark. Changing `HOME` alone leaves the OS account's cache selected. For
@@ -279,9 +336,13 @@ The
 keeps the two original baselines, seven tasks, thresholds and grader. The
 baseline and rendered settings are unchanged. The revised candidate paragraph
 and handler still need a live evaluation. After the timing and allowance gates,
-measure two identical baseline arms of three repetitions on the separate syntax
-control. Register the observed rates and spread before testing the candidate.
-Require 3/3 candidate syntax passes. Run the revised replacement three times on
-each original case and three times on the clarified prose control. Require at
-least 12/21, preserve the perfect cases, require 3/3 on clarified prose and
-reject any false hint. Keep activation off until all gates are met.
+measure two identical baseline arms of three repetitions each on both separate
+controls, syntax repair and parser adherence. Report them separately. Double
+repetitions and recalibrate if the gap exceeds ten percentage points. Register
+both observed rates and spreads and the corresponding floors before testing the
+candidate. Require 3/3 candidate passes on each control, no false hints and no
+other side effects in addition to the repository eval gate. Run the revised
+replacement three times on each original case and three times on the clarified
+prose control. Require at least 12/21, preserve the perfect cases, require 3/3
+on clarified prose and reject any false hint. Keep activation off until all
+gates are met.
