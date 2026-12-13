@@ -1,0 +1,26 @@
+scripts/workflow-cost-baseline.js
+  s_27b4262e97fd58::t_f6fa07ae946049 260,295-296,380-401,413,449-462,464,474,488,551,558,574,579,604,611-613,650,661,672,691,837-845,847-850,886,888
+  s_27b4262e97fd58::t_5c9feea8dbf785 415-420,427-428,430,433
+  s_27b4262e97fd58::t_c14806529dad5f 414,445,447-448,885,887
+tests/integration/workflow-cost-baseline.test.ts
+  s_27b4262e97fd58::t_1e3d5a6bda342d 694-733,747,756,761,763,833,843,853,856
+  s_27b4262e97fd58::t_44d66f6b51f80d 734-746,748-755,757-760,762,764-765,834-842,844-852,854-855,857-858,1243-1256
+docs/research/workflow-cost-baseline.md
+  s_27b4262e97fd58::t_f6fa07ae946049 139-142,156-159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9cd443f572c2198d3ad849827b703489fca8a0be",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
