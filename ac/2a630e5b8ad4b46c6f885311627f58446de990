@@ -1,0 +1,19 @@
+docs/solutions/integration-issues/versioned-plugin-root-lookup.md
+  s_b89ebb7f97e351::t_b2698709528599 24,30-39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ac2a630e5b8ad4b46c6f885311627f58446de990",
+  "prompts": {},
+  "sessions": {
+    "s_b89ebb7f97e351": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27098-0c01-7053-bdd3-6c4b2193ccbd",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
