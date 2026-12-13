@@ -25,10 +25,12 @@ On Claude Code 2.1.335 a zero-allowance hook rejection produced a JSONL
 error result. Both had `is_error: true`. Stream events attach the per-tool
 decision in `tool_result_meta`.
 
-Join the result to the request by tool-use ID. Use the host decision before
-falling back to a legacy PreToolUse prefix. Leave missing or contradictory
-results pending. Compare the counts with receiving-server logs before claiming
-delivery, and use provider records for charges.
+Scope tool-use IDs to a single workflow and agent launch. A transcript copy
+can contain the result while another has the request. Keep the outcome until
+all copies are available, even if the result arrives first. Use the host
+decision before falling back to a legacy PreToolUse prefix. Leave missing or
+contradictory results pending. Compare the counts with receiving-server logs
+before claiming delivery, and use provider records for charges.
 
 ## How to test a budget hook
 
@@ -40,6 +42,12 @@ process to exit 1 without JSON to test `onFailure: block`. Check that neither of
 these two reaches the receiver and that the successful final host result lists
 exactly their tool name and IDs under `permission_denials`. A CLI crash after a
 broker refusal leaves no host decision.
+
+The host can run startup hooks before the first tool call. Disabling session
+persistence still permits hook scripts to write files. Mount the real project
+and profile read-only for the probe so it keeps their hook settings. Give it a
+private temporary filesystem and leave the broker socket visible beside it.
+Test a profile write on both the successful and the failed preflight paths.
 
 Keep the test ledger separate and verify a fresh terminal answer before
 increasing the real allowance. Flush queued input each time control returns from

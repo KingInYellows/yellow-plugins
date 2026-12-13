@@ -8,8 +8,11 @@ directory. Further arguments filter project directory names by substring.
 The report joins typed commands or Skill invocations to their conductor via the
 Agent call ID and the matching subagent transcript metadata. The report covers
 the six providers under their bundled and generic MCP names, the native Exa and
-Tavily connectors and the optional GitHub code-search tool. Replayed IDs count
-once. Retries and polls with distinct IDs count separately.
+Tavily connectors and the optional GitHub code-search tool. Within each
+workflow, the report joins copied conductor traces by launch and tool-use ID,
+even when the result appears in an earlier copy than the request. A replay
+counts once. Results in a different launch cannot confirm a request. Retries
+and polls with distinct IDs count separately.
 
 | Field                    | Meaning                                                                                                           |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------- |

@@ -32,6 +32,84 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
+function session(name: string, launchIds: string[], runId = 'request') {
+  const file = join(root, name + '.jsonl');
+  mkdirSync(join(root, name, 'subagents'), { recursive: true });
+  const prompt = {
+    type: 'user',
+    uuid: runId,
+    message: { content: '<command-name>/research:deep</command-name>' },
+  };
+  const launches = launchIds.map((id) => ({
+    type: 'tool_use',
+    id,
+    name: 'Agent',
+    input: { subagent_type: 'yellow-research:research:research-conductor' },
+  }));
+  writeFileSync(file, jsonl([prompt, assistant(launches)]));
+  return file;
+}
+
+function trace(name: string, launch: string, rows: unknown[]) {
+  const file = join(root, name, 'subagents', 'agent-' + launch);
+  writeFileSync(file + '.meta.json', JSON.stringify({ toolUseId: launch }));
+  writeFileSync(file + '.jsonl', jsonl(rows));
+}
+
+it.each([false, true])(
+  'joins split and conflicting outcomes for one launch (result first: %s)',
+  async (resultFirst) => {
+    const files = [session('uses', ['a']), session('results', ['a'])];
+    trace('uses', 'a', [
+      assistant([call('ok'), call('denied'), call('conflict')]),
+      result('conflict'),
+    ]);
+    const rejected = { permissionDecision: { decision: 'reject' } };
+    trace('results', 'a', [
+      result('ok'),
+      { ...result('denied'), ...rejected },
+      { ...result('conflict'), ...rejected },
+      result('unrelated'),
+    ]);
+    expect(await measure(resultFirst ? files.reverse() : files)).toMatchObject([
+      {
+        conductorLaunches: 1,
+        tracedLaunches: 1,
+        attemptedProviderCalls: { exa: 3 },
+        deniedProviderCalls: { exa: 1 },
+        providerCalls: { exa: 1 },
+        pendingProviderCalls: { exa: 1 },
+      },
+    ]);
+  }
+);
+
+it('isolates reused IDs in distinct launches and workflow runs', async () => {
+  const files = [session('one', ['a', 'b']), session('two', ['a'], 'next')];
+  trace('one', 'a', [assistant([call('reused'), call('separate')])]);
+  trace('one', 'b', [
+    assistant([call('reused')]),
+    result('reused'),
+    result('separate'),
+  ]);
+  trace('two', 'a', [result('separate')]);
+  expect(await measure(files)).toMatchObject([
+    {
+      conductorLaunches: 2,
+      tracedLaunches: 2,
+      attemptedProviderCalls: { exa: 3 },
+      providerCalls: { exa: 1 },
+      pendingProviderCalls: { exa: 2 },
+    },
+    {
+      conductorLaunches: 1,
+      tracedLaunches: 0,
+      attemptedProviderCalls: null,
+      providerCalls: null,
+    },
+  ]);
+});
+
 it.each([
   ['missing content', null],
   ['unusable content', 'truncated'],

@@ -111,11 +111,14 @@ python3 "$research_plugin/scripts/research-budget.py" --limit 6 flow:deepen-plan
 Before opening a dedicated interactive session, the launcher tests an inert
 local tool three times. Claude must dispatch only the first request, block
 the next at zero allowance and block the last after a hook process failure.
-These checks use a private test allowance. Each admitted MCP request uses one
-slot, including failures, retries and polls. Concurrent calls and replacement
-conductors share the allowance. Leave room for polls and result fetches when
-starting async jobs. A job can keep running and incur charges after the last
-slot is used.
+These checks use a private test allowance and a read-only view of your project
+and profile. Startup hooks can use disposable `TMPDIR` space. If the checks
+fail, the launcher stops before starting your research.
+
+Each admitted MCP request uses one slot, including failures, retries and polls.
+Concurrent calls and replacement conductors share the allowance. Leave room for
+polls and result fetches when starting async jobs. A job can keep running and
+incur charges after the last slot is used.
 
 When you exit Claude, the launcher reports total slots used (`reserved`),
 host results (`observed`) and budget refusals (`denied`). The per-provider

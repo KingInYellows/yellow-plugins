@@ -117,35 +117,37 @@ function recordUserBlocks(record, blocks, owner) {
   const results = blocks.filter((block) => block?.type === 'tool_result');
   for (const block of results) {
     const id = block.tool_use_id;
-    const run = owner(id);
-    if (!run?.calls.has(id)) continue;
+    if (typeof id !== 'string' || !id.trim()) continue;
+    const evidence = owner(id);
+    if (!evidence) continue;
     const outcome = resultOutcome(record, block, results.length === 1);
-    const previous = run.outcomes.get(id);
+    const previous = evidence.outcomes.get(id);
     // Contradictory copies are inconclusive, regardless of read order.
-    run.outcomes.set(
+    evidence.outcomes.set(
       id,
       previous && previous !== outcome ? 'pending' : outcome
     );
   }
 }
 
-function inspectConductorRecord(record, run, state) {
+function inspectConductorRecord(record, evidence, state) {
   if (record.type === 'assistant') {
     const blocks = usableAssistantBlocks(record, state);
     if (blocks.length) state.validAssistant = true;
-    recordAssistantBlocks(blocks, run);
+    recordAssistantBlocks(blocks, evidence);
     return;
   }
   if (record.type === 'user') {
     const blocks = validContentBlocks(record);
-    if (blocks) recordUserBlocks(record, blocks, () => run);
+    if (blocks) recordUserBlocks(record, blocks, () => evidence);
   }
 }
 
 async function countConductor(source, run, launch) {
   const state = { validAssistant: false, malformed: false };
+  const evidence = run.launches.get(launch);
   const invalid = await eachRecord(source, (record) =>
-    inspectConductorRecord(record, run, state)
+    inspectConductorRecord(record, evidence, state)
   );
   if (invalid || state.malformed) run.damaged.add(launch);
   else if (state.validAssistant) run.traced.add(launch);
@@ -158,7 +160,7 @@ function getOrCreateRun(runs, sessionRuns, name, id) {
     runs.set(id, {
       name,
       matchingSkill: null,
-      launches: new Set(),
+      launches: new Map(),
       traced: new Set(),
       damaged: new Set(),
       calls: new Map(),
@@ -204,7 +206,10 @@ function handleMainToolUse(tool, state) {
     return;
   }
   if (state.current && isConductorLaunch(tool)) {
-    state.current.launches.add(tool.id);
+    const launches = state.current.launches;
+    if (!launches.has(tool.id)) {
+      launches.set(tool.id, { calls: new Map(), outcomes: new Map() });
+    }
     state.launches.set(tool.id, state.current);
     state.resumed = false;
   }
@@ -293,14 +298,22 @@ async function attributeSessionConductors(file, launches) {
   }
 }
 
-function countByProvider(run, ...include) {
-  if (!run.traced.size && !run.calls.size) return null;
+// Use and result records may arrive in different copies of the same
+// launch. Join only after reading every copy. A result alone is never
+// evidence of a provider call, even if another launch reused its ID.
+function* providerAttempts(run) {
+  for (const evidence of [run, ...run.launches.values()]) {
+    for (const [id, provider] of evidence.calls) {
+      yield [provider, evidence.outcomes.get(id) ?? 'pending'];
+    }
+  }
+}
+
+function countByProvider(attempts, ...include) {
+  if (!attempts) return null;
   const counts = Object.fromEntries(PROVIDERS.map((p) => [p, 0]));
-  for (const [id, provider] of run.calls.entries()) {
-    if (
-      !include.length ||
-      include.includes(run.outcomes.get(id) ?? 'pending')
-    ) {
+  for (const [provider, outcome] of attempts) {
+    if (!include.length || include.includes(outcome)) {
       counts[provider] += 1;
     }
   }
@@ -308,13 +321,15 @@ function countByProvider(run, ...include) {
 }
 
 function formatRunRow(run) {
+  const attempts = [...providerAttempts(run)];
+  const measured = run.traced.size || attempts.length ? attempts : null;
   const details = {};
   for (const [name, outcome] of [
     ['deniedProviderCalls', 'denied'],
     ['pendingProviderCalls', 'pending'],
     ['failedProviderCalls', 'error'],
   ]) {
-    const counts = countByProvider(run, outcome);
+    const counts = countByProvider(measured, outcome);
     if (counts && Object.values(counts).some(Boolean)) details[name] = counts;
   }
   const damagedCount = [...run.damaged].filter(
@@ -326,9 +341,9 @@ function formatRunRow(run) {
     tracedLaunches: run.traced.size,
     ...(run.mainTraceIncomplete && { mainTraceIncomplete: true }),
     ...(damagedCount > 0 && { damagedLaunches: damagedCount }),
-    attemptedProviderCalls: countByProvider(run),
+    attemptedProviderCalls: countByProvider(measured),
     ...details,
-    providerCalls: countByProvider(run, 'success', 'error'),
+    providerCalls: countByProvider(measured, 'success', 'error'),
   };
 }
 

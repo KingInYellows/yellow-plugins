@@ -97,8 +97,12 @@ hits the empty allowance. The third triggers a hook process failure with no
 JSON output to exercise `onFailure: block`. Claude must finish successfully
 with the matching denial for each of those two tool-use IDs, and neither
 request may reach the test tool. Live counters begin after the checks pass.
-Bubblewrap confines the preflight model and MCP transport to a private
-loopback network. See
+Bubblewrap runs the preflight in private network and process namespaces.
+The project and profile stay readable so the host loads the same hook
+policies. The filesystem is mounted read-only with a temporary in-memory
+directory for `TMPDIR`, a private `/dev` and a fresh `/proc`. Startup hooks
+that require persistent writes may cause the preflight to fail. The
+interactive session starts only after all controls pass. See
 [Claude Code hook failure behavior](https://code.claude.com/docs/en/hooks#block-the-action-when-a-hook-fails).
 
 The parent process holds counters in memory. Its Unix socket lives in a

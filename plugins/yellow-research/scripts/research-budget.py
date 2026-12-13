@@ -283,23 +283,31 @@ def settings(address):
 def check_hooks(directory):
     if not shutil.which("bwrap"):
         raise RuntimeError("the budget preflight requires Linux bubblewrap")
-    # Test the actual matcher, hook, project and profile with a private
-    # one-slot ledger. No preflight socket or count survives into live use.
+    # The actual project and profile determine which hooks run. Make them
+    # read-only, including during SessionStart. Keep temporary writes in
+    # memory and the private one-slot broker visible beside that mount.
     probe = SCRIPT.with_name("research-budget-probe.py")
     controls = ProbeBudget()
-    with reserve_server(directory, controls, "probe.sock") as address:
+    server = reserve_server(directory, controls, "probe.sock")
+    with tempfile.TemporaryDirectory(dir=directory) as scratch, server as address:
         run = subprocess.run(
             [
                 "bwrap",
                 "--die-with-parent",
                 "--unshare-net",
-                "--bind",
+                "--unshare-pid",
+                "--ro-bind",
                 "/",
                 "/",
                 "--proc",
                 "/proc",
                 "--dev",
                 "/dev",
+                "--tmpfs",
+                scratch,
+                "--setenv",
+                "TMPDIR",
+                scratch,
                 "--",
                 sys.executable,
                 str(probe),

@@ -294,7 +294,7 @@ PY
 
 require_budget_namespace() {
   if command -v bwrap >/dev/null &&
-    bwrap --die-with-parent --unshare-net --bind / / --proc /proc --dev /dev -- true 2>/dev/null; then
+    bwrap --die-with-parent --unshare-net --unshare-pid --ro-bind / / --proc /proc --dev /dev -- true 2>/dev/null; then
     return 0
   fi
   if [[ "${YELLOW_RESEARCH_REQUIRE_BWRAP:-}" == 1 ]]; then
@@ -321,12 +321,21 @@ if "-p" in args:
     # PreToolUse entirely or receive a denial but still dispatch.
     from urllib.request import Request, urlopen
     if os.environ.get("BACKEND_LOG"):
-        with open(os.environ["BACKEND_LOG"], "a") as bf:
-            bf.write(
-                f"probe bedrock={os.environ.get('CLAUDE_CODE_USE_BEDROCK', '')} "
-                f"vertex={os.environ.get('CLAUDE_CODE_USE_VERTEX', '')} "
-                f"project={os.environ.get('ANTHROPIC_VERTEX_PROJECT_ID', '')}\n"
-            )
+        assert os.environ.get("CLAUDE_CODE_USE_BEDROCK") == "0"
+        assert os.environ.get("CLAUDE_CODE_USE_VERTEX") == "0"
+        assert "ANTHROPIC_VERTEX_PROJECT_ID" not in os.environ
+    if os.environ.get("TEST_STARTUP_WRITES"):
+        import errno
+        profile = pathlib.Path(os.environ["CLAUDE_CONFIG_DIR"])
+        for target in [profile / "credential-status.json", pathlib.Path("project.md")]:
+            assert target.read_text() == "original"
+            try:
+                target.write_text("changed")
+            except OSError as error:
+                assert error.errno == errno.EROFS
+            else:
+                sys.exit(5)
+        (pathlib.Path(os.environ["TMPDIR"]) / "scratch").write_text("temporary")
     servers = json.loads(args[args.index("--mcp-config")+1])["mcpServers"]
     name, config = next(iter(servers.items()))
     def send(url, data):
@@ -588,6 +597,27 @@ PY
   export BACKEND_LOG="$BATS_TEST_TMPDIR/backends.log"
   run launch_with_terminal ""
   [ "$status" -eq 0 ]
-  grep -Fxq "probe bedrock=0 vertex=0 project=" "$BACKEND_LOG"
   grep -Fxq "live bedrock=1 vertex= project=demo-proj" "$BACKEND_LOG"
+}
+
+@test "startup writes cannot change the profile or project even when the probe fails" {
+  fake_claude
+  export TEST_STARTUP_WRITES=1
+  export CLAUDE_CONFIG_DIR="$BATS_TEST_TMPDIR/profile"
+  mkdir "$CLAUDE_CONFIG_DIR" "$BATS_TEST_TMPDIR/project"
+  cd "$BATS_TEST_TMPDIR/project" || return 1
+  printf original > project.md
+  printf original > "$CLAUDE_CONFIG_DIR/credential-status.json"
+
+  EXIT_AFTER_HOOK=1 run launch_with_terminal ""
+  [ "$status" -ne 0 ]
+  [ ! -e "$BATS_TEST_TMPDIR/sessions" ]
+  [ "$(cat "$CLAUDE_CONFIG_DIR/credential-status.json")" = original ]
+  [ "$(cat project.md)" = original ]
+
+  run launch_with_terminal ""
+  [ "$status" -eq 0 ]
+  [ "$(wc -l < "$BATS_TEST_TMPDIR/sessions")" -eq 1 ]
+  [ "$(cat "$CLAUDE_CONFIG_DIR/credential-status.json")" = original ]
+  [ "$(cat project.md)" = original ]
 }
