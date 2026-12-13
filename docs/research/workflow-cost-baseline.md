@@ -136,6 +136,10 @@ each workflow because a missing owner cannot be assigned to one run. The same
 status flags a run whose recorded `Agent` or legacy `Task` launches lack
 matching transcripts, even when the sidecar is gone too. The run's
 `missingSubagentLaunches` includes these gaps in nested agents and workflows.
+An explicit host error naming a missing agent increments
+`failedSubagentLaunches`. It excludes the run with `failed-launch` even
+when all other transcripts are intact. A lone sidecar for a proven external
+launch does not imply missing workflow usage.
 Incomplete token counts and costs are lower bounds. Read share can move in
 either direction. `no-metadata-errors` describes only the available metadata.
 The `tokens` field includes the lead as well.
@@ -149,7 +153,10 @@ empty `subagentTtlExclusions` array in **both** arms. Exclude the whole pair for
 incomplete attribution, null subagent usage, unknown-lifetime writes or
 `subagentUnpricedCalls > 0`. The `no-usage` reason also covers any attributed
 agent with a torn record, no measured calls or a response missing valid counters
-on every block of its message ID. A measured sibling cannot fill those gaps.
+on every block of its message ID. If two otherwise complete blocks of one
+message disagree on model or usage, the collector omits that response from
+cost and token totals and excludes the run. A measured sibling cannot fill
+those gaps.
 Forks can copy previous responses. The `copiedSubagentCalls` field counts
 already measured responses in this run's child transcripts. A wholly copied
 child contributes neither a launch to `subagentCount` nor new usage. Compare

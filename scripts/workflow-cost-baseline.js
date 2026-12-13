@@ -257,6 +257,7 @@ async function parseSession(file, seen) {
     subagents: newBucket(),
     partialSubagents: newBucket(),
     pendingLaunches: new Set(),
+    failedLaunches: new Set(),
     subagentCount: 0,
     copiedSubagentCalls: 0,
     sharedSubagentHistory: false,
@@ -291,6 +292,8 @@ async function parseSession(file, seen) {
       return;
     }
 
+    if (!record.isSidechain)
+      recordSpawnErrors(record, (id) => toolUseOwner.get(id));
     const prompt = humanPrompt(record);
     if (prompt) {
       flush();
@@ -374,8 +377,28 @@ function noteLaunch(launches, block) {
   if (block.name === 'Agent' || block.name === 'Task') launches.add(block.id);
 }
 
-function validSubagentUsage(usage, allowPartial = false) {
-  if (!usage) return false;
+// A missing optional reviewer is a failed dispatch, distinct from lost
+// accounting. A generic tool error may follow a real spawn and is insufficient.
+function recordSpawnErrors(record, ownerOf) {
+  if (record.type !== 'user' || !Array.isArray(record.message?.content)) return;
+  for (const part of record.message.content) {
+    if (
+      part?.type !== 'tool_result' ||
+      part.is_error !== true ||
+      typeof part.content !== 'string' ||
+      !/^(?:<tool_use_error>)?(?:agent not found|unknown subagent_type|agent type ['"]?[\w:.-]+['"]? not found)\b/i.test(
+        part.content.trimStart()
+      )
+    )
+      continue;
+    const id = part.tool_use_id;
+    const owner = ownerOf(id);
+    if (id && owner?.pendingLaunches.delete(id)) owner.failedLaunches.add(id);
+  }
+}
+
+function subagentUsageKind(usage) {
+  if (!usage) return null;
   const total = usage.cache_creation_input_tokens;
   const five = usage.cache_creation?.ephemeral_5m_input_tokens;
   const hour = usage.cache_creation?.ephemeral_1h_input_tokens;
@@ -387,23 +410,27 @@ function validSubagentUsage(usage, allowPartial = false) {
   ];
   if (five !== undefined) counters.push(five);
   if (hour !== undefined) counters.push(hour);
-  const required = allowPartial
-    ? counters.filter((n) => n !== undefined)
-    : counters;
-  return (
-    required.length > 0 &&
-    required.every((n) => Number.isSafeInteger(n) && n >= 0) &&
-    (total === undefined || total >= (five ?? 0) + (hour ?? 0))
-  );
+  const recorded = counters.filter((n) => n !== undefined);
+  if (
+    !recorded.length ||
+    recorded.some((n) => !Number.isSafeInteger(n) || n < 0) ||
+    (total !== undefined && total < (five ?? 0) + (hour ?? 0))
+  )
+    return null;
+  return recorded.length === counters.length ? 'full' : 'partial';
 }
 
 /** Keep only accounting fields. A later block can complete a split response. */
 async function parseSubagent(file) {
   const toolUseIds = new Set();
   const launches = new Set();
+  const failedLaunches = new Set();
+  const nestedOwner = { pendingLaunches: launches, failedLaunches };
   const responses = new Map();
+  const conflicts = new Set();
   let missingId = false;
   const complete = await eachRecord(file, (record) => {
+    recordSpawnErrors(record, () => nestedOwner);
     if (record.type !== 'assistant') return;
     const { content, id, usage, model } = record.message || {};
     for (const block of Array.isArray(content) ? content : []) {
@@ -415,10 +442,26 @@ async function parseSubagent(file) {
       missingId = true;
       return;
     }
+    if (conflicts.has(id)) return;
     if (!responses.has(id)) responses.set(id, null);
-    if (validSubagentUsage(usage)) {
+    const kind = subagentUsageKind(usage);
+    if (kind === 'full') {
+      const previous = responses.get(id);
+      if (
+        previous &&
+        !previous.partial &&
+        (previous.model !== model ||
+          JSON.stringify(usageTokens(previous.usage)) !==
+            JSON.stringify(usageTokens(usage)))
+      ) {
+        // Repeated content blocks have no precedence. Neither conflicting
+        // set of counters is reliable, including in the general estimate.
+        conflicts.add(id);
+        responses.set(id, null);
+        return;
+      }
       responses.set(id, { model, usage });
-    } else if (!responses.get(id) && validSubagentUsage(usage, true)) {
+    } else if (!responses.get(id) && kind === 'partial') {
       // Sparse historical records contribute known counters only to the
       // general estimate. Never combine fields from different blocks.
       responses.set(id, { model, usage, partial: true });
@@ -428,6 +471,7 @@ async function parseSubagent(file) {
     responses,
     toolUseIds,
     launches,
+    failedLaunches,
     missingUsage:
       !complete ||
       missingId ||
@@ -441,6 +485,7 @@ async function parseSubagent(file) {
 function chargeSubagent(owner, agent, seen) {
   owner.pendingLaunches.delete(agent.toolUseId);
   for (const id of agent.launches) owner.pendingLaunches.add(id);
+  for (const id of agent.failedLaunches) owner.failedLaunches.add(id);
   let charged = false;
   for (const [id, response] of agent.responses) {
     if (!response) continue;
@@ -503,13 +548,14 @@ function readMetaJson(metaPath, metadata) {
 
 async function readSubagentEntries(dir, names, metadata) {
   const agents = [];
+  const absent = [];
   const files = new Set(names);
   for (const name of names) {
     if (
       /^agent-.*\.meta\.json$/.test(name) &&
       !files.has(name.replace(/\.meta\.json$/, '.jsonl'))
     ) {
-      metadata.missingTranscripts += 1;
+      absent.push(readMetaJson(path.join(dir, name), metadata)?.toolUseId);
     }
     if (!/^agent-.*\.jsonl$/.test(name)) continue;
     const meta = readMetaJson(
@@ -525,12 +571,12 @@ async function readSubagentEntries(dir, names, metadata) {
       const parsed = await parseSubagent(path.join(dir, name));
       agents.push({ toolUseId: meta.toolUseId, ...parsed });
     } catch (error) {
-      if (error.code === 'ENOENT') metadata.missingTranscripts += 1;
+      if (error.code === 'ENOENT') absent.push(meta.toolUseId);
       else if (error.syscall) metadata.unreadable += 1;
       else throw error;
     }
   }
-  return agents;
+  return { agents, absent };
 }
 
 /** Add each subagent's usage to the run whose tool call spawned it. */
@@ -555,13 +601,16 @@ async function attributeSubagents(
     if (error.code !== 'ENOENT') metadata.unreadable += 1;
     return metadata;
   }
-  const agents = await readSubagentEntries(dir, names, metadata);
+  const { agents, absent } = await readSubagentEntries(dir, names, metadata);
   // A subagent spawned by another subagent inherits that subagent's run, so
   // resolve until no new owner is found.
   while (resolveAgentPass(agents, toolUseOwner, externalToolUseIds, seen)) {
     // continue attributing nested subagents
   }
   metadata.unresolved = agents.filter((agent) => !agent.done).length;
+  metadata.missingTranscripts = absent.filter(
+    (id) => !externalToolUseIds.has(id) || toolUseOwner.has(id)
+  ).length;
   return metadata;
 }
 
@@ -598,6 +647,7 @@ function summarizeRun(run, metadata) {
   let copiedSubagentCalls = 0;
   let unmeasuredSubagents = 0;
   let missingSubagentLaunches = 0;
+  let failedSubagentLaunches = 0;
   let partialSubagentCalls = 0;
   let partialCostUsd = 0;
   for (const part of [run, ...run.children]) {
@@ -608,6 +658,7 @@ function summarizeRun(run, metadata) {
     partialSubagentCalls += part.partialSubagents.calls;
     partialCostUsd += part.partialSubagents.costUsd;
     missingSubagentLaunches += part.pendingLaunches.size;
+    failedSubagentLaunches += part.failedLaunches.size;
     subagentCount += part.subagentCount;
     copiedSubagentCalls += part.copiedSubagentCalls;
     unmeasuredSubagents += part.unmeasuredSubagents;
@@ -618,6 +669,7 @@ function summarizeRun(run, metadata) {
   if (!run.leadTranscriptComplete)
     subagentTtlExclusions.push('incomplete-lead');
   if (hasErrors) subagentTtlExclusions.push('incomplete-attribution');
+  if (failedSubagentLaunches) subagentTtlExclusions.push('failed-launch');
   if (!subagents.calls || unmeasuredSubagents)
     subagentTtlExclusions.push('no-usage');
   if (subagents.tokens.cacheWriteUnknownTtl)
@@ -636,6 +688,7 @@ function summarizeRun(run, metadata) {
     nested: run.children.map((child) => child.workflow),
     subagentCount,
     missingSubagentLaunches,
+    failedSubagentLaunches,
     partialSubagentCalls,
     copiedSubagentCalls,
     sharedSubagentHistory: [run, ...run.children].some(
@@ -781,14 +834,20 @@ function aggregate(runs) {
  */
 function readHeadless(paths, warn = console.warn) {
   const files = [];
-  for (const target of paths) {
-    const stat = fs.statSync(target);
-    if (stat.isDirectory()) {
-      for (const name of fs.readdirSync(target).sort()) {
-        if (/\.(json|jsonl)$/.test(name)) files.push(path.join(target, name));
+  for (const [index, target] of paths.entries()) {
+    try {
+      const stat = fs.statSync(target);
+      if (stat.isDirectory()) {
+        for (const name of fs.readdirSync(target).sort()) {
+          if (/\.(json|jsonl)$/.test(name)) files.push(path.join(target, name));
+        }
+      } else {
+        files.push(target);
       }
-    } else {
-      files.push(target);
+    } catch (error) {
+      warn(
+        `workflow-cost-baseline: headless path #${index + 1}: skipped unavailable path (${error.code})`
+      );
     }
   }
   const rows = [];
@@ -823,7 +882,10 @@ function readHeadless(paths, warn = console.warn) {
         typeof value === 'object' &&
         typeof value.total_cost_usd === 'number'
     );
-    if (!results.length) continue;
+    if (!results.length) {
+      warn(`${label}: no priced results`);
+      continue;
+    }
     const tokens = emptyTokens();
     for (const result of results) {
       const t = usageTokens(result.usage || {});

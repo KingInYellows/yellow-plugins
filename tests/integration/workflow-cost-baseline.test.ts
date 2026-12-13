@@ -691,6 +691,78 @@ describe('subagents', () => {
     }
   });
 
+  it('rejects conflicting complete counters in either order and ignores later copies', async () => {
+    writeSession('conflict', [
+      command(0, 'review:pr'),
+      assistant(1, 'lead', { output_tokens: 1 }, [
+        toolUse('launch', 'Agent', {}),
+      ]),
+    ]);
+    const empty = measuredChild(2, 'message', {});
+    const writes = measuredChild(2, 'message', {
+      cache_creation_input_tokens: 75,
+      cache_creation: { ephemeral_1h_input_tokens: 75 },
+    });
+    for (const rows of [
+      [empty, writes],
+      [writes, empty],
+      [empty, writes, empty],
+    ]) {
+      writeSubagent('conflict', 'a', 'launch', rows);
+      const [run] = await collect();
+      expect(run.subagentTtlExclusions).toEqual(['no-usage']);
+      expect(run.subagentTokens).toBeNull();
+      expect(run.subagentCostUsd).toBe(0);
+      expect(run.calls).toBe(1);
+    }
+    writeSubagent('conflict', 'a', 'launch', [writes, writes]);
+    const [consistent] = await collect();
+    expect(consistent.subagentTtlExclusions).toEqual([]);
+    expect(consistent.subagentTokens.cacheWrite1h).toBe(75);
+  });
+
+  it('distinguishes an explicit failed spawn from an absent transcript', async () => {
+    const launch = toolUse('missing', 'Agent', { subagent_type: 'external' });
+    const result = (content: string) => ({
+      type: 'user',
+      message: {
+        role: 'user',
+        content: [
+          {
+            type: 'tool_result',
+            is_error: true,
+            tool_use_id: 'missing',
+            content,
+          },
+        ],
+      },
+    });
+    writeSubagent('fail', 'a', 'kept', [
+      measuredChild(3, 'real', { input_tokens: 5 }),
+    ]);
+    for (const content of [
+      'Agent not found: external',
+      'unknown subagent_type: external',
+      'Read failed: Agent not found',
+    ]) {
+      writeSession('fail', [
+        command(0, 'review:pr'),
+        assistant(1, 'lead', { output_tokens: 1 }, [
+          toolUse('kept', 'Agent', {}),
+          launch,
+        ]),
+        result(content),
+      ]);
+      const [run] = await collect();
+      const known = !content.startsWith('Read');
+      expect(run.missingSubagentLaunches).toBe(known ? 0 : 1);
+      expect(run.failedSubagentLaunches).toBe(known ? 1 : 0);
+      expect(run.subagentTtlExclusions).toEqual([
+        known ? 'failed-launch' : 'incomplete-attribution',
+      ]);
+    }
+  });
+
   it('does not let a partial historical copy take the complete response from its owner', async () => {
     for (const name of ['a', 'b']) {
       writeSession(name, [
@@ -756,6 +828,32 @@ describe('subagents', () => {
     expect(run.leadTranscriptComplete).toBe(false);
     expect(run.subagentTokens.input).toBe(3);
     expect(run.subagentTtlExclusions).toEqual(['incomplete-lead', 'no-usage']);
+  });
+
+  it('disregards a lone sidecar proved external to the workflow', async () => {
+    writeSession('other', [
+      command(0, 'review:pr'),
+      assistant(1, 'lead', { output_tokens: 1 }, [
+        toolUse('kept', 'Agent', {}),
+      ]),
+      typed(2, 'another task'),
+      assistant(3, 'followup', { input_tokens: 8 }, [
+        toolUse('outside', 'Agent', {}),
+      ]),
+    ]);
+    writeSubagent('other', 'a', 'kept', [
+      measuredChild(2, 'real', { input_tokens: 5 }),
+    ]);
+    const folder = join(dir, '-home-user-repo/other/subagents');
+    writeFileSync(
+      join(folder, 'agent-other.meta.json'),
+      JSON.stringify({ toolUseId: 'outside' })
+    );
+    const [run] = await collect();
+    expect(run.subagentTtlExclusions).toEqual([]);
+    expect(
+      run.subagentAttribution.sessionMetadataErrors.missingTranscripts
+    ).toBe(0);
   });
 
   it('reports unavailable indexes, metadata files and listed transcripts', async () => {
@@ -1140,6 +1238,20 @@ describe('command line', () => {
     expect(result.stderr).toContain('skipped 1 non-JSON line(s)');
     expect(result.stderr).not.toContain('private line');
     expect(result.stderr).not.toContain(dir);
+  });
+
+  it('flags missing targets and headless files with no result without leaking paths', () => {
+    const target = join(dir, 'empty.json');
+    writeFileSync(target, '{"private":"data"}');
+    const warnings: string[] = [];
+    expect(
+      baseline.readHeadless([join(dir, 'gone'), target], (warning: string) =>
+        warnings.push(warning)
+      )
+    ).toEqual([]);
+    expect(warnings.join('\n')).toContain('ENOENT');
+    expect(warnings.join('\n')).toContain('no priced results');
+    expect(warnings.join('\n')).not.toContain(dir);
   });
 
   it('fails when a named projects directory is missing', () => {
