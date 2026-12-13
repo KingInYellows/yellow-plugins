@@ -1,0 +1,24 @@
+tests/integration/prompt-style-inventory.test.ts
+  s_27b4262e97fd58::t_2f559bb75efe63 21-41
+scripts/eval/prompt-style/README.md
+  s_27b4262e97fd58::t_2f559bb75efe63 7-8
+  s_27b4262e97fd58::t_ab050600c633b6 9-12
+scripts/eval/prompt-style/inventory.js
+  s_27b4262e97fd58::t_2f559bb75efe63 99-109,117-120,140,149-150
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f4c491f70e94a6f100a054a8e3541b02ebf6962b",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
