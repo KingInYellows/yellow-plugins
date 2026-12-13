@@ -23,8 +23,8 @@ Optional arguments:
 - `--stale-days N` — Override the default 30-day staleness threshold
 - `--dry-run` — Show the audit report without executing any cleanup actions
 
-The argument text provided after the skill name (if any) is available as
-context for this invocation.
+Read the arguments after the skill name from the request. Claude Code appends
+them to this skill as trailing `ARGUMENTS:` text.
 
 ### Phase 1: Prerequisites
 
@@ -235,7 +235,7 @@ Total:                    N branches (excl. trunk + current)
 ```
 
 The "Merged ([gone])" line counts branches whose remote was deleted. These are
-included in the total for reconciliation but are not actionable by this command —
+included in the total for reconciliation but are not actionable by this skill —
 they are the `gt-sync` skill's responsibility.
 
 #### 2. Merged Branch Hint
