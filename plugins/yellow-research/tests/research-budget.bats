@@ -320,6 +320,13 @@ if "-p" in args:
     # A canary is confined to the local MCP server. Simulate hosts that skip
     # PreToolUse entirely or receive a denial but still dispatch.
     from urllib.request import Request, urlopen
+    if os.environ.get("TEST_STARTUP_SOCKET"):
+        import errno, socket
+        try:
+            with socket.socket(socket.AF_UNIX) as client:
+                client.connect(os.environ["TEST_STARTUP_SOCKET"])
+        except OSError as error:
+            assert error.errno == errno.EPERM
     if os.environ.get("BACKEND_LOG"):
         assert os.environ.get("CLAUDE_CODE_USE_BEDROCK") == "0"
         assert os.environ.get("CLAUDE_CODE_USE_VERTEX") == "0"
@@ -475,7 +482,7 @@ PY
   [ "$(wc -l < "$BATS_TEST_TMPDIR/sessions")" -eq 1 ]
 }
 
-@test "an indirect TMPDIR under /dev keeps the broker visible to the isolated probe" {
+@test "an indirect TMPDIR under /dev keeps the scratch mount visible to the isolated probe" {
   fake_claude
   ln -s /dev/shm "$BATS_TEST_TMPDIR/hidden-tmpdir"
   export TMPDIR="$BATS_TEST_TMPDIR/hidden-tmpdir"
@@ -598,6 +605,52 @@ PY
   run launch_with_terminal ""
   [ "$status" -eq 0 ]
   grep -Fxq "live bedrock=1 vertex= project=demo-proj" "$BACKEND_LOG"
+}
+
+@test "the disposable broker works but startup cannot connect to a host socket" {
+  fake_claude
+  python3 - "$script" "$BATS_TEST_TMPDIR" <<'PY'
+import os, pathlib, runpy, select, socket, sys
+m = runpy.run_path(sys.argv[1])
+directory = pathlib.Path(sys.argv[2])
+address = str(directory / "service.sock")
+os.environ["TEST_STARTUP_SOCKET"] = address
+with socket.socket(socket.AF_UNIX) as service:
+    service.bind(address)
+    service.listen()
+    m["check_hooks"](directory)
+    assert not select.select([service], [], [], 0)[0], "startup reached a host service"
+    with socket.socket(socket.AF_UNIX) as control:
+        control.connect(address)
+        assert select.select([service], [], [], 1)[0]
+PY
+}
+
+@test "a missing preflight filter or silent sandbox cannot authorize a session" {
+  python3 - "$script" "$BATS_TEST_TMPDIR" <<'PY'
+import ctypes, pathlib, runpy, shutil, subprocess, sys
+from unittest.mock import patch
+m = runpy.run_path(sys.argv[1])
+directory = pathlib.Path(sys.argv[2])
+with patch.object(shutil, "which", return_value="bwrap"), patch.object(subprocess, "run") as run:
+    with patch.object(ctypes, "CDLL", side_effect=OSError("no filter")):
+        try:
+            m["check_hooks"](directory)
+        except OSError as exc:
+            assert str(exc) == "no filter"
+        else:
+            raise AssertionError("started without a filter")
+        run.assert_not_called()
+    with patch.dict(m["check_hooks"].__globals__, write_probe_filter=lambda _: None):
+        run.return_value = subprocess.CompletedProcess([], 0, b"")
+        try:
+            m["check_hooks"](directory)
+        except RuntimeError as exc:
+            assert "controls failed" in str(exc)
+        else:
+            raise AssertionError("accepted an empty probe")
+        run.assert_called_once()
+PY
 }
 
 @test "startup writes cannot change the profile or project even when the probe fails" {

@@ -4,6 +4,8 @@
 import argparse
 from collections import Counter
 from contextlib import contextmanager
+import ctypes
+import errno
 import hashlib
 import json
 from pathlib import Path
@@ -168,9 +170,15 @@ class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
 
 
 @contextmanager
-def reserve_server(directory, budget, socket_name="calls.sock"):
-    address = str(directory / socket_name)
-    with Server(address, Reservation) as server:
+def reserve_server(directory, budget):
+    if isinstance(budget, ProbeBudget):
+        # The disposable broker runs inside the private network namespace.
+        server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Reservation)
+        address = f"probe:{server.server_address[1]}"
+    else:
+        address = str(directory / "calls.sock")
+        server = Server(address, Reservation)
+    with server:
         server.budget = budget
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
@@ -182,9 +190,10 @@ def reserve_server(directory, budget, socket_name="calls.sock"):
 
 
 def ask_server(address, message):
-    with socket.socket(socket.AF_UNIX) as client:
+    port = re.fullmatch(r"probe:([1-9][0-9]{0,4})", address)
+    with socket.socket(socket.AF_INET if port else socket.AF_UNIX) as client:
         client.settimeout(2)
-        client.connect(address)
+        client.connect(("127.0.0.1", int(port[1])) if port else address)
         client.sendall((message + "\n").encode("ascii"))
         with client.makefile("rb") as response:
             return response.readline(32)
@@ -280,22 +289,71 @@ def settings(address):
     return {"hooks": hooks}
 
 
+def write_probe_filter(output):
+    """Export a native libseccomp filter for bubblewrap and all probe children."""
+
+    # Use the system libseccomp.so.2 ABI to resolve native syscall numbers.
+    # https://github.com/seccomp/libseccomp/blob/main/include/seccomp.h.in
+    class Comparison(ctypes.Structure):
+        _fields_ = [
+            ("arg", ctypes.c_uint),
+            ("op", ctypes.c_int),
+            ("mask", ctypes.c_uint64),
+            ("value", ctypes.c_uint64),
+        ]
+
+    allow = 0x7FFF0000  # SCMP_ACT_ALLOW
+    deny = 0x00050000 | errno.EPERM  # SCMP_ACT_ERRNO
+    masked_eq = 7  # SCMP_CMP_MASKED_EQ
+    unix = Comparison(0, masked_eq, 0xFFFFFFFF, socket.AF_UNIX)
+    datagram = Comparison(1, masked_eq, 0xF, socket.SOCK_DGRAM)
+    lib = ctypes.CDLL("libseccomp.so.2")
+    lib.seccomp_init.restype = ctypes.c_void_p
+    lib.seccomp_release.restype = None
+    ctx = ctypes.c_void_p(lib.seccomp_init(allow))
+    if not ctx:
+        raise RuntimeError("Cannot initialize the preflight filter.")
+    try:
+        # Unnamed stream pairs carry subprocess I/O. Datagram pairs can
+        # address named services. Keep asynchronous socket creation off too.
+        for name, args in (
+            (b"socket", [unix]),
+            (b"socketpair", [unix, datagram]),
+            (b"io_uring_setup", []),
+        ):
+            number = lib.seccomp_syscall_resolve_name(name)
+            conditions = (Comparison * len(args))(*args)
+            if number < 0 or lib.seccomp_rule_add_array(
+                ctx, deny, number, len(args), conditions
+            ):
+                raise RuntimeError("Cannot restrict host services for preflight.")
+        if lib.seccomp_export_bpf(ctx, output.fileno()):
+            raise RuntimeError("Cannot export the preflight filter.")
+        output.seek(0)
+    finally:
+        lib.seccomp_release(ctx)
+
+
 def check_hooks(directory):
     if not shutil.which("bwrap"):
         raise RuntimeError("the budget preflight requires Linux bubblewrap")
     # The actual project and profile determine which hooks run. Make them
-    # read-only, including during SessionStart. Keep temporary writes in
-    # memory and the private one-slot broker visible beside that mount.
+    # read-only, including during SessionStart. Read-only mounts alone
+    # cannot isolate host Unix sockets, so filter before the first exec.
     probe = SCRIPT.with_name("research-budget-probe.py")
-    controls = ProbeBudget()
-    server = reserve_server(directory, controls, "probe.sock")
-    with tempfile.TemporaryDirectory(dir=directory) as scratch, server as address:
+    temporary = tempfile.TemporaryDirectory(dir=directory)
+    with temporary as scratch, tempfile.TemporaryFile(dir=directory) as policy:
+        write_probe_filter(policy)
         run = subprocess.run(
             [
                 "bwrap",
                 "--die-with-parent",
+                "--new-session",
+                "--unshare-ipc",
                 "--unshare-net",
                 "--unshare-pid",
+                "--seccomp",
+                str(policy.fileno()),
                 "--ro-bind",
                 "/",
                 "/",
@@ -310,12 +368,15 @@ def check_hooks(directory):
                 scratch,
                 "--",
                 sys.executable,
+                "-I",
                 str(probe),
-                json.dumps(settings(address)),
             ],
+            pass_fds=(policy.fileno(),),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
             timeout=40,
         )
-    if run.returncode or not controls.matched():
+    if run.returncode or run.stdout != b"controls passed\n":
         raise RuntimeError(
             "PreToolUse controls failed (allow, deny or process failure). "
             "Research was not started."
@@ -384,8 +445,8 @@ def run_session(args, address, budget):
 
 
 def socket_parent():
-    # The preflight replaces /dev and /proc. Keep the same private broker
-    # visible on both sides, including when TMPDIR points through a symlink.
+    # The preflight replaces /dev and /proc. The scratch mount must stay
+    # visible even when TMPDIR points through a symlink.
     hidden = (Path("/dev"), Path("/proc"))
     for candidate in (tempfile.gettempdir(), "/tmp"):
         parent = Path(candidate).resolve()

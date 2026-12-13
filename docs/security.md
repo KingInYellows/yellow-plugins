@@ -86,36 +86,39 @@ the host connector.
 
 ### Research provider request allowance
 
-The optional yellow-research launcher runs a dedicated Claude Code process
-with a synchronous PreToolUse hook on its covered MCP provider names.
-The check reserves a slot before execution and leaves the host's normal
-permissions in effect. An unreachable service or failed hook blocks the
-matched request. The launcher tests the actual provider hook before passing
-the workflow to Claude. A disposable broker starts with one slot. The inert
-MCP server must receive the first request exactly once. The next request
-hits the empty allowance. The third triggers a hook process failure with no
-JSON output to exercise `onFailure: block`. Claude must finish successfully
-with the matching denial for each of those two tool-use IDs, and neither
-request may reach the test tool. Live counters begin after the checks pass.
-Bubblewrap runs the preflight in private network and process namespaces.
-The project and profile stay readable so the host loads the same hook
-policies. The filesystem is mounted read-only with a temporary in-memory
-directory for `TMPDIR`, a private `/dev` and a fresh `/proc`. Startup hooks
-that require persistent writes may cause the preflight to fail. The
-interactive session starts only after all controls pass. See
+The optional yellow-research launcher runs a dedicated Claude Code process with
+a synchronous PreToolUse hook on its covered MCP provider names. The check
+reserves a slot before execution and leaves the host's normal permissions in
+effect. An unreachable service or failed hook blocks the matched request. The
+launcher tests the actual provider hook before passing the workflow to Claude. A
+disposable broker starts with one slot. The inert MCP server must receive the
+first request exactly once. The next request hits the empty allowance. The third
+triggers a hook process failure with no JSON output to exercise
+`onFailure: block`. Claude must finish successfully with the matching denial for
+each of those two tool-use IDs, and neither request may reach the test tool.
+Live counters begin after the checks pass. Bubblewrap runs the preflight in
+private network, IPC and process namespaces. The project and profile stay
+readable so the host loads the same hook policies. The filesystem is mounted
+read-only with a temporary in-memory directory for `TMPDIR`, a private `/dev`
+and a fresh `/proc`. A libseccomp filter prevents connections to host Unix
+sockets, including those reachable through read-only mounts. The disposable
+broker, local model fixture and inert tool communicate on private loopback. A
+missing filter, silent probe or startup hook that requires a persistent write
+can stop the preflight. The interactive session starts only after all controls
+pass. See
 [Claude Code hook failure behavior](https://code.claude.com/docs/en/hooks#block-the-action-when-a-hook-fails).
 
-The parent process holds counters in memory. Its Unix socket lives in a
-private temporary directory and accepts reservations and result observations.
-The launcher uses `/tmp` if the configured temporary directory resolves under
-`/dev` or `/proc`, which the preflight remounts. Reservations for known async
-tools include a fixed phase label for starts, polls or result fetches.
-PostToolUse and PostToolUseFailure report only an outcome, provider name and
-SHA-256 digest of the tool-use ID. No query, response, tool arguments, token
-or vendor credential enters the reservation service. Missed observations
-leave the reservation pending. Only the terminal user can add slots after the
-child exits. The launcher flushes queued terminal input before each prompt
-so an earlier line cannot grant extra requests.
+For the interactive run, the parent process holds counters in memory. Its Unix
+socket lives in a private temporary directory and accepts reservations and
+result observations. The launcher uses `/tmp` if the configured temporary
+directory resolves under `/dev` or `/proc`, which the preflight remounts.
+Reservations for known async tools include a fixed phase label for starts, polls
+or result fetches. PostToolUse and PostToolUseFailure report only an outcome,
+provider name and SHA-256 digest of the tool-use ID. No query, response, tool
+arguments, token or vendor credential enters the reservation service. Missed
+observations leave the reservation pending. Only the terminal user can add slots
+after the child exits. The launcher flushes queued terminal input before each
+prompt so an earlier line cannot grant extra requests.
 
 The launcher supplies the hooks in process settings for this run. Enforcement
 assumes the local account and its hook configuration are trusted. The

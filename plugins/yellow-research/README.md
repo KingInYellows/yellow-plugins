@@ -99,9 +99,9 @@ run `/compound` to add to institutional knowledge.
 
 ### Limit provider requests for one run
 
-From the project you want to research, launch either workflow with the
-installed plugin's script. Set `research_plugin` to the absolute install path
-from `claude plugin list --json`.
+From the project you want to research, launch either workflow with the installed
+plugin's script. Set `research_plugin` to the absolute install path from
+`claude plugin list --json`.
 
 ```bash
 python3 "$research_plugin/scripts/research-budget.py" --limit 8 research:deep "Compare local SQLite backup methods"
@@ -109,38 +109,40 @@ python3 "$research_plugin/scripts/research-budget.py" --limit 6 flow:deepen-plan
 ```
 
 Before opening a dedicated interactive session, the launcher tests an inert
-local tool three times. Claude must dispatch only the first request, block
-the next at zero allowance and block the last after a hook process failure.
-These checks use a private test allowance and a read-only view of your project
-and profile. Startup hooks can use disposable `TMPDIR` space. If the checks
-fail, the launcher stops before starting your research.
+local tool three times. Claude must dispatch only the first request, block the
+next at zero allowance and block the last after a hook process failure. These
+checks use a private test allowance and a read-only view of your project and
+profile. Startup hooks can use disposable `TMPDIR` space but cannot connect to
+host Unix sockets. The test broker runs on private loopback. If the checks fail,
+the launcher stops before starting your research.
 
 Each admitted MCP request uses one slot, including failures, retries and polls.
 Concurrent calls and replacement conductors share the allowance. Leave room for
 polls and result fetches when starting async jobs. A job can keep running and
 incur charges after the last slot is used.
 
-When you exit Claude, the launcher reports total slots used (`reserved`),
-host results (`observed`) and budget refusals (`denied`). The per-provider
-counts show reservations (`providers`), completed requests (`completed`),
-errors among those completions (`failed`), reservations still missing a
-confirmed result (`pending`) and budget refusals (`denials`). Pending slots
-stay consumed. For known Exa and Parallel async tools, `async_requests` breaks
-out admitted and denied starts, polls and fetches. Check existing jobs before
-starting replacements. An admitted start does not confirm result retrieval.
+When you exit Claude, the launcher reports total slots used (`reserved`), host
+results (`observed`) and budget refusals (`denied`). The per-provider counts
+show reservations (`providers`), completed requests (`completed`), errors among
+those completions (`failed`), reservations still missing a confirmed result
+(`pending`) and budget refusals (`denials`). Pending slots stay consumed. For
+known Exa and Parallel async tools, `async_requests` breaks out admitted and
+denied starts, polls and fetches. Check existing jobs before starting
+replacements. An admitted start does not confirm result retrieval.
 
-If the launcher denied a request, wait for its terminal prompt, then enter
-an additional allowance to resume that session or press Enter to finish.
-The launcher discards queued input before each prompt. Invalid entries leave
-the allowance unchanged and the terminal prompts again.
+If the launcher denied a request, wait for its terminal prompt, then enter an
+additional allowance to resume that session or press Enter to finish. The
+launcher discards queued input before each prompt. Invalid entries leave the
+allowance unchanged and the terminal prompts again.
 
-This opt-in path requires Linux with bubblewrap, Python 3.8+, Unix-domain
-sockets, and Claude Code 2.1.295 or later. The allowance covers Ceramic,
-DeepWiki, Exa, Parallel, Perplexity, Tavily, the native Exa and Tavily
-connectors, and the conductor's optional GitHub search tool. Counts
-describe tool requests. One request may generate multiple provider-side jobs
-or charges. The allowance applies only to this launcher and its child
-sessions. Running `claude --resume` separately leaves this budget scope.
+This opt-in path requires Linux with bubblewrap, libseccomp 2.5 or newer
+(`libseccomp2` on Ubuntu), Python 3.8+, Unix-domain sockets, and Claude Code
+2.1.295 or later. The allowance covers Ceramic, DeepWiki, Exa, Parallel,
+Perplexity, Tavily, the native Exa and Tavily connectors, and the conductor's
+optional GitHub search tool. Counts describe tool requests. One request may
+generate multiple provider-side jobs or charges. The allowance applies only to
+this launcher and its child sessions. Running `claude --resume` separately
+leaves this budget scope.
 
 ## MCP Servers
 

@@ -1,8 +1,11 @@
 """Exercise the real PreToolUse hook against a local, inert MCP tool."""
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import errno
 import json
 import os
+from pathlib import Path
+import runpy
 import socket
 import subprocess
 import sys
@@ -228,12 +231,22 @@ def run_cli(endpoint, hook_settings):
     return host_denied(run)
 
 
-def main(hook_settings):
+def main():
     # The launcher starts this process under bubblewrap --unshare-net. Never
     # give a synthetic model prompt to a process that can reach a real provider.
     if {name for _, name in socket.if_nameindex()} != {"lo"}:
         raise RuntimeError("preflight requires a loopback-only network namespace")
-    with ThreadingHTTPServer(("127.0.0.1", 0), Probe) as server:
+    try:
+        with socket.socket(socket.AF_UNIX):
+            raise RuntimeError("preflight requires Unix socket isolation")
+    except OSError as error:
+        if error.errno != errno.EPERM:
+            raise
+    launcher = runpy.run_path(str(Path(__file__).with_name("research-budget.py")))
+    controls = launcher["ProbeBudget"]()
+    broker = launcher["reserve_server"](None, controls)
+    with broker as address, ThreadingHTTPServer(("127.0.0.1", 0), Probe) as server:
+        hook_settings = json.dumps(launcher["settings"](address))
         endpoint = f"http://127.0.0.1:{server.server_port}"
         server.dispatches = []
         server.current = None
@@ -245,12 +258,16 @@ def main(hook_settings):
         finally:
             server.shutdown()
             thread.join()
-        return int(
+        if (
             not denied
+            or not controls.matched()
             or not server.completed
             or server.dispatches != [(ALLOWED_ID, TOOL)]
-        )
+        ):
+            return 1
+    print("controls passed")
+    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1]))
+    sys.exit(main())

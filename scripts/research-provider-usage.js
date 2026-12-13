@@ -81,22 +81,15 @@ function usableAssistantBlocks(record, state) {
   return valid;
 }
 
-function recordProvider(evidence, id, provider) {
-  // A disputed identity stays disputed, even after another matching copy.
+function recordIdentity(evidence, id, provider) {
+  // Missing means unseen. Null is a known non-provider or a disputed
+  // identity, neither of which can be promoted by a later provider copy.
   const previous = evidence.calls.get(id);
-  if (provider === null || (previous !== undefined && previous !== provider)) {
+  if (previous !== undefined && previous !== provider) {
     evidence.damaged = true;
     evidence.calls.set(id, null);
   } else {
     evidence.calls.set(id, provider);
-  }
-}
-
-function recordAssistantBlocks(blocks, run) {
-  for (const block of blocks) {
-    if (!block || block.type !== 'tool_use' || !block.id) continue;
-    const provider = providerForTool(block.name);
-    if (provider) recordProvider(run, block.id, provider);
   }
 }
 
@@ -148,7 +141,10 @@ function inspectConductorRecord(record, evidence, state) {
   if (record.type === 'assistant') {
     const blocks = usableAssistantBlocks(record, state);
     if (blocks.length) state.validAssistant = true;
-    recordAssistantBlocks(blocks, evidence);
+    for (const tool of blocks) {
+      if (tool.type === 'tool_use')
+        recordIdentity(evidence, tool.id, providerForTool(tool.name));
+    }
     return;
   }
   if (record.type === 'user') {
@@ -212,29 +208,42 @@ function isConductorLaunch(tool) {
   return AGENT_TYPES.includes(tool.input?.subagent_type);
 }
 
-function handleMainToolUse(tool, state) {
-  if (tool.name === 'Skill') {
-    handleSkillTool(tool, state);
-    return;
+function bindConductor(state, id) {
+  const run = state.current;
+  if (!run.launches.has(id)) {
+    run.launches.set(id, { calls: new Map(), outcomes: new Map() });
   }
-  if (state.current && isConductorLaunch(tool)) {
-    const launches = state.current.launches;
-    if (!launches.has(tool.id)) {
-      launches.set(tool.id, { calls: new Map(), outcomes: new Map() });
-    }
-    state.launches.set(tool.id, state.current);
-    state.canMatchSkill = false;
+  // Child metadata identifies its launch only within this session. If
+  // two runs claim it, neither can safely inherit the child's outcomes.
+  const previous = state.launches.get(id);
+  if (previous !== undefined && previous !== run) {
+    if (previous) previous.launches.get(id).damaged = true;
+    run.launches.get(id).damaged = true;
+    state.launches.set(id, null);
+  } else {
+    state.launches.set(id, run);
   }
-  // A lead may issue a direct request, e.g. after a failed conductor.
-  if (state.current && providerForTool(tool.name)) {
-    recordAssistantBlocks([tool], state.current);
-    state.direct.set(tool.id, state.current);
+  state.canMatchSkill = false;
+}
+
+function flushResponse(state) {
+  const response = state.pending;
+  if (!response) return;
+  state.pending = null;
+  state.direct.clear();
+  if (!state.current) return;
+  // A conductor serves the workflow selected by this response's Skill.
+  // Parallel direct requests stay with the issuing lead, or the new
+  // workflow when its Skill is the only evidence of a run.
+  for (const { id, provider, launch } of response.tools) {
+    const owner = launch ? state.current : (response.lead ?? state.current);
+    recordIdentity(owner, id, provider);
+    state.direct.set(id, owner);
+    if (launch) bindConductor(state, id);
   }
 }
 
-function maybeStartPromptRun(record, state) {
-  const prompt = humanPrompt(record, workflow);
-  if (!prompt) return;
+function startPromptRun(record, prompt, state) {
   state.direct.clear();
   state.skills.clear();
   state.canMatchSkill = true;
@@ -257,36 +266,44 @@ function maybeStartPromptRun(record, state) {
   }
 }
 
-function scanAssistantBlocks(blocks, state) {
-  for (const block of blocks) {
-    if (block && block.type === 'tool_use' && block.id) {
-      handleMainToolUse(block, state);
-    }
+function collectResponse(record, state) {
+  // Claude may split one assistant message across several JSONL records.
+  // Keep only identity and routing metadata until every Skill is known.
+  const id = record.message?.id;
+  if (typeof id !== 'string' || !id.trim() || id !== state.pending?.id)
+    flushResponse(state);
+  state.pending ??= { id, lead: state.current, tools: [] };
+  for (const tool of usableAssistantBlocks(record, state)) {
+    if (tool.type !== 'tool_use') continue;
+    if (tool.name === 'Skill') handleSkillTool(tool, state);
+    state.pending.tools.push({
+      id: tool.id,
+      provider: providerForTool(tool.name),
+      launch: isConductorLaunch(tool),
+    });
   }
 }
 
 function handleMainRecord(record, state) {
-  maybeStartPromptRun(record, state);
   if (record.isSidechain) return;
-  if (record.type === 'assistant') {
-    // A lead can request a provider and start a nested Skill together.
-    // Keep the explicit owners of this batch without leaking reused IDs
-    // into another turn.
-    state.direct.clear();
-    scanAssistantBlocks(usableAssistantBlocks(record, state), state);
+  if (record.type === 'assistant') return collectResponse(record, state);
+  if (record.type !== 'user') return;
+  const prompt = humanPrompt(record, workflow);
+  if (prompt) {
+    flushResponse(state);
+    return startPromptRun(record, prompt, state);
   }
-  if (record.type === 'user' && state.current) {
-    const blocks = validContentBlocks(record);
-    // A copied prompt can contain only the lead's result. Keep it on that
-    // run even if the tool use appears later or in another transcript.
-    if (blocks) {
-      recordUserBlocks(
-        record,
-        blocks,
-        (id) => state.direct.get(id) ?? state.current
-      );
-    }
-  }
+  const blocks = validContentBlocks(record);
+  if (!blocks?.some((block) => block?.type === 'tool_result')) return;
+  flushResponse(state);
+  // A copied prompt can contain only the lead's result. Keep it on that
+  // run even if the tool use appears later or in another transcript.
+  if (state.current)
+    recordUserBlocks(
+      record,
+      blocks,
+      (id) => state.direct.get(id) ?? state.current
+    );
 }
 
 async function readSubagentMeta(metaPath) {
@@ -392,7 +409,7 @@ function mergeEvidence(target, source) {
   target.damaged ||= source.damaged;
   target.traced ||= source.traced;
   for (const [id, provider] of source.calls)
-    recordProvider(target, id, provider);
+    recordIdentity(target, id, provider);
   for (const [id, outcome] of source.outcomes)
     recordOutcome(target, id, outcome);
 }
@@ -429,6 +446,7 @@ async function measure(files) {
       lastResearch: null,
       canMatchSkill: false,
       malformed: false,
+      pending: null,
       direct: new Map(),
       launches: new Map(),
       sessionRuns: new Set(),
@@ -436,6 +454,7 @@ async function measure(files) {
     const completeMain = await eachRecord(file, (record) =>
       handleMainRecord(record, state)
     );
+    flushResponse(state);
     if (!completeMain || state.malformed) {
       for (const run of state.sessionRuns) run.damaged = true;
     }

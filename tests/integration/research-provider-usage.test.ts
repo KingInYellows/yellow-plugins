@@ -8,9 +8,9 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 const { measure } = createRequire(import.meta.url)(
   '../../scripts/research-provider-usage.js'
 );
-const assistant = (content: unknown) => ({
+const assistant = (content: unknown, id?: string) => ({
   type: 'assistant',
-  message: { content },
+  message: { id, content },
 });
 const call = (id: string) => ({
   type: 'tool_use',
@@ -44,14 +44,19 @@ function transcript(name: string, rows: unknown[]) {
   return file;
 }
 
-const researchSkill = assistant([
-  {
-    type: 'tool_use',
-    id: 'matching',
-    name: 'Skill',
-    input: { skill: 'research:deep' },
-  },
-]);
+const skill = {
+  type: 'tool_use',
+  id: 'matching',
+  name: 'Skill',
+  input: { skill: 'research:deep' },
+};
+const researchSkill = assistant([skill]);
+const conductor = (id: string) => ({
+  type: 'tool_use',
+  id,
+  name: 'Agent',
+  input: { subagent_type: 'yellow-research:research:research-conductor' },
+});
 
 let root: string;
 beforeEach(() => {
@@ -65,13 +70,7 @@ function session(
   runId: string | null = 'request',
   lead: unknown[] = []
 ) {
-  mkdirSync(join(root, name, 'subagents'), { recursive: true });
-  const launches = launchIds.map((id) => ({
-    type: 'tool_use',
-    id,
-    name: 'Agent',
-    input: { subagent_type: 'yellow-research:research:research-conductor' },
-  }));
+  const launches = launchIds.map(conductor);
   return transcript(name, [
     ...(runId ? [prompt(runId)] : []),
     ...lead,
@@ -80,10 +79,136 @@ function session(
 }
 
 function trace(name: string, launch: string, rows: unknown[], torn = false) {
+  mkdirSync(join(root, name, 'subagents'), { recursive: true });
   const file = join(root, name, 'subagents', 'agent-' + launch);
   writeFileSync(file + '.meta.json', JSON.stringify({ toolUseId: launch }));
   writeFileSync(file + '.jsonl', jsonl(rows) + (torn ? '\n{' : ''));
 }
+
+it.each([
+  { split: false, skillFirst: false },
+  { split: false, skillFirst: true },
+  { split: true, skillFirst: false },
+  { split: true, skillFirst: true },
+])(
+  'binds the whole response to its workflow (split $split, Skill first $skillFirst)',
+  async ({ split, skillFirst }) => {
+    for (const mode of ['typed', 'untyped', 'nested']) {
+      const nested = mode === 'nested';
+      const selected = nested
+        ? { ...skill, input: { skill: 'flow:deepen-plan' } }
+        : skill;
+      const tools = [conductor('child'), call('direct'), selected];
+      if (skillFirst) tools.reverse();
+      const response = split
+        ? tools.map((tool) => assistant([tool], 'one'))
+        : [assistant(tools, 'one')];
+      const file = transcript(mode, [
+        ...(mode === 'untyped' ? [] : [prompt(mode)]),
+        ...response,
+        result('direct'),
+      ]);
+      trace(mode, 'child', [assistant([call('inner')]), result('inner')]);
+      const rows = await measure([file]);
+      expect(rows).toMatchObject([
+        ...(nested
+          ? [
+              {
+                workflow: '/research:deep',
+                conductorLaunches: 0,
+                providerCalls: { exa: 1 },
+              },
+            ]
+          : []),
+        {
+          workflow: nested ? '/flow:deepen-plan' : '/research:deep',
+          conductorLaunches: 1,
+          tracedLaunches: 1,
+          providerCalls: { exa: nested ? 1 : 2 },
+        },
+      ]);
+      for (const row of rows) {
+        expect(row).not.toHaveProperty('mainTraceIncomplete');
+        expect(row).not.toHaveProperty('pendingProviderCalls');
+      }
+    }
+  }
+);
+
+it('ends a response at another message, a result, a human prompt or EOF', async () => {
+  const file = transcript('ends', [
+    assistant([conductor('outside')], 'previous'),
+    assistant([skill], 'current'),
+    assistant([conductor('one')], 'current'),
+    result('one'),
+    assistant([{ ...skill, id: 'second' }], 'current'),
+    assistant([conductor('two')], 'current'),
+    prompt('next'),
+    assistant([conductor('three')], 'current'),
+  ]);
+  for (const id of ['one', 'two', 'three'])
+    trace('ends', id, [assistant([call(id)]), result(id)]);
+  const rows = await measure([file]);
+  expect(rows).toHaveLength(3);
+  for (const row of rows) {
+    expect(row).toMatchObject({
+      conductorLaunches: 1,
+      tracedLaunches: 1,
+      providerCalls: { exa: 1 },
+    });
+  }
+});
+
+it('does not give ambiguous launch metadata to the last nested owner', async () => {
+  const file = transcript('collision', [
+    prompt('parent'),
+    assistant([conductor('reused')], 'first'),
+    assistant([conductor('reused')], 'nested'),
+    { ...assistant([skill]), isSidechain: true },
+    assistant([{ ...skill, input: { skill: 'flow:deepen-plan' } }], 'nested'),
+  ]);
+  trace('collision', 'reused', [
+    assistant([call('unknown')]),
+    result('unknown'),
+  ]);
+  const rows = await measure([file]);
+  expect(rows).toHaveLength(2);
+  for (const row of rows) {
+    expect(row).toMatchObject({
+      conductorLaunches: 1,
+      tracedLaunches: 0,
+      damagedLaunches: 1,
+      providerCalls: null,
+    });
+  }
+});
+
+it.each([false, true])(
+  'keeps non-provider conflicts when folding a Skill fragment (reverse: %s)',
+  async (reverse) => {
+    const uses = assistant([call('same')]);
+    const other = [
+      assistant([{ ...call('same'), name: 'Read' }]),
+      result('same'),
+    ];
+    const typed = session('typed', ['a'], 'typed', [researchSkill, uses]);
+    trace('typed', 'a', [uses]);
+    const fragment = session('copy', ['a'], null, [researchSkill, ...other]);
+    trace('copy', 'a', other);
+    expect(
+      await measure(reverse ? [fragment, typed] : [typed, fragment])
+    ).toMatchObject([
+      {
+        mainTraceIncomplete: true,
+        conductorLaunches: 1,
+        tracedLaunches: 0,
+        damagedLaunches: 1,
+        attemptedProviderCalls: null,
+        providerCalls: null,
+      },
+    ]);
+  }
+);
 
 it.each([false, true])(
   'joins a Skill-only fragment only to an unambiguous typed owner (reverse: %s)',
@@ -137,20 +262,22 @@ it.each([false, true])(
   }
 );
 
-it.each([false, true])(
-  'keeps conflicting provider IDs inconclusive for leads and conductors (reverse: %s)',
-  async (reverse) => {
+it.each([
+  { other: 'mcp__tavily__tavily_search', reverse: false },
+  { other: 'mcp__tavily__tavily_search', reverse: true },
+  { other: 'Read', reverse: false },
+  { other: 'Read', reverse: true },
+])(
+  'keeps conflicting provider IDs inconclusive for leads and conductors ($other, reverse $reverse)',
+  async ({ other, reverse }) => {
     function rows(providerTool: string) {
       return [
         assistant([{ ...call('disputed'), name: providerTool }, call('known')]),
-        result('disputed'),
+        ...(providerTool === other ? [result('disputed')] : []),
         result('known'),
       ];
     }
-    const files = [
-      'mcp__exa__web_search_exa',
-      'mcp__tavily__tavily_search',
-    ].map((tool, i) => {
+    const files = ['mcp__exa__web_search_exa', other].map((tool, i) => {
       const name = 'copy' + i;
       const file = session(name, ['a'], 'same', rows(tool));
       trace(name, 'a', rows(tool));
@@ -169,6 +296,29 @@ it.each([false, true])(
     ]);
   }
 );
+
+it('isolates unrelated non-provider IDs across launches and typed runs', async () => {
+  const local = [
+    assistant([{ ...call('shared'), name: 'Read' }]),
+    result('shared'),
+  ];
+  const files = [
+    session('one', ['local', 'real'], 'a', local),
+    transcript('two', [prompt('b'), assistant([call('shared')])]),
+  ];
+  trace('one', 'local', local);
+  trace('one', 'real', [assistant([call('shared')])]);
+  const rows = await measure([...files, ...files]);
+  expect(rows).toMatchObject([
+    {
+      tracedLaunches: 2,
+      pendingProviderCalls: { exa: 1 },
+      providerCalls: { exa: 0 },
+    },
+    { pendingProviderCalls: { exa: 1 }, providerCalls: { exa: 0 } },
+  ]);
+  for (const row of rows) expect(row).not.toHaveProperty('mainTraceIncomplete');
+});
 
 it.each([false, true])(
   'keeps damaged launches separate from clean launches across partial copies (reverse: %s)',

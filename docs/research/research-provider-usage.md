@@ -104,7 +104,10 @@ On December 13, a network-isolated Claude Code 2.1.335 preflight used a
 disposable one-slot ledger and three requests to one inert tool. Only the first
 reached the receiver. Claude reported matching denials for both the exhausted
 budget and the hook process exiting 1 without JSON. The live ledger started with
-its full allowance.
+its full allowance. A host listener received zero datagrams from the profile
+hook during both a successful preflight and a rejected one. The same listener
+received the control datagram sent outside the preflight. The project and
+profile files kept their original contents.
 
 This measures host enforcement and reporting on the fixture. Typical production
 request counts, provider billing, and live answer-quality comparisons remain
