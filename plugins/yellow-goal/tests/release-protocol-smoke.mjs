@@ -157,7 +157,7 @@ try {
   // Offline rendering has no approval path or executor. Never start a v3 worker.
   const expected = {
     baseSha: before.head, prompt: 'Check the fixture', maxAttempts: 2, maxTurns: '3',
-    allowedPaths: ['src/**'], roMounts: [],
+    allowedPaths: ['src/**'], roMounts: [], allowedTools: ['Read(./**)'],
     requiredChecks: [JSON.stringify({ id: 'fixture', command: 'true', cwd: '.' })],
     bundleDir: path.join(scratch, 'bundle'), spendLedger: path.join(scratch, 'ledger'),
     perActionUsd: '0.5', totalUsd: '1', authMode: 'subscription',
@@ -168,7 +168,7 @@ try {
     '--required-check', expected.requiredChecks[0],
     '--max-attempts', String(expected.maxAttempts), '--max-turns', expected.maxTurns,
     '--per-action-usd', expected.perActionUsd, '--total-usd', expected.totalUsd,
-    '--auth-mode', expected.authMode, '--allowed-tool', 'Read(./**)',
+    '--auth-mode', expected.authMode, '--allowed-tool', expected.allowedTools[0],
     '--bundle-dir', expected.bundleDir,
     '--spend-ledger', expected.spendLedger,
   ];
