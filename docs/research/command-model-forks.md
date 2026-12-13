@@ -132,11 +132,18 @@ runner used the following changes to the launcher and checks.
    session ID for the qualified command and then `Continue the fixture.` Pass
    the table argument only for debt. Test the short names separately in fresh
    sessions.
-4. Override `Messages.reply` to return fixed text and reject second requests and
-   tool calls. Check the full user text block against the installed body after
-   root and argument substitution, including empty arguments. Record the actual
-   model, effort, tool schemas and history from each request. Check task IDs,
-   main turns, hook responses, terminal result and session ID in the stream. No
+4. Reset the server's turn and a POST counter before each CLI invocation.
+   Override `Messages._read_request` to increment that counter after the parent
+   method reads the body, before `do_POST` looks up a cached reply. Override
+   `Messages.reply` to return fixed text. Reject tool calls and require exactly
+   one POST and one generated reply per invocation. Identical retries can reuse
+   a reply. The second direct install and the fork each recorded 18 POSTs in 18
+   invocations. The first direct run and short-name checks counted generated
+   replies only, so they cannot rule out retries.
+5. Check the full user text block against the installed body after root and
+   argument substitution, including empty arguments. Record the actual model,
+   effort, tool schemas and history from each request. Check task IDs, main
+   turns, hook responses, terminal result and session ID in the stream. No
    workflow tools ran.
 
 ### Limits on interpretation
