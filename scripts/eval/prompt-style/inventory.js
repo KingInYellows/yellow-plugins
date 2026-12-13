@@ -306,10 +306,16 @@ async function inventory(
   )
     .split('\0')
     .filter(Boolean);
+  const deleted = new Set(
+    execFileSync('git', ['ls-files', '--deleted', '-z', '--', 'plugins'], {
+      cwd: realRoot,
+      encoding: 'utf8',
+    }).split('\0')
+  );
   const rows = [];
   // Git lists the same path for each unmerged index stage.
   for (const file of new Set(paths)) {
-    if (file.startsWith('plugins/yellow-jules/')) continue;
+    if (deleted.has(file) || file.startsWith('plugins/yellow-jules/')) continue;
     const source = readSource(realRoot, file);
     if (source === null) {
       onSkip(file);

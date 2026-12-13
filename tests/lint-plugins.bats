@@ -220,8 +220,8 @@ setup_style_fixture() {
 
 write_style_exception() {
   local digest line_digest
-  digest=$(sha256sum "$prompt" | cut -d' ' -f1)
-  line_digest=$(printf '%s' "$(head -n 1 "$prompt")" | sha256sum | cut -d' ' -f1)
+  digest=$(node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync(0)).digest("hex"))' < "$prompt") || return 1
+  line_digest=$(node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync(0,"utf8").split("\n")[0]).digest("hex"))' < "$prompt") || return 1
   printf '%s\n' '- rule: emphasis' '  reason: Preserve the required heading.' \
     "  lineSha256: $line_digest" '  locations:' "    $prompt:1: $digest" > "$exceptions"
 }
@@ -334,4 +334,15 @@ write_style_exception() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"0 error(s), 1 warning(s)"* ]]
   [[ "$output" == *"'memory: true' is likely a no-op"* ]]
+}
+
+@test "prompt style: an unstaged rename scans only the new prompt" {
+  setup_style_fixture
+  printf '%s\n' 'Be thorough.' > "$prompt"
+  git add "$prompt"
+  mv "$prompt" plugins/sample/commands/renamed.md
+  run bash "$LINT_SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"renamed.md"* ]]
+  [[ "$output" != *"source unavailable"* ]]
 }
