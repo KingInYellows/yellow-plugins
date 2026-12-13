@@ -260,6 +260,9 @@ class Launch:
 def launches(events, root, meta):
     """Match top-level Agent calls to host results and background completions."""
     reads, agents, tasks = {}, {}, {}
+    invalid = 0
+    approved = {f"{plugin}:review:{agent.stem}" for plugin in ("yellow-review", "yellow-core")
+                for agent in (replay.ROOT / "plugins" / plugin / "agents/review").glob("*.md")}
     diff = proof.input_diff(root, meta)
     seen_input = False
     for event in events:
@@ -287,8 +290,10 @@ def launches(events, root, meta):
                     reads[parent, key] = args
                 if not parent and block["name"] in ("Agent", "Task"):
                     name = args.get("subagent_type", "")
-                    if key in agents or not re.fullmatch(r"yellow-(?:review|core):review:[a-z0-9-]+", name):
-                        raise ValueError("ambiguous agent launch")
+                    if key in agents or not isinstance(name, str) or name not in approved:
+                        # Never include unknown model-supplied names in reports.
+                        invalid += 1
+                        continue
                     failed = not seen_input or args.get("run_in_background") is not True
                     agents[key] = Launch(name, args.get("prompt", ""), failed)
             if event.get("type") != "user" or block.get("type") != "tool_result":
@@ -312,14 +317,28 @@ def launches(events, root, meta):
     models = {call.name: call.model for call in calls if call.model}
     returns = {call.name: call.findings for call in calls if call.complete}
     return {"read": seen_input, "launched": launched, "completed": completed, "failed": missing,
+            "invalid_launches": invalid,
             "reviewer_models": models, **proof.reviewer_evidence(completed, inputs, returns)}
 
 
+def metering(events):
+    """Result costs are cumulative. Keep the highest observed value even on failure."""
+    results = [e for e in events if e.get("type") == "result"]
+    amounts = [e.get("total_cost_usd") for e in results]
+    valid = [n for n in amounts if isinstance(n, (int, float)) and not isinstance(n, bool)
+             and 0 <= n < float("inf")]
+    cost = max(valid, default=None)
+    complete = (cost is not None and len(valid) == len(results) and valid[-1] == cost
+                and events[-1] is results[-1])
+    return {"cost_usd": cost, "cost_complete": complete}
+
+
 def grade(events, root, meta, candidate, unchanged, stage_root=None):
-    result = events[-1] if events else {}
     evidence = launches(events, root, meta)
     inits = [e for e in events if e.get("type") == "system" and e.get("subtype") == "init"]
     results = [e for e in events if e.get("type") == "result"]
+    result = results[-1] if results else {}
+    cost = metering(events)
     limits = [e.get("rate_limit_info", {}) for e in events if e.get("type") == "rate_limit_event"]
     model = inits[0].get("model") if inits else None
     registered = bool(inits) and all(SLASH in e.get("slash_commands", []) for e in inits)
@@ -339,12 +358,14 @@ def grade(events, root, meta, candidate, unchanged, stage_root=None):
     actual = [name for name in evidence["completed"] if name.rsplit(":", 1)[-1] in replay.SURFACE]
     always = {"yellow-review:review:" + name for name in ALWAYS}
     checks = {
+        "cli_exit": meta.get("returncode", 0) == 0,
+        "agent_launches": not evidence["invalid_launches"],
         "registered": registered,
         "staged_plugins": bool(inits) and all(
             proof.staged_plugins(e, stage_root or root.parent) for e in inits),
         "registered_roster": proof.frozen_roster(meta["case"], candidate, evidence, model),
         "isolated": isolated and local_tools(events, root),
-        "all_results_clean": clean and result.get("type") == "result",
+        "all_results_clean": clean and bool(results) and events[-1] is result,
         "subscription": allowed and first_party,
         "unchanged": unchanged,
         "models": model and {model, *evidence["reviewer_models"].values()} <= usage.keys(),
@@ -353,7 +374,7 @@ def grade(events, root, meta, candidate, unchanged, stage_root=None):
         "targets": actual == expected,
         "always_on": always.issubset(evidence["completed"]),
         "unique": len(evidence["completed"]) == len(set(evidence["completed"])),
-        "cost": 0 < result.get("total_cost_usd", 0) <= meta["cap_usd"],
+        "cost": cost["cost_complete"] and 0 < cost["cost_usd"] <= meta["cap_usd"],
     }
     failures = [key for key, ok in checks.items() if not ok]
     dispatch_passed = not failures
@@ -367,7 +388,7 @@ def grade(events, root, meta, candidate, unchanged, stage_root=None):
             "registered": registered, "model": model, "command": TYPED,
             "unchanged": unchanged, "dispatch_passed": dispatch_passed,
             "passed": not failures, "failed_checks": failures,
-            "cost_usd": result.get("total_cost_usd"),
+            **cost,
             "model_usage": usage, "turns": sum(e.get("num_turns", 0) for e in results)}
 
 
@@ -375,12 +396,19 @@ def compare(before, after):
     """Compare one complete, matched pair. A missing unrelated agent cannot win."""
     keys = ("case", "file", "editorial", "source_base", "source_head", "base_sha", "head_sha",
             "diff_sha256", "input_sha256", "reviewer_sha256", "profile", "runner_sha256", "cli", "cap_usd",
-            "model", "command")
+            "command")
     for key in keys:
         if before[key] != after[key]:
             raise ValueError(f"different {key} across reports")
     if before.get("candidate") is not False or after.get("candidate") is not True:
         raise ValueError("expected a baseline and candidate, in order")
+    if any(row.get("incomplete") or (row.get("returncode") and not row.get("model"))
+           for row in (before, after)):
+        return {"case": before["case"], "before": None, "after": None,
+                "dispatch_passed": False, "yield_verified": False,
+                "missing_findings": None, "passed": False, "failed_checks": ["incomplete_trial"]}
+    if before["model"] != after["model"]:
+        raise ValueError("different model across reports")
     previous, current = before["launched"], after["launched"]
     dropped = {"yellow-review:review:" + name for name in replay.READINESS}
     expected = [n for n in previous if not before["editorial"] or n not in dropped]
@@ -405,19 +433,106 @@ def compare(before, after):
             "failed_checks": [key for key, ok in checks.items() if not ok]}
 
 
+class AuthError(ValueError):
+    """Only fixed diagnostics. Never echo account data or CLI stderr."""
+
+
 def max_env():
     # No API, cloud or model overrides. Restricted mode ignores local settings.
     env = {k: os.environ[k] for k in ("HOME", "PATH", "SHELL", "LANG", "CLAUDE_CONFIG_DIR")
            if k in os.environ}
     # As in review-gate/eval.py, let the outer subprocess timeout bound the wait.
     env["CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"] = "0"
-    status = json.loads(subprocess.check_output(
-        ["claude", "auth", "status", "--json"], env=env, stderr=subprocess.DEVNULL, timeout=30
-    ))
-    if (status.get("loggedIn") is not True or status.get("authMethod") != "claude.ai"
+    try:
+        status = json.loads(subprocess.check_output(
+            ["claude", "auth", "status", "--json"], env=env, stderr=subprocess.DEVNULL, timeout=30
+        ))
+    except subprocess.CalledProcessError as err:
+        raise AuthError(f"claude auth status exited {err.returncode}") from None
+    except (OSError, subprocess.TimeoutExpired, ValueError) as err:
+        raise AuthError(f"claude auth status failed ({type(err).__name__})") from None
+    if (not isinstance(status, dict) or status.get("loggedIn") is not True
+            or status.get("authMethod") != "claude.ai"
             or status.get("apiProvider") != "firstParty" or status.get("subscriptionType") != "max"):
-        raise ValueError("expected the authorized first-party Max subscription")
+        raise AuthError("claude auth status did not confirm first-party Max")
     return env
+
+
+def diagnostic(err):
+    """Name the failed operation and source line without private exception text."""
+    frame = err.__traceback__
+    location = "dispatch"
+    while frame:
+        code = frame.tb_frame.f_code
+        if code.co_filename in (__file__, proof.__file__, replay.__file__):
+            location = f"{Path(code.co_filename).name}:{frame.tb_lineno} {code.co_name}"
+        frame = frame.tb_next
+    return f"{type(err).__name__} at {location}"
+
+
+def write_report(root, row):
+    pending = root / "report.tmp"
+    pending.write_text(json.dumps(row, indent=2) + "\n")
+    pending.replace(root / "report.json")
+
+
+def read_trace(path):
+    """Only an LF separates JSON records. Keep usage after a damaged record."""
+    events = []
+    malformed = False
+    with path.open("rb") as lines:
+        for line in lines:
+            if not line.strip():
+                continue
+            try:
+                event = json.loads(line)
+            except ValueError:
+                malformed = True
+                continue
+            if isinstance(event, dict):
+                events.append(event)
+            else:
+                malformed = True
+    return events, malformed
+
+
+def _attempt(root, meta, candidate, before, budget):
+    if not valid_budget(budget):
+        raise ValueError("model runs require a local budget in (0, 5]")
+    env = max_env()
+    meta["cap_usd"] = budget
+    meta["cli"] = subprocess.check_output(
+        ["claude", "--version"], env=env, stderr=subprocess.DEVNULL, text=True, timeout=30
+    ).strip()
+    workspace = root / "fixture"
+    trace_path = root / "trace.jsonl"
+    # If the parent is interrupted, this attempt still counts against the bar.
+    failed = {**meta, "candidate": candidate, "command": TYPED, "incomplete": True,
+              "dispatch_passed": False, "yield_verified": False, "target_yield_verified": False,
+              "passed": False, "failed_checks": ["interrupted"], "cost_usd": None,
+              "cost_complete": False, "returncode": None}
+    write_report(root, failed)
+    problems = []
+    try:
+        with trace_path.open("xb") as trace, (root / "stderr.txt").open("xb") as stderr:
+            proc = subprocess.run(["claude", *launch_args(root, budget)], cwd=workspace / "review",
+                                  env=env, stdout=trace, stderr=stderr, timeout=1800, check=False)
+        failed["returncode"] = proc.returncode
+    except subprocess.TimeoutExpired:
+        problems.append("timeout")
+    except OSError as err:
+        return {**failed, "failed_checks": ["launch_error"], "diagnostic": diagnostic(err)}
+    events, malformed = read_trace(trace_path)
+    if malformed or (not events and not problems):
+        problems.append("invalid_trace")
+    if problems:
+        return {**failed, "failed_checks": problems, "cost_usd": metering(events)["cost_usd"]}
+    try:
+        return grade(events, workspace, {**meta, "returncode": failed["returncode"]}, candidate,
+                     before == snapshot(workspace))
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError) as err:
+        return {**failed, **metering(events), "failed_checks": ["grading_error"],
+                "diagnostic": diagnostic(err)}
 
 
 def run(root, fixture, candidate, budget):
@@ -442,18 +557,9 @@ def run(root, fixture, candidate, budget):
         raise ValueError("unexpected fixture header or dirty tree")
     if budget is None:
         return {**meta, "candidate": candidate, "dry_run": True}
-    if not valid_budget(budget):
-        raise ValueError("model runs require a local budget in (0, 5]")
-    env = max_env()
-    meta["cap_usd"] = budget
-    meta["cli"] = subprocess.check_output(
-        ["claude", "--version"], env=env, text=True, timeout=30
-    ).strip()
-    with (root / "trace.jsonl").open("xb") as trace, (root / "stderr.txt").open("xb") as stderr:
-        subprocess.run(["claude", *launch_args(root, budget)], cwd=workspace / "review", env=env,
-                       stdout=trace, stderr=stderr, timeout=1800, check=True)
-    events = [json.loads(line) for line in (root / "trace.jsonl").read_text().splitlines() if line]
-    return grade(events, workspace, meta, candidate, before == snapshot(workspace))
+    report = _attempt(root, meta, candidate, before, budget)
+    write_report(root, report)
+    return report
 
 
 def main():
@@ -489,11 +595,17 @@ def main():
     root = Path(tempfile.mkdtemp(prefix="dispatch-", dir=out))
     try:
         report = run(root, fixtures[args.case], args.candidate, args.budget_usd if args.run else None)
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as err:
-        print(f"Incomplete ({type(err).__name__}). Artifacts: {root}", file=sys.stderr)
+    except AuthError as err:
+        print(f"{err}. Verify the local Max login before retrying.", file=sys.stderr)
         return 2
-    (root / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as err:
+        print(f"Incomplete ({diagnostic(err)}). Artifacts: {root}", file=sys.stderr)
+        return 2
+    if report.get("dry_run"):
+        write_report(root, report)
     print(root / "report.json")
+    if report.get("incomplete"):
+        return 2
     return 0 if report.get("dry_run") or report["passed"] else 1
 
 

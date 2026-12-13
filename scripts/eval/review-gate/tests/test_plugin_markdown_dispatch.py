@@ -92,6 +92,19 @@ class DispatchTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 dispatch.max_env()
 
+    def test_failed_auth_identifies_the_check_without_repeating_private_output(self):
+        err = subprocess.CalledProcessError(7, ["private command"], stderr=b"private diagnostic")
+        with (patch.object(subprocess, "check_output", side_effect=err),
+              patch.object(dispatch, "run", side_effect=lambda *_: dispatch.max_env()),
+              patch.object(sys, "argv", ["dispatch.py", "current-model-wording",
+                                         "--out", str(self.root), "--run", "--budget-usd", "1"]),
+              patch.dict(os.environ, CI=""), patch.object(sys, "stderr", new_callable=StringIO) as log):
+            self.assertEqual(dispatch.main(), 2)
+            self.assertIn("auth status", log.getvalue())
+            self.assertIn("7", log.getvalue())
+            self.assertNotIn("private command", log.getvalue())
+            self.assertNotIn("private diagnostic", log.getvalue())
+
     def test_searching_parent_cannot_expose_staging_or_trace(self):
         workspace = self.root / "fixture"
         (workspace / "review").mkdir(parents=True)
@@ -320,6 +333,33 @@ class DispatchTest(unittest.TestCase):
         events = self.events()
         events[-1]["total_cost_usd"] = 2
         self.assertFalse(self.passes(events))
+
+    def test_unknown_agent_and_ambiguous_ids_fail_without_losing_usage(self):
+        for bad_name in ("unexpected-agent", None, "yellow-review:review:wrong/private",
+                         "yellow-review:review:unexpected-fixture-agent"):
+            events = self.events()
+            events[2]["message"]["content"][0]["input"]["subagent_type"] = bad_name
+            row = dispatch.grade(events, self.root, self.meta, False, True)
+            self.assertFalse(row["dispatch_passed"])
+            self.assertIn("agent_launches", row["failed_checks"])
+            self.assertEqual(row["cost_usd"], 1)
+            self.assertNotIn("private", json.dumps(row))
+        events = self.events()
+        events.insert(3, events[2])
+        self.assertFalse(self.passes(events))
+
+    def test_trailing_partial_trace_preserves_known_spend_without_passing(self):
+        events = self.events() + [{"type": "system"}]
+        row = dispatch.grade(events, self.root, self.meta, False, True)
+        self.assertFalse(row["passed"])
+        self.assertEqual(row["cost_usd"], 1)
+        self.assertFalse(row["cost_complete"])
+        for value in (None, True, -1, float("nan"), float("inf"), "1"):
+            events = self.events()
+            events[-1]["total_cost_usd"] = value
+            row = dispatch.grade(events, self.root, self.meta, False, True)
+            self.assertIsNone(row["cost_usd"])
+            self.assertFalse(row["passed"])
 
     def test_exact_registered_models_and_roster(self):
         self.meta["case"] = "current-model-wording"
@@ -591,31 +631,67 @@ class DispatchTest(unittest.TestCase):
             self.assertEqual(args, ["claude", *dispatch.launch_args(workspace.parent, 1.5)])
             self.assertEqual(kwargs["env"]["CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"], "0")
             self.assertEqual(kwargs["timeout"], 1800)
+            self.assertIs(kwargs["check"], False)
+            receipt = json.loads((workspace.parent / "report.json").read_text())
+            self.assertFalse(receipt["passed"])
+            self.assertTrue(receipt["incomplete"])
+            self.assertIsNone(receipt["cost_usd"])
             calls.append(workspace)
-            if outcome == 2:
+            if outcome == "timeout":
                 raise subprocess.TimeoutExpired(args, kwargs["timeout"])
-            for event in self.events(workspace=workspace):
-                kwargs["stdout"].write((json.dumps(event) + "\n").encode())
-            if outcome == 1:
+            events = self.events(workspace=workspace)
+            if outcome == "grading":
+                events[0]["message"]["content"] = [None]
+            if outcome == "unexpected":
+                events[2]["message"]["content"][0]["input"]["subagent_type"] = "private name"
+            if outcome == "budget":
+                events[-1].update(subtype="error_max_budget_usd", is_error=True, total_cost_usd=1.6)
+            if outcome == "unicode":
+                events[0]["extra"] = "one\u2028two\u2029three\u0085four"
+            if outcome == "bad_trace":
+                kwargs["stdout"].write(b"private unparsable line\n")
+            for event in events:
+                kwargs["stdout"].write((json.dumps(event, ensure_ascii=False) + "\n").encode())
+            if outcome == "changed":
                 (workspace / "review/extra").write_text("unexpected\n")
-            return subprocess.CompletedProcess(args, 0)
+            return subprocess.CompletedProcess(args, 3 if outcome in ("budget", "exit") else 0)
 
         cmd = ["dispatch.py", "sample", "--out", str(self.root / "runs"), "--run",
                "--budget-usd", "1.50"]
         with (self.source(), patch.object(sys, "argv", cmd), patch.dict(os.environ, CI=""),
               patch.object(subprocess, "run", side_effect=standin), patch.object(sys, "stdout"),
               patch.object(sys, "stderr")):
-            for outcome in (0, 1, 2):
-                with self.subTest(exit_code=outcome):
-                    self.assertEqual(dispatch.main(), outcome)
+            outcomes = {"ok": 0, "changed": 1, "timeout": 2, "unicode": 0,
+                        "budget": 1, "exit": 1, "unexpected": 1, "bad_trace": 2, "grading": 2}
+            for outcome, code in outcomes.items():
+                with self.subTest(outcome=outcome):
+                    self.assertEqual(dispatch.main(), code)
                     report = calls[-1].parent / "report.json"
-                    if outcome == 2:
-                        self.assertFalse(report.exists())
-                        continue
                     row = json.loads(report.read_text())
-                    self.assertEqual(row["failed_checks"], ["unchanged"] if outcome else [])
                     self.assertEqual(row["cli"], "fixture CLI")
-        self.assertEqual(len(calls), 3)
+                    self.assertEqual(row["passed"], code == 0)
+                    self.assertEqual(row["dispatch_passed"], code == 0)
+                    self.assertNotIn("private", report.read_text())
+                    if outcome == "changed":
+                        self.assertEqual(row["failed_checks"], ["unchanged"])
+                    if outcome == "unexpected":
+                        self.assertIn("agent_launches", row["failed_checks"])
+                        self.assertEqual(row["cost_usd"], 1)
+                    if outcome == "grading":
+                        self.assertIn("dispatch.py:", row["diagnostic"])
+                        self.assertIn("grading_error", row["failed_checks"])
+                    if outcome in ("budget", "exit"):
+                        self.assertEqual(row["returncode"], 3)
+                        self.assertIn("cli_exit", row["failed_checks"])
+                        self.assertEqual(row["cost_usd"], 1.6 if outcome == "budget" else 1)
+                        self.assertTrue(row["cost_complete"])
+                    if code == 2:
+                        self.assertEqual(row["cost_usd"], None if outcome == "timeout" else 1)
+                        self.assertEqual(row["cost_complete"], outcome == "grading")
+                        failed = dispatch.compare(row, {**row, "candidate": True})
+                        self.assertFalse(failed["passed"])
+                        self.assertIsNone(failed["missing_findings"])
+        self.assertEqual(len(calls), len(outcomes))
 
     def test_direct_calls_require_the_same_local_cap_as_the_cli(self):
         with patch.dict(os.environ, CI=""):

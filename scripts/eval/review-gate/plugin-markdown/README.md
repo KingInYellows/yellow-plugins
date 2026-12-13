@@ -110,6 +110,15 @@ reviewers, completion status and usage. The report separates `dispatch_passed`
 from `yield_verified`. A raw finding has no disposition. This experiment does
 not apply fixes or decide which findings to keep.
 
+Before each model launch, the runner writes an incomplete `report.json` and
+replaces it atomically after grading. Keep every attempt in the denominator,
+including interrupted runs, unexpected reviewers and nonzero CLI exits. Exit 1
+means a failed check. Exit 2 means a setup error or an incomplete attempt. Check
+the private report and trace before retrying. A failed run may still consume
+usage. Include its recorded cost. When `cost_complete` is false, the highest
+observed cumulative cost is only a lower bound. A null cost is unknown. Withhold
+cost comparisons until every attempt is accounted for.
+
 - Require the pinned diff read, unchanged HEAD, index, refs and working tree,
   successful host launch and correlated completion for each agent. Verify that
   the host loaded exactly one inline copy of each staged plugin from its
