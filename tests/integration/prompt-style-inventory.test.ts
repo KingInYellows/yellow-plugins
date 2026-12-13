@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   mkdirSync,
   mkdtempSync,
@@ -9,6 +9,7 @@ import {
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
@@ -17,6 +18,73 @@ const { inspect, inventory } = createRequire(import.meta.url)(
 );
 
 describe('prompt style inventory', () => {
+  it('finds emphasized negatives in ordinary sentences and wrapped prose', async () => {
+    expect(
+      await inspect(
+        [
+          'Do NOT edit.',
+          'We do',
+          'NOT edit.',
+          'DO NOT edit.',
+          'Do not edit.',
+          "Example: 'do NOT edit'.",
+        ].join('\n')
+      )
+    ).toEqual([
+      { line: 1, rule: 'emphasis' },
+      { line: 2, rule: 'emphasis' },
+      { line: 4, rule: 'emphasis' },
+    ]);
+  });
+
+  it('writes readable JSON once per conflicted path and signals skipped sources separately', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'prompt-cli-'));
+    const file = 'plugins/example/commands/one.md';
+    const cli = fileURLToPath(
+      new URL('../../scripts/eval/prompt-style/inventory.js', import.meta.url)
+    );
+    const run = () =>
+      spawnSync(
+        process.execPath,
+        [
+          '-e',
+          'require(process.argv[1]).main(process.cwd()).then(code=>{ process.exitCode=code; })',
+          cli,
+        ],
+        { cwd: root, encoding: 'utf8' }
+      );
+    try {
+      execFileSync('git', ['init', '-q', root]);
+      mkdirSync(dirname(join(root, file)), { recursive: true });
+      writeFileSync(join(root, file), 'Do NOT leave.');
+      const blob = execFileSync('git', ['hash-object', '-w', file], {
+        cwd: root,
+        encoding: 'utf8',
+      }).trim();
+      const index = [1, 2, 3]
+        .map((stage) => `100644 ${blob} ${stage}\t${file}\n`)
+        .join('');
+      execFileSync('git', ['update-index', '--index-info'], {
+        cwd: root,
+        input: index,
+      });
+      const ok = run();
+      expect(ok.status).toBe(0);
+      expect(ok.stderr).toBe('');
+      expect(JSON.parse(ok.stdout)).toEqual([
+        { file, findings: [{ line: 1, rule: 'emphasis' }] },
+      ]);
+      rmSync(join(root, file));
+      const short = run();
+      expect(short.status).toBe(1);
+      expect(JSON.parse(short.stdout)).toEqual([]);
+      expect(short.stderr.trim().split('\n')).toHaveLength(1);
+      expect(short.stderr).toContain(file);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('counts each rule once per table row and includes heading prose', async () => {
     expect(
       await inspect(

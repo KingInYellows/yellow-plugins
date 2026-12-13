@@ -12,7 +12,10 @@ const { isMap, parseDocument } = require('yaml');
 const { scanFences } = require('../../lib/markdown-fences');
 
 const RULES = [
-  ['emphasis', /\b(?:MUST(?:\s+NOT)?|NEVER|ALWAYS|DO\s+NOT|CRITICAL)\b/],
+  [
+    'emphasis',
+    /\b(?:MUST(?:\s+NOT)?|NEVER|ALWAYS|(?:DO|[Dd]o)\s+NOT|CRITICAL)\b/,
+  ],
   ['exhortation', /\bbe\s+(?:thorough|conservative)\b/i],
   ['delegation', /\balways\s+(?:delegate|spawn\s+a\s+subagent)\b/i],
   [
@@ -27,6 +30,16 @@ const RULES = [
 const QUOTES =
   /"[^"]*"|“[^”]*”|(?<![\p{L}\p{N}\uFFFC])'(?:[^']|(?<=[\p{L}\p{N}\uFFFC])'(?=[\p{L}\p{N}]))*'(?![\p{L}\p{N}])|‘[^’]*’/gu;
 
+function hasClosingFence({ start, end, indent }, lines, marker) {
+  if (end.line <= start.line) return false;
+  const continuation = indent?.at(-1) ?? 1;
+  if (start.column > 1 && continuation === 1) return false;
+  const closer = lines[end.line - 1].slice(continuation - 1).trim();
+  return (
+    closer.startsWith(marker) && [...closer].every((ch) => ch === marker[0])
+  );
+}
+
 // The Markdown parser handles examples, including indentation and tabs. It
 // permits a lazy continuation even inside an unclosed list or quote fence.
 // Repair only those container boundaries, preserving all other block syntax.
@@ -38,16 +51,7 @@ function markFences(node, lines, scan) {
     if (marker) {
       // A literal greater-than sign inside a list fence is code. Scanning
       // it as a blockquote can split an already closed parser node.
-      const closer = lines[end.line - 1]
-        .slice((node.position.indent?.at(-1) ?? 1) - 1)
-        .trim();
-      if (
-        end.line > start.line &&
-        closer.startsWith(marker) &&
-        [...closer].every((ch) => ch === marker[0]) &&
-        (start.column === 1 || node.position.indent?.at(-1) > 1)
-      )
-        return;
+      if (hasClosingFence(node.position, lines, marker)) return;
       for (let i = start.line - 1; i < end.line; i++) scan[i] = lines[i];
     }
   }
@@ -239,7 +243,8 @@ async function inventory(root, onSkip = reportSkipped) {
     .split('\0')
     .filter(Boolean);
   const rows = [];
-  for (const file of paths) {
+  // Git lists the same path for each unmerged index stage.
+  for (const file of new Set(paths)) {
     if (file.startsWith('plugins/yellow-jules/')) continue;
     const source = readSource(realRoot, file);
     if (source === null) {
@@ -252,14 +257,24 @@ async function inventory(root, onSkip = reportSkipped) {
   return rows;
 }
 
+async function main(root) {
+  let skipped = false;
+  const result = await inventory(root, (file) => {
+    skipped = true;
+    reportSkipped(file);
+  });
+  process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+  return skipped ? 1 : 0;
+}
+
 if (require.main === module) {
-  inventory(path.resolve(__dirname, '../../..'))
-    .then((result) =>
-      process.stdout.write(JSON.stringify(result, null, 2) + '\n')
-    )
+  main(path.resolve(__dirname, '../../..'))
+    .then((code) => {
+      process.exitCode = code;
+    })
     .catch((error) => {
       console.error(error.message);
       process.exitCode = 1;
     });
 }
-module.exports = { inspect, inventory };
+module.exports = { inspect, inventory, main };
