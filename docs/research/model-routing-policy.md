@@ -13,8 +13,11 @@ which is kept for history.
   evidence lives.
 
 Three agents intentionally inherit the lead session's model. All 79 pinned
-agents specify effort, including `knowledge-compounder` on Sonnet/medium.
-This page lists the tiers, reasons, verification steps and rollback procedure.
+agents specify effort, including `knowledge-compounder` on Sonnet/medium. This
+page lists the tiers, reasons, verification steps and rollback procedure. See
+[turn limits and project instructions](agent-turn-decisions.md) for each agent's
+decision and the [installed runtime checks](agent-frontmatter-runtime.md) for
+field support.
 
 ## Tiers
 
@@ -107,6 +110,14 @@ Phase 3 verdicts (CLAUDE-187; eval on 2026-10-26 with
 | `knowledge-compounder` Category Classifier                      | inherits (unchanged)                                       | Sonnet and Haiku at `medium` agreed with the filed category two times in three, Haiku at `low` slightly less (61%), and the misses were borderline docs, so the eval cannot separate the models |
 | `/optimize` judge                                               | sonnet / medium, set at dispatch (was the session's model) | Opus, Sonnet and Haiku each ranked the planted flaw last in every run, in both orderings. Sonnet keeps a margin over Haiku for subtler flaws                                                    |
 
+The [December 12 replay](category-classifier-replay.md#haiku-result) supersedes
+the October Category Classifier verdict. The definition change on Sonnet
+improved strict replies from 105/126 to 124/126 without a measured saving. With
+those definitions fixed, Haiku at medium effort passed 21/21 cases at an
+API-equivalent cost 91.57% below the mean of the matched Sonnet runs. Dispatch
+the classifier on Haiku at medium effort. The Context Analyzer and Related Docs
+Finder stay on Haiku at low effort.
+
 Phase 3 leftovers (CLAUDE-194; eval on 2026-10-28 with
 `scripts/eval/model-swap/fixtures/2026-10-28-haiku-phase3b.json`, every case
 graded on the reply and on the files the run leaves):
@@ -134,8 +145,9 @@ in `2026-10-29-council-cli-real.json` but has not produced results yet):
 | `yellow-council` opencode-reviewer | sonnet / medium (was haiku / low) | Sonnet 6/6. Haiku passed 3/9 at `low` and 6/9 at `medium`, the misses being a skipped CLI call, prose in place of the `verdict=` contract and the same ad-hoc redaction                                                                                            |
 
 All 34 sonnet agents that had no `effort:` now pin `medium`, which is what they
-ran at under a 5.5 session's default effort, so V5 is clean.
-`knowledge-compounder` gained its own medium effort pin in `c353b6b90`.
+ran at under a 5.5 session's default effort, so V5 is clean. In October,
+`knowledge-compounder` was exempt because its sub-agents handle the heavy work.
+The November 7 update pinned it to medium effort in `c353b6b90`.
 
 ## Requirements
 
@@ -269,19 +281,16 @@ yellow-review's `review-ledger.sh`, CLAUDE-314) adds field data; the
     6 vitest (Haiku failed the contract check on 2026-10-28).
 - **Opus → Sonnet:** research-conductor, in a run with its MCP sources.
 - **Other:**
-  - The compounder's Category Classifier stays on Sonnet at medium effort.
-    The [December 12 definition replay](category-classifier-replay.md) improved
-    strict replies from 105/126 to 124/126 with no measured saving. A model
-    swap still needs a comparison on that calibrated production role. The
-    Solution Extractor and Prevention Strategist are synthesis tasks.
+  - The compounder's Solution Extractor and Prevention Strategist are synthesis
+    tasks. Both still inherit Sonnet.
   - Conditional Opus reviewers in `/flow:work`.
 
-The
-[December model-swap fixtures and conductor procedure][routing-2026-12-06]
+The [December model-swap fixtures and conductor procedure][routing-2026-12-06]
 specify the classifier calibration, conditional reviewer controls, and
 live-source grades.
 
-[routing-2026-12-06]: ../../scripts/eval/model-swap/fixtures/2026-12-06-routing/README.md
+[routing-2026-12-06]:
+  ../../scripts/eval/model-swap/fixtures/2026-12-06-routing/README.md
 
 **Phase 3** tightens the plugin-markdown reviewer triggers in `/review:pr`. The
 router stays deferred. If revisited, use an add-only Haiku pass on top of a
