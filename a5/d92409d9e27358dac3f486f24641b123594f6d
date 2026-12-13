@@ -1,0 +1,30 @@
+docs/research/agent-frontmatter-runtime.md
+  s_27b4262e97fd58::t_d147d269e61961 110-112,141-145
+  s_27b4262e97fd58::t_3cb0f611cc0b8d 113-115,123-125,133-135,147-150
+  s_27b4262e97fd58::t_022c48b03f2823 146
+scripts/eval/frontmatter/test_agent_policy.py
+  s_27b4262e97fd58::t_3cb0f611cc0b8d 1-15,17-18,20-21,23-25,29-31,33,45
+  s_27b4262e97fd58::t_7c298948fc69bb 16,19,22,26-28,32,34-44,46
+docs/research/model-routing-policy.md
+  s_27b4262e97fd58::t_d147d269e61961 19-21
+docs/research/agent-turn-decisions.md
+  s_27b4262e97fd58::t_d147d269e61961 1-6,8-11,14-31,36-147,149-150,152-180
+  s_27b4262e97fd58::t_7c298948fc69bb 32-35
+  s_27b4262e97fd58::t_3cb0f611cc0b8d 7,12-13,148,151
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a5d92409d9e27358dac3f486f24641b123594f6d",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
