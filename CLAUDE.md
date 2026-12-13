@@ -47,6 +47,9 @@ pnpm changeset                # create a changeset for plugin file changes
 pnpm apply:changesets         # version + run scripts/sync-manifests.js
 ```
 
+Run the [manual prompt-style inventory](scripts/eval/prompt-style/README.md)
+when surveying shipped prose for the per-plugin style sweep.
+
 Run a single Vitest file: `pnpm vitest run path/to/file.test.ts`. Bats shell
 tests: run `bats tests/` inside any `plugins/<name>/` whose `tests/` holds
 `.bats` files (`yellow-core` also has a required nested suite at
@@ -61,6 +64,9 @@ requires `validate-versions`, `contract-drift`, `security-audit`, `build`,
 `changeset-check`, `plugin-shell-tests`, `yellow-review-shell-tests`,
 `shell-compat-tests`, `goal-engine-compat`, `eval-offline`, and
 `claude-plugin-validate`.
+
+For per-workflow subagent and cache metrics, see the attribution fields and
+sample limits in [the cost baseline](docs/research/workflow-cost-baseline.md).
 
 ## Architecture in Four Facts
 

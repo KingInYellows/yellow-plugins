@@ -2,8 +2,9 @@
 
 The knowledge-compounder asks a child to choose the category and slug for a
 solution. The December 12, 2026 replay separates an instruction change from a
-model change. The production role inherits Sonnet 5.5 at medium effort. This
-comparison keeps that setting fixed.
+model change. The first comparison kept the original production setting of
+Sonnet 5.5 at medium effort. The [second comparison](#haiku-result) changed only
+the classifier model.
 
 ## Unchanged builds
 
@@ -63,6 +64,44 @@ conflicting case 19 target. The Sonnet child returned a valid reply that the
 parent relayed verbatim. The two dispatch checks used $0.0436341 and $0.0331126
 API-equivalent respectively, outside the direct replay totals.
 
-Keep Sonnet at medium effort and adopt the category distinctions and shorter
-slug guidance. Mean usage per 63-row run rose from $0.1352692 to $0.1580077
-API-equivalent, within the baseline spread. There is no measured saving.
+The first change kept Sonnet at medium effort and adopted the category
+distinctions and shorter slug guidance. Mean usage per 63-row run rose from
+$0.1352692 to $0.1580077 API-equivalent, within the baseline spread. The
+instruction change produced no measured saving.
+
+## Registered Haiku comparison
+
+Freeze the role as merged at `16188676f`, the CLI at 2.1.335 and the prompt,
+case order and grader from the calibrated comparison. Keep `EVAL_ALLOW_BASH=0`,
+medium effort and one fresh session per row. Only the classifier model may
+change. Leave the Context Analyzer and Related Finder alone.
+
+The two unchanged Sonnet reference scores are 63/63 (100%) and 61/63 (96.83%) at
+three repetitions, a 3.17 point gap. Both clear the 95% saturation threshold.
+Replay each of the 21 cases once on Haiku 5.5 and repeat each failed case twice
+more. Reject a case with two failures, any lost category or a failed
+consolidation override. Keep partial or inconclusive evidence out of adoption.
+
+Compare the first repetition of each baseline to the candidate. The reference
+runs passed 21/21 and 20/21 at $0.1361485 and $0.0806845 API-equivalent. Their
+mean was $0.1084165 and the spread was $0.055464. Require both the initial
+candidate and its total including retries to cost less than $0.0529525. Require
+a real foreground delegation that preserves the calibrated task, model, effort
+and override before adopting a new route. A direct model replay alone cannot
+show that the host can make that dispatch.
+
+## Haiku result
+
+Haiku 5.5 at medium effort passed 21/21 strict replies on the first attempt. All
+labels appeared first, both conflicting targets took precedence and the
+unsupported category returned exactly `CATEGORY_FAILED`. No case needed a retry.
+The
+[matched runs](../../scripts/eval/model-swap/results-2026-12-12.md#model-comparison)
+used $0.0091361 API-equivalent for Haiku, 91.57% below the Sonnet reference
+mean. This measures the isolated classifier on these cases.
+
+The foreground check confirmed a Sonnet parent could dispatch a Haiku child with
+explicit medium effort and preserve the calibrated task and override. The parent
+reformatted the instructions. The child received every task word and the
+original fenced data. Pin only the Category Classifier on normal extraction. No
+savings estimate applies to the whole workflow.

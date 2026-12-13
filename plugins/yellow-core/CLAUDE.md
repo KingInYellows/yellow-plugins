@@ -55,10 +55,12 @@ it before editing a command, library or the staging pipeline.
   durable-bar counterfactual (ported from Compound Engineering). The paragraph
   between the `durable-bar` markers must stay byte-identical in both files;
   RULE 22 in `validate-agent-authoring.js` enforces it.
-- During normal extraction the Category Classifier chooses the solution's
-  category by the reusable fix and aims for a three-to-five-word slug within
-  50 characters. A valid consolidation target takes precedence. An invalid
-  target yields `CATEGORY_FAILED` and stops the pipeline.
+- During normal extraction dispatch the Category Classifier on Haiku at
+  medium effort. The Context Analyzer and Related Docs Finder stay on Haiku
+  at low effort. The classifier chooses the solution's category by the
+  reusable fix and aims for a three-to-five-word slug within 50 characters.
+  A valid consolidation target takes precedence. An invalid target yields
+  `CATEGORY_FAILED` and stops the pipeline.
 - Solution docs may carry an optional single-line `retire_when` (the outside
   change that retires them; `validate-solutions.js` blocks other shapes with
   SOL-002). `compound-lifecycle` checks it read-only in Step 4a; a met

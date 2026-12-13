@@ -182,9 +182,9 @@ conversation context (last 25 turns or the problem-solving session) with
 injection fencing.
 
 **Subagent model:** dispatch the Context Analyzer and the Related Docs Finder
-with `model: "haiku"` and `effort: "low"`; the other four inherit this
-agent's model. Both held full accuracy on Haiku in the CLAUDE-187 eval
-(`docs/research/model-routing-policy.md`, "Phase 3 verdicts").
+with `model: "haiku"` and `effort: "low"` (CLAUDE-187). Dispatch the Category
+Classifier with `model: "haiku"` and `effort: "medium"` (CLAUDE-319). The other
+three inherit this agent's model. See `docs/research/model-routing-policy.md`.
 
 **Fast paths skip the Vocabulary Extractor too** — when a fast path skips
 Phase 1, record `CONCEPTS.md: not scanned (fast path)` in the M3 preview so
