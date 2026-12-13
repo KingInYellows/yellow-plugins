@@ -1,0 +1,25 @@
+scripts/eval/model-swap/eval.py
+  s_27b4262e97fd58::t_e10fabb2c15cf9 430-437,451-452,470-484,498-499,502-503,826,857-858,860-863,898-911,914,919,923-926,929-930,934-936
+scripts/eval/model-swap/README.md
+  s_27b4262e97fd58::t_7c1013268303db 214-218,229-233
+scripts/eval/model-swap/tests/test_eval.py
+  s_27b4262e97fd58::t_7c1013268303db 966-980,1087-1089
+  s_27b4262e97fd58::t_21519259b6372e 926-965,1003-1006
+  s_27b4262e97fd58::t_7c9a619b57ef94 7,650-658,682,688-693,759-776,795-827
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ff56594f73ba9559d4bab910e76c24801207601d",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
