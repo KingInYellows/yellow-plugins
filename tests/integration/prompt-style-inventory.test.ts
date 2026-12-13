@@ -18,6 +18,27 @@ const { inspect, inventory } = createRequire(import.meta.url)(
 );
 
 describe('prompt style inventory', () => {
+  it('masks raw HTML examples without hiding adjacent prose or shifting line numbers', async () => {
+    const source = [
+      '<PRE class="language-text"><code>',
+      'Do NOT edit.',
+      '',
+      'NEVER displayed as an instruction.',
+      '</code></PRE> You MUST confirm first.',
+      '',
+      'Inline <code>ALWAYS</code> and <kbd>NEVER</kbd>.',
+      '',
+      '<div>Be thorough. <samp>DO NOT</samp></div>',
+      '',
+      'Do NOT skip the final decision.',
+    ].join('\n');
+    expect(await inspect(source)).toEqual([
+      { line: 5, rule: 'emphasis' },
+      { line: 9, rule: 'exhortation' },
+      { line: 11, rule: 'emphasis' },
+    ]);
+  });
+
   it('finds emphasized negatives in ordinary sentences and wrapped prose', async () => {
     expect(
       await inspect(

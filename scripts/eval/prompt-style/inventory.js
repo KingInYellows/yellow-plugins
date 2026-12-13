@@ -96,7 +96,17 @@ function appendTextWithLines(out, value, startLine) {
   }
 }
 
-const INLINE_LEAF_TEXT = { inlineCode: '\uFFFC', html: ' ', break: '\n' };
+const INLINE_LEAF_TEXT = { inlineCode: '\uFFFC', break: '\n' };
+
+// Markdown can return <pre> as one HTML block, but <code> inside a
+// paragraph as separate opening and closing nodes with normal text inside.
+// Match pairs after joining those nodes. Preserve UTF-16 and line offsets.
+const HTML_LITERAL =
+  /<!--[\s\S]*?-->|<(pre|code|kbd|samp)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>/gi;
+
+function maskExample(value) {
+  return value.replace(/[^\n]/g, ' ');
+}
 
 function nodeStartLine(node) {
   return node.position ? node.position.start.line : 1;
@@ -104,6 +114,10 @@ function nodeStartLine(node) {
 
 function leafText(node) {
   if (node.type === 'text') return node.value || '';
+  if (node.type === 'html') {
+    const value = node.value || '';
+    return /^<\/?(?:pre|code|kbd|samp)(?:\s|>)/i.test(value) ? value : ' ';
+  }
   if (Object.hasOwn(INLINE_LEAF_TEXT, node.type)) {
     return INLINE_LEAF_TEXT[node.type];
   }
@@ -123,10 +137,7 @@ function collectInlineVisible(node, out) {
 function extractNodeProse(node) {
   const out = { chars: [], lines: [] };
   if (node.type === 'html') {
-    const cleaned = (node.value || '').replace(/<!--[\s\S]*?-->/g, (m) =>
-      m.replace(/[^\n]/g, ' ')
-    );
-    appendTextWithLines(out, cleaned, node.position.start.line);
+    appendTextWithLines(out, node.value || '', node.position.start.line);
     return { text: out.chars.join(''), lines: out.lines };
   }
   collectInlineVisible(node, out);
@@ -135,7 +146,8 @@ function extractNodeProse(node) {
 
 function matchProseRules(prose, lines, startOffset, findings) {
   const masked = prose
-    .replace(QUOTES, (s) => s.replace(/[^\n]/g, ' '))
+    .replace(HTML_LITERAL, maskExample)
+    .replace(QUOTES, maskExample)
     .replaceAll('\uFFFC', ' ');
   for (const [rule, pattern] of RULES) {
     const re = new RegExp(pattern.source, pattern.flags + 'g');
