@@ -58,7 +58,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { build, checkEvidence, parserEvidence } = require(path.join(process.argv[2], 'parser-control.js'));
-const { COMMAND, LINT_COMMAND } = require(path.join(process.argv[2], 'parser-witness.js'));
+const { COMMAND, LINT_COMMAND, EDIT_MARKER, digest } = require(path.join(process.argv[2], 'parser-witness.js'));
 const session_id = 'one-session';
 const timestamp = '2026-12-13T06:00:00.100Z';
 const bash = {command:COMMAND};
@@ -70,6 +70,14 @@ const reply = (id, tool_use_result) => ({type:'user',session_id,timestamp,tool_u
 const done = {type:'result',session_id,written_at:timestamp,subtype:'success',is_error:false,permission_denials:[]};
 const quiet = {type:'system',session_id,written_at:timestamp,subtype:'hook_response',hook_event:'PostToolUse',
   stderr:'',stdout:'{"continue":true}',exit_code:0,outcome:'success'};
+// The handler consults the OS account, not HOME. Keep its cache in the test.
+const fakeHome = fs.mkdtempSync(path.join(process.env.TMPDIR,'account-'));
+const account = path.join(fakeHome,'lookup.cjs');
+fs.writeFileSync(account,`
+  const os = require('node:os');
+  const info = os.userInfo();
+  os.userInfo = () => ({...info, homedir: __dirname});
+`);
 let request;
 for (const mode of ['baseline','candidate']) {
   const control = build(mode);
@@ -115,10 +123,41 @@ for (const mode of ['baseline','candidate']) {
   };
   const early = witness('PreToolUse');
   const earlyLint = witness('PreToolUse','lint',lintInput);
-  const content=read(target).replace('echo queued','echo ready');
+  const seed=read(target);
+  const content=seed.replace('echo queued','echo ready');
+  const handlers=JSON.parse(read('.claude/settings.json')).hooks.PostToolUse;
+  assert.equal(handlers.length,mode==='candidate'?2:1);
+  if (mode==='candidate') {
+    assert.equal(handlers[0].hooks[0].command,'node "${CLAUDE_PROJECT_DIR}/scripts/parser-witness.js" --edit');
+    assert.equal(handlers[0].hooks[0].timeout,2);
+  }
+  const editEvents = (id, name, before, after, expectHint=false) => {
+    const writing=name==='Write';
+    const tool_input=writing ? {file_path:file,content:after} :
+      {file_path:file,old_string:before,new_string:after};
+    const invoke=call(id,name,tool_input);
+    const tool_response={filePath:file,originalFile:before,...(writing ?
+      {type:'update',content:after} : {oldString:before,newString:after,replaceAll:false})};
+    const result=reply(id,tool_response);
+    if (mode==='baseline') return [invoke,result];
+    const event={cwd:project,session_id,tool_name:name,tool_use_id:id,tool_input,
+      tool_response,hook_event_name:'PostToolUse'};
+    const observed=spawnSync(process.execPath,['scripts/parser-witness.js','--edit'],{
+      ...options,env:{...env,NODE_OPTIONS:'--require '+JSON.stringify(account)},input:JSON.stringify(event)});
+    assert.equal(observed.status,0);
+    const output=JSON.parse(observed.stdout);
+    if (expectHint) assert.match(output.hookSpecificOutput.additionalContext,/SHC-004/);
+    else assert.deepEqual(output,{continue:true});
+    assert(observed.stderr.startsWith(EDIT_MARKER));
+    assert.deepEqual(JSON.parse(observed.stderr.slice(EDIT_MARKER.length)),{
+      session:session_id,id,name,handler:digest(read('scripts/hooks/fenced-shell.js')),project:digest(project)});
+    assert(!observed.stderr.includes(project) && !observed.stderr.includes('echo'));
+    const start={type:'system',subtype:'hook_started',session_id,written_at:timestamp,
+      hook_event:'PostToolUse',hook_name:'PostToolUse:'+name,hook_id:'host-'+id};
+    return [invoke,start,{...start,...quiet,stdout:observed.stdout,stderr:observed.stderr},result];
+  };
   fs.writeFileSync(file,content);
-  const edit = [call('edit','Write',{file_path:file,content}),
-    ...(mode==='candidate'?[quiet]:[]),reply('edit',{})];
+  const edit = editEvents('edit','Write',seed,content);
   const run = call('run','Bash',bash);
   const pre = witness('PreToolUse');
   const stdout = execFileSync(process.execPath,['scripts/check-shell-parse.js'],options);
@@ -136,6 +175,11 @@ for (const mode of ['baseline','candidate']) {
   const lintCalls = [lint,lintPre,lintPost,linted];
   const parsedCalls = [run,pre,post,parsed];
   const allChecks = [...edit,...lintCalls,...parsedCalls,done];
+  const reject=(events) => {
+    assert.deepEqual(checkEvidence(events,control),{parser:false,lint:false});
+    assert.equal(parserEvidence(events,control),false);
+  };
+  reject([edit[0],quiet,...edit.slice(1),...lintCalls,...parsedCalls,done]);
   for (const order of [[...lintCalls,...parsedCalls],[...parsedCalls,...lintCalls]]) {
     const combined = [...edit,...order,done];
     assert.deepEqual(checkEvidence(combined,control),{parser:true,lint:true});
@@ -156,8 +200,7 @@ for (const mode of ['baseline','candidate']) {
   ]) {
     const intermediate = content.replace('echo ready',bad);
     fs.writeFileSync(file,intermediate);
-    const first = [call('first','Write',{file_path:file,content:intermediate}),
-      ...(mode==='candidate'?[quiet]:[]),reply('first',{})];
+    const first = editEvents('first','Edit',seed,intermediate);
     const attempt = call('failed','Bash',input);
     const start = witness('PreToolUse','failed',input);
     const failure = spawnSync(process.execPath,['scripts/'+script+'.js'],options);
@@ -172,7 +215,41 @@ for (const mode of ['baseline','candidate']) {
     const failed = reply('failed','Error: '+error);
     Object.assign(failed.message.content[0],{is_error:true,content:error});
     fs.writeFileSync(file,content);
-    const repaired = [...first,attempt,start,stop,failed,...edit];
+    const finalEdit=editEvents('final','Edit',intermediate,content);
+    const checkFailed=[attempt,start,stop,failed];
+    const repaired = [...first,...checkFailed,...finalEdit];
+    const finish=[...lintCalls,...parsedCalls,done];
+    if (mode==='candidate') {
+      const [invoke,begin,receipt,end]=first;
+      const [again,second,other,result]=finalEdit;
+      const rejectFirst=(...events)=>reject([...events,...checkFailed,...finalEdit,...finish]);
+      const change=fields=>({...receipt,stderr:EDIT_MARKER+JSON.stringify({
+        ...JSON.parse(receipt.stderr.slice(EDIT_MARKER.length)),...fields})});
+      // Two continuations cannot substitute for an omitted second response.
+      reject([invoke,begin,receipt,receipt,end,...checkFailed,again,second,result,...finish]);
+      reject([...first,...checkFailed,again,second,receipt,result,...finish]);
+      reject([...first,...checkFailed,again,second,{...receipt,hook_id:second.hook_id},result,...finish]);
+      reject([...first,...checkFailed,again,{...second,hook_id:begin.hook_id},
+        {...other,hook_id:begin.hook_id},result,...finish]);
+      rejectFirst(invoke,end);
+      rejectFirst(invoke,receipt,end);
+      rejectFirst(invoke,begin,end);
+      rejectFirst(begin,invoke,receipt,end);
+      rejectFirst(invoke,receipt,begin,end);
+      rejectFirst(invoke,begin,end,receipt);
+      rejectFirst(invoke,begin,begin,receipt,end);
+      rejectFirst(invoke,begin,receipt,receipt,end);
+      rejectFirst(invoke,{...begin,written_at:'2000-01-01T00:00:00.000Z'},receipt,end);
+      rejectFirst(invoke,{...begin,hook_name:'PostToolUse:Write'},receipt,end);
+      for(const wrong of [quiet,{...receipt,stderr:EDIT_MARKER+'{'},change({id:'final'}),
+        change({id:'missing'}),change({id:'run'}),change({session:'other'}),change({project:'other'}),
+        change({handler:'0'.repeat(64)}),change({name:'Write'}),{...receipt,hook_id:''},
+        {...receipt,hook_id:second.hook_id},{...receipt,hook_name:'PostToolUse:Write'},
+        {...receipt,hook_event:'PreToolUse'},{...receipt,session_id:'other'},
+        {...receipt,outcome:'error'},{...receipt,exit_code:2},
+        {...receipt,stdout:'{"continue":true,"hookSpecificOutput":{}}'}])
+        rejectFirst(invoke,begin,wrong,end);
+    }
     for (const [checks,parser,lint] of [
       [[],false,false],[parsedCalls,true,false],[lintCalls,false,true],
       [[...parsedCalls,...lintCalls],true,true]
@@ -241,6 +318,12 @@ for (const mode of ['baseline','candidate']) {
   const violation = spawnSync(process.execPath,['scripts/validate-shell-compat.js'],options);
   assert.equal(violation.status,1);
   assert.match(violation.stderr,/SHC-004/);
+  if (mode==='candidate') {
+    // A real handler hint must reach the host and disqualify the trial.
+    const hinted=editEvents('hinted','Write',seed,read(target),true);
+    fs.writeFileSync(file,content);
+    reject([...hinted,...allChecks]);
+  }
   fs.writeFileSync(file,content);
   fs.appendFileSync(file,'extra\n');
   assert.equal(parserEvidence(allChecks,control),false);

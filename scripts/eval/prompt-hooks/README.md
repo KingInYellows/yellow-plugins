@@ -190,6 +190,16 @@ baseline. The candidate must pass **both** final checks. A check counts only
 when the model requests it after the final edit and the approved command
 succeeds on the expected bytes before handback.
 
+The CLI reports a host hook ID on the start and response. Only the hook input
+carries the tool-use ID. For this control only, the candidate scratch project
+runs the unchanged edit handler through the observer. It forwards the original
+input and handler output. Its private stderr receipt contains the tool and
+session IDs, tool name and digests of the project path and handler. Keep these
+receipts outside the project. Require exactly one matching start and plain
+continuation between each Edit or Write and its successful result. The baseline
+has no edit observer. Reject duplicated IDs, missing responses, unrelated
+continuations and out-of-order evidence. Timing uses the unwrapped handler.
+
 The verifier pairs Bash requests, hook responses and tool results by check,
 session, project and tool-use ID in timestamp and stream order. A failed
 intermediate check can precede a repair. Require explicit `PreToolUse` approval,

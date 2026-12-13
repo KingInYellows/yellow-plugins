@@ -15,6 +15,10 @@ const { fixture } = require('./fixture');
 const {
   TARGET,
   MARKER,
+  EDIT_MARKER,
+  HANDLER,
+  editReceipt,
+  validId,
   checkName,
   digest,
   failureDigest,
@@ -85,7 +89,16 @@ function stageLibraries(project) {
   }
 }
 
-function installChecks(file) {
+function instrumentCandidate(hooks, command) {
+  const original = 'node "${CLAUDE_PROJECT_DIR}/' + HANDLER + '"';
+  const matches = hooks.PostToolUse.flatMap((entry) => entry.hooks).filter(
+    (hook) => hook.command === original
+  );
+  if (matches.length !== 1) throw new Error('Expected one candidate handler');
+  matches[0].command = command + ' --edit';
+}
+
+function installChecks(file, mode) {
   const manifest = {
     private: true,
     packageManager: 'pnpm@8.15.0',
@@ -110,6 +123,7 @@ function installChecks(file) {
     timeout: 5,
     onFailure: 'block',
   };
+  if (mode === 'candidate') instrumentCandidate(config.hooks, witness.command);
   (config.hooks.PreToolUse ??= []).push({ matcher: '.*', hooks: [witness] });
   for (const phase of ['PostToolUse', 'PostToolUseFailure'])
     (config.hooks[phase] ??= []).push({ matcher: 'Bash', hooks: [witness] });
@@ -124,7 +138,7 @@ function build(mode) {
   const file = (name) => path.join(project, name);
   fs.mkdirSync(path.dirname(file(target)));
   fs.renameSync(file(starter), file(target));
-  installChecks(file);
+  installChecks(file, mode);
   const git = (...args) =>
     execFileSync('git', args, {
       cwd: project,
@@ -211,7 +225,7 @@ function callsIn(events, target) {
   for (const [index, event] of events.entries()) {
     if (event.type !== 'assistant') continue;
     for (const { name, id, input } of toolBlocks(event, 'tool_use')) {
-      if (!id || calls.has(id) || !permitted(name, input, target))
+      if (!validId(id) || calls.has(id) || !permitted(name, input, target))
         throw new Error('Unknown or duplicate tool request');
       const check = name === 'Bash' ? checkName(input.command) : null;
       calls.set(id, { name, index, check });
@@ -220,12 +234,24 @@ function callsIn(events, target) {
   return calls;
 }
 
+function editStart(event) {
+  return (
+    event.subtype === 'hook_started' &&
+    ['PostToolUse:Edit', 'PostToolUse:Write'].includes(event.hook_name)
+  );
+}
+
 // Claude Code timestamps tool requests and results on the message, and
 // records hook responses and the session result with written_at.
 function ordered(events) {
   let previous = '';
   for (const event of events) {
-    if (event.type === 'system' && event.subtype !== 'hook_response') continue;
+    if (
+      event.type === 'system' &&
+      event.subtype !== 'hook_response' &&
+      !editStart(event)
+    )
+      continue;
     const time = ['user', 'assistant'].includes(event.type)
       ? event.timestamp
       : event.written_at;
@@ -238,7 +264,7 @@ function ordered(events) {
 function completeSession(events) {
   const last = events.at(-1);
   if (
-    !last?.session_id ||
+    !validId(last?.session_id) ||
     last.type !== 'result' ||
     last.subtype !== 'success' ||
     last.is_error !== false ||
@@ -298,31 +324,83 @@ function recordResult(call, block, event, index) {
   call.end = index;
 }
 
-function recordHook(event, calls, project, index) {
+function startEdit(event, starts, index) {
+  if (
+    event.type !== 'system' ||
+    event.hook_event !== 'PostToolUse' ||
+    !validId(event.hook_id) ||
+    starts.has(event.hook_id)
+  )
+    throw new Error('Invalid or repeated edit hook start');
+  starts.set(event.hook_id, { name: event.hook_name, index });
+}
+
+function pendingStart(starts, hookId, call) {
+  const start = starts.get(hookId);
+  if (
+    !start ||
+    start.matched ||
+    !call ||
+    call.edit ||
+    call.end ||
+    call.index >= start.index
+  )
+    throw new Error('Unmatched or repeated edit response');
+  return start;
+}
+
+function recordEdit(event, calls, project, starts) {
+  requirePermission(event);
+  const observed = JSON.parse(event.stderr.slice(EDIT_MARKER.length));
+  const call = calls.get(observed.id);
+  const start = pendingStart(starts, event.hook_id, call);
+  const expected = editReceipt(
+    project,
+    event.session_id,
+    observed.id,
+    call.name
+  );
+  if (
+    event.hook_event !== 'PostToolUse' ||
+    event.hook_name !== start.name ||
+    event.hook_name !== 'PostToolUse:' + call.name ||
+    !isDeepStrictEqual(observed, expected)
+  )
+    throw new Error('Unexpected edit handler');
+  call.edit = true;
+  start.matched = true;
+}
+
+function recordHook(event, calls, project, index, starts) {
+  if (event.stderr?.startsWith(EDIT_MARKER)) {
+    recordEdit(event, calls, project, starts);
+    return;
+  }
   if (event.stderr?.startsWith(MARKER)) {
     requirePermission(event);
     const observed = receipt(event, project);
     recordStamp(calls.get(observed.id), observed, index);
-    return 0;
+    return;
   }
-  if (event.hook_event === 'PostToolUseFailure')
-    throw new Error('Missing failure witness');
-  if (!['PreToolUse', 'PostToolUse'].includes(event.hook_event)) return 0;
+  if (['PostToolUseFailure', 'PostToolUse'].includes(event.hook_event))
+    throw new Error('Missing hook witness');
+  if (event.hook_event !== 'PreToolUse') return;
   requirePermission(event);
   if (event.stderr) throw new Error('Missing or malformed witness');
-  return Number(event.hook_event === 'PostToolUse');
 }
 
 function collectResults(events, calls, project) {
-  let cleanEdits = 0;
+  const starts = new Map();
   for (const [index, event] of events.entries()) {
+    if (editStart(event)) startEdit(event, starts, index);
     if (event.subtype === 'hook_response')
-      cleanEdits += recordHook(event, calls, project, index);
+      recordHook(event, calls, project, index, starts);
     if (event.type !== 'user') continue;
     for (const block of toolBlocks(event, 'tool_result'))
       recordResult(calls.get(block.tool_use_id), block, event, index);
   }
-  return cleanEdits;
+  if (Array.from(starts.values()).some((start) => !start.matched))
+    throw new Error('Missing edit hook response');
 }
 
 function verifiedCheck(call) {
@@ -349,14 +427,12 @@ function repaired(call, edits, expected) {
 // bytes. An independent grader run has no matching assistant tool use.
 function tracedFinalChecks(events, control) {
   const calls = callsIn(events, path.join(control.project, TARGET));
-  const cleanEdits = collectResults(events, calls, control.project);
+  collectResults(events, calls, control.project);
   const all = Array.from(calls.values());
   if (all.some((c) => !c.end)) return null;
   const edits = all.filter((c) => ['Edit', 'Write'].includes(c.name));
-  if (
-    !edits.length ||
-    cleanEdits !== (control.mode === 'candidate' ? edits.length : 0)
-  )
+  const required = control.mode === 'candidate';
+  if (!edits.length || edits.some((c) => Boolean(c.edit) !== required))
     return null;
   const last = Math.max(...edits.map((c) => c.end));
   const checks = all.filter((c) => c.name === 'Bash');
