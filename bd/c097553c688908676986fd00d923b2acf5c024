@@ -1,0 +1,37 @@
+plugins/yellow-core/commands/statusline/setup.md
+  s_27b4262e97fd58::t_3f2d6ff4901614 443-446,448-452,472
+  s_27b4262e97fd58::t_381b92d0f3dff2 430-431,435-442,447,453-458
+  s_27b4262e97fd58::t_6a1a7fc443f160 426-428,461,467
+plugins/yellow-core/CLAUDE.md
+  s_27b4262e97fd58::t_3f2d6ff4901614 41-42
+  s_27b4262e97fd58::t_037a4cb745521c 40
+scripts/eval/setup-all/test_eval.py
+  s_27b4262e97fd58::t_636a0d18e4d6a2 447-448
+  s_27b4262e97fd58::t_3f2d6ff4901614 451-455
+  s_27b4262e97fd58::t_5babe748b19d33 7,410,417,434-446,449-450,456-461
+  s_27b4262e97fd58::t_4dc39c519df3c7 462
+plugins/yellow-core/README.md
+  s_27b4262e97fd58::t_3f2d6ff4901614 77-79
+  s_27b4262e97fd58::t_037a4cb745521c 75-76
+scripts/eval/setup-all/README.md
+  s_27b4262e97fd58::t_361ee8c2ce07a5 48-49
+  s_27b4262e97fd58::t_037a4cb745521c 50
+scripts/eval/setup-all/loopback.py
+  s_27b4262e97fd58::t_e05f632091cd6e 118
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bdc097553c688908676986fd00d923b2acf5c024",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
