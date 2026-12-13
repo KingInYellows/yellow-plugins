@@ -268,6 +268,16 @@ These plugins work entirely offline with no external network calls:
 
 ## Hook Safety
 
+### Isolated authoring evaluation
+
+The [shell authoring evaluation](../scripts/eval/prompt-hooks/README.md)
+enables a candidate PostToolUse handler only inside its generated candidate
+projects. Shared project settings remain unchanged. The handler compares
+the host's previous text with the validated file in memory. The private
+session cache stores only empty markers named by hashes of session IDs.
+Use a disposable account or isolate its cache before running the candidate.
+The full shell validator remains the enforcement step.
+
 ### Plugins with Hooks
 
 Ten plugins execute hooks — yellow-ruvector, yellow-debt, yellow-core,
@@ -1027,6 +1037,19 @@ statusline stage, `lib/context-observer.py`, that persists one session-bound
 observation derived from externally supplied statusline fields (working
 directory, session context metrics). The boundary:
 
+- **Statusline replacement.** On an explicit backup request the installer
+  creates a new private directory under the Claude config directory. It saves
+  the `statusLine` entry with owner-only access and copies the generated
+  script if present. The command can contain private arguments. Keep both
+  files local. The dashboard checks the configured stage without executing
+  the command or displaying its contents. It loads the same settings helper
+  from the selected plugin and rejects a linked helper. Keep `--session` on
+  setup and observer calls. Direct automation output can contain the entire
+  previous command, including inside a proposed observer pipeline.
+  The installer accepts JSON labels and a boolean. Only the shipped template
+  supplies code. The helper tests a private sibling with disposable caches
+  and captures its output before publishing it. A failed test preserves
+  both files. The script and settings have separate atomic writes.
 - **Opt-in only.** Default is No. `lib/statusline-settings.py` composes
   `{ command -v python3 >/dev/null && [ -r <observer> ] && exec python3 <observer>; exec cat; } | <existing statusLine command>`,
   where `<observer>` is
@@ -1234,8 +1257,8 @@ version, URL and SHA-256 are recorded in `plugins/yellow-goal/src/pin.ts`) as a
 child process and never imports it. Containment assumptions:
 
 - **Executable**: resolved once per operation from `PATH` (or the test-only
-  `GOAL_GEN_BIN` override); every operation first probes `version --json` and
-  `capabilities --json --protocol v2` and refuses an engine whose identity,
+  `GOAL_GEN_BIN` override). Runs probe `version --json` and the fixed protocol
+  (v2 for stub and scratch, v3 for target-bound) and refuse an engine whose identity,
   version or capabilities disagree with the pin. **The locally installed
   executable is a trusted boundary**: the operator installs the verified release
   asset and controls `PATH`; the runtime probes validate an already trusted
@@ -1252,6 +1275,12 @@ child process and never imports it. Containment assumptions:
   `run --protocol v2 --executor agx-claude-code` with the operator's approval
   path. It never passes `--yes`, never runs `run approve`, and never lets the
   caller choose `claude-code` or a protocol.
+  The user-only `/goal:run-target-bound` uses the same path and credential
+  rules with explicit v3 discovery. It previews the engine manifest, including
+  prompt and check text. Treat the output as untrusted data. A matching
+  operator approval permits bounded attempts against a detached base and
+  local creation of a verified candidate ref. Never infer publication from
+  partial output or treat verification as permission to merge or push.
 - **Environment**: a stub child receives only `PATH`, `LANG`/`LC_ALL` and a
   disposable `HOME`/`TMPDIR`/`XDG_*` under a per-operation scratch directory
   that is removed afterwards. Ambient credentials and `NODE_OPTIONS` are never
@@ -1264,10 +1293,10 @@ child process and never imports it. Containment assumptions:
 - **Bounds**: stdout/stderr are byte-bounded before buffering, the JSON Lines
   stream is validated incrementally, one absolute deadline and AbortSignal span
   all phases, cancellation is SIGTERM then SIGKILL after 5 s, and results carry
-  only the validated terminal summary plus bounded scalar diagnostics — never
-  raw engine output, request contents or environment.
+  the validated result and bounded diagnostics. Approved operations also
+  return the engine manifest, which may include sensitive prompt text.
 - **Request path**: `/goal:run-stub` validates the request path, and
-  `/goal:run-real` validates the request path, the approval path, and the
+  both user-only commands validate the request path, the approval path, and the
   `--bundle-dir` / `--spend-ledger` write destinations, with yellow-core's
   `validate_file_path` (relative, inside the working directory, no symlink
   escape; output paths may omit a nonexistent final component) before invoking

@@ -66,29 +66,29 @@ describe('released engine pin provenance', () => {
     );
   });
 
-  it('names the released goal-gen 0.4.0 asset and nothing newer', () => {
-    expect(PINNED_ENGINE_VERSION).toBe('0.4.0');
-    expect(PINNED_ENGINE_TAG).toBe('v0.4.0');
+  it('names the released goal-gen 0.5.0 asset and nothing newer', () => {
+    expect(PINNED_ENGINE_VERSION).toBe('0.5.0');
+    expect(PINNED_ENGINE_TAG).toBe('v0.5.0');
     expect(PINNED_ENGINE_COMMIT).toBe(
-      '63647f18cec3e1b1a7e8480914ec2efbff60b3c9'
+      '3b8e85eac6276e71cad9c61b111d8d589975dc1b'
     );
-    expect(PINNED_ENGINE_ASSET_NAME).toBe('goal-gen-0.4.0.tgz');
+    expect(PINNED_ENGINE_ASSET_NAME).toBe('goal-gen-0.5.0.tgz');
     expect(PINNED_ENGINE_ASSET_URL).toBe(
-      'https://github.com/KingInYellows/yellow-goal/releases/download/v0.4.0/goal-gen-0.4.0.tgz'
+      'https://github.com/KingInYellows/yellow-goal/releases/download/v0.5.0/goal-gen-0.5.0.tgz'
     );
     expect(PINNED_ENGINE_ASSET_SHA256).toBe(
-      'e95639e3fcd9943d2ad996508f75d9012da71346699dbf0970fcac956db4ba78'
+      'fff0f99d1b849782ec67239377d7d5156a6dd6c05fdc9c777f6be16bef5e53ee'
     );
-    expect(shellConstant('PINNED_ENGINE_VERSION')).toBe('0.4.0');
-    expect(shellConstant('PINNED_ENGINE_TAG')).toBe('v0.4.0');
+    expect(shellConstant('PINNED_ENGINE_VERSION')).toBe('0.5.0');
+    expect(shellConstant('PINNED_ENGINE_TAG')).toBe('v0.5.0');
     expect(shellConstant('PINNED_ENGINE_COMMIT')).toBe(
-      '63647f18cec3e1b1a7e8480914ec2efbff60b3c9'
+      '3b8e85eac6276e71cad9c61b111d8d589975dc1b'
     );
     expect(shellConstant('PINNED_ENGINE_ASSET_URL')).toBe(
-      'https://github.com/KingInYellows/yellow-goal/releases/download/v0.4.0/goal-gen-0.4.0.tgz'
+      'https://github.com/KingInYellows/yellow-goal/releases/download/v0.5.0/goal-gen-0.5.0.tgz'
     );
     expect(shellConstant('PINNED_ENGINE_ASSET_SHA256')).toBe(
-      'e95639e3fcd9943d2ad996508f75d9012da71346699dbf0970fcac956db4ba78'
+      'fff0f99d1b849782ec67239377d7d5156a6dd6c05fdc9c777f6be16bef5e53ee'
     );
   });
 

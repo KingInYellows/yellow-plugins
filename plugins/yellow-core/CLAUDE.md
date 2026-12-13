@@ -13,13 +13,33 @@ Comprehensive dev toolkit for TypeScript, Python, Rust, and Go projects.
 - Write tests for non-trivial logic
 - **Shell libraries and zsh:** Markdown blocks run under the user's shell, often
   zsh with `noclobber`. `lib/compound-staging.sh`,
-  `lib/plan-gate-provenance.sh`, `lib/repo-profile.sh` and `lib/validate-fs.sh`
+  `lib/plan-gate-provenance.sh`, `lib/repo-profile.sh`,
+  `lib/setup-all-dashboard.sh` and `lib/validate-fs.sh`
   are dual-shell (Tier 4) and are sourced directly; keep them that way —
   `tests/shell-compat/` runs them under bash and zsh. Bash-only code goes in a
   `bash /dev/fd/3 3<<'__YELLOW_CORE_BASH__'` wrapper (as in `staging-reviewer`);
   see CONTRIBUTING.md "Bash and zsh". `lib/quote-ground.sh` is executed with
   bash and is never sourced. It is not a dual-shell library and is not
   registered in `tests/shell-compat/`.
+- In `/setup:all`, assign the literal `${CLAUDE_PLUGIN_ROOT}` once. Claude
+  expands it before Bash runs. It leaves shell fallback expressions untouched.
+  Keep the CLI-expanded path in the quoted here-document as literal data.
+  Reject linked roots, library directories and dashboards. Cache entries alone
+  cannot confirm installation. The Step 2.5 provider lookup is read-only.
+  Offer only eligible rows and require explicit consent for setup, including
+  the optional statusline refresh. Stop on cancellation. A recommendation
+  alone ends with the dashboard and no setup or refresh.
+- In `/statusline:setup`, preview before writing. On cancellation, return
+  immediately without touching the script or settings or starting the
+  observer flow. Complete any requested backup before replacing the script.
+  Keep `--session` on every settings helper call. The backup action preserves
+  the full entry and generated script in a private directory. Report only
+  its path. Never take backup paths from the configured command. The
+  statusline action reads JSON labels, tests a private rendering of the
+  shipped template, then publishes the script and writes settings.
+  Step 6 and the dashboard both require the helper's `yellow` label for
+  the active command, including the supported observer prefix. Read the
+  version only from the same regular file with a single link.
 - Review agents (`security-sentinel`, `security-reviewer`, `security-lens`,
   `architecture-strategist`, `polyglot-reviewer`, `test-coverage-analyst`,
   `pattern-recognition-specialist`, `code-simplicity-reviewer`,
@@ -87,7 +107,7 @@ it before editing a command, library or the staging pipeline.
   `installPath` with the library for this repository (never the open
   repository's tree), before classify),
   `/stack:select` (switch provider; never edits settings JSON, never falls back)
-- `/statusline:setup`, `/setup:all`, `/setup:claude-web`
+- `/statusline:setup`, `/setup:all` (goal-gen 0.5.0 for yellow-goal), `/setup:claude-web`
 - `/worktree:cleanup`, `/worktree:restack` (logic lives in
   `skills/git-worktree/scripts/worktree-restack.sh`; the command holds no `gt` /
   `gh stack` literals). `--abort` / `--continue` touch only recorded worktrees
@@ -277,8 +297,8 @@ marketplace/plugins/contracts/examples/solutions targets), not inside
 `plan-commands`, `plan-status-parity`, `plan-gate-tier`, `plugin-identity`,
 `plugin-list-json`, `setup-all-installed-plugins`, `setup-all-stack-tooling`,
 `stack-provider-root`, `pre-compact-hook`, `quote-ground`, `repo-profile`,
-`setup-all-ruvector-probe`,
-`statusline-template`, `validate-fs`) plus `skills/git-worktree/tests/`
+`setup-all-ruvector-probe`, `statusline-refresh`, `statusline-template`,
+`validate-fs`) plus `skills/git-worktree/tests/`
 (`worktree-manager.bats`, `worktree-restack.bats` with stub `gt` / `gh` / `git`
 shims under `tests/mocks/`). Manifest hook budgets: Stop 5s, SessionStart 3s,
 PreCompact 3s (`catalog/plugins/yellow-core.json`).

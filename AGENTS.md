@@ -105,13 +105,17 @@ Use pnpm only. `preinstall` enforces Node and pnpm through
 - `pnpm validate:shell-compat`: bash/zsh compatibility lint of fenced shell
   blocks in plugin markdown and the Tier 4 (dual-shell) libraries listed in
   `scripts/shell-compat-config.json` (rules SHC-001..010, SHC-101, SHC-900).
-- `pnpm check:shell-parse`: Flag shell blocks that bash parses but zsh does
-  not, and Tier 2 wrapper bodies bash rejects. Without zsh it prints SKIP
-  and exits 0 locally — a SKIP verifies nothing; `SHELL_COMPAT_REQUIRE_ZSH=1`
-  or any `CI` value (except empty, `false`, `0`) makes a missing zsh fail.
-- `pnpm test:shell-compat`: Run `tests/shell-compat/` (needs zsh): Tier 4
-  libraries under bash, zsh and zsh with snapshot options; Tier 3 libraries
-  through the bash wrapper from a zsh `noclobber` parent.
+- `pnpm check:shell-parse`: Require bash and zsh to parse every shell block.
+  Retry a block both reject with its placeholders replaced, and require both to
+  accept that result. Check Tier 2 wrapper bodies separately with bash. Without
+  zsh it prints SKIP and exits 0 locally. A SKIP verifies nothing. Set
+  `SHELL_COMPAT_REQUIRE_ZSH=1` to fail when zsh is missing. Any `CI` value
+  except empty, `false` or `0` also requires zsh.
+- `pnpm test:shell-compat` runs the shell library tests and
+  `scripts/eval/prompt-hooks/`. It covers Tier 4 libraries under bash, zsh
+  and zsh with snapshot options, and Tier 3 through the bash wrapper from
+  a zsh `noclobber` parent. A missing zsh or jq skips affected tests locally
+  and fails them in CI or with `SHELL_COMPAT_REQUIRE_ZSH=1`.
 - `pnpm validate:marketplace`: Validate `.claude-plugin/marketplace.json`.
 - `pnpm validate:plugins`: Validate plugin manifests plus plugin-specific
   filesystem and hook rules.
@@ -504,8 +508,11 @@ rule id in parentheses is what the failure message cites.
 
 ## Setup-All Maintenance
 
-`plugins/yellow-core/commands/setup/all.md` is validated against marketplace
-state by `scripts/validate-setup-all.js`.
+`scripts/validate-setup-all.js` checks the yellow-core setup command and its
+linked files against the marketplace. The dashboard loop lives in
+`lib/setup-all-dashboard.sh`, the classification and dashboard example in
+`references/setup-all/classification.md`, and the probes, provider groups and
+delegation lists in `commands/setup/all.md`.
 
 - Keep the dashboard plugin loop, classification section, delegated command
   list, and plugin-command mapping in sync with

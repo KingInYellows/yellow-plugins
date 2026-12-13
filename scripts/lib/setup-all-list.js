@@ -9,9 +9,16 @@ const DELEGATED_END = '<!-- setup-all-delegated-commands:end -->';
 
 function extractMarkedSection(markdown, startMarker, endMarker) {
   const start = markdown.indexOf(startMarker);
-  if (start === -1) return null;
-  const end = markdown.indexOf(endMarker, start + startMarker.length);
-  if (end === -1) return null;
+  const end = markdown.indexOf(endMarker);
+  // A second copy could hide drift behind a valid but stale first section.
+  if (
+    start === -1 ||
+    end < start + startMarker.length ||
+    start !== markdown.lastIndexOf(startMarker) ||
+    end !== markdown.lastIndexOf(endMarker)
+  ) {
+    return null;
+  }
   return markdown.slice(start + startMarker.length, end);
 }
 

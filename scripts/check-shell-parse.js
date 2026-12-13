@@ -5,7 +5,7 @@
  *
  * Differential syntax check for fenced shell blocks in plugin markdown.
  * Every block tagged bash/sh/shell is parsed with `bash -n` and `zsh -n`;
- * a block FAILS when bash accepts it and zsh rejects it. Template blocks
+ * a block FAILS when exactly one shell accepts it. Template blocks
  * with `<placeholder>` tokens fail both shells, so a block both shells
  * reject is parsed again with every placeholder replaced by a plain word:
  * it passes as a template only when both shells then accept it. Anything
@@ -150,6 +150,18 @@ function wrapperBodies(rel, block, failures) {
   return bodies;
 }
 
+// Report the first rejecting shell. Bash prefixes errors with "line N:",
+// whereas zsh uses just "N:" after the temporary filename.
+function parseFailure(i, bashResult, zshResult) {
+  const [shell, result] = bashResult.status.get(i)
+    ? ['zsh', zshResult]
+    : ['bash', bashResult];
+  const error = (result.errors.get(i) || `${shell} -n failed with no message`)
+    .replace(/^.*?(?:block|template)-\d+\.sh: ?/, '')
+    .replace(/^(\d+):/, 'line $1:');
+  return { shell, error };
+}
+
 // Blocks both shells reject: parse again with placeholders replaced. Both
 // shells accepting the result makes the block a template; otherwise the
 // first shell that still rejects it names the failure. Returns the number
@@ -167,12 +179,7 @@ function checkTemplates(bothFail, failures, write, { bash, zsh, timeout }) {
       templates++;
       return;
     }
-    const [shell, result] = bashResult.status.get(i)
-      ? ['zsh', zshResult]
-      : ['bash', bashResult];
-    const error = (result.errors.get(i) || `${shell} -n failed with no message`)
-      .replace(/^.*?template-\d+\.sh: ?/, '')
-      .replace(/^(\d+):/, 'line $1:');
+    const { shell, error } = parseFailure(i, bashResult, zshResult);
     failures.push({
       file: rel,
       line: block.startLine,
@@ -219,15 +226,14 @@ function run(
     blocks.forEach(({ rel, block }, i) => {
       const bashOk = bashResult.status.get(i);
       const zshOk = zshResult.status.get(i);
-      if (bashOk && zshOk === false) {
+      if (bashOk !== zshOk) {
+        const { shell, error } = parseFailure(i, bashResult, zshResult);
         failures.push({
           file: rel,
           line: block.startLine,
-          error: (
-            zshResult.errors.get(i) || 'zsh -n failed with no message'
-          ).replace(/^.*?block-\d+\.sh:/, 'line '),
+          error: `${shell}: ${error}`,
         });
-      } else if (bashOk === false && zshOk === false) {
+      } else if (!bashOk) {
         bothFail.push({ rel, block });
       }
     });
@@ -297,7 +303,7 @@ function main(env = process.env) {
     return 0;
   }
   console.error(
-    `${TAG} FAILED: ${result.failures.length} block(s) parse in bash but not in zsh, fail both shells with placeholders replaced, or are wrapper bodies bash rejects; ${summary}.`
+    `${TAG} FAILED: ${result.failures.length} block(s) failed dual-shell syntax or wrapper checks; ${summary}.`
   );
   for (const f of result.failures) {
     console.error(`  ${f.file}:${f.line} — ${f.error}`);
