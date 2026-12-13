@@ -226,7 +226,12 @@ function loadInputs() {
 
 const DASHBOARD_WRAPPER = [
   '(',
-  '  _setup_root="${CLAUDE_PLUGIN_ROOT}"',
+  '  {',
+  '    IFS= read -r _setup_root || exit 1',
+  '    if IFS= read -r _setup_extra; then exit 1; fi',
+  "  } <<'YP_SETUP_bf02acac76a97d228f7868898460c602'",
+  '${CLAUDE_PLUGIN_ROOT}',
+  'YP_SETUP_bf02acac76a97d228f7868898460c602',
   '  while [ "${_setup_root%/}" != "$_setup_root" ]; do _setup_root=${_setup_root%/}; done',
   '  case "$_setup_root" in /*) ;; *) exit 1 ;; esac',
   '  case "$_setup_root/" in */./* | */../*) exit 1 ;; esac',

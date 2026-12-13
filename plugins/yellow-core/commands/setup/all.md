@@ -29,10 +29,17 @@ action and report the exact path. Never reconstruct missing instructions.
 Run this block in one Bash call from the current directory. If it fails, stop
 and report "Dashboard check failed. Verify shell environment." Include the path
 if the script is unavailable. Do not reconstruct or read the script as a prompt.
+Keep the expanded install path on its own line as literal data. Stop before
+running the block if the path spans lines or the placeholder is unresolved.
 
 ```bash
 (
-  _setup_root="${CLAUDE_PLUGIN_ROOT}"
+  {
+    IFS= read -r _setup_root || exit 1
+    if IFS= read -r _setup_extra; then exit 1; fi
+  } <<'YP_SETUP_bf02acac76a97d228f7868898460c602'
+${CLAUDE_PLUGIN_ROOT}
+YP_SETUP_bf02acac76a97d228f7868898460c602
   while [ "${_setup_root%/}" != "$_setup_root" ]; do _setup_root=${_setup_root%/}; done
   case "$_setup_root" in /*) ;; *) exit 1 ;; esac
   case "$_setup_root/" in */./* | */../*) exit 1 ;; esac
@@ -228,6 +235,9 @@ If `yellow-core` is READY, use AskUserQuestion with options:
 
 For "Run statusline refresh", select only `yellow-core` and go to Step 4.
 For "Done" or if `yellow-core` is unavailable, stop after the summary.
+
+**Otherwise, if the selection list is empty**, display the dashboard and stop.
+Include any RECOMMENDED action as information. Offer no setup or refresh.
 
 **If 1+ installed plugins are NEEDS SETUP or PARTIAL:**
 

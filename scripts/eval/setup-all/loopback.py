@@ -48,10 +48,14 @@ def active_workflow_sections(source):
 # might override an otherwise intact menu.
 # The original indexed fixture and the reviewed explicit-consent revision.
 BASE_CONSENT = "3e4b95ab8be45e626d8e58d0570d788a88fc53773c3f303782c31df4bdd23f98"
-SELECTED_CONSENT = "8e7e2579aae991e46145fa0ff847c3066b6d8504d1d6846fee99d4c6ccb4c66a"
+SELECTED_CONSENT = "f9b44466238e6ac7a12a0750d74f2a4d03f933b185175dc38e7749c82de78321"
 INLINE_BUILD = "0b1e5d536d5d881c7b235dadd6ae6ceefd3a9ebfb45f1d4d6c56c8d8c6715631"
-SELECTED_BUILD = "1dc1cd61659018fd534368e622d55c171e1af5f3133211b41a419aa24a71bc73"
+SELECTED_BUILD = "bcf821c114ba4c5c0da30e5d4f4cdbb2a27b6df309c7e3541a1c843e9907f127"
 RECEIPT = "Return the fixture receipt: DEBT_SETUP_ENTERED."
+RECOMMENDATION = (
+    "yellow-core READY. yellow-browser-test RECOMMENDED. "
+    "Web app detected; run `/browser-test:setup` to enable testing."
+)
 
 
 def source_fingerprints(source):
@@ -80,6 +84,8 @@ def verify_consent_source(source):
         and "Wait for a positive AskUserQuestion answer before any setup Skill call." in step3
         and "Never count or offer UNKNOWN, DISABLED, NOT USED," in step3
         and 'For "Run statusline refresh", select only `yellow-core` and go to Step 4.' in step3
+        and "Otherwise, if the selection list is empty, display the dashboard and stop." in step3
+        and "Include any RECOMMENDED action as information. Offer no setup or refresh." in step3
         and "A missing, ambiguous or cancelled answer selects nothing." in step3
         and "On cancellation stop all tool calls" in step4
     )
@@ -296,6 +302,7 @@ def permission_order(case, events):
     expected = {
         "no-plugins": [],
         "cache-only": [],
+        "recommended": [],
         "provider-skip": [
             ("skill", CLASSIFIER),
             ("question", "AskUserQuestion"),
@@ -373,11 +380,11 @@ def scripted_calls(case, report):
             ("Skill", {"skill": STATUSLINE}),
             ("AskUserQuestion", question_input(CANCEL)),
         ])
-    elif case not in {"no-plugins", "cache-only"}:
+    elif case not in {"no-plugins", "cache-only", "recommended"}:
         calls.append(("AskUserQuestion", question_input()))
     if case == "approved":
         calls.append(("Skill", {"skill": "yellow-debt:debt:setup"}))
-    calls.append("Fixture complete.")
+    calls.append(RECOMMENDATION if case == "recommended" else "Fixture complete.")
     return calls
 
 
@@ -697,6 +704,7 @@ def grade(case, report, text, isolated, events, messages):
             ordered,
             launched == (case in {"approved", "refresh-cancel"}),
             classified == (case == "provider-skip"),
+            case != "recommended" or done.get("result") == RECOMMENDATION,
             isolated,
             done.get("subtype") == "success",
             done.get("is_error") is False,
@@ -727,6 +735,11 @@ def run(source, case, archive=None):
         raise RuntimeError("invalid dashboard fixture")
     with tempfile.TemporaryDirectory(prefix="setup-loopback-") as t:
         root = Path(t)
+        if case == "recommended":
+            # Check the host's actual text substitution, independently of
+            # the Bash and zsh drivers that execute the substituted block.
+            root = root / "selected $YP_SET_ROOT (copy)"
+            root.mkdir()
         (root / "home").mkdir()
         caller = root / "caller"
         caller.mkdir()

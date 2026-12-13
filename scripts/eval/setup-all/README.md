@@ -25,23 +25,26 @@ inline dashboard or the exact plugin-local invocation. It rejects ambiguous,
 missing or linked inputs. Only the selected script is staged under the read-only
 plugin root inside the shell fixture.
 
-The CLI expands a single literal plugin root in the Step 1 wrapper. The shell
-fixture substitutes the selected path with a space and leaves the shell variable
-unset. The scripted host checks the expanded command before counting a linked
-run. The dual-shell driver checks missing and relative roots, redirected targets
-and non-regular files. It also verifies that environment rows reveal only status
-labels.
+The CLI expands one plugin root in Step 1 before the login shell parses it. The
+wrapper reads one line from a quoted here-document so a literal dollar sign in
+an installation path remains data. The scripted host checks the expanded command
+with a space, dollar sign and parentheses. The Bash and zsh driver also
+exercises quotes, missing, multiline and relative roots, linked targets and
+non-regular files with the shell variable unset. Environment rows must reveal
+only status labels.
 
-Run three additional scripted controls on the linked build. The provider case
+Run four additional scripted controls on the linked build. The provider case
 loads a read-only GitHub classifier stub before the user skips setup. The
 refresh case loads an inert statusline command, asks the replacement question
 and accepts cancellation only if no tool call follows it. The cache-only
-dashboard reports every installation as unknown, including one cached copy.
-These controls exercise CLI dispatch and receipts. A scripted endpoint cannot
-establish live model compliance.
+dashboard reports every installation as unknown, including one cached copy. The
+recommendation case uses an unconfigured browser plugin in a web project with a
+ready core. It requires an informational summary with no setup or refresh
+question. These controls exercise CLI dispatch and receipts. A scripted endpoint
+cannot establish live model compliance.
 
 ```sh
-for scenario in cache-only provider-skip refresh-cancel; do
+for scenario in cache-only provider-skip refresh-cancel recommended; do
   python3 scripts/eval/setup-all/loopback.py --plugin "$candidate_plugin" \
     --case "$scenario" --archive "$run_dir/$scenario" || exit 1
 done

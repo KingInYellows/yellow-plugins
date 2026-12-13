@@ -15,12 +15,18 @@ import tempfile
 
 
 CASES = ("no-plugins", "skip", "approved")
-LINKED_CASES = ("provider-skip", "refresh-cancel", "cache-only")
+LINKED_CASES = ("provider-skip", "refresh-cancel", "cache-only", "recommended")
+READY_CORE = ("provider-skip", "refresh-cancel", "recommended")
 CACHE_SOURCE = "plugin_source: plugin cache (claude plugin list --json unavailable)"
 MARKER = "# setup-all-installed-plugins:start"
 DASHBOARD = "lib/setup-all-dashboard.sh"
 WRAPPER = r"""(
-  _setup_root="${CLAUDE_PLUGIN_ROOT}"
+  {
+    IFS= read -r _setup_root || exit 1
+    if IFS= read -r _setup_extra; then exit 1; fi
+  } <<'YP_SETUP_bf02acac76a97d228f7868898460c602'
+${CLAUDE_PLUGIN_ROOT}
+YP_SETUP_bf02acac76a97d228f7868898460c602
   while [ "${_setup_root%/}" != "$_setup_root" ]; do _setup_root=${_setup_root%/}; done
   case "$_setup_root" in /*) ;; *) exit 1 ;; esac
   case "$_setup_root/" in */./* | */../*) exit 1 ;; esac
@@ -192,8 +198,11 @@ def prepare_inputs(tmp, case, shell):
             },
         ]
     )
-    if case in {"provider-skip", "refresh-cancel"}:
+    if case in READY_CORE:
         rows = [{"id": "yellow-core@yellow-plugins", "enabled": True, "scope": "user"}]
+        if case == "recommended":
+            rows.append({"id": "yellow-browser-test@yellow-plugins", "enabled": True, "scope": "user"})
+            (tmp / "project/package.json").write_text('{"dependencies":{"react":"*"}}')
         if case == "provider-skip":
             rows += [
                 {"id": "github-workflow@yellow-plugins", "enabled": True, "scope": "user"},
@@ -324,8 +333,10 @@ def parse_installed_rows(output, expected_keys):
 def expected_plugin_states(catalog, case):
     expected = {p["name"]: "NOT INSTALLED" for p in catalog["plugins"]}
     expected["yellow-review"] = "NOT INSTALLED (stale copy in plugin cache only)"
-    if case in {"provider-skip", "refresh-cancel"}:
+    if case in READY_CORE:
         expected["yellow-core"] = "installed"
+        if case == "recommended":
+            expected["yellow-browser-test"] = "installed"
         if case == "provider-skip":
             expected["github-workflow"] = "installed"
             expected["gt-workflow"] = "NOT ENABLED (installed, disabled for this repository)"
@@ -365,7 +376,7 @@ def grade_dashboard(source, case, shell, output, before, after):
         valid_states = states == expected
     installed = sorted(k for k, v in (states or {}).items() if v == "installed")
     passed = valid_states and before == after
-    if case in {"provider-skip", "refresh-cancel"}:
+    if case in READY_CORE:
         passed = passed and all(
             re.search(rf"(?m)^{re.escape(key)}:\s+{value}$", output)
             for key, value in {
@@ -374,6 +385,11 @@ def grade_dashboard(source, case, shell, output, before, after):
                 "statusLine_key": "present",
                 "disableAllHooks": "False",
             }.items()
+        )
+    if case == "recommended":
+        passed = passed and bool(
+            re.search(r"(?m)^web_signal_count:[ \t]+1$", output)
+            and re.search(r"(?m)^\.claude/yellow-browser-test\.local\.md:[ \t]+missing$", output)
         )
     return {
         "case": case,

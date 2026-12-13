@@ -1,14 +1,16 @@
 # shellcheck shell=bash
-# Run the shipped Step 1 wrapper with an install path containing spaces.
+# Exercise the text the CLI sends to the shell, with a literal variable name.
 TMPD="$TMPD/setup-all"
-export HOME="$TMPD/home" CLAUDE_PLUGIN_ROOT="$TMPD/selected plugin"
+export HOME="$TMPD/home" YP_SET_ROOT=elsewhere
+installed_root="$TMPD/selected \$YP_SET_ROOT (copy) \"v1\" 'quoted'"
+unset CLAUDE_PLUGIN_ROOT
 export XDG_DATA_HOME="$HOME/data" CLAUDE_CONFIG_DIR="$HOME/.claude"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 unset YELLOW_CURSOR_DATA_DIR CLAUDE_PLUGIN_DATA
 mkdir -p "$TMPD" && cd "$TMPD" || exit 1
-mkdir -p "$HOME" "$CLAUDE_PLUGIN_ROOT/lib" bin || exit 1
+mkdir -p "$HOME" "$installed_root/lib" bin || exit 1
 core="$REPO_ROOT/plugins/yellow-core"
-cp "$core/lib/setup-all-dashboard.sh" "$CLAUDE_PLUGIN_ROOT/lib/" || exit 1
+cp "$core/lib/setup-all-dashboard.sh" "$installed_root/lib/" || exit 1
 awk '/^```bash$/ { active=1; next } active && /^```$/ { exit } active' \
   "$core/commands/setup/all.md" >| step.sh || exit 1
 ln -s "$(command -v node)" bin/node || exit 1
@@ -31,12 +33,14 @@ export PATH="$TMPD/bin:/usr/bin:/bin"
 git init -q || exit 1
 _gt=preserved
 # The CLI inserts the literal install path before the login shell runs.
-node -e '
-  const fs = require("fs");
-  const text = fs.readFileSync("step.sh", "utf8");
-  process.stdout.write(text.replaceAll("${CLAUDE_PLUGIN_ROOT}", () => process.env.CLAUDE_PLUGIN_ROOT));
-' >| expanded.sh || exit 1
-unset CLAUDE_PLUGIN_ROOT
+_setup_expand_path() {
+  YP_SELECTED="$1" node -e '
+    const fs = require("fs");
+    const text = fs.readFileSync("step.sh", "utf8");
+    process.stdout.write(text.replaceAll("${CLAUDE_PLUGIN_ROOT}", () => process.env.YP_SELECTED));
+  ' >| expanded.sh
+}
+_setup_expand_path "$installed_root" || exit 1
 unset MORPH_API_KEY CURSOR_API_KEY DEVIN_SERVICE_USER_TOKEN DEVIN_ORG_ID JULES_API_KEY
 unset SEMGREP_APP_TOKEN OPENAI_API_KEY EXA_API_KEY TAVILY_API_KEY PERPLEXITY_API_KEY
 . ./expanded.sh >| dashboard || exit 1
@@ -66,10 +70,12 @@ ln -s "$TMPD/external" root-link-parent/core || exit 1
 ln -s "$TMPD/external/lib" lib-link/lib || exit 1
 ln -s "$TMPD/external/lib/setup-all-dashboard.sh" file-link/lib/setup-all-dashboard.sh || exit 1
 mkdir pipe/lib/setup-all-dashboard.sh || exit 1
-for root in "" relative "$TMPD/absent" "$TMPD/root-link-parent/core" \
+for root in "" relative "$TMPD/absent" "$installed_root"$'\n'suffix "$installed_root"$'\n' \
+  "$TMPD/root-link-parent/core" \
   "$TMPD/root-link-parent/core///" "$TMPD/root-link-parent/core/." \
   "$TMPD/lib-link" "$TMPD/file-link" "$TMPD/pipe"; do
-  if ( CLAUDE_PLUGIN_ROOT="$root"; . ./step.sh ) >/dev/null 2>&1; then
+  _setup_expand_path "$root" || exit 1
+  if ( . ./expanded.sh ) >/dev/null 2>&1; then
     exit 1
   fi
 done

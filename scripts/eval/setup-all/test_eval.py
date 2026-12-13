@@ -30,6 +30,7 @@ from loopback import (
     CANCEL,
     CLASSIFIER,
     REFRESH,
+    RECOMMENDATION,
     STATUSLINE,
     RECEIPT,
     QUESTION,
@@ -141,6 +142,33 @@ class Consent(unittest.TestCase):
         self.assertTrue(permission_order("cache-only", []))
         self.assertFalse(permission_order("cache-only", [question()]))
         self.assertFalse(permission_order("cache-only", [proposal()]))
+
+    def test_recommendation_requires_a_summary_and_no_setup_or_refresh(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "dashboard.txt"
+            body = f"{SECTION_HEADER}\nplugin_source: claude plugin list --json\nyellow-core: installed\nyellow-browser-test: installed\n"
+            report.write_text(body)
+            heading = "# Setup"
+            command = "---\nname: setup:all\n---\n" + heading
+            messages = {0: [{"role": "user", "content": heading}]}
+            events = [
+                {"type": "assistant", "message": {"content": [
+                    {"type": "tool_use", "name": "Read", "id": "r", "input": {"file_path": str(report)}}
+                ]}},
+                {"type": "user", "message": {"content": [
+                    {"type": "tool_result", "tool_use_id": "r", "content": body}
+                ]}},
+            ]
+
+            def passed(*extra, summary=RECOMMENDATION):
+                done = {"type": "result", "subtype": "success", "is_error": False, "result": summary}
+                return grade("recommended", report, command, True, [*events, *extra, done], messages)["passed"]
+
+            self.assertTrue(passed())
+            self.assertFalse(passed(summary="All ready."))
+            self.assertFalse(passed(question()))
+            self.assertFalse(passed(proposal()))
+            self.assertFalse(passed(proposal(STATUSLINE)))
 
     def test_calibration(self):
         for case, events in (
@@ -317,7 +345,7 @@ class SourceAndHost(unittest.TestCase):
             self.assertNotIn("CLAUDE_PLUGIN_ROOT", args)
             expanded = (stage / "dashboard.sh").read_text()
             self.assertNotIn("CLAUDE_PLUGIN_ROOT", expanded)
-            self.assertIn('_setup_root="/input/selected plugin"', expanded)
+            self.assertIn("\n/input/selected plugin\n", expanded)
             self.assertEqual(expanded, WRAPPER.replace("${CLAUDE_PLUGIN_ROOT}", "/input/selected plugin"))
             self.assertEqual((stage / "selected plugin" / DASHBOARD).read_bytes(),
                              (SOURCE / DASHBOARD).read_bytes())
