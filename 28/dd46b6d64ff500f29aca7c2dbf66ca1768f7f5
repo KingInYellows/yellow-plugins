@@ -1,0 +1,27 @@
+tests/integration/research-provider-usage.test.ts
+  s_27b4262e97fd58::t_7b4c1f844a4078 23-30
+  s_27b4262e97fd58::t_90f86f1a10e1d5 20,86,106-111,118-119,127-128,134,138
+  s_27b4262e97fd58::t_c82eede0a0fb5a 260
+  s_27b4262e97fd58::t_208a3d75639fa6 35-45,61,70-85,87-105,112-117,120-126,129-133,135-137,139-150,152-175
+  s_27b4262e97fd58::t_91ef8759a1aa2e 151,176
+scripts/research-provider-usage.js
+  s_27b4262e97fd58::t_7b4c1f844a4078 263-267
+  s_27b4262e97fd58::t_90f86f1a10e1d5 225,252-255,262,268
+  s_27b4262e97fd58::t_c82eede0a0fb5a 258,260-261,313-315
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "28dd46b6d64ff500f29aca7c2dbf66ca1768f7f5",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
