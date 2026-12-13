@@ -1,0 +1,43 @@
+scripts/eval/setup-all/README.md
+  s_27b4262e97fd58::t_9093ee78bcdf07 28-34,36,40-44,47
+scripts/eval/setup-all/test_eval.py
+  s_27b4262e97fd58::t_89474b7716d203 33,146-151,153-164,166-172,348
+  s_27b4262e97fd58::t_beb797a706882e 152,165
+scripts/validate-setup-all.js
+  s_27b4262e97fd58::t_37578ce1c35b0c 232
+  s_27b4262e97fd58::t_3d1ddfd57bd806 229-231,233-234
+scripts/eval/setup-all/eval.py
+  s_27b4262e97fd58::t_37578ce1c35b0c 24-29
+  s_27b4262e97fd58::t_89474b7716d203 18-19,201,203-205,336,338-339,379,389-392
+  s_27b4262e97fd58::t_108ba353155337 393
+tests/shell-compat/drivers/yellow-core--setup-all-dashboard.sh
+  s_27b4262e97fd58::t_9d3768c688c331 2,4-6,11,13,36-43,73-74,77-78
+plugins/yellow-core/README.md
+  s_27b4262e97fd58::t_37578ce1c35b0c 44
+tests/integration/validate-setup-all.test.ts
+  s_27b4262e97fd58::t_37578ce1c35b0c 54-59,273-288
+plugins/yellow-core/CLAUDE.md
+  s_27b4262e97fd58::t_37578ce1c35b0c 26,30-31
+plugins/yellow-core/commands/setup/all.md
+  s_27b4262e97fd58::t_37578ce1c35b0c 32-33,37-42,239-240
+  s_27b4262e97fd58::t_a042e172a8b084 241
+scripts/eval/setup-all/loopback.py
+  s_27b4262e97fd58::t_89474b7716d203 55-58,87-88,305,383,387,707,738-742
+  s_27b4262e97fd58::t_9093ee78bcdf07 51,53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5e3a5e3547f4946c0c1a778b8a4d8d35c119394f",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
