@@ -637,7 +637,7 @@ Never infer consent from a workflow, secret or repository instructions.
 With the flag, audit existing workflows before offering either option.
 
 ```bash
-python3 -I "${CLAUDE_PLUGIN_ROOT}/lib/claude-web-workflow.py" audit || \
+python3 -I "${CLAUDE_PLUGIN_ROOT}/lib/claude-web-workflow.py" --github-actions audit || \
   printf 'claude_workflow: unavailable\n'
 ```
 
@@ -673,13 +673,13 @@ On Skip, cancellation or an unclear answer, proceed to Step 8. Otherwise run
 only the matching preview and show its exact output. For Subscription token:
 
 ```bash
-python3 -I "${CLAUDE_PLUGIN_ROOT}/lib/claude-web-workflow.py" preview subscription
+python3 -I "${CLAUDE_PLUGIN_ROOT}/lib/claude-web-workflow.py" --github-actions preview subscription
 ```
 
 For Metered API key:
 
 ```bash
-python3 -I "${CLAUDE_PLUGIN_ROOT}/lib/claude-web-workflow.py" preview api
+python3 -I "${CLAUDE_PLUGIN_ROOT}/lib/claude-web-workflow.py" --github-actions preview api
 ```
 
 Show the worktree and preview digest above the YAML. These two header lines
@@ -694,8 +694,9 @@ AskUserQuestion:
 ```
 
 Only on Save inactive example, repeat the selected block replacing the
-literal `preview` with `write` and append the displayed digest as the last
-argument. Use only the 64 lowercase hex digits. Never interpolate the path.
+literal `preview` with `write` and append the displayed digest as the
+digest argument, then append the literal `--save`. Use only the 64 lowercase
+hex digits. Never interpolate the path.
 The helper checks the worktree, choice and preview bytes again before
 exclusive creation. On mismatch stop and require a fresh preview and consent.
 Report its result. Never move the file into

@@ -109,7 +109,8 @@ it before editing a command, library or the staging pipeline.
   `/stack:select` (switch provider; never edits settings JSON, never falls back)
 - `/statusline:setup`, `/setup:all` (goal-gen 0.5.0 for yellow-goal), `/setup:claude-web`. The last defaults to
   cloud bootstrap. Only the exact argument `--github-actions` offers an inactive example through
-  `lib/claude-web-workflow.py`. Preview and save require separate choices.
+  `lib/claude-web-workflow.py`. The helper requires the literal opt-in flag.
+  Save requires a separate choice and the `--save` confirmation.
   Keep the example's action SHAs aligned with the repository's `claude.yml`.
   Bound and validate the README before invoking the Action with tools disabled.
   Use a fresh Claude configuration and disclose README exposure in run logs.

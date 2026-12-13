@@ -30,7 +30,8 @@ const blocks: { lang: string; body: string }[] =
 function fence(ending: string): string {
   const matches = blocks.filter(
     (b) =>
-      b.lang === 'bash' && b.body.includes(`claude-web-workflow.py" ${ending}`)
+      b.lang === 'bash' &&
+      b.body.includes(`claude-web-workflow.py" --github-actions ${ending}`)
   );
   expect(matches).toHaveLength(1);
   return matches[0].body;
@@ -52,7 +53,9 @@ function run(block: string): string {
 function saveBlock(mode: string, preview: string): string {
   const id = preview.match(/^# Preview SHA-256: ([a-f0-9]{64})$/m)?.[1];
   if (!id) throw new Error('Expected preview digest');
-  return fence('preview ' + mode).replace('preview', 'write') + ' ' + id;
+  return (
+    fence('preview ' + mode).replace('preview', 'write') + ' ' + id + ' --save'
+  );
 }
 
 beforeEach(() => {
@@ -83,14 +86,6 @@ describe('/setup:claude-web', () => {
       .match(/Enter Step 7 only for this exact argument: `([^`]+)`/g)
       ?.map((x) => x.split('`')[1]);
     expect(allowed).toEqual(['--github-actions']);
-    for (const args of [
-      '',
-      '--other',
-      '--github-actions extra',
-      '--github-actions',
-    ]) {
-      expect(allowed?.includes(args)).toBe(args === '--github-actions');
-    }
     expect(step).toContain('proceed to Step 8 without prompting');
     expect(step.indexOf('claude-web-workflow.py')).toBeGreaterThan(
       step.indexOf('--github-actions')
@@ -99,6 +94,64 @@ describe('/setup:claude-web', () => {
     expect(source.split('### Step 9:')[1]).not.toMatch(
       /ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN/
     );
+  });
+
+  it.each(
+    [[], ['--other'], ['--github-actions', 'extra'], ['--github-actions']].map(
+      (args) => ({ args })
+    )
+  )('checks the opt-in at runtime with $args', ({ args }) => {
+    const result = spawnSync(
+      'python3',
+      ['-I', join(plugin, 'lib/claude-web-workflow.py'), ...args, 'audit'],
+      { cwd: repo, encoding: 'utf8' }
+    );
+    const enabled = args.length === 1 && args[0] === '--github-actions';
+    expect(result.status).toBe(enabled ? 0 : 1);
+    expect(result.stdout).toBe(enabled ? 'claude_workflow: available\n' : '');
+  });
+
+  it('rejects a write without separate save confirmation', () => {
+    const write = saveBlock('api', run(fence('preview api')));
+    expect(() => run(write.replace(/ --save$/, '') + ' 2>/dev/null')).toThrow();
+    expect(existsSync(example)).toBe(false);
+  });
+
+  it('reports a moved worktree during publication', () => {
+    const digest = saveBlock('api', run(fence('preview api')))
+      .split(' ')
+      .at(-2)!;
+    const script = `
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("workflow", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+link = os.link
+def move(*args, **kwargs):
+    link(*args, **kwargs)
+    os.rename(os.getcwd(), sys.argv[3])
+os.link = move
+module.main(["--github-actions","write","api",sys.argv[2],"--save"])
+`;
+    const moved = join(root, 'moved');
+    const result = spawnSync(
+      'python3',
+      [
+        '-I',
+        '-B',
+        '-c',
+        script,
+        join(plugin, 'lib/claude-web-workflow.py'),
+        digest,
+        moved,
+      ],
+      { cwd: repo, encoding: 'utf8' }
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      'original directory may contain claude.yml.example'
+    );
+    expect(existsSync(join(moved, '.github/claude.yml.example'))).toBe(true);
   });
 
   it('refuses a different worktree, lost Git metadata or a changed choice after preview', () => {
@@ -381,7 +434,7 @@ def fail(*args, **kwargs):
         stream.write("partial")
     raise OSError("simulated failure")
 os.fdopen = fail
-module.main(["write", "api", sys.argv[2]])
+module.main(["--github-actions","write", "api", sys.argv[2], "--save"])
 `;
     const failed = spawnSync(
       'python3',
@@ -391,7 +444,7 @@ module.main(["write", "api", sys.argv[2]])
         '-c',
         script,
         join(plugin, 'lib/claude-web-workflow.py'),
-        write.split(' ').at(-1)!,
+        write.split(' ').at(-2)!,
       ],
       { cwd: repo }
     );
@@ -417,11 +470,11 @@ def replace_directory(*args, **kwargs):
     return state
 
 ${late ? 'module.os.link' : 'module.audit'} = replace_directory
-module.main(["write", "api", sys.argv[2]])
+module.main(["--github-actions","write", "api", sys.argv[2], "--save"])
 `;
       const digest = saveBlock('api', run(fence('preview api')))
         .split(' ')
-        .at(-1)!;
+        .at(-2)!;
       const saved = spawnSync(
         'python3',
         [

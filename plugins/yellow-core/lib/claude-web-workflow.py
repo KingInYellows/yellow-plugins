@@ -202,7 +202,9 @@ def handle_request(github, args):
     if args[2] != digest:
         sys.exit("Preview changed. Start a new preview before saving.")
     def check_directory():
-        if not os.path.samestat(dest, os.stat(".github", follow_symlinks=False)):
+        if os.getcwd() != root or not os.path.samestat(
+            dest, os.stat(".github", follow_symlinks=False)
+        ):
             sys.exit("Directory changed. Start a new preview before saving.")
 
     check_directory()
@@ -235,6 +237,13 @@ def validate_request(args):
 
 
 def main(args):
+    if args[:1] != ["--github-actions"]:
+        sys.exit("Expected explicit --github-actions opt-in")
+    args = args[1:]
+    if args[:1] == ["write"]:
+        if args[-1] != "--save":
+            sys.exit("Expected explicit --save confirmation")
+        args = args[:-1]
     validate_request(args)
     git = subprocess.run(
         ["git", "rev-parse", "--show-toplevel"], stdout=subprocess.PIPE
