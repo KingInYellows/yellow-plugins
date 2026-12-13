@@ -106,14 +106,38 @@ stayed on the command model. A fresh install with only `context: fork` and
 `background: false` added to those six definitions expanded all six commands and
 resumed on Opus 5.5 every time.
 
-To repeat this comparison, use the isolated
-[loopback fixture](../../scripts/eval/frontmatter/smoke.py) with a read-only
-copy of the entire marketplace in place of its synthetic plugins. Run each arm
-in a fresh profile with no account or connected MCP servers. Restrict the tool
-list to Bash and Read, retain default discovery and use medium effort. Start
-each session on Opus and resume by session ID for the command and follow-up,
-without forcing the model again. Return fixed text on every request. No workflow
-tools ran in this comparison.
+### How the marketplace test differs from the probe
+
+The [isolated probe](../../scripts/eval/frontmatter/smoke.py) was a starting
+point. Its command above runs only the synthetic comparison. The separate local
+runner used the following changes to the launcher and checks.
+
+1. Replace the six file mounts with a read-only archive of `plugins/` and
+   `.claude-plugin/marketplace.json` at the catalog commit. For the fork
+   archive, insert the two fields above into only the six frontmatters before
+   mounting. Compare the body bytes to the originals. Use a fresh project, home
+   and CLI profile per arm, a loopback-only network, the probe's
+   `build_claude_env` and no account or managed settings. Provide Node and GNU
+   awk alongside the CLI. Leave installed hooks enabled.
+2. Replace `install_fixture` with a local marketplace add and user-scope plugin
+   installs in the order above. Verify the enabled versions and the installed
+   manifest and command bytes against that archive. Run two unchanged builds
+   before the fork.
+3. Replace the synthetic command turns and marker checks. Use
+   `-p --strict-mcp-config --tools Bash,Read --max-budget-usd 0.25 --max-turns 1 --effort medium --output-format stream-json --verbose`.
+   Keep default permissions and discovery. For each row, start with
+   `--model opus` and the prompt `Warm up the fixture conversation.` Switch to
+   `--resume` with the returned session ID for the qualified command and then
+   `Continue the fixture.` Pass the table argument only for debt. Test the short
+   names separately in fresh sessions.
+4. Override `Messages.reply` to return fixed text and reject second requests and
+   tool calls. Check the full user text block against the installed body after
+   root and argument substitution, including empty arguments. Record the actual
+   model, effort, tool schemas and history from each request. Check task IDs,
+   main turns, hook responses, terminal result and session ID in the stream. No
+   workflow tools ran.
+
+### Limits on interpretation
 
 Before grading a live pair, verify the installed command listing, expanded body
 with the actual plugin root and arguments, and next model on the same session.
