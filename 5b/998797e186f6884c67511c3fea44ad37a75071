@@ -1,0 +1,46 @@
+AGENTS.md
+  s_27b4262e97fd58::t_12bac20e82fef8 447-454
+scripts/eval/prompt-style/inventory.js
+  s_27b4262e97fd58::t_27faab13ecf24a 6,260,320-321,329,354
+  s_27b4262e97fd58::t_727cea6f866133 285-289
+  s_27b4262e97fd58::t_5ff4266eda73b9 318-319,322-328
+scripts/prompt-style-exceptions.yml
+  s_27b4262e97fd58::t_34f0e4b111a688 4,58,79
+  s_27b4262e97fd58::t_f57463e361a365 1-3,5-57,59-78,80-81
+scripts/lint-prompt-style.js
+  s_27b4262e97fd58::t_5ff4266eda73b9 10-11,28,30,35,44,47,66-68,74,77-78
+  s_27b4262e97fd58::t_727cea6f866133 59-61,64-65,69-72
+  s_27b4262e97fd58::t_b2ac6f8b0d5c2e 1-9,12-27,29,31-34,36-43,45-46,48-58,62-63,73,75-76,79-93
+.github/workflows/lint-plugins.yml
+  s_27b4262e97fd58::t_682fe69d62dcb6 14,31
+  s_27b4262e97fd58::t_12bac20e82fef8 8-13,25-30,52-65,71,73-74
+scripts/lint-plugins.sh
+  s_27b4262e97fd58::t_2d66c2e68933cb 5-6,11-12,27,47,56-59,187-194
+  s_27b4262e97fd58::t_16f2506c98db36 84-85,88,91,94,105,160,172
+  s_27b4262e97fd58::t_49308b5875813e 195
+scripts/eval/prompt-style/README.md
+  s_27b4262e97fd58::t_727cea6f866133 38-41,45-47,55-59,61-72
+  s_27b4262e97fd58::t_5ff4266eda73b9 52-54
+  s_27b4262e97fd58::t_12bac20e82fef8 36-37,42-44,48-51,60
+tests/lint-plugins.bats
+  s_27b4262e97fd58::t_682fe69d62dcb6 30-34,40,130,165,212,214-215,247
+  s_27b4262e97fd58::t_283c5871eca6be 322-337
+  s_27b4262e97fd58::t_5ff4266eda73b9 222-224,226,289-310
+  s_27b4262e97fd58::t_7bb85f906b8333 10,209-211,213,216-221,225,227-246,248-288,311-321
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5b998797e186f6884c67511c3fea44ad37a75071",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
