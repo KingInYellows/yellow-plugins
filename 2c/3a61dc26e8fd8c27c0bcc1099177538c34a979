@@ -1,0 +1,52 @@
+scripts/hooks/fenced-shell.js
+  s_27b4262e97fd58::t_2608f5d9585f5a 272-290,296,301-307
+  s_27b4262e97fd58::t_db42c60846ef81 449-450
+tests/shell-compat/tier4-libraries.bats
+  s_27b4262e97fd58::t_db42c60846ef81 14
+scripts/eval/prompt-hooks/parser-control.bats
+  s_27b4262e97fd58::t_db42c60846ef81 3-4,42
+tests/shell-compat/wrappers.bats
+  s_27b4262e97fd58::t_db42c60846ef81 15
+docs/operations/ci.md
+  s_27b4262e97fd58::t_e5ad2a11c39fe4 220-223
+scripts/validate-shell-compat.js
+  s_27b4262e97fd58::t_db42c60846ef81 1953
+.github/workflows/validate-schemas-fork.yml
+  s_27b4262e97fd58::t_e5ad2a11c39fe4 124,291
+scripts/eval/prompt-hooks/README.md
+  s_27b4262e97fd58::t_e5ad2a11c39fe4 36,39,206-207,245-246,351-352,368
+  s_27b4262e97fd58::t_d7dcd2bfba10d1 37-38,208-217,240-244,353-354,369-372
+  s_27b4262e97fd58::t_c385092cc01c81 355
+scripts/eval/prompt-hooks/fenced-shell.bats
+  s_27b4262e97fd58::t_784ffd32bd7931 107-112,134
+  s_27b4262e97fd58::t_db42c60846ef81 3-4,6-7
+  s_27b4262e97fd58::t_25b1cd50d066ff 95-106,113-133,135-142,482,503-533
+  s_27b4262e97fd58::t_4b96afb7fa6e14 534
+tests/shell-compat/helpers/shells.bash
+  s_27b4262e97fd58::t_c90243e304008b 12-13
+  s_27b4262e97fd58::t_db42c60846ef81 38-41
+AGENTS.md
+  s_27b4262e97fd58::t_e5ad2a11c39fe4 114-118
+tests/shell-compat/helpers.bats
+  s_27b4262e97fd58::t_db42c60846ef81 42-46,48-64
+  s_27b4262e97fd58::t_c90243e304008b 47
+docs/solutions/security-issues/resumable-hook-session-budget.md
+  s_27b4262e97fd58::t_d7dcd2bfba10d1 52-53,55-56
+  s_27b4262e97fd58::t_e5ad2a11c39fe4 51,54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2c3a61dc26e8fd8c27c0bcc1099177538c34a979",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
