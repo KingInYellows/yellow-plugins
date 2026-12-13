@@ -187,6 +187,13 @@ the reference.
   byte-identical copies
 - `context-observer.py`, `statusline-settings.py` (only writer of
   `statusLine.command`), `jev-category-eval.py` (manual, offline)
+- `run-research-helper.sh` — check `claude plugin list --json` at the Git root
+  and any distinct explicit session directory. Require the reported install
+  path to match the source sibling or a version in the same marketplace.
+  Reject mixed explicit and missing paths. When both queries omit paths,
+  rank registry installs within the enabled session scopes. Use the data directory for the matching plugin ID only, including
+  `yellow-research@inline` for source siblings with a matching install path. Unknown or disabled state at
+  either location returns empty success, even for writes.
 - Sourceable shell: `credential-status.sh`, `compound-staging.sh`,
   `plan-gate-provenance.sh`, `jev-prefilter.sh`, `validate-fs.sh`,
   `repo-profile.sh`, `plugin-identity.sh`, `context-observer.sh`
