@@ -12,11 +12,12 @@ which is kept for history.
 - Plan: `plans/haiku-5-5-model-routing-phase-1.md`, where the per-decision
   evidence lives.
 
-Every agent pins a model and an effort level, except three that inherit the lead
-session's model on purpose and `knowledge-compounder`, which pins `sonnet`
-without effort (see "Per-agent verdicts (Phase 1)"). This page says which tier
-each agent is on, why, how to check what actually ran, and how to roll a choice
-back.
+Three agents intentionally inherit the lead session's model. All 79 pinned
+agents specify effort, including `knowledge-compounder` on Sonnet/medium. This
+page lists the tiers, reasons, verification steps and rollback procedure. See
+[turn limits and project instructions](agent-turn-decisions.md) for each agent's
+decision and the [installed runtime checks](agent-frontmatter-runtime.md) for
+field support.
 
 ## Tiers
 
@@ -144,9 +145,9 @@ in `2026-10-29-council-cli-real.json` but has not produced results yet):
 | `yellow-council` opencode-reviewer | sonnet / medium (was haiku / low) | Sonnet 6/6. Haiku passed 3/9 at `low` and 6/9 at `medium`, the misses being a skipped CLI call, prose in place of the `verdict=` contract and the same ad-hoc redaction                                                                                            |
 
 All 34 sonnet agents that had no `effort:` now pin `medium`, which is what they
-ran at under a 5.5 session's default effort, so V5 is clean.
-`knowledge-compounder` stays exempt: orchestration only, with the heavy work in
-its sub-agents.
+ran at under a 5.5 session's default effort, so V5 is clean. In October,
+`knowledge-compounder` was exempt because its sub-agents handle the heavy work.
+The November 7 update pinned it to medium effort in `c353b6b90`.
 
 ## Requirements
 
@@ -283,6 +284,13 @@ yellow-review's `review-ledger.sh`, CLAUDE-314) adds field data; the
   - The compounder's Solution Extractor and Prevention Strategist are synthesis
     tasks. Both still inherit Sonnet.
   - Conditional Opus reviewers in `/flow:work`.
+
+The [December model-swap fixtures and conductor procedure][routing-2026-12-06]
+specify the classifier calibration, conditional reviewer controls, and
+live-source grades.
+
+[routing-2026-12-06]:
+  ../../scripts/eval/model-swap/fixtures/2026-12-06-routing/README.md
 
 **Phase 3** tightens the plugin-markdown reviewer triggers in `/review:pr`. The
 router stays deferred. If revisited, use an add-only Haiku pass on top of a
