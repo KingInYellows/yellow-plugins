@@ -1,0 +1,40 @@
+tests/integration/check-shell-parse.test.ts
+  s_27b4262e97fd58::t_c81413cdbdda0f 171-187,240
+scripts/hooks/fenced-shell.js
+  s_27b4262e97fd58::t_e24c38dc1ebfaa 6,72-73,90-91,117-118
+.changeset/claude-322-semgrep-shell-check.md
+  s_27b4262e97fd58::t_9c9ab1188388e3 1-6
+scripts/eval/prompt-hooks/fenced-shell.bats
+  s_27b4262e97fd58::t_c99060160d792b 559,581
+  s_27b4262e97fd58::t_87629048eda3d7 596,610,615
+  s_27b4262e97fd58::t_c32ecc96da398f 556-558,560-580,582-595,597-609,611-614,616-624
+scripts/check-shell-parse.js
+  s_27b4262e97fd58::t_e24c38dc1ebfaa 8,153-164,182,229-230,234,236,306
+AGENTS.md
+  s_27b4262e97fd58::t_605583f8b9427b 108
+  s_27b4262e97fd58::t_76b139ac8530bd 109-112
+  s_27b4262e97fd58::t_692b56e449ef0a 113
+scripts/eval/prompt-hooks/README.md
+  s_27b4262e97fd58::t_605583f8b9427b 86-92,184-187
+  s_27b4262e97fd58::t_d06c2080d22cde 188-196
+plugins/yellow-semgrep/commands/semgrep/fix.md
+  s_27b4262e97fd58::t_9c9ab1188388e3 88
+docs/operations/ci.md
+  s_27b4262e97fd58::t_76b139ac8530bd 217-219
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7c769dbc21fda6ed52ce56b423a542f2851b9d4d",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
