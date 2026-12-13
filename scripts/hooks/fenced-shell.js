@@ -220,6 +220,11 @@ function isReplacement(oldText, newText, all) {
   );
 }
 
+function matchesEdit(text, oldText, all) {
+  const first = text.indexOf(oldText);
+  return first >= 0 && (all || text.indexOf(oldText, first + 1) < 0);
+}
+
 function applyChange(state, change) {
   const {
     old_string: oldText,
@@ -227,9 +232,7 @@ function applyChange(state, change) {
     replace_all: all = false,
   } = change ?? {};
   if (!isReplacement(oldText, newText, all)) return null;
-  const first = state.text.indexOf(oldText);
-  if (first < 0 || (!all && state.text.indexOf(oldText, first + 1) >= 0))
-    return null;
+  if (!matchesEdit(state.text, oldText, all)) return null;
   const parts = state.text.split(oldText);
   const length =
     state.text.length + (parts.length - 1) * (newText.length - oldText.length);

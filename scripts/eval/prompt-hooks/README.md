@@ -40,9 +40,12 @@ paragraph requires the Bash and zsh parser on every changed fence, including
 small files. It retains static validation for `noclobber`, large files,
 cross-file redirects and sourced libraries. The command runs
 `node "${CLAUDE_PROJECT_DIR}/scripts/hooks/fenced-shell.js"` under the matcher
-`Edit|Write|MultiEdit` with a two-second timeout. Both profiles preserve
-SessionStart and every other setting. The required shell compatibility CI job
-runs the same Bats suites as the local target.
+`Edit|Write|MultiEdit` with a two-second timeout. The renderer requires exactly
+one paragraph and its matching installation state. It rejects mixed or duplicate
+paragraphs and partial, duplicate or misplaced hook entries. Field order in a
+settings object does not matter. Both profiles preserve SessionStart and
+unrelated settings. The required shell compatibility CI job runs the same Bats
+suites as the local target.
 
 Build a fresh private editing project for each of the
 [seven fixed cases](cases.json). From the repository root, replace `state` with
@@ -352,16 +355,23 @@ unexpected cache state.
 
 The
 [December 13 registration](https://github.com/KingInYellows/yellow-plugins/pull/2005)
-keeps the two original baselines, seven tasks, thresholds and grader. The
-baseline and rendered settings are unchanged. The revised candidate paragraph
-and handler still need a live evaluation. After the timing and allowance gates,
-measure two identical baseline arms of three repetitions each on both separate
-controls, syntax repair and parser adherence. Report them separately. Double
-repetitions and recalibrate if the gap exceeds ten percentage points. Register
-both observed rates and spreads and the corresponding floors before testing the
-candidate. Require 3/3 candidate passes on each control, no false hints and no
-other side effects in addition to the repository eval gate. Run the revised
-replacement three times on each original case and three times on the clarified
-prose control. Require at least 12/21, preserve the perfect cases, require 3/3
-on clarified prose and reject any false hint. Keep activation off until all
-gates are met.
+retains the seven tasks, grader and prior quality floors. The root instructions
+and parser changed since the earlier trials. Keep those scores as historical
+evidence. Pin the current profiles, settings, handler, parser, tests and parser
+witness before measuring again.
+
+After the timing and allowance gates, run two identical baseline arms. Each arm
+needs three repetitions of the seven original tasks and three repetitions of
+each separate control (clarified prose, syntax repair and parser adherence).
+That is 30 runs per arm, 60 fresh baseline runs in total. Report each control
+separately. If the gap exceeds ten percentage points, double repetitions and
+recalibrate before proceeding. Register both observed rates, the gap, perfect
+cases and the floor for each suite before any candidate calls.
+
+Run the replacement at the same repetition count (30 runs at three repetitions).
+Require each suite to meet the baseline mean minus the larger of its gap and
+five percentage points. Keep the higher of the original 12/21 minimum and the
+new measured floor on the seven tasks. Protect the original perfect cases
+(`wrapper.md` and `state.ts`) and every newly perfect case from failing every
+candidate repetition. Require 3/3 on each separate control, zero false hints and
+no other side effects. Keep activation off until all gates pass.

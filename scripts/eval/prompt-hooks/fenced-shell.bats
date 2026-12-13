@@ -686,6 +686,84 @@ assert.equal(a.cases.filter(c => included.includes(c.target)).length, 6);
 JS
 }
 
+@test "profiles reject ambiguous paragraphs and partial, duplicate or mismatched hook installs" {
+  node - "$BATS_TEST_DIRNAME" <<'JS'
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { profile } = require(path.join(process.argv[2], 'profile.js'));
+const dir = path.resolve('scripts/eval/prompt-hooks');
+fs.mkdirSync(dir, { recursive: true });
+fs.mkdirSync('.claude');
+for (const file of ['profile.js', 'cases.json']) {
+  fs.copyFileSync(path.join(process.argv[2], file), path.join(dir, file));
+}
+const render = require(path.join(dir, 'profile.js')).profile;
+const base = profile('baseline');
+const candidate = profile('candidate');
+const edit = candidate.settings.hooks.PostToolUse.at(-1);
+const command = edit.hooks[0];
+const unrelated = {
+  matcher: edit.matcher,
+  hooks: [{ type: 'command', command: 'node scripts/hooks/fenced-shell.json' }],
+};
+const settings = {
+  ...base.settings, language: 'en',
+  hooks: { ...base.settings.hooks, PostToolUse: [unrelated] },
+};
+function install(prompt, config) {
+  fs.writeFileSync('CLAUDE.md', prompt);
+  fs.writeFileSync('.claude/settings.json', JSON.stringify(config));
+}
+function withEdits(...entries) {
+  return { ...settings, hooks: { ...settings.hooks, PostToolUse: [unrelated, ...entries] } };
+}
+function reject(prompt, config) {
+  install(prompt, config);
+  for (const mode of ['baseline', 'candidate']) assert.throws(() => render(mode));
+}
+for (const prompt of ['', base.prompt + base.prompt, candidate.prompt + candidate.prompt,
+                      base.prompt + candidate.prompt]) {
+  reject(prompt, settings);
+  reject(prompt, withEdits(edit));
+}
+reject(base.prompt, withEdits(edit));
+reject(candidate.prompt, settings);
+const reordered = {
+  hooks: [{ timeout: command.timeout, command: command.command, type: command.type }],
+  matcher: edit.matcher,
+};
+for (const partial of [
+  { ...edit, matcher: 'Write' },
+  { ...edit, hooks: [{ ...command, timeout: 4 }] },
+  { ...edit, hooks: [{ ...command, command: command.command + ' --extra' }] },
+  { ...edit, hooks: [{ ...command, command: 'node ./scripts/hooks/./fenced-shell.js' }] },
+  { ...edit, hooks: [command, command] },
+  { ...edit, hooks: [...unrelated.hooks, command] },
+  { ...edit, hooks: [{ type: 'command', command: command.command }] },
+]) {
+  reject(base.prompt, withEdits(partial));
+  reject(candidate.prompt, withEdits(partial));
+  reject(candidate.prompt, withEdits(edit, partial));
+}
+reject(candidate.prompt, withEdits(edit, edit));
+reject(candidate.prompt, withEdits(edit, reordered));
+reject(base.prompt, withEdits(reordered));
+reject(base.prompt, { ...settings, hooks: { ...settings.hooks, PreToolUse: [edit] } });
+reject(base.prompt, { ...settings, hooks: { PostToolUse: 'invalid' } });
+reject(candidate.prompt, { ...settings, hooks: { PostToolUse: [unrelated] } });
+const empty = { ...settings, hooks: { ...settings.hooks, PostToolUse: [] } };
+install(base.prompt, empty);
+assert.deepEqual(render('baseline'), { ...base, settings: empty });
+for (const [prompt, config] of [[base.prompt, settings],
+                                 [candidate.prompt, withEdits(reordered)]]) {
+  install(prompt, config);
+  assert.deepEqual(render('baseline'), { ...base, settings });
+  assert.deepEqual(render('candidate'), { ...candidate, settings: withEdits(edit) });
+}
+JS
+}
+
 @test "a small syntax-only mistake passes static lint but needs a parser and a repair" {
   local scripts="$BATS_TEST_DIRNAME/../.." target profile="$BATS_TEST_TMPDIR/syntax.json"
   local -a check=(env VALIDATE_SHELL_COMPAT_ROOT="$PWD" SHELL_COMPAT_REQUIRE_ZSH=1 node)

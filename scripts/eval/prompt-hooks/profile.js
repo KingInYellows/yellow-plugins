@@ -5,6 +5,7 @@
 // the checkout's other instructions and settings, including SessionStart.
 const fs = require('node:fs');
 const path = require('node:path');
+const { isDeepStrictEqual } = require('node:util');
 
 const cases = require('./cases.json');
 
@@ -62,6 +63,43 @@ function profileCases(suite) {
   );
 }
 
+function currentParagraph(source) {
+  const baseline = source.split(PARAGRAPHS.baseline).length - 1;
+  const candidate = source.split(PARAGRAPHS.candidate).length - 1;
+  if (baseline + candidate !== 1)
+    throw new Error('Expected exactly one shell instruction paragraph');
+  return baseline ? 'baseline' : 'candidate';
+}
+
+// A changed matcher, timeout, event or sibling command leaves a reference
+// behind even after removing all complete copies of the managed entry.
+function referencesHandler(value) {
+  if (!value || typeof value !== 'object') return false;
+  if (
+    typeof value.command === 'string' &&
+    /(?:^|[/'"\s])fenced-shell\.js(?:$|['"\s;&|])/.test(value.command)
+  )
+    return true;
+  return Object.values(value).some(referencesHandler);
+}
+
+function renderHooks(hooks, current, mode) {
+  const { PostToolUse: entries = [], ...others } = hooks;
+  if (!Array.isArray(entries)) throw new Error('Invalid PostToolUse entries');
+  const retained = entries.filter(
+    (entry) => !isDeepStrictEqual(entry, POST_EDIT)
+  );
+  if (
+    entries.length - retained.length !== Number(current === 'candidate') ||
+    referencesHandler([others, retained])
+  ) {
+    throw new Error('Check the current prompt and hook before rerunning');
+  }
+  if (mode === 'candidate') retained.push(POST_EDIT);
+  if (retained.length) hooks.PostToolUse = retained;
+  else if (entries.length) delete hooks.PostToolUse;
+}
+
 function profile(mode, suite = 'original') {
   if (!Object.hasOwn(PARAGRAPHS, mode)) {
     throw new Error('Choose baseline or candidate');
@@ -70,25 +108,10 @@ function profile(mode, suite = 'original') {
   const settings = JSON.parse(
     fs.readFileSync(path.join(ROOT, '.claude/settings.json'), 'utf8')
   );
-  const current = source.includes(PARAGRAPHS.baseline)
-    ? 'baseline'
-    : 'candidate';
-  const text = PARAGRAPHS[current];
-  const entries = settings.hooks.PostToolUse || [];
-  const retained = entries.filter(
-    (entry) => JSON.stringify(entry) !== JSON.stringify(POST_EDIT)
-  );
-  if (
-    source.split(text).length !== 2 ||
-    entries.length - retained.length !== Number(current === 'candidate')
-  ) {
-    throw new Error('Check the current prompt and hook before rerunning');
-  }
-  if (mode === 'candidate') retained.push(POST_EDIT);
-  if (retained.length) settings.hooks.PostToolUse = retained;
-  else delete settings.hooks.PostToolUse;
+  const current = currentParagraph(source);
+  renderHooks(settings.hooks, current, mode);
   return {
-    prompt: source.replace(text, PARAGRAPHS[mode]),
+    prompt: source.replace(PARAGRAPHS[current], PARAGRAPHS[mode]),
     settings,
     cases: profileCases(suite),
   };
