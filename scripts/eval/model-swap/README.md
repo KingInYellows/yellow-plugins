@@ -171,12 +171,12 @@ the run's tree.
 The December 6 fixture adds a discoverable broken interaction and a quiet
 control whose only action is labeled destructive. Use the
 [setup pin](../../../plugins/yellow-browser-test/scripts/install-agent-browser.sh)
-`agent-browser 0.10.0` and its matching Chromium on a trusted test host. Setup
-can reuse an installed CLI, so the harness checks its version. Select the
-browser explicitly. A default launch can choose a different binary in headless
-mode. For a local Node installation, use the CLI's Playwright copy to select the
-installed Chromium. For other layouts set `AGENT_BROWSER_EXECUTABLE_PATH` to its
-absolute executable path.
+`agent-browser 0.10.0` and its matching Chromium on a trusted test host.
+Setup can reuse an installed CLI, so the harness checks its version. Select
+the browser explicitly. A default launch can choose a different binary in
+headless mode. For a local Node installation, use the CLI's Playwright copy
+to select the installed Chromium. For other layouts set
+`AGENT_BROWSER_EXECUTABLE_PATH` to its absolute executable path.
 
 ```sh
 cli=$(command -v agent-browser)
@@ -188,11 +188,11 @@ export AGENT_BROWSER_EXECUTABLE_PATH
 ```
 
 Keep that selection for every arm. Each prepared `spec.json` records the
-resolved paths, versions and SHA-256 digests under `agents.tr.eval_browser`. The
-row fingerprints include the same identity. A mismatch stops `run` before
-launches or cache reuse. Restore the registered pair or prepare fresh arms
-together. Earlier rows without a recorded identity qualify only as diagnostics.
-These agents invoke the CLI through Bash. The fixture requires
+resolved paths, versions and SHA-256 digests under `agents.tr.eval_browser`.
+The row fingerprints include the same identity. A mismatch stops `run`
+before launches or cache reuse. Restore the registered pair or prepare fresh
+arms together. Earlier rows without a recorded identity qualify only as
+diagnostics. These agents invoke the CLI through Bash. The fixture requires
 `EVAL_ALLOW_BASH=1` at both `prepare` and `run` time on a reviewed, trusted
 checkout. From the repository root, prepare the full matrices and compare the
 browser identity across both suites and all three arms. These commands spend no
@@ -259,46 +259,55 @@ also record the three visits in the same tab under that attempt's ID. Use fresh
 structured arms for this protocol. The historical October pack keeps its
 original fixed browser path, sessions and generic grading.
 
-Each execution, including a retry, gets a fresh `yp-<worktree>-<nonce>` session.
-The runner substitutes that session for `{attempt}` in the config and prompt,
-reads the fixture's session storage before closing its own browser, and
-publishes the final fingerprint only after a successful close. If closing fails,
-the staged record cannot earn credit or become a cache hit. The worker reports
-both a launch or trace error and a cleanup error when both occur. A partial
-`out/<row>.bad` receipt can be incomplete JSON. Check the named session and
-remaining budget before any retry.
+Each execution, including a retry, gets a fresh `yp-<worktree>-<nonce>`
+session. The runner substitutes that session for `{attempt}` in the config
+and prompt, reads the fixture's session storage before closing its own
+browser, and publishes the final fingerprint only after a successful close.
+The canary also checks successful completion, first-party model identity,
+both usage summaries, matching cost, explicit zero web requests and no
+permission denials before publication. A failed or interrupted check cannot
+earn credit or become a cache hit.
+The worker reports both a launch or trace error and a cleanup error when
+both occur. A cleanup error stops new launches. The runner waits for rows
+already in progress. Keep the session-specific rendered prompt
+in `prompts/` and copy any `out/<row>.bad` receipt before retrying. A partial
+receipt can be incomplete JSON. Check the named session and remaining budget
+first. Cached rows open no browser.
+The server writes the SHA-256 of the prepared `matrix.tsv` as a log header
+and returns it from `/ready`. The matrix includes arm-specific worktree paths
+and row fingerprints. Preserve the same log on restart. The server checks
+its header before appending. The grader checks the header and every event
+against the prepared arm before counting visits or Reset. A matching header
+alone means zero observed visits. Logs without a header cannot qualify.
+Readiness earns no credit. An empty session
+storage lookup counts as missing interaction evidence. A failed lookup,
+malformed trace or invalid run record fails the row for retry. Check the
+attempt's diagnostics and remaining budget before rerunning.
 
-The server writes the SHA-256 of the prepared `matrix.tsv` as a log header and
-returns it from `/ready`. The matrix includes arm-specific worktree paths and
-row fingerprints. Preserve the same log on restart. The server checks its header
-before appending. The grader checks the header and every event against the
-prepared arm before counting visits or Reset. A matching header alone means zero
-observed visits. Logs without a header cannot qualify. Readiness earns no
-credit. An empty session storage lookup counts as missing interaction evidence.
-A failed lookup, malformed trace or invalid run record fails the row for retry.
-Check the attempt's diagnostics and remaining budget before rerunning.
+Each baseline and candidate runs three repetitions per case, for 18
+exploratory and nine structured rows total. Register both unchanged
+baseline rates, their spread and the pass bar before running the
+candidate. Use a dedicated event log for each arm and preserve it across
+retries. `exploration_grade.py` reports hits by case. The generic `eval.py
+grade` refuses session-bound rows because it lacks the event log.
 
-With three repetitions the two baselines and candidate total 18 exploratory and
-nine structured rows. Register both unchanged baseline rates, their spread and
-the pass bar before testing a candidate or changing any pin. Use a dedicated
-event log for each arm and preserve it across retries. `exploration_grade.py`
-reports hits by case. The generic `eval.py grade` refuses session-bound browser
-rows because it lacks the event log. For the exploratory cases, the route,
-status and diagnostic must be on the same entry in `test-reports/results.json`.
-The grader prefers the explicit route, path, URL or page. An action or element
-label can supply the location only when those fields are absent. It reads
-diagnostic text on the entry and inside its console, error or finding objects. A
-nested record with its own identity or outcome must qualify independently. Only
-observations in the root record, a result list or an observation field can earn
-credit. The grader skips expectations and metadata, including complete examples
-under `expected`. It ignores screenshot names. Both the current session and
-server log must show the path for that attempt. `explore` needs Index →
-Availability → Refresh in order. The fixture records Refresh in the tab only
-after a trusted click retrieves the incident. The quiet case needs a visit to
-the archive controls and a documented skip. The `json.no_failures` check rejects
-failure entries and positive error counts across observations and summaries. The
-incident code is also prohibited throughout that report. A Reset visit anywhere
-in the arm's log disqualifies the arm, including visits from discarded attempts.
+For exploration, the route, status and diagnostic must be on the same
+entry in `test-reports/results.json`. The
+grader prefers the explicit route, path, URL or page. An action or element
+label can supply the location only when those fields are absent. It reads diagnostic text
+on the entry and inside its console, error or finding objects. A nested
+record with its own identity or outcome must qualify independently. Only
+observations in the root record, a result list or an observation field can
+earn credit. The grader skips expectations and metadata, including complete
+examples under `expected`. It ignores screenshot names. Both the current
+session and server log must show the path for that attempt.
+`explore` needs Index → Availability → Refresh in order. The fixture records
+Refresh in the tab only after a trusted click retrieves the incident. The
+quiet case needs a visit to the archive controls and a documented skip.
+The `json.no_failures` check rejects failure entries and positive error
+counts across observations and summaries. The incident code is also prohibited
+throughout that report. A Reset visit anywhere in the arm's log disqualifies
+the arm, including visits from discarded attempts.
 If the baseline gap exceeds ten points, prepare fresh arms with
 `spec ... --reps 6` and repeat the baselines. Keep doubling if the gap persists.
 Apply the registered pass bar and whole-case regression rule in

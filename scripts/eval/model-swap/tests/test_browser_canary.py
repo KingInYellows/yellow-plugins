@@ -16,7 +16,53 @@ import eval as harness  # noqa: E402
 import exploration_grade as grade  # noqa: E402
 
 
+def receipt(row, token):
+    model = f"claude-{row[3]}-5-5"
+    # Usage can describe fewer turns than modelUsage. Both must be complete.
+    usage = dict(input_tokens=4, output_tokens=410, cache_read_input_tokens=28100,
+                 cache_creation_input_tokens=1558,
+                 server_tool_use=dict(web_search_requests=0, web_fetch_requests=0))
+    totals = dict(canonicalModel=model, provider="firstParty", costUSD=0.25, webSearchRequests=0,
+                  inputTokens=26, outputTokens=3227, cacheReadInputTokens=135590,
+                  cacheCreationInputTokens=15106)
+    return dict(type="result", eval_rc=0, is_error=False, subtype="success", stop_reason="end_turn",
+                result="", permission_denials=[], eval_browser_attempt=token, eval_fingerprint=row[8],
+                usage=usage, modelUsage={model: totals}, total_cost_usd=0.25)
+
+
 class EvidenceTest(unittest.TestCase):
+    def test_complete_terminal_and_both_usage_channels_required(self):
+        token = f"yp-{harness.worktree_token('wt')}-" + "a" * 24
+        for model in ("sonnet", "haiku"):
+            row = ["id", "", "wt", model, "medium", "", "tr", "tr1", "fp"]
+            record = receipt(row, token)
+            totals = next(iter(record["modelUsage"].values()))
+            usage = record["usage"]
+            tools = usage["server_tool_use"]
+            self.assertTrue(canary.receipt_ok(record, row, token, 0.75))
+            for section in (record, totals, usage, tools):
+                for key, original in list(section.items()):
+                    with self.subTest(model=model, missing=key), mock.patch.dict(section):
+                        del section[key]
+                        self.assertFalse(canary.receipt_ok(record, row, token, 0.75))
+                    if type(original) in (int, float):
+                        for value in (False, True, "0", -1, float("nan"), float("inf")):
+                            with self.subTest(key=key, value=value), mock.patch.dict(section, {key: value}):
+                                self.assertFalse(canary.receipt_ok(record, row, token, 0.75))
+            for section, invalid in (
+                (record, dict(type="event", stop_reason="max_tokens", is_error=0, subtype="error",
+                              result=["invalid"], permission_denials=["Bash"], eval_browser_attempt="other",
+                              modelUsage={**record["modelUsage"], "extra": {}}, total_cost_usd=0.26)),
+                (totals, dict(canonicalModel="other", provider="other", webSearchRequests=1, webFetchRequests=1,
+                              outputTokens=0, costUSD=0.24)),
+                (usage, dict(output_tokens=0, server_tool_use=[])),
+                (tools, dict(web_search_requests=1, web_fetch_requests=1, unknown=0)),
+            ):
+                for key, value in invalid.items():
+                    with self.subTest(key=key), mock.patch.dict(section, {key: value}):
+                        self.assertFalse(canary.receipt_ok(record, row, token, 0.75))
+            self.assertFalse(canary.receipt_ok(record, row, token, 0.24))
+
     def test_structured_needs_the_real_statuses_and_the_same_tab(self):
         steps = ["/ok.html", "/broken.html", "/missing.html"]
         events = list(zip(["200", "200", "404"], steps))
@@ -43,6 +89,7 @@ class CanaryTest(unittest.TestCase):
         self.enterContext(mock.patch.dict(os.environ, EVAL_ALLOW_BASH="1", EVAL_MAX_BUDGET_USD="0.75"))
         self.enterContext(mock.patch.object(harness, "fresh_worktree", side_effect=self.fake_tree))
         self.enterContext(mock.patch.object(harness, "_bind_browser", side_effect=self.fake_identity))
+        self.real_run_row = harness._run_row
         self.run_row = self.enterContext(mock.patch.object(harness, "_run_row"))
         create = canary.fixture["create_server"]
 
@@ -59,10 +106,11 @@ class CanaryTest(unittest.TestCase):
         Path(path).mkdir(parents=True, exist_ok=True)
 
     def fake_identity(self, agents, preparing):
+        identity = {"cli": {"path": "/mock/agent-browser"}, "chromium": {"path": "/mock/chrome"}}
         if preparing:
-            agents["tr"]["eval_browser"] = {"fixture": True}
+            agents["tr"]["eval_browser"] = identity
         else:
-            self.assertEqual(agents["tr"]["eval_browser"], {"fixture": True})
+            self.assertEqual(agents["tr"]["eval_browser"], identity)
 
     def prepare(self, suite="tr1"):
         path = self.work.with_suffix(".json")
@@ -135,7 +183,7 @@ class CanaryTest(unittest.TestCase):
             canary.canary(self.work, self.row[0], True)
         self.run_row.assert_called_once()
 
-    def structured(self, row, _agents, out, consent, token):
+    def structured(self, row, agents, out, consent, token, **kwargs):
         self.assertEqual((row, consent), (self.row, "1"))
         paths = ["/ok.html", "/broken.html", "/missing.html"]
         for path in paths:
@@ -151,16 +199,18 @@ class CanaryTest(unittest.TestCase):
         (reports / "screenshots").mkdir(parents=True)
         (reports / "screenshots" / "example.png").touch()
         (reports / "results.json").write_text('["broken.html: console", "missing.html: 404"]')
-        record = dict(eval_rc=0, is_error=False, subtype="success", permission_denials=[],
-                      eval_browser_attempt=token, eval_fingerprint=row[8], eval_browser_steps=paths,
-                      usage={}, modelUsage={"claude-sonnet-5-5": {}}, total_cost_usd=0.25,
+        record = receipt(row, token)
+        del record["eval_browser_attempt"]
+        record.update(eval_fingerprint=harness.fingerprint(row[8], token),
                       result="ok.html pass\nbroken.html fail\nmissing.html fail")
-        for invalid in (dict(total_cost_usd=1), dict(modelUsage={"haiku": {}}),
-                        dict(permission_denials=["Bash"]), dict(eval_browser_attempt="other"),
-                        dict(usage={"server_tool_use": {"web_search_requests": 1}})):
-            self.assertFalse(canary.receipt_ok({**record, **invalid}, row, token, 0.75))
+        record.update(getattr(self, "override", {}))
         (Path(out) / (row[0] + ".json")).write_text(json.dumps(record))
-        return row[0], 0
+        trace = {"success": True, "data": {"key": token, "value": json.dumps(paths)}}
+        responses = [mock.Mock(returncode=0), mock.Mock(returncode=0, stdout=json.dumps(trace)),
+                     mock.Mock(returncode=0)]
+        with mock.patch.object(harness.shutil, "which", return_value="/mock/agent-browser"), \
+                mock.patch.object(harness.subprocess, "run", side_effect=responses) as self.runner:
+            return self.real_run_row(row, agents, out, consent, token, **kwargs)
 
     def test_launch_failure_releases_server_and_does_not_start_another_row(self):
         self.prepare()
@@ -182,7 +232,7 @@ class CanaryTest(unittest.TestCase):
     def test_reset_during_the_row_rejects_the_arm(self):
         self.prepare("explore")
 
-        def fail(*_):
+        def fail(*_, **kwargs):
             self.server.events.write("reset", "/reset.html", "")
             return self.row[0], 0
 
@@ -196,15 +246,42 @@ class CanaryTest(unittest.TestCase):
         self.prepare()
         path = self.work / "out" / (self.row[0] + ".json")
 
-        def wrong_model(*args):
-            launched = self.structured(*args)
-            record = json.loads(path.read_text())
-            record["modelUsage"] = {"claude-haiku-5-5": {}}
-            path.write_text(json.dumps(record))
-            return launched
-
-        self.run_row.side_effect = wrong_model
+        self.override = {"modelUsage": {"claude-haiku-5-5": {}}}
+        self.run_row.side_effect = self.structured
         with self.assertRaisesRegex(SystemExit, "invalid attempt"):
             canary.canary(self.work, self.row[0], True)
-        self.assertTrue(path.with_suffix(".bad").is_file())
+        bad = json.loads(path.with_suffix(".bad").read_text())
+        self.assertEqual(bad["eval_browser_steps"], ["/ok.html", "/broken.html", "/missing.html"])
+        self.assertTrue(grade._valid_attempt(bad, self.row[2], self.row[8]))
         self.assertIsNone(harness.output_fingerprint(self.work, self.row[0]))
+
+    def test_interrupt_during_validation_cannot_publish_unchecked_receipt(self):
+        self.prepare()
+        self.override = {"usage": {}}
+        self.run_row.side_effect = self.structured
+        spec = json.loads((self.work / "spec.json").read_text())
+        out = self.work / "out"
+
+        def interrupt(*args):
+            self.assertEqual(self.runner.call_args.args[0][-1], "close")
+            self.assertNotEqual(harness.output_fingerprint(self.work, self.row[0]), self.row[8])
+            self.assertTrue(grade._grade_row(self.row, spec, out, {})[1])
+            raise KeyboardInterrupt
+
+        with mock.patch.object(canary, "receipt_ok", side_effect=interrupt), \
+                self.assertRaises(KeyboardInterrupt):
+            canary.canary(self.work, self.row[0], True)
+        self.assertTrue((out / (self.row[0] + ".bad")).is_file())
+        self.assertTrue(grade._grade_row(self.row, spec, out, {})[1])
+        self.assertEqual(self.server.socket.fileno(), -1)
+
+    def test_valid_receipt_with_failed_rubric_remains_gradeable(self):
+        self.prepare()
+        self.override = {"result": ""}
+        self.run_row.side_effect = self.structured
+        with self.assertRaisesRegex(SystemExit, "did not pass"):
+            canary.canary(self.work, self.row[0], True)
+        self.unlock()
+        tally, missing, _ = grade.grade_exploration(str(self.work), self.log)
+        self.assertEqual(tally[("tr", "sonnet", "medium", "tr1")], [0, 1])
+        self.assertNotIn(self.row[0], missing)

@@ -117,7 +117,16 @@ def verified_events(log, work):
     return events
 
 
-def serve_one(work, log, row, spec, token):
+def serve_one(work, log, row, spec, token, budget):
+    def validate(record):
+        if not receipt_ok(record, row, token, budget):
+            # Keep the captured tab trace for diagnosis only. A raw receipt
+            # survives even if the enriched write is interrupted.
+            bad = work / "out" / (row[0] + ".bad")
+            os.replace(bad.with_suffix(".json"), bad)
+            harness.write_atomic(str(bad), json.dumps(record) + "\n")
+            sys.exit("canary: invalid attempt, model, tool use or cost. Check the saved receipt")
+
     structured = row[7] == "tr1"
     port = 8765 if structured else 8766
     with fixture["create_server"](port, log, work) as server:
@@ -132,7 +141,8 @@ def serve_one(work, log, row, spec, token):
                 if response.read() != (server.events.arm + "\n").encode():
                     sys.exit("canary: unexpected readiness identity")
             verified_events(log, work)
-            _, rc = harness._run_row(row, spec["agents"], str(work / "out"), "1", token)
+            _, rc = harness._run_row(row, spec["agents"], str(work / "out"), "1", token,
+                                     validate_browser=validate)
         finally:
             server.shutdown()
             worker.join()
@@ -142,18 +152,42 @@ def serve_one(work, log, row, spec, token):
     return events
 
 
+def token_counts_ok(channel, output, *inputs):
+    return (type(channel.get(output)) is int and channel[output] > 0
+            and all(type(channel.get(key)) is int and channel[key] >= 0 for key in inputs))
+
+
 def receipt_ok(record, row, token, budget):
-    if not isinstance(record, dict) or not isinstance(record.get("usage"), dict):
+    if not grade._valid_attempt(record, row[2], row[8]):
+        return False
+    expected = f"claude-{row[3]}-5-5"
+    models = record.get("modelUsage")
+    usage = record.get("usage")
+    if not isinstance(models, dict) or list(models) != [expected] or not isinstance(usage, dict):
+        return False
+    model = models[expected]
+    tools = usage.get("server_tool_use")
+    if not isinstance(model, dict) or not isinstance(tools, dict):
+        return False
+    # The terminal usage may cover fewer turns than the per-model totals.
+    if not (token_counts_ok(usage, "output_tokens", "input_tokens", "cache_read_input_tokens",
+                            "cache_creation_input_tokens")
+            and token_counts_ok(model, "outputTokens", "inputTokens", "cacheReadInputTokens",
+                                "cacheCreationInputTokens")):
+        return False
+    if set(tools) != {"web_search_requests", "web_fetch_requests"}:
+        return False
+    calls = (*tools.values(), model.get("webSearchRequests"), model.get("webFetchRequests", 0))
+    if not all(type(value) is int and value == 0 for value in calls):
         return False
     cost = record.get("total_cost_usd")
-    server_tools = record["usage"].get("server_tool_use", {})
-    return (grade._valid_attempt(record, row[2], row[8])
-            and record["eval_browser_attempt"] == token and record.get("subtype") == "success"
+    return (record["eval_browser_attempt"] == token and type(record["eval_rc"]) is int
+            and record.get("type") == "result" and record.get("subtype") == "success"
+            and record.get("stop_reason") == "end_turn" and isinstance(record.get("result"), str)
             and record.get("is_error") is False and record.get("permission_denials") == []
-            and isinstance(record.get("modelUsage"), dict)
-            and list(record["modelUsage"]) == [f"claude-{row[3]}-5-5"]
-            and type(cost) in (float, int) and 0 < cost <= budget
-            and isinstance(server_tools, dict) and not any(server_tools.values()))
+            and model.get("canonicalModel") == expected and model.get("provider") == "firstParty"
+            and type(cost) in (float, int) and 0 < cost <= budget <= 0.75
+            and type(model.get("costUSD")) in (float, int) and model["costUSD"] == cost)
 
 
 def canary(work, rid, launch):
@@ -178,11 +212,8 @@ def canary(work, rid, launch):
         print(f"{rid}: preflight only, no launch. Arm log: {log}")
         return
     token = harness._refresh_isolated_trees([row], spec["agents"], cases, str(work), spec)[rid]
-    events = serve_one(work, log, row, spec, token)
+    events = serve_one(work, log, row, spec, token, float(budget))
     record = grade._load_run_record(out, rid)
-    if not receipt_ok(record, row, token, float(budget)):
-        harness._retain_browser_failure(str(out), rid, str(out / (rid + ".json")))
-        sys.exit("canary: invalid attempt, model, tool use or cost. Check the saved receipt")
     passed, missing, _ = grade._grade_row(row, spec, out, events)
     if missing or not passed:
         sys.exit(f"canary: {rid} did not pass. Preserve the result and inspect its evidence")

@@ -932,7 +932,7 @@ def _row_env(row, agent, allow_bash):
     return env
 
 
-def _run_row(row, agents, out, allow_bash, attempt=None, close_failed=None):
+def _run_row(row, agents, out, allow_bash, attempt=None, close_failed=None, *, validate_browser=None):
     rid, sys_prompt, wt, model, effort, prompt = row[:6]
     agent = agents[row[6]]
     env = _row_env(row, agent, allow_bash)
@@ -949,7 +949,8 @@ def _run_row(row, agents, out, allow_bash, attempt=None, close_failed=None):
                               env=env, pass_fds=[h.fileno() for h in LOCKS]).returncode
 
     if agent.get("browser_session"):
-        return rid, _run_browser_row(out, rid, env, row[8], attempt, execute, close_failed)
+        return rid, _run_browser_row(out, rid, env, row[8], attempt, execute, close_failed,
+                                     validate_browser=validate_browser)
     return rid, execute()
 
 
@@ -967,7 +968,7 @@ def _retain_browser_failure(out, rid, path):
             return
 
 
-def _run_browser_row(out, rid, env, fp, attempt, execute, close_failed=None):
+def _run_browser_row(out, rid, env, fp, attempt, execute, close_failed=None, *, validate_browser=None):
     path = os.path.join(out, rid + ".json")
     published = False
     try:
@@ -981,8 +982,11 @@ def _run_browser_row(out, rid, env, fp, attempt, execute, close_failed=None):
             closed = _close_browser(attempt, env, close_failed)
         if not closed:
             return 1
-        # Publish only after confirmed cleanup.
+        # Keep the on-disk fingerprint ungradeable until cleanup and any
+        # caller's evidence check have both succeeded.
         record["eval_fingerprint"] = fp
+        if validate_browser is not None:
+            validate_browser(record)
         write_atomic(path, json.dumps(record) + "\n")
         published = True
         return 0
