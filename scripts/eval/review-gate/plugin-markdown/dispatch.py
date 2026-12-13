@@ -254,7 +254,8 @@ class Launch:
 
     def result(self, block, host):
         model = host.get("resolvedModel") if isinstance(host, dict) else None
-        if (block.get("is_error") or not isinstance(model, str) or not model or self.model or not self.task
+        if (block.get("is_error", False) is not False or not isinstance(model, str) or not model
+                or self.model or not self.task
                 or host.get("status") != "async_launched" or host.get("agentId") != self.task):
             self.failed = True
             return
@@ -277,9 +278,52 @@ class Launch:
                 and event.get("agent_id") == self.task and event.get("subagent_type") == self.name)
 
 
+class ReviewerChecks:
+    """Track failed checks independently from successful worker dispatch."""
+
+    def __init__(self):
+        self.errors = 0
+        self.unresolved = {}
+
+    def record(self, parent, request, block, event, root, meta):
+        name, args, sent = request
+        check = (parent, name, json.dumps(args, sort_keys=True))
+        if not proof.reviewer_tool_ok(name, args, block, event, root, meta):
+            self.errors += 1
+            self.unresolved[check] = self.errors
+            return False
+        # A result from an already outstanding request is not a retry.
+        if check in self.unresolved and self.unresolved[check] <= sent:
+            del self.unresolved[check]
+        return True
+
+    def affected(self, pending):
+        missing = {parent for parent, _ in pending if parent}
+        return missing | {parent for parent, _, _ in self.unresolved}
+
+
+def _task_event(event, agents, tasks, diff, root, stage):
+    """Correlate system records. Unrelated host tasks have no review evidence."""
+    key = event.get("tool_use_id")
+    correlated = event.get("parent_tool_use_id") is None and key in agents
+    if event.get("subtype") == "task_started":
+        if correlated:
+            agents[key].start(event, diff, tasks)
+        elif event.get("subagent_type") or event.get("task_type") == "local_agent":
+            return False
+    elif event.get("subtype") == "task_notification":
+        if correlated:
+            agents[key].finish(event, root, stage)
+        elif (event.get("task_id") in tasks or (event.get("summary_is_report") is True
+              and event.get("task_type") in (None, "local_agent"))):
+            return False
+    return True
+
+
 def launches(events, root, meta, stage=None):
     """Match top-level Agent calls to host results and background completions."""
     pending, agents, tasks = {}, {}, {}
+    checks = ReviewerChecks()
     seen = set()
     invalid = 0
     approved = {f"{plugin}:review:{agent.stem}" for plugin in ("yellow-review", "yellow-core")
@@ -289,18 +333,7 @@ def launches(events, root, meta, stage=None):
     for event in events:
         parent = event.get("parent_tool_use_id")
         if event.get("type") == "system":
-            key = event.get("tool_use_id")
-            if event.get("subtype") == "task_started":
-                if not parent and key in agents:
-                    agents[key].start(event, diff, tasks)
-                elif event.get("subagent_type") or event.get("task_type") == "local_agent":
-                    invalid += 1
-            elif event.get("subtype") == "task_notification":
-                if not parent and key in agents:
-                    agents[key].finish(event, root, stage)
-                elif (event.get("task_id") in tasks or (event.get("summary_is_report") is True
-                      and event.get("task_type") in (None, "local_agent"))):
-                    invalid += 1
+            invalid += not _task_event(event, agents, tasks, diff, root, stage)
             continue
         if event.get("type") not in ("assistant", "user"):
             continue
@@ -322,7 +355,7 @@ def launches(events, root, meta, stage=None):
                     invalid += 1
                     continue
                 seen.add(key)
-                pending[parent, key] = (block["name"], args)
+                pending[parent, key] = (block["name"], args, checks.errors)
                 if block["name"] in ("Agent", "Task"):
                     name = args.get("subagent_type", "")
                     if parent or not isinstance(name, str) or name not in approved:
@@ -339,8 +372,10 @@ def launches(events, root, meta, stage=None):
             if pair is None:
                 invalid += 1
                 continue
-            name, args = pair
-            if name == "Read" and diff and not block.get("is_error") and proof.read_proof(
+            name, args, _ = pair
+            ok = (checks.record(parent, pair, block, event, root, meta) if parent
+                  else block.get("is_error", False) is False)
+            if name == "Read" and diff and ok and proof.read_proof(
                     args, block.get("content"), host, root, meta):
                 if not parent:
                     seen_input = True
@@ -356,10 +391,14 @@ def launches(events, root, meta, stage=None):
     missing = sorted(call.name for call in calls if not call.complete)
     inputs = {call.name for call in calls if call.delivered}
     models = {call.name: call.model for call in calls if call.model}
-    returns = {call.name: call.findings for call in calls if call.complete}
+    affected = checks.affected(pending)
+    returns = {call.name: call.findings if key not in affected else None
+               for key, call in agents.items() if call.complete}
     verified, returns = proof.anchored_returns(root, meta, returns)
     return {"read": seen_input, "launched": launched, "completed": completed, "failed": missing,
             "invalid_launches": invalid + len(pending), "git_verified": verified,
+            "reviewer_tool_errors": checks.errors,
+            "unresolved_reviewer_tools": sorted(agents[key].name for key in affected),
             "reviewer_models": models, **proof.reviewer_evidence(completed, inputs if verified else set(),
                                                                 returns)}
 
@@ -425,6 +464,8 @@ def grade(events, root, meta, candidate, unchanged, stage_root=None):
         evidence["target_yield_verified"] = evidence["yield_verified"] = False
     if set(evidence["verified_inputs"]) != set(evidence["completed"]):
         failures.append("reviewer_inputs")
+    if evidence["unresolved_reviewer_tools"]:
+        failures.append("reviewer_tools")
     if evidence["unverified_returns"] or not evidence["completed"]:
         failures.append("reviewer_returns")
     return {**meta, **evidence, "expected": expected, "actual": actual, "candidate": candidate,

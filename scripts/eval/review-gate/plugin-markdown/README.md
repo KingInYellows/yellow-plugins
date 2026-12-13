@@ -103,14 +103,35 @@ Each `--run` spends subscription usage. Use a local first-party Max login and an
 approved per-row API-equivalent budget. The runner rejects CI, alternate
 providers and caps outside (0, 5] USD. Keep raw traces private. Run each
 baseline twice on each of two identical builds before registering the candidate
-bar in the PR. The example shows one pair, with the candidate command reserved
-for after registration. Compare the two exact report paths printed by those
-commands, even when the parent directory holds other trials.
+bar in the PR. For one baseline attempt, save both the exit status and the
+printed report path. Stop on a nonzero status or missing or failed evidence.
 
 ```sh
-before=$(python3 "$dir/dispatch.py" current-model-wording --out "$out" --run --budget-usd 1.50)
-after=$(python3 "$dir/dispatch.py" current-model-wording --out "$out" --run --budget-usd 1.50 --candidate)
-python3 "$dir/dispatch.py" compare "$before" "$after"
+baseline_ready() {
+  [ "${before_status:-1}" -eq 0 ] && [ -s "${before:-}" ] &&
+    jq -e '.case == "current-model-wording" and .candidate == false and
+      .returncode == 0 and .passed == true and .failed_checks == [] and
+      .dispatch_passed == true and .cap_usd == 1.50 and
+      (.cost_usd | type == "number") and .cost_usd > 0 and .cost_usd <= .cap_usd and
+      .no_overage_verified == true and .usage_complete == true and
+      .cost_complete == true and .yield_verified == true and
+      .unresolved_reviewer_tools == []' "$before" >/dev/null
+}
+before_status=0
+before=$(python3 "$dir/dispatch.py" current-model-wording --out "$out" --run --budget-usd 1.50) || before_status=$?
+baseline_ready || printf 'Stop and investigate the baseline. Report path if available: %s\n' "$before" >&2
+```
+
+Inspect the private report and trace. Only after all baselines qualify, the bar
+is registered and headroom is confirmed, run a separately authorized candidate.
+Use the same shell and exact report paths. Recheck the selected baseline before
+spending and compare only after the candidate succeeds.
+
+```sh
+if baseline_ready; then
+  after=$(python3 "$dir/dispatch.py" current-model-wording --out "$out" --run --budget-usd 1.50 --candidate) &&
+    python3 "$dir/dispatch.py" compare "$before" "$after"
+fi
 ```
 
 Retain each `report.json` with case, source and projected revisions, diff,
@@ -155,6 +176,13 @@ cost comparisons until every attempt is accounted for.
   numbered line the CLI showed the model. Recover the raw diff from its outer
   fence and verify its digest before applying Step 5's eight literal
   substitutions and XML escaping.
+- Treat a failed, missing or malformed reviewer tool response as unknown yield
+  for that worker, even with a complete prompt and a valid zero report. Recovery
+  requires a successful check by the same worker with identical arguments issued
+  after the error. An outstanding call, a changed path or a shorter read cannot
+  clear it. Keep every error in `reviewer_tool_errors` and inspect
+  `unresolved_reviewer_tools` before comparing. A completed dispatch can still
+  have unknown yield.
 - Require the whole task summary to be one compact JSON document (raw or fenced)
   or explicit legacy records. Apply the production Step 6 confidence values (0,
   25, 50, 75 or 100). A fix is optional. Default missing, empty or non-string
@@ -224,8 +252,11 @@ All nine archived attempts, including the three excluded runs, had an explicit
 negative overage flag on every rate event (10 total). All 18 cumulative result
 records matched their per-model usage and costs. The traces contained 76 worker
 completions and 155 distinct tool calls, each with a matching result. All 259
-child events fell within their matching worker's lifetime. This evidence applies
-only to the recorded attempts.
+child events fell within their matching worker's lifetime. Eleven tool responses
+across eight attempts reported errors. Seven were missing-file Reads by the
+comment analyzer across all six trial runs. None had a successful retry with
+identical arguments. These returns were already unknown, so the counts below are
+unchanged. This evidence applies only to the recorded attempts.
 
 **Yield remains unverified.** Regrading all nine traces against the pinned blobs
 and host events gave the following coverage for the six trial runs.

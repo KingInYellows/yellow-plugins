@@ -232,6 +232,46 @@ def read_proof(call, result, host, root, meta):
     ))
 
 
+def reviewer_tool_ok(name, args, block, event, root, meta):
+    """2.1.335 omits is_error and the host wrapper on successful child tools."""
+    body = block.get("content")
+    if (block.get("is_error", False) is not False or not isinstance(args, dict)
+            or not isinstance(body, str) or not body.strip()):
+        return False
+    # The CLI emits a string error in this field when a child tool fails.
+    # The optional structured Read record must agree with the rendered text.
+    if "tool_use_result" in event:
+        return (name == "Read" and _reviewer_read(args, body, root, meta)
+                and read_proof(args, body, event["tool_use_result"], root, meta))
+    if name == "Read":
+        return _reviewer_read(args, body, root, meta)
+    if name not in ("Glob", "Grep") or not isinstance(args.get("pattern"), str) or not args["pattern"]:
+        return False
+    if body == ("No files found" if name == "Glob" else "No matches found"):
+        return True
+    # On this one-file projection searches return a path or numbered context.
+    return (body.startswith(("plugins/", "./", "../", "/"))
+            or (name == "Grep" and bool(re.match(r"^\d+[:-]", body))))
+
+
+def _reviewer_read(args, body, root, meta):
+    """Check the exact requested window. Never open a model-supplied path."""
+    start, limit = args.get("offset", 1), args.get("limit")
+    if (not isinstance(args.get("file_path"), str) or not _integer(start) or start < 0
+            or ("limit" in args and (not _integer(limit) or limit <= 0))):
+        return False
+    start = max(start, 1)
+    try:
+        replay.validate_fixture_inputs(meta["case"], meta["base_sha"], meta["head_sha"], meta["file"])
+        path = (root / "review" / args["file_path"]).resolve()
+        if path not in (root / "inputs/change.txt", root / "review" / meta["file"]):
+            return False
+        lines = path.read_text(encoding="utf-8").split("\n")[start - 1:]
+    except (OSError, ValueError):
+        return False
+    return body == "\n".join(f"{i}\t{line}" for i, line in enumerate(lines[:limit], start))
+
+
 def _defaulted(value, default):
     return value if isinstance(value, str) and value.strip() else default
 
@@ -406,6 +446,8 @@ def reviewer_evidence(names, inputs, returns):
 def complete_yield(row):
     names = row["completed"]
     return (row["passed"] is True and row["yield_verified"] is True and bool(names)
+            and _integer(row.get("reviewer_tool_errors")) and row["reviewer_tool_errors"] >= 0
+            and row.get("unresolved_reviewer_tools") == []
             and names == row["verified_inputs"] == sorted(row["findings"])
             and not row["unverified_returns"]
             and all(isinstance(row["findings"][name], list)

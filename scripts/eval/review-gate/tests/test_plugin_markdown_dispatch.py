@@ -475,10 +475,13 @@ class DispatchTest(unittest.TestCase):
         after = dispatch.grade(self.events(replay.SURFACE - replay.READINESS),
                                self.root, self.meta, True, True)
         for key in ("git_verified", "trace_verified", "usage_complete", "no_overage_verified",
-                    "model_usage", "cost_usd"):
+                    "model_usage", "cost_usd", "reviewer_tool_errors", "unresolved_reviewer_tools"):
             prior = before.copy()
             del prior[key]
             self.assertFalse(dispatch.compare(prior, after)["passed"])
+        for edit in ({"reviewer_tool_errors": False}, {"reviewer_tool_errors": -1},
+                     {"unresolved_reviewer_tools": ["pending"]}):
+            self.assertFalse(dispatch.compare({**before, **edit}, after)["passed"])
         events = self.events()
         events.insert(START, {**events[-1], "uuid": "premature-result"})
         self.assertFalse(self.passes(events))
@@ -674,6 +677,94 @@ class DispatchTest(unittest.TestCase):
         child[1]["parent_tool_use_id"] = parent
         child[1]["tool_use_result"]["file"]["content"] += "modified"
         self.assertFalse(self.passes(events[:DONE] + child + events[DONE:]))
+
+    def test_full_prompt_and_valid_zero_cannot_cover_failed_or_missing_reviewer_tools(self):
+        events = self.events()
+        worker = events[START]["subagent_type"]
+        valid = dispatch.grade(events, self.root, self.meta, False, True)
+        self.assertEqual(valid["findings"][worker], [])
+        for edit in ({"is_error": True}, {"is_error": 0}, {"is_error": None}, {"is_error": "false"},
+                     {"content": None}, {"content": ""}, {"content": []}, {"content": "not a Read"}):
+            child = self.child_read(events)
+            child[1]["message"]["content"][0].update(edit)
+            with self.subTest(edit=edit):
+                row = dispatch.grade(events[:DONE] + child + events[DONE:], self.root, self.meta, False, True)
+                self.assertTrue(row["dispatch_passed"])
+                self.assertFalse(row["yield_verified"])
+                self.assertFalse(row["target_yield_verified"])
+                self.assertFalse(row["passed"])
+                self.assertIn(worker, row["verified_inputs"])
+                self.assertIsNone(row["findings"][worker])
+                self.assertEqual(row["reviewer_tool_errors"], 1)
+                self.assertEqual(row["unresolved_reviewer_tools"], [worker])
+                self.assertIn("reviewer_tools", row["failed_checks"])
+                self.assertEqual(row["cost_usd"], 1)
+        child = self.child_read(events)
+        child[1].pop("tool_use_result")
+        child[1]["message"]["content"][0].pop("content")
+        for incomplete in (child[:1], child):
+            row = dispatch.grade(events[:DONE] + incomplete + events[DONE:], self.root, self.meta, False, True)
+            self.assertIsNone(row["findings"][worker])
+            self.assertFalse(row["passed"])
+
+    def test_same_worker_must_retry_the_same_check_after_failure(self):
+        events = self.events()
+        worker = events[START]["subagent_type"]
+
+        def check(key, tool, failed=False):
+            request, response = self.child_read(events)
+            request["uuid"], response["uuid"] = key + "-request", key + "-response"
+            call = request["message"]["content"][0]
+            call.update(id=key, name=tool)
+            reply = response["message"]["content"][0]
+            reply.update(tool_use_id=key)
+            # Successful child tools on the pinned CLI omit the host wrapper.
+            del response["tool_use_result"]
+            if tool != "Read":
+                call["input"] = {"pattern": "missing"}
+                reply["content"] = "No files found" if tool == "Glob" else "No matches found"
+            if failed:
+                reply.update(is_error=True, content="unavailable")
+            return [request, response]
+
+        def graded(*calls):
+            return dispatch.grade([*events[:DONE], *calls, *events[DONE:]],
+                                  self.root, self.meta, False, True)
+
+        for name in ("Read", "Glob", "Grep"):
+            with self.subTest(name=name):
+                failed = check("failed", name, True)
+                retry = check("retry", name)
+                self.assertIsNone(graded(*failed)["raw_findings"][worker])
+                recovered = graded(*failed, *retry)
+                self.assertTrue(recovered["passed"])
+                self.assertEqual(recovered["reviewer_tool_errors"], 1)
+                self.assertEqual(recovered["unresolved_reviewer_tools"], [])
+                self.assertFalse(graded(failed[0], retry[0], failed[1], retry[1])["passed"])
+                self.assertFalse(graded(*retry, *failed)["passed"])
+                self.assertFalse(graded(*failed, *check("other", "Read" if name != "Read" else "Grep"))["passed"])
+                retry[1]["message"]["content"][0]["content"] = "unknown"
+                self.assertFalse(graded(*failed, *retry)["passed"])
+        retry = check("retry", "Read")
+        retry[0]["message"]["content"][0]["input"]["limit"] = 1
+        reply = retry[1]["message"]["content"][0]
+        reply["content"] = reply["content"].split("\n")[0]
+        self.assertTrue(graded(*retry)["passed"])
+        self.assertFalse(graded(*check("failed", "Read", True), *retry)["passed"])
+        for args in ({"limit": -1}, {"offset": -1}, {"offset": True}, {"limit": "1"}):
+            invalid = check("invalid", "Read")
+            invalid[0]["message"]["content"][0]["input"].update(args)
+            self.assertFalse(graded(*invalid)["passed"])
+        other = check("other", "Read")
+        next_start = events[START + 4]
+        for event in other:
+            event.update(parent_tool_use_id=next_start["tool_use_id"], agent_id=next_start["task_id"],
+                         subagent_type=next_start["subagent_type"])
+        replayed = (events[:DONE] + check("failed", "Read", True) + events[DONE:DONE + 4]
+                    + other + events[DONE + 4:])
+        row = dispatch.grade(replayed, self.root, self.meta, False, True)
+        self.assertEqual(row["unresolved_reviewer_tools"], [worker])
+        self.assertTrue(row["dispatch_passed"])
 
     def test_missing_or_malformed_returns_are_unknown(self):
         valid = self.events()[DONE]["summary"]
