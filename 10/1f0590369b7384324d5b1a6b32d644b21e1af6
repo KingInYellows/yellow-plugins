@@ -1,0 +1,64 @@
+scripts/eval/setup-all/loopback.py
+  s_27b4262e97fd58::t_3e7c3bed8cf54f 16,105-122,126,131,222-223,227,229-230,248,250,254,262,265-266,270-271,283,291,298-313,338,357-361,368-376,418,515-518,528,531,629,635,640,654,688-691,698-699,714,723-724,734,754
+  s_27b4262e97fd58::t_540569a66343c0 725-726,736,744-745
+  s_27b4262e97fd58::t_6c4c262bf0f943 238,247,285
+  s_27b4262e97fd58::t_fd8c6fb4798e2b 79-82
+  s_27b4262e97fd58::t_8f5427d64188df 53
+  s_27b4262e97fd58::t_0c70539984e9f0 263-264,415-417
+  s_27b4262e97fd58::t_c2f07e4968b24a 51,668,672-673,682-686
+plugins/yellow-core/CLAUDE.md
+  s_27b4262e97fd58::t_9891415d438051 24-27
+  s_27b4262e97fd58::t_6ea22a6d3ae239 28-29
+tests/integration/validate-setup-all.test.ts
+  s_27b4262e97fd58::t_3f44ba834d88d4 53-65
+  s_27b4262e97fd58::t_7b79ae02b25267 268-279,348-352,383-387,400-404,417-418,442-446,476-478,485-487,530-534,562-566,607-609,616-620,628-630,636-640,646-648,703-707,774-777,786-791,831-833,885-887,920-922
+plugins/yellow-core/lib/setup-all-dashboard.sh
+  s_27b4262e97fd58::t_9891415d438051 565-566,616,625-630
+  s_27b4262e97fd58::t_1f3f254898e6cb 1,86-87,188-189,236,239-248,257-258,261-264,347-350,352,354,356,359-368,370,372,374,377,379,381-412
+plugins/yellow-core/README.md
+  s_27b4262e97fd58::t_fd8c6fb4798e2b 44
+plugins/yellow-core/tests/setup-all-installed-plugins.bats
+  s_27b4262e97fd58::t_9891415d438051 66,70-83
+.changeset/claude-216-setup-dashboard.md
+  s_27b4262e97fd58::t_fd8c6fb4798e2b 7-9
+scripts/eval/setup-all/README.md
+  s_27b4262e97fd58::t_6ea22a6d3ae239 34,163-164
+  s_27b4262e97fd58::t_6c4c262bf0f943 35-49
+  s_27b4262e97fd58::t_7b79ae02b25267 28-33,165-171
+scripts/eval/setup-all/test_eval.py
+  s_27b4262e97fd58::t_0c70539984e9f0 14,19,30-33,49,58,66,68,108-144
+  s_27b4262e97fd58::t_fd8c6fb4798e2b 317-319,321,432-437
+  s_27b4262e97fd58::t_9891415d438051 320
+  s_27b4262e97fd58::t_c2f07e4968b24a 253,452-463,472-474
+plugins/yellow-core/commands/setup/all.md
+  s_27b4262e97fd58::t_9891415d438051 82-87,110
+  s_27b4262e97fd58::t_3f44ba834d88d4 34-46
+  s_27b4262e97fd58::t_fd8c6fb4798e2b 120-121,198-199,201-206,213-218,224,229-230,234-235,330,335-336
+  s_27b4262e97fd58::t_6c4c262bf0f943 154-155
+scripts/validate-setup-all.js
+  s_27b4262e97fd58::t_7b79ae02b25267 228-240,590,637-639,650-652,680-682
+scripts/eval/setup-all/eval.py
+  s_27b4262e97fd58::t_3e7c3bed8cf54f 18-19,195-203,215-216,327-332,340-347,351-354,359-360,368-377,430
+  s_27b4262e97fd58::t_6c4c262bf0f943 348-350,361-365,367
+  s_27b4262e97fd58::t_3f44ba834d88d4 22-34
+  s_27b4262e97fd58::t_fd8c6fb4798e2b 223-227
+tests/shell-compat/drivers/yellow-core--setup-all-dashboard.sh
+  s_27b4262e97fd58::t_9891415d438051 62-71,76
+  s_27b4262e97fd58::t_6ea22a6d3ae239 1,33-42,49-61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "101f0590369b7384324d5b1a6b32d644b21e1af6",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
