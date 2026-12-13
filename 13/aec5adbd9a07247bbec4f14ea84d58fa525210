@@ -1,0 +1,26 @@
+.github/workflows/validate-schemas-fork.yml
+  s_27b4262e97fd58::t_f98ebe1fe43b63 357-366
+scripts/eval/frontmatter/smoke.py
+  s_27b4262e97fd58::t_f98ebe1fe43b63 52-53,58-65,68
+scripts/eval/frontmatter/frontmatter_checks.py
+  s_27b4262e97fd58::t_f98ebe1fe43b63 151-153
+scripts/eval/frontmatter/test_smoke.py
+  s_27b4262e97fd58::t_f98ebe1fe43b63 29,162-169,174-175
+  s_27b4262e97fd58::t_7f7b5654ed0a46 53-54,59-61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "13aec5adbd9a07247bbec4f14ea84d58fa525210",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
