@@ -82,6 +82,12 @@ replaces the two manual greps in `zsh-noclobber-mktemp-stderr-redirect.md`.
   `bash -n` on each); a rollout `--report` flag that forced exit 0 stayed
   available (removed); and the hook-parity test used floors that let new
   unverifiable blocks in (now an exact per-file ratchet).
+- **Exercise absent optional plugins under zsh.** The `/setup:all` dashboard
+  iterates over `yellow-ruvector*/` in the cache. With no matching install,
+  zsh's default `NOMATCH` aborted that loop before the dashboard could
+  report the missing plugin. Set `NULL_GLOB` inside the dashboard subshell
+  under zsh so an empty match produces zero iterations. Keep the caller's
+  shell options intact and test both empty and populated caches.
 - **Aliases and `nomatch` break `ls` parsing without an error.** Claude Code
   replays the user's alias snapshot, so `alias ls=eza` made
   `ls -t plans/*.md 2>/dev/null | head -5` print nothing (eza reads `-t` as

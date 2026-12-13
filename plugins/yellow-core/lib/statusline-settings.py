@@ -11,6 +11,8 @@ settings.json is written through to its target.
 Subcommands:
   statusline  point statusLine.command at the yellow statusline, keeping the
               observer stage when it is already composed
+  backup      save the complete statusLine entry and the generated script,
+              if present, to a new private directory before replacement
   status      read-only: is the observer enabled, and is its installed copy
               current? Never fails on an unconfigured statusLine
   plan        print what install would do; write nothing (install --dry-run)
@@ -63,7 +65,7 @@ Backups: settings.json.pre-observer.backup, then .2, .3, ... (always one past
 the highest) when the file differs from every existing backup; the original
 and the newest MAX_BACKUPS - 1 are kept.
 
-Every run prints one JSON object on stdout with the same keys:
+Direct automation prints one JSON object on stdout with the same keys:
   {action, error_code, existing_command, proposed_command, settings, backup,
    observer, reason}
 action: statusline-set, recovered (statusline reset invalid settings.json),
@@ -76,21 +78,30 @@ error_code is null unless action is error, and is then one of ERROR_CODES:
 settings_unreadable, settings_jsonc, settings_invalid, settings_not_object,
 statusline_not_object, command_not_string, statusline_missing,
 observer_src_missing, observer_not_removable, prune_incomplete, io_error,
-internal, usage. A failure also prints "error_code: reason" on stderr.
+internal, usage, script_invalid, settings_changed. A failure also prints
+"error_code: reason" on stderr.
+
+The plugin command passes --session to keep configured commands out of
+tool output. Only a new yellow command may be displayed. With statusline,
+this mode accepts {"plugins": {...}, "env": {...}, "ruvector": false}
+on stdin and checks the rendered script before replacing an active copy.
 
 Stdlib only; Python 3.7+.
 """
 import argparse
 import glob
+import hashlib
 import json
 import os
 import re
 import shlex
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import time
+from contextlib import contextmanager
 
 JSONC_RE = re.compile(r"(^\s*//|/\*)", re.MULTILINE)
 SHELL_CONTROL_RE = re.compile(r"[;&|\n#]")
@@ -106,7 +117,7 @@ ERROR_CODES = frozenset((
     "settings_unreadable", "settings_jsonc", "settings_invalid", "settings_not_object",
     "statusline_not_object", "command_not_string", "statusline_missing",
     "observer_src_missing", "observer_not_removable", "prune_incomplete",
-    "io_error", "internal", "usage",
+    "io_error", "internal", "usage", "script_invalid", "settings_changed",
 ))
 
 # One shell word, possibly several quoted segments joined (shlex.quote emits
@@ -170,18 +181,30 @@ def config_dir():
     return os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
 
 
-def load_settings(path, recover_invalid=False, result=None, dry_run=False):
+def settings_text(path):
+    """Follow a user's settings symlink, but never treat a broken link as a new file."""
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+        with os.fdopen(fd, "r", encoding="utf-8", newline="") as handle:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise SetupError("settings_unreadable", "expected a regular settings file")
+            return handle.read()  # newline="": a backup written from raw keeps CRLF bytes
+    except FileNotFoundError:
+        if os.path.islink(path):
+            raise SetupError("settings_unreadable", "broken settings link") from None
+        return None
+    except (OSError, UnicodeDecodeError) as exc:
+        raise SetupError("settings_unreadable", "cannot read %s: %s" % (path, exc))
+
+
+def load_settings(path, recover_invalid=False):
     """Return (settings_dict, raw_text_or_None, recovered). Raise SetupError on JSONC/invalid.
 
     recovered is True when recover_invalid reset invalid (non-JSONC) settings to {}.
     """
-    if not os.path.exists(path):
+    raw = settings_text(path)
+    if raw is None:
         return {}, None, False
-    try:
-        with open(path, "r", encoding="utf-8", newline="") as handle:
-            raw = handle.read()  # newline="": a backup written from raw keeps CRLF bytes
-    except (OSError, UnicodeDecodeError) as exc:
-        raise SetupError("settings_unreadable", "cannot read %s: %s" % (path, exc))
     try:
         settings = json.loads(raw)
     except ValueError:
@@ -189,17 +212,25 @@ def load_settings(path, recover_invalid=False, result=None, dry_run=False):
             raise SetupError("settings_jsonc", "settings.json contains JSONC comments; remove them or use the manual merge")
         if not recover_invalid:
             raise SetupError("settings_invalid", "settings.json is not valid JSON; fix it or use the manual merge")
-        if result is not None:
-            corrupt = None if dry_run else numbered_backup(path, CORRUPT_SUFFIX, raw)
-            result["backup"] = corrupt
-            result["reason"] = "settings.json is not valid JSON and %s; the original %s" % (
-                "would be reset" if dry_run else "was reset",
-                "would be saved as a .corrupt.backup" if dry_run else "is saved at %s" % corrupt,
-            )
         return {}, raw, True
     if not isinstance(settings, dict):
         raise SetupError("settings_not_object", "settings.json is not a JSON object")
     return settings, raw, False
+
+
+def entry_revision(settings, raw, recovered):
+    """Bind consent to this entry only. Recovery would replace the whole invalid file."""
+    if recovered:
+        payload = "invalid:" + raw
+    else:
+        entry = {"statusLine": settings["statusLine"]} if "statusLine" in settings else {}
+        payload = json.dumps(entry, sort_keys=True)
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def require_revision(actual, expected):
+    if expected is not None and actual != expected:
+        raise SetupError("settings_changed", "statusline settings changed, check again before replacing")
 
 
 def existing_command(settings):
@@ -323,6 +354,52 @@ def decompose(existing):
     return rest.strip() or None
 
 
+def hook_state(settings):
+    disabled = settings.get("disableAllHooks", False)
+    return str(disabled) if isinstance(disabled, bool) else "unknown"
+
+
+def dashboard_fields(config):
+    """Return fixed labels only. Never execute or disclose the configured command."""
+    settings, _, _ = load_settings(os.path.join(config, "settings.json"))
+    hooks = hook_state(settings)
+    if "statusLine" not in settings:
+        return "missing", hooks
+    line = settings["statusLine"]
+    if not isinstance(line, dict) or line.get("type") != "command":
+        return "other", hooks
+    command = existing_command(settings)
+    if command and contains_observer(command, os.path.join(config, OBSERVER_NAME)):
+        command = decompose(command)
+    generated = statusline_stage(os.path.join(config, "yellow-statusline.py"))
+    return ("yellow" if command == generated else "other"), hooks
+
+
+def script_version(script):
+    """Read a bounded version marker without executing any installed code."""
+    try:
+        with open_script(script) as src:
+            header = src.read(4096)
+    except FileNotFoundError:
+        return "missing", None
+    except SetupError:
+        return "invalid", None
+    except OSError:
+        return "unknown", None
+    match = re.search(rb'^STATUSLINE_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"$', header, re.M)
+    return ("exists", match[1].decode("ascii")) if match else ("invalid", None)
+
+
+def installation_fields(config):
+    """Shared dashboard and final-report probe. Keep each failed signal unknown."""
+    state, version = script_version(os.path.join(config, "yellow-statusline.py"))
+    try:
+        command, hooks = dashboard_fields(config)
+    except SetupError:
+        command, hooks = "parse_error", "unknown"
+    return state, version, command, hooks
+
+
 def observer_is_current(src, dest):
     """True when dest exists and matches src byte for byte."""
     try:
@@ -438,13 +515,13 @@ def backup_settings(path, raw):
     return numbered_backup(path, BACKUP_SUFFIX, raw)
 
 
-def publish_atomically(dest, populate, mode_from=None, mode=None, prefix=".tmp."):
-    """Sibling temp -> populate(tmp) -> chmod -> os.replace; returns the real destination.
+def publish_atomically(dest, populate, mode_from=None, mode=None, prefix=".tmp.", follow=True):
+    """Sibling temp -> populate(tmp) -> chmod -> os.replace. Return the destination.
 
-    A symlinked destination is written through to its target so the link
-    survives, and a concurrent reader never sees a truncated or partial file.
+    Preserve settings symlinks. A fresh statusline replaces the directory
+    entry itself after verifying that any existing copy is a regular file.
     """
-    dest = os.path.realpath(dest)
+    dest = os.path.realpath(dest) if follow else normalize(dest)
     directory = os.path.dirname(dest) or "."
     os.makedirs(directory, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=directory, prefix=prefix, suffix=".tmp")
@@ -473,7 +550,7 @@ def install_observer(src, dest):
         normalize(dest), lambda tmp: shutil.copyfile(src, tmp), mode=0o755, prefix=".observer.")
 
 
-def write_settings(path, settings):
+def write_settings(path, settings, *, previous=Ellipsis):
     """Atomic write, re-validated as JSON before the replace, keeping the file mode."""
     def populate(tmp):
         with open(tmp, "w", encoding="utf-8") as handle:
@@ -481,6 +558,8 @@ def write_settings(path, settings):
             handle.write("\n")
         with open(tmp, "r", encoding="utf-8") as handle:
             json.load(handle)
+        if previous is not Ellipsis and settings_text(path) != previous:
+            raise SetupError("settings_changed", "settings changed during the write")
 
     publish_atomically(path, populate, mode_from=os.path.realpath(path), prefix=".settings.")
 
@@ -494,9 +573,151 @@ def set_command(settings, command):
         status_line["command"] = command
 
 
+@contextmanager
+def open_script(script):
+    """Never follow an alias, copy a special file or block on a pipe."""
+    info = os.lstat(script)
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise SetupError("io_error", "expected a regular statusline file without links")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    with os.fdopen(os.open(script, flags), "rb") as src:
+        actual = os.fstat(src.fileno())
+        if not os.path.samestat(info, actual) or actual.st_nlink != 1:
+            raise SetupError("io_error", "statusline file changed while opening it")
+        yield src
+
+
+def save_script(script, directory):
+    if not os.path.lexists(script):
+        return
+    with open_script(script) as src:
+        dest = os.path.join(directory, "yellow-statusline.py")
+        with open(dest, "xb") as out:
+            shutil.copyfileobj(src, out)
+        os.chmod(dest, 0o600 | (os.fstat(src.fileno()).st_mode & 0o100))
+
+
+def run_backup(args, result):
+    """Save only what this installation can replace, regardless of command syntax."""
+    settings, raw, _ = load_settings(args.settings)
+    require_revision(entry_revision(settings, raw, False), args.expected_entry)
+    if "statusLine" not in settings:
+        raise SetupError("statusline_missing", "no configured statusline to back up")
+    directory = tempfile.mkdtemp(prefix="yellow-statusline-backup-",
+                                 dir=os.path.dirname(normalize(args.settings)))
+    try:
+        entry = os.path.join(directory, "statusLine.json")
+        with open(entry, "x", encoding="utf-8") as out:
+            json.dump({"statusLine": settings["statusLine"]}, out, indent=2)
+            out.write("\n")
+        os.chmod(entry, 0o600)
+        save_script(args.statusline, directory)
+    except BaseException:
+        shutil.rmtree(directory, ignore_errors=True)
+        raise
+    result.update(action="backed-up", backup=directory)
+
+
+def name_list_map(value):
+    """Only configuration labels are embedded in the installed program."""
+    def label(item):
+        return isinstance(item, str) and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", item)
+
+    return isinstance(value, dict) and all(
+        label(key) and isinstance(items, list) and all(label(i) for i in items)
+        for key, items in value.items()
+    )
+
+
+def render_script():
+    try:
+        data = json.load(sys.stdin)
+    except ValueError:
+        data = None
+    if (not isinstance(data, dict) or set(data) != {"plugins", "env", "ruvector"}
+            or not name_list_map(data["plugins"]) or not name_list_map(data["env"])
+            or not isinstance(data["ruvector"], bool)):
+        raise SetupError("script_invalid", "expected plugin, server and environment labels")
+    root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    template = os.path.join(root, "references", "statusline-setup", "statusline-template.py")
+    if os.path.realpath(template) != template or not os.path.isfile(template):
+        raise SetupError("script_invalid", "expected the shipped statusline template")
+    with open(template, encoding="utf-8") as handle:
+        source = handle.read()
+    replacements = {
+        "REPLACE_WITH_ISO_TIMESTAMP": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "REPLACE_WITH_DETECTED_PLUGINS": repr(data["plugins"]),
+        "REPLACE_WITH_ENV_REQUIREMENTS": repr(data["env"]),
+        "REPLACE_WITH_BOOLEAN": repr(data["ruvector"]),
+    }
+    if any(source.count(key) != 1 for key in replacements):
+        raise SetupError("script_invalid", "unexpected statusline template")
+    # One pass. A server name that looks like a placeholder stays a name.
+    return re.sub("|".join(replacements), lambda m: replacements[m.group()], source)
+
+
+def check_script(tmp):
+    """Exercise the private candidate away from the user's caches and settings."""
+    with tempfile.TemporaryDirectory() as scratch:
+        mock = {"model": {"display_name": "Test", "id": "test"}, "cwd": scratch,
+                "context_window": {"used_percentage": 45, "remaining_percentage": 55,
+                                   "context_window_size": 200000},
+                "cost": {"total_duration_ms": 120000}}
+        try:
+            run = subprocess.run(
+                [sys.executable, "-I", "-B", tmp], cwd=scratch,
+                env={"HOME": scratch, "CLAUDE_CONFIG_DIR": scratch, "PATH": os.defpath},
+                input=json.dumps(mock).encode(), stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL, timeout=5,
+            )
+        except subprocess.TimeoutExpired:
+            raise SetupError("script_invalid", "statusline check timed out") from None
+    if run.returncode or not run.stdout.strip():
+        raise SetupError("script_invalid", "statusline check failed")
+
+
+def check_destination(args, dest):
+    if os.path.lexists(dest):
+        info = os.lstat(dest)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise SetupError("io_error", "expected a regular statusline file without links")
+    if os.path.realpath(args.settings) == os.path.realpath(dest):
+        raise SetupError("io_error", "settings and statusline must be separate files")
+
+
+def publish_script(args, approved):
+    dest = normalize(args.statusline)
+    check_destination(args, dest)
+    source = render_script()
+    current = None
+
+    def populate(tmp):
+        nonlocal current
+        with open(tmp, "w", encoding="utf-8") as handle:
+            handle.write(source)
+        os.chmod(tmp, 0o700)
+        check_script(tmp)
+        # Mock validation can take seconds. Re-read before publishing either
+        # file, retaining edits outside the approved statusLine entry.
+        check_destination(args, dest)
+        current = load_settings(args.settings, recover_invalid=True)
+        require_revision(entry_revision(*current), approved)
+
+    publish_atomically(dest, populate, prefix=".yellow-statusline.", follow=False)
+    return current
+
+
 def run_statusline(args, result):
-    settings, _, recovered = load_settings(
-        args.settings, recover_invalid=True, result=result, dry_run=args.dry_run)
+    settings, raw, recovered = load_settings(args.settings, recover_invalid=True)
+    approved = entry_revision(settings, raw, recovered)
+    require_revision(approved, args.expected_entry)
+    if recovered:
+        corrupt = None if args.dry_run else numbered_backup(args.settings, CORRUPT_SUFFIX, raw)
+        result["backup"] = corrupt
+        result["reason"] = "settings.json is not valid JSON and %s; the original %s" % (
+            "would be reset" if args.dry_run else "was reset",
+            "would be saved as a .corrupt.backup" if args.dry_run else "is saved at %s" % corrupt,
+        )
     existing = existing_command(settings)
     command = statusline_stage(args.statusline)
     if existing is not None and contains_observer(existing, args.observer_dest):
@@ -505,14 +726,22 @@ def run_statusline(args, result):
     if args.dry_run:
         result["action"] = "recover" if recovered else "statusline"
         return
+    if args.session:
+        settings, raw, recovered = publish_script(args, approved)
     set_command(settings, command)
-    write_settings(args.settings, settings)
+    write_settings(args.settings, settings, previous=raw)
     result["action"] = "recovered" if recovered else "statusline-set"
 
 
 def run_status(args, result):
     """Read-only: enabled / refresh / not-enabled; a missing statusline is not an error."""
-    settings, _, _ = load_settings(args.settings)
+    snapshot = args.session and args.revision
+    settings, raw, recovered = load_settings(args.settings, recover_invalid=snapshot)
+    if snapshot:
+        result.update(entry_revision=entry_revision(settings, raw, recovered),
+                      configured="statusLine" in settings, hooks=hook_state(settings))
+    if recovered:
+        raise SetupError("settings_invalid", "settings.json is not valid JSON")
     existing = existing_command(settings)
     result["existing_command"] = existing
     if existing is None or not contains_observer(existing, args.observer_dest):
@@ -657,10 +886,11 @@ def parse_args(argv):
     )
     # parser_class is explicit: subparser usage errors must print JSON too.
     sub = parser.add_subparsers(dest="command", required=True,
-                                metavar="{statusline,status,plan,install,remove,prune}",
+                                metavar="{statusline,backup,status,plan,install,remove,prune}",
                                 parser_class=JsonArgumentParser)
     helps = {
         "statusline": "point statusLine.command at the yellow statusline, keeping a composed observer",
+        "backup": "save statusLine and the current yellow statusline script before replacement",
         "status": "read-only: enabled, refresh (outdated copy or older stage form) or not-enabled",
         "plan": "print what install would do; writes nothing",
         "install": "copy the observer, back up settings.json, compose the observer ahead of statusLine.command",
@@ -669,6 +899,11 @@ def parse_args(argv):
     }
     for name, text in helps.items():
         cmd = sub.add_parser(name, help=text, description=text)
+        cmd.add_argument("--session", action="store_true", help=argparse.SUPPRESS)
+        if name in ("statusline", "backup"):
+            cmd.add_argument("--expected-entry", help=argparse.SUPPRESS)
+        if name == "status":
+            cmd.add_argument("--revision", action="store_true", help=argparse.SUPPRESS)
         cmd.add_argument("--settings", default=os.path.join(config_dir(), "settings.json"),
                          help="path to settings.json (default: <config dir>/settings.json)")
         cmd.add_argument("--observer-dest", default=os.path.join(config_dir(), OBSERVER_NAME),
@@ -687,10 +922,31 @@ def parse_args(argv):
     return args
 
 
+def session_result(args, result):
+    """Observer proposals can contain an entire private command, including its arguments."""
+    public = {key: result[key] for key in ("action", "error_code", "backup")}
+    if "entry_revision" in result:
+        public.update({key: result[key] for key in ("entry_revision", "configured", "hooks")})
+    if result["action"] in ("statusline-set", "recovered"):
+        public["proposed_command"] = result["proposed_command"]
+    if result["error_code"]:
+        public["reason"] = {
+            "script_invalid": "Script generation or validation failed. Check the inputs and template.",
+            "io_error": "Check the file types and permissions in the config directory.",
+            "settings_invalid": "The settings file is not valid JSON.",
+            "settings_changed": "Settings changed. Check the current statusline and confirm again.",
+            "settings_jsonc": "Remove JSONC comments or merge the settings manually.",
+            "statusline_missing": "Install a base statusline before enabling the observer.",
+        }.get(result["error_code"], "Check the reported error code before continuing.")
+    elif args.command == "status":
+        public["reason"] = result["reason"]
+    return public
+
+
 def main(argv=None):
     args = parse_args(sys.argv[1:] if argv is None else argv)
     result = new_result(args.settings)
-    runners = {"statusline": run_statusline, "status": run_status, "plan": run_install,
+    runners = {"statusline": run_statusline, "backup": run_backup, "status": run_status, "plan": run_install,
                "install": run_install, "remove": run_remove, "prune": run_prune}
     code = 0
     try:
@@ -704,6 +960,8 @@ def main(argv=None):
     except Exception as exc:  # last resort: still one JSON object, never a traceback
         fail(result, "internal", "%s: %s" % (type(exc).__name__, exc))
         code = 1
+    if args.session:
+        result = session_result(args, result)
     sys.stdout.write(json.dumps(result, sort_keys=True) + "\n")
     if code:
         sys.stderr.write("%s: %s\n" % (result["error_code"], result["reason"]))

@@ -1918,12 +1918,14 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Ensure ripgrep for offline reviewer search replay
+      - name: Ensure ripgrep for search replay and zsh for setup path checks
         run: |
-          if ! command -v rg >/dev/null; then
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq ripgrep
+          if ! command -v rg >/dev/null || ! command -v zsh >/dev/null; then
+            sudo apt-get -o Acquire::Retries=3 update -qq
+            sudo apt-get -o Acquire::Retries=3 install -y -qq --no-install-recommends ripgrep zsh
           fi
+          rg --version
+          zsh --version
 
       - name: Grader unit tests and recorded-output replay
         run: |
@@ -1932,6 +1934,7 @@ jobs:
           git config --global user.email "eval@example.invalid"
           python3 -m unittest discover -s scripts/eval/review-gate/tests
           python3 -m unittest discover -s scripts/eval/review-intent
+          python3 -m unittest discover -s scripts/eval/setup-all
           python3 -m unittest discover -s scripts/eval/model-swap/tests
           python3 -m unittest discover -s scripts/eval/mcp-footprint/tests
 

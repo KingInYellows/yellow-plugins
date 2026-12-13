@@ -387,6 +387,83 @@ setup_py() {
   fi
 }
 
+@test "T11: requested backup saves only the entry and the actual replacement target" {
+  local argument="$TEST_HOME/theme file" directory second
+  printf 'untouched\n' > "$argument"
+  seed_settings "my-status --theme '$argument'"
+  cp "$STATUSLINE" "$TEST_HOME/script.orig"
+  run --separate-stderr python3 "$SETUP_PY" backup
+  [ "$status" -eq 0 ]
+  directory="$(jq -er 'select(.action=="backed-up" and .existing_command==null) | .backup' <<< "$output")"
+  [ -d "$directory" ]
+  [ ! -e "$argument.backup" ]
+  cmp "$SETTINGS" "$TEST_HOME/settings.orig"
+  jq -e --slurpfile original "$SETTINGS" '. == ($original[0] | {statusLine})' "$directory/statusLine.json"
+  cmp "$directory/yellow-statusline.py" "$TEST_HOME/script.orig"
+  [ "$(cat "$argument")" = untouched ]
+  python3 - "$directory" <<'PY'
+import os, stat, sys
+root = sys.argv[1]
+assert stat.S_IMODE(os.stat(root).st_mode) == 0o700
+assert all(os.stat(os.path.join(root, name)).st_mode & 0o077 == 0 for name in os.listdir(root))
+PY
+  seed_settings "standalone-statusline"
+  rm "$STATUSLINE"
+  run --separate-stderr python3 "$SETUP_PY" backup
+  [ "$status" -eq 0 ]
+  second="$(jq -er '.backup' <<< "$output")"
+  [ "$directory" != "$second" ]
+  jq -e '.statusLine.command=="standalone-statusline"' "$second/statusLine.json"
+  [ ! -e "$second/yellow-statusline.py" ]
+  cmp "$directory/yellow-statusline.py" "$TEST_HOME/script.orig"
+}
+
+@test "T11: a failed backup leaves no partial copy and authorizes no replacement" {
+  seed_settings "my-status --theme dark"
+  mv "$STATUSLINE" "$TEST_HOME/original"
+  ln -s "$TEST_HOME/original" "$STATUSLINE"
+  run --separate-stderr python3 "$SETUP_PY" backup
+  [ "$status" -eq 1 ]
+  jq -e '.action=="error" and .backup==null' <<< "$output"
+  [ -L "$STATUSLINE" ]
+  [ -z "$(find "$TEST_HOME/.claude" -name 'yellow-statusline-backup-*')" ]
+  cmp "$SETTINGS" "$TEST_HOME/settings.orig"
+  rm "$STATUSLINE"
+  seed_settings none
+  run --separate-stderr python3 "$SETUP_PY" backup
+  [ "$status" -eq 1 ]
+  jq -e '.error_code=="statusline_missing" and .backup==null' <<< "$output"
+}
+
+@test "T11: setup recognizes the configured script and supported observer without running them" {
+  python3 -I -B - "$SETUP_PY" "$TEST_HOME" <<'PY'
+import json, runpy, sys
+from pathlib import Path
+api = runpy.run_path(sys.argv[1])
+root = Path(sys.argv[2]) / "custom 'config' $name"
+root.mkdir()
+script = root / "yellow-statusline.py"
+script.write_text("raise SystemExit(1)\n")
+target = api["statusline_stage"](str(script))
+observer = str(root / "yellow-context-observer.py")
+def check(command, expected, disabled=False, flag="False"):
+    settings = {"statusLine": {"type": "command", "command": command},
+                "disableAllHooks": disabled}
+    (root / "settings.json").write_text(json.dumps(settings))
+    assert api["dashboard_fields"](str(root)) == (expected, flag)
+check(target, "yellow")
+check(target, "yellow", True, "True")
+check(target, "yellow", "False", "unknown")
+check(api["compose"](target, observer)[1], "yellow")
+check(api["statusline_stage"](observer) + " | " + target, "yellow")
+check(api["compose"](target, observer + ".other")[1], "other")
+check("echo " + target, "other")
+check(api["compose"]("custom-status", observer)[1], "other")
+check(target + ".old", "other")
+check(target + " || echo custom", "other")
+PY
+}
+
 @test "T11: plan writes nothing" {
   seed_settings "bash ~/custom.sh"
   run --separate-stderr setup_py plan

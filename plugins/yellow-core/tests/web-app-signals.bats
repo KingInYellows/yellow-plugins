@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # web-app-signals.bats — the web-app signal probe is written twice: the "Web
-# App Signals" block in commands/setup/all.md and Step 2.5 of yellow-browser-test's
+# App Signals" block in lib/setup-all-dashboard.sh and Step 2.5 of yellow-browser-test's
 # commands/browser-test/setup.md. Both are extracted at run time and run against
 # positive and negative fixtures under every shell the Bash tool can use; the
 # two copies must agree on every fixture.
@@ -9,14 +9,14 @@ bats_require_minimum_version 1.5.0
 
 setup() {
   PLUGINS="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  ALL_MD="$PLUGINS/yellow-core/commands/setup/all.md"
+  DASHBOARD="$PLUGINS/yellow-core/lib/setup-all-dashboard.sh"
   SETUP_MD="$PLUGINS/yellow-browser-test/commands/browser-test/setup.md"
   ALL_BLOCK="$BATS_TEST_TMPDIR/all-signals.sh"
   SETUP_BLOCK="$BATS_TEST_TMPDIR/setup-signals.sh"
-  # all.md: from `web_signal_count=0` through the count line; repo_top is
+  # setup-all-dashboard.sh: from `web_signal_count=0` through the count line; repo_top is
   # passed in as $1 (the dashboard sets it earlier).
   { printf 'repo_top="${1:-}"\n'
-    sed -n '/^web_signal_count=0$/,/^printf .web_signal_count:/p' "$ALL_MD"
+    sed -n '/^web_signal_count=0$/,/^printf .web_signal_count:/p' "$DASHBOARD"
   } > "$BATS_TEST_TMPDIR/all-signals.sh"
   # setup.md: the first bash fence after the Step 2.5 heading.
   awk '/^### Step 2.5/ { s = 1 } s && /^```bash$/ { f = 1; next } f && /^```$/ { exit } f' \
@@ -53,7 +53,7 @@ check_web() {
   for sh in $SHELLS; do
     probe "$FIX" "$sh"
     [[ "$SETUP_OUT" == "is_web: true (signals: $2;"* ]] || { echo "$sh setup.md [$1]: $SETUP_OUT"; return 1; }
-    [[ "$ALL_OUT" != *"web_signal_count:              0"* ]] || { echo "$sh all.md [$1]: $ALL_OUT"; return 1; }
+    grep -Eq '^web_signal_count:[[:space:]]+[1-9][0-9]*$' <<<"$ALL_OUT" || { echo "$sh setup-all-dashboard.sh [$1]: $ALL_OUT"; return 1; }
   done
 }
 
@@ -63,7 +63,7 @@ check_not_web() {
   for sh in $SHELLS; do
     probe "$FIX" "$sh"
     [[ "$SETUP_OUT" == "is_web: false"* ]] || { echo "$sh setup.md [$1]: $SETUP_OUT"; return 1; }
-    [[ "$ALL_OUT" == *"web_signal_count:              0"* ]] || { echo "$sh all.md [$1]: $ALL_OUT"; return 1; }
+    [[ "$ALL_OUT" == *"web_signal_count:              0"* ]] || { echo "$sh setup-all-dashboard.sh [$1]: $ALL_OUT"; return 1; }
   done
 }
 
