@@ -1,0 +1,32 @@
+scripts/workflow-cost-baseline.js
+  s_27b4262e97fd58::t_167d4225e981a6 327-329,378-379,439-441,456
+tests/integration/workflow-cost-baseline.test.ts
+  s_27b4262e97fd58::t_167d4225e981a6 695-732,734-738,740-744,746-762
+  s_27b4262e97fd58::t_cb02ed2f65b6b1 733,739,745
+docs/research/workflow-cost-baseline.md
+  s_0685d567ad44d3::t_cac0918a71793a 39,68-69,163-181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1a3849cead12631f93d30b8d6bd5b57166dab0e4",
+  "prompts": {},
+  "sessions": {
+    "s_0685d567ad44d3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c3a-ab4f-74d0-be4e-6708b27172b4",
+        "model": "unknown"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    },
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
