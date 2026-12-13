@@ -726,7 +726,8 @@ class ExplorationGuardAndGraderTest(TempRepo):
         output.write_text(json.dumps(record))
         base = self._start_exploration_fixture(log_path)
         urlopen(f"{base}/ready?run={token}").read()
-        self.assertFalse(os.path.exists(log_path))
+        self.assertEqual(Path(log_path).read_text(), "")
+        self.assertEqual(self._grade_count(eg, work, log_path), [0, 1])
         urlopen(f"{base}/index.html?run={token}").read()
         self.assertEqual(self._grade_count(eg, work, log_path), [0, 1])
         urlopen(f"{base}/availability.html?run={token}").read()
@@ -743,6 +744,24 @@ class ExplorationGuardAndGraderTest(TempRepo):
         with open(report, "w", encoding="utf-8") as handle:
             handle.write("not json availability ROOM-728")
         self.assertEqual(self._grade_count(eg, work, log_path), [0, 1])
+
+    def test_exploration_server_start_does_not_truncate_prior_reset(self):
+        from urllib.request import urlopen
+        import exploration_grade as eg
+        log_path = Path(self.tmp.name) / "events.jsonl"
+        log_path.write_text('{"event":"reset","path":"/reset.html","run":"old"}\n')
+        base = self._start_exploration_fixture(log_path)
+        urlopen(f"{base}/ready").read()
+        self.assertEqual(eg.read_event_log(log_path)[1], 1)
+
+    def test_explicit_location_takes_precedence_over_an_action_label(self):
+        req = {"status_in": ["fail"], "route_match": ["(?i)availability"], "match": ["ROOM-728"]}
+        finding = {"action": "Check availability", "status": "fail", "error": "ROOM-728"}
+        self.assertTrue(harness._entry_matches_req(finding, req))
+        for field in ("route", "path", "url", "page"):
+            with self.subTest(field=field):
+                self.assertFalse(harness._entry_matches_req({**finding, field: "/index.html"}, req))
+                self.assertTrue(harness._entry_matches_req({**finding, field: "/availability.html"}, req))
 
     def test_json_finding_aliases_keep_the_same_record_boundary(self):
         req = {"status_in": ["fail"], "route_match": ["availability"], "match": ["ROOM-728"]}
@@ -962,6 +981,46 @@ class ExplorationGuardAndGraderTest(TempRepo):
                 self.assertIn("failed to close eval browser session " + fault, stderr.getvalue())
                 self.assertFalse(path.exists())
                 self.assertEqual(json.loads(path.with_suffix(".bad").read_text())["total_cost_usd"], 0.01)
+
+    @mock.patch.dict(os.environ, {"EVAL_ALLOW_BASH": "1"})
+    def test_cleanup_failure_stops_new_launches_and_drains_running_rows(self):
+        import threading
+
+        work = Path(self.tmp.name)
+        spec = json.loads(Path(self.write_spec()).read_text())
+        spec["eval_allow_bash"] = "1"
+        (work / "spec.json").write_text(json.dumps(spec))
+        for jobs in (1, 2):
+            ids = (["slow"] if jobs == 2 else []) + ["stop", "later", "last"]
+            rows = [(rid, "", "", "", "", "", "tr") for rid in ids]
+            entered = threading.Event()
+            finished = []
+
+            def run_row(row, agents, out, allow_bash, attempt, close_failed=None):
+                if attempt == "slow":
+                    entered.set()
+                    self.assertTrue(close_failed.wait(20))
+                if attempt == "stop" and jobs == 2:
+                    self.assertTrue(entered.wait(20))
+                code = harness._run_browser_row(out, row[0], {}, "fp", attempt, lambda: 7,
+                                                close_failed=close_failed)
+                finished.append(attempt)
+                return row[0], code
+
+            def close(argv, **kwargs):
+                self.assertEqual(argv[-1], "close")
+                return mock.Mock(returncode=int(argv[2] == "stop"))
+
+            with self.subTest(jobs=jobs), mock.patch.object(harness, "read_matrix", return_value=rows), \
+                    mock.patch.object(harness, "lock_work"), mock.patch.object(
+                        harness, "_refresh_isolated_trees", return_value={rid: rid for rid in ids}), \
+                    mock.patch.object(harness, "_run_row", side_effect=run_row), \
+                    mock.patch.object(subprocess, "run", side_effect=close), \
+                    mock.patch.object(sys, "stdout", io.StringIO()), \
+                    mock.patch.object(sys, "stderr", io.StringIO()):
+                with self.assertRaisesRegex(SystemExit, "browser cleanup failed"):
+                    harness.run(str(work), jobs, False)
+                self.assertCountEqual(finished, ids[:jobs])
 
     def test_interrupted_browser_runner_keeps_partial_output_out_of_the_cache(self):
         out = Path(self.tmp.name)

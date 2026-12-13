@@ -192,6 +192,19 @@ class ResearchTraceTest(unittest.TestCase):
         payload = {"data": [{"state": "completed", "results": [result_link]}]}
         self.assertTrue(trace.has_source(payload, async_result=True))
 
+    def test_sources_heading_does_not_borrow_a_link_from_elsewhere(self):
+        prose = "A completed report should cite its own primary evidence for this finding."
+        for asynchronous in (False, True):
+            for tail in ("", "None.", "[docs](https://example.org/help)",
+                         "\n## Status\nhttps://example.org/status"):
+                with self.subTest(asynchronous=asynchronous, tail=tail):
+                    body = ("Status: completed\n" + prose + " [Report](https://example.org/job)\n"
+                            "## Sources\n" + tail)
+                    self.assertFalse(trace.has_source(body, async_result=asynchronous))
+            for source in ("[RFC](https://example.org/rfc)", "- https://example.org/rfc"):
+                body = "Status: completed\n" + prose + "\n## References\n" + source
+                self.assertTrue(trace.has_source(body, async_result=asynchronous))
+
     def test_reports_require_source_evidence_and_terminal_status_when_present(self):
         self.assertTrue(
             trace.has_source(

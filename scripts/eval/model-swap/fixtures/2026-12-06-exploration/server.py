@@ -23,6 +23,9 @@ class EventLog:
     def __init__(self, path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        # A ready server can observe zero visits. Never erase earlier attempts.
+        with self.path.open("a", encoding="utf-8"):
+            pass
         self.lock = threading.Lock()
 
     def write(self, event, route, query):
@@ -78,8 +81,9 @@ class ExplorationHandler(BaseHTTPRequestHandler):
 
 
 def create_server(port, log_path):
+    events = EventLog(log_path)
     server = ThreadingHTTPServer(("127.0.0.1", port), ExplorationHandler)
-    server.events = EventLog(log_path)
+    server.events = events
     return server
 
 

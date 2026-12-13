@@ -60,8 +60,9 @@ SOURCE_FIELDS = ("references", "citations", "sources")
 SOURCE_TEXT = re.compile(r"(?im)^\s*(?:title|text|snippet|summary|content):\s*\S")
 URL_FIELD = re.compile(r"(?im)^\s*URL:\s*https?://\S+")
 SOURCE_SECTION = re.compile(
-    r"(?im)^\s*#{0,6}\s*(?:sources|references|citations)\s*[:\n]"
+    r"(?im)^[ \t]*#{0,6}[ \t]*(?:sources|references|citations)[ \t]*(?::|$)"
 )
+NEXT_HEADING = re.compile(r"(?m)^[ \t]*#{1,6}[ \t]+")
 
 
 ASYNC_RESULT_TOOLS = {
@@ -177,25 +178,26 @@ def _text_envelope_ok(body, require_completion):
     return False
 
 
-def _async_str_has_source(body):
-    if PENDING_ASYNC.search(body):
+def _text_has_source(body, async_result):
+    if async_result and PENDING_ASYNC.search(body):
         return False
     if URL_FIELD.search(body) and SOURCE_TEXT.search(body):
         return True
     prose_words = len(SOURCE_URL.sub("", body).split())
-    if prose_words < 10:
+    if async_result and prose_words < 10:
         return False
-    if SOURCE_SECTION.search(body):
-        return True
-    return _has_real_markdown_link(body)
-
-
-def _sync_str_has_source(body):
-    if _has_real_markdown_link(body):
-        return True
-    if URL_FIELD.search(body) and SOURCE_TEXT.search(body):
-        return True
-    return bool(SOURCE_SECTION.search(body) and len(SOURCE_URL.sub("", body).split()) >= 6)
+    sections = list(SOURCE_SECTION.finditer(body))
+    if not sections:
+        return _has_real_markdown_link(body)
+    # A heading alone proves nothing. Limit evidence to its own section and
+    # remove Markdown links before testing for standalone citation URLs.
+    for heading in sections:
+        section = NEXT_HEADING.split(body[heading.end():], maxsplit=1)[0]
+        if _has_real_markdown_link(section):
+            return True
+        if prose_words >= 6 and SOURCE_URL.search(MARKDOWN_SOURCE.sub("", section)):
+            return True
+    return False
 
 
 def _str_has_source(payload, async_result, completed):
@@ -207,7 +209,7 @@ def _str_has_source(payload, async_result, completed):
             pass  # Markdown links can also begin with a bracket.
     if not SOURCE_URL.search(body) or not _text_envelope_ok(body, async_result and not completed):
         return False
-    return _async_str_has_source(body) if async_result else _sync_str_has_source(body)
+    return _text_has_source(body, async_result)
 
 
 def has_source(payload, async_result=False, completed=False):

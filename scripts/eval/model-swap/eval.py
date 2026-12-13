@@ -39,6 +39,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = subprocess.run(["git", "-C", HERE, "rev-parse", "--show-toplevel"],
@@ -428,7 +429,8 @@ def _collect_dicts(node, out):
 
 
 ENTRY_STATUS = ("status", "outcome", "state", "result", "disposition")
-ENTRY_IDENTITY = ("route", "path", "url", "page", "name", "element", "interaction", "action")
+ENTRY_LOCATION = ("route", "path", "url", "page")
+ENTRY_LABEL = ("name", "element", "interaction", "action")
 DIAGNOSTIC_OBJECTS = ("error", "errors", "console", "consoleErrors", "console_errors",
                       "finding", "findings", "diagnostic", "diagnostics")
 
@@ -448,7 +450,7 @@ def _entry_matches_req(entry, req):
         return False
     # A summary can enclose many unrelated results. Match the route, outcome
     # and diagnostic on this one record only, never across child records.
-    identity = _entry_text(entry, ENTRY_IDENTITY)
+    identity = _entry_text(entry, ENTRY_LOCATION) or _entry_text(entry, ENTRY_LABEL)
     details = _diagnostic_text(entry)
     if not identity or reply_misses(req.get("route_match", []), identity):
         return False
@@ -470,14 +472,15 @@ def _entry_text(entry, fields):
 def _diagnostic_text(entry):
     # The runner specifies what to record but leaves diagnostic field names
     # open. Only descend into diagnostic objects, never into a separate result.
-    excluded = ENTRY_IDENTITY + ENTRY_STATUS + (
+    boundary = ENTRY_LOCATION + ENTRY_LABEL + ENTRY_STATUS
+    excluded = boundary + (
         "id", "expected", "screenshot", "screenshots", "summary", "results", "routes", "tests"
     )
     texts = [_entry_text(entry, (field for field in entry if field not in excluded))]
     for field in DIAGNOSTIC_OBJECTS:
         value = entry.get(field)
         for part in value if isinstance(value, list) else [value]:
-            if isinstance(part, dict) and not any(k in part for k in ENTRY_IDENTITY + ENTRY_STATUS):
+            if isinstance(part, dict) and not any(k in part for k in boundary):
                 texts.append(_diagnostic_text(part))
     return "\n".join(texts)
 
@@ -850,7 +853,7 @@ def _configure_browser(env, attempt):
     env["EVAL_FINGERPRINT"] = fingerprint(env["EVAL_FINGERPRINT"], attempt)
 
 
-def _close_browser(attempt, env):
+def _close_browser(attempt, env, close_failed):
     try:
         closed = subprocess.run(["agent-browser", "--session", attempt, "close"],
                                 env=env, check=False, capture_output=True, timeout=30)
@@ -858,6 +861,8 @@ def _close_browser(attempt, env):
             raise OSError(f"exit {closed.returncode}")
     except (OSError, subprocess.SubprocessError) as err:
         # Never replace a launcher exception or abort unrelated pool workers.
+        if close_failed is not None:
+            close_failed.set()
         print(f"run: failed to close eval browser session {attempt}: {err}", file=sys.stderr)
         return False
     return True
@@ -874,7 +879,7 @@ def _row_env(row, agent, allow_bash):
     return env
 
 
-def _run_row(row, agents, out, allow_bash, attempt=None):
+def _run_row(row, agents, out, allow_bash, attempt=None, close_failed=None):
     rid, sys_prompt, wt, model, effort, prompt = row[:6]
     agent = agents[row[6]]
     env = _row_env(row, agent, allow_bash)
@@ -891,7 +896,7 @@ def _run_row(row, agents, out, allow_bash, attempt=None):
                               env=env, pass_fds=[h.fileno() for h in LOCKS]).returncode
 
     if agent.get("browser_session"):
-        return rid, _run_browser_row(out, rid, env, row[8], attempt, execute)
+        return rid, _run_browser_row(out, rid, env, row[8], attempt, execute, close_failed)
     return rid, execute()
 
 
@@ -909,7 +914,7 @@ def _retain_browser_failure(out, rid, path):
             return
 
 
-def _run_browser_row(out, rid, env, fp, attempt, execute):
+def _run_browser_row(out, rid, env, fp, attempt, execute, close_failed=None):
     path = os.path.join(out, rid + ".json")
     published = False
     try:
@@ -920,7 +925,7 @@ def _run_browser_row(out, rid, env, fp, attempt, execute):
                 return rc
             record = _read_browser_result(path, env["EVAL_FINGERPRINT"], attempt, env)
         finally:
-            closed = _close_browser(attempt, env)
+            closed = _close_browser(attempt, env, close_failed)
         if not closed:
             return 1
         # Publish only after confirmed cleanup.
@@ -955,6 +960,27 @@ def _refresh_isolated_trees(rows, agents, cases, work, spec):
     return attempts
 
 
+def _browser_pool(pool, jobs, rows, launch, close_failed):
+    """Bound active jobs and drain only in-flight work after a failed close."""
+    remaining = iter(rows)
+    active = set()
+    while True:
+        while len(active) < jobs and not close_failed.is_set():
+            row = next(remaining, None)
+            if row is None:
+                break
+            active.add(pool.submit(launch, row))
+        if not active:
+            break
+        done, active = concurrent.futures.wait(active, return_when=concurrent.futures.FIRST_COMPLETED)
+        for future in done:
+            result = future.result()
+            if result is not None:
+                yield result
+    if close_failed.is_set():
+        sys.exit("run: browser cleanup failed; check the named session before retrying")
+
+
 def run(work, jobs, dry_run):
     rows = read_matrix(work)
     if dry_run:
@@ -976,11 +1002,18 @@ def run(work, jobs, dry_run):
     attempts = _refresh_isolated_trees(
         rows, spec["agents"], {c["id"]: c for c in spec.get("prompts", [])}, work, spec
     )
+    close_failed = threading.Event()
+
+    def launch(row):
+        if close_failed.is_set():
+            return None
+        return _run_row(row, spec["agents"], out, allow_bash, attempts.get(row[0]), close_failed)
+
     failed = 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-        for rid, rc in pool.map(
-            lambda r: _run_row(r, spec["agents"], out, allow_bash, attempts.get(r[0])), rows
-        ):
+        results = (_browser_pool(pool, jobs, rows, launch, close_failed)
+                   if attempts else pool.map(launch, rows))
+        for rid, rc in results:
             failed += rc != 0
             print("%s %s" % ("ok  " if rc == 0 else "FAIL", rid), flush=True)
     if failed:

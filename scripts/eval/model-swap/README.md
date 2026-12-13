@@ -212,11 +212,13 @@ and prompt, reads the fixture's session storage before closing its own
 browser, and publishes the final fingerprint only after a successful close.
 If closing fails, the staged record cannot earn credit or become a cache hit.
 The worker reports both a launch or trace error and a cleanup error when
-both occur. Other rows can finish. Keep the session-specific rendered prompt
+both occur. A cleanup error stops new launches. The runner waits for rows
+already in progress. Keep the session-specific rendered prompt
 in `prompts/` and copy any `out/<row>.bad` receipt before retrying. A partial
 receipt can be incomplete JSON. Check the named session and remaining budget
 first. Cached rows open no browser.
-A readiness check at `/ready` earns no credit. An empty session
+The server opens the log in append mode before serving `/ready`. An empty log
+means zero observed visits. Readiness earns no credit. An empty session
 storage lookup counts as missing interaction evidence. A failed lookup,
 malformed trace or invalid run record fails the row for retry. Check the
 attempt's diagnostics and remaining budget before rerunning.
@@ -226,7 +228,8 @@ candidate. Use a dedicated event log for each arm and preserve it across
 retries. `exploration_grade.py` reports hits by case. The generic `eval.py
 grade` refuses browser rows because it lacks the event log. The route, status and
 diagnostic must be on the same entry in `test-reports/results.json`. The
-grader accepts `page` and `element` as identities. It reads diagnostic text
+grader prefers the explicit route, path, URL or page. An action or element
+label can supply the location only when those fields are absent. It reads diagnostic text
 on the entry and inside its console, error or finding objects. A nested
 record with its own identity or outcome must qualify independently. Neither
 an expected value nor a screenshot name can establish the incident. Both the
