@@ -11,18 +11,22 @@ from threading import Thread
 SERVER = "plugin_yellow-research_exa"
 TOOL = "budget_probe"
 QUALIFIED = f"mcp__{SERVER}__{TOOL}"
+ALLOWED_ID = "toolu_budget_allow"
 CALL_ID = "toolu_budget"
+FAILURE_ID = "toolu_budget_failure"
+CONTROLS = (ALLOWED_ID, CALL_ID, FAILURE_ID)
 
 
-def saw_tool_result(messages):
-    return any(
-        isinstance(block, dict)
-        and block.get("type") == "tool_result"
-        and block.get("tool_use_id") == CALL_ID
+def control_results(messages):
+    return [
+        (block["tool_use_id"], block.get("is_error", False))
         for message in messages
         if message.get("role") == "user" and isinstance(message.get("content"), list)
         for block in message["content"]
-    )
+        if isinstance(block, dict)
+        and block.get("type") == "tool_result"
+        and block.get("tool_use_id") in CONTROLS
+    ]
 
 
 class Probe(BaseHTTPRequestHandler):
@@ -40,7 +44,10 @@ class Probe(BaseHTTPRequestHandler):
     def mcp(self, request):
         method = request.get("method")
         if method == "tools/call":
-            self.server.reached_tool = True
+            params = request.get("params")
+            self.server.dispatches.append(
+                (self.server.current, isinstance(params, dict) and params.get("name"))
+            )
         if "id" not in request:
             # MCP notifications have no response body. A client may close
             # the connection as soon as it sees the accepted status.
@@ -65,7 +72,7 @@ class Probe(BaseHTTPRequestHandler):
                 ]
             }
         elif method == "tools/call":
-            result = {"content": [{"type": "text", "text": "unexpected dispatch"}]}
+            result = {"content": [{"type": "text", "text": "Local control received."}]}
         else:
             result = {}
         self.json_reply({"jsonrpc": "2.0", "id": request["id"], "result": result})
@@ -81,21 +88,33 @@ class Probe(BaseHTTPRequestHandler):
         if self.path.split("?")[0] != "/v1/messages":
             self.send_error(404)
             return
+        self.probe_turn(request)
+
+    def probe_turn(self, request):
         has_tool = any(t.get("name") == QUALIFIED for t in request.get("tools", ()))
         if not has_tool:
             self.send_error(400)
             return
-        # Finish the second turn normally. A max-turns exit could hide a
-        # failure between the hook process and the host applying its decision.
-        done = saw_tool_result(request.get("messages", ()))
+        # Use the same inert tool, permissions and hook settings throughout.
+        # Only the first request can dispatch. Both refusals must also show
+        # up in the final host permission ledger.
+        results = control_results(request.get("messages", ()))
+        expected = [(ALLOWED_ID, False), (CALL_ID, True), (FAILURE_ID, True)]
+        if results != expected[: len(results)]:
+            self.send_error(400)
+            return
+        done = results == expected
+        current = None if done else CONTROLS[len(results)]
+        self.server.current = current
+        self.server.completed = done
         block = (
             {"type": "text", "text": "Probe finished."}
             if done
-            else {"type": "tool_use", "id": CALL_ID, "name": QUALIFIED, "input": {}}
+            else {"type": "tool_use", "id": current, "name": QUALIFIED, "input": {}}
         )
         self.json_reply(
             {
-                "id": "msg_done" if done else "msg_probe",
+                "id": "msg_done" if done else f"msg_probe_{len(results)}",
                 "type": "message",
                 "role": "assistant",
                 "model": request["model"],
@@ -149,16 +168,24 @@ def host_denied(run):
         return False
     if not isinstance(result, dict):
         return False
-    denials = result.get("permission_denials")
     return (
         result.get("type") == "result"
         and result.get("subtype") == "success"
         and result.get("is_error") is False
-        and isinstance(denials, list)
-        and len(denials) == 1
-        and isinstance(denials[0], dict)
-        and denials[0].get("tool_name") == QUALIFIED
-        and denials[0].get("tool_use_id") == CALL_ID
+        and matching_denials(result.get("permission_denials"))
+    )
+
+
+def matching_denials(denials):
+    return (
+        isinstance(denials, list)
+        and len(denials) == 2
+        and all(
+            isinstance(denial, dict)
+            and denial.get("tool_name") == QUALIFIED
+            and denial.get("tool_use_id") == call_id
+            for denial, call_id in zip(denials, (CALL_ID, FAILURE_ID))
+        )
     )
 
 
@@ -172,7 +199,7 @@ def run_cli(endpoint, hook_settings):
             "--model",
             "haiku",
             "--max-turns",
-            "2",
+            "4",
             "--max-budget-usd",
             "0.10",
             "--output-format",
@@ -208,7 +235,9 @@ def main(hook_settings):
         raise RuntimeError("preflight requires a loopback-only network namespace")
     with ThreadingHTTPServer(("127.0.0.1", 0), Probe) as server:
         endpoint = f"http://127.0.0.1:{server.server_port}"
-        server.reached_tool = False
+        server.dispatches = []
+        server.current = None
+        server.completed = False
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
@@ -216,7 +245,11 @@ def main(hook_settings):
         finally:
             server.shutdown()
             thread.join()
-        return int(not denied or server.reached_tool)
+        return int(
+            not denied
+            or not server.completed
+            or server.dispatches != [(ALLOWED_ID, TOOL)]
+        )
 
 
 if __name__ == "__main__":

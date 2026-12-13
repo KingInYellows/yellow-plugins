@@ -15,18 +15,30 @@ import socketserver
 import subprocess
 import sys
 import tempfile
+import termios
 import threading
 import uuid
 
 PROVIDERS = ("ceramic", "deepwiki", "exa", "parallel", "perplexity", "tavily")
 TOOL = re.compile(r"^mcp__(?:plugin_yellow-research_)?(" + "|".join(PROVIDERS) + r")__")
-CONNECTOR = re.compile(r"^mcp__claude_ai_(Exa|Tavily)__")
+CONNECTORS = ("Exa", "Tavily")
+CONNECTOR = re.compile(r"^mcp__claude_ai_(" + "|".join(CONNECTORS) + r")__")
 GREP = "mcp__grep__searchGitHub"
 CANARY = "mcp__plugin_yellow-research_exa__budget_probe"
 MATCHER = "|".join((TOOL.pattern, CONNECTOR.pattern, "^" + GREP + "$"))
 SCRIPT = Path(__file__).resolve()
+CONTINUATION = "Continue the research workflow using the additional provider requests."
+ASYNC_PHASES = {
+    ("exa", "deep_researcher_start"): "start",
+    ("exa", "deep_researcher_check"): "poll",
+    ("parallel", "createDeepResearch"): "start",
+    ("parallel", "createTaskGroup"): "start",
+    ("parallel", "getStatus"): "poll",
+    ("parallel", "getResultMarkdown"): "fetch",
+}
+ASYNC_REQUESTS = {(provider, phase) for (provider, _), phase in ASYNC_PHASES.items()}
 REQUEST = re.compile(
-    r"(reserve|success|failure):("
+    r"(reserve(?:-start|-poll|-fetch)?|success|failure):("
     + "|".join((*PROVIDERS, "grep"))
     + r"):(-|[0-9a-f]{64})"
 )
@@ -39,15 +51,18 @@ class Budget:
         self.completed = Counter()
         self.failed = Counter()
         self.denials = Counter()
+        self.async_activity = {}
         self.awaiting_result = {}
-        self.canary_denied = False
         self.lock = threading.Lock()
 
-    def reserve(self, provider, canary=False, request_id="-"):
+    def reserve(self, provider, request_id="-", phase=None):
         with self.lock:
-            if sum(self.counts.values()) >= self.limit:
+            exhausted = sum(self.counts.values()) >= self.limit
+            if phase:
+                activity = self.async_activity.setdefault(provider, Counter())
+                activity["denied_" + phase if exhausted else phase] += 1
+            if exhausted:
                 self.denials[provider] += 1
-                self.canary_denied |= canary
                 return False
             self.counts[provider] += 1
             if request_id != "-":
@@ -68,17 +83,17 @@ class Budget:
                 self.failed[provider] += 1
 
     def request(self, message):
-        if message == "exa:probe":
-            admitted = self.reserve("exa", canary=True)
-        else:
-            match = REQUEST.fullmatch(message)
-            if not match:
-                return b"invalid\n"
-            action, provider, request_id = match.groups()
-            if action != "reserve":
-                self.observe(provider, request_id, failed=action == "failure")
-                return b"received\n"
-            admitted = self.reserve(provider, request_id=request_id)
+        match = REQUEST.fullmatch(message)
+        if not match:
+            return b"invalid\n"
+        action, provider, request_id = match.groups()
+        if action in ("success", "failure"):
+            self.observe(provider, request_id, failed=action == "failure")
+            return b"received\n"
+        phase = action.partition("-")[2]
+        if phase and (provider, phase) not in ASYNC_REQUESTS:
+            return b"invalid\n"
+        admitted = self.reserve(provider, request_id=request_id, phase=phase)
         return b"reserved\n" if admitted else b"exhausted\n"
 
     def extend(self, amount):
@@ -87,7 +102,7 @@ class Budget:
 
     def report(self):
         with self.lock:
-            return {
+            report = {
                 "limit": self.limit,
                 "reserved": sum(self.counts.values()),
                 "denied": sum(self.denials.values()),
@@ -98,6 +113,43 @@ class Budget:
                 "pending": dict(sorted((self.counts - self.completed).items())),
                 "denials": dict(sorted(self.denials.items())),
             }
+            if self.async_activity:
+                report["async_requests"] = {
+                    provider: dict(sorted(counts.items()))
+                    for provider, counts in sorted(self.async_activity.items())
+                }
+            return report
+
+
+class ProbeBudget(Budget):
+    """Disposable ledger for three ordered requests to the same inert tool."""
+
+    def __init__(self):
+        super().__init__(1)
+        self.probes = 0
+        self.forced_failures = 0
+
+    def request(self, message):
+        if message == "exa:probe-failure":
+            with self.lock:
+                self.forced_failures += 1
+            return b"received\n"
+        if message == "exa:probe":
+            with self.lock:
+                self.probes += 1
+                if self.probes == 3:
+                    return b"probe-failure\n"
+            message = "reserve:exa:-"
+        return super().request(message)
+
+    def matched(self):
+        with self.lock:
+            return (
+                self.probes == 3
+                and self.forced_failures == 1
+                and self.counts == {"exa": 1}
+                and self.denials == {"exa": 1}
+            )
 
 
 class Reservation(socketserver.StreamRequestHandler):
@@ -116,8 +168,8 @@ class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
 
 
 @contextmanager
-def reserve_server(directory, budget):
-    address = str(directory / "calls.sock")
+def reserve_server(directory, budget, socket_name="calls.sock"):
+    address = str(directory / socket_name)
     with Server(address, Reservation) as server:
         server.budget = budget
         worker = threading.Thread(target=server.serve_forever, daemon=True)
@@ -138,14 +190,23 @@ def ask_server(address, message):
             return response.readline(32)
 
 
+def provider_call(name):
+    if name == GREP:
+        return "grep", None
+    match = TOOL.match(name) or CONNECTOR.match(name)
+    if not match:
+        raise ValueError("unexpected tool")
+    provider = match[1].lower()
+    return provider, ASYNC_PHASES.get((provider, name[match.end() :]))
+
+
 def hook_message(event, action):
     name = event["tool_name"]
     if name == CANARY and action == "reserve":
         return "exa:probe"
-    match = TOOL.match(name) or CONNECTOR.match(name)
-    provider = match[1].lower() if match else "grep" if name == GREP else None
-    if not provider:
-        raise ValueError("unexpected tool")
+    provider, phase = provider_call(name)
+    if action == "reserve" and phase:
+        action += "-" + phase
     # Send only a fixed-size digest, never the host's raw ID or tool data.
     call_id = event.get("tool_use_id")
     key = (
@@ -175,6 +236,10 @@ def reserve_hook(address):
     try:
         event = json.load(sys.stdin)
         reply = ask_server(address, hook_message(event, "reserve"))
+        if reply == b"probe-failure\n" and event["tool_name"] == CANARY:
+            # A nonblocking exit code without JSON tests onFailure itself.
+            ask_server(address, "exa:probe-failure")
+            return 1
         if reply == b"reserved\n":
             print("{}")
             return 0
@@ -215,44 +280,38 @@ def settings(address):
     return {"hooks": hooks}
 
 
-def check_hooks(address, budget, limit):
+def check_hooks(directory):
     if not shutil.which("bwrap"):
         raise RuntimeError("the budget preflight requires Linux bubblewrap")
-    # Exercise this exact provider matcher and hook command in the same
-    # project and profile. An inert local tool must be denied at limit zero.
-    # The isolated network confines every model/provider connection to loopback.
+    # Test the actual matcher, hook, project and profile with a private
+    # one-slot ledger. No preflight socket or count survives into live use.
     probe = SCRIPT.with_name("research-budget-probe.py")
-    run = subprocess.run(
-        [
-            "bwrap",
-            "--die-with-parent",
-            "--unshare-net",
-            "--bind",
-            "/",
-            "/",
-            "--proc",
-            "/proc",
-            "--dev",
-            "/dev",
-            "--",
-            sys.executable,
-            str(probe),
-            json.dumps(settings(address)),
-        ],
-        timeout=40,
-    )
-    with budget.lock:
-        if (
-            run.returncode
-            or not budget.canary_denied
-            or budget.denials != {"exa": 1}
-            or budget.counts
-        ):
-            raise RuntimeError(
-                "Claude Code did not block the PreToolUse probe; research was not started."
-            )
-        budget.denials.clear()
-        budget.limit = limit
+    controls = ProbeBudget()
+    with reserve_server(directory, controls, "probe.sock") as address:
+        run = subprocess.run(
+            [
+                "bwrap",
+                "--die-with-parent",
+                "--unshare-net",
+                "--bind",
+                "/",
+                "/",
+                "--proc",
+                "/proc",
+                "--dev",
+                "/dev",
+                "--",
+                sys.executable,
+                str(probe),
+                json.dumps(settings(address)),
+            ],
+            timeout=40,
+        )
+    if run.returncode or not controls.matched():
+        raise RuntimeError(
+            "PreToolUse controls failed (allow, deny or process failure). "
+            "Research was not started."
+        )
 
 
 def positive(value):
@@ -261,11 +320,35 @@ def positive(value):
     return int(value)
 
 
+def ask_extension():
+    while True:
+        try:
+            # The interactive child just released this tty. Discard its
+            # typeahead and any pasted extra lines before each new prompt.
+            termios.tcflush(sys.stdin.fileno(), termios.TCIFLUSH)
+            answer = input(
+                "Additional requests for this run? [Enter to finish] "
+            ).strip()
+            return positive(answer) if answer else None
+        except argparse.ArgumentTypeError as error:
+            print(f"Allowance unchanged: {error}.", file=sys.stderr)
+        except (EOFError, KeyboardInterrupt):
+            return None
+        except (OSError, termios.error) as error:
+            raise RuntimeError("Cannot confirm a fresh terminal answer.") from error
+
+
 def run_session(args, address, budget):
     session_id = str(uuid.uuid4())
     hook_settings = json.dumps(settings(address))
     session = ["--session-id", session_id]
     prompt = f"/yellow-research:{args.workflow} {args.request}"
+    print(
+        f"Provider request limit {args.limit}. Async starts, polls and result "
+        "fetches each use a slot. Jobs may keep running after the limit is reached.",
+        file=sys.stderr,
+        flush=True,
+    )
     while True:
         before = budget.report()["denied"]
         try:
@@ -276,25 +359,31 @@ def run_session(args, address, budget):
             status = 130
         report = budget.report()
         print("Research provider usage " + json.dumps(report), flush=True)
+        if any(row.get("start") for row in report.get("async_requests", {}).values()):
+            print(
+                "Async starts do not confirm retrieval. Check existing jobs "
+                "before starting replacements. Polls and fetches need slots.",
+                file=sys.stderr,
+            )
         if status or report["denied"] == before:
             return status
-        try:
-            answer = input(
-                "Additional requests for this run? [Enter to finish] "
-            ).strip()
-            if not answer:
-                return 0
-            amount = positive(answer)
-        except argparse.ArgumentTypeError as error:
-            print(f"Allowance unchanged: {error}.", file=sys.stderr)
-            return 2
-        except (EOFError, KeyboardInterrupt):
+        amount = ask_extension()
+        if amount is None:
             return 0
         budget.extend(amount)
         session = ["--resume", session_id]
-        prompt = (
-            "Continue the research workflow using the additional provider requests."
-        )
+        prompt = CONTINUATION
+
+
+def socket_parent():
+    # The preflight replaces /dev and /proc. Keep the same private broker
+    # visible on both sides, including when TMPDIR points through a symlink.
+    hidden = (Path("/dev"), Path("/proc"))
+    for candidate in (tempfile.gettempdir(), "/tmp"):
+        parent = Path(candidate).resolve()
+        if not any(parent == path or path in parent.parents for path in hidden):
+            return parent
+    raise RuntimeError("Choose a temporary directory outside /dev and /proc.")
 
 
 def main():
@@ -319,11 +408,13 @@ def main():
         )
     if not sys.stdin.isatty():
         parser.error("Run this launcher in an interactive terminal.")
-    budget = Budget(0)
-    with tempfile.TemporaryDirectory(prefix="research-budget-") as scratch:
+    with tempfile.TemporaryDirectory(
+        prefix="research-budget-", dir=socket_parent()
+    ) as scratch:
         directory = Path(scratch)
+        check_hooks(directory)
+        budget = Budget(args.limit)
         with reserve_server(directory, budget) as address:
-            check_hooks(address, budget, args.limit)
             return run_session(args, address, budget)
 
 

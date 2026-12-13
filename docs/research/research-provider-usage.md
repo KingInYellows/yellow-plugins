@@ -31,10 +31,11 @@ direct requests produces `null`. A nonempty trace can also come from an
 interrupted run. Traces with torn lines or malformed assistant records (missing
 a usable `message.content` array) are flagged in `damagedLaunches` and excluded
 from `tracedLaunches`, while any valid records in the same file still contribute
-counts as lower bounds. The report also flags main transcripts with unreadable
-records. A launcher continuation resumes the preceding research invocation even
-after an ordinary follow-up. Use completed representative runs without pending
-calls for a typical-call baseline.
+counts as lower bounds. The report sets `mainTraceIncomplete` for unreadable
+main records, unusable assistant content and malformed tool-use blocks. Intact
+blocks still count. A launcher continuation resumes the preceding research
+invocation even after an ordinary follow-up. Use completed representative runs
+without pending calls for a typical-call baseline.
 
 On December 12, 2026, the WSL transcript store contained one recognized
 `/flow:deepen-plan` invocation and no attributable conductor launch. The Windows
@@ -55,6 +56,17 @@ the cumulative totals each time Claude exits, including after extensions.
 | `failed`                | Errors among the completed requests by provider.                                                                          |
 | `pending`               | Reservations without a confirmed result by provider. Interrupted requests or missing IDs can leave a reservation pending. |
 | `denied`, `denials`     | Total requests refused by the budget and refusals by provider.                                                            |
+| `async_requests`        | Exa and Parallel async request counts by provider and phase, present when a known async tool was requested.               |
+
+Each admitted `start`, `poll` and `fetch` consumes one slot. These counts are
+included in `reserved`. The corresponding `denied_start`, `denied_poll` and
+`denied_fetch` counts are included in `denied`. Starting an async job does not
+guarantee retrieval. A provider may keep running the job after the last slot is
+used. Check existing jobs before starting replacements. If a request was denied,
+wait for the terminal prompt before entering an additional allowance. The
+launcher discards queued input and resumes the same session on approval. Invalid
+entries leave the current limit and all counters in place. Press Enter to end
+the session.
 
 The allowance covers every matching request in the dedicated session. The
 transcript collector above attributes requests to a particular workflow. Neither
@@ -84,6 +96,12 @@ each to Ceramic, Exa, Parallel, Perplexity, Tavily and GitHub search from the
 conductor. In each workflow the receivers saw five calls with five slots and
 seven with seven slots. Per-provider counts in the launcher and the transcript
 report matched the receiving fixtures at both limits.
+
+On December 13, a network-isolated Claude Code 2.1.335 preflight used a
+disposable one-slot ledger and three requests to one inert tool. Only the first
+reached the receiver. Claude reported matching denials for both the exhausted
+budget and the hook process exiting 1 without JSON. The live ledger started with
+its full allowance.
 
 This measures host enforcement and reporting on the fixture. Typical production
 request counts, provider billing, and live answer-quality comparisons remain

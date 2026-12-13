@@ -68,6 +68,19 @@ function validContentBlocks(record) {
   return Array.isArray(content) ? content : null;
 }
 
+function usableAssistantBlocks(record, state) {
+  const blocks = validContentBlocks(record) ?? [];
+  const nonempty = (s) => typeof s === 'string' && !!s.trim();
+  const valid = blocks.filter(
+    (block) =>
+      nonempty(block?.type) &&
+      (block.type !== 'tool_use' ||
+        (nonempty(block.id) && nonempty(block.name)))
+  );
+  if (!valid.length || valid.length !== blocks.length) state.malformed = true;
+  return valid;
+}
+
 function recordAssistantBlocks(blocks, run) {
   for (const block of blocks) {
     if (!block || block.type !== 'tool_use' || !block.id) continue;
@@ -76,23 +89,26 @@ function recordAssistantBlocks(blocks, run) {
   }
 }
 
-function resultOutcome(record, result, single) {
+function resultMetadata(record, result, single) {
   // JSONL records use camelCase. Stream events carry per-tool metadata.
   const meta = Array.isArray(record.tool_result_meta)
     ? record.tool_result_meta.find((item) => item?.id === result.tool_use_id)
     : null;
-  const decision =
-    meta?.permission_decision?.decision ??
-    (single ? record.permissionDecision?.decision : null);
-  if (
-    decision === 'reject' ||
-    meta?.non_execution_kind ||
-    (single && record.toolDenialKind)
-  )
-    return 'denied';
+  const direct = single ? record : {};
+  return {
+    decision:
+      meta?.permission_decision?.decision ??
+      direct.permissionDecision?.decision,
+    notExecuted: meta?.non_execution_kind || direct.toolDenialKind,
+  };
+}
+
+function resultOutcome(record, result, single) {
+  const { decision, notExecuted } = resultMetadata(record, result, single);
+  if (decision === 'reject' || notExecuted) return 'denied';
   if (result.is_error !== true) return 'success';
-  return decision !== 'accept' &&
-    LEGACY_DENIAL_RE.test(contentText(result.content))
+  if (decision === 'accept') return 'error';
+  return LEGACY_DENIAL_RE.test(contentText(result.content))
     ? 'denied'
     : 'error';
 }
@@ -115,19 +131,8 @@ function recordUserBlocks(record, blocks, owner) {
 
 function inspectConductorRecord(record, run, state) {
   if (record.type === 'assistant') {
-    const blocks = validContentBlocks(record);
-    if (!blocks?.length) {
-      state.malformed = true;
-      return;
-    }
-    if (
-      blocks.some(
-        (b) => !b?.type || (b.type === 'tool_use' && (!b.id || !b.name))
-      )
-    ) {
-      state.malformed = true;
-    }
-    state.validAssistant = true;
+    const blocks = usableAssistantBlocks(record, state);
+    if (blocks.length) state.validAssistant = true;
     recordAssistantBlocks(blocks, run);
     return;
   }
@@ -237,11 +242,13 @@ function scanAssistantBlocks(blocks, state) {
 
 function handleMainRecord(record, state) {
   maybeStartPromptRun(record, state);
-  const blocks = validContentBlocks(record);
-  if (record.isSidechain || !blocks) return;
-  if (record.type === 'assistant') scanAssistantBlocks(blocks, state);
+  if (record.isSidechain) return;
+  if (record.type === 'assistant') {
+    scanAssistantBlocks(usableAssistantBlocks(record, state), state);
+  }
   if (record.type === 'user') {
-    recordUserBlocks(record, blocks, (id) => state.direct.get(id));
+    const blocks = validContentBlocks(record);
+    if (blocks) recordUserBlocks(record, blocks, (id) => state.direct.get(id));
   }
 }
 
@@ -335,6 +342,7 @@ async function measure(files) {
       current: null,
       lastResearch: null,
       resumed: false,
+      malformed: false,
       direct: new Map(),
       launches: new Map(),
       sessionRuns: new Set(),
@@ -342,7 +350,7 @@ async function measure(files) {
     const invalidMain = await eachRecord(file, (record) =>
       handleMainRecord(record, state)
     );
-    if (invalidMain) {
+    if (invalidMain || state.malformed) {
       for (const run of state.sessionRuns) run.mainTraceIncomplete = true;
     }
     await attributeSessionConductors(file, state.launches);

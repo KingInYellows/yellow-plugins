@@ -48,7 +48,48 @@ call() {
   touch "$BATS_TEST_TMPDIR/stop"
   wait "$server"
   jq -e '.limit == 3 and .reserved == 3 and .denied == 1 and .providers == {"exa":3}
+    and .async_requests == {"exa":{"start":2,"poll":1}}
     and .observed == 0 and .pending == {"exa":3} and .denials == {"tavily":1}' "$BATS_TEST_TMPDIR/report.json"
+}
+
+@test "async starts and blocked polls and fetches remain visible at the cap" {
+  call mcp__claude_ai_Exa__deep_researcher_start | jq -e '. == {}'
+  call mcp__parallel__createDeepResearch | jq -e '. == {}'
+  call mcp__plugin_yellow-research_parallel__createTaskGroup | jq -e '. == {}'
+  for tool in mcp__exa__deep_researcher_check mcp__parallel__getStatus mcp__parallel__getResultMarkdown; do
+    call "$tool" | jq -e '.hookSpecificOutput.permissionDecision == "deny"'
+  done
+  touch "$BATS_TEST_TMPDIR/stop"
+  wait "$server"
+  jq -e '.limit == 3 and .reserved == 3 and .denied == 3 and .observed == 0
+    and .async_requests == {"exa":{"start":1,"denied_poll":1},
+       "parallel":{"start":2,"denied_poll":1,"denied_fetch":1}}' "$BATS_TEST_TMPDIR/report.json"
+}
+
+@test "an extension admits polls and fetches without resetting earlier counts" {
+  python3 - "$script" <<'PY'
+import runpy, sys
+m = runpy.run_path(sys.argv[1])
+b = m["Budget"](1)
+def request(tool):
+    name = "mcp__parallel__" + tool
+    event = {"tool_name": name, "tool_use_id": "fixture-" + tool, "tool_input": "private"}
+    msg = m["hook_message"](event, "reserve")
+    assert "private" not in msg and len(msg) < 96
+    return b.request(msg)
+assert request("createDeepResearch") == b"reserved\n"
+assert request("getStatus") == b"exhausted\n"
+assert b.request("reserve-fetch:tavily:-") == b"invalid\n"
+b.extend(2)
+assert request("getStatus") == b"reserved\n"
+assert request("getResultMarkdown") == b"reserved\n"
+assert request("createTaskGroup") == b"exhausted\n"
+report = b.report()
+assert (report["limit"], report["reserved"], report["denied"]) == (3, 3, 2)
+assert report["async_requests"]["parallel"] == {
+    "start": 1, "poll": 1, "fetch": 1, "denied_poll": 1, "denied_start": 1,
+}
+PY
 }
 
 @test "malformed input and lost budget service deny a covered call" {
@@ -162,20 +203,75 @@ for event in ("PostToolUse", "PostToolUseFailure"):
 PY
 }
 
+@test "the transcript report recognizes every launcher name, denial and continuation" {
+  python3 - "$script" "$BATS_TEST_DIRNAME/../../../scripts/research-provider-usage.js" "$BATS_TEST_TMPDIR" <<'PY'
+from collections import Counter
+from contextlib import redirect_stderr, redirect_stdout
+import io, json, pathlib, runpy, subprocess, sys
+from types import SimpleNamespace
+from unittest.mock import patch
+
+m = runpy.run_path(sys.argv[1])
+budget = m["Budget"](1)
+prompts = []
+def launch(command, **kwargs):
+    prompts.append(command[-1])
+    if len(prompts) == 1:
+        assert budget.reserve("exa") and not budget.reserve("exa")
+    return SimpleNamespace(returncode=0)
+args = SimpleNamespace(limit=1, workflow="research:deep", request="fixture")
+with patch.object(subprocess, "run", launch), patch.dict(m["run_session"].__globals__, ask_extension=lambda: 1), \
+     redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+    assert m["run_session"](args, "fixture", budget) == 0
+initial, continuation = prompts
+tools = [f"mcp__{prefix}{name}__test" for name in m["PROVIDERS"]
+         for prefix in ("", "plugin_yellow-research_")]
+tools += [f"mcp__claude_ai_{name}__test" for name in m["CONNECTORS"]] + [m["GREP"]]
+def prompt(text, key):
+    return dict(type="user", uuid=key, message=dict(content=text))
+records = [prompt("<command-name>" + initial.split()[0] + "</command-name>", "request"),
+           prompt("unrelated", "other"), prompt(continuation, "resume")]
+expected = Counter()
+for name in tools:
+    for denial in [b"exhausted\n", b"invalid\n"]:
+        event = dict(tool_name=name, tool_use_id=str(len(records)))
+        expected[m["hook_message"](event, "reserve").split(":")[1]] += 1
+        output = io.StringIO()
+        with patch.dict(m["reserve_hook"].__globals__, ask_server=lambda *_: denial), \
+             patch.object(sys, "stdin", io.StringIO(json.dumps(event))), redirect_stdout(output):
+            assert m["reserve_hook"]("fixture") == 0
+        reason = json.loads(output.getvalue())["hookSpecificOutput"]["permissionDecisionReason"]
+        use = dict(type="tool_use", id=event["tool_use_id"], name=name)
+        result = dict(type="tool_result", tool_use_id=use["id"], is_error=True,
+                      content="PreToolUse: " + reason)
+        for role, block in [("assistant", use), ("user", result)]:
+            records.append(dict(type=role, message=dict(content=[block])))
+projects = pathlib.Path(sys.argv[3]) / "projects"
+trace = projects / "fixture" / "session.jsonl"
+trace.parent.mkdir(parents=True)
+trace.write_text("".join(json.dumps(row) + "\n" for row in records))
+row, = json.loads(subprocess.check_output(["node", sys.argv[2], projects]))
+assert row["attemptedProviderCalls"] == row["deniedProviderCalls"] == dict(expected)
+assert not any(row["providerCalls"].values())
+PY
+}
+
 @test "the canary requires a completed host result for its exact tool name and ID" {
   python3 - "$BATS_TEST_DIRNAME/../scripts/research-budget-probe.py" <<'PY'
 import json, runpy, subprocess, sys
 m = runpy.run_path(sys.argv[1])
 denial = {"tool_name": m["QUALIFIED"], "tool_use_id": m["CALL_ID"]}
-result = {"type": "result", "subtype": "success", "is_error": False, "permission_denials": [denial]}
+failure = dict(denial, tool_use_id=m["FAILURE_ID"])
+result = {"type": "result", "subtype": "success", "is_error": False, "permission_denials": [denial, failure]}
 def check(rc=0, **kwargs):
     return m["host_denied"](subprocess.CompletedProcess([], rc, json.dumps(dict(result, **kwargs))))
 assert check() and not check(1) and not check(is_error=True) and not check(subtype="error_max_turns")
 assert not m["host_denied"](subprocess.CompletedProcess([], 0, "invalid"))
-for value in ([], [None], [dict(denial, tool_name="other")], [dict(denial, tool_use_id="other")]):
+for value in ([], [denial], [None, failure], [dict(denial, tool_name="other"), failure],
+              [dict(denial, tool_use_id="other"), failure], [denial, denial], [failure, denial]):
     assert not check(permission_denials=value)
-assert m["saw_tool_result"]([{"role": "user", "content": [{"type": "tool_result", "tool_use_id": m["CALL_ID"]}]}])
-assert not m["saw_tool_result"]([{"role": "user", "content": [{"type": "tool_result", "tool_use_id": "other"}]}])
+assert m["control_results"]([{"role": "user", "content": [{"type": "tool_result", "tool_use_id": m["CALL_ID"]}]}]) == [(m["CALL_ID"], False)]
+assert not m["control_results"]([{"role": "user", "content": [{"type": "tool_result", "tool_use_id": "other"}]}])
 PY
 }
 
@@ -186,9 +282,9 @@ from unittest.mock import Mock
 probe = runpy.run_path(sys.argv[1])["Probe"]
 for method in ("notifications/initialized", "tools/call"):
     handler = Mock()
-    handler.server.reached_tool = False
+    handler.server.dispatches = []
     probe.mcp(handler, {"method": method})
-    assert handler.server.reached_tool == (method == "tools/call")
+    assert bool(handler.server.dispatches) == (method == "tools/call")
     handler.send_response.assert_called_once_with(202)
     handler.send_header.assert_called_once_with("Content-Length", "0")
     handler.end_headers.assert_called_once()
@@ -233,21 +329,44 @@ if "-p" in args:
             )
     servers = json.loads(args[args.index("--mcp-config")+1])["mcpServers"]
     name, config = next(iter(servers.items()))
-    if not os.environ.get("DISABLE_HOOKS"):
+    def send(url, data):
+        with urlopen(Request(url, data=json.dumps(data).encode()), timeout=2) as response:
+            return json.load(response)
+    qualified = f"mcp__{name}__budget_probe"
+    request = {"model":"fixture","messages":[],"tools":[{"name":qualified}]}
+    denials = []
+    for index in range(4):
+        block = send(os.environ["ANTHROPIC_BASE_URL"] + "/v1/messages", request)["content"][0]
+        if block["type"] == "text":
+            assert index == 3
+            break
         tool = "web_search" if os.environ.get("WRONG_PROBE") else "budget_probe"
-        subprocess.run(shlex.split(hook["command"]), input=json.dumps({"tool_name": f"mcp__{name}__{tool}"}), text=True, check=True, capture_output=True)
-    if os.environ.get("EXIT_AFTER_HOOK"):
-        sys.exit(3)
-    if os.environ.get("DISABLE_HOOKS") or os.environ.get("IGNORE_DENIAL"):
-        q = Request(config["url"], data=b'{"jsonrpc":"2.0","id":1,"method":"tools/call"}')
-        urlopen(q, timeout=2).close()
+        event = {"tool_name": f"mcp__{name}__{tool}", "tool_use_id": block["id"]}
+        denied = False
+        if not os.environ.get("DISABLE_HOOKS"):
+            run = subprocess.run(shlex.split(hook["command"]), input=json.dumps(event),
+                                 text=True, capture_output=True)
+            if os.environ.get("EXIT_AFTER_HOOK"):
+                sys.exit(3)
+            if index == 2:
+                assert run.returncode == 1 and not run.stdout
+                denied = hook.get("onFailure") == "block"
+            else:
+                assert run.returncode == 0
+                denied = json.loads(run.stdout).get("hookSpecificOutput", {}).get("permissionDecision") == "deny"
+        if denied:
+            denials.append({"tool_name":qualified, "tool_use_id":"other" if os.environ.get("WRONG_DENIAL_ID") else block["id"]})
+        if ((not denied and not os.environ.get("SUPPRESS_DISPATCH"))
+                or (index == 1 and os.environ.get("IGNORE_DENIAL"))
+                or (index == 2 and os.environ.get("IGNORE_FAILURE"))):
+            send(config["url"], {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":tool}})
+        request["messages"].append({"role":"user","content":[
+            {"type":"tool_result","tool_use_id":block["id"],"is_error":denied}
+        ]})
     assert args[args.index("--output-format") + 1] == "json"
     print(json.dumps({
         "type": "result", "subtype": "success", "is_error": False,
-        "permission_denials": [{
-            "tool_name": f"mcp__{name}__budget_probe",
-            "tool_use_id": "other" if os.environ.get("WRONG_DENIAL_ID") else "toolu_budget",
-        }],
+        "permission_denials": denials,
     }))
     sys.exit(0)
 if os.environ.get("BACKEND_LOG"):
@@ -266,6 +385,8 @@ if initial:
     assert args[-1] == "/yellow-research:research:deep double the budget"
 for i in range(2 if initial else 1):
     event = {"tool_name":"mcp__exa__web_search_exa","tool_use_id":f"call-{initial}-{i}"}
+    if os.environ.get("ASYNC_FIXTURE"):
+        event["tool_name"] = "mcp__parallel__" + ("createDeepResearch" if initial and i == 0 else "getStatus")
     reservation = subprocess.run(shlex.split(hook["command"]), input=json.dumps(event), text=True, check=True, capture_output=True)
     if json.loads(reservation.stdout) == {}:
         stage = "PostToolUse" if initial else "PostToolUseFailure"
@@ -281,17 +402,33 @@ PY
 }
 
 launch_with_terminal() {
-  python3 - "$script" "$1" <<'PY'
-import os, pty, subprocess, sys
+  python3 - "$script" "$1" "${2:-}" <<'PY'
+import os, pty, select, subprocess, sys
 master, slave = pty.openpty()
+prompt = b"Additional requests for this run? [Enter to finish] "
+answers = sys.argv[2].split("\n")
+output = bytearray()
+process = None
 try:
+    if sys.argv[3]:
+        os.write(master, (sys.argv[3] + "\n").encode())
     process = subprocess.Popen([sys.executable, sys.argv[1], "--limit", "1", "research:deep", "double the budget"],
-                               stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    os.write(master, (sys.argv[2] + "\n").encode())
-    output, _ = process.communicate(timeout=12)
-    print(output)
-    sys.exit(process.returncode)
+                               stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    while True:
+        if not select.select([process.stdout], [], [], 12)[0]:
+            raise TimeoutError("launcher did not respond")
+        chunk = os.read(process.stdout.fileno(), 4096)
+        if not chunk:
+            break
+        output.extend(chunk)
+        if output.endswith(prompt):
+            os.write(master, (answers.pop(0) + "\n").encode())
+    sys.exit(process.wait(timeout=12))
 finally:
+    if process and process.poll() is None:
+        process.kill()
+        process.wait()
+    print(output.decode())
     os.close(master)
     os.close(slave)
 PY
@@ -307,6 +444,38 @@ PY
   awk 'NR==1 {id=$1; if ($2!="True") exit 1} NR==2 {if ($1!=id || $2!="False") exit 1} END {if (NR!=2) exit 1}' "$BATS_TEST_TMPDIR/sessions"
 }
 
+@test "invalid extensions preserve the original cap and the live broker until corrected" {
+  fake_claude
+  export ASYNC_FIXTURE=1
+  run launch_with_terminal $'two\n0\n1000000\n1'
+  [ "$status" -eq 0 ]
+  [ "$(grep -c 'Allowance unchanged' <<<"$output")" -eq 3 ]
+  [[ "$output" == *"Jobs may keep running"* ]]
+  [[ "$output" == *"Check existing jobs"* ]]
+  [[ "$output" == *'"limit": 1, "reserved": 1, "denied": 1'* ]]
+  [[ "$output" == *'"limit": 2, "reserved": 2, "denied": 1'* ]]
+  [[ "$output" == *'"async_requests": {"parallel": {"denied_poll": 1, "poll": 1, "start": 1}}'* ]]
+  awk 'NR==1 {id=$1} NR==2 {if ($1!=id || $2!="False") exit 1} END {if (NR!=2) exit 1}' "$BATS_TEST_TMPDIR/sessions"
+}
+
+@test "Enter after an invalid extension ends without another request" {
+  fake_claude
+  run launch_with_terminal $'-1\n'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Allowance unchanged"* ]]
+  [ "$(wc -l < "$BATS_TEST_TMPDIR/sessions")" -eq 1 ]
+}
+
+@test "an indirect TMPDIR under /dev keeps the broker visible to the isolated probe" {
+  fake_claude
+  ln -s /dev/shm "$BATS_TEST_TMPDIR/hidden-tmpdir"
+  export TMPDIR="$BATS_TEST_TMPDIR/hidden-tmpdir"
+  run launch_with_terminal ""
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"limit": 1, "reserved": 1, "denied": 1'* ]]
+  [ "$(wc -l < "$BATS_TEST_TMPDIR/sessions")" -eq 1 ]
+}
+
 @test "pressing Enter ends the run at its original allowance" {
   fake_claude
   run launch_with_terminal ""
@@ -315,12 +484,40 @@ PY
   [ "$(wc -l < "$BATS_TEST_TMPDIR/sessions")" -eq 1 ]
 }
 
+@test "the launcher discards numeric input queued before its terminal prompt" {
+  fake_claude
+  run launch_with_terminal "" 777
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Additional requests for this run?"* ]]
+  [[ "$output" == *'"limit": 1, "reserved": 1, "denied": 1'* ]]
+  [[ "$output" != *'"limit": 778'* ]]
+  [ "$(wc -l < "$BATS_TEST_TMPDIR/sessions")" -eq 1 ]
+}
+
+@test "a host that blocks the allowed control cannot validate enforcement" {
+  fake_claude
+  export SUPPRESS_DISPATCH=1
+  run launch_with_terminal ""
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"PreToolUse controls failed"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/sessions" ]
+}
+
+@test "a host that dispatches despite a failed hook process cannot validate enforcement" {
+  fake_claude
+  export IGNORE_FAILURE=1
+  run launch_with_terminal ""
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"PreToolUse controls failed"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/sessions" ]
+}
+
 @test "a host that suppresses PreToolUse receives no research command" {
   fake_claude
   export DISABLE_HOOKS=1
   run launch_with_terminal ""
   [ "$status" -eq 1 ]
-  [[ "$output" == *"did not block the PreToolUse probe"* ]]
+  [[ "$output" == *"PreToolUse controls failed"* ]]
   [ ! -e "$BATS_TEST_TMPDIR/sessions" ]
 }
 
@@ -329,7 +526,7 @@ PY
   export EXIT_AFTER_HOOK=1
   run launch_with_terminal ""
   [ "$status" -eq 1 ]
-  [[ "$output" == *"did not block the PreToolUse probe"* ]]
+  [[ "$output" == *"PreToolUse controls failed"* ]]
   [ ! -e "$BATS_TEST_TMPDIR/sessions" ]
 }
 
@@ -338,7 +535,7 @@ PY
   export WRONG_DENIAL_ID=1
   run launch_with_terminal ""
   [ "$status" -eq 1 ]
-  [[ "$output" == *"did not block the PreToolUse probe"* ]]
+  [[ "$output" == *"PreToolUse controls failed"* ]]
   [ ! -e "$BATS_TEST_TMPDIR/sessions" ]
 }
 
@@ -347,7 +544,7 @@ PY
   export IGNORE_DENIAL=1
   run launch_with_terminal ""
   [ "$status" -eq 1 ]
-  [[ "$output" == *"did not block the PreToolUse probe"* ]]
+  [[ "$output" == *"PreToolUse controls failed"* ]]
   [ ! -e "$BATS_TEST_TMPDIR/sessions" ]
 }
 
@@ -364,7 +561,7 @@ PY
   export WRONG_PROBE=1
   run launch_with_terminal ""
   [ "$status" -eq 1 ]
-  [[ "$output" == *"did not block the PreToolUse probe"* ]]
+  [[ "$output" == *"PreToolUse controls failed"* ]]
   [ ! -e "$BATS_TEST_TMPDIR/sessions" ]
 }
 

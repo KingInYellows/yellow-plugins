@@ -32,13 +32,24 @@ delivery, and use provider records for charges.
 
 ## How to test a budget hook
 
-Run the real hook against an inert tool at zero allowance in a loopback-only
-namespace. Let the model fixture finish a second turn so Claude can return a
-successful JSON result with the expected `permission_denials` entry. Check its
-tool name and ID, the broker's one denial, and the server's zero calls. A CLI
-crash after the broker denied a request can produce the same two counter values
-while leaving no host decision.
+An independent host rule could block the same request. First prove the inert
+tool can run. In a loopback-only namespace, issue three requests with the same
+settings and a disposable one-slot broker. Confirm the first reaches the
+receiver. The second must hit the exhausted allowance. Force the third hook
+process to exit 1 without JSON to test `onFailure: block`. Check that neither of
+these two reaches the receiver and that the successful final host result lists
+exactly their tool name and IDs under `permission_denials`. A CLI crash after a
+broker refusal leaves no host decision.
+
+Keep the test ledger separate and verify a fresh terminal answer before
+increasing the real allowance. Flush queued input each time control returns from
+the child. A test that writes a numeric answer before the prompt could otherwise
+hide unintended budget extensions.
+
+Treat damaged assistant messages in either the main or conductor transcript as
+incomplete evidence. Keep valid neighboring tool blocks and their counts as
+lower bounds even if a known conductor has a complete trace.
 
 The regression cases are in `plugins/yellow-research/tests/research-budget.bats`
-and `tests/integration/workflow-cost-baseline.test.ts`. See the
+and `tests/integration/research-provider-usage.test.ts`. See the
 [measurement results](../../research/research-provider-usage.md).

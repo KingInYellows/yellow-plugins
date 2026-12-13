@@ -91,13 +91,16 @@ yellow-research — DeepWiki's canonical home is here.
 
 The optional `scripts/research-budget.py` launcher runs a single
 `research:deep` or `flow:deepen-plan` workflow with a provider request
-allowance, including the native Exa and Tavily connectors. A local probe
-must finish with a matching Claude denial and no MCP tool execution.
+allowance, including the native Exa and Tavily connectors. The local probe
+uses a separate budget. Only the allowed request may dispatch. Claude must
+block the exhausted request and a simulated hook process failure.
 The launcher reports reservations, host results including failures, pending
-requests and budget refusals by provider on exit. Missing results stay pending
-and consume a slot. When a budgeted run exhausts its allowance, use the
-evidence already collected. Only the user can extend the allowance in the
-launcher's terminal.
+requests and budget refusals by provider on exit. Its `async_requests`
+counts Exa and Parallel starts, polls, fetches and refusals separately.
+Missing results stay pending and consume a slot. When a budgeted run
+exhausts its allowance, use the evidence already collected. Only the user
+can extend the allowance with a fresh answer to the launcher's terminal
+prompt. Queued input and invalid entries leave the allowance unchanged.
 
 ## Conventions
 

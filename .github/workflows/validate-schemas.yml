@@ -1602,8 +1602,18 @@ jobs:
               # needs a separate budget.
               plugins/yellow-ruvector/tests) continue ;;
             esac
+            suites=("$d")
+            if [[ "$d" == plugins/yellow-research/tests ]]; then
+              # Only the budget suite runs in the required job with bubblewrap.
+              suites=()
+              for suite in "$d"/*.bats; do
+                [[ -f "$suite" && "$suite" != "$d/research-budget.bats" ]] || continue
+                suites+=("$suite")
+              done
+              (( ${#suites[@]} )) || continue
+            fi
             echo "::group::bats $d"
-            bats "$d" || STATUS=$?
+            bats "${suites[@]}" || STATUS=$?
             echo "::endgroup::"
           done
           if [ $STATUS -ne 0 ]; then
