@@ -25,14 +25,14 @@ the control false-positive rate does not rise. Otherwise drop it. Cost here is
 the mean number of agents the workflow reports; the CLI's `total_cost_usd` is
 shown next to it but never decides (see the cost note below).
 `grade --baseline <old summary.json>` applies this rule and refuses a verdict
-while any run is missing or incomplete, or when the two runs graded different
-sets: different ids, or the same ids with different definitions (each
-`summary.json` carries a `grading_set` hash of every item's id, kind, repo,
-base, head, include/exclude and golden list; a synthetic control's head is the
-one `prepare` built, so an edited patch changes it), or when they were graded by
-different rules (`grader` in `summary.json`; a summary without it is grader 1).
-After a grader change, bring the baseline up to date first, which spends
-nothing:
+while any run is missing or incomplete, when effective risk tiers differ for any
+row ID or are missing, or when the two runs graded different sets: different
+ids, or the same ids with different definitions (each `summary.json` carries a
+`grading_set` hash of every item's id, kind, repo, base, head, include/exclude
+and golden list; a synthetic control's head is the one `prepare` built, so an
+edited patch changes it), or when they were graded by different rules (`grader`
+in `summary.json`; a summary without it is grader 1). After a grader change,
+bring the baseline up to date first, which spends nothing:
 
 ```bash
 python3 scripts/eval/review-gate/eval.py regrade <old>/summary.json \
@@ -189,7 +189,10 @@ python3 scripts/eval/review-gate/eval.py grade "$W" --baseline <old>/summary.jso
   the same trusted ref CI passes (its reviewer checkout's HEAD), so neither the
   row's own head nor an uncommitted policy edit sets the tier; commit a policy
   change to try it. Run from the default branch to match CI. A tier that differs
-  from the file's `tier` is reported and the computed one is used. `review_md`
+  from the file's `tier` is reported and the computed one is used. The first
+  preparation pins one policy commit per repo in `matrix.json`. Use
+  `--paired-base <first-work-dir>` for subsequent builds to reuse those commits
+  and verify the selected IDs, source revisions and effective tiers. `review_md`
   is `REVIEW.md` at `base`, so the PR under test cannot weaken its own review.
   Cases from another repo need `--repo-dir owner/name=PATH`. Keep the work
   directory outside the repo. Each worktree is registered in the checkout it
@@ -204,9 +207,11 @@ python3 scripts/eval/review-gate/eval.py grade "$W" --baseline <old>/summary.jso
   so fixing a golden regex regrades without rerunning. `run` skips a row whose
   output carries the current fingerprint, so a stopped run resumes. `run` first
   recomputes every row's fingerprint and refuses to start when any input changed
-  since `prepare` (an edited plugin file, diff or args); run `prepare` again,
-  and then every changed row reruns. A failed run leaves `out/<id>.bad` and
-  reruns next time. A run whose stderr says settings blocked the row's model
+  since `prepare`. It verifies that every worktree is clean at the expected
+  head, including untracked and ignored files, and checks again before and after
+  each launch. Preserve any local edits and prepare in a fresh directory after
+  drift. A failed run leaves `out/<id>.bad` and reruns next time. A run whose
+  stderr says settings blocked the row's model
   (`Model "<name>" is restricted by your organization's settings`, Claude Code
   2.1.323 and later) also fails, because it ran on another model. Runs set
   `CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES=1` to skip the subagent
@@ -358,18 +363,21 @@ python3 "$eval_dir/panel_stage.py" --stage "$RUN/reviewer"
 python3 "$eval_dir/eval.py" prepare "$RUN/base" \
   --repo-dir "KingInYellows/yellow-goal=$YELLOW_GOAL"
 python3 "$RUN/reviewer/$eval_dir/eval.py" prepare "$RUN/panel" \
-  --panel-floor-candidate --repo-dir "KingInYellows/yellow-plugins=$PWD" \
+  --panel-floor-candidate --paired-base "$RUN/base" \
+  --repo-dir "KingInYellows/yellow-plugins=$PWD" \
   --repo-dir "KingInYellows/yellow-goal=$YELLOW_GOAL"
 cmp "$RUN/base/items.json" "$RUN/panel/items.json"
 python3 "$eval_dir/eval.py" run "$RUN/base" --dry-run
 python3 "$RUN/reviewer/$eval_dir/eval.py" run "$RUN/panel" --dry-run
 ```
 
-Use each arm's own runner throughout. Its fingerprint covers the plugins it
-loads and rejects inputs that drift after preparation. On December 12 at
-`332a323ce`, all 29 pairs had identical diffs, grading inputs and tiers. The
-protected floor expanded the following **requested** eval rosters. No row
-excluded a reviewer.
+Candidate preparation requires a paired baseline. It compares effective risk
+tiers by row ID before either arm spends usage. The separate manifest check
+above compares the grading inputs. Use each arm's own runner throughout. Its
+fingerprint covers the plugins it loads and rejects inputs that drift after
+preparation. On December 12 at `332a323ce`, all 29 pairs had identical diffs,
+grading inputs and tiers. The protected floor expanded the following
+**requested** eval rosters. No row excluded a reviewer.
 
 | Tier   | Rows | Protected | Base hunters | Candidate hunters |
 | ------ | ---: | --------: | -----------: | ----------------: |

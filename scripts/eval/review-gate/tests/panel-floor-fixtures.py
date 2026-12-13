@@ -186,7 +186,7 @@ def prepare_fixture(tmp):
     _write_control_cases(repo, base, controls)
     baseline = _run_eval_prepare(tmp, repo, cases, controls, "baseline", [])
     candidate = _run_eval_prepare(
-        tmp, repo, cases, controls, "candidate", ["--panel-floor-candidate"],
+        tmp, repo, cases, controls, "candidate", ["--panel-floor-candidate", "--paired-base", tmp / "baseline"],
         root / "scripts/eval/review-gate/eval.py",
     )
     return {"baseline": baseline, "candidate": candidate,

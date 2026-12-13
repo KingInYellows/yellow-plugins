@@ -166,7 +166,8 @@ class ClassifyPolicyTest(Tmp):
     """prepare's tier comes from the policy committed at the checkout's HEAD,
     the ref CI passes as --policy-ref, never from the working tree."""
 
-    def policy(self, tier):
+    @staticmethod
+    def policy(tier):
         return json.dumps({"version": 1, "default_tier": "medium",
                            "rules": [{"tier": tier, "why": "test", "paths": ["lib/*"]}]})
 
@@ -181,6 +182,7 @@ class ClassifyPolicyTest(Tmp):
         self.assertEqual(rg.classify(repo, base, head)["tier"], "low")
         commit(repo, "chore: raise lib", {})
         self.assertEqual(rg.classify(repo, base, head)["tier"], "high")
+        self.assertEqual(rg.classify(repo, base, head, policy_ref=head)["tier"], "low")
 
 
 class PipelineTest(Tmp):
@@ -267,10 +269,21 @@ class PipelineTest(Tmp):
         selected = {"case-hit", "control-clean", "syn-clean"}
         with self.assertRaisesRegex(SystemExit, "use --panel-floor-candidate"):
             candidate.prepare(*args)
-        with mock.patch("sys.stdout", new_callable=io.StringIO):
+        with self.assertRaisesRegex(SystemExit, "paired-base"):
             candidate.prepare(*args, only=selected, panel_floor_candidate=True)
+        baseline = os.path.join(self.tmp, "baseline")
+        with mock.patch("sys.stdout", new_callable=io.StringIO):
+            rg.prepare(baseline, *args[1:], only=selected)
+            # The synthetic row is a plain lib/ edit. A new policy makes it
+            # high, but the pair must keep the original classification.
+            commit(self.repo, "raise risk", {
+                ".github/review-risk.json": ClassifyPolicyTest.policy("high")})
+            candidate.prepare(*args, only=selected, panel_floor_candidate=True, paired_base=baseline)
             self.assertEqual(candidate.run(self.work, 1, dry_run=True), 0)
         rows = candidate.read_matrix(self.work)
+        self.assertTrue(all(r["policy_ref"] == self.head for r in rows))
+        self.assertEqual({r["id"]: r["tier"] for r in rows},
+                         {r["id"]: r["tier"] for r in rg.read_matrix(baseline)})
         manifest = json.loads((Path(self.work) / "items.json").read_text())
         # Preserve the production manifest for grading even with --only.
         self.assertEqual(set(manifest), {doc["id"] for _, doc, _ in items})
@@ -295,7 +308,8 @@ class PipelineTest(Tmp):
             shutil.copy2(rg.panel_stage.ROOT / rel, paired / rel)
         marker.write_text(json.dumps({**json.loads(original_marker), "source": str(paired)}))
         candidate.panel_stage.check_stage()
-        for path in (paired / "scripts/ci/review-gate/ci.py", root / "scripts/eval/model-swap/eval.py",
+        for path in (paired / "scripts/ci/review-gate/ci.py", root / "scripts/ci/review-gate/ci.py",
+                     root / "scripts/eval/model-swap/eval.py",
                      paired / "scripts/eval/review-gate/eval.py",
                      next((root / "scripts/eval/review-gate/cases").glob("*.json"))):
             with self.subTest(path=path):
@@ -523,6 +537,57 @@ class PipelineTest(Tmp):
             self.assertIn("inputs changed since prepare for case-hit; run prepare again", res.stderr)
         self.assertEqual(self.logged(), [])
 
+    def test_preflight_rejects_dirty_and_switched_worktrees(self):
+        self.prepare("--only", "case-hit")
+        row, = rg.read_matrix(self.work)
+        wt = Path(row["wt"])
+        tracked = wt / "lib/x.sh"
+        untracked = wt / "notes.md"
+        tracked.write_text("edited\n")
+        self.assertIn("case-hit", self.cli("run", self.work, "--dry-run").stderr)
+        git(wt, "add", "--", "lib/x.sh")
+        self.assertEqual(rg.stale_rows([row]), ["case-hit"])
+        git(wt, "restore", "--source=HEAD", "--staged", "--worktree", "--", "lib/x.sh")
+        untracked.write_text("extra context\n")
+        self.assertEqual(rg.stale_rows([row]), ["case-hit"])
+        untracked.unlink()
+        self.assertEqual(rg.stale_rows([row]), [])
+        git(wt, "checkout", "--quiet", "--detach", self.base)
+        self.assertIn("case-hit", self.cli("run", self.work).stderr)
+        self.assertEqual(rg.run_one(row, self.work, STANDIN, 30),
+                         ("case-hit", False, "worktree changed before launch"))
+        self.assertEqual(self.logged(), [])
+
+    def test_worker_discards_output_when_its_worktree_changes_during_review(self):
+        self.prepare("--only", "case-hit")
+        row, = rg.read_matrix(self.work)
+        with (mock.patch.dict(os.environ, self.env),
+              mock.patch.object(rg, "_checkout_matches", side_effect=(True, False))):
+            result = rg.run_one(row, self.work, STANDIN, 30)
+        self.assertEqual(result, ("case-hit", False, "worktree changed during review"))
+        self.assertEqual(self.logged(), ["case-hit.json"])
+        self.assertFalse(rg.load_output(self.work, row["id"]))
+        self.assertTrue((Path(self.work) / "out/case-hit.bad").is_file())
+
+    def test_pair_refuses_different_ids_or_effective_tier(self):
+        self.prepare("--only", "case-hit")
+        work = os.path.join(self.tmp, "paired-work")
+        items = rg.load_items(self.cases, self.controls)
+        args = (work, items, {"test/demo": self.repo}, "sonnet")
+        with self.assertRaisesRegex(SystemExit, "different row"):
+            rg.prepare(*args, paired_base=self.work)
+        with (mock.patch.object(rg, "classify", return_value={"tier": "low"}),
+              self.assertRaisesRegex(SystemExit, "effective tier")):
+            rg.prepare(*args, only={"case-hit"}, paired_base=self.work)
+        self.assertFalse(os.path.exists(os.path.join(work, "matrix.json")))
+        matrix = Path(self.work) / "matrix.json"
+        row, = rg.read_matrix(self.work)
+        for invalid, message in (({"policy_ref": "HEAD"}, "policy commit"), ({"tier": "low"}, "effective tier")):
+            matrix.write_text(json.dumps([{**row, **invalid}]))
+            with self.assertRaisesRegex(SystemExit, message):
+                rg.prepare(*args, only={"case-hit"}, paired_base=self.work)
+        self.assertEqual(self.logged(), [])
+
     def test_grade_counts_recall_fp_and_incomplete(self):
         self.prepare()
         self.cli("run", self.work)
@@ -691,7 +756,19 @@ class GradeMathTest(unittest.TestCase):
 
     def summary(self, recall, fp, agents, cost=1.0, ids=("a", "b")):
         return {"recall": recall, "fp_rate": fp, "mean_cost_usd": cost, "mean_agents": agents,
-                "missing": [], "incomplete": [], "rows": [{"id": i} for i in ids]}
+                "missing": [], "incomplete": [], "rows": [{"id": i, "tier": "medium"} for i in ids]}
+
+    def test_verdict_compares_effective_tiers_by_row_id(self):
+        base = self.summary(0.5, 0.1, 10)
+        new = self.summary(0.9, 0.0, 5, ids=("b", "a"))
+        base["rows"][0]["tier"] = new["rows"][1]["tier"] = "high"
+        self.assertEqual(rg.verdict(new, base)[0], "keep")
+        new["rows"][0]["tier"] = "low"
+        decision, why = rg.verdict(new, base)
+        self.assertEqual(decision, "no verdict")
+        self.assertIn("effective tier", why)
+        del new["rows"][0]["tier"]
+        self.assertEqual(rg.verdict(new, base)[0], "no verdict")
 
     def test_keep_drop_rule(self):
         v = lambda new, base: rg.verdict(new, base)[0]

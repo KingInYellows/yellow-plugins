@@ -215,13 +215,15 @@ def repo_dirs(pairs):
     return dirs
 
 
-def classify(repo_dir, base, head):
+def classify(repo_dir, base, head, policy_ref=None):
     """classify-risk's JSON for base...head, with the policy committed at the
     checkout's HEAD. CI passes --policy-ref at its reviewer checkout's HEAD
     (the default branch tip); here the checkout is the reviewer, so its HEAD
     is the same trusted ref. A row's own head never supplies the policy, and
-    an uncommitted policy edit does not count."""
-    policy_ref = ms.git("rev-parse", "HEAD", cwd=repo_dir).strip()
+    an uncommitted policy edit does not count. A paired preparation supplies
+    the first build's pinned commit even if the checkout has advanced."""
+    if policy_ref is None:
+        policy_ref = ms.git("rev-parse", "HEAD", cwd=repo_dir).strip()
     cmd = [CLASSIFY, "--policy-ref", policy_ref, base, head]
     res = subprocess.run(cmd, cwd=repo_dir, capture_output=True, text=True, check=False)
     if res.returncode != 0:
@@ -322,9 +324,9 @@ def _write_item_diff_and_changed(work, doc, repo_dir):
     return diff_path, diff_text, changed
 
 
-def _build_item_args(doc, kind, repo_dir, diff_info, panel_floor_candidate):
+def _build_item_args(doc, kind, repo_dir, diff_info, panel_floor_candidate, policy_ref=None):
     diff_path, diff_text, changed = diff_info
-    risk = classify(repo_dir, doc["base"], doc["head"])
+    risk = classify(repo_dir, doc["base"], doc["head"], policy_ref)
     if risk["tier"] != doc["tier"]:
         print("prepare: %s: classify-risk says %s, the %s file says %s; running at %s"
               % (doc["id"], risk["tier"], kind, doc["tier"], risk["tier"]), file=sys.stderr)
@@ -349,15 +351,25 @@ def _prepare_single_item(work, item, ctx):
     if head_sha:
         doc = {**doc, "head": head_sha}
     rid = doc["id"]
+    if doc["repo"] not in ctx["policies"]:
+        ctx["policies"][doc["repo"]] = ms.git("rev-parse", "HEAD", cwd=repo_dir).strip()
+    policy_ref = ctx["policies"][doc["repo"]]
+    diff_info = _write_item_diff_and_changed(work, doc, repo_dir)
+    risk, args = _build_item_args(doc, kind, repo_dir, diff_info, ctx["panel_floor_candidate"], policy_ref)
+    if ctx["paired"]:
+        before = ctx["paired"][rid]
+        if any(before[key] != args[key] for key in ("repo", "base", "head")):
+            sys.exit(f"prepare: {rid}: different source revisions across the pair")
+        if before["tier"] != args["tier"]:
+            sys.exit(f"prepare: {rid}: different effective tier across the pair")
     wt = os.path.join(work, "wt", rid)
     ms.fresh_worktree(wt, doc["head"], cwd=repo_dir)
-    diff_info = _write_item_diff_and_changed(work, doc, repo_dir)
-    risk, args = _build_item_args(doc, kind, repo_dir, diff_info, ctx["panel_floor_candidate"])
     args_path = os.path.join(work, "prompts", rid + ".args.json")
     with open(args_path, "w", encoding="utf-8") as handle:
         json.dump(args, handle, indent=1, sort_keys=True)
     fp = row_fingerprint(args_path, diff_info[0], ctx["model"], ctx["reviewer"])
-    row = {"id": rid, "kind": kind, "wt": wt, "args": args_path, "model": ctx["model"], "tier": risk["tier"], "fingerprint": fp}
+    row = {"id": rid, "kind": kind, "wt": wt, "args": args_path, "model": ctx["model"],
+           "tier": risk["tier"], "policy_ref": policy_ref, "fingerprint": fp}
     return row, head_sha
 
 
@@ -387,11 +399,41 @@ def _check_panel_build(panel_floor_candidate):
         sys.exit("prepare: use --panel-floor-candidate with the staged reviewer only")
 
 
-def prepare(work, items, dirs, model, only=None, panel_floor_candidate=False):
+def _paired_inputs(work, selected):
+    """Carry the first build's per-repo policy commits and actual tiers forward."""
+    policies, paired = {}, {}
+    if not work:
+        return policies, paired
+    rows = read_matrix(work)
+    if len(rows) != len(selected) or {r["id"] for r in rows} != {doc["id"] for _, doc, _ in selected}:
+        sys.exit("prepare: different row IDs across the pair")
+    for row in rows:
+        with open(row["args"], encoding="utf-8") as handle:
+            args = json.load(handle)
+        pin = row.get("policy_ref")
+        if (not isinstance(pin, str) or not re.fullmatch("[a-f0-9]{40}", pin)
+                or policies.setdefault(args["repo"], pin) != pin):
+            sys.exit("prepare: missing or inconsistent policy commit, prepare the baseline again")
+        if row["tier"] != args["tier"]:
+            sys.exit(f"prepare: {row['id']}: baseline effective tier disagrees with its arguments")
+        paired[row["id"]] = args
+    return policies, paired
+
+
+def prepare(work, items, dirs, model, only=None, panel_floor_candidate=False, paired_base=None):
     _check_panel_build(panel_floor_candidate)
+    if panel_floor_candidate and not paired_base:
+        sys.exit("prepare: --panel-floor-candidate requires --paired-base WORK")
+    if paired_base and os.path.realpath(paired_base) == os.path.realpath(work):
+        sys.exit("prepare: use a separate work directory for each arm")
     _ensure_work_dirs(work)
     selected = [item for item in items if not only or item[1]["id"] in only]
-    ctx = {"dirs": dirs, "model": model, "reviewer": reviewer_hash(), "panel_floor_candidate": panel_floor_candidate}
+    try:
+        policies, paired = _paired_inputs(paired_base, selected)
+    except (OSError, KeyError, TypeError, ValueError) as err:
+        sys.exit(f"prepare: cannot read paired baseline inputs: {err}")
+    ctx = {"dirs": dirs, "model": model, "reviewer": reviewer_hash(),
+           "panel_floor_candidate": panel_floor_candidate, "policies": policies, "paired": paired}
     rows, heads = [], {}
     for item in selected:
         row, head_sha = _prepare_single_item(work, item, ctx)
@@ -583,10 +625,27 @@ def write_json(path, data):
     os.replace(tmp, path)
 
 
+def _checkout_matches(row, args):
+    """Reject a moved, dirty or missing checkout, including stray context files."""
+    path = row["wt"]
+    try:
+        root, head = ms.git("rev-parse", "--show-toplevel", "HEAD", cwd=path).splitlines()
+        return (head == args["head"] and os.path.samefile(root, path)
+                and not ms.git("status", "--porcelain", "--untracked-files=all", "--ignored",
+                               "--ignore-submodules=none", cwd=path))
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        return False
+
+
 def run_one(row, work, claude, timeout):
     out_dir = os.path.join(work, "out")
     rid = row["id"]
     cmd = headless_cmd(row, work, claude)
+    # A queued row can change after the all-row preflight.
+    with open(row["args"], encoding="utf-8") as handle:
+        args = json.load(handle)
+    if not _checkout_matches(row, args):
+        return rid, False, "worktree changed before launch"
     start = time.monotonic()
     try:
         res = subprocess.run(cmd, cwd=row["wt"], env=run_env(), capture_output=True, text=True,
@@ -608,8 +667,10 @@ def run_one(row, work, claude, timeout):
         cli = next((m for m in reversed(cli) if isinstance(m, dict) and m.get("type") == "result"), None)
     wf = parse_workflow(cli.get("result")) if isinstance(cli, dict) else None
     blocked = model_blocked(stderr)
+    if not blocked and not _checkout_matches(row, args):
+        blocked = "worktree changed during review"
     if blocked:
-        # Graded as the row's model, it would skew the comparison.
+        # The run used a different model or checkout than the row records.
         with open(os.path.join(out_dir, rid + ".bad"), "w", encoding="utf-8") as handle:
             handle.write(stdout or "")
         return rid, False, blocked
@@ -629,7 +690,7 @@ def run_one(row, work, claude, timeout):
 
 def stale_rows(rows):
     """Rows whose inputs changed since prepare: the args or diff file, the
-    reviewer's files, or the argv headless_argv builds. Their stored
+    reviewer's files, checkout or the argv headless_argv builds. Their stored
     fingerprint no longer names what a run would consume, so an output
     stamped with it would be graded against the wrong reviewer."""
     reviewer = reviewer_hash()
@@ -637,8 +698,10 @@ def stale_rows(rows):
     for row in rows:
         try:
             with open(row["args"], encoding="utf-8") as handle:
-                diff_path = json.load(handle)["diff_path"]
-            fp = row_fingerprint(row["args"], diff_path, row["model"], reviewer)
+                args = json.load(handle)
+            fp = row_fingerprint(row["args"], args["diff_path"], row["model"], reviewer)
+            if row["tier"] != args["tier"] or not _checkout_matches(row, args):
+                fp = None
         except (OSError, ValueError, KeyError, TypeError):
             fp = None
         if fp != row["fingerprint"]:
@@ -650,7 +713,7 @@ def _validated_rows(work):
     rows = read_matrix(work)
     stale = stale_rows(rows)
     if stale:
-        sys.exit("run: inputs changed since prepare for %s; run prepare again"
+        sys.exit("run: inputs changed since prepare for %s; run prepare again in a fresh directory"
                  % ", ".join(stale))
     if panel_stage.is_staged():
         try:
@@ -905,6 +968,10 @@ def verdict(new, base):
         return "no verdict", "a run is missing or incomplete; rerun before comparing"
     if {r["id"] for r in new["rows"]} != {r["id"] for r in base["rows"]}:
         return "no verdict", "the two runs graded different cases or controls"
+    tiers = [{r["id"]: r.get("tier") for r in s["rows"]} for s in (base, new)]
+    if (tiers[0] != tiers[1] or any(t not in ("low", "medium", "high") for t in tiers[0].values())
+            or any(len(s["rows"]) != len(tiers[0]) for s in (base, new))):
+        return "no verdict", "missing, ambiguous or different effective tiers"
     if new.get("grading_set") != base.get("grading_set"):
         return "no verdict", "the two runs graded different golden entries; prepare and grade both from the same cases"
     if new.get("grader", 1) != base.get("grader", 1):
@@ -1025,6 +1092,8 @@ def main(argv=None):
     p.add_argument("--only", help="comma-separated ids")
     p.add_argument("--panel-floor-candidate", action="store_true",
                    help="enable the experimental full hunter roster for protected changes")
+    p.add_argument("--paired-base", metavar="WORK",
+                   help="reuse baseline policy commits and verify the effective tier of every row")
     r = sub.add_parser("run")
     r.add_argument("work")
     r.add_argument("-j", "--jobs", type=int, default=1)
@@ -1062,7 +1131,7 @@ def main(argv=None):
             print("prepare: %d example items are valid" % len(items))
             return 0
         prepare(work, items, repo_dirs(a.repo_dir), a.model,
-                set(a.only.split(",")) if a.only else None, a.panel_floor_candidate)
+                set(a.only.split(",")) if a.only else None, a.panel_floor_candidate, a.paired_base)
         return 0
     if a.cmd == "run":
         return run(work, a.jobs, a.dry_run, a.retry_incomplete, a.timeout)
