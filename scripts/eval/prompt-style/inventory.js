@@ -92,7 +92,12 @@ function frontmatterLength(lines) {
   const end = lines.findIndex((line, i) => i > 0 && delimiter(line));
   if (end === -1) return 0;
   const doc = parseDocument(lines.slice(1, end).join('\n'));
-  return !doc.errors.length && isMap(doc.contents) ? end + 1 : 0;
+  // A reference can begin with thematic rules around a colon-led sentence.
+  // Valid YAML alone does not identify a prompt's metadata.
+  if (doc.errors.length || !isMap(doc.contents)) return 0;
+  return doc.contents.has('name') || doc.contents.has('description')
+    ? end + 1
+    : 0;
 }
 
 function appendTextWithLines(out, value, startLine) {
@@ -111,7 +116,10 @@ const INLINE_LEAF_TEXT = { inlineCode: '\uFFFC', break: '\n' };
 // Markdown can return <pre> as one HTML block, but <code> inside a
 // paragraph as separate opening and closing nodes with normal text inside.
 // Match pairs after joining those nodes. Preserve UTF-16 and line offsets.
-const HTML_LITERAL_TAG = /<(\/?)(pre|code|kbd|samp)(?:\s[^>]*)?>/gi;
+// Consume whole tags so a quoted attribute can contain '>' or a tag name.
+const HTML_TAG =
+  /<(\/?)([a-z][a-z0-9:-]*)(?=[\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>/gi;
+const LITERAL_ELEMENTS = new Set(['pre', 'code', 'kbd', 'samp']);
 
 function maskExample(value) {
   return value.replace(/[^\n]/g, ' ');
@@ -120,8 +128,9 @@ function maskExample(value) {
 function literalRanges(text) {
   const stack = [];
   const ranges = [];
-  for (const match of text.matchAll(HTML_LITERAL_TAG)) {
+  for (const match of text.matchAll(HTML_TAG)) {
     const name = match[2].toLowerCase();
+    if (!LITERAL_ELEMENTS.has(name)) continue;
     if (!match[1]) {
       stack.push({ name, start: match.index, previous: ranges.length });
     } else if (stack.at(-1)?.name === name) {
@@ -143,7 +152,8 @@ function maskHtmlExamples(prose) {
     masked += text.slice(start, from) + maskExample(text.slice(from, to));
     start = to;
   }
-  return masked + text.slice(start);
+  // Only visible prose in non-literal elements contributes findings.
+  return (masked + text.slice(start)).replace(HTML_TAG, maskExample);
 }
 
 function nodeStartLine(node) {

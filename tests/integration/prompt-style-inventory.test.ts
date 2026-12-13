@@ -39,6 +39,23 @@ describe('prompt style inventory', () => {
     ]);
   });
 
+  it('keeps visible HTML instructions and ignores unquoted and multiline attributes', async () => {
+    const source = [
+      '<div class=CRITICAL>Check the current branch.',
+      '<aside data-gate=ALWAYS',
+      '  title="x > NEVER">Review the file.</aside>',
+      '<kbd class=MUST>NEVER</kbd>',
+      '<div class=ALWAYS>You MUST confirm before merging.</div>',
+      '</div>',
+      '',
+      'Do NOT forget the handoff.',
+    ].join('\n');
+    expect(await inspect(source)).toEqual([
+      { line: 5, rule: 'emphasis' },
+      { line: 8, rule: 'emphasis' },
+    ]);
+  });
+
   it('finds emphasized negatives in ordinary sentences and wrapped prose', async () => {
     expect(
       await inspect(
@@ -358,6 +375,12 @@ describe('prompt style inventory', () => {
     const body = '---\nYou MUST confirm first.\n---\n';
     expect(await inspect(body)).toEqual([{ line: 2, rule: 'emphasis' }]);
     expect(await inspect('---\nname: ALWAYS\n---\n' + body)).toEqual([
+      { line: 5, rule: 'emphasis' },
+    ]);
+    const warning =
+      '---\nCRITICAL: Confirm before changing shared state.\n\n---\n';
+    expect(await inspect(warning)).toEqual([{ line: 2, rule: 'emphasis' }]);
+    expect(await inspect('---\ndescription: NEVER\n---\n' + warning)).toEqual([
       { line: 5, rule: 'emphasis' },
     ]);
   });

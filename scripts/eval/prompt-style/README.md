@@ -5,14 +5,17 @@ contains source paths and line numbers for the editorial sweep. It scans
 commands, agents, skills, and their shipped references, including files next to
 `SKILL.md` and untracked source files. It excludes generated host copies,
 yellow-jules, frontmatter, fenced examples, block quotes, inline code, paired
-HTML code examples (`pre`, `code`, `kbd` and `samp`) and quoted examples. Nested
-literal tags stay masked through the outer closing tag. A contraction inside a
-quoted example keeps the example open. An unclosed list fence can contain
-literal `>` markers until the list or enclosing quote ends. The inventory counts
-each rule once per line, including headings and tables. Missing or non-regular
-sources produce warnings on stderr and exit status 1. Treat that JSON as
-partial. Each unmerged path counts once. The emphasis rule includes mixed-case
-imperatives ending in uppercase `NOT`.
+HTML code examples (`pre`, `code`, `kbd` and `samp`) and quoted examples.
+Frontmatter must contain a `name` or `description` key. This keeps colon-led
+instructions between thematic rules in the inventory. The HTML scan includes
+visible prose and ignores tag names and attributes. Nested literal tags stay
+masked through the outer closing tag. A contraction inside a quoted example
+keeps the example open. An unclosed list fence can contain literal `>` markers
+until the list or enclosing quote ends. The inventory counts each rule once per
+line, including headings and tables. Missing or non-regular sources produce
+warnings on stderr and exit status 1. Treat that JSON as partial. Each unmerged
+path counts once. The emphasis rule includes mixed-case imperatives ending in
+uppercase `NOT`.
 
 At `f4c491f70` the scan covered 369 files in 21 eligible plugins and returned
 346 emphasis candidates. Yellow-core had 113, yellow-council 33, yellow-debt 26,
