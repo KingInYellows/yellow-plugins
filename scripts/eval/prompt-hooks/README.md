@@ -23,6 +23,10 @@ evaluation before activation.
   validator still checks all edits, including later violations, cross-file
   SHC-001 handoffs, SHC-008 source classification and documents over 16 KiB.
 
+The edit-only candidate assigns the final checks to the host. The host
+runs the checks because the model has no shell. Only the parser tasks
+measure whether the model runs both checks itself.
+
 ## Reproduce the two profiles
 
 From the repository root, render each configuration without installing it.

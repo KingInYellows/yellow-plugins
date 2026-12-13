@@ -5,6 +5,7 @@ load ../../../tests/shell-compat/helpers/shells
 setup() {
   require_zsh
   require_jq
+  BATS_TEST_TMPDIR=$(cd -P "$BATS_TEST_TMPDIR" && pwd -P) || return
   hook="$BATS_TEST_DIRNAME/../../hooks/fenced-shell.js"
   export CLAUDE_PROJECT_DIR="$BATS_TEST_TMPDIR/project"
   home="$BATS_TEST_TMPDIR/home"
@@ -351,7 +352,8 @@ const {profile} = require(path.join(process.argv[2], 'profile.js'));
 assert.throws(() => fixture('candidate', '../other'));
 for (const mode of ['baseline', 'candidate']) {
   const {project, request, target} = fixture(mode, 'state');
-  const {prompt, settings, cases} = profile(mode);
+  const {prompt, settings, cases} = profile(mode, 'original', true);
+  if (mode === 'candidate') assert.match(prompt, /host runs both final checks/);
   const seed = cases.find((row) => row.name === 'state');
   const read = (rel) => fs.readFileSync(path.join(project, rel), 'utf8');
   assert.equal(fs.statSync(project).mode & 0o777, 0o700);
@@ -913,6 +915,7 @@ function install(prompt, config) {
 function withEdits(...entries) {
   return { ...settings, hooks: { ...settings.hooks, PostToolUse: [unrelated, ...entries] } };
 }
+reject(base.prompt, withEdits({hooks:[{type:'command', command:'(node scripts/hooks/fenced-shell.js)'}]}));
 function reject(prompt, config) {
   install(prompt, config);
   for (const mode of ['baseline', 'candidate']) assert.throws(() => render(mode));
@@ -1041,4 +1044,33 @@ JS
       *) jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004")' <<<"$output" ;;
     esac
   done < <(jq -r '.cases[].target' "$BATS_TEST_TMPDIR/profile.json")
+}
+
+@test "comment trimming preserves quoted fences, literal hashes and compact comments" {
+  printf '%s\n' '> > ```sh' '> > echo -e hi # example' '> > ```' > "$file"
+  run probe bash "$(event Write "$file" quoted)"
+  jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004")' <<<"$output"
+  printf '%s\n' '```sh' "printf '%s' 'open" "close # literal'; echo -e hi" '```' > "$file"
+  run probe bash "$(event Write "$file" multi)"
+  jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004")' <<<"$output"
+  printf '%s\n' '```sh' 'echo -e hi; (:)' '```' > "$home/before"
+  sed 's/(:)$/(:)# note/' "$home/before" > "$file"
+  run probe bash "$(update_event Write compact "$home/before")"
+  jq -e '. == {"continue":true}' <<<"$output"
+}
+
+@test "a repair during a provisional claim leaves the session available" {
+  export EDIT_TARGET="$file"
+  cat >> "$BATS_TEST_TMPDIR/test-account.cjs" <<'JS'
+const fs = require('node:fs');
+const open = fs.openSync;
+fs.openSync = (name, flags, ...args) => {
+  const fd = open(name, flags, ...args);
+  if (flags === 'wx') fs.writeFileSync(process.env.EDIT_TARGET, 'fixed');
+  return fd;
+};
+JS
+  run probe bash "$(event Edit "$file")"
+  jq -e '. == {"continue":true}' <<<"$output"
+  [ -z "$(ls -A "$cache")" ]
 }

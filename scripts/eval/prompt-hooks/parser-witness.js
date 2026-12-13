@@ -107,6 +107,7 @@ function observeEdit(event, input) {
   const { session_id, tool_use_id, tool_name } = event;
   const root = process.cwd();
   const receipt = editReceipt(root, session_id, tool_use_id, tool_name);
+  // Emit the receipt on a separate line after any handler diagnostics.
   execFileSync(process.execPath, [path.join(root, HANDLER)], {
     input,
     stdio: ['pipe', 'inherit', 'inherit'],

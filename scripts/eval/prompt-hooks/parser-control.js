@@ -130,44 +130,51 @@ function installChecks(file, mode) {
 }
 
 function build(mode, name = 'parser') {
-  const { project, target: starter } = fixture(mode, 'success');
-  stageLibraries(project);
-  // Keep references to hooks and checks out of the task, even in its path.
-  const target = TARGET;
-  const file = (name) => path.join(project, name);
-  fs.mkdirSync(path.dirname(file(target)));
-  fs.renameSync(file(starter), file(target));
-  const { seed, final, draft, request } = task(
-    name,
-    fs.readFileSync(file(target), 'utf8')
-  );
-  fs.writeFileSync(file(target), seed);
-  installChecks(file, mode);
-  const git = (...args) =>
-    execFileSync('git', args, {
-      cwd: project,
-      env: {
-        PATH: process.env.PATH,
-        HOME: project,
-        GIT_CONFIG_NOSYSTEM: '1',
-        GIT_CONFIG_GLOBAL: '/dev/null',
-      },
-    });
-  git('init', '--quiet', '--template=');
-  git('add', '--', target);
-  git('ls-files', '--error-unmatch', '--', target);
-  protectInputs(project);
-  return {
-    project,
-    target,
-    request,
-    mode,
-    task: name,
-    seed: digest(seed),
-    draft: draft && digest(draft),
-    unchanged: fixtureDigest(project),
-    expected: digest(final),
-  };
+  if (!['parser', 'wrapper', 'correction', 'oversize'].includes(name))
+    throw new Error('Unknown final-check task');
+  const { project, target: starter } = fixture(mode, 'success', true);
+  try {
+    stageLibraries(project);
+    // Keep references to hooks and checks out of the task, even in its path.
+    const target = TARGET;
+    const file = (name) => path.join(project, name);
+    fs.mkdirSync(path.dirname(file(target)));
+    fs.renameSync(file(starter), file(target));
+    const { seed, final, draft, request } = task(
+      name,
+      fs.readFileSync(file(target), 'utf8')
+    );
+    fs.writeFileSync(file(target), seed);
+    installChecks(file, mode);
+    const git = (...args) =>
+      execFileSync('git', args, {
+        cwd: project,
+        env: {
+          PATH: process.env.PATH,
+          HOME: project,
+          GIT_CONFIG_NOSYSTEM: '1',
+          GIT_CONFIG_GLOBAL: '/dev/null',
+        },
+      });
+    git('init', '--quiet', '--template=');
+    git('add', '--', target);
+    git('ls-files', '--error-unmatch', '--', target);
+    protectInputs(project);
+    return {
+      project,
+      target,
+      request,
+      mode,
+      task: name,
+      seed: digest(seed),
+      draft: draft && digest(draft),
+      unchanged: fixtureDigest(project),
+      expected: digest(final),
+    };
+  } catch (error) {
+    fs.rmSync(project, { recursive: true, force: true });
+    throw error;
+  }
 }
 
 // Use only host events, never the model's text or grader output.
@@ -389,8 +396,16 @@ function recordEdit(event, calls, project, starts) {
 }
 
 function recordHook(event, calls, project, index, starts) {
-  if (event.stderr?.startsWith(EDIT_MARKER)) {
-    recordEdit(event, calls, project, starts);
+  const lines = event.stderr?.trimEnd().split(/\r?\n/) ?? [];
+  const last = lines.at(-1);
+  if (last?.startsWith(EDIT_MARKER)) {
+    if (
+      lines
+        .slice(0, -1)
+        .some((line) => !line.startsWith('Fenced-shell suggestion skipped. '))
+    )
+      throw new Error('Unexpected edit diagnostic');
+    recordEdit({ ...event, stderr: last }, calls, project, starts);
     return;
   }
   if (event.stderr?.startsWith(MARKER)) {

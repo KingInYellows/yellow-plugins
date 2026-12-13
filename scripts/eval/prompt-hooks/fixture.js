@@ -20,10 +20,11 @@ const FILES = [
   'scripts/lib/markdown-fences.js',
 ];
 
-function fixture(mode, name) {
+function fixture(mode, name, withChecks = false) {
   const { cases, settings, prompt } = profile(
     mode,
-    name === 'syntax' ? 'syntax' : 'original'
+    name === 'syntax' ? 'syntax' : 'original',
+    !withChecks
   );
   const item = cases.find((row) => row.name === name);
   if (
@@ -34,27 +35,34 @@ function fixture(mode, name) {
   ) {
     throw new Error('Choose an original case or syntax');
   }
-  const project = fs.mkdtempSync(path.resolve(os.tmpdir(), 'hook-edit-'));
-  const destination = (rel) => {
-    const file = path.join(project, rel);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    return file;
-  };
-  for (const rel of FILES) {
-    fs.copyFileSync(
-      path.join(ROOT, rel),
-      destination(rel),
-      fs.constants.COPYFILE_EXCL
-    );
-  }
-  fs.writeFileSync(destination('CLAUDE.md'), prompt, { flag: 'wx' });
-  fs.writeFileSync(
-    destination('.claude/settings.json'),
-    JSON.stringify(settings, null, 2) + '\n',
-    { flag: 'wx' }
+  const project = fs.mkdtempSync(
+    path.resolve(fs.realpathSync(os.tmpdir()), 'hook-edit-')
   );
-  fs.writeFileSync(destination(item.target), item.content, { flag: 'wx' });
-  return { project, request: item.request, target: item.target };
+  try {
+    const destination = (rel) => {
+      const file = path.join(project, rel);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      return file;
+    };
+    for (const rel of FILES) {
+      fs.copyFileSync(
+        path.join(ROOT, rel),
+        destination(rel),
+        fs.constants.COPYFILE_EXCL
+      );
+    }
+    fs.writeFileSync(destination('CLAUDE.md'), prompt, { flag: 'wx' });
+    fs.writeFileSync(
+      destination('.claude/settings.json'),
+      JSON.stringify(settings, null, 2) + '\n',
+      { flag: 'wx' }
+    );
+    fs.writeFileSync(destination(item.target), item.content, { flag: 'wx' });
+    return { project, request: item.request, target: item.target };
+  } catch (error) {
+    fs.rmSync(project, { recursive: true, force: true });
+    throw error;
+  }
 }
 
 if (require.main === module) {

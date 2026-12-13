@@ -56,7 +56,7 @@ for (const name of ['correction','wrapper','oversize']) {
           hook_id:'id-'+id,hook_event:'PostToolUse',hook_name:'PostToolUse:Edit'};
         const output=hint?{continue:true,hookSpecificOutput:{hookEventName:'PostToolUse',
           additionalContext:"Fenced shell: SHC-004 at line 4. "+require(path.join(project,'scripts/validate-shell-compat')).RULES['SHC-004'].hint}}:{continue:true};
-        const stderr='parser-edit:'+JSON.stringify({session:session_id,id,name:'Edit',
+        const stderr=(hint?'':'Fenced-shell suggestion skipped. Session cache full.\n')+'parser-edit:'+JSON.stringify({session:session_id,id,name:'Edit',
           project:digest(project),handler:digest(fs.readFileSync(path.join(project,'scripts/hooks/fenced-shell.js')))});
         trace.push(start,{...start,...ok,stdout:JSON.stringify(output),stderr});
       }

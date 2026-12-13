@@ -217,18 +217,17 @@ const COMMAND_POSITION_RE =
 function arithmeticSpans(text) {
   const mask = maskShell(text);
   const spans = [];
+  // Pair once even when an unfinished edit leaves many unmatched opens.
+  const opens = [];
+  const closes = new Map();
+  for (let i = 0; i < mask.length; i++) {
+    if (mask[i] === '(') opens.push(i);
+    else if (mask[i] === ')' && opens.length) closes.set(opens.pop(), i);
+  }
   for (let i = 0; i < mask.length - 1; i++) {
     if (mask[i] !== '(' || mask[i + 1] !== '(') continue;
-    let depth = 0;
-    let end = -1;
-    for (let j = i; j < mask.length; j++) {
-      if (mask[j] === '(') depth++;
-      else if (mask[j] === ')' && --depth === 0) {
-        end = j;
-        break;
-      }
-    }
-    if (end === -1 || mask[end - 1] !== ')') continue;
+    const end = closes.get(i);
+    if (end === undefined || mask[end - 1] !== ')') continue;
     spans.push({ index: mask[i - 1] === '$' ? i - 1 : i, end: end + 1 });
     i = end;
   }
@@ -353,7 +352,7 @@ function scanQuotes(line, open) {
 // substitutions stay code even inside double quotes, and so do `$var` /
 // `${…}` expansions (`f="$(mktemp)"`, `> "$f"` read as before). A quote left
 // open runs to the end of the line; escaped characters are masked too.
-function maskShell(text) {
+function maskShell(text, onComment) {
   const out = text.split('');
   const n = text.length;
   let i = 0;
@@ -380,8 +379,13 @@ function maskShell(text) {
         i++;
         return;
       } else if (ch === '#' && (i === 0 || /\s/.test(text[i - 1]))) {
-        for (let j = i; j < n; j++) out[j] = ' ';
-        i = n;
+        if (typeof onComment === 'function') {
+          onComment(i);
+          while (i < n && text[i] !== '\n') out[i++] = ' ';
+        } else {
+          for (let j = i; j < n; j++) out[j] = ' ';
+          i = n;
+        }
       } else if (ch === "'") {
         singleQuoted(text[i - 1] === '$');
       } else if (ch === '"') {

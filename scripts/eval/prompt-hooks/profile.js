@@ -77,7 +77,7 @@ function referencesHandler(value) {
   if (!value || typeof value !== 'object') return false;
   if (
     typeof value.command === 'string' &&
-    /(?:^|[/'"\s])fenced-shell\.js(?:$|['"\s;&|])/.test(value.command)
+    /(?:^|[/'"\s])fenced-shell\.js(?:$|['"\s;&|)])/.test(value.command)
   )
     return true;
   return Object.values(value).some(referencesHandler);
@@ -100,7 +100,7 @@ function renderHooks(hooks, current, mode) {
   else if (entries.length) delete hooks.PostToolUse;
 }
 
-function profile(mode, suite = 'original') {
+function profile(mode, suite = 'original', editOnly = false) {
   if (!Object.hasOwn(PARAGRAPHS, mode)) {
     throw new Error('Choose baseline or candidate');
   }
@@ -111,7 +111,12 @@ function profile(mode, suite = 'original') {
   const current = currentParagraph(source);
   renderHooks(settings.hooks, current, mode);
   return {
-    prompt: source.replace(PARAGRAPHS[current], PARAGRAPHS[mode]),
+    prompt: source.replace(
+      PARAGRAPHS[current],
+      editOnly && mode === 'candidate'
+        ? '   Check changed fences against CONTRIBUTING.md "Shell Scripts". The host runs both final checks in this edit-only fixture.'
+        : PARAGRAPHS[mode]
+    ),
     settings,
     cases: profileCases(suite),
   };

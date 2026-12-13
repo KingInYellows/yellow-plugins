@@ -275,33 +275,38 @@ function matchedLines(event, before, content) {
   return state?.text === content ? state.lines : null;
 }
 
-// The validator recognizes comments after whitespace. Show it a space for
-// a separator immediately before #, keeping the offsets and quote context.
-// Consume escaped pairs first so literal hashes stay part of the command.
-function codeBeforeComment(text) {
-  const { maskShell } = require('../validate-shell-compat');
-  const prepared = text.replace(/\\[\\ \t;&|]|[;&|]#/g, (pair) =>
-    pair[0] === '\\' ? '\\_' : ' #'
-  );
-  const end = maskShell(prepared).trimEnd().length;
-  const tail = text.slice(end);
-  if (/^[ \t]*[;&|]#/.test(tail)) return text.indexOf('#', end);
-  return /^[ \t]+#/.test(tail) ? end : null;
-}
-
+// Scan each fence as a unit so a continuation keeps its quote state.
+// Whitespace before a compact comment preserves the validator's offsets.
 function trimFindingComments(content, findings) {
-  const checked = new Set();
-  let lines;
-  for (const { text, line } of findings) {
-    if (checked.has(line) || !text.includes('#')) continue;
-    checked.add(line);
-    const end = codeBeforeComment(text);
-    if (end === null) continue;
-    lines ??= content.split('\n');
-    const raw = lines[line - 1];
-    lines[line - 1] = raw.slice(0, raw.length - raw.trimStart().length + end);
+  const wanted = new Set(
+    findings.filter((f) => f.text.includes('#')).map((f) => f.line)
+  );
+  if (!wanted.size) return;
+  const { extractRawFencedBlocks } = require('../lib/markdown-fences');
+  const { maskShell } = require('../validate-shell-compat');
+  const lines = content.split('\n');
+  for (const { body, bodyStartLine } of extractRawFencedBlocks(content)) {
+    const prepared = body.replace(/\\[\\ \t;&|)]|[;&|)]#/g, (pair) =>
+      pair[0] === '\\' ? '\\_' : ' #'
+    );
+    let start = 0;
+    let line = bodyStartLine;
+    maskShell(prepared, (offset) => {
+      while (start < offset) {
+        const next = body.indexOf('\n', start);
+        if (next < 0 || next >= offset) break;
+        start = next + 1;
+        line++;
+      }
+      if (!wanted.has(line)) return;
+      const end = body.indexOf('\n', offset);
+      const suffix = body.slice(offset, end < 0 ? undefined : end);
+      const raw = lines[line - 1].replace(/\r$/, '');
+      if (raw.endsWith(suffix))
+        lines[line - 1] = raw.slice(0, -suffix.length).trimEnd();
+    });
   }
-  return lines?.join('\n');
+  return lines.join('\n');
 }
 
 function eligibleViolations(content, rel) {
@@ -447,7 +452,7 @@ function alreadySpent(session) {
   );
 }
 
-function claimCorrection(session) {
+function claimCorrection(session, current) {
   const dir = sessionDirectory(ensureCache);
   if (!dir) {
     process.stderr.write(
@@ -474,7 +479,13 @@ function claimCorrection(session) {
     fs.unlinkSync(marker);
     return cacheFull();
   }
-  return true;
+  let valid = false;
+  try {
+    valid = current();
+    return valid;
+  } finally {
+    if (!valid) fs.unlinkSync(marker);
+  }
 }
 
 function stillCurrent(target, version) {
@@ -494,7 +505,9 @@ function currentViolation(entry, event) {
   const lines = matchedLines(event, before, snapshot.content);
   if (!lines) return null;
   const first = firstNewViolation(snapshot.content, before, entry.rel, lines);
-  return first && stillCurrent(entry.target, snapshot.version) ? first : null;
+  return first && stillCurrent(entry.target, snapshot.version)
+    ? { first, version: snapshot.version }
+    : null;
 }
 
 async function inspect() {
@@ -502,12 +515,18 @@ async function inspect() {
   if (!isSupportedEvent(event)) return ALLOW;
   const entry = editedFile(event.cwd, event.tool_input.file_path);
   if (!entry || alreadySpent(event.session_id)) return ALLOW;
-  const first = currentViolation(entry, event);
-  if (!first) return ALLOW;
+  const result = currentViolation(entry, event);
+  if (!result) return ALLOW;
+  const { first, version } = result;
   const { RULES } = require('../validate-shell-compat');
   const prefix = `Fenced shell: ${first.rule} at line ${first.line}.`;
   const message = `${prefix} ${RULES[first.rule].hint}`;
-  if (!claimCorrection(event.session_id)) return ALLOW;
+  if (
+    !claimCorrection(event.session_id, () =>
+      stillCurrent(entry.target, version)
+    )
+  )
+    return ALLOW;
   return {
     continue: true,
     hookSpecificOutput: {
