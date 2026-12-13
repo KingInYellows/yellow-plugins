@@ -159,6 +159,14 @@ function ensureCache(dir, uid, forbiddenMode) {
   return ownedDirectory(dir, uid, forbiddenMode);
 }
 
+function overlapsProject(dir, root) {
+  return (
+    dir === root ||
+    dir.startsWith(path.join(root, path.sep)) ||
+    root.startsWith(path.join(dir, path.sep))
+  );
+}
+
 // Never resolve state from the edit, project, HOME or a cache override.
 // The OS account owns each directory. A link or a writable parent disables
 // suggestions rather than lending another process control of the budget.
@@ -169,9 +177,7 @@ function sessionDirectory() {
   const cache = path.join(homedir, '.cache');
   const dir = path.join(cache, 'yellow-plugins-fenced-shell');
   if (
-    dir === root ||
-    dir.startsWith(path.join(root, path.sep)) ||
-    root.startsWith(path.join(dir, path.sep)) ||
+    overlapsProject(dir, root) ||
     !ownedDirectory(homedir, uid, 0o022) ||
     !ensureCache(cache, uid, 0o022) ||
     !ensureCache(dir, uid, 0o077)
@@ -199,16 +205,21 @@ function cacheFull() {
   return false;
 }
 
-function claimCorrection(session) {
+function correctionDirectory(session) {
   if (typeof session !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(session))
-    return false;
+    return null;
   const dir = sessionDirectory();
   if (!dir) {
     process.stderr.write(
       'Fenced-shell suggestion skipped. Unsafe session cache.\n'
     );
-    return false;
   }
+  return dir;
+}
+
+function claimCorrection(session) {
+  const dir = correctionDirectory(session);
+  if (!dir) return false;
   const key = require('node:crypto')
     .createHash('sha256')
     .update(session)
@@ -233,23 +244,30 @@ function claimCorrection(session) {
   return true;
 }
 
-async function inspect() {
-  const event = await readStdinJson();
-  if (!isSupportedEvent(event)) return ALLOW;
-  const entry = editedFile(event.cwd, event.tool_input.file_path);
-  if (!entry) return ALLOW;
-  const { isExcludedPluginPath, RULES } = require('../validate-shell-compat');
-  if (isExcludedPluginPath(entry.rel)) return ALLOW;
+function currentViolation(entry, event) {
+  const { isExcludedPluginPath } = require('../validate-shell-compat');
+  if (isExcludedPluginPath(entry.rel)) return null;
   const snapshot = readCheckedFile(entry.target, event);
-  if (!snapshot) return ALLOW;
+  if (!snapshot) return null;
   const first = findFirstViolation(snapshot.content, entry.rel);
   if (
     !first ||
     fs.realpathSync(entry.target) !== entry.target ||
     !sameVersion(snapshot.version, fs.lstatSync(entry.target, { bigint: true }))
   ) {
-    return ALLOW;
+    return null;
   }
+  return first;
+}
+
+async function inspect() {
+  const event = await readStdinJson();
+  if (!isSupportedEvent(event)) return ALLOW;
+  const entry = editedFile(event.cwd, event.tool_input.file_path);
+  if (!entry) return ALLOW;
+  const first = currentViolation(entry, event);
+  if (!first) return ALLOW;
+  const { RULES } = require('../validate-shell-compat');
   const prefix = `Fenced shell: ${first.rule} at line ${first.line}.`;
   const message = `${prefix} ${RULES[first.rule].hint}`;
   if (!claimCorrection(event.session_id)) return ALLOW;

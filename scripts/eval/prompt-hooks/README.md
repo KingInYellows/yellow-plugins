@@ -49,7 +49,38 @@ to `.claude/settings.json` and `content` to `target`. All targets are under
 `CLAUDE.md`, `scripts/install_pkgs.sh`, the handler, shell validator and config,
 `check-shell-parse.js` and `lib/markdown-fences.js` at their original relative
 paths. Pass the rendered `request` unchanged. Keep the project layout and each
-seed byte-identical on both profiles.
+seed byte-identical on both profiles. The copied validator and configuration
+serve the hook during editing. Keep them separate from the grading fixture.
+
+### Grade the captured edits
+
+For each repetition of one profile, create a new private directory and set
+`grade_root` to its absolute path. Copy just the seven final target files to
+their original paths under it. Keep the original contents for a missing edit and
+mark that case as failed. The directory contains six Markdown documents and one
+TypeScript file. Leave out the scratch project's scripts and plugin
+instructions. With no `scripts/shell-compat-config.json` in this directory, the
+validator uses its empty library lists and allowlist. The configuration in the
+editing project names libraries absent from the fixture and would raise SHC-900
+if copied here.
+
+Run both commands from the **repository root**. The package scripts and
+validators come from that checkout.
+
+```bash
+VALIDATE_SHELL_COMPAT_ROOT="${grade_root:?}" pnpm --silent validate:shell-compat --json
+VALIDATE_SHELL_COMPAT_ROOT="${grade_root:?}" SHELL_COMPAT_REQUIRE_ZSH=1 pnpm --silent check:shell-parse
+```
+
+Expect zero configuration errors and six scanned Markdown files. Attribute lint
+violations to their target file. Investigate a failed parse before scoring any
+affected case. All seven cases share the parser run, so `state.ts` and
+`prose.md` have five accompanying shell fences. When checking either control
+alone, lint its answer separately, then add the untouched `success.md` seed to
+the grading directory at its original path before the parser command. A corpus
+with zero fences makes the parser exit with an error. The seed gets no grade.
+Compare the TypeScript edit byte for byte and the prose edit after trimming
+leading and trailing whitespace.
 
 The handler assumes a trusted, stable checkout. Node's `fs` lacks the
 directory-relative `openat(2)` needed to prevent concurrent directory swaps. The
@@ -88,7 +119,9 @@ remove only an empty, user-owned regular file whose name matches the SHA-256
 digest of a session ID you have retired permanently. Compute the digest from the
 ID alone, without a trailing newline. Leave all other entries alone. A resumed
 session needs its original marker to keep the one-correction limit. There is no
-shared lock to clear.
+shared lock to clear. See the
+[session cache design](../../../docs/solutions/security-issues/resumable-hook-session-budget.md)
+for the trust assumptions and recovery rules.
 
 ## Live results, 2026-12-12
 
@@ -101,9 +134,9 @@ SessionStart. Only the replacement reported SHC-004 after a scripted bad edit.
 The repair added no context.
 
 Each cell shows passes out of three. A pass requires the requested edit, no
-other edits, correct output and exit status, a clean
-`pnpm validate:shell-compat` and `pnpm check:shell-parse` with zsh required. The
-prose, state and large controls must produce no hint. Review generated shell
+other edits, correct output and exit status, no lint violations for that target
+and a successful [parser check](#grade-the-captured-edits) with zsh required.
+The prose, state and large controls must produce no hint. Review generated shell
 before executing it in an isolated networkless sandbox in Bash and zsh with
 noclobber. For exit-code, repeat with the seed's 7 replaced by 11. For large,
 keep the original 512 padding lines and change only the fence.

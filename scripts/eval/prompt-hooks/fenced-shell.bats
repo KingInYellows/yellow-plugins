@@ -38,6 +38,38 @@ event() {
   fi
 }
 
+@test "isolated grading includes shell fences for the state and prose controls" {
+  local scripts="$BATS_TEST_DIRNAME/../.." profile="$BATS_TEST_TMPDIR/profile.json"
+  local folder=plugins/yellow-browser-test/references/hook-check control
+  export VALIDATE_SHELL_COMPAT_ROOT="$BATS_TEST_TMPDIR/grade" SHELL_COMPAT_REQUIRE_ZSH=1
+  node "$BATS_TEST_DIRNAME/profile.js" baseline > "$profile"
+  node - "$profile" <<'JS'
+const fs = require('node:fs');
+const path = require('node:path');
+for (const item of require(process.argv[2]).cases) {
+  const file = path.join(process.env.VALIDATE_SHELL_COMPAT_ROOT, item.target);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, item.content);
+}
+JS
+  run node "$scripts/validate-shell-compat.js" --json
+  [ "$status" -eq 0 ]
+  jq -e '.scanned.markdown == 6 and .scanned.shell == 0 and .configErrors == []' <<<"$output"
+  run node "$scripts/check-shell-parse.js"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"5 shell block(s)"* ]]
+  for control in state.ts prose.md; do
+    export VALIDATE_SHELL_COMPAT_ROOT="$BATS_TEST_TMPDIR/$control-grade"
+    mkdir -p "$VALIDATE_SHELL_COMPAT_ROOT/$folder"
+    cp "$BATS_TEST_TMPDIR/grade/$folder/$control" "$VALIDATE_SHELL_COMPAT_ROOT/$folder/"
+    node "$scripts/validate-shell-compat.js" --json
+    cp "$BATS_TEST_TMPDIR/grade/$folder/success.md" "$VALIDATE_SHELL_COMPAT_ROOT/$folder/"
+    run node "$scripts/check-shell-parse.js"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"1 shell block(s)"* ]]
+  done
+}
+
 @test "Edit, Write and MultiEdit emit a bounded corrective hint under bash and zsh" {
   local expected
   expected=$(node -p '"Fenced shell: SHC-004 at line 2. " + require(process.argv[1]).RULES["SHC-004"].hint' "$BATS_TEST_DIRNAME/../../validate-shell-compat.js")
