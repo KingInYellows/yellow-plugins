@@ -36,8 +36,7 @@ and Claude Haiku 5.5 207.
   same tokens would cost at API list price. They size the runs against each
   other; they are not a bill, and Anthropic does not publish how tokens convert
   to subscription usage. Weekly headroom is tracked separately by R0.2
-  (CLAUDE-303); see the
-  [first usage snapshot](usage-attribution-snapshot.md).
+  (CLAUDE-303); see the [first usage snapshot](usage-attribution-snapshot.md).
 - **Metered dollars.** Not measured here. Transcripts hold no billing
   information, and none of the five workflows ran headless in the window. The
   script reads `claude -p --output-format json` results with `--headless`, so
@@ -66,8 +65,8 @@ with no usage.
   run starts a nested run. It ends at the next nested run or with its parent.
 - **Tokens.** Each API response is counted once by message id; a transcript
   repeats its usage on every content block. Subagent usage is added to the run
-  whose tool call spawned the subagent, through `toolUseId` in the subagent's
-  `.meta.json`.
+  whose Agent or legacy Task call spawned the subagent, through `toolUseId` in
+  the subagent's `.meta.json`.
 - **Cost.** Tokens times the list prices on
   <https://platform.claude.com/docs/en/about-claude/pricing>, read 2026-11-11:
   base input, 5-minute and 1-hour cache writes, cache reads and output, with the
@@ -161,24 +160,25 @@ incomplete attribution, null subagent usage, unknown-lifetime writes or
 `subagentUnpricedCalls > 0`. The `no-usage` reason also covers any attributed
 agent with a torn record, no measured calls or a response missing valid counters
 on every block of its message ID. If two otherwise complete blocks of one
-message disagree on model or usage, the collector omits that response from cost
-and token totals and excludes the run. A measured sibling cannot fill those
-gaps. Forks can copy previous responses. The `copiedSubagentCalls` field counts
-already measured responses in this run's child transcripts. A wholly copied
-child contributes neither a launch to `subagentCount` nor new usage. Compare
-only the incremental work in these sessions. For a full fan-out comparison
-require `sharedSubagentHistory: false` and verify the complete roster across the
-two arms. Shared history flags both owners regardless of archive order. A
-malformed lead record marks every workflow in that session with
-`incomplete-lead`. A complete child response records explicit input, output,
-cache read and cache creation totals, including zeroes. A later block with the
-same message ID can supply the complete counters. The collector charges each
-message only after resolving its owner. An earlier unassigned copy cannot
-consume that ID. Independently verify the actual launches against the intended
-roster, completed responses and observed write lifetimes. The archive cannot
-detect a launch missing from all records. Keep lead traffic out of both
-comparisons. Record the workload and sample count beside each result. Adopt a
-longer lifetime only for a fan-out whose savings exceed repeat-run variation.
+message disagree on model, fast-mode pricing or usage, the collector omits that
+response from cost and token totals and excludes the run. A measured sibling
+cannot fill those gaps. Forks can copy previous responses. The
+`copiedSubagentCalls` field counts already measured responses in this run's
+child transcripts. A wholly copied child contributes neither a launch to
+`subagentCount` nor new usage. Compare only the incremental work in these
+sessions. For a full fan-out comparison require `sharedSubagentHistory: false`
+and verify the complete roster across the two arms. Shared history flags both
+owners regardless of archive order. A malformed lead record marks every workflow
+in that session with `incomplete-lead`. A complete child response records
+explicit input, output, cache read and cache creation totals, including zeroes.
+A later block with the same message ID can supply the complete counters. The
+collector charges each message only after resolving its owner. An earlier
+unassigned copy cannot consume that ID. Independently verify the actual launches
+against the intended roster, completed responses and observed write lifetimes.
+The archive cannot detect a launch missing from all records. Keep lead traffic
+out of both comparisons. Record the workload and sample count beside each
+result. Adopt a longer lifetime only for a fan-out whose savings exceed
+repeat-run variation.
 
 The available WSL history on December 6, 2026 contained two standalone resolve
 runs. One had attributable subagent usage: three agents, 429,428 cache-read

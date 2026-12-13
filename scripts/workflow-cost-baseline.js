@@ -324,8 +324,9 @@ async function parseSession(file, seen) {
           open.children.push(nested);
         }
       }
-      if (open) noteLaunch((nested || open).pendingLaunches, block);
-      if (block.id) {
+      if (!isAgentLaunch(block)) continue;
+      if (open) (nested || open).pendingLaunches.add(block.id);
+      if (typeof block.id === 'string' && block.id) {
         if (open) toolUseOwner.set(block.id, nested || open);
         else externalToolUseIds.add(block.id);
       }
@@ -374,8 +375,8 @@ async function parseSession(file, seen) {
 
 // An Agent can disappear from an archive along with its metadata. Keep
 // the launch until we can join its transcript. Other tools need no child.
-function noteLaunch(launches, block) {
-  if (block.name === 'Agent' || block.name === 'Task') launches.add(block.id);
+function isAgentLaunch(block) {
+  return block.name === 'Agent' || block.name === 'Task';
 }
 
 // A missing optional reviewer is a failed dispatch, distinct from lost
@@ -435,9 +436,9 @@ async function parseSubagent(file) {
     if (record.type !== 'assistant') return;
     const { content, id, usage, model } = record.message || {};
     for (const block of Array.isArray(content) ? content : []) {
-      if (block?.type !== 'tool_use') continue;
-      noteLaunch(launches, block);
-      if (block.id) toolUseIds.add(block.id);
+      if (block?.type !== 'tool_use' || !isAgentLaunch(block)) continue;
+      launches.add(block.id);
+      if (typeof block.id === 'string' && block.id) toolUseIds.add(block.id);
     }
     if (typeof id !== 'string' || !id) {
       missingId = true;
@@ -452,6 +453,7 @@ async function parseSubagent(file) {
         previous &&
         !previous.partial &&
         (previous.model !== model ||
+          (previous.usage.speed === 'fast') !== (usage.speed === 'fast') ||
           JSON.stringify(usageTokens(previous.usage)) !==
             JSON.stringify(usageTokens(usage)))
       ) {

@@ -692,6 +692,74 @@ describe('subagents', () => {
     }
   });
 
+  it.each(['Read', 'Skill'])(
+    'rejects sidecars joined to %s on a lead or child',
+    async (name) => {
+      for (const nested of [false, true]) {
+        const other = toolUse('not-launch', name, {});
+        writeSession('linked', [
+          command(0, 'review:pr'),
+          assistant(1, 'lead', { output_tokens: 1 }, [
+            toolUse('launch', 'Task', {}),
+            ...(nested ? [] : [other]),
+          ]),
+        ]);
+        writeSubagent('linked', 'real', 'launch', [
+          measuredChild(
+            2,
+            'child',
+            { input_tokens: 11 },
+            nested ? [other] : undefined
+          ),
+        ]);
+        writeSubagent('linked', 'extra', 'not-launch', [
+          measuredChild(3, 'stray', { input_tokens: 1000 }),
+        ]);
+        const [run] = await collect();
+        expect(run.subagentCount).toBe(1);
+        expect(run.subagentTokens.input).toBe(11);
+        expect(run.subagentAttribution.sessionMetadataErrors.unresolved).toBe(
+          1
+        );
+        expect(run.subagentTtlExclusions).toEqual(['incomplete-attribution']);
+      }
+    }
+  );
+
+  it('compares the effective fast-mode price of repeated blocks in both orders', async () => {
+    writeSession('prices', [
+      command(0, 'review:pr'),
+      assistant(1, 'lead', { output_tokens: 1 }, [
+        toolUse('launch', 'Agent', {}),
+      ]),
+    ]);
+    const normal = measuredChild(2, 'one', { input_tokens: 12 });
+    const standard = measuredChild(2, 'one', {
+      input_tokens: 12,
+      speed: 'standard',
+    });
+    const fast = measuredChild(2, 'one', { input_tokens: 12, speed: 'fast' });
+    for (const rows of [
+      [normal, fast],
+      [fast, normal],
+      [fast, standard, fast],
+    ]) {
+      writeSubagent('prices', 'a', 'launch', rows);
+      const [run] = await collect();
+      expect(run.subagentTtlExclusions).toEqual(['no-usage']);
+      expect(run.subagentCostUsd).toBe(0);
+      expect(run.subagentTokens).toBeNull();
+    }
+    writeSubagent('prices', 'a', 'launch', [normal, standard]);
+    const [regular] = await collect();
+    writeSubagent('prices', 'a', 'launch', [fast, fast]);
+    const [quick] = await collect();
+    expect(regular.subagentTtlExclusions).toEqual([]);
+    expect(quick.subagentTtlExclusions).toEqual([]);
+    expect(regular.subagentCostUsd).toBeGreaterThan(0);
+    expect(quick.subagentCostUsd).toBe(2 * regular.subagentCostUsd);
+  });
+
   it('rejects conflicting complete counters in either order and ignores later copies', async () => {
     writeSession('conflict', [
       command(0, 'review:pr'),
