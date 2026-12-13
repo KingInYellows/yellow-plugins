@@ -675,12 +675,24 @@ def coverage_failed(wf):
     return list(cov.get("failed") or []) if isinstance(cov, dict) else []
 
 
-def load_output(work, rid):
+def load_output(work, rid, *, resume_manifest=None):
+    """Allow diagnostic grading across manifest edits, but never silently
+    reuse or overwrite an incompatible cache on a paid resume."""
+    path = os.path.join(work, "out", rid + ".json")
     try:
-        with open(os.path.join(work, "out", rid + ".json"), encoding="utf-8") as handle:
-            return json.load(handle)
+        with open(path, encoding="utf-8") as handle:
+            out = json.load(handle)
+    except FileNotFoundError:
+        if not os.path.islink(path):
+            return None
+        out = None
     except (OSError, ValueError):
-        return None
+        out = None
+    if resume_manifest is not None and (
+            not isinstance(out, dict) or out.get("eval_manifest_sha256") != resume_manifest):
+        sys.exit(f"run: {rid}: cached output is unreadable or lacks the current manifest. "
+                 "Preserve it for diagnostics and prepare in a fresh directory.")
+    return out
 
 
 def run_env():
@@ -806,6 +818,7 @@ def _row_error(row, reviewer=None):
 
 
 def _current_output(out, row):
+    """Check the launch inputs. Resume also requires the manifest at load time."""
     return (isinstance(out, dict) and out.get("eval_fingerprint") == row["fingerprint"]
             and out.get("eval_build") == row.get("build")
             and out.get("eval_paths_sha256") == row.get("paths_sha256")
@@ -898,7 +911,7 @@ def run(work, jobs, dry_run, retry_incomplete=False, timeout=3600):
     claude = os.environ.get("CLAUDE_BIN", "claude")
     todo, skipped = [], []
     for row in rows:
-        out = load_output(work, row["id"])
+        out = load_output(work, row["id"], resume_manifest=row["manifest_sha256"])
         current = _current_output(out, row)
         if current and not (retry_incomplete and ungradable(out.get("workflow"))):
             skipped.append(row)

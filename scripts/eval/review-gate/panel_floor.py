@@ -33,8 +33,10 @@ SHELL_SHEBANG = re.compile(
     rb"^\#![ \t]*(?:[^ \t\r\n]*/)?(?:busybox[ \t]+(?:ash|sh|hush)|"
     rb"(?:ba|da|a|z|k|mk|tc|c)?sh|fish|pwsh)(?:[ \t\r\n]|$)"
 )
+SHEBANG_LIMIT = 512
 ENV_SHEBANG = re.compile(rb"^#![ \t]*(?:[^ \t\r\n]*/)?env[ \t]+(.*)")
 ENV_SPLIT = re.compile(r"(?:--split-string(?:=|$)|-[iv0]*S)(.*)")
+ENV_VALUE = re.compile(r"(?:-[iv0]*[uCa]|--(?:unset|chdir|argv0))")
 
 
 def protected_path(raw):
@@ -46,7 +48,7 @@ def protected_path(raw):
 
 def shell_interpreter(first):
     # A truncated interpreter cannot establish that this is a non-shell file.
-    if first.startswith(b"#!") and len(first) == 512 and not first.endswith(b"\n"):
+    if first.startswith(b"#!") and len(first) >= SHEBANG_LIMIT and not first.endswith(b"\n"):
         return True
     env = ENV_SHEBANG.match(first)
     if not env:
@@ -64,8 +66,12 @@ def shell_interpreter(first):
 
 
 def env_shell(words):
-    """Inspect only env's command and optional BusyBox applet, never its arguments."""
-    while words:
+    """Follow env wrappers to their command and optional BusyBox applet."""
+    # Each pass consumes at least one byte of the original line, even for
+    # another split-string. Never recurse or expand the caller's environment.
+    for _ in range(SHEBANG_LIMIT):
+        if not words:
+            break
         word = words.pop(0)
         nested = ENV_SPLIT.fullmatch(word)
         if nested:
@@ -75,13 +81,19 @@ def env_shell(words):
             if not operand:
                 return True
             words[:0] = shlex.split(operand)
-        elif word in ("-u", "--unset", "-C", "--chdir", "-a", "--argv0"):
+        elif ENV_VALUE.fullmatch(word):
             words = words[1:]
         # GNU env accepts assignment names outside shell identifier syntax.
         elif not word.startswith("-") and "=" not in word:
+            name = os.path.basename(word)
+            if name == "env":
+                continue
+            if name == "busybox" and words[:1] == ["env"]:
+                words.pop(0)
+                continue
             command = " ".join([word, *words[:1]])
             return bool(SHELL_SHEBANG.match(b"#!" + os.fsencode(command)))
-    return False
+    return True  # No resolved command within the original line.
 
 
 def shell_blob(repo, oid):
@@ -91,7 +103,7 @@ def shell_blob(repo, oid):
         ["git", "cat-file", "blob", oid], cwd=repo, env=GIT_ENV, stdout=subprocess.PIPE
     ) as proc:
         try:
-            first = proc.stdout.readline(512)
+            first = proc.stdout.readline(SHEBANG_LIMIT)
             if not first and proc.wait():
                 raise ValueError("cannot inspect changed blob " + oid)
             return shell_interpreter(first)

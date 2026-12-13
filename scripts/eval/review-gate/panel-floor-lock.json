@@ -8,7 +8,7 @@
     "plugins/yellow-review/references/review-pr/workflow-shadow.md": "882ce99e8e4448f7887a7997fea7b7a1f2034b8ce31186cae8e4e80eee31302d"
   },
   "patch": "cc2070005fbbcd33f593378e1b80f6888ada4889db202ec5f3d6463d6f5f5835",
-  "helper": "9967f80ec33dbf460c2b8f710c8d119734a67b171b1e4d951032d58a633140bb",
+  "helper": "33423009b07b0bd5bbe1ceffc8d21db28e0cbe0480c81f7b378e827d414c33b5",
   "corpus": {
     "manifest_sha256": "51fad6fe5dd415baf85ec0d07f5b9ce79bffa3ca15d69e326b3f3dcb3767d403",
     "rows_sha256": "77be79494ca7100f0a3b17a93186f2b6d7fdb2d42ab622123ee5c36e27e64ef4",

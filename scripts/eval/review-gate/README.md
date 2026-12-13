@@ -213,12 +213,16 @@ python3 scripts/eval/review-gate/eval.py grade "$W" --baseline <old>/summary.jso
   machine-specific paths left out), and the full content of the three
   `--plugin-dir` plugins (yellow-core, yellow-linear, yellow-review).
   Grading-only fields (`golden`, `notes`, `source`, `confirmed_*`) are left out,
-  so fixing a golden regex regrades without rerunning. `run` skips a row whose
-  output carries the current fingerprint, so a stopped run resumes. `run` first
-  recomputes every row's fingerprint and refuses to start when any input changed
-  since `prepare`. It verifies that every worktree is clean at the expected
-  head, including untracked and ignored files. Before launching a queued row and
-  before accepting its output, the worker checks the worktree, arguments, diff,
+  so a diagnostic grade can reuse findings after a golden regex correction. A
+  stopped run resumes when the output matches the launch inputs and the complete
+  manifest. If a selected row has an unreadable cache or lacks the current
+  manifest digest, `run` stops before launching any row. This also applies to
+  `--dry-run` and `--retry-incomplete`. Preserve the original output and prepare
+  in a fresh directory before spending on another run. `run` recomputes every
+  row's fingerprint and refuses to start when any input changed since `prepare`.
+  It verifies that every worktree is clean at the expected head, including
+  untracked and ignored files. Before launching a queued row and before
+  accepting its output, the worker checks the worktree, arguments, diff,
   reviewer files and any overlay against the prepared inputs. Preserve any local
   edits and prepare in a fresh directory after drift. A failed run leaves
   `out/<id>.bad` and reruns next time. A run whose stderr says settings blocked
@@ -330,11 +334,14 @@ drift. Default Python tests always exercise protected paths, old and new regular
 blobs, skipped links and submodules, unreadable blobs and truncated shebangs. An
 extensionless script using `#!/usr/bin/env -S feature-flag=1 sh` retains the
 full panel on addition and deletion. Grouped and nested flags such as
-`env -S -iS/bin/sh -eu` also count. The helper inspects the first line without
-executing the script. GNU `env -S` escapes and variable expansions keep the full
-panel because their token boundaries can differ from shell quoting. With
-matching inputs, the tests stage and dry-run an incident, a control and a
-synthetic patch, then verify that subsequent changes stop the run.
+`env -S -iS/bin/sh -eu` also count. The helper follows nested commands such as
+`env -S /usr/bin/env sh` within the first 512 bytes without executing the
+script. An unresolved interpreter retains the panel. A resolved interpreter ends
+the scan, so `env -S env python3 sh` keeps the original roster. GNU `env -S`
+escapes and variable expansions keep the full panel because their token
+boundaries can differ from shell quoting. With matching inputs, the tests stage
+and dry-run an incident, a control and a synthetic patch, then verify that
+subsequent changes stop the run.
 
 The regular VM suite stages the candidate on first use and exercises the
 dispatcher with the flag missing, false and true. It also round-trips names

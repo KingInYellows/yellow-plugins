@@ -393,8 +393,9 @@ class PipelineTest(Tmp):
 
     def test_grade_and_regrade_count_the_reviewed_blob_despite_git_replace(self):
         longer = commit(self.repo, "longer", {"lib/x.sh": lines(30)})
-        git(self.repo, "replace", git(self.repo, "rev-parse", self.head + ":lib/x.sh"),
-            git(self.repo, "rev-parse", longer + ":lib/x.sh"))
+        original = git(self.repo, "rev-parse", self.head + ":lib/x.sh")
+        replacement = git(self.repo, "rev-parse", longer + ":lib/x.sh")
+        git(self.repo, "replace", original, replacement)
         self.assertEqual(len(git(self.repo, "show", self.head + ":lib/x.sh").splitlines()), 30)
         self.add_synthetic("syn-clean", self.CLEAN_PATCH)
         self.prepare("--only", "case-hit,syn-clean")
@@ -409,8 +410,11 @@ class PipelineTest(Tmp):
         summary = rg.summarize(self.work)
         graded, = summary["rows"]
         self.assertEqual((graded["golden_lines"], graded["hits"]), ([10], [True]))
-        # Re-evaluate a previously unmatched finding under a foreign hook's Git context.
-        graded.update(hit=0, hits=[False], unmatched=[finding])
+        # The same accepted output must grade identically with ordinary Git,
+        # a replacement blob, or a foreign hook exporting its own repository.
+        git(self.repo, "replace", "-d", original)
+        self.assertEqual(rg.summarize(self.work), summary)
+        git(self.repo, "replace", original, replacement)
         foreign = Path(self.tmp) / "foreign"
         foreign.mkdir()
         git(foreign, "init", "-q")
@@ -420,6 +424,10 @@ class PipelineTest(Tmp):
         with mock.patch.dict(os.environ, overrides):
             gate = load("review_gate_foreign", EVAL)
             self.assertEqual(gate.REPO, rg.REPO)
+            self.assertEqual(gate.checkout_digest(row["wt"], self.head), out["eval_checkout_sha256"])
+            self.assertEqual(gate.summarize(self.work), summary)
+            # Re-evaluate a previously unmatched finding in the same environment.
+            graded.update(hit=0, hits=[False], unmatched=[finding])
             dirs = gate.repo_dirs(["test/demo=" + self.repo])
             self.assertNotIn("foreign/repo", dirs)
             items = gate.current_items(self.cases, self.controls, dirs)
@@ -874,6 +882,49 @@ class PipelineTest(Tmp):
         with self.assertRaisesRegex(SystemExit, "manifest changed"):
             rg.prepare(os.path.join(self.tmp, "pair"), rg.load_items(self.cases, self.controls),
                        {"test/demo": self.repo}, "sonnet", only={"case-hit"}, paired_base=self.work)
+
+    def test_reprepared_manifest_blocks_resume_before_any_launch_but_allows_diagnostics(self):
+        self.prepare("--only", "case-miss")
+        row, = rg._validated_rows(self.work)
+        with mock.patch.dict(os.environ, self.env):
+            self.assertEqual(rg.run_one(row, self.work, STANDIN, 30), ("case-miss", True, ""))
+        shutil.rmtree(self.log)
+        cache = Path(self.work) / "out/case-miss.json"
+        original = cache.read_bytes()
+        before = rg.summarize(self.work)
+        # The revised source is outside this row. The new, uncached row sorts first.
+        path = Path(self.cases) / "case-hit.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), "source": "new origin"}))
+        self.prepare("--only", "case-hit,case-miss")
+        first, cached = rg._validated_rows(self.work)
+        self.assertEqual((first["id"], cached["fingerprint"]), ("case-hit", row["fingerprint"]))
+        self.assertNotEqual(cached["manifest_sha256"], row["manifest_sha256"])
+        after = rg.summarize(self.work)
+        self.assertEqual(after["rows"], before["rows"])
+        self.assertIsNone(after["manifest_sha256"])
+        for flags in (("--dry-run",), (), ("--retry-incomplete",)):
+            with self.subTest(flags=flags):
+                res = self.cli("run", self.work, *flags)
+                self.assertNotEqual(res.returncode, 0)
+                self.assertIn("manifest", res.stderr)
+                self.assertIn("fresh directory", res.stderr)
+                self.assertEqual(self.logged(), [])
+                self.assertEqual(cache.read_bytes(), original)
+
+    def test_unreadable_or_unidentified_cache_cannot_authorize_another_launch(self):
+        self.prepare("--only", "case-hit")
+        cache = Path(self.work) / "out/case-hit.json"
+        with mock.patch.object(rg, "run_one") as launch:
+            for raw in (b"{", b"null", b"{}", b'{"eval_manifest_sha256":false}'):
+                cache.write_bytes(raw)
+                with self.subTest(raw=raw), self.assertRaisesRegex(SystemExit, "manifest"):
+                    rg.run(self.work, 1, dry_run=False, retry_incomplete=True)
+                self.assertEqual(cache.read_bytes(), raw)
+            cache.unlink()
+            cache.symlink_to("missing.json")
+            with self.assertRaisesRegex(SystemExit, "manifest"):
+                rg.run(self.work, 1, dry_run=False)
+            launch.assert_not_called()
 
     def test_pair_refuses_different_ids_or_effective_tier(self):
         self.prepare("--only", "case-hit")
@@ -1687,6 +1738,8 @@ class PanelFloorTest(unittest.TestCase):
                 self.assertTrue(pf.protected_path(path))
 
     def test_shell_shebang_matches_absolute_paths_after_env_s(self):
+        self.assertTrue(pf.env_shell(["env"] * pf.SHEBANG_LIMIT + ["python3"]))
+        self.assertFalse(pf.shell_interpreter(b"#!/usr/bin/env -S " + b"env " * 60 + b"python3 sh\n"))
         for line in (
             b"#!/usr/bin/env -S /bin/bash -eu\n",
             b"#!/usr/bin/env -S bash -eu\n",
@@ -1770,6 +1823,29 @@ class PanelFloorGitTest(Tmp):
         end = commit(self.repo, "delete", {"bin/task": None})
         for base, new in ((self.base, head), (head, end)):
             self.assertFalse(pf.protected_changes(self.repo, base, new))
+
+    def test_nested_env_commands_on_both_sides_of_the_diff(self):
+        controls = (
+            ("env sh -eu", True),
+            ("LC_ALL=C /usr/bin/env -i env -- /bin/bash", True),
+            ("env -S 'env -iS/bin/sh -eu'", True),
+            ("env -u LANG /bin/busybox env ash", True),
+            ("env -iu LANG sh", True),
+            ("env -u LANG", True),  # unresolved command
+            ("env python3 sh", False),
+            ("/usr/bin/env env -u sh python3 env bash", False),
+            ("env -S 'env -iS/bin/python3 sh'", False),
+            ("env /bin/busybox env awk sh", False),
+        )
+        roster = list(pf.PANEL[:2])
+        for command, protected in controls:
+            head = commit(self.repo, "add", {"bin/task": f"#!/usr/bin/env -S {command}\n"})
+            end = commit(self.repo, "delete", {"bin/task": None})
+            for base, new in ((self.base, head), (head, end)):
+                with self.subTest(command=command, deletion=new == end):
+                    args = pf.panel_args(self.repo, base, new, roster)
+                    self.assertEqual(args.get("candidate_protected_panel", False), protected)
+                    self.assertEqual(args["include"], list(pf.PANEL) if protected else roster)
 
     def test_hook_environment_cannot_redirect_the_fixture_or_panel_helper(self):
         foreign = Path(self.tmp) / "other"
