@@ -17,14 +17,32 @@ const call = (id: string) => ({
   name: 'mcp__exa__web_search_exa',
   id,
 });
-const result = (id: string) => ({
+const result = (id: string, isError = false) => ({
   type: 'user',
   message: {
-    content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }],
+    content: [
+      {
+        type: 'tool_result',
+        tool_use_id: id,
+        content: 'ok',
+        is_error: isError,
+      },
+    ],
   },
 });
 const jsonl = (rows: unknown[]) =>
   rows.map((row) => JSON.stringify(row)).join('\n');
+const prompt = (uuid: string) => ({
+  type: 'user',
+  uuid,
+  message: { content: '<command-name>/research:deep</command-name>' },
+});
+
+function transcript(name: string, rows: unknown[]) {
+  const file = join(root, name + '.jsonl');
+  writeFileSync(file, jsonl(rows));
+  return file;
+}
 
 let root: string;
 beforeEach(() => {
@@ -33,21 +51,14 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 function session(name: string, launchIds: string[], runId = 'request') {
-  const file = join(root, name + '.jsonl');
   mkdirSync(join(root, name, 'subagents'), { recursive: true });
-  const prompt = {
-    type: 'user',
-    uuid: runId,
-    message: { content: '<command-name>/research:deep</command-name>' },
-  };
   const launches = launchIds.map((id) => ({
     type: 'tool_use',
     id,
     name: 'Agent',
     input: { subagent_type: 'yellow-research:research:research-conductor' },
   }));
-  writeFileSync(file, jsonl([prompt, assistant(launches)]));
-  return file;
+  return transcript(name, [prompt(runId), assistant(launches)]);
 }
 
 function trace(name: string, launch: string, rows: unknown[]) {
@@ -55,6 +66,113 @@ function trace(name: string, launch: string, rows: unknown[]) {
   writeFileSync(file + '.meta.json', JSON.stringify({ toolUseId: launch }));
   writeFileSync(file + '.jsonl', jsonl(rows));
 }
+
+it.each([false, true])(
+  'joins lead outcomes across copied prompts (result first: %s)',
+  async (resultFirst) => {
+    const rejected = { permissionDecision: { decision: 'reject' } };
+    const files = [
+      transcript('uses', [
+        prompt('same-run'),
+        assistant(['ok', 'denied', 'conflict', 'failed', 'missing'].map(call)),
+        result('conflict'),
+      ]),
+      transcript('outcomes', [
+        prompt('same-run'),
+        result('ok'),
+        result('ok'),
+        { ...result('denied'), ...rejected },
+        { ...result('conflict'), ...rejected },
+        result('failed', true),
+        { ...result('missing'), isSidechain: true },
+        result('unrelated'),
+      ]),
+    ];
+    expect(await measure(resultFirst ? files.reverse() : files)).toMatchObject([
+      {
+        attemptedProviderCalls: { exa: 5 },
+        providerCalls: { exa: 2 },
+        failedProviderCalls: { exa: 1 },
+        deniedProviderCalls: { exa: 1 },
+        pendingProviderCalls: { exa: 2 },
+      },
+    ]);
+  }
+);
+
+it.each([false, true])(
+  'isolates copied lead IDs across typed runs and nested Skills (reverse: %s)',
+  async (reverse) => {
+    const skill = {
+      type: 'tool_use',
+      id: 'nested',
+      name: 'Skill',
+      input: { skill: 'flow:deepen-plan' },
+    };
+    const files = [
+      transcript('first', [
+        prompt('a'),
+        assistant([call('same')]),
+        prompt('b'),
+        result('same'),
+        assistant([call('parallel'), skill]),
+        result('parallel'),
+        assistant([call('same')]),
+      ]),
+      transcript('second', [
+        prompt('a'),
+        { ...result('same'), permissionDecision: { decision: 'reject' } },
+        prompt('b'),
+        assistant([call('same')]),
+        assistant([skill]),
+        { ...result('same'), permissionDecision: { decision: 'reject' } },
+        result('other'),
+      ]),
+    ];
+    expect(await measure(reverse ? files.reverse() : files)).toMatchObject([
+      { providerCalls: { exa: 0 }, deniedProviderCalls: { exa: 1 } },
+      { providerCalls: { exa: 2 } },
+      {
+        workflow: '/flow:deepen-plan',
+        providerCalls: { exa: 0 },
+        deniedProviderCalls: { exa: 1 },
+      },
+    ]);
+  }
+);
+
+it.each([false, true])(
+  'keeps the lead separate from each conductor launch (reverse: %s)',
+  async (reverse) => {
+    const files = [
+      session('launches', ['a', 'b']),
+      transcript('lead', [
+        prompt('request'),
+        assistant([call('shared'), call('lead-only')]),
+      ]),
+      transcript('outcomes', [
+        prompt('request'),
+        { ...result('shared'), permissionDecision: { decision: 'reject' } },
+        result('child-only'),
+      ]),
+    ];
+    trace('launches', 'a', [assistant([call('shared')]), result('shared')]);
+    trace('launches', 'b', [
+      assistant([call('shared'), call('child-only')]),
+      result('lead-only'),
+    ]);
+    expect(await measure(reverse ? files.reverse() : files)).toMatchObject([
+      {
+        conductorLaunches: 2,
+        tracedLaunches: 2,
+        attemptedProviderCalls: { exa: 5 },
+        providerCalls: { exa: 1 },
+        deniedProviderCalls: { exa: 1 },
+        pendingProviderCalls: { exa: 3 },
+      },
+    ]);
+  }
+);
 
 it.each([false, true])(
   'joins split and conflicting outcomes for one launch (result first: %s)',
@@ -134,17 +252,12 @@ it.each([
     name: 'Agent',
     input: { subagent_type: 'yellow-research:research:research-conductor' },
   };
-  const prompt = {
-    type: 'user',
-    uuid: 'request',
-    message: { content: '<command-name>/research:deep</command-name>' },
-  };
   const mixed = Array.isArray(broken) && broken.length > 0;
   const direct = assistant([call('outer'), ...(mixed ? broken : []), launch]);
   writeFileSync(
     file,
     jsonl([
-      prompt,
+      prompt('request'),
       direct,
       result('outer'),
       ...(!mixed ? [assistant(broken)] : []),

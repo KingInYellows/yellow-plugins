@@ -119,7 +119,6 @@ function recordUserBlocks(record, blocks, owner) {
     const id = block.tool_use_id;
     if (typeof id !== 'string' || !id.trim()) continue;
     const evidence = owner(id);
-    if (!evidence) continue;
     const outcome = resultOutcome(record, block, results.length === 1);
     const previous = evidence.outcomes.get(id);
     // Contradictory copies are inconclusive, regardless of read order.
@@ -223,6 +222,7 @@ function handleMainToolUse(tool, state) {
 function maybeStartPromptRun(record, state) {
   const prompt = humanPrompt(record, workflow);
   if (!prompt) return;
+  state.direct.clear();
   state.resumed = userText(record.message.content)?.trim() === EXTENSION;
   if (state.resumed) {
     state.current = state.lastResearch;
@@ -249,11 +249,23 @@ function handleMainRecord(record, state) {
   maybeStartPromptRun(record, state);
   if (record.isSidechain) return;
   if (record.type === 'assistant') {
+    // A lead can request a provider and start a nested Skill together.
+    // Keep the explicit owners of this batch without leaking reused IDs
+    // into another turn.
+    state.direct.clear();
     scanAssistantBlocks(usableAssistantBlocks(record, state), state);
   }
-  if (record.type === 'user') {
+  if (record.type === 'user' && state.current) {
     const blocks = validContentBlocks(record);
-    if (blocks) recordUserBlocks(record, blocks, (id) => state.direct.get(id));
+    // A copied prompt can contain only the lead's result. Keep it on that
+    // run even if the tool use appears later or in another transcript.
+    if (blocks) {
+      recordUserBlocks(
+        record,
+        blocks,
+        (id) => state.direct.get(id) ?? state.current
+      );
+    }
   }
 }
 
@@ -298,9 +310,9 @@ async function attributeSessionConductors(file, launches) {
   }
 }
 
-// Use and result records may arrive in different copies of the same
-// launch. Join only after reading every copy. A result alone is never
-// evidence of a provider call, even if another launch reused its ID.
+// Join each lead and each launch separately after reading every copy.
+// A result alone is never evidence of a provider call, even if another
+// run or launch reused its ID.
 function* providerAttempts(run) {
   for (const evidence of [run, ...run.launches.values()]) {
     for (const [id, provider] of evidence.calls) {
