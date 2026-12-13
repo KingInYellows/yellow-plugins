@@ -1,0 +1,19 @@
+CHANGELOG.md
+  s_5df951eefacd83::t_ffe1150ac038db 16-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "daefd2b90603838d00e2601540101cb0554cd7cd",
+  "prompts": {},
+  "sessions": {
+    "s_5df951eefacd83": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27099-32f7-7e01-a987-9a498f97dec5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
