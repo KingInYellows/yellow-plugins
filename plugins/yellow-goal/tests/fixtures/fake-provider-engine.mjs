@@ -415,7 +415,7 @@ function targetManifest() {
     model: 'fixture-model',
     permissionMode: 'acceptEdits',
     allowedTools: values('--allowed-tool'),
-    disallowedTools: [],
+    disallowedTools: values('--disallowed-tool'),
     maxTurns: Number(argOf('--max-turns')),
     caps: {
       perActionUsd: Number(argOf('--per-action-usd')),

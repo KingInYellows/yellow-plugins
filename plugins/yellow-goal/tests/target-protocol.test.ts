@@ -19,6 +19,8 @@ const expected = {
   maxAttempts: 1,
   totalUsd: '1',
   perActionUsd: '1',
+  allowedTools: ['Edit'],
+  disallowedTools: ['Bash'],
   allowedPaths: ['./src/', 'tests', 'src'],
   roMounts: ['node_modules/'],
   requiredChecks: [JSON.stringify({ ...check, cwd: './' })],
@@ -35,6 +37,8 @@ const manifest = {
   targetRepository: resolve('target'),
   maxTurns: 2,
   maxAttempts: 1,
+  allowedTools: ['Edit'],
+  disallowedTools: ['Bash'],
   allowedPaths: ['tests', 'src'],
   requiredChecks: [check],
   roMounts: ['node_modules'],
@@ -55,6 +59,8 @@ describe('target manifest scope', () => {
 
   it.each([
     { allowedPaths: ['src', 'other'] },
+    { allowedTools: ['Write'] },
+    { disallowedTools: [] },
     { roMounts: [] },
     { requiredChecks: [{ ...check, command: 'true' }] },
     { evidence: { ...manifest.evidence, bundleDir: resolve('elsewhere') } },

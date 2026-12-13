@@ -722,7 +722,10 @@ function targetArgs(mode: string, includeHash = true) {
 describe('run-target-bound preview and execution consent', () => {
   it('can display the manifest without starting a run', async () => {
     const { args, bundle } = targetArgs('preview', false);
-    const result = await runCli([...args, '--preview'], targetEnv);
+    const result = await runCli(
+      [...args, '--disallowed-tool', 'Bash', '--preview'],
+      targetEnv
+    );
     expect(result.exitCode).toBe(0);
     expect(parseSingleJsonLine(result.stdout)).toMatchObject({
       outcome: 'preview',

@@ -41,7 +41,8 @@ second source of truth.
   passes `--yes`, and never mints an approval (`run approve` is not invoked).
   After the CLI returns, report the `manifest` body first, then spend and the
   bundle path when the outcome has them.
-- `/goal:run-target-bound` — user-only, fixed v3. Display the offline
+- `/goal:run-target-bound` — user-only, fixed v3. Start in a common parent
+  of the target and evidence directories. Check both tool lists. Display the offline
   `--preview` rendering before forwarding the same flags and operator approval
   path. Supply its hash as `--expected-manifest-hash` to the bridge only.
   `src/target-manifest.ts` checks the operator's flags against the preview.

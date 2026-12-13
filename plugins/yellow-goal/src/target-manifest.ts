@@ -41,6 +41,8 @@ interface ExpectedTarget {
   maxAttempts: number;
   maxTurns: string;
   allowedPaths: readonly string[];
+  allowedTools: readonly string[];
+  disallowedTools?: readonly string[];
   roMounts: readonly string[];
   requiredChecks: readonly string[];
   bundleDir: string;
@@ -197,6 +199,8 @@ function readPolicy(
   const caps = m['caps'];
   if (
     !validScope(m, input) ||
+    !isDeepStrictEqual(m['allowedTools'], input.allowedTools) ||
+    !isDeepStrictEqual(m['disallowedTools'], input.disallowedTools ?? []) ||
     !object(evidence) ||
     !absolutePath(evidence['bundleDir']) ||
     !matchesDestination(evidence['bundleDir'], input.bundleDir) ||

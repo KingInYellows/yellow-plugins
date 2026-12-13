@@ -39,6 +39,9 @@ target-bound switch itself. It passes the preview hash back to the bridge
 as `--expected-manifest-hash`. A changed rendering stops before the worker.
 Keep request, approval, bundle and ledger paths
 relative to the current directory. Evidence must stay outside the target.
+Start Claude from a common parent with the target in `target/` and the
+bundle and ledger in a separate `evidence/` directory. The preview checks
+both tool lists against the request.
 No plugin command issues an approval. A subscription login alone does not
 guarantee included usage.
 

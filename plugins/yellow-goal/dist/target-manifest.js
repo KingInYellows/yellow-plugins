@@ -123,6 +123,8 @@ function readPolicy(m, input) {
     const evidence = m['evidence'];
     const caps = m['caps'];
     if (!validScope(m, input) ||
+        !(0, node_util_1.isDeepStrictEqual)(m['allowedTools'], input.allowedTools) ||
+        !(0, node_util_1.isDeepStrictEqual)(m['disallowedTools'], input.disallowedTools ?? []) ||
         !(0, provider_protocol_js_1.isPlainObject)(evidence) ||
         !absolutePath(evidence['bundleDir']) ||
         !matchesDestination(evidence['bundleDir'], input.bundleDir) ||
