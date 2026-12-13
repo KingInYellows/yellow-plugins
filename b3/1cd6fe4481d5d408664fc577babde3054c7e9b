@@ -1,0 +1,23 @@
+plugins/yellow-core/README.md
+  s_51899a197f975b::t_ab90be72223c3b 62-63
+plugins/yellow-core/commands/setup/claude-web.md
+  s_51899a197f975b::t_ec1faa55937ebf 645-646
+plugins/yellow-core/lib/claude-web-workflow.py
+  s_51899a197f975b::t_1ded7f83f7d4d5 162,220-224
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b31cd6fe4481d5d408664fc577babde3054c7e9b",
+  "prompts": {},
+  "sessions": {
+    "s_51899a197f975b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27119-6f66-7ff0-81ae-9357a5aa7ecb",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
