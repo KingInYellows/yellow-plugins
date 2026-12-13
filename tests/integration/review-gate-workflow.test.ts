@@ -2006,6 +2006,22 @@ describe.skipIf(!explicitPanel)(
         );
       }
     );
+    it('exposes a path-only difference on the quoted-path holdout', async () => {
+      const id = 'quoted-path';
+      const raw = 'medium/é.md';
+      const stubs = {
+        hunter: (name: string) => ({
+          reviewer: name,
+          findings: [finding({ severity: 'P1', file: raw })],
+        }),
+        voter: () => confirmed(raw),
+      };
+      const before = await run(inputs.baseline[id], stubs);
+      const after = await run(inputs.candidate[id], stubs, panelSource());
+      expect(inputs.baseline[id].include).toEqual(inputs.candidate[id].include);
+      expect(before.result.findings[0].display).toBe('Pre-existing');
+      expect(after.result.findings[0].display).toBe('Important');
+    });
     it('retains newline and Unicode filenames as individual entries', async () => {
       expect(inputs.candidate['quoted-path'].changed_files).toEqual([
         'medium/two\nrows.md',

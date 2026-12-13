@@ -78,10 +78,16 @@ def check_files(root, candidate):
         raise ValueError("unexpected panel helper in the source checkout")
 
 
-def shared_snapshot(root):
-    """Hash the same runner, corpus and plugin inputs that stage copies."""
+def runner_snapshot(root):
+    """Bind launch code independently of grading-only corpus edits."""
     parts = [(str(rel), os.access(root / rel, os.X_OK), digest(root / rel))
              for rel in RUNNER_FILES]
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
+
+
+def shared_snapshot(root):
+    """Hash the same runner, corpus and plugin inputs that stage copies."""
+    parts = [runner_snapshot(root)]
     for name in SHARED_TREES:
         directory = root / name
         if not directory.is_dir() or directory.resolve() != directory:

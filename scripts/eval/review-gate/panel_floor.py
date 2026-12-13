@@ -47,7 +47,12 @@ def shell_interpreter(first):
         return bool(SHELL_SHEBANG.match(first))
     # Tokenize data only. Skip env's options and assignments, then inspect just
     # the command (and any BusyBox applet), never the script's arguments.
-    text = os.fsdecode(env[1]).removeprefix("--split-string=").removeprefix("-S")
+    text = os.fsdecode(env[1])
+    if text.startswith(("--split-string=", "-S")) and ("\\" in text or "$" in text):
+        # GNU env -S interprets escapes such as \_ as argument separators
+        # and can expand variables. shlex does neither. Keep the floor.
+        return True
+    text = text.removeprefix("--split-string=").removeprefix("-S")
     try:
         words = shlex.split(text)
     except ValueError:

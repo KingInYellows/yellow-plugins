@@ -321,9 +321,10 @@ drift. Default Python tests always exercise protected paths, old and new regular
 blobs, skipped links and submodules, unreadable blobs and truncated shebangs. An
 extensionless script using `#!/usr/bin/env -S LC_ALL=C sh` retains the full
 panel on addition and deletion. The helper inspects the first line without
-executing the script. With matching inputs, they stage and dry-run an incident,
-a control and a synthetic patch, then verify that subsequent changes stop the
-run.
+executing the script. GNU `env -S` escapes and variable expansions keep the full
+panel because their token boundaries can differ from shell quoting. With
+matching inputs, the tests stage and dry-run an incident, a control and a
+synthetic patch, then verify that subsequent changes stop the run.
 
 The regular VM suite stages the candidate on first use and exercises the
 dispatcher with the flag missing, false and true. It also round-trips names
@@ -352,9 +353,15 @@ workflow. A quoted plugin hook path must keep its original roster. For ambiguous
 file names, a relative answer uses the displayed spelling and an absolute path
 under the known checkout uses the exact raw Git spelling. The tests compare the
 actual CI and control arguments for newline, Unicode and shell paths. Hunter and
-verifier prompts stay byte-identical when paths need no escaping. For quoted
-names compare the path handling separately before attributing a change to panel
-size. The control remains the production build even on these rows.
+verifier prompts stay byte-identical when paths need no escaping. The control
+remains the production build even on rows with quoted names.
+
+Each row also fingerprints the paths the workflow actually receives. Paths
+requiring display escapes get a null digest. If either digest is missing, null
+or different across arms, the grader lists the affected IDs as path holdouts and
+withholds the entire panel verdict. For example, with identical P1 reports for a
+Unicode filename, only the raw path may count as Important. Investigate these
+cases separately. Never remove them to qualify a smaller corpus.
 
 ### Matched recall inputs
 
@@ -378,7 +385,9 @@ python3 "$RUN/reviewer/$eval_dir/eval.py" run "$RUN/panel" --dry-run
 
 Candidate preparation requires the unmodified reviewer used to stage the
 overlay. The matrix, row outputs and summary record each arm and the SHA-256
-digests of the loaded reviewer and its source. Before applying the floor,
+digests of the loaded reviewer, its source and the shared runner files. The
+runner digest includes executable modes and is checked before and after each
+launch, even when the command line is unchanged. Before applying the floor,
 preparation compares each row's rendered diff bytes, policy commit, model and
 advisory arguments, including the effective tier, Git path spellings and ordered
 hunter list. Only the local diff path can differ. The separate manifest check

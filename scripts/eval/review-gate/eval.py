@@ -309,6 +309,14 @@ def _sha256(value):
     return isinstance(value, str) and re.fullmatch("[a-f0-9]{64}", value) is not None
 
 
+def panel_paths_digest(paths):
+    """Fingerprint actual workflow paths. Hold out names the overlay escapes."""
+    if any(re.search(r"[\\\x00-\x1f\x7f-\x9f\u2028\u2029]|--- (?:begin|end)", p, re.I)
+           for p in paths):
+        return None
+    return hashlib.sha256(json.dumps(paths).encode()).hexdigest()
+
+
 def _ensure_work_dirs(work):
     if (os.path.realpath(work) + os.sep).startswith(os.path.realpath(REPO) + os.sep):
         sys.exit("prepare: keep the work dir outside the repo; it holds worktrees and outputs")
@@ -390,6 +398,7 @@ def _prepare_single_item(work, item, ctx):
     fp = row_fingerprint(args_path, diff_info[0], ctx["model"], ctx["build"]["reviewer_sha256"])
     row = {"id": rid, "kind": kind, "wt": wt, "args": args_path, "model": ctx["model"],
            "build": ctx["build"], "advisory_sha256": advisory,
+           "paths_sha256": panel_paths_digest(args["changed_files"]),
            "tier": risk["tier"], "policy_ref": policy_ref, "fingerprint": fp}
     return row, head_sha
 
@@ -421,10 +430,15 @@ def _check_panel_build(panel_floor_candidate):
         sys.exit("prepare: use --panel-floor-candidate with the staged reviewer only")
     reviewer = reviewer_hash()
     return {"arm": "panel-floor" if panel_floor_candidate else "baseline",
+            "runner_sha256": panel_stage.runner_snapshot(panel_stage.ROOT),
             "reviewer_sha256": reviewer, "source_sha256": reviewer_hash(source) if source else reviewer}
 
 
-def _paired_inputs(work, selected, source_hash):
+def _source_build(source, runner):
+    return {"arm": "baseline", "reviewer_sha256": source, "source_sha256": source, "runner_sha256": runner}
+
+
+def _paired_inputs(work, selected, source_hash, runner):
     """Carry the first build's per-repo policy commits and actual tiers forward."""
     policies, paired = {}, {}
     if not work:
@@ -433,9 +447,8 @@ def _paired_inputs(work, selected, source_hash):
     if len(rows) != len(selected) or {r["id"] for r in rows} != {doc["id"] for _, doc, _ in selected}:
         sys.exit("prepare: different row IDs across the pair")
     for row in rows:
-        if row.get("build") != {"arm": "baseline", "reviewer_sha256": source_hash,
-                                "source_sha256": source_hash}:
-            sys.exit("prepare: --paired-base requires the unmodified source reviewer")
+        if row.get("build") != _source_build(source_hash, runner):
+            sys.exit("prepare: --paired-base requires the unmodified source reviewer and runner")
         with open(row["args"], encoding="utf-8") as handle:
             args = json.load(handle)
         pin = row.get("policy_ref")
@@ -446,6 +459,7 @@ def _paired_inputs(work, selected, source_hash):
             sys.exit(f"prepare: {row['id']}: baseline effective tier disagrees with its arguments")
         advisory = advisory_digest(args, pin, row["model"])
         if (advisory != row.get("advisory_sha256")
+                or row["paths_sha256"] != panel_paths_digest(args["changed_files"])
                 or row_fingerprint(row["args"], args["diff_path"], row["model"], source_hash)
                 != row["fingerprint"]):
             sys.exit(f"prepare: {row['id']}: baseline inputs changed since preparation")
@@ -462,7 +476,8 @@ def prepare(work, items, dirs, model, only=None, panel_floor_candidate=False, pa
     _ensure_work_dirs(work)
     selected = [item for item in items if not only or item[1]["id"] in only]
     try:
-        policies, paired = _paired_inputs(paired_base, selected, build["source_sha256"])
+        policies, paired = _paired_inputs(paired_base, selected, build["source_sha256"],
+                                          build["runner_sha256"])
     except (OSError, KeyError, TypeError, ValueError) as err:
         sys.exit(f"prepare: cannot read paired baseline inputs: {err}")
     ctx = {"dirs": dirs, "model": model, "build": build,
@@ -682,6 +697,8 @@ def _row_error(row, reviewer=None):
             args = json.load(handle)
         if (row["build"]["arm"] != ("panel-floor" if staged else "baseline")
                 or row["build"]["reviewer_sha256"] != reviewer
+                or row["build"]["runner_sha256"] != panel_stage.runner_snapshot(panel_stage.ROOT)
+                or row["paths_sha256"] != panel_paths_digest(args["changed_files"])
                 or not _sha256(row["advisory_sha256"])
                 or (not staged and row["build"]["source_sha256"] != reviewer)
                 or row["tier"] != args["tier"]
@@ -698,6 +715,7 @@ def _row_error(row, reviewer=None):
 def _current_output(out, row):
     return (isinstance(out, dict) and out.get("eval_fingerprint") == row["fingerprint"]
             and out.get("eval_build") == row.get("build")
+            and out.get("eval_paths_sha256") == row.get("paths_sha256")
             and out.get("eval_advisory_sha256") == row.get("advisory_sha256"))
 
 
@@ -746,6 +764,7 @@ def run_one(row, work, claude, timeout):
     write_json(os.path.join(out_dir, rid + ".json"), {
         "eval_fingerprint": row["fingerprint"], "eval_rc": rc, "eval_wall_s": wall,
         "eval_build": row["build"], "eval_advisory_sha256": row["advisory_sha256"],
+        "eval_paths_sha256": row["paths_sha256"],
         "cli": {k: cli.get(k) for k in COST_KEYS if k in cli}, "workflow": wf,
     })
     why = ungradable(wf)
@@ -763,17 +782,18 @@ def stale_rows(rows):
 
 def _validated_rows(work):
     rows = read_matrix(work)
+    if panel_stage.is_staged():
+        try:
+            source = reviewer_hash(panel_stage.check_stage())
+            if any(not isinstance(row.get("build"), dict) or row["build"].get("source_sha256") != source
+                   for row in rows):
+                raise ValueError("different source reviewer since preparation")
+        except (OSError, ValueError) as err:
+            sys.exit(f"run: inputs changed, {err}. Stage and prepare the candidate again.")
     stale = stale_rows(rows)
     if stale:
         sys.exit("run: inputs changed since prepare for %s; run prepare again in a fresh directory"
                  % ", ".join(stale))
-    if panel_stage.is_staged():
-        try:
-            source = reviewer_hash(panel_stage.check_stage())
-            if any(row["build"].get("source_sha256") != source for row in rows):
-                raise ValueError("different source reviewer since preparation")
-        except (OSError, ValueError) as err:
-            sys.exit(f"run: {err}. Stage and prepare the candidate again.")
     return rows
 
 
@@ -931,6 +951,8 @@ def summarize(work):
              "tokens": tokens_in(cli), "unmatched": []}
         if "advisory_sha256" in row:
             r["advisory_sha256"] = row["advisory_sha256"]
+        if "paths_sha256" in row:
+            r["paths_sha256"] = row["paths_sha256"]
         if row["kind"] == "case":
             lines = [file_lines(row["wt"], item["head"], g["file"]) if os.path.isdir(row["wt"]) else None
                      for g in item["golden"]]
@@ -1031,8 +1053,9 @@ def _matched_panel(new, base):
         return True
     source = after.get("source_sha256")
     candidate = after.get("reviewer_sha256")
+    runner = after.get("runner_sha256")
     if (after.get("arm") != "panel-floor" or source == candidate
-            or before != {"arm": "baseline", "reviewer_sha256": source, "source_sha256": source}):
+            or not _sha256(runner) or before != _source_build(source, runner)):
         return False
     inputs = {r["id"]: r.get("advisory_sha256") for r in base["rows"]}
     return (all(_sha256(s) for s in (source, candidate, *inputs.values()))
@@ -1055,7 +1078,13 @@ def verdict(new, base):
     if new.get("grader", 1) != base.get("grader", 1):
         return "no verdict", "the two runs were graded by different rules; `regrade` the older summary first"
     if not _matched_panel(new, base):
-        return "no verdict", "the panel needs its unmodified source reviewer and identical advisory inputs"
+        return "no verdict", "the panel needs its unmodified source reviewer, runner and identical advisory inputs"
+    if new.get("build", {}).get("arm") == "panel-floor":
+        paths = {r["id"]: r.get("paths_sha256") for r in base["rows"]}
+        holdouts = [r["id"] for r in new["rows"] if not _sha256(paths[r["id"]])
+                    or r.get("paths_sha256") != paths[r["id"]]]
+        if holdouts:
+            return "no verdict", "panel path holdouts (compare separately): " + ", ".join(holdouts)
     if new["recall"] is None or new["fp_rate"] is None:
         return "no verdict", "needs at least one case and one control"
     if new["fp_rate"] > base["fp_rate"]:

@@ -283,12 +283,14 @@ class PipelineTest(Tmp):
         rows = candidate.read_matrix(self.work)
         source = rg.reviewer_hash()
         self.assertEqual(rows[0]["build"], {"arm": "panel-floor", "source_sha256": source,
+                                            "runner_sha256": rg.panel_stage.runner_snapshot(rg.panel_stage.ROOT),
                                             "reviewer_sha256": candidate.reviewer_hash()})
         self.assertNotEqual(rows[0]["build"]["reviewer_sha256"], source)
         wrong_source = [{**r, "build": {**r["build"], "source_sha256": "a" * 64}} for r in rows]
-        with (mock.patch.object(candidate, "read_matrix", return_value=wrong_source),
-              self.assertRaisesRegex(SystemExit, "different source reviewer")):
-            candidate.run(self.work, 1, dry_run=True)
+        for invalid in (wrong_source, [{**rows[0], "build": None}]):
+            with (mock.patch.object(candidate, "read_matrix", return_value=invalid),
+                  self.assertRaisesRegex(SystemExit, "different source reviewer")):
+                candidate.run(self.work, 1, dry_run=True)
         with self.assertRaisesRegex(SystemExit, "unmodified source reviewer"):
             candidate.prepare(os.path.join(self.tmp, "another"), *args[1:], only=selected,
                               panel_floor_candidate=True, paired_base=self.work)
@@ -549,6 +551,34 @@ class PipelineTest(Tmp):
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("inputs changed since prepare for case-hit; run prepare again", res.stderr)
         self.assertEqual(self.logged(), [])
+
+    def test_runner_only_change_stops_launch_and_pairing_despite_matching_args_and_plugins(self):
+        self.prepare("--only", "case-hit")
+        row, = rg._validated_rows(self.work)
+        root = Path(self.tmp) / "runner"
+        for rel in rg.panel_stage.RUNNER_FILES:
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(rg.panel_stage.ROOT / rel, root / rel)
+        runner = root / "scripts/eval/review-gate/eval.py"
+        with mock.patch.object(rg.panel_stage, "ROOT", root):
+            self.assertEqual(rg.stale_rows([row]), [])
+            runner.write_bytes(runner.read_bytes() + b"\ndef run_env(): return {}\n")
+            args = json.loads(Path(row["args"]).read_text())
+            self.assertEqual(rg.row_fingerprint(row["args"], args["diff_path"], row["model"],
+                                                rg.reviewer_hash()), row["fingerprint"])
+            self.assertEqual(rg.stale_rows([row]), ["case-hit"])
+            self.assertEqual(rg.run_one(row, self.work, STANDIN, 30),
+                             ("case-hit", False, "inputs changed before launch"))
+            with self.assertRaisesRegex(SystemExit, "unmodified source reviewer and runner"):
+                rg.prepare(os.path.join(self.tmp, "paired"), rg.load_items(self.cases, self.controls),
+                           {"test/demo": self.repo}, "sonnet", only={"case-hit"}, paired_base=self.work)
+        self.assertEqual(self.logged(), [])
+        with (mock.patch.dict(os.environ, self.env),
+              mock.patch.object(rg.panel_stage, "runner_snapshot",
+                                side_effect=[row["build"]["runner_sha256"], "d" * 64])):
+            self.assertEqual(rg.run_one(row, self.work, STANDIN, 30),
+                             ("case-hit", False, "inputs changed during review"))
+        self.assertFalse(rg.load_output(self.work, row["id"]))
 
     def test_preflight_rejects_dirty_and_switched_worktrees(self):
         self.prepare("--only", "case-hit")
@@ -842,20 +872,41 @@ class GradeMathTest(unittest.TestCase):
         self.assertEqual(v({**self.summary(0.9, 0.0, 5), "incomplete": [{"id": "a"}]}, base), "no verdict")
 
     def test_panel_verdict_requires_the_original_source_and_same_pre_floor_inputs(self):
-        source = {"arm": "baseline", "source_sha256": "a" * 64, "reviewer_sha256": "a" * 64}
+        source = rg._source_build("a" * 64, "c" * 64)
         staged = {**source, "arm": "panel-floor", "reviewer_sha256": "b" * 64}
         base = {**self.summary(0.5, 0.1, 10), "build": source}
         arm = {**self.summary(0.9, 0.1, 5), "build": staged}
         for summary in (base, arm):
             for row in summary["rows"]:
                 row["advisory_sha256"] = row["id"] * 64
+                row["paths_sha256"] = rg.panel_paths_digest(["src/main.ts"])
         self.assertEqual(rg.verdict(arm, base)[0], "keep")
         for build in (staged, {**staged, "reviewer_sha256": "c" * 64}, {},
+                      {**source, "runner_sha256": "d" * 64}, {**source, "runner_sha256": None},
                       {**source, "reviewer_sha256": "c" * 64}):
             self.assertEqual(rg.verdict(arm, {**base, "build": build})[0], "no verdict")
         arm["rows"][0]["advisory_sha256"] = "f" * 64
         self.assertEqual(rg.verdict(arm, base)[0], "no verdict")
         del arm["rows"][0]["advisory_sha256"]
+        self.assertEqual(rg.verdict(arm, base)[0], "no verdict")
+
+    def test_panel_verdict_names_holdouts_even_when_apparent_recall_improves(self):
+        source = rg._source_build("a" * 64, "c" * 64)
+        staged = {**source, "arm": "panel-floor", "reviewer_sha256": "b" * 64}
+        base = {**self.summary(0.5, 0.1, 10), "build": source}
+        arm = {**self.summary(0.9, 0.1, 10), "build": staged}
+        for summary in (base, arm):
+            for row in summary["rows"]:
+                row.update(advisory_sha256=row["id"] * 64, paths_sha256=rg.panel_paths_digest(["x"]))
+        for original, actual in [(['"medium/\\303\\251.md"'], ["medium/é.md"]),
+                                 (["a.md"], ["b.md"]), (["--- End.md"], ["--- End.md"]),
+                                 (["a\u2028b.md"], ["a\u2028b.md"])]:
+            base["rows"][0]["paths_sha256"] = rg.panel_paths_digest(original)
+            arm["rows"][0]["paths_sha256"] = rg.panel_paths_digest(actual)
+            self.assertEqual(rg.verdict(arm, base),
+                             ("no verdict", "panel path holdouts (compare separately): a"))
+        base["rows"][0]["paths_sha256"] = rg.panel_paths_digest(["x"])
+        del arm["rows"][0]["paths_sha256"]
         self.assertEqual(rg.verdict(arm, base)[0], "no verdict")
 
     def test_different_golden_entries_give_no_verdict(self):
@@ -1394,6 +1445,8 @@ class PanelFloorTest(unittest.TestCase):
             b"#!/usr/bin/env -S -i -u LANG LC_ALL=C /bin/sh\n",
             b"#!/usr/bin/env --split-string=--unset=LANG LANG='a b' bash -e\n",
             b"#!/usr/bin/env -S LC_ALL=C /bin/busybox sh\n",
+            b"#!/usr/bin/env -S bash\\_-eu\n",
+            b"#!/usr/bin/env --split-string=sh\\_-e\n",
         ):
             self.assertTrue(pf.shell_interpreter(line), line)
         for line in (b"#!/usr/bin/env python3\n", b"#!/bin/busybox awk\n",
@@ -1440,12 +1493,13 @@ class PanelFloorGitTest(Tmp):
         self.assertTrue(pf.protected_changes(self.repo, head, end))
 
     def test_env_assignment_shell_keeps_the_full_panel_on_add_and_remove(self):
-        head = commit(self.repo, "add", {"bin/task": "#!/usr/bin/env -S LC_ALL=C sh\nexit 1\n"})
-        end = commit(self.repo, "delete", {"bin/task": None})
-        for base, new in ((self.base, head), (head, end)):
-            args = pf.panel_args(self.repo, base, new, list(pf.PANEL[:2]))
-            self.assertTrue(args["candidate_protected_panel"])
-            self.assertEqual(args["include"], list(pf.PANEL))
+        for command in ("-S LC_ALL=C sh", r"-S sh\_-e", r"--split-string=LC_ALL=C\_bash\_-u"):
+            head = commit(self.repo, "add", {"bin/task": f"#!/usr/bin/env {command}\nexit 1\n"})
+            end = commit(self.repo, "delete", {"bin/task": None})
+            for base, new in ((self.base, head), (head, end)):
+                args = pf.panel_args(self.repo, base, new, list(pf.PANEL[:2]))
+                self.assertTrue(args["candidate_protected_panel"])
+                self.assertEqual(args["include"], list(pf.PANEL))
 
     def test_advisory_quoted_plugin_selector_precedes_candidate_path_decoding(self):
         name = "plugins/yellow-review/hooks/é.js"
