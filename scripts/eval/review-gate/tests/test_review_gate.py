@@ -5,6 +5,7 @@ Run: python3 -m unittest discover scripts/eval/review-gate/tests
 """
 
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -12,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
@@ -31,15 +33,26 @@ def load(name, path):
 
 rg = load("review_gate_eval", EVAL)
 hv = load("review_gate_harvest", HARVEST)
+pf = load("review_gate_panel_floor", os.path.join(ROOT, "panel_floor.py"))
+
+
+def require_panel_source(test):
+    if (os.environ.get("EVAL_REVIEW_PANEL_FLOOR") != "1"
+            and not rg.panel_stage.matches_base(rg.panel_stage.ROOT)):
+        test.skipTest("production changed, regenerate the panel overlay before evaluation")
 
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COMMITTER_NAME": "t",
            "GIT_COMMITTER_EMAIL": "t@example.invalid", "GIT_CONFIG_GLOBAL": os.devnull,
            "GIT_CONFIG_NOSYSTEM": "1"}
 
 
+def fixture_env():
+    return {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, **GIT_ENV}
+
+
 def git(repo, *args):
     return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=True,
-                          env={**os.environ, **GIT_ENV}).stdout.strip()
+                          env=fixture_env()).stdout.strip()
 
 
 def write(path, text):
@@ -66,6 +79,9 @@ def lines(n, changed=None):
 
 class Tmp(unittest.TestCase):
     def setUp(self):
+        clean = mock.patch.dict(os.environ, fixture_env(), clear=True)
+        clean.start()
+        self.addCleanup(clean.stop)
         self.tmp = tempfile.mkdtemp(prefix="review-gate-test-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
 
@@ -157,7 +173,8 @@ class ClassifyPolicyTest(Tmp):
     """prepare's tier comes from the policy committed at the checkout's HEAD,
     the ref CI passes as --policy-ref, never from the working tree."""
 
-    def policy(self, tier):
+    @staticmethod
+    def policy(tier):
         return json.dumps({"version": 1, "default_tier": "medium",
                            "rules": [{"tier": tier, "why": "test", "paths": ["lib/*"]}]})
 
@@ -172,6 +189,7 @@ class ClassifyPolicyTest(Tmp):
         self.assertEqual(rg.classify(repo, base, head)["tier"], "low")
         commit(repo, "chore: raise lib", {})
         self.assertEqual(rg.classify(repo, base, head)["tier"], "high")
+        self.assertEqual(rg.classify(repo, base, head, policy_ref=head)["tier"], "low")
 
 
 class PipelineTest(Tmp):
@@ -201,7 +219,7 @@ class PipelineTest(Tmp):
         self.work = os.path.join(self.tmp, "work")
         self.log = os.path.join(self.tmp, "log")
         self.results = os.path.join(self.tmp, "results")
-        self.env = {**os.environ, "CLAUDE_BIN": STANDIN, "STANDIN_LOG": self.log,
+        self.env = {**fixture_env(), "CLAUDE_BIN": STANDIN, "STANDIN_LOG": self.log,
                     "STANDIN_RESPONSES": os.path.join(FIXTURES, "responses")}
 
     def cli(self, *args, env=None):
@@ -247,8 +265,187 @@ class PipelineTest(Tmp):
             "id": sid, "repo": "test/demo", "base": self.base, "tier": "low", "source": "test"}))
         write(os.path.join(self.controls, "synthetic", sid + ".patch"), patch)
 
+    def test_candidate_prepare_real_rows_and_reject_drift_before_launch(self):
+        require_panel_source(self)
+        root = (Path(self.tmp) / "reviewer").resolve()
+        rg.panel_stage.stage(root)
+        candidate = load("staged_review_gate", root / "scripts/eval/review-gate/eval.py")
+        self.add_synthetic("syn-clean", self.CLEAN_PATCH)
+        items = rg.load_items(self.cases, self.controls)
+        args = (self.work, items, {"test/demo": self.repo}, "sonnet")
+        selected = {"case-hit", "control-clean", "syn-clean"}
+        with self.assertRaisesRegex(SystemExit, "use --panel-floor-candidate"):
+            candidate.prepare(*args)
+        with self.assertRaisesRegex(SystemExit, "paired-base"):
+            candidate.prepare(*args, only=selected, panel_floor_candidate=True)
+        baseline = os.path.join(self.tmp, "baseline")
+        with mock.patch("sys.stdout", new_callable=io.StringIO):
+            rg.prepare(baseline, *args[1:], only=selected)
+            # The synthetic row is a plain lib/ edit. A new policy makes it
+            # high, but the pair must keep the original classification.
+            commit(self.repo, "raise risk", {
+                ".github/review-risk.json": ClassifyPolicyTest.policy("high")})
+            candidate.prepare(*args, only=selected, panel_floor_candidate=True, paired_base=baseline)
+            self.assertEqual(candidate.run(self.work, 1, dry_run=True), 0)
+        rows = candidate.read_matrix(self.work)
+        source = rg.reviewer_hash()
+        self.assertEqual(rows[0]["build"], {"arm": "panel-floor", "source_sha256": source,
+                                            "runner_sha256": rg.panel_stage.runner_snapshot(rg.panel_stage.ROOT),
+                                            "reviewer_sha256": candidate.reviewer_hash()})
+        self.assertNotEqual(rows[0]["build"]["reviewer_sha256"], source)
+        wrong_source = [{**r, "build": {**r["build"], "source_sha256": "a" * 64}} for r in rows]
+        for invalid in (wrong_source, [{**rows[0], "build": None}]):
+            with (mock.patch.object(candidate, "read_matrix", return_value=invalid),
+                  self.assertRaisesRegex(SystemExit, "different source reviewer")):
+                candidate.run(self.work, 1, dry_run=True)
+        with self.assertRaisesRegex(SystemExit, "unmodified source reviewer"):
+            candidate.prepare(os.path.join(self.tmp, "another"), *args[1:], only=selected,
+                              panel_floor_candidate=True, paired_base=self.work)
+        self.assertTrue(all(r["policy_ref"] == self.head for r in rows))
+        self.assertEqual({r["id"]: r["tier"] for r in rows},
+                         {r["id"]: r["tier"] for r in rg.read_matrix(baseline)})
+        manifest = json.loads((Path(self.work) / "items.json").read_text())
+        # Preserve the production manifest for grading even with --only.
+        self.assertEqual(set(manifest), {doc["id"] for _, doc, _ in items})
+        self.assertEqual({row["id"] for row in rows}, selected)
+        self.assertEqual({row["kind"] for row in rows}, {"case", "control", "synthetic"})
+        for row in rows:
+            inputs = json.loads(Path(row["args"]).read_text())
+            self.assertEqual(inputs["head"], manifest[row["id"]]["head"])
+            self.assertEqual(git(row["wt"], "rev-parse", "HEAD"), inputs["head"])
+            self.assertIn("lib/x.sh", inputs["changed_files"])
+            self.assertTrue(inputs["candidate_protected_panel"])
+            self.assertTrue(set(pf.PANEL).issubset(inputs["include"]))
+        # Move the source snapshot to a disposable copy so this test
+        # can edit a different reviewer without touching the checkout.
+        marker = candidate.panel_stage.STAGED
+        original_marker = marker.read_bytes()
+        paired = (Path(self.tmp) / "paired-source").resolve()
+        for rel in rg.panel_stage.SHARED_TREES:
+            shutil.copytree(rg.panel_stage.ROOT / rel, paired / rel, symlinks=True)
+        for rel in rg.panel_stage.RUNNER_FILES:
+            (paired / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(rg.panel_stage.ROOT / rel, paired / rel)
+        marker.write_text(json.dumps({**json.loads(original_marker), "source": str(paired)}))
+        candidate.panel_stage.check_stage()
+        for path in (paired / "scripts/ci/review-gate/ci.py", root / "scripts/ci/review-gate/ci.py",
+                     root / "scripts/eval/model-swap/eval.py",
+                     paired / "scripts/eval/review-gate/eval.py",
+                     next((root / "scripts/eval/review-gate/cases").glob("*.json"))):
+            with self.subTest(path=path):
+                original = path.read_bytes()
+                path.write_bytes(original + b"\n")
+                with self.assertRaisesRegex(SystemExit, "reviewer inputs changed since staging"):
+                    candidate.run(self.work, 1, dry_run=True)
+                path.write_bytes(original)
+        (paired / "plugins/yellow-core/agents/review/security-reviewer.md").write_text("new\n")
+        self.assertEqual(candidate.run_one(rows[0], self.work, STANDIN, 30),
+                         (rows[0]["id"], False, "inputs changed before launch"))
+        with self.assertRaisesRegex(SystemExit, "reviewer inputs changed since staging"):
+            candidate.prepare(*args, panel_floor_candidate=True)
+        with self.assertRaisesRegex(SystemExit, "reviewer inputs changed since staging"):
+            candidate.run(self.work, 1, dry_run=True)
+        marker.unlink()
+        with self.assertRaisesRegex(SystemExit, "stage marker"):
+            candidate.prepare(*args, panel_floor_candidate=True)
+        marker.write_bytes(original_marker)
+        staged_plugin = root / "plugins/yellow-linear/README.md"
+        previous = staged_plugin.read_bytes()
+        staged_plugin.write_bytes(previous + b"\n")
+        with self.assertRaisesRegex(SystemExit, "reviewer inputs changed since staging"):
+            candidate.prepare(*args, panel_floor_candidate=True)
+        staged_plugin.write_bytes(previous)
+        patch = candidate.panel_stage.PATCH
+        original = patch.read_bytes()
+        patch.write_bytes(original + b"\n")
+        with self.assertRaisesRegex(SystemExit, "patch differs"):
+            candidate.run(self.work, 1, dry_run=True)
+        patch.write_bytes(original)
+        helper = root / rg.panel_stage.HELPER
+        helper.write_text("drift\n")
+        with self.assertRaisesRegex(SystemExit, "inputs changed"):
+            candidate.run(self.work, 1, dry_run=True)
+        with self.assertRaisesRegex(SystemExit, "helper differs"):
+            candidate.prepare(*args, panel_floor_candidate=True)
+        helper.unlink()
+        with self.assertRaisesRegex(SystemExit, "use --panel-floor-candidate"):
+            candidate.prepare(*args)
+        self.assertEqual(self.logged(), [])
+
     CLEAN_PATCH = ("diff --git a/lib/x.sh b/lib/x.sh\n--- a/lib/x.sh\n+++ b/lib/x.sh\n"
                    "@@ -1,3 +1,3 @@\n line 1\n-line 2\n+line two\n line 3\n")
+
+    def test_golden_lines_count_lf_and_any_unterminated_tail_in_the_pinned_blob(self):
+        git(self.repo, "config", "core.autocrlf", "false")
+        (Path(self.repo) / "invalid").write_bytes(b"\xff\n")
+        head = commit(self.repo, "literal separators", {
+            "empty": "", "blank": "\n\n", "partial": "first\r\nsecond",
+            "cr": "a\rb\r", "unicode": "a\u2028b\u2029c\u0085d" * 10 + "\n",
+        })
+        for path, expected in (("empty", 0), ("blank", 2), ("partial", 2), ("cr", 1),
+                               ("unicode", 1), ("invalid", None), ("missing", None)):
+            with self.subTest(path=path):
+                self.assertEqual(rg.file_lines(self.repo, head, path), expected)
+        golden = {"file": "unicode", "line": 1, "match": ["unquoted"]}
+        finding = {"file": "unicode", "line": 20, "display": "Important", "title": "unquoted"}
+        self.assertTrue(rg.finding_matches(golden, finding, rg.file_lines(self.repo, head, "unicode")))
+        self.assertFalse(rg.finding_matches(golden, finding, 31))  # grader 2 counted Unicode separators
+
+    def test_grade_and_regrade_count_the_reviewed_blob_despite_git_replace(self):
+        longer = commit(self.repo, "longer", {"lib/x.sh": lines(30)})
+        original = git(self.repo, "rev-parse", self.head + ":lib/x.sh")
+        replacement = git(self.repo, "rev-parse", longer + ":lib/x.sh")
+        git(self.repo, "replace", original, replacement)
+        self.assertEqual(len(git(self.repo, "show", self.head + ":lib/x.sh").splitlines()), 30)
+        self.add_synthetic("syn-clean", self.CLEAN_PATCH)
+        self.prepare("--only", "case-hit,syn-clean")
+        row = next(r for r in rg.read_matrix(self.work) if r["id"] == "case-hit")
+        self.assertEqual(len((Path(row["wt"]) / "lib/x.sh").read_text().splitlines()), 10)
+        with mock.patch.dict(os.environ, self.env):
+            self.assertTrue(rg.run_one(row, self.work, STANDIN, 30)[1])
+        out = rg.load_output(self.work, row["id"])
+        finding = out["workflow"]["findings"][0]
+        finding["line"] = 20  # past the reviewed file, within its local replacement
+        rg.write_json(os.path.join(self.work, "out", "case-hit.json"), out)
+        summary = rg.summarize(self.work)
+        graded, = summary["rows"]
+        self.assertEqual((graded["golden_lines"], graded["hits"]), ([10], [True]))
+        # The same accepted output must grade identically with ordinary Git,
+        # a replacement blob, or a foreign hook exporting its own repository.
+        git(self.repo, "replace", "-d", original)
+        self.assertEqual(rg.summarize(self.work), summary)
+        git(self.repo, "replace", original, replacement)
+        foreign = Path(self.tmp) / "foreign"
+        foreign.mkdir()
+        git(foreign, "init", "-q")
+        git(foreign, "remote", "add", "origin", "https://github.com/foreign/repo.git")
+        overrides = {"GIT_DIR": str(foreign / ".git"), "GIT_WORK_TREE": str(foreign),
+                     "GIT_INDEX_FILE": str(foreign / "index")}
+        with mock.patch.dict(os.environ, overrides):
+            gate = load("review_gate_foreign", EVAL)
+            self.assertEqual(gate.REPO, rg.REPO)
+            self.assertEqual(gate.checkout_digest(row["wt"], self.head), out["eval_checkout_sha256"])
+            self.assertEqual(gate.summarize(self.work), summary)
+            # Re-evaluate a previously unmatched finding in the same environment.
+            graded.update(hit=0, hits=[False], unmatched=[finding])
+            dirs = gate.repo_dirs(["test/demo=" + self.repo])
+            self.assertNotIn("foreign/repo", dirs)
+            items = gate.current_items(self.cases, self.controls, dirs)
+            regraded = gate.regrade(summary, items, dirs)
+            self.assertEqual(regraded["rows"][0]["golden_lines"], [10])
+            self.assertEqual((regraded["golden_hit"], regraded["recall"]), (1, 1.0))
+            self.assertTrue(all(os.environ[k] == v for k, v in overrides.items()))
+        self.assertFalse((foreign / "index").exists())
+        # The documented CLI revisits a grader-2 miss, retaining the raw summary.
+        old, new = Path(self.tmp) / "summary.json", Path(self.tmp) / "summary-grader3.json"
+        summary.update(grader=2, golden_hit=0, cases_found=0, recall=0.0)
+        rg.write_json(str(old), summary)
+        result = self.cli("regrade", str(old), "--out", str(new),
+                          "--cases", self.cases, "--controls", self.controls,
+                          "--repo-dir", "test/demo=" + self.repo, env={**self.env, **overrides})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(old.read_text()), summary)
+        self.assertEqual(json.loads(new.read_text()), regraded)
 
     def test_synthetic_control_is_built_from_base_plus_patch(self):
         self.add_synthetic("syn-clean", self.CLEAN_PATCH)
@@ -434,6 +631,329 @@ class PipelineTest(Tmp):
             self.assertIn("inputs changed since prepare for case-hit; run prepare again", res.stderr)
         self.assertEqual(self.logged(), [])
 
+    def test_runner_only_change_stops_launch_and_pairing_despite_matching_args_and_plugins(self):
+        self.prepare("--only", "case-hit")
+        row, = rg._validated_rows(self.work)
+        root = Path(self.tmp) / "runner"
+        for rel in rg.panel_stage.RUNNER_FILES:
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(rg.panel_stage.ROOT / rel, root / rel)
+        runner = root / "scripts/eval/review-gate/eval.py"
+        with mock.patch.object(rg.panel_stage, "ROOT", root):
+            self.assertEqual(rg.stale_rows([row]), [])
+            runner.write_bytes(runner.read_bytes() + b"\ndef run_env(): return {}\n")
+            args = json.loads(Path(row["args"]).read_text())
+            self.assertEqual(rg.row_fingerprint(row["args"], args["diff_path"], row["model"],
+                                                rg.reviewer_hash()), row["fingerprint"])
+            self.assertEqual(rg.stale_rows([row]), ["case-hit"])
+            self.assertEqual(rg.run_one(row, self.work, STANDIN, 30),
+                             ("case-hit", False, "inputs changed before launch"))
+            with self.assertRaisesRegex(SystemExit, "unmodified source reviewer and runner"):
+                rg.prepare(os.path.join(self.tmp, "paired"), rg.load_items(self.cases, self.controls),
+                           {"test/demo": self.repo}, "sonnet", only={"case-hit"}, paired_base=self.work)
+        self.assertEqual(self.logged(), [])
+        with (mock.patch.dict(os.environ, self.env),
+              mock.patch.object(rg.panel_stage, "runner_snapshot",
+                                side_effect=[row["build"]["runner_sha256"], "d" * 64])):
+            self.assertEqual(rg.run_one(row, self.work, STANDIN, 30),
+                             ("case-hit", False, "inputs changed during review"))
+        self.assertFalse(rg.load_output(self.work, row["id"]))
+
+    def test_preflight_rejects_dirty_and_switched_worktrees(self):
+        self.prepare("--only", "case-hit")
+        row, = rg.read_matrix(self.work)
+        wt = Path(row["wt"])
+        tracked = wt / "lib/x.sh"
+        untracked = wt / "notes.md"
+        tracked.write_text("edited\n")
+        self.assertIn("case-hit", self.cli("run", self.work, "--dry-run").stderr)
+        git(wt, "add", "--", "lib/x.sh")
+        self.assertEqual(rg.stale_rows([row]), ["case-hit"])
+        git(wt, "restore", "--source=HEAD", "--staged", "--worktree", "--", "lib/x.sh")
+        untracked.write_text("extra context\n")
+        self.assertEqual(rg.stale_rows([row]), ["case-hit"])
+        untracked.unlink()
+        self.assertEqual(rg.stale_rows([row]), [])
+        git(wt, "checkout", "--quiet", "--detach", self.base)
+        self.assertIn("case-hit", self.cli("run", self.work).stderr)
+        self.assertEqual(rg.run_one(row, self.work, STANDIN, 30),
+                         ("case-hit", False, "worktree changed before launch"))
+        self.assertEqual(self.logged(), [])
+
+    def test_worker_discards_output_when_its_worktree_changes_during_review(self):
+        self.prepare("--only", "case-hit")
+        row, = rg.read_matrix(self.work)
+        with (mock.patch.dict(os.environ, self.env),
+              mock.patch.object(rg, "_checkout_matches", side_effect=(True, False))):
+            result = rg.run_one(row, self.work, STANDIN, 30)
+        self.assertEqual(result, ("case-hit", False, "worktree changed during review"))
+        self.assertEqual(self.logged(), ["case-hit.json"])
+        self.assertFalse(rg.load_output(self.work, row["id"]))
+        self.assertTrue((Path(self.work) / "out/case-hit.bad").is_file())
+
+    def test_index_flags_cannot_hide_changes_at_preflight_or_pairing(self):
+        self.prepare("--only", "case-hit")
+        row, = rg.read_matrix(self.work)
+        wt = Path(row["wt"])
+        tracked = wt / "lib/x.sh"
+        original = tracked.read_bytes()
+        for flag in ("assume-unchanged", "skip-worktree"):
+            with self.subTest(flag=flag):
+                git(wt, "update-index", "--" + flag, "lib/x.sh")
+                self.assertIsNone(rg.checkout_digest(wt, self.head))
+                tracked.write_text("edited\n")
+                self.assertEqual(git(wt, "status", "--porcelain"), "")
+                self.assertEqual(rg.stale_rows([row]), ["case-hit"])
+                with self.assertRaisesRegex(SystemExit, "baseline worktree changed"):
+                    rg.prepare(os.path.join(self.tmp, "pair"), rg.load_items(self.cases, self.controls),
+                               {"test/demo": self.repo}, "sonnet", only={"case-hit"}, paired_base=self.work)
+                tracked.write_bytes(original)
+                git(wt, "update-index", "--no-" + flag, "lib/x.sh")
+                self.assertEqual(rg.stale_rows([row]), [])
+        self.assertEqual(self.logged(), [])
+
+    def test_clean_lf_and_crlf_checkouts_do_not_pair(self):
+        git(self.repo, "config", "core.autocrlf", "false")
+        self.prepare("--only", "case-hit")
+        row, = rg.read_matrix(self.work)
+        paired = Path(self.tmp) / "paired"
+        git(self.repo, "config", "core.autocrlf", "true")
+        with self.assertRaisesRegex(SystemExit, "different materialized worktrees"):
+            rg.prepare(str(paired), rg.load_items(self.cases, self.controls), {"test/demo": self.repo},
+                       "sonnet", only={"case-hit"}, paired_base=self.work)
+        wt = paired / "wt/case-hit"
+        self.assertEqual(git(wt, "status", "--porcelain"), "")
+        self.assertEqual(git(wt, "rev-parse", "HEAD"), self.head)
+        self.assertEqual(git(row["wt"], "status", "--porcelain"), "")
+        self.assertIn(b"\r\n", (wt / "lib/x.sh").read_bytes())
+        self.assertNotIn(b"\r\n", (Path(row["wt"]) / "lib/x.sh").read_bytes())
+        self.assertFalse((paired / "matrix.json").exists())
+
+    def test_checkout_and_status_share_user_autocrlf_but_not_a_foreign_index(self):
+        config = Path(self.tmp) / "gitconfig"
+        config.write_text("[core]\n\tautocrlf = true\n")
+        overrides = {"GIT_CONFIG_GLOBAL": str(config), "GIT_DIR": str(Path(self.tmp) / "foreign"),
+                     "GIT_INDEX_FILE": str(Path(self.tmp) / "other.index")}
+        items = rg.load_items(self.cases, self.controls)
+        args = (items, {"test/demo": self.repo}, "sonnet")
+        with (mock.patch.dict(os.environ, overrides), mock.patch("sys.stdout", new_callable=io.StringIO)):
+            rg.prepare(self.work, *args, only={"case-hit"})
+            row, = rg._validated_rows(self.work)
+            self.assertIn(b"\r\n", (Path(row["wt"]) / "lib/x.sh").read_bytes())
+            paired = os.path.join(self.tmp, "other")
+            rg.prepare(paired, *args, only={"case-hit"}, paired_base=self.work)
+            after, = rg._validated_rows(paired)
+            self.assertEqual(row["checkout_sha256"], after["checkout_sha256"])
+            self.assertTrue(all(os.environ[name] == value for name, value in overrides.items()))
+            self.assertFalse(Path(overrides["GIT_INDEX_FILE"]).exists())
+
+    def test_digest_checks_mode_at_launch_and_acceptance_even_if_git_ignores_it(self):
+        git(self.repo, "config", "core.filemode", "false")
+        self.prepare("--only", "case-hit")
+        row, = rg._validated_rows(self.work)
+        path = Path(row["wt"]) / "lib/x.sh"
+        mode = path.stat().st_mode
+        env = rg.run_env
+
+        def drift():
+            path.chmod(mode ^ 0o100)
+            return env()
+
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(rg, "run_env", drift):
+            self.assertEqual(rg.run_one(row, self.work, STANDIN, 30),
+                             ("case-hit", False, "worktree changed during review"))
+        self.assertEqual(git(row["wt"], "status", "--porcelain"), "")
+        self.assertFalse(rg.load_output(self.work, row["id"]))
+        self.assertEqual(rg.run_one(row, self.work, STANDIN, 30),
+                         ("case-hit", False, "worktree changed before launch"))
+        path.chmod(mode)
+        self.assertEqual(rg.stale_rows([row]), [])
+
+    def test_materialized_digest_includes_link_target_without_following_it(self):
+        root = os.fsencode(self.tmp)
+        link = Path(self.tmp) / "link"
+        link.symlink_to("one")
+        before = rg._materialized_digest(root, [b"H link"])
+        self.assertTrue(rg._sha256(before))
+        link.unlink()
+        link.symlink_to("two")
+        self.assertNotEqual(rg._materialized_digest(root, [b"H link"]), before)
+        self.assertIsNone(rg._materialized_digest(root, [b"H link/nested"]))
+
+    def test_worker_rechecks_queued_diff_args_and_reviewer_before_and_after_launch(self):
+        self.prepare("--only", "case-hit")
+        row, = rg._validated_rows(self.work)
+        self.assertEqual(rg.run_one({**row, "advisory_sha256": None}, self.work, STANDIN, 30),
+                         ("case-hit", False, "inputs changed before launch"))
+        args = Path(row["args"])
+        for path in (Path(json.loads(args.read_text())["diff_path"]), args):
+            with self.subTest(path=path.name):
+                data = path.read_bytes()
+                path.write_bytes(data + b" ")
+                self.assertEqual(rg.run_one(row, self.work, STANDIN, 30),
+                                 ("case-hit", False, "inputs changed before launch"))
+                path.write_bytes(data)
+                self.assertEqual(self.logged(), [])
+                env = rg.run_env
+
+                def drift():
+                    path.write_bytes(data + b" ")
+                    return env()
+
+                with mock.patch.dict(os.environ, self.env), mock.patch.object(rg, "run_env", drift):
+                    result = rg.run_one(row, self.work, STANDIN, 30)
+                self.assertEqual(result, ("case-hit", False, "inputs changed during review"))
+                self.assertEqual(self.logged(), ["case-hit.json"])
+                self.assertFalse(rg.load_output(self.work, row["id"]))
+                self.assertTrue((Path(self.work) / "out/case-hit.bad").is_file())
+                (Path(self.work) / "out/case-hit.bad").unlink()
+                path.write_bytes(data)
+                shutil.rmtree(self.log)
+        with (mock.patch.dict(os.environ, self.env),
+              mock.patch.object(rg, "reviewer_hash", side_effect=[rg.reviewer_hash(), "drift"])):
+            self.assertEqual(rg.run_one(row, self.work, STANDIN, 30),
+                             ("case-hit", False, "inputs changed during review"))
+        self.assertFalse(rg.load_output(self.work, row["id"]))
+
+    def test_paired_subset_retains_manifest_coverage_and_materialized_inputs(self):
+        self.check_paired_subset({"case-hit", "control-clean"})
+
+    def test_reduced_case_directories_cannot_register_themselves(self):
+        for folder, keep in ((self.cases, "case-hit"), (self.controls, "control-clean")):
+            for path in Path(folder).glob("*.json"):
+                if path.stem != keep:
+                    path.unlink()
+        self.check_paired_subset(None)
+
+    def check_paired_subset(self, only):
+        require_panel_source(self)
+        self.prepare(*(["--only", ",".join(sorted(only))] if only else []))
+        root = (Path(self.tmp) / "reviewer").resolve()
+        rg.panel_stage.stage(root)
+        candidate = load("subset_review_gate", root / "scripts/eval/review-gate/eval.py")
+        other = os.path.join(self.tmp, "paired")
+        items = rg.load_items(self.cases, self.controls)
+        summaries = []
+        with mock.patch.dict(os.environ, self.env), mock.patch("sys.stdout", new_callable=io.StringIO):
+            candidate.prepare(other, items, {"test/demo": self.repo}, "sonnet",
+                              only=only, paired_base=self.work,
+                              panel_floor_candidate=True)
+            for code, work in ((rg, self.work), (candidate, other)):
+                for row in code._validated_rows(work):
+                    self.assertEqual(code.run_one(row, work, STANDIN, 30), (row["id"], True, ""))
+                summary = code.summarize(work)
+                self.assertEqual(summary["manifest_ids"], sorted(doc["id"] for _, doc, _ in items))
+                self.assertEqual(len(summary["manifest_ids"]), 5 if only else 2)
+                self.assertTrue(rg._sha256(summary["manifest_sha256"]))
+                self.assertEqual(summary["complete"], 2)
+                self.assertEqual(summary["missing"], [])
+                for row in summary["rows"]:
+                    out = code.load_output(work, row["id"])
+                    self.assertEqual(out["eval_checkout_sha256"], row["checkout_sha256"])
+                    self.assertEqual(out["eval_manifest_sha256"], summary["manifest_sha256"])
+                summaries.append(summary)
+        self.assertEqual(rg.verdict(summaries[1], summaries[0]),
+                         ("no verdict", "the panel needs the full registered manifest in both arms"))
+        self.assertEqual(rg.verdict(summaries[0], summaries[0])[0], "drop")
+        out = rg.load_output(self.work, "case-hit")
+        out.pop("eval_manifest_sha256")
+        rg.write_json(os.path.join(self.work, "out", "case-hit.json"), out)
+        self.assertIsNone(rg.summarize(self.work)["manifest_sha256"])
+        out.pop("eval_checkout_sha256")
+        rg.write_json(os.path.join(self.work, "out", "case-hit.json"), out)
+        self.assertEqual(rg.summarize(self.work)["missing"], ["case-hit"])
+
+    def test_manifest_change_without_a_row_change_cannot_certify_the_original_run(self):
+        self.prepare("--only", "case-hit")
+        row, = rg._validated_rows(self.work)
+        with mock.patch.dict(os.environ, self.env):
+            self.assertEqual(rg.run_one(row, self.work, STANDIN, 30), ("case-hit", True, ""))
+        before = rg.summarize(self.work)
+        path = Path(self.work) / "items.json"
+        items = json.loads(path.read_text())
+        items["case-hit"]["source"] = "different origin"
+        path.write_text(json.dumps(items))
+        after = rg.summarize(self.work)
+        self.assertEqual(before["grading_set"], after["grading_set"])
+        self.assertEqual(before["manifest_ids"], after["manifest_ids"])
+        self.assertIsNone(after["manifest_sha256"])
+        with self.assertRaisesRegex(SystemExit, "manifest changed"):
+            rg._validated_rows(self.work)
+        with self.assertRaisesRegex(SystemExit, "manifest changed"):
+            rg.prepare(os.path.join(self.tmp, "pair"), rg.load_items(self.cases, self.controls),
+                       {"test/demo": self.repo}, "sonnet", only={"case-hit"}, paired_base=self.work)
+
+    def test_reprepared_manifest_blocks_resume_before_any_launch_but_allows_diagnostics(self):
+        self.prepare("--only", "case-miss")
+        row, = rg._validated_rows(self.work)
+        with mock.patch.dict(os.environ, self.env):
+            self.assertEqual(rg.run_one(row, self.work, STANDIN, 30), ("case-miss", True, ""))
+        shutil.rmtree(self.log)
+        cache = Path(self.work) / "out/case-miss.json"
+        original = cache.read_bytes()
+        before = rg.summarize(self.work)
+        # The revised source is outside this row. The new, uncached row sorts first.
+        path = Path(self.cases) / "case-hit.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), "source": "new origin"}))
+        self.prepare("--only", "case-hit,case-miss")
+        first, cached = rg._validated_rows(self.work)
+        self.assertEqual((first["id"], cached["fingerprint"]), ("case-hit", row["fingerprint"]))
+        self.assertNotEqual(cached["manifest_sha256"], row["manifest_sha256"])
+        after = rg.summarize(self.work)
+        self.assertEqual(after["rows"], before["rows"])
+        self.assertIsNone(after["manifest_sha256"])
+        for flags in (("--dry-run",), (), ("--retry-incomplete",)):
+            with self.subTest(flags=flags):
+                res = self.cli("run", self.work, *flags)
+                self.assertNotEqual(res.returncode, 0)
+                self.assertIn("manifest", res.stderr)
+                self.assertIn("fresh directory", res.stderr)
+                self.assertEqual(self.logged(), [])
+                self.assertEqual(cache.read_bytes(), original)
+
+    def test_unreadable_or_unidentified_cache_cannot_authorize_another_launch(self):
+        self.prepare("--only", "case-hit")
+        cache = Path(self.work) / "out/case-hit.json"
+        with mock.patch.object(rg, "run_one") as launch:
+            for raw in (b"{", b"null", b"{}", b'{"eval_manifest_sha256":false}'):
+                cache.write_bytes(raw)
+                with self.subTest(raw=raw), self.assertRaisesRegex(SystemExit, "manifest"):
+                    rg.run(self.work, 1, dry_run=False, retry_incomplete=True)
+                self.assertEqual(cache.read_bytes(), raw)
+            cache.unlink()
+            cache.symlink_to("missing.json")
+            with self.assertRaisesRegex(SystemExit, "manifest"):
+                rg.run(self.work, 1, dry_run=False)
+            launch.assert_not_called()
+
+    def test_pair_refuses_different_ids_or_effective_tier(self):
+        self.prepare("--only", "case-hit")
+        work = os.path.join(self.tmp, "paired-work")
+        items = rg.load_items(self.cases, self.controls)
+        args = (work, items, {"test/demo": self.repo}, "sonnet")
+        with self.assertRaisesRegex(SystemExit, "different row"):
+            rg.prepare(*args, paired_base=self.work)
+        with (mock.patch.object(rg, "classify", return_value={"tier": "low"}),
+              self.assertRaisesRegex(SystemExit, "effective tier")):
+            rg.prepare(*args, only={"case-hit"}, paired_base=self.work)
+        self.assertFalse(os.path.exists(os.path.join(work, "matrix.json")))
+        matrix = Path(self.work) / "matrix.json"
+        row, = rg.read_matrix(self.work)
+        for invalid, message in (({"policy_ref": "HEAD"}, "policy commit"), ({"tier": "low"}, "effective tier")):
+            matrix.write_text(json.dumps([{**row, **invalid}]))
+            with self.assertRaisesRegex(SystemExit, message):
+                rg.prepare(*args, only={"case-hit"}, paired_base=self.work)
+        wrong = {"arm": "baseline", "reviewer_sha256": "a" * 64, "source_sha256": "a" * 64}
+        matrix.write_text(json.dumps([{**row, "build": wrong}]))
+        with self.assertRaisesRegex(SystemExit, "unmodified source reviewer"):
+            rg.prepare(*args, only={"case-hit"}, paired_base=self.work)
+        matrix.write_text(json.dumps([row]))
+        diff = Path(json.loads(Path(row["args"]).read_text())["diff_path"])
+        diff.write_bytes(diff.read_bytes() + b" ")
+        with self.assertRaisesRegex(SystemExit, "baseline inputs changed"):
+            rg.prepare(*args, only={"case-hit"}, paired_base=self.work)
+        self.assertEqual(self.logged(), [])
+
     def test_grade_counts_recall_fp_and_incomplete(self):
         self.prepare()
         self.cli("run", self.work)
@@ -456,6 +976,10 @@ class PipelineTest(Tmp):
         with open(os.path.join(self.work, "summary.json"), encoding="utf-8") as handle:
             summary = json.load(handle)
         self.assertEqual(summary["date"], "2026-11-02")
+        self.assertEqual(summary["build"]["arm"], "baseline")
+        self.assertEqual(summary["build"]["reviewer_sha256"], rg.reviewer_hash())
+        self.assertEqual(summary["build"], rg.load_output(self.work, "case-hit")["eval_build"])
+        self.assertTrue(all(len(r["advisory_sha256"]) == 64 for r in summary["rows"]))
         # An edited golden entry keeps every id but changes the grading set.
         items_path = os.path.join(self.work, "items.json")
         with open(items_path, encoding="utf-8") as handle:
@@ -602,7 +1126,19 @@ class GradeMathTest(unittest.TestCase):
 
     def summary(self, recall, fp, agents, cost=1.0, ids=("a", "b")):
         return {"recall": recall, "fp_rate": fp, "mean_cost_usd": cost, "mean_agents": agents,
-                "missing": [], "incomplete": [], "rows": [{"id": i} for i in ids]}
+                "missing": [], "incomplete": [], "rows": [{"id": i, "tier": "medium"} for i in ids]}
+
+    def test_verdict_compares_effective_tiers_by_row_id(self):
+        base = self.summary(0.5, 0.1, 10)
+        new = self.summary(0.9, 0.0, 5, ids=("b", "a"))
+        base["rows"][0]["tier"] = new["rows"][1]["tier"] = "high"
+        self.assertEqual(rg.verdict(new, base)[0], "keep")
+        new["rows"][0]["tier"] = "low"
+        decision, why = rg.verdict(new, base)
+        self.assertEqual(decision, "no verdict")
+        self.assertIn("effective tier", why)
+        del new["rows"][0]["tier"]
+        self.assertEqual(rg.verdict(new, base)[0], "no verdict")
 
     def test_keep_drop_rule(self):
         v = lambda new, base: rg.verdict(new, base)[0]
@@ -614,6 +1150,67 @@ class GradeMathTest(unittest.TestCase):
         self.assertEqual(v(self.summary(0.4, 0.0, 5), base), "drop")
         self.assertEqual(v(self.summary(0.9, 0.0, 5, ids=("a",)), base), "no verdict")
         self.assertEqual(v({**self.summary(0.9, 0.0, 5), "incomplete": [{"id": "a"}]}, base), "no verdict")
+
+    def panel_pair(self):
+        locked = rg.panel_stage.verified_lock()["corpus"]
+        items = rg.load_items(os.path.join(ROOT, "cases"), os.path.join(ROOT, "controls"))
+        kinds = {doc["id"]: kind for kind, doc, _ in items}
+        self.assertEqual(rg.manifest_digest(kinds), locked["rows_sha256"])
+        source = rg._source_build("a" * 64, "c" * 64)
+        staged = {**source, "arm": "panel-floor", "reviewer_sha256": "b" * 64}
+        base = {**self.summary(0.5, 0.1, 10, ids=kinds), "build": source}
+        arm = {**self.summary(0.9, 0.1, 5, ids=kinds), "build": staged}
+        for summary in (base, arm):
+            summary.update(manifest_ids=sorted(kinds), manifest_sha256=locked["manifest_sha256"],
+                           grading_set=locked["grading_set"])
+            for row in summary["rows"]:
+                row["kind"] = kinds[row["id"]]
+                row["advisory_sha256"] = rg.manifest_digest(row["id"])
+                row["checkout_sha256"] = "e" * 64
+                row["paths_sha256"] = rg.panel_paths_digest(["src/main.ts"])
+        return base, arm
+
+    def test_panel_verdict_requires_the_original_source_and_same_pre_floor_inputs(self):
+        base, arm = self.panel_pair()
+        source, staged = base["build"], arm["build"]
+        self.assertEqual(rg.verdict(arm, base)[0], "keep")
+        for replacement in (None, "f" * 64):
+            arm["rows"][0]["checkout_sha256"] = replacement
+            self.assertIn("materialized", rg.verdict(arm, base)[1])
+        arm["rows"][0]["checkout_sha256"] = "e" * 64
+        for ids in (None, ["a", "b", "omitted"]):
+            self.assertIn("manifest", rg.verdict({**arm, "manifest_ids": ids},
+                                                 {**base, "manifest_ids": ids})[1])
+        for edit in ({"manifest_sha256": None}, {"manifest_sha256": "0" * 64},
+                     {"grading_set": "new"}, {"grading_set": None}):
+            self.assertIn("manifest", rg.verdict({**arm, **edit}, {**base, **edit})[1])
+        for summary in (arm, base):
+            summary["rows"][0]["kind"] = "control"
+        self.assertIn("manifest", rg.verdict(arm, base)[1])
+        base, arm = self.panel_pair()
+        for build in (staged, {**staged, "reviewer_sha256": "c" * 64}, {},
+                      {**source, "runner_sha256": "d" * 64}, {**source, "runner_sha256": None},
+                      {**source, "reviewer_sha256": "c" * 64}):
+            self.assertEqual(rg.verdict(arm, {**base, "build": build})[0], "no verdict")
+        arm["rows"][0]["advisory_sha256"] = "f" * 64
+        self.assertEqual(rg.verdict(arm, base)[0], "no verdict")
+        del arm["rows"][0]["advisory_sha256"]
+        self.assertEqual(rg.verdict(arm, base)[0], "no verdict")
+
+    def test_panel_verdict_names_holdouts_even_when_apparent_recall_improves(self):
+        base, arm = self.panel_pair()
+        rid = arm["rows"][0]["id"]
+        for original, actual in [(['"medium/\\303\\251.md"'], ["medium/é.md"]),
+                                 (["src/public.ts"], ["src/auth/retire.ts", "src/public.ts"]),
+                                 (["a.md"], ["b.md"]), (["--- End.md"], ["--- End.md"]),
+                                 (["a\u2028b.md"], ["a\u2028b.md"])]:
+            base["rows"][0]["paths_sha256"] = rg.panel_paths_digest(original)
+            arm["rows"][0]["paths_sha256"] = rg.panel_paths_digest(actual)
+            self.assertEqual(rg.verdict(arm, base),
+                             ("no verdict", "panel path holdouts (compare separately): " + rid))
+        base["rows"][0]["paths_sha256"] = rg.panel_paths_digest(["x"])
+        del arm["rows"][0]["paths_sha256"]
+        self.assertEqual(rg.verdict(arm, base)[0], "no verdict")
 
     def test_different_golden_entries_give_no_verdict(self):
         base = {**self.summary(0.5, 0.1, 10), "grading_set": "aaaa"}
@@ -632,6 +1229,7 @@ class GradeMathTest(unittest.TestCase):
 
     def test_different_grader_gives_no_verdict(self):
         base = self.summary(0.5, 0.1, 10)  # no grader key: graded by rules 1
+        self.assertEqual(rg.verdict({**base, "grader": rg.GRADER}, {**base, "grader": 2})[0], "no verdict")
         decision, why = rg.verdict({**self.summary(0.9, 0.0, 5), "grader": rg.GRADER}, base)
         self.assertEqual(decision, "no verdict")
         self.assertIn("regrade", why)
@@ -750,7 +1348,7 @@ class HarvestGitTest(Tmp):
 
         def dated(day, message, files):
             env = {"GIT_AUTHOR_DATE": day + "T12:00:00Z", "GIT_COMMITTER_DATE": day + "T12:00:00Z"}
-            with mock.patch.dict(os.environ, env):
+            with mock.patch.dict(GIT_ENV, env):
                 return commit(repo, message, files)
 
         dated("2026-08-01", "chore: init", {"README.md": "x\n"})
@@ -859,7 +1457,7 @@ class HarvestBotsTest(Tmp):
         os.symlink(shutil.which("git"), os.path.join(bin_dir, "git"))
         res = subprocess.run([sys.executable, HARVEST, "--repo-dir", repo, "--repo", "test/demo",
                               "--ref", "main", "--bots", "--ci"], capture_output=True, text=True, check=False,
-                             env={**os.environ, **GIT_ENV, "PATH": bin_dir})
+                             env={**fixture_env(), "PATH": bin_dir})
         self.assertEqual(res.returncode, 0, res.stderr)
         out = json.loads(res.stdout)
         self.assertEqual(out["sources"], {"git": "ok", "bots": "skipped: gh not found",
@@ -1041,6 +1639,313 @@ class HarvestCiTest(Tmp):
         self.assertEqual([c["run_id"] for c in found], [2])
         self.assertEqual(found[0]["previous"], "success")
         self.assertEqual(found[0]["failed_jobs"], [{"job": "test", "steps": ["bats"]}])
+
+
+class PanelFloorTest(unittest.TestCase):
+    def test_candidate_does_not_diverge_from_the_ci_roster(self):
+        self.assertEqual(pf.PANEL, rg.ci.ORDER)
+
+    def test_cannot_prepare_a_candidate_on_the_unmodified_reviewer(self):
+        with self.assertRaisesRegex(SystemExit, "panel_stage.py --stage"):
+            rg.prepare("", [], {}, "sonnet", panel_floor_candidate=True)
+
+    def test_stage_rejects_nested_destinations_and_symlinked_sources(self):
+        stage = rg.panel_stage
+        with self.assertRaisesRegex(ValueError, "outside the checkout"):
+            stage.stage(stage.ROOT / "nested")
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / "base"
+            linked = base / stage.WORKFLOW
+            linked.parent.mkdir(parents=True)
+            linked.symlink_to(stage.ROOT / stage.WORKFLOW)
+            dest = Path(tmp) / "stage"
+            with mock.patch.object(stage, "ROOT", base):
+                with self.assertRaisesRegex(ValueError, "linked panel input"):
+                    stage.stage(dest)
+            self.assertFalse(dest.exists())
+
+    def test_failed_apply_stays_marked_as_an_incomplete_candidate(self):
+        require_panel_source(self)
+        stage = rg.panel_stage
+        run = subprocess.run
+
+        def fail_apply(args, **kwargs):
+            if args[:2] == ["git", "apply"]:
+                raise subprocess.CalledProcessError(1, args)
+            return run(args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "stage"
+            with mock.patch.object(stage.subprocess, "run", side_effect=fail_apply):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    stage.stage(root)
+            self.assertFalse((root / stage.HELPER).exists())
+            failed = load("failed_stage", root / "scripts/eval/review-gate/panel_stage.py")
+            self.assertTrue(failed.is_staged())
+            with self.assertRaisesRegex(ValueError, "wrong panel build"):
+                failed.check_stage()
+
+    def test_staging_refuses_to_overwrite_or_mix_inputs(self):
+        require_panel_source(self)
+        stage = rg.panel_stage
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "reviewer"
+            stage.stage(root)
+            stage.check_files(root, True)
+            with self.assertRaises(FileExistsError):
+                stage.stage(root)
+            with self.assertRaisesRegex(ValueError, "wrong panel build"):
+                stage.check_files(root, False)
+            (root / stage.HELPER).write_text("drift\n")
+            with self.assertRaisesRegex(ValueError, "helper differs"):
+                stage.check_files(root, True)
+            (root / stage.WORKFLOW).write_text("drift\n")
+            with self.assertRaisesRegex(ValueError, "wrong panel build"):
+                stage.check_files(root, True)
+
+    def test_production_hotfix_disables_the_overlay_without_bypassing_verification(self):
+        stage = rg.panel_stage
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for rel in (stage.WORKFLOW, stage.REFERENCE):
+                (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                (root / rel).write_text("production hotfix\n")
+            self.assertFalse(stage.matches_base(root))
+            with self.assertRaisesRegex(ValueError, "wrong panel build"):
+                stage.apply_overlay(root)
+            self.assertFalse((root / stage.HELPER).exists())
+            with mock.patch.object(stage, "PATCH", root / stage.REFERENCE):
+                with self.assertRaisesRegex(ValueError, "patch differs"):
+                    stage.check_files(root, False)
+
+    def test_auth_paths_include_compounds_and_exclude_authorship(self):
+        for name in ("JWTAuthMiddleware", "OAuth2Middleware", "OAuthClient", "useOAuth2",
+                     "jwtauth", "authmiddleware", "oauthclient", "reauthenticate", "AuthOrigin",
+                     "JWTOAuth2Verifier", "handleAuth", "OAuth2", "HTTPAuthorization",
+                     "Auth0Provider", "LambdaAuthorizer", "unauthorized", "cryptographic",
+                     "unauthenticated", "Authorisation", "UnauthorizedError"):
+            with self.subTest(name=name):
+                self.assertTrue(pf.protected_path(f"src/{name}.ts".encode()))
+        for name in ("authorship", "Authors", "AutoFormat", "AuthoredBy", "biographical"):
+            with self.subTest(name=name):
+                self.assertFalse(pf.protected_path(f"docs/{name}.md".encode()))
+
+    def test_plural_auth_components_keep_the_floor(self):
+        for path in (b"app/authorizers/guard.ts", b"src/authenticators/index.js",
+                     b"authorizations.ts", b"src/Authorisations.php", b"authentications",
+                     b"JWTAuthorisers.js"):
+            with self.subTest(path=path):
+                self.assertTrue(pf.protected_path(path))
+
+    def test_shell_shebang_matches_absolute_paths_after_env_s(self):
+        self.assertTrue(pf.env_shell(["env"] * pf.SHEBANG_LIMIT + ["python3"]))
+        self.assertFalse(pf.shell_interpreter(b"#!/usr/bin/env -S " + b"env " * 60 + b"python3 sh\n"))
+        for line in (
+            b"#!/usr/bin/env -S /bin/bash -eu\n",
+            b"#!/usr/bin/env -S bash -eu\n",
+            b"#!/bin/dash\n",
+            b"#!/bin/mksh\n",
+            b"#!/usr/bin/env mksh\n",
+            b"#!/bin/busybox sh\n",
+            b"#!/usr/bin/env -S /bin/busybox ash -e\n",
+            b"#!/usr/bin/env -S -i -u LANG LC_ALL=C /bin/sh\n",
+            b"#!/usr/bin/env --split-string=--unset=LANG LANG='a b' bash -e\n",
+            b"#!/usr/bin/env -S LC_ALL=C /bin/busybox sh\n",
+            b"#!/usr/bin/env -S bash\\_-eu\n",
+            b"#!/usr/bin/env --split-string=sh\\_-e\n",
+            b"#!/usr/bin/env -S -iS/bin/sh -eu\n",
+            b"#!/usr/bin/env -S --split-string=/bin/sh\n",
+            b"#!/usr/bin/env -S -u LANG -S 'LC_ALL=C /bin/busybox sh'\n",
+            b"#!/usr/bin/env -S --split-string='-S /bin/bash -eu'\n",
+        ):
+            self.assertTrue(pf.shell_interpreter(line), line)
+        for line in (b"#!/usr/bin/env python3\n", b"#!/bin/busybox awk\n",
+                     b"#!/usr/bin/env -iS/bin/python3 sh\n",
+                     b"#!/usr/bin/env -S -iS/bin/python3 sh\n",
+                     b"#!/usr/bin/env -S --split-string=/bin/python3 -iS/bin/sh\n",
+                     b"#!/usr/bin/env -S python3 -S /bin/bash\n",
+                     b"#!/usr/bin/env -S -u sh A=/bin/sh python3 sh\n"):
+            self.assertFalse(pf.shell_interpreter(line), line)
+
+
+class PanelFloorGitTest(Tmp):
+    def setUp(self):
+        super().setUp()
+        self.repo = Path(self.tmp) / "repo"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q")
+        self.base = commit(self.repo, "base", {"readme.md": "before\n"})
+
+    def test_interpreter_addition_and_removal_require_the_panel(self):
+        path = "bin/release"
+        head = commit(self.repo, "add", {path: "#!/bin/mksh\necho done\n"})
+        end = commit(self.repo, "delete", {path: None})
+        self.assertTrue(pf.shell_blob(self.repo, git(self.repo, "rev-parse", head + ":" + path)))
+        for start, stop in ((self.base, head), (head, end)):
+            with self.subTest(start=start):
+                self.assertTrue(pf.protected_changes(self.repo, start, stop))
+                names = ["agent-native-reviewer", "correctness-reviewer"]
+                args = pf.panel_args(self.repo, start, stop, names)
+                self.assertTrue(args["candidate_protected_panel"])
+                self.assertEqual(args["changed_files"], [path])
+                self.assertEqual(args["include"][:len(names)], names)
+                self.assertCountEqual(args["include"], ["agent-native-reviewer", *pf.PANEL])
+
+    def test_ordinary_change_keeps_the_supplied_roster_and_raw_paths(self):
+        path = "docs/a\nline-é.md"
+        head = commit(self.repo, "docs", {path: "description\n#!/bin/sh\n"})
+        self.assertFalse(pf.protected_changes(self.repo, self.base, head))
+        self.assertEqual(pf.changed_files(self.repo, self.base, head), [path])
+        names = ["agent-native-reviewer"]
+        self.assertEqual(pf.panel_args(self.repo, self.base, head, names),
+                         {"include": names, "changed_files": [path]})
+
+    def test_busybox_shell_add_and_remove_are_protected(self):
+        head = commit(self.repo, "add", {"bin/tool": "#!/bin/busybox sh\necho hello\n"})
+        end = commit(self.repo, "delete", {"bin/tool": None})
+        self.assertTrue(pf.protected_changes(self.repo, self.base, head))
+        self.assertTrue(pf.protected_changes(self.repo, head, end))
+
+    def test_env_assignment_shell_keeps_the_full_panel_on_add_and_remove(self):
+        for command in ("-iS/bin/sh -eu", "-viS/bin/bash -e", "-iSLC_ALL=C sh",
+                        "-S -iS/bin/sh -eu", "-S --split-string=/bin/sh",
+                        "-S LC_ALL=C sh", "-S MY-VAR=x sh", "-S feature-flag=1 sh",
+                        "-S 'my var=x' sh", r"-S sh\_-e", r"--split-string=LC_ALL=C\_bash\_-u"):
+            head = commit(self.repo, "add", {"bin/task": f"#!/usr/bin/env {command}\nexit 1\n"})
+            end = commit(self.repo, "delete", {"bin/task": None})
+            for base, new in ((self.base, head), (head, end)):
+                args = pf.panel_args(self.repo, base, new, list(pf.PANEL[:2]))
+                self.assertTrue(args["candidate_protected_panel"])
+                self.assertEqual(args["include"], list(pf.PANEL))
+
+    def test_nested_env_python_does_not_promote_its_shell_argument(self):
+        head = commit(self.repo, "add", {"bin/task": "#!/usr/bin/env -S -iS/bin/python3 sh\n"})
+        end = commit(self.repo, "delete", {"bin/task": None})
+        for base, new in ((self.base, head), (head, end)):
+            self.assertFalse(pf.protected_changes(self.repo, base, new))
+
+    def test_nested_env_commands_on_both_sides_of_the_diff(self):
+        controls = (
+            ("env sh -eu", True),
+            ("LC_ALL=C /usr/bin/env -i env -- /bin/bash", True),
+            ("env -S 'env -iS/bin/sh -eu'", True),
+            ("env -u LANG /bin/busybox env ash", True),
+            ("env -iu LANG sh", True),
+            ("env -u LANG", True),  # unresolved command
+            ("env python3 sh", False),
+            ("/usr/bin/env env -u sh python3 env bash", False),
+            ("env -S 'env -iS/bin/python3 sh'", False),
+            ("env /bin/busybox env awk sh", False),
+        )
+        roster = list(pf.PANEL[:2])
+        for command, protected in controls:
+            head = commit(self.repo, "add", {"bin/task": f"#!/usr/bin/env -S {command}\n"})
+            end = commit(self.repo, "delete", {"bin/task": None})
+            for base, new in ((self.base, head), (head, end)):
+                with self.subTest(command=command, deletion=new == end):
+                    args = pf.panel_args(self.repo, base, new, roster)
+                    self.assertEqual(args.get("candidate_protected_panel", False), protected)
+                    self.assertEqual(args["include"], list(pf.PANEL) if protected else roster)
+
+    def test_hook_environment_cannot_redirect_the_fixture_or_panel_helper(self):
+        foreign = Path(self.tmp) / "other"
+        foreign.mkdir()
+        git(foreign, "init", "-q")
+        head = commit(foreign, "untouched", {"untouched": "ok\n"})
+        with mock.patch.dict(os.environ, {
+            "GIT_DIR": str(foreign / ".git"), "GIT_WORK_TREE": str(foreign),
+            "GIT_OBJECT_DIRECTORY": str(foreign / ".git/objects"),
+            "GIT_INDEX_FILE": str(foreign / ".git/index"),
+        }):
+            rev = commit(self.repo, "protected", {"bin/task": "#!/bin/sh\n"})
+            args = pf.panel_args(self.repo, self.base, rev, list(pf.PANEL[:2]))
+            self.assertEqual(args["changed_files"], ["bin/task"])
+            self.assertTrue(args["candidate_protected_panel"])
+            self.assertTrue(rg._sha256(rg.checkout_digest(self.repo, rev)))
+        self.assertEqual(git(foreign, "rev-parse", "HEAD"), head)
+        self.assertEqual(git(foreign, "status", "--porcelain"), "")
+
+    def test_advisory_quoted_plugin_selector_precedes_candidate_path_decoding(self):
+        name = "plugins/yellow-review/hooks/é.js"
+        head = commit(self.repo, "quoted", {name: "export {};\n"})
+        doc = {"id": "quoted", "repo": "test/demo", "base": self.base, "head": head,
+               "tier": "medium"}
+        work = Path(self.tmp)
+        (work / "prompts").mkdir()
+        diff = rg._write_item_diff_and_changed(work, doc, self.repo)
+        _, before = rg._build_item_args(doc, "control", self.repo, diff)
+        after = {**before, **pf.panel_args(self.repo, self.base, head, before["include"])}
+        self.assertNotEqual(before["tier"], "low")
+        self.assertNotEqual(before["changed_files"], [name])
+        self.assertEqual(after["changed_files"], [name])
+        self.assertNotIn("candidate_protected_panel", after)
+        self.assertIn("plugin-contract-reviewer", rg.ci.select_hunters(before["tier"], [name], 1, ""))
+        self.assertNotIn("plugin-contract-reviewer", before["include"])
+        self.assertEqual(after["include"], before["include"])
+        items = [("control", doc, None)]
+        inputs = (items, {"test/demo": self.repo}, "sonnet")
+        baseline = str(work / "baseline")
+        paired = str(work / "paired")
+        with mock.patch("sys.stdout", new_callable=io.StringIO):
+            rg.prepare(baseline, *inputs)
+        with (mock.patch.object(rg.ci, "select_hunters", return_value=["correctness-reviewer"]),
+              self.assertRaisesRegex(SystemExit, "advisory inputs")):
+            rg.prepare(paired, *inputs, paired_base=baseline)
+        git(self.repo, "config", "core.quotePath", "false")
+        with self.assertRaisesRegex(SystemExit, "rendered diff"):
+            rg.prepare(paired, *inputs, paired_base=baseline)
+        self.assertFalse((Path(paired) / "matrix.json").exists())
+
+    def test_skip_link_and_submodule_blob_lookups_but_check_previous_file(self):
+        (self.repo / "shortcut").symlink_to("notes")
+        git(self.repo, "add", "--", "shortcut")
+        git(self.repo, "update-index", "--add", "--cacheinfo", "160000", self.base, "nested")
+        git(self.repo, "commit", "-qm", "non-file modes")
+        head = git(self.repo, "rev-parse", "HEAD")
+        with mock.patch.object(pf, "shell_blob") as inspect:
+            self.assertFalse(pf.protected_changes(self.repo, self.base, head))
+            inspect.assert_not_called()
+        (self.repo / "shortcut").unlink()
+        regular = commit(self.repo, "file", {"shortcut": "#!/bin/bash\n"})
+        (self.repo / "shortcut").unlink()
+        (self.repo / "shortcut").symlink_to("notes")
+        link = commit(self.repo, "link", {})
+        self.assertTrue(pf.protected_changes(self.repo, head, regular))
+        self.assertTrue(pf.protected_changes(self.repo, regular, link))
+
+    def test_truncated_interpreter_and_unreadable_or_empty_blob(self):
+        for label, data, expected in (
+            ("oversize", "#!" + " " * 511 + "/bin/bash\n", True),
+            ("ordinary", "x" * 513 + "\n#!/bin/bash\n", False),
+            ("empty", "", False),
+        ):
+            with self.subTest(label=label):
+                head = commit(self.repo, label, {"tool": data})
+                self.assertEqual(pf.protected_changes(self.repo, self.base, head), expected)
+        with self.assertRaisesRegex(ValueError, "cannot inspect changed blob"):
+            pf.shell_blob(self.repo, "0" * 40)
+
+    def test_cli_requires_full_commits_and_bare_reviewer_names(self):
+        head = commit(self.repo, "protected", {"auth/a.ts": "a"})
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as captured:
+            pf.main([self.base, head, "correctness-reviewer"], repo=self.repo)
+        self.assertEqual(json.loads(captured.getvalue()), pf.panel_args(
+            self.repo, self.base, head, ["correctness-reviewer"]
+        ))
+        for bad in (
+            [self.base[:8], head, "correctness-reviewer"],
+            [self.base, "HEAD", "correctness-reviewer"],
+            [self.base, head, "yellow-review:review:correctness-reviewer"],
+            [self.base, head, "../traversal"],
+            [self.base, head],
+        ):
+            with self.subTest(bad=bad):
+                captured = io.StringIO()
+                with mock.patch.multiple(sys, stdout=captured, stderr=io.StringIO()):
+                    with self.assertRaises(SystemExit) as result:
+                        pf.main(bad, repo=self.repo)
+                self.assertEqual(result.exception.code, 2)
+                self.assertEqual(captured.getvalue(), "")
 
 
 if __name__ == "__main__":

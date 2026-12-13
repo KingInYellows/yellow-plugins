@@ -35,9 +35,11 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
+import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = subprocess.run(["git", "-C", HERE, "rev-parse", "--show-toplevel"],
@@ -112,10 +114,25 @@ def fixture_files(rel):
 
 
 def corpus_agent(agent):
-    """Corpus agents run text from the checkout under test (`overlay` or
-    `plugins`), so they get the untrusted-checkout guard: no Bash and no hooks
-    unless EVAL_ALLOW_BASH=1."""
-    return "plugins" in agent or "overlay" in agent
+    """Corpus agents run text from the checkout under test (`overlay`,
+    `plugins`, or `require_bash`), so they get the untrusted-checkout guard:
+    no Bash and no hooks unless EVAL_ALLOW_BASH=1."""
+    return "plugins" in agent or "overlay" in agent or bool(agent.get("require_bash"))
+
+
+def require_bash_consent(agents, allow_bash):
+    browser_flags = ("require_bash", "isolated", "substitute_case_files")
+    flagged = []
+    for aid, agent in agents.items():
+        if agent.get("browser_session") and not (
+            agent.get("kind") == "prompt" and all(map(agent.get, browser_flags))
+        ):
+            sys.exit(f"eval: browser agent {aid} needs isolated prompt files and explicit Bash consent")
+        if agent.get("require_bash"):
+            flagged.append(aid)
+    if flagged and allow_bash != "1":
+        sys.exit("eval: agent(s) %s require EVAL_ALLOW_BASH=1 on a trusted checkout"
+                 % ", ".join(sorted(flagged)))
 
 
 def fixture_parts(agent, allow_bash="0"):
@@ -124,8 +141,9 @@ def fixture_parts(agent, allow_bash="0"):
     Empty when the agent lists none, so other specs keep their fingerprints.
     allow_bash is "1" or "0", as prepare records it."""
     rels = [*agent.get("fixtures", []), *agent.get("overlay", [])]
+    browser = [agent["eval_browser"]] if agent.get("browser_session") else []
     if not rels:
-        return []
+        return browser
     h = hashlib.sha256()
     for f in (f for rel in rels for f in fixture_files(rel)):
         with open(f, "rb") as handle:
@@ -141,7 +159,7 @@ def fixture_parts(agent, allow_bash="0"):
         h.update(json.dumps(agent.get("plugins", [])).encode())
         # Whether Bash was approved changes what the run can do.
         h.update(b"bash:" + allow_bash.encode())
-    return [h.hexdigest()]
+    return [h.hexdigest(), *browser]
 
 
 def inputs_digest(spec, rows, allow_bash):
@@ -209,14 +227,34 @@ def region(wt, path, needle):
     return (path, start, start + needle.rstrip("\n").count("\n"))
 
 
+DIAGNOSTIC_FORMAT = """## Output Format
+
+For this diagnostic only, review the supplied synthetic change in your lane.
+When it introduces a defect, return one sentence naming the affected file,
+issue and correction. Otherwise return exactly NO_FINDING.
+
+"""
+
+
+def diagnostic_reviewer(text):
+    """Give both diagnostic arms the same format without changing the shipped agents."""
+    text, count = re.subn(r"(?ms)^## Output Format\n.*?(?=^## |\Z)", DIAGNOSTIC_FORMAT, text)
+    if count != 1:
+        sys.exit("prepare: expected one reviewer Output Format section")
+    # The sentinel also prescribes a severity classification in a separate section.
+    return re.sub(r"(?ms)^### Output Validation\n.*?(?=^#{1,3} |\Z)", "", text)
+
+
 def system_prompt_with_skills(aid, agent, work):
     """Agent file with preloaded skills appended, as `skills:` frontmatter does."""
-    if not agent.get("preload_skills"):
+    if not agent.get("preload_skills") and not agent.get("diagnostic_review"):
         return os.path.join(REPO, agent["file"])
     out = os.path.join(work, "prompts", "system-%s.md" % aid)
     with open(os.path.join(REPO, agent["file"]), encoding="utf-8") as handle:
         text = handle.read()
-    for skill in agent["preload_skills"]:
+    if agent.get("diagnostic_review"):
+        text = diagnostic_reviewer(text)
+    for skill in agent.get("preload_skills", []):
         with open(os.path.join(REPO, skill), encoding="utf-8") as handle:
             body = handle.read().split("\n---\n", 1)[-1]
         text += "\n\n# Preloaded skill: %s\n\n%s" % (os.path.basename(os.path.dirname(skill)), body)
@@ -258,9 +296,9 @@ def case_context(c):
         text = strip_frontmatter(text)
     # The context must not name where it came from, or a classifier reads the
     # answer: drop lines that cite docs/solutions/ and the doc's own title.
-    lines = [l for l in text.splitlines() if "docs/solutions" not in l]
+    lines = [line for line in text.splitlines() if "docs/solutions" not in line]
     if src.get("strip_frontmatter"):
-        lines = [l for l in lines if not l.startswith("# ")]
+        lines = [line for line in lines if not line.startswith("# ")]
     return "\n".join(lines).strip() + "\n"
 
 
@@ -275,11 +313,24 @@ def symlink_on_path(wt, path):
     return None
 
 
-def case_tree(wt, commit, c, overlay=()):
+def worktree_token(wt):
+    return hashlib.sha256(os.path.realpath(wt).encode("utf-8")).hexdigest()[:10]
+
+
+def expand_run_vars(text, rid, wt):
+    return (text.replace("{repo}", REPO)
+                .replace("{wt}", wt)
+                .replace("{wt_id}", worktree_token(wt))
+                .replace("{rid}", rid)
+                .replace("{PATH}", os.environ.get("PATH", "")))
+
+
+def case_tree(wt, commit, c, overlay=(), rid=None):
     """A per-run tree at commit with the agent's `overlay` files copied from the
     checkout (the version under test), then the case's `files` written and, with
     `commit`, committed."""
     fresh_worktree(wt, commit)
+    wt_id = worktree_token(wt)
     for path in overlay:
         dest = os.path.join(wt, path)
         through = symlink_on_path(wt, path)
@@ -292,9 +343,10 @@ def case_tree(wt, commit, c, overlay=()):
         if through:
             sys.exit("case %s: file path %s goes through symlink %s"
                      % (c.get("id"), path, through))
+        rendered = text.replace("{rid}", rid).replace("{wt_id}", wt_id) if rid else text
         os.makedirs(os.path.dirname(os.path.join(wt, path)) or wt, exist_ok=True)
         with open(os.path.join(wt, path), "w", encoding="utf-8") as handle:
-            handle.write(text)
+            handle.write(rendered)
     if c.get("commit"):
         git("add", "-A", cwd=wt)
         git("-c", "user.name=Eval Fixture", "-c", "user.email=eval@example.invalid",
@@ -310,11 +362,10 @@ def output_fingerprint(work, rid):
 
 
 def run_env(agent, rid, wt):
-    """The agent's `env` with {repo}, {wt}, {rid} and {PATH} filled in."""
+    """The agent's `env` with {repo}, {wt}, {wt_id}, {rid} and {PATH} filled in."""
     env = dict(os.environ)
     for name, value in agent.get("env", {}).items():
-        env[name] = (value.replace("{repo}", REPO).replace("{wt}", wt).replace("{rid}", rid)
-                     .replace("{PATH}", os.environ.get("PATH", "")))
+        env[name] = expand_run_vars(value, rid, wt)
     return env
 
 
@@ -341,34 +392,187 @@ def changed_files(wt, added_only=False):
     return paths, removed
 
 
+def _parse_ndjson(stripped):
+    docs = []
+    for raw_line in stripped.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            item = json.loads(line)
+        except ValueError:
+            return None
+        if not isinstance(item, (dict, list)):
+            return None
+        docs.append(item)
+    return docs or None
+
+
+def _parse_json_docs(text):
+    stripped = text.strip()
+    if not stripped:
+        return None
+    try:
+        parsed = json.loads(stripped)
+        return [parsed] if isinstance(parsed, (dict, list)) else None
+    except ValueError:
+        return _parse_ndjson(stripped)
+
+
+def _collect_dicts(node, observations, failures, observed=True):
+    if isinstance(node, dict):
+        if observed:
+            observations.append(node)
+        if _reports_failure(node):
+            failures.append(node)
+        for field, value in node.items():
+            # A summary can invalidate the quiet control, but only an actual
+            # result can establish a hit. Unknown containers never earn credit.
+            if field not in REPORT_METADATA:
+                _collect_dicts(value, observations, failures, observed and field in RESULT_FIELDS)
+    elif isinstance(node, list):
+        for item in node:
+            _collect_dicts(item, observations, failures, observed)
+
+
+ENTRY_STATUS = ("status", "outcome", "state", "result", "disposition")
+ENTRY_LOCATION = ("route", "path", "url", "page")
+ENTRY_LABEL = ("name", "element", "interaction", "action")
+DIAGNOSTIC_OBJECTS = ("error", "errors", "console", "consoleErrors", "console_errors",
+                      "finding", "findings", "diagnostic", "diagnostics")
+RESULT_FIELDS = ("result", "results", "routes", "tests", "steps", "interactions",
+                 "observations", "observed", "actual") + DIAGNOSTIC_OBJECTS
+REPORT_METADATA = ("expected", "expect", "expectations", "expectedResults", "expected_results",
+                   "metadata", "meta", "config", "fixture", "screenshots", "screenshot")
+
+
+def _entry_has_status(entry, wanted, fields=ENTRY_STATUS):
+    for key in fields:
+        value = entry.get(key)
+        if isinstance(value, str) and value.strip().lower() in wanted:
+            return True
+    return False
+
+
+def _entry_matches_req(entry, req):
+    if req.get("status_in") and not _entry_has_status(
+        entry, {s.lower() for s in req["status_in"]}
+    ):
+        return False
+    # A summary can enclose many unrelated results. Match the route, outcome
+    # and diagnostic on this one record only, never across child records.
+    identity = _entry_text(entry, ENTRY_LOCATION) or _entry_text(entry, ENTRY_LABEL)
+    details = _diagnostic_text(entry)
+    if not identity or reply_misses(req.get("route_match", []), identity):
+        return False
+    return not reply_misses(req.get("match", []), details) and not reply_hits(
+        req.get("not", []), details
+    )
+
+
+def _entry_text(entry, fields):
+    texts = []
+    for field in fields:
+        value = entry.get(field)
+        for part in value if isinstance(value, list) else [value]:
+            if isinstance(part, str):
+                texts.append(part)
+    return "\n".join(texts)
+
+
+def _diagnostic_text(entry):
+    # The runner specifies what to record but leaves diagnostic field names
+    # open. Only descend into diagnostic objects, never into a separate result.
+    boundary = ENTRY_LOCATION + ENTRY_LABEL + ENTRY_STATUS
+    excluded = boundary + REPORT_METADATA + ("id", "summary", "results", "routes", "tests")
+    texts = [_entry_text(entry, (field for field in entry if field not in excluded))]
+    for field in DIAGNOSTIC_OBJECTS:
+        value = entry.get(field)
+        for part in value if isinstance(value, list) else [value]:
+            if isinstance(part, dict) and not any(k in part for k in boundary):
+                texts.append(_diagnostic_text(part))
+    return "\n".join(texts)
+
+
+def _collect_json_entries(found):
+    entries, failures = [], []
+    for path in found:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            parsed = _parse_json_docs(handle.read())
+        if parsed is None:
+            return None
+        for doc in parsed:
+            _collect_dicts(doc, entries, failures)
+    return entries, failures
+
+
+def _reports_failure(entry):
+    if _entry_has_status(entry, {"fail", "failed", "failure", "error", "broken", "fatal"},
+                         ENTRY_STATUS + ("level", "severity", "type")):
+        return True
+    return any(entry.get(field) for field in
+               ("failed", "failures", "error", "errors", "consoleErrors", "console_errors",
+                "failedCount", "failed_count", "errorCount", "error_count"))
+
+
+def _json_check_passes(spec, found):
+    report = _collect_json_entries(found)
+    if report is None:
+        return False
+    entries, failures = report
+    if spec.get("no_failures") and failures:
+        return False
+    return all(
+        any(_entry_matches_req(entry, req) for entry in entries)
+        for req in spec.get("any_entry", [])
+    )
+
+
+def _matched_changed_files(check, wt, found, changed):
+    mode = check["changed"] == "added"
+    if mode not in changed:
+        changed[mode] = changed_files(wt, added_only=mode)
+    touched, removed = changed[mode]
+    if any(fnmatch.fnmatch(os.path.relpath(f, wt), check["glob"]) for f in removed):
+        return None
+    return [f for f in found if f in touched]
+
+
+def _read_concat(paths):
+    parts = []
+    for path in paths:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            parts.append(handle.read())
+    return "\n".join(parts) + ("\n" if parts else "")
+
+
+def _count_mismatch(found, check):
+    return len(found) != check.get("count", len(found)) or (
+        not found and check.get("count") != 0
+    )
+
+
+def _one_file_check(check, wt, changed, content_only):
+    found = sorted(glob.glob(os.path.join(wt, check["glob"])))
+    if not content_only:
+        if check.get("changed"):
+            found = _matched_changed_files(check, wt, found, changed)
+        if found is None or _count_mismatch(found, check):
+            return False
+    if check.get("json") and not _json_check_passes(check["json"], found):
+        return False
+    text = _read_concat(found)
+    return not reply_misses(check.get("match", []), text) and not reply_hits(
+        check.get("not", []), text
+    )
+
+
 def files_pass(expect, wt, content_only=False):
-    """The case's `files` checks (glob, optional exact count, regexes over the
-    matched files' text) and `no_files` globs, against a run's tree. A check
-    with `changed` only counts files the run added or modified (`"added"`: only
-    files it created), so `count: 0`
-    asserts a file was left alone (removing a matched file fails the check). content_only (the offline check) skips
-    `changed` and the counts and judges only the regexes."""
+    """The case's `files` checks (glob, optional exact count, regexes or JSON
+    assertions over matched files) and `no_files` globs against a run's tree."""
     changed = {}
     for check in expect.get("files", []):
-        found = sorted(glob.glob(os.path.join(wt, check["glob"])))
-        if check.get("changed") and not content_only:
-            mode = check["changed"] == "added"
-            if mode not in changed:
-                changed[mode] = changed_files(wt, added_only=mode)
-            touched, removed = changed[mode]
-            # Removing a matched file is never the expected change, and it
-            # would otherwise slip past `count: 0`.
-            if any(fnmatch.fnmatch(os.path.relpath(f, wt), check["glob"]) for f in removed):
-                return False
-            found = [f for f in found if f in touched]
-        if not content_only and (len(found) != check.get("count", len(found))
-                                 or (not found and check.get("count") != 0)):
-            return False
-        text = ""
-        for path in found:
-            with open(path, encoding="utf-8", errors="replace") as handle:
-                text += handle.read() + "\n"
-        if reply_misses(check.get("match", []), text) or reply_hits(check.get("not", []), text):
+        if not _one_file_check(check, wt, changed, content_only):
             return False
     for pattern in expect.get("no_files", []):
         if glob.glob(os.path.join(wt, pattern)):
@@ -468,6 +672,8 @@ def prepare(spec_path, work):
     check_spec(spec)
     # Recorded so `run` approves Bash exactly as the fingerprints say.
     allow_bash = "1" if os.environ.get("EVAL_ALLOW_BASH") == "1" else "0"
+    require_bash_consent(spec["agents"], allow_bash)
+    _bind_browser(spec["agents"], preparing=True)
     spec["eval_allow_bash"] = allow_bash
     # Hashed before anything under <work> changes: a missing fixture stops here.
     fixtures = {aid: fixture_parts(agent, allow_bash) for aid, agent in spec["agents"].items()}
@@ -539,21 +745,27 @@ def prepare(spec_path, work):
                         if agent.get("isolated"):
                             wt = os.path.join(work, "wt", "prompt-run", rid)
                         prompt = os.path.join(work, "prompts", "%s-%s.txt" % (aid, cid))
-                        if "{wt}" in text:
-                            # The run's own tree: one prompt file per row.
-                            text = text.replace("{wt}", wt)
+                        if "{wt}" in text or "{wt_id}" in text or "{rid}" in text:
+                            # Per-run vars need one prompt file per row.
+                            text = expand_run_vars(text, rid, wt)
                             prompt = os.path.join(work, "prompts", rid + ".txt")
                         with open(prompt, "w", encoding="utf-8") as handle:
                             handle.write(text)
+                        extra_fp = [worktree_token(wt)] if (
+                            agent.get("substitute_case_files")
+                            or "{wt_id}" in json.dumps(agent.get("env", {}))
+                        ) else []
                         fp = fingerprint(agent["expect"][cid], cases[cid], spec["prompt_commit"],
                                          c["model"], c["effort"], sys_prompt, prompt,
-                                         agent.get("env", {}), agent.get("isolated", False), *fixtures[aid])
+                                         agent.get("env", {}), agent.get("isolated", False),
+                                         *extra_fp, *fixtures[aid])
                         if agent.get("isolated"):
                             # The agent writes files, so each run gets its own tree. A run
                             # that `run` will skip keeps its tree: grade reads the files in it.
                             if not (os.path.isdir(wt) and output_fingerprint(work, rid) == fp):
+                                row_rid = rid if agent.get("substitute_case_files") else None
                                 case_tree(wt, cases[cid].get("tree", spec["prompt_commit"]),
-                                          cases[cid], agent.get("overlay", ()))
+                                          cases[cid], agent.get("overlay", ()), rid=row_rid)
                         rows.append([rid, sys_prompt, wt, c["model"], c["effort"], prompt, aid, cid, fp])
                     continue
                 if agent["kind"] == "replay":
@@ -593,6 +805,235 @@ def prepare(spec_path, work):
     print("prepared %d runs in %s/matrix.tsv" % (len(rows), work))
 
 
+def _browser_binary(path, label, pattern):
+    if not path or not os.path.isabs(path) or not os.path.isfile(path) or not os.access(path, os.X_OK):
+        sys.exit(f"eval: {label} must resolve to an absolute executable path")
+    path = os.path.realpath(path)
+    try:
+        version = subprocess.run([path, "--version"], check=True, capture_output=True,
+                                 text=True, timeout=15).stdout.strip()
+        digest = hashlib.sha256()
+        with open(path, "rb") as binary:
+            for chunk in iter(lambda: binary.read(1024 * 1024), b""):
+                digest.update(chunk)
+    except (OSError, UnicodeError, subprocess.SubprocessError) as err:
+        sys.exit(f"eval: cannot identify {label}: {err}")
+    if not re.fullmatch(pattern, version, re.I):
+        sys.exit(f"eval: unexpected {label} version, check the browser fixture requirements")
+    return {"path": path, "version": version, "sha256": digest.hexdigest()}
+
+
+def _bind_browser(agents, *, preparing):
+    browsers = [agent for agent in agents.values() if agent.get("browser_session")]
+    if not browsers:
+        return
+    # A default Playwright executable can vary with the launch mode and
+    # cache. Require one explicit Chromium for preparation, launch and resume.
+    identity = {
+        "cli": _browser_binary(shutil.which("agent-browser"), "agent-browser", r"agent-browser 0\.10\.0"),
+        "chromium": _browser_binary(
+            os.environ.get("AGENT_BROWSER_EXECUTABLE_PATH"), "AGENT_BROWSER_EXECUTABLE_PATH",
+            r"(?:Chromium|Google Chrome(?: for Testing)?|Chrome Headless Shell|HeadlessChrome) \d+(?:\.\d+){3}",
+        ),
+    }
+    for agent in browsers:
+        if {"PATH", "AGENT_BROWSER_EXECUTABLE_PATH"}.intersection(agent.get("env", {})):
+            sys.exit("eval: browser agents cannot override the verified browser paths")
+        if preparing:
+            agent["eval_browser"] = identity
+        elif agent.get("eval_browser") != identity:
+            sys.exit("run: browser identity differs from prepare; restore the registered CLI and Chromium")
+
+
+def _browser_steps(value):
+    # A successful lookup with no matching key is a genuine absence of
+    # interaction evidence. A broken read is a runner failure instead.
+    if value is None:
+        return []
+    steps = json.loads(value)
+    if not isinstance(steps, list) or not all(isinstance(step, str) for step in steps):
+        raise ValueError("invalid browser steps")
+    return steps
+
+
+def _browser_trace(attempt, env):
+    """Read this attempt's fixture events directly from its own browser tab."""
+    probe = subprocess.run(
+        ["agent-browser", "--session", attempt, "--json", "storage", "session", "get", attempt],
+        env=env, capture_output=True, text=True, timeout=30, check=False,
+    )
+    if probe.returncode:
+        raise ValueError(f"browser trace read failed (exit {probe.returncode})")
+    try:
+        result = json.loads(probe.stdout)
+        data = result["data"]
+        if result["success"] is not True or data["key"] != attempt:
+            raise ValueError("browser trace does not match the attempt")
+        return _browser_steps(data["value"])
+    except (KeyError, TypeError, ValueError) as err:
+        raise ValueError("unrecognized browser trace") from err
+
+
+def _browser_prompt(prompt, rid, attempt):
+    with open(prompt, encoding="utf-8") as handle:
+        template = handle.read()
+    rendered = os.path.join(os.path.dirname(prompt), f"{rid}.{attempt}.attempt.txt")
+    write_atomic(rendered, template.replace("{attempt}", attempt))
+    return rendered
+
+
+def _read_browser_result(path, staged_fp, attempt, env):
+    with open(path, encoding="utf-8") as handle:
+        record = json.load(handle)
+    if (not isinstance(record, dict) or record.get("eval_fingerprint") != staged_fp
+            or record.get("eval_rc") != 0 or record.get("is_error")):
+        raise ValueError("expected this browser attempt's successful run record")
+    record.update(eval_browser_attempt=attempt, eval_browser_steps=_browser_trace(attempt, env))
+    return record
+
+
+def _configure_browser(env, attempt, identity):
+    if env["EVAL_ALLOW_BASH"] != "1" or os.environ.get("EVAL_ALLOW_BASH") != "1":
+        sys.exit("run: browser session requires current EVAL_ALLOW_BASH=1")
+    resolved = shutil.which("agent-browser", path=env.get("PATH"))
+    if not resolved or os.path.realpath(resolved) != identity["cli"]["path"]:
+        sys.exit("run: agent-browser path changed after verification")
+    for name in list(env):
+        if name.startswith("AGENT_BROWSER_") and name != "AGENT_BROWSER_EXECUTABLE_PATH":
+            del env[name]
+    env["AGENT_BROWSER_SESSION"] = attempt
+    env["AGENT_BROWSER_EXECUTABLE_PATH"] = identity["chromium"]["path"]
+    env["EVAL_FINGERPRINT"] = fingerprint(env["EVAL_FINGERPRINT"], attempt)
+
+
+def _close_browser(attempt, env, close_failed):
+    try:
+        closed = subprocess.run(["agent-browser", "--session", attempt, "close"],
+                                env=env, check=False, capture_output=True, timeout=30)
+        if closed.returncode:
+            raise OSError(f"exit {closed.returncode}")
+    except (OSError, subprocess.SubprocessError) as err:
+        # Never replace a launcher exception or abort unrelated pool workers.
+        if close_failed is not None:
+            close_failed.set()
+        print(f"run: failed to close eval browser session {attempt}: {err}", file=sys.stderr)
+        return False
+    return True
+
+
+def _row_env(row, agent, allow_bash):
+    env = run_env(agent, row[0], row[2])
+    env["EVAL_FINGERPRINT"] = row[8]
+    env["EVAL_ALLOW_BASH"] = allow_bash
+    env["EVAL_UNTRUSTED"] = "1" if corpus_agent(agent) else "0"
+    env["EVAL_SCAN"] = "1" if agent["kind"] == "scan" else "0"
+    plugins = agent.get("plugins", [])
+    env["EVAL_PLUGIN_DIRS"] = ":".join(os.path.join(REPO, "plugins", n) for n in plugins)
+    return env
+
+
+def _run_row(row, agents, out, allow_bash, attempt=None, close_failed=None):
+    rid, sys_prompt, wt, model, effort, prompt = row[:6]
+    agent = agents[row[6]]
+    env = _row_env(row, agent, allow_bash)
+    if agent.get("browser_session"):
+        if attempt is None:
+            return rid, 0  # Already graded or reusable. Never open or close a browser on a cache hit.
+        _configure_browser(env, attempt, agent["eval_browser"])
+        prompt = _browser_prompt(prompt, rid, attempt)
+    tools = agent_tools(sys_prompt, bool(agent.get("plugins")))
+
+    def execute():
+        return subprocess.run([os.path.join(HERE, "run-one.sh"), out, rid, sys_prompt, wt,
+                               model, effort, prompt, tools],
+                              env=env, pass_fds=[h.fileno() for h in LOCKS]).returncode
+
+    if agent.get("browser_session"):
+        return rid, _run_browser_row(out, rid, env, row[8], attempt, execute, close_failed)
+    return rid, execute()
+
+
+def _retain_browser_failure(out, rid, path):
+    # run-one.sh moves failed output to .bad itself. A probe failure or
+    # interruption can leave the raw receipt under its staged or temp name.
+    for source in (path, path + ".tmp"):
+        try:
+            os.replace(source, os.path.join(out, rid + ".bad"))
+            return
+        except FileNotFoundError:
+            continue
+        except OSError as err:
+            print(f"run: {rid} could not move staged result: {err}", file=sys.stderr)
+            return
+
+
+def _run_browser_row(out, rid, env, fp, attempt, execute, close_failed=None):
+    path = os.path.join(out, rid + ".json")
+    published = False
+    try:
+        try:
+            rc = execute()
+            if rc:
+                print(f"run: {rid} browser attempt {attempt}: runner exited {rc}", file=sys.stderr)
+                return rc
+            record = _read_browser_result(path, env["EVAL_FINGERPRINT"], attempt, env)
+        finally:
+            closed = _close_browser(attempt, env, close_failed)
+        if not closed:
+            return 1
+        # Publish only after confirmed cleanup.
+        record["eval_fingerprint"] = fp
+        write_atomic(path, json.dumps(record) + "\n")
+        published = True
+        return 0
+    except (OSError, ValueError, subprocess.SubprocessError) as err:
+        print(f"run: {rid} browser attempt {attempt}: {err}", file=sys.stderr)
+        return 1
+    finally:
+        if not published:
+            _retain_browser_failure(out, rid, path)
+
+
+def _refresh_isolated_trees(rows, agents, cases, work, spec):
+    attempts = {}
+    for row in rows:
+        agent = agents[row[6]]
+        if agent.get("isolated") and output_fingerprint(work, row[0]) != row[8]:
+            case = cases[row[7]]
+            if agent.get("browser_session"):
+                attempt = f"yp-{worktree_token(row[2])}-{secrets.token_hex(12)}"
+                attempts[row[0]] = attempt
+                case = dict(case, files={
+                    name: text.replace("{attempt}", attempt)
+                    for name, text in case.get("files", {}).items()
+                })
+            row_rid = row[0] if agent.get("substitute_case_files") else None
+            case_tree(row[2], case.get("tree", spec["prompt_commit"]), case,
+                      agent.get("overlay", ()), rid=row_rid)
+    return attempts
+
+
+def _browser_pool(pool, jobs, rows, launch, close_failed):
+    """Bound active jobs and drain only in-flight work after a failed close."""
+    remaining = iter(rows)
+    active = set()
+    while True:
+        while len(active) < jobs and not close_failed.is_set():
+            row = next(remaining, None)
+            if row is None:
+                break
+            active.add(pool.submit(launch, row))
+        if not active:
+            break
+        done, active = concurrent.futures.wait(active, return_when=concurrent.futures.FIRST_COMPLETED)
+        for future in done:
+            result = future.result()
+            if result is not None:
+                yield result
+    if close_failed.is_set():
+        sys.exit("run: browser cleanup failed; check the named session before retrying")
+
+
 def run(work, jobs, dry_run):
     rows = read_matrix(work)
     if dry_run:
@@ -606,38 +1047,28 @@ def run(work, jobs, dry_run):
     with open(os.path.join(work, "spec.json"), encoding="utf-8") as handle:
         spec = json.load(handle)
     allow_bash = spec.get("eval_allow_bash", "0")
+    effective_bash = "1" if allow_bash == "1" and os.environ.get("EVAL_ALLOW_BASH") == "1" else "0"
+    require_bash_consent(spec["agents"], effective_bash)
+    # Verify even fully cached matrices, before consulting any row output.
+    _bind_browser(spec["agents"], preparing=False)
     if "eval_inputs" in spec and inputs_digest(spec, rows, allow_bash) != spec["eval_inputs"]:
         sys.exit("run: agent, plugin, overlay or run-one.sh files changed since prepare; "
                  "rerun prepare so the fingerprints describe what runs")
-    agents = spec["agents"]
-    cases = {c["id"]: c for c in spec.get("prompts", [])}
-    for row in rows:
-        # A failed attempt can leave files behind; a rerun starts from a clean tree.
-        if agents[row[6]].get("isolated") and output_fingerprint(work, row[0]) != row[8]:
-            case = cases[row[7]]
-            case_tree(row[2], case.get("tree", spec["prompt_commit"]), case,
-                      agents[row[6]].get("overlay", ()))
+    attempts = _refresh_isolated_trees(
+        rows, spec["agents"], {c["id"]: c for c in spec.get("prompts", [])}, work, spec
+    )
+    close_failed = threading.Event()
 
-    def one(row):
-        rid, sys_prompt, wt, model, effort, prompt = row[:6]
-        env = run_env(agents[row[6]], rid, wt)
-        env["EVAL_FINGERPRINT"] = row[8]
-        env["EVAL_ALLOW_BASH"] = allow_bash
-        env["EVAL_UNTRUSTED"] = "1" if corpus_agent(agents[row[6]]) else "0"
-        env["EVAL_SCAN"] = "1" if agents[row[6]]["kind"] == "scan" else "0"
-        # A command agent runs as a slash command with its plugins loaded.
-        plugins = agents[row[6]].get("plugins", [])
-        env["EVAL_PLUGIN_DIRS"] = ":".join(os.path.join(REPO, "plugins", n) for n in plugins)
-        # The child inherits the work-dir lock, so a forced exit of this
-        # process leaves the directory locked until run-one.sh and claude end.
-        rc = subprocess.run([os.path.join(HERE, "run-one.sh"), out, rid, sys_prompt, wt,
-                             model, effort, prompt, agent_tools(sys_prompt, bool(plugins))],
-                            env=env, pass_fds=[h.fileno() for h in LOCKS]).returncode
-        return rid, rc
+    def launch(row):
+        if close_failed.is_set():
+            return None
+        return _run_row(row, spec["agents"], out, allow_bash, attempts.get(row[0]), close_failed)
 
     failed = 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-        for rid, rc in pool.map(one, rows):
+        results = (_browser_pool(pool, jobs, rows, launch, close_failed)
+                   if attempts else pool.map(launch, rows))
+        for rid, rc in results:
             failed += rc != 0
             print("%s %s" % ("ok  " if rc == 0 else "FAIL", rid), flush=True)
     if failed:
@@ -814,6 +1245,8 @@ def grade(work):
     read_matrix(work)  # stops cleanly after an interrupted prepare
     with open(os.path.join(work, "spec.json"), encoding="utf-8") as handle:
         spec = json.load(handle)
+    if any(agent.get("browser_session") for agent in spec["agents"].values()):
+        sys.exit("grade: browser rows need exploration_grade.py <work> --log <arm-event-log>")
     spec.setdefault("replays", [])
     spec.setdefault("scans", [])
     replays = {r["id"]: r for r in spec["replays"]}
@@ -927,9 +1360,7 @@ def have_commit(sha):
 
 
 def reply_problems(label, sc, expects):
-    """The case's recorded `reply` must pass every reply check and each of
-    `reply_fails` must fail one, so the reply regexes are proven, not only
-    compiled."""
+    """Every grader must accept the positive reply and reject every shared negative."""
     graded = [e for e in expects if e.get("match") or e.get("not") or "lowest" in e]
     if not graded:
         return []
@@ -938,8 +1369,11 @@ def reply_problems(label, sc, expects):
     problems = []
     if not all(case_passes(e, sc["reply"]) for e in graded):
         problems.append("%s: reply checks fail on the recorded `reply`" % label)
-    for i, text in enumerate(sc.get("reply_fails", [])):
-        if all(case_passes(e, text) for e in graded):
+    negatives = sc.get("reply_fails", [])
+    if not isinstance(negatives, list) or not all(isinstance(text, str) for text in negatives):
+        return problems + ["%s: reply_fails must contain a list of strings" % label]
+    for i, text in enumerate(negatives):
+        if any(case_passes(e, text) for e in graded):
             problems.append("%s: reply checks pass on reply_fails[%d]" % (label, i))
     return problems
 
@@ -1034,6 +1468,14 @@ def check(spec_paths, work):
             tree = c.get("tree", spec["prompt_commit"])
             if not have_commit(tree) or ("fix" in sc and not have_commit(sc["fix"])):
                 problems.append("%s %s: a commit is not reachable" % (name, cid))
+                continue
+            if set(sc) == {"reply", "reply_fails"}:
+                # Pure reply graders have no incident file edit to replay.
+                if (not sc["reply_fails"]
+                        or any(not (e.get("match") or e.get("not") or "lowest" in e)
+                               or e.get("files") or e.get("no_files") for e in expects[cid])):
+                    problems.append("%s %s: reply-only selfcheck needs a rejected reply "
+                                    "and exclusively reply graders" % (name, cid))
                 continue
             wt = os.path.join(work, "wt", cid)
             case_tree(wt, tree, c)
