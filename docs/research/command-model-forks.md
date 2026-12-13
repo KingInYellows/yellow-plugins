@@ -67,7 +67,7 @@ requested model and presence of the command body and argument. It returns
 scripted text and never runs the workflow's tools.
 [Runtime probe](https://linear.app/kinginyellow/issue/CLAUDE-320)
 
-| Typed command              | Command model, both profiles | Main turns for command, direct / forked | Follow-up model, direct / forked |
+| Command ID                 | Command model, both profiles | Main turns for command, direct / forked | Follow-up model, direct / forked |
 | -------------------------- | ---------------------------- | --------------------------------------: | -------------------------------- |
 | `/ci:diagnose`             | Sonnet 5.5                   |                                   1 / 0 | Sonnet / Opus                    |
 | `/ci:setup-runner-targets` | Sonnet 5.5                   |                                   1 / 0 | Sonnet / Opus                    |
@@ -76,9 +76,63 @@ scripted text and never runs the workflow's tools.
 | `/debt:status`             | Haiku 5.5                    |                                   1 / 0 | Haiku / Opus                     |
 | `/semgrep:status`          | Haiku 5.5                    |                                   1 / 0 | Haiku / Opus                     |
 
-All twelve command requests contained the corresponding body and argument. Use a
-foreground fork for the live candidate. The caller must receive the answer
-before continuing, and the setup commands can need user input.
+All twelve probe requests contained the corresponding body and argument. The
+probe prefixes each ID with its fixture plugin name, for example
+`/direct:ci:status` or `/forked:ci:status`.
+
+## Checking a marketplace install
+
+Use the installed plugin name in print mode. We tried each short form (for
+example `/ci:status`) on two clean Claude Code 2.1.335 installs. All 12 requests
+exited successfully without expanding the command. Checking only the exit code
+would have counted an ordinary text prompt as a successful test. Check
+interactive completion separately.
+
+| Installed command tested in print mode | Argument |
+| -------------------------------------- | -------- |
+| `/yellow-ci:ci:diagnose`               | none     |
+| `/yellow-ci:ci:setup-runner-targets`   | none     |
+| `/yellow-ci:ci:setup-self-hosted`      | none     |
+| `/yellow-ci:ci:status`                 | none     |
+| `/yellow-debt:debt:status`             | `--json` |
+| `/yellow-semgrep:semgrep:status`       | none     |
+
+On December 13, 2026, a separate loopback test used the
+[22-plugin catalog at `c86f64d75`](https://github.com/KingInYellows/yellow-plugins/tree/c86f64d7536e5590f149b6a9b66818c5541e0640).
+The test installed yellow-debt first, which also activated yellow-core and
+yellow-linear, then yellow-ci and yellow-semgrep. Both unchanged installs
+expanded all six qualified commands on their pinned models. All 12 follow-ups
+stayed on the command model. A fresh install with only `context: fork` and
+`background: false` added to those six definitions expanded all six commands and
+resumed on Opus 5.5 every time.
+
+To repeat this comparison, use the isolated
+[loopback fixture](../../scripts/eval/frontmatter/smoke.py) with a read-only
+copy of the entire marketplace in place of its synthetic plugins. Run each arm
+in a fresh profile with no account or connected MCP servers. Restrict the tool
+list to Bash and Read, retain default discovery and use medium effort. Start
+each session on Opus and resume by session ID for the command and follow-up,
+without forcing the model again. Return fixed text on every request. No workflow
+tools ran in this comparison.
+
+Before grading a live pair, verify the installed command listing, expanded body
+with the actual plugin root and arguments, and next model on the same session.
+Check these differences too.
+
+- The forked requests had matching Bash and Read schemas but lacked
+  `DeferredToolPlaceholder` in all six cases. Require matching tool discovery
+  before attributing an effect to the fork.
+- The child saw the command body without the warm-up conversation. Check any
+  inputs that the direct command takes from earlier turns.
+- The debt fork received `--json` through substitution in examples, including
+  `--json --json`, without the direct request's `<command-args>` tag. Verify the
+  actual invocation and parse its JSON.
+- Each fork completed before a separate scripted reply arrived. Check the
+  returned answer itself and preserve the setup confirmations. A completed task
+  alone proves neither output quality nor consent.
+
+These observations cover command dispatch only. The live output and cache
+comparison is still open.
 
 ## Live acceptance cases
 
