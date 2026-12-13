@@ -16,7 +16,9 @@ Every agent pins a model and an effort level, except three that inherit the lead
 session's model on purpose. The November 7 update pinned `knowledge-compounder`
 to `sonnet` with `medium` effort (`c353b6b90`). This page says which tier
 each agent is on, why, how to check what actually ran, and how to roll a choice
-back.
+back. See the [turn limits and project instructions](agent-turn-decisions.md)
+for each pinned agent's decision and the
+[installed runtime checks](agent-frontmatter-runtime.md) for field support.
 
 ## Tiers
 
