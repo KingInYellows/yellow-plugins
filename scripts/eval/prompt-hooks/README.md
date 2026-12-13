@@ -18,10 +18,10 @@ evaluation before activation.
   such as the final record from a porcelain command.
 - The global authoring instructions ask Claude to check shell fences. The
   replacement checks file-local rules on Edit, Write and MultiEdit and returns
-  the first violation's rule, line and static correction hint at most once per
-  session. It reuses the shell validator and its allowlist. The full validator
-  still checks all edits, including later violations, cross-file SHC-001
-  handoffs, SHC-008 source classification and documents over 16 KiB.
+  the first new violation's rule, line and static correction hint at most once
+  per session. It reuses the shell validator and its allowlist. The full
+  validator still checks all edits, including later violations, cross-file
+  SHC-001 handoffs, SHC-008 source classification and documents over 16 KiB.
 
 ## Reproduce the two profiles
 
@@ -42,15 +42,24 @@ the matcher `Edit|Write|MultiEdit` with a two-second timeout. Both profiles
 preserve SessionStart and every other setting. The required shell compatibility
 CI job runs the same Bats suites as the local target.
 
-For each of the [seven fixed cases](cases.json), use a fresh private project
-under an absolute path. Write the rendered `prompt` to `CLAUDE.md`, `settings`
-to `.claude/settings.json` and `content` to `target`. All targets are under
-`plugins/yellow-browser-test/references/hook-check/`. Copy the plugin's
-`CLAUDE.md`, `scripts/install_pkgs.sh`, the handler, shell validator and config,
-`check-shell-parse.js` and `lib/markdown-fences.js` at their original relative
-paths. Pass the rendered `request` unchanged. Keep the project layout and each
-seed byte-identical on both profiles. The copied validator and configuration
-serve the hook during editing. Keep them separate from the grading fixture.
+Build a fresh private editing project for each of the
+[seven fixed cases](cases.json). From the repository root, replace `state` with
+the case name and keep the local environment setting for each run.
+
+```bash
+export CLAUDE_CODE_REMOTE=false
+node scripts/eval/prompt-hooks/fixture.js baseline state
+node scripts/eval/prompt-hooks/fixture.js candidate state
+```
+
+[fixture.js](fixture.js) copies the same runtime files into each new project,
+renders the two profiles and writes the selected seed. It returns the absolute
+`project` path, relative `target` and exact `request` in JSON. Use the project
+as the working directory and pass the request unchanged. Creating a fixture
+never starts Claude. The preserved SessionStart installer exits immediately for
+local runs. No workspace installation or package manifest is needed inside the
+project. Its validator and configuration serve the hook during editing. Keep
+them separate from the grading fixture.
 
 ### Grade the captured edits
 
@@ -86,11 +95,16 @@ The handler assumes a trusted, stable checkout. Node's `fs` lacks the
 directory-relative `openat(2)` needed to prevent concurrent directory swaps. The
 handler checks real paths and non-symlink parents, opens a regular file with
 `O_NOFOLLOW` and rechecks its version. A Write also requires the exact string
-content on disk. Edit and MultiEdit inspect the current file. Clean edits,
-non-targets, dependencies, generated skills, linked files, missing or stale data
-and unexpected errors all return plain continue. Unexpected failures add a
-generic stderr diagnostic. No edited text is executed or copied into
-diagnostics.
+content on disk. Each operation requires the same target in
+`tool_response.filePath` and the prior text in `tool_response.originalFile`.
+Only a new Write with `type: create` accepts a null original. The validator
+compares rule and trimmed offending line across both versions, accounting for
+repeated occurrences. Moving a bad fence by inserting prose spends no session
+marker. A changed offending line or an extra occurrence qualifies. Missing or
+mismatched history, either version over 16 KiB, clean edits, non-targets,
+dependencies, generated skills, linked files, missing or stale data and
+unexpected errors all return plain continue. Unexpected failures add a generic
+stderr diagnostic. No edited text is executed or copied into diagnostics.
 
 ### Session budget and recovery
 
@@ -181,11 +195,19 @@ success.md seed. No other task was rerun.
 ### December 13 offline replay
 
 All 48 original and clarified baseline sessions had no post-edit handler. The 24
-replacement sessions recorded 23 post-edit events. Reconstructing those edits
-from their fixed seeds under the updated handler reproduced all 23 JSON
-responses in Bash and all 23 in zsh, including both 145-byte corrections. No
-other input to the archived profiles changed. This replay checks the updated
-handler against the same edits. It leaves the original model grades unchanged.
+replacement sessions recorded 23 Edit events. All 23 had a matching host
+tool-use ID, target and `originalFile` matching the bytes before the edit.
+Replaying the archived responses and fixed seeds with the revised handler
+reproduced all 23 JSON outputs in Bash and all 23 in zsh, including both
+145-byte corrections. No other input to the archived profiles changed. The
+original model grades remain unchanged.
+
+In a separate offline fixture, Claude Code 2.1.335 supplied prior text for Edit
+and Write updates and a null original for Write creation. The real CLI with a
+local model first shifted a bad fence with a prose edit, then introduced SHC-002
+on line 7, made another bad edit and repaired the example. The candidate emitted
+a hint only for the second edit and claimed one marker. The baseline emitted
+none. Synthetic tests cover MultiEdit.
 
 ## Latency and adoption
 
@@ -194,7 +216,25 @@ per-edit latency and context. Include process startup, discard two warm-ups,
 then measure 20 serial invocations per scenario. Require a quiet-host p95 below
 100 ms on every path, zero context on clean edits and at most 512 bytes once per
 session. Use distinct session IDs for first corrections. Include a repeat in the
-same session and a full cache. Test with a private temporary cache.
+same session and a full cache. Also shift a bad fence by editing only prose,
+then introduce a different violation in that file and session. The first
+operation must leave the marker absent. Only the second may emit a hint.
+
+Use a disposable OS account or an isolated mount namespace for the whole
+benchmark. Changing `HOME` alone leaves the OS account's cache selected. For
+Linux timing runs, bind an empty mode-0700 temporary directory over the
+account's `.cache` inside bubblewrap before starting the benchmark driver.
+Confirm the mounted directory has the same device and inode as the temporary
+directory and is empty. Keep namespace setup outside the timer. The Bats suite
+uses a temporary account shim for functional tests.
+
+For each sample, check the decoded JSON, expected rule and line, byte limit and
+marker count, including the two warmups. Require exactly plain continue on clean
+events and repeats. Start the last-slot case with 1,023 temporary markers,
+remove only the sample's new marker after verifying it, and fill all 1,024 slots
+for the full-cache control. Require plain continue and the capacity diagnostic
+on every full-cache event. Discard a benchmark with any mismatched response or
+unexpected cache state.
 
 The
 [December 13 registration](https://github.com/KingInYellows/yellow-plugins/pull/2005)

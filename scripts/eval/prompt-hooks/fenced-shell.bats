@@ -31,11 +31,100 @@ event() {
   local tool=$1 target=$2 session=${3:-test-session}
   if [ "$tool" = "Write" ] && [ -f "$target" ]; then
     jq -nc --arg tool "$tool" --arg dir "$PWD" --arg file "$target" --arg session "$session" --rawfile content "$target" \
-      '{hook_event_name:"PostToolUse",session_id:$session,tool_name:$tool,cwd:$dir,tool_input:{file_path:$file,content:$content}}'
+      '{hook_event_name:"PostToolUse",session_id:$session,tool_name:$tool,cwd:$dir,tool_input:{file_path:$file,content:$content},
+        tool_response:{filePath:$file,originalFile:null,type:"create"}}'
   else
     jq -nc --arg tool "$tool" --arg dir "$PWD" --arg file "$target" --arg session "$session" \
-      '{hook_event_name:"PostToolUse",session_id:$session,tool_name:$tool,cwd:$dir,tool_input:{file_path:$file}}'
+      '{hook_event_name:"PostToolUse",session_id:$session,tool_name:$tool,cwd:$dir,tool_input:{file_path:$file},
+        tool_response:{filePath:$file,originalFile:""}}'
   fi
+}
+
+update_event() {
+  event "$1" "$file" "$2" | jq -c --rawfile prior "$3" \
+    '.tool_response.originalFile=$prior | if .tool_name=="Write" then .tool_response.type="update" else . end'
+}
+
+@test "prose above an existing violation leaves the session correction for the next new violation" {
+  local old="$BATS_TEST_TMPDIR/old.md" session key
+  for shell in bash zsh; do
+    for tool in Edit Write MultiEdit; do
+      session="$shell-$tool"
+      key=$(node -p 'require("node:crypto").createHash("sha256").update(process.argv[1]).digest("hex")' "$session")
+      printf '%s\n' '# Prior text' '```sh' "$violation" '```' > "$old"
+      printf '%s\n' '# New text' '' 'More prose' '```sh' "$violation" '```' > "$file"
+      run probe "$shell" "$(update_event "$tool" "$session" "$old")"
+      jq -e '. == {"continue":true}' <<<"$output"
+      [ ! -e "$cache/$key" ]
+      cp "$file" "$old"
+      # shellcheck disable=SC2016 # The fixture tests a literal zsh status assignment.
+      printf '%s\n' '```sh' 'status=$?' '```' >> "$file"
+      run probe "$shell" "$(update_event "$tool" "$session" "$old")"
+      jq -e '.hookSpecificOutput.additionalContext | contains("SHC-002 at line 8.") and (utf8bytelength <= 512)' <<<"$output"
+      [ -f "$cache/$key" ] && [ ! -s "$cache/$key" ]
+      run probe "$shell" "$(update_event "$tool" "$session" "$old")"
+      jq -e '. == {"continue":true}' <<<"$output"
+    done
+  done
+}
+
+@test "missing, oversized or mismatched edit history spends no session marker" {
+  for expr in 'del(.tool_response)' 'del(.tool_response.originalFile)' \
+    '.tool_response.originalFile=null' '.tool_response.originalFile=7' \
+    '.tool_response.originalFile=("é"*8200)' '.tool_response.filePath="other.md"'; do
+    run probe bash "$(event Edit "$file" | jq -c "$expr")"
+    jq -e '. == {"continue":true}' <<<"$output"
+  done
+  run probe zsh "$(event Write "$file" | jq -c '.tool_response.type="update"')"
+  jq -e '. == {"continue":true}' <<<"$output"
+  run probe zsh "$(event Write "$file" | jq -c '.tool_response.originalFile="old"')"
+  jq -e '. == {"continue":true}' <<<"$output"
+  [ ! -e "$cache" ]
+}
+
+@test "a second occurrence and an edited offending line qualify even when the rule existed" {
+  cp "$file" "$BATS_TEST_TMPDIR/prior.md"
+  printf '%s\n' '```sh' "$violation" '```' >> "$file"
+  run probe bash "$(update_event Edit twice "$BATS_TEST_TMPDIR/prior.md")"
+  jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004 at line 5.")' <<<"$output"
+  printf '%s\n' '```sh' 'echo -e "changed"' '```' > "$file"
+  run probe zsh "$(update_event Write changed "$BATS_TEST_TMPDIR/prior.md")"
+  jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004 at line 2.")' <<<"$output"
+}
+
+@test "fresh local editing projects keep both profiles intact and skip cloud installs" {
+  export TMPDIR="$BATS_TEST_TMPDIR"
+  mkdir "$BATS_TEST_TMPDIR/bin"
+  printf '%s\n' '#!/bin/sh' "touch \"\$TMPDIR/installed\"" > "$BATS_TEST_TMPDIR/bin/pnpm"
+  chmod +x "$BATS_TEST_TMPDIR/bin/pnpm"
+  export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+  node - "$BATS_TEST_DIRNAME" <<'JS'
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const {execFileSync} = require('node:child_process');
+const {fixture} = require(path.join(process.argv[2], 'fixture.js'));
+const {profile} = require(path.join(process.argv[2], 'profile.js'));
+assert.throws(() => fixture('candidate', '../other'));
+for (const mode of ['baseline', 'candidate']) {
+  const {project, request, target} = fixture(mode, 'state');
+  const {prompt, settings, cases} = profile(mode);
+  const seed = cases.find((row) => row.name === 'state');
+  const read = (rel) => fs.readFileSync(path.join(project, rel), 'utf8');
+  assert.equal(fs.statSync(project).mode & 0o777, 0o700);
+  assert.equal(target, seed.target);
+  assert.equal(request, seed.request);
+  assert.equal(read(target), seed.content);
+  assert.equal(read('CLAUDE.md'), prompt);
+  assert.deepEqual(JSON.parse(read('.claude/settings.json')), settings);
+  assert.equal(fs.existsSync(path.join(project, 'package.json')), false);
+  fs.accessSync(path.join(project, 'scripts/install_pkgs.sh'), fs.constants.X_OK);
+  execFileSync('sh', ['-c', settings.hooks.SessionStart[0].hooks[0].command], {
+    cwd:project, env: {...process.env, CLAUDE_PROJECT_DIR:project, CLAUDE_CODE_REMOTE:'false'},
+  });
+}
+JS
+  [ ! -e "$BATS_TEST_TMPDIR/installed" ]
 }
 
 @test "isolated grading includes shell fences for the state and prose controls" {

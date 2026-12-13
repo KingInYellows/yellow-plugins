@@ -124,7 +124,23 @@ function readCheckedFile(target, event) {
   }
 }
 
-function findFirstViolation(content, rel) {
+function originalContent(event) {
+  const response = event.tool_response;
+  if (response?.filePath !== event.tool_input.file_path) return null;
+  const before = response.originalFile;
+  if (event.tool_name === 'Write' && response.type === 'create') {
+    return before === null ? '' : null;
+  }
+  if (
+    typeof before !== 'string' ||
+    Buffer.byteLength(before) > MAX_DOCUMENT_BYTES
+  ) {
+    return null;
+  }
+  return before;
+}
+
+function eligibleViolations(content, rel) {
   // SHC-008 requires a full plugin inventory. The CI validator also checks
   // cross-file SHC-001 handoffs; a single-file check can only see local ones.
   const { lintMarkdown, applyAllowlist } = require('../validate-shell-compat');
@@ -135,9 +151,27 @@ function findFirstViolation(content, rel) {
     tier4: new Set(),
     aliasGuarded: config.aliasGuardedCommands,
   }).filter((f) => f.rule !== 'SHC-008');
-  return (
-    applyAllowlist(candidates, config.allowlist || {}).violations[0] || null
-  );
+  return applyAllowlist(candidates, config.allowlist || {}).violations;
+}
+
+function firstNewViolation(content, before, rel) {
+  const current = eligibleViolations(content, rel);
+  if (!current.length || !before) return current[0] || null;
+  // A prose insertion can shift every line below it. Compare rule and
+  // trimmed offending line, consuming each prior occurrence at most once.
+  // The text is used only in memory, never in a marker or hook response.
+  const key = (finding) => finding.rule + '\0' + finding.text;
+  const prior = new Map();
+  for (const item of eligibleViolations(before, rel)) {
+    const id = key(item);
+    prior.set(id, (prior.get(id) || 0) + 1);
+  }
+  for (const item of current) {
+    const id = key(item);
+    if (!prior.get(id)) return item;
+    prior.set(id, prior.get(id) - 1);
+  }
+  return null;
 }
 
 function ownedDirectory(dir, uid, forbiddenMode) {
@@ -247,9 +281,11 @@ function claimCorrection(session) {
 function currentViolation(entry, event) {
   const { isExcludedPluginPath } = require('../validate-shell-compat');
   if (isExcludedPluginPath(entry.rel)) return null;
+  const before = originalContent(event);
+  if (before === null) return null;
   const snapshot = readCheckedFile(entry.target, event);
-  if (!snapshot) return null;
-  const first = findFirstViolation(snapshot.content, entry.rel);
+  if (!snapshot || snapshot.content === before) return null;
+  const first = firstNewViolation(snapshot.content, before, entry.rel);
   if (
     !first ||
     fs.realpathSync(entry.target) !== entry.target ||

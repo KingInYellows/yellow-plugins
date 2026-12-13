@@ -214,6 +214,16 @@ These plugins work entirely offline with no external network calls:
 
 ## Hook Safety
 
+### Isolated authoring evaluation
+
+The [shell authoring evaluation](../scripts/eval/prompt-hooks/README.md)
+enables a candidate PostToolUse handler only inside its generated candidate
+projects. Shared project settings remain unchanged. The handler compares
+the host's previous text with the validated file in memory. The private
+session cache stores only empty markers named by hashes of session IDs.
+Use a disposable account or isolate its cache before running the candidate.
+The full shell validator remains the enforcement step.
+
 ### Plugins with Hooks
 
 Ten plugins execute hooks — yellow-ruvector, yellow-debt, yellow-core,
