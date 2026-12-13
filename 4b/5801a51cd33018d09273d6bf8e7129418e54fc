@@ -1,0 +1,21 @@
+docs/solutions/code-quality/quote-batch-utf8.md
+  s_5df951eefacd83::t_653c136cd71620 27-33
+docs/solutions/integration-issues/versioned-plugin-root-lookup.md
+  s_5df951eefacd83::t_9ed25fa6738df8 30-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4b5801a51cd33018d09273d6bf8e7129418e54fc",
+  "prompts": {},
+  "sessions": {
+    "s_5df951eefacd83": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27099-32f7-7e01-a987-9a498f97dec5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
