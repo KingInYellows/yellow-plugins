@@ -1,0 +1,19 @@
+plugins/yellow-core/lib/claude-web-workflow.py
+  s_5df951eefacd83::t_fbb79a71e16b23 116-132
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4d0fde002ff34350d7bb5fdbcb9f6a5f1218ccf0",
+  "prompts": {},
+  "sessions": {
+    "s_5df951eefacd83": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27099-32f7-7e01-a987-9a498f97dec5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
