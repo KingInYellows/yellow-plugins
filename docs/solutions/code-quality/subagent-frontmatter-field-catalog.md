@@ -55,6 +55,7 @@ every field below. The effort-inheritance behaviour was observed on
 | `permissionMode` | enum (see below) | inherit from parent | v2.0.43 |
 | `effort` | `low`/`medium`/`high`/`xhigh`/`max` or integer | inherits the session's effort | v2.0.x late 2025 |
 | `maxTurns` | positive integer | no limit | v2.0.x late 2025 |
+| `omitClaudeMd` | boolean | false | Observed on v2.1.335 for plugin agents |
 | `isolation` | `worktree` (only valid value) | none | v2.1.49 |
 | `background` | boolean | `false` | v2.0.x |
 | `skills` | list of skill names | none | v2.0.43 |
@@ -256,6 +257,19 @@ Three frontmatter fields are **silently dropped** when the agent comes from a pl
 Plugin-shipped agents cannot escalate their own permissions, register their own MCP servers, or attach lifecycle hooks. The fields parse without error but have zero runtime effect. To use them, copy the agent file into `.claude/agents/` (project) or `~/.claude/agents/` (user).
 
 Detection: when reviewing a plugin PR that adds any of these three fields to a `plugins/<name>/agents/*.md` file, flag as a no-op.
+
+### Measuring plugin fields in a nested agent
+
+On Claude Code 2.1.335, a scripted Agent call with implicit background
+settings returned an asynchronous launch receipt. A successful parent turn
+and one child request could mean a failed child or an enforced turn cap.
+Use `background: false` and `run_in_background: false` when the check needs a
+synchronous handback. Verify the Agent result names the limit reached or
+contains the expected completion after successful tool results. In a
+[disconnected clean install](../../research/agent-frontmatter-runtime.md),
+`maxTurns: 1` stopped a three-turn fixture after one request and
+`omitClaudeMd: true` removed the project marker from all three child requests
+while the parent retained it.
 
 ---
 

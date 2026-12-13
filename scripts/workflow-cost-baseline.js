@@ -11,7 +11,7 @@
  * Usage:
  *   node scripts/workflow-cost-baseline.js [--projects-dir <dir>]
  *        [--project <substring>]... [--since YYYY-MM-DD] [--until YYYY-MM-DD]
- *        [--headless <file-or-dir>]... [--json] [--runs]
+ *        [--headless <file-or-dir>]... [--pilot-workflows] [--json] [--runs]
  *
  * Method and limits: docs/research/workflow-cost-baseline.md.
  */
@@ -30,6 +30,21 @@ const WORKFLOWS = [
   ['/review:sweep', /(^|:)review:sweep$/],
   ['/flow:plan', /(^|:)flow:plan$/],
   ['/flow:work', /(^|:)flow:work$/],
+];
+
+// The four workflow-script pilots use their own reporting set so enabling
+// measurement never changes attribution in the established five-workflow table.
+const PILOT_WORKFLOWS = [
+  ['/docs:review', /(^|:)docs:review$/],
+  ['/debt:audit', /(^|:)debt:audit$/],
+  ['/flow:plan', /(^|:)flow:plan$/],
+  ['/council', /^(?:yellow-council:)?(?:council:)?council$/],
+];
+
+const PILOT_NAMES = new Set(PILOT_WORKFLOWS.map(([name]) => name));
+const ALL_WORKFLOWS = [
+  ...WORKFLOWS,
+  ...PILOT_WORKFLOWS.filter(([name]) => !WORKFLOWS.some(([w]) => w === name)),
 ];
 
 // USD per million tokens, from
@@ -59,10 +74,10 @@ const HAIKU_55_LARGE_PROMPT_TOKENS = 100000;
 // Fast mode is exactly twice the standard rate on the models that offer it.
 const FAST_MODE_MULTIPLIER = 2;
 
-function canonicalWorkflow(name) {
+function canonicalWorkflow(name, workflows = WORKFLOWS) {
   if (typeof name !== 'string') return null;
   const bare = name.trim().replace(/^\//, '');
-  for (const [canonical, pattern] of WORKFLOWS) {
+  for (const [canonical, pattern] of workflows) {
     if (pattern.test(bare)) return canonical;
   }
   return null;
@@ -131,6 +146,7 @@ function usageCost(model, usage) {
 function newBucket() {
   return {
     calls: 0,
+    peakInput: 0,
     tokens: emptyTokens(),
     costUsd: 0,
     unpricedCalls: 0,
@@ -147,6 +163,14 @@ function addUsage(bucket, model, usage) {
   const cost = usageCost(model, usage);
   if (cost === null) bucket.unpricedCalls += 1;
   else bucket.costUsd += cost;
+  bucket.peakInput = Math.max(
+    bucket.peakInput,
+    t.input +
+      t.cacheWrite5m +
+      t.cacheWrite1h +
+      t.cacheWriteUnknownTtl +
+      t.cacheRead
+  );
 }
 
 function mergeBucket(into, from) {
@@ -199,20 +223,25 @@ function userText(content) {
 const NON_PROMPT_PREFIX =
   /^<(task-notification|wake|local-command-stdout|local-command-caveat|bash-input|bash-stdout|bash-stderr|system-reminder)[ >]/;
 
+function isMetaOrSidechain(record) {
+  return Boolean(
+    record.isSidechain || record.isMeta || record.isCompactSummary
+  );
+}
+
+function isHumanUserRecord(record) {
+  if (record.type !== 'user' || !record.message) return false;
+  if (isMetaOrSidechain(record)) return false;
+  return !record.origin || record.origin.kind === 'human';
+}
+
 /**
  * The human prompt in a user record: `{ workflow }` (null when the prompt is
  * not one of the tracked commands), or null when the record is a tool result,
  * injected skill body, notification or other harness-written entry.
  */
-function isEligibleUserRecord(record) {
-  if (record.type !== 'user' || !record.message || record.isSidechain)
-    return false;
-  if (record.isMeta || record.isCompactSummary) return false;
-  return !record.origin || record.origin.kind === 'human';
-}
-
 function humanPrompt(record, matchWorkflow = canonicalWorkflow) {
-  if (!isEligibleUserRecord(record)) return null;
+  if (!isHumanUserRecord(record)) return null;
   const text = userText(record.message.content);
   if (text === null) return null;
   const trimmed = text.trimStart();
@@ -229,7 +258,7 @@ function humanPrompt(record, matchWorkflow = canonicalWorkflow) {
  * run, which ends at the next nested run or with its parent; the parent's
  * totals include it.
  */
-async function parseSession(file, seen) {
+async function parseSession(file, seen, matchWorkflow) {
   const runs = [];
   const toolUseOwner = new Map();
   const externalToolUseIds = new Set();
@@ -237,13 +266,48 @@ async function parseSession(file, seen) {
   let open = null;
   let nested = null;
   let lastTs = null;
+  function bindLaunch(id, owner) {
+    if (owner) owner.pendingLaunches.add(id);
+    if (typeof id !== 'string' || !id) return;
+    if (owner) toolUseOwner.set(id, owner);
+    else externalToolUseIds.add(id);
+  }
   // The response being read. Its usage is charged when the next response,
   // a human prompt or the end of the file arrives, to the run that was open
   // at its last record, so the order of its content blocks does not matter.
   let pending = null;
   const flush = () => {
-    if (pending && pending.owner)
-      addUsage(pending.owner.lead, pending.model, pending.usage);
+    if (pending && seen.pilotWorkflows) {
+      // Skill may arrive after Agent in the same lead response. Both
+      // the lead and every worker must use the final owner.
+      for (const id of pending.launches) bindLaunch(id, pending.owner);
+      if (pending.copied) {
+        flagSharedLead(seen, pending);
+        pending = null;
+        return;
+      }
+      if (pending.id && pending.owner)
+        seen.leadOwners.set(pending.id, pending.owner);
+    }
+    if (pending?.owner) {
+      pending.owner.assistantRecords += 1;
+      if (
+        seen.pilotWorkflows &&
+        (!pending.id ||
+          pending.inconsistent ||
+          usageKind(pending.usage) !== 'full')
+      ) {
+        pending.owner.missingUsage = true;
+      }
+      if (
+        pending.id &&
+        pending.usage &&
+        !pending.inconsistent &&
+        (!seen.pilotWorkflows || usageKind(pending.usage))
+      ) {
+        addUsage(pending.owner.lead, pending.model, pending.usage);
+      }
+    }
     pending = null;
   };
 
@@ -257,6 +321,9 @@ async function parseSession(file, seen) {
     startTs: ts,
     endTs: ts,
     endedBy: 'eof',
+    assistantRecords: 0,
+    missingUsage: false,
+    sharedLeadHistory: false,
     lead: newBucket(),
     subagents: newBucket(),
     partialSubagents: newBucket(),
@@ -297,9 +364,19 @@ async function parseSession(file, seen) {
       return;
     }
 
+    if (
+      seen.pilotWorkflows &&
+      !record.isSidechain &&
+      record.type === 'user' &&
+      Array.isArray(record.message?.content) &&
+      record.message.content.some((part) => part?.type === 'tool_result')
+    ) {
+      // Finish the response before handling a failed dispatch.
+      flush();
+    }
     if (!record.isSidechain)
       recordSpawnErrors(record, (id) => toolUseOwner.get(id));
-    const prompt = humanPrompt(record);
+    const prompt = humanPrompt(record, matchWorkflow);
     if (prompt) {
       flush();
       close(lastTs, 'prompt');
@@ -315,11 +392,12 @@ async function parseSession(file, seen) {
       return;
     const message = record.message;
     const blocks = Array.isArray(message.content) ? message.content : [];
+    const launches = [];
 
     for (const block of blocks) {
       if (!block || block.type !== 'tool_use') continue;
       if (block.name === 'Skill') {
-        const workflow = canonicalWorkflow(block.input && block.input.skill);
+        const workflow = matchWorkflow(block.input && block.input.skill);
         if (workflow && !open) {
           start(record, workflow, 'model', lastTs);
         } else if (workflow && workflow !== open.workflow) {
@@ -329,25 +407,31 @@ async function parseSession(file, seen) {
         }
       }
       if (!isAgentLaunch(block)) continue;
-      if (open) (nested || open).pendingLaunches.add(block.id);
-      if (typeof block.id === 'string' && block.id) {
-        if (open) toolUseOwner.set(block.id, nested || open);
-        else externalToolUseIds.add(block.id);
-      }
+      if (seen.pilotWorkflows) launches.push(block.id);
+      else bindLaunch(block.id, nested || open);
     }
-
-    // One API response is written as one record per content block, each
-    // repeating the same usage; count it once.
-    if (!message.usage || !message.id) return;
-    if (pending && pending.id === message.id) {
+    // Count activity with its usage, after the last block has established
+    // ownership. A later Skill block can move a response into a nested run.
+    if (!seen.pilotWorkflows && (!message.usage || !message.id)) return;
+    if (!message.usage && !blocks.length) return;
+    const id =
+      seen.pilotWorkflows && typeof message.id !== 'string' ? null : message.id;
+    if (id && pending?.id === id) {
       pending.owner = nested || open || pending.owner;
+      if (seen.pilotWorkflows) {
+        pending.launches.push(...launches);
+        updateLeadUsage(pending, message);
+      }
       return;
     }
     flush();
-    if (seen.messageIds.has(message.id)) return;
-    seen.messageIds.add(message.id);
+    const copied = Boolean(id && seen.messageIds.has(id));
+    if (copied && !seen.pilotWorkflows) return;
+    if (id) seen.messageIds.add(id);
     pending = {
-      id: message.id,
+      id,
+      copied,
+      launches,
       model: message.model,
       usage: message.usage,
       owner: nested || open,
@@ -403,7 +487,7 @@ function recordSpawnErrors(record, ownerOf) {
   }
 }
 
-function subagentUsageKind(usage) {
+function usageKind(usage) {
   if (!usage) return null;
   const total = usage.cache_creation_input_tokens;
   const five = usage.cache_creation?.ephemeral_5m_input_tokens;
@@ -424,6 +508,39 @@ function subagentUsageKind(usage) {
   )
     return null;
   return recorded.length === counters.length ? 'full' : 'partial';
+}
+
+// A copied session can contain only the tail of a run after deduplication.
+// Exclude both owners from comparisons regardless of filename order.
+function flagSharedLead(seen, pending) {
+  if (pending.owner) pending.owner.sharedLeadHistory = true;
+  const other = seen.leadOwners.get(pending.id);
+  if (other) other.sharedLeadHistory = true;
+  const child = seen.childOwners.get(pending.id);
+  if (child) child.sharedSubagentHistory = true;
+}
+
+function conflictingUsage(previous, next) {
+  return (
+    previous.model !== next.model ||
+    (previous.usage.speed === 'fast') !== (next.usage.speed === 'fast') ||
+    JSON.stringify(usageTokens(previous.usage)) !==
+      JSON.stringify(usageTokens(next.usage))
+  );
+}
+
+// Split lead responses behave like child responses. Prefer a complete
+// observation to a partial block, but never choose between conflicting totals.
+function updateLeadUsage(pending, message) {
+  const before = usageKind(pending.usage);
+  const next = usageKind(message.usage);
+  if (before === 'full') {
+    if (next === 'full' && conflictingUsage(pending, message))
+      pending.inconsistent = true;
+  } else if (next === 'full' || (next && !before)) {
+    pending.usage = message.usage;
+    pending.model = message.model ?? pending.model;
+  }
 }
 
 /** Keep only accounting fields. A later block can complete a split response. */
@@ -450,16 +567,13 @@ async function parseSubagent(file) {
     }
     if (conflicts.has(id)) return;
     if (!responses.has(id)) responses.set(id, null);
-    const kind = subagentUsageKind(usage);
+    const kind = usageKind(usage);
     if (kind === 'full') {
       const previous = responses.get(id);
       if (
         previous &&
         !previous.partial &&
-        (previous.model !== model ||
-          (previous.usage.speed === 'fast') !== (usage.speed === 'fast') ||
-          JSON.stringify(usageTokens(previous.usage)) !==
-            JSON.stringify(usageTokens(usage)))
+        conflictingUsage(previous, { model, usage })
       ) {
         // Repeated content blocks have no precedence. Neither conflicting
         // set of counters is reliable, including in the general estimate.
@@ -510,6 +624,8 @@ function chargeSubagent(owner, agent, seen) {
     if (seen.messageIds.has(id)) {
       owner.copiedSubagentCalls += 1;
       owner.sharedSubagentHistory = true;
+      const lead = seen.leadOwners.get(id);
+      if (lead) lead.sharedLeadHistory = true;
       const previous = seen.childOwners.get(id);
       if (previous) previous.sharedSubagentHistory = true;
       continue;
@@ -662,6 +778,7 @@ function summarizeRun(run, metadata) {
   const total = newBucket();
   const subagents = newBucket();
   let subagentCount = 0;
+  let peakLeadInputTokens = null;
   let copiedSubagentCalls = 0;
   let unmeasuredSubagents = 0;
   let missingSubagentLaunches = 0;
@@ -680,6 +797,12 @@ function summarizeRun(run, metadata) {
     missingSubagentTranscripts += part.missingTranscripts;
     failedSubagentLaunches += part.failedLaunches.size;
     subagentCount += part.subagentCount;
+    if (part.lead.calls) {
+      peakLeadInputTokens = Math.max(
+        peakLeadInputTokens ?? 0,
+        part.lead.peakInput
+      );
+    }
     copiedSubagentCalls += part.copiedSubagentCalls;
     unmeasuredSubagents += part.unmeasuredSubagents;
   }
@@ -708,12 +831,18 @@ function summarizeRun(run, metadata) {
     wallSeconds: Math.round((run.endTs - run.startTs) / 1000),
     activeSeconds: Math.round(run.activeMs / 1000),
     nested: run.children.map((child) => child.workflow),
+    peakLeadInputTokens,
+    unmeasuredSubagents,
+    unknownWriteTtl: total.tokens.cacheWriteUnknownTtl,
     subagentCount,
     missingSubagentLaunches,
     missingSubagentTranscripts,
     failedSubagentLaunches,
     partialSubagentCalls,
     copiedSubagentCalls,
+    sharedLeadHistory: [run, ...run.children].some(
+      (part) => part.sharedLeadHistory
+    ),
     sharedSubagentHistory: [run, ...run.children].some(
       (part) => part.sharedSubagentHistory
     ),
@@ -734,12 +863,48 @@ function summarizeRun(run, metadata) {
   };
 }
 
-function collectMatchingSessionRuns(sessionRuns, metadata, since, until, out) {
+function pilotUsageIncomplete(run, summary) {
+  // A workflow can legitimately have no workers. Use the specific loss
+  // counters instead of treating a missing TTL sample as a lost workflow.
+  return (
+    summary.peakLeadInputTokens === null ||
+    !summary.leadTranscriptComplete ||
+    summary.subagentAttribution.status !== 'no-metadata-errors' ||
+    summary.failedSubagentLaunches > 0 ||
+    summary.sharedLeadHistory ||
+    summary.sharedSubagentHistory ||
+    summary.partialSubagentCalls > 0 ||
+    summary.unpricedCalls > 0 ||
+    summary.unmeasuredSubagents > 0 ||
+    summary.unknownWriteTtl > 0 ||
+    [run, ...run.children].some((part) => part.missingUsage)
+  );
+}
+
+function collectMatchingSessionRuns(
+  sessionRuns,
+  metadata,
+  since,
+  until,
+  out,
+  pilotWorkflows
+) {
   for (const run of sessionRuns) {
     if (since !== null && run.startTs < since) continue;
     if (until !== null && run.startTs >= until) continue;
+    if (pilotWorkflows && !PILOT_NAMES.has(run.workflow)) continue;
     const summary = summarizeRun(run, metadata);
-    if (summary.calls > 0) out.push(summary);
+    if (pilotWorkflows) {
+      summary.missingUsage = pilotUsageIncomplete(run, summary);
+      if (
+        !summary.calls &&
+        ![run, ...run.children].some((part) => part.assistantRecords > 0)
+      )
+        continue;
+    } else if (!summary.calls) {
+      continue;
+    }
+    out.push(summary);
   }
 }
 
@@ -748,9 +913,14 @@ async function collectRuns({
   projectFilters = [],
   since = null,
   until = null,
+  pilotWorkflows = false,
 }) {
+  const workflows = pilotWorkflows ? ALL_WORKFLOWS : WORKFLOWS;
+  const matchWorkflow = (name) => canonicalWorkflow(name, workflows);
   const seen = {
+    pilotWorkflows,
     messageIds: new Set(),
+    leadOwners: new Map(),
     childOwners: new Map(),
     partial: new Map(),
   };
@@ -760,7 +930,7 @@ async function collectRuns({
       runs: sessionRuns,
       toolUseOwner,
       externalToolUseIds,
-    } = await parseSession(file, seen);
+    } = await parseSession(file, seen, matchWorkflow);
     if (!sessionRuns.length) continue;
     const metadata = await attributeSubagents(
       file,
@@ -783,7 +953,14 @@ async function collectRuns({
   // also disqualifies the first owner from full-roster comparisons.
   const runs = [];
   for (const { sessionRuns, metadata } of sessions) {
-    collectMatchingSessionRuns(sessionRuns, metadata, since, until, runs);
+    collectMatchingSessionRuns(
+      sessionRuns,
+      metadata,
+      since,
+      until,
+      runs,
+      pilotWorkflows
+    );
   }
   return runs;
 }
@@ -797,9 +974,9 @@ function percentile(values, p) {
   ];
 }
 
-function aggregate(runs) {
+function aggregate(runs, workflows = WORKFLOWS) {
   const rows = [];
-  for (const [workflow, scope] of WORKFLOWS.flatMap(([name]) => [
+  for (const [workflow, scope] of workflows.flatMap(([name]) => [
     [name, 'standalone'],
     [name, 'nested'],
   ])) {
@@ -809,28 +986,31 @@ function aggregate(runs) {
         (scope === 'nested') === (run.parent !== null)
     );
     if (scope === 'nested' && !group.length) continue;
-    const stat = (pick) => {
-      const values = group.map(pick);
+    const measured = group.filter((run) => !run.missingUsage);
+    const stat = (pick, sample = measured) => {
+      const values = sample.map(pick);
       return {
         median: percentile(values, 0.5),
         p90: percentile(values, 0.9),
         max: percentile(values, 1),
       };
     };
-    const totalCost = group.reduce((sum, run) => sum + run.costUsd, 0);
-    const subCost = group.reduce((sum, run) => sum + run.subagentCostUsd, 0);
+    const totalCost = measured.reduce((sum, run) => sum + run.costUsd, 0);
+    const subCost = measured.reduce((sum, run) => sum + run.subagentCostUsd, 0);
     const dates = group.map((run) => run.start).sort();
     rows.push({
       workflow,
       scope,
       runs: group.length,
+      measuredRuns: measured.length,
+      missingUsageRuns: group.length - measured.length,
       typed: group.filter((run) => run.trigger === 'typed').length,
       modelInvoked: group.filter((run) => run.trigger === 'model').length,
       headless: group.filter((run) => run.entrypoint !== 'cli').length,
       first: dates[0] || null,
       last: dates[dates.length - 1] || null,
-      wallSeconds: stat((run) => run.wallSeconds),
-      activeSeconds: stat((run) => run.activeSeconds),
+      wallSeconds: stat((run) => run.wallSeconds, group),
+      activeSeconds: stat((run) => run.activeSeconds, group),
       calls: stat((run) => run.calls),
       subagents: stat((run) => run.subagentCount),
       input: stat((run) => run.tokens.input),
@@ -840,7 +1020,10 @@ function aggregate(runs) {
       cacheRead: stat((run) => run.tokens.cacheRead),
       output: stat((run) => run.tokens.output),
       costUsd: stat((run) => run.costUsd),
-      totalCostUsd: totalCost,
+      totalCostUsd:
+        !measured.length && (group.length || workflows === PILOT_WORKFLOWS)
+          ? null
+          : totalCost,
       subagentCostShare: totalCost > 0 ? subCost / totalCost : null,
       unpricedCalls: group.reduce((sum, run) => sum + run.unpricedCalls, 0),
       partialSubagentCalls: group.reduce(
@@ -971,12 +1154,14 @@ function renderMarkdown(rows, headless) {
     out.push(
       [
         `| ${name}`,
-        row.scope === 'nested'
-          ? String(row.runs)
-          : `${row.runs} (${row.typed} typed, ${row.modelInvoked} model)`,
+        row.missingUsageRuns
+          ? `${row.runs} (${row.measuredRuns} measured, ${row.missingUsageRuns} missing usage)`
+          : row.scope === 'nested'
+            ? String(row.runs)
+            : `${row.runs} (${row.typed} typed, ${row.modelInvoked} model)`,
         `${formatDuration(row.activeSeconds.median)} / ${formatDuration(row.activeSeconds.p90)}`,
-        row.calls.median,
-        row.subagents.median,
+        row.calls.median ?? 'n/a',
+        row.subagents.median ?? 'n/a',
         formatTokens(row.input.median),
         formatTokens(row.cacheWrite.median),
         formatTokens(row.cacheRead.median),
@@ -1068,6 +1253,7 @@ function parseArgs(argv) {
     else if (arg === '--headless') options.headless.push(value());
     else if (arg === '--json') options.json = true;
     else if (arg === '--runs') options.runs = true;
+    else if (arg === '--pilot-workflows') options.pilotWorkflows = true;
     else throw new Error(`unknown argument: ${arg}`);
   }
   return options;
@@ -1082,7 +1268,10 @@ async function main(argv) {
     !options.projectsDirGiven &&
     !fs.existsSync(options.projectsDir);
   const runs = noTranscripts ? [] : await collectRuns(options);
-  const rows = aggregate(runs);
+  const rows = aggregate(
+    runs,
+    options.pilotWorkflows ? PILOT_WORKFLOWS : WORKFLOWS
+  );
   const headless = readHeadless(options.headless, console.warn, {
     requirePaths: true,
   });
@@ -1095,8 +1284,11 @@ async function main(argv) {
   process.stdout.write(`${renderMarkdown(rows, headless)}\n`);
   if (options.runs) {
     for (const run of runs) {
+      const usage = run.missingUsage
+        ? 'usage unavailable'
+        : `${run.calls} calls\t${run.subagentCount} subagents\t${formatUsd(run.costUsd)}`;
       process.stdout.write(
-        `${run.workflow}\t${run.start}\t${run.trigger}\t${run.entrypoint}\t${formatDuration(run.activeSeconds)} active of ${formatDuration(run.wallSeconds)}\t${run.calls} calls\t${run.subagentCount} subagents\t${formatUsd(run.costUsd)}\t${run.sessionId}\n`
+        `${run.workflow}\t${run.start}\t${run.trigger}\t${run.entrypoint}\t${formatDuration(run.activeSeconds)} active of ${formatDuration(run.wallSeconds)}\t${usage}\t${run.sessionId}\n`
       );
     }
   }
@@ -1110,6 +1302,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  PILOT_WORKFLOWS,
   aggregate,
   canonicalWorkflow,
   collectRuns,
