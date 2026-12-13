@@ -11,8 +11,8 @@ the six providers under their bundled and generic MCP names, the native Exa and
 Tavily connectors and the optional GitHub code-search tool. Within each
 workflow, the report joins copied conductor traces by launch and tool-use ID,
 even when the result appears in an earlier copy than the request. A replay
-counts once. Results in a different launch cannot confirm a request. Retries
-and polls with distinct IDs count separately.
+counts once. Results in a different launch cannot confirm a request. Retries and
+polls with distinct IDs count separately.
 
 | Field                    | Meaning                                                                                                           |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------- |
@@ -45,6 +45,24 @@ On December 12, 2026, the WSL transcript store contained one recognized
 store contained no recognized invocations. Typical counts for both commands
 remain pending. The deterministic integration cases cover parallel tool calls,
 polling, retries, copied turns, missing traces, and unrelated conductors.
+
+## Interpreting a budget
+
+On December 13, 2026,
+[Ceramic's pay-as-you-go rate](https://www.ceramic.ai/pricing) listed $0.25 per
+1,000 queries. Eight single-query searches at that rate cost $0.002 before any
+plan adjustment. That example applies only to those searches. One call to
+another tool can create multiple billable jobs. Check existing credit, pending
+charges and any automatic refill threshold in matching units before a run.
+
+The [bundled Exa wrapper](../../plugins/yellow-research/scripts/start-exa.sh)
+pins `exa-mcp-server@3.1.8`. Its `deep_researcher_start` and
+`deep_researcher_check` use `/research/v0/tasks` and its task-specific path.
+[Exa retired those endpoints](https://exa.ai/docs/reference/deprecations#research-api).
+A matching tool failure for HTTP 410 counts toward the request limit, even when
+no report was produced. A failed start with no task ID provides no job to poll.
+Keep the failure in the comparison and check actual source coverage. Check a
+separately configured Exa connector independently.
 
 ## Opt-in request allowance
 

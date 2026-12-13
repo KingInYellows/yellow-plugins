@@ -37,8 +37,9 @@ currently enables all seven exa tools, including these heavier ones:
 - `company_research_exa` — Company/org research
 - `web_search_advanced_exa` — Full-control search with date/domain filters
 - `crawling_exa` — Full content of a specific URL
-- `deep_researcher_start` — Start async EXA deep research report
-- `deep_researcher_check` — Poll async research status
+- `deep_researcher_start` and `deep_researcher_check` — Listed by the pinned
+  server, but both use the [retired Research API](https://exa.ai/docs/reference/deprecations#research-api)
+  (HTTP 410). A start reservation alone does not confirm a job exists.
 
 ### parallel — OAuth (auto-managed by Claude Code)
 
@@ -49,8 +50,9 @@ currently enables all seven exa tools, including these heavier ones:
 
 ### ceramic — OAuth 2.1 (auto-managed by Claude Code; first use opens browser)
 
-- `ceramic_search` — Lexical web search (~$0.05 per 1,000 queries on
-  pay-as-you-go; 20 QPS). English only, keyword queries; optional `maxResults`
+- `ceramic_search` — Lexical web search ([pricing](https://www.ceramic.ai/pricing)).
+  Pay-as-you-go allows 20 queries per second across the organization.
+  English only, keyword queries, optional `maxResults`
   (1–20) and `maxDescriptionLength` (1,000–8,000 characters).
 
 The Ceramic MCP at `https://mcp.ceramic.ai/mcp` authenticates via OAuth 2.1 —
