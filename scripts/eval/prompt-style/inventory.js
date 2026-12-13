@@ -3,6 +3,7 @@
 
 // Inventory for the per-plugin sweep. A hit requests editorial review.
 const { execFileSync } = require('node:child_process');
+const { hash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -256,7 +257,7 @@ function readFdChecked(realRoot, target) {
   const fd = fs.openSync(target, flags);
   try {
     if (!fs.fstatSync(fd).isFile()) return null;
-    return isInsideRoot(realRoot, target) ? fs.readFileSync(fd, 'utf8') : null;
+    return isInsideRoot(realRoot, target) ? fs.readFileSync(fd) : null;
   } finally {
     fs.closeSync(fd);
   }
@@ -281,7 +282,11 @@ function reportSkipped(file) {
   );
 }
 
-async function inventory(root, onSkip = reportSkipped) {
+async function inventory(
+  root,
+  onSkip = reportSkipped,
+  { fingerprint = false } = {}
+) {
   const realRoot = fs.realpathSync(root);
   const paths = execFileSync(
     'git',
@@ -310,8 +315,18 @@ async function inventory(root, onSkip = reportSkipped) {
       onSkip(file);
       continue;
     }
-    const findings = await inspect(source);
-    rows.push({ file, findings });
+    const text = source.toString('utf8');
+    const findings = await inspect(text);
+    const row = { file, findings };
+    // Lint exceptions bind to the bytes we just parsed, without a second read.
+    if (fingerprint) {
+      row.sha256 = hash('sha256', source);
+      const lines = text.split(/\r?\n/);
+      for (const hit of findings) {
+        hit.lineSha256 = hash('sha256', lines[hit.line - 1]);
+      }
+    }
+    rows.push(row);
   }
   return rows;
 }
@@ -336,4 +351,4 @@ if (require.main === module) {
       process.exitCode = 1;
     });
 }
-module.exports = { inspect, inventory, main };
+module.exports = { inspect, inventory, main, readSource };

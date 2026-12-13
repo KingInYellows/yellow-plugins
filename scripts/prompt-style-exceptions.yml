@@ -1,0 +1,81 @@
+# Keys are exact source paths and lines. Values are whole-file SHA-256 digests.
+- rule: emphasis
+  reason: The create-agent-skills authoring guide requires this exact security heading.
+  lineSha256: 28a3b0ad6f86e19590af6879c03fe87d26e62b5544636272af9b2ab22718af20
+  locations:
+    plugins/yellow-browser-test/agents/testing/app-discoverer.md:30: f5fadaea159e0b36d0cba5fd6706282131e199c573186f215881a609c0738295
+    plugins/yellow-ci/agents/ci/failure-analyst.md:35: c85325ed322d8cf9a716636256a9e6a7aadd6dadbe3e6beb5ae8cc295d32e6f8
+    plugins/yellow-ci/agents/ci/runner-assignment.md:34: 1c7c0bfc58a2d55024b0a4ded5eaef6fba7921fced533304c68e078ecdc732de
+    plugins/yellow-ci/agents/ci/workflow-optimizer.md:34: 141fdf1d0645754a80f729fe9acc3e20240430ded35695862197a24e679f6acd
+    plugins/yellow-ci/agents/maintenance/runner-diagnostics.md:33: 75af7b4e169df92f39a315b4430bef720998c4c92bab0117d58a2ed7aa0cdeb3
+    plugins/yellow-core/agents/research/git-history-analyzer.md:55: 988a1d0ae7afcaca02eb163a65991ad2e95ff0224dfa030e83b43a1a1e138f03
+    plugins/yellow-core/agents/review/architecture-strategist.md:46: 9359ab16327681abcb6d6af4bc9e862695b527f5e99a9a7cbb4f92797dbbe8a5
+    plugins/yellow-core/agents/review/code-simplicity-reviewer.md:39: bc8790268b3057f3b9fa1e500bf68131e54b76b9d9762677bd823a98d59f1bfd
+    plugins/yellow-core/agents/review/pattern-recognition-specialist.md:46: 00a7cb092b70b6bf2522168655467b24f8f9a74c75b2968f978cfae4d8227886
+    plugins/yellow-core/agents/review/performance-oracle.md:62: 35bdc717df30106a1f8463a91a5e5349b26144f76572cf6cd10df0ec4c3356a2
+    plugins/yellow-core/agents/review/performance-reviewer.md:29: a6f90aa8be8ff292c1437b8d65e4838c12073a8f2e77e53386687b875aea13d8
+    plugins/yellow-core/agents/review/polyglot-reviewer.md:47: 8df5d0c2dffdf447723ea5411e4c97f7050a2c4d1f9f714546645779a4fc4dc4
+    plugins/yellow-core/agents/review/security-lens.md:26: 0c25e5db64fe23331a6217442d41dbf749d7a35dcc69f27058dfc64b4a1733ea
+    plugins/yellow-core/agents/review/security-reviewer.md:31: 319c809cd68de8b9975ade869d3512a5a2ae32ccfef736dbf7c40d668a088f0e
+    plugins/yellow-core/agents/review/security-sentinel.md:66: ff5110e642fa40290fb6894a682ac5452601778d1b3f68f9550df830b8bf7aa2
+    plugins/yellow-core/agents/review/test-coverage-analyst.md:46: db233b1ebb35ab4a3b833515020482213ef93648e3067baac06d148e76c379dd
+    plugins/yellow-core/agents/workflow/staging-promoter.md:48: c7570343bfc3ea66c4d2c7da776062608172e8d115c370c08b0a82e22360141b
+    plugins/yellow-core/agents/workflow/staging-reviewer.md:36: e41cbce5aca9ed8ddaeab1f1b6c087bca84c68e32803748020d599e18d6b5a50
+    plugins/yellow-core/agents/workflow/staging-scorer.md:28: 1330d4fae5ac6ec333d5dea0f4023b070ef2db2b1127921154cf4b10903320a0
+    plugins/yellow-debt/agents/scanners/ai-pattern-scanner.md:46: d4ad64498b6155ad959162d62f10cced20b0184a4bd03e4d369a9ec0addcfb1b
+    plugins/yellow-debt/agents/scanners/architecture-scanner.md:46: 24cb9673f4bc1512df56eb8e184ec1cbb0cf6396a9691c383c7c99dc42f25b0d
+    plugins/yellow-debt/agents/scanners/complexity-scanner.md:48: 194049bed9cd822940605b4d5c537995ff27611ab59daad5d6891a1ca738f244
+    plugins/yellow-debt/agents/scanners/duplication-scanner.md:48: c94fea185d741984e6e3c3558c8cccd875904427e356ec8cfd76c847735887a2
+    plugins/yellow-debt/agents/scanners/security-debt-scanner.md:46: 3c1ce90c5fedf665d047fc682bb696f7dfcfd3749ae137c5f1c3db63c1127bfa
+    plugins/yellow-docs/agents/review/adversarial-document-reviewer.md:19: c21362d78d302dbf5673980f8d4c5994a6451a9f005e9f7a8ec43f260f594749
+    plugins/yellow-docs/agents/review/coherence-reviewer.md:17: c7f56edac7a5ebf4be1ec0ae019df21ece3b951c2d69104d186b928568642c4c
+    plugins/yellow-docs/agents/review/design-lens-reviewer.md:19: aa62e12a89417672138579c86f800485d903edc38521c3668cee9571f71abe1c
+    plugins/yellow-docs/agents/review/feasibility-reviewer.md:17: daa4d081f4831e16d58df5e67874b84b49694cbb473e77b80306bdb844ad5855
+    plugins/yellow-docs/agents/review/product-lens-reviewer.md:17: ed6633a9ddf24370f3abe9420b94e00f210a53343d9c7b30493ea990024ae97d
+    plugins/yellow-docs/agents/review/scope-guardian-reviewer.md:18: 2620e9e582c428d2a72ece2529ed0d93543b054747611a8e56de01617cfd2df1
+    plugins/yellow-docs/agents/review/security-lens-reviewer.md:18: d8d9476b5cfc89781ca64a84ddcc51680984550d44e1e1dfb08990d6f88d1bb5
+    plugins/yellow-review/agents/review/adversarial-reviewer.md:19: 42df204f977ebdb16757c0a985942cd5522008a2429ae66f6928ede373cffd15
+    plugins/yellow-review/agents/review/agent-cli-readiness-reviewer.md:27: 0689428d5119578eb0c2e74f8246cf112c6bc36dbdbfa1a13762dd3fb1f885f1
+    plugins/yellow-review/agents/review/agent-native-reviewer.md:19: a1407f70bfdd202cd14ce4005c5da6c5a8492ad9963a1ec3b7c883aa82874340
+    plugins/yellow-review/agents/review/cli-readiness-reviewer.md:20: 842bfee9bf870b07e0f198017d9603f8b46a33e39cae142ac6752ecb02e24b1c
+    plugins/yellow-review/agents/review/code-simplifier.md:45: 758f19d37785da7e6b85229048e9c8917b4f33990161c80801bf5d84c55361a0
+    plugins/yellow-review/agents/review/comment-analyzer.md:43: bc84ecfdedd9845cead0077649331e7f4f30b95641c6af483e4fa588dd5aec04
+    plugins/yellow-review/agents/review/comment-reviewer.md:18: 257fb71f142aecf58b16b354bdb3cdf52affe61ddd740865b31be87624cf94a0
+    plugins/yellow-review/agents/review/correctness-reviewer.md:21: a05d0df30ac487a4e41e4b3fe39ced4901cc835d94da01bdfcca692645e4a6b8
+    plugins/yellow-review/agents/review/maintainability-reviewer.md:22: 3a0427ca38d146d3cf093ebc097418054845bbbc67d986dd141825ade2d4f652
+    plugins/yellow-review/agents/review/plugin-contract-reviewer.md:26: 8f7710e5326c52c4a56f9006c3be6dac81c12fe32ff45a2f6f5e89734d0efb81
+    plugins/yellow-review/agents/review/pr-test-analyzer.md:53: 30df80293bccb21095bf57e3077bf1c1c008b00d3b7457e0d2604fdbde6b0302
+    plugins/yellow-review/agents/review/previous-comments-reviewer.md:20: 7055be3c7750ad314ac059457618bf5399db8a4a2d263693b2fe202a4293b689
+    plugins/yellow-review/agents/review/project-compliance-reviewer.md:35: f102da097fc9d014d088017b61c716d61442ed28f1d1e3aba13b0de63bd43a7a
+    plugins/yellow-review/agents/review/project-standards-reviewer.md:22: 3da62d5b3c90e5ade707e11e8608708dd2802098dc58c688371eb5173dd10b19
+    plugins/yellow-review/agents/review/reliability-reviewer.md:19: 0b4e4b3a32c415bada224e799352bda44e7c102d7366ea3ab3235c23457efe7f
+    plugins/yellow-review/agents/review/silent-failure-hunter.md:44: 9bfab3b3432054e6e8c7ad89e3848b82b18acc65274e0c789449fb3cd05df7f8
+    plugins/yellow-review/agents/review/test-value-reviewer.md:19: 8b4a9cfe4d94351b9058fac5c89380f291e988594042ab8c0280f1860de43696
+    plugins/yellow-review/agents/review/type-design-analyzer.md:44: f14d3a64fc87d592a7e13bfdf884f39395a76f2289269d9071175549f0cbccca
+    plugins/yellow-review/agents/workflow/pr-comment-resolver.md:76: aacdfd4ba9e1b02127f3d9a4be3ea8aeca2e695b8a11b9bbe7658ed218702f85
+- rule: emphasis
+  reason: Keep the two-line opening sentence of the verbatim code template in the security-fencing skill.
+  lineSha256: ca3a0f97a7075fa48ac90af3c133d0d7628af711d9fadb0d035eda6853522a2b
+  locations:
+    plugins/yellow-core/agents/review/architecture-strategist.md:48: 9359ab16327681abcb6d6af4bc9e862695b527f5e99a9a7cbb4f92797dbbe8a5
+    plugins/yellow-core/agents/review/code-simplicity-reviewer.md:41: bc8790268b3057f3b9fa1e500bf68131e54b76b9d9762677bd823a98d59f1bfd
+    plugins/yellow-core/agents/review/pattern-recognition-specialist.md:48: 00a7cb092b70b6bf2522168655467b24f8f9a74c75b2968f978cfae4d8227886
+    plugins/yellow-core/agents/review/performance-oracle.md:64: 35bdc717df30106a1f8463a91a5e5349b26144f76572cf6cd10df0ec4c3356a2
+    plugins/yellow-core/agents/review/polyglot-reviewer.md:49: 8df5d0c2dffdf447723ea5411e4c97f7050a2c4d1f9f714546645779a4fc4dc4
+    plugins/yellow-core/agents/review/security-sentinel.md:68: ff5110e642fa40290fb6894a682ac5452601778d1b3f68f9550df830b8bf7aa2
+    plugins/yellow-core/agents/review/test-coverage-analyst.md:48: db233b1ebb35ab4a3b833515020482213ef93648e3067baac06d148e76c379dd
+    plugins/yellow-debt/agents/scanners/ai-pattern-scanner.md:48: d4ad64498b6155ad959162d62f10cced20b0184a4bd03e4d369a9ec0addcfb1b
+    plugins/yellow-debt/agents/scanners/architecture-scanner.md:48: 24cb9673f4bc1512df56eb8e184ec1cbb0cf6396a9691c383c7c99dc42f25b0d
+    plugins/yellow-debt/agents/scanners/complexity-scanner.md:50: 194049bed9cd822940605b4d5c537995ff27611ab59daad5d6891a1ca738f244
+    plugins/yellow-debt/agents/scanners/duplication-scanner.md:50: c94fea185d741984e6e3c3558c8cccd875904427e356ec8cfd76c847735887a2
+    plugins/yellow-debt/agents/scanners/security-debt-scanner.md:48: 3c1ce90c5fedf665d047fc682bb696f7dfcfd3749ae137c5f1c3db63c1127bfa
+    plugins/yellow-review/agents/review/code-simplifier.md:47: 758f19d37785da7e6b85229048e9c8917b4f33990161c80801bf5d84c55361a0
+    plugins/yellow-review/agents/review/comment-analyzer.md:45: bc84ecfdedd9845cead0077649331e7f4f30b95641c6af483e4fa588dd5aec04
+    plugins/yellow-review/agents/review/pr-test-analyzer.md:55: 30df80293bccb21095bf57e3077bf1c1c008b00d3b7457e0d2604fdbde6b0302
+    plugins/yellow-review/agents/review/silent-failure-hunter.md:46: 9bfab3b3432054e6e8c7ad89e3848b82b18acc65274e0c789449fb3cd05df7f8
+    plugins/yellow-review/agents/review/type-design-analyzer.md:46: f14d3a64fc87d592a7e13bfdf884f39395a76f2289269d9071175549f0cbccca
+- rule: emphasis
+  reason: The pr-review-workflow skill requires the original pr-comment-resolver opening to be copied verbatim.
+  lineSha256: 8d4763e58146f5eca1108ccb94454fa3554229a294c982f7e24600c44f3f66cb
+  locations:
+    plugins/yellow-review/agents/workflow/pr-comment-resolver.md:78: aacdfd4ba9e1b02127f3d9a4be3ea8aeca2e695b8a11b9bbe7658ed218702f85
