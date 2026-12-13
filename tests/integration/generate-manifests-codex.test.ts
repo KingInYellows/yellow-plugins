@@ -40,7 +40,7 @@ const { loadCatalog, loadPluginSources } = require('../../scripts/lib/generate/c
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { sweepCandidateProblem } = require('../../scripts/lib/plugin-paths.js');
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { validateArtifacts, runExposureLint } = require('../../scripts/validate-codex.js');
+const { validateArtifacts, runExposureLint, buildCommandNameRegistry } = require('../../scripts/validate-codex.js');
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { computeCodexTwoWayDrift, computeCodexMarketplaceIssues } = require('../../scripts/validate-versions.js');
 
@@ -1505,7 +1505,7 @@ describe('exposure lint slash-command registry includes user-invocable skills', 
     ]);
     writeFileSync(
       join(root, 'plugins', 'talkative-plugin', 'skills', 'chatty', 'SKILL.md'),
-      '---\nname: chatty\ndescription: "Skill naming a slash command."\n---\n\nThen run `/sibling-sync`.\n',
+      '---\nname: chatty\ndescription: "Skill naming a slash command."\n---\n\nThen run `/sibling-sync` or `/sibling-plugin:sibling-sync`.\n',
       'utf8'
     );
     // sibling-plugin ships no commands/ directory: its entry point is a skill.
@@ -1530,6 +1530,7 @@ describe('exposure lint slash-command registry includes user-invocable skills', 
     const findings = lintWithSiblingSkill(extra);
     expect(findings.length).toBe(1);
     expect(findings[0]).toContain('/sibling-sync');
+    expect(findings[0]).toContain('/sibling-plugin:sibling-sync');
   });
 
   it.each([
@@ -1537,6 +1538,192 @@ describe('exposure lint slash-command registry includes user-invocable skills', 
     ['a quoted false', "user-invocable: 'false'\n"],
   ])('does not flag the name of a skill that sets user-invocable to %s', (_label, extra) => {
     expect(lintWithSiblingSkill(extra)).toEqual([]);
+  });
+});
+
+describe('exposure lint slash-command registry retains declared and path-derived aliases', () => {
+  function setupAliasFixture(chattyBody: string, setupSibling: (pluginDir: string) => void) {
+    const root = makeCodexFixtureRoot([
+      {
+        name: 'talkative-plugin',
+        codexEnabled: true,
+        skillAllowlist: ['chatty'],
+        skills: { chatty: { name: 'chatty', description: 'Skill naming a slash command.' } },
+      },
+      { name: 'sibling-plugin', codexEnabled: false },
+    ]);
+    writeFileSync(
+      join(root, 'plugins', 'talkative-plugin', 'skills', 'chatty', 'SKILL.md'),
+      `---\nname: chatty\ndescription: "Skill naming a slash command."\n---\n\n${chattyBody}\n`,
+      'utf8'
+    );
+    setupSibling(join(root, 'plugins', 'sibling-plugin'));
+    expect(generateManifests({ mode: 'apply', rootDir: root }).status).toBe('ok');
+    const catalog = loadCatalog(join(root, 'catalog')).data;
+    const sources = loadPluginSources(join(root, 'catalog'), catalog.pluginOrder).sources;
+    const registry = buildCommandNameRegistry(root, catalog.pluginOrder);
+    const findings = runExposureLint({ rootDir: root, catalog, sources }).filter((e: string) =>
+      e.includes('[slash-command-syntax]')
+    );
+    return { registry, findings };
+  }
+
+  function extractMatchedRefs(finding: string): string[] {
+    const raw = finding.split('(found: ')[1] ?? '';
+    return raw.replace(/\)$/, '').split(', ').filter(Boolean);
+  }
+
+  it('catches both bare and qualified path-derived aliases when a skill name differs from its directory', () => {
+    const { registry, findings } = setupAliasFixture(
+      'Then run `/declared-alias`, `/sibling-plugin:declared-alias`, `/dir-alias`, or `/sibling-plugin:dir-alias`.',
+      (siblingDir) => {
+        mkdirSync(join(siblingDir, 'skills', 'dir-alias'), { recursive: true });
+        writeFileSync(
+          join(siblingDir, 'skills', 'dir-alias', 'SKILL.md'),
+          '---\nname: declared-alias\ndescription: fixture\nuser-invocable: true\n---\n\nBody.\n',
+          'utf8'
+        );
+      }
+    );
+
+    const expectedTokens = [
+      'declared-alias',
+      'sibling-plugin:declared-alias',
+      'dir-alias',
+      'sibling-plugin:dir-alias',
+    ];
+    for (const token of expectedTokens) {
+      expect(registry.has(token)).toBe(true);
+    }
+    expect(findings.length).toBe(1);
+    expect(extractMatchedRefs(findings[0]).sort()).toEqual(
+      expectedTokens.map((t) => `/${t}`).sort()
+    );
+  });
+
+  it('catches path-derived refs even when the exposed skill omits the declared skill name', () => {
+    const { findings } = setupAliasFixture(
+      'Then run `/dir-alias` or `/sibling-plugin:dir-alias`.',
+      (siblingDir) => {
+        mkdirSync(join(siblingDir, 'skills', 'dir-alias'), { recursive: true });
+        writeFileSync(
+          join(siblingDir, 'skills', 'dir-alias', 'SKILL.md'),
+          '---\nname: declared-alias\ndescription: fixture\n---\n\nBody.\n',
+          'utf8'
+        );
+      }
+    );
+
+    expect(findings.length).toBe(1);
+    expect(extractMatchedRefs(findings[0]).sort()).toEqual([
+      '/dir-alias',
+      '/sibling-plugin:dir-alias',
+    ]);
+  });
+
+  it('excludes both declared and directory aliases when a mismatched skill sets user-invocable: false', () => {
+    const { registry, findings } = setupAliasFixture(
+      'Then run `/declared-alias`, `/sibling-plugin:declared-alias`, `/dir-alias`, or `/sibling-plugin:dir-alias`.',
+      (siblingDir) => {
+        mkdirSync(join(siblingDir, 'skills', 'dir-alias'), { recursive: true });
+        writeFileSync(
+          join(siblingDir, 'skills', 'dir-alias', 'SKILL.md'),
+          '---\nname: declared-alias\ndescription: fixture\nuser-invocable: false\n---\n\nBody.\n',
+          'utf8'
+        );
+      }
+    );
+
+    expect(registry.has('declared-alias')).toBe(false);
+    expect(registry.has('dir-alias')).toBe(false);
+    expect(findings).toEqual([]);
+  });
+
+  it('strips inline YAML comments from declared skill and command names before checking aliases', () => {
+    const { registry, findings } = setupAliasFixture(
+      'Run `/declared-alias`, `/sibling-plugin:declared-alias`, `/custom-cmd`, or `/sibling-plugin:custom-cmd`.',
+      (siblingDir) => {
+        mkdirSync(join(siblingDir, 'skills', 'dir-alias'), { recursive: true });
+        writeFileSync(
+          join(siblingDir, 'skills', 'dir-alias', 'SKILL.md'),
+          '---\nname: declared-alias # compatibility name\ndescription: fixture\nuser-invocable: true\n---\n\nBody.\n',
+          'utf8'
+        );
+        mkdirSync(join(siblingDir, 'commands', 'sub'), { recursive: true });
+        writeFileSync(
+          join(siblingDir, 'commands', 'sub', 'cmd.md'),
+          '---\nname: custom-cmd # inline comment\ndescription: fixture\n---\n\nBody.\n',
+          'utf8'
+        );
+      }
+    );
+
+    for (const token of [
+      'declared-alias',
+      'sibling-plugin:declared-alias',
+      'custom-cmd',
+      'sibling-plugin:custom-cmd',
+    ]) {
+      expect(registry.has(token)).toBe(true);
+    }
+    expect(findings.length).toBe(1);
+    expect(extractMatchedRefs(findings[0]).sort()).toEqual([
+      '/custom-cmd',
+      '/declared-alias',
+      '/sibling-plugin:custom-cmd',
+      '/sibling-plugin:declared-alias',
+    ]);
+  });
+
+  it('catches both declared and path-derived forms (bare and qualified) for a nested command with a mismatched name', () => {
+    const { registry, findings } = setupAliasFixture(
+      'Then run `/custom-cmd`, `/sibling-plugin:custom-cmd`, `/sub:cmd`, or `/sibling-plugin:sub:cmd`.',
+      (siblingDir) => {
+        mkdirSync(join(siblingDir, 'commands', 'sub'), { recursive: true });
+        writeFileSync(
+          join(siblingDir, 'commands', 'sub', 'cmd.md'),
+          '---\nname: custom-cmd\ndescription: fixture\n---\n\nBody.\n',
+          'utf8'
+        );
+      }
+    );
+
+    const expectedTokens = [
+      'custom-cmd',
+      'sibling-plugin:custom-cmd',
+      'sub:cmd',
+      'sibling-plugin:sub:cmd',
+    ];
+    for (const token of expectedTokens) {
+      expect(registry.has(token)).toBe(true);
+    }
+    expect(findings.length).toBe(1);
+    expect(extractMatchedRefs(findings[0]).sort()).toEqual(
+      expectedTokens.map((t) => `/${t}`).sort()
+    );
+  });
+
+  it('infers nested path-derived forms and skips blank declared names for commands', () => {
+    const { registry, findings } = setupAliasFixture(
+      'Then run `/sub:cmd` or `/sibling-plugin:sub:cmd`.',
+      (siblingDir) => {
+        mkdirSync(join(siblingDir, 'commands', 'sub'), { recursive: true });
+        writeFileSync(
+          join(siblingDir, 'commands', 'sub', 'cmd.md'),
+          '---\nname: ""\ndescription: fixture\n---\n\nBody.\n',
+          'utf8'
+        );
+      }
+    );
+
+    expect(registry.has('sub:cmd')).toBe(true);
+    expect(registry.has('sibling-plugin:sub:cmd')).toBe(true);
+    expect(registry.has('sibling-plugin:')).toBe(false);
+    expect(findings.length).toBe(1);
+    expect(extractMatchedRefs(findings[0]).sort()).toEqual([
+      '/sibling-plugin:sub:cmd',
+      '/sub:cmd',
+    ]);
   });
 });
 
