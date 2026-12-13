@@ -451,6 +451,14 @@ rule id in parentheses is what the failure message cites.
   brief imperative sentences. Omit ALL-CAPS rule lists, "be thorough"
   exhortations, self-verification loops, and finding-stage confidence
   filters (orchestrators gate once, after aggregation).
+- `pnpm lint:plugins` and CI warn on emphatic directives, exhortations,
+  blanket delegation and generic self-checks in command, agent, skill and
+  reference prose. Keep concrete checks before destructive actions. Review
+  each warning in context. The
+  [prompt-style inventory](scripts/eval/prompt-style/README.md) explains
+  exclusions and the exact, reasoned exceptions in
+  `scripts/prompt-style-exceptions.yml`. Recheck the whole file before
+  updating a digest. Never suppress a backlog to obtain a clean report.
 
 ## Security & Prompt-Injection Rules
 

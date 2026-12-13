@@ -5,6 +5,13 @@ on:
     paths:
       - 'plugins/**'
       - 'scripts/lint-plugins.sh'
+      - 'scripts/lint-prompt-style.js'
+      - 'scripts/prompt-style-exceptions.yml'
+      - 'scripts/eval/prompt-style/inventory.js'
+      - 'scripts/lib/markdown-fences.js'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
       - 'scripts/validate-plugin.js'
       - 'schemas/plugin.schema.json'
       - 'tests/lint-plugins.bats'
@@ -15,6 +22,13 @@ on:
     paths:
       - 'plugins/**'
       - 'scripts/lint-plugins.sh'
+      - 'scripts/lint-prompt-style.js'
+      - 'scripts/prompt-style-exceptions.yml'
+      - 'scripts/eval/prompt-style/inventory.js'
+      - 'scripts/lib/markdown-fences.js'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
       - 'scripts/validate-plugin.js'
       - 'schemas/plugin.schema.json'
       - 'tests/lint-plugins.bats'
@@ -35,12 +49,26 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.22.0'
+          cache: 'pnpm'
+
+      - name: Install root tools for Markdown and YAML parsing
+        run: pnpm --filter yellow-plugins-root install --frozen-lockfile --ignore-scripts
 
       - name: Install Bats
         run: sudo apt-get update -qq && sudo apt-get install -y -qq bats
 
       - name: Self-test lint script (fixture-based, Bats)
-        run: bats tests/lint-plugins.bats
+        run: pnpm test:lint-plugins
 
-      - name: Run plugin frontmatter and convention lint
-        run: bash scripts/lint-plugins.sh
+      - name: Lint plugins, including advisory prompt style
+        run: pnpm lint:plugins

@@ -101,7 +101,7 @@ describe('prompt style inventory', () => {
     ]);
   });
 
-  it('writes readable JSON once per conflicted path and signals skipped sources separately', async () => {
+  it('writes readable JSON once per conflicted path and omits worktree deletions', async () => {
     const root = mkdtempSync(join(tmpdir(), 'prompt-cli-'));
     const file = 'plugins/example/commands/one.md';
     const cli = fileURLToPath(
@@ -140,10 +140,9 @@ describe('prompt style inventory', () => {
       ]);
       rmSync(join(root, file));
       const short = run();
-      expect(short.status).toBe(1);
+      expect(short.status).toBe(0);
       expect(JSON.parse(short.stdout)).toEqual([]);
-      expect(short.stderr.trim().split('\n')).toHaveLength(1);
-      expect(short.stderr).toContain(file);
+      expect(short.stderr).toBe('');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -276,6 +275,7 @@ describe('prompt style inventory', () => {
         join(trackedSubdir, 'cached.md'),
         'MUST not survive symlink.'
       );
+      writeFileSync(join(trackedSubdir, 'missing.md'), 'MUST be skipped.');
       const externalDir = mkdtempSync(join(tmpdir(), 'prompt-inventory-ext-'));
       writeFileSync(join(externalDir, 'cached.md'), 'MUST not escape.');
       execFileSync('git', ['add', '.'], { cwd: root });
@@ -299,9 +299,9 @@ describe('prompt style inventory', () => {
         expect(skipped.sort()).toEqual(
           [
             'directory.md',
-            'gone.md',
             'link.md',
             'nested/cached.md',
+            'nested/missing.md',
             'pipe.md',
           ].map((name) => 'plugins/example/commands/' + name)
         );

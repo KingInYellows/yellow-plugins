@@ -2,13 +2,14 @@
 # lint-plugins.sh — lightweight frontmatter and convention checks for all plugins
 #
 # Scope: frontmatter completeness (name, description, model where applicable),
-# known mistakes (memory: true → memory: <scope>), and skill reference sanity.
+# known mistakes (memory: true → memory: <scope>), skill reference sanity
+# and advisory prompt style.
 # Runs alongside pnpm validate:schemas; this script catches style / convention
 # issues that the JSON schema cannot enforce.
 #
 # Exit codes:
-#   0 — all checks pass
-#   1 — violations found
+#   0 — no errors (including warning-only runs)
+#   1 — hard violations or incomplete checks
 
 # Note: -e omitted intentionally — checks accumulate errors and report a
 # summary at the end. With -e, any non-match grep would abort the entire
@@ -23,6 +24,7 @@ ROOT="$(git rev-parse --show-toplevel 2>&1)" || {
   printf '[lint-plugins] Error: %s\n' "$ROOT" >&2
   exit 1
 }
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || exit 1
 cd "$ROOT" || exit 1
 
 errors=0
@@ -41,17 +43,23 @@ ga_escape() {
 }
 
 emit_annotation() {
-  # $1=level (warning|error), $2=message
-  local level="$1" msg="$2" file escaped_file escaped_msg
+  # $1=level, $2=message, optional $3=file and $4=line
+  local level="$1" msg="$2" file escaped_file escaped_msg line_field=''
   [ "${GITHUB_ACTIONS:-}" = "true" ] || return 0
   # grep -o returns 1 with no match; under set -e that would abort the script.
   # Tolerate misses and let $file stay empty so we fall through to the
   # unanchored annotation form below.
-  file=$(printf '%s' "$msg" | grep -oE 'plugins/[A-Za-z0-9._/-]+\.md' | head -1 || true)
+  file="${3:-}"
+  [ -n "$file" ] || file=$(printf '%s' "$msg" | grep -oE 'plugins/[A-Za-z0-9._/-]+\.md' | head -1 || true)
   escaped_msg=$(ga_escape "$msg")
   if [ -n "$file" ]; then
     escaped_file=$(ga_escape "$file")
-    printf '::%s file=%s::%s\n' "$level" "$escaped_file" "$escaped_msg"
+    escaped_file="${escaped_file//,/%2C}"
+    escaped_file="${escaped_file//:/%3A}"
+    if [[ "${4:-}" =~ ^[1-9][0-9]*$ ]]; then
+      line_field=",line=$4"
+    fi
+    printf '::%s file=%s%s::%s\n' "$level" "$escaped_file" "$line_field" "$escaped_msg"
   else
     printf '::%s::%s\n' "$level" "$escaped_msg"
   fi
@@ -76,15 +84,17 @@ frontmatter() {
 }
 
 # --- Check 1: every agent has name + description + tools ---
+# Use here-strings for grep -q. Under pipefail an early match can close a
+# pipe before printf finishes, turning a successful match into a false error.
 while IFS= read -r f; do
   fm=$(frontmatter "$f")
-  if ! printf '%s' "$fm" | grep -q '^name:'; then
+  if ! grep -q '^name:' <<< "$fm"; then
     err "agent missing 'name:' frontmatter: $f"
   fi
-  if ! printf '%s' "$fm" | grep -q '^description:'; then
+  if ! grep -q '^description:' <<< "$fm"; then
     err "agent missing 'description:' frontmatter: $f"
   fi
-  if ! printf '%s' "$fm" | grep -q '^tools:'; then
+  if ! grep -q '^tools:' <<< "$fm"; then
     err "agent missing required 'tools:' allowlist (note: commands use 'allowed-tools:' — different key): $f"
   fi
 done < <(find plugins -type f -path '*/agents/*.md')
@@ -95,7 +105,7 @@ done < <(find plugins -type f -path '*/agents/*.md')
 # not trigger a false positive. Same convention as Check 1 and Check 3.
 while IFS= read -r f; do
   fm=$(frontmatter "$f")
-  if printf '%s' "$fm" | grep -qE '^memory:[[:space:]]*true[[:space:]]*$'; then
+  if grep -qE '^memory:[[:space:]]*true[[:space:]]*$' <<< "$fm"; then
     warn "'memory: true' is likely a no-op — use memory: user|project|local: $f"
   fi
 done < <(find plugins -type f \( -path '*/agents/*.md' -o -path '*/commands/*.md' \))
@@ -150,7 +160,7 @@ check_skill_references() {
             for _item in "${_items[@]}"; do
               _bare=$(printf '%s' "$_item" | sed -E 's/^[[:space:]]+|[[:space:]]+$//g')
               _bare=${_bare##*:}
-              if [ -n "$_bare" ] && ! printf '%s\n' "$known_skills" | grep -qxF "$_bare"; then
+              if [ -n "$_bare" ] && ! grep -qxF -- "$_bare" <<< "$known_skills"; then
                 err "agent $f references unknown skill (inline): $_bare"
               fi
             done
@@ -162,7 +172,7 @@ check_skill_references() {
             name=$(printf '%s' "$line" | sed -E 's/^[[:space:]]+- //')
             # Strip possible plugin namespace prefix (yellow-core:foo → foo)
             bare=${name##*:}
-            if ! printf '%s\n' "$known_skills" | grep -qxF "$bare"; then
+            if ! grep -qxF -- "$bare" <<< "$known_skills"; then
               err "agent $f references unknown skill: $name"
             fi
           fi
@@ -176,6 +186,18 @@ check_skill_references() {
 if [ -n "$known_skills" ]; then
   check_skill_references "$known_skills"
 fi
+
+# --- Check 4: advisory style in the prompt inventory ---
+# Capture the exit code as well as the messages. A broken or incomplete
+# inventory cannot be mistaken for a check with zero findings.
+style_messages=$(node "$SCRIPT_DIR/lint-prompt-style.js") ||
+  err "prompt-style scan incomplete. Check dependencies and unavailable sources."
+while IFS=$'\t' read -r message file line; do
+  [ -n "$message" ] || continue
+  printf '[lint-plugins] WARN:  %s\n' "$message" >&2
+  emit_annotation warning "$message" "$file" "$line"
+  warnings=$((warnings + 1))
+done <<< "$style_messages"
 
 # --- Summary ---
 printf '\n[lint-plugins] Summary: %d error(s), %d warning(s)\n' "$errors" "$warnings"

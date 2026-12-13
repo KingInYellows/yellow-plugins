@@ -33,6 +33,40 @@ editing its heading. Retain the explicit user confirmation in yellow-debt's
 plugin's prompt edits in its own PR with its registered eval. Do yellow-review
 after the review-pipeline work.
 
-This inventory is run manually during CLAUDE-316. Use the accepted before/after
-diffs to define the eventual advisory rules and justified exceptions for
-CLAUDE-327 before integrating them with plugin lint.
+## Advisory plugin lint
+
+`pnpm lint:plugins` and the Lint Plugins workflow use this same inventory. Each
+warning names the rule and location without quoting the prompt. Style warnings
+are advisory. An incomplete scan or a hard frontmatter error still fails the
+command. The inventory CLI above continues to show every match.
+
+Review emphatic imperatives, exhortations such as “be thorough” or “be
+conservative”, blanket delegation and whole-answer self-checks. Preserve
+concrete checks before a resolve, merge or revert. The patterns are lexical. For
+example, a quoted task sent to an agent, a named unconditional pre-pass or a
+`MANDATORY` heading can still need human review.
+
+### Reviewing exceptions
+
+Each group in [the exception list](../../prompt-style-exceptions.yml) has a
+rule, a reason and the SHA-256 digest of the first matched source line without
+its line ending. Each exact `path:line` maps to the SHA-256 digest of the
+complete file. Inspect the matched text and its context against the authoring
+requirement. Check the path, line and rule in the raw inventory, then use
+`sha256sum` on the reviewed file. Any edit, including a moved line, requires
+another review. Remove obsolete entries. Invalid or duplicate records disable
+the list with a warning. A stale record warns and grants no exception. Never
+refresh the list mechanically after a sweep.
+
+The provisional CLAUDE-327 review at `0ce7a5ac3` identified 68 exact matches in
+50 agents. The
+[agent authoring guide](../../../plugins/yellow-core/skills/create-agent-skills/SKILL.md)
+requires the 50 literal security headings. Seventeen opening sentences match the
+[code template](../../../plugins/yellow-core/skills/security-fencing/SKILL.md)
+verbatim. The
+[review workflow](../../../plugins/yellow-review/skills/pr-review-workflow/SKILL.md)
+requires the original comment resolver wording. These exceptions cover only the
+indicated lines. They make no claim that the surrounding blocks match. The other
+278 findings in 125 files include 29 adapted openings and remain visible. Finish
+CLAUDE-316 and recheck the accepted changes against main before adopting this
+rule. Zero unexplained warnings is the completion bar.
