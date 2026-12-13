@@ -1,0 +1,30 @@
+scripts/eval/review-gate/plugin-markdown/dispatch.py
+  s_27b4262e97fd58::t_fd741d386434dc 10,380-381,589-590
+scripts/eval/review-gate/plugin-markdown/README.md
+  s_27b4262e97fd58::t_e802b94c1e0be1 42-44,176-181,189-193
+.github/workflows/validate-schemas.yml
+  s_27b4262e97fd58::t_fd741d386434dc 1904-1910
+scripts/eval/review-gate/tests/test_plugin_markdown_dispatch.py
+  s_27b4262e97fd58::t_0f472989492431 774-804
+  s_27b4262e97fd58::t_9ec95ba808e059 710-773
+  s_27b4262e97fd58::t_fd741d386434dc 820
+scripts/eval/review-gate/plugin-markdown/dispatch_evidence.py
+  s_27b4262e97fd58::t_fd741d386434dc 9,214,217-218,220-223,226,228-234,236,257-259,261-338,479,497-502
+  s_27b4262e97fd58::t_e2fc4170b37ee4 503
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "00fa6f34493d84f4ba0028d87ae14d819bdd53e9",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
