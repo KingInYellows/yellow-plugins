@@ -21,11 +21,14 @@ yellow-core installations reported by the CLI. A project or local row
 must match this checkout. A missing library in a higher-ranked candidate
 lets the lookup continue to the next matching installation.
 
-For a manual check, unset the plugin root and give the CLI fixture an
-absolute, versioned install path. Include a separate checkout with the
-same library names. Run Step 1 of `/stack:status` in the fixture and check
-that the installed libraries produce a classification. Remove one required
-library with no other qualifying install and repeat Step 1. Assert that stdout
+For both runs, start Step 1 of `/stack:status` inside the same temporary Git
+checkout with `CLAUDE_PLUGIN_ROOT` unset. Keep `stack-provider-state.js` and
+`stack-tooling-probe.js` in the checkout's `plugins/yellow-core/lib` throughout.
+Have the CLI stub report a single enabled user installation at an absolute,
+versioned path outside the checkout. Put both libraries in its `lib` directory.
+
+Check that the first run prints a classification. Remove only the installed
+copy of `stack-provider-state.js` and repeat Step 1. Assert that stdout
 contains `stack_provider_error: state library not found`. Both runs can exit
 successfully, so the exit code alone cannot distinguish these outcomes.
 The checkout must never supply the missing library.
