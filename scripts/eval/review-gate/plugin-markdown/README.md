@@ -39,9 +39,9 @@ had no closures. Kept yield on prose-only reviews remains unknown.
 
 ## Reproduce the deterministic controls
 
-Use a full clone with Bash, Git, jq and Python 3.10 or later. Fetch any missing
-intermediate PR heads once before working offline. Use a new private directory
-outside the checkout for all fixture material and traces.
+Use a full clone with Bash, Git, jq, ripgrep and Python 3.10 or later. Fetch any
+missing intermediate PR heads once before working offline. Use a new private
+directory outside the checkout for all fixture material and traces.
 
 ```sh
 git fetch --no-tags origin 6e10f6531c53ae53e590d218c808e51d2676b1c1 49e8749528a918b70c6c77b09f3e8f1bb50a3505 0ecf3439b0a837fea0d8af748b608d37a98fe885
@@ -173,9 +173,12 @@ cost comparisons until every attempt is accounted for.
   pinned input by that child. Both the Read call and its result must carry the
   worker's parent tool ID, agent ID and reviewer type between launch and
   completion. For lead and child Reads, match the verified host bytes to every
-  numbered line the CLI showed the model. Recover the raw diff from its outer
-  fence and verify its digest before applying Step 5's eight literal
-  substitutions and XML escaping.
+  numbered line the CLI showed the model. The lead requires the structured file
+  record. When the CLI omits that record on a child, verify the pinned path,
+  digest and full numbered rendering including the trailing empty line. A
+  partial Read can complete a requested window but cannot prove delivery.
+  Recover the raw diff from its outer fence and verify its digest before
+  applying Step 5's eight literal substitutions and XML escaping.
 - Treat a failed, missing or malformed reviewer tool response as unknown yield
   for that worker, even with a complete prompt and a valid zero report. Recovery
   requires a successful check by the same worker with identical arguments issued
@@ -183,6 +186,11 @@ cost comparisons until every attempt is accounted for.
   clear it. Keep every error in `reviewer_tool_errors` and inspect
   `unresolved_reviewer_tools` before comparing. A completed dispatch can still
   have unknown yield.
+- Replay reviewer searches with ripgrep against a private copy of the pinned Git
+  blob and input. Compare the complete Glob listing, Grep file list with count
+  header or Grep content with exact line numbers. Check the empty message for
+  the selected mode too. A diagnostic, partial page, missing path, unsupported
+  option or failed replay leaves that worker's yield unknown.
 - Require the whole task summary to be one compact JSON document (raw or fenced)
   or explicit legacy records. Apply the production Step 6 confidence values (0,
   25, 50, 75 or 100). A fix is optional. Default missing, empty or non-string

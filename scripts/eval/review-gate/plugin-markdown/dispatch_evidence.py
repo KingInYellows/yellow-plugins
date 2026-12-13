@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 from xml.sax.saxutils import escape
 
 import replay
@@ -210,21 +211,29 @@ def _whole_read(read):
             and _integer(read.get("totalLines")) and read["numLines"] == read["totalLines"])
 
 
-def read_proof(call, result, host, root, meta):
+def read_proof(call, result, host, root, meta, *, wrapperless_child=False):
     """Verify both the host bytes and what Claude Code 2.1.335 showed the model."""
     path = root / "inputs/change.txt"
-    read = host.get("file") if isinstance(host, dict) else None
-    if (not _whole_read(read) or read.get("filePath") != str(path)
-            or not isinstance(call.get("file_path"), str)
+    start, limit = call.get("offset", 1), call.get("limit")
+    if (not isinstance(call.get("file_path"), str)
             or (root / "review" / call["file_path"]).resolve() != path
-            or not isinstance(read.get("content"), str)
-            or digest(read["content"].encode()) != meta["input_sha256"]):
+            or not _integer(start) or start not in (0, 1)):
+        return False
+    data = path.read_bytes()
+    if digest(data) != meta["input_sha256"]:
         return False
     # The pinned CLI prefixes every line, including the trailing empty line.
-    text = read["content"]
+    text = data.decode()
     lines = text.split("\n")
+    if "limit" in call and (not _integer(limit) or limit < len(lines)):
+        return False
+    if not wrapperless_child:
+        read = host.get("file") if isinstance(host, dict) else None
+        if (not _whole_read(read) or read.get("filePath") != str(path)
+                or read.get("content") != text or read["numLines"] != len(lines)):
+            return False
     rendered = "\n".join(f"{i}\t{line}" for i, line in enumerate(lines, 1))
-    if read["numLines"] != len(lines) or result != rendered:
+    if result != rendered:
         return False
     return all(s in text for s in (
         "Base=" + meta["base_sha"], "Head=" + meta["head_sha"],
@@ -245,13 +254,88 @@ def reviewer_tool_ok(name, args, block, event, root, meta):
                 and read_proof(args, body, event["tool_use_result"], root, meta))
     if name == "Read":
         return _reviewer_read(args, body, root, meta)
-    if name not in ("Glob", "Grep") or not isinstance(args.get("pattern"), str) or not args["pattern"]:
+    try:
+        return _reviewer_search(name, args, body, root, meta)
+    except (OSError, ValueError, subprocess.SubprocessError):
         return False
-    if body == ("No files found" if name == "Glob" else "No matches found"):
-        return True
-    # On this one-file projection searches return a path or numbered context.
-    return (body.startswith(("plugins/", "./", "../", "/"))
-            or (name == "Grep" and bool(re.match(r"^\d+[:-]", body))))
+
+
+def _search_options(name, args):
+    """Replay only supported, unpaginated CLI search forms. Never invoke a shell."""
+    allowed = {"pattern", "path"}
+    if name == "Grep":
+        allowed.update(("-n", "glob", "head_limit", "output_mode"))
+    for key in ("pattern", "path", "glob"):
+        value = args.get(key, "" if key == "pattern" else ".")
+        if not isinstance(value, str) or not 0 < len(value) <= 4096 or re.search(r"[\0\r\n]", value):
+            raise ValueError("invalid search argument")
+    if name not in ("Glob", "Grep") or args.keys() - allowed:
+        raise ValueError("unsupported search")
+    glob = args["pattern"] if name == "Glob" else args.get("glob")
+    if glob and (glob.startswith(("/", "!", "~")) or ".." in Path(glob).parts):
+        raise ValueError("unsupported glob")
+    flags = ["--glob=" + glob] if glob else []
+    if name == "Glob":
+        return "glob", 0, [*flags, "--files"]
+    mode, limit = args.get("output_mode", "files_with_matches"), args.get("head_limit", 250)
+    if args.get("-n", True) is not True or not _integer(limit) or limit < 0:
+        raise ValueError("unsupported search options")
+    flags.append("--regexp=" + args["pattern"])
+    if mode == "files_with_matches":
+        flags.append("--files-with-matches")
+    elif mode == "content":
+        flags.extend(("--no-heading", "--line-number", "--with-filename"))
+    else:
+        raise ValueError("unsupported output mode")
+    return mode, limit, flags
+
+
+def _reviewer_search(name, args, body, root, meta):
+    """Recompute all matching paths or numbered lines on just the two pinned files."""
+    mode, limit, flags = _search_options(name, args)
+    scope = (root / "review" / args.get("path", ".")).resolve()
+    source, change = root / "review" / meta["file"], root / "inputs/change.txt"
+    single = scope in (source, change)
+    if not scope.is_relative_to(root) or (single and (name == "Glob" or "glob" in args)):
+        return False
+    head, data = _head_blob(root, meta), change.read_bytes()
+    if head is None or digest(data) != meta["input_sha256"]:
+        return False
+    paths = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for file, content, display in ((source, head, meta["file"]), (change, data, str(change))):
+            if not file.is_relative_to(scope):
+                continue
+            relative = file.name if single else str(file.relative_to(scope))
+            local = Path(tmp) / relative
+            local.parent.mkdir(parents=True, exist_ok=True)
+            local.write_bytes(content)
+            paths[relative] = display
+        if not paths:
+            return False
+        result = subprocess.run(
+            ["rg", "--no-config", "--no-ignore", "--color=never", "--sort=path", *flags, "--", "."],
+            cwd=tmp, env=replay.isolated_git_env(), stdin=subprocess.DEVNULL, capture_output=True,
+            timeout=5, check=False)
+    if result.stderr or result.returncode not in (0, 1):
+        return False
+    if not result.stdout:
+        return result.returncode == 1 and body == ("No matches found" if mode == "content" else "No files found")
+    lines = result.stdout.decode().removesuffix("\n").split("\n")
+    if result.returncode or (limit and len(lines) > limit):
+        return False
+    groups = {}
+    for line in lines:
+        key, sep, rest = line.removeprefix("./").partition(":")
+        if key not in paths or bool(sep) != (mode == "content"):
+            return False
+        groups.setdefault(key, []).append(rest if single and sep else paths[key] + sep + rest)
+    # The two files can arrive in either order. Preserve line order within each.
+    blocks = ["\n".join(group) for group in groups.values()]
+    header = ""
+    if mode == "files_with_matches":
+        header = "Found 1 file\n" if len(blocks) == 1 else "Found 2 files\n"
+    return body in (header + "\n".join(blocks), header + "\n".join(reversed(blocks)))
 
 
 def _reviewer_read(args, body, root, meta):
@@ -392,7 +476,7 @@ def observed_findings(event, name, root, stage=None):
     return findings if None not in findings else None
 
 
-def _head_lines(root, meta):
+def _head_blob(root, meta):
     """The one-file fixture reviews the head. Its base is only the diff parent."""
     def git(*args):
         return subprocess.check_output(["git", "--git-dir=.git", *args], cwd=root / "review",
@@ -410,7 +494,13 @@ def _head_lines(root, meta):
                          git("ls-tree", "-rz", head))
     if not entry or entry[2] != name.encode():
         return None
-    data = git("cat-file", "blob", entry[1].decode())
+    return git("cat-file", "blob", entry[1].decode())
+
+
+def _head_lines(root, meta):
+    data = _head_blob(root, meta)
+    if data is None:
+        return None
     return data.count(b"\n") + int(bool(data) and not data.endswith(b"\n"))
 
 

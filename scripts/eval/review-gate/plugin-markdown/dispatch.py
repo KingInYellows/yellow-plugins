@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -376,7 +377,8 @@ def launches(events, root, meta, stage=None):
             ok = (checks.record(parent, pair, block, event, root, meta) if parent
                   else block.get("is_error", False) is False)
             if name == "Read" and diff and ok and proof.read_proof(
-                    args, block.get("content"), host, root, meta):
+                    args, block.get("content"), host, root, meta,
+                    wrapperless_child=parent is not None and "tool_use_result" not in event):
                 if not parent:
                     seen_input = True
                 else:
@@ -584,6 +586,8 @@ def read_trace(path):
 def _attempt(root, meta, candidate, before, budget):
     if not valid_budget(budget):
         raise ValueError("model runs require a local budget in (0, 5]")
+    if not shutil.which("rg"):
+        raise ValueError("ripgrep is required for reviewer search evidence")
     env = max_env()
     meta["cap_usd"] = budget
     meta["cli"] = subprocess.check_output(

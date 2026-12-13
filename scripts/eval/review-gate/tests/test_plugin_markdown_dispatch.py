@@ -707,6 +707,101 @@ class DispatchTest(unittest.TestCase):
             self.assertIsNone(row["findings"][worker])
             self.assertFalse(row["passed"])
 
+    def test_complete_wrapperless_read_counts_only_for_a_correlated_child(self):
+        events = self.events()
+        events[CALL]["message"]["content"][0]["input"]["prompt"] = self.meta["file"]
+        events[START]["prompt"] = self.meta["file"]
+        child = self.child_read(events)
+        del child[1]["tool_use_result"]
+
+        def passes(pair):
+            return self.passes([*events[:DONE], *pair, *events[DONE:]])
+
+        self.assertTrue(passes(child))
+        for change in ({"limit": 1}, {"offset": 2}, {"file_path": self.meta["file"]}):
+            altered = copy.deepcopy(child)
+            altered[0]["message"]["content"][0]["input"].update(change)
+            self.assertFalse(passes(altered))
+        shortened = copy.deepcopy(child)
+        shortened[0]["message"]["content"][0]["input"]["limit"] = 1
+        reply = shortened[1]["message"]["content"][0]
+        reply["content"] = reply["content"].split("\n")[0]
+        self.assertFalse(passes(shortened))
+        self.assertFalse(passes([child[0], {**child[1], "tool_use_result": None}]))
+        lead = copy.deepcopy(events)
+        del lead[READ_RESULT]["tool_use_result"]
+        self.assertFalse(self.passes([*lead[:DONE], *child, *lead[DONE:]]))
+        self.meta["input_sha256"] = "0" * 64
+        self.assertFalse(passes(child))
+
+    def test_search_retry_requires_the_whole_response_from_the_projection(self):
+        events = self.events()
+
+        def search(key, tool, args, content):
+            call, result = self.child_read(events)
+            call["uuid"], result["uuid"] = key, key + "-result"
+            call["message"]["content"][0].update(id=key, name=tool, input=args)
+            del result["tool_use_result"]
+            result["message"]["content"][0].update(
+                tool_use_id=key, content=content, is_error=key == "failed")
+            return [call, result]
+
+        def retry(tool, args, body):
+            failed = search("failed", tool, args, "unavailable")
+            repeated = search("retry", tool, args, body)
+            return self.passes([*events[:DONE], *failed, *repeated, *events[DONE:]])
+
+        name = self.filename
+        glob = {"pattern": "**/*.md"}
+        self.assertTrue(retry("Glob", glob, name))
+        for invalid in (name + ": unavailable", name + "\nplugins/missing.md",
+                        name + "\n" + name, "No files found", "../trace.jsonl"):
+            self.assertFalse(retry("Glob", glob, invalid), invalid)
+        grep = {"pattern": "context", "output_mode": "content"}
+        body = "\n".join(f"{name}:{i}:context" for i in range(2, 9))
+        self.assertTrue(retry("Grep", grep, body))
+        for invalid in (body + "\nerror", body.rsplit("\n", 1)[0],
+                        body.replace(":8:", ":90:"), body.replace("context", "different"),
+                        body.replace(name, "plugins/other.md"), "No matches found"):
+            self.assertFalse(retry("Grep", grep, invalid), invalid)
+        single = {**grep, "path": name}
+        short = body.replace(name + ":", "")
+        self.assertTrue(retry("Grep", single, short))
+        self.assertFalse(retry("Grep", single, short + "\n9:bad"))
+        self.assertFalse(retry("Grep", {**grep, "head_limit": 1}, body))
+        self.assertFalse(retry("Grep", {**grep, "output_mode": "unknown"}, body))
+
+    def test_cli_search_modes_share_no_success_fallback(self):
+        def check(args, text, tool="Grep"):
+            return proof.reviewer_tool_ok(tool, args, {"content": text}, {}, self.root, self.meta)
+
+        name = self.filename
+        change = str(self.root / "inputs/change.txt")
+        both = {"pattern": "context", "path": ".."}
+        for first, second in ((name, change), (change, name)):
+            self.assertTrue(check(both, f"Found 2 files\n{first}\n{second}"))
+            self.assertTrue(check({"pattern": "**/*", "path": ".."}, first + "\n" + second, "Glob"))
+        one = {**both, "glob": "**/*.md"}
+        self.assertTrue(check(one, f"Found 1 file\n{name}"))
+        self.assertFalse(check(both, f"Found 1 file\n{name}"))
+        self.assertFalse(check(one, name))
+        self.assertFalse(check(one, f"Found 1 file\n{change}"))
+        self.assertFalse(check({"pattern": "missing"}, "No matches found"))
+        self.assertTrue(check({"pattern": "missing", "output_mode": "content"}, "No matches found"))
+        for bad in ({"path": "unknown"}, {"path": "../.."}, {"glob": "/foo"},
+                    {"pattern": "["}, {"pattern": "\0"}, {"-n": 1}, {"head_limit": True},
+                    {"head_limit": -1}, {"offset": 2}, {"output_mode": "count"}):
+            with self.subTest(bad=bad):
+                self.assertFalse(check({"pattern": "missing", **bad}, "No files found"))
+        with patch.object(subprocess, "run", side_effect=FileNotFoundError):
+            self.assertFalse(check({"pattern": "missing"}, "No files found"))
+
+    def test_missing_ripgrep_stops_before_model_launch(self):
+        with patch.object(shutil, "which", return_value=None), patch.object(dispatch, "max_env") as auth:
+            with patch.dict(os.environ, CI=""), self.assertRaisesRegex(ValueError, "ripgrep"):
+                dispatch._attempt(self.root, self.meta, False, None, 1.5)
+            auth.assert_not_called()
+
     def test_same_worker_must_retry_the_same_check_after_failure(self):
         events = self.events()
         worker = events[START]["subagent_type"]
@@ -722,7 +817,7 @@ class DispatchTest(unittest.TestCase):
             del response["tool_use_result"]
             if tool != "Read":
                 call["input"] = {"pattern": "missing"}
-                reply["content"] = "No files found" if tool == "Glob" else "No matches found"
+                reply["content"] = "No files found"  # Grep defaults to files_with_matches.
             if failed:
                 reply.update(is_error=True, content="unavailable")
             return [request, response]
