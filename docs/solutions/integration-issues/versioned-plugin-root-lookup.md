@@ -23,8 +23,11 @@ lets the lookup continue to the next matching installation.
 
 For a manual check, unset the plugin root and give the CLI fixture an
 absolute, versioned install path. Include a separate checkout with the
-same library names. Verify that a complete install wins and that removing
-a required library produces a lookup error when no other install qualifies.
+same library names. Run Step 1 of `/stack:status` in the fixture and check
+that the installed libraries produce a classification. Remove one required
+library with no other qualifying install and repeat Step 1. Assert that stdout
+contains `stack_provider_error: state library not found`. Both runs can exit
+successfully, so the exit code alone cannot distinguish these outcomes.
 The checkout must never supply the missing library.
 
 ## Automated coverage

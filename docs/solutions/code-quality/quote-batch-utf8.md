@@ -23,3 +23,9 @@ also suppresses parser diagnostics that could repeat submitted text.
 Run `bats plugins/yellow-core/tests/quote-ground.bats` after changing the
 reader. Keep the malformed identifier and diagnostic checks together.
 A rejected batch should return status 2 without echoing the offending row.
+
+Also test a valid prefix. In the same fixture, send a valid row for
+the sample file followed by a second row containing byte 0xff in its identifier
+through one batch invocation. Assert exit status 2 and no result for either
+row, including the valid first row. The single malformed row in the suite
+cannot detect a reader that accepts a truncated prefix.
