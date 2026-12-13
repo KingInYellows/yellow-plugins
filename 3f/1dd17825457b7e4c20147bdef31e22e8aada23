@@ -1,0 +1,28 @@
+docs/research/agent-frontmatter-runtime.md
+  s_27b4262e97fd58::t_21ad41795aa187 12-14
+  s_27b4262e97fd58::t_31d8d150c2bfb0 10-11,15
+scripts/validate-agent-authoring.js
+  s_27b4262e97fd58::t_31d8d150c2bfb0 138,146,148-155,615,648,668,678,684
+tests/integration/validate-agent-authoring-model-effort-rules.test.ts
+  s_27b4262e97fd58::t_2be63ec3f4aee5 462,470,473,485,590,598-599
+  s_27b4262e97fd58::t_46589e86914a9f 477-481,488-501
+  s_27b4262e97fd58::t_9135d0e18e8474 502
+scripts/eval/frontmatter/test_agent_policy.py
+  s_27b4262e97fd58::t_31d8d150c2bfb0 22,27-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3f1dd17825457b7e4c20147bdef31e22e8aada23",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
