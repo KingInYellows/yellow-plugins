@@ -61,7 +61,7 @@ REPO = ms.REPO
 WORKFLOW = "yellow-review:review-gate"
 # yellow-review does not load from --plugin-dir without both dependencies,
 # even the one its manifest marks optional (thermonuclear results-2026-10-26).
-PLUGINS = ("yellow-core", "yellow-linear", "yellow-review")
+PLUGINS = panel_stage.PLUGINS
 CLASSIFY = os.path.join(REPO, "plugins", "yellow-review", "skills", "pr-review-workflow",
                         "scripts", "classify-risk")
 # The reviewer under test: every plugin passed with --plugin-dir, whole. Their
@@ -380,7 +380,7 @@ def _write_prepare_outputs(work, rows, items, heads):
 def _check_panel_build(panel_floor_candidate):
     if panel_floor_candidate:
         try:
-            panel_stage.check_files(panel_stage.ROOT, True)
+            panel_stage.check_stage()
         except (OSError, ValueError) as err:
             sys.exit(f"prepare: {err}. Stage the candidate with panel_stage.py --stage DIR first.")
     elif panel_stage.is_staged():
@@ -654,7 +654,7 @@ def _validated_rows(work):
                  % ", ".join(stale))
     if panel_stage.is_staged():
         try:
-            panel_stage.check_files(panel_stage.ROOT, True)
+            panel_stage.check_stage()
         except (OSError, ValueError) as err:
             sys.exit(f"run: {err}. Stage and prepare the candidate again.")
     return rows

@@ -16,6 +16,7 @@ ROOT = HERE.parents[2]
 PATCH = HERE / "panel-floor.patch"
 LOCK = HERE / "panel-floor-lock.json"
 STAGED = HERE / ".panel-floor-stage"
+PLUGINS = ("yellow-core", "yellow-linear", "yellow-review")
 WORKFLOW = Path("plugins/yellow-review/workflows/review-gate.js")
 REFERENCE = Path("plugins/yellow-review/references/review-pr/workflow-shadow.md")
 HELPER = Path("plugins/yellow-review/skills/pr-review-workflow/scripts/panel-floor")
@@ -29,6 +30,8 @@ def digest(path):
 
 
 def verified_lock():
+    if LOCK.is_symlink():
+        raise ValueError("linked panel input: lock")
     lock = json.loads(LOCK.read_text(encoding="utf-8"))
     if digest(PATCH) != lock["patch"]:
         raise ValueError("panel patch differs from the reviewed overlay")
@@ -38,7 +41,7 @@ def verified_lock():
 
 
 def is_staged():
-    return STAGED.exists() or (ROOT / HELPER).exists()
+    return STAGED.exists() or STAGED.is_symlink() or (ROOT / HELPER).exists()
 
 
 def matches_base(root):
@@ -60,6 +63,49 @@ def check_files(root, candidate):
             raise ValueError(f"wrong panel build or stale patch: {rel}")
     if candidate and digest(root / HELPER) != lock["helper"]:
         raise ValueError("panel helper differs from the eval")
+    if not candidate and ((root / HELPER).exists() or (root / HELPER).is_symlink()):
+        raise ValueError("unexpected panel helper in the source checkout")
+
+
+def plugin_snapshot(root):
+    """Hash all other reviewer inputs shared by the two arms."""
+    parts = []
+    for name in PLUGINS:
+        directory = root / "plugins" / name
+        if not directory.is_dir() or directory.resolve() != directory:
+            raise ValueError(f"missing or linked reviewer plugin: {name}")
+        for path in sorted(directory.rglob("*")):
+            rel = path.relative_to(root)
+            if rel == HELPER:
+                continue  # Only the candidate has this locked helper.
+            if rel in (WORKFLOW, REFERENCE):
+                parts.append((str(rel), os.access(path, os.X_OK), "overlay"))
+                continue  # The overlay lock verifies the two different bodies.
+            if path.is_symlink():
+                # yellow-core includes two internal file links in test fixtures.
+                if not path.resolve().is_relative_to(directory) or not path.is_file():
+                    raise ValueError(f"unsafe reviewer link: {rel}")
+                parts.append((str(rel), "link", os.readlink(path)))
+            elif not path.is_dir():
+                parts.append((str(rel), os.access(path, os.X_OK), digest(path)))
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
+
+
+def check_stage():
+    """Recheck the original checkout as well as the disposable reviewer."""
+    check_files(ROOT, True)
+    if STAGED.is_symlink() or not STAGED.is_file():
+        raise ValueError("missing or linked panel stage marker")
+    stamp = json.loads(STAGED.read_text(encoding="utf-8"))
+    if not isinstance(stamp, dict) or not isinstance(stamp.get("source"), str):
+        raise ValueError("invalid panel stage marker")
+    source = Path(stamp["source"])
+    if not source.is_absolute() or source.resolve() != source or source == ROOT:
+        raise ValueError("invalid panel stage source")
+    check_files(source, False)
+    for root in (source, ROOT):
+        if plugin_snapshot(root) != stamp.get("plugins"):
+            raise ValueError("reviewer plugins changed since staging")
 
 
 def apply_overlay(dest):
@@ -81,23 +127,24 @@ def stage(dest):
     if dest.is_relative_to(ROOT):
         raise ValueError("keep the candidate outside the checkout")
     check_files(ROOT, False)
+    stamp = {"source": str(ROOT), "plugins": plugin_snapshot(ROOT)}
     dest.mkdir(mode=0o700, parents=True, exist_ok=False)
+    # A failed or damaged stage must never double as a production baseline.
+    runner = dest / HERE.relative_to(ROOT)
+    runner.mkdir(parents=True)
+    (runner / STAGED.name).write_text(json.dumps(stamp), encoding="utf-8")
     # The shared model-swap runner discovers its plugin root via git.
     subprocess.run(["git", "init", "-q"], cwd=dest, env=ENV, check=True)
-    for name in ("yellow-core", "yellow-linear", "yellow-review"):
+    for name in PLUGINS:
         rel = Path("plugins") / name
         shutil.copytree(ROOT / rel, dest / rel, symlinks=True)
     for rel in ("scripts/ci/review-gate/ci.py", "scripts/eval/model-swap/eval.py"):
         (dest / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / rel, dest / rel)
-    runner = dest / HERE.relative_to(ROOT)
-    runner.mkdir(parents=True)
     for name in ("eval.py", "harvest.py", "panel_floor.py", "panel_stage.py", PATCH.name, LOCK.name):
         shutil.copy2(HERE / name, runner / name)
     for name in ("cases", "controls", "schema"):
         shutil.copytree(HERE / name, runner / name)
-    # A failed or damaged stage must never double as a production baseline.
-    (runner / STAGED.name).touch()
     apply_overlay(dest)
 
 

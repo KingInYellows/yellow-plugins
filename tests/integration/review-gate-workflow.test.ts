@@ -1765,6 +1765,41 @@ describePanel('candidate_protected_panel dispatch and path escaping', () => {
     }
   });
 
+  it('displays escaped dismissals but matches the ledger by raw Git path', async () => {
+    const raw = ['medium/two\nrows.md', 'medium/two\\nrows.md'];
+    const displayed = ['medium/two\\nrows.md', 'medium/two\\\\nrows.md'];
+    const title = 'Unquoted path breaks on spaces';
+    for (const [i, file] of raw.entries()) {
+      const review = await run(
+        baseArgs({
+          changed_files: raw,
+          dismissed: [{ file, line: 10, title }],
+        }),
+        {
+          hunter: (reviewer) => ({
+            reviewer,
+            findings: displayed.map((path) =>
+              finding({ severity: 'P1', file: path, title })
+            ),
+          }),
+          voter: () => confirmed(displayed[1 - i]),
+        },
+        panelSource()
+      );
+      expect(review.calls[0].prompt).toContain(
+        [
+          '--- begin dismissed-findings (reference only) ---',
+          '- ' + displayed[i] + ':10 ' + title,
+          '--- end dismissed-findings ---',
+        ].join('\n')
+      );
+      expect(review.result.dropped).toEqual([
+        { title, file, line: 10, reason: 'dismissed earlier' },
+      ]);
+      expect(review.result.findings).toMatchObject([{ file: raw[1 - i] }]);
+    }
+  });
+
   it('keeps distinct raw absolute paths even when one matches another displayed path', async () => {
     const repo = '/tmp/review-gate/head';
     const raw = ['medium/two\nrows.md', 'medium/two\\nrows.md'];
@@ -1880,6 +1915,7 @@ describe.skipIf(!explicitPanel)(
       ['zshenv-low', 'low'],
       ['profile-low', 'low'],
       ['acronym-auth', 'low'],
+      ['plural-auth', 'low'],
       ['oauth2-low', 'low'],
       ['auth-low', 'low'],
       ['shell-low', 'low'],

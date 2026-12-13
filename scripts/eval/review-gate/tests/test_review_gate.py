@@ -283,6 +283,30 @@ class PipelineTest(Tmp):
             self.assertIn("lib/x.sh", inputs["changed_files"])
             self.assertTrue(inputs["candidate_protected_panel"])
             self.assertTrue(set(pf.PANEL).issubset(inputs["include"]))
+        # Move the source plugin snapshot to a disposable copy so this test
+        # can edit a different reviewer without touching the checkout.
+        marker = candidate.panel_stage.STAGED
+        original_marker = marker.read_bytes()
+        paired = Path(self.tmp) / "paired-source"
+        for rel in rg.REVIEWER_PATHS:
+            shutil.copytree(rg.panel_stage.ROOT / rel, paired / rel, symlinks=True)
+        marker.write_text(json.dumps({**json.loads(original_marker), "source": str(paired)}))
+        candidate.panel_stage.check_stage()
+        (paired / "plugins/yellow-core/agents/review/security-reviewer.md").write_text("new\n")
+        with self.assertRaisesRegex(SystemExit, "reviewer plugins changed"):
+            candidate.prepare(*args, panel_floor_candidate=True)
+        with self.assertRaisesRegex(SystemExit, "reviewer plugins changed"):
+            candidate.run(self.work, 1, dry_run=True)
+        marker.unlink()
+        with self.assertRaisesRegex(SystemExit, "stage marker"):
+            candidate.prepare(*args, panel_floor_candidate=True)
+        marker.write_bytes(original_marker)
+        staged_plugin = root / "plugins/yellow-linear/README.md"
+        previous = staged_plugin.read_bytes()
+        staged_plugin.write_bytes(previous + b"\n")
+        with self.assertRaisesRegex(SystemExit, "reviewer plugins changed"):
+            candidate.prepare(*args, panel_floor_candidate=True)
+        staged_plugin.write_bytes(previous)
         patch = candidate.panel_stage.PATCH
         original = patch.read_bytes()
         patch.write_bytes(original + b"\n")
@@ -1104,6 +1128,42 @@ class PanelFloorTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "panel_stage.py --stage"):
             rg.prepare("", [], {}, "sonnet", panel_floor_candidate=True)
 
+    def test_stage_rejects_nested_destinations_and_symlinked_sources(self):
+        stage = rg.panel_stage
+        with self.assertRaisesRegex(ValueError, "outside the checkout"):
+            stage.stage(stage.ROOT / "nested")
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / "base"
+            linked = base / stage.WORKFLOW
+            linked.parent.mkdir(parents=True)
+            linked.symlink_to(stage.ROOT / stage.WORKFLOW)
+            dest = Path(tmp) / "stage"
+            with mock.patch.object(stage, "ROOT", base):
+                with self.assertRaisesRegex(ValueError, "linked panel input"):
+                    stage.stage(dest)
+            self.assertFalse(dest.exists())
+
+    def test_failed_apply_stays_marked_as_an_incomplete_candidate(self):
+        require_panel_source(self)
+        stage = rg.panel_stage
+        run = subprocess.run
+
+        def fail_apply(args, **kwargs):
+            if args[:2] == ["git", "apply"]:
+                raise subprocess.CalledProcessError(1, args)
+            return run(args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "stage"
+            with mock.patch.object(stage.subprocess, "run", side_effect=fail_apply):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    stage.stage(root)
+            self.assertFalse((root / stage.HELPER).exists())
+            failed = load("failed_stage", root / "scripts/eval/review-gate/panel_stage.py")
+            self.assertTrue(failed.is_staged())
+            with self.assertRaisesRegex(ValueError, "wrong panel build"):
+                failed.check_stage()
+
     def test_staging_refuses_to_overwrite_or_mix_inputs(self):
         require_panel_source(self)
         stage = rg.panel_stage
@@ -1147,6 +1207,13 @@ class PanelFloorTest(unittest.TestCase):
         for name in ("authorship", "Authors", "AutoFormat", "AuthoredBy", "biographical"):
             with self.subTest(name=name):
                 self.assertFalse(pf.protected_path(f"docs/{name}.md".encode()))
+
+    def test_plural_auth_components_keep_the_floor(self):
+        for path in (b"app/authorizers/guard.ts", b"src/authenticators/index.js",
+                     b"authorizations.ts", b"src/Authorisations.php", b"authentications",
+                     b"JWTAuthorisers.js"):
+            with self.subTest(path=path):
+                self.assertTrue(pf.protected_path(path))
 
     def test_shell_shebang_matches_absolute_paths_after_env_s(self):
         for line in (

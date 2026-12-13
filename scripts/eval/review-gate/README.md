@@ -293,10 +293,14 @@ The installed plugin, the persona default and advisory CI are unchanged.
 directory, applies `panel-floor.patch` there, and installs the same
 `panel_floor.py` the evaluator calls as the interactive shadow's argument
 builder. The [SHA-256 lock](panel-floor-lock.json) pins both source files before
-and after application, the patch and the helper. A production hotfix can
-invalidate the experiment. Review and regenerate the patch and lock on the new
-revision before collecting a new baseline. Never apply this experiment to an
-installed plugin.
+and after application, the patch and the helper. The stage records its source
+checkout and a digest of the other files in all three plugins. Keep that
+checkout available. Candidate preparation and launch reject drift on either
+side. Restage and prepare both arms again if any reviewer changes.
+
+A production hotfix can invalidate the experiment. Review and regenerate the
+patch and lock on the new revision before collecting a new baseline. Never apply
+this experiment to an installed plugin.
 
 ```sh
 EVAL_REVIEW_PANEL_FLOOR=1 pnpm exec vitest run tests/integration/review-gate-workflow.test.ts
@@ -319,11 +323,12 @@ verifier's copy back to the raw Git path.
 
 The opt-in Git fixtures exercise two separate inputs with stub agents.
 
-- The eval starts with `ci.select_hunters`. Seventeen deliberately protected
-  changes, including `OAuth2Middleware`, a rename out of auth and a deleted
-  extensionless shell script, request all twelve hunters. This includes
-  extensionless mksh and BusyBox sh as well as a Unicode shell filename.
-  Ordinary low and medium controls keep two and four. Those are eval counts.
+- The eval starts with `ci.select_hunters`. Eighteen deliberately protected
+  changes, including `OAuth2Middleware`, `app/authorizers/`, a rename out of
+  auth and a deleted extensionless shell script, request all twelve hunters.
+  This includes extensionless mksh and BusyBox sh as well as a Unicode shell
+  filename. Ordinary low and medium controls keep two and four. Those are eval
+  counts.
 - The staged interactive shadow reference calls the same builder with a sample
   final Step 4 roster containing an extra persona. The workflow retains that
   persona on protected rows and ordinary medium rows. The helper checks both

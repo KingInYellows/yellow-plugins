@@ -17,8 +17,8 @@ PANEL = (
 )
 SECURITY_TOKEN = re.compile(
     r"(?:^|[^a-z0-9])(?:security|auth[0nz]?|oauth2?|"
-    r"(?:un)?authenticat(?:ion|or|e[ds]?|ing)|"
-    r"(?:un)?authori[sz](?:ation|e[drs]?|ing)|"
+    r"(?:un)?authenticat(?:ions?|ors?|e[ds]?|ing)|"
+    r"(?:un)?authori[sz](?:ations?|ers?|e[ds]?|ing)|"
     r"crypto|cryptograph(?:y|ic))(?:[^a-z0-9]|$)",
     re.I,
 )
