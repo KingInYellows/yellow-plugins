@@ -81,11 +81,22 @@ function usableAssistantBlocks(record, state) {
   return valid;
 }
 
+function recordProvider(evidence, id, provider) {
+  // A disputed identity stays disputed, even after another matching copy.
+  const previous = evidence.calls.get(id);
+  if (provider === null || (previous !== undefined && previous !== provider)) {
+    evidence.damaged = true;
+    evidence.calls.set(id, null);
+  } else {
+    evidence.calls.set(id, provider);
+  }
+}
+
 function recordAssistantBlocks(blocks, run) {
   for (const block of blocks) {
     if (!block || block.type !== 'tool_use' || !block.id) continue;
     const provider = providerForTool(block.name);
-    if (provider) run.calls.set(block.id, provider);
+    if (provider) recordProvider(run, block.id, provider);
   }
 }
 
@@ -113,6 +124,15 @@ function resultOutcome(record, result, single) {
     : 'error';
 }
 
+function recordOutcome(evidence, id, outcome) {
+  const previous = evidence.outcomes.get(id);
+  // Contradictory copies are inconclusive, regardless of read order.
+  evidence.outcomes.set(
+    id,
+    previous && previous !== outcome ? 'pending' : outcome
+  );
+}
+
 function recordUserBlocks(record, blocks, owner) {
   const results = blocks.filter((block) => block?.type === 'tool_result');
   for (const block of results) {
@@ -120,12 +140,7 @@ function recordUserBlocks(record, blocks, owner) {
     if (typeof id !== 'string' || !id.trim()) continue;
     const evidence = owner(id);
     const outcome = resultOutcome(record, block, results.length === 1);
-    const previous = evidence.outcomes.get(id);
-    // Contradictory copies are inconclusive, regardless of read order.
-    evidence.outcomes.set(
-      id,
-      previous && previous !== outcome ? 'pending' : outcome
-    );
+    recordOutcome(evidence, id, outcome);
   }
 }
 
@@ -148,50 +163,48 @@ async function countConductor(source, run, launch) {
   const complete = await eachRecord(source, (record) =>
     inspectConductorRecord(record, evidence, state)
   );
-  if (!complete || state.malformed) run.damaged.add(launch);
-  else if (state.validAssistant) run.traced.add(launch);
+  // A clean fragment cannot prove it covers a damaged part of a copy.
+  if (!complete || state.malformed) evidence.damaged = true;
+  else if (state.validAssistant) evidence.traced = true;
 }
 
-function getOrCreateRun(runs, sessionRuns, name, id) {
-  if (!name || !id) return null;
+function getOrCreateRun(state, key, name) {
   // Resumed sessions can contain verbatim copies of earlier turns.
-  if (!runs.has(id)) {
-    runs.set(id, {
+  if (!state.runs.has(key)) {
+    state.runs.set(key, {
       name,
-      matchingSkill: null,
       launches: new Map(),
-      traced: new Set(),
-      damaged: new Set(),
       calls: new Map(),
       outcomes: new Map(),
     });
   }
-  const run = runs.get(id);
-  sessionRuns.add(run);
+  const run = state.runs.get(key);
+  state.sessionRuns.add(run);
   return run;
 }
 
-function selectOrStartSkillRun(tool, name, state) {
-  if (state.skills.has(tool.id)) return state.skills.get(tool.id);
-  const reuseOpen =
-    state.current?.name === name &&
-    (state.resumed ||
-      (state.current.matchingSkill === null &&
-        state.current.launches.size === 0));
-  return reuseOpen
-    ? state.current
-    : getOrCreateRun(state.runs, state.sessionRuns, name, tool.id);
+function selectOrStartSkillRun(key, name, state) {
+  if (state.skills.has(key)) return state.skills.get(key);
+  // Only this transcript's sequence determines whether the Skill belongs
+  // to the typed prompt. Other copies may already have supplied launches.
+  if (state.canMatchSkill && state.current?.name === name) {
+    if (!state.current.typed) return state.current;
+    if (!state.owners.has(key)) state.owners.set(key, new Set());
+    state.owners.get(key).add(state.current);
+    return state.current;
+  }
+  return getOrCreateRun(state, key, name);
 }
 
 function handleSkillTool(tool, state) {
   const name = workflow(tool.input?.skill);
   if (!name) return;
-  const run = selectOrStartSkillRun(tool, name, state);
-  run.matchingSkill = tool.id;
+  const key = JSON.stringify(['skill', name, tool.id]);
+  const run = selectOrStartSkillRun(key, name, state);
   state.current = run;
   state.lastResearch = run;
-  state.resumed = false;
-  state.skills.set(tool.id, run);
+  state.canMatchSkill = false;
+  state.skills.set(key, run);
 }
 
 function isConductorLaunch(tool) {
@@ -210,7 +223,7 @@ function handleMainToolUse(tool, state) {
       launches.set(tool.id, { calls: new Map(), outcomes: new Map() });
     }
     state.launches.set(tool.id, state.current);
-    state.resumed = false;
+    state.canMatchSkill = false;
   }
   // A lead may issue a direct request, e.g. after a failed conductor.
   if (state.current && providerForTool(tool.name)) {
@@ -223,18 +236,25 @@ function maybeStartPromptRun(record, state) {
   const prompt = humanPrompt(record, workflow);
   if (!prompt) return;
   state.direct.clear();
-  state.resumed = userText(record.message.content)?.trim() === EXTENSION;
-  if (state.resumed) {
+  state.skills.clear();
+  state.canMatchSkill = true;
+  if (userText(record.message.content)?.trim() === EXTENSION) {
     state.current = state.lastResearch;
     return;
   }
-  state.current = getOrCreateRun(
-    state.runs,
-    state.sessionRuns,
-    prompt.workflow,
-    record.uuid
-  );
-  if (state.current) state.lastResearch = state.current;
+  const name = prompt.workflow;
+  state.current =
+    name && record.uuid
+      ? getOrCreateRun(
+          state,
+          JSON.stringify(['prompt', name, record.uuid]),
+          name
+        )
+      : null;
+  if (state.current) {
+    state.current.typed = true;
+    state.lastResearch = state.current;
+  }
 }
 
 function scanAssistantBlocks(blocks, state) {
@@ -316,6 +336,7 @@ async function attributeSessionConductors(file, launches) {
 function* providerAttempts(run) {
   for (const evidence of [run, ...run.launches.values()]) {
     for (const [id, provider] of evidence.calls) {
+      if (provider === null) continue;
       yield [provider, evidence.outcomes.get(id) ?? 'pending'];
     }
   }
@@ -332,9 +353,20 @@ function countByProvider(attempts, ...include) {
   return counts;
 }
 
+function launchCoverage(run) {
+  let traced = 0;
+  let damaged = 0;
+  for (const launch of run.launches.values()) {
+    if (launch.damaged) damaged++;
+    else if (launch.traced) traced++;
+  }
+  return { traced, damaged };
+}
+
 function formatRunRow(run) {
+  const { traced, damaged } = launchCoverage(run);
   const attempts = [...providerAttempts(run)];
-  const measured = run.traced.size || attempts.length ? attempts : null;
+  const measured = traced || attempts.length ? attempts : null;
   const details = {};
   for (const [name, outcome] of [
     ['deniedProviderCalls', 'denied'],
@@ -344,31 +376,58 @@ function formatRunRow(run) {
     const counts = countByProvider(measured, outcome);
     if (counts && Object.values(counts).some(Boolean)) details[name] = counts;
   }
-  const damagedCount = [...run.damaged].filter(
-    (id) => !run.traced.has(id)
-  ).length;
   return {
     workflow: run.name,
     conductorLaunches: run.launches.size,
-    tracedLaunches: run.traced.size,
-    ...(run.mainTraceIncomplete && { mainTraceIncomplete: true }),
-    ...(damagedCount > 0 && { damagedLaunches: damagedCount }),
+    tracedLaunches: traced,
+    ...(run.damaged && { mainTraceIncomplete: true }),
+    ...(damaged > 0 && { damagedLaunches: damaged }),
     attemptedProviderCalls: countByProvider(measured),
     ...details,
     providerCalls: countByProvider(measured, 'success', 'error'),
   };
 }
 
+function mergeEvidence(target, source) {
+  target.damaged ||= source.damaged;
+  target.traced ||= source.traced;
+  for (const [id, provider] of source.calls)
+    recordProvider(target, id, provider);
+  for (const [id, outcome] of source.outcomes)
+    recordOutcome(target, id, outcome);
+}
+
+// A fragment can start at a Skill with its typed prompt missing. Require
+// an explicit match in another copy before folding it into a prompt.
+function joinSkillCopies(runs, owners) {
+  for (const [key, matches] of owners) {
+    const copy = runs.get(key);
+    if (!copy) continue;
+    runs.delete(key);
+    if (matches.size !== 1) {
+      for (const run of matches) run.damaged = true;
+      continue;
+    }
+    const [run] = matches;
+    mergeEvidence(run, copy);
+    for (const [id, launch] of copy.launches) {
+      if (run.launches.has(id)) mergeEvidence(run.launches.get(id), launch);
+      else run.launches.set(id, launch);
+    }
+  }
+}
+
 async function measure(files) {
   const runs = new Map();
-  const skills = new Map();
+  const owners = new Map();
   for (const file of files) {
     const state = {
       runs,
-      skills,
+      owners,
+      skills: new Map(),
       current: null,
       lastResearch: null,
-      resumed: false,
+      canMatchSkill: false,
       malformed: false,
       direct: new Map(),
       launches: new Map(),
@@ -378,10 +437,11 @@ async function measure(files) {
       handleMainRecord(record, state)
     );
     if (!completeMain || state.malformed) {
-      for (const run of state.sessionRuns) run.mainTraceIncomplete = true;
+      for (const run of state.sessionRuns) run.damaged = true;
     }
     await attributeSessionConductors(file, state.launches);
   }
+  joinSkillCopies(runs, owners);
   return [...runs.values()].map(formatRunRow);
 }
 

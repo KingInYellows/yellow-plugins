@@ -44,13 +44,27 @@ function transcript(name: string, rows: unknown[]) {
   return file;
 }
 
+const researchSkill = assistant([
+  {
+    type: 'tool_use',
+    id: 'matching',
+    name: 'Skill',
+    input: { skill: 'research:deep' },
+  },
+]);
+
 let root: string;
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'provider-usage-'));
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-function session(name: string, launchIds: string[], runId = 'request') {
+function session(
+  name: string,
+  launchIds: string[],
+  runId: string | null = 'request',
+  lead: unknown[] = []
+) {
   mkdirSync(join(root, name, 'subagents'), { recursive: true });
   const launches = launchIds.map((id) => ({
     type: 'tool_use',
@@ -58,14 +72,122 @@ function session(name: string, launchIds: string[], runId = 'request') {
     name: 'Agent',
     input: { subagent_type: 'yellow-research:research:research-conductor' },
   }));
-  return transcript(name, [prompt(runId), assistant(launches)]);
+  return transcript(name, [
+    ...(runId ? [prompt(runId)] : []),
+    ...lead,
+    assistant(launches),
+  ]);
 }
 
-function trace(name: string, launch: string, rows: unknown[]) {
+function trace(name: string, launch: string, rows: unknown[], torn = false) {
   const file = join(root, name, 'subagents', 'agent-' + launch);
   writeFileSync(file + '.meta.json', JSON.stringify({ toolUseId: launch }));
-  writeFileSync(file + '.jsonl', jsonl(rows));
+  writeFileSync(file + '.jsonl', jsonl(rows) + (torn ? '\n{' : ''));
 }
+
+it.each([false, true])(
+  'joins a Skill-only fragment only to an unambiguous typed owner (reverse: %s)',
+  async (reverse) => {
+    const typed = session('typed', ['launch'], 'a', [
+      researchSkill,
+      assistant([call('lead')]),
+    ]);
+    trace('typed', 'launch', [assistant([call('child')])]);
+    const fragment = session('fragment', ['launch'], null, [
+      researchSkill,
+      result('lead'),
+    ]);
+    trace('fragment', 'launch', [result('child')]);
+    const files = reverse ? [fragment, typed] : [typed, fragment];
+    expect(await measure(files)).toMatchObject([
+      { conductorLaunches: 1, tracedLaunches: 1, providerCalls: { exa: 2 } },
+    ]);
+    const other = transcript('other', [
+      prompt('b'),
+      researchSkill,
+      assistant([call('lead')]),
+    ]);
+    expect(await measure([other, ...files])).toMatchObject([
+      { mainTraceIncomplete: true, pendingProviderCalls: { exa: 1 } },
+      { mainTraceIncomplete: true, pendingProviderCalls: { exa: 2 } },
+    ]);
+  }
+);
+
+it.each([false, true])(
+  'matches a Skill from its own transcript even if a copy omitted it (reverse: %s)',
+  async (reverse) => {
+    const files = [
+      session('short', ['a'], 'same', [result('lead')]),
+      session('full', ['a'], 'same', [
+        researchSkill,
+        assistant([call('lead')]),
+      ]),
+    ];
+    trace('short', 'a', [assistant([call('child')])]);
+    trace('full', 'a', [assistant([call('child')]), result('child')]);
+    expect(await measure(reverse ? files.reverse() : files)).toMatchObject([
+      {
+        conductorLaunches: 1,
+        tracedLaunches: 1,
+        attemptedProviderCalls: { exa: 2 },
+        providerCalls: { exa: 2 },
+      },
+    ]);
+  }
+);
+
+it.each([false, true])(
+  'keeps conflicting provider IDs inconclusive for leads and conductors (reverse: %s)',
+  async (reverse) => {
+    function rows(providerTool: string) {
+      return [
+        assistant([{ ...call('disputed'), name: providerTool }, call('known')]),
+        result('disputed'),
+        result('known'),
+      ];
+    }
+    const files = [
+      'mcp__exa__web_search_exa',
+      'mcp__tavily__tavily_search',
+    ].map((tool, i) => {
+      const name = 'copy' + i;
+      const file = session(name, ['a'], 'same', rows(tool));
+      trace(name, 'a', rows(tool));
+      return file;
+    });
+    if (reverse) files.reverse();
+    // A third copy repeating the first identity cannot resolve a conflict.
+    expect(await measure([...files, files[0]])).toMatchObject([
+      {
+        mainTraceIncomplete: true,
+        tracedLaunches: 0,
+        damagedLaunches: 1,
+        attemptedProviderCalls: { exa: 2, tavily: 0 },
+        providerCalls: { exa: 2, tavily: 0 },
+      },
+    ]);
+  }
+);
+
+it.each([false, true])(
+  'keeps damaged launches separate from clean launches across partial copies (reverse: %s)',
+  async (reverse) => {
+    const files = [session('clean', ['a', 'b']), session('torn', ['a'])];
+    trace('clean', 'a', [assistant([{ type: 'text', text: 'Starting' }])]);
+    trace('clean', 'b', [assistant([call('b')]), result('b')]);
+    trace('torn', 'a', [assistant([call('a')]), result('a')], true);
+    expect(await measure(reverse ? files.reverse() : files)).toMatchObject([
+      {
+        conductorLaunches: 2,
+        tracedLaunches: 1,
+        damagedLaunches: 1,
+        attemptedProviderCalls: { exa: 2 },
+        providerCalls: { exa: 2 },
+      },
+    ]);
+  }
+);
 
 it.each([false, true])(
   'joins lead outcomes across copied prompts (result first: %s)',
