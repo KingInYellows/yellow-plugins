@@ -1,0 +1,19 @@
+CHANGELOG.md
+  s_5b23e30e31bc9f::t_f4a3b1f15df411 16-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b07b3f053706f5f3e664573c1f0cee1a213f9cc5",
+  "prompts": {},
+  "sessions": {
+    "s_5b23e30e31bc9f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27196-c51d-7d62-a9d6-0c078a1a19c8",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
