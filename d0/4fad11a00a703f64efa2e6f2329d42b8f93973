@@ -1,0 +1,37 @@
+docs/research/category-classifier-replay.md
+  s_27b4262e97fd58::t_b576b97d3544e2 6-7,95-99,103-107
+  s_27b4262e97fd58::t_26932a4b9a91eb 5,67-70,92-94,100-102
+plugins/yellow-core/README.md
+  s_27b4262e97fd58::t_26932a4b9a91eb 115-116
+  s_27b4262e97fd58::t_008c13bbfebbed 117-120
+docs/research/model-routing-policy.md
+  s_27b4262e97fd58::t_648d9049535801 112-118
+  s_27b4262e97fd58::t_b576b97d3544e2 283-284
+  s_27b4262e97fd58::t_26932a4b9a91eb 119
+plugins/yellow-core/CLAUDE.md
+  s_27b4262e97fd58::t_26932a4b9a91eb 58-60
+  s_27b4262e97fd58::t_008c13bbfebbed 61-63
+scripts/eval/model-swap/results-2026-12-12.md
+  s_27b4262e97fd58::t_b576b97d3544e2 65-66,69-70,78-83,88-92
+  s_27b4262e97fd58::t_26932a4b9a91eb 3-4,62-64,67-68,71-77,84-87
+plugins/yellow-core/agents/workflow/knowledge-compounder.md
+  s_27b4262e97fd58::t_26932a4b9a91eb 185-187
+.changeset/claude-319-classifier-haiku.md
+  s_27b4262e97fd58::t_26932a4b9a91eb 1-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d04fad11a00a703f64efa2e6f2329d42b8f93973",
+  "prompts": {},
+  "sessions": {
+    "s_27b4262e97fd58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26c38-d3d1-70a2-aafb-e3bceebfd943",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
