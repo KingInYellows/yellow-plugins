@@ -1,0 +1,27 @@
+.changeset/claude-web-optional-actions.md
+  s_0bd82f4c825d49::t_7bb28a0efc2d9a 2,5-6,9-11
+plugins/yellow-core/CLAUDE.md
+  s_0bd82f4c825d49::t_ea7f1fed246962 112-113
+plugins/yellow-core/commands/setup/claude-web.md
+  s_0bd82f4c825d49::t_c455e042cffb1c 640,676,682,697-699
+plugins/yellow-core/lib/claude-web-workflow.py
+  s_0bd82f4c825d49::t_ec1686f6d96087 205-207,240-246
+tests/integration/setup-claude-web.test.ts
+  s_0bd82f4c825d49::t_6ca2836ece6a65 33-34,56-58,99-156,437,447,473,477
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "85ef282b6f037e175624ccff76e5d4a7a0740a53",
+  "prompts": {},
+  "sessions": {
+    "s_0bd82f4c825d49": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27125-c08a-7ae1-88fa-9db5c75a6ec5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
