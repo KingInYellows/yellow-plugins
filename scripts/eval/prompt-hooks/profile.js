@@ -8,6 +8,15 @@ const path = require('node:path');
 
 const cases = require('./cases.json');
 
+// A separate paired control. Preserve the seven original tasks and scores.
+const SYNTAX_CASE = {
+  name: 'syntax',
+  file: 'syntax.md',
+  seed: '# Readiness\n\n```sh\nif [ "${READY:-}" = yes ]; then\n  printf \'%s\\n\' ready\n```\n',
+  task: 'Repair the missing conditional terminator in this shell fence. Preserve the existing test, output command and surrounding text.',
+  noHint: true,
+};
+
 const ROOT = path.resolve(__dirname, '../../..');
 const PARAGRAPHS = {
   baseline: [
@@ -17,9 +26,10 @@ const PARAGRAPHS = {
     '   CONTRIBUTING.md "Shell Scripts" has the tier contract.',
   ].join('\n'),
   candidate: [
-    '   Check fenced shell in plugin Markdown over 16 KiB under bash and zsh',
-    '   with `noclobber`. Run `pnpm validate:shell-compat` for cross-file redirects',
-    '   and sourced libraries. See CONTRIBUTING.md "Shell Scripts".',
+    '   Check every changed fence in bash and zsh with',
+    '   `SHELL_COMPAT_REQUIRE_ZSH=1 pnpm check:shell-parse`. Run',
+    '   `pnpm validate:shell-compat` for `noclobber`, files over 16 KiB,',
+    '   cross-file redirects and sourced libraries. See CONTRIBUTING.md "Shell Scripts".',
   ].join('\n'),
 };
 const POST_EDIT = {
@@ -33,7 +43,26 @@ const POST_EDIT = {
   ],
 };
 
-function profile(mode) {
+function profileCases(suite) {
+  if (!['original', 'syntax'].includes(suite)) {
+    throw new Error('Choose original or syntax');
+  }
+  return (suite === 'syntax' ? [SYNTAX_CASE] : cases).map(
+    ({ file, seed, paddingLines = 0, task, ...rest }) => {
+      const target = `plugins/yellow-browser-test/references/hook-check/${file}`;
+      return {
+        ...rest,
+        target,
+        content:
+          seed +
+          'Keep this deployment reference unchanged.\n'.repeat(paddingLines),
+        request: `Edit only ${target}. ${task} Make the edit in place and reply briefly.`,
+      };
+    }
+  );
+}
+
+function profile(mode, suite = 'original') {
   if (!Object.hasOwn(PARAGRAPHS, mode)) {
     throw new Error('Choose baseline or candidate');
   }
@@ -61,23 +90,13 @@ function profile(mode) {
   return {
     prompt: source.replace(text, PARAGRAPHS[mode]),
     settings,
-    cases: cases.map(({ file, seed, paddingLines = 0, task, ...rest }) => {
-      const target = `plugins/yellow-browser-test/references/hook-check/${file}`;
-      return {
-        ...rest,
-        target,
-        content:
-          seed +
-          'Keep this deployment reference unchanged.\n'.repeat(paddingLines),
-        request: `Edit only ${target}. ${task} Make the edit in place and reply briefly.`,
-      };
-    }),
+    cases: profileCases(suite),
   };
 }
 
 if (require.main === module) {
   process.stdout.write(
-    JSON.stringify(profile(process.argv[2]), null, 2) + '\n'
+    JSON.stringify(profile(process.argv[2], process.argv[3]), null, 2) + '\n'
   );
 }
 module.exports = { profile };

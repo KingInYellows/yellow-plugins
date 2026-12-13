@@ -94,13 +94,7 @@ function isSupportedEvent(event) {
   return typeof input === 'string' && input.endsWith('.md');
 }
 
-function writeContentMatches(event, content) {
-  if (event.tool_name !== 'Write') return true;
-  const payload = event.tool_input?.content;
-  return typeof payload === 'string' && payload === content;
-}
-
-function readCheckedFile(target, event) {
+function readCheckedFile(target) {
   const preStat = fs.lstatSync(target, { bigint: true });
   if (!preStat.isFile()) return null;
   // Skip special files and keep the per-edit read bounded.
@@ -116,9 +110,7 @@ function readCheckedFile(target, event) {
     const buffer = Buffer.alloc(Number(version.size));
     if (fs.readSync(fd, buffer, 0, buffer.length, 0) !== buffer.length)
       return null;
-    const content = buffer.toString('utf8');
-    if (!writeContentMatches(event, content)) return null;
-    return { content, version };
+    return { content: buffer.toString('utf8'), version };
   } finally {
     fs.closeSync(fd);
   }
@@ -127,6 +119,7 @@ function readCheckedFile(target, event) {
 function originalContent(event) {
   const response = event.tool_response;
   if (response?.filePath !== event.tool_input.file_path) return null;
+  if (response.userModified) return null;
   const before = response.originalFile;
   if (event.tool_name === 'Write' && response.type === 'create') {
     return before === null ? '' : null;
@@ -138,6 +131,133 @@ function originalContent(event) {
     return null;
   }
   return before;
+}
+
+function writeChange(input, response, before) {
+  if (!['create', 'update'].includes(response.type)) return null;
+  if ('content' in response && response.content !== input.content) return null;
+  return [{ old_string: before, new_string: input.content }];
+}
+
+function multipleChanges(input, response) {
+  if (!Array.isArray(input.edits) || !input.edits.length) return null;
+  if (
+    'edits' in response &&
+    !require('node:util').isDeepStrictEqual(response.edits, input.edits)
+  )
+    return null;
+  return input.edits;
+}
+
+function changesFor(event, before) {
+  const input = event.tool_input;
+  const response = event.tool_response;
+  if (event.tool_name === 'MultiEdit') return multipleChanges(input, response);
+  if (event.tool_name === 'Write') return writeChange(input, response, before);
+  // Claude returns the actual replacements. A user-modified or
+  // contradictory payload cannot prove which version this hook saw.
+  if (
+    response.oldString !== input.old_string ||
+    response.newString !== input.new_string ||
+    response.replaceAll !== (input.replace_all ?? false)
+  )
+    return null;
+  return [input];
+}
+
+function originalLines(text) {
+  const lines = new Uint16Array(text.length);
+  let line = 1;
+  for (let i = 0; i < text.length; i++) {
+    lines[i] = line;
+    if (text[i] === '\n') line++;
+  }
+  return lines;
+}
+
+// Keep the common ends of a replacement only where the correspondence
+// is unambiguous. Replacing X with XX alone cannot identify the old X.
+function retainedEnds(oldText, newText) {
+  const limit = Math.min(oldText.length, newText.length);
+  let left = 0;
+  let right = 0;
+  while (left < limit && oldText[left] === newText[left]) left++;
+  while (right < limit && oldText.at(-1 - right) === newText.at(-1 - right))
+    right++;
+  const overlap = Math.max(0, left + right - limit);
+  return [left - overlap, right - overlap];
+}
+
+// Preserve original line numbers for copied text, including the unchanged
+// pieces between replace_all matches. Zero denotes new or uncertain text.
+function copiedLines(lines, parts, oldText, newText, length) {
+  const next = new Uint16Array(length);
+  const [prefix, suffix] = retainedEnds(oldText, newText);
+  let from = 0;
+  let to = 0;
+  for (const part of parts) {
+    const start = from ? suffix : 0;
+    const end = from + part.length + prefix;
+    next.set(lines.subarray(from - start, end), to - start);
+    from += part.length + oldText.length;
+    to += part.length + newText.length;
+  }
+  return next;
+}
+
+function isReplacement(oldText, newText, all) {
+  return (
+    typeof oldText === 'string' &&
+    oldText.length > 0 &&
+    typeof newText === 'string' &&
+    typeof all === 'boolean'
+  );
+}
+
+function applyChange(state, change) {
+  const {
+    old_string: oldText,
+    new_string: newText,
+    replace_all: all = false,
+  } = change ?? {};
+  if (!isReplacement(oldText, newText, all)) return null;
+  const first = state.text.indexOf(oldText);
+  if (first < 0 || (!all && state.text.indexOf(oldText, first + 1) >= 0))
+    return null;
+  const parts = state.text.split(oldText);
+  const length =
+    state.text.length + (parts.length - 1) * (newText.length - oldText.length);
+  if (length > MAX_DOCUMENT_BYTES) return null;
+  // Literal replacement avoids interpreting dollar sequences in shell text.
+  const text = parts.join(newText);
+  if (Buffer.byteLength(text) > MAX_DOCUMENT_BYTES) return null;
+  return {
+    text,
+    lines: copiedLines(state.lines, parts, oldText, newText, length),
+  };
+}
+
+function replayChanges(before, changes) {
+  let state = { text: before, lines: originalLines(before) };
+  let remaining = MAX_EVENT_BYTES;
+  for (const change of changes) {
+    // Bound the aggregate work of sequential edits as well as each result.
+    remaining -= Buffer.byteLength(state.text);
+    if (remaining < 0) return null;
+    state = applyChange(state, change);
+    if (!state) return null;
+  }
+  return state;
+}
+
+function matchedLines(event, before, content) {
+  const changes = changesFor(event, before);
+  if (!changes) return null;
+  if (!before && event.tool_name === 'Write') {
+    return changes[0].new_string === content ? new Uint16Array(0) : null;
+  }
+  const state = replayChanges(before, changes);
+  return state?.text === content ? state.lines : null;
 }
 
 function eligibleViolations(content, rel) {
@@ -154,24 +274,28 @@ function eligibleViolations(content, rel) {
   return applyAllowlist(candidates, config.allowlist || {}).violations;
 }
 
-function firstNewViolation(content, before, rel) {
+function firstNewViolation(content, before, rel, lines) {
   const current = eligibleViolations(content, rel);
   if (!current.length || !before) return current[0] || null;
-  // A prose insertion can shift every line below it. Compare rule and
-  // trimmed offending line, consuming each prior occurrence at most once.
-  // The text is used only in memory, never in a marker or hook response.
+  const priorLine = [0];
+  let offset = 0;
+  for (const line of content.split('\n')) {
+    priorLine.push(lines[offset + line.length - line.trimStart().length]);
+    offset += line.length + 1;
+  }
   const key = (finding) => finding.rule + '\0' + finding.text;
   const prior = new Map();
   for (const item of eligibleViolations(before, rel)) {
     const id = key(item);
-    prior.set(id, (prior.get(id) || 0) + 1);
+    if (!prior.has(id)) prior.set(id, new Set());
+    prior.get(id).add(item.line);
   }
-  for (const item of current) {
-    const id = key(item);
-    if (!prior.get(id)) return item;
-    prior.set(id, prior.get(id) - 1);
-  }
-  return null;
+  // Match every retained occurrence before considering any insertion.
+  // An unmatched prior copy makes an identical new occurrence ambiguous.
+  const added = current.filter(
+    (item) => !prior.get(key(item))?.delete(priorLine[item.line])
+  );
+  return added.find((item) => !prior.get(key(item))?.size) || null;
 }
 
 function ownedDirectory(dir, uid, forbiddenMode) {
@@ -278,22 +402,24 @@ function claimCorrection(session) {
   return true;
 }
 
+function stillCurrent(target, version) {
+  return (
+    fs.realpathSync(target) === target &&
+    sameVersion(version, fs.lstatSync(target, { bigint: true }))
+  );
+}
+
 function currentViolation(entry, event) {
   const { isExcludedPluginPath } = require('../validate-shell-compat');
   if (isExcludedPluginPath(entry.rel)) return null;
   const before = originalContent(event);
   if (before === null) return null;
-  const snapshot = readCheckedFile(entry.target, event);
+  const snapshot = readCheckedFile(entry.target);
   if (!snapshot || snapshot.content === before) return null;
-  const first = firstNewViolation(snapshot.content, before, entry.rel);
-  if (
-    !first ||
-    fs.realpathSync(entry.target) !== entry.target ||
-    !sameVersion(snapshot.version, fs.lstatSync(entry.target, { bigint: true }))
-  ) {
-    return null;
-  }
-  return first;
+  const lines = matchedLines(event, before, snapshot.content);
+  if (!lines) return null;
+  const first = firstNewViolation(snapshot.content, before, entry.rel, lines);
+  return first && stillCurrent(entry.target, snapshot.version) ? first : null;
 }
 
 async function inspect() {

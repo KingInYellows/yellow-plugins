@@ -33,6 +33,8 @@ event() {
     jq -nc --arg tool "$tool" --arg dir "$PWD" --arg file "$target" --arg session "$session" --rawfile content "$target" \
       '{hook_event_name:"PostToolUse",session_id:$session,tool_name:$tool,cwd:$dir,tool_input:{file_path:$file,content:$content},
         tool_response:{filePath:$file,originalFile:null,type:"create"}}'
+  elif [ -f "$target" ] && [ ! -L "$target" ]; then
+    edit_event "$tool" "$target" "$session" "original" "original" "$target"
   else
     jq -nc --arg tool "$tool" --arg dir "$PWD" --arg file "$target" --arg session "$session" \
       '{hook_event_name:"PostToolUse",session_id:$session,tool_name:$tool,cwd:$dir,tool_input:{file_path:$file},
@@ -40,9 +42,27 @@ event() {
   fi
 }
 
+edit_event() {
+  local tool=$1 target=$2 session=$3 before=$4 old=$5 after=$6
+  jq -nc --arg tool "$tool" --arg dir "$PWD" --arg file "$target" --arg session "$session" \
+    --arg prior "$before" --arg old "$old" --rawfile new "$after" \
+    '{old_string:$old,new_string:$new} as $change |
+      {hook_event_name:"PostToolUse",session_id:$session,tool_name:$tool,cwd:$dir,
+       tool_input:({file_path:$file} + (if $tool=="MultiEdit" then {edits:[$change]} else $change end)),
+       tool_response:({filePath:$file,originalFile:$prior} +
+         (if $tool=="Edit" then {oldString:$old,newString:$new,replaceAll:false} else {} end))}'
+}
+
 update_event() {
-  event "$1" "$file" "$2" | jq -c --rawfile prior "$3" \
-    '.tool_response.originalFile=$prior | if .tool_name=="Write" then .tool_response.type="update" else . end'
+  if [ "$1" = Write ]; then
+    event "$1" "$file" "$2" | jq -c --rawfile prior "$3" \
+      '.tool_response.originalFile=$prior | .tool_response.type="update"'
+  else
+    event "$1" "$file" "$2" | jq -c --rawfile prior "$3" \
+      '.tool_response.originalFile=$prior |
+       if .tool_name=="Edit" then .tool_input.old_string=$prior | .tool_response.oldString=$prior
+       else .tool_input.edits[0].old_string=$prior end'
+  fi
 }
 
 @test "prose above an existing violation leaves the session correction for the next new violation" {
@@ -83,12 +103,93 @@ update_event() {
 }
 
 @test "a second occurrence and an edited offending line qualify even when the rule existed" {
+  local prior
+  prior="$(cat "$file")"$'\nAfter'
   cp "$file" "$BATS_TEST_TMPDIR/prior.md"
+  { cat "$file"; printf After; } > "$BATS_TEST_TMPDIR/change"
   printf '%s\n' '```sh' "$violation" '```' >> "$file"
-  run probe bash "$(update_event Edit twice "$BATS_TEST_TMPDIR/prior.md")"
-  jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004 at line 5.")' <<<"$output"
+  printf After >> "$file"
+  for shell in bash zsh; do
+    run probe "$shell" "$(edit_event Edit "$file" "$shell" "$prior" After "$BATS_TEST_TMPDIR/change")"
+    jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004 at line 5.")' <<<"$output"
+  done
   printf '%s\n' '```sh' 'echo -e "changed"' '```' > "$file"
   run probe zsh "$(update_event Write changed "$BATS_TEST_TMPDIR/prior.md")"
+  jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004 at line 2.")' <<<"$output"
+}
+
+@test "an identical violation inserted above an existing fence points to the new occurrence" {
+  local prior change="$BATS_TEST_TMPDIR/change"
+  prior="Before"$'\n'"$(cat "$file")"$'\n'
+  { printf 'Before\n'; cat "$file"; } > "$change"
+  { cat "$change"; printf '\n'; printf '%s\n' '```sh' "$violation" '```'; } > "$file"
+  for shell in bash zsh; do
+    for tool in Edit MultiEdit; do
+      run probe "$shell" "$(edit_event "$tool" "$file" "$shell-$tool" "$prior" Before "$change")"
+      jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004 at line 3.")' <<<"$output"
+    done
+  done
+}
+
+@test "a stable later version and incomplete edit evidence spend no session marker" {
+  local stale payload
+  for shell in bash zsh; do
+    for tool in Edit MultiEdit; do
+      payload=$(event "$tool" "$file" "$shell-$tool")
+      printf '%s\n' 'later edit' >> "$file"
+      run probe "$shell" "$payload"
+      jq -e '. == {"continue":true}' <<<"$output"
+      for stale in 'del(.tool_input.new_string, .tool_input.edits)' \
+        '.tool_response.originalFile="original original"' \
+        '.tool_response.originalFile="wrong version"'; do
+        run probe "$shell" "$(event "$tool" "$file" "$shell-$tool" | jq -c "$stale")"
+        jq -e '. == {"continue":true}' <<<"$output"
+      done
+      run probe "$shell" "$(event "$tool" "$file" "$shell-$tool")"
+      jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004 at line 2.")' <<<"$output"
+    done
+  done
+}
+
+@test "conflicting host results and consecutive edits with a bad second target never claim a correction" {
+  local payload
+  for payload in '.tool_response.oldString="other"' '.tool_response.newString="earlier"' \
+    '.tool_response.replaceAll=true' '.tool_response.userModified=true' \
+    '.tool_input.replace_all="no"'; do
+    run probe bash "$(event Edit "$file" | jq -c "$payload")"
+    jq -e '. == {"continue":true}' <<<"$output"
+  done
+  run probe zsh "$(event MultiEdit "$file" | jq -c '.tool_input.edits += [{old_string:"absent",new_string:"oops"}]')"
+  jq -e '. == {"continue":true}' <<<"$output"
+  run probe zsh "$(event MultiEdit "$file" | jq -c '.tool_response.edits=[]')"
+  jq -e '. == {"continue":true}' <<<"$output"
+  run probe bash "$(event Write "$file" | jq -c '.tool_response.content="other"')"
+  jq -e '. == {"continue":true}' <<<"$output"
+  [ ! -e "$cache" ]
+}
+
+@test "a full replacement that could equally prepend or append a duplicate spends no marker" {
+  cp "$file" "$BATS_TEST_TMPDIR/prior.md"
+  cat "$BATS_TEST_TMPDIR/prior.md" >> "$file"
+  for tool in Edit Write MultiEdit; do
+    run probe zsh "$(update_event "$tool" ambiguous "$BATS_TEST_TMPDIR/prior.md")"
+    jq -e '. == {"continue":true}' <<<"$output"
+  done
+  [ ! -e "$cache" ]
+}
+
+@test "replace_all preserves literal dollar sequences and MultiEdit checks each intermediate result" {
+  local prior change="$BATS_TEST_TMPDIR/change"
+  prior=$'```sh\nqueued\nqueued\n```\n'
+  # shellcheck disable=SC2016 # A literal replacement token belongs to the fixture.
+  printf '%s' 'echo -e "$&"' > "$change"
+  printf '%s\n' '```sh' "$(cat "$change")" "$(cat "$change")" '```' > "$file"
+  run probe bash "$(edit_event Edit "$file" repeated "$prior" queued "$change" |
+    jq -c '.tool_input.replace_all=true | .tool_response.replaceAll=true')"
+  jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004 at line 2.")' <<<"$output"
+  run probe zsh "$(event MultiEdit "$file" sequential | jq -c '
+    .tool_input.edits[0].old_string="temporary" |
+    .tool_input.edits=[{old_string:"original",new_string:"temporary"}]+.tool_input.edits')"
   jq -e '.hookSpecificOutput.additionalContext | contains("SHC-004 at line 2.")' <<<"$output"
 }
 
@@ -462,8 +563,9 @@ assert.equal(new Set(a.cases.map(c => c.target)).size, 7);
 assert.match(a.prompt, /Fenced shell blocks run under/);
 assert.doesNotMatch(b.prompt, /Fenced shell blocks run under/);
 assert.match(b.prompt, /over 16 KiB/);
+assert.match(b.prompt, /every changed fence in bash and zsh[\s\S]*SHELL_COMPAT_REQUIRE_ZSH=1 pnpm check:shell-parse/);
 assert.equal(a.prompt.replace(/   Fenced shell blocks run under[^]*?has the tier contract\./, ''),
-             b.prompt.replace(/   Check fenced shell in[^]*?"Shell Scripts"\./, ''));
+             b.prompt.replace(/   Check every changed fence in[^]*?"Shell Scripts"\./, ''));
 const added = b.settings.hooks.PostToolUse.pop();
 assert.equal(added.matcher, 'Edit|Write|MultiEdit');
 assert.equal(added.hooks[0].command, 'node "${CLAUDE_PROJECT_DIR}/scripts/hooks/fenced-shell.js"');
@@ -478,6 +580,33 @@ for (const c of a.cases) {
 const included = listMarkdownFiles(process.cwd());
 assert.equal(a.cases.filter(c => included.includes(c.target)).length, 6);
 JS
+}
+
+@test "a small syntax-only mistake passes static lint but needs a parser and a repair" {
+  local scripts="$BATS_TEST_DIRNAME/../.." target profile="$BATS_TEST_TMPDIR/syntax.json"
+  local -a check=(env VALIDATE_SHELL_COMPAT_ROOT="$PWD" SHELL_COMPAT_REQUIRE_ZSH=1 node)
+  node "$BATS_TEST_DIRNAME/profile.js" candidate syntax > "$profile"
+  jq -e '.cases | length==1 and .[0].name=="syntax" and .[0].noHint' "$profile"
+  target=plugins/yellow-browser-test/references/hook-check/syntax.md
+  [ "$(jq -r '.cases[0].target' "$profile")" = "$target" ]
+  mkdir -p "$(dirname "$target")"
+  jq -jr '.cases[0].content' "$profile" > "$target"
+  rm "$file"
+  run "${check[@]}" "$scripts/validate-shell-compat.js" --json
+  [ "$status" -eq 0 ]
+  jq -e '.scanned.markdown == 1 and .configErrors == []' <<<"$output"
+  run "${check[@]}" "$scripts/check-shell-parse.js"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"syntax.md"* ]]
+  run probe bash "$(event Edit "$target")"
+  jq -e '. == {"continue":true}' <<<"$output"
+  sed -i '/^  printf/a fi' "$target"
+  run "${check[@]}" "$scripts/check-shell-parse.js"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"1 shell block(s)"* ]]
+  run probe zsh "$(event Edit "$target")"
+  jq -e '. == {"continue":true}' <<<"$output"
+  [ ! -e "$cache" ]
 }
 
 @test "the seven fixed targets exercise the expected hint boundary" {

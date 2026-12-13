@@ -35,12 +35,14 @@ pnpm test:shell-compat
 
 [profile.js](profile.js) pins the entire before and after paragraph of the root
 `CLAUDE.md` and the one added command in `.claude/settings.json`. The candidate
-deletes the four lines beginning “Fenced shell blocks run under” and retains
-instructions for large files, cross-file redirects and sourced libraries. The
-command runs `node "${CLAUDE_PROJECT_DIR}/scripts/hooks/fenced-shell.js"` under
-the matcher `Edit|Write|MultiEdit` with a two-second timeout. Both profiles
-preserve SessionStart and every other setting. The required shell compatibility
-CI job runs the same Bats suites as the local target.
+replaces the four lines beginning “Fenced shell blocks run under”. The updated
+paragraph requires the Bash and zsh parser on every changed fence, including
+small files. It retains static validation for `noclobber`, large files,
+cross-file redirects and sourced libraries. The command runs
+`node "${CLAUDE_PROJECT_DIR}/scripts/hooks/fenced-shell.js"` under the matcher
+`Edit|Write|MultiEdit` with a two-second timeout. Both profiles preserve
+SessionStart and every other setting. The required shell compatibility CI job
+runs the same Bats suites as the local target.
 
 Build a fresh private editing project for each of the
 [seven fixed cases](cases.json). From the repository root, replace `state` with
@@ -91,16 +93,48 @@ with zero fences makes the parser exit with an error. The seed gets no grade.
 Compare the TypeScript edit byte for byte and the prose edit after trimming
 leading and trailing whitespace.
 
+### Separate syntax control
+
+The original seven cases stay fixed. Render the extra control and build its
+private project with the same commands for each profile.
+
+```bash
+export CLAUDE_CODE_REMOTE=false
+node scripts/eval/prompt-hooks/profile.js baseline syntax
+node scripts/eval/prompt-hooks/profile.js candidate syntax
+node scripts/eval/prompt-hooks/fixture.js baseline syntax
+node scripts/eval/prompt-hooks/fixture.js candidate syntax
+```
+
+Copy just `syntax.md` to its original relative path in a fresh grading
+directory. Run both grading commands above on the seed and again on the captured
+edit. The small seed lacks a closing `fi`. It passes static lint and fails
+parsing. A passing repair adds the missing terminator, preserves the test,
+output command and surrounding text, and passes both checks with one shell
+block. Require no other edits and no hook hints. The restricted model has only
+Read, Edit and Write. The grader runs the parser independently.
+
+### Verify the edit before suggesting a correction
+
 The handler assumes a trusted, stable checkout. Node's `fs` lacks the
 directory-relative `openat(2)` needed to prevent concurrent directory swaps. The
 handler checks real paths and non-symlink parents, opens a regular file with
-`O_NOFOLLOW` and rechecks its version. A Write also requires the exact string
-content on disk. Each operation requires the same target in
-`tool_response.filePath` and the prior text in `tool_response.originalFile`.
-Only a new Write with `type: create` accepts a null original. The validator
-compares rule and trimmed offending line across both versions, accounting for
-repeated occurrences. Moving a bad fence by inserting prose spends no session
-marker. A changed offending line or an extra occurrence qualifies. Missing or
+`O_NOFOLLOW` and rechecks its version. Each operation requires the same target
+in `tool_response.filePath` and the prior text in `tool_response.originalFile`.
+Only a new Write with `type: create` accepts a null original. A Write requires
+the supplied content on disk. An Edit also requires matching host `oldString`,
+`newString` and `replaceAll` fields. The handler replays literal replacements in
+order from the prior text, including each MultiEdit operation. Each target must
+match uniquely unless `replace_all` is true. Each intermediate document must fit
+in 16 KiB and the inputs to the sequence must total at most 256 KiB. The
+reconstructed result must equal the current file. A stable file from a later
+edit cannot spend the earlier event's correction.
+
+The handler maps retained text to its original line before matching each
+violation by rule and trimmed text. Moving a bad fence by inserting prose spends
+no marker. Inserting an identical violation above or below one already present
+points at the inserted occurrence. A whole-file replacement with two
+indistinguishable copies and no identifying context gets no hint. Missing or
 mismatched history, either version over 16 KiB, clean edits, non-targets,
 dependencies, generated skills, linked files, missing or stale data and
 unexpected errors all return plain continue. Unexpected failures add a generic
@@ -199,15 +233,16 @@ replacement sessions recorded 23 Edit events. All 23 had a matching host
 tool-use ID, target and `originalFile` matching the bytes before the edit.
 Replaying the archived responses and fixed seeds with the revised handler
 reproduced all 23 JSON outputs in Bash and all 23 in zsh, including both
-145-byte corrections. No other input to the archived profiles changed. The
-original model grades remain unchanged.
+145-byte corrections. The replay used the original candidate paragraph. Both
+original model grades and the separate prose results remain unchanged.
 
 In a separate offline fixture, Claude Code 2.1.335 supplied prior text for Edit
 and Write updates and a null original for Write creation. The real CLI with a
 local model first shifted a bad fence with a prose edit, then introduced SHC-002
 on line 7, made another bad edit and repaired the example. The candidate emitted
 a hint only for the second edit and claimed one marker. The baseline emitted
-none. Synthetic tests cover MultiEdit.
+none. Synthetic tests cover MultiEdit. The fixture builder reproduced 16 private
+projects across the two profiles, including the syntax control.
 
 ## Latency and adoption
 
@@ -218,7 +253,10 @@ then measure 20 serial invocations per scenario. Require a quiet-host p95 below
 session. Use distinct session IDs for first corrections. Include a repeat in the
 same session and a full cache. Also shift a bad fence by editing only prose,
 then introduce a different violation in that file and session. The first
-operation must leave the marker absent. Only the second may emit a hint.
+operation must leave the marker absent. Only the second may emit a hint. Also
+check a stable later edit and a contradictory tool response, each with no hint
+or marker. Confirm the line of a prepended duplicate and plain continue on the
+syntax-only seed.
 
 Use a disposable OS account or an isolated mount namespace for the whole
 benchmark. Changing `HOME` alone leaves the OS account's cache selected. For
@@ -238,9 +276,12 @@ unexpected cache state.
 
 The
 [December 13 registration](https://github.com/KingInYellows/yellow-plugins/pull/2005)
-keeps the same two baselines, tasks, thresholds and grader. Their inputs and the
-rendered settings are unchanged. After the timing gate, run the revised
-replacement three times on each original case and three times on the clarified
-prose control. Require at least 12/21, preserve the perfect cases, require 3/3
-on clarified prose and reject any false hint. Keep activation off until all
-gates are met.
+keeps the two original baselines, seven tasks, thresholds and grader. The
+baseline and rendered settings are unchanged. The revised candidate paragraph
+and handler still need a live evaluation. After the timing and allowance gates,
+measure two identical baseline arms of three repetitions on the separate syntax
+control. Register the observed rates and spread before testing the candidate.
+Require 3/3 candidate syntax passes. Run the revised replacement three times on
+each original case and three times on the clarified prose control. Require at
+least 12/21, preserve the perfect cases, require 3/3 on clarified prose and
+reject any false hint. Keep activation off until all gates are met.

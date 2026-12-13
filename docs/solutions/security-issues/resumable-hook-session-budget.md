@@ -21,11 +21,17 @@ correction when a session resumes.
 
 ## Claim only a necessary correction
 
-Check the event, file snapshot and actual violation first. Derive the private
-cache path from the OS account's home directory. Reject linked directories,
-paths overlapping the project, unowned directories, shared write access on
-parents and any access by others on the cache directory. Environment overrides
-and project data cannot choose the storage path.
+Check the event, file snapshot and actual violation first. A stable file can
+already contain a later edit when the hook starts. Replay the edit against the
+host's original text and require an exact match to disk. Map retained lines
+through the edit before matching repeated findings. Otherwise a duplicate
+inserted above an existing example can spend the correction on the old one.
+Leave the correction available when the target occurrence is ambiguous.
+
+Derive the private cache path from the OS account's home directory. Reject
+linked directories, paths overlapping the project, unowned directories, shared
+write access on parents and any access by others on the cache directory.
+Environment overrides and project data cannot choose the storage path.
 
 Hash the validated host session ID with SHA-256. Use the hex digest as the name
 of an empty mode-0600 marker. Exclusive creation in the mode-0700 directory

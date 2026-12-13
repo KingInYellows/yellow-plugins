@@ -20,7 +20,10 @@ const FILES = [
 ];
 
 function fixture(mode, name) {
-  const { cases, settings, prompt } = profile(mode);
+  const { cases, settings, prompt } = profile(
+    mode,
+    name === 'syntax' ? 'syntax' : 'original'
+  );
   const item = cases.find((row) => row.name === name);
   if (
     !item ||
@@ -28,7 +31,7 @@ function fixture(mode, name) {
       item.target
     )
   ) {
-    throw new Error('Choose a case from cases.json');
+    throw new Error('Choose an original case or syntax');
   }
   const project = fs.mkdtempSync(path.resolve(os.tmpdir(), 'hook-edit-'));
   const destination = (rel) => {
