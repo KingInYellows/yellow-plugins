@@ -97,6 +97,9 @@ this repository's build, validation and release pipeline.
 
 ## Documentation
 
+The [workflow cost baseline](docs/research/workflow-cost-baseline.md) explains
+per-run subagent tokens, cache lifetimes and attribution coverage.
+
 | Topic                                        | Where                                                                                                          |
 | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | Every command and skill, by plugin           | [docs/commands-reference.md](docs/commands-reference.md)                                                       |

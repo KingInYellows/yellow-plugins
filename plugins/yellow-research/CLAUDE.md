@@ -37,8 +37,9 @@ currently enables all seven exa tools, including these heavier ones:
 - `company_research_exa` — Company/org research
 - `web_search_advanced_exa` — Full-control search with date/domain filters
 - `crawling_exa` — Full content of a specific URL
-- `deep_researcher_start` — Start async EXA deep research report
-- `deep_researcher_check` — Poll async research status
+- `deep_researcher_start` and `deep_researcher_check` — Listed by the pinned
+  server, but both use the [retired Research API](https://exa.ai/docs/reference/deprecations#research-api)
+  (HTTP 410). A start reservation alone does not confirm a job exists.
 
 ### parallel — OAuth (auto-managed by Claude Code)
 
@@ -49,8 +50,9 @@ currently enables all seven exa tools, including these heavier ones:
 
 ### ceramic — OAuth 2.1 (auto-managed by Claude Code; first use opens browser)
 
-- `ceramic_search` — Lexical web search (~$0.05 per 1,000 queries on
-  pay-as-you-go; 20 QPS). English only, keyword queries; optional `maxResults`
+- `ceramic_search` — Lexical web search ([pricing](https://www.ceramic.ai/pricing)).
+  Pay-as-you-go allows 20 queries per second across the organization.
+  English only, keyword queries, optional `maxResults`
   (1–20) and `maxDescriptionLength` (1,000–8,000 characters).
 
 The Ceramic MCP at `https://mcp.ceramic.ai/mcp` authenticates via OAuth 2.1 —
@@ -86,6 +88,22 @@ only; there is no private-repo path through this server. `/devin:wiki`
 (yellow-devin) is a backward-compatible entrypoint that discovers these tools
 via ToolSearch and calls them if yellow-devin is still installed alongside
 yellow-research — DeepWiki's canonical home is here.
+
+## Request allowance
+
+The optional `scripts/research-budget.py` launcher runs a single `research:deep`
+or `flow:deepen-plan` workflow with a provider request allowance, including the
+native Exa and Tavily connectors. The local probe uses a separate budget,
+read-only project and profile mounts, and disposable `TMPDIR` space for startup
+hooks. Bubblewrap and libseccomp isolate host services. Only the allowed request
+may dispatch. Claude must block the exhausted request and a simulated hook
+process failure. The launcher reports reservations, host results including
+failures, pending requests and budget refusals by provider on exit. Its
+`async_requests` counts Exa and Parallel starts, polls, fetches and refusals
+separately. Missing results stay pending and consume a slot. When a budgeted run
+exhausts its allowance, use the evidence already collected. Only the user can
+extend the allowance with a fresh answer to the launcher's terminal prompt.
+Queued input and invalid entries leave the allowance unchanged.
 
 ## Conventions
 
@@ -210,6 +228,11 @@ automatically (no API key needed). You'll be prompted to authorize on first use.
 `bats tests/` from the plugin directory — `context7-cache.bats` and
 `resolve-mcp-key.bats` (the shared key resolver `scripts/lib/resolve-mcp-key.sh`
 that all three MCP wrappers source).
+
+The broker tests in `research-budget.bats` run without bubblewrap. Only the
+launcher fixtures require bubblewrap with private network, IPC and process
+namespaces plus libseccomp 2.5 or newer. The required Linux CI job sets
+`YELLOW_RESEARCH_REQUIRE_BWRAP=1` to fail if it is unavailable.
 
 ## Optional Dependencies
 
