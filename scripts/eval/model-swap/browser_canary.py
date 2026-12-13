@@ -2,6 +2,7 @@
 """Prepare one test-runner arm or check a row. Only 'launch' spends model usage."""
 
 import argparse
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -12,7 +13,7 @@ import threading
 import urllib.request
 
 import eval as harness
-import exploration_grade as grade
+from exploration_grade import _grade_row, _load_run_record, read_event_log, receipt_ok, valid_count
 
 FIXTURES = Path(harness.HERE) / "fixtures"
 SERVER = FIXTURES / "2026-12-06-exploration/server.py"
@@ -21,33 +22,36 @@ fixture = runpy.run_path(str(SERVER))
 
 
 def arm_spec(suite, model, reps):
-    if model not in ("sonnet", "haiku") or type(reps) is not int or reps < 1:
+    if model not in ("sonnet", "haiku") or not valid_count(reps, 1):
         sys.exit("canary: expected sonnet/haiku and a positive rep count")
     if suite == "tr1":
         old = json.loads((FIXTURES / "2026-10-28-haiku-phase3b.json").read_text())
         agent = old["agents"]["tr"]
         del agent["env"]  # The harness binds a verified browser and unique session.
         agent.update(browser_session=True, require_bash=True, substitute_case_files=True)
-        # Include the response instrumentation in the new row fingerprints.
-        agent["fixtures"] += [str(p.relative_to(harness.REPO)) for p in (Path(__file__), SERVER)]
+        agent["fixtures"].append(str(SERVER.relative_to(harness.REPO)))
         spec = dict(agents={"tr": agent}, prompt_commit=old["prompt_commit"],
                     prompts=[p for p in old["prompts"] if p["id"] == "tr1"])
     else:
         spec = json.loads((FIXTURES / "2026-12-06-exploration.json").read_text())
-    key = spec["agents"]["tr"]["configs"]
+    # Bind both suites to the launcher and the offline receipt checks.
+    agent = spec["agents"]["tr"]
+    agent["browser_protocol"] = harness.BROWSER_PROTOCOL
+    for path in (Path(__file__), Path(harness.HERE) / "exploration_grade.py"):
+        agent["fixtures"].append(str(path.relative_to(harness.REPO)))
+    key = agent["configs"]
     spec["configs"] = {key: [dict(model=model, effort="medium", reps=reps)]}
     return spec
 
 
-def select_row(work, spec, rows, rid):
-    """Reconstruct the whole matrix before selecting a single owned directory."""
+def verify_spec(spec):
+    """Require the registered suite, one model, and an identified browser."""
     harness.check_spec(spec)
-    configs = [c for group in spec["configs"].values() for c in group]
-    if len(configs) != 1 or set(spec["agents"]) != {"tr"} or not spec.get("eval_inputs"):
+    agent = spec["agents"].get("tr", {})
+    configs = spec["configs"].get(agent.get("configs"), [])
+    if set(spec["agents"]) != {"tr"} or not spec.get("eval_inputs") or len(configs) != 1:
         sys.exit("canary: prepare one browser arm first")
-    config = configs[0]
-    model, reps = config["model"], config["reps"]
-    agent = spec["agents"]["tr"]
+    model, reps = configs[0]["model"], configs[0]["reps"]
     suite = "tr1" if "tr1" in agent.get("expect", {}) else "explore"
     expected = arm_spec(suite, model, reps)
     harness.check_spec(expected)
@@ -55,9 +59,11 @@ def select_row(work, spec, rows, rid):
     expected.update(eval_allow_bash="1", eval_inputs=spec["eval_inputs"])
     if spec != expected or not agent.get("eval_browser"):
         sys.exit("canary: unsupported or changed browser spec, prepare a fresh arm")
-    cases = {case["id"]: case for case in spec["prompts"]}
-    if len(rows) != reps * len(cases):
-        sys.exit("canary: incomplete matrix")
+    return model, reps
+
+
+def registered_matrix(work, spec, cases, model, reps):
+    agent = spec["agents"]["tr"]
     inputs = harness.fixture_parts(agent, "1")
     registered = []
     for rep in range(1, reps + 1):
@@ -68,11 +74,20 @@ def select_row(work, spec, rows, rid):
             prompt = str(work / "prompts" / f"tr-{target}.txt")
             if any(os.path.realpath(p) != p for p in (tree, system, prompt)):
                 sys.exit("canary: expected plain prepared paths")
-            fp = harness.fingerprint(agent["expect"][target], cases[target], spec["prompt_commit"],
-                                     model, "medium", system, prompt, {}, True,
-                                     harness.worktree_token(tree), *inputs)
+            fp = harness.prompt_fingerprint(
+                agent, agent["expect"][target], cases[target], spec["prompt_commit"],
+                model, "medium", system, prompt, {}, True, harness.worktree_token(tree), *inputs)
             registered.append([name, system, tree, model, "medium", prompt, "tr", target, fp])
-    if rows != registered:
+    return registered
+
+
+def select_row(work, spec, rows, rid):
+    """Reconstruct the whole matrix before selecting a single owned directory."""
+    model, reps = verify_spec(spec)
+    cases = {case["id"]: case for case in spec["prompts"]}
+    if len(rows) != reps * len(cases):
+        sys.exit("canary: incomplete matrix")
+    if rows != registered_matrix(work, spec, cases, model, reps):
         sys.exit("canary: matrix or prompt changed since prepare")
     harness.verify_run_inputs(spec, rows)
     for row in rows:
@@ -81,7 +96,12 @@ def select_row(work, spec, rows, rid):
     sys.exit("canary: unknown row, choose a run ID from the prepared matrix")
 
 
-class StructuredHandler(fixture["ExplorationHandler"]):
+class CanaryHandler(fixture["ExplorationHandler"]):
+    # A client that stalls mid-header must not hold up server_close forever.
+    timeout = 5
+
+
+class StructuredHandler(CanaryHandler):
     """Serve the original tr1 routes and record each navigation in its tab."""
 
     def do_GET(self):
@@ -110,15 +130,23 @@ class StructuredHandler(fixture["ExplorationHandler"]):
         self._send(code, "text/html; charset=utf-8", body + trace.encode())
 
 
-def verified_events(log, work):
-    events, resets = grade.read_event_log(log, work)
+def verified_events(log, work, prior=b""):
+    if not log.is_file() or log.is_symlink():
+        sys.exit("canary: missing or invalid prior arm log")
+    if prior and not log.read_bytes().startswith(prior):
+        sys.exit("canary: prior arm log was truncated or replaced")
+    events, resets = read_event_log(log, work)
     if resets:
         sys.exit("canary: Reset observed, this arm is disqualified")
     return events
 
 
-def serve_one(work, log, row, spec, token, budget):
+def serve_one(work, log, row, spec, token, budget, prior):
     def validate(record):
+        # Stop accepting, then drain all admitted requests before checking
+        # for Reset. This runs after browser cleanup, before publication.
+        stack.close()
+        verified_events(log, work, prior)
         if not receipt_ok(record, row, token, budget):
             # Keep the captured tab trace for diagnosis only. A raw receipt
             # survives even if the enriched write is interrupted.
@@ -126,95 +154,76 @@ def serve_one(work, log, row, spec, token, budget):
             os.replace(bad.with_suffix(".json"), bad)
             harness.write_atomic(str(bad), json.dumps(record) + "\n")
             sys.exit("canary: invalid attempt, model, tool use or cost. Check the saved receipt")
+        record["eval_canary"] = dict(protocol=harness.BROWSER_PROTOCOL, inputs=spec["eval_inputs"],
+                                     attempt=token, budget_usd=budget)
 
     structured = row[7] == "tr1"
     port = 8765 if structured else 8766
-    with fixture["create_server"](port, log, work) as server:
+    # The fixture creates a missing log. Never restart an existing arm that way.
+    if prior:
+        verified_events(log, work, prior)
+    with ExitStack() as stack:
+        server = stack.enter_context(fixture["create_server"](port, log, work))
+        server.daemon_threads = False  # server_close joins non-daemon handlers.
+        server.RequestHandlerClass = CanaryHandler
         if structured:
             server.attempt = token
             server.RequestHandlerClass = StructuredHandler
         worker = threading.Thread(target=server.serve_forever)
         worker.start()
-        try:
-            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-            with opener.open(f"http://127.0.0.1:{server.server_port}/ready", timeout=5) as response:
-                if response.read() != (server.events.arm + "\n").encode():
-                    sys.exit("canary: unexpected readiness identity")
-            verified_events(log, work)
-            _, rc = harness._run_row(row, spec["agents"], str(work / "out"), "1", token,
-                                     validate_browser=validate)
-        finally:
-            server.shutdown()
-            worker.join()
-    events = verified_events(log, work)
+        stack.callback(worker.join)
+        stack.callback(server.shutdown)
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f"http://127.0.0.1:{server.server_port}/ready", timeout=5) as response:
+            if response.read() != (server.events.arm + "\n").encode():
+                sys.exit("canary: unexpected readiness identity")
+        verified_events(log, work, prior)
+        _, rc = harness._run_row(row, spec["agents"], str(work / "out"), "1", token,
+                                 validate_browser=validate)
+    events = verified_events(log, work, prior)
     if rc:
         sys.exit("canary: launch, capture or close failed, preserve the attempt before retrying")
     return events
 
 
-def token_counts_ok(channel, output, *inputs):
-    return (type(channel.get(output)) is int and channel[output] > 0
-            and all(type(channel.get(key)) is int and channel[key] >= 0 for key in inputs))
-
-
-def receipt_ok(record, row, token, budget):
-    if not grade._valid_attempt(record, row[2], row[8]):
-        return False
-    expected = f"claude-{row[3]}-5-5"
-    models = record.get("modelUsage")
-    usage = record.get("usage")
-    if not isinstance(models, dict) or list(models) != [expected] or not isinstance(usage, dict):
-        return False
-    model = models[expected]
-    tools = usage.get("server_tool_use")
-    if not isinstance(model, dict) or not isinstance(tools, dict):
-        return False
-    # The terminal usage may cover fewer turns than the per-model totals.
-    if not (token_counts_ok(usage, "output_tokens", "input_tokens", "cache_read_input_tokens",
-                            "cache_creation_input_tokens")
-            and token_counts_ok(model, "outputTokens", "inputTokens", "cacheReadInputTokens",
-                                "cacheCreationInputTokens")):
-        return False
-    if set(tools) != {"web_search_requests", "web_fetch_requests"}:
-        return False
-    calls = (*tools.values(), model.get("webSearchRequests"), model.get("webFetchRequests", 0))
-    if not all(type(value) is int and value == 0 for value in calls):
-        return False
-    cost = record.get("total_cost_usd")
-    return (record["eval_browser_attempt"] == token and type(record["eval_rc"]) is int
-            and record.get("type") == "result" and record.get("subtype") == "success"
-            and record.get("stop_reason") == "end_turn" and isinstance(record.get("result"), str)
-            and record.get("is_error") is False and record.get("permission_denials") == []
-            and model.get("canonicalModel") == expected and model.get("provider") == "firstParty"
-            and type(cost) in (float, int) and 0 < cost <= budget <= 0.75
-            and type(model.get("costUSD")) in (float, int) and model["costUSD"] == cost)
-
-
-def canary(work, rid, launch):
-    work = Path(work).resolve()
+def budget_cap():
     budget = os.environ.get("EVAL_MAX_BUDGET_USD", "")
     if not re.fullmatch(r"0\.\d+", budget) or not 0 < float(budget) <= 0.75:
         sys.exit("canary: set EVAL_MAX_BUDGET_USD to an approved positive cap up to 0.75")
-    harness.lock_work(str(work))
-    spec = json.loads((work / "spec.json").read_text())
-    row, cases = select_row(work, spec, harness.read_matrix(str(work)), rid)
+    return float(budget)
+
+
+def arm_evidence(work, rid):
     log = work.with_name(work.name + "-events.jsonl")
     out = work / "out"
     if log.is_symlink() or out.resolve() != out:
         sys.exit("canary: expected plain evidence paths")
-    if log.exists():
-        verified_events(log, work)
-    elif any(out.iterdir()) or any((work / "prompts").glob("*.attempt.txt")):
+    prior = b""
+    if log.is_file():
+        prior = log.read_bytes()
+        verified_events(log, work, prior)
+    elif log.exists() or any(out.iterdir()) or any((work / "prompts").glob("*.attempt.txt")):
         sys.exit("canary: missing arm log for existing attempts")
     if any(out.glob(rid + ".*")):
         sys.exit("canary: row has evidence, grade it or archive a failed attempt before retrying")
+    return log, prior
+
+
+def canary(work, rid, launch):
+    work = Path(work).resolve()
+    budget = budget_cap()
+    harness.lock_work(str(work))
+    spec = json.loads((work / "spec.json").read_text())
+    row, cases = select_row(work, spec, harness.read_matrix(str(work)), rid)
+    log, prior = arm_evidence(work, rid)
     if not launch:
         print(f"{rid}: preflight only, no launch. Arm log: {log}")
         return
     token = harness._refresh_isolated_trees([row], spec["agents"], cases, str(work), spec)[rid]
-    events = serve_one(work, log, row, spec, token, float(budget))
-    record = grade._load_run_record(out, rid)
-    passed, missing, _ = grade._grade_row(row, spec, out, events)
+    events = serve_one(work, log, row, spec, token, budget, prior)
+    out = work / "out"
+    record = _load_run_record(out, rid)
+    passed, missing, _ = _grade_row(row, spec, out, events)
     if missing or not passed:
         sys.exit(f"canary: {rid} did not pass. Preserve the result and inspect its evidence")
     print(f"{rid}: passed, attempt {token}, cost {record['total_cost_usd']} USD equivalent")

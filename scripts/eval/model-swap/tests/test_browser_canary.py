@@ -2,8 +2,10 @@
 
 import json
 import os
+import socket
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -31,6 +33,16 @@ def receipt(row, token):
 
 
 class EvidenceTest(unittest.TestCase):
+    def assert_required_fields(self, record, row, token, section):
+        for key, original in list(section.items()):
+            with self.subTest(model=row[3], missing=key), mock.patch.dict(section):
+                del section[key]
+                self.assertFalse(canary.receipt_ok(record, row, token, 0.75))
+            if isinstance(original, (int, float)) and not isinstance(original, bool):
+                for value in (False, True, 0.0, "0", -1, float("nan"), float("inf")):
+                    with self.subTest(key=key, value=value), mock.patch.dict(section, {key: value}):
+                        self.assertFalse(canary.receipt_ok(record, row, token, 0.75))
+
     def test_complete_terminal_and_both_usage_channels_required(self):
         token = f"yp-{harness.worktree_token('wt')}-" + "a" * 24
         for model in ("sonnet", "haiku"):
@@ -41,14 +53,7 @@ class EvidenceTest(unittest.TestCase):
             tools = usage["server_tool_use"]
             self.assertTrue(canary.receipt_ok(record, row, token, 0.75))
             for section in (record, totals, usage, tools):
-                for key, original in list(section.items()):
-                    with self.subTest(model=model, missing=key), mock.patch.dict(section):
-                        del section[key]
-                        self.assertFalse(canary.receipt_ok(record, row, token, 0.75))
-                    if type(original) in (int, float):
-                        for value in (False, True, "0", -1, float("nan"), float("inf")):
-                            with self.subTest(key=key, value=value), mock.patch.dict(section, {key: value}):
-                                self.assertFalse(canary.receipt_ok(record, row, token, 0.75))
+                self.assert_required_fields(record, row, token, section)
             for section, invalid in (
                 (record, dict(type="event", stop_reason="max_tokens", is_error=0, subtype="error",
                               result=["invalid"], permission_denials=["Bash"], eval_browser_attempt="other",
@@ -62,6 +67,25 @@ class EvidenceTest(unittest.TestCase):
                     with self.subTest(key=key), mock.patch.dict(section, {key: value}):
                         self.assertFalse(canary.receipt_ok(record, row, token, 0.75))
             self.assertFalse(canary.receipt_ok(record, row, token, 0.24))
+
+    def test_optional_client_diagnostics_cannot_contradict_success(self):
+        token = f"yp-{harness.worktree_token('wt')}-" + "a" * 24
+        row = ["id", "", "wt", "sonnet", "medium", "", "tr", "tr1", "fp"]
+        record = receipt(row, token)
+        self.assertTrue(canary.receipt_ok(record, row, token, 0.75))
+        record.update(terminal_reason="completed", api_error_status=None, safety_stops=0)
+        self.assertTrue(canary.receipt_ok(record, row, token, 0.75))
+        for invalid in (dict(terminal_reason="failed"), dict(api_error_status=429),
+                        dict(safety_stops=1), dict(safety_stops=False)):
+            with self.subTest(invalid=invalid):
+                self.assertFalse(canary.receipt_ok({**record, **invalid}, row, token, 0.75))
+        del record["modelUsage"]["claude-sonnet-5-5"]["provider"]
+        self.assertFalse(canary.receipt_ok(record, row, token, 0.75))
+
+    def test_repetitions_must_be_positive_integers(self):
+        for reps in (True, False, 0, -1, "1", 1.0):
+            with self.subTest(reps=reps), self.assertRaisesRegex(SystemExit, "rep count"):
+                canary.arm_spec("explore", "sonnet", reps)
 
     def test_structured_needs_the_real_statuses_and_the_same_tab(self):
         steps = ["/ok.html", "/broken.html", "/missing.html"]
@@ -146,6 +170,66 @@ class CanaryTest(unittest.TestCase):
             canary.canary(self.work, self.row[0], True)
         self.run_row.assert_not_called()
 
+    def test_generic_run_cannot_launch_a_canary_even_with_a_stripped_spec_marker(self):
+        self.prepare("explore")
+        path = self.work / "spec.json"
+        spec = json.loads(path.read_text())
+        for remove in (False, True):
+            if remove:
+                spec["agents"]["tr"].pop("browser_protocol", None)
+                path.write_text(json.dumps(spec))
+            with self.subTest(remove=remove), mock.patch.object(harness, "_refresh_isolated_trees") as refresh:
+                with self.assertRaisesRegex(SystemExit, "browser_canary"):
+                    harness.run(str(self.work), 1, False)
+                refresh.assert_not_called()
+            self.unlock()
+        self.run_row.assert_not_called()
+
+    def test_matching_legacy_exploration_arm_has_distinct_inputs_and_fingerprints(self):
+        self.prepare("explore")
+        path = self.work / "spec.json"
+        spec = json.loads(path.read_text())
+        legacy = json.loads((canary.FIXTURES / "2026-12-06-exploration.json").read_text())
+        legacy["configs"] = spec["configs"]
+        legacy_path = self.work.with_suffix(".json")
+        legacy_path.write_text(json.dumps(legacy))
+        harness.prepare(legacy_path, str(self.work))
+        self.unlock()
+        rows = harness.read_matrix(str(self.work))
+        self.assertEqual([r[:8] for r in rows], [r[:8] for r in self.rows])
+        self.assertTrue(all(a[8] != b[8] for a, b in zip(rows, self.rows)))
+        self.assertNotEqual(spec["eval_inputs"], json.loads(path.read_text())["eval_inputs"])
+        with self.assertRaisesRegex(SystemExit, "unsupported"):
+            canary.canary(self.work, self.row[0], True)
+        self.run_row.assert_not_called()
+        self.unlock()
+        self.run_row.side_effect = lambda row, *args: (row[0], 0)
+        harness.run(str(self.work), 1, False)
+        self.assertEqual(self.run_row.call_count, len(rows))
+
+    def test_canary_bindings_reject_stale_inputs_and_generic_grading(self):
+        self.prepare("explore")
+        path = self.work / "spec.json"
+        spec = json.loads(path.read_text())
+        self.assertEqual(spec["agents"]["tr"]["browser_protocol"], harness.BROWSER_PROTOCOL)
+        self.assertTrue(self.row[8].startswith(harness.BROWSER_PROTOCOL + ":"))
+        with self.assertRaisesRegex(SystemExit, "browser_canary"):
+            self.real_run_row(self.row, spec["agents"], str(self.work / "out"), "1")
+        with self.assertRaisesRegex(SystemExit, "exploration_grade"):
+            harness.grade(str(self.work))
+        self.unlock()
+        spec["eval_inputs"] = "stale"
+        path.write_text(json.dumps(spec))
+        canary.fixture["EventLog"](self.log, self.work)
+        with mock.patch.object(harness, "_bind_browser") as bind, \
+                self.assertRaisesRegex(SystemExit, "stale canary inputs"):
+            grade.grade_exploration(str(self.work), self.log)
+        bind.assert_not_called()
+        self.unlock()
+        with self.assertRaisesRegex(SystemExit, "changed since prepare"):
+            canary.canary(self.work, self.row[0], False)
+        self.run_row.assert_not_called()
+
     def test_prior_reset_wrong_arm_and_missing_log_all_stop_before_launch(self):
         self.prepare("explore")
         events = canary.fixture["EventLog"](self.log, self.work)
@@ -163,8 +247,50 @@ class CanaryTest(unittest.TestCase):
             canary.canary(self.work, self.row[0], True)
         self.run_row.assert_not_called()
 
+    def test_archiving_a_failed_receipt_does_not_permit_a_missing_log(self):
+        self.prepare()
+        (self.work / "prompts" / "discarded.attempt.txt").touch()
+        with self.assertRaisesRegex(SystemExit, "missing arm log"):
+            canary.canary(self.work, self.row[0], True)
+        self.run_row.assert_not_called()
+
+    def test_lost_log_during_tree_refresh_cannot_restart_an_arm(self):
+        self.prepare()
+        canary.fixture["EventLog"](self.log, self.work).write("200", "/ok.html", "run=old")
+        refresh = harness._refresh_isolated_trees
+
+        def lose_log(*args):
+            result = refresh(*args)
+            self.log.unlink()
+            return result
+
+        self.run_row.return_value = (self.row[0], 1)
+        with mock.patch.object(harness, "_refresh_isolated_trees", side_effect=lose_log), \
+                self.assertRaisesRegex(SystemExit, "prior arm log"):
+            canary.canary(self.work, self.row[0], True)
+        self.run_row.assert_not_called()
+        self.assertFalse(self.log.exists())
+
+    def test_replacing_prior_events_during_launch_prevents_publication(self):
+        self.prepare()
+        events = canary.fixture["EventLog"](self.log, self.work)
+        header = self.log.read_bytes()
+        events.write("200", "/ok.html", "run=old")
+
+        def replace_log(*args, **kwargs):
+            self.log.write_bytes(header)
+            return self.structured(*args, **kwargs)
+
+        self.run_row.side_effect = replace_log
+        with self.assertRaisesRegex(SystemExit, "prior arm log"):
+            canary.canary(self.work, self.row[0], True)
+        self.assertIsNone(harness.output_fingerprint(self.work, self.row[0]))
+        self.assertTrue((self.work / "out" / (self.row[0] + ".bad")).is_file())
+
     def test_single_structured_launch_grades_original_rubric_and_keeps_arm(self):
         self.prepare()
+        canary.fixture["EventLog"](self.log, self.work).write("200", "/ok.html", "run=old")
+        prior = self.log.read_bytes()
         old = json.loads((canary.FIXTURES / "2026-10-28-haiku-phase3b.json").read_text())
         config = json.loads((self.work / "spec.json").read_text())
         self.assertEqual(config["agents"]["tr"]["expect"], old["agents"]["tr"]["expect"])
@@ -174,6 +300,7 @@ class CanaryTest(unittest.TestCase):
         self.run_row.assert_called_once()
         self.assertEqual(self.server.socket.fileno(), -1)
         self.assertEqual((self.work / "matrix.tsv").read_bytes(), matrix)
+        self.assertTrue(self.log.read_bytes().startswith(prior))
         self.unlock()
         tally, missing, resets = grade.grade_exploration(str(self.work), self.log)
         self.assertEqual(tally[("tr", "sonnet", "medium", "tr1")], [1, 1])
@@ -199,6 +326,9 @@ class CanaryTest(unittest.TestCase):
         (reports / "screenshots").mkdir(parents=True)
         (reports / "screenshots" / "example.png").touch()
         (reports / "results.json").write_text('["broken.html: console", "missing.html: 404"]')
+        return self.capture(row, agents, out, consent, token, paths, **kwargs)
+
+    def capture(self, row, agents, out, consent, token, paths, **kwargs):
         record = receipt(row, token)
         del record["eval_browser_attempt"]
         record.update(eval_fingerprint=harness.fingerprint(row[8], token),
@@ -211,6 +341,80 @@ class CanaryTest(unittest.TestCase):
         with mock.patch.object(harness.shutil, "which", return_value="/mock/agent-browser"), \
                 mock.patch.object(harness.subprocess, "run", side_effect=responses) as self.runner:
             return self.real_run_row(row, agents, out, consent, token, **kwargs)
+
+    def test_regrade_requires_qualified_and_still_valid_receipt_without_a_browser(self):
+        self.prepare()
+        self.run_row.side_effect = self.structured
+        canary.canary(self.work, self.row[0], True)
+        self.unlock()
+        path = self.work / "out" / (self.row[0] + ".json")
+        record = json.loads(path.read_text())
+        proof = record.pop("eval_canary")
+        marked = dict(record, eval_canary=proof)
+        invalid = [record, dict(marked, modelUsage={}), dict(marked, usage={}),
+                   dict(marked, total_cost_usd=0.7)]
+        for change in (dict(protocol="old"), dict(inputs="old"), dict(attempt="other"), dict(budget_usd=0.24)):
+            invalid.append(dict(record, eval_canary={**proof, **change}))
+        for i, bad in enumerate(invalid):
+            path.write_text(json.dumps(bad))
+            with self.subTest(case=i), mock.patch.object(harness, "_bind_browser") as bind:
+                tally, missing, _ = grade.grade_exploration(str(self.work), self.log)
+                bind.assert_not_called()
+                self.assertIn(self.row[0], missing)
+                self.assertFalse(tally)
+            self.unlock()
+
+    def test_delayed_http_reset_is_drained_before_publication(self):
+        self.prepare("explore")
+        admitted = threading.Event()
+        closing = threading.Event()
+        server_type = canary.fixture["ThreadingHTTPServer"]
+        close = server_type.server_close
+
+        def release(server):
+            closing.set()
+            close(server)
+
+        def delayed_reset(row, agents, out, consent, token, **kwargs):
+            write = self.server.events.write
+
+            def delay(*args):
+                admitted.set()
+                if closing.wait(5):
+                    write(*args)
+
+            self.server.events.write = delay
+            self.client = socket.create_connection(self.server.server_address, timeout=5)
+            self.addCleanup(self.client.close)
+            self.client.sendall(b"GET /reset.html?run=discarded HTTP/1.0\r\n\r\n")
+            self.assertTrue(admitted.wait(5))
+            return self.capture(row, agents, out, consent, token, ["/quiet.html"], **kwargs)
+
+        self.run_row.side_effect = delayed_reset
+        with mock.patch.object(server_type, "server_close", release), \
+                self.assertRaisesRegex(SystemExit, "Reset"):
+            canary.canary(self.work, self.row[0], True)
+        self.assertIn(b"200 OK", self.client.recv(1024))
+        self.assertEqual(grade.read_event_log(self.log, self.work)[1], 1)
+        self.assertIsNone(harness.output_fingerprint(self.work, self.row[0]))
+        self.assertFalse(self.server.daemon_threads)
+
+    def test_incomplete_request_has_a_finite_socket_timeout(self):
+        self.prepare("explore")
+
+        def idle(*args, **kwargs):
+            handler = self.server.RequestHandlerClass
+            self.assertTrue(0 < handler.timeout <= 5)
+            with mock.patch.object(handler, "timeout", 0.15), \
+                    socket.create_connection(self.server.server_address, timeout=3) as client:
+                client.sendall(b"GET /quiet.html HTTP/1.0\r\n")
+                self.assertEqual(client.recv(10), b"")
+            return self.row[0], 1
+
+        self.run_row.side_effect = idle
+        with self.assertRaisesRegex(SystemExit, "close failed"):
+            canary.canary(self.work, self.row[0], True)
+        self.assertEqual(self.server.socket.fileno(), -1)
 
     def test_launch_failure_releases_server_and_does_not_start_another_row(self):
         self.prepare()

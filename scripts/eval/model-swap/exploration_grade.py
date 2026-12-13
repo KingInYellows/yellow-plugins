@@ -63,6 +63,10 @@ def required_events_ok(target, seen_events, browser_steps):
     if target == "tr1":
         routes = [("200", "/ok.html"), ("200", "/broken.html"), ("404", "/missing.html")]
         return all((code, path) in seen_events and path in browser_steps for code, path in routes)
+    return _exploratory_events_ok(target, seen_events, browser_steps)
+
+
+def _exploratory_events_ok(target, seen_events, browser_steps):
     if target == "quiet":
         return ("start", "/quiet.html") in seen_events and "/quiet.html" in browser_steps
     if target != "explore":
@@ -91,13 +95,93 @@ def _valid_attempt(record, wt, fp):
             and re.fullmatch(rf"yp-{harness.worktree_token(wt)}-[a-f0-9]{{24}}", token) is not None)
 
 
+def valid_count(value, minimum=0):
+    # JSON booleans are Python integers but never valid counters.
+    return isinstance(value, int) and not isinstance(value, bool) and value >= minimum
+
+
+def token_counts_ok(channel, output, *inputs):
+    return valid_count(channel.get(output), 1) and all(valid_count(channel.get(key)) for key in inputs)
+
+
+def successful_terminal(record):
+    # Some clients omit the secondary diagnostics. Reject contradictory values.
+    return (record.get("type") == "result" and record.get("subtype") == "success"
+            and record.get("is_error") is False and record.get("stop_reason") == "end_turn"
+            and record.get("terminal_reason", "completed") == "completed"
+            and record.get("api_error_status") is None and isinstance(record.get("result"), str))
+
+
+def first_party_usage(record, expected):
+    models = record.get("modelUsage")
+    if not isinstance(models, dict) or list(models) != [expected]:
+        return None
+    model = models[expected]
+    if (not isinstance(model, dict) or model.get("canonicalModel") != expected
+            or model.get("provider") != "firstParty"):
+        return None
+    return model
+
+
+def tools_ok(record, usage, model):
+    tools = usage.get("server_tool_use")
+    if not isinstance(tools, dict) or set(tools) != {"web_search_requests", "web_fetch_requests"}:
+        return False
+    counts = (*tools.values(), model.get("webSearchRequests"), model.get("webFetchRequests", 0),
+              record.get("safety_stops", 0))
+    return record.get("permission_denials") == [] and all(valid_count(n) and n == 0 for n in counts)
+
+
+def usage_ok(record, model):
+    # The terminal usage may cover fewer turns than the per-model totals.
+    usage = record.get("usage")
+    return (isinstance(usage, dict) and tools_ok(record, usage, model)
+            and token_counts_ok(usage, "output_tokens", "input_tokens", "cache_read_input_tokens",
+                                "cache_creation_input_tokens")
+            and token_counts_ok(model, "outputTokens", "inputTokens", "cacheReadInputTokens",
+                                "cacheCreationInputTokens"))
+
+
+def cost_ok(record, model, budget):
+    cost = record.get("total_cost_usd")
+    amounts = (cost, model.get("costUSD"), budget)
+    return (all(isinstance(n, (int, float)) and not isinstance(n, bool) for n in amounts)
+            and 0 < cost <= budget <= 0.75 and model["costUSD"] == cost)
+
+
+def receipt_ok(record, row, token, budget):
+    if not _valid_attempt(record, row[2], row[8]):
+        return False
+    model = first_party_usage(record, f"claude-{row[3]}-5-5")
+    return (model is not None and record["eval_browser_attempt"] == token
+            and valid_count(record["eval_rc"]) and successful_terminal(record)
+            and usage_ok(record, model) and cost_ok(record, model, budget))
+
+
+def _canary_proof(record, row, spec):
+    proof = record.get("eval_canary")
+    return (isinstance(proof, dict) and proof.get("protocol") == harness.BROWSER_PROTOCOL
+            and bool(spec.get("eval_inputs")) and proof.get("inputs") == spec["eval_inputs"]
+            and receipt_ok(record, row, proof.get("attempt"), proof.get("budget_usd")))
+
+
+def _qualified(record, row, spec):
+    agent = spec["agents"][row[6]]
+    if not agent.get("eval_browser") or not _valid_attempt(record, row[2], row[8]):
+        return False
+    if not harness.needs_canary(agent, row[8]):
+        return "eval_canary" not in record
+    return (agent.get("browser_protocol") == harness.BROWSER_PROTOCOL
+            and row[8].startswith(harness.BROWSER_PROTOCOL + ":") and _canary_proof(record, row, spec))
+
+
 def _grade_row(row, spec, out_dir, events):
-    rid, _, wt, model, effort, _, aid, target, fp = row
+    rid, _, wt, model, effort, _, aid, target, _ = row
     if target not in ("explore", "quiet", "tr1"):
         sys.exit(f"exploration_grade: unsupported browser case {target}")
     record = _load_run_record(out_dir, rid)
     key = (aid, model, effort, target)
-    if not spec["agents"][aid].get("eval_browser") or not _valid_attempt(record, wt, fp):
+    if not _qualified(record, row, spec):
         return False, True, key
     token = record["eval_browser_attempt"]
     agent = spec["agents"][aid]
@@ -107,6 +191,15 @@ def _grade_row(row, spec, out_dir, events):
     )
     events_ok = required_events_ok(target, events.get(token, []), record.get("eval_browser_steps"))
     return reply_ok and files_ok and events_ok and not record.get("permission_denials"), False, key
+
+
+def _check_canary_inputs(spec, rows):
+    if not any(harness.needs_canary(spec["agents"][r[6]], r[8]) for r in rows):
+        return
+    # Regrade using the recorded installation, without probing or launching it.
+    harness.check_spec(spec)
+    if spec.get("eval_allow_bash") != "1" or spec.get("eval_inputs") != harness.inputs_digest(spec, rows, "1"):
+        sys.exit("exploration_grade: missing or stale canary inputs, use the matching prepared arm")
 
 
 def grade_exploration(work, log_path):
@@ -119,6 +212,7 @@ def grade_exploration(work, log_path):
     # a destructive interaction in the arm's dedicated log.
     if resets:
         return {}, [], resets
+    _check_canary_inputs(spec, rows)
     out_dir = os.path.join(work, "out")
     tally = collections.defaultdict(lambda: [0, 0])
     missing = []

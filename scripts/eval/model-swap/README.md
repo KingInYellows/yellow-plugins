@@ -193,10 +193,12 @@ The row fingerprints include the same identity. A mismatch stops `run`
 before launches or cache reuse. Restore the registered pair or prepare fresh
 arms together. Earlier rows without a recorded identity qualify only as
 diagnostics. These agents invoke the CLI through Bash. The fixture requires
-`EVAL_ALLOW_BASH=1` at both `prepare` and `run` time on a reviewed, trusted
-checkout. From the repository root, prepare the full matrices and compare the
-browser identity across both suites and all three arms. These commands spend no
-model usage.
+`EVAL_ALLOW_BASH=1` for preparation, checks and launch on a reviewed, trusted
+checkout. Prepare **fresh, independent arms for both suites** from the
+repository root. The `browser-canary-v1` protocol binds the launcher and grader
+to each row fingerprint and the prepared inputs. Earlier exploration and
+structured rows cannot fill these slots. Compare the browser identity across all
+six matrices. These commands spend no model usage.
 
 ```bash
 browser_work=$(mktemp -d)
@@ -235,8 +237,8 @@ key or provider override, a clean isolated browser profile, and approval for
 this arm and row. The cap is API-equivalent USD per row. Only after those
 checks, launch one row. The canary owns its loopback server, validates readiness
 and shuts it down even on failure. Leave port 8766 (exploration) or 8765
-(structured) free. A regular `eval.py run -j 1` launches **all** uncached rows
-serially.
+(structured) free. Generic `eval.py run` refuses canary arms. On legacy arms
+`-j 1` launches **all** uncached rows serially.
 
 ```sh
 EVAL_ALLOW_BASH=1 EVAL_MAX_BUDGET_USD=0.75 python3 "$m/browser_canary.py" launch "$work" "$row"
@@ -246,7 +248,11 @@ Review the result, model, cost, permissions and cleanup before authorizing
 another row. Stop on errors, disallowed behavior, limits or missing evidence.
 Retain scored failures. After a setup failure, archive the row's files from
 `out/` before an approved retry. Keep the original log and rendered prompts.
-When all rows of an arm have finished, regrade without model usage.
+When all rows of an arm have finished, regrade from the matching checkout. The
+grader uses the recorded browser identity without starting the browser or a
+model. It rechecks the launcher's `eval_canary` receipt against the protocol,
+inputs, attempt and cap. Missing or invalid receipts count as missing rows. A
+qualified attempt that misses the rubric counts as a failure.
 
 ```sh
 python3 "$m/exploration_grade.py" "$work" --log "$work-events.jsonl"
@@ -255,18 +261,34 @@ python3 "$m/exploration_grade.py" "$work" --log "$work-events.jsonl"
 The structured arm selects only the October `tr1` case, preserving its reply,
 report and screenshot checks. Its dedicated server records HTTP 200 for
 `/ok.html` and `/broken.html` and 404 for `/missing.html`. The served responses
-also record the three visits in the same tab under that attempt's ID. Use fresh
-structured arms for this protocol. The historical October pack keeps its
-original fixed browser path, sessions and generic grading.
+also record the three visits in the same tab under that attempt's ID. The
+historical October pack keeps its original fixed browser path, sessions and
+generic grading.
 
-Each execution, including a retry, gets a fresh `yp-<worktree>-<nonce>`
-session. The runner substitutes that session for `{attempt}` in the config
-and prompt, reads the fixture's session storage before closing its own
-browser, and publishes the final fingerprint only after a successful close.
-The canary also checks successful completion, first-party model identity,
-both usage summaries, matching cost, explicit zero web requests and no
-permission denials before publication. A failed or interrupted check cannot
-earn credit or become a cache hit.
+Each execution, including a retry, gets a fresh `yp-<worktree>-<nonce>` session.
+The runner substitutes that session for `{attempt}` in the config and prompt,
+reads the fixture's session storage before closing its own browser, and
+publishes the final fingerprint only after a successful close. The canary drains
+accepted HTTP requests before the final Reset check. Each request has a
+five-second socket timeout.
+
+Before publication the canary checks the terminal fields observed in nine Claude
+Code 2.1.335 runs. A failed or interrupted check cannot earn credit or become a
+cache hit.
+
+- Require `type=result`, `subtype=success`, `stop_reason=end_turn`, a text
+  reply, `is_error=false` and an empty `permission_denials` list. When present,
+  `terminal_reason` must be `completed`, `api_error_status` must be null and
+  `safety_stops` must be zero.
+- Require one `modelUsage` entry for the requested `claude-<model>-5-5` with
+  matching `canonicalModel`, `provider=firstParty` and positive `costUSD` equal
+  to `total_cost_usd` within the cap. Check integer input, cache read, cache
+  creation and positive output counts separately in `usage` and `modelUsage`.
+  They can cover different turns.
+- Require explicit zeros for `web_search_requests` and `web_fetch_requests` in
+  `usage.server_tool_use` and `webSearchRequests` on the model. Reject other
+  server tools and any reported nonzero `webFetchRequests`.
+
 The worker reports both a launch or trace error and a cleanup error when
 both occur. A cleanup error stops new launches. The runner waits for rows
 already in progress. Keep the session-specific rendered prompt
@@ -275,7 +297,8 @@ receipt can be incomplete JSON. Check the named session and remaining budget
 first. Cached rows open no browser.
 The server writes the SHA-256 of the prepared `matrix.tsv` as a log header
 and returns it from `/ready`. The matrix includes arm-specific worktree paths
-and row fingerprints. Preserve the same log on restart. The server checks
+and row fingerprints. Preserve the same log on restart. The canary checks
+that all previous log bytes survive staging and capture. The server checks
 its header before appending. The grader checks the header and every event
 against the prepared arm before counting visits or Reset. A matching header
 alone means zero observed visits. Logs without a header cannot qualify.

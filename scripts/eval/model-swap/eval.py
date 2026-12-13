@@ -44,6 +44,7 @@ import threading
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = subprocess.run(["git", "-C", HERE, "rev-parse", "--show-toplevel"],
                       capture_output=True, text=True, check=True).stdout.strip()
+BROWSER_PROTOCOL = "browser-canary-v1"
 
 
 def git(*args, cwd=None):
@@ -86,6 +87,25 @@ def fingerprint(*parts):
                 part = handle.read().decode("utf-8", "replace")
         h.update(json.dumps(part, sort_keys=True).encode("utf-8") + b"\0")
     return h.hexdigest()[:16]
+
+
+def prompt_fingerprint(agent, *parts):
+    digest = fingerprint(*parts)
+    if "browser_protocol" in agent:
+        return BROWSER_PROTOCOL + ":" + digest
+    return digest
+
+
+def needs_canary(agent, fp):
+    # Both markers matter. A missing spec field cannot downgrade a prepared
+    # row, and session-bound tr1 has no legacy generic launch protocol.
+    return ("browser_protocol" in agent or fp.startswith(BROWSER_PROTOCOL + ":")
+            or (agent.get("browser_session") and "tr1" in agent.get("expect", {})))
+
+
+def require_generic_dispatch(rows, agents):
+    if any(needs_canary(agents[row[6]], row[8]) for row in rows):
+        sys.exit("run: use browser_canary.py launch for a registered canary arm")
 
 
 def walk_error(err):
@@ -135,13 +155,22 @@ def require_bash_consent(agents, allow_bash):
                  % ", ".join(sorted(flagged)))
 
 
+def browser_inputs(agent):
+    browser = [agent["eval_browser"]] if agent.get("browser_session") else []
+    if "browser_protocol" in agent:
+        if not browser or agent["browser_protocol"] != BROWSER_PROTOCOL:
+            sys.exit("eval: unsupported browser protocol, prepare a fresh canary arm")
+        browser.append({"browser_protocol": BROWSER_PROTOCOL})
+    return browser
+
+
 def fixture_parts(agent, allow_bash="0"):
     """Content hash of the agent's `fixtures` (repo-relative files or directories),
     as a fingerprint part: an edited stand-in CLI or canned response reruns its rows.
     Empty when the agent lists none, so other specs keep their fingerprints.
     allow_bash is "1" or "0", as prepare records it."""
     rels = [*agent.get("fixtures", []), *agent.get("overlay", [])]
-    browser = [agent["eval_browser"]] if agent.get("browser_session") else []
+    browser = browser_inputs(agent)
     if not rels:
         return browser
     h = hashlib.sha256()
@@ -755,10 +784,11 @@ def prepare(spec_path, work):
                             agent.get("substitute_case_files")
                             or "{wt_id}" in json.dumps(agent.get("env", {}))
                         ) else []
-                        fp = fingerprint(agent["expect"][cid], cases[cid], spec["prompt_commit"],
-                                         c["model"], c["effort"], sys_prompt, prompt,
-                                         agent.get("env", {}), agent.get("isolated", False),
-                                         *extra_fp, *fixtures[aid])
+                        fp = prompt_fingerprint(
+                            agent, agent["expect"][cid], cases[cid], spec["prompt_commit"],
+                            c["model"], c["effort"], sys_prompt, prompt,
+                            agent.get("env", {}), agent.get("isolated", False),
+                            *extra_fp, *fixtures[aid])
                         if agent.get("isolated"):
                             # The agent writes files, so each run gets its own tree. A run
                             # that `run` will skip keeps its tree: grade reads the files in it.
@@ -935,6 +965,8 @@ def _row_env(row, agent, allow_bash):
 def _run_row(row, agents, out, allow_bash, attempt=None, close_failed=None, *, validate_browser=None):
     rid, sys_prompt, wt, model, effort, prompt = row[:6]
     agent = agents[row[6]]
+    if validate_browser is None:
+        require_generic_dispatch([row], agents)
     env = _row_env(row, agent, allow_bash)
     if agent.get("browser_session"):
         if attempt is None:
@@ -1063,6 +1095,7 @@ def run(work, jobs, dry_run):
     out = os.path.join(work, "out")
     with open(os.path.join(work, "spec.json"), encoding="utf-8") as handle:
         spec = json.load(handle)
+    require_generic_dispatch(rows, spec["agents"])
     allow_bash = verify_run_inputs(spec, rows)
     attempts = _refresh_isolated_trees(
         rows, spec["agents"], {c["id"]: c for c in spec.get("prompts", [])}, work, spec
