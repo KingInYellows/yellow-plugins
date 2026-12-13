@@ -353,14 +353,14 @@ and yellow-codex installed. OpenRouter auth for OpenCode is not probed here;
 **yellow-goal:**
 
 Classify from Step 1's `goal-gen` row (`$GOAL_GEN_BIN` or `goal-gen`,
-`version --json`); the pin is `0.4.0` (`plugins/yellow-goal/src/pin.ts`) and
+`version --json`); the pin is `0.5.0` (`plugins/yellow-goal/src/pin.ts`) and
 `/goal:setup` is authoritative.
 
-- READY: `goal-gen` OK with version `0.4.0` AND `yellow-core` installed AND
+- READY: `goal-gen` OK with version `0.5.0` AND `yellow-core` installed AND
   `node2222_lt25_check` ok (engines pin `>=22.22.0 <25.0.0`)
 - PARTIAL: never — missing binary or version mismatch is fail-closed
 - NEEDS SETUP: `goal-gen` NOT FOUND (`GOAL_ENGINE_MISSING`), a version other
-  than `0.4.0` (`GOAL_ENGINE_VERSION_MISMATCH`), `UNPARSEABLE`
+  than `0.5.0` (`GOAL_ENGINE_VERSION_MISMATCH`), `UNPARSEABLE`
   (`GOAL_ENGINE_UNPARSEABLE`), `yellow-core` NOT INSTALLED (required
   dependency), or `node2222_lt25_check` not ok
 
@@ -375,6 +375,9 @@ Classify from Step 1's `goal-gen` row (`$GOAL_GEN_BIN` or `goal-gen`,
 
 **yellow-core:**
 
+- If `statusLine_key` is `unavailable`, report UNKNOWN. If Python is
+  missing, ask the user to install Python 3 and rerun setup. Otherwise
+  report the unavailable helper. Offer no setup or refresh.
 - UNKNOWN takes priority if `statusLine_key` is `parse_error`, the script is
   `invalid` or `unknown`, `disableAllHooks` is unverified, or any required
   probe is absent. Report the failed checks. Offer no setup or refresh.

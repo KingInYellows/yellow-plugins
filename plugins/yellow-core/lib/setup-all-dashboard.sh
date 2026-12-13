@@ -305,7 +305,7 @@ command -v agy >/dev/null 2>&1 && printf 'agy:                OK (%s)\n' "$(agy 
 command -v wsl.exe >/dev/null 2>&1 && printf 'wsl.exe:            OK\n' || printf 'wsl.exe:            NOT FOUND\n'
 command -v opencode >/dev/null 2>&1 && printf 'opencode:           OK (%s)\n' "$(opencode --version 2>&1 | head -n1)" || printf 'opencode:           NOT FOUND\n'
 command -v claude >/dev/null 2>&1 && printf 'claude:             OK (%s)\n' "$(claude --version 2>/dev/null | head -n1)" || printf 'claude:             NOT FOUND\n'
-# yellow-goal pins goal-gen engineVersion 0.4.0 (/goal:setup is authoritative).
+# yellow-goal pins goal-gen engineVersion 0.5.0 (/goal:setup is authoritative).
 # Same binary and output contract as src/spawn.ts and src/runtime.ts: honor
 # GOAL_GEN_BIN, require exit 0, empty stderr and exactly one JSON stdout line.
 _gg_bin=${GOAL_GEN_BIN:-goal-gen}
@@ -462,7 +462,7 @@ print(f"statusLine_key:      {sl}")
 print(f"disableAllHooks:     {dh}")
 ' "$_settings_helper" "$claude_config" 2>/dev/null; then
   printf '<config>/yellow-statusline.py:      unknown\n'
-  printf 'statusLine_key:      parse_error\n'
+  printf 'statusLine_key:      unavailable\n'
   printf 'disableAllHooks:     unknown\n'
 fi
 

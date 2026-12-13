@@ -3,6 +3,15 @@
 bats_require_minimum_version 1.5.0
 
 setup() {
+  SHELLS=(bash)
+  if command -v zsh >/dev/null 2>&1; then
+    SHELLS+=(zsh)
+  else
+    case "${CI:-}" in
+      ''|false|0) ;;
+      *) echo "zsh required in CI" >&2; return 1 ;;
+    esac
+  fi
   local core="$BATS_TEST_DIRNAME/.." plugin="$BATS_TEST_TMPDIR/installed plugin"
   export HOME="$BATS_TEST_TMPDIR/home"
   export CLAUDE_CONFIG_DIR="$HOME/config with 'quotes' and \$literal"
@@ -315,7 +324,7 @@ dashboard() {
 @test "dashboard and final report both require one regular file with a version" {
   local shell
   export _setup_root="$(dirname "$(dirname "$HELPER")")"
-  for shell in bash zsh; do
+  for shell in "${SHELLS[@]}"; do
     cp "$ORIGINAL" "$LIVE"
     dashboard "$shell"
     [[ "$output" == *"yellow-statusline.py:      exists"* && "$output" == *"statusLine_key:      yellow"* ]]
@@ -339,7 +348,7 @@ dashboard() {
 @test "dashboard keeps failed status and hook probes separate from missing configuration" {
   local shell
   export _setup_root="$(dirname "$(dirname "$HELPER")")"
-  for shell in bash zsh; do
+  for shell in "${SHELLS[@]}"; do
     printf '{// invalid\n}\n' > "$SETTINGS"
     dashboard "$shell"
     [[ "$output" == *"statusLine_key:      parse_error"* && "$output" == *"disableAllHooks:     unknown"* ]]
@@ -351,7 +360,20 @@ dashboard() {
     [[ "$output" == *"statusLine_key:      missing"* && "$output" == *"disableAllHooks:     False"* ]]
     mv "$HELPER" "$HELPER-away"
     dashboard "$shell"
-    [[ "$output" == *"statusLine_key:      parse_error"* && "$output" == *"disableAllHooks:     unknown"* ]]
+    [[ "$output" == *"statusLine_key:      unavailable"* && "$output" == *"disableAllHooks:     unknown"* ]]
     mv "$HELPER-away" "$HELPER"
   done
+}
+
+@test "the candidate subprocess has a five-second timeout" {
+  python3 - "$HELPER" <<'END'
+import runpy, sys
+from unittest.mock import patch
+check = runpy.run_path(sys.argv[1])["check_script"]
+with patch("subprocess.run") as run:
+    run.return_value.returncode = 0
+    run.return_value.stdout = b"ok"
+    check("candidate")
+    assert run.call_args[1]["timeout"] == 5
+END
 }

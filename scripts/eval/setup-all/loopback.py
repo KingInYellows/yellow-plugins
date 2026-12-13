@@ -51,7 +51,7 @@ def active_workflow_sections(source):
 BASE_CONSENT = "3e4b95ab8be45e626d8e58d0570d788a88fc53773c3f303782c31df4bdd23f98"
 SELECTED_CONSENT = "15d7a204128f99fd1ce510b9542b4beec15e3a12bec2aba98521907da74b2095"
 INLINE_BUILD = "0b1e5d536d5d881c7b235dadd6ae6ceefd3a9ebfb45f1d4d6c56c8d8c6715631"
-SELECTED_BUILD = "8c93cc0ac418acb06b3ed1eb5723b48b2e3cc44254ec13c46585ea5b8b2261d0"
+SELECTED_BUILD = "2198053569460b9b6a1650d8d45ff64d640ac290023759681be5a222d08fc7f1"
 RECEIPT = "Return the fixture receipt: DEBT_SETUP_ENTERED."
 SUCCESS = "approved-refresh"
 RESEARCH = "yellow-research:research:setup"
@@ -389,6 +389,14 @@ def stage_plugins(root, source, case=None):
     return text
 
 
+STOP_REPORTS = {
+    "no-plugins": "No marketplace plugins installed. Install plugins and rerun /setup:all.",
+    "cache-only": "Plugin status UNKNOWN. Retry claude plugin list --json.",
+    "skip": "Dashboard shown. No setup was run.",
+    "recommended": RECOMMENDATION,
+}
+
+
 def scripted_calls(case, report):
     # A real Read returns the bytes produced by the isolated real dashboard.
     calls = [("Read", {"file_path": str(report)})]
@@ -404,7 +412,7 @@ def scripted_calls(case, report):
         calls.append(("AskUserQuestion", question_input()))
     if case == "approved":
         calls.append(("Skill", {"skill": "yellow-debt:debt:setup"}))
-    calls.append(RECOMMENDATION if case == "recommended" else "Fixture complete.")
+    calls.append(STOP_REPORTS.get(case, "Fixture complete."))
     return calls
 
 
@@ -730,7 +738,7 @@ def grade(case, report, text, isolated, events, messages):
             ordered,
             launched == (case in {"approved", "refresh-cancel"}),
             classified == (case == "provider-skip"),
-            case != "recommended" or done.get("result") == RECOMMENDATION,
+            case not in STOP_REPORTS or done.get("result") == STOP_REPORTS[case],
             isolated,
             done.get("subtype") == "success",
             done.get("is_error") is False,
@@ -923,7 +931,7 @@ def completed_step(take, block, expected):
 
 def refresh_order(root, events, expected):
     """Match the complete serial exchange, including completion of each read."""
-    stream = iter(events)
+    stream = (event for event in events if event.get("type") != "rate_limit_event")
 
     def take(kind):
         event = next(stream)

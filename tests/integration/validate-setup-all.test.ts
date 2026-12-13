@@ -318,6 +318,7 @@ describe('validate-setup-all', () => {
     ['commented out', `<!--\n${CLASSIFICATION_READ}\n-->`],
     ['duplicated', `${CLASSIFICATION_READ}\n${CLASSIFICATION_READ}`],
     ['fenced', `~~~text\n${CLASSIFICATION_READ}\n~~~`],
+    ['deferred', CLASSIFICATION_READ.replace('and apply its rules.', 'only after approval.')],
     ['optional', `Optionally ${CLASSIFICATION_READ}`],
     [
       'misdirected',

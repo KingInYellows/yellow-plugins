@@ -6,6 +6,15 @@
 bats_require_minimum_version 1.5.0
 
 setup() {
+  SHELLS=(bash)
+  if command -v zsh >/dev/null 2>&1; then
+    SHELLS+=(zsh)
+  else
+    case "${CI:-}" in
+      ''|false|0) ;;
+      *) echo "zsh required in CI" >&2; return 1 ;;
+    esac
+  fi
   DASHBOARD="$BATS_TEST_DIRNAME/../lib/setup-all-dashboard.sh"
   BLOCK="$BATS_TEST_TMPDIR/installed.sh"
   sed -n '/# setup-all-installed-plugins:start/,/# setup-all-installed-plugins:end/p' \
@@ -113,7 +122,7 @@ row() { # row <name> <scope> <enabled> [projectPath]
     ln -s "$(command -v "$tool")" "$bin/$tool"
   done
   rows="[$(row yellow-ci user true),$(row yellow-review local true "$REPO"),$(row yellow-debt user false),$(row yellow-goal project true "$HOME"),$(row yellow-ci project false "$REPO")]"
-  for shell in bash zsh; do
+  for shell in "${SHELLS[@]}"; do
     run "$shell" -fc 'PATH="$1"; _plugin_list_ok=1; _plugin_list_json="$2"; repo_top="$3"; . "$4"' \
       _ "$bin" "$rows" "$REPO" "$BLOCK"
     [ "$status" -eq 0 ]

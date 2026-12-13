@@ -150,12 +150,12 @@ def selected_inputs(plugin, shell):
     return inputs
 
 
-def stage_dashboard(tmp, source, shell):
+def stage_dashboard(tmp, source, shell, inputs=None):
     if shell == WRAPPER:
         for rel in (DASHBOARD, SETTINGS):
             target = tmp / "input/selected plugin" / rel
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(build_file(source, rel).read_text())
+            target.write_text(inputs[rel] if inputs is not None else build_file(source, rel).read_text())
 
 
 def file_state(path):
@@ -418,7 +418,8 @@ def run_dashboard(source, case):
         tmp = Path(directory)
         prepare_project(tmp)
         prepare_inputs(tmp, case, shell)
-        stage_dashboard(tmp, source, shell)
+        inputs = selected_inputs(source, shell)
+        stage_dashboard(tmp, source, shell, inputs)
         project, home = tmp / "project", tmp / "home"
         before = (snapshot(home), snapshot(project))
         result = subprocess.run(
@@ -441,7 +442,7 @@ def run_dashboard(source, case):
         )
         row["build_sha256"] = {
             rel: hashlib.sha256(text.encode()).hexdigest()
-            for rel, text in selected_inputs(source, shell).items()
+            for rel, text in inputs.items()
         }
         return row
 

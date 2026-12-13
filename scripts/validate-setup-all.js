@@ -264,7 +264,7 @@ function validateSetupLinks(setupAll, errors) {
   }
 
   const reads = stripFencedContent(active).match(
-    /^Read `\$\{CLAUDE_PLUGIN_ROOT\}\/references\/setup-all\/classification\.md`(?=[ \t]|$)/gm
+    /^Read `\$\{CLAUDE_PLUGIN_ROOT\}\/references\/setup-all\/classification\.md` and apply its\s+rules(?: and dashboard order)?\./gm
   );
   if (reads?.length !== 1) {
     errors.push(

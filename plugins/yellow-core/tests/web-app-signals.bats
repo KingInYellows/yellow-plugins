@@ -53,7 +53,7 @@ check_web() {
   for sh in $SHELLS; do
     probe "$FIX" "$sh"
     [[ "$SETUP_OUT" == "is_web: true (signals: $2;"* ]] || { echo "$sh setup.md [$1]: $SETUP_OUT"; return 1; }
-    [[ "$ALL_OUT" != *"web_signal_count:              0"* ]] || { echo "$sh setup-all-dashboard.sh [$1]: $ALL_OUT"; return 1; }
+    grep -Eq '^web_signal_count:[[:space:]]+[1-9][0-9]*$' <<<"$ALL_OUT" || { echo "$sh setup-all-dashboard.sh [$1]: $ALL_OUT"; return 1; }
   done
 }
 

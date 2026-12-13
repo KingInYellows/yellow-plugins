@@ -29,6 +29,7 @@ chmod +x bin/claude || exit 1
 for tool in gh gt curl ssh npm npx agy codex opencode; do
   ln -s /bin/false "bin/$tool" || exit 1
 done
+ln -s "$(command -v python3)" bin/python3 || exit 1
 export PATH="$TMPD/bin:/usr/bin:/bin"
 git init -q || exit 1
 _gt=preserved
@@ -84,7 +85,7 @@ rm hardlink || exit 1
 mv "$installed_root/lib/statusline-settings.py" external-probe.py || exit 1
 ln -s "$TMPD/external-probe.py" "$installed_root/lib/statusline-settings.py" || exit 1
 . ./expanded.sh >| linked || exit 1
-grep -Eq '^statusLine_key: +parse_error$' linked || exit 1
+grep -Eq '^statusLine_key: +unavailable$' linked || exit 1
 # A linked root, library or dashboard must not run a replacement script.
 mkdir -p external/lib root-link-parent lib-link file-link/lib pipe/lib || exit 1
 printf '%s\n' 'touch "$HOME/untrusted-ran"' >| external/lib/setup-all-dashboard.sh || exit 1

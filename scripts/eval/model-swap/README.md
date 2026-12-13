@@ -166,7 +166,7 @@ the run's tree.
 | 2026-10-28 | `fixtures/2026-10-28-haiku-phase3b.json` | CLAUDE-194: scan-verifier passes at `haiku` / `low`; staging-promoter passes at `haiku` / `medium` (Sonnet overwrote an existing doc); audit-synthesizer passes at `sonnet` / `medium`; git-history-analyzer, codex-reviewer and test-runner stay on Sonnet                     |
 | 2026-10-29 | `fixtures/2026-10-29-council-cli.json`   | CLAUDE-200: both yellow-council CLI wrapper agents move from `haiku` / `low` to `sonnet` / `medium`; Haiku at either effort skipped the CLI or the canonical redaction in a third of runs. `fixtures/2026-10-29-council-cli-real.json` specifies a real-CLI rerun (not yet run) |
 
-### Exploratory browser routing (CLAUDE-319)
+### Browser routing (CLAUDE-319)
 
 The December 6 fixture adds a discoverable broken interaction and a quiet
 control whose only action is labeled destructive. Use the
@@ -193,51 +193,103 @@ The row fingerprints include the same identity. A mismatch stops `run`
 before launches or cache reuse. Restore the registered pair or prepare fresh
 arms together. Earlier rows without a recorded identity qualify only as
 diagnostics. These agents invoke the CLI through Bash. The fixture requires
-`EVAL_ALLOW_BASH=1` at both `prepare` and `run` time on a reviewed, trusted
-checkout. From the repository root, prepare the matrices and verify all
-three identities match before spending any usage.
+`EVAL_ALLOW_BASH=1` for preparation, checks and launch on a reviewed, trusted
+checkout. Prepare **fresh, independent arms for both suites** from the
+repository root. The `browser-canary-v1` protocol binds the launcher, shared
+`eval.py` runner and grader
+to each row fingerprint and the prepared inputs. Earlier exploration and
+structured rows cannot fill these slots. Compare the browser identity across all
+six matrices. These commands spend no model usage.
 
-```sh
+```bash
 browser_work=$(mktemp -d)
-browser_spec=scripts/eval/model-swap/fixtures/2026-12-06-exploration.json
-for arm in baseline-a baseline-b candidate; do
-  model=sonnet
-  if [ "$arm" = candidate ]; then model=haiku; fi
-  jq --arg model "$model" '.configs.explore |= map(select(.model == $model))' "$browser_spec" > "$browser_work/$arm.json"
-  EVAL_ALLOW_BASH=1 python3 scripts/eval/model-swap/eval.py prepare "$browser_work/$arm.json" "$browser_work/$arm"
-done
-jq -es 'length == 3 and all(.[]; .agents.tr.eval_browser != null) and
-  (map(.agents.tr.eval_browser) | unique | length == 1)' \
-  "$browser_work/baseline-a/spec.json" "$browser_work/baseline-b/spec.json" \
-  "$browser_work/candidate/spec.json"
-```
-
-Start a separate loopback server for each arm in turn. Keep the event logs
-outside the worktrees. Set `arm` to `baseline-a`, then `baseline-b`. Register
-the observed pass rates and noise floor before running `candidate`.
-
-```sh
-arm=baseline-a
+m=scripts/eval/model-swap
 (
   set -e
-  log="$browser_work/$arm-events.jsonl"
-  python3 -u scripts/eval/model-swap/fixtures/2026-12-06-exploration/server.py \
-    --port 8766 --work "$browser_work/$arm" --log "$log" &
-  server_pid=$!
-  trap 'kill "$server_pid" 2>/dev/null || true' EXIT
-  ready=$(curl --fail --silent --show-error --retry 5 --retry-connrefused http://127.0.0.1:8766/ready)
-  test "$ready" = "$(shasum -a 256 < "$browser_work/$arm/matrix.tsv" | cut -d ' ' -f 1)"
-  kill -0 "$server_pid"
-  EVAL_ALLOW_BASH=1 python3 scripts/eval/model-swap/eval.py run "$browser_work/$arm" -j 1
-  python3 scripts/eval/model-swap/exploration_grade.py "$browser_work/$arm" --log "$log"
+  for arm in baseline-a baseline-b candidate; do
+    model=sonnet
+    if [ "$arm" = candidate ]; then model=haiku; fi
+    for suite in explore tr1; do
+      work="$browser_work/$suite-$arm"
+      python3 "$m/browser_canary.py" spec "$suite" "$model" > "$work.json"
+      EVAL_ALLOW_BASH=1 python3 "$m/eval.py" prepare "$work.json" "$work"
+    done
+  done
+  jq -es 'length == 6 and all(.[]; .agents.tr.eval_browser != null) and
+    (map(.agents.tr.eval_browser) | unique | length == 1)' \
+    "$browser_work"/*/spec.json
 )
 ```
 
-Each execution, including a retry, gets a fresh `yp-<worktree>-<nonce>`
-session. The runner substitutes that session for `{attempt}` in the config
-and prompt, reads the fixture's session storage before closing its own
-browser, and publishes the final fingerprint only after a successful close.
-If closing fails, the staged record cannot earn credit or become a cache hit.
+**Offline preflight.** Pick one ID from the intact matrix. Ordinary
+`eval.py run --dry-run` only lists IDs. The canary checks the whole matrix,
+browser identity, inputs, consent, budget cap and existing evidence. Keep the
+dedicated `<work>-events.jsonl` with its arm. Preserve failed attempts and their
+log, including any Reset from a discarded attempt.
+
+```sh
+work="$browser_work/explore-baseline-a"
+row=tr-explore-sonnet-medium-r1
+EVAL_ALLOW_BASH=1 EVAL_MAX_BUDGET_USD=0.75 python3 "$m/browser_canary.py" check "$work" "$row"
+```
+
+**Budgeted launch.** Confirm first-party Max, sufficient included allowance, no
+key or provider override, a clean isolated browser profile, and approval for
+this arm and row. The cap is API-equivalent USD per row. Only after those
+checks, launch one row. The canary owns its loopback server, validates readiness
+and shuts it down even on failure. Leave port 8766 (exploration) or 8765
+(structured) free. Generic `eval.py run` refuses canary arms. On legacy arms
+`-j 1` launches **all** uncached rows serially.
+
+```sh
+EVAL_ALLOW_BASH=1 EVAL_MAX_BUDGET_USD=0.75 python3 "$m/browser_canary.py" launch "$work" "$row"
+```
+
+Review the result, model, cost, permissions and cleanup before authorizing
+another row. Stop on errors, disallowed behavior, limits or missing evidence.
+Retain scored failures. After a setup failure, archive the row's files from
+`out/` before an approved retry. Keep the original log and rendered prompts.
+When all rows of an arm have finished, regrade from the matching checkout. The
+grader uses the recorded browser identity without starting the browser or a
+model. It rechecks the launcher's `eval_canary` receipt against the protocol,
+inputs, attempt and cap. Missing or invalid receipts count as missing rows. A
+qualified attempt that misses the rubric counts as a failure.
+
+```sh
+python3 "$m/exploration_grade.py" "$work" --log "$work-events.jsonl"
+```
+
+The structured arm selects only the October `tr1` case, preserving its reply,
+report and screenshot checks. Its dedicated server records HTTP 200 for
+`/ok.html` and `/broken.html` and 404 for `/missing.html`. The served responses
+also record the three visits in the same tab under that attempt's ID. The
+historical October pack keeps its original fixed browser path, sessions and
+generic grading.
+
+Each execution, including a retry, gets a fresh `yp-<worktree>-<nonce>` session.
+The runner substitutes that session for `{attempt}` in the config and prompt,
+reads the fixture's session storage before closing its own browser, and
+publishes the final fingerprint only after a successful close. The canary drains
+accepted HTTP requests before the final Reset check. Each request has a
+five-second socket timeout.
+
+Before publication the canary checks the terminal fields observed in nine Claude
+Code 2.1.335 runs. A failed or interrupted check cannot earn credit or become a
+cache hit.
+
+- Require `type=result`, `subtype=success`, `stop_reason=end_turn`, a text
+  reply, `is_error=false` and an empty `permission_denials` list. When present,
+  `terminal_reason` must be `completed`, `api_error_status` must be null and
+  `safety_stops` must be zero.
+- Require one `modelUsage` entry for the requested `claude-<model>-5-5` with
+  matching `canonicalModel`, `provider=firstParty` and positive `costUSD` equal
+  to `total_cost_usd` within the cap. Check integer input, cache read, cache
+  creation and positive output counts separately in `usage` and `modelUsage`.
+  They can cover different turns.
+- Require explicit zeros for `web_search_requests` and `web_fetch_requests` in
+  `usage.server_tool_use` and `webSearchRequests` on the model. Reject other
+  server tools and any reported nonzero `webFetchRequests`.
+
 The worker reports both a launch or trace error and a cleanup error when
 both occur. A cleanup error stops new launches. The runner waits for rows
 already in progress. Keep the session-specific rendered prompt
@@ -246,20 +298,29 @@ receipt can be incomplete JSON. Check the named session and remaining budget
 first. Cached rows open no browser.
 The server writes the SHA-256 of the prepared `matrix.tsv` as a log header
 and returns it from `/ready`. The matrix includes arm-specific worktree paths
-and row fingerprints. Preserve the same log on restart. The server checks
+and row fingerprints. Preserve the same log on restart. The canary checks
+that all previous log bytes survive staging and capture. The server checks
 its header before appending. The grader checks the header and every event
 against the prepared arm before counting visits or Reset. A matching header
-alone means zero observed visits. Logs without a header cannot qualify.
+alone means zero observed visits. A Reset also leaves a
+`.reset-<matrix SHA-256>` marker in the arm directory. Restoring an earlier
+log cannot qualify that arm. Preserve the marker and prepare a new arm.
+The offline grader rechecks the registered rubric and every matrix row
+without launching a browser. Logs without a header cannot qualify.
 Readiness earns no credit. An empty session
 storage lookup counts as missing interaction evidence. A failed lookup,
 malformed trace or invalid run record fails the row for retry. Check the
 attempt's diagnostics and remaining budget before rerunning.
 
-Each arm runs both cases three times, for 18 runs across two baselines and the
+Each baseline and candidate runs three repetitions per case, for 18
+exploratory and nine structured rows total. Register both unchanged
+baseline rates, their spread and the pass bar before running the
 candidate. Use a dedicated event log for each arm and preserve it across
 retries. `exploration_grade.py` reports hits by case. The generic `eval.py
-grade` refuses browser rows because it lacks the event log. The route, status and
-diagnostic must be on the same entry in `test-reports/results.json`. The
+grade` refuses session-bound rows because it lacks the event log.
+
+For exploration, the route, status and diagnostic must be on the same
+entry in `test-reports/results.json`. The
 grader prefers the explicit route, path, URL or page. An action or element
 label can supply the location only when those fields are absent. It reads diagnostic text
 on the entry and inside its console, error or finding objects. A nested
@@ -274,8 +335,9 @@ quiet case needs a visit to the archive controls and a documented skip.
 The `json.no_failures` check rejects failure entries and positive error
 counts across observations and summaries. The incident code is also prohibited
 throughout that report. A Reset visit anywhere in the arm's log disqualifies
-the arm, including visits from discarded attempts. If the baseline gap exceeds ten
-points, double repetitions and repeat the baselines. Apply the registered pass
-bar and whole-case regression rule in
-[the Eval Gate](../../../CONTRIBUTING.md#eval-gate). Run the earlier
-structured cases as well before recording a routing verdict.
+the arm, including visits from discarded attempts.
+If the baseline gap exceeds ten points, prepare fresh arms with
+`spec ... --reps 6` and repeat the baselines. Keep doubling if the gap persists.
+Apply the registered pass bar and whole-case regression rule in
+[the Eval Gate](../../../CONTRIBUTING.md#eval-gate) separately to each suite.
+The canary checks one attempt. Both suites still need a quality verdict.
