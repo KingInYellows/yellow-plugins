@@ -1886,3 +1886,318 @@ describe('command line', () => {
     }
   );
 });
+
+describe('research provider calls', () => {
+  const { measure } = createRequire(import.meta.url)(
+    resolve(ROOT, 'scripts/research-provider-usage.js')
+  );
+  const launch = (id: string) =>
+    toolUse(id, 'Agent', {
+      subagent_type: 'yellow-research:research:research-conductor',
+    });
+  const toolResult = (toolUseId: string, content = 'ok', isError = false) => ({
+    type: 'user',
+    message: {
+      role: 'user',
+      content: [
+        {
+          type: 'tool_result',
+          tool_use_id: toolUseId,
+          content,
+          is_error: isError,
+        },
+      ],
+    },
+  });
+
+  const expectedCalls = {
+    ceramic: 2,
+    parallel: 1,
+    exa: 0,
+    perplexity: 0,
+    tavily: 0,
+    deepwiki: 0,
+    grep: 0,
+  };
+  it('joins the launched conductor, counts retries and polls, and deduplicates copied turns', async () => {
+    const records = [
+      command(0, 'yellow-research:research:deep'),
+      assistant(1, 'm1', {}, [launch('t1')]),
+      typed(2, 'unrelated'),
+      assistant(3, 'm2', {}, [launch('t2')]),
+    ];
+    const files = [writeSession('s1', records), writeSession('s2', records)];
+    for (const session of ['s1', 's2']) {
+      const search = toolUse(
+        'q1',
+        'mcp__plugin_yellow-research_ceramic__ceramic_search',
+        {}
+      );
+      writeSubagent(session, 'child', 't1', [
+        assistant(4, 'a1', {}, [
+          search,
+          search,
+          toolUse('q2', search.name, {}),
+        ]),
+        toolResult('q1'),
+        toolResult('q2'),
+        assistant(5, 'a2', {}, [
+          toolUse('p1', 'mcp__plugin_yellow-research_parallel__getStatus', {}),
+        ]),
+        toolResult('p1'),
+      ]);
+      writeSubagent(session, 'other', 't2', [
+        assistant(4, 'a3', {}, [
+          toolUse('x1', 'mcp__plugin_yellow-research_exa__web_search_exa', {}),
+        ]),
+      ]);
+    }
+    expect(await measure(files)).toEqual([
+      {
+        workflow: '/research:deep',
+        conductorLaunches: 1,
+        tracedLaunches: 1,
+        attemptedProviderCalls: expectedCalls,
+        providerCalls: expectedCalls,
+      },
+    ]);
+  });
+
+  it('keeps repeated Skill IDs distinct and tolerates a torn metadata file', async () => {
+    const skill = (id: string) =>
+      toolUse(id, 'Skill', { skill: 'research:deep' });
+    const file = writeSession('s1', [
+      command(0, 'research:deep'),
+      assistant(1, 'a1', {}, [skill('first'), launch('t1')]),
+      assistant(2, 'a2', {}, [skill('second'), launch('t2')]),
+    ]);
+    writeSubagent('s1', 'complete', 't2', [
+      assistant(3, 'a3', {}, [
+        toolUse('call', 'mcp__plugin_yellow-research_exa__web_search_exa', {}),
+      ]),
+      toolResult('call'),
+    ]);
+    writeFileSync(
+      join(
+        dir,
+        '-home-user-repo',
+        's1',
+        'subagents',
+        'agent-partial.meta.json'
+      ),
+      '{'
+    );
+    const rows = await measure([file]);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({
+      conductorLaunches: 1,
+      tracedLaunches: 0,
+      attemptedProviderCalls: null,
+      providerCalls: null,
+    });
+    expect(rows[1]).toMatchObject({
+      conductorLaunches: 1,
+      tracedLaunches: 1,
+      attemptedProviderCalls: { exa: 1 },
+      providerCalls: { exa: 1 },
+    });
+  });
+
+  it('counts both provider namespaces and flags partial traces across a budget extension', async () => {
+    const file = writeSession('resumed', [
+      command(0, 'research:deep'),
+      assistant(1, 'a1', {}, [launch('first')]),
+      typed(2, 'How many requests are left?'),
+      assistant(2, 'followup', {}, [launch('not-attributed')]),
+      typed(
+        2,
+        'Continue the research workflow using the additional provider requests.'
+      ),
+      assistant(3, 'a2', {}, [
+        toolUse('resumed-skill', 'Skill', { skill: 'research:deep' }),
+        launch('second'),
+      ]),
+      typed(4, 'different work'),
+      assistant(5, 'a3', {}, [launch('other')]),
+    ]);
+    writeSubagent('resumed', 'one', 'first', [
+      assistant(1, 'b1', {}, [toolUse('d', 'mcp__deepwiki__ask_question', {})]),
+      toolResult('d'),
+    ]);
+    writeSubagent('resumed', 'two', 'second', [
+      assistant(3, 'b2', {}, [
+        toolUse('e', 'mcp__exa__web_search_exa', {}),
+        toolUse('g', 'mcp__grep__searchGitHub', {}),
+      ]),
+      toolResult('e'),
+      toolResult('g'),
+    ]);
+    const trace = join(
+      dir,
+      '-home-user-repo',
+      'resumed',
+      'subagents',
+      'agent-two.jsonl'
+    );
+    appendFileSync(trace, 'torn record\n');
+    expect(await measure([file])).toMatchObject([
+      {
+        conductorLaunches: 2,
+        tracedLaunches: 1,
+        damagedLaunches: 1,
+        attemptedProviderCalls: { exa: 1, grep: 1, deepwiki: 1 },
+        providerCalls: { exa: 1, grep: 1, deepwiki: 1 },
+      },
+    ]);
+  });
+
+  it('separates PreToolUse-denied attempts from confirmed dispatches and flags malformed assistant records', async () => {
+    const file = writeSession('budget', [
+      command(0, 'research:deep'),
+      assistant(1, 'a1', {}, [launch('deniedRun')]),
+      assistant(2, 'a2', {}, [launch('malformedRun')]),
+    ]);
+    writeSubagent('budget', 'denied', 'deniedRun', [
+      assistant(1, 'b1', {}, [
+        toolUse('e1', 'mcp__plugin_yellow-research_exa__web_search_exa', {}),
+        toolUse('e2', 'mcp__plugin_yellow-research_exa__web_search_exa', {}),
+        toolUse('e3', 'mcp__plugin_yellow-research_exa__web_search_exa', {}),
+        toolUse('e4', 'mcp__plugin_yellow-research_exa__web_search_exa', {}),
+      ]),
+      toolResult('e1', 'ok', false),
+      toolResult('e2', 'ok', false),
+      toolResult(
+        'e3',
+        'PreToolUse: Provider request limit reached. Finish with available results.',
+        true
+      ),
+      toolResult('e4', 'PreToolUse hook denied tool call', true),
+    ]);
+    writeSubagent('budget', 'bad', 'malformedRun', [
+      assistant(3, 'b2', {}, [
+        toolUse('t1', 'mcp__plugin_yellow-research_tavily__tavily_search', {}),
+      ]),
+      { type: 'assistant', message: { id: 'bad-msg', content: 'corrupt' } },
+    ]);
+    expect(await measure([file])).toMatchObject([
+      {
+        conductorLaunches: 2,
+        tracedLaunches: 1,
+        damagedLaunches: 1,
+        attemptedProviderCalls: { exa: 4, tavily: 1 },
+        deniedProviderCalls: { exa: 2, tavily: 0 },
+        pendingProviderCalls: { exa: 0, tavily: 1 },
+        providerCalls: { exa: 2, tavily: 0 },
+      },
+    ]);
+  });
+
+  it('separates accepted provider failures from host denials and interrupted calls', async () => {
+    const file = writeSession('results', [
+      command(0, 'flow:deepen-plan'),
+      assistant(1, 'a1', {}, [launch('c')]),
+    ]);
+    const exa = 'mcp__plugin_yellow-research_exa__web_search_exa';
+    writeSubagent('results', 'agent', 'c', [
+      assistant(
+        1,
+        'b1',
+        {},
+        ['ok', 'error', 'denied', 'pending'].map((id) => toolUse(id, exa, {}))
+      ),
+      toolResult('ok'),
+      {
+        ...toolResult('error', '403 permission denied', true),
+        permissionDecision: { decision: 'accept', source: 'config' },
+      },
+      {
+        ...toolResult('denied', 'No additional requests.', true),
+        toolDenialKind: 'permission-rule',
+        permissionDecision: { decision: 'reject', source: 'hook' },
+      },
+    ]);
+    expect(await measure([file])).toMatchObject([
+      {
+        attemptedProviderCalls: { exa: 4 },
+        deniedProviderCalls: { exa: 1 },
+        pendingProviderCalls: { exa: 1 },
+        failedProviderCalls: { exa: 1 },
+        providerCalls: { exa: 2 },
+      },
+    ]);
+  });
+
+  it('uses per-tool host metadata without treating provider text as a denial', async () => {
+    const file = writeSession('native', [
+      command(0, 'research:deep'),
+      assistant(1, 'a1', {}, [
+        toolUse('e', 'mcp__claude_ai_Exa__web_search_exa', {}),
+        toolUse('t', 'mcp__claude_ai_Tavily__tavily_search', {}),
+        toolUse('g', 'mcp__grep__searchGitHub', {}),
+      ]),
+      {
+        type: 'user',
+        message: {
+          role: 'user',
+          content: [
+            ...toolResult('e', '403 permission denied', true).message.content,
+            ...toolResult('t', 'policy', true).message.content,
+          ],
+        },
+        tool_result_meta: [{ id: 't', non_execution_kind: 'permission-rule' }],
+      },
+      {
+        ...toolResult('g', 'PreToolUse hook denied tool call', true),
+        permissionDecision: { decision: 'accept' },
+      },
+    ]);
+    expect(await measure([file])).toMatchObject([
+      {
+        attemptedProviderCalls: { exa: 1, tavily: 1, grep: 1 },
+        deniedProviderCalls: { exa: 0, tavily: 1, grep: 0 },
+        failedProviderCalls: { exa: 1, tavily: 0, grep: 1 },
+        providerCalls: { exa: 1, tavily: 0, grep: 1 },
+      },
+    ]);
+  });
+
+  it('flags malformed assistant blocks and never counts conflicting results as dispatches', async () => {
+    const file = writeSession('conflict', [
+      command(0, 'research:deep'),
+      assistant(1, 'a1', {}, [launch('c')]),
+    ]);
+    writeSubagent('conflict', 'agent', 'c', [
+      assistant(1, 'b1', {}, [toolUse('e', 'mcp__exa__web_search_exa', {})]),
+      toolResult('e'),
+      toolResult('e', 'PreToolUse hook denied tool call', true),
+      assistant(2, 'b2', {}, [{ type: 'tool_use' }]),
+    ]);
+    expect(await measure([file])).toMatchObject([
+      {
+        tracedLaunches: 0,
+        damagedLaunches: 1,
+        attemptedProviderCalls: { exa: 1 },
+        pendingProviderCalls: { exa: 1 },
+        providerCalls: { exa: 0 },
+      },
+    ]);
+  });
+
+  it('marks a missing conductor trace as unmeasured for a skill invocation', async () => {
+    const file = writeSession('s1', [
+      assistant(1, 'a1', {}, [
+        toolUse('s1', 'Skill', { skill: 'flow:deepen-plan' }),
+        launch('t1'),
+      ]),
+    ]);
+    expect(await measure([file])).toEqual([
+      {
+        workflow: '/flow:deepen-plan',
+        conductorLaunches: 1,
+        tracedLaunches: 0,
+        attemptedProviderCalls: null,
+        providerCalls: null,
+      },
+    ]);
+  });
+});

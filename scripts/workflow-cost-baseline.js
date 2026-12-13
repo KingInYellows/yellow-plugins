@@ -1306,9 +1306,12 @@ module.exports = {
   aggregate,
   canonicalWorkflow,
   collectRuns,
+  eachRecord,
+  findSessionFiles,
   humanPrompt,
   percentile,
   readHeadless,
   renderMarkdown,
   usageCost,
+  userText,
 };

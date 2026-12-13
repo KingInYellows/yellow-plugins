@@ -87,6 +87,22 @@ only; there is no private-repo path through this server. `/devin:wiki`
 via ToolSearch and calls them if yellow-devin is still installed alongside
 yellow-research — DeepWiki's canonical home is here.
 
+## Request allowance
+
+The optional `scripts/research-budget.py` launcher runs a single `research:deep`
+or `flow:deepen-plan` workflow with a provider request allowance, including the
+native Exa and Tavily connectors. The local probe uses a separate budget,
+read-only project and profile mounts, and disposable `TMPDIR` space for startup
+hooks. Bubblewrap and libseccomp isolate host services. Only the allowed request
+may dispatch. Claude must block the exhausted request and a simulated hook
+process failure. The launcher reports reservations, host results including
+failures, pending requests and budget refusals by provider on exit. Its
+`async_requests` counts Exa and Parallel starts, polls, fetches and refusals
+separately. Missing results stay pending and consume a slot. When a budgeted run
+exhausts its allowance, use the evidence already collected. Only the user can
+extend the allowance with a fresh answer to the launcher's terminal prompt.
+Queued input and invalid entries leave the allowance unchanged.
+
 ## Conventions
 
 - **Slug format:** `[a-z0-9-]` only, max 40 chars, auto-generated from topic
@@ -210,6 +226,11 @@ automatically (no API key needed). You'll be prompted to authorize on first use.
 `bats tests/` from the plugin directory — `context7-cache.bats` and
 `resolve-mcp-key.bats` (the shared key resolver `scripts/lib/resolve-mcp-key.sh`
 that all three MCP wrappers source).
+
+The broker tests in `research-budget.bats` run without bubblewrap. Only the
+launcher fixtures require bubblewrap with private network, IPC and process
+namespaces plus libseccomp 2.5 or newer. The required Linux CI job sets
+`YELLOW_RESEARCH_REQUIRE_BWRAP=1` to fail if it is unavailable.
 
 ## Optional Dependencies
 
