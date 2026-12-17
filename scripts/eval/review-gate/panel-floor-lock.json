@@ -1,13 +1,13 @@
 {
   "base": {
-    "plugins/yellow-review/workflows/review-gate.js": "583164e1ed76de857a793c839e159056b641e8c3052a6c75a0477f4013151002",
+    "plugins/yellow-review/workflows/review-gate.js": "e024b4b96b3041671330b825afa4508ee97abd1447d3f092d59d9495171bac5a",
     "plugins/yellow-review/references/review-pr/workflow-shadow.md": "8b44dc8ce91388c243ee5c6b6a076a045e2d7150e9292670bc944d93c13068be"
   },
   "candidate": {
-    "plugins/yellow-review/workflows/review-gate.js": "bb41a74f4b5b5c1ae6d6176a40348c4213da32433211519a7f63de66c0d256df",
+    "plugins/yellow-review/workflows/review-gate.js": "b9b034120b460d12c78829e72297331a5fa1f9ed609b446d7ed35d3acbf125a4",
     "plugins/yellow-review/references/review-pr/workflow-shadow.md": "882ce99e8e4448f7887a7997fea7b7a1f2034b8ce31186cae8e4e80eee31302d"
   },
-  "patch": "cc2070005fbbcd33f593378e1b80f6888ada4889db202ec5f3d6463d6f5f5835",
+  "patch": "8e36003a38fd2cbf992256a4f126f1608179294d74dd05904b43078363190c1b",
   "helper": "33423009b07b0bd5bbe1ceffc8d21db28e0cbe0480c81f7b378e827d414c33b5",
   "corpus": {
     "manifest_sha256": "51fad6fe5dd415baf85ec0d07f5b9ce79bffa3ca15d69e326b3f3dcb3767d403",

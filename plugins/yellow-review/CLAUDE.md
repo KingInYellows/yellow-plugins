@@ -145,21 +145,23 @@ user-invocable.
 Vote → Rank core of the risk-tiered pipeline: one persona agent per
 `args.include` name, a plain-code dedup barrier (a P2 correctness, security or
 reliability finding that three or more reviewers raise near one line is raised
-to P1), 1 or 3 votes per finding by severity and tier from the read-only
-`review-gate-verifier` agent, then Important / Nit / Pre-existing display with
-the REVIEW.md Nit cap. Its `args` and return shape are a fixed contract the eval
-runner builds against; a hunter that returns `null`, or an unknown persona name,
-lands in `coverage.failed`, and `coverage.empty` marks a run in which no hunter
-returned; neither counts as clean. Two callers: the repo's
-`.github/workflows/review-gate.yml` runs it headless on non-draft PRs
-(`scripts/ci/review-gate/README.md`; shadow by default, never blocks), and
-`/review:pr` under `review_pipeline: workflow` runs it in shadow mode
-(`references/review-pr/workflow-shadow.md`): agents read a detached checkout of
-the head commit under the git common dir (removed on every exit path), Coverage
-gets a comparison line, and its findings are never applied or written to the
-ledger. `tests/integration/review-gate-workflow.test.ts` runs the body in
-`node:vm` with stub agents; ESLint ignores `plugins/*/workflows/` because no
-parser accepts top-level `return` beside `export`.
+to P1, and near-duplicate titles on one line merge), 1 or 3 votes per finding by
+severity and tier from the read-only `review-gate-verifier` agent (on medium and
+high tiers a lone P2 of those categories that its voter confirms as important
+gets three P1 lenses and becomes P1 when two confirm impact), then Important /
+Nit / Pre-existing display with the REVIEW.md Nit cap. Its `args` and return
+shape are a fixed contract the eval runner builds against; a hunter that returns
+`null`, or an unknown persona name, lands in `coverage.failed`, and
+`coverage.empty` marks a run in which no hunter returned; neither counts as
+clean. Two callers: the repo's `.github/workflows/review-gate.yml` runs it
+headless on non-draft PRs (`scripts/ci/review-gate/README.md`; shadow by
+default, never blocks), and `/review:pr` under `review_pipeline: workflow` runs
+it in shadow mode (`references/review-pr/workflow-shadow.md`): agents read a
+detached checkout of the head commit under the git common dir (removed on every
+exit path), Coverage gets a comparison line, and its findings are never applied
+or written to the ledger. `tests/integration/review-gate-workflow.test.ts` runs
+the body in `node:vm` with stub agents; ESLint ignores `plugins/*/workflows/`
+because no parser accepts top-level `return` beside `export`.
 
 ### Scripts (28)
 

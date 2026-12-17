@@ -1206,6 +1206,244 @@ describe('review-gate corroboration (CLAUDE-417)', () => {
   });
 });
 
+describe('review-gate severity escalation (CLAUDE-431)', () => {
+  const important = (file = 'src/a.sh', line = 10): Verdict =>
+    ({ ...confirmed(file, line), impact: 'important' }) as Verdict;
+  const minor = (file = 'src/a.sh', line = 10): Verdict =>
+    ({ ...confirmed(file, line), impact: 'minor' }) as Verdict;
+
+  const oneP2 = (overrides: Finding = {}, args: Record<string, any> = {}) =>
+    ({
+      args: baseArgs({ tier: 'high', ...args }),
+      hunter: (name: string) => ({
+        reviewer: name,
+        findings: [finding({ category: 'security', ...overrides })],
+      }),
+    }) as const;
+
+  it('raises a confirmed important P2 to P1 when two of three lenses agree', async () => {
+    const { args, hunter } = oneP2();
+    const r = await run(args, {
+      hunter,
+      voter: (_id, lens) => (lens === 'reachable' ? minor() : important()),
+    });
+    expect(r.result.findings).toHaveLength(1);
+    expect(r.result.findings[0]).toMatchObject({
+      severity: 'P1',
+      display: 'Important',
+      unverified: false,
+      votes: { confirmed: 3, refuted: 0, unverifiable: 0 },
+    });
+    expect(voterCalls(r).map((c) => c.opts.label)).toEqual([
+      'vote F1 general',
+      'vote F1 reproduces escalate',
+      'vote F1 handled escalate',
+      'vote F1 reachable escalate',
+    ]);
+    const recheck = voterCalls(r).slice(1);
+    for (const c of recheck) {
+      expect(c.opts.effort).toBe('medium');
+      expect(c.opts.model).toBeUndefined();
+      expect(c.prompt).toContain('Also set impact.');
+    }
+    expect(r.logs).toContain(
+      'Vote: F1 raised to P1, 2 of 3 lenses confirm impact'
+    );
+  });
+
+  it('keeps the P2 vote when fewer than two lenses confirm impact', async () => {
+    const { args, hunter } = oneP2();
+    const r = await run(args, {
+      hunter,
+      voter: (_id, lens) =>
+        lens === 'general'
+          ? important()
+          : lens === 'handled'
+            ? important()
+            : refuted,
+    });
+    expect(r.result.findings).toHaveLength(1);
+    expect(r.result.findings[0]).toMatchObject({
+      severity: 'P2',
+      display: 'Nit',
+      votes: { confirmed: 1, refuted: 0, unverifiable: 0 },
+    });
+    expect(r.logs).toContain('Vote: F1 stays P2, 1 of 3 lenses confirm impact');
+  });
+
+  it('shows the recheck the hunters P2, not P1', async () => {
+    const { args, hunter } = oneP2();
+    const r = await run(args, { hunter, voter: () => important() });
+    for (const c of voterCalls(r)) {
+      expect(c.prompt).toContain('Severity: P2.');
+    }
+  });
+
+  it('keeps the P2 vote when recheck verdicts go missing', async () => {
+    const { args, hunter } = oneP2();
+    const r = await run(args, {
+      hunter,
+      voter: (_id, lens) => (lens === 'general' ? important() : null),
+    });
+    expect(r.result.findings[0]).toMatchObject({
+      severity: 'P2',
+      votes: { confirmed: 1, refuted: 0, unverifiable: 0 },
+    });
+    expect(r.logs).toContain('Vote: F1 got 0 of 3 verdicts back');
+    expect(r.logs).toContain('Vote: F1 stays P2, 0 of 3 lenses confirm impact');
+  });
+
+  it('does not escalate a corroborated finding again', async () => {
+    const three = [
+      'correctness-reviewer',
+      'adversarial-reviewer',
+      'security-reviewer',
+    ];
+    const r = await run(baseArgs({ tier: 'high', include: three }), {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: [
+          finding({
+            title: 'Policy fetch reads the origin remote branch',
+            line: 195,
+            category: 'security',
+          }),
+        ],
+      }),
+      voter: () => unverifiable,
+    });
+    expect(r.result.findings).toHaveLength(1);
+    expect(r.result.findings[0].severity).toBe('P2');
+    expect(voterCalls(r)).toHaveLength(3);
+    for (const c of voterCalls(r)) {
+      expect(c.prompt).not.toContain('Also set impact.');
+    }
+  });
+
+  it('does not count an uncited important verdict', async () => {
+    const { args, hunter } = oneP2();
+    const r = await run(args, {
+      hunter,
+      voter: (_id, lens) =>
+        lens === 'general'
+          ? important()
+          : ({ ...important(), evidence_line: null } as Verdict),
+    });
+    expect(r.result.findings[0].severity).toBe('P2');
+  });
+
+  it('asks no impact and runs no recheck for a minor verdict', async () => {
+    const { args, hunter } = oneP2();
+    const r = await run(args, { hunter, voter: () => minor() });
+    expect(r.result.findings[0].severity).toBe('P2');
+    expect(voterCalls(r)).toHaveLength(1);
+    expect(voterCalls(r)[0].prompt).toContain('Also set impact.');
+  });
+
+  for (const [label, overrides, args] of [
+    ['a low-tier run', {}, { tier: 'low' }],
+    ['a maintainability finding', { category: 'maintainability' }, {}],
+    ['a pre-existing finding', { pre_existing: true }, {}],
+    ['a file outside the change', { file: 'src/untouched.sh' }, {}],
+    ['a P3 finding', { severity: 'P3' }, {}],
+  ] as Array<[string, Finding, Record<string, any>]>) {
+    it(`never escalates ${label}`, async () => {
+      const { args: a, hunter } = oneP2(overrides, args);
+      const r = await run(a, { hunter, voter: () => important() });
+      expect(voterCalls(r)).toHaveLength(1);
+      expect(voterCalls(r)[0].prompt).not.toContain('Also set impact.');
+      expect(r.result.findings[0].severity).not.toBe('P1');
+    });
+  }
+
+  it('tells hunters to rate severity by impact, not by trigger frequency', async () => {
+    const r = await run(baseArgs());
+    expect(r.calls[0].prompt).toContain(
+      'Rate severity by impact, not by how often the problem triggers'
+    );
+  });
+});
+
+describe('review-gate near-duplicate dedup', () => {
+  it('merges long titles that share most of the shorter one', async () => {
+    const titles = [
+      "Council repo-level 'off' is never read: Step 2b uses '$GIT_ROOT', which is unset in that fresh Bash block, so it reads '/yellow-plugins.local.md' and fans the pack out to Codex/Gemini/OpenCode",
+      'Council cross-model switch never reads the repo file: GIT_ROOT is unset in the Step 2b block',
+    ];
+    const r = await run(
+      baseArgs({ include: ['correctness-reviewer', 'adversarial-reviewer'] }),
+      {
+        hunter: (name) => ({
+          reviewer: name,
+          findings: [
+            finding({
+              severity: 'P1',
+              title: titles[name === 'correctness-reviewer' ? 0 : 1],
+              line: name === 'correctness-reviewer' ? 312 : 313,
+            }),
+          ],
+        }),
+      }
+    );
+    expect(r.result.findings).toHaveLength(1);
+    expect(r.result.findings[0].reviewers).toHaveLength(2);
+  });
+
+  it('keeps different known rules out of one cluster behind an unclassified representative', async () => {
+    const r = await run(baseArgs(), {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: [
+          finding({
+            line: 10,
+            confidence: 95,
+            title: 'Cache refresh failure leaves stale entries',
+          }),
+          finding({
+            line: 11,
+            rule: 'state-bug',
+            title: 'Cache refresh failure keeps expired values',
+          }),
+          finding({
+            line: 12,
+            rule: 'wrong-error-path',
+            title: 'Cache refresh failure returns wrong exit code',
+          }),
+        ],
+      }),
+    });
+    expect(r.result.findings).toHaveLength(2);
+    expect(
+      r.result.findings.some((f: Finding) => f.rule === 'wrong-error-path')
+    ).toBe(true);
+  });
+
+  it('keeps two shared words apart and still needs the line window', async () => {
+    const r = await run(baseArgs(), {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: [
+          finding({
+            line: 10,
+            title: 'Lock file path is never cleaned up on error',
+          }),
+          finding({
+            line: 11,
+            title: 'Lock timeout ignores the configured path value',
+          }),
+          finding({
+            line: 40,
+            title: 'Lock file path is never cleaned up on exit',
+          }),
+        ],
+      }),
+    });
+    expect(r.result.findings.map((f: Finding) => f.line).sort()).toEqual([
+      10, 11, 40,
+    ]);
+  });
+});
+
 describe('review-gate dismissal scope (CLAUDE-243)', () => {
   const rule = 'correctness/null-handling';
   const hit = (overrides: Finding = {}) =>

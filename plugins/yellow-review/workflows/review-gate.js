@@ -131,6 +131,9 @@ const VERDICT_SCHEMA = {
     evidence_file: { type: ['string', 'null'] },
     evidence_line: { type: ['integer', 'null'] },
     reason: { type: 'string' },
+    // Asked only of an escalation check (see escalationEligible): whether the
+    // problem, if real, meets REVIEW.md's Important bar.
+    impact: { type: 'string', enum: ['important', 'minor'] },
   },
 };
 
@@ -565,6 +568,7 @@ function hunterPrompt(a, name, dismissed) {
     dismissedBlock(dismissed),
     '',
     'Report every issue you find in the changed code, each with your honest confidence from 0 to 100. Include low-confidence and minor findings: a separate verification pass filters them, so here a missed issue costs more than a false one.',
+    'Rate severity by impact, not by how often the problem triggers: a defect that breaks behavior, leaks data, weakens a security boundary or blocks a release is P1 even when only one platform, filesystem, shell, git version or a fork pull request triggers it. Use P2 for a real defect with limited harm and P3 for style.',
     'Set pre_existing to true for an issue in code the diff did not change. Use line numbers from the head version of the file. Set rule to "unclassified" when no rule slug fits.',
     'Do the review yourself; do not start subagents or edit files.',
     `Return your findings through the structured output tool with reviewer set to "${name}". Return an empty findings array only when you found nothing.`,
@@ -600,7 +604,10 @@ function voterOpts(finding, lens) {
   return opts;
 }
 
-function verifierPrompt(a, f, lens) {
+const IMPACT_QUESTION =
+  'Also set impact. Answer "important" when the problem, if it is real, meets the review rules\' Important bar: it breaks behavior for someone who uses the code, leaks data, weakens a security boundary, or blocks a release or rollback. A narrow trigger (one platform, filesystem, shell, git version or a fork pull request) does not make it minor. Answer "minor" for limited harm, style, naming, wording, docs or a missing test. Leave impact out when you refute the finding.';
+
+function verifierPrompt(a, f, lens, askImpact = false) {
   const finding = [
     `Title: ${f.title}`,
     `Severity: ${f.severity}. Category: ${f.category}.`,
@@ -622,8 +629,34 @@ function verifierPrompt(a, f, lens) {
     '- confirmed: the code shows the problem. Cite the file and line that show it.',
     `- refuted: the code shows it is not a problem; cite the file and line that show why. Also refute when the cited line does not show the issue (a finding at the wrong line misleads the author), when the finding asks to delete or .gitignore files under ${PROTECTED_DIRS} (pipeline artifacts kept on purpose), or when REVIEW.md lists it under "Do not report".`,
     '- unverifiable: the code alone cannot settle it, for example because it depends on runtime input or a service you cannot read.',
+    ...(askImpact ? [IMPACT_QUESTION] : []),
     'Set evidence_file and evidence_line to null when you have no citation. Keep the reason to two sentences. Do not edit files or start subagents.',
   ].join('\n');
+}
+
+// Severity escalation (CLAUDE-431 item 7, eval 2026-12-17). Hunters often find
+// a real defect and rate it P2, so it ends as a Nit or under the Nit cap. A
+// lone P2 correctness, security or reliability finding on a changed file
+// therefore asks its one voter for impact as well. When that voter confirms it
+// with a citation and calls it important, three P1 lenses check it again, also
+// for impact. It becomes P1 only when at least two of them confirm with a
+// citation and call it important; otherwise it keeps its P2 vote, so an
+// escalation can raise a finding but never lose one. Low tier never escalates.
+function escalationEligible(f, tier) {
+  return (
+    tier !== 'low' &&
+    f.severity === 'P2' &&
+    !f.pre_existing &&
+    !f.corroborated &&
+    changed.has(f.file) &&
+    CORROBORATION_CATEGORIES.includes(f.category)
+  );
+}
+
+function importantConfirmations(verdicts) {
+  return verdicts.filter(
+    (v) => v.verdict === 'confirmed' && v.impact === 'important'
+  ).length;
 }
 
 // Mirrors RL_GENERIC_SCOPES in lib/review-ledger.sh: these name no scope, and
@@ -704,6 +737,20 @@ function distinctRules(a, b) {
   return known(a.rule) && known(b.rule) && a.rule !== b.rule;
 }
 
+// Dedup's own title test: similarTitles, or near-duplicate wording. Hunters
+// describe one bug in long titles of different length, so Jaccard stays under
+// half even when the shorter title is mostly inside the longer one. Three
+// shared words that make up half the shorter title also merge, within the
+// same file, category, line window and rule as before. Dismissals keep the
+// stricter similarTitles.
+function nearDuplicateTitles(a, b) {
+  if (similarTitles(a, b)) return true;
+  const wx = Array.from(new Set(titleWords(a)));
+  const wy = Array.from(new Set(titleWords(b)));
+  const inter = wx.filter((w) => wy.includes(w)).length;
+  return inter >= 3 && inter * 2 >= Math.min(wx.length, wy.length);
+}
+
 function dedup(raw) {
   const sorted = raw
     .slice()
@@ -720,9 +767,11 @@ function dedup(raw) {
         c.rep.file === f.file &&
         c.rep.category === f.category &&
         c.rep.pre_existing === f.pre_existing &&
-        !distinctRules(c.rep, f) &&
+        // Every member, not only the representative: an unclassified
+        // representative must not gather two different known rules.
+        !c.members.some((m) => distinctRules(m, f)) &&
         Math.abs(c.rep.line - f.line) <= LINE_WINDOW &&
-        similarTitles(c.rep.title, f.title)
+        nearDuplicateTitles(c.rep.title, f.title)
     );
     if (hit) hit.members.push(f);
     else clusters.push({ rep: f, members: [f] });
@@ -1185,25 +1234,45 @@ if (candidates.length < live.length) {
   log(`Dedup: ${live.length} findings merged into ${candidates.length}`);
 }
 
+// A verdict without a file:line citation counts as unverifiable, as the
+// verifier prompt says, so it can neither confirm nor refute.
+// An escalation recheck (tag set) runs with P1 voter options, but its prompt
+// still shows the hunters' P2 so the rating does not anchor the impact vote.
+async function castVotes(f, lenses, askImpact, tag = '') {
+  const verdicts = await parallel(
+    lenses.map((lens) => () => {
+      const opts = voterOpts(tag ? { ...f, severity: 'P1' } : f, lens);
+      if (tag) opts.label = `vote ${f.id} ${lens} ${tag}`;
+      return counted(verifierPrompt(input, f, lens, askImpact), opts);
+    })
+  );
+  const returned = verdicts
+    .filter((v) => v && Object.hasOwn(VOTE_KEYS, v.verdict))
+    .map((v) => (cited(v) ? v : { ...v, verdict: 'unverifiable' }));
+  if (returned.length < lenses.length) {
+    log(
+      `Vote: ${f.id} got ${returned.length} of ${lenses.length} verdicts back`
+    );
+  }
+  return returned;
+}
+
 phase('Vote');
 const judged = candidates.length
   ? await pipeline(candidates, async (f) => {
       const lenses = voterPlan(f, input.tier);
-      const verdicts = await parallel(
-        lenses.map(
-          (lens) => () =>
-            counted(verifierPrompt(input, f, lens), voterOpts(f, lens))
-        )
-      );
-      // A verdict without a file:line citation counts as unverifiable, as
-      // the verifier prompt says, so it can neither confirm nor refute.
-      const returned = verdicts
-        .filter((v) => v && Object.hasOwn(VOTE_KEYS, v.verdict))
-        .map((v) => (cited(v) ? v : { ...v, verdict: 'unverifiable' }));
-      if (returned.length < lenses.length) {
-        log(
-          `Vote: ${f.id} got ${returned.length} of ${lenses.length} verdicts back`
-        );
+      const askImpact = escalationEligible(f, input.tier);
+      const returned = await castVotes(f, lenses, askImpact);
+      if (askImpact && importantConfirmations(returned) > 0) {
+        const recheck = await castVotes(f, THREE_LENSES, true, 'escalate');
+        const yes = importantConfirmations(recheck);
+        if (yes >= 2) {
+          f.severity = 'P1';
+          f.escalated = true;
+          log(`Vote: ${f.id} raised to P1, ${yes} of 3 lenses confirm impact`);
+          return { finding: f, verdicts: recheck };
+        }
+        log(`Vote: ${f.id} stays P2, ${yes} of 3 lenses confirm impact`);
       }
       return { finding: f, verdicts: returned };
     })
