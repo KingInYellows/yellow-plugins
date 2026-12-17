@@ -39,7 +39,7 @@ index eb03e2cfa711b8ca8adf02f53d124c04a060dbdf..faca3e7e9eae01e1c2455a3b3458291e
  | `dismissed`        | one `{file, line, rule, scope}` per `<finding>` in the Step 3e dismissed-findings block (see below), or `[]`                                              |
  | `file_line_counts` | only when `include` has `thermonuclear-reviewer`: see below                                                                                               |
 diff --git a/plugins/yellow-review/workflows/review-gate.js b/plugins/yellow-review/workflows/review-gate.js
-index 1244bc0f94633f57f47195fdc024080c6fc26736..243e5616a4cc9b9325744a4cdfb24236739358c6 100644
+index 52a15def93b1491354e08b143e19123f628c75f1..83fa96c51a3f0b845f0d0fdaa19da460db856975 100644
 --- a/plugins/yellow-review/workflows/review-gate.js
 +++ b/plugins/yellow-review/workflows/review-gate.js
 @@ -223,6 +223,12 @@ function validateArgs(raw) {
@@ -120,7 +120,7 @@ index 1244bc0f94633f57f47195fdc024080c6fc26736..243e5616a4cc9b9325744a4cdfb24236
      `Reported by: ${f.reviewers.join(', ')}`,
      `Suggested fix: ${f.suggested_fix === null ? 'none' : f.suggested_fix}`,
    ].join('\n');
-@@ -1030,25 +1062,55 @@ const changedList = input.changed_files.map((p) =>
+@@ -1032,25 +1064,55 @@ const changedList = input.changed_files.map((p) =>
    String(p).replace(/^\.\//, '')
  );
  const changed = new Set(changedList);
@@ -186,7 +186,7 @@ index 1244bc0f94633f57f47195fdc024080c6fc26736..243e5616a4cc9b9325744a4cdfb24236
  }
  
  function cited(v) {
-@@ -1067,7 +1129,7 @@ function evidenceFrom(verdicts) {
+@@ -1069,7 +1131,7 @@ function evidenceFrom(verdicts) {
        typeof x.evidence_file === 'string' &&
        Number.isInteger(x.evidence_line)
    );
@@ -195,7 +195,7 @@ index 1244bc0f94633f57f47195fdc024080c6fc26736..243e5616a4cc9b9325744a4cdfb24236
  }
  
  let agentCount = 0;
-@@ -1109,7 +1171,11 @@ for (const name of input.include) {
+@@ -1111,7 +1173,11 @@ for (const name of input.include) {
      log(`Hunt: skipped ${name} (in exclude)`);
      continue;
    }
@@ -208,7 +208,7 @@ index 1244bc0f94633f57f47195fdc024080c6fc26736..243e5616a4cc9b9325744a4cdfb24236
      coverage.skipped.push(name);
      log(
        `Hunt: skipped ${name} (low tier runs only ${LOW_TIER_HUNTERS.join(', ')})`
-@@ -1172,7 +1238,7 @@ hunters.forEach((name, i) => {
+@@ -1174,7 +1240,7 @@ hunters.forEach((name, i) => {
        category: normCategory(f.category),
        rule: normRule(normCategory(f.category), f.rule),
        scope: typeof f.scope === 'string' ? f.scope : null,

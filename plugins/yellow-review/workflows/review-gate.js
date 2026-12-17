@@ -767,7 +767,9 @@ function dedup(raw) {
         c.rep.file === f.file &&
         c.rep.category === f.category &&
         c.rep.pre_existing === f.pre_existing &&
-        !distinctRules(c.rep, f) &&
+        // Every member, not only the representative: an unclassified
+        // representative must not gather two different known rules.
+        !c.members.some((m) => distinctRules(m, f)) &&
         Math.abs(c.rep.line - f.line) <= LINE_WINDOW &&
         nearDuplicateTitles(c.rep.title, f.title)
     );

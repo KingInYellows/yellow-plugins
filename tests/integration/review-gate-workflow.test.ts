@@ -1389,6 +1389,35 @@ describe('review-gate near-duplicate dedup', () => {
     expect(r.result.findings[0].reviewers).toHaveLength(2);
   });
 
+  it('keeps different known rules out of one cluster behind an unclassified representative', async () => {
+    const r = await run(baseArgs(), {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: [
+          finding({
+            line: 10,
+            confidence: 95,
+            title: 'Cache refresh failure leaves stale entries',
+          }),
+          finding({
+            line: 11,
+            rule: 'state-bug',
+            title: 'Cache refresh failure keeps expired values',
+          }),
+          finding({
+            line: 12,
+            rule: 'wrong-error-path',
+            title: 'Cache refresh failure returns wrong exit code',
+          }),
+        ],
+      }),
+    });
+    expect(r.result.findings).toHaveLength(2);
+    expect(
+      r.result.findings.some((f: Finding) => f.rule === 'wrong-error-path')
+    ).toBe(true);
+  });
+
   it('keeps two shared words apart and still needs the line window', async () => {
     const r = await run(baseArgs(), {
       hunter: (name) => ({
