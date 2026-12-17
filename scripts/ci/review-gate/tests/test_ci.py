@@ -383,8 +383,11 @@ class LabelTest(unittest.TestCase):
         self.work = tempfile.mkdtemp(prefix="review-gate-ci-label-")
         self.addCleanup(shutil.rmtree, self.work, True)
 
-    def calls_for(self, status, labels):
-        ci.write_json(os.path.join(self.work, "result.json"), {"status": status})
+    def calls_for(self, status, labels, coverage=None):
+        result = {"status": status}
+        if coverage is not None:
+            result["workflow"] = {"coverage": coverage}
+        ci.write_json(os.path.join(self.work, "result.json"), result)
         calls = []
 
         def fake(*args):
@@ -400,9 +403,15 @@ class LabelTest(unittest.TestCase):
         self.assertIn("labels[]=" + ci.NOT_REVIEWED_LABEL, calls[0])
 
     def test_a_review_removes_a_stale_label(self):
-        calls = self.calls_for("incomplete", "bug\n%s\n" % ci.NOT_REVIEWED_LABEL)
+        calls = self.calls_for("incomplete", "bug\n%s\n" % ci.NOT_REVIEWED_LABEL,
+                               {"ran": ["correctness-reviewer"], "failed": ["x"]})
         self.assertEqual(calls[-1][:3], ("-X", "DELETE",
                                          "repos/o/r/issues/7/labels/" + ci.NOT_REVIEWED_LABEL))
+
+    def test_every_hunter_failing_keeps_the_label(self):
+        for coverage in ({"ran": [], "failed": ["a", "b"], "empty": True}, {"ran": ["a"], "empty": True}):
+            calls = self.calls_for("incomplete", "", coverage)
+            self.assertEqual(calls[0][:3], ("-X", "POST", "repos/o/r/issues/7/labels"))
 
     def test_no_label_no_delete(self):
         self.assertEqual(len(self.calls_for("complete", "bug\n")), 1)

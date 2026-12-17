@@ -488,14 +488,26 @@ def post(work):
     return 0
 
 
+def reviewed_something(result):
+    """True when at least one hunter returned: a complete run, or an
+    incomplete one whose coverage is not empty."""
+    if result.get("status") == "complete":
+        return True
+    if result.get("status") != "incomplete":
+        return False
+    wf = result.get("workflow") if isinstance(result.get("workflow"), dict) else {}
+    cov = wf.get("coverage") if isinstance(wf.get("coverage"), dict) else {}
+    return not cov.get("empty") and bool(as_list(cov.get("ran")))
+
+
 def label_not_reviewed(work, repo, pr):
     """Keep NOT_REVIEWED_LABEL on a PR whose latest run reviewed nothing, so
     `is:merged label:review-gate-not-run` finds PRs that merged unreviewed.
     A label failure only warns: the comment and the red check still say it."""
     result_path = os.path.join(work, "result.json")
-    status = read_json(result_path).get("status") if os.path.exists(result_path) else "error"
+    result = read_json(result_path) if os.path.exists(result_path) else {"status": "error"}
     try:
-        if status == "error":
+        if not reviewed_something(result):
             gh("-X", "POST", "repos/%s/issues/%d/labels" % (repo, pr),
                "-f", "labels[]=" + NOT_REVIEWED_LABEL, "--jq", ".[].name")
             print("post: labeled %s" % NOT_REVIEWED_LABEL)
