@@ -133,7 +133,7 @@ const VERDICT_SCHEMA = {
     reason: { type: 'string' },
     // Asked only of an escalation check (see escalationEligible): whether the
     // problem, if real, meets REVIEW.md's Important bar.
-    impact: { type: ['string', 'null'], enum: ['important', 'minor', null] },
+    impact: { type: 'string', enum: ['important', 'minor'] },
   },
 };
 
@@ -605,7 +605,7 @@ function voterOpts(finding, lens) {
 }
 
 const IMPACT_QUESTION =
-  'Also set impact. Answer "important" when the problem, if it is real, meets the review rules\' Important bar: it breaks behavior for someone who uses the code, leaks data, weakens a security boundary, or blocks a release or rollback. A narrow trigger (one platform, filesystem, shell, git version or a fork pull request) does not make it minor. Answer "minor" for limited harm, style, naming, wording, docs or a missing test. Set impact to null when you refute the finding.';
+  'Also set impact. Answer "important" when the problem, if it is real, meets the review rules\' Important bar: it breaks behavior for someone who uses the code, leaks data, weakens a security boundary, or blocks a release or rollback. A narrow trigger (one platform, filesystem, shell, git version or a fork pull request) does not make it minor. Answer "minor" for limited harm, style, naming, wording, docs or a missing test. Leave impact out when you refute the finding.';
 
 function verifierPrompt(a, f, lens, askImpact = false) {
   const finding = [
@@ -1234,10 +1234,12 @@ if (candidates.length < live.length) {
 
 // A verdict without a file:line citation counts as unverifiable, as the
 // verifier prompt says, so it can neither confirm nor refute.
+// An escalation recheck (tag set) runs with P1 voter options, but its prompt
+// still shows the hunters' P2 so the rating does not anchor the impact vote.
 async function castVotes(f, lenses, askImpact, tag = '') {
   const verdicts = await parallel(
     lenses.map((lens) => () => {
-      const opts = voterOpts(f, lens);
+      const opts = voterOpts(tag ? { ...f, severity: 'P1' } : f, lens);
       if (tag) opts.label = `vote ${f.id} ${lens} ${tag}`;
       return counted(verifierPrompt(input, f, lens, askImpact), opts);
     })
@@ -1260,8 +1262,7 @@ const judged = candidates.length
       const askImpact = escalationEligible(f, input.tier);
       const returned = await castVotes(f, lenses, askImpact);
       if (askImpact && importantConfirmations(returned) > 0) {
-        const p1Opts = { ...f, severity: 'P1' };
-        const recheck = await castVotes(p1Opts, THREE_LENSES, true, 'escalate');
+        const recheck = await castVotes(f, THREE_LENSES, true, 'escalate');
         const yes = importantConfirmations(recheck);
         if (yes >= 2) {
           f.severity = 'P1';

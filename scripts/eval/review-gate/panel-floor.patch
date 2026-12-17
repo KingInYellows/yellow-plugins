@@ -39,7 +39,7 @@ index eb03e2cfa711b8ca8adf02f53d124c04a060dbdf..faca3e7e9eae01e1c2455a3b3458291e
  | `dismissed`        | one `{file, line, rule, scope}` per `<finding>` in the Step 3e dismissed-findings block (see below), or `[]`                                              |
  | `file_line_counts` | only when `include` has `thermonuclear-reviewer`: see below                                                                                               |
 diff --git a/plugins/yellow-review/workflows/review-gate.js b/plugins/yellow-review/workflows/review-gate.js
-index 5c5b35cf60208617dec07ce16cc52ffdaaced9ae..516dfb67ba8443556fdecafae66b653324d07de8 100644
+index 1244bc0f94633f57f47195fdc024080c6fc26736..243e5616a4cc9b9325744a4cdfb24236739358c6 100644
 --- a/plugins/yellow-review/workflows/review-gate.js
 +++ b/plugins/yellow-review/workflows/review-gate.js
 @@ -223,6 +223,12 @@ function validateArgs(raw) {

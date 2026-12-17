@@ -1271,6 +1271,55 @@ describe('review-gate severity escalation (CLAUDE-431)', () => {
     expect(r.logs).toContain('Vote: F1 stays P2, 1 of 3 lenses confirm impact');
   });
 
+  it('shows the recheck the hunters P2, not P1', async () => {
+    const { args, hunter } = oneP2();
+    const r = await run(args, { hunter, voter: () => important() });
+    for (const c of voterCalls(r)) {
+      expect(c.prompt).toContain('Severity: P2.');
+    }
+  });
+
+  it('keeps the P2 vote when recheck verdicts go missing', async () => {
+    const { args, hunter } = oneP2();
+    const r = await run(args, {
+      hunter,
+      voter: (_id, lens) => (lens === 'general' ? important() : null),
+    });
+    expect(r.result.findings[0]).toMatchObject({
+      severity: 'P2',
+      votes: { confirmed: 1, refuted: 0, unverifiable: 0 },
+    });
+    expect(r.logs).toContain('Vote: F1 got 0 of 3 verdicts back');
+    expect(r.logs).toContain('Vote: F1 stays P2, 0 of 3 lenses confirm impact');
+  });
+
+  it('does not escalate a corroborated finding again', async () => {
+    const three = [
+      'correctness-reviewer',
+      'adversarial-reviewer',
+      'security-reviewer',
+    ];
+    const r = await run(baseArgs({ tier: 'high', include: three }), {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: [
+          finding({
+            title: 'Policy fetch reads the origin remote branch',
+            line: 195,
+            category: 'security',
+          }),
+        ],
+      }),
+      voter: () => unverifiable,
+    });
+    expect(r.result.findings).toHaveLength(1);
+    expect(r.result.findings[0].severity).toBe('P2');
+    expect(voterCalls(r)).toHaveLength(3);
+    for (const c of voterCalls(r)) {
+      expect(c.prompt).not.toContain('Also set impact.');
+    }
+  });
+
   it('does not count an uncited important verdict', async () => {
     const { args, hunter } = oneP2();
     const r = await run(args, {
