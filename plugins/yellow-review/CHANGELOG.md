@@ -1,5 +1,17 @@
 # Changelog
 
+## 4.3.0
+
+### Minor Changes
+
+- [#2043](https://github.com/KingInYellows/yellow-plugins/pull/2043)
+  [`b034642`](https://github.com/KingInYellows/yellow-plugins/commit/b034642b7f0d1384b2bcc830d67318d1df32f4ef)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - review-gate:
+  hunters rate severity by impact rather than trigger frequency; a confirmed P2
+  correctness, security or reliability finding that its voter calls important is
+  rechecked by three P1 lenses and becomes P1 (Important) when two confirm
+  impact; dedup also merges near-duplicate titles on one line.
+
 ## 4.2.0
 
 ### Minor Changes

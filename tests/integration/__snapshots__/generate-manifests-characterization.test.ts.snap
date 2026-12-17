@@ -97,7 +97,7 @@ exports[`manifest byte-identity baseline > .claude-plugin/marketplace.json raw b
     {
       "name": "yellow-review",
       "description": "Multi-agent PR review with adaptive agent selection, parallel comment resolution, and sequential stack review",
-      "version": "4.2.0",
+      "version": "4.3.0",
       "author": {
         "name": "KingInYellows"
       },
@@ -1071,7 +1071,7 @@ exports[`manifest byte-identity baseline > plugins/yellow-review/.claude-plugin/
 "{
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "yellow-review",
-  "version": "4.2.0",
+  "version": "4.3.0",
   "description": "Multi-agent PR review with adaptive agent selection, parallel comment resolution, and sequential stack review through the enabled stacked-PR provider (GitHub-native stacks or Graphite).",
   "author": {
     "name": "KingInYellows",
