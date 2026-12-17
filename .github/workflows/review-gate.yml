@@ -5,7 +5,9 @@ name: Review Gate
 # non-draft PR. It sits beside claude-code-review.yml, whose upstream
 # code-review job stays as an independent lineage. It never approves or
 # blocks on findings: the job fails only when the run produced no result at
-# all, and it is not a required check. Driver and rationale: scripts/ci/review-gate/README.md.
+# all, and it is not a required check. Such a run (a usage limit, for one) is
+# named in an annotation and the comment, and labeled review-gate-not-run
+# until a later run reviews the PR. Driver and rationale: scripts/ci/review-gate/README.md.
 #
 # repository variable REVIEW_GATE_MODE:
 #   shadow (default when unset) - result in the job summary and artifact only

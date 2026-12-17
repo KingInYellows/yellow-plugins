@@ -162,6 +162,48 @@ class Flow(unittest.TestCase):
         self.assertEqual(result["status"], "error")
         self.assertIn("exited 1", result["reason"])
 
+    def fake_claude(self, reply, rc):
+        path = os.path.join(self.tmp, "limited-claude")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("#!/bin/sh\ncat <<'EOF'\n%s\nEOF\nexit %d\n" % (json.dumps(reply), rc))
+        os.chmod(path, 0o755)
+        return path
+
+    def test_a_usage_limit_is_named_not_just_an_exit_code(self):
+        self.prepare({"docs/a.md": "b\n"})
+        limited = self.fake_claude({"type": "result", "subtype": "success", "is_error": True,
+                                    "num_turns": 1, "duration_ms": 195, "total_cost_usd": 0,
+                                    "result": "You've hit your weekly limit \u00b7 resets Wed 3pm"}, 1)
+        with mock.patch("sys.stdout") as out:
+            self.assertEqual(ci.run(self.work, limited, "sonnet", 60), 1)
+        printed = "".join(c.args[0] for c in out.write.call_args_list)
+        self.assertIn("::error title=review-gate did not review this PR::", printed)
+        result = ci.read_json(os.path.join(self.work, "result.json"))
+        self.assertEqual((result["status"], result["cause"]), ("error", "usage-limit"))
+        self.assertIn("hit your weekly limit", result["reason"])
+        with mock.patch("sys.stdout"):
+            ci.render(self.work, "advisory")
+        with open(os.path.join(self.work, "comment.md"), encoding="utf-8") as handle:
+            body = handle.read()
+        self.assertIn("**Result: not reviewed.**", body)
+        self.assertIn("usage limit was reached", body)
+        self.assertIn('"cause": "usage-limit"', body)
+
+    def test_a_silent_zero_cost_stop_is_flagged(self):
+        self.prepare({"docs/a.md": "b\n"})
+        silent = self.fake_claude({"type": "result", "is_error": True, "num_turns": 1,
+                                   "total_cost_usd": 0, "duration_ms": 300}, 1)
+        with mock.patch("sys.stdout"):
+            ci.run(self.work, silent, "sonnet", 60)
+        self.assertEqual(ci.read_json(os.path.join(self.work, "result.json"))["cause"], "no-model-call")
+
+    def test_failure_cause_ignores_a_transient_rate_limit(self):
+        cli = {"result": "API Error: rate limit exceeded, retrying", "total_cost_usd": 0.4,
+               "num_turns": 6}
+        self.assertIsNone(ci.failure_cause(cli, ""))
+        self.assertEqual(ci.failure_cause(None, "Claude AI usage limit reached|1765000000"),
+                         "usage-limit")
+
     def test_a_timeout_is_an_error(self):
         self.prepare({"docs/a.md": "b\n"})
         slow = os.path.join(self.tmp, "slow-claude")
@@ -334,6 +376,43 @@ class PostTest(unittest.TestCase):
         with mock.patch.object(ci, "gh", fake):
             ci.post(self.work)
         self.assertEqual(len(calls), 1)
+
+
+class LabelTest(unittest.TestCase):
+    def setUp(self):
+        self.work = tempfile.mkdtemp(prefix="review-gate-ci-label-")
+        self.addCleanup(shutil.rmtree, self.work, True)
+
+    def calls_for(self, status, labels):
+        ci.write_json(os.path.join(self.work, "result.json"), {"status": status})
+        calls = []
+
+        def fake(*args):
+            calls.append(args)
+            return labels
+        with mock.patch.object(ci, "gh", fake), mock.patch("sys.stdout"):
+            ci.label_not_reviewed(self.work, "o/r", 7)
+        return calls
+
+    def test_an_error_adds_the_label(self):
+        calls = self.calls_for("error", "")
+        self.assertEqual(calls[0][:3], ("-X", "POST", "repos/o/r/issues/7/labels"))
+        self.assertIn("labels[]=" + ci.NOT_REVIEWED_LABEL, calls[0])
+
+    def test_a_review_removes_a_stale_label(self):
+        calls = self.calls_for("incomplete", "bug\n%s\n" % ci.NOT_REVIEWED_LABEL)
+        self.assertEqual(calls[-1][:3], ("-X", "DELETE",
+                                         "repos/o/r/issues/7/labels/" + ci.NOT_REVIEWED_LABEL))
+
+    def test_no_label_no_delete(self):
+        self.assertEqual(len(self.calls_for("complete", "bug\n")), 1)
+
+    def test_a_label_failure_only_warns(self):
+        def boom(*args):
+            raise subprocess.CalledProcessError(1, "gh", stderr="HTTP 403")
+        ci.write_json(os.path.join(self.work, "result.json"), {"status": "error"})
+        with mock.patch.object(ci, "gh", boom), mock.patch("sys.stdout"):
+            ci.label_not_reviewed(self.work, "o/r", 7)
 
 
 if __name__ == "__main__":
