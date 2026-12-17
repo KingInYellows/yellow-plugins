@@ -36,6 +36,7 @@ WITHHELD = "[withheld: redaction unavailable]"
 CLASSIFY = os.path.join(REVIEWER, "plugins", "yellow-review", "skills", "pr-review-workflow",
                         "scripts", "classify-risk")
 MARKER = "<!-- yellow-review:review-gate-ci -->"
+NOT_REVIEWED_LABEL = "review-gate-not-run"
 SHA = re.compile(r"^[0-9a-f]{40}$")
 REPO_NAME = re.compile(r"^[\w.-]+/[\w.-]+$")
 MAX_ROWS = 15
@@ -195,9 +196,45 @@ def run(work, claude, model, timeout):
         result["reason"] = "finding text withheld: credential redaction failed"
     write_json(os.path.join(work, "result.json"), result)
     print("review-gate: %s%s" % (result["status"], ": " + result["reason"] if result["reason"] else ""))
+    if result["status"] == "error":
+        # An annotation shows on the PR's checks page, not only in the log.
+        print("::error title=review-gate did not review this PR::%s"
+              % annotation(NOT_REVIEWED.get(result.get("cause"), result["reason"])))
     # A run that never produced a result fails the step so the check shows it.
     # Findings and incomplete coverage never do: the review does not block.
     return 1 if result["status"] == "error" else 0
+
+
+# Claude Code's exhaustion messages (code.claude.com/docs/en/errors), e.g.
+# "You've hit your weekly limit · resets Mon 12:00am", plus the older
+# "Claude AI usage limit reached". A transient "rate limit" or HTTP 529 is
+# not exhaustion and does not match.
+USAGE_LIMIT = re.compile(r"hit your (?:[\w-]+ )?limit|usage limit reached|\blimit\b[^\n]{0,40}\bresets\b",
+                         re.I)
+NOT_REVIEWED = {
+    "usage-limit": "The Claude subscription's usage limit was reached, so no reviewer ran. "
+                   "Re-run the failed job after the limit resets.",
+    "no-model-call": "Claude stopped before any model call (no turns, no cost), most often a "
+                     "usage limit or an expired token. Re-run the failed job once that is fixed.",
+}
+
+
+def annotation(text):
+    # Workflow-command values escape %, CR and LF.
+    return str(text).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def failure_cause(cli, stderr):
+    """usage-limit, no-model-call or None for a run that produced no result.
+    A usage-limit stop exits in well under a second at zero cost with the
+    limit message as its result, and before this check it read only
+    "claude exited 1"."""
+    text = "\n".join(t for t in ((cli or {}).get("result"), stderr) if isinstance(t, str))
+    if USAGE_LIMIT.search(text):
+        return "usage-limit"
+    if isinstance(cli, dict) and not cli.get("total_cost_usd") and (cli.get("num_turns") or 0) <= 1:
+        return "no-model-call"
+    return None
 
 
 def classify_run(ev, rc, stdout, stderr):
@@ -213,14 +250,21 @@ def classify_run(ev, rc, stdout, stderr):
             if isinstance(cli, dict) and k in cli}
     wf = ev.parse_workflow(cli.get("result")) if isinstance(cli, dict) else None
     if rc != 0 or not isinstance(cli, dict) or cli.get("is_error") or wf is None:
+        said = cli.get("result").strip() if isinstance(cli, dict) and isinstance(cli.get("result"), str) else ""
         if rc != 0:
             tail = (stderr or "").strip().splitlines()
-            why = "claude exited %d%s" % (rc, ": " + tail[-1] if tail else "")
-        elif isinstance(cli, dict) and isinstance(cli.get("result"), str):
-            why = "no workflow result in the reply: " + cli["result"].strip()[:200]
+            # `claude -p` reports a usage limit in the JSON result, not stderr.
+            last = tail[-1] if tail else said.splitlines()[-1] if said else ""
+            why = "claude exited %d%s" % (rc, ": " + last if last else "")
+        elif said:
+            why = "no workflow result in the reply: " + said[:200]
         else:
             why = "no workflow result in the reply"
-        return {"status": "error", "reason": str(why)[:300], "workflow": wf, "cli": cost}
+        cause = failure_cause(cli if isinstance(cli, dict) else None, stderr) if rc != 124 else None
+        result = {"status": "error", "reason": str(why)[:300], "workflow": wf, "cli": cost}
+        if cause:
+            result["cause"] = cause
+        return result
     why = ev.ungradable(wf)
     return {"status": "incomplete" if why else "complete", "reason": why or "",
             "workflow": wf, "cli": cost}
@@ -377,7 +421,12 @@ def render(work, mode, run_url=None):
             out.append("Findings from the reviewers that did return: %d Important, %d Nit, %d Pre-existing."
                        % (len(by["Important"]), len(by["Nit"]), len(by["Pre-existing"])))
     else:
-        out.append("**Result: not run.** %s" % cell(result.get("reason") or "unknown error", 240))
+        cause = result.get("cause") if result.get("cause") in NOT_REVIEWED else None
+        out.append(":warning: **Result: not reviewed.** No review-gate review exists for this head, "
+                   "so an empty finding list here means nothing. %s"
+                   % (NOT_REVIEWED[cause] if cause else "Re-run the failed job."))
+        out.append("")
+        out.append("Cause: %s" % cell(result.get("reason") or "unknown error", 240))
     for display in ("Important", "Nit"):
         rows = by[display]
         if not rows:
@@ -396,6 +445,8 @@ def render(work, mode, run_url=None):
         out[-1] += " [Run](%s)" % run_url
     status_obj = {"head": meta["head"], "tier": risk["tier"], "status": status,
                   "important": len(by["Important"]) if status != "error" else None}
+    if status == "error" and result.get("cause") in NOT_REVIEWED:
+        status_obj["cause"] = result["cause"]
     out += ["", "<!-- review-gate-status %s -->" % json.dumps(status_obj, sort_keys=True)]
     body = "\n".join(out) + "\n"
     with open(os.path.join(work, "comment.md"), "w", encoding="utf-8") as handle:
@@ -433,7 +484,41 @@ def post(work):
         gh("-X", "POST", "repos/%s/issues/%d/comments" % (repo, pr), "-F", "body=@" + body_path,
            "--jq", ".id")
         print("post: created the comment")
+    label_not_reviewed(work, repo, pr)
     return 0
+
+
+def reviewed_something(result):
+    """True when at least one hunter returned: a complete run, or an
+    incomplete one whose coverage is not empty."""
+    if result.get("status") == "complete":
+        return True
+    if result.get("status") != "incomplete":
+        return False
+    wf = result.get("workflow") if isinstance(result.get("workflow"), dict) else {}
+    cov = wf.get("coverage") if isinstance(wf.get("coverage"), dict) else {}
+    return not cov.get("empty") and bool(as_list(cov.get("ran")))
+
+
+def label_not_reviewed(work, repo, pr):
+    """Keep NOT_REVIEWED_LABEL on a PR whose latest run reviewed nothing, so
+    `is:merged label:review-gate-not-run` finds PRs that merged unreviewed.
+    A label failure only warns: the comment and the red check still say it."""
+    result_path = os.path.join(work, "result.json")
+    result = read_json(result_path) if os.path.exists(result_path) else {"status": "error"}
+    try:
+        if not reviewed_something(result):
+            gh("-X", "POST", "repos/%s/issues/%d/labels" % (repo, pr),
+               "-f", "labels[]=" + NOT_REVIEWED_LABEL, "--jq", ".[].name")
+            print("post: labeled %s" % NOT_REVIEWED_LABEL)
+            return
+        names = gh("repos/%s/issues/%d/labels" % (repo, pr), "--jq", ".[].name").splitlines()
+        if NOT_REVIEWED_LABEL in names:
+            gh("-X", "DELETE", "repos/%s/issues/%d/labels/%s" % (repo, pr, NOT_REVIEWED_LABEL))
+            print("post: removed %s" % NOT_REVIEWED_LABEL)
+    except subprocess.CalledProcessError as err:
+        print("::warning::could not update the %s label: %s"
+              % (NOT_REVIEWED_LABEL, annotation((err.stderr or "").strip()[:200])))
 
 
 def main(argv=None):

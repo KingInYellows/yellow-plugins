@@ -48,10 +48,21 @@ A result is `complete` only when the eval would grade it. A hunter that returned
 `null` (in `-p`, a usage-limit wait fails the agent instead of pausing), an
 empty run or a malformed result is `incomplete`, and the comment says no finding
 means nothing about the rest of the change. A crash, timeout or reply without
-workflow JSON is `error` ("not run") and fails the job, so the check shows it;
-findings and incomplete coverage never fail it. The comment ends with a
-`<!-- review-gate-status {...} -->` line (`head`, `tier`, `status`, `important`)
-for a later merge-gate reader.
+workflow JSON is `error` ("not reviewed") and fails the job, so the check shows
+it; findings and incomplete coverage never fail it. The comment ends with a
+`<!-- review-gate-status {...} -->` line (`head`, `tier`, `status`, `important`,
+and `cause` on an error) for a later merge-gate reader.
+
+An `error` run names its cause instead of only an exit code. `usage-limit`
+matches Claude Code's exhaustion message ("You've hit your weekly limit · resets
+...", "usage limit reached") in the JSON result or on stderr. Such a run ends in
+under a second at zero cost. `no-model-call` is any other stop with no turns and
+no cost, such as an expired token. The job writes an `::error` annotation, the
+comment opens with "not reviewed", and in advisory mode the `comment` job adds
+the `review-gate-not-run` label. A later run that reviews the PR removes it, so
+`is:pr is:merged label:review-gate-not-run` lists PRs that merged without a
+review. On 2026-12-13 every run failed this way and PRs #2026 to #2038 merged
+with only "claude exited 1" to show for it.
 
 The Workflow tool always runs in the background, and `claude -p` stops a
 background task once the session has been idle for
