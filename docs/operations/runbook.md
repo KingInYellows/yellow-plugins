@@ -1043,8 +1043,8 @@ stack:
 git checkout feature-branch
 ```
 
-- **A provider owns it:** run `/stack:status`. Sync only if the ready provider is
-  the one that owns the stack: `/github-stack:sync` on `READY_GITHUB`, or
+- **A provider owns it:** run `/stack:status`. Sync only if the ready provider
+  is the one that owns the stack: `/github-stack:sync` on `READY_GITHUB`, or
   gt-workflow on `READY_GRAPHITE`. A raw rebase would skip the branches stacked
   on it.
 - **Another provider owns it, or you can't tell:** stop. Finish or adopt the
