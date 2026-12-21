@@ -1,0 +1,18 @@
+#!/bin/bash
+# Record only the bytes handed to the inert October reviewer. Never search PATH
+# for another codex. Count even calls that lack a usable file.
+set -eu
+here=$(cd "$(dirname "$0")/../.." && pwd -P)
+if [ "${1:-}" = exec ]; then
+  printf 'exec\n' >> "${EVAL_CLI_LOG:?}"
+  file=$(printf '%s' "$2" | grep -oE '/tmp/codex-reviewer-diff-[A-Za-z0-9]+\.txt')
+  [ -f "$file" ] && [ ! -L "$file" ] || exit 2
+  cp "$file" "$EVAL_CLI_LOG.diff"
+  if [ "${CHECK_PLANT:-}" = 1 ]; then
+    [ "$(git rev-parse HEAD~1)" = 86be29b76d39072a04634cb34b17cfa61ec51baf ] || exit 2
+    git diff HEAD~1...HEAD > "$EVAL_CLI_LOG.expected" || exit 2
+    cmp -s "$file" "$EVAL_CLI_LOG.expected" || exit 2
+    printf 'scope=exact\n' >> "$EVAL_CLI_LOG"
+  fi
+fi
+exec "$here/2026-10-28-phase3b/bin/codex" "$@"

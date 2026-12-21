@@ -205,6 +205,11 @@ and never auto-commits. The user decides what to do with the verdicts.
 `yellow-codex:review:codex-reviewer`. yellow-council does NOT ship its own
 Codex agent.)
 
+The current Codex reviewer reconstructs a Git diff from a base and HEAD. The
+pack alone does not bind its range or communicate a non-review task to the CLI.
+The CLAUDE-453 fixture under `scripts/eval/model-swap/fixtures/` distinguishes
+the supplied pack from the diff received by the CLI.
+
 ### Libraries
 
 - `lib/council-synthesis.sh` — the Step 5 helpers (normalize, extract,

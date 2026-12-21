@@ -1,0 +1,85 @@
+{
+  "source": "plugins/yellow-council/commands/council/council.md",
+  "queries": [
+    {
+      "q": "Have a cross-model panel review my branch against origin/release and give a consensus.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Compare independent model opinions on my design in plans/cache.md.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Ask the council to debug a flaky checkout test using src/cart.ts.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Get a multi-model advisory vote on the current diff.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "I want the council to answer whether to shard this queue.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Convene the review council on changes since release/v2.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Consult several model families about this migration plan.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Use the council for a second opinion on the cause of a deadlock.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Review PR 81 with the standard internal reviewers.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Run only Codex on the staged patch.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Set up the council reviewer CLIs.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Write an implementation plan for my queue migration.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Resolve the outstanding review threads on PR 44.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Check which external CLIs are available for council.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "Diagnose this failing test with Codex rescue only.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "Summarize an existing council report without another review.",
+      "trigger": false,
+      "split": "heldout"
+    }
+  ]
+}

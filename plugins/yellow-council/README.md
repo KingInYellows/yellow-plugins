@@ -32,7 +32,10 @@ rapidfuzz` elsewhere). Run `/council:setup` to check them.
   bash "$TMP_INSTALLER"
   ```
 - **Codex CLI (optional)** — install `yellow-codex` plugin for Codex coverage.
-  Without it, the council runs with 3 of 4 reviewers.
+  Without it, the Codex slot is unavailable. The installed reviewer builds its
+  own Git diff. On a plan, debug request or question it can review unrelated
+  changes. On a review its base and file coverage can differ from the council
+  pack. A Codex verdict alone cannot confirm the requested scope.
 
 ## Usage
 
