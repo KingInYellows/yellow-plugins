@@ -1,0 +1,19 @@
+src/council_case_revise.py
+  s_daa9ac28db622f::t_ac34ed4dac4847 1-9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8875d2045fce615a81385414026389a9f88c1406",
+  "prompts": {},
+  "sessions": {
+    "s_daa9ac28db622f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29a25-8abf-7a12-ae77-954e35fb79db",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
