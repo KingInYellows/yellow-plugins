@@ -1,0 +1,37 @@
+scripts/eval/model-swap/fixtures/claude-450-agy/cases.json
+  s_ccd37448b22093::t_8cbd14062bbc70 1-16,18-34,36-37,40-41,44-45,48-104
+  s_ccd37448b22093::t_dbd9622d7d635d 17,35,38-39,42-43,46-47
+scripts/eval/model-swap/fixtures/claude-450-agy/spec.py
+  s_ccd37448b22093::t_8cbd14062bbc70 1-35
+scripts/eval/model-swap/fixtures/claude-450-agy/bin/agy
+  s_ccd37448b22093::t_14c873a731fddf 1-20
+plugins/yellow-council/tests/quota-lineage.bats
+  s_ccd37448b22093::t_1f38fe7961726f 881,893-897,902-913,916-920,922-930,933-934,936-984,986-992,999,1006
+  s_ccd37448b22093::t_dbd9622d7d635d 16,886
+  s_ccd37448b22093::t_dd4a0a7613c12a 882-885,887-892,898-901,914-915,921,931-932,935,1002-1004
+  s_ccd37448b22093::t_f3f78cda9e8aec 985,993-998,1000-1001,1005
+plugins/yellow-council/README.md
+  s_ccd37448b22093::t_806a0609ad22e2 105,108
+  s_ccd37448b22093::t_1bd5a8ad1af5b1 106-107
+plugins/yellow-council/CLAUDE.md
+  s_ccd37448b22093::t_f3f78cda9e8aec 294-295
+  s_ccd37448b22093::t_806a0609ad22e2 292-293
+.changeset/claude-450-offline.md
+  s_ccd37448b22093::t_71a08d5aad3fbb 1-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2163b2002172b46b1fbb520308154c5f0a63df96",
+  "prompts": {},
+  "sessions": {
+    "s_ccd37448b22093": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29ac2-0c5d-7e01-973f-c753c9adee83",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
