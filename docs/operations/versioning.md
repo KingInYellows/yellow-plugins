@@ -24,8 +24,9 @@ pnpm changeset
 # → Interactive CLI: select which plugins changed, choose bump level, write a summary
 # → Creates .changeset/<random-name>.md
 
-# 2. Commit the changeset file alongside your code
-gt modify -c -m "feat(yellow-core): add new brainstorm command" -m "chore: add changeset"
+# 2. Leave the changeset file and your code uncommitted, then submit both
+#    through the enabled stacked-PR provider (/stack:status first):
+#      READY_GITHUB: /github-stack:submit   READY_GRAPHITE: /smart-submit
 ```
 
 ### When cutting a release
