@@ -366,6 +366,8 @@ Expiry of a plan is not the same as non-renewal being configured.
       the date you checked. Do not infer it from this document.
 - [x] `gh-stack` 0.3.0 or later in the WSL checkouts on Hosts A, B and C
       (2026-12-09 table above).
+- [ ] Any other environment that touches those clones (native Windows sessions)
+      has `gh-stack` 0.3.0 or later, or is recorded as out of scope.
 - [x] `github-workflow` installed on Hosts A, B and C (2026-12-09).
 - [x] Pilot with throwaway `pilot/*` branches. Done on 2026-11-17: submit a
       three-layer stack, amend the bottom layer, restack, adopt two existing

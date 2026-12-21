@@ -263,7 +263,8 @@ pnpm typecheck --pretty
 **Fix and Re-run:**
 
 ```bash
-git add .
+git status --short
+# Stage only the files this fix touched, by path: git add <path>...
 # Leave the changes uncommitted, then submit with message "fix: resolve lint and type errors"
 # through the enabled stacked-PR provider (/stack:status first):
 #   READY_GITHUB: /github-stack:submit   READY_GRAPHITE: /smart-submit
@@ -806,9 +807,16 @@ git fetch upstream
 git checkout main
 git merge upstream/main
 git push origin main  # direct push to the fork's main (not managed by a stack provider)
+```
 
-# Rebase feature branch (stacked branches: /github-stack:sync or gt-workflow
-# instead, never a raw rebase and push)
+Then update the feature branch. If a stacked-PR provider tracks it, run
+`/stack:status` and sync through that provider (`/github-stack:sync`, or
+gt-workflow on `READY_GRAPHITE`). A raw rebase would skip the branches stacked
+on it.
+
+Only for a fork branch that no provider tracks:
+
+```bash
 git checkout feature-branch
 git rebase main
 git push --force-with-lease
