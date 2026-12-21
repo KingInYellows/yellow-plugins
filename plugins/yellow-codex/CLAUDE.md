@@ -38,9 +38,10 @@ reviews, a rescue path for stuck tasks, and an alternative research lens.
   `/codex:review`) use plain `codex exec` with `--output-schema` and a
   pre-written diff file — **not** `codex exec review`, which silently
   ignores `--output-schema` and returns unparsable prose.
-- **Sandbox modes:** `read-only` for review and analysis; `workspace-write` for
-  rescue and execution (Codex needs write access to debug, run tests, and stage
-  proposed fixes). Never use `danger-full-access`.
+- **Sandbox modes:** Review and analysis use `read-only`. Rescue and execution
+  currently request `workspace-write` before the parent asks for approval,
+  including on the standalone retry. Inherited MCP access remains unverified.
+  Never use `danger-full-access`.
 - **Approval mode:** Always `-c 'approval_policy="never"'` for non-interactive
   agent use (`-a` exists only at the top level on 0.140.0; `codex exec` and
   `codex exec review` reject it). Sandbox is likewise set via
