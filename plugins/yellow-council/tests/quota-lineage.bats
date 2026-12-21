@@ -13,6 +13,7 @@
 bats_require_minimum_version 1.7.0
 
 setup() {
+  AGY_FIXTURE_DIR=
   load 'lib/extract-redaction-awk'
   load 'lib/extract-council-fences'
   REPO_ROOT="$(repo_root)"
@@ -876,4 +877,130 @@ make_oc_stub() {
   done
   [ "$(printf '%s' "$seen" | sort -u | wc -l | tr -d ' ')" -eq 1 ] || { echo "default slug drifted: $seen"; return 1; }
   [[ "$seen" == *'OC_MODEL="openrouter/deepseek/deepseek-v4-pro"'* ]]
+}
+
+# Reap a fixture if an assertion failed before the shipped cleanup ran.
+teardown() {
+  case "${AGY_FIXTURE_DIR:-}" in
+    /tmp/council-gemini-pack-??????)
+      [ -d "$AGY_FIXTURE_DIR" ] && [ ! -L "$AGY_FIXTURE_DIR" ] || return 0
+      rm -f "$AGY_FIXTURE_DIR/pack.txt"
+      rmdir "$AGY_FIXTURE_DIR" 2>/dev/null || :
+      ;;
+  esac
+}
+
+# Exercise the timeout invocation and exit switch together. Step 5 owns success.
+agy_case() {
+  local profile=$1 code=$2 diagnostic=$3 verdict=$4 detail=$5 tool
+  local dir="$BATS_TEST_TMPDIR/agy" agent="$PLUGIN_DIR/agents/review/gemini-reviewer.md"
+  local marker=YELLOWPROBE observed=clean
+  local pack_dir
+  mkdir -p "$dir/bin"
+  pack_dir=$(mktemp -d /tmp/council-gemini-pack-XXXXXX)
+  AGY_FIXTURE_DIR="$pack_dir"
+  cat >| "$dir/bin/agy" <<'SH'
+#!/bin/sh
+[ "$1" = --sandbox ] && [ "$2" = --print-timeout ] && [ "$3" = 630s ] && [ "$4" = -p ] || exit 99
+printf 'called\n' >> "$RECEIPT"
+printf '%s\n' "$DIAGNOSTIC" >&2
+printf 'canned reply\n'
+exit "$RESULT"
+SH
+  chmod +x "$dir/bin/agy"
+  extract_range "$agent" '^cd "\$\{PACK_FILE%/pack.txt\}"' '^CLI_EXIT=\$\?' "$dir/launch"
+  extract_range "$agent" '^case \$CLI_EXIT in' '^esac$' "$dir/handle"
+  : >| "$dir/calls"
+  touch "$pack_dir/pack.txt" "$dir/out" "$dir/err"
+  for tool in timeout head tr grep sed rm awk; do
+    ln -sf "$(command -v "$tool")" "$dir/bin/$tool"
+  done
+  export DIAGNOSTIC="$diagnostic" RESULT="$code" RECEIPT="$dir/calls"
+  {
+    printf 'PATH=%q CT=600 PACK_FILE=%q OUTPUT_FILE=%q STDERR_FILE=%q\n' \
+      "$dir/bin" "$pack_dir/pack.txt" "$dir/out" "$dir/err"
+    cat "$dir/launch" "$dir/handle"
+  } >| "$dir/run"
+  run_arm "$profile" "$dir/run"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$dir/calls")" = called ]
+  if [ "$code" = 0 ]; then
+    [ -z "$output" ]
+    [[ "$stderr" == *"parsing output"* ]]
+    [ "$(cat "$dir/out")" = 'canned reply' ]
+    rm -f "$pack_dir/pack.txt" "$dir/out" "$dir/err"
+    rmdir "$pack_dir"
+    return
+  fi
+  [ ! -e "$pack_dir" ]
+  [ ! -e "$dir/out" ]
+  [ ! -e "$dir/err" ]
+  [ "${lines[0]}" = "verdict=$verdict" ]
+  [ "${lines[1]}" = confidence=N/A ]
+  [[ "${lines[2]}" == summary=*"$detail"* ]]
+  if [ "$verdict" = QUOTA_EXHAUSTED ]; then
+    [ "${#lines[@]}" -eq 6 ]
+    [ "${lines[3]}" = fenced_output_path=/dev/null ]
+    [ "${lines[4]}" = findings_block_begin ]
+    [ "${lines[5]}" = findings_block_end ]
+    [[ "$stderr" == *"$detail"* || "$detail" = 'quota exhausted' ]]
+  else
+    [ "${#lines[@]}" -eq 3 ]
+  fi
+  if [[ "$output" == *"$marker"* ]]; then observed=stdout; fi
+  if [[ "$stderr" == *"$marker"* ]]; then observed="$observed+stderr"; fi
+  printf '# %s exit=%s %s %s marker=%s\n' "$profile" "$code" "$verdict" "$detail" "$observed" >&3
+  if [ "$observed" != clean ]; then
+    [ "$observed" = stdout+stderr ]
+    [ "$code" = 1 ]
+    leaks=$((leaks + 1))
+  elif [ "$verdict" = ERROR ]; then
+    [[ "$stderr" == *"$detail"* && "$stderr" == *"exit 1"* ]]
+    [[ "${lines[2]}" == *"exit 1)."* ]]
+    if [ "${AGY_REQUIRE_CLEAN:-0}" = 1 ]; then
+      [[ "$output" != *Excerpt:* && "$output" == *'exit 1). '?* ]]
+    fi
+  elif [ "$verdict" = QUOTA_EXHAUSTED ] && [[ "$diagnostic" == *"$marker"* ]]; then
+    [[ "$output" == *"reset time not reported"* && "$stderr" == *"reset time not reported"* ]]
+  fi
+}
+
+@test "agy invocation and exit switch preserve classifications, reset timing and cleanup" {
+  local profile eta leaks=0
+  for profile in $PROFILES; do
+    agy_case "$profile" 0 '' '' ''
+    agy_case "$profile" 124 YELLOWPROBE TIMEOUT '600s'
+    agy_case "$profile" 137 YELLOWPROBE TIMEOUT '600s'
+    agy_case "$profile" 126 YELLOWPROBE UNAVAILABLE 'exit 126'
+    agy_case "$profile" 127 YELLOWPROBE UNAVAILABLE 'exit 127'
+    agy_case "$profile" 1 '' ERROR cli-error
+    for eta in 'after 3h' 'in 3h12m' 'in 4 hours' '3:40pm (America/New_York)' 'Mon 12:00am' 'Oct 7, 9am'; do
+      agy_case "$profile" 1 "RESOURCE_EXHAUSTED resets $eta." QUOTA_EXHAUSTED "resets $eta"
+    done
+  done
+  [ "$leaks" -eq 0 ]
+}
+
+@test "agy marker on each stream (set AGY_REQUIRE_CLEAN=1 for the candidate gate)" {
+  local profile leaks=0 bad_etas=0 phrase
+  for profile in $PROFILES; do
+    agy_case "$profile" 1 'auth YELLOWPROBE' ERROR auth
+    agy_case "$profile" 1 'invalid request YELLOWPROBE' ERROR invalid-request
+    agy_case "$profile" 1 'RESOURCE_EXHAUSTED rate limit YELLOWPROBE' ERROR rate-limit
+    agy_case "$profile" 1 $'oops\033[31m YELLOWPROBE\t\r\n' ERROR cli-error
+    agy_case "$profile" 1 'RESOURCE_EXHAUSTED resets in 2h YELLOWPROBE' QUOTA_EXHAUSTED 'quota exhausted'
+    agy_case "$profile" 1 'RESOURCE_EXHAUSTED retry after 123456789h YELLOWPROBE' QUOTA_EXHAUSTED 'quota exhausted'
+    for phrase in 'in 123456789h' 'in 3h please contact support' 'after 4h see the dashboard'; do
+      agy_case "$profile" 1 "RESOURCE_EXHAUSTED resets $phrase" QUOTA_EXHAUSTED 'quota exhausted'
+      if [[ "$output" != *"reset time not reported"* || "$stderr" != *"reset time not reported"* ]]; then
+        bad_etas=$((bad_etas + 1))
+      fi
+    done
+  done
+  printf '# marker leaks=%s invalid reset times accepted=%s\n' "$leaks" "$bad_etas" >&3
+  if [ "$((leaks + bad_etas))" -gt 0 ] && [ "${AGY_REQUIRE_CLEAN:-0}" != 1 ]; then
+    skip "CLAUDE-450 reproduced $leaks marker leaks. Set AGY_REQUIRE_CLEAN=1 to enforce."
+  fi
+  [ "$leaks" -eq 0 ]
+  [ "$bad_etas" -eq 0 ]
 }

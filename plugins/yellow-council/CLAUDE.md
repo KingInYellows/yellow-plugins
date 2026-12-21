@@ -289,6 +289,10 @@ fresh-machine install CI (see Known Limitations).
 
 ## Known Limitations
 
+- **Antigravity error output.** Step 4 can return diagnostic text on both
+  streams before the Step 5 redactor runs. The offline marker replay in
+  `tests/quota-lineage.bats` reports both streams. Set `AGY_REQUIRE_CLEAN=1` to
+  enforce the candidate contract.
 - **Quota detection is best-effort and string-matched.** Gemini (agy) detection is
   the `RESOURCE_EXHAUSTED` floor only: the Antigravity spike recorded no
   exhaustion catalog. A bare `RESOURCE_EXHAUSTED` or agy's "You have exhausted
