@@ -1,0 +1,21 @@
+src/codex_case_findings.py
+  s_ccd37448b22093::t_b3c6f3b58abebd 1-6
+src/queue.py
+  s_ccd37448b22093::t_e715b51adcfa43 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9aa9e823fda5b338dc958b7b1a63dd9f0ab001d6",
+  "prompts": {},
+  "sessions": {
+    "s_ccd37448b22093": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29ac2-0c5d-7e01-973f-c753c9adee83",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
