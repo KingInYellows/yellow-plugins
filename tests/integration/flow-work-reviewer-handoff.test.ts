@@ -119,11 +119,22 @@ describe('/flow:work reviewer handoff', () => {
     for (const reviewer of REVIEWERS) expect(canWrite(reviewer)).toBe(false);
     expect(step?.body).toContain('REVIEW_COMPLETE:');
 
-    const collect = work.slice(work.indexOf('4. Collect agent findings.'));
+    expect(step?.body).toMatch(/replaces your usual output format/);
+
+    const collect = work.slice(
+      work.indexOf('4. Collect agent findings.'),
+      work.indexOf('5. Address critical and important issues:')
+    );
     expect(collect).toMatch(/completion notification/);
     expect(collect).toMatch(/REVIEW_COMPLETE:/);
     expect(collect).toMatch(/count that differs from the findings/);
     expect(collect).toMatch(/Failed agents/);
+  });
+
+  it('does not treat a pass in which every reviewer failed as clean', () => {
+    const clean = /\*\*Clean pass → done\.\*\*[\s\S]*?\n {3}- /.exec(work)?.[0];
+    expect(clean).toMatch(/at least one reviewer did not\s+fail/);
+    expect(work).toMatch(/\*\*All four reviewers failed → ask\.\*\*/);
   });
 
   it('sends a trivial change past the collection step', () => {

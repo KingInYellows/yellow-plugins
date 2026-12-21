@@ -290,7 +290,8 @@ the Agent tool, the Agent tool's return value is not always reliable for disting
 success from complete failure. The community-adopted workaround is the
 output-file convention: each agent atomically writes a per-run result
 file with a `status` field, and the orchestrator trusts only those files.
-Never ask a read-only agent for a file; collect its final message instead.
+That rename needs `Bash`. Never ask a read-only agent for a file; collect its
+final message instead.
 
 Read [references/subagent-failure-convention.md](./references/subagent-failure-convention.md) before wiring an
 orchestrator or subagent to this convention. It defines when the

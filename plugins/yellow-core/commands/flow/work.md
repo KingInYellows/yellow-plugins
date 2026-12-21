@@ -870,10 +870,11 @@ it at a Phase 1b checkpoint.
 
    ```text
    Return every finding in your final message; it is the only thing the
-   caller sees. Give each finding a severity (P1 must fix before merge, P2
-   should fix, P3 optional), file:line, the problem and the fix. End with a
-   line of its own: REVIEW_COMPLETE: <number of findings>, 0 when there are
-   none.
+   caller sees. This format replaces your usual output format and severity
+   names. Write one numbered list item per finding: severity (P1 must fix
+   before merge, P2 should fix, P3 optional), file:line, the problem and the
+   fix. End with a line of its own: REVIEW_COMPLETE: <number of findings>, 0
+   when there are none.
    ```
 
    ```text
@@ -966,8 +967,14 @@ it at a Phase 1b checkpoint.
    these branches, so the loop never exits silently with a known P1/P2 open:
 
    - **Clean pass → done.** If the iteration's review found zero P1/P2 findings
-     REMAINING (not merely zero NEW ones), the work is polished — exit the loop
-     and proceed to step 8.
+     REMAINING (not merely zero NEW ones), and at least one reviewer did not
+     fail, the work is polished — exit the loop and proceed to step 8.
+   - **All four reviewers failed → ask.** This branch takes precedence over the
+     two below. No review completed, so zero findings is not a clean pass.
+     Use AskUserQuestion: "All four reviewers failed. [Run the review again /
+     Continue without parallel review]." On a re-run, repeat steps 3–6 as
+     another iteration. Otherwise go to step 8 and list "no parallel review
+     coverage", plus any P1/P2 findings still open, in the commit/PR body.
    - **Progress, under cap → loop.** If P1/P2 findings remain, a file changed
      this iteration, and the iteration count is below the cap (3), start another
      iteration: re-run steps 3–6, dispatching the same four reviewer agents

@@ -14,7 +14,9 @@ but is not yet shipped.
 
 **The agent must be able to write.** Use a file handoff only when the
 spawned agent has `Write` (or `Bash`) in `tools:` and not in
-`disallowedTools:`. A read-only agent, such as the yellow-core reviewers,
+`disallowedTools:`. The JSON-result shape also needs `Bash`, because the
+agent publishes its result by renaming `.tmp` to `.json`; an agent with only
+`Write` uses the artifact plus confirmation line shape. A read-only agent, such as the yellow-core reviewers,
 can never create the file: its review runs, the orchestrator finds no file
 and reports it as failed. Do not grant `Write` to get around this. Collect a
 read-only agent's final message from its completion notification instead (see
