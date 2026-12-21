@@ -51,6 +51,17 @@ skill_id() { branch_id "$SKILL_MD" '^issue_id="\$\(printf' branch_name issue_id 
   [ -z "$(delegate_id 'CLAUDE-1234567')" ]
 }
 
+@test "/linear:delegate never swaps a malformed ID for the branch's issue" {
+  [ -z "$(delegate_id 'CLAUDE-1234567' 'feat/ENG-42-fix')" ]
+  [ -z "$(delegate_id 'ABCDEFGH-12 --provider agy' 'feat/ENG-42-fix')" ]
+  [ "$(delegate_id '--provider agy' 'feat/ENG-42-fix')" = "ENG-42" ]
+}
+
+@test "/flow:plan keeps only whole issue IDs" {
+  text=$(tr '\n' ' ' <"$PLUGINS/yellow-core/commands/flow/plan.md" | tr -s ' ')
+  [[ "$text" == *'`[A-Z]{2,7}-[0-9]{1,6}` with no letter or digit directly before or after; drop an over-long one, never shorten it'* ]]
+}
+
 @test "the branch extraction in /flow:work and the skill keeps the whole key" {
   for fn in work_id skill_id; do
     [ "$($fn 'fix/MS-54-login')" = "MS-54" ]

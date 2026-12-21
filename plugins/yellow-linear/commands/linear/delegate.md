@@ -60,7 +60,11 @@ error) and the issue id:
 ISSUE_ID=$(printf '%s' "${ARGUMENTS:-}" | sed 's/<[^>]*>//g' | \
   grep -oE '(^|[^A-Za-z0-9])[A-Z]{2,7}-[0-9]{1,6}($|[^A-Za-z0-9])' | grep -oE '[A-Z]{2,7}-[0-9]{1,6}' | head -1)
 
-if [ -z "$ISSUE_ID" ]; then
+# Use the branch only when no issue was named: a malformed ID must not turn
+# into the branch's issue.
+ISSUE_ARG=$(printf '%s' "${ARGUMENTS:-}" | \
+  sed -E 's/--provider[[:space:]=]+[^[:space:]]+//g' | tr -d '[:space:]')
+if [ -z "$ISSUE_ID" ] && [ -z "$ISSUE_ARG" ]; then
   BRANCH=$(git branch --show-current 2>/dev/null || true)
   ISSUE_ID=$(printf '%s' "$BRANCH" | grep -oE '(^|[^A-Za-z0-9])[A-Z]{2,7}-[0-9]{1,6}($|[^A-Za-z0-9])' | grep -oE '[A-Z]{2,7}-[0-9]{1,6}' | head -1)
 fi
@@ -70,7 +74,8 @@ if ! printf '%s' "${ISSUE_ID:-}" | grep -qE '^[A-Z]{2,7}-[0-9]{1,6}$'; then
 fi
 ```
 
-If `ISSUE_ID` is still empty, prompt via `AskUserQuestion`.
+If `ISSUE_ID` is still empty, prompt via `AskUserQuestion`. When an argument was
+given but holds no valid ID, say so in the prompt.
 
 **C1 validation**: Call `get_issue` with the resolved ID. If not found or
 access denied, stop with an error message. Do not proceed with an unverified
