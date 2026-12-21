@@ -144,6 +144,23 @@ describe('check-upstream-pins.js — CLI hardening (#267)', () => {
     expect(result.stderr).toMatch(/404|E404|not found/i);
   });
 
+  it('scans pins that exist only in a scripts/*.sh wrapper', () => {
+    // The registry answer does not matter, so use a name that 404s.
+    const pin =
+      'this-package-does-not-exist-on-npm-registry-yellow-plugins-test@1.0.0';
+    write(
+      tmp,
+      'plugins/test-plugin/scripts/start-test.sh',
+      `#!/usr/bin/env bash\nexec npx -y ${pin}\n`
+    );
+    const result = run(tmp);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      `test-plugin / scripts/start-test.sh :: ${pin}`
+    );
+    expect(result.stdout).toContain('Total npm pins: 1');
+  });
+
   it('uppercase package names are rejected by NPM_NAME_OK before getNpmLatest runs', () => {
     // Plant an uppercase pin via the package.json scan path (mcpServers
     // args produce a different regex match). package.json deps are
