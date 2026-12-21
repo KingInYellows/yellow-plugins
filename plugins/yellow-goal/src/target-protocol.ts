@@ -269,6 +269,11 @@ export class TargetRunStreamValidator {
     };
   }
 
+  /** True once a complete run.start matched the rendered target. */
+  get started(): boolean {
+    return this.approvalId !== undefined;
+  }
+
   finish(): void {
     if (!this.summary) invalid('incomplete target-bound stream');
   }

@@ -791,6 +791,10 @@ class RealRunStreamValidator {
             ...(this.summary !== undefined ? { summary: this.summary } : {}),
         };
     }
+    /** True once a valid run.start was accepted. */
+    get started() {
+        return this.start !== undefined;
+    }
     accept(record) {
         if (this.summarySeen)
             invalid('event received after run.summary');

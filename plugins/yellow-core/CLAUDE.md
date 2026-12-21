@@ -195,7 +195,8 @@ the reference.
 - `context-observer.py`, `statusline-settings.py` (only writer of
   `statusLine.command`), `jev-category-eval.py` (manual, offline)
 - `run-research-helper.sh` — check `claude plugin list --json` at the Git root
-  and any distinct explicit session directory. Require the reported install
+  and any distinct explicit session directory (two calls on purpose, 10 s limit
+  each where `timeout` or `gtimeout` exists). Require the reported install
   path to match the source sibling or a version in the same marketplace.
   Reject mixed explicit and missing paths. When both queries omit paths,
   rank registry installs within the enabled session scopes. Use the data directory for the matching plugin ID only, including

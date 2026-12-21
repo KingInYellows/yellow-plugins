@@ -626,6 +626,10 @@ async function handleTargetRun(mode, approvalId, event) {
     roMounts,
     caps,
   });
+  if (VIOLATION_MODES.includes(mode)) {
+    if (mode === 'start-violation') start.payload.manifestHash = 'f'.repeat(64);
+    return handleViolationRun(mode, start, event);
+  }
   const failed = mode === 'worker-failed';
   const indices = mode === 'engine-error' ? [1] : [1, 2];
   const spends = indices.map((attemptIndex) => {
@@ -652,6 +656,28 @@ async function handleTargetRun(mode, approvalId, event) {
   process.exit(stderr ? 1 : 0);
 }
 
+/** Emits output the consumer must reject, then behaves like an engine that is
+ *  still working: `late-violation` needs time to finish after a valid start,
+ *  `start-violation` runs until SIGTERM and then needs time to clean up.
+ *  fake-end.json proves the engine reached its own end. */
+async function handleViolationRun(mode, start, event) {
+  const ending = raceSignalOrTimeout(mode === 'late-violation' ? 300 : 20000);
+  const rejected = event(
+    'run.spend',
+    { approvalId: start.payload.approvalId },
+    { sequence: 9 }
+  );
+  await writeOut(serializeRecords([start, rejected]));
+  const endedBy = await ending;
+  // More than a pipe buffer: blocks unless the consumer keeps reading.
+  await writeOut(`${'x'.repeat(1_048_576)}\n`);
+  await delay(100);
+  writeBundleRecord('fake-end.json', { endedBy });
+  process.exit(endedBy === 'signal' ? 1 : 0);
+}
+
+const VIOLATION_MODES = ['late-violation', 'start-violation'];
+
 async function handleRealRun() {
   captureInvocation();
   if (args.includes('--yes') || args.some((arg) => arg.startsWith('--yes='))) {
@@ -677,7 +703,7 @@ async function handleRealRun() {
   const startPayload = {
     protocolVersion: PROTOCOL_V2,
     executor: 'agx-claude-code',
-    simulation: mode === 'simulation-true',
+    simulation: ['simulation-true', 'start-violation'].includes(mode),
     targetRepositoryHonored: mode === 'target-honored',
     manifestHash: 'cd'.repeat(32),
     profile: {
@@ -704,6 +730,10 @@ async function handleRealRun() {
       targetRepositoryHonored: false,
       ...extra,
     });
+
+  if (VIOLATION_MODES.includes(mode)) {
+    return handleViolationRun(mode, start(), event);
+  }
 
   let records = [];
   let stderrError = null;
@@ -768,6 +798,17 @@ async function handleRealRun() {
       code: 'APPROVAL_CONSUMED',
       message: 'approval was already consumed',
       approvalId,
+    };
+    exitCode = 1;
+  } else if (mode === 'refusal-run-code') {
+    // A run code without events is a lost stream, not a refusal.
+    stderrError = { code: 'RUN_WORKER_FAILED', message: 'worker failed' };
+    exitCode = 1;
+  } else if (mode === 'refusal-bad-approval') {
+    stderrError = {
+      code: 'APPROVAL_CONSUMED',
+      message: 'approval was already consumed',
+      approvalId: 'invalid',
     };
     exitCode = 1;
   } else if (mode === 'double-spend') {

@@ -28,7 +28,10 @@ other projects. Match the exact plugin ID and exclude local or project rows
 outside the directory being queried. For an explicit nested session, check
 the root and the session separately. A single scoped row cannot enable both.
 Treat Git discovery errors as unknown unless Git explicitly reports no
-repository. Require a positive enabled state even on the
+repository. Git has two such messages: the usual one, and a two-line one that
+ends with "Stopping at filesystem boundary" when the project is on its own
+mount. Limit each plugin-list call to 10 seconds, so a stuck CLI is a miss.
+Require a positive enabled state even on the
 version fallback path. An empty result preserves the caller's cache miss
 contract. The agent can still proceed to an external lookup.
 

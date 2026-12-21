@@ -42,16 +42,32 @@ plugin_list_json() {
 }
 # <<< generated: plugin-list-json <<<
 
+# Bound each `claude plugin list` call above: a stuck CLI must be a cache miss,
+# not a stuck agent. Without timeout(1) or gtimeout the call runs unbounded.
+_TIMEOUT=$(command -v timeout || command -v gtimeout || true)
+claude() {
+  if [ -n "$_TIMEOUT" ]; then
+    "$_TIMEOUT" -k 2 "${RESEARCH_HELPER_LIST_TIMEOUT:-10}" claude "$@"
+  else
+    command claude "$@"
+  fi
+}
+
 # Installation records outlive workspace disables. Require a positive answer
 # for this exact plugin ID before consulting the registry or scanning versions.
 # An explicit session directory can have its own settings and install scope.
 # Without one, a Bash call's current subdirectory is not a session boundary.
 PROJECT=$(cd -P -- "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null && pwd -P) || exit 0
-# Only Git's explicit no-repository result permits a standalone session.
+# Only Git's explicit no-repository result permits a standalone session. Git
+# words it differently when the search ends at a mount point.
 # Other errors (including unsafe ownership) leave root settings unknown.
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_PREFIX GIT_CEILING_DIRECTORIES
 if ! REPO_ROOT=$(LC_ALL=C git -C "$PROJECT" rev-parse --show-toplevel 2>&1); then
-  [ "$REPO_ROOT" = 'fatal: not a git repository (or any of the parent directories): .git' ] || exit 0
+  case "$REPO_ROOT" in
+    'fatal: not a git repository (or any of the parent directories): .git') ;;
+    'fatal: not a git repository (or any parent up to mount point '*$'\nStopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).') ;;
+    *) exit 0 ;;
+  esac
   REPO_ROOT="$PROJECT"
 fi
 [ -n "$REPO_ROOT" ] && [ -d "$REPO_ROOT" ] || exit 0

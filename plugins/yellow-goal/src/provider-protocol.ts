@@ -1116,6 +1116,11 @@ export class RealRunStreamValidator {
     };
   }
 
+  /** True once a valid run.start was accepted. */
+  get started(): boolean {
+    return this.start !== undefined;
+  }
+
   accept(record: unknown): void {
     if (this.summarySeen) invalid('event received after run.summary');
     if (!isPlainObject(record)) invalid('event envelope must be a JSON object');

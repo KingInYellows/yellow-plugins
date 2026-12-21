@@ -470,7 +470,10 @@ descriptions first. Critical skills you use frequently stay listed.
 Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 Dependabot keeps most GitHub Actions SHA pins in `.github/workflows/` current;
 `anthropics/claude-code-action` is ignored in `.github/dependabot.yml`, so its
-pin is bumped by hand, in `claude.yml` and `claude-code-review.yml` together.
+pin is bumped by hand, in `claude.yml`, `claude-code-review.yml` and the
+`/setup:claude-web` template (`plugins/yellow-core/lib/claude-web-workflow.py`)
+together. Dependabot does not see that template, so refresh its
+`actions/checkout` pin in the same change.
 
 ## License
 

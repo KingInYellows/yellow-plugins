@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  readlinkSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -240,7 +241,7 @@ module.main(["--github-actions","write","api",sys.argv[2],"--save"])
   );
 
   it.each(choices)(
-    'matches the repository checkout and Claude Action pins for %s',
+    'matches the repository Claude Action pin for %s',
     (mode) => {
       const installed = readFileSync(
         resolve(__dirname, '../../.github/workflows/claude.yml'),
@@ -249,9 +250,10 @@ module.main(["--github-actions","write","api",sys.argv[2],"--save"])
       const pins = parse(installed).jobs.claude.steps.map(
         (step: { uses?: string }) => step.uses
       );
-      const [, checkout, , action] = parse(run(fence(`preview ${mode}`))).jobs
-        .summary.steps;
-      expect(pins).toContain(checkout.uses);
+      // Dependabot bumps the workflows' checkout pin but cannot see the
+      // template, so requiring a match there would fail its pull requests.
+      const [, , , action] = parse(run(fence(`preview ${mode}`))).jobs.summary
+        .steps;
       expect(pins).toContain(action.uses);
     }
   );
@@ -452,6 +454,74 @@ module.main(["--github-actions","write", "api", sys.argv[2], "--save"])
     expect(readdirSync(join(repo, '.github'))).toEqual(['workflows']);
     expect(run(write)).toContain('Wrote');
   });
+
+  it.each(['file', 'dangling symlink'])(
+    'keeps an existing example that is a %s',
+    (kind) => {
+      const save = saveBlock('api', run(fence('preview api')));
+      const missing = join(root, 'missing');
+      if (kind === 'file') writeFileSync(example, 'mine');
+      else symlinkSync(missing, example);
+      expect(run(fence('audit'))).toContain('existing_example');
+      expect(run(save)).toContain('existing_example');
+      if (kind === 'file') expect(readFileSync(example, 'utf8')).toBe('mine');
+      else expect(readlinkSync(example)).toBe(missing);
+      expect(existsSync(missing)).toBe(false);
+    }
+  );
+
+  it.each(['file', 'dangling symlink'])(
+    'does not replace or follow a %s created after the audit',
+    (kind) => {
+      const digest = saveBlock('api', run(fence('preview api')))
+        .split(' ')
+        .at(-2)!;
+      const missing = join(root, 'missing');
+      const script = `
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("workflow", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+link = os.link
+def race(*args, **kwargs):
+    if sys.argv[3] == "file":
+        with open(".github/claude.yml.example", "w") as stream:
+            stream.write("mine")
+    else:
+        os.symlink(sys.argv[4], ".github/claude.yml.example")
+    return link(*args, **kwargs)
+os.link = race
+try:
+    module.main(["--github-actions", "write", "api", sys.argv[2], "--save"])
+except FileExistsError:
+    sys.exit("exists")
+`;
+      const result = spawnSync(
+        'python3',
+        [
+          '-I',
+          '-B',
+          '-c',
+          script,
+          join(plugin, 'lib/claude-web-workflow.py'),
+          digest,
+          kind,
+          missing,
+        ],
+        { cwd: repo, encoding: 'utf8' }
+      );
+      expect(result.status).toBe(1);
+      expect(result.stderr).toBe('exists\n');
+      expect(result.stdout).toBe('');
+      expect(readdirSync(join(repo, '.github')).sort()).toEqual([
+        'claude.yml.example',
+        'workflows',
+      ]);
+      if (kind === 'file') expect(readFileSync(example, 'utf8')).toBe('mine');
+      else expect(readlinkSync(example)).toBe(missing);
+      expect(existsSync(missing)).toBe(false);
+    }
+  );
 
   it.each([false, true])(
     'reports replacement of .github (after publication: %s)',

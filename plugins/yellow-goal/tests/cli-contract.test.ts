@@ -915,6 +915,123 @@ describe('run-target-bound validation boundaries', () => {
   );
 
   it.each([
+    ['late-violation', 'timeout'],
+    ['start-violation', 'signal'],
+  ])(
+    'lets the engine reach its own end after rejected output (%s)',
+    async (mode, endedBy) => {
+      const { args, bundle } = targetArgs(mode);
+      const result = await runCli(args, targetEnv);
+      expect(result.exitCode).toBe(1);
+      const body = parseSingleJsonLine(result.stdout);
+      expect(body).toMatchObject({
+        ok: false,
+        error: {
+          code: 'GOAL_PROTOCOL_INVALID',
+          message: expect.stringContaining('check the spend ledger and bundle'),
+        },
+      });
+      expect(body).not.toHaveProperty('outcome');
+      expect(
+        JSON.parse(fs.readFileSync(path.join(bundle, 'fake-end.json'), 'utf8'))
+      ).toEqual({ endedBy });
+    }
+  );
+
+  it.each(['refusal-run-code', 'refusal-bad-approval'])(
+    'rejects an unusable v3 refusal (%s)',
+    async (mode) => {
+      const result = await runCli(targetArgs(mode).args, targetEnv);
+      expect(result.exitCode).toBe(1);
+      const body = parseSingleJsonLine(result.stdout);
+      expect(body).toMatchObject({
+        ok: false,
+        error: { code: 'GOAL_PROTOCOL_INVALID' },
+      });
+      expect(body).not.toHaveProperty('refusalCode');
+    }
+  );
+
+  it.each([
+    [['--base-sha', 'A'.repeat(40)], '--base-sha'],
+    [['--base-sha', 'a'.repeat(39)], '--base-sha'],
+    [['--max-attempts', '4'], '--max-attempts'],
+    [['--max-attempts', '0'], '--max-attempts'],
+    [['--prompt', ''], '--prompt'],
+    [['--prompt', '   '], 'cannot begin with a hyphen'],
+    [['--allowed-path', undefined], '--allowed-path'],
+    [['--required-check', undefined], '--required-check'],
+  ] as const)(
+    'rejects invalid target input before the engine starts (%j)',
+    async ([flag, value], message) => {
+      const { args, bundle } = targetArgs('bad-input');
+      if (value !== undefined) args[args.indexOf(flag) + 1] = value;
+      else while (args.includes(flag)) args.splice(args.indexOf(flag), 2);
+      const result = await runCli(args, targetEnv);
+      expect(result.exitCode).toBe(2);
+      expect(parseSingleJsonLine(result.stdout)).toMatchObject({
+        ok: false,
+        error: {
+          code: 'GOAL_INVALID_INPUT',
+          message: expect.stringContaining(message),
+        },
+      });
+      expect(fs.existsSync(bundle)).toBe(false);
+    }
+  );
+
+  it.each([
+    '--allowed-path=--yes',
+    '--required-check=--executor',
+    '--ro-mount=-x',
+    '--allowed-tool=--protocol',
+    '--model=--yes',
+  ])('never forwards a value that looks like a flag (%s)', async (extra) => {
+    const { args, bundle } = targetArgs('flag-value');
+    const result = await runCli([...args, extra], targetEnv);
+    expect(result.exitCode).toBe(2);
+    expect(parseSingleJsonLine(result.stdout)).toMatchObject({
+      error: {
+        code: 'GOAL_INVALID_INPUT',
+        message: expect.stringContaining('cannot begin with a hyphen'),
+      },
+    });
+    expect(fs.existsSync(bundle)).toBe(false);
+  });
+
+  it.each([
+    ['--base-sha', 'b'.repeat(40)],
+    ['--approval', 'other.json'],
+    ['--expected-manifest-hash', 'f'.repeat(64)],
+    ['--total-usd', '50'],
+  ])('rejects a repeated %s instead of taking the last', async (...extra) => {
+    const { args, bundle } = targetArgs('repeated');
+    const result = await runCli([...args, ...extra], targetEnv);
+    expect(result.exitCode).toBe(2);
+    expect(parseSingleJsonLine(result.stdout)).toMatchObject({
+      error: { message: 'duplicate option ' + extra[0] },
+    });
+    expect(fs.existsSync(bundle)).toBe(false);
+  });
+
+  it.each([
+    ['--preview'],
+    ['--expected-manifest-hash', targetHash],
+    ['--base-sha', baseSha],
+    ['--prompt', 'x'],
+    ['--allowed-path', 'src'],
+    ['--required-check', '{}'],
+    ['--ro-mount', 'node_modules'],
+    ['--max-attempts', '1'],
+  ])('refuses %s on run-real', async (...extra) => {
+    const result = await runCli(['run-real', 'req.json', ...extra], targetEnv);
+    expect(result.exitCode).toBe(2);
+    expect(parseSingleJsonLine(result.stdout)).toMatchObject({
+      error: { message: 'unsupported option ' + extra[0] },
+    });
+  });
+
+  it.each([
     ['0.49999999', 0],
     ['0.4999994', 1],
   ] as const)(

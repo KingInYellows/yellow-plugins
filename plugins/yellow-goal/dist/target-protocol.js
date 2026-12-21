@@ -157,6 +157,10 @@ class TargetRunStreamValidator {
             summary: this.summary,
         };
     }
+    /** True once a complete run.start matched the rendered target. */
+    get started() {
+        return this.approvalId !== undefined;
+    }
     finish() {
         if (!this.summary)
             (0, provider_protocol_js_1.invalid)('incomplete target-bound stream');

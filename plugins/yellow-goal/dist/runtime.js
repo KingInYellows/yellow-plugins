@@ -724,7 +724,7 @@ async function runRealPhases(deps, input, scratchDir, lifecycle) {
                 ? 'api-key'
                 : 'subscription',
     });
-    function runChild(argv, limits, onStdout) {
+    function runChild(argv, limits, onStdout, approvedRun = {}) {
         assertForwardingOnly(argv);
         return (0, provider_process_js_1.spawnProtocolChild)({
             bin,
@@ -734,6 +734,7 @@ async function runRealPhases(deps, input, scratchDir, lifecycle) {
             signal: controller.signal,
             limits,
             ...(onStdout !== undefined ? { onStdout } : {}),
+            ...approvedRun,
         });
     }
     const versionResult = await runChild(['version', '--json'], BOOTSTRAP_LIMITS);
@@ -819,15 +820,26 @@ async function runRealPhases(deps, input, scratchDir, lifecycle) {
         for (const record of framer.push(chunk))
             validator.accept(record);
     };
+    // The run consumes a one-use approval and can spend money, so output this
+    // validator rejects must not SIGKILL it mid-attempt: the engine still has to
+    // stop its workers and write its ledger and bundle. A run that announced the
+    // approved identity finishes under its own caps; any other is asked to stop.
+    let outputFailed = false;
+    const onOutputFailure = () => {
+        outputFailed = true;
+        return validator.started ? 'finish' : 'stop';
+    };
     let runResult;
     try {
         runResult = await runChild(runArgv, {
             maxStdoutBytes: provider_protocol_js_1.CONSUMER_LIMITS.maxStdoutBytes,
             maxStderrBytes: provider_protocol_js_1.CONSUMER_LIMITS.maxStderrBytes,
-        }, onStdout);
+        }, onStdout, { killGraceMs: provider_process_js_1.APPROVED_RUN_SIGKILL_GRACE_MS, onOutputFailure });
     }
     catch (err) {
-        attachRunDiagnostics(err, validator.snapshot.runId, validator.snapshot.eventCount);
+        attachRunDiagnostics(outputFailed && err instanceof errors_js_1.GoalEngineError
+            ? new errors_js_1.GoalEngineError(err.code, `${err.message}. The approval may be used and money spent: check the spend ledger and bundle before another run`, { localCause: err.localCause })
+            : err, validator.snapshot.runId, validator.snapshot.eventCount);
     }
     if (!runResult.forcedKill &&
         runResult.localCause !== undefined &&

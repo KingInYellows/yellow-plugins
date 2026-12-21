@@ -1,5 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.APPROVED_RUN_SIGKILL_GRACE_MS = void 0;
 exports.spawnProtocolChild = spawnProtocolChild;
 exports.buildChildEnv = buildChildEnv;
 exports.createOperationScratchDir = createOperationScratchDir;
@@ -16,6 +17,12 @@ const node_os_1 = require("node:os");
 const node_path_1 = require("node:path");
 const errors_js_1 = require("./errors.js");
 const SIGKILL_GRACE_MS = 5000;
+/**
+ * An approved run needs longer after SIGTERM: the engine gives its own worker
+ * and check process groups 5 s before SIGKILL, then records spend and rolls
+ * back an unfinished candidate. Killing it at 5 s can orphan those groups.
+ */
+exports.APPROVED_RUN_SIGKILL_GRACE_MS = 30_000;
 function mapSpawnError(error) {
     switch (error.code) {
         case 'ENOENT':
@@ -34,8 +41,8 @@ function mapSpawnError(error) {
  * ignores SIGTERM for {@link SIGKILL_GRACE_MS} is escalated to SIGKILL.
  * The promise settles exactly once, on `close`, except for spawn/stream
  * errors and byte-bound overflow, which reject immediately after best-effort
- * SIGKILL. Every timer and every active listener is released at settlement;
- * only inert no-op `error` guards stay attached so a late pipe or kill()
+ * SIGKILL (unless `onOutputFailure` defers that rejection to `close`).
+ * Every timer and every active listener is released at settlement; only inert no-op `error` guards stay attached so a late pipe or kill()
  * error after settlement can never surface as an unhandled event.
  */
 function spawnProtocolChild(opts) {
@@ -50,6 +57,7 @@ function spawnProtocolChild(opts) {
         let settled = false;
         let localCause;
         let forcedKill = false;
+        let outputFailure;
         let sigkillTimer;
         let deadlineTimer;
         const stdoutChunks = [];
@@ -101,13 +109,18 @@ function spawnProtocolChild(opts) {
             if (localCause !== undefined)
                 return;
             localCause = cause;
+            terminate();
+        }
+        function terminate() {
+            if (sigkillTimer !== undefined)
+                return;
             try {
                 child.kill('SIGTERM');
             }
             catch {
                 // Best effort: the process may already be gone.
             }
-            sigkillTimer = setTimeout(killSigkill, SIGKILL_GRACE_MS);
+            sigkillTimer = setTimeout(killSigkill, opts.killGraceMs ?? SIGKILL_GRACE_MS);
         }
         function onAbort() {
             beginCancellation('caller-cancelled');
@@ -117,21 +130,30 @@ function spawnProtocolChild(opts) {
             onAbort();
         const remainingMs = opts.deadlineAt - Date.now();
         deadlineTimer = setTimeout(() => beginCancellation('deadline'), Math.max(0, remainingMs));
-        function hardFail(err) {
-            killSigkill();
-            finish(() => reject(err instanceof errors_js_1.GoalEngineError
+        function failOutput(err) {
+            if (outputFailure !== undefined)
+                return;
+            const failure = err instanceof errors_js_1.GoalEngineError
                 ? err
-                : new errors_js_1.GoalEngineError('GOAL_PROTOCOL_TRANSPORT', String(err))));
+                : new errors_js_1.GoalEngineError('GOAL_PROTOCOL_TRANSPORT', String(err));
+            if (opts.onOutputFailure === undefined) {
+                killSigkill();
+                finish(() => reject(failure));
+                return;
+            }
+            outputFailure = failure;
+            if (opts.onOutputFailure() === 'stop')
+                terminate();
         }
         const onChildError = (error) => {
             finish(() => reject(mapSpawnError(error)));
         };
         const onStdoutData = (chunk) => {
-            if (settled)
+            if (settled || outputFailure !== undefined)
                 return;
             stdoutBytes += chunk.length;
             if (stdoutBytes > opts.limits.maxStdoutBytes) {
-                hardFail(new errors_js_1.GoalEngineError('GOAL_PROTOCOL_TRANSPORT', 'stdout exceeded its byte bound'));
+                failOutput(new errors_js_1.GoalEngineError('GOAL_PROTOCOL_TRANSPORT', 'stdout exceeded its byte bound'));
                 return;
             }
             if (opts.onStdout !== undefined) {
@@ -139,7 +161,7 @@ function spawnProtocolChild(opts) {
                     opts.onStdout(chunk);
                 }
                 catch (err) {
-                    hardFail(err);
+                    failOutput(err);
                 }
             }
             else {
@@ -147,22 +169,28 @@ function spawnProtocolChild(opts) {
             }
         };
         const onStderrData = (chunk) => {
-            if (settled)
+            if (settled || outputFailure !== undefined)
                 return;
             stderrBytes += chunk.length;
             if (stderrBytes > opts.limits.maxStderrBytes) {
-                hardFail(new errors_js_1.GoalEngineError('GOAL_PROTOCOL_TRANSPORT', 'stderr exceeded its byte bound'));
+                failOutput(new errors_js_1.GoalEngineError('GOAL_PROTOCOL_TRANSPORT', 'stderr exceeded its byte bound'));
                 return;
             }
             stderrChunks.push(chunk);
         };
         const onStdoutError = (error) => {
-            hardFail(new errors_js_1.GoalEngineError('GOAL_PROTOCOL_TRANSPORT', `stdout stream error: ${error.message}`));
+            failOutput(new errors_js_1.GoalEngineError('GOAL_PROTOCOL_TRANSPORT', `stdout stream error: ${error.message}`));
         };
         const onStderrError = (error) => {
-            hardFail(new errors_js_1.GoalEngineError('GOAL_PROTOCOL_TRANSPORT', `stderr stream error: ${error.message}`));
+            failOutput(new errors_js_1.GoalEngineError('GOAL_PROTOCOL_TRANSPORT', `stderr stream error: ${error.message}`));
         };
         const onClose = (code, signal) => {
+            const failure = outputFailure;
+            if (failure !== undefined) {
+                const end = signal ?? `exit ${String(code)}`;
+                finish(() => reject(new errors_js_1.GoalEngineError(failure.code, `${failure.message}; later output was discarded until the engine ended (${end})`, { localCause })));
+                return;
+            }
             finish(() => resolve({
                 exitCode: code,
                 signal,

@@ -3,11 +3,13 @@ import { rmSync } from 'node:fs';
 import { GoalEngineError, type GoalErrorLocalCause } from './errors.js';
 import { PINNED_ENGINE_VERSION } from './pin.js';
 import {
+  APPROVED_RUN_SIGKILL_GRACE_MS,
   buildChildEnv,
   createOperationScratchDir,
   spawnProtocolChild,
   type ProtocolChildLimits,
   type ProtocolChildResult,
+  type SpawnProtocolChildOptions,
 } from './provider-process.js';
 import {
   CONSUMER_LIMITS,
@@ -1147,7 +1149,11 @@ async function runRealPhases(
   function runChild(
     argv: readonly string[],
     limits: ProtocolChildLimits,
-    onStdout?: (chunk: Buffer) => void
+    onStdout?: (chunk: Buffer) => void,
+    approvedRun: Pick<
+      SpawnProtocolChildOptions,
+      'killGraceMs' | 'onOutputFailure'
+    > = {}
   ): Promise<ProtocolChildResult> {
     assertForwardingOnly(argv);
     return spawnProtocolChild({
@@ -1158,6 +1164,7 @@ async function runRealPhases(
       signal: controller.signal,
       limits,
       ...(onStdout !== undefined ? { onStdout } : {}),
+      ...approvedRun,
     });
   }
 
@@ -1277,6 +1284,15 @@ async function runRealPhases(
   const onStdout = (chunk: Buffer): void => {
     for (const record of framer.push(chunk)) validator.accept(record);
   };
+  // The run consumes a one-use approval and can spend money, so output this
+  // validator rejects must not SIGKILL it mid-attempt: the engine still has to
+  // stop its workers and write its ledger and bundle. A run that announced the
+  // approved identity finishes under its own caps; any other is asked to stop.
+  let outputFailed = false;
+  const onOutputFailure = (): 'finish' | 'stop' => {
+    outputFailed = true;
+    return validator.started ? 'finish' : 'stop';
+  };
   let runResult: ProtocolChildResult;
   try {
     runResult = await runChild(
@@ -1285,11 +1301,18 @@ async function runRealPhases(
         maxStdoutBytes: CONSUMER_LIMITS.maxStdoutBytes,
         maxStderrBytes: CONSUMER_LIMITS.maxStderrBytes,
       },
-      onStdout
+      onStdout,
+      { killGraceMs: APPROVED_RUN_SIGKILL_GRACE_MS, onOutputFailure }
     );
   } catch (err) {
     attachRunDiagnostics(
-      err,
+      outputFailed && err instanceof GoalEngineError
+        ? new GoalEngineError(
+            err.code,
+            `${err.message}. The approval may be used and money spent: check the spend ledger and bundle before another run`,
+            { localCause: err.localCause }
+          )
+        : err,
       validator.snapshot.runId,
       validator.snapshot.eventCount
     );

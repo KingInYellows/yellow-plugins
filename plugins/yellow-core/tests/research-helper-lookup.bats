@@ -429,6 +429,44 @@ EOF2
   done
 }
 
+@test "a search that Git ends at a mount point is a standalone session" {
+  export CLAUDE_PROJECT_DIR="$TMP/project"
+  export CLAUDE_PLUGIN_ROOT="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  export GIT_MESSAGE
+  local boundary='fatal: not a git repository (or any parent up to mount point /mnt)'
+  mkdir -p "$CLAUDE_PROJECT_DIR" "$CLAUDE_PLUGIN_ROOT"
+  make_stub_helper "$TMP/cache/yellow-plugins/yellow-research/1.4.0" lc-cache-lookup active
+  printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "$GIT_MESSAGE" >&2' 'exit 128' >"$TMP/bin/git"
+  chmod +x "$TMP/bin/git"
+  GIT_MESSAGE="$boundary"$'\n''Stopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).'
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ "$output" = "active:react" ]
+  [ "$(cat "$LIST_LOG")" = "$CLAUDE_PROJECT_DIR" ]
+  rm "$LIST_LOG"
+  for GIT_MESSAGE in "$boundary" "$boundary"$'\n''fatal: something else'; do
+    run bash "$RUNNER" lc-cache-lookup react
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+    [ ! -e "$LIST_LOG" ]
+  done
+}
+
+@test "a plugin list that never answers is a miss within the time limit" {
+  command -v timeout >/dev/null 2>&1 || command -v gtimeout >/dev/null 2>&1 || skip "no timeout"
+  export CLAUDE_PROJECT_DIR="$TMP/project"
+  export CLAUDE_PLUGIN_ROOT="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  export RESEARCH_HELPER_LIST_TIMEOUT=1
+  mkdir -p "$CLAUDE_PROJECT_DIR" "$CLAUDE_PLUGIN_ROOT"
+  make_stub_helper "$TMP/cache/yellow-plugins/yellow-research/1.4.0" lc-cache-lookup active
+  printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "$LIST_JSON"' 'sleep 30' >"$TMP/bin/claude"
+  SECONDS=0
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ "$SECONDS" -lt 15 ]
+}
+
 @test "uses the enabled nested session install over a different git-root version" {
   export EXPECT_ROOT="$TMP/project"
   export SESSION_DIR="$EXPECT_ROOT/sub"
