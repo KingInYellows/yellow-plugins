@@ -12,6 +12,7 @@ import {
   type RealRunOutcomeKind,
   type ValidatedRealSpend,
 } from './provider-protocol.js';
+import { isOverBudget, microDollars } from './spend-watch.js';
 import { oid, strings, text, type Target } from './target-manifest.js';
 
 type Fields = Record<string, unknown>;
@@ -50,10 +51,6 @@ const START_FIELDS = [
   'roMounts',
   'caps',
 ] as const;
-
-function microDollars(usd: number): number {
-  return Math.round(usd * 1e6);
-}
 
 const RUN_IDENTITY = {
   simulation: false,
@@ -339,25 +336,17 @@ export class TargetRunStreamValidator {
       durationMs,
       exitClass,
     } as AttemptSpend;
-    if (exitClass === 'success') this.checkBudget(spend);
-    this.spends.push(spend);
-  }
-
-  private checkBudget({ attemptIndex, costUsd }: AttemptSpend): void {
-    // The approved budget and remaining balance use six-decimal USD.
-    const remaining = microDollars(
-      this.target.caps.totalUsd - this.knownCost()
-    );
-    const limit = Math.min(
-      microDollars(this.target.caps.perActionUsd),
-      remaining
-    );
     if (
-      costUsd === null ||
-      (attemptIndex > 1 && remaining <= 0) ||
-      costUsd > limit / 1e6
+      exitClass === 'success' &&
+      isOverBudget(
+        this.target.caps,
+        spend.attemptIndex,
+        this.knownCost(),
+        spend.costUsd
+      )
     )
       invalid('unmetered or over-budget successful attempt');
+    this.spends.push(spend);
   }
 
   private knownCost(): number {

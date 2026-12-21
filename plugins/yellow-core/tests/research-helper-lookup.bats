@@ -465,12 +465,13 @@ EOF2
   for tool in bash cat dirname git jq perl sleep sort tail; do
     ln -s "$(type -P "$tool")" "$TMP/tools/$tool"
   done
+  # The stub's sleep is a child that holds the captured output open.
   # Only the runner gets the short PATH: bats needs rm for its own cleanup.
   for run_path in "$PATH" "$TMP/bin:$TMP/tools"; do
     printf '%s\n' "$answering" >"$TMP/bin/claude"
     run env PATH="$run_path" bash "$RUNNER" lc-cache-lookup react
     [ "$output" = "active:react" ]
-    printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "$LIST_JSON"' 'exec sleep 30' >"$TMP/bin/claude"
+    printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "$LIST_JSON"' 'sleep 30' 'exit 0' >"$TMP/bin/claude"
     SECONDS=0
     run env PATH="$run_path" bash "$RUNNER" lc-cache-lookup react
     [ "$status" -eq 0 ]

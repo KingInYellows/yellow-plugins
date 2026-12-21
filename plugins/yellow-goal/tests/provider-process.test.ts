@@ -5,11 +5,12 @@
  * event streams) is covered in runtime-protocol.test.ts via the portable
  * fake fixture.
  */
+import type { ChildProcess } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GoalEngineError } from '../src/errors.js';
 import {
@@ -18,6 +19,17 @@ import {
   spawnProtocolChild,
   type ProtocolChildLimits,
 } from '../src/provider-process.js';
+
+const spawned = vi.hoisted(() => ({ last: undefined as unknown }));
+vi.mock('node:child_process', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:child_process')>();
+  const spawn = (...args: Parameters<typeof real.spawn>): ChildProcess => {
+    const child = real.spawn(...args);
+    spawned.last = child;
+    return child;
+  };
+  return { ...real, spawn };
+});
 
 const GENEROUS_LIMITS: ProtocolChildLimits = {
   maxStdoutBytes: 1_048_576,
@@ -188,6 +200,29 @@ describe('spawnProtocolChild', () => {
       ).rejects.toMatchObject({ code: 'GOAL_PROTOCOL_INVALID' });
       expect(fs.readFileSync(marker, 'utf8')).toBe('stopped');
     });
+
+    it.each([
+      ['before', undefined, 'GOAL_PROTOCOL_TRANSPORT', /^stdout stream error/],
+      ['after', reject, 'GOAL_PROTOCOL_INVALID', /^bad record/],
+    ])(
+      'stops the child when stdout is lost %s a rejection',
+      async (_when, onStdout, code, message) => {
+        const run = spawn(
+          `process.on('SIGTERM', () => { ${end}'stopped'); process.exit(1); }); process.stdout.write('a\\n'); setTimeout(() => {}, 20000)`,
+          {
+            onStdout: onStdout ?? ((): void => {}),
+            onOutputFailure: () => 'finish',
+          }
+        );
+        const { stdout } = spawned.last as ChildProcess;
+        stdout?.once('data', () => stdout.destroy(new Error('pipe gone')));
+        await expect(run).rejects.toMatchObject({
+          code,
+          message: expect.stringMatching(message),
+        });
+        expect(fs.readFileSync(marker, 'utf8')).toBe('stopped');
+      }
+    );
 
     it('kills a child that ignores SIGTERM after killGraceMs', async () => {
       await expect(

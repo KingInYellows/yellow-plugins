@@ -1,6 +1,8 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.SpendWatch = void 0;
+exports.microDollars = microDollars;
+exports.isOverBudget = isOverBudget;
 /**
  * Watches an approved run's raw stdout for spend past its approval. It is
  * separate from the stream validators because they stop at the first rejected
@@ -9,6 +11,20 @@ exports.SpendWatch = void 0;
 const provider_protocol_js_1 = require("./provider-protocol.js");
 function microDollars(usd) {
     return Math.round(usd * 1e6);
+}
+/**
+ * Whether a successful attempt went past the approved budget. The approved
+ * budget, the summed cost and the remaining balance use six-decimal USD.
+ * An unmetered cost (null) counts as over budget.
+ */
+function isOverBudget(caps, attemptIndex, spentUsd, costUsd) {
+    if (costUsd === null)
+        return true;
+    const spent = microDollars(spentUsd) / 1e6;
+    const remaining = microDollars(caps.totalUsd - spent);
+    if (attemptIndex > 1 && remaining <= 0)
+        return true;
+    return costUsd > Math.min(microDollars(caps.perActionUsd), remaining) / 1e6;
 }
 class SpendWatch {
     approved;
@@ -72,22 +88,14 @@ class SpendWatch {
         // A garbled cost counts as unmetered, so it cannot refill the balance.
         const cost = typeof costUsd === 'number' && Number.isFinite(costUsd) && costUsd >= 0
             ? costUsd
-            : undefined;
+            : null;
         // An attempt the engine already failed may report a cost over its cap.
-        if (exitClass === 'success' && this.isOverBudget(attempt, cost))
+        const { caps } = this.approved;
+        if (caps !== undefined &&
+            exitClass === 'success' &&
+            isOverBudget(caps, attempt, this.spentUsd, cost))
             this.pastApproval = true;
         this.spentUsd += cost ?? 0;
-    }
-    isOverBudget(attempt, cost) {
-        const { caps } = this.approved;
-        if (caps === undefined)
-            return false;
-        if (cost === undefined)
-            return true;
-        const remaining = microDollars(caps.totalUsd - this.spentUsd);
-        if (attempt > 1 && remaining <= 0)
-            return true;
-        return cost > Math.min(microDollars(caps.perActionUsd), remaining) / 1e6;
     }
 }
 exports.SpendWatch = SpendWatch;

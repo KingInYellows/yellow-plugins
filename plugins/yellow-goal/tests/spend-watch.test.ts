@@ -57,6 +57,12 @@ describe('SpendWatch', () => {
     );
   });
 
+  it('rounds the spent total like the engine does', () => {
+    const caps = { perActionUsd: 1, totalUsd: 1 };
+    const output = spend(1, 0.4999995) + spend(2, 0.500001);
+    expect(exceeded(output, { maxAttempts: 3, caps })).toBe(true);
+  });
+
   it('does not let a negative cost refill the balance', () => {
     const caps = { perActionUsd: 1, totalUsd: 1 };
     const output =

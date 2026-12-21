@@ -55,7 +55,8 @@ export interface SpawnProtocolChildOptions {
    * only `tapStdout`, and the promise rejects with that failure once the child
    * closes. `finish` leaves the child running under the same deadline and
    * abort signal; `stop` sends SIGTERM first. Asked again after each later
-   * stdout chunk, so a run left to finish can still be stopped.
+   * stdout chunk, so a run left to finish can still be stopped. A stdout read
+   * error always sends SIGTERM: later output can no longer be watched.
    */
   readonly onOutputFailure?: () => 'finish' | 'stop';
 }
@@ -258,6 +259,7 @@ export function spawnProtocolChild(
           `stdout stream error: ${error.message}`
         )
       );
+      if (!settled) terminate();
     };
     const onStderrError = (error: Error): void => {
       failOutput(

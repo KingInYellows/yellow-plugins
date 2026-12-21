@@ -188,6 +188,8 @@ function spawnProtocolChild(opts) {
         };
         const onStdoutError = (error) => {
             failOutput(new errors_js_1.GoalEngineError('GOAL_PROTOCOL_TRANSPORT', `stdout stream error: ${error.message}`));
+            if (!settled)
+                terminate();
         };
         const onStderrError = (error) => {
             failOutput(new errors_js_1.GoalEngineError('GOAL_PROTOCOL_TRANSPORT', `stderr stream error: ${error.message}`));

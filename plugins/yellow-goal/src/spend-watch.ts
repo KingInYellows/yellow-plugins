@@ -14,8 +14,26 @@ export interface ApprovedSpend {
   };
 }
 
-function microDollars(usd: number): number {
+export function microDollars(usd: number): number {
   return Math.round(usd * 1e6);
+}
+
+/**
+ * Whether a successful attempt went past the approved budget. The approved
+ * budget, the summed cost and the remaining balance use six-decimal USD.
+ * An unmetered cost (null) counts as over budget.
+ */
+export function isOverBudget(
+  caps: { readonly perActionUsd: number; readonly totalUsd: number },
+  attemptIndex: number,
+  spentUsd: number,
+  costUsd: number | null
+): boolean {
+  if (costUsd === null) return true;
+  const spent = microDollars(spentUsd) / 1e6;
+  const remaining = microDollars(caps.totalUsd - spent);
+  if (attemptIndex > 1 && remaining <= 0) return true;
+  return costUsd > Math.min(microDollars(caps.perActionUsd), remaining) / 1e6;
 }
 
 export class SpendWatch {
@@ -83,19 +101,15 @@ export class SpendWatch {
     const cost =
       typeof costUsd === 'number' && Number.isFinite(costUsd) && costUsd >= 0
         ? costUsd
-        : undefined;
+        : null;
     // An attempt the engine already failed may report a cost over its cap.
-    if (exitClass === 'success' && this.isOverBudget(attempt, cost))
+    const { caps } = this.approved;
+    if (
+      caps !== undefined &&
+      exitClass === 'success' &&
+      isOverBudget(caps, attempt, this.spentUsd, cost)
+    )
       this.pastApproval = true;
     this.spentUsd += cost ?? 0;
-  }
-
-  private isOverBudget(attempt: number, cost: number | undefined): boolean {
-    const { caps } = this.approved;
-    if (caps === undefined) return false;
-    if (cost === undefined) return true;
-    const remaining = microDollars(caps.totalUsd - this.spentUsd);
-    if (attempt > 1 && remaining <= 0) return true;
-    return cost > Math.min(microDollars(caps.perActionUsd), remaining) / 1e6;
   }
 }

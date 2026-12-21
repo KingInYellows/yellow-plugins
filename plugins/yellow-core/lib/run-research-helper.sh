@@ -44,14 +44,24 @@ plugin_list_json() {
 
 # Bound each `claude plugin list` call above: a stuck CLI must be a cache miss,
 # not a stuck agent. Stock macOS has neither timeout(1) nor gtimeout, but has
-# perl: the alarm survives exec and its default action ends the CLI.
+# perl. Like timeout(1), it signals a whole process group: a CLI shim's child
+# would otherwise hold the captured output open.
 _TIMEOUT=$(command -v timeout || command -v gtimeout || true)
 claude() {
   local limit="${RESEARCH_HELPER_LIST_TIMEOUT:-10}"
   if [ -n "$_TIMEOUT" ]; then
     "$_TIMEOUT" -k 2 "$limit" claude "$@"
   else
-    perl -e 'alarm shift; exec @ARGV' "$limit" claude "$@"
+    perl -e '
+      my $limit = shift;
+      my $pid = fork;
+      exit 125 unless defined $pid;
+      if (!$pid) { setpgrp; exec { $ARGV[0] } @ARGV; exit 127 }
+      $SIG{ALRM} = sub { kill "KILL", -$pid; exit 124 };
+      alarm $limit;
+      waitpid $pid, 0;
+      exit($? & 127 ? 1 : $? >> 8);
+    ' "$limit" claude "$@"
   fi
 }
 

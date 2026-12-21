@@ -5,6 +5,7 @@ exports.validApprovalId = validApprovalId;
 /** Observable Protocol v3 evidence. Approval verification remains in goal-gen. */
 const node_util_1 = require("node:util");
 const provider_protocol_js_1 = require("./provider-protocol.js");
+const spend_watch_js_1 = require("./spend-watch.js");
 const target_manifest_js_1 = require("./target-manifest.js");
 function validApprovalId(value) {
     return ((0, target_manifest_js_1.text)(value) && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(value));
@@ -17,9 +18,6 @@ const START_FIELDS = [
     'roMounts',
     'caps',
 ];
-function microDollars(usd) {
-    return Math.round(usd * 1e6);
-}
 const RUN_IDENTITY = {
     simulation: false,
     protocolVersion: provider_protocol_js_1.PROTOCOL_V3,
@@ -109,7 +107,7 @@ function checkRejection(p, target, attempts, cost) {
     // Only a pending next attempt can stop for lack of remaining budget.
     if (stop === 'budget-exhausted' &&
         attempts < target.maxAttempts &&
-        microDollars(target.caps.totalUsd - cost) <= 0)
+        (0, spend_watch_js_1.microDollars)(target.caps.totalUsd - cost) <= 0)
         return stop;
     (0, provider_protocol_js_1.invalid)('invalid rejection');
 }
@@ -216,18 +214,10 @@ class TargetRunStreamValidator {
             durationMs,
             exitClass,
         };
-        if (exitClass === 'success')
-            this.checkBudget(spend);
-        this.spends.push(spend);
-    }
-    checkBudget({ attemptIndex, costUsd }) {
-        // The approved budget and remaining balance use six-decimal USD.
-        const remaining = microDollars(this.target.caps.totalUsd - this.knownCost());
-        const limit = Math.min(microDollars(this.target.caps.perActionUsd), remaining);
-        if (costUsd === null ||
-            (attemptIndex > 1 && remaining <= 0) ||
-            costUsd > limit / 1e6)
+        if (exitClass === 'success' &&
+            (0, spend_watch_js_1.isOverBudget)(this.target.caps, spend.attemptIndex, this.knownCost(), spend.costUsd))
             (0, provider_protocol_js_1.invalid)('unmetered or over-budget successful attempt');
+        this.spends.push(spend);
     }
     knownCost() {
         // The release reports the sum of metered costs to six decimal places.
