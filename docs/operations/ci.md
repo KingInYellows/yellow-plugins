@@ -961,8 +961,7 @@ Add to workflow (temporary debugging only):
 ### Internal Documentation
 
 - Appendix D: CI/CD Workflows
-- [CLI Contracts: Automation Integration](../contracts/cli-contracts.md#6-automation--cicd-integration)
-- [Metrics Guide](./metrics.md)
+- [CI Metrics](./metrics.md)
 
 ### External Resources
 

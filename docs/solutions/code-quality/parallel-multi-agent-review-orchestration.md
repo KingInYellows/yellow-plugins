@@ -216,10 +216,6 @@ SKILL.md ≤ 500 lines (Anthropic docs); MEMORY.md truncates at 200 lines.
   — established the parallel review pattern (11 agents, 16 findings)
 - [Yellow-Linear Multi-Agent Review](../security-issues/yellow-linear-plugin-multi-agent-code-review.md)
   — 6 agents, 19 findings, MCP plugin checklist
-- [Plugin Authoring Review Patterns](./plugin-authoring-review-patterns.md) —
-  consistency rules for plugin reviews
-- [Agent Workflow Security Patterns](../security-issues/agent-workflow-security-patterns.md)
-  — HITL, prompt injection boundaries
 - PR: https://github.com/KingInYellows/yellow-plugins/pull/11
 
 ---

@@ -634,12 +634,11 @@ Output: "Error: Missing dependency 'jq'"
 
 **Severity**: ERROR  
 **Category**: INSTALLATION  
-**Spec Reference**: CRIT-004, CRIT-011  
-**Operational Reference**: `docs/operations/uninstall.md#lifecycle-hooks`
+**Spec Reference**: CRIT-004, CRIT-011
 
 **Status**: Not defined in `errorCatalog.ts` `ERROR_CODES`, and nothing in the
-repository emits it. Kept for the uninstall flow described in
-`docs/operations/uninstall.md`.
+repository emits it. The number stays reserved so that it is not reused. Claude
+Code handles uninstall, not this repository.
 
 **Description**:  
 Uninstall command detected a lifecycle uninstall script that has not been
@@ -663,13 +662,11 @@ reviewed or whose digest no longer matches the consented version.
 
 **Severity**: ERROR  
 **Category**: INSTALLATION  
-**Spec Reference**: FR-010, CRIT-011  
-**Operational Reference**:
-`docs/operations/uninstall.md#fr-010-cache-purge-errors`
+**Spec Reference**: FR-010, CRIT-011
 
 **Status**: Not defined in `errorCatalog.ts` `ERROR_CODES`, and nothing in the
-repository emits it. Kept for the uninstall flow described in
-`docs/operations/uninstall.md`.
+repository emits it. The number stays reserved so that it is not reused. Claude
+Code handles uninstall, not this repository.
 
 **Description**:  
 Cache retention policy failed to remove one or more versions during uninstall
