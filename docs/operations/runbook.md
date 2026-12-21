@@ -215,6 +215,7 @@ node scripts/validate-plugin.js --plugin plugins/yellow-core/.claude-plugin/plug
 ```bash
 # After fixing validation errors
 git add .claude-plugin/marketplace.json plugins/
+# Submit from a worktree with only this fix: the submit skills also stage other changes.
 # Leave the changes uncommitted, then submit with message "fix: resolve schema validation errors"
 # through the enabled stacked-PR provider (/stack:status first):
 #   READY_GITHUB: /github-stack:submit   READY_GRAPHITE: /smart-submit
@@ -265,6 +266,7 @@ pnpm typecheck --pretty
 ```bash
 git status --short
 # Stage only the files this fix touched, by path: git add <path>...
+# Submit from a worktree with only this fix: the submit skills also stage other changes.
 # Leave the changes uncommitted, then submit with message "fix: resolve lint and type errors"
 # through the enabled stacked-PR provider (/stack:status first):
 #   READY_GITHUB: /github-stack:submit   READY_GRAPHITE: /smart-submit
@@ -320,6 +322,7 @@ pnpm test
 
 ```bash
 git add tests/
+# Submit from a worktree with only this fix: the submit skills also stage other changes.
 # Leave the changes uncommitted, then submit with message "fix: resolve test failures"
 # through the enabled stacked-PR provider (/stack:status first):
 #   READY_GITHUB: /github-stack:submit   READY_GRAPHITE: /smart-submit
@@ -517,6 +520,7 @@ pnpm test
 
 ```bash
 git add pnpm-lock.yaml
+# Submit from a worktree with only this fix: the submit skills also stage other changes.
 # Leave the changes uncommitted, then submit with message "fix(deps): update dependencies to resolve CVEs"
 # through the enabled stacked-PR provider (/stack:status first):
 #   READY_GITHUB: /github-stack:submit   READY_GRAPHITE: /smart-submit
@@ -809,18 +813,26 @@ git merge upstream/main
 git push origin main  # direct push to the fork's main (not managed by a stack provider)
 ```
 
-Then update the feature branch. If a stacked-PR provider tracks it, run
-`/stack:status` and sync through that provider (`/github-stack:sync`, or
-gt-workflow on `READY_GRAPHITE`). A raw rebase would skip the branches stacked
-on it.
-
-Only for a fork branch that no provider tracks:
+Then switch to the feature branch and find out which provider, if any, owns its
+stack:
 
 ```bash
 git checkout feature-branch
-git rebase main
-git push --force-with-lease
 ```
+
+- **A provider owns it:** run `/stack:status`. Sync only if the ready provider
+  is the one that owns the stack: `/github-stack:sync` on `READY_GITHUB`, or
+  gt-workflow on `READY_GRAPHITE`. A raw rebase would skip the branches stacked
+  on it.
+- **Another provider owns it, or you can't tell:** stop. Finish or adopt the
+  stack first, following
+  [Existing Graphite stacks](../stacked-prs-native-migration.md#existing-graphite-stacks).
+- **Confirmed that no provider tracks it (a plain fork branch):**
+
+  ```bash
+  git rebase main
+  git push --force-with-lease
+  ```
 
 ---
 
@@ -962,6 +974,7 @@ pnpm validate:schemas
 
 # Commit correction
 git add .claude-plugin/marketplace.json
+# Submit from a worktree with only this fix: the submit skills also stage other changes.
 # Leave the changes uncommitted, then submit with message "fix: correct text-analyzer version to 1.3.1"
 # through the enabled stacked-PR provider (/stack:status first):
 #   READY_GITHUB: /github-stack:submit   READY_GRAPHITE: /smart-submit
@@ -985,6 +998,7 @@ pnpm validate:schemas
 
 # Commit restoration
 git add .claude-plugin/marketplace.json
+# Submit from a worktree with only this fix: the submit skills also stage other changes.
 # Leave the changes uncommitted, then submit with message "fix: restore marketplace.json from previous commit"
 # through the enabled stacked-PR provider (/stack:status first):
 #   READY_GITHUB: /github-stack:submit   READY_GRAPHITE: /smart-submit
