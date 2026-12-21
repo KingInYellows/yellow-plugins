@@ -23,6 +23,9 @@ const SIGKILL_GRACE_MS = 5000;
  * back an unfinished candidate. Killing it at 5 s can orphan those groups.
  */
 exports.APPROVED_RUN_SIGKILL_GRACE_MS = 30_000;
+/** How long a surviving descendant may hold the pipes open after the child
+ *  itself ended with a pending output failure. */
+const PIPE_DRAIN_MS = 2000;
 function mapSpawnError(error) {
     switch (error.code) {
         case 'ENOENT':
@@ -60,6 +63,7 @@ function spawnProtocolChild(opts) {
         let outputFailure;
         let sigkillTimer;
         let deadlineTimer;
+        let drainTimer;
         const stdoutChunks = [];
         const stderrChunks = [];
         let stdoutBytes = 0;
@@ -69,8 +73,11 @@ function spawnProtocolChild(opts) {
                 clearTimeout(sigkillTimer);
             if (deadlineTimer !== undefined)
                 clearTimeout(deadlineTimer);
+            if (drainTimer !== undefined)
+                clearTimeout(drainTimer);
             sigkillTimer = undefined;
             deadlineTimer = undefined;
+            drainTimer = undefined;
         };
         const swallow = () => {
             // Late errors after settlement (a pipe closing under SIGKILL, or a
@@ -82,6 +89,7 @@ function spawnProtocolChild(opts) {
             child.stdout?.off('error', onStdoutError);
             child.stderr?.off('error', onStderrError);
             child.off('error', onChildError);
+            child.off('exit', boundDrain);
             child.off('close', onClose);
             child.stdout?.on('error', swallow);
             child.stderr?.on('error', swallow);
@@ -134,6 +142,19 @@ function spawnProtocolChild(opts) {
             if (opts.onOutputFailure?.() === 'stop')
                 terminate();
         }
+        /** `close` waits for every holder of the pipes; `exit` only for the child. */
+        function boundDrain() {
+            const { exitCode, signalCode } = child;
+            if (exitCode === null && signalCode === null)
+                return;
+            if (outputFailure === undefined || drainTimer !== undefined)
+                return;
+            drainTimer = setTimeout(() => {
+                onClose(exitCode, signalCode);
+                child.stdout?.destroy();
+                child.stderr?.destroy();
+            }, PIPE_DRAIN_MS);
+        }
         function failOutput(err) {
             if (outputFailure !== undefined)
                 return;
@@ -147,6 +168,7 @@ function spawnProtocolChild(opts) {
             }
             outputFailure = failure;
             stopIfAsked();
+            boundDrain();
         }
         const onChildError = (error) => {
             finish(() => reject(mapSpawnError(error)));
@@ -215,6 +237,7 @@ function spawnProtocolChild(opts) {
         child.stderr?.on('data', onStderrData);
         child.stdout?.on('error', onStdoutError);
         child.stderr?.on('error', onStderrError);
+        child.on('exit', boundDrain);
         child.on('close', onClose);
     });
 }

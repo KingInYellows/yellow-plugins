@@ -33,6 +33,7 @@ class SpendWatch {
     skipping = false;
     attempts = 0;
     spentUsd = 0;
+    attemptFailed = false;
     pastApproval = false;
     constructor(approved, maxRecordBytes) {
         this.approved = approved;
@@ -83,8 +84,10 @@ class SpendWatch {
         const { attemptIndex, costUsd, exitClass } = payload;
         this.attempts += 1;
         const attempt = Math.max(this.attempts, typeof attemptIndex === 'number' ? attemptIndex : 0);
-        if (attempt > this.approved.maxAttempts)
+        // A failed attempt ends the run, so any spend after one is unapproved.
+        if (attempt > this.approved.maxAttempts || this.attemptFailed)
             this.pastApproval = true;
+        this.attemptFailed = exitClass !== 'success';
         // A garbled cost counts as unmetered, so it cannot refill the balance.
         const cost = typeof costUsd === 'number' && Number.isFinite(costUsd) && costUsd >= 0
             ? costUsd

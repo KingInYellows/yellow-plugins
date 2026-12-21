@@ -224,6 +224,19 @@ describe('spawnProtocolChild', () => {
       }
     );
 
+    it('settles when a descendant outlives the child and holds its pipes', async () => {
+      const started = Date.now();
+      await expect(
+        spawn(
+          "const c = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 12000)'], { stdio: 'inherit' }); c.unref(); process.stdout.write('a\\n'); setTimeout(() => process.exit(0), 200)",
+          { onStdout: reject, onOutputFailure: () => 'finish' }
+        )
+      ).rejects.toMatchObject({
+        message: expect.stringMatching(/^bad record; .*\(exit 0\)$/),
+      });
+      expect(Date.now() - started).toBeLessThan(8000);
+    }, 15_000);
+
     it('kills a child that ignores SIGTERM after killGraceMs', async () => {
       await expect(
         spawn(

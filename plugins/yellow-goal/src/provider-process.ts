@@ -20,6 +20,10 @@ const SIGKILL_GRACE_MS = 5000;
  */
 export const APPROVED_RUN_SIGKILL_GRACE_MS = 30_000;
 
+/** How long a surviving descendant may hold the pipes open after the child
+ *  itself ended with a pending output failure. */
+const PIPE_DRAIN_MS = 2000;
+
 export interface ProtocolChildResult {
   readonly exitCode: number | null;
   readonly signal: NodeJS.Signals | null;
@@ -53,7 +57,7 @@ export interface SpawnProtocolChildOptions {
    * When supplied, an output failure (a thrown `onStdout`, a stream error or
    * a byte-bound overflow) no longer SIGKILLs the child. Later output reaches
    * only `tapStdout`, and the promise rejects with that failure once the child
-   * closes. `finish` leaves the child running under the same deadline and
+   * closes, or {@link PIPE_DRAIN_MS} after it exits. `finish` leaves the child running under the same deadline and
    * abort signal; `stop` sends SIGTERM first. Asked again after each later
    * stdout chunk, so a run left to finish can still be stopped. A stdout read
    * error always sends SIGTERM: later output can no longer be watched.
@@ -111,6 +115,7 @@ export function spawnProtocolChild(
     let outputFailure: GoalEngineError | undefined;
     let sigkillTimer: NodeJS.Timeout | undefined;
     let deadlineTimer: NodeJS.Timeout | undefined;
+    let drainTimer: NodeJS.Timeout | undefined;
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
     let stdoutBytes = 0;
@@ -119,8 +124,10 @@ export function spawnProtocolChild(
     const clearTimers = (): void => {
       if (sigkillTimer !== undefined) clearTimeout(sigkillTimer);
       if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);
+      if (drainTimer !== undefined) clearTimeout(drainTimer);
       sigkillTimer = undefined;
       deadlineTimer = undefined;
+      drainTimer = undefined;
     };
 
     const swallow = (): void => {
@@ -133,6 +140,7 @@ export function spawnProtocolChild(
       child.stdout?.off('error', onStdoutError);
       child.stderr?.off('error', onStderrError);
       child.off('error', onChildError);
+      child.off('exit', boundDrain);
       child.off('close', onClose);
       child.stdout?.on('error', swallow);
       child.stderr?.on('error', swallow);
@@ -193,6 +201,18 @@ export function spawnProtocolChild(
       if (opts.onOutputFailure?.() === 'stop') terminate();
     }
 
+    /** `close` waits for every holder of the pipes; `exit` only for the child. */
+    function boundDrain(): void {
+      const { exitCode, signalCode } = child;
+      if (exitCode === null && signalCode === null) return;
+      if (outputFailure === undefined || drainTimer !== undefined) return;
+      drainTimer = setTimeout(() => {
+        onClose(exitCode, signalCode);
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+      }, PIPE_DRAIN_MS);
+    }
+
     function failOutput(err: unknown): void {
       if (outputFailure !== undefined) return;
       const failure =
@@ -206,6 +226,7 @@ export function spawnProtocolChild(
       }
       outputFailure = failure;
       stopIfAsked();
+      boundDrain();
     }
 
     const onChildError = (error: Error): void => {
@@ -304,6 +325,7 @@ export function spawnProtocolChild(
     child.stderr?.on('data', onStderrData);
     child.stdout?.on('error', onStdoutError);
     child.stderr?.on('error', onStderrError);
+    child.on('exit', boundDrain);
     child.on('close', onClose);
   });
 }
