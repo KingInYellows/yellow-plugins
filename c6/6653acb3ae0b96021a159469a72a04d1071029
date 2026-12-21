@@ -1,0 +1,16 @@
+src/codex_case_findings.py
+  h_12752a115bc0ea 1-6
+src/queue.py
+  h_12752a115bc0ea 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c66653acb3ae0b96021a159469a72a04d1071029",
+  "prompts": {},
+  "humans": {
+    "h_12752a115bc0ea": {
+      "author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
