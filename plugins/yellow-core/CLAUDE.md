@@ -86,10 +86,13 @@ it before editing a command, library or the staging pipeline.
   SOL-002). `compound-lifecycle` checks it read-only in Step 4a; a met
   condition bypasses the citation gate, and autofix only marks it
   `status: stale`.
-- `knowledge-compounder` grounds each new doc before finishing: it runs
-  `scripts/validate-solutions.js --doc <path>` when the script exists, and fixes
-  any SOL-003 (cited path, commit or link that does not resolve) or marks the
-  line `(historical)`.
+- `knowledge-compounder` only drafts. `/flow:compound` shows the draft, asks, and
+  writes through `lib/compound-apply.js`; other workflows go through it with
+  `--from-caller` and never spawn the agent. Keep the agent's `disallowedTools`:
+  `memory: project` would bring Write and Edit back.
+- After a save, `/flow:compound` runs `scripts/validate-solutions.js --doc <path>`
+  when the script exists, and asks before it fixes any SOL-003 (cited path, commit
+  or link that does not resolve) or marks the line `(historical)`.
 
 ### Commands (19)
 
@@ -186,6 +189,8 @@ the reference.
   readiness change must update both
 - `remote-agent-provider-state.js` — active `remote-agent` provider for
   `/linear:delegate` and `/setup:all` Step 2.5
+- `compound-apply.js` — the only writer behind `/flow:compound`; start, preview,
+  apply
 - `flow-work-resume.js` — `/flow:work` resume evidence: `Flow-Work-Step`
   commit trailers for single-branch runs, the item's PR (via `gh`, never `gt`)
   for stack runs. Read-only; the command applies the repair
@@ -298,7 +303,7 @@ marketplace/plugins/contracts/examples/solutions targets), not inside
 
 ## Testing
 
-`bats tests/` from the plugin directory (`compound-session-start-hook`,
+`bats tests/` from the plugin directory (`compound-apply`, `compound-session-start-hook`,
 `compound-staging`, `compound-stop-hook`, `context-observer`,
 `credential-status`, `handoff`, `jev-category-eval`, `jev-prefilter`,
 `plan-commands`, `plan-status-parity`, `plan-gate-tier`, `plugin-identity`,

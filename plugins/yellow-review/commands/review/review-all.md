@@ -444,8 +444,9 @@ aggregation rules change there, propagate the same change here.
     report the result's `recoveryAction`, continue to next PR.
 
 14. **Knowledge compounding** (mirrors review-pr.md Step 9a + 9b):
-    automatic — when P0/P1/P2 findings exist, spawn
-    `knowledge-compounder`. When ruvector is available, record per-finding
+    when P0/P1/P2 findings exist, print them as Step 9a's `review-findings`
+    block and make its `Skill` call (`/flow:compound --from-caller`), which asks
+    before it writes. When ruvector is available, record per-finding
     using the same tiered-remember rules as `review-pr.md` Step 9b: **auto**
     record P0/P1, **prompted** record P2 (via `AskUserQuestion` with default
     yes), **skip** P3 entirely. Apply proper deduplication. On failure, log

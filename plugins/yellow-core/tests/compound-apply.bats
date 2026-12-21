@@ -1,0 +1,356 @@
+#!/usr/bin/env bats
+# lib/compound-apply.js is the only writer behind /flow:compound. Preview must
+# not touch the repository, and apply must write exactly what the approved
+# preview printed, solution first, or say what it did and did not write.
+
+setup() {
+  HELPER="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)/lib/compound-apply.js"
+  WORK="$(cd "$(mktemp -d)" && pwd -P)"
+  export TMPDIR="$WORK/tmp" HOME="$WORK/home"
+  unset KC_CONTEXT_BUDGET
+  mkdir -p "$TMPDIR" "$WORK/repo/docs/solutions/logic-errors"
+  cd "$WORK/repo"
+  git init -q .
+  MEMORY="$HOME/.claude/projects/$(printf '%s' "$PWD" | tr '/' '-')/memory/MEMORY.md"
+  mkdir -p "$(dirname "$MEMORY")"
+  printf '# Memory\n' >"$MEMORY"
+  OLD=docs/solutions/logic-errors/old-topic.md
+  printf -- "---\ntitle: 'Old topic'\ncategory: logic-errors\n---\n\n## Problem\n\nOld.\n" >"$OLD"
+  printf '# Concepts\n\nIntro.\n\n## gate\n\nOld words.\n\n\n## shell\n\nA stub.\n' >docs/CONCEPTS.md
+  DOC=docs/solutions/logic-errors/new-topic.md
+  begin
+}
+
+teardown() {
+  cd /
+  chmod -R u+w "$WORK" 2>/dev/null || true
+  rm -rf "$WORK"
+}
+
+begin() {
+  DIR="$(node "$HELPER" start | jq -r .dir)"
+}
+
+DOC_TEXT="---
+title: 'New topic'
+category: logic-errors
+---
+
+## Problem
+
+It broke: \`\$(whoami)\` \"quoted\".
+
+## Solution
+
+Fix it."
+
+MEMORY_TEXT='## New topic (from session 2026-12-21)
+- **Key**: fact
+- See `docs/solutions/logic-errors/new-topic.md`'
+
+# report <route> [concepts-json] [indent]
+report() {
+  local text
+  text="$(printf 'Intro words.\nCOMPOUND_RESULT {"schema":1,"status":"proposal","route":"%s","reason":"r","docs":[{"category":"logic-errors","slug":"new-topic"}],"concepts":%s}\n--- begin compound-doc-1 ---\n%s\n--- end compound-doc-1 ---\n--- begin compound-memory ---\n%s\n--- end compound-memory ---' \
+    "$1" "${2:-[]}" "$DOC_TEXT" "$MEMORY_TEXT")"
+  printf '%s</result>\n' "$text" | sed "s/^/${3:-}/" >"$DIR/report.txt"
+}
+
+amend_report() {
+  cat >"$DIR/report.txt" <<REPORT
+COMPOUND_RESULT {"schema":1,"status":"proposal","route":"DOC_ONLY","docs":[{"amend":"$1","title":"$2"}]}
+--- begin compound-doc-1 ---
+## Update — 2026-12-21
+
+More.
+--- end compound-doc-1 ---
+REPORT
+}
+
+preview() { node "$HELPER" preview --dir "$DIR" "$@"; }
+head_of() { jq -rn 'input'"$1"; }
+approve() { preview "$@" | head_of .approve_id; }
+apply() { node "$HELPER" apply --dir "$DIR" --approved "$1"; }
+tree() { find . "$MEMORY" -path ./.git -prune -o -type f -exec sha256sum {} + | sort; }
+
+@test "start and preview write nothing outside the private folder" {
+  before="$(tree)"
+  report BOTH '[{"term":"probe","definition":"A check."}]'
+  run preview
+  [ "$status" -eq 0 ]
+  [ "$(tree)" = "$before" ]
+  [ "$(stat -c %a "$DIR")" = 700 ]
+  [[ "$output" == *'It broke: `$(whoami)` "quoted".'* ]]
+  [[ "$output" == *'- **Key**: fact'* ]]
+  [[ "$output" == *'KIND: new'* ]]
+}
+
+@test "apply writes what the preview printed, byte for byte" {
+  report BOTH
+  id="$(approve)"
+  run apply "$id"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .status <<<"$output")" = written ]
+  [ "$(cat "$DOC")" = "$DOC_TEXT" ]
+  [ "$(cat "$MEMORY")" = "# Memory
+
+$MEMORY_TEXT" ]
+  [ -z "$(find docs -name '.compound-*')" ]
+}
+
+@test "an indented host report gives the same documents" {
+  report BOTH '[]' '  '
+  apply "$(approve)"
+  [ "$(cat "$DOC")" = "$DOC_TEXT" ]
+}
+
+@test "each route writes only its own files, and a memory-only entry has no dead link" {
+  report BOTH
+  apply "$(approve --route DOC_ONLY)"
+  [ -f "$DOC" ]
+  [ "$(cat "$MEMORY")" = '# Memory' ]
+  rm "$DOC"
+  begin
+  report BOTH
+  apply "$(approve --route MEMORY_ONLY)"
+  [ ! -e "$DOC" ]
+  grep -q '^- \*\*Key\*\*: fact$' "$MEMORY"
+  run grep -c new-topic.md "$MEMORY"
+  [ "$output" = 0 ]
+}
+
+@test "a reroute needs its own approval" {
+  report BOTH
+  id="$(approve)"
+  preview --route DOC_ONLY >/dev/null
+  run apply "$id"
+  [ "$status" -eq 2 ]
+  [ ! -e "$DOC" ]
+}
+
+@test "a changed report or plan needs a new approval" {
+  report BOTH
+  id="$(approve)"
+  sed -i 's/Fix it/Fix all/' "$DIR/plan.json"
+  run apply "$id"
+  [ "$status" -eq 2 ]
+  [ ! -e "$DOC" ]
+}
+
+@test "a taken slug gets the next suffix, also in the memory link" {
+  printf 'x\n' >"$DOC"
+  report BOTH
+  apply "$(approve)"
+  [ "$(cat "$DOC")" = x ]
+  [ -f "${DOC%.md}-2.md" ]
+  grep -q 'new-topic-2.md' "$MEMORY"
+}
+
+@test "a target that appears after the preview is kept and nothing is written" {
+  report BOTH
+  id="$(approve)"
+  printf 'theirs\n' >"$DOC"
+  run apply "$id"
+  [ "$status" -eq 3 ]
+  [ "$(jq -r .status <<<"$output")" = refused ]
+  [ "$(cat "$DOC")" = theirs ]
+  [ "$(cat "$MEMORY")" = '# Memory' ]
+}
+
+@test "a MEMORY.md that changed after the preview blocks the solution doc too" {
+  report BOTH
+  id="$(approve)"
+  printf 'more\n' >>"$MEMORY"
+  run apply "$id"
+  [ "$status" -eq 3 ]
+  [ ! -e "$DOC" ]
+}
+
+@test "amend appends under a rule and keeps the original text" {
+  old="$(cat "$OLD")"
+  amend_report "$OLD" "Old topic"
+  run preview
+  [[ "$output" == *"===== amend: $OLD ====="* ]]
+  apply "$(head_of .approve_id <<<"$output")"
+  [ "$(cat "$OLD")" = "$old
+
+---
+
+## Update — 2026-12-21
+
+More." ]
+}
+
+@test "amend refuses a stale, renamed, missing, archived or outside document" {
+  amend_report "$OLD" "Another title"
+  run preview
+  [ "$status" -eq 2 ]
+  amend_report docs/solutions/logic-errors/none.md "Old topic"
+  run preview
+  [ "$status" -eq 3 ]
+  for bad in docs/solutions/../../x.md docs/solutions/archived/a.md README.md /etc/passwd; do
+    amend_report "$bad" "Old topic"
+    run preview
+    [ "$status" -eq 2 ]
+  done
+  printf 'edited\n' >>"$OLD"
+  amend_report "$OLD" "Old topic"
+  run preview
+  [ "$status" -eq 3 ]
+  [[ "$output" == *'changed since the agent read it'* ]]
+}
+
+@test "a failed index write reports the solution as written, and the same call resumes" {
+  [ "$(id -u)" -ne 0 ] || MODE=root
+  report BOTH
+  id="$(approve)"
+  if [ "${MODE:-}" = root ]; then
+    # Root ignores permissions, so make the rename fail with an immutable name.
+    export NODE_OPTIONS="--require $WORK/fail.js"
+    printf 'const fs=require("fs");const r=fs.renameSync;fs.renameSync=(a,b)=>{if(b.endsWith("MEMORY.md"))throw new Error("disk full");return r(a,b)}\n' >"$WORK/fail.js"
+  else
+    chmod a-w "$(dirname "$MEMORY")"
+  fi
+  run apply "$id"
+  unset NODE_OPTIONS
+  chmod u+w "$(dirname "$MEMORY")"
+  [ "$status" -eq 4 ]
+  [ "$(jq -r '[.status, .files[].state] | join(" ")' <<<"$output")" = 'partial written failed' ]
+  [ "$(cat "$MEMORY")" = '# Memory' ]
+  run apply "$id"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^## New topic' "$MEMORY")" = 1 ]
+}
+
+@test "a second apply writes nothing, even after the doc was deleted" {
+  report BOTH
+  id="$(approve)"
+  apply "$id"
+  rm "$DOC"
+  run apply "$id"
+  [ "$status" -eq 3 ]
+  [ ! -e "$DOC" ]
+  [ "$(grep -c '^## New topic' "$MEMORY")" = 1 ]
+}
+
+@test "without MEMORY.md the entry is printed for manual copy" {
+  rm "$MEMORY"
+  begin
+  report BOTH
+  run preview
+  [[ "$output" == *'===== manual: MEMORY.md ====='* ]]
+  run apply "$(head_of .approve_id <<<"$output")"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.files[1].state' <<<"$output")" = manual ]
+  [ ! -e "$MEMORY" ]
+}
+
+@test "concepts refine in place, add new terms and leave other entries alone" {
+  report DOC_ONLY '[{"term":"Gate","definition":"New words."},{"term":"probe","definition":"A check."}]'
+  run preview
+  [[ "$output" == *'KIND: refinement'*'KIND: new'* ]]
+  apply "$(head_of .approve_id <<<"$output")"
+  [ "$(cat docs/CONCEPTS.md)" = '# Concepts
+
+Intro.
+
+## gate
+
+New words.
+
+## shell
+
+A stub.
+
+## probe
+
+A check.' ]
+}
+
+@test "over budget is reported per doc, and KC_CONTEXT_BUDGET moves the limit" {
+  report DOC_ONLY
+  [ "$(preview | head_of '.over_budget | length')" = 0 ]
+  [ "$(KC_CONTEXT_BUDGET=5 preview | head_of '.over_budget[0].sections')" = 2 ]
+}
+
+@test "drafts too large for a complete preview cannot be approved" {
+  DOC_TEXT="$DOC_TEXT
+$(head -c 28000 /dev/zero | tr '\0' x)"
+  report DOC_ONLY
+  run preview
+  [ "$(jq -r .status <<<"$output")" = too-large ]
+  [ "$(jq -r .approve_id <<<"$output")" = null ]
+  run apply anything
+  [ "$status" -eq 2 ]
+}
+
+@test "a split report writes one file per part" {
+  cat >"$DIR/report.txt" <<'REPORT'
+COMPOUND_RESULT {"schema":1,"status":"proposal","route":"DOC_ONLY","docs":[{"category":"workflow","slug":"big-a"},{"category":"workflow","slug":"big-b"}]}
+--- begin compound-doc-1 ---
+---
+category: workflow
+---
+A
+--- end compound-doc-1 ---
+--- begin compound-doc-2 ---
+---
+category: workflow
+---
+B
+--- end compound-doc-2 ---
+REPORT
+  apply "$(approve)"
+  [ -f docs/solutions/workflow/big-a.md ]
+  [ -f docs/solutions/workflow/big-b.md ]
+}
+
+@test "skip and failed results carry no approval" {
+  for kind in skip failed; do
+    printf 'COMPOUND_RESULT {"schema":1,"status":"%s","reason":"why"}\n' "$kind" >"$DIR/report.txt"
+    [ "$(preview | head_of ' | [.status, .reason, .approve_id] | tostring')" = "[\"$kind\",\"why\",null]" ]
+  done
+}
+
+@test "malformed reports are refused" {
+  while IFS='|' read -r reason line; do
+    printf '%b\n' "$line" >"$DIR/report.txt"
+    run preview
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"$reason"* ]]
+  done <<'CASES'
+expected one|Async agent launched successfully.
+does not hold|COMPOUND_RESULT {"schema":1
+unknown result schema|COMPOUND_RESULT {"schema":2,"status":"proposal"}
+needs a doc draft|COMPOUND_RESULT {"schema":1,"status":"proposal","route":"BOTH","docs":[]}
+unknown result status|COMPOUND_RESULT {"schema":1,"status":"approved","route":"BOTH"}
+expected one|COMPOUND_RESULT {"schema":1,"status":"skip"}\nCOMPOUND_RESULT {"schema":1,"status":"skip"}
+invalid category|COMPOUND_RESULT {"schema":1,"status":"proposal","route":"DOC_ONLY","docs":[{"category":"../x","slug":"a"}]}\n--- begin compound-doc-1 ---\nx\n--- end compound-doc-1 ---
+invalid slug|COMPOUND_RESULT {"schema":1,"status":"proposal","route":"DOC_ONLY","docs":[{"category":"workflow","slug":"../a"}]}\n--- begin compound-doc-1 ---\nx\n--- end compound-doc-1 ---
+no end marker|COMPOUND_RESULT {"schema":1,"status":"proposal","route":"DOC_ONLY","docs":[{"category":"workflow","slug":"a"}]}\n--- begin compound-doc-1 ---\nx
+CASES
+}
+
+@test "a write by the agent shows up as a change since start" {
+  printf 'x\n' >docs/solutions/logic-errors/sneaky.md
+  report DOC_ONLY
+  [ "$(preview | head_of '.changed_since_start[0]')" = docs/solutions/logic-errors/sneaky.md ]
+}
+
+@test "symlinked targets, foreign folders and other repositories are refused" {
+  ln -s "$WORK" docs/solutions/workflow
+  report DOC_ONLY
+  sed -i 's/logic-errors/workflow/g' "$DIR/report.txt"
+  run preview
+  [ "$status" -eq 2 ]
+  mkdir "$WORK/tmp/other"
+  run node "$HELPER" preview --dir "$WORK/tmp/other"
+  [ "$status" -eq 2 ]
+  mkdir "$WORK/repo2"
+  cd "$WORK/repo2"
+  git init -q .
+  run preview
+  [ "$status" -eq 2 ]
+  run node "$HELPER" start
+  [ "$status" -eq 2 ]
+}

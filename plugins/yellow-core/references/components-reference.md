@@ -36,12 +36,12 @@ pipeline.
 - `spec-flow-analyzer` — user flow analysis, gap identification
 - `brainstorm-orchestrator` — iterative brainstorm dialogue with research
   integration
-- `knowledge-compounder` — extract and document solved problems to
-  docs/solutions/ and MEMORY.md; a 6th Phase 1 subagent (Vocabulary Extractor)
+- `knowledge-compounder` — extract solved problems and return drafts for
+  docs/solutions/ and MEMORY.md. It has no question, Write or Edit tool;
+  `/flow:compound` shows the draft, asks and writes. A 6th Phase 1 subagent (Vocabulary Extractor)
   proposes `docs/CONCEPTS.md` glossary candidates per
-  `references/knowledge-compounder/concepts-vocabulary.md`, written by the
-  orchestrator only, inside the M3 gate (interactive-only — the background drain
-  never writes CONCEPTS.md)
+  `references/knowledge-compounder/concepts-vocabulary.md`, covered by the same
+  approval (interactive-only — the background drain never writes CONCEPTS.md)
 - `session-historian` — cross-vendor session search across Claude Code (local
   JSONL), Devin (REST API via MCP), and Codex (local directory-per-session).
   BM25 + optional ruvector cosine + recency fused via Reciprocal Rank Fusion.
@@ -92,7 +92,11 @@ pipeline.
   documented in `CONTRIBUTING.md` "Solution Docs"; use it during a draft PR so
   the doc co-ships with the code change. The `knowledge-compounder` agent runs
   Related Docs Finder before any slug derivation so legitimate updates to an
-  existing topic AMEND_EXISTING rather than creating a `-2`/`-3` suffixed file
+  existing topic AMEND_EXISTING rather than creating a `-2`/`-3` suffixed file.
+  The command owns the question and the write (`lib/compound-apply.js`).
+  `/review:pr`, `/review:all`, `compound-lifecycle` and `optimize` invoke it with
+  exactly `--from-caller` after printing their input block; none of them spawns
+  the agent directly
 - `/compound:review-staged` — manually drain the background-compounding staging
   ledger ahead of the SessionStart auto-drain threshold; AskUserQuestion M3 gate
   before any bulk write
@@ -234,8 +238,8 @@ pipeline.
 - `optimize` — run a metric-driven optimization pass with parallel candidate
   variants and an LLM-as-judge analytic rubric. Two-run order-swap recovers
   positional-bias variance; per-criterion scoring (1-5) outperforms holistic;
-  style-bias self-check flags rationale drift. Optional `knowledge-compounder`
-  hand-off writes the winner to `docs/solutions/optimizations/`
+  style-bias self-check flags rationale drift. Optional `/flow:compound`
+  hand-off saves the winner as a solution doc after approval
 - `plan-status` — canonical read-only dashboard of `plans/` (open) and
   `plans/complete/` (archived) with per-file checkbox progress; the
   `/plan:status` command is a thin wrapper over this skill. One of yellow-core's
@@ -317,6 +321,12 @@ than sourced:
   (yellow-cursor, yellow-devin, or yellow-jules) is active for
   `/linear:delegate` and `/setup:all` Step 2.5; a smaller sibling of
   `stack-provider-state.js` with no intent file and no switch plan
+- `compound-apply.js` — the only writer behind `/flow:compound`. `start` records
+  what the targets hold, `preview` prints the exact text and paths from the
+  agent's report with an `approve_id`, and `apply` writes that preview: solution
+  docs, MEMORY.md, then `docs/CONCEPTS.md`. It refuses a target that changed,
+  resumes after a partial write and applies a preview once. Tests:
+  `tests/compound-apply.bats`
 - `flow-work-resume.js` — read-only resume evidence for `/flow:work`.
   `committed-steps` lists the plan steps whose `Flow-Work-Step: <plan>#<N>`
   commit trailer is on the branch since trunk (Phase 2 step 0 ticks them);
