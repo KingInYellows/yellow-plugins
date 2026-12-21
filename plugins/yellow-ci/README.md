@@ -127,7 +127,9 @@ yellow-linear.
 ### `/ci:setup-self-hosted`
 
 Inventory available self-hosted runners and move workflow jobs onto the best
-runner by labels, OS, and live load.
+runner by labels, OS, and live load. It shows the exact `runs-on` changes and
+edits nothing until you approve them. A job that changes in the meantime is
+skipped.
 
 ```text
 /ci:setup-self-hosted

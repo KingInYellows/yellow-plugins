@@ -66,8 +66,11 @@ Three-layer plugin where each layer is independently useful:
 - `failure-analyst` — CI failure diagnosis specialist (F01-F12 pattern matching)
 - `workflow-optimizer` — GitHub Actions workflow optimization specialist
 - `runner-diagnostics` — Deep runner infrastructure investigation
-- `runner-assignment` — Runner selection and `runs-on` optimization (spawned by
-  `/ci:setup-self-hosted`)
+- `runner-assignment` — Runner selection and `runs-on` recommendations (spawned
+  by `/ci:setup-self-hosted`). Read-only: agents cannot reach the user, so the
+  command asks and `lib/runner-assignment-edits.js` is the only writer. Keep the
+  `RUNNER_ASSIGNMENT_RESULT` line in the agent, the command and the helper in
+  step, and run `scripts/eval/runner-assignment/loopback.py` after changing them
 
 ### Skills (8)
 

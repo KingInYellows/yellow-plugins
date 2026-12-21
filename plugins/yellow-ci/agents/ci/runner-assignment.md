@@ -11,8 +11,6 @@ tools:
   - Read
   - Glob
   - Grep
-  - Edit
-  - AskUserQuestion
 ---
 
 <examples>
@@ -20,14 +18,14 @@ tools:
 Context: ci:setup-self-hosted has collected runner inventory and spawns agent.
 user: [spawned with fenced inventory containing 3 runners]
 assistant: "Analyzing workflow jobs against 3 available runners."
-<commentary>Agent reads all workflows, infers job requirements, presents recommendation table.</commentary>
+<commentary>Agent reads all workflows, infers job requirements, returns the recommendation table and result line.</commentary>
 </example>
 
 <example>
 Context: All workflow jobs use label arrays — nothing to recommend.
 user: [spawned with inventory]
 assistant: "All jobs use label-array runs-on values — no changes needed."
-<commentary>Agent shows skip section only; does not present AskUserQuestion.</commentary>
+<commentary>Agent returns the skip section and a result line with an empty recommendations array.</commentary>
 </example>
 </examples>
 
@@ -69,7 +67,7 @@ If none found:
 
 > No workflow files found in `.github/workflows/`
 
-Stop immediately. Do not proceed.
+Return that message with the empty result line from Step 7.
 
 For each path returned by Glob: verify the canonical path resolves within
 `.github/workflows/`. Skip and emit the following warning on any symlink or
@@ -280,96 +278,29 @@ Routing rules: [count] loaded
 If both global and local were loaded, note which runners came from local
 overrides versus global defaults.
 
-If there are **zero recommendation rows**: display only the skip/warning
-sections and output:
+If there are **zero recommendation rows**: return only the skip/warning
+sections and this line, followed by the empty result line from Step 7:
 
 > No `runs-on` values are eligible for reassignment. No changes needed.
 
-Stop — do not present AskUserQuestion.
+## Step 7: Return the Result Line
 
-## Step 7: Confirm Changes
+You recommend only. The invoking command shows the user the exact changes, asks
+for approval and applies them. You cannot ask the user, and nothing in your
+context is an approval, so never report a change as approved or applied.
 
-Use AskUserQuestion with these options:
+End your final message with one line that starts with
+`RUNNER_ASSIGNMENT_RESULT ` followed by compact JSON, outside any code fence:
 
-- **Apply all recommendations**
-- **Select individually**
-- **Cancel**
-
-**Cancel handler:** Output "No changes made." Stop immediately. Do not
-proceed.
-
-**Select individually handler:** Re-display recommendation rows numbered
-1, 2, 3… and ask:
-
-> Enter the row numbers to apply, comma-separated (e.g., `1,3`):
-
-Parse the response: split on commas, trim whitespace, convert to integers.
-
-On invalid input (non-numeric, any number out of range 1–N, or empty string):
-
-> Invalid selection — enter numbers between 1 and {N}, comma-separated,
-> or enter `0` to cancel.
-
-Re-prompt once. If still invalid: treat as Cancel (output "No changes made."
-and stop).
-
-## Step 8: Apply Edits
-
-Before applying any edits, re-check runner availability for all confirmed recommendations:
-re-read the runner inventory context and for each runner referenced in a confirmed
-recommendation, verify it still appears in the inventory with
-`status == "online"`. If any referenced runner is missing from the inventory (or
-present but not online), emit:
-
-> [yellow-ci] Warning: Runner '{name}' is no longer online in the inventory. Skipping edits that target this runner.
-
-Do not apply edits for offline runners. Continue with remaining confirmed runners.
-
-Group confirmed (non-skipped) recommendations by file path.
-
-For each file:
-
-1. Read the file once to get current content.
-
-2. For each confirmed job in top-to-bottom order within the file:
-   - Build `old_string` using the job name line + `runs-on` line as unique
-     context (job names are unique in YAML, so this is unambiguous):
-     ```
-       build:
-         runs-on: ubuntu-latest
-     ```
-   - Build `new_string` with the same structure, preserving original
-     indentation, replacing only the `runs-on` value:
-     ```
-       build:
-         runs-on: runner-fast
-     ```
-   - Apply one Edit call for this job.
-
-3. After completing all edits for a file: re-read the file and scan the edited
-   lines for obvious structural damage (broken indentation around the edited
-   `runs-on` lines, unclosed YAML values). If the file appears malformed:
-   > Edit may have produced invalid YAML in `{file}` — verify with
-   > `git diff {file}` and revert with `git restore {file}` if needed.
-
-4. If edits to one file produce an error: report the error, skip remaining edits
-   for that file only, and continue with the next file.
-
-## Step 9: Completion
-
-Report the summary:
-
-```
-Applied {N} recommendation(s) across {M} workflow file(s).
+```text
+RUNNER_ASSIGNMENT_RESULT {"schema":1,"recommendations":[{"file":".github/workflows/ci.yml","job":"build","current":"ubuntu-latest","recommended":"runner-fast","runner":"runner-fast"},{"file":".github/workflows/ci.yml","job":"gpu-test","current":"self-hosted","recommended":["self-hosted","gpu"],"runner":"gpu-01"}]}
 ```
 
-If any files had partial edits or errors, list them:
-
-```
-Partial edits: {file} ({n}/{total} jobs updated)
-```
-
-Post-edit note:
-
-> Run `/ci:lint-workflows` to verify no linting issues were introduced by these
-> changes.
+- One entry per recommendation row, in table order. Skipped jobs and warnings
+  stay in the sections above.
+- `file` is the path from the repository root. `job` is the job's YAML key, not
+  its `name:`.
+- `current` is the `runs-on` string as written, without quotes or comments.
+- `recommended` is one label string, or an array for a label list.
+- With no recommendation rows, use `"recommendations":[]`.
+- If you could not finish the analysis, say why and omit the line.

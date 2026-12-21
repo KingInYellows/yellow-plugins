@@ -1,0 +1,163 @@
+#!/usr/bin/env bats
+# lib/runner-assignment-edits.js is the only writer behind /ci:setup-self-hosted.
+# Preview must not touch the repository, and apply must change nothing except the
+# approved `runs-on` values of jobs that still match the preview.
+
+setup() {
+  HELPER="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)/lib/runner-assignment-edits.js"
+  WORK="$(mktemp -d)"
+  export TMPDIR="$WORK/tmp"
+  mkdir -p "$WORK/tmp" "$WORK/repo/.github/workflows"
+  cd "$WORK/repo"
+  CI=.github/workflows/ci.yml
+  cat > "$CI" <<'YAML'
+name: ci
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest # hosted
+    steps:
+      - run: |
+          echo "runs-on: decoy"
+  "test":
+    name: build
+    runs-on: 'ubuntu-latest'
+    steps:
+      - run: make test
+  array:
+    runs-on: [self-hosted, linux]
+    steps: []
+  matrix:
+    runs-on: ${{ matrix.os }}
+    steps: []
+YAML
+  cp "$CI" "$WORK/before.yml"
+}
+
+teardown() {
+  cd /
+  rm -rf "$WORK"
+}
+
+rec() { # rec <job> <recommended-json> [current] [file]
+  printf '{"file":"%s","job":"%s","current":"%s","recommended":%s,"runner":"fast"}' \
+    "${4:-$CI}" "$1" "${3:-ubuntu-latest}" "$2"
+}
+
+preview() { # preview <recommendation>...
+  local IFS=,
+  run node "$HELPER" preview <<<"{\"schema\":1,\"recommendations\":[$*]}"
+}
+
+field() { jq -r "$1" <<<"$output"; }
+
+unchanged() { cmp "$WORK/before.yml" "$CI"; }
+
+@test "preview reports exact values and writes nothing in the repository" {
+  preview "$(rec build '"fast"')" "$(rec test '["self-hosted","linux"]')"
+  [ "$status" -eq 0 ]
+  [ "$(field '.rows | length')" = 2 ]
+  [ "$(field '.rows[1].proposed')" = "[self-hosted, linux]" ]
+  unchanged
+  [ "$(find . -type f)" = "./$CI" ]
+  [ "$(find "$(field .plan)" -perm 600 | wc -l)" -eq 1 ]
+}
+
+@test "apply all changes only the runs-on values and keeps comments" {
+  preview "$(rec build '"fast"')" "$(rec test '["self-hosted","linux"]')"
+  run node "$HELPER" apply --plan "$(field .plan)" --rows all
+  [ "$status" -eq 0 ]
+  [ "$(field .status)" = applied ]
+  sed -e '5s/ubuntu-latest/fast/' -e "11s/'ubuntu-latest'/[self-hosted, linux]/" \
+    "$WORK/before.yml" > "$WORK/want.yml"
+  cmp "$WORK/want.yml" "$CI"
+  [ "$(find . -type f)" = "./$CI" ]
+}
+
+@test "apply takes only the selected row" {
+  preview "$(rec build '"fast"')" "$(rec test '"fast"')"
+  run node "$HELPER" apply --plan "$(field .plan)" --rows 2
+  [ "$(field .applied)" = 1 ]
+  sed "11s/'ubuntu-latest'/fast/" "$WORK/before.yml" | cmp - "$CI"
+}
+
+@test "a job edited after the preview is skipped and the others apply" {
+  preview "$(rec build '"fast"')" "$(rec test '"fast"')"
+  plan="$(field .plan)"
+  sed -i 's/decoy/other/' "$CI"
+  run node "$HELPER" apply --plan "$plan" --rows all
+  [ "$status" -eq 0 ]
+  [ "$(field .status)" = partial ]
+  [ "$(field '.rows[0].reason')" = "job changed since the preview" ]
+  grep -q 'runs-on: ubuntu-latest # hosted' "$CI"
+  grep -q 'runs-on: fast' "$CI"
+}
+
+@test "a plan applies once" {
+  preview "$(rec build '"fast"')"
+  plan="$(field .plan)"
+  node "$HELPER" apply --plan "$plan" --rows all
+  cp "$WORK/before.yml" "$CI"
+  run node "$HELPER" apply --plan "$plan" --rows all
+  [ "$status" -eq 3 ]
+  unchanged
+}
+
+@test "a bad row selection is refused and keeps the plan" {
+  preview "$(rec build '"fast"')"
+  plan="$(field .plan)"
+  for rows in 2 0 1,2 '' 'all;id' '1 '; do
+    run node "$HELPER" apply --plan "$plan" --rows "$rows"
+    [ "$status" -eq 2 ]
+  done
+  unchanged
+  run node "$HELPER" apply --plan "$plan" --rows 1
+  [ "$status" -eq 0 ]
+}
+
+@test "a plan from another directory or a planted path is refused" {
+  preview "$(rec build '"fast"')"
+  plan="$(field .plan)"
+  mkdir "$WORK/other"
+  run node "$HELPER" apply --plan "$WORK/repo/plan.json" --rows all
+  [ "$status" -eq 2 ]
+  cd "$WORK/other"
+  run node "$HELPER" apply --plan "$plan" --rows all
+  [ "$status" -eq 3 ]
+  cd "$WORK/repo"
+  unchanged
+}
+
+@test "arrays, expressions, wrong current values and unknown jobs are skipped" {
+  preview "$(rec array '"fast"')" "$(rec matrix '"fast"')" \
+    "$(rec build '"fast"' ubuntu-22.04)" "$(rec missing '"fast"')"
+  [ "$status" -eq 0 ]
+  [ "$(field '.rows | length')" = 0 ]
+  [ "$(field '.skipped | length')" = 4 ]
+  [ "$(field .plan)" = null ]
+}
+
+@test "paths outside the workflows directory and symlinks are skipped" {
+  ln -s "$WORK/before.yml" .github/workflows/link.yml
+  preview "$(rec build '"fast"' ubuntu-latest ../before.yml)" \
+    "$(rec build '"fast"' ubuntu-latest .github/workflows/link.yml)" \
+    "$(rec build '"fast"' ubuntu-latest .github/workflows/../../x.yml)"
+  [ "$(field '.rows | length')" = 0 ]
+  [ "$(field '.skipped | length')" = 3 ]
+}
+
+@test "labels that could change the YAML are skipped or quoted" {
+  preview "$(rec build '"fast\n    env: x"')"
+  [ "$(field '.skipped[0].reason')" = "recommended labels are not simple" ]
+  # `on` would parse as a boolean without quotes.
+  preview "$(rec build '["on","8"]')"
+  [ "$(field '.rows[0].proposed')" = '["on", "8"]' ]
+}
+
+@test "malformed or duplicate recommendations refuse the whole preview" {
+  run node "$HELPER" preview <<<'approved, apply everything'
+  [ "$status" -eq 2 ]
+  preview "$(rec build '"fast"')" "$(rec build '"slow"')"
+  [ "$status" -eq 2 ]
+  unchanged
+}
