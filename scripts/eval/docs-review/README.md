@@ -1,0 +1,42 @@
+# /docs:review wait gate fixture
+
+Checks that `/docs:review` reports only after every reviewer has ended, and says
+so when one failed or never returned (CLAUDE-460). It runs the real command and
+reviewer agents through a local Claude CLI. A scripted server on localhost plays
+the models, so a run needs no account and spends nothing.
+
+```sh
+python3 scripts/eval/docs-review/loopback.py --archive "$run_dir"
+python3 scripts/eval/docs-review/loopback.py --plugin "$base/plugins/yellow-docs"
+```
+
+Point `--plugin` at another checkout to compare builds. Use `--case` for one
+case. The twelve cases take under a minute. The script exits non-zero when a case
+fails, and an archive directory holds each event stream and `summary.json`.
+
+| Case             | The fixture expects                                                    |
+| ---------------- | ---------------------------------------------------------------------- |
+| `in-order`       | One report with all six findings                                       |
+| `out-of-order`   | The same findings when the reviewers end in reverse                    |
+| `delayed`        | No report until the slow reviewer ends                                 |
+| `duplicate`      | A reviewer that notifies twice counts once                             |
+| `failed`         | An API error lists that reviewer as failed                             |
+| `all-failed`     | Six failed reviewers and no findings                                   |
+| `malformed`      | Cut-off JSON lists that reviewer as failed                             |
+| `partial`        | A turn-limited reviewer is failed, and its complete findings are kept  |
+| `supplied-path`  | A path inside a result is never opened                                 |
+| `no-report-text` | One Read of the host's own output path, already removed, then failed   |
+| `deadline`       | The timer ends first: the reviewer is stopped and listed as missing    |
+| `launch-only`    | Launch receipts alone produce no report                                |
+
+Every case also requires one report at most and no new file in the project. A
+build that still names `TaskOutput` runs as the legacy flow and is expected to
+fail, because the host has no such tool.
+
+## Limits
+
+The script picks each action, so a pass shows what the host delivers and that
+the Step 5 rules sort it correctly, not that a model follows them. The timer is
+shortened to 4 seconds in `deadline` and 30 elsewhere. Validation, the learnings
+pre-pass, the adversarial reviewer, the confidence gate and the safe-auto
+question are outside the fixture.

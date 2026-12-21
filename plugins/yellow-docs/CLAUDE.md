@@ -30,6 +30,11 @@ repository. Detects project structure and adapts analysis accordingly.
   one-per-line and aggregates sub-50 per persona for findings the
   orchestrator received (other personas may still suppress below 50 before
   dispatch returns).
+- **`/docs:review` waits on host completion notifications.** Claude Code has no
+  `TaskOutput` tool. A launch receipt is not a result, a background
+  `sleep 600` bounds the wait, and failed and missing personas are counted
+  separately. `scripts/eval/docs-review/` tests this offline; run it after
+  editing Steps 4, 5 or 7.
 
 ## Plugin Components
 
