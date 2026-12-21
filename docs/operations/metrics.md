@@ -29,8 +29,11 @@ Jobs write to `.ci-metrics/*.prom`. The upload steps and the 60-second check in
 `report-metrics` do nothing while `CI_UPLOAD_ARTIFACTS` is `'false'` in
 `validate-schemas.yml`. See [ci.md](./ci.md) for artifact names and retention.
 
-To emit a metric for a new stage:
+The script prints to standard output, so redirect it to a file. To emit a metric
+for a new stage:
 
 ```bash
-./scripts/export-ci-metrics.sh custom_stage success target=custom
+mkdir -p .ci-metrics
+./scripts/export-ci-metrics.sh custom_stage success target=custom \
+  > .ci-metrics/custom_stage.prom
 ```

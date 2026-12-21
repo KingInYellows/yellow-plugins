@@ -465,7 +465,9 @@ commit being released.
       GitHub. A local install uses only the validator bundled with the CLI, so it
       can pass when the remote one fails. On a clean machine:
   - [ ] Run `/plugin marketplace add KingInYellows/yellow-plugins#<release-branch>`
-  - [ ] Install each changed plugin with `/plugin install <id>@yellow-plugins`
+  - [ ] Install each plugin that the change affects with
+        `/plugin install <id>@yellow-plugins`. If no plugin files changed, install
+        at least one plugin, and one that uses the changed field if there is one
   - [ ] Run `claude doctor` and confirm that it reports no plugin errors
   - [ ] Confirm that the release PR's head is still the SHA you recorded. The bot
         rebuilds that branch whenever `main` changes. If it moved, repeat this
@@ -829,24 +831,22 @@ outputs.
 
 **Objective**: Confirm all expected artifacts were generated and uploaded.
 
-- [ ] Download release artifacts
+- [ ] Download the assets of the catalog release
 
   ```bash
-  VERSION=$(node -p "require('./package.json').version")
-  gh run download $(gh run list --workflow=version-packages.yml --limit 1 --json databaseId -q '.[0].databaseId')
+  VERSION=X.Y.Z  # the catalog version you released
+  gh release download "v$VERSION" --dir "release-assets-v$VERSION"
   ```
 
-- [ ] Verify artifact contents:
-  - [ ] `dist-release/yellow-plugins-vX.Y.Z.tar.gz` (source tarball)
-  - [ ] `dist-release/sbom.json` (dependency tree)
-  - [ ] `dist-release/dependencies.txt` (human-readable deps)
-  - [ ] `dist-release/SHA256SUMS.txt` (checksums)
-  - [ ] `release-notes.md` (extracted changelog)
+- [ ] Verify that the directory has all four files:
+  - [ ] `yellow-plugins-vX.Y.Z.tar.gz` (source tarball)
+  - [ ] `sbom.json` (dependency tree)
+  - [ ] `dependencies.txt` (human-readable deps)
+  - [ ] `SHA256SUMS.txt` (checksums)
 
 - [ ] Validate checksums
   ```bash
-  cd release-artifacts-v*/dist-release/
-  sha256sum -c SHA256SUMS.txt
+  (cd "release-assets-v$VERSION" && sha256sum -c SHA256SUMS.txt)
   # Expected: All files OK
   ```
 
@@ -1126,11 +1126,15 @@ This checklist enforces the following Section 4 directives:
    > again. A planned or pending version bump does not prevent this.
 
    ```bash
+   OLD=X.Y.Z  # the version you rolled back
    git fetch origin main
-   git show origin/main:package.json | grep '"version"'
-   # Expected: a version later than X.Y.Z. If not, stop.
-   git tag -d vX.Y.Z
-   git push origin :refs/tags/vX.Y.Z
+   MAIN_VERSION=$(git show origin/main:package.json | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")
+   if [ -z "$MAIN_VERSION" ] || [ "$MAIN_VERSION" = "$OLD" ]; then
+     echo "main is still at v$OLD (or unreadable); keep the tag." >&2
+   else
+     git tag -d "v$OLD"
+     git push origin ":refs/tags/v$OLD"
+   fi
    ```
 
 **Reference**: `docs/operations/postmortem-template.md`, Section 4 incident

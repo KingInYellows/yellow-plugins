@@ -946,12 +946,13 @@ gh run download <failed-run-id>
 # Revert the commit that caused the fault. Never revert a "chore: version
 # packages" commit: that brings back an old version number, which the workflow
 # either publishes again or refuses.
-git revert <commit-sha>
+# --no-commit leaves the revert uncommitted, which the submit command needs.
+git revert --no-commit <commit-sha>
 
 # Verify revert fixes validation
 pnpm validate:schemas
 
-# Submit the revert as a normal PR. If the fault was already released, include a
+# Submit it as a PR through the enabled stacked-PR provider, as in Option 2. If the fault was already released, include a
 # changeset so that the fix goes out as a new version. See release-checklist.md
 # Appendix C before touching a tag: deleting one makes the next push to main
 # publish that version again.

@@ -641,15 +641,11 @@ repository emits it. The number stays reserved so that it is not reused. Claude
 Code handles uninstall, not this repository.
 
 **Description**:  
-Uninstall command detected a lifecycle uninstall script that has not been
+Historical. Uninstall command detected a lifecycle uninstall script that has not been
 reviewed or whose digest no longer matches the consented version.
 
-**Resolution**:
-
-- Review the script preview surfaced by the CLI
-- Confirm digest matches the script content
-- Re-run `plugin uninstall <id>` after typing the consent token
-- Use `--force` only in trusted automation scenarios
+**Resolution**: None. To uninstall a plugin, use `/plugin uninstall` as described
+in the [README](../../README.md).
 
 **Related Errors**:
 
@@ -669,15 +665,11 @@ repository emits it. The number stays reserved so that it is not reused. Claude
 Code handles uninstall, not this repository.
 
 **Description**:  
-Cache retention policy failed to remove one or more versions during uninstall
+Historical. Cache retention policy failed to remove one or more versions during uninstall
 (permissions, disk I/O, pinned entries).
 
-**Resolution**:
-
-- Review CLI output for affected versions
-- Ensure `~/.claude-plugin/cache` is writable and not read-only
-- Manually remove offending cache directories and re-run cache validation
-- Re-run uninstall with `--purge-cache` if additional cleanup is required
+**Resolution**: None. To uninstall a plugin, use `/plugin uninstall` as described
+in the [README](../../README.md).
 
 ---
 

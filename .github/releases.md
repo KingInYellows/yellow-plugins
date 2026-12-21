@@ -70,8 +70,8 @@ plugin tags but not the plugin releases.
 
 The release body comes from `scripts/generate-release-notes.js`, which copies
 the entry for that version from the root `CHANGELOG.md`. Nothing writes that
-entry for you. If it is missing, the release still publishes, with only a short
-header.
+entry for you. If it is missing, the release still publishes, with placeholder
+text in its place. The script always adds a table of plugin versions.
 
 ## Troubleshooting
 
