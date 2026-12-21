@@ -1122,7 +1122,7 @@ export class RealRunStreamValidator {
   }
 
   /** True once a valid run.start was accepted. */
-  get mayFinish(): boolean {
+  get started(): boolean {
     return this.start !== undefined;
   }
 

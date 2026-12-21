@@ -45,14 +45,17 @@ export interface SpawnProtocolChildOptions {
   readonly limits: ProtocolChildLimits;
   /** When supplied, stdout chunks are streamed here and never buffered. */
   readonly onStdout?: (chunk: Buffer) => void;
+  /** Sees every stdout chunk, also after an output failure. Must not throw. */
+  readonly tapStdout?: (chunk: Buffer) => void;
   /** Delay between SIGTERM and SIGKILL; defaults to {@link SIGKILL_GRACE_MS}. */
   readonly killGraceMs?: number;
   /**
    * When supplied, an output failure (a thrown `onStdout`, a stream error or
-   * a byte-bound overflow) no longer SIGKILLs the child. Output is discarded
-   * from then on, and the promise rejects with that failure once the child
+   * a byte-bound overflow) no longer SIGKILLs the child. Later output reaches
+   * only `tapStdout`, and the promise rejects with that failure once the child
    * closes. `finish` leaves the child running under the same deadline and
-   * abort signal; `stop` sends SIGTERM first.
+   * abort signal; `stop` sends SIGTERM first. Asked again after each later
+   * stdout chunk, so a run left to finish can still be stopped.
    */
   readonly onOutputFailure?: () => 'finish' | 'stop';
 }
@@ -185,6 +188,10 @@ export function spawnProtocolChild(
       Math.max(0, remainingMs)
     );
 
+    function stopIfAsked(): void {
+      if (opts.onOutputFailure?.() === 'stop') terminate();
+    }
+
     function failOutput(err: unknown): void {
       if (outputFailure !== undefined) return;
       const failure =
@@ -197,14 +204,19 @@ export function spawnProtocolChild(
         return;
       }
       outputFailure = failure;
-      if (opts.onOutputFailure() === 'stop') terminate();
+      stopIfAsked();
     }
 
     const onChildError = (error: Error): void => {
       finish(() => reject(mapSpawnError(error as NodeJS.ErrnoException)));
     };
     const onStdoutData = (chunk: Buffer): void => {
-      if (settled || outputFailure !== undefined) return;
+      if (settled) return;
+      opts.tapStdout?.(chunk);
+      if (outputFailure !== undefined) {
+        stopIfAsked();
+        return;
+      }
       stdoutBytes += chunk.length;
       if (stdoutBytes > opts.limits.maxStdoutBytes) {
         failOutput(

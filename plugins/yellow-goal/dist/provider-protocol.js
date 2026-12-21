@@ -796,7 +796,7 @@ class RealRunStreamValidator {
         };
     }
     /** True once a valid run.start was accepted. */
-    get mayFinish() {
+    get started() {
         return this.start !== undefined;
     }
     accept(record) {

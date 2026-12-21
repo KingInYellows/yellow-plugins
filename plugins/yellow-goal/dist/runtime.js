@@ -14,6 +14,7 @@ const pin_js_1 = require("./pin.js");
 const provider_process_js_1 = require("./provider-process.js");
 const provider_protocol_js_1 = require("./provider-protocol.js");
 const spawn_js_1 = require("./spawn.js");
+const spend_watch_js_1 = require("./spend-watch.js");
 const target_manifest_js_1 = require("./target-manifest.js");
 const target_protocol_js_1 = require("./target-protocol.js");
 function firstJsonLine(text) {
@@ -796,13 +797,17 @@ async function runRealPhases(deps, input, scratchDir, lifecycle) {
         '--',
         input.request,
     ];
+    const maxRecordBytes = Math.min(provider_protocol_js_1.CONSUMER_LIMITS.maxEventBytes, capabilities.limits.maxEventBytes);
     const framer = new provider_protocol_js_1.JsonLinesFramer({
-        maxRecordBytes: Math.min(provider_protocol_js_1.CONSUMER_LIMITS.maxEventBytes, capabilities.limits.maxEventBytes),
+        maxRecordBytes,
         maxTotalBytes: provider_protocol_js_1.CONSUMER_LIMITS.maxStdoutBytes,
     });
-    const validator = 'baseSha' in input
-        ? new target_protocol_js_1.TargetRunStreamValidator((0, target_manifest_js_1.validateTargetManifest)(manifest, input))
+    const target = 'baseSha' in input ? (0, target_manifest_js_1.validateTargetManifest)(manifest, input) : undefined;
+    const validator = target
+        ? new target_protocol_js_1.TargetRunStreamValidator(target)
         : new provider_protocol_js_1.RealRunStreamValidator();
+    // A v2 run makes one attempt.
+    const spendWatch = new spend_watch_js_1.SpendWatch(target ?? { maxAttempts: 1 }, maxRecordBytes);
     if ('baseSha' in input && input.preview) {
         return {
             engineVersion,
@@ -824,18 +829,22 @@ async function runRealPhases(deps, input, scratchDir, lifecycle) {
     // validator rejects must not SIGKILL it mid-attempt: the engine still has to
     // stop its workers and write its ledger and bundle. A run that announced the
     // approved identity finishes under its own caps. One that never did, or that
-    // reports spend past the approval, is asked to stop.
+    // reports spend past the approval at any point, is asked to stop.
     let outputFailed = false;
     const onOutputFailure = () => {
         outputFailed = true;
-        return validator.mayFinish ? 'finish' : 'stop';
+        return validator.started && !spendWatch.exceeded ? 'finish' : 'stop';
     };
     let runResult;
     try {
         runResult = await runChild(runArgv, {
             maxStdoutBytes: provider_protocol_js_1.CONSUMER_LIMITS.maxStdoutBytes,
             maxStderrBytes: provider_protocol_js_1.CONSUMER_LIMITS.maxStderrBytes,
-        }, onStdout, { killGraceMs: provider_process_js_1.APPROVED_RUN_SIGKILL_GRACE_MS, onOutputFailure });
+        }, onStdout, {
+            killGraceMs: provider_process_js_1.APPROVED_RUN_SIGKILL_GRACE_MS,
+            tapStdout: (chunk) => spendWatch.push(chunk),
+            onOutputFailure,
+        });
     }
     catch (err) {
         attachRunDiagnostics(outputFailed && err instanceof errors_js_1.GoalEngineError

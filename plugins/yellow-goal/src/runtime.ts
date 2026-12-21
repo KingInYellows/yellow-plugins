@@ -34,6 +34,7 @@ import {
 } from './provider-protocol.js';
 import type { SpawnEngine, SpawnResult } from './spawn.js';
 import { resolveEngineBin } from './spawn.js';
+import { SpendWatch } from './spend-watch.js';
 import { validateTargetManifest } from './target-manifest.js';
 import {
   TargetRunStreamValidator,
@@ -1152,7 +1153,7 @@ async function runRealPhases(
     onStdout?: (chunk: Buffer) => void,
     approvedRun: Pick<
       SpawnProtocolChildOptions,
-      'killGraceMs' | 'onOutputFailure'
+      'killGraceMs' | 'tapStdout' | 'onOutputFailure'
     > = {}
   ): Promise<ProtocolChildResult> {
     assertForwardingOnly(argv);
@@ -1252,17 +1253,24 @@ async function runRealPhases(
     '--',
     input.request,
   ];
+  const maxRecordBytes = Math.min(
+    CONSUMER_LIMITS.maxEventBytes,
+    capabilities.limits.maxEventBytes
+  );
   const framer = new JsonLinesFramer({
-    maxRecordBytes: Math.min(
-      CONSUMER_LIMITS.maxEventBytes,
-      capabilities.limits.maxEventBytes
-    ),
+    maxRecordBytes,
     maxTotalBytes: CONSUMER_LIMITS.maxStdoutBytes,
   });
-  const validator =
-    'baseSha' in input
-      ? new TargetRunStreamValidator(validateTargetManifest(manifest, input))
-      : new RealRunStreamValidator();
+  const target =
+    'baseSha' in input ? validateTargetManifest(manifest, input) : undefined;
+  const validator = target
+    ? new TargetRunStreamValidator(target)
+    : new RealRunStreamValidator();
+  // A v2 run makes one attempt.
+  const spendWatch = new SpendWatch(
+    target ?? { maxAttempts: 1 },
+    maxRecordBytes
+  );
   if ('baseSha' in input && input.preview) {
     return {
       engineVersion,
@@ -1288,11 +1296,11 @@ async function runRealPhases(
   // validator rejects must not SIGKILL it mid-attempt: the engine still has to
   // stop its workers and write its ledger and bundle. A run that announced the
   // approved identity finishes under its own caps. One that never did, or that
-  // reports spend past the approval, is asked to stop.
+  // reports spend past the approval at any point, is asked to stop.
   let outputFailed = false;
   const onOutputFailure = (): 'finish' | 'stop' => {
     outputFailed = true;
-    return validator.mayFinish ? 'finish' : 'stop';
+    return validator.started && !spendWatch.exceeded ? 'finish' : 'stop';
   };
   let runResult: ProtocolChildResult;
   try {
@@ -1303,7 +1311,11 @@ async function runRealPhases(
         maxStderrBytes: CONSUMER_LIMITS.maxStderrBytes,
       },
       onStdout,
-      { killGraceMs: APPROVED_RUN_SIGKILL_GRACE_MS, onOutputFailure }
+      {
+        killGraceMs: APPROVED_RUN_SIGKILL_GRACE_MS,
+        tapStdout: (chunk) => spendWatch.push(chunk),
+        onOutputFailure,
+      }
     );
   } catch (err) {
     attachRunDiagnostics(

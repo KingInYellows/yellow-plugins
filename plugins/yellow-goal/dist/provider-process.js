@@ -130,6 +130,10 @@ function spawnProtocolChild(opts) {
             onAbort();
         const remainingMs = opts.deadlineAt - Date.now();
         deadlineTimer = setTimeout(() => beginCancellation('deadline'), Math.max(0, remainingMs));
+        function stopIfAsked() {
+            if (opts.onOutputFailure?.() === 'stop')
+                terminate();
+        }
         function failOutput(err) {
             if (outputFailure !== undefined)
                 return;
@@ -142,15 +146,19 @@ function spawnProtocolChild(opts) {
                 return;
             }
             outputFailure = failure;
-            if (opts.onOutputFailure() === 'stop')
-                terminate();
+            stopIfAsked();
         }
         const onChildError = (error) => {
             finish(() => reject(mapSpawnError(error)));
         };
         const onStdoutData = (chunk) => {
-            if (settled || outputFailure !== undefined)
+            if (settled)
                 return;
+            opts.tapStdout?.(chunk);
+            if (outputFailure !== undefined) {
+                stopIfAsked();
+                return;
+            }
             stdoutBytes += chunk.length;
             if (stdoutBytes > opts.limits.maxStdoutBytes) {
                 failOutput(new errors_js_1.GoalEngineError('GOAL_PROTOCOL_TRANSPORT', 'stdout exceeded its byte bound'));

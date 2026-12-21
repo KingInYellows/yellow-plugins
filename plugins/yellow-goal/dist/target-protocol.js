@@ -147,7 +147,6 @@ class TargetRunStreamValidator {
     eventCount = 0;
     spends = [];
     summary;
-    exceededApproval = false;
     constructor(target) {
         this.target = target;
     }
@@ -158,12 +157,9 @@ class TargetRunStreamValidator {
             summary: this.summary,
         };
     }
-    /**
-     * True once a complete run.start matched the rendered target, until a spend
-     * record goes past the approved attempts or budget.
-     */
-    get mayFinish() {
-        return this.approvalId !== undefined && !this.exceededApproval;
+    /** True once a complete run.start matched the rendered target. */
+    get started() {
+        return this.approvalId !== undefined;
     }
     finish() {
         if (!this.summary)
@@ -206,8 +202,6 @@ class TargetRunStreamValidator {
     acceptSpend(p, approvalId) {
         const { attemptIndex, costUsd, turns, durationMs, exitClass } = p;
         const previous = this.spends.at(-1);
-        if ((0, provider_protocol_js_1.isNonNegativeSafeInteger)(attemptIndex) && attemptIndex > this.target.maxAttempts)
-            this.exceededApproval = true;
         if (attemptIndex !== this.spends.length + 1 ||
             attemptIndex > this.target.maxAttempts ||
             !validMeasurements(costUsd, turns, durationMs) ||
@@ -232,10 +226,8 @@ class TargetRunStreamValidator {
         const limit = Math.min(microDollars(this.target.caps.perActionUsd), remaining);
         if (costUsd === null ||
             (attemptIndex > 1 && remaining <= 0) ||
-            costUsd > limit / 1e6) {
-            this.exceededApproval = true;
+            costUsd > limit / 1e6)
             (0, provider_protocol_js_1.invalid)('unmetered or over-budget successful attempt');
-        }
     }
     knownCost() {
         // The release reports the sum of metered costs to six decimal places.

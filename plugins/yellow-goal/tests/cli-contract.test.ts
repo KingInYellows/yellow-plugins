@@ -919,6 +919,8 @@ describe('run-target-bound validation boundaries', () => {
     ['late-framing', 'timeout'],
     ['start-violation', 'signal'],
     ['over-budget', 'signal'],
+    ['over-budget-bad-sequence', 'signal'],
+    ['violation-then-overspend', 'signal'],
   ])(
     'lets the engine reach its own end after rejected output (%s)',
     async (mode, endedBy) => {
