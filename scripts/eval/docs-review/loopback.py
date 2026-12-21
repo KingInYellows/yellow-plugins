@@ -290,7 +290,7 @@ def drive(root, plugin, case, port, legacy):
                NO_PROXY="127.0.0.1,localhost")
     proc = subprocess.Popen(
         ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json",
-         "--verbose", "--no-session-persistence", "--setting-sources", "",
+         "--verbose", "--model", "sonnet", "--no-session-persistence", "--setting-sources", "",
          "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
          "--plugin-dir", str(plugin), "--max-budget-usd", "0.05",
          "--allowedTools", "Read,Glob,Grep,Bash,Agent,TaskStop,SendMessage"],
