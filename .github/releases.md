@@ -54,7 +54,9 @@ nothing is published to npm.
 
 ## Artifacts
 
-Each GitHub Release has these files:
+The catalog release, `vX.Y.Z`, has the files below. The workflow also creates a
+GitHub Release for each plugin that changed, such as `yellow-core@1.2.0`. Those
+releases have notes but no files.
 
 | File                           | Contents                                                                        |
 | ------------------------------ | ------------------------------------------------------------------------------- |
@@ -78,10 +80,16 @@ read pull requests. The log says whether to rotate `RELEASE_PR_TOKEN` or to
 allow Actions to create pull requests in the repository settings.
 
 **`build-and-release` fails.** Read the log with
-`gh run view <run-id> --log-failed`, fix the cause on `main` through a normal
-PR, then follow Section 5.2 of the release checklist. Do not dispatch
-`force_publish=true` on its own: it builds the current `main`, which may no
-longer match the tag.
+`gh run view <run-id> --log-failed`. What to do next depends on the cause:
+
+- **Outside the repository**, such as a runner outage or a wrong setting or
+  secret: correct it, then follow Section 5.2 of the release checklist. Do not
+  dispatch `force_publish=true` on its own: it builds the current `main`, which
+  may no longer match the tag.
+- **In the code or the workflow file:** Section 5.2 cannot help, because it
+  rebuilds the tagged commit with the same fault. Merge a fix with a changeset,
+  then merge the new "chore: version packages" PR. This releases a new catalog
+  version.
 
 **The release notes are thin.** Check that the root `CHANGELOG.md` has a
 `## [X.Y.Z] - YYYY-MM-DD` heading for the version. Correct a published release

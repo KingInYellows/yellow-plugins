@@ -237,9 +237,6 @@ tagging.
 - [ ] GitHub Personal Access Token has `contents: write` permission
   - Check repository settings → Actions → General → Workflow permissions
 
-- [ ] If package-registry publication is expected for this release, verify
-  required credentials (for example, `NPM_TOKEN`) are configured
-
 - [ ] SSH keys or HTTPS credentials are configured for git operations
   ```bash
   ssh -T git@github.com
@@ -456,14 +453,23 @@ Iteration 4 acceptance criteria and FR-011/NFR-PERF guardrails:
 
 ### 3.2 Install Test
 
-**Objective**: Confirm that Claude Code can add the marketplace and install a
-plugin from the release branch.
+**Objective**: Confirm that Claude Code can install the plugins from the exact
+commit being released.
 
-- [ ] Add the marketplace with `/plugin marketplace add <path>`, or use a clean
-      machine as described in CONTRIBUTING.md "Local vs Remote Validator
-      Divergence"
-- [ ] Install a sample plugin with `/plugin install <id>@yellow-plugins`
-- [ ] Run `claude doctor` and confirm that it reports no plugin errors
+- [ ] Check out the head commit of the release PR with a clean working tree, and
+      record its SHA in the smoke test evidence
+- [ ] Run `pnpm smoke:install`. It installs every plugin into a temporary,
+      isolated Claude Code config. An exit code of 0 with "claude CLI not found"
+      is a skip, not a pass
+- [ ] If the release changes a manifest or a schema, also test an install from
+      GitHub. A local install uses only the validator bundled with the CLI, so it
+      can pass when the remote one fails. On a clean machine:
+  - [ ] Run `/plugin marketplace add KingInYellows/yellow-plugins#<release-branch>`
+  - [ ] Install each changed plugin with `/plugin install <id>@yellow-plugins`
+  - [ ] Run `claude doctor` and confirm that it reports no plugin errors
+
+**Reference**: `docs/runtime-install-smoke.md`, CONTRIBUTING.md "Local vs Remote
+Validator Divergence".
 
 ---
 
@@ -602,6 +608,11 @@ tagging conventions.
 ### 5.2 Manual Tag Creation (Emergency Recovery Only)
 
 **Objective**: Recover a stuck release without hand-tagging the wrong commit.
+
+Use this section only when the failure can be fixed without changing the release
+commit, such as a runner outage or a wrong setting or secret. Both paths below
+rebuild that commit. If its code or workflow file is at fault, merge a fix with a
+changeset and release a new catalog version instead.
 
 > **Warning**: This section is for emergency recovery only. In normal releases,  
 > tags are created automatically by the workflow.
@@ -911,36 +922,9 @@ softprops/action-gh-release.
 
 ### 6.3 Package Registry Publication
 
-**Objective**: Record whether a separate package-registry publish happened as
-part of the release.
-
-**Note**: Skip this section if NPM_TOKEN is not configured or release is a
-pre-release.
-
-- [ ] Check npm registry for published packages
-
-  ```bash
-  npm view @yellow-plugins/cli version
-  npm view @yellow-plugins/domain version
-  npm view @yellow-plugins/infrastructure version
-  # Expected: All show vX.Y.Z matching release version
-  ```
-
-- [ ] Verify package metadata
-
-  ```bash
-  npm view @yellow-plugins/cli
-  # Expected: Correct description, repository, keywords
-  ```
-
-- [ ] Test installation from npm
-  ```bash
-  npm install @yellow-plugins/cli@$(node -p "require('./package.json').version")
-  # Expected: Successful installation
-  ```
-
-**Reference**: `.github/workflows/version-packages.yml` build-and-release job (NPM publish step),
-package.json repository field.
+Not applicable. Every workspace package is `"private": true`, so the workflow's
+npm publish step publishes nothing, even when `NPM_TOKEN` is set. Mark "NPM
+Published" as N/A.
 
 ---
 
@@ -1138,20 +1122,12 @@ This checklist enforces the following Section 4 directives:
    > so the next automated run targets a new version instead of resurrecting
    > this one.
 
-3. **Unpublish from npm** (if published, within 72 hours only)
-
-   ```bash
-   npm unpublish @yellow-plugins/cli@X.Y.Z
-   npm unpublish @yellow-plugins/domain@X.Y.Z
-   npm unpublish @yellow-plugins/infrastructure@X.Y.Z
-   ```
-
-4. **Document incident**
+3. **Document incident**
    - Create postmortem using `docs/operations/postmortem-template.md`
    - Update CHANGELOG.md with "## [X.Y.Z] - YANKED" entry
    - Open GitHub issue explaining rollback reason
 
-5. **Issue patch release**
+4. **Issue patch release**
    - Fix issue causing rollback
    - Increment version (X.Y.Z+1)
    - Run full checklist again
