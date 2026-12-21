@@ -12,21 +12,24 @@ but is not yet shipped.
 
 ## When the convention applies
 
-Use this convention for orchestrators spawning **prose-emitting**
-agents. Prose stdout cannot be deterministically parsed for
-partial-failure signals; a file-based result is the structural signal.
-The concrete marker differs by adopter shape: JSON-result adopters
-(e.g. `/flow:work` reviewers, below) signal via a `status` field
+**The agent must be able to write.** Use a file handoff only when the
+spawned agent has `Write` (or `Bash`) in `tools:` and not in
+`disallowedTools:`. A read-only agent, such as the yellow-core reviewers,
+can never create the file: its review runs, the orchestrator finds no file
+and reports it as failed. Do not grant `Write` to get around this. Collect a
+read-only agent's final message from its completion notification instead (see
+"Read-only agents" below).
+
+Within that limit, use this convention for orchestrators spawning
+**prose-emitting** agents whose output is a long artifact, or whose
+partial failure cannot be told from the returned text. The concrete marker
+differs by adopter shape: JSON-result adopters signal via a `status` field
 inside the result file, while file-based-artifact adopters (e.g.
 `/research:deep`, below) signal via a fixed-prefix confirmation line
-(`SYNTHESIS_WRITTEN:`) plus the artifact's existence on disk. The
-`status` field is not universal across adopters — it applies only to
-the JSON-shaped ones.
+(`SYNTHESIS_WRITTEN:`) plus the artifact's existence on disk.
 
-Current adopters:
+Current adopter:
 
-- `/flow:work` Phase 3 reviewers (canonical) — structured JSON
-  result files per reviewer agent
 - `/research:deep` ⇄ `research-conductor` (yellow-research) — a single
   prose-emitting subagent returning a long research synthesis; the
   conductor writes `<run_dir>/synthesis.md` and returns a compact
@@ -37,6 +40,8 @@ Skip when every spawned agent returns strict structured JSON validated
 against a documented schema, or already returns a compact status line.
 Documented exemptions:
 
+- `/flow:work` Phase 3 reviewers — read-only, so they return findings in
+  their final message (see "Read-only agents").
 - `/review:pr` Step 5 — the canonical compact-return JSON case:
   reviewers emit schema-bound findings through TaskOutput, so adding
   `$RUN_DIR` there would duplicate the return contract.
@@ -47,8 +52,17 @@ If an orchestrator mixes compact-return agents with prose emitters, use
 this convention only for the prose emitters or split those emitters into
 a workflow that can enforce file-backed results.
 
-The convention's scope, in one line: **prose-emitting orchestrators
-need it; compact-return-JSON orchestrators don't.**
+The convention's scope, in one line: **prose emitters that can write files
+use it; read-only agents and compact-return-JSON agents don't.**
+
+## Read-only agents
+
+Ask for all findings in the final message, ending with a fixed marker line
+such as `REVIEW_COMPLETE: <number of findings>`. The marker is the
+structural signal: a spawn error, a failed or stopped notification, an empty
+message or a missing marker all mean the agent failed. Name each failed
+agent in the summary and keep any findings it did return. `/flow:work` Phase
+3 steps 3 and 4 are the reference implementation.
 
 ## For subagent authors
 
@@ -57,7 +71,7 @@ structured result file before exiting:
 
 ```json
 {
-  "agent": "security-sentinel",
+  "agent": "example-writer",
   "status": "success",
   "findings": [
     { "severity": "P1", "file": "src/auth.ts", "line": 42, "finding": "..." }
@@ -69,7 +83,7 @@ Or on failure:
 
 ```json
 {
-  "agent": "security-sentinel",
+  "agent": "example-writer",
   "status": "failed",
   "reason": "timeout analyzing src/auth.ts after 60s",
   "partial_findings": []
@@ -183,6 +197,8 @@ file parses correctly but `.status` is null or absent.
    (so the user knows where the residue lives).
 
 ## Why files and not stdout
+
+This applies to agents that can write files.
 
 Stdout parsing is unreliable — the Agent tool may suppress trailing output,
 agents may emit unstructured prose alongside the JSON, and context

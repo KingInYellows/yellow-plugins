@@ -285,18 +285,19 @@ auto-grants Read/Write/Edit, so a read-only agent that sets it also needs
 
 ## Subagent Failure Convention (Output-File Pattern)
 
-When an orchestrator spawns prose-emitting subagents via the Agent tool,
-the Agent tool's return value is not always reliable for distinguishing partial
+When an orchestrator spawns prose-emitting subagents that have `Write` via
+the Agent tool, the Agent tool's return value is not always reliable for distinguishing partial
 success from complete failure. The community-adopted workaround is the
 output-file convention: each agent atomically writes a per-run result
 file with a `status` field, and the orchestrator trusts only those files.
+Never ask a read-only agent for a file; collect its final message instead.
 
 Read [references/subagent-failure-convention.md](./references/subagent-failure-convention.md) before wiring an
 orchestrator or subagent to this convention. It defines when the
 convention applies and when to skip it (see "When the convention
-applies" there — prose emitters need it; compact-return-JSON
-orchestrators don't), the success/failure result-file JSON shapes, the
-atomic `.tmp` → `.json` write semantics, the orchestrator's obligations
+applies" there — prose emitters that can write need it; read-only and
+compact-return-JSON agents don't), the success/failure result-file JSON
+shapes, the atomic `.tmp` → `.json` write semantics, the orchestrator's obligations
 (mktemp run directory, literal-path substitution, `.json`-only globbing,
 cleanup), and why files beat stdout parsing.
 
