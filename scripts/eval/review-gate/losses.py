@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+"""Say at which review stage each golden finding was lost, from saved traces.
+
+    losses.py --work WORK              raw runs: WORK/items.json and WORK/out/
+    losses.py --summary summary.json   a kept summary, when out/ is gone
+
+Read-only and free. It reports beside the grade and never changes one: hits
+come from eval.py's own matcher. Every golden entry gets exactly one stage, and
+an entry the trace cannot settle stays `unobservable`.
+"""
+
+import argparse
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+REPORTED = "correctly reported"
+BELOW = "emitted below threshold"
+VOTE = "lost at vote or limit"
+MATCHING = "suppressed by matching"
+ABSENT = "absent hunter evidence"
+UNKNOWN = "unobservable"
+STAGES = (REPORTED, BELOW, VOTE, MATCHING, ABSENT, UNKNOWN)
+
+
+def load_eval():
+    spec = importlib.util.spec_from_file_location("review_gate_eval", os.path.join(HERE, "eval.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+rg = load_eval()
+
+
+def dropped_stage(reason):
+    """review-gate.js writes these `dropped[].reason` strings."""
+    if reason.startswith(("refuted (", "nit cap (")):
+        return VOTE
+    if reason.startswith("merged into ") or reason == "dismissed earlier":
+        return MATCHING
+    return None
+
+
+def text_matches(golden, entry):
+    text = "%s\n%s" % (entry.get("title") or "", entry.get("suggested_fix") or "")
+    return all(re.search(rx, text, re.I) for rx in golden["match"])
+
+
+def same_file(golden, entry):
+    return os.path.normpath(str(entry.get("file") or "")) == os.path.normpath(golden["file"])
+
+
+def in_window(golden, entry):
+    line = entry.get("line")
+    return isinstance(line, int) and abs(line - golden["line"]) <= rg.LINE_WINDOW
+
+
+def receipt(source, entry, note):
+    return {"source": source, "path": entry.get("file"), "line": entry.get("line"),
+            "title": entry.get("title"), "note": note}
+
+
+def attribute_raw(golden, wf, file_lines, source):
+    """(stage, receipts) for one golden entry of a complete workflow result.
+    findings plus dropped hold every finding a hunter returned, so an entry
+    that is in neither was never emitted by a hunter that ran."""
+    located, unsure, nearby = {}, [], []
+    for i, f in enumerate(wf["findings"]):
+        where = "%s findings[%d]" % (source, i)
+        if rg.finding_matches(golden, f, file_lines):
+            return REPORTED, [receipt(where, f, "Important, %s" % f.get("id"))]
+        if not same_file(golden, f):
+            continue
+        if text_matches(golden, f):
+            if in_window(golden, f):
+                located.setdefault(BELOW, []).append(
+                    receipt(where, f, "%s, %s" % (f.get("severity"), f.get("display"))))
+            else:
+                unsure.append(receipt(where, f, "matches the text outside the line window"))
+        elif in_window(golden, f):
+            nearby.append(receipt(where, f, "nearby, but the text does not match"))
+    for i, d in enumerate(wf.get("dropped") or []):
+        if not same_file(golden, d):
+            continue
+        where, reason = "%s dropped[%d]" % (source, i), str(d.get("reason") or "")
+        stage = dropped_stage(reason)
+        if text_matches(golden, d) and in_window(golden, d) and stage:
+            located.setdefault(stage, []).append(receipt(where, d, reason))
+        elif in_window(golden, d) or text_matches(golden, d):
+            # dropped[] keeps no suggested_fix, so the title alone cannot rule it out.
+            unsure.append(receipt(where, d, reason))
+    for stage in (BELOW, VOTE, MATCHING):  # the furthest stage any copy reached
+        if stage in located:
+            return stage, located[stage]
+    if unsure:
+        return UNKNOWN, unsure
+    if not isinstance(wf.get("dropped"), list):
+        return UNKNOWN, [receipt(source, golden, "no dropped list")]
+    skipped = wf["coverage"].get("skipped") or []
+    note = "no matching finding from %d hunters" % len(wf["coverage"]["ran"])
+    return ABSENT, [receipt(source, {"file": golden["file"], "line": golden["line"]},
+                            note + (", skipped: %s" % ", ".join(skipped) if skipped else ""))] + nearby
+
+
+def entry(rid, index, golden, stage, receipts):
+    return {"id": rid, "golden": index, "file": golden["file"], "line": golden["line"],
+            "stage": stage, "receipts": receipts}
+
+
+def from_work(work):
+    with open(os.path.join(work, "items.json"), encoding="utf-8") as handle:
+        items = json.load(handle)
+    out = []
+    for row in rg.read_matrix(work):
+        if row["kind"] != "case":
+            continue
+        rid, item = row["id"], items[row["id"]]
+        saved, source = rg.load_output(work, rid), "out/%s.json" % rid
+        why = None
+        if not rg._current_output(saved, row):
+            why = "no output for these inputs"
+        elif rg.ungradable(saved.get("workflow")):
+            why = "incomplete run: %s" % rg.ungradable(saved.get("workflow"))
+        lines = [rg.file_lines(row["wt"], item["head"], g["file"]) if os.path.isdir(row["wt"]) else None
+                 for g in item["golden"]]
+        lines = rg.effective_lines(item["golden"], lines)
+        for i, (g, n) in enumerate(zip(item["golden"], lines)):
+            if why:
+                stage, receipts = UNKNOWN, [receipt(source, g, why)]
+            else:
+                stage, receipts = attribute_raw(g, saved["workflow"], n, source)
+            out.append(entry(rid, i, g, stage, receipts))
+    return out
+
+
+def from_summary(path, goldens):
+    """A summary keeps each hit flag and the Important findings no golden entry
+    matched. Nits and dropped findings are gone, so a miss is unobservable."""
+    with open(path, encoding="utf-8") as handle:
+        summary = json.load(handle)
+    out, source = [], os.path.basename(path)
+    for i, row in enumerate(summary["rows"]):
+        if row["kind"] != "case":
+            continue
+        rid, where = row["id"], "%s rows[%d]" % (source, i)
+        case, hits = goldens.get(rid), row.get("hits")
+        if not case or (hits is not None and len(hits) != len(case)):
+            sys.exit("losses: %s: the case file does not match this summary" % rid)
+        for j, g in enumerate(case):
+            if hits is None:
+                stage, receipts = UNKNOWN, [receipt(where, g, "no per-entry hits (grader 1)")]
+            elif hits[j]:
+                stage, receipts = REPORTED, [receipt("%s hits[%d]" % (where, j), g, "golden location")]
+            else:
+                stage = UNKNOWN
+                receipts = [receipt("%s hits[%d]" % (where, j), g, "missed; nits and dropped not kept")]
+                receipts += [receipt("%s unmatched[%d]" % (where, k), f, "other Important finding, same file")
+                             for k, f in enumerate(row.get("unmatched") or []) if same_file(g, f)]
+            out.append(entry(rid, j, g, stage, receipts))
+    for problem in (summary.get("incomplete") or []):
+        rid = problem["id"]
+        out += [entry(rid, j, g, UNKNOWN, [receipt(source, g, "incomplete run")])
+                for j, g in enumerate(goldens.get(rid) or [])]
+    for rid in summary.get("missing") or []:
+        out += [entry(rid, j, g, UNKNOWN, [receipt(source, g, "missing run")])
+                for j, g in enumerate(goldens.get(rid) or [])]
+    return out
+
+
+def worksheet(entries):
+    counts = {stage: sum(e["stage"] == stage for e in entries) for stage in STAGES}
+    keys = [(e["id"], e["golden"]) for e in entries]
+    if len(set(keys)) != len(keys) or sum(counts.values()) != len(entries):
+        sys.exit("losses: a golden entry was counted twice or has no stage")
+    misses = len(entries) - counts[REPORTED]
+    return {"golden_total": len(entries), "counts": counts,
+            # A worksheet that cannot place a single miss supports no conclusion.
+            "distinguishes_losses": misses == 0 or counts[UNKNOWN] < misses,
+            "entries": entries}
+
+
+def cell(value):
+    return re.sub(r"\s+", " ", str(value)).replace("|", "\\|")
+
+
+def markdown(sheet, source, digest):
+    lines = ["Source: `%s` (sha256 `%s`)" % (source, digest), "",
+             "| Stage | Golden entries |", "| --- | --- |"]
+    lines += ["| %s | %d |" % item for item in sheet["counts"].items()]
+    lines += ["| total | %d |" % sheet["golden_total"], "",
+              "| Case | Golden location | Stage | Receipts |", "| --- | --- | --- | --- |"]
+    for e in sheet["entries"]:
+        proof = "<br>".join("%s: `%s:%s` %s" % (r["source"], r["path"], r["line"], cell(r["note"]))
+                            for r in e["receipts"])
+        lines.append("| %s | `%s:%s` | %s | %s |" % (e["id"], e["file"], e["line"], e["stage"], proof))
+    if not sheet["distinguishes_losses"]:
+        lines += ["", "This trace cannot place any miss at a stage. Draw no conclusion from it."]
+    return "\n".join(lines) + "\n"
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    group = p.add_mutually_exclusive_group(required=True)
+    group.add_argument("--work")
+    group.add_argument("--summary")
+    p.add_argument("--cases", default=os.path.join(HERE, "cases"))
+    p.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
+    a = p.parse_args(argv)
+    if a.work:
+        entries, source = from_work(a.work), os.path.join(a.work, "matrix.json")
+    else:
+        goldens = {doc["id"]: doc["golden"] for kind, doc, _ in rg.load_items(a.cases, "") if kind == "case"}
+        entries, source = from_summary(a.summary, goldens), a.summary
+    sheet = worksheet(entries)
+    with open(source, "rb") as handle:
+        digest = hashlib.sha256(handle.read()).hexdigest()
+    print(json.dumps(sheet, indent=1) if a.json else markdown(sheet, os.path.basename(source), digest), end="")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

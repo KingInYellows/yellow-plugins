@@ -55,6 +55,31 @@ two Unicode separators as line breaks. That
 [archived run](results-2026-12-10.md) reported no Important findings for this
 case, so its 9/20 recall and 0/10 control false positives are unaffected.
 
+## Where a miss was lost
+
+`losses.py` puts every golden entry at one stage, with the file, line and trace
+entry that show it. It reads saved output, spends nothing and never changes a
+grade. Run it on the work folder before deleting it, because `summary.json` does
+not keep Nits, dropped findings or votes:
+
+```bash
+python3 scripts/eval/review-gate/losses.py --work "$WORK" > losses-<date>.md
+```
+
+| Stage                     | Evidence                                                        |
+| ------------------------- | --------------------------------------------------------------- |
+| `correctly reported`      | The grader counted an Important finding                         |
+| `emitted below threshold` | A matching finding was shown, but not as Important              |
+| `lost at vote or limit`   | A matching finding was refuted or cut by the Nit cap            |
+| `suppressed by matching`  | It was merged into another finding or matched a dismissal       |
+| `absent hunter evidence`  | No hunter that ran returned a matching finding                  |
+| `unobservable`            | The run is missing or incomplete, or the trace cannot settle it |
+
+`--summary summary.json` reads an old summary. It can only confirm hits, so
+every miss there is `unobservable`. The worksheet says so when it cannot place
+any miss; do not draw a conclusion from one that does. The titles can quote
+reviewed code, so read it before committing.
+
 ## Cases and controls
 
 A **case** (`cases/<id>.json`, schema `schema/case.schema.json`) is a defect the
