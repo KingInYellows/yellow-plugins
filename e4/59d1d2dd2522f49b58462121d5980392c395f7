@@ -1,0 +1,27 @@
+plugins/yellow-codex/tests/review-recovery.bats
+  s_ccd37448b22093::t_809ccad7d803f8 32,38-42,55
+  s_ccd37448b22093::t_c55377293f7e54 1-31,33-37,43-54,56-142
+  s_ccd37448b22093::t_ff9354f786d8ca 143-145
+.changeset/claude-457-offline.md
+  s_ccd37448b22093::t_888f63695c2f22 1-6
+plugins/yellow-codex/CLAUDE.md
+  s_ccd37448b22093::t_51b232edbfa978 169-172
+plugins/yellow-codex/README.md
+  s_ccd37448b22093::t_71bfdf79baaadc 94-97
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e459d1d2dd2522f49b58462121d5980392c395f7",
+  "prompts": {},
+  "sessions": {
+    "s_ccd37448b22093": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29ac2-0c5d-7e01-973f-c753c9adee83",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
