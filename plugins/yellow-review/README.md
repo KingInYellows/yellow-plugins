@@ -42,7 +42,7 @@ it or run `/stack:select`.
 issue for each out-of-scope review thread. By default it files on GitHub through
 `file-followup-issue`. When the yellow-linear plugin is installed (its
 `save_issue` tool is discoverable) and the branch name matches
-`[A-Z]{2,5}-[0-9]{1,6}`, it files through Linear instead, with the team taken
+`[A-Z]{2,7}-[0-9]{1,6}`, it files through Linear instead, with the team taken
 from the ID prefix. That means running `/review:resolve` may write to Linear
 through the yellow-linear MCP server (`https://mcp.linear.app/mcp`, OAuth
 browser login on first use; see the yellow-linear README).

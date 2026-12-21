@@ -55,15 +55,17 @@ is exactly `cursor`, `devin`, `jules`, or `agy`; anything else is a usage
 error) and the issue id:
 
 ```bash
+# The first grep needs a non-alphanumeric or an end on each side, so an
+# over-long key or number fails instead of matching partway through.
 ISSUE_ID=$(printf '%s' "${ARGUMENTS:-}" | sed 's/<[^>]*>//g' | \
-  grep -oE '[A-Z]{2,5}-[0-9]{1,6}' | head -1)
+  grep -oE '(^|[^A-Za-z0-9])[A-Z]{2,7}-[0-9]{1,6}($|[^A-Za-z0-9])' | grep -oE '[A-Z]{2,7}-[0-9]{1,6}' | head -1)
 
 if [ -z "$ISSUE_ID" ]; then
   BRANCH=$(git branch --show-current 2>/dev/null || true)
-  ISSUE_ID=$(printf '%s' "$BRANCH" | grep -oE '[A-Z]{2,5}-[0-9]{1,6}' | head -1)
+  ISSUE_ID=$(printf '%s' "$BRANCH" | grep -oE '(^|[^A-Za-z0-9])[A-Z]{2,7}-[0-9]{1,6}($|[^A-Za-z0-9])' | grep -oE '[A-Z]{2,7}-[0-9]{1,6}' | head -1)
 fi
 
-if ! printf '%s' "${ISSUE_ID:-}" | grep -qE '^[A-Z]{2,5}-[0-9]{1,6}$'; then
+if ! printf '%s' "${ISSUE_ID:-}" | grep -qE '^[A-Z]{2,7}-[0-9]{1,6}$'; then
   ISSUE_ID=""  # prompt via AskUserQuestion below
 fi
 ```
@@ -469,7 +471,7 @@ case "$ISSUE_ID" in
     exit 1
     ;;
 esac
-if ! printf '%s' "$ISSUE_ID" | grep -qE '^[A-Z]{2,5}-[0-9]{1,6}$'; then
+if ! printf '%s' "$ISSUE_ID" | grep -qE '^[A-Z]{2,7}-[0-9]{1,6}$'; then
   printf 'ERROR: ISSUE_ID "%s" failed format validation.\n' "$ISSUE_ID" >&2
   exit 1
 fi
@@ -718,7 +720,7 @@ DRY_RUN_BINDING='YELLOW_TODO_binding_from_dry_run_or_empty'
 PREVIEW_PACKET_SHA='YELLOW_TODO_packet_sha_from_preview_or_empty'
 
 case "$MODE" in dry-run|launch) ;; *) printf 'ERROR: MODE must be dry-run or launch.\n' >&2; exit 1 ;; esac
-if ! printf '%s' "$ISSUE_ID" | grep -qE '^[A-Z]{2,5}-[0-9]{1,6}$'; then
+if ! printf '%s' "$ISSUE_ID" | grep -qE '^[A-Z]{2,7}-[0-9]{1,6}$'; then
   printf 'ERROR: ISSUE_ID "%s" failed format validation.\n' "$ISSUE_ID" >&2
   exit 1
 fi
@@ -1081,7 +1083,7 @@ ISSUE_ID='YELLOW_TODO_issue_id'
 DELEGATION_REV='YELLOW_TODO_delegation_rev'
 PACKET_FILE='YELLOW_TODO_packet_path_from_path_step'
 
-if ! printf '%s' "$ISSUE_ID" | grep -qE '^[A-Z]{2,5}-[0-9]{1,6}$'; then
+if ! printf '%s' "$ISSUE_ID" | grep -qE '^[A-Z]{2,7}-[0-9]{1,6}$'; then
   printf 'ERROR: ISSUE_ID "%s" failed format validation.\n' "$ISSUE_ID" >&2
   exit 1
 fi

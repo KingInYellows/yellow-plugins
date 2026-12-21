@@ -443,7 +443,7 @@ in order from bottom (item 1) to top:
    exist yet, so Write can create it directly without needing to Read it
    first.
 
-   **Linear closing line.** Take the Linear ID only from the last path segment of the branch name, which must start with `[A-Z]{2,5}-[0-9]{1,6}` followed by `-` or the end of the name, or from the stack item's `Linear:` field; ignore IDs mentioned anywhere else.
+   **Linear closing line.** Take the Linear ID only from the last path segment of the branch name, which must start with `[A-Z]{2,7}-[0-9]{1,6}` followed by `-` or the end of the name, or from the stack item's `Linear:` field; ignore IDs mentioned anywhere else.
    When an ID qualifies, write the file as `<type>: <description>`, a blank
    line, then `Closes <ISSUE-ID>` on the topmost stack item that carries the ID
    and `Part of <ISSUE-ID>` on every item below it (the plan lists the whole
@@ -1146,7 +1146,7 @@ step 5. Phase 4 becomes a summary phase:
 
    ```bash
    BRANCH=$(git branch --show-current)
-   ISSUE_ID=$(printf '%s' "$BRANCH" | grep -oE '[A-Z]{2,5}-[0-9]{1,6}' | head -1)
+   ISSUE_ID=$(printf '%s' "$BRANCH" | grep -oE '(^|[^A-Za-z0-9])[A-Z]{2,7}-[0-9]{1,6}($|[^A-Za-z0-9])' | grep -oE '[A-Z]{2,7}-[0-9]{1,6}' | head -1)
    ```
 
    If an issue ID is found and fallback sync is required, invoke

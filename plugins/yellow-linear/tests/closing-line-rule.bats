@@ -7,7 +7,7 @@ PLUGINS="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
 
 flat() { tr '\n' ' ' <"$1" | tr -s ' '; }
 
-RULE='Take the Linear ID only from the last path segment of the branch name, which must start with `[A-Z]{2,5}-[0-9]{1,6}` followed by `-` or the end of the name, or from the stack item'"'"'s `Linear:` field; ignore IDs mentioned anywhere else.'
+RULE='Take the Linear ID only from the last path segment of the branch name, which must start with `[A-Z]{2,7}-[0-9]{1,6}` followed by `-` or the end of the name, or from the stack item'"'"'s `Linear:` field; ignore IDs mentioned anywhere else.'
 
 @test "the skill, smart-submit and /flow:work carry the same ID-sourcing rule" {
   for f in \

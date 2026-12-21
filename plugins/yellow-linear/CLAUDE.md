@@ -16,8 +16,8 @@ cycles, and documents.
   to disambiguate. Case-sensitive exact match.
 - **Branch naming:** `<type>/<TEAM-ID>-<description>` (e.g.,
   `feat/ENG-123-auth-flow`)
-- **Issue ID pattern:** `[A-Z]{2,5}-[0-9]{1,6}` extracted from branch name
-  (case-sensitive, first match wins)
+- **Issue ID pattern:** `[A-Z]{2,7}-[0-9]{1,6}` extracted from branch name
+  (case-sensitive, first match wins, no letter or digit directly on either side)
 - **PR creation:** Use the active stacked-PR provider (see `/stack:status`), not
   `gh pr create`. Use `gh pr view` / `gh api` for reading PR state only.
 - **Status transitions:** Read valid statuses from `list_issue_statuses`, never

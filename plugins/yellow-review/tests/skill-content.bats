@@ -1314,7 +1314,7 @@ DIRTY_REF="$BATS_TEST_DIRNAME/../references/review-resolve-stack/dirty-tree-clea
 @test "README: documents the optional yellow-linear routing, dedupe, fallback and text check" {
   text=$(flat "${BATS_TEST_DIRNAME}/../README.md")
   [[ "$text" == *'`yellow-linear` is an optional dependency'* ]]
-  [[ "$text" == *'the branch name matches `[A-Z]{2,5}-[0-9]{1,6}`'* ]]
+  [[ "$text" == *'the branch name matches `[A-Z]{2,7}-[0-9]{1,6}`'* ]]
   [[ "$text" == *'may write to Linear through the yellow-linear MCP server'* ]]
   [[ "$text" == *'falls back to GitHub once'* ]]
   [[ "$text" == *'`tracker=github (linear unavailable)`'* ]]
