@@ -679,11 +679,6 @@ Cache retention policy failed to remove one or more versions during uninstall
 - Manually remove offending cache directories and re-run cache validation
 - Re-run uninstall with `--purge-cache` if additional cleanup is required
 
-**Telemetry**:
-
-- Logged to `.claude-plugin/audit/uninstall-*.json`
-- Refer to CRIT-011 guidance for remediation steps
-
 ---
 
 ## Discovery Errors (DISC)

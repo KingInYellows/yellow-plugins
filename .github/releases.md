@@ -34,8 +34,10 @@ On each push to `main`, the workflow picks one of three paths:
 3. **No changesets, and the tag exists:** it checks that the catalog version
    kept up with the plugin versions, then stops.
 
-Deleting a `v*` tag therefore makes the next push to `main` publish that version
-again. Read Appendix C of the release checklist before you delete one.
+If you delete the tag for the version that is on `main`, the next push without
+pending changesets publishes that version again. Keep the tag until `main` has a
+later catalog version. Appendix C of the release checklist has the full rollback
+order.
 
 ## Jobs
 
@@ -54,9 +56,10 @@ nothing is published to npm.
 
 ## Artifacts
 
-The catalog release, `vX.Y.Z`, has the files below. The workflow also creates a
+The catalog release, `vX.Y.Z`, has the files below. A normal run also creates a
 GitHub Release for each plugin that changed, such as `yellow-core@1.2.0`. Those
-releases have notes but no files.
+releases have notes but no files. A `force_publish` recovery run creates the
+plugin tags but not the plugin releases.
 
 | File                           | Contents                                                                        |
 | ------------------------------ | ------------------------------------------------------------------------------- |
@@ -97,11 +100,11 @@ with `gh release edit vX.Y.Z --notes-file <file>`.
 
 ## Tokens
 
-| Secret             | Used for                                                                       |
-| ------------------ | ------------------------------------------------------------------------------ |
-| `RELEASE_PR_TOKEN` | Optional. Opens the version PR so that its CI runs without approval            |
-| `GITHUB_TOKEN`     | Provided by Actions. Used for the release, and when the token above is not set |
-| `NPM_TOKEN`        | Optional and not needed, because no package is public                          |
+| Secret             | Used for                                                                                                                                      |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RELEASE_PR_TOKEN` | Optional. In a normal run, opens the version PR, so that its CI runs without approval, and pushes the tags                                    |
+| `GITHUB_TOKEN`     | Provided by Actions. Creates the catalog release, pushes the tags in a `force_publish` run, and replaces the token above when that is not set |
+| `NPM_TOKEN`        | Optional and not needed, because no package is public                                                                                         |
 
 [`docs/security.md`](../docs/security.md) covers the scope, expiry and rotation
 of `RELEASE_PR_TOKEN`.

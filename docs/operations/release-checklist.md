@@ -467,6 +467,9 @@ commit being released.
   - [ ] Run `/plugin marketplace add KingInYellows/yellow-plugins#<release-branch>`
   - [ ] Install each changed plugin with `/plugin install <id>@yellow-plugins`
   - [ ] Run `claude doctor` and confirm that it reports no plugin errors
+  - [ ] Confirm that the release PR's head is still the SHA you recorded. The bot
+        rebuilds that branch whenever `main` changes. If it moved, repeat this
+        section
 
 **Reference**: `docs/runtime-install-smoke.md`, CONTRIBUTING.md "Local vs Remote
 Validator Divergence".
@@ -1105,32 +1108,30 @@ This checklist enforces the following Section 4 directives:
    gh release edit vX.Y.Z --draft
    ```
 
-2. **Delete tag** (prevents confusion)
-
-   ```bash
-   git tag -d vX.Y.Z
-   git push origin :refs/tags/vX.Y.Z
-   ```
-
-   > **Pre-existing danger**: deleting the tag re-arms the publish phase.
-   > `version-packages.yml`'s phase detection treats "no pending changesets and
-   > `v<catalog-version>` missing" as "run the publish phase" — so the _next_
-   > push to `main` for any reason (an unrelated docs fix, another merge with no
-   > version bump) will silently recreate the tag and re-publish this same
-   > rolled-back release. Before or immediately after deleting the tag, land a
-   > no-op changeset + version bump (or otherwise advance the catalog version)
-   > so the next automated run targets a new version instead of resurrecting
-   > this one.
-
-3. **Document incident**
+2. **Document incident**
    - Create postmortem using `docs/operations/postmortem-template.md`
    - Update CHANGELOG.md with "## [X.Y.Z] - YANKED" entry
    - Open GitHub issue explaining rollback reason
 
-4. **Issue patch release**
-   - Fix issue causing rollback
-   - Increment version (X.Y.Z+1)
+3. **Issue patch release**
+   - Fix issue causing rollback, with a changeset
+   - Merge the new Version Packages PR, which releases X.Y.Z+1
    - Run full checklist again
+
+4. **Delete the old tag** (optional, and only after step 3)
+
+   > **Danger**: keep the tag until the root `package.json` on `main` has the new
+   > catalog version. When there are no pending changesets and the tag for the
+   > version on `main` is missing, the next push to `main` publishes that version
+   > again. A planned or pending version bump does not prevent this.
+
+   ```bash
+   git fetch origin main
+   git show origin/main:package.json | grep '"version"'
+   # Expected: a version later than X.Y.Z. If not, stop.
+   git tag -d vX.Y.Z
+   git push origin :refs/tags/vX.Y.Z
+   ```
 
 **Reference**: `docs/operations/postmortem-template.md`, Section 4 incident
 response.

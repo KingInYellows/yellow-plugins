@@ -923,15 +923,18 @@ gh run download <failed-run-id>
 **Remediation:**
 
 ```bash
-# Revert the problematic commit
+# Revert the commit that caused the fault. Never revert a "chore: version
+# packages" commit: that brings back an old version number, which the workflow
+# either publishes again or refuses.
 git revert <commit-sha>
 
 # Verify revert fixes validation
 pnpm validate:schemas
 
-# Submit the revert as a normal PR. If a release was already tagged, follow
-# release-checklist.md Appendix C before touching the tag: deleting a tag makes
-# the next push to main publish that version again.
+# Submit the revert as a normal PR. If the fault was already released, include a
+# changeset so that the fix goes out as a new version. See release-checklist.md
+# Appendix C before touching a tag: deleting one makes the next push to main
+# publish that version again.
 ```
 
 #### Option 2: Manual Marketplace Fix
