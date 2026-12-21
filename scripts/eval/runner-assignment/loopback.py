@@ -262,7 +262,7 @@ def drive(root, plugin, case, port, asked):
     tools = "Read,Glob,Grep,Edit,Bash,Agent,AskUserQuestion"
     proc = subprocess.Popen(
         ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json",
-         "--verbose", "--no-session-persistence", "--setting-sources", "",
+         "--verbose", "--model", "sonnet", "--no-session-persistence", "--setting-sources", "",
          "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
          "--plugin-dir", str(plugin), "--max-budget-usd", "0.05",
          "--tools", tools, "--allowedTools", "Read,Glob,Grep,Edit,Bash,Agent", *ui],
