@@ -94,6 +94,33 @@ EOF
   [ "$output" = "active:react" ]
 }
 
+@test "an install from before the scripts move still resolves its bin helpers" {
+  export CLAUDE_PLUGIN_ROOT="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  local res="$TMP/cache/yellow-plugins/yellow-research"
+  mkdir -p "$CLAUDE_PLUGIN_ROOT"
+  make_stub_helper "$res/1.4.0" lc-cache-lookup old
+  mv "$res/1.4.0/scripts" "$res/1.4.0/bin"
+  # Version scan, without a registry or an installPath.
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ "$output" = "old:react" ]
+  # Active registry version.
+  jq -n --arg path "$res/1.4.0" \
+    '{plugins:{"yellow-research@yellow-plugins":[{scope:"user",installPath:$path}]}}' \
+    >"$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$output" = "old:react" ]
+  # Enabled installPath.
+  LIST_JSON=$(jq -n --arg path "$res/1.4.0" \
+    '[{id:"yellow-research@yellow-plugins",scope:"user",enabled:true,installPath:$path}]')
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$output" = "old:react" ]
+  # scripts/ wins when an install has both.
+  make_stub_helper "$res/1.4.0" lc-cache-lookup new
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$output" = "new:react" ]
+}
+
 @test "a missing, malformed or foreign enabled path cannot fall back to the cache" {
   export CLAUDE_PLUGIN_ROOT="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
   local res="$TMP/cache/yellow-plugins/yellow-research" path

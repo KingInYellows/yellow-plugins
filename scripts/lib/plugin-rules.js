@@ -10,10 +10,11 @@
  * `validatePlugin()` in validate-plugin.js is now a thin orchestrator that
  * calls these in order.
  *
- * Rule numbering follows the original inline comments (1–12; there is no
+ * Rule numbering follows the original inline comments (1–13; there is no
  * RULE 10 — it was the reverted userConfig `pattern` rule).
  */
 
+const fs = require('fs');
 const path = require('path');
 
 const { addError, logWarning, logSuccess } = require('./logging');
@@ -275,6 +276,23 @@ function ruleHooksJson(pluginDir, errors) {
   );
 }
 
+// RULE 13: no files in a top-level bin/. claude.ai refuses to install such a
+// plugin, though Claude Code loads it. Claude Code's own validator is not a
+// backstop: 2.1.336 failed --strict on it, 2.1.353 prints only a note.
+function ruleNoBinFiles(pluginDir, errors) {
+  const binDir = path.join(pluginDir, 'bin');
+  const stat = fs.lstatSync(binDir, { throwIfNoEntry: false });
+  if (!stat) return;
+  const occupied =
+    stat.isSymbolicLink() ||
+    (stat.isDirectory() && fs.readdirSync(binDir).length > 0);
+  if (!occupied) return;
+  addError(
+    errors,
+    'bin/: not allowed — claude.ai refuses a plugin with files in its bin/ folder. Move them to scripts/ and run them by path.'
+  );
+}
+
 // RULE 9 helper: validate one userConfig object (top-level or per-channel).
 function validateUserConfigEntries(userConfig, pathPrefix, errors) {
   if (
@@ -401,4 +419,5 @@ module.exports = {
   ruleUserConfig,
   ruleDependencies,
   ruleMcpServerEnv,
+  ruleNoBinFiles,
 };
