@@ -1,0 +1,38 @@
+scripts/eval/model-swap/fixtures/claude-453-scope/replay.py
+  s_ccd37448b22093::t_93352293c6225f 7,31-34,38-45,50-52,59-67,100-101,103-105,118-120,123-125,133-135,137-138,140-144,146-148,150-154,161-163,194-199
+  s_ccd37448b22093::t_377ee5a7d19fd9 24
+  s_ccd37448b22093::t_fcda0efdc02b89 167-191,200-201,203-204,206,210-211
+  s_ccd37448b22093::t_7683976b6c0202 1-6,8-23,25-30,35-37,46-49,53-58,68-99,102,106-117,121-122,126-132,136,139,145,149,155-160,164-166,192-193,202,205,207-209,212-219
+evals/yellow-council/council/queries.json
+  s_ccd37448b22093::t_b1e647dd2b9cdf 1-85
+scripts/eval/model-swap/fixtures/claude-453-scope.json
+  s_ccd37448b22093::t_c73124fe711f15 1-18,20-36,38-39,42-43,45-46,48-49,51,54-68,71-84,86-98,100-112,114-117
+  s_ccd37448b22093::t_bd5ceeae0be6ee 19,41,44,47,50,85,99,113
+  s_ccd37448b22093::t_93352293c6225f 37,40,52-53,69-70
+.changeset/claude-453-offline.md
+  s_ccd37448b22093::t_d7d6c3c7f1338c 1-6
+scripts/eval/model-swap/fixtures/claude-453-scope/bin/codex
+  s_ccd37448b22093::t_294821917d6a86 1-18
+plugins/yellow-council/CLAUDE.md
+  s_ccd37448b22093::t_c370e6162714a5 208-212
+plugins/yellow-council/README.md
+  s_ccd37448b22093::t_65632a7d947965 35-38
+scripts/eval/model-swap/fixtures/claude-453-scope/spec.py
+  s_ccd37448b22093::t_cdba046dedff9e 1-18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "55b1533c15644d3cf413c83a71a564260000c172",
+  "prompts": {},
+  "sessions": {
+    "s_ccd37448b22093": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29ac2-0c5d-7e01-973f-c753c9adee83",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
