@@ -122,6 +122,12 @@ describe('/flow:work reviewer handoff', () => {
     const collect = work.slice(work.indexOf('4. Collect agent findings.'));
     expect(collect).toMatch(/completion notification/);
     expect(collect).toMatch(/REVIEW_COMPLETE:/);
+    expect(collect).toMatch(/count that differs from the findings/);
     expect(collect).toMatch(/Failed agents/);
+  });
+
+  it('sends a trivial change past the collection step', () => {
+    const gate = /If the change is trivial[\s\S]*?\*\*/.exec(work)?.[0];
+    expect(gate).toMatch(/skip steps 3–7 and go to step 8/);
   });
 });

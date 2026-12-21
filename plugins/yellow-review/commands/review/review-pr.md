@@ -630,12 +630,10 @@ after the checkout exists.
 > §"When the convention applies" — SKILL.md §Subagent Failure Convention
 > is the load stub) is
 > reserved for prose-emitting agents that can write files, like
-> `/research:deep`'s conductor; these reviewers are read-only.
-> Compact-return JSON already gives Step 6 a deterministic
-> failure signal — malformed/missing schema fields drop the entire
-> return as part of validation. Layering RUN_DIR on top would
-> duplicate the signal and lose every finding, since no reviewer can write
-> the file.
+> `/research:deep`'s conductor. Compact-return JSON already gives Step 6 a
+> deterministic failure signal — malformed/missing schema fields drop the
+> entire return as part of validation. Layering RUN_DIR on top would
+> duplicate the signal and lose the findings of every read-only reviewer.
 
 Launch all selected agents EXCEPT `code-simplifier` in parallel via the Agent
 tool. **Each Agent invocation MUST set `run_in_background: true`** — the

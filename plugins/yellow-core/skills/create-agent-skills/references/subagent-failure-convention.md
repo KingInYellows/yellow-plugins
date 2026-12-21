@@ -60,7 +60,8 @@ use it; read-only agents and compact-return-JSON agents don't.**
 Ask for all findings in the final message, ending with a fixed marker line
 such as `REVIEW_COMPLETE: <number of findings>`. The marker is the
 structural signal: a spawn error, a failed or stopped notification, an empty
-message or a missing marker all mean the agent failed. Name each failed
+message, a missing marker, or a count that differs from the findings
+received all mean the agent failed. Name each failed
 agent in the summary and keep any findings it did return. `/flow:work` Phase
 3 steps 3 and 4 are the reference implementation.
 
