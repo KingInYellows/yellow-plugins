@@ -3,6 +3,7 @@
 **Source repo:** `EveryInc/compound-engineering-plugin`
 **Locked SHA:** `e5b397c9d1883354f03e338dd00f98be3da39f9f`
 **Release tag at SHA:** `compound-engineering-v3.3.2` (released 2026-04-29)
+**License:** MIT, `Copyright (c) 2025 Every`. [`LICENSE`](LICENSE) is the upstream root file at the locked SHA (blob `959dd283c510cfac6fd912555f99b14613ee9018`, added 2026-12-21). It covers everything under `plugins/`. `confidence-rubric.md` and this manifest were written here, and the rubric quotes `ce-code-review`. Plugins that ship substantial portions carry the same notice in their `THIRD_PARTY_NOTICES.md`.
 **Fetched:** 2026-04-29 (Wave 1+2); extended 2026-04-30 with Wave 3 references
 **Fetched by:** `/yellow-core:workflows:work` Phase 0 for `plans/everyinc-merge.md` backbone (Wave 1 + Wave 2 prep + keystone); extended 2026-04-30 for `plans/everyinc-merge-wave3.md` Phase 0.2. (command renamed to `/yellow-core:flow:work` in the 2026-08 namespace migration.)
 **Cap policy:** `>500 line` files in this snapshot tree are reference-only; we are not porting them whole. Files exceeding the cap (extract sub-patterns only):
@@ -76,14 +77,14 @@ else
   echo "ERROR: neither sha256sum nor shasum is available" >&2
   exit 1
 fi
-for f in $(find . -type f -name '*.md' ! -name MANIFEST.md); do
-  rel=${f#./}
+# Run from this directory. LICENSE and plugins/ are the upstream files.
+for rel in $(find LICENSE plugins -type f); do
   # $rel already matches the GitHub Contents API path (e.g.
   # `plugins/compound-engineering/agents/ce-adversarial-reviewer.agent.md`)
   # — do NOT strip the `plugins/compound-engineering/` prefix; the upstream
   # repo is a monorepo with the CE plugin at that path.
   remote=$(gh api "repos/EveryInc/compound-engineering-plugin/contents/${rel}?ref=$SHA" -H "Accept: application/vnd.github.raw" | sha256)
-  local=$(sha256 < "$f")
+  local=$(sha256 < "$rel")
   [ "$remote" = "$local" ] || echo "DRIFT: $rel"
 done
 ```
