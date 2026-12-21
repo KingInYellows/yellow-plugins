@@ -458,21 +458,21 @@ EOF2
   export RESEARCH_HELPER_LIST_TIMEOUT=1
   mkdir -p "$CLAUDE_PROJECT_DIR" "$CLAUDE_PLUGIN_ROOT"
   make_stub_helper "$TMP/cache/yellow-plugins/yellow-research/1.4.0" lc-cache-lookup active
-  local answering tool pass
+  local answering tool run_path
   answering=$(cat "$TMP/bin/claude")
   # A PATH without timeout or gtimeout, as on stock macOS.
   mkdir "$TMP/tools"
   for tool in bash cat dirname git jq perl sleep sort tail; do
     ln -s "$(type -P "$tool")" "$TMP/tools/$tool"
   done
-  for pass in default perl; do
-    [ "$pass" = default ] || export PATH="$TMP/bin:$TMP/tools"
+  # Only the runner gets the short PATH: bats needs rm for its own cleanup.
+  for run_path in "$PATH" "$TMP/bin:$TMP/tools"; do
     printf '%s\n' "$answering" >"$TMP/bin/claude"
-    run bash "$RUNNER" lc-cache-lookup react
+    run env PATH="$run_path" bash "$RUNNER" lc-cache-lookup react
     [ "$output" = "active:react" ]
     printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "$LIST_JSON"' 'exec sleep 30' >"$TMP/bin/claude"
     SECONDS=0
-    run bash "$RUNNER" lc-cache-lookup react
+    run env PATH="$run_path" bash "$RUNNER" lc-cache-lookup react
     [ "$status" -eq 0 ]
     [ -z "$output" ]
     [ "$SECONDS" -lt 15 ]
