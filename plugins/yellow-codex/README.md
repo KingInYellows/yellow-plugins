@@ -50,6 +50,12 @@ model your account allows, or unset it (and remove the `model` key from
 | `/codex:rescue`  | Delegate debugging task to Codex with user approval gate |
 | `/codex:status`  | Check Codex processes, sessions, and configuration       |
 
+**Rescue permissions.** Standalone rescue and the executor used by `/flow:work`
+currently request workspace write access and inherit CLI settings. The
+standalone rate-limit retry requests the same access. The approval prompt covers
+the parent's proposed edits. It cannot prevent earlier writes or connector use
+during investigation.
+
 ## Agents
 
 | Agent            | Category | Description                                                       |
