@@ -141,14 +141,14 @@ The user is asked for confirmation before the report file is written.
 |---|---|---|
 | Claude | in-process reviewer | Anthropic |
 | Codex | `codex` via yellow-codex | OpenAI |
-| Gemini | Antigravity CLI (`agy`) | Google |
+| Gemini | Antigravity CLI (`agy`) | Unknown when unpinned |
 | OpenCode | `opencode`, DeepSeek V4 Pro via OpenRouter by default | DeepSeek (a lineage outside the big three) |
 
-`/council` resolves each slot's model before it fans out, prints a
-`COUNCIL_MODELS:` line, shows the resolved models in the report header, and warns
-(without blocking) when two slots share a lineage, for example
-`COUNCIL_OPENCODE_MODEL=openai/gpt-5.4` alongside Codex. Lineage detection is
-best-effort: codex's model may be unreadable, and `agy` has no model field.
+The `COUNCIL_MODELS` header shows configuration estimates. For example,
+`COUNCIL_OPENCODE_MODEL=openai/gpt-5.4` can trigger a collision warning
+alongside Codex. The current preflight assumes Google for the Gemini slot. The
+invocation leaves model selection to `agy`, so that label cannot establish which
+model ran. Independence remains unverified even when no warning appears.
 
 Codex findings quote their cited line as `Evidence:` and are verified like
 the other reviewers'. A finding Codex returns without a quote is `no-evidence`
