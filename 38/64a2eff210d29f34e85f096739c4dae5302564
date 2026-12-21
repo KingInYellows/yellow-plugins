@@ -1,0 +1,19 @@
+src/council_case_revise.py
+  s_ccd37448b22093::t_17bf0aa2af9ec1 1-9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3864a2eff210d29f34e85f096739c4dae5302564",
+  "prompts": {},
+  "sessions": {
+    "s_ccd37448b22093": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29ac2-0c5d-7e01-973f-c753c9adee83",
+        "model": "unknown"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
