@@ -222,8 +222,9 @@ node scripts/validate-plugin.js --plugin plugins/yellow-core/.claude-plugin/plug
 ```bash
 # After fixing validation errors
 git add .claude-plugin/marketplace.json plugins/
-git commit -m "fix: resolve schema validation errors"
-gt submit --no-interactive
+# Leave the changes uncommitted, then submit with message "fix: resolve schema validation errors"
+# through the enabled stacked-PR provider (/stack:status first):
+#   READY_GITHUB: /github-stack:submit   READY_GRAPHITE: /smart-submit
 
 # CI will automatically re-run
 ```
@@ -270,8 +271,9 @@ pnpm typecheck --pretty
 
 ```bash
 git add .
-git commit -m "fix: resolve lint and type errors"
-gt submit --no-interactive
+# Leave the changes uncommitted, then submit with message "fix: resolve lint and type errors"
+# through the enabled stacked-PR provider (/stack:status first):
+#   READY_GITHUB: /github-stack:submit   READY_GRAPHITE: /smart-submit
 ```
 
 **Reference:**
@@ -324,8 +326,9 @@ pnpm test
 
 ```bash
 git add tests/
-git commit -m "fix: resolve test failures"
-gt submit --no-interactive
+# Leave the changes uncommitted, then submit with message "fix: resolve test failures"
+# through the enabled stacked-PR provider (/stack:status first):
+#   READY_GITHUB: /github-stack:submit   READY_GRAPHITE: /smart-submit
 ```
 
 **Reference:**
@@ -736,8 +739,9 @@ pnpm test
 
 ```bash
 git add pnpm-lock.yaml
-git commit -m "fix(deps): update dependencies to resolve CVEs"
-gt submit --no-interactive
+# Leave the changes uncommitted, then submit with message "fix(deps): update dependencies to resolve CVEs"
+# through the enabled stacked-PR provider (/stack:status first):
+#   READY_GITHUB: /github-stack:submit   READY_GRAPHITE: /smart-submit
 ```
 
 **Escalation:** If vulnerabilities cannot be resolved (no patch available):
@@ -1024,9 +1028,10 @@ git log HEAD..upstream/main --oneline
 git fetch upstream
 git checkout main
 git merge upstream/main
-git push origin main  # direct push to main (not managed by Graphite)
+git push origin main  # direct push to the fork's main (not managed by a stack provider)
 
-# Rebase feature branch (or use gt submit --no-interactive if branch is Graphite-tracked)
+# Rebase feature branch (stacked branches: /github-stack:sync or gt-workflow
+# instead, never a raw rebase and push)
 git checkout feature-branch
 git rebase main
 git push --force-with-lease
@@ -1299,8 +1304,9 @@ pnpm validate:schemas
 
 # Commit correction
 git add .claude-plugin/marketplace.json
-git commit -m "fix: correct text-analyzer version to 1.3.1"
-gt submit --no-interactive
+# Leave the changes uncommitted, then submit with message "fix: correct text-analyzer version to 1.3.1"
+# through the enabled stacked-PR provider (/stack:status first):
+#   READY_GITHUB: /github-stack:submit   READY_GRAPHITE: /smart-submit
 ```
 
 #### Option 3: Restore from Backup
@@ -1321,8 +1327,9 @@ pnpm validate:schemas
 
 # Commit restoration
 git add .claude-plugin/marketplace.json
-git commit -m "fix: restore marketplace.json from previous commit"
-gt submit --no-interactive
+# Leave the changes uncommitted, then submit with message "fix: restore marketplace.json from previous commit"
+# through the enabled stacked-PR provider (/stack:status first):
+#   READY_GITHUB: /github-stack:submit   READY_GRAPHITE: /smart-submit
 ```
 
 ### Post-Rollback Actions
