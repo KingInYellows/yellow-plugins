@@ -36,6 +36,7 @@ describe('SpendWatch', () => {
       true,
     ],
     ['an unmetered success', spend(1, null), true],
+    ['a negative cost', spend(1, -1), true],
     ['an attempt past the limit', spend(4, 0.1), true],
     ['more records than attempts', spend(1, 0.1).repeat(4), true],
     ['overspend after garbage', `not-json\n[]\n\n${spend(1, 1.5)}`, true],
@@ -54,6 +55,13 @@ describe('SpendWatch', () => {
     expect(exceeded(spend(undefined, 0).repeat(2), { maxAttempts: 1 })).toBe(
       true
     );
+  });
+
+  it('does not let a negative cost refill the balance', () => {
+    const caps = { perActionUsd: 1, totalUsd: 1 };
+    const output =
+      spend(1, -1, { exitClass: 'x' }) + spend(2, 0.75) + spend(3, 0.75);
+    expect(exceeded(output, { maxAttempts: 3, caps })).toBe(true);
   });
 
   it('reads a record split across chunks', () => {

@@ -69,7 +69,10 @@ class SpendWatch {
         const attempt = Math.max(this.attempts, typeof attemptIndex === 'number' ? attemptIndex : 0);
         if (attempt > this.approved.maxAttempts)
             this.pastApproval = true;
-        const cost = typeof costUsd === 'number' ? costUsd : undefined;
+        // A garbled cost counts as unmetered, so it cannot refill the balance.
+        const cost = typeof costUsd === 'number' && Number.isFinite(costUsd) && costUsd >= 0
+            ? costUsd
+            : undefined;
         // An attempt the engine already failed may report a cost over its cap.
         if (exitClass === 'success' && this.isOverBudget(attempt, cost))
             this.pastApproval = true;
