@@ -817,17 +817,18 @@ async function runRealPhases(deps, input, scratchDir, lifecycle) {
         throw new errors_js_1.GoalEngineError('GOAL_PROTOCOL_INVALID', 'missing or mismatched target-bound preview hash');
     }
     const onStdout = (chunk) => {
-        for (const record of framer.push(chunk))
+        for (const record of framer.records(chunk))
             validator.accept(record);
     };
     // The run consumes a one-use approval and can spend money, so output this
     // validator rejects must not SIGKILL it mid-attempt: the engine still has to
     // stop its workers and write its ledger and bundle. A run that announced the
-    // approved identity finishes under its own caps; any other is asked to stop.
+    // approved identity finishes under its own caps. One that never did, or that
+    // reports spend past the approval, is asked to stop.
     let outputFailed = false;
     const onOutputFailure = () => {
         outputFailed = true;
-        return validator.started ? 'finish' : 'stop';
+        return validator.mayFinish ? 'finish' : 'stop';
     };
     let runResult;
     try {

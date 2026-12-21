@@ -181,7 +181,7 @@ describe('TargetRunStreamValidator', () => {
 
   it('cannot report success from a start event alone', () => {
     const validator = stream([]);
-    expect(validator.started).toBe(true);
+    expect(validator.mayFinish).toBe(true);
     expect(validator.snapshot.summary).toBeUndefined();
     expect(() => validator.finish()).toThrow('incomplete target-bound stream');
   });
@@ -202,7 +202,7 @@ describe('TargetRunStreamValidator', () => {
   ])('does not start on a bad first event (%s)', (_name, record) => {
     const validator = new TargetRunStreamValidator(target);
     expect(() => validator.accept(record)).toThrow();
-    expect(validator.started).toBe(false);
+    expect(validator.mayFinish).toBe(false);
     expect(validator.snapshot.eventCount).toBe(0);
   });
 
@@ -259,6 +259,19 @@ describe('TargetRunStreamValidator', () => {
     ],
   ])('rejects spend: %s', (_name, spends) => {
     expect(() => stream(spends)).toThrow();
+  });
+
+  it.each<[string, Json, boolean]>([
+    ['garbled spend', { turns: 1.5 }, true],
+    ['over the action cap', { costUsd: 1.01 }, false],
+    ['unmetered success', { costUsd: null }, false],
+    ['past max attempts', { attemptIndex: 4 }, false],
+  ])('mayFinish after %s', (_name, change, expectedMayFinish) => {
+    const validator = stream([]);
+    expect(() =>
+      validator.accept(event(1, 'run.spend', spend(1, change)))
+    ).toThrow();
+    expect(validator.mayFinish).toBe(expectedMayFinish);
   });
 
   it('accepts an over-cap cost on a failed attempt and reports it', () => {

@@ -254,6 +254,7 @@ export class TargetRunStreamValidator {
   private eventCount = 0;
   private spends: AttemptSpend[] = [];
   private summary?: TargetSummary;
+  private exceededApproval = false;
 
   constructor(private readonly target: Target) {}
 
@@ -269,9 +270,12 @@ export class TargetRunStreamValidator {
     };
   }
 
-  /** True once a complete run.start matched the rendered target. */
-  get started(): boolean {
-    return this.approvalId !== undefined;
+  /**
+   * True once a complete run.start matched the rendered target, until a spend
+   * record goes past the approved attempts or budget.
+   */
+  get mayFinish(): boolean {
+    return this.approvalId !== undefined && !this.exceededApproval;
   }
 
   finish(): void {
@@ -323,6 +327,8 @@ export class TargetRunStreamValidator {
   private acceptSpend(p: Fields, approvalId: string): void {
     const { attemptIndex, costUsd, turns, durationMs, exitClass } = p;
     const previous = this.spends.at(-1);
+    if (count(attemptIndex) && attemptIndex > this.target.maxAttempts)
+      this.exceededApproval = true;
     if (
       attemptIndex !== this.spends.length + 1 ||
       attemptIndex > this.target.maxAttempts ||
@@ -357,6 +363,7 @@ export class TargetRunStreamValidator {
       (attemptIndex > 1 && remaining <= 0) ||
       costUsd > limit / 1e6
     ) {
+      this.exceededApproval = true;
       invalid('unmetered or over-budget successful attempt');
     }
   }

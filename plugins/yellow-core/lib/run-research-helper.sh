@@ -43,13 +43,15 @@ plugin_list_json() {
 # <<< generated: plugin-list-json <<<
 
 # Bound each `claude plugin list` call above: a stuck CLI must be a cache miss,
-# not a stuck agent. Without timeout(1) or gtimeout the call runs unbounded.
+# not a stuck agent. Stock macOS has neither timeout(1) nor gtimeout, but has
+# perl: the alarm survives exec and its default action ends the CLI.
 _TIMEOUT=$(command -v timeout || command -v gtimeout || true)
 claude() {
+  local limit="${RESEARCH_HELPER_LIST_TIMEOUT:-10}"
   if [ -n "$_TIMEOUT" ]; then
-    "$_TIMEOUT" -k 2 "${RESEARCH_HELPER_LIST_TIMEOUT:-10}" claude "$@"
+    "$_TIMEOUT" -k 2 "$limit" claude "$@"
   else
-    command claude "$@"
+    perl -e 'alarm shift; exec @ARGV' "$limit" claude "$@"
   fi
 }
 

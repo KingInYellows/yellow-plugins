@@ -916,7 +916,9 @@ describe('run-target-bound validation boundaries', () => {
 
   it.each([
     ['late-violation', 'timeout'],
+    ['late-framing', 'timeout'],
     ['start-violation', 'signal'],
+    ['over-budget', 'signal'],
   ])(
     'lets the engine reach its own end after rejected output (%s)',
     async (mode, endedBy) => {

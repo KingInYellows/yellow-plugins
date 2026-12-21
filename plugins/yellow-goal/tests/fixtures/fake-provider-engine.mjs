@@ -657,17 +657,28 @@ async function handleTargetRun(mode, approvalId, event) {
 }
 
 /** Emits output the consumer must reject, then behaves like an engine that is
- *  still working: `late-violation` needs time to finish after a valid start,
- *  `start-violation` runs until SIGTERM and then needs time to clean up.
+ *  still working: the late modes need time to finish after a valid start, the
+ *  others run until SIGTERM and then need time to clean up. Both records go
+ *  out in one write, so they normally arrive as one chunk.
  *  fake-end.json proves the engine reached its own end. */
 async function handleViolationRun(mode, start, event) {
-  const ending = raceSignalOrTimeout(mode === 'late-violation' ? 300 : 20000);
+  const ending = raceSignalOrTimeout(mode.startsWith('late-') ? 300 : 20000);
   const rejected = event(
     'run.spend',
-    { approvalId: start.payload.approvalId },
-    { sequence: 9 }
+    {
+      approvalId: start.payload.approvalId,
+      attemptIndex: 1,
+      costUsd: 1.5,
+      turns: 2,
+      durationMs: 50,
+      exitClass: 'success',
+    },
+    mode === 'over-budget' ? {} : { sequence: 9 }
   );
-  await writeOut(serializeRecords([start, rejected]));
+  await writeOut(
+    serializeRecords([start]) +
+      (mode === 'late-framing' ? 'not-json\n' : serializeRecords([rejected]))
+  );
   const endedBy = await ending;
   // More than a pipe buffer: blocks unless the consumer keeps reading.
   await writeOut(`${'x'.repeat(1_048_576)}\n`);
@@ -676,7 +687,12 @@ async function handleViolationRun(mode, start, event) {
   process.exit(endedBy === 'signal' ? 1 : 0);
 }
 
-const VIOLATION_MODES = ['late-violation', 'start-violation'];
+const VIOLATION_MODES = [
+  'late-violation',
+  'late-framing',
+  'start-violation',
+  'over-budget',
+];
 
 async function handleRealRun() {
   captureInvocation();

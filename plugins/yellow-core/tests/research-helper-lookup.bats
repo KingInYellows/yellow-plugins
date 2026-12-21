@@ -453,18 +453,30 @@ EOF2
 }
 
 @test "a plugin list that never answers is a miss within the time limit" {
-  command -v timeout >/dev/null 2>&1 || command -v gtimeout >/dev/null 2>&1 || skip "no timeout"
   export CLAUDE_PROJECT_DIR="$TMP/project"
   export CLAUDE_PLUGIN_ROOT="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
   export RESEARCH_HELPER_LIST_TIMEOUT=1
   mkdir -p "$CLAUDE_PROJECT_DIR" "$CLAUDE_PLUGIN_ROOT"
   make_stub_helper "$TMP/cache/yellow-plugins/yellow-research/1.4.0" lc-cache-lookup active
-  printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "$LIST_JSON"' 'sleep 30' >"$TMP/bin/claude"
-  SECONDS=0
-  run bash "$RUNNER" lc-cache-lookup react
-  [ "$status" -eq 0 ]
-  [ -z "$output" ]
-  [ "$SECONDS" -lt 15 ]
+  local answering tool pass
+  answering=$(cat "$TMP/bin/claude")
+  # A PATH without timeout or gtimeout, as on stock macOS.
+  mkdir "$TMP/tools"
+  for tool in bash cat dirname git jq perl sleep sort tail; do
+    ln -s "$(type -P "$tool")" "$TMP/tools/$tool"
+  done
+  for pass in default perl; do
+    [ "$pass" = default ] || export PATH="$TMP/bin:$TMP/tools"
+    printf '%s\n' "$answering" >"$TMP/bin/claude"
+    run bash "$RUNNER" lc-cache-lookup react
+    [ "$output" = "active:react" ]
+    printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "$LIST_JSON"' 'exec sleep 30' >"$TMP/bin/claude"
+    SECONDS=0
+    run bash "$RUNNER" lc-cache-lookup react
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+    [ "$SECONDS" -lt 15 ]
+  done
 }
 
 @test "uses the enabled nested session install over a different git-root version" {

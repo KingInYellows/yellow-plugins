@@ -1282,16 +1282,17 @@ async function runRealPhases(
     );
   }
   const onStdout = (chunk: Buffer): void => {
-    for (const record of framer.push(chunk)) validator.accept(record);
+    for (const record of framer.records(chunk)) validator.accept(record);
   };
   // The run consumes a one-use approval and can spend money, so output this
   // validator rejects must not SIGKILL it mid-attempt: the engine still has to
   // stop its workers and write its ledger and bundle. A run that announced the
-  // approved identity finishes under its own caps; any other is asked to stop.
+  // approved identity finishes under its own caps. One that never did, or that
+  // reports spend past the approval, is asked to stop.
   let outputFailed = false;
   const onOutputFailure = (): 'finish' | 'stop' => {
     outputFailed = true;
-    return validator.started ? 'finish' : 'stop';
+    return validator.mayFinish ? 'finish' : 'stop';
   };
   let runResult: ProtocolChildResult;
   try {

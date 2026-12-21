@@ -857,6 +857,7 @@ describe('runReal — deadline and child environment', () => {
 
   it.each([
     ['late-violation', 'timeout'],
+    ['late-framing', 'timeout'],
     ['start-violation', 'signal'],
   ])(
     'never SIGKILLs an approved run over rejected output (%s)',
