@@ -1,0 +1,25 @@
+.changeset/claude-456-offline.md
+  s_ccd37448b22093::t_7cad323fac5f5c 1-6
+plugins/yellow-council/CLAUDE.md
+  s_ccd37448b22093::t_781b6563bea81b 186-187,308-310
+plugins/yellow-council/README.md
+  s_ccd37448b22093::t_5c61ad631596ed 144,147-151
+plugins/yellow-council/tests/quota-lineage.bats
+  s_ccd37448b22093::t_deb4a7b157bdbf 642-684
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b2dd19aacdb8767788c11e5706a3d0afa0f8ca21",
+  "prompts": {},
+  "sessions": {
+    "s_ccd37448b22093": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29ac2-0c5d-7e01-973f-c753c9adee83",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
