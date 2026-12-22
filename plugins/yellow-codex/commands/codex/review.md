@@ -550,7 +550,7 @@ Note at bottom: "These findings are from Codex (OpenAI). Cross-reference with
 | No changes to review | "No changes to review." | Stop |
 | Empty diff at Step 4 (failed/bad base ref) | "git diff produced no output" + captured git stderr | Stop |
 | Schema missing at Step 4 | "output schema not found — reinstall yellow-codex" | Stop |
-| Run cannot be isolated (exit 78) | "Codex was not used: <reason>" | Report the reason and stop; no direct `codex exec` call |
+| Run cannot be isolated (exit 78) | "Codex was not used:" + the reason | Report the reason and stop; no direct `codex exec` call |
 | Diff exceeds 100K tokens | AskUserQuestion: continue or split? | User decides |
 | Timeout (5 min) | "review timed out" | Suggest smaller scope, or `CODEX_MODEL=gpt-5.3-codex` on API-key accounts only |
 | Argument parse error (exit 2 + parse error on stderr) | "CLI rejected the invocation (flag drift?)" | Report clap error line |
