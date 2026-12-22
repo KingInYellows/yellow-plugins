@@ -36,7 +36,7 @@ clean them up too?
 ```
 
 If the user chooses "Yes", invoke the Skill tool with
-`skill: "worktree:cleanup"` (no args).
+`skill: "yellow-core:worktree:cleanup"` (no args).
 
 **Graceful degradation:** If the Skill call fails (yellow-core not installed or
 command not found), report:

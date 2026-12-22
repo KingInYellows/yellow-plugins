@@ -2,9 +2,9 @@
  * Integration test for RULE 18 — namespaced `skill:` dispatch resolution in
  * scripts/validate-agent-authoring.js.
  *
- * A `skill: "<namespace>:<command>"` dispatch must resolve to a command
- * somewhere under plugins/ that declares `name: <namespace>:<command>` in its
- * frontmatter. Unresolvable targets fail at runtime with no other signal.
+ * A command dispatch must be `<plugin>:<path under commands/>`, the name the
+ * Skill tool resolves. The typed `name:` and unknown targets fail at runtime
+ * with "Unknown skill".
  *
  * RULE 17 cannot cover this: its SKILL_REF_RE character class excludes the
  * colon, so namespaced values have never matched it. That gap was found while
@@ -91,18 +91,72 @@ describe('RULE 18 — namespaced skill: dispatch resolution', () => {
     }
   });
 
-  it('passes when the dispatch target declares a matching name (green)', () => {
-    writeAgent(dir, 'demo-plugin/commands/caller.md', callerCommand('flow:work'));
-    writeAgent(dir, 'demo-plugin/commands/target.md', targetCommand('flow:work'));
+  it('passes when the target is the plugin plus the file path (green)', () => {
+    writeAgent(dir, 'demo-plugin/commands/caller.md', callerCommand('demo-plugin:flow:work'));
+    writeAgent(dir, 'demo-plugin/commands/flow/work.md', targetCommand('flow:work'));
     expect(runValidator(dir).status).toBe(0);
   });
 
-  it('fails when no command declares the dispatched name (red)', () => {
+  it('fails when no command has the dispatched name (red)', () => {
     writeAgent(dir, 'demo-plugin/commands/caller.md', callerCommand('flow:work'));
     const { status, stderr } = runValidator(dir);
     expect(status).toBe(1);
     expect(stderr).toContain('RULE 18');
     expect(stderr).toContain('flow:work');
+  });
+
+  it('rejects the typed name and names the form that works', () => {
+    // yellow-review's review-pr.md declares `name: review:pr`, so the typed
+    // name differs from the file path as well as lacking the plugin.
+    writeAgent(dir, 'caller-plugin/commands/caller.md', callerCommand('review:pr'));
+    writeAgent(dir, 'other-plugin/commands/review/review-pr.md', targetCommand('review:pr'));
+    const { status, stderr } = runValidator(dir);
+    expect(status).toBe(1);
+    expect(stderr).toContain('RULE 18');
+    expect(stderr).toContain('skill: "other-plugin:review:review-pr"');
+  });
+
+  it('rejects the plugin plus the typed name when the file name differs', () => {
+    writeAgent(dir, 'caller-plugin/commands/caller.md', callerCommand('other-plugin:review:pr'));
+    writeAgent(dir, 'other-plugin/commands/review/review-pr.md', targetCommand('review:pr'));
+    const { status, stderr } = runValidator(dir);
+    expect(status).toBe(1);
+    expect(stderr).toContain('other-plugin:review:pr');
+  });
+
+  it('exempts a known failure only in its declaring file', () => {
+    writeAgent(dir, 'yellow-review/commands/review/review-pr.md', targetCommand('review:pr'));
+    writeAgent(dir, 'yellow-review/commands/review/sweep.md', callerCommand('review:pr'));
+    expect(runValidator(dir).status).toBe(0);
+    writeAgent(dir, 'yellow-review/commands/review/other.md', callerCommand('review:pr'));
+    const { status, stderr } = runValidator(dir);
+    expect(status).toBe(1);
+    expect(stderr).toContain('review/other.md: RULE 18');
+    expect(stderr).not.toContain('review/sweep.md: RULE 18');
+  });
+
+  it('reports a known-failure entry that no longer applies', () => {
+    writeAgent(dir, 'yellow-review/commands/review/review-pr.md', targetCommand('review:pr'));
+    writeAgent(dir, 'yellow-review/commands/review/sweep.md', callerCommand('yellow-review:review:review-pr'));
+    const { status, stderr } = runValidator(dir, {
+      VALIDATE_PLACEHOLDER_ALLOWLIST_STRICT: '1',
+    });
+    expect(status).toBe(1);
+    expect(stderr).toContain(
+      'yellow-review/commands/review/sweep.md: RULE 18 — no longer dispatches `skill: "review:pr"`'
+    );
+  });
+
+  it('does not resolve a skill that exists only as a generated copy', () => {
+    writeAgent(dir, 'caller-plugin/commands/caller.md', callerCommand('other-plugin:some-skill'));
+    writeAgent(
+      dir,
+      'other-plugin/codex/skills/some-skill/SKILL.md',
+      '---\nname: some-skill\ndescription: Fixture. Use when testing RULE 18.\n---\n\nBody.\n'
+    );
+    const { status, stderr } = runValidator(dir);
+    expect(status).toBe(1);
+    expect(stderr).toContain('other-plugin:some-skill');
   });
 
   it('catches a stale pre-rename target — the case that motivated the rule', () => {
@@ -117,8 +171,8 @@ describe('RULE 18 — namespaced skill: dispatch resolution', () => {
   });
 
   it('allows cross-plugin dispatch — the target may live in ANY plugin', () => {
-    writeAgent(dir, 'caller-plugin/commands/caller.md', callerCommand('flow:compound'));
-    writeAgent(dir, 'other-plugin/commands/target.md', targetCommand('flow:compound'));
+    writeAgent(dir, 'caller-plugin/commands/caller.md', callerCommand('other-plugin:flow:compound'));
+    writeAgent(dir, 'other-plugin/commands/flow/compound.md', targetCommand('flow:compound'));
     expect(runValidator(dir).status).toBe(0);
   });
 
@@ -260,10 +314,10 @@ Fixture body.
 
   it('restores to green once the caller is updated to the new name', () => {
     writeAgent(dir, 'demo-plugin/commands/caller.md', callerCommand(`${OLD_NS}:work`));
-    writeAgent(dir, 'demo-plugin/commands/target.md', targetCommand('flow:work'));
+    writeAgent(dir, 'demo-plugin/commands/flow/work.md', targetCommand('flow:work'));
     expect(runValidator(dir).status).toBe(1);
 
-    writeAgent(dir, 'demo-plugin/commands/caller.md', callerCommand('flow:work'));
+    writeAgent(dir, 'demo-plugin/commands/caller.md', callerCommand('demo-plugin:flow:work'));
     expect(runValidator(dir).status).toBe(0);
   });
 
@@ -292,9 +346,9 @@ Invoke the \`Skill\` tool with \`skill: '${target}'\`.
     writeAgent(
       dir,
       'demo-plugin/commands/caller.md',
-      singleQuotedCallerCommand('flow:work')
+      singleQuotedCallerCommand('demo-plugin:flow:work')
     );
-    writeAgent(dir, 'demo-plugin/commands/target.md', targetCommand('flow:work'));
+    writeAgent(dir, 'demo-plugin/commands/flow/work.md', targetCommand('flow:work'));
     expect(runValidator(dir).status).toBe(0);
   });
 

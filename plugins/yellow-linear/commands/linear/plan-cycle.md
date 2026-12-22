@@ -107,12 +107,15 @@ After the planning summary, present routing options via `AskUserQuestion`:
 
 1. "Start working on an issue (`/linear:work <issue-id>`)" — present cycle
    issue identifiers for selection, then invoke via Skill tool with
-   `skill: "linear:work"` and `args` set to the selected issue ID.
+   `skill: "yellow-linear:linear:work"` and `args` set to the selected issue
+   ID.
 2. "Plan the full cycle as a stack (`/linear:work <cycle-name>`)" — invoke via
-   Skill tool with `skill: "linear:work"` and `args` set to the cycle name.
+   Skill tool with `skill: "yellow-linear:linear:work"` and `args` set to the
+   cycle name.
 3. "Delegate an issue to Devin (`/linear:delegate <issue-id>`)" — present cycle
    issue identifiers for selection, then invoke via Skill tool with
-   `skill: "linear:delegate"` and `args` set to the selected issue ID.
+   `skill: "yellow-linear:linear:delegate"` and `args` set to the selected issue
+   ID.
 4. "Done for now" — stop.
 
 **Graceful degradation:** If a Skill invocation fails (command not found),

@@ -1055,8 +1055,8 @@ carry vendor text) and stop. **Never re-run the launch automatically.** On
 `JULES_UNKNOWN_OUTCOME` a session may exist: tell the user to run
 `/jules:status --reconcile` and post no Linear comment.
 
-**Devin**: Invoke `Skill` with `skill: "devin:delegate"` and `args` set to
-the packet text from Step 4 followed by `--tags linear,<issue-id-lowercase>`
+**Devin**: Invoke `Skill` with `skill: "yellow-devin:devin:delegate"` and `args`
+set to the packet text from Step 4 followed by `--tags linear,<issue-id-lowercase>`
 — `/devin:delegate`'s argument-hint is a free-text task description, not an
 issue id, so the packet becomes its `$ARGUMENTS` directly. `/devin:delegate`
 owns its own credential validation, dedup, and HTTP calls to the Devin

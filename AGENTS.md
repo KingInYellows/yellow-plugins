@@ -438,9 +438,10 @@ rule id in parentheses is what the failure message cites.
   `skill: "<name>"`" keeps `Skill` in `allowed-tools:` alongside its other
   tools (RULE 17 checks presence and that the same-plugin skill exists; the
   "alongside, not instead" half is manual review).
-- A namespaced `skill: "<namespace>:<name>"` dispatch must resolve to a real
-  command `name:` or `plugins/<namespace>/**/skills/<name>/SKILL.md` (RULE
-  18); the prose placeholders `plugin:skill-name` and `yellow-X:skill-name`
+- A namespaced `skill:` dispatch must use the name the Skill tool resolves
+  (RULE 18): `<plugin>:<path under commands/>` for a command, such as
+  `yellow-review:review:review-pr` for `/review:pr`, or `<plugin>:<name>` for a
+  skill. The typed name `review:pr` fails with "Unknown skill"; the prose placeholders `plugin:skill-name` and `yellow-X:skill-name`
   are exempt by exact match.
 - CE's durable-bar paragraph sits between `<!-- durable-bar:start -->` and
   `<!-- durable-bar:end -->` in `knowledge-compounder` and `staging-scorer`.
