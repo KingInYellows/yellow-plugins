@@ -37,8 +37,9 @@ matching, display, status decisions and writes.
 
 Determine what the user wants to work on:
 
-1. **Issue IDs:** If `$ARGUMENTS` matches one or more `[A-Z]{2,5}-[0-9]{1,6}`
-   patterns, treat each match as a Linear issue ID.
+1. **Issue IDs:** If `$ARGUMENTS` matches one or more `[A-Z]{2,7}-[0-9]{1,6}`
+   patterns with no letter or digit directly before or after them, treat each
+   match as a Linear issue ID.
 2. **Cycle name:** Otherwise, treat `$ARGUMENTS` as a cycle name:
    - Validate: alphanumeric, spaces, and hyphens only, max 100 characters.
    - Fetch cycles via `mcp__plugin_yellow-linear_linear__list_cycles` for the

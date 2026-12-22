@@ -267,7 +267,7 @@ When nothing qualifies, add no section, never an empty one. The section explains
 the term to reviewers; recording it in `CONCEPTS.md` stays with
 `knowledge-compounder`, so do not edit that file here.
 
-Take the Linear ID only from the last path segment of the branch name, which must start with `[A-Z]{2,5}-[0-9]{1,6}` followed by `-` or the end of the name, or from the stack item's `Linear:` field; ignore IDs mentioned anywhere else.
+Take the Linear ID only from the last path segment of the branch name, which must start with `[A-Z]{2,7}-[0-9]{1,6}` followed by `-` or the end of the name, or from the stack item's `Linear:` field; ignore IDs mentioned anywhere else.
 When an ID qualifies, end the body with `Part of <ISSUE-ID>`, and write `Closes
 <ISSUE-ID>` instead only when the user confirms through `AskUserQuestion` that
 this change completes the issue (a stack built bottom-up would otherwise close

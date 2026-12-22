@@ -1314,7 +1314,12 @@ DIRTY_REF="$BATS_TEST_DIRNAME/../references/review-resolve-stack/dirty-tree-clea
 @test "README: documents the optional yellow-linear routing, dedupe, fallback and text check" {
   text=$(flat "${BATS_TEST_DIRNAME}/../README.md")
   [[ "$text" == *'`yellow-linear` is an optional dependency'* ]]
-  [[ "$text" == *'the branch name matches `[A-Z]{2,5}-[0-9]{1,6}`'* ]]
+  [[ "$text" == *'the branch name matches `[A-Z]{2,7}-[0-9]{1,6}` with no letter or digit on either side'* ]]
+  # The two runtime copies carry the same whole-ID rule, so an over-long number
+  # (CLAUDE-1234567) stays on the GitHub path instead of matching a prefix.
+  for f in "$RESOLVE_REFS/dispositions.md" "${BATS_TEST_DIRNAME}/../commands/review/resolve-pr.md"; do
+    [[ "$(flat "$f")" == *'the branch matches `[A-Z]{2,7}-[0-9]{1,6}` with no letter or digit directly before or after the match'* ]]
+  done
   [[ "$text" == *'may write to Linear through the yellow-linear MCP server'* ]]
   [[ "$text" == *'falls back to GitHub once'* ]]
   [[ "$text" == *'`tracker=github (linear unavailable)`'* ]]
