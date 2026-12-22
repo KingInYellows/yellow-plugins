@@ -213,6 +213,13 @@ describe('create', () => {
     expect(filedCalls()[1]?.args).not.toContain('--label');
   });
 
+  it('keeps the title within the length that GitHub accepts', () => {
+    write([draft({ route: `/${'r'.repeat(300)}`, title: 't'.repeat(300) })]);
+    const heading = /^### 1\. (.*)$/m.exec(run(['preview']).stdout);
+    expect([...(heading?.[1] ?? '')].length).toBeGreaterThan(200);
+    expect([...(heading?.[1] ?? '')].length).toBeLessThanOrEqual(256);
+  });
+
   it('refuses a damaged record of filed issues', () => {
     write([draft()]);
     const approved = digest();

@@ -108,7 +108,8 @@ function loadDrafts() {
     if (errors) sections.push(`## Console Errors\n\n${block(errors)}`);
     if (steps) sections.push(`## Reproduction Steps\n\n${block(steps)}`);
     const draft = {
-      title: `[browser-test] ${route} — ${title}`,
+      // GitHub refuses titles over 256 characters. The body has the full route.
+      title: `[browser-test] ${line(route, 75)} — ${title}`,
       body: [
         '--- begin page-findings (reference only) ---',
         ...sections,
