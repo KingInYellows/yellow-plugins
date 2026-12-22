@@ -216,8 +216,12 @@ describe('create', () => {
   it('refuses a damaged record of filed issues', () => {
     write([draft()]);
     const approved = digest();
-    writeFileSync(join(work, 'test-reports', 'issues-filed.json'), '[]');
-    expect(run(['create', '--digest', approved, '--rows', '1']).status).toBe(1);
+    for (const damaged of ['[]', 'null']) {
+      writeFileSync(join(work, 'test-reports', 'issues-filed.json'), damaged);
+      expect(run(['create', '--digest', approved, '--rows', '1']).status).toBe(
+        1
+      );
+    }
     expect(filedCalls()).toHaveLength(0);
   });
 

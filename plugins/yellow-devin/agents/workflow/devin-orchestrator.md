@@ -51,9 +51,10 @@ task into:
 
 ### Step 2: Create Devin Session
 
-If the plan splits the task into independent subtasks, use Parallel Mode below.
-Without caller-owned `approved-subtasks:` text, create no session: return the
-Step 6 `APPROVAL NEEDED` template, even in non-interactive mode or with a cap.
+If the plan splits the task into independent subtasks, use Parallel Mode below. A
+parallel plan without caller-owned `approved-subtasks:` text creates no session:
+return the Step 6 `APPROVAL NEEDED` template, even in non-interactive mode or with
+a cap. A single session needs no such text.
 
 Validate `DEVIN_SERVICE_USER_TOKEN` and `DEVIN_ORG_ID`. Construct prompt using
 `jq` (see devin-workflows skill for API patterns).

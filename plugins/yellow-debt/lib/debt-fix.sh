@@ -167,6 +167,13 @@ preview() {
   printf '%s\n' '--- end debt-fix-patch ---'
 }
 
+# The approved change was applied but not committed: take it back out and stop.
+undo_fix() {
+  git apply -R --index --whitespace=nowarn "$1/fix.patch" 2>/dev/null \
+    || die "the commit failed and the fix could not be taken back out. Check: $2"
+  die 'the commit failed, so the fix was taken back out. See the output above.'
+}
+
 apply() {
   local id="$1" name="$2" digest="$3" provider="$4" todo plan ref head plan_id agent title category severity files=() file submit tree
   case "$provider" in graphite | github) ;; *) usage ;; esac
@@ -191,7 +198,7 @@ apply() {
     "$title" "$todo" "$category" "$severity" >"$plan/message"
 
   git apply --index --whitespace=nowarn "$plan/fix.patch" || die 'the fix no longer applies. Nothing was changed.'
-  tree=$(git write-tree) || die "the approved change could not be recorded. It is staged but not committed: ${files[*]}"
+  tree=$(git write-tree) || undo_fix "$plan" "${files[*]}"
   # `--commit` adds a commit. Without it, gt amends the user's last one.
   if [ "$provider" = graphite ]; then
     gt modify --commit --no-interactive -m "$(cat -- "$plan/message")" >&2
@@ -200,9 +207,7 @@ apply() {
   fi
   if [ "$(git rev-parse HEAD)" = "$head" ]; then
     # A failed commit, for example a hook. Take the fix back out.
-    git apply -R --index --whitespace=nowarn "$plan/fix.patch" 2>/dev/null \
-      || die "the commit failed and the fix could not be taken back out. Check: ${files[*]}"
-    die 'the commit failed, so the fix was taken back out. See the output above.'
+    undo_fix "$plan" "${files[*]}"
   fi
   printf 'committed: %s\n' "$(git rev-parse --short HEAD)"
   remove_worktree "$agent"

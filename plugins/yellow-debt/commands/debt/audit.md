@@ -186,11 +186,12 @@ session, say "Audit stopped. The pending findings are unchanged." and stop.
 
    ```bash
    while IFS= read -r s; do
-     rm -f -- ".debt/scanner-output/$s-scanner.json" || break
+     rm -f -- ".debt/scanner-output/$s-scanner.json" || exit 1
      printf '%s\n' "$s"
    done < .debt/scanners-to-run.txt
    ```
 
+   If this fails, report the error and stop. No todos were deleted.
 2. In one response, launch one Agent per printed scanner with subagent type
    `yellow-debt:scanners:<scanner>-scanner` and `run_in_background: true`. In the
    same response start the deadline: a background Bash call `sleep 1800` described
@@ -222,6 +223,11 @@ half did not finish, abort: report them, keep `.debt/scanner-output/`, and delet
 todos.
 
 ## Step 4: Synthesize
+
+If a scanner failed or is missing and Step 1 printed a digest, first ask with
+AskUserQuestion: "<scanners> did not finish. Their pending findings would be deleted
+with no new results. Go on?" Options: **Delete and finish the report**, **Stop**. On
+anything but the first, say that the pending findings are unchanged and stop.
 
 Launch `yellow-debt:synthesis:audit-synthesizer`. It merges
 `.debt/scanner-output/`, writes the report to

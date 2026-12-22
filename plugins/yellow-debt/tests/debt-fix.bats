@@ -199,6 +199,16 @@ preview_ok() {
   [ -f todos/debt/042-in-progress-high-long-fn.md ]
 }
 
+@test "a tree that cannot be written takes the fix back out" {
+  preview_ok
+  printf '#!/usr/bin/env bash\n[ "$1" = write-tree ] && exit 1\nexec "%s" "$@"\n' "$(command -v git)" > "$BATS_TEST_TMPDIR/bin/git"
+  chmod +x "$BATS_TEST_TMPDIR/bin/git"
+  run fix apply 042 "$PLAN" "$DIGEST" github
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"taken back out"* ]]
+  untouched
+}
+
 @test "a commit that a hook changed is not submitted" {
   preview_ok
   printf '#!/bin/sh\nprintf "extra\\n" >> app.ts\ngit add app.ts\n' > .git/hooks/pre-commit

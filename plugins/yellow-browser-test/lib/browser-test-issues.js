@@ -60,9 +60,9 @@ function block(text) {
   return `${fence}text\n${text}\n${fence}`;
 }
 
-function readRegular(file) {
+function readRegular(file, missing = null) {
   const stat = fs.lstatSync(file, { throwIfNoEntry: false });
-  if (!stat) return null;
+  if (!stat) return missing;
   if (!stat.isFile()) fail(`${file} is not a regular file.`);
   if (stat.size > MAX_BYTES) fail(`${file} is too large.`);
   try {
@@ -148,9 +148,9 @@ const digestOf = (repo, visibility, drafts) =>
   sha256(JSON.stringify([repo, visibility, drafts.map((d) => d.id)]));
 
 function loadFiled() {
-  const filed = readRegular(FILED) ?? {};
+  const filed = readRegular(FILED, {});
   // An unreadable record must not look like "nothing filed yet".
-  if (typeof filed !== 'object' || Array.isArray(filed))
+  if (filed === null || typeof filed !== 'object' || Array.isArray(filed))
     fail(`${FILED} is not a record of filed issues.`);
   return filed;
 }
