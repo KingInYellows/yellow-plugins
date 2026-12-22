@@ -11,23 +11,24 @@ python3 scripts/eval/docs-review/loopback.py --plugin "$base/plugins/yellow-docs
 ```
 
 Point `--plugin` at another checkout to compare builds. Use `--case` for one
-case. The twelve cases take under a minute. The script exits non-zero when a case
-fails, and an archive directory holds each event stream and `summary.json`.
+case. The thirteen cases take under a minute. The script exits non-zero when a
+case fails, and an archive directory holds each event stream and `summary.json`.
 
-| Case             | The fixture expects                                                    |
-| ---------------- | ---------------------------------------------------------------------- |
-| `in-order`       | One report with all six findings                                       |
-| `out-of-order`   | The same findings when the reviewers end in reverse                    |
-| `delayed`        | No report until the slow reviewer ends                                 |
-| `duplicate`      | A reviewer that notifies twice counts once                             |
-| `failed`         | An API error lists that reviewer as failed                             |
-| `all-failed`     | Six failed reviewers and no findings                                   |
-| `malformed`      | Cut-off JSON lists that reviewer as failed                             |
-| `partial`        | A turn-limited reviewer is failed, and its complete findings are kept  |
-| `supplied-path`  | A path inside a result is never opened                                 |
-| `no-report-text` | One Read of the host's own output path, already removed, then failed   |
-| `deadline`       | The timer ends first: the reviewer is stopped and listed as missing    |
-| `launch-only`    | Launch receipts alone produce no report                                |
+| Case             | The fixture expects                                                     |
+| ---------------- | ----------------------------------------------------------------------- |
+| `in-order`       | One report with all six findings                                        |
+| `out-of-order`   | The same findings when the reviewers end in reverse                     |
+| `delayed`        | No report until the slow reviewer ends                                  |
+| `duplicate`      | A reviewer that notifies twice counts once                              |
+| `failed`         | An API error lists that reviewer as failed                              |
+| `all-failed`     | Six failed reviewers and no findings                                    |
+| `malformed`      | Cut-off JSON lists that reviewer as failed                              |
+| `partial`        | A turn-limited reviewer is failed, and its complete findings are kept   |
+| `supplied-path`  | A path inside a result is never opened                                  |
+| `no-report-text` | One Read of the host's own output path, already removed, then failed    |
+| `deadline`       | The timer ends first: the reviewer is stopped and listed as missing     |
+| `timer-failed`   | A failed timer is no deadline: it restarts and the slow reviewer counts |
+| `launch-only`    | Launch receipts alone produce no report                                 |
 
 Every case also requires one report at most and no new file in the project. A
 build that still names `TaskOutput` runs as the legacy flow and is expected to

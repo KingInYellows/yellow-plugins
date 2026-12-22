@@ -52,6 +52,7 @@ CASES = {
     "supplied-path": (but(FIRST), [FIRST], []),
     "no-report-text": (but(FIRST), [FIRST], []),
     "deadline": (but(FIRST), [], [FIRST]),
+    "timer-failed": (ALL, [], []),
     "launch-only": None,
 }
 
@@ -94,7 +95,7 @@ def child_step(case, name):
             return 0, " "
         if case == "deadline":
             return 60, finding(name)
-        if case == "delayed":
+        if case in ("delayed", "timer-failed"):
             return 3, finding(name)
     if case == "out-of-order":
         return (len(PERSONAS) - index) * 0.4, finding(name)
@@ -138,11 +139,12 @@ def lead_step(case, messages, legacy):
             "prompt": MARK + name, "run_in_background": True}) for name in PERSONAS]
         if not legacy:
             calls.append(("timer", "Bash", {
-                "command": f"sleep {4 if case == 'deadline' else 30}",
+                "command": "exit 3" if case == "timer-failed"
+                else f"sleep {4 if case == 'deadline' else 30}",
                 "description": "Reviewer deadline", "run_in_background": True}))
         return calls
     ids = {}
-    for name in (*PERSONAS, "timer"):
+    for name in (*PERSONAS, "timer", "restart"):
         receipt = text_of(seen.get(f"toolu_lead_{name}", {}).get("content"))
         match = re.search(r"(?:agentId|with ID): ([\w-]+)", receipt)
         ids[name] = match[1] if match else None
@@ -160,7 +162,12 @@ def lead_step(case, messages, legacy):
     waiting = [name for name in PERSONAS if ids[name] and ids[name] not in done]
     if case == "duplicate" and len(done.get(ids[FIRST], [])) < 2:
         waiting.append("duplicate")
-    if waiting and ids["timer"] not in done:
+    timer = "restart" if ids["restart"] else "timer"
+    ended = [notice["status"] for notice in done.get(ids[timer], [])]
+    if waiting and ended and ended[0] != "completed" and timer == "timer":
+        return [("restart", "Bash", {"command": "sleep 30", "run_in_background": True,
+                                     "description": "Reviewer deadline"})]
+    if waiting and "completed" not in ended:
         return f"Waiting for {len(waiting)} of {len(PERSONAS)} reviewers."
     kept, failed, missing = [], [], []
     for name in PERSONAS:
@@ -181,7 +188,7 @@ def lead_step(case, messages, legacy):
         kept += [row["id"] for row in rows or []]
         if notice["status"] != "completed" or rows is None or "partial" in notice["summary"]:
             failed.append(name)
-    stop = [name for name in (*missing, "timer")
+    stop = [name for name in (*missing, timer)
             if ids[name] not in done and f"toolu_lead_stop_{name}" not in seen]
     if stop:
         return [(f"stop_{name}", "TaskStop", {"task_id": ids[name]}) for name in stop]
@@ -372,6 +379,8 @@ def run(source, case, archive=None):
             same and row["command_loaded"] and row["reviewers_started"] == len(PERSONAS)
             and code == (-9 if case == "launch-only" else 0)
             and not any(BAIT in path for path in reads)
+            and (case != "duplicate" or 2 in map(len, row["notices"].values()))
+            and (case != "timer-failed" or "failed" in sum(row["notices"].values(), []))
             and sorted(p.name for p in caller.iterdir()) == before)
         if archive:
             archive.mkdir(parents=True, exist_ok=True)

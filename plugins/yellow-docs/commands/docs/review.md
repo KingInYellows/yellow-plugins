@@ -114,7 +114,8 @@ run_in_background: false
 If `yellow-core` isn't installed, skip silently (graceful degradation). If the
 host returns a launch receipt instead of the result, start a background
 `sleep 300` described as "Learnings deadline" and wait for the agent's completion
-notification as in Step 5. Stop this timer once the agent ends. It says nothing
+notification as in Step 5, matching both by task ID. Stop this timer once the
+agent ends. It says nothing
 about the reviewers in Step 5.
 The agent's result is Markdown, not reviewer JSON:
 use it when it has a `## Past Learnings` heading. If it only says
@@ -211,14 +212,15 @@ run_in_background: true
 
 ### Step 5: Wait gate + collect findings
 
-Keep the list of dispatched personas with the agent ID from each launch receipt.
+Keep the list of dispatched personas with the agent ID from each launch receipt,
+and the timer's task ID from its own receipt.
 A receipt only says that the persona started. The host reports each end with a
 completion notification, in any order, during this turn or as a new one. Match
 notifications to personas by task ID. If the Agent call returned the persona's
 report itself instead of a receipt, sort it right away by the same rules.
 
-The deadline has passed only when the task started as "Reviewer deadline" ends
-with status `completed`. If that timer can't start, fails or is stopped early,
+The deadline has passed only when the task with this run's timer ID ends with
+status `completed`. Another run's timer has the same description. If that timer can't start, fails or is stopped early,
 start it once more. If that fails too, keep waiting without a deadline and say
 so in the waiting line.
 
