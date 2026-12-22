@@ -218,6 +218,24 @@ $MEMORY_TEXT" ]
 More." ]
 }
 
+@test "amend matches a title that YAML folds, quotes or escapes" {
+  while IFS='~' read -r yaml title; do
+    printf -- "---\n%b\ncategory: logic-errors\n---\n\nOld.\n" "$yaml" >"$OLD"
+    begin
+    amend_report "$OLD" "$title"
+    run preview
+    [ "$status" -eq 0 ]
+  done <<'CASES'
+title:\n  'Two\n  lines'~Two lines
+title: 'It''s\n  folded'~It's folded
+title: >-\n  A block\n  title~A block title
+title: Plain\n  text~Plain text
+CASES
+  amend_report "$OLD" "Plain"
+  run preview
+  [ "$status" -eq 2 ]
+}
+
 @test "amend refuses a stale, renamed, missing, archived or outside document" {
   amend_report "$OLD" "Another title"
   run preview

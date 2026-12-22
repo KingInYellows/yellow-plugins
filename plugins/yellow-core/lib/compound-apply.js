@@ -227,6 +227,23 @@ function freePath(root, category, slug, taken) {
   throw new Refusal(`too many slug collisions for ${category}/${slug}`);
 }
 
+/** A title without YAML quoting, folding or escapes, for comparison only. */
+function plainTitle(value) {
+  const line = String(value).replace(/\s+/g, ' ').trim();
+  const quoted = /^(['"])(.*)\1$/.exec(line);
+  if (!quoted) return line;
+  return quoted[1] === "'"
+    ? quoted[2].replace(/''/g, "'")
+    : quoted[2].replace(/\\(["\\])/g, '$1');
+}
+
+/** The frontmatter title, also when it continues on indented lines. */
+function titleOf(text) {
+  const front = /^---\r?\n([\s\S]*?)\r?\n---\s*$/m.exec(text);
+  const title = front && /^title:(.*(?:\r?\n[ \t]+\S.*)*)/m.exec(front[1]);
+  return title && plainTitle(title[1].replace(/^\s*[>|][+-]?\s*\n/, ''));
+}
+
 function planDoc(root, before, entry, draft, taken) {
   if (typeof draft !== 'string' || !draft.trim())
     throw new Refusal('a doc has no draft');
@@ -246,12 +263,8 @@ function planDoc(root, before, entry, draft, taken) {
         `${entry.amend} changed since the agent read it; run the agent again`,
         3
       );
-    const title = /^title:\s*(.*?)\s*$/m.exec(current);
-    const plain = (value) =>
-      String(value)
-        .trim()
-        .replace(/^(['"])(.*)\1$/, '$2');
-    if (title && plain(title[1]) !== plain(entry.title ?? ''))
+    const title = titleOf(current);
+    if (title !== null && title !== plainTitle(entry.title ?? ''))
       throw new Refusal(`${entry.amend} is not the doc "${entry.title}"`);
     if (!UPDATE.test(text.split('\n')[0]))
       throw new Refusal('an amendment starts with "## Update — YYYY-MM-DD"');
