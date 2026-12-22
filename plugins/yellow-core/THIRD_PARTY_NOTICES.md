@@ -20,6 +20,16 @@ The passage between the `durable-bar` markers in
 `agents/workflow/staging-scorer.md` is copied from `skills/ce-compound/SKILL.md`
 at `b405537`, under the same license.
 
+These files say in their own text that they are adapted from later upstream
+versions, under the same license:
+
+| File in this plugin                                       | Upstream source                                                        |
+| --------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `references/flow-plan/settled-decisions.md`               | `skills/ce-plan/references/settled-decisions.md` (`main`, 2026-11-09)  |
+| `references/flow-work/simplify-pass.md`                   | `ce-simplify-code` skill (`b405537`)                                   |
+| `references/knowledge-compounder/concepts-vocabulary.md`  | `ce-compound` skill, `references/concepts-vocabulary.md`               |
+| `skills/compound-lifecycle/references/discoverability.md` | `skills/ce-compound-refresh/references/discoverability.md` (`b405537`) |
+
 ```text
 MIT License
 

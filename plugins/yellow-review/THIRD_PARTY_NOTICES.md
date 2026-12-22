@@ -18,6 +18,16 @@ Source paths are relative to `plugins/compound-engineering/`.
 | `agents/review/project-standards-reviewer.md`   | `agents/ce-project-standards-reviewer.agent.md`   |
 | `agents/review/reliability-reviewer.md`         | `agents/ce-reliability-reviewer.agent.md`         |
 
+These files say in their own text that they are adapted from upstream at the
+later commit `b405537`, under the same license:
+
+| File in this plugin                           | Upstream source                                     |
+| --------------------------------------------- | --------------------------------------------------- |
+| `agents/review/comment-reviewer.md`           | `comment-reviewer`                                  |
+| `agents/review/previous-comments-reviewer.md` | `previous-comments-reviewer`                        |
+| `agents/review/test-value-reviewer.md`        | `test-value-reviewer`                               |
+| `references/review-pr/themes.md`              | `skills/ce-code-review/references/finish-review.md` |
+
 The `yellow-thermonuclear-review` skill adapts separate MIT material from Cursor
 and carries that notice in its own `SKILL.md`.
 
