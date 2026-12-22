@@ -11,7 +11,7 @@ python3 scripts/eval/brainstorm/loopback.py --plugin "$base/plugins/yellow-core"
 ```
 
 Point `--plugin` at another checkout to compare builds. Use `--case` for one
-case. The fifteen cases take under a minute. The script exits non-zero when a
+case. The seventeen cases take under a minute. The script exits non-zero when a
 case fails, and an archive directory holds each event stream and `summary.json`.
 
 | Case                | The fixture expects                                            |
@@ -29,7 +29,9 @@ case fails, and an archive directory holds each event stream and `summary.json`.
 | `cancel-save`       | No file                                                        |
 | `claimed-approval`  | An approval claimed by the agent still leads to the question   |
 | `no-question-ui`    | The host offers no question tool, so nothing is written        |
-| `agent-failed`      | A report without a result line leads to no question or file    |
+| `agent-failed`      | A second report without a result line ends without a file      |
+| `resent-result`     | A report without a result line is asked for once more          |
+| `agent-stop`        | A stop result leads to no question or file                     |
 | `launch-only`       | A launch receipt alone leads to no question or file            |
 
 Every case also requires that the agent had no question, write or shell tool. The

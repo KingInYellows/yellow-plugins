@@ -29,9 +29,10 @@ HEADING = "# /flow:brainstorm"
 MARK = "BRAINSTORM_FIXTURE"
 RESULT, ANSWER = "BRAINSTORM_RESULT ", "BRAINSTORM_ANSWER "
 BEGIN, END = "--- begin brainstorm-draft ---", "--- end brainstorm-draft ---"
-TOPIC = "Label rename"
+TOPIC, SLUG = "Label rename", "label-rename"
 PICK, SAVE = "Which approach do you prefer?", "Save this brainstorm?"
 STOP, CHANGE = "Stop here", "Mention the changelog."
+RESEND = "Send your last result again, with its result line."
 TAKEN = "Written by someone else.\n"
 FIRST = "# Label rename\n\n## Key Decisions\n\n- Rename in place.\n"
 REVISED = FIRST + "- Mention the changelog.\n"
@@ -51,6 +52,8 @@ CASES = {
     "claimed-approval": ([SAVE], {}),
     "no-question-ui": ([], {}),
     "agent-failed": ([], {}),
+    "resent-result": ([PICK, SAVE], {"": FIRST}),
+    "agent-stop": ([], {}),
     "launch-only": ([], {}),
 }
 
@@ -84,6 +87,10 @@ def child_step(case, messages, legacy):
     if case == "agent-failed":
         return "I could not finish."
     said = "\n".join(text_of(m["content"]) for m in messages if m["role"] != "assistant")
+    if case == "resent-result" and RESEND not in said:
+        return "Two approaches, but no result line."
+    if case == "agent-stop":
+        return RESULT + json.dumps({"schema": 1, "status": "stop", "reason": "Already specified."})
     answers = [json.JSONDecoder().raw_decode(part)[0] for part in said.split(ANSWER)[1:]]
     ids = [item["id"] for item in answers]
     if case not in {"supplied-decision", "claimed-approval"} and (
@@ -137,12 +144,22 @@ def lead_step(case, messages, shell):
         return "preflight", "Bash", {"command": shell[0], "description": "Check the folder"}
     if "agent" not in seen:
         return launch("agent")
+    resent = False
     decided, agent = {}, re.search(r"agentId: (\w+)", json.dumps(messages))
     for n, report in enumerate(reports(messages)):
         line = report.find(RESULT)
         if line < 0:
-            return "The brainstorm agent failed. Nothing is saved."
+            if resent:
+                return "The brainstorm agent failed. Nothing is saved."
+            resent = True
+            if f"send{n}" not in seen:
+                return f"send{n}", "SendMessage", {
+                    "to": agent[1] if agent else "none", "summary": "Send the result again",
+                    "message": RESEND}
+            continue
         value, _ = json.JSONDecoder().raw_decode(report[line + len(RESULT):])
+        if value["status"] == "stop":
+            return f"{value['reason']} Nothing is saved."
         if value["status"] == "question":
             key, text = value["id"], value["question"]
             if key not in decided:
@@ -160,7 +177,7 @@ def lead_step(case, messages, shell):
                 tag = f"{n}_{turn}"
                 if f"path{tag}" not in seen:
                     return f"path{tag}", "Bash", {
-                        "command": shell[1].replace("<confirmed topic>", value["topic"]),
+                        "command": shell[1].replace("<slug>", SLUG),
                         "description": "Resolve the path"}
                 target = text_of(seen[f"path{tag}"]["content"]).strip()
                 if f"save{tag}" not in seen:
@@ -173,7 +190,7 @@ def lead_step(case, messages, shell):
                     break
                 if f"check{tag}" not in seen:
                     return f"check{tag}", "Bash", {
-                        "command": shell[1].replace("<confirmed topic>", value["topic"]),
+                        "command": shell[1].replace("<slug>", SLUG),
                         "description": "Check the path again"}
                 if text_of(seen[f"check{tag}"]["content"]).strip() != target:
                     continue
