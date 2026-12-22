@@ -183,8 +183,8 @@ and never auto-commits. The user decides what to do with the verdicts.
   fenced-output path `council.md` mints with `mktemp -u` — and is allowlisted
   for that in `scripts/validate-agent-authoring.js`. Spawned via
   `Agent(subagent_type="yellow-council:review:claude-reviewer")`.
-- `gemini-reviewer` — Antigravity CLI (`agy`) wrapper for the Google lineage
-  slot. Invokes
+- `gemini-reviewer` — Antigravity CLI (`agy`) wrapper for the Gemini slot.
+  Invokes
   `cd "$PACK_DIR" && agy --sandbox --print-timeout <duration> -p "<short trusted pointer to $PACK_FILE>"`
   (pack delivered as a workspace file — agy ignores piped stdin, and argv is
   capped at ~128KiB; cwd-isolated to the pack dir; pack ingestion verified
@@ -319,8 +319,10 @@ fresh-machine install CI (see Known Limitations).
   A provider that words quota errors differently is recorded as `ERROR`.
 - **Lineage detection is best-effort.** `/council` maps each slot's model to a
   lineage by slug prefix or family and warns on a collision, but codex's model
-  may be unreadable (`~/.codex/config.toml`) and gemini's `agy` has no model
-  field, so those slots are assumed openai and google. The warning never blocks.
+  may be unreadable (`~/.codex/config.toml`; assumed openai), and `agy` picks
+  its own model, so the gemini slot is `unknown` and is left out of the
+  collision check. The line shows configured models, never observed ones, and
+  the warning never blocks.
 - **The OpenCode default needs OpenRouter auth.** With `COUNCIL_OPENCODE_MODEL`
   unset the slot routes to `openrouter/deepseek/deepseek-v4-pro`; without an
   OpenRouter credential it returns `UNAVAILABLE` where V1 ran. Authenticate

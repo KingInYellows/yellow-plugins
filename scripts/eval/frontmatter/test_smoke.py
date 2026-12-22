@@ -110,25 +110,26 @@ class CommandDefinitionTest(unittest.TestCase):
                 verify_profile_turn("ci:status", "haiku", "forked", turn)
             turn.assert_called_once_with(WARMUP)
 
-    def test_fork_followup_matches_the_full_warmup_model(self):
-        for resumed in ("claude-opus-5-5", "claude-opus-4-6"):
-            turn = mock.Mock(side_effect=[
-                ({"session_id": "s"}, [
-                    {"warmup": False, "child": False, "model": "haiku"},
-                    {"warmup": True, "child": False, "model": "claude-opus-5-5"},
-                ]),
-                ({"session_id": "s", "num_turns": 0,
-                  "result": "YELLOW_COMMAND_COMPLETE forked:ci:status"},
-                 [{"command": True, "argument": True, "model": "haiku"}]),
-                ({"session_id": "s"}, [{"followup": True, "child": False, "model": resumed}]),
-            ])
-            with self.subTest(resumed=resumed):
-                if resumed == "claude-opus-5-5":
-                    self.assertEqual(verify_profile_turn("ci:status", "haiku", "forked", turn),
-                                     (0, "haiku", resumed))
-                else:
-                    with self.assertRaisesRegex(RuntimeError, "follow-up model"):
-                        verify_profile_turn("ci:status", "haiku", "forked", turn)
+    def test_followup_matches_the_full_warmup_model(self):
+        for profile, count in (("direct", 1), ("forked", 0)):
+            for resumed in ("claude-opus-5-5", "claude-opus-4-6", "haiku"):
+                turn = mock.Mock(side_effect=[
+                    ({"session_id": "s"}, [
+                        {"warmup": False, "child": False, "model": "haiku"},
+                        {"warmup": True, "child": False, "model": "claude-opus-5-5"},
+                    ]),
+                    ({"session_id": "s", "num_turns": count,
+                      "result": f"YELLOW_COMMAND_COMPLETE {profile}:ci:status"},
+                     [{"command": True, "argument": True, "model": "haiku"}]),
+                    ({"session_id": "s"}, [{"followup": True, "child": False, "model": resumed}]),
+                ])
+                with self.subTest(profile=profile, resumed=resumed):
+                    if resumed == "claude-opus-5-5":
+                        self.assertEqual(verify_profile_turn("ci:status", "haiku", profile, turn),
+                                         (count, "haiku", resumed))
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "follow-up model"):
+                            verify_profile_turn("ci:status", "haiku", profile, turn)
 
     def test_unrelated_opus_request_cannot_mask_a_model_switch(self):
         turn = mock.Mock(return_value=({"session_id": "same"}, [
@@ -137,14 +138,6 @@ class CommandDefinitionTest(unittest.TestCase):
         ]))
         with self.assertRaisesRegex(RuntimeError, "follow-up model"):
             check_followup_model("ci:status", "forked", "opus", "same", turn)
-
-    def test_direct_followup_must_retain_the_command_model(self):
-        turn = mock.Mock(return_value=({"session_id": "same"}, [
-            {"followup": False, "model": "haiku", "child": False},
-            {"followup": True, "model": "opus", "child": False},
-        ]))
-        with self.assertRaisesRegex(RuntimeError, "follow-up model"):
-            check_followup_model("ci:status", "direct", "haiku", "same", turn)
 
     def test_fork_cannot_replace_the_original_session_even_if_opus_resumes(self):
         turn = mock.Mock(side_effect=[
@@ -158,19 +151,19 @@ class CommandDefinitionTest(unittest.TestCase):
         self.assertEqual(turn.call_count, 2)
 
     def test_main_turn_count_and_model_match_each_profile(self):
-        for profile, count, model in (("direct", 1, "haiku"), ("forked", 0, "opus")):
+        for profile, count in (("direct", 1), ("forked", 0)):
             for actual in (0, 1):
                 turn = mock.Mock(side_effect=[
                     ({"session_id": "s"}, [{"warmup": True, "child": False, "model": "opus"}]),
                     ({"session_id": "s", "num_turns": actual,
                       "result": f"YELLOW_COMMAND_COMPLETE {profile}:ci:status"},
                      [{"command": True, "argument": True, "model": "haiku"}]),
-                    ({"session_id": "s"}, [{"followup": True, "child": False, "model": model}]),
+                    ({"session_id": "s"}, [{"followup": True, "child": False, "model": "opus"}]),
                 ])
                 with self.subTest(profile=profile, turns=actual):
                     if actual == count:
                         result = verify_profile_turn("ci:status", "haiku", profile, turn)
-                        self.assertEqual(result, (count, "haiku", model))
+                        self.assertEqual(result, (count, "haiku", "opus"))
                         self.assertEqual(turn.call_count, 3)
                     else:
                         with self.assertRaisesRegex(RuntimeError, "wrong main turn count"):

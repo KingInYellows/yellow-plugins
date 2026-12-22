@@ -150,14 +150,16 @@ message. Run `agy` in a terminal to see the full message.
 |---|---|---|
 | Claude | in-process reviewer | Anthropic |
 | Codex | `codex` via yellow-codex | OpenAI |
-| Gemini | Antigravity CLI (`agy`) | Google |
+| Gemini | Antigravity CLI (`agy`) | Unknown when unpinned |
 | OpenCode | `opencode`, DeepSeek V4 Pro via OpenRouter by default | DeepSeek (a lineage outside the big three) |
 
-`/council` resolves each slot's model before it fans out, prints a
-`COUNCIL_MODELS:` line, shows the resolved models in the report header, and warns
-(without blocking) when two slots share a lineage, for example
-`COUNCIL_OPENCODE_MODEL=openai/gpt-5.4` alongside Codex. Lineage detection is
-best-effort: codex's model may be unreadable, and `agy` has no model field.
+`/council` resolves each slot's model from configuration before it fans out,
+prints a `COUNCIL_MODELS:` line, shows it in the report header, and warns
+(without blocking) when two slots share a known lineage, for example
+`COUNCIL_OPENCODE_MODEL=openai/gpt-5.4` alongside Codex. These are configured
+models, not observed ones. `agy` picks the Gemini slot's model itself, so that
+slot is `agy-default(unknown)` and never triggers a warning: no warning does not
+prove that the reviewers are independent.
 
 Codex findings quote their cited line as `Evidence:` and are verified like
 the other reviewers'. A finding Codex returns without a quote is `no-evidence`
