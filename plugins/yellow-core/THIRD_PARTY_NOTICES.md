@@ -45,6 +45,12 @@ one:
 | `references/knowledge-compounder/concepts-vocabulary.md`  | `skills/ce-compound/references/concepts-vocabulary.md`                 |
 | `skills/compound-lifecycle/references/discoverability.md` | `skills/ce-compound-refresh/references/discoverability.md` (`b405537`) |
 
+`skills/git-worktree/SKILL.md` and
+`skills/git-worktree/scripts/worktree-manager.sh` follow the structure, script
+name and subcommands of an older upstream `git-worktree` skill, which was public
+before they were added here on 2026-02-10. Their history records no source, and
+they share no longer passage with the later `ce-worktree` skill at `e5b397c9`.
+
 ```text
 MIT License
 
