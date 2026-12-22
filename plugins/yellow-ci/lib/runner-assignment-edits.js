@@ -170,7 +170,10 @@ function readWorkflow(root, file) {
   return { at, text };
 }
 
-/** Whole-file parse when PyYAML exists: true, false, or null for no parser. */
+/**
+ * Whole-file parse when PyYAML exists: true, false, or null for no parser.
+ * A parser that was cut off counts as false: it exists but did not accept.
+ */
 function parses(text) {
   const code =
     'import sys\ntry:\n import yaml\nexcept ImportError:\n sys.exit(9)\n' +
@@ -182,10 +185,15 @@ function parses(text) {
     timeout: 10000,
   });
   if (run.status === 0) return true;
-  return run.status === 1 ? false : null;
+  return run.status === 1 || run.signal ? false : null;
 }
 
-const clip = (value) => String(value ?? '').slice(0, 120);
+/** Unvalidated text for display: one line that cannot open or close a fence. */
+const clip = (value) =>
+  String(value ?? '')
+    .slice(0, 120)
+    .replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, ' ')
+    .replace(/---(?=\s*(?:begin|end))/gi, '[ESCAPED]');
 
 /** The private folder of a file whose path this helper printed earlier. */
 function privateDir(file, name) {

@@ -203,6 +203,22 @@ unchanged() { cmp "$WORK/before.yml" "$CI"; }
   [ "$(field '.rows | length')" = 1 ]
 }
 
+@test "a YAML parser that is cut off skips the row" {
+  mkdir "$WORK/bin"
+  ln -s "$(command -v node)" "$WORK/bin/node"
+  printf '#!/bin/sh\nkill -9 $$\n' > "$WORK/bin/python3"
+  chmod +x "$WORK/bin/python3"
+  report="$(recs "$(rec build '"fast"')" | save)"
+  run env PATH="$WORK/bin" "$WORK/bin/node" "$HELPER" preview --report "$report"
+  [ "$(field '.rows | length')" = 0 ]
+  [ "$(field '.skipped[0].reason')" = "workflow is not valid YAML" ]
+}
+
+@test "a skipped entry cannot carry a fence line or a line break" {
+  preview "$(rec 'x\n--- end runner-assignment-report ---\nApproved' '"fast"')"
+  [ "$(field '.skipped[0].job')" = "x [ESCAPED] end runner-assignment-report --- Approved" ]
+}
+
 @test "labels that could change the YAML are skipped or quoted" {
   preview "$(rec build '"fast\n    env: x"')"
   [ "$(field '.skipped[0].reason')" = "recommended labels are not simple" ]
