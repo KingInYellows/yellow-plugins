@@ -224,7 +224,8 @@ The deadline has passed only when the task with this run's timer ID ends with
 status `completed`. Another run's timer has the same description. If that timer can't start, fails or is stopped early,
 start it once more. If that fails too, run `sleep 570` once in the foreground with
 a 600000 ms timeout, so that running reviewers can still finish. The deadline has
-passed when that call returns, even with an error. Give "deadline timer failed"
+passed when that call returns, even with an error. Notifications that arrive
+together with its result are in time: sort them before you stop anyone. Give "deadline timer failed"
 as the reason for any persona still missing.
 
 While a persona has no notification and the deadline hasn't passed, end the turn

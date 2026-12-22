@@ -429,6 +429,13 @@ def run(source, case, archive=None):
         return row
 
 
+def attempt(source, case, archive):
+    try:
+        return run(source, case, archive)
+    except Exception as error:  # One broken case must not hide the others.
+        return {"case": case, "error": repr(error), "passed": False}
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--plugin", type=Path, default=PLUGIN)
@@ -436,7 +443,7 @@ if __name__ == "__main__":
     parser.add_argument("--archive", type=Path)
     options = parser.parse_args()
     with ThreadPoolExecutor(4) as pool:
-        rows = list(pool.map(lambda case: run(options.plugin, case, options.archive),
+        rows = list(pool.map(lambda case: attempt(options.plugin, case, options.archive),
                              [options.case] if options.case else CASES))
     if options.archive:
         (options.archive / "summary.json").write_text(json.dumps(rows, indent=2) + "\n")
