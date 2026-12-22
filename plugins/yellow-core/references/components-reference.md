@@ -367,6 +367,11 @@ than sourced:
   `supported`, `unsupported`, `missing` or `unknown`. It reads the manifest of
   the source-tree sibling and of the installs in `installed_plugins.json`, never
   the newest cache directory (`tests/review-report-only.bats`)
+- `codex-target-state.js` — compares a `codex-executor` report's `Target state`
+  token with a fresh one from yellow-codex's `scripts/codex-propose.sh state`
+  and prints `target unchanged`, `target changed` or `target unreadable: …`.
+  `/flow:work` runs it right before applying a proposal
+  (`tests/codex-target-state.bats`)
 - `claude-web-workflow.py` — Step 7 of `/setup:claude-web --github-actions`
   runs `audit`, then `preview MODE` and optionally `write MODE PREVIEW_SHA256`.
   The digest binds the worktree, destination directory, choice and content.
@@ -489,7 +494,8 @@ contract is also in the README's "Quote grounding" section.
   `/flow:work` commits and submits through the active stacked-PR provider in
   place of `/smart-submit`.
 - **yellow-codex** — `/flow:work` offers Codex rescue (`codex-executor`) when
-  tests fail during stack execution. Without yellow-codex, the rescue option is
+  tests fail during stack execution, and applies an approved proposal only while
+  the files are the ones Codex read. Without yellow-codex, the rescue option is
   silently omitted.
 - **yellow-review** — `/flow:work` invokes `/review:pr --report-only` after
   submission (3.14.0 or later, skipped with a notice otherwise), and
