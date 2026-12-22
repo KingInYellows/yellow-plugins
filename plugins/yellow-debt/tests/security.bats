@@ -432,28 +432,6 @@ init_repo() {
   [ -f todos/debt/042-ready-high-long-fn-abc123.md ]
 }
 
-@test "debt-fixer scope block resolves the id and resets out-of-scope edits (zsh noclobber)" {
-  require_zsh
-  require_kislyuk_yq
-  init_repo
-  printf -- '---\nid: "042"\nstatus: in-progress\ncategory: complexity\nseverity: high\ntitle: T\naffected_files:\n  - app.ts:1-2\n---\nBody.\n' \
-    > todos/debt/042-in-progress-high-long-fn-abc123.md
-  printf 'y\n' > other.ts
-  git add -A && git commit -qm todo
-  extract_wrapper "$PLUGIN_ROOT/agents/remediation/debt-fixer.md" 1 \
-    | sed "s#'<todo-id>'#'042'#" > "$BATS_TEST_TMPDIR/scope.zsh"
-
-  printf 'changed\n' > app.ts
-  CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" run zsh -f -o noclobber "$BATS_TEST_TMPDIR/scope.zsh"
-  [ "$status" -eq 0 ]
-
-  printf 'changed\n' > other.ts
-  CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" run zsh -f -o noclobber "$BATS_TEST_TMPDIR/scope.zsh"
-  [ "$status" -eq 1 ]
-  [ "$(cat other.ts)" = "y" ]
-  [ -f todos/debt/042-ready-high-long-fn-abc123.md ]
-}
-
 @test "sync step 8a block sources validate.sh and prints the fields (zsh noclobber)" {
   require_zsh
   require_kislyuk_yq
@@ -478,64 +456,6 @@ init_repo() {
   CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" run zsh -f -o noclobber "$BATS_TEST_TMPDIR/sync8e.zsh"
   [ "$status" -eq 1 ]
   no_pwned
-}
-
-@test "debt-fixer rejected block reverts the fix but keeps the in-progress todo (zsh noclobber)" {
-  require_zsh
-  require_kislyuk_yq
-  init_repo
-  printf 'x\n' > app.ts
-  make_todo 042 ready 042-ready-high-long-fn-abc123.md
-  git add -A && git commit -qm base
-  # /debt:fix moved the todo to in-progress without committing it; the fix
-  # then edited a tracked file and created an untracked one.
-  transition_todo_state todos/debt/042-ready-high-long-fn-abc123.md in-progress
-  printf 'changed\n' > app.ts
-  printf 'new\n' > helper.ts
-  extract_wrapper "$PLUGIN_ROOT/agents/remediation/debt-fixer.md" 4 \
-    | sed "s#'<todo-id>'#'042'#" > "$BATS_TEST_TMPDIR/rejected.zsh"
-
-  CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" run zsh -f -o noclobber "$BATS_TEST_TMPDIR/rejected.zsh"
-  [ "$status" -eq 0 ]
-  [ "$(cat app.ts)" = "x" ]
-  [ ! -e helper.ts ]
-  [ -f todos/debt/042-ready-high-long-fn-abc123.md ]
-  [ ! -e todos/debt/042-in-progress-high-long-fn-abc123.md ]
-}
-
-@test "debt-fixer scope block ignores the uncommitted todo rename from /debt:fix (zsh noclobber)" {
-  require_zsh
-  require_kislyuk_yq
-  init_repo
-  printf -- '---\nid: "042"\nstatus: ready\ncategory: complexity\nseverity: high\ntitle: T\naffected_files:\n  - app.ts:1-2\n---\nBody.\n' \
-    > todos/debt/042-ready-high-long-fn-abc123.md
-  git add -A && git commit -qm todo
-  transition_todo_state todos/debt/042-ready-high-long-fn-abc123.md in-progress
-  printf 'changed\n' > app.ts
-  extract_wrapper "$PLUGIN_ROOT/agents/remediation/debt-fixer.md" 1 \
-    | sed "s#'<todo-id>'#'042'#" > "$BATS_TEST_TMPDIR/scope.zsh"
-
-  CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" run zsh -f -o noclobber "$BATS_TEST_TMPDIR/scope.zsh"
-  [ "$status" -eq 0 ]
-  [ "$(cat app.ts)" = "changed" ]
-  [ -f todos/debt/042-in-progress-high-long-fn-abc123.md ]
-  [ ! -e todos/debt/042-ready-high-long-fn-abc123.md ]
-}
-
-@test "debt-fixer scope block accepts an untracked todos directory (zsh noclobber)" {
-  require_zsh
-  require_kislyuk_yq
-  init_repo
-  printf -- '---\nid: "042"\nstatus: in-progress\ncategory: complexity\nseverity: high\ntitle: T\naffected_files:\n  - app.ts:1-2\n---\nBody.\n' \
-    > todos/debt/042-in-progress-high-long-fn-abc123.md
-  make_todo 043 pending 043-pending-high-other-def456.md
-  printf 'changed\n' > app.ts
-  extract_wrapper "$PLUGIN_ROOT/agents/remediation/debt-fixer.md" 1 \
-    | sed "s#'<todo-id>'#'042'#" > "$BATS_TEST_TMPDIR/scope.zsh"
-
-  CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" run zsh -f -o noclobber "$BATS_TEST_TMPDIR/scope.zsh"
-  [ "$status" -eq 0 ]
-  [ -f todos/debt/043-pending-high-other-def456.md ]
 }
 
 # --- wont-fix: transitions, reasons, repair ---
@@ -1024,9 +944,71 @@ sha16_ref() {
   [[ "$stderr" == *"052-pending-high-legacy-closed.md"* ]]
 }
 
+@test "debt_delete_pending deletes only the set whose digest was approved" {
+  require_kislyuk_yq
+  [ -z "$(debt_pending_digest)" ]
+  debt_delete_pending none
+  make_todo 001 pending 001-pending-high-one.md
+  make_todo 002 ready 002-ready-high-two.md
+  digest="$(debt_pending_digest)"
+  [[ "$digest" =~ ^[0-9a-f]{16}$ ]]
+
+  # Todos that appeared since, with and without an approval, are kept.
+  run debt_delete_pending none
+  [ "$status" -eq 3 ]
+  run debt_delete_pending ''
+  [ "$status" -eq 3 ]
+  make_todo 003 pending 003-pending-high-three.md
+  run debt_delete_pending "$digest"
+  [ "$status" -eq 3 ]
+  # So is an approved todo that was edited.
+  rm todos/debt/003-pending-high-three.md
+  printf 'note\n' >> todos/debt/001-pending-high-one.md
+  run debt_delete_pending "$digest"
+  [ "$status" -eq 3 ]
+  [ -f todos/debt/001-pending-high-one.md ]
+
+  debt_delete_pending "$(debt_pending_digest)"
+  [ ! -e todos/debt/001-pending-high-one.md ]
+  [ -f todos/debt/002-ready-high-two.md ]
+}
+
+@test "the synthesizer's delete block keeps the todos without the approved digest (zsh noclobber)" {
+  require_zsh
+  require_kislyuk_yq
+  init_repo
+  make_todo 001 pending 001-pending-high-one.md
+  extract_block "$PLUGIN_ROOT/agents/synthesis/audit-synthesizer.md" 'debt_delete_pending' > "$BATS_TEST_TMPDIR/del.zsh"
+  CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" run zsh -f -o noclobber "$BATS_TEST_TMPDIR/del.zsh"
+  [ "$status" -eq 3 ]
+  [ -f todos/debt/001-pending-high-one.md ]
+  sed -i.bak "s#'<approved-digest>'#'$(debt_pending_digest)'#" "$BATS_TEST_TMPDIR/del.zsh"
+  CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" run zsh -f -o noclobber "$BATS_TEST_TMPDIR/del.zsh"
+  [ "$status" -eq 0 ]
+  [ ! -e todos/debt/001-pending-high-one.md ]
+}
+
+@test "the audit block prints the pending set and drops only the outputs it will rewrite" {
+  require_zsh
+  require_kislyuk_yq
+  init_repo
+  make_todo 001 pending 001-pending-high-one.md
+  mkdir -p .debt/scanner-output
+  printf '{}' > .debt/scanner-output/complexity-scanner.json
+  printf '{}' > .debt/scanner-output/duplication-scanner.json
+  extract_wrapper "$PLUGIN_ROOT/commands/debt/audit.md" 1 \
+    | sed "s#^bash /dev/fd/3 .* 3<<#bash /dev/fd/3 '.' '--category' 'complexity' 3<<#" > "$BATS_TEST_TMPDIR/audit.zsh"
+  CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" run --separate-stderr zsh -f -o noclobber "$BATS_TEST_TMPDIR/audit.zsh"
+  [ "$status" -eq 0 ]
+  [ "$output" = "pending: $(debt_pending_digest)"$'\n'"todos/debt/001-pending-high-one.md" ]
+  [ ! -e .debt/scanner-output/complexity-scanner.json ]
+  [ -f .debt/scanner-output/duplication-scanner.json ]
+  [ -f todos/debt/001-pending-high-one.md ]
+}
+
 @test "the synthesizer blocks call the library functions this suite tests" {
   local f="$PLUGIN_ROOT/agents/synthesis/audit-synthesizer.md" fn misses=""
-  for fn in debt_pending_todos debt_match_kept_todos debt_next_todo_id debt_todo_name_ok; do
+  for fn in debt_pending_todos debt_pending_digest debt_delete_pending debt_match_kept_todos debt_next_todo_id debt_todo_name_ok; do
     grep -qF -- "$fn" "$f" || misses="$misses $fn"
   done
   [ -z "$misses" ] || { echo "not called from the synthesizer:$misses"; return 1; }
@@ -1184,7 +1166,10 @@ run_status_block() {
   init_repo
   mkdir -p .debt
   printf '[]' > .debt/surviving-findings.json
-  run env -u CLAUDE_PLUGIN_ROOT -u _VALIDATE_FS_LOADED bash -c '. "$1" 2>/dev/null; debt_match_kept_todos' _ "$PLUGIN_ROOT/lib/validate.sh"
+  # A plugin directory with no yellow-core beside it.
+  mkdir -p "$BATS_TEST_TMPDIR/alone/yellow-debt/lib"
+  cp "$PLUGIN_ROOT/lib/validate.sh" "$BATS_TEST_TMPDIR/alone/yellow-debt/lib/"
+  run env -u CLAUDE_PLUGIN_ROOT -u _VALIDATE_FS_LOADED bash -c '. "$1" 2>/dev/null; debt_match_kept_todos' _ "$BATS_TEST_TMPDIR/alone/yellow-debt/lib/validate.sh"
   [ "$status" -ne 0 ]
   [[ "$output" == *"validate_file_path is unavailable"* ]]
 }

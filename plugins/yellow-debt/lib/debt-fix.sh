@@ -1,0 +1,221 @@
+#!/usr/bin/env bash
+# The only writer behind /debt:fix once the fixer agent has finished.
+#
+#   debt-fix.sh check                        stop unless a fix could be committed here
+#   debt-fix.sh preview <todo-id> <agent-id> print the exact fix, write nothing in the checkout
+#   debt-fix.sh apply <todo-id> <plan> <graphite|github>
+#                                            after the user approves: apply, commit, submit
+#   debt-fix.sh discard <todo-id> [<agent-id>] [<plan>]
+#                                            drop the fix and set the todo back to ready
+#
+# The agent edits its own git worktree and cannot reach the user, so its report
+# is never an approval. Preview reads the change from that worktree, not from the
+# report, and stores it as a private plan. Apply takes only the plan: later edits
+# in the worktree have no effect, and it refuses when the checkout has moved on.
+# Run as a program, never sourced.
+set -uo pipefail
+
+PLAN_RE='^yellow-debt-fix\.[A-Za-z0-9]+$'
+AGENT_RE='^[a-z0-9]{6,64}$'
+TMP="${TMPDIR:-/tmp}"
+TMP="${TMP%/}"
+
+die() {
+  printf '[debt-fix] ERROR: %s\n' "$1" >&2
+  exit 1
+}
+
+usage() {
+  die 'usage: debt-fix.sh check | preview <todo-id> <agent-id> | apply <todo-id> <plan> <graphite|github> | discard <todo-id> [<agent-id>] [<plan>]'
+}
+
+# The host fills in ${CLAUDE_PLUGIN_ROOT} in a command's text but may not export it.
+CLAUDE_PLUGIN_ROOT=$(cd "$(dirname "$0")/.." && pwd) || die 'cannot find the plugin directory'
+export CLAUDE_PLUGIN_ROOT
+# shellcheck source=./validate.sh
+. "$CLAUDE_PLUGIN_ROOT/lib/validate.sh" || die 'cannot load lib/validate.sh'
+root=$(git rev-parse --show-toplevel 2>/dev/null) || die 'not in a git repository'
+cd "$root" || die 'cannot enter the repository root'
+
+# Todo files, audit output and agent worktrees are not part of a fix.
+tree_is_clean() {
+  local line status
+  status=$(git status --porcelain --untracked-files=all) || return 1
+  # An already staged file would end up in the fix's commit.
+  git diff --cached --quiet || return 1
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    line="${line:3}"
+    line="${line#\"}"
+    case "$line" in
+      .debt/* | todos/debt/* | .claude/worktrees/*) ;;
+      *) return 1 ;;
+    esac
+  done <<<"$status"
+}
+
+check_checkout() {
+  local branch trunk
+  command -v yq >/dev/null 2>&1 || die 'yq is not installed'
+  tree_is_clean || die 'the checkout has uncommitted changes (.debt/ and unstaged todos/debt/ are ignored). Commit or stash them first.'
+  branch=$(git symbolic-ref --quiet --short HEAD) || die 'HEAD is detached. Switch to the branch that should get the fix.'
+  trunk=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD) || trunk=''
+  [ "$branch" != "${trunk#origin/}" ] || die "$branch is the default branch. Switch to the branch that should get the fix."
+}
+
+# Print the path of the worktree the host made for this agent. Only a worktree
+# git has registered counts, so a path named in a report is never used.
+agent_worktree() {
+  local line
+  [[ "$1" =~ $AGENT_RE ]] || die 'invalid agent id'
+  while IFS= read -r line; do
+    case "$line" in
+      "worktree "*"/.claude/worktrees/agent-$1")
+        printf '%s\n' "${line#worktree }"
+        return 0
+        ;;
+    esac
+  done < <(git worktree list --porcelain)
+  return 1
+}
+
+plan_dir() {
+  [[ "$1" =~ $PLAN_RE ]] || die 'invalid plan name'
+  [ -d "$TMP/$1" ] && [ ! -L "$TMP/$1" ] && [ -O "$TMP/$1" ] || return 1
+  printf '%s\n' "$TMP/$1"
+}
+
+remove_worktree() {
+  local wt
+  wt=$(agent_worktree "$1") || return 0
+  git worktree unlock "$wt" 2>/dev/null
+  git worktree remove --force "$wt" || {
+    printf '[debt-fix] Warning: could not remove the worktree %s\n' "$wt" >&2
+    return 0
+  }
+  git branch -q -D "worktree-agent-$1" 2>/dev/null
+  return 0
+}
+
+preview() {
+  local id="$1" agent="$2" todo wt plan name loc allowed files='' ok
+  check_checkout
+  todo=$(debt_resolve_todo "$id" in-progress) || exit 1
+  wt=$(agent_worktree "$agent") || die 'the agent left no worktree, so it changed nothing'
+  allowed=$(extract_frontmatter "$todo" | yq -r '.affected_files[]') || die "cannot read affected_files from $todo"
+  [ -n "$allowed" ] || die "no affected_files in $todo"
+
+  plan=$(mktemp -d "$TMP/yellow-debt-fix.XXXXXX") || die 'cannot create a private folder'
+  # shellcheck disable=SC2064  # expand now: remove this plan unless it is complete
+  trap "rm -rf -- '$plan'" EXIT
+  # A private index sees new files too, without touching the worktree's own.
+  GIT_INDEX_FILE="$plan/index" git -C "$wt" read-tree HEAD \
+    && GIT_INDEX_FILE="$plan/index" git -C "$wt" add -A \
+    && GIT_INDEX_FILE="$plan/index" git -C "$wt" diff --cached --name-only --no-renames -z HEAD >"$plan/files" \
+    && GIT_INDEX_FILE="$plan/index" git -C "$wt" diff --cached --no-renames --no-ext-diff --no-textconv \
+      --no-color --binary --src-prefix=a/ --dst-prefix=b/ HEAD >"$plan/fix.patch" \
+    || die "cannot read the agent's changes"
+  rm -f -- "$plan/index"
+  [ -s "$plan/files" ] || die 'the agent changed nothing'
+
+  while IFS= read -r -d '' name; do
+    case "$name" in
+      *[[:cntrl:]]*) die 'a changed file has a control character in its name' ;;
+      .env* | *.env | *.env.* | */.env* | *.pem | *.key | *credential* | *secret*)
+        die "refusing to change a credential-like file: $name" ;;
+    esac
+    ok=''
+    while IFS= read -r loc; do
+      # Drop only a line suffix, so that a colon in a path survives.
+      [[ "$loc" =~ ^(.*):[0-9]+(-[0-9]+)?$ ]] && loc="${BASH_REMATCH[1]}"
+      [ "$name" != "$loc" ] || ok=1
+    done <<<"$allowed"
+    [ -n "$ok" ] || die "the agent changed a file outside affected_files: $name"
+    files="$files  $name"$'\n'
+  done <"$plan/files"
+
+  # The host may base the worktree on the default branch, not on this one.
+  git apply --check --index --whitespace=nowarn "$plan/fix.patch" 2>/dev/null \
+    || die 'the fix does not apply to this branch, because its files differ from the version the agent worked on. Set worktree.baseRef to "head" in the Claude Code settings and try again.'
+
+  { git symbolic-ref HEAD && git rev-parse HEAD && printf '%s\n%s\n' "$((10#$id))" "$agent"; } >"$plan/meta" \
+    || die 'cannot save the plan'
+  trap - EXIT
+  printf 'plan: %s\npatch: %s\nlines: %s\nfiles:\n%s\n' "${plan##*/}" "$plan/fix.patch" \
+    "$(git apply --numstat "$plan/fix.patch" | awk '{ n += $1 + $2 } END { print n + 0 }')" "$files"
+  cat -- "$plan/fix.patch"
+}
+
+apply() {
+  local id="$1" name="$2" provider="$3" todo plan ref head plan_id agent title category severity files=() file submit
+  case "$provider" in graphite | github) ;; *) usage ;; esac
+  plan=$(plan_dir "$name") || die 'the plan no longer exists. Nothing was changed. Preview the fix again.'
+  { read -r ref && read -r head && read -r plan_id && read -r agent; } <"$plan/meta" || die 'the plan is incomplete'
+  [[ "$id" =~ ^[0-9]{1,6}$ ]] && [ "$((10#$id))" = "$plan_id" ] || die 'the plan belongs to another todo'
+  todo=$(debt_resolve_todo "$id" in-progress) || exit 1
+  check_checkout
+  [ "$(git symbolic-ref HEAD)" = "$ref" ] && [ "$(git rev-parse HEAD)" = "$head" ] \
+    || die 'the branch changed since the preview. Nothing was changed. Preview the fix again.'
+  mkdir -- "$plan/used" 2>/dev/null || die 'the plan was already used. Nothing was changed.'
+
+  while IFS= read -r -d '' file; do files+=("$file"); done <"$plan/files"
+  title=$(extract_frontmatter "$todo" | yq -r '.title // "Untitled"')
+  category=$(extract_frontmatter "$todo" | yq -r '.category')
+  severity=$(extract_frontmatter "$todo" | yq -r '.severity')
+  title=$(printf '%s' "$title" | LC_ALL=C tr -cd '[:alnum:][:space:]_.-' | tr '\n' ' ' | cut -c1-72)
+  printf 'fix: resolve %s\n\nResolves todo: %s\nCategory: %s\nSeverity: %s\n' \
+    "$title" "$todo" "$category" "$severity" >"$plan/message"
+
+  git apply --index --whitespace=nowarn "$plan/fix.patch" || die 'the fix no longer applies. Nothing was changed.'
+  # `--commit` adds a commit. Without it, gt amends the user's last one.
+  if [ "$provider" = graphite ]; then
+    gt modify --commit --no-interactive -m "$(cat -- "$plan/message")" >&2
+  else
+    git commit -q -F "$plan/message" >&2
+  fi
+  if [ "$(git rev-parse HEAD)" = "$head" ]; then
+    # A failed commit, for example a hook. Take the fix back out.
+    git apply -R --index --whitespace=nowarn "$plan/fix.patch" 2>/dev/null \
+      || die "the commit failed and the fix could not be taken back out. Check: ${files[*]}"
+    die 'the commit failed, so the fix was taken back out. See the output above.'
+  fi
+  printf 'committed: %s\n' "$(git rev-parse --short HEAD)"
+  remove_worktree "$agent"
+
+  if [ "$provider" = graphite ]; then
+    gt submit --no-interactive >&2 || die 'gt submit failed. The commit exists locally and the todo is still in-progress. Retry the submit.'
+  else
+    submit=$(node "$CLAUDE_PLUGIN_ROOT/lib/run-github-stack-runtime.js" submit)
+    [ "$(printf '%s' "$submit" | jq -r '.status')" = SUCCESS ] \
+      || die "submit did not succeed. The commit exists locally and the todo is still in-progress. Recovery: $(printf '%s' "$submit" | jq -r '.recoveryAction')"
+  fi
+  printf 'submitted: yes\n'
+  transition_todo_state "$todo" complete || die 'the fix was submitted, but the todo could not be marked complete'
+  rm -rf -- "$plan"
+}
+
+discard() {
+  local id="$1" todo agent='' plan='' arg
+  shift
+  for arg in "$@"; do
+    if [[ "$arg" =~ $PLAN_RE ]]; then
+      plan="$arg"
+    elif [[ "$arg" =~ $AGENT_RE ]]; then
+      agent="$arg"
+    else
+      die 'invalid agent id or plan name'
+    fi
+  done
+  todo=$(debt_resolve_todo "$id" in-progress) || exit 1
+  [ -z "$agent" ] || remove_worktree "$agent"
+  if [ -n "$plan" ] && plan=$(plan_dir "$plan"); then rm -rf -- "$plan"; fi
+  transition_todo_state "$todo" ready
+}
+
+case "${1:-}:$#" in
+  check:1) check_checkout ;;
+  preview:3) preview "$2" "$3" ;;
+  apply:4) apply "$2" "$3" "$4" ;;
+  discard:2 | discard:3 | discard:4) shift && discard "$@" ;;
+  *) usage ;;
+esac

@@ -4,11 +4,13 @@
 
 # Shared filesystem-path validators (validate_file_path,
 # canonicalize_project_dir) live in yellow-core's shared lib so a security
-# fix lands in one place. At runtime CLAUDE_PLUGIN_ROOT is set by Claude
-# Code; in Bats tests the suite sources validate-fs.sh directly. In a checkout
+# fix lands in one place. Claude Code fills in CLAUDE_PLUGIN_ROOT in the text of
+# a command but may not export it to the Bash tool, so fall back to this file's
+# own location. In Bats tests the suite sources validate-fs.sh directly. In a checkout
 # yellow-core is a sibling of the plugin directory. In the installed cache both
 # plugins are versioned (.../yellow-debt/<ver>, .../yellow-core/<ver>), so fall
 # back to the highest installed yellow-core version.
+CLAUDE_PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)}"
 _VALIDATE_FS_HELPER="${CLAUDE_PLUGIN_ROOT:-}/../yellow-core/lib/validate-fs.sh"
 if [ ! -f "$_VALIDATE_FS_HELPER" ] && [ -n "${CLAUDE_PLUGIN_ROOT:-}" ]; then
   # No `sort -V`: BSD sort lacks it, and under the callers' `set -eo pipefail`
@@ -689,6 +691,38 @@ debt_pending_todos() {
     printf '[debt] Warning: skipped %d file(s) whose names do not fit the todo pattern\n' "$skipped" >&2
   fi
   return 0
+}
+
+# Print a digest of the pending todos, their names and contents, or nothing when
+# there are none. /debt:audit asks the user about exactly this set, and
+# debt_delete_pending deletes only while the digest still matches.
+# Usage: debt_pending_digest
+debt_pending_digest() {
+  local list f
+  list=$(debt_pending_todos) || return 1
+  [ -n "$list" ] || return 0
+  while IFS= read -r f; do
+    printf '%s\0' "$f"
+    _debt_sha16 <"$f" || return 1
+  done <<<"$list" | _debt_sha16
+}
+
+# Delete the pending todos that the user approved, given their digest. Deletes
+# nothing and returns 3 when the set differs from it. `none` stands for no
+# pending todos, so todos that appeared since are kept too.
+# Usage: debt_delete_pending DIGEST
+debt_delete_pending() {
+  local now list f
+  now=$(debt_pending_digest) || return 1
+  if [ "${1:-}" != "${now:-none}" ]; then
+    printf '[debt] The pending todos are not the ones the user approved deleting. Nothing was deleted.\n' >&2
+    return 3
+  fi
+  list=$(debt_pending_todos 2>/dev/null) || return 1
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    rm -f -- "$f" || return 1
+  done <<<"$list"
 }
 
 # Print the next free todo ids, one per line, zero-padded to three digits: COUNT
