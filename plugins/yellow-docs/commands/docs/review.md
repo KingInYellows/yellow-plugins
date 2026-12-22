@@ -114,7 +114,8 @@ run_in_background: false
 If `yellow-core` isn't installed, skip silently (graceful degradation). If the
 host returns a launch receipt instead of the result, start a background
 `sleep 300` described as "Learnings deadline" and wait for the agent's completion
-notification as in Step 5. This timer says nothing about the reviewers in Step 5.
+notification as in Step 5. Stop this timer once the agent ends. It says nothing
+about the reviewers in Step 5.
 The agent's result is Markdown, not reviewer JSON:
 use it when it has a `## Past Learnings` heading. If it only says
 `NO_PRIOR_LEARNINGS`, or nothing usable arrives by that deadline, continue without
@@ -199,7 +200,8 @@ trigger — proposals of new abstractions or frameworks — has no keyword
 proxy here and is intentionally delegated to the agent's own depth
 self-calibration, which may upgrade the passed `depth`.
 
-In the same response, start the deadline timer:
+In the same response, start the deadline timer. Leave it out when the Agent tool
+offers no background launch:
 
 ```text
 Bash: sleep 600
@@ -212,9 +214,15 @@ run_in_background: true
 Keep the list of dispatched personas with the agent ID from each launch receipt.
 A receipt only says that the persona started. The host reports each end with a
 completion notification, in any order, during this turn or as a new one. Match
-notifications to personas by task ID.
+notifications to personas by task ID. If the Agent call returned the persona's
+report itself instead of a receipt, sort it right away by the same rules.
 
-While a persona has no notification and the timer is still running, end the turn
+The deadline has passed only when the task started as "Reviewer deadline" ends
+with status `completed`. If that timer can't start, fails or is stopped early,
+start it once more. If that fails too, keep waiting without a deadline and say
+so in the waiting line.
+
+While a persona has no notification and the deadline hasn't passed, end the turn
 with one line: `Waiting for <n> of <N> reviewers.` Give no findings and no
 verdict yet. Don't poll, sleep in the foreground, or read output files to check
 progress.
@@ -226,7 +234,7 @@ Sort each persona into one group, by its first notification:
 - **Failed:** the launch or the run failed, the agent was stopped, the result is
   marked partial, or it holds no valid JSON. Keep the findings of a partial
   result that still parses.
-- **Missing:** no notification when the timer ended. Stop these with TaskStop.
+- **Missing:** no notification when the deadline passed. Stop these with TaskStop.
   They stay missing even if a stop notification follows.
 
 If a completed notification has no result text, Read the output file named in
