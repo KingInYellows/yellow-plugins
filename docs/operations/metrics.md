@@ -35,5 +35,5 @@ for a new stage:
 ```bash
 mkdir -p .ci-metrics
 ./scripts/export-ci-metrics.sh custom_stage success target=custom \
-  > .ci-metrics/custom_stage.prom
+  >| .ci-metrics/custom_stage.prom
 ```

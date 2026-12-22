@@ -615,7 +615,9 @@ tagging conventions.
 **Objective**: Recover a stuck release without hand-tagging the wrong commit.
 
 Use this section only when the failure can be fixed without changing the release
-commit, such as a runner outage or a wrong setting or secret. Both paths below
+commit, such as a runner outage or a wrong setting or secret. First try
+`gh run rerun <run-id> --failed` on the failed run, which rebuilds the same commit
+without a new dispatch. Continue only if it cannot be rerun. Both paths below
 rebuild that commit. If its code or workflow file is at fault, merge a fix with a
 changeset and release a new catalog version instead.
 
@@ -831,10 +833,11 @@ outputs.
 
 **Objective**: Confirm all expected artifacts were generated and uploaded.
 
-- [ ] Download the assets of the catalog release
+- [ ] Download the assets of the catalog release. Set `VERSION` to the catalog
+      version you released
 
   ```bash
-  VERSION=X.Y.Z  # the catalog version you released
+  VERSION=X.Y.Z
   gh release download "v$VERSION" --dir "release-assets-v$VERSION"
   ```
 
@@ -1125,10 +1128,11 @@ This checklist enforces the following Section 4 directives:
    > version on `main` is missing, the next push to `main` publishes that version
    > again. A planned or pending version bump does not prevent this.
 
+   Set `OLD` to the version you rolled back:
+
    ```bash
-   OLD=X.Y.Z  # the version you rolled back
-   git fetch origin main
-   MAIN_VERSION=$(git show origin/main:package.json | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")
+   OLD=X.Y.Z
+   MAIN_VERSION=$(git fetch -q origin main && git show FETCH_HEAD:package.json | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")
    if [ -z "$MAIN_VERSION" ] || [ "$MAIN_VERSION" = "$OLD" ]; then
      echo "main is still at v$OLD (or unreadable); keep the tag." >&2
    else

@@ -80,15 +80,19 @@ for a maintainer to approve them. See Section 2.2 of the release checklist.
 
 **`version-or-publish` fails at the preflight step.** The release token cannot
 read pull requests. The log says whether to rotate `RELEASE_PR_TOKEN` or to
-allow Actions to create pull requests in the repository settings.
+allow Actions to create pull requests in the repository settings. Then rerun the
+same run with `gh run rerun <run-id> --failed`. If you wait for the next push
+instead and it adds a changeset, this catalog version is never released.
 
 **`build-and-release` fails.** Read the log with
 `gh run view <run-id> --log-failed`. What to do next depends on the cause:
 
 - **Outside the repository**, such as a runner outage or a wrong setting or
-  secret: correct it, then follow Section 5.2 of the release checklist. Do not
-  dispatch `force_publish=true` on its own: it builds the current `main`, which
-  may no longer match the tag.
+  secret: correct it, then run `gh run rerun <run-id> --failed`. It rebuilds the
+  same commit, and it also works when the release exists but has no files. If
+  the run can no longer be rerun, follow Section 5.2 of the release checklist.
+  Do not dispatch `force_publish=true` on its own: it builds the current `main`,
+  which may no longer match the tag.
 - **In the code or the workflow file:** Section 5.2 cannot help, because it
   rebuilds the tagged commit with the same fault. Merge a fix with a changeset,
   then merge the new "chore: version packages" PR. This releases a new catalog
