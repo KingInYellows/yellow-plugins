@@ -101,7 +101,8 @@ shown and answer, in the user's words.
   the list as `Decisions so far`.
 - **Already on the list,** by `id` or by the same question: send the recorded
   answer without asking again, once per question. If the agent asks
-  it again after that, ask the user.
+  it again after that, ask the user. A research offer with a new `id` is a new
+  question even when its text is the same: always ask the user.
 - **Dismissed, "Stop here", or an error from AskUserQuestion:** say "Brainstorm
   stopped. Nothing is saved.", list the decisions so far, and stop.
 - **No AskUserQuestion in this session:** print the open question and its
