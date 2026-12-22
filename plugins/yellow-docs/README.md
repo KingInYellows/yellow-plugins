@@ -53,6 +53,9 @@ upstream compound-engineering v3.3.2 at locked SHA
 
 Then enable `yellow-docs` from the plugin list.
 
+All commands need `git`. `/docs:generate` and `/docs:refresh` also need Node.js 18
+or later on `PATH` to preview and save drafts.
+
 ## Features
 
 - **Doc audit**: Coverage analysis, staleness detection via git blame, gap

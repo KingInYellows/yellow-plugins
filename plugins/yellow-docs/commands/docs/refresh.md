@@ -36,6 +36,10 @@ if [ -z "$repo_top" ]; then
   printf '[docs:refresh] Error: not in a git repository\n' >&2
   exit 1
 fi
+command -v node >/dev/null 2>&1 || {
+  printf '[docs:refresh] Error: saving a draft needs Node.js on PATH\n' >&2
+  exit 1
+}
 
 # Determine the default branch
 MAIN_BRANCH=$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's@^refs/remotes/origin/@@')

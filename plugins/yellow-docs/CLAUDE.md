@@ -120,6 +120,9 @@ repository. Detects project structure and adapts analysis accordingly.
   `plugins/yellow-review/commands/review/review-pr.md`, which is the source of
   truth — re-sync when that file changes.
 
+- **Node.js 18+ on PATH** — `/docs:generate` and `/docs:refresh` run
+  `lib/doc-draft.js`. Both check for it before drafting, and `/docs:setup` reports it.
+
 ## Testing
 
 No bats suite. `tests/integration/doc-draft.test.ts` at the repository root covers

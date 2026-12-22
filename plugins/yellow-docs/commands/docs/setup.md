@@ -19,7 +19,7 @@ Run a single Bash call:
 
 ```bash
 printf '=== Prerequisites ===\n'
-for cmd in git; do
+for cmd in git node; do
   command -v "$cmd" >/dev/null 2>&1 && printf '%-12s ok\n' "${cmd}:" || printf '%-12s NOT FOUND\n' "${cmd}:"
 done
 
@@ -71,6 +71,10 @@ fi
 1. **Hard prerequisites** — `git` must be installed and repo must be a git
    repository. If either fails, stop: "yellow-docs requires git and a git
    repository."
+
+   If only `node` is missing, warn and go on: "`/docs:generate` and
+   `/docs:refresh` need Node.js 18 or later on PATH to save drafts. The other
+   commands work without it."
 
 2. **Project detection** — Report all detected project types. If none detected,
    warn: "No project type detected. yellow-docs will use file-structure-only
