@@ -937,7 +937,8 @@ it at a Phase 1b checkpoint.
    Hold **review notes** for the PR, in your own words and without quoted code:
    each reviewer that failed in the latest pass, with the concern it left
    unchecked (for example, security). Step 7 can add open findings. Phase 4 puts
-   the notes in the PR body.
+   the notes in the PR body. For a parallel topology keep separate notes for each
+   branch; one branch's pass does not replace another's.
 
 5. Address critical and important issues:
    - Fix P1 issues immediately
@@ -1041,7 +1042,9 @@ step 5. Phase 4 becomes a summary phase:
 3. Run the **Post-Submit Linear Sync** (single-branch mode step 4 below) for
    each branch that has a Linear issue ID
 4. Add the review notes to the PR (single-branch mode step 5 below): the topmost
-   PR for linear topology, each branch's own PR for parallel topology
+   PR for linear topology, or for parallel topology each branch's own notes to
+   its own PR. Take a PR's number with
+   `gh pr view <branch> --json number -q .number`
 5. Skip directly to Phase 5 (Review)
 
 **Single-branch mode (steps below):**
@@ -1157,7 +1160,7 @@ step 5. Phase 4 becomes a summary phase:
    name:
 
    ```bash
-   printf 'notesfile=%s\n' "$(mktemp -u /tmp/flow-work-notes-XXXXXX.md)"
+   printf 'notesfile=%s\n' "$(mktemp -u /tmp/flow-work-notes-XXXXXX)"
    ```
 
    With the **Write tool**, create that literal path: a `## Review notes` heading,
