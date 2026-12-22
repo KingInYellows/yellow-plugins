@@ -1320,6 +1320,39 @@ describe('review-gate severity escalation (CLAUDE-431)', () => {
     }
   });
 
+  it('escalates on the medium tier for four voter calls, one when the first vote is negative', async () => {
+    const { args, hunter } = oneP2({}, { tier: 'medium' });
+    const raised = await run(args, { hunter, voter: () => important() });
+    expect(raised.result.findings[0].severity).toBe('P1');
+    expect(voterCalls(raised)).toHaveLength(4);
+    expect(raised.result.agents).toBe(5);
+
+    const negative = await run(args, { hunter, voter: () => refuted });
+    expect(voterCalls(negative)).toHaveLength(1);
+    expect(negative.result.agents).toBe(2);
+    expect(negative.result.findings).toEqual([]);
+    expect(negative.result.dropped).toMatchObject([
+      { reason: 'refuted (0 confirmed, 1 refuted, 0 unverifiable)' },
+    ]);
+  });
+
+  it('treats a confirmed verdict without an impact as not important', async () => {
+    const { args, hunter } = oneP2({}, { tier: 'medium' });
+    const r = await run(args, { hunter, voter: () => confirmed() });
+    expect(voterCalls(r)).toHaveLength(1);
+    expect(r.result.findings[0]).toMatchObject({
+      severity: 'P2',
+      display: 'Nit',
+    });
+
+    const recheck = await run(args, {
+      hunter,
+      voter: (_id, lens) => (lens === 'general' ? important() : confirmed()),
+    });
+    expect(voterCalls(recheck)).toHaveLength(4);
+    expect(recheck.result.findings[0].severity).toBe('P2');
+  });
+
   it('does not count an uncited important verdict', async () => {
     const { args, hunter } = oneP2();
     const r = await run(args, {
@@ -1416,6 +1449,46 @@ describe('review-gate near-duplicate dedup', () => {
     expect(
       r.result.findings.some((f: Finding) => f.rule === 'wrong-error-path')
     ).toBe(true);
+  });
+
+  it('merges reworded titles with one known rule and lists the copy in dropped', async () => {
+    const r = await run(baseArgs(), {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: [
+          finding({
+            rule: 'state-bug',
+            title: 'Cache refresh failure leaves stale entries behind',
+          }),
+          finding({
+            line: 11,
+            rule: 'state-bug',
+            title: 'Stale entries survive when a cache refresh fails',
+          }),
+        ],
+      }),
+    });
+    expect(r.result.findings).toHaveLength(1);
+    expect(r.result.dropped).toMatchObject([
+      { line: 11, reason: 'merged into F1' },
+    ]);
+  });
+
+  it('keeps different bugs on one line apart when neither has a known rule', async () => {
+    const titles = [
+      'Token is written to the public log',
+      'Exit status of the upload is ignored',
+    ];
+    const r = await run(baseArgs(), {
+      hunter: (name) => ({
+        reviewer: name,
+        findings: titles.map((title) => finding({ title })),
+      }),
+    });
+    expect(r.result.findings.map((f: Finding) => f.title).sort()).toEqual(
+      titles.slice().sort()
+    );
+    expect(r.result.dropped).toEqual([]);
   });
 
   it('keeps two shared words apart and still needs the line window', async () => {
