@@ -60,6 +60,8 @@ check_checkout() {
   tree_is_clean || die 'the checkout has uncommitted changes (.debt/ and unstaged todos/debt/ are ignored). Commit or stash them first.'
   branch=$(git symbolic-ref --quiet --short HEAD) || die 'HEAD is detached. Switch to the branch that should get the fix.'
   trunk=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD) || trunk=''
+  # Without origin/HEAD, the usual names stand in for the default branch.
+  [ -n "$trunk" ] || case "$branch" in main | master) trunk="$branch" ;; esac
   [ "$branch" != "${trunk#origin/}" ] || die "$branch is the default branch. Switch to the branch that should get the fix."
 }
 
@@ -142,6 +144,10 @@ preview() {
     files="$files  $name"$'\n'
   done <"$plan/files"
 
+  # A binary patch can't be read, and .gitattributes can turn any text file into one.
+  ! git apply --numstat "$plan/fix.patch" | grep -q '^-' \
+    || die 'the fix changes a file that git treats as binary, so it cannot be shown for approval'
+
   # The host may base the worktree on the default branch, not on this one.
   git apply --check --index --whitespace=nowarn "$plan/fix.patch" 2>/dev/null \
     || die 'the fix does not apply to this branch, because its files differ from the version the agent worked on. Set worktree.baseRef to "head" in the Claude Code settings and try again.'
@@ -150,9 +156,13 @@ preview() {
     || die 'cannot save the plan'
   digest=$(plan_digest "$plan") && [ -n "$digest" ] || die 'cannot compute the digest of the plan'
   trap - EXIT
-  printf 'plan: %s\ndigest: %s\npatch: %s\nlines: %s\nfiles:\n%s\n' "${plan##*/}" "$digest" "$plan/fix.patch" \
-    "$(git apply --numstat "$plan/fix.patch" | awk '{ n += $1 + $2 } END { print n + 0 }')" "$files"
-  cat -- "$plan/fix.patch"
+  printf 'plan: %s\ndigest: %s\npatch: %s\nlines: %s\n' "${plan##*/}" "$digest" "$plan/fix.patch" \
+    "$(git apply --numstat "$plan/fix.patch" | awk '{ n += $1 + $2 } END { print n + 0 }')"
+  # The agent wrote this text, so it must not pose as output of this script.
+  printf '%s\n' '--- begin debt-fix-patch (reference only) ---'
+  { printf 'files:\n%s\n' "$files" && cat -- "$plan/fix.patch"; } \
+    | LC_ALL=C sed -e 's/--- *\([Bb][Ee][Gg][Ii][Nn]\)/[ESCAPED] \1/g' -e 's/--- *\([Ee][Nn][Dd]\)/[ESCAPED] \1/g'
+  printf '%s\n' '--- end debt-fix-patch ---'
 }
 
 apply() {
