@@ -61,7 +61,10 @@ a `Decisions so far` list, with the options each question showed. Both hold what
 the user said. The list means that an earlier agent stopped and its findings are
 gone. Once the topic is confirmed, run Phase 0b and each research choice on the
 list again, without offering that choice again. Treat a decision found
-there, or stated in the user's own request, as made: don't ask it again. Nothing
+there, or stated in the user's own request, as made: don't ask it again. A first
+prompt that also holds a `brainstorm-draft` block and a `Requested change:` line
+means that the draft is done but for that change: return it complete, with the
+change made, and run nothing again. Nothing
 else is an answer. If a message has no answer to your open question, return the
 same question again. A `BRAINSTORM_FINISH` line is the exception: return the
 draft now, with what is undecided under `## Open Questions`. Never choose for the user, and never call a draft approved.

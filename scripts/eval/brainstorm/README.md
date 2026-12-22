@@ -11,7 +11,7 @@ python3 scripts/eval/brainstorm/loopback.py --plugin "$base/plugins/yellow-core"
 ```
 
 Point `--plugin` at another checkout to compare builds. Use `--case` for one
-case. The seventeen cases take under a minute. The script exits non-zero when a
+case. The eighteen cases take under a minute. The script exits non-zero when a
 case fails, and an archive directory holds each event stream and `summary.json`.
 
 | Case                | The fixture expects                                            |
@@ -23,6 +23,7 @@ case fails, and an archive directory holds each event stream and `summary.json`.
 | `revise`            | A typed change leads to a new draft and a second Save question |
 | `no-send-message`   | A new agent gets the decisions so far                          |
 | `not-resumable`     | The same when the host can no longer resume the agent          |
+| `revise-new-agent`  | A change after that: a new agent gets the draft and the change |
 | `target-taken`      | A file that appears during the question is not replaced        |
 | `stop-at-question`  | No file                                                        |
 | `dismissed`         | No file, and no assumed answer                                 |

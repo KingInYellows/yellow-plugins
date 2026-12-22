@@ -99,16 +99,18 @@ shown and answer, in the user's words.
   SendMessage and wait for its next result. If SendMessage is unavailable or
   its result isn't `"success":true`, start a new agent with the same request plus
   the list as `Decisions so far`.
-- **Already on the list:** send the recorded answer without asking again, once
-  per `id`. If the agent asks it again after that, ask the user.
+- **Already on the list,** by `id` or by the same question: send the recorded
+  answer without asking again, once per question. If the agent asks
+  it again after that, ask the user.
 - **Dismissed, "Stop here", or an error from AskUserQuestion:** say "Brainstorm
   stopped. Nothing is saved.", list the decisions so far, and stop.
 - **No AskUserQuestion in this session:** print the open question and its
   options, say that nothing is saved, and stop.
 
-Never answer for the user. If the request was empty and the user's typed topic has
-fewer than 3 words, print "[brainstorm] A topic is required to continue." and
-stop; a short "Yes" that confirms a given topic is fine. After 15 answers, send
+Never answer for the user. If the request was empty and the topic has fewer than 3
+words that the user typed (a picked option's label doesn't count), print
+"[brainstorm] A topic is required to continue." and stop; a short "Yes" that
+confirms a given topic is fine. After 15 answers, send
 `BRAINSTORM_FINISH` the same way and don't ask further questions. If the agent
 still returns a question, say so, list the decisions so far, state that nothing
 is saved, and stop.
@@ -148,7 +150,11 @@ with AskUserQuestion, options **Save** and **Cancel**.
   Otherwise Write the draft you showed, unchanged, to that path and check that
   the file exists. If not, report the error and stop.
 - **A typed change:** send it to the agent as the answer to `id` `draft`, then
-  repeat this section with the new draft.
+  repeat this section with the new draft. If the agent can't be resumed, start a
+  new one as in Dialogue, and add the draft you showed, between its markers, and
+  a `Requested change:` line. If that fails, say that the change was not made and
+  nothing is saved, show the draft again, and stop. Never offer the unchanged
+  draft as if it were revised.
 - **Cancel, no answer, or no AskUserQuestion:** print "[brainstorm] Brainstorm
   not saved." and stop. Don't write anything.
 
