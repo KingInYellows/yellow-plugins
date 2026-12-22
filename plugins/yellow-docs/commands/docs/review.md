@@ -206,7 +206,7 @@ In the same response, start the deadline timer. Leave it out when the Agent tool
 offers no background launch:
 
 ```text
-Bash: sleep 600
+Bash: sleep 540
 description: "Reviewer deadline"
 run_in_background: true
 ```
@@ -221,12 +221,18 @@ notifications to personas by task ID. If the Agent call returned the persona's
 report itself instead of a receipt, sort it right away by the same rules.
 
 The deadline has passed only when the task with this run's timer ID ends with
-status `completed`. Another run's timer has the same description. If that timer can't start, fails or is stopped early,
-start it once more. If that fails too, run `sleep 570` once in the foreground with
-a 600000 ms timeout, so that running reviewers can still finish. The deadline has
-passed when that call returns, even with an error. Notifications that arrive
-together with its result are in time: sort them before you stop anyone. Give "deadline timer failed"
-as the reason for any persona still missing.
+status `completed`. Another run's timer has the same description. If that timer
+can't start, fails or is stopped early, start it once more. If that fails too, run
+`sleep 540` once in the foreground with a 600000 ms timeout, so that running
+reviewers can still finish. The deadline has passed when that call succeeds or
+times out. Notifications that arrive together with its result are in time: sort
+them before you stop anyone. Give "deadline timer failed" as the reason for any
+persona still missing.
+
+If the foreground call is refused or fails at once, there is no deadline: stop no
+reviewer for it, keep waiting, and add to the waiting line: `The deadline timer
+won't start, so tell me to stop if this takes too long.` When the user says so,
+the deadline has passed.
 
 While a persona has no notification and the deadline hasn't passed, end the turn
 with one line: `Waiting for <n> of <N> reviewers.` Give no findings and no

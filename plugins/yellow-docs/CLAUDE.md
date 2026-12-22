@@ -32,7 +32,7 @@ repository. Detects project structure and adapts analysis accordingly.
   dispatch returns).
 - **`/docs:review` waits on host completion notifications.** Claude Code has no
   `TaskOutput` tool. A launch receipt is not a result, a background
-  `sleep 600` bounds the wait, and failed and missing personas are counted
+  `sleep 540` bounds the wait, and failed and missing personas are counted
   separately. The learnings pre-pass has its own `sleep 300`. The command needs a
   session that stays open for notifications: a single-prompt `claude -p` run may
   end at the waiting line, which is untested. `scripts/eval/docs-review/` tests the host side offline with a

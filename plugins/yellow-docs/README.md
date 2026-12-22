@@ -74,7 +74,7 @@ Then enable `yellow-docs` from the plugin list.
   Sub-75 coherence output is expected orchestrator input; the Suppressed
   Findings Summary lists 50–74 individually and rolls sub-50 counts per
   persona (only for findings the orchestrator actually received). The report
-  waits up to 10 minutes for the reviewers. It is marked incomplete, and names
+  waits up to 9 minutes for the reviewers. It is marked incomplete, and names
   them, when any reviewer failed or did not return.
 - **General-purpose**: Works in any git repo — TypeScript, Python, Rust, Go,
   and more
