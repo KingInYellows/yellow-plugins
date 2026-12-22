@@ -23,17 +23,14 @@ Check for `test-reports/results.json`.
 If not found: "No test results found. Run `/browser-test:test` or
 `/browser-test:explore` first."
 
-### Step 2: Generate Report
+### Step 2: Generate Report and Offer Issues
 
-Spawn the `test-reporter` agent:
-
-```
-Agent(subagent_type="yellow-browser-test:testing:test-reporter"): "Generate report from test-reports/results.json. Write markdown report and offer GitHub issue creation for failures."
-```
+Read `${CLAUDE_PLUGIN_ROOT}/references/report-and-issues.md` and follow it, with
+`${CLAUDE_PLUGIN_ROOT}` as `<plugin-root>`.
 
 ### Step 3: Display Summary
 
-Show the report file path and a brief summary of results.
+Show the report file path, a brief summary of results and any issue links.
 
 ## Error Handling
 
@@ -41,4 +38,4 @@ Show the report file path and a brief summary of results.
 | ------------------------- | ---------------------------------------------------------------------------- |
 | No results.json found     | "No test results. Run `/browser-test:test` or `/browser-test:explore` first" |
 | results.json is malformed | "Results file is corrupted. Re-run tests with `/browser-test:test`"          |
-| gh CLI not available      | "Install gh CLI for issue creation: https://cli.github.com/"                 |
+| gh CLI not available      | "Drafts are in `test-reports/issues.md`. Install gh: https://cli.github.com/"  |

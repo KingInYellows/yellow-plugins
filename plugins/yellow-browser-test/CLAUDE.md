@@ -12,7 +12,9 @@ routes, and auth flows. Runs structured and exploratory browser tests.
 - Use ref-based elements (@e1, @e2) from `agent-browser snapshot -i`
 - Manage dev server lifecycle: track PID, don't kill user-started servers
 - Save auth state to `.claude/browser-test-auth.json` (gitignored)
-- Confirm via AskUserQuestion before creating GitHub issues
+- Only a command creates GitHub issues, after AskUserQuestion, through
+  `lib/browser-test-issues.js`. Subagents cannot reach the user, so an agent must
+  not hold that step
 
 ## Plugin Components
 
@@ -27,7 +29,7 @@ routes, and auth flows. Runs structured and exploratory browser tests.
 
 - `app-discoverer` — Reads codebase, detects dev server cmd, routes, auth flow
 - `test-runner` — Executes browser tests using agent-browser
-- `test-reporter` — Formats results, writes report, creates GitHub issues
+- `test-reporter` — Writes the report and issue drafts
 
 ### Skills (2)
 
@@ -49,8 +51,11 @@ routes, and auth flows. Runs structured and exploratory browser tests.
 `/browser-test:test` and `/browser-test:explore` read. Both write
 `test-reports/results.json` and create/prune `test-reports/screenshots/`;
 `/browser-test:report` renders the results file to
-`test-reports/<timestamp>.md` (plus `issues.md`) and needs neither the config
-file nor a dev server. Dev-server lifecycle state lives in
+`test-reports/<timestamp>.md` and needs neither the config
+file nor a dev server. The three commands share
+`references/report-and-issues.md`: the reporter writes drafts to
+`test-reports/issues.json`, the script renders them to `issues.md`, and issues
+that were filed are recorded in `issues-filed.json`. Dev-server lifecycle state lives in
 `.claude/browser-test-server.pid` and `.claude/browser-test-server.log`.
 
 - `scripts/install-agent-browser.sh` (run by `/browser-test:setup`) pins the
@@ -65,7 +70,8 @@ file nor a dev server. Dev-server lifecycle state lives in
 
 ## Testing
 
-No plugin-local suite. Validate with `pnpm validate:plugins` and
+The issue script is tested in `tests/integration/browser-test-issues.test.ts` at
+the repository root. Validate the rest with `pnpm validate:plugins` and
 `pnpm validate:agents`.
 
 ## Git Operations
