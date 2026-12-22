@@ -263,7 +263,8 @@ case $CLI_EXIT in
     exit 0
     ;;
   *)
-    # Other non-zero — check stderr for error keywords
+    # Other non-zero — classify by stderr keywords. ERR_PEEK is for
+    # classification only.
     ERR_PEEK=$(head -3 "$STDERR_FILE" 2>/dev/null | tr '\n' ' ' | head -c 200)
     # Quota exhaustion first: RESOURCE_EXHAUSTED is the gRPC floor signal (the
     # Antigravity spike recorded no further exhaustion catalog), and it must be
@@ -287,7 +288,15 @@ case $CLI_EXIT in
       QUOTA_ETA=$(printf '%s\n' "$QUOTA_FLAT" | LC_ALL=C grep -oiE '(try again (in|at|after)|retry[- ]after) +[^;|]{1,60}' | head -n 1 | LC_ALL=C sed -E 's/^[Tt][Rr][Yy] [Aa][Gg][Aa][Ii][Nn] [Ii][Nn] +/resets in /; s/^[Tt][Rr][Yy] [Aa][Gg][Aa][Ii][Nn] [Aa][Tt] +/resets at /; s/^[Tt][Rr][Yy] [Aa][Gg][Aa][Ii][Nn] [Aa][Ff][Tt][Ee][Rr] +/resets after /; s/^[Rr][Ee][Tt][Rr][Yy][- ][Aa][Ff][Tt][Ee][Rr] +/resets in /')
       [ -n "$QUOTA_ETA" ] || QUOTA_ETA=$(printf '%s\n' "$QUOTA_FLAT" | LC_ALL=C grep -oiE '(^|[^A-Za-z])resets? +[^;|]{1,60}' | head -n 1 | LC_ALL=C sed -E 's/^[^A-Za-z]//; s/^[Rr][Ee][Ss][Ee][Tt][Ss]? +/resets /')
       QUOTA_ETA=$(printf '%s' "$QUOTA_ETA" | LC_ALL=C tr -cd 'A-Za-z0-9:,/() +_.-' | sed -E 's/\. .*$//; s/[. ]+$//' | head -c 200)
-      [ -n "$QUOTA_ETA" ] || QUOTA_ETA="reset time not reported"
+      # The character whitelist above still lets ordinary words through, so accept the
+      # phrase only when every word is a bounded time or duration (council.md's
+      # council_eta_plain vocabulary, with digit limits and named time zones). CLI
+      # prose must reach neither stream: this path exits before Step 5's redactor.
+      ETA_WORD='^(resets?|in|at|on|and|after|am|pm|utc|gmt|[0-9]{1,4}([:.][0-9]{1,2}){0,2}(am|pm|st|nd|rd|th)?,?|([0-9]{1,4}([.][0-9]{1,9})?(ms|[dhms])){1,4},?|[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]{1,9})?)?(Z|[+-][0-9]{2}:?[0-9]{2})?)?,?|(mon|tues?|wed(nes)?|thu(rs?)?|fri|sat(ur)?|sun)(day)?,?|jan(uary)?,?|feb(ruary)?,?|mar(ch)?,?|apr(il)?,?|may,?|june?,?|july?,?|aug(ust)?,?|sept?(ember)?,?|oct(ober)?,?|nov(ember)?,?|dec(ember)?,?|(hour|minute|min|second|sec|day|week)s?,?|[(]?(utc|gmt|[ecmp][sd]t)[)]?|[(](africa|america|antarctica|arctic|asia|atlantic|australia|europe|indian|pacific|etc|us)(/[a-z_]{1,20}){1,2}[)])$'
+      if [ -z "$QUOTA_ETA" ] || [ "${#QUOTA_ETA}" -gt 60 ] \
+         || printf '%s\n' "$QUOTA_ETA" | LC_ALL=C tr -s ' ' '\n' | LC_ALL=C grep -qviE "$ETA_WORD"; then
+        QUOTA_ETA="reset time not reported"
+      fi
       printf '[gemini-reviewer] Quota exhausted (%s) — returning QUOTA_EXHAUSTED\n' "$QUOTA_ETA" >&2
       printf 'verdict=QUOTA_EXHAUSTED\n'
       printf 'confidence=N/A\n'
@@ -308,10 +317,12 @@ case $CLI_EXIT in
     else
       ERROR_KIND="cli-error"
     fi
-    printf '[gemini-reviewer] CLI error (exit %d, kind=%s): %s\n' "$CLI_EXIT" "$ERROR_KIND" "$ERR_PEEK" >&2
+    # Class and exit code only. ERR_PEEK is unredacted CLI text and Step 5's redactor
+    # never sees it, so it must not be printed on either stream.
+    printf '[gemini-reviewer] CLI error (exit %d, kind=%s)\n' "$CLI_EXIT" "$ERROR_KIND" >&2
     printf 'verdict=ERROR\n'
     printf 'confidence=N/A\n'
-    printf 'summary=Antigravity CLI (agy) error (%s, exit %d). Excerpt: %s\n' "$ERROR_KIND" "$CLI_EXIT" "$ERR_PEEK"
+    printf 'summary=Antigravity CLI (agy) error (%s, exit %d). Check local CLI status: run agy in a terminal to see its full message.\n' "$ERROR_KIND" "$CLI_EXIT"
     case "$PACK_FILE" in /tmp/council-gemini-pack-*/pack.txt) rm -rf "${PACK_FILE%/pack.txt}" ;; *) rm -f "$PACK_FILE" ;; esac
     rm -f "$OUTPUT_FILE" "$STDERR_FILE"
     exit 0

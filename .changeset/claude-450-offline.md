@@ -2,5 +2,6 @@
 'yellow-council': patch
 ---
 
-Exercise the Antigravity reviewer exit handling and cleanup with an offline CLI
-stand-in. Check both output streams for diagnostic text.
+Keep Antigravity CLI error text out of council summaries and stderr. A failed
+`agy` call now reports only its error class, exit code and a validated reset
+time.

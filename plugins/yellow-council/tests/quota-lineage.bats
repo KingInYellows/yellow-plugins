@@ -892,7 +892,7 @@ teardown() {
 
 # Exercise the timeout invocation and exit switch together. Step 5 owns success.
 agy_case() {
-  local profile=$1 code=$2 diagnostic=$3 verdict=$4 detail=$5 tool
+  local profile=$1 code=$2 diagnostic=$3 verdict=$4 detail=$5
   local dir="$BATS_TEST_TMPDIR/agy" agent="$PLUGIN_DIR/agents/review/gemini-reviewer.md"
   local marker=YELLOWPROBE observed=clean
   local pack_dir
@@ -912,13 +912,10 @@ SH
   extract_range "$agent" '^case \$CLI_EXIT in' '^esac$' "$dir/handle"
   : >| "$dir/calls"
   touch "$pack_dir/pack.txt" "$dir/out" "$dir/err"
-  for tool in timeout head tr grep sed rm awk; do
-    ln -sf "$(command -v "$tool")" "$dir/bin/$tool"
-  done
   export DIAGNOSTIC="$diagnostic" RESULT="$code" RECEIPT="$dir/calls"
   {
     printf 'PATH=%q CT=600 PACK_FILE=%q OUTPUT_FILE=%q STDERR_FILE=%q\n' \
-      "$dir/bin" "$pack_dir/pack.txt" "$dir/out" "$dir/err"
+      "$dir/bin:$PATH" "$pack_dir/pack.txt" "$dir/out" "$dir/err"
     cat "$dir/launch" "$dir/handle"
   } >| "$dir/run"
   run_arm "$profile" "$dir/run"
@@ -947,26 +944,20 @@ SH
   else
     [ "${#lines[@]}" -eq 3 ]
   fi
-  if [[ "$output" == *"$marker"* ]]; then observed=stdout; fi
-  if [[ "$stderr" == *"$marker"* ]]; then observed="$observed+stderr"; fi
-  printf '# %s exit=%s %s %s marker=%s\n' "$profile" "$code" "$verdict" "$detail" "$observed" >&3
-  if [ "$observed" != clean ]; then
-    [ "$observed" = stdout+stderr ]
-    [ "$code" = 1 ]
-    leaks=$((leaks + 1))
-  elif [ "$verdict" = ERROR ]; then
+  # Case-insensitive: a classifier must not echo a re-cased copy either.
+  if [[ "${output,,}" == *"${marker,,}"* ]]; then observed=stdout; fi
+  if [[ "${stderr,,}" == *"${marker,,}"* ]]; then observed="$observed+stderr"; fi
+  [ "$observed" = clean ]
+  if [ "$verdict" = ERROR ]; then
     [[ "$stderr" == *"$detail"* && "$stderr" == *"exit 1"* ]]
-    [[ "${lines[2]}" == *"exit 1)."* ]]
-    if [ "${AGY_REQUIRE_CLEAN:-0}" = 1 ]; then
-      [[ "$output" != *Excerpt:* && "$output" == *'exit 1). '?* ]]
-    fi
+    [[ "$output" != *Excerpt:* && "${lines[2]}" == *'exit 1). '?* ]]
   elif [ "$verdict" = QUOTA_EXHAUSTED ] && [[ "$diagnostic" == *"$marker"* ]]; then
     [[ "$output" == *"reset time not reported"* && "$stderr" == *"reset time not reported"* ]]
   fi
 }
 
 @test "agy invocation and exit switch preserve classifications, reset timing and cleanup" {
-  local profile eta leaks=0
+  local profile eta
   for profile in $PROFILES; do
     agy_case "$profile" 0 '' '' ''
     agy_case "$profile" 124 YELLOWPROBE TIMEOUT '600s'
@@ -974,33 +965,25 @@ SH
     agy_case "$profile" 126 YELLOWPROBE UNAVAILABLE 'exit 126'
     agy_case "$profile" 127 YELLOWPROBE UNAVAILABLE 'exit 127'
     agy_case "$profile" 1 '' ERROR cli-error
-    for eta in 'after 3h' 'in 3h12m' 'in 4 hours' '3:40pm (America/New_York)' 'Mon 12:00am' 'Oct 7, 9am'; do
+    for eta in 'after 3h' 'in 3h12m' 'in 3h12m45.5s' 'at 2026-10-07T09:00:00Z' 'in 4 hours' '3:40pm (America/New_York)' 'Mon 12:00am' 'Oct 7, 9am'; do
       agy_case "$profile" 1 "RESOURCE_EXHAUSTED resets $eta." QUOTA_EXHAUSTED "resets $eta"
     done
   done
-  [ "$leaks" -eq 0 ]
 }
 
-@test "agy marker on each stream (set AGY_REQUIRE_CLEAN=1 for the candidate gate)" {
-  local profile leaks=0 bad_etas=0 phrase
+@test "agy error text and non-time reset wording reach neither stream" {
+  local profile phrase
   for profile in $PROFILES; do
     agy_case "$profile" 1 'auth YELLOWPROBE' ERROR auth
     agy_case "$profile" 1 'invalid request YELLOWPROBE' ERROR invalid-request
     agy_case "$profile" 1 'RESOURCE_EXHAUSTED rate limit YELLOWPROBE' ERROR rate-limit
     agy_case "$profile" 1 $'oops\033[31m YELLOWPROBE\t\r\n' ERROR cli-error
-    agy_case "$profile" 1 'RESOURCE_EXHAUSTED resets in 2h YELLOWPROBE' QUOTA_EXHAUSTED 'quota exhausted'
-    agy_case "$profile" 1 'RESOURCE_EXHAUSTED retry after 123456789h YELLOWPROBE' QUOTA_EXHAUSTED 'quota exhausted'
-    for phrase in 'in 123456789h' 'in 3h please contact support' 'after 4h see the dashboard'; do
-      agy_case "$profile" 1 "RESOURCE_EXHAUSTED resets $phrase" QUOTA_EXHAUSTED 'quota exhausted'
-      if [[ "$output" != *"reset time not reported"* || "$stderr" != *"reset time not reported"* ]]; then
-        bad_etas=$((bad_etas + 1))
-      fi
+    for phrase in 'retry after 123456789h YELLOWPROBE' 'resets in 2h YELLOWPROBE' \
+      'resets 9am (YELLOWPROBE)' 'resets 9am (Yellowprobe/City)' 'resets in 123456789h' \
+      'resets in 3h please contact support' 'resets after 4h see the dashboard' \
+      'resets monitor sunset marker' 'resets in 1h1h1h1h1h' \
+      'resets in 1h 2h 3h 4h 5h 6h 7h 8h 9h 10h 11h 12h 13h 14h 15h 16h 17h 18h'; do
+      agy_case "$profile" 1 "RESOURCE_EXHAUSTED $phrase" QUOTA_EXHAUSTED 'reset time not reported'
     done
   done
-  printf '# marker leaks=%s invalid reset times accepted=%s\n' "$leaks" "$bad_etas" >&3
-  if [ "$((leaks + bad_etas))" -gt 0 ] && [ "${AGY_REQUIRE_CLEAN:-0}" != 1 ]; then
-    skip "CLAUDE-450 reproduced $leaks marker leaks. Set AGY_REQUIRE_CLEAN=1 to enforce."
-  fi
-  [ "$leaks" -eq 0 ]
-  [ "$bad_etas" -eq 0 ]
 }
