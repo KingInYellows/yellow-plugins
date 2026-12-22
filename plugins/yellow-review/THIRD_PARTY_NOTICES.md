@@ -7,16 +7,22 @@ These files include text adapted from
 at `e5b397c9d1883354f03e338dd00f98be3da39f9f` (`compound-engineering-v3.3.2`).
 Source paths are relative to `plugins/compound-engineering/`.
 
-| File in this plugin                             | Upstream source                                   |
-| ----------------------------------------------- | ------------------------------------------------- |
-| `agents/review/adversarial-reviewer.md`         | `agents/ce-adversarial-reviewer.agent.md`         |
-| `agents/review/agent-cli-readiness-reviewer.md` | `agents/ce-cli-agent-readiness-reviewer.agent.md` |
-| `agents/review/agent-native-reviewer.md`        | `agents/ce-agent-native-reviewer.agent.md`        |
-| `agents/review/cli-readiness-reviewer.md`       | `agents/ce-cli-readiness-reviewer.agent.md`       |
-| `agents/review/correctness-reviewer.md`         | `agents/ce-correctness-reviewer.agent.md`         |
-| `agents/review/maintainability-reviewer.md`     | `agents/ce-maintainability-reviewer.agent.md`     |
-| `agents/review/project-standards-reviewer.md`   | `agents/ce-project-standards-reviewer.agent.md`   |
-| `agents/review/reliability-reviewer.md`         | `agents/ce-reliability-reviewer.agent.md`         |
+| File in this plugin                                             | Upstream source                                                                                |
+| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `agents/review/adversarial-reviewer.md`                         | `agents/ce-adversarial-reviewer.agent.md`                                                      |
+| `agents/review/agent-cli-readiness-reviewer.md`                 | `agents/ce-cli-agent-readiness-reviewer.agent.md`                                              |
+| `agents/review/agent-native-reviewer.md`                        | `agents/ce-agent-native-reviewer.agent.md`                                                     |
+| `agents/review/cli-readiness-reviewer.md`                       | `agents/ce-cli-readiness-reviewer.agent.md`                                                    |
+| `agents/review/correctness-reviewer.md`                         | `agents/ce-correctness-reviewer.agent.md`                                                      |
+| `agents/review/maintainability-reviewer.md`                     | `agents/ce-maintainability-reviewer.agent.md`                                                  |
+| `agents/review/plugin-contract-reviewer.md`                     | `agents/ce-api-contract-reviewer.agent.md`                                                     |
+| `agents/review/project-compliance-reviewer.md`                  | `agents/ce-project-standards-reviewer.agent.md`, `agents/ce-maintainability-reviewer.agent.md` |
+| `agents/review/project-standards-reviewer.md`                   | `agents/ce-project-standards-reviewer.agent.md`                                                |
+| `agents/review/reliability-reviewer.md`                         | `agents/ce-reliability-reviewer.agent.md`                                                      |
+| `commands/review/review-all.md`                                 | `skills/ce-code-review/SKILL.md`                                                               |
+| `commands/review/review-pr.md`                                  | `skills/ce-code-review/SKILL.md`                                                               |
+| `skills/pr-review-workflow/SKILL.md`                            | `skills/ce-code-review/SKILL.md`                                                               |
+| `skills/pr-review-workflow/references/compact-return-schema.md` | `skills/ce-code-review/SKILL.md`                                                               |
 
 These files say in their own text that they are adapted from upstream at the
 later commit `b405537`, under the same license:

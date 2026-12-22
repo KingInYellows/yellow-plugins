@@ -78,6 +78,12 @@ else
   exit 1
 fi
 # Run from this directory. LICENSE and plugins/ are the upstream files.
+# The count catches a deleted file; an added one shows up as DRIFT. Update it
+# when the snapshot changes.
+expected=82
+bad=0
+found=$(find LICENSE plugins -type f | wc -l | tr -d ' ')
+[ "$found" = "$expected" ] || { echo "COUNT: $found files, expected $expected"; bad=1; }
 for rel in $(find LICENSE plugins -type f); do
   # $rel already matches the GitHub Contents API path (e.g.
   # `plugins/compound-engineering/agents/ce-adversarial-reviewer.agent.md`)
@@ -85,6 +91,7 @@ for rel in $(find LICENSE plugins -type f); do
   # repo is a monorepo with the CE plugin at that path.
   remote=$(gh api "repos/EveryInc/compound-engineering-plugin/contents/${rel}?ref=$SHA" -H "Accept: application/vnd.github.raw" | sha256)
   local=$(sha256 < "$rel")
-  [ "$remote" = "$local" ] || echo "DRIFT: $rel"
+  [ "$remote" = "$local" ] || { echo "DRIFT: $rel"; bad=1; }
 done
+[ "$bad" = 0 ] && echo "OK: $expected files match" || echo "FAILED" >&2
 ```

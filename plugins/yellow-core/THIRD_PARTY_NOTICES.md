@@ -7,13 +7,25 @@ These files include text adapted from
 at `e5b397c9d1883354f03e338dd00f98be3da39f9f` (`compound-engineering-v3.3.2`).
 Source paths are relative to `plugins/compound-engineering/`.
 
-| File in this plugin                        | Upstream source                             |
-| ------------------------------------------ | ------------------------------------------- |
-| `agents/research/repo-research-analyst.md` | `agents/ce-repo-research-analyst.agent.md`  |
-| `agents/review/performance-reviewer.md`    | `agents/ce-performance-reviewer.agent.md`   |
-| `agents/review/security-lens.md`           | `agents/ce-security-lens-reviewer.agent.md` |
-| `agents/review/security-reviewer.md`       | `agents/ce-security-reviewer.agent.md`      |
-| `skills/debugging/SKILL.md`                | `skills/ce-debug/SKILL.md`                  |
+| File in this plugin                            | Upstream source                                |
+| ---------------------------------------------- | ---------------------------------------------- |
+| `agents/research/best-practices-researcher.md` | `agents/ce-best-practices-researcher.agent.md` |
+| `agents/research/learnings-researcher.md`      | `agents/ce-learnings-researcher.agent.md`      |
+| `agents/research/repo-research-analyst.md`     | `agents/ce-repo-research-analyst.agent.md`     |
+| `agents/review/performance-reviewer.md`        | `agents/ce-performance-reviewer.agent.md`      |
+| `agents/review/security-lens.md`               | `agents/ce-security-lens-reviewer.agent.md`    |
+| `agents/review/security-reviewer.md`           | `agents/ce-security-reviewer.agent.md`         |
+| `agents/workflow/session-historian.md`         | `agents/ce-session-historian.agent.md`         |
+| `agents/workflow/spec-flow-analyzer.md`        | `agents/ce-spec-flow-analyzer.agent.md`        |
+| `skills/agent-native-architecture/SKILL.md`    | `agents/ce-agent-native-reviewer.agent.md`     |
+| `skills/agent-native-audit/SKILL.md`           | `agents/ce-agent-native-reviewer.agent.md`     |
+| `skills/compound-lifecycle/SKILL.md`           | `skills/ce-compound-refresh/SKILL.md`          |
+| `skills/debugging/SKILL.md`                    | `skills/ce-debug/SKILL.md`                     |
+| `skills/ideation/SKILL.md`                     | `skills/ce-ideate/SKILL.md`                    |
+| `skills/optimize/SKILL.md`                     | `skills/ce-optimize/SKILL.md`                  |
+
+Generated copies of these skills under `codex/skills/` come from the same
+sources.
 
 The passage between the `durable-bar` markers in
 `agents/workflow/knowledge-compounder.md` and
