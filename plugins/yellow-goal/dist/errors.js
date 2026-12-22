@@ -1,8 +1,125 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.GoalEngineError = void 0;
+exports.GoalEngineError = exports.STDERR_TAIL_BYTES = void 0;
+exports.redactSecrets = redactSecrets;
+exports.describeEngineStderr = describeEngineStderr;
 exports.toGoalError = toGoalError;
 const MAX_DIAGNOSTIC_STRING = 200;
+/** Bounds the redaction work on untrusted text, in characters. */
+const MAX_REDACT_LENGTH = 16_384;
+const REDACTED = '[REDACTED]';
+/** Shorter values, such as a flag set to `1`, are not credentials. */
+const MIN_SECRET_LENGTH = 8;
+/** Credential shapes, after yellow-core's `compound-staging.sh`. */
+const SECRET_PATTERNS = [
+    /-----BEGIN[A-Z ]*PRIVATE KEY.*?(?:-----END[A-Z ]*PRIVATE KEY[A-Z ]*-----|$)/g,
+    // The start of this block was discarded.
+    /^.*-----END[A-Z ]*PRIVATE KEY[A-Z ]*-----/g,
+    /(?:\bsk-|sk-ant-)[A-Za-z0-9_-]{16,}/g,
+    /(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}/g,
+    /(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}/g,
+    /(?:[sr]k_(?:live|test)_|npm_|hf_|sgp_|dckr_pat_|pypi-|glpat-|tvly-|pplx-|AIza)[\w-]{20,}/g,
+    /xox[a-z]-[A-Za-z0-9-]{10,}/g,
+    /eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}/g,
+    /(?<=\bauthorization["'\\]{0,4} ?[:=] ?["'\\]{0,4})(?:\w+ )?[^\s"'\\]{4,}/gi,
+    /(?<=\bBearer ["'\\]{0,4})[\w.~+/=-]{8,}/gi,
+    /(?<=\b[Bb]asic )(?=[\w+/]*[A-Z\d=])[\w+/=]{8,}/g,
+    /(?<=\b[a-z][a-z0-9+.-]*:\/\/)(?:[^\s/:@]*:\S+|[^\s/@]{8,})(?=@)/gi,
+    // `name=value`, `"name": "value"` and `--name value`. A quoted value runs to
+    // its closing quote, so it may hold spaces.
+    /(?<=(?:key|token|secret|pass|passw(?:or)?d|passphrase|pwd|auth|credentials?|cookie|sig|signature)(?:_\w{1,20})?(?:["'\\]{0,4} ?[:=]>? ?))(?:\\{0,3}"[^"]{4,}|\\{0,3}'[^']{4,}|\S{4,})/gi,
+    /(?<=--[a-z-]{0,20}(?:key|token|secret|password|auth) )\S{4,}/gi,
+];
+const UNICODE_ESCAPE = /\\{1,4}u([0-9a-fA-F]{4})/g;
+// eslint-disable-next-line no-control-regex
+const ANSI_CODE = /(?:\x1b|\\x1b)\[[0-9;?]*[A-Za-z]/g;
+const WHITESPACE = /(?:\\{1,4}[nrtbf]|[\s\p{Cc}\p{Cf}])+/gu;
+/**
+ * Turns whitespace, control and formatting characters into one space, also
+ * where they are escaped, so an escape cannot hide the start of a token.
+ */
+function toOneLine(text) {
+    return text
+        .replace(UNICODE_ESCAPE, (_escape, hex) => String.fromCharCode(parseInt(hex, 16)))
+        .replace(ANSI_CODE, ' ')
+        .replace(WHITESPACE, ' ');
+}
+/** The values of the credential variables in `env`, longest first. */
+function secretValues(env) {
+    return Object.entries(env)
+        .filter(([name]) => /key|token|secret|pass|auth|credential/i.test(name))
+        .map(([, value]) => toOneLine(value ?? '').trim())
+        .filter((value) => value.length >= MIN_SECRET_LENGTH)
+        .sort((a, b) => b.length - a.length);
+}
+/** One line of engine text without the credentials in `env` or known shapes. */
+function redactSecrets(text, env = {}) {
+    let redacted = toOneLine(text);
+    if (redacted.length > MAX_REDACT_LENGTH) {
+        // Drop the last word too, since the cut may have split a credential.
+        redacted = redacted.slice(0, MAX_REDACT_LENGTH);
+        redacted = `${redacted.slice(0, redacted.lastIndexOf(' ') + 1)}...`;
+    }
+    for (const value of secretValues(env))
+        redacted = redacted.replaceAll(value, REDACTED);
+    for (const pattern of SECRET_PATTERNS)
+        redacted = redacted.replace(pattern, REDACTED);
+    return redacted;
+}
+/** How much of the end of the engine's stderr {@link describeEngineStderr} reads. */
+exports.STDERR_TAIL_BYTES = 16_384;
+const STDERR_WITHHELD = '[withheld: not a known engine error]';
+/** What the approved-run error codes of the pinned engine mean, in our words. */
+const ENGINE_ERRORS = new Map([
+    ['RUN_WORKER_FAILED', 'the worker run failed'],
+    ['RUN_VERIFICATION_REJECTED', 'verification rejected the candidate'],
+    ['RUN_STDOUT_TRANSPORT_FAILED', 'the engine could not write its events'],
+    ['RUN_CANCELLED', 'the run was cancelled'],
+    ['MANIFEST_INVALID', 'the run manifest is invalid'],
+    ['APPROVAL_MISSING', 'the approval file is missing'],
+    ['APPROVAL_INVALID', 'the approval file is invalid'],
+    ['APPROVAL_ENGINE_MISMATCH', 'the approval is for another engine version'],
+    ['APPROVAL_HASH_MISMATCH', 'the approval is for another manifest'],
+    ['APPROVAL_EXPIRED', 'the approval has expired'],
+    ['APPROVAL_CONSUMED', 'the approval was already used'],
+    ['APPROVAL_STATE_UNAVAILABLE', 'the approval state is unavailable'],
+    ['AUTH_MODE_MISMATCH', 'the auth mode does not match the approval'],
+    ['TOOLS_UNCONFINED', 'the allowed tools cannot be confined'],
+    ['EVIDENCE_DESTINATION_REFUSED', 'the evidence destination was refused'],
+    ['EVIDENCE_WRITE_FAILED', 'the evidence could not be written'],
+    ['SANDBOX_UNAVAILABLE', 'the sandbox is unavailable'],
+    ['BASE_SHA_UNKNOWN', 'the base commit is unknown'],
+    ['RO_MOUNT_INVALID', 'a read-only mount is invalid'],
+    ['CANDIDATE_REF_EXISTS', 'the candidate branch already exists'],
+    ['USAGE_ERROR', 'the engine rejected its arguments'],
+    ['VALIDATION_FAILED', 'the engine rejected the request'],
+    ['UNEXPECTED_ERROR', 'the engine hit an unexpected error'],
+]);
+/** The code of `{"error":{"code"}}`, how the engine reports a failure. */
+function engineErrorCode(line) {
+    try {
+        const record = JSON.parse(line);
+        return record?.error?.code;
+    }
+    catch {
+        return undefined;
+    }
+}
+/**
+ * Names the engine error on the last line of stderr, or undefined when stderr
+ * holds no text. It never returns text from the child: the engine and its
+ * tools can read credentials that no pattern would recognize.
+ */
+function describeEngineStderr(stderr) {
+    const text = stderr?.subarray(-exports.STDERR_TAIL_BYTES).toString('utf8').trim();
+    if (!text)
+        return undefined;
+    const code = engineErrorCode(text.slice(text.lastIndexOf('\n') + 1));
+    const meaning = ENGINE_ERRORS.get(code);
+    return meaning === undefined
+        ? STDERR_WITHHELD
+        : `${String(code)}: ${meaning}`;
+}
 function capDiagnostic(value) {
     if (value === undefined)
         return undefined;
@@ -81,6 +198,15 @@ const CODE_TABLE = {
         recoveryAction: 'The caller deadline elapsed before the run finished; retry with a longer deadline.',
     },
 };
+/** Replaces the per-code advice once an approved run has been started: a
+ *  retry would need a new approval and could spend twice. */
+const APPROVED_RUN_RECOVERY_ACTION = 'Do not retry with this approval: it may be used and money spent. Check the spend ledger and bundle, and report any protocol error, before a run with a new approval.';
+/** Codes that prove the engine never got as far as reading the approval. */
+const RUN_NEVER_STARTED = [
+    'GOAL_ENGINE_MISSING',
+    'GOAL_ENGINE_UNRUNNABLE',
+    'GOAL_ENGINE_USAGE_ERROR',
+];
 class GoalEngineError extends Error {
     code;
     retryable;
@@ -93,12 +219,13 @@ class GoalEngineError extends Error {
     terminationReason;
     gateKind;
     localCause;
-    constructor(code, message, extras = {}) {
+    engineStderr;
+    constructor(code, message, extras = {}, defaults = CODE_TABLE[code]) {
         super(message);
         this.name = 'GoalEngineError';
         this.code = code;
-        this.retryable = CODE_TABLE[code].retryable;
-        this.recoveryAction = CODE_TABLE[code].recoveryAction;
+        this.retryable = defaults.retryable;
+        this.recoveryAction = defaults.recoveryAction;
         this.engineVersion = extras.engineVersion;
         this.pinnedVersion = extras.pinnedVersion;
         this.runId = capDiagnostic(extras.runId);
@@ -107,6 +234,13 @@ class GoalEngineError extends Error {
         this.terminationReason = capDiagnostic(extras.terminationReason);
         this.gateKind = capDiagnostic(extras.gateKind);
         this.localCause = extras.localCause;
+        this.engineStderr = extras.engineStderr;
+    }
+    /** This error as reported once the approved run had been started. */
+    afterApprovedStart(engineStderr) {
+        if (RUN_NEVER_STARTED.includes(this.code))
+            return this;
+        return new GoalEngineError(this.code, this.message, { ...this, engineStderr: this.engineStderr ?? engineStderr }, { retryable: false, recoveryAction: APPROVED_RUN_RECOVERY_ACTION });
     }
     toJson() {
         return {
@@ -130,6 +264,9 @@ class GoalEngineError extends Error {
                 : {}),
             ...(this.gateKind !== undefined ? { gateKind: this.gateKind } : {}),
             ...(this.localCause !== undefined ? { localCause: this.localCause } : {}),
+            ...(this.engineStderr !== undefined
+                ? { engineStderr: this.engineStderr }
+                : {}),
         };
     }
 }

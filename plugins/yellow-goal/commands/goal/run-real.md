@@ -186,6 +186,9 @@ Display the `manifest` body first. It is the object returned by the engine's
   approval the engine read.
 - Exit 1 / `error.code` `GOAL_PROTOCOL_*`: the engine stream disagreed with
   the v2 real-run contract. Do not retry `GOAL_PROTOCOL_INVALID` unmodified.
+- Any error after the real run started, including a cancel or the deadline:
+  the approval may be used and money spent. Report `recoveryAction`, and
+  `engineStderr` inside the fence when present. Never rerun it yourself.
 - Exit 2: consumer usage error.
 
 The real run spends only inside the engine, after the operator's approval is

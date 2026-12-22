@@ -875,6 +875,7 @@ describe('runReal — deadline and child environment', () => {
         'GOAL_PROTOCOL_INVALID'
       );
       expect(err.message).toContain('check the spend ledger and bundle');
+      expect(err.engineStderr).toBe('RUN_WORKER_FAILED: the worker run failed');
       expect(
         JSON.parse(
           fs.readFileSync(path.join(bundleDir, 'fake-end.json'), 'utf8')
@@ -882,6 +883,75 @@ describe('runReal — deadline and child environment', () => {
       ).toEqual({ endedBy });
     }
   );
+
+  it.each(['late-violation', 'refusal-bad-exit'])(
+    'keeps the forwarded API key out of the reported stderr (%s)',
+    async (mode) => {
+      const bad = mode === 'refusal-bad-exit';
+      const deps = realDeps({ ANTHROPIC_API_KEY: 'plain-test-key' });
+      const err = await expectGoalError(
+        runReal(
+          bad
+            ? {
+                ...deps,
+                childEnvOverride: {
+                  ...deps.childEnvOverride,
+                  FAKE_PROVIDER_EXIT_CODE: '3',
+                },
+              }
+            : deps,
+          realInput({
+            authMode: 'api-key',
+            approvalPath: path.join(
+              scratchBase,
+              `mode-${bad ? 'refusal' : mode}.json`
+            ),
+          })
+        ),
+        'GOAL_PROTOCOL_INVALID'
+      );
+      expect(err.engineStderr).toBe(
+        bad
+          ? 'APPROVAL_MISSING: the approval file is missing'
+          : 'RUN_WORKER_FAILED: the worker run failed'
+      );
+      expect(JSON.stringify(err.toJson())).not.toContain('plain-test-key');
+    }
+  );
+
+  it.each([
+    ['refusal', 'APPROVAL_MISSING'],
+    ['refusal-odd-code', 'ODD [REDACTED]'],
+  ])('keeps the forwarded API key out of a %s', async (mode, refusalCode) => {
+    const result = await runReal(
+      realDeps({ ANTHROPIC_API_KEY: 'plain-test-key' }),
+      realInput({
+        authMode: 'api-key',
+        approvalPath: path.join(scratchBase, `mode-${mode}.json`),
+      })
+    );
+    expect(result).toMatchObject({
+      outcome: 'refused',
+      refusalCode,
+      refusalMessage: 'approval file is missing [REDACTED]',
+    });
+  });
+
+  it('gives only the approved run 30 s between SIGTERM and SIGKILL', async () => {
+    const delays = await parentTimerDelays(() =>
+      expectGoalError(
+        runReal(
+          realDeps(),
+          realInput({
+            approvalPath: path.join(scratchBase, 'mode-start-violation.json'),
+          })
+        ),
+        'GOAL_PROTOCOL_INVALID'
+      )
+    );
+    expect(delays).toContain(30_000);
+    expect(delays).not.toContain(5000);
+  });
 
   it('rejects a refusal that exits with a status other than 1', async () => {
     const err = await expectGoalError(
