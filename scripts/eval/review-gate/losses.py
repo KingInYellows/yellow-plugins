@@ -94,7 +94,10 @@ def attribute_raw(golden, wf, file_lines, source):
             nearby.append(receipt(where, f, "nearby, but the text does not match"))
     if past_end:
         return UNKNOWN, past_end
-    for i, d in enumerate(wf.get("dropped") or []):
+    drops = wf.get("dropped")
+    if not isinstance(drops, list) or not all(isinstance(d, dict) for d in drops):
+        drops = None
+    for i, d in enumerate(drops or []):
         if not same_file(golden, d):
             continue
         where, reason = "%s dropped[%d]" % (source, i), str(d.get("reason") or "")
@@ -119,8 +122,8 @@ def attribute_raw(golden, wf, file_lines, source):
             return stage, located[stage]
     if unsure:
         return UNKNOWN, unsure
-    if not isinstance(wf.get("dropped"), list):
-        return UNKNOWN, [receipt(source, golden, "no dropped list")]
+    if drops is None:
+        return UNKNOWN, [receipt(source, golden, "no readable dropped list")]
     skipped = wf["coverage"].get("skipped") or []
     note = "no matching finding from %d hunters" % len(wf["coverage"]["ran"])
     return ABSENT, [receipt(source, {"file": golden["file"], "line": golden["line"]},

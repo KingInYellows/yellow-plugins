@@ -62,6 +62,9 @@ class RawTest(unittest.TestCase):
             trace(dropped=[item(reason="malformed finding from a")]),
             trace(dropped=[item(reason="a reason added later")]),
             {**trace(), "dropped": None},
+            {**trace(), "dropped": 3},
+            {**trace(), "dropped": {"F1": 1}},
+            {**trace(), "dropped": ["merged into F1"]},
         ):
             self.assertEqual(stage(wf)[0], ls.UNKNOWN)
 

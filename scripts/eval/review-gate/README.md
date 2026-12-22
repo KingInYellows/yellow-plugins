@@ -64,7 +64,8 @@ not keep Nits, dropped findings or votes. `W` is the work folder from
 [Running](#running):
 
 ```bash
-python3 scripts/eval/review-gate/losses.py --work "$W" > "$W/losses.md"
+python3 scripts/eval/review-gate/losses.py --work "$W" \
+  > "scripts/eval/review-gate/losses-$(date +%F).md"
 ```
 
 | Stage                     | Evidence                                                        |
