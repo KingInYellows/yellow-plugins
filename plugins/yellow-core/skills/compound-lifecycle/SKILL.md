@@ -249,6 +249,9 @@ under "Applied".
      `&amp;`, then `<` with `&lt;`, then `>` with `&gt;`)
    - the user's stated rationale (if provided via the "Other" option)
    - target category and tags (union of the originals)
+
+   For Replace, add this note below the block: "Draft a new doc. Don't amend a
+   source entry: its fix is wrong."
 2. Print the block, then run `/flow:compound` with the `Skill` tool. It shows the
    merged draft and asks before it saves.
 
