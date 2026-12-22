@@ -7,6 +7,14 @@ the command's pinned model. Output quality and the real main-cache hit share
 still need paired live measurements.
 [CLAUDE-330](https://linear.app/kinginyellow/issue/CLAUDE-330)
 
+**Update, December 22, 2026.** On Claude Code 2.1.355 the resumed turn after a
+direct command went back to Opus for all six commands, the same as after a fork.
+Keeping the caller's model is no longer a reason to fork them. A direct command
+still takes a main-session turn. This used the isolated probe with print mode
+and `--resume`. The interactive session and the marketplace install were not
+repeated, and the releases between the two were not tested. The measurements
+below are for 2.1.335.
+
 ## Clean-install comparison
 
 The probe lives in
