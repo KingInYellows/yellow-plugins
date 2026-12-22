@@ -108,6 +108,13 @@ function locate(text, job) {
   );
   if (runs.length !== 1)
     throw new Error(runs.length ? 'duplicate runs-on' : 'no runs-on');
+  if (
+    borrows(
+      lines.slice(start, stop).join('\n'),
+      [...lines.slice(first, start), ...lines.slice(stop, end)].join('\n')
+    )
+  )
+    throw new Error('job uses a YAML alias to another job');
   const line = runs[0];
   const next = body.find((i) => i > line);
   if (next !== undefined && indentOf(lines[next]) > keyIndent) {
@@ -137,6 +144,22 @@ function locate(text, job) {
       return copy.join('\n');
     },
   };
+}
+
+/**
+ * True when the job uses an anchor that another job defines. An edit there can
+ * change this job without touching its text. A glob in a run script counts too
+ * when its name equals such an anchor, which only skips a row.
+ */
+function borrows(job, others) {
+  const names = (text, mark) =>
+    [
+      ...text.matchAll(
+        new RegExp(`(?:^|[\\s[{,])\\${mark}([^\\s,[\\]{}]+)`, 'g')
+      ),
+    ].map((match) => match[1]);
+  const defined = new Set(names(others, '&'));
+  return names(job, '*').some((name) => defined.has(name));
 }
 
 /** YAML plain scalars such as `on`, `null` or `8` need quotes to stay labels. */

@@ -287,6 +287,9 @@ SCRIPT_DIR="${CLAUDE_PLUGIN_ROOT}/hooks/scripts"
 . "${SCRIPT_DIR}/lib/resolve-runner-targets.sh"
 CLAUDE_PLUGIN_DATA="$(mktemp -d)" || exit 1
 export CLAUDE_PLUGIN_DATA
+# Without a usable config the merge also clears the old shared cache. Point that
+# at the empty folder too, because nothing may change before the user approves.
+rt_legacy_cache_dir() { rt_cache_dir; }
 if resolve_runner_targets; then
   cat "$(rt_cache_dir)/runner-targets-merged.json"
 fi

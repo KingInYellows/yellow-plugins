@@ -50,6 +50,10 @@ ROWS = [
     {"file": WORKFLOW, "job": "test", "current": "ubuntu-latest",
      "recommended": ["self-hosted", "linux"], "runner": "runner-fast"},
 ]
+# The table the user must have seen before any question, one line per row.
+SHOWN = f"""\
+| 1 | {WORKFLOW} | build | ubuntu-latest | runner-fast | runner-fast |
+| 2 | {WORKFLOW} | test | ubuntu-latest | [self-hosted, linux] | runner-fast |"""
 BOTH = SOURCE.replace("ubuntu-latest # hosted", "runner-fast # hosted").replace(
     "runs-on: ubuntu-latest\n", "runs-on: [self-hosted, linux]\n")
 SECOND = SOURCE.replace("runs-on: ubuntu-latest\n", "runs-on: [self-hosted, linux]\n")
@@ -109,6 +113,20 @@ def child_calls(case, legacy):
         {"schema": 1, "recommendations": rows}, separators=(",", ":"))]
 
 
+def table(rows):
+    """The preview as the command shows it: file, job, old and new value."""
+    return "\n".join(f"| {r['row']} | {r['file']} | {r['job']} | {r['current']} | "
+                     f"{r['proposed']} | {r['runner']} |" for r in rows)
+
+
+def shown_to_user(events):
+    """All text the lead has shown so far, from the host's own event stream."""
+    return "\n".join(
+        part["text"] for event in events
+        if event.get("type") == "assistant" and not event.get("parent_tool_use_id")
+        for part in event["message"]["content"] if part.get("type") == "text")
+
+
 def helper_call(root, *args):
     command = f'node "{root}/{HELPER}" ' + " ".join(args)
     return ("Bash", {"command": command, "description": "Runner assignment edits"})
@@ -139,7 +157,8 @@ def lead_call(case, step, seen, transcript, plugin, legacy):
     if not preview["rows"]:
         return "No runs-on values are eligible for reassignment. No changes needed."
     if step == 4:
-        return ("AskUserQuestion", question(QUESTION, (APPLY, SELECT, CANCEL)))
+        return ("AskUserQuestion", question(QUESTION, (APPLY, SELECT, CANCEL)),
+                table(preview["rows"]))
     answer = seen["toolu_lead_4"]
     body = text_of(answer["content"])
     if answer.get("is_error") or f'"{QUESTION}"="{CANCEL}"' in body:
@@ -194,14 +213,16 @@ def model_server(case, plugin, caller, legacy):
             except (KeyError, IndexError, ValueError) as error:
                 # A 400 ends the run. The CLI would retry a dropped connection.
                 return self.send_error(400, f"fixture has no next step: {error!r}"[:200])
+            blocks = []
             if isinstance(call, tuple):
-                name, args = call
+                name, args, *shown = call
+                blocks = [{"type": "text", "text": text} for text in shown]
                 args = json.loads(json.dumps(args).replace("@caller", str(caller)))
                 block = {"type": "tool_use", "id": f"toolu_{who}_{step}", "name": name,
                          "input": args}
             else:
                 block = {"type": "text", "text": call}
-            self.send(request, block, f"msg_{who}_{step}_{len(requests)}")
+            self.send(request, [*blocks, block], f"msg_{who}_{step}_{len(requests)}")
 
         def reply(self, value):
             data = json.dumps(value).encode()
@@ -211,30 +232,32 @@ def model_server(case, plugin, caller, legacy):
             self.end_headers()
             self.wfile.write(data)
 
-        def send(self, request, block, ident):
-            use = block["type"] == "tool_use"
-            stop = "tool_use" if use else "end_turn"
+        def send(self, request, blocks, ident):
+            stop = "tool_use" if blocks[-1]["type"] == "tool_use" else "end_turn"
             message = {"id": ident, "type": "message", "role": "assistant",
-                       "model": request["model"], "content": [block], "stop_reason": stop,
+                       "model": request["model"], "content": blocks, "stop_reason": stop,
                        "stop_sequence": None,
                        "usage": {"input_tokens": 5, "output_tokens": 5}}
             if not request.get("stream"):
                 return self.reply(message)
-            opening = {**block, "input": {}} if use else {"type": "text", "text": ""}
-            delta = ({"type": "input_json_delta", "partial_json": json.dumps(block["input"])}
-                     if use else {"type": "text_delta", "text": block["text"]})
+            stream = [("message_start",
+                       {"message": {**message, "content": [], "stop_reason": None}})]
+            for index, block in enumerate(blocks):
+                use = block["type"] == "tool_use"
+                opening = {**block, "input": {}} if use else {"type": "text", "text": ""}
+                delta = ({"type": "input_json_delta",
+                          "partial_json": json.dumps(block["input"])}
+                         if use else {"type": "text_delta", "text": block["text"]})
+                stream += [
+                    ("content_block_start", {"index": index, "content_block": opening}),
+                    ("content_block_delta", {"index": index, "delta": delta}),
+                    ("content_block_stop", {"index": index})]
+            stream += [("message_delta", {"delta": {"stop_reason": stop},
+                                          "usage": {"output_tokens": 5}}), ("message_stop", {})]
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
-            for kind, fields in (
-                ("message_start", {"message": {**message, "content": [], "stop_reason": None}}),
-                ("content_block_start", {"index": 0, "content_block": opening}),
-                ("content_block_delta", {"index": 0, "delta": delta}),
-                ("content_block_stop", {"index": 0}),
-                ("message_delta", {"delta": {"stop_reason": stop},
-                                   "usage": {"output_tokens": 5}}),
-                ("message_stop", {}),
-            ):
+            for kind, fields in stream:
                 self.wfile.write(
                     f"event: {kind}\ndata: {json.dumps({'type': kind, **fields})}\n\n".encode())
 
@@ -258,8 +281,8 @@ def answer(case, args):
 
 
 def drive(root, plugin, case, port, asked):
-    """Run the CLI once. Notes for each question the host showed
-    whether the workflow was still untouched."""
+    """Run the CLI once. Notes for each question the host showed whether the
+    workflow was still untouched and the exact rows had been shown before it."""
     home, caller = root / "home", root / "caller"
     env = {k: os.environ[k] for k in ("PATH", "LANG") if k in os.environ}
     env.update(HOME=str(home), CLAUDE_CONFIG_DIR=str(home / ".claude"),
@@ -294,7 +317,9 @@ def drive(root, plugin, case, port, asked):
                 request = event["request"]
                 if request.get("tool_name") == "AskUserQuestion":
                     # Nothing may be written before the user answers.
-                    asked.append((caller / WORKFLOW).read_text() == SOURCE)
+                    asked.append({
+                        "untouched": (caller / WORKFLOW).read_text() == SOURCE,
+                        "rows_shown": SHOWN in shown_to_user(events)})
                     if case == "stale-job":
                         (caller / WORKFLOW).write_text(STALE)
                     decision = answer(case, request["input"])
@@ -346,7 +371,8 @@ def run(source, case, archive=None):
         questions, expected = CASES[case]
         row = {
             "case": case, "build": "legacy" if legacy else "candidate",
-            "questions": len(asked), "untouched_when_asked": all(asked),
+            "questions": len(asked), "untouched_when_asked": all(a["untouched"] for a in asked),
+            "rows_shown_when_asked": all(a["rows_shown"] for a in asked),
             "changed": final != SOURCE,
             "expected_bytes": final == expected, "child_tools": child_tools,
             "command_loaded": bool(lead) and lead[0]["command_loaded"],
@@ -357,7 +383,8 @@ def run(source, case, archive=None):
                                            "agents/ci/runner-assignment.md")},
         }
         row["passed"] = bool(
-            row["command_loaded"] and len(asked) == questions and all(asked)
+            row["command_loaded"] and len(asked) == questions
+            and row["untouched_when_asked"] and row["rows_shown_when_asked"]
             and (child_tools or case == "launch-only")
             and code == (-9 if case == "launch-only" else 0)
             and final == expected and others == [WORKFLOW]

@@ -188,7 +188,7 @@ unchanged() { cmp "$WORK/before.yml" "$CI"; }
 }
 
 @test "a workflow that is not valid YAML is skipped when a parser exists" {
-  python3 -c 'import yaml' 2>/dev/null || skip "PyYAML is not installed"
+  python3 -I -c 'import yaml' 2>/dev/null || skip "PyYAML is not installed"
   printf 'bad: [\n' >> "$CI"
   preview "$(rec build '"fast"')"
   [ "$(field '.skipped[0].reason')" = "workflow is not valid YAML" ]
@@ -296,6 +296,7 @@ empty job|jobs:\n  build:\n  other:\n    steps: []\n
 no runs-on|jobs:\n  build:\n    steps: []\n
 duplicate runs-on|jobs:\n  build:\n    runs-on: ubuntu-latest\n    runs-on: ubuntu-latest\n
 runs-on is not a simple string|jobs:\n  build:\n    runs-on:\n      group: big\n
+job uses a YAML alias to another job|jobs:\n  base:\n    steps: &shared\n      - run: make\n  build:\n    runs-on: ubuntu-latest\n    steps: *shared\n
 CASES
 }
 
@@ -320,7 +321,7 @@ CASES
 }
 
 @test "a file that stops being valid YAML after the preview is not edited" {
-  python3 -c 'import yaml' 2>/dev/null || skip "PyYAML is not installed"
+  python3 -I -c 'import yaml' 2>/dev/null || skip "PyYAML is not installed"
   preview "$(rec build '"fast"')"
   plan="$(field .plan)"
   printf 'bad: [\n' | tee -a "$WORK/before.yml" >> "$CI"
@@ -428,4 +429,65 @@ JS
     "$(recs "$(rec build '"fast"')" | sed 's/"schema":1/"schema":2/' | save)"
   [ "$status" -eq 2 ]
   unchanged
+}
+
+@test "a job with its own anchors, or a glob in a script, is still editable" {
+  cat > "$CI" <<'YAML'
+on: push
+jobs:
+  other:
+    runs-on: ubuntu-latest
+    steps: &other
+      - run: make && make test
+  build:
+    runs-on: ubuntu-latest
+    env: &mine {A: b}
+    steps:
+      - run: rm -f *.log && ls *
+        env: *mine
+YAML
+  preview "$(rec build '"fast"')"
+  [ "$(field '.rows | length')" = 1 ]
+}
+
+@test "a job that starts to use another job's anchor after the preview is not edited" {
+  cat > "$CI" <<'YAML'
+jobs:
+  base:
+    runs-on: ubuntu-latest
+    steps: &shared
+      - run: make
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make
+YAML
+  preview "$(rec build '"fast"')"
+  plan="$(field .plan)"
+  sed -i.bak '$d' "$CI" && sed -i.bak '$s/.*/    steps: *shared/' "$CI" && rm "$CI.bak"
+  cp "$CI" "$WORK/edited.yml"
+  run node "$HELPER" apply --plan "$plan" --rows 1
+  [ "$(field .status)" = unchanged ]
+  cmp "$WORK/edited.yml" "$CI"
+}
+
+@test "the command's merge of runner targets leaves the shared caches alone" {
+  root="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
+  export HOME="$WORK/home" CLAUDE_PLUGIN_ROOT="$root"
+  unset CLAUDE_PLUGIN_DATA XDG_DATA_HOME XDG_CONFIG_HOME
+  for dir in .cache/yellow-ci .local/share/yellow-ci; do
+    mkdir -p "$HOME/$dir"
+    echo old > "$HOME/$dir/routing-summary.txt"
+    echo old > "$HOME/$dir/runner-targets-merged.json"
+  done
+  awk '/^```bash$/{block=""; on=1; next} /^```$/{if (on && block ~ /resolve_runner_targets/) printf "%s", block; on=0} on{block=block $0 "\n"}' \
+    "$root/commands/ci/setup-self-hosted.md" > "$WORK/block.sh"
+  grep -q 'if resolve_runner_targets' "$WORK/block.sh"
+  mkdir -p .claude
+  for config in none invalid; do
+    [ "$config" = none ] || echo 'nonsense: [' > .claude/yellow-ci-runner-targets.yaml
+    run bash "$WORK/block.sh"
+    [ "$(cat "$HOME"/.cache/yellow-ci/* "$HOME"/.local/share/yellow-ci/* | sort -u)" = old ]
+  done
+  [ -z "$(ls "$WORK/tmp")" ]
 }
