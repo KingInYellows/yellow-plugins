@@ -206,7 +206,7 @@ In the same response, start the deadline timer. Leave it out when the Agent tool
 offers no background launch:
 
 ```text
-Bash: sleep 540
+Bash: date +%s; sleep 540
 description: "Reviewer deadline"
 run_in_background: true
 ```
@@ -222,12 +222,21 @@ report itself instead of a receipt, sort it right away by the same rules.
 
 The deadline has passed only when the task with this run's timer ID ends with
 status `completed`. Another run's timer has the same description. If that timer
-can't start, fails or is stopped early, start it once more. If that fails too, run
-`sleep 540` once in the foreground with a 600000 ms timeout, so that running
-reviewers can still finish. The deadline has passed when that call succeeds or
-times out. Notifications that arrive together with its result are in time: sort
-them before you stop anyone. Give "deadline timer failed" as the reason for any
-persona still missing.
+can't start, fails or is stopped early, start it once more with only the time
+that is left. Its first output line is the start time: Read the output file that
+its notification names, and put that number in place of `START`:
+
+```text
+left=$((START + 540 - $(date +%s))); [ "$left" -le 0 ] || sleep "$left"
+```
+
+If no timer printed a start time, use `date +%s; sleep 540` again. If the second
+timer fails too, run the same command once in the foreground with a 600000 ms
+timeout, so that running reviewers can still finish. The deadline has passed when
+that call succeeds or times out; if the user moves it to the background, its
+completion is the deadline. Notifications that arrive together with its result
+are in time: sort them before you stop anyone. Give "deadline timer failed" as
+the reason for any persona still missing.
 
 If the foreground call is refused or fails at once, there is no deadline: stop no
 reviewer for it, keep waiting, and add to the waiting line: `The deadline timer
