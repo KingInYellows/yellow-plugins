@@ -172,8 +172,7 @@ def verify_profile_turn(command, model, kind, turn):
     check(result.get("result") == command_marker(command, kind),
           f"{command} {kind}: missing command handback")
     cmd_model = calls[0]["model"]
-    expected_model = warmup[0]["model"] if kind == "forked" else cmd_model
-    followup = check_followup_model(command, kind, expected_model, session_id, turn)
+    followup = check_followup_model(command, kind, warmup[0]["model"], session_id, turn)
     return expected, cmd_model, followup
 
 
