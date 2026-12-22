@@ -101,6 +101,17 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   [ "$(get .status)" = STOP ]
 }
 
+@test "the remote that gh reads wins over a push default for a fork" {
+  git init -q --bare "$WORK/fork.git"
+  git remote add fork "$WORK/fork.git"
+  git config remote.pushDefault fork
+  run h pin feat/a
+  [ "$(get .status)" = STOP ]
+  git config remote.origin.gh-resolved base
+  run h pin feat/a
+  [ "$(get '.layers[0].fixable')" = true ]
+}
+
 @test "a fork, an unpushed commit or an outdated branch holds the whole stack" {
   pr 2 feat/b feat/a OPEN true
   run h pin feat/a feat/b

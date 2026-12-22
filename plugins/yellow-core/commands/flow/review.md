@@ -457,7 +457,10 @@ After all three dimensions produce findings:
 6. **Re-review and optional cycle 2:**
 
    If a branch stopped or is held, don't start another cycle: go to 7. Otherwise
-   pin the PRs again (Step 3.6), because their heads have moved, and re-run
+   pin the PRs again (Step 3.6), because their heads have moved. GitHub can take
+   a few seconds to show a pushed head. If the pin returns `STOP`, or a branch's
+   `why` says that the remote branch is not at the reviewed head, pin once more.
+   If that doesn't help, go to 7, because the diffs would be stale. Then re-run
    Steps 5-8. Compare P1 count to the previous cycle:
    - If P1 count reached zero → loop complete, proceed to Step 10.
    - If P1 count decreased and this was cycle 1 → apply P1 fixes again (repeat

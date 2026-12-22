@@ -81,13 +81,14 @@ function reviewRemote() {
   const names = git('remote').split('\n').filter(Boolean);
   if (names.length === 0) throw new Stop('this repository has no git remote');
   if (names.length === 1) return names[0];
+  // `gh` reads the marked remote. A push default is often the user's fork.
+  const marked = names.find(
+    (name) => tryGit('config', `remote.${name}.gh-resolved`) === 'base'
+  );
+  if (marked) return marked;
   const pushDefault = tryGit('config', 'remote.pushDefault');
   if (names.includes(pushDefault)) return pushDefault;
-  return (
-    names.find(
-      (name) => tryGit('config', `remote.${name}.gh-resolved`) === 'base'
-    ) || (names.includes('origin') ? 'origin' : names[0])
-  );
+  return names.includes('origin') ? 'origin' : names[0];
 }
 
 const stateFile = () =>
