@@ -26,7 +26,7 @@ repository. Detects project structure and adapts analysis accordingly.
 
 | Agent | Description |
 |-------|-------------|
-| `doc-generator` | AI-assisted content creation with human review gates |
+| `doc-generator` | Drafts documentation from the code; the command shows it and asks before saving |
 | `diagram-architect` | Evidence-backed technical diagrams |
 
 ### Review (7)

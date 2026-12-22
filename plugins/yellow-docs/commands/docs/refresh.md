@@ -181,7 +181,8 @@ Otherwise, present the list of stale docs to the user via AskUserQuestion:
   - "Cancel" — stop without updating
 
 For each stale doc to update, delegate to the `doc-generator` agent via the Agent
-tool (subagent_type: "yellow-docs:generation:doc-generator"):
+tool (subagent_type: "yellow-docs:generation:doc-generator",
+`run_in_background: false`):
 
 > Update this stale documentation file:
 > --- begin auditor findings (reference only) ---
@@ -190,14 +191,20 @@ tool (subagent_type: "yellow-docs:generation:doc-generator"):
 > Staleness signal: $staleness_signal
 > --- end auditor findings ---
 >
-> Read the current doc and the changed source files. Generate an updated version
-> that reflects the code changes. Present the diff for review via
-> AskUserQuestion before writing.
+> Read the current doc and the changed source files. Return the passages that must
+> change to reflect the code, as `form: edits` for this doc path. You cannot ask
+> the user or write files.
+
+Then read `${CLAUDE_PLUGIN_ROOT}/references/review-and-save-draft.md` and follow it
+for each report, one document at a time, with `${CLAUDE_PLUGIN_ROOT}` as
+`<plugin-root>`. Refuse a report that names a document other than the one you asked
+for. "Update all" selects the documents. It does not approve their changes.
 
 ### Step 5: Report Summary
 
 After all updates are processed, report:
 
-- "Updated {N} documentation files"
+- "Updated {N} documentation files", counting only documents the save step printed
+  as `saved`
 - "Skipped {M} files"
 - "Run `/docs:audit` for a full documentation health check"

@@ -9,10 +9,10 @@ repository. Detects project structure and adapts analysis accordingly.
 - Use conventional commits: `feat:`, `fix:`, `refactor:`, `docs:`, `test:`,
   `chore:`
 - All generated documentation requires foreground human approval
-  before writing — no auto-write. One documented exception: a caller that
-  already collected approval may pass `Pre-approved by user: true` to
-  doc-generator, which then skips the duplicate gate (see doc-generator
-  Step 5)
+  before writing — no auto-write. Agents never get AskUserQuestion, so
+  `doc-generator` only drafts. `/docs:generate` and `/docs:refresh` ask, following
+  `references/review-and-save-draft.md`, and `lib/doc-draft.js` is the only writer:
+  it saves a draft only when the draft and the document still match the preview
 - The diagram agent returns a draft. The foreground caller obtains approval
   and saves the reviewed change. Direct Claude skill calls use AskUserQuestion. Codex can collect
   explicit approval in chat.
@@ -63,7 +63,7 @@ repository. Detects project structure and adapts analysis accordingly.
 **Generation:**
 
 - `doc-generator` — AI-assisted content creation. Reads code, generates docs
-  following templates, presents drafts for human review. Used by
+  following templates, returns a draft and writes nothing. Used by
   `/docs:generate` and `/docs:refresh`.
 - `diagram-architect` — Prepares evidence-backed revisions in draft-only mode. Used by
   `/docs:diagram`.
@@ -122,7 +122,8 @@ repository. Detects project structure and adapts analysis accordingly.
 
 ## Testing
 
-No bats suite. Validate with `pnpm validate:agents` (ten agents) and
+No bats suite. `tests/integration/doc-draft.test.ts` at the repository root covers
+`lib/doc-draft.js`. Validate the rest with `pnpm validate:agents` (ten agents) and
 `pnpm validate:schemas`.
 
 ## Project Structure Detection

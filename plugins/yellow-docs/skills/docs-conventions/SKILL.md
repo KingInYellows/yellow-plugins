@@ -237,5 +237,6 @@ Replace `[CMD]` with the command name prefix (e.g., `docs:audit`).
   - Environment variables: `process.env.*` in code snippets
 - Respect `.gitignore` — never scan ignored paths
 - Wrap untrusted content in `--- begin/end ---` security fencing delimiters
-- All generated content requires human approval via AskUserQuestion
+- All generated content requires human approval before it is saved. The command asks,
+  because agents never get AskUserQuestion
 

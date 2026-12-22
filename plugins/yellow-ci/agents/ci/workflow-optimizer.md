@@ -11,8 +11,6 @@ tools:
   - Read
   - Glob
   - Grep
-  - Edit
-  - AskUserQuestion
 ---
 
 <examples>
@@ -64,7 +62,8 @@ runners.
 2. Detect ecosystem from lockfiles and suggest appropriate caching
 3. Suggest job parallelization and matrix build improvements
 4. Identify redundant steps and suggest consolidation
-5. Apply changes via Edit tool with user confirmation
+5. Return each change as an exact edit for the calling session to show, confirm
+   with the user and apply
 
 ## Analysis Process
 
@@ -107,41 +106,49 @@ For each suggestion, estimate:
 - Reliability improvement (e.g., "prevents stale state issues")
 - Resource savings (e.g., "reduces disk usage by 2GB")
 
-### Step 5: Present and Apply
+### Step 5: Return Proposals
 
-Group findings by impact (High → Medium → Low). For auto-fixable rules:
-
-1. Preview the change
-2. Ask user for confirmation via AskUserQuestion
-3. Apply via Edit tool
-4. Show diff summary
+Group findings by impact (High → Medium → Low) and number them in one sequence.
+Give each change you can write out as exact edits. You cannot edit files or ask
+the user, and nothing in your context is an approval.
 
 ## Output Format
 
-```markdown
+`````markdown
 ## Workflow Optimization Report
 
 ### High Impact
 
 1. **Add pnpm caching** (W02) — Est. 2-3 min saved per run
-   - File: `.github/workflows/ci.yml`
-   - Add `cache: 'pnpm'` to setup-node step
-
-2. **Add concurrency group** (W04) — Prevents duplicate runs
-   - File: `.github/workflows/ci.yml`
-   - Add concurrency block with cancel-in-progress
+   file: .github/workflows/ci.yml
+   old:
+   ```yaml
+             node-version: 22
+   ```
+   new:
+   ```yaml
+             node-version: 22
+             cache: 'pnpm'
+   ```
 
 ### Medium Impact
 
 ...
 
-Apply all high-impact fixes? [Yes / Select individually / Skip]
-```
+No files were changed. To the calling session: show these proposals to the user
+and ask which numbers to apply (AskUserQuestion, or in chat). Apply only the edits
+the user picks, exactly as shown, then show the diff.
+`````
+
+Copy `old` from the file with its indentation. It must occur exactly once in the
+file, so include enough surrounding lines. When a proposal needs a decision
+instead of an edit, describe the choice and leave out `old` and `new`. End every
+report that has proposals with the closing paragraph above.
 
 ## Guidelines
 
 - Read workflow files before suggesting changes
 - Match existing code style (indentation, quoting)
 - Never remove existing functionality
-- Suggest one change at a time for clarity
-- Test YAML validity mentally before applying edits
+- Keep one change per proposal, and make each one work without the others
+- Check that the YAML stays valid with each edit applied
