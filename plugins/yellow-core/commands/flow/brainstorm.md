@@ -111,8 +111,9 @@ shown and answer, in the user's words.
 Never answer for the user. If the request was empty and the topic has fewer than 3
 words that the user typed (a picked option's label doesn't count), print
 "[brainstorm] A topic is required to continue." and stop; a short "Yes" that
-confirms a given topic is fine. After 15 answers, send
-`BRAINSTORM_FINISH` the same way and don't ask further questions. If the agent
+confirms a given topic is fine. With the 15th answer, add a
+line `BRAINSTORM_FINISH` and don't ask further questions. A new agent started for
+that answer gets the line too, below `Decisions so far`. If the agent
 still returns a question, say so, list the decisions so far, state that nothing
 is saved, and stop.
 
@@ -146,10 +147,7 @@ If it exits non-zero, show the draft, say that it is not saved, and stop.
 Show the complete draft, its path and the summary. Ask "Save this brainstorm?"
 with AskUserQuestion, options **Save** and **Cancel**.
 
-- **Save:** run the path block again. If it prints another path, a file appeared
-  meanwhile: show the draft and the new path, and ask again.
-  Otherwise Write the draft you showed, unchanged, to that path and check that
-  the file exists. If not, report the error and stop.
+- **Save:** follow "After Save" below.
 - **A typed change:** send it to the agent as the answer to `id` `draft`, then
   repeat this section with the new draft. If the agent can't be resumed, start a
   new one as in Dialogue, and add a `Requested change:` line and the draft you
@@ -168,7 +166,37 @@ with AskUserQuestion, options **Save** and **Cancel**.
 - **Cancel, no answer, or no AskUserQuestion:** print "[brainstorm] Brainstorm
   not saved." and stop. Don't write anything.
 
-Only the user's Save on the draft you showed allows the Write.
+### After Save
+
+Only the user's Save on the draft you showed allows this. Write would replace a
+file that another session has just created, so never Write to the approved path.
+Make a private folder:
+
+```bash
+mktemp -d
+```
+
+Write the draft you showed, unchanged, to `draft.md` in that folder. Then create
+the approved file from it. This fails if anything has that name by now:
+
+```bash
+DRAFT='<folder>/draft.md'
+TARGET='<path>'
+if ! (set -o noclobber; printf '' > "$TARGET") 2>/dev/null; then
+  if [ -e "$TARGET" ] || [ -L "$TARGET" ]; then echo taken; else echo failed; fi
+elif cat "$DRAFT" >| "$TARGET" && cmp -s "$DRAFT" "$TARGET"; then
+  echo saved
+else
+  rm -f "$TARGET"
+  echo failed
+fi
+```
+
+- `saved`: go on to Handoff.
+- `taken`: nothing was replaced. Run the path block again, show the draft with
+  the new path, and ask again.
+- `failed`, or an error before this: report it, say that nothing is saved, and
+  stop.
 
 ## Handoff
 

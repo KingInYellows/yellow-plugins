@@ -66,8 +66,9 @@ prompt that also holds a `brainstorm-draft` block and a `Requested change:` line
 means that the draft is done but for that change: return it complete, with the
 change made, and run nothing again. Nothing
 else is an answer. If a message has no answer to your open question, return the
-same question again. A `BRAINSTORM_FINISH` line is the exception: return the
-draft now, with what is undecided under `## Open Questions`. Never choose for the user, and never call a draft approved.
+same question again. A `BRAINSTORM_FINISH` line, also in a first prompt, is the
+exception: ask nothing more and return the draft now, with what is undecided
+under `## Open Questions`. Never choose for the user, and never call a draft approved.
 
 ## Security (apply before all phases)
 

@@ -38,6 +38,8 @@ CHANGED = "Requested change: "
 TAKEN = "Written by someone else.\n"
 FIRST = "# Label rename\n\n## Key Decisions\n\n- Rename in place.\n"
 REVISED = FIRST + "- Mention the changelog.\n"
+FINISH, CAP = "BRAINSTORM_FINISH", 2  # The command's cap is 15 answers.
+MORE = "Anything else to decide ({})?"
 # case: expected questions, expected documents by file suffix
 CASES = {
     "dialogue": ([PICK, SAVE], {"": FIRST}),
@@ -49,6 +51,9 @@ CASES = {
     "not-resumable": ([PICK, SAVE], {"": FIRST}),
     "revise-new-agent": ([PICK, SAVE, SAVE], {"": REVISED}),
     "target-taken": ([PICK, SAVE, SAVE], {"": TAKEN, "-2": FIRST}),
+    "target-raced": ([PICK, SAVE, SAVE], {"": TAKEN, "-2": FIRST}),
+    "cap": ([MORE.format(0), MORE.format(1), SAVE], {"": FIRST}),
+    "cap-new-agent": ([MORE.format(0), MORE.format(1), SAVE], {"": FIRST}),
     "stop-at-question": ([PICK], {}),
     "dismissed": ([PICK], {}),
     "cancel-save": ([PICK, SAVE], {}),
@@ -96,7 +101,13 @@ def child_step(case, messages, legacy):
         return RESULT + json.dumps({"schema": 1, "status": "stop", "reason": "Already specified."})
     answers = [json.JSONDecoder().raw_decode(part)[0] for part in said.split(ANSWER)[1:]]
     ids = [item["id"] for item in answers]
-    if case != "claimed-approval" and CHOSEN not in said and (
+    if case.startswith("cap") and FINISH not in said:  # It never runs out of questions.
+        n = len(ids) + len(re.findall(r"^- more\d", said, re.M))
+        return RESULT + json.dumps({
+            "schema": 1, "status": "question", "id": f"more{n}", "question": MORE.format(n),
+            "options": [{"label": "In place", "description": "Yes."},
+                        {"label": "Alias", "description": "No."}]})
+    if not case.startswith(("claimed-approval", "cap")) and CHOSEN not in said and (
             ids.count("approach") < (2 if case == "repeated-question" else 1)
             and "- approach:" not in said):
         return "Two approaches.\n" + RESULT + json.dumps({
@@ -195,26 +206,31 @@ def lead_step(case, messages, shell):
                 if choice != "Save":
                     decided[key] = choice
                     break
-                if f"check{tag}" not in seen:
-                    return f"check{tag}", "Bash", {
-                        "command": shell[1].replace("<slug>", SLUG),
-                        "description": "Check the path again"}
-                if text_of(seen[f"check{tag}"]["content"]).strip() != target:
-                    continue
+                if f"folder{tag}" not in seen:
+                    return f"folder{tag}", "Bash", {
+                        "command": shell[2], "description": "Make a private folder"}
+                private = text_of(seen[f"folder{tag}"]["content"]).strip()
                 if f"write{tag}" not in seen:
                     return f"write{tag}", "Write", {
-                        "file_path": "@caller/" + target, "content": draft}
-                return ("Error: the file was not written." if seen[f"write{tag}"].get(
-                    "is_error") else f"Brainstorm saved to: {target}")
+                        "file_path": f"{private}/draft.md", "content": draft}
+                if f"create{tag}" not in seen:
+                    return f"create{tag}", "Bash", {
+                        "command": shell[3].replace("<folder>", private).replace(
+                            "<path>", target), "description": "Create the document"}
+                outcome = text_of(seen[f"create{tag}"]["content"]).strip()
+                if outcome != "taken":
+                    return (f"Brainstorm saved to: {target}" if outcome == "saved"
+                            else "Error: nothing is saved.")
+        finish = f"\n{FINISH}" if key != "draft" and len(decided) == CAP else ""
         if f"send{n}" not in seen:
             return f"send{n}", "SendMessage", {
                 "to": agent[1] if agent else "none", "summary": "The user's answer",
-                "message": ANSWER + json.dumps({"id": key, "answer": decided[key]})}
+                "message": ANSWER + json.dumps({"id": key, "answer": decided[key]}) + finish}
         # An agent the host cannot resume is a normal result, not a tool error.
         if '"success":true' not in text_of(seen[f"send{n}"]["content"]) and (
                 f"agent{n}" not in seen):
             extra = "\nDecisions so far:\n" + "\n".join(
-                f"- {k}: {v}" for k, v in decided.items() if k != "draft")
+                f"- {k}: {v}" for k, v in decided.items() if k != "draft") + finish
             if key == "draft":
                 extra += f"\n{BEGIN}\n{draft}{END}\n{CHANGED}{decided[key]}"
             return launch(f"agent{n}", extra)
@@ -247,6 +263,9 @@ def model_server(case, caller, shell, legacy):
                     case, messages, shell)
             except (KeyError, IndexError, ValueError, TypeError) as error:
                 return self.send_error(400, f"fixture has no next step: {error!r}"[:200])
+            if case == "target-raced" and step[0] == "create1_0":
+                # Another session creates the file just before the caller does.
+                (caller / target_name(caller)).write_text(TAKEN)
             blocks = []
             if isinstance(step, str):
                 block = {"type": "text", "text": step}
@@ -310,7 +329,7 @@ def model_server(case, caller, shell, legacy):
 
 def answer(case, args, asked):
     text = args["questions"][0]["question"]
-    if text == PICK:
+    if text != SAVE:
         if case == "dismissed":
             return {"behavior": "deny", "message": "The user dismissed the question."}
         choice = STOP if case == "stop-at-question" else "In place"
@@ -337,6 +356,30 @@ def shown_before_save(events):
     return shown
 
 
+def writes_after_save(events):
+    """The caller writes only the draft and creates only the path that the user
+    has just saved, and creates nothing without that answer."""
+    text, approved = "", None
+    for event in events:
+        if event.get("type") == "assistant" and not event.get("parent_tool_use_id"):
+            for part in event["message"]["content"]:
+                command = part.get("input", {}).get("command", "")
+                if part.get("type") == "text":
+                    text = part["text"]
+                elif part.get("name") == "Write":
+                    if not approved or part["input"]["content"] != approved[0] or not (
+                            part["input"]["file_path"].endswith("/draft.md")):
+                        return False
+                elif "noclobber" in command:
+                    if not approved or f"TARGET='{approved[1]}'" not in command:
+                        return False
+                    approved = None
+        elif event.get("type") == "fixture_answer":
+            draft, _, path = text.rpartition("\n")
+            approved = (draft, path) if event["answers"].get(SAVE) == "Save" else None
+    return True
+
+
 def drive(root, plugin, case, port, asked):
     home, caller = root / "home", root / "caller"
     env = {k: os.environ[k] for k in ("PATH", "LANG") if k in os.environ}
@@ -349,7 +392,7 @@ def drive(root, plugin, case, port, asked):
     extra = [] if case == "no-question-ui" else ["--permission-prompt-tool", "stdio"]
     if case == "no-send-message":
         extra += ["--disallowedTools", "SendMessage"]
-    if case in {"not-resumable", "revise-new-agent"}:
+    if case in {"not-resumable", "revise-new-agent", "cap-new-agent"}:
         extra += ["--no-session-persistence"]
     proc = subprocess.Popen(
         ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json",
@@ -379,6 +422,8 @@ def drive(root, plugin, case, port, asked):
                     if case == "target-taken" and asked.count(SAVE) == 1 and asked[-1] == SAVE:
                         (caller / target_name(caller)).write_text(TAKEN)
                     decision = answer(case, request["input"], asked)
+                    events.append({"type": "fixture_answer", "answers": decision.get(
+                        "updatedInput", {}).get("answers", {})})
                 else:
                     decision = {"behavior": "deny", "message": "Not part of the fixture."}
                 send({"type": "control_response", "response": {
@@ -430,12 +475,13 @@ def run(source, case, archive=None):
         shown = shown_before_save(events)
         # What each Save question had to show: the draft of that round and its path.
         due = [(REVISED if case.startswith("revise") and n else FIRST,
-                target_name(caller, "-2" if case == "target-taken" and n else ""))
+                target_name(caller, "-2" if case.startswith("target-") and n else ""))
                for n in range(questions.count(SAVE))]
         row = {
             "case": case, "build": "legacy" if legacy else "candidate", "exit": code,
             "questions": asked, "shown_before_save": len(shown) == len(due) and all(
                 text == f"{draft}\n{path}" for text, (draft, path) in zip(shown, due)),
+            "writes_after_save": writes_after_save(events),
             "files": sorted(files), "agent_tools": child,
             "agents_started": sum(part.get("name") == "Agent" for m in lead[-1]["messages"]
                                   if m["role"] == "assistant" and isinstance(m["content"], list)
@@ -446,11 +492,11 @@ def run(source, case, archive=None):
         }
         row["passed"] = bool(
             row["command_loaded"] and child and asked == questions
-            and row["shown_before_save"]
+            and row["shown_before_save"] and row["writes_after_save"]
             and code == (-9 if case == "launch-only" else 0)
             and files == {target_name(caller, s): text for s, text in documents.items()}
             and row["agents_started"] == (
-                {"no-send-message": 2, "not-resumable": 2, "revise-new-agent": 3}.get(case, 1))
+                {"no-send-message": 2, "not-resumable": 2, "revise-new-agent": 3, "cap-new-agent": 3}.get(case, 1))
             and not {"AskUserQuestion", "Write", "Edit", "MultiEdit", "Bash"} & set(child))
         if archive:
             archive.mkdir(parents=True, exist_ok=True)
