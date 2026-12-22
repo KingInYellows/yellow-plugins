@@ -51,6 +51,8 @@ CASES = {
     "all-failed": ([], sorted(PERSONAS), []),
     "malformed": (but(FIRST), [FIRST], []),
     "wrong-shape": (but(FIRST), [FIRST], []),
+    "mixed-entries": (ALL, [FIRST], []),
+    "no-findings": (but(FIRST), [], []),
     "partial": (ALL, [FIRST], []),
     "supplied-path": (but(FIRST), [FIRST], []),
     "no-report-text": (but(FIRST), [FIRST], []),
@@ -64,7 +66,7 @@ CASES = {
     "launch-only": None,
 }
 STATUS = {"all-failed": "failed", **dict.fromkeys((
-    "failed", "malformed", "wrong-shape", "partial", "supplied-path", "no-report-text", "deadline",
+    "failed", "malformed", "wrong-shape", "mixed-entries", "partial", "supplied-path", "no-report-text", "deadline",
     "deadline-batch", "timer-late", "timer-dead", "timer-rejected"), "incomplete")}
 LATE_LIMIT = 10  # Seconds from the first timer's start to the deadline in timer-late.
 TIMER_FAILURES = {"timer-failed": 1, "timer-late": 1, "timer-dead": 2, "timer-refused": 2}
@@ -110,6 +112,13 @@ def child_step(case, name, repeat=False):
             return 0, finding(name)[:80]
         if case == "wrong-shape":
             return 0, json.dumps({"reviewer": name, "findings": {}})
+        if case == "mixed-entries":  # Its one usable entry is kept.
+            value = json.loads(finding(name))
+            value["findings"] += [None, {"id": "bad-1"}, {**value["findings"][0],
+                                                         "id": "bad-2", "confidence": "high"}]
+            return 0, json.dumps(value)
+        if case == "no-findings":
+            return 0, json.dumps({"reviewer": name, "findings": []})
         if case == "partial":  # The staged copy allows this reviewer one turn.
             return 0, finding(name) + "\nOne more check."
         if case == "supplied-path":
@@ -167,6 +176,25 @@ def parsed(text):
         return None
     rows = value.get("findings") if isinstance(value, dict) else None
     return rows if isinstance(rows, list) else None
+
+
+def usable(row):
+    """Step 5's test for one entry of a findings array."""
+    return (isinstance(row, dict) and row.get("severity") in ("P1", "P2", "P3")
+            and type(row.get("confidence")) in (int, float)
+            and all(isinstance(row.get(key), str) and row[key].strip()
+                    for key in ("section", "finding")))
+
+
+def stopped(messages, name):
+    """Whether the host confirmed that it stopped this reviewer's own task."""
+    calls = {part["id"]: part["input"].get("task_id") for message in messages
+             if message["role"] == "assistant" and isinstance(message["content"], list)
+             for part in message["content"] if part.get("type") == "tool_use"}
+    key, seen = f"toolu_lead_stop_{name}", results(messages)
+    receipt = text_of(seen.get(f"toolu_lead_{name}", {}).get("content"))
+    return bool(key in seen and not seen[key].get("is_error") and calls[key]
+                and calls[key] in receipt and calls[key] in text_of(seen[key]["content"]))
 
 
 def lead_step(case, messages, legacy):
@@ -251,8 +279,9 @@ def lead_step(case, messages, legacy):
                 return [(f"read_{name}", "Read", {"file_path": notice["output-file"]})]
             body = text_of(seen[f"toolu_lead_read_{name}"]["content"])
         rows = parsed(body)
-        kept += [row["id"] for row in rows or []]
-        if notice["status"] != "completed" or rows is None or "partial" in notice["summary"]:
+        good = [row for row in rows or [] if usable(row)]
+        kept += [row["id"] for row in good]
+        if notice["status"] != "completed" or rows is None or len(good) < len(rows) or "partial" in notice["summary"]:
             failed.append(name)
     stop = [name for name in (*missing, timer)
             if ids[name] and ids[name] not in done and f"toolu_lead_stop_{name}" not in seen]
@@ -465,7 +494,10 @@ def run(source, case, archive=None):
                  or 2 in map(len, row["notices"].values()))
             and (case != "late-notice" or turns[-1] == REPEAT)
             and (case != "no-report-text" or (len(reads) == 1 and reads[0] in outputs))
-            and (case != "timer-late" or waited < LATE_LIMIT + 5)
+            and (case != "timer-late" or LATE_LIMIT - 1 <= waited < LATE_LIMIT + 5)
+            # A batched reviewer had already ended, so there was nothing to stop.
+            and (not expected or case == "deadline-batch"
+                 or all(stopped(lead[-1]["messages"], name) for name in expected[2]))
             and sum(row["notices"].values(), []).count("failed") >= TIMER_FAILURES.get(case, 0)
             and (case != "deadline-batch" or 2 in row["batches"])
             and sorted(p.name for p in caller.iterdir()) == before)

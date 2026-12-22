@@ -251,10 +251,13 @@ progress.
 Sort each persona into one group, by its first notification:
 
 - **Returned:** the status is `completed` and the result holds the persona's
-  JSON with a `findings` array.
+  JSON with a `findings` array, empty or with only usable entries. An entry is
+  usable when it is an object with `severity` P1, P2 or P3, a numeric
+  `confidence`, and text in `section` and `finding`.
 - **Failed:** the launch or the run failed, the agent was stopped, the result is
-  marked partial, or it holds no valid JSON with a `findings` array. Keep the
-  findings of a partial result that still parses.
+  marked partial, it holds no valid JSON with a `findings` array, or an entry in
+  that array isn't usable. Keep the usable entries of a result that still parses,
+  and give the number of dropped entries as part of the reason.
 - **Missing:** no notification when the deadline passed. Stop these with TaskStop.
   They stay missing even if a stop notification follows. Several notifications can
   arrive together: a persona listed after the timer is missing, even if it holds

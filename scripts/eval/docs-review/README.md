@@ -11,7 +11,7 @@ python3 scripts/eval/docs-review/loopback.py --plugin "$base/plugins/yellow-docs
 ```
 
 Point `--plugin` at another checkout to compare builds. Use `--case` for one
-case. The twenty cases take about a minute. The script exits non-zero when a
+case. The twenty-two cases take about a minute. The script exits non-zero when a
 case fails, and an archive directory holds each event stream and `summary.json`.
 
 | Case             | The fixture expects                                                     |
@@ -25,6 +25,8 @@ case fails, and an archive directory holds each event stream and `summary.json`.
 | `all-failed`     | Six failed reviewers, no findings and status `failed`                   |
 | `malformed`      | Cut-off JSON lists that reviewer as failed                              |
 | `wrong-shape`    | JSON whose `findings` is not a list is failed too                       |
+| `mixed-entries`  | Unusable entries fail that reviewer, and its usable finding is kept     |
+| `no-findings`    | An empty `findings` list is a complete review                           |
 | `partial`        | A turn-limited reviewer is failed, and its complete findings are kept   |
 | `supplied-path`  | A path inside a result is never opened                                  |
 | `no-report-text` | One Read of the host's own output path, already removed, then failed    |
@@ -38,8 +40,10 @@ case fails, and an archive directory holds each event stream and `summary.json`.
 | `launch-only`    | Launch receipts alone produce no report                                 |
 
 Every case also requires one report at most and no new file in the project. A
-build that still names `TaskOutput` runs as the legacy flow and is expected to
-fail, because the host has no such tool.
+missing reviewer that still ran must have a stop the host confirmed, and
+`timer-late` must not end before its original deadline either. A build that
+still names `TaskOutput` runs as the legacy flow and is expected to fail,
+because the host has no such tool.
 
 ## Limits
 
