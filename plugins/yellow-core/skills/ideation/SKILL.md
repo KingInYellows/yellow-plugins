@@ -237,7 +237,9 @@ Skill(
 ```
 
 Follow the command's steps from there. The approach the user picked in Phase 4 is
-a decision already made.
+a decision already made: put it on the command's answer list and in the agent's
+first prompt, outside the request fence, as `Decisions so far` with `id`
+`approach`, the Phase 4 question, the options shown and the user's own choice.
 
 **Graceful degradation:** if the Skill call fails, surface the chosen approach
 and its warrant + next step + open question in plain markdown so the user can
