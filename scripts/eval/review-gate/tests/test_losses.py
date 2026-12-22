@@ -64,6 +64,22 @@ class RawTest(unittest.TestCase):
         ):
             self.assertEqual(stage(wf)[0], ls.UNKNOWN)
 
+    def test_a_merged_copy_does_not_hide_a_refuted_winner(self):
+        merged = item(reason="merged into F1")
+        refuted = "refuted (0 confirmed, 1 refuted, 0 unverifiable)"
+        for winner, want in (
+            (item(title="Bad copy", reason=refuted), ls.UNKNOWN),
+            (item(reason=refuted), ls.VOTE),
+            (item(title="Bad copy", line=90, reason=refuted), ls.MATCHING),
+        ):
+            self.assertEqual(stage(trace(dropped=[merged, winner]))[0], want)
+
+    def test_a_line_past_the_known_end_locates_like_the_grader(self):
+        self.assertEqual(stage(trace([item(line=900)]))[0], ls.BELOW)
+        self.assertEqual(stage(trace(dropped=[item(line=900, reason="nit cap (5)")]))[0], ls.VOTE)
+        shared = ls.attribute_raw(GOLDEN, trace([item(line=900)]), ls.rg.UNBOUNDED, "s")
+        self.assertEqual(shared[0], ls.UNKNOWN)
+
     def test_a_finding_past_an_unknown_end_may_be_a_hit(self):
         important = item(line=900, severity="P1", display="Important")
         for findings, lines, want in (

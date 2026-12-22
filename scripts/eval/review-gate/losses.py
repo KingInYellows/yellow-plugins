@@ -56,9 +56,13 @@ def same_file(golden, entry):
     return os.path.normpath(str(entry.get("file") or "")) == os.path.normpath(golden["file"])
 
 
-def in_window(golden, entry):
+def in_window(golden, entry, file_lines):
+    """The grader's line rule: near the golden line, or past the known end."""
     line = entry.get("line")
-    return isinstance(line, int) and abs(line - golden["line"]) <= rg.LINE_WINDOW
+    if not isinstance(line, int):
+        return False
+    past_end = file_lines is not None and line > file_lines
+    return past_end or abs(line - golden["line"]) <= rg.LINE_WINDOW
 
 
 def receipt(source, entry, note):
@@ -70,7 +74,7 @@ def attribute_raw(golden, wf, file_lines, source):
     """(stage, receipts) for one golden entry of a complete workflow result.
     findings plus dropped hold every finding a hunter returned, so an entry
     that is in neither was never emitted by a hunter that ran."""
-    located, unsure, nearby, past_end = {}, [], [], []
+    located, unsure, voted, nearby, past_end = {}, [], [], [], []
     for i, f in enumerate(wf["findings"]):
         where = "%s findings[%d]" % (source, i)
         if rg.finding_matches(golden, f, file_lines):
@@ -81,12 +85,12 @@ def attribute_raw(golden, wf, file_lines, source):
         if not same_file(golden, f):
             continue
         if text_matches(golden, f):
-            if in_window(golden, f):
+            if in_window(golden, f, file_lines):
                 located.setdefault(BELOW, []).append(
                     receipt(where, f, "%s, %s" % (f.get("severity"), f.get("display"))))
             else:
                 unsure.append(receipt(where, f, "matches the text outside the line window"))
-        elif in_window(golden, f):
+        elif in_window(golden, f, file_lines):
             nearby.append(receipt(where, f, "nearby, but the text does not match"))
     if past_end:
         return UNKNOWN, past_end
@@ -95,11 +99,16 @@ def attribute_raw(golden, wf, file_lines, source):
             continue
         where, reason = "%s dropped[%d]" % (source, i), str(d.get("reason") or "")
         stage = dropped_stage(reason)
-        if text_matches(golden, d) and in_window(golden, d) and stage:
+        if text_matches(golden, d) and in_window(golden, d, file_lines) and stage:
             located.setdefault(stage, []).append(receipt(where, d, reason))
-        elif in_window(golden, d) or text_matches(golden, d):
+        elif in_window(golden, d, file_lines) or text_matches(golden, d):
             # dropped[] keeps no suggested_fix, so the title alone cannot rule it out.
             unsure.append(receipt(where, d, reason))
+            if stage == VOTE:
+                voted.append(unsure[-1])
+    if MATCHING in located and not {BELOW, VOTE} & set(located) and voted:
+        # The copy may have been merged into a finding that the vote then refuted.
+        return UNKNOWN, voted + located[MATCHING]
     for stage in (BELOW, VOTE, MATCHING):  # the furthest stage any copy reached
         if stage in located:
             return stage, located[stage]
