@@ -289,25 +289,51 @@ function providerStack(provider, branch) {
 }
 
 /**
- * A branch that only the provider knows to be in this stack, such as an
- * unpublished one that waits for a restack. Run it with `branch` checked out.
+ * Why the provider's stack is not the reviewed one. It can hold a branch that
+ * only the provider places there, such as an unpublished one that waits for a
+ * restack, or link the pinned branches in another way than their PRs do. Run
+ * it with `branch` checked out.
  */
 function strangers(state, branch) {
-  const outside = (name) =>
-    !state.layers.some((l) => l.branch === name) && localHead(name);
+  const pinned = (name) => state.layers.some((l) => l.branch === name);
+  const outside = (name) => !pinned(name) && localHead(name);
   try {
     const { below, others } = providerStack(state.provider, branch);
+    // The branches below and the whole stack must match what the PRs say.
+    const layer = layerOf(state, branch);
+    const under = [];
+    for (let at = layer; at && !under.includes(at.branch); ) {
+      under.push(at.branch);
+      at = state.layers.find((l) => l.branch === at.base);
+    }
+    const byPrs = new Map(
+      stackOf(state, layer)
+        .filter((l) => l !== layer)
+        .map((l) => [l.branch, under.includes(l.branch)])
+    );
+    const byProvider = new Map([
+      ...others.map((name) => [name, false]),
+      ...below.map((name) => [name, true]),
+    ]);
+    const differs = [...byPrs.keys(), ...byProvider.keys()].find(
+      (name) =>
+        pinned(name) &&
+        localHead(name) &&
+        byPrs.get(name) !== byProvider.get(name)
+    );
+    if (differs)
+      return `${state.provider} and the pull requests place ${differs} differently`;
     const other = others.find(outside);
     if (other)
       return `${other} is in the same ${state.provider} stack and not in this session`;
-    const under = below.filter(outside);
-    if (under.length === 0) return null;
+    const lower = below.filter(outside);
+    if (lower.length === 0) return null;
     // A submit pushes these too, so they may hold nothing new.
     const live = remoteRefs(
       state.remote,
-      under.map((name) => `refs/heads/${name}`)
+      lower.map((name) => `refs/heads/${name}`)
     );
-    const ahead = under.find((name) => {
+    const ahead = lower.find((name) => {
       const remote = live.get(`refs/heads/${name}`);
       return !remote || !contains(remote, localHead(name));
     });
@@ -469,17 +495,39 @@ function activeHooks() {
   const dir = set
     ? path.resolve(top, set)
     : path.resolve(git('rev-parse', '--git-path', 'hooks'));
-  const real = (file) => {
+  /** Where a path leads, also when this branch doesn't have the target. */
+  const real = (file, hops = 0) => {
     try {
       return fs.realpathSync(file);
     } catch {
-      return file;
+      if (hops > 20 || path.dirname(file) === file) return file;
+    }
+    const at = path.join(real(path.dirname(file), hops), path.basename(file));
+    try {
+      return real(
+        path.resolve(path.dirname(at), fs.readlinkSync(at)),
+        hops + 1
+      );
+    } catch {
+      return at;
     }
   };
+  const within = (file, folder) => {
+    const rel = path.relative(folder, file);
+    return rel !== '..' && !rel.startsWith(`..${path.sep}`);
+  };
+  const gitDirs = ['--absolute-git-dir', '--git-common-dir'].map((flag) =>
+    real(path.resolve(git('rev-parse', flag)))
+  );
+  /** Does a checkout decide what is there? */
+  const inTree = (file) =>
+    within(real(file), real(top)) &&
+    !gitDirs.some((folder) => within(real(file), folder));
   let files = [];
   try {
     files = fs.readdirSync(dir).filter((name) => {
       if (name.includes('.')) return false;
+      if (inTree(path.join(dir, name))) return true;
       try {
         const stat = fs.statSync(path.join(dir, name));
         return stat.isFile() && (stat.mode & 0o111) !== 0;
@@ -490,18 +538,23 @@ function activeHooks() {
   } catch {
     // No such directory on this branch.
   }
-  const within = (file, folder) => {
-    const rel = path.relative(folder, file);
-    return rel !== '..' && !rel.startsWith(`..${path.sep}`);
-  };
-  const gitDirs = ['--absolute-git-dir', '--git-common-dir'].map((flag) =>
-    real(path.resolve(git('rev-parse', flag)))
-  );
   const fromBranch =
-    Boolean(set) &&
-    (within(dir, top) || within(real(dir), real(top))) &&
-    !gitDirs.some((folder) => within(real(dir), folder));
+    inTree(dir) || files.some((name) => inTree(path.join(dir, name)));
   return fromBranch || files.length > 0 ? { dir, fromBranch, files } : null;
+}
+
+/** `gt repo remote` prints this too, but Graphite is removing that command. */
+function graphiteRemote() {
+  const file = path.resolve(
+    git('rev-parse', '--git-common-dir'),
+    '.graphite_repo_config'
+  );
+  if (!fs.existsSync(file)) return 'origin';
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8')).remote || 'origin';
+  } catch {
+    return 'an unknown remote';
+  }
 }
 
 function begin(provider) {
@@ -510,11 +563,24 @@ function begin(provider) {
   if (!original) throw new Stop('HEAD is detached');
   const problem = treeProblem(state);
   if (problem) throw new Stop(problem);
+  // The GitHub commands take the remote as an argument; Graphite has its own.
+  if (provider === 'graphite') {
+    const own = graphiteRemote();
+    if (own !== state.remote)
+      throw new Stop(
+        `Graphite pushes to ${own}, but the pull requests are on ${state.remote}`
+      );
+  }
   state.untracked = newFiles();
   state.original = original;
   state.provider = provider;
   save(state);
-  return { status: 'OK', original, hooks: activeHooks() };
+  return {
+    status: 'OK',
+    original,
+    remote: state.remote,
+    hooks: activeHooks(),
+  };
 }
 
 function layerOf(state, branch) {

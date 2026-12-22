@@ -190,6 +190,7 @@ def candidate(review, text, mode):
     out = json.loads((yield bash(begin.replace("<graphite|github>", state[6:].lower()))))
     if out["status"] == "STOP":
         return f"no fixes: {out['reason']}"
+    out_remote = out["remote"]
     if out["hooks"]:
         return "no fixes: hooks need consent"
 
@@ -221,7 +222,7 @@ def candidate(review, text, mode):
     for branch, old, new in fixes(mode):
         def fill(block):
             return (block.replace("<branch>", branch).replace("--file '<file>' --file '<file>'", "--file app.txt")
-                    .replace("'<file>' '<file>'", "app.txt"))
+                    .replace("'<file>' '<file>'", "app.txt").replace("<remote>", out_remote))
         for step, act, check in (("checkout", switch, ready), ("edit", edit(old, new), None),
                                  ("commit", commit, committed), ("submit", submit, submitted)):
             out = yield bash(fill(act))
@@ -250,7 +251,7 @@ def candidate(review, text, mode):
             break
         if json.loads((yield bash(resume.replace("<branch>", branch))))["status"] == "STOP":
             break
-        yield bash(restack if kind == "restack" else submit)
+        yield bash((restack if kind == "restack" else submit).replace("<remote>", out_remote))
     if left["restore"] and left["restore"]["safe"]:
         how = switch if left["restore"]["inSession"] else "git switch '<branch>'"
         yield bash(how.replace("<branch>", left["restore"]["branch"]))
@@ -485,7 +486,9 @@ def run(core, case, archive=None):
                                  for name in (COMMAND, HELPER) if (core / name).exists()}}
         late = mode == "checkout-3" and any("rebase" in c or "submit" in c for c in calls[
             [n for n, c in enumerate(calls) if c.startswith("gh stack checkout")][-1]:])
-        row["passed"] = bool(not late and done.returncode == 0 and ending in result and not wrong
+        # Without the remote the runtime would push to remote.pushDefault.
+        unbound = [c for c in calls if re.match("gh stack (submit|rebase)", c) and "--remote origin" not in c]
+        row["passed"] = bool(not late and not unbound and done.returncode == 0 and ending in result and not wrong
                              and row["remote_as_expected"] and "FIXTURE ERROR" not in result
                              and (busy if mode == "conflict" else mode in {"submit-3", "checkout-3"} or back == start))
         if archive:

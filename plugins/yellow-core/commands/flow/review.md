@@ -340,16 +340,18 @@ After all three dimensions produce findings:
    ```
 
    On `STOP` (uncommitted changes, detached HEAD, unfinished rebase), report
-   `reason`, change nothing and go to Step 10.
+   `reason`, change nothing and go to Step 10. Put `remote` from the result in
+   the GitHub commands below, because the runtime would otherwise use
+   `remote.pushDefault`, which can be a fork.
 
    **Ask before the first checkout.** Tests and Git hooks run the branches' code
    with the user's access, and others may have pushed to them. `hooks` is null
    when Git would run none. Otherwise it gives the hook directory, its `files`,
-   and `fromBranch`: true when each branch brings its own hooks. Find the
-   project's test command and what it runs (such as the `package.json` script)
-   with `git show '<to>:<path>'` for each branch you will fix. If there are
-   hooks or a test command, ask with AskUserQuestion, naming the branches, the
-   hooks and the test command:
+   and `fromBranch`: true when a checkout can change them. Find the project's
+   test command and what it runs (such as the `package.json` script) with
+   `git show '<to>:<path>'` for each branch you will fix. If there are hooks or
+   a test command, ask with AskUserQuestion, naming the branches, the hooks and
+   the test command:
    - "Fix and run the tests"
    - "Fix without tests": say that the hooks still run, if there are any
    - "Only report": change nothing, mark the findings `Reported` and go to Step
@@ -398,15 +400,15 @@ After all three dimensions produce findings:
    **Graphite:**
 
    ```bash
-   git add -- '<file>' '<file>'
-   gt modify --commit --no-interactive -m "fix: address session review findings"
+   git add -- '<file>' '<file>' &&
+     gt modify --commit --no-interactive -m "fix: address session review findings"
    ```
 
    **GitHub:**
 
    ```bash
-   git add -- '<file>' '<file>'
-   git commit -m "fix: address session review findings"
+   git add -- '<file>' '<file>' &&
+     git commit -m "fix: address session review findings"
    ```
 
    ```bash
@@ -426,7 +428,7 @@ After all three dimensions produce findings:
    **GitHub:**
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/lib/run-github-stack-runtime.js" submit
+   node "${CLAUDE_PLUGIN_ROOT}/lib/run-github-stack-runtime.js" submit --remote '<remote>'
    ```
 
    ```bash
@@ -477,7 +479,7 @@ After all three dimensions produce findings:
      **GitHub:**
 
      ```bash
-     node "${CLAUDE_PLUGIN_ROOT}/lib/run-github-stack-runtime.js" rebase --mode upstack
+     node "${CLAUDE_PLUGIN_ROOT}/lib/run-github-stack-runtime.js" rebase --mode upstack --remote '<remote>'
      ```
 
      Restack each branch at most once. If it is listed again or the restack

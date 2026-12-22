@@ -420,6 +420,34 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   [ "$(why)" = "could not read feat/a's stack from graphite" ]
 }
 
+@test "a pinned branch that the provider links in another way holds the stack" {
+  git checkout -q main
+  commit fix/c 'from c' main
+  pr 3 fix/c main
+  start() { h pin feat/a feat/b fix/c >/dev/null; h begin graphite >/dev/null; h ready feat/a | jq -r '.reason // .status'; }
+  git checkout -q feat/a
+  [ "$(start)" = OK ]
+  # The PRs keep fix/c apart, but a Graphite submit or restack would move it.
+  printf 'feat/a main\nfeat/b feat/a\nfix/c feat/b\n' >"$WORK/stack"
+  [ "$(start)" = 'graphite and the pull requests place fix/c differently' ]
+  printf 'feat/a main\nfeat/b main\n' >"$WORK/stack"
+  [ "$(start)" = 'graphite and the pull requests place feat/b differently' ]
+  printf 'feat/a feat/b\nfeat/b main\n' >"$WORK/stack"
+  [ "$(start)" = 'graphite and the pull requests place feat/b differently' ]
+}
+
+@test "fixes go only to the remote that was reviewed" {
+  h pin feat/a feat/b >/dev/null
+  [ "$(h begin github | jq -r .remote)" = origin ]
+  echo '{"trunk":"main"}' >.git/.graphite_repo_config
+  [ "$(h begin graphite | jq -r .remote)" = origin ]
+  echo '{"trunk":"main","remote":"fork"}' >.git/.graphite_repo_config
+  [ "$(h begin graphite | jq -r .reason)" = 'Graphite pushes to fork, but the pull requests are on origin' ]
+  # Every GitHub push names the remote, and a failed staging stops the commit.
+  [ "$(grep -cE 'runtime.js" (submit|rebase)' "$REVIEW")" = "$(grep -cE "runtime.js\" (submit|rebase).* --remote '<remote>'" "$REVIEW")" ]
+  [ "$(grep -c "git add -- '<file>'" "$REVIEW")" = "$(grep -c "git add -- .* &&\$" "$REVIEW")" ]
+}
+
 @test "the GitHub stack comes from its runtime, for the branch checked out" {
   mv "$WORK/bin/gh" "$WORK/bin/gh-pr"
   cat >"$WORK/bin/gh" <<'GH'
@@ -480,6 +508,13 @@ GH
   [ "$(hooks)" = '[false,["pre-commit"]]' ]
   # The branch to fix can bring hooks that this one doesn't have.
   git config core.hooksPath .githooks
+  [ "$(hooks)" = '[true,[]]' ]
+  # A link whose target only another branch has.
+  git config --unset core.hooksPath
+  rm .git/hooks/pre-commit
+  ln -s ../../tools/hook .git/hooks/post-checkout
+  [ "$(hooks)" = '[true,["post-checkout"]]' ]
+  rm -r .git/hooks && ln -s ../githooks .git/hooks
   [ "$(hooks)" = '[true,[]]' ]
   git config core.hooksPath "$WORK/shared"
   [ "$(hooks)" = null ]
