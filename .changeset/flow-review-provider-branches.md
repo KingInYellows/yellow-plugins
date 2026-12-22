@@ -6,6 +6,7 @@
 anything, so it works with GitHub stacks as well as Graphite. It reviews pinned
 commits without switching branches, then fixes one branch at a time and restacks
 once at the end. With no ready provider, uncommitted changes, a detached HEAD or
-a PR head that moved, it reports the findings and applies nothing. When a
-commit, submit or restack fails, it keeps the changes and says which branches
-were finished.
+a PR head that moved, it reports the findings and applies nothing. The same goes
+for a stack with a local branch that the session doesn't cover. When a commit,
+submit or restack fails, it keeps the changes and says which branches were
+finished.

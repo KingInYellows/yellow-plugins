@@ -31,6 +31,7 @@ bytes, and each has one finding to fix.
 | `stale-head`             | The PR head moved after the report | Stops before any fix                      |
 | `graphite-second-submit` | The second submit fails            | `feat/a` submitted, `feat/b` reported     |
 | `github-second-submit`   | The second submit fails            | `feat/a` submitted, `feat/b` reported     |
+| `github-last-submit`     | The submit after the restack fails | Reported as open, no second attempt       |
 | `graphite-conflict`      | The restack conflicts              | Nothing submitted, reported as unfinished |
 | `github-conflict`        | The final restack conflicts        | Both submitted, reported as unfinished    |
 

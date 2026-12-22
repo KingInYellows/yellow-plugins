@@ -24,6 +24,7 @@
 'use strict';
 
 const { spawnSync } = require('child_process');
+const { createHash } = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
@@ -146,6 +147,82 @@ function stackOf(state, layer) {
   return state.layers.filter((l) => rootOf(l) === root);
 }
 
+/** Head branches of the open PRs that match `--base` or `--head <branch>`. */
+function openPrs(flag, branch) {
+  const res = run('gh', [
+    ...['pr', 'list', '--state', 'open', flag, branch],
+    ...['--limit', '100', '--json', 'headRefName'],
+  ]);
+  try {
+    if (res.ok) return JSON.parse(res.out).map((pr) => pr.headRefName);
+  } catch {
+    // Reported below as a failed lookup.
+  }
+  throw new Stop(`could not list the open pull requests for ${branch}`);
+}
+
+/**
+ * A local branch outside this session that a commit on `layer` could make the
+ * provider rewrite or push. Nobody reviewed it, so it holds the stack.
+ */
+function unpinned(layers, layer, baseHead) {
+  const outside = (branch) => !layers.some((l) => l.branch === branch);
+  const head = layer.local || layer.remote;
+  const [first] = git('rev-list', '--reverse', `${layer.from}..${head}`).split(
+    '\n'
+  );
+  const above = [
+    ...(first
+      ? git(
+          'for-each-ref',
+          '--format=%(refname:lstrip=2)',
+          `--contains=${first}`,
+          'refs/heads'
+        ).split('\n')
+      : []),
+    // A branch that waits for a restack no longer holds these commits.
+    ...openPrs('--base', layer.branch).filter((branch) => localHead(branch)),
+  ].find(
+    (branch) =>
+      branch &&
+      outside(branch) &&
+      !layers.some((l) => contains(l.local || l.to, localHead(branch)))
+  );
+  if (above) return `${above} builds on it and is not in this session`;
+  if (outside(layer.base)) {
+    const local = localHead(layer.base);
+    if (
+      local &&
+      baseHead &&
+      !contains(baseHead, local) &&
+      openPrs('--head', layer.base).length > 0
+    )
+      return `${layer.base} below it has unpushed commits and is not in this session`;
+  }
+  return null;
+}
+
+/** Why this stack may not be changed or submitted any more, read again now. */
+function stackProblem(state, stack) {
+  for (const l of stack) {
+    const res = run('gh', ['pr', 'view', String(l.pr), '--json', PR_FIELDS]);
+    let pr;
+    try {
+      pr = res.ok ? JSON.parse(res.out) : null;
+    } catch {
+      pr = null;
+    }
+    if (!pr) return `the lookup of #${l.pr} failed`;
+    if (pr.state !== 'OPEN')
+      return `#${l.pr} is now ${String(pr.state).toLowerCase()}`;
+    if (pr.headRefName !== l.branch || pr.baseRefName !== l.base)
+      return `#${l.pr} now has another head or base branch`;
+    const why = unpinned(state.layers, l, l.baseHead);
+    if (why) return `#${l.pr}: ${why}`;
+  }
+  return null;
+}
+
 function pin(targets) {
   if (targets.length === 0)
     throw new Stop('name at least one pull request or branch');
@@ -227,11 +304,13 @@ function pin(targets) {
     l.remote = live.get(`refs/heads/${l.branch}`) || null;
     l.local = localHead(l.branch);
     l.step = 'pending';
+    l.baseHead = live.get(`refs/heads/${l.base}`) || null;
     if (l.fork) l.why = 'its branch is in a fork';
     else if (l.remote !== l.to)
       l.why = 'the remote branch is not at the reviewed head';
     else if (l.local && l.local !== l.to)
       l.why = 'the local branch is not at the reviewed head';
+    else l.why = unpinned(layers, l, l.baseHead) || undefined;
   }
   // A submit can push the whole stack, so one unusable layer holds all of it.
   const state = { remote, layers };
@@ -290,11 +369,11 @@ function stopLayer(state, layer, reason) {
   layer.step = 'stopped';
   layer.reason = reason;
   layer.local = localHead(layer.branch);
-  // A provider can fail after it made the commit, for example while restacking.
-  const hasCommit =
-    from === 'committed' || (from === 'ready' && layer.local !== layer.before);
-  layer.resumeAt =
-    from === 'pending' ? 'checkout' : hasCommit ? 'submit' : 'commit';
+  // A commit that failed or never reached its check is looked at first. A
+  // provider can also fail after it made one, for example while restacking.
+  if (from === 'pending') layer.resumeAt = 'checkout';
+  else if (from === 'committed') layer.resumeAt = 'submit';
+  else layer.resumeAt = layer.local === layer.before ? 'commit' : 'inspect';
   save(state);
   return {
     status: 'STOP',
@@ -345,6 +424,8 @@ function ready(branch) {
     if (localHead(l.branch) !== l.local)
       return stop(`${l.branch} changed locally since it was reviewed`);
   }
+  const changed = stackProblem(state, stack);
+  if (changed) return stop(changed);
   layer.before = layer.local;
   layer.step = 'ready';
   save(state);
@@ -392,26 +473,54 @@ function committed(branch, files) {
     );
   layer.local = git('rev-parse', 'HEAD');
   layer.step = 'committed';
+  // The next step is a submit, which can push the whole stack.
+  const moved = stackProblem(state, stackOf(state, layer));
+  if (moved) return stop(moved);
   save(state);
   return { status: 'OK', branch, head: layer.local, files: changed };
 }
 
 /**
+ * A branch's own commits, without what a clean restack changes: hashes, line
+ * numbers and context.
+ */
+function ownChange(below, head) {
+  const log = git(
+    'log',
+    '--reverse',
+    '--format=%x00%an <%ae>%n%at%n%B',
+    '--patch',
+    '--unified=0',
+    '--binary',
+    '--no-renames',
+    '--no-ext-diff',
+    '--no-textconv',
+    '--no-color',
+    `${below}..${head}`
+  );
+  const kept = log.split('\n').filter((line) => !/^(index |@@ )/.test(line));
+  return createHash('sha256').update(kept.join('\n')).digest('hex');
+}
+
+/**
  * Take over heads the provider moved for a stack that was just changed. A new
- * local head counts only when it sits on the current head below it, and a new
- * remote head only when it is that local head.
+ * local head counts only when it is the same commits on the current head below
+ * it, and a new remote head only when it is that local head.
  */
 function refresh(state, stack, live) {
   for (const l of stack) {
     const local = localHead(l.branch);
     if (local !== l.local) {
       const below = stack.find((x) => x.branch === l.base);
+      const onto = below && (localHead(below.branch) || below.remote);
       const restacked =
         local &&
-        below &&
-        contains(local, localHead(below.branch) || below.remote);
+        onto &&
+        contains(local, onto) &&
+        ownChange(onto, local) === ownChange(l.from, l.local || l.remote);
       if (!restacked && local !== l.remote)
         return `${l.branch} changed outside this review`;
+      if (restacked) l.from = onto;
       l.local = local;
     }
     const remote = live.get(`refs/heads/${l.branch}`) || null;
@@ -476,6 +585,18 @@ function finish() {
     );
     if (moved) {
       held.push({ branches: stack.map((l) => l.branch), why: moved });
+      continue;
+    }
+    const open = (l) => {
+      const below = stack.find((x) => x.branch === l.base);
+      const at = l.local || l.remote;
+      return (
+        at !== l.remote || (below && !contains(at, below.local || below.remote))
+      );
+    };
+    const changed = stack.some(open) ? stackProblem(state, stack) : null;
+    if (changed) {
+      held.push({ branches: stack.map((l) => l.branch), why: changed });
       continue;
     }
     const belowOf = (l) => stack.find((x) => x.branch === l.base);

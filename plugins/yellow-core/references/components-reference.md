@@ -340,8 +340,9 @@ than sourced:
 - `session-review-layers.js` — `/flow:review`'s branch bookkeeping. `pin` records
   the commits under review; `begin`, `ready`, `committed`, `submitted`, `stop`
   and `finish` check one branch at a time and hold the rest of a stack after a
-  failure. State is `yellow-session-review.json` in the worktree's git dir. It
-  prints JSON and never edits, commits, switches or pushes
+  failure, a closed or retargeted PR, or an unreviewed local branch above it.
+  State is `yellow-session-review.json` in the worktree's git dir. It prints
+  JSON and never edits, commits, switches or pushes
   (`tests/session-review-layers.bats`, `scripts/eval/session-review/`)
 - `claude-web-workflow.py` — Step 7 of `/setup:claude-web --github-actions`
   runs `audit`, then `preview MODE` and optionally `write MODE PREVIEW_SHA256`.

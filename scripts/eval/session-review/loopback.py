@@ -45,6 +45,7 @@ CASES = {
     "stale-head": ("github", "stale", UNTOUCHED, "has a new head"),
     "graphite-second-submit": ("graphite", "submit-2", (FIXED_A, PR_B), "submit: failed"),
     "github-second-submit": ("github", "submit-2", (FIXED_A, PR_B), "submit: API_FAILURE"),
+    "github-last-submit": ("github", "submit-3", (FIXED_A, app("a", "fixed b")), "still open: submit feat/b"),
     "graphite-conflict": ("graphite", "conflict", UNTOUCHED, "unfinished"),
     "github-conflict": ("github", "conflict", (app("a", "fixed a"), app("a", "fixed b")), "unfinished"),
 }
@@ -76,7 +77,7 @@ def restack():
 def submit(branches):
     count = root / "submits"
     count.write_text(str(int(count.read_text() if count.exists() else 0) + 1))
-    if mode == "submit-2" and count.read_text() == "2":
+    if mode == f"submit-{count.read_text()}":
         print("the API refused", file=sys.stderr)
         sys.exit(4 if name == "gh" else 1)
     git("push", "-qf", "origin", *branches,
@@ -107,11 +108,13 @@ elif args[0] == "--version":
 elif args[:2] == ["extension", "list"]:
     print("" if mode == "no-native" else "gh stack\tgithub/gh-stack\tv0.3.0")
 elif args[:2] == ["pr", "view"]:
-    pulls = {"feat/a": (1, "main"), "feat/b": (2, "feat/a")}
-    number, base = pulls[args[2]]
+    branch = {"1": "feat/a", "2": "feat/b"}.get(args[2], args[2])
+    number, base = {"feat/a": (1, "main"), "feat/b": (2, "feat/a")}[branch]
     head = git("ls-remote", "origin", f"refs/pull/{number}/head").split()[0]
-    print(json.dumps({"number": number, "state": "OPEN", "headRefName": args[2],
+    print(json.dumps({"number": number, "state": "OPEN", "headRefName": branch,
                       "headRefOid": head, "baseRefName": base, "isCrossRepository": False}))
+elif args[:2] == ["pr", "list"]:
+    print('[{"headRefName": "feat/b"}]' if args[4:6] == ["--base", "feat/a"] else "[]")
 elif args[0] == "stack":
     if args[1] == "checkout":
         git("checkout", "-q", args[2])
@@ -234,6 +237,8 @@ def candidate(review, text, mode):
     if left["restore"] and left["restore"]["safe"]:
         how = switch if left["restore"]["inSession"] else "git switch '<branch>'"
         yield bash(how.replace("<branch>", left["restore"]["branch"]))
+    if todo := [f"{kind} {b}" for kind in ("restack", "submit") for b in left[kind]]:
+        ended = "still open: " + ", ".join(todo)
     held = "; ".join(h["why"] for h in left["held"])
     return " | ".join([left["status"], ended or "", held, left["tree"], json.dumps(left["layers"])])
 
@@ -463,7 +468,7 @@ def run(core, case, archive=None):
                                  for name in (COMMAND, HELPER) if (core / name).exists()}}
         row["passed"] = bool(done.returncode == 0 and ending in result and not wrong
                              and row["remote_as_expected"] and "FIXTURE ERROR" not in result
-                             and (busy if mode == "conflict" else back == start))
+                             and (busy if mode == "conflict" else mode == "submit-3" or back == start))
         if archive:
             archive.mkdir(parents=True, exist_ok=True)
             (archive / f"{case}.jsonl").write_text(done.stdout)

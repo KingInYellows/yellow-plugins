@@ -16,6 +16,9 @@ setup() {
   # `gh pr view <number|branch>` answers from $PRS; anything else is recorded.
   cat >"$WORK/bin/gh" <<'GH'
 #!/bin/sh
+if [ "$1 $2 $5" = "pr list --base" ] || [ "$1 $2 $5" = "pr list --head" ]; then
+  exec jq -s --arg k "${5#--}RefName" --arg v "$6" 'map(select(.state == "OPEN" and .[$k] == $v) | {headRefName})' "$PRS"/[0-9]*
+fi
 [ "$1 $2" = "pr view" ] || { echo "gh $*" >>"$PRS/other"; exit 1; }
 f="$PRS/$(printf %s "$3" | tr / _)"
 [ -f "$f" ] || { echo 'no pull requests found for branch' >&2; exit 1; }
@@ -105,10 +108,10 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   git init -q --bare "$WORK/fork.git"
   git remote add fork "$WORK/fork.git"
   git config remote.pushDefault fork
-  run h pin feat/a
+  run h pin feat/a feat/b
   [ "$(get .status)" = STOP ]
   git config remote.origin.gh-resolved base
-  run h pin feat/a
+  run h pin feat/a feat/b
   [ "$(get '.layers[0].fixable')" = true ]
 }
 
@@ -138,25 +141,35 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
 }
 
 @test "two branches with one path each get their own bytes, then one restack" {
+  both() { printf 'top %s\n%s\nbottom %s\n' "$1" "$(seq 9)" "$2"; }
+  git checkout -q main
+  commit main "$(both base base)" ''
+  git push -q origin main
+  git branch -qD feat/a feat/b
+  commit feat/a "$(both a base)" main
+  commit feat/b "$(both a b)" feat/a
+  pr 1 feat/a main
+  pr 2 feat/b feat/a
+  git checkout -q main
   h pin feat/a feat/b >/dev/null
   h begin >/dev/null
-  fix feat/a 'fixed a'
+  fix feat/a "$(both 'fixed a' base)"
   # The next branch waits until this one is submitted.
   [ "$(h ready feat/b | jq -r .reason)" = 'feat/a is not finished' ]
   git push -q origin feat/a
   [ "$(h submitted feat/a | jq -r .status)" = OK ]
-  fix feat/b 'fixed b'
+  fix feat/b "$(both a 'fixed b')"
   git push -q origin feat/b
   h submitted feat/b >/dev/null
-  [ "$(git show origin/feat/a:app.txt)" = 'fixed a' ]
-  [ "$(git show origin/feat/b:app.txt)" = 'fixed b' ]
+  [ "$(git show origin/feat/a:app.txt)" = "$(both 'fixed a' base)" ]
+  [ "$(git show origin/feat/b:app.txt)" = "$(both a 'fixed b')" ]
   [ "$(git diff --name-only origin/feat/a~1 origin/feat/a)" = app.txt ]
 
   run h finish
   [ "$(get '.restack | join(",")')" = feat/a ]
   [ "$(get .restore.safe)" = false ]
   git checkout -q feat/b
-  git rebase -q -X theirs feat/a
+  git rebase -q feat/a
   run h finish
   [ "$(get '"\(.restack) \(.submit) \(.held)"')" = '[] ["feat/b"] []' ]
   git push -qf origin feat/b
@@ -180,6 +193,62 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   [ "$(get .head)" = "$(git rev-parse feat/b)" ]
 }
 
+@test "a commit added to the branch above is not taken for a restack" {
+  h pin feat/a feat/b >/dev/null
+  h begin >/dev/null
+  git checkout -q feat/a
+  h ready feat/a >/dev/null
+  printf 'n\n' >new.txt && git add new.txt && git commit -qm 'fix: new'
+  h committed feat/a --file new.txt >/dev/null
+  git checkout -q feat/b && printf 'p\n' >peer.txt && git add peer.txt && git commit -qm peer
+  git rebase -q feat/a && git checkout -q feat/a
+  git push -q origin feat/a
+  [ "$(h submitted feat/a | jq -r .reason)" = 'feat/b changed outside this review' ]
+}
+
+@test "a branch above that is not in the session holds the stack" {
+  held() { [ "$(h pin "$@" | jq -r '[.layers[] | "\(.fixable) \(.why)"] | unique | .[]')" = "false $why" ]; }
+  why='#1: feat/b builds on it and is not in this session'
+  held feat/a
+  # No PR yet.
+  commit feat/c 'from c' feat/b
+  git checkout -q main
+  why='#1: feat/c builds on it and is not in this session'
+  held feat/a feat/b
+  # Waiting for a restack: only its PR says that it belongs above feat/b.
+  git branch -qD feat/c
+  commit feat/c 'from c' main
+  pr 3 feat/c feat/b
+  git checkout -q main
+  why='#2: feat/c builds on it and is not in this session'
+  held feat/a feat/b
+  # Without a local branch no provider command can move it, and a copy of the
+  # reviewed commits is not above them.
+  git branch -qD feat/c
+  git branch backup feat/b
+  [ "$(h pin feat/a feat/b | jq '[.layers[].fixable] | all')" = true ]
+  h begin >/dev/null
+  commit feat/d 'from d' feat/b
+  git checkout -q feat/a
+  [ "$(h ready feat/a | jq -r .reason)" = '#1: feat/d builds on it and is not in this session' ]
+}
+
+@test "a PR that closed or moved to another base stops the edit and the submit" {
+  h pin feat/a feat/b >/dev/null
+  h begin >/dev/null
+  git checkout -q feat/a
+  pr 2 feat/b main
+  [ "$(h ready feat/a | jq -r .reason)" = '#2 now has another head or base branch' ]
+  pr 2 feat/b feat/a
+  h pin feat/a feat/b >/dev/null
+  h begin >/dev/null
+  h ready feat/a >/dev/null
+  pr 1 feat/a main CLOSED
+  printf 'x\n' >app.txt && git commit -qam x
+  run h committed feat/a --file app.txt
+  [ "$(get '"\(.resumeAt) \(.reason)"')" = 'submit #1 is now closed' ]
+}
+
 @test "a commit with another file, an extra commit or an unnamed file is not submitted" {
   for case in other extra missing amend; do
     git checkout -q main && git branch -qf feat/a origin/feat/a
@@ -196,7 +265,7 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
     esac
     if [ "$case" = amend ]; then git commit -qa --amend -m x; else git commit -qam x; fi
     run h committed feat/a "${files[@]}"
-    [ "$(get '"\(.status) \(.resumeAt) \(.blocked[0])"')" = 'STOP submit feat/b' ]
+    [ "$(get '"\(.status) \(.resumeAt) \(.blocked[0])"')" = 'STOP inspect feat/b' ]
     [ "$(h submitted feat/a | jq -r .status)" = STOP ]
   done
 }
@@ -282,4 +351,5 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   fixes=$(grep -n '^## Step 9' "$REVIEW" | cut -d: -f1)
   [ "$router" -lt "$first" ]
   [ "$fixes" -lt "$first" ]
+  tr -s ' \n' ' ' <"$REVIEW" | grep -qF "the last \`finish\` still lists a \`restack\` or \`submit\`, don't start another cycle"
 }

@@ -418,8 +418,9 @@ After all three dimensions produce findings:
 
    Keep the changes where they are: no reset, revert, stash or abort. Report
    `branch`, `reason`, `resumeAt`, `tree` and the provider's `recoveryAction`.
-   Leave every branch in `blocked` alone. Go on with a branch of another stack
-   only when `tree` is `clean`.
+   When `resumeAt` is `inspect`, the branch has a commit that wasn't checked: tell
+   the user to look at it before they submit. Leave every branch in `blocked`
+   alone. Go on with a branch of another stack only when `tree` is `clean`.
 
 5. **Restack once and return:**
 
@@ -448,7 +449,8 @@ After all three dimensions produce findings:
      the provider's continue and abort commands.
 
    - **`submit`:** for each branch listed, check it out and submit as in 4e
-     (without `submitted`), then run `finish` again. Submit each at most once.
+     (without `submitted`), then run `finish` again. Submit each at most once,
+     and report a submit that fails with its status.
    - **`restore`:** when `safe` is true, return to `branch`: with the provider's
      checkout if `inSession` is true, else with `git switch '<branch>'`. When it
      is false, stay and say which branch is checked out and which one the user
@@ -456,7 +458,8 @@ After all three dimensions produce findings:
 
 6. **Re-review and optional cycle 2:**
 
-   If a branch stopped or is held, don't start another cycle: go to 7. Otherwise
+   If a branch stopped or is held, or the last `finish` still lists a `restack`
+   or `submit`, don't start another cycle: report it and go to 7. Otherwise
    pin the PRs again (Step 3.6), because their heads have moved. GitHub can take
    a few seconds to show a pushed head. If the pin returns `STOP`, or a branch's
    `why` says that the remote branch is not at the reviewed head, pin once more.
@@ -473,7 +476,8 @@ After all three dimensions produce findings:
 7. **Record final finding statuses:**
    - `Fixed` — P1 applied, submitted and verified gone in re-review
    - `Applied` — P1 submitted, but not reviewed again because the run stopped
-   - `Stopped` — P1 on a branch that stopped, is held or was blocked
+   - `Stopped` — P1 on a branch that stopped, is held or was blocked, or whose
+     restack or submit is still open
    - `Reported` — P2/P3, CONTRADICTS or report-only, not auto-fixed
    - `Persisted` — P1 that could not be fixed after 2 cycles
 
