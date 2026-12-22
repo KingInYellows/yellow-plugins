@@ -354,6 +354,7 @@ function planConcepts(root, entries) {
     const at = parts.findIndex(
       (p) => p.startsWith('## ') && heading(p) === term.toLowerCase()
     );
+    const old = at < 0 ? null : parts[at].trimEnd();
     const entry = `## ${at < 0 ? term : parts[at].split('\n')[0].slice(3).trim()}\n\n${definition.trim()}\n`;
     // Leave every other entry byte for byte as it was.
     if (at >= 0) parts[at] = entry + (at < parts.length - 1 ? '\n' : '');
@@ -368,7 +369,12 @@ function planConcepts(root, entries) {
       parts.splice(to, 0, gap + entry + (tail < 0 ? '' : '\n'));
     }
     text = parts.join('');
-    shown.push(`KIND: ${at < 0 ? 'new' : 'refinement'}\n${entry}`);
+    // A refinement replaces the whole entry, so show what goes away too.
+    shown.push(
+      old === null
+        ? `KIND: new\n${entry}`
+        : `KIND: refinement\n${entry}\nREPLACES:\n${old}\n`
+    );
   }
   return {
     kind: 'concepts',
@@ -458,13 +464,16 @@ function preview(options) {
   const body = steps
     .map((s) => `===== ${s.action}: ${s.path} =====\n${s.shown}`)
     .join('\n');
-  if (body.length > MAX_PREVIEW)
+  // The host cuts a command's whole output, so the JSON above the drafts counts.
+  const size = JSON.stringify(head, null, 2).length + 2 + body.length;
+  const hostLimit = Number(process.env.BASH_MAX_OUTPUT_LENGTH) || MAX_PREVIEW;
+  if (size > Math.min(MAX_PREVIEW, hostLimit))
     return {
       head: {
         ...head,
         status: 'too-large',
         approve_id: undefined,
-        detail: `the drafts have ${body.length} characters, more than a complete preview can show`,
+        detail: `the preview has ${size} characters, more than a complete preview can show`,
       },
       body: '',
     };
@@ -532,7 +541,9 @@ function apply(options) {
   if (files.some((f) => f.state === 'changed'))
     return report(
       3,
-      'a target changed since the preview; preview and ask again'
+      files.some((f) => f.state === 'written')
+        ? 'a target changed after other files were saved; do not preview again, the saved files would count as taken'
+        : 'a target changed since the preview; preview and ask again'
     );
   for (const [i, step] of steps.entries()) {
     if (files[i].state !== 'pending') continue;

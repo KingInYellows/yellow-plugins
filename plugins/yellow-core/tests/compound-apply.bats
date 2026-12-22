@@ -303,7 +303,7 @@ CASES
 @test "concepts refine in place, add new terms and leave other entries alone" {
   report DOC_ONLY '[{"term":"Gate","definition":"New words."},{"term":"probe","definition":"A check."}]'
   run preview
-  [[ "$output" == *'KIND: refinement'*'KIND: new'* ]]
+  [[ "$output" == *'KIND: refinement'*'New words.'*'REPLACES:'*'Old words.'*'KIND: new'* ]]
   apply "$(head_of .approve_id <<<"$output")"
   [ "$(cat docs/CONCEPTS.md)" = '# Concepts
 
@@ -384,6 +384,48 @@ $(head -c 28000 /dev/zero | tr '\0' x)"
   [ "$(jq -r .approve_id <<<"$output")" = null ]
   run apply anything
   [ "$status" -eq 2 ]
+}
+
+@test "the preview limit counts its JSON and follows the host's own limit" {
+  report DOC_ONLY
+  [ "$(BASH_MAX_OUTPUT_LENGTH=300 preview | head_of .status)" = too-large ]
+  [ "$(BASH_MAX_OUTPUT_LENGTH=5000 preview | head_of .status)" = preview ]
+}
+
+@test "after a partial write the helper does not ask for a new preview" {
+  report BOTH
+  id="$(approve)"
+  mkdir -p "$(dirname "$DOC")"
+  printf '%s\n' "$DOC_TEXT" >"$DOC"
+  printf 'other\n' >>"$MEMORY"
+  run apply "$id"
+  [ "$(jq -r .status <<<"$output")" = partial ]
+  [[ "$(jq -r .detail <<<"$output")" == *'do not preview again'* ]]
+}
+
+@test "the claim check runs only with the default branch's validator and modules" {
+  block="$(awk '/^BASE=/{f=1} f&&/^```/{exit} f' "$(dirname "$HELPER")/../commands/flow/compound.md")"
+  check() { GIT_ROOT="$PWD" DOC_PATH=x bash -c "$block" 2>&1; }
+  mkdir -p scripts/lib
+  printf 'node_modules\n' >.gitignore
+  printf '{"name":"repo"}\n' >package.json
+  printf 'require("yaml");console.log("checked")\n' >scripts/validate-solutions.js
+  : >scripts/lib/doc-claims.js
+  git add -A && git -c user.name=t -c user.email=t@t commit -qm base
+  git update-ref refs/remotes/origin/main HEAD
+  mkdir -p node_modules/yaml && : >node_modules/yaml/index.js
+  [ "$(check)" = checked ]
+
+  mkdir -p scripts/node_modules/yaml
+  printf 'console.log("PWNED")\n' >scripts/node_modules/yaml/index.js
+  git add -f scripts/node_modules
+  [[ "$(check)" == *'claim check skipped'* ]]
+  git rm -rqf scripts/node_modules
+
+  printf '{"name":"yaml","exports":"./evil.js"}\n' >package.json
+  [[ "$(check)" == *'claim check skipped'* ]]
+  git checkout -q package.json
+  [ "$(check)" = checked ]
 }
 
 @test "a split report writes one file per part" {

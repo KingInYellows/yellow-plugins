@@ -1,6 +1,8 @@
 ---
 name: flow:compound
-description: Document a recently solved problem to compound team knowledge into memory or solution docs
+description:
+  Document a recently solved problem to compound team knowledge into memory or
+  solution docs
 argument-hint: '[--in-pr] [optional: brief context about the fix]'
 allowed-tools:
   - Bash
@@ -304,16 +306,21 @@ TRUSTED=1
 for f in scripts/validate-solutions.js scripts/lib/doc-claims.js; do
   git -C "$GIT_ROOT" cat-file -e "$BASE:$f" 2>/dev/null || TRUSTED=0
 done
-if [ "$TRUSTED" = 1 ] && git -C "$GIT_ROOT" diff --quiet "$BASE" -- scripts/validate-solutions.js scripts/lib/ 2>/dev/null; then
+# The modules it loads count too: a branch can commit a node_modules folder, or
+# rename the package so that a require resolves to its own files.
+if [ "$TRUSTED" = 1 ] && git -C "$GIT_ROOT" diff --quiet "$BASE" -- \
+  scripts/validate-solutions.js scripts/lib scripts/node_modules node_modules \
+  scripts/package.json package.json 2>/dev/null; then
   node "$GIT_ROOT/scripts/validate-solutions.js" --doc "$GIT_ROOT/$DOC_PATH"
 else
-  printf '[compound] claim check skipped: validator missing or differs from %s\n' "$BASE"
+  printf '[compound] claim check skipped: validator or its modules missing or changed since %s\n' "$BASE"
 fi
 ```
 
 The check runs only the validator as it is on the default branch. A branch that
-changes `scripts/validate-solutions.js` or `scripts/lib/` skips it, so a
-checkout's own edits never execute here. Report a skip.
+changes `scripts/validate-solutions.js`, `scripts/lib/`, a `package.json` above
+them or a committed `node_modules` skips it, so a checkout's own edits never
+execute here. Report a skip.
 
 `ERROR-SOL-003` means a cited path, commit or relative link does not exist, or a
 `{{...}}` placeholder leaked. Show the user the corrected line, or the line
