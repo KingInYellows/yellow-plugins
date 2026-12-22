@@ -117,6 +117,13 @@ may already be fixed locally. Present AskUserQuestion:
 
 ### Step 5: Check Git State
 
+A fix can only be undone in a file that git tracks. If this fails, say so and
+stop. No files were changed.
+
+```bash
+git ls-files --error-unmatch -- "${FILE_PATH}"
+```
+
 ```bash
 DIRTY=false
 if git diff --name-only -- "${FILE_PATH}" 2>/dev/null | grep -q .; then
@@ -137,6 +144,13 @@ If user chooses stash: `git stash push -- "${FILE_PATH}"`
 **IMPORTANT:** If stash was performed, ALL subsequent exit paths (revert, skip,
 abort, triage failure) MUST run `git stash pop` before exiting to restore the
 user's original changes.
+
+Then record the state that the preview is made from, and keep the hash as the
+baseline:
+
+```bash
+git hash-object -- "${FILE_PATH}"
+```
 
 ### Step 6: Read Context
 
@@ -211,14 +225,15 @@ their request and ask again.
 Check that the file still has no changes since Step 5:
 
 ```bash
+git hash-object -- "${FILE_PATH}"
 if git diff --quiet HEAD -- "${FILE_PATH}"; then echo unchanged; else echo changed; fi
 ```
 
-Unless it prints `unchanged`, someone edited the file since Step 5, and Step 5
-does not protect those edits. Change nothing, never run `git checkout` on the
-file, say so and stop. The user can run `/semgrep:fix` again. If Step 5 stashed,
-leave the stash and tell the user to run `git stash pop` once the newer edits
-are committed.
+Unless it prints the Step 5 baseline hash and `unchanged`, someone edited the
+file since Step 5, and Step 5 does not protect those edits. Change nothing,
+never run `git checkout` on the file, say so and stop. The user can run
+`/semgrep:fix` again. If Step 5 stashed, leave the stash and tell the user to
+run `git stash pop` once the newer edits are committed.
 
 **Deterministic autofix:**
 
@@ -230,22 +245,28 @@ semgrep scan --config "r/${CHECK_ID}" --autofix --metrics off "${FILE_PATH}"
 tool, with the exact `old` and `new` text that the user saw. The host may indent
 the agent's report, so take the indentation from the file.
 
-Then compare `git diff -- "${FILE_PATH}"` with the approved diff. If an edit was
-refused or the diffs differ, run `git checkout -- "${FILE_PATH}"`, which is safe
-because Step 5 left no other changes in it. Report the fix as failed, and run
-`git stash pop` if Step 5 stashed. Do not try another edit without a new
-approval.
-
-If the diffs match, record the fixed file and keep the hash:
+Then print the result, with a hash before and after it:
 
 ```bash
 git hash-object -- "${FILE_PATH}"
+git diff HEAD -- "${FILE_PATH}"
+git hash-object -- "${FILE_PATH}"
 ```
 
-Run this line again right before any revert or retry in Step 9 and before the
-commit in Step 10. If the hash differs, the user edited the file after the fix.
-Do not revert, retry or commit: say so, leave the file and any stash as they
-are, and stop.
+If an edit was refused, the two hashes differ, or the diff is not the approved
+one, report the fix as failed. The user may have edited the file at the same
+time, so do not revert it yourself. Show the diff in the Step 7b fence and ask:
+[Discard every change shown] — `git checkout HEAD -- "${FILE_PATH}"`, then
+`git stash pop` if Step 5 stashed — or [Leave the file as it is] — also leave
+any stash, and tell the user about it. On an unclear or missing answer, leave
+the file. Do not try another edit without a new approval.
+
+If the diff is the approved one, keep the hash as the fixed file's hash.
+
+Run `git hash-object -- "${FILE_PATH}"` again right before any revert or retry
+in Step 9 and before the commit in Step 10. If the hash differs, the user edited
+the file after the fix. Do not revert, retry or commit: say so, leave the file
+and any stash as they are, and stop.
 
 ### Step 9: Verify Fix
 
@@ -261,22 +282,23 @@ The agent will:
    baseline)
 
 **If finding still present:** Ask the user (matching the Error Handling table):
-[Revert + stash pop] — `git checkout -- "${FILE_PATH}"`, then `git stash pop` if
-changes were stashed in Step 5 — or [Retry] — after the Step 8 hash check,
-`git checkout -- "${FILE_PATH}"` to undo the failed fix, keep any stash, and
-return to Step 6 for another fix attempt. **If WARNING (findings at modified
-lines):** Show those findings, ask user to proceed or revert. **If "Cannot
-verify — semgrep CLI not found":** the fix was applied but never re-scanned.
-Show the verifier's install instruction (`pip install semgrep`), then ask the
-user: [Commit unverified] — proceed to Step 10 with the `unverified` trailer
-value — or [Stop] — `git stash pop` if changes were stashed in Step 5, then
-leave the fix uncommitted so it can be verified after installing the CLI. Never
-proceed to Step 10 with a `pass` or `warning` claim on this branch. **If the
-answer has no `Verification: PASS|FAIL|WARNING` line** (empty, a refusal, or
-free text): treat it like "Cannot verify". Say the verifier gave no result, then
-ask: [Commit unverified] — Step 10 with the `unverified (no verifier result)`
-trailer value — or [Stop], as above. Never read a missing verdict as PASS. If
-user chooses to revert and changes were stashed in Step 5: `git stash pop`
+[Revert + stash pop] — `git checkout HEAD -- "${FILE_PATH}"`, then
+`git stash pop` if changes were stashed in Step 5 — or [Retry] — after the Step
+8 hash check, `git checkout HEAD -- "${FILE_PATH}"` to undo the failed fix, keep
+any stash, and return to Step 6 for another fix attempt. **If WARNING (findings
+at modified lines):** Show those findings, ask user to proceed or revert. **If
+"Cannot verify — semgrep CLI not found":** the fix was applied but never
+re-scanned. Show the verifier's install instruction (`pip install semgrep`),
+then ask the user: [Commit unverified] — proceed to Step 10 with the
+`unverified` trailer value — or [Stop] — `git stash pop` if changes were stashed
+in Step 5, then leave the fix uncommitted so it can be verified after installing
+the CLI. Never proceed to Step 10 with a `pass` or `warning` claim on this
+branch. **If the answer has no `Verification: PASS|FAIL|WARNING` line** (empty,
+a refusal, or free text): treat it like "Cannot verify". Say the verifier gave
+no result, then ask: [Commit unverified] — Step 10 with the
+`unverified (no verifier result)` trailer value — or [Stop], as above. Never
+read a missing verdict as PASS. If user chooses to revert and changes were
+stashed in Step 5: `git stash pop`
 
 ### Step 10: Commit
 

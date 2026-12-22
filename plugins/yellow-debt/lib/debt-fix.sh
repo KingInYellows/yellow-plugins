@@ -145,7 +145,9 @@ preview() {
   done <"$plan/files"
 
   # A binary patch can't be read, and .gitattributes can turn any text file into one.
-  ! git apply --numstat "$plan/fix.patch" | grep -q '^-' \
+  # Read the whole list first: grep -q in a pipe can stop git early, which pipefail reports as a failure.
+  numstat=$(git apply --numstat "$plan/fix.patch") || die 'cannot read the patch'
+  ! grep -q '^-' <<<"$numstat" \
     || die 'the fix changes a file that git treats as binary, so it cannot be shown for approval'
 
   # The host may base the worktree on the default branch, not on this one.
