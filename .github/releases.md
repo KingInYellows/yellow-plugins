@@ -90,6 +90,15 @@ allow Actions to create pull requests in the repository settings. Then:
 - **For any other run**, rerun it only if no newer run has passed. After a newer
   run, a rerun would rebuild the version PR from an old commit.
 
+**The run for a merged version PR is cancelled and has no jobs.** A newer push
+replaced it while it was queued, so that catalog version was not released. Rerun
+it with `gh run rerun <run-id>`, unless a later catalog version is already
+released.
+
+Before any rerun in this section, check that no other release run is queued or
+in progress, and start one rerun at a time. Otherwise the runs can finish in the
+wrong order.
+
 **`version-or-publish` fails after pushing the catalog tag.** Do not rerun it:
 the rerun finds the tag, passes, and releases nothing. Follow Section 5.2 of the
 release checklist.

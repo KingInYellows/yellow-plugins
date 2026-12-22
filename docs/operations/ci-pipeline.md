@@ -27,7 +27,6 @@ SLO enforcement mechanisms.
 - Define the complete job dependency graph and execution flow
 - Specify matrix strategies, environment configurations, and runtime budgets
 - Document metrics export, artifact management, and SLO compliance mechanisms
-- Describe the contract validation job
 
 **Audience:**
 
@@ -55,11 +54,11 @@ SLO enforcement mechanisms.
 The validation pipeline (`.github/workflows/validate-schemas.yml`) executes on
 the following triggers:
 
-| Trigger Type          | Configuration                                                                                                                                                                                                                 | Rationale                                                                                              |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| **Pull Request**      | Paths: `.claude-plugin/marketplace.json`, `plugins/**/.claude-plugin/plugin.json`, `schemas/*.schema.json`, `scripts/validate-*.js`, `api/cli-contracts/*.json`, `packages/**/*.ts`, `.github/workflows/validate-schemas.yml` | Validates schema changes, plugin updates, contract modifications, and source code changes before merge |
-| **Push to Main**      | Branches: `main`<br>Paths: Same as PR paths                                                                                                                                                                                   | Post-merge validation and artifact generation for release readiness                                    |
-| **Workflow Dispatch** | Manual trigger                                                                                                                                                                                                                | Enables on-demand validation for debugging or release preparation                                      |
+| Trigger Type          | Configuration                                                                                                                                                                                     | Rationale                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| **Pull Request**      | Paths: `.claude-plugin/marketplace.json`, `plugins/**/.claude-plugin/plugin.json`, `schemas/*.schema.json`, `scripts/validate-*.js`, `packages/**/*.ts`, `.github/workflows/validate-schemas.yml` | Validates schema changes, plugin updates, and source code changes before merge |
+| **Push to Main**      | Branches: `main`<br>Paths: Same as PR paths                                                                                                                                                       | Post-merge validation and artifact generation for release readiness            |
+| **Workflow Dispatch** | Manual trigger                                                                                                                                                                                    | Enables on-demand validation for debugging or release preparation              |
 
 **Concurrency Control:**
 
@@ -95,7 +94,7 @@ among its dependencies.
 
 ```
 No dependencies (start immediately)
-├── validate-schemas            matrix: marketplace, plugins, contracts,
+├── validate-schemas            matrix: marketplace, plugins,
 │                               examples, solutions, authoring, plans,
 │                               codex, cursor, generated, shell-compat
 ├── lint-and-typecheck
@@ -108,7 +107,6 @@ No dependencies (start immediately)
 └── validate-solutions-advisory (not gated)
 
 validate-schemas
-├──→ contract-drift
 ├──→ plugin-shell-tests
 ├──→ plugin-shell-tests-advisory (not gated)
 ├──→ yellow-review-shell-tests   matrix: shard 1-4
@@ -120,12 +118,12 @@ lint-and-typecheck ──→ unit-tests ──→ integration-tests
 validate-schemas + lint-and-typecheck + unit-tests ──→ build ──→ goal-engine-compat
 
 report-metrics   needs: validate-schemas, validate-versions, lint-and-typecheck,
-                 unit-tests, integration-tests, contract-drift, security-audit,
-                 build, changeset-check, plugin-shell-tests
+                 unit-tests, integration-tests, security-audit, build,
+                 changeset-check, plugin-shell-tests
 
 ci-status        needs: validate-schemas, validate-versions, lint-and-typecheck,
-(required gate)  unit-tests, integration-tests, contract-drift, security-audit,
-                 build, changeset-check, plugin-shell-tests,
+(required gate)  unit-tests, integration-tests, security-audit, build,
+                 changeset-check, plugin-shell-tests,
                  yellow-review-shell-tests, shell-compat-tests,
                  goal-engine-compat, eval-offline, claude-plugin-validate
 ```
@@ -140,7 +138,7 @@ skipped and `validate-schemas-fork.yml` runs instead.
 
 | Job                         | Parallelism              | Needs                                            | Gated | Timeout | Duration     |
 | --------------------------- | ------------------------ | ------------------------------------------------ | ----- | ------- | ------------ |
-| validate-schemas            | Matrix (11 targets)      | —                                                | ✅    | 2 min   | ~12-25s each |
+| validate-schemas            | Matrix (10 targets)      | —                                                | ✅    | 2 min   | ~12-25s each |
 | lint-and-typecheck          | Parallel                 | —                                                | ✅    | 3 min   | ~45s         |
 | security-audit              | Parallel                 | —                                                | ✅    | 5 min   | ~30s         |
 | validate-versions           | Parallel                 | —                                                | ✅    | 2 min   | ~15s         |
@@ -149,7 +147,6 @@ skipped and `validate-schemas-fork.yml` runs instead.
 | claude-plugin-validate      | Parallel                 | —                                                | ✅    | 5 min   | ~20s         |
 | codex-install-verification  | Matrix (ubuntu, windows) | —                                                | ❌    | 10 min  | ~20-40s      |
 | validate-solutions-advisory | Parallel (PRs only)      | —                                                | ❌    | 2 min   | —            |
-| contract-drift              | Sequential               | validate-schemas                                 | ✅    | 3 min   | ~25s         |
 | plugin-shell-tests          | Sequential               | validate-schemas                                 | ✅    | 15 min  | ~7 min       |
 | plugin-shell-tests-advisory | Sequential               | validate-schemas                                 | ❌    | 20 min  | ~2.5 min     |
 | yellow-review-shell-tests   | Matrix (4 shards)        | validate-schemas                                 | ✅    | 15 min  | ~3-8.5 min   |
@@ -159,8 +156,8 @@ skipped and `validate-schemas-fork.yml` runs instead.
 | integration-tests           | Sequential               | unit-tests                                       | ✅    | 8 min   | ~90s         |
 | build                       | Sequential               | validate-schemas, lint-and-typecheck, unit-tests | ✅    | 5 min   | ~25s         |
 | goal-engine-compat          | Sequential               | build                                            | ✅    | 10 min  | ~35s         |
-| report-metrics              | Always                   | 10 jobs (graph above)                            | ❌    | 5 min   | ~5s          |
-| ci-status                   | Always (required gate)   | 15 jobs (graph above)                            | —     | 2 min   | ~5s          |
+| report-metrics              | Always                   | 9 jobs (graph above)                             | ❌    | 5 min   | ~5s          |
+| ci-status                   | Always (required gate)   | 14 jobs (graph above)                            | —     | 2 min   | ~5s          |
 
 **Total Pipeline Duration:**
 
@@ -170,8 +167,8 @@ skipped and `validate-schemas-fork.yml` runs instead.
 - **Other chains:** lint-and-typecheck → unit-tests → integration-tests, and
   lint-and-typecheck → unit-tests → build → goal-engine-compat, both well under
   the shell-test path.
-- **Parallelized:** the jobs with no `needs` start at once; contract-drift and
-  the shell-test jobs start once validate-schemas finishes.
+- **Parallelized:** the jobs with no `needs` start at once; the shell-test jobs
+  start once validate-schemas finishes.
 
 ---
 
@@ -179,8 +176,8 @@ skipped and `validate-schemas-fork.yml` runs instead.
 
 ### Job: validate-schemas (Matrix)
 
-**Purpose:** Validate JSON schemas for marketplace, plugins, contracts, and
-examples using AJV and custom business rules.
+**Purpose:** Validate JSON schemas for marketplace, plugins, and examples using
+AJV and custom business rules.
 
 **Matrix Strategy:**
 
@@ -192,7 +189,6 @@ strategy:
       [
         marketplace,
         plugins,
-        contracts,
         examples,
         solutions,
         authoring,
@@ -204,7 +200,7 @@ strategy:
       ]
 ```
 
-The four targets below are documented in detail; the other seven run dedicated
+The three targets below are documented in detail; the other seven run dedicated
 validator scripts in CI. Six of them are also in `pnpm validate:schemas`;
 `plans` runs `node scripts/validate-plans.js` only in the workflow.
 
@@ -281,22 +277,6 @@ done
 formatting, keyword structure, hook script validation **Typical Duration:** ~25s
 (varies with plugin count) **Log File:** `.ci-logs/validate-plugins.log`
 **Metrics File:** `.ci-metrics/validate-plugins.prom`
-
-#### Target: contracts
-
-```bash
-# Validate JSON syntax for CLI contracts
-CONTRACTS=$(find api/cli-contracts -name '*.json' -type f || true)
-
-for contract in $CONTRACTS; do
-  node -e "JSON.parse(require('fs').readFileSync('$contract', 'utf8'))"
-done
-```
-
-**Checks:** JSON syntax validity, no schema validation (contracts define
-schemas) **Typical Duration:** ~10s **Log File:**
-`.ci-logs/validate-contracts.log` **Metrics File:**
-`.ci-metrics/validate-contracts.prom`
 
 #### Target: examples
 
@@ -457,54 +437,6 @@ yellow_plugins_ci_validations_total{stage="integration_test",status="success"} 1
 
 ---
 
-### Job: contract-drift
-
-**Purpose:** Detect CLI contract changes and validate contract examples.
-
-**Job Configuration:**
-
-| Property   | Value              |
-| ---------- | ------------------ |
-| Runs-on    | `ubuntu-latest`    |
-| Timeout    | 3 minutes          |
-| Depends-on | `validate-schemas` |
-
-**Steps:**
-
-| Step                    | Command                                                         | Purpose                   |
-| ----------------------- | --------------------------------------------------------------- | ------------------------- |
-| Checkout                | `actions/checkout@v4` (fetch-depth: 0)                          | Full history for git diff |
-| Setup pnpm + Node.js    | Standard setup                                                  | Dependency installation   |
-| Install AJV CLI         | `npm install -g ajv-cli@5.0.0`                                  | Contract validation       |
-| Start timer             | Capture `CI_JOB_START`                                          | Timing                    |
-| Detect contract changes | `git diff --name-only origin/main...HEAD \| grep cli-contracts` | Git diff analysis         |
-| Validate contracts      | `node -e "JSON.parse(...)"` for each contract                   | Syntax check              |
-| Validate examples       | `ajv validate -s contract -d example`                           | Example validation        |
-| Export metrics          | `./scripts/export-ci-metrics.sh contract_drift`                 | Metrics export            |
-| Upload artifacts        | Metrics + logs                                                  | Artifact persistence      |
-
-**Contract Change Detection (Pull Requests Only):**
-
-```bash
-CHANGED=$(git diff --name-only origin/main...HEAD | grep -E '^api/cli-contracts/.*\.json$' || true)
-if [ -n "$CHANGED" ]; then
-  echo "::warning::CLI contracts have been modified. Ensure backward compatibility!"
-fi
-```
-
-**Artifacts:**
-
-- `metrics-contract-drift`: Prometheus metrics + logs (retention: 7 days)
-
-**Metrics Exported:**
-
-```prometheus
-yellow_plugins_ci_duration_seconds{stage="contract_drift",status="success"} 18.7
-yellow_plugins_ci_validations_total{stage="contract_drift",status="success"} 1
-```
-
----
-
 ### Job: security-audit
 
 **Purpose:** Run dependency audits and scan for sensitive data in manifests.
@@ -604,11 +536,11 @@ publish combined artifact.
 
 **Job Configuration:**
 
-| Property   | Value                                                                           |
-| ---------- | ------------------------------------------------------------------------------- |
-| Runs-on    | `ubuntu-latest`                                                                 |
-| Condition  | `always()` (runs even if jobs fail)                                             |
-| Depends-on | All jobs (validate-schemas, lint, tests, contract-drift, security-audit, build) |
+| Property   | Value                                                           |
+| ---------- | --------------------------------------------------------------- |
+| Runs-on    | `ubuntu-latest`                                                 |
+| Condition  | `always()` (runs even if jobs fail)                             |
+| Depends-on | All jobs (validate-schemas, lint, tests, security-audit, build) |
 
 **Steps:**
 
@@ -696,7 +628,6 @@ if [ "${{ needs.validate-schemas.result }}" == "success" ] && \
    [ "${{ needs.lint-and-typecheck.result }}" == "success" ] && \
    [ "${{ needs.unit-tests.result }}" == "success" ] && \
    [ "${{ needs.integration-tests.result }}" == "success" ] && \
-   [ "${{ needs.contract-drift.result }}" == "success" ] && \
    [ "${{ needs.security-audit.result }}" == "success" ] && \
    { [ "${{ needs.build.result }}" == "success" ] || [ "${{ needs.build.result }}" == "skipped" ]; }; then
   echo "::notice::✅ All CI validation checks passed"
@@ -765,11 +696,10 @@ root-cause analysis
 
 **Jobs Producing Metrics:**
 
-- `metrics-validate-{target}` (marketplace, plugins, contracts, examples)
+- `metrics-validate-{target}` (marketplace, plugins, examples)
 - `metrics-lint` (includes lint + typecheck)
 - `metrics-unit-tests`
 - `metrics-integration-tests`
-- `metrics-contract-drift`
 - `metrics-security-audit`
 - `metrics-build`
 
@@ -911,46 +841,7 @@ specific targets and durations.
 
 ---
 
-## Validation Scripts and Contract Checks
-
-### Contract Drift Detection
-
-The `contract-drift` job checks the JSON files in `api/cli-contracts/`. They
-describe CLI commands that nothing in this repository implements:
-
-**Validation Steps:**
-
-1. **Syntax Check:** Parse each JSON file (`node -e "JSON.parse(...)"`)
-2. **Example Validation:** Validate request/response examples against contract
-   schemas
-3. **Git Diff Analysis:** Detect contract changes in PRs and emit compatibility
-   warnings
-
-**Contract Files:**
-
-- `api/cli-contracts/install.json` (install request/response contracts)
-- `api/cli-contracts/update.json` (update request/response contracts)
-- `api/cli-contracts/rollback.json` (rollback request/response contracts)
-
-**Example Validation (if examples exist):**
-
-```bash
-for contract in $CONTRACTS; do
-  base=$(basename "$contract" .json)
-
-  if compgen -G "examples/requests/${base}*.json" > /dev/null; then
-    for request in examples/requests/${base}*.json; do
-      ajv validate -s "$contract" -d "$request"
-    done
-  fi
-
-  if compgen -G "examples/responses/${base}*.json" > /dev/null; then
-    for response in examples/responses/${base}*.json; do
-      ajv validate -s "$contract" -d "$response"
-    done
-  fi
-done
-```
+## Validation Scripts
 
 ### Script Invocations
 
@@ -990,10 +881,9 @@ The CI pipeline exports the following metrics (detailed catalog in
 **Description:** Duration of CI validation stages in seconds **Labels:**
 
 - `stage`: lint | unit_test | integration_test | schema_validation | build |
-  contract_drift | security_audit
+  security_audit
 - `status`: success | failure | cancelled
-- `target`: marketplace | plugins | contracts | examples (schema_validation
-  only)
+- `target`: marketplace | plugins | examples (schema_validation only)
 
 **SLO Target:** ≤60 seconds for `stage="schema_validation"` **Mitigation:**
 CRIT-021 (CI runtime budget enforcement)

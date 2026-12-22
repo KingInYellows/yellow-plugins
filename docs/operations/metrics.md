@@ -15,8 +15,8 @@ install, update and uninstall, so nothing here measures them.
 All three carry the same labels:
 
 - `stage`: `lint`, `unit_test`, `integration_test`, `schema_validation`,
-  `contract_drift`, `security_audit` or `build`. Other names are accepted if
-  they match `^[a-zA-Z][a-zA-Z0-9_]*$`.
+  `security_audit` or `build`. Other names are accepted if they match
+  `^[a-zA-Z][a-zA-Z0-9_]*$`.
 - `status`: `success`, `failure` or `cancelled`.
 - `target`: the `validate-schemas` matrix target. Only `schema_validation` sets
   it.

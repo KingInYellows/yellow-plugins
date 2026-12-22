@@ -14,7 +14,6 @@ on:
       - 'schemas/*.schema.json'
       - 'scripts/**/*.js'
       - 'scripts/snippets/**'
-      - 'api/cli-contracts/*.json'
       - 'packages/**/*.ts'
       - 'packages/**/*.json'
       - 'docs/**'
@@ -73,7 +72,6 @@ jobs:
         target:
           - marketplace
           - plugins
-          - contracts
           - examples
           - solutions
           - authoring
@@ -161,16 +159,6 @@ jobs:
               done
               for manifest in $PLUGIN_MANIFESTS; do
                 node scripts/validate-plugin.js --plugin "$manifest"
-              done
-              ;;
-            contracts)
-              CONTRACTS=$(find api/cli-contracts -name '*.json' -type f || true)
-              if [ -z "$CONTRACTS" ]; then
-                echo "::warning::No contract files found"
-                exit 0
-              fi
-              for contract in $CONTRACTS; do
-                node -e "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'))" "$contract"
               done
               ;;
             examples)

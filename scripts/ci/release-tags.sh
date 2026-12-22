@@ -87,9 +87,8 @@ if git ls-remote --tags origin "refs/tags/${CATALOG_TAG}" | grep -q "${CATALOG_T
     echo "::warning::Catalog tag ${CATALOG_TAG} already exists — recovery mode, skipping tag creation."
   else
     echo "::error::Catalog tag ${CATALOG_TAG} already exists on remote."
-    echo "::error::This is likely a duplicate run. Re-run with workflow_dispatch"
-    echo "::error::(force_publish=true) to skip tag creation, or create the"
-    echo "::error::GitHub Release manually: gh release create ${CATALOG_TAG}"
+    echo "::error::This is likely a duplicate run. If the GitHub Release is missing,"
+    echo "::error::follow docs/operations/release-checklist.md Section 5.2."
     exit 1
   fi
 else

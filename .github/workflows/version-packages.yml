@@ -10,8 +10,9 @@ name: Version Packages
 # per-plugin git tags (e.g. yellow-core@1.2.0), a root catalog tag
 # (e.g. v1.2.1), builds release artifacts, and publishes a GitHub Release.
 #
-# Manual recovery: trigger workflow_dispatch with force_publish=true to skip
-# changeset detection and go straight to the publish phase.
+# Manual recovery: dispatch with force_publish=true from the release tag (--ref)
+# to skip changeset detection and go straight to the publish phase. Steps:
+# docs/operations/release-checklist.md Section 5.2.
 #
 # RELEASE_PR_TOKEN (optional repo secret): a fine-grained PAT owned by a
 # member of the KingInYellows organization with write access to this repo (an
@@ -34,7 +35,7 @@ on:
   workflow_dispatch:
     inputs:
       force_publish:
-        description: 'Skip changeset detection and go straight to publish (for recovery)'
+        description: 'Skip changeset detection and go straight to publish (recovery only, from the release tag)'
         required: false
         type: boolean
         default: false
@@ -356,6 +357,6 @@ jobs:
             echo "::notice::Release v${{ needs.version-or-publish.outputs.version }} published successfully"
           else
             echo "::error::Release failed — check the build-and-release job logs for details"
-            echo "::error::Recovery: fix the issue, then run workflow_dispatch with force_publish=true"
+            echo "::error::Recovery: see 'build-and-release fails' in .github/releases.md. Do not dispatch force_publish=true without --ref."
             exit 1
           fi

@@ -60,10 +60,9 @@ bash/zsh suite is `pnpm test:shell-compat` (needs zsh).
 `pnpm validate:schemas && pnpm test:unit && pnpm test:integration && pnpm lint
 && pnpm typecheck` is a local baseline, not the full CI gate — the
 `ci-status` job in `.github/workflows/validate-schemas.yml` additionally
-requires `validate-versions`, `contract-drift`, `security-audit`, `build`,
-`changeset-check`, `plugin-shell-tests`, `yellow-review-shell-tests`,
-`shell-compat-tests`, `goal-engine-compat`, `eval-offline`, and
-`claude-plugin-validate`.
+requires `validate-versions`, `security-audit`, `build`, `changeset-check`,
+`plugin-shell-tests`, `yellow-review-shell-tests`, `shell-compat-tests`,
+`goal-engine-compat`, `eval-offline`, and `claude-plugin-validate`.
 
 For per-workflow subagent and cache metrics, see the attribution fields and
 sample limits in [the cost baseline](docs/research/workflow-cost-baseline.md).
@@ -78,9 +77,7 @@ sample limits in [the cost baseline](docs/research/workflow-cost-baseline.md).
 2. **Manifests are generated.** `pnpm generate:manifests` emits the root
    `.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`, and
    each plugin's `.claude-plugin/plugin.json` (including `hooks`) from
-   `catalog/`. Other root `.claude-plugin/` files (`config.json`,
-   `flags.json`, `registry.schema.json`) are hand-maintained. After
-   a legitimate output change, refresh the snapshot in
+   `catalog/`. After a legitimate output change, refresh the snapshot in
    `tests/integration/generate-manifests-characterization.test.ts` (`vitest -u`).
 3. **Versions sync three ways.** `plugins/<name>/package.json` → `plugin.json` →
    `marketplace.json`; `package.json` is the source of truth and

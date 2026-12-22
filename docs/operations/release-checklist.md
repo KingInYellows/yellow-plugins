@@ -619,88 +619,28 @@ commit, such as a runner outage or a wrong setting or secret. If
 `version-or-publish` passed and only `build-and-release` failed, first try
 `gh run rerun <run-id> --failed`, which rebuilds the same commit without a new
 dispatch. Do not rerun a `version-or-publish` job that failed after it pushed the
-catalog tag: the rerun finds the tag, passes, and releases nothing. Use the paths
+catalog tag: the rerun finds the tag, passes, and releases nothing. Use the steps
 below for that, or when the run cannot be rerun. If a GitHub Release exists but
 has no files, delete it first with `gh release delete vX.Y.Z`, which keeps the
-tag, because both paths stop when the release exists. Both paths below
-rebuild that commit. If its code or workflow file is at fault, merge a fix with a
+tag, because the steps below stop when the release exists. They rebuild that
+commit. If its code or workflow file is at fault, merge a fix with a
 changeset and release a new catalog version instead.
 
 > **Warning**: This section is for emergency recovery only. In normal releases,  
 > tags are created automatically by the workflow.
 
-**Try this first, alone — no manual git tagging needed.**
-`scripts/ci/release-tags.sh` (invoked by `force_publish=true`) creates and
-pushes any missing catalog/per-plugin tags itself, from the exact commit the
-workflow run checks out — safer than a local tag, which depends on your working
-copy being exactly at the merge commit:
+Tag the release PR's merge commit, then dispatch the workflow from that tag. Do
+not dispatch without `--ref`: that builds whatever `main` points at when the run
+starts. Do not tag local `main` or `HEAD` either, because another PR may have
+merged since. The dispatched run creates any missing per-plugin tags itself.
 
-This only builds the right release while `main` still points at the release PR's
-merge commit: `gh workflow run` without `--ref` runs from the default branch,
-and `--ref` takes a branch or tag, not a SHA. If `main` has moved on, skip to
-the manual tag path below and dispatch with `--ref "v$VERSION"`.
-
-```bash
-MERGE_SHA=$(gh pr view <release-pr-number> --json mergeCommit -q .mergeCommit.oid)
-VERSION=$(git show "$MERGE_SHA:package.json" | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")
-git fetch origin main
-if gh release view "v$VERSION" >/dev/null 2>&1; then
-  # force_publish would re-run the release step and retry npm publishes that
-  # may already be immutable. Investigate the failed step instead.
-  echo "Release v$VERSION already exists; not dispatching force_publish." >&2
-elif [ "$(git rev-parse origin/main)" != "$MERGE_SHA" ]; then
-  echo "main has moved past the release merge; use the manual tag path." >&2
-else
-  me=$(gh api user -q .login)
-  list_ids() {
-    gh run list --workflow=version-packages.yml --event workflow_dispatch \
-      --user "$me" --limit 20 --json databaseId -q '.[].databaseId' | sort
-  }
-  before=$(list_ids)
-  gh workflow run version-packages.yml -f force_publish=true
-  # Accept exactly one run that did not exist before this dispatch; --user
-  # keeps other operators' runs out. --commit is left off on purpose: the
-  # point is to catch a run that built a commit other than $MERGE_SHA.
-  new=""
-  for _ in $(seq 1 15); do
-    new=$(comm -13 <(printf '%s\n' "$before") <(list_ids) | grep .)
-    [ -n "$new" ] && break
-    sleep 10
-  done
-  if [ -z "$new" ]; then
-    echo "No new dispatched run found; check the Actions tab." >&2
-  elif [ "$(printf '%s\n' "$new" | wc -l)" -ne 1 ]; then
-    echo "More than one new run ($new); not guessing. Check the Actions tab." >&2
-  elif [ "$(gh run view "$new" --json headSha -q .headSha)" != "$MERGE_SHA" ]; then
-    # main moved between the check and the dispatch: stop the wrong build.
-    gh run cancel "$new"
-    echo "Run $new built the wrong commit; cancelled it. Use the tag path." >&2
-  else
-    gh run watch "$new" --exit-status
-  fi
-fi
-```
-
-The check-then-dispatch window is small but real, which is why the snippet
-verifies the dispatched run's `headSha` and cancels a mismatch. The durable fix
-is a `version-packages.yml` input carrying the recovery SHA, used by both
-checkout steps (tracked as a follow-up; it is a workflow change, not a doc one).
-
-**When `main` has moved past the release merge** (the guard above stopped, or
-the dispatched run was cancelled for building the wrong commit), use this
-pinned-ref path: tag the release PR's actual merge commit and dispatch from that
-tag. It still needs GitHub Actions; during an Actions outage or with the
-workflow disabled nothing can publish, so wait for Actions to return rather than
-tagging by hand. Tag the release PR's actual merge commit — not whatever `main`
-happens to point to locally. `git checkout main && git pull` tags the _current_
-tip of `main`, which may have advanced past the release PR's merge commit if
-anything else merged since (the tag would then point at the wrong, later
-commit):
+This still needs GitHub Actions. During an Actions outage, or with the workflow
+disabled, nothing can publish, so wait instead of tagging by hand.
 
 - [ ] Resolve the release PR's actual merge commit SHA
 
   ```bash
-  # Use the release PR being recovered, the same <release-pr-number> as above.
+  # Use the number of the release PR being recovered.
   # A title search can pick a newer "chore: version packages" PR instead.
   MERGE_SHA=$(gh pr view <release-pr-number> --json mergeCommit -q '.mergeCommit.oid')
   echo "Merge commit: $MERGE_SHA"
@@ -755,43 +695,43 @@ commit):
   fi
   ```
 
-- [ ] Trigger workflow with force_publish from the tag just pushed (recovery
+- [ ] Dispatch the workflow from that tag and watch the run it starts. Recovery
       mode skips the existing catalog tag, creates any missing per-plugin tags,
-      and publishes the GitHub Release). Without `--ref` the run uses the
-      default branch, which may have moved past `$MERGE_SHA` and would build a
-      release that does not match the tag.
+      and publishes the GitHub Release. Keep this in one block: the watch step
+      needs the list of runs from before the dispatch
 
   ```bash
-  if [ "$TAG_OK" != 1 ]; then
-    echo "Tag not verified at $MERGE_SHA; not dispatching." >&2
-  elif gh release view "v$VERSION" >/dev/null 2>&1; then
-    echo "Release v$VERSION already exists; not dispatching force_publish." >&2
-  else
-    me=$(gh api user -q .login)
-    list_ids() {
-      gh run list --workflow=version-packages.yml --event workflow_dispatch \
-        --user "$me" --limit 20 --json databaseId -q '.[].databaseId' | sort
-    }
-    before=$(list_ids)
-    gh workflow run version-packages.yml --ref "v$VERSION" -f force_publish=true
-  fi
-  ```
-
-- [ ] Confirm the dispatched run started and watch that run, not the newest one
-
-  ```bash
-  # Exactly one run that did not exist before the dispatch ($before, above), so
-  # an earlier recovery attempt or a same-second run is never picked up.
-  new=""
-  for _ in $(seq 1 15); do
-    new=$(comm -13 <(printf '%s\n' "$before") <(list_ids) | grep .)
-    [ -n "$new" ] && break
-    sleep 10
-  done
-  if [ -z "$new" ] || [ "$(printf '%s\n' "$new" | wc -l)" -ne 1 ]; then
-    echo "Could not identify exactly one new run ($new); check the Actions tab." >&2
-  else
-    gh run watch "$new" --exit-status
+  list_ids() {
+    gh run list --workflow=version-packages.yml --event workflow_dispatch \
+      --user "$me" --limit 20 --json databaseId -q '.[].databaseId'
+  }
+  # Read the remote tag again: it is what the run will build.
+  remote=$(git ls-remote origin "refs/tags/v$VERSION^{}" | cut -f1)
+  [ -n "$remote" ] || remote=$(git ls-remote origin "refs/tags/v$VERSION" | cut -f1)
+  if [ -z "$MERGE_SHA" ] || [ "$remote" != "$MERGE_SHA" ]; then
+    echo "Remote v$VERSION is not at $MERGE_SHA; not dispatching." >&2
+  # List the releases rather than view one: a failed `gh release view` can mean
+  # a network or login error, not a missing release.
+  elif ! releases=$(gh release list --limit 1000 --json tagName -q '.[].tagName'); then
+    echo "Could not list the releases; not dispatching." >&2
+  elif printf '%s\n' "$releases" | grep -qxF "v$VERSION"; then
+    echo "Release v$VERSION already exists; not dispatching." >&2
+  elif ! me=$(gh api user -q .login) || ! before=$(list_ids); then
+    echo "Could not list the current runs; not dispatching." >&2
+  elif gh workflow run version-packages.yml --ref "v$VERSION" -f force_publish=true; then
+    # Accept exactly one run that was not there before the dispatch, so an
+    # earlier recovery attempt is never picked up.
+    new=""
+    for _ in $(seq 1 15); do
+      new=$(list_ids | grep -vxF -e "${before:-none}")
+      [ -n "$new" ] && break
+      sleep 10
+    done
+    if [ -z "$new" ] || [ "$(printf '%s\n' "$new" | wc -l)" -ne 1 ]; then
+      echo "Could not identify exactly one new run ($new); check the Actions tab." >&2
+    else
+      gh run watch "$new" --exit-status
+    fi
   fi
   ```
 
@@ -843,7 +783,7 @@ outputs.
 
   ```bash
   VERSION=X.Y.Z
-  gh release download "v$VERSION" --dir "release-assets-v$VERSION"
+  gh release download "v$VERSION" --dir "release-assets-v$VERSION" --clobber
   ```
 
 - [ ] Verify that the directory has all four files:
@@ -1110,7 +1050,10 @@ This checklist enforces the following Section 4 directives:
 
 **If a release must be rolled back post-publication:**
 
-1. **Mark release as draft** (hides from users)
+1. **Mark release as draft**
+
+   This hides the GitHub Release only. Marketplace installs and updates read
+   `main`, so users keep getting the bad version until step 3 lands.
 
    ```bash
    gh release edit vX.Y.Z --draft
@@ -1122,9 +1065,10 @@ This checklist enforces the following Section 4 directives:
    - Open GitHub issue explaining rollback reason
 
 3. **Issue patch release**
-   - Fix issue causing rollback, with a changeset
+   - Revert or fix the bad code on `main`, with a changeset. Do not revert the
+     "chore: version packages" commit
    - Merge the new Version Packages PR, which releases X.Y.Z+1
-   - Run full checklist again
+   - Run full checklist again, including a fresh install from GitHub
 
 4. **Delete the old tag** (optional, and only after step 3)
 
@@ -1138,11 +1082,12 @@ This checklist enforces the following Section 4 directives:
    ```bash
    OLD=X.Y.Z
    MAIN_VERSION=$(git fetch -q origin main && git show FETCH_HEAD:package.json | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")
-   if [ -z "$MAIN_VERSION" ] || [ "$MAIN_VERSION" = "$OLD" ]; then
+   if ! printf '%s\n' "$OLD" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?'; then
+     echo "OLD must be a version such as 1.2.3, not '$OLD'." >&2
+   elif [ -z "$MAIN_VERSION" ] || [ "$MAIN_VERSION" = "$OLD" ]; then
      echo "main is still at v$OLD (or unreadable); keep the tag." >&2
    else
-     git tag -d "v$OLD"
-     git push origin ":refs/tags/v$OLD"
+     git push origin ":refs/tags/v$OLD" && git tag -d "v$OLD"
    fi
    ```
 

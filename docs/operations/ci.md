@@ -48,7 +48,7 @@ guide.
 **Purpose:** Continuous validation of schemas, code quality, tests, and security
 **Triggers:**
 
-- Pull requests to `main` (on schema/plugin/contract/code changes)
+- Pull requests to `main` (on schema/plugin/code changes)
 - Pushes to `main` branch
 - Manual workflow dispatch
 
@@ -59,13 +59,12 @@ job-level `if:`). On a fork pull request every job here is skipped, and
 
 **Jobs:**
 
-- `validate-schemas` (matrix: marketplace, plugins, contracts, examples, solutions, authoring, plans, codex, cursor, generated, shell-compat)
+- `validate-schemas` (matrix: marketplace, plugins, examples, solutions, authoring, plans, codex, cursor, generated, shell-compat)
 - `validate-versions`
 - `changeset-check`
 - `lint-and-typecheck`
 - `unit-tests`
 - `integration-tests`
-- `contract-drift`
 - `security-audit`
 - `build`
 - `plugin-shell-tests` (needs `validate-schemas`; required by `ci-status`)
@@ -113,7 +112,6 @@ yq itself and runs the shell-compat lint, the zsh parse check, and the
 ```text
 Parallel start: validate-schemas, lint-and-typecheck, validate-versions, changeset-check, security-audit
 lint-and-typecheck -> unit-tests -> integration-tests
-validate-schemas -> contract-drift
 validate-schemas + lint-and-typecheck + unit-tests
   -> build
 validate-schemas -> plugin-shell-tests
@@ -122,7 +120,7 @@ validate-schemas -> shell-compat-tests
 build -> goal-engine-compat
 ci-status needs the blocking jobs above, including plugin-shell-tests, yellow-review-shell-tests, shell-compat-tests and goal-engine-compat
 codex-install-verification and validate-solutions-advisory do not feed ci-status
-report-metrics needs validate-schemas, validate-versions, lint-and-typecheck, unit-tests, integration-tests, contract-drift, security-audit, build, changeset-check, and plugin-shell-tests
+report-metrics needs validate-schemas, validate-versions, lint-and-typecheck, unit-tests, integration-tests, security-audit, build, changeset-check, and plugin-shell-tests
 report-metrics does not need yellow-review-shell-tests, goal-engine-compat, shell-compat-tests, the two advisory jobs, or ci-status
 ```
 
@@ -146,12 +144,6 @@ targets:
 - Runs plugin-specific validation (`scripts/validate-plugin.js`)
 - Checks: required manifest fields, directory-name consistency, semver
   formatting, and keyword structure
-
-#### Target: `contracts`
-
-- Validates JSON syntax for all `api/cli-contracts/*.json` files
-- Ensures contract schemas are well-formed
-- Used for API contract drift detection
 
 #### Target: `examples`
 
@@ -430,12 +422,11 @@ SLO compliance validation, root-cause analysis
 
 **Jobs producing metrics:**
 
-- `metrics-validate-{target}` (marketplace, plugins, contracts, examples) —
+- `metrics-validate-{target}` (marketplace, plugins, examples) —
   metrics only (logs use dedicated `logs-validate-*`)
 - `metrics-lint` (includes lint + typecheck logs)
 - `metrics-unit-tests`
 - `metrics-integration-tests`
-- `metrics-contract-drift`
 - `metrics-security-audit`
 - `metrics-build`
 
@@ -511,7 +502,7 @@ schema validation → lint/typecheck → tests **Measurement:** Sum of job durat
 #### CRIT-021: Validation Job Runtime
 
 **Target:** <60 seconds per validation matrix job **Jobs:** `validate-schemas`
-(marketplace, plugins, contracts, examples) **Measurement:**
+(marketplace, plugins, examples) **Measurement:**
 `yellow_plugins_ci_duration_seconds{stage="schema_validation"}`
 
 ### Current Performance Baseline
@@ -522,7 +513,6 @@ Based on typical 10-plugin marketplace:
 | ------------------------------ | ------ | ------- | ------ |
 | validate-schemas (marketplace) | <60s   | ~30s    | ✅     |
 | validate-schemas (plugins)     | <60s   | ~25s    | ✅     |
-| validate-schemas (contracts)   | <60s   | ~10s    | ✅     |
 | validate-schemas (examples)    | <60s   | ~15s    | ✅     |
 | lint-and-typecheck             | <180s  | ~45s    | ✅     |
 | unit-tests                     | <300s  | ~90s    | ✅     |
@@ -668,36 +658,7 @@ pnpm test:unit path/to/test.spec.ts
 2. Add regression tests if new bug found
 3. For flaky tests: increase timeouts, add retries, or fix race conditions
 
-#### 4. Contract Drift Warnings
-
-**Symptoms:**
-
-- `contract-drift` job emits warning (orange)
-- Message: "CLI contracts have been modified"
-
-**Diagnosis:**
-
-```bash
-# Check what changed
-git diff origin/main...HEAD -- api/cli-contracts/
-
-# Review impact
-cat api/cli-contracts/<changed-file>.json
-```
-
-**Common Causes:**
-
-- Intentional API changes (new features, deprecations)
-- Accidental breaking changes
-
-**Remediation:**
-
-1. Review contract changes for backward compatibility
-2. Update contract version if breaking change
-3. Document migration path in CHANGELOG.md
-4. Consider adding compatibility shim if needed
-
-#### 5. Security Audit Failures
+#### 4. Security Audit Failures
 
 **Symptoms:**
 
@@ -726,7 +687,7 @@ grep -rE '(api[_-]?key|password|token|secret)' .claude-plugin/ plugins/ --includ
 2. Remove committed secrets (use `.gitignore`, environment variables)
 3. Rotate compromised credentials immediately
 
-#### 6. Build Failures (main branch only)
+#### 5. Build Failures (main branch only)
 
 **Symptoms:**
 
@@ -774,9 +735,9 @@ All metrics use the `yellow_plugins_ci_*` prefix.
 **Description:** Duration of CI validation stages in seconds **Labels:**
 
 - `stage`: lint | unit_test | integration_test | schema_validation | build |
-  contract_drift | security_audit
+  security_audit
 - `status`: success | failure | cancelled
-- `target`: marketplace | plugins | contracts | examples (schema_validation
+- `target`: marketplace | plugins | examples (schema_validation
   only)
 
 **SLO Target:** ≤60 seconds for `stage="schema_validation"` **Mitigation:**
@@ -887,8 +848,7 @@ gh workflow run validate-schemas.yml
 
 # Trigger release workflow (recovery mode): do not run this bare. Without
 # --ref it builds the current main; use the guarded procedure in
-# release-checklist.md 5.2, which dispatches with --ref "v<version>" when main
-# has moved.
+# release-checklist.md 5.2, which dispatches with --ref "v<version>".
 
 # List workflow runs
 gh run list --workflow=validate-schemas.yml

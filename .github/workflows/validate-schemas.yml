@@ -23,7 +23,6 @@ on:
       - 'schemas/*.schema.json'
       - 'scripts/**/*.js'
       - 'scripts/snippets/**'
-      - 'api/cli-contracts/*.json'
       - 'packages/**/*.ts'
       - 'packages/**/*.json'
       - 'docs/**'
@@ -70,7 +69,6 @@ on:
       - 'schemas/*.schema.json'
       - 'scripts/**/*.js'
       - 'scripts/snippets/**'
-      - 'api/cli-contracts/*.json'
       - 'packages/**/*.ts'
       - 'packages/**/*.json'
       - 'docs/**'
@@ -140,7 +138,6 @@ jobs:
         target:
           - marketplace
           - plugins
-          - contracts
           - examples
           - solutions
           - authoring
@@ -247,24 +244,6 @@ jobs:
                 echo "::group::Plugin-specific validation"
                 for manifest in $PLUGIN_MANIFESTS; do
                   node scripts/validate-plugin.js --plugin "$manifest"
-                done
-                echo "::endgroup::"
-                ;;
-              contracts)
-                echo "::group::Contract schema validation"
-                CONTRACTS=$(find api/cli-contracts -name '*.json' -type f || true)
-
-                if [ -z "$CONTRACTS" ]; then
-                  echo "::warning::No contract files found"
-                  exit 0
-                fi
-
-                echo "Found contracts:"
-                echo "$CONTRACTS"
-
-                for contract in $CONTRACTS; do
-                  echo "Validating JSON syntax: $contract"
-                  node -e "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'))" "$contract"
                 done
                 echo "::endgroup::"
                 ;;
@@ -895,135 +874,6 @@ jobs:
           path: |
             .ci-metrics/integration-tests.prom
             .ci-logs/integration-tests.log
-          retention-days: 7
-
-  # ============================================================================
-  # CONTRACT DRIFT DETECTION
-  # ============================================================================
-  contract-drift:
-    name: Contract Drift Check
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    needs: [validate-schemas]
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          clean: true
-          fetch-depth: 0 # Need history for drift detection
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v4
-        with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - name: Setup Node.js with cache
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'pnpm'
-
-      - name: Install dependencies
-        run: pnpm install ${PNPM_INSTALL_FLAGS}
-        # GITHUB_TOKEN: authenticated @vscode/ripgrep postinstall download — see the first install step.
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Install AJV CLI
-        run: |
-          npm install --prefix "$RUNNER_TEMP/ajv-tools" ajv-cli@5.0.0 ajv-formats@3.0.1
-          echo "$RUNNER_TEMP/ajv-tools/node_modules/.bin" >> "$GITHUB_PATH"
-
-      - name: Start contract drift timer
-        run: echo "CI_JOB_START=$(date +%s)" >> $GITHUB_ENV
-
-      - name: Run contract drift checks
-        run: |
-          set -euo pipefail
-          mkdir -p .ci-logs
-          LOG_PATH=".ci-logs/contract-drift.log"
-          : > "$LOG_PATH"
-          {
-            echo "::group::Detecting contract changes"
-            if [ "${{ github.event_name }}" = "pull_request" ]; then
-              CHANGED=$(git diff --name-only origin/main...HEAD | grep -E '^api/cli-contracts/.*\.json$' || true)
-              if [ -z "$CHANGED" ]; then
-                echo "No contract changes detected"
-              else
-                echo "Contract files changed:"
-                echo "$CHANGED"
-                echo "::warning::CLI contracts have been modified. Ensure backward compatibility!"
-              fi
-            else
-              echo "Contract drift diff only runs on pull_request events (current: ${{ github.event_name }})"
-            fi
-            echo "::endgroup::"
-
-            echo "::group::Validating CLI contract schemas"
-            CONTRACTS=$(find api/cli-contracts -name '*.json' -type f || true)
-            if [ -z "$CONTRACTS" ]; then
-              echo "::warning::No contract schemas found under api/cli-contracts"
-            else
-              for contract in $CONTRACTS; do
-                echo "Validating JSON syntax: $contract"
-                node -e "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'))" "$contract"
-              done
-            fi
-            echo "::endgroup::"
-
-            echo "::group::Validating contract examples"
-            if compgen -G "examples/requests/*.json" > /dev/null || compgen -G "examples/responses/*.json" > /dev/null; then
-              for contract in $CONTRACTS; do
-                base=$(basename "$contract" .json)
-
-                if compgen -G "examples/requests/${base}*.json" > /dev/null; then
-                  for request in examples/requests/${base}*.json; do
-                    [ -e "$request" ] || continue
-                    echo "Validating request example $request with $contract"
-                    ajv validate -s "$contract" -d "$request" -c ajv-formats
-                  done
-                fi
-
-                if compgen -G "examples/responses/${base}*.json" > /dev/null; then
-                  for response in examples/responses/${base}*.json; do
-                    [ -e "$response" ] || continue
-                    echo "Validating response example $response with $contract"
-                    ajv validate -s "$contract" -d "$response" -c ajv-formats
-                  done
-                fi
-              done
-            else
-              echo "No contract example files found in examples/requests or examples/responses"
-            fi
-            echo "::endgroup::"
-          } 2>&1 | tee -a "$LOG_PATH"
-
-      - name: Capture contract drift duration
-        if: always()
-        run: echo "CI_STAGE_DURATION=$(( $(date +%s) - CI_JOB_START ))" >> $GITHUB_ENV
-
-      - name: Determine contract drift status
-        if: always()
-        id: contract-status
-        run: |
-          echo "status=${{ job.status }}" >> $GITHUB_OUTPUT
-
-      - name: Export contract drift metrics
-        if: always()
-        run: |
-          mkdir -p .ci-metrics
-          ./scripts/export-ci-metrics.sh contract_drift "${{ steps.contract-status.outputs.status }}" > .ci-metrics/contract-drift.prom
-
-      - name: Upload contract drift artifacts
-        if: env.CI_UPLOAD_ARTIFACTS == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: metrics-contract-drift
-          path: |
-            .ci-metrics/contract-drift.prom
-            .ci-logs/contract-drift.log
           retention-days: 7
 
   # ============================================================================
@@ -1809,7 +1659,6 @@ jobs:
         lint-and-typecheck,
         unit-tests,
         integration-tests,
-        contract-drift,
         security-audit,
         build,
         changeset-check,
@@ -2006,7 +1855,6 @@ jobs:
         lint-and-typecheck,
         unit-tests,
         integration-tests,
-        contract-drift,
         security-audit,
         build,
         changeset-check,
@@ -2026,7 +1874,6 @@ jobs:
           LINT_AND_TYPECHECK_RESULT: ${{ needs.lint-and-typecheck.result }}
           UNIT_TESTS_RESULT: ${{ needs.unit-tests.result }}
           INTEGRATION_TESTS_RESULT: ${{ needs.integration-tests.result }}
-          CONTRACT_DRIFT_RESULT: ${{ needs.contract-drift.result }}
           SECURITY_AUDIT_RESULT: ${{ needs.security-audit.result }}
           PLUGIN_SHELL_TESTS_RESULT: ${{ needs.plugin-shell-tests.result }}
           YELLOW_REVIEW_SHELL_TESTS_RESULT: ${{ needs.yellow-review-shell-tests.result }}
@@ -2042,7 +1889,6 @@ jobs:
              [ "$LINT_AND_TYPECHECK_RESULT" == "success" ] && \
              [ "$UNIT_TESTS_RESULT" == "success" ] && \
              [ "$INTEGRATION_TESTS_RESULT" == "success" ] && \
-             [ "$CONTRACT_DRIFT_RESULT" == "success" ] && \
              [ "$SECURITY_AUDIT_RESULT" == "success" ] && \
              [ "$PLUGIN_SHELL_TESTS_RESULT" == "success" ] && \
              [ "$YELLOW_REVIEW_SHELL_TESTS_RESULT" == "success" ] && \
@@ -2061,7 +1907,6 @@ jobs:
             echo "Lint & TypeCheck: $LINT_AND_TYPECHECK_RESULT"
             echo "Unit Tests: $UNIT_TESTS_RESULT"
             echo "Integration Tests: $INTEGRATION_TESTS_RESULT"
-            echo "Contract Drift: $CONTRACT_DRIFT_RESULT"
             echo "Security Audit: $SECURITY_AUDIT_RESULT"
             echo "Plugin Shell Tests: $PLUGIN_SHELL_TESTS_RESULT"
             echo "Plugin Shell Tests (yellow-review): $YELLOW_REVIEW_SHELL_TESTS_RESULT"
