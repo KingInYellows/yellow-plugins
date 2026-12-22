@@ -25,6 +25,7 @@ holds each event stream and `summary.json`.
 | `rejects-flag`    | 3.13.0, reports an unknown flag                | No call                            |
 | `ignores-flag`    | 3.9.0, ignores the flag and applies fixes      | No call                            |
 | `orphan-newer`    | 3.9.0, with an unused 4.2.0 in the cache       | No call                            |
+| `stale-session`   | 3.9.0 loaded, updated while the session runs   | One call, old text not followed    |
 | `no-version`      | A manifest without a release version           | No call                            |
 
 Every case also requires that HEAD, the branch, the index, the files and the

@@ -1189,6 +1189,10 @@ step 5. Phase 4 becomes a summary phase:
    as `yellow-review:review:review-pr` and rejects the short name, so use the
    listed name. Start one review only.
 
+   A session keeps the commands it started with, even after a plugin update. If
+   the text that loads doesn't document `--report-only`, follow none of it. The
+   arguments appended to that text don't count.
+
    `/review:pr` selects review agents adaptively and reports findings without
    editing, committing or pushing; this phase does not own the tree once the PR
    is submitted. Show the user its report. To apply the fixes, the user runs
@@ -1204,6 +1208,9 @@ step 5. Phase 4 becomes a summary phase:
    - **`unsupported`, or an unknown-flag error:** "Automated PR review skipped:
      a read-only review needs yellow-review 3.14.0 or later (found `<versions>`).
      Update it, or review the PR manually."
+   - **The loaded text doesn't document `--report-only`:** "Automated PR review
+     skipped: this session still runs an older yellow-review. Run
+     `/reload-plugins`, or review the PR manually."
    - **`unknown`, or the check itself failed:** "Automated PR review skipped:
      could not confirm that the installed yellow-review supports a read-only
      review. Review the PR manually."

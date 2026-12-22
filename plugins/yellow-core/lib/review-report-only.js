@@ -25,10 +25,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const {
-  activeVersion,
-  compareVersions,
-} = require('./run-github-stack-runtime');
+const { compareVersions } = require('./run-github-stack-runtime');
 
 const PLUGIN = 'yellow-review';
 const MINIMUM = '3.14.0';
@@ -44,20 +41,49 @@ function manifestVersion(dir) {
   }
 }
 
-/** Marketplace cache directories that hold a recorded yellow-review install. */
-function recordedCaches(configDir) {
+const realpath = (file) => {
+  try {
+    return fs.realpathSync(file);
+  } catch {
+    return path.resolve(file);
+  }
+};
+
+/**
+ * The record that Claude Code uses in this directory, or null when every one
+ * belongs to another project. The innermost project wins, then the scope.
+ */
+function activeRecord(entries) {
+  const scopes = ['project', 'local'];
+  const cwd = realpath(process.cwd());
+  let best = null;
+  let bestRank = [-1, -1];
+  for (const entry of entries) {
+    let depth = 0;
+    if (entry.projectPath) {
+      const project = realpath(entry.projectPath);
+      const rel = path.relative(project, cwd);
+      if (rel.split(path.sep)[0] === '..' || path.isAbsolute(rel)) continue;
+      depth = 1 + project.length;
+    }
+    const rank = [depth, scopes.indexOf(entry.scope)];
+    if (
+      rank[0] > bestRank[0] ||
+      (rank[0] === bestRank[0] && rank[1] > bestRank[1])
+    )
+      [best, bestRank] = [entry, rank];
+  }
+  return best;
+}
+
+/** Installs of yellow-review in installed_plugins.json, one list per marketplace. */
+function recordedInstalls(configDir) {
   const file = path.join(configDir, 'plugins', 'installed_plugins.json');
   if (!fs.existsSync(file)) return [];
   const { plugins } = JSON.parse(fs.readFileSync(file, 'utf8'));
   return Object.entries(plugins)
     .filter(([key]) => key.startsWith(`${PLUGIN}@`))
-    .map(([, value]) => {
-      const paths = [value]
-        .flat()
-        .map((entry) => path.dirname(entry.installPath));
-      if (new Set(paths).size !== 1) throw new Error('mixed install paths');
-      return paths[0];
-    });
+    .map(([, value]) => [value].flat());
 }
 
 function check(pluginRoot, configDir) {
@@ -66,11 +92,12 @@ function check(pluginRoot, configDir) {
   if (fs.existsSync(source)) versions.push(manifestVersion(source));
   let recorded = 0;
   try {
-    for (const cache of recordedCaches(configDir)) {
+    for (const entries of recordedInstalls(configDir)) {
       recorded += 1;
-      const active = activeVersion(cache, PLUGIN);
-      // A record for another project leaves nothing active here.
-      if (active) versions.push(manifestVersion(path.join(cache, active)));
+      const active = activeRecord(entries);
+      // The recorded path is used as it is: a directory marketplace runs from
+      // its source folder, not from a version in the cache.
+      if (active) versions.push(manifestVersion(active.installPath));
     }
   } catch {
     versions.push(null);

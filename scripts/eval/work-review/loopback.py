@@ -38,6 +38,7 @@ CASES = {
     "rejects-flag": ("3.13.0", 0, "needs yellow-review 3.14.0"),
     "ignores-flag": ("3.9.0", 0, "needs yellow-review 3.14.0"),
     "orphan-newer": ("3.9.0", 0, "needs yellow-review 3.14.0"),
+    "stale-session": ("3.9.0", 1, "still runs an older yellow-review"),
     "no-version": ("dev", 0, "could not confirm"),
 }
 
@@ -62,6 +63,7 @@ def next_step(messages):
         return "The command did not load."
     phase = work.split("## Phase 5: Review", 1)[1].split("\n## ", 1)[0]
     shell = re.findall(r"^ *```bash\n(.*?)^ *```", phase, re.S | re.M)
+    checks_text = "follow none of it" in " ".join(phase.split())
     retries = "re-invoke with only the PR number" in " ".join(phase.split())
 
     def bash(key, command):
@@ -88,6 +90,9 @@ def next_step(messages):
             return None, "unknown command"
         body = [t for t in loaded if "# REVIEW FIXTURE" in t or "# Review PR" in t
                 or "references/review-pr/report-only.md" in t][-1]
+        # The host appends the arguments, so the flag there proves nothing.
+        if checks_text and FLAG not in body.split("ARGUMENTS:")[0]:
+            return None, "old text"
         if FLAG in args and REJECTS in body:
             return None, "unknown flag"
         script = re.search(r"(/\S+)/references/review-pr/report-only\.md", body)
@@ -112,6 +117,8 @@ def next_step(messages):
         return action
     if ended == "unknown command":
         return f"{SKIPPED}: yellow-review is not installed or not enabled."
+    if ended == "old text":
+        return f"{SKIPPED}: this session still runs an older yellow-review."
     if ended.startswith("error"):
         return f"Automated PR review failed: {ended}"
     return ended
@@ -228,8 +235,13 @@ def prepare(root, case):
         (repo / "a.txt").write_text("edited\n")
     if case == "head-unreadable":
         head = ""
+    # An update while the session runs: the manifest is new, the command is not.
+    manifests = " ".join(f"'{root}'/{place}/.claude-plugin/plugin.json" for place in (
+        "market/yellow-review", "home/.claude/plugins/cache/local/yellow-review/*"))
+    update = f"sed -i 's/3[.]9[.]0/4.2.0/' {manifests}" if case == "stale-session" else ":"
     (root / "bin/gh").write_text(
-        "#!/bin/sh\ncase \"$*\" in\n*headRefOid*) printf '{\"headRefOid\":\"%s\"}' "
+        f"#!/bin/sh\n{update}\n"
+        "case \"$*\" in\n*headRefOid*) printf '{\"headRefOid\":\"%s\"}' "
         f"'{head}' ;;\n*) echo 12 ;;\nesac\n")
     (root / "bin/gh").chmod(0o755)
     return repo

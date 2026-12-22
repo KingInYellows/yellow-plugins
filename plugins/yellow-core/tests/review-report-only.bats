@@ -84,6 +84,19 @@ check() { # check <status> [versions]
   check unsupported 4.2.0,3.13.0
 }
 
+@test "a directory marketplace install is read at its recorded path" {
+  at() { printf '{"scope":"user","installPath":"%s"}' "$1"; }
+  cached 4.2.0
+  install "$TMP/source/yellow-review" 4.2.0
+  record "{\"yellow-review@dir\":[$(at "$TMP/source/yellow-review")]}"
+  check supported 4.2.0
+  install "$TMP/source/yellow-review" 3.9.0
+  record "{\"yellow-review@market\":[$(row 4.2.0)],\"yellow-review@dir\":[$(at "$TMP/source/yellow-review")]}"
+  check unsupported 4.2.0,3.9.0
+  rm "$TMP/source/yellow-review/.claude-plugin/plugin.json"
+  check unknown 4.2.0
+}
+
 @test "what cannot be proved is unknown" {
   record "{\"yellow-review@market\":[$(row 4.2.0)]}"
   check unknown
@@ -118,6 +131,7 @@ check() { # check <status> [versions]
   [[ "$phase" == *'lib/review-report-only.js"'*'only when `status` is `supported`'*'`<PR#> --report-only`'* ]]
   [[ "$phase" == *'Never call `/review:pr` without `--report-only`'* ]]
   [[ "$phase" != *'only the PR number'* ]]
+  [[ "$phase" == *"doesn't document \`--report-only\`, follow none of it"* ]]
   for word in missing unsupported unknown; do [[ "$phase" == *"**\`$word\`"* ]]; done
   [[ "$phase" == *'review failed: `<error>`'* ]]
 }
