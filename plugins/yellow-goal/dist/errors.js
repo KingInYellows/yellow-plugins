@@ -5,13 +5,51 @@ exports.stderrExcerpt = stderrExcerpt;
 exports.toGoalError = toGoalError;
 const MAX_DIAGNOSTIC_STRING = 200;
 const MAX_STDERR_EXCERPT = 1000;
-/** The end of the engine's stderr on one line, without control or formatting
- *  characters, or undefined when it holds no text. */
-function stderrExcerpt(stderr) {
-    const text = stderr
-        ?.toString('utf8')
-        .replace(/[\p{Cc}\p{Cf}]+/gu, ' ')
-        .trim();
+/** Bounds the redaction work on untrusted text. */
+const MAX_STDERR_SCAN_BYTES = 16_384;
+const REDACTED = '[REDACTED]';
+/** Shorter values, such as a flag set to `1`, are not credentials. */
+const MIN_SECRET_LENGTH = 8;
+/** Credential shapes, after yellow-core's `compound-staging.sh`. */
+const SECRET_PATTERNS = [
+    /-----BEGIN[A-Z ]*PRIVATE KEY-----.*?(?:-----END[A-Z ]*PRIVATE KEY-----|$)/g,
+    // The start of this block was discarded.
+    /^.*-----END[A-Z ]*PRIVATE KEY-----/g,
+    /\bsk-[A-Za-z0-9_-]{16,}/g,
+    /\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}/g,
+    /\b(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}/g,
+    /\b(?:[sr]k_live_|npm_|hf_|dckr_pat_|pypi-)[\w-]{20,}/g,
+    /\bxox[a-z]-[A-Za-z0-9-]{10,}/g,
+    /\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}/g,
+    /(?<=\b(?:Bearer|Basic) )[\w.~+/=-]{16,}/gi,
+    /(?<=\b[a-z][a-z0-9+.-]*:\/\/)[^\s/:@]*:[^\s/@]+(?=@)/gi,
+    /(?<=(?:api[_-]?key|token|secret|password|passwd)["'\\]{0,4} ?[:=] ?["'\\]{0,4})[^\s"'\\,;}]{8,}/gi,
+];
+/**
+ * The end of the engine's stderr on one line, or undefined when it holds no
+ * text. Credentials are redacted before the text is shortened, so a cut can
+ * never hide the prefix that identifies one. Whitespace, control and formatting
+ * characters become one space, and dash runs are shortened so the text cannot
+ * close the fence it is shown in.
+ */
+function stderrExcerpt(stderr, { env = {}, cut = false } = {}) {
+    if (!stderr)
+        return undefined;
+    let text = stderr
+        .subarray(-MAX_STDERR_SCAN_BYTES)
+        .toString('utf8')
+        .replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ');
+    if (cut || stderr.length > MAX_STDERR_SCAN_BYTES)
+        text = text.replace(/^\S*/, '');
+    for (const [name, raw] of Object.entries(env)) {
+        const value = raw?.trim() ?? '';
+        if (value.length >= MIN_SECRET_LENGTH &&
+            /key|token|secret|password/i.test(name))
+            text = text.replaceAll(value, REDACTED);
+    }
+    for (const pattern of SECRET_PATTERNS)
+        text = text.replace(pattern, REDACTED);
+    text = text.replace(/-{3,}/g, '--').trim();
     return text ? text.slice(-MAX_STDERR_EXCERPT) : undefined;
 }
 function capDiagnostic(value) {
@@ -131,10 +169,10 @@ class GoalEngineError extends Error {
         this.engineStderr = extras.engineStderr;
     }
     /** This error as reported once the approved run had been started. */
-    afterApprovedStart(stderr) {
+    afterApprovedStart(engineStderr) {
         if (RUN_NEVER_STARTED.includes(this.code))
             return this;
-        return new GoalEngineError(this.code, this.message, { ...this, engineStderr: this.engineStderr ?? stderrExcerpt(stderr) }, { retryable: false, recoveryAction: APPROVED_RUN_RECOVERY_ACTION });
+        return new GoalEngineError(this.code, this.message, { ...this, engineStderr: this.engineStderr ?? engineStderr }, { retryable: false, recoveryAction: APPROVED_RUN_RECOVERY_ACTION });
     }
     toJson() {
         return {

@@ -711,7 +711,10 @@ async function handleViolationRun(mode, start, event) {
   await writeOut(`${'x'.repeat(1_048_576)}\n`);
   await delay(100);
   writeBundleRecord('fake-end.json', { endedBy });
-  await writeStderr({ code: 'RUN_WORKER_FAILED', message: 'fake end' });
+  await writeStderr({
+    code: 'RUN_WORKER_FAILED',
+    message: `fake end ${process.env.ANTHROPIC_API_KEY ?? ''}`,
+  });
   process.exit(endedBy === 'signal' ? 1 : 0);
 }
 
@@ -833,7 +836,7 @@ async function handleRealRun() {
   } else if (mode === 'refusal') {
     stderrError = {
       code: 'APPROVAL_MISSING',
-      message: 'approval file is missing',
+      message: `approval file is missing ${process.env.ANTHROPIC_API_KEY ?? ''}`,
     };
     exitCode = Number(process.env.FAKE_PROVIDER_EXIT_CODE || '1');
   } else if (mode === 'refusal-fragment') {

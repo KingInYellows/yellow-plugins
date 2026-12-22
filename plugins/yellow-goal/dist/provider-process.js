@@ -73,6 +73,7 @@ function spawnProtocolChild(opts) {
         const stderrChunks = [];
         let stdoutBytes = 0;
         let stderrBytes = 0;
+        let stderrCut = false;
         const clearTimers = () => {
             if (sigkillTimer !== undefined)
                 clearTimeout(sigkillTimer);
@@ -207,8 +208,9 @@ function spawnProtocolChild(opts) {
             if (settled)
                 return;
             if (outputFailure !== undefined) {
-                const tail = Buffer.concat([...stderrChunks, chunk]).subarray(-FAILED_STDERR_TAIL_BYTES);
-                stderrChunks.splice(0, stderrChunks.length, tail);
+                const all = Buffer.concat([...stderrChunks, chunk]);
+                stderrCut ||= all.length > FAILED_STDERR_TAIL_BYTES;
+                stderrChunks.splice(0, stderrChunks.length, all.subarray(-FAILED_STDERR_TAIL_BYTES));
                 return;
             }
             stderrBytes += chunk.length;
@@ -233,7 +235,10 @@ function spawnProtocolChild(opts) {
                 const end = signal ?? `exit ${String(code)}`;
                 finish(() => reject(new errors_js_1.GoalEngineError(failure.code, `${failure.message}; later output was discarded until the engine ended (${end})`, {
                     localCause,
-                    engineStderr: (0, errors_js_1.stderrExcerpt)(Buffer.concat(stderrChunks)),
+                    engineStderr: (0, errors_js_1.stderrExcerpt)(Buffer.concat(stderrChunks), {
+                        env: opts.env,
+                        cut: stderrCut,
+                    }),
                 })));
                 return;
             }

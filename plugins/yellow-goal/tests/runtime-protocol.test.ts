@@ -884,6 +884,38 @@ describe('runReal — deadline and child environment', () => {
     }
   );
 
+  it.each(['late-violation', 'refusal-bad-exit'])(
+    'keeps the forwarded API key out of the reported stderr (%s)',
+    async (mode) => {
+      const bad = mode === 'refusal-bad-exit';
+      const deps = realDeps({ ANTHROPIC_API_KEY: 'plain-test-key' });
+      const err = await expectGoalError(
+        runReal(
+          bad
+            ? {
+                ...deps,
+                childEnvOverride: {
+                  ...deps.childEnvOverride,
+                  FAKE_PROVIDER_EXIT_CODE: '3',
+                },
+              }
+            : deps,
+          realInput({
+            authMode: 'api-key',
+            approvalPath: path.join(
+              scratchBase,
+              `mode-${bad ? 'refusal' : mode}.json`
+            ),
+          })
+        ),
+        'GOAL_PROTOCOL_INVALID'
+      );
+      expect(err.engineStderr).toContain(bad ? 'APPROVAL_MISSING' : 'fake end');
+      expect(err.engineStderr).toContain('[REDACTED]');
+      expect(JSON.stringify(err.toJson())).not.toContain('plain-test-key');
+    }
+  );
+
   it('gives only the approved run 30 s between SIGTERM and SIGKILL', async () => {
     const delays = await parentTimerDelays(() =>
       expectGoalError(

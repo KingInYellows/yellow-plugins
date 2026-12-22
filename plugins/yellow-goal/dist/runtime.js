@@ -701,7 +701,7 @@ async function runRealInScratch(deps, input, scratchDir) {
     }
     catch (err) {
         throw approvedRun.started && err instanceof errors_js_1.GoalEngineError
-            ? err.afterApprovedStart(approvedRun.stderr)
+            ? err.afterApprovedStart(approvedRun.engineStderr)
             : err;
     }
     finally {
@@ -853,7 +853,7 @@ async function runRealPhases(deps, input, scratchDir, lifecycle, approvedRun) {
             tapStdout: (chunk) => spendWatch.push(chunk),
             onOutputFailure,
         });
-        approvedRun.stderr = runResult.stderr;
+        approvedRun.engineStderr = (0, errors_js_1.stderrExcerpt)(runResult.stderr, { env });
     }
     catch (err) {
         attachRunDiagnostics(outputFailed && err instanceof errors_js_1.GoalEngineError

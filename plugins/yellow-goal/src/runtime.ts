@@ -1,6 +1,10 @@
 import { rmSync } from 'node:fs';
 
-import { GoalEngineError, type GoalErrorLocalCause } from './errors.js';
+import {
+  GoalEngineError,
+  stderrExcerpt,
+  type GoalErrorLocalCause,
+} from './errors.js';
 import { PINNED_ENGINE_VERSION } from './pin.js';
 import {
   APPROVED_RUN_SIGKILL_GRACE_MS,
@@ -1087,7 +1091,7 @@ async function runApproved(
 /** What the approved run got to, for errors raised after it. */
 interface ApprovedRunState {
   started: boolean;
-  stderr?: Buffer;
+  engineStderr?: string | undefined;
 }
 
 async function runRealInScratch(
@@ -1127,7 +1131,7 @@ async function runRealInScratch(
     );
   } catch (err) {
     throw approvedRun.started && err instanceof GoalEngineError
-      ? err.afterApprovedStart(approvedRun.stderr)
+      ? err.afterApprovedStart(approvedRun.engineStderr)
       : err;
   } finally {
     input.signal?.removeEventListener('abort', onCallerAbort);
@@ -1337,7 +1341,7 @@ async function runRealPhases(
         onOutputFailure,
       }
     );
-    approvedRun.stderr = runResult.stderr;
+    approvedRun.engineStderr = stderrExcerpt(runResult.stderr, { env });
   } catch (err) {
     attachRunDiagnostics(
       outputFailed && err instanceof GoalEngineError

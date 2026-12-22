@@ -128,6 +128,7 @@ export function spawnProtocolChild(
     const stderrChunks: Buffer[] = [];
     let stdoutBytes = 0;
     let stderrBytes = 0;
+    let stderrCut = false;
 
     const clearTimers = (): void => {
       if (sigkillTimer !== undefined) clearTimeout(sigkillTimer);
@@ -270,10 +271,13 @@ export function spawnProtocolChild(
     const onStderrData = (chunk: Buffer): void => {
       if (settled) return;
       if (outputFailure !== undefined) {
-        const tail = Buffer.concat([...stderrChunks, chunk]).subarray(
-          -FAILED_STDERR_TAIL_BYTES
+        const all = Buffer.concat([...stderrChunks, chunk]);
+        stderrCut ||= all.length > FAILED_STDERR_TAIL_BYTES;
+        stderrChunks.splice(
+          0,
+          stderrChunks.length,
+          all.subarray(-FAILED_STDERR_TAIL_BYTES)
         );
-        stderrChunks.splice(0, stderrChunks.length, tail);
         return;
       }
       stderrBytes += chunk.length;
@@ -320,7 +324,10 @@ export function spawnProtocolChild(
               `${failure.message}; later output was discarded until the engine ended (${end})`,
               {
                 localCause,
-                engineStderr: stderrExcerpt(Buffer.concat(stderrChunks)),
+                engineStderr: stderrExcerpt(Buffer.concat(stderrChunks), {
+                  env: opts.env,
+                  cut: stderrCut,
+                }),
               }
             )
           )
