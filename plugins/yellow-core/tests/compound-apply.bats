@@ -456,3 +456,63 @@ CASES
   run node "$HELPER" start
   [ "$status" -eq 2 ]
 }
+
+@test "a draft that does not fit its document is refused with the reason" {
+  refuses() { # refuses <message> [preview option]...
+    want="$1"
+    shift
+    run preview "$@"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"$want"* ]] || { echo "want: $want, got: $output"; return 1; }
+  }
+  report BOTH
+  refuses 'invalid route' --route BOGUS
+  sed -i 's/new-topic"/'"$(printf 'a%.0s' {1..51})"'"/' "$DIR/report.txt"
+  refuses 'invalid slug'
+  DOC_TEXT='No frontmatter.' report BOTH
+  refuses 'starts with frontmatter'
+  DOC_TEXT="${DOC_TEXT/category: logic-errors/category: code-quality}" report BOTH
+  refuses 'category differs'
+  MEMORY_TEXT='No heading.' report BOTH
+  refuses 'MEMORY.md draft starts with'
+  MEMORY_TEXT='' report MEMORY_ONLY
+  refuses 'needs a MEMORY.md draft'
+  amend_report "$OLD" 'Old topic'
+  sed -i 's/^## Update .*/## More/' "$DIR/report.txt"
+  refuses 'an amendment starts with'
+}
+
+@test "too many drafts, two for one document and exhausted suffixes are refused" {
+  many() { # many <count> <entry-json>
+    jq -nr --argjson n "$1" --argjson e "$2" \
+      '"COMPOUND_RESULT " + ({schema:1,status:"proposal",route:"DOC_ONLY",docs:[range($n)|$e]}|tojson),
+       (range($n)|"--- begin compound-doc-\(.+1) ---\n## Update — 2026-12-21\n\nMore.\n--- end compound-doc-\(.+1) ---")' \
+      >"$DIR/report.txt"
+  }
+  many 11 '{}'
+  run preview
+  [ "$status" -eq 2 ]
+  [[ "$output" == *'too many docs'* ]]
+  many 2 "{\"amend\":\"$OLD\",\"title\":\"Old topic\"}"
+  run preview
+  [ "$status" -eq 2 ]
+  [[ "$output" == *'two drafts for'* ]]
+  for n in '' -2 -3 -4 -5 -6 -7 -8 -9 -10; do touch "${DOC%.md}$n.md"; done
+  report DOC_ONLY
+  run preview
+  [ "$status" -eq 2 ]
+  [[ "$output" == *'too many slug collisions'* ]]
+}
+
+@test "the drafting agent cannot write or ask" {
+  agent="$(dirname "$HELPER")/../agents/workflow/knowledge-compounder.md"
+  front="$(awk '/^---$/ { n++; next } n == 1' "$agent")"
+  # `memory: project` adds Write and Edit unless they are denied by name.
+  denied="$(awk '/^disallowedTools:/ { p = 1; print; next } /^[^ ]/ { p = 0 } p' <<<"$front")"
+  allowed="$(awk '/^tools:/ { p = 1; print; next } /^[^ ]/ { p = 0 } p' <<<"$front")"
+  for tool in Write Edit MultiEdit AskUserQuestion; do
+    grep -qw "$tool" <<<"$denied"
+    run grep -w "$tool" <<<"$allowed"
+    [ "$status" -eq 1 ]
+  done
+}

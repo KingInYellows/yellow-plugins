@@ -443,14 +443,20 @@ aggregation rules change there, propagate the same change here.
     report to user, continue to next PR. Anything else non-`SUCCESS`:
     report the result's `recoveryAction`, continue to next PR.
 
-14. **Knowledge compounding** (mirrors review-pr.md Step 9a + 9b):
-    when P0/P1/P2 findings exist, print them as Step 9a's `review-findings`
-    block and make its `Skill` call (`/flow:compound --from-caller`), which asks
-    before it writes. When ruvector is available, record per-finding
-    using the same tiered-remember rules as `review-pr.md` Step 9b: **auto**
-    record P0/P1, **prompted** record P2 (via `AskUserQuestion` with default
-    yes), **skip** P3 entirely. Apply proper deduplication. On failure, log
-    a warning and continue.
+14. **Memory record** (mirrors review-pr.md Step 9b): when ruvector is
+    available, record per finding using the same tiered-remember rules:
+    **auto** record P0/P1, **prompted** record P2 (via `AskUserQuestion` with
+    default yes), **skip** P3 entirely. Apply proper deduplication. On failure,
+    log a warning and continue. Keep this PR's P0/P1/P2 findings for the end of
+    the loop.
+
+After the last PR, run **knowledge compounding** once (mirrors review-pr.md Step
+9a). Inside the loop, the files it saves would make `commit-resolve-fixes` refuse
+every later PR. When any PR that reached sub-step 14 has P0/P1/P2 findings, print
+them as one `review-findings` block, with `#<PR>` in front of each file, and make
+Step 9a's `Skill` call (`/flow:compound --from-caller`), which asks before it
+writes. On failure, log a warning and continue. Name the saved files in Step 5:
+they stay uncommitted on the last PR's branch.
 
 ### Step 5: Final Summary
 

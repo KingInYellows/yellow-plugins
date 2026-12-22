@@ -1533,6 +1533,15 @@ DIRTY_REF="$BATS_TEST_DIRNAME/../references/review-resolve-stack/dirty-tree-clea
   tr '\n' ' ' <"$DISP" | tr -s ' ' | grep -q '`-config.yml` is refused'
 }
 
+@test "review-all: compounding runs once, after the last PR's sub-step 14" {
+  # A file saved inside the loop makes commit-resolve-fixes refuse every later PR.
+  call=$(grep -n -- '--from-caller' "$REVIEW_ALL" | cut -d: -f1)
+  [ "$(wc -l <<<"$call")" -eq 1 ]
+  [ "$(grep -n '^After the last PR' "$REVIEW_ALL" | cut -d: -f1)" -lt "$call" ]
+  [ "$(grep -n '^14\. ' "$REVIEW_ALL" | cut -d: -f1)" -lt "$call" ]
+  [ "$(grep -n '^### Step 5' "$REVIEW_ALL" | cut -d: -f1)" -gt "$call" ]
+}
+
 @test "review-pr Step 9a: unattended runs stage learnings, attended runs hand off to /flow:compound" {
   KC="$BATS_TEST_DIRNAME/../references/review-pr/knowledge-compounding.md"
   step9a=$(awk '/^## Step 9a:/ { p = 1; next } /^## Step 9b:/ { p = 0 } p' "$KC")
