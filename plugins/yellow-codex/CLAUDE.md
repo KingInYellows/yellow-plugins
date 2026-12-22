@@ -38,9 +38,17 @@ reviews, a rescue path for stuck tasks, and an alternative research lens.
   `/codex:review`) use plain `codex exec` with `--output-schema` and a
   pre-written diff file — **not** `codex exec review`, which silently
   ignores `--output-schema` and returns unparsable prose.
-- **Sandbox modes:** `read-only` for review and analysis; `workspace-write` for
-  rescue and execution (Codex needs write access to debug, run tests, and stage
-  proposed fixes). Never use `danger-full-access`.
+- **Sandbox modes:** every `codex exec` call uses `read-only`. Never use
+  `workspace-write` or `danger-full-access`.
+- **Rescue is proposal-only:** `/codex:rescue` and `codex-executor` start Codex
+  only through `scripts/codex-propose.sh`, on the first call and the retry. The
+  parent shows the diffs, asks, checks that the target has not moved, and
+  applies the edits. `-s read-only` alone is not enough: an `allow` command rule
+  runs outside the sandbox, and `-c 'mcp_servers={}'` does not remove configured
+  servers (both observed on 0.140.0 and 0.179.0). The script's header has the
+  flags and why; it exits 78 instead of running Codex when isolation cannot be
+  shown. The "Rescue / Execution" snippet in `codex-patterns` predates this, so
+  neither surface loads that skill.
 - **Approval mode:** Always `-c 'approval_policy="never"'` for non-interactive
   agent use (`-a` exists only at the top level on 0.140.0; `codex exec` and
   `codex exec review` reject it). Sandbox is likewise set via
@@ -103,9 +111,10 @@ Report authenticated local state separately from unverified remote execution.
 - `review-findings.json` — JSON Schema for structured review output via
   `--output-schema`
 
-### Scripts (1)
+### Scripts (2)
 
 - `scripts/install-codex.sh` — invoked by `/codex:setup`
+- `scripts/codex-propose.sh` — the isolated Codex run behind rescue
 
 ## Model Selection
 
@@ -144,8 +153,10 @@ one diagnostics file and reads only those events (`codex-patterns`
 
 ## Testing
 
-`bats tests/` from the plugin directory (`redaction.bats` and
-`evidence.bats` — the blocking CI gate runs the whole directory).
+`bats tests/` from the plugin directory (the blocking CI gate runs the whole
+directory). `rescue-proposal.bats` replays rescue and the executor against a
+stand-in `codex` and checks the access each call asks for. It cannot show what
+the real CLI does with those flags.
 `evidence.bats` extracts `codex-reviewer`'s Step 6 findings `jq` and runs its
 output through yellow-council's real normalize, extract and verify helpers, so
 a format change that breaks `/council`'s evidence check fails here.
