@@ -66,8 +66,11 @@ Three-layer plugin where each layer is independently useful:
 - `failure-analyst` — CI failure diagnosis specialist (F01-F12 pattern matching)
 - `workflow-optimizer` — GitHub Actions workflow optimization specialist
 - `runner-diagnostics` — Deep runner infrastructure investigation
-- `runner-assignment` — Runner selection and `runs-on` optimization (spawned by
-  `/ci:setup-self-hosted`)
+- `runner-assignment` — Runner selection and `runs-on` recommendations (spawned
+  by `/ci:setup-self-hosted`). Read-only: agents cannot reach the user, so the
+  command asks and `lib/runner-assignment-edits.js` is the only writer. Keep the
+  `RUNNER_ASSIGNMENT_RESULT` line in the agent, the command and the helper in
+  step, and run `scripts/eval/runner-assignment/loopback.py` after changing them
 
 ### Skills (8)
 
@@ -247,11 +250,12 @@ bodies.
 
 ## Testing
 
-`bats tests/` from the plugin directory — six suites: `fake-exec`,
+`bats tests/` from the plugin directory — seven suites: `fake-exec`,
 `hook-parity`, `redaction` (gates `redact_secrets()` in
-`hooks/scripts/lib/redact.sh`), `resolve-runner-targets`, `ssh-safety`, and
-`validate` (input validators in `hooks/scripts/lib/validate.sh`). Shared
-harnesses: `tests/lib/redaction-fuzz.bash`, `tests/lib/hook-scenario.bash`.
+`hooks/scripts/lib/redact.sh`), `resolve-runner-targets`,
+`runner-assignment-edits`, `ssh-safety`, and `validate` (input validators in
+`hooks/scripts/lib/validate.sh`). Shared harnesses:
+`tests/lib/redaction-fuzz.bash`, `tests/lib/hook-scenario.bash`.
 `schemas/runner-targets.schema.json` is the validation contract for the
 runner-targets YAML.
 

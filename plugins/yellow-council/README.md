@@ -32,7 +32,12 @@ rapidfuzz` elsewhere). Run `/council:setup` to check them.
   bash "$TMP_INSTALLER"
   ```
 - **Codex CLI (optional)** — install `yellow-codex` plugin for Codex coverage.
-  Without it, the council runs with 3 of 4 reviewers.
+  Without it, the Codex slot is unavailable. Codex joins `/council review`
+  only: its reviewer rebuilds a Git diff and cannot read a plan, symptom or
+  question. It is also skipped, with the reason in the report, when that diff
+  would not match the one the other reviewers got: the diff is over 60K bytes
+  (so the pack is truncated), a file the diff deletes still exists locally, or
+  `HEAD` or the working tree changed meanwhile.
 
 ## Usage
 
@@ -53,8 +58,8 @@ The `/council` command takes a mode and arguments:
 /council review --single-pass
 ```
 
-Defaults to the upstream-tracking branch's merge-base when `--base` is omitted
-(matches yellow-codex's review default). `--single-pass` skips the
+Defaults to the merge-base with the branch's configured upstream when `--base`
+is omitted, or with `origin/main` when no upstream is configured. `--single-pass` skips the
 order-swapped second synthesis pass; it is accepted in every mode.
 
 ### `debug` — investigate a symptom
@@ -102,6 +107,10 @@ Each invocation produces:
 
 The user is asked for confirmation before the report file is written.
 
+**Antigravity failures.** When an `agy` call fails, the report shows the error
+class and exit code, or the reset time for a quota error, not the CLI's own
+message. Run `agy` in a terminal to see the full message.
+
 > **Redaction is best-effort, not a guarantee.** The 11-pattern pass catches
 > API keys, tokens and cleanly-formatted PEM private key blocks. It classifies
 > a key block once, when it sees the `BEGIN` marker, and only treats the block
@@ -141,14 +150,16 @@ The user is asked for confirmation before the report file is written.
 |---|---|---|
 | Claude | in-process reviewer | Anthropic |
 | Codex | `codex` via yellow-codex | OpenAI |
-| Gemini | Antigravity CLI (`agy`) | Google |
+| Gemini | Antigravity CLI (`agy`) | Unknown when unpinned |
 | OpenCode | `opencode`, DeepSeek V4 Pro via OpenRouter by default | DeepSeek (a lineage outside the big three) |
 
-`/council` resolves each slot's model before it fans out, prints a
-`COUNCIL_MODELS:` line, shows the resolved models in the report header, and warns
-(without blocking) when two slots share a lineage, for example
-`COUNCIL_OPENCODE_MODEL=openai/gpt-5.4` alongside Codex. Lineage detection is
-best-effort: codex's model may be unreadable, and `agy` has no model field.
+`/council` resolves each slot's model from configuration before it fans out,
+prints a `COUNCIL_MODELS:` line, shows it in the report header, and warns
+(without blocking) when two slots share a known lineage, for example
+`COUNCIL_OPENCODE_MODEL=openai/gpt-5.4` alongside Codex. These are configured
+models, not observed ones. `agy` picks the Gemini slot's model itself, so that
+slot is `agy-default(unknown)` and never triggers a warning: no warning does not
+prove that the reviewers are independent.
 
 Codex findings quote their cited line as `Evidence:` and are verified like
 the other reviewers'. A finding Codex returns without a quote is `no-evidence`

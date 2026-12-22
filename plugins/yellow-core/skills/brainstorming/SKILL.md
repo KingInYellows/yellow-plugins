@@ -23,10 +23,10 @@ approach formatting, and research escalation decisions.
 ### Question Techniques
 
 **One question at a time.** Never batch multiple questions. Each answer
-constrains the next question — emit one, block for input, then proceed.
+constrains the next question — emit one, wait for its answer, then proceed.
 
 **Multiple choice when options are natural.** If 2-4 concrete options exist,
-present them via AskUserQuestion rather than asking open-ended questions.
+present them as options rather than asking open-ended questions.
 Reserve free-text for truly open problems.
 
 **Broad to narrow.** Sequence: purpose/problem → users/audience → constraints →

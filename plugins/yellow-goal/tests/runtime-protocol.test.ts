@@ -845,10 +845,7 @@ describe('runReal — deadline and child environment', () => {
   it('forwards a request or approval path named approve', async () => {
     const approvalPath = path.join(scratchBase, 'approve');
     fs.writeFileSync(approvalPath, '{}\n');
-    await runReal(
-      realDeps(),
-      realInput({ request: 'approve', approvalPath })
-    );
+    await runReal(realDeps(), realInput({ request: 'approve', approvalPath }));
     const runInvocation = readCapture().find((entry) =>
       entry.argv.includes('agx-claude-code')
     );
@@ -857,6 +854,34 @@ describe('runReal — deadline and child environment', () => {
     expect(runInvocation?.argv.at(-1)).toBe('approve');
     expect(runInvocation?.argv[1]).not.toBe('approve');
   });
+
+  it.each([
+    ['late-violation', 'timeout'],
+    ['late-framing', 'timeout'],
+    ['start-violation', 'signal'],
+    ['violation-then-overspend', 'signal'],
+  ])(
+    'never SIGKILLs an approved run over rejected output (%s)',
+    async (mode, endedBy) => {
+      const bundleDir = path.join(scratchBase, 'bundle');
+      const err = await expectGoalError(
+        runReal(
+          realDeps(),
+          realInput({
+            approvalPath: path.join(scratchBase, `mode-${mode}.json`),
+            bundleDir,
+          })
+        ),
+        'GOAL_PROTOCOL_INVALID'
+      );
+      expect(err.message).toContain('check the spend ledger and bundle');
+      expect(
+        JSON.parse(
+          fs.readFileSync(path.join(bundleDir, 'fake-end.json'), 'utf8')
+        )
+      ).toEqual({ endedBy });
+    }
+  );
 
   it('rejects a refusal that exits with a status other than 1', async () => {
     const err = await expectGoalError(
@@ -893,9 +918,7 @@ describe('runReal — deadline and child environment', () => {
     );
     for (const invocation of readCapture()) {
       expect(invocation.env['ANTHROPIC_API_KEY']).toBeUndefined();
-      expect(invocation.env['HOME']).toBe(
-        path.join(scratchBase, 'op', 'home')
-      );
+      expect(invocation.env['HOME']).toBe(path.join(scratchBase, 'op', 'home'));
     }
   });
 });

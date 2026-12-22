@@ -50,8 +50,19 @@ Examples:
 - `fix/ENG-456-login-redirect`
 - `refactor/ENG-789-api-cleanup`
 
-Issue ID extraction pattern: `[A-Z]{2,5}-[0-9]{1,6}` (case-sensitive, first
-match wins). Always validate the extracted ID via `get_issue` before use.
+Issue ID extraction pattern: `[A-Z]{2,7}-[0-9]{1,6}` (case-sensitive, first
+match wins). Linear team keys have at most seven characters; skip a match with a
+letter or digit directly before or after it, so a longer key is never cut to a
+shorter one. Always validate the extracted ID via `get_issue` before use.
+
+**Lowercase branch names.** Linear's "Copy git branch name" gives lowercase
+names such as `feature/claude-444-short-title`. When a branch has no uppercase
+ID, take a candidate from the start of its last path segment only:
+`[A-Za-z]{2,7}-[0-9]{1,6}` followed by `-` or the end of the name, uppercased.
+Ordinary names match too (`fix-12`, `utf-8-bom`), so the candidate counts only
+when `get_issue` returns an issue with exactly that identifier. If it finds
+none, treat the branch as having no issue ID; that is not an error. If the call
+fails for another reason, report the failure and stop.
 
 ## Issue Writing Tips
 
@@ -143,7 +154,7 @@ Do NOT hardcode status names. Always fetch valid statuses from
 
 All `$ARGUMENTS` values are user input and must be validated before use:
 
-- **Issue IDs:** Must match `^[A-Z]{2,5}-[0-9]{1,6}$` exactly. Reject anything
+- **Issue IDs:** Must match `^[A-Z]{2,7}-[0-9]{1,6}$` exactly. Reject anything
   else.
 - **Titles/descriptions:** Max 500 characters. Strip HTML tags before passing to
   API.
@@ -207,6 +218,10 @@ implies intent to move to "In Review"). Tier 2 preserves the original M3
 behavior for all terminal transitions. Agents that modify Linear state outside
 the two-tier model (e.g., custom status updates) must still use Tier 2
 confirmation.
+
+Subagents cannot ask the user: Claude Code gives them no `AskUserQuestion`. An
+agent returns the transition as a proposal, and the session that started it asks
+and applies it (`linear-pr-linker`).
 
 Read-only agents never modify state.
 
@@ -360,9 +375,10 @@ squash commit message from the PR title and description, so the words must be
 in the PR description. Graphite builds that description from the commit body.
 The writers (`smart-submit`, `gt-amend`, `/flow:work`) cannot call Linear, so
 the ID rule is text-only and identical in each of them (a content test pins the
-copies):
+copies). `/flow:work` does not have the lowercase rule yet:
 
-Take the Linear ID only from the last path segment of the branch name, which must start with `[A-Z]{2,5}-[0-9]{1,6}` followed by `-` or the end of the name, or from the stack item's `Linear:` field; ignore IDs mentioned anywhere else.
+Take the Linear ID only from the last path segment of the branch name, which must start with `[A-Z]{2,7}-[0-9]{1,6}` followed by `-` or the end of the name, or from the stack item's `Linear:` field; ignore IDs mentioned anywhere else.
+In that same position a lowercase ID, as in the branch names Linear copies (`claude-444-short-title`), counts only after the user confirms it: uppercase it and ask through `AskUserQuestion` whether the commit is `Part of` it, `Closes` it or gets no line, and write no line without that answer.
 
 End the commit body with `Part of <ISSUE-ID>`, or with `Closes <ISSUE-ID>` only
 on the one commit that completes the issue: the topmost stack item that carries
@@ -402,9 +418,10 @@ stderr. This mapping is the one every consumer uses:
 Always quote variables when handling Linear-derived data:
 
 ```bash
-# Extract issue ID from branch name
+# Extract issue ID from branch name (uppercase only; see "Lowercase branch
+# names" above for the fallback)
 branch_name="$(git branch --show-current)"
-issue_id="$(printf '%s' "$branch_name" | grep -oE '[A-Z]{2,5}-[0-9]{1,6}' | head -n1)"
+issue_id="$(printf '%s' "$branch_name" | grep -oE '(^|[^A-Za-z0-9])[A-Z]{2,7}-[0-9]{1,6}($|[^A-Za-z0-9])' | grep -oE '[A-Z]{2,7}-[0-9]{1,6}' | head -n1)"
 
 # Validate before use
 if [ -z "$issue_id" ]; then

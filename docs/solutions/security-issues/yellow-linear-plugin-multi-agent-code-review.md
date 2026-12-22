@@ -264,8 +264,6 @@ Recommended for all plugin PRs going forward.
 
 ## Related Documentation
 
-- [PR #5 Review (yellow-core)](./claude-code-plugin-review-fixes.md) —
-  Established shell script security patterns
 - [Plugin Validation Guide](/docs/plugin-validation-guide.md) — Schema and
   manifest validation rules
 - [Validation Guide](/docs/validation-guide.md) — Marketplace catalog validation

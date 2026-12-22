@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# codex-scope.sh — bind the Codex leg of /council review to the packed diff.
+#
+# codex-reviewer never reads the council pack: it rebuilds
+# `git diff <base>...HEAD` in the live checkout. This script answers one
+# question for the orchestrator: would that rebuilt diff be the one in the pack?
+#
+#   record <base> <head> <pack-file>   run once, on the final staged pack
+#   check <base> <head> <diff> <tree>  run right before and right after Codex,
+#                                      with the values `record` printed
+#   discard <suffix>                   drop the output of a run that failed check:
+#                                      /tmp/council-codex-fenced-<suffix>.txt
+#
+# record and check print exactly one line, and always exit 0:
+#   CODEX_SCOPE=ok base=<oid> head=<oid> diff=<id> tree=<id>
+#   CODEX_SCOPE=skip reason=<text>
+# Treat anything other than a CODEX_SCOPE=ok line as skip. The script never
+# writes to the repository. Run it with bash, never source it.
+set -u
+export LC_ALL=C
+
+# The diff budget in council-patterns "Diff Truncation Algorithm". Above it the
+# pack holds a truncated diff, and Codex would review bytes no one else saw.
+MAX_DIFF_BYTES=60000
+WORK=''
+
+cleanup() { [ -z "$WORK" ] || rm -rf -- "$WORK"; }
+trap cleanup EXIT
+
+skip() {
+  printf 'CODEX_SCOPE=skip reason=%s\n' "$1"
+  exit 0
+}
+
+is_oid() {
+  case "$1" in '' | *[!0-9a-f]*) return 1 ;; esac
+  [ "${#1}" -eq 40 ] || [ "${#1}" -eq 64 ]
+}
+
+# measure <base> <head> — set DIFF_ID and TREE_ID, leaving the diff in
+# $WORK/diff, or skip. Uses the same plain `git diff` codex-reviewer runs, so
+# the user's diff configuration applies to both.
+measure() {
+  local bytes top path
+  if ! is_oid "$1" || ! is_oid "$2"; then
+    skip 'the base or head is not a full commit ID'
+  fi
+  [ "$(git rev-parse --verify --quiet 'HEAD^{commit}')" = "$2" ] \
+    || skip 'HEAD moved after the pack was built'
+  WORK=$(mktemp -d) || skip 'cannot create a private temporary directory'
+  git diff "$1...HEAD" >"$WORK/diff" 2>/dev/null || skip 'git diff failed for the review range'
+  git diff HEAD >"$WORK/tree" 2>/dev/null || skip 'git diff failed for the working tree'
+  # `git diff HEAD` does not see an untracked file at a path the range deletes,
+  # but Codex may read any path the diff names.
+  top=$(git rev-parse --show-toplevel) || skip 'cannot find the working tree'
+  git diff --no-renames --diff-filter=D --name-only -z "$1...HEAD" >"$WORK/deleted" 2>/dev/null \
+    || skip 'git diff failed for the deleted paths'
+  while IFS= read -r -d '' path; do
+    if [ -f "$top/$path" ] || [ -L "$top/$path" ]; then
+      skip 'a file the review diff deletes still exists in the working tree'
+    fi
+  done <"$WORK/deleted"
+  bytes=$(wc -c <"$WORK/diff") || skip 'cannot measure the review diff'
+  [ "$bytes" -gt 0 ] || skip 'the review diff is empty'
+  [ "$bytes" -le "$MAX_DIFF_BYTES" ] || skip 'the pack holds a truncated diff'
+  DIFF_ID=$(git hash-object --stdin <"$WORK/diff") || skip 'cannot identify the review diff'
+  TREE_ID=$(git hash-object --stdin <"$WORK/tree") || skip 'cannot identify the working tree'
+}
+
+# pack_holds_diff <diff> <pack> — the diff appears in the pack as one
+# contiguous run of lines. Trailing whitespace is ignored: a pack written by a
+# model does not keep it reliably.
+pack_holds_diff() {
+  awk '
+    FNR == 1 { file++ }
+    { sub(/[ \t\r]+$/, ""); text[file] = text[file] "\n" $0 }
+    END { exit !(file == 2 && index(text[2] "\n", text[1] "\n")) }
+  ' "$1" "$2"
+}
+
+ok() {
+  printf 'CODEX_SCOPE=ok base=%s head=%s diff=%s tree=%s\n' "$1" "$2" "$DIFF_ID" "$TREE_ID"
+}
+
+case "${1:-}:$#" in
+  record:4)
+    if [ ! -f "$4" ] || [ -L "$4" ]; then skip 'the staged pack is missing'; fi
+    measure "$2" "$3"
+    pack_holds_diff "$WORK/diff" "$4" || skip 'the pack does not hold the full review diff'
+    ok "$2" "$3"
+    ;;
+  check:5)
+    measure "$2" "$3"
+    [ "$DIFF_ID" = "$4" ] || skip 'the review diff changed after the pack was built'
+    [ "$TREE_ID" = "$5" ] || skip 'the working tree changed after the pack was built'
+    ok "$2" "$3"
+    ;;
+  discard:2)
+    # Refuse any suffix codex-reviewer's mktemp could not have minted.
+    fenced="/tmp/council-codex-fenced-$2.txt"
+    case "$2" in
+      *[!A-Za-z0-9]*) ;;
+      ??????)
+        if [ -f "$fenced" ] && [ ! -L "$fenced" ] && [ -O "$fenced" ]; then
+          rm -f -- "$fenced"
+          exit
+        fi
+        ;;
+    esac
+    printf '[council] Warning: did not remove the discarded Codex output; path refused or file missing\n' >&2
+    ;;
+  *)
+    skip 'codex-scope.sh was called with the wrong arguments'
+    ;;
+esac

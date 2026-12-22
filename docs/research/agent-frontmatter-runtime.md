@@ -27,8 +27,8 @@ pairs from the shipped files and need no Claude Code installation. The smoke che
 the argument inside the expanded user text block containing the command
 heading. The warm-up, command and follow-up must share one session ID. The
 probe identifies each parent request by its current user prompt. The warm-up
-must use Opus. A fork must resume on that exact model, and a direct command
-must resume on its command model.
+must use Opus. After either profile, the session must resume on that exact
+model.
 Before resuming the parent, the probe requires the CLI to return the exact
 completion marker for that command and profile. A launch receipt fails even
 if the expected model started and the turn count matched.
@@ -75,11 +75,15 @@ receipt or an early exit alone cannot establish the limit outcome.
 | `maxTurns: 1` | 1 | Present |
 | `omitClaudeMd: true` | 3 | Absent from all 3 |
 
-On December 12, 2026, the parent retained its project marker and each child
-used the requested Haiku model. All six direct commands took one main turn
-and the next turn used the command model. All six foreground forks took zero
-main turns, ran on their pinned model with the supplied argument and resumed
-on Opus. These scripted replies verify dispatch and field handling only.
+On December 12, 2026, with Claude Code 2.1.335, the parent retained its
+project marker and each child used the requested Haiku model. All six direct
+commands took one main turn and the next turn used the command model. All six
+foreground forks took zero main turns, ran on their pinned model with the
+supplied argument and resumed on Opus. On December 22, with Claude Code
+2.1.355, the turn counts and command models were the same, but the session
+also resumed on Opus after all six direct commands. The probe now requires
+that, so it fails on 2.1.335. These scripted replies verify dispatch and field
+handling only.
 Quality, interactive consent and cache hit share require live trials.
 Running the fixture as the main session with `--agent` exercises different
 loading semantics.

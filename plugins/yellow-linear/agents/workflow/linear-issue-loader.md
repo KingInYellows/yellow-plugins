@@ -55,8 +55,15 @@ git branch --show-current
 
 If git exits non-zero or is unavailable (exit code 127), report: '[linear-issue-loader] Not in a git repository or git not available. Provide the issue ID explicitly.' and stop.
 
-Extract the first match of pattern `[A-Z]{2,5}-[0-9]{1,6}` (case-sensitive) from
-the branch name.
+Extract the first match of pattern `[A-Z]{2,7}-[0-9]{1,6}` (case-sensitive) from
+the branch name, with no letter or digit directly before or after it.
+
+With no match, try the last path segment for a lowercase ID, as in the branch
+names Linear copies: `[A-Za-z]{2,7}-[0-9]{1,6}` at its start, followed by `-` or
+the end of the name, uppercased. It may be an ordinary name such as `fix-12`, so
+it counts only if `get_issue` returns an issue with exactly that identifier. If
+there is no such issue, treat the branch as having no ID. If the call
+fails for another reason, report the failure and stop.
 
 If no issue ID found or the branch name cannot be determined (for example, in a
 detached HEAD state or when git metadata is unavailable):

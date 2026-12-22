@@ -262,36 +262,6 @@ only" advisory.
 Launch 10+ specialized agents in parallel. Synthesis step must deduplicate
 overlapping findings across agents.
 
-## Cross-References
-
-### Path Traversal
-
-- [Shell script security patterns (PR #5)](claude-code-plugin-review-fixes.md) —
-  `validate_name()` precedent
-- [Agent workflow security](agent-workflow-security-patterns.md) — Pattern 3:
-  derived path validation
-- [Ruvector security audit](yellow-ruvector-plugin-security-audit.md) — C1: hook
-  path validation
-
-### Queue Security and Concurrency
-
-- [Ruvector architecture review](../architecture-reviews/2026-02-11-yellow-ruvector-plugin-architecture-review.md)
-  — Decision 2: queue design
-- [Ruvector security audit](yellow-ruvector-plugin-security-audit.md) — H1:
-  queue injection, L2: TOCTOU
-
-### Shell Script Patterns
-
-- [GitHub GraphQL shell patterns](../code-quality/github-graphql-shell-script-patterns.md)
-  — jq error capture, JSON construction
-- [Plugin authoring patterns](../code-quality/plugin-authoring-review-patterns.md)
-  — doc-to-code drift, numeric verification
-
-### Prompt Injection
-
-- [Agent workflow security](agent-workflow-security-patterns.md) — Pattern 2:
-  safety boundaries
-
 ## Review Agents Used
 
 | Agent                          | Focus           | Key Findings                 |

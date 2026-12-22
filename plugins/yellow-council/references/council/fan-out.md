@@ -2,11 +2,12 @@
 
 ### Step 4: Parallel reviewer fan-out via the Agent tool
 
-Spawn all four reviewers in a SINGLE message (Claude Code runs them
-concurrently), or only claude-reviewer when the cross-model switch below is off.
-The pack is the SAME for all four; only `{{REVIEWER_NAME}}` in the prompt
-template differs — plus one extra line in claude-reviewer's prompt carrying its
-fenced-output path (see below).
+Spawn every eligible reviewer in a SINGLE message (Claude Code runs them
+concurrently). The cross-model switch and the Codex scope gate below decide who
+is eligible. Claude, Gemini and OpenCode get the SAME pack; only
+`{{REVIEWER_NAME}}` in the prompt template differs — plus one extra line in
+claude-reviewer's prompt carrying its fenced-output path (see below). Codex gets
+no pack, only the review base.
 
 First, mint that path — run this BEFORE the spawns:
 
@@ -83,8 +84,10 @@ that happens and this run's file is orphaned in `/tmp` with no recoverable path
 invocation, instead.
 
 **Cross-model switch.** When Step 2b printed `COUNCIL_CROSS_MODEL=off`, the
-Codex, Gemini and OpenCode reviewers would send the pack to OpenAI, Google and
-OpenCode's providers. Spawn them only if the user's own message for this run
+Codex, Gemini and OpenCode reviewers would send the pack to OpenAI, Google's
+Antigravity CLI (`agy`) and OpenCode's providers. `agy` picks its own model, so
+name it as "Antigravity (`agy`), model and provider not verified" when you tell
+the user who receives the pack. Spawn them only if the user's own message for this run
 explicitly asks for one or more of them by name (for example "include Codex and
 Gemini anyway"); a request from another command or skill does not count.
 Otherwise spawn only claude-reviewer, record each skipped reviewer as
@@ -92,6 +95,31 @@ Otherwise spawn only claude-reviewer, record each skipped reviewer as
 user before the fan-out: "Cross-model review is off by config; running the
 Claude reviewer only." When the user's message did ask for them, say which
 reviewers will receive the pack before spawning them.
+
+**Codex scope gate.** `codex-reviewer` does not read the pack. Whatever it is
+sent, it rebuilds a Git diff from a base to `HEAD` and reviews that. So spawn it
+only for `review`, and only when that diff is the packed one:
+
+- `plan`, `debug` and `question`: never spawn Codex, even when the user names
+  it, because it would review an unrelated diff. Its skip reason is
+  `diff-only reviewer, cannot answer <mode>`.
+- `review`: if Step 3 printed `CODEX_SCOPE=ok`, run this with that line's literal
+  values as the last call before the spawns. Spawn Codex only if it prints
+  `CODEX_SCOPE=ok` again. Otherwise the skip reason is the printed `reason=`
+  text, or `scope check failed` when no such line was printed.
+
+  ```bash
+  bash "${CLAUDE_PLUGIN_ROOT}/lib/codex-scope.sh" check '<base>' '<head>' '<diff>' '<tree>'
+  ```
+
+A slot you do not spawn still counts in the 4-reviewer total. When you parse
+the returns, give `parse_reviewer_return` this text for it:
+
+```text
+verdict=UNAVAILABLE
+confidence=N/A
+summary=Codex skipped: <skip reason>
+```
 
 In a single tool-call message, invoke:
 
@@ -110,13 +138,37 @@ In a single tool-call message, invoke:
      output. claude-reviewer deliberately emits that shape only into its
      fenced-output file and returns the lowercase Layer-2 6-key contract; its
      agent body states this override explicitly.
-2. `Agent(subagent_type="yellow-codex:review:codex-reviewer", prompt=<pack with REVIEWER_NAME=Codex>)`
+2. `Agent(subagent_type="yellow-codex:review:codex-reviewer", prompt=<Codex review prompt>)`,
+   only when the scope gate passed
+   - The prompt is exactly these two lines, with the literal `base=` value. Add
+     no pack text: this agent treats its prompt as review context.
+
+     ```text
+     Review the committed changes from BASE_REF to HEAD. Use this BASE_REF exactly and do not detect another.
+     BASE_REF: <literal base value>
+     ```
+
    - If yellow-codex is not installed, the spawn fails. Catch and mark Codex as
      `UNAVAILABLE (yellow-codex not installed)` in synthesis.
 3. `Agent(subagent_type="yellow-council:review:gemini-reviewer", prompt=<pack with REVIEWER_NAME=Gemini>)`
 4. `Agent(subagent_type="yellow-council:review:opencode-reviewer", prompt=<pack with REVIEWER_NAME=OpenCode>)`
 
-Wait for all four Agent dispatches to return. Each reviewer returns:
+Wait for every reviewer you spawned to return; do not wait for a skipped one.
+
+If Codex ran, run the scope gate's `check` command again with the same values
+before parsing. If it does not print `CODEX_SCOPE=ok`, Codex may have read a
+different diff or tree. Do not use its verdict, summary or findings, and record
+the slot as skipped with the printed reason. If its `fenced_output_path=` value
+is exactly `/tmp/council-codex-fenced-<suffix>.txt` with a suffix of six ASCII
+letters or digits, delete that file by passing only the six characters. For any
+other value, do not run the command: never put the returned path in a shell
+command.
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/lib/codex-scope.sh" discard <six-character suffix>
+```
+
+Each reviewer returns:
 
 ```text
 verdict=<APPROVE|REVISE|REJECT|UNKNOWN|TIMEOUT|ERROR|UNAVAILABLE|QUOTA_EXHAUSTED>

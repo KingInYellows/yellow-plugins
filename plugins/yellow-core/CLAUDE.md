@@ -71,6 +71,11 @@ it before editing a command, library or the staging pipeline.
 - Background compounding: `staging-reviewer` (drain orchestrator),
   `staging-scorer` (Haiku), `staging-promoter` (non-interactive writer; its
   `disallowedTools: [AskUserQuestion]` is load-bearing, enforced by RULE 14)
+- Subagents cannot reach the user. `brainstorm-orchestrator` returns a
+  `BRAINSTORM_RESULT` line (one question or a draft), and `/flow:brainstorm` asks,
+  resumes it with SendMessage and writes the file only after Save. `ideation`
+  hands off to the command, never to the agent. Run `scripts/eval/brainstorm/`
+  after editing either file.
 - `knowledge-compounder` and `staging-scorer` both gate writes on the
   durable-bar counterfactual (ported from Compound Engineering). The paragraph
   between the `durable-bar` markers must stay byte-identical in both files;
@@ -198,10 +203,13 @@ the reference.
 - `run-github-stack-runtime.js` — entry to github-workflow's runtime;
   yellow-review, yellow-debt, yellow-devin and yellow-semgrep ship
   byte-identical copies
+- `review-report-only.js` — whether the active yellow-review supports
+  `--report-only`; `/flow:work` Phase 5 skips the review unless it says so
 - `context-observer.py`, `statusline-settings.py` (only writer of
   `statusLine.command`), `jev-category-eval.py` (manual, offline)
 - `run-research-helper.sh` — check `claude plugin list --json` at the Git root
-  and any distinct explicit session directory. Require the reported install
+  and any distinct explicit session directory (two calls on purpose, 10 s limit
+  each via `perl`, else `timeout` or `gtimeout`). Require the reported install
   path to match the source sibling or a version in the same marketplace.
   Reject mixed explicit and missing paths. When both queries omit paths,
   rank registry installs within the enabled session scopes. Use the data directory for the matching plugin ID only, including

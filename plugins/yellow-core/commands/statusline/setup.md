@@ -153,7 +153,8 @@ printf '\n=== Context Observer ===\n'
 { IFS= read -r _sl_root && ! IFS= read -r _sl_extra; } <<'YP_SL_842a641666d093f99a2051b0c008de65' || exit 1
 ${CLAUDE_PLUGIN_ROOT}
 YP_SL_842a641666d093f99a2051b0c008de65
-case "$_sl_root/" in /|*//*|*/./*|*/../*) exit 1 ;; /*) ;; *) exit 1 ;; esac
+case "$_sl_root" in [A-Za-z]:[\\/]*) case "$OSTYPE" in msys | cygwin) _sl_root=${_sl_root//\\//} ;; *) printf 'Unsupported plugin path: %s\n' "$_sl_root" >&2; exit 1 ;; esac ;; esac
+case "$_sl_root/" in /|*//*|*/./*|*/../*) exit 1 ;; /*|[A-Za-z]:/*) ;; *) printf 'Unsupported plugin path: %s\n' "$_sl_root" >&2; exit 1 ;; esac
 [ ! -L "$_sl_root" ] && [ ! -L "$_sl_root/lib" ] && [ ! -L "$_sl_root/lib/statusline-settings.py" ] || exit 1
 [ -f "$_sl_root/lib/statusline-settings.py" ] && [ -r "$_sl_root/lib/statusline-settings.py" ] || exit 1
 python3 "$_sl_root/lib/statusline-settings.py" status --session --revision --settings "$CONFIG/settings.json" \
@@ -313,7 +314,8 @@ CONFIG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 { IFS= read -r _sl_root && ! IFS= read -r _sl_extra; } <<'YP_SL_842a641666d093f99a2051b0c008de65' || exit 1
 ${CLAUDE_PLUGIN_ROOT}
 YP_SL_842a641666d093f99a2051b0c008de65
-case "$_sl_root/" in /|*//*|*/./*|*/../*) exit 1 ;; /*) ;; *) exit 1 ;; esac
+case "$_sl_root" in [A-Za-z]:[\\/]*) case "$OSTYPE" in msys | cygwin) _sl_root=${_sl_root//\\//} ;; *) printf 'Unsupported plugin path: %s\n' "$_sl_root" >&2; exit 1 ;; esac ;; esac
+case "$_sl_root/" in /|*//*|*/./*|*/../*) exit 1 ;; /*|[A-Za-z]:/*) ;; *) printf 'Unsupported plugin path: %s\n' "$_sl_root" >&2; exit 1 ;; esac
 [ ! -L "$_sl_root" ] && [ ! -L "$_sl_root/lib" ] && [ ! -L "$_sl_root/lib/statusline-settings.py" ] || exit 1
 [ -f "$_sl_root/lib/statusline-settings.py" ] && [ -r "$_sl_root/lib/statusline-settings.py" ] || exit 1
 python3 "$_sl_root/lib/statusline-settings.py" backup --session --expected-entry STEP1_REVISION \
@@ -342,7 +344,8 @@ CONFIG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 { IFS= read -r _sl_root && ! IFS= read -r _sl_extra; } <<'YP_SL_842a641666d093f99a2051b0c008de65' || exit 1
 ${CLAUDE_PLUGIN_ROOT}
 YP_SL_842a641666d093f99a2051b0c008de65
-case "$_sl_root/" in /|*//*|*/./*|*/../*) exit 1 ;; /*) ;; *) exit 1 ;; esac
+case "$_sl_root" in [A-Za-z]:[\\/]*) case "$OSTYPE" in msys | cygwin) _sl_root=${_sl_root//\\//} ;; *) printf 'Unsupported plugin path: %s\n' "$_sl_root" >&2; exit 1 ;; esac ;; esac
+case "$_sl_root/" in /|*//*|*/./*|*/../*) exit 1 ;; /*|[A-Za-z]:/*) ;; *) printf 'Unsupported plugin path: %s\n' "$_sl_root" >&2; exit 1 ;; esac
 [ ! -L "$_sl_root" ] && [ ! -L "$_sl_root/lib" ] && [ ! -L "$_sl_root/lib/statusline-settings.py" ] || exit 1
 [ -f "$_sl_root/lib/statusline-settings.py" ] && [ -r "$_sl_root/lib/statusline-settings.py" ] || exit 1
 python3 "$_sl_root/lib/statusline-settings.py" statusline --session --settings "$CONFIG/settings.json" \
@@ -396,7 +399,8 @@ CONFIG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 { IFS= read -r _sl_root && ! IFS= read -r _sl_extra; } <<'YP_SL_842a641666d093f99a2051b0c008de65' || exit 1
 ${CLAUDE_PLUGIN_ROOT}
 YP_SL_842a641666d093f99a2051b0c008de65
-case "$_sl_root/" in /|*//*|*/./*|*/../*) exit 1 ;; /*) ;; *) exit 1 ;; esac
+case "$_sl_root" in [A-Za-z]:[\\/]*) case "$OSTYPE" in msys | cygwin) _sl_root=${_sl_root//\\//} ;; *) printf 'Unsupported plugin path: %s\n' "$_sl_root" >&2; exit 1 ;; esac ;; esac
+case "$_sl_root/" in /|*//*|*/./*|*/../*) exit 1 ;; /*|[A-Za-z]:/*) ;; *) printf 'Unsupported plugin path: %s\n' "$_sl_root" >&2; exit 1 ;; esac
 [ ! -L "$_sl_root" ] && [ ! -L "$_sl_root/lib" ] && [ ! -L "$_sl_root/lib/statusline-settings.py" ] || exit 1
 [ -f "$_sl_root/lib/statusline-settings.py" ] && [ -r "$_sl_root/lib/statusline-settings.py" ] || exit 1
 python3 "$_sl_root/lib/statusline-settings.py" install --session --settings "$CONFIG/settings.json" \
@@ -439,7 +443,8 @@ CONFIG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 { IFS= read -r _sl_root && ! IFS= read -r _sl_extra; } <<'YP_SL_842a641666d093f99a2051b0c008de65' || exit 1
 ${CLAUDE_PLUGIN_ROOT}
 YP_SL_842a641666d093f99a2051b0c008de65
-case "$_sl_root/" in /|*//*|*/./*|*/../*) exit 1 ;; /*) ;; *) exit 1 ;; esac
+case "$_sl_root" in [A-Za-z]:[\\/]*) case "$OSTYPE" in msys | cygwin) _sl_root=${_sl_root//\\//} ;; *) printf 'Unsupported plugin path: %s\n' "$_sl_root" >&2; exit 1 ;; esac ;; esac
+case "$_sl_root/" in /|*//*|*/./*|*/../*) exit 1 ;; /*|[A-Za-z]:/*) ;; *) printf 'Unsupported plugin path: %s\n' "$_sl_root" >&2; exit 1 ;; esac
 _sl_helper="$_sl_root/lib/statusline-settings.py"
 [ ! -L "$_sl_root" ] && [ ! -L "$_sl_root/lib" ] && [ ! -L "$_sl_helper" ] || exit 1
 [ -f "$_sl_helper" ] && [ -r "$_sl_helper" ] || exit 1

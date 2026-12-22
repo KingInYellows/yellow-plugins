@@ -52,23 +52,35 @@ as the provider, say so before the preview, and stop after 2026-11-11 (see
 
 Parse `$ARGUMENTS` for `--provider cursor|devin|jules|agy` (validate the value
 is exactly `cursor`, `devin`, `jules`, or `agy`; anything else is a usage
-error) and the issue id:
+error). Without that flag, the rest of the argument is the issue ID. Read it
+yourself and never put the argument text in a shell command: Claude Code would
+paste it in unescaped.
+
+- It is exactly one ID matching `^[A-Z]{2,7}-[0-9]{1,6}$`: use it as `ISSUE_ID`.
+- It is anything else, such as `CLAUDE-216-7` or two IDs: leave `ISSUE_ID` empty.
+  Never cut it to a shorter ID or use the branch's issue instead.
+- There is nothing left: take the ID from the current branch:
 
 ```bash
-ISSUE_ID=$(printf '%s' "${ARGUMENTS:-}" | sed 's/<[^>]*>//g' | \
-  grep -oE '[A-Z]{2,5}-[0-9]{1,6}' | head -1)
-
+BRANCH=$(git branch --show-current 2>/dev/null || true)
+BRANCH_CANDIDATE=""
+# The first grep needs a non-alphanumeric or an end on each side, so an
+# over-long key or number fails instead of matching partway through.
+ISSUE_ID=$(printf '%s' "$BRANCH" | grep -oE '(^|[^A-Za-z0-9])[A-Z]{2,7}-[0-9]{1,6}($|[^A-Za-z0-9])' | grep -oE '[A-Z]{2,7}-[0-9]{1,6}' | head -1)
 if [ -z "$ISSUE_ID" ]; then
-  BRANCH=$(git branch --show-current 2>/dev/null || true)
-  ISSUE_ID=$(printf '%s' "$BRANCH" | grep -oE '[A-Z]{2,5}-[0-9]{1,6}' | head -1)
+  # Linear's copied branch names are lowercase: feature/claude-444-title.
+  BRANCH_CANDIDATE=$(printf '%s' "${BRANCH##*/}" | grep -oE '^[A-Za-z]{2,7}-[0-9]{1,6}(-|$)' | grep -oE '^[A-Za-z]+-[0-9]+' | tr '[:lower:]' '[:upper:]')
 fi
-
-if ! printf '%s' "${ISSUE_ID:-}" | grep -qE '^[A-Z]{2,5}-[0-9]{1,6}$'; then
-  ISSUE_ID=""  # prompt via AskUserQuestion below
-fi
+printf 'issue_id=%s\nbranch_candidate=%s\n' "$ISSUE_ID" "$BRANCH_CANDIDATE"
 ```
 
-If `ISSUE_ID` is still empty, prompt via `AskUserQuestion`.
+A `branch_candidate` may be an ordinary name such as `fix-12`. Call `get_issue`
+with it and use it as `ISSUE_ID` only if the returned identifier is exactly the
+same. If there is no such issue, leave `ISSUE_ID` empty; if the call fails for
+another reason, report the failure and stop.
+
+If `ISSUE_ID` is still empty, prompt via `AskUserQuestion`. When an argument was
+given but is not exactly one valid ID, say so in the prompt.
 
 **C1 validation**: Call `get_issue` with the resolved ID. If not found or
 access denied, stop with an error message. Do not proceed with an unverified
@@ -469,7 +481,7 @@ case "$ISSUE_ID" in
     exit 1
     ;;
 esac
-if ! printf '%s' "$ISSUE_ID" | grep -qE '^[A-Z]{2,5}-[0-9]{1,6}$'; then
+if ! printf '%s' "$ISSUE_ID" | grep -qE '^[A-Z]{2,7}-[0-9]{1,6}$'; then
   printf 'ERROR: ISSUE_ID "%s" failed format validation.\n' "$ISSUE_ID" >&2
   exit 1
 fi
@@ -718,7 +730,7 @@ DRY_RUN_BINDING='YELLOW_TODO_binding_from_dry_run_or_empty'
 PREVIEW_PACKET_SHA='YELLOW_TODO_packet_sha_from_preview_or_empty'
 
 case "$MODE" in dry-run|launch) ;; *) printf 'ERROR: MODE must be dry-run or launch.\n' >&2; exit 1 ;; esac
-if ! printf '%s' "$ISSUE_ID" | grep -qE '^[A-Z]{2,5}-[0-9]{1,6}$'; then
+if ! printf '%s' "$ISSUE_ID" | grep -qE '^[A-Z]{2,7}-[0-9]{1,6}$'; then
   printf 'ERROR: ISSUE_ID "%s" failed format validation.\n' "$ISSUE_ID" >&2
   exit 1
 fi
@@ -1048,8 +1060,8 @@ carry vendor text) and stop. **Never re-run the launch automatically.** On
 `JULES_UNKNOWN_OUTCOME` a session may exist: tell the user to run
 `/jules:status --reconcile` and post no Linear comment.
 
-**Devin**: Invoke `Skill` with `skill: "devin:delegate"` and `args` set to
-the packet text from Step 4 followed by `--tags linear,<issue-id-lowercase>`
+**Devin**: Invoke `Skill` with `skill: "yellow-devin:devin:delegate"` and `args`
+set to the packet text from Step 4 followed by `--tags linear,<issue-id-lowercase>`
 — `/devin:delegate`'s argument-hint is a free-text task description, not an
 issue id, so the packet becomes its `$ARGUMENTS` directly. `/devin:delegate`
 owns its own credential validation, dedup, and HTTP calls to the Devin
@@ -1081,7 +1093,7 @@ ISSUE_ID='YELLOW_TODO_issue_id'
 DELEGATION_REV='YELLOW_TODO_delegation_rev'
 PACKET_FILE='YELLOW_TODO_packet_path_from_path_step'
 
-if ! printf '%s' "$ISSUE_ID" | grep -qE '^[A-Z]{2,5}-[0-9]{1,6}$'; then
+if ! printf '%s' "$ISSUE_ID" | grep -qE '^[A-Z]{2,7}-[0-9]{1,6}$'; then
   printf 'ERROR: ISSUE_ID "%s" failed format validation.\n' "$ISSUE_ID" >&2
   exit 1
 fi

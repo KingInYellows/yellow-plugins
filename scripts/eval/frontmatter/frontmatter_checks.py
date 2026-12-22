@@ -172,8 +172,7 @@ def verify_profile_turn(command, model, kind, turn):
     check(result.get("result") == command_marker(command, kind),
           f"{command} {kind}: missing command handback")
     cmd_model = calls[0]["model"]
-    expected_model = warmup[0]["model"] if kind == "forked" else cmd_model
-    followup = check_followup_model(command, kind, expected_model, session_id, turn)
+    followup = check_followup_model(command, kind, warmup[0]["model"], session_id, turn)
     return expected, cmd_model, followup
 
 
@@ -182,5 +181,8 @@ def check_followup_model(command, kind, expected_model, session_id, turn):
     followup = [r for r in rows if r["followup"] and not r["child"]]
     check(result.get("session_id") == session_id and len(followup) == 1,
           f"{command} {kind}: expected one resumed follow-up")
-    check(followup[0]["model"] == expected_model, f"{command} {kind}: wrong follow-up model")
+    # Claude Code 2.1.335 kept the command model after a direct command.
+    check(followup[0]["model"] == expected_model,
+          f"{command} {kind}: wrong follow-up model {followup[0]['model']}, expected "
+          f"{expected_model} as measured on Claude Code 2.1.355")
     return followup[0]["model"]

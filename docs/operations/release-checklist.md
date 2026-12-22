@@ -25,19 +25,13 @@ I4.T5 - Release Packaging & Checklist
   - [Automated Validation Sign-Off](#automated-validation-sign-off)
 - [Section 3: Manual Smoke Tests](#section-3-manual-smoke-tests)
   - [3.1 Test Matrix Definition](#31-test-matrix-definition)
-  - [3.2 Install Workflow Test](#32-install-workflow-test)
-  - [3.3 Update Workflow Test](#33-update-workflow-test)
-  - [3.4 Publish Workflow Test](#34-publish-workflow-test)
-  - [3.5 Rollback Workflow Test](#35-rollback-workflow-test)
-  - [3.6 Uninstall Workflow Test](#36-uninstall-workflow-test)
-  - [3.7 Performance Validation](#37-performance-validation)
+  - [3.2 Install Test](#32-install-test)
   - [Smoke Test Sign-Off](#smoke-test-sign-off)
 - [Section 4: Documentation Updates](#section-4-documentation-updates)
   - [4.1 CHANGELOG.md](#41-changelogmd)
   - [4.2 README.md](#42-readmemd)
-  - [4.3 Feature Flag Documentation](#43-feature-flag-documentation)
-  - [4.4 Traceability Matrix](#44-traceability-matrix)
-  - [4.5 API Documentation](#45-api-documentation)
+  - [4.3 Traceability Matrix](#43-traceability-matrix)
+  - [4.4 API Documentation](#44-api-documentation)
   - [Documentation Updates Sign-Off](#documentation-updates-sign-off)
 - [Section 5: Release Preparation](#section-5-release-preparation)
   - [5.1 Verify Release Readiness](#51-verify-release-readiness)
@@ -79,9 +73,7 @@ and sign-offs at each stage.
 mandatory smoke tests across macOS, Linux, and WSL platforms.
 
 **Authority**: No release may proceed without completing all sections and
-obtaining final sign-off — except Section 3.2-3.7, which are non-blocking until
-`docs/contracts/cli-contracts.md` is implemented (see the scope note at the top
-of Section 3).
+obtaining final sign-off.
 
 ---
 
@@ -245,9 +237,6 @@ tagging.
 - [ ] GitHub Personal Access Token has `contents: write` permission
   - Check repository settings → Actions → General → Workflow permissions
 
-- [ ] If package-registry publication is expected for this release, verify
-  required credentials (for example, `NPM_TOKEN`) are configured
-
 - [ ] SSH keys or HTTPS credentials are configured for git operations
   ```bash
   ssh -T git@github.com
@@ -405,13 +394,6 @@ focus.
   # Save coverage/ directory to artifacts
   ```
 
-- [ ] Export metrics snapshot (if telemetry enabled)
-
-  ```bash
-  # Future: pnpm metrics:export --format=json > release-metrics.json
-  echo "Metrics export not yet implemented" > release-metrics.json
-  ```
-
 - [ ] Archive artifacts in `.ci-artifacts/releases/vX.Y.Z/`
   ```bash
   mkdir -p .ci-artifacts/releases/v$(node -p "require('./package.json').version")
@@ -433,20 +415,9 @@ metrics/observability.
 
 ## Section 3: Manual Smoke Tests
 
-> **Scope note**: 3.2-3.7 below test a
-> `pnpm cli install/update/publish/ rollback/uninstall` command surface, a
-> `.claude-plugin/registry.json`, and a `.claude-plugin/cache/` layout. **None
-> of that exists in this repository.** `packages/cli` ships exactly one
-> subcommand, `validate:plugins` (run it as `pnpm validate:plugins`); install/update/rollback/uninstall
-> are handled natively by Claude Code (`docs/CLAUDE.md` "Architecture"). 3.2-3.7
-> describe the design-time CLI contract in `docs/contracts/cli-contracts.md` and
-> cannot currently pass — they are **not** part of the blocking release gate.
-> Until that CLI ships, gate the real install path instead: add the marketplace
-> (`/plugin marketplace add <path>` or a clean-machine install per
-> CONTRIBUTING.md "Local vs Remote Validator Divergence"), install a sample
-> plugin with `/plugin install <id>@yellow-plugins`, and run `claude doctor` to
-> confirm zero plugin errors. Track 3.2-3.7 as sign-off criteria only once
-> `cli-contracts.md` is implemented.
+Claude Code handles plugin install, update and uninstall, so these tests exercise
+Claude Code against this marketplace. The only CLI command in this repository is
+`pnpm validate:plugins`.
 
 ### 3.1 Test Matrix Definition
 
@@ -469,241 +440,41 @@ Iteration 4 acceptance criteria and FR-011/NFR-PERF guardrails:
 
 **Smoke Test Report Template**
 
-| Platform | Install     | Update      | Publish     | Rollback    | Uninstall   | Evidence Path                  | Notes                          |
-| -------- | ----------- | ----------- | ----------- | ----------- | ----------- | ------------------------------ | ------------------------------ |
-| macOS    | PASS / FAIL | PASS / FAIL | PASS / FAIL | PASS / FAIL | PASS / FAIL | **\*\*\*\***\_\_\_**\*\*\*\*** | **\*\*\*\***\_\_\_**\*\*\*\*** |
-| Linux    | PASS / FAIL | PASS / FAIL | PASS / FAIL | PASS / FAIL | PASS / FAIL | **\*\*\*\***\_\_\_**\*\*\*\*** | **\*\*\*\***\_\_\_**\*\*\*\*** |
-| WSL      | PASS / FAIL | PASS / FAIL | PASS / FAIL | PASS / FAIL | PASS / FAIL | **\*\*\*\***\_\_\_**\*\*\*\*** | **\*\*\*\***\_\_\_**\*\*\*\*** |
+| Platform | Install     | Evidence Path                  | Notes                          |
+| -------- | ----------- | ------------------------------ | ------------------------------ |
+| macOS    | PASS / FAIL | **\*\*\*\***\_\_\_**\*\*\*\*** | **\*\*\*\***\_\_\_**\*\*\*\*** |
+| Linux    | PASS / FAIL | **\*\*\*\***\_\_\_**\*\*\*\*** | **\*\*\*\***\_\_\_**\*\*\*\*** |
+| WSL      | PASS / FAIL | **\*\*\*\***\_\_\_**\*\*\*\*** | **\*\*\*\***\_\_\_**\*\*\*\*** |
 
 **Reference**: Iteration 4 acceptance criteria - Smoke tests per matrix
 (macOS/Linux/WSL).
 
 ---
 
-### 3.2 Install Workflow Test
-
-**Not implemented in this repository — see the scope note above Section 3.1.**
-**Objective** (design-time, `docs/contracts/cli-contracts.md`): validate
-end-to-end plugin installation.
-
-**Prerequisites**: Sample plugin repository or test fixture available.
-
-- [ ] Run install command
-
-  ```bash
-  pnpm cli install <sample-plugin-id>
-  ```
-
-- [ ] Verify installation success message
-  - Expected: "✓ Plugin <id> installed successfully"
-
-- [ ] Confirm plugin appears in installed list
-
-  ```bash
-  pnpm cli list
-  # Expected: <sample-plugin-id> listed with version
-  ```
-
-- [ ] Verify `.claude-plugin/cache/` contains downloaded artifacts
-
-  ```bash
-  ls -lh .claude-plugin/cache/
-  ```
-
-- [ ] Check registry entries created
-
-  ```bash
-  cat .claude-plugin/registry.json
-  # Expected: Entry for <sample-plugin-id> with metadata
-  ```
-
-- [ ] Verify symlink created in install directory
-
-  ```bash
-  ls -l .claude/plugins/<sample-plugin-id>
-  # Expected: Symlink pointing to cache
-  ```
-
-- [ ] Check install duration (must be ≤ 2 minutes)
-  - Recorded duration: **\*\*\*\***\_\_\_**\*\*\*\***
-
-**Reference**: FR-004, NFR-PERF-001 (PSM), Section 2.2.1 install journey.
-
----
-
-### 3.3 Update Workflow Test
-
-**Not implemented in this repository — see the scope note above Section 3.1.**
-**Objective** (design-time, `docs/contracts/cli-contracts.md`): validate plugin
-update with changelog awareness.
-
-**Prerequisites**: Plugin installed from previous test, newer version available.
-
-- [ ] Run update command
-
-  ```bash
-  pnpm cli update <sample-plugin-id>
-  ```
-
-- [ ] Verify changelog display (if available)
-  - Expected: Changelog excerpt shown before update
-
-- [ ] Confirm update success message
-  - Expected: "✓ Plugin <id> updated to vX.Y.Z"
-
-- [ ] Verify registry updated with new version
-
-  ```bash
-  cat .claude-plugin/registry.json | jq '.plugins[] | select(.id=="<sample-plugin-id>")'
-  ```
-
-- [ ] Confirm previous version cached (for rollback)
-  ```bash
-  ls -lh .claude-plugin/cache/<sample-plugin-id>/
-  # Expected: Multiple version directories
-  ```
-
-**Reference**: FR-008, Section 2.2.2 update journey.
-
----
-
-### 3.4 Publish Workflow Test
-
-**Not implemented in this repository — see the scope note above Section 3.1.**
-**Objective** (design-time, `docs/contracts/cli-contracts.md`): validate publish
-command with git integration (dry-run).
-
-**Prerequisites**: Test plugin repository with valid `plugin.json`.
-
-- [ ] Run publish command in dry-run mode
-
-  ```bash
-  pnpm cli publish --dry-run
-  # Expected: Validation passes, no actual git operations
-  ```
-
-- [ ] Verify validation steps execute
-  - Schema validation
-  - Compatibility checks
-  - Required field verification
-
-- [ ] Confirm dry-run output shows intended operations
-  - Expected: "Would create tag vX.Y.Z", "Would push to remote", etc.
-
-- [ ] Check publish duration estimate (target: ≤ 10 minutes)
-  - Estimated duration: **\*\*\*\***\_\_\_**\*\*\*\***
-
-**Reference**: FR-009, FR-011, NFR-PERF-003, Section 2.2.7 publish journey.
-
----
-
-### 3.5 Rollback Workflow Test
-
-**Not implemented in this repository — see the scope note above Section 3.1.**
-**Objective** (design-time, `docs/contracts/cli-contracts.md`): validate instant
-rollback via symlink swap.
-
-**Prerequisites**: Plugin with multiple versions installed (from update test).
-
-- [ ] Note current plugin version
-
-  ```bash
-  pnpm cli list | grep <sample-plugin-id>
-  ```
-
-- [ ] Run rollback command
-
-  ```bash
-  pnpm cli rollback <sample-plugin-id>
-  ```
-
-- [ ] Verify rollback success message
-  - Expected: "✓ Plugin <id> rolled back to vX.Y.Z"
-
-- [ ] Confirm registry reflects previous version
-
-  ```bash
-  cat .claude-plugin/registry.json | jq '.plugins[] | select(.id=="<sample-plugin-id>") | .version'
-  ```
-
-- [ ] Check rollback duration (must be < 1 second)
-  - Recorded duration: **\*\*\*\***\_\_\_**\*\*\*\***
-
-- [ ] Verify no manual cleanup required
-  - Expected: All state changes handled by CLI
-
-**Reference**: FR-007, NFR-PERF-005, SSM-1 (100% rollback success), Section
-2.2.3 rollback journey.
-
----
-
-### 3.6 Uninstall Workflow Test
-
-**Not implemented in this repository — see the scope note above Section 3.1.**
-**Objective** (design-time, `docs/contracts/cli-contracts.md`): validate
-complete plugin removal with lifecycle hooks.
-
-**Prerequisites**: Plugin installed (from previous tests).
-
-- [ ] Run uninstall command
-
-  ```bash
-  pnpm cli uninstall <sample-plugin-id>
-  ```
-
-- [ ] Verify uninstall success message
-  - Expected: "✓ Plugin <id> uninstalled successfully"
-
-- [ ] Confirm plugin removed from registry
-
-  ```bash
-  cat .claude-plugin/registry.json | jq '.plugins[] | select(.id=="<sample-plugin-id>")'
-  # Expected: No output (entry removed)
-  ```
-
-- [ ] Verify symlink removed from install directory
-
-  ```bash
-  ls .claude/plugins/<sample-plugin-id>
-  # Expected: No such file or directory
-  ```
-
-- [ ] Check cache artifacts retained (for reinstall performance)
-  ```bash
-  ls -lh .claude-plugin/cache/<sample-plugin-id>/
-  # Expected: Cached versions still present
-  ```
-
-**Reference**: FR-012, Section 2.2.10 uninstall journey,
-docs/operations/uninstall.md.
-
----
-
-### 3.7 Performance Validation
-
-**Objective**: Confirm performance metrics meet NFR targets.
-
-- [ ] **Install Duration**: Average ≤ 2 minutes (p95)
-  - Recorded samples: **\*\*\*\***\_\_\_**\*\*\*\***
-  - Average: **\*\*\*\***\_\_\_**\*\*\*\***
-  - p95: **\*\*\*\***\_\_\_**\*\*\*\***
-
-- [ ] **Rollback Duration**: < 1 second
-  - Recorded samples: **\*\*\*\***\_\_\_**\*\*\*\***
-  - Max: **\*\*\*\***\_\_\_**\*\*\*\***
-
-- [ ] **Cache Size**: Monitor eviction at 500MB threshold
-
-  ```bash
-  du -sh .claude-plugin/cache/
-  # Expected: Size managed within configured limit
-  ```
-
-- [ ] **CI Validation Job**: < 60 seconds (from automated validation)
-  - Recorded duration: **\*\*\*\***\_\_\_**\*\*\*\***
-
-**Reference**: NFR-PERF-001, NFR-PERF-002, NFR-PERF-005, Iteration 4 metrics
-targets.
+### 3.2 Install Test
+
+**Objective**: Confirm that Claude Code can install the plugins from the exact
+commit being released.
+
+- [ ] Check out the head commit of the release PR with a clean working tree, and
+      record its SHA in the smoke test evidence
+- [ ] Run `pnpm smoke:install`. It installs every plugin into a temporary,
+      isolated Claude Code config. An exit code of 0 with "claude CLI not found"
+      is a skip, not a pass
+- [ ] If the release changes a manifest or a schema, also test an install from
+      GitHub. A local install uses only the validator bundled with the CLI, so it
+      can pass when the remote one fails. On a clean machine:
+  - [ ] Run `/plugin marketplace add KingInYellows/yellow-plugins#<release-branch>`
+  - [ ] Install each plugin that the change affects with
+        `/plugin install <id>@yellow-plugins`. If no plugin files changed, install
+        at least one plugin, and one that uses the changed field if there is one
+  - [ ] Run `claude doctor` and confirm that it reports no plugin errors
+  - [ ] Confirm that the release PR's head is still the SHA you recorded. The bot
+        rebuilds that branch whenever `main` changes. If it moved, repeat this
+        section
+
+**Reference**: `docs/runtime-install-smoke.md`, CONTRIBUTING.md "Local vs Remote
+Validator Divergence".
 
 ---
 
@@ -726,7 +497,6 @@ by hand (nothing writes it automatically) before Sections 2-3 ran.
 
 - [ ] Version heading follows format: `## [X.Y.Z] - YYYY-MM-DD`
 - [ ] All functional changes cited with FR/NFR/CRIT identifiers
-- [ ] Feature flag states documented with defaults and rationale
 - [ ] Performance metrics included with actual vs. target values
 - [ ] Known limitations transparently disclosed
 - [ ] Related ADR references included (if applicable)
@@ -744,7 +514,7 @@ Section 4 traceability enforcement.
 
 ### 4.2 README.md
 
-**Objective**: Update README with release information and feature flags.
+**Objective**: Update README with release information.
 
 - [ ] Version badge updated (if present)
 - [ ] Release section added/updated with:
@@ -752,36 +522,13 @@ Section 4 traceability enforcement.
   - `pnpm release:check` command documentation
   - Link to release checklist
   - Link to `.github/releases.md` runbook
-- [ ] Feature flag table added with:
-  - Flag name
-  - Default state
-  - Related FR/NFR
-  - Release decision (enabled/disabled and why)
-  - Owning ADR (if applicable)
 - [ ] Quick navigation links updated for new docs
 
-**Reference**: Task I4.T5 deliverables, Section 4 feature flag governance.
+**Reference**: Task I4.T5 deliverables.
 
 ---
 
-### 4.3 Feature Flag Documentation
-
-**Objective**: Synchronize feature flag states across all documentation.
-
-- [ ] `.claude-plugin/flags.json` reflects production defaults
-- [ ] `docs/operations/feature-flags.md` table matches `flags.json`
-- [ ] README.md feature flag table matches operational docs
-- [ ] Release notes cite flag states with requirement references
-- [ ] Any flag state changes since last release are justified in:
-  - CHANGELOG.md under relevant version
-  - Corresponding ADR (if architectural impact)
-
-**Reference**: Section 4 feature flag governance,
-`docs/operations/feature-flags.md`.
-
----
-
-### 4.4 Traceability Matrix
+### 4.3 Traceability Matrix
 
 **Objective**: Update traceability matrix with new documentation artifacts.
 
@@ -799,7 +546,7 @@ Section 4 traceability enforcement.
 
 ---
 
-### 4.5 API Documentation
+### 4.4 API Documentation
 
 **Objective**: Confirm no API-doc step is expected. Nothing in the release
 generates API docs.
@@ -866,6 +613,18 @@ tagging conventions.
 ### 5.2 Manual Tag Creation (Emergency Recovery Only)
 
 **Objective**: Recover a stuck release without hand-tagging the wrong commit.
+
+Use this section only when the failure can be fixed without changing the release
+commit, such as a runner outage or a wrong setting or secret. If
+`version-or-publish` passed and only `build-and-release` failed, first try
+`gh run rerun <run-id> --failed`, which rebuilds the same commit without a new
+dispatch. Do not rerun a `version-or-publish` job that failed after it pushed the
+catalog tag: the rerun finds the tag, passes, and releases nothing. Use the paths
+below for that, or when the run cannot be rerun. If a GitHub Release exists but
+has no files, delete it first with `gh release delete vX.Y.Z`, which keeps the
+tag, because both paths stop when the release exists. Both paths below
+rebuild that commit. If its code or workflow file is at fault, merge a fix with a
+changeset and release a new catalog version instead.
 
 > **Warning**: This section is for emergency recovery only. In normal releases,  
 > tags are created automatically by the workflow.
@@ -1079,24 +838,23 @@ outputs.
 
 **Objective**: Confirm all expected artifacts were generated and uploaded.
 
-- [ ] Download release artifacts
+- [ ] Download the assets of the catalog release. Set `VERSION` to the catalog
+      version you released
 
   ```bash
-  VERSION=$(node -p "require('./package.json').version")
-  gh run download $(gh run list --workflow=version-packages.yml --limit 1 --json databaseId -q '.[0].databaseId')
+  VERSION=X.Y.Z
+  gh release download "v$VERSION" --dir "release-assets-v$VERSION"
   ```
 
-- [ ] Verify artifact contents:
-  - [ ] `dist-release/yellow-plugins-vX.Y.Z.tar.gz` (source tarball)
-  - [ ] `dist-release/sbom.json` (dependency tree)
-  - [ ] `dist-release/dependencies.txt` (human-readable deps)
-  - [ ] `dist-release/SHA256SUMS.txt` (checksums)
-  - [ ] `release-notes.md` (extracted changelog)
+- [ ] Verify that the directory has all four files:
+  - [ ] `yellow-plugins-vX.Y.Z.tar.gz` (source tarball)
+  - [ ] `sbom.json` (dependency tree)
+  - [ ] `dependencies.txt` (human-readable deps)
+  - [ ] `SHA256SUMS.txt` (checksums)
 
 - [ ] Validate checksums
   ```bash
-  cd release-artifacts-v*/dist-release/
-  sha256sum -c SHA256SUMS.txt
+  (cd "release-assets-v$VERSION" && sha256sum -c SHA256SUMS.txt)
   # Expected: All files OK
   ```
 
@@ -1175,36 +933,9 @@ softprops/action-gh-release.
 
 ### 6.3 Package Registry Publication
 
-**Objective**: Record whether a separate package-registry publish happened as
-part of the release.
-
-**Note**: Skip this section if NPM_TOKEN is not configured or release is a
-pre-release.
-
-- [ ] Check npm registry for published packages
-
-  ```bash
-  npm view @yellow-plugins/cli version
-  npm view @yellow-plugins/domain version
-  npm view @yellow-plugins/infrastructure version
-  # Expected: All show vX.Y.Z matching release version
-  ```
-
-- [ ] Verify package metadata
-
-  ```bash
-  npm view @yellow-plugins/cli
-  # Expected: Correct description, repository, keywords
-  ```
-
-- [ ] Test installation from npm
-  ```bash
-  npm install @yellow-plugins/cli@$(node -p "require('./package.json').version")
-  # Expected: Successful installation
-  ```
-
-**Reference**: `.github/workflows/version-packages.yml` build-and-release job (NPM publish step),
-package.json repository field.
+Not applicable. Every workspace package is `"private": true`, so the workflow's
+npm publish step publishes nothing, even when `NPM_TOKEN` is set. Mark "NPM
+Published" as N/A.
 
 ---
 
@@ -1298,18 +1029,9 @@ Document any issues discovered during release or deferred to next version:
 
 This checklist enforces the following Section 4 directives:
 
-1. **Feature-Flag Governance**: Flags documented with ownership, defaults
-   verified (Section 4.2)
-2. **Traceability Enforcement**: All changes reference FR/NFR/CRIT IDs (Section
+1. **Traceability Enforcement**: All changes reference FR/NFR/CRIT IDs (Section
    4.3)
-3. **Atomic Persistence**: Registry/cache writes use transaction IDs (Section
-   4.4)
-4. **Security & Observability**: Lifecycle scripts require consent, logs
-   structured (Section 4.5)
-5. **Performance Budgets**: Install ≤ 2min, publish ≤ 10min, CI validation < 60s
-   (Section 4.6)
-6. **Documentation Synchronization**: typedoc/doctoc/markdownlint run in CI
-   (Section 4.7)
+2. **Performance Budgets**: Each schema validation target finishes in under 60s
 
 ---
 
@@ -1394,40 +1116,35 @@ This checklist enforces the following Section 4 directives:
    gh release edit vX.Y.Z --draft
    ```
 
-2. **Delete tag** (prevents confusion)
-
-   ```bash
-   git tag -d vX.Y.Z
-   git push origin :refs/tags/vX.Y.Z
-   ```
-
-   > **Pre-existing danger**: deleting the tag re-arms the publish phase.
-   > `version-packages.yml`'s phase detection treats "no pending changesets and
-   > `v<catalog-version>` missing" as "run the publish phase" — so the _next_
-   > push to `main` for any reason (an unrelated docs fix, another merge with no
-   > version bump) will silently recreate the tag and re-publish this same
-   > rolled-back release. Before or immediately after deleting the tag, land a
-   > no-op changeset + version bump (or otherwise advance the catalog version)
-   > so the next automated run targets a new version instead of resurrecting
-   > this one.
-
-3. **Unpublish from npm** (if published, within 72 hours only)
-
-   ```bash
-   npm unpublish @yellow-plugins/cli@X.Y.Z
-   npm unpublish @yellow-plugins/domain@X.Y.Z
-   npm unpublish @yellow-plugins/infrastructure@X.Y.Z
-   ```
-
-4. **Document incident**
+2. **Document incident**
    - Create postmortem using `docs/operations/postmortem-template.md`
    - Update CHANGELOG.md with "## [X.Y.Z] - YANKED" entry
    - Open GitHub issue explaining rollback reason
 
-5. **Issue patch release**
-   - Fix issue causing rollback
-   - Increment version (X.Y.Z+1)
+3. **Issue patch release**
+   - Fix issue causing rollback, with a changeset
+   - Merge the new Version Packages PR, which releases X.Y.Z+1
    - Run full checklist again
+
+4. **Delete the old tag** (optional, and only after step 3)
+
+   > **Danger**: keep the tag until the root `package.json` on `main` has the new
+   > catalog version. When there are no pending changesets and the tag for the
+   > version on `main` is missing, the next push to `main` publishes that version
+   > again. A planned or pending version bump does not prevent this.
+
+   Set `OLD` to the version you rolled back:
+
+   ```bash
+   OLD=X.Y.Z
+   MAIN_VERSION=$(git fetch -q origin main && git show FETCH_HEAD:package.json | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")
+   if [ -z "$MAIN_VERSION" ] || [ "$MAIN_VERSION" = "$OLD" ]; then
+     echo "main is still at v$OLD (or unreadable); keep the tag." >&2
+   else
+     git tag -d "v$OLD"
+     git push origin ":refs/tags/v$OLD"
+   fi
+   ```
 
 **Reference**: `docs/operations/postmortem-template.md`, Section 4 incident
 response.

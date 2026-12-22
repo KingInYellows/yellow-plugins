@@ -16,8 +16,11 @@ cycles, and documents.
   to disambiguate. Case-sensitive exact match.
 - **Branch naming:** `<type>/<TEAM-ID>-<description>` (e.g.,
   `feat/ENG-123-auth-flow`)
-- **Issue ID pattern:** `[A-Z]{2,5}-[0-9]{1,6}` extracted from branch name
-  (case-sensitive, first match wins)
+- **Issue ID pattern:** `[A-Z]{2,7}-[0-9]{1,6}` extracted from branch name
+  (case-sensitive, first match wins, no letter or digit directly on either
+  side). A lowercase ID, as in the branch names Linear copies, is read only at
+  the start of the last path segment and counts only if that issue exists; see
+  "Lowercase branch names" in the `linear-workflows` skill
 - **PR creation:** Use the active stacked-PR provider (see `/stack:status`), not
   `gh pr create`. Use `gh pr view` / `gh api` for reading PR state only.
 - **Status transitions:** Read valid statuses from `list_issue_statuses`, never
@@ -59,7 +62,8 @@ cycles, and documents.
 **Workflow:**
 
 - `linear-issue-loader` — Auto-load Linear issue context from branch name
-- `linear-pr-linker` — Suggest linking PRs to Linear issues and syncing status
+- `linear-pr-linker` — Link PRs to Linear issues and return a status change as a
+  proposal; the session that started it asks the user and applies it
 
 **Research:**
 

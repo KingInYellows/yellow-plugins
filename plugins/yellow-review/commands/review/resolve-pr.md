@@ -858,7 +858,8 @@ thread, so no text reaches a command line:
   only when the old reply does not name it.
 - **Linear:** when ToolSearch finds
   `mcp__plugin_yellow-linear_linear__save_issue` and the branch matches
-  `[A-Z]{2,5}-[0-9]{1,6}`, file through Linear before writing the plan, by the
+  `[A-Z]{2,7}-[0-9]{1,6}` with no letter or digit directly before or after the
+  match, file through Linear before writing the plan, by the
   contract's "Linear procedure" (team resolution, dedupe, text check) and its
   "Linear response checks", which every reused `list_issues` hit and the
   `save_issue` response must pass. That thread then has no `issue` key; a Linear

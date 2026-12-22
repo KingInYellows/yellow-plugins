@@ -178,7 +178,7 @@ grep '^STATUSLINE_VERSION' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/yellow-statuslin
 | Agent                    | Description                                                    |
 | ------------------------ | -------------------------------------------------------------- |
 | `spec-flow-analyzer`     | User flow analysis, gap identification                         |
-| `brainstorm-orchestrator` | Iterative brainstorm dialogue with research integration       |
+| `brainstorm-orchestrator` | Works through a brainstorm topic with optional research and returns the next question or a draft; `/flow:brainstorm` asks and saves |
 | `knowledge-compounder`   | Draft solution docs and MEMORY.md entries for solved problems; drafts only learnings that pass the durable-bar counterfactual, and writes nothing. `/flow:compound` shows the draft, asks and saves it |
 | `session-historian`      | Cross-vendor session search across Claude Code (local JSONL), Devin (REST API via MCP), and Codex (local directory-per-session); BM25 + optional ruvector cosine + recency fused via Reciprocal Rank Fusion; secret redaction (AWS keys, GitHub tokens, API keys, JWTs, PEM blocks) before excerpts are returned |
 | `staging-reviewer`       | Drain orchestrator for the background-compounding pipeline; spawned by the SessionStart hook's `claude -p` drain subshell |
@@ -204,7 +204,7 @@ supplied during consolidation.
 | `create-agent-skills` | Guidance for creating skills and agents: current-Claude-model body style, security-fencing for untrusted input, reviewer/scanner confidence-scored findings vs task-specific output for other archetypes, W1.5b `disallowedTools` on memory-backed read-only agents |
 | `debugging`           | Systematic root-cause debugging with causal-chain gate, prediction-for-uncertain-links hypotheses, three-failed-attempts smart escalation, and conditional defense-in-depth |
 | `git-worktree`        | Git worktree management for parallel development                                                                                                                  |
-| `ideation`            | Generate 3 grounded approaches via the Toulmin warrant contract and MIDAS filtering, then route the winner into `brainstorm-orchestrator` via the Agent tool      |
+| `ideation`            | Generate 3 grounded approaches via the Toulmin warrant contract and MIDAS filtering, then hand the winner to `/flow:brainstorm`                                   |
 | `local-config`        | Defines the `yellow-plugins.local.md` per-project config file schema — per-project overrides for review pipeline behavior, reviewer set narrowing, depth controls, and focus-area filtering |
 | `mcp-health-probe`    | Canonical MCP server health classification (OFFLINE / DEGRADED / HEALTHY plus PRESENT (untested) refinement) for `/<plugin>:status` commands                      |
 | `mcp-integration-patterns` | Shared patterns for ruvector recall/remember and morph discovery integration — its protocol constants are a RULE 16-linted replica of yellow-ruvector's canonical `memory-query` skill |
