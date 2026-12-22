@@ -40,7 +40,7 @@ is_oid() {
 # $WORK/diff, or skip. Uses the same plain `git diff` codex-reviewer runs, so
 # the user's diff configuration applies to both.
 measure() {
-  local bytes
+  local bytes top path
   if ! is_oid "$1" || ! is_oid "$2"; then
     skip 'the base or head is not a full commit ID'
   fi
@@ -49,6 +49,16 @@ measure() {
   WORK=$(mktemp -d) || skip 'cannot create a private temporary directory'
   git diff "$1...HEAD" >"$WORK/diff" 2>/dev/null || skip 'git diff failed for the review range'
   git diff HEAD >"$WORK/tree" 2>/dev/null || skip 'git diff failed for the working tree'
+  # `git diff HEAD` does not see an untracked file at a path the range deletes,
+  # but Codex may read any path the diff names.
+  top=$(git rev-parse --show-toplevel) || skip 'cannot find the working tree'
+  git diff --no-renames --diff-filter=D --name-only -z "$1...HEAD" >"$WORK/deleted" 2>/dev/null \
+    || skip 'git diff failed for the deleted paths'
+  while IFS= read -r -d '' path; do
+    if [ -f "$top/$path" ] || [ -L "$top/$path" ]; then
+      skip 'a file the review diff deletes still exists in the working tree'
+    fi
+  done <"$WORK/deleted"
   bytes=$(wc -c <"$WORK/diff") || skip 'cannot measure the review diff'
   [ "$bytes" -gt 0 ] || skip 'the review diff is empty'
   [ "$bytes" -le "$MAX_DIFF_BYTES" ] || skip 'the pack holds a truncated diff'

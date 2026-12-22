@@ -107,6 +107,26 @@ assert_skip() {
   assert_skip "HEAD moved"
 }
 
+@test "a local file at a path the diff deletes is skipped" {
+  mkdir -p sub
+  printf 'x\n' > 'sub/old name'
+  commit add
+  BASE=$(git rev-parse HEAD)
+  git rm -q 'sub/old name'
+  commit drop
+  HEAD_OID=$(git rev-parse HEAD)
+  write_pack
+  mkdir -p sub
+  cd sub
+  line=$(record)
+  [[ "$line" == "CODEX_SCOPE=ok "* ]]
+  printf 'local\n' > 'old name'
+  run recheck
+  assert_skip "deletes still exists"
+  run record
+  assert_skip "deletes still exists"
+}
+
 @test "discard removes only a path codex-reviewer mints" {
   fenced=$(mktemp /tmp/council-codex-fenced-XXXXXX.txt)
   bash "$SCOPE" discard "$fenced"
@@ -151,6 +171,12 @@ resolve() {
     ARGUMENTS=review run resolve "${cmd[@]}"
     [ "$status" -ne 0 ]
     [[ "$output" == *"not available locally"* ]]
+    # A tag that shares the branch name must not hide the missing upstream.
+    git tag work
+    ARGUMENTS=review run resolve "${cmd[@]}"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"upstream of work is not available"* ]]
+    git tag -d work >/dev/null
 
     git branch --unset-upstream
     ARGUMENTS=review run resolve "${cmd[@]}"

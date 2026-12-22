@@ -36,7 +36,8 @@ rapidfuzz` elsewhere). Run `/council:setup` to check them.
   only: its reviewer rebuilds a Git diff and cannot read a plan, symptom or
   question. It is also skipped, with the reason in the report, when that diff
   would not match the one the other reviewers got: the diff is over 60K bytes
-  (so the pack is truncated), or `HEAD` or the working tree changed meanwhile.
+  (so the pack is truncated), a file the diff deletes still exists locally, or
+  `HEAD` or the working tree changed meanwhile.
 
 ## Usage
 

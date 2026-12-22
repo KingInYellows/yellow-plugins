@@ -62,7 +62,9 @@ For each mode:
     # Keep the full ref: other/team/topic is neither origin/topic nor
     # other/topic. Fall back only when no upstream is configured; one that is
     # configured but not fetched must not silently become origin/main.
-    BRANCH=$(git symbolic-ref --quiet --short HEAD)
+    # Not --short: with a tag of the same name it prints heads/<branch>.
+    BRANCH=$(git symbolic-ref --quiet HEAD)
+    BRANCH=${BRANCH#refs/heads/}
     if UPSTREAM=$(git rev-parse --verify --quiet --symbolic-full-name '@{u}' 2>/dev/null) && [ -n "$UPSTREAM" ]; then
       :
     elif [ -n "$BRANCH" ] && git config --get "branch.${BRANCH}.merge" >/dev/null; then
