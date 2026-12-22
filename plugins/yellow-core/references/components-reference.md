@@ -34,8 +34,9 @@ pipeline.
 **Workflow** — planning and analysis:
 
 - `spec-flow-analyzer` — user flow analysis, gap identification
-- `brainstorm-orchestrator` — iterative brainstorm dialogue with research
-  integration
+- `brainstorm-orchestrator` — works through a topic with optional research and
+  returns one open question or a draft. It has no question or write tool:
+  `/flow:brainstorm` asks the user and saves the document after an explicit Save
 - `knowledge-compounder` — extract and document solved problems to
   docs/solutions/ and MEMORY.md; a 6th Phase 1 subagent (Vocabulary Extractor)
   proposes `docs/CONCEPTS.md` glossary candidates per
@@ -207,8 +208,8 @@ pipeline.
   re-validated on every read)
 - `ideation` — generate 3 grounded approaches to a soft problem using the
   Toulmin warrant contract (evidence + linking principle + idea), filtered
-  through MIDAS three-phase generation, then route the chosen approach into
-  `brainstorm-orchestrator` via the Agent tool. Strict-warrant mode auto-engages
+  through MIDAS three-phase generation, then hand the chosen approach to
+  `/flow:brainstorm` via the Skill tool. Strict-warrant mode auto-engages
   for security/auth/data-migration domains
 - `local-config` — yellow-plugins.local.md per-project config schema (internal)
 - `mcp-health-probe` — canonical MCP server health classification (OFFLINE /
