@@ -177,8 +177,10 @@ in step with it.
 ## Known Limitations
 
 - **Codex CLI is actively evolving** (v0.140.0+) — flags and behavior may change
-- **No built-in diff truncation** — large diffs (>128K tokens) cause hard errors.
-  Pre-flight size check required.
+- **Diff size** — Both review paths divide diff bytes by four, rounding down.
+  Above 100,000 estimated tokens, the child returns `UNAVAILABLE` with a P3
+  finding and the standalone command warns and offers a choice. Neither check
+  measures the selected account's context window.
 - **No binary file filtering** — Codex cannot review binary files. Use
   `.codexignore` or filter diffs.
 - **Rate limits** — Codex CLI hits OpenAI API. Concurrent invocations may

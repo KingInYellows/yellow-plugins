@@ -110,7 +110,10 @@ identically without `yellow-codex` installed.
 
 ## Limitations
 
-- Large diffs (>128K tokens) cause hard errors -- no built-in truncation
+- The automatic reviewer skips diffs above 100,000 estimated tokens. The
+  standalone `/codex:review` command asks whether to continue or skip at the
+  same threshold. Model selection cannot change either local check. For smaller
+  reviews, split the change and record which files each group covers.
 - Codex CLI is actively evolving (v0.140.0+) -- flags may change
 - Each invocation uses OpenAI API tokens; concurrent use may trigger rate limits
 - `codex-reviewer` sends diff content to OpenAI. Set `cross_model_review: off`
