@@ -1,8 +1,7 @@
 ---
 name: flow:compound
-description:
-  Document a recently solved problem to compound team knowledge into memory or
-  solution docs
+# prettier-ignore
+description: Document a recently solved problem to compound team knowledge into memory or solution docs
 argument-hint: '[--in-pr] [optional: brief context about the fix]'
 allowed-tools:
   - Bash

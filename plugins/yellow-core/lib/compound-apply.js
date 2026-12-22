@@ -423,7 +423,10 @@ function preview(options) {
 
   const route = options.route ?? result.route;
   if (!ROUTES.includes(route)) throw new Refusal(`invalid route: ${route}`);
-  const entries = Array.isArray(result.docs) ? result.docs : [];
+  for (const key of ['docs', 'concepts'])
+    if (result[key] != null && !Array.isArray(result[key]))
+      throw new Refusal(`${key} is not a list`);
+  const entries = result.docs ?? [];
   if (entries.length > MAX_DOCS) throw new Refusal('too many docs');
   if (route !== 'MEMORY_ONLY' && !entries.length)
     throw new Refusal('the route needs a doc draft and there is none');
@@ -443,7 +446,7 @@ function preview(options) {
   const steps = route === 'MEMORY_ONLY' ? [] : [...docs];
   if (route !== 'DOC_ONLY')
     steps.push(planMemory(root, drafts['compound-memory'], docs, route));
-  const terms = Array.isArray(result.concepts) ? result.concepts : [];
+  const terms = result.concepts ?? [];
   if (terms.length) steps.push(planConcepts(root, terms));
 
   const threshold = Number(process.env.KC_CONTEXT_BUDGET) || 200;

@@ -584,3 +584,10 @@ COMPOUND_RESULT {\"schema\":1,\"status\":\"skip\"}"
   [ "$(jq -r .status <<<"$output")" = written ]
   [ -f "$DOC" ]
 }
+
+@test "a concepts value that is not a list is refused" {
+  report DOC_ONLY '{"name":"gate"}'
+  run preview
+  [ "$status" -eq 2 ]
+  [[ "$output" == *'concepts is not a list'* ]]
+}
