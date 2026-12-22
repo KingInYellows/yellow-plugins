@@ -99,7 +99,7 @@ unchanged() { cmp "$WORK/before.yml" "$CI"; }
   run node "$HELPER" apply --plan "$plan" --rows 1,2
   [ "$status" -eq 0 ]
   [ "$(field .status)" = partial ]
-  [ "$(field '.rows[0].reason')" = "job changed since the preview" ]
+  [ "$(field '.rows[0].reason')" = "job or workflow settings changed since the preview" ]
   grep -q 'runs-on: ubuntu-latest # hosted' "$CI"
   grep -q 'runs-on: fast' "$CI"
 }
@@ -367,5 +367,65 @@ CASES
   run node "$HELPER" apply --plan "$dir/plan.json" --rows 1
   [ "$status" -eq 3 ]
   [ "$(field .reason)" = "plan is not readable: its folder is not yours" ]
+  unchanged
+}
+
+@test "a change to the workflow's own settings after the preview is not applied" {
+  for edit in 's/^on: push/on: pull_request_target/' '$a permissions: write-all'; do
+    cp "$WORK/before.yml" "$CI"
+    preview "$(rec build '"fast"')"
+    plan="$(field .plan)"
+    sed -i.bak "$edit" "$CI" && rm "$CI.bak"
+    cp "$CI" "$WORK/edited.yml"
+    run node "$HELPER" apply --plan "$plan" --rows 1
+    [ "$(field .status)" = unchanged ]
+    [[ "$(field '.rows[0].reason')" == *'settings changed since the preview' ]]
+    cmp "$WORK/edited.yml" "$CI"
+  done
+}
+
+@test "two previews of one folder have one winner" {
+  report="$(recs "$(rec build '"fast"')" | save)"
+  # Both pass the first check, as two overlapping previews would.
+  printf 'const fs=require("fs");const e=fs.existsSync;fs.existsSync=(p)=>!/(plan|used)\\.json$/.test(p)&&e(p);\n' >"$WORK/blind.js"
+  export NODE_OPTIONS="--require $WORK/blind.js"
+  run node "$HELPER" preview --report "$report"
+  [ "$status" -eq 0 ]
+  plan="$(field .plan)"
+  cp "$plan" "$WORK/plan.first"
+  run node "$HELPER" preview --report "$report"
+  [ "$status" -eq 3 ]
+  cmp "$plan" "$WORK/plan.first"
+}
+
+@test "an edit that lands while the new file is written is kept" {
+  cat >"$WORK/race.js" <<'JS'
+const fs = require('fs');
+const chmod = fs.chmodSync;
+fs.chmodSync = (...args) => {
+  chmod(...args);
+  fs.appendFileSync(process.env.RACE_TARGET, '# theirs\n');
+};
+JS
+  preview "$(rec build '"fast"')"
+  plan="$(field .plan)"
+  RACE_TARGET="$CI" NODE_OPTIONS="--require $WORK/race.js" \
+    run node "$HELPER" apply --plan "$plan" --rows 1
+  [ "$(field '.rows[0].reason')" = "file changed during the edit" ]
+  { cat "$WORK/before.yml"; echo '# theirs'; } | cmp - "$CI"
+  [ "$(ls -A .github/workflows)" = ci.yml ]
+}
+
+@test "too many rows, a huge report or another schema refuse the preview" {
+  many="$(for i in $(seq 201); do rec "j$i" '"fast"'; printf ','; done)"
+  preview "${many%,}"
+  [ "$status" -eq 2 ]
+  run node "$HELPER" preview --report \
+    "$({ head -c 262145 /dev/zero | tr '\0' x; echo; recs "$(rec build '"fast"')"; } | save)"
+  [ "$status" -eq 2 ]
+  [ "$(field .reason)" = "the report is too large" ]
+  run node "$HELPER" preview --report \
+    "$(recs "$(rec build '"fast"')" | sed 's/"schema":1/"schema":2/' | save)"
+  [ "$status" -eq 2 ]
   unchanged
 }

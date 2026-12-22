@@ -13,7 +13,8 @@
  *
  * The report travels as a file, so no shell ever parses its text. Preview never
  * writes in the repository. Apply takes values only from the
- * plan, refuses a job that changed since the preview, and uses a plan once.
+ * plan, refuses a job when it or the workflow's own settings changed since the
+ * preview, and uses a plan once.
  * Anything this scanner cannot place exactly is skipped, never guessed.
  *
  * Output is one JSON object. Exit 0: read `status` per row. 2: bad input,
@@ -121,7 +122,15 @@ function locate(text, job) {
     throw new Error('runs-on is not a simple string');
   return {
     current,
-    hash: sha(lines.slice(start, stop).join('\n').trimEnd()),
+    // The job plus everything outside `jobs:`, such as triggers, permissions
+    // and env. An edit to another job does not count.
+    hash: sha(
+      JSON.stringify([
+        lines.slice(0, tops[0]).join('\n'),
+        lines.slice(start, stop).join('\n').trimEnd(),
+        lines.slice(end).join('\n').trimEnd(),
+      ])
+    ),
     replace(scalar) {
       const copy = lines.slice();
       copy[line] = value[1] + scalar + value[5];
@@ -322,9 +331,15 @@ function preview(root, report) {
     )
       throw new Refusal('this folder was already used. Run start again', 3);
     plan = path.join(dir, 'plan.json');
-    fs.writeFileSync(plan, JSON.stringify({ schema: 1, root, rows }), {
-      mode: 0o600,
-    });
+    try {
+      fs.writeFileSync(plan, JSON.stringify({ schema: 1, root, rows }), {
+        flag: 'wx',
+        mode: 0o600,
+      });
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      throw new Refusal('this folder was already used. Run start again', 3);
+    }
   }
   return {
     status: 'preview',
@@ -419,7 +434,9 @@ function apply(root, file, spec) {
         try {
           const found = locate(next, row.job);
           if (found.hash !== row.hash)
-            throw new Error('job changed since the preview');
+            throw new Error(
+              'job or workflow settings changed since the preview'
+            );
           next = found.replace(row.proposed);
           ready.push(row);
         } catch (error) {
