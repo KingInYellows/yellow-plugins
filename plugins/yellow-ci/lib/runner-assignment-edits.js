@@ -57,14 +57,16 @@ function locate(text, job) {
     (line, i) => i > tops[0] && isContent(line) && indentOf(line) === 0
   );
   if (end < 0) end = lines.length;
-  if (lines.slice(tops[0], end).some((line) => /^ *\t/.test(line))) {
-    throw new Error('tab indentation');
-  }
   const first = lines.findIndex(
     (line, i) => i > tops[0] && i < end && isContent(line)
   );
   if (first < 0) throw new Error('empty jobs block');
   const jobIndent = indentOf(lines[first]);
+  // Deeper tabs are block text, such as a `<<-EOF` body in a run script.
+  const tabbed = (line, depth) =>
+    isContent(line) && /^ *\t/.test(line) && line.search(/[^ ]/) <= depth;
+  if (lines.slice(first, end).some((line) => tabbed(line, jobIndent)))
+    throw new Error('tab indentation');
   const heads = [];
   for (let i = first; i < end; i += 1) {
     if (!isContent(lines[i]) || indentOf(lines[i]) > jobIndent) continue;
@@ -87,6 +89,8 @@ function locate(text, job) {
     if (isContent(lines[i])) body.push(i);
   if (!body.length) throw new Error('empty job');
   const keyIndent = indentOf(lines[body[0]]);
+  if (body.some((i) => tabbed(lines[i], keyIndent)))
+    throw new Error('tab indentation');
   if (body.some((i) => indentOf(lines[i]) < keyIndent)) {
     throw new Error('inconsistent indentation in job');
   }
@@ -136,8 +140,9 @@ function readWorkflow(root, file) {
   if (typeof file !== 'string' || !FILE.test(file)) {
     throw new Error('not a file directly in .github/workflows');
   }
+  const parts = file.split('/');
   let at = root;
-  for (const part of file.split('/')) {
+  for (const [index, part] of parts.entries()) {
     at = path.join(at, part);
     let stat;
     try {
@@ -146,7 +151,10 @@ function readWorkflow(root, file) {
       throw new Error('file is missing');
     }
     if (stat.isSymbolicLink()) throw new Error('path goes through a symlink');
-    if (at.endsWith(file) && (!stat.isFile() || stat.size > MAX_WORKFLOW)) {
+    if (
+      index === parts.length - 1 &&
+      (!stat.isFile() || stat.size > MAX_WORKFLOW)
+    ) {
       throw new Error('not a regular file within the size limit');
     }
   }

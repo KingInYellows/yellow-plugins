@@ -250,11 +250,12 @@ bodies.
 
 ## Testing
 
-`bats tests/` from the plugin directory — six suites: `fake-exec`,
+`bats tests/` from the plugin directory — seven suites: `fake-exec`,
 `hook-parity`, `redaction` (gates `redact_secrets()` in
-`hooks/scripts/lib/redact.sh`), `resolve-runner-targets`, `ssh-safety`, and
-`validate` (input validators in `hooks/scripts/lib/validate.sh`). Shared
-harnesses: `tests/lib/redaction-fuzz.bash`, `tests/lib/hook-scenario.bash`.
+`hooks/scripts/lib/redact.sh`), `resolve-runner-targets`,
+`runner-assignment-edits`, `ssh-safety`, and `validate` (input validators in
+`hooks/scripts/lib/validate.sh`). Shared harnesses:
+`tests/lib/redaction-fuzz.bash`, `tests/lib/hook-scenario.bash`.
 `schemas/runner-targets.schema.json` is the validation contract for the
 runner-targets YAML.
 

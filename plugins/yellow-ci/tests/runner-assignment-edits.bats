@@ -253,3 +253,62 @@ unchanged() { cmp "$WORK/before.yml" "$CI"; }
   run node "$HELPER" preview --report "$report"
   [ "$status" -eq 3 ]
 }
+
+@test "a job the scanner cannot place exactly is skipped with its reason" {
+  odd=.github/workflows/odd.yml
+  while IFS='|' read -r reason text; do
+    printf "$text" > "$odd"
+    cp "$odd" "$WORK/odd.yml"
+    preview "$(rec build '"fast"' ubuntu-latest "$odd")"
+    [ "$(field '.skipped[0].reason')" = "$reason" ] || {
+      echo "want: $reason, got: $output"
+      return 1
+    }
+    cmp "$WORK/odd.yml" "$odd"
+  done <<'CASES'
+no single top-level jobs block|name: x\n
+no single top-level jobs block|jobs:\n  build:\n    runs-on: ubuntu-latest\njobs:\n  b:\n    steps: []\n
+empty jobs block|jobs:\non: push\n
+tab indentation|jobs:\n\tbuild:\n\t\truns-on: ubuntu-latest\n
+tab indentation|jobs:\n  build:\n  \t\truns-on: ubuntu-latest\n
+tab indentation|jobs:\n  build:\n    runs-on: ubuntu-latest\n\tsteps: []\n
+inconsistent job indentation|jobs:\n    a:\n      steps: []\n  build:\n    runs-on: ubuntu-latest\n
+duplicate job|jobs:\n  build:\n    runs-on: ubuntu-latest\n  build:\n    runs-on: ubuntu-latest\n
+job is not a plain block|jobs:\n  build: {runs-on: ubuntu-latest}\n
+empty job|jobs:\n  build:\n  other:\n    steps: []\n
+no runs-on|jobs:\n  build:\n    steps: []\n
+duplicate runs-on|jobs:\n  build:\n    runs-on: ubuntu-latest\n    runs-on: ubuntu-latest\n
+runs-on is not a simple string|jobs:\n  build:\n    runs-on:\n      group: big\n
+CASES
+}
+
+@test "tabs in a run script, CRLF endings and double quotes stay as they are" {
+  printf 'jobs:\r\n  build:\r\n    runs-on: "ubuntu-latest"\r\n    steps:\r\n      - run: |\r\n          cat <<-EOF\r\n          \tx\r\n          EOF\r\n' > "$CI"
+  sed 's/"ubuntu-latest"/fast/' "$CI" > "$WORK/want.yml"
+  preview "$(rec build '"fast"')"
+  run node "$HELPER" apply --plan "$(field .plan)" --rows 1
+  [ "$(field .status)" = applied ]
+  cmp "$WORK/want.yml" "$CI"
+}
+
+@test "a file removed after the preview does not stop the other file" {
+  two=.github/workflows/two.yml
+  cp "$CI" "$two"
+  preview "$(rec build '"fast"' ubuntu-latest "$two")" "$(rec build '"fast"')"
+  rm "$two"
+  run node "$HELPER" apply --plan "$(field .plan)" --rows 1,2
+  [ "$(field .status)" = partial ]
+  [ "$(field '.rows[0].reason')" = "file is missing" ]
+  sed '5s/ubuntu-latest/fast/' "$WORK/before.yml" | cmp - "$CI"
+}
+
+@test "a file that stops being valid YAML after the preview is not edited" {
+  python3 -c 'import yaml' 2>/dev/null || skip "PyYAML is not installed"
+  preview "$(rec build '"fast"')"
+  plan="$(field .plan)"
+  printf 'bad: [\n' | tee -a "$WORK/before.yml" >> "$CI"
+  run node "$HELPER" apply --plan "$plan" --rows 1
+  [ "$(field .status)" = unchanged ]
+  [ "$(field '.rows[0].reason')" = "workflow is not valid YAML" ]
+  unchanged
+}
