@@ -420,6 +420,48 @@ class PostTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             ci.post(os.path.join(self.work, "nothing"))
 
+    def post_from_env(self, **extra):
+        """Run `post` as the workflow does; returns (exit code, comment, gh calls)."""
+        head = "a" * 40
+        calls = []
+
+        def fake(*args):
+            calls.append(args)
+            return head if len(calls) == 1 else ""
+        env = {"REPO": "o/r", "PR": "7", "HEAD": head,
+               "RUN_URL": "https://github.com/o/r/actions/runs/5", **extra}
+        with mock.patch.object(ci, "gh", fake), mock.patch("sys.stdout"), \
+                mock.patch.dict(os.environ, env):
+            rc = ci.main(["post", "--work", self.work])
+        with open(os.path.join(self.work, "comment.md"), encoding="utf-8") as handle:
+            return rc, handle.read(), calls
+
+    def test_an_artifact_without_a_comment_is_reported(self):
+        # render failed after a review that did complete: nothing of it reached
+        # the PR, so the comment and the label must agree on "not reviewed".
+        comment = os.path.join(self.work, "comment.md")
+        for empty in (False, True):
+            ci.write_json(os.path.join(self.work, "result.json"), {"status": "complete"})
+            os.remove(comment)
+            if empty:
+                open(comment, "w", encoding="utf-8").close()
+            rc, body, calls = self.post_from_env(DOWNLOAD="success")
+            self.assertEqual(rc, 0)
+            self.assertTrue(body.startswith(ci.MARKER))
+            self.assertIn("**Result: not reviewed.**", body)
+            self.assertIn('"cause": "setup"', body)
+            self.assertEqual([c[2] for c in calls if "POST" in c],
+                             ["repos/o/r/issues/7/comments", "repos/o/r/issues/7/labels"])
+
+    def test_a_failed_download_is_reported_and_fails_the_job(self):
+        # Files a broken download left behind are not trusted.
+        ci.write_json(os.path.join(self.work, "result.json"), {"status": "complete"})
+        rc, body, calls = self.post_from_env(DOWNLOAD="failure")
+        self.assertEqual(rc, 1)
+        self.assertIn("could not be downloaded", body)
+        self.assertIn('"cause": "download"', body)
+        self.assertEqual(calls[-1][2], "repos/o/r/issues/7/labels")
+
     def test_skips_when_the_head_moved(self):
         calls = []
 
@@ -482,6 +524,34 @@ class LabelTest(unittest.TestCase):
             ci.label_not_reviewed(self.work, "o/r", 7)
         self.assertEqual(calls, ["repos/o/r/issues/7/labels", "repos/o/r/labels",
                                  "repos/o/r/issues/7/labels"])
+
+    def test_a_label_another_run_just_created_is_added(self):
+        calls = []
+
+        def fake(*args):
+            calls.append(args[2])
+            if len(calls) == 1:
+                raise subprocess.CalledProcessError(1, "gh", output="", stderr="gh: Not Found (HTTP 404)")
+            if len(calls) == 2:
+                # What gh 2.x prints for this: the code is only in the body.
+                raise subprocess.CalledProcessError(
+                    1, "gh", output='{"message":"Validation Failed","errors":[{"resource":"Label",'
+                                    '"code":"already_exists","field":"name"}],"status":"422"}',
+                    stderr="gh: Validation Failed (HTTP 422)")
+            return ""
+        with mock.patch.object(ci, "gh", fake):
+            ci.add_label("o/r", 7)
+        self.assertEqual(calls, ["repos/o/r/issues/7/labels", "repos/o/r/labels",
+                                 "repos/o/r/issues/7/labels"])
+
+    def test_a_failed_create_keeps_the_first_error(self):
+        errors = iter(["HTTP 503 adding", "HTTP 403 creating"])
+
+        def fake(*args):
+            raise subprocess.CalledProcessError(1, "gh", output="", stderr=next(errors))
+        with mock.patch.object(ci, "gh", fake), self.assertRaises(subprocess.CalledProcessError) as got:
+            ci.add_label("o/r", 7)
+        self.assertEqual(got.exception.stderr, "HTTP 503 adding")
 
     def test_a_label_failure_only_warns(self):
         def boom(*args):
