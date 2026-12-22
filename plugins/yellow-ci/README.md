@@ -229,7 +229,9 @@ parent when it is named `.git`) rather than its path.
 ## Agents
 
 - **failure-analyst** — Automatically activated when discussing CI failures
-- **workflow-optimizer** — Activated when asking about CI performance or caching
+- **workflow-optimizer** — Activated when asking about CI performance or
+  caching. Returns proposed edits, and nothing changes before you choose which
+  to apply
 - **runner-diagnostics** — Deep investigation of runner infrastructure issues
 
 ## Security

@@ -4,10 +4,10 @@
   lineSha256: 28a3b0ad6f86e19590af6879c03fe87d26e62b5544636272af9b2ab22718af20
   locations:
     plugins/yellow-browser-test/agents/testing/app-discoverer.md:30: f5fadaea159e0b36d0cba5fd6706282131e199c573186f215881a609c0738295
-    plugins/yellow-ci/agents/ci/failure-analyst.md:35: c85325ed322d8cf9a716636256a9e6a7aadd6dadbe3e6beb5ae8cc295d32e6f8
+    plugins/yellow-ci/agents/ci/failure-analyst.md:34: 39827327d51eec4be53a90e77f0f898b49dd50de65402f62891397bd92b4ab97
     plugins/yellow-ci/agents/ci/runner-assignment.md:34: 1c7c0bfc58a2d55024b0a4ded5eaef6fba7921fced533304c68e078ecdc732de
-    plugins/yellow-ci/agents/ci/workflow-optimizer.md:34: 141fdf1d0645754a80f729fe9acc3e20240430ded35695862197a24e679f6acd
-    plugins/yellow-ci/agents/maintenance/runner-diagnostics.md:33: 75af7b4e169df92f39a315b4430bef720998c4c92bab0117d58a2ed7aa0cdeb3
+    plugins/yellow-ci/agents/ci/workflow-optimizer.md:32: 8e5bcb24c9373687e91a11278c499920b1832f62125755ee523ccd8769ffecdc
+    plugins/yellow-ci/agents/maintenance/runner-diagnostics.md:32: 2c1c878343dd0b87d350f1dc37fb68aeb7869e36eb78a7af9f014caf16fd06d1
     plugins/yellow-core/agents/research/git-history-analyzer.md:55: 988a1d0ae7afcaca02eb163a65991ad2e95ff0224dfa030e83b43a1a1e138f03
     plugins/yellow-core/agents/review/architecture-strategist.md:46: 9359ab16327681abcb6d6af4bc9e862695b527f5e99a9a7cbb4f92797dbbe8a5
     plugins/yellow-core/agents/review/code-simplicity-reviewer.md:39: bc8790268b3057f3b9fa1e500bf68131e54b76b9d9762677bd823a98d59f1bfd
