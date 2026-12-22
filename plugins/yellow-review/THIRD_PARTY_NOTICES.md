@@ -27,12 +27,18 @@ Source paths are relative to `plugins/compound-engineering/`.
 These files say in their own text that they are adapted from upstream at the
 later commit `b405537`, under the same license:
 
-| File in this plugin                           | Upstream source                                     |
+| File in this plugin                           | Upstream source, or the name the file gives         |
 | --------------------------------------------- | --------------------------------------------------- |
 | `agents/review/comment-reviewer.md`           | `comment-reviewer`                                  |
 | `agents/review/previous-comments-reviewer.md` | `previous-comments-reviewer`                        |
 | `agents/review/test-value-reviewer.md`        | `test-value-reviewer`                               |
 | `references/review-pr/themes.md`              | `skills/ce-code-review/references/finish-review.md` |
+
+Three more files name upstream as their source. `references/resolve/clusters.md`
+(pull request #480) and `references/resolve/dispositions.md` (pull request #461)
+are adapted from it as of `e5b397c9`.
+`references/review-pr/settled-decisions.md` refers to `ce-code-review` and
+records no commit.
 
 The `yellow-thermonuclear-review` skill adapts separate MIT material from Cursor
 and carries that notice in its own `SKILL.md`.

@@ -24,22 +24,24 @@ Source paths are relative to `plugins/compound-engineering/`.
 | `skills/ideation/SKILL.md`                     | `skills/ce-ideate/SKILL.md`                    |
 | `skills/optimize/SKILL.md`                     | `skills/ce-optimize/SKILL.md`                  |
 
-Generated copies of these skills under `codex/skills/` come from the same
-sources.
+The generated copies of the two `agent-native-*` skills under `codex/skills/`
+come from the same source.
 
 The passage between the `durable-bar` markers in
 `agents/workflow/knowledge-compounder.md` and
 `agents/workflow/staging-scorer.md` is copied from `skills/ce-compound/SKILL.md`
 at `b405537`, under the same license.
 
-These files say in their own text that they are adapted from later upstream
-versions, under the same license:
+These files say in their own text that they are adapted from other upstream
+versions. The license is the same at `b405537`. Where no commit is given, the
+file doesn't record one:
 
 | File in this plugin                                       | Upstream source                                                        |
 | --------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `lib/repo-profile.sh`                                     | `skills/ce-plan/references/repo-profile-cache.md`                      |
 | `references/flow-plan/settled-decisions.md`               | `skills/ce-plan/references/settled-decisions.md` (`main`, 2026-11-09)  |
 | `references/flow-work/simplify-pass.md`                   | `ce-simplify-code` skill (`b405537`)                                   |
-| `references/knowledge-compounder/concepts-vocabulary.md`  | `ce-compound` skill, `references/concepts-vocabulary.md`               |
+| `references/knowledge-compounder/concepts-vocabulary.md`  | `skills/ce-compound/references/concepts-vocabulary.md`                 |
 | `skills/compound-lifecycle/references/discoverability.md` | `skills/ce-compound-refresh/references/discoverability.md` (`b405537`) |
 
 ```text
