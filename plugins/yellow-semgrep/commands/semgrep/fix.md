@@ -213,9 +213,11 @@ their request and ask again.
 
 ### Step 8: Apply the Approved Fix
 
-Run the Step 7b `git hash-object` line again. If the hash differs, the file
-changed while the user was deciding: change nothing, say so and return to
-Step 6.
+Run the Step 7b `git hash-object` line again. If the hash differs, the user
+edited the file while deciding, and those edits are not protected by Step 5.
+Change nothing, never run `git checkout` on the file, say so and stop. The user
+can run `/semgrep:fix` again. If Step 5 stashed, leave the stash and tell the
+user to run `git stash pop` once the newer edits are committed.
 
 **Deterministic autofix:**
 
@@ -359,20 +361,20 @@ Finding {id} — FIXED
 
 ## Error Handling
 
-| Condition                             | Message                                              | Action                         |
-| ------------------------------------- | ---------------------------------------------------- | ------------------------------ |
-| Finding ID missing                    | "Finding ID required"                                | Exit with usage                |
-| Finding ID invalid format             | "Invalid finding ID (expected integer)"              | Exit                           |
-| Finding not found in API              | "Not found in 'fixing' state"                        | Exit                           |
-| File not in working tree              | "File not found"                                     | [Mark fixed] [Skip] [New path] |
-| File has uncommitted changes          | "Uncommitted changes"                                | [Stash] [Abort]                |
-| Finding not present locally           | "Already fixed locally"                              | [Mark fixed] [Skip]            |
-| Autofix syntax check fails            | Warning, fall through to LLM                         | Continue                       |
-| Fix not approved                      | "Finding skipped. No files were changed"             | Stash pop, exit                |
-| File changed before approval          | "File changed since the proposal"                    | Propose again                  |
-| Fix does not resolve finding          | "Fix did not resolve"                                | [Revert + stash pop] [Retry]   |
-| WARNING: findings at modified lines   | "Findings at modified lines (not proven regression)" | [Proceed] [Revert]             |
-| Cannot verify — semgrep CLI not found | "Cannot verify — semgrep CLI not found"              | [Commit unverified] [Stop]     |
-| Verifier answer has no verdict        | "Verifier gave no result"                            | [Commit unverified] [Stop]     |
-| Triage POST fails                     | "Triage update failed"                               | Show manual URL                |
-| Network failure                       | curl error message                                   | Exit                           |
+| Condition                             | Message                                                | Action                         |
+| ------------------------------------- | ------------------------------------------------------ | ------------------------------ |
+| Finding ID missing                    | "Finding ID required"                                  | Exit with usage                |
+| Finding ID invalid format             | "Invalid finding ID (expected integer)"                | Exit                           |
+| Finding not found in API              | "Not found in 'fixing' state"                          | Exit                           |
+| File not in working tree              | "File not found"                                       | [Mark fixed] [Skip] [New path] |
+| File has uncommitted changes          | "Uncommitted changes"                                  | [Stash] [Abort]                |
+| Finding not present locally           | "Already fixed locally"                                | [Mark fixed] [Skip]            |
+| Autofix syntax check fails            | Warning, fall through to LLM                           | Continue                       |
+| Fix not approved                      | "Finding skipped. No files were changed"               | Stash pop, exit                |
+| File changed before approval          | "File changed since the proposal. Nothing was changed" | Keep the stash, stop           |
+| Fix does not resolve finding          | "Fix did not resolve"                                  | [Revert + stash pop] [Retry]   |
+| WARNING: findings at modified lines   | "Findings at modified lines (not proven regression)"   | [Proceed] [Revert]             |
+| Cannot verify — semgrep CLI not found | "Cannot verify — semgrep CLI not found"                | [Commit unverified] [Stop]     |
+| Verifier answer has no verdict        | "Verifier gave no result"                              | [Commit unverified] [Stop]     |
+| Triage POST fails                     | "Triage update failed"                                 | Show manual URL                |
+| Network failure                       | curl error message                                     | Exit                           |
