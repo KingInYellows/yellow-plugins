@@ -56,8 +56,8 @@ starts with `./`, `../`, or `plans/`):
 **If argument is a PR number, URL, or branch name** (not a file path):
 
 - Numeric value, GitHub PR URL, or branch name (including names with `/` like
-  `feat/my-feature`) → **redirect to `review:pr`**. Invoke the Skill tool with
-  `skill: "review:pr"` and `args: "$ARGUMENTS"`.
+  `feat/my-feature`) → **redirect to `/review:pr`**. Invoke the Skill tool with
+  `skill: "yellow-review:review:review-pr"` and `args: "$ARGUMENTS"`.
 
   If the Skill invocation fails (skill not found, plugin not installed):
 
@@ -87,8 +87,9 @@ starts with `./`, `../`, or `plans/`):
   3. If the user selects a plan file → session-level review mode (proceed to
      Step 2 with that path).
 
-  4. If no plan files found or the user selects "None" → redirect to `review:pr`
-     with no arguments. It reviews the current branch's PR.
+  4. If no plan files found or the user selects "None" → redirect to
+     `/review:pr`: the same `skill:` with no `args`. It reviews the current
+     branch's PR.
 
      If the Skill invocation fails (skill not found, plugin not installed), show
      the same install message as the file-path redirect path above.
