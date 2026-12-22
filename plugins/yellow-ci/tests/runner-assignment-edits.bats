@@ -312,3 +312,43 @@ CASES
   [ "$(field '.rows[0].reason')" = "workflow is not valid YAML" ]
   unchanged
 }
+
+@test "CRLF lines with comments are edited and keep their endings" {
+  printf 'jobs: # all\r\n  build: # main\r\n    runs-on: ubuntu-latest # hosted\r\n    steps: []\r\n' > "$CI"
+  cp "$CI" "$WORK/before.yml"
+  preview "$(rec build '"fast"')"
+  run node "$HELPER" apply --plan "$(field .plan)" --rows 1
+  [ "$(field .status)" = applied ]
+  sed 's/ubuntu-latest/fast/' "$WORK/before.yml" | cmp - "$CI"
+}
+
+@test "a runner name may hold spaces and underscores but no control text" {
+  preview "$(rec build '"fast"' | sed 's/"runner":"fast"/"runner":"Build box_1"/')"
+  [ "$(field '.rows[0].runner')" = "Build box_1" ]
+  preview "$(rec build '"fast"' | sed 's/"runner":"fast"/"runner":"a`id`"/')"
+  [ "$(field '.skipped[0].reason')" = "invalid runner name" ]
+}
+
+@test "a damaged plan says so instead of already used" {
+  preview "$(rec build '"fast"')"
+  plan="$(field .plan)"
+  printf '{' > "$plan"
+  run node "$HELPER" apply --plan "$plan" --rows 1
+  [ "$status" -eq 3 ]
+  [[ "$(field .reason)" == "plan is not readable:"* ]]
+  unchanged
+}
+
+@test "a private folder reached through a symlink is refused" {
+  preview "$(rec build '"fast"')"
+  dir="$(dirname "$(field .plan)")"
+  mv "$dir" "$WORK/moved"
+  ln -s "$WORK/moved" "$dir"
+  run node "$HELPER" preview --report "$dir/report.txt"
+  [ "$status" -eq 2 ]
+  [ "$(field .reason)" = "the report file is missing" ]
+  run node "$HELPER" apply --plan "$dir/plan.json" --rows 1
+  [ "$status" -eq 3 ]
+  [ "$(field .reason)" = "plan is not readable: its folder is not yours" ]
+  unchanged
+}

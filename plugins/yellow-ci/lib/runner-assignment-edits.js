@@ -34,6 +34,8 @@ const MAX_ROWS = 200;
 const FILE = /^\.github\/workflows\/[A-Za-z0-9_][A-Za-z0-9._-]*\.ya?ml$/;
 const JOB = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 const LABEL = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+// Shown to the user, never written to a file.
+const RUNNER = /^[A-Za-z0-9_][A-Za-z0-9 ._:-]{0,127}$/;
 
 class Refusal extends Error {
   constructor(message, code = 2) {
@@ -46,11 +48,14 @@ const sha = (text) => createHash('sha256').update(text).digest('hex');
 const indentOf = (line) => line.length - line.trimStart().length;
 const isContent = (line) => /^\s*[^\s#]/.test(line);
 
-/** Find one job's simple `runs-on` line, or throw why it cannot be edited. */
+/**
+ * Find one job's simple `runs-on` line, or throw why it cannot be edited.
+ * Comments match `[^\n]`, because `.` stops at the CR of a CRLF line.
+ */
 function locate(text, job) {
   const lines = text.split('\n');
   const tops = lines.flatMap((line, i) =>
-    /^jobs:\s*(#.*)?$/.test(line) ? [i] : []
+    /^jobs:\s*(#[^\n]*)?$/.test(line) ? [i] : []
   );
   if (tops.length !== 1) throw new Error('no single top-level jobs block');
   let end = lines.findIndex(
@@ -81,7 +86,7 @@ function locate(text, job) {
   if (named.length !== 1)
     throw new Error(named.length ? 'duplicate job' : 'job not found');
   const start = named[0];
-  if (!/:\s*(#.*)?$/.test(lines[start]))
+  if (!/:\s*(#[^\n]*)?$/.test(lines[start]))
     throw new Error('job is not a plain block');
   const stop = heads.find((i) => i > start) ?? end;
   const body = [];
@@ -107,7 +112,7 @@ function locate(text, job) {
     throw new Error('runs-on is not a simple string');
   }
   const value =
-    /^(\s*runs-on:\s+)(?:"([^"\\]+)"|'([^']+)'|([^\s"'#[{&*!|>%@`][^#]*?))(\s*|\s+#.*)$/.exec(
+    /^(\s*runs-on:\s+)(?:"([^"\\]+)"|'([^']+)'|([^\s"'#[{&*!|>%@`][^#]*?))(\s*|\s+#[^\n]*)$/.exec(
       lines[line]
     );
   const current = value && (value[2] ?? value[3] ?? value[4]);
@@ -270,7 +275,7 @@ function preview(root, report) {
       }
       if (typeof item.job !== 'string' || !JOB.test(item.job))
         throw new Error('invalid job id');
-      if (typeof item.runner !== 'string' || !LABEL.test(item.runner)) {
+      if (typeof item.runner !== 'string' || !RUNNER.test(item.runner)) {
         throw new Error('invalid runner name');
       }
       const { text } = readWorkflow(root, item.file);
@@ -329,13 +334,16 @@ function claim(root, file) {
   const taken = path.join(dir, 'used.json');
   let plan;
   try {
-    if (!ownDir(dir)) throw new Error();
+    if (!ownDir(dir)) throw new Error('its folder is not yours');
     fs.linkSync(file, taken); // Fails when used.json exists, so one call wins.
     fs.unlinkSync(file);
     plan = JSON.parse(fs.readFileSync(taken, 'utf8'));
-  } catch {
+  } catch (error) {
+    const used = ['EEXIST', 'ENOENT'].includes(error.code);
     throw new Refusal(
-      'plan was already used or is gone. Run the preview again',
+      used
+        ? 'plan was already used or is gone. Run the preview again'
+        : `plan is not readable: ${error.message}`,
       3
     );
   }
