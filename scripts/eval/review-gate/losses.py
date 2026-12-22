@@ -28,6 +28,9 @@ VOTE = "lost at vote or limit"
 MATCHING = "suppressed by matching"
 ABSENT = "absent hunter evidence"
 UNKNOWN = "unobservable"
+# How far a merged copy can be from its winner: review-gate.js joins findings
+# within LINE_WINDOW (3) and then CORROBORATION_WINDOW (10) lines.
+MERGE_REACH = 13
 STAGES = (REPORTED, BELOW, VOTE, MATCHING, ABSENT, UNKNOWN)
 
 
@@ -60,11 +63,10 @@ def same_file(golden, entry):
 
 
 def lost_details(golden, entry):
-    """A malformed drop is saved with file '' or line 0 in place of what the
-    hunter left out, so what is missing cannot rule the golden entry out."""
-    if not str(entry.get("reason") or "").startswith("malformed finding"):
-        return False
-    return not entry.get("file") or (same_file(golden, entry) and not entry.get("line"))
+    """A malformed drop is saved with file '' or line 0, and the parent's reply can
+    leave a field out. What is missing cannot rule the golden entry out."""
+    line = entry.get("line")
+    return not entry.get("file") or (same_file(golden, entry) and (not isinstance(line, int) or not line))
 
 
 def in_window(golden, entry, file_lines):
@@ -134,10 +136,13 @@ def attribute_raw(golden, wf, file_lines, source):
     if MATCHING in located and not {BELOW, VOTE} & set(located):
         # A copy whose winner is not among the findings was merged into one that the
         # vote or the Nit cap then removed. dropped[] keeps no id to find it by, so
-        # only one lost winner and one such drop in the file name each other.
+        # only one lost winner and one such drop in the file, close enough to be
+        # merged, name each other.
         shown = {"merged into %s" % f.get("id") for f in wf["findings"]} | {"dismissed earlier"}
         lost = {r["note"] for r in located[MATCHING]} - shown
-        if len(lost) == 1 and len(ranked) == 1:
+        if len(lost) == 1 and len(ranked) == 1 and any(
+                r["note"] in lost and abs(r["line"] - ranked[0]["line"]) <= MERGE_REACH
+                for r in located[MATCHING]):
             return VOTE, ranked + located[MATCHING]
         if voted or lost:
             return UNKNOWN, voted + located[MATCHING]
@@ -301,9 +306,9 @@ def markdown(sheet, source, digest):
     lines += ["| total | %d |" % sheet["golden_total"], "",
               "| Case | Golden location | Stage | Receipts |", "| --- | --- | --- | --- |"]
     for e in sheet["entries"]:
-        proof = "<br>".join("%s: `%s:%s` %s" % (r["source"], r["path"], r["line"], cell(r["note"]))
+        proof = "<br>".join("%s: `%s:%s` %s" % (r["source"], cell(r["path"]), r["line"], cell(r["note"]))
                             for r in e["receipts"])
-        lines.append("| %s | `%s:%s` | %s | %s |" % (e["id"], e["file"], e["line"], e["stage"], proof))
+        lines.append("| %s | `%s:%s` | %s | %s |" % (e["id"], cell(e["file"]), e["line"], e["stage"], proof))
     if not sheet["distinguishes_losses"]:
         lines += ["", "This trace cannot place any miss at a stage. Draw no conclusion from it."]
     return "\n".join(lines) + "\n"

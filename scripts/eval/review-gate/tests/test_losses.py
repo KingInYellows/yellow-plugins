@@ -6,6 +6,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -75,7 +76,9 @@ class RawTest(unittest.TestCase):
         for winner, want in (
             (item(title="Bad copy", reason=refuted), ls.VOTE),
             (item(reason=refuted), ls.VOTE),
-            (item(title="Bad copy", line=90, reason=refuted), ls.VOTE),
+            (item(title="Bad copy", line=63, reason=refuted), ls.VOTE),
+            # Too far away to have taken the copy, so its own winner is missing.
+            (item(title="Bad copy", line=64, reason=refuted), ls.UNKNOWN),
             (item(title="Bad copy", file="lib/y.sh", reason="nit cap (5)"), ls.UNKNOWN),
         ):
             self.assertEqual(stage(trace(dropped=[merged, winner]))[0], want)
@@ -142,6 +145,9 @@ class RawTest(unittest.TestCase):
                      "`malformed finding from ${"):
             self.assertIn("reason: " + text, source)
         self.assertEqual(source.count("dropped.push("), 5)
+        windows = [int(re.search(r"^const %s = (\d+);" % name, source, re.M)[1])
+                   for name in ("LINE_WINDOW", "CORROBORATION_WINDOW")]
+        self.assertEqual(sum(windows), ls.MERGE_REACH)
 
     def test_work_folder_reconciles_missing_and_incomplete_runs(self):
         with tempfile.TemporaryDirectory() as work:
@@ -174,6 +180,19 @@ class RawTest(unittest.TestCase):
                           % hashlib.sha256(read).hexdigest(), out.getvalue())
             self.assertIn("| found | `lib/x.sh:50` | emitted below threshold | out/found.json findings[0]: "
                           "`lib/x.sh:50` P2, Nit |", out.getvalue())
+
+    def test_a_drop_whose_location_was_left_out_rules_nothing_out(self):
+        refuted = "refuted (0 confirmed, 1 refuted, 0 unverifiable)"
+        for field, want in (("file", ls.UNKNOWN), ("line", ls.UNKNOWN), ("title", ls.UNKNOWN)):
+            drop = item(title="Bad copy", reason=refuted)
+            del drop[field]
+            self.assertEqual(stage(trace(dropped=[drop]))[0], want, field)
+
+    def test_markdown_escapes_paths(self):
+        golden = {**GOLDEN, "file": "a|b\nc.sh"}
+        text = ls.markdown(ls.worksheet([ls.sheet_entry("c", 0, golden, ls.BELOW, [
+            ls.receipt("s", golden, "n")])]), "s", "d")
+        self.assertIn("| c | `a\\|b c.sh:50` | emitted below threshold | s: `a\\|b c.sh:50` n |", text)
 
     def test_markdown_escapes_cells_and_joins_receipts(self):
         receipts = [ls.receipt("s", GOLDEN, "a|b"), ls.receipt("s", GOLDEN, "c\nd")]
