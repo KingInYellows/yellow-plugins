@@ -206,10 +206,12 @@ then `clear` only on exit `0` or `3`).
 
 ### Step 2: Run /review:pr --non-interactive
 
-Invoke the `Skill` tool with `skill: "review:pr"` and the args string
-`<PR#> --non-interactive` (substitute the PR number). Wait for it to complete.
-Do not add `--report-only`: a sweep's job is a merge-ready PR, so it applies the
-fixes, and Step 3's `/review:resolve` then settles the threads they answer.
+Invoke the `Skill` tool with `skill: "yellow-review:review:review-pr"` and the
+args string `<PR#> --non-interactive` (substitute the PR number). Use that exact
+name: the Skill tool resolves the plugin and file path, not the typed
+`review:pr`. Wait for it to complete. Do not add `--report-only`: a sweep's job
+is a merge-ready PR, so it applies the fixes, and Step 3's `/review:resolve`
+then settles the threads they answer.
 
 ### Step 2a: Verify branch alignment
 
@@ -354,10 +356,10 @@ Before invoking the skill, Read
 re-emits. If the Read fails, stop and report the path. Before stopping, run the
 guard exit check (Step 3a's `check` call and exit handling).
 
-Invoke the `Skill` tool with `skill: "review:resolve"`. Pass the args string
+Invoke the `Skill` tool with `skill: "yellow-review:review:resolve-pr"` (the
+plugin and file path; the typed `review:resolve` fails). Pass the args string
 `<PR#> --non-interactive` (literal — substitute the actual PR number; the
-`--non-interactive` flag is fixed text). The skill name is `review:resolve` (its
-`name:` field), not the filename `review:resolve-pr`.
+`--non-interactive` flag is fixed text).
 
 `--non-interactive` replaces each `/review:resolve` gate (spawn cap, CONFLICT
 surfacing, issue filing, verify command, push) with its documented unattended
@@ -410,13 +412,13 @@ On a non-zero exit (6: `gh` could not read the state; 4: another run holds the
 lock; 1: the state file could not be written) report
 `Ledger: skipped (PR <state>; state not recorded, exit <N>)` instead.
 
-Otherwise invoke the `Skill` tool with `skill: "review:triage"` and the args
-string `<PR#> --non-interactive`. Unattended triage re-verifies every ledger
-finding against the fetched PR head (published fixes become `fixed`, vanished
-anchors `stale`) and never edits, commits, prompts or prunes: if the PR closes
-between the check above and triage, triage keeps the ledger and reports
-`Ledger: retained (PR <state>)`; `/review:sweep-all` asks before deleting it
-later.
+Otherwise invoke the `Skill` tool with `skill: "yellow-review:review:triage"`
+and the args string `<PR#> --non-interactive`. Unattended triage re-verifies
+every ledger finding against the fetched PR head (published fixes become
+`fixed`, vanished anchors `stale`) and never edits, commits, prompts or prunes:
+if the PR closes between the check above and triage, triage keeps the ledger and
+reports `Ledger: retained (PR <state>)`; `/review:sweep-all` asks before
+deleting it later.
 
 Then read the counts:
 
