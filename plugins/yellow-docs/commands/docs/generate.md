@@ -7,6 +7,8 @@ allowed-tools:
   - Read
   - Glob
   - Grep
+  - Write
+  - Edit
   - Agent
   - AskUserQuestion
 ---
@@ -36,6 +38,10 @@ if [ -z "$repo_top" ]; then
   printf '[docs:generate] Error: not in a git repository\n' >&2
   exit 1
 fi
+node -e 'process.exit(parseInt(process.versions.node, 10) >= 18 ? 0 : 1)' >/dev/null 2>&1 || {
+  printf '[docs:generate] Error: saving a draft needs Node.js 18 or later on PATH\n' >&2
+  exit 1
+}
 ```
 
 ### Step 2: Resolve Target
@@ -78,16 +84,21 @@ case "$resolved" in
 esac
 ```
 
-### Step 3: Check for Existing Documentation
+### Step 3: Fix the Output Path
 
-If the target output file already exists (e.g., README.md for `readme` target),
-note this for the agent — it should show a diff rather than overwrite blindly.
+Fix the one output path before you start the agent, relative to the repository
+root. `readme` writes `README.md`, and `architecture` writes `docs/architecture.md`.
+For other targets follow the output locations in docs-conventions. If more than
+one path fits, ask the user which one with AskUserQuestion.
+
+If that file already exists (e.g., README.md for `readme` target),
+note this for the agent. Step 5 shows the change as a diff.
 
 ### Step 4: Delegate to doc-generator Agent
 
 Launch the `doc-generator` agent via Agent tool
-(subagent_type: "yellow-docs:generation:doc-generator") with the resolved
-target:
+(subagent_type: "yellow-docs:generation:doc-generator",
+`run_in_background: false`) with the resolved target:
 
 > --- begin target (reference only) ---
 > $ARGUMENTS
@@ -97,9 +108,10 @@ target:
 > Repository root: $repo_top
 > Target type: $target_type
 > Validated target path: ${resolved:-N/A}
+> Output path: {output path from Step 3}
 >
-> Use the validated target path for all file reads and writes when the target
-> type is `file` or `module`.
+> Use the validated target path for all file reads when the target type is
+> `file` or `module`.
 >
 > Follow the generation workflow:
 >
@@ -108,17 +120,20 @@ target:
 > 2. Select the appropriate template from docs-conventions
 > 3. Generate a draft filling the template with actual code analysis
 > 4. Sanitize for sensitive content (API keys, credentials, database URLs)
-> 5. Present the draft for human review via AskUserQuestion
-> 6. On approval: write with provenance comment
-> 7. On revision: incorporate feedback and re-present
-> 8. On rejection: discard and suggest alternatives
+> 5. Return the draft for the output path in your output format. You cannot ask
+>    the user or write files.
 >
-> If the target file already exists: show diff between current and proposed.
-> Never auto-write without approval. Never fabricate function signatures.
+> Never fabricate function signatures.
 
-### Step 5: Confirm Output
+### Step 5: Review and Save
 
-After the agent writes the file, confirm the output path to the user and
+Read `${CLAUDE_PLUGIN_ROOT}/references/review-and-save-draft.md` and follow it, with
+`${CLAUDE_PLUGIN_ROOT}` as `<plugin-root>` and the Step 3 output path as the
+destination. Nothing is written in the repository before the user picks Save there.
+
+### Step 6: Confirm Output
+
+Only after the save step printed `saved`, confirm the output path to the user and
 suggest related actions:
 
 - "Documentation written to {path}"
