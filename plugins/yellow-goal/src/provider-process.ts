@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { GoalEngineError, stderrExcerpt } from './errors.js';
+import { GoalEngineError, MAX_REDACT_LENGTH, stderrExcerpt } from './errors.js';
 
 const SIGKILL_GRACE_MS = 5000;
 /**
@@ -24,8 +24,9 @@ export const APPROVED_RUN_SIGKILL_GRACE_MS = 30_000;
  *  itself ended with a pending output failure. */
 const PIPE_DRAIN_MS = 2000;
 
-/** How much stderr is kept for diagnostics once output has failed. */
-const FAILED_STDERR_TAIL_BYTES = 4096;
+/** How much stderr is kept once output has failed: enough for
+ *  {@link stderrExcerpt} to see that it is too long to show. */
+const FAILED_STDERR_TAIL_BYTES = MAX_REDACT_LENGTH + 1;
 
 export interface ProtocolChildResult {
   readonly exitCode: number | null;
@@ -128,7 +129,6 @@ export function spawnProtocolChild(
     const stderrChunks: Buffer[] = [];
     let stdoutBytes = 0;
     let stderrBytes = 0;
-    let stderrCut = false;
 
     const clearTimers = (): void => {
       if (sigkillTimer !== undefined) clearTimeout(sigkillTimer);
@@ -272,7 +272,6 @@ export function spawnProtocolChild(
       if (settled) return;
       if (outputFailure !== undefined) {
         const all = Buffer.concat([...stderrChunks, chunk]);
-        stderrCut ||= all.length > FAILED_STDERR_TAIL_BYTES;
         stderrChunks.splice(
           0,
           stderrChunks.length,
@@ -324,10 +323,10 @@ export function spawnProtocolChild(
               `${failure.message}; later output was discarded until the engine ended (${end})`,
               {
                 localCause,
-                engineStderr: stderrExcerpt(Buffer.concat(stderrChunks), {
-                  env: opts.env,
-                  cut: stderrCut,
-                }),
+                engineStderr: stderrExcerpt(
+                  Buffer.concat(stderrChunks),
+                  opts.env
+                ),
               }
             )
           )

@@ -1034,7 +1034,7 @@ export function classifyPreflightFailure(input: {
     );
   }
   if (exitCode === 1) {
-    const composed = `${code}: ${safeMessage}`;
+    const composed = `${redactSecrets(code, env)}: ${safeMessage}`;
     return new GoalEngineError(
       'GOAL_ENGINE_FAILED',
       boundedString(composed, 400) ?? composed

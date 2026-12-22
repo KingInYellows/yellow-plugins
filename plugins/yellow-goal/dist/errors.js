@@ -1,18 +1,14 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.GoalEngineError = void 0;
+exports.GoalEngineError = exports.MAX_REDACT_LENGTH = void 0;
 exports.redactSecrets = redactSecrets;
 exports.stderrExcerpt = stderrExcerpt;
 exports.toGoalError = toGoalError;
 const MAX_DIAGNOSTIC_STRING = 200;
 const MAX_STDERR_EXCERPT = 1000;
 /** Bounds the redaction work on untrusted text, in characters or bytes. */
-const MAX_REDACT_LENGTH = 16_384;
-/**
- * When the start was discarded, the first word may be part of a secret, or of
- * the marker before one, as in `password = value`.
- */
-const CUT_START = /^(?:\S* ?){3}/;
+exports.MAX_REDACT_LENGTH = 16_384;
+const STDERR_WITHHELD = `[withheld: longer than ${exports.MAX_REDACT_LENGTH} bytes]`;
 const REDACTED = '[REDACTED]';
 /** Shorter values, such as a flag set to `1`, are not credentials. */
 const MIN_SECRET_LENGTH = 8;
@@ -63,9 +59,9 @@ function secretValues(env) {
 /** One line of engine text without the credentials in `env` or known shapes. */
 function redactSecrets(text, env = {}) {
     let redacted = toOneLine(text);
-    if (redacted.length > MAX_REDACT_LENGTH) {
+    if (redacted.length > exports.MAX_REDACT_LENGTH) {
         // Drop the last word too, since the cut may have split a credential.
-        redacted = redacted.slice(0, MAX_REDACT_LENGTH);
+        redacted = redacted.slice(0, exports.MAX_REDACT_LENGTH);
         redacted = `${redacted.slice(0, redacted.lastIndexOf(' ') + 1)}...`;
     }
     for (const value of secretValues(env))
@@ -77,18 +73,19 @@ function redactSecrets(text, env = {}) {
 /**
  * The end of the engine's stderr on one line, or undefined when it holds no
  * text. Credentials are redacted before the text is shortened, so a cut can
- * never hide the prefix that identifies one. Dash runs are shortened so the text
+ * never hide the start that identifies one. For the same reason a longer
+ * stderr than {@link MAX_REDACT_LENGTH} is withheld. Dash runs are shortened so the text
  * cannot close the fence it is shown in.
  */
-function stderrExcerpt(stderr, { env = {}, cut = false } = {}) {
+function stderrExcerpt(stderr, env = {}) {
     if (!stderr)
         return undefined;
-    let text = redactSecrets(stderr.subarray(-MAX_REDACT_LENGTH).toString('utf8'), env)
+    if (stderr.length > exports.MAX_REDACT_LENGTH)
+        return STDERR_WITHHELD;
+    const text = redactSecrets(stderr.toString('utf8'), env)
         .replace(LONG_MIXED_RUN, REDACTED)
-        .replace(/-{3,}/g, '--');
-    if (cut || stderr.length > MAX_REDACT_LENGTH)
-        text = text.replace(CUT_START, '');
-    text = text.trim();
+        .replace(/-{3,}/g, '--')
+        .trim();
     return text ? text.slice(-MAX_STDERR_EXCERPT) : undefined;
 }
 function capDiagnostic(value) {

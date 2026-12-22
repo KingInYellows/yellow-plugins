@@ -90,7 +90,7 @@ describe('stderrExcerpt', () => {
       USE_KEY: '1',
       NO_KEY: undefined,
     };
-    expect(stderrExcerpt(Buffer.from('undefined 1 odd shape!'), { env })).toBe(
+    expect(stderrExcerpt(Buffer.from('undefined 1 odd shape!'), env)).toBe(
       'undefined 1 [REDACTED]'
     );
   });
@@ -105,7 +105,7 @@ describe('stderrExcerpt', () => {
 
   it('redacts the longer of two values that start alike', () => {
     const env = { A_KEY: 'first-part', B_KEY: 'first-part-and-more' };
-    expect(stderrExcerpt(Buffer.from('bad first-part-and-more'), { env })).toBe(
+    expect(stderrExcerpt(Buffer.from('bad first-part-and-more'), env)).toBe(
       'bad [REDACTED]'
     );
   });
@@ -113,38 +113,25 @@ describe('stderrExcerpt', () => {
   it('redacts environment values that hold whitespace', () => {
     const env = { MY_PASSPHRASE: 'two\n words here' };
     for (const text of ['two\n words here', String.raw`two\n words here`]) {
-      expect(stderrExcerpt(Buffer.from(`bad ${text}`), { env })).toBe(
+      expect(stderrExcerpt(Buffer.from(`bad ${text}`), env)).toBe(
         'bad [REDACTED]'
       );
     }
   });
 
-  it('redacts before it shortens, and drops the words at a cut', () => {
-    const secret = `sk-ant-${body}`;
-    const long = Buffer.from(`${secret} ${'y'.repeat(980)}`);
+  it('redacts before it shortens', () => {
+    const long = Buffer.from(`sk-ant-${body} ${'y'.repeat(980)}`);
     expect(stderrExcerpt(long)).not.toContain('Ab1');
-    for (const start of [
-      body,
-      `Bearer ${body}`,
-      `arer ${body}`,
-      `ssword = ${body}`,
-    ]) {
-      const text = stderrExcerpt(Buffer.from(`${start} and at the end`), {
-        cut: true,
-      });
-      expect(text).toMatch(/the end$/);
-      expect(text).not.toContain(body);
-    }
   });
 
-  it('scans only the end of a long stderr', () => {
-    const dashes = '-'.repeat(5);
-    const text = `${body}\n`.repeat(1000);
-    expect(
-      stderrExcerpt(
-        Buffer.from(`${text}${dashes}END PRIVATE KEY${dashes}\nit has failed`)
-      )
-    ).toBe('failed');
+  it('withholds a stderr that is too long to redact whole', () => {
+    const words = 'pass phrase words '.repeat(1000);
+    expect(stderrExcerpt(Buffer.from(words.slice(0, 16_384)))).toContain(
+      'phrase'
+    );
+    expect(stderrExcerpt(Buffer.from(words.slice(0, 16_385)))).toBe(
+      '[withheld: longer than 16384 bytes]'
+    );
   });
 
   it('cannot close the fence it is shown in', () => {

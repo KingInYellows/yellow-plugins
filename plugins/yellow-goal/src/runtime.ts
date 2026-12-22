@@ -1345,7 +1345,7 @@ async function runRealPhases(
         onOutputFailure,
       }
     );
-    approvedRun.engineStderr = stderrExcerpt(runResult.stderr, { env });
+    approvedRun.engineStderr = stderrExcerpt(runResult.stderr, env);
   } catch (err) {
     attachRunDiagnostics(
       outputFailed && err instanceof GoalEngineError
@@ -1432,7 +1432,7 @@ async function runRealPhases(
       ...base,
       outcome: 'refused',
       eventCount: 0,
-      refusalCode: refusal.code,
+      refusalCode: redactSecrets(refusal.code, env),
       refusalMessage: redactSecrets(refusal.message, env),
       ...(refusal.approvalId !== undefined
         ? { approvalId: refusal.approvalId }

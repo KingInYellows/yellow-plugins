@@ -1297,6 +1297,7 @@ describe('classifyPreflightFailure', () => {
   it.each([
     [2, 'USAGE_ERROR'],
     [1, 'X_FAILED'],
+    [1, 'ODD plain-test-key'],
   ])('keeps credentials out of the message (exit %i)', (exitCode, code) => {
     const err = classifyPreflightFailure({
       exitCode,
@@ -1308,6 +1309,7 @@ describe('classifyPreflightFailure', () => {
       env: { ANTHROPIC_API_KEY: 'plain-test-key' },
     });
     expect(err.message).toMatch(/bad \[REDACTED\] here$/);
+    expect(err.message).not.toContain('plain-test-key');
   });
 
   function stderrOf(code: string, message = 'diagnostic'): Buffer {

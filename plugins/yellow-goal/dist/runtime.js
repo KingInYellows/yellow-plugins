@@ -856,7 +856,7 @@ async function runRealPhases(deps, input, scratchDir, lifecycle, approvedRun) {
             tapStdout: (chunk) => spendWatch.push(chunk),
             onOutputFailure,
         });
-        approvedRun.engineStderr = (0, errors_js_1.stderrExcerpt)(runResult.stderr, { env });
+        approvedRun.engineStderr = (0, errors_js_1.stderrExcerpt)(runResult.stderr, env);
     }
     catch (err) {
         attachRunDiagnostics(outputFailed && err instanceof errors_js_1.GoalEngineError
@@ -913,7 +913,7 @@ async function runRealPhases(deps, input, scratchDir, lifecycle, approvedRun) {
             ...base,
             outcome: 'refused',
             eventCount: 0,
-            refusalCode: refusal.code,
+            refusalCode: (0, errors_js_1.redactSecrets)(refusal.code, env),
             refusalMessage: (0, errors_js_1.redactSecrets)(refusal.message, env),
             ...(refusal.approvalId !== undefined
                 ? { approvalId: refusal.approvalId }

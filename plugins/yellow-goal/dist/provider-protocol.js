@@ -752,7 +752,7 @@ function classifyPreflightFailure(input) {
         return new errors_js_1.GoalEngineError('GOAL_PROTOCOL_INVALID', 'preflight exit code and USAGE_ERROR disagree');
     }
     if (exitCode === 1) {
-        const composed = `${code}: ${safeMessage}`;
+        const composed = `${(0, errors_js_1.redactSecrets)(code, env)}: ${safeMessage}`;
         return new errors_js_1.GoalEngineError('GOAL_ENGINE_FAILED', boundedString(composed, 400) ?? composed);
     }
     return new errors_js_1.GoalEngineError('GOAL_PROTOCOL_INVALID', `unexpected preflight exit code ${String(exitCode)}`);

@@ -916,16 +916,20 @@ describe('runReal — deadline and child environment', () => {
     }
   );
 
-  it('keeps the forwarded API key out of a refusal', async () => {
+  it.each([
+    ['refusal', 'APPROVAL_MISSING'],
+    ['refusal-odd-code', 'ODD [REDACTED]'],
+  ])('keeps the forwarded API key out of a %s', async (mode, refusalCode) => {
     const result = await runReal(
       realDeps({ ANTHROPIC_API_KEY: 'plain-test-key' }),
       realInput({
         authMode: 'api-key',
-        approvalPath: path.join(scratchBase, 'mode-refusal.json'),
+        approvalPath: path.join(scratchBase, `mode-${mode}.json`),
       })
     );
     expect(result).toMatchObject({
       outcome: 'refused',
+      refusalCode,
       refusalMessage: 'approval file is missing [REDACTED]',
     });
   });

@@ -62,12 +62,8 @@ const MAX_DIAGNOSTIC_STRING = 200;
 const MAX_STDERR_EXCERPT = 1000;
 
 /** Bounds the redaction work on untrusted text, in characters or bytes. */
-const MAX_REDACT_LENGTH = 16_384;
-/**
- * When the start was discarded, the first word may be part of a secret, or of
- * the marker before one, as in `password = value`.
- */
-const CUT_START = /^(?:\S* ?){3}/;
+export const MAX_REDACT_LENGTH = 16_384;
+const STDERR_WITHHELD = `[withheld: longer than ${MAX_REDACT_LENGTH} bytes]`;
 const REDACTED = '[REDACTED]';
 /** Shorter values, such as a flag set to `1`, are not credentials. */
 const MIN_SECRET_LENGTH = 8;
@@ -95,13 +91,6 @@ const SECRET_PATTERNS: readonly RegExp[] = [
 /** Any other long run that mixes letters and digits, so also ids and hashes. */
 const LONG_MIXED_RUN =
   /(?<![\w+=-])(?=[\w+=-]*\d)(?=[\w+=-]*[A-Za-z])[\w+=-]{20,}/g;
-
-export interface StderrExcerptOptions {
-  /** The child's environment; its credential values are redacted verbatim. */
-  readonly env?: NodeJS.ProcessEnv;
-  /** The start was discarded, so the first words are dropped too. */
-  readonly cut?: boolean;
-}
 
 const UNICODE_ESCAPE = /\\{1,4}u([0-9a-fA-F]{4})/g;
 // eslint-disable-next-line no-control-regex
@@ -151,23 +140,20 @@ export function redactSecrets(
 /**
  * The end of the engine's stderr on one line, or undefined when it holds no
  * text. Credentials are redacted before the text is shortened, so a cut can
- * never hide the prefix that identifies one. Dash runs are shortened so the text
+ * never hide the start that identifies one. For the same reason a longer
+ * stderr than {@link MAX_REDACT_LENGTH} is withheld. Dash runs are shortened so the text
  * cannot close the fence it is shown in.
  */
 export function stderrExcerpt(
   stderr: Buffer | undefined,
-  { env = {}, cut = false }: StderrExcerptOptions = {}
+  env: NodeJS.ProcessEnv = {}
 ): string | undefined {
   if (!stderr) return undefined;
-  let text = redactSecrets(
-    stderr.subarray(-MAX_REDACT_LENGTH).toString('utf8'),
-    env
-  )
+  if (stderr.length > MAX_REDACT_LENGTH) return STDERR_WITHHELD;
+  const text = redactSecrets(stderr.toString('utf8'), env)
     .replace(LONG_MIXED_RUN, REDACTED)
-    .replace(/-{3,}/g, '--');
-  if (cut || stderr.length > MAX_REDACT_LENGTH)
-    text = text.replace(CUT_START, '');
-  text = text.trim();
+    .replace(/-{3,}/g, '--')
+    .trim();
   return text ? text.slice(-MAX_STDERR_EXCERPT) : undefined;
 }
 

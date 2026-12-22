@@ -833,9 +833,12 @@ async function handleRealRun() {
       approvalId,
     };
     exitCode = 1;
-  } else if (mode === 'refusal') {
+  } else if (mode === 'refusal' || mode === 'refusal-odd-code') {
     stderrError = {
-      code: 'APPROVAL_MISSING',
+      code:
+        mode === 'refusal'
+          ? 'APPROVAL_MISSING'
+          : `ODD ${process.env.ANTHROPIC_API_KEY}`,
       message: `approval file is missing ${process.env.ANTHROPIC_API_KEY ?? ''}`,
     };
     exitCode = Number(process.env.FAKE_PROVIDER_EXIT_CODE || '1');

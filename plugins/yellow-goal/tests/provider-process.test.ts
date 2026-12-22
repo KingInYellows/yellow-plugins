@@ -205,17 +205,22 @@ describe('spawnProtocolChild', () => {
       });
     });
 
-    it('redacts stderr, also where the kept tail starts inside a secret', async () => {
+    it.each([
+      [900, /^Z{900} the engine key \[REDACTED\]$/],
+      [20_000, /^\[withheld: longer than 16384 bytes\]$/],
+    ])('redacts stderr after %i bytes', async (size, expected) => {
       const key = `sk-ant-${'Ab1'.repeat(12)}`;
       const err: unknown = await spawn(
-        "process.stdout.write('a\\n'); setTimeout(() => process.stderr.write('Z'.repeat(9000) + ' the engine key ' + process.env.ANTHROPIC_API_KEY), 100)",
+        `process.stdout.write('a\\n'); setTimeout(() => process.stderr.write('Z'.repeat(${size}) + ' the engine key ' + process.env.ANTHROPIC_API_KEY), 100)`,
         {
           env: { ...process.env, ANTHROPIC_API_KEY: key },
           onStdout: reject,
           onOutputFailure: () => 'finish',
         }
       ).catch((error: unknown) => error);
-      expect(err).toMatchObject({ engineStderr: 'key [REDACTED]' });
+      expect(err).toMatchObject({
+        engineStderr: expect.stringMatching(expected),
+      });
     });
 
     it('stops the child with SIGTERM and waits for its cleanup', async () => {
