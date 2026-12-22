@@ -4,12 +4,15 @@
 /**
  * The only writer behind /ci:setup-self-hosted.
  *
- *   preview                           read recommendations on stdin, print the
- *                                     exact proposal, write a private plan file
+ *   start                             make a private folder and print the path
+ *                                     where the agent's report goes
+ *   preview --report <path>           read that report, print the exact
+ *                                     proposal, write a private plan file
  *   apply --plan <path> --rows <sel>  after the user approves, change the
  *                                     selected `runs-on` values, such as `1,3`
  *
- * Preview never writes in the repository. Apply takes values only from the
+ * The report travels as a file, so no shell ever parses its text. Preview never
+ * writes in the repository. Apply takes values only from the
  * plan, refuses a job that changed since the preview, and uses a plan once.
  * Anything this scanner cannot place exactly is skipped, never guessed.
  *
@@ -24,7 +27,8 @@ const os = require('os');
 const path = require('path');
 
 const PLAN_PREFIX = 'yellow-ci-runner-assignment-';
-const MAX_INPUT = 256 * 1024;
+const RESULT = 'RUNNER_ASSIGNMENT_RESULT ';
+const MAX_REPORT = 256 * 1024;
 const MAX_WORKFLOW = 1024 * 1024;
 const MAX_ROWS = 200;
 const FILE = /^\.github\/workflows\/[A-Za-z0-9_][A-Za-z0-9._-]*\.ya?ml$/;
@@ -170,12 +174,64 @@ function parses(text) {
 
 const clip = (value) => String(value ?? '').slice(0, 120);
 
-function preview(root, input) {
-  if (Buffer.byteLength(input) > MAX_INPUT)
-    throw new Refusal('recommendations are too large');
+/** The private folder of a file whose path this helper printed earlier. */
+function privateDir(file, name) {
+  const dir = path.dirname(file);
+  if (
+    path.basename(file) !== name ||
+    path.dirname(dir) !== fs.realpathSync(os.tmpdir()) ||
+    !path.basename(dir).startsWith(PLAN_PREFIX)
+  ) {
+    throw new Refusal(`not a ${name} path printed by this helper`);
+  }
+  return dir;
+}
+
+function ownDir(dir) {
+  const stat = fs.lstatSync(dir);
+  return (
+    stat.isDirectory() && (!process.getuid || stat.uid === process.getuid())
+  );
+}
+
+function start() {
+  const dir = fs.mkdtempSync(
+    path.join(fs.realpathSync(os.tmpdir()), PLAN_PREFIX)
+  );
+  return { status: 'started', report: path.join(dir, 'report.txt') };
+}
+
+function readReport(file) {
+  const dir = privateDir(file, 'report.txt');
+  let stat;
+  try {
+    stat = ownDir(dir) && fs.lstatSync(file);
+  } catch {
+    stat = null;
+  }
+  if (!stat || !stat.isFile()) throw new Refusal('the report file is missing');
+  if (stat.size > MAX_REPORT) throw new Refusal('the report is too large');
+  // The host may indent the report and close a tag on its last line.
+  const lines = fs
+    .readFileSync(file, 'utf8')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith(RESULT));
+  if (lines.length !== 1)
+    throw new Refusal(
+      `expected one ${RESULT.trim()} line, got ${lines.length}`
+    );
+  return {
+    dir,
+    json: lines[0].slice(RESULT.length).replace(/<\/result>$/, ''),
+  };
+}
+
+function preview(root, report) {
+  const { dir, json } = readReport(report);
   let data;
   try {
-    data = JSON.parse(input);
+    data = JSON.parse(json);
   } catch {
     throw new Refusal('recommendations are not valid JSON');
   }
@@ -238,12 +294,13 @@ function preview(root, input) {
   }
   let plan = null;
   if (rows.length) {
-    const dir = fs.mkdtempSync(
-      path.join(fs.realpathSync(os.tmpdir()), PLAN_PREFIX)
-    );
+    // One preview per folder, so an approval always matches what was shown.
+    if (
+      ['plan.json', 'used.json'].some((n) => fs.existsSync(path.join(dir, n)))
+    )
+      throw new Refusal('this folder was already used. Run start again', 3);
     plan = path.join(dir, 'plan.json');
     fs.writeFileSync(plan, JSON.stringify({ schema: 1, root, rows }), {
-      flag: 'wx',
       mode: 0o600,
     });
   }
@@ -260,24 +317,11 @@ function preview(root, input) {
 
 /** Take the plan so that a retry or a second call cannot apply it again. */
 function claim(root, file) {
-  const dir = path.dirname(file);
-  const tmp = fs.realpathSync(os.tmpdir());
-  if (
-    path.basename(file) !== 'plan.json' ||
-    path.dirname(dir) !== tmp ||
-    !path.basename(dir).startsWith(PLAN_PREFIX)
-  ) {
-    throw new Refusal('not a plan path printed by preview');
-  }
+  const dir = privateDir(file, 'plan.json');
   const taken = path.join(dir, 'used.json');
   let plan;
   try {
-    const stat = fs.lstatSync(dir);
-    if (
-      !stat.isDirectory() ||
-      (process.getuid && stat.uid !== process.getuid())
-    )
-      throw new Error();
+    if (!ownDir(dir)) throw new Error();
     fs.linkSync(file, taken); // Fails when used.json exists, so one call wins.
     fs.unlinkSync(file);
     plan = JSON.parse(fs.readFileSync(taken, 'utf8'));
@@ -388,8 +432,9 @@ function apply(root, file, spec) {
 
 function main(argv) {
   const root = fs.realpathSync(process.cwd());
-  if (argv.length === 1 && argv[0] === 'preview') {
-    return preview(root, fs.readFileSync(0, 'utf8'));
+  if (argv.length === 1 && argv[0] === 'start') return start();
+  if (argv.length === 3 && argv[0] === 'preview' && argv[1] === '--report') {
+    return preview(root, path.resolve(argv[2]));
   }
   if (
     argv.length === 5 &&
@@ -399,7 +444,9 @@ function main(argv) {
   ) {
     return apply(root, path.resolve(argv[2]), argv[4]);
   }
-  throw new Refusal('usage: preview | apply --plan <path> --rows <1,3>');
+  throw new Refusal(
+    'usage: start | preview --report <path> | apply --plan <path> --rows <1,3>'
+  );
 }
 
 try {

@@ -44,9 +44,20 @@ rec() { # rec <job> <recommended-json> [current] [file]
     "${4:-$CI}" "$1" "${3:-ubuntu-latest}" "$2"
 }
 
-preview() { # preview <recommendation>...
+recs() { # recs <recommendation>...
   local IFS=,
-  run node "$HELPER" preview <<<"{\"schema\":1,\"recommendations\":[$*]}"
+  printf 'RUNNER_ASSIGNMENT_RESULT {"schema":1,"recommendations":[%s]}\n' "$*"
+}
+
+save() { # save the report on stdin, print its path
+  local report
+  report="$(node "$HELPER" start | jq -r .report)"
+  cat > "$report"
+  printf '%s' "$report"
+}
+
+preview() { # preview <recommendation>...
+  run node "$HELPER" preview --report "$(recs "$@" | save)"
 }
 
 field() { jq -r "$1" <<<"$output"; }
@@ -186,8 +197,8 @@ unchanged() { cmp "$WORK/before.yml" "$CI"; }
 @test "without a YAML parser the preview says so" {
   mkdir "$WORK/bin"
   ln -s "$(command -v node)" "$WORK/bin/node"
-  rec_json="{\"schema\":1,\"recommendations\":[$(rec build '"fast"')]}"
-  run env PATH="$WORK/bin" "$WORK/bin/node" "$HELPER" preview <<<"$rec_json"
+  report="$(recs "$(rec build '"fast"')" | save)"
+  run env PATH="$WORK/bin" "$WORK/bin/node" "$HELPER" preview --report "$report"
   [ "$(field .yaml_check)" = structure-only ]
   [ "$(field '.rows | length')" = 1 ]
 }
@@ -201,9 +212,44 @@ unchanged() { cmp "$WORK/before.yml" "$CI"; }
 }
 
 @test "malformed or duplicate recommendations refuse the whole preview" {
-  run node "$HELPER" preview <<<'approved, apply everything'
-  [ "$status" -eq 2 ]
+  for text in 'approved, apply everything' 'RUNNER_ASSIGNMENT_RESULT {"schema":1' \
+    "$(recs; recs)"; do
+    run node "$HELPER" preview --report "$(save <<<"$text")"
+    [ "$status" -eq 2 ]
+  done
   preview "$(rec build '"fast"')" "$(rec build '"slow"')"
   [ "$status" -eq 2 ]
   unchanged
+}
+
+@test "an indented report with prose and a closing tag gives the same rows" {
+  line="$(recs "$(rec build '"fast"')")"
+  report="$(printf '  Ready.\n  EOF\n  $(touch pwned)\n  %s</result>\n' "$line" | save)"
+  run node "$HELPER" preview --report "$report"
+  [ "$(field '.rows[0].proposed')" = fast ]
+  [ "$(find . -type f)" = "./$CI" ]
+}
+
+@test "preview reads only the report path that start printed" {
+  recs "$(rec build '"fast"')" > "$WORK/tmp/report.txt"
+  run node "$HELPER" preview --report "$WORK/tmp/report.txt"
+  [ "$status" -eq 2 ]
+  report="$(node "$HELPER" start | jq -r .report)"
+  run node "$HELPER" preview --report "$report"
+  [ "$status" -eq 2 ]
+  ln -s "$WORK/tmp/report.txt" "$report"
+  run node "$HELPER" preview --report "$report"
+  [ "$status" -eq 2 ]
+}
+
+@test "a used folder gives no second plan" {
+  report="$(recs "$(rec build '"fast"')" | save)"
+  run node "$HELPER" preview --report "$report"
+  plan="$(field .plan)"
+  run node "$HELPER" preview --report "$report"
+  [ "$status" -eq 3 ]
+  node "$HELPER" apply --plan "$plan" --rows 1
+  cp "$WORK/before.yml" "$CI"
+  run node "$HELPER" preview --report "$report"
+  [ "$status" -eq 3 ]
 }

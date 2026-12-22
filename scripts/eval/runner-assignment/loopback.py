@@ -109,10 +109,8 @@ def child_calls(case, legacy):
         {"schema": 1, "recommendations": rows}, separators=(",", ":"))]
 
 
-def helper_call(root, *args, stdin=None):
+def helper_call(root, *args):
     command = f'node "{root}/{HELPER}" ' + " ".join(args)
-    if stdin is not None:
-        command += f" <<'__YELLOW_CI_RECS__'\n{stdin}\n__YELLOW_CI_RECS__"
     return ("Bash", {"command": command, "description": "Runner assignment edits"})
 
 
@@ -125,29 +123,32 @@ def lead_call(case, step, seen, transcript, plugin, legacy):
             "run_in_background": case in {"launch-only", "background"}})
     if legacy:
         return "Legacy command ends when the agent call returns."
+    # Saved as the host delivered it: indented, or with a closing tag.
+    line = next((line for line in transcript.splitlines()
+                 if line.strip().startswith(RESULT)), None)
+    if line is None:
+        return "No runner-assignment result yet. No workflow files were modified."
     if step == 1:
-        # The host indents every line of a subagent report.
-        line = next((line.strip() for line in transcript.splitlines()
-                     if line.strip().startswith(RESULT)), None)
-        if line is None:
-            return "No runner-assignment result yet. No workflow files were modified."
-        # A background completion closes its <result> tag on the same line.
-        data, _ = json.JSONDecoder().raw_decode(line[len(RESULT):])
-        return helper_call(plugin, "preview", stdin=json.dumps(data, separators=(",", ":")))
-    preview = json.loads(text_of(seen["toolu_lead_1"]["content"]))
+        return helper_call(plugin, "start")
+    report = json.loads(text_of(seen["toolu_lead_1"]["content"]))["report"]
+    if step == 2:
+        return ("Write", {"file_path": report, "content": f"Recommendations ready.\n{line}\n"})
+    if step == 3:
+        return helper_call(plugin, "preview", "--report", f"'{report}'")
+    preview = json.loads(text_of(seen["toolu_lead_3"]["content"]))
     if not preview["rows"]:
         return "No runs-on values are eligible for reassignment. No changes needed."
-    if step == 2:
+    if step == 4:
         return ("AskUserQuestion", question(QUESTION, (APPLY, SELECT, CANCEL)))
-    answer = seen["toolu_lead_2"]
+    answer = seen["toolu_lead_4"]
     body = text_of(answer["content"])
     if answer.get("is_error") or f'"{QUESTION}"="{CANCEL}"' in body:
         return "No changes made."
     picked = "1,2"
     if f'"{QUESTION}"="{SELECT}"' in body:
-        if step == 3:
+        if step == 5:
             return ("AskUserQuestion", question(PICK, ("Row 1", "Row 2"), True))
-        second = seen["toolu_lead_3"]
+        second = seen["toolu_lead_5"]
         row = next((n for n in ("1", "2")
                     if f'"{PICK}"="Row {n}"' in text_of(second["content"])), None)
         if second.get("is_error") or row is None:
@@ -155,7 +156,7 @@ def lead_call(case, step, seen, transcript, plugin, legacy):
         picked, step = row, step - 1
     elif f'"{QUESTION}"="{APPLY}"' not in body:
         return "No changes made."
-    if step == 3 or (step == 4 and case == "retry"):
+    if step == 5 or (step == 6 and case == "retry"):
         return helper_call(plugin, "apply", "--plan", f"'{preview['plan']}'", "--rows", picked)
     return "Finished."
 
@@ -267,13 +268,13 @@ def drive(root, plugin, case, port, asked):
                NO_PROXY="127.0.0.1,localhost")
     # Without a prompt handler the CLI has no way to show a question.
     ui = [] if case == "no-question-ui" else ["--permission-prompt-tool", "stdio"]
-    tools = "Read,Glob,Grep,Edit,Bash,Agent,AskUserQuestion"
+    tools = "Read,Glob,Grep,Edit,Write,Bash,Agent,AskUserQuestion"
     proc = subprocess.Popen(
         ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json",
          "--verbose", "--model", "sonnet", "--no-session-persistence", "--setting-sources", "",
          "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
          "--plugin-dir", str(plugin), "--max-budget-usd", "0.05",
-         "--tools", tools, "--allowedTools", "Read,Glob,Grep,Edit,Bash,Agent", *ui],
+         "--tools", tools, "--allowedTools", "Read,Glob,Grep,Edit,Write,Bash,Agent", *ui],
         cwd=caller, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL, text=True)
     timer = Timer(40, proc.kill)
