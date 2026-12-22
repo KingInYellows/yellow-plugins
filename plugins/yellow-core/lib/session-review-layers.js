@@ -39,6 +39,8 @@ const os = require('os');
 const path = require('path');
 
 const BRANCH_RE = /^[A-Za-z0-9_][A-Za-z0-9._/@+#=-]*$/;
+// `gh pr view 12` and a stack checkout read this as a PR, never as a branch.
+const NUMBER_RE = /^[0-9]+$/;
 // Paths that are safe between single quotes. A PR chooses its own file names.
 const PATH_RE = /^[A-Za-z0-9._@+()[\]][A-Za-z0-9._/@+#=,()[\] -]*$/;
 const RUN_RE = /^[0-9a-f]{12}$/;
@@ -50,7 +52,8 @@ class Stop extends Error {}
 
 /**
  * core.fsmonitor can name a program in the working tree, and `git status` runs
- * it. This helper reads before the user allowed any such program.
+ * it. A fetch can start maintenance, which runs the pre-auto-gc hook. This
+ * helper reads before the user allowed any such program.
  */
 const ENV = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
 function configure(key, value) {
@@ -60,6 +63,8 @@ function configure(key, value) {
   ENV.GIT_CONFIG_COUNT = String(n + 1);
 }
 configure('core.fsmonitor', 'false');
+configure('maintenance.auto', 'false');
+configure('gc.auto', '0');
 
 /**
  * Content filters are programs too, and `git status` runs them on a file with a
@@ -500,6 +505,11 @@ function pin(targets) {
       skipped.push({ target, why: 'not a usable branch name or number' });
       continue;
     }
+    const number = NUMBER_RE.test(target);
+    if (number && localHead(target)) {
+      skipped.push({ target, why: 'both a branch name and a PR number' });
+      continue;
+    }
     const res = run('gh', ['pr', 'view', target, '--json', PR_FIELDS]);
     let pr = null;
     try {
@@ -521,6 +531,8 @@ function pin(targets) {
       !SHA_RE.test(pr.headRefOid)
     ) {
       skipped.push({ target, why: 'its branch names or head are not usable' });
+    } else if (target !== String(number ? pr.number : pr.headRefName)) {
+      skipped.push({ target, why: 'the lookup found another pull request' });
     } else if (!layers.some((l) => l.pr === pr.number)) {
       layers.push({
         pr: pr.number,
@@ -589,6 +601,8 @@ function pin(targets) {
     l.step = 'pending';
     l.baseHead = live.get(`refs/heads/${l.base}`) || null;
     if (l.fork) l.why = 'its branch is in a fork';
+    else if (NUMBER_RE.test(l.branch))
+      l.why = 'its branch name can be read as a PR number';
     else if (l.remote !== l.to)
       l.why = 'the remote branch is not at the reviewed head';
     else if (l.local && l.local !== l.to)
@@ -1019,15 +1033,14 @@ function committed(run, branch, files) {
     return stop('HEAD is not one new commit on the reviewed head');
   }
   const changed = git(
-    '-c',
-    'core.quotePath=false',
     'diff',
     '--name-only',
     '--no-renames',
+    '-z',
     layer.before,
     'HEAD'
   )
-    .split('\n')
+    .split('\0')
     .filter(Boolean);
   const wrong = [
     ...changed.filter((f) => !files.includes(f)),

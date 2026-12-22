@@ -538,8 +538,10 @@ After all three dimensions produce findings:
    the PRs again (Step 3.6), because their heads have moved. GitHub can take a
    few seconds to show a pushed head. If the pin returns `STOP`, or a branch's
    `why` says that the remote branch is not at the reviewed head, pin once more.
-   If that doesn't help, go to 7, because the diffs would be stale. Then re-run
-   Steps 5-8. Compare P1 count to the previous cycle:
+   If that doesn't help, go to 7, because the diffs would be stale. If a PR of
+   the previous pin is missing from the new `layers`, go to 7 too: keep its
+   findings as they are and report its fixes as not verified. Then re-run Steps
+   5-8. Compare P1 count to the previous cycle:
    - If P1 count reached zero → loop complete, proceed to Step 10.
    - If P1 count decreased and this was cycle 1 → apply P1 fixes again (repeat
      steps 9.3-9.5), then re-review once more. This is cycle 2.

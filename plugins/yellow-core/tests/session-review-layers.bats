@@ -771,6 +771,48 @@ GH
   [ -e "$WORK/ran" ]
 }
 
+@test "the fetch before the question starts no maintenance hook" {
+  printf '#!/bin/sh\ntouch "%s/ran"\n' "$WORK" >.git/hooks/pre-auto-gc && chmod +x .git/hooks/pre-auto-gc
+  git config gc.auto 1
+  git config gc.autoDetach false
+  git config maintenance.autoDetach false
+  # Two objects in the one folder that git samples are past the limit.
+  mkdir -p .git/objects/17
+  touch ".git/objects/17/$(printf '%038d' 1)" ".git/objects/17/$(printf '%038d' 2)"
+  h pin feat/a feat/b | jq -e '.status == "OK"'
+  h begin graphite | jq -e '.status == "OK"'
+  [ ! -e "$WORK/ran" ]
+  git gc --auto --quiet || true
+  [ -e "$WORK/ran" ]
+}
+
+@test "a branch name made of digits is never taken for a PR" {
+  git branch 2 feat/a
+  run h pin 2 feat/a
+  [ "$(get '"\(.layers | map(.pr)) \(.skipped[0].why)"')" = '[1] both a branch name and a PR number' ]
+  git branch -qD 2
+  run h pin 2
+  [ "$(get '.layers[0].branch')" = feat/b ]
+  cp "$PRS/2" "$PRS/feat_a"
+  run h pin feat/a
+  [ "$(get '"\(.layers | length) \(.skipped[0].why)"')" = '0 the lookup found another pull request' ]
+  git branch 77 feat/a
+  pr 3 77 main
+  git branch -qD 77
+  run h pin 3
+  [ "$(get '.layers[0].why')" = '#3: its branch name can be read as a PR number' ]
+}
+
+@test "a commit may hold a file name that ends in a space" {
+  h pin feat/a feat/b >/dev/null
+  h begin graphite >/dev/null
+  git checkout -q feat/a
+  h ready feat/a >/dev/null
+  printf 'x\n' >'zz ' && git add 'zz ' && git commit -qm 'fix: name'
+  run h committed feat/a --file 'zz '
+  [ "$(get .status)" = OK ]
+}
+
 @test "a switch during the tests stops the commit" {
   h pin feat/a feat/b >/dev/null
   h begin graphite >/dev/null
