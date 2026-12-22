@@ -182,6 +182,15 @@ Defined in `plugins/yellow-review/commands/review/review-pr.md` Step 1 and
 | `/review:sweep`, `/review:sweep-all`         | no                     | their job is a merge-ready PR; `/review:resolve` then settles the threads the fixes answer |
 | `/flow:work` Phase 5                         | yes                    | the review is a step inside the work run; findings go back to the user to act on           |
 
+### Installed versions without the flag
+
+The flag exists since yellow-review 3.14.0. An older version rejects it or
+ignores it, and a version that ignores it applies fixes. A caller that needs a
+read-only review therefore checks the active install's manifest first
+(`plugins/yellow-core/lib/review-report-only.js`) and skips the review when the
+plugin is missing, too old, or can't be identified. It never retries without the
+flag, because that is a request to apply fixes.
+
 ## RECOMMENDED (not yet uniform): diff-scope vs file-scope
 
 turbo's skill conventions define a scope interface worth adopting for FUTURE

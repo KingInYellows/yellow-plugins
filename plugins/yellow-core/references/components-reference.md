@@ -337,6 +337,11 @@ than sourced:
   a `RUNTIME_NOT_FOUND` result; `--locate` prints the path. yellow-review,
   yellow-debt, yellow-devin and yellow-semgrep ship byte-identical copies
   (`tests/integration/run-github-stack-runtime.test.ts`)
+- `review-report-only.js` — tells `/flow:work` Phase 5 whether every active
+  yellow-review install supports `/review:pr --report-only` (3.14.0 or later):
+  `supported`, `unsupported`, `missing` or `unknown`. It reads the manifest of
+  the source-tree sibling and of the installs in `installed_plugins.json`, never
+  the newest cache directory (`tests/review-report-only.bats`)
 - `claude-web-workflow.py` — Step 7 of `/setup:claude-web --github-actions`
   runs `audit`, then `preview MODE` and optionally `write MODE PREVIEW_SHA256`.
   The digest binds the worktree, destination directory, choice and content.
@@ -461,7 +466,8 @@ contract is also in the README's "Quote grounding" section.
 - **yellow-codex** — `/flow:work` offers Codex rescue (`codex-executor`) when
   tests fail during stack execution. Without yellow-codex, the rescue option is
   silently omitted.
-- **yellow-review** — `/flow:work` invokes `/review:pr` after submission, and
+- **yellow-review** — `/flow:work` invokes `/review:pr --report-only` after
+  submission (3.14.0 or later, skipped with a notice otherwise), and
   its Phase 3 simplify pass dispatches yellow-review's `code-simplifier`,
   `test-value-reviewer` and `comment-reviewer` (without them it reports which
   reviewers did not run and continues); `/flow:review` falls back to
