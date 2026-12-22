@@ -241,14 +241,17 @@ PNPM_VERSION: '8.15.0' # Locked pnpm version (matches packageManager)
 
 ```yaml
 concurrency:
-  group: validate-schemas-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  group: validate-schemas-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && 'main') || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 ```
 
-Only a newer run for the same pull request cancels an older pull-request
-validation run. Pushes to `main` and manually requested validation runs each
-get a unique `github.run_id` group so overlapping non-PR runs are never
-dropped from the pending queue and are never automatically cancelled.
+A newer run for the same pull request cancels the older one. Pushes to `main`
+share one group: the running validation always finishes, and a newer merge
+replaces the one still waiting, so a burst of merges validates the first and the
+last commit rather than each one. Replaced runs show as cancelled on their
+commits. Manually dispatched runs are never automatically cancelled.
+`lint-plugins.yml` follows the same policy; release runs are never cancelled
+mid-run.
 
 ---
 
