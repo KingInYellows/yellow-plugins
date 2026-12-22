@@ -72,7 +72,7 @@ python3 scripts/eval/review-gate/losses.py --work "$W" \
 | ------------------------- | --------------------------------------------------------------- |
 | `correctly reported`      | The grader counted an Important finding                         |
 | `emitted below threshold` | A matching finding was shown, but not as Important              |
-| `lost at vote or limit`   | A matching finding was refuted or cut by the Nit cap            |
+| `lost at vote or limit`   | It, or the one it was merged into, was refuted or cut by a cap  |
 | `suppressed by matching`  | It was merged into a shown finding or matched a dismissal       |
 | `absent hunter evidence`  | No hunter that ran returned a matching finding                  |
 | `unobservable`            | The run is missing or incomplete, or the trace cannot settle it |

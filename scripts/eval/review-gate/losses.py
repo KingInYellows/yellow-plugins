@@ -10,12 +10,15 @@ an entry the trace cannot settle stays `unobservable`.
 """
 
 import argparse
+import contextlib
 import hashlib
 import importlib.util
 import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -56,6 +59,14 @@ def same_file(golden, entry):
     return os.path.normpath(str(entry.get("file") or "")) == os.path.normpath(golden["file"])
 
 
+def lost_details(golden, entry):
+    """A malformed drop is saved with file '' or line 0 in place of what the
+    hunter left out, so what is missing cannot rule the golden entry out."""
+    if not str(entry.get("reason") or "").startswith("malformed finding"):
+        return False
+    return not entry.get("file") or (same_file(golden, entry) and not entry.get("line"))
+
+
 def in_window(golden, entry, file_lines):
     """The grader's line rule: near the golden line, or past the known end."""
     line = entry.get("line")
@@ -74,7 +85,7 @@ def attribute_raw(golden, wf, file_lines, source):
     """(stage, receipts) for one golden entry of a complete workflow result.
     findings plus dropped hold every finding a hunter returned, so an entry
     that is in neither was never emitted by a hunter that ran."""
-    located, unsure, voted, nearby, past_end = {}, [], [], [], []
+    located, unsure, voted, ranked, late, nearby, past_end = {}, [], [], [], [], [], []
     for i, f in enumerate(wf["findings"]):
         where = "%s findings[%d]" % (source, i)
         if rg.finding_matches(golden, f, file_lines):
@@ -90,6 +101,8 @@ def attribute_raw(golden, wf, file_lines, source):
                     receipt(where, f, "%s, %s" % (f.get("severity"), f.get("display"))))
             else:
                 unsure.append(receipt(where, f, "matches the text outside the line window"))
+                if file_lines is None and in_window(golden, f, golden["line"]):
+                    late.append(unsure[-1])
         elif in_window(golden, f, file_lines):
             nearby.append(receipt(where, f, "nearby, but the text does not match"))
     if past_end:
@@ -98,10 +111,15 @@ def attribute_raw(golden, wf, file_lines, source):
     if not isinstance(drops, list) or not all(isinstance(d, dict) for d in drops):
         drops = None
     for i, d in enumerate(drops or []):
+        where, reason = "%s dropped[%d]" % (source, i), str(d.get("reason") or "")
+        if lost_details(golden, d):
+            unsure.append(receipt(where, d, reason))
+            continue
         if not same_file(golden, d):
             continue
-        where, reason = "%s dropped[%d]" % (source, i), str(d.get("reason") or "")
         stage = dropped_stage(reason)
+        if stage == VOTE:
+            ranked.append(receipt(where, d, reason))
         if text_matches(golden, d) and in_window(golden, d, file_lines) and stage:
             located.setdefault(stage, []).append(receipt(where, d, reason))
         elif (in_window(golden, d, file_lines) or text_matches(golden, d)
@@ -111,11 +129,17 @@ def attribute_raw(golden, wf, file_lines, source):
             unsure.append(receipt(where, d, reason))
             if stage == VOTE:
                 voted.append(unsure[-1])
+    if late and BELOW not in located:
+        return UNKNOWN, late  # a Nit past an unknown end may be the furthest copy
     if MATCHING in located and not {BELOW, VOTE} & set(located):
         # A copy whose winner is not among the findings was merged into one that the
-        # vote or the Nit cap then removed. dropped[] keeps no id to find it by.
+        # vote or the Nit cap then removed. dropped[] keeps no id to find it by, so
+        # only one lost winner and one such drop in the file name each other.
         shown = {"merged into %s" % f.get("id") for f in wf["findings"]} | {"dismissed earlier"}
-        if voted or any(r["note"] not in shown for r in located[MATCHING]):
+        lost = {r["note"] for r in located[MATCHING]} - shown
+        if len(lost) == 1 and len(ranked) == 1:
+            return VOTE, ranked + located[MATCHING]
+        if voted or lost:
             return UNKNOWN, voted + located[MATCHING]
     for stage in (BELOW, VOTE, MATCHING):  # the furthest stage any copy reached
         if stage in located:
@@ -166,6 +190,20 @@ def summary_ids(summary):
     return set(ids + list(summary.get("missing") or []))
 
 
+@contextlib.contextmanager
+def scratch_repo(repo_dir):
+    """A throwaway repository that reads repo_dir's objects, so rebuilding a
+    synthetic head writes nothing into the checkout."""
+    objects = subprocess.check_output(
+        ["git", "rev-parse", "--path-format=absolute", "--git-path", "objects"],
+        cwd=repo_dir, text=True).strip()
+    with tempfile.TemporaryDirectory() as scratch:
+        subprocess.run(["git", "init", "-q", "--bare", scratch], check=True)
+        with open(os.path.join(scratch, "objects", "info", "alternates"), "w", encoding="utf-8") as handle:
+            handle.write(objects + "\n")
+        yield scratch
+
+
 @rg._git_context()
 def items_for(summary, cases_dir, controls_dir, repo_dirs=()):
     """items.json as prepare wrote it for this summary. prepare gives only the
@@ -177,7 +215,8 @@ def items_for(summary, cases_dir, controls_dir, repo_dirs=()):
             repo_dir = rg.repo_dirs(repo_dirs).get(doc["repo"])
             if not repo_dir:
                 sys.exit("losses: no checkout for %s; pass --repo-dir %s=PATH" % (doc["repo"], doc["repo"]))
-            items[doc["id"]]["head"] = rg.synthetic_head(repo_dir, doc, rg.patch_path(path, doc))
+            with scratch_repo(repo_dir) as scratch:
+                items[doc["id"]]["head"] = rg.synthetic_head(scratch, doc, rg.patch_path(path, doc))
     return items
 
 
@@ -234,6 +273,22 @@ def worksheet(entries):
             "entries": entries}
 
 
+def input_files(work):
+    """Every saved file the worksheet reads, in a fixed order."""
+    out = os.path.join(work, "out")
+    names = sorted(n for n in os.listdir(out) if n.endswith(".json")) if os.path.isdir(out) else []
+    return [os.path.join(work, n) for n in ("matrix.json", "items.json")] + [os.path.join(out, n) for n in names]
+
+
+def digest_of(paths):
+    """sha256 of the bytes of all paths in turn, as `cat paths | sha256sum` prints."""
+    total = hashlib.sha256()
+    for path in paths:
+        with open(path, "rb") as handle:
+            total.update(handle.read())
+    return total.hexdigest()
+
+
 def cell(value):
     return re.sub(r"\s+", " ", str(value)).replace("|", "\\|")
 
@@ -266,13 +321,16 @@ def main(argv=None):
     if not (a.work or a.summary):
         p.error("--work and --summary need a path")
     if a.work:
-        entries, source = from_work(a.work), os.path.join(a.work, "matrix.json")
+        entries, source = from_work(a.work), os.path.join(a.work, "matrix.json, items.json, out/*.json")
     else:
         entries, source = from_summary(a.summary, a.cases, a.controls, a.repo_dir), a.summary
+        with open(source, encoding="utf-8") as handle:
+            graded = json.load(handle).get("grader", 1)
+        if graded != rg.GRADER:
+            print("losses: the hits come from grader %s; today's is %s" % (graded, rg.GRADER), file=sys.stderr)
     sheet = worksheet(entries)
-    with open(source, "rb") as handle:
-        digest = hashlib.sha256(handle.read()).hexdigest()
-    print(json.dumps(sheet, indent=1) if a.json else markdown(sheet, os.path.basename(source), digest), end="")
+    digest = digest_of(input_files(a.work) if a.work else [source])
+    print(json.dumps(sheet, indent=1) if a.json else markdown(sheet, os.path.relpath(source, a.work or os.path.dirname(source)), digest), end="")
     return 0
 
 

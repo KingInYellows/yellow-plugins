@@ -6,6 +6,7 @@ import importlib.util
 import io
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -72,15 +73,38 @@ class RawTest(unittest.TestCase):
         merged = item(reason="merged into F1")
         refuted = "refuted (0 confirmed, 1 refuted, 0 unverifiable)"
         for winner, want in (
-            (item(title="Bad copy", reason=refuted), ls.UNKNOWN),
+            (item(title="Bad copy", reason=refuted), ls.VOTE),
             (item(reason=refuted), ls.VOTE),
-            (item(title="Bad copy", line=90, reason=refuted), ls.UNKNOWN),
+            (item(title="Bad copy", line=90, reason=refuted), ls.VOTE),
             (item(title="Bad copy", file="lib/y.sh", reason="nit cap (5)"), ls.UNKNOWN),
         ):
             self.assertEqual(stage(trace(dropped=[merged, winner]))[0], want)
+        # Two drops, or two lost winners, do not say which one took the copy.
+        twice = [item(title="Bad copy", line=n, reason=refuted) for n in (48, 90)]
+        self.assertEqual(stage(trace(dropped=[merged, *twice]))[0], ls.UNKNOWN)
+        copies = [merged, item(reason="merged into F2"), twice[0]]
+        self.assertEqual(stage(trace(dropped=copies))[0], ls.UNKNOWN)
         shown = item(title="Bad copy", line=90)
         other = item(title="Bad exit code", line=90, reason=refuted)
         self.assertEqual(stage(trace([shown], [merged, other]))[0], ls.MATCHING)
+
+    def test_a_malformed_drop_without_a_location_rules_nothing_out(self):
+        reason = "malformed finding from a"
+        for lost, want in (
+            (dict(line=0), ls.UNKNOWN),
+            (dict(file="", line=0), ls.UNKNOWN),
+            (dict(file="", line=90), ls.UNKNOWN),
+            (dict(line=90), ls.ABSENT),
+            (dict(file="lib/y.sh", line=0), ls.ABSENT),
+        ):
+            drop = item(title="(untitled)", reason=reason, **lost)
+            self.assertEqual(stage(trace(dropped=[drop]))[0], want)
+            self.assertEqual(stage(trace([item()], [drop]))[0], ls.BELOW)
+
+    def test_a_nit_past_an_unknown_end_outranks_a_dropped_copy(self):
+        wf = trace([item(line=900)], [item(reason="nit cap (5)")])
+        for lines, want in ((None, ls.UNKNOWN), (100, ls.BELOW), (1000, ls.VOTE)):
+            self.assertEqual(ls.attribute_raw(GOLDEN, wf, lines, "s")[0], want)
 
     def test_a_line_past_the_known_end_locates_like_the_grader(self):
         self.assertEqual(stage(trace([item(line=900)]))[0], ls.BELOW)
@@ -142,8 +166,12 @@ class RawTest(unittest.TestCase):
             with mock.patch.object(ls.rg, "shape_problems", return_value=[]), \
                     contextlib.redirect_stdout(io.StringIO()) as out:
                 self.assertEqual(ls.main(["--work", work]), 0)
-            with open(os.path.join(work, "matrix.json"), "rb") as handle:
-                self.assertIn(hashlib.sha256(handle.read()).hexdigest(), out.getvalue())
+            read = b""
+            for name in ("matrix.json", "items.json", "out/failed-hunter.json", "out/found.json"):
+                with open(os.path.join(work, name), "rb") as handle:
+                    read += handle.read()
+            self.assertIn("Source: `matrix.json, items.json, out/*.json` (sha256 `%s`)"
+                          % hashlib.sha256(read).hexdigest(), out.getvalue())
             self.assertIn("| found | `lib/x.sh:50` | emitted below threshold | out/found.json findings[0]: "
                           "`lib/x.sh:50` P2, Nit |", out.getvalue())
 
@@ -202,9 +230,39 @@ class SummaryTest(unittest.TestCase):
         docs = [("synthetic", {"id": i, "repo": "o/r"}, i + ".json") for i in ("ran", "idle")]
         with mock.patch.object(ls.rg, "load_items", return_value=docs), \
                 mock.patch.object(ls.rg, "repo_dirs", return_value={"o/r": "."}), \
+                mock.patch.object(ls, "scratch_repo", return_value=contextlib.nullcontext("s")), \
                 mock.patch.object(ls.rg, "synthetic_head", return_value="abc"):
             items = ls.items_for({"rows": [{"id": "ran"}]}, "", "")
         self.assertEqual({i: d.get("head") for i, d in items.items()}, {"ran": "abc", "idle": None})
+
+    def test_a_synthetic_head_writes_nothing_into_the_checkout(self):
+        repo = os.path.join(self.tmp.name, "repo")
+
+        def git(*args):
+            return subprocess.check_output(["git", "-C", repo, *args], text=True).strip()
+
+        def snapshot():
+            return sorted(os.path.join(top, n) for top, _, names in os.walk(repo) for n in names)
+
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        with open(os.path.join(repo, "a.txt"), "w", encoding="utf-8") as handle:
+            handle.write("one\n")
+        git("add", "a.txt")
+        git("-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
+            "commit", "-qm", "base")
+        patch = os.path.join(self.tmp.name, "k.patch")
+        with open(patch, "w", encoding="utf-8") as handle:
+            handle.write("--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n")
+        doc = {"id": "k", "repo": "o/r", "base": git("rev-parse", "HEAD")}
+        before = snapshot()
+        with mock.patch.object(ls.rg, "load_items", return_value=[("synthetic", doc, "k.json")]), \
+                mock.patch.object(ls.rg, "repo_dirs", return_value={"o/r": repo}), \
+                mock.patch.object(ls.rg, "patch_path", return_value=patch):
+            head = ls.items_for({"rows": [{"id": "k"}]}, "", "")["k"]["head"]
+        self.assertEqual(snapshot(), before)
+        # The same head prepare computes in the checkout, so the grading set matches.
+        self.assertEqual(head, ls.rg.synthetic_head(repo, doc, patch))
+        self.assertNotEqual(snapshot(), before)
 
     def test_grader_1_rows_without_hits_are_unobservable(self):
         del self.summary["rows"][0]["hits"]
@@ -221,8 +279,10 @@ class SummaryTest(unittest.TestCase):
             json.dump(summary, handle)
         with open(self.path, "rb") as handle:
             before = handle.read()
-        with contextlib.redirect_stdout(io.StringIO()) as out:
+        with contextlib.redirect_stdout(io.StringIO()) as out, \
+                contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual(ls.main(["--summary", self.path, "--json"]), 0)
+        self.assertIn("grader 1", err.getvalue())
         with open(self.path, "rb") as handle:
             self.assertEqual(handle.read(), before)
         self.assertEqual(json.loads(out.getvalue())["counts"][ls.REPORTED], len(golden))
