@@ -12,16 +12,19 @@ setup() {
   TEST_BRANCH=""
 }
 
-# The Step 1 block of /linear:delegate, from the extraction to its format check.
-delegate_id() {
+# The Step 1 block of /linear:delegate, run on a branch name. Prints its
+# issue_id= and branch_candidate= lines.
+delegate_block() {
   local block
-  block=$(awk '/^ISSUE_ID=\$\(printf .*ARGUMENTS/ { on = 1 } on && /^```/ { exit } on' "$DELEGATE_MD")
+  block=$(awk '/^BRANCH=/ { on = 1 } on && /^```/ { exit } on' "$DELEGATE_MD")
   [ -n "$block" ] || return 1
-  ARGUMENTS="$1"
-  TEST_BRANCH="${2:-}"
+  TEST_BRANCH="${1:-}"
   eval "$block"
-  printf '%s' "$ISSUE_ID"
 }
+# Fail when the line is missing, so an empty value is never a broken block.
+delegate_line() { delegate_block "${@:2}" | grep "^${1}=" | cut -d= -f2-; }
+delegate_id() { delegate_line issue_id "$@"; }
+delegate_candidate() { delegate_line branch_candidate "$@"; }
 
 # The one extraction line of a file, run against a branch name.
 branch_id() { # file, regex for the line, input variable, output variable, branch
@@ -35,26 +38,63 @@ branch_id() { # file, regex for the line, input variable, output variable, branc
 work_id() { branch_id "$WORK_MD" '^ *ISSUE_ID=\$\(printf' BRANCH ISSUE_ID "$1"; }
 skill_id() { branch_id "$SKILL_MD" '^issue_id="\$\(printf' branch_name issue_id "$1"; }
 
-@test "/linear:delegate CLAUDE-216 resolves CLAUDE-216" {
-  [ "$(delegate_id 'CLAUDE-216')" = "CLAUDE-216" ]
-  [ "$(delegate_id '--provider agy CLAUDE-216')" = "CLAUDE-216" ]
-}
-
-@test "/linear:delegate accepts 2 to 7 letter keys and falls back to the branch" {
-  [ "$(delegate_id 'MS-54')" = "MS-54" ]
+@test "/linear:delegate reads a whole ID from the branch" {
+  [ "$(delegate_id 'feat/CLAUDE-216-thin-spines')" = "CLAUDE-216" ]
+  [ "$(delegate_id 'feat/MS-54')" = "MS-54" ]
   [ "$(delegate_id 'ABCDEFG-123456')" = "ABCDEFG-123456" ]
-  [ "$(delegate_id '' 'feat/CLAUDE-216-thin-spines')" = "CLAUDE-216" ]
-}
-
-@test "/linear:delegate leaves an over-long key or number unresolved" {
   [ -z "$(delegate_id 'ABCDEFGH-12')" ]
   [ -z "$(delegate_id 'CLAUDE-1234567')" ]
 }
 
-@test "/linear:delegate never swaps a malformed ID for the branch's issue" {
-  [ -z "$(delegate_id 'CLAUDE-1234567' 'feat/ENG-42-fix')" ]
-  [ -z "$(delegate_id 'ABCDEFGH-12 --provider agy' 'feat/ENG-42-fix')" ]
-  [ "$(delegate_id '--provider agy' 'feat/ENG-42-fix')" = "ENG-42" ]
+@test "the /linear:delegate block reports both values" {
+  [ "$(delegate_block 'main')" = $'issue_id=\nbranch_candidate=' ]
+}
+
+@test "/linear:delegate keeps its argument out of the shell" {
+  # Claude Code pastes $ARGUMENTS into the text, so in a shell block an
+  # argument could end a quote or a heredoc and run as code.
+  ! awk '/^ *```/ { on = !on; next } on' "$DELEGATE_MD" | grep -F 'ARGUMENTS'
+}
+
+@test "/linear:delegate takes only one whole ID as its argument" {
+  text=$(tr '\n' ' ' <"$DELEGATE_MD" | tr -s ' ')
+  [[ "$text" == *'exactly one ID matching `^[A-Z]{2,7}-[0-9]{1,6}$`'* ]]
+  [[ "$text" == *"Never cut it to a shorter ID or use the branch's issue instead"* ]]
+}
+
+@test "/linear:delegate offers a lowercase branch ID only as a candidate" {
+  for branch in 'feature/claude-444-linear-issue-id' 'claude-444' 'kiy/feature/claude-444-x'; do
+    [ -z "$(delegate_id "$branch")" ]
+    [ "$(delegate_candidate "$branch")" = "CLAUDE-444" ]
+  done
+  [ "$(delegate_id 'feat/CLAUDE-216-x')" = "CLAUDE-216" ]
+  [ -z "$(delegate_candidate 'feat/CLAUDE-216-x')" ]
+}
+
+@test "/linear:delegate finds no candidate elsewhere in a branch name" {
+  for branch in 'main' 'fix/see-claude-444' 'claude-444/fix' 'fix/abcdefgh-12' \
+    'fix/claude-1234567' 'fix/claude-444x' 'claude/project-thread-hw3cu4'; do
+    [ -z "$(delegate_candidate "$branch")" ] || { echo "$branch"; false; }
+  done
+}
+
+@test "each reader of a lowercase branch ID checks it with get_issue" {
+  for f in skills/linear-workflows/SKILL.md commands/linear/delegate.md commands/linear/sync.md \
+    agents/workflow/linear-issue-loader.md agents/workflow/linear-pr-linker.md; do
+    text=$(tr '\n' ' ' <"$PLUGINS/yellow-linear/$f" | tr -s ' ')
+    [[ "$text" == *'such as `fix-12`'*'get_issue'* || "$text" == *'(`fix-12`, `utf-8-bom`)'*'get_issue'* ]] || { echo "$f"; false; }
+  done
+}
+
+@test "linear-pr-linker proposes a status change and cannot make one" {
+  agent="$PLUGINS/yellow-linear/agents/workflow/linear-pr-linker.md"
+  tools=$(awk '/^tools:/ { on = 1; next } /^---/ && on { exit } on' "$agent")
+  [[ "$tools" == *save_comment* ]]
+  [[ "$tools" != *save_issue* ]]
+  [[ "$tools" != *AskUserQuestion* ]]
+  grep -qF 'Proposed, not applied:' "$agent"
+  text=$(tr '\n' ' ' <"$agent" | tr -s ' ')
+  [[ "$text" == *"don't comment on an issue found this way. Report only its ID"* ]]
 }
 
 @test "/flow:plan keeps only whole issue IDs" {
@@ -81,7 +121,7 @@ skill_id() { branch_id "$SKILL_MD" '^issue_id="\$\(printf' branch_name issue_id 
 
 @test "delegate.md's later format checks accept 7 letters and refuse 8" {
   mapfile -t patterns < <(grep -oE "grep -qE '\^\[A-Z\][^']*'" "$DELEGATE_MD" | sed "s/^grep -qE '//; s/'\$//")
-  [ "${#patterns[@]}" -eq 4 ]
+  [ "${#patterns[@]}" -eq 3 ]
   for p in "${patterns[@]}"; do
     printf 'ABCDEFG-12' | grep -qE "$p"
     run grep -qE "$p" <<<'ABCDEFGH-12'

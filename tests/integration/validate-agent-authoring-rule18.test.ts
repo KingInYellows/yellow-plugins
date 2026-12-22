@@ -143,7 +143,7 @@ describe('RULE 18 — namespaced skill: dispatch resolution', () => {
     });
     expect(status).toBe(1);
     expect(stderr).toContain(
-      'yellow-review/commands/review/sweep.md: RULE 18 — no longer dispatches `skill: "review:pr"`'
+      'yellow-review/commands/review/sweep.md: RULE 18 — the known failure `skill: "review:pr"` no longer applies'
     );
   });
 

@@ -48,7 +48,7 @@ server is visible in the current session.
 | Agent                 | Description                                     |
 | --------------------- | ----------------------------------------------- |
 | `linear-issue-loader` | Auto-load Linear issue context from branch name |
-| `linear-pr-linker`    | Link PRs to Linear issues and sync status       |
+| `linear-pr-linker`    | Link PRs to issues and propose a status change  |
 | `linear-explorer`     | Deep search and analysis of Linear backlog      |
 
 ## Skills

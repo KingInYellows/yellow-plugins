@@ -334,6 +334,9 @@ rule id in parentheses is what the failure message cites.
 - Omit `permissionMode`, `hooks`, and `mcpServers` from plugin agent
   frontmatter (RULE 26). Claude Code ignores those fields on plugin agents.
   Configure plugin-wide hooks and MCP servers in the catalog.
+- Leave `AskUserQuestion` out of an agent's `tools:` (RULE 27, warning).
+  Subagents do not get that tool; return a proposal and let the invoking
+  command ask the user and apply it.
 - A command that delegates to an agent lists `Agent` in `allowed-tools:`
   (`Task` is the pre-2.1.63 alias) and spells out the literal
   `subagent_type`, always in the three-segment form
@@ -442,7 +445,9 @@ rule id in parentheses is what the failure message cites.
   (RULE 18): `<plugin>:<path under commands/>` for a command, such as
   `yellow-review:review:review-pr` for `/review:pr`, or `<plugin>:<name>` for a
   skill. The typed name `review:pr` fails with "Unknown skill"; the prose placeholders `plugin:skill-name` and `yellow-X:skill-name`
-  are exempt by exact match.
+  are exempt by exact match. `SKILL_DISPATCH_KNOWN_FAILURES` in the validator
+  lists the typed names still to be fixed, per file: remove an entry with its
+  fix (a stale one is an error) and add none.
 - CE's durable-bar paragraph sits between `<!-- durable-bar:start -->` and
   `<!-- durable-bar:end -->` in `knowledge-compounder` and `staging-scorer`.
   RULE 22 requires every copy to be byte-identical and to match the upstream
