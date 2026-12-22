@@ -65,7 +65,20 @@ pr() { # <number> <branch> <base> [state] [fork]
   cp "$PRS/$1" "$PRS/$(printf %s "$2" | tr / _)"
 }
 
-h() { node "$HELPER" "$@"; }
+# The review that began before this one has ended.
+ended() { rm -f .git/yellow-session-review.active; }
+# Runs the helper; every operation after a pin gets that pin's run.
+h() {
+  local out rc=0
+  if [ "$1" != pin ]; then
+    node "$HELPER" "$@" --run "$(cat "$WORK/run" 2>/dev/null || echo 000000000000)"
+    return
+  fi
+  out=$(node "$HELPER" "$@") || rc=$?
+  [ "$rc" -ne 0 ] || jq -r '.run // empty' <<<"$out" >"$WORK/run"
+  printf '%s\n' "$out"
+  return "$rc"
+}
 get() { jq -r "$1" <<<"$output"; }
 snapshot() { git for-each-ref; git symbolic-ref HEAD; git status --porcelain; ls .git | grep -v yellow-session; cat app.txt; }
 
@@ -383,7 +396,7 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
 
 @test "a branch that only the provider places in the stack holds it" {
   why() { h ready feat/a | jq -r .reason; }
-  start() { h pin feat/a feat/b | jq -e '[.layers[].fixable] | all' >/dev/null; h begin graphite >/dev/null; }
+  start() { ended; h pin feat/a feat/b | jq -e '[.layers[].fixable] | all' >/dev/null; h begin graphite >/dev/null; }
   # Unpublished, and waiting for a restack: neither git nor a PR shows it.
   commit feat/c 'from c' main
   echo 'feat/c feat/b' >>"$WORK/stack"
@@ -413,7 +426,7 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   git checkout -q main
   commit fix/c 'from c' main
   pr 3 fix/c main
-  start() { h pin feat/a feat/b fix/c >/dev/null; h begin graphite >/dev/null; h ready feat/a | jq -r '.reason // .status'; }
+  start() { ended; h pin feat/a feat/b fix/c >/dev/null; h begin graphite >/dev/null; h ready feat/a | jq -r '.reason // .status'; }
   git checkout -q feat/a
   [ "$(start)" = OK ]
   # The PRs keep fix/c apart, but a Graphite submit or restack would move it.
@@ -483,7 +496,7 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   git checkout -q feat/a && git checkout -qb feat/s && printf 's\n' >s.txt && git add s.txt && git commit -qm s
   pr 3 feat/s feat/a
   git checkout -q feat/a
-  start() { h pin feat/a feat/b feat/s >/dev/null; h begin graphite >/dev/null; h ready feat/a | jq -r '.reason // .status'; }
+  start() { ended; h pin feat/a feat/b feat/s >/dev/null; h begin graphite >/dev/null; h ready feat/a | jq -r '.reason // .status'; }
   printf 'feat/a main\nfeat/b feat/a\nfeat/s feat/a\n' >"$WORK/stack"
   [ "$(start)" = OK ]
   printf 'feat/a main\nfeat/b feat/a\nfeat/s feat/b\n' >"$WORK/stack"
@@ -522,6 +535,7 @@ GH
   h pin feat/a feat/b >/dev/null
   h begin github >/dev/null
   [ "$(h ready feat/a | jq -r .status)" = OK ]
+  ended
   h pin feat/a feat/b >/dev/null
   h begin github >/dev/null
   view feat/b
@@ -601,6 +615,45 @@ GH
     run h $args
     [ "$status" -eq 1 ]
   done
+  for args in finish 'finish --run ../x' 'pin feat/a --run 000000000000'; do
+    # shellcheck disable=SC2086
+    run node "$HELPER" $args
+    [ "$status" -eq 1 ]
+  done
+  # Every call after the pin names its run.
+  ! grep -E 'session-review-layers.js" [a-z]+' "$REVIEW" | grep -v '" pin ' | grep -v -- "--run '<run>'"
+}
+
+@test "two reviews in one worktree never use each other's pins" {
+  as() { local run=$1; shift; node "$HELPER" "$@" --run "$run"; }
+  h pin feat/a feat/b >/dev/null
+  one=$(cat "$WORK/run")
+  # A newer head is pinned by another review; the first keeps its own pins.
+  git checkout -q feat/a && printf 'newer\n' >app.txt && git commit -qam newer
+  pr 1 feat/a main
+  h pin feat/a feat/b >/dev/null
+  two=$(cat "$WORK/run")
+  [ "$one" != "$two" ]
+  as "$one" begin graphite >/dev/null
+  [ "$(as "$one" ready feat/a | jq -r .status)" = STOP ]
+  as "$two" begin graphite | jq -e '.status == "OK"'
+  [ "$(as "$one" finish | jq -r .reason)" = 'another review in this worktree started fixes after this one' ]
+  as "$two" ready feat/a | jq -e '.status == "OK"'
+  # While a fix is under way, no other review starts or erases its state.
+  h pin feat/a feat/b >/dev/null
+  three=$(cat "$WORK/run")
+  [ "$(as "$three" begin graphite | jq -r .reason)" = "another review (run $two) in this worktree is changing feat/a" ]
+  printf 'fixed\n' >app.txt && git commit -qam fix
+  as "$two" committed feat/a --file app.txt | jq -e '.status == "OK"'
+  as "$two" stop feat/a --reason 'submit: failed' >/dev/null
+  as "$three" begin graphite | jq -e '.status == "OK"'
+}
+
+@test "the combined diff names the branches that the tip lacks" {
+  h pin feat/a feat/b | jq -e '.aggregates[0].outdated == []'
+  git checkout -q feat/a && printf 'new\n' >new.txt && git add new.txt && git commit -qm new
+  pr 1 feat/a main
+  h pin feat/a feat/b | jq -e '.aggregates[0].outdated == ["feat/a"]'
 }
 
 @test "the command asks for the provider first and never switches to read" {

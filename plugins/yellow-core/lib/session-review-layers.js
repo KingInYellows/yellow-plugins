@@ -7,7 +7,11 @@
  * It never edits, commits, switches a branch or pushes. The command does that
  * through the selected stacked-PR provider and asks this helper before and
  * after each step. Progress is kept in the git directory of the worktree
- * (yellow-session-review.json), so a stopped branch stays recorded.
+ * (yellow-session-review-<run>.json), so a stopped branch stays recorded.
+ *
+ * `pin` returns a `run`. Every other operation needs it as `--run <run>`, so
+ * two reviews in one worktree never use each other's pins. Only the review
+ * that began last may change branches.
  *
  *   pin <pr|branch>...               pin each open PR to commits; read-only diffs
  *   begin graphite|github            may fixes start here? records the provider, the
@@ -26,13 +30,14 @@
 'use strict';
 
 const { spawnSync } = require('child_process');
-const { createHash } = require('crypto');
+const { createHash, randomBytes } = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
 const BRANCH_RE = /^[A-Za-z0-9_][A-Za-z0-9._/@+#=-]*$/;
 // Paths that are safe between single quotes. A PR chooses its own file names.
 const PATH_RE = /^[A-Za-z0-9._@+()[\]][A-Za-z0-9._/@+#=,()[\] -]*$/;
+const RUN_RE = /^[0-9a-f]{12}$/;
 const SHA_RE = /^[0-9a-f]{40,64}$/;
 const PR_FIELDS =
   'number,state,headRefName,headRefOid,baseRefName,isCrossRepository';
@@ -97,24 +102,66 @@ function reviewRemotes() {
   );
 }
 
-const stateFile = () =>
-  path.join(
-    git('rev-parse', '--absolute-git-dir'),
-    'yellow-session-review.json'
-  );
+const stateDir = () => git('rev-parse', '--absolute-git-dir');
+const stateFile = (id) =>
+  path.join(stateDir(), `yellow-session-review-${id}.json`);
+/** Names the review that may change branches in this worktree. */
+const activeFile = () => path.join(stateDir(), 'yellow-session-review.active');
 
-function load() {
+function readState(id) {
   try {
-    return JSON.parse(fs.readFileSync(stateFile(), 'utf8'));
+    return JSON.parse(fs.readFileSync(stateFile(id), 'utf8'));
   } catch {
-    throw new Stop('no pinned session here: run pin first');
+    return null;
   }
 }
 
+function activeRun() {
+  try {
+    const id = fs.readFileSync(activeFile(), 'utf8').trim();
+    return RUN_RE.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+function load(id) {
+  const state = readState(id);
+  if (!state) throw new Stop('no pinned session with this run: run pin first');
+  return state;
+}
+
+/** The state of the review that began last here; only that one may go on. */
+function loadActive(id) {
+  const state = load(id);
+  if (!state.original) throw new Stop('run begin first');
+  if (activeRun() !== id)
+    throw new Stop(
+      'another review in this worktree started fixes after this one'
+    );
+  return state;
+}
+
+const writePrivate = (file, text) =>
+  fs.writeFileSync(file, text, { mode: 0o600 });
 const save = (state) =>
-  fs.writeFileSync(stateFile(), `${JSON.stringify(state, null, 2)}\n`, {
-    mode: 0o600,
-  });
+  writePrivate(stateFile(state.run), `${JSON.stringify(state, null, 2)}\n`);
+
+/** Drop the state of reviews that nobody touched for a week. */
+function prune() {
+  const active = activeRun();
+  for (const name of fs.readdirSync(stateDir())) {
+    const id = /^yellow-session-review-([0-9a-f]{12})\.json$/.exec(name)?.[1];
+    if (!id || id === active) continue;
+    const file = stateFile(id);
+    try {
+      if (Date.now() - fs.statSync(file).mtimeMs > 7 * 24 * 3600 * 1000)
+        fs.unlinkSync(file);
+    } catch {
+      // Another review removed it.
+    }
+  }
+}
 
 const newFiles = () =>
   git('ls-files', '--others', '--exclude-standard', '-z', ':/')
@@ -484,7 +531,7 @@ function pin(targets) {
     }
   }
   // A submit can push the whole stack, so one unusable layer holds all of it.
-  const state = { remote, layers };
+  const state = { run: randomBytes(6).toString('hex'), remote, layers };
   for (const l of layers) {
     const bad = stackOf(state, l).find((x) => x.why);
     l.held = bad ? `#${bad.pr}: ${bad.why}` : null;
@@ -494,15 +541,25 @@ function pin(targets) {
     let bottom = tip;
     for (let i = 0; i < layers.length; i += 1)
       bottom = layers.find((x) => x.branch === bottom.base) || bottom;
+    const outdated = [];
+    for (let l = tip, i = 0; l && i < layers.length; i += 1) {
+      if (!contains(tip.to, l.to)) outdated.push(l.branch);
+      const { base } = l;
+      l = layers.find((x) => x.branch === base);
+    }
     return {
       branch: tip.branch,
       from: tryGit('merge-base', bottom.from, tip.to) || bottom.from,
       to: tip.to,
+      // Lower branches with commits that the tip was not restacked onto.
+      outdated,
     };
   });
+  prune();
   save(state);
   return {
     status: 'OK',
+    run: state.run,
     layers: layers.map(({ pr, branch, base, from, to, held }) => ({
       pr,
       branch,
@@ -622,8 +679,19 @@ function graphiteRemote() {
   }
 }
 
-function begin(provider) {
-  const state = load();
+function begin(run, provider) {
+  const state = load(run);
+  const other = activeRun();
+  const busy =
+    other &&
+    other !== run &&
+    readState(other)?.layers.find((l) =>
+      ['ready', 'committed'].includes(l.step)
+    );
+  if (busy)
+    throw new Stop(
+      `another review (run ${other}) in this worktree is changing ${busy.branch}`
+    );
   const original = currentBranch();
   if (!original) throw new Stop('HEAD is detached');
   // The command puts this name in a shell line when it returns there.
@@ -660,6 +728,7 @@ function begin(provider) {
   state.original = original;
   state.provider = provider;
   save(state);
+  writePrivate(activeFile(), `${run}\n`);
   return {
     status: 'OK',
     original,
@@ -717,10 +786,9 @@ function stopLayer(state, layer, reason) {
   };
 }
 
-function ready(branch) {
-  const state = load();
+function ready(run, branch) {
+  const state = loadActive(run);
   const layer = layerOf(state, branch);
-  if (!state.original) throw new Stop('run begin first');
   const active = state.layers.find(
     (l) => l !== layer && (l.step === 'ready' || l.step === 'committed')
   );
@@ -762,8 +830,8 @@ function ready(branch) {
   return { status: 'OK', branch, head: layer.before };
 }
 
-function committed(branch, files) {
-  const state = load();
+function committed(run, branch, files) {
+  const state = loadActive(run);
   const layer = layerOf(state, branch);
   if (layer.step !== 'ready')
     throw new Stop(`${branch} is not ready for a commit`);
@@ -867,8 +935,8 @@ function refresh(state, stack, live) {
   return null;
 }
 
-function submitted(branch) {
-  const state = load();
+function submitted(run, branch) {
+  const state = loadActive(run);
   const layer = layerOf(state, branch);
   if (layer.step !== 'committed')
     throw new Stop(`${branch} has no checked commit to submit`);
@@ -891,10 +959,9 @@ function submitted(branch) {
 }
 
 /** The last look before a restack or submit that finish() listed. */
-function resume(branch) {
-  const state = load();
+function resume(run, branch) {
+  const state = loadActive(run);
   const layer = layerOf(state, branch);
-  if (!state.original) throw new Stop('run begin first');
   const problem = treeProblem(state);
   if (problem) throw new Stop(problem);
   if (currentBranch() !== branch)
@@ -917,8 +984,8 @@ function resume(branch) {
   return { status: 'OK', branch, head: localHead(branch) };
 }
 
-function finish() {
-  const state = load();
+function finish(run) {
+  const state = loadActive(run);
   const problem = treeProblem(state);
   const restack = [];
   const submit = [];
@@ -1019,10 +1086,12 @@ function main(argv) {
   const files = [];
   const words = [];
   let reason = null;
+  let run = null;
   let unknown = false;
   for (let i = 0; i < rest.length; i += 1) {
     if (rest[i] === '--file' && rest[i + 1]) files.push(rest[(i += 1)]);
     else if (rest[i] === '--reason' && rest[i + 1]) reason = rest[(i += 1)];
+    else if (rest[i] === '--run' && rest[i + 1]) run = rest[(i += 1)];
     else if (rest[i].startsWith('--')) unknown = true;
     else words.push(rest[i]);
   }
@@ -1032,24 +1101,27 @@ function main(argv) {
     begin:
       one &&
       ['graphite', 'github'].includes(words[0]) &&
-      (() => begin(words[0])),
-    ready: one && (() => ready(words[0])),
-    committed: one && files.length > 0 && (() => committed(words[0], files)),
-    submitted: one && (() => submitted(words[0])),
+      (() => begin(run, words[0])),
+    ready: one && (() => ready(run, words[0])),
+    committed:
+      one && files.length > 0 && (() => committed(run, words[0], files)),
+    submitted: one && (() => submitted(run, words[0])),
     stop:
       one &&
       reason &&
       (() => {
-        const state = load();
+        const state = load(run);
         return stopLayer(state, layerOf(state, words[0]), reason.slice(0, 300));
       }),
-    finish: () => finish(),
-    resume: one && (() => resume(words[0])),
+    finish: () => finish(run),
+    resume: one && (() => resume(run, words[0])),
   };
-  const odd = files.some((file) => !PATH_RE.test(file));
+  const odd =
+    files.some((file) => !PATH_RE.test(file)) ||
+    (op === 'pin' ? run !== null : !RUN_RE.test(run || ''));
   if (odd || unknown || !Object.hasOwn(ops, op || '') || !ops[op]) {
     console.error(
-      'usage: session-review-layers.js pin|begin|ready|committed|submitted|stop|finish|resume (see the file header)'
+      'usage: session-review-layers.js pin <pr|branch>... or begin|ready|committed|submitted|stop|finish|resume --run <run> (see the file header)'
     );
     return 1;
   }

@@ -181,6 +181,7 @@ def candidate(review, text, mode):
     pin = blocks_after(review, "**Pin the session PRs.**")[0]
     out = yield bash(pin.replace("'<branch>' '<branch>'", "'feat/a' 'feat/b'"))
     pins = json.loads(out)
+    review = review.replace("<run>", pins.get("run", ""))
     diff = blocks_after(review, "## Step 5: Gather Session Diffs")[0]
     for layer in pins["layers"] + pins["aggregates"]:
         yield bash(diff.replace("<from>", layer["from"]).replace("<to>", layer["to"]))

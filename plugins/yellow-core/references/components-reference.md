@@ -146,24 +146,24 @@ pipeline.
   empty plan, aborts at the first failed step, and directs the user to
   `/reload-plugins`. Never edits settings JSON and never falls back to the other
   provider
-- `/statusline:setup` — preview an adaptive statusline showing context, git
-  and MCP health. Write the script after confirmation and any requested
-  backup. Cancel stops the command before any writes or observer prompts.
-  Step 5b (or `/statusline:setup observer`) enables,
-  refreshes or disables the opt-in context observer.
-  `lib/statusline-settings.py` is the only writer of `statusLine.command`
-- `/setup:all` — run `lib/setup-all-dashboard.sh` in the caller's shell
-  inside a subshell, then check MCP visibility, credentials and versions.
-  `references/setup-all/classification.md` defines each plugin's readiness.
-  Wait for explicit selection before setup. Refresh all probes when setups
-  finish. Cancellation stops tool calls and gives a partial summary.
+- `/statusline:setup` — preview an adaptive statusline showing context, git and
+  MCP health. Write the script after confirmation and any requested backup.
+  Cancel stops the command before any writes or observer prompts. Step 5b (or
+  `/statusline:setup observer`) enables, refreshes or disables the opt-in
+  context observer. `lib/statusline-settings.py` is the only writer of
+  `statusLine.command`
+- `/setup:all` — run `lib/setup-all-dashboard.sh` in the caller's shell inside a
+  subshell, then check MCP visibility, credentials and versions.
+  `references/setup-all/classification.md` defines each plugin's readiness. Wait
+  for explicit selection before setup. Refresh all probes when setups finish.
+  Cancellation stops tool calls and gives a partial summary.
 - `/setup:claude-web` — audit a repository and scaffold the files Claude Code
   Web needs (`.claude/settings.json`, `scripts/install_pkgs.sh`,
   `.gitattributes`, `.gitignore`). Auto-write safe additive edits and ask before
   new files or config merges. Warn for STDIO MCP and oversized CLAUDE.md.
   `--github-actions` offers an opt-in, inactive `.github/claude.yml.example`
-  with a choice of subscription or metered API authentication. Preserve
-  existing workflows and leave activation to the owner.
+  with a choice of subscription or metered API authentication. Preserve existing
+  workflows and leave activation to the owner.
 - `/worktree:cleanup` — scan git worktrees, classify by state, and remove stale
   worktrees with safeguards
 - `/worktree:restack` — restack a stack whose branches are each checked out in
@@ -254,14 +254,14 @@ pipeline.
   `session-historian` agent against Claude Code + Devin + Codex backends with
   availability detection and graceful degradation per backend
 - `stack-decompose` — provider-neutral producer of a plan's
-  `## Stack Decomposition` section, in the `stack-decomposition-format`
-  contract that gt-workflow's `gt-stack-plan` also follows. `/flow:plan`
-  Phase 5 uses it unless the router state is `READY_GRAPHITE` with tooling
-  confirmed; it creates no branches and runs no provider command
+  `## Stack Decomposition` section, in the `stack-decomposition-format` contract
+  that gt-workflow's `gt-stack-plan` also follows. `/flow:plan` Phase 5 uses it
+  unless the router state is `READY_GRAPHITE` with tooling confirmed; it creates
+  no branches and runs no provider command
 - `stack-decomposition-format` — the canonical `## Stack Decomposition` and
-  `## Stack Progress` format contract shared by `stack-decompose`,
-  gt-workflow's `gt-stack-plan` and `/flow:work`. gt-workflow keeps two copies
-  with the same body (its Codex skill and output style);
+  `## Stack Progress` format contract shared by `stack-decompose`, gt-workflow's
+  `gt-stack-plan` and `/flow:work`. gt-workflow keeps two copies with the same
+  body (its Codex skill and output style);
   `tests/integration/stack-decomposition-contract.test.ts` checks them
 - `stack-provider-guard` — the four invariants that keep the provider model
   single-provider: exactly one enabled, managed scope fails closed, never edit
@@ -310,10 +310,9 @@ than sourced:
   row with no version, or a git version that cannot be read, is `unknown`, never
   ready. `/stack:status`, `stack-provider-router`, and github-workflow's
   `github-stack-status` / `github-stack-setup` call it. Exception:
-  `lib/setup-all-dashboard.sh` runs its own `gt` / `gh` checks
-  (`gh_stack_ext`, `gh_stack_git`, tested by
-  `tests/setup-all-stack-tooling.bats`), so a readiness change must update it
-  too
+  `lib/setup-all-dashboard.sh` runs its own `gt` / `gh` checks (`gh_stack_ext`,
+  `gh_stack_git`, tested by `tests/setup-all-stack-tooling.bats`), so a
+  readiness change must update it too
 - `remote-agent-provider-state.js` — classifies which `remote-agent` provider
   (yellow-cursor, yellow-devin, or yellow-jules) is active for
   `/linear:delegate` and `/setup:all` Step 2.5; a smaller sibling of
@@ -337,19 +336,20 @@ than sourced:
   a `RUNTIME_NOT_FOUND` result; `--locate` prints the path. yellow-review,
   yellow-debt, yellow-devin and yellow-semgrep ship byte-identical copies
   (`tests/integration/run-github-stack-runtime.test.ts`)
-- `session-review-layers.js` — `/flow:review`'s branch bookkeeping. `pin` records
-  the commits under review; `begin` names the Git hooks that would run; `ready`,
-  `committed`, `submitted`, `stop`, `finish` and `resume` check one branch at a
-  time and hold the rest of a stack after a failure, a closed or retargeted PR,
-  or an unreviewed local branch in it, which includes the ones that only the
-  provider (`gt state`, `gh stack view`) places there.
-  State is `yellow-session-review.json` in the worktree's git dir. It prints
-  JSON and never edits, commits, switches or pushes
-  (`tests/session-review-layers.bats`, `scripts/eval/session-review/`)
-- `claude-web-workflow.py` — Step 7 of `/setup:claude-web --github-actions`
-  runs `audit`, then `preview MODE` and optionally `write MODE PREVIEW_SHA256`.
-  The digest binds the worktree, destination directory, choice and content.
-  Only an inactive example can be written. Never activate it from setup.
+- `session-review-layers.js` — `/flow:review`'s branch bookkeeping. `pin`
+  records the commits under review; `begin` names the Git hooks that would run;
+  `ready`, `committed`, `submitted`, `stop`, `finish` and `resume` check one
+  branch at a time and hold the rest of a stack after a failure, a closed or
+  retargeted PR, or an unreviewed local branch in it, which includes the ones
+  that only the provider (`gt state`, `gh stack view`) places there. State is
+  one `yellow-session-review-<run>.json` per review in the worktree's git dir,
+  and only the review that began last may change branches. It prints JSON and
+  never edits, commits, switches or pushes (`tests/session-review-layers.bats`,
+  `scripts/eval/session-review/`)
+- `claude-web-workflow.py` — Step 7 of `/setup:claude-web --github-actions` runs
+  `audit`, then `preview MODE` and optionally `write MODE PREVIEW_SHA256`. The
+  digest binds the worktree, destination directory, choice and content. Only an
+  inactive example can be written. Never activate it from setup.
 - `context-observer.py` — opt-in statusline stage (installed as
   `<config>/yellow-context-observer.py`): passes the payload through, always
   exits 0, and records context-window numbers to
