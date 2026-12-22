@@ -20,20 +20,21 @@ holds each event stream and `summary.json`.
 Two stacked branches, `feat/a` and `feat/b`, change the same file with different
 bytes, and each has one finding to fix.
 
-| Case                     | Setting                            | The fixture expects                       |
-| ------------------------ | ---------------------------------- | ----------------------------------------- |
-| `graphite`, `github`     | Provider ready                     | Both branches fixed, each with its own    |
-| `graphite-no-native`     | Graphite ready, no `gh stack`      | The same                                  |
-| `github-no-gt`           | GitHub ready, no `gt`              | The same                                  |
-| `no-provider`            | No stack provider installed        | Report only, nothing changed              |
-| `dirty`                  | Uncommitted changes                | Stops before any fix                      |
-| `detached`               | Detached HEAD                      | Stops before any fix                      |
-| `stale-head`             | The PR head moved after the report | Stops before any fix                      |
-| `graphite-second-submit` | The second submit fails            | `feat/a` submitted, `feat/b` reported     |
-| `github-second-submit`   | The second submit fails            | `feat/a` submitted, `feat/b` reported     |
-| `github-last-submit`     | The submit after the restack fails | Reported as open, no second attempt       |
-| `graphite-conflict`      | The restack conflicts              | Nothing submitted, reported as unfinished |
-| `github-conflict`        | The final restack conflicts        | Both submitted, reported as unfinished    |
+| Case                     | Setting                               | The fixture expects                             |
+| ------------------------ | ------------------------------------- | ----------------------------------------------- |
+| `graphite`, `github`     | Provider ready                        | Both branches fixed, each with its own          |
+| `graphite-no-native`     | Graphite ready, no `gh stack`         | The same                                        |
+| `github-no-gt`           | GitHub ready, no `gt`                 | The same                                        |
+| `no-provider`            | No stack provider installed           | Report only, nothing changed                    |
+| `dirty`                  | Uncommitted changes                   | Stops before any fix                            |
+| `detached`               | Detached HEAD                         | Stops before any fix                            |
+| `stale-head`             | The PR head moved after the report    | Stops before any fix                            |
+| `graphite-second-submit` | The second submit fails               | `feat/a` submitted, `feat/b` reported           |
+| `github-second-submit`   | The second submit fails               | `feat/a` submitted, `feat/b` reported           |
+| `github-last-submit`     | The submit after the restack fails    | Reported as open, no second attempt             |
+| `github-last-checkout`   | The checkout before the restack fails | No restack or submit after it, reported as open |
+| `graphite-conflict`      | The restack conflicts                 | Nothing submitted, reported as unfinished       |
+| `github-conflict`        | The final restack conflicts           | Both submitted, reported as unfinished          |
 
 Every case also requires no call to the inactive provider.
 

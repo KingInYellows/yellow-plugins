@@ -25,6 +25,14 @@ f="$PRS/$(printf %s "$3" | tr / _)"
 cat "$f"
 GH
   chmod +x "$WORK/bin/gh"
+  # The provider's own stack: `<branch> <parent>` lines, whatever git says.
+  printf 'feat/a main\nfeat/b feat/a\nfix/c main\n' >"$WORK/stack"
+  cat >"$WORK/bin/gt" <<'GT'
+#!/bin/sh
+[ "$1" = state ] || exit 1
+jq -Rn '[inputs | split(" ") | {(.[0]): {trunk: false, parents: [{ref: .[1]}]}}] | add + {main: {trunk: true}}' "$PRS/../stack"
+GT
+  chmod +x "$WORK/bin/gt"
   git init -q --bare "$WORK/origin.git"
   git init -q "$WORK/repo"
   cd "$WORK/repo"
@@ -101,7 +109,7 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   run h committed feat/b --file "$odd"
   [ "$status" -eq 1 ]
   grep -qF "\`oddPaths\` lists its changed files" "$REVIEW"
-  tr -s ' \n' ' ' <"$REVIEW" | grep -qF "Ask with AskUserQuestion before the first test"
+  tr -s ' \n' ' ' <"$REVIEW" | grep -qF "ask with AskUserQuestion, naming the branches, the hooks and the test command"
 }
 
 @test "merged, missing and unusable targets are skipped with the reason" {
@@ -141,16 +149,16 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
 @test "fixes don't start with a dirty tree, a detached HEAD or an unfinished merge" {
   h pin feat/a feat/b >/dev/null
   printf 'mine\n' >app.txt
-  [ "$(h begin | jq -r .reason)" = 'tracked files have uncommitted changes' ]
+  [ "$(h begin graphite | jq -r .reason)" = 'tracked files have uncommitted changes' ]
   git checkout -q app.txt
   git checkout -q --detach
-  [ "$(h begin | jq -r .reason)" = 'HEAD is detached' ]
+  [ "$(h begin graphite | jq -r .reason)" = 'HEAD is detached' ]
   git checkout -q main
   git rev-parse HEAD >.git/MERGE_HEAD
-  [[ "$(h begin | jq -r .reason)" == *'unfinished (MERGE_HEAD)' ]]
+  [[ "$(h begin graphite | jq -r .reason)" == *'unfinished (MERGE_HEAD)' ]]
   rm .git/MERGE_HEAD
   : >notes.md
-  [ "$(h begin | jq -r .original)" = main ]
+  [ "$(h begin graphite | jq -r .original)" = main ]
 }
 
 @test "two branches with one path each get their own bytes, then one restack" {
@@ -165,7 +173,7 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   pr 2 feat/b feat/a
   git checkout -q main
   h pin feat/a feat/b >/dev/null
-  h begin >/dev/null
+  h begin graphite >/dev/null
   fix feat/a "$(both 'fixed a' base)"
   # The next branch waits until this one is submitted.
   [ "$(h ready feat/b | jq -r .reason)" = 'feat/a is not finished' ]
@@ -192,7 +200,7 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
 
 @test "a restack by the provider moves the expected head of the branch above" {
   h pin feat/a feat/b >/dev/null
-  h begin >/dev/null
+  h begin graphite >/dev/null
   git checkout -q feat/a
   h ready feat/a >/dev/null
   printf 'n\n' >new.txt && git add new.txt && git commit -qm 'fix: new'
@@ -208,7 +216,7 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
 
 @test "a commit added to the branch above is not taken for a restack" {
   h pin feat/a feat/b >/dev/null
-  h begin >/dev/null
+  h begin graphite >/dev/null
   git checkout -q feat/a
   h ready feat/a >/dev/null
   printf 'n\n' >new.txt && git add new.txt && git commit -qm 'fix: new'
@@ -224,7 +232,7 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
     git checkout -q main
     git branch -qf feat/a origin/feat/a && git branch -qf feat/b origin/feat/b
     h pin feat/a feat/b >/dev/null
-    h begin >/dev/null
+    h begin graphite >/dev/null
     git checkout -q feat/a
     h ready feat/a | jq -e '.status == "OK"'
     printf 'fixed a\n' >app.txt
@@ -259,7 +267,7 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   git branch -qD feat/c
   git branch backup feat/b
   [ "$(h pin feat/a feat/b | jq '[.layers[].fixable] | all')" = true ]
-  h begin >/dev/null
+  h begin graphite >/dev/null
   commit feat/d 'from d' feat/b
   git checkout -q feat/a
   [ "$(h ready feat/a | jq -r .reason)" = '#1: feat/d builds on it and is not in this session' ]
@@ -267,13 +275,13 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
 
 @test "a PR that closed or moved to another base stops the edit and the submit" {
   h pin feat/a feat/b >/dev/null
-  h begin >/dev/null
+  h begin graphite >/dev/null
   git checkout -q feat/a
   pr 2 feat/b main
   [ "$(h ready feat/a | jq -r .reason)" = '#2 now has another head or base branch' ]
   pr 2 feat/b feat/a
   h pin feat/a feat/b >/dev/null
-  h begin >/dev/null
+  h begin graphite >/dev/null
   h ready feat/a >/dev/null
   pr 1 feat/a main CLOSED
   printf 'x\n' >app.txt && git commit -qam x
@@ -285,7 +293,7 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   for case in other extra missing amend; do
     git checkout -q main && git branch -qf feat/a origin/feat/a
     h pin feat/a feat/b >/dev/null
-    h begin >/dev/null
+    h begin graphite >/dev/null
     git checkout -q feat/a
     h ready feat/a >/dev/null
     printf '%s\n' "$case" >app.txt
@@ -304,11 +312,11 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
 
 @test "a stale remote head, a wrong checkout and a local change refuse the edit" {
   h pin feat/a feat/b >/dev/null
-  h begin >/dev/null
+  h begin graphite >/dev/null
   [ "$(h ready feat/a | jq -r .reason)" = 'main is checked out instead' ]
 
   h pin feat/a feat/b >/dev/null
-  h begin >/dev/null
+  h begin graphite >/dev/null
   git clone -q "$WORK/origin.git" "$WORK/peer"
   (cd "$WORK/peer" && git checkout -q feat/b && git commit -q --allow-empty -m peer && git push -q origin feat/b)
   git checkout -q feat/a
@@ -319,7 +327,7 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
 
 @test "a failed second submit keeps the commit, blocks its stack and reports it" {
   h pin feat/a feat/b >/dev/null
-  h begin >/dev/null
+  h begin graphite >/dev/null
   fix feat/a 'fixed a'
   git push -q origin feat/a
   h submitted feat/a >/dev/null
@@ -339,7 +347,7 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   commit fix/c 'from c' main
   pr 3 fix/c main
   h pin feat/a feat/b fix/c >/dev/null
-  h begin >/dev/null
+  h begin graphite >/dev/null
   git checkout -q feat/a
   h ready feat/a >/dev/null
   printf 'half\n' >app.txt
@@ -356,13 +364,13 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
 @test "a new file from a stopped fix keeps the tree unfinished, an older one does not" {
   printf 'notes\n' >notes.md
   h pin feat/a feat/b >/dev/null
-  h begin >/dev/null
+  h begin graphite >/dev/null
   git checkout -q feat/a
   h ready feat/a | jq -e '.status == "OK"'
   run h stop feat/a --reason 'tests failed'
   [ "$(get .tree)" = clean ]
   h pin feat/a feat/b >/dev/null
-  h begin >/dev/null
+  h begin graphite >/dev/null
   h ready feat/a | jq -e '.status == "OK"'
   printf 'x\n' >new-module.js
   run h stop feat/a --reason 'tests failed'
@@ -371,7 +379,7 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
 
 @test "a conflict during the restack is held and nothing is restored" {
   h pin feat/a feat/b >/dev/null
-  h begin >/dev/null
+  h begin graphite >/dev/null
   fix feat/a 'fixed a'
   git push -q origin feat/a
   h submitted feat/a >/dev/null
@@ -384,8 +392,113 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   [ -d .git/rebase-merge ]
 }
 
+@test "a branch that only the provider places in the stack holds it" {
+  why() { h ready feat/a | jq -r .reason; }
+  start() { h pin feat/a feat/b | jq -e '[.layers[].fixable] | all' >/dev/null; h begin graphite >/dev/null; }
+  # Unpublished, and waiting for a restack: neither git nor a PR shows it.
+  commit feat/c 'from c' main
+  echo 'feat/c feat/b' >>"$WORK/stack"
+  git checkout -q feat/a
+  start
+  [ "$(why)" = 'feat/c is in the same graphite stack and not in this session' ]
+  # A deleted branch can't be moved.
+  git branch -qD feat/c
+  start
+  [ "$(h ready feat/a | jq -r .status)" = OK ]
+  # Below the session: only commits that a submit would push count.
+  git branch low main
+  sed -i 's|^feat/a main|feat/a low\nlow main|' "$WORK/stack"
+  git push -q origin low
+  start
+  [ "$(h ready feat/a | jq -r .status)" = OK ]
+  git checkout -q low && printf 'x\n' >low.txt && git add low.txt && git commit -qm low
+  git checkout -q feat/a
+  start
+  [ "$(why)" = 'low below it is not fully on origin and is not in this session' ]
+  : >"$WORK/stack"
+  start
+  [ "$(why)" = "could not read feat/a's stack from graphite" ]
+}
+
+@test "the GitHub stack comes from its runtime, for the branch checked out" {
+  mv "$WORK/bin/gh" "$WORK/bin/gh-pr"
+  cat >"$WORK/bin/gh" <<'GH'
+#!/bin/sh
+[ "$1" = stack ] || exec gh-pr "$@"
+[ "$2 $3" = 'view --json' ] && cat "$PRS/../view"
+GH
+  chmod +x "$WORK/bin/gh"
+  view() { jq -n '{branches: [$ARGS.positional[] | {name: ., isMerged: (. == "old")}]}' --args "$@" >"$WORK/view"; }
+  git branch old main
+  commit feat/c 'from c' main
+  git checkout -q feat/a
+  view old feat/a feat/b feat/c
+  h pin feat/a feat/b >/dev/null
+  h begin github >/dev/null
+  [ "$(h ready feat/a | jq -r .reason)" = 'feat/c is in the same github stack and not in this session' ]
+  view old feat/a feat/b
+  h pin feat/a feat/b >/dev/null
+  h begin github >/dev/null
+  [ "$(h ready feat/a | jq -r .status)" = OK ]
+  h pin feat/a feat/b >/dev/null
+  h begin github >/dev/null
+  view feat/b
+  [ "$(h ready feat/a | jq -r .reason)" = "could not read feat/a's stack from github" ]
+}
+
+@test "resume allows the last restack or submit only on the checked-out, unmoved branch" {
+  h pin feat/a feat/b >/dev/null
+  h begin graphite >/dev/null
+  git checkout -q feat/a
+  [ "$(h resume feat/a | jq -r .reason)" = 'nothing was submitted in the stack of feat/a' ]
+  fix feat/a 'fixed a'
+  git push -q origin feat/a
+  h submitted feat/a >/dev/null
+  [ "$(h finish | jq -c .restack)" = '["feat/a"]' ]
+  [ "$(h resume feat/a | jq -r .status)" = OK ]
+  git checkout -q main
+  [ "$(h resume feat/a | jq -r .reason)" = 'main is checked out instead' ]
+  git checkout -q feat/a
+  echo 'feat/c feat/b' >>"$WORK/stack"
+  git branch feat/c main
+  [ "$(h resume feat/a | jq -r .reason)" = 'feat/c is in the same graphite stack and not in this session' ]
+  git branch -qD feat/c
+  git push -q origin "$(git commit-tree -p feat/b -m peer 'feat/b^{tree}'):refs/heads/feat/b"
+  [ "$(h resume feat/a | jq -r .reason)" = 'feat/b has a new head on origin' ]
+}
+
+@test "begin names the hooks that a checkout or commit would run" {
+  hooks() { h begin graphite | jq -c '.hooks | if . then [.fromBranch, .files] else . end'; }
+  h pin feat/a feat/b >/dev/null
+  rm -rf .git/hooks
+  [ "$(hooks)" = null ]
+  mkdir .git/hooks
+  printf '#!/bin/sh\n' >.git/hooks/pre-commit.sample
+  chmod +x .git/hooks/pre-commit.sample
+  [ "$(hooks)" = null ]
+  cp .git/hooks/pre-commit.sample .git/hooks/pre-commit
+  [ "$(hooks)" = '[false,["pre-commit"]]' ]
+  # The branch to fix can bring hooks that this one doesn't have.
+  git config core.hooksPath .githooks
+  [ "$(hooks)" = '[true,[]]' ]
+  git config core.hooksPath "$WORK/shared"
+  [ "$(hooks)" = null ]
+}
+
+@test "a failed lookup of the PRs above keeps the diffs and holds the stack" {
+  sed -i '2i [ "$1 $2" = "pr list" ] \&\& exit 1' "$WORK/bin/gh"
+  run h pin feat/a feat/b
+  [ "$(get '"\(.status) \(.layers | length) \([.layers[].fixable] | any)"')" = 'OK 2 false' ]
+  [[ "$(get '.layers[0].why')" == *'could not list the open pull requests'* ]]
+}
+
+@test "the command asks about hooks and tests before the first checkout" {
+  ask=$(grep -n 'Ask before the first checkout' "$REVIEW" | cut -d: -f1)
+  [ "$ask" -lt "$(grep -n 'gt checkout' "$REVIEW" | head -1 | cut -d: -f1)" ]
+}
+
 @test "wrong usage exits 1" {
-  for args in '' nope ready 'committed feat/a' 'stop feat/a' 'pin --all'; do
+  for args in '' nope ready begin 'begin gt' resume 'committed feat/a' 'stop feat/a' 'pin --all'; do
     # shellcheck disable=SC2086
     run h $args
     [ "$status" -eq 1 ]

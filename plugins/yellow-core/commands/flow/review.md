@@ -333,14 +333,31 @@ After all three dimensions produce findings:
    With a report-only review (Step 2), skip to Step 10 as well: every finding is
    `Reported`.
 
-3. **Check that fixes can start:**
+3. **Check that fixes can start**, naming the ready provider:
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/lib/session-review-layers.js" begin
+   node "${CLAUDE_PLUGIN_ROOT}/lib/session-review-layers.js" begin '<graphite|github>'
    ```
 
    On `STOP` (uncommitted changes, detached HEAD, unfinished rebase), report
    `reason`, change nothing and go to Step 10.
+
+   **Ask before the first checkout.** Tests and Git hooks run the branches' code
+   with the user's access, and others may have pushed to them. `hooks` is null
+   when Git would run none. Otherwise it gives the hook directory, its `files`,
+   and `fromBranch`: true when each branch brings its own hooks. Find the
+   project's test command and what it runs (such as the `package.json` script)
+   with `git show '<to>:<path>'` for each branch you will fix. If there are
+   hooks or a test command, ask with AskUserQuestion, naming the branches, the
+   hooks and the test command:
+   - "Fix and run the tests"
+   - "Fix without tests": say that the hooks still run, if there are any
+   - "Only report": change nothing, mark the findings `Reported` and go to Step
+     10
+
+   If you can't ask, only report when `hooks` isn't null; otherwise fix without
+   tests. Never turn hooks off to avoid the question. In cycle 2, ask again only
+   when a branch, the hooks, the command or what it runs is new.
 
 4. **Fix one branch at a time**, bottom first. Group the P1 findings that have a
    concrete fix by branch. Never auto-fix a CONTRADICTS finding. Skip a branch
@@ -372,13 +389,9 @@ After all three dimensions produce findings:
    b. **Edit** only the files this branch's findings need. Read each file again
    first: a restack may have changed it.
 
-   c. **Test** what you changed with the project's own test command, if the user
-   allows it. Tests run the branch's code with the user's access, and others may
-   have pushed to it. Ask with AskUserQuestion before the first test, naming the
-   command, what it runs (such as the `package.json` script) and the branches:
-   "Run the tests", "Fix without tests" or "Only report". Ask again when the
-   command or what it runs differs on another branch. If you can't ask, don't
-   test. Say in the summary which fixes are untested.
+   c. **Test** what you changed with the command the user allowed in 3. Don't
+   run another command, or that one after what it runs has changed, without
+   asking again. Say in the summary which fixes are untested.
 
    d. **Commit** once, naming every changed file, then check the commit:
 
@@ -442,8 +455,18 @@ After all three dimensions produce findings:
    ```
 
    - **`held`:** report each entry. Don't restack or submit those branches.
-   - **`restack`:** for each branch listed, check it out as in 4a (without
-     `ready`), then restack what is above it:
+   - **`restack` and `submit`:** take one listed branch at a time. Check it out
+     with the provider as in 4a, then look once more before you change anything:
+
+     ```bash
+     node "${CLAUDE_PLUGIN_ROOT}/lib/session-review-layers.js" resume '<branch>'
+     ```
+
+     Only `OK` allows the restack or submit. When the checkout fails or `resume`
+     returns `STOP`, change nothing more in that stack and report the `reason`.
+     Run `finish` again after each restack or submit, and follow its new lists.
+
+   - **`restack`:** restack what is above the branch:
 
      **Graphite:**
 
@@ -457,13 +480,12 @@ After all three dimensions produce findings:
      node "${CLAUDE_PLUGIN_ROOT}/lib/run-github-stack-runtime.js" rebase --mode upstack
      ```
 
-     Run `finish` again. Restack each branch at most once. If it is listed again
-     or the restack stops on a conflict, leave it as it is and report it with
-     the provider's continue and abort commands.
+     Restack each branch at most once. If it is listed again or the restack
+     stops on a conflict, leave it as it is and report it with the provider's
+     continue and abort commands.
 
-   - **`submit`:** for each branch listed, check it out and submit as in 4e
-     (without `submitted`), then run `finish` again. Submit each at most once,
-     and report a submit that fails with its status.
+   - **`submit`:** submit as in 4e (without `submitted`). Submit each branch at
+     most once, and report a submit that fails with its status.
    - **`restore`:** when `safe` is true, return to `branch`: with the provider's
      checkout if `inSession` is true, else with `git switch '<branch>'`. When it
      is false, stay and say which branch is checked out and which one the user

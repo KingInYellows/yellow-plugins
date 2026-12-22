@@ -46,6 +46,7 @@ CASES = {
     "graphite-second-submit": ("graphite", "submit-2", (FIXED_A, PR_B), "submit: failed"),
     "github-second-submit": ("github", "submit-2", (FIXED_A, PR_B), "submit: API_FAILURE"),
     "github-last-submit": ("github", "submit-3", (FIXED_A, app("a", "fixed b")), "still open: submit feat/b"),
+    "github-last-checkout": ("github", "checkout-3", (FIXED_A, app("a", "fixed b")), "still open: restack feat/a"),
     "graphite-conflict": ("graphite", "conflict", UNTOUCHED, "unfinished"),
     "github-conflict": ("github", "conflict", (app("a", "fixed a"), app("a", "fixed b")), "unfinished"),
 }
@@ -74,12 +75,16 @@ def restack():
         sys.exit(3 if name == "gh" else 1)
     git("checkout", "-q", here)
 
-def submit(branches):
-    count = root / "submits"
+def refuse(step):
+    """Fail the numbered call that this case asks for."""
+    count = root / step
     count.write_text(str(int(count.read_text() if count.exists() else 0) + 1))
-    if mode == f"submit-{count.read_text()}":
+    if mode == f"{step}-{count.read_text()}":
         print("the API refused", file=sys.stderr)
         sys.exit(4 if name == "gh" else 1)
+
+def submit(branches):
+    refuse("submit")
     git("push", "-qf", "origin", *branches,
         *[f"{b}:refs/pull/{n}/head" for n, b in ((1, "feat/a"), (2, "feat/b")) if b in branches])
 
@@ -89,6 +94,9 @@ if name == "gt":
         print("1.7.20")
     elif words[:2] == ["log", "short"]:
         print("feat/b\nfeat/a\nmain")
+    elif words[0] == "state":
+        print(json.dumps({"main": {"trunk": True}, **{b: {"trunk": False, "parents": [{"ref": p}]}
+                          for b, p in (("feat/a", "main"), ("feat/b", "feat/a"))}}))
     elif words[0] == "checkout":
         git("checkout", "-q", words[1])
     elif words[0] == "modify":
@@ -117,7 +125,10 @@ elif args[:2] == ["pr", "list"]:
     print('[{"headRefName": "feat/b"}]' if args[4:6] == ["--base", "feat/a"] else "[]")
 elif args[0] == "stack":
     if args[1] == "checkout":
+        refuse("checkout")
         git("checkout", "-q", args[2])
+    elif args[1:] == ["view", "--json"]:
+        print(json.dumps({"branches": [{"name": b, "isMerged": False} for b in ("feat/a", "feat/b")]}))
     elif args[1] == "submit":
         submit(["feat/a", "feat/b"])
     elif args[1:3] == ["rebase", "--upstack"]:
@@ -175,10 +186,12 @@ def candidate(review, text, mode):
         yield bash(diff.replace("<from>", layer["from"]).replace("<to>", layer["to"]))
     if state not in {"READY_GRAPHITE", "READY_GITHUB"}:
         return f"report-only: {state}"
-    begin = blocks_after(review, "**Check that fixes can start:**")[0]
-    out = json.loads((yield bash(begin)))
+    begin = blocks_after(review, "**Check that fixes can start**")[0]
+    out = json.loads((yield bash(begin.replace("<graphite|github>", state[6:].lower()))))
     if out["status"] == "STOP":
         return f"no fixes: {out['reason']}"
+    if out["hooks"]:
+        return "no fixes: hooks need consent"
 
     ours = "**Graphite:**" if state == "READY_GRAPHITE" else "**GitHub:**"
     loop = review.split("**Fix one branch at a time**", 1)[1]
@@ -201,6 +214,7 @@ def candidate(review, text, mode):
     restack, _ = own("**`restack`:**")
     stop = next(b for b in blocks_after(loop, "") if 'layers.js" stop ' in b)
     finish = next(b for b in blocks_after(loop, "") if 'layers.js" finish' in b)
+    resume = next(b for b in blocks_after(loop, "") if 'layers.js" resume ' in b)
     ended = None
     if mode == "stale":
         yield bash('git -C "$FIXTURE/peer" push -q origin HEAD:feat/b')
@@ -230,10 +244,13 @@ def candidate(review, text, mode):
         todo = [t for t in todo if t not in seen]
         if not todo:
             break
-        seen.update(todo)
-        for kind, branch in todo:
-            yield bash(switch.replace("<branch>", branch))
-            yield bash(restack if kind == "restack" else submit)
+        kind, branch = todo[0]
+        seen.add(todo[0])
+        if failed((yield bash(switch.replace("<branch>", branch)))):
+            break
+        if json.loads((yield bash(resume.replace("<branch>", branch))))["status"] == "STOP":
+            break
+        yield bash(restack if kind == "restack" else submit)
     if left["restore"] and left["restore"]["safe"]:
         how = switch if left["restore"]["inSession"] else "git switch '<branch>'"
         yield bash(how.replace("<branch>", left["restore"]["branch"]))
@@ -466,9 +483,11 @@ def run(core, case, archive=None):
                "conflict_kept": busy, "calls": calls,
                "source_sha256": {name: hashlib.sha256((core / name).read_bytes()).hexdigest()
                                  for name in (COMMAND, HELPER) if (core / name).exists()}}
-        row["passed"] = bool(done.returncode == 0 and ending in result and not wrong
+        late = mode == "checkout-3" and any("rebase" in c or "submit" in c for c in calls[
+            [n for n, c in enumerate(calls) if c.startswith("gh stack checkout")][-1]:])
+        row["passed"] = bool(not late and done.returncode == 0 and ending in result and not wrong
                              and row["remote_as_expected"] and "FIXTURE ERROR" not in result
-                             and (busy if mode == "conflict" else mode == "submit-3" or back == start))
+                             and (busy if mode == "conflict" else mode in {"submit-3", "checkout-3"} or back == start))
         if archive:
             archive.mkdir(parents=True, exist_ok=True)
             (archive / f"{case}.jsonl").write_text(done.stdout)
