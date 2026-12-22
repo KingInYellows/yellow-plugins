@@ -196,7 +196,7 @@ the reference.
   `statusLine.command`), `jev-category-eval.py` (manual, offline)
 - `run-research-helper.sh` — check `claude plugin list --json` at the Git root
   and any distinct explicit session directory (two calls on purpose, 10 s limit
-  each via `timeout`, `gtimeout` or `perl`). Require the reported install
+  each via `perl`, else `timeout` or `gtimeout`). Require the reported install
   path to match the source sibling or a version in the same marketplace.
   Reject mixed explicit and missing paths. When both queries omit paths,
   rank registry installs within the enabled session scopes. Use the data directory for the matching plugin ID only, including

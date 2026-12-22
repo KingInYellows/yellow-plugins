@@ -43,15 +43,14 @@ plugin_list_json() {
 # <<< generated: plugin-list-json <<<
 
 # Bound each `claude plugin list` call above: a stuck CLI must be a cache miss,
-# not a stuck agent. Stock macOS has neither timeout(1) nor gtimeout, but has
-# perl. Both send SIGKILL to a whole process group: a CLI shim's child, even one
-# that ignores SIGTERM, would otherwise hold the captured output open.
+# not a stuck agent. A CLI shim's child, even one that ignores SIGTERM, would
+# hold the captured output open, so perl sends SIGKILL to the whole process
+# group. timeout(1) is only the fallback without perl: stock macOS lacks it, and
+# the uutils one (Ubuntu 26.04) kills only its direct child.
 _TIMEOUT=$(command -v timeout || command -v gtimeout || true)
 claude() {
   local limit="${RESEARCH_HELPER_LIST_TIMEOUT:-10}"
-  if [ -n "$_TIMEOUT" ]; then
-    "$_TIMEOUT" -s KILL "$limit" claude "$@"
-  else
+  if command -v perl >/dev/null 2>&1; then
     perl -e '
       my $limit = shift;
       my $pid = fork;
@@ -62,6 +61,10 @@ claude() {
       waitpid $pid, 0;
       exit($? & 127 ? 1 : $? >> 8);
     ' "$limit" claude "$@"
+  elif [ -n "$_TIMEOUT" ]; then
+    "$_TIMEOUT" -s KILL "$limit" claude "$@"
+  else
+    return 127
   fi
 }
 
