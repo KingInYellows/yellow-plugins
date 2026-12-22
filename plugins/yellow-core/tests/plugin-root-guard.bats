@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # Run the shipped plugin-path guards from /setup:all and /statusline:setup.
-# Native Windows gives commands a drive path. "C:" is an ordinary directory
-# here, so a converted path resolves from $WORK.
+# Native Windows gives commands a drive path. The Windows cases set OSTYPE as
+# Git Bash does, and "C:" is an ordinary directory, so the path resolves from $WORK.
 bats_require_minimum_version 1.5.0
 
 setup() {
@@ -48,7 +48,7 @@ each_guard() { # $1 = path, $2 = expected status, $3 = expected output
   for index in 0 1 2 3 4 5; do
     script=$(guard "$index" "$1")
     for shell in "${SHELLS[@]}"; do
-      run "$shell" -c "$script"
+      run "$shell" -c "${SHELL_OS:+OSTYPE=$SHELL_OS; }$script"
       echo "$shell guard $index: $status $output"
       [ "$status" -eq "$2" ]
       [[ "$output" == *"$3"* ]]
@@ -58,6 +58,7 @@ each_guard() { # $1 = path, $2 = expected status, $3 = expected output
 }
 
 @test "a Windows drive path loads with either slash" {
+  SHELL_OS=msys
   each_guard 'C:\Users\a b\yellow-core' 0 'loaded C:/Users/a b/yellow-core'
   each_guard 'C:/Users/a b/yellow-core' 0 'loaded C:/Users/a b/yellow-core'
 }
@@ -67,14 +68,22 @@ each_guard() { # $1 = path, $2 = expected status, $3 = expected output
 }
 
 @test "relative and drive-relative paths are refused with a message" {
+  SHELL_OS=msys
   each_guard 'plugins/yellow-core' 1 'Unsupported plugin path: plugins/yellow-core'
   each_guard 'C:yellow-core' 1 'Unsupported plugin path: C:yellow-core'
 }
 
 @test "dot components and links in a drive path are still refused" {
+  SHELL_OS=msys
   each_guard 'C:\Users\a b\..\a b\yellow-core' 1 ''
   each_guard 'C:/Users/./a b/yellow-core' 1 ''
   mv "$ROOT/lib" "$ROOT/real"
   ln -s real "$ROOT/lib"
   each_guard 'C:\Users\a b\yellow-core' 1 ''
+}
+
+@test "a drive path outside Windows is refused, not resolved from the current directory" {
+  SHELL_OS=linux-gnu
+  each_guard 'C:/Users/a b/yellow-core' 1 'Unsupported plugin path: C:/Users/a b/yellow-core'
+  each_guard 'C:\Users\a b\yellow-core' 1 'Unsupported plugin path: C:\Users'
 }

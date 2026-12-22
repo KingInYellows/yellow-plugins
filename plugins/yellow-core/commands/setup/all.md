@@ -40,7 +40,7 @@ running the block if the path spans lines or the placeholder is unresolved.
   } <<'YP_SETUP_bf02acac76a97d228f7868898460c602'
 ${CLAUDE_PLUGIN_ROOT}
 YP_SETUP_bf02acac76a97d228f7868898460c602
-  case "$_setup_root" in [A-Za-z]:[\\/]*) _setup_root=${_setup_root//\\//} ;; esac
+  case "$_setup_root" in [A-Za-z]:[\\/]*) case "$OSTYPE" in msys | cygwin) _setup_root=${_setup_root//\\//} ;; *) printf 'Unsupported plugin path: %s\n' "$_setup_root" >&2; exit 1 ;; esac ;; esac
   while [ "${_setup_root%/}" != "$_setup_root" ]; do _setup_root=${_setup_root%/}; done
   case "$_setup_root" in
     /* | [A-Za-z]:/*) ;;
