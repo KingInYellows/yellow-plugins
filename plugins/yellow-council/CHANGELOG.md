@@ -1,5 +1,47 @@
 # yellow-council
 
+## 0.7.2
+
+### Patch Changes
+
+- [#2093](https://github.com/KingInYellows/yellow-plugins/pull/2093)
+  [`3fd4fd8`](https://github.com/KingInYellows/yellow-plugins/commit/3fd4fd8559f1ee8bc8f1b1dbfabea380817e319e)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Keep
+  Antigravity CLI error text out of council summaries and stderr. A failed `agy`
+  call now reports only its error class and exit code, or for a quota error a
+  validated reset time.
+
+- [#2096](https://github.com/KingInYellows/yellow-plugins/pull/2096)
+  [`2204256`](https://github.com/KingInYellows/yellow-plugins/commit/22042561c966f9c250fd3637a052a3ccec3d9883)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/council` no
+  longer lets Codex review a different diff from the other reviewers. Codex
+  joins `review` only, gets the exact base, and is reported as unavailable when
+  the diff was truncated or the checkout changed. `review` now uses the full
+  configured upstream (such as `other/team/topic`), stops when that upstream is
+  not fetched, and honours `--base` under zsh.
+
+- [#2098](https://github.com/KingInYellows/yellow-plugins/pull/2098)
+  [`695cff4`](https://github.com/KingInYellows/yellow-plugins/commit/695cff4a951fe22928ec36dd15972a8470132940)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/council`
+  reports the Gemini slot's lineage as unknown, because `agy` picks its own
+  model. It no longer claims Google or warns about a Google collision it cannot
+  know.
+
+- [#2122](https://github.com/KingInYellows/yellow-plugins/pull/2122)
+  [`1a30c26`](https://github.com/KingInYellows/yellow-plugins/commit/1a30c26a77ee2bc13efd5a87b613434e1df87608)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Codex reviews
+  no longer start your MCP servers. The setting that was meant to turn them off
+  did nothing, so a hidden instruction in a diff could have reached their tools.
+  `/codex:review`, the Codex reviewer in `/review:pr` and `/council`,
+  `codex-analyst` and the `/codex:setup` test now run Codex like rescue does:
+  read-only, without MCP servers, apps, plugins, hooks or command rules. They
+  stop with a reason when `config.toml` sets `profile`, `openai_base_url`,
+  `chatgpt_base_url`, `oss_provider` or a `model_provider` other than `openai`,
+  or when system config adds MCP servers. `/review:pr` and `/council` then go on
+  without Codex. `web_search = "disabled"` in `config.toml` still turns web
+  search off, now for rescue too; `web_search = "live"` no longer applies to
+  these runs.
+
 ## 0.7.1
 
 ### Patch Changes

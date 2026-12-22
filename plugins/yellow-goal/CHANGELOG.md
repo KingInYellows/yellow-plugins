@@ -1,5 +1,19 @@
 # yellow-goal
 
+## 0.5.2
+
+### Patch Changes
+
+- [#2101](https://github.com/KingInYellows/yellow-plugins/pull/2101)
+  [`ea4b755`](https://github.com/KingInYellows/yellow-plugins/commit/ea4b755b0437dc50298576527c826151633fd00b)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Finish the
+  error reporting for approved runs. Once `/goal:run-real` or
+  `/goal:run-target-bound` has started its run, no error advises a retry with
+  the same approval, and `engineStderr` names the known engine error that ends
+  the engine's stderr. The engine's own stderr text is withheld from it. A spend
+  record that is oversized or unreadable now counts as a spend of unknown cost,
+  so a target-bound run is asked to stop.
+
 ## 0.5.1
 
 ### Patch Changes

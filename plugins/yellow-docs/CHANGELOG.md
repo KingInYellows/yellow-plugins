@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.5.2
+
+### Patch Changes
+
+- [#2120](https://github.com/KingInYellows/yellow-plugins/pull/2120)
+  [`797e749`](https://github.com/KingInYellows/yellow-plugins/commit/797e74998f307b17e961adcb3927523650f6e463)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Ask for
+  approval where the user can see it. `/docs:generate` and `/docs:refresh` now
+  show each draft themselves, ask, and save only what was shown. Before, their
+  agent held a question that Claude Code never shows from a subagent. The
+  `workflow-optimizer` agent returns numbered edits for you to choose from
+  instead of applying them.
+
+- [#2082](https://github.com/KingInYellows/yellow-plugins/pull/2082)
+  [`1ae964f`](https://github.com/KingInYellows/yellow-plugins/commit/1ae964f819e2211fc38ebc4571a2f67f3602753d)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/docs:review`
+  no longer waits on the removed `TaskOutput` tool. It collects each reviewer's
+  result from the host's completion notification, stops waiting after 9 minutes,
+  and marks the report incomplete when a reviewer failed or never returned.
+
+- [#2080](https://github.com/KingInYellows/yellow-plugins/pull/2080)
+  [`720f54e`](https://github.com/KingInYellows/yellow-plugins/commit/720f54e5feb907cfe50329debfed7936cc92ff25)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Ship the MIT
+  notice for text adapted from Every's Compound Engineering plugin in
+  `THIRD_PARTY_NOTICES.md`, with the files it applies to.
+
 ## 1.5.1
 
 ### Patch Changes

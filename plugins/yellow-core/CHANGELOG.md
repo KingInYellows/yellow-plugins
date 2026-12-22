@@ -1,5 +1,128 @@
 # Changelog
 
+## 3.1.0
+
+### Minor Changes
+
+- [#2086](https://github.com/KingInYellows/yellow-plugins/pull/2086)
+  [`50fd2cf`](https://github.com/KingInYellows/yellow-plugins/commit/50fd2cfb46d47ea87f0a9fb13587b33fd6ff02df)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! -
+  `/flow:compound` now asks for approval itself. The `knowledge-compounder`
+  agent could not reach the user, so it returns drafts and no longer has `Bash`,
+  `Write` or `Edit`. Its extraction subagents run as the new
+  `learning-extractor`, which has only `Read`, `Grep` and `Glob`. The command
+  shows the complete text and paths, asks, and writes exactly that preview,
+  refusing targets that changed. `/review:pr`, `/review:all`,
+  `compound-lifecycle` and `optimize` hand their input to the command.
+
+### Patch Changes
+
+- [#2084](https://github.com/KingInYellows/yellow-plugins/pull/2084)
+  [`2f24d77`](https://github.com/KingInYellows/yellow-plugins/commit/2f24d772e3f3bf1767136a711405d7b7faaa3813)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! -
+  `/flow:brainstorm` now asks its questions and saves the document itself. Its
+  agent could not reach the user, because Claude Code gives subagents no
+  question tool. The agent returns one open question or a draft, and nothing is
+  written before you choose Save. The `ideation` skill hands its chosen approach
+  to the command.
+
+- [#2080](https://github.com/KingInYellows/yellow-plugins/pull/2080)
+  [`720f54e`](https://github.com/KingInYellows/yellow-plugins/commit/720f54e5feb907cfe50329debfed7936cc92ff25)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Ship the MIT
+  notice for text adapted from Every's Compound Engineering plugin in
+  `THIRD_PARTY_NOTICES.md`, with the files it applies to.
+
+- [#2125](https://github.com/KingInYellows/yellow-plugins/pull/2125)
+  [`bf4aa55`](https://github.com/KingInYellows/yellow-plugins/commit/bf4aa55331c97e9ab02b0db10ef827a5650c8544)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/flow:plan`'s
+  closing menu now starts `/flow:spec`, `/flow:work` and `/flow:deepen-plan` by
+  the name Claude Code's Skill tool resolves. The short form, such as
+  `flow:work`, failed with "Unknown skill".
+
+  `/flow:review` without a plan now spells out how to open `/review:pr`.
+
+- [#2136](https://github.com/KingInYellows/yellow-plugins/pull/2136)
+  [`e7f01d4`](https://github.com/KingInYellows/yellow-plugins/commit/e7f01d49bcd3f18f0b00352fb38fb74c7d13ceb7)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/flow:review`
+  with a PR number, URL or branch now opens `/review:pr`. The name it used
+  before gave "Unknown skill", and the command then said that yellow-review was
+  not installed.
+
+- [#2091](https://github.com/KingInYellows/yellow-plugins/pull/2091)
+  [`4db44d5`](https://github.com/KingInYellows/yellow-plugins/commit/4db44d57e86062a6f5c8eb5129067adf0104d53f)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/flow:review`
+  now picks the active stacked-PR provider before it changes anything, so it
+  works with GitHub stacks as well as Graphite. It reviews pinned commits
+  without switching branches, then fixes one branch at a time and restacks once
+  at the end. With no ready provider, uncommitted changes, a detached HEAD or a
+  PR head that moved, it reports the findings and applies nothing. The same goes
+  for a stack with a local branch that the session doesn't cover. Before the
+  first checkout it always asks, because tests, Git hooks and filters can run
+  the branches' code; when it can't ask, it only reports. When a commit, submit
+  or restack fails, it keeps the changes and says which branches were finished.
+
+- [#2129](https://github.com/KingInYellows/yellow-plugins/pull/2129)
+  [`94f82ae`](https://github.com/KingInYellows/yellow-plugins/commit/94f82ae5e47b4fe638fce202d37b2e4d03711b4c)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/flow:work`
+  shows the complete diff of a Codex rescue proposal and applies it only if the
+  commit and files are still the ones Codex read. If they moved, or that cannot
+  be checked, it applies nothing and says why.
+
+- [#2124](https://github.com/KingInYellows/yellow-plugins/pull/2124)
+  [`ee30996`](https://github.com/KingInYellows/yellow-plugins/commit/ee309963f5998414818689952305302b24123c49)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/flow:work`
+  and `/flow:pick-next-shell` now call `/linear:sync`, `/review:pr`,
+  `/flow:expand-shell`, `/flow:deepen-plan` and `/flow:compound` by the name
+  Claude Code's Skill tool resolves. The short form, such as `linear:sync`,
+  failed with "Unknown skill".
+
+- [#2128](https://github.com/KingInYellows/yellow-plugins/pull/2128)
+  [`0430e46`](https://github.com/KingInYellows/yellow-plugins/commit/0430e463b066045cd77535bb98e54f5f30f59959)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/flow:work`
+  recognises the lowercase branch names Linear copies, such as
+  `feature/claude-444-short-title`. An ordinary name such as `fix-12` looks the
+  same, so it asks before it writes the closing line or updates the issue. The
+  issue update after submitting now uses the same ID as the closing line, not an
+  ID found elsewhere in the branch name.
+
+- [#2127](https://github.com/KingInYellows/yellow-plugins/pull/2127)
+  [`46f9ce3`](https://github.com/KingInYellows/yellow-plugins/commit/46f9ce32e359b926e5a80d1c4f8eff7690bac77a)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - When a
+  `/flow:work` reviewer fails, `/flow:work` now offers to name it and the
+  concern it left unchecked in the pull request body, along with findings you
+  chose to ship with. It shows the change and asks first. Code quoted in a
+  finding is fenced as reference text, and a finding is checked against the file
+  before it is fixed. The question after four failed reviewers no longer says
+  that nothing came back when some findings did.
+
+  The `create-agent-skills` guide drops the JSON result-file recipe, which
+  nothing used, and describes the file and confirmation line that
+  `/research:deep` uses.
+
+- [#2090](https://github.com/KingInYellows/yellow-plugins/pull/2090)
+  [`952bb2e`](https://github.com/KingInYellows/yellow-plugins/commit/952bb2e68f83d23e296e13fa0242c109399e8c04)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/flow:work` no
+  longer lets its post-submit review edit the branch. It checks the active
+  yellow-review first and skips the review when the plugin is missing, older
+  than 3.14.0, or can't be identified. It says which, and it never retries
+  `/review:pr` without `--report-only`. It also stops when the session still has
+  an older command loaded after an update.
+
+- [#2121](https://github.com/KingInYellows/yellow-plugins/pull/2121)
+  [`6e8d286`](https://github.com/KingInYellows/yellow-plugins/commit/6e8d28625807005439abc755903bcd4d49928702)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! -
+  `run-research-helper.sh` now finds the cache helpers of a `--plugin-dir`
+  yellow-research that still keeps them in `bin/`. A
+  `RESEARCH_HELPER_LIST_TIMEOUT` that is not 1 to 9999 whole seconds keeps the
+  10 s limit instead of removing it.
+
+- [#2100](https://github.com/KingInYellows/yellow-plugins/pull/2100)
+  [`c2bea83`](https://github.com/KingInYellows/yellow-plugins/commit/c2bea8361728ce2a421aab37eecf3caebc4fa32f)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Accept a
+  Windows drive path for the plugin folder in `/setup:all` and
+  `/statusline:setup`. Both commands stopped without a message on native
+  Windows. A plugin path that isn't absolute now gets an error that names it.
+
 ## 3.0.1
 
 ### Patch Changes

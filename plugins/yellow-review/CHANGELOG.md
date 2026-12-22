@@ -1,5 +1,34 @@
 # Changelog
 
+## 4.3.1
+
+### Patch Changes
+
+- [#2086](https://github.com/KingInYellows/yellow-plugins/pull/2086)
+  [`50fd2cf`](https://github.com/KingInYellows/yellow-plugins/commit/50fd2cfb46d47ea87f0a9fb13587b33fd6ff02df)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! -
+  `/flow:compound` now asks for approval itself. The `knowledge-compounder`
+  agent could not reach the user, so it returns drafts and no longer has `Bash`,
+  `Write` or `Edit`. Its extraction subagents run as the new
+  `learning-extractor`, which has only `Read`, `Grep` and `Glob`. The command
+  shows the complete text and paths, asks, and writes exactly that preview,
+  refusing targets that changed. `/review:pr`, `/review:all`,
+  `compound-lifecycle` and `optimize` hand their input to the command.
+
+- [#2080](https://github.com/KingInYellows/yellow-plugins/pull/2080)
+  [`720f54e`](https://github.com/KingInYellows/yellow-plugins/commit/720f54e5feb907cfe50329debfed7936cc92ff25)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Ship the MIT
+  notice for text adapted from Every's Compound Engineering plugin in
+  `THIRD_PARTY_NOTICES.md`, with the files it applies to.
+
+- [#2126](https://github.com/KingInYellows/yellow-plugins/pull/2126)
+  [`38dc351`](https://github.com/KingInYellows/yellow-plugins/commit/38dc35177fef57a58e2872fd33be907bd8f44aac)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! -
+  `/review:sweep`, `/review:sweep-all` and `/review:resolve-stack` call the
+  other review commands by the name Claude Code's Skill tool resolves, such as
+  `yellow-review:review:resolve-pr`. The short form (`review:resolve`) failed
+  with "Unknown skill".
+
 ## 4.3.0
 
 ### Minor Changes

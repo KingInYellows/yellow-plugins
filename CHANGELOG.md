@@ -13,6 +13,69 @@ and this project adheres to
 
 ---
 
+## [2.1.47] - 2026-12-22
+
+### Security
+
+- **yellow-codex 0.6.0** keeps your MCP servers out of Codex reviews. The old
+  setting did nothing, so a hidden instruction in a diff could have reached
+  their tools. `/codex:review`, the Codex reviewer in `/review:pr` and
+  `/council`, `codex-analyst` and the `/codex:setup` test now run read-only,
+  without MCP servers, apps, plugins, hooks or command rules.
+- **yellow-codex 0.6.0** no longer lets Codex edit files during a rescue. Claude
+  applies the proposal only after you approve it.
+- **yellow-core 3.1.0** makes `/flow:work` apply a Codex proposal only if the
+  commit and files are still the ones Codex read.
+
+### Changed
+
+- **yellow-codex 0.6.0** stops with a reason when it cannot isolate a run:
+  `config.toml` sets `profile`, `openai_base_url`, `chatgpt_base_url`,
+  `oss_provider` or a `model_provider` other than `openai`, or system config
+  adds MCP servers. Rescue also needs Git 2.31 or later. `/review:pr` and
+  `/council` go on without Codex. `web_search = "live"` no longer applies to
+  these runs.
+- **yellow-core 3.1.0** makes `/flow:compound` ask for approval itself. It shows
+  the complete text and paths, and writes exactly that preview.
+- **yellow-core 3.1.0** makes `/flow:review` work with GitHub stacks as well as
+  Graphite. It fixes one branch at a time, asks before the first checkout and
+  restacks once at the end. When the provider or the branches are not ready, it
+  only reports.
+- **yellow-core 3.1.0** makes the review after `/flow:work` submits report-only.
+  The review is skipped when yellow-review is missing or older than 3.14.0.
+
+### Fixed
+
+- **yellow-core 3.1.0, yellow-ci 1.5.16, yellow-docs 1.5.2, yellow-debt 1.9.8,
+  yellow-semgrep 4.2.12, yellow-browser-test 1.1.14, yellow-devin 3.0.13 and
+  yellow-ruvector 2.1.4** ask for approval where you can see it. Their agents
+  held questions that Claude Code never shows from a subagent. This covers
+  `/flow:brainstorm`, `/ci:setup-self-hosted`, `/docs:generate`,
+  `/docs:refresh`, `/debt:fix`, `/debt:audit`, `/semgrep:fix` and the
+  browser-test commands.
+- **yellow-core 3.1.0, yellow-review 4.3.1, yellow-linear 2.3.6 and gt-workflow
+  2.2.5** call other commands by names that Claude Code resolves. The short
+  forms failed with "Unknown skill".
+- **yellow-core 3.1.0, yellow-linear 2.3.6 and gt-workflow 2.2.5** recognise the
+  lowercase branch names that Linear copies, and check or ask before using the
+  ID.
+- **yellow-core 3.1.0** offers to name a failed `/flow:work` reviewer in the
+  pull request body, with the concern it left unchecked.
+- **yellow-council 0.7.2** no longer lets Codex review a different diff from the
+  other reviewers. It keeps Antigravity CLI error text out of reports, and
+  reports the Gemini slot's lineage as unknown.
+- **yellow-docs 1.5.2 and yellow-debt 1.9.8** collect background results from
+  completion notices instead of the removed `TaskOutput` tool.
+- **yellow-goal 0.5.2** finishes the error reporting for approved runs. An
+  oversized or unreadable spend record now counts as a spend of unknown cost.
+- **yellow-core 3.1.0** accepts Windows plugin paths in `/setup:all` and
+  `/statusline:setup`, and finds the research helpers of a `--plugin-dir`
+  yellow-research.
+- **yellow-core 3.1.0, yellow-docs 1.5.2 and yellow-review 4.3.1** ship the MIT
+  notice for text adapted from Every's Compound Engineering plugin.
+
+---
+
 ## [2.1.46] - 2026-12-21
 
 ### Changed
