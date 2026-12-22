@@ -80,9 +80,14 @@ case "$resolved" in
 esac
 ```
 
-### Step 3: Check for Existing Documentation
+### Step 3: Fix the Output Path
 
-If the target output file already exists (e.g., README.md for `readme` target),
+Fix the one output path before you start the agent, relative to the repository
+root. `readme` writes `README.md`, and `architecture` writes `docs/architecture.md`.
+For other targets follow the output locations in docs-conventions. If more than
+one path fits, ask the user which one with AskUserQuestion.
+
+If that file already exists (e.g., README.md for `readme` target),
 note this for the agent. Step 5 shows the change as a diff.
 
 ### Step 4: Delegate to doc-generator Agent
@@ -99,6 +104,7 @@ Launch the `doc-generator` agent via Agent tool
 > Repository root: $repo_top
 > Target type: $target_type
 > Validated target path: ${resolved:-N/A}
+> Output path: {output path from Step 3}
 >
 > Use the validated target path for all file reads when the target type is
 > `file` or `module`.
@@ -110,16 +116,16 @@ Launch the `doc-generator` agent via Agent tool
 > 2. Select the appropriate template from docs-conventions
 > 3. Generate a draft filling the template with actual code analysis
 > 4. Sanitize for sensitive content (API keys, credentials, database URLs)
-> 5. Return the draft in your output format. You cannot ask the user or write
->    files.
+> 5. Return the draft for the output path in your output format. You cannot ask
+>    the user or write files.
 >
 > Never fabricate function signatures.
 
 ### Step 5: Review and Save
 
 Read `${CLAUDE_PLUGIN_ROOT}/references/review-and-save-draft.md` and follow it, with
-`${CLAUDE_PLUGIN_ROOT}` as `<plugin-root>`. Nothing is written in the repository
-before the user picks Save there.
+`${CLAUDE_PLUGIN_ROOT}` as `<plugin-root>` and the Step 3 output path as the
+destination. Nothing is written in the repository before the user picks Save there.
 
 ### Step 6: Confirm Output
 
