@@ -200,7 +200,7 @@ def lead_step(case, messages):
         if case == "in-pr":
             if "pr" not in seen:
                 return bash("pr", shell[1])
-            return launch("agent", "pr-context-json:\n" + output("pr"))
+            return launch("agent", output("pr"))
         return launch("agent", "--- begin review-findings ---" if case == "from-caller" else "")
     agent = re.search(r"agentId: (\w+)", json.dumps(messages))
     for n, report in enumerate(reports(messages)):
@@ -500,7 +500,9 @@ def run(source, case, archive=None):
         opening = next((json.dumps(e["messages"][0]) for e in log if e["who"] == "child"), "")
         row["passed"] = bool(
             # PR text reaches the agent with its fences escaped.
-            (case != "in-pr" or "--- end x" not in opening and "u002d end x" in opening) and
+            (case != "in-pr" or "--- end x" not in opening and "u002d end x" in opening
+             and "reference only) ---\\npr-context-json:\\nbranch: topic\\n{" in opening
+             and "}\\n--- end untrusted-content ---" in opening) and
             row["command_loaded"] and child and asked == [text for text, _ in answers]
             and code == (-9 if case == "launch-only" else 0)
             and files == expected and not early and row["written_was_shown"]
