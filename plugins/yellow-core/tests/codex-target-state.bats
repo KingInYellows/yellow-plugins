@@ -85,6 +85,23 @@ check() { # check <expected prefix> [token]
   check 'target unreadable: codex-propose.sh state failed'
 }
 
+@test "a repository without a commit has a state too" {
+  codex 2.0.0
+  active 2.0.0
+  rm -rf .git
+  git init -q
+  TOKEN="$(bash "$PROPOSE" state)"
+  [[ "$TOKEN" == unborn:* ]]
+  check 'target unchanged'
+}
+
+@test "a failed check is unreadable even when it prints the same token" {
+  printf 'echo %s; exit 1\n' "$TOKEN" >"$TMP/fake"
+  codex 2.0.0 "$TMP/fake"
+  active 2.0.0
+  check 'target unreadable'
+}
+
 @test "files that cannot be read are reported with the script's reason" {
   codex 2.0.0
   active 2.0.0
@@ -102,7 +119,7 @@ check() { # check <expected prefix> [token]
 
 @test "/flow:work shows the diff, asks, checks and only then edits" {
   text="$(awk '/Optional Codex rescue/ {p=1} /Graceful degradation/ {p=0} p' "$PLUGIN_DIR/commands/flow/work.md" | tr -s ' \n' ' ')"
-  [[ "$text" == *'after its `--- end codex-output ---` fence'*'complete diff'*"Apply Codex's fixes?"*'lib/codex-target-state.js" '*'`target unchanged`: apply exactly'*'`target changed`: apply nothing'*'Anything else'*'apply nothing'* ]]
+  [[ "$text" == *'last line is `Target state: <token>`'*'complete diff'*"Apply Codex's fixes?"*'lib/codex-target-state.js" '*'`target unchanged`: before the first edit, read every file'*'redacted credential'*'apply nothing'*'apply exactly'*'`target changed`: apply nothing'*'Anything else'*'apply nothing'* ]]
   # codex-executor must keep ending its report with the line /flow:work reads.
   grep -A1 -F -- '--- end codex-output ---' "$PLUGIN_DIR/../yellow-codex/agents/workflow/codex-executor.md" | grep -q '^Target state: '
 }
