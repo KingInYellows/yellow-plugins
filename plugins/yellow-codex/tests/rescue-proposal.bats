@@ -165,6 +165,53 @@ TOML
   [ "$(bash "$SCRIPT" state)" = "$start" ]
 }
 
+@test "state sees edits to files git was told to skip" {
+  local flag start listed
+  local -a as=(-c user.name=Fixture -c user.email=test@example.invalid)
+  git init -q .
+  printf 'red\n' >'a color.txt'
+  printf 'one\n' >clash.txt
+  git add .
+  git "${as[@]}" commit -qm 'test: start'
+  # A conflicted path must not stop the check.
+  git checkout -qb other
+  printf 'two\n' >clash.txt
+  git "${as[@]}" commit -qam 'test: other'
+  git checkout -q -
+  printf 'three\n' >clash.txt
+  git "${as[@]}" commit -qam 'test: base'
+  ! git "${as[@]}" merge -q other >/dev/null 2>&1 || return 1
+  for flag in assume-unchanged skip-worktree; do
+    git update-index "--$flag" 'a color.txt'
+    listed=$(git ls-files -v)
+    start=$(bash "$SCRIPT" state)
+    [ -n "$start" ]
+    printf 'blue\n' >'a color.txt'
+    [ "$(bash "$SCRIPT" state)" != "$start" ]
+    [ "$(git ls-files -v)" = "$listed" ]
+    printf 'red\n' >'a color.txt'
+    [ "$(bash "$SCRIPT" state)" = "$start" ]
+    git update-index "--no-$flag" 'a color.txt'
+  done
+}
+
+@test "state sees a file added outside a sparse checkout" {
+  local start
+  local -a as=(-c user.name=Fixture -c user.email=test@example.invalid)
+  git init -q .
+  mkdir in out
+  printf 'red\n' | tee in/a.txt >out/b.txt
+  git add .
+  git "${as[@]}" commit -qm 'test: start'
+  git sparse-checkout set --sparse-index in
+  [ ! -e out/b.txt ]
+  start=$(bash "$SCRIPT" state)
+  [ "$(bash "$SCRIPT" state)" = "$start" ]
+  mkdir -p out
+  printf 'blue\n' >out/b.txt
+  [ "$(bash "$SCRIPT" state)" != "$start" ]
+}
+
 @test "state fails outside a repository" {
   run env GIT_CEILING_DIRECTORIES="$BATS_TEST_TMPDIR" bash "$SCRIPT" state
   [ "$status" -ne 0 ]

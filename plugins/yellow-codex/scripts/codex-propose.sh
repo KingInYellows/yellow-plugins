@@ -118,6 +118,22 @@ run() {
   return "$status"
 }
 
+# Git skips edits to files marked assume-unchanged or skip-worktree. Clear the
+# marks in the index that GIT_INDEX_FILE names. Touch only marked files, since
+# update-index rejects a path with an unresolved merge conflict.
+unhide_edits() {
+  local entry marked
+  marked=$(mktemp "$scratch/marked-XXXXXX") || return 1
+  while IFS= read -r -d '' entry; do
+    case "$entry" in
+      [Ss]' '* | [[:lower:]]' '*) printf '%s\0' "${entry#? }" ;;
+    esac
+  done < <(git ls-files -v -z) >|"$marked"
+  [ -s "$marked" ] || return 0
+  git update-index -z --no-assume-unchanged --stdin <"$marked" &&
+    git -c core.sparseCheckout=false update-index -z --no-skip-worktree --stdin <"$marked"
+}
+
 # Hash the working tree through a throwaway index and object store, so the
 # repository itself is not touched.
 state() {
@@ -134,7 +150,7 @@ state() {
   tree=$(
     export GIT_INDEX_FILE="$scratch/index" GIT_OBJECT_DIRECTORY="$scratch/objects" \
       GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects${GIT_ALTERNATE_OBJECT_DIRECTORIES:+:$GIT_ALTERNATE_OBJECT_DIRECTORIES}"
-    git add -A >/dev/null 2>&1 && git write-tree
+    unhide_edits && git -c core.sparseCheckout=false add -A >/dev/null 2>&1 && git write-tree
   ) || status=1
   rm -rf -- "$scratch"
   [ "$status" -eq 0 ] || return 1
