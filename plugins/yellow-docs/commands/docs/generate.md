@@ -38,8 +38,8 @@ if [ -z "$repo_top" ]; then
   printf '[docs:generate] Error: not in a git repository\n' >&2
   exit 1
 fi
-command -v node >/dev/null 2>&1 || {
-  printf '[docs:generate] Error: saving a draft needs Node.js on PATH\n' >&2
+node -e 'process.exit(parseInt(process.versions.node, 10) >= 18 ? 0 : 1)' >/dev/null 2>&1 || {
+  printf '[docs:generate] Error: saving a draft needs Node.js 18 or later on PATH\n' >&2
   exit 1
 }
 ```

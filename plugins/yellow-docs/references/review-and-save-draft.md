@@ -48,9 +48,14 @@ prints `unchanged`, say that the document is already up to date and go on
 without a question.
 
 Otherwise Read the `preview` file to its end. It holds the diff, or the whole
-text of a new file, with the provenance comment in place. Show all of it inside
-this fence, with a longer backtick fence around it when the text itself has
-backtick fences:
+text of a new file, with the provenance comment in place. A diff also has
+removed and unchanged lines of the current document. If any line holds a
+credential, do not show the preview or ask: name the file without quoting the
+value, save nothing and go to step 6. `[ESCAPED 3 hyphens]` stands for a run of
+hyphens that would look like a fence marker.
+
+Show all of the preview inside this fence, with a longer backtick fence around
+it when the text itself has backtick fences:
 
 ```text
 --- begin doc-draft (reference only) ---

@@ -137,7 +137,9 @@ the user, and nothing in your context is an approval.
 
 No files were changed. To the calling session: show these proposals to the user
 and ask which numbers to apply (AskUserQuestion, or in chat). Apply only the edits
-the user picks, exactly as shown, then show the diff.
+the user picks, exactly as shown, then show the diff. Before the first edit, read
+the files again: if an `old` text is missing or repeated, or the picked edits
+do not give valid YAML together, change nothing and show a corrected proposal.
 `````
 
 Copy `old` from the file with its indentation. It must occur exactly once in the
@@ -150,5 +152,6 @@ report that has proposals with the closing paragraph above.
 - Read workflow files before suggesting changes
 - Match existing code style (indentation, quoting)
 - Never remove existing functionality
-- Keep one change per proposal, and make each one work without the others
+- Keep one change per proposal, and make each one work without the others.
+  Proposals must not touch the same lines; put such changes in one proposal
 - Check that the YAML stays valid with each edit applied

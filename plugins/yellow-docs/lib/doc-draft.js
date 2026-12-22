@@ -187,11 +187,17 @@ function preview(planFile) {
     if (run.status !== 1) fail('The diff could not be made.');
     shown = run.stdout.slice(run.stdout.indexOf('\n@@') + 1);
   }
+  // Keep the hyphen count, so a change to a fence marker itself stays visible.
+  const escape = (_, hyphens, rest) =>
+    `[ESCAPED ${hyphens.length} hyphens]${rest}`;
   // In a diff the first `-` of a deleted line is the change marker, so keep it.
   if (current !== null) {
-    shown = shown.replace(/^-(-{2,}[ \t]*(?:begin|end)\b)/gim, '-[ESCAPED] $1');
+    shown = shown.replace(
+      /^-(-{2,})([ \t]*(?:begin|end)\b)/gim,
+      (...match) => `-${escape(...match)}`
+    );
   }
-  shown = shown.replace(/-{3,}([ \t]*(?:begin|end)\b)/gi, '[ESCAPED]$1');
+  shown = shown.replace(/(-{3,})([ \t]*(?:begin|end)\b)/gi, escape);
   if (shown.length > MAX_PREVIEW) {
     fail(`The change to ${plan.doc} is too long to review in one piece.`);
   }
@@ -225,7 +231,7 @@ function save(planFile) {
       // still lost, because no portable call compares and replaces in one step.
       const { mode } = fs.lstatSync(target);
       process.once('exit', () => fs.rmSync(staged, { force: true }));
-      fs.writeFileSync(staged, data, { flag: 'wx' });
+      fs.writeFileSync(staged, data, { flag: 'wx', mode: 0o600 });
       fs.chmodSync(staged, mode);
       if (digest(readDoc(resolveDoc(plan.top, plan.doc))) !== plan.base) {
         throw new Error('it changed while it was being saved');
