@@ -28,9 +28,10 @@ fails, and an archive directory holds each event stream and `summary.json`.
 | `background`     | The question comes after the completion notification, then edits |
 | `no-question-ui` | The host offers no question tool, so nothing changes             |
 
-Every case also requires that the agent had no `Edit`, `Write` or
-`AskUserQuestion`. A build without `lib/runner-assignment-edits.js` runs as the
-legacy flow and is expected to fail: its agent cannot reach the user.
+Every case also requires that the workflow was unchanged each time a question
+was shown, and that the agent had no `Edit`, `Write` or `AskUserQuestion`. A
+build without `lib/runner-assignment-edits.js` runs as the legacy flow and is
+expected to fail: its agent cannot reach the user.
 
 ## Limits
 

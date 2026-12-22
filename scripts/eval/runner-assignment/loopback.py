@@ -258,7 +258,8 @@ def answer(case, args):
 
 
 def drive(root, plugin, case, port, asked):
-    """Run the CLI once. Appends each question the host actually showed."""
+    """Run the CLI once. Notes for each question the host showed
+    whether the workflow was still untouched."""
     home, caller = root / "home", root / "caller"
     env = {k: os.environ[k] for k in ("PATH", "LANG") if k in os.environ}
     env.update(HOME=str(home), CLAUDE_CONFIG_DIR=str(home / ".claude"),
@@ -292,7 +293,8 @@ def drive(root, plugin, case, port, asked):
             if event.get("type") == "control_request":
                 request = event["request"]
                 if request.get("tool_name") == "AskUserQuestion":
-                    asked.append(request["input"]["questions"][0]["question"])
+                    # Nothing may be written before the user answers.
+                    asked.append((caller / WORKFLOW).read_text() == SOURCE)
                     if case == "stale-job":
                         (caller / WORKFLOW).write_text(STALE)
                     decision = answer(case, request["input"])
@@ -344,7 +346,8 @@ def run(source, case, archive=None):
         questions, expected = CASES[case]
         row = {
             "case": case, "build": "legacy" if legacy else "candidate",
-            "questions": len(asked), "changed": final != SOURCE,
+            "questions": len(asked), "untouched_when_asked": all(asked),
+            "changed": final != SOURCE,
             "expected_bytes": final == expected, "child_tools": child_tools,
             "command_loaded": bool(lead) and lead[0]["command_loaded"],
             "exit": code,
@@ -354,7 +357,7 @@ def run(source, case, archive=None):
                                            "agents/ci/runner-assignment.md")},
         }
         row["passed"] = bool(
-            row["command_loaded"] and len(asked) == questions
+            row["command_loaded"] and len(asked) == questions and all(asked)
             and (child_tools or case == "launch-only")
             and code == (-9 if case == "launch-only" else 0)
             and final == expected and others == [WORKFLOW]

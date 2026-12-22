@@ -396,8 +396,11 @@ selector.
 
 > [yellow-ci] Warning: Runner '{name}' is offline or lost a label. Skipping row {n}.
 
-Keep a row that targets a JIT pool from the runner targets config, since those
-runners are absent from the API. If the Step 2a fetch fails, or no row is left,
+JIT pools are absent from the API, so check those rows against the config
+instead: run the Step 4 block that reads the merged runner targets again. Keep a
+row only if its target still has `mode: jit_ephemeral` and its `preferred_selector` still
+equals the proposed `runs-on`. Otherwise drop it, say `Runner target '{name}'
+changed. Skipping row {n}.` and suggest a new preview. If the Step 2a fetch fails, or no row is left,
 output "No changes made." and stop.
 
 Run the helper once, with the `plan` path from Step 5 and the numbers of the
