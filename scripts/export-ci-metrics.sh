@@ -9,7 +9,7 @@
 #
 # Arguments:
 #   stage: CI stage name. Built-ins: lint, unit_test, integration_test,
-#          schema_validation, contract_drift, security_audit, build.
+#          schema_validation, security_audit, build.
 #          Custom stages accepted as long as they match ^[a-zA-Z][a-zA-Z0-9_]*$
 #          (e.g., custom_stage, new_stage — see docs/operations/ci-pipeline.md).
 #   status: Job status (success, failure, cancelled)

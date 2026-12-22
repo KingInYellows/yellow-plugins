@@ -44,7 +44,7 @@ validators in `scripts/`, the schemas in `schemas/`, and this file.
   generated blocks via `pnpm generate:snippets`; drift gated in CI by
   `pnpm validate:snippets`.
 - `schemas/`: JSON schemas for plugin manifests and marketplace files.
-- `api/cli-contracts/` and `examples/`: Contract fixtures and schema examples.
+- `examples/`: Example manifests that CI checks against the schemas.
 - `tests/integration/`: Vitest integration coverage for validators and fixtures.
 - `plugins/*/tests/` and `plugins/*/skills/*/tests/`: Bats suites for shell,
   hook, and skill behavior.
@@ -153,7 +153,7 @@ and `pnpm test:lint-plugins` when `scripts/lint-plugins.sh` changes.
 
 ## Targeted Validation Matrix
 
-- Plugin manifest, marketplace, examples, or CLI contract changes:
+- Plugin manifest, marketplace, or examples changes:
   `pnpm validate:schemas` and `pnpm validate:versions`.
 - Agent, command, or skill markdown changes: `pnpm validate:agents` and
   `pnpm lint:plugins`. When the change touches a fenced shell block, also

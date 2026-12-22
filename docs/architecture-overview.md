@@ -257,10 +257,6 @@ flowchart LR
   shell env in `plugin.json` and a wrapper in `scripts/` that prefers userConfig.
 - Stack state: `stack-provider-state.js` classifies `READY_GRAPHITE` /
   `READY_GITHUB` vs blocked states; `/stack:select` switches.
-- CLI contracts (`api/cli-contracts/*.json`): JSON Schemas for install / update
-  / rollback-style CLI commands that no code in this repo implements (Claude
-  Code handles install natively). The `contract-drift` CI job parses them and
-  warns when they change. Not a live API.
 
 No DI container. The TypeScript validator uses constructor injection
 (`SchemaValidator(factory?)`). Plugins compose by prompt + convention, not
