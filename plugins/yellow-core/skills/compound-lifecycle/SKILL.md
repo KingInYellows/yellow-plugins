@@ -260,9 +260,11 @@ under "Applied".
    Skill(skill: "yellow-core:flow:compound", args: "--from-caller")
    ```
 
-3. Go on only when it reports a saved solution doc. That path is the new entry.
-   Verify it exists. After a cancel, a skip or an unsaved doc, archive nothing
-   and record the entries as "kept, no successor saved".
+3. Go on only when it reports every solution doc of the draft as saved. That path
+   is the new entry. If the user split the draft, each part must exist, and the
+   first part is the canonical path. Verify that they exist. After a cancel, a
+   skip or any unsaved doc, archive nothing and record the entries as "kept, no
+   complete successor saved".
 4. If the saved path is itself one of the sources, `/flow:compound` amended that
    entry. For Consolidate, leave it live and archive only the others. For
    Replace, archive nothing and record "source amended, not replaced".

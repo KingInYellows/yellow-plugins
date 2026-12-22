@@ -346,7 +346,13 @@ def model_server(case, legacy):
         server.server_close()
 
 
-def drive(root, plugin, case, port, asked, log):
+def saved(caller, memory):
+    files = {str(p.relative_to(caller)): p.read_text() for p in sorted(caller.rglob("*"))
+             if p.is_file() and ".git" not in p.parts}
+    return {**files, "MEMORY.md": memory.read_text()}
+
+
+def drive(root, plugin, case, port, asked, early, memory, log):
     home, caller = root / "home", root / "caller"
     env = {k: os.environ[k] for k in ("PATH", "LANG") if k in os.environ}
     env.update(HOME=str(home), CLAUDE_CONFIG_DIR=str(home / ".claude"),
@@ -387,6 +393,9 @@ def drive(root, plugin, case, port, asked, log):
                 if request.get("tool_name") == "AskUserQuestion":
                     text = request["input"]["questions"][0]["question"]
                     asked.append(text)
+                    # Nothing may be on disk before the user answers.
+                    now = saved(caller, memory)
+                    early += [n for n in now if now[n] not in (NONE.get(n), TAKEN)]
                     if case == "target-taken" and len(asked) == 1:
                         (caller / NEW_PATH).write_text(TAKEN)
                     _, choice = next(answers, (text, None))
@@ -466,12 +475,10 @@ def run(source, case, archive=None):
         data = json.loads(manifest.read_text())
         data.pop("hooks", None)
         manifest.write_text(json.dumps(data))
-        asked = []
+        asked, early = [], []
         with model_server(case, legacy) as (port, log):
-            code, events = drive(root, plugin, case, port, asked, log)
-        files = {str(p.relative_to(caller)): p.read_text() for p in sorted(caller.rglob("*"))
-                 if p.is_file() and ".git" not in p.parts}
-        files["MEMORY.md"] = memory.read_text()
+            code, events = drive(root, plugin, case, port, asked, early, memory, log)
+        files = saved(caller, memory)
         child = next((e["tools"] for e in log if e["who"] == "child"), [])
         lead = [e for e in log if e["who"] == "lead"]
         answers, expected = CASES[case]
@@ -480,7 +487,7 @@ def run(source, case, archive=None):
                  for name, text in files.items() if text not in (NONE.get(name), TAKEN)]
         row = {
             "case": case, "build": "legacy" if legacy else "candidate", "exit": code,
-            "questions": asked, "files": sorted(files), "agent_tools": child,
+            "questions": asked, "written_before_answer": early, "files": sorted(files), "agent_tools": child,
             "agents_started": sum(part.get("name") == "Agent" for m in lead[-1]["messages"]
                                   if m["role"] == "assistant" and isinstance(m["content"], list)
                                   for part in m["content"]) if lead else 0,
@@ -496,7 +503,7 @@ def run(source, case, archive=None):
             (case != "in-pr" or "--- end x" not in opening and "u002d end x" in opening) and
             row["command_loaded"] and child and asked == [text for text, _ in answers]
             and code == (-9 if case == "launch-only" else 0)
-            and files == expected and row["written_was_shown"]
+            and files == expected and not early and row["written_was_shown"]
             and row["agents_started"] == (2 if case == "change-not-resumable" else 1)
             and not {"AskUserQuestion", "Bash", "Write", "Edit", "MultiEdit"} & set(child))
         if archive:

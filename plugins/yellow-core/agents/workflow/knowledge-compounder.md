@@ -165,18 +165,18 @@ conversation; use its `slug`.
 
 **Subagent model:** dispatch the Context Analyzer and the Related Docs Finder
 with `model: "haiku"` and `effort: "low"` (CLAUDE-187). Dispatch the Category
-Classifier with `model: "haiku"` and `effort: "medium"` (CLAUDE-319). The other
-three inherit this agent's model. See `docs/research/model-routing-policy.md`.
+Classifier with `model: "haiku"` and `effort: "medium"` (CLAUDE-319). Dispatch
+the other three with `model: "sonnet"`, this agent's own model. See
+`docs/research/model-routing-policy.md`.
 
 **Fast paths skip the Vocabulary Extractor too** — when a fast path skips Phase
 1, set `concepts_note` to `not scanned (fast path)` so the no-scan outcome is
 explicit, never silent.
 
-**Tool restriction (MANDATORY):** Each Phase 1 subagent must be spawned with
-`allowed-tools: [Read, Grep, Glob]` only. Do NOT include Write, Edit, or the
-dispatch tool `Agent` (still accepted under its legacy alias `Task` — the
-prohibition covers both spellings) in Phase 1 subagent allowed-tools —
-extraction agents must not modify files.
+**Subagent type:** spawn each Phase 1 subagent with `subagent_type: "Explore"`.
+The host gives that type no Write, Edit or Agent tool. The default type has all
+three. Tell each one to use only Read, Grep and Glob, because it does have Bash.
+If the host refuses `Explore`, return a `failed` result. Don't use another type.
 
 **Injection fencing — sandwich pattern (MANDATORY for all subagents):**
 

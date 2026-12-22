@@ -146,6 +146,50 @@ $MEMORY_TEXT" ]
   grep -q 'new-topic-2.md' "$MEMORY"
 }
 
+@test "a name taken in another category gets a suffix within the length limit" {
+  long=aaaaaaaaa-aaaaaaaaa-aaaaaaaaa-aaaaaaaaa-aaaaaaa-aa
+  [ "${#long}" -eq 50 ]
+  mkdir -p docs/solutions/workflow docs/solutions/archived/workflow
+  printf 'x\n' >docs/solutions/archived/workflow/new-topic.md
+  report DOC_ONLY
+  [ "$(preview | head_of '.files[0].path')" = "$DOC" ]
+  printf 'x\n' >docs/solutions/workflow/new-topic.md
+  [ "$(preview | head_of '.files[0].path')" = "${DOC%.md}-2.md" ]
+  printf 'x\n' >"docs/solutions/workflow/$long.md"
+  sed -i "s/\"slug\":\"new-topic\"/\"slug\":\"$long\"/" "$DIR/report.txt"
+  name="$(basename "$(preview | head_of '.files[0].path')" .md)"
+  [ "$name" = "${long%-aa}-2" ]
+}
+
+@test "a memory-only save ignores a doc to amend that went stale" {
+  report BOTH
+  sed -i "s#{\"category\":\"logic-errors\",\"slug\":\"new-topic\"}#{\"amend\":\"$OLD\",\"title\":\"Old topic\"}#" "$DIR/report.txt"
+  printf 'theirs\n' >>"$OLD"
+  run preview
+  [ "$status" -eq 3 ]
+  apply "$(approve --route MEMORY_ONLY)"
+  grep -q '^- \*\*Key\*\*: fact$' "$MEMORY"
+  [ "$(tail -n 1 "$OLD")" = theirs ]
+}
+
+@test "an append keeps every byte that was there" {
+  for tail in '' '\n' '  \n\n\n'; do
+    printf -- "---\ntitle: 'Old topic'\ncategory: logic-errors\n---\n\nOld.$tail" >"$OLD"
+    printf "# Memory$tail" >"$MEMORY"
+    begin
+    cp "$OLD" "$WORK/old"
+    cp "$MEMORY" "$WORK/memory"
+    amend_report "$OLD" "Old topic"
+    sed -i '1s/DOC_ONLY/BOTH/' "$DIR/report.txt"
+    printf -- '--- begin compound-memory ---\n## Topic\n- x\n--- end compound-memory ---\n' >>"$DIR/report.txt"
+    apply "$(approve)"
+    cmp -n "$(stat -c %s "$WORK/old")" "$WORK/old" "$OLD"
+    cmp -n "$(stat -c %s "$WORK/memory")" "$WORK/memory" "$MEMORY"
+    grep -q '^More\.$' "$OLD"
+    grep -q '^## Topic$' "$MEMORY"
+  done
+}
+
 @test "a target that appears while the draft is being written is kept" {
   cat >"$WORK/race.js" <<'JS'
 const fs = require('fs');

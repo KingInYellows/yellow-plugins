@@ -48,6 +48,7 @@ const MAX_REPORT = 512 * 1024;
 // Bash output is cut at 30,000 characters, and a cut preview is not a preview.
 const MAX_PREVIEW = 27000;
 const MAX_DOCS = 10;
+const MAX_SLUG = 50; // as in scripts/validate-solutions.js
 
 class Refusal extends Error {
   constructor(message, code = 2) {
@@ -227,11 +228,27 @@ function parseReport(text) {
   return { result, drafts };
 }
 
-/** First free name: slug.md, then slug-2.md to slug-10.md. */
+/**
+ * First free name: slug.md, then slug-2.md to slug-10.md. A name counts as
+ * taken in any live category, because validate-solutions.js rejects a repeat.
+ */
 function freePath(root, category, slug, taken) {
+  const solutions = inRepo(root, 'docs/solutions');
+  const live = fs
+    .readdirSync(solutions, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && e.name !== 'archived')
+    .map((e) => e.name);
+  const used = new Set([...taken].map((name) => path.posix.basename(name)));
   for (let n = 1; n <= 10; n += 1) {
-    const relative = `docs/solutions/${category}/${slug}${n > 1 ? `-${n}` : ''}.md`;
-    if (!taken.has(relative) && !fs.existsSync(inRepo(root, relative)))
+    const suffix = n > 1 ? `-${n}` : '';
+    const base = slug.slice(0, MAX_SLUG - suffix.length).replace(/-+$/, '');
+    const name = `${base}${suffix}.md`;
+    const relative = `docs/solutions/${category}/${name}`;
+    if (
+      !used.has(name) &&
+      !fs.existsSync(inRepo(root, relative)) &&
+      !live.some((folder) => fs.existsSync(path.join(solutions, folder, name)))
+    )
       return relative;
   }
   throw new Refusal(`too many slug collisions for ${category}/${slug}`);
@@ -286,7 +303,7 @@ function planDoc(root, before, entry, draft, taken) {
       wanted: entry.amend,
       before: sha(current),
       shown: added.trimStart(),
-      content: `${current.trimEnd()}\n${added}`,
+      content: `${current}${current.endsWith('\n') ? '' : '\n'}${added}`,
     };
   }
   if (!CATEGORY.test(entry.category ?? ''))
@@ -294,7 +311,7 @@ function planDoc(root, before, entry, draft, taken) {
   if (
     typeof entry.slug !== 'string' ||
     !SLUG.test(entry.slug) ||
-    entry.slug.length > 50
+    entry.slug.length > MAX_SLUG
   )
     throw new Refusal(`invalid slug: ${entry.slug}`);
   const front = /^---\n([\s\S]*?)\n---\n/.exec(text);
@@ -312,6 +329,12 @@ function planDoc(root, before, entry, draft, taken) {
     shown: text,
     content: text,
   };
+}
+
+/** What a memory-only save needs to know about a doc that it leaves out. */
+function linkOf({ amend, category, slug }) {
+  const wanted = String(amend || `docs/solutions/${category}/${slug}.md`);
+  return { action: amend ? 'amend' : 'create', wanted, path: wanted };
 }
 
 function planMemory(root, draft, docs, route) {
@@ -336,13 +359,18 @@ function planMemory(root, draft, docs, route) {
   if (!file)
     return { kind: 'memory', action: 'manual', path: 'MEMORY.md', shown: text };
   const current = readText(file);
+  const gap = /(^|\n\r?\n)$/.test(current)
+    ? ''
+    : current.endsWith('\n')
+      ? '\n'
+      : '\n\n';
   return {
     kind: 'memory',
     action: 'append',
     path: file,
     before: sha(current),
     shown: text,
-    content: current.trim() ? `${current.trimEnd()}\n\n${text}` : text,
+    content: `${current}${gap}${text}`,
   };
 }
 
@@ -432,6 +460,8 @@ function preview(options) {
     throw new Refusal('the route needs a doc draft and there is none');
   const taken = new Set();
   const docs = entries.map((entry, i) => {
+    // No doc is written, so a stale or unnamed one must not block the entry.
+    if (route === 'MEMORY_ONLY') return linkOf(entry ?? {});
     const step = planDoc(
       root,
       before,

@@ -46,6 +46,6 @@ and is expected to fail: its agent cannot reach the user.
 The script picks each action, so a pass shows what the host, the shell blocks
 and the helper do, not that a model follows the text or drafts well. The
 extraction subagents, the claim check, the discoverability check and vector
-memory are outside the fixture. The agent can still start subagents, which have
-their own tools, so only its instructions and `changed_since_start` cover a
-write by one of those.
+memory are outside the fixture. The agent starts its subagents as `Explore`, which
+the host gives no Write, Edit or Agent tool. That type does have Bash, so only
+instructions and `changed_since_start` cover a write through a shell there.
