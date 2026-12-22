@@ -375,7 +375,7 @@ squash commit message from the PR title and description, so the words must be
 in the PR description. Graphite builds that description from the commit body.
 The writers (`smart-submit`, `gt-amend`, `/flow:work`) cannot call Linear, so
 the ID rule is text-only and identical in each of them (a content test pins the
-copies). `/flow:work` does not have the lowercase rule yet:
+copies):
 
 Take the Linear ID only from the last path segment of the branch name, which must start with `[A-Z]{2,7}-[0-9]{1,6}` followed by `-` or the end of the name, or from the stack item's `Linear:` field; ignore IDs mentioned anywhere else.
 In that same position a lowercase ID, as in the branch names Linear copies (`claude-444-short-title`), counts only after the user confirms it: uppercase it and ask through `AskUserQuestion` whether the commit is `Part of` it, `Closes` it or gets no line, and write no line without that answer.

@@ -443,6 +443,8 @@ in order from bottom (item 1) to top:
    first.
 
    **Linear closing line.** Take the Linear ID only from the last path segment of the branch name, which must start with `[A-Z]{2,7}-[0-9]{1,6}` followed by `-` or the end of the name, or from the stack item's `Linear:` field; ignore IDs mentioned anywhere else.
+   In that same position a lowercase ID, as in the branch names Linear copies (`claude-444-short-title`), counts only after the user confirms it: uppercase it and ask through `AskUserQuestion` whether the commit is `Part of` it, `Closes` it or gets no line, and write no line without that answer.
+   Ask once per branch and keep the answer for the whole run, including Phase 4.
    When an ID qualifies, write the file as `<type>: <description>`, a blank
    line, then `Closes <ISSUE-ID>` on the topmost stack item that carries the ID
    and `Part of <ISSUE-ID>` on every item below it (the plan lists the whole
@@ -456,10 +458,11 @@ in order from bottom (item 1) to top:
 
    In single-branch mode there is no stack to place the line by, so the
    Phase 2 and Phase 3 commits use `Part of <ISSUE-ID>`. Before the first of
-   them, ask once with `AskUserQuestion` whether this branch completes the
-   issue; write `Closes <ISSUE-ID>` instead only on a yes. Every later
-   message for the branch keeps the chosen line, because each amend
-   rewrites the whole message and Phase 4's `smart-submit` exits on a branch
+   them, unless the lowercase question above already settled it, ask once with
+   `AskUserQuestion` whether this branch completes the issue; write
+   `Closes <ISSUE-ID>` instead only on a yes. Every later message for the
+   branch keeps the chosen line, because each amend rewrites the whole message
+   and Phase 4's `smart-submit` exits on a branch
    with no uncommitted changes.
 
    Then, in a fresh Bash call, re-declare `msgfile=<the literal path
@@ -1114,7 +1117,19 @@ step 5. Phase 4 becomes a summary phase:
    ```bash
    BRANCH=$(git branch --show-current)
    ISSUE_ID=$(printf '%s' "$BRANCH" | grep -oE '(^|[^A-Za-z0-9])[A-Z]{2,7}-[0-9]{1,6}($|[^A-Za-z0-9])' | grep -oE '[A-Z]{2,7}-[0-9]{1,6}' | head -1)
+   BRANCH_CANDIDATE=""
+   if [ -z "$ISSUE_ID" ]; then
+     # Linear's copied branch names are lowercase: feature/claude-444-title.
+     BRANCH_CANDIDATE=$(printf '%s' "${BRANCH##*/}" | grep -oE '^[A-Za-z]{2,7}-[0-9]{1,6}(-|$)' | grep -oE '^[A-Za-z]+-[0-9]+' | tr '[:lower:]' '[:upper:]')
+   fi
+   printf 'issue_id=%s\nbranch_candidate=%s\n' "$ISSUE_ID" "$BRANCH_CANDIDATE"
    ```
+
+   A `branch_candidate` may be an ordinary name such as `fix-12`, and the sync
+   below changes the issue without asking. Use it as the issue ID only if the
+   user confirmed it for the closing line, or confirms it now through
+   `AskUserQuestion`. If the user chose no line for it, skip this step without
+   asking again.
 
    If an issue ID is found and fallback sync is required, invoke
    `/linear:sync` via Skill tool with `skill: "linear:sync"` and `args` set to

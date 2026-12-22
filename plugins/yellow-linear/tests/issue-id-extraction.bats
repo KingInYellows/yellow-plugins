@@ -36,6 +36,13 @@ branch_id() { # file, regex for the line, input variable, output variable, branc
   printf '%s' "${!4}"
 }
 work_id() { branch_id "$WORK_MD" '^ *ISSUE_ID=\$\(printf' BRANCH ISSUE_ID "$1"; }
+work_candidate() { # the whole Phase 4 block, run on a branch name
+  local block
+  block=$(awk '/^ *BRANCH=/ { on = 1 } on && /^ *```/ { exit } on' "$WORK_MD")
+  [ -n "$block" ] || return 1
+  TEST_BRANCH="$1"
+  eval "$block" | grep '^branch_candidate=' | cut -d= -f2-
+}
 skill_id() { branch_id "$SKILL_MD" '^issue_id="\$\(printf' branch_name issue_id "$1"; }
 
 @test "/linear:delegate reads a whole ID from the branch" {
@@ -76,6 +83,21 @@ skill_id() { branch_id "$SKILL_MD" '^issue_id="\$\(printf' branch_name issue_id 
     'fix/claude-1234567' 'fix/claude-444x' 'claude/project-thread-hw3cu4'; do
     [ -z "$(delegate_candidate "$branch")" ] || { echo "$branch"; false; }
   done
+}
+
+@test "/flow:work offers a lowercase branch ID only as a candidate" {
+  for branch in 'feature/claude-444-linear-issue-id' 'claude-444' 'kiy/feature/claude-444-x'; do
+    [ -z "$(work_id "$branch")" ]
+    [ "$(work_candidate "$branch")" = "CLAUDE-444" ]
+  done
+  for branch in 'main' 'feat/CLAUDE-216-x' 'fix/see-claude-444' 'claude-444/fix' 'fix/abcdefgh-12' 'fix/claude-444x'; do
+    [ -z "$(work_candidate "$branch")" ] || { echo "$branch"; false; }
+  done
+}
+
+@test "/flow:work syncs a lowercase candidate only after the user confirms it" {
+  text=$(tr '\n' ' ' <"$WORK_MD" | tr -s ' ')
+  [[ "$text" == *'Use it as the issue ID only if the user confirmed it for the closing line, or confirms it now through `AskUserQuestion`'* ]]
 }
 
 @test "each reader of a lowercase branch ID checks it with get_issue" {
