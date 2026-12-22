@@ -1117,15 +1117,15 @@ step 5. Phase 4 becomes a summary phase:
    ```
 
    If an issue ID is found and fallback sync is required, invoke
-   `/linear:sync` via Skill tool with `skill: "linear:sync"` and `args` set to
-   `"$ISSUE_ID --after-submit"`.
+   `/linear:sync` via Skill tool with `skill: "yellow-linear:linear:sync"` and
+   `args` set to `"$ISSUE_ID --after-submit"`.
 
    The `--after-submit` flag enables Tier 1 auto-apply: `/linear:sync` will
    automatically transition the issue to "In Review" and report the change
    without prompting for confirmation.
 
    **Graceful degradation:** If the Skill invocation fails (yellow-linear not
-   installed or `linear:sync` unavailable), skip silently. Do not block the
+   installed or `/linear:sync` unavailable), skip silently. Do not block the
    submission workflow for an optional repair path.
 
    If no issue ID is extractable from the branch name, skip this step silently.
@@ -1184,10 +1184,9 @@ step 5. Phase 4 becomes a summary phase:
    Call `/review:pr` only when `status` is `supported`. An older version can
    ignore `--report-only` and edit the branch, so don't try the flag to find out.
 
-3. Invoke `/review:pr` via the Skill tool with `skill: "review:pr"` and `args`
-   set to `<PR#> --report-only` (substitute the PR number). Claude Code lists it
-   as `yellow-review:review:review-pr` and rejects the short name, so use the
-   listed name. Start one review only.
+3. Invoke `/review:pr` via the Skill tool with
+   `skill: "yellow-review:review:review-pr"` and `args` set to
+   `<PR#> --report-only` (substitute the PR number). Start one review only.
 
    A session keeps the commands it started with, even after a plugin update. If
    the text that loads doesn't tell you to read
