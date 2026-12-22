@@ -5,11 +5,12 @@
  * event streams) is covered in runtime-protocol.test.ts via the portable
  * fake fixture.
  */
+import type { ChildProcess } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GoalEngineError } from '../src/errors.js';
 import {
@@ -18,6 +19,17 @@ import {
   spawnProtocolChild,
   type ProtocolChildLimits,
 } from '../src/provider-process.js';
+
+const spawned = vi.hoisted(() => ({ last: undefined as unknown }));
+vi.mock('node:child_process', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:child_process')>();
+  const spawn = (...args: Parameters<typeof real.spawn>): ChildProcess => {
+    const child = real.spawn(...args);
+    spawned.last = child;
+    return child;
+  };
+  return { ...real, spawn };
+});
 
 const GENEROUS_LIMITS: ProtocolChildLimits = {
   maxStdoutBytes: 1_048_576,
@@ -112,6 +124,163 @@ describe('spawnProtocolChild', () => {
         },
       })
     ).rejects.toBe(boom);
+  });
+
+  // Each child proves it reached its own end by writing a marker file.
+  describe('with onOutputFailure', () => {
+    let dir: string;
+    let marker: string;
+    beforeEach(() => {
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yellow-goal-output-'));
+      marker = path.join(dir, 'end');
+    });
+    afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+    const end = "require('fs').writeFileSync(process.argv[1], ";
+    const spawn = (
+      script: string,
+      extra: Partial<Parameters<typeof spawnProtocolChild>[0]>
+    ) =>
+      spawnProtocolChild({
+        bin: process.execPath,
+        argv: ['-e', script, marker],
+        env: process.env,
+        deadlineAt: farFutureDeadline(),
+        signal: neverAbortingSignal(),
+        limits: GENEROUS_LIMITS,
+        ...extra,
+      });
+    const reject = (): never => {
+      throw new GoalEngineError('GOAL_PROTOCOL_INVALID', 'bad record');
+    };
+
+    it('lets the child finish, reports the first failure once and keeps draining', async () => {
+      let chunks = 0;
+      await expect(
+        spawn(
+          `process.stdout.write('a\\n'); setTimeout(() => process.stdout.write('b'.repeat(4e6), () => { ${end}'finished'); process.exit(0); }), 100)`,
+          {
+            onStdout: () => {
+              chunks += 1;
+              reject();
+            },
+            onOutputFailure: () => 'finish',
+          }
+        )
+      ).rejects.toMatchObject({
+        code: 'GOAL_PROTOCOL_INVALID',
+        message: expect.stringMatching(/^bad record; .*\(exit 0\)$/),
+      });
+      expect(chunks).toBe(1);
+      expect(fs.readFileSync(marker, 'utf8')).toBe('finished');
+    });
+
+    it.each(['stdout', 'stderr'])(
+      'lets the child finish after a %s byte overflow',
+      async (stream) => {
+        await expect(
+          spawn(
+            `process.${stream}.write('a'.repeat(5000)); setTimeout(() => { ${end}'finished'); process.exit(0); }, 100)`,
+            {
+              limits: { maxStdoutBytes: 100, maxStderrBytes: 100 },
+              onOutputFailure: () => 'finish',
+            }
+          )
+        ).rejects.toMatchObject({ code: 'GOAL_PROTOCOL_TRANSPORT' });
+        expect(fs.readFileSync(marker, 'utf8')).toBe('finished');
+      }
+    );
+
+    it('stops the child with SIGTERM and waits for its cleanup', async () => {
+      await expect(
+        spawn(
+          `process.on('SIGTERM', () => setTimeout(() => { ${end}'stopped'); process.exit(1); }, 100)); process.stdout.write('a\\n'); setTimeout(() => {}, 20000)`,
+          { onStdout: reject, onOutputFailure: () => 'stop' }
+        )
+      ).rejects.toMatchObject({ code: 'GOAL_PROTOCOL_INVALID' });
+      expect(fs.readFileSync(marker, 'utf8')).toBe('stopped');
+    });
+
+    it.each([
+      ['before', undefined, 'GOAL_PROTOCOL_TRANSPORT', /^stdout stream error/],
+      ['after', reject, 'GOAL_PROTOCOL_INVALID', /^bad record/],
+    ])(
+      'stops the child when stdout is lost %s a rejection',
+      async (_when, onStdout, code, message) => {
+        const run = spawn(
+          `process.on('SIGTERM', () => { ${end}'stopped'); process.exit(1); }); process.stdout.write('a\\n'); setTimeout(() => {}, 20000)`,
+          {
+            onStdout: onStdout ?? ((): void => {}),
+            onOutputFailure: () => 'finish',
+          }
+        );
+        const { stdout } = spawned.last as ChildProcess;
+        stdout?.once('data', () => stdout.destroy(new Error('pipe gone')));
+        await expect(run).rejects.toMatchObject({
+          code,
+          message: expect.stringMatching(message),
+        });
+        expect(fs.readFileSync(marker, 'utf8')).toBe('stopped');
+      }
+    );
+
+    it('settles when a descendant outlives the child and holds its pipes', async () => {
+      const started = Date.now();
+      await expect(
+        spawn(
+          "const c = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 12000)'], { stdio: 'inherit' }); c.unref(); process.stdout.write('a\\n'); setTimeout(() => process.exit(0), 200)",
+          { onStdout: reject, onOutputFailure: () => 'finish' }
+        )
+      ).rejects.toMatchObject({
+        message: expect.stringMatching(/^bad record; .*\(exit 0\)$/),
+      });
+      expect(Date.now() - started).toBeLessThan(8000);
+    }, 15_000);
+
+    it('kills a child that ignores SIGTERM after killGraceMs', async () => {
+      await expect(
+        spawn(
+          "process.on('SIGTERM', () => {}); process.stdout.write('a\\n'); setTimeout(() => {}, 20000)",
+          {
+            onStdout: reject,
+            onOutputFailure: () => 'stop',
+            killGraceMs: 200,
+          }
+        )
+      ).rejects.toMatchObject({
+        message: expect.stringContaining('SIGKILL'),
+      });
+    });
+
+    it('still honours the deadline while the child finishes', async () => {
+      await expect(
+        spawn("process.stdout.write('a\\n'); setTimeout(() => {}, 20000)", {
+          deadlineAt: Date.now() + 2000,
+          onStdout: reject,
+          onOutputFailure: () => 'finish',
+        })
+      ).rejects.toMatchObject({
+        code: 'GOAL_PROTOCOL_INVALID',
+        localCause: 'deadline',
+      });
+    });
+
+    it('still honours a caller cancel while the child finishes', async () => {
+      const controller = new AbortController();
+      await expect(
+        spawn("process.stdout.write('a\\n'); setTimeout(() => {}, 20000)", {
+          signal: controller.signal,
+          onStdout: reject,
+          onOutputFailure: () => {
+            setTimeout(() => controller.abort(), 50);
+            return 'finish';
+          },
+        })
+      ).rejects.toMatchObject({
+        code: 'GOAL_PROTOCOL_INVALID',
+        localCause: 'caller-cancelled',
+      });
+    });
   });
 
   it('rejects with GOAL_ENGINE_MISSING when the binary does not exist', async () => {

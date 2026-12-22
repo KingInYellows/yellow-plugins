@@ -453,9 +453,12 @@ async function handleManifest() {
     body.manifest = targetManifest();
     // Re-render the same request path with different content after preview.
     const bundle = body.manifest.evidence.bundleDir;
-    if (basename(bundle) === 'target-bundle-wrong-turns') body.manifest.maxTurns++;
-    if (basename(bundle) === 'target-bundle-relative-target') body.manifest.targetRepository = '.';
-    if (basename(bundle) === 'target-bundle-relative-ledger') body.manifest.evidence.spendLedgerPath = 'ledger';
+    if (basename(bundle) === 'target-bundle-wrong-turns')
+      body.manifest.maxTurns++;
+    if (basename(bundle) === 'target-bundle-relative-target')
+      body.manifest.targetRepository = '.';
+    if (basename(bundle) === 'target-bundle-relative-ledger')
+      body.manifest.evidence.spendLedgerPath = 'ledger';
     if (
       basename(bundle) === 'target-bundle-changed-render' &&
       existsSync(join(bundle, 'fake-manifest.json'))
@@ -519,7 +522,8 @@ function targetSummary(mode, identity, bundleDir) {
     candidatePatchBytes: 78,
     outOfScopeChangesCount: outOfScopeChanges.length,
   });
-  if (mode === 'incomplete-bundle') return failedPublication(identity, bundleDir, attempts);
+  if (mode === 'incomplete-bundle')
+    return failedPublication(identity, bundleDir, attempts);
   return targetVerdict(
     {
       ...identity,
@@ -572,11 +576,19 @@ function applyTargetStartDefect(mode, payload) {
 function failedPublication(identity, bundleDir, attempts) {
   return {
     payload: {
-      ...identity, attempts, totalCostUsd: 0.75,
-      outcome: 'worker-failed', attemptIndex: 2, reason: 'candidate-publish-failed',
+      ...identity,
+      attempts,
+      totalCostUsd: 0.75,
+      outcome: 'worker-failed',
+      attemptIndex: 2,
+      reason: 'candidate-publish-failed',
       evidence: { stage: 'ref-update', bundleDir, bundleComplete: false },
     },
-    stderr: {code:'RUN_WORKER_FAILED', message:'candidate publication failed', approvalId:identity.approvalId},
+    stderr: {
+      code: 'RUN_WORKER_FAILED',
+      message: 'candidate publication failed',
+      approvalId: identity.approvalId,
+    },
   };
 }
 
@@ -626,6 +638,10 @@ async function handleTargetRun(mode, approvalId, event) {
     roMounts,
     caps,
   });
+  if (VIOLATION_MODES.includes(mode)) {
+    if (mode === 'start-violation') start.payload.manifestHash = 'f'.repeat(64);
+    return handleViolationRun(mode, start, event);
+  }
   const failed = mode === 'worker-failed';
   const indices = mode === 'engine-error' ? [1] : [1, 2];
   const spends = indices.map((attemptIndex) => {
@@ -652,6 +668,57 @@ async function handleTargetRun(mode, approvalId, event) {
   process.exit(stderr ? 1 : 0);
 }
 
+/** Emits output the consumer must reject, then behaves like an engine that is
+ *  still working: the late modes need time to finish after a valid start, the
+ *  others run until SIGTERM and then need time to clean up. The first records
+ *  go out in one write, so they normally arrive as one chunk;
+ *  violation-then-overspend reports an over-budget second attempt later.
+ *  fake-end.json proves the engine reached its own end. */
+async function handleViolationRun(mode, start, event) {
+  const ending = raceSignalOrTimeout(mode.startsWith('late-') ? 300 : 20000);
+  const spend = (attemptIndex, costUsd, envelope = {}) =>
+    event(
+      'run.spend',
+      {
+        approvalId: start.payload.approvalId,
+        attemptIndex,
+        costUsd,
+        turns: 2,
+        durationMs: 50,
+        exitClass: 'success',
+      },
+      envelope
+    );
+  const rejected = spend(
+    1,
+    mode.startsWith('over-budget') ? 1.5 : 0.25,
+    mode === 'over-budget' ? {} : { sequence: 9 }
+  );
+  await writeOut(
+    serializeRecords([start]) +
+      (mode === 'late-framing' ? 'not-json\n' : serializeRecords([rejected]))
+  );
+  if (mode === 'violation-then-overspend') {
+    await delay(100);
+    await writeOut(serializeRecords([spend(2, 1.5)]));
+  }
+  const endedBy = await ending;
+  // More than a pipe buffer: blocks unless the consumer keeps reading.
+  await writeOut(`${'x'.repeat(1_048_576)}\n`);
+  await delay(100);
+  writeBundleRecord('fake-end.json', { endedBy });
+  process.exit(endedBy === 'signal' ? 1 : 0);
+}
+
+const VIOLATION_MODES = [
+  'late-violation',
+  'late-framing',
+  'start-violation',
+  'over-budget',
+  'over-budget-bad-sequence',
+  'violation-then-overspend',
+];
+
 async function handleRealRun() {
   captureInvocation();
   if (args.includes('--yes') || args.some((arg) => arg.startsWith('--yes='))) {
@@ -677,7 +744,7 @@ async function handleRealRun() {
   const startPayload = {
     protocolVersion: PROTOCOL_V2,
     executor: 'agx-claude-code',
-    simulation: mode === 'simulation-true',
+    simulation: ['simulation-true', 'start-violation'].includes(mode),
     targetRepositoryHonored: mode === 'target-honored',
     manifestHash: 'cd'.repeat(32),
     profile: {
@@ -704,6 +771,10 @@ async function handleRealRun() {
       targetRepositoryHonored: false,
       ...extra,
     });
+
+  if (VIOLATION_MODES.includes(mode)) {
+    return handleViolationRun(mode, start(), event);
+  }
 
   let records = [];
   let stderrError = null;
@@ -761,13 +832,27 @@ async function handleRealRun() {
     exitCode = Number(process.env.FAKE_PROVIDER_EXIT_CODE || '1');
   } else if (mode === 'refusal-fragment') {
     await writeOut('{"type":"run.start"');
-    stderrError = { code: 'APPROVAL_MISSING', message: 'approval file is missing' };
+    stderrError = {
+      code: 'APPROVAL_MISSING',
+      message: 'approval file is missing',
+    };
     exitCode = 1;
   } else if (mode === 'refusal-known') {
     stderrError = {
       code: 'APPROVAL_CONSUMED',
       message: 'approval was already consumed',
       approvalId,
+    };
+    exitCode = 1;
+  } else if (mode === 'refusal-run-code') {
+    // A run code without events is a lost stream, not a refusal.
+    stderrError = { code: 'RUN_WORKER_FAILED', message: 'worker failed' };
+    exitCode = 1;
+  } else if (mode === 'refusal-bad-approval') {
+    stderrError = {
+      code: 'APPROVAL_CONSUMED',
+      message: 'approval was already consumed',
+      approvalId: 'invalid',
     };
     exitCode = 1;
   } else if (mode === 'double-spend') {
@@ -801,7 +886,11 @@ async function handleRun() {
   }
   if (args[1] === 'approve') {
     captureInvocation();
-    writeBundleRecord('fake-run.json', { argv: args, events: [], stderr: null });
+    writeBundleRecord('fake-run.json', {
+      argv: args,
+      events: [],
+      stderr: null,
+    });
     await writeStderr({
       code: 'USAGE_ERROR',
       message: 'run approve is not a consumer operation',

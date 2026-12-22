@@ -15,7 +15,8 @@ AUTH = {
     "api": ("anthropic_api_key", "CLAUDE_MANUAL_API_KEY"),
 }
 
-# Keep the checkout and Claude Action revisions aligned with claude.yml.
+# Bump the Claude Action pin with claude.yml; a test compares them. Dependabot
+# does not see this file, so refresh the checkout pin in the same change.
 TEMPLATE = """\
 # Inactive example. Review costs, runner isolation and environment protection first.
 # The resolved prompt can expose the entire README in run logs.
