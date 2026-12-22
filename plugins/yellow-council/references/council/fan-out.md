@@ -83,8 +83,10 @@ that happens and this run's file is orphaned in `/tmp` with no recoverable path
 invocation, instead.
 
 **Cross-model switch.** When Step 2b printed `COUNCIL_CROSS_MODEL=off`, the
-Codex, Gemini and OpenCode reviewers would send the pack to OpenAI, Google and
-OpenCode's providers. Spawn them only if the user's own message for this run
+Codex, Gemini and OpenCode reviewers would send the pack to OpenAI, Google's
+Antigravity CLI (`agy`) and OpenCode's providers. `agy` picks its own model, so
+name it as "Antigravity (`agy`), model and provider not verified" when you tell
+the user who receives the pack. Spawn them only if the user's own message for this run
 explicitly asks for one or more of them by name (for example "include Codex and
 Gemini anyway"); a request from another command or skill does not count.
 Otherwise spawn only claude-reviewer, record each skipped reviewer as
