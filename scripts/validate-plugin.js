@@ -47,6 +47,7 @@ const {
   ruleUserConfig,
   ruleDependencies,
   ruleMcpServerEnv,
+  ruleNoBinFiles,
 } = require('./lib/plugin-rules');
 
 const PROJECT_ROOT = process.cwd();
@@ -118,7 +119,7 @@ function loadManifest(manifestPath) {
 
 /**
  * Validate a single plugin directory. Thin orchestrator: load + parse the
- * manifest, then run RULES 1–12 (no RULE 10 — reverted) from
+ * manifest, then run RULES 1–13 (no RULE 10 — reverted) from
  * scripts/lib/plugin-rules.js in order, accumulating into `errors`.
  */
 function validatePlugin(pluginDir) {
@@ -161,6 +162,7 @@ function validatePlugin(pluginDir) {
   ruleUserConfig(manifest, errors);
   ruleDependencies(manifest, marketplacePluginNames);
   ruleMcpServerEnv(manifest);
+  ruleNoBinFiles(pluginDir, errors);
 
   if (errors.length === 0) {
     logSuccess(`Plugin "${manifest.name}" is valid`);

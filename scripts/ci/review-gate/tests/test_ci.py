@@ -197,6 +197,24 @@ class Flow(unittest.TestCase):
             ci.run(self.work, silent, "sonnet", 60)
         self.assertEqual(ci.read_json(os.path.join(self.work, "result.json"))["cause"], "no-model-call")
 
+    def test_every_hunter_failing_is_an_error_with_a_cause(self):
+        self.prepare({"docs/a.md": "b\n"})
+        wf = {"version": 1, "tier": "low", "findings": [], "dropped": [], "agents": 2,
+              "coverage": {"ran": [], "failed": ["correctness-reviewer", "project-compliance-reviewer"],
+                           "skipped": [], "empty": True}}
+        empty = self.fake_claude({"type": "result", "is_error": False, "num_turns": 3,
+                                  "total_cost_usd": 0.1, "result": json.dumps(wf)}, 0)
+        with mock.patch("sys.stdout") as out:
+            self.assertEqual(ci.run(self.work, empty, "sonnet", 60), 1)
+        self.assertIn("::error title=review-gate did not review this PR::Every reviewer failed",
+                      "".join(c.args[0] for c in out.write.call_args_list))
+        result = ci.read_json(os.path.join(self.work, "result.json"))
+        self.assertEqual((result["status"], result["cause"]), ("error", "no-reviewer"))
+        with mock.patch("sys.stdout"):
+            ci.render(self.work, "advisory")
+        with open(os.path.join(self.work, "comment.md"), encoding="utf-8") as handle:
+            self.assertIn('"cause": "no-reviewer"', handle.read())
+
     def test_failure_cause_ignores_a_transient_rate_limit(self):
         cli = {"result": "API Error: rate limit exceeded, retrying", "total_cost_usd": 0.4,
                "num_turns": 6}
@@ -367,6 +385,41 @@ class PostTest(unittest.TestCase):
             ci.post(self.work)
         self.assertEqual(calls[2][:3], ("-X", "POST", "repos/o/r/issues/7/comments"))
 
+    def test_an_unreviewed_run_is_commented_then_labeled(self):
+        ci.write_json(os.path.join(self.work, "result.json"), {"status": "error"})
+        calls = []
+
+        def fake(*args):
+            calls.append(args)
+            return "a" * 40 if len(calls) == 1 else ""
+        with mock.patch.object(ci, "gh", fake), mock.patch("sys.stdout"):
+            ci.post(self.work)
+        self.assertEqual([c[2] for c in calls if "POST" in c],
+                         ["repos/o/r/issues/7/comments", "repos/o/r/issues/7/labels"])
+
+    def test_a_job_that_left_no_artifact_is_reported(self):
+        work = os.path.join(self.work, "none")
+        head = "a" * 40
+        calls = []
+
+        def fake(*args):
+            calls.append(args)
+            return head if len(calls) == 1 else ""
+        url = "https://github.com/o/r/actions/runs/5"
+        env = {"REPO": "o/r", "PR": "7", "HEAD": head, "RUN_URL": url}
+        with mock.patch.object(ci, "gh", fake), mock.patch("sys.stdout"), \
+                mock.patch.dict(os.environ, env):
+            self.assertEqual(ci.main(["post", "--work", work]), 0)
+        with open(os.path.join(work, "comment.md"), encoding="utf-8") as handle:
+            body = handle.read()
+        self.assertTrue(body.startswith(ci.MARKER))
+        self.assertIn("**Result: not reviewed.**", body)
+        self.assertIn("[Run](%s)" % url, body)
+        self.assertIn('"cause": "setup"', body)
+        self.assertEqual(calls[-1][2], "repos/o/r/issues/7/labels")
+        with self.assertRaises(SystemExit):
+            ci.post(os.path.join(self.work, "nothing"))
+
     def test_skips_when_the_head_moved(self):
         calls = []
 
@@ -415,6 +468,20 @@ class LabelTest(unittest.TestCase):
 
     def test_no_label_no_delete(self):
         self.assertEqual(len(self.calls_for("complete", "bug\n")), 1)
+
+    def test_a_deleted_label_is_recreated(self):
+        ci.write_json(os.path.join(self.work, "result.json"), {"status": "error"})
+        calls = []
+
+        def fake(*args):
+            calls.append(args[2])
+            if len(calls) == 1:
+                raise subprocess.CalledProcessError(1, "gh", stderr="HTTP 422")
+            return ""
+        with mock.patch.object(ci, "gh", fake), mock.patch("sys.stdout"):
+            ci.label_not_reviewed(self.work, "o/r", 7)
+        self.assertEqual(calls, ["repos/o/r/issues/7/labels", "repos/o/r/labels",
+                                 "repos/o/r/issues/7/labels"])
 
     def test_a_label_failure_only_warns(self):
         def boom(*args):
