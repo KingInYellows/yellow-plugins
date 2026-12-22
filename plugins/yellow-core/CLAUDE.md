@@ -203,6 +203,8 @@ the reference.
 - `run-github-stack-runtime.js` — entry to github-workflow's runtime;
   yellow-review, yellow-debt, yellow-devin and yellow-semgrep ship
   byte-identical copies
+- `session-review-layers.js` — `/flow:review`'s pinned commits and per-branch fix
+  state. It checks and records; the command edits, commits and submits
 - `review-report-only.js` — whether the active yellow-review supports
   `--report-only`; `/flow:work` Phase 5 skips the review unless it says so
 - `context-observer.py`, `statusline-settings.py` (only writer of

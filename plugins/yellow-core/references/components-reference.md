@@ -86,7 +86,8 @@ pipeline.
 - `/flow:plan` — transform feature descriptions into structured plans
 - `/flow:work` — execute work plans systematically
 - `/flow:review` — session-level review of plan adherence, cross-PR coherence,
-  and scope drift with autonomous P1 fix loop. Falls back to `/review:pr`
+  and scope drift, then P1 fixes applied one branch at a time through the active
+  stack provider (report only when none is ready). Falls back to `/review:pr`
   redirect for PR number/URL/branch arguments.
 - `/flow:compound` — document a recently solved problem to compound knowledge.
   Pass `--in-pr` while on a feature branch with an open PR to draft both the
@@ -349,6 +350,18 @@ than sourced:
   a `RUNTIME_NOT_FOUND` result; `--locate` prints the path. yellow-review,
   yellow-debt, yellow-devin and yellow-semgrep ship byte-identical copies
   (`tests/integration/run-github-stack-runtime.test.ts`)
+- `session-review-layers.js` — `/flow:review`'s branch bookkeeping. `pin` records
+  the commits under review; `begin` names the Git hooks that would run; `check`
+  allows a checkout; `ready`, `committed`, `submitted`, `stop`, `finish` and
+  `resume` check one branch at a time and hold the rest of a stack after a
+  failure, a closed or retargeted PR, or an unreviewed local branch in it, which
+  includes the ones that only the provider (`gt state`, `gh stack view`) places
+  there.
+  State is one `yellow-session-review-<run>.json` per review in the worktree's
+  git dir, and only the review that holds the worktree (`begin` to
+  `release`) may change branches. It prints
+  JSON and never edits, commits, switches or pushes
+  (`tests/session-review-layers.bats`, `scripts/eval/session-review/`)
 - `review-report-only.js` — tells `/flow:work` Phase 5 whether every active
   yellow-review install supports `/review:pr --report-only` (3.14.0 or later):
   `supported`, `unsupported`, `missing` or `unknown`. It reads the manifest of
