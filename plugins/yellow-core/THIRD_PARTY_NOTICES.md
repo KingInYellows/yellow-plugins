@@ -33,8 +33,9 @@ The passage between the `durable-bar` markers in
 at `b405537`, under the same license.
 
 These files say in their own text that they are adapted from other upstream
-versions. The license is the same at `b405537`. Where no commit is given, the
-file doesn't record one:
+versions. The license is the same at `b405537`; it was not checked for the
+2026-11-09 copy of `main`. Where no commit is given, the file doesn't record
+one:
 
 | File in this plugin                                       | Upstream source                                                        |
 | --------------------------------------------------------- | ---------------------------------------------------------------------- |

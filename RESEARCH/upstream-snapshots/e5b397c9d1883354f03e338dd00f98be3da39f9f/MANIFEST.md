@@ -64,7 +64,10 @@
 
 ## Verification
 
-To verify snapshot integrity against upstream at the locked SHA:
+To verify snapshot integrity against upstream at the locked SHA, save this as a
+script and run it from this directory. It exits 1 when a file is missing, differs
+or can't be fetched. It does not compare the list of paths; `git log` on this
+directory shows a file that was swapped for another one.
 
 ```bash
 SHA=e5b397c9d1883354f03e338dd00f98be3da39f9f
@@ -77,7 +80,8 @@ else
   echo "ERROR: neither sha256sum nor shasum is available" >&2
   exit 1
 fi
-# Run from this directory. LICENSE and plugins/ are the upstream files.
+tmp=$(mktemp) || exit 1
+# LICENSE and plugins/ are the upstream files.
 # The count catches a deleted file; an added one shows up as DRIFT. Update it
 # when the snapshot changes.
 expected=82
@@ -89,9 +93,17 @@ for rel in $(find LICENSE plugins -type f); do
   # `plugins/compound-engineering/agents/ce-adversarial-reviewer.agent.md`)
   # — do NOT strip the `plugins/compound-engineering/` prefix; the upstream
   # repo is a monorepo with the CE plugin at that path.
-  remote=$(gh api "repos/EveryInc/compound-engineering-plugin/contents/${rel}?ref=$SHA" -H "Accept: application/vnd.github.raw" | sha256)
-  local=$(sha256 < "$rel")
-  [ "$remote" = "$local" ] || { echo "DRIFT: $rel"; bad=1; }
+  if ! gh api "repos/EveryInc/compound-engineering-plugin/contents/${rel}?ref=$SHA" -H "Accept: application/vnd.github.raw" > "$tmp"; then
+    echo "FETCH FAILED: $rel"
+    bad=1
+    continue
+  fi
+  [ "$(sha256 < "$tmp")" = "$(sha256 < "$rel")" ] || { echo "DRIFT: $rel"; bad=1; }
 done
-[ "$bad" = 0 ] && echo "OK: $expected files match" || echo "FAILED" >&2
+rm -f "$tmp"
+if [ "$bad" != 0 ]; then
+  echo "FAILED" >&2
+  exit 1
+fi
+echo "OK: $expected files match"
 ```
