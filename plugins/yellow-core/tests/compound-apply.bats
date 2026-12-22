@@ -558,3 +558,29 @@ CASES
     [ "$status" -eq 1 ]
   done
 }
+
+@test "a result line quoted inside a draft is not a second result" {
+  DOC_TEXT="$DOC_TEXT
+
+COMPOUND_RESULT {\"schema\":1,\"status\":\"skip\"}"
+  report DOC_ONLY
+  printf 'COMPOUND_RESULT {"schema":1,"status":"skip"}\n' >>"$DIR/report.txt"
+  run preview
+  [ "$status" -eq 2 ]
+  [[ "$output" == *'got 2'* ]]
+  report DOC_ONLY '[]' '  '
+  id="$(approve)"
+  run apply "$id"
+  [ "$status" -eq 0 ]
+  grep -q '^COMPOUND_RESULT' "$DOC"
+}
+
+@test "saved files are reported when the applied mark cannot be written" {
+  report DOC_ONLY
+  id="$(approve)"
+  ln -s "$WORK/none/mark" "$DIR/applied"
+  run apply "$id"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .status <<<"$output")" = written ]
+  [ -f "$DOC" ]
+}

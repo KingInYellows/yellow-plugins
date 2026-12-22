@@ -179,7 +179,17 @@ function openDir(dir) {
 /** Split the agent's report into its result object and its fenced drafts. */
 function parseReport(text) {
   const lines = text.split(/\r?\n/);
-  const heads = lines.filter((line) => line.trimStart().startsWith(RESULT));
+  // A draft may quote a result line, so count only those outside the drafts.
+  let inside = null;
+  const heads = lines.filter((line) => {
+    const text = line.trimStart();
+    const mark = /^--- (begin|end) (compound-(?:doc-\d+|memory)) ---/.exec(
+      text
+    );
+    if (mark && mark[1] === 'begin') inside ??= mark[2];
+    else if (mark && mark[2] === inside) inside = null;
+    return !inside && text.startsWith(RESULT);
+  });
   if (heads.length !== 1)
     throw new Refusal(
       `expected one ${RESULT.trim()} line, got ${heads.length}`
@@ -484,7 +494,7 @@ function preview(options) {
 }
 
 /** Publish whole files only, and never over a file that must not exist. */
-function publish(target, content, fresh) {
+function publish(target, content, fresh, check) {
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const temp = path.join(
     path.dirname(target),
@@ -493,6 +503,8 @@ function publish(target, content, fresh) {
   const mode = fresh ? 0o644 : fs.statSync(target).mode & 0o777;
   try {
     fs.writeFileSync(temp, content, { flag: 'wx', mode });
+    // Look again as late as possible, so a change by another writer is kept.
+    check();
     if (!fresh) fs.renameSync(temp, target);
     else {
       try {
@@ -548,10 +560,10 @@ function apply(options) {
   for (const [i, step] of steps.entries()) {
     if (files[i].state !== 'pending') continue;
     try {
-      // Look again right before each write; the earlier ones took time.
-      if (stateOf(step) !== 'pending')
-        throw new Error('changed since the preview');
-      publish(locate(step), step.content, step.before === null);
+      publish(locate(step), step.content, step.before === null, () => {
+        if (stateOf(step) !== 'pending')
+          throw new Error('changed since the preview');
+      });
       if (stateOf(step) !== 'written') throw new Error('did not read back');
       files[i].state = 'written';
     } catch (error) {
@@ -559,7 +571,11 @@ function apply(options) {
       return report(3, `${step.path}: ${error.message}`);
     }
   }
-  fs.writeFileSync(done, '', { mode: 0o600 });
+  try {
+    fs.writeFileSync(done, '', { mode: 0o600 });
+  } catch {
+    // Every file is saved. A repeated apply finds them so and writes nothing.
+  }
   return report(0);
 }
 

@@ -259,7 +259,9 @@ under "Applied".
 3. Go on only when it reports a saved solution doc. That path is the new entry.
    Verify it exists. After a cancel, a skip or an unsaved doc, archive nothing
    and record the entries as "kept, no successor saved".
-4. Archive each source entry: `mv` from
+4. If the saved path is itself one of the sources, `/flow:compound` amended that
+   entry. Leave it live and archive only the others. Archive each remaining
+   source entry: `mv` from
    `docs/solutions/<category>/<slug>.md` to
    `docs/solutions/archived/<category>/<slug>.md`. Preserve the
    directory structure — `archived/` mirrors the live tree's
