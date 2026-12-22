@@ -456,7 +456,8 @@ every later PR. The compounder drafts one learning per call, so go one PR at a
 time: for each PR that reached sub-step 14 with P0/P1/P2 findings, print its own
 `review-findings` block, with `#<PR>` in front of each file, and make Step 9a's
 `Skill` call (`/flow:compound --from-caller`), which asks before it writes. If
-the loaded command doesn't mention `--from-caller`, print Step 9a's
+the loaded command, apart from the argument you passed, doesn't mention
+`--from-caller`, print Step 9a's
 update-yellow-core warning once and compound no PR. On failure, log a warning
 and go on to the next PR. The checkout is the last PR's
 branch, so say above each earlier PR's block that a file missing here may exist

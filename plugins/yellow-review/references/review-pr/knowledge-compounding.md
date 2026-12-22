@@ -86,7 +86,8 @@ Skill(skill: "yellow-core:flow:compound", args: "--from-caller")
 ```
 
 If the command that loads doesn't mention `--from-caller`, yellow-core is too old
-to ask before it saves. Don't run its steps. Print
+to ask before it saves. The argument you passed also appears in that text and
+doesn't count. Don't run its steps. Print
 `[review:pr] Warning: knowledge compounding skipped, update yellow-core` and go
 on to Step 9b.
 
