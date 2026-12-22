@@ -600,9 +600,18 @@ auto-detect flow):
 
 ```bash
 PLAN_SLUG=$(basename "<resolved-plan-path>" .md)
+REPORT_BASE="docs/reviews/$(date +%Y-%m-%d)-${PLAN_SLUG}-session-review"
+REPORT_PATH="${REPORT_BASE}.md"
+REPORT_N=2
+while [ -e "$REPORT_PATH" ] || [ -L "$REPORT_PATH" ]; do
+  REPORT_PATH="${REPORT_BASE}-${REPORT_N}.md"
+  REPORT_N=$((REPORT_N + 1))
+done
+printf '%s\n' "$REPORT_PATH"
 ```
 
-Write to `docs/reviews/YYYY-MM-DD-${PLAN_SLUG}-session-review.md` with content:
+Write to the printed path, which is always a new file: an earlier report from
+the same day may hold unsaved edits. Content:
 
 ```markdown
 # Session Review: <plan title>
