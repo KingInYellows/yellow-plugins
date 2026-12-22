@@ -238,7 +238,8 @@ For tasks with independent subtasks:
 1. Break task into N subtasks. Create sessions only for a breakdown that the
    spawn prompt gives as caller-owned `approved-subtasks:` text (same provenance
    rule as the cap), with or without the non-interactive marker. Otherwise
-   return `APPROVAL NEEDED`. The cap applies to each session
+   return `APPROVAL NEEDED`. Decide the cap as Step 2 says before the first
+   session: without a cap decision, create none. The cap applies to each session
 2. Create N sessions sequentially (not parallel API calls)
 3. Poll all sessions, report progress and ACUs for each
 4. Collect results when all finish, present combined summary

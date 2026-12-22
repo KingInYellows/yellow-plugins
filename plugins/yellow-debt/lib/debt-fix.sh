@@ -153,6 +153,15 @@ preview() {
   # The host may base the worktree on the default branch, not on this one.
   git apply --check --index --whitespace=nowarn "$plan/fix.patch" 2>/dev/null \
     || die 'the fix does not apply to this branch, because its files differ from the version the agent worked on. Set worktree.baseRef to "head" in the Claude Code settings and try again.'
+  # The patch can still fit a file that differs elsewhere. Show and keep the
+  # change as it lands on this branch, not as the agent's version had it.
+  GIT_INDEX_FILE="$plan/index" git read-tree HEAD \
+    && GIT_INDEX_FILE="$plan/index" git apply --cached --whitespace=nowarn "$plan/fix.patch" \
+    && GIT_INDEX_FILE="$plan/index" git diff --cached --no-renames --no-ext-diff --no-textconv \
+      --no-color --binary --src-prefix=a/ --dst-prefix=b/ HEAD >"$plan/target.patch" \
+    && mv -- "$plan/target.patch" "$plan/fix.patch" \
+    || die 'cannot build the change for this branch'
+  rm -f -- "$plan/index"
 
   { git symbolic-ref HEAD && git rev-parse HEAD && printf '%s\n%s\n' "$((10#$id))" "$agent"; } >"$plan/meta" \
     || die 'cannot save the plan'

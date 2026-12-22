@@ -188,6 +188,21 @@ preview_ok() {
   [[ "$output" == *"does not apply to this branch"* ]]
 }
 
+@test "preview shows the change as it lands on this branch" {
+  # The agent's version lacks the five lines that this branch has at the top.
+  seq 1 20 > "$WT/app.ts"
+  git -C "$WT" commit -qam older
+  { printf 'top\n%.0s' 1 2 3 4 5; seq 1 20; } > app.ts
+  git commit -qam newer
+  sed 's/^10$/ten/' "$WT/app.ts" > "$BATS_TEST_TMPDIR/new" && cp "$BATS_TEST_TMPDIR/new" "$WT/app.ts"
+  run --separate-stderr fix preview 042 "$AGENT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"@@ -12,7 +12,7 @@"* ]]
+  run --separate-stderr fix apply 042 "$(plan_of "$output")" "$(sed -n 's/^digest: //p' <<<"$output")" github
+  [ "$status" -eq 0 ]
+  [ "$(sed -n 15p app.ts)" = ten ]
+}
+
 @test "a failed commit takes the fix back out" {
   preview_ok
   printf '#!/bin/sh\nexit 1\n' > .git/hooks/pre-commit

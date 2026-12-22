@@ -9,11 +9,13 @@ names. The agent writes files only. It cannot ask the user, so the command does.
 Clear the drafts of an earlier run and pick the report path:
 
 ```bash
+[ ! -L test-reports ] || { echo 'test-reports is a symlink' >&2; exit 1; }
 rm -f test-reports/issues.json test-reports/issues.md
 printf 'test-reports/%s.md\n' "$(date +%Y-%m-%d-%H-%M)"
 ```
 
-Spawn the reporter with the path that was printed:
+If this fails, report the error and stop. Otherwise spawn the reporter with the
+path that was printed:
 
 ```
 Agent(subagent_type="yellow-browser-test:testing:test-reporter", run_in_background=false): "Write the report for test-reports/results.json to {report path}, and issue drafts to test-reports/issues.json."

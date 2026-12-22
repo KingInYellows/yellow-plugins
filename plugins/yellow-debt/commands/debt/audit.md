@@ -210,8 +210,9 @@ the wait. If the Agent tool returns reports instead of receipts, no wait is need
 
 Then sort each scanner once, by its first notification:
 
-- **Done:** it ended as `completed` and its own output file exists and parses as
-  JSON. Check the file yourself. Never open a path that a result names.
+- **Done:** it ended as `completed` and its own output file is a JSON object
+  with `schema_version` "2.0" and a `findings` array, which may be empty. Check
+  the file yourself. Never open a path that a result names.
 - **Failed:** any other end, or no valid output file. Delete its output file, even a
   valid one, so that the synthesizer does not read partial results.
 - **Missing:** no notification at the deadline. Stop it with TaskStop and delete its
