@@ -1,6 +1,11 @@
 import { rmSync } from 'node:fs';
 
-import { GoalEngineError, type GoalErrorLocalCause } from './errors.js';
+import {
+  GoalEngineError,
+  redactSecrets,
+  describeEngineStderr,
+  type GoalErrorLocalCause,
+} from './errors.js';
 import { PINNED_ENGINE_VERSION } from './pin.js';
 import {
   APPROVED_RUN_SIGKILL_GRACE_MS,
@@ -411,6 +416,7 @@ function attachRunDiagnostics(
       terminationReason: err.terminationReason,
       gateKind: err.gateKind,
       localCause: err.localCause,
+      engineStderr: err.engineStderr,
     });
   }
   throw err;
@@ -1083,6 +1089,12 @@ async function runApproved(
   }
 }
 
+/** What the approved run got to, for errors raised after it. */
+interface ApprovedRunState {
+  started: boolean;
+  engineStderr?: string | undefined;
+}
+
 async function runRealInScratch(
   deps: ProtocolRuntimeDeps,
   input: ApprovedInput,
@@ -1104,13 +1116,24 @@ async function runRealInScratch(
     if (input.signal.aborted) onCallerAbort();
     else input.signal.addEventListener('abort', onCallerAbort, { once: true });
   }
+  const approvedRun: ApprovedRunState = { started: false };
   try {
-    return await runRealPhases(deps, input, scratchDir, {
-      controller,
-      deadlineAt,
-      localCause: () => localCause,
-      recordLocalCause,
-    });
+    return await runRealPhases(
+      deps,
+      input,
+      scratchDir,
+      {
+        controller,
+        deadlineAt,
+        localCause: () => localCause,
+        recordLocalCause,
+      },
+      approvedRun
+    );
+  } catch (err) {
+    throw approvedRun.started && err instanceof GoalEngineError
+      ? err.afterApprovedStart(approvedRun.engineStderr)
+      : err;
   } finally {
     input.signal?.removeEventListener('abort', onCallerAbort);
   }
@@ -1120,7 +1143,8 @@ async function runRealPhases(
   deps: ProtocolRuntimeDeps,
   input: ApprovedInput,
   scratchDir: string,
-  lifecycle: RunStubLifecycle
+  lifecycle: RunStubLifecycle,
+  approvedRun: ApprovedRunState
 ): Promise<RunRealResult> {
   const { controller, deadlineAt, recordLocalCause } = lifecycle;
 
@@ -1177,6 +1201,7 @@ async function runRealPhases(
       signal: versionResult.signal,
       stdout: versionResult.stdout,
       stderr: versionResult.stderr,
+      env,
     });
   }
   const engineVersion = validateVersionProbe(
@@ -1201,6 +1226,7 @@ async function runRealPhases(
       signal: capabilitiesResult.signal,
       stdout: capabilitiesResult.stdout,
       stderr: capabilitiesResult.stderr,
+      env,
     });
   }
   const discover =
@@ -1232,6 +1258,7 @@ async function runRealPhases(
       signal: manifestResult.signal,
       stdout: manifestResult.stdout,
       stderr: manifestResult.stderr,
+      env,
     });
   }
   const manifest = parseSingleJsonObject(
@@ -1303,6 +1330,7 @@ async function runRealPhases(
     return validator.started && !spendWatch.exceeded ? 'finish' : 'stop';
   };
   let runResult: ProtocolChildResult;
+  approvedRun.started = true;
   try {
     runResult = await runChild(
       runArgv,
@@ -1317,13 +1345,14 @@ async function runRealPhases(
         onOutputFailure,
       }
     );
+    approvedRun.engineStderr = describeEngineStderr(runResult.stderr);
   } catch (err) {
     attachRunDiagnostics(
       outputFailed && err instanceof GoalEngineError
         ? new GoalEngineError(
             err.code,
             `${err.message}. The approval may be used and money spent: check the spend ledger and bundle before another run`,
-            { localCause: err.localCause }
+            { localCause: err.localCause, engineStderr: err.engineStderr }
           )
         : err,
       validator.snapshot.runId,
@@ -1376,6 +1405,7 @@ async function runRealPhases(
         signal: runResult.signal,
         stdout: Buffer.alloc(0),
         stderr: runResult.stderr,
+        env,
       });
     }
     if (runResult.exitCode !== 1) {
@@ -1402,8 +1432,8 @@ async function runRealPhases(
       ...base,
       outcome: 'refused',
       eventCount: 0,
-      refusalCode: refusal.code,
-      refusalMessage: refusal.message,
+      refusalCode: redactSecrets(refusal.code, env),
+      refusalMessage: redactSecrets(refusal.message, env),
       ...(refusal.approvalId !== undefined
         ? { approvalId: refusal.approvalId }
         : {}),

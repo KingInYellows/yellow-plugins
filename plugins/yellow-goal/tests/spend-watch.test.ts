@@ -11,6 +11,11 @@ const spend = (attemptIndex: unknown, costUsd: unknown, extra = {}): string =>
     type: 'run.spend',
     payload: { attemptIndex, costUsd, exitClass: 'success', ...extra },
   })}\n`;
+/** An approved spend record of this many bytes, line end included. */
+const spendOfSize = (bytes: number): string => {
+  const note = 'x'.repeat(bytes - spend(1, 0.1, { note: '' }).length);
+  return spend(1, 0.1, { note });
+};
 const exceeded = (
   output: string,
   limits: ConstructorParameters<typeof SpendWatch>[0] = approved
@@ -50,6 +55,34 @@ describe('SpendWatch', () => {
       `${'x'.repeat(5000)}\n${spend(1, 1.5)}`,
       true,
     ],
+    ['a line that is not JSON', 'not-json\n', false],
+    ['an oversized line', `${'x'.repeat(5000)}\n`, false],
+    ['an unreadable spend record', '{"type":"run.spend",oops}\n', true],
+    [
+      'an oversized spend record',
+      spend(1, 0.1, { note: 'x'.repeat(5000) }),
+      true,
+    ],
+    [
+      'an unreadable line that only quotes the spend type',
+      `{${JSON.stringify('says "run.spend" here')}\n`,
+      false,
+    ],
+    [
+      'an oversized record that names the spend type in another field',
+      `{"type":"run.note","about":"run.spend","note":"${'x'.repeat(5000)}"}\n`,
+      false,
+    ],
+    ['a spend without a status', spend(1, 0.1, { exitClass: undefined }), true],
+    ['a spend with an odd status', spend(1, 0.1, { exitClass: 7 }), true],
+    ['a spend with a blank status', spend(1, 0.1, { exitClass: ' ' }), true],
+    ['a spend of the largest size', spendOfSize(1000), false],
+    ['a spend one byte too large', spendOfSize(1001), true],
+    [
+      'an oversized spend record that never ends',
+      spend(1, 0.1, { note: 'x'.repeat(5000) }).trimEnd(),
+      true,
+    ],
     ['an unterminated record', spend(1, 1.5).trimEnd(), false],
   ])('%s', (_name, output, expected) => {
     expect(exceeded(output)).toBe(expected);
@@ -71,6 +104,32 @@ describe('SpendWatch', () => {
   it('does not let a negative cost refill the balance', () => {
     expect(exceeded(spend(1, 1) + spend(2, -1))).toBe(true);
     expect(exceeded(spend(1, -1, { exitClass: 'x' }))).toBe(false);
+  });
+
+  it.each([
+    '{"a":"XX","type":"run.spend"}\n',
+    '{"type":"run.spend","a":"XX"}\n',
+    `{"a":"XX","type"${' '.repeat(50)}:\t${' '.repeat(50)}"run.spend"}\n`,
+  ])(
+    'finds the type of an oversized record split across chunks (%s)',
+    (line) => {
+      const watch = new SpendWatch(approved, 1000);
+      for (const byte of Buffer.from(line.replace('XX', 'x'.repeat(2000))))
+        watch.push(Buffer.from([byte]));
+      expect(watch.exceeded).toBe(true);
+    }
+  );
+
+  it('counts an oversized spend record once', () => {
+    const line = spend(1, 0, { note: 'x'.repeat(5000) });
+    expect(exceeded(line, { maxAttempts: 1 })).toBe(false);
+    expect(exceeded(line.repeat(2), { maxAttempts: 1 })).toBe(true);
+  });
+
+  it('counts one unreadable v2 spend and flags a second', () => {
+    const line = '{"type":"run.spend",oops}\n';
+    expect(exceeded(line, { maxAttempts: 1 })).toBe(false);
+    expect(exceeded(line.repeat(2), { maxAttempts: 1 })).toBe(true);
   });
 
   it('reads a record split across chunks', () => {

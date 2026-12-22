@@ -694,9 +694,13 @@ async function handleViolationRun(mode, start, event) {
     mode.startsWith('over-budget') ? 1.5 : 0.25,
     mode === 'over-budget' ? {} : { sequence: 9 }
   );
+  const unreadable = {
+    'late-framing': 'not-json\n',
+    'unreadable-spend': '{"type":"run.spend",oops}\n',
+  };
   await writeOut(
     serializeRecords([start]) +
-      (mode === 'late-framing' ? 'not-json\n' : serializeRecords([rejected]))
+      (unreadable[mode] ?? serializeRecords([rejected]))
   );
   if (mode === 'violation-then-overspend') {
     await delay(100);
@@ -707,6 +711,10 @@ async function handleViolationRun(mode, start, event) {
   await writeOut(`${'x'.repeat(1_048_576)}\n`);
   await delay(100);
   writeBundleRecord('fake-end.json', { endedBy });
+  await writeStderr({
+    code: 'RUN_WORKER_FAILED',
+    message: `fake end ${process.env.ANTHROPIC_API_KEY ?? ''}`,
+  });
   process.exit(endedBy === 'signal' ? 1 : 0);
 }
 
@@ -717,6 +725,7 @@ const VIOLATION_MODES = [
   'over-budget',
   'over-budget-bad-sequence',
   'violation-then-overspend',
+  'unreadable-spend',
 ];
 
 async function handleRealRun() {
@@ -824,10 +833,13 @@ async function handleRealRun() {
       approvalId,
     };
     exitCode = 1;
-  } else if (mode === 'refusal') {
+  } else if (mode === 'refusal' || mode === 'refusal-odd-code') {
     stderrError = {
-      code: 'APPROVAL_MISSING',
-      message: 'approval file is missing',
+      code:
+        mode === 'refusal'
+          ? 'APPROVAL_MISSING'
+          : `ODD ${process.env.ANTHROPIC_API_KEY}`,
+      message: `approval file is missing ${process.env.ANTHROPIC_API_KEY ?? ''}`,
     };
     exitCode = Number(process.env.FAKE_PROVIDER_EXIT_CODE || '1');
   } else if (mode === 'refusal-fragment') {

@@ -186,10 +186,36 @@ describe('spawnProtocolChild', () => {
               onOutputFailure: () => 'finish',
             }
           )
-        ).rejects.toMatchObject({ code: 'GOAL_PROTOCOL_TRANSPORT' });
+        ).rejects.toMatchObject({
+          code: 'GOAL_PROTOCOL_TRANSPORT',
+          engineStderr:
+            stream === 'stderr'
+              ? expect.stringMatching(/^\[withheld/)
+              : undefined,
+        });
         expect(fs.readFileSync(marker, 'utf8')).toBe('finished');
       }
     );
+
+    it.each([
+      ['early words\n', 'RUN_WORKER_FAILED: the worker run failed'],
+      ['Z'.repeat(20_000) + '\n', 'RUN_WORKER_FAILED: the worker run failed'],
+      ['no line end ', '[withheld: not a known engine error]'],
+    ])('reports the error that ends stderr (%#)', async (early, expected) => {
+      const err: unknown = await spawn(
+        `process.stderr.write(${JSON.stringify(early)});
+         process.stdout.write('a\\n');
+         const message = 'the engine key ' + process.env.ANTHROPIC_API_KEY;
+         const line = JSON.stringify({ error: { code: 'RUN_WORKER_FAILED', message } });
+         setTimeout(() => process.stderr.write(line + '\\n'), 100)`,
+        {
+          env: { ...process.env, ANTHROPIC_API_KEY: 'plain-test-key' },
+          onStdout: reject,
+          onOutputFailure: () => 'finish',
+        }
+      ).catch((error: unknown) => error);
+      expect(err).toMatchObject({ engineStderr: expected });
+    });
 
     it('stops the child with SIGTERM and waits for its cleanup', async () => {
       await expect(

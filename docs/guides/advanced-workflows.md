@@ -66,8 +66,8 @@ tasks, then `/flow:work` to implement.
    atomic and persist if interrupted.
 
 3. **`/debt:fix`** — Agent-driven remediation of a specific accepted finding.
-   The debt-fixer agent proposes changes and requires human approval before
-   committing. **One finding at a time** — for batch processing, triage first to
+   The debt-fixer agent works in its own worktree. The command shows the diff
+   and asks before it applies and commits the fix. **One finding at a time** — for batch processing, triage first to
    mark multiple findings as "ready", then run fix on each sequentially.
 
 4. **`/debt:sync`** — Push accepted (ready) findings to Linear as issues.

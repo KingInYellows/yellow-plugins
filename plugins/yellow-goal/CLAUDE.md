@@ -63,14 +63,23 @@ agreement) as independent observable-data checks, never copied engine schemas.
 `src/provider-process.ts` is the async engine child transport: closed stdin,
 credential-free scratch HOME/TMPDIR, bounded stdout/stderr bytes, one absolute
 deadline and AbortSignal shared by the `version`, `capabilities` and `run`
-phases, SIGTERM then SIGKILL after 5 s, exactly-once settlement.
+phases, SIGTERM then SIGKILL after 5 s (30 s for an approved run),
+exactly-once settlement.
 An approved run (`run-real`, `run-target-bound`) has used its approval, so
 rejected or oversized output never SIGKILLs it. After a valid `run.start` the
 engine finishes under its own caps. Before one, it gets SIGTERM. It also gets
 SIGTERM when any spend record, even one after the rejected output, goes past the
-approved attempts or v3 budget (`src/spend-watch.ts`). SIGKILL waits
-30 s, because the engine gives its own process groups 5 s. The command still
-reports the protocol error, never success. Stub runs and probes are killed.
+approved attempts or v3 budget (`src/spend-watch.ts`). An oversized or
+unparsable line that names the `run.spend` type counts as a spend of unknown
+cost. Other garbage does not stop the run. SIGKILL waits 30 s after any
+SIGTERM to an approved run, Ctrl-C and the deadline included, because the
+engine gives its own process groups 5 s. The command still
+reports the protocol error, never success. Errors raised after an approved run
+started are never `retryable`, and `engineStderr` names the
+engine error code that ends stderr, in our own words (`ENGINE_ERRORS` in
+`src/errors.ts`; update it with the pin). Engine-written stderr text is withheld
+from it, because no pattern recognizes every secret.
+Stub runs and probes are killed.
 `runtime.runStub` applies the error precedence: transport, then a local
 cancellation/deadline with a valid terminal agreement, then incompatible/invalid
 protocol, then the engine terminal (`GOAL_RUN_*`). Results carry only the

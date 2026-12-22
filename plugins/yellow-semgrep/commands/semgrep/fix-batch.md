@@ -124,7 +124,7 @@ For each finding, execute the per-finding workflow from `/semgrep:fix`:
 3. Check git state
 4. Read context
 5. Determine fix strategy (autofix → syntax check → LLM fallback)
-6. Apply fix (with user approval)
+6. Ask for approval, then apply (Steps 7b and 8). "Start batch" approves no fix
 7. Verify fix (spawn scan-verifier)
 8. Commit
 9. Update triage state

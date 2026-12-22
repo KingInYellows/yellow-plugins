@@ -94,7 +94,9 @@ not fixing, kept so a re-audit does not bring it back)
 
 ### `/debt:fix <id | path>`
 
-Agent-driven remediation of a specific finding with human approval.
+Agent-driven remediation of a specific finding with human approval. The agent
+works in its own git worktree, so your checkout does not change before you
+approve.
 
 ```bash
 # Fix a specific todo by id or path
@@ -102,7 +104,10 @@ Agent-driven remediation of a specific finding with human approval.
 /debt:fix todos/debt/042-ready-high-complexity.md
 ```
 
-**Safety:** Shows diff and requires explicit approval before committing.
+**Safety:** Shows the exact diff and asks before anything is applied, committed
+or submitted. It refuses changes outside the finding's `affected_files`, and
+refuses to apply when the branch changed after you saw the diff. Run it on a
+clean branch that is not the default branch.
 
 ### `/debt:status [--json]`
 
@@ -193,9 +198,9 @@ from v1.0 `suggested_remediation`).]
 ```
 
 **Schema mapping:** the on-disk `affected_files` array key is intentionally
-retained for backward compatibility with `debt-fixer.md` Step 3; see the "v2.0 →
-todo frontmatter mapping" table in `audit-synthesizer.md` Step 7 for the full
-v2.0 (in-memory) → frontmatter (on-disk) mapping.
+retained for backward compatibility with `debt-fixer.md` and `lib/debt-fix.sh`;
+see the "v2.0 → todo frontmatter mapping" table in `audit-synthesizer.md` Step 7
+for the full v2.0 (in-memory) → frontmatter (on-disk) mapping.
 
 ## State Machine
 
@@ -271,7 +276,9 @@ No configuration required. Optional Linear sync settings stored in
 
 - All path arguments validated (rejects `..`, `/`, `~`)
 - Scanner agents include prompt injection fencing
-- Fix agent requires human approval before commits
+- `/debt:fix` asks for approval; the fix agent cannot ask, run commands or
+  commit
+- `/debt:audit` asks before it replaces pending todos from an earlier audit
 - State transitions are atomic with file locks
 - Scanner outputs excluded from version control
 - ast-grep values go through temporary files, never shell text. The complexity
@@ -299,7 +306,10 @@ No configuration required. Optional Linear sync settings stored in
 
 - Scanners are LLM-based, not deterministic static analysis
 - Large codebases (100K+ LOC) require chunking
-- Fix agent modifies working directory — commit/stash first
+- `/debt:fix` needs a clean checkout — commit/stash first
+- Claude Code bases an agent's worktree on the default branch. If a file differs
+  on your branch, the fix may not apply: set `worktree.baseRef` to `"head"` in
+  the Claude Code settings
 - Concurrent audits not supported (single-user CLI)
 
 ## Error Recovery

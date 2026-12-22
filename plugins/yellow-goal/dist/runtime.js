@@ -221,6 +221,7 @@ function attachRunDiagnostics(err, runId, eventCount) {
             terminationReason: err.terminationReason,
             gateKind: err.gateKind,
             localCause: err.localCause,
+            engineStderr: err.engineStderr,
         });
     }
     throw err;
@@ -689,19 +690,25 @@ async function runRealInScratch(deps, input, scratchDir) {
         else
             input.signal.addEventListener('abort', onCallerAbort, { once: true });
     }
+    const approvedRun = { started: false };
     try {
         return await runRealPhases(deps, input, scratchDir, {
             controller,
             deadlineAt,
             localCause: () => localCause,
             recordLocalCause,
-        });
+        }, approvedRun);
+    }
+    catch (err) {
+        throw approvedRun.started && err instanceof errors_js_1.GoalEngineError
+            ? err.afterApprovedStart(approvedRun.engineStderr)
+            : err;
     }
     finally {
         input.signal?.removeEventListener('abort', onCallerAbort);
     }
 }
-async function runRealPhases(deps, input, scratchDir, lifecycle) {
+async function runRealPhases(deps, input, scratchDir, lifecycle, approvedRun) {
     const { controller, deadlineAt, recordLocalCause } = lifecycle;
     function checkNotCancelled() {
         const cause = lifecycle.localCause();
@@ -746,6 +753,7 @@ async function runRealPhases(deps, input, scratchDir, lifecycle) {
             signal: versionResult.signal,
             stdout: versionResult.stdout,
             stderr: versionResult.stderr,
+            env,
         });
     }
     const engineVersion = (0, provider_protocol_js_1.validateVersionProbe)((0, provider_protocol_js_1.parseSingleJsonObject)(versionResult.stdout, 'version probe', provider_protocol_js_1.CONSUMER_LIMITS.bootstrapMaxStdoutBytes), pin_js_1.PINNED_ENGINE_VERSION);
@@ -759,6 +767,7 @@ async function runRealPhases(deps, input, scratchDir, lifecycle) {
             signal: capabilitiesResult.signal,
             stdout: capabilitiesResult.stdout,
             stderr: capabilitiesResult.stderr,
+            env,
         });
     }
     const discover = protocol === 'v3' ? provider_protocol_js_1.validateTargetCapabilities : provider_protocol_js_1.validateCapabilities;
@@ -781,6 +790,7 @@ async function runRealPhases(deps, input, scratchDir, lifecycle) {
             signal: manifestResult.signal,
             stdout: manifestResult.stdout,
             stderr: manifestResult.stderr,
+            env,
         });
     }
     const manifest = (0, provider_protocol_js_1.parseSingleJsonObject)(manifestResult.stdout, 'run manifest', provider_protocol_js_1.CONSUMER_LIMITS.bootstrapMaxStdoutBytes);
@@ -836,6 +846,7 @@ async function runRealPhases(deps, input, scratchDir, lifecycle) {
         return validator.started && !spendWatch.exceeded ? 'finish' : 'stop';
     };
     let runResult;
+    approvedRun.started = true;
     try {
         runResult = await runChild(runArgv, {
             maxStdoutBytes: provider_protocol_js_1.CONSUMER_LIMITS.maxStdoutBytes,
@@ -845,10 +856,11 @@ async function runRealPhases(deps, input, scratchDir, lifecycle) {
             tapStdout: (chunk) => spendWatch.push(chunk),
             onOutputFailure,
         });
+        approvedRun.engineStderr = (0, errors_js_1.describeEngineStderr)(runResult.stderr);
     }
     catch (err) {
         attachRunDiagnostics(outputFailed && err instanceof errors_js_1.GoalEngineError
-            ? new errors_js_1.GoalEngineError(err.code, `${err.message}. The approval may be used and money spent: check the spend ledger and bundle before another run`, { localCause: err.localCause })
+            ? new errors_js_1.GoalEngineError(err.code, `${err.message}. The approval may be used and money spent: check the spend ledger and bundle before another run`, { localCause: err.localCause, engineStderr: err.engineStderr })
             : err, validator.snapshot.runId, validator.snapshot.eventCount);
     }
     if (!runResult.forcedKill &&
@@ -884,6 +896,7 @@ async function runRealPhases(deps, input, scratchDir, lifecycle) {
                 signal: runResult.signal,
                 stdout: Buffer.alloc(0),
                 stderr: runResult.stderr,
+                env,
             });
         }
         if (runResult.exitCode !== 1) {
@@ -900,8 +913,8 @@ async function runRealPhases(deps, input, scratchDir, lifecycle) {
             ...base,
             outcome: 'refused',
             eventCount: 0,
-            refusalCode: refusal.code,
-            refusalMessage: refusal.message,
+            refusalCode: (0, errors_js_1.redactSecrets)(refusal.code, env),
+            refusalMessage: (0, errors_js_1.redactSecrets)(refusal.message, env),
             ...(refusal.approvalId !== undefined
                 ? { approvalId: refusal.approvalId }
                 : {}),

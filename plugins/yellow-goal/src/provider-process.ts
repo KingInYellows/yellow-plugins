@@ -10,7 +10,11 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { GoalEngineError } from './errors.js';
+import {
+  GoalEngineError,
+  STDERR_TAIL_BYTES,
+  describeEngineStderr,
+} from './errors.js';
 
 const SIGKILL_GRACE_MS = 5000;
 /**
@@ -55,12 +59,14 @@ export interface SpawnProtocolChildOptions {
   readonly killGraceMs?: number;
   /**
    * When supplied, an output failure (a thrown `onStdout`, a stream error or
-   * a byte-bound overflow) no longer SIGKILLs the child. Later output reaches
-   * only `tapStdout`, and the promise rejects with that failure once the child
-   * closes, or {@link PIPE_DRAIN_MS} after it exits. `finish` leaves the child running under the same deadline and
-   * abort signal; `stop` sends SIGTERM first. Asked again after each later
-   * stdout chunk, so a run left to finish can still be stopped. A stdout read
-   * error always sends SIGTERM: later output can no longer be watched.
+   * a byte-bound overflow) no longer SIGKILLs the child. Later stdout reaches
+   * only `tapStdout`, and only the end of stderr is kept. The promise rejects
+   * with that failure and what stderr reports once the child closes, or
+   * {@link PIPE_DRAIN_MS} after it exits. `finish` leaves the child running
+   * under the same deadline and abort signal; `stop` sends SIGTERM first.
+   * Asked again after each later stdout chunk, so a run left to finish can
+   * still be stopped. A stdout read error always sends SIGTERM: later output
+   * can no longer be watched.
    */
   readonly onOutputFailure?: () => 'finish' | 'stop';
 }
@@ -90,12 +96,15 @@ function mapSpawnError(error: NodeJS.ErrnoException): GoalEngineError {
  * Spawn one protocol child under one shared abort signal and one absolute
  * deadline. Cancellation (either the signal firing or the deadline
  * elapsing) is recorded as a local cause before SIGTERM; a child that
- * ignores SIGTERM for {@link SIGKILL_GRACE_MS} is escalated to SIGKILL.
- * The promise settles exactly once, on `close`, except for spawn/stream
- * errors and byte-bound overflow, which reject immediately after best-effort
- * SIGKILL (unless `onOutputFailure` defers that rejection to `close`).
- * Every timer and every active listener is released at settlement; only inert no-op `error` guards stay attached so a late pipe or kill()
- * error after settlement can never surface as an unhandled event.
+ * ignores SIGTERM for `killGraceMs` (default {@link SIGKILL_GRACE_MS}) is
+ * escalated to SIGKILL. The promise settles exactly once, on `close`, except
+ * for spawn/stream errors and byte-bound overflow, which reject immediately
+ * after best-effort SIGKILL. With `onOutputFailure`, an output failure instead
+ * rejects on `close`, or {@link PIPE_DRAIN_MS} after the child exits if a
+ * descendant still holds its pipes. Every timer and every active listener is
+ * released at settlement; only inert no-op `error` guards stay attached so a
+ * late pipe or kill() error after settlement can never surface as an
+ * unhandled event.
  */
 export function spawnProtocolChild(
   opts: SpawnProtocolChildOptions
@@ -260,9 +269,19 @@ export function spawnProtocolChild(
       }
     };
     const onStderrData = (chunk: Buffer): void => {
-      if (settled || outputFailure !== undefined) return;
+      if (settled) return;
+      if (outputFailure !== undefined) {
+        const all = Buffer.concat([...stderrChunks, chunk]);
+        stderrChunks.splice(
+          0,
+          stderrChunks.length,
+          all.subarray(-STDERR_TAIL_BYTES)
+        );
+        return;
+      }
       stderrBytes += chunk.length;
       if (stderrBytes > opts.limits.maxStderrBytes) {
+        stderrChunks.push(chunk);
         failOutput(
           new GoalEngineError(
             'GOAL_PROTOCOL_TRANSPORT',
@@ -302,7 +321,10 @@ export function spawnProtocolChild(
             new GoalEngineError(
               failure.code,
               `${failure.message}; later output was discarded until the engine ended (${end})`,
-              { localCause }
+              {
+                localCause,
+                engineStderr: describeEngineStderr(Buffer.concat(stderrChunks)),
+              }
             )
           )
         );

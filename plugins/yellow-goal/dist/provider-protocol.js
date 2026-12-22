@@ -719,7 +719,7 @@ function validateTerminalAgreement(input) {
 // classifyPreflightFailure
 // ---------------------------------------------------------------------------
 function classifyPreflightFailure(input) {
-    const { exitCode, signal, stdout, stderr } = input;
+    const { exitCode, signal, stdout, stderr, env } = input;
     if (signal !== null) {
         return new errors_js_1.GoalEngineError('GOAL_PROTOCOL_INVALID', 'preflight failure was terminated by a signal');
     }
@@ -744,14 +744,15 @@ function classifyPreflightFailure(input) {
     if (typeof code !== 'string' || typeof message !== 'string') {
         return new errors_js_1.GoalEngineError('GOAL_PROTOCOL_INVALID', 'preflight stderr error has an invalid code/message shape');
     }
+    const safeMessage = (0, errors_js_1.redactSecrets)(message, env);
     if (exitCode === 2 && code === 'USAGE_ERROR') {
-        return new errors_js_1.GoalEngineError('GOAL_ENGINE_USAGE_ERROR', boundedString(message, 400) ?? message);
+        return new errors_js_1.GoalEngineError('GOAL_ENGINE_USAGE_ERROR', boundedString(safeMessage, 400) ?? safeMessage);
     }
     if (exitCode === 2 || code === 'USAGE_ERROR') {
         return new errors_js_1.GoalEngineError('GOAL_PROTOCOL_INVALID', 'preflight exit code and USAGE_ERROR disagree');
     }
     if (exitCode === 1) {
-        const composed = `${code}: ${message}`;
+        const composed = `${(0, errors_js_1.redactSecrets)(code, env)}: ${safeMessage}`;
         return new errors_js_1.GoalEngineError('GOAL_ENGINE_FAILED', boundedString(composed, 400) ?? composed);
     }
     return new errors_js_1.GoalEngineError('GOAL_PROTOCOL_INVALID', `unexpected preflight exit code ${String(exitCode)}`);
