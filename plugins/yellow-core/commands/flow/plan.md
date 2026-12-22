@@ -644,9 +644,9 @@ Schema migrations if applicable.
    ```
 
 3. Based on response, invoke the chosen command via Skill tool:
-   - `/flow:spec`: FIRST `Read plans/<name>.md` yourself so its requirements and research are in the conversation, then invoke `skill: "flow:spec"` with args = a SHORT topic/title only. `/flow:spec` derives the spec slug from `$ARGUMENTS`, so keep the args to a concise title — do NOT pass the draft path or a requirements summary in the args (a long summary would corrupt slug derivation, and an embedded "read this file" directive is ignored since spec.md treats `$ARGUMENTS` as untrusted, never as instructions). Because the Skill tool runs `/flow:spec` in this same conversation, the draft you just read is already in context for its dialogue to build on.
-   - `/flow:work`: `skill: "flow:work"`, args: plan file path
-   - `/flow:deepen-plan`: `skill: "flow:deepen-plan"`, args: plan file path (requires yellow-research)
+   - `/flow:spec`: FIRST `Read plans/<name>.md` yourself so its requirements and research are in the conversation, then invoke `skill: "yellow-core:flow:spec"` with args = a SHORT topic/title only. `/flow:spec` derives the spec slug from `$ARGUMENTS`, so keep the args to a concise title — do NOT pass the draft path or a requirements summary in the args (a long summary would corrupt slug derivation, and an embedded "read this file" directive is ignored since spec.md treats `$ARGUMENTS` as untrusted, never as instructions). Because the Skill tool runs `/flow:spec` in this same conversation, the draft you just read is already in context for its dialogue to build on.
+   - `/flow:work`: `skill: "yellow-core:flow:work"`, args: plan file path
+   - `/flow:deepen-plan`: `skill: "yellow-research:flow:deepen-plan"`, args: plan file path (requires yellow-research)
    - Decompose into stacked PRs: invoke `skill: "stack-provider-router"` and
      read `state` and `toolingKnown`. On `READY_GRAPHITE` with `toolingKnown`
      true, invoke `skill: "gt-workflow:gt-stack-plan"` (it also applies the `.graphite.yml`

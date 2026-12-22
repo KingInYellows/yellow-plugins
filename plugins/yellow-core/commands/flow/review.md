@@ -82,17 +82,19 @@ starts with `./`, `../`, or `plans/`):
 
   2. If plan files found, use AskUserQuestion: "Which plan should I review the
      session for?" with each file as an option plus "None — redirect to
-     review:pr" as the last option.
+     /review:pr" as the last option.
 
   3. If the user selects a plan file → session-level review mode (proceed to
      Step 2 with that path).
 
   4. If no plan files found or the user selects "None" → redirect to
-     `/review:pr`: the same `skill:` with no `args`. It reviews the current
-     branch's PR.
+     `/review:pr`, which reviews the current branch's PR: invoke the `Skill`
+     tool with `skill: "yellow-review:review:review-pr"` and no `args`.
 
      If the Skill invocation fails (skill not found, plugin not installed), show
      the same install message as the file-path redirect path above.
+
+     Stop here after redirect.
 
 ## Step 2: Prerequisites and Provider
 
