@@ -76,9 +76,11 @@ python3 scripts/eval/review-gate/losses.py --work "$WORK" > losses-<date>.md
 | `unobservable`            | The run is missing or incomplete, or the trace cannot settle it |
 
 `--summary summary.json` reads an old summary. It can only confirm hits, so
-every miss there is `unobservable`. The worksheet says so when it cannot place
-any miss; do not draw a conclusion from one that does. The titles can quote
-reviewed code, so read it before committing.
+every miss there is `unobservable`. It refuses a summary whose `grading_set`
+differs from today's cases and controls; run it from the commit that graded the
+summary, or point `--cases` and `--controls` at that corpus. The worksheet says
+so when it cannot place any miss; do not draw a conclusion from one that does.
+The titles can quote reviewed code, so read it before committing.
 
 ## Cases and controls
 

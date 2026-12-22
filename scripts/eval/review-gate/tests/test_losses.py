@@ -110,12 +110,15 @@ class SummaryTest(unittest.TestCase):
             {"id": "c", "kind": "case", "hits": [True, False], "unmatched": [item(line=9), item(file="o")]},
             {"id": "k", "kind": "control", "unmatched": []}],
             "incomplete": [{"id": "i", "why": "x"}], "missing": ["m"]}
-        self.goldens = {"c": [GOLDEN, GOLDEN], "i": [GOLDEN], "m": [GOLDEN]}
+        self.items = {rid: {"kind": "case", "golden": [dict(GOLDEN) for _ in range(n)]}
+                      for rid, n in (("c", 2), ("i", 1), ("m", 1))}
+        self.summary["grading_set"] = ls.rg.grading_set(self.items)
 
     def read(self):
         with open(self.path, "w", encoding="utf-8") as handle:
             json.dump(self.summary, handle)
-        return ls.worksheet(ls.from_summary(self.path, self.goldens))
+        with mock.patch.object(ls, "items_for", return_value=self.items):
+            return ls.worksheet(ls.from_summary(self.path, "", ""))
 
     def test_a_miss_is_unobservable_and_every_entry_counts_once(self):
         sheet = self.read()
@@ -127,20 +130,37 @@ class SummaryTest(unittest.TestCase):
         self.assertIn("Draw no conclusion", ls.markdown(sheet, "s", "d"))
 
     def test_a_changed_case_file_is_refused(self):
-        self.goldens["c"] = [GOLDEN]
-        with self.assertRaises(SystemExit):
+        # The same number of entries, so only the hash can tell.
+        self.items["c"]["golden"][0]["line"] = 7
+        with self.assertRaisesRegex(SystemExit, "changed since this summary"):
             self.read()
+
+    def test_a_summary_that_cannot_prove_its_cases_is_refused(self):
+        del self.summary["grading_set"]
+        with self.assertRaisesRegex(SystemExit, "changed since this summary"):
+            self.read()
+
+    def test_only_the_synthetic_controls_that_ran_get_a_head(self):
+        docs = [("synthetic", {"id": i, "repo": "o/r"}, i + ".json") for i in ("ran", "idle")]
+        with mock.patch.object(ls.rg, "load_items", return_value=docs), \
+                mock.patch.object(ls.rg, "repo_dirs", return_value={"o/r": "."}), \
+                mock.patch.object(ls.rg, "synthetic_head", return_value="abc"):
+            items = ls.items_for({"rows": [{"id": "ran"}]}, "", "")
+        self.assertEqual({i: d.get("head") for i, d in items.items()}, {"ran": "abc", "idle": None})
 
     def test_grader_1_rows_without_hits_are_unobservable(self):
         del self.summary["rows"][0]["hits"]
         self.assertEqual(self.read()["counts"][ls.UNKNOWN], 4)
 
     def test_reading_a_summary_leaves_it_unchanged(self):
-        self.goldens = {d["id"]: d["golden"] for k, d, _ in
-                        ls.rg.load_items(os.path.join(ROOT, "cases"), "") if k == "case"}
-        rid, golden = next(iter(self.goldens.items()))
-        self.summary = {"rows": [{"id": rid, "kind": "case", "hits": [True] * len(golden)}]}
-        self.read()
+        folders = [os.path.join(ROOT, name) for name in ("cases", "controls")]
+        summary = {"rows": []}
+        items = ls.items_for(summary, *folders)
+        rid, golden = next((i, d["golden"]) for i, d in items.items() if d["kind"] == "case")
+        summary = {"rows": [{"id": rid, "kind": "case", "hits": [True] * len(golden)}],
+                   "grading_set": ls.rg.grading_set(items)}
+        with open(self.path, "w", encoding="utf-8") as handle:
+            json.dump(summary, handle)
         with open(self.path, "rb") as handle:
             before = handle.read()
         with contextlib.redirect_stdout(io.StringIO()) as out:

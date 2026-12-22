@@ -139,11 +139,38 @@ def from_work(work):
     return out
 
 
-def from_summary(path, goldens):
+def summary_ids(summary):
+    ids = [r["id"] for r in summary["rows"]] + [p["id"] for p in summary.get("incomplete") or []]
+    return set(ids + list(summary.get("missing") or []))
+
+
+@rg._git_context()
+def items_for(summary, cases_dir, controls_dir):
+    """items.json as prepare wrote it for this summary. prepare gives only the
+    synthetic controls it runs a head, so an --only run hashes the rest without."""
+    items, ran = {}, summary_ids(summary)
+    for kind, doc, path in rg.load_items(cases_dir, controls_dir):
+        items[doc["id"]] = {"kind": kind, **doc}
+        if kind == "synthetic" and doc["id"] in ran:
+            repo_dir = rg.repo_dirs([]).get(doc["repo"])
+            if not repo_dir:
+                sys.exit("losses: no checkout for %s" % doc["repo"])
+            items[doc["id"]]["head"] = rg.synthetic_head(repo_dir, doc, rg.patch_path(path, doc))
+    return items
+
+
+def from_summary(path, cases_dir, controls_dir):
     """A summary keeps each hit flag and the Important findings no golden entry
-    matched. Nits and dropped findings are gone, so a miss is unobservable."""
+    matched. Nits and dropped findings are gone, so a miss is unobservable.
+    The flags are positional, so they mean something only for the definitions
+    they were graded against."""
     with open(path, encoding="utf-8") as handle:
         summary = json.load(handle)
+    items = items_for(summary, cases_dir, controls_dir)
+    if rg.grading_set(items) != summary.get("grading_set"):
+        sys.exit("losses: the cases and controls changed since this summary (grading_set %s, now %s); "
+                 "read it from the commit it was graded at" % (summary.get("grading_set"), rg.grading_set(items)))
+    goldens = {rid: d["golden"] for rid, d in items.items() if d["kind"] == "case"}
     out, source = [], os.path.basename(path)
     for i, row in enumerate(summary["rows"]):
         if row["kind"] != "case":
@@ -210,13 +237,13 @@ def main(argv=None):
     group.add_argument("--work")
     group.add_argument("--summary")
     p.add_argument("--cases", default=os.path.join(HERE, "cases"))
+    p.add_argument("--controls", default=os.path.join(HERE, "controls"))
     p.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
     a = p.parse_args(argv)
     if a.work:
         entries, source = from_work(a.work), os.path.join(a.work, "matrix.json")
     else:
-        goldens = {doc["id"]: doc["golden"] for kind, doc, _ in rg.load_items(a.cases, "") if kind == "case"}
-        entries, source = from_summary(a.summary, goldens), a.summary
+        entries, source = from_summary(a.summary, a.cases, a.controls), a.summary
     sheet = worksheet(entries)
     with open(source, "rb") as handle:
         digest = hashlib.sha256(handle.read()).hexdigest()
