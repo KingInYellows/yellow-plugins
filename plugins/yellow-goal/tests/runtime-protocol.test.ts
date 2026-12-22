@@ -875,6 +875,7 @@ describe('runReal — deadline and child environment', () => {
         'GOAL_PROTOCOL_INVALID'
       );
       expect(err.message).toContain('check the spend ledger and bundle');
+      expect(err.engineStderr).toContain('fake end');
       expect(
         JSON.parse(
           fs.readFileSync(path.join(bundleDir, 'fake-end.json'), 'utf8')
@@ -882,6 +883,22 @@ describe('runReal — deadline and child environment', () => {
       ).toEqual({ endedBy });
     }
   );
+
+  it('gives only the approved run 30 s between SIGTERM and SIGKILL', async () => {
+    const delays = await parentTimerDelays(() =>
+      expectGoalError(
+        runReal(
+          realDeps(),
+          realInput({
+            approvalPath: path.join(scratchBase, 'mode-start-violation.json'),
+          })
+        ),
+        'GOAL_PROTOCOL_INVALID'
+      )
+    );
+    expect(delays).toContain(30_000);
+    expect(delays).not.toContain(5000);
+  });
 
   it('rejects a refusal that exits with a status other than 1', async () => {
     const err = await expectGoalError(

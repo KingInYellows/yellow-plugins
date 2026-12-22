@@ -186,10 +186,24 @@ describe('spawnProtocolChild', () => {
               onOutputFailure: () => 'finish',
             }
           )
-        ).rejects.toMatchObject({ code: 'GOAL_PROTOCOL_TRANSPORT' });
+        ).rejects.toMatchObject({
+          code: 'GOAL_PROTOCOL_TRANSPORT',
+          engineStderr:
+            stream === 'stderr' ? expect.stringMatching(/^a+$/) : undefined,
+        });
         expect(fs.readFileSync(marker, 'utf8')).toBe('finished');
       }
     );
+
+    it('reports the end of stderr from before and after the failure', async () => {
+      const err: unknown = await spawn(
+        "process.stderr.write('early '); process.stdout.write('a\\n'); setTimeout(() => process.stderr.write('b'.repeat(20) + ' late'), 100)",
+        { onStdout: reject, onOutputFailure: () => 'finish' }
+      ).catch((error: unknown) => error);
+      expect(err).toMatchObject({
+        engineStderr: `early ${'b'.repeat(20)} late`,
+      });
+    });
 
     it('stops the child with SIGTERM and waits for its cleanup', async () => {
       await expect(

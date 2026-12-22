@@ -26,11 +26,20 @@ function isOverBudget(caps, attemptIndex, spentUsd, costUsd) {
         return true;
     return costUsd > Math.min(microDollars(caps.perActionUsd), remaining) / 1e6;
 }
+/**
+ * How an unescaped `run.spend` type value looks on a raw line. Text inside
+ * another string value has escaped quotes, so it does not match.
+ */
+const SPEND_TYPE = '"run.spend"';
+/** Stands in for a spend record that cannot be read: a success of unknown
+ *  cost, which is over any checked budget. */
+const UNREADABLE_SPEND = { exitClass: 'success' };
 class SpendWatch {
     approved;
     maxRecordBytes;
     pending = '';
     skipping = false;
+    skippedSpend = false;
     attempts = 0;
     spentUsd = 0;
     attemptFailed = false;
@@ -43,7 +52,11 @@ class SpendWatch {
     get exceeded() {
         return this.pastApproval;
     }
-    /** Never throws: lines that are not spend records are skipped. */
+    /**
+     * Never throws. A line that is oversized or not JSON is skipped, because
+     * garbage alone must not end an approved run, unless it names the spend
+     * type. Then it counts as a spend of unknown cost.
+     */
     push(chunk) {
         // latin1 keeps one character per byte; the fields read here are ASCII.
         const lines = chunk.toString('latin1').split('\n');
@@ -52,20 +65,22 @@ class SpendWatch {
             this.append(line);
             if (!this.skipping)
                 this.readLine(this.pending);
+            else if (this.skippedSpend)
+                this.readSpend(UNREADABLE_SPEND);
             this.pending = '';
             this.skipping = false;
+            this.skippedSpend = false;
         }
         this.append(rest);
     }
     append(part) {
-        if (this.skipping)
-            return;
-        if (this.pending.length + part.length > this.maxRecordBytes) {
-            this.pending = '';
-            this.skipping = true;
-            return;
-        }
         this.pending += part;
+        if (!this.skipping && this.pending.length <= this.maxRecordBytes)
+            return;
+        this.skipping = true;
+        this.skippedSpend ||= this.pending.includes(SPEND_TYPE);
+        // Keep just enough to find a type value split across chunks.
+        this.pending = this.pending.slice(1 - SPEND_TYPE.length);
     }
     readLine(line) {
         let record;
@@ -73,12 +88,14 @@ class SpendWatch {
             record = JSON.parse(line);
         }
         catch {
+            if (line.includes(SPEND_TYPE))
+                this.readSpend(UNREADABLE_SPEND);
             return;
         }
         if (!(0, provider_protocol_js_1.isPlainObject)(record) || record['type'] !== 'run.spend')
             return;
         const payload = record['payload'];
-        this.readSpend((0, provider_protocol_js_1.isPlainObject)(payload) ? payload : {});
+        this.readSpend((0, provider_protocol_js_1.isPlainObject)(payload) ? payload : UNREADABLE_SPEND);
     }
     readSpend(payload) {
         const { attemptIndex, costUsd, exitClass } = payload;

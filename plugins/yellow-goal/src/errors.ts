@@ -33,6 +33,8 @@ export interface GoalError {
   readonly terminationReason?: string;
   readonly gateKind?: string;
   readonly localCause?: GoalErrorLocalCause;
+  /** Untrusted end of the engine's stderr; see {@link stderrExcerpt}. */
+  readonly engineStderr?: string;
 }
 
 interface CodeDefaults {
@@ -52,9 +54,22 @@ export interface GoalErrorExtras {
   readonly terminationReason?: string;
   readonly gateKind?: string;
   readonly localCause?: GoalErrorLocalCause;
+  /** Untrusted end of the engine's stderr; see {@link stderrExcerpt}. */
+  readonly engineStderr?: string;
 }
 
 const MAX_DIAGNOSTIC_STRING = 200;
+const MAX_STDERR_EXCERPT = 1000;
+
+/** The end of the engine's stderr on one line, without control or formatting
+ *  characters, or undefined when it holds no text. */
+export function stderrExcerpt(stderr: Buffer | undefined): string | undefined {
+  const text = stderr
+    ?.toString('utf8')
+    .replace(/[\p{Cc}\p{Cf}]+/gu, ' ')
+    .trim();
+  return text ? text.slice(-MAX_STDERR_EXCERPT) : undefined;
+}
 
 function capDiagnostic(value: string | undefined): string | undefined {
   if (value === undefined) return undefined;
@@ -149,6 +164,18 @@ const CODE_TABLE: Record<GoalErrorCode, CodeDefaults> = {
   },
 };
 
+/** Replaces the per-code advice once an approved run has been started: a
+ *  retry would need a new approval and could spend twice. */
+const APPROVED_RUN_RECOVERY_ACTION =
+  'Do not retry with this approval: it may be used and money spent. Check the spend ledger and bundle, and report any protocol error, before a run with a new approval.';
+
+/** Codes that prove the engine never got as far as reading the approval. */
+const RUN_NEVER_STARTED: readonly GoalErrorCode[] = [
+  'GOAL_ENGINE_MISSING',
+  'GOAL_ENGINE_UNRUNNABLE',
+  'GOAL_ENGINE_USAGE_ERROR',
+];
+
 export class GoalEngineError extends Error {
   readonly code: GoalErrorCode;
   readonly retryable: boolean;
@@ -161,17 +188,19 @@ export class GoalEngineError extends Error {
   readonly terminationReason: string | undefined;
   readonly gateKind: string | undefined;
   readonly localCause: GoalErrorLocalCause | undefined;
+  readonly engineStderr: string | undefined;
 
   constructor(
     code: GoalErrorCode,
     message: string,
-    extras: GoalErrorExtras = {}
+    extras: GoalErrorExtras = {},
+    defaults: CodeDefaults = CODE_TABLE[code]
   ) {
     super(message);
     this.name = 'GoalEngineError';
     this.code = code;
-    this.retryable = CODE_TABLE[code].retryable;
-    this.recoveryAction = CODE_TABLE[code].recoveryAction;
+    this.retryable = defaults.retryable;
+    this.recoveryAction = defaults.recoveryAction;
     this.engineVersion = extras.engineVersion;
     this.pinnedVersion = extras.pinnedVersion;
     this.runId = capDiagnostic(extras.runId);
@@ -180,6 +209,18 @@ export class GoalEngineError extends Error {
     this.terminationReason = capDiagnostic(extras.terminationReason);
     this.gateKind = capDiagnostic(extras.gateKind);
     this.localCause = extras.localCause;
+    this.engineStderr = extras.engineStderr;
+  }
+
+  /** This error as reported once the approved run had been started. */
+  afterApprovedStart(stderr: Buffer | undefined): GoalEngineError {
+    if (RUN_NEVER_STARTED.includes(this.code)) return this;
+    return new GoalEngineError(
+      this.code,
+      this.message,
+      { ...this, engineStderr: this.engineStderr ?? stderrExcerpt(stderr) },
+      { retryable: false, recoveryAction: APPROVED_RUN_RECOVERY_ACTION }
+    );
   }
 
   toJson(): GoalError {
@@ -204,6 +245,9 @@ export class GoalEngineError extends Error {
         : {}),
       ...(this.gateKind !== undefined ? { gateKind: this.gateKind } : {}),
       ...(this.localCause !== undefined ? { localCause: this.localCause } : {}),
+      ...(this.engineStderr !== undefined
+        ? { engineStderr: this.engineStderr }
+        : {}),
     };
   }
 }

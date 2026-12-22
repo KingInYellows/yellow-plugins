@@ -411,6 +411,7 @@ function attachRunDiagnostics(
       terminationReason: err.terminationReason,
       gateKind: err.gateKind,
       localCause: err.localCause,
+      engineStderr: err.engineStderr,
     });
   }
   throw err;
@@ -1083,6 +1084,12 @@ async function runApproved(
   }
 }
 
+/** What the approved run got to, for errors raised after it. */
+interface ApprovedRunState {
+  started: boolean;
+  stderr?: Buffer;
+}
+
 async function runRealInScratch(
   deps: ProtocolRuntimeDeps,
   input: ApprovedInput,
@@ -1104,13 +1111,24 @@ async function runRealInScratch(
     if (input.signal.aborted) onCallerAbort();
     else input.signal.addEventListener('abort', onCallerAbort, { once: true });
   }
+  const approvedRun: ApprovedRunState = { started: false };
   try {
-    return await runRealPhases(deps, input, scratchDir, {
-      controller,
-      deadlineAt,
-      localCause: () => localCause,
-      recordLocalCause,
-    });
+    return await runRealPhases(
+      deps,
+      input,
+      scratchDir,
+      {
+        controller,
+        deadlineAt,
+        localCause: () => localCause,
+        recordLocalCause,
+      },
+      approvedRun
+    );
+  } catch (err) {
+    throw approvedRun.started && err instanceof GoalEngineError
+      ? err.afterApprovedStart(approvedRun.stderr)
+      : err;
   } finally {
     input.signal?.removeEventListener('abort', onCallerAbort);
   }
@@ -1120,7 +1138,8 @@ async function runRealPhases(
   deps: ProtocolRuntimeDeps,
   input: ApprovedInput,
   scratchDir: string,
-  lifecycle: RunStubLifecycle
+  lifecycle: RunStubLifecycle,
+  approvedRun: ApprovedRunState
 ): Promise<RunRealResult> {
   const { controller, deadlineAt, recordLocalCause } = lifecycle;
 
@@ -1303,6 +1322,7 @@ async function runRealPhases(
     return validator.started && !spendWatch.exceeded ? 'finish' : 'stop';
   };
   let runResult: ProtocolChildResult;
+  approvedRun.started = true;
   try {
     runResult = await runChild(
       runArgv,
@@ -1317,13 +1337,14 @@ async function runRealPhases(
         onOutputFailure,
       }
     );
+    approvedRun.stderr = runResult.stderr;
   } catch (err) {
     attachRunDiagnostics(
       outputFailed && err instanceof GoalEngineError
         ? new GoalEngineError(
             err.code,
             `${err.message}. The approval may be used and money spent: check the spend ledger and bundle before another run`,
-            { localCause: err.localCause }
+            { localCause: err.localCause, engineStderr: err.engineStderr }
           )
         : err,
       validator.snapshot.runId,

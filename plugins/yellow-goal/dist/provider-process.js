@@ -26,6 +26,8 @@ exports.APPROVED_RUN_SIGKILL_GRACE_MS = 30_000;
 /** How long a surviving descendant may hold the pipes open after the child
  *  itself ended with a pending output failure. */
 const PIPE_DRAIN_MS = 2000;
+/** How much stderr is kept for diagnostics once output has failed. */
+const FAILED_STDERR_TAIL_BYTES = 4096;
 function mapSpawnError(error) {
     switch (error.code) {
         case 'ENOENT':
@@ -41,12 +43,15 @@ function mapSpawnError(error) {
  * Spawn one protocol child under one shared abort signal and one absolute
  * deadline. Cancellation (either the signal firing or the deadline
  * elapsing) is recorded as a local cause before SIGTERM; a child that
- * ignores SIGTERM for {@link SIGKILL_GRACE_MS} is escalated to SIGKILL.
- * The promise settles exactly once, on `close`, except for spawn/stream
- * errors and byte-bound overflow, which reject immediately after best-effort
- * SIGKILL (unless `onOutputFailure` defers that rejection to `close`).
- * Every timer and every active listener is released at settlement; only inert no-op `error` guards stay attached so a late pipe or kill()
- * error after settlement can never surface as an unhandled event.
+ * ignores SIGTERM for `killGraceMs` (default {@link SIGKILL_GRACE_MS}) is
+ * escalated to SIGKILL. The promise settles exactly once, on `close`, except
+ * for spawn/stream errors and byte-bound overflow, which reject immediately
+ * after best-effort SIGKILL. With `onOutputFailure`, an output failure instead
+ * rejects on `close`, or {@link PIPE_DRAIN_MS} after the child exits if a
+ * descendant still holds its pipes. Every timer and every active listener is
+ * released at settlement; only inert no-op `error` guards stay attached so a
+ * late pipe or kill() error after settlement can never surface as an
+ * unhandled event.
  */
 function spawnProtocolChild(opts) {
     return new Promise((resolve, reject) => {
@@ -199,10 +204,16 @@ function spawnProtocolChild(opts) {
             }
         };
         const onStderrData = (chunk) => {
-            if (settled || outputFailure !== undefined)
+            if (settled)
                 return;
+            if (outputFailure !== undefined) {
+                const tail = Buffer.concat([...stderrChunks, chunk]).subarray(-FAILED_STDERR_TAIL_BYTES);
+                stderrChunks.splice(0, stderrChunks.length, tail);
+                return;
+            }
             stderrBytes += chunk.length;
             if (stderrBytes > opts.limits.maxStderrBytes) {
+                stderrChunks.push(chunk);
                 failOutput(new errors_js_1.GoalEngineError('GOAL_PROTOCOL_TRANSPORT', 'stderr exceeded its byte bound'));
                 return;
             }
@@ -220,7 +231,10 @@ function spawnProtocolChild(opts) {
             const failure = outputFailure;
             if (failure !== undefined) {
                 const end = signal ?? `exit ${String(code)}`;
-                finish(() => reject(new errors_js_1.GoalEngineError(failure.code, `${failure.message}; later output was discarded until the engine ended (${end})`, { localCause })));
+                finish(() => reject(new errors_js_1.GoalEngineError(failure.code, `${failure.message}; later output was discarded until the engine ended (${end})`, {
+                    localCause,
+                    engineStderr: (0, errors_js_1.stderrExcerpt)(Buffer.concat(stderrChunks)),
+                })));
                 return;
             }
             finish(() => resolve({

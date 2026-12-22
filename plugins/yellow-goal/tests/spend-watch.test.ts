@@ -50,6 +50,19 @@ describe('SpendWatch', () => {
       `${'x'.repeat(5000)}\n${spend(1, 1.5)}`,
       true,
     ],
+    ['a line that is not JSON', 'not-json\n', false],
+    ['an oversized line', `${'x'.repeat(5000)}\n`, false],
+    ['an unreadable spend record', '{"type":"run.spend",oops}\n', true],
+    [
+      'an oversized spend record',
+      spend(1, 0.1, { note: 'x'.repeat(5000) }),
+      true,
+    ],
+    [
+      'an unreadable line that only quotes the spend type',
+      `{${JSON.stringify('says "run.spend" here')}\n`,
+      false,
+    ],
     ['an unterminated record', spend(1, 1.5).trimEnd(), false],
   ])('%s', (_name, output, expected) => {
     expect(exceeded(output)).toBe(expected);
@@ -71,6 +84,25 @@ describe('SpendWatch', () => {
   it('does not let a negative cost refill the balance', () => {
     expect(exceeded(spend(1, 1) + spend(2, -1))).toBe(true);
     expect(exceeded(spend(1, -1, { exitClass: 'x' }))).toBe(false);
+  });
+
+  it.each([
+    '{"a":"XX","type":"run.spend"}\n',
+    '{"type":"run.spend","a":"XX"}\n',
+  ])(
+    'finds the type of an oversized record split across chunks (%s)',
+    (line) => {
+      const watch = new SpendWatch(approved, 1000);
+      for (const byte of Buffer.from(line.replace('XX', 'x'.repeat(2000))))
+        watch.push(Buffer.from([byte]));
+      expect(watch.exceeded).toBe(true);
+    }
+  );
+
+  it('counts one unreadable v2 spend and flags a second', () => {
+    const line = '{"type":"run.spend",oops}\n';
+    expect(exceeded(line, { maxAttempts: 1 })).toBe(false);
+    expect(exceeded(line.repeat(2), { maxAttempts: 1 })).toBe(true);
   });
 
   it('reads a record split across chunks', () => {

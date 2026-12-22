@@ -921,6 +921,7 @@ describe('run-target-bound validation boundaries', () => {
     ['over-budget', 'signal'],
     ['over-budget-bad-sequence', 'signal'],
     ['violation-then-overspend', 'signal'],
+    ['unreadable-spend', 'signal'],
   ])(
     'lets the engine reach its own end after rejected output (%s)',
     async (mode, endedBy) => {
@@ -933,6 +934,7 @@ describe('run-target-bound validation boundaries', () => {
         error: {
           code: 'GOAL_PROTOCOL_INVALID',
           message: expect.stringContaining('check the spend ledger and bundle'),
+          engineStderr: expect.stringContaining('fake end'),
         },
       });
       expect(body).not.toHaveProperty('outcome');
@@ -1088,7 +1090,11 @@ describe('run-target-bound validation boundaries', () => {
       expect(result.exitCode).toBe(1);
       expect(parseSingleJsonLine(result.stdout)).toMatchObject({
         ok: false,
-        error: { code: 'GOAL_PROTOCOL_TRANSPORT' },
+        error: {
+          code: 'GOAL_PROTOCOL_TRANSPORT',
+          retryable: false,
+          recoveryAction: expect.stringContaining('Check the spend ledger'),
+        },
       });
     }
   );

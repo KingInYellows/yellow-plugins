@@ -108,6 +108,9 @@ the engine reports `incompleteBundle`, identify its directory as incomplete
 and report any rollback status. A failed rollback requires local inspection.
 Never present this evidence as a verified result. If
 the stream is invalid, interrupted or missing a summary, report the error
-and leave spend and publication status unknown. The engine is left to finish
-after invalid output, so this error can arrive late and the approval is used. Ask the operator to inspect
-the ledger and bundle before any further attempt.
+and leave spend and publication status unknown. After invalid output the
+engine is left to finish, so this error can arrive late. It is asked to stop
+instead if it never reported a valid `run.start`, or if a spend record went
+past the approval or could not be read. Either way the approval may be used.
+Include `engineStderr` inside the fence when present. Ask the operator to
+inspect the ledger and bundle before any further attempt.

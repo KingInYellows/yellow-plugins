@@ -221,6 +221,7 @@ function attachRunDiagnostics(err, runId, eventCount) {
             terminationReason: err.terminationReason,
             gateKind: err.gateKind,
             localCause: err.localCause,
+            engineStderr: err.engineStderr,
         });
     }
     throw err;
@@ -689,19 +690,25 @@ async function runRealInScratch(deps, input, scratchDir) {
         else
             input.signal.addEventListener('abort', onCallerAbort, { once: true });
     }
+    const approvedRun = { started: false };
     try {
         return await runRealPhases(deps, input, scratchDir, {
             controller,
             deadlineAt,
             localCause: () => localCause,
             recordLocalCause,
-        });
+        }, approvedRun);
+    }
+    catch (err) {
+        throw approvedRun.started && err instanceof errors_js_1.GoalEngineError
+            ? err.afterApprovedStart(approvedRun.stderr)
+            : err;
     }
     finally {
         input.signal?.removeEventListener('abort', onCallerAbort);
     }
 }
-async function runRealPhases(deps, input, scratchDir, lifecycle) {
+async function runRealPhases(deps, input, scratchDir, lifecycle, approvedRun) {
     const { controller, deadlineAt, recordLocalCause } = lifecycle;
     function checkNotCancelled() {
         const cause = lifecycle.localCause();
@@ -836,6 +843,7 @@ async function runRealPhases(deps, input, scratchDir, lifecycle) {
         return validator.started && !spendWatch.exceeded ? 'finish' : 'stop';
     };
     let runResult;
+    approvedRun.started = true;
     try {
         runResult = await runChild(runArgv, {
             maxStdoutBytes: provider_protocol_js_1.CONSUMER_LIMITS.maxStdoutBytes,
@@ -845,10 +853,11 @@ async function runRealPhases(deps, input, scratchDir, lifecycle) {
             tapStdout: (chunk) => spendWatch.push(chunk),
             onOutputFailure,
         });
+        approvedRun.stderr = runResult.stderr;
     }
     catch (err) {
         attachRunDiagnostics(outputFailed && err instanceof errors_js_1.GoalEngineError
-            ? new errors_js_1.GoalEngineError(err.code, `${err.message}. The approval may be used and money spent: check the spend ledger and bundle before another run`, { localCause: err.localCause })
+            ? new errors_js_1.GoalEngineError(err.code, `${err.message}. The approval may be used and money spent: check the spend ledger and bundle before another run`, { localCause: err.localCause, engineStderr: err.engineStderr })
             : err, validator.snapshot.runId, validator.snapshot.eventCount);
     }
     if (!runResult.forcedKill &&

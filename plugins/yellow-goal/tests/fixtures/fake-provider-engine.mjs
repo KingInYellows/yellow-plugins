@@ -694,9 +694,13 @@ async function handleViolationRun(mode, start, event) {
     mode.startsWith('over-budget') ? 1.5 : 0.25,
     mode === 'over-budget' ? {} : { sequence: 9 }
   );
+  const unreadable = {
+    'late-framing': 'not-json\n',
+    'unreadable-spend': '{"type":"run.spend",oops}\n',
+  };
   await writeOut(
     serializeRecords([start]) +
-      (mode === 'late-framing' ? 'not-json\n' : serializeRecords([rejected]))
+      (unreadable[mode] ?? serializeRecords([rejected]))
   );
   if (mode === 'violation-then-overspend') {
     await delay(100);
@@ -707,6 +711,7 @@ async function handleViolationRun(mode, start, event) {
   await writeOut(`${'x'.repeat(1_048_576)}\n`);
   await delay(100);
   writeBundleRecord('fake-end.json', { endedBy });
+  await writeStderr({ code: 'RUN_WORKER_FAILED', message: 'fake end' });
   process.exit(endedBy === 'signal' ? 1 : 0);
 }
 
@@ -717,6 +722,7 @@ const VIOLATION_MODES = [
   'over-budget',
   'over-budget-bad-sequence',
   'violation-then-overspend',
+  'unreadable-spend',
 ];
 
 async function handleRealRun() {

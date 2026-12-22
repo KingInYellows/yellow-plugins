@@ -258,6 +258,24 @@ module.main(["--github-actions","write","api",sys.argv[2],"--save"])
     }
   );
 
+  it('keeps the template checkout pin on the major version of claude.yml', () => {
+    const pin = (text: string) =>
+      text.match(/actions\/checkout@([a-f0-9]{40}) # v(\d+)(\.\d+\.\d+)$/m);
+    const template = pin(run(fence('preview api')));
+    const installed = pin(
+      readFileSync(
+        resolve(__dirname, '../../.github/workflows/claude.yml'),
+        'utf8'
+      )
+    );
+    expect(template).not.toBeNull();
+    expect(installed).not.toBeNull();
+    // Dependabot's minor and patch bumps may run ahead of the template.
+    expect(template![2]).toBe(installed![2]);
+    if (template![3] === installed![3])
+      expect(template![1]).toBe(installed![1]);
+  });
+
   it.each(choices)(
     'requires the selected %s credential before checkout',
     (mode, input, secret) => {
