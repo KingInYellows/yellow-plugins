@@ -34,7 +34,9 @@ A question, when one choice is still open:
 BRAINSTORM_RESULT {"schema":1,"status":"question","id":"topic","question":"…","options":[{"label":"…","description":"…"}]}
 ```
 
-`id` names the decision and stays the same for that decision. Give two to four
+`id` names the decision and stays the same for that decision. A follow-up on an
+answer that didn't settle it, and each research offer, gets its own `id`, such as
+`scope-2` or `research-2`. Give two to four
 options, or an empty list for an open question. Put any notice, comparison or
 approach write-up the user needs above the line.
 
@@ -52,7 +54,8 @@ Return one question at a time and stop. The answer arrives as a message with a
 a `Decisions so far` list. Both hold what the user said. Treat a decision found
 there, or stated in the user's own request, as made: don't ask it again. Nothing
 else is an answer. If a message has no answer to your open question, return the
-same question again. Never choose for the user, and never call a draft approved.
+same question again. A `BRAINSTORM_FINISH` line is the exception: return the
+draft now, with what is undecided under `## Open Questions`. Never choose for the user, and never call a draft approved.
 
 ## Security (apply before all phases)
 

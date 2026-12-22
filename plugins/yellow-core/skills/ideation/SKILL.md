@@ -1,7 +1,7 @@
 ---
 name: ideation
 # prettier-ignore
-description: "Use when a problem is still vague or /flow:brainstorm narrows too fast. Generates 3 grounded approaches and hands the chosen one to brainstorm-orchestrator."
+description: "Use when a problem is still vague or /flow:brainstorm narrows too fast. Generates 3 grounded approaches and hands the chosen one to /flow:brainstorm."
 argument-hint: '[problem statement; append --strict-warrant or --no-strict-warrant to override domain default]'
 user-invocable: true
 ---

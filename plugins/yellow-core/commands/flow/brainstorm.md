@@ -89,7 +89,8 @@ each `id`, question and answer, in the user's words.
   SendMessage and wait for its next result. If SendMessage is unavailable or
   its result isn't `"success":true`, start a new agent with the same request plus
   the list as `Decisions so far`.
-- **Already on the list:** send the recorded answer without asking again.
+- **Already on the list:** send the recorded answer without asking again, once
+  per `id`. If the agent asks it again after that, ask the user.
 - **Dismissed, "Stop here", or an error from AskUserQuestion:** say "Brainstorm
   stopped. Nothing is saved.", list the decisions so far, and stop.
 - **No AskUserQuestion in this session:** print the open question and its
@@ -97,8 +98,9 @@ each `id`, question and answer, in the user's words.
 
 Never answer for the user. If the request was empty and the user's typed topic has
 fewer than 3 words, print "[brainstorm] A topic is required to continue." and
-stop; a short "Yes" that confirms a given topic is fine. After 15 answers, tell
-the agent to return its draft with the rest under `## Open Questions`.
+stop; a short "Yes" that confirms a given topic is fine. After 15 answers, send
+`BRAINSTORM_FINISH` the same way and don't ask further questions. If the agent
+still returns a question, say so, state that nothing is saved, and stop.
 
 ## Save
 
