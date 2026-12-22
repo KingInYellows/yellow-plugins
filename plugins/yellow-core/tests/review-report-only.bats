@@ -124,6 +124,8 @@ check() { # check <status> [versions]
   run node "$PLUGIN_DIR/lib/review-report-only.js"
   [ "$(jq -r .status <<<"$output")" = supported ]
   grep -qF 'exactly `--report-only`' "$PLUGIN_DIR/../yellow-review/commands/review/review-pr.md"
+  # Phase 5 looks for this path to tell a current command from an old one.
+  grep -qF 'references/review-pr/report-only.md' "$PLUGIN_DIR/../yellow-review/commands/review/review-pr.md"
 }
 
 @test "Phase 5 checks first, passes the flag and never retries without it" {
@@ -131,7 +133,7 @@ check() { # check <status> [versions]
   [[ "$phase" == *'lib/review-report-only.js"'*'only when `status` is `supported`'*'`<PR#> --report-only`'* ]]
   [[ "$phase" == *'Never call `/review:pr` without `--report-only`'* ]]
   [[ "$phase" != *'only the PR number'* ]]
-  [[ "$phase" == *"doesn't document \`--report-only\`, follow none of it"* ]]
+  [[ "$phase" == *"doesn't tell you to read \`references/review-pr/report-only.md\`, follow none of it"* ]]
   for word in missing unsupported unknown; do [[ "$phase" == *"**\`$word\`"* ]]; done
   [[ "$phase" == *'review failed: `<error>`'* ]]
 }

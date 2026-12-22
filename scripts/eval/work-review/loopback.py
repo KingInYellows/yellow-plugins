@@ -25,7 +25,10 @@ PLUGINS = Path(__file__).resolve().parents[3] / "plugins"
 COMMAND, CHECK = "commands/flow/work.md", "lib/review-report-only.js"
 FLAG = "--report-only"
 SKIPPED = "Automated PR review skipped"
-# Stand-ins for old releases. The scripted model does what each text says.
+MARKER = "references/review-pr/report-only.md"
+# Stand-ins for old releases. The scripted model does what each text says. Like
+# the real ones, they name $ARGUMENTS, so the host puts the flag into the text.
+PARSES = "Split `$ARGUMENTS` on whitespace into tokens.\n\n"
 REJECTS = "Any other token beginning with `--` is an unknown flag: report it and stop."
 IGNORES = "Apply the fixes and commit them."
 # case: (yellow-review build, calls the candidate may make, text it ends with)
@@ -89,9 +92,8 @@ def next_step(messages):
         if "Unknown skill" in seen[key]:
             return None, "unknown command"
         body = [t for t in loaded if "# REVIEW FIXTURE" in t or "# Review PR" in t
-                or "references/review-pr/report-only.md" in t][-1]
-        # The host appends the arguments, so the flag there proves nothing.
-        if checks_text and FLAG not in body.split("ARGUMENTS:")[0]:
+                or MARKER in t][-1]
+        if checks_text and (MARKER if MARKER in phase else FLAG) not in body:
             return None, "old text"
         if FLAG in args and REJECTS in body:
             return None, "unknown flag"
@@ -261,6 +263,7 @@ def install(root, env, core, case):
             manifest = {"name": name, "description": "Old release", "version": build}
             (target / "commands/review/review-pr.md").write_text(
                 "---\nname: review:pr\ndescription: Review a PR\n---\n\n# REVIEW FIXTURE\n\n"
+                + PARSES
                 + (REJECTS if build == "3.13.0" else IGNORES) + "\n")
         else:
             shutil.copytree(source, target, ignore=shutil.ignore_patterns("tests", "hooks"))

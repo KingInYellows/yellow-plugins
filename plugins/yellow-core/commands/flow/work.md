@@ -1190,8 +1190,9 @@ step 5. Phase 4 becomes a summary phase:
    listed name. Start one review only.
 
    A session keeps the commands it started with, even after a plugin update. If
-   the text that loads doesn't document `--report-only`, follow none of it. The
-   arguments appended to that text don't count.
+   the text that loads doesn't tell you to read
+   `references/review-pr/report-only.md`, follow none of it. A `--report-only` in
+   that text proves nothing, because the host puts your arguments into it.
 
    `/review:pr` selects review agents adaptively and reports findings without
    editing, committing or pushing; this phase does not own the tree once the PR
@@ -1208,7 +1209,7 @@ step 5. Phase 4 becomes a summary phase:
    - **`unsupported`, or an unknown-flag error:** "Automated PR review skipped:
      a read-only review needs yellow-review 3.14.0 or later (found `<versions>`).
      Update it, or review the PR manually."
-   - **The loaded text doesn't document `--report-only`:** "Automated PR review
+   - **The loaded text doesn't name `report-only.md`:** "Automated PR review
      skipped: this session still runs an older yellow-review. Run
      `/reload-plugins`, or review the PR manually."
    - **`unknown`, or the check itself failed:** "Automated PR review skipped:
