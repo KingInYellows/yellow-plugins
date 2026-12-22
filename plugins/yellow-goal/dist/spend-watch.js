@@ -27,10 +27,12 @@ function isOverBudget(caps, attemptIndex, spentUsd, costUsd) {
     return costUsd > Math.min(microDollars(caps.perActionUsd), remaining) / 1e6;
 }
 /**
- * How an unescaped `run.spend` type value looks on a raw line. Text inside
- * another string value has escaped quotes, so it does not match.
+ * How a `run.spend` type field looks on a raw line. Text inside another string
+ * value has escaped quotes, so it does not match.
  */
-const SPEND_TYPE = '"run.spend"';
+const SPEND_TYPE = /"type"\s{0,4}:\s{0,4}"run\.spend"/;
+/** One less than the longest text that {@link SPEND_TYPE} matches. */
+const SPEND_TYPE_OVERLAP = 25;
 /** Stands in for a spend record that cannot be read: a success of unknown
  *  cost, which is over any checked budget. */
 const UNREADABLE_SPEND = { exitClass: 'success' };
@@ -77,12 +79,12 @@ class SpendWatch {
             return;
         this.skipping = true;
         // Counted at once, because the line may never end.
-        if (!this.skippedSpend && this.pending.includes(SPEND_TYPE)) {
+        if (!this.skippedSpend && SPEND_TYPE.test(this.pending)) {
             this.skippedSpend = true;
             this.readSpend(UNREADABLE_SPEND);
         }
         // Keep just enough to find a type value split across chunks.
-        this.pending = this.pending.slice(1 - SPEND_TYPE.length);
+        this.pending = this.pending.slice(-SPEND_TYPE_OVERLAP);
     }
     readLine(line) {
         let record;
@@ -90,7 +92,7 @@ class SpendWatch {
             record = JSON.parse(line);
         }
         catch {
-            if (line.includes(SPEND_TYPE))
+            if (SPEND_TYPE.test(line))
                 this.readSpend(UNREADABLE_SPEND);
             return;
         }
@@ -106,15 +108,20 @@ class SpendWatch {
         // A failed attempt ends the run, so any spend after one is unapproved.
         if (attempt > this.approved.maxAttempts || this.attemptFailed)
             this.pastApproval = true;
-        this.attemptFailed = exitClass !== 'success';
+        // Only a readable status shows that the engine failed the attempt.
+        const hasStatus = typeof exitClass === 'string' && exitClass !== '';
+        this.attemptFailed = hasStatus && exitClass !== 'success';
         // A garbled cost counts as unmetered, so it cannot refill the balance.
-        const cost = typeof costUsd === 'number' && Number.isFinite(costUsd) && costUsd >= 0
+        const cost = hasStatus &&
+            typeof costUsd === 'number' &&
+            Number.isFinite(costUsd) &&
+            costUsd >= 0
             ? costUsd
             : null;
         // An attempt the engine already failed may report a cost over its cap.
         const { caps } = this.approved;
         if (caps !== undefined &&
-            exitClass === 'success' &&
+            !this.attemptFailed &&
             isOverBudget(caps, attempt, this.spentUsd, cost))
             this.pastApproval = true;
         this.spentUsd += cost ?? 0;

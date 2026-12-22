@@ -24,9 +24,9 @@ export const APPROVED_RUN_SIGKILL_GRACE_MS = 30_000;
  *  itself ended with a pending output failure. */
 const PIPE_DRAIN_MS = 2000;
 
-/** How much stderr is kept once output has failed: enough for
- *  {@link stderrExcerpt} to see that it is too long to show. */
-const FAILED_STDERR_TAIL_BYTES = MAX_REDACT_LENGTH + 1;
+/** How much stderr is kept once output has failed; {@link stderrExcerpt}
+ *  reads no more. */
+const FAILED_STDERR_TAIL_BYTES = MAX_REDACT_LENGTH;
 
 export interface ProtocolChildResult {
   readonly exitCode: number | null;

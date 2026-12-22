@@ -189,38 +189,32 @@ describe('spawnProtocolChild', () => {
         ).rejects.toMatchObject({
           code: 'GOAL_PROTOCOL_TRANSPORT',
           engineStderr:
-            stream === 'stderr' ? expect.stringMatching(/^a+$/) : undefined,
+            stream === 'stderr'
+              ? expect.stringMatching(/^\[withheld/)
+              : undefined,
         });
         expect(fs.readFileSync(marker, 'utf8')).toBe('finished');
       }
     );
 
-    it('reports the end of stderr from before and after the failure', async () => {
-      const err: unknown = await spawn(
-        "process.stderr.write('early '); process.stdout.write('a\\n'); setTimeout(() => process.stderr.write('b'.repeat(20) + ' late'), 100)",
-        { onStdout: reject, onOutputFailure: () => 'finish' }
-      ).catch((error: unknown) => error);
-      expect(err).toMatchObject({
-        engineStderr: `early ${'b'.repeat(20)} late`,
-      });
-    });
-
     it.each([
-      [900, /^Z{900} the engine key \[REDACTED\]$/],
-      [20_000, /^\[withheld: longer than 16384 bytes\]$/],
-    ])('redacts stderr after %i bytes', async (size, expected) => {
-      const key = `sk-ant-${'Ab1'.repeat(12)}`;
+      ['early words\n', 'X: the engine key [REDACTED]'],
+      ['Z'.repeat(20_000) + '\n', 'X: the engine key [REDACTED]'],
+      ['no line end ', '[withheld: not a structured engine error]'],
+    ])('reports the error that ends stderr (%#)', async (early, expected) => {
       const err: unknown = await spawn(
-        `process.stdout.write('a\\n'); setTimeout(() => process.stderr.write('Z'.repeat(${size}) + ' the engine key ' + process.env.ANTHROPIC_API_KEY), 100)`,
+        `process.stderr.write(${JSON.stringify(early)});
+         process.stdout.write('a\\n');
+         const message = 'the engine key ' + process.env.ANTHROPIC_API_KEY;
+         const line = JSON.stringify({ error: { code: 'X', message } });
+         setTimeout(() => process.stderr.write(line + '\\n'), 100)`,
         {
-          env: { ...process.env, ANTHROPIC_API_KEY: key },
+          env: { ...process.env, ANTHROPIC_API_KEY: 'plain-test-key' },
           onStdout: reject,
           onOutputFailure: () => 'finish',
         }
       ).catch((error: unknown) => error);
-      expect(err).toMatchObject({
-        engineStderr: expect.stringMatching(expected),
-      });
+      expect(err).toMatchObject({ engineStderr: expected });
     });
 
     it('stops the child with SIGTERM and waits for its cleanup', async () => {

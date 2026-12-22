@@ -64,6 +64,14 @@ describe('SpendWatch', () => {
       false,
     ],
     [
+      'an oversized record that names the spend type in another field',
+      `{"type":"run.note","about":"run.spend","note":"${'x'.repeat(5000)}"}\n`,
+      false,
+    ],
+    ['a spend without a status', spend(1, 0.1, { exitClass: undefined }), true],
+    ['a spend with an odd status', spend(1, 0.1, { exitClass: 7 }), true],
+    ['a spend with an empty status', spend(1, 0.1, { exitClass: '' }), true],
+    [
       'an oversized spend record that never ends',
       spend(1, 0.1, { note: 'x'.repeat(5000) }).trimEnd(),
       true,

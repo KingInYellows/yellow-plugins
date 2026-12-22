@@ -26,9 +26,9 @@ exports.APPROVED_RUN_SIGKILL_GRACE_MS = 30_000;
 /** How long a surviving descendant may hold the pipes open after the child
  *  itself ended with a pending output failure. */
 const PIPE_DRAIN_MS = 2000;
-/** How much stderr is kept once output has failed: enough for
- *  {@link stderrExcerpt} to see that it is too long to show. */
-const FAILED_STDERR_TAIL_BYTES = errors_js_1.MAX_REDACT_LENGTH + 1;
+/** How much stderr is kept once output has failed; {@link stderrExcerpt}
+ *  reads no more. */
+const FAILED_STDERR_TAIL_BYTES = errors_js_1.MAX_REDACT_LENGTH;
 function mapSpawnError(error) {
     switch (error.code) {
         case 'ENOENT':

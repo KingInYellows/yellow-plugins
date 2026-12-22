@@ -33,7 +33,7 @@ export interface GoalError {
   readonly terminationReason?: string;
   readonly gateKind?: string;
   readonly localCause?: GoalErrorLocalCause;
-  /** Untrusted end of the engine's stderr; see {@link stderrExcerpt}. */
+  /** The untrusted error the engine ended its stderr with; see {@link stderrExcerpt}. */
   readonly engineStderr?: string;
 }
 
@@ -54,7 +54,7 @@ export interface GoalErrorExtras {
   readonly terminationReason?: string;
   readonly gateKind?: string;
   readonly localCause?: GoalErrorLocalCause;
-  /** Untrusted end of the engine's stderr; see {@link stderrExcerpt}. */
+  /** The untrusted error the engine ended its stderr with; see {@link stderrExcerpt}. */
   readonly engineStderr?: string;
 }
 
@@ -63,7 +63,7 @@ const MAX_STDERR_EXCERPT = 1000;
 
 /** Bounds the redaction work on untrusted text, in characters or bytes. */
 export const MAX_REDACT_LENGTH = 16_384;
-const STDERR_WITHHELD = `[withheld: longer than ${MAX_REDACT_LENGTH} bytes]`;
+const STDERR_WITHHELD = '[withheld: not a structured engine error]';
 const REDACTED = '[REDACTED]';
 /** Shorter values, such as a flag set to `1`, are not credentials. */
 const MIN_SECRET_LENGTH = 8;
@@ -137,24 +137,44 @@ export function redactSecrets(
   return redacted;
 }
 
+/** Reads `{"error":{"code","message"}}`, how the engine reports a failure. */
+function parseEngineError(
+  line: string
+): { code: string; message: string } | undefined {
+  let record: unknown;
+  try {
+    record = JSON.parse(line);
+  } catch {
+    return undefined;
+  }
+  const { code, message } =
+    (record as { error?: Record<string, unknown> } | null)?.error ?? {};
+  if (typeof code !== 'string' || !/^[A-Z][A-Z0-9_]{0,63}$/.test(code))
+    return undefined;
+  return typeof message === 'string' ? { code, message } : undefined;
+}
+
 /**
- * The end of the engine's stderr on one line, or undefined when it holds no
- * text. Credentials are redacted before the text is shortened, so a cut can
- * never hide the start that identifies one. For the same reason a longer
- * stderr than {@link MAX_REDACT_LENGTH} is withheld. Dash runs are shortened so the text
- * cannot close the fence it is shown in.
+ * The structured error on the last line of the engine's stderr, as one line,
+ * or undefined when stderr holds no text. Any other text is withheld: it can
+ * come from any tool the engine ran, and patterns cannot recognize every
+ * secret in it. The message is redacted before it is shortened, so a cut can
+ * never hide the start that identifies a credential. Dash runs are shortened
+ * so it cannot close the fence it is shown in.
  */
 export function stderrExcerpt(
   stderr: Buffer | undefined,
   env: NodeJS.ProcessEnv = {}
 ): string | undefined {
-  if (!stderr) return undefined;
-  if (stderr.length > MAX_REDACT_LENGTH) return STDERR_WITHHELD;
-  const text = redactSecrets(stderr.toString('utf8'), env)
+  const text = stderr?.subarray(-MAX_REDACT_LENGTH).toString('utf8').trim();
+  if (!text) return undefined;
+  const error = parseEngineError(text.slice(text.lastIndexOf('\n') + 1));
+  if (!error) return STDERR_WITHHELD;
+  const message = redactSecrets(error.message, env)
     .replace(LONG_MIXED_RUN, REDACTED)
     .replace(/-{3,}/g, '--')
     .trim();
-  return text ? text.slice(-MAX_STDERR_EXCERPT) : undefined;
+  return `${error.code}: ${message}`.slice(0, MAX_STDERR_EXCERPT);
 }
 
 function capDiagnostic(value: string | undefined): string | undefined {
