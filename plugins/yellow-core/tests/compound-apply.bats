@@ -630,6 +630,31 @@ REPORT
   grep -qxF 'two docs/solutions/workflow/series-2-2.md' "$MEMORY"
 }
 
+@test "a link to another category's doc with the same name is not changed" {
+  mkdir -p docs/solutions/code-quality
+  printf 'theirs\n' >docs/solutions/code-quality/topic.md
+  cat >"$DIR/report.txt" <<'REPORT'
+COMPOUND_RESULT {"schema":1,"status":"proposal","route":"DOC_ONLY","docs":[{"category":"workflow","slug":"topic"},{"category":"workflow","slug":"index"}]}
+--- begin compound-doc-1 ---
+---
+category: workflow
+---
+First.
+--- end compound-doc-1 ---
+--- begin compound-doc-2 ---
+---
+category: workflow
+---
+Old ../code-quality/topic.md and docs/solutions/code-quality/topic.md.
+New topic.md, ./topic.md, ../workflow/topic.md and docs/solutions/workflow/topic.md.
+--- end compound-doc-2 ---
+REPORT
+  apply "$(approve)"
+  grep -qxF First. docs/solutions/workflow/topic-2.md
+  grep -qxF 'Old ../code-quality/topic.md and docs/solutions/code-quality/topic.md.' docs/solutions/workflow/index.md
+  grep -qxF 'New topic-2.md, ./topic-2.md, ../workflow/topic-2.md and docs/solutions/workflow/topic-2.md.' docs/solutions/workflow/index.md
+}
+
 @test "skip and failed results carry no approval" {
   for kind in skip failed; do
     printf 'COMPOUND_RESULT {"schema":1,"status":"%s","reason":"why"}\n' "$kind" >"$DIR/report.txt"

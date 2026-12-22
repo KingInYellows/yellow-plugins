@@ -346,19 +346,32 @@ function swapNames(text, names) {
   );
 }
 
-/** Point links between the drafts at the names the drafts were given. */
+/**
+ * Point links between the drafts at the names the drafts were given. A link
+ * counts only when it resolves to a renamed draft: another category may hold an
+ * existing doc with the same file name.
+ */
 function relinkSiblings(docs) {
-  const renamed = docs.filter((d) => d.wanted && d.wanted !== d.path);
+  const names = new Map(
+    docs
+      .filter((d) => d.wanted && d.wanted !== d.path)
+      .map((d) => [d.wanted, path.posix.basename(d.path)])
+  );
+  if (!names.size) return;
   for (const doc of docs) {
-    const names = new Map(
-      renamed
-        .filter((other) => other !== doc)
-        .map((other) => [
-          path.posix.basename(other.wanted),
-          path.posix.basename(other.path),
-        ])
+    const here = path.posix.dirname(doc.path);
+    const shown = doc.shown.replace(
+      /((?:[\w.-]+\/)*)([\w-]+\.md)(?!\w)/g,
+      (link, dir, file) => {
+        const top = dir.lastIndexOf('docs/solutions/');
+        const target =
+          top < 0
+            ? path.posix.join(here, dir, file)
+            : path.posix.join(dir.slice(top), file);
+        const name = target !== doc.wanted && names.get(target);
+        return name ? dir + name : link;
+      }
     );
-    const shown = swapNames(doc.shown, names);
     doc.content = doc.content.slice(0, -doc.shown.length) + shown;
     doc.shown = shown;
   }
