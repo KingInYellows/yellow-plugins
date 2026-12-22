@@ -33,8 +33,8 @@ Three operations:
 3. **Consolidation hand-off** — for each detected cluster or stale
    entry, present the user with a one-question `AskUserQuestion` choice
    (Keep / Update / Consolidate / Replace / Delete-and-archive). On
-   Consolidate or Replace approval, dispatch `knowledge-compounder` via
-   `Agent` to write the merged entry, then archive the superseded
+   Consolidate or Replace approval, invoke `/flow:compound` to draft and
+   save the merged entry, then archive the superseded
    originals to `docs/solutions/archived/<original-category>/`.
 
 The skill **never deletes**. Per yellow-plugins convention, superseded
@@ -197,8 +197,8 @@ final say in interactive mode.
 |---------|------|--------|
 | **Keep** | Still accurate, still useful, drift is cosmetic only | No file edit; report "reviewed, retained" |
 | **Update** | References drifted (file moved / renamed) but the recommended fix still matches reality | Apply evidence-backed in-place edits to paths and metadata |
-| **Consolidate** | Two or more entries cover the same fix pattern, all are correct, none subsumes the others | Hand off to `knowledge-compounder` to write a merged canonical entry; archive the originals |
-| **Replace** | The recommended fix conflicts with current code; a better successor exists or has been freshly captured | Hand off to `knowledge-compounder` to write the successor (citing the original as historical context); archive the original |
+| **Consolidate** | Two or more entries cover the same fix pattern, all are correct, none subsumes the others | Hand off to `/flow:compound` for a merged canonical entry; archive the originals |
+| **Replace** | The recommended fix conflicts with current code; a better successor exists or has been freshly captured | Hand off to `/flow:compound` for the successor (citing the original as historical context); archive the original |
 | **Delete-and-archive** | The cited code no longer exists, no successor was found, and inbound citations are absent or decorative | Move to `docs/solutions/archived/<original-category>/`; do NOT git-rm |
 
 **Drift boundary — Update vs Replace:** if you find yourself rewriting
@@ -244,24 +244,33 @@ under "Applied".
 
 #### Consolidate or Replace
 
-1. Build a `<consolidation-context>` block containing:
+1. Record each source entry's digest with `git hash-object <path>`, just before
+   you read it. Then build a `<consolidation-context>` block containing:
    - the source entries' full bodies (sanitized: replace `&` with
      `&amp;`, then `<` with `&lt;`, then `>` with `&gt;`)
    - the user's stated rationale (if provided via the "Other" option)
    - target category and tags (union of the originals)
-2. Dispatch `knowledge-compounder` via `Agent`:
+
+   For Replace, add this note below the block: "Draft a new doc. Don't amend a
+   source entry: its fix is wrong."
+2. Print the block, then run `/flow:compound` with the `Skill` tool. It shows the
+   merged draft and asks before it saves.
 
    ```text
-   Agent(
-     subagent_type: "yellow-core:workflow:knowledge-compounder",
-     description: "Consolidate <N> entries into one canonical doc",
-     prompt: "<consolidation-context block>"
-   )
+   Skill(skill: "yellow-core:flow:compound", args: "--from-caller")
    ```
 
-3. Wait for the agent's return. The new entry's path is the agent's
-   output. Verify it exists.
-4. Archive each source entry: `mv` from
+3. Go on only when it reports every solution doc of the draft as saved. That path
+   is the new entry. If the user split the draft, each part must exist, and the
+   first part is the canonical path. Verify that they exist. After a cancel, a
+   skip or any unsaved doc, archive nothing and record the entries as "kept, no
+   complete successor saved".
+4. If the saved path is itself one of the sources, `/flow:compound` amended that
+   entry. For Consolidate, leave it live and archive only the others. For
+   Replace, archive nothing and record "source amended, not replaced".
+   Run `git hash-object` on each remaining source entry again. One whose digest
+   differs from item 1 changed during the approval: leave it live and record
+   "kept, changed since the draft". Archive the others: `mv` from
    `docs/solutions/<category>/<slug>.md` to
    `docs/solutions/archived/<category>/<slug>.md`. Preserve the
    directory structure — `archived/` mirrors the live tree's
@@ -274,7 +283,7 @@ under "Applied".
 #### Delete-and-archive
 
 Same as the archive step in Consolidate (move + `superseded_by`
-frontmatter), but skip the `knowledge-compounder` dispatch since
+frontmatter), but skip the `/flow:compound` step since
 there's no successor entry.
 
 ### Step 9 — Discoverability check
@@ -323,8 +332,8 @@ brings them into context.
   `docs/solutions/archived/<category>/<slug>.md` (archive moves)
 - **May edit** one line of the repo's agent-instruction file (Step 9,
   interactive mode and only with approval)
-- **Dispatches** `knowledge-compounder` via `Agent` for Consolidate and
-  Replace classifications
+- **Invokes** `/flow:compound --from-caller` for Consolidate and Replace
+  classifications
 
 ## Why "archive, don't delete"
 
