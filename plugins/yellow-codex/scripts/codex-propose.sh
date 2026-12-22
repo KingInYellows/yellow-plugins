@@ -121,7 +121,8 @@ run() {
 # Hash the working tree through a throwaway index and object store, so the
 # repository itself is not touched.
 state() {
-  local scratch index objects head tree status=0
+  local scratch index objects head tree script submodules status=0
+  script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/${BASH_SOURCE[0]##*/}"
   cd "$(git rev-parse --show-toplevel)" 2>/dev/null || return 1
   index=$(git rev-parse --git-path index) &&
     objects=$(git rev-parse --git-path objects) &&
@@ -137,7 +138,14 @@ state() {
   ) || status=1
   rm -rf -- "$scratch"
   [ "$status" -eq 0 ] || return 1
-  printf '%s:%s\n' "$head" "$tree"
+  # The tree holds only a submodule's commit, so add each one's own state.
+  submodules=''
+  if [ -f .gitmodules ]; then
+    submodules=$(CODEX_PROPOSE="$script" git submodule --quiet foreach \
+      'bash "$CODEX_PROPOSE" state' 2>/dev/null) || return 1
+    submodules=:$(printf '%s' "$submodules" | git hash-object --stdin) || return 1
+  fi
+  printf '%s:%s%s\n' "$head" "$tree" "$submodules"
 }
 
 case "${1:-}:$#" in

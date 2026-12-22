@@ -148,6 +148,23 @@ TOML
   [ "$(bash "$SCRIPT" state)" != "$start" ]
 }
 
+@test "state changes with a file inside a submodule" {
+  local origin="$BATS_TEST_TMPDIR/origin" start
+  local -a as=(-c user.name=Fixture -c user.email=test@example.invalid)
+  git init -q "$origin"
+  printf 'red\n' >"$origin/color.txt"
+  git -C "$origin" add .
+  git -C "$origin" "${as[@]}" commit -qm 'test: start'
+  git init -q .
+  git -c protocol.file.allow=always submodule --quiet add "$origin" vendored
+  git "${as[@]}" commit -qm 'test: add submodule'
+  start=$(bash "$SCRIPT" state)
+  printf 'blue\n' >vendored/color.txt
+  [ "$(bash "$SCRIPT" state)" != "$start" ]
+  git -C vendored checkout -q color.txt
+  [ "$(bash "$SCRIPT" state)" = "$start" ]
+}
+
 @test "state fails outside a repository" {
   run env GIT_CEILING_DIRECTORIES="$BATS_TEST_TMPDIR" bash "$SCRIPT" state
   [ "$status" -ne 0 ]
