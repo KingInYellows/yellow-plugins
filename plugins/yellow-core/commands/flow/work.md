@@ -444,7 +444,7 @@ in order from bottom (item 1) to top:
 
    **Linear closing line.** Take the Linear ID only from the last path segment of the branch name, which must start with `[A-Z]{2,7}-[0-9]{1,6}` followed by `-` or the end of the name, or from the stack item's `Linear:` field; ignore IDs mentioned anywhere else.
    In that same position a lowercase ID, as in the branch names Linear copies (`claude-444-short-title`), counts only after the user confirms it: uppercase it and ask through `AskUserQuestion` whether the commit is `Part of` it, `Closes` it or gets no line, and write no line without that answer.
-   In stack mode the position below decides the word, so ask only whether the ID is right or the item gets no line.
+   In stack mode the position below decides the word, so ask only whether the ID is right or the item gets no line. Ask this for every item of the stack before the first commit, because a declined ID can change which item is the topmost one that carries it.
    Ask once per branch and keep the answer for the whole run, including Phase 4: when `smart-submit` reaches the same question there, use the recorded answer instead of asking again.
    When an ID qualifies, write the file as `<type>: <description>`, a blank
    line, then `Closes <ISSUE-ID>` on the topmost stack item that carries the ID
@@ -1029,7 +1029,12 @@ step 5. Phase 4 becomes a summary phase:
    If any are unmet, report them to the user and ask: "Continue to review or
    address unmet criteria first?"
 3. Run the **Post-Submit Linear Sync** (single-branch mode step 4 below) for
-   each branch that has a Linear issue ID
+   each branch that has a Linear issue ID. `/linear:sync` links the PR of the
+   checked-out branch, so check out the item's branch first with the provider's
+   checkout (`gt checkout '<branch>' --no-interactive`, or
+   `node "${CLAUDE_PLUGIN_ROOT}/lib/run-github-stack-runtime.js" checkout --target '<branch>'`).
+   Sync only when `git branch --show-current` prints that branch; otherwise
+   skip the item and say so. Return to the top branch at the end.
 4. Skip directly to Phase 5 (Review)
 
 **Single-branch mode (steps below):**

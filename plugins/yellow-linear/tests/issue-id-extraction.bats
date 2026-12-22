@@ -108,7 +108,14 @@ skill_id() { branch_id "$SKILL_MD" '^issue_id="\$\(printf' branch_name issue_id 
 @test "/flow:work lets stack position pick the word and asks once" {
   text=$(tr '\n' ' ' <"$WORK_MD" | tr -s ' ')
   [[ "$text" == *'In stack mode the position below decides the word, so ask only whether the ID is right or the item gets no line.'* ]]
+  [[ "$text" == *'Ask this for every item of the stack before the first commit'* ]]
   [[ "$text" == *'when `smart-submit` reaches the same question there, use the recorded answer instead of asking again'* ]]
+}
+
+@test "/flow:work checks out each stack item before it syncs the issue" {
+  text=$(tr '\n' ' ' <"$WORK_MD" | tr -s ' ')
+  [[ "$text" == *"check out the item's branch first with the provider's checkout"* ]]
+  [[ "$text" == *'Sync only when `git branch --show-current` prints that branch; otherwise skip the item'* ]]
 }
 
 @test "/flow:work syncs a lowercase candidate only after the user confirms it" {
