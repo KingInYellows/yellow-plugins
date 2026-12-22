@@ -1,6 +1,7 @@
 """Tests for losses.py. They read synthetic traces and spend nothing."""
 
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -39,7 +40,7 @@ class RawTest(unittest.TestCase):
             (trace([item()]), ls.BELOW, "findings[0]"),
             (trace(dropped=[item(reason=refuted)]), ls.VOTE, "dropped[0]"),
             (trace(dropped=[item(reason="nit cap (5)")]), ls.VOTE, "dropped[0]"),
-            (trace(dropped=[item(reason="merged into F2")]), ls.MATCHING, "dropped[0]"),
+            (trace([item(id="F2", title="Bad copy")], [item(reason="merged into F2")]), ls.MATCHING, "dropped[0]"),
             (trace(dropped=[item(reason="dismissed earlier")]), ls.MATCHING, "dropped[0]"),
             (trace(), ls.ABSENT, "out/c.json"),
         ):
@@ -70,9 +71,13 @@ class RawTest(unittest.TestCase):
         for winner, want in (
             (item(title="Bad copy", reason=refuted), ls.UNKNOWN),
             (item(reason=refuted), ls.VOTE),
-            (item(title="Bad copy", line=90, reason=refuted), ls.MATCHING),
+            (item(title="Bad copy", line=90, reason=refuted), ls.UNKNOWN),
+            (item(title="Bad copy", file="lib/y.sh", reason="nit cap (5)"), ls.UNKNOWN),
         ):
             self.assertEqual(stage(trace(dropped=[merged, winner]))[0], want)
+        shown = item(title="Bad copy", line=90)
+        other = item(title="Bad exit code", line=90, reason=refuted)
+        self.assertEqual(stage(trace([shown], [merged, other]))[0], ls.MATCHING)
 
     def test_a_line_past_the_known_end_locates_like_the_grader(self):
         self.assertEqual(stage(trace([item(line=900)]))[0], ls.BELOW)
@@ -131,6 +136,24 @@ class RawTest(unittest.TestCase):
                 sheet = ls.worksheet(ls.from_work(work))
             self.assertEqual([e["stage"] for e in sheet["entries"]], [ls.BELOW, ls.UNKNOWN, ls.UNKNOWN])
             self.assertTrue(sheet["distinguishes_losses"])
+            with mock.patch.object(ls.rg, "shape_problems", return_value=[]), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(ls.main(["--work", work]), 0)
+            with open(os.path.join(work, "matrix.json"), "rb") as handle:
+                self.assertIn(hashlib.sha256(handle.read()).hexdigest(), out.getvalue())
+            self.assertIn("| found | `lib/x.sh:50` | emitted below threshold | out/found.json findings[0]: "
+                          "`lib/x.sh:50` P2, Nit |", out.getvalue())
+
+    def test_markdown_escapes_cells_and_joins_receipts(self):
+        receipts = [ls.receipt("s", GOLDEN, "a|b"), ls.receipt("s", GOLDEN, "c\nd")]
+        text = ls.markdown(ls.worksheet([ls.sheet_entry("c", 0, GOLDEN, ls.BELOW, receipts)]), "s", "d")
+        self.assertIn("s: `lib/x.sh:50` a\\|b<br>s: `lib/x.sh:50` c d |", text)
+
+    def test_an_empty_path_is_a_usage_error(self):
+        for option in ("--work", "--summary"):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
+                ls.main([option, ""])
+            self.assertEqual(caught.exception.code, 2)
 
 
 class SummaryTest(unittest.TestCase):

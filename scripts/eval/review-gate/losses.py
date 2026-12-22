@@ -108,9 +108,12 @@ def attribute_raw(golden, wf, file_lines, source):
             unsure.append(receipt(where, d, reason))
             if stage == VOTE:
                 voted.append(unsure[-1])
-    if MATCHING in located and not {BELOW, VOTE} & set(located) and voted:
-        # The copy may have been merged into a finding that the vote then refuted.
-        return UNKNOWN, voted + located[MATCHING]
+    if MATCHING in located and not {BELOW, VOTE} & set(located):
+        # A copy whose winner is not among the findings was merged into one that the
+        # vote or the Nit cap then removed. dropped[] keeps no id to find it by.
+        shown = {"merged into %s" % f.get("id") for f in wf["findings"]} | {"dismissed earlier"}
+        if voted or any(r["note"] not in shown for r in located[MATCHING]):
+            return UNKNOWN, voted + located[MATCHING]
     for stage in (BELOW, VOTE, MATCHING):  # the furthest stage any copy reached
         if stage in located:
             return stage, located[stage]
@@ -124,7 +127,7 @@ def attribute_raw(golden, wf, file_lines, source):
                             note + (", skipped: %s" % ", ".join(skipped) if skipped else ""))] + nearby
 
 
-def entry(rid, index, golden, stage, receipts):
+def sheet_entry(rid, index, golden, stage, receipts):
     return {"id": rid, "golden": index, "file": golden["file"], "line": golden["line"],
             "stage": stage, "receipts": receipts}
 
@@ -151,7 +154,7 @@ def from_work(work):
                 stage, receipts = UNKNOWN, [receipt(source, g, why)]
             else:
                 stage, receipts = attribute_raw(g, saved["workflow"], n, source)
-            out.append(entry(rid, i, g, stage, receipts))
+            out.append(sheet_entry(rid, i, g, stage, receipts))
     return out
 
 
@@ -161,28 +164,28 @@ def summary_ids(summary):
 
 
 @rg._git_context()
-def items_for(summary, cases_dir, controls_dir):
+def items_for(summary, cases_dir, controls_dir, repo_dirs=()):
     """items.json as prepare wrote it for this summary. prepare gives only the
     synthetic controls it runs a head, so an --only run hashes the rest without."""
     items, ran = {}, summary_ids(summary)
     for kind, doc, path in rg.load_items(cases_dir, controls_dir):
         items[doc["id"]] = {"kind": kind, **doc}
         if kind == "synthetic" and doc["id"] in ran:
-            repo_dir = rg.repo_dirs([]).get(doc["repo"])
+            repo_dir = rg.repo_dirs(repo_dirs).get(doc["repo"])
             if not repo_dir:
-                sys.exit("losses: no checkout for %s" % doc["repo"])
+                sys.exit("losses: no checkout for %s; pass --repo-dir %s=PATH" % (doc["repo"], doc["repo"]))
             items[doc["id"]]["head"] = rg.synthetic_head(repo_dir, doc, rg.patch_path(path, doc))
     return items
 
 
-def from_summary(path, cases_dir, controls_dir):
+def from_summary(path, cases_dir, controls_dir, repo_dirs=()):
     """A summary keeps each hit flag and the Important findings no golden entry
     matched. Nits and dropped findings are gone, so a miss is unobservable.
     The flags are positional, so they mean something only for the definitions
     they were graded against."""
     with open(path, encoding="utf-8") as handle:
         summary = json.load(handle)
-    items = items_for(summary, cases_dir, controls_dir)
+    items = items_for(summary, cases_dir, controls_dir, repo_dirs)
     if rg.grading_set(items) != summary.get("grading_set"):
         sys.exit("losses: the cases and controls changed since this summary (grading_set %s, now %s); "
                  "read it from the commit it was graded at" % (summary.get("grading_set"), rg.grading_set(items)))
@@ -205,13 +208,13 @@ def from_summary(path, cases_dir, controls_dir):
                 receipts = [receipt("%s hits[%d]" % (where, j), g, "missed; nits and dropped not kept")]
                 receipts += [receipt("%s unmatched[%d]" % (where, k), f, "other Important finding, same file")
                              for k, f in enumerate(row.get("unmatched") or []) if same_file(g, f)]
-            out.append(entry(rid, j, g, stage, receipts))
+            out.append(sheet_entry(rid, j, g, stage, receipts))
     for problem in (summary.get("incomplete") or []):
         rid = problem["id"]
-        out += [entry(rid, j, g, UNKNOWN, [receipt(source, g, "incomplete run")])
+        out += [sheet_entry(rid, j, g, UNKNOWN, [receipt(source, g, "incomplete run")])
                 for j, g in enumerate(goldens.get(rid) or [])]
     for rid in summary.get("missing") or []:
-        out += [entry(rid, j, g, UNKNOWN, [receipt(source, g, "missing run")])
+        out += [sheet_entry(rid, j, g, UNKNOWN, [receipt(source, g, "missing run")])
                 for j, g in enumerate(goldens.get(rid) or [])]
     return out
 
@@ -254,12 +257,15 @@ def main(argv=None):
     group.add_argument("--summary")
     p.add_argument("--cases", default=os.path.join(HERE, "cases"))
     p.add_argument("--controls", default=os.path.join(HERE, "controls"))
+    p.add_argument("--repo-dir", action="append", default=[], metavar="OWNER/NAME=PATH")
     p.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
     a = p.parse_args(argv)
+    if not (a.work or a.summary):
+        p.error("--work and --summary need a path")
     if a.work:
         entries, source = from_work(a.work), os.path.join(a.work, "matrix.json")
     else:
-        entries, source = from_summary(a.summary, a.cases, a.controls), a.summary
+        entries, source = from_summary(a.summary, a.cases, a.controls, a.repo_dir), a.summary
     sheet = worksheet(entries)
     with open(source, "rb") as handle:
         digest = hashlib.sha256(handle.read()).hexdigest()
