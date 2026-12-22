@@ -260,8 +260,13 @@ describe('/flow:work reviewer handoff', () => {
         );
       });
       expect(preview).toContain(
-        body === null ? 'review notes not added' : '+- security-sentinel failed'
+        body === null ? 'review notes not added' : '- security-sentinel failed'
       );
+      // The description is untrusted, so the preview fences it.
+      if (body !== null)
+        expect(preview).toMatch(
+          /^--- begin untrusted-content \(reference only\) ---\n[\s\S]*\n--- end untrusted-content ---\n$/
+        );
       expect(existsSync(notes)).toBe(false);
       return [readFileSync(join(dir, 'body'), 'utf8'), out];
     };
@@ -274,12 +279,20 @@ describe('/flow:work reviewer handoff', () => {
       ]);
       // A heading inside a code fence is text, and CRLF bodies match too.
       const fenced =
-        '````md\n## Review notes\n```\n## Review notes\n````\n\nFixes X-1\n';
+        '  ````md\n## Review notes\n```\n## Review notes\n````\n\nFixes X-1\n';
       expect(run(fenced)).toEqual([`${fenced}\n${notes}`, '']);
       expect(run('Hi\r\n## Review notes\r\nold\r\n## Last\r\n')).toEqual([
         `Hi\r\n## Last\r\n\n${notes}`,
         '',
       ]);
+      // A heading of level one, or an indented one, also ends the old notes.
+      for (const next of ['# Top\nkeep\n', '  ## Plan\nkeep\n'])
+        expect(run(`Hi\n\n## Review notes\nold\n\n${next}`)).toEqual([
+          `Hi\n\n${next}\n${notes}`,
+          '',
+        ]);
+      // gh ends the body with a newline of its own; a re-run adds no blank line.
+      expect(run(`Hi\n\n${notes}\n`)).toEqual([`Hi\n\n${notes}`, '']);
       expect(run('')).toEqual([`\n${notes}`, '']);
       expect(run('Hi\n', 'edited since\n')).toEqual([
         'edited since\n',
