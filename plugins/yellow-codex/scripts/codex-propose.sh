@@ -1,15 +1,19 @@
 #!/bin/bash
-# codex-propose.sh — run Codex so that it can only propose a change.
+# codex-propose.sh — run Codex so that it can only answer or propose a change.
+# Every yellow-codex surface that starts a model run goes through `run`.
 #
 # Usage:
-#   codex-propose.sh run <output-file> <events-file> <prompt>
+#   codex-propose.sh run [--ephemeral] [--schema <file>] [--timeout <seconds>]
+#                        <output-file> <events-file> <prompt>
 #   codex-propose.sh state
 #
 # `run` starts `codex exec` read-only, with no user or project config, MCP
 # servers, apps, plugins, hooks or command rules. Codex's final message goes to
 # <output-file>, both of its streams to <events-file>. Exits with Codex's
 # status, or 78 (reason on stdout) when isolation cannot be shown, in which
-# case <output-file> is empty.
+# case <output-file> is empty. CODEX_MODEL picks the model. The time limit is
+# 300 seconds unless --timeout sets it. --ephemeral saves no session, and
+# --schema makes the answer JSON of that shape.
 #
 # `state` prints one token for the checked-out commit plus every tracked and
 # untracked, non-ignored file. A changed token means the target moved. On
@@ -27,11 +31,18 @@
 #   shell_environment_policy  replaces the user's own policy, which goes with
 #                         config.toml: commands get only basics such as PATH.
 #                         0.140.0 skips the policy while shell_snapshot is on.
+#   --skip-git-repo-check  the ignored config also held the trust that lets
+#                         Codex start outside a Git repository.
 # <repo>/.codex/config.toml needs no routing check: Codex itself ignores
 # model_provider, the base URLs and profile there.
 set -uo pipefail
 
 readonly EXIT_NOT_ISOLATED=78
+
+usage() {
+  printf 'usage: codex-propose.sh run [--ephemeral] [--schema <file>] [--timeout <seconds>] <output-file> <events-file> <prompt> | state\n' >&2
+  exit 64
+}
 
 not_isolated() {
   printf '[yellow-codex] Codex was not used: %s\n' "$1"
@@ -87,7 +98,7 @@ inherited_settings() {
         print "stop\t" key
       } else if (key == "model_provider") {
         if (value !~ /^["\047]openai["\047][ \t]*(#.*)?$/) print "stop\t" key
-      } else if (key ~ /^(model|model_reasoning_effort|cli_auth_credentials_store|forced_login_method|forced_chatgpt_workspace_id)$/) {
+      } else if (key ~ /^(model|model_reasoning_effort|cli_auth_credentials_store|forced_login_method|forced_chatgpt_workspace_id|web_search)$/) {
         if (match(value, /^("[A-Za-z0-9._:\/-]+"|\047[A-Za-z0-9._:\/-]+\047)/) &&
             substr(value, RLENGTH + 1) ~ /^[ \t]*(#.*)?$/)
           print "keep\t" key "=\"" substr(value, 2, RLENGTH - 2) "\""
@@ -100,6 +111,18 @@ inherited_settings() {
 }
 
 run() {
+  local limit=300
+  local -a options=()
+  while [ "$#" -gt 3 ]; do
+    case $1 in
+      --ephemeral) options+=(--ephemeral) && shift ;;
+      --schema) options+=(--output-schema "$2") && shift 2 ;;
+      --timeout) limit=$2 && shift 2 ;;
+      *) usage ;;
+    esac
+  done
+  # A limit of 0 would switch `timeout` off.
+  [[ $# -eq 3 && $limit =~ ^[1-9][0-9]*$ ]] || usage
   local output_file=$1 events_file=$2 prompt=$3
   local config="${CODEX_HOME:-$HOME/.codex}/config.toml"
   local empty_home servers settings='' action setting status=0
@@ -123,7 +146,7 @@ run() {
   [ "$status" -eq 0 ] ||
     not_isolated 'its MCP server list could not be read. Check that codex is up to date.'
   [ "$(printf '%s' "$servers" | tr -d '[:space:]')" = '[]' ] ||
-    not_isolated 'system or managed config adds MCP servers that a proposal-only run cannot turn off.'
+    not_isolated 'system or managed config adds MCP servers that an isolated run cannot turn off.'
 
   if [ -e "$config" ]; then
     settings=$(inherited_settings "$config") ||
@@ -135,17 +158,19 @@ run() {
       keep) args+=(-c "$setting") ;;
       # CODEX_MODEL replaces this key below.
       stop) [ "$setting" = model ] && [ -n "${CODEX_MODEL:-}" ] ||
-        not_isolated "a proposal-only run ignores config.toml and cannot carry over its \"$setting\" setting." ;;
+        not_isolated "an isolated run ignores config.toml and cannot carry over its \"$setting\" setting." ;;
     esac
   done <<<"$settings"
   [ -z "${CODEX_MODEL:-}" ] || args+=(-m "$CODEX_MODEL")
 
-  timeout --signal=TERM --kill-after=10 300 codex exec \
+  timeout --signal=TERM --kill-after=10 "$limit" codex exec \
     --ignore-user-config \
     --ignore-rules \
     -c 'approval_policy="never"' \
     -s read-only \
+    --skip-git-repo-check \
     "${args[@]}" \
+    ${options[@]+"${options[@]}"} \
     --json \
     -o "$output_file" \
     "$prompt" >|"$events_file" 2>&1 </dev/null || status=$?
@@ -153,7 +178,7 @@ run() {
   # Quotes inside JSON strings are escaped, so only a real event can match.
   if grep -qE '"type":[[:space:]]*"mcp_tool_call"' "$events_file"; then
     : >|"$output_file"
-    not_isolated 'it called an MCP tool during a proposal-only run. Its answer was dropped.'
+    not_isolated 'it called an MCP tool during an isolated run. Its answer was dropped.'
   fi
   return "$status"
 }
@@ -248,10 +273,7 @@ state() {
 }
 
 case "${1:-}:$#" in
-  run:4) shift && run "$@" ;;
+  run:*) shift && run "$@" ;;
   state:1) state ;;
-  *)
-    printf 'usage: codex-propose.sh run <output-file> <events-file> <prompt> | state\n' >&2
-    exit 64
-    ;;
+  *) usage ;;
 esac

@@ -10,7 +10,7 @@ setup() {
   export bin="$BATS_TEST_TMPDIR/bin" calls="$BATS_TEST_TMPDIR/calls"
   mkdir "$bin"
   local name
-  for name in awk grep sed head timeout jq rm wc tr cat; do
+  for name in awk bash dirname grep sed head timeout jq rm wc tr cat; do
     ln -s "$(command -v "$name")" "$bin/$name"
   done
   cat > "$bin/git" <<'SH'
@@ -21,6 +21,7 @@ exit "$DIFF_RC"
 SH
   cat > "$bin/codex" <<'SH'
 #!/bin/sh
+[ "$1" = mcp ] && { echo '[]'; exit 0; }
 [ "$1" = exec ] || exit 99
 model=account
 while [ "$#" -gt 0 ]; do
@@ -37,7 +38,9 @@ esac
 SH
   cat > "$bin/mktemp" <<'SH'
 #!/bin/sh
-exec /usr/bin/mktemp "$HOME/${1##*/}"
+for last; do :; done
+[ "$1" = -d ] && set -- -d || set --
+exec /usr/bin/mktemp "$@" "$HOME/${last##*/}"
 SH
   chmod +x "$bin/git" "$bin/codex" "$bin/mktemp"
   export SIZE=42 DIFF_RC=0 REPLY=reject

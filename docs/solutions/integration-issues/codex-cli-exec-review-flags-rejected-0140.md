@@ -70,6 +70,10 @@ codex exec review \
   -o "$OUTPUT_FILE"
 ```
 
+> **Correction (2026-12-22):** `-c 'mcp_servers={}'` does not clear configured
+> MCP servers, and yellow-codex no longer calls `codex exec` directly. See
+> `docs/solutions/security-issues/codex-sandbox-mode-does-not-fence-mcp-tools.md`.
+
 `-s` is still valid on plain `codex exec` (rescue/analyst/executor) — only
 `-a` needs to move to `-c` there:
 

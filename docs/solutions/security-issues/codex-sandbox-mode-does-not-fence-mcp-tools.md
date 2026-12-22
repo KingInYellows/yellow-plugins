@@ -38,17 +38,34 @@ below).
 
 ## Solution
 
-Pass `-c 'mcp_servers={}'` on read-only Codex contexts in addition to the
-sandbox flag (applied to `codex-analyst.md` in PR #628; the two
-`exec review` sites already carried it for stall prevention). Write-capable
-contexts (rescue/executor) intentionally keep user MCP servers — they match
-those contexts' posture.
+Run Codex without the user's configuration. yellow-codex does this in one
+place, `plugins/yellow-codex/scripts/codex-propose.sh`, and every surface that
+starts a model run calls it:
 
-Scope caveat (empirical, codex-cli 0.140.0): `-c 'mcp_servers={}'`
-suppresses **stdio** MCP servers (not launched), but **remote-URL** servers
-still log fast-failing auth errors at startup — they do not stall the run
-and their tools are unavailable, but the override is not a total "disable
-all MCP" switch, so docs must not claim it is.
+- `--ignore-user-config` drops `config.toml`, and with it the project trust that
+  loads `<repo>/.codex/config.toml`.
+- `--ignore-rules` drops command rules. An `allow` rule runs its command outside
+  the sandbox, even with `-s read-only`.
+- `features.apps`, `features.plugins`, `features.remote_plugin` and
+  `features.hooks` set to `false`: these come from the account or from
+  `hooks.json`, not from `config.toml`.
+- `features.shell_snapshot=false` with
+  `shell_environment_policy={inherit="core"}` keeps secrets in the environment
+  away from the commands Codex runs.
+- System or managed config still loads, so the script first lists the MCP
+  servers under an empty `CODEX_HOME` and refuses to run when any are left.
+
+Ignoring `config.toml` also ignores the user's model and provider. The script
+carries over the model, effort, web search and login settings, and refuses when
+the file names another provider or base URL.
+
+## What Didn't Work
+
+`-c 'mcp_servers={}'` was the fix recorded here in July (PR #628), and it does
+nothing. The empty table merges into the configured one. On codex-cli 0.140.0
+and 0.179.0, with one stdio server in the user config and one in a trusted
+project config, both servers started and both tools were in the list sent to
+the model (CLAUDE-476).
 
 ## Prevention
 
@@ -56,5 +73,7 @@ all MCP" switch, so docs must not claim it is.
   otherwise — read the flag's own help text for what it actually covers.
 - When an agent surface is labeled read-only, enumerate every capability
   channel (shell, MCP, network), not just the one the sandbox flag names.
-- Verified fix pattern for yellow-codex: read-only analysis =
-  `-c 'approval_policy="never"' -c 'mcp_servers={}' -s read-only`.
+- Prove an isolation flag with a server that records when it starts, and look at
+  the tool list in the request. The real CLI can run against a scripted
+  localhost model (`-c model_provider=...` with `-c model_providers.<name>=...`),
+  so the check costs nothing.
