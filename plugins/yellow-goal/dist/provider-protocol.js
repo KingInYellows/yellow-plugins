@@ -361,6 +361,11 @@ class JsonLinesFramer {
         return this.count;
     }
     push(chunk) {
+        return [...this.records(chunk)];
+    }
+    /** Yields each record before framing the next, so a caller sees every valid
+     *  record that precedes a framing error in the same chunk. */
+    *records(chunk) {
         if (this.finished) {
             throw new errors_js_1.GoalEngineError('GOAL_PROTOCOL_TRANSPORT', 'framer already finished');
         }
@@ -372,7 +377,6 @@ class JsonLinesFramer {
         this.totalBytes = prospectiveTotal;
         this.pending =
             this.pending.length === 0 ? chunk : Buffer.concat([this.pending, chunk]);
-        const records = [];
         for (;;) {
             const lfIndex = this.pending.indexOf(0x0a);
             if (lfIndex === -1) {
@@ -388,12 +392,12 @@ class JsonLinesFramer {
             let end = lfIndex;
             if (end > 0 && this.pending.readUInt8(end - 1) === 0x0d)
                 end -= 1;
-            records.push(this.parseRecord(this.pending.subarray(0, end)));
+            const record = this.parseRecord(this.pending.subarray(0, end));
             this.consumed += recordLenWithLf;
             this.count += 1;
             this.pending = this.pending.subarray(recordLenWithLf);
+            yield record;
         }
-        return records;
     }
     parseRecord(bytes) {
         if (bytes.length === 0) {
@@ -790,6 +794,10 @@ class RealRunStreamValidator {
             ...(this.spend !== undefined ? { spend: this.spend } : {}),
             ...(this.summary !== undefined ? { summary: this.summary } : {}),
         };
+    }
+    /** True once a valid run.start was accepted. */
+    get started() {
+        return this.start !== undefined;
     }
     accept(record) {
         if (this.summarySeen)

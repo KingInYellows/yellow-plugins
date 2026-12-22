@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.3
+
+### Patch Changes
+
+- [#2055](https://github.com/KingInYellows/yellow-plugins/pull/2055)
+  [`23b2427`](https://github.com/KingInYellows/yellow-plugins/commit/23b2427222ea437a32567b28a0ed96cf387d6625)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - yellow-core:
+  the research cache helpers also resolve in a yellow-research install from
+  before its `bin/` to `scripts/` move, instead of silently missing.
+  yellow-ruvector: list the install library apart from the five scripts.
+
 ## 2.1.2
 
 ### Patch Changes

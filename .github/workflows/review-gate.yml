@@ -4,10 +4,11 @@ name: Review Gate
 # yellow-review:review-gate workflow (Hunt -> Vote -> Rank) headless on every
 # non-draft PR. It sits beside claude-code-review.yml, whose upstream
 # code-review job stays as an independent lineage. It never approves or
-# blocks on findings: the job fails only when the run produced no result at
-# all, and it is not a required check. Such a run (a usage limit, for one) is
-# named in an annotation and the comment, and labeled review-gate-not-run
-# until a later run reviews the PR. Driver and rationale: scripts/ci/review-gate/README.md.
+# blocks on findings: the job fails only when nothing was reviewed (a usage
+# limit, a failed setup step, every reviewer failing), and it is not a required
+# check. In advisory mode the comment job also names such a run in the comment
+# and labels the PR review-gate-not-run until a later run reviews it.
+# Driver and rationale: scripts/ci/review-gate/README.md.
 #
 # repository variable REVIEW_GATE_MODE:
 #   shadow (default when unset) - result in the job summary and artifact only
@@ -43,20 +44,21 @@ jobs:
       contents: read
     outputs:
       ran: ${{ steps.gate.outputs.run }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
     env:
       MODE: ${{ vars.REVIEW_GATE_MODE == 'advisory' && 'advisory' || 'shadow' }}
     steps:
       # The reviewer (plugins, driver, risk policy, REVIEW.md) comes from the
       # default branch, so a PR cannot weaken its own review.
       - name: Check out the reviewer (default branch)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
           path: reviewer
           persist-credentials: false
 
       - name: Check out the PR head
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           path: pr
@@ -126,6 +128,7 @@ jobs:
             --mode "$MODE" --run-url "$RUN_URL" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the result
+        id: upload
         if: always() && steps.gate.outputs.run == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -138,11 +141,13 @@ jobs:
           retention-days: 14
 
   # advisory only: edit the one sticky comment. This job runs no model and
-  # reads only the rendered comment and meta from the artifact.
+  # reads only the rendered comment and meta from the artifact. It also runs
+  # when the review job failed before it uploaded one, to say so on the PR.
   comment:
     needs: review-gate
     if: >-
-      always() && needs.review-gate.outputs.ran == 'true' &&
+      always() &&
+      (needs.review-gate.outputs.ran == 'true' || needs.review-gate.result == 'failure') &&
       vars.REVIEW_GATE_MODE == 'advisory'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -151,7 +156,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Check out the driver (default branch)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
           path: reviewer
@@ -159,6 +164,7 @@ jobs:
           sparse-checkout: scripts/ci/review-gate
 
       - name: Download the result
+        if: needs.review-gate.outputs.artifact != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: review-gate
@@ -167,4 +173,9 @@ jobs:
       - name: Post the sticky comment
         env:
           GH_TOKEN: ${{ github.token }}
+          # post names the PR from these when the job left no artifact.
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: python3 reviewer/scripts/ci/review-gate/ci.py post --work "$RUNNER_TEMP/review-gate"

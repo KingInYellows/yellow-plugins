@@ -56,7 +56,8 @@ Get the current branch name:
 git branch --show-current
 ```
 
-Extract the first match of pattern `[A-Z]{2,5}-[0-9]{1,6}` (case-sensitive).
+Extract the first match of pattern `[A-Z]{2,7}-[0-9]{1,6}` (case-sensitive),
+with no letter or digit directly before or after it.
 
 If no issue ID found, ask user for the issue ID.
 

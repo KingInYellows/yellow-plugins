@@ -448,6 +448,7 @@ The two validators disagree in both directions:
 | `CLAUDE.md` at a plugin root "is not loaded as project context" | Claude Code warns; our validators require the file | Known (`plugin-root-claude-md`). The file is contributor documentation for this repo; the plugin's skills carry runtime context. |
 | `userConfig.<key>.pattern`, `plugin.changelog`, npm-style `repository` | Claude Code rejects; our schema allowed them | Now caught here before merge. See CONTRIBUTING.md "Local vs Remote Validator Divergence". |
 | Authoring rules (RULE 1-25), version sync, `setup:all` coverage, generated-manifest drift | Ours only | Still enforced by `pnpm validate:schemas`; Claude Code does not check them. |
+| Files in a plugin's top-level `bin/` | claude.ai refuses the plugin; Claude Code loads it | `validate-plugin.js` RULE 13 errors. `--strict` failed on it in 2.1.336, but 2.1.353 prints only a note. |
 | README install line, plugin icon (`--profile directory` checks) | Claude Code advice only | Not run: we do not submit to the plugin directory. |
 
 A known entry that no longer matches anything prints a warning; delete it
