@@ -13,6 +13,7 @@
 bats_require_minimum_version 1.7.0
 
 setup() {
+  AGY_FIXTURE_DIR=
   load 'lib/extract-redaction-awk'
   load 'lib/extract-council-fences'
   REPO_ROOT="$(repo_root)"
@@ -639,6 +640,41 @@ step2b_in() {
   run_arm "$profile" "${BATS_TEST_TMPDIR}/step2b.run"
 }
 
+@test "Step 2b separates configured collisions from unobserved agy routing with egress off" {
+  local profile stub="$BATS_TEST_TMPDIR/offline" cli
+  mkdir -p "$stub" "$BATS_TEST_TMPDIR/home/.claude"
+  printf '%s\n' '---' 'cross_model_review: off' '---' >| "$BATS_TEST_TMPDIR/home/.claude/yellow-plugins.local.md"
+  export CLI_RECEIPT="$BATS_TEST_TMPDIR/invocations"
+  for cli in agy codex opencode; do
+    printf '%s\n' '#!/bin/sh' 'echo called >> "$CLI_RECEIPT"' 'exit 99' >| "$stub/$cli"
+    chmod +x "$stub/$cli"
+  done
+  for profile in $PROFILES; do
+    # No account or application settings outside the test home.
+    local config='export CODEX_HOME="$HOME/.codex" CLAUDE_CONFIG_DIR="$HOME/.claude"'
+    step2b_in "$profile" "$stub" "$config COUNCIL_OPENCODE_MODEL=google/gemini"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"COUNCIL_CROSS_MODEL=off"* ]]
+    [[ "$output" == *"opencode=google/gemini(google)"* ]]
+    [[ "$output" == *"gemini=agy-default(unknown)"* ]]
+    [[ "$stderr" != *"lineage"* ]]
+    step2b_in "$profile" "$stub" "$config COUNCIL_OPENCODE_MODEL=openai/gpt-5.4"
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"codex and opencode both resolve to openai lineage"* ]]
+    step2b_in "$profile" "$stub" "$config COUNCIL_OPENCODE_MODEL=''"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"opencode=opencode-default(unknown)"* ]]
+    [[ "$stderr" != *"both resolve to unknown"* ]]
+    run_in "$profile" 'council_lineage_collisions claude=anthropic codex=openai gemini=google opencode=google'
+    [ "$status" -eq 0 ]
+    [ "$output" = 'gemini opencode google' ]
+    run_in "$profile" 'council_lineage_collisions claude=anthropic codex=openai gemini=unknown opencode=google'
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+  done
+  [ ! -e "$CLI_RECEIPT" ]
+}
+
 @test "Step 2b prints COUNCIL_MODELS and warns only when auth list ran and found no OpenRouter row" {
   local profile stub="${BATS_TEST_TMPDIR}/stub2b"
   mkdir -p "$stub"
@@ -647,7 +683,7 @@ step2b_in() {
     printf '#!/bin/sh\nprintf "\\033[0m┌  Credentials\\n\\033[90m●  OpenRouter api\\n"\n' >| "$stub/opencode"; chmod +x "$stub/opencode"
     step2b_in "$profile" "$stub"
     [ "$status" -eq 0 ]
-    [[ "$output" == *"COUNCIL_MODELS: claude=inherit(anthropic) codex=account-default(openai) gemini=agy-default(google) opencode=openrouter/deepseek/deepseek-v4-pro(deepseek)"* ]] || { echo "$profile: $output"; return 1; }
+    [[ "$output" == *"COUNCIL_MODELS: claude=inherit(anthropic) codex=account-default(openai) gemini=agy-default(unknown) opencode=openrouter/deepseek/deepseek-v4-pro(deepseek)"* ]] || { echo "$profile: $output"; return 1; }
     [[ "$stderr" != *"Warning"* && "$stderr" != *"Note"* ]] || { echo "$profile (present): $stderr"; return 1; }
     # (b) listed other providers only: warning naming the fix
     printf '#!/bin/sh\nprintf "┌  Credentials\\n●  Anthropic oauth\\n"\n' >| "$stub/opencode"
@@ -876,4 +912,121 @@ make_oc_stub() {
   done
   [ "$(printf '%s' "$seen" | sort -u | wc -l | tr -d ' ')" -eq 1 ] || { echo "default slug drifted: $seen"; return 1; }
   [[ "$seen" == *'OC_MODEL="openrouter/deepseek/deepseek-v4-pro"'* ]]
+}
+
+# Reap a fixture if an assertion failed before the shipped cleanup ran.
+teardown() {
+  case "${AGY_FIXTURE_DIR:-}" in
+    /tmp/council-gemini-pack-??????)
+      [ -d "$AGY_FIXTURE_DIR" ] && [ ! -L "$AGY_FIXTURE_DIR" ] || return 0
+      rm -f "$AGY_FIXTURE_DIR/pack.txt"
+      rmdir "$AGY_FIXTURE_DIR" 2>/dev/null || :
+      ;;
+  esac
+}
+
+# Exercise the timeout invocation and exit switch together. Step 5 owns success.
+agy_case() {
+  local profile=$1 code=$2 diagnostic=$3 verdict=$4 detail=$5
+  local dir="$BATS_TEST_TMPDIR/agy" agent="$PLUGIN_DIR/agents/review/gemini-reviewer.md"
+  local marker=YELLOWPROBE observed=clean
+  local pack_dir
+  mkdir -p "$dir/bin"
+  pack_dir=$(mktemp -d /tmp/council-gemini-pack-XXXXXX)
+  AGY_FIXTURE_DIR="$pack_dir"
+  cat >| "$dir/bin/agy" <<'SH'
+#!/bin/sh
+[ "$1" = --sandbox ] && [ "$2" = --print-timeout ] && [ "$3" = 630s ] && [ "$4" = -p ] || exit 99
+printf 'called\n' >> "$RECEIPT"
+printf '%s\n' "$DIAGNOSTIC" >&2
+printf 'canned reply\n'
+exit "$RESULT"
+SH
+  chmod +x "$dir/bin/agy"
+  extract_range "$agent" '^cd "\$\{PACK_FILE%/pack.txt\}"' '^CLI_EXIT=\$\?' "$dir/launch"
+  extract_range "$agent" '^case \$CLI_EXIT in' '^esac$' "$dir/handle"
+  : >| "$dir/calls"
+  touch "$pack_dir/pack.txt" "$dir/out" "$dir/err"
+  export DIAGNOSTIC="$diagnostic" RESULT="$code" RECEIPT="$dir/calls"
+  {
+    printf 'PATH=%q CT=600 PACK_FILE=%q OUTPUT_FILE=%q STDERR_FILE=%q\n' \
+      "$dir/bin:$PATH" "$pack_dir/pack.txt" "$dir/out" "$dir/err"
+    cat "$dir/launch" "$dir/handle"
+  } >| "$dir/run"
+  run_arm "$profile" "$dir/run"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$dir/calls")" = called ]
+  if [ "$code" = 0 ]; then
+    [ -z "$output" ]
+    [[ "$stderr" == *"parsing output"* ]]
+    [ "$(cat "$dir/out")" = 'canned reply' ]
+    rm -f "$pack_dir/pack.txt" "$dir/out" "$dir/err"
+    rmdir "$pack_dir"
+    return
+  fi
+  [ ! -e "$pack_dir" ]
+  [ ! -e "$dir/out" ]
+  [ ! -e "$dir/err" ]
+  [ "${lines[0]}" = "verdict=$verdict" ]
+  [ "${lines[1]}" = confidence=N/A ]
+  [[ "${lines[2]}" == summary=*"$detail"* ]]
+  if [ "$verdict" = QUOTA_EXHAUSTED ]; then
+    [ "${#lines[@]}" -eq 6 ]
+    [ "${lines[3]}" = fenced_output_path=/dev/null ]
+    [ "${lines[4]}" = findings_block_begin ]
+    [ "${lines[5]}" = findings_block_end ]
+    [[ "$stderr" == *"$detail"* || "$detail" = 'quota exhausted' ]]
+  else
+    [ "${#lines[@]}" -eq 3 ]
+  fi
+  # Case-insensitive: a classifier must not echo a re-cased copy either.
+  if [[ "${output,,}" == *"${marker,,}"* ]]; then observed=stdout; fi
+  if [[ "${stderr,,}" == *"${marker,,}"* ]]; then observed="$observed+stderr"; fi
+  [ "$observed" = clean ]
+  if [ "$verdict" = ERROR ]; then
+    [[ "$stderr" == *"$detail"* && "$stderr" == *"exit 1"* ]]
+    [[ "$output" != *Excerpt:* && "${lines[2]}" == *'exit 1). '?* ]]
+  elif [ "$verdict" = QUOTA_EXHAUSTED ] && [[ "$diagnostic" == *"$marker"* ]]; then
+    [[ "$output" == *"reset time not reported"* && "$stderr" == *"reset time not reported"* ]]
+  fi
+}
+
+@test "agy invocation and exit switch preserve classifications, reset timing and cleanup" {
+  local profile eta
+  # A stub zone database, so the zoned cases do not depend on the runner's tzdata.
+  export TZDIR="$BATS_TEST_TMPDIR/zoneinfo"
+  mkdir -p "$TZDIR/America" && : >| "$TZDIR/America/New_York"
+  for profile in $PROFILES; do
+    agy_case "$profile" 0 '' '' ''
+    agy_case "$profile" 124 YELLOWPROBE TIMEOUT '600s'
+    agy_case "$profile" 137 YELLOWPROBE TIMEOUT '600s'
+    agy_case "$profile" 126 YELLOWPROBE UNAVAILABLE 'exit 126'
+    agy_case "$profile" 127 YELLOWPROBE UNAVAILABLE 'exit 127'
+    agy_case "$profile" 1 '' ERROR cli-error
+    for eta in 'after 3h' 'in 3h12m' 'in 3h12m45.5s' 'at 2026-10-07T09:00:00Z' 'in 4 hours' '3:40pm (America/New_York)' 'Mon 12:00am' 'Oct 7, 9am'; do
+      agy_case "$profile" 1 "RESOURCE_EXHAUSTED resets $eta." QUOTA_EXHAUSTED "resets $eta"
+    done
+  done
+}
+
+@test "agy error text and non-time reset wording reach neither stream" {
+  local profile phrase
+  # A stub zone database, so the zoned cases do not depend on the runner's tzdata.
+  export TZDIR="$BATS_TEST_TMPDIR/zoneinfo"
+  mkdir -p "$TZDIR/America" && : >| "$TZDIR/America/New_York"
+  for profile in $PROFILES; do
+    agy_case "$profile" 1 'auth YELLOWPROBE' ERROR auth
+    agy_case "$profile" 1 'invalid request YELLOWPROBE' ERROR invalid-request
+    agy_case "$profile" 1 'RESOURCE_EXHAUSTED rate limit YELLOWPROBE' ERROR rate-limit
+    agy_case "$profile" 1 $'oops\033[31m YELLOWPROBE\t\r\n' ERROR cli-error
+    for phrase in 'retry after 123456789h YELLOWPROBE' 'resets in 2h YELLOWPROBE' \
+      'resets 9am (YELLOWPROBE)' 'resets 9am (Yellowprobe/City)' 'resets in 123456789h' \
+      'resets 9am (America/YELLOWPROBE)' 'resets 9am (America/New_York) (Asia/YELLOWPROBE)' \
+      'resets at.' 'resets in hours' 'resets on (America/New_York)' \
+      'resets in 3h please contact support' 'resets after 4h see the dashboard' \
+      'resets monitor sunset marker' 'resets in 1h1h1h1h1h' \
+      'resets in 1h 2h 3h 4h 5h 6h 7h 8h 9h 10h 11h 12h 13h 14h 15h 16h 17h 18h'; do
+      agy_case "$profile" 1 "RESOURCE_EXHAUSTED $phrase" QUOTA_EXHAUSTED 'reset time not reported'
+    done
+  done
 }

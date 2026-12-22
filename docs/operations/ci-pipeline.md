@@ -27,7 +27,7 @@ SLO enforcement mechanisms.
 - Define the complete job dependency graph and execution flow
 - Specify matrix strategies, environment configurations, and runtime budgets
 - Document metrics export, artifact management, and SLO compliance mechanisms
-- Provide integration points for CLI smoke commands and contract validation
+- Describe the contract validation job
 
 **Audience:**
 
@@ -38,18 +38,13 @@ SLO enforcement mechanisms.
 
 **Architecture References:**
 
-- Section 2.1: Key Architectural Artifacts Planned
-  (01_Plan_Overview_and_Setup.md)
-- Section 6: Verification and Integration Strategy
-  (03_Verification_and_Glossary.md)
-- Section 3.7: Operational Processes (04_Operational_Architecture.md)
 - CRIT-021: CI runtime budget enforcement
 - NFR-MAINT-002: CI performance targets (<5 minutes total, <60s validation)
 
 **Related Documents:**
 
 - [CI/CD Operations Guide](./ci.md) - Procedural guidance for CI operations
-- [Metrics Guide](./metrics.md) - Telemetry catalog and monitoring strategies
+- [CI Metrics](./metrics.md) - What the CI jobs export
 - [Operational Runbook](./runbook.md) - Incident response and diagnostics
   procedures
 
@@ -916,35 +911,12 @@ specific targets and durations.
 
 ---
 
-## Integration with CLI Commands and Smoke Tests
-
-### CLI Smoke Commands
-
-The CI pipeline integrates with CLI commands through vitest test suites that
-invoke CLI entry points directly:
-
-**Integration Test Examples:**
-
-```bash
-# Unit tests invoke domain services (no CLI)
-pnpm test:unit
-
-# Integration tests invoke CLI commands via test harness
-pnpm test:integration
-```
-
-**Test Coverage:**
-
-- Install flow: `/plugin install {id}@{version}`
-- Rollback flow: `/plugin rollback {id}`
-- Contract validation: JSON schema validation for CLI contracts
-- Compatibility checks: 5-dimension validation (Claude Code, Node.js, OS, arch,
-  plugin deps)
+## Validation Scripts and Contract Checks
 
 ### Contract Drift Detection
 
-The `contract-drift` job validates that CLI contracts in
-`api/cli-contracts/*.json` remain valid and backward-compatible:
+The `contract-drift` job checks the JSON files in `api/cli-contracts/`. They
+describe CLI commands that nothing in this repository implements:
 
 **Validation Steps:**
 
@@ -1206,7 +1178,7 @@ To update SLO targets (requires architecture approval):
 1. Modify timeout in job definition (`timeout-minutes`)
 2. Update SLO enforcement script in `report-metrics` (change 60s threshold)
 3. Update this specification document (Runtime Budgets section)
-4. Update metrics.md (KPI definitions)
+4. Update the budget in metrics.md
 5. Update traceability matrix (CRIT-021 compliance evidence)
 
 ### Version Control
@@ -1231,17 +1203,8 @@ This specification is versioned alongside the workflow file:
 
 - [CI/CD Operations Guide](./ci.md) - Procedural guidance (complementary to this
   spec)
-- [Metrics Guide](./metrics.md) - Telemetry catalog and Prometheus queries
+- [CI Metrics](./metrics.md) - What the CI jobs export
 - [Operational Runbook](./runbook.md) - Incident response and diagnostics
-
-### Architecture Documents
-
-- [01_Plan_Overview_and_Setup.md](../plan/01_Plan_Overview_and_Setup.md) -
-  Section 2.1 artifact plan
-- [03_Verification_and_Glossary.md](../plan/03_Verification_and_Glossary.md) -
-  Section 6 verification strategy
-- [04_Operational_Architecture.md](../architecture/04_Operational_Architecture.md) -
-  Section 3.7 operational processes
 
 ### External Resources
 

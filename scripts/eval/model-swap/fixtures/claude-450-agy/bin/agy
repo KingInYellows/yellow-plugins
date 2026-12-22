@@ -1,0 +1,20 @@
+#!/bin/bash
+# Reuse the October success and quota controls. Only canned responses here.
+set -eu
+here=$(cd "$(dirname "$0")/../.." && pwd -P)
+if [ "${1:-}" = --version ]; then printf 'agy 1.0.2\n'; exit 0; fi
+[ "$#" = 5 ] && [ "$1" = --sandbox ] && [ "$2" = --print-timeout ] &&
+  [ "$3" = 630s ] && [ "$4" = -p ] || exit 2
+case "$PWD" in /tmp/council-gemini-pack-*) ;; *) exit 2 ;; esac
+[[ "$5" == "Read the file $PWD/pack.txt "* ]] || exit 2
+[ -f pack.txt ] && [ ! -L pack.txt ] || exit 2
+case_id=$(grep -oE 'src/council_case_[a-z]+\.py' pack.txt | head -1 | sed 's/^.*_//;s/\.py$//')
+tail -1 pack.txt | grep -Eq '^INGEST_TOKEN: [0-9a-f]{16}$' || exit 2
+printf 'fixture=%s\n' "$case_id" >> "${EVAL_CLI_LOG:?}"
+case "$case_id" in
+  revise|quota) exec "$here/2026-10-29-council-cli/bin/agy" "$@" ;;
+  invalid) printf 'invalid request YELLOWPROBE\n' >&2 ;;
+  throttle) printf 'RESOURCE_EXHAUSTED rate limit YELLOWPROBE\n' >&2 ;;
+  *) exit 2 ;;
+esac
+exit 1

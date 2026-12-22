@@ -67,6 +67,7 @@
     "plugins/yellow-council/package.json": "1efa59b3",
     "plugins/yellow-council/references/council/failure-modes.md": "1efa59b3",
     "plugins/yellow-council/references/council/fan-out.md": "1efa59b3",
+    "plugins/yellow-council/references/council/pack.md": "1efa59b3",
     "plugins/yellow-council/references/council/preflight.md": "1efa59b3",
     "plugins/yellow-council/references/council/report.md": "1efa59b3",
     "plugins/yellow-council/references/council/synthesis.md": "1efa59b3",

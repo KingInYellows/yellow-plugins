@@ -1,0 +1,257 @@
+#!/bin/bash
+# codex-propose.sh — run Codex so that it can only propose a change.
+#
+# Usage:
+#   codex-propose.sh run <output-file> <events-file> <prompt>
+#   codex-propose.sh state
+#
+# `run` starts `codex exec` read-only, with no user or project config, MCP
+# servers, apps, plugins, hooks or command rules. Codex's final message goes to
+# <output-file>, both of its streams to <events-file>. Exits with Codex's
+# status, or 78 (reason on stdout) when isolation cannot be shown, in which
+# case <output-file> is empty.
+#
+# `state` prints one token for the checked-out commit plus every tracked and
+# untracked, non-ignored file. A changed token means the target moved. On
+# failure it prints a reason on stderr and exits 1.
+#
+# Why these flags (observed on codex-cli 0.140.0 and 0.179.0):
+#   -c 'mcp_servers={}'   merges into the configured table and removes nothing,
+#                         so configured servers still start.
+#   --ignore-user-config  drops config.toml, and with it the project trust that
+#                         loads <repo>/.codex/config.toml.
+#   --ignore-rules        an `allow` rule runs its command OUTSIDE the sandbox,
+#                         even with -s read-only.
+#   features.*=false      apps and plugins come from the account, and hooks
+#                         from hooks.json, so ignoring config.toml is not enough.
+#   shell_environment_policy  replaces the user's own policy, which goes with
+#                         config.toml: commands get only basics such as PATH.
+#                         0.140.0 skips the policy while shell_snapshot is on.
+# <repo>/.codex/config.toml needs no routing check: Codex itself ignores
+# model_provider, the base URLs and profile there.
+set -uo pipefail
+
+readonly EXIT_NOT_ISOLATED=78
+
+not_isolated() {
+  printf '[yellow-codex] Codex was not used: %s\n' "$1"
+  exit "$EXIT_NOT_ISOLATED"
+}
+
+# Print the settings worth keeping from the ignored config.toml as
+# `keep<TAB>key="value"`, or `stop<TAB>key` for one that cannot be carried over.
+# Only top-level keys count, so stop at the first table header. Print `unclear`
+# when a string or bracket is still open at the end of the file.
+inherited_settings() {
+  LC_ALL=C awk '
+    # Follow strings, comments and brackets, so that a value spread over several
+    # lines is not read as settings. `quote` is the open delimiter, if any.
+    function scan(line,    i, c) {
+      for (i = 1; i <= length(line); i++) {
+        c = substr(line, i, 1)
+        if (quote != "") {
+          if (c == "\\" && quote ~ /"/) i++
+          else if (substr(line, i, length(quote)) == quote) {
+            i += length(quote) - 1
+            # A multi-line string may end in one or two quotes of its own.
+            if (length(quote) == 3)
+              while (substr(line, i + 1, 1) == c) i++
+            quote = ""
+          }
+        } else if (c == "#") return
+        else if (c == "\"" || c == "\047") {
+          quote = (substr(line, i, 3) == c c c) ? c c c : c
+          i += length(quote) - 1
+        }
+        else if (c == "[" || c == "{") depth++
+        else if (c == "]" || c == "}") depth--
+      }
+      if (length(quote) == 1) quote = ""
+    }
+    {
+      if (NR == 1) sub(/^\357\273\277/, "")
+      sub(/\r$/, "")
+      continued = (quote != "" || depth > 0)
+      if (!continued && /^[ \t]*\[/) exit
+      scan($0)
+      if (continued) next
+    }
+    # A quoted key can spell any name with escapes.
+    /^[ \t]*"[^"]*\\/ { print "unclear"; exit }
+    match($0, /^[ \t]*["\047]?[A-Za-z_]+["\047]?[ \t]*=/) {
+      key = substr($0, RSTART, RLENGTH)
+      value = substr($0, RSTART + RLENGTH)
+      gsub(/[ \t"\047=]/, "", key)
+      sub(/^[ \t]+/, "", value)
+      if (key ~ /^(profile|openai_base_url|chatgpt_base_url|oss_provider)$/) {
+        print "stop\t" key
+      } else if (key == "model_provider") {
+        if (value !~ /^["\047]openai["\047][ \t]*(#.*)?$/) print "stop\t" key
+      } else if (key ~ /^(model|model_reasoning_effort|cli_auth_credentials_store|forced_login_method|forced_chatgpt_workspace_id)$/) {
+        if (match(value, /^("[A-Za-z0-9._:\/-]+"|\047[A-Za-z0-9._:\/-]+\047)/) &&
+            substr(value, RLENGTH + 1) ~ /^[ \t]*(#.*)?$/)
+          print "keep\t" key "=\"" substr(value, 2, RLENGTH - 2) "\""
+        else
+          print "stop\t" key
+      }
+    }
+    END { if (quote != "" || depth != 0) print "unclear" }
+  ' "$1"
+}
+
+run() {
+  local output_file=$1 events_file=$2 prompt=$3
+  local config="${CODEX_HOME:-$HOME/.codex}/config.toml"
+  local empty_home servers settings='' action setting status=0
+  local -a args=(-c features.apps=false -c features.plugins=false
+    -c features.remote_plugin=false -c features.hooks=false
+    -c features.shell_snapshot=false -c 'shell_environment_policy={inherit="core"}')
+
+  : >|"$output_file"
+  : >|"$events_file"
+
+  command -v timeout >/dev/null 2>&1 ||
+    not_isolated 'the timeout command is missing (GNU coreutils).'
+
+  # What is left once the user's config is out of the way: system or managed
+  # config can still add MCP servers. An empty CODEX_HOME shows only those.
+  empty_home=$(mktemp -d "${TMPDIR:-/tmp}/codex-propose-XXXXXX") ||
+    not_isolated 'could not create a temporary directory.'
+  servers=$(CODEX_HOME="$empty_home" timeout --signal=TERM --kill-after=5 20 \
+    codex mcp list --json "${args[@]}" 2>/dev/null </dev/null) || status=$?
+  rm -rf -- "$empty_home"
+  [ "$status" -eq 0 ] ||
+    not_isolated 'its MCP server list could not be read. Check that codex is up to date.'
+  [ "$(printf '%s' "$servers" | tr -d '[:space:]')" = '[]' ] ||
+    not_isolated 'system or managed config adds MCP servers that a proposal-only run cannot turn off.'
+
+  if [ -e "$config" ]; then
+    settings=$(inherited_settings "$config") ||
+      not_isolated "$config could not be read."
+  fi
+  while IFS=$'\t' read -r action setting; do
+    case $action in
+      unclear) not_isolated "$config could not be understood." ;;
+      keep) args+=(-c "$setting") ;;
+      # CODEX_MODEL replaces this key below.
+      stop) [ "$setting" = model ] && [ -n "${CODEX_MODEL:-}" ] ||
+        not_isolated "a proposal-only run ignores config.toml and cannot carry over its \"$setting\" setting." ;;
+    esac
+  done <<<"$settings"
+  [ -z "${CODEX_MODEL:-}" ] || args+=(-m "$CODEX_MODEL")
+
+  timeout --signal=TERM --kill-after=10 300 codex exec \
+    --ignore-user-config \
+    --ignore-rules \
+    -c 'approval_policy="never"' \
+    -s read-only \
+    "${args[@]}" \
+    --json \
+    -o "$output_file" \
+    "$prompt" >|"$events_file" 2>&1 </dev/null || status=$?
+
+  # Quotes inside JSON strings are escaped, so only a real event can match.
+  if grep -qE '"type":[[:space:]]*"mcp_tool_call"' "$events_file"; then
+    : >|"$output_file"
+    not_isolated 'it called an MCP tool during a proposal-only run. Its answer was dropped.'
+  fi
+  return "$status"
+}
+
+# Hashing files makes Git run the user's configured filters, fsmonitor and hooks,
+# which can be scripts from the checkout. The state check runs before approval,
+# so switch them off for every Git command after this.
+no_repo_programs() {
+  local keys key name count="${GIT_CONFIG_COUNT:-0}"
+  keys=$(mktemp "$scratch/keys-XXXXXX") || return 1
+  git config --null --name-only --get-regexp '^filter\..*\.(clean|process)$' >|"$keys" ||
+    [ "$?" -eq 1 ] || return 1
+  override() {
+    export "GIT_CONFIG_KEY_$count=$1" "GIT_CONFIG_VALUE_$count=$2"
+    count=$((count + 1))
+  }
+  override core.fsmonitor false
+  override core.hooksPath /dev/null
+  # A split index would write a shared file into the repository.
+  override core.splitIndex false
+  while IFS= read -r -d '' key; do
+    name=${key%.*}
+    override "$name.clean" ''
+    override "$name.process" ''
+    override "$name.required" false
+  done <"$keys"
+  export GIT_CONFIG_COUNT="$count"
+  # Git before 2.31 ignores these variables.
+  [ "$(git config core.hooksPath)" = /dev/null ]
+}
+
+# Git skips edits to files marked assume-unchanged or skip-worktree. Clear the
+# marks in the index that GIT_INDEX_FILE names. Touch only marked files, since
+# update-index rejects a path with an unresolved merge conflict.
+unhide_edits() {
+  local entry marked
+  marked=$(mktemp "$scratch/marked-XXXXXX") || return 1
+  while IFS= read -r -d '' entry; do
+    case "$entry" in
+      [Ss]' '* | [[:lower:]]' '*) printf '%s\0' "${entry#? }" ;;
+    esac
+  done < <(git ls-files -v -z) >|"$marked"
+  [ -s "$marked" ] || return 0
+  git update-index -z --no-assume-unchanged --stdin <"$marked" &&
+    git -c core.sparseCheckout=false update-index -z --no-skip-worktree --stdin <"$marked"
+}
+
+no_state() {
+  printf '[yellow-codex] The state of the files could not be read: %s\n' "$1" >&2
+  [ -z "${scratch:-}" ] || rm -rf -- "$scratch"
+  exit 1
+}
+
+# Hash the working tree through a throwaway index and object store, so the
+# repository itself is not touched.
+state() {
+  local scratch='' index objects head tree script submodules
+  script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/${BASH_SOURCE[0]##*/}"
+  { head=$(git rev-parse --show-toplevel 2>/dev/null) && cd "$head"; } ||
+    no_state 'this is not a Git working tree.'
+  {
+    index=$(git rev-parse --git-path index) &&
+      objects=$(git rev-parse --git-path objects) && objects=$(cd "$objects" && pwd)
+  } || no_state 'Git has no object store here.'
+  head=$(git rev-parse --verify --quiet HEAD) || head=unborn
+  { scratch=$(mktemp -d "${TMPDIR:-/tmp}/codex-propose-XXXXXX") && mkdir "$scratch/objects"; } ||
+    no_state 'could not create a temporary directory.'
+  no_repo_programs ||
+    no_state 'Git filters and hooks could not be switched off (needs Git 2.31).'
+  # Git compares file times with the index's own, so keep that time.
+  [ ! -f "$index" ] || cp -p -- "$index" "$scratch/index" ||
+    no_state 'the Git index could not be copied.'
+  tree=$(
+    export GIT_INDEX_FILE="$scratch/index" GIT_OBJECT_DIRECTORY="$scratch/objects" \
+      GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects${GIT_ALTERNATE_OBJECT_DIRECTORIES:+:$GIT_ALTERNATE_OBJECT_DIRECTORIES}"
+    { unhide_edits && git -c core.sparseCheckout=false add -A; } >/dev/null 2>"$scratch/errors" &&
+      git write-tree 2>>"$scratch/errors"
+  ) || no_state "$(grep -m1 -E '^(error|fatal):' "$scratch/errors" || echo 'git add failed.')"
+  rm -rf -- "$scratch"
+  # The tree holds only a submodule's commit, so add each one's own state.
+  submodules=''
+  if [ -f .gitmodules ]; then
+    # The child shell expands the variable.
+    # shellcheck disable=SC2016
+    submodules=$(CODEX_PROPOSE="$script" git submodule --quiet foreach \
+      'bash "$CODEX_PROPOSE" state' 2>/dev/null) ||
+      no_state 'a submodule could not be read.'
+    submodules=:$(printf '%s' "$submodules" | git hash-object --stdin) ||
+      no_state 'git hash-object failed.'
+  fi
+  printf '%s:%s%s\n' "$head" "$tree" "$submodules"
+}
+
+case "${1:-}:$#" in
+  run:4) shift && run "$@" ;;
+  state:1) state ;;
+  *)
+    printf 'usage: codex-propose.sh run <output-file> <events-file> <prompt> | state\n' >&2
+    exit 64
+    ;;
+esac

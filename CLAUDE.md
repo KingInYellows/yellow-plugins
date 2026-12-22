@@ -79,7 +79,7 @@ sample limits in [the cost baseline](docs/research/workflow-cost-baseline.md).
    `.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`, and
    each plugin's `.claude-plugin/plugin.json` (including `hooks`) from
    `catalog/`. Other root `.claude-plugin/` files (`config.json`,
-   `flags.json`, `registry.schema.json`, `audit/`) are hand-maintained. After
+   `flags.json`, `registry.schema.json`) are hand-maintained. After
    a legitimate output change, refresh the snapshot in
    `tests/integration/generate-manifests-characterization.test.ts` (`vitest -u`).
 3. **Versions sync three ways.** `plugins/<name>/package.json` → `plugin.json` →

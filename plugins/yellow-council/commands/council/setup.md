@@ -88,7 +88,8 @@ fi
 
 The legacy `gemini` CLI stopped serving consumer-subscription requests on
 2026-06-18 — a present `gemini` binary is not a working reviewer. The
-council's Google-lineage slot uses the Antigravity CLI (`agy`).
+council's Gemini slot uses the Antigravity CLI (`agy`), which picks its own
+model, so `/council` reports that slot's lineage as unknown.
 
 ```bash
 if command -v agy >/dev/null 2>&1; then
@@ -204,7 +205,7 @@ yellow-codex is an optional cross-plugin dependency. yellow-council reuses its
 
 ```bash
 if [ -d "${HOME}/.claude/plugins/cache/yellow-codex" ]; then
-  printf '[yellow-council] yellow-codex: ok (Codex leg available via the Agent tool spawn)\n'
+  printf '[yellow-council] yellow-codex: ok (Codex leg available for /council review; it is skipped in plan, debug and question)\n'
 else
   printf '[yellow-council] yellow-codex: NOT INSTALLED — Codex leg will be skipped.\n'
   printf '[yellow-council]   Install: /plugin install yellow-codex@yellow-plugins\n'
@@ -264,7 +265,7 @@ if [ "$READY_COUNT" -eq 1 ]; then
 elif [ "$READY_COUNT" -lt 4 ]; then
   printf '  Status: PARTIAL — /council will run with %d reviewer(s); install missing CLIs for full council\n' "$READY_COUNT"
 else
-  printf '  Status: READY — /council can run with all four reviewers\n'
+  printf '  Status: READY — /council review can run with all four reviewers; other modes run without Codex\n'
 fi
 ```
 

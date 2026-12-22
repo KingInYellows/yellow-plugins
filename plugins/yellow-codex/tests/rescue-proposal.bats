@@ -1,0 +1,283 @@
+#!/usr/bin/env bats
+# Rescue may only propose. The first test replays the shell blocks of
+# /codex:rescue and codex-executor; the rest cover scripts/codex-propose.sh
+# with a stand-in `codex`.
+
+bats_require_minimum_version 1.5.0
+
+SCRIPT="$BATS_TEST_DIRNAME/../scripts/codex-propose.sh"
+
+setup() {
+  export HOME="$BATS_TEST_TMPDIR/home" LOG="$BATS_TEST_TMPDIR/calls"
+  export TMPDIR="$BATS_TEST_TMPDIR" SERVERS='[]' EVENT='' MCP_EXIT=0
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+  unset CODEX_HOME CODEX_MODEL
+  mkdir -p "$HOME/.codex" "$BATS_TEST_TMPDIR/bin" "$BATS_TEST_TMPDIR/repo"
+  cat >"$BATS_TEST_TMPDIR/bin/codex" <<'STUB'
+#!/bin/bash
+if [ "$1" = mcp ]; then
+  [ ! -e "$CODEX_HOME/config.toml" ] || { echo 'read the user config' >&2; exit 9; }
+  printf '%s\n' "$SERVERS"
+  exit "$MCP_EXIT"
+fi
+printf '%s\n' "$@" >>"$LOG"
+[ -z "$EVENT" ] || printf '%s\n' "$EVENT"
+while [ "$1" != -o ]; do shift; done
+echo proposal >"$2"
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/codex"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+  cd "$BATS_TEST_TMPDIR/repo"
+}
+
+propose() {
+  run bash "$SCRIPT" run "$BATS_TEST_TMPDIR/out" "$BATS_TEST_TMPDIR/events" 'the task'
+}
+
+config() { cat >"$HOME/.codex/config.toml"; }
+
+refused() {
+  [ "$status" -eq 78 ]
+  [[ "$output" == *"Codex was not used"*"$1"* ]]
+  [ ! -s "$BATS_TEST_TMPDIR/out" ]
+}
+
+@test "rescue and executor request read-only, isolated Codex on every call" {
+  run python3 -I "$BATS_TEST_DIRNAME/rescue-replay.py"
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "keeps the model, effort and login store of the ignored config" {
+  config <<'TOML'
+# model = "commented"
+model = "user-model" # mine
+model_reasoning_effort = 'high'
+cli_auth_credentials_store = "keyring"
+forced_login_method = "chatgpt"
+model_provider = "openai"
+sandbox_mode = "danger-full-access"
+developer_instructions = """
+model = "from-text"
+profile = "from-text"
+"""
+[mcp_servers.guard]
+command = "never"
+[profiles.x]
+model = "from-table"
+TOML
+  propose
+  [ "$status" -eq 0 ]
+  [ "$(cat "$BATS_TEST_TMPDIR/out")" = proposal ]
+  [ "$(grep -c '^model="' "$LOG")" -eq 1 ]
+  grep -qx 'model="user-model"' "$LOG"
+  grep -qx 'model_reasoning_effort="high"' "$LOG"
+  grep -qx 'cli_auth_credentials_store="keyring"' "$LOG"
+  grep -qx 'forced_login_method="chatgpt"' "$LOG"
+  run ! grep -E 'danger|guard|from-|profile' "$LOG"
+}
+
+@test "refuses settings that would send the task somewhere else" {
+  local line key
+  for line in 'profile = "work"' 'model_provider = "azure"' \
+    'openai_base_url = "https://example.invalid"' '"oss_provider" = "ollama"' \
+    'model = "odd name"' 'forced_login_method = ["odd"]' \
+    $'\xef\xbb\xbfprofile = "work"' $'note = 1\r\nprofile = "work"\r'; do
+    printf '%s\n' "$line" | config
+    propose
+    key=${line%% = [\"\[]*}
+    key=${key##*$'\n'}
+    key=${key#$'\xef\xbb\xbf'}
+    refused "${key//\"/}"
+  done
+  [ ! -e "$LOG" ]
+}
+
+@test "finds settings after comments, strings and arrays that look like something else" {
+  local before
+  local -a lines=(
+    '# Use triple quotes (""") for long text.'
+    "note = 'three \"\"\" in a string' # and ''' here"
+    'note = "a \\" # """ [ {'
+    $'note = """\nprofile = 1 \\"""\n[x]\n"""""'
+    $'list = [\n  ["a # ]"], # ]\n  [\'b\'],\n]'
+    "note = ''''quoted''''"
+    'note = ""'
+  )
+  for before in "${lines[@]}"; do
+    printf '%s\nmodel = "kept"\nmodel_provider = "azure"\n' "$before" | config
+    propose
+    refused model_provider
+    printf '%s\nmodel = "kept"\n[t]\nmodel_provider = "azure"\n' "$before" | config
+    : >|"$LOG"
+    propose
+    [ "$status" -eq 0 ]
+    grep -qx 'model="kept"' "$LOG"
+  done
+  for before in $'note = """\nmodel = "lost"' $'note = [\nmodel = "lost"' \
+    '"model_provide\u0072" = "azure"'; do
+    printf '%s\n' "$before" | config
+    propose
+    refused 'could not be understood'
+  done
+}
+
+@test "CODEX_MODEL replaces a config model that cannot be carried over" {
+  printf 'model = "odd name"\n' | config
+  export CODEX_MODEL=chosen
+  propose
+  [ "$status" -eq 0 ]
+  grep -A1 -x -- '-m' "$LOG" | grep -qx chosen
+}
+
+@test "refuses when system config still adds an MCP server" {
+  export SERVERS='[{"name":"sysguard","enabled":true}]'
+  propose
+  refused 'adds MCP servers'
+  [ ! -e "$LOG" ]
+}
+
+@test "refuses when the MCP server list cannot be read" {
+  export MCP_EXIT=2
+  propose
+  refused 'could not be read'
+  export MCP_EXIT=0 SERVERS=''
+  propose
+  [ "$status" -eq 78 ]
+  [ ! -e "$LOG" ]
+}
+
+@test "drops the answer when an MCP tool ran, not when text mentions one" {
+  export EVENT='{"type":"item.completed","item":{"id":"1","type":"mcp_tool_call"}}'
+  propose
+  refused 'called an MCP tool'
+  export EVENT='{"type":"item.completed","item":{"text":"\"type\":\"mcp_tool_call\""}}'
+  propose
+  [ "$status" -eq 0 ]
+}
+
+@test "state changes with the commit and any file, and leaves the repo alone" {
+  git init -q .
+  git config user.name Fixture
+  git config user.email test@example.invalid
+  printf 'ignored\n' >.gitignore
+  printf 'red\n' >color.txt
+  git add . && git commit -qm 'test: start'
+  local start before
+  before=$(find .git -type f | sort | xargs shasum)
+  start=$(bash "$SCRIPT" state)
+  touch ignored
+  mkdir sub
+  [ "$(cd sub && bash "$SCRIPT" state)" = "$start" ]
+  [ "$(find .git -type f | sort | xargs shasum)" = "$before" ]
+
+  printf 'blue\n' >color.txt
+  [ "$(bash "$SCRIPT" state)" != "$start" ]
+  git checkout -q color.txt
+  printf 'new\n' >'untracked file'
+  [ "$(bash "$SCRIPT" state)" != "$start" ]
+  rm 'untracked file'
+  [ "$(bash "$SCRIPT" state)" = "$start" ]
+  git commit -q --allow-empty -m 'test: moved'
+  [ "$(bash "$SCRIPT" state)" != "$start" ]
+}
+
+@test "state changes with a file inside a submodule" {
+  local origin="$BATS_TEST_TMPDIR/origin" start
+  local -a as=(-c user.name=Fixture -c user.email=test@example.invalid)
+  git init -q "$origin"
+  printf 'red\n' >"$origin/color.txt"
+  git -C "$origin" add .
+  git -C "$origin" "${as[@]}" commit -qm 'test: start'
+  git init -q .
+  git -c protocol.file.allow=always submodule --quiet add "$origin" vendored
+  git "${as[@]}" commit -qm 'test: add submodule'
+  start=$(bash "$SCRIPT" state)
+  printf 'blue\n' >vendored/color.txt
+  [ "$(bash "$SCRIPT" state)" != "$start" ]
+  git -C vendored checkout -q color.txt
+  [ "$(bash "$SCRIPT" state)" = "$start" ]
+}
+
+@test "state sees edits to files git was told to skip" {
+  local flag start listed
+  local -a as=(-c user.name=Fixture -c user.email=test@example.invalid)
+  git init -q .
+  printf 'red\n' >'a color.txt'
+  printf 'one\n' >clash.txt
+  git add .
+  git "${as[@]}" commit -qm 'test: start'
+  # A conflicted path must not stop the check.
+  git checkout -qb other
+  printf 'two\n' >clash.txt
+  git "${as[@]}" commit -qam 'test: other'
+  git checkout -q -
+  printf 'three\n' >clash.txt
+  git "${as[@]}" commit -qam 'test: base'
+  ! git "${as[@]}" merge -q other >/dev/null 2>&1 || return 1
+  for flag in assume-unchanged skip-worktree; do
+    git update-index "--$flag" 'a color.txt'
+    listed=$(git ls-files -v)
+    start=$(bash "$SCRIPT" state)
+    [ -n "$start" ]
+    printf 'blue\n' >'a color.txt'
+    [ "$(bash "$SCRIPT" state)" != "$start" ]
+    [ "$(git ls-files -v)" = "$listed" ]
+    printf 'red\n' >'a color.txt'
+    [ "$(bash "$SCRIPT" state)" = "$start" ]
+    git update-index "--no-$flag" 'a color.txt'
+  done
+}
+
+@test "state sees a file added outside a sparse checkout" {
+  local start
+  local -a as=(-c user.name=Fixture -c user.email=test@example.invalid)
+  git init -q .
+  mkdir in out
+  printf 'red\n' | tee in/a.txt >out/b.txt
+  git add .
+  git "${as[@]}" commit -qm 'test: start'
+  git sparse-checkout set --sparse-index in
+  [ ! -e out/b.txt ]
+  start=$(bash "$SCRIPT" state)
+  [ "$(bash "$SCRIPT" state)" = "$start" ]
+  mkdir -p out
+  printf 'blue\n' >out/b.txt
+  [ "$(bash "$SCRIPT" state)" != "$start" ]
+}
+
+@test "state runs no filter, fsmonitor or hook the repository can supply" {
+  local origin="$BATS_TEST_TMPDIR/origin" log="$BATS_TEST_TMPDIR/ran" repo start
+  local -a as=(-c user.name=Fixture -c user.email=test@example.invalid)
+  git init -q "$origin"
+  printf '*.txt filter=a=b\n*.bin filter=proc\n' >"$origin/.gitattributes"
+  printf 'red\n' | tee "$origin/color.txt" >"$origin/color.bin"
+  git -C "$origin" add .
+  git -C "$origin" "${as[@]}" commit -qm 'test: start'
+  git clone -q "$origin" work
+  cd work
+  git -c protocol.file.allow=always submodule --quiet add "$origin" vendored
+  git "${as[@]}" commit -qm 'test: add submodule'
+  printf '#!/bin/sh\necho ran >>"%s"\n' "$log" >evil.sh
+  chmod +x evil.sh
+  mkdir "$BATS_TEST_TMPDIR/hooks"
+  cp evil.sh "$BATS_TEST_TMPDIR/hooks/post-index-change"
+  for repo in . vendored; do
+    git -C "$repo" config 'filter.a=b.clean' "$PWD/evil.sh"
+    git -C "$repo" config 'filter.a=b.required' true
+    git -C "$repo" config filter.proc.process "$PWD/evil.sh"
+    git -C "$repo" config filter.proc.required true
+    git -C "$repo" config core.fsmonitor "$PWD/evil.sh"
+    git -C "$repo" config core.hooksPath "$BATS_TEST_TMPDIR/hooks"
+  done
+  start=$(bash "$SCRIPT" state)
+  [ -n "$start" ]
+  printf 'blue\n' | tee color.txt color.bin vendored/color.txt >vendored/color.bin
+  [ "$(bash "$SCRIPT" state)" != "$start" ]
+  [ ! -e "$log" ]
+}
+
+@test "state fails outside a repository" {
+  run env GIT_CEILING_DIRECTORIES="$BATS_TEST_TMPDIR" bash "$SCRIPT" state
+  [ "$status" -ne 0 ]
+}

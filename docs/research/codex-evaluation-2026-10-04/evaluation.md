@@ -15,7 +15,7 @@ it should consume artifacts from this repository, not become another authoring
 source. There is no demonstrated requirement for it today.
 
 Implementation sequence:
-[Codex development plan](../../../plans/codex-compatibility-expansion.md).
+[Codex development plan](../../../plans/complete/codex-compatibility-expansion.md).
 
 ## Scope and evidence
 
@@ -247,4 +247,4 @@ and limitations are recorded in [validation.json](validation.json).
 - [Catalog inventory](catalog-inventory.json): all 20 plugin records, counts,
   target allowlists, MCP names and credential field names; no credential values.
 - Four installation receipts, installed plugin list and marketplace receipt.
-- [Phased implementation plan](../../../plans/codex-compatibility-expansion.md).
+- [Phased implementation plan](../../../plans/complete/codex-compatibility-expansion.md).

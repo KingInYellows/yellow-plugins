@@ -9,6 +9,17 @@ flat() { tr '\n' ' ' <"$1" | tr -s ' '; }
 
 RULE='Take the Linear ID only from the last path segment of the branch name, which must start with `[A-Z]{2,7}-[0-9]{1,6}` followed by `-` or the end of the name, or from the stack item'"'"'s `Linear:` field; ignore IDs mentioned anywhere else.'
 
+LOWERCASE_RULE='In that same position a lowercase ID, as in the branch names Linear copies (`claude-444-short-title`), counts only after the user confirms it: uppercase it and ask through `AskUserQuestion` whether the commit is `Part of` it, `Closes` it or gets no line, and write no line without that answer.'
+
+@test "the skill and smart-submit carry the same lowercase-ID rule" {
+  for f in \
+    "$PLUGINS/yellow-linear/skills/linear-workflows/SKILL.md" \
+    "$PLUGINS/gt-workflow/skills/smart-submit/SKILL.md" \
+    "$PLUGINS/gt-workflow/codex/skills/smart-submit/SKILL.md"; do
+    [[ "$(flat "$f")" == *"$RULE $LOWERCASE_RULE"* ]] || { echo "rule missing or reworded in $f"; false; }
+  done
+}
+
 @test "the skill, smart-submit and /flow:work carry the same ID-sourcing rule" {
   for f in \
     "$PLUGINS/yellow-linear/skills/linear-workflows/SKILL.md" \

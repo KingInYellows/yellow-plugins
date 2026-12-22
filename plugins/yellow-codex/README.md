@@ -50,6 +50,25 @@ model your account allows, or unset it (and remove the `model` key from
 | `/codex:rescue`  | Delegate debugging task to Codex with user approval gate |
 | `/codex:status`  | Check Codex processes, sessions, and configuration       |
 
+**Rescue permissions.** In `/codex:rescue` and in the Codex option of
+`/flow:work`, Codex can read the repository but not change it. It returns a
+proposal, and Claude applies it only after you approve. Codex runs without your
+MCP servers, apps, plugins, hooks and command rules. Your model, reasoning
+effort and login settings still apply. Commands that Codex runs see only basic
+environment variables such as `PATH`.
+
+Rescue stops with a reason, and does not start Codex, when:
+
+- `config.toml` sets `profile`, `model_provider` (other than `openai`),
+  `openai_base_url`, `chatgpt_base_url` or `oss_provider`. The isolated run
+  ignores that file and would send the task somewhere you did not choose.
+- System or managed Codex config adds MCP servers.
+- Git cannot record the state of your files, for example outside a repository or
+  with Git older than 2.31. The state shows later whether the files moved.
+
+A diagnosis that needs a build or test which writes files is reported as a
+limitation.
+
 ## Agents
 
 | Agent            | Category | Description                                                       |
@@ -91,7 +110,10 @@ identically without `yellow-codex` installed.
 
 ## Limitations
 
-- Large diffs (>128K tokens) cause hard errors -- no built-in truncation
+- The automatic reviewer skips diffs above 100,000 estimated tokens. The
+  standalone `/codex:review` command asks whether to continue or skip at the
+  same threshold. Model selection cannot change either local check. For smaller
+  reviews, split the change and record which files each group covers.
 - Codex CLI is actively evolving (v0.140.0+) -- flags may change
 - Each invocation uses OpenAI API tokens; concurrent use may trigger rate limits
 - `codex-reviewer` sends diff content to OpenAI. Set `cross_model_review: off`

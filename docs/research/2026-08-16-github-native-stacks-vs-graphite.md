@@ -43,7 +43,7 @@ confirms, but did not state that the underlying GitHub feature, the CLI
 skill channel, and the extension version are all pre-1.0/preview. That is
 why this foundation ships provider *selection* and *classification* only,
 with no stack operations — see
-[`plans/stacked-pr-provider-abstraction.md`](../../plans/stacked-pr-provider-abstraction.md).
+[`plans/complete/stacked-pr-provider-abstraction.md`](../../plans/complete/stacked-pr-provider-abstraction.md).
 
 ---
 

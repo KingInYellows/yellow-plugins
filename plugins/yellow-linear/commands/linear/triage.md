@@ -103,10 +103,11 @@ After the triage summary, present routing options via `AskUserQuestion`:
 
 1. "Start working on an issue (`/linear:work`)" — ask which issue (present
    recently triaged issue identifiers), then invoke via Skill tool with
-   `skill: "linear:work"` and `args` set to the selected issue ID.
-2. "Delegate an issue to Devin (`/linear:delegate`)" — ask which issue, then
-   invoke via Skill tool with `skill: "linear:delegate"` and `args` set to the
-   selected issue ID.
+   `skill: "yellow-linear:linear:work"` and `args` set to the selected issue
+   ID.
+2. "Delegate an issue to your configured remote agent (`/linear:delegate`)" — ask which issue, then
+   invoke via Skill tool with `skill: "yellow-linear:linear:delegate"` and
+   `args` set to the selected issue ID.
 3. "Done for now" — stop.
 
 **Graceful degradation:** If a Skill invocation fails (command not found),

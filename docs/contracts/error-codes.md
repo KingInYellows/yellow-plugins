@@ -634,23 +634,18 @@ Output: "Error: Missing dependency 'jq'"
 
 **Severity**: ERROR  
 **Category**: INSTALLATION  
-**Spec Reference**: CRIT-004, CRIT-011  
-**Operational Reference**: `docs/operations/uninstall.md#lifecycle-hooks`
+**Spec Reference**: CRIT-004, CRIT-011
 
 **Status**: Not defined in `errorCatalog.ts` `ERROR_CODES`, and nothing in the
-repository emits it. Kept for the uninstall flow described in
-`docs/operations/uninstall.md`.
+repository emits it. The number stays reserved so that it is not reused. Claude
+Code handles uninstall, not this repository.
 
 **Description**:  
-Uninstall command detected a lifecycle uninstall script that has not been
+Historical. Uninstall command detected a lifecycle uninstall script that has not been
 reviewed or whose digest no longer matches the consented version.
 
-**Resolution**:
-
-- Review the script preview surfaced by the CLI
-- Confirm digest matches the script content
-- Re-run `plugin uninstall <id>` after typing the consent token
-- Use `--force` only in trusted automation scenarios
+**Resolution**: None. To uninstall a plugin, use `/plugin uninstall` as described
+in the [README](../../README.md).
 
 **Related Errors**:
 
@@ -663,29 +658,18 @@ reviewed or whose digest no longer matches the consented version.
 
 **Severity**: ERROR  
 **Category**: INSTALLATION  
-**Spec Reference**: FR-010, CRIT-011  
-**Operational Reference**:
-`docs/operations/uninstall.md#fr-010-cache-purge-errors`
+**Spec Reference**: FR-010, CRIT-011
 
 **Status**: Not defined in `errorCatalog.ts` `ERROR_CODES`, and nothing in the
-repository emits it. Kept for the uninstall flow described in
-`docs/operations/uninstall.md`.
+repository emits it. The number stays reserved so that it is not reused. Claude
+Code handles uninstall, not this repository.
 
 **Description**:  
-Cache retention policy failed to remove one or more versions during uninstall
+Historical. Cache retention policy failed to remove one or more versions during uninstall
 (permissions, disk I/O, pinned entries).
 
-**Resolution**:
-
-- Review CLI output for affected versions
-- Ensure `~/.claude-plugin/cache` is writable and not read-only
-- Manually remove offending cache directories and re-run cache validation
-- Re-run uninstall with `--purge-cache` if additional cleanup is required
-
-**Telemetry**:
-
-- Logged to `.claude-plugin/audit/uninstall-*.json`
-- Refer to CRIT-011 guidance for remediation steps
+**Resolution**: None. To uninstall a plugin, use `/plugin uninstall` as described
+in the [README](../../README.md).
 
 ---
 

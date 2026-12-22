@@ -34,8 +34,9 @@ pipeline.
 **Workflow** — planning and analysis:
 
 - `spec-flow-analyzer` — user flow analysis, gap identification
-- `brainstorm-orchestrator` — iterative brainstorm dialogue with research
-  integration
+- `brainstorm-orchestrator` — works through a topic with optional research and
+  returns one open question or a draft. It has no question or write tool:
+  `/flow:brainstorm` asks the user and saves the document after an explicit Save
 - `knowledge-compounder` — extract and document solved problems to
   docs/solutions/ and MEMORY.md; a 6th Phase 1 subagent (Vocabulary Extractor)
   proposes `docs/CONCEPTS.md` glossary candidates per
@@ -208,8 +209,8 @@ pipeline.
   re-validated on every read)
 - `ideation` — generate 3 grounded approaches to a soft problem using the
   Toulmin warrant contract (evidence + linking principle + idea), filtered
-  through MIDAS three-phase generation, then route the chosen approach into
-  `brainstorm-orchestrator` via the Agent tool. Strict-warrant mode auto-engages
+  through MIDAS three-phase generation, then hand the chosen approach to
+  `/flow:brainstorm` via the Skill tool. Strict-warrant mode auto-engages
   for security/auth/data-migration domains
 - `local-config` — yellow-plugins.local.md per-project config schema (internal)
 - `mcp-health-probe` — canonical MCP server health classification (OFFLINE /
@@ -340,14 +341,20 @@ than sourced:
 - `session-review-layers.js` — `/flow:review`'s branch bookkeeping. `pin` records
   the commits under review; `begin` names the Git hooks that would run; `check`
   allows a checkout; `ready`, `committed`, `submitted`, `stop`, `finish` and
-  `resume` check one branch at a time and hold the rest of a stack after a failure, a closed or retargeted PR,
-  or an unreviewed local branch in it, which includes the ones that only the
-  provider (`gt state`, `gh stack view`) places there.
+  `resume` check one branch at a time and hold the rest of a stack after a
+  failure, a closed or retargeted PR, or an unreviewed local branch in it, which
+  includes the ones that only the provider (`gt state`, `gh stack view`) places
+  there.
   State is one `yellow-session-review-<run>.json` per review in the worktree's
   git dir, and only the review that holds the worktree (`begin` to
   `release`) may change branches. It prints
   JSON and never edits, commits, switches or pushes
   (`tests/session-review-layers.bats`, `scripts/eval/session-review/`)
+- `review-report-only.js` — tells `/flow:work` Phase 5 whether every active
+  yellow-review install supports `/review:pr --report-only` (3.14.0 or later):
+  `supported`, `unsupported`, `missing` or `unknown`. It reads the manifest of
+  the source-tree sibling and of the installs in `installed_plugins.json`, never
+  the newest cache directory (`tests/review-report-only.bats`)
 - `claude-web-workflow.py` — Step 7 of `/setup:claude-web --github-actions`
   runs `audit`, then `preview MODE` and optionally `write MODE PREVIEW_SHA256`.
   The digest binds the worktree, destination directory, choice and content.
@@ -472,7 +479,8 @@ contract is also in the README's "Quote grounding" section.
 - **yellow-codex** — `/flow:work` offers Codex rescue (`codex-executor`) when
   tests fail during stack execution. Without yellow-codex, the rescue option is
   silently omitted.
-- **yellow-review** — `/flow:work` invokes `/review:pr` after submission, and
+- **yellow-review** — `/flow:work` invokes `/review:pr --report-only` after
+  submission (3.14.0 or later, skipped with a notice otherwise), and
   its Phase 3 simplify pass dispatches yellow-review's `code-simplifier`,
   `test-value-reviewer` and `comment-reviewer` (without them it reports which
   reviewers did not run and continues); `/flow:review` falls back to

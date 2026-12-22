@@ -1175,23 +1175,49 @@ step 5. Phase 4 becomes a summary phase:
    gh pr view --json number -q .number
    ```
 
-2. Invoke `/review:pr` via the Skill tool with `skill: "review:pr"` and `args`
-   set to `<PR#> --report-only` (substitute the PR number).
+2. Check that the installed yellow-review can review without changing the tree:
+
+   ```bash
+   node "${CLAUDE_PLUGIN_ROOT}/lib/review-report-only.js"
+   ```
+
+   Call `/review:pr` only when `status` is `supported`. An older version can
+   ignore `--report-only` and edit the branch, so don't try the flag to find out.
+
+3. Invoke `/review:pr` via the Skill tool with `skill: "review:pr"` and `args`
+   set to `<PR#> --report-only` (substitute the PR number). Claude Code lists it
+   as `yellow-review:review:review-pr` and rejects the short name, so use the
+   listed name. Start one review only.
+
+   A session keeps the commands it started with, even after a plugin update. If
+   the text that loads doesn't tell you to read
+   `references/review-pr/report-only.md`, follow none of it. A `--report-only` in
+   that text proves nothing, because the host puts your arguments into it.
 
    `/review:pr` selects review agents adaptively and reports findings without
    editing, committing or pushing; this phase does not own the tree once the PR
    is submitted. Show the user its report. To apply the fixes, the user runs
-   `/review:pr <PR#>` (or `/review:sweep <PR#>` unattended). If the installed
-   yellow-review predates `--report-only` and rejects it as an unknown flag,
-   re-invoke with only the PR number.
+   `/review:pr <PR#>` (or `/review:sweep <PR#>` unattended).
 
-   **Graceful degradation:** If the Skill invocation fails (skill not found,
-   yellow-review plugin not installed, or any error), skip this phase and
-   inform the user:
+4. When there is no review, end this phase with the line that fits. The PR stays
+   submitted. Never call `/review:pr` without `--report-only`, and don't review
+   the PR another way in its place.
 
-   > Automated PR review skipped — yellow-review plugin not installed or
-   > review:pr skill unavailable. Consider manual review or install
-   > yellow-review for adaptive PR review.
+   - **`missing`, or the host doesn't know the command:** "Automated PR review
+     skipped: yellow-review is not installed or not enabled. Review the PR
+     manually, or install yellow-review."
+   - **`unsupported`, or an unknown-flag error:** "Automated PR review skipped:
+     a read-only review needs yellow-review 3.14.0 or later (found `<versions>`).
+     Update it, or review the PR manually."
+   - **The loaded text doesn't name `report-only.md`:** "Automated PR review
+     skipped: this session still runs an older yellow-review. Run
+     `/reload-plugins`, or review the PR manually."
+   - **`unknown`, or the check itself failed:** "Automated PR review skipped:
+     could not confirm that the installed yellow-review supports a read-only
+     review. Review the PR manually."
+   - **The review started and stopped with any other error:** "Automated PR
+     review failed: `<error>`. The PR has no automated review." Show any partial
+     findings as partial.
 
 ## Guidelines
 

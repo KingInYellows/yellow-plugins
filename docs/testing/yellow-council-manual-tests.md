@@ -59,7 +59,8 @@ verbatim outputs in your test log.
 ```
 
 **Expected behavior:**
-- All available reviewers (Claude / Codex / Gemini / OpenCode) receive the brainstorm doc + repo CLAUDE.md
+- Claude, Gemini and OpenCode receive the brainstorm doc + repo CLAUDE.md; Codex is
+  UNAVAILABLE (diff-only reviewer), as in every mode except `review`
 - Synthesis Headline reflects verdict counts
 - File written to `docs/council/<YYYY-MM-DD>-plan-2026-05-03-godmodeskill-integration-brainstorm.md` (or with `-2`/`-3` suffix on collision)
 - Inline output: synthesis only (no raw outputs pasted)
@@ -82,14 +83,15 @@ git commit -m "test: small change for council review"
 **Expected behavior:**
 - BASE_REF defaults to upstream-tracking branch's merge-base (`main` or `develop`)
 - Diff content + changed file content is packed (under 100K chars total)
-- All reviewers receive identical pack
+- Claude, Gemini and OpenCode receive an identical pack; Codex receives only the
+  base and reviews the same diff
 - Verdicts surface in synthesis
 
 **Failure modes to verify:**
 - `/council review --base origin/nonexistent-branch` → git diff fails; surface error
 - Diff > 60K bytes → truncation algorithm engages: `git diff --stat` (capped at
   4K) + first 200 lines (capped at 60K bytes, cut at a line boundary) +
-  truncation marker
+  truncation marker; Codex is UNAVAILABLE
 
 ### 2.3 — `debug` mode
 

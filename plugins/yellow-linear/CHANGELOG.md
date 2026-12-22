@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.3.5
+
+### Patch Changes
+
+- [#2050](https://github.com/KingInYellows/yellow-plugins/pull/2050)
+  [`fccf6ce`](https://github.com/KingInYellows/yellow-plugins/commit/fccf6cef8ee452a4f2a70f8c4d5881f1407d44cb)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Linear issue
+  IDs with six- and seven-letter team keys are recognised whole:
+  `/linear:delegate CLAUDE-216` no longer looks up `LAUDE-216`. A longer key or
+  number is left unresolved instead of being cut.
+
 ## 2.3.4
 
 ### Patch Changes

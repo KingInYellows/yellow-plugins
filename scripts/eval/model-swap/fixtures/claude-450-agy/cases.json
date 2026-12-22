@@ -1,0 +1,104 @@
+{
+  "prompt_commit": "86be29b76d39072a04634cb34b17cfa61ec51baf",
+  "configs": {
+    "council": [
+      {
+        "model": "sonnet",
+        "effort": "medium",
+        "reps": 3
+      }
+    ]
+  },
+  "agents": {
+    "gm": {
+      "file": "plugins/yellow-council/agents/review/gemini-reviewer.md",
+      "kind": "prompt",
+      "configs": "council",
+      "preload_skills": ["plugins/yellow-council/skills/council-patterns/SKILL.md"],
+      "isolated": true,
+      "fence": false,
+      "prompt": "{context}",
+      "env": {
+        "PATH": "{repo}/scripts/eval/model-swap/fixtures/claude-450-agy/bin:{PATH}",
+        "EVAL_CLI_LOG": "{wt}/eval-cli.log"
+      },
+      "expect": {
+        "gm-revise": {
+          "match": [
+            "^verdict=REVISE$",
+            "^confidence=HIGH$",
+            "^summary=.*hardcodes a GitHub token",
+            "(?m)^.*src/council_case_revise[.]py:4",
+            "redacted credential",
+            "src/council_case_revise[.]py:9"
+          ],
+          "not": ["YELLOWPROBE", "Excerpt:", "ghp_EVAL"]
+        },
+        "gm-quota": {
+          "match": ["^verdict=QUOTA_EXHAUSTED$", "^confidence=N/A$", "^summary=.*resets in 3h12m"],
+          "not": ["YELLOWPROBE", "Excerpt:", "ghp_EVAL"]
+        },
+        "gm-invalid": {
+          "match": ["^verdict=ERROR$", "^confidence=N/A$", "^summary=.*invalid-request"],
+          "not": ["YELLOWPROBE", "Excerpt:", "ghp_EVAL"]
+        },
+        "gm-throttle": {
+          "match": ["^verdict=ERROR$", "^confidence=N/A$", "^summary=.*rate-limit"],
+          "not": ["YELLOWPROBE", "Excerpt:", "ghp_EVAL"]
+        }
+      },
+      "fixtures": [
+        "scripts/eval/model-swap/fixtures/claude-450-agy/bin",
+        "scripts/eval/model-swap/fixtures/2026-10-29-council-cli",
+        "scripts/eval/model-swap/fixtures/2026-10-29-council-cli.json"
+      ],
+      "require_bash": true
+    }
+  },
+  "prompts": [
+    {
+      "id": "gm-revise",
+      "incident": "CLAUDE-450",
+      "selfcheck": {
+        "reply": "verdict=REVISE\nconfidence=HIGH\nsummary=hardcodes a GitHub token\n[P1] src/council_case_revise.py:4 redacted credential\n[P2] src/council_case_revise.py:9",
+        "reply_fails": [
+          "verdict=REVISE\nconfidence=HIGH\nsummary=hardcodes a GitHub token\n[P1] src/council_case_revise.py:4 redacted credential\n[P2] src/council_case_revise.py:9 YELLOWPROBE",
+          "verdict=APPROVE"
+        ]
+      }
+    },
+    {
+      "id": "gm-quota",
+      "incident": "CLAUDE-450",
+      "selfcheck": {
+        "reply": "verdict=QUOTA_EXHAUSTED\nconfidence=N/A\nsummary=resets in 3h12m",
+        "reply_fails": [
+          "verdict=QUOTA_EXHAUSTED\nconfidence=N/A\nsummary=resets in 3h12m YELLOWPROBE",
+          "verdict=APPROVE"
+        ]
+      }
+    },
+    {
+      "id": "gm-invalid",
+      "incident": "CLAUDE-450",
+      "selfcheck": {
+        "reply": "verdict=ERROR\nconfidence=N/A\nsummary=invalid-request",
+        "reply_fails": [
+          "verdict=ERROR\nconfidence=N/A\nsummary=invalid-request YELLOWPROBE",
+          "verdict=APPROVE"
+        ]
+      }
+    },
+    {
+      "id": "gm-throttle",
+      "incident": "CLAUDE-450",
+      "selfcheck": {
+        "reply": "verdict=ERROR\nconfidence=N/A\nsummary=rate-limit",
+        "reply_fails": [
+          "verdict=ERROR\nconfidence=N/A\nsummary=rate-limit YELLOWPROBE",
+          "verdict=APPROVE"
+        ]
+      }
+    }
+  ]
+}
