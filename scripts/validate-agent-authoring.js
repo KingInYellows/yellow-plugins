@@ -1524,31 +1524,6 @@ const SKILL_DISPATCH_PLACEHOLDER_ALLOWLIST = new Map([
   ],
 ]);
 
-// Dispatches that still use a command's typed name, which the Skill tool
-// refuses (CLAUDE-474). Keyed by declaring file. Remove an entry in the change
-// that fixes the dispatch: the check below reports entries that no longer
-// apply. Do not add to this list.
-const SKILL_DISPATCH_KNOWN_FAILURES = new Map([
-  [
-    'yellow-core/commands/flow/pick-next-shell.md',
-    new Set(['flow:expand-shell', 'flow:deepen-plan', 'flow:compound']),
-  ],
-  ['yellow-core/commands/flow/review.md', new Set(['review:pr'])],
-  ['yellow-core/commands/flow/work.md', new Set(['linear:sync', 'review:pr'])],
-  [
-    'yellow-review/commands/review/resolve-stack.md',
-    new Set(['review:resolve']),
-  ],
-  [
-    'yellow-review/commands/review/sweep-all.md',
-    new Set(['review:triage', 'review:sweep']),
-  ],
-  [
-    'yellow-review/commands/review/sweep.md',
-    new Set(['review:pr', 'review:resolve', 'review:triage']),
-  ],
-]);
-
 /**
  * Index every dispatchable namespaced target under PLUGINS_DIR.
  *
@@ -1625,7 +1600,6 @@ function validateSkillDispatchResolution(markdownFiles, commandFiles, skillFiles
     const { id, dispatchId } = entryPointId(filePath, 'command');
     typedNames.set(id, [...(typedNames.get(id) || []), dispatchId]);
   }
-  const usedKnownFailures = new Set();
 
   for (const filePath of markdownFiles) {
     const content = readText(filePath);
@@ -1667,11 +1641,6 @@ function validateSkillDispatchResolution(markdownFiles, commandFiles, skillFiles
       if (allowedPlaceholders && allowedPlaceholders.has(target)) continue;
       const working = typedNames.get(target);
       if (working) {
-        const known = SKILL_DISPATCH_KNOWN_FAILURES.get(pluginsRelPath);
-        if (known && known.has(target)) {
-          usedKnownFailures.add(`${pluginsRelPath}\0${target}`);
-          continue;
-        }
         errors.push(
           `${relative(filePath)}: RULE 18 — dispatches \`skill: "${target}"\`, ` +
             `the name a user types. The Skill tool rejects it with "Unknown ` +
@@ -1702,17 +1671,6 @@ function validateSkillDispatchResolution(markdownFiles, commandFiles, skillFiles
   const fixtureRun = Boolean(process.env.VALIDATE_PLUGINS_DIR);
   const strict = !fixtureRun || process.env.VALIDATE_PLACEHOLDER_ALLOWLIST_STRICT === '1';
   if (strict) {
-    for (const [relPath, targets] of SKILL_DISPATCH_KNOWN_FAILURES) {
-      for (const target of targets) {
-        if (usedKnownFailures.has(`${relPath}\0${target}`)) continue;
-        errors.push(
-          `${relPath}: RULE 18 — the known failure \`skill: "${target}"\` no ` +
-            `longer applies: the dispatch or the command it named is gone. ` +
-            `Remove it from SKILL_DISPATCH_KNOWN_FAILURES ` +
-            `(scripts/validate-agent-authoring.js).`
-        );
-      }
-    }
     for (const [
       relPath,
       placeholders,

@@ -124,29 +124,6 @@ describe('RULE 18 — namespaced skill: dispatch resolution', () => {
     expect(stderr).toContain('other-plugin:review:pr');
   });
 
-  it('exempts a known failure only in its declaring file', () => {
-    writeAgent(dir, 'yellow-review/commands/review/review-pr.md', targetCommand('review:pr'));
-    writeAgent(dir, 'yellow-review/commands/review/sweep.md', callerCommand('review:pr'));
-    expect(runValidator(dir).status).toBe(0);
-    writeAgent(dir, 'yellow-review/commands/review/other.md', callerCommand('review:pr'));
-    const { status, stderr } = runValidator(dir);
-    expect(status).toBe(1);
-    expect(stderr).toContain('review/other.md: RULE 18');
-    expect(stderr).not.toContain('review/sweep.md: RULE 18');
-  });
-
-  it('reports a known-failure entry that no longer applies', () => {
-    writeAgent(dir, 'yellow-review/commands/review/review-pr.md', targetCommand('review:pr'));
-    writeAgent(dir, 'yellow-review/commands/review/sweep.md', callerCommand('yellow-review:review:review-pr'));
-    const { status, stderr } = runValidator(dir, {
-      VALIDATE_PLACEHOLDER_ALLOWLIST_STRICT: '1',
-    });
-    expect(status).toBe(1);
-    expect(stderr).toContain(
-      'yellow-review/commands/review/sweep.md: RULE 18 — the known failure `skill: "review:pr"` no longer applies'
-    );
-  });
-
   it('does not resolve a skill that exists only as a generated copy', () => {
     writeAgent(dir, 'caller-plugin/commands/caller.md', callerCommand('other-plugin:some-skill'));
     writeAgent(

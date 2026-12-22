@@ -64,7 +64,9 @@ Three-layer plugin where each layer is independently useful:
 ### Agents (4)
 
 - `failure-analyst` — CI failure diagnosis specialist (F01-F12 pattern matching)
-- `workflow-optimizer` — GitHub Actions workflow optimization specialist
+- `workflow-optimizer` — GitHub Actions workflow optimization specialist.
+  Read-only: returns numbered edits, and the calling session asks and applies
+  them
 - `runner-diagnostics` — Deep runner infrastructure investigation
 - `runner-assignment` — Runner selection and `runs-on` recommendations (spawned
   by `/ci:setup-self-hosted`). Read-only: agents cannot reach the user, so the

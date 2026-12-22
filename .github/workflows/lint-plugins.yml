@@ -38,8 +38,10 @@ on:
 permissions:
   contents: read
 
+# Same policy as validate-schemas.yml: pushes to main share a group, so only the
+# newest waiting run is kept and the running one always finishes.
 concurrency:
-  group: lint-plugins-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  group: lint-plugins-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && 'main') || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
