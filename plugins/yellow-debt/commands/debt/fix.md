@@ -217,7 +217,8 @@ Report from its output, never from the request:
 
 - `committed:` and `submitted: yes` — the todo is `complete`.
 - `committed:` with an error — the commit is on the branch and the todo stays
-  `in-progress`. Report the recovery step. Do not discard.
+  `in-progress`. Report the recovery step. Do not discard. If a commit hook
+  changed the fix, show that difference and leave the submit to the user.
 - No `committed:` line — report the error. Unless it says that the fix could not
   be taken back out, discard. Never apply the fix another way.
 

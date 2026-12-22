@@ -698,8 +698,14 @@ debt_pending_todos() {
 # debt_delete_pending deletes only while the digest still matches.
 # Usage: debt_pending_digest
 debt_pending_digest() {
-  local list f
+  local list
   list=$(debt_pending_todos) || return 1
+  _debt_todo_list_digest "$list"
+}
+
+# Print the digest of LIST, one todo path per line, or nothing when it is empty.
+_debt_todo_list_digest() {
+  local list="$1" f
   [ -n "$list" ] || return 0
   while IFS= read -r f; do
     printf '%s\0' "$f"
@@ -713,12 +719,14 @@ debt_pending_digest() {
 # Usage: debt_delete_pending DIGEST
 debt_delete_pending() {
   local now list f
-  now=$(debt_pending_digest) || return 1
+  # One listing serves the check and the deletion, so a todo that appears in
+  # between is never deleted.
+  list=$(debt_pending_todos) || return 1
+  now=$(_debt_todo_list_digest "$list") || return 1
   if [ "${1:-}" != "${now:-none}" ]; then
     printf '[debt] The pending todos are not the ones the user approved deleting. Nothing was deleted.\n' >&2
     return 3
   fi
-  list=$(debt_pending_todos 2>/dev/null) || return 1
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     rm -f -- "$f" || return 1

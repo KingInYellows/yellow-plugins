@@ -148,11 +148,6 @@ fi
 # Persist the scanner plan for the command body to orchestrate directly.
 printf '[audit] Launching %d scanner(s)...\n' "${#SCANNERS[@]}" >&2
 printf '%s\n' "${SCANNERS[@]}" | debt_write_file .debt/scanners-to-run.txt || exit 1
-# A file from an earlier audit must not stand in for a scanner that fails now.
-# Outputs of scanners that are not run again are kept.
-for s in "${SCANNERS[@]}"; do
-  rm -f -- ".debt/scanner-output/$s-scanner.json" || exit 1
-done
 if [ -n "$SEVERITY_FILTER" ]; then
   printf '%s\n' "$SEVERITY_FILTER" | debt_write_file .debt/severity-filter.txt || exit 1
   printf '[audit] Severity filter: %s (written to .debt/severity-filter.txt)\n' "$SEVERITY_FILTER" >&2
@@ -186,8 +181,17 @@ session, say "Audit stopped. The pending findings are unchanged." and stop.
 
 ## Step 3: Run the Scanners
 
-1. Read `.debt/scanners-to-run.txt`.
-2. In one response, launch one Agent per scanner with subagent type
+1. Remove the old output of the scanners that run now, so that it can't stand in
+   for one that fails. The other scanners' output is kept:
+
+   ```bash
+   while IFS= read -r s; do
+     rm -f -- ".debt/scanner-output/$s-scanner.json" || break
+     printf '%s\n' "$s"
+   done < .debt/scanners-to-run.txt
+   ```
+
+2. In one response, launch one Agent per printed scanner with subagent type
    `yellow-debt:scanners:<scanner>-scanner` and `run_in_background: true`. In the
    same response start the deadline: a background Bash call `sleep 1800` described
    as "Scanner deadline".
@@ -207,7 +211,8 @@ Then sort each scanner once, by its first notification:
 
 - **Done:** it ended as `completed` and its own output file exists and parses as
   JSON. Check the file yourself. Never open a path that a result names.
-- **Failed:** any other end, or no valid output file. Delete an invalid file.
+- **Failed:** any other end, or no valid output file. Delete its output file, even a
+  valid one, so that the synthesizer does not read partial results.
 - **Missing:** no notification at the deadline. Stop it with TaskStop and delete its
   output file, which may be half written.
 

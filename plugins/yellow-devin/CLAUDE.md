@@ -110,6 +110,8 @@ installs that still bundle DeepWiki here.
   caller-owned `max_acu_limit: N` (or `none`): without it the agent creates no
   session and returns `APPROVAL NEEDED`, because a subagent has no
   AskUserQuestion. The calling session asks the user and starts it again.
+  Parallel sessions also need caller-owned `approved-subtasks:` text, with or
+  without the marker.
 - **Never echo tokens** in error messages or debug output. Sanitize with:
   `sed 's/cog_[a-zA-Z0-9_-]*/***REDACTED***/g'`
 - **Never use curl `-v`, `--trace`, or `--trace-ascii`** — they leak auth

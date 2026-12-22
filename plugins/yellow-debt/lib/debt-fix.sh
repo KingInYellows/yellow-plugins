@@ -168,7 +168,7 @@ preview() {
 }
 
 apply() {
-  local id="$1" name="$2" digest="$3" provider="$4" todo plan ref head plan_id agent title category severity files=() file submit
+  local id="$1" name="$2" digest="$3" provider="$4" todo plan ref head plan_id agent title category severity files=() file submit tree
   case "$provider" in graphite | github) ;; *) usage ;; esac
   plan=$(plan_dir "$name") || die 'the plan no longer exists. Nothing was changed. Preview the fix again.'
   # The plan is a file, so check that it is still the one that preview printed.
@@ -191,6 +191,7 @@ apply() {
     "$title" "$todo" "$category" "$severity" >"$plan/message"
 
   git apply --index --whitespace=nowarn "$plan/fix.patch" || die 'the fix no longer applies. Nothing was changed.'
+  tree=$(git write-tree) || die "the approved change could not be recorded. It is staged but not committed: ${files[*]}"
   # `--commit` adds a commit. Without it, gt amends the user's last one.
   if [ "$provider" = graphite ]; then
     gt modify --commit --no-interactive -m "$(cat -- "$plan/message")" >&2
@@ -205,6 +206,11 @@ apply() {
   fi
   printf 'committed: %s\n' "$(git rev-parse --short HEAD)"
   remove_worktree "$agent"
+  # A commit hook can change files and still succeed. Submit only what was shown.
+  if [ "$(git rev-parse 'HEAD^{tree}')" != "$tree" ] || [ "$(git rev-parse 'HEAD^')" != "$head" ]; then
+    git --no-pager diff --no-ext-diff --stat "$tree" HEAD >&2
+    die "the commit is not the change that was approved, for example because a commit hook edited it. It was not submitted and the todo is still in-progress. Review it with \`git diff $tree HEAD\`, then submit it, or undo it with \`git reset --keep $head\`."
+  fi
 
   if [ "$provider" = graphite ]; then
     gt submit --no-interactive >&2 || die 'gt submit failed. The commit exists locally and the todo is still in-progress. Retry the submit.'

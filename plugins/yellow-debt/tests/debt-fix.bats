@@ -199,6 +199,18 @@ preview_ok() {
   [ -f todos/debt/042-in-progress-high-long-fn.md ]
 }
 
+@test "a commit that a hook changed is not submitted" {
+  preview_ok
+  printf '#!/bin/sh\nprintf "extra\\n" >> app.ts\ngit add app.ts\n' > .git/hooks/pre-commit
+  chmod +x .git/hooks/pre-commit
+  run fix apply 042 "$PLAN" "$DIGEST" graphite
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"committed: "*"not the change that was approved"* && "$output" != *"submitted: yes"* ]]
+  [ "$(git rev-parse HEAD~1)" = "$HEAD0" ]
+  ! grep -q '^submit' "$GT_LOG"
+  [ -f todos/debt/042-in-progress-high-long-fn.md ]
+}
+
 @test "a failed submit keeps the commit and the in-progress todo" {
   preview_ok
   SUBMIT=NOT_IN_STACK run fix apply 042 "$PLAN" "$DIGEST" github

@@ -968,8 +968,16 @@ sha16_ref() {
   [ "$status" -eq 3 ]
   [ -f todos/debt/001-pending-high-one.md ]
 
-  debt_delete_pending "$(debt_pending_digest)"
+  # A todo written right after the check is not part of the approved list.
+  digest="$(debt_pending_digest)"
+  eval "_orig_$(declare -f _debt_todo_list_digest)"
+  _debt_todo_list_digest() {
+    _orig__debt_todo_list_digest "$@" || return 1
+    make_todo 004 pending 004-pending-high-four.md
+  }
+  debt_delete_pending "$digest"
   [ ! -e todos/debt/001-pending-high-one.md ]
+  [ -f todos/debt/004-pending-high-four.md ]
   [ -f todos/debt/002-ready-high-two.md ]
 }
 
@@ -988,7 +996,7 @@ sha16_ref() {
   [ ! -e todos/debt/001-pending-high-one.md ]
 }
 
-@test "the audit block prints the pending set and drops only the outputs it will rewrite" {
+@test "the audit block keeps every scanner output, and Step 3 drops only those it will rewrite" {
   require_zsh
   require_kislyuk_yq
   init_repo
@@ -1001,6 +1009,12 @@ sha16_ref() {
   CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" run --separate-stderr zsh -f -o noclobber "$BATS_TEST_TMPDIR/audit.zsh"
   [ "$status" -eq 0 ]
   [ "$output" = "pending: $(debt_pending_digest)"$'\n'"todos/debt/001-pending-high-one.md" ]
+  # Nothing is removed before the user answers Step 2.
+  [ -f .debt/scanner-output/complexity-scanner.json ]
+  sed -n '/^   while IFS= read -r s/,/^   done </p' "$PLUGIN_ROOT/commands/debt/audit.md" > "$BATS_TEST_TMPDIR/drop.zsh"
+  run zsh -f -o noclobber "$BATS_TEST_TMPDIR/drop.zsh"
+  [ "$status" -eq 0 ]
+  [ "$output" = complexity ]
   [ ! -e .debt/scanner-output/complexity-scanner.json ]
   [ -f .debt/scanner-output/duplication-scanner.json ]
   [ -f todos/debt/001-pending-high-one.md ]

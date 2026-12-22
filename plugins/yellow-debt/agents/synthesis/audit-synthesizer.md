@@ -295,9 +295,9 @@ __YELLOW_DEBT_BASH__
 The v2.0 in-memory record uses `file: { path, lines }` (single object) and
 flat `finding`/`fix` strings. The on-disk todo frontmatter format
 (documented in the README "Todo File Format" section, read by
-`debt-fixer.md` Step 3) intentionally uses the stable on-disk
+`lib/debt-fix.sh`) intentionally uses the stable on-disk
 `affected_files: - path:lines` array key — this is a live contract with
-the existing fixer scope-validator, not a migration holdover. Map the in-memory v2.0 fields to the
+its scope check, not a migration holdover. Map the in-memory v2.0 fields to the
 on-disk frontmatter as follows:
 
 | v2.0 in-memory field | On-disk todo frontmatter key | Mapping rule                                |
