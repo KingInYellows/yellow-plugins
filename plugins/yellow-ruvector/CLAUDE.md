@@ -147,7 +147,8 @@ ruvector.
 
 - `ruvector-semantic-search` — Find code by meaning rather than keyword
 - `ruvector-memory-manager` — Store, retrieve, and flush agent learnings across
-  sessions
+  sessions. A flush needs two runs: the first returns counts and a digest, the
+  calling session asks the user, the second gets `flush-approved: <sha256>`
 
 ### Skills (3)
 
