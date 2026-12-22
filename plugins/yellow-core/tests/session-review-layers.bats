@@ -219,6 +219,25 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   [ "$(h submitted feat/a | jq -r .reason)" = 'feat/b changed outside this review' ]
 }
 
+@test "a commit added to the branch above during the fix stops the submit" {
+  for where in local remote; do
+    git checkout -q main
+    git branch -qf feat/a origin/feat/a && git branch -qf feat/b origin/feat/b
+    h pin feat/a feat/b >/dev/null
+    h begin >/dev/null
+    git checkout -q feat/a
+    h ready feat/a | jq -e '.status == "OK"'
+    printf 'fixed a\n' >app.txt
+    git commit -qam 'fix a'
+    new="$(git commit-tree -p feat/b -m other 'feat/b^{tree}')"
+    if [ "$where" = local ]; then git update-ref refs/heads/feat/b "$new"
+    else git push -q origin "$new:refs/heads/feat/b"; fi
+    run h committed feat/a --file app.txt
+    [ "$(get .status)" = STOP ]
+    [[ "$(get .reason)" == "feat/b "* ]]
+  done
+}
+
 @test "a branch above that is not in the session holds the stack" {
   held() { [ "$(h pin "$@" | jq -r '[.layers[] | "\(.fixable) \(.why)"] | unique | .[]')" = "false $why" ]; }
   why='#1: feat/b builds on it and is not in this session'

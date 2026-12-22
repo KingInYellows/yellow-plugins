@@ -483,7 +483,12 @@ function committed(branch, files) {
   layer.local = git('rev-parse', 'HEAD');
   layer.step = 'committed';
   // The next step is a submit, which can push the whole stack.
-  const moved = stackProblem(state, stackOf(state, layer));
+  const stack = stackOf(state, layer);
+  const live = remoteRefs(
+    state.remote,
+    stack.map((l) => `refs/heads/${l.branch}`)
+  );
+  const moved = refresh(state, stack, live) || stackProblem(state, stack);
   if (moved) return stop(moved);
   save(state);
   return { status: 'OK', branch, head: layer.local, files: changed };
