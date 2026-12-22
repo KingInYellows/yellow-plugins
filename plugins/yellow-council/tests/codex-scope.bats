@@ -129,13 +129,17 @@ assert_skip() {
 
 @test "discard removes only a path codex-reviewer mints" {
   fenced=$(mktemp /tmp/council-codex-fenced-XXXXXX.txt)
-  bash "$SCOPE" discard "$fenced"
+  suffix=${fenced#/tmp/council-codex-fenced-}
+  suffix=${suffix%.txt}
+  bash "$SCOPE" discard "$suffix"
   [ ! -e "$fenced" ]
-  for path in "$PACK" "/tmp/council-codex-fenced-/../..$PACK" ""; do
-    run bash "$SCOPE" discard "$path"
-    [[ "$output" == *"did not remove"* ]]
+  ln -s "$PACK" "$fenced"
+  for bad in "$suffix" "$PACK" "/../..$PACK" "ab/../" "abc" "abcdefg" ""; do
+    run bash "$SCOPE" discard "$bad"
+    [[ "$output" == *"did not remove"* ]] || { rm -f "$fenced"; return 1; }
   done
-  [ -f "$PACK" ]
+  [ -L "$fenced" ] && [ -f "$PACK" ]
+  rm -f "$fenced"
 }
 
 # resolve <shell...> — run the shipped base resolution; prints its stdout.

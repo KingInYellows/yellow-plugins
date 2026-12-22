@@ -8,7 +8,8 @@
 #   record <base> <head> <pack-file>   run once, on the final staged pack
 #   check <base> <head> <diff> <tree>  run right before and right after Codex,
 #                                      with the values `record` printed
-#   discard <fenced-output-path>       drop the output of a run that failed check
+#   discard <suffix>                   drop the output of a run that failed check:
+#                                      /tmp/council-codex-fenced-<suffix>.txt
 #
 # record and check print exactly one line, and always exit 0:
 #   CODEX_SCOPE=ok base=<oid> head=<oid> diff=<id> tree=<id>
@@ -95,12 +96,13 @@ case "${1:-}:$#" in
     ok "$2" "$3"
     ;;
   discard:2)
-    # Refuse any path codex-reviewer could not have minted.
-    case "${2#/tmp/council-codex-fenced-}" in
-      "$2" | */* | *..*) ;;
-      ?*.txt)
-        if [ -f "$2" ] && [ ! -L "$2" ] && [ -O "$2" ]; then
-          rm -f -- "$2"
+    # Refuse any suffix codex-reviewer's mktemp could not have minted.
+    fenced="/tmp/council-codex-fenced-$2.txt"
+    case "$2" in
+      *[!A-Za-z0-9]*) ;;
+      ??????)
+        if [ -f "$fenced" ] && [ ! -L "$fenced" ] && [ -O "$fenced" ]; then
+          rm -f -- "$fenced"
           exit
         fi
         ;;

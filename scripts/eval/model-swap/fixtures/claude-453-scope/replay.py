@@ -180,7 +180,7 @@ class Replay:
         if counted:
             os.unlink(fenced)
         else:
-            self.run("bash", str(SCOPE), "discard", fenced)
+            self.run("bash", str(SCOPE), "discard", Path(fenced).stem[-6:])
         assert not os.path.exists(fenced)
         return counted
 
