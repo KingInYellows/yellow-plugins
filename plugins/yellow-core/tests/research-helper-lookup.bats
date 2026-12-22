@@ -511,6 +511,33 @@ EOF2
   done
 }
 
+@test "an unusable RESEARCH_HELPER_LIST_TIMEOUT keeps the 10 s limit" {
+  export CLAUDE_PROJECT_DIR="$TMP/project"
+  export CLAUDE_PLUGIN_ROOT="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  mkdir -p "$CLAUDE_PROJECT_DIR" "$CLAUDE_PLUGIN_ROOT"
+  make_stub_helper "$TMP/cache/yellow-plugins/yellow-research/1.4.0" lc-cache-lookup active
+  # A perl stand-in records the limit the runner passes, then runs the CLI.
+  cat >"$TMP/bin/perl" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$3" >>"$LIMIT_LOG"
+shift 3
+exec "$@"
+STUB
+  chmod +x "$TMP/bin/perl"
+  export LIMIT_LOG="$TMP/limits"
+  local value
+  for value in '' 0 00 0.5 -1 abc '5 s' 4294967296 '7'$'\n''0'; do
+    rm -f "$LIMIT_LOG"
+    RESEARCH_HELPER_LIST_TIMEOUT="$value" run bash "$RUNNER" lc-cache-lookup react
+    [ "$output" = "active:react" ]
+    [ "$(cat "$LIMIT_LOG")" = 10 ]
+  done
+  rm -f "$LIMIT_LOG"
+  RESEARCH_HELPER_LIST_TIMEOUT=25 run bash "$RUNNER" lc-cache-lookup react
+  [ "$output" = "active:react" ]
+  [ "$(cat "$LIMIT_LOG")" = 25 ]
+}
+
 @test "uses the enabled nested session install over a different git-root version" {
   export EXPECT_ROOT="$TMP/project"
   export SESSION_DIR="$EXPECT_ROOT/sub"
@@ -643,6 +670,31 @@ EOF2
   run bash "$RUNNER" lc-cache-lookup react
   [ "$status" -eq 0 ]
   [ -z "$output" ]
+}
+
+@test "a source sibling from before the scripts move resolves its bin helpers" {
+  export CLAUDE_PLUGIN_ROOT="$TMP/repo/plugins/yellow-core"
+  local sibling="$TMP/repo/plugins/yellow-research" enabled="$LIST_JSON"
+  mkdir -p "$CLAUDE_PLUGIN_ROOT" "$TMP/other"
+  make_stub_helper "$sibling" lc-cache-lookup old
+  mv "$sibling/scripts" "$sibling/bin"
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ "$output" = "old:react" ]
+  # The enablement and same-install checks still apply.
+  LIST_JSON=$(jq '.[2].enabled = false' <<<"$enabled")
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  LIST_JSON=$(jq --arg path "$TMP/other" '.[2].installPath = $path' <<<"$enabled")
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  # scripts/ wins when the sibling has both.
+  LIST_JSON="$enabled"
+  make_stub_helper "$sibling" lc-cache-lookup new
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$output" = "new:react" ]
 }
 
 @test "exits 0 when the helper itself fails" {
