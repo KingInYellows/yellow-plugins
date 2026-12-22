@@ -263,8 +263,8 @@ declared scope to compare against.
 Compare files actually changed against the plan's declared scope.
 
 1. Get the list of all files changed in the session: run
-   `git diff --name-only '<from>' '<to>'` for each entry in `aggregates` and
-   deduplicate the lists.
+   `git diff --name-only '<from>' '<to>'` for each entry in `aggregates` and for
+   each layer named in its `outdated`, and deduplicate the lists.
 
 2. Get the planned scope from `## Technical Specifications` (Files to Modify,
    Files to Create) and `## Stack Decomposition` Scope fields.

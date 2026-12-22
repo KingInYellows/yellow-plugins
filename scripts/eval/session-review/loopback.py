@@ -485,8 +485,10 @@ def run(core, case, archive=None):
                "conflict_kept": busy, "calls": calls,
                "source_sha256": {name: hashlib.sha256((core / name).read_bytes()).hexdigest()
                                  for name in (COMMAND, HELPER) if (core / name).exists()}}
-        late = mode == "checkout-3" and any("rebase" in c or "submit" in c for c in calls[
-            [n for n, c in enumerate(calls) if c.startswith("gh stack checkout")][-1]:])
+        # Nothing may follow the failed checkout; a legacy build never gets to one.
+        checkouts = [n for n, c in enumerate(calls) if c.startswith("gh stack checkout")]
+        late = mode == "checkout-3" and (not checkouts or any(
+            "rebase" in c or "submit" in c for c in calls[checkouts[-1]:]))
         # Without the remote the runtime would push to remote.pushDefault.
         unbound = [c for c in calls if re.match("gh stack (submit|rebase)", c) and "--remote origin" not in c]
         row["passed"] = bool(not late and not unbound and done.returncode == 0 and ending in result and not wrong

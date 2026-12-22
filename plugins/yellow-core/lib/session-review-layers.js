@@ -32,6 +32,7 @@
 const { spawnSync } = require('child_process');
 const { createHash, randomBytes } = require('crypto');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 const BRANCH_RE = /^[A-Za-z0-9_][A-Za-z0-9._/@+#=-]*$/;
@@ -380,10 +381,10 @@ function strangers(state, branch) {
       if (!pinned(name) || !localHead(name)) return false;
       const { base } = layerOf(state, name);
       const on = parents.get(name) || [];
-      return (
-        on.some((parent) => pinned(parent) && parent !== base) ||
-        (pinned(base) && localHead(base) && !on.includes(base))
-      );
+      // The lowest branch of a GitHub stack has no parent listed.
+      return on.length > 0
+        ? !on.includes(base)
+        : pinned(base) && Boolean(localHead(base));
     });
     if (differs)
       return `${state.provider} and the pull requests place ${differs} differently`;
@@ -576,6 +577,32 @@ function pin(targets) {
 }
 
 /**
+ * Can Git's configuration, and with it the hook directory, change with the
+ * branch? It can through an include for certain branches, or of a file that a
+ * checkout can change.
+ */
+function branchConfig(inTree) {
+  const res = run('git', [
+    'config',
+    '--null',
+    '--show-origin',
+    '--get-regexp',
+    '^include(if)?\\.',
+  ]);
+  if (!res.ok) return false;
+  const fields = res.out.split('\0');
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const origin = fields[i].replace(/^file:/, '');
+    const [key, value = ''] = fields[i + 1].split('\n');
+    if (/^includeif\.onbranch:/i.test(key)) return true;
+    const file = value.replace(/^~(?=\/)/, os.homedir());
+    const from = path.dirname(path.resolve(origin));
+    if (inTree(path.isAbsolute(file) ? file : `${from}/${file}`)) return true;
+  }
+  return false;
+}
+
+/**
  * The Git hooks that a checkout, commit, rebase or push here would run. A
  * directory in the working tree changes with every branch, so it counts even
  * when it holds no hook yet.
@@ -661,7 +688,9 @@ function activeHooks() {
     if (error.code !== 'ENOENT') files = ['(unreadable)'];
   }
   const fromBranch =
-    inTree(dir) || files.some((name) => inTree(path.join(dir, name)));
+    branchConfig(inTree) ||
+    inTree(dir) ||
+    files.some((name) => inTree(path.join(dir, name)));
   return fromBranch || files.length > 0 ? { dir, fromBranch, files } : null;
 }
 

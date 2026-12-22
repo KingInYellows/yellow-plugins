@@ -412,6 +412,9 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   sed -i 's|^feat/a main|feat/a low\nlow main|' "$WORK/stack"
   git push -q origin low
   start
+  [ "$(why)" = 'graphite and the pull requests place feat/a differently' ]
+  pr 1 feat/a low
+  start
   [ "$(h ready feat/a | jq -r .status)" = OK ]
   git checkout -q low && printf 'x\n' >low.txt && git add low.txt && git commit -qm low
   git checkout -q feat/a
@@ -586,6 +589,15 @@ GH
   [ "$(hooks)" = '[true,[]]' ]
   git config core.hooksPath "$WORK/shared"
   [ "$(hooks)" = null ]
+  # Another branch can bring another configuration.
+  git config includeIf.onbranch:feat/.path "$WORK/hooks.inc"
+  [ "$(hooks)" = '[true,[]]' ]
+  git config --unset includeIf.onbranch:feat/.path
+  git config include.path "$WORK/own.inc"
+  [ "$(hooks)" = null ]
+  git config include.path ../.gitconfig
+  [ "$(hooks)" = '[true,[]]' ]
+  git config --unset include.path
   # A tracked link that leads out of the tree now can lead back in on a branch.
   mkdir -p "$WORK/shared"
   ln -s "$WORK/shared" hooklink
