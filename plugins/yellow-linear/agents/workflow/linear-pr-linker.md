@@ -49,9 +49,9 @@ naming, issue ID validation (C1), agent write safety (M3), and error handling.
 
 ### Step 1: Extract Issue ID
 
-If the request that started you names an issue ID matching
-`[A-Z]{2,7}-[0-9]{1,6}`, use that one and go to Step 2. Otherwise get the current
-branch name:
+If the request that started you asks to link the current branch's PR to one issue
+ID matching `[A-Z]{2,7}-[0-9]{1,6}`, use that one and go to Step 2. An ID it only
+mentions doesn't count. Otherwise get the current branch name:
 
 ```bash
 git branch --show-current
@@ -64,7 +64,12 @@ With no match, try the last path segment for a lowercase ID, as in the branch
 names Linear copies: `[A-Za-z]{2,7}-[0-9]{1,6}` at its start, followed by `-` or
 the end of the name, uppercased. It may be an ordinary name such as `fix-12`, so
 it counts only if `get_issue` returns an issue with exactly that identifier. If
-there is no such issue, treat the branch as having no ID.
+there is no such issue, treat the branch as having no ID. If the call
+fails for another reason, report the failure and stop.
+
+Names such as `test-3` can match an unrelated issue, so don't comment on an issue
+found this way. Report its ID and title, ask the caller to confirm it with the
+user and start you again with that ID, and stop.
 
 If no issue ID found, report that the branch names no Linear issue, ask the
 caller to start you again with an issue ID in the request, and stop.
