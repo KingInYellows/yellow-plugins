@@ -40,7 +40,7 @@ describe('stderrExcerpt', () => {
   it('keeps the end on one line without control characters', () => {
     expect(
       stderrExcerpt(Buffer.from(`${'x'.repeat(5000)}\n\u001b[31mend\u202e\n`))
-    ).toMatch(/^x{992} \[31mend$/);
+    ).toMatch(/^x{996} end$/);
   });
 
   // Built at runtime so secret scanners do not flag the fixtures.
@@ -54,6 +54,12 @@ describe('stderrExcerpt', () => {
     ['a bearer token', `Bearer ${body}`],
     ['URL credentials', `https://user:${body}@example.com/`],
     ['an assignment', `API_KEY=${body}`],
+    ['a URL token', `https://${body}@example.com/`],
+    ['a key after an escaped newline', String.raw`one\nsk-ant-${body}`],
+    ['a key after a color code', `\u001b[31msk-ant-${body}`],
+    ['a key after an escaped color', String.raw`\u001b[1;31mghp_${body}`],
+    ['a value with punctuation', `password: x,;}${body}`],
+    ['a quoted value with spaces', `"password": "two ${body} words"`],
     ['escaped JSON', String.raw`{\"password\": \"${body}\"}`],
     [
       'a private key',
@@ -74,6 +80,15 @@ describe('stderrExcerpt', () => {
     expect(stderrExcerpt(Buffer.from('undefined 1 odd shape!'), { env })).toBe(
       'undefined 1 [REDACTED]'
     );
+  });
+
+  it('redacts environment values that hold whitespace', () => {
+    const env = { MY_PASSPHRASE: 'two\n words here' };
+    for (const text of ['two\n words here', String.raw`two\n words here`]) {
+      expect(stderrExcerpt(Buffer.from(`bad ${text}`), { env })).toBe(
+        'bad [REDACTED]'
+      );
+    }
   });
 
   it('redacts before it shortens, and drops the words at a cut', () => {

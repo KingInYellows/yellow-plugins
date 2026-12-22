@@ -77,15 +77,16 @@ const SECRET_PATTERNS: readonly RegExp[] = [
   /-----BEGIN[A-Z ]*PRIVATE KEY-----.*?(?:-----END[A-Z ]*PRIVATE KEY-----|$)/g,
   // The start of this block was discarded.
   /^.*-----END[A-Z ]*PRIVATE KEY-----/g,
-  /\bsk-[A-Za-z0-9_-]{16,}/g,
+  /(?:\bsk-|sk-ant-)[A-Za-z0-9_-]{16,}/g,
   /\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}/g,
   /\b(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}/g,
   /\b(?:[sr]k_live_|npm_|hf_|dckr_pat_|pypi-)[\w-]{20,}/g,
   /\bxox[a-z]-[A-Za-z0-9-]{10,}/g,
   /\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}/g,
-  /(?<=\b(?:Bearer|Basic) )[\w.~+/=-]{16,}/gi,
-  /(?<=\b[a-z][a-z0-9+.-]*:\/\/)[^\s/:@]*:[^\s/@]+(?=@)/gi,
-  /(?<=(?:api[_-]?key|token|secret|password|passwd)["'\\]{0,4} ?[:=] ?["'\\]{0,4})[^\s"'\\,;}]{8,}/gi,
+  /(?<=\b(?:Bearer|Basic) )[\w.~+/=-]{8,}/gi,
+  /(?<=\b[a-z][a-z0-9+.-]*:\/\/)(?:[^\s/:@]*:\S+|[^\s/@]{8,})(?=@)/gi,
+  // A quoted value runs to its closing quote, so it may hold spaces.
+  /(?<=(?:api[_-]?key|token|secret|password|passwd|passphrase|credentials?)["'\\]{0,4} ?[:=] ?)(?:\\{0,3}"[^"]{4,}|\\{0,3}'[^']{4,}|\S{4,})/gi,
 ];
 
 export interface StderrExcerptOptions {
@@ -95,11 +96,26 @@ export interface StderrExcerptOptions {
   readonly cut?: boolean;
 }
 
+// eslint-disable-next-line no-control-regex
+const ANSI_CODES = /(?:\x1b|\\u001b|\\x1b)\[[0-9;?]*[a-z]/gi;
+const JSON_ESCAPES = /\\{1,4}(?:[nrtbf]|u[0-9a-f]{4})/gi;
+
+/**
+ * Turns whitespace, control and formatting characters into one space, also
+ * where they are escaped, so an escape cannot hide the start of a token.
+ */
+function toOneLine(text: string): string {
+  return text
+    .replace(ANSI_CODES, ' ')
+    .replace(JSON_ESCAPES, ' ')
+    .replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ');
+}
+
 /** The values of the credential variables in `env`. */
 function secretValues(env: NodeJS.ProcessEnv): string[] {
   return Object.entries(env)
-    .filter(([name]) => /key|token|secret|password/i.test(name))
-    .map(([, value]) => value?.trim() ?? '')
+    .filter(([name]) => /key|token|secret|pass|auth|credential/i.test(name))
+    .map(([, value]) => toOneLine(value ?? '').trim())
     .filter((value) => value.length >= MIN_SECRET_LENGTH);
 }
 
@@ -115,20 +131,18 @@ function redactSecrets(text: string, env: NodeJS.ProcessEnv): string {
 /**
  * The end of the engine's stderr on one line, or undefined when it holds no
  * text. Credentials are redacted before the text is shortened, so a cut can
- * never hide the prefix that identifies one. Whitespace, control and formatting
- * characters become one space, and dash runs are shortened so the text cannot
- * close the fence it is shown in.
+ * never hide the prefix that identifies one. Dash runs are shortened so the text
+ * cannot close the fence it is shown in.
  */
 export function stderrExcerpt(
   stderr: Buffer | undefined,
   { env = {}, cut = false }: StderrExcerptOptions = {}
 ): string | undefined {
   if (!stderr) return undefined;
-  const spaced = stderr
-    .subarray(-MAX_STDERR_SCAN_BYTES)
-    .toString('utf8')
-    .replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ');
-  let text = redactSecrets(spaced, env).replace(/-{3,}/g, '--');
+  const line = toOneLine(
+    stderr.subarray(-MAX_STDERR_SCAN_BYTES).toString('utf8')
+  );
+  let text = redactSecrets(line, env).replace(/-{3,}/g, '--');
   if (cut || stderr.length > MAX_STDERR_SCAN_BYTES)
     text = text.replace(CUT_START, '');
   text = text.trim();
