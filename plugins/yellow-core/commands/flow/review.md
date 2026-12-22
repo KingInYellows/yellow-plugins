@@ -408,14 +408,14 @@ After all three dimensions produce findings:
    **Graphite:**
 
    ```bash
-   git add -- '<file>' '<file>' &&
+   git --literal-pathspecs add -- '<file>' '<file>' &&
      gt modify --commit --no-interactive -m "fix: address session review findings"
    ```
 
    **GitHub:**
 
    ```bash
-   git add -- '<file>' '<file>' &&
+   git --literal-pathspecs add -- '<file>' '<file>' &&
      git commit -m "fix: address session review findings"
    ```
 
@@ -503,13 +503,14 @@ After all three dimensions produce findings:
 
 6. **Re-review and optional cycle 2:**
 
-   If a branch stopped or is held, or the last `finish` still lists a `restack`
-   or `submit`, don't start another cycle: report it and go to 7. Otherwise pin
-   the PRs again (Step 3.6), because their heads have moved. GitHub can take a
-   few seconds to show a pushed head. If the pin returns `STOP`, or a branch's
-   `why` says that the remote branch is not at the reviewed head, pin once more.
-   If that doesn't help, go to 7, because the diffs would be stale. Then re-run
-   Steps 5-8. Compare P1 count to the previous cycle:
+   If a branch stopped or is held, a restack or submit failed (also when its
+   pushes landed), or the last `finish` still lists a `restack` or `submit`,
+   don't start another cycle: report it and go to 7. Otherwise pin the PRs again
+   (Step 3.6), because their heads have moved. GitHub can take a few seconds to
+   show a pushed head. If the pin returns `STOP`, or a branch's `why` says that
+   the remote branch is not at the reviewed head, pin once more. If that doesn't
+   help, go to 7, because the diffs would be stale. Then re-run Steps 5-8.
+   Compare P1 count to the previous cycle:
    - If P1 count reached zero → loop complete, proceed to Step 10.
    - If P1 count decreased and this was cycle 1 → apply P1 fixes again (repeat
      steps 9.3-9.5), then re-review once more. This is cycle 2.
@@ -522,7 +523,7 @@ After all three dimensions produce findings:
    - `Fixed` — P1 applied, submitted and verified gone in re-review
    - `Applied` — P1 submitted, but not reviewed again because the run stopped
    - `Stopped` — P1 on a branch that stopped, is held or was blocked, or whose
-     restack or submit is still open
+     restack or submit failed or is still open
    - `Reported` — P2/P3, CONTRADICTS or report-only, not auto-fixed
    - `Persisted` — P1 that could not be fixed after 2 cycles
 

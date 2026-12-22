@@ -252,7 +252,10 @@ function stackProblem(state, stack) {
   return null;
 }
 
-/** The provider's own stack for `branch`: the branches below it and the rest. */
+/**
+ * The provider's own stack for `branch`: the branches below it, the rest, and
+ * what each branch sits on directly.
+ */
 function providerStack(provider, branch) {
   const unread = new Stop(`could not read ${branch}'s stack from ${provider}`);
   const res =
@@ -273,7 +276,13 @@ function providerStack(provider, branch) {
         .map((b) => b.name);
       const at = names.indexOf(branch);
       if (at < 0) throw unread;
-      return { below: names.slice(0, at), others: names.slice(at + 1) };
+      return {
+        below: names.slice(0, at),
+        others: names.slice(at + 1),
+        parents: new Map(
+          names.map((name, i) => [name, names.slice(i ? i - 1 : 0, i)])
+        ),
+      };
     }
     const all = JSON.parse(res.out);
     const parentsOf = (name) =>
@@ -293,7 +302,11 @@ function providerStack(provider, branch) {
         if (parentsOf(name).some((ref) => stack.has(ref))) stack.add(name);
     }
     stack.delete(branch);
-    return { below, others: [...stack].filter((b) => !below.includes(b)) };
+    return {
+      below,
+      others: [...stack].filter((b) => !below.includes(b)),
+      parents: new Map([branch, ...stack].map((b) => [b, parentsOf(b)])),
+    };
   } catch {
     throw unread;
   }
@@ -309,29 +322,22 @@ function strangers(state, branch) {
   const pinned = (name) => state.layers.some((l) => l.branch === name);
   const outside = (name) => !pinned(name) && localHead(name);
   try {
-    const { below, others } = providerStack(state.provider, branch);
-    // The branches below and the whole stack must match what the PRs say.
-    const layer = layerOf(state, branch);
-    const under = [];
-    for (let at = layer; at && !under.includes(at.branch); ) {
-      under.push(at.branch);
-      at = state.layers.find((l) => l.branch === at.base);
-    }
-    const byPrs = new Map(
-      stackOf(state, layer)
-        .filter((l) => l !== layer)
-        .map((l) => [l.branch, under.includes(l.branch)])
-    );
-    const byProvider = new Map([
-      ...others.map((name) => [name, false]),
-      ...below.map((name) => [name, true]),
-    ]);
-    const differs = [...byPrs.keys(), ...byProvider.keys()].find(
-      (name) =>
-        pinned(name) &&
-        localHead(name) &&
-        byPrs.get(name) !== byProvider.get(name)
-    );
+    const { below, others, parents } = providerStack(state.provider, branch);
+    // Each pinned branch must sit directly on the branch that its PR names.
+    const names = [
+      ...others,
+      ...below,
+      ...stackOf(state, layerOf(state, branch)).map((l) => l.branch),
+    ];
+    const differs = names.find((name) => {
+      if (!pinned(name) || !localHead(name)) return false;
+      const { base } = layerOf(state, name);
+      const on = parents.get(name) || [];
+      return (
+        on.some((parent) => pinned(parent) && parent !== base) ||
+        (pinned(base) && localHead(base) && !on.includes(base))
+      );
+    });
     if (differs)
       return `${state.provider} and the pull requests place ${differs} differently`;
     const other = others.find(outside);
@@ -521,7 +527,8 @@ function activeHooks() {
   const top = git('rev-parse', '--show-toplevel');
   const set = tryGit('config', '--type=path', 'core.hooksPath');
   const dir = set
-    ? path.resolve(top, set)
+    ? // Not normalized: after a link, `..` leads elsewhere.
+      (path.isAbsolute(set) ? '' : `${top}/`) + set
     : path.resolve(git('rev-parse', '--git-path', 'hooks'));
   /** Where a path leads, also when this branch doesn't have the target. */
   const real = (file, hops = 0) => {
@@ -547,10 +554,39 @@ function activeHooks() {
   const gitDirs = ['--absolute-git-dir', '--git-common-dir'].map((flag) =>
     real(path.resolve(git('rev-parse', flag)))
   );
-  /** Does a checkout decide what is there? */
-  const inTree = (file) =>
-    within(real(file), real(top)) &&
-    !gitDirs.some((folder) => within(real(file), folder));
+  /** Is this a place in the working tree that a checkout can change? */
+  const tracked = (at) =>
+    at !== real(top) &&
+    within(at, real(top)) &&
+    ![...gitDirs, path.join(real(top), '.git')].some((dir) => within(at, dir));
+  /**
+   * Does a checkout decide what is there? It does when any step to the file is
+   * in the working tree, such as a tracked link that now leads out of it.
+   */
+  const inTree = (file) => {
+    if (real(file) === real(top)) return true;
+    const steps = file.split(path.sep).filter(Boolean);
+    let at = path.sep;
+    for (let hops = 0; steps.length > 0; ) {
+      const next = path.join(at, steps.shift());
+      if (tracked(next)) return true;
+      let link = null;
+      try {
+        link = fs.readlinkSync(next);
+      } catch {
+        // Not a link.
+      }
+      if (link === null) {
+        at = next;
+        continue;
+      }
+      hops += 1;
+      if (hops > 40) return true;
+      steps.unshift(...link.split(path.sep).filter(Boolean));
+      if (path.isAbsolute(link)) at = path.sep;
+    }
+    return false;
+  };
   let files = [];
   try {
     files = fs.readdirSync(dir).filter((name) => {
@@ -597,6 +633,21 @@ function begin(provider) {
     );
   const problem = treeProblem(state);
   if (problem) throw new Stop(problem);
+  // A push can go to other addresses than the one that was read.
+  const refs = state.layers.map((l) => `refs/pull/${l.pr}/head`);
+  const read = git('remote', 'get-url', state.remote);
+  for (const url of git('remote', 'get-url', '--push', '--all', state.remote)
+    .split('\n')
+    .filter((address) => address !== read)) {
+    const elsewhere = problemOf(() => {
+      const live = remoteRefs(url, refs);
+      return state.layers.some((l, i) => live.get(refs[i]) !== l.to);
+    });
+    if (elsewhere)
+      throw new Stop(
+        `${state.remote} pushes to an address where the pull requests were not found`
+      );
+  }
   // The GitHub commands take the remote as an argument; Graphite has its own.
   if (provider === 'graphite') {
     const own = graphiteRemote();

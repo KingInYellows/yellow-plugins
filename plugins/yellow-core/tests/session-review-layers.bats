@@ -470,6 +470,26 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   [ "$(h committed feat/a --file new.txt | jq -r '.reason // .status')" = OK ]
 }
 
+@test "a push address without the pull requests refuses the fixes" {
+  git init -q --bare "$WORK/fork.git"
+  h pin feat/a feat/b >/dev/null
+  git remote set-url --push origin "file://$WORK/origin.git"
+  [ "$(h begin github | jq -r .status)" = OK ]
+  git remote set-url --add --push origin "$WORK/fork.git"
+  [ "$(h begin github | jq -r .reason)" = 'origin pushes to an address where the pull requests were not found' ]
+}
+
+@test "sibling PRs that the provider chains hold the stack from the root" {
+  git checkout -q feat/a && git checkout -qb feat/s && printf 's\n' >s.txt && git add s.txt && git commit -qm s
+  pr 3 feat/s feat/a
+  git checkout -q feat/a
+  start() { h pin feat/a feat/b feat/s >/dev/null; h begin graphite >/dev/null; h ready feat/a | jq -r '.reason // .status'; }
+  printf 'feat/a main\nfeat/b feat/a\nfeat/s feat/a\n' >"$WORK/stack"
+  [ "$(start)" = OK ]
+  printf 'feat/a main\nfeat/b feat/a\nfeat/s feat/b\n' >"$WORK/stack"
+  [ "$(start)" = 'graphite and the pull requests place feat/s differently' ]
+}
+
 @test "fixes go only to the remote that was reviewed" {
   h pin feat/a feat/b >/dev/null
   [ "$(h begin github | jq -r .remote)" = origin ]
@@ -479,7 +499,7 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   [ "$(h begin graphite | jq -r .reason)" = 'Graphite pushes to fork, but the pull requests are on origin' ]
   # Every GitHub push names the remote, and a failed staging stops the commit.
   [ "$(grep -cE 'runtime.js" (submit|rebase)' "$REVIEW")" = "$(grep -cE "runtime.js\" (submit|rebase).* --remote '<remote>'" "$REVIEW")" ]
-  [ "$(grep -c "git add -- '<file>'" "$REVIEW")" = "$(grep -c "git add -- .* &&\$" "$REVIEW")" ]
+  [ "$(grep -c "git --literal-pathspecs add -- '<file>'" "$REVIEW")" = "$(grep -c "git .*add -- .* &&\$" "$REVIEW")" ]
 }
 
 @test "the GitHub stack comes from its runtime, for the branch checked out" {
@@ -552,6 +572,15 @@ GH
   [ "$(hooks)" = '[true,[]]' ]
   git config core.hooksPath "$WORK/shared"
   [ "$(hooks)" = null ]
+  # A tracked link that leads out of the tree now can lead back in on a branch.
+  mkdir -p "$WORK/shared"
+  ln -s "$WORK/shared" hooklink
+  echo hooklink >>.git/info/exclude
+  git config core.hooksPath hooklink
+  [ "$(hooks)" = '[true,[]]' ]
+  mkdir "$WORK/shared/sub"
+  git config core.hooksPath hooklink/sub
+  [ "$(hooks)" = '[true,[]]' ]
 }
 
 @test "a failed lookup of the PRs above keeps the diffs and holds the stack" {
