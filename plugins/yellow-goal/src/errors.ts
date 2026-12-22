@@ -90,6 +90,23 @@ export interface StderrExcerptOptions {
   readonly cut?: boolean;
 }
 
+/** The values of the credential variables in `env`. */
+function secretValues(env: NodeJS.ProcessEnv): string[] {
+  return Object.entries(env)
+    .filter(([name]) => /key|token|secret|password/i.test(name))
+    .map(([, value]) => String(value).trim())
+    .filter((value) => value.length >= MIN_SECRET_LENGTH);
+}
+
+function redactSecrets(text: string, env: NodeJS.ProcessEnv): string {
+  let redacted = text;
+  for (const value of secretValues(env))
+    redacted = redacted.replaceAll(value, REDACTED);
+  for (const pattern of SECRET_PATTERNS)
+    redacted = redacted.replace(pattern, REDACTED);
+  return redacted;
+}
+
 /**
  * The end of the engine's stderr on one line, or undefined when it holds no
  * text. Credentials are redacted before the text is shortened, so a cut can
@@ -108,16 +125,7 @@ export function stderrExcerpt(
     .replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ');
   if (cut || stderr.length > MAX_STDERR_SCAN_BYTES)
     text = text.replace(/^\S*/, '');
-  for (const [name, raw] of Object.entries(env)) {
-    const value = raw?.trim() ?? '';
-    if (
-      value.length >= MIN_SECRET_LENGTH &&
-      /key|token|secret|password/i.test(name)
-    )
-      text = text.replaceAll(value, REDACTED);
-  }
-  for (const pattern of SECRET_PATTERNS) text = text.replace(pattern, REDACTED);
-  text = text.replace(/-{3,}/g, '--').trim();
+  text = redactSecrets(text, env).replace(/-{3,}/g, '--').trim();
   return text ? text.slice(-MAX_STDERR_EXCERPT) : undefined;
 }
 
