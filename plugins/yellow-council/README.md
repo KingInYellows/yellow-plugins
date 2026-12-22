@@ -102,6 +102,10 @@ Each invocation produces:
 
 The user is asked for confirmation before the report file is written.
 
+**Antigravity failures.** When an `agy` call fails, the report shows the error
+class and exit code, or the reset time for a quota error, not the CLI's own
+message. Run `agy` in a terminal to see the full message.
+
 > **Redaction is best-effort, not a guarantee.** The 11-pattern pass catches
 > API keys, tokens and cleanly-formatted PEM private key blocks. It classifies
 > a key block once, when it sees the `BEGIN` marker, and only treats the block

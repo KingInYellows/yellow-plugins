@@ -289,6 +289,12 @@ fresh-machine install CI (see Known Limitations).
 
 ## Known Limitations
 
+- **Antigravity error text is withheld.** A failed `agy` call exits before the
+  Step 5 redactor runs, so the reviewer reports only an error class and exit
+  code, or for a quota error a reset time made entirely of bounded time words
+  and, if zoned, a name found in the host's zoneinfo. Any other wording becomes
+  "reset time not reported". Run `agy` in a terminal to read the
+  provider's message.
 - **Quota detection is best-effort and string-matched.** Gemini (agy) detection is
   the `RESOURCE_EXHAUSTED` floor only: the Antigravity spike recorded no
   exhaustion catalog. A bare `RESOURCE_EXHAUSTED` or agy's "You have exhausted
