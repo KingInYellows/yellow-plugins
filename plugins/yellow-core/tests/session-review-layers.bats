@@ -122,7 +122,7 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   run h committed feat/b --file "$odd"
   [ "$status" -eq 1 ]
   grep -qF "\`oddPaths\` lists its changed files" "$REVIEW"
-  tr -s ' \n' ' ' <"$REVIEW" | grep -qF "ask with AskUserQuestion, naming the branches, the hooks and the test command:"
+  tr -s ' \n' ' ' <"$REVIEW" | grep -qF "ask with AskUserQuestion, naming the branches, the hooks and the test command. Say too that the fixes are pushed to"
 }
 
 @test "merged, missing and unusable targets are skipped with the reason" {
@@ -621,7 +621,7 @@ GH
 }
 
 @test "wrong usage exits 1" {
-  for args in '' nope ready begin 'begin gt' resume 'committed feat/a' 'stop feat/a' 'pin --all'; do
+  for args in '' nope check ready begin 'begin gt' resume 'committed feat/a' 'stop feat/a' 'pin --all'; do
     # shellcheck disable=SC2086
     run h $args
     [ "$status" -eq 1 ]
@@ -673,9 +673,84 @@ GH
   git push -q origin feat/a && h submitted feat/a | jq -e '.status == "OK"'
   h finish | jq -e '.restack == ["feat/a"]'
   # The restack moved the branch and then failed.
+  h resume feat/a | jq -e '.status == "OK"'
   git checkout -q feat/b && git rebase -q -X theirs feat/a && git checkout -q feat/a
-  h stop feat/a --reason 'restack: failed' >/dev/null
+  h stop feat/a --reason 'restack: failed' | jq -e '.resumeAt == "remote"'
   h finish | jq -e '.submit == [] and .restack == [] and .layers[0].step == "stopped" and .layers[0].reason == "restack: failed"'
+}
+
+@test "a failed last submit of an unfixed branch points at the remote, not the checkout" {
+  git checkout -qB feat/b feat/a && : >b.txt && git add b.txt && git commit -qm b
+  pr 2 feat/b feat/a
+  h pin feat/a feat/b >/dev/null
+  h begin graphite >/dev/null
+  fix feat/a 'fixed a'
+  git push -q origin feat/a && h submitted feat/a >/dev/null
+  git checkout -q feat/b && git rebase -q feat/a
+  h finish | jq -e '.submit == ["feat/b"]'
+  h check feat/b | jq -e '.status == "OK"'
+  h resume feat/b | jq -e '.status == "OK"'
+  h stop feat/b --reason 'submit: failed' | jq -e '.resumeAt == "remote"'
+}
+
+@test "a head that moved after the review stops the checkout itself" {
+  h pin feat/a feat/b >/dev/null
+  h begin graphite >/dev/null
+  h check feat/a | jq -e '.status == "OK"'
+  git push -qf origin main:feat/b
+  h check feat/a | jq -e '.status == "STOP" and .reason == "feat/b has a new head on origin" and .resumeAt == "checkout"'
+  [ "$(git symbolic-ref --short HEAD)" = main ]
+  git push -qf origin feat/b
+  h pin feat/a feat/b >/dev/null
+  h begin graphite >/dev/null
+  git branch -qf feat/a main
+  [ "$(h check feat/a | jq -r .reason)" = 'feat/a changed locally since it was reviewed' ]
+}
+
+@test "an ignored file that a branch tracks stops the checkout and the return" {
+  git checkout -q feat/b
+  mkdir -p conf/x && printf 'theirs\n' >conf/x/.env && printf 'theirs\n' >cache
+  git add -A && git commit -qm env && pr 2 feat/b feat/a
+  git checkout -q main
+  printf '%s\n' .env cache other >.git/info/exclude
+  h pin feat/a feat/b >/dev/null
+  h begin graphite | jq -e '.status == "OK"'
+  # Local files that no branch tracks don't matter, nor does an empty directory.
+  mkdir -p conf/x && : >conf/x/other
+  h check feat/a | jq -e '.status == "OK"'
+  mkdir cache && printf 'mine\n' >cache/kept
+  [[ "$(h check feat/a | jq -r .reason)" == *'overwrite local files'*'(cache/kept)' ]]
+  rm -r cache
+  h pin feat/a feat/b >/dev/null
+  h begin graphite >/dev/null
+  printf 'mine\n' >conf/x/.env
+  [[ "$(h check feat/a | jq -r .reason)" == *'overwrite local files'*'(conf/x/.env)' ]]
+  [ "$(cat conf/x/.env)" = mine ]
+  rm conf/x/.env
+  # The same for the branch that the review started on.
+  git checkout -q feat/b
+  h pin feat/a feat/b >/dev/null
+  h begin graphite >/dev/null
+  git checkout -q main
+  printf 'mine\n' >cache
+  h finish | jq -e '.restore.safe == false and (.restore.why | endswith("(cache)"))'
+  rm cache
+  h finish | jq -e '.restore.safe == true'
+}
+
+@test "nothing from the working tree runs before the question" {
+  printf '#!/bin/sh\ntouch "%s/ran"\n' "$WORK" >monitor.sh && chmod +x monitor.sh
+  git config core.fsmonitor "$PWD/monitor.sh"
+  git status >/dev/null && [ -e "$WORK/ran" ] && rm "$WORK/ran"
+  h pin feat/a feat/b >/dev/null
+  h begin graphite | jq -e '.status == "OK"'
+  [ ! -e "$WORK/ran" ]
+}
+
+@test "a remote name that could end a shell quote refuses the fixes" {
+  git remote rename origin "o'x" 2>/dev/null || git config --rename-section remote.origin "remote.o'x"
+  h pin feat/a feat/b | jq -e '.status == "OK"'
+  [ "$(h begin graphite | jq -r .reason)" = 'the remote has a name that is unsafe in a shell' ]
 }
 
 @test "the combined diff names the branches that the tip lacks" {

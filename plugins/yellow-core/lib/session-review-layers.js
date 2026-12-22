@@ -16,6 +16,7 @@
  *   pin <pr|branch>...               pin each open PR to commits; read-only diffs
  *   begin graphite|github            may fixes start here? records the provider, the
  *                                    branch to restore and the Git hooks that would run
+ *   check <branch>                   may the provider switch to this branch now?
  *   ready <branch>                   is this branch checked out at the reviewed head?
  *   committed <branch> --file <p>... is it one commit with exactly these files?
  *   submitted <branch>               is that commit on the remote?
@@ -46,12 +47,25 @@ const PR_FIELDS =
 
 class Stop extends Error {}
 
+/**
+ * core.fsmonitor can name a program in the working tree, and `git status` runs
+ * it. This helper reads before the user allowed any such program.
+ */
+const configCount = Number(process.env.GIT_CONFIG_COUNT) || 0;
+const ENV = {
+  ...process.env,
+  GIT_TERMINAL_PROMPT: '0',
+  GIT_CONFIG_COUNT: String(configCount + 1),
+  [`GIT_CONFIG_KEY_${configCount}`]: 'core.fsmonitor',
+  [`GIT_CONFIG_VALUE_${configCount}`]: 'false',
+};
+
 function run(bin, args) {
   const res = spawnSync(bin, args, {
     encoding: 'utf8',
     timeout: 120000,
     maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    env: ENV,
   });
   return {
     ok: !res.error && res.status === 0,
@@ -192,6 +206,48 @@ function treeProblem(state) {
   }
   return null;
 }
+
+/**
+ * Files that Git doesn't track here and that a switch to `commits` would write.
+ * Git replaces an ignored file without a word, and nothing has a copy of it.
+ */
+function overwritten(commits) {
+  const top = git('rev-parse', '--show-toplevel');
+  const found = new Set();
+  for (const commit of new Set(commits)) {
+    const res = run('git', [
+      ...['diff-tree', '-r', '-z', '--raw', '--no-renames'],
+      ...['--diff-filter=A', 'HEAD', commit],
+    ]);
+    if (!res.ok) throw new Stop('git diff-tree failed');
+    const fields = res.out.split('\0');
+    for (let i = 0; i + 1 < fields.length; i += 2) {
+      // Git leaves the directory of a submodule alone.
+      if (fields[i].split(' ')[1] === '160000') continue;
+      const parts = fields[i + 1].split('/');
+      for (let n = 1; n <= parts.length; n += 1) {
+        const at = parts.slice(0, n).join('/');
+        const stat = fs.lstatSync(path.join(top, at), {
+          throwIfNoEntry: false,
+        });
+        if (!stat) break;
+        if (n < parts.length && stat.isDirectory()) continue;
+        found.add(at);
+        break;
+      }
+    }
+  }
+  if (found.size === 0) return null;
+  const list = ['-C', top, '--literal-pathspecs', 'ls-files', '--others', '-z'];
+  const res = run('git', [...list, '--', ...found]);
+  if (!res.ok) throw new Stop('git ls-files failed');
+  const files = res.out.split('\0').filter(Boolean);
+  return files.length > 0
+    ? `a checkout would overwrite local files that git doesn't track (${files.slice(0, 5).join(', ')})`
+    : null;
+}
+
+const headsOf = (stack) => stack.map((l) => l.local || l.remote);
 
 const currentBranch = () =>
   tryGit('symbolic-ref', '--quiet', '--short', 'HEAD');
@@ -748,6 +804,8 @@ function start(state, provider) {
     throw new Stop(
       'the checked-out branch has a name that is unsafe in a shell'
     );
+  if (!BRANCH_RE.test(state.remote))
+    throw new Stop('the remote has a name that is unsafe in a shell');
   const problem = treeProblem(state);
   if (problem) throw new Stop(problem);
   // A push can go to other addresses than the one that was read.
@@ -818,7 +876,10 @@ function stopLayer(state, layer, reason) {
     ];
   // A commit that failed or never reached its check is looked at first. A
   // provider can also fail after it made one, for example while restacking.
-  if (from === 'pending') layer.resumeAt = 'checkout';
+  // A last restack or submit may have changed the remote before it failed.
+  if (layer.last) layer.resumeAt = 'remote';
+  else if (from === 'pending' || from === 'submitted')
+    layer.resumeAt = 'checkout';
   else if (from === 'committed') layer.resumeAt = 'submit';
   else layer.resumeAt = layer.local === layer.before ? 'commit' : 'inspect';
   save(state);
@@ -832,6 +893,38 @@ function stopLayer(state, layer, reason) {
       .map((l) => l.branch),
     tree: treeProblem(state) || 'clean',
   };
+}
+
+/** Why the stack is no longer what was reviewed, or can't be checked out. */
+function notReviewed(state, stack) {
+  const live = stackHeads(state, stack);
+  for (const l of stack) {
+    if (live.get(`refs/heads/${l.branch}`) !== l.remote)
+      return `${l.branch} has a new head on ${state.remote}`;
+    // The provider's checkout may create a local branch; it must be the reviewed one.
+    if (!l.local) l.local = localHead(l.branch) === l.remote ? l.remote : null;
+    if (localHead(l.branch) !== l.local)
+      return `${l.branch} changed locally since it was reviewed`;
+  }
+  return overwritten(headsOf(stack));
+}
+
+/**
+ * The look before every checkout: a checkout can already run what a new head
+ * brought, and `ready` or `resume` would see that head too late.
+ */
+function check(run, branch) {
+  const state = loadActive(run);
+  const layer = layerOf(state, branch);
+  const stack = stackOf(state, layer);
+  const problem =
+    layer.held ||
+    treeProblem(state) ||
+    problemOf(() => notReviewed(state, stack));
+  if (!problem) return { status: 'OK', branch };
+  if (layer.step === 'pending' && !stack.some((l) => l.step === 'stopped'))
+    return stopLayer(state, layer, problem);
+  throw new Stop(problem);
 }
 
 function ready(run, branch) {
@@ -859,17 +952,11 @@ function ready(run, branch) {
       `${currentBranch() || 'a detached HEAD'} is checked out instead`
     );
   const changed = problemOf(() => {
-    const live = stackHeads(state, stack);
-    for (const l of stack) {
-      if (live.get(`refs/heads/${l.branch}`) !== l.remote)
-        return `${l.branch} has a new head on ${state.remote}`;
-      // The provider's checkout may create a local branch; it must be the reviewed one.
-      if (!l.local)
-        l.local = localHead(l.branch) === l.remote ? l.remote : null;
-      if (localHead(l.branch) !== l.local)
-        return `${l.branch} changed locally since it was reviewed`;
-    }
-    return stackProblem(state, stack) || strangers(state, branch);
+    return (
+      notReviewed(state, stack) ||
+      stackProblem(state, stack) ||
+      strangers(state, branch)
+    );
   });
   if (changed) return stop(changed);
   layer.before = layer.local;
@@ -1025,9 +1112,11 @@ function resume(run, branch) {
     throw new Stop(`nothing was submitted in the stack of ${branch}`);
   const moved =
     refresh(state, stack, stackHeads(state, stack)) ||
+    overwritten(headsOf(stack)) ||
     stackProblem(state, stack) ||
     strangers(state, branch);
   if (moved) throw new Stop(moved);
+  layer.last = true;
   save(state);
   return { status: 'OK', branch, head: localHead(branch) };
 }
@@ -1107,6 +1196,12 @@ function finish(run) {
           branch: state.original,
           inSession: state.layers.some((l) => l.branch === state.original),
         };
+  const lost =
+    restore &&
+    problemOf(() => {
+      const head = localHead(state.original);
+      return head ? overwritten([head]) : `${state.original} is gone`;
+    });
   return {
     status: problem || held.length > 0 ? 'STOP' : 'OK',
     restack,
@@ -1116,7 +1211,8 @@ function finish(run) {
     // Restoring comes last, and never over an unfinished step.
     restore: restore && {
       ...restore,
-      safe: !problem && restack.length === 0 && submit.length === 0,
+      safe: !problem && !lost && restack.length === 0 && submit.length === 0,
+      ...(lost ? { why: lost } : {}),
     },
     layers: state.layers.map((l) => ({
       branch: l.branch,
@@ -1150,6 +1246,7 @@ function main(argv) {
       one &&
       ['graphite', 'github'].includes(words[0]) &&
       (() => begin(run, words[0])),
+    check: one && (() => check(run, words[0])),
     ready: one && (() => ready(run, words[0])),
     committed:
       one && files.length > 0 && (() => committed(run, words[0], files)),
@@ -1170,7 +1267,7 @@ function main(argv) {
     (op === 'pin' ? run !== null : !RUN_RE.test(run || ''));
   if (odd || unknown || !Object.hasOwn(ops, op || '') || !ops[op]) {
     console.error(
-      'usage: session-review-layers.js pin <pr|branch>... or begin|ready|committed|submitted|stop|finish|resume|release --run <run> (see the file header)'
+      'usage: session-review-layers.js pin <pr|branch>... or begin|check|ready|committed|submitted|stop|finish|resume|release --run <run> (see the file header)'
     );
     return 1;
   }

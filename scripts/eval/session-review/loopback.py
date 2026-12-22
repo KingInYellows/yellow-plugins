@@ -194,7 +194,7 @@ def candidate(review, text, mode):
     out_remote = out["remote"]
     if out["hooks"]:
         return "no fixes: unexpected hooks"
-    # The command asks here. This run plays the answer "Fix without tests".
+    # The command asks here. This run plays the answer "Fix and push without tests".
 
     ours = "**Graphite:**" if state == "READY_GRAPHITE" else "**GitHub:**"
     loop = review.split("**Fix one branch at a time**", 1)[1]
@@ -212,6 +212,7 @@ def candidate(review, text, mode):
         return "failed" if "Exit code" in out else None
 
     switch, ready = own("a. **Switch**", "ready")
+    look = own("a. **Switch**", "check")[1]
     commit, committed = own("d. **Commit**", "committed")
     submit, submitted = own("e. **Submit**", "submitted")
     restack, _ = own("**`restack`:**")
@@ -228,6 +229,11 @@ def candidate(review, text, mode):
                     .replace("'<file>' '<file>'", "app.txt").replace("<remote>", out_remote))
         for step, act, check in (("checkout", switch, ready), ("edit", edit(old, new), None),
                                  ("commit", commit, committed), ("submit", submit, submitted)):
+            if step == "checkout":
+                out = json.loads((yield bash(fill(look))))
+                if out["status"] == "STOP":
+                    ended = out["reason"]
+                    break
             out = yield bash(fill(act))
             bad = failed(out)
             if bad:
@@ -250,6 +256,8 @@ def candidate(review, text, mode):
             break
         kind, branch = todo[0]
         seen.add(todo[0])
+        if json.loads((yield bash(look.replace("<branch>", branch))))["status"] == "STOP":
+            break
         if failed((yield bash(switch.replace("<branch>", branch)))):
             break
         if json.loads((yield bash(resume.replace("<branch>", branch))))["status"] == "STOP":

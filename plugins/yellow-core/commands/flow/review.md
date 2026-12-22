@@ -366,9 +366,12 @@ After all three dimensions produce findings:
    checkout can change them. Find the project's test command and what it runs
    (such as the `package.json` script) with `git show '<to>:<path>'` for each
    branch you will fix. Then ask with AskUserQuestion, naming the branches, the
-   hooks and the test command:
-   - "Fix and run the tests"
-   - "Fix without tests": say that the hooks still run, if there are any
+   hooks and the test command. Say too that the fixes are pushed to `remote`,
+   and that the restack rewrites and pushes the branches above them; name those
+   branches, also when they have no finding:
+   - "Fix, test and push"
+   - "Fix and push without tests": say that the hooks still run, if there are
+     any
    - "Only report": change nothing, run `release` (see 5), mark the findings
      `Reported`, print Step 10 and end there, without a review document
 
@@ -382,7 +385,13 @@ After all three dimensions produce findings:
 
    For each branch, finish a to e before you touch the next one:
 
-   a. **Switch** with the provider's own checkout, then check the result:
+   a. **Switch** with the provider's own checkout, only after `check` returns
+   `OK`, then look at the result with `ready`. `check` stops when a head moved
+   since the review or when the checkout would overwrite an ignored file:
+
+   ```bash
+   node "${CLAUDE_PLUGIN_ROOT}/lib/session-review-layers.js" check --run '<run>' '<branch>'
+   ```
 
    **Graphite:**
 
@@ -461,9 +470,10 @@ After all three dimensions produce findings:
    Keep the changes where they are: no reset, revert, stash or abort. Report
    `branch`, `reason`, `resumeAt`, `tree` and the provider's `recoveryAction`.
    When `resumeAt` is `inspect`, the branch has a commit that wasn't checked:
-   tell the user to look at it before they submit. Leave every branch in
-   `blocked` alone. Go on with a branch of another stack only when `tree` is
-   `clean`.
+   tell the user to look at it before they submit. When it is `remote`, the last
+   restack or submit may have pushed some branches: tell the user to compare
+   them with the remote before they retry. Leave every branch in `blocked`
+   alone. Go on with a branch of another stack only when `tree` is `clean`.
 
 5. **Restack once and return:**
 
@@ -473,15 +483,16 @@ After all three dimensions produce findings:
 
    - **`held`:** report each entry. Don't restack or submit those branches.
    - **`restack` and `submit`:** take one listed branch at a time. Check it out
-     with the provider as in 4a, then look once more before you change anything:
+     as in 4a, with `check` first and `resume` in place of `ready`:
 
      ```bash
      node "${CLAUDE_PLUGIN_ROOT}/lib/session-review-layers.js" resume --run '<run>' '<branch>'
      ```
 
-     Only `OK` allows the restack or submit. When the checkout fails or `resume`
-     returns `STOP`, change nothing more in that stack and report the `reason`.
-     Run `finish` again after each restack or submit, and follow its new lists.
+     Only `OK` allows the restack or submit. When the checkout fails or one of
+     the two returns `STOP`, change nothing more in that stack and report the
+     `reason`. Run `finish` again after each restack or submit, and follow its
+     new lists.
 
    - **`restack`:** restack what is above the branch:
 
@@ -509,8 +520,8 @@ After all three dimensions produce findings:
      most once, and report a submit that fails with its status.
    - **`restore`:** when `safe` is true, return to `branch`: with the provider's
      checkout if `inSession` is true, else with `git switch '<branch>'`. When it
-     is false, stay and say which branch is checked out and which one the user
-     started on.
+     is false, stay, give its `why` if it has one, and say which branch is
+     checked out and which one the user started on.
    - **Release** the worktree last, also after a failure:
 
      ```bash

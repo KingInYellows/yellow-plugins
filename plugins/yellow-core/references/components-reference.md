@@ -338,9 +338,9 @@ than sourced:
   yellow-debt, yellow-devin and yellow-semgrep ship byte-identical copies
   (`tests/integration/run-github-stack-runtime.test.ts`)
 - `session-review-layers.js` — `/flow:review`'s branch bookkeeping. `pin` records
-  the commits under review; `begin` names the Git hooks that would run; `ready`,
-  `committed`, `submitted`, `stop`, `finish` and `resume` check one branch at a
-  time and hold the rest of a stack after a failure, a closed or retargeted PR,
+  the commits under review; `begin` names the Git hooks that would run; `check`
+  allows a checkout; `ready`, `committed`, `submitted`, `stop`, `finish` and
+  `resume` check one branch at a time and hold the rest of a stack after a failure, a closed or retargeted PR,
   or an unreviewed local branch in it, which includes the ones that only the
   provider (`gt state`, `gh stack view`) places there.
   State is one `yellow-session-review-<run>.json` per review in the worktree's
