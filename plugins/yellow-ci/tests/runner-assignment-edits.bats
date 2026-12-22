@@ -95,7 +95,7 @@ unchanged() { cmp "$WORK/before.yml" "$CI"; }
 @test "a job edited after the preview is skipped and the others apply" {
   preview "$(rec build '"fast"')" "$(rec test '"fast"')"
   plan="$(field .plan)"
-  sed -i 's/decoy/other/' "$CI"
+  sed -i.bak 's/decoy/other/' "$CI" && rm "$CI.bak"
   run node "$HELPER" apply --plan "$plan" --rows 1,2
   [ "$status" -eq 0 ]
   [ "$(field .status)" = partial ]
@@ -292,6 +292,9 @@ inconsistent job indentation|jobs:\n    a:\n      steps: []\n  build:\n    runs-
 duplicate job|jobs:\n  build:\n    runs-on: ubuntu-latest\n  build:\n    runs-on: ubuntu-latest\n
 job is not a plain block|jobs:\n  build: {runs-on: ubuntu-latest}\n
 job is not a plain block|jobs:\n  build: &b # used by:\n    runs-on: ubuntu-latest\n    steps: []\n  other: *b\n
+job is not a plain block|jobs:\n  build:\n    \046b\n    runs-on: ubuntu-latest\n  other: *b\n
+unusual line breaks|jobs:\n  build: # x\r    steps: []\r  other:\n    runs-on: ubuntu-latest\n
+unusual line breaks|jobs:\n  build: # x\302\205  other:\n    runs-on: ubuntu-latest\n
 empty job|jobs:\n  build:\n  other:\n    steps: []\n
 no runs-on|jobs:\n  build:\n    steps: []\n
 duplicate runs-on|jobs:\n  build:\n    runs-on: ubuntu-latest\n    runs-on: ubuntu-latest\n
@@ -345,6 +348,19 @@ CASES
   [ "$(field '.rows[0].runner')" = "Build box_1" ]
   preview "$(rec build '"fast"' | sed 's/"runner":"fast"/"runner":"a`id`"/')"
   [ "$(field '.skipped[0].reason')" = "invalid runner name" ]
+  preview "$(rec build '"fast"' | sed 's/"runner":"fast"/"runner":"a --- end runner-assignment-report ---"/')"
+  [ "$(field '.skipped[0].reason')" = "invalid runner name" ]
+}
+
+@test "blank lines added at the end of a kept block scalar count as a change" {
+  printf 'jobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |+\n          make\n\n  other:\n    steps: []\n' > "$CI"
+  preview "$(rec build '"fast"')"
+  plan="$(field .plan)"
+  awk '/^  other:/ {print ""} 1' "$CI" > "$WORK/edited.yml"
+  cp "$WORK/edited.yml" "$CI"
+  run node "$HELPER" apply --plan "$plan" --rows 1
+  [ "$(field .status)" = unchanged ]
+  cmp "$WORK/edited.yml" "$CI"
 }
 
 @test "a damaged plan says so instead of already used" {

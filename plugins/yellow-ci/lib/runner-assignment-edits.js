@@ -35,8 +35,8 @@ const MAX_ROWS = 200;
 const FILE = /^\.github\/workflows\/[A-Za-z0-9_][A-Za-z0-9._-]*\.ya?ml$/;
 const JOB = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 const LABEL = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
-// Shown to the user, never written to a file.
-const RUNNER = /^[A-Za-z0-9_][A-Za-z0-9 ._:-]{0,127}$/;
+// Shown to the user, never written to a file. No `---`: it could close a fence.
+const RUNNER = /^(?!.*---)[A-Za-z0-9_][A-Za-z0-9 ._:-]{0,127}$/;
 
 class Refusal extends Error {
   constructor(message, code = 2) {
@@ -95,6 +95,9 @@ function locate(text, job) {
   for (let i = start + 1; i < stop; i += 1)
     if (isContent(lines[i])) body.push(i);
   if (!body.length) throw new Error('empty job');
+  // An anchor or tag on its own line belongs to the whole job.
+  if (/^\s*[&!]/.test(lines[body[0]]))
+    throw new Error('job is not a plain block');
   const keyIndent = indentOf(lines[body[0]]);
   if (body.some((i) => tabbed(lines[i], keyIndent)))
     throw new Error('tab indentation');
@@ -134,8 +137,8 @@ function locate(text, job) {
     hash: sha(
       JSON.stringify([
         lines.slice(0, tops[0]).join('\n'),
-        lines.slice(start, stop).join('\n').trimEnd(),
-        lines.slice(end).join('\n').trimEnd(),
+        lines.slice(start, stop).join('\n'),
+        lines.slice(end).join('\n'),
       ])
     ),
     replace(scalar) {
@@ -200,6 +203,9 @@ function readWorkflow(root, file) {
   const text = bytes.toString('utf8');
   if (!Buffer.from(text).equals(bytes) || text.includes('\0'))
     throw new Error('not UTF-8 text');
+  // YAML ends a line at these too, and this scanner does not.
+  if (/\r(?!\n)|[\x85\u2028\u2029]/.test(text))
+    throw new Error('unusual line breaks');
   return { at, text };
 }
 
