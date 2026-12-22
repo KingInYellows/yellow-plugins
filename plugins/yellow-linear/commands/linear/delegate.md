@@ -55,27 +55,41 @@ is exactly `cursor`, `devin`, `jules`, or `agy`; anything else is a usage
 error) and the issue id:
 
 ```bash
-# The first grep needs a non-alphanumeric or an end on each side, so an
-# over-long key or number fails instead of matching partway through.
-ISSUE_ID=$(printf '%s' "${ARGUMENTS:-}" | sed 's/<[^>]*>//g' | \
-  grep -oE '(^|[^A-Za-z0-9])[A-Z]{2,7}-[0-9]{1,6}($|[^A-Za-z0-9])' | grep -oE '[A-Z]{2,7}-[0-9]{1,6}' | head -1)
+# What is left after --provider must be one whole ID. A malformed one must not
+# be cut to a shorter ID or turn into the branch's issue. Claude Code fills in
+# the arguments below as text, and the quoted heredoc keeps the shell from
+# expanding them.
+ISSUE_ARG=$(tr '\n' ' ' <<'__LINEAR_ARGS__' |
+$ARGUMENTS
+__LINEAR_ARGS__
+  sed -E 's/--provider[[:space:]=]+[^[:space:]]+//g; s/^[[:space:]]+//; s/[[:space:]]+$//')
+ISSUE_ID="$ISSUE_ARG"
+BRANCH_CANDIDATE=""
 
-# Use the branch only when no issue was named: a malformed ID must not turn
-# into the branch's issue.
-ISSUE_ARG=$(printf '%s' "${ARGUMENTS:-}" | \
-  sed -E 's/--provider[[:space:]=]+[^[:space:]]+//g' | tr -d '[:space:]')
-if [ -z "$ISSUE_ID" ] && [ -z "$ISSUE_ARG" ]; then
+if [ -z "$ISSUE_ARG" ]; then
   BRANCH=$(git branch --show-current 2>/dev/null || true)
+  # The first grep needs a non-alphanumeric or an end on each side, so an
+  # over-long key or number fails instead of matching partway through.
   ISSUE_ID=$(printf '%s' "$BRANCH" | grep -oE '(^|[^A-Za-z0-9])[A-Z]{2,7}-[0-9]{1,6}($|[^A-Za-z0-9])' | grep -oE '[A-Z]{2,7}-[0-9]{1,6}' | head -1)
+  if [ -z "$ISSUE_ID" ]; then
+    # Linear's copied branch names are lowercase: feature/claude-444-title.
+    BRANCH_CANDIDATE=$(printf '%s' "${BRANCH##*/}" | grep -oE '^[A-Za-z]{2,7}-[0-9]{1,6}(-|$)' | grep -oE '^[A-Za-z]+-[0-9]+' | tr '[:lower:]' '[:upper:]')
+  fi
 fi
 
 if ! printf '%s' "${ISSUE_ID:-}" | grep -qE '^[A-Z]{2,7}-[0-9]{1,6}$'; then
   ISSUE_ID=""  # prompt via AskUserQuestion below
 fi
+printf 'issue_id=%s\nbranch_candidate=%s\n' "$ISSUE_ID" "$BRANCH_CANDIDATE"
 ```
 
+A `branch_candidate` may be an ordinary name such as `fix-12`. Call `get_issue`
+with it and use it as `ISSUE_ID` only if the returned identifier is exactly the
+same. If there is no such issue, leave `ISSUE_ID` empty; if the call fails for
+another reason, report the failure and stop.
+
 If `ISSUE_ID` is still empty, prompt via `AskUserQuestion`. When an argument was
-given but holds no valid ID, say so in the prompt.
+given but is not exactly one valid ID, say so in the prompt.
 
 **C1 validation**: Call `get_issue` with the resolved ID. If not found or
 access denied, stop with an error message. Do not proceed with an unverified

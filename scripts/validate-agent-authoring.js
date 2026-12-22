@@ -731,6 +731,18 @@ function validateAgentFile(filePath, ctx) {
       errors.push(`${relative(filePath)}: missing or empty "tools:" list`);
     }
 
+    // RULE 27 — warning tier. Claude Code gives a subagent no AskUserQuestion
+    // (seen on 2.1.354, CLAUDE-475), so an approval step written into an agent
+    // never reaches the user. A warning until the agents that still list the
+    // tool are fixed.
+    if (tools.includes('AskUserQuestion')) {
+      warnings.push(
+        `[RULE 27 advisory] ${relative(filePath)}: lists AskUserQuestion, ` +
+          `which Claude Code does not give to subagents. Return a proposal ` +
+          `and let the invoking command ask and apply it.`
+      );
+    }
+
     // W1.5 — Rule X: review/ agents must be read-only (no Bash, Write, Edit)
     // unless explicitly allowlisted with a documented exception. Tool
     // comparison is case-insensitive so lowercase variants (e.g., `bash`)

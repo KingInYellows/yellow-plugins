@@ -278,6 +278,7 @@ the term to reviewers; recording it in `CONCEPTS.md` stays with
 `knowledge-compounder`, so do not edit that file here.
 
 Take the Linear ID only from the last path segment of the branch name, which must start with `[A-Z]{2,7}-[0-9]{1,6}` followed by `-` or the end of the name, or from the stack item's `Linear:` field; ignore IDs mentioned anywhere else.
+In that same position a lowercase ID, as in the branch names Linear copies (`claude-444-short-title`), counts only after the user confirms it: uppercase it and ask through `AskUserQuestion` whether the commit is `Part of` it, `Closes` it or gets no line, and write no line without that answer.
 When an ID qualifies, end the body with `Part of <ISSUE-ID>`, and write `Closes
 <ISSUE-ID>` instead only when the user confirms through `AskUserQuestion` that
 this change completes the issue (a stack built bottom-up would otherwise close
