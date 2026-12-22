@@ -70,11 +70,14 @@ def attribute_raw(golden, wf, file_lines, source):
     """(stage, receipts) for one golden entry of a complete workflow result.
     findings plus dropped hold every finding a hunter returned, so an entry
     that is in neither was never emitted by a hunter that ran."""
-    located, unsure, nearby = {}, [], []
+    located, unsure, nearby, past_end = {}, [], [], []
     for i, f in enumerate(wf["findings"]):
         where = "%s findings[%d]" % (source, i)
         if rg.finding_matches(golden, f, file_lines):
             return REPORTED, [receipt(where, f, "Important, %s" % f.get("id"))]
+        if file_lines is None and rg.finding_matches(golden, f, 1):
+            # Past the end counts as a hit, and only the worktree gives the length.
+            past_end.append(receipt(where, f, "file length unknown, so this may be a hit"))
         if not same_file(golden, f):
             continue
         if text_matches(golden, f):
@@ -85,6 +88,8 @@ def attribute_raw(golden, wf, file_lines, source):
                 unsure.append(receipt(where, f, "matches the text outside the line window"))
         elif in_window(golden, f):
             nearby.append(receipt(where, f, "nearby, but the text does not match"))
+    if past_end:
+        return UNKNOWN, past_end
     for i, d in enumerate(wf.get("dropped") or []):
         if not same_file(golden, d):
             continue

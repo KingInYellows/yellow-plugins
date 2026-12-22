@@ -64,6 +64,15 @@ class RawTest(unittest.TestCase):
         ):
             self.assertEqual(stage(wf)[0], ls.UNKNOWN)
 
+    def test_a_finding_past_an_unknown_end_may_be_a_hit(self):
+        important = item(line=900, severity="P1", display="Important")
+        for findings, lines, want in (
+            ([important, item()], 100, ls.REPORTED),
+            ([important, item()], None, ls.UNKNOWN),
+            ([important, item(display="Important")], None, ls.REPORTED),
+        ):
+            self.assertEqual(ls.attribute_raw(GOLDEN, trace(findings), lines, "s")[0], want)
+
     def test_another_file_or_bug_is_not_evidence(self):
         got, receipts = stage(trace([item(file="lib/y.sh"), item(title="Bad exit code")], skipped=["c"]))
         self.assertEqual(got, ls.ABSENT)
