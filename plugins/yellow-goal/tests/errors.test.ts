@@ -57,16 +57,16 @@ describe('describeEngineStderr', () => {
   });
 
   it('never shows text from the engine, also when no pattern knows it', () => {
-    const secret = 'correct horse battery';
+    const privateText = 'correct horse battery';
     for (const [code, message] of [
-      ['APPROVAL_EXPIRED', secret],
-      [secret, 'words'],
-      ['SYNTHETIC_SECRET', secret],
+      ['APPROVAL_EXPIRED', privateText],
+      [privateText, 'words'],
+      ['SYNTHETIC_CODE', privateText],
     ]) {
       const shown = describeEngineStderr(
         Buffer.from(engineLine(code, message))
       );
-      expect(shown).not.toContain(secret);
+      expect(shown).not.toContain(privateText);
       expect(shown).not.toContain('SYNTHETIC');
     }
   });
