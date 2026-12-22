@@ -443,13 +443,27 @@ aggregation rules change there, propagate the same change here.
     report to user, continue to next PR. Anything else non-`SUCCESS`:
     report the result's `recoveryAction`, continue to next PR.
 
-14. **Knowledge compounding** (mirrors review-pr.md Step 9a + 9b):
-    automatic — when P0/P1/P2 findings exist, spawn
-    `knowledge-compounder`. When ruvector is available, record per-finding
-    using the same tiered-remember rules as `review-pr.md` Step 9b: **auto**
-    record P0/P1, **prompted** record P2 (via `AskUserQuestion` with default
-    yes), **skip** P3 entirely. Apply proper deduplication. On failure, log
-    a warning and continue.
+14. **Memory record** (mirrors review-pr.md Step 9b): when ruvector is
+    available, record per finding using the same tiered-remember rules:
+    **auto** record P0/P1, **prompted** record P2 (via `AskUserQuestion` with
+    default yes), **skip** P3 entirely. Apply proper deduplication. On failure,
+    log a warning and continue. Keep this PR's P0/P1/P2 findings for the end of
+    the loop.
+
+After the last PR, run **knowledge compounding** (mirrors review-pr.md Step 9a).
+Inside the loop, the files it saves would make `commit-resolve-fixes` refuse
+every later PR. The compounder drafts one learning per call, so go one PR at a
+time: for each PR that reached sub-step 14 with P0/P1/P2 findings, print its own
+`review-findings` block, with `#<PR>` in front of each file, and make Step 9a's
+`Skill` call (`/flow:compound --from-caller`), which asks before it writes. If
+the loaded command has no "Step 2c: Block From a Calling Workflow" heading,
+print Step 9a's update-yellow-core warning once and compound no PR. On failure,
+log a warning and go on to the next PR. The checkout is the last PR's
+branch, so say above each earlier PR's block that a file missing here may exist
+on that PR's branch: keep the path without backticks, marked "in PR #<PR>",
+because a backticked path must exist here. Name the saved files in Step 5: they
+stay uncommitted on the last PR's branch, so commit them before the next review
+command.
 
 ### Step 5: Final Summary
 

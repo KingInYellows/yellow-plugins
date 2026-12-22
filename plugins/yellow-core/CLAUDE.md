@@ -58,7 +58,7 @@ lives in
 [`references/components-reference.md`](references/components-reference.md). Read
 it before editing a command, library or the staging pipeline.
 
-### Agents (21)
+### Agents (22)
 
 - Review: `code-simplicity-reviewer`, `security-sentinel`, `security-reviewer`,
   `security-lens` (plan-level), `performance-oracle`, `performance-reviewer`,
@@ -67,7 +67,7 @@ it before editing a command, library or the staging pipeline.
 - Research: `repo-research-analyst`, `best-practices-researcher`,
   `git-history-analyzer`, `learnings-researcher`
 - Workflow: `spec-flow-analyzer`, `brainstorm-orchestrator`,
-  `knowledge-compounder`, `session-historian`
+  `knowledge-compounder`, `learning-extractor`, `session-historian`
 - Background compounding: `staging-reviewer` (drain orchestrator),
   `staging-scorer` (Haiku), `staging-promoter` (non-interactive writer; its
   `disallowedTools: [AskUserQuestion]` is load-bearing, enforced by RULE 14)
@@ -91,10 +91,14 @@ it before editing a command, library or the staging pipeline.
   SOL-002). `compound-lifecycle` checks it read-only in Step 4a; a met
   condition bypasses the citation gate, and autofix only marks it
   `status: stale`.
-- `knowledge-compounder` grounds each new doc before finishing: it runs
-  `scripts/validate-solutions.js --doc <path>` when the script exists, and fixes
-  any SOL-003 (cited path, commit or link that does not resolve) or marks the
-  line `(historical)`.
+- `knowledge-compounder` only drafts. `/flow:compound` shows the draft, asks, and
+  writes through `lib/compound-apply.js`; other workflows go through it with
+  `--from-caller` and never spawn the agent. Keep the agent's `disallowedTools`:
+  `memory: project` would bring Write and Edit back, and the agent reads PR text,
+  so it gets no Bash.
+- After a save, `/flow:compound` runs `scripts/validate-solutions.js --doc <path>`
+  when the script exists, and asks before it fixes any SOL-003 (cited path, commit
+  or link that does not resolve) or marks the line `(historical)`.
 
 ### Commands (19)
 
@@ -153,7 +157,7 @@ yellow-core is the first plugin in this repo to set
 non-empty Codex marketplace state (`.agents/plugins/marketplace.json`). Its
 Codex exposure is a deliberately narrow, read-only allowlist of exactly four
 skills: `agent-native-architecture`, `agent-native-audit`, `plan-status`, and
-`worktree-inventory`. Every other component — all 21 agents, all three hooks
+`worktree-inventory`. Every other component — all 22 agents, all three hooks
 (SessionStart, Stop, PreCompact), background compounding, `setup:all`,
 statusline setup, MCP helpers, `lib/` executables, and the remaining skills — is
 excluded. `targets.codex.includeHooks: false` in the catalog source keeps those
@@ -191,12 +195,16 @@ the reference.
   readiness change must update both
 - `remote-agent-provider-state.js` — active `remote-agent` provider for
   `/linear:delegate` and `/setup:all` Step 2.5
+- `compound-apply.js` — the only writer behind `/flow:compound`; start, preview,
+  apply
 - `flow-work-resume.js` — `/flow:work` resume evidence: `Flow-Work-Step`
   commit trailers for single-branch runs, the item's PR (via `gh`, never `gt`)
   for stack runs. Read-only; the command applies the repair
 - `run-github-stack-runtime.js` — entry to github-workflow's runtime;
   yellow-review, yellow-debt, yellow-devin and yellow-semgrep ship
   byte-identical copies
+- `session-review-layers.js` — `/flow:review`'s pinned commits and per-branch fix
+  state. It checks and records; the command edits, commits and submits
 - `review-report-only.js` — whether the active yellow-review supports
   `--report-only`; `/flow:work` Phase 5 skips the review unless it says so
 - `context-observer.py`, `statusline-settings.py` (only writer of
@@ -306,7 +314,7 @@ marketplace/plugins/contracts/examples/solutions targets), not inside
 
 ## Testing
 
-`bats tests/` from the plugin directory (`compound-session-start-hook`,
+`bats tests/` from the plugin directory (`compound-apply`, `compound-session-start-hook`,
 `compound-staging`, `compound-stop-hook`, `context-observer`,
 `credential-status`, `handoff`, `jev-category-eval`, `jev-prefilter`,
 `plan-commands`, `plan-status-parity`, `plan-gate-tier`, `plugin-identity`,

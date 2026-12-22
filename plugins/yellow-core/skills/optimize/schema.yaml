@@ -105,9 +105,9 @@ optional_fields:
     default: false
     description: |
       When true and the winning candidate clears `success_threshold`, the
-      skill spawns `knowledge-compounder` via Task to write the winning
-      approach + rationale + per-criterion scores to
-      `docs/solutions/optimizations/<spec-name>.md`. Off by default —
+      skill runs `/flow:compound` to draft the winning approach +
+      rationale + per-criterion scores as a solution doc named
+      `<spec-name>` and to save it after approval. Off by default —
       compounding mid-experiment pollutes the catalog with non-durable
       findings.
 

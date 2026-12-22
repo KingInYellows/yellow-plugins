@@ -1538,7 +1538,22 @@ DIRTY_REF="$BATS_TEST_DIRNAME/../references/review-resolve-stack/dirty-tree-clea
   tr '\n' ' ' <"$DISP" | tr -s ' ' | grep -q '`-config.yml` is refused'
 }
 
-@test "review-pr Step 9a: unattended runs stage learnings, attended runs keep the compounder" {
+@test "review-all: compounding runs after the last PR's sub-step 14, one call per PR" {
+  # A file saved inside the loop makes commit-resolve-fixes refuse every later PR.
+  call=$(grep -n -- '/flow:compound --from-caller' "$REVIEW_ALL" | cut -d: -f1)
+  [ "$(wc -l <<<"$call")" -eq 1 ]
+  [ "$(grep -n '^After the last PR' "$REVIEW_ALL" | cut -d: -f1)" -lt "$call" ]
+  [ "$(grep -n '^14\. ' "$REVIEW_ALL" | cut -d: -f1)" -lt "$call" ]
+  [ "$(grep -n '^### Step 5' "$REVIEW_ALL" | cut -d: -f1)" -gt "$call" ]
+  # The compounder drafts one learning per call, so one call for all PRs loses the rest.
+  sed -n '/^After the last PR/,/^### Step 5/p' "$REVIEW_ALL" | tr '\n' ' ' | tr -s ' ' |
+    grep -qF 'for each PR that reached sub-step 14 with P0/P1/P2 findings, print its own `review-findings` block'
+  # An older yellow-core loads fine but does not ask.
+  tr '\n' ' ' <"$REVIEW_ALL" | tr -s ' ' |
+    grep -qF "If the loaded command has no \"Step 2c: Block From a Calling Workflow\" heading, print Step 9a's update-yellow-core warning once and compound no PR"
+}
+
+@test "review-pr Step 9a: unattended runs stage learnings, attended runs hand off to /flow:compound" {
   KC="$BATS_TEST_DIRNAME/../references/review-pr/knowledge-compounding.md"
   step9a=$(awk '/^## Step 9a:/ { p = 1; next } /^## Step 9b:/ { p = 0 } p' "$KC")
   grep -qF '**In non-interactive mode**, do not spawn any agent' <<<"$step9a"
@@ -1547,8 +1562,15 @@ DIRTY_REF="$BATS_TEST_DIRNAME/../references/review-resolve-stack/dirty-tree-clea
   grep -qF 'lib/stage-learning.sh" tmpfile' <<<"$step9a"
   grep -qF 'lib/stage-learning.sh" stage <PR> <path>' <<<"$step9a"
   grep -qF 'Never write "verified" or "tests pass"' <<<"$(tr '\n' ' ' <<<"$step9a" | tr -s ' ')"
-  # The interactive branch still spawns the compounder with fenced findings.
-  grep -qF '**In interactive mode**, spawn the `knowledge-compounder` agent' <<<"$step9a"
+  # The interactive branch hands fenced findings to the command that can ask.
+  grep -qF '**In interactive mode**, print all P0/P1/P2 findings' <<<"$step9a"
+  grep -qF 'Skill(skill: "yellow-core:flow:compound", args: "--from-caller")' <<<"$step9a"
+  tr '\n' ' ' <<<"$step9a" | tr -s ' ' |
+    grep -qF "If the command that loads has no \"Step 2c: Block From a Calling Workflow\" heading, yellow-core is too old to ask before it saves. A \`--from-caller\` in that text proves nothing, because the host puts your argument into it. Don't run its steps."
+  # The heading must exist in the command that this tells apart from an old one.
+  grep -qxF '### Step 2c: Block From a Calling Workflow' "$BATS_TEST_DIRNAME/../../yellow-core/commands/flow/compound.md"
+  run grep -F 'subagent_type' <<<"$step9a"
+  [ "$status" -eq 1 ]
   grep -qF -e '--- begin review-findings ---' <<<"$step9a"
   # The staging branch comes before the spawn.
   stage_line=$(grep -n 'In non-interactive mode' <<<"$step9a" | head -1 | cut -d: -f1)

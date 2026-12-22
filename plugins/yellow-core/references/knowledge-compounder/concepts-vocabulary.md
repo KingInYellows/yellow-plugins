@@ -4,7 +4,7 @@
 project — substrate that `docs/solutions/` and AGENTS.md can cite without
 redefinition. Adapted from CE `ce-compound/references/concepts-vocabulary.md`
 with this repo's conventions (target path is `docs/CONCEPTS.md`, capture is
-interactive-only and M3-gated).
+interactive-only and needs approval).
 
 ## What earns a slot
 
@@ -72,5 +72,5 @@ Return either:
   DEFINITION: <one sentence; plus at most one behavioral-rules paragraph>
   ```
 
-The subagent only proposes candidates. Only the orchestrator writes
-`docs/CONCEPTS.md`, inside the M3 gate.
+The subagent only proposes candidates. `/flow:compound` writes
+`docs/CONCEPTS.md`, after the user approves the preview.

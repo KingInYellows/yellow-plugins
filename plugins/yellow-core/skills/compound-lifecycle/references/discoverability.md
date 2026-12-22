@@ -1,6 +1,6 @@
 # Discoverability check
 
-Loaded by `compound-lifecycle` Step 9 and by `knowledge-compounder` after a
+Loaded by `compound-lifecycle` Step 9 and by `/flow:compound` after a
 write. Ported from Compound Engineering @ `b405537`
 (`skills/ce-compound-refresh/references/discoverability.md`).
 
