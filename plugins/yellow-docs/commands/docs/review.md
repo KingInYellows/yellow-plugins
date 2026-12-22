@@ -112,9 +112,11 @@ run_in_background: false
 ```
 
 If `yellow-core` isn't installed, skip silently (graceful degradation). If the
-host returns a launch receipt instead of the result, apply Step 5's wait rules to
-this one agent, including the deadline timer. Without a usable result by then,
-continue without learnings.
+host returns a launch receipt instead of the result, wait for this one agent as in
+Step 5, including the deadline timer. Its result is Markdown, not reviewer JSON:
+use it when it has a `## Past Learnings` heading. If it only says
+`NO_PRIOR_LEARNINGS`, or nothing usable arrives by the deadline, continue without
+learnings.
 
 ### Step 4: Dispatch personas in parallel
 
