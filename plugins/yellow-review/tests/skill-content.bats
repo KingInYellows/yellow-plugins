@@ -382,7 +382,7 @@ SWEEP_ALL="$COMMANDS_DIR/sweep-all.md"
   summary=$(grep -n '^### Step 4: Final summary' "$SWEEP" | cut -d: -f1)
   [ "$resolve" -lt "$triage" ] && [ "$triage" -lt "$summary" ]
   grep -q '`<PR#> --non-interactive`' "$SWEEP"
-  grep -q 'skill: "review:triage"' "$SWEEP"
+  grep -q 'skill: "yellow-review:review:triage"' "$SWEEP"
   sweep_flat=$(flat "$SWEEP")
   grep -qF 'longer `OPEN`, record that state' <<<"$sweep_flat"
   grep -qF 'then skip the rest of this step and report `Ledger: skipped (PR <state>)`' <<<"$sweep_flat"
@@ -1238,7 +1238,7 @@ DIRTY_REF="$BATS_TEST_DIRNAME/../references/review-resolve-stack/dirty-tree-clea
   # sweep: the Read comes before the nested /review:resolve invocation
   flat=$(tr '\n' ' ' <"$SWEEP" | tr -s ' ')
   read_pos=${flat%%Before invoking the skill, Read*}
-  invoke_pos=${flat%%Invoke the \`Skill\` tool with \`skill: \"review:resolve\"\`*}
+  invoke_pos=${flat%%Invoke the \`Skill\` tool with \`skill: \"yellow-review:review:resolve-pr\"\`*}
   [ "${#read_pos}" -lt "${#invoke_pos}" ]
 }
 
