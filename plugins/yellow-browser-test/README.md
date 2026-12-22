@@ -32,7 +32,7 @@ flows, exploratory testing, and bug reporting.
 | ---------------- | ----------------------------------------------------------------- |
 | `app-discoverer` | Reads codebase, detects dev server command, routes, and auth flow |
 | `test-runner`    | Executes browser tests using agent-browser                        |
-| `test-reporter`  | Formats results, writes report, creates GitHub issues             |
+| `test-reporter`  | Writes the report and issue drafts; the command asks and files    |
 
 ## Skills
 

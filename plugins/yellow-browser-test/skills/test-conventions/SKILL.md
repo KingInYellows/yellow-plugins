@@ -90,8 +90,8 @@ During autonomous exploration, the test-runner agent MUST:
 ## Report Template
 
 Reports are written to `test-reports/YYYY-MM-DD-HH-MM.md`. This is the
-canonical template — test-reporter follows it verbatim (GitHub issue creation
-flow lives in the test-reporter agent):
+canonical template — test-reporter follows it verbatim (the commands file GitHub
+issues through `references/report-and-issues.md`):
 
 ```markdown
 # Browser Test Report — {YYYY-MM-DD HH:MM}
@@ -123,5 +123,6 @@ flow lives in the test-reporter agent):
 - {skipped routes and non-critical observations, one bullet each}
 ```
 
-**Security:** ALWAYS use AskUserQuestion before creating GitHub issues. Never
-auto-create. Warn that screenshots may contain sensitive data.
+**Security:** Only a browser-test command creates GitHub issues, and only the
+drafts that the user approved there. Screenshots may contain sensitive data: do
+not attach them.

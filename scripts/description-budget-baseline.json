@@ -4,7 +4,7 @@
     "github-workflow": 3322,
     "gt-workflow": 2523,
     "yellow-agy": 1895,
-    "yellow-browser-test": 1770,
+    "yellow-browser-test": 1743,
     "yellow-ci": 3599,
     "yellow-claudemod": 174,
     "yellow-codex": 1467,
@@ -12,7 +12,7 @@
     "yellow-core": 13113,
     "yellow-council": 1293,
     "yellow-cursor": 2226,
-    "yellow-debt": 2138,
+    "yellow-debt": 2149,
     "yellow-devin": 2271,
     "yellow-docs": 3731,
     "yellow-goal": 743,
@@ -22,6 +22,6 @@
     "yellow-research": 1904,
     "yellow-review": 7527,
     "yellow-ruvector": 3222,
-    "yellow-semgrep": 1699
+    "yellow-semgrep": 1681
   }
 }

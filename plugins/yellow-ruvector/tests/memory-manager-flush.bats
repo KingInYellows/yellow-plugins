@@ -41,3 +41,24 @@ pretrain_acknowledged() {
 @test "hooks_pretrain malformed JSON is not acknowledged" {
   ! pretrain_acknowledged 'not-json' || false
 }
+
+@test "flush asks through the calling session, not from the subagent" {
+  ! grep -Eq '^ *- AskUserQuestion$' "$MEMORY_MANAGER_MD" || false
+  grep -q 'FLUSH NEEDS APPROVAL: queue unchanged' "$MEMORY_MANAGER_MD"
+  grep -q 'flush-approved: <sha256>' "$MEMORY_MANAGER_MD"
+}
+
+@test "the documented digest line changes when the queue changes" {
+  local line before after
+  line=$(grep -m1 'sha256sum < .ruvector/pending-updates.jsonl' "$MEMORY_MANAGER_MD")
+  [ -n "$line" ]
+  cd "$BATS_TEST_TMPDIR"
+  mkdir -p .ruvector
+  printf '%s\n' '{"type":"file_change","file_path":"a.ts"}' >| .ruvector/pending-updates.jsonl
+  before=$(bash -c "$line")
+  [[ "$before" =~ ^[0-9a-f]{64} ]]
+  [ "$before" = "$(bash -c "$line")" ]
+  printf '%s\n' '{"type":"file_change","file_path":"b.ts"}' >> .ruvector/pending-updates.jsonl
+  after=$(bash -c "$line")
+  [ "$before" != "$after" ]
+}

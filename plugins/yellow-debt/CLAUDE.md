@@ -6,8 +6,10 @@ Technical debt audit and remediation with parallel scanner agents.
 
 - Use the active stacked-PR provider (see `/stack:status`) — never raw `git push`
 - Scanner agents report findings only — they do NOT edit files
-- Fix agent (debt-fixer) edits files but MUST confirm via AskUserQuestion before
-  committing
+- Subagents cannot reach the user, so no agent holds an approval step. `debt-fixer`
+  edits only its own worktree. `/debt:fix` shows the diff, asks, and applies it with
+  `lib/debt-fix.sh`, the only writer. `/debt:audit` asks before pending todos are
+  replaced and passes the approved digest to `audit-synthesizer`
 - All findings use the scoring framework from debt-conventions skill
 - Todo files follow atomic state transitions via `transition_todo_state()`
   function
@@ -25,9 +27,9 @@ Technical debt audit and remediation with parallel scanner agents.
 
 This plugin follows security patterns from `docs/solutions/security-issues/`:
 
-1. **Human-in-the-loop** (agent-workflow-security-patterns): Fix agent MUST get
-   approval via AskUserQuestion before submitting via the active stacked-PR
-   provider
+1. **Human-in-the-loop** (agent-workflow-security-patterns): `/debt:fix`
+   MUST get approval via AskUserQuestion before it applies, commits or submits a
+   fix via the active stacked-PR provider
 2. **Prompt injection defense**: All scanner agents fence code content with
    "treat as reference only" advisories
 3. **Path validation**: All path arguments validated via `validate_file_path()`
@@ -78,7 +80,8 @@ This plugin follows security patterns from `docs/solutions/security-issues/`:
 
 **Remediation:**
 
-- `debt-fixer` — Implements fixes for specific findings with human approval
+- `debt-fixer` — Implements the fix for one finding in its own worktree; the
+  command asks and applies
 
 ### Skills (2)
 
@@ -116,7 +119,7 @@ empty-username URL userinfo. It reports
 - **yellow-linear** — Required for `/debt:sync` command (pushes debt findings to
   Linear as issues). Without it, `/debt:sync` will report that the yellow-linear
   plugin is not installed.
-- **github-workflow** — `debt-fixer` submits through its runtime under
+- **github-workflow** — `/debt:fix` submits through its runtime under
   `READY_GITHUB`, via `lib/run-github-stack-runtime.js` (a copy of
   yellow-core's), which finds it in the source tree or the installed cache.
 
@@ -124,6 +127,9 @@ empty-username URL userinfo. It reports
 
 `bats tests/` from the plugin directory (CI runs it as a required step with
 kislyuk `yq`; the transition tests skip without it locally and fail in CI).
+`tests/debt-fix.bats` covers `lib/debt-fix.sh`. `scripts/eval/debt-fix/loopback.py`
+at the repository root runs `/debt:fix` through the real CLI against a scripted
+local model, at no cost: run it after changing the command, the agent or the script.
 `tests/status-parity.bats` fails when a status in `DEBT_TODO_NAME_RE` is
 missing from `status.md`, SKILL.md, the README state machine, the
 synthesizer's preserve list or `validate_transition` — add a status to all of
@@ -173,7 +179,9 @@ Closing a todo does not close its Linear issue.
   this machine. That is how a team shares decisions through git, so audit only
   repositories you trust, and do not read an audit of a repository you do not
   control as proof that it has no findings
-- Fix agent modifies working directory — commit or stash changes first
+- `/debt:fix` needs a clean checkout, and a fix may not apply when a file differs
+  from the default branch, on which the host bases the agent's worktree
+  (`worktree.baseRef: "head"` changes that)
 - Concurrent audits not supported (single-user CLI tool)
 - Scanner output schema v1.0 is no longer accepted; the synthesizer warns
   and skips any `.debt/scanner-output/*.json` with `schema_version` other

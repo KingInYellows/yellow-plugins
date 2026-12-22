@@ -150,13 +150,10 @@ If user confirms, spawn the `test-runner` agent in structured mode:
 Agent(subagent_type="yellow-browser-test:testing:test-runner"): "Run structured browser tests. Config at .claude/yellow-browser-test.local.md. Write results to test-reports/results.json. Test mode: structured."
 ```
 
-### Step 6: Generate Report
+### Step 6: Generate Report and Offer Issues
 
-After tests complete, spawn the `test-reporter` agent:
-
-```
-Agent(subagent_type="yellow-browser-test:testing:test-reporter"): "Generate report from test-reports/results.json. Write report and offer GitHub issue creation."
-```
+Read `${CLAUDE_PLUGIN_ROOT}/references/report-and-issues.md` and follow it, with
+`${CLAUDE_PLUGIN_ROOT}` as `<plugin-root>`. Go on to Step 7 whatever its outcome.
 
 ### Step 7: Cleanup
 

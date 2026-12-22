@@ -92,9 +92,9 @@ Arguments and examples for each command: [docs/commands.md](docs/commands.md).
 
 ## Agents
 
-| Agent                | Description                                            |
-| -------------------- | ------------------------------------------------------ |
-| `devin-orchestrator` | Multi-step plan-implement-review-fix cycles with Devin |
+| Agent                | Description                                                                       |
+| -------------------- | --------------------------------------------------------------------------------- |
+| `devin-orchestrator` | Multi-step plan-implement-review-fix cycles with Devin; needs an ACU cap from you |
 
 ## Skills
 

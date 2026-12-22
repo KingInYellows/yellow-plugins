@@ -149,13 +149,10 @@ The agent will:
 - Capture console errors and screenshots
 - Stop after 10 minutes or when all reachable elements are explored
 
-### Step 6: Generate Report
+### Step 6: Generate Report and Offer Issues
 
-Spawn the `test-reporter` agent:
-
-```
-Agent(subagent_type="yellow-browser-test:testing:test-reporter"): "Generate report from test-reports/results.json. Write report and offer GitHub issue creation."
-```
+Read `${CLAUDE_PLUGIN_ROOT}/references/report-and-issues.md` and follow it, with
+`${CLAUDE_PLUGIN_ROOT}` as `<plugin-root>`. Go on to Step 7 whatever its outcome.
 
 ### Step 7: Cleanup
 
