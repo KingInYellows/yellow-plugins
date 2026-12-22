@@ -450,12 +450,13 @@ aggregation rules change there, propagate the same change here.
     log a warning and continue. Keep this PR's P0/P1/P2 findings for the end of
     the loop.
 
-After the last PR, run **knowledge compounding** once (mirrors review-pr.md Step
-9a). Inside the loop, the files it saves would make `commit-resolve-fixes` refuse
-every later PR. When any PR that reached sub-step 14 has P0/P1/P2 findings, print
-them as one `review-findings` block, with `#<PR>` in front of each file, and make
-Step 9a's `Skill` call (`/flow:compound --from-caller`), which asks before it
-writes. On failure, log a warning and continue. Name the saved files in Step 5:
+After the last PR, run **knowledge compounding** (mirrors review-pr.md Step 9a).
+Inside the loop, the files it saves would make `commit-resolve-fixes` refuse
+every later PR. The compounder drafts one learning per call, so go one PR at a
+time: for each PR that reached sub-step 14 with P0/P1/P2 findings, print its own
+`review-findings` block, with `#<PR>` in front of each file, and make Step 9a's
+`Skill` call (`/flow:compound --from-caller`), which asks before it writes. On
+failure, log a warning and go on to the next PR. Name the saved files in Step 5:
 they stay uncommitted on the last PR's branch.
 
 ### Step 5: Final Summary

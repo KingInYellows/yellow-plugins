@@ -1533,13 +1533,16 @@ DIRTY_REF="$BATS_TEST_DIRNAME/../references/review-resolve-stack/dirty-tree-clea
   tr '\n' ' ' <"$DISP" | tr -s ' ' | grep -q '`-config.yml` is refused'
 }
 
-@test "review-all: compounding runs once, after the last PR's sub-step 14" {
+@test "review-all: compounding runs after the last PR's sub-step 14, one call per PR" {
   # A file saved inside the loop makes commit-resolve-fixes refuse every later PR.
   call=$(grep -n -- '--from-caller' "$REVIEW_ALL" | cut -d: -f1)
   [ "$(wc -l <<<"$call")" -eq 1 ]
   [ "$(grep -n '^After the last PR' "$REVIEW_ALL" | cut -d: -f1)" -lt "$call" ]
   [ "$(grep -n '^14\. ' "$REVIEW_ALL" | cut -d: -f1)" -lt "$call" ]
   [ "$(grep -n '^### Step 5' "$REVIEW_ALL" | cut -d: -f1)" -gt "$call" ]
+  # The compounder drafts one learning per call, so one call for all PRs loses the rest.
+  sed -n '/^After the last PR/,/^### Step 5/p' "$REVIEW_ALL" | tr '\n' ' ' | tr -s ' ' |
+    grep -qF 'for each PR that reached sub-step 14 with P0/P1/P2 findings, print its own `review-findings` block'
 }
 
 @test "review-pr Step 9a: unattended runs stage learnings, attended runs hand off to /flow:compound" {
