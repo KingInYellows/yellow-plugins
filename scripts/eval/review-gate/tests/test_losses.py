@@ -70,34 +70,38 @@ class RawTest(unittest.TestCase):
         ):
             self.assertEqual(stage(wf)[0], ls.UNKNOWN)
 
-    def test_a_merged_copy_does_not_hide_a_refuted_winner(self):
+    def test_a_merged_copy_whose_winner_is_not_shown_is_unobservable(self):
         merged = item(reason="merged into F1")
         refuted = "refuted (0 confirmed, 1 refuted, 0 unverifiable)"
-        for winner, want in (
-            (item(title="Bad copy", reason=refuted), ls.VOTE),
-            (item(reason=refuted), ls.VOTE),
-            (item(title="Bad copy", line=63, reason=refuted), ls.VOTE),
-            # Too far away to have taken the copy, so its own winner is missing.
-            (item(title="Bad copy", line=64, reason=refuted), ls.UNKNOWN),
-            (item(title="Bad copy", file="lib/y.sh", reason="nit cap (5)"), ls.UNKNOWN),
-        ):
-            self.assertEqual(stage(trace(dropped=[merged, winner]))[0], want)
-        # Two drops, or two lost winners, do not say which one took the copy.
-        twice = [item(title="Bad copy", line=n, reason=refuted) for n in (48, 90)]
-        self.assertEqual(stage(trace(dropped=[merged, *twice]))[0], ls.UNKNOWN)
-        copies = [merged, item(reason="merged into F2"), twice[0]]
-        self.assertEqual(stage(trace(dropped=copies))[0], ls.UNKNOWN)
+        # A nearby drop is no proof: the parent's reply may have left F1 out.
+        self.assertEqual(stage(trace(dropped=[merged]))[0], ls.UNKNOWN)
+        for near in (item(title="Bad copy", reason=refuted), item(title="Bad exit code", line=63, reason="nit cap (5)"),
+                     item(title="Bad copy", file="lib/y.sh", reason=refuted)):
+            for ids in ([], ["F2"], [None]):
+                kept = [item(id=i, title="Bad copy", line=90) for i in ids]
+                self.assertEqual(stage(trace(kept, [merged, near]))[0], ls.UNKNOWN)
+        # The drop matches the golden entry itself, so no link is needed.
+        self.assertEqual(stage(trace(dropped=[merged, item(reason=refuted)]))[0], ls.VOTE)
         shown = item(title="Bad copy", line=90)
         other = item(title="Bad exit code", line=90, reason=refuted)
         self.assertEqual(stage(trace([shown], [merged, other]))[0], ls.MATCHING)
 
-    def test_a_kept_finding_without_a_usable_id_may_be_the_winner(self):
-        refuted = item(title="Bad exit code", line=63, reason="refuted (0 confirmed, 1 refuted, 0 unverifiable)")
-        wf = trace([], [item(reason="merged into F1"), refuted])
-        for ids, want in (([], ls.VOTE), (["F2"], ls.VOTE), ([None], ls.UNKNOWN), ([""], ls.UNKNOWN),
-                          (["F2", "F2"], ls.UNKNOWN), (["F1", None], ls.MATCHING)):
-            wf["findings"] = [item(id=i, title="Bad copy", line=90) for i in ids]
-            self.assertEqual(stage(wf)[0], want, ids)
+    def test_an_important_finding_is_never_called_below_threshold(self):
+        for path, shown, want in (
+            ("/w/repo/lib/x.sh", "Important", ls.UNKNOWN),
+            ("/w/repo/lib/x.sh", "Nit", ls.BELOW),
+            ("lib/x.sh", "Important", ls.REPORTED),
+        ):
+            wf = trace([item(file=path, display=shown), item(id="F2")])
+            self.assertEqual(stage(wf)[0], want, (path, shown))
+
+    def test_a_malformed_skipped_list_is_left_out(self):
+        for skipped in (3, "c", ["c", None], {"c": 1}, None):
+            wf = trace()
+            wf["coverage"]["skipped"] = skipped
+            got, receipts = stage(wf)
+            self.assertEqual(got, ls.ABSENT)
+            self.assertNotIn("skipped", receipts[0]["note"])
 
     def test_a_malformed_drop_keeps_the_path_the_hunter_wrote(self):
         for path, line, want in (
@@ -166,9 +170,6 @@ class RawTest(unittest.TestCase):
                      "`malformed finding from ${"):
             self.assertIn("reason: " + text, source)
         self.assertEqual(source.count("dropped.push("), 5)
-        windows = [int(re.search(r"^const %s = (\d+);" % name, source, re.M)[1])
-                   for name in ("LINE_WINDOW", "CORROBORATION_WINDOW")]
-        self.assertEqual(sum(windows), ls.MERGE_REACH)
 
     def test_work_folder_reconciles_missing_and_incomplete_runs(self):
         with tempfile.TemporaryDirectory() as work:
@@ -199,7 +200,7 @@ class RawTest(unittest.TestCase):
                     read += handle.read()
             self.assertIn("Source: `matrix.json, items.json, out/*.json` (sha256 `%s`)"
                           % hashlib.sha256(read).hexdigest(), out.getvalue())
-            self.assertIn("| found | `lib/x.sh:50` | emitted below threshold | out/found.json findings[0]: "
+            self.assertIn("| found | `lib/x.sh:50` | unknown | emitted below threshold | out/found.json findings[0]: "
                           "`lib/x.sh:50` P2, Nit |", out.getvalue())
 
     def test_an_unreadable_output_leaves_its_row_unobservable(self):
@@ -214,7 +215,7 @@ class RawTest(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()) as out, \
                     contextlib.redirect_stderr(io.StringIO()) as err:
                 self.assertEqual(ls.main(["--work", work]), 0)
-            self.assertIn("| c | `lib/x.sh:50` | unobservable |", out.getvalue())
+            self.assertIn("| c | `lib/x.sh:50` | unknown | unobservable |", out.getvalue())
             self.assertIn("left out of the sha256", err.getvalue())
 
     def test_a_receipt_without_a_location_prints_a_question_mark(self):
@@ -239,6 +240,12 @@ class RawTest(unittest.TestCase):
         receipts = [ls.receipt("s", GOLDEN, "a|b"), ls.receipt("s", GOLDEN, "c\nd")]
         text = ls.markdown(ls.worksheet([ls.sheet_entry("c", 0, GOLDEN, ls.BELOW, receipts)]), "s", "d")
         self.assertIn("s: `lib/x.sh:50` a\\|b<br>s: `lib/x.sh:50` c d |", text)
+
+    def test_the_file_length_behind_the_past_end_rule_is_printed(self):
+        self.assertEqual([ls.length_note(n) for n in (None, 100, ls.rg.UNBOUNDED)], ["unknown", "100", "not used"])
+        text = ls.markdown(ls.worksheet([ls.sheet_entry("c", 0, GOLDEN, ls.BELOW, [], file_length="100")]), "s", "d")
+        self.assertIn("| Case | Golden location | File lines | Stage | Receipts |\n| --- | --- | --- | --- | --- |\n"
+                      "| c | `lib/x.sh:50` | 100 | emitted below threshold |  |", text)
 
     def test_an_empty_path_is_a_usage_error(self):
         for option in ("--work", "--summary"):

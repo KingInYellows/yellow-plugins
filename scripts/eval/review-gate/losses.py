@@ -28,9 +28,6 @@ VOTE = "lost at vote or limit"
 MATCHING = "suppressed by matching"
 ABSENT = "absent hunter evidence"
 UNKNOWN = "unobservable"
-# How far a merged copy can be from its winner: review-gate.js joins findings
-# within LINE_WINDOW (3) and then CORROBORATION_WINDOW (10) lines.
-MERGE_REACH = 13
 STAGES = (REPORTED, BELOW, VOTE, MATCHING, ABSENT, UNKNOWN)
 
 
@@ -92,18 +89,21 @@ def attribute_raw(golden, wf, file_lines, source):
     """(stage, receipts) for one golden entry of a complete workflow result.
     findings plus dropped hold every finding a hunter returned, so an entry
     that is in neither was never emitted by a hunter that ran."""
-    located, unsure, voted, ranked, late, nearby, past_end = {}, [], [], [], [], [], []
+    located, unsure, voted, late, nearby, maybe_hit = {}, [], [], [], [], []
     for i, f in enumerate(wf["findings"]):
         where = "%s findings[%d]" % (source, i)
         if rg.finding_matches(golden, f, file_lines):
             return REPORTED, [receipt(where, f, "Important, %s" % f.get("id"))]
         if file_lines is None and rg.finding_matches(golden, f, 1):
             # Past the end counts as a hit, and only the worktree gives the length.
-            past_end.append(receipt(where, f, "file length unknown, so this may be a hit"))
+            maybe_hit.append(receipt(where, f, "file length unknown, so this may be a hit"))
         if not same_file(golden, f):
             continue
         if text_matches(golden, f):
-            if in_window(golden, f, file_lines):
+            if in_window(golden, f, file_lines) and rg.is_important(f):
+                # Shown at the threshold, but the grader did not accept its location.
+                maybe_hit.append(receipt(where, f, "Important, but the grader rejects its path or line"))
+            elif in_window(golden, f, file_lines):
                 located.setdefault(BELOW, []).append(
                     receipt(where, f, "%s, %s" % (f.get("severity"), f.get("display"))))
             else:
@@ -112,8 +112,8 @@ def attribute_raw(golden, wf, file_lines, source):
                     late.append(unsure[-1])
         elif in_window(golden, f, file_lines):
             nearby.append(receipt(where, f, "nearby, but the text does not match"))
-    if past_end:
-        return UNKNOWN, past_end
+    if maybe_hit:
+        return UNKNOWN, maybe_hit
     drops = wf.get("dropped")
     if not isinstance(drops, list) or not all(isinstance(d, dict) for d in drops):
         drops = None
@@ -125,8 +125,6 @@ def attribute_raw(golden, wf, file_lines, source):
         if not same_file(golden, d):
             continue
         stage = dropped_stage(reason)
-        if stage == VOTE:
-            ranked.append(receipt(where, d, reason))
         if text_matches(golden, d) and in_window(golden, d, file_lines) and stage:
             located.setdefault(stage, []).append(receipt(where, d, reason))
         elif (in_window(golden, d, file_lines) or text_matches(golden, d)
@@ -140,20 +138,10 @@ def attribute_raw(golden, wf, file_lines, source):
         return UNKNOWN, late  # a Nit past an unknown end may be the furthest copy
     if MATCHING in located and not {BELOW, VOTE} & set(located):
         # A copy whose winner is not among the findings was merged into one that the
-        # vote or the Nit cap then removed. dropped[] keeps no id to find it by, so
-        # only one lost winner and one such drop in the file, close enough to be
-        # merged, name each other.
+        # vote or the Nit cap then removed, or that the parent's reply left out.
+        # dropped[] keeps no id, so nothing links the winner to its own drop.
         shown = {"merged into %s" % f.get("id") for f in wf["findings"]} | {"dismissed earlier"}
-        lost = {r["note"] for r in located[MATCHING]} - shown
-        ids = [f.get("id") for f in wf["findings"]]
-        if lost and (not all(isinstance(i, str) and i for i in ids) or len(set(ids)) != len(ids)):
-            # The winner may be a finding the parent's reply left without its id.
-            return UNKNOWN, located[MATCHING]
-        if len(lost) == 1 and len(ranked) == 1 and any(
-                r["note"] in lost and abs(r["line"] - ranked[0]["line"]) <= MERGE_REACH
-                for r in located[MATCHING]):
-            return VOTE, ranked + located[MATCHING]
-        if voted or lost:
+        if voted or {r["note"] for r in located[MATCHING]} - shown:
             return UNKNOWN, voted + located[MATCHING]
     for stage in (BELOW, VOTE, MATCHING):  # the furthest stage any copy reached
         if stage in located:
@@ -162,15 +150,25 @@ def attribute_raw(golden, wf, file_lines, source):
         return UNKNOWN, unsure
     if drops is None:
         return UNKNOWN, [receipt(source, golden, "no readable dropped list")]
-    skipped = wf["coverage"].get("skipped") or []
+    skipped = wf["coverage"].get("skipped")
+    if not isinstance(skipped, list) or not all(isinstance(name, str) for name in skipped):
+        skipped = []  # The grader does not check this optional field.
     note = "no matching finding from %d hunters" % len(wf["coverage"]["ran"])
     return ABSENT, [receipt(source, {"file": golden["file"], "line": golden["line"]},
                             note + (", skipped: %s" % ", ".join(skipped) if skipped else ""))] + nearby
 
 
-def sheet_entry(rid, index, golden, stage, receipts):
+def sheet_entry(rid, index, golden, stage, receipts, **extra):
     return {"id": rid, "golden": index, "file": golden["file"], "line": golden["line"],
-            "stage": stage, "receipts": receipts}
+            "stage": stage, "receipts": receipts, **extra}
+
+
+def length_note(lines):
+    """What the past-end rule had to go on. It comes from the worktree, which the
+    sha256 of the saved files does not cover."""
+    if lines is None:
+        return "unknown"
+    return "not used" if lines == rg.UNBOUNDED else str(lines)
 
 
 def from_work(work):
@@ -195,7 +193,7 @@ def from_work(work):
                 stage, receipts = UNKNOWN, [receipt(source, g, why)]
             else:
                 stage, receipts = attribute_raw(g, saved["workflow"], n, source)
-            out.append(sheet_entry(rid, i, g, stage, receipts))
+            out.append(sheet_entry(rid, i, g, stage, receipts, file_length=length_note(n)))
     return out
 
 
@@ -316,12 +314,16 @@ def markdown(sheet, source, digest):
     lines = ["Source: `%s` (sha256 `%s`)" % (source, digest), "",
              "| Stage | Golden entries |", "| --- | --- |"]
     lines += ["| %s | %d |" % item for item in sheet["counts"].items()]
+    lengths = any("file_length" in e for e in sheet["entries"])
     lines += ["| total | %d |" % sheet["golden_total"], "",
-              "| Case | Golden location | Stage | Receipts |", "| --- | --- | --- | --- |"]
+              "| Case | Golden location |%s Stage | Receipts |" % (" File lines |" if lengths else ""),
+              "| --- | --- |%s --- | --- |" % (" --- |" if lengths else "")]
     for e in sheet["entries"]:
         proof = "<br>".join("%s: `%s:%s` %s" % (r["source"], cell(r["path"]), cell(r["line"]), cell(r["note"]))
                             for r in e["receipts"])
-        lines.append("| %s | `%s:%s` | %s | %s |" % (e["id"], cell(e["file"]), e["line"], e["stage"], proof))
+        length = " %s |" % e.get("file_length", "?") if lengths else ""
+        lines.append("| %s | `%s:%s` |%s %s | %s |" % (
+            e["id"], cell(e["file"]), e["line"], length, e["stage"], proof))
     if not sheet["distinguishes_losses"]:
         lines += ["", "This trace cannot place any miss at a stage. Draw no conclusion from it."]
     return "\n".join(lines) + "\n"

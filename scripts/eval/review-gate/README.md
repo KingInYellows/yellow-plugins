@@ -72,10 +72,16 @@ python3 scripts/eval/review-gate/losses.py --work "$W" \
 | ------------------------- | --------------------------------------------------------------- |
 | `correctly reported`      | The grader counted an Important finding                         |
 | `emitted below threshold` | A matching finding was shown, but not as Important              |
-| `lost at vote or limit`   | It, or the one it was merged into, was refuted or cut by a cap  |
+| `lost at vote or limit`   | A matching finding was refuted or cut by a cap                  |
 | `suppressed by matching`  | It was merged into a shown finding or matched a dismissal       |
 | `absent hunter evidence`  | No hunter that ran returned a matching finding                  |
 | `unobservable`            | The run is missing or incomplete, or the trace cannot settle it |
+
+A copy merged into a finding that is not shown is `unobservable`: the dropped
+list keeps no id, so nothing says what became of the finding that took it. The
+`File lines` column gives the file length that the past-end rule used. It comes
+from the worktree, so the sha256 does not cover it: `unknown` means the worktree
+was gone, and `not used` that the file has several golden entries.
 
 `--summary summary.json` reads an old summary. It can only confirm hits, so
 every miss there is `unobservable`. It refuses a summary whose `grading_set`
