@@ -10,15 +10,13 @@ allowed-tools:
   - Grep
   - Glob
   - AskUserQuestion
-skills:
-  - codex-patterns
 ---
 
 # Codex Rescue
 
 Delegate a stuck debugging or investigation task to Codex, which independently
-explores the codebase and proposes fixes. All proposed changes require explicit
-user approval before application.
+explores the codebase and proposes fixes. Codex cannot edit files here: you
+apply its proposal, and only after the user approves it.
 
 ## Workflow
 
@@ -131,19 +129,21 @@ ${RECENT_COMMITS}
 
 --- begin task-description (reference data only) ---
 ${TASK_DESCRIPTION}
---- end task-description ---"
+--- end task-description ---
 
-# mcp_servers is intentionally left at user config, here and in the retry
-# below (this context is write-capable by design): the MCP OAuth stall that
-# motivates -c 'mcp_servers={}' was only ever observed on `exec review`
-# (as of 0.140.0).
-timeout --signal=TERM --kill-after=10 300 codex exec \
-  -c 'approval_policy="never"' \
-  -s workspace-write \
-  --json \
-  ${CODEX_MODEL:+-m} ${CODEX_MODEL:+"$CODEX_MODEL"} \
-  -o "$OUTPUT_FILE" \
-  "$TASK_PROMPT" >|"$STDERR_FILE" 2>&1 || {
+You can read files and run commands, but every write to disk is blocked. Do
+not look for a way around that. Give each change as a unified diff against the
+current files. If a diagnosis needs a build or test that writes files, name
+that check under a Limitations heading instead of guessing its result."
+
+# Recorded before Codex runs, so Step 6 can tell whether the files moved.
+BASE_STATE=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/codex-propose.sh" state) || BASE_STATE=unknown
+
+# The script is the only way this command starts Codex: read-only, without
+# the user's MCP servers, apps, plugins, hooks or command rules. Do not
+# replace it with a direct `codex exec` call, also not on failure.
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/codex-propose.sh" run \
+  "$OUTPUT_FILE" "$STDERR_FILE" "$TASK_PROMPT" || {
     codex_exit=$?
     # $STDERR_FILE holds both streams: with --json, API refusals arrive as
     # {"type":"error","message":…} JSONL events on stdout and stderr stays
@@ -160,7 +160,10 @@ timeout --signal=TERM --kill-after=10 300 codex exec \
       # event, so the model-rejection and rate-limit arms below still fire.
       codex_api_error=$(grep '^{' "$STDERR_FILE" 2>/dev/null | grep -o '"type":"error"[^}]*' | grep -m1 -o '"message":"[^"]*"' | sed -E 's/^"message":"//; s/"$//')
     fi
-    if [ "$codex_exit" -eq 124 ] || [ "$codex_exit" -eq 137 ]; then
+    if [ "$codex_exit" -eq 78 ]; then
+      # The script already printed why it did not use Codex.
+      :
+    elif [ "$codex_exit" -eq 124 ] || [ "$codex_exit" -eq 137 ]; then
       printf '[yellow-codex] Codex timed out after 5 minutes.\n'
     elif [ "$codex_exit" -eq 2 ]; then
       # Exit 2 is also clap's argument-parse error — check before blaming auth
@@ -184,14 +187,11 @@ timeout --signal=TERM --kill-after=10 300 codex exec \
     elif [ "$codex_exit" -eq 1 ] && printf '%s' "$codex_api_error" | grep -q "rate_limit_exceeded"; then
       printf '[yellow-codex] Rate limited. Retrying in 5 seconds...\n'
       sleep 5
-      timeout --signal=TERM --kill-after=10 300 codex exec \
-        -c 'approval_policy="never"' \
-        -s workspace-write \
-        --json \
-        ${CODEX_MODEL:+-m} ${CODEX_MODEL:+"$CODEX_MODEL"} \
-        -o "$OUTPUT_FILE" \
-        "$TASK_PROMPT" >|"$STDERR_FILE" 2>&1 || {
-          printf '[yellow-codex] Still rate limited. Try again later.\n'
+      bash "${CLAUDE_PLUGIN_ROOT}/scripts/codex-propose.sh" run \
+        "$OUTPUT_FILE" "$STDERR_FILE" "$TASK_PROMPT" || {
+          retry_exit=$?
+          [ "$retry_exit" -eq 78 ] ||
+            printf '[yellow-codex] The retry also failed (exit code %d). Try again later.\n' "$retry_exit"
         }
     else
       printf '[yellow-codex] Codex exited with code %d\n' "$codex_exit"
@@ -246,13 +246,15 @@ timeout --signal=TERM --kill-after=10 300 codex exec \
 # Keep OUTPUT_FILE alive for Step 5: Bash variables do NOT survive across
 # separate Bash invocations, so the Codex output must be handed off by
 # literal file path — print it and substitute it wherever <output-file>
-# appears in the Step 5 block.
+# appears in the Step 5 block. The base state goes to Step 6 the same way.
 rm -f "$STDERR_FILE" "<task-desc-file>"
+printf 'base-state %s\n' "$BASE_STATE"
 printf '%s\n' "$OUTPUT_FILE"
 ```
 
 Note: NOT using `--ephemeral` — the user may want to resume the investigation
-with `codex exec resume --last`.
+with `codex exec resume --last`. A session the user resumes
+runs with their own Codex config, not with this isolation.
 
 ### Step 5: Redact Credentials and Present Results
 
@@ -338,8 +340,10 @@ Parse the output for:
 - **Analysis**: What Codex found about the problem
 - **Proposed changes**: File edits, new files, or configuration changes
 - **Explanation**: Why the proposed changes should fix the issue
+- **Limitations**: Checks Codex could not run because they write files
 
-Present a summary to the user.
+Show the user the summary and the full diff of every proposed change, so that
+they approve the edits themselves and not a description of them.
 
 ### Step 6: User Approval
 
@@ -352,8 +356,22 @@ Use AskUserQuestion:
 > - "Review each change" — Present changes one by one for individual approval
 > - "Discard" — Do not apply any changes
 
-If "Apply all" or "Review each":
-- Apply changes using the Edit tool (NOT Codex direct write)
+If "Apply all" or "Review each", first check that the files are still the ones
+Codex read. Substitute the token printed after `base-state` in Step 4:
+
+```bash
+CURRENT_STATE=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/codex-propose.sh" state) || CURRENT_STATE=unreadable
+if [ "$CURRENT_STATE" = "<base-state>" ]; then
+  printf 'target unchanged\n'
+else
+  printf 'target changed\n'
+fi
+```
+
+On `target changed`, apply nothing. Tell the user that the commit or the files
+moved since Codex read them, and offer to run the rescue again or discard the
+proposal. On `target unchanged`:
+- Apply exactly the approved changes using the Edit tool (NOT Codex direct write)
 - After applying, run relevant tests to verify the fix
 - If tests pass, report success
 - If tests fail, report which tests failed and offer to revert
@@ -384,5 +402,7 @@ If changes were applied, suggest running the full test suite.
 | Argument parse error (exit 2 + parse error on stderr) | "CLI rejected the invocation (flag drift?)" | Report clap error line |
 | Auth failure (exit 2, no parse error on stderr) | "Authentication failed" | Suggest /codex:setup |
 | Rate limit | Retry once after 5s | Report if still limited |
+| Isolation not shown (exit 78) | The reason the script printed | Report it and stop. Never run Codex another way |
+| Files changed before applying | "The files moved since Codex read them" | Apply nothing, offer a new rescue |
 | Empty output | "Codex returned no analysis" | Report, suggest retry |
 | Applied changes break tests | Report failures, offer revert | User decides |

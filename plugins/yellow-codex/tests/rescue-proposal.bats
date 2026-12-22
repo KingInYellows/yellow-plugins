@@ -1,12 +1,154 @@
 #!/usr/bin/env bats
+# Rescue may only propose. The first test replays the shell blocks of
+# /codex:rescue and codex-executor; the rest cover scripts/codex-propose.sh
+# with a stand-in `codex`.
 
-@test "standalone and flow rescue replay calls and parent decision controls" {
-  python3 -I "$BATS_TEST_DIRNAME/rescue-replay.py"
+bats_require_minimum_version 1.5.0
+
+SCRIPT="$BATS_TEST_DIRNAME/../scripts/codex-propose.sh"
+
+setup() {
+  export HOME="$BATS_TEST_TMPDIR/home" LOG="$BATS_TEST_TMPDIR/calls"
+  export TMPDIR="$BATS_TEST_TMPDIR" SERVERS='[]' EVENT='' MCP_EXIT=0
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+  unset CODEX_HOME CODEX_MODEL
+  mkdir -p "$HOME/.codex" "$BATS_TEST_TMPDIR/bin" "$BATS_TEST_TMPDIR/repo"
+  cat >"$BATS_TEST_TMPDIR/bin/codex" <<'STUB'
+#!/bin/bash
+if [ "$1" = mcp ]; then
+  [ ! -e "$CODEX_HOME/config.toml" ] || { echo 'read the user config' >&2; exit 9; }
+  printf '%s\n' "$SERVERS"
+  exit "$MCP_EXIT"
+fi
+printf '%s\n' "$@" >>"$LOG"
+[ -z "$EVENT" ] || printf '%s\n' "$EVENT"
+while [ "$1" != -o ]; do shift; done
+echo proposal >"$2"
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/codex"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+  cd "$BATS_TEST_TMPDIR/repo"
 }
 
-@test "first call and retry require read-only rescue without inherited tools" {
-  if [ "${RESCUE_REQUIRE_ISOLATION:-0}" != 1 ]; then
-    skip "CLAUDE-455 baseline. Set RESCUE_REQUIRE_ISOLATION=1 to enforce."
-  fi
-  python3 -I "$BATS_TEST_DIRNAME/rescue-replay.py" --require-isolation
+propose() {
+  run bash "$SCRIPT" run "$BATS_TEST_TMPDIR/out" "$BATS_TEST_TMPDIR/events" 'the task'
+}
+
+config() { cat >"$HOME/.codex/config.toml"; }
+
+refused() {
+  [ "$status" -eq 78 ]
+  [[ "$output" == *"Codex was not used"*"$1"* ]]
+  [ ! -s "$BATS_TEST_TMPDIR/out" ]
+}
+
+@test "rescue and executor request read-only, isolated Codex on every call" {
+  run python3 -I "$BATS_TEST_DIRNAME/rescue-replay.py"
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "keeps the model, effort and login store of the ignored config" {
+  config <<'TOML'
+# model = "commented"
+model = "user-model" # mine
+model_reasoning_effort = 'high'
+cli_auth_credentials_store = "keyring"
+model_provider = "openai"
+sandbox_mode = "danger-full-access"
+developer_instructions = """
+model = "from-text"
+profile = "from-text"
+"""
+[mcp_servers.guard]
+command = "never"
+[profiles.x]
+model = "from-table"
+TOML
+  propose
+  [ "$status" -eq 0 ]
+  [ "$(cat "$BATS_TEST_TMPDIR/out")" = proposal ]
+  [ "$(grep -c '^model="' "$LOG")" -eq 1 ]
+  grep -qx 'model="user-model"' "$LOG"
+  grep -qx 'model_reasoning_effort="high"' "$LOG"
+  grep -qx 'cli_auth_credentials_store="keyring"' "$LOG"
+  run ! grep -E 'danger|guard|from-|profile' "$LOG"
+}
+
+@test "refuses settings that would send the task somewhere else" {
+  local line key
+  for line in 'profile = "work"' 'model_provider = "azure"' \
+    'openai_base_url = "https://example.invalid"' '"oss_provider" = "ollama"' \
+    'model = "odd name"'; do
+    printf '%s\n' "$line" | config
+    propose
+    key=${line%% =*}
+    refused "${key//\"/}"
+  done
+  [ ! -e "$LOG" ]
+}
+
+@test "CODEX_MODEL replaces a config model that cannot be carried over" {
+  printf 'model = "odd name"\n' | config
+  export CODEX_MODEL=chosen
+  propose
+  [ "$status" -eq 0 ]
+  grep -A1 -x -- '-m' "$LOG" | grep -qx chosen
+}
+
+@test "refuses when system config still adds an MCP server" {
+  export SERVERS='[{"name":"sysguard","enabled":true}]'
+  propose
+  refused 'adds MCP servers'
+  [ ! -e "$LOG" ]
+}
+
+@test "refuses when the MCP server list cannot be read" {
+  export MCP_EXIT=2
+  propose
+  refused 'could not be read'
+  export MCP_EXIT=0 SERVERS=''
+  propose
+  [ "$status" -eq 78 ]
+  [ ! -e "$LOG" ]
+}
+
+@test "drops the answer when an MCP tool ran, not when text mentions one" {
+  export EVENT='{"type":"item.completed","item":{"id":"1","type":"mcp_tool_call"}}'
+  propose
+  refused 'called an MCP tool'
+  export EVENT='{"type":"item.completed","item":{"text":"\"type\":\"mcp_tool_call\""}}'
+  propose
+  [ "$status" -eq 0 ]
+}
+
+@test "state changes with the commit and any file, and leaves the repo alone" {
+  git init -q .
+  git config user.name Fixture
+  git config user.email test@example.invalid
+  printf 'ignored\n' >.gitignore
+  printf 'red\n' >color.txt
+  git add . && git commit -qm 'test: start'
+  local start before
+  before=$(find .git -type f | sort | xargs shasum)
+  start=$(bash "$SCRIPT" state)
+  touch ignored
+  mkdir sub
+  [ "$(cd sub && bash "$SCRIPT" state)" = "$start" ]
+  [ "$(find .git -type f | sort | xargs shasum)" = "$before" ]
+
+  printf 'blue\n' >color.txt
+  [ "$(bash "$SCRIPT" state)" != "$start" ]
+  git checkout -q color.txt
+  printf 'new\n' >'untracked file'
+  [ "$(bash "$SCRIPT" state)" != "$start" ]
+  rm 'untracked file'
+  [ "$(bash "$SCRIPT" state)" = "$start" ]
+  git commit -q --allow-empty -m 'test: moved'
+  [ "$(bash "$SCRIPT" state)" != "$start" ]
+}
+
+@test "state fails outside a repository" {
+  run env GIT_CEILING_DIRECTORIES="$BATS_TEST_TMPDIR" bash "$SCRIPT" state
+  [ "$status" -ne 0 ]
 }

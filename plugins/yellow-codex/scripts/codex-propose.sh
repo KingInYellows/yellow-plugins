@@ -1,0 +1,150 @@
+#!/bin/bash
+# codex-propose.sh — run Codex so that it can only propose a change.
+#
+# Usage:
+#   codex-propose.sh run <output-file> <events-file> <prompt>
+#   codex-propose.sh state
+#
+# `run` starts `codex exec` read-only, with no user or project config, MCP
+# servers, apps, plugins, hooks or command rules. Codex's final message goes to
+# <output-file>, both of its streams to <events-file>. Exits with Codex's
+# status, or 78 (reason on stdout) when isolation cannot be shown, in which
+# case <output-file> is empty.
+#
+# `state` prints one token for the checked-out commit plus every tracked and
+# untracked, non-ignored file. A changed token means the target moved.
+#
+# Why these flags (observed on codex-cli 0.140.0 and 0.179.0):
+#   -c 'mcp_servers={}'   merges into the configured table and removes nothing,
+#                         so configured servers still start.
+#   --ignore-user-config  drops config.toml, and with it the project trust that
+#                         loads <repo>/.codex/config.toml.
+#   --ignore-rules        an `allow` rule runs its command OUTSIDE the sandbox,
+#                         even with -s read-only.
+#   features.*=false      apps and plugins come from the account, and hooks
+#                         from hooks.json, so ignoring config.toml is not enough.
+set -uo pipefail
+
+readonly EXIT_NOT_ISOLATED=78
+
+not_isolated() {
+  printf '[yellow-codex] Codex was not used: %s\n' "$1"
+  exit "$EXIT_NOT_ISOLATED"
+}
+
+# Print the settings worth keeping from the ignored config.toml as
+# `keep<TAB>key="value"`, or `stop<TAB>key` for one that cannot be carried over.
+# Only top-level keys count, so stop at the first table header.
+inherited_settings() {
+  awk '
+    { sub(/\r$/, "") }
+    {
+      quotes = gsub(/"""/, "&") + gsub(/\047\047\047/, "&")
+      if (in_text) { if (quotes % 2) in_text = 0; next }
+      if (quotes % 2) in_text = 1
+    }
+    /^[ \t]*\[/ { exit }
+    match($0, /^[ \t]*["\047]?[A-Za-z_]+["\047]?[ \t]*=/) {
+      key = substr($0, RSTART, RLENGTH)
+      value = substr($0, RSTART + RLENGTH)
+      gsub(/[ \t"\047=]/, "", key)
+      sub(/^[ \t]+/, "", value)
+      if (key ~ /^(profile|openai_base_url|chatgpt_base_url|oss_provider)$/) {
+        print "stop\t" key
+      } else if (key == "model_provider") {
+        if (value !~ /^["\047]openai["\047][ \t]*(#.*)?$/) print "stop\t" key
+      } else if (key ~ /^(model|model_reasoning_effort|cli_auth_credentials_store)$/) {
+        if (match(value, /^("[A-Za-z0-9._:\/-]+"|\047[A-Za-z0-9._:\/-]+\047)/) &&
+            substr(value, RLENGTH + 1) ~ /^[ \t]*(#.*)?$/)
+          print "keep\t" key "=\"" substr(value, 2, RLENGTH - 2) "\""
+        else
+          print "stop\t" key
+      }
+    }
+  ' "$1"
+}
+
+run() {
+  local output_file=$1 events_file=$2 prompt=$3
+  local config="${CODEX_HOME:-$HOME/.codex}/config.toml"
+  local empty_home servers settings='' action setting status=0
+  local -a args=(-c features.apps=false -c features.plugins=false
+    -c features.remote_plugin=false -c features.hooks=false)
+
+  : >|"$output_file"
+  : >|"$events_file"
+
+  # What is left once the user's config is out of the way: system or managed
+  # config can still add MCP servers. An empty CODEX_HOME shows only those.
+  empty_home=$(mktemp -d "${TMPDIR:-/tmp}/codex-propose-XXXXXX") ||
+    not_isolated 'could not create a temporary directory.'
+  servers=$(CODEX_HOME="$empty_home" timeout --signal=TERM --kill-after=5 20 \
+    codex mcp list --json "${args[@]}" 2>/dev/null </dev/null) || status=$?
+  rm -rf -- "$empty_home"
+  [ "$status" -eq 0 ] ||
+    not_isolated 'its MCP server list could not be read. Check that codex is up to date.'
+  [ "$(printf '%s' "$servers" | tr -d '[:space:]')" = '[]' ] ||
+    not_isolated 'system or managed config adds MCP servers that a proposal-only run cannot turn off.'
+
+  if [ -e "$config" ]; then
+    settings=$(inherited_settings "$config") ||
+      not_isolated "$config could not be read."
+  fi
+  while IFS=$'\t' read -r action setting; do
+    case $action in
+      keep) args+=(-c "$setting") ;;
+      # CODEX_MODEL replaces this key below.
+      stop) [ "$setting" = model ] && [ -n "${CODEX_MODEL:-}" ] ||
+        not_isolated "a proposal-only run ignores config.toml and cannot carry over its \"$setting\" setting." ;;
+    esac
+  done <<<"$settings"
+  [ -z "${CODEX_MODEL:-}" ] || args+=(-m "$CODEX_MODEL")
+
+  timeout --signal=TERM --kill-after=10 300 codex exec \
+    --ignore-user-config \
+    --ignore-rules \
+    -c 'approval_policy="never"' \
+    -s read-only \
+    "${args[@]}" \
+    --json \
+    -o "$output_file" \
+    "$prompt" >|"$events_file" 2>&1 </dev/null || status=$?
+
+  # Quotes inside JSON strings are escaped, so only a real event can match.
+  if grep -qE '"type":[[:space:]]*"mcp_tool_call"' "$events_file"; then
+    : >|"$output_file"
+    not_isolated 'it called an MCP tool during a proposal-only run. Its answer was dropped.'
+  fi
+  return "$status"
+}
+
+# Hash the working tree through a throwaway index and object store, so the
+# repository itself is not touched.
+state() {
+  local scratch index objects head tree status=0
+  cd "$(git rev-parse --show-toplevel)" 2>/dev/null || return 1
+  index=$(git rev-parse --git-path index) &&
+    objects=$(git rev-parse --git-path objects) &&
+    objects=$(cd "$objects" && pwd) || return 1
+  head=$(git rev-parse --verify --quiet HEAD) || head=unborn
+  scratch=$(mktemp -d "${TMPDIR:-/tmp}/codex-propose-XXXXXX") || return 1
+  mkdir "$scratch/objects"
+  [ ! -f "$index" ] || cp -- "$index" "$scratch/index"
+  tree=$(
+    export GIT_INDEX_FILE="$scratch/index" GIT_OBJECT_DIRECTORY="$scratch/objects" \
+      GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects${GIT_ALTERNATE_OBJECT_DIRECTORIES:+:$GIT_ALTERNATE_OBJECT_DIRECTORIES}"
+    git add -A >/dev/null 2>&1 && git write-tree
+  ) || status=1
+  rm -rf -- "$scratch"
+  [ "$status" -eq 0 ] || return 1
+  printf '%s:%s\n' "$head" "$tree"
+}
+
+case "${1:-}:$#" in
+  run:4) shift && run "$@" ;;
+  state:1) state ;;
+  *)
+    printf 'usage: codex-propose.sh run <output-file> <events-file> <prompt> | state\n' >&2
+    exit 64
+    ;;
+esac
