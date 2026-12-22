@@ -193,13 +193,14 @@ def summary_ids(summary):
 @contextlib.contextmanager
 def scratch_repo(repo_dir):
     """A throwaway repository that reads repo_dir's objects, so rebuilding a
-    synthetic head writes nothing into the checkout."""
+    synthetic head writes nothing into the checkout. Not a bare one: git refuses
+    those under safe.bareRepository=explicit."""
     objects = subprocess.check_output(
         ["git", "rev-parse", "--path-format=absolute", "--git-path", "objects"],
         cwd=repo_dir, text=True).strip()
     with tempfile.TemporaryDirectory() as scratch:
-        subprocess.run(["git", "init", "-q", "--bare", scratch], check=True)
-        with open(os.path.join(scratch, "objects", "info", "alternates"), "w", encoding="utf-8") as handle:
+        subprocess.run(["git", "init", "-q", scratch], check=True)
+        with open(os.path.join(scratch, ".git", "objects", "info", "alternates"), "w", encoding="utf-8") as handle:
             handle.write(objects + "\n")
         yield scratch
 

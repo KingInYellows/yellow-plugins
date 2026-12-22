@@ -254,8 +254,12 @@ class SummaryTest(unittest.TestCase):
         with open(patch, "w", encoding="utf-8") as handle:
             handle.write("--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n")
         doc = {"id": "k", "repo": "o/r", "base": git("rev-parse", "HEAD")}
+        # Git refuses bare repositories here, so the scratch one can't be bare.
+        with open(os.path.join(self.tmp.name, ".gitconfig"), "w", encoding="utf-8") as handle:
+            handle.write("[safe]\n\tbareRepository = explicit\n")
         before = snapshot()
-        with mock.patch.object(ls.rg, "load_items", return_value=[("synthetic", doc, "k.json")]), \
+        with mock.patch.dict(os.environ, {"HOME": self.tmp.name}), \
+                mock.patch.object(ls.rg, "load_items", return_value=[("synthetic", doc, "k.json")]), \
                 mock.patch.object(ls.rg, "repo_dirs", return_value={"o/r": repo}), \
                 mock.patch.object(ls.rg, "patch_path", return_value=patch):
             head = ls.items_for({"rows": [{"id": "k"}]}, "", "")["k"]["head"]
