@@ -28,7 +28,7 @@ WRAPPER = r"""(
   } <<'YP_SETUP_bf02acac76a97d228f7868898460c602'
 ${CLAUDE_PLUGIN_ROOT}
 YP_SETUP_bf02acac76a97d228f7868898460c602
-  case "$_setup_root" in [A-Za-z]:[\\/]*) _setup_root=$(cygpath -m "$_setup_root") || exit 1 ;; esac
+  case "$_setup_root" in [A-Za-z]:[\\/]*) _setup_root=${_setup_root//\\//} ;; esac
   while [ "${_setup_root%/}" != "$_setup_root" ]; do _setup_root=${_setup_root%/}; done
   case "$_setup_root" in
     /* | [A-Za-z]:/*) ;;

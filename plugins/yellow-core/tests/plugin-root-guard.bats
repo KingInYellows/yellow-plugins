@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # Run the shipped plugin-path guards from /setup:all and /statusline:setup.
-# Native Windows gives commands a drive path, so a stub stands in for the
-# cygpath that Git Bash supplies. "C:" is an ordinary directory here.
+# Native Windows gives commands a drive path. "C:" is an ordinary directory
+# here, so a converted path resolves from $WORK.
 bats_require_minimum_version 1.5.0
 
 setup() {
@@ -17,18 +17,10 @@ setup() {
   COMMANDS="$BATS_TEST_DIRNAME/../commands"
   WORK="$BATS_TEST_TMPDIR/work"
   ROOT="$WORK/C:/Users/a b/yellow-core"
-  mkdir -p "$ROOT/lib" "$BATS_TEST_TMPDIR/bin"
+  mkdir -p "$ROOT/lib"
   printf 'printf "loaded %%s\\n" "$_setup_root"\n' > "$ROOT/lib/setup-all-dashboard.sh"
   : > "$ROOT/lib/statusline-settings.py"
-  STUB="$BATS_TEST_TMPDIR/bin/cygpath"
   cd "$WORK"
-}
-
-stub_cygpath() {
-  # shellcheck disable=SC2016
-  printf '#!/bin/sh\n[ "$1" = -m ] || exit 2\nprintf "%%s\\n" "$2" | tr "\\\\\\\\" /\n' > "$STUB"
-  chmod +x "$STUB"
-  PATH="$BATS_TEST_TMPDIR/bin:$PATH"
 }
 
 # Print guard number $1 with $2 as the substituted plugin path. Guard 0 is
@@ -60,12 +52,12 @@ each_guard() { # $1 = path, $2 = expected status, $3 = expected output
       echo "$shell guard $index: $status $output"
       [ "$status" -eq "$2" ]
       [[ "$output" == *"$3"* ]]
+      [ "$2" -eq 0 ] || [[ "$output" != *loaded* ]]
     done
   done
 }
 
 @test "a Windows drive path loads with either slash" {
-  stub_cygpath
   each_guard 'C:\Users\a b\yellow-core' 0 'loaded C:/Users/a b/yellow-core'
   each_guard 'C:/Users/a b/yellow-core' 0 'loaded C:/Users/a b/yellow-core'
 }
@@ -74,20 +66,14 @@ each_guard() { # $1 = path, $2 = expected status, $3 = expected output
   each_guard "$ROOT" 0 "loaded $ROOT"
 }
 
-@test "without cygpath a drive path is relative, so it is refused with a message" {
-  command -v cygpath >/dev/null 2>&1 && skip "real cygpath present"
-  each_guard 'C:/Users/a b/yellow-core' 1 'cygpath'
-}
-
 @test "relative and drive-relative paths are refused with a message" {
-  stub_cygpath
   each_guard 'plugins/yellow-core' 1 'Unsupported plugin path: plugins/yellow-core'
   each_guard 'C:yellow-core' 1 'Unsupported plugin path: C:yellow-core'
 }
 
 @test "dot components and links in a drive path are still refused" {
-  stub_cygpath
   each_guard 'C:\Users\a b\..\a b\yellow-core' 1 ''
+  each_guard 'C:/Users/./a b/yellow-core' 1 ''
   mv "$ROOT/lib" "$ROOT/real"
   ln -s real "$ROOT/lib"
   each_guard 'C:\Users\a b\yellow-core' 1 ''
