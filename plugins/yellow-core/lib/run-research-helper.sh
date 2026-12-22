@@ -148,6 +148,20 @@ _active_research_version() {
   printf '%s' "$ver"
 }
 
+# Prints the helper's path inside one yellow-research install. Versions before
+# the bin/ -> scripts/ move keep the helpers in bin/, and the two plugins
+# update independently.
+_helper_in() {
+  local sub
+  for sub in scripts bin; do
+    if [ -f "$1/$sub/$HELPER" ]; then
+      printf '%s' "$1/$sub/$HELPER"
+      return 0
+    fi
+  done
+  return 1
+}
+
 # Sets TARGET (helper path) and RESOLVED_MKT (marketplace) in this shell, so
 # call it directly, never inside $(...).
 _resolve_research_helper() {
@@ -168,29 +182,24 @@ _resolve_research_helper() {
   _research_enabled "$RESOLVED_MKT" || return 1
   if [ -n "$ENABLED_INSTALL" ]; then
     [ "${ENABLED_INSTALL%/*}" = "$real" ] || return 1
-    [ -f "$ENABLED_INSTALL/scripts/$HELPER" ] || return 1
-    TARGET="$ENABLED_INSTALL/scripts/$HELPER"
-    return 0
+    TARGET=$(_helper_in "$ENABLED_INSTALL")
+    return
   fi
   ver=$(_active_research_version "$cache")
   rc=$?
   if [ "$rc" -eq 0 ]; then
-    [ -f "$cache/$ver/scripts/$HELPER" ] || return 1
-    TARGET="$cache/$ver/scripts/$HELPER"
-    return 0
+    TARGET=$(_helper_in "$cache/$ver")
+    return
   fi
   [ "$rc" -eq 2 ] && return 1
   ver=$(for dir in "$cache"/*/; do
     [ -d "$dir" ] || continue
     name="${dir%/}"
     name="${name##*/}"
-    [[ "$name" =~ ^[0-9]+(\.[0-9]+)*$ ]] && [ -f "$dir/scripts/$HELPER" ] && printf '%s\n' "$name"
+    [[ "$name" =~ ^[0-9]+(\.[0-9]+)*$ ]] && _helper_in "$dir" >/dev/null && printf '%s\n' "$name"
   done | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
-  if [ -n "$ver" ] && [ -f "$cache/$ver/scripts/$HELPER" ]; then
-    TARGET="$cache/$ver/scripts/$HELPER"
-    return 0
-  fi
-  return 1
+  [ -n "$ver" ] || return 1
+  TARGET=$(_helper_in "$cache/$ver")
 }
 
 _resolve_research_helper || exit 0
