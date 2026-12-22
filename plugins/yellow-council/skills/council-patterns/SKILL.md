@@ -922,16 +922,15 @@ rm -f "$DIFF_FILE"
 # (drives under Codex's 128K token budget with ~22% headroom)
 ```
 
-Designing to Codex's tightest window (128K tokens) means all four reviewers
-receive identical packs. Gemini at 1M, OpenCode at variable-but-large, and the
+Designing to a 128K-token window means the three pack reviewers receive
+identical packs, and Codex reviews the same diff or none. Gemini at 1M, OpenCode at variable-but-large, and the
 in-process Claude slot can accept the full diff anyway — uniformity > capacity
 for synthesis comparability.
 
 The 100K cap is per reviewer, but the fan-out cost is not. `council.md` Step 4
-spawns all four in a SINGLE message, each `Agent` call carrying the pack
-verbatim in its prompt — so a pack at the cap means the orchestrator emits
-~400K chars of tool-call arguments in one turn, up from ~300K at three
-reviewers. Subagents get isolated context windows, so this is a cost the
+spawns every eligible reviewer in a SINGLE message, and three of those `Agent`
+calls carry the pack verbatim in the prompt — so a pack at the cap means the
+orchestrator emits ~300K chars of tool-call arguments in one turn. Subagents get isolated context windows, so this is a cost the
 ORCHESTRATOR's turn absorbs, not the reviewers'. If the single-message fan-out
 ever fails to fit, lower the pack budget — do not serialize the spawns, which
 would forfeit the parallelism the whole design rests on.
@@ -1008,7 +1007,10 @@ background, deliberately kept out of the preload budget.
 - 300s timeout (yellow-codex's own cap; council's 600s does NOT propagate)
 - Read-only mode via `-c 'sandbox_mode="read-only"' -c 'approval_policy="never"' -c 'mcp_servers={}' --ephemeral` (`-a` does not parse on either subcommand; `-c` also outranks `~/.codex/config.toml`)
 - Invokes plain `codex exec` with `--output-schema` against a pre-written diff file — **not** `codex exec review`, which silently ignores `--output-schema` and returns unparsable prose
-- Pack must use the existing yellow-codex review prompt structure
+- Never receives the pack. It rebuilds `git diff <base>...HEAD`, so council
+  spawns it only for `review`, sends it the literal base, and runs
+  `lib/codex-scope.sh` before and after to prove that diff is the packed one.
+  In other modes, and for a diff over the 60K budget, the slot is `UNAVAILABLE`
 - Returns the same structured 6-key contract as the Gemini and OpenCode
   reviewers (`verdict=`/`confidence=`/`summary=`/`fenced_output_path=`/
   `findings_block_begin`...`findings_block_end`) — the contract itself is

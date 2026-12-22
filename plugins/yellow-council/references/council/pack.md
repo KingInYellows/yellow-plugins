@@ -31,8 +31,10 @@ For each mode:
     | sed -E -e ':a' -e 's/(^|[[:space:]])--single-pass$//' -e 's/(^|[[:space:]])--single-pass[[:space:]]/\1/' -e 'ta')
 
   EXPLICIT_BASE=""
-  # shellcheck disable=SC2086
-  set -- $REST
+  # Split through a command substitution: zsh does not split a bare $REST, so
+  # `--base <ref>` would arrive as one word and be ignored.
+  # shellcheck disable=SC2046
+  set -- $(printf '%s' "$REST")
   while [ $# -gt 0 ]; do
     case "${1}" in
       --base)
@@ -45,24 +47,33 @@ For each mode:
   done
 
   if [ -n "$EXPLICIT_BASE" ]; then
-    git rev-parse --verify --quiet "$EXPLICIT_BASE" >/dev/null || {
-      printf '[council] Error: --base ref "%s" does not exist\n' "$EXPLICIT_BASE" >&2
+    case "$EXPLICIT_BASE" in
+      -*) printf '[council] Error: --base requires a ref argument, got "%s"\n' "$EXPLICIT_BASE" >&2; exit 1 ;;
+    esac
+    BASE_COMMIT=$(git rev-parse --verify --quiet "${EXPLICIT_BASE}^{commit}") || {
+      printf '[council] Error: --base ref "%s" does not name a commit\n' "$EXPLICIT_BASE" >&2
       exit 1
     }
-    BASE_REF=$(git merge-base HEAD "$EXPLICIT_BASE") || {
+    BASE_REF=$(git merge-base HEAD "$BASE_COMMIT") || {
       printf '[council] Error: cannot resolve merge-base with %s\n' "$EXPLICIT_BASE" >&2
       exit 1
     }
   else
-    UPSTREAM=$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null)
-    if [ -n "$UPSTREAM" ]; then
-      BASE_BRANCH=$(printf '%s\n' "$UPSTREAM" | sed 's|.*/||')
+    # Keep the full ref: other/team/topic is neither origin/topic nor
+    # other/topic. Fall back only when no upstream is configured; one that is
+    # configured but not fetched must not silently become origin/main.
+    BRANCH=$(git symbolic-ref --quiet --short HEAD)
+    if UPSTREAM=$(git rev-parse --verify --quiet --symbolic-full-name '@{u}' 2>/dev/null) && [ -n "$UPSTREAM" ]; then
+      :
+    elif [ -n "$BRANCH" ] && git config --get "branch.${BRANCH}.merge" >/dev/null; then
+      printf '[council] Error: the upstream of %s is not available locally — fetch it or pass --base <ref>\n' "$BRANCH" >&2
+      exit 1
     else
       printf '[council] Warning: no upstream tracking branch — falling back to origin/main\n' >&2
-      BASE_BRANCH="main"
+      UPSTREAM="refs/remotes/origin/main"
     fi
-    BASE_REF=$(git merge-base HEAD "origin/${BASE_BRANCH}") || {
-      printf '[council] Error: cannot resolve merge-base with origin/%s — fetch the remote or pass --base <ref>\n' "$BASE_BRANCH" >&2
+    BASE_REF=$(git merge-base HEAD "$UPSTREAM") || {
+      printf '[council] Error: cannot resolve merge-base with %s — fetch the remote or pass --base <ref>\n' "$UPSTREAM" >&2
       exit 1
     }
   fi
@@ -73,12 +84,14 @@ For each mode:
   # `git diff "...HEAD"` succeeds against an empty range — handing reviewers
   # no diff at all while every command reports success. That silent no-op is
   # the same class of bug this step exists to remove, one stage further down.
+  HEAD_OID=$(git rev-parse --verify 'HEAD^{commit}') || exit 1
   printf 'BASE_REF=%s\n' "$BASE_REF"
+  printf 'HEAD_OID=%s\n' "$HEAD_OID"
   ```
 
-- Capture the printed `BASE_REF=` value and substitute it as a literal in the
-  commands below — do not reference `${BASE_REF}`, which is unset in their
-  subprocess.
+- Capture the printed `BASE_REF=` and `HEAD_OID=` values and substitute them as
+  literals in the commands below — do not reference `${BASE_REF}`, which is
+  unset in their subprocess. The Codex leg in Step 4 needs the same two values.
 - Get diff: `git diff "<literal BASE_REF value printed above>...HEAD"`
 - If the diff is empty, stop and report
   `[council] Error: empty diff for the resolved base — nothing to review`. Do
@@ -98,7 +111,7 @@ For each mode:
   files in listed order until their combined content reaches 30K chars, then
   stop and append a single line naming how many files were omitted.
 - Pack: `## Task: review` + `### Diff` + truncated diff + `### Changed Files` +
-  per-file content.
+  per-file content. Copy the diff exactly, as one block.
 - **After assembling, MEASURE the pack and cap it.** Stage the assembled pack
   inside a private directory minted with `mktemp -d`, then `Write` it to a
   **not-yet-existing** child of that directory and check `wc -c` on it. Do NOT
@@ -118,6 +131,14 @@ For each mode:
   of tiny files pays for every one of them — nor the fact that non-ASCII content
   costs more bytes than characters. The arithmetic below sizes the sections so
   this check rarely has to fire; the check is what makes the ceiling true.
+- **Record the Codex scope on the final staged pack**, before removing its
+  directory. Codex rebuilds the diff itself instead of reading the pack, so this
+  proves both are the same. Capture the printed `CODEX_SCOPE=` line for Step 4;
+  a `skip` line never stops the run.
+
+  ```bash
+  bash "${CLAUDE_PLUGIN_ROOT}/lib/codex-scope.sh" record '<literal BASE_REF>' '<literal HEAD_OID>' '<literal staged pack path>'
+  ```
 - **Hard ceiling on the assembled pack: 100K bytes.** It is the tightest budget
   the pack has to clear, and OpenCode rejects anything over 120000 bytes
   outright (`opencode-reviewer.md`), returning `UNAVAILABLE` without invoking
