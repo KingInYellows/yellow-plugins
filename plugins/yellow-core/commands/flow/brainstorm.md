@@ -95,8 +95,9 @@ each `id`, question and answer, in the user's words.
 - **No AskUserQuestion in this session:** print the open question and its
   options, say that nothing is saved, and stop.
 
-Never answer for the user. If the topic answer has fewer than 3 words, print
-"[brainstorm] A topic is required to continue." and stop. After 15 answers, tell
+Never answer for the user. If the request was empty and the user's typed topic has
+fewer than 3 words, print "[brainstorm] A topic is required to continue." and
+stop; a short "Yes" that confirms a given topic is fine. After 15 answers, tell
 the agent to return its draft with the rest under `## Open Questions`.
 
 ## Save
