@@ -1710,7 +1710,8 @@ function validateSkillDispatchResolution(markdownFiles, commandFiles, skillFiles
       for (const target of targets) {
         if (usedKnownFailures.has(`${relPath}\0${target}`)) continue;
         errors.push(
-          `${relPath}: RULE 18 — no longer dispatches \`skill: "${target}"\`. ` +
+          `${relPath}: RULE 18 — the known failure \`skill: "${target}"\` no ` +
+            `longer applies: the dispatch or the command it named is gone. ` +
             `Remove it from SKILL_DISPATCH_KNOWN_FAILURES ` +
             `(scripts/validate-agent-authoring.js).`
         );
