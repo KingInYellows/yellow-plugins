@@ -315,9 +315,8 @@ on-disk frontmatter as follows:
 | (shell-derived)      | `anchor_hash:` frontmatter   | Hash of the first substantive flagged line (20+ bytes once blanks are folded) from `.debt/fingerprints.json`; single-quoted, since an all-digit hash would otherwise parse as a number; omit when `null` |
 | (synthesizer-derived) | `scanner:` frontmatter      | Set to the originating scanner agent's `scanner` field from the v2.0 record's source `.debt/scanner-output/<scanner>.json` (e.g., `complexity-scanner`); enables filtering and provenance in the README todo template |
 
-This mapping preserves the existing `debt-fixer.md` scope-validator
-(the `yq -r '.affected_files[]'` calls in `debt-fixer.md`) without changes — the fixer reads
-the on-disk frontmatter, not the in-memory v2.0 record.
+`lib/debt-fix.sh` checks the scope of a fix against `affected_files:` in the
+on-disk frontmatter, not against the in-memory v2.0 record.
 
 **CRITICAL SECURITY - Slug Derivation**:
 
