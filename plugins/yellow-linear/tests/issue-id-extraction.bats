@@ -95,6 +95,22 @@ skill_id() { branch_id "$SKILL_MD" '^issue_id="\$\(printf' branch_name issue_id 
   done
 }
 
+@test "/flow:work ignores an uppercase ID outside the closing-line position" {
+  [ -z "$(work_id 'team/CLAUDE-123/claude-444-title')" ]
+  [ "$(work_candidate 'team/CLAUDE-123/claude-444-title')" = "CLAUDE-444" ]
+  for branch in 'CLAUDE-123/fix' 'fix/see-CLAUDE-123' 'fix/CLAUDE-123x'; do
+    [ -z "$(work_id "$branch")" ] || { echo "$branch"; false; }
+  done
+  text=$(tr '\n' ' ' <"$WORK_MD" | tr -s ' ')
+  [[ "$text" == *"Sync only the issue that the closing line uses. In stack mode that is the stack item's \`Linear:\` field"* ]]
+}
+
+@test "/flow:work lets stack position pick the word and asks once" {
+  text=$(tr '\n' ' ' <"$WORK_MD" | tr -s ' ')
+  [[ "$text" == *'In stack mode the position below decides the word, so ask only whether the ID is right or the item gets no line.'* ]]
+  [[ "$text" == *'when `smart-submit` reaches the same question there, use the recorded answer instead of asking again'* ]]
+}
+
 @test "/flow:work syncs a lowercase candidate only after the user confirms it" {
   text=$(tr '\n' ' ' <"$WORK_MD" | tr -s ' ')
   [[ "$text" == *'Use it as the issue ID only if the user confirmed it for the closing line, or confirms it now through `AskUserQuestion`'* ]]

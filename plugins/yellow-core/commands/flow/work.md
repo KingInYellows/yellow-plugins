@@ -444,7 +444,8 @@ in order from bottom (item 1) to top:
 
    **Linear closing line.** Take the Linear ID only from the last path segment of the branch name, which must start with `[A-Z]{2,7}-[0-9]{1,6}` followed by `-` or the end of the name, or from the stack item's `Linear:` field; ignore IDs mentioned anywhere else.
    In that same position a lowercase ID, as in the branch names Linear copies (`claude-444-short-title`), counts only after the user confirms it: uppercase it and ask through `AskUserQuestion` whether the commit is `Part of` it, `Closes` it or gets no line, and write no line without that answer.
-   Ask once per branch and keep the answer for the whole run, including Phase 4.
+   In stack mode the position below decides the word, so ask only whether the ID is right or the item gets no line.
+   Ask once per branch and keep the answer for the whole run, including Phase 4: when `smart-submit` reaches the same question there, use the recorded answer instead of asking again.
    When an ID qualifies, write the file as `<type>: <description>`, a blank
    line, then `Closes <ISSUE-ID>` on the topmost stack item that carries the ID
    and `Part of <ISSUE-ID>` on every item below it (the plan lists the whole
@@ -1111,12 +1112,13 @@ step 5. Phase 4 becomes a summary phase:
    branch linking and status movement. Only fall back to `/linear:sync` if
    native automation is unavailable, misconfigured, or did not move the issue.
 
-   To decide whether fallback sync is needed, check if the current branch is
-   linked to a Linear issue:
+   Sync only the issue that the closing line uses. In stack mode that is the
+   stack item's `Linear:` field when it has one. Otherwise read the branch:
 
    ```bash
    BRANCH=$(git branch --show-current)
-   ISSUE_ID=$(printf '%s' "$BRANCH" | grep -oE '(^|[^A-Za-z0-9])[A-Z]{2,7}-[0-9]{1,6}($|[^A-Za-z0-9])' | grep -oE '[A-Z]{2,7}-[0-9]{1,6}' | head -1)
+   # Same position as the closing line, so both name the same issue.
+   ISSUE_ID=$(printf '%s' "${BRANCH##*/}" | grep -oE '^[A-Z]{2,7}-[0-9]{1,6}(-|$)' | grep -oE '^[A-Z]+-[0-9]+')
    BRANCH_CANDIDATE=""
    if [ -z "$ISSUE_ID" ]; then
      # Linear's copied branch names are lowercase: feature/claude-444-title.
