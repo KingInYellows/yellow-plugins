@@ -305,7 +305,7 @@ extract_block() {
 # --- Command blocks end to end under zsh -f -o noclobber ---
 
 init_repo() {
-  git init -q .
+  git init -q -b feature .
   git config user.email t@example.com
   git config user.name t
   printf 'x\n' > app.ts
