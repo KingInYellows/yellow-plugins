@@ -118,9 +118,8 @@ function readPlan(file) {
 function stamp(text, comment) {
   if (PROVENANCE.test(text)) return text.replace(PROVENANCE, () => comment);
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
-  const front = /^\uFEFF?(?:---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$))?/.exec(
-    text
-  )[0];
+  const front =
+    /^\uFEFF?(?:---\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$))?/.exec(text)[0];
   const rest = text.slice(front.length).replace(/^(?:[ \t]*\r?\n)+/, '');
   const gap = front && !front.endsWith('\n') ? eol : '';
   return `${front}${gap}${comment}${eol}${eol}${rest}`;
