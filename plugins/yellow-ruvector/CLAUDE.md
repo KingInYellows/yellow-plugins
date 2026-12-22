@@ -243,7 +243,7 @@ progress.
   `tool_input.file_path` (its `edits[]` carry no paths — earlier versions
   read `edits[].file_path` and never matched)
 
-### Scripts (5)
+### Scripts (5) and install library
 
 - `scripts/start-ruvector.sh` — MCP launcher (see MCP Server above)
 - `scripts/ruvector-cli.sh` — run the plugin-managed CLI from the project
@@ -251,8 +251,6 @@ progress.
   `/ruvector:seed-solutions`, `/ruvector:status` remediation, and by hand
 - `scripts/coedit-related.sh` — list a file's co-edit partners (used by
   `/ruvector:related`)
-- `lib/install-ruvector.sh` — sourced install primitives (data dir, path
-  validation, lock, `npm ci`, `current` swap, prune, model cache/warm-up)
 - `scripts/repair-cursor-pretooluse.sh` — Wrap leftover `ruvector hooks init`
   PreToolUse commands in `~/.claude/settings.json` / project
   `.claude/settings.json` so Cursor gets valid allow JSON. Idempotent;
@@ -260,6 +258,8 @@ progress.
 - `scripts/remove-legacy-hooks.sh` — list (and with `--apply`, remove with
   a backup) the `ruvector hooks …` entries a past `ruvector hooks init` left
   in a settings.json; `/ruvector:setup` asks before applying.
+- `lib/install-ruvector.sh` — sourced install primitives (data dir, path
+  validation, lock, `npm ci`, `current` swap, prune, model cache/warm-up)
 
 ## When to Use What
 

@@ -364,17 +364,17 @@ Expiry of a plan is not the same as non-renewal being configured.
 
 - [ ] In Graphite's billing page, confirm the renewal setting yourself and note
       the date you checked. Do not infer it from this document.
-- [ ] `gh-stack` 0.3.0 or later in every environment that touches the clones
-      (WSL was upgraded from 0.1.0 to 0.3.0 during the pilot on 2026-11-17;
-      Windows had none).
-- [ ] `github-workflow` installed where work happens (it was not installed on
-      the workstation on 2026-11-17).
-- [ ] Pilot with throwaway `pilot/*` branches. Done on 2026-11-17: submit a
+- [x] `gh-stack` 0.3.0 or later in the WSL checkouts on Hosts A, B and C
+      (2026-12-09 table above).
+- [ ] Any other environment that touches those clones (native Windows sessions)
+      has `gh-stack` 0.3.0 or later, or is recorded as out of scope.
+- [x] `github-workflow` installed on Hosts A, B and C (2026-12-09).
+- [x] Pilot with throwaway `pilot/*` branches. Done on 2026-11-17: submit a
       three-layer stack, amend the bottom layer, restack, adopt two existing
       pull requests, sync onto a newer trunk, merge the bottom two, sync again,
       clean up.
-- [ ] `/stack:select github` on each machine, `/stack:status` shows
-      `READY_GITHUB`.
+- [x] `/stack:select github` on each machine, `/stack:status` shows
+      `READY_GITHUB` (Hosts A, B and C, 2026-12-09).
 - [ ] No open Graphite stacks in any repository in the inventory, and nothing in
       a Graphite merge queue.
 - [x] `graphite-queue` label logic in yellow-review replaced or retired
