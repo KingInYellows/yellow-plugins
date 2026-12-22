@@ -34,16 +34,41 @@ not_isolated() {
 
 # Print the settings worth keeping from the ignored config.toml as
 # `keep<TAB>key="value"`, or `stop<TAB>key` for one that cannot be carried over.
-# Only top-level keys count, so stop at the first table header.
+# Only top-level keys count, so stop at the first table header. Print `unclear`
+# when a string or bracket is still open at the end of the file.
 inherited_settings() {
   awk '
-    { sub(/\r$/, "") }
-    {
-      quotes = gsub(/"""/, "&") + gsub(/\047\047\047/, "&")
-      if (in_text) { if (quotes % 2) in_text = 0; next }
-      if (quotes % 2) in_text = 1
+    # Follow strings, comments and brackets, so that a value spread over several
+    # lines is not read as settings. `quote` is the open delimiter, if any.
+    function scan(line,    i, c) {
+      for (i = 1; i <= length(line); i++) {
+        c = substr(line, i, 1)
+        if (quote != "") {
+          if (c == "\\" && quote ~ /"/) i++
+          else if (substr(line, i, length(quote)) == quote) {
+            i += length(quote) - 1
+            # A multi-line string may end in one or two quotes of its own.
+            if (length(quote) == 3)
+              while (substr(line, i + 1, 1) == c) i++
+            quote = ""
+          }
+        } else if (c == "#") return
+        else if (c == "\"" || c == "\047") {
+          quote = (substr(line, i, 3) == c c c) ? c c c : c
+          i += length(quote) - 1
+        }
+        else if (c == "[" || c == "{") depth++
+        else if (c == "]" || c == "}") depth--
+      }
+      if (length(quote) == 1) quote = ""
     }
-    /^[ \t]*\[/ { exit }
+    {
+      sub(/\r$/, "")
+      continued = (quote != "" || depth > 0)
+      if (!continued && /^[ \t]*\[/) exit
+      scan($0)
+      if (continued) next
+    }
     match($0, /^[ \t]*["\047]?[A-Za-z_]+["\047]?[ \t]*=/) {
       key = substr($0, RSTART, RLENGTH)
       value = substr($0, RSTART + RLENGTH)
@@ -61,6 +86,7 @@ inherited_settings() {
           print "stop\t" key
       }
     }
+    END { if (quote != "" || depth != 0) print "unclear" }
   ' "$1"
 }
 
@@ -92,6 +118,7 @@ run() {
   fi
   while IFS=$'\t' read -r action setting; do
     case $action in
+      unclear) not_isolated "$config could not be understood." ;;
       keep) args+=(-c "$setting") ;;
       # CODEX_MODEL replaces this key below.
       stop) [ "$setting" = model ] && [ -n "${CODEX_MODEL:-}" ] ||

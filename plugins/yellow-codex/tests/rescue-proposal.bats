@@ -88,6 +88,32 @@ TOML
   [ ! -e "$LOG" ]
 }
 
+@test "finds settings after comments, strings and arrays that look like something else" {
+  local before
+  local -a lines=(
+    '# Use triple quotes (""") for long text.'
+    "note = 'three \"\"\" in a string' # and ''' here"
+    'note = "a \\" # """ [ {'
+    $'note = """\nprofile = 1 \\"""\n[x]\n"""""'
+    $'list = [\n  ["a # ]"], # ]\n  [\'b\'],\n]'
+    "note = ''''quoted''''"
+    'note = ""'
+  )
+  for before in "${lines[@]}"; do
+    printf '%s\nmodel = "kept"\nmodel_provider = "azure"\n' "$before" | config
+    propose
+    refused model_provider
+    printf '%s\nmodel = "kept"\n[t]\nmodel_provider = "azure"\n' "$before" | config
+    : >|"$LOG"
+    propose
+    [ "$status" -eq 0 ]
+    grep -qx 'model="kept"' "$LOG"
+  done
+  printf 'note = """\nmodel = "lost"\n' | config
+  propose
+  refused 'could not be understood'
+}
+
 @test "CODEX_MODEL replaces a config model that cannot be carried over" {
   printf 'model = "odd name"\n' | config
   export CODEX_MODEL=chosen
