@@ -217,7 +217,7 @@ if command -v codex >/dev/null 2>&1 && [ "$auth_ok" -eq 1 ]; then
   # up here. On exit 78 it prints the reason.
   smoke_notice=$(CODEX_MODEL="$smoke_model" bash "${CLAUDE_PLUGIN_ROOT}/scripts/codex-propose.sh" run --ephemeral --timeout 45 \
     "$SETUP_OUT_FILE" "$SETUP_ERR_FILE" "Reply with exactly: yellow-codex-setup-ok"); smoke_exit=$?
-  if [ -n "$smoke_model" ] && [ "$smoke_exit" -ne 0 ] && [ "$smoke_model_source" = "CODEX_SMOKE_MODEL" ] && grep -q "invalid_request_error" "$SETUP_ERR_FILE" 2>/dev/null; then
+  if [ -n "$smoke_model" ] && [ "$smoke_exit" -eq 1 ] && [ "$smoke_model_source" = "CODEX_SMOKE_MODEL" ] && grep -q '^{"type":"error".*invalid_request_error' "$SETUP_ERR_FILE" 2>/dev/null; then
     printf '[yellow-codex] Test invocation: model %s (from %s) rejected for this account (HTTP 400); retrying with the account default\n' "$smoke_model" "$smoke_model_source"
     smoke_retried=1
     # The retry overwrites the capture: the branches below report only the

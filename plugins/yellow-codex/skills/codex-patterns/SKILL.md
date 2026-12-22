@@ -28,7 +28,7 @@ and on a retry. Never call `codex exec` directly from a command or agent: Codex
 reads untrusted diffs and code, and a direct call gives it the user's MCP
 servers and command rules. The script runs `codex exec` read-only, without user
 or project config, MCP servers, apps, plugins, hooks or command rules, and keeps
-the user's model, effort, web search and login settings. Its header lists the
+the user's model, effort, login and web search opt-out. Its header lists the
 flags and why.
 
 - `<events-file>` receives the JSONL events and stderr. `<output-file>` receives
@@ -360,7 +360,8 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/codex-propose.sh" run ... "$OUTPUT_FILE" "$S
     printf '[yellow-codex] Rate limited. Retrying in 5 seconds...\n'
     sleep 5
     bash "${CLAUDE_PLUGIN_ROOT}/scripts/codex-propose.sh" run ... "$OUTPUT_FILE" "$STDERR_FILE" "$PROMPT" || {
-      printf '[yellow-codex] Still rate limited. Try again later.\n'
+      # On 78 the script already printed why it did not use Codex.
+      [ "$?" -eq 78 ] || printf '[yellow-codex] The retry also failed. Try again later.\n'
     }
   fi
 }

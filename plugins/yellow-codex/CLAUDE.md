@@ -35,9 +35,9 @@ reviews, a rescue path for stuck tasks, and an alternative research lens.
 
 - **CLI invocation:** All non-interactive use via `codex exec` (not the
   interactive TUI). Review surfaces (the `codex-reviewer` agent and
-  `/codex:review`) use plain `codex exec` with `--output-schema` and a
-  pre-written diff file — **not** `codex exec review`, which silently
-  ignores `--output-schema` and returns unparsable prose.
+  `/codex:review`) pass `--schema` to the script below, which runs plain
+  `codex exec`, and a pre-written diff file — **not** `codex exec review`,
+  which silently ignores `--output-schema` and returns unparsable prose.
 - **Isolation:** every model run starts through `scripts/codex-propose.sh run`:
   `codex-reviewer`, `codex-analyst`, `codex-executor`, `/codex:review`,
   `/codex:rescue` and the `/codex:setup` smoke test, on the first call and the
@@ -186,8 +186,8 @@ in step with it.
   quota). With `-m` omitted the account default applies; set `CODEX_MODEL`
   to a cheaper model for bulk runs.
 - **`--output-schema` is silently ignored by `codex exec review`** — on every
-  model; the subcommand, not the model, is the deciding factor. Use plain
-  `codex exec` (as `codex-reviewer` does) when structured JSON is required.
+  model; the subcommand, not the model, is the deciding factor. Use
+  `codex-propose.sh run --schema` when structured JSON is required.
 - **Codex config is TOML** — `~/.codex/config.toml` (not JSON or YAML)
 - **Exit code ambiguity** — Codex may exit 0 on SIGTERM. Use `timeout`
   utility's exit 124 for timeout detection.

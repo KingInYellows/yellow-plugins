@@ -56,7 +56,7 @@ starts a model run calls it:
   servers under an empty `CODEX_HOME` and refuses to run when any are left.
 
 Ignoring `config.toml` also ignores the user's model and provider. The script
-carries over the model, effort, web search and login settings, and refuses when
+carries over the model, effort, login and web search opt-out, and refuses when
 the file names another provider or base URL.
 
 ## What Didn't Work

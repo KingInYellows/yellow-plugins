@@ -52,8 +52,9 @@ model your account allows, or unset it (and remove the `model` key from
 
 **Isolation.** Every command and agent here runs Codex read-only, without your
 MCP servers, apps, plugins, hooks and command rules, because Codex reads diffs
-and code that may contain hidden instructions. Your model, reasoning effort,
-web search and login settings still apply. Commands that Codex runs see only
+and code that may contain hidden instructions. Your model, reasoning effort
+and login settings still apply, and so does `web_search = "disabled"`; other
+`web_search` values are ignored. Commands that Codex runs see only
 basic environment variables such as `PATH`.
 
 Codex is not used, and you get the reason, when:

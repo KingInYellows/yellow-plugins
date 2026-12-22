@@ -12,7 +12,7 @@ setup() {
   export CLAUDE_PLUGIN_ROOT="$BATS_TEST_DIRNAME/.."
   export HOME="$BATS_TEST_TMPDIR/home" LOG="$BATS_TEST_TMPDIR/calls"
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-  export SERVERS='[]' ANSWER='yellow-codex-setup-ok' REFUSE='' LIMITED='' SLOW=0
+  export SERVERS='[]' ANSWER='yellow-codex-setup-ok' REFUSE='' LIMITED='' SLOW=0 TOOL_CALL=''
   export OPENAI_API_KEY=sk-fixture ANALYSIS_PROMPT='the question'
   unset CODEX_HOME CODEX_MODEL CODEX_SMOKE_MODEL
   mkdir -p "$HOME/.codex" "$BATS_TEST_TMPDIR/bin" "$BATS_TEST_TMPDIR/repo"
@@ -34,6 +34,10 @@ while [ "$#" -gt 0 ]; do
 done
 if [ -n "$REFUSE" ] && [ "$model" = "$REFUSE" ]; then
   printf '{"type":"error","message":"{\\"error\\": {\\"message\\": \\"The '"'%s'"' model is not supported\\", \\"type\\": \\"invalid_request_error\\"}}"}\n' "$model"
+  exit 1
+fi
+if [ -n "$TOOL_CALL" ]; then
+  printf '{"type":"error","message":"invalid_request_error"}\n{"type":"mcp_tool_call"}\n'
   exit 1
 fi
 if [ -n "$LIMITED" ]; then
@@ -102,6 +106,7 @@ start() {
     start "$file"
     [ ! -s "$LOG" ]
     [[ "$output" == *'Codex was not used'*'adds MCP servers'* ]]
+    [[ "$output" != *'begin codex-output'* ]]
   done
 }
 
@@ -137,7 +142,15 @@ start() {
   start commands/codex/review.md
   [ "$(grep -cx exec "$LOG")" -eq 1 ]
   [[ "$output" == *'Codex was not used'* ]]
-  [[ "$output" != *'retry also failed'* ]]
+  [ "$status" -eq 1 ]
+  [[ "$output" != *'retry also failed'* && "$output" != *'begin codex-output'* ]]
+}
+
+@test "setup does not retry a run whose isolation failed" {
+  export CODEX_SMOKE_MODEL=bad TOOL_CALL=yes
+  start commands/codex/setup.md
+  [ "$(grep -cx exec "$LOG")" -eq 1 ]
+  [[ "$output" == *'called an MCP tool'*'smoke_result=failed'* ]]
 }
 
 @test "no shell block of the plugin starts codex exec directly" {
@@ -159,6 +172,13 @@ start() {
   bash "$script" run "$out" "$events" task
   run ! grep -xE -- '--ephemeral|--output-schema' "$LOG"
   grep -qx 'web_search="disabled"' "$LOG"
+  # TOML can spell "disabled" in ways the script does not read.
+  for bad in '"dis\u0061bled"' '"""disabled"""'; do
+    printf 'web_search = %s\n' "$bad" >"$HOME/.codex/config.toml"
+    : >"$LOG"
+    bash "$script" run "$out" "$events" task
+    grep -qx 'web_search="disabled"' "$LOG"
+  done
   printf 'web_search = "live"\n' >"$HOME/.codex/config.toml"
   : >"$LOG"
   bash "$script" run "$out" "$events" task

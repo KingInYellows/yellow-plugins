@@ -254,7 +254,8 @@ CODEX_CMD=(bash "${CLAUDE_PLUGIN_ROOT}/scripts/codex-propose.sh" run
   fi
   if [ "$codex_exit" -eq 78 ]; then
     # The script already printed why it did not use Codex.
-    :
+    rm -f "$OUTPUT_FILE" "$STDERR_FILE" "$DIFF_FILE"
+    exit 1
   elif [ "$codex_exit" -eq 124 ] || [ "$codex_exit" -eq 137 ]; then
     printf '[yellow-codex] Error: review timed out after 5 minutes.\n'
   elif [ "$codex_exit" -eq 2 ]; then
@@ -280,8 +281,11 @@ CODEX_CMD=(bash "${CLAUDE_PLUGIN_ROOT}/scripts/codex-propose.sh" run
     sleep 5
     "${CODEX_CMD[@]}" || {
       retry_exit=$?
-      [ "$retry_exit" -eq 78 ] ||
-        printf '[yellow-codex] Error: the retry also failed (exit code %d). Try again later.\n' "$retry_exit"
+      if [ "$retry_exit" -eq 78 ]; then
+        rm -f "$OUTPUT_FILE" "$STDERR_FILE" "$DIFF_FILE"
+        exit 1
+      fi
+      printf '[yellow-codex] Error: the retry also failed (exit code %d). Try again later.\n' "$retry_exit"
     }
   else
     printf '[yellow-codex] Error: codex exited with code %d\n' "$codex_exit"

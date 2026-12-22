@@ -106,8 +106,8 @@ inherited_settings() {
           print "stop\t" key
       } else if (key == "web_search") {
         # Only the off switch: "live" would let text in untrusted code ask
-        # Codex to send data out.
-        if (value ~ /^["\047]disabled["\047][ \t]*(#.*)?$/) print "keep\tweb_search=\"disabled\""
+        # Codex to send data out. A value this cannot read counts as off.
+        if (value !~ /^["\047](live|cached)["\047][ \t]*(#.*)?$/) print "keep\tweb_search=\"disabled\""
       }
     }
     END { if (quote != "" || depth != 0) print "unclear" }
