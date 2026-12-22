@@ -82,8 +82,8 @@ else
 fi
 tmp=$(mktemp) || exit 1
 # LICENSE and plugins/ are the upstream files.
-# The count catches a deleted file; an added one shows up as DRIFT. Update it
-# when the snapshot changes.
+# The count catches a deleted or added file. Update it when the snapshot
+# changes.
 expected=82
 bad=0
 found=$(find LICENSE plugins -type f | wc -l | tr -d ' ')
@@ -93,7 +93,7 @@ for rel in $(find LICENSE plugins -type f); do
   # `plugins/compound-engineering/agents/ce-adversarial-reviewer.agent.md`)
   # — do NOT strip the `plugins/compound-engineering/` prefix; the upstream
   # repo is a monorepo with the CE plugin at that path.
-  if ! gh api "repos/EveryInc/compound-engineering-plugin/contents/${rel}?ref=$SHA" -H "Accept: application/vnd.github.raw" > "$tmp"; then
+  if ! gh api "repos/EveryInc/compound-engineering-plugin/contents/${rel}?ref=$SHA" -H "Accept: application/vnd.github.raw" >| "$tmp"; then
     echo "FETCH FAILED: $rel"
     bad=1
     continue
