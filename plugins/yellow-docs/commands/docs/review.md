@@ -116,7 +116,8 @@ host returns a launch receipt instead of the result, start a background
 `sleep 300` described as "Learnings deadline" and wait for the agent's completion
 notification as in Step 5, matching both by task ID. Stop this timer once the
 agent ends. It says nothing
-about the reviewers in Step 5.
+about the reviewers in Step 5. If the timer can't start or fails, stop the agent
+and continue without learnings.
 The agent's result is Markdown, not reviewer JSON:
 use it when it has a `## Past Learnings` heading. If it only says
 `NO_PRIOR_LEARNINGS`, or nothing usable arrives by that deadline, continue without
@@ -221,12 +222,14 @@ report itself instead of a receipt, sort it right away by the same rules.
 
 The deadline has passed only when the task with this run's timer ID ends with
 status `completed`. Another run's timer has the same description. If that timer can't start, fails or is stopped early,
-start it once more. If that fails too, keep waiting without a deadline and say
-so in the waiting line.
+start it once more. If that fails too, run `sleep 570` once in the foreground with
+a 600000 ms timeout, so that running reviewers can still finish. The deadline has
+passed when that call returns, even with an error. Give "deadline timer failed"
+as the reason for any persona still missing.
 
 While a persona has no notification and the deadline hasn't passed, end the turn
 with one line: `Waiting for <n> of <N> reviewers.` Give no findings and no
-verdict yet. Don't poll, sleep in the foreground, or read output files to check
+verdict yet. Don't poll, sleep in the foreground otherwise, or read output files to check
 progress.
 
 Sort each persona into one group, by its first notification:
@@ -237,7 +240,9 @@ Sort each persona into one group, by its first notification:
   marked partial, or it holds no valid JSON. Keep the findings of a partial
   result that still parses.
 - **Missing:** no notification when the deadline passed. Stop these with TaskStop.
-  They stay missing even if a stop notification follows.
+  They stay missing even if a stop notification follows. Several notifications can
+  arrive together: a persona listed after the timer is missing, even if it holds
+  findings.
 
 If a completed notification has no result text, Read the output file named in
 that same notification once. If the file is gone or has no valid JSON, the
@@ -273,7 +278,7 @@ Output a structured report:
 
 **Word count:** X
 **Persona count:** 6 always-applicable + (1 adversarial if invoked)
-**Status:** complete | incomplete (R of N returned)
+**Status:** complete | incomplete (R of N returned) | failed (0 of N returned)
 **Failed:** [persona and reason, or none]
 **Missing:** [persona, or none]
 **Findings (post-gate):** N
@@ -301,8 +306,9 @@ of per-finding lines — e.g. "coherence-reviewer: 4 findings below 50 (not
 listed)" — so speculative low-anchor items do not flood the report]
 ```
 
-The status is `complete` only when every dispatched persona returned. In an
-incomplete review, never call the document clean or ready. With no findings,
+The status is `complete` only when every dispatched persona returned, and
+`failed` when none returned and there are no partial findings. Unless it is
+complete, never call the document clean or ready. With no findings,
 write "No findings from the R reviewers that returned", and name the areas that
 were not reviewed.
 
@@ -324,8 +330,9 @@ If yellow-core is installed, offer to compound new learnings via
 - If any persona is failed or missing: log to stderr (`[/docs:review] Warning:
   <persona> unavailable`); continue with remaining personas and report the
   review as incomplete. Do not block the whole review on a single failure.
-- If no persona returned and there are no partial findings: report failure and
-  exit non-zero.
+- If no persona returned and there are no partial findings: render the report with
+  status `failed` and skip Steps 8 and 9. A command can't set the CLI's exit code,
+  so callers read the status line.
 
 ## Done State
 

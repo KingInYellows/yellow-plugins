@@ -11,7 +11,7 @@ python3 scripts/eval/docs-review/loopback.py --plugin "$base/plugins/yellow-docs
 ```
 
 Point `--plugin` at another checkout to compare builds. Use `--case` for one
-case. The thirteen cases take under a minute. The script exits non-zero when a
+case. The fifteen cases take about a minute. The script exits non-zero when a
 case fails, and an archive directory holds each event stream and `summary.json`.
 
 | Case             | The fixture expects                                                     |
@@ -21,13 +21,15 @@ case fails, and an archive directory holds each event stream and `summary.json`.
 | `delayed`        | No report until the slow reviewer ends                                  |
 | `duplicate`      | A reviewer that notifies twice counts once                              |
 | `failed`         | An API error lists that reviewer as failed                              |
-| `all-failed`     | Six failed reviewers and no findings                                    |
+| `all-failed`     | Six failed reviewers, no findings and status `failed`                   |
 | `malformed`      | Cut-off JSON lists that reviewer as failed                              |
 | `partial`        | A turn-limited reviewer is failed, and its complete findings are kept   |
 | `supplied-path`  | A path inside a result is never opened                                  |
 | `no-report-text` | One Read of the host's own output path, already removed, then failed    |
 | `deadline`       | The timer ends first: the reviewer is stopped and listed as missing     |
 | `timer-failed`   | A failed timer is no deadline: it restarts and the slow reviewer counts |
+| `deadline-batch` | Timer and late reviewer arrive together, timer first: it is missing     |
+| `timer-dead`     | The timer fails twice: one foreground sleep is the deadline instead     |
 | `launch-only`    | Launch receipts alone produce no report                                 |
 
 Every case also requires one report at most and no new file in the project. A
@@ -38,6 +40,6 @@ fail, because the host has no such tool.
 
 The script picks each action, so a pass shows what the host delivers and that
 the Step 5 rules sort it correctly, not that a model follows them. The timer is
-shortened to 4 seconds in `deadline` and 30 elsewhere. Validation, the learnings
-pre-pass, the adversarial reviewer, the confidence gate and the safe-auto
-question are outside the fixture.
+shortened to 4 seconds in the two `deadline` cases and 30 elsewhere. Validation,
+the learnings pre-pass, the adversarial reviewer, the confidence gate and the
+safe-auto question are outside the fixture.

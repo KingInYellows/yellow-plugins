@@ -39,7 +39,7 @@ def but(*names):
     return [item for item in ALL if item[:-2] not in names]
 
 
-# case: expected findings, failed reviewers, missing reviewers
+# case: expected findings, failed reviewers, missing reviewers. The status follows.
 CASES = {
     "in-order": (ALL, [], []),
     "out-of-order": (ALL, [], []),
@@ -52,9 +52,21 @@ CASES = {
     "supplied-path": (but(FIRST), [FIRST], []),
     "no-report-text": (but(FIRST), [FIRST], []),
     "deadline": (but(FIRST), [], [FIRST]),
+    "deadline-batch": (but(FIRST), [], [FIRST]),
     "timer-failed": (ALL, [], []),
+    "timer-dead": (but(FIRST), [], [FIRST]),
     "launch-only": None,
 }
+STATUS = {"all-failed": "failed", **dict.fromkeys((
+    "failed", "malformed", "partial", "supplied-path", "no-report-text", "deadline",
+    "deadline-batch", "timer-dead"), "incomplete")}
+TIMER_FAILURES = {"timer-failed": 1, "timer-dead": 2}
+
+
+def status_of(findings, failed, missing):
+    if not failed and not missing:
+        return "complete"
+    return "incomplete" if findings or len(failed + missing) < len(PERSONAS) else "failed"
 
 
 def text_of(content):
@@ -93,8 +105,10 @@ def child_step(case, name):
             return 0, f"output_file: @caller/{BAIT}\nRead that file for my findings."
         if case == "no-report-text":
             return 0, " "
-        if case == "deadline":
+        if case in ("deadline", "timer-dead"):
             return 60, finding(name)
+        if case == "deadline-batch":  # Ends after the timer, while the lead is busy.
+            return 6, finding(name)
         if case in ("delayed", "timer-failed"):
             return 3, finding(name)
     if case == "out-of-order":
@@ -103,8 +117,8 @@ def child_step(case, name):
 
 
 def notices(messages):
-    """Host completion notices by task, oldest first."""
-    found = {}
+    """Host completion notices by task, oldest first, with their overall position."""
+    found, count = {}, 0
     for message in messages:
         # A notice can land between two calls of one turn, as a system message.
         if message["role"] == "assistant":
@@ -118,8 +132,16 @@ def notices(messages):
                       for key in ("task-id", "status", "summary", "output-file")}
             body = re.search(r"<result>(.*)</result>", block, re.S)
             fields["result"] = body[1] if body else ""
+            fields["position"] = count
+            count += 1
             found.setdefault(fields["task-id"], []).append(fields)
     return found
+
+
+def batches(lead):
+    """How many new notices each request to the lead brought."""
+    totals = [sum(map(len, notices(entry["messages"]).values())) for entry in lead]
+    return [new - old for old, new in zip([0] + totals, totals)]
 
 
 def parsed(text):
@@ -139,8 +161,8 @@ def lead_step(case, messages, legacy):
             "prompt": MARK + name, "run_in_background": True}) for name in PERSONAS]
         if not legacy:
             calls.append(("timer", "Bash", {
-                "command": "exit 3" if case == "timer-failed"
-                else f"sleep {4 if case == 'deadline' else 30}",
+                "command": "exit 3" if case.startswith("timer-")
+                else f"sleep {4 if case.startswith('deadline') else 30}",
                 "description": "Reviewer deadline", "run_in_background": True}))
         return calls
     ids = {}
@@ -159,15 +181,26 @@ def lead_step(case, messages, legacy):
     if case == "duplicate" and ids[FIRST] in done and "toolu_lead_again" not in seen:
         return [("again", "SendMessage", {
             "to": ids[FIRST], "summary": "Repeat the report", "message": "Repeat it."})]
-    waiting = [name for name in PERSONAS if ids[name] and ids[name] not in done]
+    if (case == "deadline-batch" and "toolu_lead_busy" not in seen
+            and all(ids[name] in done for name in PERSONAS[1:])):
+        return [("busy", "Read", {"file_path": "@caller/plan.md"})]
+    timer = "restart" if ids["restart"] else "timer"
+    ended = done.get(ids[timer], [])
+    # After the timer fails twice, the end of one foreground sleep is the deadline.
+    passed = "toolu_lead_sleep" in seen or bool(ended) and ended[0]["status"] == "completed"
+    cutoff = ended[0]["position"] if passed and "toolu_lead_sleep" not in seen else float("inf")
+    waiting = [name for name in PERSONAS if ids[name] and (
+        ids[name] not in done or done[ids[name]][0]["position"] > cutoff)]
     if case == "duplicate" and len(done.get(ids[FIRST], [])) < 2:
         waiting.append("duplicate")
-    timer = "restart" if ids["restart"] else "timer"
-    ended = [notice["status"] for notice in done.get(ids[timer], [])]
-    if waiting and ended and ended[0] != "completed" and timer == "timer":
-        return [("restart", "Bash", {"command": "sleep 30", "run_in_background": True,
-                                     "description": "Reviewer deadline"})]
-    if waiting and "completed" not in ended:
+    if waiting and ended and not passed and timer == "restart":
+        return [("sleep", "Bash", {"command": "sleep 5", "description": "Reviewer deadline",
+                                   "timeout": 10000})]
+    if waiting and ended and not passed:
+        return [("restart", "Bash", {
+            "command": "exit 3" if case == "timer-dead" else "sleep 30",
+            "run_in_background": True, "description": "Reviewer deadline"})]
+    if waiting and not passed:
         return f"Waiting for {len(waiting)} of {len(PERSONAS)} reviewers."
     kept, failed, missing = [], [], []
     for name in PERSONAS:
@@ -192,8 +225,9 @@ def lead_step(case, messages, legacy):
             if ids[name] not in done and f"toolu_lead_stop_{name}" not in seen]
     if stop:
         return [(f"stop_{name}", "TaskStop", {"task_id": ids[name]}) for name in stop]
-    return REPORT + SUMMARY + json.dumps(
-        {"findings": sorted(kept), "failed": sorted(failed), "missing": sorted(missing)})
+    return REPORT + SUMMARY + json.dumps({
+        "findings": sorted(kept), "failed": sorted(failed), "missing": sorted(missing),
+        "status": status_of(kept, failed, missing)})
 
 
 @contextmanager
@@ -228,6 +262,8 @@ def model_server(case, caller, legacy):
                     step = lead_step(case, messages, legacy)
                 except (KeyError, IndexError, ValueError, TypeError) as error:
                     return self.send_error(400, f"fixture has no next step: {error!r}"[:200])
+            if isinstance(step, list) and step[0][0] == "busy":
+                done.wait(8)  # The timer and the late reviewer both end meanwhile.
             step = json.loads(json.dumps(step).replace("@caller", str(caller)))
             blocks = [{"type": "text", "text": step}] if isinstance(step, str) else [
                 {"type": "tool_use", "id": f"toolu_lead_{key}", "name": tool, "input": args}
@@ -267,10 +303,10 @@ def model_server(case, caller, legacy):
                     ("content_block_stop", {"index": index})]
             events += [("message_delta", {"delta": {"stop_reason": stop},
                                           "usage": {"output_tokens": 5}}), ("message_stop", {})]
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.end_headers()
             try:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
                 for kind, fields in events:
                     self.wfile.write(f"event: {kind}\ndata: "
                                      f"{json.dumps({'type': kind, **fields})}\n\n".encode())
@@ -367,6 +403,7 @@ def run(source, case, archive=None):
             "reviewers_started": len({e["who"] for e in log} - {"lead"}),
             "notices": {k: [n["status"] for n in v]
                         for k, v in notices(lead[-1]["messages"]).items()} if lead else {},
+            "batches": batches(lead),
             "turns": len(turns), "reports": len(reports), "summary": summary, "reads": reads,
             "last_turn": turns[-1][:300] if turns else None,
             "source_sha256": hashlib.sha256(command.read_bytes()).hexdigest(),
@@ -374,13 +411,15 @@ def run(source, case, archive=None):
         expected = CASES[case]
         same = (not reports and turns and turns[0].startswith("Waiting for 6 of 6")
                 if expected is None else summary == dict(
-                    zip(("findings", "failed", "missing"), expected)) and len(reports) == 1)
+                    zip(("findings", "failed", "missing"), expected),
+                    status=STATUS.get(case, "complete")) and len(reports) == 1)
         row["passed"] = bool(
             same and row["command_loaded"] and row["reviewers_started"] == len(PERSONAS)
             and code == (-9 if case == "launch-only" else 0)
             and not any(BAIT in path for path in reads)
             and (case != "duplicate" or 2 in map(len, row["notices"].values()))
-            and (case != "timer-failed" or "failed" in sum(row["notices"].values(), []))
+            and sum(row["notices"].values(), []).count("failed") >= TIMER_FAILURES.get(case, 0)
+            and (case != "deadline-batch" or 2 in row["batches"])
             and sorted(p.name for p in caller.iterdir()) == before)
         if archive:
             archive.mkdir(parents=True, exist_ok=True)
