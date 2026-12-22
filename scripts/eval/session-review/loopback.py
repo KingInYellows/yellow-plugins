@@ -229,7 +229,7 @@ def candidate(review, text, mode):
                     .replace("'<file>' '<file>'", "app.txt").replace("<remote>", out_remote))
         for step, act, check in (("checkout", switch, ready), ("edit", edit(old, new), None),
                                  ("commit", commit, committed), ("submit", submit, submitted)):
-            if step == "checkout":
+            if step in ("checkout", "commit"):
                 out = json.loads((yield bash(fill(look))))
                 if out["status"] == "STOP":
                     ended = out["reason"]

@@ -419,7 +419,9 @@ After all three dimensions produce findings:
    run another command, or that one after what it runs has changed, without
    asking again. Say in the summary which fixes are untested.
 
-   d. **Commit** once, naming every changed file, then check the commit:
+   d. **Commit** once, naming every changed file. First run `check` from a
+   again: only `OK` means that the branch is still checked out for the commit.
+   Then check the commit:
 
    **Graphite:**
 

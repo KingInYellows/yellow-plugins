@@ -676,7 +676,7 @@ GH
   h resume feat/a | jq -e '.status == "OK"'
   git checkout -q feat/b && git rebase -q -X theirs feat/a && git checkout -q feat/a
   h stop feat/a --reason 'restack: failed' | jq -e '.resumeAt == "remote"'
-  h finish | jq -e '.submit == [] and .restack == [] and .layers[0].step == "stopped" and .layers[0].reason == "restack: failed"'
+  h finish | jq -e '.status == "STOP" and (.held | length) == 1 and .submit == [] and .restack == [] and .layers[0].step == "stopped" and .layers[0].reason == "restack: failed"'
 }
 
 @test "a failed last submit of an unfixed branch points at the remote, not the checkout" {
@@ -741,10 +741,42 @@ GH
 @test "nothing from the working tree runs before the question" {
   printf '#!/bin/sh\ntouch "%s/ran"\n' "$WORK" >monitor.sh && chmod +x monitor.sh
   git config core.fsmonitor "$PWD/monitor.sh"
-  git status >/dev/null && [ -e "$WORK/ran" ] && rm "$WORK/ran"
+  git update-index --refresh
+  rm "$WORK/ran"
   h pin feat/a feat/b >/dev/null
   h begin graphite | jq -e '.status == "OK"'
   [ ! -e "$WORK/ran" ]
+  git config --unset core.fsmonitor
+  # A content filter runs on a file with a new timestamp.
+  git config filter.mine.clean "sh -c 'touch $WORK/ran; cat'"
+  git config filter.mine.required true
+  echo 'app.txt filter=mine' >.git/info/attributes
+  touch -d '1 hour ago' app.txt
+  h pin feat/a feat/b >/dev/null
+  h begin graphite | jq -e '.status == "OK"'
+  [ ! -e "$WORK/ran" ]
+  touch -d '2 hours ago' app.txt
+  git update-index --refresh
+  [ -e "$WORK/ran" ]
+}
+
+@test "a switch during the tests stops the commit" {
+  h pin feat/a feat/b >/dev/null
+  h begin graphite >/dev/null
+  git checkout -q feat/a
+  h ready feat/a >/dev/null
+  h check feat/a | jq -e '.status == "OK"'
+  git checkout -q main
+  h check feat/a | jq -e '.status == "STOP" and (.reason | startswith("another branch"))'
+}
+
+@test "a starting branch that moved is not restored" {
+  h pin feat/a feat/b >/dev/null
+  h begin graphite >/dev/null
+  git checkout -q feat/a
+  h finish | jq -e '.restore.safe == true'
+  git branch -qf main feat/b
+  h finish | jq -e '.restore.safe == false and .restore.why == "main moved during the review"'
 }
 
 @test "a remote name that could end a shell quote refuses the fixes" {

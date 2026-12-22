@@ -16,7 +16,8 @@
  *   pin <pr|branch>...               pin each open PR to commits; read-only diffs
  *   begin graphite|github            may fixes start here? records the provider, the
  *                                    branch to restore and the Git hooks that would run
- *   check <branch>                   may the provider switch to this branch now?
+ *   check <branch>                   may the provider switch to this branch now? after
+ *                                    `ready`: is it still checked out for a commit?
  *   ready <branch>                   is this branch checked out at the reviewed head?
  *   committed <branch> --file <p>... is it one commit with exactly these files?
  *   submitted <branch>               is that commit on the remote?
@@ -51,14 +52,28 @@ class Stop extends Error {}
  * core.fsmonitor can name a program in the working tree, and `git status` runs
  * it. This helper reads before the user allowed any such program.
  */
-const configCount = Number(process.env.GIT_CONFIG_COUNT) || 0;
-const ENV = {
-  ...process.env,
-  GIT_TERMINAL_PROMPT: '0',
-  GIT_CONFIG_COUNT: String(configCount + 1),
-  [`GIT_CONFIG_KEY_${configCount}`]: 'core.fsmonitor',
-  [`GIT_CONFIG_VALUE_${configCount}`]: 'false',
-};
+const ENV = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
+function configure(key, value) {
+  const n = Number(ENV.GIT_CONFIG_COUNT) || 0;
+  ENV[`GIT_CONFIG_KEY_${n}`] = key;
+  ENV[`GIT_CONFIG_VALUE_${n}`] = value;
+  ENV.GIT_CONFIG_COUNT = String(n + 1);
+}
+configure('core.fsmonitor', 'false');
+
+/**
+ * Content filters are programs too, and `git status` runs them on a file with a
+ * new timestamp. Without them such a file can only look changed, which stops
+ * the fixes; the user's own `git status` clears that.
+ */
+function withoutFilters() {
+  const names = ['config', '--null', '--name-only', '--get-regexp'];
+  const res = run('git', [...names, '^filter\\..*\\.(clean|smudge|process)$']);
+  for (const key of new Set(res.out.split('\0').filter(Boolean))) {
+    configure(key, '');
+    configure(key.replace(/[^.]*$/, 'required'), 'false');
+  }
+}
 
 function run(bin, args) {
   const res = spawnSync(bin, args, {
@@ -833,6 +848,7 @@ function start(state, provider) {
   }
   state.untracked = newFiles();
   state.original = original;
+  state.originalHead = localHead(original);
   state.provider = provider;
   save(state);
   return {
@@ -917,6 +933,16 @@ function check(run, branch) {
   const state = loadActive(run);
   const layer = layerOf(state, branch);
   const stack = stackOf(state, layer);
+  // Before a commit: tests can take long, and somebody may have switched.
+  if (layer.step === 'ready') {
+    if (currentBranch() === branch && localHead(branch) === layer.before)
+      return { status: 'OK', branch };
+    return stopLayer(
+      state,
+      layer,
+      'another branch or commit was checked out during the fix'
+    );
+  }
   const problem =
     layer.held ||
     treeProblem(state) ||
@@ -1132,7 +1158,7 @@ function finish(run) {
     const stack = stackOf(state, layer);
     if (roots.has(stack[0].branch)) continue;
     roots.add(stack[0].branch);
-    if (!stack.some((l) => l.step === 'submitted')) continue;
+    if (!stack.some((l) => l.step === 'submitted' || l.last)) continue;
     const stopped = stack.find((l) => l.step === 'stopped');
     if (problem || stopped) {
       held.push({
@@ -1200,7 +1226,12 @@ function finish(run) {
     restore &&
     problemOf(() => {
       const head = localHead(state.original);
-      return head ? overwritten([head]) : `${state.original} is gone`;
+      if (!head) return `${state.original} is gone`;
+      // A branch of this session may have been fixed or restacked since.
+      const own = state.layers.find((l) => l.branch === state.original)?.local;
+      if (head !== state.originalHead && head !== own)
+        return `${state.original} moved during the review`;
+      return overwritten([head]);
     });
   return {
     status: problem || held.length > 0 ? 'STOP' : 'OK',
@@ -1272,6 +1303,8 @@ function main(argv) {
     return 1;
   }
   let result;
+  // The user has not allowed any program yet.
+  if (op === 'pin' || op === 'begin') withoutFilters();
   try {
     result = ops[op]();
   } catch (error) {
