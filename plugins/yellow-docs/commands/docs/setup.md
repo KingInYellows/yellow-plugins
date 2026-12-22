@@ -19,9 +19,14 @@ Run a single Bash call:
 
 ```bash
 printf '=== Prerequisites ===\n'
-for cmd in git; do
-  command -v "$cmd" >/dev/null 2>&1 && printf '%-12s ok\n' "${cmd}:" || printf '%-12s NOT FOUND\n' "${cmd}:"
-done
+command -v git >/dev/null 2>&1 && printf 'git:         ok\n' || printf 'git:         NOT FOUND\n'
+if ! command -v node >/dev/null 2>&1; then
+  printf 'node:        NOT FOUND\n'
+elif node -e 'process.exit(parseInt(process.versions.node, 10) >= 18 ? 0 : 1)' 2>/dev/null; then
+  printf 'node:        ok\n'
+else
+  printf 'node:        TOO OLD (%s, needs 18 or later)\n' "$(node --version 2>/dev/null)"
+fi
 
 printf '\n=== Repository ===\n'
 repo_top=$(git rev-parse --show-toplevel 2>/dev/null || true)
@@ -71,6 +76,10 @@ fi
 1. **Hard prerequisites** — `git` must be installed and repo must be a git
    repository. If either fails, stop: "yellow-docs requires git and a git
    repository."
+
+   If only `node` is missing or too old, warn and go on: "`/docs:generate` and
+   `/docs:refresh` need Node.js 18 or later on PATH to save drafts. The other
+   commands work without it."
 
 2. **Project detection** — Report all detected project types. If none detected,
    warn: "No project type detected. yellow-docs will use file-structure-only

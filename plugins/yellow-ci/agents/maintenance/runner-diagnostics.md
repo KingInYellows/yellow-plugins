@@ -11,7 +11,6 @@ tools:
   - Bash
   - Read
   - Grep
-  - AskUserQuestion
 ---
 
 <examples>

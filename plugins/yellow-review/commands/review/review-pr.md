@@ -1384,7 +1384,7 @@ skip both steps.
 
 Otherwise, Read
 `${CLAUDE_PLUGIN_ROOT}/references/review-pr/knowledge-compounding.md` and
-execute Steps 9a (knowledge-compounder dispatch, or compound-staging when
+execute Steps 9a (`/flow:compound --from-caller`, or compound-staging when
 non-interactive) and 9b (tiered ruvector memory record) exactly as written
 there. Do not improvise either step from memory: the findings-table fence
 format, the P0/P1-auto vs P2-prompted vs P3-skip tier rules, the

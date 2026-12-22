@@ -18,10 +18,10 @@ allowed-tools:
 
 Walk the current stack from base to tip and run the `/review:resolve`
 comment-resolution flow on every open PR, **unattended** — no `AskUserQuestion`
-prompts anywhere. Each PR's comments are resolved, committed, and submitted through
-the enabled stacked-PR provider before the walk moves up. Anything that needs human attention (residual
-unresolved comments, restack conflicts, submit failures) is collected into a
-final summary instead of pausing the walk.
+prompts anywhere. Each PR's comments are resolved, committed, and submitted
+through the enabled stacked-PR provider before the walk moves up. Anything that
+needs human attention (residual unresolved comments, restack conflicts, submit
+failures) is collected into a final summary instead of pausing the walk.
 
 This command is intentionally gateless: it runs `/review:resolve` with
 `--non-interactive`, which replaces every gate (spawn-cap, CONFLICT,
@@ -199,8 +199,8 @@ Build the ordered walk list:
 
 Before acting on the list, run the stamp command again. If it no longer prints
 `<start-stamp>`, report
-`[review:resolve-stack] checkout moved while the stack was read; stopping`
-and end with
+`[review:resolve-stack] checkout moved while the stack was read; stopping` and
+end with
 `ResolveStack: blocking=0 ratelimited=0 aborted=1 not_attempted=0 exit=1`: the
 list may belong to another stack.
 
@@ -270,13 +270,14 @@ snapshot directory or a file. A non-zero exit logs
 and the remaining PRs `not attempted (config changed)`, and goes to
 `### Step 4: Final aggregate summary` (exit `1`) without resolving.
 
-2. **Resolve** — invoke the `Skill` tool with `skill: "review:resolve"` and
-   `args: "<PR#> --non-interactive"`. The skill name is `review:resolve` (the
-   `name:` frontmatter value of `resolve-pr.md`) — NOT the filename
-   `resolve-pr`, which would silently fail to invoke. The `--non-interactive`
-   flag suppresses that command's spawn-cap, CONFLICT, issue-filing,
-   verify-command, and push-confirmation gates so it resolves, commits, and
-   submits without prompting. Its last output line is the contract line
+2. **Resolve** — invoke the `Skill` tool with
+   `skill: "yellow-review:review:resolve-pr"` and
+   `args: "<PR#> --non-interactive"`. Use that exact name (the plugin and file
+   path): the typed `review:resolve` fails with "Unknown skill". The
+   `--non-interactive` flag suppresses that command's spawn-cap, CONFLICT,
+   issue-filing, verify-command, and push-confirmation gates so it resolves,
+   commits, and submits without prompting. Its last output line is the contract
+   line
    `Resolve: <r> resolved, <f> fixed, <i> issues filed, <b> blocking, push=<...>, verify=<...>, ratelimited=<0|1>`
    (`references/review-resolve-stack/resolve-contract.md`). Read `ratelimited`
    only from the LAST line of the output, and only when it fully matches the
@@ -421,7 +422,8 @@ and the remaining PRs `not attempted (config changed)`, and goes to
 
 1b. **Guard the local config** — identical to Graphite step 1b.
 
-2. **Resolve** — invoke the `Skill` tool with `skill: "review:resolve"` and
+2. **Resolve** — invoke the `Skill` tool with
+   `skill: "yellow-review:review:resolve-pr"` and
    `args: "<PR#> --non-interactive"`, exactly as in the Graphite branch above,
    including its `ratelimited=1` rule and its no-contract rule (a missing or
    malformed final `Resolve:` line is `no contract`). `/review:resolve` resolves
@@ -487,9 +489,9 @@ ResolveStack: blocking=<n> ratelimited=<0|1> aborted=<0|1> not_attempted=<n> exi
 `verify skipped` or an inconclusive self-verify. `ratelimited=1` means a
 `Resolve:` line reported it (re-run later). `aborted=1` means item 1b or 3b
 stopped the walk (fix the tree or config first), or Step 2 saw the checkout
-move. `not_attempted` counts the `not attempted (…)` rows; `exit` is
-the exit code. A run without this last line (a pre-flight failure, a failed
-Read, a crash) failed: treat it as `exit=1`.
+move. `not_attempted` counts the `not attempted (…)` rows; `exit` is the exit
+code. A run without this last line (a pre-flight failure, a failed Read, a
+crash) failed: treat it as `exit=1`.
 
 ## Error Handling
 

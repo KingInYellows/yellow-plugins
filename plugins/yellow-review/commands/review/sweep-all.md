@@ -219,9 +219,9 @@ until the summary is printed.
 
 Only after **Proceed** (or **Delete ledgers** in the empty-list exit): for each
 PR number in the prune list, invoke the `Skill` tool with
-`skill: "review:triage"` and the args string `--prune <PR#>`. Triage re-checks
-the PR's state itself and deletes the ledger only when GitHub reports it
-`MERGED` or `CLOSED`, so a stale list never deletes a live ledger.
+`skill: "yellow-review:review:triage"` and the args string `--prune <PR#>`.
+Triage re-checks the PR's state itself and deletes the ledger only when GitHub
+reports it `MERGED` or `CLOSED`, so a stale list never deletes a live ledger.
 
 ### Step 4: Sequential sweep loop
 
@@ -324,11 +324,10 @@ For each iteration:
    item 2. A stop inside the sweep that this check cannot foresee (for example a
    branch mismatch) still reaches item 5b.
 
-2. **Invoke sweep** — invoke the `Skill` tool with `skill: "review:sweep"` and
-   `args: "<PR#>"`. The skill name is `review:sweep` (the value of the `name:`
-   frontmatter field in `sweep.md`) — do NOT use `review:sweep-all` (the name of
-   this command, which would silently fail to invoke) or any directory-based
-   path.
+2. **Invoke sweep** — invoke the `Skill` tool with
+   `skill: "yellow-review:review:sweep"` and `args: "<PR#>"`. Use that exact
+   name (the plugin and file path): the typed `review:sweep` fails with "Unknown
+   skill", and `sweep-all` is this command.
 3. **Record outcome** for the summary table:
    - If the LAST line of the sweep output fully matches
      `^Sweep: skipped \((pr-not-open|branch-mismatch|head-mismatch|head-ignore-unreadable|tracked-here-ignored-on-head|untracked-here-ignored-on-head)\)$`
