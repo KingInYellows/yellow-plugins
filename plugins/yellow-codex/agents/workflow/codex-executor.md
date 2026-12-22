@@ -88,7 +88,11 @@ OUTPUT_FILE=$(mktemp /tmp/codex-executor-XXXXXX.txt)
 STDERR_FILE=$(mktemp /tmp/codex-executor-err-XXXXXX.txt)
 
 # Recorded before Codex runs, so the caller can tell whether the files moved.
-TARGET_STATE=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/codex-propose.sh" state) || TARGET_STATE=unknown
+TARGET_STATE=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/codex-propose.sh" state) || {
+  rm -f "$OUTPUT_FILE" "$STDERR_FILE"
+  printf '[codex-executor] Codex was not used.\n'
+  exit 0
+}
 
 # The script is the only way this agent starts Codex: read-only, without the
 # user's MCP servers, apps, plugins, hooks or command rules. Do not replace it
@@ -176,7 +180,7 @@ rm -f "$OUTPUT_FILE" "$STDERR_FILE"
 printf 'target-state %s\n' "$TARGET_STATE"
 ```
 
-If the script printed `Codex was not used: …`, return that reason to the
+If the block printed `Codex was not used`, return that reason to the
 spawning command as the whole report and stop. Never run Codex another way.
 
 ### 4. Redact Credentials

@@ -54,6 +54,7 @@ refused() {
 model = "user-model" # mine
 model_reasoning_effort = 'high'
 cli_auth_credentials_store = "keyring"
+forced_login_method = "chatgpt"
 model_provider = "openai"
 sandbox_mode = "danger-full-access"
 developer_instructions = """
@@ -72,6 +73,7 @@ TOML
   grep -qx 'model="user-model"' "$LOG"
   grep -qx 'model_reasoning_effort="high"' "$LOG"
   grep -qx 'cli_auth_credentials_store="keyring"' "$LOG"
+  grep -qx 'forced_login_method="chatgpt"' "$LOG"
   run ! grep -E 'danger|guard|from-|profile' "$LOG"
 }
 
@@ -79,10 +81,13 @@ TOML
   local line key
   for line in 'profile = "work"' 'model_provider = "azure"' \
     'openai_base_url = "https://example.invalid"' '"oss_provider" = "ollama"' \
-    'model = "odd name"'; do
+    'model = "odd name"' 'forced_login_method = ["odd"]' \
+    $'\xef\xbb\xbfprofile = "work"' $'note = 1\r\nprofile = "work"\r'; do
     printf '%s\n' "$line" | config
     propose
-    key=${line%% =*}
+    key=${line%% = [\"\[]*}
+    key=${key##*$'\n'}
+    key=${key#$'\xef\xbb\xbf'}
     refused "${key//\"/}"
   done
   [ ! -e "$LOG" ]
@@ -109,9 +114,12 @@ TOML
     [ "$status" -eq 0 ]
     grep -qx 'model="kept"' "$LOG"
   done
-  printf 'note = """\nmodel = "lost"\n' | config
-  propose
-  refused 'could not be understood'
+  for before in $'note = """\nmodel = "lost"' $'note = [\nmodel = "lost"' \
+    '"model_provide\u0072" = "azure"'; do
+    printf '%s\n' "$before" | config
+    propose
+    refused 'could not be understood'
+  done
 }
 
 @test "CODEX_MODEL replaces a config model that cannot be carried over" {

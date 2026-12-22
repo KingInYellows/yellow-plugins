@@ -9,6 +9,7 @@ Claude and are only checked as text here.
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -25,7 +26,7 @@ SHIM = """#!/bin/sh
 [ "$1" = mcp ] && { echo '[]'; exit 0; }
 exec "$PYTHON" -I "$RECORDER" --shim "$@"
 """
-TOOLS = "bash head sed rm cat cp mkdir tr jq grep awk timeout git".split()
+TOOLS = "bash head sed rm cat cp mkdir tr jq grep awk timeout git dirname".split()
 
 
 def shim(args):
@@ -130,6 +131,8 @@ def check_call(args, env):
         "features.plugins=false",
         "features.remote_plugin=false",
         "features.hooks=false",
+        "features.shell_snapshot=false",
+        'shell_environment_policy={inherit="core"}',
     ):
         assert args[args.index(override) - 1] == "-c", override
     assert not any("write" in arg for arg in args[:-1])
@@ -177,7 +180,44 @@ def exercise(tmp, nested, outcome):
     assert calls[0] == calls[-1]
     check_answer(result, nested, outcome, retried)
     label = "target-state" if nested else "base-state"
-    assert f"{label} unknown" not in result.stdout and label in result.stdout
+    token = re.search(rf"^{label} (\S+)$", result.stdout, re.M)[1]
+    if not nested:
+        check_target(repo, env, token)
+
+
+def run_block(body, repo, env):
+    return subprocess.run(
+        ["/bin/bash", "-c", body],
+        cwd=repo,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+
+
+def check_target(repo, env, token):
+    """Run the check of Step 6 on the same, an edited and an unreadable target."""
+    body = fence(RESCUE, "### Step 6: User Approval").replace("<base-state>", token)
+    assert run_block(body, repo, env).stdout == "target unchanged\n"
+    (repo / "color.txt").write_text("blue\n")
+    assert run_block(body, repo, env).stdout == "target changed\n"
+    (repo / ".git").rename(repo / "gone")
+    result = run_block(body, repo, env)
+    assert result.stdout == "target unreadable\n"
+    assert "could not be read" in result.stderr
+
+
+def check_no_state(tmp, nested):
+    """Codex must not start when the state of the files cannot be recorded."""
+    repo, env = make_fixture(tmp, "success")
+    (repo / ".git").rename(tmp / "gone")
+    result = run_block(block(tmp, nested), repo, env)
+    assert "not a Git working tree" in result.stderr, result
+    assert "Codex was not used" in result.stdout
+    assert not Path(env["LOG"]).read_text()
+    assert not list(tmp.glob("codex-*"))
 
 
 def check_parent_order():
@@ -202,3 +242,5 @@ if __name__ == "__main__":
             with TemporaryDirectory() as folder:
                 exercise(Path(folder), is_nested, case)
             print("nested" if is_nested else "direct", case, "ok")
+        with TemporaryDirectory() as folder:
+            check_no_state(Path(folder), is_nested)

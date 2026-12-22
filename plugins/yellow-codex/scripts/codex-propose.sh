@@ -12,7 +12,8 @@
 # case <output-file> is empty.
 #
 # `state` prints one token for the checked-out commit plus every tracked and
-# untracked, non-ignored file. A changed token means the target moved.
+# untracked, non-ignored file. A changed token means the target moved. On
+# failure it prints a reason on stderr and exits 1.
 #
 # Why these flags (observed on codex-cli 0.140.0 and 0.179.0):
 #   -c 'mcp_servers={}'   merges into the configured table and removes nothing,
@@ -23,6 +24,11 @@
 #                         even with -s read-only.
 #   features.*=false      apps and plugins come from the account, and hooks
 #                         from hooks.json, so ignoring config.toml is not enough.
+#   shell_environment_policy  replaces the user's own policy, which goes with
+#                         config.toml: commands get only basics such as PATH.
+#                         0.140.0 skips the policy while shell_snapshot is on.
+# <repo>/.codex/config.toml needs no routing check: Codex itself ignores
+# model_provider, the base URLs and profile there.
 set -uo pipefail
 
 readonly EXIT_NOT_ISOLATED=78
@@ -37,7 +43,7 @@ not_isolated() {
 # Only top-level keys count, so stop at the first table header. Print `unclear`
 # when a string or bracket is still open at the end of the file.
 inherited_settings() {
-  awk '
+  LC_ALL=C awk '
     # Follow strings, comments and brackets, so that a value spread over several
     # lines is not read as settings. `quote` is the open delimiter, if any.
     function scan(line,    i, c) {
@@ -63,12 +69,15 @@ inherited_settings() {
       if (length(quote) == 1) quote = ""
     }
     {
+      if (NR == 1) sub(/^\357\273\277/, "")
       sub(/\r$/, "")
       continued = (quote != "" || depth > 0)
       if (!continued && /^[ \t]*\[/) exit
       scan($0)
       if (continued) next
     }
+    # A quoted key can spell any name with escapes.
+    /^[ \t]*"[^"]*\\/ { print "unclear"; exit }
     match($0, /^[ \t]*["\047]?[A-Za-z_]+["\047]?[ \t]*=/) {
       key = substr($0, RSTART, RLENGTH)
       value = substr($0, RSTART + RLENGTH)
@@ -78,7 +87,7 @@ inherited_settings() {
         print "stop\t" key
       } else if (key == "model_provider") {
         if (value !~ /^["\047]openai["\047][ \t]*(#.*)?$/) print "stop\t" key
-      } else if (key ~ /^(model|model_reasoning_effort|cli_auth_credentials_store)$/) {
+      } else if (key ~ /^(model|model_reasoning_effort|cli_auth_credentials_store|forced_login_method|forced_chatgpt_workspace_id)$/) {
         if (match(value, /^("[A-Za-z0-9._:\/-]+"|\047[A-Za-z0-9._:\/-]+\047)/) &&
             substr(value, RLENGTH + 1) ~ /^[ \t]*(#.*)?$/)
           print "keep\t" key "=\"" substr(value, 2, RLENGTH - 2) "\""
@@ -95,10 +104,14 @@ run() {
   local config="${CODEX_HOME:-$HOME/.codex}/config.toml"
   local empty_home servers settings='' action setting status=0
   local -a args=(-c features.apps=false -c features.plugins=false
-    -c features.remote_plugin=false -c features.hooks=false)
+    -c features.remote_plugin=false -c features.hooks=false
+    -c features.shell_snapshot=false -c 'shell_environment_policy={inherit="core"}')
 
   : >|"$output_file"
   : >|"$events_file"
+
+  command -v timeout >/dev/null 2>&1 ||
+    not_isolated 'the timeout command is missing (GNU coreutils).'
 
   # What is left once the user's config is out of the way: system or managed
   # config can still add MCP servers. An empty CODEX_HOME shows only those.
@@ -159,6 +172,8 @@ no_repo_programs() {
   }
   override core.fsmonitor false
   override core.hooksPath /dev/null
+  # A split index would write a shared file into the repository.
+  override core.splitIndex false
   while IFS= read -r -d '' key; do
     name=${key%.*}
     override "$name.clean" ''
@@ -186,39 +201,48 @@ unhide_edits() {
     git -c core.sparseCheckout=false update-index -z --no-skip-worktree --stdin <"$marked"
 }
 
+no_state() {
+  printf '[yellow-codex] The state of the files could not be read: %s\n' "$1" >&2
+  [ -z "${scratch:-}" ] || rm -rf -- "$scratch"
+  exit 1
+}
+
 # Hash the working tree through a throwaway index and object store, so the
 # repository itself is not touched.
 state() {
-  local scratch index objects head tree script submodules status=0
+  local scratch='' index objects head tree script submodules
   script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/${BASH_SOURCE[0]##*/}"
-  cd "$(git rev-parse --show-toplevel)" 2>/dev/null || return 1
-  index=$(git rev-parse --git-path index) &&
-    objects=$(git rev-parse --git-path objects) &&
-    objects=$(cd "$objects" && pwd) || return 1
+  { head=$(git rev-parse --show-toplevel 2>/dev/null) && cd "$head"; } ||
+    no_state 'this is not a Git working tree.'
+  {
+    index=$(git rev-parse --git-path index) &&
+      objects=$(git rev-parse --git-path objects) && objects=$(cd "$objects" && pwd)
+  } || no_state 'Git has no object store here.'
   head=$(git rev-parse --verify --quiet HEAD) || head=unborn
-  scratch=$(mktemp -d "${TMPDIR:-/tmp}/codex-propose-XXXXXX") || return 1
-  no_repo_programs || {
-    rm -rf -- "$scratch"
-    return 1
-  }
-  mkdir "$scratch/objects"
+  { scratch=$(mktemp -d "${TMPDIR:-/tmp}/codex-propose-XXXXXX") && mkdir "$scratch/objects"; } ||
+    no_state 'could not create a temporary directory.'
+  no_repo_programs ||
+    no_state 'Git filters and hooks could not be switched off (needs Git 2.31).'
   # Git compares file times with the index's own, so keep that time.
-  [ ! -f "$index" ] || cp -p -- "$index" "$scratch/index"
+  [ ! -f "$index" ] || cp -p -- "$index" "$scratch/index" ||
+    no_state 'the Git index could not be copied.'
   tree=$(
     export GIT_INDEX_FILE="$scratch/index" GIT_OBJECT_DIRECTORY="$scratch/objects" \
       GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects${GIT_ALTERNATE_OBJECT_DIRECTORIES:+:$GIT_ALTERNATE_OBJECT_DIRECTORIES}"
-    unhide_edits && git -c core.sparseCheckout=false add -A >/dev/null 2>&1 && git write-tree
-  ) || status=1
+    { unhide_edits && git -c core.sparseCheckout=false add -A; } >/dev/null 2>"$scratch/errors" &&
+      git write-tree 2>>"$scratch/errors"
+  ) || no_state "$(grep -m1 -E '^(error|fatal):' "$scratch/errors" || echo 'git add failed.')"
   rm -rf -- "$scratch"
-  [ "$status" -eq 0 ] || return 1
   # The tree holds only a submodule's commit, so add each one's own state.
   submodules=''
   if [ -f .gitmodules ]; then
     # The child shell expands the variable.
     # shellcheck disable=SC2016
     submodules=$(CODEX_PROPOSE="$script" git submodule --quiet foreach \
-      'bash "$CODEX_PROPOSE" state' 2>/dev/null) || return 1
-    submodules=:$(printf '%s' "$submodules" | git hash-object --stdin) || return 1
+      'bash "$CODEX_PROPOSE" state' 2>/dev/null) ||
+      no_state 'a submodule could not be read.'
+    submodules=:$(printf '%s' "$submodules" | git hash-object --stdin) ||
+      no_state 'git hash-object failed.'
   fi
   printf '%s:%s%s\n' "$head" "$tree" "$submodules"
 }

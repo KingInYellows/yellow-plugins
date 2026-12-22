@@ -137,7 +137,12 @@ current files. If a diagnosis needs a build or test that writes files, name
 that check under a Limitations heading instead of guessing its result."
 
 # Recorded before Codex runs, so Step 6 can tell whether the files moved.
-BASE_STATE=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/codex-propose.sh" state) || BASE_STATE=unknown
+# Without it no proposal could be applied, so do not start Codex.
+BASE_STATE=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/codex-propose.sh" state) || {
+  rm -f "$OUTPUT_FILE" "$STDERR_FILE" "<task-desc-file>"
+  printf '[yellow-codex] Codex was not used.\n'
+  exit 1
+}
 
 # The script is the only way this command starts Codex: read-only, without
 # the user's MCP servers, apps, plugins, hooks or command rules. Do not
@@ -360,8 +365,9 @@ If "Apply all" or "Review each", first check that the files are still the ones
 Codex read. Substitute the token printed after `base-state` in Step 4:
 
 ```bash
-CURRENT_STATE=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/codex-propose.sh" state) || CURRENT_STATE=unreadable
-if [ "$CURRENT_STATE" = "<base-state>" ]; then
+if ! CURRENT_STATE=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/codex-propose.sh" state); then
+  printf 'target unreadable\n'
+elif [ "$CURRENT_STATE" = "<base-state>" ]; then
   printf 'target unchanged\n'
 else
   printf 'target changed\n'
@@ -370,8 +376,12 @@ fi
 
 On `target changed`, apply nothing. Tell the user that the commit or the files
 moved since Codex read them, and offer to run the rescue again or discard the
-proposal. On `target unchanged`:
+proposal. On `target unreadable`, apply nothing and report the printed reason.
+On `target unchanged`:
 
+- The check does not cover git-ignored files, so read each file right before
+  editing it. If the lines that the diff removes or keeps are not there, or a
+  file that it creates already exists, skip that change and tell the user
 - Apply exactly the approved changes using the Edit tool (NOT Codex direct write)
 - After applying, run relevant tests to verify the fix
 - If tests pass, report success
@@ -404,6 +414,7 @@ If changes were applied, suggest running the full test suite.
 | Auth failure (exit 2, no parse error on stderr) | "Authentication failed" | Suggest /codex:setup |
 | Rate limit | Retry once after 5s | Report if still limited |
 | Isolation not shown (exit 78) | The reason the script printed | Report it and stop. Never run Codex another way |
+| File state unreadable (Step 4 or 6) | The reason the script printed | Before Codex: stop. Before applying: apply nothing |
 | Files changed before applying | "The files moved since Codex read them" | Apply nothing, offer a new rescue |
 | Empty output | "Codex returned no analysis" | Report, suggest retry |
 | Applied changes break tests | Report failures, offer revert | User decides |
