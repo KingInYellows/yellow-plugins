@@ -199,6 +199,8 @@ the reference.
   byte-identical copies
 - `review-report-only.js` — whether the active yellow-review supports
   `--report-only`; `/flow:work` Phase 5 skips the review unless it says so
+- `codex-target-state.js` — whether the files are still the ones Codex read;
+  `/flow:work` applies a Codex rescue proposal only on `target unchanged`
 - `context-observer.py`, `statusline-settings.py` (only writer of
   `statusLine.command`), `jev-category-eval.py` (manual, offline)
 - `run-research-helper.sh` — check `claude plugin list --json` at the Git root
