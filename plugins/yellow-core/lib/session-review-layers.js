@@ -239,6 +239,9 @@ function overwritten(commits) {
     for (let i = 0; i + 1 < fields.length; i += 2) {
       // Git leaves the directory of a submodule alone.
       if (fields[i].split(' ')[1] === '160000') continue;
+      // This name isn't UTF-8, so its file can't be looked up.
+      if (fields[i + 1].includes('\uFFFD'))
+        return `a branch adds a file whose name can't be checked (${fields[i + 1]})`;
       const parts = fields[i + 1].split('/');
       for (let n = 1; n <= parts.length; n += 1) {
         const at = parts.slice(0, n).join('/');
@@ -943,13 +946,17 @@ function check(run, branch) {
       'another branch or commit was checked out during the fix'
     );
   }
+  const stopped = stack.find((l) => l.step === 'stopped');
+  if (stopped)
+    throw new Stop(
+      `${stopped.branch} in the same stack stopped: ${stopped.reason}`
+    );
   const problem =
     layer.held ||
     treeProblem(state) ||
     problemOf(() => notReviewed(state, stack));
   if (!problem) return { status: 'OK', branch };
-  if (layer.step === 'pending' && !stack.some((l) => l.step === 'stopped'))
-    return stopLayer(state, layer, problem);
+  if (layer.step === 'pending') return stopLayer(state, layer, problem);
   throw new Stop(problem);
 }
 

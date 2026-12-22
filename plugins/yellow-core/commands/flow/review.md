@@ -306,8 +306,8 @@ across branch diffs:
 
 ```bash
 # Branch N's own change, then branch N+1's
-git diff '<from N>' '<to N>' -- '*.ts' '*.js' | grep -E '^\+.*export '
-git diff '<from N+1>' '<to N+1>' -- '*.ts' '*.js' | grep -E '^\+.*import.*from'
+git diff --no-ext-diff --no-textconv '<from N>' '<to N>' -- '*.ts' '*.js' | grep -E '^\+.*export '
+git diff --no-ext-diff --no-textconv '<from N+1>' '<to N+1>' -- '*.ts' '*.js' | grep -E '^\+.*import.*from'
 ```
 
 Adapt grep patterns for the project's language (Python imports, Go imports, Rust
@@ -353,11 +353,12 @@ After all three dimensions produce findings:
    ```
 
    On `STOP` (uncommitted changes, detached HEAD, unfinished rebase), report
-   `reason`, change nothing and go to Step 10. When another review holds the
-   worktree, ask whether it has ended. Only after a yes, run `release` as in 5
-   with that review's run and `begin` again. Put `remote` from the result in the
-   GitHub commands below, because the runtime would otherwise use
-   `remote.pushDefault`, which can be a fork.
+   `reason`, change nothing, print Step 10 and end there, without a review
+   document: writing one could replace the user's unsaved edits. When another
+   review holds the worktree, ask whether it has ended. Only after a yes, run
+   `release` as in 5 with that review's run and `begin` again. Put `remote` from
+   the result in the GitHub commands below, because the runtime would otherwise
+   use `remote.pushDefault`, which can be a fork.
 
    **Ask before the first checkout**, always. Tests, Git hooks and content
    filters can run the branches' code with the user's access, and others may

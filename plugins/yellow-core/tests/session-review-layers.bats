@@ -676,6 +676,8 @@ GH
   h resume feat/a | jq -e '.status == "OK"'
   git checkout -q feat/b && git rebase -q -X theirs feat/a && git checkout -q feat/a
   h stop feat/a --reason 'restack: failed' | jq -e '.resumeAt == "remote"'
+  # No checkout into this stack any more, although the tree is clean.
+  h check feat/b | jq -e '.status == "STOP" and (.reason | startswith("feat/a in the same stack stopped"))'
   h finish | jq -e '.status == "STOP" and (.held | length) == 1 and .submit == [] and .restack == [] and .layers[0].step == "stopped" and .layers[0].reason == "restack: failed"'
 }
 
@@ -727,6 +729,15 @@ GH
   [[ "$(h check feat/a | jq -r .reason)" == *'overwrite local files'*'(conf/x/.env)' ]]
   [ "$(cat conf/x/.env)" = mine ]
   rm conf/x/.env
+  # A name that isn't UTF-8 can't be compared with the files here.
+  git checkout -q feat/b && odd="$(printf 'caf\351')"
+  if : >"$odd" 2>/dev/null; then
+    git add "$odd" && git commit -qm odd && pr 2 feat/b feat/a && git checkout -q main
+    h pin feat/a feat/b >/dev/null
+    h begin graphite >/dev/null
+    [[ "$(h check feat/a | jq -r .reason)" == *"name can't be checked"* ]]
+    git checkout -q feat/b && git reset -q --hard HEAD~1 && pr 2 feat/b feat/a
+  fi
   # The same for the branch that the review started on.
   git checkout -q feat/b
   h pin feat/a feat/b >/dev/null
@@ -790,6 +801,10 @@ GH
   git checkout -q feat/a && printf 'new\n' >new.txt && git add new.txt && git commit -qm new
   pr 1 feat/a main
   h pin feat/a feat/b | jq -e '.aggregates[0].outdated == ["feat/a"]'
+}
+
+@test "no diff in the command runs a configured diff program" {
+  ! grep -nE '^ *git diff ' "$REVIEW" | grep -v -- '--no-ext-diff --no-textconv'
 }
 
 @test "the command asks for the provider first and never switches to read" {
