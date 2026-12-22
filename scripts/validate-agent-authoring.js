@@ -1537,7 +1537,6 @@ const SKILL_DISPATCH_KNOWN_FAILURES = new Map([
     'yellow-core/commands/flow/plan.md',
     new Set(['flow:spec', 'flow:work', 'flow:deepen-plan']),
   ],
-  ['yellow-core/commands/flow/review.md', new Set(['review:pr'])],
   ['yellow-core/commands/flow/work.md', new Set(['linear:sync', 'review:pr'])],
 ]);
 
