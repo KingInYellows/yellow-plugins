@@ -456,8 +456,10 @@ every later PR. The compounder drafts one learning per call, so go one PR at a
 time: for each PR that reached sub-step 14 with P0/P1/P2 findings, print its own
 `review-findings` block, with `#<PR>` in front of each file, and make Step 9a's
 `Skill` call (`/flow:compound --from-caller`), which asks before it writes. On
-failure, log a warning and go on to the next PR. Name the saved files in Step 5:
-they stay uncommitted on the last PR's branch.
+failure, log a warning and go on to the next PR. The checkout is the last PR's
+branch, so say above each earlier PR's block that a file missing here may exist
+on that PR's branch: keep the path, marked "in PR #<PR>". Name the saved files
+in Step 5: they stay uncommitted on the last PR's branch.
 
 ### Step 5: Final Summary
 

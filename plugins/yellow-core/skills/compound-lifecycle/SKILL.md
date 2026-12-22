@@ -263,8 +263,11 @@ under "Applied".
    Verify it exists. After a cancel, a skip or an unsaved doc, archive nothing
    and record the entries as "kept, no successor saved".
 4. If the saved path is itself one of the sources, `/flow:compound` amended that
-   entry. Leave it live and archive only the others. Archive each remaining
-   source entry: `mv` from
+   entry. For Consolidate, leave it live and archive only the others. For
+   Replace, archive nothing and record "source amended, not replaced".
+   Read each remaining source entry again. One that no longer matches the body
+   sent in item 1 changed during the approval: leave it live and record "kept,
+   changed since the draft". Archive the others: `mv` from
    `docs/solutions/<category>/<slug>.md` to
    `docs/solutions/archived/<category>/<slug>.md`. Preserve the
    directory structure — `archived/` mirrors the live tree's
