@@ -291,6 +291,7 @@ tab indentation|jobs:\n  build:\n    runs-on: ubuntu-latest\n\tsteps: []\n
 inconsistent job indentation|jobs:\n    a:\n      steps: []\n  build:\n    runs-on: ubuntu-latest\n
 duplicate job|jobs:\n  build:\n    runs-on: ubuntu-latest\n  build:\n    runs-on: ubuntu-latest\n
 job is not a plain block|jobs:\n  build: {runs-on: ubuntu-latest}\n
+job is not a plain block|jobs:\n  build: &b # used by:\n    runs-on: ubuntu-latest\n    steps: []\n  other: *b\n
 empty job|jobs:\n  build:\n  other:\n    steps: []\n
 no runs-on|jobs:\n  build:\n    steps: []\n
 duplicate runs-on|jobs:\n  build:\n    runs-on: ubuntu-latest\n    runs-on: ubuntu-latest\n

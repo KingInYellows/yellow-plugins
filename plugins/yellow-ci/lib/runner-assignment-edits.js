@@ -86,7 +86,8 @@ function locate(text, job) {
   if (named.length !== 1)
     throw new Error(named.length ? 'duplicate job' : 'job not found');
   const start = named[0];
-  if (!/:\s*(#[^\n]*)?$/.test(lines[start]))
+  // Match from the key: a comment may end in `:` after an anchor or a tag.
+  if (!/^\s*(["']?)[^"':]+\1\s*:\s*(#[^\n]*)?$/.test(lines[start]))
     throw new Error('job is not a plain block');
   const stop = heads.find((i) => i > start) ?? end;
   const body = [];
