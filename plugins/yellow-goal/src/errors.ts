@@ -63,6 +63,11 @@ const MAX_STDERR_EXCERPT = 1000;
 
 /** Bounds the redaction work on untrusted text. */
 const MAX_STDERR_SCAN_BYTES = 16_384;
+/**
+ * When the start was discarded, the first word may be part of a secret, or of
+ * the marker before one, as in `password = value`.
+ */
+const CUT_START = /^(?:\S* ?){3}/;
 const REDACTED = '[REDACTED]';
 /** Shorter values, such as a flag set to `1`, are not credentials. */
 const MIN_SECRET_LENGTH = 8;
@@ -86,7 +91,7 @@ const SECRET_PATTERNS: readonly RegExp[] = [
 export interface StderrExcerptOptions {
   /** The child's environment; its credential values are redacted verbatim. */
   readonly env?: NodeJS.ProcessEnv;
-  /** The start was discarded, so the first word may be part of a secret. */
+  /** The start was discarded, so the first words are dropped too. */
   readonly cut?: boolean;
 }
 
@@ -119,13 +124,14 @@ export function stderrExcerpt(
   { env = {}, cut = false }: StderrExcerptOptions = {}
 ): string | undefined {
   if (!stderr) return undefined;
-  let text = stderr
+  const spaced = stderr
     .subarray(-MAX_STDERR_SCAN_BYTES)
     .toString('utf8')
     .replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ');
+  let text = redactSecrets(spaced, env).replace(/-{3,}/g, '--');
   if (cut || stderr.length > MAX_STDERR_SCAN_BYTES)
-    text = text.replace(/^\S*/, '');
-  text = redactSecrets(text, env).replace(/-{3,}/g, '--').trim();
+    text = text.replace(CUT_START, '');
+  text = text.trim();
   return text ? text.slice(-MAX_STDERR_EXCERPT) : undefined;
 }
 

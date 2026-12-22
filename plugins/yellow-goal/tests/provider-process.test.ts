@@ -208,7 +208,7 @@ describe('spawnProtocolChild', () => {
     it('redacts stderr, also where the kept tail starts inside a secret', async () => {
       const key = `sk-ant-${'Ab1'.repeat(12)}`;
       const err: unknown = await spawn(
-        "process.stdout.write('a\\n'); setTimeout(() => process.stderr.write('Z'.repeat(9000) + ' key ' + process.env.ANTHROPIC_API_KEY), 100)",
+        "process.stdout.write('a\\n'); setTimeout(() => process.stderr.write('Z'.repeat(9000) + ' the engine key ' + process.env.ANTHROPIC_API_KEY), 100)",
         {
           env: { ...process.env, ANTHROPIC_API_KEY: key },
           onStdout: reject,

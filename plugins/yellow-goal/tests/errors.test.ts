@@ -76,13 +76,22 @@ describe('stderrExcerpt', () => {
     );
   });
 
-  it('redacts before it shortens, and drops a word that was cut', () => {
+  it('redacts before it shortens, and drops the words at a cut', () => {
     const secret = `sk-ant-${body}`;
     const long = Buffer.from(`${secret} ${'y'.repeat(980)}`);
     expect(stderrExcerpt(long)).not.toContain('Ab1');
-    expect(stderrExcerpt(Buffer.from(`${body} end`), { cut: true })).toBe(
-      'end'
-    );
+    for (const start of [
+      body,
+      `Bearer ${body}`,
+      `arer ${body}`,
+      `ssword = ${body}`,
+    ]) {
+      const text = stderrExcerpt(Buffer.from(`${start} and at the end`), {
+        cut: true,
+      });
+      expect(text).toMatch(/the end$/);
+      expect(text).not.toContain(body);
+    }
   });
 
   it('scans only the end of a long stderr', () => {
@@ -90,9 +99,9 @@ describe('stderrExcerpt', () => {
     const text = `${body}\n`.repeat(1000);
     expect(
       stderrExcerpt(
-        Buffer.from(`${text}${dashes}END PRIVATE KEY${dashes}\nfailed`)
+        Buffer.from(`${text}${dashes}END PRIVATE KEY${dashes}\nit has failed`)
       )
-    ).toBe('[REDACTED] failed');
+    ).toBe('failed');
   });
 
   it('cannot close the fence it is shown in', () => {
