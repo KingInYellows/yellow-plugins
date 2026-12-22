@@ -82,6 +82,27 @@ describe('validate-agent-authoring RULE 25 (disable-model-invocation)', () => {
     expect(stderr).toContain('alpha/commands/alpha/run.md sets');
   });
 
+  it.each([
+    ['a skill: value', 'Invoke `skill: "alpha:alpha:run"` next.'],
+    ['a Skill-tool line', 'Run `alpha:alpha:run` with the Skill tool.'],
+  ])('fails when %s uses the plugin and path name', (_label, body) => {
+    notice(dir, 'alpha', '/alpha:run');
+    writeAgent(
+      dir,
+      'alpha/commands/alpha/run.md',
+      command('alpha:run', DISABLED)
+    );
+    writeAgent(
+      dir,
+      'beta/commands/beta/chain.md',
+      command('beta:chain', '', body)
+    );
+    const { status, stderr } = runValidator(dir);
+    expect(status).toBe(1);
+    expect(stderr).toContain('beta/commands/beta/chain.md: RULE 25');
+    expect(stderr).toContain('alpha/commands/alpha/run.md sets');
+  });
+
   it('ignores a dispatch shown inside a code fence', () => {
     notice(dir, 'alpha', '/alpha:run');
     writeAgent(
@@ -215,7 +236,7 @@ describe('validate-agent-authoring RULE 25 (disable-model-invocation)', () => {
     writeAgent(
       dir,
       'beta/commands/beta/chain.md',
-      command('beta:chain', '', 'Invoke `skill: "alpha:run"` next.')
+      command('beta:chain', '', 'Invoke `skill: "alpha:alpha:run"` next.')
     );
     expect(runValidator(dir).status).toBe(0);
   });

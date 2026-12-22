@@ -1382,7 +1382,9 @@ function validateSkillWrapperDrift(commandFiles, errors) {
 // `ci:setup`). A skill is `<plugin>:<name:>`, else `<plugin>:<directory>`.
 // `declared` is false when the name came from the path: RULE 18 indexes only
 // declared skill names. `primary` is false for the generated codex/ and
-// cursor/ skill copies, which repeat every skill name.
+// cursor/ skill copies, which repeat every skill name. `dispatchId` is the name
+// the Skill tool resolves, which for a command is not its typed `name:` (see
+// RULE 18).
 function entryPointId(filePath, kind) {
   const parts = path.relative(PLUGINS_DIR, filePath).split(path.sep);
   const plugin = parts[0];
@@ -1402,6 +1404,7 @@ function entryPointId(filePath, kind) {
       name,
       pathName,
       id: name,
+      dispatchId: `${plugin}:${pathName}`,
       declared: Boolean(declared),
       primary: true,
     };
@@ -1412,14 +1415,22 @@ function entryPointId(filePath, kind) {
     plugin,
     name,
     id: `${plugin}:${name}`,
+    dispatchId: `${plugin}:${name}`,
     pathName,
     declared: Boolean(declared),
     primary: parts.length === 4 && parts[1] === 'skills',
   };
 }
 
-// RULE 18 — namespaced `skill:` dispatch targets must resolve to a real
-// command `name:`.
+// RULE 18 — namespaced `skill:` dispatch targets must be a name the Skill tool
+// resolves.
+//
+// For a command that is `<plugin>:<path under commands/>`, e.g.
+// `yellow-review:review:review-pr` for commands/review/review-pr.md. The typed
+// form `review:pr` (its `name:`) fails with "Unknown skill". Probed on Claude
+// Code 2.1.355 with a scripted local model: every two-part command name was
+// refused and every plugin + path name launched (CLAUDE-474). An earlier
+// version of this rule indexed `name:` and so required the failing form.
 //
 // RULE 17 above cannot do this and never could: its SKILL_REF_RE character
 // class `[a-zA-Z0-9_-]` EXCLUDES the colon, so a namespaced value like
@@ -1440,7 +1451,7 @@ function entryPointId(filePath, kind) {
 //     false positives). Here they are the intended subjects.
 //   - Resolves against EVERY plugin's commands, not the owning plugin's.
 //     Cross-plugin dispatch is the normal case: yellow-linear dispatches
-//     `flow:plan`, yellow-review dispatches `flow:compound`.
+//     `yellow-core:flow:plan`.
 //   - Only namespaced values (containing `:`) are checked. Bare names stay
 //     RULE 17's business, so the two rules never double-report the same value.
 //
@@ -1501,13 +1512,42 @@ const SKILL_DISPATCH_PLACEHOLDER_ALLOWLIST = new Map([
   ],
 ]);
 
+// Dispatches that still use a command's typed name, which the Skill tool
+// refuses (CLAUDE-474). Keyed by declaring file. Remove an entry in the change
+// that fixes the dispatch: the check below reports entries that no longer
+// apply. Do not add to this list.
+const SKILL_DISPATCH_KNOWN_FAILURES = new Map([
+  [
+    'yellow-core/commands/flow/pick-next-shell.md',
+    new Set(['flow:expand-shell', 'flow:deepen-plan', 'flow:compound']),
+  ],
+  [
+    'yellow-core/commands/flow/plan.md',
+    new Set(['flow:spec', 'flow:work', 'flow:deepen-plan']),
+  ],
+  ['yellow-core/commands/flow/review.md', new Set(['review:pr'])],
+  ['yellow-core/commands/flow/work.md', new Set(['linear:sync', 'review:pr'])],
+  [
+    'yellow-review/commands/review/resolve-stack.md',
+    new Set(['review:resolve']),
+  ],
+  [
+    'yellow-review/commands/review/sweep-all.md',
+    new Set(['review:triage', 'review:sweep']),
+  ],
+  [
+    'yellow-review/commands/review/sweep.md',
+    new Set(['review:pr', 'review:resolve', 'review:triage']),
+  ],
+]);
+
 /**
  * Index every dispatchable namespaced target under PLUGINS_DIR.
  *
  * TWO kinds, and missing either one makes the rule wrong:
  *
- *   1. Command `name:` frontmatter — e.g. `flow:work`, `review:pr`. Already
- *      namespaced in the file itself.
+ *   1. Commands, as `<plugin>:<path under commands/>` — e.g.
+ *      `yellow-core:flow:work`. Not the `name:` frontmatter (see above).
  *   2. Plugin-qualified SKILL ids — `<plugin>:<skill-dir>`, e.g.
  *      `gt-workflow:stack-decomposition-format`. This is the documented
  *      Skill-tool form for plugin skills (the reviewer agents in
@@ -1528,12 +1568,12 @@ function buildDispatchTargetIndex(commandFiles, skillFiles) {
   const index = new Map();
 
   for (const filePath of commandFiles) {
-    index.set(entryPointId(filePath, 'command').id, filePath);
+    index.set(entryPointId(filePath, 'command').dispatchId, filePath);
   }
 
   for (const filePath of skillFiles) {
-    // Every layout counts, so nested copies (e.g. codex/skills/<name>/)
-    // resolve the same way; the first file found keeps the id.
+    // Claude Code loads only skills/<name>/, not the generated codex/ and
+    // cursor/ copies.
     //
     // The skill half comes from the frontmatter `name:`, NOT the directory.
     // `name:` is the runtime identifier; the directory is only where the file
@@ -1546,8 +1586,8 @@ function buildDispatchTargetIndex(commandFiles, skillFiles) {
     // missing `name:` as a hard error instead — RULE 15's sub-rules are all
     // warning-tier and none of them checks `name:`, so nothing else catches it.
     const entry = entryPointId(filePath, 'skill');
-    if (!entry.declared) continue;
-    if (!index.has(entry.id)) index.set(entry.id, filePath);
+    if (!entry.declared || !entry.primary) continue;
+    if (!index.has(entry.dispatchId)) index.set(entry.dispatchId, filePath);
   }
 
   return index;
@@ -1572,6 +1612,12 @@ function validateSkillDispatchResolution(markdownFiles, commandFiles, skillFiles
   }
 
   const dispatchTargets = buildDispatchTargetIndex(commandFiles, skillFiles);
+  const typedNames = new Map();
+  for (const filePath of commandFiles) {
+    const { id, dispatchId } = entryPointId(filePath, 'command');
+    typedNames.set(id, [...(typedNames.get(id) || []), dispatchId]);
+  }
+  const usedKnownFailures = new Set();
 
   for (const filePath of markdownFiles) {
     const content = readText(filePath);
@@ -1611,11 +1657,26 @@ function validateSkillDispatchResolution(markdownFiles, commandFiles, skillFiles
     for (const target of seen) {
       if (dispatchTargets.has(target)) continue;
       if (allowedPlaceholders && allowedPlaceholders.has(target)) continue;
+      const working = typedNames.get(target);
+      if (working) {
+        const known = SKILL_DISPATCH_KNOWN_FAILURES.get(pluginsRelPath);
+        if (known && known.has(target)) {
+          usedKnownFailures.add(`${pluginsRelPath}\0${target}`);
+          continue;
+        }
+        errors.push(
+          `${relative(filePath)}: RULE 18 — dispatches \`skill: "${target}"\`, ` +
+            `the name a user types. The Skill tool rejects it with "Unknown ` +
+            `skill"; use the plugin and file path: ` +
+            `${working.map((name) => `\`skill: "${name}"\``).join(' or ')}.`
+        );
+        continue;
+      }
       errors.push(
         `${relative(filePath)}: RULE 18 — dispatches \`skill: "${target}"\` ` +
-          `but nothing under plugins/ provides it: no command declares ` +
-          `\`name: ${target}\`, and no plugin skill resolves as ` +
-          `\`<plugin>:<skill-dir>\`. Either the target was renamed and this ` +
+          `but nothing under plugins/ provides it: no command has that ` +
+          `\`<plugin>:<path under commands/>\`, and no plugin skill resolves ` +
+          `as \`<plugin>:<name>\`. Either the target was renamed and this ` +
           `caller was missed, or the name is a typo — this dispatch fails ` +
           `at runtime.`
       );
@@ -1633,7 +1694,20 @@ function validateSkillDispatchResolution(markdownFiles, commandFiles, skillFiles
   const fixtureRun = Boolean(process.env.VALIDATE_PLUGINS_DIR);
   const strict = !fixtureRun || process.env.VALIDATE_PLACEHOLDER_ALLOWLIST_STRICT === '1';
   if (strict) {
-    for (const [relPath, placeholders] of SKILL_DISPATCH_PLACEHOLDER_ALLOWLIST) {
+    for (const [relPath, targets] of SKILL_DISPATCH_KNOWN_FAILURES) {
+      for (const target of targets) {
+        if (usedKnownFailures.has(`${relPath}\0${target}`)) continue;
+        errors.push(
+          `${relPath}: RULE 18 — no longer dispatches \`skill: "${target}"\`. ` +
+            `Remove it from SKILL_DISPATCH_KNOWN_FAILURES ` +
+            `(scripts/validate-agent-authoring.js).`
+        );
+      }
+    }
+    for (const [
+      relPath,
+      placeholders,
+    ] of SKILL_DISPATCH_PLACEHOLDER_ALLOWLIST) {
       const absPath = path.join(PLUGINS_DIR, ...relPath.split('/'));
       if (!fs.existsSync(absPath)) {
         errors.push(
@@ -1967,10 +2041,25 @@ function validateModelInvocationFlag(files, errors, warnings) {
   );
   if (disabled.size === 0) return;
 
+  const dispatchIds = new Map(
+    [...disabled].map(([id, filePath]) => [
+      id,
+      entryPointId(
+        filePath,
+        commandFiles.includes(filePath) ? 'command' : 'skill'
+      ).dispatchId,
+    ])
+  );
+  const disabledByDispatchId = new Map(
+    [...disabled].map(([id, filePath]) => [dispatchIds.get(id), filePath])
+  );
+
   const report = (callerLabel, how, target, plugin) => {
     // A bare skill name resolves within the caller's own plugin.
     const targetPath =
-      disabled.get(target) || (plugin && disabled.get(`${plugin}:${target}`));
+      disabled.get(target) ||
+      disabledByDispatchId.get(target) ||
+      (plugin && disabled.get(`${plugin}:${target}`));
     if (!targetPath) return;
     errors.push(
       `${callerLabel}: RULE 25 — ${how} "${target}", but ` +
@@ -2153,14 +2242,15 @@ function validateModelInvocationFlag(files, errors, warnings) {
       // A flagged entry point may name itself; a typed one still loads its
       // body, so its dispatches to other flagged entry points are checked.
       if (targetPath === filePath) continue;
-      const slash = slashFormRe(id);
-      const ticked = `\`${id}\``;
+      const forms = [...new Set([id, dispatchIds.get(id)])];
+      const slashes = forms.map(slashFormRe);
+      const ticked = forms.map((form) => `\`${form}\``);
       let warned = false;
       for (const line of lines) {
-        const named = slash.test(line);
+        const named = slashes.some((slash) => slash.test(line));
         if (
           SKILL_TOOL_MENTION_RE.test(line) &&
-          (named || line.includes(ticked)) &&
+          (named || ticked.some((form) => line.includes(form))) &&
           !TYPE_CUE_RE.test(line)
         ) {
           errors.push(
