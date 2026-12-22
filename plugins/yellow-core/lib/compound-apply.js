@@ -521,7 +521,13 @@ function publish(target, content, fresh, check) {
         fs.linkSync(temp, target);
       } catch (error) {
         if (error.code === 'EEXIST') throw error;
-        fs.copyFileSync(temp, target, fs.constants.COPYFILE_EXCL);
+        try {
+          fs.copyFileSync(temp, target, fs.constants.COPYFILE_EXCL);
+        } catch (failed) {
+          // A half-made copy is ours. Left there, it would block every retry.
+          if (failed.code !== 'EEXIST') fs.rmSync(target, { force: true });
+          throw failed;
+        }
       }
     }
   } finally {

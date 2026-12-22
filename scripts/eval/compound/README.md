@@ -35,16 +35,17 @@ case fails, and an archive directory holds each event stream and `summary.json`.
 | `skip`, `agent-failed` | No question and no file                                       |
 | `launch-only`          | A launch receipt alone leads to no question or file           |
 
-Every case also requires that the agent had no question, Write or Edit tool, and
-that all text written was in the message next to the last Save question. The
-shell blocks are the ones the host expanded from the command file. A build whose
-agent has no `COMPOUND_RESULT` contract runs as the legacy flow and is expected
-to fail: its agent cannot reach the user.
+Every case also requires that the agent had no question, Bash, Write or Edit
+tool, and that all text written was in the message next to the last Save
+question. The shell blocks are the ones the host expanded from the command file.
+A build whose agent has no `COMPOUND_RESULT` contract runs as the legacy flow
+and is expected to fail: its agent cannot reach the user.
 
 ## Limits
 
 The script picks each action, so a pass shows what the host, the shell blocks
 and the helper do, not that a model follows the text or drafts well. The
 extraction subagents, the claim check, the discoverability check and vector
-memory are outside the fixture. The agent keeps Bash for reading, so only its
-instructions and `changed_since_start` cover a shell write by the agent.
+memory are outside the fixture. The agent can still start subagents, which have
+their own tools, so only its instructions and `changed_since_start` cover a
+write by one of those.

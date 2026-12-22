@@ -146,6 +146,44 @@ $MEMORY_TEXT" ]
   grep -q 'new-topic-2.md' "$MEMORY"
 }
 
+@test "a target that appears while the draft is being written is kept" {
+  cat >"$WORK/race.js" <<'JS'
+const fs = require('fs');
+const write = fs.writeFileSync;
+fs.writeFileSync = (file, ...rest) => {
+  write(file, ...rest);
+  if (String(file).endsWith('.tmp')) write(process.env.RACE_TARGET, 'theirs\n');
+};
+JS
+  report BOTH
+  id="$(approve)"
+  RACE_TARGET="$DOC" NODE_OPTIONS="--require $WORK/race.js" run apply "$id"
+  [ "$(jq -r .status <<<"$output")" = refused ]
+  [[ "$(jq -r .detail <<<"$output")" == *'changed since the preview'* ]]
+  [ "$(cat "$DOC")" = theirs ]
+  [ -z "$(find docs -name '.compound-*')" ]
+}
+
+@test "a failed copy leaves nothing behind where hard links do not work" {
+  cat >"$WORK/copy.js" <<'JS'
+const fs = require('fs');
+fs.linkSync = () => {
+  throw Object.assign(new Error('no links'), { code: 'EPERM' });
+};
+fs.copyFileSync = (from, to) => {
+  fs.writeFileSync(to, 'half');
+  throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+};
+JS
+  report BOTH
+  id="$(approve)"
+  NODE_OPTIONS="--require $WORK/copy.js" run apply "$id"
+  [ "$(jq -r .status <<<"$output")" = refused ]
+  [ ! -e "$DOC" ]
+  run apply "$id"
+  [ "$(jq -r .status <<<"$output")" = written ]
+}
+
 @test "a target that appears after the preview is kept and nothing is written" {
   report BOTH
   id="$(approve)"

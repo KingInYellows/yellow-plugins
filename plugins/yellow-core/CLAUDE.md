@@ -89,7 +89,8 @@ it before editing a command, library or the staging pipeline.
 - `knowledge-compounder` only drafts. `/flow:compound` shows the draft, asks, and
   writes through `lib/compound-apply.js`; other workflows go through it with
   `--from-caller` and never spawn the agent. Keep the agent's `disallowedTools`:
-  `memory: project` would bring Write and Edit back.
+  `memory: project` would bring Write and Edit back, and the agent reads PR text,
+  so it gets no Bash.
 - After a save, `/flow:compound` runs `scripts/validate-solutions.js --doc <path>`
   when the script exists, and asks before it fixes any SOL-003 (cited path, commit
   or link that does not resolve) or marks the line `(historical)`.
