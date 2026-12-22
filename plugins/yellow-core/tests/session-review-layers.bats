@@ -353,6 +353,22 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   [ "$(h ready fix/c | jq -r .status)" = OK ]
 }
 
+@test "a new file from a stopped fix keeps the tree unfinished, an older one does not" {
+  printf 'notes\n' >notes.md
+  h pin feat/a feat/b >/dev/null
+  h begin >/dev/null
+  git checkout -q feat/a
+  h ready feat/a | jq -e '.status == "OK"'
+  run h stop feat/a --reason 'tests failed'
+  [ "$(get .tree)" = clean ]
+  h pin feat/a feat/b >/dev/null
+  h begin >/dev/null
+  h ready feat/a | jq -e '.status == "OK"'
+  printf 'x\n' >new-module.js
+  run h stop feat/a --reason 'tests failed'
+  [ "$(get .tree)" = 'a stopped fix left new files (new-module.js)' ]
+}
+
 @test "a conflict during the restack is held and nothing is restored" {
   h pin feat/a feat/b >/dev/null
   h begin >/dev/null

@@ -113,8 +113,16 @@ const save = (state) =>
     mode: 0o600,
   });
 
-/** An unfinished rebase, merge, cherry-pick or revert; or changed tracked files. */
-function treeProblem() {
+const newFiles = () =>
+  git('ls-files', '--others', '--exclude-standard', '-z', ':/')
+    .split('\0')
+    .filter(Boolean);
+
+/**
+ * An unfinished rebase, merge, cherry-pick or revert; changed tracked files; or
+ * new files that a stopped fix left behind.
+ */
+function treeProblem(state) {
   const busy = [
     'rebase-merge',
     'rebase-apply',
@@ -127,6 +135,12 @@ function treeProblem() {
   if (busy) return `a git operation is unfinished (${busy})`;
   if (git('status', '--porcelain', '--untracked-files=no') !== '')
     return 'tracked files have uncommitted changes';
+  if (state.leftover?.length) {
+    const now = newFiles();
+    const left = state.leftover.filter((file) => now.includes(file));
+    if (left.length > 0)
+      return `a stopped fix left new files (${left.join(', ')})`;
+  }
   return null;
 }
 
@@ -359,8 +373,9 @@ function begin() {
   const state = load();
   const original = currentBranch();
   if (!original) throw new Stop('HEAD is detached');
-  const problem = treeProblem();
+  const problem = treeProblem(state);
   if (problem) throw new Stop(problem);
+  state.untracked = newFiles();
   state.original = original;
   save(state);
   return { status: 'OK', original };
@@ -378,6 +393,12 @@ function stopLayer(state, layer, reason) {
   layer.step = 'stopped';
   layer.reason = reason;
   layer.local = localHead(layer.branch);
+  // Files from before the fixes are not the review's; a stopped fix may add some.
+  if (from === 'ready')
+    state.leftover = [
+      ...(state.leftover || []),
+      ...newFiles().filter((file) => !state.untracked.includes(file)),
+    ];
   // A commit that failed or never reached its check is looked at first. A
   // provider can also fail after it made one, for example while restacking.
   if (from === 'pending') layer.resumeAt = 'checkout';
@@ -392,7 +413,7 @@ function stopLayer(state, layer, reason) {
     blocked: stackOf(state, layer)
       .filter((l) => l !== layer && l.step !== 'submitted')
       .map((l) => l.branch),
-    tree: treeProblem() || 'clean',
+    tree: treeProblem(state) || 'clean',
   };
 }
 
@@ -415,7 +436,7 @@ function ready(branch) {
 
   const stop = (reason) => stopLayer(state, layer, reason);
   if (layer.held) return stop(layer.held);
-  const problem = treeProblem();
+  const problem = treeProblem(state);
   if (problem) return stop(problem);
   if (currentBranch() !== branch)
     return stop(
@@ -447,7 +468,7 @@ function committed(branch, files) {
   if (layer.step !== 'ready')
     throw new Stop(`${branch} is not ready for a commit`);
   const stop = (reason) => stopLayer(state, layer, reason);
-  const problem = treeProblem();
+  const problem = treeProblem(state);
   if (problem) return stop(problem);
   if (currentBranch() !== branch)
     return stop(
@@ -551,7 +572,7 @@ function submitted(branch) {
   if (layer.step !== 'committed')
     throw new Stop(`${branch} has no checked commit to submit`);
   const stop = (reason) => stopLayer(state, layer, reason);
-  const problem = treeProblem();
+  const problem = treeProblem(state);
   if (problem) return stop(problem);
   if (localHead(branch) !== layer.local)
     return stop('the branch moved after its commit was checked');
@@ -571,7 +592,7 @@ function submitted(branch) {
 
 function finish() {
   const state = load();
-  const problem = treeProblem();
+  const problem = treeProblem(state);
   const restack = [];
   const submit = [];
   const held = [];
