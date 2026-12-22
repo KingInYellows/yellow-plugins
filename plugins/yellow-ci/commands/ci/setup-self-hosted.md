@@ -370,17 +370,20 @@ table as a report and say that applying it needs an interactive session.
 
 ## Step 7: Apply the Approved Rows
 
-Runner state may have changed while the user was deciding. Repeat the Step 2a
-and 2b fetches and drop each approved row whose runner is no longer online:
+Runner state may have changed while the user was deciding. Repeat Steps 2a to
+2c and drop each approved row whose runner is no longer online, or no longer has
+every label in the proposed `runs-on` (ignore case). Never substitute another
+selector.
 
-> [yellow-ci] Warning: Runner '{name}' is no longer online. Skipping its rows.
+> [yellow-ci] Warning: Runner '{name}' is offline or lost a label. Skipping row {n}.
 
 Keep a row that targets a JIT pool from the runner targets config, since those
 runners are absent from the API. If the Step 2a fetch fails, or no row is left,
 output "No changes made." and stop.
 
-Run the helper once, with the `plan` path from Step 5 and the approved row
-numbers (`all`, or a list such as `1,3`):
+Run the helper once, with the `plan` path from Step 5 and the numbers of the
+rows that are left, such as `1,3`. After **Apply all recommendations** too, list
+the numbers:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/lib/runner-assignment-edits.js" apply --plan '<plan>' --rows '<rows>'

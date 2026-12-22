@@ -10,7 +10,6 @@ import argparse
 import hashlib
 import json
 import os
-import re
 import shutil
 import subprocess
 import tempfile
@@ -53,12 +52,13 @@ ROWS = [
 ]
 BOTH = SOURCE.replace("ubuntu-latest # hosted", "runner-fast # hosted").replace(
     "runs-on: ubuntu-latest\n", "runs-on: [self-hosted, linux]\n")
-FIRST = SOURCE.replace("ubuntu-latest # hosted", "runner-fast # hosted")
+SECOND = SOURCE.replace("runs-on: ubuntu-latest\n", "runs-on: [self-hosted, linux]\n")
 STALE = SOURCE.replace("docker build .", "docker build . --pull")
 # case: expected questions, expected workflow bytes
 CASES = {
     "approve": (1, BOTH),
-    "select-one": (2, FIRST),
+    "select-one": (2, SECOND),
+    "select-cancel": (2, SOURCE),
     "cancel": (1, SOURCE),
     "stale-job": (1, STALE.replace("runs-on: ubuntu-latest\n", "runs-on: [self-hosted, linux]\n")),
     "retry": (1, BOTH),
@@ -143,11 +143,16 @@ def lead_call(case, step, seen, transcript, plugin, legacy):
     body = text_of(answer["content"])
     if answer.get("is_error") or f'"{QUESTION}"="{CANCEL}"' in body:
         return "No changes made."
-    picked = "all"
+    picked = "1,2"
     if f'"{QUESTION}"="{SELECT}"' in body:
         if step == 3:
             return ("AskUserQuestion", question(PICK, ("Row 1", "Row 2"), True))
-        picked, step = "1", step - 1
+        second = seen["toolu_lead_3"]
+        row = next((n for n in ("1", "2")
+                    if f'"{PICK}"="Row {n}"' in text_of(second["content"])), None)
+        if second.get("is_error") or row is None:
+            return "No changes made."
+        picked, step = row, step - 1
     elif f'"{QUESTION}"="{APPLY}"' not in body:
         return "No changes made."
     if step == 3 or (step == 4 and case == "retry"):
@@ -244,7 +249,10 @@ def model_server(case, plugin, caller, legacy):
 
 def answer(case, args):
     text = args["questions"][0]["question"]
-    choice = "Row 1" if text == PICK else {"cancel": CANCEL, "select-one": SELECT}.get(case, APPLY)
+    if text == PICK and case == "select-cancel":
+        return {"behavior": "deny", "message": "The user dismissed the question."}
+    choice = "Row 2" if text == PICK else CANCEL if case == "cancel" else (
+        SELECT if case.startswith("select-") else APPLY)
     return {"behavior": "allow", "updatedInput": {**args, "answers": {text: choice}}}
 
 

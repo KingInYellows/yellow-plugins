@@ -11,13 +11,14 @@ python3 scripts/eval/runner-assignment/loopback.py --plugin "$base/plugins/yello
 ```
 
 Point `--plugin` at another checkout to compare builds. Use `--case` for one
-case. The ten cases take a few seconds. The script exits non-zero when a case
+case. The eleven cases take a few seconds. The script exits non-zero when a case
 fails, and an archive directory holds each event stream and `summary.json`.
 
 | Case             | The fixture expects                                              |
 | ---------------- | ---------------------------------------------------------------- |
 | `approve`        | One question, then both `runs-on` values change                  |
-| `select-one`     | Two questions, then only row 1 changes                           |
+| `select-one`     | Two questions, then only row 2 changes                           |
+| `select-cancel`  | The second question is dismissed, no change                      |
 | `cancel`         | One question, no change                                          |
 | `stale-job`      | A job edited while the question is open is left alone            |
 | `retry`          | A second apply with the same plan has no effect                  |

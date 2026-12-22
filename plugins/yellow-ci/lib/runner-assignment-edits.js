@@ -7,7 +7,7 @@
  *   preview                           read recommendations on stdin, print the
  *                                     exact proposal, write a private plan file
  *   apply --plan <path> --rows <sel>  after the user approves, change the
- *                                     selected `runs-on` values (`all` or `1,3`)
+ *                                     selected `runs-on` values, such as `1,3`
  *
  * Preview never writes in the repository. Apply takes values only from the
  * plan, refuses a job that changed since the preview, and uses a plan once.
@@ -294,9 +294,8 @@ function claim(root, file) {
 }
 
 function selection(spec, total) {
-  if (spec === 'all') return null;
   if (!/^[1-9][0-9]{0,2}(,[1-9][0-9]{0,2})*$/.test(spec || '')) {
-    throw new Refusal('--rows must be `all` or numbers such as 1,3');
+    throw new Refusal('--rows must be numbers such as 1,3');
   }
   const numbers = spec.split(',').map(Number);
   if (total !== undefined && numbers.some((n) => n > total)) {
@@ -305,7 +304,10 @@ function selection(spec, total) {
   return new Set(numbers);
 }
 
-/** Replace the file only while it still holds the bytes that were checked. */
+/**
+ * Replace the file if it still holds the bytes that were checked. There is no
+ * lock: a write between this read and the rename would be lost.
+ */
 function publish(at, before, after) {
   const temp = path.join(
     path.dirname(at),
@@ -335,9 +337,7 @@ function apply(root, file, spec) {
     }
   })();
   const wanted = selection(spec, total);
-  const rows = claim(root, file).filter(
-    (row) => !wanted || wanted.has(row.row)
-  );
+  const rows = claim(root, file).filter((row) => wanted.has(row.row));
   const report = new Map();
   for (const name of new Set(rows.map((row) => row.file))) {
     const mine = rows.filter((row) => row.file === name);
@@ -399,7 +399,7 @@ function main(argv) {
   ) {
     return apply(root, path.resolve(argv[2]), argv[4]);
   }
-  throw new Refusal('usage: preview | apply --plan <path> --rows <all|1,3>');
+  throw new Refusal('usage: preview | apply --plan <path> --rows <1,3>');
 }
 
 try {

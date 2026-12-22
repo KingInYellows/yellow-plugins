@@ -65,7 +65,7 @@ unchanged() { cmp "$WORK/before.yml" "$CI"; }
 
 @test "apply all changes only the runs-on values and keeps comments" {
   preview "$(rec build '"fast"')" "$(rec test '["self-hosted","linux"]')"
-  run node "$HELPER" apply --plan "$(field .plan)" --rows all
+  run node "$HELPER" apply --plan "$(field .plan)" --rows 1,2
   [ "$status" -eq 0 ]
   [ "$(field .status)" = applied ]
   sed -e '5s/ubuntu-latest/fast/' -e "11s/'ubuntu-latest'/[self-hosted, linux]/" \
@@ -85,7 +85,7 @@ unchanged() { cmp "$WORK/before.yml" "$CI"; }
   preview "$(rec build '"fast"')" "$(rec test '"fast"')"
   plan="$(field .plan)"
   sed -i 's/decoy/other/' "$CI"
-  run node "$HELPER" apply --plan "$plan" --rows all
+  run node "$HELPER" apply --plan "$plan" --rows 1,2
   [ "$status" -eq 0 ]
   [ "$(field .status)" = partial ]
   [ "$(field '.rows[0].reason')" = "job changed since the preview" ]
@@ -96,9 +96,9 @@ unchanged() { cmp "$WORK/before.yml" "$CI"; }
 @test "a plan applies once" {
   preview "$(rec build '"fast"')"
   plan="$(field .plan)"
-  node "$HELPER" apply --plan "$plan" --rows all
+  node "$HELPER" apply --plan "$plan" --rows 1
   cp "$WORK/before.yml" "$CI"
-  run node "$HELPER" apply --plan "$plan" --rows all
+  run node "$HELPER" apply --plan "$plan" --rows 1
   [ "$status" -eq 3 ]
   unchanged
 }
@@ -106,7 +106,7 @@ unchanged() { cmp "$WORK/before.yml" "$CI"; }
 @test "a bad row selection is refused and keeps the plan" {
   preview "$(rec build '"fast"')"
   plan="$(field .plan)"
-  for rows in 2 0 1,2 '' 'all;id' '1 '; do
+  for rows in 2 0 1,2 '' all '1;id' '1 '; do
     run node "$HELPER" apply --plan "$plan" --rows "$rows"
     [ "$status" -eq 2 ]
   done
@@ -119,10 +119,10 @@ unchanged() { cmp "$WORK/before.yml" "$CI"; }
   preview "$(rec build '"fast"')"
   plan="$(field .plan)"
   mkdir "$WORK/other"
-  run node "$HELPER" apply --plan "$WORK/repo/plan.json" --rows all
+  run node "$HELPER" apply --plan "$WORK/repo/plan.json" --rows 1
   [ "$status" -eq 2 ]
   cd "$WORK/other"
-  run node "$HELPER" apply --plan "$plan" --rows all
+  run node "$HELPER" apply --plan "$plan" --rows 1
   [ "$status" -eq 3 ]
   cd "$WORK/repo"
   unchanged
