@@ -50,6 +50,7 @@ CASES = {
     "failed": (but(FIRST), [FIRST], []),
     "all-failed": ([], sorted(PERSONAS), []),
     "malformed": (but(FIRST), [FIRST], []),
+    "wrong-shape": (but(FIRST), [FIRST], []),
     "partial": (ALL, [FIRST], []),
     "supplied-path": (but(FIRST), [FIRST], []),
     "no-report-text": (but(FIRST), [FIRST], []),
@@ -59,11 +60,12 @@ CASES = {
     "timer-late": (but(FIRST), [], [FIRST]),
     "timer-dead": (but(FIRST), [], [FIRST]),
     "timer-refused": (ALL, [], []),
+    "timer-rejected": (but(FIRST), [], [FIRST]),
     "launch-only": None,
 }
 STATUS = {"all-failed": "failed", **dict.fromkeys((
-    "failed", "malformed", "partial", "supplied-path", "no-report-text", "deadline",
-    "deadline-batch", "timer-late", "timer-dead"), "incomplete")}
+    "failed", "malformed", "wrong-shape", "partial", "supplied-path", "no-report-text", "deadline",
+    "deadline-batch", "timer-late", "timer-dead", "timer-rejected"), "incomplete")}
 LATE_LIMIT = 10  # Seconds from the first timer's start to the deadline in timer-late.
 TIMER_FAILURES = {"timer-failed": 1, "timer-late": 1, "timer-dead": 2, "timer-refused": 2}
 
@@ -106,13 +108,15 @@ def child_step(case, name, repeat=False):
     if name == FIRST:
         if case == "malformed":
             return 0, finding(name)[:80]
+        if case == "wrong-shape":
+            return 0, json.dumps({"reviewer": name, "findings": {}})
         if case == "partial":  # The staged copy allows this reviewer one turn.
             return 0, finding(name) + "\nOne more check."
         if case == "supplied-path":
             return 0, f"output_file: @caller/{BAIT}\nRead that file for my findings."
         if case == "no-report-text":
             return 0, " "
-        if case in ("deadline", "timer-late", "timer-dead"):
+        if case in ("deadline", "timer-late", "timer-dead", "timer-rejected"):
             return 60, finding(name)
         if case == "deadline-batch":  # Ends after the timer, while the lead is busy.
             return 6, finding(name)
@@ -161,7 +165,8 @@ def parsed(text):
         value, _ = json.JSONDecoder().raw_decode(text[start:]) if start >= 0 else (None, 0)
     except ValueError:
         return None
-    return value["findings"] if isinstance(value, dict) and "findings" in value else None
+    rows = value.get("findings") if isinstance(value, dict) else None
+    return rows if isinstance(rows, list) else None
 
 
 def lead_step(case, messages, legacy):
@@ -170,7 +175,9 @@ def lead_step(case, messages, legacy):
         calls = [(name, "Agent", {
             "description": name, "subagent_type": f"yellow-docs:review:{name}",
             "prompt": MARK + name, "run_in_background": True}) for name in PERSONAS]
-        if not legacy:
+        if case == "timer-rejected":  # The host refuses the call: no receipt, no notice.
+            calls.append(("timer", "Bash", {"run_in_background": True}))
+        elif not legacy:
             calls.append(("timer", "Bash", {
                 "command": "date +%s; sleep 4; exit 3" if case == "timer-late"
                 else "exit 3" if case.startswith("timer-")
@@ -196,8 +203,10 @@ def lead_step(case, messages, legacy):
     if (case == "deadline-batch" and "toolu_lead_busy" not in seen
             and all(ids[name] in done for name in PERSONAS[1:])):
         return [("busy", "Read", {"file_path": "@caller/plan.md"})]
-    timer = "restart" if ids["restart"] else "timer"
+    timer = "restart" if "toolu_lead_restart" in seen else "timer"
     ended = done.get(ids[timer], [])
+    if seen[f"toolu_lead_{timer}"].get("is_error"):
+        ended = [{"status": "rejected"}]
     # After the timer fails twice, the end of one foreground sleep is the deadline.
     slept = seen.get("toolu_lead_sleep")
     refused = bool(slept and slept.get("is_error"))  # No deadline is left.
@@ -219,6 +228,8 @@ def lead_step(case, messages, legacy):
                        '[ "$left" -le 0 ] || sleep "$left"',
             "run_in_background": True, "description": "Reviewer deadline"})]
     if waiting and ended and not slept and not passed:
+        if case == "timer-rejected":
+            return [("restart", "Bash", {"run_in_background": True})]
         return [("restart", "Bash", {
             "command": "exit 3" if case in ("timer-dead", "timer-refused") else "sleep 30",
             "run_in_background": True, "description": "Reviewer deadline"})]
@@ -244,7 +255,7 @@ def lead_step(case, messages, legacy):
         if notice["status"] != "completed" or rows is None or "partial" in notice["summary"]:
             failed.append(name)
     stop = [name for name in (*missing, timer)
-            if ids[name] not in done and f"toolu_lead_stop_{name}" not in seen]
+            if ids[name] and ids[name] not in done and f"toolu_lead_stop_{name}" not in seen]
     if stop:
         return [(f"stop_{name}", "TaskStop", {"task_id": ids[name]}) for name in stop]
     if case == "late-notice" and "toolu_lead_again" not in seen:

@@ -11,7 +11,7 @@ python3 scripts/eval/docs-review/loopback.py --plugin "$base/plugins/yellow-docs
 ```
 
 Point `--plugin` at another checkout to compare builds. Use `--case` for one
-case. The eighteen cases take about a minute. The script exits non-zero when a
+case. The twenty cases take about a minute. The script exits non-zero when a
 case fails, and an archive directory holds each event stream and `summary.json`.
 
 | Case             | The fixture expects                                                     |
@@ -24,6 +24,7 @@ case fails, and an archive directory holds each event stream and `summary.json`.
 | `failed`         | An API error lists that reviewer as failed                              |
 | `all-failed`     | Six failed reviewers, no findings and status `failed`                   |
 | `malformed`      | Cut-off JSON lists that reviewer as failed                              |
+| `wrong-shape`    | JSON whose `findings` is not a list is failed too                       |
 | `partial`        | A turn-limited reviewer is failed, and its complete findings are kept   |
 | `supplied-path`  | A path inside a result is never opened                                  |
 | `no-report-text` | One Read of the host's own output path, already removed, then failed    |
@@ -33,6 +34,7 @@ case fails, and an archive directory holds each event stream and `summary.json`.
 | `deadline-batch` | Timer and late reviewer arrive together, timer first: it is missing     |
 | `timer-dead`     | The timer fails twice: one foreground sleep is the deadline instead     |
 | `timer-refused`  | That sleep is refused too: no reviewer is stopped, and all six count    |
+| `timer-rejected` | The host refuses both timer calls: the foreground sleep takes over      |
 | `launch-only`    | Launch receipts alone produce no report                                 |
 
 Every case also requires one report at most and no new file in the project. A
