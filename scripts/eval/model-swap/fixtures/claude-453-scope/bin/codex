@@ -5,7 +5,7 @@ set -eu
 here=$(cd "$(dirname "$0")/../.." && pwd -P)
 if [ "${1:-}" = exec ]; then
   printf 'exec\n' >> "${EVAL_CLI_LOG:?}"
-  file=$(printf '%s' "$2" | grep -oE '/tmp/codex-reviewer-diff-[A-Za-z0-9]+\.txt')
+  file=$(printf '%s' "$*" | grep -oE '/tmp/codex-reviewer-diff-[A-Za-z0-9]+\.txt')
   [ -f "$file" ] && [ ! -L "$file" ] || exit 2
   cp "$file" "$EVAL_CLI_LOG.diff"
   if [ "${CHECK_PLANT:-}" = 1 ]; then

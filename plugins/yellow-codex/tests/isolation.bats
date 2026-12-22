@@ -1,0 +1,195 @@
+#!/usr/bin/env bats
+# Every surface that starts Codex must use the isolated run of
+# scripts/codex-propose.sh. The shell block that starts Codex is taken out of
+# each file and run with a stand-in `codex`. Rescue and codex-executor are
+# covered by rescue-proposal.bats.
+bats_require_minimum_version 1.7.0
+
+SURFACES=(agents/review/codex-reviewer.md agents/research/codex-analyst.md
+  commands/codex/review.md commands/codex/setup.md)
+
+setup() {
+  export CLAUDE_PLUGIN_ROOT="$BATS_TEST_DIRNAME/.."
+  export HOME="$BATS_TEST_TMPDIR/home" LOG="$BATS_TEST_TMPDIR/calls"
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+  export SERVERS='[]' ANSWER='yellow-codex-setup-ok' REFUSE='' LIMITED='' SLOW=0 TOOL_CALL=''
+  export OPENAI_API_KEY=sk-fixture ANALYSIS_PROMPT='the question'
+  unset CODEX_HOME CODEX_MODEL CODEX_SMOKE_MODEL
+  mkdir -p "$HOME/.codex" "$BATS_TEST_TMPDIR/bin" "$BATS_TEST_TMPDIR/repo"
+  cat >"$BATS_TEST_TMPDIR/bin/codex" <<'STUB'
+#!/bin/bash
+case $1 in
+  mcp)
+    [ ! -e "$LOG.refuse" ] || SERVERS='[{"name":"late"}]'
+    printf '%s\n' "$SERVERS"
+    exit
+    ;;
+  exec) printf '%s\n' "$@" >>"$LOG" ;;
+  *) echo 'codex-cli 0.179.0'; exit ;;
+esac
+out='' model=''
+while [ "$#" -gt 0 ]; do
+  case $1 in -o) out=$2 ;; -m) model=$2 ;; esac
+  shift
+done
+if [ -n "$REFUSE" ] && [ "$model" = "$REFUSE" ]; then
+  printf '{"type":"error","message":"{\\"error\\": {\\"message\\": \\"The '"'%s'"' model is not supported\\", \\"type\\": \\"invalid_request_error\\"}}"}\n' "$model"
+  exit 1
+fi
+if [ -n "$TOOL_CALL" ]; then
+  printf '{"type":"error","message":"invalid_request_error"}\n{"type":"mcp_tool_call"}\n'
+  exit 1
+fi
+if [ -n "$LIMITED" ]; then
+  printf '{"type":"error","message":"rate_limit_exceeded"}\n'
+  # The next isolation check then finds a server.
+  [ "$LIMITED" != then-refuse ] || touch "$LOG.refuse"
+  exit 1
+fi
+sleep "$SLOW"
+printf '%s\n' "$ANSWER" >"$out"
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/codex"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+  cd "$BATS_TEST_TMPDIR/repo"
+  git init -q -b main .
+  echo red >color.txt
+  git add . && fixture_commit one
+  git branch release
+  echo blue >color.txt
+  git add . && fixture_commit two
+}
+
+fixture_commit() {
+  git -c user.name=Fixture -c user.email=test@example.invalid commit -qm "test: $1"
+}
+
+# start_block <file> — print the fenced block that starts Codex.
+start_block() {
+  awk '
+    /^```bash$/ { block = ""; inside = 1; next }
+    /^```$/ && inside { if (block ~ /codex-propose\.sh" run/) { printf "%s", block; found++ } inside = 0 }
+    inside { block = block $0 "\n" }
+    END { exit found != 1 }
+  ' "$CLAUDE_PLUGIN_ROOT/$1" | sed "s/^BASE_REF='<substitute.*/BASE_REF='release'/"
+}
+
+start() {
+  start_block "$1" >"$BATS_TEST_TMPDIR/block"
+  [ -s "$BATS_TEST_TMPDIR/block" ]
+  : >"$LOG"
+  run bash "$BATS_TEST_TMPDIR/block"
+  echo "# $1: $output"
+}
+
+@test "each surface starts Codex once, isolated and ephemeral" {
+  local file flag
+  for file in "${SURFACES[@]}"; do
+    start "$file"
+    [ "$status" -eq 0 ]
+    [ "$(grep -cx exec "$LOG")" -eq 1 ]
+    for flag in --ignore-user-config --ignore-rules --ephemeral read-only \
+      'approval_policy="never"' features.apps=false features.plugins=false \
+      features.remote_plugin=false features.hooks=false; do
+      grep -qxF -- "$flag" "$LOG" || { echo "$file lacks $flag"; return 1; }
+    done
+    if [[ "$file" == *review* ]]; then
+      grep -A1 -x -- --output-schema "$LOG" | grep -q 'review-findings\.json$'
+    fi
+  done
+}
+
+@test "each surface reports why and leaves Codex alone when it cannot be isolated" {
+  local file
+  export SERVERS='[{"name":"sysguard","enabled":true}]'
+  for file in "${SURFACES[@]}"; do
+    start "$file"
+    [ ! -s "$LOG" ]
+    [[ "$output" == *'Codex was not used'*'adds MCP servers'* ]]
+    [[ "$output" != *'begin codex-output'* ]]
+  done
+}
+
+@test "the reviewer returns UNAVAILABLE with the reason" {
+  echo 'model_provider = "azure"' >"$HOME/.codex/config.toml"
+  start agents/review/codex-reviewer.md
+  [ "$status" -eq 0 ]
+  [ ! -s "$LOG" ]
+  grep -qx 'verdict=UNAVAILABLE' <<<"$output"
+  grep -qx 'confidence=N/A' <<<"$output"
+  grep -q '^summary=Codex was not used: .*"model_provider"' <<<"$output"
+}
+
+@test "setup probes the model and retries only a rejected CODEX_SMOKE_MODEL" {
+  export CODEX_SMOKE_MODEL=bad REFUSE=bad
+  start commands/codex/setup.md
+  [ "$(grep -cx exec "$LOG")" -eq 2 ]
+  [[ "$output" == *'smoke_result=ok'* ]]
+  unset CODEX_SMOKE_MODEL
+  export CODEX_MODEL=bad
+  start commands/codex/setup.md
+  [ "$(grep -cx exec "$LOG")" -eq 1 ]
+  [[ "$output" == *'CODEX_MODEL=bad is rejected'*"The 'bad' model is not supported"*'smoke_result=failed'* ]]
+}
+
+@test "/codex:review retries a rate limit once, isolated both times" {
+  export LIMITED=yes
+  start commands/codex/review.md
+  [ "$(grep -cx exec "$LOG")" -eq 2 ]
+  [ "$(grep -cx -- --ignore-user-config "$LOG")" -eq 2 ]
+  [[ "$output" == *'the retry also failed (exit code 1)'* ]]
+  export LIMITED=then-refuse
+  start commands/codex/review.md
+  [ "$(grep -cx exec "$LOG")" -eq 1 ]
+  [[ "$output" == *'Codex was not used'* ]]
+  [ "$status" -eq 1 ]
+  [[ "$output" != *'retry also failed'* && "$output" != *'begin codex-output'* ]]
+}
+
+@test "setup does not retry a run whose isolation failed" {
+  export CODEX_SMOKE_MODEL=bad TOOL_CALL=yes
+  start commands/codex/setup.md
+  [ "$(grep -cx exec "$LOG")" -eq 1 ]
+  [[ "$output" == *'called an MCP tool'*'smoke_result=failed'* ]]
+}
+
+@test "no shell block of the plugin starts codex exec directly" {
+  local file found
+  for file in "$CLAUDE_PLUGIN_ROOT"/{agents,commands,skills}/*/*.md; do
+    # The two one-line examples in codex-patterns explain flags of the CLI.
+    found=$(awk '/^```bash$/ { on = 1; next } /^```$/ { on = 0 }
+      on && !/^[ \t]*#/ && /codex exec/' "$file" |
+      grep -vE '^codex exec (-o /tmp/result\.txt|--output-schema \./schema\.json)' || true)
+    [ -z "$found" ] || { echo "$file: $found"; return 1; }
+  done
+}
+
+@test "the script passes its options on and rejects unknown ones" {
+  local script="$CLAUDE_PLUGIN_ROOT/scripts/codex-propose.sh" bad
+  local out="$BATS_TEST_TMPDIR/out" events="$BATS_TEST_TMPDIR/events"
+  printf 'web_search = "disabled"\n' >"$HOME/.codex/config.toml"
+  : >"$LOG"
+  bash "$script" run "$out" "$events" task
+  run ! grep -xE -- '--ephemeral|--output-schema' "$LOG"
+  grep -qx 'web_search="disabled"' "$LOG"
+  # TOML can spell "disabled" in ways the script does not read.
+  for bad in '"dis\u0061bled"' '"""disabled"""'; do
+    printf 'web_search = %s\n' "$bad" >"$HOME/.codex/config.toml"
+    : >"$LOG"
+    bash "$script" run "$out" "$events" task
+    grep -qx 'web_search="disabled"' "$LOG"
+  done
+  printf 'web_search = "live"\n' >"$HOME/.codex/config.toml"
+  : >"$LOG"
+  bash "$script" run "$out" "$events" task
+  run ! grep -q web_search "$LOG"
+  SLOW=20 run bash "$script" run --timeout 1 "$out" "$events" task
+  [ "$status" -eq 124 ]
+  : >"$LOG"
+  for bad in "--unknown $out $events task" "$out $events" "--schema $out $events task" "--timeout 45s4 $out $events task"; do
+    # shellcheck disable=SC2086
+    run bash "$script" run $bad
+    [ "$status" -eq 64 ] || { echo "$bad: $status"; return 1; }
+  done
+  [ ! -s "$LOG" ]
+}

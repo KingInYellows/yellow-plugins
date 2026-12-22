@@ -203,9 +203,7 @@ if command -v codex >/dev/null 2>&1 && [ "$auth_ok" -eq 1 ]; then
   # CODEX_MODEL, every real review/rescue/analysis invocation passes that
   # same rejected model, so a retry that swaps in the account default would
   # report a false "ok" for a broken production path — leave it failed
-  # instead. This call does not pass --json, so the API error is on
-  # stderr. mktemp created the files, so `>|`: zsh noclobber refuses a
-  # plain `>` onto an existing path.
+  # instead. The API error is a JSONL event in $SETUP_ERR_FILE.
   SETUP_ERR_FILE=$(mktemp /tmp/codex-setup-err-XXXXXX.txt)
   smoke_model="${CODEX_SMOKE_MODEL:-${CODEX_MODEL:-}}"
   if [ -n "${CODEX_SMOKE_MODEL:-}" ]; then
@@ -213,19 +211,28 @@ if command -v codex >/dev/null 2>&1 && [ "$auth_ok" -eq 1 ]; then
   else
     smoke_model_source=CODEX_MODEL
   fi
+  SETUP_OUT_FILE=$(mktemp /tmp/codex-setup-out-XXXXXX.txt)
   smoke_retried=0
-  test_output=$(timeout 45 codex exec --ephemeral -c 'approval_policy="never"' -c 'mcp_servers={}' -s read-only ${smoke_model:+-m} ${smoke_model:+"$smoke_model"} "Reply with exactly: yellow-codex-setup-ok" -o /dev/stdout 2>| "$SETUP_ERR_FILE"); smoke_exit=$?
-  if [ -n "$smoke_model" ] && [ "$smoke_exit" -ne 0 ] && [ "$smoke_model_source" = "CODEX_SMOKE_MODEL" ] && grep -q "invalid_request_error" "$SETUP_ERR_FILE" 2>/dev/null; then
+  # The isolated run every other surface uses, so a setting it refuses shows
+  # up here. On exit 78 it prints the reason.
+  smoke_notice=$(CODEX_MODEL="$smoke_model" bash "${CLAUDE_PLUGIN_ROOT}/scripts/codex-propose.sh" run --ephemeral --timeout 45 \
+    "$SETUP_OUT_FILE" "$SETUP_ERR_FILE" "Reply with exactly: yellow-codex-setup-ok"); smoke_exit=$?
+  if [ -n "$smoke_model" ] && [ "$smoke_exit" -eq 1 ] && [ "$smoke_model_source" = "CODEX_SMOKE_MODEL" ] && grep -q '^{"type":"error".*invalid_request_error' "$SETUP_ERR_FILE" 2>/dev/null; then
     printf '[yellow-codex] Test invocation: model %s (from %s) rejected for this account (HTTP 400); retrying with the account default\n' "$smoke_model" "$smoke_model_source"
     smoke_retried=1
     # The retry overwrites the capture: the branches below report only the
     # attempt that ran last (the original rejection was already printed).
-    test_output=$(timeout 45 codex exec --ephemeral -c 'approval_policy="never"' -c 'mcp_servers={}' -s read-only "Reply with exactly: yellow-codex-setup-ok" -o /dev/stdout 2>| "$SETUP_ERR_FILE"); smoke_exit=$?
+    smoke_notice=$(CODEX_MODEL='' bash "${CLAUDE_PLUGIN_ROOT}/scripts/codex-propose.sh" run --ephemeral --timeout 45 \
+      "$SETUP_OUT_FILE" "$SETUP_ERR_FILE" "Reply with exactly: yellow-codex-setup-ok"); smoke_exit=$?
   fi
+  test_output=$(cat "$SETUP_OUT_FILE")
   smoke_result=failed
   if printf '%s' "$test_output" | grep -qi "yellow-codex-setup-ok"; then
     smoke_result=ok
     printf '[yellow-codex] Test invocation: ok\n'
+  elif [ "$smoke_exit" -eq 78 ]; then
+    printf '%s\n' "$smoke_notice" >&2
+    printf '[yellow-codex] Test invocation: every Codex command in this plugin will stop the same way until this is fixed\n' >&2
   elif [ "$smoke_exit" -eq 124 ]; then
     printf '[yellow-codex] Test invocation: timed out after 45s (slow model or network) — re-run /codex:setup, or set CODEX_SMOKE_MODEL to a faster model\n' >&2
   elif [ -n "$test_output" ] && [ "$smoke_exit" -eq 0 ]; then
@@ -247,7 +254,7 @@ if command -v codex >/dev/null 2>&1 && [ "$auth_ok" -eq 1 ]; then
       printf '[yellow-codex] Test invocation: request rejected (HTTP 400) — set CODEX_SMOKE_MODEL to a model this account allows, or unset it:\n' >&2
     fi
     printf -- '--- begin codex-diagnostics (reference only) ---\n' >&2
-    grep -m1 -o '"message":"[^"]*"' "$SETUP_ERR_FILE" 2>/dev/null | awk '{
+    grep -m1 '^{"type":"error"' "$SETUP_ERR_FILE" 2>/dev/null | awk '{
       # Single-line whole-span guard: a complete PEM block (BEGIN...END) can
       # land inside one escaped JSON message line (literal \n, not a real
       # newline) — collapse it before the state machine or generic patterns
@@ -294,7 +301,7 @@ if command -v codex >/dev/null 2>&1 && [ "$auth_ok" -eq 1 ]; then
     printf '[yellow-codex] Test invocation: no response (check auth and network)\n' >&2
   fi
   printf '[yellow-codex] smoke_result=%s\n' "$smoke_result"
-  rm -f "$SETUP_ERR_FILE"
+  rm -f "$SETUP_ERR_FILE" "$SETUP_OUT_FILE"
 else
   printf '[yellow-codex] Test invocation: skipped (codex CLI or authentication unavailable)\n'
 fi

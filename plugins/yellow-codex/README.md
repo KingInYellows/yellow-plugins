@@ -27,7 +27,7 @@ install if needed.
 
 No command passes `-m` by default. Codex resolves the model in this order:
 
-1. `CODEX_MODEL` environment variable, if set (every `codex exec` site
+1. `CODEX_MODEL` environment variable, if set (every Codex run
    forwards it as `-m "$CODEX_MODEL"`).
 2. The `model` key in `~/.codex/config.toml`.
 3. Your account's default.
@@ -50,21 +50,28 @@ model your account allows, or unset it (and remove the `model` key from
 | `/codex:rescue`  | Delegate debugging task to Codex with user approval gate |
 | `/codex:status`  | Check Codex processes, sessions, and configuration       |
 
-**Rescue permissions.** In `/codex:rescue` and in the Codex option of
-`/flow:work`, Codex can read the repository but not change it. It returns a
-proposal, and Claude applies it only after you approve. Codex runs without your
-MCP servers, apps, plugins, hooks and command rules. Your model, reasoning
-effort and login settings still apply. Commands that Codex runs see only basic
-environment variables such as `PATH`.
+**Isolation.** Every command and agent here runs Codex read-only, without your
+MCP servers, apps, plugins, hooks and command rules, because Codex reads diffs
+and code that may contain hidden instructions. Your model, reasoning effort
+and login settings still apply, and so does `web_search = "disabled"`; other
+`web_search` values are ignored. Commands that Codex runs see only
+basic environment variables such as `PATH`.
 
-Rescue stops with a reason, and does not start Codex, when:
+Codex is not used, and you get the reason, when:
 
 - `config.toml` sets `profile`, `model_provider` (other than `openai`),
   `openai_base_url`, `chatgpt_base_url` or `oss_provider`. The isolated run
-  ignores that file and would send the task somewhere you did not choose.
+  ignores that file and would send your code somewhere you did not choose.
 - System or managed Codex config adds MCP servers.
-- Git cannot record the state of your files, for example outside a repository or
-  with Git older than 2.31. The state shows later whether the files moved.
+
+`/codex:setup` runs the same check, and `/review:pr` and `/council` go on without
+the Codex reviewer.
+
+**Rescue permissions.** In `/codex:rescue` and in the Codex option of
+`/flow:work`, Codex returns a proposal, and Claude applies it only after you
+approve. Rescue also stops when Git cannot record the state of your files, for
+example outside a repository or with Git older than 2.31. The state shows later
+whether the files moved.
 
 A diagnosis that needs a build or test which writes files is reported as a
 limitation.

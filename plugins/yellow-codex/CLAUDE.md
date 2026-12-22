@@ -35,27 +35,22 @@ reviews, a rescue path for stuck tasks, and an alternative research lens.
 
 - **CLI invocation:** All non-interactive use via `codex exec` (not the
   interactive TUI). Review surfaces (the `codex-reviewer` agent and
-  `/codex:review`) use plain `codex exec` with `--output-schema` and a
-  pre-written diff file — **not** `codex exec review`, which silently
-  ignores `--output-schema` and returns unparsable prose.
-- **Sandbox modes:** every `codex exec` call uses `read-only`. Never use
-  `workspace-write` or `danger-full-access`.
-- **Rescue is proposal-only:** `/codex:rescue` and `codex-executor` start Codex
-  only through `scripts/codex-propose.sh`, on the first call and the retry. The
-  parent shows the diffs, asks, checks that the target has not moved, and
-  applies the edits. `-s read-only` alone is not enough: an `allow` command rule
-  runs outside the sandbox, and `-c 'mcp_servers={}'` does not remove configured
-  servers (both observed on 0.140.0 and 0.179.0). The script's header has the
-  flags and why; it exits 78 instead of running Codex when isolation cannot be
-  shown. The "Rescue / Execution" snippet in `codex-patterns` predates this, so
-  neither surface loads that skill.
-- **Approval mode:** Always `-c 'approval_policy="never"'` for non-interactive
-  agent use (`-a` exists only at the top level on 0.140.0; `codex exec` and
-  `codex exec review` reject it). Sandbox is likewise set via
-  `-c 'sandbox_mode="read-only"'` for parity, though `-s` is accepted by
-  plain `exec`. Note `read-only` gates writes, not command execution.
-- **Session persistence:** `--ephemeral` for review/analysis (prevent session
-  accumulation), non-ephemeral for rescue (may want resume).
+  `/codex:review`) pass `--schema` to the script below, which runs plain
+  `codex exec`, and a pre-written diff file — **not** `codex exec review`,
+  which silently ignores `--output-schema` and returns unparsable prose.
+- **Isolation:** every model run starts through `scripts/codex-propose.sh run`:
+  `codex-reviewer`, `codex-analyst`, `codex-executor`, `/codex:review`,
+  `/codex:rescue` and the `/codex:setup` smoke test, on the first call and the
+  retry. Never call `codex exec` directly or use `workspace-write` or
+  `danger-full-access`. `-s read-only` alone is not enough: an `allow` command
+  rule runs outside the sandbox, and `-c 'mcp_servers={}'` does not remove
+  configured servers (both observed on 0.140.0 and 0.179.0). The script's header
+  has the flags and why. It exits 78 instead of using Codex when isolation
+  cannot be shown; callers report its reason (`codex-reviewer`: `UNAVAILABLE`).
+- **Rescue is proposal-only:** the parent shows the diffs, asks, checks that the
+  target has not moved, and applies the edits.
+- **Session persistence:** `--ephemeral` for review, analysis and setup (prevent
+  session accumulation), non-ephemeral for rescue (may want resume).
 - **Output parsing:** Use `-o <file>` for final message capture. Use `--json`
   for JSONL event streaming. Use `--output-schema` for structured JSON.
   `codex-reviewer` derives its `verdict=`/`confidence=`/`summary=` return
@@ -114,14 +109,14 @@ Report authenticated local state separately from unverified remote execution.
 ### Scripts (2)
 
 - `scripts/install-codex.sh` — invoked by `/codex:setup`
-- `scripts/codex-propose.sh` — the isolated Codex run behind rescue
+- `scripts/codex-propose.sh` — the isolated Codex run behind every surface, and
+  the file-state check for rescue
 
 ## Model Selection
 
-No `-m` by default: every `codex exec` site passes
-`${CODEX_MODEL:+-m} ${CODEX_MODEL:+"$CODEX_MODEL"}`, so codex resolves the model from
-`~/.codex/config.toml` and then the account default unless `CODEX_MODEL` is
-set. `gpt-5.4` / `gpt-5.4-mini` are legacy and ChatGPT-account auth rejects
+No `-m` by default: `codex-propose.sh` passes `-m` only when `CODEX_MODEL` is
+set, and otherwise keeps the `model` key of `~/.codex/config.toml`, then the
+account default. `gpt-5.4` / `gpt-5.4-mini` are legacy and ChatGPT-account auth rejects
 them (HTTP 400, exit 1; `gpt-5.x-codex` names too) — never hardcode a
 fallback name. `/codex:setup`'s smoke test probes the same no-`-m` shape;
 `CODEX_SMOKE_MODEL` forces a model for the probe only and is retried
@@ -154,7 +149,9 @@ one diagnostics file and reads only those events (`codex-patterns`
 ## Testing
 
 `bats tests/` from the plugin directory (the blocking CI gate runs the whole
-directory). `rescue-proposal.bats` replays rescue and the executor against a
+directory). `isolation.bats` runs the shell blocks of the review, analysis and
+setup surfaces against a stand-in `codex` and fails on a direct call.
+`rescue-proposal.bats` replays rescue and the executor against a
 stand-in `codex` and checks the access each call asks for. It cannot show what
 the real CLI does with those flags.
 `evidence.bats` extracts `codex-reviewer`'s Step 6 findings `jq` and runs its
@@ -165,8 +162,8 @@ in `commands/codex/review.md` so a credential can never straddle the byte cap
 unredacted; the mechanics live in that file's header. Also validate with
 `pnpm validate:codex` (artifact + exposure lint) and `pnpm validate:schemas`.
 The review schema resolves through
-`${CLAUDE_PLUGIN_ROOT}/schemas/review-findings.json`; plain `codex exec`
-runs under a 300-second `timeout` (`commands/codex/review.md`). The redaction
+`${CLAUDE_PLUGIN_ROOT}/schemas/review-findings.json`; a run has
+a 300-second limit (`scripts/codex-propose.sh`). The redaction
 block itself is the canonical program from `council-patterns`, inlined
 wherever a command or agent prints captured Codex output —
 `rg -c 'gsub\(/AKIA' plugins/yellow-codex` lists every copy
@@ -189,8 +186,8 @@ in step with it.
   quota). With `-m` omitted the account default applies; set `CODEX_MODEL`
   to a cheaper model for bulk runs.
 - **`--output-schema` is silently ignored by `codex exec review`** — on every
-  model; the subcommand, not the model, is the deciding factor. Use plain
-  `codex exec` (as `codex-reviewer` does) when structured JSON is required.
+  model; the subcommand, not the model, is the deciding factor. Use
+  `codex-propose.sh run --schema` when structured JSON is required.
 - **Codex config is TOML** — `~/.codex/config.toml` (not JSON or YAML)
 - **Exit code ambiguity** — Codex may exit 0 on SIGTERM. Use `timeout`
   utility's exit 124 for timeout detection.

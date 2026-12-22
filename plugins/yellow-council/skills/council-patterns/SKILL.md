@@ -1006,7 +1006,7 @@ background, deliberately kept out of the preload budget.
 
 **Codex** (via `Agent(subagent_type="yellow-codex:review:codex-reviewer")`):
 - 300s timeout (yellow-codex's own cap; council's 600s does NOT propagate)
-- Read-only mode via `-c 'sandbox_mode="read-only"' -c 'approval_policy="never"' -c 'mcp_servers={}' --ephemeral` (`-a` does not parse on either subcommand; `-c` also outranks `~/.codex/config.toml`)
+- Runs through yellow-codex's `scripts/codex-propose.sh`: read-only, ephemeral, without the user's MCP servers, apps, plugins, hooks or command rules. When that cannot be shown, the slot is `UNAVAILABLE` with the reason in `summary=`
 - Invokes plain `codex exec` with `--output-schema` against a pre-written diff file — **not** `codex exec review`, which silently ignores `--output-schema` and returns unparsable prose
 - Never receives the pack. It rebuilds `git diff <base>...HEAD`, so council
   spawns it only for `review`, sends it the literal base, and runs
