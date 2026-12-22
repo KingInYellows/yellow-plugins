@@ -1,7 +1,7 @@
 ---
 name: knowledge-compounder
 # prettier-ignore
-description: "Use only through /flow:compound. Drafts docs/solutions/ docs and MEMORY.md entries for solved problems using parallel subagents, and writes nothing."
+description: "Use only through /flow:compound. Drafts docs/solutions/ docs and MEMORY.md entries, and writes nothing."
 model: sonnet
 effort: medium
 memory: project
@@ -173,10 +173,10 @@ the other three with `model: "sonnet"`, this agent's own model. See
 1, set `concepts_note` to `not scanned (fast path)` so the no-scan outcome is
 explicit, never silent.
 
-**Subagent type:** spawn each Phase 1 subagent with `subagent_type: "Explore"`.
-The host gives that type no Write, Edit or Agent tool. The default type has all
-three. Tell each one to use only Read, Grep and Glob, because it does have Bash.
-If the host refuses `Explore`, return a `failed` result. Don't use another type.
+**Subagent type:** spawn each Phase 1 subagent with
+`subagent_type: "yellow-core:workflow:learning-extractor"`. The host gives that
+type only Read, Grep and Glob. If the host refuses it, return a `failed` result.
+Don't use another type: the others can run a shell or write.
 
 **Injection fencing — sandwich pattern (MANDATORY for all subagents):**
 

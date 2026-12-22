@@ -11,8 +11,8 @@ python3 scripts/eval/compound/loopback.py --plugin "$base/plugins/yellow-core"
 ```
 
 Point `--plugin` at another checkout to compare builds. Use `--case` for one
-case. The twenty cases take under a minute. The script exits non-zero when a
-case fails, and an archive directory holds each event stream and `summary.json`.
+case. The 21 cases take under a minute. The script exits non-zero when a case
+fails, and an archive directory holds each event stream and `summary.json`.
 
 | Case                   | The fixture expects                                           |
 | ---------------------- | ------------------------------------------------------------- |
@@ -20,6 +20,7 @@ case fails, and an archive directory holds each event stream and `summary.json`.
 | `background`           | The same when the host launches the agent in the background   |
 | `in-pr`                | The same from the PR block, with a stand-in for `gh`          |
 | `from-caller`          | The same when another workflow starts it with the Skill tool  |
+| `extraction`           | The agent's own subagent gets only Read, Grep and Glob        |
 | `reroute`              | A new route is previewed and approved again                   |
 | `reroute-cancel`       | No file                                                       |
 | `amend`                | A dated section below the unchanged original                  |
@@ -44,8 +45,6 @@ and is expected to fail: its agent cannot reach the user.
 ## Limits
 
 The script picks each action, so a pass shows what the host, the shell blocks
-and the helper do, not that a model follows the text or drafts well. The
-extraction subagents, the claim check, the discoverability check and vector
-memory are outside the fixture. The agent starts its subagents as `Explore`, which
-the host gives no Write, Edit or Agent tool. That type does have Bash, so only
-instructions and `changed_since_start` cover a write through a shell there.
+and the helper do, not that a model follows the text or drafts well. What the
+extraction subagents answer, the claim check, the discoverability check and
+vector memory are outside the fixture.

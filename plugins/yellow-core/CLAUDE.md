@@ -58,7 +58,7 @@ lives in
 [`references/components-reference.md`](references/components-reference.md). Read
 it before editing a command, library or the staging pipeline.
 
-### Agents (21)
+### Agents (22)
 
 - Review: `code-simplicity-reviewer`, `security-sentinel`, `security-reviewer`,
   `security-lens` (plan-level), `performance-oracle`, `performance-reviewer`,
@@ -67,7 +67,7 @@ it before editing a command, library or the staging pipeline.
 - Research: `repo-research-analyst`, `best-practices-researcher`,
   `git-history-analyzer`, `learnings-researcher`
 - Workflow: `spec-flow-analyzer`, `brainstorm-orchestrator`,
-  `knowledge-compounder`, `session-historian`
+  `knowledge-compounder`, `learning-extractor`, `session-historian`
 - Background compounding: `staging-reviewer` (drain orchestrator),
   `staging-scorer` (Haiku), `staging-promoter` (non-interactive writer; its
   `disallowedTools: [AskUserQuestion]` is load-bearing, enforced by RULE 14)
@@ -152,7 +152,7 @@ yellow-core is the first plugin in this repo to set
 non-empty Codex marketplace state (`.agents/plugins/marketplace.json`). Its
 Codex exposure is a deliberately narrow, read-only allowlist of exactly four
 skills: `agent-native-architecture`, `agent-native-audit`, `plan-status`, and
-`worktree-inventory`. Every other component — all 21 agents, all three hooks
+`worktree-inventory`. Every other component — all 22 agents, all three hooks
 (SessionStart, Stop, PreCompact), background compounding, `setup:all`,
 statusline setup, MCP helpers, `lib/` executables, and the remaining skills — is
 excluded. `targets.codex.includeHooks: false` in the catalog source keeps those

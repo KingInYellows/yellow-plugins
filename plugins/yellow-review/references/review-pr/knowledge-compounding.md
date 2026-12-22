@@ -85,6 +85,11 @@ block below, then run `/flow:compound` with the `Skill` tool:
 Skill(skill: "yellow-core:flow:compound", args: "--from-caller")
 ```
 
+If the command that loads doesn't mention `--from-caller`, yellow-core is too old
+to ask before it saves. Don't run its steps. Print
+`[review:pr] Warning: knowledge compounding skipped, update yellow-core` and go
+on to Step 9b.
+
 That command has the `knowledge-compounder` agent
 draft from the block, shows the draft, asks, and writes it. The agent can't ask or
 write, so don't spawn it directly. Format findings as a markdown table (Severity |

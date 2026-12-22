@@ -1535,7 +1535,7 @@ DIRTY_REF="$BATS_TEST_DIRNAME/../references/review-resolve-stack/dirty-tree-clea
 
 @test "review-all: compounding runs after the last PR's sub-step 14, one call per PR" {
   # A file saved inside the loop makes commit-resolve-fixes refuse every later PR.
-  call=$(grep -n -- '--from-caller' "$REVIEW_ALL" | cut -d: -f1)
+  call=$(grep -n -- '/flow:compound --from-caller' "$REVIEW_ALL" | cut -d: -f1)
   [ "$(wc -l <<<"$call")" -eq 1 ]
   [ "$(grep -n '^After the last PR' "$REVIEW_ALL" | cut -d: -f1)" -lt "$call" ]
   [ "$(grep -n '^14\. ' "$REVIEW_ALL" | cut -d: -f1)" -lt "$call" ]
@@ -1543,6 +1543,9 @@ DIRTY_REF="$BATS_TEST_DIRNAME/../references/review-resolve-stack/dirty-tree-clea
   # The compounder drafts one learning per call, so one call for all PRs loses the rest.
   sed -n '/^After the last PR/,/^### Step 5/p' "$REVIEW_ALL" | tr '\n' ' ' | tr -s ' ' |
     grep -qF 'for each PR that reached sub-step 14 with P0/P1/P2 findings, print its own `review-findings` block'
+  # An older yellow-core loads fine but does not ask.
+  tr '\n' ' ' <"$REVIEW_ALL" | tr -s ' ' |
+    grep -qF "If the loaded command doesn't mention \`--from-caller\`, print Step 9a's update-yellow-core warning once and compound no PR"
 }
 
 @test "review-pr Step 9a: unattended runs stage learnings, attended runs hand off to /flow:compound" {
@@ -1557,6 +1560,8 @@ DIRTY_REF="$BATS_TEST_DIRNAME/../references/review-resolve-stack/dirty-tree-clea
   # The interactive branch hands fenced findings to the command that can ask.
   grep -qF '**In interactive mode**, print all P0/P1/P2 findings' <<<"$step9a"
   grep -qF 'Skill(skill: "yellow-core:flow:compound", args: "--from-caller")' <<<"$step9a"
+  tr '\n' ' ' <<<"$step9a" | tr -s ' ' |
+    grep -qF "If the command that loads doesn't mention \`--from-caller\`, yellow-core is too old to ask before it saves. Don't run its steps."
   run grep -F 'subagent_type' <<<"$step9a"
   [ "$status" -eq 1 ]
   grep -qF -e '--- begin review-findings ---' <<<"$step9a"

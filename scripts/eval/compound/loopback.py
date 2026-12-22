@@ -30,6 +30,8 @@ AGENT = "agents/workflow/knowledge-compounder.md"
 HELPER = "lib/compound-apply.js"
 HEADING = "# /flow:compound"
 MARK = "COMPOUND_FIXTURE"
+EXTRACT = "EXTRACT_FIXTURE"
+READERS = ["Glob", "Grep", "Read"]
 RESULT = "COMPOUND_RESULT "
 SAVE, ROUTE = "Save this learning?", "Select routing:"
 SPLIT, ADJUST, CANCEL = "Split by section", "Adjust routing", "Cancel"
@@ -54,6 +56,7 @@ CASES = {
     "background": ([(SAVE, "Save")], BOTH),
     "in-pr": ([(SAVE, "Save")], BOTH),
     "from-caller": ([(SAVE, "Save")], BOTH),
+    "extraction": ([(SAVE, "Save")], BOTH),
     "reroute": ([(SAVE, ADJUST), (ROUTE, "DOC_ONLY"), (SAVE, "Save")],
                 {**NONE, NEW_PATH: DOC}),
     "reroute-cancel": ([(SAVE, ADJUST), (ROUTE, CANCEL)], NONE),
@@ -121,8 +124,13 @@ def proposal(docs, memory="", **fields):
     return text
 
 
-def child_step(case, messages, legacy):
+def child_step(case, messages, legacy, system=""):
     """The compounder. The legacy build asks and writes by itself."""
+    if case == "extraction" and not any(m["role"] == "assistant" for m in messages):
+        # Start the type that the agent's own instructions name.
+        kind = re.search(r'`subagent_type:\s+"([^"]+)"`', system)
+        return "Agent", {"description": "Extract", "prompt": EXTRACT,
+                         "subagent_type": kind[1], "run_in_background": False}
     if legacy:
         return ("AskUserQuestion", ask(SAVE, ("Save", CANCEL))[1]) if len(
             messages) == 1 else "Stopped after the question step."
@@ -275,15 +283,21 @@ def model_server(case, legacy):
             messages = request["messages"]
             opening = text_of(messages[0]["content"])
             child = MARK in opening
+            extractor = not child and EXTRACT in opening
+            who = "child" if child else "extractor" if extractor else "lead"
             with lock:
-                log.append({"who": "child" if child else "lead", "messages": messages,
+                log.append({"who": who, "messages": messages,
                             "tools": sorted(t["name"] for t in request.get("tools", [])),
                             "command_loaded": bool(command_text(messages))})
             if child and case == "launch-only":
                 return done.wait(30)
             try:
-                step = child_step(case, messages, legacy) if child else lead_step(
-                    case, messages)
+                if extractor:
+                    step = "NO_MATCH"
+                elif child:
+                    step = child_step(case, messages, legacy, text_of(request["system"]))
+                else:
+                    step = lead_step(case, messages)
             except (KeyError, IndexError, ValueError, TypeError) as error:
                 return self.send_error(400, f"fixture has no next step: {error!r}"[:200])
             if isinstance(step, str):
@@ -480,6 +494,7 @@ def run(source, case, archive=None):
             code, events = drive(root, plugin, case, port, asked, early, memory, log)
         files = saved(caller, memory)
         child = next((e["tools"] for e in log if e["who"] == "child"), [])
+        extractor = next((e["tools"] for e in log if e["who"] == "extractor"), [])
         lead = [e for e in log if e["who"] == "lead"]
         answers, expected = CASES[case]
         shown = shown_before_save(lead[-1]["messages"]) if lead else ""
@@ -487,7 +502,8 @@ def run(source, case, archive=None):
                  for name, text in files.items() if text not in (NONE.get(name), TAKEN)]
         row = {
             "case": case, "build": "legacy" if legacy else "candidate", "exit": code,
-            "questions": asked, "written_before_answer": early, "files": sorted(files), "agent_tools": child,
+            "questions": asked, "written_before_answer": early, "files": sorted(files),
+            "agent_tools": child, "extractor_tools": extractor,
             "agents_started": sum(part.get("name") == "Agent" for m in lead[-1]["messages"]
                                   if m["role"] == "assistant" and isinstance(m["content"], list)
                                   for part in m["content"]) if lead else 0,
@@ -506,6 +522,7 @@ def run(source, case, archive=None):
             row["command_loaded"] and child and asked == [text for text, _ in answers]
             and code == (-9 if case == "launch-only" else 0)
             and files == expected and not early and row["written_was_shown"]
+            and extractor == (READERS if case == "extraction" else [])
             and row["agents_started"] == (2 if case == "change-not-resumable" else 1)
             and not {"AskUserQuestion", "Bash", "Write", "Edit", "MultiEdit"} & set(child))
         if archive:

@@ -42,6 +42,8 @@ pipeline.
   proposes `docs/CONCEPTS.md` glossary candidates per
   `references/knowledge-compounder/concepts-vocabulary.md`, covered by the same
   approval (interactive-only — the background drain never writes CONCEPTS.md)
+- `learning-extractor` — one Phase 1 task for `knowledge-compounder`. It has only
+  Read, Grep and Glob, because its prompt carries untrusted text
 - `session-historian` — cross-vendor session search across Claude Code (local
   JSONL), Devin (REST API via MCP), and Codex (local directory-per-session).
   BM25 + optional ruvector cosine + recency fused via Reciprocal Rank Fusion.

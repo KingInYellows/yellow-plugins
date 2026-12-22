@@ -287,7 +287,9 @@ write those files another way. By `status`:
   show it and ask again.
 - `partial`: list each file with its `state` and the `detail`. Run the same
   command once more; it only writes what is `pending`. If it is still partial,
-  report exactly which files are saved and which aren't, and skip Step 6.
+  report exactly which files are saved and which aren't, and skip Step 6. An
+  `edited` or `deleted` file was saved and then changed by someone else. Leave it
+  as it is, and don't run the preview again.
 
 ### Step 6: Check the Saved Doc
 

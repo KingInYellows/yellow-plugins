@@ -15,7 +15,9 @@
  *
  * `start` and `preview` never write in the repository. `apply` writes only what
  * the approved preview printed, checks every target first and never replaces a
- * file that changed. After a partial write, the same `apply` call resumes.
+ * file that changed. After a partial write, the same `apply` call resumes. The
+ * private folder records each saved file, so one that is edited or deleted later
+ * still counts as saved.
  *
  * Output is JSON; `preview` adds the drafts below it. Exit 0: done. 2: bad
  * input, nothing written. 3: a target changed or the preview was used already.
@@ -439,7 +441,8 @@ function planConcepts(root, entries) {
     action: current === null ? 'create' : 'update',
     path: CONCEPTS,
     before: current === null ? null : sha(current),
-    shown: shown.join('\n'),
+    // A new file also gets the preamble, so show all of it.
+    shown: current === null ? text : shown.join('\n'),
     content: text,
   };
 }
@@ -598,6 +601,8 @@ function apply(options) {
       '--approved is not the latest preview; show it and ask again'
     );
   const steps = JSON.parse(saved);
+  const record = path.join(dir, `saved-${options.approved}`);
+  const recorded = new Set((readText(record) ?? '').split('\n'));
   const locate = (step) =>
     step.kind === 'memory' ? step.path : inRepo(root, step.path);
   const stateOf = (step) => {
@@ -605,8 +610,11 @@ function apply(options) {
     const current = readText(locate(step));
     const digest = current === null ? null : sha(current);
     if (digest === sha(step.content)) return 'written';
+    if (recorded.has(sha(step.path)))
+      return current === null ? 'deleted' : 'edited';
     return digest === step.before ? 'pending' : 'changed';
   };
+  const isSaved = (f) => ['written', 'edited', 'deleted'].includes(f.state);
   let unreadable;
   const files = steps.map((step) => {
     let state = 'failed';
@@ -618,7 +626,7 @@ function apply(options) {
     return { kind: step.kind, path: step.path, state };
   });
   const report = (code, detail) => {
-    const some = files.some((f) => f.state === 'written');
+    const some = files.some(isSaved);
     const status = code === 0 ? 'written' : some ? 'partial' : 'refused';
     return { code: code && some ? 4 : code, head: { status, detail, files } };
   };
@@ -626,10 +634,13 @@ function apply(options) {
   if (files.some((f) => f.state === 'changed'))
     return report(
       3,
-      files.some((f) => f.state === 'written')
+      files.some(isSaved)
         ? 'a target changed after other files were saved; do not preview again, the saved files would count as taken'
         : 'a target changed since the preview; preview and ask again'
     );
+  // Other entries may link to it, so nothing more is written.
+  if (files.some((f) => f.state === 'deleted'))
+    return report(3, 'a saved file was deleted; do not preview again');
   for (const [i, step] of steps.entries()) {
     if (files[i].state !== 'pending') continue;
     try {
@@ -637,13 +648,22 @@ function apply(options) {
         if (stateOf(step) !== 'pending')
           throw new Error('changed since the preview');
       });
-      if (stateOf(step) !== 'written') throw new Error('did not read back');
       files[i].state = 'written';
+      recorded.add(sha(step.path));
+      try {
+        fs.appendFileSync(record, `${sha(step.path)}\n`, { mode: 0o600 });
+      } catch {
+        // Only a later edit would need it. The file itself is saved.
+      }
+      files[i].state = stateOf(step);
+      if (files[i].state !== 'written') throw new Error('did not read back');
     } catch (error) {
-      files[i].state = 'failed';
+      if (files[i].state === 'pending') files[i].state = 'failed';
       return report(3, `${step.path}: ${error.message}`);
     }
   }
+  if (files.some((f) => f.state === 'edited'))
+    return report(3, 'a saved file was edited afterwards and is left as it is');
   try {
     fs.writeFileSync(done, '', { mode: 0o600 });
   } catch {

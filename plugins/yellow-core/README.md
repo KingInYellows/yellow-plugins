@@ -173,7 +173,7 @@ grep '^STATUSLINE_VERSION' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/yellow-statuslin
 | `git-history-analyzer`      | Git archaeology, change history                                                              |
 | `learnings-researcher`      | Searches `docs/solutions/` (and rule packs, from `/flow:plan`) for past learnings relevant to a PR diff or planning context |
 
-### Workflow (7)
+### Workflow (8)
 
 | Agent                    | Description                                                    |
 | ------------------------ | -------------------------------------------------------------- |
@@ -182,6 +182,7 @@ grep '^STATUSLINE_VERSION' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/yellow-statuslin
 | `knowledge-compounder`   | Draft solution docs and MEMORY.md entries for solved problems; drafts only learnings that pass the durable-bar counterfactual, and writes nothing. `/flow:compound` shows the draft, asks and saves it |
 | `session-historian`      | Cross-vendor session search across Claude Code (local JSONL), Devin (REST API via MCP), and Codex (local directory-per-session); BM25 + optional ruvector cosine + recency fused via Reciprocal Rank Fusion; secret redaction (AWS keys, GitHub tokens, API keys, JWTs, PEM blocks) before excerpts are returned |
 | `staging-reviewer`       | Drain orchestrator for the background-compounding pipeline; spawned by the SessionStart hook's `claude -p` drain subshell |
+| `learning-extractor`     | One extraction task for `knowledge-compounder`, with only Read, Grep and Glob |
 | `staging-scorer`         | Haiku-backed rubric scorer for one transcript excerpt; structured JSON output with hardened prompt covering injection-attempt detection |
 | `staging-promoter`       | Non-interactive writer that creates `docs/solutions/<category>/<slug>.md` and appends to MEMORY.md `## Session Notes` only (frontmatter `disallowedTools: [AskUserQuestion]` is load-bearing, enforced by RULE 14 in `scripts/validate-agent-authoring.js`) |
 

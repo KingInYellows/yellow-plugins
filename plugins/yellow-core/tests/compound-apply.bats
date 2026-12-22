@@ -359,6 +359,30 @@ CASES
   [ "$(grep -c '^## New topic' "$MEMORY")" = 1 ]
 }
 
+@test "a file saved before a failed write stays saved when it is edited or deleted" {
+  printf 'const fs=require("fs");const r=fs.renameSync;fs.renameSync=(a,b)=>{if(b.endsWith("MEMORY.md"))throw new Error("disk full");return r(a,b)}\n' >"$WORK/fail.js"
+  for change in edited deleted; do
+    rm -f "$DOC"
+    printf '# Memory\n' >"$MEMORY"
+    begin
+    report BOTH
+    id="$(approve)"
+    NODE_OPTIONS="--require $WORK/fail.js" run apply "$id"
+    [ "$(jq -r '[.status, .files[].state] | join(" ")' <<<"$output")" = 'partial written failed' ]
+    if [ "$change" = edited ]; then printf 'Mine.\n' >>"$DOC"; else rm "$DOC"; fi
+    # An edited doc still takes its index line. A deleted one would leave it dead.
+    want=0 last=pending
+    [ "$change" = deleted ] || want=1 last=written
+    for _ in 1 2; do
+      run apply "$id"
+      [ "$status" -eq 4 ]
+      [ "$(jq -r '[.status, .files[].state] | join(" ")' <<<"$output")" = "partial $change $last" ]
+      [ "$(grep -c '^## New topic' "$MEMORY")" = "$want" ]
+    done
+    if [ "$change" = edited ]; then [ "$(tail -n 1 "$DOC")" = Mine. ]; else [ ! -e "$DOC" ]; fi
+  done
+}
+
 @test "a second apply writes nothing, even after the doc was deleted" {
   report BOTH
   id="$(approve)"
@@ -437,7 +461,10 @@ Some.' ]
   report DOC_ONLY '[{"term":"probe","definition":"A check."}]'
   run preview
   [[ "$output" == *'===== create: docs/CONCEPTS.md ====='* ]]
+  printed="$output"
   apply "$(head_of .approve_id <<<"$output")"
+  # The preview shows the whole new file, its preamble too.
+  [[ "$printed" == *"$(cat docs/CONCEPTS.md)"* ]]
   [ "$(tail -n 3 docs/CONCEPTS.md)" = '## probe
 
 A check.' ]
