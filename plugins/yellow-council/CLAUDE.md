@@ -43,13 +43,13 @@ and never auto-commits. The user decides what to do with the verdicts.
     model routing and error classification were verified on 1.18.34 only
 - **Optional cross-plugin dependency:** `yellow-codex` ≥ 0.2.0 — provides the
   `yellow-codex:review:codex-reviewer` agent. If absent, council runs with
-  3 of 4 reviewers (graceful soft-skip).
+  3 of 4 reviewers (graceful soft-skip). It only ever joins `review`.
 
 ## Conventions
 
-- **Synchronous parallel fan-out.** All four reviewers spawned in a single
-  message via Agent tool; Claude Code's harness runs them concurrently.
-  council.md collects return values after all four complete.
+- **Synchronous parallel fan-out.** Every eligible reviewer is spawned in a
+  single message via Agent tool; Claude Code's harness runs them concurrently.
+  council.md collects return values after all spawned reviewers complete.
 - **One in-process slot, three CLI slots.** `claude-reviewer` runs inside
   Claude Code with no `Bash` and no subprocess. Consequences: `COUNCIL_TIMEOUT`
   does not bound it, it has no not-installed degradation branch, and its
@@ -205,8 +205,16 @@ and never auto-commits. The user decides what to do with the verdicts.
 `yellow-codex:review:codex-reviewer`. yellow-council does NOT ship its own
 Codex agent.)
 
+codex-reviewer rebuilds a Git diff from a base and `HEAD` and never sees the
+pack, so `lib/codex-scope.sh` gates it: `review` only, the whole packed diff
+only, and its vote is dropped if `HEAD`, the diff or the working tree changed by
+the time it returns. `replay.py --require-scope` in the `claude-453-scope`
+fixture (`scripts/eval/model-swap/fixtures/`) checks the diff the CLI receives.
+
 ### Libraries
 
+- `lib/codex-scope.sh` — the Codex scope gate (`record`, `check`, `discard`).
+  Run with `bash`, never sourced.
 - `lib/council-synthesis.sh` — the Step 5 helpers (normalize, extract,
   label, fence, citation extraction, evidence verification, buckets). Tier 4
   dual-shell, sourced by the 5b and 5e fences.
@@ -242,8 +250,8 @@ sends rows on to Tier 2.
 
 | Need | Command | Notes |
 |---|---|---|
-| Cross-lineage opinion on a design doc | `/council plan <path>` | All four reviewers see the doc + repo CLAUDE.md |
-| Cross-lineage code review of current diff | `/council review` | Defaults to upstream-tracking branch's merge-base |
+| Cross-lineage opinion on a design doc | `/council plan <path>` | Claude, Gemini and OpenCode see the doc + repo CLAUDE.md; Codex is skipped (diff-only) |
+| Cross-lineage code review of current diff | `/council review` | Defaults to the configured upstream's merge-base; the only mode Codex joins |
 | Cross-lineage debug investigation | `/council debug "<symptom>" --paths <files>` | Up to 3 files, 8K chars each |
 | Open-ended consultation | `/council question "<text>" [--paths]` | Most flexible; lowest context structure |
 | Standard PR review (Claude only) | Use `/review:pr` from yellow-review | Council is for the heavyweight cross-lineage cases |

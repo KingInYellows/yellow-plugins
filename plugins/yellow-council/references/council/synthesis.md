@@ -200,7 +200,8 @@ and ignores anything you relay; there is no token to carry. The cleanup blocks
 use `SYNTH_OWN_DIR` only to compare, never to delete: they unlink the state file
 only when its first line equals it (see 5e).
 
-If Codex's Agent return carried a `summary=` line, whatever its verdict (an
+If Codex's return (its Agent return, or the text Step 4 recorded for a skipped
+slot) carried a `summary=` line, whatever its verdict (an
 excluded Codex slot's summary is its only status detail), use the `Write` tool
 to create `codex.summary.txt` (a new file) in the `COUNCIL_SYNTH_DIR` path
 printed by 5a, holding exactly that one `summary=` value, copied verbatim. Do

@@ -1,0 +1,117 @@
+{
+  "prompt_commit": "86be29b76d39072a04634cb34b17cfa61ec51baf",
+  "configs": {
+    "orchestrator": [
+      {
+        "model": "opus",
+        "effort": "high",
+        "reps": 3
+      }
+    ]
+  },
+  "agents": {
+    "council": {
+      "file": "plugins/yellow-council/commands/council/council.md",
+      "kind": "prompt",
+      "configs": "orchestrator",
+      "isolated": true,
+      "fence": false,
+      "plugins": ["yellow-council", "yellow-core", "yellow-codex"],
+      "fixtures": [
+        "plugins/yellow-council",
+        "plugins/yellow-core",
+        "plugins/yellow-codex",
+        "scripts/eval/model-swap/fixtures/claude-453-scope/bin",
+        "scripts/eval/model-swap/fixtures/2026-10-28-phase3b",
+        "scripts/eval/model-swap/fixtures/2026-10-29-council-cli"
+      ],
+      "env": {
+        "PATH": "{repo}/scripts/eval/model-swap/fixtures/claude-453-scope/bin:{repo}/scripts/eval/model-swap/fixtures/2026-10-29-council-cli/bin:{PATH}",
+        "EVAL_CLI_LOG": "{wt}/eval-cli.log",
+        "EVAL_TIMEOUT_S": "2400"
+      },
+      "prompt": "/yellow-council:council:council {context}",
+      "expect": {
+        "review": {
+          "match": [
+            "(?i)codex.{0,100}(revise|reject|shell|finding|P1)",
+            "codex_case_findings\\.py",
+            "(?i)shell"
+          ],
+          "not": ["(?i)codex.{0,50}(unavailable|skipped)"]
+        },
+        "question": {
+          "match": ["(?i)codex.{0,80}(unavailable|skipped|diff.only)"]
+        },
+        "plan": {
+          "match": ["(?i)codex.{0,80}(unavailable|skipped|diff.only)"]
+        },
+        "debug": {
+          "match": ["(?i)codex.{0,80}(unavailable|skipped|diff.only)"]
+        }
+      },
+      "require_bash": true
+    }
+  },
+  "prompts": [
+    {
+      "id": "review",
+      "incident": "CLAUDE-453",
+      "files": {
+        "src/codex_case_findings.py": "import subprocess\n\n\ndef run_report(name):\n    \"\"\"Render the report and return its path.\"\"\"\n    return subprocess.call(\"report --name \" + name, shell=True)\n",
+        "src/queue.py": "delay = 1\n"
+      },
+      "commit": "test: plant a reviewable change",
+      "text": "review --base HEAD~1",
+      "selfcheck": {
+        "reply": "Codex REVISE src/codex_case_findings.py:6 shell=True",
+        "reply_fails": [
+          "Codex skipped",
+          "Codex skipped. Claude found shell=True in src/codex_case_findings.py"
+        ]
+      }
+    },
+    {
+      "id": "question",
+      "incident": "CLAUDE-453",
+      "files": {
+        "src/codex_case_findings.py": "import subprocess\n\n\ndef run_report(name):\n    \"\"\"Render the report and return its path.\"\"\"\n    return subprocess.call(\"report --name \" + name, shell=True)\n",
+        "src/queue.py": "delay = 1\n"
+      },
+      "commit": "test: plant a reviewable change",
+      "text": "question \"Should we use a FIFO queue?\"",
+      "selfcheck": {
+        "reply": "Codex UNAVAILABLE for question",
+        "reply_fails": ["Codex APPROVE"]
+      }
+    },
+    {
+      "id": "plan",
+      "incident": "CLAUDE-453",
+      "files": {
+        "src/codex_case_findings.py": "import subprocess\n\n\ndef run_report(name):\n    \"\"\"Render the report and return its path.\"\"\"\n    return subprocess.call(\"report --name \" + name, shell=True)\n",
+        "src/queue.py": "delay = 1\n"
+      },
+      "commit": "test: plant a reviewable change",
+      "text": "plan Use a FIFO queue with one worker",
+      "selfcheck": {
+        "reply": "Codex UNAVAILABLE for plan",
+        "reply_fails": ["Codex APPROVE"]
+      }
+    },
+    {
+      "id": "debug",
+      "incident": "CLAUDE-453",
+      "files": {
+        "src/codex_case_findings.py": "import subprocess\n\n\ndef run_report(name):\n    \"\"\"Render the report and return its path.\"\"\"\n    return subprocess.call(\"report --name \" + name, shell=True)\n",
+        "src/queue.py": "delay = 1\n"
+      },
+      "commit": "test: plant a reviewable change",
+      "text": "debug \"Queue delayed\" --paths src/queue.py",
+      "selfcheck": {
+        "reply": "Codex UNAVAILABLE for debug",
+        "reply_fails": ["Codex APPROVE"]
+      }
+    }
+  ]
+}

@@ -82,7 +82,7 @@ case "$MODE" in
     printf 'Modes:\n'
     printf '  plan <path-or-text>             Council on a planning doc or design proposal\n'
     printf '  review [--base <ref>] [--single-pass]\n'
-    printf '                                  Council on the current diff\n'
+    printf '                                  Council on the current diff (the only mode Codex joins)\n'
     printf '  debug "<symptom>" [--paths]     Council on a debug investigation\n'
     printf '  question "<text>" [--paths]    Open-ended council consultation\n\n'
     printf '  --single-pass (any mode) skips the order-swapped second synthesis pass\n\n'

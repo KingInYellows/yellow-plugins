@@ -32,7 +32,12 @@ rapidfuzz` elsewhere). Run `/council:setup` to check them.
   bash "$TMP_INSTALLER"
   ```
 - **Codex CLI (optional)** — install `yellow-codex` plugin for Codex coverage.
-  Without it, the council runs with 3 of 4 reviewers.
+  Without it, the Codex slot is unavailable. Codex joins `/council review`
+  only: its reviewer rebuilds a Git diff and cannot read a plan, symptom or
+  question. It is also skipped, with the reason in the report, when that diff
+  would not match the one the other reviewers got: the diff is over 60K bytes
+  (so the pack is truncated), a file the diff deletes still exists locally, or
+  `HEAD` or the working tree changed meanwhile.
 
 ## Usage
 
@@ -53,8 +58,8 @@ The `/council` command takes a mode and arguments:
 /council review --single-pass
 ```
 
-Defaults to the upstream-tracking branch's merge-base when `--base` is omitted
-(matches yellow-codex's review default). `--single-pass` skips the
+Defaults to the merge-base with the branch's configured upstream when `--base`
+is omitted, or with `origin/main` when no upstream is configured. `--single-pass` skips the
 order-swapped second synthesis pass; it is accepted in every mode.
 
 ### `debug` — investigate a symptom

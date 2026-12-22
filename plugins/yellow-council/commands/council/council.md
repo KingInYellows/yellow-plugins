@@ -17,9 +17,9 @@ skills:
 
 # /council — Cross-Lineage Code Review
 
-Fan out a context pack to four reviewers in parallel — an in-process Claude
-reviewer plus the Codex, Gemini, and OpenCode CLIs — synthesize their verdicts
-inline, and persist the full report to `docs/council/<date>-<mode>-<slug>.md`.
+Fan out a context pack to up to four reviewers in parallel — an in-process
+Claude reviewer plus the Gemini and OpenCode CLIs, and for `review` the Codex
+CLI, which reviews the same diff — synthesize their verdicts inline, and persist the full report to `docs/council/<date>-<mode>-<slug>.md`.
 
 Output is **advisory and on-demand only** — never blocks merges, never
 auto-commits, never auto-triggers. The user decides what to do with the
@@ -75,10 +75,11 @@ its exact procedure, under `${CLAUDE_PLUGIN_ROOT}/references/council/`.
    `COUNCIL_MODELS` line and egress mode. Stop on any pre-flight error.
 2. **Pack assembly** (Step 3). Read `references/council/pack.md`. Validate the
    mode's inputs, build the context pack, measure it and cap it at 100K bytes.
-   An empty review diff stops the run before any reviewer starts.
+   An empty review diff stops the run before any reviewer starts. For `review`,
+   keep the `CODEX_SCOPE=` line it prints.
 3. **Fan-out** (Step 4). Read `references/council/fan-out.md`. Mint the claude
-   fenced path, spawn all reviewers in one message, then parse, classify and
-   record every return in the state file.
+   fenced path, apply the Codex scope gate, spawn the eligible reviewers in one
+   message, then parse, classify and record every slot in the state file.
 4. **Synthesis** (Step 5, parts 5a to 5e). Read
    `references/council/synthesis.md`. Stage, normalize and anonymize, run Pass A
    and Pass B, then assemble and de-anonymize with the report template it holds.
