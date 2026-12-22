@@ -139,6 +139,7 @@ For each mode:
   ```bash
   bash "${CLAUDE_PLUGIN_ROOT}/lib/codex-scope.sh" record '<literal BASE_REF>' '<literal HEAD_OID>' '<literal staged pack path>'
   ```
+
 - **Hard ceiling on the assembled pack: 100K bytes.** It is the tightest budget
   the pack has to clear, and OpenCode rejects anything over 120000 bytes
   outright (`opencode-reviewer.md`), returning `UNAVAILABLE` without invoking

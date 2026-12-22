@@ -41,7 +41,9 @@ is_oid() {
 # the user's diff configuration applies to both.
 measure() {
   local bytes
-  is_oid "$1" && is_oid "$2" || skip 'the base or head is not a full commit ID'
+  if ! is_oid "$1" || ! is_oid "$2"; then
+    skip 'the base or head is not a full commit ID'
+  fi
   [ "$(git rev-parse --verify --quiet 'HEAD^{commit}')" = "$2" ] \
     || skip 'HEAD moved after the pack was built'
   WORK=$(mktemp -d) || skip 'cannot create a private temporary directory'
@@ -71,7 +73,7 @@ ok() {
 
 case "${1:-}:$#" in
   record:4)
-    [ -f "$4" ] && [ ! -L "$4" ] || skip 'the staged pack is missing'
+    if [ ! -f "$4" ] || [ -L "$4" ]; then skip 'the staged pack is missing'; fi
     measure "$2" "$3"
     pack_holds_diff "$WORK/diff" "$4" || skip 'the pack does not hold the full review diff'
     ok "$2" "$3"

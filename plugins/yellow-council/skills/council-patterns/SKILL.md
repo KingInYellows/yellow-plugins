@@ -930,10 +930,11 @@ for synthesis comparability.
 The 100K cap is per reviewer, but the fan-out cost is not. `council.md` Step 4
 spawns every eligible reviewer in a SINGLE message, and three of those `Agent`
 calls carry the pack verbatim in the prompt — so a pack at the cap means the
-orchestrator emits ~300K chars of tool-call arguments in one turn. Subagents get isolated context windows, so this is a cost the
-ORCHESTRATOR's turn absorbs, not the reviewers'. If the single-message fan-out
-ever fails to fit, lower the pack budget — do not serialize the spawns, which
-would forfeit the parallelism the whole design rests on.
+orchestrator emits ~300K chars of tool-call arguments in one turn. Subagents get
+isolated context windows, so this is a cost the ORCHESTRATOR's turn absorbs, not
+the reviewers'. If the single-message fan-out ever fails to fit, lower the pack
+budget — do not serialize the spawns, which would forfeit the parallelism the
+whole design rests on.
 
 ### Report Save (Shell Copy of the Assembled Report)
 
