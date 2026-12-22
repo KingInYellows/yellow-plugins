@@ -371,6 +371,7 @@ fi
 On `target changed`, apply nothing. Tell the user that the commit or the files
 moved since Codex read them, and offer to run the rescue again or discard the
 proposal. On `target unchanged`:
+
 - Apply exactly the approved changes using the Edit tool (NOT Codex direct write)
 - After applying, run relevant tests to verify the fix
 - If tests pass, report success

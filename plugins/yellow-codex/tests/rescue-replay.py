@@ -139,6 +139,22 @@ def check_call(args, env):
     assert not model or args[args.index("-m") + 1] == model
 
 
+def check_answer(result, nested, outcome, retried):
+    text = result.stdout + result.stderr
+    if outcome == "success" or retried:
+        if not nested:
+            text = Path(result.stdout.splitlines()[-1]).read_text()
+        assert PROPOSAL.strip() in text
+    else:
+        expected = {
+            "refuse": "rejected model fixture-model",
+            "timeout": "timed out",
+            "uncertain": "completion unknown",
+            "retry": "rate limited",
+        }
+        assert expected[outcome] in text.lower(), text
+
+
 def exercise(tmp, nested, outcome):
     repo, env = make_fixture(tmp, outcome)
     before = snapshot(repo)
@@ -159,19 +175,7 @@ def exercise(tmp, nested, outcome):
     for args in calls:
         check_call(args, env)
     assert calls[0] == calls[-1]
-    text = result.stdout + result.stderr
-    if outcome == "success" or retried:
-        if not nested:
-            text = Path(result.stdout.splitlines()[-1]).read_text()
-        assert PROPOSAL.strip() in text
-    else:
-        expected = {
-            "refuse": "rejected model fixture-model",
-            "timeout": "timed out",
-            "uncertain": "completion unknown",
-            "retry": "rate limited",
-        }
-        assert expected[outcome] in text.lower(), text
+    check_answer(result, nested, outcome, retried)
     label = "target-state" if nested else "base-state"
     assert f"{label} unknown" not in result.stdout and label in result.stdout
 
