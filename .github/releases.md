@@ -80,9 +80,15 @@ for a maintainer to approve them. See Section 2.2 of the release checklist.
 
 **`version-or-publish` fails at the preflight step.** The release token cannot
 read pull requests. The log says whether to rotate `RELEASE_PR_TOKEN` or to
-allow Actions to create pull requests in the repository settings. Then rerun the
-same run with `gh run rerun <run-id> --failed`. If you wait for the next push
-instead and it adds a changeset, this catalog version is never released.
+allow Actions to create pull requests in the repository settings. Then, if no
+newer run has passed, rerun the same run with `gh run rerun <run-id> --failed`.
+If you wait for the next push instead and it adds a changeset, this catalog
+version is never released. After a newer run, a rerun would rebuild the version
+PR from an old commit, so do not rerun it.
+
+**`version-or-publish` fails after pushing the catalog tag.** Do not rerun it:
+the rerun finds the tag, passes, and releases nothing. Follow Section 5.2 of the
+release checklist.
 
 **`build-and-release` fails.** Read the log with
 `gh run view <run-id> --log-failed`. What to do next depends on the cause:

@@ -615,9 +615,14 @@ tagging conventions.
 **Objective**: Recover a stuck release without hand-tagging the wrong commit.
 
 Use this section only when the failure can be fixed without changing the release
-commit, such as a runner outage or a wrong setting or secret. First try
-`gh run rerun <run-id> --failed` on the failed run, which rebuilds the same commit
-without a new dispatch. Continue only if it cannot be rerun. Both paths below
+commit, such as a runner outage or a wrong setting or secret. If
+`version-or-publish` passed and only `build-and-release` failed, first try
+`gh run rerun <run-id> --failed`, which rebuilds the same commit without a new
+dispatch. Do not rerun a `version-or-publish` job that failed after it pushed the
+catalog tag: the rerun finds the tag, passes, and releases nothing. Use the paths
+below for that, or when the run cannot be rerun. If a GitHub Release exists but
+has no files, delete it first with `gh release delete vX.Y.Z`, which keeps the
+tag, because both paths stop when the release exists. Both paths below
 rebuild that commit. If its code or workflow file is at fault, merge a fix with a
 changeset and release a new catalog version instead.
 
