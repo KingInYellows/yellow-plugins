@@ -512,7 +512,8 @@ function publish(target, content, fresh, check) {
   const mode = fresh ? 0o644 : fs.statSync(target).mode & 0o777;
   try {
     fs.writeFileSync(temp, content, { flag: 'wx', mode });
-    // Look again as late as possible, so a change by another writer is kept.
+    // Look again as late as possible, so an earlier change by another writer is
+    // kept. One made between this check and the rename is still lost.
     check();
     if (!fresh) fs.renameSync(temp, target);
     else {
@@ -549,16 +550,22 @@ function apply(options) {
     if (digest === sha(step.content)) return 'written';
     return digest === step.before ? 'pending' : 'changed';
   };
-  const files = steps.map((step) => ({
-    kind: step.kind,
-    path: step.path,
-    state: stateOf(step),
-  }));
+  let unreadable;
+  const files = steps.map((step) => {
+    let state = 'failed';
+    try {
+      state = stateOf(step);
+    } catch (error) {
+      unreadable ??= `${step.path}: ${error.message}`;
+    }
+    return { kind: step.kind, path: step.path, state };
+  });
   const report = (code, detail) => {
     const some = files.some((f) => f.state === 'written');
     const status = code === 0 ? 'written' : some ? 'partial' : 'refused';
     return { code: code && some ? 4 : code, head: { status, detail, files } };
   };
+  if (unreadable) return report(3, unreadable);
   if (files.some((f) => f.state === 'changed'))
     return report(
       3,

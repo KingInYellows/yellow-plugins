@@ -392,6 +392,17 @@ $(head -c 28000 /dev/zero | tr '\0' x)"
   [ "$(BASH_MAX_OUTPUT_LENGTH=5000 preview | head_of .status)" = preview ]
 }
 
+@test "a retry that cannot read a target still reports the saved doc" {
+  report BOTH
+  id="$(approve)"
+  printf '%s\n' "$DOC_TEXT" >"$DOC"
+  rm "$MEMORY"
+  mkdir "$MEMORY"
+  run apply "$id"
+  [ "$(jq -r '[.status, .files[].state] | join(" ")' <<<"$output")" = 'partial written failed' ]
+  [[ "$(jq -r .detail <<<"$output")" == *'not a regular file'* ]]
+}
+
 @test "after a partial write the helper does not ask for a new preview" {
   report BOTH
   id="$(approve)"
