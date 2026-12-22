@@ -139,6 +139,4 @@ classified as low-risk.
   — Established C1/H1/M3 security patterns
 - [Second review round (21 threads)](../security-issues/yellow-linear-plugin-pr-review-fixes.md)
   — Schema compliance and tool naming fixes
-- [Implementation plan](../../plans/2026-02-10-feat-yellow-linear-plugin-plan.md)
-  — Original M3 write safety definition
 - PR #6: feat: add yellow-linear plugin with 5 commands, 3 agents, and 1 skill

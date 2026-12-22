@@ -2,948 +2,123 @@
 
 <!-- anchor: release-runbook -->
 
-<!-- prettier-ignore -->
-**Document Version**: 1.0.0
-**Last Updated**: 2026-01-11
-**Part of**: Task I4.T5 - Release Packaging & Checklist
-
----
-
-## Overview
-
-This runbook documents the Yellow Plugins release workflow, including tagging
-conventions, GitHub Actions automation, artifact expectations, and operational
-procedures.
-
-**Audience**: Release managers, DevOps engineers, maintainers
-
-**Prerequisites**:
-
-- Read `docs/operations/release-checklist.md` for complete pre-release
-  validation steps
-- Understand Section 4 directives from project planning documents
-- Have `contents: write` permissions on the repository
-
----
+How `.github/workflows/version-packages.yml` releases the marketplace. For the
+steps to follow during a release, use
+[`docs/operations/release-checklist.md`](../docs/operations/release-checklist.md).
 
 ## Quick Reference
 
-| Topic                  | Command/Link                                                |
-| ---------------------- | ----------------------------------------------------------- |
-| **Trigger Release**    | Merge the Version Packages PR (automatic)                   |
-| **Manual Trigger**     | `gh workflow run version-packages.yml -f force_publish=true` |
-| **Monitor Release**    | `gh run watch`                                              |
-| **View Artifacts**     | `gh release view v1.2.3`                                    |
-| **Download Artifacts** | `gh release download v1.2.3`                                |
-| **Release Checklist**  | `docs/operations/release-checklist.md`                      |
-| **Workflow File**      | `.github/workflows/version-packages.yml`                     |
-
----
-
-## Release Workflow Architecture
-
-```mermaid
-graph LR
-    A[Push to main / workflow_dispatch] --> B[version-or-publish]
-    B -->|pending changesets| C[Create Version PR]
-    B -->|no changesets or force_publish| D[release-tags.sh]
-    D --> E[build-and-release]
-    E --> F[Build Artifacts]
-    E --> G[Create GitHub Release]
-    E --> H[Publish to NPM]
-    G --> I[notify]
-    H --> I
-
-    F --> J[Create Tarball]
-    F --> K[Generate SBOM]
-    F --> L[Compute Checksums]
-    F --> M[Generate Release Notes]
-```
-
-**Total Duration**: ~5-10 minutes
-
-**Jobs**:
-
-1. **version-or-publish** (2-5 min): Detects phase — opens/updates Version PR
-   (pending changesets) or creates per-plugin + catalog tags (publish phase)
-2. **build-and-release** (3-5 min): Builds packages, creates tarball/SBOM/checksums,
-   publishes GitHub Release and optionally to NPM
-3. **notify** (< 1 min): Reports release success or failure
-
----
-
-## Release Types
-
-### Stable Release (vX.Y.Z)
-
-**Tag Format**: `v1.2.3` (semantic version without pre-release identifier)
-
-**Trigger**:
-
-```bash
-git tag -a v1.2.3 -m "Release v1.2.3"
-git push origin v1.2.3
-```
-
-**Behavior**:
-
-- Full validation suite runs
-- GitHub Release created (NOT marked as pre-release)
-- NPM publication enabled (if `NPM_TOKEN` configured and on main repository)
-- Release notes extracted from `CHANGELOG.md`
-
-**Use Cases**: Production-ready releases, major/minor/patch versions
-
----
-
-### Pre-Release (vX.Y.Z-identifier)
-
-**Tag Format**: `v1.2.3-beta.1`, `v1.2.3-rc.2`, `v1.2.3-alpha.0`
-
-**Trigger**:
-
-```bash
-git tag -a v1.2.3-beta.1 -m "Release v1.2.3-beta.1"
-git push origin v1.2.3-beta.1
-```
-
-**Behavior**:
-
-- Full validation suite runs
-- GitHub Release created (MARKED as pre-release)
-- NPM publication **disabled** (pre-releases don't auto-publish to npm)
-- Release notes extracted from `CHANGELOG.md`
-- "Pre-release" badge shown on GitHub
-
-**Use Cases**: Beta testing, release candidates, early access builds
-
----
-
-### Manual Dispatch
-
-**Trigger**:
-
-```bash
-gh workflow run version-packages.yml \
-  --field force_publish=true
-```
-
-**Behavior**:
-
-- Skips changeset detection and goes straight to publish phase
-- Useful for recovery after fixing configuration issues
-- Requires `workflow_dispatch` input:
-  - `force_publish` (optional, boolean): When `true`, skips changeset detection
-    and proceeds directly to the publish phase. Defaults to `false`.
-
-**Use Cases**: Re-running failed releases, testing workflow changes, emergency
-patches
-
----
-
-## Tag Naming Conventions
-
-### Semantic Versioning Rules
-
-Follow [Semantic Versioning 2.0.0](https://semver.org/):
-
-- **MAJOR** (X.0.0): Breaking changes, incompatible API changes
-- **MINOR** (0.Y.0): New features, backward-compatible additions
-- **PATCH** (0.0.Z): Bug fixes, backward-compatible corrections
-
-### Tag Format Requirements
-
-✅ **Valid Tags**:
-
-- `v1.0.0` - Stable release
-- `v1.2.3` - Stable release
-- `v2.0.0-alpha.1` - Pre-release with identifier
-- `v1.5.0-beta.2` - Pre-release with build number
-- `v1.0.0-rc.1` - Release candidate
-
-❌ **Invalid Tags** (will NOT trigger workflow):
-
-- `1.0.0` - Missing 'v' prefix
-- `v1.0` - Missing patch version
-- `release-1.0.0` - Wrong prefix
-- `v1.0.0.1` - Too many version parts
-
-### Pre-Release Identifiers
-
-Common identifiers (in order of maturity):
-
-1. **alpha** - Early development, unstable
-2. **beta** - Feature-complete, testing phase
-3. **rc** (release candidate) - Stable, final testing before release
-
-**Numbering**: Always append build number (e.g., `-alpha.1`, `-beta.2`, `-rc.3`)
-
----
-
-## Workflow Jobs Breakdown
-
-### Job 1: version-or-publish
-
-**Duration**: 2-5 minutes **Purpose**: Detect phase and either open a Version
-PR or create release tags
-
-**Steps**:
-
-1. **Preflight** — verify the release token (`RELEASE_PR_TOKEN`, else
-   `GITHUB_TOKEN`) can access the pull requests API
-2. **Detect phase** — check for pending changesets or `force_publish` input
-3. **Setup environment** — Node.js 22.22.0 + pnpm 8.15.0
-4. **Phase 1 (pending changesets)**: Run `changesets/action` to open/update a
-   "chore: version packages" PR
-5. **Phase 2 (no changesets / force_publish)**: Run `release-tags.sh` to
-   create per-plugin + catalog git tags
-6. **Read catalog version** from `package.json` for downstream jobs
-
-**Outputs**:
-
-- `should_publish`: Whether the build-and-release job should run
-- `version`: Catalog version (e.g., "1.2.3")
-- `is_prerelease`: Boolean flag ("true" or "false")
-
----
-
-### Job 2: build-and-release
-
-**Duration**: 3-5 minutes **Purpose**: Build artifacts, publish GitHub Release,
-optionally publish to NPM
-
-**Dependencies**: Requires `version-or-publish` with `should_publish == 'true'`
-
-**Steps**:
-
-1. **Validate version consistency** (`pnpm validate:versions`)
-2. **Build packages** (`pnpm build`)
-3. **Generate release notes** from CHANGELOG
-4. **Create tarball** (`yellow-plugins-v$VERSION.tar.gz`)
-5. **Generate SBOM** (dependency tree + human-readable list)
-6. **Compute checksums** (SHA256)
-7. **Create GitHub Release** via `softprops/action-gh-release`
-8. **Publish to NPM** (conditional: stable releases on main repo only)
-
-**NPM Publish Condition**: Runs only when `is_prerelease != 'true'` AND
-`github.repository == 'kinginyellows/yellow-plugins'`. If `NPM_TOKEN` is not
-configured, logs a warning and exits gracefully.
-
----
-
-### Job 3: notify
-
-**Duration**: < 1 minute **Purpose**: Summarize release status
-
-**Dependencies**: Runs after all jobs complete (`if: always()`)
-
-**Steps**:
-
-1. Log version and build-and-release result
-2. Exit 1 if build-and-release failed (marks workflow as failed)
-
----
-
-## Artifact Details
-
-### yellow-plugins-vX.Y.Z.tar.gz
-
-**Type**: Gzipped tarball (source archive)
-
-**Contents**: Complete repository snapshot excluding:
-
-- `node_modules/` - Dependencies (reinstall via pnpm)
-- `.git/` - Git history (cloneable from GitHub)
-- `dist-release/` - Avoids recursive packaging
-- `.ci-metrics/` - Temporary CI artifacts
-
-**Size**: ~500KB - 5MB (depending on code size)
-
-**Usage**:
-
-```bash
-# Download
-gh release download v1.2.3 --pattern "yellow-plugins-v1.2.3.tar.gz"
-
-# Extract
-tar -xzf yellow-plugins-v1.2.3.tar.gz
-
-# Install dependencies
-pnpm install
-
-# Build
-pnpm build
-```
-
----
-
-### sbom.json
-
-**Type**: JSON (Software Bill of Materials)
-
-**Contents**: Complete dependency tree from `pnpm list --json --recursive`
-
-**Structure**:
-
-```json
-[
-  {
-    "name": "@yellow-plugins/cli",
-    "version": "1.2.3",
-    "path": "/workspace/packages/cli",
-    "dependencies": {
-      "yargs": "^18.0.0",
-      "@yellow-plugins/domain": "workspace:*",
-      ...
-    }
-  },
-  ...
-]
-```
-
-**Usage**: Security audits, license compliance, dependency tracking
-
----
-
-### dependencies.txt
-
-**Type**: Plain text
-
-**Contents**: Human-readable dependency list from
-`pnpm list --recursive --depth=0`
-
-**Format**:
-
-```
-@yellow-plugins/cli 1.2.3
-├── yargs 18.0.0
-├── @yellow-plugins/domain 1.2.3
-└── @yellow-plugins/infrastructure 1.2.3
-
-@yellow-plugins/domain 1.2.3
-(no dependencies)
-
-@yellow-plugins/infrastructure 1.2.3
-├── ajv 8.12.0
-├── ajv-formats 2.1.1
-└── ...
-```
-
-**Usage**: Quick reference, documentation, changelogs
-
----
-
-### SHA256SUMS.txt
-
-**Type**: Plain text (checksums)
-
-**Contents**: SHA256 hashes for all artifacts
-
-**Format**:
-
-```
-a1b2c3d4... yellow-plugins-v1.2.3.tar.gz
-e5f6g7h8... sbom.json
-i9j0k1l2... dependencies.txt
-```
-
-**Usage**:
-
-```bash
-# Verify integrity after download
-sha256sum -c SHA256SUMS.txt
-
-# Expected output:
-# yellow-plugins-v1.2.3.tar.gz: OK
-# sbom.json: OK
-# dependencies.txt: OK
-```
-
----
-
-### release-notes.md
-
-**Type**: Markdown (extracted changelog)
-
-**Contents**: Section from `CHANGELOG.md` for current release version
-
-**Extraction Pattern**:
-
-```bash
-awk "/## \[?$VERSION\]?/,/## \[?[0-9]/" CHANGELOG.md | head -n -1
-```
-
-**Usage**:
-
-- Injected as GitHub Release body
-- Provides user-facing release notes
-- Includes FR/NFR traceability, feature flags, known limitations
-
-**Fallback**: If `CHANGELOG.md` missing, uses generic message:
-
-```markdown
-# Release v1.2.3
-
-No changelog file found.
-```
-
----
-
-## Operational Procedures
-
-### Creating a New Release
-
-**Prerequisites**: Complete `docs/operations/release-checklist.md` before
-proceeding
-
-**Steps**:
-
-1. **Ensure main branch is clean and up-to-date**
-
-   ```bash
-   git checkout main
-   git pull origin main
-   git status  # Should be clean
-   ```
-
-2. **Verify version consistency**
-
-   ```bash
-   # package.json version should match intended release
-   node -p "require('./package.json').version"
-
-   # CHANGELOG.md should have entry for this version
-   grep "## \[$(node -p "require('./package.json').version")\]" CHANGELOG.md
-   ```
-
-3. **Create annotated tag**
-
-   ```bash
-   VERSION=$(node -p "require('./package.json').version")
-   git tag -a "v$VERSION" -m "Release v$VERSION
-
-   $(awk "/## \[?$VERSION\]?/,/## \[?[0-9]/" CHANGELOG.md | head -n -1)
-   "
-   ```
-
-4. **Push tag to trigger workflow**
-
-   ```bash
-   git push origin "v$VERSION"
-   ```
-
-5. **Monitor workflow execution**
-
-   ```bash
-   gh run watch
-   # Wait for completion (~5-15 minutes)
-   ```
-
-6. **Verify release**
-   ```bash
-   gh release view "v$VERSION"
-   ```
-
-**Reference**: `docs/operations/release-checklist.md` Section 5
-
----
-
-### Monitoring Active Release
-
-**Real-time monitoring**:
-
-```bash
-gh run watch
-```
-
-**View logs**:
-
-```bash
-gh run view --log
-```
-
-**Check specific job**:
-
-```bash
-gh run view --job=validate-release --log
-gh run view --job=build-artifacts --log
-gh run view --job=publish-release --log
-```
-
-**List recent runs**:
-
-```bash
-gh run list --workflow=version-packages.yml --limit 10
-```
-
----
-
-### Downloading Release Artifacts
-
-**From GitHub Release**:
-
-```bash
-# All artifacts
-gh release download v1.2.3
-
-# Specific artifact
-gh release download v1.2.3 --pattern "yellow-plugins-v1.2.3.tar.gz"
-```
-
-**From Workflow Artifacts** (90-day retention):
-
-```bash
-# Find run ID
-gh run list --workflow=version-packages.yml --limit 1 --json databaseId -q '.[0].databaseId'
-
-# Download artifacts from run
-gh run download <RUN_ID>
-```
-
----
-
-### Verifying Release Integrity
-
-**1. Verify checksums**:
-
-```bash
-gh release download v1.2.3 --pattern "SHA256SUMS.txt"
-gh release download v1.2.3
-sha256sum -c SHA256SUMS.txt
-```
-
-**2. Inspect SBOM**:
-
-```bash
-gh release download v1.2.3 --pattern "sbom.json"
-jq '.[].name' sbom.json  # List package names
-jq '.[].dependencies | keys' sbom.json | head  # Show dependencies
-```
-
-**3. Test tarball**:
-
-```bash
-gh release download v1.2.3 --pattern "yellow-plugins-v1.2.3.tar.gz"
-tar -tzf yellow-plugins-v1.2.3.tar.gz | head -20  # List contents
-```
-
----
-
-### Re-Running Failed Release
-
-**Option 1: Fix and create new version** (recommended)
-
-```bash
-# Fix issues in code
-# Increment version in package.json (e.g., 1.2.3 → 1.2.4)
-# Update CHANGELOG.md with new version
-# Create new tag
-git tag -a v1.2.4 -m "Release v1.2.4 (fixes v1.2.3 issues)"
-git push origin v1.2.4
-```
-
-**Option 2: Delete tag and re-release same version** (use cautiously)
-
-```bash
-# Delete remote tag
-git push origin :refs/tags/v1.2.3
-
-# Delete local tag
-git tag -d v1.2.3
-
-# Delete GitHub Release (if created)
-gh release delete v1.2.3 --yes
-
-# Fix issues, then recreate tag
-git tag -a v1.2.3 -m "Release v1.2.3"
-git push origin v1.2.3
-```
-
-**Option 3: Manual dispatch** (recovery)
-
-```bash
-gh workflow run version-packages.yml \
-  --field force_publish=true
-```
-
-**Caution**: Option 2 may confuse users who already downloaded v1.2.3. Prefer
-Option 1 for production.
-
----
-
-### Emergency Rollback
-
-**If a release is published but found to be broken:**
-
-1. **Mark release as draft** (hides from users)
-
-   ```bash
-   gh release edit v1.2.3 --draft
-   ```
-
-2. **Add warning to release notes**
-
-   ```bash
-   gh release edit v1.2.3 --notes "⚠️ WARNING: This release has been yanked due to [issue]. Please use v1.2.4 instead."
-   ```
-
-3. **Delete tags** (prevents re-installation)
-
-   ```bash
-   git tag -d v1.2.3
-   git push origin :refs/tags/v1.2.3
-   ```
-
-4. **Unpublish from npm** (if published, within 72 hours)
-
-   ```bash
-   npm unpublish @yellow-plugins/cli@1.2.3
-   npm unpublish @yellow-plugins/domain@1.2.3
-   npm unpublish @yellow-plugins/infrastructure@1.2.3
-   ```
-
-5. **Document incident**
-   - Use `docs/operations/postmortem-template.md`
-   - Update `CHANGELOG.md` with "## [1.2.3] - YANKED" entry
-
-6. **Release fixed version**
-   - Increment to v1.2.4
-   - Follow full release checklist
-
-**Reference**: `docs/operations/release-checklist.md` Appendix C
-
----
+| Task                     | How                                                 |
+| ------------------------ | --------------------------------------------------- |
+| Release                  | Merge the "chore: version packages" PR              |
+| Watch the release run    | Release checklist, Section 5.3                      |
+| View a release           | `gh release view v1.2.3`                            |
+| Download the artifacts   | `gh release download v1.2.3`                        |
+| Recover a failed release | Release checklist, Section 5.2                      |
+| Roll back a release      | Release checklist, Appendix C                       |
+| Choose a version bump    | [`versioning.md`](../docs/operations/versioning.md) |
+
+## What starts a release
+
+The workflow runs on every push to `main` and on manual dispatch. **Pushing a
+tag does not start it.** The workflow creates the tags itself, so do not create,
+move or force-push a `v*` tag by hand. The one exception is the guarded recovery
+path in Section 5.2 of the release checklist.
+
+On each push to `main`, the workflow picks one of three paths:
+
+1. **Changesets are pending:** it opens or updates the "chore: version packages"
+   PR.
+2. **No changesets, and the tag for the current catalog version is missing:** it
+   publishes. This is what happens when the version PR merges.
+3. **No changesets, and the tag exists:** it checks that the catalog version
+   kept up with the plugin versions, then stops.
+
+If you delete the tag for the version that is on `main`, the next push without
+pending changesets publishes that version again. Keep the tag until `main` has a
+later catalog version. Appendix C of the release checklist has the full rollback
+order.
+
+## Jobs
+
+| Job                  | What it does                                                                                                                |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `version-or-publish` | Picks the path above. To publish, runs `scripts/ci/release-tags.sh`, which creates the per-plugin tags and the catalog tag  |
+| `build-and-release`  | When publishing: validates versions, builds the packages, generates the notes and artifacts, and creates the GitHub Release |
+| `notify`             | When publishing: reports the result and fails if `build-and-release` failed                                                 |
+
+A catalog version with a suffix, such as `1.2.3-beta.1`, is marked as a
+pre-release.
+
+`build-and-release` ends with an npm publish step. It does nothing when
+`NPM_TOKEN` is not set, and every workspace package is `"private": true`, so
+nothing is published to npm.
+
+## Artifacts
+
+The catalog release, `vX.Y.Z`, has the files below. A normal run also creates a
+GitHub Release for each plugin that changed, such as `yellow-core@1.2.0`. Those
+releases have notes but no files. A `force_publish` recovery run creates the
+plugin tags but not the plugin releases.
+
+| File                           | Contents                                                                        |
+| ------------------------------ | ------------------------------------------------------------------------------- |
+| `yellow-plugins-vX.Y.Z.tar.gz` | The repository without `node_modules`, `.git`, `dist-release` and `.ci-metrics` |
+| `sbom.json`                    | Dependency tree from `pnpm list --json --recursive`                             |
+| `dependencies.txt`             | Dependency list from `pnpm list --recursive --depth=0`                          |
+| `SHA256SUMS.txt`               | Checksums of the other files. Check them with `sha256sum -c SHA256SUMS.txt`     |
+
+The release body comes from `scripts/generate-release-notes.js`, which copies
+the entry for that version from the root `CHANGELOG.md`. Nothing writes that
+entry for you. If it is missing, the release still publishes, with placeholder
+text in its place. The script always adds a table of plugin versions.
 
 ## Troubleshooting
 
-### Workflow Doesn't Trigger
-
-**Symptom**: Tag pushed, but workflow not running
-
-**Causes & Solutions**:
-
-1. **Tag format invalid**
-
-   ```bash
-   # Check tag format (must match v[0-9]+.[0-9]+.[0-9]+)
-   git tag -l | grep "v1.2.3"
-
-   # Delete and recreate with correct format
-   git tag -d 1.2.3  # Invalid
-   git tag -a v1.2.3 -m "Release v1.2.3"  # Valid
-   ```
-
-2. **Workflow file syntax error**
-
-   ```bash
-   # Validate YAML syntax
-   yamllint .github/workflows/version-packages.yml
-   ```
-
-3. **GitHub Actions disabled**
-   - Check repository Settings → Actions → General
-   - Ensure "Allow all actions" is selected
-
----
-
-### Version Mismatch Failure
-
-**Symptom**: `validate-release` job fails on version consistency check
-
-**Error Message**: `Version mismatch: package.json (1.2.2) != release (1.2.3)`
-
-**Solution**:
-
-```bash
-# Update package.json version
-npm version 1.2.3 --no-git-tag-version
-
-# Commit the change
-git add package.json
-git commit -m "chore: bump version to 1.2.3"
-gt submit --no-interactive
-
-# Delete and recreate tag (tag operations — not managed by Graphite)
-git tag -d v1.2.3
-git push origin :refs/tags/v1.2.3
-git tag -a v1.2.3 -m "Release v1.2.3"
-git push origin v1.2.3
-```
-
----
-
-### Test Failures During Release
-
-**Symptom**: `validate-release` job fails on tests
-
-**Solution**:
-
-1. **Reproduce locally**
-
-   ```bash
-   pnpm test:unit
-   pnpm test:integration
-   ```
-
-2. **Review test logs**
-
-   ```bash
-   gh run view --job=validate-release --log | grep "FAIL"
-   ```
-
-3. **Fix tests and push**
-
-   ```bash
-   # Fix broken tests
-   git add .
-   git commit -m "fix: resolve test failures"
-   gt submit --no-interactive
-
-   # Move tag to new commit (tag operations — not managed by Graphite)
-   git tag -d v1.2.3
-   git tag -a v1.2.3 -m "Release v1.2.3"
-   git push origin v1.2.3 --force
-   ```
-
----
-
-### NPM Publish Fails
-
-**Symptom**: `publish-npm` job fails
-
-**Common Causes**:
-
-1. **Missing NPM_TOKEN**
-   - Add secret: Repository Settings → Secrets → Actions → New secret
-   - Name: `NPM_TOKEN`
-   - Value: Token from npmjs.com (type: Automation)
-
-2. **Version already published**
-   - npm doesn't allow re-publishing same version
-   - Increment version and re-release
-
-3. **Package name taken**
-   - Check `package.json` name fields
-   - Ensure `@yellow-plugins/*` scope is available (owned by your npm account)
-
-4. **Network/registry issues**
-   - Check npm status: https://status.npmjs.org/
-   - Retry workflow after registry recovers
-
----
-
-### Artifact Upload Fails
-
-**Symptom**: `build-artifacts` uploads artifacts but `publish-release` can't
-find them
-
-**Solution**:
-
-1. **Check artifact retention**
-
-   ```bash
-   gh run view <RUN_ID> --log | grep "artifact"
-   ```
-
-2. **Verify artifact names match**
-   - Upload uses: `release-artifacts-v$VERSION`
-   - Download expects: `release-artifacts-v$VERSION`
-
-3. **Re-run build-artifacts job**
-   ```bash
-   gh run rerun --job=build-artifacts
-   ```
-
----
-
-### Changelog Extraction Issues
-
-**Symptom**: Release notes empty or contain wrong content
-
-**Cause**: `CHANGELOG.md` format doesn't match awk pattern
-
-**Solution**:
-
-1. **Verify changelog format**
-
-   ```bash
-   # Headings must be: ## [X.Y.Z] - YYYY-MM-DD
-   grep "## \[" CHANGELOG.md
-   ```
-
-2. **Test extraction locally**
-
-   ```bash
-   VERSION="1.2.3"
-   awk "/## \[?$VERSION\]?/,/## \[?[0-9]/" CHANGELOG.md | head -n -1
-   ```
-
-3. **Fix format and re-release**
-
-   ```markdown
-   <!-- Correct format -->
-
-   ## [1.2.3] - 2026-01-11
-
-   ### Added
-
-   - Feature description
-
-   ## [1.2.2] - 2026-01-10
-   ```
-
----
-
-## Security Considerations
-
-### Secret Management
-
-**NPM_TOKEN**:
-
-- **Type**: Automation token (recommended)
-- **Scope**: Publish-only access
-- **Rotation**: Rotate every 90 days
-- **Storage**: GitHub repository secrets (encrypted at rest)
-
-**GitHub Token**:
-
-- **Type**: `GITHUB_TOKEN` (auto-provided by Actions)
-- **Permissions**: `contents: write` (declared in workflow)
-- **Scope**: Limited to workflow execution
-
-**RELEASE_PR_TOKEN** (optional):
-
-- **Type**: Fine-grained PAT owned by a KingInYellows organization member with
-  write access to this repository
-- **Scope**: This repository only; Contents + Pull requests + Workflows
-  read/write (Workflows: the release branch is rebuilt from `main`, which can
-  carry `.github/workflows/` edits)
-- **Purpose**: Opens the Version PR so its CI runs without approval; when unset,
-  `GITHUB_TOKEN` is used instead
-- **Rotation**: Expiry of 90 days or less; lifecycle in `docs/security.md`
-
----
-
-### Artifact Integrity
-
-**Checksums**: SHA256SUMS.txt provides integrity verification
-
-**SBOM**: Enables security audits and vulnerability tracking
-
-**Provenance**: GitHub-hosted runners provide build provenance
-
----
-
-### Supply Chain Security
-
-**Frozen Lockfile**: `pnpm install --frozen-lockfile` prevents dependency drift
-
-**SBOM**: Tracks exact dependency versions for audits
-
-**Dependency Scanning**: Consider adding Dependabot or Snyk (future enhancement)
-
----
-
-## Performance Targets
-
-| Stage            | Target       | Typical       | Notes                                  |
-| ---------------- | ------------ | ------------- | -------------------------------------- |
-| validate-release | < 10 min     | 5-8 min       | Depends on test suite size             |
-| build-artifacts  | < 5 min      | 2-3 min       | Tarball compression is main bottleneck |
-| publish-release  | < 2 min      | 1 min         | Network-dependent (upload artifacts)   |
-| publish-npm      | < 5 min      | 2-3 min       | Network-dependent (npm registry)       |
-| **Total**        | **< 20 min** | **10-15 min** | End-to-end workflow                    |
-
-**Reference**: Section 4 performance budgets, NFR-PERF-003 (publish ≤ 10 minutes
-end-to-end)
-
----
-
-## Metrics & Monitoring
-
-### Key Performance Indicators (KPIs)
-
-Track these metrics for each release:
-
-- **Release Duration**: Time from tag push to published release
-- **Validation Success Rate**: % of releases passing validation on first attempt
-- **Artifact Size**: Tarball size over time (indicates code bloat)
-- **Dependency Count**: Number of dependencies in SBOM (security/maintenance
-  burden)
-
-### Metrics Collection
-
-**Manual Collection**:
-
-```bash
-# Release duration
-gh run list --workflow=version-packages.yml --json conclusion,startedAt,completedAt
-
-# Artifact sizes
-gh release view v1.2.3 --json assets -q '.assets[] | {name, size}'
-
-# Dependency count
-gh release download v1.2.3 --pattern "sbom.json"
-jq '[.. | .dependencies? // empty | keys] | add | unique | length' sbom.json
-```
-
-**Future Automation**: Integrate with `docs/operations/metrics.md` telemetry
-stack
-
----
-
-## Continuous Improvement
-
-### Workflow Optimization Ideas
-
-- [ ] Cache pnpm store across workflow runs (reduce install time)
-- [ ] Parallelize test jobs (unit + integration run concurrently)
-- [ ] Pre-compile TypeScript in validation job, reuse in build job
-- [ ] Add Docker image build + push for CLI distribution
-- [ ] Implement matrix testing (multiple Node.js versions)
-
-### Documentation Enhancements
-
-- [ ] Add video walkthrough of release process
-- [ ] Create troubleshooting decision tree diagram
-- [ ] Document common edge cases and solutions
-- [ ] Add release metrics dashboard (visualize KPIs)
-
-### Automation Enhancements
-
-- [ ] Automated version bumping (e.g., `npm version` integration)
-- [ ] Changelog generation from conventional commits
-- [ ] Slack/email notifications on release success/failure
-- [ ] Release drafter (auto-generate draft releases from PRs)
-
----
-
-## Related Documents
-
-- **Release Checklist**: `docs/operations/release-checklist.md` (gated
-  validation steps)
-- **CHANGELOG**: `CHANGELOG.md` (historical release notes)
-- **Workflow Definition**: `.github/workflows/version-packages.yml` (GitHub
-  Actions YAML)
-- **CI Documentation**: `docs/operations/ci.md` (CI architecture)
-- **Metrics Guide**: `docs/operations/metrics.md` (KPI definitions)
-- **Postmortem Template**: `docs/operations/postmortem-template.md` (incident
-  analysis)
-
----
-
-## Contact & Support
-
-**Questions**: Open a GitHub Discussion or Issue
-
-**Emergency Contact**: @KingInYellows (for production incidents)
-
-**Documentation Feedback**: Submit pull requests with improvements
-
----
-
-<!-- prettier-ignore -->
-**Last Updated**: 2026-01-11
-**Document Version**: 1.0.0
-**Maintained By**: KingInYellows
-**Next Review**: 2026-04-11 (quarterly)
+**The version PR has no CI results.** Without `RELEASE_PR_TOKEN`, its runs wait
+for a maintainer to approve them. See Section 2.2 of the release checklist.
+
+**`version-or-publish` fails at the preflight step.** The release token cannot
+read pull requests. The log says whether to rotate `RELEASE_PR_TOKEN` or to
+allow Actions to create pull requests in the repository settings. Then:
+
+- **If the run is for a merged version PR**, rerun it with
+  `gh run rerun <run-id> --failed`, unless a later catalog version is already
+  released. This is safe after newer runs too: the old commit has no changesets,
+  so the rerun publishes its version, or stops if the tag exists. If a newer
+  push added a changeset, only this rerun releases that version.
+- **For any other run**, rerun it only if no newer run has passed. After a newer
+  run, a rerun would rebuild the version PR from an old commit.
+
+**`version-or-publish` fails after pushing the catalog tag.** Do not rerun it:
+the rerun finds the tag, passes, and releases nothing. Follow Section 5.2 of the
+release checklist.
+
+**`build-and-release` fails.** Read the log with
+`gh run view <run-id> --log-failed`. What to do next depends on the cause:
+
+- **Outside the repository**, such as a runner outage or a wrong setting or
+  secret: correct it, then run `gh run rerun <run-id> --failed`. It rebuilds the
+  same commit, and it also works when the release exists but has no files. If
+  the run can no longer be rerun, follow Section 5.2 of the release checklist.
+  Do not dispatch `force_publish=true` on its own: it builds the current `main`,
+  which may no longer match the tag.
+- **In the code or the workflow file:** Section 5.2 cannot help, because it
+  rebuilds the tagged commit with the same fault. Merge a fix with a changeset,
+  then merge the new "chore: version packages" PR. This releases a new catalog
+  version.
+
+**The release notes are thin.** Check that the root `CHANGELOG.md` has a
+`## [X.Y.Z] - YYYY-MM-DD` heading for the version. Correct a published release
+with `gh release edit vX.Y.Z --notes-file <file>`.
+
+## Tokens
+
+| Secret             | Used for                                                                                                                                      |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RELEASE_PR_TOKEN` | Optional. In a normal run, opens the version PR, so that its CI runs without approval, and pushes the tags                                    |
+| `GITHUB_TOKEN`     | Provided by Actions. Creates the catalog release, pushes the tags in a `force_publish` run, and replaces the token above when that is not set |
+| `NPM_TOKEN`        | Optional and not needed, because no package is public                                                                                         |
+
+[`docs/security.md`](../docs/security.md) covers the scope, expiry and rotation
+of `RELEASE_PR_TOKEN`.

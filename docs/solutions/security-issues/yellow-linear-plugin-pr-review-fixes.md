@@ -232,8 +232,6 @@ When handling automated reviewer comments in bulk:
 
 - [First review round (19 findings)](./yellow-linear-plugin-multi-agent-code-review.md)
   — Multi-agent code review for PR #6
-- [PR #5 review (yellow-core)](./claude-code-plugin-review-fixes.md) — Shell
-  script security patterns
 - [Plugin validation guide](/docs/plugin-validation-guide.md) — Schema and
   allowed-tools validation
 - [Validation guide](/docs/validation-guide.md) — Marketplace catalog validation
