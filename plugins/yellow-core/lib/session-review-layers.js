@@ -81,19 +81,20 @@ function remoteRefs(remote, refs) {
   );
 }
 
-/** The remote whose pull requests `gh` reads; pin() checks it against gh's head. */
-function reviewRemote() {
+/**
+ * The remotes, the likeliest one that `gh` reads first. A push default is often
+ * the user's fork, so pin() takes the first that has the pull requests.
+ */
+function reviewRemotes() {
   const names = git('remote').split('\n').filter(Boolean);
   if (names.length === 0) throw new Stop('this repository has no git remote');
-  if (names.length === 1) return names[0];
-  // `gh` reads the marked remote. A push default is often the user's fork.
-  const marked = names.find(
-    (name) => tryGit('config', `remote.${name}.gh-resolved`) === 'base'
+  const marked = names.filter((name) =>
+    tryGit('config', `remote.${name}.gh-resolved`)
   );
-  if (marked) return marked;
   const pushDefault = tryGit('config', 'remote.pushDefault');
-  if (names.includes(pushDefault)) return pushDefault;
-  return names.includes('origin') ? 'origin' : names[0];
+  return [...new Set([...marked, pushDefault, 'origin', ...names])].filter(
+    (name) => names.includes(name)
+  );
 }
 
 const stateFile = () =>
@@ -148,6 +149,13 @@ function treeProblem(state) {
 
 const currentBranch = () =>
   tryGit('symbolic-ref', '--quiet', '--short', 'HEAD');
+
+/** The remote heads of a stack's branches, read now. */
+const stackHeads = (state, stack) =>
+  remoteRefs(
+    state.remote,
+    stack.map((l) => `refs/heads/${l.branch}`)
+  );
 
 /** Every layer that shares a stack with `layer`, itself included. */
 function stackOf(state, layer) {
@@ -204,7 +212,10 @@ function unpinned(layers, layer, baseHead) {
     (branch) =>
       branch &&
       outside(branch) &&
-      !layers.some((l) => contains(l.local || l.to, localHead(branch)))
+      // A copy of a reviewed head, also from before a restack, is not above it.
+      !layers.some((l) =>
+        [l.local, l.to].some((at) => at && contains(at, localHead(branch)))
+      )
   );
   if (above) return `${above} builds on it and is not in this session`;
   if (outside(layer.base)) {
@@ -355,7 +366,7 @@ const oddPaths = (from, to) =>
 function pin(targets) {
   if (targets.length === 0)
     throw new Stop('name at least one pull request or branch');
-  const remote = reviewRemote();
+  const remotes = reviewRemotes();
   const layers = [];
   const skipped = [];
   for (const target of targets) {
@@ -406,13 +417,30 @@ function pin(targets) {
       ])
     ),
   ];
-  const live = remoteRefs(remote, refs);
-  for (const l of layers) {
-    if (live.get(`refs/pull/${l.pr}/head`) !== l.to)
-      throw new Stop(
-        `#${l.pr} moved while it was read, or ${remote} is another repository`
-      );
+  let remote = null;
+  let live = null;
+  let missing = null;
+  for (const name of remotes) {
+    let found;
+    try {
+      found = remoteRefs(name, refs);
+    } catch (error) {
+      if (!(error instanceof Stop)) throw error;
+      missing = missing || error.message;
+      continue;
+    }
+    const off = layers.find(
+      (l) => found.get(`refs/pull/${l.pr}/head`) !== l.to
+    );
+    if (!off) {
+      [remote, live] = [name, found];
+      break;
+    }
+    missing =
+      missing ||
+      `#${off.pr} moved while it was read, or ${name} is another repository`;
   }
+  if (!remote) throw new Stop(missing);
   // Objects only: no FETCH_HEAD, no tracking ref, no checkout.
   git(
     'fetch',
@@ -535,8 +563,9 @@ function activeHooks() {
         return false;
       }
     });
-  } catch {
-    // No such directory on this branch.
+  } catch (error) {
+    // Without the directory no hook runs; any other error hides what would.
+    if (error.code !== 'ENOENT') files = ['(unreadable)'];
   }
   const fromBranch =
     inTree(dir) || files.some((name) => inTree(path.join(dir, name)));
@@ -561,6 +590,11 @@ function begin(provider) {
   const state = load();
   const original = currentBranch();
   if (!original) throw new Stop('HEAD is detached');
+  // The command puts this name in a shell line when it returns there.
+  if (!BRANCH_RE.test(original))
+    throw new Stop(
+      'the checked-out branch has a name that is unsafe in a shell'
+    );
   const problem = treeProblem(state);
   if (problem) throw new Stop(problem);
   // The GitHub commands take the remote as an argument; Graphite has its own.
@@ -587,6 +621,19 @@ function layerOf(state, branch) {
   const layer = state.layers.find((l) => l.branch === branch);
   if (!layer) throw new Stop(`${branch} is not part of this session`);
   return layer;
+}
+
+/**
+ * The problem that `check` returns, or the reason that it could not be made. A
+ * lost connection must stop the layer like any other failure.
+ */
+function problemOf(check) {
+  try {
+    return check();
+  } catch (error) {
+    if (error instanceof Stop) return error.message;
+    throw error;
+  }
 }
 
 /** Record why a layer stopped, and report what that holds back. */
@@ -644,19 +691,19 @@ function ready(branch) {
     return stop(
       `${currentBranch() || 'a detached HEAD'} is checked out instead`
     );
-  const live = remoteRefs(
-    state.remote,
-    stack.map((l) => `refs/heads/${l.branch}`)
-  );
-  for (const l of stack) {
-    if (live.get(`refs/heads/${l.branch}`) !== l.remote)
-      return stop(`${l.branch} has a new head on ${state.remote}`);
-    // The provider's checkout may create a local branch; it must be the reviewed one.
-    if (!l.local) l.local = localHead(l.branch) === l.remote ? l.remote : null;
-    if (localHead(l.branch) !== l.local)
-      return stop(`${l.branch} changed locally since it was reviewed`);
-  }
-  const changed = stackProblem(state, stack) || strangers(state, branch);
+  const changed = problemOf(() => {
+    const live = stackHeads(state, stack);
+    for (const l of stack) {
+      if (live.get(`refs/heads/${l.branch}`) !== l.remote)
+        return `${l.branch} has a new head on ${state.remote}`;
+      // The provider's checkout may create a local branch; it must be the reviewed one.
+      if (!l.local)
+        l.local = localHead(l.branch) === l.remote ? l.remote : null;
+      if (localHead(l.branch) !== l.local)
+        return `${l.branch} changed locally since it was reviewed`;
+    }
+    return stackProblem(state, stack) || strangers(state, branch);
+  });
   if (changed) return stop(changed);
   layer.before = layer.local;
   layer.step = 'ready';
@@ -707,14 +754,12 @@ function committed(branch, files) {
   layer.step = 'committed';
   // The next step is a submit, which can push the whole stack.
   const stack = stackOf(state, layer);
-  const live = remoteRefs(
-    state.remote,
-    stack.map((l) => `refs/heads/${l.branch}`)
+  const moved = problemOf(
+    () =>
+      refresh(state, stack, stackHeads(state, stack)) ||
+      stackProblem(state, stack) ||
+      strangers(state, branch)
   );
-  const moved =
-    refresh(state, stack, live) ||
-    stackProblem(state, stack) ||
-    strangers(state, branch);
   if (moved) return stop(moved);
   save(state);
   return { status: 'OK', branch, head: layer.local, files: changed };
@@ -782,13 +827,12 @@ function submitted(branch) {
   if (localHead(branch) !== layer.local)
     return stop('the branch moved after its commit was checked');
   const stack = stackOf(state, layer);
-  const live = remoteRefs(
-    state.remote,
-    stack.map((l) => `refs/heads/${l.branch}`)
-  );
-  if (live.get(`refs/heads/${branch}`) !== layer.local)
-    return stop(`the commit is not on ${state.remote}`);
-  const moved = refresh(state, stack, live);
+  const moved = problemOf(() => {
+    const live = stackHeads(state, stack);
+    return live.get(`refs/heads/${branch}`) === layer.local
+      ? refresh(state, stack, live)
+      : `the commit is not on ${state.remote}`;
+  });
   if (moved) return stop(moved);
   layer.step = 'submitted';
   save(state);
@@ -813,12 +857,8 @@ function resume(branch) {
   if (unfinished) throw new Stop(`${unfinished.branch} is not finished`);
   if (!stack.some((l) => l.step === 'submitted'))
     throw new Stop(`nothing was submitted in the stack of ${branch}`);
-  const live = remoteRefs(
-    state.remote,
-    stack.map((l) => `refs/heads/${l.branch}`)
-  );
   const moved =
-    refresh(state, stack, live) ||
+    refresh(state, stack, stackHeads(state, stack)) ||
     stackProblem(state, stack) ||
     strangers(state, branch);
   if (moved) throw new Stop(moved);
@@ -846,13 +886,8 @@ function finish() {
       });
       continue;
     }
-    const moved = refresh(
-      state,
-      stack,
-      remoteRefs(
-        state.remote,
-        stack.map((l) => `refs/heads/${l.branch}`)
-      )
+    const moved = problemOf(() =>
+      refresh(state, stack, stackHeads(state, stack))
     );
     if (moved) {
       held.push({ branches: stack.map((l) => l.branch), why: moved });
@@ -865,7 +900,9 @@ function finish() {
         at !== l.remote || (below && !contains(at, below.local || below.remote))
       );
     };
-    const changed = stack.some(open) ? stackProblem(state, stack) : null;
+    const changed = stack.some(open)
+      ? problemOf(() => stackProblem(state, stack))
+      : null;
     if (changed) {
       held.push({ branches: stack.map((l) => l.branch), why: changed });
       continue;

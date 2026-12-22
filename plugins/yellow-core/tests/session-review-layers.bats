@@ -125,17 +125,6 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   [ "$(get .status)" = STOP ]
 }
 
-@test "the remote that gh reads wins over a push default for a fork" {
-  git init -q --bare "$WORK/fork.git"
-  git remote add fork "$WORK/fork.git"
-  git config remote.pushDefault fork
-  run h pin feat/a feat/b
-  [ "$(get .status)" = STOP ]
-  git config remote.origin.gh-resolved base
-  run h pin feat/a feat/b
-  [ "$(get '.layers[0].fixable')" = true ]
-}
-
 @test "a fork, an unpushed commit or an outdated branch holds the whole stack" {
   pr 2 feat/b feat/a OPEN true
   run h pin feat/a feat/b
@@ -434,6 +423,51 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   [ "$(start)" = 'graphite and the pull requests place feat/b differently' ]
   printf 'feat/a feat/b\nfeat/b main\n' >"$WORK/stack"
   [ "$(start)" = 'graphite and the pull requests place feat/b differently' ]
+}
+
+@test "a clone whose push default is a fork finds the remote with the PRs" {
+  git init -q --bare "$WORK/fork.git"
+  git remote add fork "$WORK/fork.git"
+  git remote rename origin upstream
+  git config remote.pushDefault fork
+  h pin feat/a feat/b | jq -e '.status == "OK" and ([.layers[].fixable] | all)'
+  [ "$(h begin github | jq -r .remote)" = upstream ]
+  git remote add origin "$WORK/origin.git"
+  git config remote.upstream.gh-resolved base
+  h pin feat/a feat/b >/dev/null
+  [ "$(h begin github | jq -r .remote)" = upstream ]
+  git remote remove upstream && git remote remove origin
+  [ "$(h pin feat/a | jq -r .reason)" = '#1 moved while it was read, or fork is another repository' ]
+}
+
+@test "an unsafe name of the starting branch refuses the fixes" {
+  h pin feat/a feat/b >/dev/null
+  git checkout -qb "x';touch\${IFS}pwned;'"
+  [ "$(h begin graphite | jq -r .reason)" = 'the checked-out branch has a name that is unsafe in a shell' ]
+}
+
+@test "a lost connection after the commit stops the branch and is reported" {
+  h pin feat/a feat/b >/dev/null
+  h begin graphite >/dev/null
+  git checkout -q feat/a
+  h ready feat/a >/dev/null
+  printf 'fixed a\n' >app.txt && git commit -qam 'fix a'
+  mv "$WORK/origin.git" "$WORK/away.git"
+  run h committed feat/a --file app.txt
+  [ "$(get '"\(.status) \(.branch) \(.reason) \(.blocked)"')" = 'STOP feat/a could not read origin ["feat/b"]' ]
+  mv "$WORK/away.git" "$WORK/origin.git"
+  [ "$(h finish | jq -r '.layers[0] | "\(.step) \(.reason)"')" = 'stopped could not read origin' ]
+}
+
+@test "a backup of a branch from before a restack doesn't hold the stack" {
+  h pin feat/a feat/b >/dev/null
+  h begin graphite >/dev/null
+  git branch backup feat/b
+  git checkout -q feat/a
+  h ready feat/a >/dev/null
+  printf 'n\n' >new.txt && git add new.txt && git commit -qm 'fix: new'
+  git checkout -q feat/b && git rebase -q feat/a && git checkout -q feat/a
+  [ "$(h committed feat/a --file new.txt | jq -r '.reason // .status')" = OK ]
 }
 
 @test "fixes go only to the remote that was reviewed" {
