@@ -182,14 +182,9 @@ If no autofix available or autofix failed:
 
 ### Step 7b: Ask for Approval
 
-No file changes before this step. Record the file's current state:
-
-```bash
-git hash-object -- "${FILE_PATH}"
-```
-
-Show the change as a diff inside this fence. Replace every `--- begin` and
-`--- end` in it with `[ESCAPED] begin` and `[ESCAPED] end`:
+No file changes before this step. Show the change as a diff inside this fence.
+Replace every `--- begin` and `--- end` in it with `[ESCAPED] begin` and
+`[ESCAPED] end`:
 
 ```
 --- begin fix-proposal (reference only) ---
@@ -213,11 +208,17 @@ their request and ask again.
 
 ### Step 8: Apply the Approved Fix
 
-Run the Step 7b `git hash-object` line again. If the hash differs, the user
-edited the file while deciding, and those edits are not protected by Step 5.
-Change nothing, never run `git checkout` on the file, say so and stop. The user
-can run `/semgrep:fix` again. If Step 5 stashed, leave the stash and tell the
-user to run `git stash pop` once the newer edits are committed.
+Check that the file still has no changes since Step 5:
+
+```bash
+if git diff --quiet HEAD -- "${FILE_PATH}"; then echo unchanged; else echo changed; fi
+```
+
+Unless it prints `unchanged`, someone edited the file since Step 5, and Step 5
+does not protect those edits. Change nothing, never run `git checkout` on the
+file, say so and stop. The user can run `/semgrep:fix` again. If Step 5 stashed,
+leave the stash and tell the user to run `git stash pop` once the newer edits
+are committed.
 
 **Deterministic autofix:**
 
@@ -234,6 +235,16 @@ refused or the diffs differ, run `git checkout -- "${FILE_PATH}"`, which is safe
 because Step 5 left no other changes in it. Report the fix as failed, and run
 `git stash pop` if Step 5 stashed. Do not try another edit without a new
 approval.
+
+If the diffs match, record the fixed file and keep the hash:
+
+```bash
+git hash-object -- "${FILE_PATH}"
+```
+
+Run this line again right before any revert in Step 9 and before the commit in
+Step 10. If the hash differs, the user edited the file after the fix. Do not
+revert or commit: say so, leave the file and any stash as they are, and stop.
 
 ### Step 9: Verify Fix
 
