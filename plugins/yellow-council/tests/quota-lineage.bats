@@ -640,6 +640,41 @@ step2b_in() {
   run_arm "$profile" "${BATS_TEST_TMPDIR}/step2b.run"
 }
 
+@test "Step 2b separates configured collisions from unobserved agy routing with egress off" {
+  local profile stub="$BATS_TEST_TMPDIR/offline" cli
+  mkdir -p "$stub" "$BATS_TEST_TMPDIR/home/.claude"
+  printf '%s\n' '---' 'cross_model_review: off' '---' >| "$BATS_TEST_TMPDIR/home/.claude/yellow-plugins.local.md"
+  export CLI_RECEIPT="$BATS_TEST_TMPDIR/invocations"
+  for cli in agy codex opencode; do
+    printf '%s\n' '#!/bin/sh' 'echo called >> "$CLI_RECEIPT"' 'exit 99' >| "$stub/$cli"
+    chmod +x "$stub/$cli"
+  done
+  for profile in $PROFILES; do
+    # No account or application settings outside the test home.
+    local config='export CODEX_HOME="$HOME/.codex" CLAUDE_CONFIG_DIR="$HOME/.claude"'
+    step2b_in "$profile" "$stub" "$config COUNCIL_OPENCODE_MODEL=google/gemini"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"COUNCIL_CROSS_MODEL=off"* ]]
+    [[ "$output" == *"opencode=google/gemini(google)"* ]]
+    [[ "$output" == *"gemini=agy-default(unknown)"* ]]
+    [[ "$stderr" != *"lineage"* ]]
+    step2b_in "$profile" "$stub" "$config COUNCIL_OPENCODE_MODEL=openai/gpt-5.4"
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"codex and opencode both resolve to openai lineage"* ]]
+    step2b_in "$profile" "$stub" "$config COUNCIL_OPENCODE_MODEL=''"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"opencode=opencode-default(unknown)"* ]]
+    [[ "$stderr" != *"both resolve to unknown"* ]]
+    run_in "$profile" 'council_lineage_collisions claude=anthropic codex=openai gemini=google opencode=google'
+    [ "$status" -eq 0 ]
+    [ "$output" = 'gemini opencode google' ]
+    run_in "$profile" 'council_lineage_collisions claude=anthropic codex=openai gemini=unknown opencode=google'
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+  done
+  [ ! -e "$CLI_RECEIPT" ]
+}
+
 @test "Step 2b prints COUNCIL_MODELS and warns only when auth list ran and found no OpenRouter row" {
   local profile stub="${BATS_TEST_TMPDIR}/stub2b"
   mkdir -p "$stub"
@@ -648,7 +683,7 @@ step2b_in() {
     printf '#!/bin/sh\nprintf "\\033[0m┌  Credentials\\n\\033[90m●  OpenRouter api\\n"\n' >| "$stub/opencode"; chmod +x "$stub/opencode"
     step2b_in "$profile" "$stub"
     [ "$status" -eq 0 ]
-    [[ "$output" == *"COUNCIL_MODELS: claude=inherit(anthropic) codex=account-default(openai) gemini=agy-default(google) opencode=openrouter/deepseek/deepseek-v4-pro(deepseek)"* ]] || { echo "$profile: $output"; return 1; }
+    [[ "$output" == *"COUNCIL_MODELS: claude=inherit(anthropic) codex=account-default(openai) gemini=agy-default(unknown) opencode=openrouter/deepseek/deepseek-v4-pro(deepseek)"* ]] || { echo "$profile: $output"; return 1; }
     [[ "$stderr" != *"Warning"* && "$stderr" != *"Note"* ]] || { echo "$profile (present): $stderr"; return 1; }
     # (b) listed other providers only: warning naming the fix
     printf '#!/bin/sh\nprintf "┌  Credentials\\n●  Anthropic oauth\\n"\n' >| "$stub/opencode"

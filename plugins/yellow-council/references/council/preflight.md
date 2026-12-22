@@ -197,9 +197,11 @@ council_lineage_collisions() {
 }
 # <<< council-lineage-lib
 
-# Resolve each slot. claude is `model: inherit` (the session model), gemini is
-# `agy` (no model field), and codex is the OpenAI CLI unless its config routes
-# it to another model_provider, so in practice only the OpenCode slot varies. The OpenCode model uses the same
+# Resolve each slot from configuration; no model is observed here. claude is
+# `model: inherit` (the session model), and codex is the OpenAI CLI unless its
+# config routes it to another model_provider. gemini runs `agy` without a pinned
+# model and agy picks one, possibly not a Google one, so its lineage is unknown
+# and takes no part in the collision check. The OpenCode model uses the same
 # three-state presence logic and default slug literal as opencode-reviewer.md
 # and setup.md (tests/quota-lineage.bats fails on drift).
 if [ -z "${COUNCIL_OPENCODE_MODEL+x}" ]; then
@@ -234,9 +236,9 @@ else
   OC_SHOWN="opencode-default"
   OC_LINEAGE="unknown"
 fi
-printf 'COUNCIL_MODELS: claude=inherit(anthropic) codex=%s(%s) gemini=agy-default(google) opencode=%s(%s)\n' \
+printf 'COUNCIL_MODELS: claude=inherit(anthropic) codex=%s(%s) gemini=agy-default(unknown) opencode=%s(%s)\n' \
   "$CODEX_RESOLVED" "$CODEX_LINEAGE" "$OC_SHOWN" "$OC_LINEAGE"
-council_lineage_collisions claude=anthropic "codex=$CODEX_LINEAGE" gemini=google "opencode=$OC_LINEAGE" \
+council_lineage_collisions claude=anthropic "codex=$CODEX_LINEAGE" gemini=unknown "opencode=$OC_LINEAGE" \
   | while read -r la lb lineage; do
       printf '[council] Warning: %s and %s both resolve to %s lineage — reviews will be less independent\n' "$la" "$lb" "$lineage" >&2
     done
