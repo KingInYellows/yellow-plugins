@@ -15,41 +15,51 @@ const CUT_START = /^(?:\S* ?){3}/;
 const REDACTED = '[REDACTED]';
 /** Shorter values, such as a flag set to `1`, are not credentials. */
 const MIN_SECRET_LENGTH = 8;
-/** Credential shapes, after yellow-core's `compound-staging.sh`. */
+/**
+ * Credential shapes, after yellow-core's `compound-staging.sh`. The last rule
+ * catches the ones nobody listed, at the cost of some ids and hashes.
+ */
 const SECRET_PATTERNS = [
-    /-----BEGIN[A-Z ]*PRIVATE KEY-----.*?(?:-----END[A-Z ]*PRIVATE KEY-----|$)/g,
+    /-----BEGIN[A-Z ]*PRIVATE KEY.*?(?:-----END[A-Z ]*PRIVATE KEY[A-Z ]*-----|$)/g,
     // The start of this block was discarded.
-    /^.*-----END[A-Z ]*PRIVATE KEY-----/g,
+    /^.*-----END[A-Z ]*PRIVATE KEY[A-Z ]*-----/g,
     /(?:\bsk-|sk-ant-)[A-Za-z0-9_-]{16,}/g,
-    /\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}/g,
-    /\b(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}/g,
-    /\b(?:[sr]k_live_|npm_|hf_|dckr_pat_|pypi-)[\w-]{20,}/g,
-    /\bxox[a-z]-[A-Za-z0-9-]{10,}/g,
-    /\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}/g,
-    /(?<=\b(?:Bearer|Basic) )[\w.~+/=-]{8,}/gi,
+    /(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}/g,
+    /(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}/g,
+    /(?:[sr]k_(?:live|test)_|npm_|hf_|sgp_|dckr_pat_|pypi-|glpat-|tvly-|pplx-|AIza)[\w-]{20,}/g,
+    /xox[a-z]-[A-Za-z0-9-]{10,}/g,
+    /eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}/g,
+    /(?<=\bauthorization["'\\]{0,4} ?[:=] ?["'\\]{0,4})(?:\w+ )?[^\s"'\\]{4,}/gi,
+    /(?<=\bBearer ["'\\]{0,4})[\w.~+/=-]{8,}/gi,
+    /(?<=\b[Bb]asic )(?=[\w+/]*[A-Z\d=])[\w+/=]{8,}/g,
     /(?<=\b[a-z][a-z0-9+.-]*:\/\/)(?:[^\s/:@]*:\S+|[^\s/@]{8,})(?=@)/gi,
-    // A quoted value runs to its closing quote, so it may hold spaces.
-    /(?<=(?:api[_-]?key|token|secret|password|passwd|passphrase|credentials?)["'\\]{0,4} ?[:=] ?)(?:\\{0,3}"[^"]{4,}|\\{0,3}'[^']{4,}|\S{4,})/gi,
+    // `name=value`, `"name": "value"` and `--name value`. A quoted value runs to
+    // its closing quote, so it may hold spaces.
+    /(?<=(?:key|token|secret|pass|passw(?:or)?d|passphrase|pwd|auth|credentials?|cookie|sig|signature)(?:_\w{1,20})?(?:["'\\]{0,4} ?[:=]>? ?))(?:\\{0,3}"[^"]{4,}|\\{0,3}'[^']{4,}|\S{4,})/gi,
+    /(?<=--[a-z-]{0,20}(?:key|token|secret|password|auth) )\S{4,}/gi,
+    /(?<![\w+=-])(?=[\w+=-]*\d)(?=[\w+=-]*[A-Za-z])[\w+=-]{20,}/g,
 ];
+const UNICODE_ESCAPE = /\\{1,4}u([0-9a-fA-F]{4})/g;
 // eslint-disable-next-line no-control-regex
-const ANSI_CODES = /(?:\x1b|\\u001b|\\x1b)\[[0-9;?]*[a-z]/gi;
-const JSON_ESCAPES = /\\{1,4}(?:[nrtbf]|u[0-9a-f]{4})/gi;
+const ANSI_CODE = /(?:\x1b|\\x1b)\[[0-9;?]*[A-Za-z]/g;
+const WHITESPACE = /(?:\\{1,4}[nrtbf]|[\s\p{Cc}\p{Cf}])+/gu;
 /**
  * Turns whitespace, control and formatting characters into one space, also
  * where they are escaped, so an escape cannot hide the start of a token.
  */
 function toOneLine(text) {
     return text
-        .replace(ANSI_CODES, ' ')
-        .replace(JSON_ESCAPES, ' ')
-        .replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ');
+        .replace(UNICODE_ESCAPE, (_escape, hex) => String.fromCharCode(parseInt(hex, 16)))
+        .replace(ANSI_CODE, ' ')
+        .replace(WHITESPACE, ' ');
 }
-/** The values of the credential variables in `env`. */
+/** The values of the credential variables in `env`, longest first. */
 function secretValues(env) {
     return Object.entries(env)
         .filter(([name]) => /key|token|secret|pass|auth|credential/i.test(name))
         .map(([, value]) => toOneLine(value ?? '').trim())
-        .filter((value) => value.length >= MIN_SECRET_LENGTH);
+        .filter((value) => value.length >= MIN_SECRET_LENGTH)
+        .sort((a, b) => b.length - a.length);
 }
 function redactSecrets(text, env) {
     let redacted = text;

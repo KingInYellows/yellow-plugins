@@ -59,6 +59,15 @@ describe('stderrExcerpt', () => {
     ['a key after a color code', `\u001b[31msk-ant-${body}`],
     ['a key after an escaped color', String.raw`\u001b[1;31mghp_${body}`],
     ['a value with punctuation', `password: x,;}${body}`],
+    ['an AWS secret', `aws_secret_access_key = ab/${body}`],
+    ['an AWS secret in JSON', `"SecretAccessKey": "ab/${body}"`],
+    ['a URL parameter', `https://example.com/?a=1&key=${body}`],
+    ['a flag', `--api-key ${body}`],
+    ['an authorization header', `Authorization: token ${body}`],
+    ['a suffixed name', `API_TOKEN_PROD=${body}`],
+    ['escaped unicode', String.raw`sk\u002dant\u002d${body}`],
+    ['twice-escaped JSON', JSON.stringify(JSON.stringify({ token: body }))],
+    ['an unknown shape', `session ${body}`],
     ['a quoted value with spaces', `"password": "two ${body} words"`],
     ['escaped JSON', String.raw`{\"password\": \"${body}\"}`],
     [
@@ -79,6 +88,21 @@ describe('stderrExcerpt', () => {
     };
     expect(stderrExcerpt(Buffer.from('undefined 1 odd shape!'), { env })).toBe(
       'undefined 1 [REDACTED]'
+    );
+  });
+
+  it.each([
+    'Error: ENOENT, open /home/user/project/goal.json',
+    '{"error":{"code":"RUN_WORKER_FAILED","message":"a basic configuration"}}',
+    'at runWorker (worker.js:120:14) after 3 attempts',
+  ])('keeps ordinary diagnostics: %s', (text) => {
+    expect(stderrExcerpt(Buffer.from(text))).toBe(text);
+  });
+
+  it('redacts the longer of two values that start alike', () => {
+    const env = { A_KEY: 'first-part', B_KEY: 'first-part-and-more' };
+    expect(stderrExcerpt(Buffer.from('bad first-part-and-more'), { env })).toBe(
+      'bad [REDACTED]'
     );
   });
 
