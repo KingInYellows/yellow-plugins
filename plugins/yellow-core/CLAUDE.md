@@ -104,7 +104,10 @@ it before editing a command, library or the staging pipeline.
 
 - `/flow:brainstorm`, `/flow:spec`, `/flow:decompose`, `/flow:pick-next-shell`,
   `/flow:expand-shell`, `/flow:plan`, `/flow:work`, `/flow:review`,
-  `/flow:compound` (`--in-pr` for draft-PR solution docs)
+  `/flow:compound` (`--in-pr` for draft-PR solution docs). After submitting,
+  `/flow:work` edits the PR description when a local reviewer failed or a
+  finding was knowingly left open: after showing the diff and asking, it writes
+  or replaces `## Review notes`
 - `/compound:review-staged` — manual drain of the compounding staging ledger
   behind an M3 gate
 - `/plan:status` (thin wrapper over the `plan-status` skill), `/plan:complete`

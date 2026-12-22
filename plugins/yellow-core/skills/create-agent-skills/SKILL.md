@@ -285,26 +285,17 @@ auto-grants Read/Write/Edit, so a read-only agent that sets it also needs
 
 ## Subagent Failure Convention (Output-File Pattern)
 
-When an orchestrator spawns prose-emitting subagents that have `Write` via
-the Agent tool, the Agent tool's return value is not always reliable for distinguishing partial
-success from complete failure. The community-adopted workaround is the
-output-file convention: each agent atomically writes a per-run result
-file with a `status` field, and the orchestrator trusts only those files.
-That rename needs `Bash`. Never ask a read-only agent for a file; collect its
-final message instead.
+When an orchestrator spawns prose-emitting subagents that have `Write` via the
+Agent tool, the tool's return value does not reliably tell partial success from
+failure. Have the agent write its long output to a path in a per-run directory
+and return one fixed-prefix confirmation line. The orchestrator trusts only that
+line plus a non-empty file. Never ask a read-only agent for a file; collect its
+final message, which ends in a marker line, instead.
 
-Read [references/subagent-failure-convention.md](./references/subagent-failure-convention.md) before wiring an
-orchestrator or subagent to this convention. It defines when the
-convention applies and when to skip it (see "When the convention
-applies" there — prose emitters that can write need it; read-only and
-compact-return-JSON agents don't), the success/failure result-file JSON
-shapes, the atomic `.tmp` → `.json` write semantics, the orchestrator's obligations
-(mktemp run directory, literal-path substitution, `.json`-only globbing,
-cleanup), and why files beat stdout parsing.
-
-Do not improvise the mechanics from this summary: getting the atomic
-write sequence, the empty-run-dir error path, or the glob pattern wrong
-makes failed agents silently indistinguishable from successful ones.
+Read [references/subagent-failure-convention.md](./references/subagent-failure-convention.md)
+before wiring an orchestrator or subagent to this convention. It says when the
+convention applies and when to skip it, and gives the orchestrator's duties: the
+`mktemp` run directory, the literal path, the checks and the cleanup.
 
 ## Creating New Skills
 
