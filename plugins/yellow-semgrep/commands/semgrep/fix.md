@@ -242,9 +242,10 @@ If the diffs match, record the fixed file and keep the hash:
 git hash-object -- "${FILE_PATH}"
 ```
 
-Run this line again right before any revert in Step 9 and before the commit in
-Step 10. If the hash differs, the user edited the file after the fix. Do not
-revert or commit: say so, leave the file and any stash as they are, and stop.
+Run this line again right before any revert or retry in Step 9 and before the
+commit in Step 10. If the hash differs, the user edited the file after the fix.
+Do not revert, retry or commit: say so, leave the file and any stash as they
+are, and stop.
 
 ### Step 9: Verify Fix
 
@@ -261,20 +262,21 @@ The agent will:
 
 **If finding still present:** Ask the user (matching the Error Handling table):
 [Revert + stash pop] — `git checkout -- "${FILE_PATH}"`, then `git stash pop` if
-changes were stashed in Step 5 — or [Retry] — return to Step 6 for another fix
-attempt. **If WARNING (findings at modified lines):** Show those findings, ask
-user to proceed or revert. **If "Cannot verify — semgrep CLI not found":** the
-fix was applied but never re-scanned. Show the verifier's install instruction
-(`pip install semgrep`), then ask the user: [Commit unverified] — proceed to
-Step 10 with the `unverified` trailer value — or [Stop] — `git stash pop` if
-changes were stashed in Step 5, then leave the fix uncommitted so it can be
-verified after installing the CLI. Never proceed to Step 10 with a `pass` or
-`warning` claim on this branch. **If the answer has no
-`Verification: PASS|FAIL|WARNING` line** (empty, a refusal, or free text): treat
-it like "Cannot verify". Say the verifier gave no result, then ask: [Commit
-unverified] — Step 10 with the `unverified (no verifier result)` trailer value —
-or [Stop], as above. Never read a missing verdict as PASS. If user chooses to
-revert and changes were stashed in Step 5: `git stash pop`
+changes were stashed in Step 5 — or [Retry] — after the Step 8 hash check,
+`git checkout -- "${FILE_PATH}"` to undo the failed fix, keep any stash, and
+return to Step 6 for another fix attempt. **If WARNING (findings at modified
+lines):** Show those findings, ask user to proceed or revert. **If "Cannot
+verify — semgrep CLI not found":** the fix was applied but never re-scanned.
+Show the verifier's install instruction (`pip install semgrep`), then ask the
+user: [Commit unverified] — proceed to Step 10 with the `unverified` trailer
+value — or [Stop] — `git stash pop` if changes were stashed in Step 5, then
+leave the fix uncommitted so it can be verified after installing the CLI. Never
+proceed to Step 10 with a `pass` or `warning` claim on this branch. **If the
+answer has no `Verification: PASS|FAIL|WARNING` line** (empty, a refusal, or
+free text): treat it like "Cannot verify". Say the verifier gave no result, then
+ask: [Commit unverified] — Step 10 with the `unverified (no verifier result)`
+trailer value — or [Stop], as above. Never read a missing verdict as PASS. If
+user chooses to revert and changes were stashed in Step 5: `git stash pop`
 
 ### Step 10: Commit
 
