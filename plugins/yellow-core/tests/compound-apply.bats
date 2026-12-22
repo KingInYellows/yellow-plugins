@@ -593,6 +593,43 @@ REPORT
   [ "$(cat docs/solutions/workflow/big-b.md)" = theirs ]
 }
 
+@test "a new name that equals another part's old name is not swapped twice" {
+  mkdir -p docs/solutions/workflow
+  printf 'theirs\n' >docs/solutions/workflow/series.md
+  cat >"$DIR/report.txt" <<'REPORT'
+COMPOUND_RESULT {"schema":1,"status":"proposal","route":"BOTH","docs":[{"category":"workflow","slug":"series"},{"category":"workflow","slug":"series-2"},{"category":"workflow","slug":"index"}]}
+--- begin compound-doc-1 ---
+---
+category: workflow
+---
+First.
+--- end compound-doc-1 ---
+--- begin compound-doc-2 ---
+---
+category: workflow
+---
+Second.
+--- end compound-doc-2 ---
+--- begin compound-doc-3 ---
+---
+category: workflow
+---
+See [1](series.md) and [2](series-2.md).
+--- end compound-doc-3 ---
+--- begin compound-memory ---
+## Series
+one docs/solutions/workflow/series.md
+two docs/solutions/workflow/series-2.md
+--- end compound-memory ---
+REPORT
+  apply "$(approve)"
+  grep -qxF First. docs/solutions/workflow/series-2.md
+  grep -qxF Second. docs/solutions/workflow/series-2-2.md
+  grep -qF 'See [1](series-2.md) and [2](series-2-2.md).' docs/solutions/workflow/index.md
+  grep -qxF 'one docs/solutions/workflow/series-2.md' "$MEMORY"
+  grep -qxF 'two docs/solutions/workflow/series-2-2.md' "$MEMORY"
+}
+
 @test "skip and failed results carry no approval" {
   for kind in skip failed; do
     printf 'COMPOUND_RESULT {"schema":1,"status":"%s","reason":"why"}\n' "$kind" >"$DIR/report.txt"

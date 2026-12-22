@@ -333,23 +333,34 @@ function planDoc(root, before, entry, draft, taken) {
   };
 }
 
+/**
+ * Swap every key of `names` for its value in one pass, so that a new name that
+ * equals another draft's old name is not swapped again.
+ */
+function swapNames(text, names) {
+  if (!names.size) return text;
+  const keys = [...names.keys()].map((k) => k.replace(/[.]/g, '\\.'));
+  return text.replace(
+    new RegExp(`(?<![\\w-])(?:${keys.join('|')})(?!\\w)`, 'g'),
+    (found) => names.get(found)
+  );
+}
+
 /** Point links between the drafts at the names the drafts were given. */
 function relinkSiblings(docs) {
-  for (const renamed of docs) {
-    if (!renamed.wanted || renamed.wanted === renamed.path) continue;
-    const [from, to] = [renamed.wanted, renamed.path].map((name) =>
-      path.posix.basename(name)
+  const renamed = docs.filter((d) => d.wanted && d.wanted !== d.path);
+  for (const doc of docs) {
+    const names = new Map(
+      renamed
+        .filter((other) => other !== doc)
+        .map((other) => [
+          path.posix.basename(other.wanted),
+          path.posix.basename(other.path),
+        ])
     );
-    const link = new RegExp(
-      `(?<![\\w-])${from.replace('.', '\\.')}(?!\\w)`,
-      'g'
-    );
-    for (const doc of docs) {
-      if (doc === renamed) continue;
-      const shown = doc.shown.replace(link, to);
-      doc.content = doc.content.slice(0, -doc.shown.length) + shown;
-      doc.shown = shown;
-    }
+    const shown = swapNames(doc.shown, names);
+    doc.content = doc.content.slice(0, -doc.shown.length) + shown;
+    doc.shown = shown;
   }
 }
 
@@ -365,18 +376,18 @@ function planMemory(root, draft, docs, route) {
   let text = tidy(draft);
   if (!text.startsWith('## '))
     throw new Refusal('a MEMORY.md draft starts with a "## " heading');
-  for (const doc of docs) {
-    // Without the doc, or under a suffixed name, the link would be dead.
-    const dead = route === 'MEMORY_ONLY' && doc.action === 'create';
-    text = dead
-      ? tidy(
-          text
-            .split('\n')
-            .filter((l) => !l.includes(doc.wanted))
-            .join('\n')
-        )
-      : text.split(doc.wanted).join(doc.path);
-  }
+  // Without the doc, or under a suffixed name, the link would be dead.
+  const dead =
+    route === 'MEMORY_ONLY' ? docs.filter((d) => d.action === 'create') : [];
+  if (dead.length)
+    text = tidy(
+      text
+        .split('\n')
+        .filter((l) => !dead.some((d) => l.includes(d.wanted)))
+        .join('\n')
+    );
+  const renamed = docs.filter((d) => d.wanted && d.wanted !== d.path);
+  text = swapNames(text, new Map(renamed.map((d) => [d.wanted, d.path])));
   const file = memoryFile(root);
   if (!file)
     return { kind: 'memory', action: 'manual', path: 'MEMORY.md', shown: text };
