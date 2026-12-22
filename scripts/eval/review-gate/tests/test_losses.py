@@ -80,6 +80,13 @@ class RawTest(unittest.TestCase):
         shared = ls.attribute_raw(GOLDEN, trace([item(line=900)]), ls.rg.UNBOUNDED, "s")
         self.assertEqual(shared[0], ls.UNKNOWN)
 
+    def test_a_dropped_entry_past_an_unknown_end_stays_uncertain(self):
+        refuted = "refuted (0 confirmed, 1 refuted, 0 unverifiable)"
+        for line, lines, want in ((900, None, ls.UNKNOWN), (900, 100, ls.UNKNOWN),
+                                  (900, 1000, ls.ABSENT), (9, None, ls.ABSENT)):
+            wf = trace(dropped=[item(title="Bad copy", line=line, reason=refuted)])
+            self.assertEqual(ls.attribute_raw(GOLDEN, wf, lines, "s")[0], want)
+
     def test_a_finding_past_an_unknown_end_may_be_a_hit(self):
         important = item(line=900, severity="P1", display="Important")
         for findings, lines, want in (

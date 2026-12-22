@@ -101,8 +101,10 @@ def attribute_raw(golden, wf, file_lines, source):
         stage = dropped_stage(reason)
         if text_matches(golden, d) and in_window(golden, d, file_lines) and stage:
             located.setdefault(stage, []).append(receipt(where, d, reason))
-        elif in_window(golden, d, file_lines) or text_matches(golden, d):
-            # dropped[] keeps no suggested_fix, so the title alone cannot rule it out.
+        elif (in_window(golden, d, file_lines) or text_matches(golden, d)
+              or (file_lines is None and in_window(golden, d, golden["line"]))):
+            # dropped[] keeps no suggested_fix, so the title alone cannot rule it out,
+            # and with an unknown file length neither can a later line.
             unsure.append(receipt(where, d, reason))
             if stage == VOTE:
                 voted.append(unsure[-1])
