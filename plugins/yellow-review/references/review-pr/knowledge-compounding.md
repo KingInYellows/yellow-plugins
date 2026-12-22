@@ -85,9 +85,10 @@ block below, then run `/flow:compound` with the `Skill` tool:
 Skill(skill: "yellow-core:flow:compound", args: "--from-caller")
 ```
 
-If the command that loads doesn't mention `--from-caller`, yellow-core is too old
-to ask before it saves. The argument you passed also appears in that text and
-doesn't count. Don't run its steps. Print
+If the command that loads has no "Step 2c: Block From a Calling Workflow"
+heading, yellow-core is too old to ask before it saves. A `--from-caller` in that
+text proves nothing, because the host puts your argument into it. Don't run its
+steps. Print
 `[review:pr] Warning: knowledge compounding skipped, update yellow-core` and go
 on to Step 9b.
 

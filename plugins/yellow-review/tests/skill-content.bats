@@ -1545,7 +1545,7 @@ DIRTY_REF="$BATS_TEST_DIRNAME/../references/review-resolve-stack/dirty-tree-clea
     grep -qF 'for each PR that reached sub-step 14 with P0/P1/P2 findings, print its own `review-findings` block'
   # An older yellow-core loads fine but does not ask.
   tr '\n' ' ' <"$REVIEW_ALL" | tr -s ' ' |
-    grep -qF "If the loaded command, apart from the argument you passed, doesn't mention \`--from-caller\`, print Step 9a's update-yellow-core warning once and compound no PR"
+    grep -qF "If the loaded command has no \"Step 2c: Block From a Calling Workflow\" heading, print Step 9a's update-yellow-core warning once and compound no PR"
 }
 
 @test "review-pr Step 9a: unattended runs stage learnings, attended runs hand off to /flow:compound" {
@@ -1561,7 +1561,9 @@ DIRTY_REF="$BATS_TEST_DIRNAME/../references/review-resolve-stack/dirty-tree-clea
   grep -qF '**In interactive mode**, print all P0/P1/P2 findings' <<<"$step9a"
   grep -qF 'Skill(skill: "yellow-core:flow:compound", args: "--from-caller")' <<<"$step9a"
   tr '\n' ' ' <<<"$step9a" | tr -s ' ' |
-    grep -qF "If the command that loads doesn't mention \`--from-caller\`, yellow-core is too old to ask before it saves. The argument you passed also appears in that text and doesn't count. Don't run its steps."
+    grep -qF "If the command that loads has no \"Step 2c: Block From a Calling Workflow\" heading, yellow-core is too old to ask before it saves. A \`--from-caller\` in that text proves nothing, because the host puts your argument into it. Don't run its steps."
+  # The heading must exist in the command that this tells apart from an old one.
+  grep -qxF '### Step 2c: Block From a Calling Workflow' "$BATS_TEST_DIRNAME/../../yellow-core/commands/flow/compound.md"
   run grep -F 'subagent_type' <<<"$step9a"
   [ "$status" -eq 1 ]
   grep -qF -e '--- begin review-findings ---' <<<"$step9a"
