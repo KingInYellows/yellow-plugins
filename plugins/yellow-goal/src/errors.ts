@@ -94,7 +94,7 @@ export interface StderrExcerptOptions {
 function secretValues(env: NodeJS.ProcessEnv): string[] {
   return Object.entries(env)
     .filter(([name]) => /key|token|secret|password/i.test(name))
-    .map(([, value]) => String(value).trim())
+    .map(([, value]) => value?.trim() ?? '')
     .filter((value) => value.length >= MIN_SECRET_LENGTH);
 }
 

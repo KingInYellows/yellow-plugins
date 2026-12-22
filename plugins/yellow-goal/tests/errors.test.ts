@@ -66,9 +66,13 @@ describe('stderrExcerpt', () => {
   });
 
   it('redacts the credential values of the child environment', () => {
-    const env = { ANTHROPIC_API_KEY: 'odd shape!', USE_KEY: '1' };
-    expect(stderrExcerpt(Buffer.from('exit 1 odd shape!'), { env })).toBe(
-      'exit 1 [REDACTED]'
+    const env = {
+      ANTHROPIC_API_KEY: 'odd shape!',
+      USE_KEY: '1',
+      NO_KEY: undefined,
+    };
+    expect(stderrExcerpt(Buffer.from('undefined 1 odd shape!'), { env })).toBe(
+      'undefined 1 [REDACTED]'
     );
   });
 
