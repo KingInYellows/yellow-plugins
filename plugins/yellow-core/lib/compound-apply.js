@@ -331,6 +331,26 @@ function planDoc(root, before, entry, draft, taken) {
   };
 }
 
+/** Point links between the drafts at the names the drafts were given. */
+function relinkSiblings(docs) {
+  for (const renamed of docs) {
+    if (!renamed.wanted || renamed.wanted === renamed.path) continue;
+    const [from, to] = [renamed.wanted, renamed.path].map((name) =>
+      path.posix.basename(name)
+    );
+    const link = new RegExp(
+      `(?<![\\w-])${from.replace('.', '\\.')}(?!\\w)`,
+      'g'
+    );
+    for (const doc of docs) {
+      if (doc === renamed) continue;
+      const shown = doc.shown.replace(link, to);
+      doc.content = doc.content.slice(0, -doc.shown.length) + shown;
+      doc.shown = shown;
+    }
+  }
+}
+
 /** What a memory-only save needs to know about a doc that it leaves out. */
 function linkOf({ amend, category, slug }) {
   const wanted = String(amend || `docs/solutions/${category}/${slug}.md`);
@@ -473,6 +493,7 @@ function preview(options) {
     taken.add(step.path);
     return step;
   });
+  if (route !== 'MEMORY_ONLY') relinkSiblings(docs);
   const steps = route === 'MEMORY_ONLY' ? [] : [...docs];
   if (route !== 'DOC_ONLY')
     steps.push(planMemory(root, drafts['compound-memory'], docs, route));

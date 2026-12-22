@@ -542,6 +542,30 @@ REPORT
   [ -f docs/solutions/workflow/big-b.md ]
 }
 
+@test "links between split parts follow a renamed part" {
+  mkdir -p docs/solutions/workflow
+  printf 'theirs\n' >docs/solutions/workflow/big-b.md
+  cat >"$DIR/report.txt" <<'REPORT'
+COMPOUND_RESULT {"schema":1,"status":"proposal","route":"DOC_ONLY","docs":[{"category":"workflow","slug":"big-a"},{"category":"workflow","slug":"big-b"}]}
+--- begin compound-doc-1 ---
+---
+category: workflow
+---
+See [b](./big-b.md), `docs/solutions/workflow/big-b.md` and not-big-b.md.
+--- end compound-doc-1 ---
+--- begin compound-doc-2 ---
+---
+category: workflow
+---
+See [a](big-a.md).
+--- end compound-doc-2 ---
+REPORT
+  apply "$(approve)"
+  grep -qF 'See [b](./big-b-2.md), `docs/solutions/workflow/big-b-2.md` and not-big-b.md.' docs/solutions/workflow/big-a.md
+  grep -qF 'See [a](big-a.md).' docs/solutions/workflow/big-b-2.md
+  [ "$(cat docs/solutions/workflow/big-b.md)" = theirs ]
+}
+
 @test "skip and failed results carry no approval" {
   for kind in skip failed; do
     printf 'COMPOUND_RESULT {"schema":1,"status":"%s","reason":"why"}\n' "$kind" >"$DIR/report.txt"
