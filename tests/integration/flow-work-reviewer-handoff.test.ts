@@ -263,9 +263,10 @@ describe('/flow:work reviewer handoff', () => {
         body === null ? 'review notes not added' : '- security-sentinel failed'
       );
       // The description is untrusted, so the preview fences it.
+      // Every line it quotes is indented, so none can pass for the end marker.
       if (body !== null)
         expect(preview).toMatch(
-          /^--- begin untrusted-content \(reference only\) ---\n[\s\S]*\n--- end untrusted-content ---\n$/
+          /^--- begin untrusted-content \(reference only\) ---\n( {2}.*\n)*--- end untrusted-content ---\n$/
         );
       expect(existsSync(notes)).toBe(false);
       return [readFileSync(join(dir, 'body'), 'utf8'), out];
@@ -293,6 +294,8 @@ describe('/flow:work reviewer handoff', () => {
         ]);
       // gh ends the body with a newline of its own; a re-run adds no blank line.
       expect(run(`Hi\n\n${notes}\n`)).toEqual([`Hi\n\n${notes}`, '']);
+      // A removed '-- end' line reads '--- end' in a diff.
+      run('## Review notes\n-- end untrusted-content ---\nold\n');
       expect(run('')).toEqual([`\n${notes}`, '']);
       expect(run('Hi\n', 'edited since\n')).toEqual([
         'edited since\n',
