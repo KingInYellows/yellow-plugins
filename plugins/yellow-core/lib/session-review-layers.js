@@ -29,6 +29,8 @@ const fs = require('fs');
 const path = require('path');
 
 const BRANCH_RE = /^[A-Za-z0-9_][A-Za-z0-9._/@+#=-]*$/;
+// Paths that are safe between single quotes. A PR chooses its own file names.
+const PATH_RE = /^[A-Za-z0-9._@+()[\]][A-Za-z0-9._/@+#=,()[\] -]*$/;
 const SHA_RE = /^[0-9a-f]{40,64}$/;
 const PR_FIELDS =
   'number,state,headRefName,headRefOid,baseRefName,isCrossRepository';
@@ -223,6 +225,12 @@ function stackProblem(state, stack) {
   return null;
 }
 
+/** Changed files whose names must never be put in a shell command. */
+const oddPaths = (from, to) =>
+  git('diff', '--name-only', '--no-renames', '-z', from, to)
+    .split('\0')
+    .filter((file) => file && !PATH_RE.test(file));
+
 function pin(targets) {
   if (targets.length === 0)
     throw new Stop('name at least one pull request or branch');
@@ -338,6 +346,7 @@ function pin(targets) {
       base,
       from,
       to,
+      oddPaths: oddPaths(from, to),
       fixable: !held,
       ...(held ? { why: held } : {}),
     })),
@@ -683,7 +692,8 @@ function main(argv) {
       }),
     finish: () => finish(),
   };
-  if (unknown || !Object.hasOwn(ops, op || '') || !ops[op]) {
+  const odd = files.some((file) => !PATH_RE.test(file));
+  if (odd || unknown || !Object.hasOwn(ops, op || '') || !ops[op]) {
     console.error(
       'usage: session-review-layers.js pin|begin|ready|committed|submitted|stop|finish (see the file header)'
     );

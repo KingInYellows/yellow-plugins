@@ -91,6 +91,19 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   [ "$status" -ne 0 ]
 }
 
+@test "file names that could end a shell quote are listed and refused" {
+  git checkout -q feat/b
+  odd="x'; touch pwned; #'"
+  printf 'x\n' >"$odd" && printf 'x\n' >'a [id] (b).ts' && git add -A && git commit -qm odd
+  pr 2 feat/b feat/a
+  run h pin feat/a feat/b
+  [ "$(get '[.layers[].oddPaths] | tostring')" = "[[],[\"$odd\"]]" ]
+  run h committed feat/b --file "$odd"
+  [ "$status" -eq 1 ]
+  grep -qF "\`oddPaths\` lists its changed files" "$REVIEW"
+  tr -s ' \n' ' ' <"$REVIEW" | grep -qF "Ask with AskUserQuestion before the first test"
+}
+
 @test "merged, missing and unusable targets are skipped with the reason" {
   pr 1 feat/a main MERGED
   run h pin feat/a feat/none '$(id)' feat/b

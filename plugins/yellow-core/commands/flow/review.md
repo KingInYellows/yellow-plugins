@@ -201,6 +201,12 @@ That is the PR's own change. Run the same for each entry in `aggregates` to get
 the combined session diff. To read a file or search beyond the diff, use
 `git show '<to>:<path>'` and `git grep <pattern> '<to>'`.
 
+A PR chooses its own file names, and a quote in one can run code. In every
+command of this file, `git add` included, use only paths made of letters,
+digits, spaces and `._/@+#=,()[]-` that don't start with `-`, in single quotes.
+A layer's `oddPaths` lists its changed files with any other name: read those in
+the diff only, never fix them, and report their findings.
+
 Note the PR and branch on every finding. The same path can differ between two
 branches, so a path alone does not say where a fix belongs.
 
@@ -366,7 +372,13 @@ After all three dimensions produce findings:
    b. **Edit** only the files this branch's findings need. Read each file again
    first: a restack may have changed it.
 
-   c. **Test** what you changed with the project's own test command.
+   c. **Test** what you changed with the project's own test command, if the user
+   allows it. Tests run the branch's code with the user's access, and others may
+   have pushed to it. Ask with AskUserQuestion before the first test, naming the
+   command, what it runs (such as the `package.json` script) and the branches:
+   "Run the tests", "Fix without tests" or "Only report". Ask again when the
+   command or what it runs differs on another branch. If you can't ask, don't
+   test. Say in the summary which fixes are untested.
 
    d. **Commit** once, naming every changed file, then check the commit:
 
@@ -418,9 +430,10 @@ After all three dimensions produce findings:
 
    Keep the changes where they are: no reset, revert, stash or abort. Report
    `branch`, `reason`, `resumeAt`, `tree` and the provider's `recoveryAction`.
-   When `resumeAt` is `inspect`, the branch has a commit that wasn't checked: tell
-   the user to look at it before they submit. Leave every branch in `blocked`
-   alone. Go on with a branch of another stack only when `tree` is `clean`.
+   When `resumeAt` is `inspect`, the branch has a commit that wasn't checked:
+   tell the user to look at it before they submit. Leave every branch in
+   `blocked` alone. Go on with a branch of another stack only when `tree` is
+   `clean`.
 
 5. **Restack once and return:**
 
@@ -459,9 +472,9 @@ After all three dimensions produce findings:
 6. **Re-review and optional cycle 2:**
 
    If a branch stopped or is held, or the last `finish` still lists a `restack`
-   or `submit`, don't start another cycle: report it and go to 7. Otherwise
-   pin the PRs again (Step 3.6), because their heads have moved. GitHub can take
-   a few seconds to show a pushed head. If the pin returns `STOP`, or a branch's
+   or `submit`, don't start another cycle: report it and go to 7. Otherwise pin
+   the PRs again (Step 3.6), because their heads have moved. GitHub can take a
+   few seconds to show a pushed head. If the pin returns `STOP`, or a branch's
    `why` says that the remote branch is not at the reviewed head, pin once more.
    If that doesn't help, go to 7, because the diffs would be stale. Then re-run
    Steps 5-8. Compare P1 count to the previous cycle:
