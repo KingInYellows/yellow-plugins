@@ -37,12 +37,14 @@ export function isOverBudget(
 }
 
 /**
- * How a `run.spend` type field looks on a raw line. Text inside another string
- * value has escaped quotes, so it does not match.
+ * How a `run.spend` type field looks on a raw line without its whitespace. Text
+ * inside another string value has escaped quotes, so it does not match.
  */
-const SPEND_TYPE = /"type"\s{0,4}:\s{0,4}"run\.spend"/;
-/** One less than the longest text that {@link SPEND_TYPE} matches. */
-const SPEND_TYPE_OVERLAP = 25;
+const SPEND_TYPE = '"type":"run.spend"';
+
+function withoutWhitespace(line: string): string {
+  return line.replace(/[ \t\r\n]+/g, '');
+}
 
 /** Stands in for a spend record that cannot be read: a success of unknown
  *  cost, which is over any checked budget. */
@@ -77,7 +79,8 @@ export class SpendWatch {
     const lines = chunk.toString('latin1').split('\n');
     const rest = lines.pop() ?? '';
     for (const line of lines) {
-      this.append(line);
+      // The framer counts the line end towards the record size too.
+      this.append(`${line}\n`);
       if (!this.skipping) this.readLine(this.pending);
       this.pending = '';
       this.skipping = false;
@@ -90,13 +93,14 @@ export class SpendWatch {
     this.pending += part;
     if (!this.skipping && this.pending.length <= this.maxRecordBytes) return;
     this.skipping = true;
+    this.pending = withoutWhitespace(this.pending);
     // Counted at once, because the line may never end.
-    if (!this.skippedSpend && SPEND_TYPE.test(this.pending)) {
+    if (!this.skippedSpend && this.pending.includes(SPEND_TYPE)) {
       this.skippedSpend = true;
       this.readSpend(UNREADABLE_SPEND);
     }
     // Keep just enough to find a type value split across chunks.
-    this.pending = this.pending.slice(-SPEND_TYPE_OVERLAP);
+    this.pending = this.pending.slice(1 - SPEND_TYPE.length);
   }
 
   private readLine(line: string): void {
@@ -104,7 +108,8 @@ export class SpendWatch {
     try {
       record = JSON.parse(line);
     } catch {
-      if (SPEND_TYPE.test(line)) this.readSpend(UNREADABLE_SPEND);
+      if (withoutWhitespace(line).includes(SPEND_TYPE))
+        this.readSpend(UNREADABLE_SPEND);
       return;
     }
     if (!isPlainObject(record) || record['type'] !== 'run.spend') return;
@@ -123,7 +128,7 @@ export class SpendWatch {
     if (attempt > this.approved.maxAttempts || this.attemptFailed)
       this.pastApproval = true;
     // Only a readable status shows that the engine failed the attempt.
-    const hasStatus = typeof exitClass === 'string' && exitClass !== '';
+    const hasStatus = typeof exitClass === 'string' && exitClass.trim() !== '';
     this.attemptFailed = hasStatus && exitClass !== 'success';
     // A garbled cost counts as unmetered, so it cannot refill the balance.
     const cost =

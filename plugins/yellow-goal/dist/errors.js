@@ -99,11 +99,12 @@ function stderrExcerpt(stderr, env = {}) {
     const error = parseEngineError(text.slice(text.lastIndexOf('\n') + 1));
     if (!error)
         return STDERR_WITHHELD;
-    const message = redactSecrets(error.message, env)
+    // Separately, so that a code such as `NO_TOKEN` cannot label the message.
+    const [code, message] = [error.code, error.message].map((part) => redactSecrets(part, env)
         .replace(LONG_MIXED_RUN, REDACTED)
         .replace(/-{3,}/g, '--')
-        .trim();
-    return `${error.code}: ${message}`.slice(0, MAX_STDERR_EXCERPT);
+        .trim());
+    return `${code}: ${message}`.slice(0, MAX_STDERR_EXCERPT);
 }
 function capDiagnostic(value) {
     if (value === undefined)

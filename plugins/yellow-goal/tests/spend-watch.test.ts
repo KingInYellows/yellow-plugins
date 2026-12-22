@@ -11,6 +11,11 @@ const spend = (attemptIndex: unknown, costUsd: unknown, extra = {}): string =>
     type: 'run.spend',
     payload: { attemptIndex, costUsd, exitClass: 'success', ...extra },
   })}\n`;
+/** An approved spend record of this many bytes, line end included. */
+const spendOfSize = (bytes: number): string => {
+  const note = 'x'.repeat(bytes - spend(1, 0.1, { note: '' }).length);
+  return spend(1, 0.1, { note });
+};
 const exceeded = (
   output: string,
   limits: ConstructorParameters<typeof SpendWatch>[0] = approved
@@ -70,7 +75,9 @@ describe('SpendWatch', () => {
     ],
     ['a spend without a status', spend(1, 0.1, { exitClass: undefined }), true],
     ['a spend with an odd status', spend(1, 0.1, { exitClass: 7 }), true],
-    ['a spend with an empty status', spend(1, 0.1, { exitClass: '' }), true],
+    ['a spend with a blank status', spend(1, 0.1, { exitClass: ' ' }), true],
+    ['a spend of the largest size', spendOfSize(1000), false],
+    ['a spend one byte too large', spendOfSize(1001), true],
     [
       'an oversized spend record that never ends',
       spend(1, 0.1, { note: 'x'.repeat(5000) }).trimEnd(),
@@ -102,6 +109,7 @@ describe('SpendWatch', () => {
   it.each([
     '{"a":"XX","type":"run.spend"}\n',
     '{"type":"run.spend","a":"XX"}\n',
+    `{"a":"XX","type"${' '.repeat(50)}:\t${' '.repeat(50)}"run.spend"}\n`,
   ])(
     'finds the type of an oversized record split across chunks (%s)',
     (line) => {
