@@ -52,33 +52,24 @@ as the provider, say so before the preview, and stop after 2026-11-11 (see
 
 Parse `$ARGUMENTS` for `--provider cursor|devin|jules|agy` (validate the value
 is exactly `cursor`, `devin`, `jules`, or `agy`; anything else is a usage
-error) and the issue id:
+error). Without that flag, the rest of the argument is the issue ID. Read it
+yourself and never put the argument text in a shell command: Claude Code would
+paste it in unescaped.
+
+- It is exactly one ID matching `^[A-Z]{2,7}-[0-9]{1,6}$`: use it as `ISSUE_ID`.
+- It is anything else, such as `CLAUDE-216-7` or two IDs: leave `ISSUE_ID` empty.
+  Never cut it to a shorter ID or use the branch's issue instead.
+- There is nothing left: take the ID from the current branch:
 
 ```bash
-# What is left after --provider must be one whole ID. A malformed one must not
-# be cut to a shorter ID or turn into the branch's issue. Claude Code fills in
-# the arguments below as text, and the quoted heredoc keeps the shell from
-# expanding them.
-ISSUE_ARG=$(tr '\n' ' ' <<'__LINEAR_ARGS__' |
-$ARGUMENTS
-__LINEAR_ARGS__
-  sed -E 's/--provider[[:space:]=]+[^[:space:]]+//g; s/^[[:space:]]+//; s/[[:space:]]+$//')
-ISSUE_ID="$ISSUE_ARG"
+BRANCH=$(git branch --show-current 2>/dev/null || true)
 BRANCH_CANDIDATE=""
-
-if [ -z "$ISSUE_ARG" ]; then
-  BRANCH=$(git branch --show-current 2>/dev/null || true)
-  # The first grep needs a non-alphanumeric or an end on each side, so an
-  # over-long key or number fails instead of matching partway through.
-  ISSUE_ID=$(printf '%s' "$BRANCH" | grep -oE '(^|[^A-Za-z0-9])[A-Z]{2,7}-[0-9]{1,6}($|[^A-Za-z0-9])' | grep -oE '[A-Z]{2,7}-[0-9]{1,6}' | head -1)
-  if [ -z "$ISSUE_ID" ]; then
-    # Linear's copied branch names are lowercase: feature/claude-444-title.
-    BRANCH_CANDIDATE=$(printf '%s' "${BRANCH##*/}" | grep -oE '^[A-Za-z]{2,7}-[0-9]{1,6}(-|$)' | grep -oE '^[A-Za-z]+-[0-9]+' | tr '[:lower:]' '[:upper:]')
-  fi
-fi
-
-if ! printf '%s' "${ISSUE_ID:-}" | grep -qE '^[A-Z]{2,7}-[0-9]{1,6}$'; then
-  ISSUE_ID=""  # prompt via AskUserQuestion below
+# The first grep needs a non-alphanumeric or an end on each side, so an
+# over-long key or number fails instead of matching partway through.
+ISSUE_ID=$(printf '%s' "$BRANCH" | grep -oE '(^|[^A-Za-z0-9])[A-Z]{2,7}-[0-9]{1,6}($|[^A-Za-z0-9])' | grep -oE '[A-Z]{2,7}-[0-9]{1,6}' | head -1)
+if [ -z "$ISSUE_ID" ]; then
+  # Linear's copied branch names are lowercase: feature/claude-444-title.
+  BRANCH_CANDIDATE=$(printf '%s' "${BRANCH##*/}" | grep -oE '^[A-Za-z]{2,7}-[0-9]{1,6}(-|$)' | grep -oE '^[A-Za-z]+-[0-9]+' | tr '[:lower:]' '[:upper:]')
 fi
 printf 'issue_id=%s\nbranch_candidate=%s\n' "$ISSUE_ID" "$BRANCH_CANDIDATE"
 ```

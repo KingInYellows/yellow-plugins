@@ -49,7 +49,9 @@ naming, issue ID validation (C1), agent write safety (M3), and error handling.
 
 ### Step 1: Extract Issue ID
 
-Get the current branch name:
+If the request that started you names an issue ID matching
+`[A-Z]{2,7}-[0-9]{1,6}`, use that one and go to Step 2. Otherwise get the current
+branch name:
 
 ```bash
 git branch --show-current
@@ -65,7 +67,7 @@ it counts only if `get_issue` returns an issue with exactly that identifier. If
 there is no such issue, treat the branch as having no ID.
 
 If no issue ID found, report that the branch names no Linear issue, ask the
-caller to start you again with one, and stop.
+caller to start you again with an issue ID in the request, and stop.
 
 ### Step 2: Validate Issue
 
