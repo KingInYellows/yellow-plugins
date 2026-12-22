@@ -934,7 +934,7 @@ describe('run-target-bound validation boundaries', () => {
         error: {
           code: 'GOAL_PROTOCOL_INVALID',
           message: expect.stringContaining('check the spend ledger and bundle'),
-          engineStderr: expect.stringContaining('fake end'),
+          engineStderr: 'RUN_WORKER_FAILED: the worker run failed',
         },
       });
       expect(body).not.toHaveProperty('outcome');

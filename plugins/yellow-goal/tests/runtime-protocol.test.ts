@@ -875,7 +875,7 @@ describe('runReal — deadline and child environment', () => {
         'GOAL_PROTOCOL_INVALID'
       );
       expect(err.message).toContain('check the spend ledger and bundle');
-      expect(err.engineStderr).toContain('fake end');
+      expect(err.engineStderr).toBe('RUN_WORKER_FAILED: the worker run failed');
       expect(
         JSON.parse(
           fs.readFileSync(path.join(bundleDir, 'fake-end.json'), 'utf8')
@@ -910,8 +910,11 @@ describe('runReal — deadline and child environment', () => {
         ),
         'GOAL_PROTOCOL_INVALID'
       );
-      expect(err.engineStderr).toContain(bad ? 'APPROVAL_MISSING' : 'fake end');
-      expect(err.engineStderr).toContain('[REDACTED]');
+      expect(err.engineStderr).toBe(
+        bad
+          ? 'APPROVAL_MISSING: the approval file is missing'
+          : 'RUN_WORKER_FAILED: the worker run failed'
+      );
       expect(JSON.stringify(err.toJson())).not.toContain('plain-test-key');
     }
   );

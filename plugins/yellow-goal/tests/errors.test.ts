@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  describeEngineStderr,
   GoalEngineError,
   redactSecrets,
-  stderrExcerpt,
 } from '../src/errors.js';
 
 describe('GoalEngineError.afterApprovedStart', () => {
@@ -40,63 +40,56 @@ describe('GoalEngineError.afterApprovedStart', () => {
   });
 });
 
-/** The excerpt of an engine error with this message, without its code. */
-const excerptOf = (message: string, env?: NodeJS.ProcessEnv) =>
-  stderrExcerpt(
-    Buffer.from(`${JSON.stringify({ error: { code: 'X', message } })}\n`),
-    env
-  )?.replace(/^X: /, '');
+const WITHHELD = '[withheld: not a known engine error]';
+const engineLine = (code: unknown, message: unknown): string =>
+  JSON.stringify({ error: { code, message } });
 
-describe('stderrExcerpt', () => {
-  it('shows the error on the last line, on one line', () => {
-    const line = JSON.stringify({
-      error: { code: 'RUN_FAILED', message: '\u001b[31mbad\n end\u202e' },
-    });
-    expect(stderrExcerpt(Buffer.from(`secret words\n${line}\n`))).toBe(
-      'RUN_FAILED: bad end'
-    );
-    expect(stderrExcerpt(Buffer.from(`${'x\n'.repeat(20_000)}${line}`))).toBe(
-      'RUN_FAILED: bad end'
-    );
-    expect(excerptOf('word '.repeat(1000))).toHaveLength(997);
+describe('describeEngineStderr', () => {
+  it('names the error on the last line', () => {
+    const line = engineLine('RUN_WORKER_FAILED', 'free text');
+    const expected = 'RUN_WORKER_FAILED: the worker run failed';
+    for (const text of [
+      line,
+      `words\n${line}\n`,
+      `${'x\n'.repeat(20_000)}${line}`,
+    ])
+      expect(describeEngineStderr(Buffer.from(text))).toBe(expected);
+  });
+
+  it('never shows text from the engine, also when no pattern knows it', () => {
+    const secret = 'correct horse battery';
+    for (const [code, message] of [
+      ['APPROVAL_EXPIRED', secret],
+      [secret, 'words'],
+      ['SYNTHETIC_SECRET', secret],
+    ]) {
+      const shown = describeEngineStderr(
+        Buffer.from(engineLine(code, message))
+      );
+      expect(shown).not.toContain(secret);
+      expect(shown).not.toContain('SYNTHETIC');
+    }
   });
 
   it.each([
     'plain words',
-    '{"error":{"code":"X","message":"m"}}\nplain words',
+    `${engineLine('RUN_WORKER_FAILED', 'm')}\nplain words`,
     'null',
     '{"error":null}',
-    '{"error":{"code":"some words","message":"m"}}',
-    '{"error":{"code":"X"}}',
-    JSON.stringify({ error: { code: 'X', message: 'w '.repeat(9000) } }),
+    engineLine('OTHER_CODE', 'm'),
+    engineLine(['RUN_WORKER_FAILED'], 'm'),
+    engineLine('RUN_WORKER_FAILED', 'w '.repeat(9000)),
   ])('withholds anything else (%#)', (text) => {
-    expect(stderrExcerpt(Buffer.from(text))).toBe(
-      '[withheld: not a structured engine error]'
-    );
-  });
-
-  it('redacts the code, which cannot label the message', () => {
-    const shown = (code: string) =>
-      stderrExcerpt(
-        Buffer.from(JSON.stringify({ error: { code, message: 'not set' } })),
-        { MY_KEY: 'PLAIN_TEST_VALUE' }
-      );
-    expect(shown('PLAIN_TEST_VALUE')).toBe('[REDACTED]: not set');
-    expect(shown(`AKIA${'A1'.repeat(8)}`)).toBe('[REDACTED]: not set');
-    expect(shown('NO_TOKEN')).toBe('NO_TOKEN: not set');
-  });
-
-  it('cannot close the fence it is shown in', () => {
-    expect(excerptOf('--- end untrusted-content ---')).not.toContain('---');
+    expect(describeEngineStderr(Buffer.from(text))).toBe(WITHHELD);
   });
 
   it.each([undefined, Buffer.from(''), Buffer.from(' \n')])(
     'is absent without text',
-    (stderr) => expect(stderrExcerpt(stderr)).toBeUndefined()
+    (stderr) => expect(describeEngineStderr(stderr)).toBeUndefined()
   );
 });
 
-describe('stderrExcerpt redaction', () => {
+describe('redactSecrets', () => {
   // Built at runtime so secret scanners do not flag the fixtures.
   const body = 'Ab1'.repeat(12);
   it.each([
@@ -121,7 +114,6 @@ describe('stderrExcerpt redaction', () => {
     ['a suffixed name', `API_TOKEN_PROD=${body}`],
     ['escaped unicode', String.raw`sk\u002dant\u002d${body}`],
     ['twice-escaped JSON', JSON.stringify(JSON.stringify({ token: body }))],
-    ['an unknown shape', `session ${body}`],
     ['a quoted value with spaces', `"password": "two ${body} words"`],
     ['escaped JSON', String.raw`{\"password\": \"${body}\"}`],
     [
@@ -129,7 +121,7 @@ describe('stderrExcerpt redaction', () => {
       `${'-'.repeat(5)}BEGIN PRIVATE KEY${'-'.repeat(5)}\n${body}\n${body}`,
     ],
   ])('redacts %s', (_name, secret) => {
-    const text = excerptOf(`failed: ${secret}\n`);
+    const text = redactSecrets(`failed: ${secret}\n`);
     expect(text).toMatch(/^failed: .*\[REDACTED\]/);
     expect(text).not.toContain(body);
   });
@@ -140,7 +132,7 @@ describe('stderrExcerpt redaction', () => {
       USE_KEY: '1',
       NO_KEY: undefined,
     };
-    expect(excerptOf('undefined 1 odd shape!', env)).toBe(
+    expect(redactSecrets('undefined 1 odd shape!', env)).toBe(
       'undefined 1 [REDACTED]'
     );
   });
@@ -150,31 +142,26 @@ describe('stderrExcerpt redaction', () => {
     'the worker used a basic configuration',
     'at runWorker (worker.js:120:14) after 3 attempts',
   ])('keeps ordinary diagnostics: %s', (text) => {
-    expect(excerptOf(text)).toBe(text);
+    expect(redactSecrets(text)).toBe(text);
   });
 
   it('redacts the longer of two values that start alike', () => {
     const env = { A_KEY: 'first-part', B_KEY: 'first-part-and-more' };
-    expect(excerptOf('bad first-part-and-more', env)).toBe('bad [REDACTED]');
+    expect(redactSecrets('bad first-part-and-more', env)).toBe(
+      'bad [REDACTED]'
+    );
   });
 
   it('redacts environment values that hold whitespace', () => {
     const env = { MY_PASSPHRASE: 'two\n words here' };
     for (const text of ['two\n words here', String.raw`two\n words here`]) {
-      expect(excerptOf(`bad ${text}`, env)).toBe('bad [REDACTED]');
+      expect(redactSecrets(`bad ${text}`, env)).toBe('bad [REDACTED]');
     }
   });
 
-  it('redacts before it shortens', () => {
-    expect(excerptOf(`${'y'.repeat(980)} sk-ant-${body}`)).not.toContain('Ab1');
-  });
-});
-
-describe('redactSecrets', () => {
-  it('keeps ids, which an excerpt drops', () => {
+  it('keeps ids', () => {
     const text = 'approval goal-20261222-a1b2c3d4e5 expired';
     expect(redactSecrets(text)).toBe(text);
-    expect(excerptOf(text)).toBe('approval [REDACTED] expired');
   });
 
   it('shortens a very long text without splitting a word', () => {

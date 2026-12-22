@@ -75,9 +75,10 @@ cost. Other garbage does not stop the run. SIGKILL waits 30 s after any
 SIGTERM to an approved run, Ctrl-C and the deadline included, because the
 engine gives its own process groups 5 s. The command still
 reports the protocol error, never success. Errors raised after an approved run
-started are never `retryable`, and `engineStderr` carries the untrusted
-error object that ends the engine's stderr, with credentials redacted. Any other
-stderr text is withheld and must not reach the report.
+started are never `retryable`, and `engineStderr` names the
+engine error code that ends stderr, in our own words (`ENGINE_ERRORS` in
+`src/errors.ts`; update it with the pin). Engine-written stderr text is withheld
+from it, because no pattern recognizes every secret.
 Stub runs and probes are killed.
 `runtime.runStub` applies the error precedence: transport, then a local
 cancellation/deadline with a valid terminal agreement, then incompatible/invalid

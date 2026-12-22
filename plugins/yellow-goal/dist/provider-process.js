@@ -26,9 +26,6 @@ exports.APPROVED_RUN_SIGKILL_GRACE_MS = 30_000;
 /** How long a surviving descendant may hold the pipes open after the child
  *  itself ended with a pending output failure. */
 const PIPE_DRAIN_MS = 2000;
-/** How much stderr is kept once output has failed; {@link stderrExcerpt}
- *  reads no more. */
-const FAILED_STDERR_TAIL_BYTES = errors_js_1.MAX_REDACT_LENGTH;
 function mapSpawnError(error) {
     switch (error.code) {
         case 'ENOENT':
@@ -209,7 +206,7 @@ function spawnProtocolChild(opts) {
                 return;
             if (outputFailure !== undefined) {
                 const all = Buffer.concat([...stderrChunks, chunk]);
-                stderrChunks.splice(0, stderrChunks.length, all.subarray(-FAILED_STDERR_TAIL_BYTES));
+                stderrChunks.splice(0, stderrChunks.length, all.subarray(-errors_js_1.STDERR_TAIL_BYTES));
                 return;
             }
             stderrBytes += chunk.length;
@@ -234,7 +231,7 @@ function spawnProtocolChild(opts) {
                 const end = signal ?? `exit ${String(code)}`;
                 finish(() => reject(new errors_js_1.GoalEngineError(failure.code, `${failure.message}; later output was discarded until the engine ended (${end})`, {
                     localCause,
-                    engineStderr: (0, errors_js_1.stderrExcerpt)(Buffer.concat(stderrChunks), opts.env),
+                    engineStderr: (0, errors_js_1.describeEngineStderr)(Buffer.concat(stderrChunks)),
                 })));
                 return;
             }

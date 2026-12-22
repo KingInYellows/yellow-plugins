@@ -33,7 +33,7 @@ export interface GoalError {
   readonly terminationReason?: string;
   readonly gateKind?: string;
   readonly localCause?: GoalErrorLocalCause;
-  /** The untrusted error the engine ended its stderr with; see {@link stderrExcerpt}. */
+  /** What the engine's last stderr line reports; see {@link describeEngineStderr}. */
   readonly engineStderr?: string;
 }
 
@@ -54,16 +54,14 @@ export interface GoalErrorExtras {
   readonly terminationReason?: string;
   readonly gateKind?: string;
   readonly localCause?: GoalErrorLocalCause;
-  /** The untrusted error the engine ended its stderr with; see {@link stderrExcerpt}. */
+  /** What the engine's last stderr line reports; see {@link describeEngineStderr}. */
   readonly engineStderr?: string;
 }
 
 const MAX_DIAGNOSTIC_STRING = 200;
-const MAX_STDERR_EXCERPT = 1000;
 
-/** Bounds the redaction work on untrusted text, in characters or bytes. */
-export const MAX_REDACT_LENGTH = 16_384;
-const STDERR_WITHHELD = '[withheld: not a structured engine error]';
+/** Bounds the redaction work on untrusted text, in characters. */
+const MAX_REDACT_LENGTH = 16_384;
 const REDACTED = '[REDACTED]';
 /** Shorter values, such as a flag set to `1`, are not credentials. */
 const MIN_SECRET_LENGTH = 8;
@@ -88,9 +86,6 @@ const SECRET_PATTERNS: readonly RegExp[] = [
   /(?<=(?:key|token|secret|pass|passw(?:or)?d|passphrase|pwd|auth|credentials?|cookie|sig|signature)(?:_\w{1,20})?(?:["'\\]{0,4} ?[:=]>? ?))(?:\\{0,3}"[^"]{4,}|\\{0,3}'[^']{4,}|\S{4,})/gi,
   /(?<=--[a-z-]{0,20}(?:key|token|secret|password|auth) )\S{4,}/gi,
 ];
-/** Any other long run that mixes letters and digits, so also ids and hashes. */
-const LONG_MIXED_RUN =
-  /(?<![\w+=-])(?=[\w+=-]*\d)(?=[\w+=-]*[A-Za-z])[\w+=-]{20,}/g;
 
 const UNICODE_ESCAPE = /\\{1,4}u([0-9a-fA-F]{4})/g;
 // eslint-disable-next-line no-control-regex
@@ -137,47 +132,62 @@ export function redactSecrets(
   return redacted;
 }
 
-/** Reads `{"error":{"code","message"}}`, how the engine reports a failure. */
-function parseEngineError(
-  line: string
-): { code: string; message: string } | undefined {
-  let record: unknown;
+/** How much of the end of the engine's stderr {@link describeEngineStderr} reads. */
+export const STDERR_TAIL_BYTES = 16_384;
+const STDERR_WITHHELD = '[withheld: not a known engine error]';
+
+/** What the approved-run error codes of the pinned engine mean, in our words. */
+const ENGINE_ERRORS: ReadonlyMap<unknown, string> = new Map([
+  ['RUN_WORKER_FAILED', 'the worker run failed'],
+  ['RUN_VERIFICATION_REJECTED', 'verification rejected the candidate'],
+  ['RUN_STDOUT_TRANSPORT_FAILED', 'the engine could not write its events'],
+  ['RUN_CANCELLED', 'the run was cancelled'],
+  ['MANIFEST_INVALID', 'the run manifest is invalid'],
+  ['APPROVAL_MISSING', 'the approval file is missing'],
+  ['APPROVAL_INVALID', 'the approval file is invalid'],
+  ['APPROVAL_ENGINE_MISMATCH', 'the approval is for another engine version'],
+  ['APPROVAL_HASH_MISMATCH', 'the approval is for another manifest'],
+  ['APPROVAL_EXPIRED', 'the approval has expired'],
+  ['APPROVAL_CONSUMED', 'the approval was already used'],
+  ['APPROVAL_STATE_UNAVAILABLE', 'the approval state is unavailable'],
+  ['AUTH_MODE_MISMATCH', 'the auth mode does not match the approval'],
+  ['TOOLS_UNCONFINED', 'the allowed tools cannot be confined'],
+  ['EVIDENCE_DESTINATION_REFUSED', 'the evidence destination was refused'],
+  ['EVIDENCE_WRITE_FAILED', 'the evidence could not be written'],
+  ['SANDBOX_UNAVAILABLE', 'the sandbox is unavailable'],
+  ['BASE_SHA_UNKNOWN', 'the base commit is unknown'],
+  ['RO_MOUNT_INVALID', 'a read-only mount is invalid'],
+  ['CANDIDATE_REF_EXISTS', 'the candidate branch already exists'],
+  ['USAGE_ERROR', 'the engine rejected its arguments'],
+  ['VALIDATION_FAILED', 'the engine rejected the request'],
+  ['UNEXPECTED_ERROR', 'the engine hit an unexpected error'],
+]);
+
+/** The code of `{"error":{"code"}}`, how the engine reports a failure. */
+function engineErrorCode(line: string): unknown {
   try {
-    record = JSON.parse(line);
+    const record = JSON.parse(line) as { error?: { code?: unknown } } | null;
+    return record?.error?.code;
   } catch {
     return undefined;
   }
-  const { code, message } =
-    (record as { error?: Record<string, unknown> } | null)?.error ?? {};
-  if (typeof code !== 'string' || !/^[A-Z][A-Z0-9_]{0,63}$/.test(code))
-    return undefined;
-  return typeof message === 'string' ? { code, message } : undefined;
 }
 
 /**
- * The structured error on the last line of the engine's stderr, as one line,
- * or undefined when stderr holds no text. Any other text is withheld: it can
- * come from any tool the engine ran, and patterns cannot recognize every
- * secret in it. The message is redacted before it is shortened, so a cut can
- * never hide the start that identifies a credential. Dash runs are shortened
- * so it cannot close the fence it is shown in.
+ * Names the engine error on the last line of stderr, or undefined when stderr
+ * holds no text. It never returns text from the child: the engine and its
+ * tools can read credentials that no pattern would recognize.
  */
-export function stderrExcerpt(
-  stderr: Buffer | undefined,
-  env: NodeJS.ProcessEnv = {}
+export function describeEngineStderr(
+  stderr: Buffer | undefined
 ): string | undefined {
-  const text = stderr?.subarray(-MAX_REDACT_LENGTH).toString('utf8').trim();
+  const text = stderr?.subarray(-STDERR_TAIL_BYTES).toString('utf8').trim();
   if (!text) return undefined;
-  const error = parseEngineError(text.slice(text.lastIndexOf('\n') + 1));
-  if (!error) return STDERR_WITHHELD;
-  // Separately, so that a code such as `NO_TOKEN` cannot label the message.
-  const [code, message] = [error.code, error.message].map((part) =>
-    redactSecrets(part, env)
-      .replace(LONG_MIXED_RUN, REDACTED)
-      .replace(/-{3,}/g, '--')
-      .trim()
-  );
-  return `${code}: ${message}`.slice(0, MAX_STDERR_EXCERPT);
+  const code = engineErrorCode(text.slice(text.lastIndexOf('\n') + 1));
+  const meaning = ENGINE_ERRORS.get(code);
+  return meaning === undefined
+    ? STDERR_WITHHELD
+    : `${String(code)}: ${meaning}`;
 }
 
 function capDiagnostic(value: string | undefined): string | undefined {

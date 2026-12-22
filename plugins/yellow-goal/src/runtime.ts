@@ -3,7 +3,7 @@ import { rmSync } from 'node:fs';
 import {
   GoalEngineError,
   redactSecrets,
-  stderrExcerpt,
+  describeEngineStderr,
   type GoalErrorLocalCause,
 } from './errors.js';
 import { PINNED_ENGINE_VERSION } from './pin.js';
@@ -1345,7 +1345,7 @@ async function runRealPhases(
         onOutputFailure,
       }
     );
-    approvedRun.engineStderr = stderrExcerpt(runResult.stderr, env);
+    approvedRun.engineStderr = describeEngineStderr(runResult.stderr);
   } catch (err) {
     attachRunDiagnostics(
       outputFailed && err instanceof GoalEngineError

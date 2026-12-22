@@ -10,7 +10,11 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { GoalEngineError, MAX_REDACT_LENGTH, stderrExcerpt } from './errors.js';
+import {
+  GoalEngineError,
+  STDERR_TAIL_BYTES,
+  describeEngineStderr,
+} from './errors.js';
 
 const SIGKILL_GRACE_MS = 5000;
 /**
@@ -23,10 +27,6 @@ export const APPROVED_RUN_SIGKILL_GRACE_MS = 30_000;
 /** How long a surviving descendant may hold the pipes open after the child
  *  itself ended with a pending output failure. */
 const PIPE_DRAIN_MS = 2000;
-
-/** How much stderr is kept once output has failed; {@link stderrExcerpt}
- *  reads no more. */
-const FAILED_STDERR_TAIL_BYTES = MAX_REDACT_LENGTH;
 
 export interface ProtocolChildResult {
   readonly exitCode: number | null;
@@ -61,7 +61,7 @@ export interface SpawnProtocolChildOptions {
    * When supplied, an output failure (a thrown `onStdout`, a stream error or
    * a byte-bound overflow) no longer SIGKILLs the child. Later stdout reaches
    * only `tapStdout`, and only the end of stderr is kept. The promise rejects
-   * with that failure and the stderr excerpt once the child closes, or
+   * with that failure and what stderr reports once the child closes, or
    * {@link PIPE_DRAIN_MS} after it exits. `finish` leaves the child running
    * under the same deadline and abort signal; `stop` sends SIGTERM first.
    * Asked again after each later stdout chunk, so a run left to finish can
@@ -275,7 +275,7 @@ export function spawnProtocolChild(
         stderrChunks.splice(
           0,
           stderrChunks.length,
-          all.subarray(-FAILED_STDERR_TAIL_BYTES)
+          all.subarray(-STDERR_TAIL_BYTES)
         );
         return;
       }
@@ -323,10 +323,7 @@ export function spawnProtocolChild(
               `${failure.message}; later output was discarded until the engine ended (${end})`,
               {
                 localCause,
-                engineStderr: stderrExcerpt(
-                  Buffer.concat(stderrChunks),
-                  opts.env
-                ),
+                engineStderr: describeEngineStderr(Buffer.concat(stderrChunks)),
               }
             )
           )

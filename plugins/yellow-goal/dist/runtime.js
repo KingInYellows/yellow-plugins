@@ -856,7 +856,7 @@ async function runRealPhases(deps, input, scratchDir, lifecycle, approvedRun) {
             tapStdout: (chunk) => spendWatch.push(chunk),
             onOutputFailure,
         });
-        approvedRun.engineStderr = (0, errors_js_1.stderrExcerpt)(runResult.stderr, env);
+        approvedRun.engineStderr = (0, errors_js_1.describeEngineStderr)(runResult.stderr);
     }
     catch (err) {
         attachRunDiagnostics(outputFailed && err instanceof errors_js_1.GoalEngineError
