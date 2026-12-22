@@ -224,10 +224,10 @@ The deadline has passed only when the task with this run's timer ID ends with
 status `completed`. Another run's timer has the same description. If that timer
 can't start, fails or is stopped early, start it once more with only the time
 that is left. Its first output line is the start time: Read the output file that
-its notification names, and put that number in place of `START`:
+its notification names, and put that number in place of `<START>`:
 
 ```text
-left=$((START + 540 - $(date +%s))); [ "$left" -le 0 ] || sleep "$left"
+left=$((<START> + 540 - $(date +%s))); [ "$left" -le 0 ] || sleep "$left"
 ```
 
 If no timer printed a start time, use `date +%s; sleep 540` again. If the second

@@ -35,8 +35,9 @@ repository. Detects project structure and adapts analysis accordingly.
   `sleep 540` bounds the wait, and failed and missing personas are counted
   separately. The learnings pre-pass has its own `sleep 300`. The command needs a
   session that stays open for notifications: a single-prompt `claude -p` run may
-  end at the waiting line, which is untested. `scripts/eval/docs-review/` tests the host side offline with a
-  scripted model, so it does not notice a wording change in the steps.
+  end at the waiting line, which is untested. `scripts/eval/docs-review/` tests
+  the host side offline with a scripted model, so it does not notice a wording
+  change in the steps.
 
 ## Plugin Components
 
