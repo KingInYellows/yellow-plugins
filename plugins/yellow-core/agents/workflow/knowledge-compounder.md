@@ -302,7 +302,7 @@ If stopping, put the specific error in the `failed` result's `reason`.
 
 ## Compounding Rules
 
-When spawned after a PR review, apply severity-based filtering:
+When the input is a `review-findings` block, apply severity-based filtering:
 
 - **Always compound (P1)**: Any P1 finding — security vulnerability, correctness
   bug, data loss risk. Document the pattern, detection method, and fix.
@@ -312,8 +312,8 @@ When spawned after a PR review, apply severity-based filtering:
 - **Never compound (P3)**: Style suggestions and minor improvements are not worth
   persisting.
 
-When spawned by `/flow:compound`, skip the severity filter (the user explicitly
-requested compounding) and apply Routing Decision directly.
+For any other input, skip the severity filter (the user explicitly requested
+compounding) and apply Routing Decision directly.
 
 Severity only selects candidates. Every candidate must still clear the Durable
 Bar above before you draft it.

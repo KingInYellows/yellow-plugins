@@ -9,9 +9,9 @@ threshold below are load-bearing — execute them exactly as written.
 
 If no P0, P1, or P2 findings were reported, skip this step.
 
-**In non-interactive mode**, do not spawn any agent: `knowledge-compounder`
-stops at a confirmation gate nobody can answer, so it would plan and write
-nothing (`docs/solutions/workflow/compounder-m3-gate-non-interactive.md`).
+**In non-interactive mode**, do not spawn any agent: `/flow:compound`
+asks before it saves and nobody can answer, so it would write nothing
+(`docs/solutions/workflow/compounder-m3-gate-non-interactive.md`).
 Stage the findings for yellow-core's compound-staging drain instead, which
 scores, dedups and promotes them at a later session start. Skip to Step 9b
 when done.

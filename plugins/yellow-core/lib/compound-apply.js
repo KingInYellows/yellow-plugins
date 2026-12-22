@@ -112,8 +112,9 @@ function memoryFile(root) {
   );
   try {
     return fs.realpathSync(file);
-  } catch {
-    return null;
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+    throw error;
   }
 }
 
@@ -370,6 +371,8 @@ function preview(options) {
   const { dir, root, files: before } = openDir(options.dir);
   if (fs.existsSync(path.join(dir, 'applied')))
     throw new Refusal('this folder was already applied', 3);
+  // From here on, an older approval must not write the draft it was given for.
+  fs.rmSync(path.join(dir, 'plan.json'), { force: true });
   const report = readText(path.join(dir, 'report.txt'));
   if (report === null) throw new Refusal('report.txt is missing');
   if (report.length > MAX_REPORT) throw new Refusal('report.txt is too large');

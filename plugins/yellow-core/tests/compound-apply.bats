@@ -166,6 +166,43 @@ $MEMORY_TEXT" ]
   [ ! -e "$DOC" ]
 }
 
+@test "a doc to amend or a CONCEPTS.md that changed after the preview is kept" {
+  for target in "$OLD" docs/CONCEPTS.md; do
+    begin
+    amend_report "$OLD" "Old topic"
+    sed -i '1s/}$/,"concepts":[{"term":"probe","definition":"A check."}]}/' "$DIR/report.txt"
+    id="$(approve)"
+    printf 'theirs\n' >>"$target"
+    before="$(tree)"
+    run apply "$id"
+    [ "$status" -eq 3 ]
+    [ "$(jq -r .status <<<"$output")" = refused ]
+    [ "$(tree)" = "$before" ]
+  done
+}
+
+@test "a preview that ends without a plan withdraws the earlier approval" {
+  report BOTH
+  id="$(approve)"
+  cp "$DIR/report.txt" "$WORK/good.txt"
+  before="$(tree)"
+  big="$(head -c 28000 /dev/zero | tr '\0' x)"
+  for bad in refused skip too-large; do
+    cp "$WORK/good.txt" "$DIR/report.txt"
+    [ "$(approve)" = "$id" ]
+    case "$bad" in
+      refused) printf 'no result\n' >"$DIR/report.txt" ;;
+      skip) printf 'COMPOUND_RESULT {"schema":1,"status":"skip"}\n' >"$DIR/report.txt" ;;
+      too-large) sed -i "s/^Fix it\./$big/" "$DIR/report.txt" ;;
+    esac
+    run preview
+    [ "$(jq -r .status <<<"$output")" = "$bad" ]
+    run apply "$id"
+    [ "$status" -eq 2 ]
+    [ "$(tree)" = "$before" ]
+  done
+}
+
 @test "amend appends under a rule and keeps the original text" {
   old="$(cat "$OLD")"
   amend_report "$OLD" "Old topic"
@@ -265,6 +302,53 @@ A stub.
 ## probe
 
 A check.' ]
+}
+
+@test "concepts keep Flagged ambiguities last and refine the last entry" {
+  printf '# Concepts\n\n## gate\n\nOld.\n\n## Flagged ambiguities\n\nNone.\n' >docs/CONCEPTS.md
+  report DOC_ONLY '[{"term":"probe","definition":"One."},{"term":"Probe","definition":"Two."},{"term":"flagged ambiguities","definition":"Some."}]'
+  apply "$(approve)"
+  [ "$(cat docs/CONCEPTS.md)" = '# Concepts
+
+## gate
+
+Old.
+
+## probe
+
+Two.
+
+## Flagged ambiguities
+
+Some.' ]
+}
+
+@test "a missing CONCEPTS.md is created, and invalid entries are refused" {
+  rm docs/CONCEPTS.md
+  begin
+  long="$(head -c 81 /dev/zero | tr '\0' x)"
+  for bad in '"term":"a","definition":" "' '"term":"a","definition":"x\n## b"' \
+    "\"term\":\"$long\",\"definition\":\"x\"" '"term":"a\nb","definition":"x"'; do
+    report DOC_ONLY "[{$bad}]"
+    run preview
+    [ "$status" -eq 2 ]
+    [[ "$output" == *'invalid CONCEPTS.md entry'* ]]
+  done
+  report DOC_ONLY '[{"term":"probe","definition":"A check."}]'
+  run preview
+  [[ "$output" == *'===== create: docs/CONCEPTS.md ====='* ]]
+  apply "$(head_of .approve_id <<<"$output")"
+  [ "$(tail -n 3 docs/CONCEPTS.md)" = '## probe
+
+A check.' ]
+}
+
+@test "a MEMORY.md that cannot be resolved is an error, not a manual step" {
+  rm "$MEMORY"
+  ln -s MEMORY.md "$MEMORY"
+  run node "$HELPER" start
+  [ "$status" -eq 2 ]
+  [[ "$output" == *ELOOP* ]]
 }
 
 @test "over budget is reported per doc, and KC_CONTEXT_BUDGET moves the limit" {
