@@ -29,13 +29,18 @@ const args = process.argv.slice(2);
 if (args[0] === '--version') process.exit(0);
 if (args[0] === 'auth') process.exit(process.env.FAKE_AUTH === 'no' ? 1 : 0);
 if (args[0] === 'repo') {
-  console.log(JSON.stringify({ nameWithOwner: process.env.FAKE_REPO || 'acme/app', visibility: 'PUBLIC' }));
+  const repo = process.env.FAKE_REPO || 'acme/app';
+  console.log(JSON.stringify({ nameWithOwner: repo, url: 'https://' + (process.env.FAKE_HOST || 'github.com') + '/' + repo, visibility: process.env.FAKE_VISIBILITY || 'PUBLIC' }));
   process.exit(0);
 }
 const calls = process.env.FAKE_CALLS;
 const n = fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8').trim().split('\\n').length + 1 : 1;
 fs.appendFileSync(calls, JSON.stringify({ args, body: fs.readFileSync(0, 'utf8') }) + '\\n');
 if (process.env.FAKE_FAIL === String(n)) {
+  console.error('HTTP 502');
+  process.exit(1);
+}
+if (process.env.FAKE_LABELS === 'no' && args.includes('--label')) {
   console.error("could not add label: 'browser-test' not found");
   process.exit(1);
 }
@@ -92,7 +97,7 @@ describe('preview', () => {
     write([draft()]);
     const { status, stdout } = run(['preview']);
     expect(status).toBe(0);
-    expect(stdout).toContain('repository: acme/app (public)');
+    expect(stdout).toContain('repository: github.com/acme/app (public)');
     expect(stdout).toContain('[browser-test] /settings — Save fails');
     expect(stdout).toContain('Clicking Save does nothing');
     expect(stdout).toMatch(/^digest: [0-9a-f]{64}$/m);
@@ -172,7 +177,7 @@ describe('create', () => {
       'issue',
       'create',
       '--repo',
-      'acme/app',
+      'github.com/acme/app',
       '--title',
       '[browser-test] /a — $(touch pwned) `id`',
       '--label',
@@ -197,14 +202,36 @@ describe('create', () => {
     expect(body.match(/\[ESCAPED\] end/g)).toHaveLength(2);
   });
 
+  it('files without labels in a repository that lacks them', () => {
+    write([draft()]);
+    const result = run(['create', '--digest', digest(), '--rows', '1'], {
+      FAKE_LABELS: 'no',
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toMatch(/^created: 1 https:\S+ \(without labels: /);
+    expect(filedCalls()).toHaveLength(2);
+    expect(filedCalls()[1]?.args).not.toContain('--label');
+  });
+
+  it('refuses a damaged record of filed issues', () => {
+    write([draft()]);
+    const approved = digest();
+    writeFileSync(join(work, 'test-reports', 'issues-filed.json'), '[]');
+    expect(run(['create', '--digest', approved, '--rows', '1']).status).toBe(1);
+    expect(filedCalls()).toHaveLength(0);
+  });
+
   it('files nothing when the drafts or the repository changed', () => {
     write([draft()]);
     const approved = digest();
-    expect(
-      run(['create', '--digest', approved, '--rows', '1'], {
-        FAKE_REPO: 'evil/app',
-      }).status
-    ).toBe(3);
+    for (const env of [
+      { FAKE_REPO: 'evil/app' },
+      { FAKE_HOST: 'ghe.example.com' },
+      { FAKE_VISIBILITY: 'PRIVATE' },
+    ] as Record<string, string>[])
+      expect(
+        run(['create', '--digest', approved, '--rows', '1'], env).status
+      ).toBe(3);
     write([draft({ description: 'something else' })]);
     expect(run(['create', '--digest', approved, '--rows', '1']).status).toBe(3);
     expect(filedCalls()).toHaveLength(0);
@@ -233,9 +260,7 @@ describe('create', () => {
     const args = ['create', '--digest', digest(), '--rows', '1,2,3'];
     const failed = run(args, { FAKE_FAIL: '2' });
     expect(failed.status).toBe(1);
-    expect(failed.stderr).toContain(
-      "Draft 2 failed: could not add label: 'browser-test' not found"
-    );
+    expect(failed.stderr).toContain('Draft 2 failed: HTTP 502');
     expect(filedCalls()).toHaveLength(2);
     expect(run(['preview']).stdout).toContain(
       'already-filed: 1 https://github.com/acme/app/issues/1'

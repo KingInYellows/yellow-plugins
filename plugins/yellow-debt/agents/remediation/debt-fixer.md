@@ -1,8 +1,7 @@
 ---
 name: debt-fixer
-description:
-  'Fix one technical debt finding in its own worktree, for /debt:fix to show and
-  apply. Use when remediating accepted debt items.'
+# prettier-ignore
+description: 'Fix one technical debt finding in its own worktree, for /debt:fix to show and apply. Use when remediating accepted debt items.'
 model: sonnet
 effort: medium
 isolation: worktree

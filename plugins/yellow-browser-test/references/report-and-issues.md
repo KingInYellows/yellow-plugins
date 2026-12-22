@@ -59,7 +59,7 @@ Pass the digest that the preview printed and the approved numbers:
 node '<plugin-root>/lib/browser-test-issues.js' create --digest '<digest>' --rows '<1,3>'
 ```
 
-Report each `created:` link. Exit code 3 means that the drafts or the repository
-changed and nothing was created: go back to section 2 and ask again. On any
-other failure, report the message and which issues were created. Never call
-`gh issue create` directly.
+Report each `created:` link, and the note after it if there is one. Exit code 3
+means that the drafts or the repository changed and nothing was created: go back
+to section 2 and ask again. On any other failure, report the message and which
+issues were created. Never call `gh issue create` directly.

@@ -7,7 +7,8 @@
 //   browser-test-issues.js create --digest <sha256> --rows <1,3>
 //
 // `preview` files nothing. `create` files only rows of the drafts whose digest
-// the user saw: the digest covers the target repository and every title and body.
+// the user saw: the digest covers the repository with its host and visibility, and
+// every title and body.
 // Draft text comes from tested web pages, so it is data: it is never passed
 // through a shell, and the body fences it as reference-only text.
 //
@@ -130,10 +131,12 @@ function target() {
     return { problem: 'the gh CLI is not installed' };
   if (gh(['auth', 'status']).status !== 0)
     return { problem: 'gh is not signed in' };
-  const view = gh(['repo', 'view', '--json', 'nameWithOwner,visibility']);
+  const view = gh(['repo', 'view', '--json', 'nameWithOwner,url,visibility']);
   try {
-    const { nameWithOwner: repo, visibility } = JSON.parse(view.stdout);
-    if (view.status === 0 && /^[\w.-]+\/[\w.-]+$/.test(repo))
+    const { nameWithOwner, url, visibility } = JSON.parse(view.stdout);
+    // Without the host, --repo means gh's default host, not the checkout's.
+    const repo = `${new URL(url).host}/${nameWithOwner}`;
+    if (view.status === 0 && /^[\w.:-]+\/[\w.-]+\/[\w.-]+$/.test(repo))
       return { repo, visibility: String(visibility).toLowerCase() };
   } catch {
     // Reported below.
@@ -141,14 +144,15 @@ function target() {
   return { problem: 'gh found no GitHub repository for this directory' };
 }
 
-const digestOf = (repo, drafts) =>
-  sha256(JSON.stringify([repo, drafts.map((d) => d.id)]));
+const digestOf = (repo, visibility, drafts) =>
+  sha256(JSON.stringify([repo, visibility, drafts.map((d) => d.id)]));
 
 function loadFiled() {
-  const filed = readRegular(FILED);
-  return filed && typeof filed === 'object' && !Array.isArray(filed)
-    ? filed
-    : {};
+  const filed = readRegular(FILED) ?? {};
+  // An unreadable record must not look like "nothing filed yet".
+  if (typeof filed !== 'object' || Array.isArray(filed))
+    fail(`${FILED} is not a record of filed issues.`);
+  return filed;
 }
 
 function preview() {
@@ -168,7 +172,7 @@ function preview() {
   else {
     out.push(
       `repository: ${repo} (${visibility})`,
-      `digest: ${digestOf(repo, drafts)}`
+      `digest: ${digestOf(repo, visibility, drafts)}`
     );
     drafts.forEach((d, i) => {
       const url = filed[`${repo} ${d.id}`];
@@ -191,9 +195,9 @@ function create(options) {
   )
     fail('usage: create --digest <sha256> --rows <1,3>', 2);
   const drafts = loadDrafts();
-  const { problem, repo } = target();
+  const { problem, repo, visibility } = target();
   if (problem) fail(`No issues were created: ${problem}.`);
-  if (digestOf(repo, drafts) !== digest)
+  if (digestOf(repo, visibility, drafts) !== digest)
     fail(
       'The drafts or the repository changed since the preview. No issues were created.',
       3
@@ -210,21 +214,19 @@ function create(options) {
       process.stdout.write(`already-filed: ${n} ${filed[key]}\n`);
       continue;
     }
-    const result = gh(
-      [
-        'issue',
-        'create',
-        '--repo',
-        repo,
-        '--title',
-        draft.title,
-        '--label',
-        'bug,browser-test',
-        '--body-file',
-        '-',
-      ],
-      draft.body
-    );
+    const args = ['issue', 'create', '--repo', repo, '--title', draft.title];
+    const send = (extra) =>
+      gh([...args, ...extra, '--body-file', '-'], draft.body);
+    let note = '';
+    let result = send(['--label', 'bug,browser-test']);
+    // gh looks the labels up before it creates anything, so this cannot file twice.
+    if (
+      result.status !== 0 &&
+      /^could not add label: .* not found$/m.test(result.stderr || '')
+    ) {
+      note = ' (without labels: the repository lacks bug or browser-test)';
+      result = send([]);
+    }
     const url = (result.stdout || '').match(/https:\/\/\S+\/issues\/\d+/)?.[0];
     if (result.status !== 0 || !url) {
       const why = line(
@@ -236,8 +238,14 @@ function create(options) {
       );
     }
     filed[key] = url;
-    writeRegular(FILED, `${JSON.stringify(filed, null, 2)}\n`);
-    process.stdout.write(`created: ${n} ${url}\n`);
+    process.stdout.write(`created: ${n} ${url}${note}\n`);
+    try {
+      writeRegular(FILED, `${JSON.stringify(filed, null, 2)}\n`);
+    } catch (error) {
+      fail(
+        `Draft ${n} was created but not recorded in ${FILED}: ${error.message}. Do not file it again. Later drafts were not tried.`
+      );
+    }
   }
 }
 
