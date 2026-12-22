@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.5.16
+
+### Patch Changes
+
+- [#2120](https://github.com/KingInYellows/yellow-plugins/pull/2120)
+  [`797e749`](https://github.com/KingInYellows/yellow-plugins/commit/797e74998f307b17e961adcb3927523650f6e463)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Ask for
+  approval where the user can see it. `/docs:generate` and `/docs:refresh` now
+  show each draft themselves, ask, and save only what was shown. Before, their
+  agent held a question that Claude Code never shows from a subagent. The
+  `workflow-optimizer` agent returns numbered edits for you to choose from
+  instead of applying them.
+
+- [#2079](https://github.com/KingInYellows/yellow-plugins/pull/2079)
+  [`bfd26bf`](https://github.com/KingInYellows/yellow-plugins/commit/bfd26bfd52c4a0376c2060d5b7b7cce312fa48fe)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! -
+  `/ci:setup-self-hosted` now asks for approval itself. The `runner-assignment`
+  agent could not reach the user, so it returns recommendations and no longer
+  has `Edit`. The command previews the exact `runs-on` changes, asks, and
+  applies only the approved rows, skipping any job that changed since the
+  preview.
+
 ## 1.5.15
 
 ### Patch Changes

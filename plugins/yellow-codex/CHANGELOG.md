@@ -1,5 +1,44 @@
 # yellow-codex
 
+## 0.6.0
+
+### Minor Changes
+
+- [#2103](https://github.com/KingInYellows/yellow-plugins/pull/2103)
+  [`c6f314b`](https://github.com/KingInYellows/yellow-plugins/commit/c6f314b3390bd62fbe06580c4d934edf63bb8845)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Codex can no
+  longer edit files during a rescue. `/codex:rescue` and the Codex option of
+  `/flow:work` now run Codex read-only, without your MCP servers, apps, plugins,
+  hooks or command rules, and Claude applies the proposal only after you approve
+  it. Commands that Codex runs no longer see your environment variables, except
+  basics such as `PATH`. Rescue stops with a reason when `config.toml` sets
+  `profile`, `openai_base_url`, `chatgpt_base_url`, `oss_provider` or a
+  `model_provider` other than `openai`, when system config adds MCP servers, or
+  when Git cannot record the state of the files (Git 2.31 or later is needed).
+
+- [#2122](https://github.com/KingInYellows/yellow-plugins/pull/2122)
+  [`1a30c26`](https://github.com/KingInYellows/yellow-plugins/commit/1a30c26a77ee2bc13efd5a87b613434e1df87608)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Codex reviews
+  no longer start your MCP servers. The setting that was meant to turn them off
+  did nothing, so a hidden instruction in a diff could have reached their tools.
+  `/codex:review`, the Codex reviewer in `/review:pr` and `/council`,
+  `codex-analyst` and the `/codex:setup` test now run Codex like rescue does:
+  read-only, without MCP servers, apps, plugins, hooks or command rules. They
+  stop with a reason when `config.toml` sets `profile`, `openai_base_url`,
+  `chatgpt_base_url`, `oss_provider` or a `model_provider` other than `openai`,
+  or when system config adds MCP servers. `/review:pr` and `/council` then go on
+  without Codex. `web_search = "disabled"` in `config.toml` still turns web
+  search off, now for rescue too; `web_search = "live"` no longer applies to
+  these runs.
+
+### Patch Changes
+
+- [#2099](https://github.com/KingInYellows/yellow-plugins/pull/2099)
+  [`e04806c`](https://github.com/KingInYellows/yellow-plugins/commit/e04806ce2662d8d9333d44f9a980320d44a8be51)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Cover the
+  automatic diff size stop, standalone warning and recovery paths with offline
+  Codex and Git stand-ins.
+
 ## 0.5.4
 
 ### Patch Changes

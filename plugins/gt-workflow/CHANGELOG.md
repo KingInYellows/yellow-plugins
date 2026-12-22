@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.2.5
+
+### Patch Changes
+
+- [#2112](https://github.com/KingInYellows/yellow-plugins/pull/2112)
+  [`73a41a7`](https://github.com/KingInYellows/yellow-plugins/commit/73a41a74b5d60792340cf8c9b25c6ad27c17d6f9)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Recognise the
+  lowercase branch names Linear copies, such as
+  `feature/claude-444-short-title`. The Linear commands and agents accept the ID
+  only when that issue exists; `smart-submit` asks before using it.
+  `/linear:delegate` now takes exactly one whole issue ID and asks when the
+  argument is anything else, so `CLAUDE-216-7` no longer becomes `CLAUDE-216`.
+  The argument is also read now; its script always saw an empty one and used the
+  branch's issue instead. The `linear-pr-linker` agent returns a status change
+  as a proposal instead of asking a question that never reached you.
+
+  The `/linear:plan-cycle` and `/linear:triage` menus no longer promise Devin
+  when another remote agent is configured.
+
+- [#2104](https://github.com/KingInYellows/yellow-plugins/pull/2104)
+  [`c5360b7`](https://github.com/KingInYellows/yellow-plugins/commit/c5360b74d673bfc3ddd1fc9705bfc760ee2a0210)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Call other
+  commands by the name Claude Code's Skill tool resolves, such as
+  `yellow-linear:linear:work`. The short form (`linear:work`, `flow:plan`,
+  `devin:delegate`, `worktree:cleanup`) failed with "Unknown skill".
+
 ## 2.2.4
 
 ### Patch Changes
