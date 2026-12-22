@@ -83,7 +83,8 @@ pipeline.
 - `/flow:plan` — transform feature descriptions into structured plans
 - `/flow:work` — execute work plans systematically
 - `/flow:review` — session-level review of plan adherence, cross-PR coherence,
-  and scope drift with autonomous P1 fix loop. Falls back to `/review:pr`
+  and scope drift, then P1 fixes applied one branch at a time through the active
+  stack provider (report only when none is ready). Falls back to `/review:pr`
   redirect for PR number/URL/branch arguments.
 - `/flow:compound` — document a recently solved problem to compound knowledge.
   Pass `--in-pr` while on a feature branch with an open PR to draft both the
@@ -336,6 +337,12 @@ than sourced:
   a `RUNTIME_NOT_FOUND` result; `--locate` prints the path. yellow-review,
   yellow-debt, yellow-devin and yellow-semgrep ship byte-identical copies
   (`tests/integration/run-github-stack-runtime.test.ts`)
+- `session-review-layers.js` — `/flow:review`'s branch bookkeeping. `pin` records
+  the commits under review; `begin`, `ready`, `committed`, `submitted`, `stop`
+  and `finish` check one branch at a time and hold the rest of a stack after a
+  failure. State is `yellow-session-review.json` in the worktree's git dir. It
+  prints JSON and never edits, commits, switches or pushes
+  (`tests/session-review-layers.bats`, `scripts/eval/session-review/`)
 - `claude-web-workflow.py` — Step 7 of `/setup:claude-web --github-actions`
   runs `audit`, then `preview MODE` and optionally `write MODE PREVIEW_SHA256`.
   The digest binds the worktree, destination directory, choice and content.

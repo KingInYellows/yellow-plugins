@@ -1,0 +1,583 @@
+#!/usr/bin/env node
+
+/**
+ * session-review-layers.js — what /flow:review may read, and which branch it
+ * may change next.
+ *
+ * It never edits, commits, switches a branch or pushes. The command does that
+ * through the selected stacked-PR provider and asks this helper before and
+ * after each step. Progress is kept in the git directory of the worktree
+ * (yellow-session-review.json), so a stopped branch stays recorded.
+ *
+ *   pin <pr|branch>...               pin each open PR to commits; read-only diffs
+ *   begin                            may fixes start here? records the branch to restore
+ *   ready <branch>                   is this branch checked out at the reviewed head?
+ *   committed <branch> --file <p>... is it one commit with exactly these files?
+ *   submitted <branch>               is that commit on the remote?
+ *   stop <branch> --reason <text>    record a failed step and block its stack
+ *   finish                           what is left: restack, submit, restore, or nothing
+ *
+ * Prints one JSON object. `status` is OK or STOP, with exit 0 either way; exit
+ * 1 means wrong usage. After STOP the caller changes nothing in that stack.
+ */
+
+'use strict';
+
+const { spawnSync } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+
+const BRANCH_RE = /^[A-Za-z0-9_][A-Za-z0-9._/@+#=-]*$/;
+const SHA_RE = /^[0-9a-f]{40,64}$/;
+const PR_FIELDS =
+  'number,state,headRefName,headRefOid,baseRefName,isCrossRepository';
+
+class Stop extends Error {}
+
+function run(bin, args) {
+  const res = spawnSync(bin, args, {
+    encoding: 'utf8',
+    timeout: 120000,
+    maxBuffer: 64 * 1024 * 1024,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+  });
+  return {
+    ok: !res.error && res.status === 0,
+    out: res.stdout || '',
+    err: res.stderr || '',
+  };
+}
+
+function git(...args) {
+  const res = run('git', args);
+  if (!res.ok) throw new Stop(`git ${args[0]} failed`);
+  return res.out.trim();
+}
+
+function tryGit(...args) {
+  const res = run('git', args);
+  return res.ok ? res.out.trim() : null;
+}
+
+const localHead = (branch) =>
+  tryGit('rev-parse', '--verify', '--quiet', `refs/heads/${branch}`);
+const contains = (head, commit) =>
+  run('git', ['merge-base', '--is-ancestor', commit, head]).ok;
+
+/** @returns {Map<string, string>} ref name -> commit, read from the remote now */
+function remoteRefs(remote, refs) {
+  const res = run('git', ['ls-remote', remote, ...refs]);
+  if (!res.ok) throw new Stop(`could not read ${remote}`);
+  return new Map(
+    res.out
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => line.split('\t').reverse())
+  );
+}
+
+/** The remote whose pull requests `gh` reads; pin() checks it against gh's head. */
+function reviewRemote() {
+  const names = git('remote').split('\n').filter(Boolean);
+  if (names.length === 0) throw new Stop('this repository has no git remote');
+  if (names.length === 1) return names[0];
+  const pushDefault = tryGit('config', 'remote.pushDefault');
+  if (names.includes(pushDefault)) return pushDefault;
+  return (
+    names.find(
+      (name) => tryGit('config', `remote.${name}.gh-resolved`) === 'base'
+    ) || (names.includes('origin') ? 'origin' : names[0])
+  );
+}
+
+const stateFile = () =>
+  path.join(
+    git('rev-parse', '--absolute-git-dir'),
+    'yellow-session-review.json'
+  );
+
+function load() {
+  try {
+    return JSON.parse(fs.readFileSync(stateFile(), 'utf8'));
+  } catch {
+    throw new Stop('no pinned session here: run pin first');
+  }
+}
+
+const save = (state) =>
+  fs.writeFileSync(stateFile(), `${JSON.stringify(state, null, 2)}\n`, {
+    mode: 0o600,
+  });
+
+/** An unfinished rebase, merge, cherry-pick or revert; or changed tracked files. */
+function treeProblem() {
+  const busy = [
+    'rebase-merge',
+    'rebase-apply',
+    'MERGE_HEAD',
+    'CHERRY_PICK_HEAD',
+    'REVERT_HEAD',
+  ].find((name) =>
+    fs.existsSync(path.resolve(git('rev-parse', '--git-path', name)))
+  );
+  if (busy) return `a git operation is unfinished (${busy})`;
+  if (git('status', '--porcelain', '--untracked-files=no') !== '')
+    return 'tracked files have uncommitted changes';
+  return null;
+}
+
+const currentBranch = () =>
+  tryGit('symbolic-ref', '--quiet', '--short', 'HEAD');
+
+/** Every layer that shares a stack with `layer`, itself included. */
+function stackOf(state, layer) {
+  const rootOf = (l) => {
+    const seen = new Set();
+    let at = l;
+    for (;;) {
+      seen.add(at.branch);
+      const below = state.layers.find((x) => x.branch === at.base);
+      if (!below || seen.has(below.branch)) return at.branch;
+      at = below;
+    }
+  };
+  const root = rootOf(layer);
+  return state.layers.filter((l) => rootOf(l) === root);
+}
+
+function pin(targets) {
+  if (targets.length === 0)
+    throw new Stop('name at least one pull request or branch');
+  const remote = reviewRemote();
+  const layers = [];
+  const skipped = [];
+  for (const target of targets) {
+    if (!BRANCH_RE.test(target)) {
+      skipped.push({ target, why: 'not a usable branch name or number' });
+      continue;
+    }
+    const res = run('gh', ['pr', 'view', target, '--json', PR_FIELDS]);
+    let pr = null;
+    try {
+      pr = res.ok ? JSON.parse(res.out) : null;
+    } catch {
+      // Reported below as a failed lookup.
+    }
+    if (!pr) {
+      const none = /no pull requests? found/i.test(res.err);
+      skipped.push({
+        target,
+        why: none ? 'no pull request' : 'the pull request lookup failed',
+      });
+    } else if (pr.state !== 'OPEN') {
+      skipped.push({ target, why: String(pr.state).toLowerCase() });
+    } else if (
+      !BRANCH_RE.test(pr.headRefName) ||
+      !BRANCH_RE.test(pr.baseRefName) ||
+      !SHA_RE.test(pr.headRefOid)
+    ) {
+      skipped.push({ target, why: 'its branch names or head are not usable' });
+    } else if (!layers.some((l) => l.pr === pr.number)) {
+      layers.push({
+        pr: pr.number,
+        branch: pr.headRefName,
+        base: pr.baseRefName,
+        to: pr.headRefOid,
+        fork: pr.isCrossRepository !== false,
+      });
+    }
+  }
+  if (layers.length === 0)
+    return { status: 'OK', layers, aggregates: [], skipped };
+
+  const refs = [
+    ...new Set(
+      layers.flatMap((l) => [
+        `refs/pull/${l.pr}/head`,
+        `refs/heads/${l.branch}`,
+        `refs/heads/${l.base}`,
+      ])
+    ),
+  ];
+  const live = remoteRefs(remote, refs);
+  for (const l of layers) {
+    if (live.get(`refs/pull/${l.pr}/head`) !== l.to)
+      throw new Stop(
+        `#${l.pr} moved while it was read, or ${remote} is another repository`
+      );
+  }
+  // Objects only: no FETCH_HEAD, no tracking ref, no checkout.
+  git(
+    'fetch',
+    '--quiet',
+    '--no-tags',
+    '--no-write-fetch-head',
+    '--refmap=',
+    remote,
+    ...refs.filter((ref) => live.has(ref))
+  );
+
+  for (const l of layers) {
+    const below = layers.find((x) => x.branch === l.base);
+    const base = below ? below.to : live.get(`refs/heads/${l.base}`);
+    l.from = base ? tryGit('merge-base', base, l.to) : null;
+    if (!l.from)
+      throw new Stop(`#${l.pr} has no readable merge base with ${l.base}`);
+    l.remote = live.get(`refs/heads/${l.branch}`) || null;
+    l.local = localHead(l.branch);
+    l.step = 'pending';
+    if (l.fork) l.why = 'its branch is in a fork';
+    else if (l.remote !== l.to)
+      l.why = 'the remote branch is not at the reviewed head';
+    else if (l.local && l.local !== l.to)
+      l.why = 'the local branch is not at the reviewed head';
+  }
+  // A submit can push the whole stack, so one unusable layer holds all of it.
+  const state = { remote, layers };
+  for (const l of layers) {
+    const bad = stackOf(state, l).find((x) => x.why);
+    l.held = bad ? `#${bad.pr}: ${bad.why}` : null;
+  }
+  const tips = layers.filter((l) => !layers.some((x) => x.base === l.branch));
+  const aggregates = tips.map((tip) => {
+    let bottom = tip;
+    for (let i = 0; i < layers.length; i += 1)
+      bottom = layers.find((x) => x.branch === bottom.base) || bottom;
+    return {
+      branch: tip.branch,
+      from: tryGit('merge-base', bottom.from, tip.to) || bottom.from,
+      to: tip.to,
+    };
+  });
+  save(state);
+  return {
+    status: 'OK',
+    layers: layers.map(({ pr, branch, base, from, to, held }) => ({
+      pr,
+      branch,
+      base,
+      from,
+      to,
+      fixable: !held,
+      ...(held ? { why: held } : {}),
+    })),
+    aggregates,
+    skipped,
+  };
+}
+
+function begin() {
+  const state = load();
+  const original = currentBranch();
+  if (!original) throw new Stop('HEAD is detached');
+  const problem = treeProblem();
+  if (problem) throw new Stop(problem);
+  state.original = original;
+  save(state);
+  return { status: 'OK', original };
+}
+
+function layerOf(state, branch) {
+  const layer = state.layers.find((l) => l.branch === branch);
+  if (!layer) throw new Stop(`${branch} is not part of this session`);
+  return layer;
+}
+
+/** Record why a layer stopped, and report what that holds back. */
+function stopLayer(state, layer, reason) {
+  const from = layer.step;
+  layer.step = 'stopped';
+  layer.reason = reason;
+  layer.local = localHead(layer.branch);
+  // A provider can fail after it made the commit, for example while restacking.
+  const hasCommit =
+    from === 'committed' || (from === 'ready' && layer.local !== layer.before);
+  layer.resumeAt =
+    from === 'pending' ? 'checkout' : hasCommit ? 'submit' : 'commit';
+  save(state);
+  return {
+    status: 'STOP',
+    branch: layer.branch,
+    resumeAt: layer.resumeAt,
+    reason,
+    blocked: stackOf(state, layer)
+      .filter((l) => l !== layer && l.step !== 'submitted')
+      .map((l) => l.branch),
+    tree: treeProblem() || 'clean',
+  };
+}
+
+function ready(branch) {
+  const state = load();
+  const layer = layerOf(state, branch);
+  if (!state.original) throw new Stop('run begin first');
+  const active = state.layers.find(
+    (l) => l !== layer && (l.step === 'ready' || l.step === 'committed')
+  );
+  if (active) throw new Stop(`${active.branch} is not finished`);
+  const stack = stackOf(state, layer);
+  const stopped = stack.find((l) => l.step === 'stopped');
+  if (stopped)
+    throw new Stop(
+      `${stopped.branch} in the same stack stopped: ${stopped.reason}`
+    );
+  if (layer.step !== 'pending')
+    throw new Stop(`${branch} was already changed in this cycle`);
+
+  const stop = (reason) => stopLayer(state, layer, reason);
+  if (layer.held) return stop(layer.held);
+  const problem = treeProblem();
+  if (problem) return stop(problem);
+  if (currentBranch() !== branch)
+    return stop(
+      `${currentBranch() || 'a detached HEAD'} is checked out instead`
+    );
+  const live = remoteRefs(
+    state.remote,
+    stack.map((l) => `refs/heads/${l.branch}`)
+  );
+  for (const l of stack) {
+    if (live.get(`refs/heads/${l.branch}`) !== l.remote)
+      return stop(`${l.branch} has a new head on ${state.remote}`);
+    // The provider's checkout may create a local branch; it must be the reviewed one.
+    if (!l.local) l.local = localHead(l.branch) === l.remote ? l.remote : null;
+    if (localHead(l.branch) !== l.local)
+      return stop(`${l.branch} changed locally since it was reviewed`);
+  }
+  layer.before = layer.local;
+  layer.step = 'ready';
+  save(state);
+  return { status: 'OK', branch, head: layer.before };
+}
+
+function committed(branch, files) {
+  const state = load();
+  const layer = layerOf(state, branch);
+  if (layer.step !== 'ready')
+    throw new Stop(`${branch} is not ready for a commit`);
+  const stop = (reason) => stopLayer(state, layer, reason);
+  const problem = treeProblem();
+  if (problem) return stop(problem);
+  if (currentBranch() !== branch)
+    return stop(
+      `${currentBranch() || 'a detached HEAD'} is checked out instead`
+    );
+  if (
+    git('rev-list', '--parents', '-n', '1', 'HEAD')
+      .split(' ')
+      .slice(1)
+      .join() !== layer.before
+  ) {
+    return stop('HEAD is not one new commit on the reviewed head');
+  }
+  const changed = git(
+    '-c',
+    'core.quotePath=false',
+    'diff',
+    '--name-only',
+    '--no-renames',
+    layer.before,
+    'HEAD'
+  )
+    .split('\n')
+    .filter(Boolean);
+  const wrong = [
+    ...changed.filter((f) => !files.includes(f)),
+    ...files.filter((f) => !changed.includes(f)),
+  ];
+  if (wrong.length > 0)
+    return stop(
+      `the commit does not hold exactly the named files (${wrong.join(', ')})`
+    );
+  layer.local = git('rev-parse', 'HEAD');
+  layer.step = 'committed';
+  save(state);
+  return { status: 'OK', branch, head: layer.local, files: changed };
+}
+
+/**
+ * Take over heads the provider moved for a stack that was just changed. A new
+ * local head counts only when it sits on the current head below it, and a new
+ * remote head only when it is that local head.
+ */
+function refresh(state, stack, live) {
+  for (const l of stack) {
+    const local = localHead(l.branch);
+    if (local !== l.local) {
+      const below = stack.find((x) => x.branch === l.base);
+      const restacked =
+        local &&
+        below &&
+        contains(local, localHead(below.branch) || below.remote);
+      if (!restacked && local !== l.remote)
+        return `${l.branch} changed outside this review`;
+      l.local = local;
+    }
+    const remote = live.get(`refs/heads/${l.branch}`) || null;
+    if (remote !== l.remote && remote !== l.local)
+      return `${l.branch} has a new head on ${state.remote}`;
+    l.remote = remote;
+  }
+  return null;
+}
+
+function submitted(branch) {
+  const state = load();
+  const layer = layerOf(state, branch);
+  if (layer.step !== 'committed')
+    throw new Stop(`${branch} has no checked commit to submit`);
+  const stop = (reason) => stopLayer(state, layer, reason);
+  const problem = treeProblem();
+  if (problem) return stop(problem);
+  if (localHead(branch) !== layer.local)
+    return stop('the branch moved after its commit was checked');
+  const stack = stackOf(state, layer);
+  const live = remoteRefs(
+    state.remote,
+    stack.map((l) => `refs/heads/${l.branch}`)
+  );
+  if (live.get(`refs/heads/${branch}`) !== layer.local)
+    return stop(`the commit is not on ${state.remote}`);
+  const moved = refresh(state, stack, live);
+  if (moved) return stop(moved);
+  layer.step = 'submitted';
+  save(state);
+  return { status: 'OK', branch, head: layer.local };
+}
+
+function finish() {
+  const state = load();
+  const problem = treeProblem();
+  const restack = [];
+  const submit = [];
+  const held = [];
+  const roots = new Set();
+  for (const layer of state.layers) {
+    const stack = stackOf(state, layer);
+    if (roots.has(stack[0].branch)) continue;
+    roots.add(stack[0].branch);
+    if (!stack.some((l) => l.step === 'submitted')) continue;
+    const stopped = stack.find((l) => l.step === 'stopped');
+    if (problem || stopped) {
+      held.push({
+        branches: stack.map((l) => l.branch),
+        why: stopped ? `${stopped.branch}: ${stopped.reason}` : problem,
+      });
+      continue;
+    }
+    const moved = refresh(
+      state,
+      stack,
+      remoteRefs(
+        state.remote,
+        stack.map((l) => `refs/heads/${l.branch}`)
+      )
+    );
+    if (moved) {
+      held.push({ branches: stack.map((l) => l.branch), why: moved });
+      continue;
+    }
+    const belowOf = (l) => stack.find((x) => x.branch === l.base);
+    const head = (l) => l.local || l.remote;
+    const stale = stack.filter(
+      (l) => belowOf(l) && !contains(head(l), head(belowOf(l)))
+    );
+    if (stale.length > 0) {
+      // Restacking from the lowest changed layer covers everything above it.
+      const lowest = new Set(
+        stale.map((l) => {
+          let from = belowOf(l);
+          for (let x = from; x; x = belowOf(x))
+            if (stale.includes(x)) from = belowOf(x);
+          return from.branch;
+        })
+      );
+      restack.push(...lowest);
+    } else {
+      const waiting = stack.filter((l) => l.local && l.local !== l.remote);
+      submit.push(
+        ...waiting
+          .filter((l) => !waiting.some((x) => x.base === l.branch))
+          .map((l) => l.branch)
+      );
+    }
+  }
+  save(state);
+  const here = currentBranch();
+  const restore =
+    !state.original || here === state.original
+      ? null
+      : {
+          branch: state.original,
+          inSession: state.layers.some((l) => l.branch === state.original),
+        };
+  return {
+    status: problem || held.length > 0 ? 'STOP' : 'OK',
+    restack,
+    submit,
+    held,
+    tree: problem || 'clean',
+    // Restoring comes last, and never over an unfinished step.
+    restore: restore && {
+      ...restore,
+      safe: !problem && restack.length === 0 && submit.length === 0,
+    },
+    layers: state.layers.map((l) => ({
+      branch: l.branch,
+      step: l.step,
+      ...(l.step === 'stopped'
+        ? { reason: l.reason, resumeAt: l.resumeAt }
+        : {}),
+      onRemote: !l.local || l.local === l.remote,
+    })),
+  };
+}
+
+function main(argv) {
+  const [op, ...rest] = argv;
+  const files = [];
+  const words = [];
+  let reason = null;
+  let unknown = false;
+  for (let i = 0; i < rest.length; i += 1) {
+    if (rest[i] === '--file' && rest[i + 1]) files.push(rest[(i += 1)]);
+    else if (rest[i] === '--reason' && rest[i + 1]) reason = rest[(i += 1)];
+    else if (rest[i].startsWith('--')) unknown = true;
+    else words.push(rest[i]);
+  }
+  const one = words.length === 1;
+  const ops = {
+    pin: () => pin(words),
+    begin: () => begin(),
+    ready: one && (() => ready(words[0])),
+    committed: one && files.length > 0 && (() => committed(words[0], files)),
+    submitted: one && (() => submitted(words[0])),
+    stop:
+      one &&
+      reason &&
+      (() => {
+        const state = load();
+        return stopLayer(state, layerOf(state, words[0]), reason.slice(0, 300));
+      }),
+    finish: () => finish(),
+  };
+  if (unknown || !Object.hasOwn(ops, op || '') || !ops[op]) {
+    console.error(
+      'usage: session-review-layers.js pin|begin|ready|committed|submitted|stop|finish (see the file header)'
+    );
+    return 1;
+  }
+  let result;
+  try {
+    result = ops[op]();
+  } catch (error) {
+    if (!(error instanceof Stop)) throw error;
+    result = { status: 'STOP', reason: error.message };
+  }
+  console.log(JSON.stringify(result, null, 2));
+  return 0;
+}
+
+if (require.main === module) {
+  process.exit(main(process.argv.slice(2)));
+}

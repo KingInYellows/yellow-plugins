@@ -1,0 +1,274 @@
+#!/usr/bin/env bats
+# lib/session-review-layers.js decides what /flow:review may read and which
+# branch it may change next. Two stacked branches hold the same path with
+# different bytes, so a fix on the wrong branch is visible.
+
+setup() {
+  PLUGIN="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
+  HELPER="$PLUGIN/lib/session-review-layers.js"
+  REVIEW="$PLUGIN/commands/flow/review.md"
+  WORK="$(cd "$(mktemp -d)" && pwd -P)"
+  export HOME="$WORK/home" GIT_CONFIG_GLOBAL="$WORK/gitconfig" PATH="$WORK/bin:$PATH" PRS="$WORK/prs"
+  mkdir -p "$HOME" "$WORK/bin" "$PRS"
+  git config --global user.name t
+  git config --global user.email t@example.com
+  git config --global init.defaultBranch main
+  # `gh pr view <number|branch>` answers from $PRS; anything else is recorded.
+  cat >"$WORK/bin/gh" <<'GH'
+#!/bin/sh
+[ "$1 $2" = "pr view" ] || { echo "gh $*" >>"$PRS/other"; exit 1; }
+f="$PRS/$(printf %s "$3" | tr / _)"
+[ -f "$f" ] || { echo 'no pull requests found for branch' >&2; exit 1; }
+cat "$f"
+GH
+  chmod +x "$WORK/bin/gh"
+  git init -q --bare "$WORK/origin.git"
+  git init -q "$WORK/repo"
+  cd "$WORK/repo"
+  git remote add origin "$WORK/origin.git"
+  commit main 'base' ''
+  commit feat/a 'from a' main
+  commit feat/b 'from b' feat/a
+  git push -q origin main
+  pr 1 feat/a main
+  pr 2 feat/b feat/a
+  git checkout -q main
+}
+
+teardown() {
+  cd /
+  rm -rf "$WORK"
+}
+
+commit() { # <branch> <text for app.txt> <start>
+  [ -z "$3" ] || git checkout -q -b "$1" "$3"
+  printf '%s\n' "$2" >app.txt
+  git add app.txt
+  git commit -qm "$2"
+}
+
+pr() { # <number> <branch> <base> [state] [fork]
+  git push -qf origin "$2" "$2:refs/pull/$1/head"
+  printf '{"number":%s,"state":"%s","headRefName":"%s","headRefOid":"%s","baseRefName":"%s","isCrossRepository":%s}' \
+    "$1" "${4:-OPEN}" "$2" "$(git rev-parse "$2")" "$3" "${5:-false}" >"$PRS/$1"
+  cp "$PRS/$1" "$PRS/$(printf %s "$2" | tr / _)"
+}
+
+h() { node "$HELPER" "$@"; }
+get() { jq -r "$1" <<<"$output"; }
+snapshot() { git for-each-ref; git symbolic-ref HEAD; git status --porcelain; ls .git | grep -v yellow-session; cat app.txt; }
+
+fix() { # <branch> <text>: the steps of one branch up to its commit
+  git checkout -q "$1"
+  h ready "$1" | jq -e '.status == "OK"' >/dev/null
+  printf '%s\n' "$2" >app.txt
+  git commit -qam "fix: $2"
+  h committed "$1" --file app.txt | jq -e '.status == "OK"' >/dev/null
+}
+
+@test "pin reads each PR's own change without touching the checkout" {
+  printf 'my edit\n' >app.txt
+  before="$(snapshot)"
+  run h pin feat/a feat/b
+  [ "$(get '[.layers[] | "\(.pr) \(.branch) \(.base) \(.fixable)"] | join(",")')" = '1 feat/a main true,2 feat/b feat/a true' ]
+  [ "$(git diff "$(get '.layers[1].from')" "$(get '.layers[1].to')" | grep '^[-+][a-z]')" = '-from a
++from b' ]
+  [ "$(get '.aggregates | length')" = 1 ]
+  [ "$(git diff "$(get '.aggregates[0].from')" "$(get '.aggregates[0].to')" | grep '^[-+][a-z]')" = '-base
++from b' ]
+  [ "$(snapshot)" = "$before" ]
+  [ ! -e "$PRS/other" ]
+}
+
+@test "pin works for branches that exist only on the remote" {
+  git branch -qD feat/a feat/b
+  run h pin feat/a feat/b
+  [ "$(get '[.layers[].fixable] | all')" = true ]
+  run git rev-parse --verify -q feat/a
+  [ "$status" -ne 0 ]
+}
+
+@test "merged, missing and unusable targets are skipped with the reason" {
+  pr 1 feat/a main MERGED
+  run h pin feat/a feat/none '$(id)' feat/b
+  [ "$(get '[.skipped[].why] | join(",")')" = 'merged,no pull request,not a usable branch name or number' ]
+  [ "$(get '.layers[].branch')" = feat/b ]
+}
+
+@test "a head that moved during the read stops the pin" {
+  printf 'x' >x && git add x && git commit -qm x && git push -qf origin HEAD:refs/pull/2/head
+  run h pin feat/a feat/b
+  [ "$(get .status)" = STOP ]
+}
+
+@test "a fork, an unpushed commit or an outdated branch holds the whole stack" {
+  pr 2 feat/b feat/a OPEN true
+  run h pin feat/a feat/b
+  [ "$(get '[.layers[] | "\(.fixable) \(.why)"] | unique | .[]')" = 'false #2: its branch is in a fork' ]
+  pr 2 feat/b feat/a
+  git checkout -q feat/b && git commit -q --allow-empty -m local && git checkout -q main
+  run h pin feat/a feat/b
+  [ "$(get '.layers[0].why')" = '#2: the local branch is not at the reviewed head' ]
+}
+
+@test "fixes don't start with a dirty tree, a detached HEAD or an unfinished merge" {
+  h pin feat/a feat/b >/dev/null
+  printf 'mine\n' >app.txt
+  [ "$(h begin | jq -r .reason)" = 'tracked files have uncommitted changes' ]
+  git checkout -q app.txt
+  git checkout -q --detach
+  [ "$(h begin | jq -r .reason)" = 'HEAD is detached' ]
+  git checkout -q main
+  git rev-parse HEAD >.git/MERGE_HEAD
+  [[ "$(h begin | jq -r .reason)" == *'unfinished (MERGE_HEAD)' ]]
+  rm .git/MERGE_HEAD
+  : >notes.md
+  [ "$(h begin | jq -r .original)" = main ]
+}
+
+@test "two branches with one path each get their own bytes, then one restack" {
+  h pin feat/a feat/b >/dev/null
+  h begin >/dev/null
+  fix feat/a 'fixed a'
+  # The next branch waits until this one is submitted.
+  [ "$(h ready feat/b | jq -r .reason)" = 'feat/a is not finished' ]
+  git push -q origin feat/a
+  [ "$(h submitted feat/a | jq -r .status)" = OK ]
+  fix feat/b 'fixed b'
+  git push -q origin feat/b
+  h submitted feat/b >/dev/null
+  [ "$(git show origin/feat/a:app.txt)" = 'fixed a' ]
+  [ "$(git show origin/feat/b:app.txt)" = 'fixed b' ]
+  [ "$(git diff --name-only origin/feat/a~1 origin/feat/a)" = app.txt ]
+
+  run h finish
+  [ "$(get '.restack | join(",")')" = feat/a ]
+  [ "$(get .restore.safe)" = false ]
+  git checkout -q feat/b
+  git rebase -q -X theirs feat/a
+  run h finish
+  [ "$(get '"\(.restack) \(.submit) \(.held)"')" = '[] ["feat/b"] []' ]
+  git push -qf origin feat/b
+  run h finish
+  [ "$(get '"\(.status) \(.submit) \(.restore.branch) \(.restore.safe)"')" = 'OK [] main true' ]
+}
+
+@test "a restack by the provider moves the expected head of the branch above" {
+  h pin feat/a feat/b >/dev/null
+  h begin >/dev/null
+  git checkout -q feat/a
+  h ready feat/a >/dev/null
+  printf 'n\n' >new.txt && git add new.txt && git commit -qm 'fix: new'
+  h committed feat/a --file new.txt >/dev/null
+  git checkout -q feat/b && git rebase -q feat/a && git checkout -q feat/a
+  git push -q origin feat/a
+  [ "$(h submitted feat/a | jq -r .status)" = OK ]
+  git checkout -q feat/b
+  run h ready feat/b
+  [ "$(get .status)" = OK ]
+  [ "$(get .head)" = "$(git rev-parse feat/b)" ]
+}
+
+@test "a commit with another file, an extra commit or an unnamed file is not submitted" {
+  for case in other extra missing amend; do
+    git checkout -q main && git branch -qf feat/a origin/feat/a
+    h pin feat/a feat/b >/dev/null
+    h begin >/dev/null
+    git checkout -q feat/a
+    h ready feat/a >/dev/null
+    printf '%s\n' "$case" >app.txt
+    files=(--file app.txt)
+    case $case in
+      other) printf 'b\n' >b.txt && git add b.txt ;;
+      extra) git commit -q --allow-empty -m extra ;;
+      missing) files+=(--file never-added.txt) ;;
+    esac
+    if [ "$case" = amend ]; then git commit -qa --amend -m x; else git commit -qam x; fi
+    run h committed feat/a "${files[@]}"
+    [ "$(get '"\(.status) \(.resumeAt) \(.blocked[0])"')" = 'STOP submit feat/b' ]
+    [ "$(h submitted feat/a | jq -r .status)" = STOP ]
+  done
+}
+
+@test "a stale remote head, a wrong checkout and a local change refuse the edit" {
+  h pin feat/a feat/b >/dev/null
+  h begin >/dev/null
+  [ "$(h ready feat/a | jq -r .reason)" = 'main is checked out instead' ]
+
+  h pin feat/a feat/b >/dev/null
+  h begin >/dev/null
+  git clone -q "$WORK/origin.git" "$WORK/peer"
+  (cd "$WORK/peer" && git checkout -q feat/b && git commit -q --allow-empty -m peer && git push -q origin feat/b)
+  git checkout -q feat/a
+  run h ready feat/a
+  [ "$(get .reason)" = 'feat/b has a new head on origin' ]
+  [ "$(get .tree)" = clean ]
+}
+
+@test "a failed second submit keeps the commit, blocks its stack and reports it" {
+  h pin feat/a feat/b >/dev/null
+  h begin >/dev/null
+  fix feat/a 'fixed a'
+  git push -q origin feat/a
+  h submitted feat/a >/dev/null
+  fix feat/b 'fixed b'
+  run h submitted feat/b
+  [ "$(get '"\(.status) \(.resumeAt) \(.reason)"')" = 'STOP submit the commit is not on origin' ]
+  run h finish
+  [ "$(get '"\(.status) \(.restack) \(.submit)"')" = 'STOP [] []' ]
+  [ "$(get '[.layers[] | "\(.branch) \(.step) \(.onRemote)"] | join(",")')" = 'feat/a submitted true,feat/b stopped false' ]
+  [ "$(get .restore.safe)" = true ]
+  [ "$(git show feat/b:app.txt)" = 'fixed b' ]
+  [ "$(git show origin/feat/b:app.txt)" = 'from b' ]
+}
+
+@test "failed tests keep the edit, and only a clean tree lets another stack go on" {
+  git checkout -q main
+  commit fix/c 'from c' main
+  pr 3 fix/c main
+  h pin feat/a feat/b fix/c >/dev/null
+  h begin >/dev/null
+  git checkout -q feat/a
+  h ready feat/a >/dev/null
+  printf 'half\n' >app.txt
+  run h stop feat/a --reason 'tests failed'
+  [ "$(get '"\(.blocked) \(.tree)"')" = '["feat/b"] tracked files have uncommitted changes' ]
+  [ "$(cat app.txt)" = half ]
+  [ "$(h finish | jq -r '"\(.status) \(.restore.safe)"')" = 'STOP false' ]
+  git commit -qam wip
+  [ "$(h ready feat/b | jq -r .reason)" = 'feat/a in the same stack stopped: tests failed' ]
+  git checkout -q fix/c
+  [ "$(h ready fix/c | jq -r .status)" = OK ]
+}
+
+@test "a conflict during the restack is held and nothing is restored" {
+  h pin feat/a feat/b >/dev/null
+  h begin >/dev/null
+  fix feat/a 'fixed a'
+  git push -q origin feat/a
+  h submitted feat/a >/dev/null
+  git checkout -q feat/b
+  ! git rebase -q feat/a
+  run h finish
+  [ "$(get .status)" = STOP ]
+  [[ "$(get '.held[0].why')" == *'rebase-merge'* ]]
+  [ "$(get .restore.safe)" = false ]
+  [ -d .git/rebase-merge ]
+}
+
+@test "wrong usage exits 1" {
+  for args in '' nope ready 'committed feat/a' 'stop feat/a' 'pin --all'; do
+    # shellcheck disable=SC2086
+    run h $args
+    [ "$status" -eq 1 ]
+  done
+}
+
+@test "the command asks for the provider first and never switches to read" {
+  router=$(grep -n 'skill: "stack-provider-router"' "$REVIEW" | cut -d: -f1)
+  [ "$(wc -l <<<"$router")" -eq 1 ]
+  first=$(grep -nE '^ *(gt|git (checkout|switch)|node .*run-github-stack-runtime) ?' "$REVIEW" | head -1 | cut -d: -f1)
+  fixes=$(grep -n '^## Step 9' "$REVIEW" | cut -d: -f1)
+  [ "$router" -lt "$first" ]
+  [ "$fixes" -lt "$first" ]
+}
