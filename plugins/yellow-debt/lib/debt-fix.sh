@@ -3,7 +3,7 @@
 #
 #   debt-fix.sh check                        stop unless a fix could be committed here
 #   debt-fix.sh preview <todo-id> <agent-id> print the exact fix, write nothing in the checkout
-#   debt-fix.sh apply <todo-id> <plan> <graphite|github>
+#   debt-fix.sh apply <todo-id> <plan> <digest> <graphite|github>
 #                                            after the user approves: apply, commit, submit
 #   debt-fix.sh discard <todo-id> [<agent-id>] [<plan>]
 #                                            drop the fix and set the todo back to ready
@@ -26,7 +26,7 @@ die() {
 }
 
 usage() {
-  die 'usage: debt-fix.sh check | preview <todo-id> <agent-id> | apply <todo-id> <plan> <graphite|github> | discard <todo-id> [<agent-id>] [<plan>]'
+  die 'usage: debt-fix.sh check | preview <todo-id> <agent-id> | apply <todo-id> <plan> <digest> <graphite|github> | discard <todo-id> [<agent-id>] [<plan>]'
 }
 
 # The host fills in ${CLAUDE_PLUGIN_ROOT} in a command's text but may not export it.
@@ -85,6 +85,14 @@ plan_dir() {
   printf '%s\n' "$TMP/$1"
 }
 
+# One digest over the todo, branch, commit, file list and patch.
+plan_digest() {
+  local sum=(sha256sum) out
+  command -v sha256sum >/dev/null 2>&1 || sum=(shasum -a 256)
+  out=$({ cat -- "$1/meta" && printf '\0' && cat -- "$1/files" && printf '\0' && cat -- "$1/fix.patch"; } | "${sum[@]}") || return 1
+  printf '%s\n' "${out%% *}"
+}
+
 remove_worktree() {
   local wt
   wt=$(agent_worktree "$1") || return 0
@@ -98,7 +106,7 @@ remove_worktree() {
 }
 
 preview() {
-  local id="$1" agent="$2" todo wt plan name loc allowed files='' ok
+  local id="$1" agent="$2" todo wt plan name loc allowed files='' ok digest
   check_checkout
   todo=$(debt_resolve_todo "$id" in-progress) || exit 1
   wt=$(agent_worktree "$agent") || die 'the agent left no worktree, so it changed nothing'
@@ -140,16 +148,20 @@ preview() {
 
   { git symbolic-ref HEAD && git rev-parse HEAD && printf '%s\n%s\n' "$((10#$id))" "$agent"; } >"$plan/meta" \
     || die 'cannot save the plan'
+  digest=$(plan_digest "$plan") && [ -n "$digest" ] || die 'cannot compute the digest of the plan'
   trap - EXIT
-  printf 'plan: %s\npatch: %s\nlines: %s\nfiles:\n%s\n' "${plan##*/}" "$plan/fix.patch" \
+  printf 'plan: %s\ndigest: %s\npatch: %s\nlines: %s\nfiles:\n%s\n' "${plan##*/}" "$digest" "$plan/fix.patch" \
     "$(git apply --numstat "$plan/fix.patch" | awk '{ n += $1 + $2 } END { print n + 0 }')" "$files"
   cat -- "$plan/fix.patch"
 }
 
 apply() {
-  local id="$1" name="$2" provider="$3" todo plan ref head plan_id agent title category severity files=() file submit
+  local id="$1" name="$2" digest="$3" provider="$4" todo plan ref head plan_id agent title category severity files=() file submit
   case "$provider" in graphite | github) ;; *) usage ;; esac
   plan=$(plan_dir "$name") || die 'the plan no longer exists. Nothing was changed. Preview the fix again.'
+  # The plan is a file, so check that it is still the one that preview printed.
+  [[ "$digest" =~ ^[0-9a-f]{64}$ ]] && [ "$(plan_digest "$plan")" = "$digest" ] \
+    || die 'the plan is not the one that was shown. Nothing was changed. Preview the fix again.'
   { read -r ref && read -r head && read -r plan_id && read -r agent; } <"$plan/meta" || die 'the plan is incomplete'
   [[ "$id" =~ ^[0-9]{1,6}$ ]] && [ "$((10#$id))" = "$plan_id" ] || die 'the plan belongs to another todo'
   todo=$(debt_resolve_todo "$id" in-progress) || exit 1
@@ -215,7 +227,7 @@ discard() {
 case "${1:-}:$#" in
   check:1) check_checkout ;;
   preview:3) preview "$2" "$3" ;;
-  apply:4) apply "$2" "$3" "$4" ;;
+  apply:5) apply "$2" "$3" "$4" "$5" ;;
   discard:2 | discard:3 | discard:4) shift && discard "$@" ;;
   *) usage ;;
 esac

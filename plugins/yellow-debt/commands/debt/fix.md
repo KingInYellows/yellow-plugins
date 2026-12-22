@@ -201,11 +201,12 @@ todo describes it.
 ## Step 5: Apply the Approved Fix
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/lib/debt-fix.sh" apply '<todo-id>' '<plan>' '<graphite|github>'
+bash "${CLAUDE_PLUGIN_ROOT}/lib/debt-fix.sh" apply '<todo-id>' '<plan>' '<digest>' '<graphite|github>'
 ```
 
-It applies the diff the user saw, never the worktree's current state. It refuses
-when the branch, its last commit or the working tree changed since the preview, or
+Pass the `digest:` printed with the diff that the user approved. The block
+applies that diff, never the worktree's current state. It refuses when the stored
+plan no longer has that digest, when the branch, its last commit or the working tree changed since the preview, or
 when the todo is no longer `in-progress`. A plan works once.
 
 Report from its output, never from the request:

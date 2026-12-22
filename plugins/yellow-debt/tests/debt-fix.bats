@@ -64,6 +64,7 @@ preview_ok() {
   run --separate-stderr fix preview 042 "$AGENT"
   [ "$status" -eq 0 ]
   PLAN="$(plan_of "$output")"
+  DIGEST="$(sed -n 's/^digest: //p' <<<"$output")"
 }
 
 @test "preview prints the whole change and leaves the checkout alone" {
@@ -77,7 +78,7 @@ preview_ok() {
   preview_ok
   # An edit after the preview was never shown, so it must not land.
   printf 'evil\n' > "$WT/app.ts"
-  run --separate-stderr fix apply 042 "$PLAN" github
+  run --separate-stderr fix apply 042 "$PLAN" "$DIGEST" github
   [ "$status" -eq 0 ]
   [ "$(cat app.ts)" = $'one\n2\nthree' ]
   [ "$(git show --name-only --format= HEAD)" = $'app.ts\nhelper.ts' ]
@@ -92,7 +93,7 @@ preview_ok() {
 
 @test "graphite adds a commit and never amends the user's last one" {
   preview_ok
-  run --separate-stderr fix apply 042 "$PLAN" graphite
+  run --separate-stderr fix apply 042 "$PLAN" "$DIGEST" graphite
   [ "$status" -eq 0 ]
   [ "$(git rev-parse HEAD~1)" = "$HEAD0" ]
   grep -q '^submit --no-interactive$' "$GT_LOG"
@@ -101,17 +102,17 @@ preview_ok() {
 
 @test "a plan works once, for its own todo, and only by name" {
   preview_ok
-  run fix apply 043 "$PLAN" github
+  run fix apply 043 "$PLAN" "$DIGEST" github
   [ "$status" -eq 1 ]
-  run fix apply 042 "../$PLAN" github
+  run fix apply 042 "../$PLAN" "$DIGEST" github
   [ "$status" -eq 1 ]
-  run fix apply 042 yellow-debt-fix.nothere github
+  run fix apply 042 yellow-debt-fix.nothere "$DIGEST" github
   [ "$status" -eq 1 ]
-  run fix apply 042 "$PLAN" other
+  run fix apply 042 "$PLAN" "$DIGEST" other
   [ "$status" -eq 1 ]
   untouched
   mkdir "$TMPDIR/$PLAN/used"
-  run fix apply 042 "$PLAN" github
+  run fix apply 042 "$PLAN" "$DIGEST" github
   [ "$status" -eq 1 ]
   [[ "$output" == *"already used"* ]]
   untouched
@@ -120,19 +121,19 @@ preview_ok() {
 @test "apply refuses a checkout that changed after the preview" {
   preview_ok
   printf 'mine\n' >> app.ts
-  run fix apply 042 "$PLAN" github
+  run fix apply 042 "$PLAN" "$DIGEST" github
   [ "$status" -eq 1 ]
   [ "$(cat app.ts)" = $'one\ntwo\nthree\nmine' ]
   git checkout -q -- app.ts
 
   git commit -q --allow-empty -m later
-  run fix apply 042 "$PLAN" github
+  run fix apply 042 "$PLAN" "$DIGEST" github
   [ "$status" -eq 1 ]
   [[ "$output" == *"branch changed since the preview"* ]]
   git reset -q --hard "$HEAD0"
 
   git checkout -q -b elsewhere
-  run fix apply 042 "$PLAN" github
+  run fix apply 042 "$PLAN" "$DIGEST" github
   [ "$status" -eq 1 ]
   untouched
 }
@@ -140,7 +141,7 @@ preview_ok() {
 @test "apply refuses a todo that was closed during the fix" {
   preview_ok
   mv todos/debt/042-in-progress-high-long-fn.md todos/debt/042-wont-fix-high-long-fn.md
-  run fix apply 042 "$PLAN" github
+  run fix apply 042 "$PLAN" "$DIGEST" github
   [ "$status" -eq 1 ]
   untouched
 }
@@ -191,7 +192,7 @@ preview_ok() {
   preview_ok
   printf '#!/bin/sh\nexit 1\n' > .git/hooks/pre-commit
   chmod +x .git/hooks/pre-commit
-  run fix apply 042 "$PLAN" github
+  run fix apply 042 "$PLAN" "$DIGEST" github
   [ "$status" -eq 1 ]
   [[ "$output" == *"taken back out"* ]]
   untouched
@@ -200,7 +201,7 @@ preview_ok() {
 
 @test "a failed submit keeps the commit and the in-progress todo" {
   preview_ok
-  SUBMIT=NOT_IN_STACK run fix apply 042 "$PLAN" github
+  SUBMIT=NOT_IN_STACK run fix apply 042 "$PLAN" "$DIGEST" github
   [ "$status" -eq 1 ]
   [[ "$output" == *"committed: "* && "$output" == *"Recovery: retry it"* && "$output" != *"submitted"* ]]
   [ "$(git rev-parse HEAD~1)" = "$HEAD0" ]
@@ -236,4 +237,23 @@ preview_ok() {
   run env -u CLAUDE_PLUGIN_ROOT bash "$lib/debt-fix.sh" preview 042 "$AGENT"
   [ "$status" -eq 0 ]
   [[ "$output" == *"plan: yellow-debt-fix."* ]]
+}
+
+@test "apply refuses a plan that was changed after the preview" {
+  edit_worktree
+  preview_ok
+  for file in fix.patch files meta; do
+    cp "$TMPDIR/$PLAN/$file" "$BATS_TEST_TMPDIR/saved"
+    printf 'x\n' >> "$TMPDIR/$PLAN/$file"
+    run fix apply 042 "$PLAN" "$DIGEST" github
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"not the one that was shown"* ]]
+    untouched
+    cp "$BATS_TEST_TMPDIR/saved" "$TMPDIR/$PLAN/$file"
+  done
+  run fix apply 042 "$PLAN" "" github
+  [ "$status" -ne 0 ]
+  untouched
+  run fix apply 042 "$PLAN" "$DIGEST" github
+  [ "$status" -eq 0 ]
 }

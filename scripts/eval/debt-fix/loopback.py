@@ -140,7 +140,8 @@ def lead_call(case, step, seen, transcript, plugin, loaded):
     approved = (not seen["toolu_lead_3"].get("is_error")
                 and f'"{QUESTION}"="Yes"' in out[3])
     if step == 4 and approved:
-        return script("apply", "042", plan.group(1), "graphite")
+        digest = re.search(r"^digest: (\S+)", out[2], re.M).group(1)
+        return script("apply", "042", plan.group(1), digest, "graphite")
     if step == 4 or (step == 5 and approved and "committed:" not in out[4]):
         return script("discard", "042", agent, plan.group(1))
     return "Finished."
