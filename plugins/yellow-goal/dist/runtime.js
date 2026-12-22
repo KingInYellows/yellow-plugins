@@ -753,6 +753,7 @@ async function runRealPhases(deps, input, scratchDir, lifecycle, approvedRun) {
             signal: versionResult.signal,
             stdout: versionResult.stdout,
             stderr: versionResult.stderr,
+            env,
         });
     }
     const engineVersion = (0, provider_protocol_js_1.validateVersionProbe)((0, provider_protocol_js_1.parseSingleJsonObject)(versionResult.stdout, 'version probe', provider_protocol_js_1.CONSUMER_LIMITS.bootstrapMaxStdoutBytes), pin_js_1.PINNED_ENGINE_VERSION);
@@ -766,6 +767,7 @@ async function runRealPhases(deps, input, scratchDir, lifecycle, approvedRun) {
             signal: capabilitiesResult.signal,
             stdout: capabilitiesResult.stdout,
             stderr: capabilitiesResult.stderr,
+            env,
         });
     }
     const discover = protocol === 'v3' ? provider_protocol_js_1.validateTargetCapabilities : provider_protocol_js_1.validateCapabilities;
@@ -788,6 +790,7 @@ async function runRealPhases(deps, input, scratchDir, lifecycle, approvedRun) {
             signal: manifestResult.signal,
             stdout: manifestResult.stdout,
             stderr: manifestResult.stderr,
+            env,
         });
     }
     const manifest = (0, provider_protocol_js_1.parseSingleJsonObject)(manifestResult.stdout, 'run manifest', provider_protocol_js_1.CONSUMER_LIMITS.bootstrapMaxStdoutBytes);
@@ -893,6 +896,7 @@ async function runRealPhases(deps, input, scratchDir, lifecycle, approvedRun) {
                 signal: runResult.signal,
                 stdout: Buffer.alloc(0),
                 stderr: runResult.stderr,
+                env,
             });
         }
         if (runResult.exitCode !== 1) {
@@ -910,7 +914,7 @@ async function runRealPhases(deps, input, scratchDir, lifecycle, approvedRun) {
             outcome: 'refused',
             eventCount: 0,
             refusalCode: refusal.code,
-            refusalMessage: refusal.message,
+            refusalMessage: (0, errors_js_1.redactSecrets)(refusal.message, env),
             ...(refusal.approvalId !== undefined
                 ? { approvalId: refusal.approvalId }
                 : {}),

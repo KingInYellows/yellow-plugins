@@ -61,8 +61,8 @@ export interface GoalErrorExtras {
 const MAX_DIAGNOSTIC_STRING = 200;
 const MAX_STDERR_EXCERPT = 1000;
 
-/** Bounds the redaction work on untrusted text. */
-const MAX_STDERR_SCAN_BYTES = 16_384;
+/** Bounds the redaction work on untrusted text, in characters or bytes. */
+const MAX_REDACT_LENGTH = 16_384;
 /**
  * When the start was discarded, the first word may be part of a secret, or of
  * the marker before one, as in `password = value`.
@@ -72,10 +72,7 @@ const REDACTED = '[REDACTED]';
 /** Shorter values, such as a flag set to `1`, are not credentials. */
 const MIN_SECRET_LENGTH = 8;
 
-/**
- * Credential shapes, after yellow-core's `compound-staging.sh`. The last rule
- * catches the ones nobody listed, at the cost of some ids and hashes.
- */
+/** Credential shapes, after yellow-core's `compound-staging.sh`. */
 const SECRET_PATTERNS: readonly RegExp[] = [
   /-----BEGIN[A-Z ]*PRIVATE KEY.*?(?:-----END[A-Z ]*PRIVATE KEY[A-Z ]*-----|$)/g,
   // The start of this block was discarded.
@@ -94,8 +91,10 @@ const SECRET_PATTERNS: readonly RegExp[] = [
   // its closing quote, so it may hold spaces.
   /(?<=(?:key|token|secret|pass|passw(?:or)?d|passphrase|pwd|auth|credentials?|cookie|sig|signature)(?:_\w{1,20})?(?:["'\\]{0,4} ?[:=]>? ?))(?:\\{0,3}"[^"]{4,}|\\{0,3}'[^']{4,}|\S{4,})/gi,
   /(?<=--[a-z-]{0,20}(?:key|token|secret|password|auth) )\S{4,}/gi,
-  /(?<![\w+=-])(?=[\w+=-]*\d)(?=[\w+=-]*[A-Za-z])[\w+=-]{20,}/g,
 ];
+/** Any other long run that mixes letters and digits, so also ids and hashes. */
+const LONG_MIXED_RUN =
+  /(?<![\w+=-])(?=[\w+=-]*\d)(?=[\w+=-]*[A-Za-z])[\w+=-]{20,}/g;
 
 export interface StderrExcerptOptions {
   /** The child's environment; its credential values are redacted verbatim. */
@@ -131,8 +130,17 @@ function secretValues(env: NodeJS.ProcessEnv): string[] {
     .sort((a, b) => b.length - a.length);
 }
 
-function redactSecrets(text: string, env: NodeJS.ProcessEnv): string {
-  let redacted = text;
+/** One line of engine text without the credentials in `env` or known shapes. */
+export function redactSecrets(
+  text: string,
+  env: NodeJS.ProcessEnv = {}
+): string {
+  let redacted = toOneLine(text);
+  if (redacted.length > MAX_REDACT_LENGTH) {
+    // Drop the last word too, since the cut may have split a credential.
+    redacted = redacted.slice(0, MAX_REDACT_LENGTH);
+    redacted = `${redacted.slice(0, redacted.lastIndexOf(' ') + 1)}...`;
+  }
   for (const value of secretValues(env))
     redacted = redacted.replaceAll(value, REDACTED);
   for (const pattern of SECRET_PATTERNS)
@@ -151,11 +159,13 @@ export function stderrExcerpt(
   { env = {}, cut = false }: StderrExcerptOptions = {}
 ): string | undefined {
   if (!stderr) return undefined;
-  const line = toOneLine(
-    stderr.subarray(-MAX_STDERR_SCAN_BYTES).toString('utf8')
-  );
-  let text = redactSecrets(line, env).replace(/-{3,}/g, '--');
-  if (cut || stderr.length > MAX_STDERR_SCAN_BYTES)
+  let text = redactSecrets(
+    stderr.subarray(-MAX_REDACT_LENGTH).toString('utf8'),
+    env
+  )
+    .replace(LONG_MIXED_RUN, REDACTED)
+    .replace(/-{3,}/g, '--');
+  if (cut || stderr.length > MAX_REDACT_LENGTH)
     text = text.replace(CUT_START, '');
   text = text.trim();
   return text ? text.slice(-MAX_STDERR_EXCERPT) : undefined;

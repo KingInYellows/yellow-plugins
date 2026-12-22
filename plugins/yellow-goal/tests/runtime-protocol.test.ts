@@ -916,6 +916,20 @@ describe('runReal — deadline and child environment', () => {
     }
   );
 
+  it('keeps the forwarded API key out of a refusal', async () => {
+    const result = await runReal(
+      realDeps({ ANTHROPIC_API_KEY: 'plain-test-key' }),
+      realInput({
+        authMode: 'api-key',
+        approvalPath: path.join(scratchBase, 'mode-refusal.json'),
+      })
+    );
+    expect(result).toMatchObject({
+      outcome: 'refused',
+      refusalMessage: 'approval file is missing [REDACTED]',
+    });
+  });
+
   it('gives only the approved run 30 s between SIGTERM and SIGKILL', async () => {
     const delays = await parentTimerDelays(() =>
       expectGoalError(

@@ -77,7 +77,6 @@ export class SpendWatch {
     for (const line of lines) {
       this.append(line);
       if (!this.skipping) this.readLine(this.pending);
-      else if (this.skippedSpend) this.readSpend(UNREADABLE_SPEND);
       this.pending = '';
       this.skipping = false;
       this.skippedSpend = false;
@@ -89,7 +88,11 @@ export class SpendWatch {
     this.pending += part;
     if (!this.skipping && this.pending.length <= this.maxRecordBytes) return;
     this.skipping = true;
-    this.skippedSpend ||= this.pending.includes(SPEND_TYPE);
+    // Counted at once, because the line may never end.
+    if (!this.skippedSpend && this.pending.includes(SPEND_TYPE)) {
+      this.skippedSpend = true;
+      this.readSpend(UNREADABLE_SPEND);
+    }
     // Keep just enough to find a type value split across chunks.
     this.pending = this.pending.slice(1 - SPEND_TYPE.length);
   }

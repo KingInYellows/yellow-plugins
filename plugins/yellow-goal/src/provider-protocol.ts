@@ -5,7 +5,7 @@
  * no imports from yellow-goal source: these are consumer guards over
  * observable JSON/bytes, not a copy of the engine's schemas.
  */
-import { GoalEngineError } from './errors.js';
+import { GoalEngineError, redactSecrets } from './errors.js';
 
 export const PROTOCOL_V1 = 'yellow-goal/provider-protocol/v1' as const;
 export const PROTOCOL_V3 = 'yellow-goal/provider-protocol/v3' as const;
@@ -975,8 +975,10 @@ export function classifyPreflightFailure(input: {
   readonly signal: string | null;
   readonly stdout: Buffer;
   readonly stderr: Buffer;
+  /** The child's environment, whose credentials the message must not show. */
+  readonly env?: NodeJS.ProcessEnv;
 }): GoalEngineError {
-  const { exitCode, signal, stdout, stderr } = input;
+  const { exitCode, signal, stdout, stderr, env } = input;
   if (signal !== null) {
     return new GoalEngineError(
       'GOAL_PROTOCOL_INVALID',
@@ -1017,11 +1019,12 @@ export function classifyPreflightFailure(input: {
       'preflight stderr error has an invalid code/message shape'
     );
   }
+  const safeMessage = redactSecrets(message, env);
 
   if (exitCode === 2 && code === 'USAGE_ERROR') {
     return new GoalEngineError(
       'GOAL_ENGINE_USAGE_ERROR',
-      boundedString(message, 400) ?? message
+      boundedString(safeMessage, 400) ?? safeMessage
     );
   }
   if (exitCode === 2 || code === 'USAGE_ERROR') {
@@ -1031,7 +1034,7 @@ export function classifyPreflightFailure(input: {
     );
   }
   if (exitCode === 1) {
-    const composed = `${code}: ${message}`;
+    const composed = `${code}: ${safeMessage}`;
     return new GoalEngineError(
       'GOAL_ENGINE_FAILED',
       boundedString(composed, 400) ?? composed

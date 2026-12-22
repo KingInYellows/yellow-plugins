@@ -2,6 +2,7 @@ import { rmSync } from 'node:fs';
 
 import {
   GoalEngineError,
+  redactSecrets,
   stderrExcerpt,
   type GoalErrorLocalCause,
 } from './errors.js';
@@ -1200,6 +1201,7 @@ async function runRealPhases(
       signal: versionResult.signal,
       stdout: versionResult.stdout,
       stderr: versionResult.stderr,
+      env,
     });
   }
   const engineVersion = validateVersionProbe(
@@ -1224,6 +1226,7 @@ async function runRealPhases(
       signal: capabilitiesResult.signal,
       stdout: capabilitiesResult.stdout,
       stderr: capabilitiesResult.stderr,
+      env,
     });
   }
   const discover =
@@ -1255,6 +1258,7 @@ async function runRealPhases(
       signal: manifestResult.signal,
       stdout: manifestResult.stdout,
       stderr: manifestResult.stderr,
+      env,
     });
   }
   const manifest = parseSingleJsonObject(
@@ -1401,6 +1405,7 @@ async function runRealPhases(
         signal: runResult.signal,
         stdout: Buffer.alloc(0),
         stderr: runResult.stderr,
+        env,
       });
     }
     if (runResult.exitCode !== 1) {
@@ -1428,7 +1433,7 @@ async function runRealPhases(
       outcome: 'refused',
       eventCount: 0,
       refusalCode: refusal.code,
-      refusalMessage: refusal.message,
+      refusalMessage: redactSecrets(refusal.message, env),
       ...(refusal.approvalId !== undefined
         ? { approvalId: refusal.approvalId }
         : {}),

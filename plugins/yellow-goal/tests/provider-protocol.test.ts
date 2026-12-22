@@ -1294,6 +1294,22 @@ describe('validateTerminalAgreement', () => {
 });
 
 describe('classifyPreflightFailure', () => {
+  it.each([
+    [2, 'USAGE_ERROR'],
+    [1, 'X_FAILED'],
+  ])('keeps credentials out of the message (exit %i)', (exitCode, code) => {
+    const err = classifyPreflightFailure({
+      exitCode,
+      signal: null,
+      stdout: Buffer.alloc(0),
+      stderr: Buffer.from(
+        `${JSON.stringify({ error: { code, message: 'bad plain-test-key here' } })}\n`
+      ),
+      env: { ANTHROPIC_API_KEY: 'plain-test-key' },
+    });
+    expect(err.message).toMatch(/bad \[REDACTED\] here$/);
+  });
+
   function stderrOf(code: string, message = 'diagnostic'): Buffer {
     return Buffer.from(`${JSON.stringify({ error: { code, message } })}\n`);
   }

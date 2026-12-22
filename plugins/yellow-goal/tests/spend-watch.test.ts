@@ -63,6 +63,11 @@ describe('SpendWatch', () => {
       `{${JSON.stringify('says "run.spend" here')}\n`,
       false,
     ],
+    [
+      'an oversized spend record that never ends',
+      spend(1, 0.1, { note: 'x'.repeat(5000) }).trimEnd(),
+      true,
+    ],
     ['an unterminated record', spend(1, 1.5).trimEnd(), false],
   ])('%s', (_name, output, expected) => {
     expect(exceeded(output)).toBe(expected);
@@ -98,6 +103,12 @@ describe('SpendWatch', () => {
       expect(watch.exceeded).toBe(true);
     }
   );
+
+  it('counts an oversized spend record once', () => {
+    const line = spend(1, 0, { note: 'x'.repeat(5000) });
+    expect(exceeded(line, { maxAttempts: 1 })).toBe(false);
+    expect(exceeded(line.repeat(2), { maxAttempts: 1 })).toBe(true);
+  });
 
   it('counts one unreadable v2 spend and flags a second', () => {
     const line = '{"type":"run.spend",oops}\n';

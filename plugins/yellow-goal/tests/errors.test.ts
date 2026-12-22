@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { GoalEngineError, stderrExcerpt } from '../src/errors.js';
+import {
+  GoalEngineError,
+  redactSecrets,
+  stderrExcerpt,
+} from '../src/errors.js';
 
 describe('GoalEngineError.afterApprovedStart', () => {
   it.each([
@@ -153,4 +157,19 @@ describe('stderrExcerpt', () => {
     'is absent without text',
     (stderr) => expect(stderrExcerpt(stderr)).toBeUndefined()
   );
+});
+
+describe('redactSecrets', () => {
+  it('keeps ids, which an excerpt drops', () => {
+    const text = 'approval goal-20261222-a1b2c3d4e5 expired';
+    expect(redactSecrets(text)).toBe(text);
+    expect(stderrExcerpt(Buffer.from(text))).toBe(
+      'approval [REDACTED] expired'
+    );
+  });
+
+  it('shortens a very long text without splitting a word', () => {
+    const text = redactSecrets(`${'word '.repeat(3270)}${'z'.repeat(5000)}`);
+    expect(text).toMatch(/word \.\.\.$/);
+  });
 });
