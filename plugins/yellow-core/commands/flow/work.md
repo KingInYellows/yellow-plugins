@@ -1164,20 +1164,39 @@ step 5. Phase 4 becomes a summary phase:
    ```
 
    With the **Write tool**, create that literal path: a `## Review notes` heading,
-   then the notes. Then add them to the body, in place of an earlier section:
+   then the notes. Then build the new body, in place of an earlier section:
 
    ```bash
    notesfile="<the literal path printed above>"
    pr="<PR#>"
    gh pr view "$pr" --json body -q .body >|"$notesfile.old" &&
-     awk '/^## / { skip = /^## Review notes[[:space:]]*$/ } !skip' "$notesfile.old" >|"$notesfile.new" &&
+     awk '{ line = $(0); sub(/^ ? ? ?/, "", line) }
+       match(line, /^([`][`][`]+|~~~+)/) {
+         run = substr(line, 1, RLENGTH); rest = substr(line, RLENGTH + 1)
+         if (fence == "") fence = run
+         else if (index(run, fence) == 1 && rest ~ /^[[:space:]]*$/) fence = ""
+       }
+       fence == "" && /^## / { skip = /^## Review notes[[:space:]]*$/ }
+       !skip' "$notesfile.old" >|"$notesfile.new" &&
      { echo; cat -- "$notesfile"; } >>"$notesfile.new" &&
+     { diff -u "$notesfile.old" "$notesfile.new" || [ $? -eq 1 ]; } ||
+     echo 'review notes not added'
+   ```
+
+   Show the user that diff and ask via AskUserQuestion: "Add these review notes
+   to PR #<N>?" (in stack mode, one question for all the PRs). On a yes, run the
+   block below. On a no, run only its first and last lines and leave the PR alone.
+
+   ```bash
+   notesfile="<the literal path printed above>"
+   pr="<PR#>"
+   gh pr view "$pr" --json body -q .body | cmp -s - "$notesfile.old" &&
      gh pr edit "$pr" --body-file "$notesfile.new" || echo 'review notes not added'
    rm -f -- "$notesfile" "$notesfile.old" "$notesfile.new"
    ```
 
-   On `review notes not added`, show the user the notes and say that the PR lacks
-   them.
+   On `review notes not added` from either block, do not edit the PR another way.
+   Show the user the notes and say that the PR lacks them.
 
 6. Note any deviations from plan or follow-up work needed.
 

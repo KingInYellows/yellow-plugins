@@ -223,10 +223,15 @@ describe('/flow:work reviewer handoff', () => {
   });
 
   it('adds the notes to the PR body and never blanks it', () => {
-    const block = /( {3})notesfile="<[\s\S]*?(?=\n {3}```)/.exec(work)?.[0];
-    expect(block).toBeDefined();
+    const blocks = work.match(/ {3}notesfile="<[\s\S]*?(?=\n {3}```)/g) ?? [];
+    expect(blocks).toHaveLength(2);
+    // The user sees the change and agrees before the block that publishes it.
+    expect(blocks[0]).not.toContain('gh pr edit');
+    expect(
+      work.slice(work.indexOf(blocks[0]), work.indexOf(blocks[1]))
+    ).toMatch(/Show the user that diff and ask via AskUserQuestion/);
     const dir = mkdtempSync(join(tmpdir(), 'flow-work-notes-'));
-    const run = (body: string | null) => {
+    const run = (body: string | null, meanwhile?: string) => {
       const notes = join(dir, 'notes.md');
       writeFileSync(notes, '## Review notes\n\n- security-sentinel failed\n');
       writeFileSync(join(dir, 'body'), body ?? 'kept');
@@ -237,18 +242,25 @@ describe('/flow:work reviewer handoff', () => {
           (body === null ? 'exit 1\n' : `exec cat '${dir}/body'\n`),
         { mode: 0o755 }
       );
-      const out = execFileSync(
-        'bash',
-        [
-          '-c',
-          (block ?? '')
-            .replace('<the literal path printed above>', notes)
-            .replace('<PR#>', '7'),
-        ],
-        {
-          encoding: 'utf8',
-          env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
-        }
+      const [preview, out] = blocks.map((block, step) => {
+        if (step === 1 && meanwhile)
+          writeFileSync(join(dir, 'body'), meanwhile);
+        return execFileSync(
+          'bash',
+          [
+            '-c',
+            block
+              .replace('<the literal path printed above>', notes)
+              .replace('<PR#>', '7'),
+          ],
+          {
+            encoding: 'utf8',
+            env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+          }
+        );
+      });
+      expect(preview).toContain(
+        body === null ? 'review notes not added' : '+- security-sentinel failed'
       );
       expect(existsSync(notes)).toBe(false);
       return [readFileSync(join(dir, 'body'), 'utf8'), out];
@@ -259,6 +271,19 @@ describe('/flow:work reviewer handoff', () => {
       expect(run('Hi\n\n## Review notes\n\nold\n\n## Last\n')).toEqual([
         `Hi\n\n## Last\n\n${notes}`,
         '',
+      ]);
+      // A heading inside a code fence is text, and CRLF bodies match too.
+      const fenced =
+        '````md\n## Review notes\n```\n## Review notes\n````\n\nFixes X-1\n';
+      expect(run(fenced)).toEqual([`${fenced}\n${notes}`, '']);
+      expect(run('Hi\r\n## Review notes\r\nold\r\n## Last\r\n')).toEqual([
+        `Hi\r\n## Last\r\n\n${notes}`,
+        '',
+      ]);
+      expect(run('')).toEqual([`\n${notes}`, '']);
+      expect(run('Hi\n', 'edited since\n')).toEqual([
+        'edited since\n',
+        'review notes not added\n',
       ]);
       expect(run(null)).toEqual(['kept', 'review notes not added\n']);
     } finally {
