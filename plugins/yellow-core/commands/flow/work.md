@@ -298,6 +298,10 @@ directly to Phase 2 for single-branch execution.
 
 **Steps:**
 
+Before the first item, settle the Linear line of every stack item with the
+rule in step 5, and use it in each commit of that item, including the
+Phase 2 commits that step 3 makes.
+
 For each incomplete stack item (not marked `[x]` in `## Stack Progress`),
 in order from bottom (item 1) to top:
 
@@ -468,6 +472,9 @@ in order from bottom (item 1) to top:
    first.
 
    **Linear closing line.** Take the Linear ID only from the last path segment of the branch name, which must start with `[A-Z]{2,7}-[0-9]{1,6}` followed by `-` or the end of the name, or from the stack item's `Linear:` field; ignore IDs mentioned anywhere else.
+   In that same position a lowercase ID, as in the branch names Linear copies (`claude-444-short-title`), counts only after the user confirms it: uppercase it and ask through `AskUserQuestion` whether the commit is `Part of` it, `Closes` it or gets no line, and write no line without that answer.
+   In stack mode the position below decides the word, so ask only whether the ID is right or the item gets no line. Ask this for every item before the loop starts, because a declined ID can change which item is the topmost one that carries it.
+   Ask once per branch and keep the answer for the whole run, including Phase 4: when `smart-submit` reaches the same question there, use the recorded answer instead of asking again.
    When an ID qualifies, write the file as `<type>: <description>`, a blank
    line, then `Closes <ISSUE-ID>` on the topmost stack item that carries the ID
    and `Part of <ISSUE-ID>` on every item below it (the plan lists the whole
@@ -481,10 +488,11 @@ in order from bottom (item 1) to top:
 
    In single-branch mode there is no stack to place the line by, so the
    Phase 2 and Phase 3 commits use `Part of <ISSUE-ID>`. Before the first of
-   them, ask once with `AskUserQuestion` whether this branch completes the
-   issue; write `Closes <ISSUE-ID>` instead only on a yes. Every later
-   message for the branch keeps the chosen line, because each amend
-   rewrites the whole message and Phase 4's `smart-submit` exits on a branch
+   them, unless the lowercase question above already settled it, ask once with
+   `AskUserQuestion` whether this branch completes the issue; write
+   `Closes <ISSUE-ID>` instead only on a yes. Every later message for the
+   branch keeps the chosen line, because each amend rewrites the whole message
+   and Phase 4's `smart-submit` exits on a branch
    with no uncommitted changes.
 
    Then, in a fresh Bash call, re-declare `msgfile=<the literal path
@@ -733,8 +741,9 @@ Phase 3 (Quality Check) in stack summary mode.
    pattern as Phase 1b step 5 (never embed generated text directly in
    `-m "..."`; a message summarizing the diff can contain `$(...)`,
    backticks, or quotes a literal `-m` argument would let the shell
-   execute) — with content shaped like the block below: the single-branch
-   Linear closing line from Phase 1b step 5 when an ID qualifies, then the
+   execute) — with content shaped like the block below: the Linear
+   closing line from Phase 1b step 5 when an ID qualifies (in stack mode the
+   line settled for this item, otherwise the single-branch one), then the
    resume trailer:
 
    ```
@@ -1065,7 +1074,12 @@ step 5. Phase 4 becomes a summary phase:
    If any are unmet, report them to the user and ask: "Continue to review or
    address unmet criteria first?"
 3. Run the **Post-Submit Linear Sync** (single-branch mode step 4 below) for
-   each branch that has a Linear issue ID
+   each branch that has a Linear issue ID. `/linear:sync` links the PR of the
+   checked-out branch, so check out the item's branch first with the provider's
+   checkout (`gt checkout '<branch>' --no-interactive`, or
+   `node "${CLAUDE_PLUGIN_ROOT}/lib/run-github-stack-runtime.js" checkout --target '<branch>'`).
+   Sync only when `git branch --show-current` prints that branch; otherwise
+   skip the item and say so. Return to the top branch at the end.
 4. Add the review notes to the PR (single-branch mode step 5 below): the topmost
    PR for linear topology, or for parallel topology each branch's own notes to
    its own PR. Take a PR's number with
@@ -1152,13 +1166,26 @@ step 5. Phase 4 becomes a summary phase:
    branch linking and status movement. Only fall back to `/linear:sync` if
    native automation is unavailable, misconfigured, or did not move the issue.
 
-   To decide whether fallback sync is needed, check if the current branch is
-   linked to a Linear issue:
+   Sync only the issue that the closing line uses. In stack mode that is the
+   stack item's `Linear:` field when it has one. Otherwise read the branch:
 
    ```bash
    BRANCH=$(git branch --show-current)
-   ISSUE_ID=$(printf '%s' "$BRANCH" | grep -oE '(^|[^A-Za-z0-9])[A-Z]{2,7}-[0-9]{1,6}($|[^A-Za-z0-9])' | grep -oE '[A-Z]{2,7}-[0-9]{1,6}' | head -1)
+   # Same position as the closing line, so both name the same issue.
+   ISSUE_ID=$(printf '%s' "${BRANCH##*/}" | grep -oE '^[A-Z]{2,7}-[0-9]{1,6}(-|$)' | grep -oE '^[A-Z]+-[0-9]+')
+   BRANCH_CANDIDATE=""
+   if [ -z "$ISSUE_ID" ]; then
+     # Linear's copied branch names are lowercase: feature/claude-444-title.
+     BRANCH_CANDIDATE=$(printf '%s' "${BRANCH##*/}" | grep -oE '^[A-Za-z]{2,7}-[0-9]{1,6}(-|$)' | grep -oE '^[A-Za-z]+-[0-9]+' | tr '[:lower:]' '[:upper:]')
+   fi
+   printf 'issue_id=%s\nbranch_candidate=%s\n' "$ISSUE_ID" "$BRANCH_CANDIDATE"
    ```
+
+   A `branch_candidate` may be an ordinary name such as `fix-12`, and the sync
+   below changes the issue without asking. Use it as the issue ID only if the
+   user confirmed it for the closing line, or confirms it now through
+   `AskUserQuestion`. If the user chose no line for it, skip this step without
+   asking again.
 
    If an issue ID is found and fallback sync is required, invoke
    `/linear:sync` via Skill tool with `skill: "yellow-linear:linear:sync"` and
@@ -1172,7 +1199,8 @@ step 5. Phase 4 becomes a summary phase:
    installed or `/linear:sync` unavailable), skip silently. Do not block the
    submission workflow for an optional repair path.
 
-   If no issue ID is extractable from the branch name, skip this step silently.
+   If neither the `Linear:` field nor the branch gives an issue ID, skip this
+   step silently.
 
 5. After submission, get the PR URL:
 

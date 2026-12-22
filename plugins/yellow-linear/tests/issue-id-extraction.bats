@@ -36,6 +36,13 @@ branch_id() { # file, regex for the line, input variable, output variable, branc
   printf '%s' "${!4}"
 }
 work_id() { branch_id "$WORK_MD" '^ *ISSUE_ID=\$\(printf' BRANCH ISSUE_ID "$1"; }
+work_candidate() { # the whole Phase 4 block, run on a branch name
+  local block
+  block=$(awk '/^ *BRANCH=/ { on = 1 } on && /^ *```/ { exit } on' "$WORK_MD")
+  [ -n "$block" ] || return 1
+  TEST_BRANCH="$1"
+  eval "$block" | grep '^branch_candidate=' | cut -d= -f2-
+}
 skill_id() { branch_id "$SKILL_MD" '^issue_id="\$\(printf' branch_name issue_id "$1"; }
 
 @test "/linear:delegate reads a whole ID from the branch" {
@@ -76,6 +83,46 @@ skill_id() { branch_id "$SKILL_MD" '^issue_id="\$\(printf' branch_name issue_id 
     'fix/claude-1234567' 'fix/claude-444x' 'claude/project-thread-hw3cu4'; do
     [ -z "$(delegate_candidate "$branch")" ] || { echo "$branch"; false; }
   done
+}
+
+@test "/flow:work offers a lowercase branch ID only as a candidate" {
+  for branch in 'feature/claude-444-linear-issue-id' 'claude-444' 'kiy/feature/claude-444-x'; do
+    [ -z "$(work_id "$branch")" ]
+    [ "$(work_candidate "$branch")" = "CLAUDE-444" ]
+  done
+  for branch in 'main' 'feat/CLAUDE-216-x' 'fix/see-claude-444' 'claude-444/fix' 'fix/abcdefgh-12' 'fix/claude-444x'; do
+    [ -z "$(work_candidate "$branch")" ] || { echo "$branch"; false; }
+  done
+}
+
+@test "/flow:work ignores an uppercase ID outside the closing-line position" {
+  [ -z "$(work_id 'team/CLAUDE-123/claude-444-title')" ]
+  [ "$(work_candidate 'team/CLAUDE-123/claude-444-title')" = "CLAUDE-444" ]
+  for branch in 'CLAUDE-123/fix' 'fix/see-CLAUDE-123' 'fix/CLAUDE-123x'; do
+    [ -z "$(work_id "$branch")" ] || { echo "$branch"; false; }
+  done
+  text=$(tr '\n' ' ' <"$WORK_MD" | tr -s ' ')
+  [[ "$text" == *"Sync only the issue that the closing line uses. In stack mode that is the stack item's \`Linear:\` field"* ]]
+}
+
+@test "/flow:work lets stack position pick the word and asks once" {
+  text=$(tr '\n' ' ' <"$WORK_MD" | tr -s ' ')
+  [[ "$text" == *'In stack mode the position below decides the word, so ask only whether the ID is right or the item gets no line.'* ]]
+  [[ "$text" == *'Before the first item, settle the Linear line of every stack item'* ]]
+  [[ "$text" == *'in stack mode the line settled for this item, otherwise the single-branch one'* ]]
+  [[ "$text" == *'when `smart-submit` reaches the same question there, use the recorded answer instead of asking again'* ]]
+}
+
+@test "/flow:work checks out each stack item before it syncs the issue" {
+  text=$(tr '\n' ' ' <"$WORK_MD" | tr -s ' ')
+  [[ "$text" == *"check out the item's branch first with the provider's checkout"* ]]
+  [[ "$text" == *'Sync only when `git branch --show-current` prints that branch; otherwise skip the item'* ]]
+  [[ "$text" == *'If neither the `Linear:` field nor the branch gives an issue ID, skip this step'* ]]
+}
+
+@test "/flow:work syncs a lowercase candidate only after the user confirms it" {
+  text=$(tr '\n' ' ' <"$WORK_MD" | tr -s ' ')
+  [[ "$text" == *'Use it as the issue ID only if the user confirmed it for the closing line, or confirms it now through `AskUserQuestion`'* ]]
 }
 
 @test "each reader of a lowercase branch ID checks it with get_issue" {
