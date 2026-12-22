@@ -958,6 +958,9 @@ SH
 
 @test "agy invocation and exit switch preserve classifications, reset timing and cleanup" {
   local profile eta
+  # A stub zone database, so the zoned cases do not depend on the runner's tzdata.
+  export TZDIR="$BATS_TEST_TMPDIR/zoneinfo"
+  mkdir -p "$TZDIR/America" && : >| "$TZDIR/America/New_York"
   for profile in $PROFILES; do
     agy_case "$profile" 0 '' '' ''
     agy_case "$profile" 124 YELLOWPROBE TIMEOUT '600s'
@@ -973,6 +976,9 @@ SH
 
 @test "agy error text and non-time reset wording reach neither stream" {
   local profile phrase
+  # A stub zone database, so the zoned cases do not depend on the runner's tzdata.
+  export TZDIR="$BATS_TEST_TMPDIR/zoneinfo"
+  mkdir -p "$TZDIR/America" && : >| "$TZDIR/America/New_York"
   for profile in $PROFILES; do
     agy_case "$profile" 1 'auth YELLOWPROBE' ERROR auth
     agy_case "$profile" 1 'invalid request YELLOWPROBE' ERROR invalid-request
@@ -980,6 +986,8 @@ SH
     agy_case "$profile" 1 $'oops\033[31m YELLOWPROBE\t\r\n' ERROR cli-error
     for phrase in 'retry after 123456789h YELLOWPROBE' 'resets in 2h YELLOWPROBE' \
       'resets 9am (YELLOWPROBE)' 'resets 9am (Yellowprobe/City)' 'resets in 123456789h' \
+      'resets 9am (America/YELLOWPROBE)' 'resets 9am (America/New_York) (Asia/YELLOWPROBE)' \
+      'resets at.' 'resets in hours' 'resets on (America/New_York)' \
       'resets in 3h please contact support' 'resets after 4h see the dashboard' \
       'resets monitor sunset marker' 'resets in 1h1h1h1h1h' \
       'resets in 1h 2h 3h 4h 5h 6h 7h 8h 9h 10h 11h 12h 13h 14h 15h 16h 17h 18h'; do

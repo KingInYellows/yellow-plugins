@@ -297,6 +297,13 @@ case $CLI_EXIT in
          || printf '%s\n' "$QUOTA_ETA" | LC_ALL=C tr -s ' ' '\n' | LC_ALL=C grep -qviE "$ETA_WORD"; then
         QUOTA_ETA="reset time not reported"
       fi
+      # Words alone are not a time ("resets at"), and a zone must be a real zoneinfo
+      # name, not just look like one. A host without zoneinfo reports no zoned time.
+      if ! printf '%s' "$QUOTA_ETA" | LC_ALL=C sed 's/([^)]*)//g' | LC_ALL=C grep -qiE '[0-9]|mon|tue|wed|thu|fri|sat|sun' \
+         || [ -n "$(printf '%s\n' "$QUOTA_ETA" | LC_ALL=C grep -oE '[(][A-Za-z_]+/[A-Za-z_/]+[)]' | tr -d '()' \
+              | while IFS= read -r ZONE; do [ -f "${TZDIR:-/usr/share/zoneinfo}/$ZONE" ] || printf 'unknown'; done)" ]; then
+        QUOTA_ETA="reset time not reported"
+      fi
       printf '[gemini-reviewer] Quota exhausted (%s) — returning QUOTA_EXHAUSTED\n' "$QUOTA_ETA" >&2
       printf 'verdict=QUOTA_EXHAUSTED\n'
       printf 'confidence=N/A\n'
