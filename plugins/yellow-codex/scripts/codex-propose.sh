@@ -187,6 +187,8 @@ state() {
   # The tree holds only a submodule's commit, so add each one's own state.
   submodules=''
   if [ -f .gitmodules ]; then
+    # The child shell expands the variable.
+    # shellcheck disable=SC2016
     submodules=$(CODEX_PROPOSE="$script" git submodule --quiet foreach \
       'bash "$CODEX_PROPOSE" state' 2>/dev/null) || return 1
     submodules=:$(printf '%s' "$submodules" | git hash-object --stdin) || return 1
