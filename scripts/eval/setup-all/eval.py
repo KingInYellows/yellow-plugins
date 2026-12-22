@@ -28,8 +28,12 @@ WRAPPER = r"""(
   } <<'YP_SETUP_bf02acac76a97d228f7868898460c602'
 ${CLAUDE_PLUGIN_ROOT}
 YP_SETUP_bf02acac76a97d228f7868898460c602
+  case "$_setup_root" in [A-Za-z]:[\\/]*) _setup_root=$(cygpath -m "$_setup_root") || exit 1 ;; esac
   while [ "${_setup_root%/}" != "$_setup_root" ]; do _setup_root=${_setup_root%/}; done
-  case "$_setup_root" in /*) ;; *) exit 1 ;; esac
+  case "$_setup_root" in
+    /* | [A-Za-z]:/*) ;;
+    *) printf 'Unsupported plugin path: %s\n' "$_setup_root" >&2; exit 1 ;;
+  esac
   case "$_setup_root/" in */./* | */../*) exit 1 ;; esac
   _dashboard="$_setup_root/lib/setup-all-dashboard.sh"
   if [ -L "$_setup_root" ] || [ -L "$_setup_root/lib" ] || [ -L "$_dashboard" ] ||
