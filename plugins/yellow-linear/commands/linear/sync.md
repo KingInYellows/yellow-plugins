@@ -31,15 +31,16 @@ repair path, or a fallback because native automation is unavailable.
 Determine the issue ID to sync:
 
 1. **If `$ARGUMENTS` provided:** Extract the issue ID by matching
-   `[A-Z]{2,5}-[0-9]{1,6}` within `$ARGUMENTS` (first match). Also check if
+   `[A-Z]{2,7}-[0-9]{1,6}` within `$ARGUMENTS` (first match with no
+   letter or digit directly before or after it). Also check if
    `$ARGUMENTS` contains `--after-submit` and note the flag for Step 5. If no
    issue ID can be extracted, report format error and stop.
 2. **Otherwise:** Extract from current branch name:
    ```bash
    git branch --show-current
    ```
-   Match pattern `[A-Z]{2,5}-[0-9]{1,6}` (case-sensitive) anywhere in the branch
-   name. Use first match.
+   Match pattern `[A-Z]{2,7}-[0-9]{1,6}` (case-sensitive) anywhere in the branch
+   name. Use the first match with no letter or digit directly before or after it.
 
 If no issue ID found, ask user via AskUserQuestion.
 

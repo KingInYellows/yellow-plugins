@@ -1,5 +1,35 @@
 # Changelog
 
+## 4.3.0
+
+### Minor Changes
+
+- [#2043](https://github.com/KingInYellows/yellow-plugins/pull/2043)
+  [`b034642`](https://github.com/KingInYellows/yellow-plugins/commit/b034642b7f0d1384b2bcc830d67318d1df32f4ef)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - review-gate:
+  hunters rate severity by impact rather than trigger frequency; a confirmed P2
+  correctness, security or reliability finding that its voter calls important is
+  rechecked by three P1 lenses and becomes P1 (Important) when two confirm
+  impact; dedup also merges near-duplicate titles on one line.
+
+### Patch Changes
+
+- [#2051](https://github.com/KingInYellows/yellow-plugins/pull/2051)
+  [`4a351b7`](https://github.com/KingInYellows/yellow-plugins/commit/4a351b7afb1d0d4338356fb361fd6b8f5ff2445f)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/flow:work`
+  collects its four pre-submit reviewers' findings from their final messages
+  instead of result files. The reviewers are read-only and could never write
+  those files, so every finding was lost and each reviewer was reported as
+  failed. The subagent failure convention now limits file handoffs to agents
+  that have a write tool.
+
+- [#2050](https://github.com/KingInYellows/yellow-plugins/pull/2050)
+  [`fccf6ce`](https://github.com/KingInYellows/yellow-plugins/commit/fccf6cef8ee452a4f2a70f8c4d5881f1407d44cb)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Linear issue
+  IDs with six- and seven-letter team keys are recognised whole:
+  `/linear:delegate CLAUDE-216` no longer looks up `LAUDE-216`. A longer key or
+  number is left unresolved instead of being cut.
+
 ## 4.2.0
 
 ### Minor Changes

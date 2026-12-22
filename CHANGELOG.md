@@ -13,6 +13,36 @@ and this project adheres to
 
 ---
 
+## [2.1.46] - 2026-12-21
+
+### Changed
+
+- **yellow-review 4.3.0** rates review-gate findings by impact, not by how often
+  the bug triggers. A confirmed P2 correctness, security or reliability finding
+  that its voter calls important gets three more checks, and becomes Important
+  when two of them confirm the impact. Near-duplicate findings on one line are
+  merged.
+
+### Fixed
+
+- **yellow-core 3.0.1** shows what the four pre-submit reviewers in `/flow:work`
+  found. The reviewers were told to write result files they had no permission to
+  write, so every finding was lost.
+- **yellow-linear 2.3.5, yellow-core 3.0.1, yellow-review 4.3.0 and gt-workflow
+  2.2.4** recognise Linear team keys of six and seven letters.
+  `/linear:delegate CLAUDE-216` no longer looks up `LAUDE-216`.
+- **yellow-goal 0.5.1** no longer kills the engine when `run-real` or
+  `run-target-bound` rejects its output. The engine finishes or stops cleanly
+  and saves its ledger and bundle, then the command reports the error.
+- **yellow-core 3.0.1** finds the research cache helpers in older
+  yellow-research installs. Its Context7 cache helper works for projects outside
+  Git on their own mount, and gives up on a stuck `claude plugin list` after 10
+  seconds.
+- **yellow-ruvector 2.1.3** lists its install library apart from the five
+  scripts in its docs.
+
+---
+
 ## [2.1.45] - 2026-12-13
 
 ### Breaking changes

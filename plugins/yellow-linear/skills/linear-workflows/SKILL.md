@@ -50,8 +50,10 @@ Examples:
 - `fix/ENG-456-login-redirect`
 - `refactor/ENG-789-api-cleanup`
 
-Issue ID extraction pattern: `[A-Z]{2,5}-[0-9]{1,6}` (case-sensitive, first
-match wins). Always validate the extracted ID via `get_issue` before use.
+Issue ID extraction pattern: `[A-Z]{2,7}-[0-9]{1,6}` (case-sensitive, first
+match wins). Linear team keys have at most seven characters; skip a match with a
+letter or digit directly before or after it, so a longer key is never cut to a
+shorter one. Always validate the extracted ID via `get_issue` before use.
 
 ## Issue Writing Tips
 
@@ -143,7 +145,7 @@ Do NOT hardcode status names. Always fetch valid statuses from
 
 All `$ARGUMENTS` values are user input and must be validated before use:
 
-- **Issue IDs:** Must match `^[A-Z]{2,5}-[0-9]{1,6}$` exactly. Reject anything
+- **Issue IDs:** Must match `^[A-Z]{2,7}-[0-9]{1,6}$` exactly. Reject anything
   else.
 - **Titles/descriptions:** Max 500 characters. Strip HTML tags before passing to
   API.
@@ -362,7 +364,7 @@ The writers (`smart-submit`, `gt-amend`, `/flow:work`) cannot call Linear, so
 the ID rule is text-only and identical in each of them (a content test pins the
 copies):
 
-Take the Linear ID only from the last path segment of the branch name, which must start with `[A-Z]{2,5}-[0-9]{1,6}` followed by `-` or the end of the name, or from the stack item's `Linear:` field; ignore IDs mentioned anywhere else.
+Take the Linear ID only from the last path segment of the branch name, which must start with `[A-Z]{2,7}-[0-9]{1,6}` followed by `-` or the end of the name, or from the stack item's `Linear:` field; ignore IDs mentioned anywhere else.
 
 End the commit body with `Part of <ISSUE-ID>`, or with `Closes <ISSUE-ID>` only
 on the one commit that completes the issue: the topmost stack item that carries
@@ -404,7 +406,7 @@ Always quote variables when handling Linear-derived data:
 ```bash
 # Extract issue ID from branch name
 branch_name="$(git branch --show-current)"
-issue_id="$(printf '%s' "$branch_name" | grep -oE '[A-Z]{2,5}-[0-9]{1,6}' | head -n1)"
+issue_id="$(printf '%s' "$branch_name" | grep -oE '(^|[^A-Za-z0-9])[A-Z]{2,7}-[0-9]{1,6}($|[^A-Za-z0-9])' | grep -oE '[A-Z]{2,7}-[0-9]{1,6}' | head -n1)"
 
 # Validate before use
 if [ -z "$issue_id" ]; then

@@ -6,8 +6,8 @@ Phase 3 of `plans/risk-tiered-review-pipeline.md` (CLAUDE-235). The upstream
 `code-review` job in `claude-code-review.yml` keeps running beside it as an
 independent lineage until the eval says it adds nothing.
 
-The review never approves or blocks. The job passes whatever it finds and is not
-part of `CI Status Summary`.
+The review never approves or blocks. The job passes whatever it finds, fails
+only when nothing was reviewed, and is not part of `CI Status Summary`.
 
 ## Modes
 
@@ -42,24 +42,30 @@ skipped, and so is any run when the secret is missing.
 4. `post` (advisory only) runs in a separate `comment` job, the only one with
    `pull-requests: write`, from the uploaded artifact. It creates or edits the
    comment that starts with `<!-- yellow-review:review-gate-ci -->`, and skips
-   when the PR head has moved past the reviewed commit.
+   when the PR head has moved past the reviewed commit. It then adds or removes
+   the `review-gate-not-run` label (below), creating the label if the repository
+   lost it. When the job stopped before `prepare` finished there is no artifact,
+   and `post` builds the "not reviewed" comment from the job's `REPO`, `PR` and
+   `HEAD` variables instead.
 
 A result is `complete` only when the eval would grade it. A hunter that returned
-`null` (in `-p`, a usage-limit wait fails the agent instead of pausing), an
-empty run or a malformed result is `incomplete`, and the comment says no finding
-means nothing about the rest of the change. A crash, timeout or reply without
-workflow JSON is `error` ("not reviewed") and fails the job, so the check shows
-it; findings and incomplete coverage never fail it. The comment ends with a
-`<!-- review-gate-status {...} -->` line (`head`, `tier`, `status`, `important`,
-and `cause` on an error) for a later merge-gate reader.
+`null` (in `-p`, a usage-limit wait fails the agent instead of pausing) or a
+malformed result is `incomplete`, and the comment says no finding means nothing
+about the rest of the change. A crash, timeout, reply without workflow JSON or
+run where every hunter failed is `error` ("not reviewed") and fails the job, so
+the check shows it; findings and partial coverage never fail it. The comment
+ends with a `<!-- review-gate-status {...} -->` line (`head`, `tier`, `status`,
+`important`, and `cause` on an error) for a later merge-gate reader.
 
 An `error` run names its cause instead of only an exit code. `usage-limit`
 matches Claude Code's exhaustion message ("You've hit your weekly limit · resets
 ...", "usage limit reached") in the JSON result or on stderr. Such a run ends in
 under a second at zero cost. `no-model-call` is any other stop with no turns and
-no cost, such as an expired token. The job writes an `::error` annotation, the
-comment opens with "not reviewed", and in advisory mode the `comment` job adds
-the `review-gate-not-run` label. A later run that reviews the PR removes it, so
+no cost, such as an expired token. `no-reviewer` is a workflow that finished
+with every hunter failed, most often a limit reached mid-run. `setup` is a job
+that left no artifact. The job writes an `::error` annotation, the comment opens
+with "not reviewed", and in advisory mode the `comment` job adds the
+`review-gate-not-run` label. A later run that reviews the PR removes it, so
 `is:pr is:merged label:review-gate-not-run` lists PRs that merged without a
 review. On 2026-12-13 every run failed this way and PRs #2026 to #2038 merged
 with only "claude exited 1" to show for it.

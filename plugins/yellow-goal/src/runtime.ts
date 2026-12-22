@@ -3,11 +3,13 @@ import { rmSync } from 'node:fs';
 import { GoalEngineError, type GoalErrorLocalCause } from './errors.js';
 import { PINNED_ENGINE_VERSION } from './pin.js';
 import {
+  APPROVED_RUN_SIGKILL_GRACE_MS,
   buildChildEnv,
   createOperationScratchDir,
   spawnProtocolChild,
   type ProtocolChildLimits,
   type ProtocolChildResult,
+  type SpawnProtocolChildOptions,
 } from './provider-process.js';
 import {
   CONSUMER_LIMITS,
@@ -32,6 +34,7 @@ import {
 } from './provider-protocol.js';
 import type { SpawnEngine, SpawnResult } from './spawn.js';
 import { resolveEngineBin } from './spawn.js';
+import { SpendWatch } from './spend-watch.js';
 import { validateTargetManifest } from './target-manifest.js';
 import {
   TargetRunStreamValidator,
@@ -1147,7 +1150,11 @@ async function runRealPhases(
   function runChild(
     argv: readonly string[],
     limits: ProtocolChildLimits,
-    onStdout?: (chunk: Buffer) => void
+    onStdout?: (chunk: Buffer) => void,
+    approvedRun: Pick<
+      SpawnProtocolChildOptions,
+      'killGraceMs' | 'tapStdout' | 'onOutputFailure'
+    > = {}
   ): Promise<ProtocolChildResult> {
     assertForwardingOnly(argv);
     return spawnProtocolChild({
@@ -1158,6 +1165,7 @@ async function runRealPhases(
       signal: controller.signal,
       limits,
       ...(onStdout !== undefined ? { onStdout } : {}),
+      ...approvedRun,
     });
   }
 
@@ -1245,17 +1253,24 @@ async function runRealPhases(
     '--',
     input.request,
   ];
+  const maxRecordBytes = Math.min(
+    CONSUMER_LIMITS.maxEventBytes,
+    capabilities.limits.maxEventBytes
+  );
   const framer = new JsonLinesFramer({
-    maxRecordBytes: Math.min(
-      CONSUMER_LIMITS.maxEventBytes,
-      capabilities.limits.maxEventBytes
-    ),
+    maxRecordBytes,
     maxTotalBytes: CONSUMER_LIMITS.maxStdoutBytes,
   });
-  const validator =
-    'baseSha' in input
-      ? new TargetRunStreamValidator(validateTargetManifest(manifest, input))
-      : new RealRunStreamValidator();
+  const target =
+    'baseSha' in input ? validateTargetManifest(manifest, input) : undefined;
+  const validator = target
+    ? new TargetRunStreamValidator(target)
+    : new RealRunStreamValidator();
+  // A v2 run makes one attempt.
+  const spendWatch = new SpendWatch(
+    target ?? { maxAttempts: 1 },
+    maxRecordBytes
+  );
   if ('baseSha' in input && input.preview) {
     return {
       engineVersion,
@@ -1275,7 +1290,17 @@ async function runRealPhases(
     );
   }
   const onStdout = (chunk: Buffer): void => {
-    for (const record of framer.push(chunk)) validator.accept(record);
+    for (const record of framer.records(chunk)) validator.accept(record);
+  };
+  // The run consumes a one-use approval and can spend money, so output this
+  // validator rejects must not SIGKILL it mid-attempt: the engine still has to
+  // stop its workers and write its ledger and bundle. A run that announced the
+  // approved identity finishes under its own caps. One that never did, or that
+  // reports spend past the approval at any point, is asked to stop.
+  let outputFailed = false;
+  const onOutputFailure = (): 'finish' | 'stop' => {
+    outputFailed = true;
+    return validator.started && !spendWatch.exceeded ? 'finish' : 'stop';
   };
   let runResult: ProtocolChildResult;
   try {
@@ -1285,11 +1310,22 @@ async function runRealPhases(
         maxStdoutBytes: CONSUMER_LIMITS.maxStdoutBytes,
         maxStderrBytes: CONSUMER_LIMITS.maxStderrBytes,
       },
-      onStdout
+      onStdout,
+      {
+        killGraceMs: APPROVED_RUN_SIGKILL_GRACE_MS,
+        tapStdout: (chunk) => spendWatch.push(chunk),
+        onOutputFailure,
+      }
     );
   } catch (err) {
     attachRunDiagnostics(
-      err,
+      outputFailed && err instanceof GoalEngineError
+        ? new GoalEngineError(
+            err.code,
+            `${err.message}. The approval may be used and money spent: check the spend ledger and bundle before another run`,
+            { localCause: err.localCause }
+          )
+        : err,
       validator.snapshot.runId,
       validator.snapshot.eventCount
     );

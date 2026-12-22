@@ -55,8 +55,8 @@ git branch --show-current
 
 If git exits non-zero or is unavailable (exit code 127), report: '[linear-issue-loader] Not in a git repository or git not available. Provide the issue ID explicitly.' and stop.
 
-Extract the first match of pattern `[A-Z]{2,5}-[0-9]{1,6}` (case-sensitive) from
-the branch name.
+Extract the first match of pattern `[A-Z]{2,7}-[0-9]{1,6}` (case-sensitive) from
+the branch name, with no letter or digit directly before or after it.
 
 If no issue ID found or the branch name cannot be determined (for example, in a
 detached HEAD state or when git metadata is unavailable):

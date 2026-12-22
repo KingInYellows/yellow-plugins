@@ -1,5 +1,20 @@
 # yellow-goal
 
+## 0.5.1
+
+### Patch Changes
+
+- [#2057](https://github.com/KingInYellows/yellow-plugins/pull/2057)
+  [`3184f6b`](https://github.com/KingInYellows/yellow-plugins/commit/3184f6b2a65c84ea75be547afb43d2cff0403355)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - yellow-goal:
+  `run-real` and `run-target-bound` no longer SIGKILL the engine when its output
+  is rejected. The approval is already used by then, so the engine finishes (or
+  stops cleanly) and writes its ledger and bundle before the command reports the
+  protocol error.
+
+  yellow-core: the Context7 cache helper works for projects outside Git on their
+  own mount and gives up on a stuck `claude plugin list` after 10 seconds.
+
 ## 0.5.0
 
 ### Minor Changes
