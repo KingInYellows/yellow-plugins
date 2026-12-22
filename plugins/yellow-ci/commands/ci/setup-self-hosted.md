@@ -357,11 +357,13 @@ options:
 - **Select individually**
 - **Cancel**
 
-For **Select individually**, ask once more, "Which rows should be applied?",
-with one multi-select option per row (`Row 1: ci.yml / build`), four to a
-question. Above 16 rows, offer **Enter row numbers** and **Cancel** and take the
-numbers from the free-text answer. Out-of-range or unreadable numbers count as
-Cancel.
+For **Select individually**, ask once more with multi-select questions, one
+option per row (`Row 1: ci.yml / build`). A question takes two to four options
+and its text must be unique, so name the range: "Which of rows 1-4 should be
+applied?". Split five rows as 3 and 2, never 4 and 1. With a single row, leave
+out **Select individually** above. Above 16 rows, offer **Enter row numbers** and
+**Cancel** and take the numbers from the free-text answer. Out-of-range or
+unreadable numbers count as Cancel.
 
 Only an answer the user gave to this question approves a change. On Cancel, a
 missing or unclear answer, or an error from AskUserQuestion, output "No changes

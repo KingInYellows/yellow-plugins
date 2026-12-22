@@ -146,6 +146,52 @@ unchanged() { cmp "$WORK/before.yml" "$CI"; }
   [ "$(field '.skipped | length')" = 3 ]
 }
 
+@test "a symlinked workflows directory, binary and oversize files are skipped" {
+  printf 'jobs:\n  build:\n    runs-on: ubuntu-latest\n\0' > .github/workflows/nul.yml
+  { cat "$CI"; head -c 1048576 /dev/zero | tr '\0' '#'; } > .github/workflows/big.yml
+  preview "$(rec build '"fast"' ubuntu-latest .github/workflows/nul.yml)" \
+    "$(rec build '"fast"' ubuntu-latest .github/workflows/big.yml)"
+  [ "$(field '.skipped[0].reason')" = "not UTF-8 text" ]
+  [ "$(field '.skipped[1].reason')" = "not a regular file within the size limit" ]
+  mv .github/workflows "$WORK/elsewhere"
+  ln -s "$WORK/elsewhere" .github/workflows
+  preview "$(rec build '"fast"')"
+  [ "$(field '.skipped[0].reason')" = "path goes through a symlink" ]
+}
+
+@test "apply keeps the file mode" {
+  chmod 640 "$CI"
+  preview "$(rec build '"fast"')"
+  run node "$HELPER" apply --plan "$(field .plan)" --rows 1
+  [ "$(field .status)" = applied ]
+  [ -n "$(find "$CI" -perm 640)" ]
+}
+
+@test "two applies of one plan have one winner" {
+  preview "$(rec build '"fast"')"
+  plan="$(field .plan)"
+  node "$HELPER" apply --plan "$plan" --rows 1 > "$WORK/a" &
+  node "$HELPER" apply --plan "$plan" --rows 1 > "$WORK/b" || true
+  wait || true
+  [ "$(cat "$WORK/a" "$WORK/b" | jq -r .status | sort | tr '\n' ' ')" = "applied refused " ]
+}
+
+@test "a workflow that is not valid YAML is skipped when a parser exists" {
+  python3 -c 'import yaml' 2>/dev/null || skip "PyYAML is not installed"
+  printf 'bad: [\n' >> "$CI"
+  preview "$(rec build '"fast"')"
+  [ "$(field '.skipped[0].reason')" = "workflow is not valid YAML" ]
+}
+
+@test "without a YAML parser the preview says so" {
+  mkdir "$WORK/bin"
+  ln -s "$(command -v node)" "$WORK/bin/node"
+  rec_json="{\"schema\":1,\"recommendations\":[$(rec build '"fast"')]}"
+  run env PATH="$WORK/bin" "$WORK/bin/node" "$HELPER" preview <<<"$rec_json"
+  [ "$(field .yaml_check)" = structure-only ]
+  [ "$(field '.rows | length')" = 1 ]
+}
+
 @test "labels that could change the YAML are skipped or quoted" {
   preview "$(rec build '"fast\n    env: x"')"
   [ "$(field '.skipped[0].reason')" = "recommended labels are not simple" ]

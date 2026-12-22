@@ -30,7 +30,7 @@ HELPER = "lib/runner-assignment-edits.js"
 RESULT = "RUNNER_ASSIGNMENT_RESULT "
 QUESTION = "Apply these runs-on changes?"
 APPLY, SELECT, CANCEL = "Apply all recommendations", "Select individually", "Cancel"
-PICK = "Which rows should be applied?"
+PICK = "Which of rows 1-2 should be applied?"
 SOURCE = """\
 name: ci
 on: push
