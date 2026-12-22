@@ -244,7 +244,8 @@ under "Applied".
 
 #### Consolidate or Replace
 
-1. Build a `<consolidation-context>` block containing:
+1. Record each source entry's digest with `git hash-object <path>`, just before
+   you read it. Then build a `<consolidation-context>` block containing:
    - the source entries' full bodies (sanitized: replace `&` with
      `&amp;`, then `<` with `&lt;`, then `>` with `&gt;`)
    - the user's stated rationale (if provided via the "Other" option)
@@ -265,9 +266,9 @@ under "Applied".
 4. If the saved path is itself one of the sources, `/flow:compound` amended that
    entry. For Consolidate, leave it live and archive only the others. For
    Replace, archive nothing and record "source amended, not replaced".
-   Read each remaining source entry again. One that no longer matches the body
-   sent in item 1 changed during the approval: leave it live and record "kept,
-   changed since the draft". Archive the others: `mv` from
+   Run `git hash-object` on each remaining source entry again. One whose digest
+   differs from item 1 changed during the approval: leave it live and record
+   "kept, changed since the draft". Archive the others: `mv` from
    `docs/solutions/<category>/<slug>.md` to
    `docs/solutions/archived/<category>/<slug>.md`. Preserve the
    directory structure — `archived/` mirrors the live tree's
