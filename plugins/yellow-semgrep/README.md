@@ -54,7 +54,7 @@ verify MCP tool availability.
 
 | Agent | Description |
 |---|---|
-| `finding-fixer` | Deterministic autofix first, LLM fallback for complex fixes |
+| `finding-fixer` | Proposes a fix when a rule has no usable autofix; the command asks and applies it |
 | `scan-verifier` | Post-fix re-scan; flags findings at modified lines as a warning (no pre-fix baseline) |
 
 ## Skills

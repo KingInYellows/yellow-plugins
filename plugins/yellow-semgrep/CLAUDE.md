@@ -127,7 +127,8 @@ Layer 3: LIFECYCLE (write state)  → REST API for triage mutations
 
 ### Agents (2)
 
-- `finding-fixer` — Deterministic autofix first, LLM fallback for complex fixes
+- `finding-fixer` — Proposes a fix when a rule has no usable autofix. Read-only:
+  agents cannot reach the user, so `/semgrep:fix` asks and applies
 - `scan-verifier` — Post-fix re-scan; flags findings at modified lines as a
   WARNING (no pre-fix baseline — not proven regressions)
 
