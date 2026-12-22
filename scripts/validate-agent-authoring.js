@@ -1533,10 +1533,6 @@ const SKILL_DISPATCH_KNOWN_FAILURES = new Map([
     'yellow-core/commands/flow/pick-next-shell.md',
     new Set(['flow:expand-shell', 'flow:deepen-plan', 'flow:compound']),
   ],
-  [
-    'yellow-core/commands/flow/plan.md',
-    new Set(['flow:spec', 'flow:work', 'flow:deepen-plan']),
-  ],
   ['yellow-core/commands/flow/review.md', new Set(['review:pr'])],
   ['yellow-core/commands/flow/work.md', new Set(['linear:sync', 'review:pr'])],
   [
