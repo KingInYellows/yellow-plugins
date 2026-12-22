@@ -68,8 +68,8 @@ there is no such issue, treat the branch as having no ID. If the call
 fails for another reason, report the failure and stop.
 
 Names such as `test-3` can match an unrelated issue, so don't comment on an issue
-found this way. Report its ID and title, ask the caller to confirm it with the
-user and start you again with that ID, and stop.
+found this way. Report only its ID, ask the caller to confirm it with the user
+and start you again with that ID, and stop.
 
 If no issue ID found, report that the branch names no Linear issue, ask the
 caller to start you again with an issue ID in the request, and stop.

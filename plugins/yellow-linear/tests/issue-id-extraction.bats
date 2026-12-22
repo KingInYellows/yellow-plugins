@@ -94,7 +94,7 @@ skill_id() { branch_id "$SKILL_MD" '^issue_id="\$\(printf' branch_name issue_id 
   [[ "$tools" != *AskUserQuestion* ]]
   grep -qF 'Proposed, not applied:' "$agent"
   text=$(tr '\n' ' ' <"$agent" | tr -s ' ')
-  [[ "$text" == *"don't comment on an issue found this way"* ]]
+  [[ "$text" == *"don't comment on an issue found this way. Report only its ID"* ]]
 }
 
 @test "/flow:plan keeps only whole issue IDs" {

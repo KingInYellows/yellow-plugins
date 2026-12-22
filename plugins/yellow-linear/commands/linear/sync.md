@@ -46,7 +46,10 @@ Determine the issue ID to sync:
    branch names Linear copies: `[A-Za-z]{2,7}-[0-9]{1,6}` at its start, followed
    by `-` or the end of the name, uppercased. It may be an ordinary name such as
    `fix-12`, so it counts only if `get_issue` returns an issue with exactly that
-   identifier. If there is no such issue, treat the branch as having no ID.
+   identifier. If there is no such issue, treat the branch as having no ID; if
+   the call fails for another reason, report the failure and stop. The match may
+   still be an unrelated issue, so confirm it with the user via AskUserQuestion
+   before Step 4.
 
 If no issue ID found, ask user via AskUserQuestion.
 
