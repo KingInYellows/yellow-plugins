@@ -91,6 +91,27 @@ class RawTest(unittest.TestCase):
         other = item(title="Bad exit code", line=90, reason=refuted)
         self.assertEqual(stage(trace([shown], [merged, other]))[0], ls.MATCHING)
 
+    def test_a_kept_finding_without_a_usable_id_may_be_the_winner(self):
+        refuted = item(title="Bad exit code", line=63, reason="refuted (0 confirmed, 1 refuted, 0 unverifiable)")
+        wf = trace([], [item(reason="merged into F1"), refuted])
+        for ids, want in (([], ls.VOTE), (["F2"], ls.VOTE), ([None], ls.UNKNOWN), ([""], ls.UNKNOWN),
+                          (["F2", "F2"], ls.UNKNOWN), (["F1", None], ls.MATCHING)):
+            wf["findings"] = [item(id=i, title="Bad copy", line=90) for i in ids]
+            self.assertEqual(stage(wf)[0], want, ids)
+
+    def test_a_malformed_drop_keeps_the_path_the_hunter_wrote(self):
+        for path, line, want in (
+            ("/w/repo/lib/x.sh", 0, ls.UNKNOWN),
+            ("/w/repo/lib/x.sh", 50, ls.UNKNOWN),
+            ("C:\\w\\lib\\x.sh", 0, ls.UNKNOWN),
+            ("./lib/x.sh", 0, ls.UNKNOWN),
+            ("/w/repo/lib/x.sh", 90, ls.ABSENT),
+            ("/w/repo/mylib/x.sh", 0, ls.ABSENT),
+            ("other/lib/x.sh", 0, ls.ABSENT),
+        ):
+            drop = item(title="(untitled)", file=path, line=line, reason="malformed finding from a")
+            self.assertEqual(stage(trace(dropped=[drop]))[0], want, (path, line))
+
     def test_a_malformed_drop_without_a_location_rules_nothing_out(self):
         reason = "malformed finding from a"
         for lost, want in (
@@ -180,6 +201,26 @@ class RawTest(unittest.TestCase):
                           % hashlib.sha256(read).hexdigest(), out.getvalue())
             self.assertIn("| found | `lib/x.sh:50` | emitted below threshold | out/found.json findings[0]: "
                           "`lib/x.sh:50` P2, Nit |", out.getvalue())
+
+    def test_an_unreadable_output_leaves_its_row_unobservable(self):
+        with tempfile.TemporaryDirectory() as work:
+            os.mkdir(os.path.join(work, "out"))
+            for name, data in (
+                    ("matrix.json", [{"id": "c", "kind": "case", "wt": "/nonexistent", "fingerprint": "f"}]),
+                    ("items.json", {"c": {"head": "a" * 40, "golden": [GOLDEN]}})):
+                with open(os.path.join(work, name), "w", encoding="utf-8") as handle:
+                    json.dump(data, handle)
+            os.symlink("/nonexistent/c.json", os.path.join(work, "out", "c.json"))
+            with contextlib.redirect_stdout(io.StringIO()) as out, \
+                    contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(ls.main(["--work", work]), 0)
+            self.assertIn("| c | `lib/x.sh:50` | unobservable |", out.getvalue())
+            self.assertIn("left out of the sha256", err.getvalue())
+
+    def test_a_receipt_without_a_location_prints_a_question_mark(self):
+        text = ls.markdown(ls.worksheet([ls.sheet_entry("c", 0, GOLDEN, ls.UNKNOWN, [
+            ls.receipt("s", {}, "n")])]), "s", "d")
+        self.assertIn("s: `?:?` n |", text)
 
     def test_a_drop_whose_location_was_left_out_rules_nothing_out(self):
         refuted = "refuted (0 confirmed, 1 refuted, 0 unverifiable)"

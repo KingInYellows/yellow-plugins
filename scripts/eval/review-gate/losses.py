@@ -59,7 +59,12 @@ def text_matches(golden, entry):
 
 
 def same_file(golden, entry):
-    return os.path.normpath(str(entry.get("file") or "")) == os.path.normpath(golden["file"])
+    """A malformed drop keeps the path as the hunter wrote it, which may be absolute."""
+    path = str(entry.get("file") or "").replace("\\", "/")
+    want = os.path.normpath(golden["file"])
+    absolute = re.match(r"/|[A-Za-z]:/", path)
+    path = os.path.normpath(path)
+    return path == want or bool(absolute and path.endswith("/" + want))
 
 
 def lost_details(golden, entry):
@@ -140,6 +145,10 @@ def attribute_raw(golden, wf, file_lines, source):
         # merged, name each other.
         shown = {"merged into %s" % f.get("id") for f in wf["findings"]} | {"dismissed earlier"}
         lost = {r["note"] for r in located[MATCHING]} - shown
+        ids = [f.get("id") for f in wf["findings"]]
+        if lost and (not all(isinstance(i, str) and i for i in ids) or len(set(ids)) != len(ids)):
+            # The winner may be a finding the parent's reply left without its id.
+            return UNKNOWN, located[MATCHING]
         if len(lost) == 1 and len(ranked) == 1 and any(
                 r["note"] in lost and abs(r["line"] - ranked[0]["line"]) <= MERGE_REACH
                 for r in located[MATCHING]):
@@ -287,16 +296,20 @@ def input_files(work):
 
 
 def digest_of(paths):
-    """sha256 of the bytes of all paths in turn, as `cat paths | sha256sum` prints."""
+    """sha256 of the bytes of all paths in turn, as `cat paths | sha256sum` prints.
+    Like cat, it names a file it cannot read and goes on: that row is incomplete."""
     total = hashlib.sha256()
     for path in paths:
-        with open(path, "rb") as handle:
-            total.update(handle.read())
+        try:
+            with open(path, "rb") as handle:
+                total.update(handle.read())
+        except OSError as error:
+            print("losses: left out of the sha256: %s" % error, file=sys.stderr)
     return total.hexdigest()
 
 
 def cell(value):
-    return re.sub(r"\s+", " ", str(value)).replace("|", "\\|")
+    return re.sub(r"\s+", " ", "?" if value is None else str(value)).replace("|", "\\|")
 
 
 def markdown(sheet, source, digest):
@@ -306,7 +319,7 @@ def markdown(sheet, source, digest):
     lines += ["| total | %d |" % sheet["golden_total"], "",
               "| Case | Golden location | Stage | Receipts |", "| --- | --- | --- | --- |"]
     for e in sheet["entries"]:
-        proof = "<br>".join("%s: `%s:%s` %s" % (r["source"], cell(r["path"]), r["line"], cell(r["note"]))
+        proof = "<br>".join("%s: `%s:%s` %s" % (r["source"], cell(r["path"]), cell(r["line"]), cell(r["note"]))
                             for r in e["receipts"])
         lines.append("| %s | `%s:%s` | %s | %s |" % (e["id"], cell(e["file"]), e["line"], e["stage"], proof))
     if not sheet["distinguishes_losses"]:
