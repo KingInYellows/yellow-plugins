@@ -64,6 +64,13 @@ agreement) as independent observable-data checks, never copied engine schemas.
 credential-free scratch HOME/TMPDIR, bounded stdout/stderr bytes, one absolute
 deadline and AbortSignal shared by the `version`, `capabilities` and `run`
 phases, SIGTERM then SIGKILL after 5 s, exactly-once settlement.
+An approved run (`run-real`, `run-target-bound`) has used its approval, so
+rejected or oversized output never SIGKILLs it. After a valid `run.start` the
+engine finishes under its own caps. Before one, it gets SIGTERM. It also gets
+SIGTERM when any spend record, even one after the rejected output, goes past the
+approved attempts or v3 budget (`src/spend-watch.ts`). SIGKILL waits
+30 s, because the engine gives its own process groups 5 s. The command still
+reports the protocol error, never success. Stub runs and probes are killed.
 `runtime.runStub` applies the error precedence: transport, then a local
 cancellation/deadline with a valid terminal agreement, then incompatible/invalid
 protocol, then the engine terminal (`GOAL_RUN_*`). Results carry only the

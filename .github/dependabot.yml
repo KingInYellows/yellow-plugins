@@ -12,7 +12,9 @@ updates:
       interval: monthly
     # claude-code-action is bumped by hand: the token-hardening comments in
     # claude-code-review.yml are written against its pin. The ignore also
-    # covers claude.yml, so bump the pin in both workflows together.
+    # covers claude.yml, so bump the pin in both workflows and in the
+    # template in plugins/yellow-core/lib/claude-web-workflow.py together.
+    # That template's checkout pin is invisible to Dependabot; bump it too.
     ignore:
       - dependency-name: anthropics/claude-code-action
     # Minor and patch bumps share one PR; a major bump opens its own.

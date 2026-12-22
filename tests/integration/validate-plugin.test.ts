@@ -136,6 +136,23 @@ describe('validate-plugin baseline (regression net)', () => {
     rmSync(tmpRoot, { recursive: true, force: true });
   });
 
+  it('rejects files in a top-level bin/ but not an empty one', () => {
+    writePluginManifest(pluginDir, VALID_BASE_MANIFEST);
+    mkdirSync(join(pluginDir, 'bin'));
+    expect(runValidator(pluginDir).status).toBe(0);
+    writeFileSync(join(pluginDir, 'bin', 'run.sh'), 'x\n', 'utf8');
+    const result = runValidator(pluginDir);
+    expect(result.status).toBe(1);
+    expect(result.stderr + result.stdout).toContain('bin/: not allowed');
+  });
+
+  it('rejects a symlinked bin/', () => {
+    writePluginManifest(pluginDir, VALID_BASE_MANIFEST);
+    mkdirSync(join(pluginDir, 'scripts'));
+    symlinkSync('scripts', join(pluginDir, 'bin'));
+    expect(runValidator(pluginDir).status).toBe(1);
+  });
+
   it('passes a minimal valid manifest', () => {
     writePluginManifest(pluginDir, VALID_BASE_MANIFEST);
     const { status, stdout } = runValidator(pluginDir);

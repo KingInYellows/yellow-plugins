@@ -42,16 +42,47 @@ plugin_list_json() {
 }
 # <<< generated: plugin-list-json <<<
 
+# Bound each `claude plugin list` call above: a stuck CLI must be a cache miss,
+# not a stuck agent. A CLI shim's child, even one that ignores SIGTERM, would
+# hold the captured output open, so perl sends SIGKILL to the whole process
+# group. timeout(1) is only the fallback without perl: stock macOS lacks it, and
+# the uutils one (Ubuntu 26.04) kills only its direct child.
+_TIMEOUT=$(command -v timeout || command -v gtimeout || true)
+claude() {
+  local limit="${RESEARCH_HELPER_LIST_TIMEOUT:-10}"
+  if command -v perl >/dev/null 2>&1; then
+    perl -e '
+      my $limit = shift;
+      my $pid = fork;
+      exit 125 unless defined $pid;
+      if (!$pid) { setpgrp; exec { $ARGV[0] } @ARGV; exit 127 }
+      $SIG{ALRM} = sub { kill "KILL", -$pid; exit 124 };
+      alarm $limit;
+      waitpid $pid, 0;
+      exit($? & 127 ? 1 : $? >> 8);
+    ' "$limit" claude "$@"
+  elif [ -n "$_TIMEOUT" ]; then
+    "$_TIMEOUT" -s KILL "$limit" claude "$@"
+  else
+    return 127
+  fi
+}
+
 # Installation records outlive workspace disables. Require a positive answer
 # for this exact plugin ID before consulting the registry or scanning versions.
 # An explicit session directory can have its own settings and install scope.
 # Without one, a Bash call's current subdirectory is not a session boundary.
 PROJECT=$(cd -P -- "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null && pwd -P) || exit 0
-# Only Git's explicit no-repository result permits a standalone session.
+# Only Git's explicit no-repository result permits a standalone session. Git
+# words it differently when the search ends at a mount point.
 # Other errors (including unsafe ownership) leave root settings unknown.
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_PREFIX GIT_CEILING_DIRECTORIES
 if ! REPO_ROOT=$(LC_ALL=C git -C "$PROJECT" rev-parse --show-toplevel 2>&1); then
-  [ "$REPO_ROOT" = 'fatal: not a git repository (or any of the parent directories): .git' ] || exit 0
+  case "$REPO_ROOT" in
+    'fatal: not a git repository (or any of the parent directories): .git') ;;
+    'fatal: not a git repository (or any parent up to mount point '*$'\nStopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).') ;;
+    *) exit 0 ;;
+  esac
   REPO_ROOT="$PROJECT"
 fi
 [ -n "$REPO_ROOT" ] && [ -d "$REPO_ROOT" ] || exit 0
@@ -148,6 +179,20 @@ _active_research_version() {
   printf '%s' "$ver"
 }
 
+# Prints the helper's path inside one yellow-research install. Versions before
+# the bin/ -> scripts/ move keep the helpers in bin/, and the two plugins
+# update independently.
+_helper_in() {
+  local sub
+  for sub in scripts bin; do
+    if [ -f "$1/$sub/$HELPER" ]; then
+      printf '%s' "$1/$sub/$HELPER"
+      return 0
+    fi
+  done
+  return 1
+}
+
 # Sets TARGET (helper path) and RESOLVED_MKT (marketplace) in this shell, so
 # call it directly, never inside $(...).
 _resolve_research_helper() {
@@ -168,29 +213,24 @@ _resolve_research_helper() {
   _research_enabled "$RESOLVED_MKT" || return 1
   if [ -n "$ENABLED_INSTALL" ]; then
     [ "${ENABLED_INSTALL%/*}" = "$real" ] || return 1
-    [ -f "$ENABLED_INSTALL/scripts/$HELPER" ] || return 1
-    TARGET="$ENABLED_INSTALL/scripts/$HELPER"
-    return 0
+    TARGET=$(_helper_in "$ENABLED_INSTALL")
+    return
   fi
   ver=$(_active_research_version "$cache")
   rc=$?
   if [ "$rc" -eq 0 ]; then
-    [ -f "$cache/$ver/scripts/$HELPER" ] || return 1
-    TARGET="$cache/$ver/scripts/$HELPER"
-    return 0
+    TARGET=$(_helper_in "$cache/$ver")
+    return
   fi
   [ "$rc" -eq 2 ] && return 1
   ver=$(for dir in "$cache"/*/; do
     [ -d "$dir" ] || continue
     name="${dir%/}"
     name="${name##*/}"
-    [[ "$name" =~ ^[0-9]+(\.[0-9]+)*$ ]] && [ -f "$dir/scripts/$HELPER" ] && printf '%s\n' "$name"
+    [[ "$name" =~ ^[0-9]+(\.[0-9]+)*$ ]] && _helper_in "$dir" >/dev/null && printf '%s\n' "$name"
   done | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
-  if [ -n "$ver" ] && [ -f "$cache/$ver/scripts/$HELPER" ]; then
-    TARGET="$cache/$ver/scripts/$HELPER"
-    return 0
-  fi
-  return 1
+  [ -n "$ver" ] || return 1
+  TARGET=$(_helper_in "$cache/$ver")
 }
 
 _resolve_research_helper || exit 0

@@ -94,6 +94,33 @@ EOF
   [ "$output" = "active:react" ]
 }
 
+@test "an install from before the scripts move still resolves its bin helpers" {
+  export CLAUDE_PLUGIN_ROOT="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  local res="$TMP/cache/yellow-plugins/yellow-research"
+  mkdir -p "$CLAUDE_PLUGIN_ROOT"
+  make_stub_helper "$res/1.4.0" lc-cache-lookup old
+  mv "$res/1.4.0/scripts" "$res/1.4.0/bin"
+  # Version scan, without a registry or an installPath.
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ "$output" = "old:react" ]
+  # Active registry version.
+  jq -n --arg path "$res/1.4.0" \
+    '{plugins:{"yellow-research@yellow-plugins":[{scope:"user",installPath:$path}]}}' \
+    >"$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$output" = "old:react" ]
+  # Enabled installPath.
+  LIST_JSON=$(jq -n --arg path "$res/1.4.0" \
+    '[{id:"yellow-research@yellow-plugins",scope:"user",enabled:true,installPath:$path}]')
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$output" = "old:react" ]
+  # scripts/ wins when an install has both.
+  make_stub_helper "$res/1.4.0" lc-cache-lookup new
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$output" = "new:react" ]
+}
+
 @test "a missing, malformed or foreign enabled path cannot fall back to the cache" {
   export CLAUDE_PLUGIN_ROOT="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
   local res="$TMP/cache/yellow-plugins/yellow-research" path
@@ -426,6 +453,61 @@ EOF2
     [ "$status" -eq 0 ]
     [ -z "$output" ]
     [ ! -e "$LIST_LOG" ]
+  done
+}
+
+@test "a search that Git ends at a mount point is a standalone session" {
+  export CLAUDE_PROJECT_DIR="$TMP/project"
+  export CLAUDE_PLUGIN_ROOT="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  export GIT_MESSAGE
+  local boundary='fatal: not a git repository (or any parent up to mount point /mnt)'
+  mkdir -p "$CLAUDE_PROJECT_DIR" "$CLAUDE_PLUGIN_ROOT"
+  make_stub_helper "$TMP/cache/yellow-plugins/yellow-research/1.4.0" lc-cache-lookup active
+  printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "$GIT_MESSAGE" >&2' 'exit 128' >"$TMP/bin/git"
+  chmod +x "$TMP/bin/git"
+  GIT_MESSAGE="$boundary"$'\n''Stopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).'
+  run bash "$RUNNER" lc-cache-lookup react
+  [ "$status" -eq 0 ]
+  [ "$output" = "active:react" ]
+  [ "$(cat "$LIST_LOG")" = "$CLAUDE_PROJECT_DIR" ]
+  rm "$LIST_LOG"
+  for GIT_MESSAGE in "$boundary" "$boundary"$'\n''fatal: something else'; do
+    run bash "$RUNNER" lc-cache-lookup react
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+    [ ! -e "$LIST_LOG" ]
+  done
+}
+
+@test "a plugin list that never answers is a miss within the time limit" {
+  export CLAUDE_PROJECT_DIR="$TMP/project"
+  export CLAUDE_PLUGIN_ROOT="$TMP/cache/yellow-plugins/yellow-core/2.18.1"
+  export RESEARCH_HELPER_LIST_TIMEOUT=1
+  mkdir -p "$CLAUDE_PROJECT_DIR" "$CLAUDE_PLUGIN_ROOT"
+  make_stub_helper "$TMP/cache/yellow-plugins/yellow-research/1.4.0" lc-cache-lookup active
+  local answering tool run_path hang
+  answering=$(cat "$TMP/bin/claude")
+  # A PATH without perl, so the runner falls back to timeout.
+  mkdir "$TMP/tools"
+  for tool in bash cat dirname git jq sleep sort tail timeout; do
+    ln -s "$(type -P "$tool")" "$TMP/tools/$tool"
+  done
+  # With perl, a child that ignores SIGTERM and holds the captured output open
+  # is killed too. The fallback only promises to kill the CLI itself, because
+  # uutils timeout (Ubuntu 26.04) leaves its children alive.
+  # Only the runner gets the short PATH: bats needs rm for its own cleanup.
+  for run_path in "$PATH" "$TMP/bin:$TMP/tools"; do
+    hang='(trap "" TERM; exec sleep 30)'
+    [ "$run_path" = "$PATH" ] || hang='exec sleep 30'
+    printf '%s\n' "$answering" >"$TMP/bin/claude"
+    run env PATH="$run_path" bash "$RUNNER" lc-cache-lookup react
+    [ "$output" = "active:react" ]
+    printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "$LIST_JSON"' "$hang" 'exit 0' >"$TMP/bin/claude"
+    SECONDS=0
+    run env PATH="$run_path" bash "$RUNNER" lc-cache-lookup react
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+    [ "$SECONDS" -lt 15 ]
   done
 }
 

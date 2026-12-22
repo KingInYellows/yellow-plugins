@@ -249,7 +249,8 @@ only the resolve is withheld.
   The thread becomes `unclear` (blocking).
 - Tracker: GitHub by default, via `file-followup-issue`. Linear when
   `mcp__plugin_yellow-linear_linear__save_issue` is discoverable via ToolSearch
-  and the branch matches `[A-Z]{2,5}-[0-9]{1,6}`; the team comes from the ID
+  and the branch matches `[A-Z]{2,7}-[0-9]{1,6}` with no letter or digit directly
+  before or after the match; the team comes from the ID
   prefix. The Linear description ends with the same marker. A Linear failure
   (including a response that fails the checks below), or an unresolvable team,
   falls back to GitHub once and records `tracker=github (linear unavailable)`.
