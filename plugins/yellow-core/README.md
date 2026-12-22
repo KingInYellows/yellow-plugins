@@ -286,7 +286,9 @@ query reports an install path, both must identify the same installation. A disab
 scope, conflicting path or unavailable status gives a cache miss. This
 includes a session-only install when the child CLI omits
 `yellow-research@inline` or its matching install path. The usual documentation lookup can still make a
-network request.
+network request. Each status query stops after 10 seconds; set
+`RESEARCH_HELPER_LIST_TIMEOUT` to 1 to 9999 whole seconds to change that. Older
+yellow-research versions that keep the cache helpers in `bin/` also work.
 
 ## Quote grounding
 

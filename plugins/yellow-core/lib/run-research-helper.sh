@@ -47,9 +47,13 @@ plugin_list_json() {
 # hold the captured output open, so perl sends SIGKILL to the whole process
 # group. timeout(1) is only the fallback without perl: stock macOS lacks it, and
 # the uutils one (Ubuntu 26.04) kills only its direct child.
+# RESEARCH_HELPER_LIST_TIMEOUT overrides the 10 s limit with 1 to 9999 whole
+# seconds. Zero, a fraction or an overflow would turn the limit off, so
+# any other value keeps the default.
+_LIST_LIMIT="${RESEARCH_HELPER_LIST_TIMEOUT:-}"
+[[ "$_LIST_LIMIT" =~ ^[1-9][0-9]{0,3}$ ]] || _LIST_LIMIT=10
 _TIMEOUT=$(command -v timeout || command -v gtimeout || true)
 claude() {
-  local limit="${RESEARCH_HELPER_LIST_TIMEOUT:-10}"
   if command -v perl >/dev/null 2>&1; then
     perl -e '
       my $limit = shift;
@@ -60,9 +64,9 @@ claude() {
       alarm $limit;
       waitpid $pid, 0;
       exit($? & 127 ? 1 : $? >> 8);
-    ' "$limit" claude "$@"
+    ' "$_LIST_LIMIT" claude "$@"
   elif [ -n "$_TIMEOUT" ]; then
-    "$_TIMEOUT" -s KILL "$limit" claude "$@"
+    "$_TIMEOUT" -s KILL "$_LIST_LIMIT" claude "$@"
   else
     return 127
   fi
@@ -197,8 +201,7 @@ _helper_in() {
 # call it directly, never inside $(...).
 _resolve_research_helper() {
   local sibling cache real mkt ver rc dir name
-  sibling="$ROOT/../yellow-research/scripts/$HELPER"
-  if [ -f "$sibling" ]; then
+  if sibling=$(_helper_in "$ROOT/../yellow-research"); then
     RESOLVED_MKT=inline
     _research_enabled "$RESOLVED_MKT" || return 1
     [ "$ENABLED_INSTALL" -ef "$ROOT/../yellow-research" ] || return 1
