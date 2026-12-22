@@ -263,10 +263,18 @@ the file. Do not try another edit without a new approval.
 
 If the diff is the approved one, keep the hash as the fixed file's hash.
 
-Run `git hash-object -- "${FILE_PATH}"` again right before any revert or retry
-in Step 9 and before the commit in Step 10. If the hash differs, the user edited
-the file after the fix. Do not revert, retry or commit: say so, leave the file
-and any stash as they are, and stop.
+Run this again right before any revert or retry in Step 9 and before the commit
+in Step 10:
+
+```bash
+git hash-object -- "${FILE_PATH}"
+git ls-files -s -- "${FILE_PATH}"
+```
+
+If the first hash is not the fixed file's hash, or the staged hash in the second
+line is neither that hash nor the Step 5 baseline, the user edited or staged the
+file after the fix. Do not revert, retry or commit: say so, leave the file and
+any stash as they are, and stop.
 
 ### Step 9: Verify Fix
 
