@@ -279,7 +279,9 @@ CODEX_CMD=(bash "${CLAUDE_PLUGIN_ROOT}/scripts/codex-propose.sh" run
     printf '[yellow-codex] Rate limited. Retrying in 5 seconds...\n'
     sleep 5
     "${CODEX_CMD[@]}" || {
-      printf '[yellow-codex] Error: the retry also failed (exit code %d). Try again later.\n' "$?"
+      retry_exit=$?
+      [ "$retry_exit" -eq 78 ] ||
+        printf '[yellow-codex] Error: the retry also failed (exit code %d). Try again later.\n' "$retry_exit"
     }
   else
     printf '[yellow-codex] Error: codex exited with code %d\n' "$codex_exit"

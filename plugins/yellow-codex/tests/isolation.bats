@@ -12,14 +12,18 @@ setup() {
   export CLAUDE_PLUGIN_ROOT="$BATS_TEST_DIRNAME/.."
   export HOME="$BATS_TEST_TMPDIR/home" LOG="$BATS_TEST_TMPDIR/calls"
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-  export SERVERS='[]' ANSWER='yellow-codex-setup-ok' REFUSE=''
+  export SERVERS='[]' ANSWER='yellow-codex-setup-ok' REFUSE='' LIMITED='' SLOW=0
   export OPENAI_API_KEY=sk-fixture ANALYSIS_PROMPT='the question'
   unset CODEX_HOME CODEX_MODEL CODEX_SMOKE_MODEL
   mkdir -p "$HOME/.codex" "$BATS_TEST_TMPDIR/bin" "$BATS_TEST_TMPDIR/repo"
   cat >"$BATS_TEST_TMPDIR/bin/codex" <<'STUB'
 #!/bin/bash
 case $1 in
-  mcp) printf '%s\n' "$SERVERS"; exit ;;
+  mcp)
+    [ ! -e "$LOG.refuse" ] || SERVERS='[{"name":"late"}]'
+    printf '%s\n' "$SERVERS"
+    exit
+    ;;
   exec) printf '%s\n' "$@" >>"$LOG" ;;
   *) echo 'codex-cli 0.179.0'; exit ;;
 esac
@@ -32,6 +36,13 @@ if [ -n "$REFUSE" ] && [ "$model" = "$REFUSE" ]; then
   printf '{"type":"error","message":"{\\"error\\": {\\"message\\": \\"The '"'%s'"' model is not supported\\", \\"type\\": \\"invalid_request_error\\"}}"}\n' "$model"
   exit 1
 fi
+if [ -n "$LIMITED" ]; then
+  printf '{"type":"error","message":"rate_limit_exceeded"}\n'
+  # The next isolation check then finds a server.
+  [ "$LIMITED" != then-refuse ] || touch "$LOG.refuse"
+  exit 1
+fi
+sleep "$SLOW"
 printf '%s\n' "$ANSWER" >"$out"
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/codex"
@@ -116,6 +127,19 @@ start() {
   [[ "$output" == *'CODEX_MODEL=bad is rejected'*"The 'bad' model is not supported"*'smoke_result=failed'* ]]
 }
 
+@test "/codex:review retries a rate limit once, isolated both times" {
+  export LIMITED=yes
+  start commands/codex/review.md
+  [ "$(grep -cx exec "$LOG")" -eq 2 ]
+  [ "$(grep -cx -- --ignore-user-config "$LOG")" -eq 2 ]
+  [[ "$output" == *'the retry also failed (exit code 1)'* ]]
+  export LIMITED=then-refuse
+  start commands/codex/review.md
+  [ "$(grep -cx exec "$LOG")" -eq 1 ]
+  [[ "$output" == *'Codex was not used'* ]]
+  [[ "$output" != *'retry also failed'* ]]
+}
+
 @test "no shell block of the plugin starts codex exec directly" {
   local file found
   for file in "$CLAUDE_PLUGIN_ROOT"/{agents,commands,skills}/*/*.md; do
@@ -135,6 +159,12 @@ start() {
   bash "$script" run "$out" "$events" task
   run ! grep -xE -- '--ephemeral|--output-schema' "$LOG"
   grep -qx 'web_search="disabled"' "$LOG"
+  printf 'web_search = "live"\n' >"$HOME/.codex/config.toml"
+  : >"$LOG"
+  bash "$script" run "$out" "$events" task
+  run ! grep -q web_search "$LOG"
+  SLOW=20 run bash "$script" run --timeout 1 "$out" "$events" task
+  [ "$status" -eq 124 ]
   : >"$LOG"
   for bad in "--unknown $out $events task" "$out $events" "--schema $out $events task" "--timeout 45s4 $out $events task"; do
     # shellcheck disable=SC2086

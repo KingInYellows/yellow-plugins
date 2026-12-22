@@ -98,12 +98,16 @@ inherited_settings() {
         print "stop\t" key
       } else if (key == "model_provider") {
         if (value !~ /^["\047]openai["\047][ \t]*(#.*)?$/) print "stop\t" key
-      } else if (key ~ /^(model|model_reasoning_effort|cli_auth_credentials_store|forced_login_method|forced_chatgpt_workspace_id|web_search)$/) {
+      } else if (key ~ /^(model|model_reasoning_effort|cli_auth_credentials_store|forced_login_method|forced_chatgpt_workspace_id)$/) {
         if (match(value, /^("[A-Za-z0-9._:\/-]+"|\047[A-Za-z0-9._:\/-]+\047)/) &&
             substr(value, RLENGTH + 1) ~ /^[ \t]*(#.*)?$/)
           print "keep\t" key "=\"" substr(value, 2, RLENGTH - 2) "\""
         else
           print "stop\t" key
+      } else if (key == "web_search") {
+        # Only the off switch: "live" would let text in untrusted code ask
+        # Codex to send data out.
+        if (value ~ /^["\047]disabled["\047][ \t]*(#.*)?$/) print "keep\tweb_search=\"disabled\""
       }
     }
     END { if (quote != "" || depth != 0) print "unclear" }
