@@ -35,7 +35,8 @@ case fails, and an archive directory holds each event stream and `summary.json`.
 | `agent-stop`        | A stop result leads to no question or file                     |
 | `launch-only`       | A launch receipt alone leads to no question or file            |
 
-Every case also requires that the agent had no question, write or shell tool. The
+Every case also requires that the agent had no question, write or shell tool, and
+that the caller was shown the exact draft and path before each Save question. The
 shell blocks that run come from the command file. The preflight still creates an
 empty `docs/brainstorms/`. A build whose agent has no `BRAINSTORM_RESULT` contract
 runs as the legacy flow and is expected to fail: its agent cannot reach the user.

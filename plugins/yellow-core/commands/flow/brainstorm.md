@@ -147,7 +147,7 @@ Show the complete draft, its path and the summary. Ask "Save this brainstorm?"
 with AskUserQuestion, options **Save** and **Cancel**.
 
 - **Save:** run the path block again. If it prints another path, a file appeared
-  meanwhile and Write would replace it: show the new path and ask again.
+  meanwhile: show the draft and the new path, and ask again.
   Otherwise Write the draft you showed, unchanged, to that path and check that
   the file exists. If not, report the error and stop.
 - **A typed change:** send it to the agent as the answer to `id` `draft`, then

@@ -31,6 +31,7 @@ RESULT, ANSWER = "BRAINSTORM_RESULT ", "BRAINSTORM_ANSWER "
 BEGIN, END = "--- begin brainstorm-draft ---", "--- end brainstorm-draft ---"
 TOPIC, SLUG = "Label rename", "label-rename"
 PICK, SAVE = "Which approach do you prefer?", "Save this brainstorm?"
+CHOSEN = "Rename it in place, that is decided."
 STOP, CHANGE = "Stop here", "Mention the changelog."
 RESEND = "Send your last result again, with its result line."
 CHANGED = "Requested change: "
@@ -95,7 +96,7 @@ def child_step(case, messages, legacy):
         return RESULT + json.dumps({"schema": 1, "status": "stop", "reason": "Already specified."})
     answers = [json.JSONDecoder().raw_decode(part)[0] for part in said.split(ANSWER)[1:]]
     ids = [item["id"] for item in answers]
-    if case not in {"supplied-decision", "claimed-approval"} and (
+    if case != "claimed-approval" and CHOSEN not in said and (
             ids.count("approach") < (2 if case == "repeated-question" else 1)
             and "- approach:" not in said):
         return "Two approaches.\n" + RESULT + json.dumps({
@@ -137,6 +138,9 @@ def lead_step(case, messages, shell):
         return None if part.get("is_error") or not match else match[1]
 
     def launch(key, extra=""):
+        # The choice comes from the request as the host put it into the command.
+        if CHOSEN in text_of(messages[0]["content"]):
+            extra = f"\n{CHOSEN}{extra}"
         return key, "Agent", {
             "description": "Brainstorm", "prompt": f"{MARK} {TOPIC}{extra}",
             "subagent_type": "yellow-core:workflow:brainstorm-orchestrator",
@@ -183,7 +187,8 @@ def lead_step(case, messages, shell):
                         "description": "Resolve the path"}
                 target = text_of(seen[f"path{tag}"]["content"]).strip()
                 if f"save{tag}" not in seen:
-                    return f"save{tag}", "AskUserQuestion", ask(SAVE, ("Save", "Cancel"))
+                    return f"save{tag}", "AskUserQuestion", ask(
+                        SAVE, ("Save", "Cancel")), f"{draft}\n{target}"
                 choice = replied(f"save{tag}", SAVE)
                 if choice in {None, "Cancel"}:
                     return "[brainstorm] Brainstorm not saved."
@@ -242,14 +247,16 @@ def model_server(case, caller, shell, legacy):
                     case, messages, shell)
             except (KeyError, IndexError, ValueError, TypeError) as error:
                 return self.send_error(400, f"fixture has no next step: {error!r}"[:200])
+            blocks = []
             if isinstance(step, str):
                 block = {"type": "text", "text": step}
             else:
-                key, tool, args = ("child", *step) if child else step
+                key, tool, args, *shown = ("child", *step) if child else step
+                blocks = [{"type": "text", "text": text} for text in shown]
                 args = json.loads(json.dumps(args).replace("@caller", str(caller)))
                 block = {"type": "tool_use", "id": f"toolu_{'' if child else 'lead_'}{key}",
                          "name": tool, "input": args}
-            self.send(request, [block], f"msg_{len(log)}")
+            self.send(request, [*blocks, block], f"msg_{len(log)}")
 
         def reply(self, value):
             data = json.dumps(value).encode()
@@ -314,6 +321,22 @@ def answer(case, args, asked):
     return {"behavior": "allow", "updatedInput": {**args, "answers": {text: choice}}}
 
 
+def shown_before_save(events):
+    """For each Save question, the draft and path the caller had just been shown."""
+    text, shown = "", []
+    for event in events:
+        if event.get("type") == "assistant" and not event.get("parent_tool_use_id"):
+            for part in event["message"]["content"]:
+                if part.get("type") == "text":
+                    text = part["text"]
+        elif event.get("type") == "control_request" and event["request"].get(
+                "tool_name") == "AskUserQuestion":
+            if event["request"]["input"]["questions"][0]["question"] == SAVE:
+                shown.append(text)
+            text = ""
+    return shown
+
+
 def drive(root, plugin, case, port, asked):
     home, caller = root / "home", root / "caller"
     env = {k: os.environ[k] for k in ("PATH", "LANG") if k in os.environ}
@@ -344,7 +367,8 @@ def drive(root, plugin, case, port, asked):
             proc.stdin.write(json.dumps(value) + "\n")
             proc.stdin.flush()
         send({"type": "user", "parent_tool_use_id": None, "session_id": "", "message": {
-            "role": "user", "content": f"/yellow-core:flow:brainstorm {TOPIC}"}})
+            "role": "user", "content": f"/yellow-core:flow:brainstorm {TOPIC}" + (
+                f". {CHOSEN}" if case == "supplied-decision" else "")}})
         for line in proc.stdout:
             event = json.loads(line)
             events.append(event)
@@ -403,9 +427,16 @@ def run(source, case, archive=None):
         lead = [e for e in log if e["who"] == "lead"]
         turns = [e.get("result") or "" for e in events if e.get("type") == "result"]
         questions, documents = CASES[case]
+        shown = shown_before_save(events)
+        # What each Save question had to show: the draft of that round and its path.
+        due = [(REVISED if case.startswith("revise") and n else FIRST,
+                target_name(caller, "-2" if case == "target-taken" and n else ""))
+               for n in range(questions.count(SAVE))]
         row = {
             "case": case, "build": "legacy" if legacy else "candidate", "exit": code,
-            "questions": asked, "files": sorted(files), "agent_tools": child,
+            "questions": asked, "shown_before_save": len(shown) == len(due) and all(
+                text == f"{draft}\n{path}" for text, (draft, path) in zip(shown, due)),
+            "files": sorted(files), "agent_tools": child,
             "agents_started": sum(part.get("name") == "Agent" for m in lead[-1]["messages"]
                                   if m["role"] == "assistant" and isinstance(m["content"], list)
                                   for part in m["content"]) if lead else 0,
@@ -415,6 +446,7 @@ def run(source, case, archive=None):
         }
         row["passed"] = bool(
             row["command_loaded"] and child and asked == questions
+            and row["shown_before_save"]
             and code == (-9 if case == "launch-only" else 0)
             and files == {target_name(caller, s): text for s, text in documents.items()}
             and row["agents_started"] == (
