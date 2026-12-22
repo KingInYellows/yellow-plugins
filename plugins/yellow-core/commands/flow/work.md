@@ -298,6 +298,10 @@ directly to Phase 2 for single-branch execution.
 
 **Steps:**
 
+Before the first item, settle the Linear line of every stack item with the
+rule in step 5, and use it in each commit of that item, including the
+Phase 2 commits that step 3 makes.
+
 For each incomplete stack item (not marked `[x]` in `## Stack Progress`),
 in order from bottom (item 1) to top:
 
@@ -444,7 +448,7 @@ in order from bottom (item 1) to top:
 
    **Linear closing line.** Take the Linear ID only from the last path segment of the branch name, which must start with `[A-Z]{2,7}-[0-9]{1,6}` followed by `-` or the end of the name, or from the stack item's `Linear:` field; ignore IDs mentioned anywhere else.
    In that same position a lowercase ID, as in the branch names Linear copies (`claude-444-short-title`), counts only after the user confirms it: uppercase it and ask through `AskUserQuestion` whether the commit is `Part of` it, `Closes` it or gets no line, and write no line without that answer.
-   In stack mode the position below decides the word, so ask only whether the ID is right or the item gets no line. Ask this for every item of the stack before the first commit, because a declined ID can change which item is the topmost one that carries it.
+   In stack mode the position below decides the word, so ask only whether the ID is right or the item gets no line. Ask this for every item before the loop starts, because a declined ID can change which item is the topmost one that carries it.
    Ask once per branch and keep the answer for the whole run, including Phase 4: when `smart-submit` reaches the same question there, use the recorded answer instead of asking again.
    When an ID qualifies, write the file as `<type>: <description>`, a blank
    line, then `Closes <ISSUE-ID>` on the topmost stack item that carries the ID
@@ -712,8 +716,9 @@ Phase 3 (Quality Check) in stack summary mode.
    pattern as Phase 1b step 5 (never embed generated text directly in
    `-m "..."`; a message summarizing the diff can contain `$(...)`,
    backticks, or quotes a literal `-m` argument would let the shell
-   execute) — with content shaped like the block below: the single-branch
-   Linear closing line from Phase 1b step 5 when an ID qualifies, then the
+   execute) — with content shaped like the block below: the Linear
+   closing line from Phase 1b step 5 when an ID qualifies (in stack mode the
+   line settled for this item, otherwise the single-branch one), then the
    resume trailer:
 
    ```
@@ -1150,7 +1155,8 @@ step 5. Phase 4 becomes a summary phase:
    installed or `linear:sync` unavailable), skip silently. Do not block the
    submission workflow for an optional repair path.
 
-   If no issue ID is extractable from the branch name, skip this step silently.
+   If neither the `Linear:` field nor the branch gives an issue ID, skip this
+   step silently.
 
 5. After submission, get the PR URL:
 
