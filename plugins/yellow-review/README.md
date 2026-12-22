@@ -176,7 +176,12 @@ agent. Each finding retains its outcome label; staging never claims test
 verification. `/review:sweep-all` relies on this per-PR staging and has no
 end-of-loop compounding pass. Entries use the main checkout's project slug and
 become eligible for draining at later sessions there, subject to the drain
-thresholds; interactive review behavior is unchanged.
+thresholds.
+
+Interactive runs hand P0–P2 findings to `/flow:compound`, which shows the
+drafted learning and asks before it saves. `/review:all` does this after its
+last PR, once per PR with such findings; the saved files stay uncommitted on
+that last branch.
 
 ## Agents
 

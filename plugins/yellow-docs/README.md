@@ -26,7 +26,7 @@ repository. Detects project structure and adapts analysis accordingly.
 
 | Agent | Description |
 |-------|-------------|
-| `doc-generator` | AI-assisted content creation with human review gates |
+| `doc-generator` | Drafts documentation from the code; the command shows it and asks before saving |
 | `diagram-architect` | Evidence-backed technical diagrams |
 
 ### Review (7)
@@ -52,6 +52,9 @@ upstream compound-engineering v3.3.2 at locked SHA
 ```
 
 Then enable `yellow-docs` from the plugin list.
+
+All commands need `git`. `/docs:generate` and `/docs:refresh` also need Node.js 18
+or later on `PATH` to preview and save drafts.
 
 ## Features
 

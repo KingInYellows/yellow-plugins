@@ -172,9 +172,15 @@ describe('GitHub Actions workflow concurrency contracts', () => {
         expect(group as string, `${file} event isolation`).toContain(
           'github.event_name'
         );
-        expect(group as string, `${file} per-run fallback`).toContain(
-          'github.run_id'
+        // Pushes to main share one group, so a burst of merges keeps only the
+        // newest waiting run. Other events fall back to a per-run group.
+        expect(group as string, `${file} shared main group`).toContain(
+          "(github.event_name == 'push' && 'main') || github.run_id"
         );
+        expect(
+          (triggers.push as { branches?: string[] } | undefined)?.branches,
+          `${file} push trigger is main only`
+        ).toEqual(['main']);
         expect(group as string, `${file} no ref fallback`).not.toContain(
           'github.ref'
         );

@@ -12,7 +12,6 @@ tools:
   - Read
   - Grep
   - Glob
-  - AskUserQuestion
   - Agent
 ---
 

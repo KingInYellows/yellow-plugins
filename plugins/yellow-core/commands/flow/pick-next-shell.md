@@ -102,9 +102,9 @@ cycle participant):
 
 ## Step 4: Expand the Picked Shell
 
-Invoke the Skill tool with `skill: "flow:expand-shell"` and `args` set to
-the picked shell path. This writes `plans/<shell-slug>.md` and deletes the shell
-after your approval.
+Invoke the Skill tool with `skill: "yellow-core:flow:expand-shell"` and `args`
+set to the picked shell path. This writes `plans/<shell-slug>.md` and deletes the
+shell after your approval.
 
 The Skill tool returns no reliable exit status, so verify the expansion actually
 produced a plan before continuing — `/flow:expand-shell` may stop early
@@ -123,10 +123,10 @@ Only if the plan exists, check your task list and proceed to Step 5.
 ## Step 5: Capture Learnings (and optional enrich)
 
 - If yellow-research is installed, optionally invoke the Skill tool with
-  `skill: "flow:deepen-plan"` and `args` set to the new plan path to enrich
-  it. Skippable.
-- Invoke the Skill tool with `skill: "flow:compound"` to capture planning
-  learnings (this is the yellow analogue of Turbo's self-improve step).
+  `skill: "yellow-research:flow:deepen-plan"` and `args` set to the new plan path
+  to enrich it. Skippable.
+- Invoke the Skill tool with `skill: "yellow-core:flow:compound"` to capture
+  planning learnings (this is the yellow analogue of Turbo's self-improve step).
 
 ## Step 6: Halt
 

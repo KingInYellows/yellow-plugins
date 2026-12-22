@@ -18,6 +18,6 @@ verbatim from SKILL.md (C6 progressive-disclosure split).
   style-coupled.
 - **Inter-run variance > 2 points.** Same — warn but rank. Sharpening the
   rubric definition before reranking is the typical recovery.
-- **knowledge-compounder spawn fails.** Surface the winner and full
+- **`/flow:compound` hand-off fails.** Surface the winner and full
   judge_telemetry to the user in markdown so they can compound it
   manually via `/flow:compound`.

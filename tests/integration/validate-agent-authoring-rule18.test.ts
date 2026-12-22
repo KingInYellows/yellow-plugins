@@ -125,25 +125,25 @@ describe('RULE 18 — namespaced skill: dispatch resolution', () => {
   });
 
   it('exempts a known failure only in its declaring file', () => {
-    writeAgent(dir, 'yellow-review/commands/review/review-pr.md', targetCommand('review:pr'));
-    writeAgent(dir, 'yellow-review/commands/review/sweep.md', callerCommand('review:pr'));
+    writeAgent(dir, 'yellow-core/commands/flow/work.md', targetCommand('flow:work'));
+    writeAgent(dir, 'yellow-core/commands/flow/plan.md', callerCommand('flow:work'));
     expect(runValidator(dir).status).toBe(0);
-    writeAgent(dir, 'yellow-review/commands/review/other.md', callerCommand('review:pr'));
+    writeAgent(dir, 'yellow-core/commands/flow/other.md', callerCommand('flow:work'));
     const { status, stderr } = runValidator(dir);
     expect(status).toBe(1);
-    expect(stderr).toContain('review/other.md: RULE 18');
-    expect(stderr).not.toContain('review/sweep.md: RULE 18');
+    expect(stderr).toContain('flow/other.md: RULE 18');
+    expect(stderr).not.toContain('flow/plan.md: RULE 18');
   });
 
   it('reports a known-failure entry that no longer applies', () => {
-    writeAgent(dir, 'yellow-review/commands/review/review-pr.md', targetCommand('review:pr'));
-    writeAgent(dir, 'yellow-review/commands/review/sweep.md', callerCommand('yellow-review:review:review-pr'));
+    writeAgent(dir, 'yellow-core/commands/flow/work.md', targetCommand('flow:work'));
+    writeAgent(dir, 'yellow-core/commands/flow/plan.md', callerCommand('yellow-core:flow:work'));
     const { status, stderr } = runValidator(dir, {
       VALIDATE_PLACEHOLDER_ALLOWLIST_STRICT: '1',
     });
     expect(status).toBe(1);
     expect(stderr).toContain(
-      'yellow-review/commands/review/sweep.md: RULE 18 — the known failure `skill: "review:pr"` no longer applies'
+      'yellow-core/commands/flow/plan.md: RULE 18 — the known failure `skill: "flow:work"` no longer applies'
     );
   });
 
