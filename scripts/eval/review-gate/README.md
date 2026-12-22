@@ -65,7 +65,7 @@ not keep Nits, dropped findings or votes. `W` is the work folder from
 
 ```bash
 python3 scripts/eval/review-gate/losses.py --work "$W" \
-  > "scripts/eval/review-gate/losses-$(date +%F).md"
+  >| "scripts/eval/review-gate/losses-$(date +%F).md"
 ```
 
 | Stage                     | Evidence                                                        |
@@ -79,11 +79,11 @@ python3 scripts/eval/review-gate/losses.py --work "$W" \
 
 `--summary summary.json` reads an old summary. It can only confirm hits, so
 every miss there is `unobservable`. It refuses a summary whose `grading_set`
-differs from today's cases and controls; run it from the commit that graded the
-summary, or point `--cases` and `--controls` at that corpus. The worksheet says
-so when it cannot place any miss; do not draw a conclusion from one that does.
-`--json` includes finding titles, which can quote reviewed code, so read it
-before committing.
+differs from today's cases and controls; point `--cases` and `--controls` at the
+corpus from the commit that graded the summary. The worksheet says so when it
+cannot place any miss; do not draw a conclusion from one that does. `--json`
+includes finding titles, which can quote reviewed code, so read it before
+committing.
 
 `absent hunter evidence` trusts the saved `dropped` list. The workflow's result
 has no count to check it against, so a list that was shortened on the way out
