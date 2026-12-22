@@ -65,15 +65,15 @@ pr() { # <number> <branch> <base> [state] [fork]
   cp "$PRS/$1" "$PRS/$(printf %s "$2" | tr / _)"
 }
 
-# The review that began before this one has ended.
-ended() { rm -f .git/yellow-session-review.active; }
-# Runs the helper; every operation after a pin gets that pin's run.
+# Runs the helper; every operation after a pin gets that pin's run. A pin ends
+# the review before it, unless KEEP is set.
 h() {
   local out rc=0
   if [ "$1" != pin ]; then
     node "$HELPER" "$@" --run "$(cat "$WORK/run" 2>/dev/null || echo 000000000000)"
     return
   fi
+  [ -n "${KEEP:-}" ] || rm -f .git/yellow-session-review.lock
   out=$(node "$HELPER" "$@") || rc=$?
   [ "$rc" -ne 0 ] || jq -r '.run // empty' <<<"$out" >"$WORK/run"
   printf '%s\n' "$out"
@@ -122,7 +122,7 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   run h committed feat/b --file "$odd"
   [ "$status" -eq 1 ]
   grep -qF "\`oddPaths\` lists its changed files" "$REVIEW"
-  tr -s ' \n' ' ' <"$REVIEW" | grep -qF "ask with AskUserQuestion, naming the branches, the hooks and the test command"
+  tr -s ' \n' ' ' <"$REVIEW" | grep -qF "ask with AskUserQuestion, naming the branches, the hooks and the test command:"
 }
 
 @test "merged, missing and unusable targets are skipped with the reason" {
@@ -396,7 +396,7 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
 
 @test "a branch that only the provider places in the stack holds it" {
   why() { h ready feat/a | jq -r .reason; }
-  start() { ended; h pin feat/a feat/b | jq -e '[.layers[].fixable] | all' >/dev/null; h begin graphite >/dev/null; }
+  start() { h pin feat/a feat/b | jq -e '[.layers[].fixable] | all' >/dev/null; h begin graphite >/dev/null; }
   # Unpublished, and waiting for a restack: neither git nor a PR shows it.
   commit feat/c 'from c' main
   echo 'feat/c feat/b' >>"$WORK/stack"
@@ -429,7 +429,7 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   git checkout -q main
   commit fix/c 'from c' main
   pr 3 fix/c main
-  start() { ended; h pin feat/a feat/b fix/c >/dev/null; h begin graphite >/dev/null; h ready feat/a | jq -r '.reason // .status'; }
+  start() { h pin feat/a feat/b fix/c >/dev/null; h begin graphite >/dev/null; h ready feat/a | jq -r '.reason // .status'; }
   git checkout -q feat/a
   [ "$(start)" = OK ]
   # The PRs keep fix/c apart, but a Graphite submit or restack would move it.
@@ -499,7 +499,7 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   git checkout -q feat/a && git checkout -qb feat/s && printf 's\n' >s.txt && git add s.txt && git commit -qm s
   pr 3 feat/s feat/a
   git checkout -q feat/a
-  start() { ended; h pin feat/a feat/b feat/s >/dev/null; h begin graphite >/dev/null; h ready feat/a | jq -r '.reason // .status'; }
+  start() { h pin feat/a feat/b feat/s >/dev/null; h begin graphite >/dev/null; h ready feat/a | jq -r '.reason // .status'; }
   printf 'feat/a main\nfeat/b feat/a\nfeat/s feat/a\n' >"$WORK/stack"
   [ "$(start)" = OK ]
   printf 'feat/a main\nfeat/b feat/a\nfeat/s feat/b\n' >"$WORK/stack"
@@ -515,7 +515,7 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   [ "$(h begin graphite | jq -r .reason)" = 'Graphite pushes to fork, but the pull requests are on origin' ]
   # Every GitHub push names the remote, and a failed staging stops the commit.
   [ "$(grep -cE 'runtime.js" (submit|rebase)' "$REVIEW")" = "$(grep -cE "runtime.js\" (submit|rebase).* --remote '<remote>'" "$REVIEW")" ]
-  [ "$(grep -c "git --literal-pathspecs add -- '<file>'" "$REVIEW")" = "$(grep -c "git .*add -- .* &&\$" "$REVIEW")" ]
+  [ "$(grep -c -- "--literal-pathspecs add -- '<file>'" "$REVIEW")" = "$(grep -c "git .*add -- .* &&\$" "$REVIEW")" ]
 }
 
 @test "the GitHub stack comes from its runtime, for the branch checked out" {
@@ -538,7 +538,6 @@ GH
   h pin feat/a feat/b >/dev/null
   h begin github >/dev/null
   [ "$(h ready feat/a | jq -r .status)" = OK ]
-  ended
   h pin feat/a feat/b >/dev/null
   h begin github >/dev/null
   view feat/b
@@ -636,7 +635,8 @@ GH
   ! grep -E 'session-review-layers.js" [a-z]+' "$REVIEW" | grep -v '" pin ' | grep -v -- "--run '<run>'"
 }
 
-@test "two reviews in one worktree never use each other's pins" {
+@test "two reviews in one worktree never use each other's pins or turn" {
+  local KEEP=1
   as() { local run=$1; shift; node "$HELPER" "$@" --run "$run"; }
   h pin feat/a feat/b >/dev/null
   one=$(cat "$WORK/run")
@@ -646,19 +646,36 @@ GH
   h pin feat/a feat/b >/dev/null
   two=$(cat "$WORK/run")
   [ "$one" != "$two" ]
-  as "$one" begin graphite >/dev/null
+  as "$one" begin graphite | jq -e '.status == "OK"'
+  # From begin to release, also while the first waits for an answer.
+  [ "$(as "$two" begin graphite | jq -r .reason)" = "another review (run $one) holds this worktree" ]
+  [ "$(as "$two" ready feat/a | jq -r .reason)" = 'run begin first' ]
+  [ "$(as "$two" release | jq -r .reason)" = "this review doesn't hold the worktree" ]
   [ "$(as "$one" ready feat/a | jq -r .status)" = STOP ]
+  as "$one" release | jq -e '.status == "OK"'
   as "$two" begin graphite | jq -e '.status == "OK"'
-  [ "$(as "$one" finish | jq -r .reason)" = 'another review in this worktree started fixes after this one' ]
+  [ "$(as "$one" finish | jq -r .reason)" = "this review doesn't hold the worktree" ]
   as "$two" ready feat/a | jq -e '.status == "OK"'
-  # While a fix is under way, no other review starts or erases its state.
+  as "$two" release >/dev/null
+  # Two at once: one wins. A refused begin holds nothing.
+  as "$one" begin graphite >"$WORK/1" & as "$two" begin graphite >"$WORK/2" & wait
+  [ "$(jq -r .status "$WORK/1" "$WORK/2" | sort | xargs)" = 'OK STOP' ]
+  rm .git/yellow-session-review.lock
+  printf 'dirty\n' >app.txt
+  as "$two" begin graphite | jq -e '.status == "STOP"'
+  [ ! -e .git/yellow-session-review.lock ]
+}
+
+@test "a failed last restack or submit holds the stack" {
   h pin feat/a feat/b >/dev/null
-  three=$(cat "$WORK/run")
-  [ "$(as "$three" begin graphite | jq -r .reason)" = "another review (run $two) in this worktree is changing feat/a" ]
-  printf 'fixed\n' >app.txt && git commit -qam fix
-  as "$two" committed feat/a --file app.txt | jq -e '.status == "OK"'
-  as "$two" stop feat/a --reason 'submit: failed' >/dev/null
-  as "$three" begin graphite | jq -e '.status == "OK"'
+  h begin graphite >/dev/null
+  fix feat/a 'fixed a'
+  git push -q origin feat/a && h submitted feat/a | jq -e '.status == "OK"'
+  h finish | jq -e '.restack == ["feat/a"]'
+  # The restack moved the branch and then failed.
+  git checkout -q feat/b && git rebase -q -X theirs feat/a && git checkout -q feat/a
+  h stop feat/a --reason 'restack: failed' >/dev/null
+  h finish | jq -e '.submit == [] and .restack == [] and .layers[0].step == "stopped" and .layers[0].reason == "restack: failed"'
 }
 
 @test "the combined diff names the branches that the tip lacks" {

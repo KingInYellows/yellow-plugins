@@ -10,8 +10,8 @@
  * (yellow-session-review-<run>.json), so a stopped branch stays recorded.
  *
  * `pin` returns a `run`. Every other operation needs it as `--run <run>`, so
- * two reviews in one worktree never use each other's pins. Only the review
- * that began last may change branches.
+ * two reviews in one worktree never use each other's pins. `begin` takes the
+ * worktree for one review, and nobody else can begin until its `release`.
  *
  *   pin <pr|branch>...               pin each open PR to commits; read-only diffs
  *   begin graphite|github            may fixes start here? records the provider, the
@@ -21,6 +21,7 @@
  *   submitted <branch>               is that commit on the remote?
  *   stop <branch> --reason <text>    record a failed step and block its stack
  *   finish                           what is left: restack, submit, restore, or nothing
+ *   release                          let another review begin here
  *   resume <branch>                  may that restack or submit run from this checkout now?
  *
  * Prints one JSON object. `status` is OK or STOP, with exit 0 either way; exit
@@ -106,8 +107,8 @@ function reviewRemotes() {
 const stateDir = () => git('rev-parse', '--absolute-git-dir');
 const stateFile = (id) =>
   path.join(stateDir(), `yellow-session-review-${id}.json`);
-/** Names the review that may change branches in this worktree. */
-const activeFile = () => path.join(stateDir(), 'yellow-session-review.active');
+/** Names the one review that may change branches in this worktree. */
+const lockFile = () => path.join(stateDir(), 'yellow-session-review.lock');
 
 function readState(id) {
   try {
@@ -117,9 +118,9 @@ function readState(id) {
   }
 }
 
-function activeRun() {
+function holder() {
   try {
-    const id = fs.readFileSync(activeFile(), 'utf8').trim();
+    const id = fs.readFileSync(lockFile(), 'utf8').trim();
     return RUN_RE.test(id) ? id : null;
   } catch {
     return null;
@@ -132,14 +133,11 @@ function load(id) {
   return state;
 }
 
-/** The state of the review that began last here; only that one may go on. */
+/** The state of the review that holds the worktree; only that one may go on. */
 function loadActive(id) {
   const state = load(id);
   if (!state.original) throw new Stop('run begin first');
-  if (activeRun() !== id)
-    throw new Stop(
-      'another review in this worktree started fixes after this one'
-    );
+  if (holder() !== id) throw new Stop("this review doesn't hold the worktree");
   return state;
 }
 
@@ -150,7 +148,7 @@ const save = (state) =>
 
 /** Drop the state of reviews that nobody touched for a week. */
 function prune() {
-  const active = activeRun();
+  const active = holder();
   for (const name of fs.readdirSync(stateDir())) {
     const id = /^yellow-session-review-([0-9a-f]{12})\.json$/.exec(name)?.[1];
     if (!id || id === active) continue;
@@ -708,19 +706,41 @@ function graphiteRemote() {
   }
 }
 
+/** Take the worktree for this run, in one step. True when it is newly taken. */
+function hold(run) {
+  try {
+    fs.writeFileSync(lockFile(), `${run}\n`, { mode: 0o600, flag: 'wx' });
+    return true;
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+  }
+  const other = holder();
+  if (other === run) return false;
+  throw new Stop(
+    other
+      ? `another review (run ${other}) holds this worktree`
+      : `${lockFile()} is unreadable; remove it if no other review runs here`
+  );
+}
+
+function release(run) {
+  if (holder() !== run) throw new Stop("this review doesn't hold the worktree");
+  fs.unlinkSync(lockFile());
+  return { status: 'OK' };
+}
+
 function begin(run, provider) {
   const state = load(run);
-  const other = activeRun();
-  const busy =
-    other &&
-    other !== run &&
-    readState(other)?.layers.find((l) =>
-      ['ready', 'committed'].includes(l.step)
-    );
-  if (busy)
-    throw new Stop(
-      `another review (run ${other}) in this worktree is changing ${busy.branch}`
-    );
+  const taken = hold(run);
+  try {
+    return start(state, provider);
+  } catch (error) {
+    if (taken) release(run);
+    throw error;
+  }
+}
+
+function start(state, provider) {
   const original = currentBranch();
   if (!original) throw new Stop('HEAD is detached');
   // The command puts this name in a shell line when it returns there.
@@ -757,7 +777,6 @@ function begin(run, provider) {
   state.original = original;
   state.provider = provider;
   save(state);
-  writePrivate(activeFile(), `${run}\n`);
   return {
     status: 'OK',
     original,
@@ -1143,6 +1162,7 @@ function main(argv) {
         return stopLayer(state, layerOf(state, words[0]), reason.slice(0, 300));
       }),
     finish: () => finish(run),
+    release: () => release(run),
     resume: one && (() => resume(run, words[0])),
   };
   const odd =
@@ -1150,7 +1170,7 @@ function main(argv) {
     (op === 'pin' ? run !== null : !RUN_RE.test(run || ''));
   if (odd || unknown || !Object.hasOwn(ops, op || '') || !ops[op]) {
     console.error(
-      'usage: session-review-layers.js pin <pr|branch>... or begin|ready|committed|submitted|stop|finish|resume --run <run> (see the file header)'
+      'usage: session-review-layers.js pin <pr|branch>... or begin|ready|committed|submitted|stop|finish|resume|release --run <run> (see the file header)'
     );
     return 1;
   }

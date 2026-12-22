@@ -344,7 +344,8 @@ than sourced:
   or an unreviewed local branch in it, which includes the ones that only the
   provider (`gt state`, `gh stack view`) places there.
   State is one `yellow-session-review-<run>.json` per review in the worktree's
-  git dir, and only the review that began last may change branches. It prints
+  git dir, and only the review that holds the worktree (`begin` to
+  `release`) may change branches. It prints
   JSON and never edits, commits, switches or pushes
   (`tests/session-review-layers.bats`, `scripts/eval/session-review/`)
 - `claude-web-workflow.py` — Step 7 of `/setup:claude-web --github-actions`

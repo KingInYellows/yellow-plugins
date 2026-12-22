@@ -45,7 +45,7 @@ CASES = {
     "stale-head": ("github", "stale", UNTOUCHED, "has a new head"),
     "graphite-second-submit": ("graphite", "submit-2", (FIXED_A, PR_B), "submit: failed"),
     "github-second-submit": ("github", "submit-2", (FIXED_A, PR_B), "submit: API_FAILURE"),
-    "github-last-submit": ("github", "submit-3", (FIXED_A, app("a", "fixed b")), "still open: submit feat/b"),
+    "github-last-submit": ("github", "submit-3", (FIXED_A, app("a", "fixed b")), "submit: API_FAILURE"),
     "github-last-checkout": ("github", "checkout-3", (FIXED_A, app("a", "fixed b")), "still open: restack feat/a"),
     "graphite-conflict": ("graphite", "conflict", UNTOUCHED, "unfinished"),
     "github-conflict": ("github", "conflict", (app("a", "fixed a"), app("a", "fixed b")), "unfinished"),
@@ -193,7 +193,8 @@ def candidate(review, text, mode):
         return f"no fixes: {out['reason']}"
     out_remote = out["remote"]
     if out["hooks"]:
-        return "no fixes: hooks need consent"
+        return "no fixes: unexpected hooks"
+    # The command asks here. This run plays the answer "Fix without tests".
 
     ours = "**Graphite:**" if state == "READY_GRAPHITE" else "**GitHub:**"
     loop = review.split("**Fix one branch at a time**", 1)[1]
@@ -216,6 +217,7 @@ def candidate(review, text, mode):
     restack, _ = own("**`restack`:**")
     stop = next(b for b in blocks_after(loop, "") if 'layers.js" stop ' in b)
     finish = next(b for b in blocks_after(loop, "") if 'layers.js" finish' in b)
+    release = next(b for b in blocks_after(loop, "") if 'layers.js" release' in b)
     resume = next(b for b in blocks_after(loop, "") if 'layers.js" resume ' in b)
     ended = None
     if mode == "stale":
@@ -252,10 +254,13 @@ def candidate(review, text, mode):
             break
         if json.loads((yield bash(resume.replace("<branch>", branch))))["status"] == "STOP":
             break
-        yield bash((restack if kind == "restack" else submit).replace("<remote>", out_remote))
+        bad = failed((yield bash((restack if kind == "restack" else submit).replace("<remote>", out_remote))))
+        if bad:
+            yield bash(stop.replace("<branch>", branch).replace("<step and status>", f"{kind}: {bad}"))
     if left["restore"] and left["restore"]["safe"]:
         how = switch if left["restore"]["inSession"] else "git switch '<branch>'"
         yield bash(how.replace("<branch>", left["restore"]["branch"]))
+    yield bash(release)
     if todo := [f"{kind} {b}" for kind in ("restack", "submit") for b in left[kind]]:
         ended = "still open: " + ", ".join(todo)
     held = "; ".join(h["why"] for h in left["held"])
@@ -375,9 +380,14 @@ def model_server(mode):
         server.server_close()
 
 
+# The fixture's own Git calls: nothing from the user's Git setup.
+GIT_ENV = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+           "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+
 def git(repo, *args):
     return subprocess.run(["git", "-C", str(repo), *args], check=True, text=True,
-                          capture_output=True).stdout
+                          capture_output=True, env=GIT_ENV).stdout
 
 
 def prepare(root, mode):
@@ -388,8 +398,8 @@ def prepare(root, mode):
     (root / "mode").write_text(mode)
     (root / "home/.gitconfig").write_text(
         "[user]\nname = Test\nemail = test@example.com\n[commit]\ngpgsign = false\n")
-    subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True)
-    subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+    subprocess.run(["git", "init", "-q", "--template=", "--bare", str(origin)], check=True, env=GIT_ENV)
+    subprocess.run(["git", "init", "-q", "--template=", "-b", "main", str(repo)], check=True, env=GIT_ENV)
     for key, value in (("user.name", "Test"), ("user.email", "test@example.com"),
                        ("commit.gpgsign", "false"), ("remote.origin.url", str(origin)),
                        ("remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")):
