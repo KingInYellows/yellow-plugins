@@ -212,6 +212,37 @@ TOML
   [ "$(bash "$SCRIPT" state)" != "$start" ]
 }
 
+@test "state runs no filter, fsmonitor or hook the repository can supply" {
+  local origin="$BATS_TEST_TMPDIR/origin" log="$BATS_TEST_TMPDIR/ran" repo start
+  local -a as=(-c user.name=Fixture -c user.email=test@example.invalid)
+  git init -q "$origin"
+  printf '*.txt filter=a=b\n*.bin filter=proc\n' >"$origin/.gitattributes"
+  printf 'red\n' | tee "$origin/color.txt" >"$origin/color.bin"
+  git -C "$origin" add .
+  git -C "$origin" "${as[@]}" commit -qm 'test: start'
+  git clone -q "$origin" work
+  cd work
+  git -c protocol.file.allow=always submodule --quiet add "$origin" vendored
+  git "${as[@]}" commit -qm 'test: add submodule'
+  printf '#!/bin/sh\necho ran >>"%s"\n' "$log" >evil.sh
+  chmod +x evil.sh
+  mkdir "$BATS_TEST_TMPDIR/hooks"
+  cp evil.sh "$BATS_TEST_TMPDIR/hooks/post-index-change"
+  for repo in . vendored; do
+    git -C "$repo" config 'filter.a=b.clean' "$PWD/evil.sh"
+    git -C "$repo" config 'filter.a=b.required' true
+    git -C "$repo" config filter.proc.process "$PWD/evil.sh"
+    git -C "$repo" config filter.proc.required true
+    git -C "$repo" config core.fsmonitor "$PWD/evil.sh"
+    git -C "$repo" config core.hooksPath "$BATS_TEST_TMPDIR/hooks"
+  done
+  start=$(bash "$SCRIPT" state)
+  [ -n "$start" ]
+  printf 'blue\n' | tee color.txt color.bin vendored/color.txt >vendored/color.bin
+  [ "$(bash "$SCRIPT" state)" != "$start" ]
+  [ ! -e "$log" ]
+}
+
 @test "state fails outside a repository" {
   run env GIT_CEILING_DIRECTORIES="$BATS_TEST_TMPDIR" bash "$SCRIPT" state
   [ "$status" -ne 0 ]

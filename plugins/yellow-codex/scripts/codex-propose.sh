@@ -118,6 +118,31 @@ run() {
   return "$status"
 }
 
+# Hashing files makes Git run the user's configured filters, fsmonitor and hooks,
+# which can be scripts from the checkout. The state check runs before approval,
+# so switch them off for every Git command after this.
+no_repo_programs() {
+  local keys key name count="${GIT_CONFIG_COUNT:-0}"
+  keys=$(mktemp "$scratch/keys-XXXXXX") || return 1
+  git config --null --name-only --get-regexp '^filter\..*\.(clean|process)$' >|"$keys" ||
+    [ "$?" -eq 1 ] || return 1
+  override() {
+    export "GIT_CONFIG_KEY_$count=$1" "GIT_CONFIG_VALUE_$count=$2"
+    count=$((count + 1))
+  }
+  override core.fsmonitor false
+  override core.hooksPath /dev/null
+  while IFS= read -r -d '' key; do
+    name=${key%.*}
+    override "$name.clean" ''
+    override "$name.process" ''
+    override "$name.required" false
+  done <"$keys"
+  export GIT_CONFIG_COUNT="$count"
+  # Git before 2.31 ignores these variables.
+  [ "$(git config core.hooksPath)" = /dev/null ]
+}
+
 # Git skips edits to files marked assume-unchanged or skip-worktree. Clear the
 # marks in the index that GIT_INDEX_FILE names. Touch only marked files, since
 # update-index rejects a path with an unresolved merge conflict.
@@ -145,8 +170,13 @@ state() {
     objects=$(cd "$objects" && pwd) || return 1
   head=$(git rev-parse --verify --quiet HEAD) || head=unborn
   scratch=$(mktemp -d "${TMPDIR:-/tmp}/codex-propose-XXXXXX") || return 1
+  no_repo_programs || {
+    rm -rf -- "$scratch"
+    return 1
+  }
   mkdir "$scratch/objects"
-  [ ! -f "$index" ] || cp -- "$index" "$scratch/index"
+  # Git compares file times with the index's own, so keep that time.
+  [ ! -f "$index" ] || cp -p -- "$index" "$scratch/index"
   tree=$(
     export GIT_INDEX_FILE="$scratch/index" GIT_OBJECT_DIRECTORY="$scratch/objects" \
       GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects${GIT_ALTERNATE_OBJECT_DIRECTORIES:+:$GIT_ALTERNATE_OBJECT_DIRECTORIES}"
