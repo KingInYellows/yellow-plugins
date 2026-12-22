@@ -305,9 +305,10 @@ fresh-machine install CI (see Known Limitations).
   A provider that words quota errors differently is recorded as `ERROR`.
 - **Lineage detection is best-effort.** `/council` maps each slot's model to a
   lineage by slug prefix or family and warns on a collision, but codex's model
-  may be unreadable (`~/.codex/config.toml`). Preflight assumes Google for the
-  unpinned `agy` invocation without observing a resolved model. Its lineage is
-  unknown. Collision warnings are advisory.
+  may be unreadable (`~/.codex/config.toml`; assumed openai), and `agy` picks
+  its own model, so the gemini slot is `unknown` and is left out of the
+  collision check. The line shows configured models, never observed ones, and
+  the warning never blocks.
 - **The OpenCode default needs OpenRouter auth.** With `COUNCIL_OPENCODE_MODEL`
   unset the slot routes to `openrouter/deepseek/deepseek-v4-pro`; without an
   OpenRouter credential it returns `UNAVAILABLE` where V1 ran. Authenticate

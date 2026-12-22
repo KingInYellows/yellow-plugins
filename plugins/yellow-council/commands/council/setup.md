@@ -88,7 +88,8 @@ fi
 
 The legacy `gemini` CLI stopped serving consumer-subscription requests on
 2026-06-18 — a present `gemini` binary is not a working reviewer. The
-council's Google-lineage slot uses the Antigravity CLI (`agy`).
+council's Gemini slot uses the Antigravity CLI (`agy`), which picks its own
+model, so `/council` reports that slot's lineage as unknown.
 
 ```bash
 if command -v agy >/dev/null 2>&1; then

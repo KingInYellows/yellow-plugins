@@ -144,11 +144,13 @@ The user is asked for confirmation before the report file is written.
 | Gemini | Antigravity CLI (`agy`) | Unknown when unpinned |
 | OpenCode | `opencode`, DeepSeek V4 Pro via OpenRouter by default | DeepSeek (a lineage outside the big three) |
 
-The `COUNCIL_MODELS` header shows configuration estimates. For example,
-`COUNCIL_OPENCODE_MODEL=openai/gpt-5.4` can trigger a collision warning
-alongside Codex. The current preflight assumes Google for the Gemini slot. The
-invocation leaves model selection to `agy`, so that label cannot establish which
-model ran. Independence remains unverified even when no warning appears.
+`/council` resolves each slot's model from configuration before it fans out,
+prints a `COUNCIL_MODELS:` line, shows it in the report header, and warns
+(without blocking) when two slots share a known lineage, for example
+`COUNCIL_OPENCODE_MODEL=openai/gpt-5.4` alongside Codex. These are configured
+models, not observed ones. `agy` picks the Gemini slot's model itself, so that
+slot is `agy-default(unknown)` and never triggers a warning: no warning does not
+prove that the reviewers are independent.
 
 Codex findings quote their cited line as `Evidence:` and are verified like
 the other reviewers'. A finding Codex returns without a quote is `no-evidence`

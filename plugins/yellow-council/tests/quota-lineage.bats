@@ -640,7 +640,7 @@ step2b_in() {
 }
 
 @test "Step 2b separates configured collisions from unobserved agy routing with egress off" {
-  local profile stub="$BATS_TEST_TMPDIR/offline" cli result failures=0
+  local profile stub="$BATS_TEST_TMPDIR/offline" cli
   mkdir -p "$stub" "$BATS_TEST_TMPDIR/home/.claude"
   printf '%s\n' '---' 'cross_model_review: off' '---' >| "$BATS_TEST_TMPDIR/home/.claude/yellow-plugins.local.md"
   export CLI_RECEIPT="$BATS_TEST_TMPDIR/invocations"
@@ -655,12 +655,8 @@ step2b_in() {
     [ "$status" -eq 0 ]
     [[ "$output" == *"COUNCIL_CROSS_MODEL=off"* ]]
     [[ "$output" == *"opencode=google/gemini(google)"* ]]
-    result=unknown
-    if [[ "$output" != *"gemini=agy-default(unknown)"* || "$stderr" == *"gemini and opencode"* ]]; then
-      result=unverified-attribution
-      failures=$((failures + 1))
-    fi
-    printf '# %s agy=%s egress=off\n' "$profile" "$result" >&3
+    [[ "$output" == *"gemini=agy-default(unknown)"* ]]
+    [[ "$stderr" != *"lineage"* ]]
     step2b_in "$profile" "$stub" "$config COUNCIL_OPENCODE_MODEL=openai/gpt-5.4"
     [ "$status" -eq 0 ]
     [[ "$stderr" == *"codex and opencode both resolve to openai lineage"* ]]
@@ -676,10 +672,6 @@ step2b_in() {
     [ -z "$output" ]
   done
   [ ! -e "$CLI_RECEIPT" ]
-  if [ "$failures" -gt 0 ] && [ "${AGY_REQUIRE_UNKNOWN:-0}" != 1 ]; then
-    skip "CLAUDE-456 reproduced assumed lineage. Set AGY_REQUIRE_UNKNOWN=1 to enforce."
-  fi
-  [ "$failures" -eq 0 ]
 }
 
 @test "Step 2b prints COUNCIL_MODELS and warns only when auth list ran and found no OpenRouter row" {
@@ -690,7 +682,7 @@ step2b_in() {
     printf '#!/bin/sh\nprintf "\\033[0m┌  Credentials\\n\\033[90m●  OpenRouter api\\n"\n' >| "$stub/opencode"; chmod +x "$stub/opencode"
     step2b_in "$profile" "$stub"
     [ "$status" -eq 0 ]
-    [[ "$output" == *"COUNCIL_MODELS: claude=inherit(anthropic) codex=account-default(openai) gemini=agy-default(google) opencode=openrouter/deepseek/deepseek-v4-pro(deepseek)"* ]] || { echo "$profile: $output"; return 1; }
+    [[ "$output" == *"COUNCIL_MODELS: claude=inherit(anthropic) codex=account-default(openai) gemini=agy-default(unknown) opencode=openrouter/deepseek/deepseek-v4-pro(deepseek)"* ]] || { echo "$profile: $output"; return 1; }
     [[ "$stderr" != *"Warning"* && "$stderr" != *"Note"* ]] || { echo "$profile (present): $stderr"; return 1; }
     # (b) listed other providers only: warning naming the fix
     printf '#!/bin/sh\nprintf "┌  Credentials\\n●  Anthropic oauth\\n"\n' >| "$stub/opencode"

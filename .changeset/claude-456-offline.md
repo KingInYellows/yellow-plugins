@@ -2,5 +2,6 @@
 'yellow-council': patch
 ---
 
-Exercise configured lineage collisions and unobserved Antigravity routing with
-cross-model review disabled.
+`/council` reports the Gemini slot's lineage as unknown, because `agy` picks its
+own model. It no longer claims Google or warns about a Google collision it
+cannot know.
