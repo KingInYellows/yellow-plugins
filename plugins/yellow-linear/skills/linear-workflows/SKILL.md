@@ -429,7 +429,7 @@ if [ -z "$issue_id" ]; then
   exit 1
 fi
 
-# Call MCP tool (never interpolate $ARGUMENTS into shell commands)
+# Call MCP tool (never put the raw command argument in a shell command)
 # Pass as API parameters only
 ```
 

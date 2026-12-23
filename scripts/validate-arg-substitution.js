@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 /**
- * validate-arg-substitution.js (CLAUDE-418)
+ * validate-arg-substitution.js (CLAUDE-418, CLAUDE-484)
  *
  * When a command or skill is invoked with arguments, Claude Code replaces
  * every bare `$0`..`$9` in its text — shell fences included — with the
@@ -20,8 +20,18 @@
  * `plugins/<name>/commands/**\/*.md` and `plugins/<name>/skills/<s>/SKILL.md`.
  * Write `${1}` in shell and `$(1)` in awk.
  *
+ * A second rule covers `$ARGUMENTS` in the same files. Claude Code pastes the
+ * whole argument string in its place without escaping, so in a shell block a
+ * quote, backtick or `$(...)` in the argument runs as shell, before any check in
+ * that block and even inside a quoted here-document, which the text can end. No
+ * bash, sh, zsh or shell fence may hold it, comments included, because a line
+ * break ends a comment. `${ARGUMENTS}` is refused as well: it is never replaced,
+ * so the script always sees an empty value. Have the model read the argument in
+ * prose, check it, and write only the checked value into the block. This rule
+ * has no allowlist. It does not see commands in inline code.
+ *
  * `scripts/arg-substitution-allowlist.json` maps a file to the exact number
- * of occurrences it may still carry while a fix is in flight elsewhere. The
+ * of bare positionals it may still carry while a fix is in flight elsewhere. The
  * count is a ratchet: more fails, and fewer fails until the entry is lowered
  * or removed, so fixed occurrences cannot quietly come back.
  *
@@ -32,6 +42,8 @@
 
 const fs = require('fs');
 const path = require('path');
+
+const { extractRawFencedBlocks } = require('./lib/markdown-fences');
 
 const ROOT = process.env.VALIDATE_ARG_SUBSTITUTION_ROOT
   ? path.resolve(process.env.VALIDATE_ARG_SUBSTITUTION_ROOT)
@@ -105,6 +117,24 @@ function findBare(text) {
   return hits;
 }
 
+const SHELL_FENCE_RE = /^(?:bash|sh|zsh|shell)$/i;
+const RAW_ARGS_RE = /\$\{?ARGUMENTS(?![0-9A-Za-z_])/;
+
+// Lines inside shell fences that hold the raw argument string.
+function findRawArguments(text) {
+  return extractRawFencedBlocks(text)
+    .filter((block) => SHELL_FENCE_RE.test(block.lang))
+    .flatMap((block) =>
+      block.body
+        .split('\n')
+        .map((line, i) => ({
+          line: block.bodyStartLine + i,
+          text: line.trim(),
+        }))
+    )
+    .filter((hit) => RAW_ARGS_RE.test(hit.text));
+}
+
 function loadAllowlist() {
   if (!fs.existsSync(ALLOWLIST_PATH)) return {};
   return JSON.parse(fs.readFileSync(ALLOWLIST_PATH, 'utf8'));
@@ -113,11 +143,23 @@ function loadAllowlist() {
 function main() {
   const allow = loadAllowlist();
   let failed = 0;
+  let rawFailed = 0;
   let checked = 0;
   for (const file of collectTargets()) {
     checked++;
     const rel = path.relative(ROOT, file).split(path.sep).join('/');
-    const hits = findBare(fs.readFileSync(file, 'utf8'));
+    const text = fs.readFileSync(file, 'utf8');
+    const raw = findRawArguments(text);
+    if (raw.length) {
+      rawFailed++;
+      console.error(
+        `[arg-substitution] ✗ ${rel}: ${raw.length} shell line(s) with the raw argument`
+      );
+      for (const h of raw) {
+        console.error(`    ${rel}:${h.line} ${h.text.slice(0, 120)}`);
+      }
+    }
+    const hits = findBare(text);
     const cap = Number.isInteger(allow[rel]) ? allow[rel] : 0;
     if (cap && hits.length < cap) {
       failed++;
@@ -155,13 +197,19 @@ function main() {
       '[arg-substitution] Claude Code replaces bare $0-$9 with command arguments. ' +
         'Write ${1} in shell and $(1) in awk, or move the block to a Read-loaded reference.'
     );
-    process.exit(1);
   }
+  if (rawFailed) {
+    console.error(
+      '[arg-substitution] Claude Code pastes $ARGUMENTS into a shell block unescaped, so the argument can run as shell. ' +
+        'Have the model read and check the argument, and write only the checked value into the block.'
+    );
+  }
+  if (failed || rawFailed) process.exit(1);
   console.log(
-    `[arg-substitution] ✓ ${checked} command/skill files have no bare $0-$9`
+    `[arg-substitution] ✓ ${checked} command/skill files have no bare $0-$9 and no $ARGUMENTS in shell blocks`
   );
 }
 
 if (require.main === module) main();
 
-module.exports = { findBare, BARE_RE };
+module.exports = { findBare, findRawArguments, BARE_RE };
