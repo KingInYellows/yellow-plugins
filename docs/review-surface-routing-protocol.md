@@ -26,7 +26,7 @@ when ruled.
 | `/council` | yellow-council | Cross-lineage advisory fan-out to an in-process Claude reviewer plus the Codex, Gemini, and OpenCode CLIs; consensus verdict, no fix application | "second opinion", "cross-check with other models", `/flow:work` polish-loop escalation (draft) |
 | `/codex:review` | yellow-codex | Single supplementary Codex CLI review of diff or PR; P1/P2/P3 findings | "what does Codex think" — standalone second opinion; NOTE: `/review:pr` auto-spawns the `codex-reviewer` agent (not this command) when yellow-codex is installed and diff > 100 lines (draft) |
 | `/devin:review-prs` | yellow-devin | Reviews a batch of Devin-authored PRs LOCALLY via yellow-review's multi-agent pipeline (gh-based fallback if absent); remediation is a per-PR choice — fix locally, message the Devin cloud session, or comment on the PR | "review my Devin PRs", "check Devin's work" — explicit invocation only, never auto-routed (draft) |
-| `/flow:review` | yellow-core | SESSION-level review: plan adherence, cross-PR coherence, scope drift, autonomous P1 fix loop | "review this session/plan against the plan" — plan-file scope; redirects PR-number args to `/review:pr` (draft) |
+| `/flow:review` | yellow-core | SESSION-level review: plan adherence, cross-PR coherence, scope drift, P1 fixes after asking | "review this session/plan against the plan" — plan-file scope; redirects PR-number args to `/review:pr` (draft) |
 | `/docs:review` | yellow-docs | Multi-persona review of a PLANNING DOCUMENT (PRD, brainstorm, spec, ADR) | "review this plan/spec/PRD" (document path, not PR) (draft) |
 
 > **Scope of this table:** the batch-review surfaces `/review:all` and

@@ -33,10 +33,10 @@ GH
 jq -Rn '[inputs | split(" ") | {(.[0]): {trunk: false, parents: [{ref: .[1]}]}}] | add + {main: {trunk: true}}' "$PRS/../stack"
 GT
   chmod +x "$WORK/bin/gt"
-  git init -q --bare "$WORK/origin.git"
+  git init -q --bare "$WORK/acme/app.git"
   git init -q "$WORK/repo"
   cd "$WORK/repo"
-  git remote add origin "$WORK/origin.git"
+  git remote add origin "$WORK/acme/app.git"
   commit main 'base' ''
   commit feat/a 'from a' main
   commit feat/b 'from b' feat/a
@@ -60,8 +60,8 @@ commit() { # <branch> <text for app.txt> <start>
 
 pr() { # <number> <branch> <base> [state] [fork]
   git push -qf origin "$2" "$2:refs/pull/$1/head"
-  printf '{"number":%s,"state":"%s","headRefName":"%s","headRefOid":"%s","baseRefName":"%s","isCrossRepository":%s}' \
-    "$1" "${4:-OPEN}" "$2" "$(git rev-parse "$2")" "$3" "${5:-false}" >"$PRS/$1"
+  printf '{"number":%s,"state":"%s","headRefName":"%s","headRefOid":"%s","baseRefName":"%s","isCrossRepository":%s,"url":"https://github.com/acme/app/pull/%s"}' \
+    "$1" "${4:-OPEN}" "$2" "$(git rev-parse "$2")" "$3" "${5:-false}" "$1" >"$PRS/$1"
   cp "$PRS/$1" "$PRS/$(printf %s "$2" | tr / _)"
 }
 
@@ -73,7 +73,7 @@ h() {
     node "$HELPER" "$@" --run "$(cat "$WORK/run" 2>/dev/null || echo 000000000000)"
     return
   fi
-  [ -n "${KEEP:-}" ] || rm -f .git/yellow-session-review.lock
+  [ -n "${KEEP:-}" ] || rm -rf .git/yellow-session-review.hold
   out=$(node "$HELPER" "$@") || rc=$?
   [ "$rc" -ne 0 ] || jq -r '.run // empty' <<<"$out" >"$WORK/run"
   printf '%s\n' "$out"
@@ -288,7 +288,7 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   pr 1 feat/a main CLOSED
   printf 'x\n' >app.txt && git commit -qam x
   run h committed feat/a --file app.txt
-  [ "$(get '"\(.resumeAt) \(.reason)"')" = 'submit #1 is now closed' ]
+  [ "$(get '"\(.resumeAt) \(.reason)"')" = 'inspect #1 is now closed' ]
 }
 
 @test "a commit with another file, an extra commit or an unnamed file is not submitted" {
@@ -319,7 +319,7 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
 
   h pin feat/a feat/b >/dev/null
   h begin graphite >/dev/null
-  git clone -q "$WORK/origin.git" "$WORK/peer"
+  git clone -q "$WORK/acme/app.git" "$WORK/peer"
   (cd "$WORK/peer" && git checkout -q feat/b && git commit -q --allow-empty -m peer && git push -q origin feat/b)
   git checkout -q feat/a
   run h ready feat/a
@@ -448,7 +448,7 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   git config remote.pushDefault fork
   h pin feat/a feat/b | jq -e '.status == "OK" and ([.layers[].fixable] | all)'
   [ "$(h begin github | jq -r .remote)" = upstream ]
-  git remote add origin "$WORK/origin.git"
+  git remote add origin "$WORK/acme/app.git"
   git config remote.upstream.gh-resolved base
   h pin feat/a feat/b >/dev/null
   [ "$(h begin github | jq -r .remote)" = upstream ]
@@ -468,10 +468,10 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   git checkout -q feat/a
   h ready feat/a >/dev/null
   printf 'fixed a\n' >app.txt && git commit -qam 'fix a'
-  mv "$WORK/origin.git" "$WORK/away.git"
+  mv "$WORK/acme/app.git" "$WORK/away.git"
   run h committed feat/a --file app.txt
   [ "$(get '"\(.status) \(.branch) \(.reason) \(.blocked)"')" = 'STOP feat/a could not read origin ["feat/b"]' ]
-  mv "$WORK/away.git" "$WORK/origin.git"
+  mv "$WORK/away.git" "$WORK/acme/app.git"
   [ "$(h finish | jq -r '.layers[0] | "\(.step) \(.reason)"')" = 'stopped could not read origin' ]
 }
 
@@ -489,10 +489,16 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
 @test "a push address without the pull requests refuses the fixes" {
   git init -q --bare "$WORK/fork.git"
   h pin feat/a feat/b >/dev/null
-  git remote set-url --push origin "file://$WORK/origin.git"
+  git remote set-url --push origin "file://$WORK/acme/app.git"
   [ "$(h begin github | jq -r .status)" = OK ]
-  git remote set-url --add --push origin "$WORK/fork.git"
+  # The right name is not enough, and neither are the right refs.
+  mkdir -p "$WORK/old/acme" && git init -q --bare "$WORK/old/acme/app.git"
+  git remote set-url --add --push origin "$WORK/old/acme/app.git"
   [ "$(h begin github | jq -r .reason)" = 'origin pushes to an address where the pull requests were not found' ]
+  for url in "$WORK/fork.git" https://mirror.test/acme/app git@mirror.test:acme/app.git https://github.com/me/app; do
+    git config --replace-all remote.origin.pushurl "$url"
+    [ "$(h begin github | jq -r .reason)" = 'origin pushes to an address that is not github.com/acme/app of #1' ]
+  done
 }
 
 @test "sibling PRs that the provider chains hold the stack from the root" {
@@ -660,10 +666,10 @@ GH
   # Two at once: one wins. A refused begin holds nothing.
   as "$one" begin graphite >"$WORK/1" & as "$two" begin graphite >"$WORK/2" & wait
   [ "$(jq -r .status "$WORK/1" "$WORK/2" | sort | xargs)" = 'OK STOP' ]
-  rm .git/yellow-session-review.lock
+  rm -r .git/yellow-session-review.hold
   printf 'dirty\n' >app.txt
   as "$two" begin graphite | jq -e '.status == "STOP"'
-  [ ! -e .git/yellow-session-review.lock ]
+  ! ls -d .git/yellow-session-review.hold*
 }
 
 @test "a failed last restack or submit holds the stack" {
@@ -818,9 +824,10 @@ GH
   h begin graphite >/dev/null
   git checkout -q feat/a
   h ready feat/a >/dev/null
-  h check feat/a | jq -e '.status == "OK"'
-  git checkout -q main
-  h check feat/a | jq -e '.status == "STOP" and (.reason | startswith("another branch"))'
+  printf 'fixed\n' >app.txt
+  h check feat/a --file app.txt | jq -e '.status == "OK"'
+  git checkout -qf main && printf 'fixed\n' >app.txt
+  h check feat/a --file app.txt | jq -e '.status == "STOP" and (.reason | startswith("another branch"))'
 }
 
 @test "a starting branch that moved is not restored" {
@@ -857,4 +864,191 @@ GH
   [ "$router" -lt "$first" ]
   [ "$fixes" -lt "$first" ]
   tr -s ' \n' ' ' <"$REVIEW" | grep -qF "the last \`finish\` still lists a \`restack\` or \`submit\`, don't start another cycle"
+}
+
+ready_a() { # pins, begins and checks feat/a out
+  h pin feat/a feat/b >/dev/null
+  h begin graphite | jq -e '.status == "OK"' >/dev/null
+  git checkout -q feat/a
+  h ready feat/a | jq -e '.status == "OK"' >/dev/null
+}
+
+@test "a branch attached during the tests stops the fix before its commit" {
+  ready_a
+  printf 'fixed\n' >app.txt
+  h check feat/a | jq -e '.status == "STOP" and (.reason | startswith("name every changed file"))'
+  h check feat/a --file app.txt | jq -e '.status == "OK"'
+  git branch feat/c feat/b
+  git update-ref refs/heads/feat/c "$(git commit-tree -p feat/b -m c 'feat/b^{tree}')"
+  run h check feat/a --file app.txt
+  [ "$(get '"\(.resumeAt) \(.reason)"')" = 'commit #1: feat/c builds on it and is not in this session' ]
+}
+
+@test "a file that the commit doesn't name stops the fix before its commit" {
+  printf 'mine\n' >notes.md
+  try() { # <expected reason> <file>...
+    local want=$1 args=(); shift
+    for f in "$@"; do args+=(--file "$f"); done
+    [ "$(h check feat/a "${args[@]}" | jq -r '.reason // .status')" = "$want" ]
+    git reset -q --hard && git checkout -q main
+    ready_a
+  }
+  ready_a
+  # Untracked files that no commit takes are fine, new ones may be named.
+  mkdir -p sub && printf 'x\n' >'sub/new file.js' && printf 'fixed\n' >app.txt
+  (cd sub && h() { node "$HELPER" "$@" --run "$(cat "$WORK/run")"; } && h check feat/a --file app.txt --file 'sub/new file.js' | jq -e '.status == "OK"')
+  try OK app.txt
+  printf 'fixed\n' >app.txt
+  try 'a named file has no change (gone.js)' app.txt gone.js
+  printf 'other\n' >staged.js && git add staged.js && printf 'fixed\n' >app.txt
+  try "files that the commit doesn't name have changed (staged.js)" app.txt
+  # Staged and then undone in the working tree: it would still be committed.
+  printf 'staged\n' >app.txt && git add app.txt && printf 'from a\n' >app.txt && printf 'x\n' >new.js
+  try "files that the commit doesn't name have changed (app.txt)" new.js
+}
+
+@test "a base comes from the repository, not from a fork's branch of that name" {
+  git checkout -q main
+  commit fork-main 'fork' main
+  git push -q origin fork-main:refs/pull/3/head
+  jq -c --arg to "$(git rev-parse fork-main)" '.number = 3 | .headRefName = "main" | .headRefOid = $to | .isCrossRepository = true' "$PRS/1" >"$PRS/3"
+  git checkout -q main && printf 'n\n' >n.txt && git add n.txt && git commit -qm n && git push -q origin main
+  git checkout -q feat/a && git merge -q main && pr 1 feat/a main
+  git checkout -q feat/b && git merge -q feat/a && pr 2 feat/b feat/a
+  run h pin 3 1 2
+  [ "$(get '.layers[1].from')" = "$(git rev-parse main)" ]
+  [ "$(get '[.layers[] | "\(.pr) \(.fixable)"] | join(",")')" = '3 false,1 true,2 true' ]
+  [ "$(get '[.aggregates[].branch] | join(",")')" = 'main,feat/b' ]
+}
+
+@test "releasing a review that ended never removes the hold of the next one" {
+  local KEEP=1 one two three
+  as() { local run=$1; shift; node "$HELPER" "$@" --run "$run"; }
+  h pin feat/a >/dev/null; one=$(cat "$WORK/run")
+  h pin feat/a >/dev/null; two=$(cat "$WORK/run")
+  h pin feat/a >/dev/null; three=$(cat "$WORK/run")
+  as "$one" begin graphite >/dev/null
+  # Two reviews both heard that the first one ended.
+  as "$one" release | jq -e '.status == "OK"'
+  as "$two" begin graphite | jq -e '.status == "OK"'
+  as "$one" release | jq -e '.status == "STOP"'
+  [ "$(as "$three" begin graphite | jq -r .reason)" = "another review (run $two) holds this worktree" ]
+  # A release that was cut off leaves an empty directory, which holds nothing.
+  as "$two" release >/dev/null && mkdir .git/yellow-session-review.hold
+  as "$three" begin graphite | jq -e '.status == "OK"'
+}
+
+@test "hooks from the configuration count as hooks" {
+  rm -rf .git/hooks
+  h pin feat/a feat/b >/dev/null
+  git config hook.lint.event pre-commit
+  git config hook.lint.command './lint.sh --all'
+  h begin graphite | jq -e '.hooks | .fromBranch and .files == [] and .commands == ["lint: ./lint.sh --all"]'
+  git config hook.lint.enabled false
+  h begin graphite | jq -e '.status == "OK" and .hooks == null'
+}
+
+@test "a long GitHub stack is read past the runtime's limit" {
+  mv "$WORK/bin/gh" "$WORK/bin/gh-pr"
+  cat >"$WORK/bin/gh" <<'GH'
+#!/bin/sh
+[ "$1" = stack ] || exec gh-pr "$@"
+[ "$2 $3" = 'view --json' ] && cat "$PRS/../view"
+GH
+  chmod +x "$WORK/bin/gh"
+  jq -n --arg pad "$(printf '%09000d' 0)" '{branches: [{name: "old", isMerged: true, pad: $pad}, {name: "feat/a", isMerged: false}, {name: "feat/b", isMerged: false}]}' >"$WORK/view"
+  h pin feat/a feat/b >/dev/null
+  h begin github >/dev/null
+  git checkout -q feat/a
+  [ "$(h ready feat/a | jq -r '.reason // .status')" = OK ]
+}
+
+@test "diff.relative doesn't hide files in a subdirectory session" {
+  git config diff.relative true
+  ready_a
+  mkdir sub && printf 'fixed\n' >app.txt
+  (cd sub && node "$HELPER" check feat/a --file app.txt --run "$(cat "$WORK/run")" | jq -e '.status == "OK"')
+  git commit -qam fix
+  (cd sub && node "$HELPER" committed feat/a --file app.txt --run "$(cat "$WORK/run")" | jq -e '.status == "OK" and .files == ["app.txt"]')
+}
+
+@test "a submodule pointer that differs between branches doesn't stop the fixes" {
+  git config --global protocol.file.allow always
+  git init -q "$WORK/lib" && (cd "$WORK/lib" && git commit -q --allow-empty -m 1 && git commit -q --allow-empty -m 2)
+  git submodule --quiet add "$WORK/lib" lib && git commit -qm lib && git push -q origin main
+  git branch -qD feat/a feat/b
+  commit feat/a 'from a' main
+  (cd lib && git checkout -q HEAD~1) && git add lib && git commit -qm pointer
+  commit feat/b 'from b' feat/a
+  pr 1 feat/a main && pr 2 feat/b feat/a
+  git checkout -q main && git submodule --quiet update
+  ready_a
+  [ -n "$(git status --porcelain)" ]
+  printf 'fixed\n' >app.txt
+  h check feat/a --file app.txt | jq -e '.status == "OK"'
+  git add app.txt && git commit -qm fix
+  h committed feat/a --file app.txt | jq -e '.status == "OK"'
+  # The user's own pointer change still counts, and so does a staged one.
+  h pin feat/b >/dev/null
+  h begin graphite | jq -e '.reason == "tracked files have uncommitted changes"'
+}
+
+@test "a file that only the starting branch ignores is not the fix's" {
+  echo local.env >.gitignore && git add .gitignore && git commit -qm ignore && git push -q origin main
+  printf 'mine\n' >local.env
+  ready_a
+  printf 'x\n' >new.js
+  h stop feat/a --reason 'tests failed' | jq -e '.tree == "a stopped fix left new files (new.js)"'
+}
+
+@test "a branch that git can't read is not taken for a missing one" {
+  h pin feat/a feat/b >/dev/null
+  h begin graphite >/dev/null
+  printf 'garbage\n' >.git/refs/heads/feat/a
+  h check feat/a | jq -e '.status == "STOP" and .reason == "could not read the local branch feat/a" and .resumeAt == "checkout"'
+}
+
+@test "a restack onto a newer trunk is taken over" {
+  h pin feat/a feat/b >/dev/null
+  h begin graphite >/dev/null
+  git checkout -q feat/a && h ready feat/a >/dev/null
+  printf 'n\n' >new.txt && git add new.txt && git commit -qm 'fix: new'
+  h committed feat/a --file new.txt >/dev/null
+  git push -q origin feat/a && h submitted feat/a | jq -e '.status == "OK"'
+  # Somebody merged into main meanwhile; the restack fetches it.
+  git clone -q "$WORK/acme/app.git" "$WORK/peer"
+  (cd "$WORK/peer" && printf 'n\n' >n.txt && git add n.txt && git commit -qm n && git push -q origin main)
+  git fetch -q origin
+  old=$(git rev-parse feat/a~1)
+  git rebase -q --onto origin/main main feat/a
+  git rebase -q --onto feat/a "$old" feat/b
+  h finish | jq -e '.held == [] and .restack == [] and .submit == ["feat/b"]'
+  # A commit of somebody else in it is still refused.
+  git checkout -q feat/a && git commit -q --allow-empty -m other
+  h finish | jq -e '.held[0].why == "feat/a changed outside this review"'
+}
+
+@test "a PR that is pushed while it is read is looked up again" {
+  jq -c '.headRefOid = "'"$(git rev-parse main)"'"' "$PRS/1" >"$WORK/old"
+  sed -i '2i if [ "$1 $2 $3" = "pr view feat/a" ] \&\& [ -f "$PRS/../old" ]; then cat "$PRS/../old"; rm "$PRS/../old"; exit; fi' "$WORK/bin/gh"
+  h pin feat/a feat/b | jq -e '.status == "OK" and ([.layers[].fixable] | all)'
+  [ ! -e "$WORK/old" ]
+}
+
+@test "a PR that moved to another base is reported at the end" {
+  git checkout -q feat/a && git branch -qD feat/b
+  h pin feat/a >/dev/null
+  h begin graphite >/dev/null
+  printf 'feat/a main\n' >"$WORK/stack"
+  fix feat/a 'fixed a'
+  git push -q origin feat/a && h submitted feat/a | jq -e '.status == "OK"'
+  h finish | jq -e '.held == []'
+  pr 1 feat/a other
+  h finish | jq -e '.held[0].why == "#1 now has another head or base branch"'
+}
+
+@test "the pin names what could not be read" {
+  pr 1 feat/a main MERGED
+  h pin feat/a feat/none '$(id)' feat/b | jq -e '.unread == ["feat/none", "$(id)"]'
+  h pin feat/a feat/b | jq -e '.unread == []'
 }

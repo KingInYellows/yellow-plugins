@@ -318,6 +318,23 @@ CASES
   [ "$status" -eq 2 ]
 }
 
+@test "amend compares the heading of a doc without a frontmatter title" {
+  printf -- '---\ncategory: logic-errors\n---\n\n# Old topic\n' >"$OLD"
+  begin
+  amend_report "$OLD" "Other topic"
+  run preview
+  [ "$status" -eq 2 ]
+  amend_report "$OLD" "Old topic"
+  run preview
+  [ "$status" -eq 0 ]
+  printf -- '---\ntitle:\n---\n\nText.\n' >"$OLD"
+  begin
+  amend_report "$OLD" "Old topic"
+  run preview
+  [ "$status" -eq 2 ]
+  [[ "$output" == *'has no title to compare'* ]]
+}
+
 @test "amend refuses a stale, renamed, missing, archived or outside document" {
   amend_report "$OLD" "Another title"
   run preview
@@ -402,8 +419,60 @@ CASES
   [[ "$output" == *'===== manual: MEMORY.md ====='* ]]
   run apply "$(head_of .approve_id <<<"$output")"
   [ "$status" -eq 0 ]
-  [ "$(jq -r '.files[1].state' <<<"$output")" = manual ]
+  [ "$(jq -r '"\(.status) \(.files[1].state)"' <<<"$output")" = 'written manual' ]
   [ ! -e "$MEMORY" ]
+  # Nothing is saved when that entry is all there is.
+  begin
+  report BOTH
+  run apply "$(approve --route MEMORY_ONLY)"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .status <<<"$output")" = manual ]
+}
+
+@test "a name that another category took after the preview is not used twice" {
+  report BOTH
+  id="$(approve)"
+  mkdir -p docs/solutions/workflow
+  printf 'theirs\n' >docs/solutions/workflow/new-topic.md
+  run apply "$id"
+  [ "$status" -eq 3 ]
+  [ "$(jq -r '.status + " " + .files[0].state' <<<"$output")" = 'refused changed' ]
+  [ ! -e "$DOC" ]
+  [ "$(cat "$MEMORY")" = '# Memory' ]
+  apply "$(approve)"
+  [ -f "${DOC%.md}-2.md" ]
+}
+
+@test "two saves at once take turns, and a dead one's lock is cleared" {
+  first="$DIR"
+  report MEMORY_ONLY
+  one="$(approve)"
+  begin
+  MEMORY_TEXT='## Second
+- x' report MEMORY_ONLY
+  two="$(approve)"
+  # The first save pauses between its last check and its rename.
+  printf 'const fs=require("fs");const r=fs.renameSync;fs.renameSync=(a,b)=>{if(b.endsWith("MEMORY.md")){fs.writeFileSync(process.env.PAUSED,"");Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,1500)}return r(a,b)}\n' >"$WORK/slow.js"
+  PAUSED="$WORK/paused" NODE_OPTIONS="--require $WORK/slow.js" node "$HELPER" apply --dir "$first" --approved "$one" >"$WORK/one" &
+  until [ -e "$WORK/paused" ]; do sleep 0.05; done
+  run apply "$two"
+  wait
+  [ "$(jq -r .status "$WORK/one")" = written ]
+  # It waited, then saw the change instead of writing over it.
+  [ "$(jq -r .status <<<"$output")" = refused ]
+  grep -q '^## New topic' "$MEMORY"
+  apply "$(approve)"
+  grep -q '^## Second' "$MEMORY"
+
+  # A process that is gone, and a save cut off while it released.
+  for owner in "$(hostname).4194305.aa" ''; do
+    mkdir docs/solutions/.compound-lock
+    [ -z "$owner" ] || : >"docs/solutions/.compound-lock/$owner"
+    begin
+    MEMORY_TEXT="## Owner ${owner:-none}" report MEMORY_ONLY
+    [ "$(apply "$(approve)" | jq -r .status)" = written ]
+    [ -z "$(find docs "$(dirname "$MEMORY")" -name '.compound-*')" ]
+  done
 }
 
 @test "concepts refine in place, add new terms and leave other entries alone" {
@@ -454,6 +523,12 @@ Some.' ]
   for bad in '"term":"a","definition":" "' '"term":"a","definition":"x\n## b"' \
     "\"term\":\"$long\",\"definition\":\"x\"" '"term":"a\nb","definition":"x"'; do
     report DOC_ONLY "[{$bad}]"
+    run preview
+    [ "$status" -eq 2 ]
+    [[ "$output" == *'invalid CONCEPTS.md entry'* ]]
+  done
+  for bad in null '"gate"' 3; do
+    report DOC_ONLY "[$bad]"
     run preview
     [ "$status" -eq 2 ]
     [[ "$output" == *'invalid CONCEPTS.md entry'* ]]

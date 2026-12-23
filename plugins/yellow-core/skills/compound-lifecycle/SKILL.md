@@ -265,6 +265,10 @@ under "Applied".
    first part is the canonical path. Verify that they exist. After a cancel, a
    skip or any unsaved doc, archive nothing and record the entries as "kept, no
    complete successor saved".
+
+   Its claim check must also report `passed` for every saved doc, or
+   `no validator` when the repo has none. After `failed` or `skipped`, archive
+   nothing and record "kept, successor not validated".
 4. If the saved path is itself one of the sources, `/flow:compound` amended that
    entry. For Consolidate, leave it live and archive only the others. For
    Replace, archive nothing and record "source amended, not replaced".

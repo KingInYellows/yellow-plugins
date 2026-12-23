@@ -16,8 +16,9 @@
  *   pin <pr|branch>...               pin each open PR to commits; read-only diffs
  *   begin graphite|github            may fixes start here? records the provider, the
  *                                    branch to restore and the Git hooks that would run
- *   check <branch>                   may the provider switch to this branch now? after
- *                                    `ready`: is it still checked out for a commit?
+ *   check <branch>                   may the provider switch to this branch now?
+ *   check <branch> --file <p>...     after `ready`: is the stack still the reviewed one,
+ *                                    and are these files all that a commit would hold?
  *   ready <branch>                   is this branch checked out at the reviewed head?
  *   committed <branch> --file <p>... is it one commit with exactly these files?
  *   submitted <branch>               is that commit on the remote?
@@ -46,7 +47,7 @@ const PATH_RE = /^[A-Za-z0-9._@+()[\]][A-Za-z0-9._/@+#=,()[\] -]*$/;
 const RUN_RE = /^[0-9a-f]{12}$/;
 const SHA_RE = /^[0-9a-f]{40,64}$/;
 const PR_FIELDS =
-  'number,state,headRefName,headRefOid,baseRefName,isCrossRepository';
+  'number,state,headRefName,headRefOid,baseRefName,isCrossRepository,url';
 
 class Stop extends Error {}
 
@@ -65,6 +66,8 @@ function configure(key, value) {
 configure('core.fsmonitor', 'false');
 configure('maintenance.auto', 'false');
 configure('gc.auto', '0');
+// Every path is relative to the top, also in a subdirectory.
+configure('diff.relative', 'false');
 
 /**
  * Content filters are programs too, and `git status` runs them on a file with a
@@ -89,6 +92,7 @@ function run(bin, args) {
   });
   return {
     ok: !res.error && res.status === 0,
+    code: res.error ? null : res.status,
     out: res.stdout || '',
     err: res.stderr || '',
   };
@@ -105,10 +109,20 @@ function tryGit(...args) {
   return res.ok ? res.out.trim() : null;
 }
 
-const localHead = (branch) =>
-  tryGit('rev-parse', '--verify', '--quiet', `refs/heads/${branch}`);
-const contains = (head, commit) =>
-  run('git', ['merge-base', '--is-ancestor', commit, head]).ok;
+/** The commit of a local branch, or null without one. A failed read is neither. */
+function localHead(branch) {
+  const ref = `refs/heads/${branch}`;
+  const res = run('git', ['rev-parse', '--verify', '--quiet', ref]);
+  if (res.ok) return res.out.trim();
+  if (res.code === 1 && res.err === '') return null;
+  throw new Stop(`could not read the local branch ${branch}`);
+}
+
+function contains(head, commit) {
+  const res = run('git', ['merge-base', '--is-ancestor', commit, head]);
+  if (!res.ok && res.code !== 1) throw new Stop('git merge-base failed');
+  return res.ok;
+}
 
 /** @returns {Map<string, string>} ref name -> commit, read from the remote now */
 function remoteRefs(remote, refs) {
@@ -141,8 +155,12 @@ function reviewRemotes() {
 const stateDir = () => git('rev-parse', '--absolute-git-dir');
 const stateFile = (id) =>
   path.join(stateDir(), `yellow-session-review-${id}.json`);
-/** Names the one review that may change branches in this worktree. */
-const lockFile = () => path.join(stateDir(), 'yellow-session-review.lock');
+/**
+ * Holds one empty file, named after the one review that may change branches in
+ * this worktree. So a release can only remove the hold of the run it names,
+ * also when another review took the worktree a moment ago.
+ */
+const holdDir = () => path.join(stateDir(), 'yellow-session-review.hold');
 
 function readState(id) {
   try {
@@ -154,8 +172,8 @@ function readState(id) {
 
 function holder() {
   try {
-    const id = fs.readFileSync(lockFile(), 'utf8').trim();
-    return RUN_RE.test(id) ? id : null;
+    const names = fs.readdirSync(holdDir());
+    return names.length === 1 && RUN_RE.test(names[0]) ? names[0] : null;
   } catch {
     return null;
   }
@@ -196,16 +214,33 @@ function prune() {
   }
 }
 
+/** Splits `-z` output; a name may start or end with a space. */
+function listed(...args) {
+  const res = run('git', args);
+  if (!res.ok) throw new Stop(`git ${args[0]} failed`);
+  return res.out.split('\0').filter(Boolean);
+}
+
 const newFiles = () =>
-  git('ls-files', '--others', '--exclude-standard', '-z', ':/')
-    .split('\0')
-    .filter(Boolean);
+  listed(
+    ...['ls-files', '--others', '--exclude-standard'],
+    ...['--full-name', '-z', ':/']
+  );
+
+/** What a commit now would hold; a submodule only when it is staged. */
+const stagedFiles = () =>
+  listed(
+    ...['diff', '--cached', '--name-only', '--no-renames'],
+    ...['--ignore-submodules=none', '-z', 'HEAD']
+  );
 
 /**
  * An unfinished rebase, merge, cherry-pick or revert; changed tracked files; or
- * new files that a stopped fix left behind.
+ * new files that a stopped fix left behind. Git leaves a submodule's directory
+ * alone when it switches branches, so after `begin` a pointer that differs from
+ * the branch's is no change of the user's.
  */
-function treeProblem(state) {
+function treeProblem(state, starting = false) {
   const busy = [
     'rebase-merge',
     'rebase-apply',
@@ -216,7 +251,9 @@ function treeProblem(state) {
     fs.existsSync(path.resolve(git('rev-parse', '--git-path', name)))
   );
   if (busy) return `a git operation is unfinished (${busy})`;
-  if (git('status', '--porcelain', '--untracked-files=no') !== '')
+  const status = ['status', '--porcelain', '--untracked-files=no'];
+  if (!starting) status.push('--ignore-submodules=all');
+  if (git(...status) !== '' || (!starting && stagedFiles().length > 0))
     return 'tracked files have uncommitted changes';
   if (state.leftover?.length) {
     const now = newFiles();
@@ -282,15 +319,26 @@ const stackHeads = (state, stack) =>
     stack.map((l) => `refs/heads/${l.branch}`)
   );
 
+/**
+ * The layer that `layer` sits on. A PR's base is a branch of the repository
+ * itself, never a fork's branch with the same name.
+ */
+const belowOf = (layers, layer) =>
+  layers.find((l) => !l.fork && l.branch === layer.base);
+
+/** Is this branch of the repository one of the session's? */
+const pinnedIn = (layers, branch) =>
+  layers.some((l) => !l.fork && l.branch === branch);
+
 /** Every layer that shares a stack with `layer`, itself included. */
 function stackOf(state, layer) {
   const rootOf = (l) => {
     const seen = new Set();
     let at = l;
     for (;;) {
-      seen.add(at.branch);
-      const below = state.layers.find((x) => x.branch === at.base);
-      if (!below || seen.has(below.branch)) return at.branch;
+      seen.add(at);
+      const below = belowOf(state.layers, at);
+      if (!below || seen.has(below)) return at;
       at = below;
     }
   };
@@ -317,7 +365,7 @@ function openPrs(flag, branch) {
  * provider rewrite or push. Nobody reviewed it, so it holds the stack.
  */
 function unpinned(layers, layer, baseHead) {
-  const outside = (branch) => !layers.some((l) => l.branch === branch);
+  const outside = (branch) => !pinnedIn(layers, branch);
   const head = layer.local || layer.remote;
   const [first] = git('rev-list', '--reverse', `${layer.from}..${head}`).split(
     '\n'
@@ -395,8 +443,15 @@ function providerStack(provider, branch) {
     if (provider === 'github') {
       const view = JSON.parse(res.out);
       if (view.status !== 'SUCCESS') throw unread;
+      let text = view.stdout;
+      if (view.stdoutTruncated) {
+        // The runtime shortens a long answer, so read it from the source.
+        const full = run('gh', ['stack', 'view', '--json']);
+        if (!full.ok) throw unread;
+        text = full.out;
+      }
       // Bottom first, and always the stack of the branch that is checked out.
-      const names = JSON.parse(view.stdout)
+      const names = JSON.parse(text)
         .branches.filter((b) => !b.isMerged)
         .map((b) => b.name);
       const at = names.indexOf(branch);
@@ -444,7 +499,7 @@ function providerStack(provider, branch) {
  * it with `branch` checked out.
  */
 function strangers(state, branch) {
-  const pinned = (name) => state.layers.some((l) => l.branch === name);
+  const pinned = (name) => pinnedIn(state.layers, name);
   const outside = (name) => !pinned(name) && localHead(name);
   try {
     const { below, others, parents } = providerStack(state.provider, branch);
@@ -477,7 +532,9 @@ function strangers(state, branch) {
     );
     const ahead = lower.find((name) => {
       const remote = live.get(`refs/heads/${name}`);
-      return !remote || !contains(remote, localHead(name));
+      // Without its commit here, nobody can say what the branch lacks.
+      const known = remote && tryGit('cat-file', '-e', remote) !== null;
+      return !known || !contains(remote, localHead(name));
     });
     return ahead
       ? `${ahead} below it is not fully on ${state.remote} and is not in this session`
@@ -490,14 +547,12 @@ function strangers(state, branch) {
 
 /** Changed files whose names must never be put in a shell command. */
 const oddPaths = (from, to) =>
-  git('diff', '--name-only', '--no-renames', '-z', from, to)
-    .split('\0')
-    .filter((file) => file && !PATH_RE.test(file));
+  listed('diff', '--name-only', '--no-renames', '-z', from, to).filter(
+    (file) => !PATH_RE.test(file)
+  );
 
-function pin(targets) {
-  if (targets.length === 0)
-    throw new Stop('name at least one pull request or branch');
-  const remotes = reviewRemotes();
+/** The open PRs behind the targets, and why the other targets have none. */
+function lookUp(targets) {
   const layers = [];
   const skipped = [];
   for (const target of targets) {
@@ -540,12 +595,17 @@ function pin(targets) {
         base: pr.baseRefName,
         to: pr.headRefOid,
         fork: pr.isCrossRepository !== false,
+        repo: /^https:\/\/([^/]+\/[^/]+\/[^/]+)\/pull\/[0-9]+$/.exec(
+          pr.url
+        )?.[1],
       });
     }
   }
-  if (layers.length === 0)
-    return { status: 'OK', layers, aggregates: [], skipped };
+  return { layers, skipped };
+}
 
+/** The remote that has these PRs at these heads, or `moved`: why none does. */
+function findRemote(remotes, layers) {
   const refs = [
     ...new Set(
       layers.flatMap((l) => [
@@ -555,30 +615,52 @@ function pin(targets) {
       ])
     ),
   ];
-  let remote = null;
-  let live = null;
-  let missing = null;
+  let failed = null;
+  let moved = null;
   for (const name of remotes) {
     let found;
     try {
       found = remoteRefs(name, refs);
     } catch (error) {
       if (!(error instanceof Stop)) throw error;
-      missing = missing || error.message;
+      failed = failed || error.message;
       continue;
     }
     const off = layers.find(
       (l) => found.get(`refs/pull/${l.pr}/head`) !== l.to
     );
-    if (!off) {
-      [remote, live] = [name, found];
-      break;
-    }
-    missing =
-      missing ||
+    if (!off) return { remote: name, live: found, refs };
+    moved =
+      moved ||
       `#${off.pr} moved while it was read, or ${name} is another repository`;
   }
-  if (!remote) throw new Stop(missing);
+  if (!moved) throw new Stop(failed);
+  return { moved };
+}
+
+function pin(targets) {
+  if (targets.length === 0)
+    throw new Stop('name at least one pull request or branch');
+  const remotes = reviewRemotes();
+  let layers;
+  let skipped;
+  let at;
+  for (let tries = 0; !at || at.moved; tries += 1) {
+    if (tries === 2) throw new Stop(at.moved);
+    // Someone pushed meanwhile, or GitHub's API is behind: look once more.
+    if (tries > 0)
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000);
+    ({ layers, skipped } = lookUp(targets));
+    if (layers.length === 0) break;
+    at = findRemote(remotes, layers);
+  }
+  // A merged or closed PR has nothing left to review; the others do.
+  const unread = skipped
+    .filter(({ why }) => !['merged', 'closed'].includes(why))
+    .map(({ target }) => target);
+  if (layers.length === 0)
+    return { status: 'OK', layers, aggregates: [], skipped, unread };
+  const { remote, live, refs } = at;
   // Objects only: no FETCH_HEAD, no tracking ref, no checkout.
   git(
     'fetch',
@@ -591,8 +673,7 @@ function pin(targets) {
   );
 
   for (const l of layers) {
-    const below = layers.find((x) => x.branch === l.base);
-    const base = below ? below.to : live.get(`refs/heads/${l.base}`);
+    const base = live.get(`refs/heads/${l.base}`) || belowOf(layers, l)?.to;
     l.from = base ? tryGit('merge-base', base, l.to) : null;
     if (!l.from)
       throw new Stop(`#${l.pr} has no readable merge base with ${l.base}`);
@@ -623,16 +704,17 @@ function pin(targets) {
     const bad = stackOf(state, l).find((x) => x.why);
     l.held = bad ? `#${bad.pr}: ${bad.why}` : null;
   }
-  const tips = layers.filter((l) => !layers.some((x) => x.base === l.branch));
+  const tips = layers.filter(
+    (l) => !layers.some((x) => belowOf(layers, x) === l)
+  );
   const aggregates = tips.map((tip) => {
     let bottom = tip;
     for (let i = 0; i < layers.length; i += 1)
-      bottom = layers.find((x) => x.branch === bottom.base) || bottom;
+      bottom = belowOf(layers, bottom) || bottom;
     const outdated = [];
     for (let l = tip, i = 0; l && i < layers.length; i += 1) {
       if (!contains(tip.to, l.to)) outdated.push(l.branch);
-      const { base } = l;
-      l = layers.find((x) => x.branch === base);
+      l = belowOf(layers, l);
     }
     return {
       branch: tip.branch,
@@ -659,6 +741,7 @@ function pin(targets) {
     })),
     aggregates,
     skipped,
+    unread,
   };
 }
 
@@ -686,6 +769,28 @@ function branchConfig(inTree) {
     if (inTree(path.isAbsolute(file) ? file : `${from}/${file}`)) return true;
   }
   return false;
+}
+
+/** Hooks that Git's configuration defines (`hook.<name>.command`), if enabled. */
+function configuredHooks() {
+  const pattern = '^hook\\..*\\.(command|enabled)$';
+  const res = run('git', ['config', '--null', '--get-regexp', pattern]);
+  if (!res.ok && res.code !== 1) return ['(unreadable)'];
+  const found = new Map();
+  for (const entry of res.out.split('\0').filter(Boolean)) {
+    const cut = entry.indexOf('\n');
+    const key = cut < 0 ? entry : entry.slice(0, cut);
+    const [, name, kind] = /^hook\.(.*)\.(command|enabled)$/s.exec(key);
+    found.set(name, {
+      ...found.get(name),
+      [kind]: cut < 0 ? 'true' : entry.slice(cut + 1),
+    });
+  }
+  return [...found]
+    .filter(
+      ([, h]) => h.command && !/^(false|no|off|0|)$/i.test(h.enabled ?? 'true')
+    )
+    .map(([name, h]) => `${name}: ${h.command}`);
 }
 
 /**
@@ -773,11 +878,20 @@ function activeHooks() {
     // Without the directory no hook runs; any other error hides what would.
     if (error.code !== 'ENOENT') files = ['(unreadable)'];
   }
+  const commands = configuredHooks();
   const fromBranch =
+    // Nobody can tell what such a command runs, so it may be the branch's.
+    commands.length > 0 ||
     branchConfig(inTree) ||
     inTree(dir) ||
     files.some((name) => inTree(path.join(dir, name)));
-  return fromBranch || files.length > 0 ? { dir, fromBranch, files } : null;
+  if (!fromBranch && files.length === 0) return null;
+  return {
+    dir,
+    fromBranch,
+    files,
+    ...(commands.length > 0 ? { commands } : {}),
+  };
 }
 
 /** `gt repo remote` prints this too, but Graphite is removing that command. */
@@ -796,24 +910,40 @@ function graphiteRemote() {
 
 /** Take the worktree for this run, in one step. True when it is newly taken. */
 function hold(run) {
+  const own = `${holdDir()}.${run}`;
+  fs.rmSync(own, { recursive: true, force: true });
+  fs.mkdirSync(own, { mode: 0o700 });
+  writePrivate(path.join(own, run), '');
   try {
-    fs.writeFileSync(lockFile(), `${run}\n`, { mode: 0o600, flag: 'wx' });
+    // This replaces an empty directory, never one that names a review.
+    fs.renameSync(own, holdDir());
     return true;
   } catch (error) {
-    if (error.code !== 'EEXIST') throw error;
+    fs.rmSync(own, { recursive: true, force: true });
+    if (!['ENOTEMPTY', 'EEXIST', 'ENOTDIR', 'EPERM'].includes(error.code))
+      throw error;
   }
   const other = holder();
   if (other === run) return false;
   throw new Stop(
     other
       ? `another review (run ${other}) holds this worktree`
-      : `${lockFile()} is unreadable; remove it if no other review runs here`
+      : `${holdDir()} is unreadable; remove it if no other review runs here`
   );
 }
 
 function release(run) {
-  if (holder() !== run) throw new Stop("this review doesn't hold the worktree");
-  fs.unlinkSync(lockFile());
+  try {
+    fs.unlinkSync(path.join(holdDir(), run));
+  } catch (error) {
+    if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error;
+    throw new Stop("this review doesn't hold the worktree");
+  }
+  try {
+    fs.rmdirSync(holdDir());
+  } catch {
+    // Another review has it already.
+  }
   return { status: 'OK' };
 }
 
@@ -828,6 +958,30 @@ function begin(run, provider) {
   }
 }
 
+/**
+ * Is this address the repository of the pull requests? Matching refs alone
+ * don't prove it, because a mirror has them too. `repo` is host/owner/name.
+ * An SSH alias and a path or proxy on this machine have no host to compare.
+ */
+function isRepository(url, repo) {
+  if (!repo) return false;
+  const [host, ...name] = repo.toLowerCase().split('/');
+  const plain = url
+    .toLowerCase()
+    .replace(/\/+$/, '')
+    .replace(/\.git$/, '');
+  const [, scheme = '', at, rest] =
+    /^([a-z][a-z0-9+.-]*):\/\/(?:[^@/]*@)?([^/:]*)(?::[0-9]+)?(\/.*)$/.exec(
+      plain
+    ) ||
+    /^()(?:[^@/:]+@)?([^/:]+):(.*)$/.exec(plain) ||
+    [];
+  if (!`/${rest ?? plain}`.endsWith(`/${name.join('/')}`)) return false;
+  if (!at || at === host) return true;
+  if (/^https?$/.test(scheme)) return ['localhost', '127.0.0.1'].includes(at);
+  return !at.includes('.') || at === `ssh.${host}` || at.startsWith(`${host}-`);
+}
+
 function start(state, provider) {
   const original = currentBranch();
   if (!original) throw new Stop('HEAD is detached');
@@ -838,14 +992,21 @@ function start(state, provider) {
     );
   if (!BRANCH_RE.test(state.remote))
     throw new Stop('the remote has a name that is unsafe in a shell');
-  const problem = treeProblem(state);
+  const problem = treeProblem(state, true);
   if (problem) throw new Stop(problem);
   // A push can go to other addresses than the one that was read.
   const refs = state.layers.map((l) => `refs/pull/${l.pr}/head`);
   const read = git('remote', 'get-url', state.remote);
-  for (const url of git('remote', 'get-url', '--push', '--all', state.remote)
-    .split('\n')
-    .filter((address) => address !== read)) {
+  for (const url of git(
+    ...['remote', 'get-url', '--push', '--all', state.remote]
+  ).split('\n')) {
+    const other = state.layers.find((l) => !isRepository(url, l.repo));
+    // The address may hold a password, so it is not repeated.
+    if (other)
+      throw new Stop(
+        `${state.remote} pushes to an address that is not ${other.repo || 'known to be the repository'} of #${other.pr}`
+      );
+    if (url === read) continue;
     const elsewhere = problemOf(() => {
       const live = remoteRefs(url, refs);
       return state.layers.some((l, i) => live.get(refs[i]) !== l.to);
@@ -877,7 +1038,8 @@ function start(state, provider) {
 }
 
 function layerOf(state, branch) {
-  const layer = state.layers.find((l) => l.branch === branch);
+  const own = state.layers.filter((l) => l.branch === branch);
+  const layer = own.find((l) => !l.fork) || own[0];
   if (!layer) throw new Stop(`${branch} is not part of this session`);
   return layer;
 }
@@ -900,13 +1062,16 @@ function stopLayer(state, layer, reason) {
   const from = layer.step;
   layer.step = 'stopped';
   layer.reason = reason;
-  layer.local = localHead(layer.branch);
-  // Files from before the fixes are not the review's; a stopped fix may add some.
-  if (from === 'ready')
-    state.leftover = [
-      ...(state.leftover || []),
-      ...newFiles().filter((file) => !state.untracked.includes(file)),
-    ];
+  // The stop must be recorded, also when Git can't be read any more.
+  const unread = problemOf(() => {
+    layer.local = localHead(layer.branch);
+    // Files from before the fix are not the review's; a stopped fix may add some.
+    if (from === 'ready')
+      state.leftover = [
+        ...(state.leftover || []),
+        ...newFiles().filter((file) => !layer.untracked.includes(file)),
+      ];
+  });
   // A commit that failed or never reached its check is looked at first. A
   // provider can also fail after it made one, for example while restacking.
   // A last restack or submit may have changed the remote before it failed.
@@ -914,7 +1079,9 @@ function stopLayer(state, layer, reason) {
   else if (from === 'pending' || from === 'submitted')
     layer.resumeAt = 'checkout';
   else if (from === 'committed') layer.resumeAt = 'submit';
-  else layer.resumeAt = layer.local === layer.before ? 'commit' : 'inspect';
+  else
+    layer.resumeAt =
+      !unread && layer.local === layer.before ? 'commit' : 'inspect';
   save(state);
   return {
     status: 'STOP',
@@ -924,11 +1091,11 @@ function stopLayer(state, layer, reason) {
     blocked: stackOf(state, layer)
       .filter((l) => l !== layer && l.step !== 'submitted')
       .map((l) => l.branch),
-    tree: treeProblem(state) || 'clean',
+    tree: problemOf(() => treeProblem(state)) || 'clean',
   };
 }
 
-/** Why the stack is no longer what was reviewed, or can't be checked out. */
+/** Why the stack is no longer what was reviewed. */
 function notReviewed(state, stack) {
   const live = stackHeads(state, stack);
   for (const l of stack) {
@@ -939,26 +1106,55 @@ function notReviewed(state, stack) {
     if (localHead(l.branch) !== l.local)
       return `${l.branch} changed locally since it was reviewed`;
   }
-  return overwritten(headsOf(stack));
+  return null;
+}
+
+/** Why a commit now would not hold exactly the named files. */
+function unnamed(files) {
+  const changed = new Set([
+    ...stagedFiles(),
+    // Not yet staged. A submodule's directory follows no branch.
+    ...listed(
+      ...['diff', '--name-only', '--no-renames'],
+      ...['--ignore-submodules=all', '-z', 'HEAD']
+    ),
+  ]);
+  const other = [...changed].filter((file) => !files.includes(file));
+  if (other.length > 0)
+    return `files that the commit doesn't name have changed (${other.join(', ')})`;
+  const added = newFiles();
+  const same = files.filter((f) => !changed.has(f) && !added.includes(f));
+  return same.length > 0
+    ? `a named file has no change (${same.join(', ')})`
+    : null;
 }
 
 /**
  * The look before every checkout: a checkout can already run what a new head
  * brought, and `ready` or `resume` would see that head too late.
  */
-function check(run, branch) {
+function check(run, branch, files) {
   const state = loadActive(run);
   const layer = layerOf(state, branch);
   const stack = stackOf(state, layer);
-  // Before a commit: tests can take long, and somebody may have switched.
+  // Before a commit: tests can take long, and a commit can restack a branch
+  // that somebody attached meanwhile.
   if (layer.step === 'ready') {
-    if (currentBranch() === branch && localHead(branch) === layer.before)
-      return { status: 'OK', branch };
-    return stopLayer(
-      state,
-      layer,
-      'another branch or commit was checked out during the fix'
-    );
+    if (files.length === 0)
+      throw new Stop('name every changed file with --file before the commit');
+    const changed = problemOf(() => {
+      if (currentBranch() !== branch || localHead(branch) !== layer.before)
+        return 'another branch or commit was checked out during the fix';
+      return (
+        unnamed(files) ||
+        notReviewed(state, stack) ||
+        stackProblem(state, stack) ||
+        strangers(state, branch)
+      );
+    });
+    return changed
+      ? stopLayer(state, layer, changed)
+      : { status: 'OK', branch };
   }
   const stopped = stack.find((l) => l.step === 'stopped');
   if (stopped)
@@ -968,7 +1164,7 @@ function check(run, branch) {
   const problem =
     layer.held ||
     treeProblem(state) ||
-    problemOf(() => notReviewed(state, stack));
+    problemOf(() => notReviewed(state, stack) || overwritten(headsOf(stack)));
   if (!problem) return { status: 'OK', branch };
   if (layer.step === 'pending') return stopLayer(state, layer, problem);
   throw new Stop(problem);
@@ -1001,11 +1197,14 @@ function ready(run, branch) {
   const changed = problemOf(() => {
     return (
       notReviewed(state, stack) ||
+      overwritten(headsOf(stack)) ||
       stackProblem(state, stack) ||
       strangers(state, branch)
     );
   });
   if (changed) return stop(changed);
+  // What this branch ignores can differ from the one that the user started on.
+  layer.untracked = [...state.untracked, ...newFiles()];
   layer.before = layer.local;
   layer.step = 'ready';
   save(state);
@@ -1032,16 +1231,8 @@ function committed(run, branch, files) {
   ) {
     return stop('HEAD is not one new commit on the reviewed head');
   }
-  const changed = git(
-    'diff',
-    '--name-only',
-    '--no-renames',
-    '-z',
-    layer.before,
-    'HEAD'
-  )
-    .split('\0')
-    .filter(Boolean);
+  const range = [layer.before, 'HEAD'];
+  const changed = listed('diff', '--name-only', '--no-renames', '-z', ...range);
   const wrong = [
     ...changed.filter((f) => !files.includes(f)),
     ...files.filter((f) => !changed.includes(f)),
@@ -1051,7 +1242,6 @@ function committed(run, branch, files) {
       `the commit does not hold exactly the named files (${wrong.join(', ')})`
     );
   layer.local = git('rev-parse', 'HEAD');
-  layer.step = 'committed';
   // The next step is a submit, which can push the whole stack.
   const stack = stackOf(state, layer);
   const moved = problemOf(
@@ -1061,6 +1251,8 @@ function committed(run, branch, files) {
       strangers(state, branch)
   );
   if (moved) return stop(moved);
+  // From here on a stop resumes at the submit.
+  layer.step = 'committed';
   save(state);
   return { status: 'OK', branch, head: layer.local, files: changed };
 }
@@ -1088,6 +1280,22 @@ function ownChange(below, head) {
 }
 
 /**
+ * The commit of the base branch that a stack's lowest branch now sits on. A
+ * GitHub restack also moves the stack onto what was merged meanwhile.
+ */
+function newerBase(state, layer, local) {
+  const ref = `refs/heads/${layer.base}`;
+  const live = remoteRefs(state.remote, [ref]).get(ref);
+  if (!live) return null;
+  const quiet = ['--quiet', '--no-tags', '--no-write-fetch-head', '--refmap='];
+  git('fetch', ...quiet, state.remote, ref);
+  const onto = tryGit('merge-base', live, local);
+  if (!onto || !contains(onto, layer.from)) return null;
+  layer.baseHead = live;
+  return onto;
+}
+
+/**
  * Take over heads the provider moved for a stack that was just changed. A new
  * local head counts only when it is the same commits on the current head below
  * it, and a new remote head only when it is that local head.
@@ -1096,8 +1304,12 @@ function refresh(state, stack, live) {
   for (const l of stack) {
     const local = localHead(l.branch);
     if (local !== l.local) {
-      const below = stack.find((x) => x.branch === l.base);
-      const onto = below && (localHead(below.branch) || below.remote);
+      const below = belowOf(stack, l);
+      const onto =
+        local &&
+        (below
+          ? localHead(below.branch) || below.remote
+          : newerBase(state, l, local));
       const restacked =
         local &&
         onto &&
@@ -1194,32 +1406,24 @@ function finish(run) {
       held.push({ branches: stack.map((l) => l.branch), why: moved });
       continue;
     }
-    const open = (l) => {
-      const below = stack.find((x) => x.branch === l.base);
-      const at = l.local || l.remote;
-      return (
-        at !== l.remote || (below && !contains(at, below.local || below.remote))
-      );
-    };
-    const changed = stack.some(open)
-      ? problemOf(() => stackProblem(state, stack))
-      : null;
+    // Also with nothing left to push: a PR can have another base by now.
+    const changed = problemOf(() => stackProblem(state, stack));
     if (changed) {
       held.push({ branches: stack.map((l) => l.branch), why: changed });
       continue;
     }
-    const belowOf = (l) => stack.find((x) => x.branch === l.base);
+    const under = (l) => belowOf(stack, l);
     const head = (l) => l.local || l.remote;
     const stale = stack.filter(
-      (l) => belowOf(l) && !contains(head(l), head(belowOf(l)))
+      (l) => under(l) && !contains(head(l), head(under(l)))
     );
     if (stale.length > 0) {
       // Restacking from the lowest changed layer covers everything above it.
       const lowest = new Set(
         stale.map((l) => {
-          let from = belowOf(l);
-          for (let x = from; x; x = belowOf(x))
-            if (stale.includes(x)) from = belowOf(x);
+          let from = under(l);
+          for (let x = from; x; x = under(x))
+            if (stale.includes(x)) from = under(x);
           return from.branch;
         })
       );
@@ -1297,7 +1501,7 @@ function main(argv) {
       one &&
       ['graphite', 'github'].includes(words[0]) &&
       (() => begin(run, words[0])),
-    check: one && (() => check(run, words[0])),
+    check: one && (() => check(run, words[0], files)),
     ready: one && (() => ready(run, words[0])),
     committed:
       one && files.length > 0 && (() => committed(run, words[0], files)),

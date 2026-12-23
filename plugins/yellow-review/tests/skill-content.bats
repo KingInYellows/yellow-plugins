@@ -1550,7 +1550,10 @@ DIRTY_REF="$BATS_TEST_DIRNAME/../references/review-resolve-stack/dirty-tree-clea
     grep -qF 'for each PR that reached sub-step 14 with P0/P1/P2 findings, print its own `review-findings` block'
   # An older yellow-core loads fine but does not ask.
   tr '\n' ' ' <"$REVIEW_ALL" | tr -s ' ' |
-    grep -qF "If the loaded command has no \"Step 2c: Block From a Calling Workflow\" heading, print Step 9a's update-yellow-core warning once and compound no PR"
+    grep -qF "If the loaded command has no \"Step 2c: Block From a Calling Workflow\" heading, print \`[review:all] Warning: knowledge compounding skipped, update yellow-core\` once and compound no PR"
+  # The block's format is in a reference that review-pr.md loads and this command must too.
+  tr '\n' ' ' <"$REVIEW_ALL" | tr -s ' ' |
+    grep -qF 'Read `${CLAUDE_PLUGIN_ROOT}/references/review-pr/knowledge-compounding.md` first'
 }
 
 @test "review-pr Step 9a: unattended runs stage learnings, attended runs hand off to /flow:compound" {

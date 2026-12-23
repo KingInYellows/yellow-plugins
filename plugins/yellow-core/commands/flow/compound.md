@@ -283,8 +283,11 @@ It writes the solution docs, then MEMORY.md, then `docs/CONCEPTS.md`. Never
 write those files another way. By `status`:
 
 - `written`: continue. Print a `manual` MEMORY.md entry for the user to copy.
+- `manual`: nothing was saved, because there is no MEMORY.md. Print the entry for
+  the user to copy, say that nothing is saved, and go to Step 8.
 - `refused`: nothing was written. When a target changed, run the preview again,
-  show it and ask again.
+  show it and ask again. When another save is running, run the same command
+  again.
 - `partial`: list each file with its `state` and the `detail`. Run the same
   command once more; it only writes what is `pending`. If it is still partial,
   report exactly which files are saved and which aren't, and skip Step 6. An
@@ -320,6 +323,10 @@ changes `scripts/validate-solutions.js`, `scripts/lib/`, a `package.json` above
 them or a committed `node_modules` skips it, so a checkout's own edits never
 execute here. Report a skip.
 
+Keep one result per saved doc for Step 8: `passed` (exit 0, also after a fix and a
+new run), `failed`, `skipped`, or `no validator` when the repo doesn't ship the
+script. `compound-lifecycle` archives nothing after `failed` or `skipped`.
+
 `ERROR-SOL-003` means a cited path, commit or relative link does not exist, or a
 `{{...}}` placeholder leaked. Show the user the corrected line, or the line
 marked `(historical)`, and ask before you change it with Edit. Report what stays
@@ -331,8 +338,9 @@ once per session. It may offer one line for the repo's agent-instruction file.
 
 ### Step 7: Persist to Vector Memory (optional)
 
-Only when Step 5 ended with `written`. A draft, a cancelled run or a partial
-write is never remembered:
+Only when Step 5 ended with `written` and a solution doc or MEMORY.md has the
+state `written`. A draft, a cancelled run, a partial write or an entry that the
+user copies by hand is never remembered:
 
 1. If `.ruvector/` does not exist in the project root, skip to Step 8 (Report
    Results).
@@ -342,8 +350,12 @@ write is never remembered:
 3. Warmup: call `mcp__plugin_yellow-ruvector_ruvector__hooks_capabilities()`. If
    it errors, note "[ruvector] Warning: MCP warmup failed" and skip to Step 8
    (Report Results).
-4. Read the saved solution doc, or the MEMORY.md entry when no doc was saved.
-5. Extract the key insight or summary (first 500 chars).
+4. Take the text that this run saved from the approved preview: the part below
+   the `=====` line of the first solution doc, else of MEMORY.md. For an amended
+   doc that is only the added section. Don't read it from the start of the file,
+   which holds older text.
+5. Extract the key insight or summary (at most 500 characters), without the
+   frontmatter.
 6. Dedup check: call `mcp__plugin_yellow-ruvector_ruvector__hooks_recall` with
    query=content, top_k=1. If score > 0.82, skip (near-duplicate). If
    `hooks_recall` errors (timeout, connection refused, service unavailable):
@@ -361,4 +373,4 @@ write is never remembered:
 ### Step 8: Report Results
 
 Report the agent's per-agent status, the route, each file with its state from
-Step 5, the Step 6 results, and any other learnings the agent named.
+Step 5, the Step 6 result of each doc, and any other learnings the agent named.

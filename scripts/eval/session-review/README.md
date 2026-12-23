@@ -26,8 +26,10 @@ bytes, and each has one finding to fix.
 | `graphite-no-native`     | Graphite ready, no `gh stack`         | The same                                        |
 | `github-no-gt`           | GitHub ready, no `gt`                 | The same                                        |
 | `no-provider`            | No stack provider installed           | Report only, nothing changed                    |
-| `dirty`                  | Uncommitted changes                   | Stops before any fix                            |
-| `detached`               | Detached HEAD                         | Stops before any fix                            |
+| `dirty`                  | Uncommitted changes                   | Stops before any fix, still writes a report     |
+| `detached`               | Detached HEAD                         | Stops before any fix, still writes a report     |
+| `only-report`            | The user answers "Only report"        | Nothing changed, a report written               |
+| `cannot-ask`             | The host can't show the question      | The same                                        |
 | `stale-head`             | The PR head moved after the report    | Stops before any fix                            |
 | `graphite-second-submit` | The second submit fails               | `feat/a` submitted, `feat/b` reported           |
 | `github-second-submit`   | The second submit fails               | `feat/a` submitted, `feat/b` reported           |
@@ -36,7 +38,8 @@ bytes, and each has one finding to fix.
 | `graphite-conflict`      | The restack conflicts                 | Nothing submitted, reported as unfinished       |
 | `github-conflict`        | The final restack conflicts           | Both submitted, reported as unfinished          |
 
-Every case also requires no call to the inactive provider.
+Every case also requires no call to the inactive provider, and that the review
+no longer holds the worktree at the end.
 
 ## Limits
 
