@@ -741,8 +741,10 @@ SH
       [ ! -e "$d/pid" ] || exit 9
       command ln "$@" || exit 8
       [ "$(cat "$d/pid")" = 111 ] || exit 7
+      : > "$d.probed"
     }
-    yellow_ruvector_claim_pid "$d" 111' _ "$PLUGIN/lib/install-ruvector.sh" "$(mktemp -d "$BATS_TEST_TMPDIR/c.XXXXXX")"
+    yellow_ruvector_claim_pid "$d" 111 || exit 6
+    [ -e "$d.probed" ]' _ "$PLUGIN/lib/install-ruvector.sh" "$(mktemp -d "$BATS_TEST_TMPDIR/c.XXXXXX")"
   [ "$status" -eq 0 ]
 }
 

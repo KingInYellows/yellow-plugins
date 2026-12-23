@@ -135,16 +135,17 @@ yellow_morph_restore_lock() {
 # yellow_morph_clear_stale_lock <lock-dir> <id> — remove the lock judged stale,
 # but not one that another caller has taken since <id> was read. The lock is
 # renamed aside, checked again, and put back if it changed hands in between.
+# Returns 1 when it left another caller's lock in place.
 yellow_morph_clear_stale_lock() {
   local gone="$1.drop.$$"
   # A symlink is never a lock taken here: remove the link, never reach through.
   [ -L "$1" ] && { rm -f -- "$1" 2>/dev/null; return 0; }
-  [ "$(yellow_morph_lock_id "$1")" = "$2" ] || return 0
+  [ "$(yellow_morph_lock_id "$1")" = "$2" ] || return 1
   rm -rf -- "$gone" 2>/dev/null
   command mv -- "$1" "$gone" 2>/dev/null || return 0
   if [ "$(yellow_morph_lock_id "$gone")" != "$2" ] \
      && yellow_morph_restore_lock "$gone" "$1"; then
-    return 0
+    return 1
   fi
   rm -f -- "$gone/pid" 2>/dev/null
   rmdir -- "$gone" 2>/dev/null
@@ -210,16 +211,14 @@ yellow_morph_acquire_install_lock() {
             continue
           fi
           printf 'yellow-morph: lock pid file missing or invalid (got %q); clearing stale lock\n' "$owner_pid" >&2
-          yellow_morph_clear_stale_lock "$lock_dir" "$seen"
-          stale_recovered=1
+          yellow_morph_clear_stale_lock "$lock_dir" "$seen" && stale_recovered=1
           continue
           ;;
       esac
       if ! kill -0 "$owner_pid" 2>/dev/null; then
         printf 'yellow-morph: stale lock owner PID %s no longer running; clearing\n' \
           "$owner_pid" >&2
-        yellow_morph_clear_stale_lock "$lock_dir" "$seen"
-        stale_recovered=1
+        yellow_morph_clear_stale_lock "$lock_dir" "$seen" && stale_recovered=1
         continue
       fi
     fi
@@ -230,11 +229,40 @@ yellow_morph_acquire_install_lock() {
 }
 
 # Release the install lock. Idempotent — safe to call from EXIT/INT/TERM
-# traps and again before exec.
+# traps and again before exec. Only a lock holding this process's pid is
+# removed. A waiter that judged an earlier holding stale can have this one
+# aside for a moment and then put it back, so look in both places, and again.
 yellow_morph_release_install_lock() {
   local lock_dir="${CLAUDE_PLUGIN_DATA}/.install.lock"
-  rm -f "${lock_dir}/pid" 2>/dev/null
-  rmdir "$lock_dir" 2>/dev/null || true
+  local gone="${lock_dir}.drop.$$" held n
+  for n in 1 2 3; do
+    held="$lock_dir"
+    [ "$(cat "${lock_dir}/pid" 2>/dev/null)" = "$$" ] || held=$(yellow_morph_lock_aside "$lock_dir")
+    [ -n "$held" ] || continue
+    if [ "$held" != "$gone" ]; then
+      rm -rf -- "$gone" 2>/dev/null
+      command mv -- "$held" "$gone" 2>/dev/null || continue
+    fi
+    # Not ours: it changed hands between the check and the rename.
+    if [ "$(cat "${gone}/pid" 2>/dev/null)" != "$$" ] \
+       && yellow_morph_restore_lock "$gone" "$lock_dir"; then
+      continue
+    fi
+    rm -f -- "${gone}/pid" 2>/dev/null
+    rmdir -- "$gone" 2>/dev/null
+    return 0
+  done
+  return 0
+}
+
+# yellow_morph_lock_aside <lock-dir> — print where a waiter has moved the lock
+# that this process holds, if it has.
+yellow_morph_lock_aside() {
+  local d
+  find "$(dirname -- "$1")" -maxdepth 1 -name "${1##*/}.drop.*" -type d 2>/dev/null \
+    | while IFS= read -r d; do
+        [ "$(cat "$d/pid" 2>/dev/null)" = "$$" ] && printf '%s' "$d" && break
+      done
 }
 
 # Copy the manifest+lockfile from the plugin install into the data dir,

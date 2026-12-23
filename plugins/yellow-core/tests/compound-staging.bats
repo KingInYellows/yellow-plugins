@@ -773,6 +773,26 @@ _stale_lock() {
   [ -z "$(find "$STAGING_TEST_ROOT" -maxdepth 1 -name '.lk.drop.*' -print)" ]
 }
 
+@test "a lock released while a reaper has it aside is not put back" {
+  l="$STAGING_TEST_ROOT/.lk"
+  for when in before-restore during-release; do
+    cs_lock_take "$l"
+    id=$(cs_lock_id "$l")
+    command mv "$l" "$l.drop.1"
+    if [ "$when" = during-release ]; then
+      # The reaper puts it back between the release's two looks.
+      _cs_lock_aside() {
+        [ ! -d "$l.drop.1" ] || command mv "$l.drop.1" "$l"
+      }
+    fi
+    cs_lock_drop "$l" "$id"
+    # The reaper's restore finds nothing to put back.
+    run _cs_lock_restore "$l.drop.1" "$l"
+    [ "$status" -eq 1 ]
+    [ -z "$(find "$STAGING_TEST_ROOT" -maxdepth 1 -name '.lk*' -print)" ]
+  done
+}
+
 @test "restoring a lock never nests it inside the lock of a caller that took the name" {
   l="$STAGING_TEST_ROOT/.lk"
   for flavor in gnu bsd; do

@@ -45,6 +45,7 @@ dead_id=$(yellow_morph_lock_id "$lk")
 yellow_morph_acquire_install_lock 2 2>/dev/null
 printf 'dead_owner=%s pid_mine=%s\n' "$?" "$([ "$(cat "$lk/pid")" = "$$" ] && printf yes || printf no)"
 yellow_morph_clear_stale_lock "$lk" "$dead_id"
+printf 'clear_skipped=%s\n' "$?"
 printf 'successor_kept=%s\n' "$([ -s "$lk/pid" ] && printf yes || printf no)"
 yellow_morph_release_install_lock
 # Where the lock changes hands between the check and the rename, it is put back.
@@ -57,6 +58,25 @@ dead_id=$(yellow_morph_lock_id "$lk")
   }
   yellow_morph_clear_stale_lock "$lk" "$dead_id" )
 printf 'swapped_kept=%s\n' "$([ "$(cat "$lk/pid" 2>/dev/null)" = "$$" ] && printf yes || printf no)"
+yellow_morph_release_install_lock
+# A lock released while a waiter has it aside is gone, so it can't be put back.
+yellow_morph_acquire_install_lock 1
+mv "$lk" "$lk.drop.1"
+yellow_morph_release_install_lock
+yellow_morph_restore_lock "$lk.drop.1" "$lk"
+printf 'released_aside=%s left=[%s]\n' "$?" "$(find "$CLAUDE_PLUGIN_DATA" -maxdepth 1 -name '.install.lock*' -print)"
+# A release leaves another process's lock alone.
+mkdir "$lk"; printf 7 >| "$lk/pid"
+yellow_morph_release_install_lock
+printf 'other_kept=%s\n' "$(cat "$lk/pid")"
+rm -rf "$lk"
+# A replacement whose holder also died is still recovered in the same call.
+mkdir "$lk"; cp "$TMPD/deadpid" "$lk/pid"
+( yellow_morph_clear_stale_lock() {
+    if [ ! -e "$TMPD/skipped" ]; then : > "$TMPD/skipped"; return 1; fi
+    rm -rf "$1"
+  }
+  yellow_morph_acquire_install_lock 4 2>/dev/null; printf 'second_recovery=%s\n' "$?" )
 yellow_morph_release_install_lock
 # Another install takes the name between the restore's check and its rename:
 # the moved lock never ends up inside that install's lock, with GNU mv or with
