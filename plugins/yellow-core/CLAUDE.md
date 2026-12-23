@@ -384,16 +384,6 @@ PreCompact 3s (`catalog/plugins/yellow-core.json`).
   entries. Manually `rm -rf` the staging dir to reclaim disk; the directory is
   inert without the hooks installed.
 
-- **`$ARGUMENTS` word-splitting in `/worktree:restack` (won't-fix).** The
-  "Phase 1: Parse flags" block in `commands/worktree/restack.md` runs in a
-  `bash /dev/fd/3` child and splits `$ARGUMENTS` unquoted (`set -f; set --
-  $ARGUMENTS`), because zsh does not word-split it. The residual concern is
-  that a quoted value with a space, such as `--remote "a b"`, splits into two
-  tokens. It is accepted because no flag takes such a value (remote names
-  cannot hold spaces) and the stray token is rejected as an unexpected
-  argument (exit `2`), so it fails closed. Do not replace the block with a
-  zsh-native parser.
-
 ## Codex compatibility expansion
 
 The shared worktree-inventory skill provides a bounded read-only workflow.

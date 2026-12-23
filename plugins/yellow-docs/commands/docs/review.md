@@ -23,19 +23,20 @@ Run a multi-persona review of a planning document at `$ARGUMENTS`.
 
 ## Workflow
 
-### Step 1: Validate path
+### Step 1: Validate and measure the document
+
+Never put the argument text in a shell command as it is: Claude Code pastes it
+in unescaped, so a quote or `$(...)` in it would run. Read it yourself. With no
+argument, stop with "document path required". If it contains a single quote or a
+line break, stop and say that such a path is not supported. Otherwise write it in
+place of `<document>`, inside the single quotes:
 
 ```bash
 PROJECT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || {
   printf '[/docs:review] Error: not inside a git repository (matches the rest of /docs:* commands; required so the path-containment check has a meaningful root)\n' >&2
   exit 1
 }
-DOC_PATH="$ARGUMENTS"
-
-if [ -z "$DOC_PATH" ]; then
-  printf '[/docs:review] Error: document path required\n' >&2
-  exit 1
-fi
+DOC_PATH='<document>'
 
 if printf '%s' "$DOC_PATH" | grep -qE '(^~|\.\.)'; then
   printf '[/docs:review] Error: invalid path — no ~ or ..\n' >&2
@@ -69,23 +70,24 @@ if [ -L "$FULL_PATH" ]; then
   printf '[/docs:review] Error: symlinks not permitted\n' >&2
   exit 1
 fi
-```
 
-If validation fails, stop with the printed error.
-
-### Step 2: Estimate document size and risk
-
-Count words and detect domain risk signals. **Note:** each fenced bash block runs in its own subprocess, so `$PROJECT_ROOT`, `$DOC_PATH`, `$FULL_PATH`, and the validation done in Step 1 do not survive into this block. Recompute `$FULL_PATH` (replacing the literal Step 1 logic into a single derivation) before any subsequent `grep`/`wc` invocation, or merge Step 1 + Step 2 into a single bash block in the orchestrator's actual execution.
-
-```bash
-PROJECT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
-case "$ARGUMENTS" in /*) FULL_PATH="$ARGUMENTS" ;; *) FULL_PATH="$PROJECT_ROOT/$ARGUMENTS" ;; esac
+# Size and domain risk signals for Steps 2 and 4.
 WORD_COUNT=$(wc -w < "$FULL_PATH")
 RISK_HITS=$(grep -ciE -- '\b(auth|authn|authz|authentication|authorization|payment|billing|migration|compliance|cryptography|crypto|pii|external\s+api|secret|credential|token|oauth|jwt)\b' "$FULL_PATH" || true)
 REQ_COUNT=$(grep -cE -- '^- \[ \]|^[0-9]+\.|^R[0-9]+' "$FULL_PATH" || true)
+# Narrower: the agent's own list of high-stakes domains for the "deep" tier.
+HIGH_STAKES_HITS=$(grep -ciE -- '\b(auth|authn|authz|authentication|authorization|payment|billing|migration|compliance|pii)\b' "$FULL_PATH" || true)
+printf 'document=%s\nWORD_COUNT=%s\nRISK_HITS=%s\nREQ_COUNT=%s\nHIGH_STAKES_HITS=%s\n' \
+  "$FULL_PATH" "$WORD_COUNT" "$RISK_HITS" "$REQ_COUNT" "$HIGH_STAKES_HITS"
 ```
 
-Use these to decide whether to invoke the conditional `adversarial-document-reviewer`:
+If it fails, stop with the printed error. Keep the printed values: shell variables
+do not survive between Bash calls.
+
+### Step 2: Decide on the adversarial reviewer
+
+Use the printed counts to decide whether to invoke the conditional
+`adversarial-document-reviewer`:
 
 - Invoke if `WORD_COUNT > 1000` OR `REQ_COUNT > 5` OR `RISK_HITS >= 1` (matching the agent's "more than 5 requirements" trigger described in `adversarial-document-reviewer.md`).
 - Otherwise, skip adversarial; the 6 always-applicable personas are
@@ -184,14 +186,8 @@ Input: { document_path, document_text, learnings_context, depth }
 run_in_background: true
 ```
 
-Where `depth` mirrors the agent's first-match-wins tier predicates. First
-derive a narrower count matching the agent's Deep high-stakes list:
-
-```bash
-HIGH_STAKES_HITS=$(grep -ciE -- '\b(auth|authn|authz|authentication|authorization|payment|billing|migration|compliance|pii)\b' "$FULL_PATH" || true)
-```
-
-Then: `"deep"` when `WORD_COUNT > 3000` OR `REQ_COUNT > 10` OR
+Where `depth` mirrors the agent's first-match-wins tier predicates, with the
+counts from Step 1: `"deep"` when `WORD_COUNT > 3000` OR `REQ_COUNT > 10` OR
 `HIGH_STAKES_HITS >= 1`; `"quick"` only when `WORD_COUNT < 1000` AND
 `REQ_COUNT < 5` AND `RISK_HITS == 0` (this cannot occur when dispatch came
 through the Step 2 gate — the gate only fires when a quick condition is
@@ -294,7 +290,7 @@ Apply the confidence-rubric gate (matches Wave 2 yellow-review pattern):
 Output a structured report:
 
 ```markdown
-# Document Review: $ARGUMENTS
+# Document Review: {document path}
 
 **Word count:** X
 **Persona count:** 6 always-applicable + (1 adversarial if invoked)

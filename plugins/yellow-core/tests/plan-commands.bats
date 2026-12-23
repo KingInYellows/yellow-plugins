@@ -324,7 +324,8 @@ phase_repo() {
 run_phase7() {
   local blk
   blk=$(fenced_block 'git commit -m "$SUBJECT" -m "$BODY"')
-  ARGUMENTS=demo.md CLAUDE_PLUGIN_ROOT="$(plugin_root)" run bash -c "$blk"
+  blk=${blk//<plan-file>/demo.md}
+  CLAUDE_PLUGIN_ROOT="$(plugin_root)" run bash -c "$blk"
 }
 
 @test "override block: a valid PR number is persisted; zero, leading zero and a smuggled trailer are refused" {
@@ -384,7 +385,7 @@ pr=#8 sha=$H40" "pr=#7 sha=0123abc" "pr=#7 sha=$H40 via=commit-subject extra" "p
 @test "Phase 4 block: an unsubstituted CLAUDE_PLUGIN_ROOT warns and falls through instead of aborting under set -u" {
   phase_repo
   blk=$(fenced_block 'pgp_tier_run "$CLEAN_ARG"')
-  run env -u CLAUDE_PLUGIN_ROOT ARGUMENTS=demo.md bash -c "$blk"
+  run env -u CLAUDE_PLUGIN_ROOT bash -c "${blk//<plan-file>/demo.md}"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [[ $output == *"lib/plan-gate-provenance.sh missing or failed to load"* ]]
   [[ $output == *"GATE_C_PROVENANCE=FALLTHROUGH"* ]]
