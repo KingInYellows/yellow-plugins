@@ -307,10 +307,16 @@ yellow_ruvector_claim_pid() {
     return 0
   fi
   rm -f -- "$tmp" 2>/dev/null
-  (set -C; : > "$1/pid") 2>/dev/null || return 1
-  printf '%s' "$2" >| "$1/pid" 2>/dev/null && return 0
-  rm -f -- "$1/pid" 2>/dev/null
-  return 2
+  # From inside the directory and through the open file, so that the write never
+  # reaches a later lock. No pid in there at the end: a waiter that saw it empty
+  # has reaped this lock.
+  (
+    cd -- "$1" || exit 1
+    set -C
+    exec 3> "$1/pid" || exit 1
+    printf '%s' "$2" >&3 || { rm -f pid; exit 2; }
+    [ -e pid ]
+  ) 2>/dev/null
 }
 
 # yellow_ruvector_unlock_dir <lock-dir> — remove a lock this shell owns.

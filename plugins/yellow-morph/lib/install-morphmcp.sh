@@ -126,6 +126,8 @@ yellow_morph_claim_pid() {
     stat -c "%i" pid 2>/dev/null || stat -f "%i" pid 2>/dev/null \
       || { [ "$1/pid" -ef /dev/fd/3 ] && rm -f -- "$1/pid"; exit 1; }
     printf "%s" "$2" >&3 || { rm -f pid; exit 3; }
+    # A waiter that saw the pid empty for a second has reaped this lock.
+    [ -e pid ] || exit 1
   ' sh "$1" "$$" 2>/dev/null) || {
     # dash ends a failed exec with 2, so 3 is the write.
     [ $? -eq 3 ] && return 2

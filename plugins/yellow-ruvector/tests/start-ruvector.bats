@@ -733,6 +733,20 @@ SH
   [ "$status" -eq 0 ]
 }
 
+@test "claim_pid without hard links: a lock reaped before the pid is written is not claimed" {
+  run bash -c '
+    . "$1"; d="$2/lk"; mkdir "$d"
+    ln() { return 1; }
+    # Right before the write, a waiter reaps the lock and another caller takes it.
+    printf() {
+      [ ! -e "$d/pid" ] || { rm "$d/pid"; rmdir "$d"; mkdir "$d"; echo 222 > "$d/pid"; }
+      builtin printf "$@"
+    }
+    yellow_ruvector_claim_pid "$d" 111; [ $? -eq 1 ] || exit 9
+    [ "$(cat "$d/pid")" = 222 ] || exit 8' _ "$PLUGIN/lib/install-ruvector.sh" "$(mktemp -d "$BATS_TEST_TMPDIR/c.XXXXXX")"
+  [ "$status" -eq 0 ]
+}
+
 @test "claim_pid: a claim is never visible without its pid" {
   run bash -c '
     . "$1"; d="$2/lk"; mkdir "$d"

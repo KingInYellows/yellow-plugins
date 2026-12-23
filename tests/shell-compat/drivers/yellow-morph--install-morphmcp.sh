@@ -154,7 +154,11 @@ chmod +x "$TMPD/nolink/ln"
   rm "$TMPD/nolink/stat"
   mv "$lk.drop.1" "$lk"
   yellow_morph_release_install_lock
-  printf 'nolink_aside_released=%s\n' "$([ -e "$lk" ] && printf no || printf yes)" )
+  printf 'nolink_aside_released=%s\n' "$([ -e "$lk" ] && printf no || printf yes)"
+  # A waiter reaps the lock before the pid is written: that is no claim.
+  printf '#!/bin/sh\nprintf 9\n[ ! -e "%s/pid" ] || rm -r "%s"\n' "$lk" "$lk" >| "$TMPD/nolink/stat"
+  chmod +x "$TMPD/nolink/stat"
+  mkdir "$lk"; yellow_morph_claim_pid "$lk"; printf 'nolink_reaped=%s\n' "$?" )
 printf 'claim_leftovers=[%s]\n' "$(find "$CLAUDE_PLUGIN_DATA" "$TMPD" -maxdepth 1 \( -name '*.pid.*' -o -name '*.drop.*' \) -print)"
 # A lock whose pid write fails (here: a 0-block file size limit) is given up,
 # not held with an empty pid that a waiter would reclaim.
