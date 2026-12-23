@@ -204,3 +204,18 @@ Task: $task" ]
   [[ "$FLAT" == *'such as a timeout (28), or an HTTP 5xx, Devin may already have created the session'* ]]
   [[ "$FLAT" == *'Repeat Step 4, show what it lists, and ask the user before sending again'* ]]
 }
+
+@test "a Git for Windows path (C:/...) is accepted by both blocks" {
+  # On Linux the same text is a relative path, so the blocks can really run.
+  cd "$BATS_TEST_TMPDIR"
+  local dir='C:/repo/.git/tmp/yellow-devin.abc123'
+  mkdir -p "$dir"
+  echo 'Fix it' >"$dir/task.txt"
+  run run_block 'TASK_FILE=' "TASK_FILE=$dir/task.txt" TAGS= MAX_ACU=
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .title "$dir/payload.json")" = 'Fix it' ]
+  send "$dir/payload.json"
+  [ "$status" -eq 0 ]
+  [ -e "$CURL_ARGS" ]
+  [ ! -e "$dir" ]
+}

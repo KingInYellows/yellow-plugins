@@ -96,7 +96,7 @@ MAX_ACU='YELLOW_TODO_acu_limit_or_empty'
 
 case "$TASK_FILE" in
   */../*) TASK_FILE='' ;;
-  /*/yellow-devin.??????/task.txt) ;;
+  /*/yellow-devin.??????/task.txt|[A-Za-z]:/*/yellow-devin.??????/task.txt) ;;
   *) TASK_FILE='' ;;
 esac
 if [ ! -f "$TASK_FILE" ]; then
@@ -212,7 +212,7 @@ ORG_URL="https://api.devin.ai/v3/organizations/${DEVIN_ORG_ID}"
 
 case "$PAYLOAD_FILE" in
   */../*) PAYLOAD_FILE='' ;;
-  /*/yellow-devin.??????/payload.json) ;;
+  /*/yellow-devin.??????/payload.json|[A-Za-z]:/*/yellow-devin.??????/payload.json) ;;
   *) PAYLOAD_FILE='' ;;
 esac
 if [ ! -s "$PAYLOAD_FILE" ]; then

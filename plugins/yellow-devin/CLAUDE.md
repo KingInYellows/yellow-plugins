@@ -183,7 +183,8 @@ installs that still bundle DeepWiki here.
   Devin web app (no API)
 - **No idempotent session creation** — V3 dropped the `idempotent` field;
   delegate command checks active sessions by Linear issue tag, or by title when
-  there is none
+  there is none. After a create that timed out or returned HTTP 5xx it asks
+  before sending again
 - **Tag update endpoint TBD** — post-creation tag management falls back to V1
   endpoint (compatibility unverified)
 - **No unarchive endpoint** — archived sessions cannot be unarchived via API
