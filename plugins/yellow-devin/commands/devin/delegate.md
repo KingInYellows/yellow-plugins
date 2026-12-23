@@ -1,7 +1,7 @@
 ---
 name: devin:delegate
 description: Create a single Devin session with a task prompt (fire-and-track, no review loop). Use when user says "have Devin do X", "send this to Devin", or "delegate to Devin". For a multi-cycle plan-implement-review-fix loop driven from an existing plan, use the devin-orchestrator agent instead.
-argument-hint: '<task description> [--tags t1,t2] [--max-acu N]'
+argument-hint: '<task description> [--tags t1,t2] [--max-acu N] | [--tags t1,t2] [--max-acu N] -- <task description>'
 allowed-tools:
   - Bash
   - Read
@@ -35,9 +35,18 @@ for the `validate_org_id` function.
 
 ### Step 2: Parse Arguments
 
-Parse `$ARGUMENTS` for:
+Parse `$ARGUMENTS`. The task description may quote text that looks like an
+option, so read options only where they can stand:
 
-- **Task description:** All text not matching flags below
+- **With a delimiter:** if nothing but options stands before the first
+  standalone `--`, everything after that `--` is the task description, word for
+  word. Never read an option from it, not even at its end. Callers that pass
+  text they did not write, such as `/linear:delegate`, use this form.
+- **Without one:** options count only before or after the whole description.
+  The same words inside it belong to the description.
+
+The options are:
+
 - **`--tags t1,t2`:** Optional comma-separated tags (max 10, each max 32 chars,
   alphanumeric + dashes)
 - **`--max-acu N`:** Optional integer ACU limit — validate against
@@ -54,10 +63,13 @@ If task description is empty after parsing, ask user via AskUserQuestion.
 Validate prompt length: max 8000 characters. On overflow, report actual count vs
 maximum — never silently truncate.
 
+An **issue tag** is a tag matching `^[a-z]{2,7}-[0-9]{1,6}$` given together with
+the tag `linear`, as `/linear:delegate` does. Step 4 uses it.
+
 ### Step 3: Enrich Context
 
-Generate a title from the first ~80 characters of the prompt (truncate at word
-boundary).
+Generate a title from the first line of the task description, before the context
+below is added: at most 80 characters, cut at a word boundary.
 
 If in a git repository, gather:
 
@@ -88,24 +100,47 @@ Re-validate combined prompt length stays within 8000 characters.
 
 ### Step 4: Dedup Check (No idempotent Field in V3)
 
-Before creating, search recent sessions for a matching title in active states:
+Before creating, list the active sessions that could be duplicates. Put the
+issue tag from Step 2 between the single quotes, or leave them empty:
 
 ```bash
+ISSUE_TAG='YELLOW_TODO_issue_tag_or_empty'
 DEVIN_API_BASE="https://api.devin.ai/v3"
 ORG_URL="${DEVIN_API_BASE}/organizations/${DEVIN_ORG_ID}"
 
+QUERY='first=5'
+if [ -n "$ISSUE_TAG" ]; then
+  if ! printf '%s' "$ISSUE_TAG" | grep -qE '^[a-z]{2,7}-[0-9]{1,6}$'; then
+    printf 'ERROR: ISSUE_TAG is not an issue tag.\n' >&2
+    exit 1
+  fi
+  QUERY="first=50&tags=${ISSUE_TAG}"
+fi
+
 response=$(curl -s --connect-timeout 5 --max-time 10 \
   -w "\n%{http_code}" \
-  -X GET "${ORG_URL}/sessions?first=5" \
+  -X GET "${ORG_URL}/sessions?${QUERY}" \
   -H "Authorization: Bearer $DEVIN_SERVICE_USER_TOKEN")
+http_code=$(printf '%s\n' "$response" | tail -n 1)
+# The tag is checked again here, so sessions of other issues never get through.
+active=$(printf '%s\n' "$response" | sed '$d' | jq -c --arg tag "$ISSUE_TAG" '
+  .items | map(select(.status | IN("new", "claimed", "running", "suspended", "resuming"))
+    | select($tag == "" or ((.tags // []) | index($tag) != null))
+    | {session_id, title, status, url})' 2>/dev/null)
+case "$http_code" in 2??) ;; *) active='' ;; esac
+if [ -n "$active" ]; then
+  printf 'active_sessions=%s\n' "$active"
+else
+  printf 'WARNING: duplicate check failed (HTTP %s).\n' "$http_code" >&2
+fi
 ```
 
-If the dedup check request fails (network error, non-2xx response, or jq parse
-failure), log a warning and proceed with session creation — dedup is a
-best-effort safeguard, not a hard requirement.
+If the duplicate check fails, log a warning and proceed with session creation —
+dedup is a best-effort safeguard, not a hard requirement.
 
-Check for active sessions (status `new`, `claimed`, `running`, `suspended`, or
-`resuming`) with a matching title. If found, ask via AskUserQuestion:
+With an issue tag, every session listed is a duplicate, whatever its title.
+Without one, a duplicate is a listed session with a matching title. If there is
+one, ask via AskUserQuestion:
 
 - "Similar session already active: {title} ({status}). Create a new one anyway?"
 - Options: "Yes, create new" / "No, show existing"

@@ -49,15 +49,20 @@ naming, issue ID validation (C1), agent write safety (M3), and error handling.
 
 ### Step 1: Extract Issue ID
 
-If the request that started you asks to link the current branch's PR to one issue
-ID matching `[A-Z]{2,7}-[0-9]{1,6}`, use that one and go to Step 2. An ID it only
-mentions doesn't count. Otherwise get the current branch name:
+Get the current branch name:
 
 ```bash
 git branch --show-current
 ```
 
-Extract the first match of pattern `[A-Z]{2,7}-[0-9]{1,6}` (case-sensitive),
+If the request that started you asks to link the current branch's PR to one issue
+ID matching `[A-Z]{2,7}-[0-9]{1,6}`, use that one and go to Step 2. An ID it only
+mentions doesn't count. One exception: when the branch has no uppercase ID and
+its lowercase ID (below) is the requested one, the caller may only have read it
+from the branch. Use it only if the request also says that the user confirmed
+it and names the PR number. Otherwise treat it as a lowercase match.
+
+With no requested ID, extract from the branch name the first match of pattern `[A-Z]{2,7}-[0-9]{1,6}` (case-sensitive),
 with no letter or digit directly before or after it.
 
 With no match, try the last path segment for a lowercase ID, as in the branch
@@ -68,8 +73,11 @@ there is no such issue, treat the branch as having no ID. If the call
 fails for another reason, report the failure and stop.
 
 Names such as `test-3` can match an unrelated issue, so don't comment on an issue
-found this way. Report only its ID, ask the caller to confirm it with the user
-and start you again with that ID, and stop.
+found this way. Run the `gh pr view` command from Step 3. If there is no PR,
+report that as Step 3 says and stop. Otherwise report only the issue ID, the PR
+number and the PR title. Ask the caller to confirm with the user that this PR
+belongs to this issue, then to start you again with a request that says the user
+confirmed it and names the issue ID and the PR number. Then stop.
 
 If no issue ID found, report that the branch names no Linear issue, ask the
 caller to start you again with an issue ID in the request, and stop.
@@ -102,6 +110,10 @@ If no PR exists:
 - Report "No PR found for this branch"
 - Suggest: "Create a PR via the active stacked-PR provider first (see `/stack:status`)"
 - Stop
+
+If the request names a PR number and `number` is a different one, the checked-out
+branch has changed since the user answered. Report both numbers and stop without
+commenting.
 
 ### Step 4: Link PR to Issue
 
@@ -141,8 +153,9 @@ Report what was done:
   ```text
   Proposed, not applied: <ISSUE-ID> <current status> → <new status>
   issue id: <id>  current state id: <id>  new state id: <id>
-  Ask the user before applying. If they agree, call get_issue again, and call
-  save_issue with the new state id only if the status is still the current one.
+  Ask the user before applying. If they agree, call get_issue and
+  list_issue_statuses again. Call save_issue with the new state id only if the
+  issue is still in the current status and that id is still <new status>.
   ```
 
 ## Guidelines

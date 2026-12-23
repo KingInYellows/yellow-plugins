@@ -182,7 +182,8 @@ installs that still bundle DeepWiki here.
 - **Scheduled sessions are UI-only** — manage at Settings > Schedules in the
   Devin web app (no API)
 - **No idempotent session creation** — V3 dropped the `idempotent` field;
-  delegate command uses title-based dedup check
+  delegate command checks active sessions by Linear issue tag, or by title when
+  there is none
 - **Tag update endpoint TBD** — post-creation tag management falls back to V1
   endpoint (compatibility unverified)
 - **No unarchive endpoint** — archived sessions cannot be unarchived via API

@@ -134,7 +134,8 @@ service user at Enterprise Settings > Service Users.
 - V3 session endpoints promoted from `/v3beta1/` to `/v3/` (Feb 2026)
 - Devin MCP auth with `cog_` tokens unverified
 - Scheduled sessions are UI-only (no API)
-- No idempotent session creation (title-based dedup used instead)
+- No idempotent session creation (active sessions are checked by Linear issue
+  tag, or by title when there is none)
 - Tag update endpoint may fall back to V1
 - No unarchive endpoint
 - Session state not persisted locally — use `/devin:status` after restart
