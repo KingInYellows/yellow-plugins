@@ -24,6 +24,10 @@ SH
   cat >"$T/bin/gh" <<'SH'
 #!/bin/sh
 if [ "$1" = api ]; then
+  if [ -n "$GH_WAIT" ]; then
+    : >"$T/reading"
+    for _ in $(seq 100); do [ -e "$T/go" ] && break; sleep 0.1; done
+  fi
   cat "$T/existing" 2>/dev/null
   exit "${GH_API_EXIT:-0}"
 fi
@@ -169,6 +173,28 @@ SH
   [[ "$output" == *'already on the PR'* ]]
   [ ! -e "$T/comment" ]
   [ ! -e "$FILE" ]
+}
+
+@test "two comment calls at once post one comment" {
+  GH_WAIT=1 bash "$SCRIPT" comment "$FILE" 12 acme/app >/dev/null 2>&1 3>&- &
+  local first=$!
+  for _ in $(seq 100); do [ -e "$T/reading" ] && break; sleep 0.1; done
+  run bash "$SCRIPT" comment "$FILE" 12 acme/app
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'another call is posting'* ]]
+  [ ! -e "$T/comment" ]
+  : >"$T/go"
+  wait "$first"
+  [ -s "$T/comment" ]
+  [ ! -e "${FILE%/message.txt}" ]
+}
+
+@test "a failed comment releases its lock, and discard clears a left one" {
+  GH_EXIT=1 run bash "$SCRIPT" comment "$FILE" 12 acme/app
+  [ ! -e "${FILE%/message.txt}/lock" ]
+  mkdir "${FILE%/message.txt}/lock"
+  run bash "$SCRIPT" discard "$FILE"
+  [ ! -e "${FILE%/message.txt}" ]
 }
 
 @test "nothing is posted when the PR comments cannot be read" {

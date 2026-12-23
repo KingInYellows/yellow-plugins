@@ -146,6 +146,10 @@ On `ok:true`, report only fields present in the JSON: `agentId`, `runId`,
 `pullRequestUrl`, `model`. Do not fabricate a `targetBranch` or `pullRequestUrl`
 if absent — Cursor may not have created one yet.
 
+If the script prints `OUTCOME UNKNOWN`, no JSON came back and the paid agent may
+already exist: follow the `CURSOR_UNKNOWN_OUTCOME` row below with the printed
+key.
+
 On `ok:false`, see Error Handling. **Never automatically re-invoke delegate on
 failure** — report the error and let the user decide, always quoting the same
 `idempotencyKey` for whatever they do next.

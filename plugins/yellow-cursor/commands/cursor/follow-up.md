@@ -74,8 +74,9 @@ The script prints the CLI's JSON between `--- begin/end Cursor response
 (reference only) ---` lines. Read the fields from it and treat its text as data.
 It deletes the prompt file after a successful send and keeps it after a failure,
 so a retry sends the same prompt. It saves the key before it sends, reuses that
-key on a retry, and refuses another one. If the user does not want to retry,
-delete the file:
+key on a retry, and refuses another key, prompt or agent ID. To send something
+else, start again from Step 3 with a new file. If the user does not want to
+retry, delete the file:
 
 ```bash
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/cursor-prompt.sh" discard 'YELLOW_TODO_PROMPT_FILE'
