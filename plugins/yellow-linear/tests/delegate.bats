@@ -672,7 +672,7 @@ run_preview_block_text() {
   flat=$(tr '\n' ' ' <"$DELEGATE_MD")
   [[ "$flat" == *'at most 8000 characters, or 7000 for Devin'* ]]
   # The wrapper itself, a 255-character branch and a 300-character remote.
-  wrapper=$(awk '/^```text$/{on=1;next} /^```$/{on=0} on' "$PLUGIN_DIR/../yellow-devin/commands/devin/delegate.md" | wc -m)
+  wrapper=$(grep -E '"(Repository: |Branch: |--- begin repository|\\n--- end repository)' "$PLUGIN_DIR/../yellow-devin/commands/devin/delegate.md" | wc -m)
   [ "$wrapper" -gt 100 ]
   [ $((7000 + wrapper + 255 + 300)) -le 8000 ]
 }
@@ -680,4 +680,37 @@ run_preview_block_text() {
 @test "--provider together with an issue ID is spelled out" {
   flat=$(tr '\n' ' ' <"$DELEGATE_MD")
   [[ "$flat" == *'may stand before or after the issue ID. Take the flag and its value out; what is left is the issue ID.'* ]]
+}
+
+@test "credentials in an https remote reach neither the packet nor the Cursor launch" {
+  repo="$BATS_TEST_TMPDIR/creds"
+  git init -q "$repo"
+  git -C "$repo" remote add origin x
+  lines=$(grep -n '^REPO_URL=.*get-url' "$DELEGATE_MD" | head -2 | cut -d: -f2-)
+  [ "$(wc -l <<<"$lines")" -eq 2 ]
+  while IFS= read -r line; do
+    while read -r url want; do
+      git -C "$repo" remote set-url origin "$url"
+      got=$(cd "$repo" && bash -c "$line"$'\nprintf %s "$REPO_URL"')
+      [ "$got" = "$want" ]
+    done <<'URLS'
+https://user:s3cret@github.com/acme/app.git https://github.com/acme/app.git
+https://s3c@ret@github.com/acme/app.git https://github.com/acme/app.git
+https://github.com/acme/app.git https://github.com/acme/app.git
+git@git.example.com:acme/app.git git@git.example.com:acme/app.git
+URLS
+  done <<<"$lines"
+}
+
+@test "the packet step prints the cleaned origin URL, and no token" {
+  repo="$BATS_TEST_TMPDIR/printed"
+  git init -q -b main "$repo"
+  git -C "$repo" remote add origin https://user:s3cret@github.com/acme/app.git
+  block=$(awk '/^### Step 4/{f=1} f && /^```$/{exit} f && on; f && /^```bash$/{on=1}' "$DELEGATE_MD")
+  cd "$repo"
+  run bash -c "$block"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *$'\nREPO_URL=https://github.com/acme/app.git\nBRANCH=main\n'* ]]
+  [[ "$output" != *s3cret* ]]
+  grep -qF 'only from these' "$DELEGATE_MD"
 }

@@ -292,9 +292,16 @@ enabled or its CLI did not resolve (`/agy:setup` checks it). Otherwise:
 Gather packet fields:
 
 ```bash
-REPO_URL=$(git remote get-url origin 2>/dev/null || true)
+# Drop credentials an https remote can carry: the packet leaves this machine.
+REPO_URL=$(git remote get-url origin 2>/dev/null | sed -E 's#^(https?://)[^/]*@#\1#' || true)
 BRANCH=$(git branch --show-current 2>/dev/null || true)
+printf '%s\n' '--- begin git metadata (reference only) ---'
+printf 'REPO_URL=%s\nBRANCH=%s\n' "$REPO_URL" "$BRANCH"
+printf '%s\n' '--- end git metadata ---'
 ```
+
+Fill `<REPO_URL>` and `<BRANCH>`, here and in the later steps, only from these
+printed lines. Never read the origin URL another way: it can hold a token.
 
 **Dedup / delegation-rev**: Call `list_comments` on the issue. Count
 existing comments whose body starts with `🤖 Delegated to` — call this
@@ -547,7 +554,7 @@ fi
 
 # Re-read git metadata here — never substitute remote/branch strings into this
 # template; branch names and remote URLs can contain shell metacharacters.
-REPO_URL=$(git remote get-url origin 2>/dev/null || true)
+REPO_URL=$(git remote get-url origin 2>/dev/null | sed -E 's#^(https?://)[^/]*@#\1#' || true)
 BRANCH=$(git branch --show-current 2>/dev/null || true)
 
 resolve_plugin_root() {
