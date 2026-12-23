@@ -333,11 +333,14 @@ if [ "$APPROVAL_MODE" != off ] && [ "$GH_READY" = true ]; then
     rg_gh api graphql -f owner="$OWNER" -f name="$NAME" -F "number=$PR_NUMBER" \
         -f query="$APPROVAL_QUERY" >"$WORK/approval.raw" 2>"$WORK/approval.err" || A_RC=$?
     # One space-separated line, every value checked before it reaches a URL.
+    # gh exits 1 on any GraphQL error but still prints the response. A head
+    # repository the account may not read is the one error that is tolerated:
+    # it only leaves the head's arrival time unknown.
     A_ROW=""
-    if [ "$A_RC" -eq 0 ]; then
+    if [ "$A_RC" -eq 0 ] || [ "$A_RC" -eq 1 ]; then
         A_ROW=$(jq -r '
           (.data.repository // {}) as $r | ($r.pullRequest // {}) as $p
-          | if ((.errors // []) | length) == 0
+          | if all((.errors // [])[]; .path == ["repository", "pullRequest", "headRepository"])
                and ($p.headRefOid | type == "string" and test("\\A[0-9a-f]{40}\\z"))
                and ($r.defaultBranchRef.target.oid | type == "string" and test("\\A[0-9a-f]{40}\\z"))
                and ($p.changedFiles | type == "number")
@@ -413,7 +416,7 @@ if [ "$APPROVAL_MODE" != off ] && [ "$GH_READY" = true ]; then
                 note "branch activity lookup failed; the head's arrival time is unknown: $(head -c 300 "$WORK/activity.err" | tr '\n' ' ')"
                 printf 'null' >"$WORK/arrival"
             elif [ "$(cat "$WORK/arrival")" = null ]; then
-                note "the newest activity on the head branch does not lead to the head; its arrival time is unknown"
+                note "the newest activity on the head branch does not date the head; its arrival time is unknown"
             fi
             # Every time becomes UTC epoch seconds. The fraction is kept for
             # ordering events; the approval compares whole seconds.
@@ -539,6 +542,7 @@ jq -n -c \
          else (if $onhead != null or $lblhead != null then []
                elif $r == null or $rt then ["reviews_unknown"]
                elif $lab[0].events == null and $lab[0].present != false then ["label_events_unknown"]
+               elif ($lbl | length) > 0 and $lab[0].present == null then ["label_events_unknown"]
                elif ($lbl | length) > 0 and $ht == null then ["head_time_unknown"]
                elif ($appr | length) > 0 or ($lbl | length) > 0 then ["approval_stale"]
                else ["approval_required"] end)

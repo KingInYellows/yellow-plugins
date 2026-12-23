@@ -122,11 +122,13 @@ MergeReady: <verdict> blockers=<comma-separated tokens or none> unknowns=<tokens
   `cross_lineage_missing`.
 - For `unknown`, say what could not be read and suggest re-running; an unknown
   is never reported as ready. If `head_time_unknown` is still there after a
-  re-run, the head branch's activity cannot be read (a deleted fork, or a token
-  without access): suggest an approving review of the head, or merging by the
-  user's own decision. `merge_state` means GitHub reports the merge as `BLOCKED`
-  for a reason none of the rows show, often a required check that never ran on
-  the head (point at the branch protection's required checks), or `BEHIND`, a
-  base branch that must be merged in first (suggest a restack).
+  re-run, GitHub shows no push of the head on its branch (a deleted or private
+  fork, or a token without access; the script's note says which), so the label
+  cannot approve this PR: suggest an approving review of the head by another
+  listed human, and with none, say the merge is the user's call. `merge_state`
+  means GitHub reports the merge as `BLOCKED` for a reason none of the rows
+  show, often a required check that never ran on the head (point at the branch
+  protection's required checks), or `BEHIND`, a base branch that must be merged
+  in first (suggest a restack).
 - For `ready`, say the PR meets the merge rule. Never add `merge-approved`: this
   command is read-only, and only the user adds that label.

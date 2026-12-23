@@ -857,6 +857,37 @@ $MOCK_GH_MR_EVENTS"
   [ "$(jq -r .approval.humanApproval.at <<<"$output")" = 2026-11-02T10:05:01Z ]
 }
 
+@test "CLAUDE-363: a head repository the account may not read costs the label, not a review" {
+  config 'review_approval_gate: enforce'
+  denied() { # denied <last path element>
+    MOCK_GH_MRA_BODY=$(jq -c --arg f "$1" '.data.repository.pullRequest.headRepository = null
+      | .errors = [{type:"FORBIDDEN", path:["repository","pullRequest",$f]}]' <<<"$MOCK_GH_MRA_BODY")
+    run --separate-stderr "$SCRIPT" test/repo 7
+  }
+  LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
+  denied headRepository
+  [ "$status" -eq 3 ]
+  [ "$(jq -c .approval.missing <<<"$output")" = '["head_time_unknown"]' ]
+  REVIEWS="[$(rv APPROVED Test User "$HEAD_SHA")]" with_files src/a.js
+  denied headRepository
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .approval.humanApproval.via <<<"$output")" = review ]
+  # Any other error still fails the lookup.
+  REVIEWS="[$(rv APPROVED Test User "$HEAD_SHA")]" with_files src/a.js
+  denied reviews
+  [ "$status" -eq 3 ]
+  [ "$(jq -c .approval.missing <<<"$output")" = '["tier_unknown"]' ]
+}
+
+@test "CLAUDE-363: an unreadable label list is unknown, not stale" {
+  config 'review_approval_gate: enforce'
+  LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
+  MOCK_GH_MRA_BODY=$(jq -c '.data.repository.pullRequest.labels = null' <<<"$MOCK_GH_MRA_BODY")
+  run --separate-stderr "$SCRIPT" test/repo 7
+  [ "$status" -eq 3 ]
+  [ "$(jq -c .approval.missing <<<"$output")" = '["label_events_unknown"]' ]
+}
+
 @test "CLAUDE-363: a head that left the branch and came back is dated by its return" {
   config 'review_approval_gate: enforce'
   LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
