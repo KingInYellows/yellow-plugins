@@ -81,13 +81,13 @@ start() {
   # Only a tracked file can be put back.
   git --literal-pathspecs ls-files --error-unmatch -- "$path" >/dev/null 2>&1 || die 'git does not track this file, so a fix could not be undone. No files were changed.'
   [ -f "$path" ] && [ ! -L "$path" ] || die 'the path is not a regular file'
-  git --literal-pathspecs diff --quiet HEAD -- "$path" && git --literal-pathspecs diff --cached --quiet HEAD -- "$path" \
+  { git --literal-pathspecs diff --quiet HEAD -- "$path" && git --literal-pathspecs diff --cached --quiet HEAD -- "$path"; } \
     || die 'the file has uncommitted changes. Commit or stash them first.'
   now=$(state) || exit 1
   plan=$(mktemp -d "$TMP/yellow-semgrep-fix.XXXXXX") || die 'cannot create a private folder'
   dir=$(dirname -- "$path")
-  mkdir -p -- "$plan/a/$dir" "$plan/b/$dir" && cat -- "$path" >"$plan/a/$path" && cat -- "$plan/a/$path" >"$plan/b/$path" \
-    && base=$(bytes "$plan/a/$path") && printf '%s\n%s\n%s\n' "$now" "$base" "$path" >"$plan/meta" \
+  { mkdir -p -- "$plan/a/$dir" "$plan/b/$dir" && cat -- "$path" >"$plan/a/$path" && cat -- "$plan/a/$path" >"$plan/b/$path" \
+    && base=$(bytes "$plan/a/$path") && printf '%s\n%s\n%s\n' "$now" "$base" "$path" >"$plan/meta"; } \
     || { drop "${plan##*/}"; die 'cannot copy the file'; }
   printf 'plan: %s\noriginal: %s\ncopy: %s\n' "${plan##*/}" "$plan/a/$path" "$plan/b/$path"
 }
@@ -141,8 +141,8 @@ apply() {
   [[ "$2" =~ ^[0-9a-f]{64}$ ]] && [ "$(plan_digest)" = "$2" ] \
     || die 'the plan is not the one that was shown. Nothing was changed. Preview the fix again.'
   same_state || die 'the branch or commit changed since the plan was made. Nothing was changed. Start again.'
-  [ -f "$path" ] && [ ! -L "$path" ] && [ "$(bytes "$path")" = "$base" ] \
-    && git --literal-pathspecs diff --quiet HEAD -- "$path" && git --literal-pathspecs diff --cached --quiet HEAD -- "$path" \
+  { [ -f "$path" ] && [ ! -L "$path" ] && [ "$(bytes "$path")" = "$base" ] \
+    && git --literal-pathspecs diff --quiet HEAD -- "$path" && git --literal-pathspecs diff --cached --quiet HEAD -- "$path"; } \
     || die 'the file changed since the plan was made. Nothing was changed.'
   mkdir -- "$plan/used" 2>/dev/null || die 'the plan was already used. Nothing was changed.'
   # Write into the file, so that its mode stays.
@@ -157,7 +157,7 @@ check() {
   load "$1"
   [ -d "$plan/used" ] || die 'the plan was not applied'
   same_state || die 'the branch or commit changed after the fix. Nothing was changed.'
-  [ -f "$path" ] && [ ! -L "$path" ] && cmp -s -- "$copy" "$path" \
+  { [ -f "$path" ] && [ ! -L "$path" ] && cmp -s -- "$copy" "$path"; } \
     || die 'the file was edited after the fix. Nothing was changed.'
   staged=$(staged_blob "$path")
   [ "$staged" = "$(git rev-parse --verify --quiet "HEAD:$path")" ] || [ "$staged" = "$(git hash-object -- "$path")" ] \

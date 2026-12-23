@@ -163,9 +163,9 @@ preview() {
   # `add` stores the content of every changed file in the repository, so check
   # the names first. A private index sees new files too, without touching the
   # worktree's own.
-  GIT_INDEX_FILE="$plan/index" git -C "$wt" read-tree HEAD \
+  { GIT_INDEX_FILE="$plan/index" git -C "$wt" read-tree HEAD \
     && GIT_INDEX_FILE="$plan/index" git -C "$wt" diff --name-only --no-renames -z HEAD >"$plan/files" \
-    && GIT_INDEX_FILE="$plan/index" git -C "$wt" ls-files --others --exclude-standard -z >>"$plan/files" \
+    && GIT_INDEX_FILE="$plan/index" git -C "$wt" ls-files --others --exclude-standard -z >>"$plan/files"; } \
     || die "cannot read the agent's changes"
   check_names "$plan/files" "$allowed"
   GIT_INDEX_FILE="$plan/index" git -C "$wt" add -A \
