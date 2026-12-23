@@ -369,7 +369,10 @@ than sourced:
   the newest cache directory (`tests/review-report-only.bats`)
 - `codex-target-state.js` — compares a `codex-executor` report's `Target state`
   token with a fresh one from yellow-codex's `scripts/codex-propose.sh state`
-  and prints `target unchanged`, `target changed` or `target unreadable: …`.
+  and prints `target unchanged`, `target changed`, `target unsupported: …` or
+  `target unreadable: …`. It also compares the worktree and branch that its
+  `place` mode recorded before the rescue, and refuses a proposal that touches
+  an ignored file or needs more than edits, new files and deletions.
   `/flow:work` runs it right before applying a proposal
   (`tests/codex-target-state.bats`)
 - `claude-web-workflow.py` — Step 7 of `/setup:claude-web --github-actions`

@@ -210,8 +210,9 @@ the reference.
   state. It checks and records; the command edits, commits and submits
 - `review-report-only.js` — whether the active yellow-review supports
   `--report-only`; `/flow:work` Phase 5 skips the review unless it says so
-- `codex-target-state.js` — whether the files are still the ones Codex read;
-  `/flow:work` applies a Codex rescue proposal only on `target unchanged`
+- `codex-target-state.js` — whether the branch and files are still the ones from
+  when Codex started, and the proposal only edits, creates or deletes files that
+  Git does not ignore; `/flow:work` applies a rescue only on `target unchanged`
 - `context-observer.py`, `statusline-settings.py` (only writer of
   `statusLine.command`), `jev-category-eval.py` (manual, offline)
 - `run-research-helper.sh` — check `claude plugin list --json` at the Git root

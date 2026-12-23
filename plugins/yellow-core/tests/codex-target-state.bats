@@ -17,6 +17,8 @@ setup() {
   git add color.txt
   git -c user.name=Fixture -c user.email=test@example.invalid commit -qm 'test: target'
   TOKEN="$(bash "$PROPOSE" state)"
+  PLACE="$(node "$CORE/lib/codex-target-state.js" place)"
+  operations 'edit color.txt'
 }
 
 teardown() {
@@ -34,8 +36,12 @@ active() {
     "$MARKET/yellow-codex/$1" >"$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
 }
 
-check() { # check <expected prefix> [token]
-  run node "$CORE/lib/codex-target-state.js" "${2-$TOKEN}"
+operations() { # operations <line>...: what the proposal does
+  printf '%s\n' "$@" >"$TMP/operations"
+}
+
+check() { # check <expected prefix> [token] [place]
+  run node "$CORE/lib/codex-target-state.js" check "${2-$TOKEN}" "${3-$PLACE}" "$TMP/operations"
   echo "$output"
   [ "$status" -eq 0 ]
   [[ "$output" == "$1"* ]]
@@ -70,6 +76,9 @@ check() { # check <expected prefix> [token]
   # An orphan cache directory does not count, nor does an older version.
   codex 2.0.0
   check 'target unreadable: no active yellow-codex'
+  # Neither does a list of installs that does not name yellow-codex.
+  echo '{"version":2,"plugins":{}}' >"$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+  check 'target unreadable: no active yellow-codex'
   mkdir -p "$MARKET/yellow-codex/1.0.0"
   active 1.0.0
   check 'target unreadable: no active yellow-codex'
@@ -92,6 +101,7 @@ check() { # check <expected prefix> [token]
   git init -q
   TOKEN="$(bash "$PROPOSE" state)"
   [[ "$TOKEN" == unborn:* ]]
+  PLACE="$(node "$CORE/lib/codex-target-state.js" place)"
   check 'target unchanged'
 }
 
@@ -105,8 +115,105 @@ check() { # check <expected prefix> [token]
 @test "files that cannot be read are reported with the script's reason" {
   codex 2.0.0
   active 2.0.0
-  mv .git "$TMP/gone"
+  git init -q inner # Git cannot add a repository without a commit.
   check 'target unreadable: [yellow-codex] The state of the files could not be read'
+  mv .git "$TMP/gone"
+  check 'target unreadable: this is not a Git working tree'
+}
+
+@test "a token needs two or three lowercase hashes of 40 to 64 characters" {
+  codex 2.0.0
+  active 2.0.0
+  hex() { printf "%0$1d" 0; }
+  for good in "$(hex 40):$(hex 40)" "$(hex 64):$(hex 64)" "unborn:$(hex 40):$(hex 40)"; do
+    check 'target changed' "$good"
+  done
+  for bad in "$(hex 39):$(hex 40)" "$(hex 40):$(hex 65)" "$(hex 40)" \
+    "$(hex 40):$(hex 40):$(hex 40):$(hex 40)" "$(hex 39)A:$(hex 40)" "UNBORN:$(hex 40)"; do
+    check 'target unreadable: the report has no valid target state' "$bad"
+  done
+}
+
+@test "another branch or worktree is a change, even with the same commit and files" {
+  codex 2.0.0
+  active 2.0.0
+  start="$(git symbolic-ref --short HEAD)"
+  git checkout -q -b other
+  check 'target changed'
+  git checkout -q --detach
+  check 'target changed'
+  git checkout -q "$start"
+  check 'target unchanged'
+  git worktree add -q -f "$TMP/second" "$start"
+  cd "$TMP/second"
+  check 'target changed'
+  cd "$TMP/repo"
+  mkdir sub
+  cd sub
+  check 'target unchanged'
+  for bad in '' "${PLACE%?}" "$PLACE;x"; do
+    check 'target unreadable: the branch was not recorded' "$TOKEN" "$bad"
+  done
+}
+
+@test "place fails outside a repository" {
+  cd "$TMP"
+  run node "$CORE/lib/codex-target-state.js" place
+  [ "$status" -eq 1 ]
+}
+
+@test "one operation that does not fit refuses the whole proposal" {
+  codex 2.0.0
+  active 2.0.0
+  mkdir dir
+  echo x >'dir/a (b).txt'
+  ln -s color.txt link
+  ln -s "$TMP" out
+  printf '*.log\nbuild/\n' >.gitignore
+  echo x >debug.log
+  echo x >kept.log
+  git add -f kept.log
+  TOKEN="$(bash "$PROPOSE" state)"
+
+  operations 'edit color.txt' 'create new/deep/file.txt' 'edit dir/a (b).txt' 'edit kept.log' 'delete .gitignore'
+  check 'target unchanged'
+  while IFS='|' read -r line reason; do
+    operations 'edit color.txt' "$line"
+    check "target unsupported: "
+    [[ "$output" == *"$reason." ]]
+  done <<'CASES'
+other color.md|is not an edit, create or delete
+rename a b|is not an edit, create or delete
+edit debug.log|is ignored by Git
+create build/out.js|is ignored by Git
+create dir/a (b).txt|already exists
+edit missing.txt|does not exist
+delete missing.txt|does not exist
+delete dir/a (b).txt|has characters that a deletion does not support
+delete -rf|has characters that a deletion does not support
+edit dir|is not a regular file
+edit link|is not a regular file
+create out/file.txt|is not below a regular directory
+create ../file.txt|is not a plain path inside the worktree
+create /tmp/file.txt|is not a plain path inside the worktree
+edit .git/config|is not a plain path inside the worktree
+create dir/.GIT/hooks/x|is not a plain path inside the worktree
+delete color.txt|is listed twice
+CASES
+  operations ''
+  check 'target unsupported: the list of operations is empty'
+  rm "$TMP/operations"
+  check 'target unreadable'
+}
+
+@test "a bash from the repository is never started" {
+  codex 2.0.0
+  active 2.0.0
+  printf '#!/bin/sh\ntouch "%s/ran"\n' "$TMP" >bash
+  chmod +x bash
+  TOKEN="$(bash "$PROPOSE" state)"
+  PATH=".::$PATH" check 'target unchanged'
+  [ ! -e "$TMP/ran" ]
 }
 
 @test "a source checkout uses the plugin beside it" {
@@ -119,7 +226,7 @@ check() { # check <expected prefix> [token]
 
 @test "/flow:work shows the diff, asks, checks and only then edits" {
   text="$(awk '/Optional Codex rescue/ {p=1} /Graceful degradation/ {p=0} p' "$PLUGIN_DIR/commands/flow/work.md" | tr -s ' \n' ' ')"
-  [[ "$text" == *'last line is `Target state: <token>`'*'complete diff'*"Apply Codex's fixes?"*'lib/codex-target-state.js" '*'`target unchanged`: before the first edit, read every file'*'redacted credential'*'apply nothing'*'apply exactly'*'`target changed`: apply nothing'*'Anything else'*'apply nothing'* ]]
+  [[ "$text" == *'lib/codex-target-state.js" place'*'codex-executor'*'last line is `Target state: <token>`'*'yellow-codex before 0.6.0'*'git status --short'*'complete diff'*"Apply Codex's fixes?"*'<scratch>/operations'*'lib/codex-target-state.js" check '*'`target unchanged`: before the first change, read every file'*'redacted credential'*'apply nothing'*'apply exactly'*'Edit tool'*'Write tool'*'deletions'*'If one fails, stop'*'Undo the applied'*'`target changed`: apply nothing'*'`target unsupported`: apply nothing'*'Anything else'*'apply nothing'* ]]
   # codex-executor must keep ending its report with the line /flow:work reads.
   grep -A1 -F -- '--- end codex-output ---' "$PLUGIN_DIR/../yellow-codex/agents/workflow/codex-executor.md" | grep -q '^Target state: '
 }
