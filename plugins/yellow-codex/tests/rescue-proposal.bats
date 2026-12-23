@@ -362,3 +362,47 @@ TOML
   run env GIT_CEILING_DIRECTORIES="$BATS_TEST_TMPDIR" bash "$SCRIPT" state
   [ "$status" -ne 0 ]
 }
+
+@test "file sees a save, a new file and a moved link, one listed path at a time" {
+  local list="$BATS_TEST_TMPDIR/list" ids
+  git init -q .
+  mkdir sub
+  printf 'red\n' >'a color.txt'
+  printf 'x\n' >-dash
+  ln -s 'a color.txt' link
+  printf '%s\n' 'a color.txt' -dash link sub/new >"$list"
+  printf 'sub' >>"$list"
+  ids=$(cd sub && bash "$SCRIPT" files "$list")
+  [ "$(wc -l <<<"$ids")" -eq 5 ]
+  # id <n> — that line's ID; same <n> — is it unchanged?
+  id() { sed -n "s/^$1 //p" <<<"$ids"; }
+  same() { [ "$(bash "$SCRIPT" file "$list" "$1" "$(id "$1")")" = 'file unchanged' ]; }
+  [ "$(id 4)" = absent ]
+  [ "$(id 5)" = other ]
+  for n in 1 2 3 4 5; do same "$n"; done
+  printf 'red\r\n' >'a color.txt'
+  ! same 1 || return 1
+  ! same 3 || return 1
+  same 2
+  printf 'red\n' >'a color.txt'
+  cp 'a color.txt' other.txt
+  ln -sfn other.txt link
+  ! same 3 || return 1
+  : >sub/new
+  ! same 4 || return 1
+}
+
+@test "file and files fail closed on a bad list, number or ID" {
+  local list="$BATS_TEST_TMPDIR/list"
+  git init -q .
+  printf 'red\n' >color.txt
+  printf 'color.txt\n\n' >"$list"
+  run bash "$SCRIPT" files "$list"
+  [ "$status" -eq 1 ]
+  run bash "$SCRIPT" files "$list.none"
+  [ "$status" -eq 1 ]
+  for n in 2 9 x; do
+    run bash "$SCRIPT" file "$list" "$n" ''
+    [[ "$output" == *'file changed' ]] || { echo "$n: $output"; return 1; }
+  done
+}

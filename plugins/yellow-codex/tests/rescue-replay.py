@@ -199,10 +199,20 @@ def run_block(body, repo, env):
 
 def check_target(repo, env, token):
     """Run the check of Step 6 on the same, an edited and an unreadable target."""
-    body = fence(RESCUE, "### Step 6: User Approval").replace("<base-state>", token)
-    assert run_block(body, repo, env).stdout == "target unchanged\n"
+    listed = Path(env["HOME"]) / "listed"
+    listed.write_text("color.txt\nnew $(touch ran) file\n")
+    body = fence(RESCUE, "Substitute the list path").replace("<base-state>", token)
+    body = body.replace("<file-list>", str(listed))
+    result = run_block(body, repo, env).stdout.splitlines()
+    assert result[1:] == ["2 absent", "target unchanged"], result
+    one = fence(RESCUE, "Right before the first edit of a file")
+    one = one.replace("<file-list>", str(listed)).replace("<number>", "1")
+    one = one.replace("<id>", result[0].split()[1])
+    assert run_block(one, repo, env).stdout == "file unchanged\n"
     (repo / "color.txt").write_text("blue\n")
-    assert run_block(body, repo, env).stdout == "target changed\n"
+    assert run_block(one, repo, env).stdout == "file changed\n"
+    assert run_block(body, repo, env).stdout.splitlines()[-1] == "target changed"
+    assert not (repo / "ran").exists()
     (repo / ".git").rename(repo / "gone")
     result = run_block(body, repo, env)
     assert result.stdout == "target unreadable\n"
@@ -223,7 +233,9 @@ def check_no_state(tmp, nested):
 def check_parent_order():
     """Both parents show, ask and only then edit."""
     steps = ["### Step 5", "### Step 6: User Approval", "ask about every change first"]
+    steps.append("codex-propose.sh\" files")
     steps.append("codex-propose.sh\" state")
+    steps.append("codex-propose.sh\" file ")
     steps.append("using the Edit tool")
     at = 0
     for step in steps:

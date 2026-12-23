@@ -6,6 +6,8 @@
 #   codex-propose.sh run [--ephemeral] [--schema <file>] [--timeout <seconds>]
 #                        [--dry-run] <output-file> <events-file> <prompt>
 #   codex-propose.sh state
+#   codex-propose.sh files <list-file>
+#   codex-propose.sh file <list-file> <number> <id>
 #
 # `run` starts `codex exec` read-only, with no user or project config, MCP
 # servers, apps, plugins, hooks or command rules. Codex's final message goes to
@@ -20,6 +22,11 @@
 # `state` prints one token for the checked-out commit plus every tracked and
 # untracked, non-ignored file, with the bytes as they are on disk. A changed
 # token means the target moved. On failure it prints a reason on stderr and exits 1.
+#
+# `files` prints `<number> <id>` for each line of <list-file>, which holds one
+# path per line, relative to the top of the working tree. `file` prints `file
+# unchanged` when line <number> still has that ID, else `file changed`. The
+# paths come from Codex, so they stay in the file and out of shell commands.
 #
 # Why these flags (observed on codex-cli 0.140.0 and 0.179.0):
 #   -c 'mcp_servers={}'   merges into the configured table and removes nothing,
@@ -42,7 +49,7 @@ set -uo pipefail
 readonly EXIT_NOT_ISOLATED=78
 
 usage() {
-  printf 'usage: codex-propose.sh run [--ephemeral] [--schema <file>] [--timeout <seconds>] [--dry-run] <output-file> <events-file> <prompt> | state\n' >&2
+  printf 'usage: codex-propose.sh run [--ephemeral] [--schema <file>] [--timeout <seconds>] [--dry-run] <output-file> <events-file> <prompt> | state | files <list-file> | file <list-file> <number> <id>\n' >&2
   exit 64
 }
 
@@ -322,8 +329,52 @@ state() {
   printf '%s:%s%s\n' "$head" "$files" "$submodules"
 }
 
+# file_id <path> — the bytes on disk, and for a symlink also where it points.
+file_id() {
+  local id link=''
+  if [ -L "$1" ]; then
+    link=$(readlink -- "$1" | git hash-object --stdin) || return 1
+    link="link-$link-"
+  fi
+  if [ -f "$1" ]; then
+    id=$(git hash-object --no-filters --stdin <"$1") || return 1
+  elif [ -e "$1" ]; then
+    id=other
+  else
+    id=absent
+  fi
+  printf '%s%s\n' "$link" "$id"
+}
+
+# files <list-file> [<number>] — the IDs of all lines, or of one.
+files() {
+  local list top path id number=0
+  list=$(cd "$(dirname "$1")" 2>/dev/null && pwd)/${1##*/}
+  { [ -s "$list" ] && top=$(git rev-parse --show-toplevel 2>/dev/null) && cd "$top"; } || {
+    printf '[yellow-codex] The list of files could not be read.\n' >&2
+    return 1
+  }
+  while IFS= read -r path || [ -n "$path" ]; do
+    number=$((number + 1))
+    [ "$number" = "${2:-$number}" ] || continue
+    if [ -z "$path" ] || ! id=$(file_id "./$path"); then
+      printf '[yellow-codex] Line %s of the list of files could not be read.\n' "$number" >&2
+      return 1
+    fi
+    printf '%s %s\n' "$number" "$id"
+  done <"$list"
+}
+
 case "${1:-}:$#" in
   run:*) shift && run "$@" ;;
   state:1) state ;;
+  files:2) files "$2" ;;
+  file:4)
+    if [ "$(files "$2" "$3")" = "$3 $4" ]; then
+      printf 'file unchanged\n'
+    else
+      printf 'file changed\n'
+    fi
+    ;;
   *) usage ;;
 esac
