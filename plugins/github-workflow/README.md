@@ -113,4 +113,5 @@ Full command surface implemented and tested against `gh-stack` v0.3.0 with a
 local fixture. Submit, restack with a conflict, adoption, partial merge and sync
 were verified live on 2026-11-17, and `merge-single` first ran live on
 2026-12-10. Whole-stack merge by its top layer, `--merge-method` and merge-queue
-behavior are not verified; the migration guide lists exactly what is and is not.
+behavior are not verified. The migration guide's verification list predates the
+`merge-single` run and still calls it fixture-only.

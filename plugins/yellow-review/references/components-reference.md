@@ -514,9 +514,10 @@ parameter expansion, not `dirname`.
   and footer rows are its completeness signal
 
 - `review-run-lock acquire | release <holder> | refresh <holder> | drain-live` —
-  Hold yellow-core's review-run lock while a review command runs, so the
-  compound-staging drain does not write into the checkout under review;
-  `drain-live` reports a running drain (`references/review-run-lock.md`)
+  Hold yellow-core's review-run lock while a review command runs, so no new
+  compound-staging drain starts or promotes into the checkout. The lock is
+  advisory: it cannot stop a drain already running (`drain-live` reports one;
+  `references/review-run-lock.md`)
 - `report-only-root open <PR#> | close <review_root>` — The tree
   `/review:pr --report-only` reads: the current checkout when it is the clean PR
   head, else a detached worktree of the head; never checks out or switches

@@ -37,8 +37,9 @@ and each also has a shell environment variable, which is what the commands read:
   Find at: Devin Enterprise Settings > Organizations.
 
 Commands call the API with `curl` and read the shell env vars only, so export
-both: a userConfig-only setup gets 401s. `/devin:setup` reports which sources are
-configured. Restart Claude Code after exporting.
+both: with userConfig alone they cannot authenticate. `/devin:setup` reports
+which sources are configured, but does not verify API permissions without the
+shell vars. Restart Claude Code after exporting.
 
 ## Required Permissions
 
