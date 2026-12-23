@@ -58,6 +58,22 @@ dead_id=$(yellow_morph_lock_id "$lk")
   yellow_morph_clear_stale_lock "$lk" "$dead_id" )
 printf 'swapped_kept=%s\n' "$([ "$(cat "$lk/pid" 2>/dev/null)" = "$$" ] && printf yes || printf no)"
 yellow_morph_release_install_lock
+# Another install takes the name between the restore's check and its rename:
+# the moved lock never ends up inside that install's lock, with GNU mv or with
+# one that has no -T (stock macOS).
+mkdir -p "$TMPD/racemv"
+real_mv=$(command -v mv)
+for flavor in gnu bsd; do
+  { printf '#!/bin/sh\n'
+    [ "$flavor" = gnu ] || printf '[ "$1" != -T ] || exit 1\n'
+    printf 'mkdir "%s" && printf 7 > "%s/pid"\nexec "%s" "$@"\n' "$lk" "$lk" "$real_mv"
+  } >| "$TMPD/racemv/mv"
+  chmod +x "$TMPD/racemv/mv"
+  mkdir "$lk.drop.1"; printf 5 >| "$lk.drop.1/pid"
+  ( PATH="$TMPD/racemv:$PATH"; yellow_morph_restore_lock "$lk.drop.1" "$lk"
+    printf 'restore_%s=%s holds=[%s] pid=%s\n' "$flavor" "$?" "$(ls -A "$lk")" "$(cat "$lk/pid")" )
+  rm -rf "$lk" "$lk.drop.1"
+done
 # An empty pid on two different holdings of the lock is never judged stale,
 # even when the second one reuses the inode: only the mtime tells them apart.
 mkdir "$lk"; : >| "$lk/pid"; touch -t 202001010000 "$lk"

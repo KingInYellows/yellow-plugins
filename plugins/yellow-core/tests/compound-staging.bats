@@ -773,6 +773,24 @@ _stale_lock() {
   [ -z "$(find "$STAGING_TEST_ROOT" -maxdepth 1 -name '.lk.drop.*' -print)" ]
 }
 
+@test "restoring a lock never nests it inside the lock of a caller that took the name" {
+  l="$STAGING_TEST_ROOT/.lk"
+  for flavor in gnu bsd; do
+    cs_lock_take "$l.drop.1"
+    # The name is taken between the restore's check and its rename.
+    mv() {
+      [ -e "$l" ] || { [ "$flavor" = bsd ] && [ "$1" = -T ]; } || cs_lock_take "$l"
+      [ "$flavor" = gnu ] || [ "$1" != -T ] || return 1
+      command mv "$@"
+    }
+    run _cs_lock_restore "$l.drop.1" "$l"
+    unset -f mv
+    [ "$status" -eq 1 ]
+    [ "$(ls -A "$l")" = .owner ]
+    rm -rf "$l" "$l.drop.1"
+  done
+}
+
 @test "cs_lock_drop removes a symlinked lock path without touching its target" {
   l="$STAGING_TEST_ROOT/.lk"
   mkdir "$STAGING_TEST_ROOT/target"

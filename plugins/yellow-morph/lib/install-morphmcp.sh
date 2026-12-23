@@ -118,6 +118,20 @@ yellow_morph_claim_pid() {
   return 2
 }
 
+# yellow_morph_restore_lock <aside-dir> <lock-dir> — put a wrongly moved lock back.
+# Returns 1 when another caller has the name by now. A plain mv would then move
+# the directory inside that caller's lock, so GNU `mv -T` is tried first, and
+# without it a nested copy is removed again.
+yellow_morph_restore_lock() {
+  [ ! -e "$2" ] && [ ! -L "$2" ] || return 1
+  command mv -T -- "$1" "$2" 2>/dev/null && return 0
+  [ ! -e "$2" ] || return 1
+  command mv -- "$1" "$2" 2>/dev/null || return 1
+  [ -e "$2/${1##*/}" ] || return 0
+  rm -rf -- "$2/${1##*/}" 2>/dev/null
+  return 1
+}
+
 # yellow_morph_clear_stale_lock <lock-dir> <id> — remove the lock judged stale,
 # but not one that another caller has taken since <id> was read. The lock is
 # renamed aside, checked again, and put back if it changed hands in between.
@@ -128,8 +142,8 @@ yellow_morph_clear_stale_lock() {
   [ "$(yellow_morph_lock_id "$1")" = "$2" ] || return 0
   rm -rf -- "$gone" 2>/dev/null
   command mv -- "$1" "$gone" 2>/dev/null || return 0
-  if [ "$(yellow_morph_lock_id "$gone")" != "$2" ] && [ ! -e "$1" ] \
-     && command mv -- "$gone" "$1" 2>/dev/null; then
+  if [ "$(yellow_morph_lock_id "$gone")" != "$2" ] \
+     && yellow_morph_restore_lock "$gone" "$1"; then
     return 0
   fi
   rm -f -- "$gone/pid" 2>/dev/null

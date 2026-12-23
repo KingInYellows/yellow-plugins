@@ -48,6 +48,20 @@ cs_lock_id() {
   stat -c '%i-%Y' -- "$1" 2>/dev/null || stat -f '%i-%m' -- "$1" 2>/dev/null
 }
 
+# _cs_lock_restore <aside-dir> <lock-dir> — put a wrongly moved lock back.
+# Returns 1 when another caller has the name by now. A plain mv would then move
+# the directory inside that caller's lock, so GNU `mv -T` is tried first, and
+# without it a nested copy is removed again.
+_cs_lock_restore() {
+  [ ! -e "$2" ] && [ ! -L "$2" ] || return 1
+  mv -T -- "$1" "$2" 2>/dev/null && return 0
+  [ ! -e "$2" ] || return 1
+  mv -- "$1" "$2" 2>/dev/null || return 1
+  [ -e "$2/${1##*/}" ] || return 0
+  rm -rf -- "$2/${1##*/}" 2>/dev/null
+  return 1
+}
+
 # cs_lock_drop <dir> [id] — release a lock this caller holds, or reap a stale
 # one. Pass the cs_lock_id read when the lock was taken or judged stale: the
 # lock is then left alone, and 1 returned, when another caller holds it by now.
@@ -70,9 +84,7 @@ cs_lock_drop() {
   # The lock can change hands between the check above and the rename. Put the
   # new holder's lock back, unless a third caller has taken the name.
   if [ -n "${2:-}" ] && [ "$(cs_lock_id "$gone")" != "$2" ]; then
-    if [ ! -e "$1" ] && [ ! -L "$1" ] && mv -- "$gone" "$1" 2>/dev/null; then
-      return 1
-    fi
+    _cs_lock_restore "$gone" "$1" && return 1
   fi
   rm -f -- "$gone/.owner" 2>/dev/null
   rmdir -- "$gone" 2>/dev/null
