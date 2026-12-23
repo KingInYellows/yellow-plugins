@@ -257,7 +257,7 @@ sends rows on to Tier 2.
 | Need | Command | Notes |
 |---|---|---|
 | Cross-lineage opinion on a design doc | `/council plan <path>` | Claude, Gemini and OpenCode see the doc + repo CLAUDE.md; Codex is skipped (diff-only) |
-| Cross-lineage code review of current diff | `/council review` | Defaults to the configured upstream's merge-base; the only mode Codex joins |
+| Cross-lineage code review of current diff | `/council review` | Defaults to the configured upstream's merge-base, or the default branch's when the upstream is the branch's own pushed copy; the only mode Codex joins |
 | Cross-lineage debug investigation | `/council debug "<symptom>" --paths <files>` | Up to 3 files, 8K chars each |
 | Open-ended consultation | `/council question "<text>" [--paths]` | Most flexible; lowest context structure |
 | Standard PR review (Claude only) | Use `/review:pr` from yellow-review | Council is for the heavyweight cross-lineage cases |

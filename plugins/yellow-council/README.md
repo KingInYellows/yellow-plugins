@@ -59,7 +59,9 @@ The `/council` command takes a mode and arguments:
 ```
 
 Defaults to the merge-base with the branch's configured upstream when `--base`
-is omitted, or with `origin/main` when no upstream is configured. `--single-pass` skips the
+is omitted, or with `origin/main` when no upstream is configured. When that
+upstream is the pushed copy of the branch itself, the base is the remote's
+default branch, so commits you already pushed are reviewed too. `--single-pass` skips the
 order-swapped second synthesis pass; it is accepted in every mode.
 
 ### `debug` — investigate a symptom

@@ -63,8 +63,17 @@ class Replay:
         tools = self.work / "bin"
         tools.mkdir()
         self.repo.mkdir()
+        # A wrapper found first on PATH may need the rest of that PATH, so take
+        # the system's own tool where there is one.
+        found = {
+            name: shutil.which(name, path="/usr/bin") or shutil.which(name)
+            for name in TOOLS
+        }
+        missing = [name for name in TOOLS if not found[name]]
+        if missing:
+            sys.exit("Missing tools: " + ", ".join(missing))
         for name in TOOLS:
-            (tools / name).symlink_to("/usr/bin/" + name)
+            (tools / name).symlink_to(found[name])
         self.env = {
             "PATH": f"{HERE}/bin:{tools}",
             "HOME": folder,

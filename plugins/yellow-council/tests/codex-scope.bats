@@ -96,6 +96,11 @@ assert_skip() {
   sed -i 's/^+plain$/note\n+plain/' "$PACK"
   run record
   assert_skip "does not hold"
+  write_pack
+  mv "$PACK" "$PACK.real"
+  ln -s "$PACK.real" "$PACK"
+  run record
+  assert_skip "missing"
   rm "$PACK"
   run record
   assert_skip "missing"
@@ -175,6 +180,16 @@ assert_skip() {
   assert_skip "deletes still exists"
   run start
   assert_skip "deletes still exists"
+  # A link counts too, also one that points nowhere.
+  rm 'old name'
+  ln -s missing 'old name'
+  run recheck
+  assert_skip "deletes still exists"
+  # An untracked file at any other path does not.
+  rm 'old name'
+  printf 'local\n' > other
+  run recheck
+  [[ "$output" == "CODEX_SCOPE=ok "* ]]
 }
 
 @test "discard removes only a path codex-reviewer mints" {
@@ -190,6 +205,17 @@ assert_skip() {
   done
   [ -L "$fenced" ] && [ -f "$PACK" ]
   rm -f "$fenced"
+}
+
+@test "discard leaves a file that someone else owns" {
+  [ "$(id -u)" -eq 0 ] || skip "needs root to change the owner"
+  fenced=$(mktemp /tmp/council-codex-fenced-XXXXXX.txt)
+  suffix=${fenced#/tmp/council-codex-fenced-}
+  chown 65534 "$fenced"
+  run bash "$SCOPE" discard "${suffix%.txt}"
+  [ -e "$fenced" ] || { echo "removed"; return 1; }
+  rm -f "$fenced"
+  [[ "$output" == *"did not remove"* ]]
 }
 
 # resolve <shell...> — run the shipped base resolution; prints its stdout.
@@ -242,6 +268,31 @@ resolve() {
       ARGUMENTS="review --base $bad" run resolve "${cmd[@]}"
       [ "$status" -ne 0 ]
     done
+  done
+}
+
+@test "the branch's own pushed copy is not the default base" {
+  local shell
+  local -a shells=("bash") cmd
+  if command -v zsh >/dev/null 2>&1; then shells+=("zsh -f -o noclobber"); fi
+  git remote add origin .
+  git checkout -qb feat/topic
+  git update-ref refs/remotes/origin/trunk "$BASE"
+  git update-ref refs/remotes/origin/feat/topic "$HEAD_OID"
+  git branch -q -u origin/feat/topic
+  for shell in "${shells[@]}"; do
+    read -ra cmd <<< "$shell"
+    # No default branch is known: say that only unpushed commits are reviewed.
+    ARGUMENTS=review run resolve "${cmd[@]}"
+    [[ "$output" == *"only unpushed commits"*"BASE_REF=$HEAD_OID"* ]] || { echo "$shell: $output"; return 1; }
+    git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
+    ARGUMENTS=review run resolve "${cmd[@]}"
+    [[ "$output" == *"using refs/remotes/origin/trunk"*"BASE_REF=$BASE"* ]] || { echo "$shell: $output"; return 1; }
+    # On the default branch, the upstream stays the base.
+    git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/feat/topic
+    ARGUMENTS=review run resolve "${cmd[@]}"
+    [ "$output" = "BASE_REF=$HEAD_OID"$'\n'"HEAD_OID=$HEAD_OID" ] || { echo "$shell: $output"; return 1; }
+    git symbolic-ref --delete refs/remotes/origin/HEAD
   done
 }
 
