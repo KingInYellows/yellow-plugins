@@ -426,7 +426,9 @@ fi
 # files as committed, in tree/. `git cat-file` runs no filters, and it stores a
 # symlink as a plain file. Codex loads AGENTS.md from the directory it starts in
 # as instructions, so it starts above tree/, next to the base's version: the one
-# under review stays data. Step 6 cuts "$OUTPUT_FILE.d/tree/" off paths.
+# under review stays data. It also loads that file from the project root, the
+# closest parent with a .git, so the empty .git here keeps it from a planted
+# /tmp/.git and /tmp/AGENTS.md. Step 6 cuts "$OUTPUT_FILE.d/tree/" off paths.
 # yellow-council's codex-scope.sh looks for the next line to know that this
 # version makes the copy.
 RUN_DIR=''
@@ -439,28 +441,32 @@ if [ -n "$HEAD_OID" ]; then
   WHERE=" The directory ${RUN_DIR}/tree/${prefix} holds those files as they read after the change; read them only there."
   copied=0
   copy_bytes=0
-  if mkdir -m 700 "$RUN_DIR" && mkdir "$RUN_DIR/tree" &&
-    git ls-tree -z --name-only --full-tree "$BASE_REF" AGENTS.md AGENTS.override.md >| "$OUTPUT_FILE.rules" &&
+  # Without a temp file, or with a directory of that name, nothing here is ours.
+  if [ -z "$OUTPUT_FILE" ] || ! mkdir -m 700 "$RUN_DIR"; then
+    RUN_DIR=''
+  elif mkdir "$RUN_DIR/tree" "$RUN_DIR/.git" &&
+    git ls-tree -z --name-only --full-tree "$BASE_REF" AGENTS.md AGENTS.override.md >| "$RUN_DIR/.rules" &&
     git diff --no-renames --ignore-submodules=all --diff-filter=d --name-only -z \
-      "${BASE_REF}...${HEAD_OID}" >| "$OUTPUT_FILE.paths"; then
+      "${BASE_REF}...${HEAD_OID}" >| "$RUN_DIR/.paths"; then
     copied=1
     while IFS= read -r -d '' file_path; do
       git cat-file blob "$BASE_REF:$file_path" >| "$RUN_DIR/$file_path" || { copied=0; break; }
-    done < "$OUTPUT_FILE.rules"
+    done < "$RUN_DIR/.rules"
     while [ "$copied" -eq 1 ] && IFS= read -r -d '' file_path; do
       file_path="$prefix$file_path"
+      case "/$file_path/" in */../*) copied=0; break ;; esac
       # A small diff can name a huge file, so stop at 20 MB in total.
       blob_bytes=$(git cat-file -s "$HEAD_OID:$file_path") || { copied=0; break; }
       copy_bytes=$((copy_bytes + blob_bytes))
       [ "$copy_bytes" -le 20000000 ] || { copied=0; break; }
       case "$file_path" in */*) mkdir -p "$RUN_DIR/tree/${file_path%/*}" ;; esac
       git cat-file blob "$HEAD_OID:$file_path" >| "$RUN_DIR/tree/$file_path" || { copied=0; break; }
-    done < "$OUTPUT_FILE.paths"
+    done < "$RUN_DIR/.paths"
   fi
-  rm -f "$OUTPUT_FILE.rules" "$OUTPUT_FILE.paths"
+  [ -z "$RUN_DIR" ] || rm -f "$RUN_DIR/.rules" "$RUN_DIR/.paths"
   if [ "$copied" -ne 1 ]; then
     printf '[codex-reviewer] could not copy the pinned files — returning UNAVAILABLE\n' >&2
-    rm -rf "$RUN_DIR"
+    [ -z "$RUN_DIR" ] || rm -rf "$RUN_DIR"
     rm -f "$OUTPUT_FILE" "$STDERR_FILE" "$DIFF_FILE"
     printf 'verdict=UNAVAILABLE\n'
     printf 'confidence=N/A\n'

@@ -152,6 +152,7 @@ pinned() {
   cat >"$BATS_TEST_TMPDIR/bin/look" <<'LOOK'
 #!/bin/bash
 pwd >"$LOG.pwd"
+[ ! -d .git ] || printf 'root\n' >"$LOG.root"
 find . -mindepth 1 ! -type d | sort >"$LOG.files"
 cat AGENTS.md tree/AGENTS.md 'tree/sub dir/a b' tree/link >"$LOG.text"
 LOOK
@@ -163,6 +164,8 @@ LOOK
   [ "$(cat "$LOG.text")" = $'rules\nsteer\ntwo\n/etc/hostname' ]
   kept=$(cat "$LOG.pwd")
   [[ "$kept" == */codex-reviewer-??????.d ]]
+  # Its own .git, so Codex looks for AGENTS.md in no parent directory.
+  [ -s "$LOG.root" ]
   [ ! -e "$kept" ]
 
   # The copy also goes when Codex fails, and a run without a pin has none.
@@ -189,6 +192,19 @@ LOOK
   sed -i 's/^  exec) /  exec) look; /' "$BATS_TEST_TMPDIR/bin/codex"
   pinned "$head" "$diff"
   [ "$(cat "$LOG.files")" = tree/in/a ]
+}
+
+@test "with a pin, a failed mktemp touches nothing in the repository" {
+  local head diff
+  head=$(git rev-parse HEAD)
+  diff=$(git diff "release...$head" | git hash-object --stdin)
+  mkdir .d && printf 'mine\n' >.d/keep
+  printf '#!/bin/bash\nexit 1\n' >"$BATS_TEST_TMPDIR/bin/mktemp"
+  chmod +x "$BATS_TEST_TMPDIR/bin/mktemp"
+  pinned "$head" "$diff"
+  [ ! -s "$LOG" ]
+  [ "$(cat .d/keep)" = mine ]
+  [ "$(ls -A .d)" = keep ]
 }
 
 @test "with a pin, a huge file behind a small diff stops the send" {
