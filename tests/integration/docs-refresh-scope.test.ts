@@ -1,0 +1,101 @@
+import { spawnSync } from 'node:child_process';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+const COMMAND = resolve(
+  __dirname,
+  '../../plugins/yellow-docs/commands/docs/refresh.md'
+);
+// The block that takes the two checked values.
+const BLOCK = [
+  ...readFileSync(COMMAND, 'utf8').matchAll(/^```bash\n([\s\S]*?)^```$/gm),
+]
+  .map((match) => match[1] ?? '')
+  .find((text) => text.includes("SCOPE_ARG='<path>'"));
+
+let base: string;
+let repo: string;
+
+function git(cwd: string, ...args: string[]) {
+  const run = spawnSync(
+    'git',
+    ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args],
+    { cwd, encoding: 'utf8' }
+  );
+  expect(run.stderr + run.stdout, args.join(' ')).toSatisfy(
+    () => run.status === 0
+  );
+}
+
+function write(file: string, text = 'x\n') {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, text);
+}
+
+function refresh(scope: string, cwd = repo) {
+  const script = (BLOCK ?? '')
+    .replace('<ref>', () => 'start')
+    .replace('<path>', () => scope);
+  const run = spawnSync('bash', ['-c', script], { cwd, encoding: 'utf8' });
+  const files = run.stdout.split(/^changed files: .*\n/m)[1] ?? '';
+  return { ...run, files: files.split('\n').filter(Boolean).sort() };
+}
+
+describe('/docs:refresh scope', () => {
+  beforeEach(() => {
+    base = realpathSync(mkdtempSync(join(tmpdir(), 'docs-refresh-')));
+    repo = join(base, 'repo');
+    mkdirSync(repo);
+    git(repo, 'init', '-q', '-b', 'main');
+    write(join(repo, 'README.md'));
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-qm', 'start');
+    git(repo, 'tag', 'start');
+    for (const file of ['top.ts', 'src/a.ts', 'src/deep/b.py', '[s]rc/c.ts']) {
+      write(join(repo, file));
+    }
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-qm', 'change');
+  });
+
+  afterEach(() => rmSync(base, { recursive: true, force: true }));
+
+  it('lists the whole repository without a path, also from a subfolder', () => {
+    const all = ['[s]rc/c.ts', 'src/a.ts', 'src/deep/b.py', 'top.ts'];
+    expect(refresh('').files).toEqual(all);
+    expect(refresh('', join(repo, 'src')).files).toEqual(all);
+  });
+
+  it('keeps names relative to the root when diff.relative is set', () => {
+    git(repo, 'config', 'diff.relative', 'true');
+    expect(refresh('src').files).toEqual(['src/a.ts', 'src/deep/b.py']);
+    expect(refresh('deep', join(repo, 'src')).files).toEqual(['src/deep/b.py']);
+  });
+
+  it('reads glob characters in the folder name literally', () => {
+    expect(refresh('[s]rc').files).toEqual(['[s]rc/c.ts']);
+  });
+
+  it('refuses a folder that belongs to a nested repository', () => {
+    const nested = join(repo, 'vendor');
+    mkdirSync(nested);
+    git(nested, 'init', '-q', '-b', 'main');
+    write(join(nested, 'n.ts'));
+    git(nested, 'add', '.');
+    git(nested, 'commit', '-qm', 'nested');
+    git(nested, 'tag', 'start');
+    const run = refresh('vendor');
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('belongs to another git repository');
+  });
+});

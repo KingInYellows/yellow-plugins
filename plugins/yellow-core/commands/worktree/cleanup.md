@@ -34,18 +34,13 @@ messages if any fail.
 
 ### 1. Parse Flags
 
-```bash
-# Validate and parse arguments in one pass. (Iterate values, not indexes:
-# array indexes are 0-based in bash but 1-based in zsh.)
-DRY_RUN=false
-for arg in $ARGUMENTS; do
-  case "$arg" in
-    --dry-run) DRY_RUN=true ;;
-    --*) echo "ERROR: Unknown option: $arg"; exit 1 ;;
-    *) echo "ERROR: Unexpected argument: $arg"; exit 1 ;;
-  esac
-done
-```
+Read the arguments under "Input" yourself. Never put their text in a shell
+command: Claude Code pastes it in unescaped, so a quote or `$(...)` in it would
+run.
+
+- No arguments: `DRY_RUN` is `false`.
+- Exactly `--dry-run`: `DRY_RUN` is `true`.
+- Anything else: name the word that is not accepted and stop.
 
 ### 2. Validate Tools
 

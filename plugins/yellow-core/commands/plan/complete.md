@@ -81,20 +81,24 @@ rm -f "$GIT_TMP/plan-complete.count" "$GIT_TMP/plan-complete.override" "$GIT_TMP
 
 ## Phase 1: Filename validation + slug derivation
 
-Every Bash block is a fresh subprocess; argument and derived variables
-never survive from one block to the next and must be reconstructed in
-each block that uses them. The block below derives both `CLEAN_ARG` and
-`SLUG` so subsequent steps can re-derive consistently.
+Read the argument under "Input" yourself. Never put its text in a shell command
+before this check, because Claude Code pastes it in unescaped and a quote or
+`$(...)` in it would run. Drop one leading `plans/`. The rest is the plan file
+name. It must match the whole of
+`^([0-9]{4}-[0-9]{2}-[0-9]{2}-)?[a-z0-9]+(-[a-z0-9]+)*\.md$`: an optional date
+prefix, then lowercase letters, digits and single hyphens, then `.md`.
+
+- It matches: write that name in place of `<plan-file>` in every block below.
+- There is no argument: stop with "missing plan filename argument".
+- Anything else, such as a second word, a slash or an uppercase letter: stop and
+  name the expected form. Do not repair the name or run any block.
+
+Every Bash block is a fresh subprocess, so each block that needs the name or the
+slug sets it again. The block below checks the name once more and prints both.
 
 ```bash
 set -euo pipefail
-ARG="$ARGUMENTS"
-if [ -z "$ARG" ]; then
-  printf '[plan:complete] error: missing plan filename argument\n' >&2
-  exit 1
-fi
-# Strip leading `plans/` for tab-completion ergonomics.
-CLEAN_ARG="${ARG#plans/}"
+CLEAN_ARG='<plan-file>'
 # Reject path traversal, slashes, leading hyphen, and uppercase. The pattern
 # mirrors the post-derivation slug contract below (optional YYYY-MM-DD- date
 # prefix + lowercase kebab-case) so an invalid name is rejected HERE with a
@@ -123,8 +127,7 @@ printf '[plan:complete] arg=%s slug=%s\n' "$CLEAN_ARG" "$SLUG"
 
 ```bash
 set -euo pipefail
-ARG="$ARGUMENTS"
-CLEAN_ARG="${ARG#plans/}"
+CLEAN_ARG='<plan-file>'
 if [ -f "plans/complete/$CLEAN_ARG" ]; then
   printf '[plan:complete] already archived: plans/complete/%s exists. Nothing to do.\n' "$CLEAN_ARG" >&2
   exit 0
@@ -147,8 +150,7 @@ before any branch is created.
 
 ```bash
 set -euo pipefail
-ARG="$ARGUMENTS"
-CLEAN_ARG="${ARG#plans/}"
+CLEAN_ARG='<plan-file>'
 UNCHECKED=$(grep -cE '^[[:space:]]*- \[ \]' "plans/$CLEAN_ARG" 2>/dev/null || true)
 : "${UNCHECKED:=0}"
 if [ "$UNCHECKED" -gt 0 ]; then
@@ -186,8 +188,7 @@ The whole tier is `pgp_tier_run` in that library, covered by
 
 ```bash
 set -euo pipefail
-ARG="$ARGUMENTS"
-CLEAN_ARG="${ARG#plans/}"
+CLEAN_ARG='<plan-file>'
 # Keep the exact CLAUDE_PLUGIN_ROOT token (Claude Code substitutes it; a
 # ${VAR:-default} form would stop that). Behind set +u an unsubstituted run
 # reaches the warning below instead of aborting the block.
@@ -252,8 +253,7 @@ branch name carries only part of the slug.
 
 ```bash
 set -euo pipefail
-ARG="$ARGUMENTS"
-CLEAN_ARG="${ARG#plans/}"
+CLEAN_ARG='<plan-file>'
 SLUG=$(basename "$CLEAN_ARG" .md | sed 's/^[0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}-//')
 # Capture stderr (not /dev/null) so an auth/network failure is surfaced
 # rather than silently collapsing to "no PR found" → spurious override
@@ -313,8 +313,7 @@ unrelated removal PR — correctly returned no match.
 
 ```bash
 set -euo pipefail
-ARG="$ARGUMENTS"
-CLEAN_ARG="${ARG#plans/}"
+CLEAN_ARG='<plan-file>'
 SLUG=$(basename "$CLEAN_ARG" .md | sed 's/^[0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}-//')
 GIT_TMP=$(git rev-parse --git-path tmp)
 mkdir -p "$GIT_TMP"
@@ -494,8 +493,7 @@ set -euo pipefail
 # An unrun tooling probe can still report READY_GRAPHITE, so fail closed
 # here before any gt invocation.
 command -v gt >/dev/null 2>&1 || { printf '[plan:complete] error: gt not installed\n' >&2; exit 1; }
-ARG="$ARGUMENTS"
-CLEAN_ARG="${ARG#plans/}"
+CLEAN_ARG='<plan-file>'
 SLUG=$(basename "$CLEAN_ARG" .md | sed 's/^[0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}-//')
 # Check out Graphite's CONFIGURED trunk. gt stacks against its own trunk,
 # which can differ from GitHub's default branch (e.g. a repo gt-initialised
@@ -522,8 +520,7 @@ git status --short
 
 ```bash
 set -euo pipefail
-ARG="$ARGUMENTS"
-CLEAN_ARG="${ARG#plans/}"
+CLEAN_ARG='<plan-file>'
 SLUG=$(basename "$CLEAN_ARG" .md | sed 's/^[0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}-//')
 TRUNK=$(gh repo view --json defaultBranchRef -q .defaultBranchRef.name 2>/dev/null || true)
 [ -n "$TRUNK" ] || TRUNK=main
@@ -539,8 +536,7 @@ anything else reports the result's `recoveryAction` and stops.
 
 ```bash
 set -euo pipefail
-ARG="$ARGUMENTS"
-CLEAN_ARG="${ARG#plans/}"
+CLEAN_ARG='<plan-file>'
 mkdir -p plans/complete
 # git mv (not bare mv): records the rename in the index immediately
 # so `git commit` in Phase 7 produces a real commit (not empty).
@@ -559,8 +555,7 @@ commit on the current branch via `gt submit` in Phase 8.
 
 ```bash
 set -euo pipefail
-ARG="$ARGUMENTS"
-CLEAN_ARG="${ARG#plans/}"
+CLEAN_ARG='<plan-file>'
 SLUG=$(basename "$CLEAN_ARG" .md | sed 's/^[0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}-//')
 GIT_TMP=$(git rev-parse --git-path tmp)
 COUNT=$(cat "$GIT_TMP/plan-complete.count" 2>/dev/null || printf '0')

@@ -42,11 +42,15 @@ If `$ARGUMENTS` is empty or blank:
 
 If `$ARGUMENTS` is provided:
 
-1. **Path validation:** Run via Bash to enforce all checks in one call:
+1. **Path validation:** Read the path yourself. Claude Code pastes arguments
+   in unescaped, so a quote or `$(...)` in one would run. If the path contains a
+   single quote or a line break, stop and say it is not supported. Otherwise
+   write it in place of `<plan-path>`, inside the single quotes, and run all
+   checks in one call:
 
    ```bash
    PROJECT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
-   RAW_PATH="$ARGUMENTS"
+   RAW_PATH='<plan-path>'
 
    # Block obvious traversal patterns and non-relative paths
    if printf '%s' "$RAW_PATH" | grep -qE '(^~|^/|\.\.)'; then
