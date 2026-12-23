@@ -604,7 +604,11 @@ function lookUp(targets) {
   return { layers, skipped };
 }
 
-/** The remote that has these PRs at these heads, or `moved`: why none does. */
+/**
+ * The remote that has these PRs at these heads, or `moved`: why none does. A
+ * remote at another address is only read when no remote is the repository, for
+ * example after a rename; `doubt` then says so, and no fix may start.
+ */
 function findRemote(remotes, layers) {
   const refs = [
     ...new Set(
@@ -617,16 +621,12 @@ function findRemote(remotes, layers) {
   ];
   let failed = null;
   let moved = null;
-  for (const name of remotes) {
-    // The bases and diffs come from here, so a mirror of the PRs won't do.
+  // A mirror can have the PRs but old bases, so the repository goes first.
+  const known = remotes.filter((name) => {
     const url = git('remote', 'get-url', name);
-    const other = layers.find((l) => !isRepository(url, l.repo));
-    if (other) {
-      failed =
-        failed ||
-        `${name} reads from an address that is not ${other.repo || 'known to be the repository'} of #${other.pr}`;
-      continue;
-    }
+    return layers.every((l) => isRepository(url, l.repo));
+  });
+  for (const name of known.length > 0 ? known : remotes) {
     let found;
     try {
       found = remoteRefs(name, refs);
@@ -638,7 +638,13 @@ function findRemote(remotes, layers) {
     const off = layers.find(
       (l) => found.get(`refs/pull/${l.pr}/head`) !== l.to
     );
-    if (!off) return { remote: name, live: found, refs };
+    if (!off) {
+      const doubt =
+        known.length > 0
+          ? null
+          : `the address of ${name} is not known to be ${layers[0].repo || 'the repository of the pull requests'}`;
+      return { remote: name, live: found, refs, doubt };
+    }
     moved =
       moved ||
       `#${off.pr} moved while it was read, or ${name} is another repository`;
@@ -669,7 +675,7 @@ function pin(targets) {
     .map(({ target }) => target);
   if (layers.length === 0)
     return { status: 'OK', layers, aggregates: [], skipped, unread };
-  const { remote, live, refs } = at;
+  const { remote, live, refs, doubt } = at;
   // Objects only: no FETCH_HEAD, no tracking ref, no checkout.
   git(
     'fetch',
@@ -690,7 +696,8 @@ function pin(targets) {
     l.local = localHead(l.branch);
     l.step = 'pending';
     l.baseHead = live.get(`refs/heads/${l.base}`) || null;
-    if (l.fork) l.why = 'its branch is in a fork';
+    if (doubt) l.why = doubt;
+    else if (l.fork) l.why = 'its branch is in a fork';
     else if (NUMBER_RE.test(l.branch))
       l.why = 'its branch name can be read as a PR number';
     else if (l.remote !== l.to)
@@ -751,6 +758,7 @@ function pin(targets) {
     aggregates,
     skipped,
     unread,
+    ...(doubt ? { doubt } : {}),
   };
 }
 
@@ -970,7 +978,8 @@ function begin(run, provider) {
 /**
  * Is this address the repository of the pull requests? Matching refs alone
  * don't prove it, because a mirror has them too. `repo` is host/owner/name.
- * An SSH alias and a path or proxy on this machine have no host to compare.
+ * A path or proxy on this machine has no host to compare. An SSH alias has the
+ * host that the user's SSH configuration gives it.
  */
 function isRepository(url, repo) {
   if (!repo) return false;
@@ -988,7 +997,10 @@ function isRepository(url, repo) {
   if (!`/${rest ?? plain}`.endsWith(`/${name.join('/')}`)) return false;
   if (!at || at === host) return true;
   if (/^https?$/.test(scheme)) return ['localhost', '127.0.0.1'].includes(at);
-  return !at.includes('.') || at === `ssh.${host}` || at.startsWith(`${host}-`);
+  if (!at.includes('.') || at.startsWith(`${host}-`)) return true;
+  // This only prints the configuration; it connects to nothing.
+  const real = /^hostname (.*)$/m.exec(run('ssh', ['-G', '--', at]).out)?.[1];
+  return [at, real].some((name) => name === host || name === `ssh.${host}`);
 }
 
 function start(state, provider) {

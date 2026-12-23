@@ -453,7 +453,7 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   h pin feat/a feat/b >/dev/null
   [ "$(h begin github | jq -r .remote)" = upstream ]
   git remote remove upstream && git remote remove origin
-  [ "$(h pin feat/a | jq -r .reason)" = 'fork reads from an address that is not github.com/acme/app of #1' ]
+  [ "$(h pin feat/a | jq -r .reason)" = '#1 moved while it was read, or fork is another repository' ]
 }
 
 @test "an unsafe name of the starting branch refuses the fixes" {
@@ -921,12 +921,46 @@ ready_a() { # pins, begins and checks feat/a out
   [ "$(get '[.aggregates[].branch] | join(",")')" = 'main,feat/b' ]
 }
 
-@test "a mirror is not read for the diffs, whatever the push address is" {
+@test "a remote that may not be the repository is only read, and only without a better one" {
   mkdir -p "$WORK/mirror/acme" && git clone -q --mirror "$WORK/acme/app.git" "$WORK/mirror/acme/copy.git"
   git remote set-url origin "$WORK/mirror/acme/copy.git"
   git remote set-url --push origin "$WORK/acme/app.git"
   run h pin feat/a feat/b
-  [ "$(get .reason)" = 'origin reads from an address that is not github.com/acme/app of #1' ]
+  [ "$(get .doubt)" = 'the address of origin is not known to be github.com/acme/app' ]
+  [ "$(get '[.layers[].fixable] | any')" = false ]
+  [ "$(get '.layers[0].why')" = "#1: $(get .doubt)" ]
+  h begin github >/dev/null
+  h ready feat/a | jq -e '.status == "STOP"'
+  # origin comes first, but the repository is there too.
+  git remote add real "$WORK/acme/app.git"
+  h pin feat/a feat/b | jq -e '.doubt == null and ([.layers[].fixable] | all)'
+  [ "$(h begin github | jq -r .remote)" = real ]
+}
+
+@test "the address of the repository is known in each form, and no other is" {
+  cat >"$WORK/bin/ssh" <<'SSH'
+#!/bin/sh
+[ "$1 $2" = '-G --' ] || exit 1
+case "$3" in work.github.com) echo 'hostname github.com' ;; *) echo "hostname $3" ;; esac
+SSH
+  chmod +x "$WORK/bin/ssh"
+  h pin feat/a feat/b >/dev/null
+  # A push address of the repository gets past the name check to the refs, which
+  # git can't read here.
+  known() {
+    git config --replace-all remote.origin.pushurl "$1"
+    GIT_ALLOW_PROTOCOL=file h begin github | jq -r .reason | grep -q 'were not found$'
+  }
+  for url in https://github.com/acme/app https://github.com/Acme/App.git/ https://u:p@github.com/acme/app \
+    http://localhost:9/git/acme/app git@github.com:acme/app.git ssh://git@github.com:22/acme/app \
+    ssh://git@ssh.github.com:443/acme/app.git work:acme/app git@github.com-work:acme/app.git \
+    git@work.github.com:acme/app.git; do
+    known "$url" || { echo "refused: $url"; return 1; }
+  done
+  for url in https://gitlab.com/acme/app https://github.com.evil.test/acme/app git@gitlab.com:acme/app.git \
+    ssh://git@mirror.test/acme/app https://github.com/acme/app2 https://github.com/xacme/app; do
+    ! known "$url" || { echo "accepted: $url"; return 1; }
+  done
 }
 
 @test "a fork's branch of the same name doesn't hide a stack at the end" {
@@ -950,6 +984,10 @@ ready_a() { # pins, begins and checks feat/a out
   wait
   [ "$(cat "$WORK"/path? | sort -u | wc -l)" -eq 4 ]
   [ "$(ls docs/reviews | wc -l)" -eq 4 ]
+  rm -r docs/reviews
+  run bash -c "$block"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'Error: could not create docs/reviews/'* ]]
 }
 
 @test "releasing a review that ended never removes the hold of the next one" {

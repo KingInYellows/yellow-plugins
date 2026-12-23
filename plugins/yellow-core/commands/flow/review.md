@@ -154,11 +154,14 @@ Parse the plan file to extract session context:
    - Name every entry in `skipped` with its `why`. `unread` lists those that are
      neither merged nor closed. They were not reviewed, so Step 10 names them
      and gives no clean verdict.
-   - `layers` is empty: say which of these applies, and stop. "No PR found for
-     branch <branch>. Submit the branch first with the active provider's submit
-     command (`/stack:status` shows it)." or "All session PRs are merged/closed
-     — nothing to review.", only when `unread` is empty. Otherwise name the PRs
-     that could not be read.
+   - `doubt` is set: the remote may be a mirror or have an old address, so the
+     diffs may start from an old base. Say it now and in the report, with its
+     text. No fix can start.
+   - `layers` is empty: say which of these applies, and stop. For a `why` of "no
+     pull request": "No PR found for branch <branch>. Submit the branch first
+     with the active provider's submit command (`/stack:status` shows it)." For
+     any other entry in `unread`: that it could not be read. When `unread` is
+     empty: "All session PRs are merged/closed — nothing to review."
    - The PRs' own bases decide the stack. If they differ from the plan's
      topology, say so.
 
@@ -618,7 +621,14 @@ drop `.md`, and write `-` for every character that isn't a letter, a digit, `.`,
 REPORT_BASE="docs/reviews/$(date +%Y-%m-%d)-"'<plan-slug>'"-session-review"
 REPORT_PATH="${REPORT_BASE}.md"
 REPORT_N=2
-until [ ! -e "$REPORT_PATH" ] && [ ! -L "$REPORT_PATH" ] && (set -o noclobber; printf '' >"$REPORT_PATH") 2>/dev/null; do
+while :; do
+  if [ ! -e "$REPORT_PATH" ] && [ ! -L "$REPORT_PATH" ]; then
+    (set -o noclobber; printf '' >"$REPORT_PATH") 2>/dev/null && break
+    if [ ! -e "$REPORT_PATH" ] && [ ! -L "$REPORT_PATH" ]; then
+      printf '[session-review] Error: could not create %s.\n' "$REPORT_PATH" >&2
+      exit 1
+    fi
+  fi
   if [ "$REPORT_N" -gt 99 ]; then
     printf '[session-review] Error: no free report name in docs/reviews/.\n' >&2
     exit 1
