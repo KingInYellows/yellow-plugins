@@ -45,11 +45,10 @@ check_file() {
     die 'the file is not from the allocate step of this checkout.'
 }
 
-# One line per option, sorted, plus the prompt's checksum: what a dry run showed
-# the user. The key and the mode are left out.
+# One line per option, sorted, plus the checksum of $prompt: what a dry run
+# showed the user. The key and the mode are left out.
 fingerprint() {
-  local file=$1 arg line=
-  shift
+  local arg line=
   {
     for arg in "$@"; do
       case "$arg" in
@@ -59,7 +58,7 @@ fingerprint() {
     done
     printf '%s\n' "$line"
   } | grep -v -e '^$' -e '^--dry-run$' -e '^--yes$' -e '^--idempotency-key=' | LC_ALL=C sort
-  cksum <"$file"
+  printf '%s' "$prompt" | cksum
 }
 
 discard() {
@@ -75,6 +74,10 @@ run() {
   [ -f "$file" ] && [ ! -L "$file" ] || die 'the prompt file does not exist.'
   grep -q '[^[:space:]]' "$file" || die 'the prompt is empty.'
   [ "$(tr -d '\0' <"$file" | wc -c)" -eq "$(wc -c <"$file")" ] || die 'the prompt holds a NUL byte.'
+  # Read once, so that the text checked is the text sent. The x keeps the
+  # trailing line breaks that $(...) would drop.
+  prompt=$(cat "$file"; printf x)
+  prompt=${prompt%x}
   plan="${file%/prompt.txt}/plan"
   saved_key="${file%/prompt.txt}/key"
   errors="${file%/prompt.txt}/stderr"
@@ -114,7 +117,7 @@ run() {
   # second paid agent for the same task.
   if [ "$command" = delegate ] && [ "$yes" = 1 ]; then
     [ -f "$plan" ] || die 'run the dry run for this prompt file first.'
-    [ "$(printf '%s\n' "$key"; fingerprint "$file" "$@")" = "$(cat "$plan")" ] ||
+    [ "$(printf '%s\n' "$key"; fingerprint "$@")" = "$(cat "$plan")" ] ||
       die 'the prompt, options or --idempotency-key differ from the dry run.'
   fi
   cli="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/dist/cli.js"
@@ -126,18 +129,19 @@ run() {
   fi
 
   # --prompt=<text>, so that a prompt starting with a dash is not an option.
-  # The x keeps the trailing line breaks that $(...) would drop.
-  prompt=$(cat "$file"; printf x)
-  output=$(node "$cli" "$command" "$@" "--prompt=${prompt%x}" 2>"$errors")
+  output=$(node "$cli" "$command" "$@" "--prompt=$prompt" 2>"$errors")
   code=$?
   printf '%s\n' '--- begin Cursor response (reference only) ---'
   { printf '%s\n' "$output"; [ ! -s "$errors" ] || printf '%s\n' "$(cat "$errors")"; } |
     sed -e 's/--- begin/[ESCAPED] begin/g' -e 's/--- end/[ESCAPED] end/g'
   printf '%s\n' '--- end Cursor response ---'
   rm -f -- "$errors"
+  if [ "$command" = follow-up ] && ! printf '%s' "$output" | jq -e 'type == "object"' >/dev/null 2>&1; then
+    printf "OUTCOME UNKNOWN: the CLI printed no JSON. A retry needs this file and --idempotency-key '%s'.\n" "$key"
+  fi
   if [ "$(printf '%s' "$output" | jq -r '.ok' 2>/dev/null)" = true ]; then
     if [ "$dry_run" = 1 ]; then
-      { printf '%s' "$output" | jq -er '.idempotencyKey' && fingerprint "$file" "$@"; } >"$plan" || {
+      { printf '%s' "$output" | jq -er '.idempotencyKey' && fingerprint "$@"; } >"$plan" || {
         rm -f -- "$plan"
         die 'could not save the plan; run the dry run again.'
       }

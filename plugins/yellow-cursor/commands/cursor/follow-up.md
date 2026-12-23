@@ -94,10 +94,11 @@ On `ok:false` with `CURSOR_INVALID_INPUT` and a message about the agent being
 archived: tell the user to run `/cursor:unarchive --agent-id <id>` first, then
 retry the follow-up.
 
-On `ok:false` with `CURSOR_UNKNOWN_OUTCOME`: unlike delegate, the agent id is
+On `ok:false` with `CURSOR_UNKNOWN_OUTCOME`, or when the script prints `OUTCOME
+UNKNOWN` because no JSON came back: unlike delegate, the agent id is
 already known here — run `/cursor:status --agent-id <id> --reconcile` to learn
 the true state. **Do not retry the send automatically**; if the user wants to
-retry, it must reuse the printed `idempotencyKey`.
+retry, it must reuse the same prompt file and the printed key.
 
 ## Error Handling
 

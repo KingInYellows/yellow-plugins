@@ -12,6 +12,7 @@ setup() {
 [ "$1" != -e ] || { printf gen-1; exit; }
 shift
 printf '%s\0' "$@" >"$NODE_ARGS"
+[ -z "$NODE_EDITS" ] || echo changed >"$NODE_EDITS"
 printf '%s' "$NODE_OUT"
 printf '%s' "$NODE_ERR" >&2
 exit "${NODE_EXIT:-0}"
@@ -70,6 +71,14 @@ SH
   printf 'do it\n' >"$FILE"
   run bash "$SCRIPT" delegate "$FILE" --yes --idempotency-key=k1 --model m --repo r
   [ "$status" -eq 0 ]
+}
+
+@test "a prompt edited while the dry run runs is not what was confirmed" {
+  printf 'do it\n' >"$FILE"
+  NODE_EDITS="$FILE" run bash "$SCRIPT" delegate "$FILE" --dry-run
+  [ "$status" -eq 0 ]
+  run bash "$SCRIPT" delegate "$FILE" --yes --idempotency-key k1
+  [ "$status" -eq 2 ]
 }
 
 @test "a repeated option is refused" {
@@ -153,6 +162,7 @@ SH
   # The call dies without printing anything. "next" is a valid key.
   NODE_OUT='' NODE_EXIT=137 run bash "$SCRIPT" follow-up "$FILE" --yes --idempotency-key next --agent-id bc-1
   [ "$status" -eq 137 ]
+  [[ "$output" == *"OUTCOME UNKNOWN"*"'next'"* ]]
   run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1 --idempotency-key other
   [ "$status" -eq 2 ]
   [[ "$output" == *next* ]]
