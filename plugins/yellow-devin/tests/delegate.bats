@@ -12,6 +12,7 @@ setup() {
 #!/bin/sh
 printf '%s\n' "$@" >"$CURL_ARGS"
 printf '%s\n%s' "$CURL_BODY" "$CURL_CODE"
+exit "${CURL_EXIT:-0}"
 SH
   chmod +x "$BATS_TEST_TMPDIR/bin/curl"
   export CURL_ARGS="$BATS_TEST_TMPDIR/args" CURL_CODE=200
@@ -179,6 +180,9 @@ Task: $task" ]
   export CURL_BODY='{"session_id":"s1","note":"cog_secret"}'
   CURL_CODE=503 send "$PAYLOAD_FILE"
   [[ "$output" == *'http_code=503'* ]]
+  [ -s "$PAYLOAD_FILE" ]
+  CURL_CODE=201 CURL_EXIT=28 send "$PAYLOAD_FILE"
+  [[ "$output" == *'curl_exit=28 http_code=201'* ]]
   [ -s "$PAYLOAD_FILE" ]
   CURL_CODE=201 send "$PAYLOAD_FILE"
   [[ "$output" == *'http_code=201'* && "$output" == *'"session_id":"s1"'* ]]

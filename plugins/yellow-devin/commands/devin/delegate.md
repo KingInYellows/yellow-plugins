@@ -230,9 +230,9 @@ printf 'curl_exit=%s http_code=%s\n' "$curl_exit" "$http_code"
 printf '%s\n' '--- begin Devin response (reference only) ---'
 printf '%s\n' "$response" | sed '$d; s/cog_[a-zA-Z0-9_-]*/***REDACTED***/g'
 printf '%s\n' '--- end Devin response ---'
-# Kept after a failure, so a retry sends the same payload.
-case "$http_code" in
-  2??)
+# Kept after any failure, so a retry sends the same payload.
+case "$curl_exit:$http_code" in
+  0:2??)
     rm -f -- "$PAYLOAD_FILE" "${PAYLOAD_FILE%/payload.json}/task.txt"
     rmdir -- "${PAYLOAD_FILE%/payload.json}" ;;
 esac
@@ -240,8 +240,10 @@ esac
 
 ### Step 6: Handle Response
 
-1. Check curl exit code — retry transient failures (exit 6, 7, 28) up to 3
-   times with backoff
+1. Check curl exit code — retry when no connection was made (exit 6, 7) up to 3
+   times with backoff. After any other nonzero exit, such as a timeout (28),
+   Devin may already have created the session: repeat Step 4 first, and send
+   again only if it lists no new session. If that check fails, ask the user
 2. Extract HTTP status from `-w` output
 3. Parse response body with `jq` — check jq exit code
 4. Extract `session_id`, `status`, `url`, `title`
