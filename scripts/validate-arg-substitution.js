@@ -145,12 +145,13 @@ const DATA_LANGS = new Set(
 const RAW_ARGS_RE = /\$ARGUMENTS|\$\{ARGUMENTS(?![0-9A-Za-z_])/;
 
 // List markers (also in a quote) in front of a fence on the same line. The fence
-// reader does not see such a fence, so the markers are blanked out first.
+// reader does not see such a fence, so the markers are blanked out first. The `>`
+// stays, because the reader needs it to find the end of the fence.
 const LIST_FENCE_RE = /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)+(?=`{3}|~{3})/gm;
 
 // Lines inside runnable fences that hold the raw argument string.
 function findRawArguments(text) {
-  const plain = text.replace(LIST_FENCE_RE, (m) => ' '.repeat(m.length));
+  const plain = text.replace(LIST_FENCE_RE, (m) => m.replace(/[^\s>]/g, ' '));
   return extractRawFencedBlocks(plain)
     .filter((block) => !DATA_LANGS.has(block.lang))
     .flatMap((block) =>

@@ -132,15 +132,26 @@ describe('validate-arg-substitution', () => {
   it.each(['- ', '1. ', '  * ', '> - ', '- 2) '])(
     'rejects a raw argument in a fence that opens after "%s"',
     (marker) => {
+      const rest = marker.startsWith('>') ? '>   ' : '  ';
       write(
         'plugins/p/commands/p/f.md',
-        doc(`${marker}${FENCE}bash\n  run $ARGUMENTS\n  ${FENCE}`)
+        doc(`${marker}${FENCE}bash\n${rest}run $ARGUMENTS\n${rest}${FENCE}`)
       );
       const r = run(root);
       expect(r.status).toBe(1);
       expect(r.stderr).toContain('plugins/p/commands/p/f.md:6 run $ARGUMENTS');
     }
   );
+
+  it('still sees the end of a quoted list fence', () => {
+    write(
+      'plugins/p/commands/p/f.md',
+      doc(
+        `> - ${FENCE}text\n>   a\n>   ${FENCE}\n\n${FENCE}bash\nrun $ARGUMENTS\n${FENCE}`
+      )
+    );
+    expect(run(root).status).toBe(1);
+  });
 
   it('accepts $ARGUMENTS outside shell blocks', () => {
     write(
