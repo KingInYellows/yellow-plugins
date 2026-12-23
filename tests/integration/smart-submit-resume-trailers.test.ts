@@ -162,6 +162,31 @@ describe.each(SHELLS)('smart-submit resume trailers under %s', (shell) => {
       expect(resumeSteps()).toEqual([1]);
     });
 
+    it('ignores the signature output Git prints with log.showSignature', () => {
+      const gpg = join(tmp, 'bin', 'gpg'); // first on PATH
+      writeFileSync(
+        gpg,
+        `#!/bin/sh
+case "$*" in
+  *--verify*) echo 'gpg: Good signature from "T"' >&2; echo '[GNUPG:] GOODSIG 1 T' ;;
+  *) cat >/dev/null; echo '[GNUPG:] SIG_CREATED ' >&2
+     printf -- '-----BEGIN PGP SIGNATURE-----\\n\\nx\\n-----END PGP SIGNATURE-----\\n' ;;
+esac
+`
+      );
+      chmodSync(gpg, 0o755);
+      git('config', 'log.showSignature', 'true');
+      const message = `feat: work\n\nFlow-Work-Step: ${PLAN}#1`;
+      git('commit', '-q', '-S', '--allow-empty', '-m', message);
+      expect(git('log', '-1', '--format=%s')).toContain('Good signature');
+      writeFileSync(msgFile, 'feat: final\n');
+      expect(carry()).toContain('resume lines: ok');
+      expect(readFileSync(msgFile, 'utf8')).toBe(
+        `feat: final\n\nFlow-Work-Step: ${PLAN}#1\n`
+      );
+      expect(resumeSteps()).toEqual([1]);
+    });
+
     it('copies parsed trailers, not lookalikes in the message body', () => {
       commit(
         `feat: work\n\nFlow-Work-Step: ${PLAN}#2 is an example, and\nthis is prose.\n\nFlow-Work-Step: ${PLAN}#1`

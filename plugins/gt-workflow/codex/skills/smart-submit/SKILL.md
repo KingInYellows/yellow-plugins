@@ -335,7 +335,7 @@ unfinished last line; otherwise Git glues the trailer to it and can't read it.
 ```bash
 msgfile='<msgfile>'
 trunk="$(gt trunk)" && [ -n "$trunk" ] &&
-  steps="$(git log -1 --format='%(trailers:key=Flow-Work-Step)' "$trunk..HEAD")" &&
+  steps="$(git log -1 --no-show-signature --format='%(trailers:key=Flow-Work-Step)' "$trunk..HEAD")" &&
   awk '{ gsub(/\r/, ""); print }' "$msgfile" >| "$msgfile.lf" && mv -f -- "$msgfile.lf" "$msgfile" &&
   printf '%s\n' "$steps" | {
     rc=0

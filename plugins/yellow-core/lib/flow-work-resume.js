@@ -270,6 +270,7 @@ function committedSteps(opts, cwd) {
     [
       'log',
       '-z',
+      '--no-show-signature',
       `--format=%(trailers:key=${TRAILER_KEY},valueonly,separator=%x1f)`,
       `${mb.stdout.trim()}..HEAD`,
     ],

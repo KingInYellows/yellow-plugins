@@ -1224,7 +1224,7 @@ step 5. Phase 4 submits the Phase 3 fixes and then summarizes:
    1. Generate a conventional commit message summarizing the work done, with
       the Linear closing line from Phase 1b step 5 when it applies. Then add, as
       the final paragraph, exactly the lines that
-      `git log -1 --format='%(trailers:key=Flow-Work-Step)' '<trunk>..HEAD'`
+      `git log -1 --no-show-signature --format='%(trailers:key=Flow-Work-Step)' '<trunk>..HEAD'`
       prints (`<trunk>` is what `gt trunk` prints), never lookalikes from the
       message body. If it fails, stop.
    2. Stage changed files safely — same NUL-delimited array pattern as
