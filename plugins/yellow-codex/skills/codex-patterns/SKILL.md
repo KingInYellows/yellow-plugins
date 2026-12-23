@@ -165,7 +165,7 @@ codex-cli 0.153.3). Never hardcode a fallback name such as
 |-------|--------|-------------|
 | (unset) | Default | Account default via codex's config precedence — works on API-key and ChatGPT accounts |
 | (unset) — smoke test | Default | `/codex:setup` probes the same no-`-m` shape; `CODEX_SMOKE_MODEL` forces a model for the probe only and is retried without it on a 400 |
-| `gpt-5.3-codex` | Current, API-key accounts only | 1M context window (huge diffs); ChatGPT accounts reject `gpt-5.x-codex` names (verified 2026-09-16) — on ChatGPT auth, omit `-m` and split the diff instead |
+| `gpt-5.3-codex` and other `gpt-5.x-codex` names | Legacy | Do not recommend, also not for a large diff — OpenAI lists `gpt-5.3-codex` as deprecated, and ChatGPT accounts reject these names (verified 2026-09-16) |
 | `gpt-5.4`, `gpt-5.4-mini` | Legacy | Do not hardcode — OpenAI lists them as legacy; ChatGPT-account auth rejects them with HTTP 400 (`invalid_request_error`, exit 1) |
 
 The exit-1 arm in `codex-reviewer` recognises the model rejection by its
@@ -284,14 +284,18 @@ Priority mapping to yellow-review convention:
 
 ### Diff Size Estimation
 
-Codex has no built-in diff truncation. The model context window is 128K tokens.
+Codex has no built-in diff truncation. The plugin's limit is a fixed estimate of
+100,000 tokens (bytes divided by four). It does not measure the context window
+of the account's model, so a model with a larger window does not lift it. The
+two review paths act on it differently: `codex-reviewer` stops with
+`UNAVAILABLE`, and `/codex:review` warns and asks.
 
 ```bash
 diff_bytes=$(git diff "${BASE}...HEAD" | wc -c)
 estimated_tokens=$((diff_bytes / 4))
 if [ "$estimated_tokens" -gt 100000 ]; then
-  printf '[yellow-codex] Warning: diff is ~%d tokens (limit ~128K). Review may fail.\n' "$estimated_tokens"
-  printf '[yellow-codex] Consider reviewing by file group, or (API-key accounts only) CODEX_MODEL=gpt-5.3-codex for its 1M context.\n'
+  printf '[yellow-codex] Warning: diff is ~%d tokens (limit 100000). Review may fail.\n' "$estimated_tokens"
+  printf '[yellow-codex] Review by file group, and say which files each review covered.\n'
 fi
 ```
 
