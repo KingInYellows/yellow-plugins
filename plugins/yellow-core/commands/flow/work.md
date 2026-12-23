@@ -446,16 +446,20 @@ in order from bottom (item 1) to top:
        the user which change does not fit. Otherwise apply exactly the diffs
        shown: first the edits with the Edit tool, then the new files with the
        Write tool, last the deletions, each with
-       `(cd -- "$(git rev-parse --show-toplevel)" && mv -- '<path>' '<scratch>/deleted-<n>')`.
-       If one fails, stop there, list the
-       changes that were applied, the one that failed and the ones not tried, and
-       ask: "Undo the applied changes, or keep them?" Undo only those changes, from the diffs and the
-       text you read, never with `git checkout`, `git restore` or `git stash`,
-       which would also drop work that is not committed. Move deleted files back
-       the same way, with `mv -n`, so that a file made since then is not
-       overwritten. For a new file, name it and let the user remove
-       it, because its path can hold characters that are not safe in a command. When
-       all are applied, re-run the tests.
+       `mv -- '<root>/<path>' '<scratch>/deleted-<n>'` (write a `'` in a path as
+       `'\''`). If all are applied, re-run the tests.
+
+       If one fails, stop there, list the changes that were applied, the one that
+       failed and the ones not tried, and ask: "Undo the applied changes, or keep
+       them?" Before an undo, run the `place` command again. If it does not print
+       the same `<place>`, undo nothing and say so. Otherwise undo only those
+       changes, from the diffs and the text you read, never with `git checkout`,
+       `git restore` or `git stash`, which would also drop work that is not
+       committed. Move deleted files back with the same two paths and `mv -n`, so
+       that a file made since then is not overwritten. Name each new file, and
+       wait until the user has removed it: its path can hold characters that are
+       not safe in a command. After an undo or a keep, go back to the options for
+       failed tests; do not commit until the tests pass.
      - `target changed`: apply nothing. Say that the worktree, the branch, the
        commit or the files are not the ones from when Codex started, and offer a
        new rescue or the other options.

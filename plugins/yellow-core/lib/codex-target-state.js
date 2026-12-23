@@ -22,8 +22,8 @@
  *
  * <operations-file> has one `edit <path>`, `create <path>` or `delete <path>`
  * line per file of the proposal, relative to the worktree root. A path that Git
- * ignores is refused, because the token does not cover it, and so is one in a
- * submodule.
+ * ignores is refused, because the token does not cover it, and so are one in a
+ * submodule and a `.gitignore`.
  *
  * `check` prints one line and exits 0: `target unchanged`, `target changed`,
  * `target unsupported: <reason>` or `target unreadable: <reason>`. Only the
@@ -146,6 +146,10 @@ function refusal(root, operation, file) {
     parts.some(namesGitDirectory)
   )
     return 'is not a plain path inside the worktree';
+  // New rules could put a file that should stay private into the commit, or
+  // leave a new file out of it.
+  if (parts.at(-1).toLowerCase() === '.gitignore')
+    return 'changes what Git ignores';
   // `/flow:work` puts this path on a command line.
   if (operation === 'delete' && !/^[A-Za-z0-9._][A-Za-z0-9._/-]*$/.test(file))
     return 'has characters that a deletion does not support';
@@ -246,6 +250,8 @@ function main([mode, ...args]) {
   try {
     if (mode !== 'place') throw new Error('usage: place | check <token> ...');
     const root = worktreeRoot();
+    if (process.env.TMPDIR && !path.isAbsolute(process.env.TMPDIR))
+      throw new Error('TMPDIR is not an absolute path.');
     if (scratchInside(root))
       throw new Error('TMPDIR is inside the working tree and not ignored.');
     // A yellow-codex without this script lets Codex edit the files itself.

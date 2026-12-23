@@ -180,6 +180,9 @@ check() { # check <expected prefix> [token] [place]
   codex 2.0.0
   active 2.0.0
   mkdir scratch
+  TMPDIR=scratch run node "$CORE/lib/codex-target-state.js" place
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'TMPDIR is not an absolute path'* ]]
   TMPDIR="$TMP/repo/scratch" run node "$CORE/lib/codex-target-state.js" place
   [ "$status" -eq 1 ]
   [[ "$output" == *'TMPDIR is inside the working tree'* ]]
@@ -203,10 +206,11 @@ check() { # check <expected prefix> [token] [place]
   printf '*.log\nbuild/\n' >.gitignore
   echo x >debug.log
   echo x >kept.log
+  echo x >color-2.txt
   git add -f kept.log
   TOKEN="$(bash "$PROPOSE" state)"
 
-  operations 'edit color.txt' 'create new/deep/file.txt' 'edit dir/a (b).txt' 'edit kept.log' 'delete .gitignore'
+  operations 'edit color.txt' 'create new/deep/file.txt' 'edit dir/a (b).txt' 'edit kept.log' 'delete color-2.txt'
   check 'target unchanged'
   while IFS='|' read -r line reason; do
     operations 'edit color.txt' "$line"
@@ -216,6 +220,8 @@ check() { # check <expected prefix> [token] [place]
 other color.md|is not an edit, create or delete
 rename a b|is not an edit, create or delete
 edit debug.log|is ignored by Git
+edit .gitignore|changes what Git ignores
+create dir/.GitIgnore|changes what Git ignores
 create build/out.js|is ignored by Git
 create dir/a (b).txt|already exists
 edit missing.txt|does not exist
@@ -300,7 +306,7 @@ CASES
 
 @test "/flow:work shows the diff, asks, checks and only then edits" {
   text="$(awk '/Optional Codex rescue/ {p=1} /Graceful degradation/ {p=0} p' "$PLUGIN_DIR/commands/flow/work.md" | tr -s ' \n' ' ')"
-  [[ "$text" == *'lib/codex-target-state.js" place'*'codex-executor'*'last line is `Target state: <token>`'*'yellow-codex before 0.6.0'*'git status --short'*'complete diff'*"Apply Codex's fixes?"*'<scratch>/operations'*'lib/codex-target-state.js" check '*'`target unchanged`: use the absolute path `<root>/<path>`'*'Before the first change, read every file'*'redacted credential'*'apply nothing'*'apply exactly'*'Edit tool'*'Write tool'*'deletions'*'If one fails, stop'*'Undo the applied'*'`target changed`: apply nothing'*'`target unsupported`: apply nothing'*'Anything else'*'apply nothing'*'Remove the scratch directory'*'keep the directory'* ]]
+  [[ "$text" == *'lib/codex-target-state.js" place'*'codex-executor'*'last line is `Target state: <token>`'*'yellow-codex before 0.6.0'*'git status --short'*'complete diff'*"Apply Codex's fixes?"*'<scratch>/operations'*'lib/codex-target-state.js" check '*'`target unchanged`: use the absolute path `<root>/<path>`'*'Before the first change, read every file'*'redacted credential'*'apply nothing'*'apply exactly'*'Edit tool'*'Write tool'*'deletions'*"mv -- '<root>/<path>' '<scratch>/deleted-<n>'"*'If one fails, stop'*'Undo the applied'*'If it does not print the same `<place>`, undo nothing'*'tests pass'*'`target changed`: apply nothing'*'`target unsupported`: apply nothing'*'Anything else'*'apply nothing'*'Remove the scratch directory'*'keep the directory'* ]]
   # codex-executor must keep ending its report with the line /flow:work reads.
   grep -A1 -F -- '--- end codex-output ---' "$PLUGIN_DIR/../yellow-codex/agents/workflow/codex-executor.md" | grep -q '^Target state: '
 }
