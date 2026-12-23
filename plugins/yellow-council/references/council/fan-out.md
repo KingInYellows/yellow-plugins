@@ -784,10 +784,13 @@ parse_reviewer_return() {
       # Step 7`s pass ever runs. Every truncation below therefore routes through
       # a helper that fails the slot when it cannot empty the file.
       # `ln` adds the .txt because BSD mktemp fills only trailing X's; the link
-      # keeps mode 0600 and fails if the name is taken.
+      # keeps mode 0600 and fails if the name is taken. Onto a directory it links
+      # inside, so check the name that was made.
       redacted_tmp=""
       redacted_base=$(mktemp /tmp/council-claude-fenced-redact-XXXXXX) \
-        && ln "$redacted_base" "$redacted_base.txt" && redacted_tmp="$redacted_base.txt"
+        && ln "$redacted_base" "$redacted_base.txt" \
+        && [ -f "$redacted_base.txt" ] && [ ! -L "$redacted_base.txt" ] \
+        && redacted_tmp="$redacted_base.txt"
       rm -f "$redacted_base"
       if [ -z "$redacted_tmp" ]; then
         printf '[council] Error: cannot stage redaction of %s — truncating\n' \
@@ -957,6 +960,20 @@ parse_reviewer_return() {
       ' "$fenced_path")
       fi
     fi
+  fi
+  # A CLI reviewer returns an empty path when it could not write its fenced file.
+  # Its vote then has no evidence in the report, so it does not count.
+  if [ "$reviewer_name" != "claude" ] && [ -z "$fenced_path" ]; then
+    case "$verdict" in
+      APPROVE|REVISE|REJECT)
+        printf '[council] Warning: %s returned %s with no fenced output path — failing the slot\n' \
+          "$reviewer_name" "$verdict" >&2
+        verdict="ERROR"
+        confidence="N/A"
+        summary="${reviewer_name}-reviewer returned no fenced output path; slot recorded as ERROR."
+        findings=""
+        ;;
+    esac
   fi
   # Orchestrator-side quota classification (R17). A claude-reviewer Task that
   # fails to SPAWN because the session/weekly/Opus limit was hit never ran, so

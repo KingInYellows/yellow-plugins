@@ -1711,7 +1711,7 @@ function lintMktempTemplates(content, rel) {
   for (const call of content.matchAll(MKTEMP_CALL_RE)) {
     const word = (call[1].match(MKTEMP_WORD_RE) || [])
       .map((w) => w.replace(/["']/g, ''))
-      .find((w) => /X{3,}[^X]+$/.test(w) || /^--suffix\b/.test(w));
+      .find((w) => (/X{3,}[^X]/.test(w) && !/X{3,}$/.test(w)) || /^--suffix\b/.test(w));
     if (!word) continue;
     const line = content.slice(0, call.index).split('\n').length;
     findings.push({

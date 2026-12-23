@@ -74,6 +74,7 @@ describe('SHC-011 mktemp templates', () => {
       '2:/tmp/a-XXXXXX.txt',
     ],
     ['continued line', 'mktemp \\\n  /tmp/a-XXXXXX.txt', '1:/tmp/a-XXXXXX.txt'],
+    ['suffix with an X', 'mktemp /tmp/a-XXXXXX.TXT', '1:/tmp/a-XXXXXX.TXT'],
     [
       'escaped space',
       'mktemp /tmp/work\\ dir/a-XXXXXX.txt',
@@ -85,6 +86,7 @@ describe('SHC-011 mktemp templates', () => {
 
   it.each([
     ['trailing X', 'f=$(mktemp /tmp/a-XXXXXX)'],
+    ['earlier X run', 'f=$(mktemp /tmp/XXX-a/b-XXXXXX)'],
     ['no template', 'f=$(mktemp)\necho a-XXXXXX.txt'],
     ['directory with a file inside', 'f="$(mktemp -d /tmp/a-XXXXXX)/a.txt"'],
     [

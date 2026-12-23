@@ -20,12 +20,27 @@ const REPO_ROOT = resolve(__dirname, '..', '..');
 const START = "FENCED_OUTPUT_FILE=''\nif FENCED_BASE=";
 
 const AGENTS = [
-  ['gemini', 'plugins/yellow-council/agents/review/gemini-reviewer.md', ''],
-  ['opencode', 'plugins/yellow-council/agents/review/opencode-reviewer.md', ''],
-  // review-pr.md reads Codex's findings block, so they survive the failure.
+  [
+    'gemini',
+    'plugins/yellow-council/agents/review/gemini-reviewer.md',
+    'ERROR',
+    'N/A',
+    '',
+  ],
+  [
+    'opencode',
+    'plugins/yellow-council/agents/review/opencode-reviewer.md',
+    'ERROR',
+    'N/A',
+    '',
+  ],
+  // review-pr.md takes Codex's findings from the return but skips ERROR, so the
+  // verdict stays; /council drops a vote that has no path.
   [
     'codex',
     'plugins/yellow-codex/agents/review/codex-reviewer.md',
+    'APPROVE',
+    'HIGH',
     'a finding',
   ],
 ] as const;
@@ -64,32 +79,35 @@ function run(agent: string, ln?: string): { stdout: string; path: string } {
   };
 }
 
-describe.each(AGENTS)('%s fenced output', (name, agent, keptFindings) => {
-  it('writes the file and keeps the verdict', () => {
-    const { stdout, path } = run(agent);
-    expect(path).toMatch(
-      new RegExp(`^/tmp/council-${name}-fenced-[A-Za-z0-9]{6}\\.txt$`)
-    );
-    try {
-      expect(readFileSync(path, 'utf8')).toContain('a finding');
-    } finally {
-      rmSync(path, { force: true });
-    }
-    expect(stdout).toMatch(/^verdict=APPROVE$/m);
-  });
+describe.each(AGENTS)(
+  '%s fenced output',
+  (name, agent, verdict, confidence, findings) => {
+    it('writes the file and keeps the verdict', () => {
+      const { stdout, path } = run(agent);
+      expect(path).toMatch(
+        new RegExp(`^/tmp/council-${name}-fenced-[A-Za-z0-9]{6}\\.txt$`)
+      );
+      try {
+        expect(readFileSync(path, 'utf8')).toContain('a finding');
+      } finally {
+        rmSync(path, { force: true });
+      }
+      expect(stdout).toMatch(/^verdict=APPROVE$/m);
+    });
 
-  it.each([
-    ['fails', 'exit 1'],
-    ['reports success without making a file', 'exit 0'],
-  ])('reports ERROR and no path when ln %s', (_case, ln) => {
-    const { stdout, path } = run(agent, ln);
-    expect(path).toBe('');
-    expect(stdout).toMatch(/^verdict=ERROR$/m);
-    expect(stdout).toMatch(/^confidence=N\/A$/m);
-    expect(
-      /findings_block_begin\n([\s\S]*?)\n?findings_block_end/
-        .exec(stdout)?.[1]
-        .trim()
-    ).toBe(keptFindings);
-  });
-});
+    it.each([
+      ['fails', 'exit 1'],
+      ['reports success without making a file', 'exit 0'],
+    ])(`returns ${verdict} and no path when ln %s`, (_case, ln) => {
+      const { stdout, path } = run(agent, ln);
+      expect(path).toBe('');
+      expect(stdout).toContain(`verdict=${verdict}\n`);
+      expect(stdout).toContain(`confidence=${confidence}\n`);
+      expect(
+        /findings_block_begin\n([\s\S]*?)\n?findings_block_end/
+          .exec(stdout)?.[1]
+          .trim()
+      ).toBe(findings);
+    });
+  }
+);
