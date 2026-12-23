@@ -263,6 +263,9 @@ CASES
   git config -f .gitmodules submodule.nested.url "$TMP/module"
   TOKEN="$(bash "$PROPOSE" state)"
   check 'target unsupported: "nested/file.txt" is in another repository'
+  # Neither is one whose only index entry is a repository below it.
+  git update-index --add --cacheinfo "160000,$(git -C nested rev-parse HEAD),nested/inner"
+  check 'target unsupported: "nested/file.txt" is in another repository'
 }
 
 @test "a program from the repository is never started" {

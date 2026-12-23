@@ -116,12 +116,19 @@ function covered(root, owner) {
     parent
   );
   const name = path.relative(parent, owner).split(path.sep).join('/');
-  const entry = git(
-    ['--literal-pathspecs', 'ls-files', '--stage', '--', name],
+  // For a directory Git lists the entries below it, so compare the whole path.
+  const entries = git(
+    ['--literal-pathspecs', 'ls-files', '-z', '--stage', '--', name],
     parent
   );
   return (
-    entry.stdout.startsWith('160000 ') &&
+    entries.stdout
+      .split('\0')
+      .some(
+        (line) =>
+          line.startsWith('160000 ') &&
+          line.slice(line.indexOf('\t') + 1) === name
+      ) &&
     paths.stdout.split('\0').some((line) => line.split('\n')[1] === name) &&
     covered(root, parent)
   );
