@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.3.7
+
+### Patch Changes
+
+- [#2164](https://github.com/KingInYellows/yellow-plugins/pull/2164)
+  [`793c6f2`](https://github.com/KingInYellows/yellow-plugins/commit/793c6f24982ae15e261fa4240a40b3225de00c78)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/review:sweep`
+  checks a branch name before it goes into a `gh` command, and writes only the
+  checked name there.
+
 ## 2.3.6
 
 ### Patch Changes

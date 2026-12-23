@@ -14,7 +14,7 @@
     {
       "name": "gt-workflow",
       "description": "Graphite-native workflow commands for stacked PRs, smart commits, sync, and stack navigation",
-      "version": "2.2.5",
+      "version": "2.3.0",
       "author": {
         "name": "KingInYellows"
       },
@@ -24,7 +24,7 @@
     {
       "name": "github-workflow",
       "description": "GitHub-native stacked-PR provider — full command surface (setup, status, plan, submit, amend, sync, nav, cleanup, merge)",
-      "version": "0.7.1",
+      "version": "0.8.0",
       "author": {
         "name": "KingInYellows"
       },
@@ -34,7 +34,7 @@
     {
       "name": "yellow-core",
       "description": "Dev toolkit with review agents, research agents, and workflow commands for TypeScript, Python, Rust, and Go",
-      "version": "3.1.0",
+      "version": "3.1.1",
       "author": {
         "name": "KingInYellows"
       },
@@ -44,7 +44,7 @@
     {
       "name": "yellow-linear",
       "description": "Linear MCP integration with PM workflows for issues, projects, initiatives, cycles, and documents",
-      "version": "2.3.6",
+      "version": "2.3.7",
       "author": {
         "name": "KingInYellows"
       },
@@ -94,7 +94,7 @@
     {
       "name": "yellow-review",
       "description": "Multi-agent PR review with adaptive agent selection, parallel comment resolution, and sequential stack review",
-      "version": "4.3.1",
+      "version": "4.3.2",
       "author": {
         "name": "KingInYellows"
       },
@@ -114,7 +114,7 @@
     {
       "name": "yellow-browser-test",
       "description": "Autonomous web app testing with agent-browser — auto-discovery, structured flows, and bug reporting",
-      "version": "1.1.14",
+      "version": "1.1.15",
       "author": {
         "name": "KingInYellows"
       },
@@ -124,7 +124,7 @@
     {
       "name": "yellow-debt",
       "description": "Technical debt audit and remediation with parallel scanner agents for AI-generated code patterns",
-      "version": "1.9.8",
+      "version": "1.9.9",
       "author": {
         "name": "KingInYellows"
       },
@@ -134,7 +134,7 @@
     {
       "name": "yellow-ci",
       "description": "CI failure diagnosis, workflow linting, and runner health management for self-hosted GitHub Actions runners",
-      "version": "1.5.16",
+      "version": "1.5.17",
       "author": {
         "name": "KingInYellows"
       },
@@ -154,7 +154,7 @@
     {
       "name": "yellow-research",
       "description": "Deep research plugin with Ceramic, DeepWiki, Perplexity, Tavily, EXA, and Parallel Task MCP servers, plus optional ast-grep CLI code search. Code research inline; deep research saved to docs/research/.",
-      "version": "5.3.0",
+      "version": "5.3.1",
       "author": {
         "name": "KingInYellows"
       },
@@ -174,7 +174,7 @@
     {
       "name": "yellow-semgrep",
       "description": "Semgrep security finding remediation — fetch, fix, and verify 'to fix' findings from the Semgrep AppSec Platform",
-      "version": "4.2.12",
+      "version": "4.2.13",
       "author": {
         "name": "KingInYellows"
       },
@@ -184,7 +184,7 @@
     {
       "name": "yellow-docs",
       "description": "Documentation audit, generation, and evidence-backed technical diagrams for any repository",
-      "version": "1.5.2",
+      "version": "1.5.3",
       "author": {
         "name": "KingInYellows"
       },
@@ -194,7 +194,7 @@
     {
       "name": "yellow-codex",
       "description": "OpenAI Codex CLI wrapper with review, rescue, and analysis agents for workflow integration",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "author": {
         "name": "KingInYellows"
       },
@@ -204,7 +204,7 @@
     {
       "name": "yellow-council",
       "description": "On-demand cross-lineage code review fanning out to an in-process Claude reviewer plus the Codex, Gemini, and OpenCode CLIs in parallel for advisory consensus",
-      "version": "0.7.2",
+      "version": "0.7.3",
       "author": {
         "name": "KingInYellows"
       },
