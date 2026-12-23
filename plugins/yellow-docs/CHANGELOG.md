@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.5.3
+
+### Patch Changes
+
+- [#2150](https://github.com/KingInYellows/yellow-plugins/pull/2150)
+  [`45be868`](https://github.com/KingInYellows/yellow-plugins/commit/45be86821ef19d7e58ab1802b3b5f8ab8d6c2461)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Saving a
+  documentation draft keeps TOML (`+++`) front matter at the top of the page,
+  and keeps the access control list and extended attributes of the file it
+  replaces where the system's `cp` can copy them. The preview tells text that
+  only looks like an escaped fence marker from a real one, and the agent's notes
+  are shown inside a fence. `workflow-optimizer` puts the workflow text of each
+  proposal inside the begin and end lines that its own rules ask for.
+
+- [#2150](https://github.com/KingInYellows/yellow-plugins/pull/2150)
+  [`45be868`](https://github.com/KingInYellows/yellow-plugins/commit/45be86821ef19d7e58ab1802b3b5f8ab8d6c2461)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Stop pasting
+  raw command arguments into shell blocks. Claude Code puts the argument text
+  into a command unescaped, so a quote or `$(...)` in it ran as shell before any
+  check. `/plan:complete`, `/worktree:restack`, `/worktree:cleanup`,
+  `/docs:audit`, `/docs:generate`, `/docs:refresh`, `/docs:review` and
+  `/flow:deepen-plan` now read and check the argument first. Paths that contain
+  a single quote or a line break are refused.
+
+  `/docs:refresh` and `/docs:review` also lost values such as the repository
+  root between shell calls. Each now does that work in one block, so the check
+  that a path stays inside the repository takes effect, and `/docs:refresh`
+  finds changed files in every folder.
+
 ## 1.5.2
 
 ### Patch Changes

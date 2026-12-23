@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.3.0
+
+### Minor Changes
+
+- [#2166](https://github.com/KingInYellows/yellow-plugins/pull/2166)
+  [`4cc8fc9`](https://github.com/KingInYellows/yellow-plugins/commit/4cc8fc9d9cc387586ba738bd3a6c51d0fec90f84)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/flow:work`
+  now passes the Linear line it settled with you to the submit skill, so the
+  last commit keeps it and you are not asked twice. `smart-submit` and
+  `/github-stack:submit` take it as
+  `--linear-line <branch> part-of|closes <ISSUE-ID>` (or `none`) and stop before
+  staging when it does not fit the checked-out branch. In stack mode, the review
+  now always covers the top pull request, and revising the plan settles the
+  Linear lines again and names submitted pull requests whose line is now wrong.
+
+### Patch Changes
+
+- [#2168](https://github.com/KingInYellows/yellow-plugins/pull/2168)
+  [`943c9ac`](https://github.com/KingInYellows/yellow-plugins/commit/943c9ac0f204ab424fbc1ba049a1ff61fa13afa6)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - On Graphite, a
+  resumed `/flow:work` no longer risks repeating a finished step. `smart-submit`
+  replaces the last commit's message and used to drop the `Flow-Work-Step` lines
+  that a resume reads; it now keeps them as the last paragraph. `/flow:work`
+  keeps them in its own final commits too, and ticks any committed step's empty
+  box before it submits, in case an older gt-workflow drops them.
+
 ## 2.2.5
 
 ### Patch Changes

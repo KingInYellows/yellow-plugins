@@ -1,5 +1,46 @@
 # yellow-codex
 
+## 0.7.0
+
+### Minor Changes
+
+- [#2156](https://github.com/KingInYellows/yellow-plugins/pull/2156)
+  [`6d31993`](https://github.com/KingInYellows/yellow-plugins/commit/6d31993452daee06bfb8dce36a4ec3806297eef8)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Send Codex
+  exactly the diff `/council review` packed, or nothing. `codex-reviewer`
+  accepts an optional pinned commit and diff ID, builds the diff from that
+  commit, and returns `UNAVAILABLE` without calling Codex when the diff differs
+  or `HEAD` has moved. `/council` passes both. It also notices a file saved
+  while the pack is being built, so Codex cannot read newer contents than the
+  other reviewers.
+
+### Patch Changes
+
+- [#2160](https://github.com/KingInYellows/yellow-plugins/pull/2160)
+  [`06c82af`](https://github.com/KingInYellows/yellow-plugins/commit/06c82afec5106745fb3fc8fcf4d436277c62075d)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Close gaps in
+  the check that a Codex rescue target has not moved. It now notices a save that
+  changes only line endings, works in a repository path that contains `:`, stops
+  when Git cannot list its marked files, and names the path to fix when Git
+  cannot add one. `/codex:rescue` collects every approval before it checks and
+  edits.
+
+- [#2162](https://github.com/KingInYellows/yellow-plugins/pull/2162)
+  [`a417394`](https://github.com/KingInYellows/yellow-plugins/commit/a41739490fc7eda6a73feda8ac23d45708fae305)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Isolated Codex
+  runs now always name the web search mode, so a `live` setting in
+  `/etc/codex/config.toml` no longer applies. `--timeout` covers the isolation
+  check and the model run together, and `/codex:setup` no longer reports success
+  when `CODEX_SMOKE_MODEL` hides a `model` setting that real runs cannot use.
+
+- [#2147](https://github.com/KingInYellows/yellow-plugins/pull/2147)
+  [`f6dae38`](https://github.com/KingInYellows/yellow-plugins/commit/f6dae3873a3099972e6724c7a92000e0ae7c5763)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Stop
+  recommending `gpt-5.3-codex` for a large diff. OpenAI lists it as deprecated,
+  and the plugin's size limit is a fixed estimate that no model choice lifts.
+  The advice is now to review by file group and say which files each review
+  covered.
+
 ## 0.6.0
 
 ### Minor Changes

@@ -1,5 +1,77 @@
 # Changelog
 
+## 3.1.1
+
+### Patch Changes
+
+- [#2155](https://github.com/KingInYellows/yellow-plugins/pull/2155)
+  [`a96f22f`](https://github.com/KingInYellows/yellow-plugins/commit/a96f22f55efeef3cb32ee422c917a520b7c9d244)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/flow:review`
+  and `/flow:compound` handle the edge cases left over from their rewrite.
+  `/flow:review` fixes only through a remote that is the repository of the PRs,
+  says so when a PR could not be read, names hooks that come from Git's
+  configuration, checks the exact files before each commit, and writes its
+  report also after "Only report". `/flow:compound` lets only one save run at a
+  time, never lists a save that wrote nothing as saved, and archives an old doc
+  only after the new one passed its claim check. `/review:all` reads the
+  compounding step it needs and warns when yellow-core is too old for it.
+
+- [#2148](https://github.com/KingInYellows/yellow-plugins/pull/2148)
+  [`a2cd88c`](https://github.com/KingInYellows/yellow-plugins/commit/a2cd88c2fa13bee7d25fc54830d5a4afb4603ede)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/flow:work`
+  handles more cases when it applies a Codex rescue proposal. It applies nothing
+  if you switched to another branch or worktree while the question was open, or
+  if the proposal touches a git-ignored file, a `.gitignore` or a submodule, or
+  needs more than edits, new files and deletions. If a change fails partway, it
+  stops, lists what was applied, and asks whether to undo it. A copy of every
+  deleted file stays in a temporary directory. It no longer starts the rescue if
+  the installed yellow-codex is older than 0.6.0, which let Codex edit files
+  directly.
+
+- [#2166](https://github.com/KingInYellows/yellow-plugins/pull/2166)
+  [`4cc8fc9`](https://github.com/KingInYellows/yellow-plugins/commit/4cc8fc9d9cc387586ba738bd3a6c51d0fec90f84)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/flow:work`
+  now passes the Linear line it settled with you to the submit skill, so the
+  last commit keeps it and you are not asked twice. `smart-submit` and
+  `/github-stack:submit` take it as
+  `--linear-line <branch> part-of|closes <ISSUE-ID>` (or `none`) and stop before
+  staging when it does not fit the checked-out branch. In stack mode, the review
+  now always covers the top pull request, and revising the plan settles the
+  Linear lines again and names submitted pull requests whose line is now wrong.
+
+- [#2165](https://github.com/KingInYellows/yellow-plugins/pull/2165)
+  [`41f16ec`](https://github.com/KingInYellows/yellow-plugins/commit/41f16ecc92b9215e30fd5e257ac3f758671496c8)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/flow:work`
+  keeps the review notes on a PR correct. It adds them only when the PR has the
+  reviewed commit, replaces only its own text between two marker comments,
+  removes old notes after a clean run, and in a linear stack puts each note on
+  the PR it belongs to. Fixes that the final review of a stack makes are now
+  submitted. Its temporary files go into one private directory per run.
+
+- [#2150](https://github.com/KingInYellows/yellow-plugins/pull/2150)
+  [`45be868`](https://github.com/KingInYellows/yellow-plugins/commit/45be86821ef19d7e58ab1802b3b5f8ab8d6c2461)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Stop pasting
+  raw command arguments into shell blocks. Claude Code puts the argument text
+  into a command unescaped, so a quote or `$(...)` in it ran as shell before any
+  check. `/plan:complete`, `/worktree:restack`, `/worktree:cleanup`,
+  `/docs:audit`, `/docs:generate`, `/docs:refresh`, `/docs:review` and
+  `/flow:deepen-plan` now read and check the argument first. Paths that contain
+  a single quote or a line break are refused.
+
+  `/docs:refresh` and `/docs:review` also lost values such as the repository
+  root between shell calls. Each now does that work in one block, so the check
+  that a path stays inside the repository takes effect, and `/docs:refresh`
+  finds changed files in every folder.
+
+- [#2168](https://github.com/KingInYellows/yellow-plugins/pull/2168)
+  [`943c9ac`](https://github.com/KingInYellows/yellow-plugins/commit/943c9ac0f204ab424fbc1ba049a1ff61fa13afa6)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - On Graphite, a
+  resumed `/flow:work` no longer risks repeating a finished step. `smart-submit`
+  replaces the last commit's message and used to drop the `Flow-Work-Step` lines
+  that a resume reads; it now keeps them as the last paragraph. `/flow:work`
+  keeps them in its own final commits too, and ticks any committed step's empty
+  box before it submits, in case an older gt-workflow drops them.
+
 ## 3.1.0
 
 ### Minor Changes

@@ -1,5 +1,27 @@
 # Changelog
 
+## 4.3.2
+
+### Patch Changes
+
+- [#2155](https://github.com/KingInYellows/yellow-plugins/pull/2155)
+  [`a96f22f`](https://github.com/KingInYellows/yellow-plugins/commit/a96f22f55efeef3cb32ee422c917a520b7c9d244)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/flow:review`
+  and `/flow:compound` handle the edge cases left over from their rewrite.
+  `/flow:review` fixes only through a remote that is the repository of the PRs,
+  says so when a PR could not be read, names hooks that come from Git's
+  configuration, checks the exact files before each commit, and writes its
+  report also after "Only report". `/flow:compound` lets only one save run at a
+  time, never lists a save that wrote nothing as saved, and archives an old doc
+  only after the new one passed its claim check. `/review:all` reads the
+  compounding step it needs and warns when yellow-core is too old for it.
+
+- [#2164](https://github.com/KingInYellows/yellow-plugins/pull/2164)
+  [`793c6f2`](https://github.com/KingInYellows/yellow-plugins/commit/793c6f24982ae15e261fa4240a40b3225de00c78)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/review:sweep`
+  checks a branch name before it goes into a `gh` command, and writes only the
+  checked name there.
+
 ## 4.3.1
 
 ### Patch Changes

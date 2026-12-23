@@ -1,5 +1,20 @@
 # github-workflow
 
+## 0.8.0
+
+### Minor Changes
+
+- [#2166](https://github.com/KingInYellows/yellow-plugins/pull/2166)
+  [`4cc8fc9`](https://github.com/KingInYellows/yellow-plugins/commit/4cc8fc9d9cc387586ba738bd3a6c51d0fec90f84)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/flow:work`
+  now passes the Linear line it settled with you to the submit skill, so the
+  last commit keeps it and you are not asked twice. `smart-submit` and
+  `/github-stack:submit` take it as
+  `--linear-line <branch> part-of|closes <ISSUE-ID>` (or `none`) and stop before
+  staging when it does not fit the checked-out branch. In stack mode, the review
+  now always covers the top pull request, and revising the plan settles the
+  Linear lines again and names submitted pull requests whose line is now wrong.
+
 ## 0.7.1
 
 ### Patch Changes
