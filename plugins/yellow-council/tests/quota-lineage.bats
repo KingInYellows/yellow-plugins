@@ -658,6 +658,9 @@ step2b_in() {
   mkdir -p "$stub" "$BATS_TEST_TMPDIR/home/.claude"
   printf '%s\n' '---' 'cross_model_review: off' '---' >| "$BATS_TEST_TMPDIR/home/.claude/yellow-plugins.local.md"
   export CLI_RECEIPT="$BATS_TEST_TMPDIR/invocations"
+  # A fresh Git root, so the checkout's own yellow-plugins.local.md stays out.
+  git init -q "$BATS_TEST_TMPDIR/root"
+  cd "$BATS_TEST_TMPDIR/root"
   for cli in agy codex opencode; do
     printf '%s\n' '#!/bin/sh' 'echo called >> "$CLI_RECEIPT"' 'exit 99' >| "$stub/$cli"
     chmod +x "$stub/$cli"
@@ -890,7 +893,33 @@ make_oc_stub() {
   done
 }
 
+@test "a reset time is dropped when the check itself cannot run" {
+  local profile body="${BATS_TEST_TMPDIR}/gemini-arm.sh" stderr_file="${BATS_TEST_TMPDIR}/gemini.err"
+  extract_range "${PLUGIN_DIR}/agents/review/gemini-reviewer.md" 'QUOTA_FLAT=\$\(head -c 2000' '^    fi$' "$body"
+  # A miscopied pattern: grep exits 2 on the unbalanced bracket.
+  sed -i "s/ETA_WORD='^(/ETA_WORD='^((/" "$body"
+  grep -qF "ETA_WORD='^((" "$body"
+  printf 'STDERR_FILE=%q PACK_FILE=%q OUTPUT_FILE=%q\n' "$stderr_file" "${BATS_TEST_TMPDIR}/gemini-pack.txt" "${BATS_TEST_TMPDIR}/o" >| "${body}.run"
+  cat "$body" >> "${body}.run"
+  for profile in $PROFILES; do
+    printf 'RESOURCE_EXHAUSTED resets in 3h YELLOWPROBE\n' >| "$stderr_file"
+    run_arm "$profile" "${body}.run"
+    [[ "$output" == *"summary=Gemini quota exhausted — reset time not reported"* ]] || { echo "$profile: $output"; return 1; }
+    [[ "$output$stderr" != *YELLOWPROBE* ]]
+  done
+}
+
 # --- Cross-file contracts -----------------------------------------------------
+
+@test "the report template names the configured models right under its title" {
+  local synthesis="${PLUGIN_DIR}/references/council/synthesis.md" row
+  row=$(awk '/^## Council Report — <mode>/ { on = 1; next } on && NF { print; exit }' "$synthesis")
+  [[ "$row" == '**Models (configured, not observed):** <the COUNCIL_MODELS line from Step 2b'* ]] || { echo "$row"; return 1; }
+  # The rule for a lost line uses the same label, and Step 2b prints the source.
+  grep -qF 'write `**Models (configured, not observed):** not recorded`' "$synthesis"
+  run ! grep -rnF '**Models:**' "${PLUGIN_DIR}/references" "${PLUGIN_DIR}/commands"
+  grep -qF "printf 'COUNCIL_MODELS: " "$COUNCIL_MD"
+}
 
 @test "every verdict case in the reviewers and council.md lists QUOTA_EXHAUSTED" {
   local f rel
@@ -956,6 +985,12 @@ printf 'canned reply\n'
 exit "$RESULT"
 SH
   chmod +x "$dir/bin/agy"
+  rm -f "$dir/bin/timeout"
+  # timeout reports its own failure as 125 and then never starts the CLI.
+  if [ "$code" = 125 ]; then
+    printf '#!/bin/sh\necho "timeout: $DIAGNOSTIC" >&2\nexit 125\n' >| "$dir/bin/timeout"
+    chmod +x "$dir/bin/timeout"
+  fi
   extract_range "$agent" '^cd "\$\{PACK_FILE%/pack.txt\}"' '^CLI_EXIT=\$\?' "$dir/launch"
   extract_range "$agent" '^case \$CLI_EXIT in' '^esac$' "$dir/handle"
   : >| "$dir/calls"
@@ -968,7 +1003,7 @@ SH
   } >| "$dir/run"
   run_arm "$profile" "$dir/run"
   [ "$status" -eq 0 ]
-  [ "$(cat "$dir/calls")" = called ]
+  [ "$(cat "$dir/calls")" = "$([ "$code" = 125 ] || echo called)" ]
   if [ "$code" = 0 ]; then
     [ -z "$output" ]
     [[ "$stderr" == *"parsing output"* ]]
@@ -997,18 +1032,20 @@ SH
   if [[ "${stderr,,}" == *"${marker,,}"* ]]; then observed="$observed+stderr"; fi
   [ "$observed" = clean ]
   if [ "$verdict" = ERROR ]; then
-    [[ "$stderr" == *"$detail"* && "$stderr" == *"exit 1"* ]]
-    [[ "$output" != *Excerpt:* && "${lines[2]}" == *'exit 1). '?* ]]
-  elif [ "$verdict" = QUOTA_EXHAUSTED ] && [[ "$diagnostic" == *"$marker"* ]]; then
+    [[ "$stderr" == *"$detail"* && "$stderr" == *"exit $code,"* ]]
+    [[ "$output" != *Excerpt:* && "${lines[2]}" == *"exit $code). "?* ]]
+  elif [ "$detail" = 'reset time not reported' ]; then
     [[ "$output" == *"reset time not reported"* && "$stderr" == *"reset time not reported"* ]]
   fi
 }
 
 @test "agy invocation and exit switch preserve classifications, reset timing and cleanup" {
-  local profile eta
+  local profile eta tail
   # A stub zone database, so the zoned cases do not depend on the runner's tzdata.
   export TZDIR="$BATS_TEST_TMPDIR/zoneinfo"
-  mkdir -p "$TZDIR/America" && : >| "$TZDIR/America/New_York"
+  mkdir -p "$TZDIR/America/Argentina" "$TZDIR/Etc"
+  : >| "$TZDIR/America/New_York" && : >| "$TZDIR/America/Port-au-Prince"
+  : >| "$TZDIR/America/Argentina/Rio_Gallegos" && : >| "$TZDIR/Etc/GMT+5"
   for profile in $PROFILES; do
     agy_case "$profile" 0 '' '' ''
     agy_case "$profile" 124 YELLOWPROBE TIMEOUT '600s'
@@ -1016,8 +1053,18 @@ SH
     agy_case "$profile" 126 YELLOWPROBE UNAVAILABLE 'exit 126'
     agy_case "$profile" 127 YELLOWPROBE UNAVAILABLE 'exit 127'
     agy_case "$profile" 1 '' ERROR cli-error
-    for eta in 'after 3h' 'in 3h12m' 'in 3h12m45.5s' 'at 2026-10-07T09:00:00Z' 'in 4 hours' '3:40pm (America/New_York)' 'Mon 12:00am' 'Oct 7, 9am'; do
+    agy_case "$profile" 125 YELLOWPROBE ERROR cli-error
+    for eta in 'after 3h' 'in 3h12m' 'in 3h12m45.5s' 'at 2026-10-07T09:00:00Z' 'in 4 hours' '3:40pm (America/New_York)' 'Mon 12:00am' 'Oct 7, 9am' \
+      '3:40pm (america/new_york)' '9am (America/Port-au-Prince)' '9am (Etc/GMT+5)' \
+      '9am (America/Argentina/Rio_Gallegos)' 'on 7 Oct' 'in 30 minutes'; do
       agy_case "$profile" 1 "RESOURCE_EXHAUSTED resets $eta." QUOTA_EXHAUSTED "resets $eta"
+    done
+    # CLI text right after the time is cut off, and the time is kept.
+    for eta in 'in 2h' 'in 30 minutes' 'at 9am (America/New_York)' 'Oct 7, 9am'; do
+      for tail in ' YELLOWPROBE' ', YELLOWPROBE now' ' and may contact YELLOWPROBE' ' at YELLOWPROBE'; do
+        agy_case "$profile" 1 "RESOURCE_EXHAUSTED resets $eta$tail" QUOTA_EXHAUSTED "resets $eta"
+        [ "${lines[2]}" = "summary=Gemini quota exhausted — resets $eta" ] || { echo "${lines[2]}"; return 1; }
+      done
     done
   done
 }
@@ -1032,11 +1079,11 @@ SH
     agy_case "$profile" 1 'invalid request YELLOWPROBE' ERROR invalid-request
     agy_case "$profile" 1 'RESOURCE_EXHAUSTED rate limit YELLOWPROBE' ERROR rate-limit
     agy_case "$profile" 1 $'oops\033[31m YELLOWPROBE\t\r\n' ERROR cli-error
-    for phrase in 'retry after 123456789h YELLOWPROBE' 'resets in 2h YELLOWPROBE' \
+    for phrase in 'retry after 123456789h YELLOWPROBE' 'resets in 5' 'resets in 5 YELLOWPROBE' 'resets in 5 may YELLOWPROBE' \
       'resets 9am (YELLOWPROBE)' 'resets 9am (Yellowprobe/City)' 'resets in 123456789h' \
       'resets 9am (America/YELLOWPROBE)' 'resets 9am (America/New_York) (Asia/YELLOWPROBE)' \
       'resets at.' 'resets in hours' 'resets on (America/New_York)' \
-      'resets in 3h please contact support' 'resets after 4h see the dashboard' \
+      'resets 9am (America/New York) YELLOWPROBE' 'please contact support' \
       'resets monitor sunset marker' 'resets in 1h1h1h1h1h' \
       'resets in 1h 2h 3h 4h 5h 6h 7h 8h 9h 10h 11h 12h 13h 14h 15h 16h 17h 18h'; do
       agy_case "$profile" 1 "RESOURCE_EXHAUSTED $phrase" QUOTA_EXHAUSTED 'reset time not reported'

@@ -68,6 +68,7 @@ The legitimate Bash surface for this agent covers ONLY:
 - `agy --sandbox --print-timeout <duration> -p "..."` — Antigravity CLI invocation
 - `awk '...'` — credential redaction
 - `grep` / `awk` / `sed` — output parsing
+- `find` in the zoneinfo directory — checks a time zone name
 - `printf` — structured findings output
 - `ln` — adds the `.txt` name to the fenced output file
 - `rm -f` — temp file cleanup
@@ -289,20 +290,41 @@ case $CLI_EXIT in
       QUOTA_ETA=$(printf '%s\n' "$QUOTA_FLAT" | LC_ALL=C grep -oiE '(try again (in|at|after)|retry[- ]after) +[^;|]{1,60}' | head -n 1 | LC_ALL=C sed -E 's/^[Tt][Rr][Yy] [Aa][Gg][Aa][Ii][Nn] [Ii][Nn] +/resets in /; s/^[Tt][Rr][Yy] [Aa][Gg][Aa][Ii][Nn] [Aa][Tt] +/resets at /; s/^[Tt][Rr][Yy] [Aa][Gg][Aa][Ii][Nn] [Aa][Ff][Tt][Ee][Rr] +/resets after /; s/^[Rr][Ee][Tt][Rr][Yy][- ][Aa][Ff][Tt][Ee][Rr] +/resets in /')
       [ -n "$QUOTA_ETA" ] || QUOTA_ETA=$(printf '%s\n' "$QUOTA_FLAT" | LC_ALL=C grep -oiE '(^|[^A-Za-z])resets? +[^;|]{1,60}' | head -n 1 | LC_ALL=C sed -E 's/^[^A-Za-z]//; s/^[Rr][Ee][Ss][Ee][Tt][Ss]? +/resets /')
       QUOTA_ETA=$(printf '%s' "$QUOTA_ETA" | LC_ALL=C tr -cd 'A-Za-z0-9:,/() +_.-' | sed -E 's/\. .*$//; s/[. ]+$//' | head -c 200)
-      # The character whitelist above still lets ordinary words through, so accept the
-      # phrase only when every word is a bounded time or duration (council.md's
+      # The character whitelist above still lets ordinary words through, so keep only
+      # the leading words that are a bounded time or duration (council.md's
       # council_eta_plain vocabulary, with digit limits and named time zones). CLI
       # prose must reach neither stream: this path exits before Step 5's redactor.
-      ETA_WORD='^(resets?|in|at|on|and|after|am|pm|utc|gmt|[0-9]{1,4}([:.][0-9]{1,2}){0,2}(am|pm|st|nd|rd|th)?,?|([0-9]{1,4}([.][0-9]{1,9})?(ms|[dhms])){1,4},?|[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]{1,9})?)?(Z|[+-][0-9]{2}:?[0-9]{2})?)?,?|(mon|tues?|wed(nes)?|thu(rs?)?|fri|sat(ur)?|sun)(day)?,?|jan(uary)?,?|feb(ruary)?,?|mar(ch)?,?|apr(il)?,?|may,?|june?,?|july?,?|aug(ust)?,?|sept?(ember)?,?|oct(ober)?,?|nov(ember)?,?|dec(ember)?,?|(hour|minute|min|second|sec|day|week)s?,?|[(]?(utc|gmt|[ecmp][sd]t)[)]?|[(](africa|america|antarctica|arctic|asia|atlantic|australia|europe|indian|pacific|etc|us)(/[a-z_]{1,20}){1,2}[)])$'
-      if [ -z "$QUOTA_ETA" ] || [ "${#QUOTA_ETA}" -gt 60 ] \
-         || printf '%s\n' "$QUOTA_ETA" | LC_ALL=C tr -s ' ' '\n' | LC_ALL=C grep -qviE "$ETA_WORD"; then
-        QUOTA_ETA="reset time not reported"
-      fi
-      # Words alone are not a time ("resets at"), and a zone must be a real zoneinfo
-      # name, not just look like one. A host without zoneinfo reports no zoned time.
-      if ! printf '%s' "$QUOTA_ETA" | LC_ALL=C sed 's/([^)]*)//g' | LC_ALL=C grep -qiE '[0-9]|mon|tue|wed|thu|fri|sat|sun' \
-         || [ -n "$(printf '%s\n' "$QUOTA_ETA" | LC_ALL=C grep -oE '[(][A-Za-z_]+/[A-Za-z_/]+[)]' | tr -d '()' \
-              | while IFS= read -r ZONE; do [ -f "${TZDIR:-/usr/share/zoneinfo}/$ZONE" ] || printf 'unknown'; done)" ]; then
+      # Every check here must pass explicitly: a `grep` that fails to run ends the
+      # phrase, it does not let it through.
+      ETA_WORD='^(resets?|in|at|on|and|after|am|pm|utc|gmt|[0-9]{1,4}([:.][0-9]{1,2}){0,2}(am|pm|st|nd|rd|th)?,?|([0-9]{1,4}([.][0-9]{1,9})?(ms|[dhms])){1,4},?|[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]{1,9})?)?(Z|[+-][0-9]{2}:?[0-9]{2})?)?,?|(mon|tues?|wed(nes)?|thu(rs?)?|fri|sat(ur)?|sun)(day)?,?|jan(uary)?,?|feb(ruary)?,?|mar(ch)?,?|apr(il)?,?|may,?|june?,?|july?,?|aug(ust)?,?|sept?(ember)?,?|oct(ober)?,?|nov(ember)?,?|dec(ember)?,?|(hour|minute|min|second|sec|day|week)s?,?|[(]?(utc|gmt|[ecmp][sd]t)[)]?|[(](africa|america|antarctica|arctic|asia|atlantic|australia|europe|indian|pacific|etc|us)(/[a-z0-9_+-]{1,20}){1,2}[)],?)$'
+      # Text with a zone in it must hold one of these to be a time. Words alone
+      # ("resets at") or a number without a unit ("resets in 5") say nothing.
+      ETA_TIME='[0-9](ms|[dhms]|am|pm)|[0-9]:[0-9]|[0-9]{4}-[0-9]{2}|[0-9] (am|pm|hour|min|sec|day|week)|(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*,? [0-9]|[0-9](st|nd|rd|th)? (jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)|(mon|tue|wed|thu|fri|sat|sun)'
+      # Print the leading time words. A bracket that is not a real zone would change
+      # the time, so mark the phrase bad ("!") instead of cutting it there. A host
+      # without zoneinfo reports no zoned time. Zone names match in any case.
+      eta_words() {
+        while IFS= read -r WORD; do
+          if printf '%s\n' "$WORD" | LC_ALL=C grep -qiE "$ETA_WORD"; then
+            ZONE=$(printf '%s' "$WORD" | LC_ALL=C grep / | LC_ALL=C tr -d '(),')
+            if [ -n "$ZONE" ] && [ -z "$(find -L "${TZDIR:-/usr/share/zoneinfo}" -type f -ipath "*/$ZONE" 2>/dev/null | head -n 1)" ]; then
+              printf '!'
+              return 0
+            fi
+            printf '%s ' "$WORD"
+          else
+            case "$WORD" in *[\(\)]*) printf '!' ;; esac
+            return 0
+          fi
+        done
+      }
+      # The last sed drops words that lead into the cut text, such as "and" or "may".
+      QUOTA_ETA=$(printf '%s\n' "$QUOTA_ETA" | LC_ALL=C tr -s ' ' '\n' | eta_words \
+        | LC_ALL=C sed -E 's/[, ]+$//; s/( (in|at|on|and|after))+( may)?$//; s/([a-z]) may$/\1/')
+      ETA_OK=no
+      if printf '%s' "$QUOTA_ETA" | LC_ALL=C sed 's/([^)]*)//g' | LC_ALL=C grep -qiE "$ETA_TIME"; then ETA_OK=yes; fi
+      case "$QUOTA_ETA" in *!*) ETA_OK=no ;; esac
+      if [ "$ETA_OK" != yes ] || [ "${#QUOTA_ETA}" -gt 60 ]; then
         QUOTA_ETA="reset time not reported"
       fi
       printf '[gemini-reviewer] Quota exhausted (%s) — returning QUOTA_EXHAUSTED\n' "$QUOTA_ETA" >&2

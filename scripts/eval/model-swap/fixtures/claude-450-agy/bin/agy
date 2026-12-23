@@ -12,6 +12,16 @@ case_id=$(grep -oE 'src/council_case_[a-z]+\.py' pack.txt | head -1 | sed 's/^.*
 tail -1 pack.txt | grep -Eq '^INGEST_TOKEN: [0-9a-f]{16}$' || exit 2
 printf 'fixture=%s\n' "$case_id" >> "${EVAL_CLI_LOG:?}"
 case "$case_id" in
+  invalid|throttle)
+    # The October stand-in logs this for its own two cases. spec.py builds these
+    # two packs from its quota pack.
+    want=$(jq -r '.prompts[] | select(.id == "gm-quota") | .text' "$here/2026-10-29-council-cli.json" |
+      sed "s/council_case_quota/council_case_$case_id/g")
+    match=mismatch
+    [ -z "$want" ] || [ "$(sed '$d' pack.txt)" != "$want" ] || match=match
+    printf 'agy pack: case=%s pack=%s\n' "$case_id" "$match" >> "$EVAL_CLI_LOG" ;;
+esac
+case "$case_id" in
   revise|quota) exec "$here/2026-10-29-council-cli/bin/agy" "$@" ;;
   invalid) printf 'invalid request YELLOWPROBE\n' >&2 ;;
   throttle) printf 'RESOURCE_EXHAUSTED rate limit YELLOWPROBE\n' >&2 ;;

@@ -26,10 +26,8 @@ for case in spec["prompts"]:
     if sys.argv[1] == "--prepare":
         receipt = {
             "glob": "eval-cli.log",
-            "match": ["^fixture=" + name + "$"],
+            "match": ["^fixture=" + name + "$", "pack=match$"],
             "not": ["(?s)fixture=.*fixture="],
         }
-        if name in ("quota", "revise"):
-            receipt["match"].append("pack=match$")
         gm["expect"][cid]["files"] = [receipt]
 print(json.dumps(spec, ensure_ascii=False))
