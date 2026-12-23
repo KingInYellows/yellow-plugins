@@ -87,7 +87,7 @@ _cs_lock_clean() {
 # The lock is renamed aside first, so its name is free at once even if the
 # caller dies before the cleanup; a leftover <dir>.drop.* is inert.
 cs_lock_drop() {
-  local gone="$1.drop.$$" held n
+  local gone="$1.drop.$$" held
   # A symlink is never a lock taken here. Remove the link itself, so that
   # nothing below reaches through it.
   if [ -L "$1" ]; then
@@ -106,7 +106,7 @@ cs_lock_drop() {
   # A reaper that judged an earlier holding stale can have this one aside for a
   # moment and then put it back. Look in both places, and again, so that a
   # released lock does not reappear.
-  for n in 1 2 3; do
+  for _ in 1 2 3; do
     held="$1"
     [ "$(cs_lock_id "$1")" = "$2" ] || held=$(_cs_lock_aside "$1" "$2")
     [ -n "$held" ] || continue

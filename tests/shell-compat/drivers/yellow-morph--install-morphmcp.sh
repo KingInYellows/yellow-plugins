@@ -156,5 +156,5 @@ printf '#!/bin/sh\nsleep 1\nprintf run > "%s/prewarm-npm"\n' "$TMPD" >| "$TMPD/s
 ( PATH="$TMPD/shim:$PATH"
   bash "$REPO_ROOT/plugins/yellow-morph/hooks/scripts/prewarm-morph.sh" </dev/null >/dev/null 2>&1 )
 printf 'prewarm_holds=%s\n' "$([ -s "$lk/pid" ] && printf yes || printf no)"
-for i in 1 2 3 4 5 6 7 8 9 10; do [ -e "$lk" ] || break; sleep 1; done
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -e "$lk" ] || break; sleep 1; done
 printf 'prewarm_npm=%s prewarm_left=[%s]\n' "$(cat "$TMPD/prewarm-npm")" "$(find "$CLAUDE_PLUGIN_DATA" -maxdepth 1 -name '.install.lock*' -print)"

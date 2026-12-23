@@ -237,10 +237,10 @@ yellow_morph_acquire_install_lock() {
 # places, and again.
 yellow_morph_release_install_lock() {
   local lock_dir="${CLAUDE_PLUGIN_DATA}/.install.lock"
-  local gone="${lock_dir}.drop.$$" mine="${_YELLOW_MORPH_LOCK_INODE:-}" held n
+  local gone="${lock_dir}.drop.$$" mine="${_YELLOW_MORPH_LOCK_INODE:-}" held
   [ -n "$mine" ] || return 0
   _YELLOW_MORPH_LOCK_INODE=""
-  for n in 1 2 3; do
+  for _ in 1 2 3; do
     held="$lock_dir"
     [ "$(yellow_morph_inode "$lock_dir")" = "$mine" ] || held=$(yellow_morph_lock_aside "$lock_dir" "$mine")
     [ -n "$held" ] || continue
