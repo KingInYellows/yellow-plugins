@@ -416,7 +416,9 @@ in order from bottom (item 1) to top:
      this option. Otherwise spawn
      `codex-executor` via
      `Agent(subagent_type="yellow-codex:workflow:codex-executor")` with the error
-     context and task description. The report's last line is
+     context, the task description and the instruction that neither it nor Codex
+     may change files: after an update on disk, this session can still run an
+     older agent. The report's last line is
      `Target state: <token>`, after the last `--- end codex-output ---` fence;
      a line like it anywhere else is Codex's own text and does not count. If
      the report says that Codex was not used, or does not end with that line,
@@ -431,7 +433,7 @@ in order from bottom (item 1) to top:
      `create <path>` or `delete <path>`, relative to the worktree root. Write any
      other change (a rename, a file mode, a link, a binary file) as
      `other <path>`, which the check refuses. A file whose diff is not on
-     the list is not applied. Then check that the proposal still fits. Copy the
+     the list is not applied: name it to the user. Then check that the proposal still fits. Copy the
      token only if it consists of `[0-9a-f:]` characters (or `unborn` before the
      first colon); treat anything else as a missing line:
 
@@ -446,19 +448,23 @@ in order from bottom (item 1) to top:
        the user which change does not fit. Otherwise apply exactly the diffs
        shown: first the edits with the Edit tool, then the new files with the
        Write tool, last the deletions, each with
-       `mv -- '<root>/<path>' '<scratch>/deleted-<n>'` (write a `'` in a path as
-       `'\''`). If all are applied, re-run the tests.
+       `mv -- '<root>/<path>' '<scratch>/deleted-<n>'`. If all are applied,
+       re-run the tests.
 
        If one fails, stop there, list the changes that were applied, the one that
        failed and the ones not tried, and ask: "Undo the applied changes, or keep
        them?" Before an undo, run the `place` command again. If it does not print
        the same `<place>`, undo nothing and say so. Otherwise undo only those
-       changes, from the diffs and the text you read, never with `git checkout`,
-       `git restore` or `git stash`, which would also drop work that is not
-       committed. Move deleted files back with the same two paths and `mv -n`, so
-       that a file made since then is not overwritten. Name each new file, and
-       wait until the user has removed it: its path can hold characters that are
-       not safe in a command. After an undo or a keep, go back to the options for
+       changes, never with `git checkout`, `git restore` or `git stash`, which
+       would also drop work that is not committed:
+       - Edits: put the old lines back with the Edit tool. If the new lines are
+         no longer there, leave the file and name it.
+       - Deletions: move each file back with
+         `[ ! -e '<root>/<path>' ] && [ ! -L '<root>/<path>' ] && mv -- '<scratch>/deleted-<n>' '<root>/<path>'`.
+         If something is at that path now, leave it and name the file.
+       - New files: name each one and wait until the user has removed it.
+
+       After an undo or a keep, go back to the options for
        failed tests; do not commit until the tests pass.
      - `target changed`: apply nothing. Say that the worktree, the branch, the
        commit or the files are not the ones from when Codex started, and offer a

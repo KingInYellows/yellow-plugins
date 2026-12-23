@@ -146,6 +146,9 @@ function refusal(root, operation, file) {
     parts.some(namesGitDirectory)
   )
     return 'is not a plain path inside the worktree';
+  // Windows drops these, so two names could mean the same file.
+  if (parts.some((part) => /[. ]$/.test(part)))
+    return 'has a name that ends in a dot or a space';
   // New rules could put a file that should stay private into the commit, or
   // leave a new file out of it.
   if (parts.at(-1).toLowerCase() === '.gitignore')
@@ -256,6 +259,9 @@ function main([mode, ...args]) {
     const root = worktreeRoot();
     if (process.env.TMPDIR && !path.isAbsolute(process.env.TMPDIR))
       throw new Error('TMPDIR is not an absolute path.');
+    // `/flow:work` puts both paths on a command line, in single quotes.
+    if (/['\n]/.test(`${root}${process.env.TMPDIR || ''}`))
+      throw new Error('the worktree path or TMPDIR has an apostrophe.');
     if (scratchInside(root))
       throw new Error('TMPDIR is inside the working tree and not ignored.');
     // A yellow-codex without this script lets Codex edit the files itself.
