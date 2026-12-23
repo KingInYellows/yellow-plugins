@@ -234,6 +234,8 @@ delete dir/a (b).txt|has characters that a deletion does not support
 delete -rf|has characters that are not supported
 create -notes.txt|has characters that are not supported
 create ~/notes.txt|has characters that are not supported
+edit GITIGN~1|has characters that are not supported
+edit dir/ENV~1.LOC|has characters that are not supported
 create notes.|has a name that ends in a dot or a space
 create new /a.txt|has a name that ends in a dot or a space
 create a;b.txt|has characters that are not supported
@@ -317,7 +319,7 @@ CASES
 
 @test "/flow:work shows the diff, asks, checks and only then edits" {
   text="$(awk '/Optional Codex rescue/ {p=1} /Graceful degradation/ {p=0} p' "$PLUGIN_DIR/commands/flow/work.md" | tr -s ' \n' ' ')"
-  [[ "$text" == *'lib/codex-target-state.js" place'*'codex-executor'*'last line is `Target state: <token>`'*'yellow-codex before 0.6.0'*'git status --short'*'complete diff'*"Apply Codex's fixes?"*'<scratch>/operations'*'lib/codex-target-state.js" check '*'`target unchanged`: use the absolute path `<root>/<path>`'*'Before the first change, read every file'*'redacted credential'*'apply nothing'*'apply exactly'*'Edit tool'*'Write tool'*'deletions'*"mv -- '<root>/<path>' '<scratch>/deleted-<n>'"*'If one fails, stop'*'Undo the applied'*'If it does not print the same `<place>`, undo nothing'*'If the new lines are no longer there'*"[ ! -L '<root>/<path>' ] && mv -- '<scratch>/deleted-<n>' '<root>/<path>'"*'tests pass'*'`target changed`: apply nothing'*'`target unsupported`: apply nothing'*'Anything else'*'apply nothing'*'Remove the scratch directory'*'keep the directory'* ]]
+  [[ "$text" == *'lib/codex-target-state.js" place'*'codex-executor'*'last line is `Target state: <token>`'*'yellow-codex before 0.6.0'*'git status --short'*'complete diff'*"Apply Codex's fixes?"*'<scratch>/operations'*'lib/codex-target-state.js" check '*'`target unchanged`: use the absolute path `<root>/<path>`'*'Before the first change, read every file'*'redacted credential'*'apply nothing'*'apply exactly'*'Edit tool'*'Write tool'*'deletions'*"mv -- '<root>/<path>' '<scratch>/deleted-<n>'"*'If one fails, stop'*'Undo the applied'*'If it does not print the same `<place>`, undo nothing'*'if the new lines are no longer there'*'Leave new and deleted files to the user'*'tests pass'*'`target changed`: apply nothing'*'`target unsupported`: apply nothing'*'Anything else'*'apply nothing'*'remove the scratch directory'*'unless it holds a `deleted-<n>` file'*'keep the directory'* ]]
   # codex-executor must keep ending its report with the line /flow:work reads.
   grep -A1 -F -- '--- end codex-output ---' "$PLUGIN_DIR/../yellow-codex/agents/workflow/codex-executor.md" | grep -q '^Target state: '
 }

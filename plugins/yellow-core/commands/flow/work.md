@@ -456,16 +456,14 @@ in order from bottom (item 1) to top:
        them?" Before an undo, run the `place` command again. If it does not print
        the same `<place>`, undo nothing and say so. Otherwise undo only those
        changes, never with `git checkout`, `git restore` or `git stash`, which
-       would also drop work that is not committed:
-       - Edits: put the old lines back with the Edit tool. If the new lines are
-         no longer there, leave the file and name it.
-       - Deletions: move each file back with
-         `[ ! -e '<root>/<path>' ] && [ ! -L '<root>/<path>' ] && mv -- '<scratch>/deleted-<n>' '<root>/<path>'`.
-         If something is at that path now, leave it and name the file.
-       - New files: name each one and wait until the user has removed it.
+       would also drop work that is not committed. Put the old lines of each edit
+       back with the Edit tool; if the new lines are no longer there, leave the
+       file and name it. Leave new and deleted files to the user: name each one,
+       with the place of the copy for a deleted file, and wait until the user has
+       handled them.
 
-       After an undo or a keep, go back to the options for
-       failed tests; do not commit until the tests pass.
+       After an undo or a keep, go back to the options for failed tests; do not
+       commit until the tests pass.
      - `target changed`: apply nothing. Say that the worktree, the branch, the
        commit or the files are not the ones from when Codex started, and offer a
        new rescue or the other options.
@@ -474,9 +472,10 @@ in order from bottom (item 1) to top:
      - Anything else, a failed command included: apply nothing, report the
        reason, and ask again with the other options.
 
-     Remove the scratch directory when the rescue ends: `rm -rf -- '<scratch>'`.
-     The exception is an undo that left a `deleted-<n>` file there: keep the
-     directory, and tell the user which file each one is and where it lies.
+     When the rescue ends, remove the scratch directory with
+     `rm -rf -- '<scratch>'`, unless it holds a `deleted-<n>` file. That can be
+     the only copy, so then keep the directory, and tell the user which file each
+     one is and where it lies.
 
      **Graceful degradation:** If the agent spawn fails (yellow-codex not
      installed), omit this option silently.

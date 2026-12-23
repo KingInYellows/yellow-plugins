@@ -154,8 +154,9 @@ function refusal(root, operation, file) {
   if (parts.at(-1).toLowerCase() === '.gitignore')
     return 'changes what Git ignores';
   // Letters of any script and the signs that route and package names use, such
-  // as `app/(shop)/[id]/$item.tsx`, but nothing that looks like an option.
-  if (!/^(?![-~ ])[\p{L}\p{M}\p{N} ._/@+=,~()[\]{}$-]+$/u.test(file))
+  // as `app/(shop)/[id]/$item.tsx`, but nothing that looks like an option,
+  // and no tilde: on Windows `GITIGN~1` can be a short name for `.gitignore`.
+  if (!/^(?![- ])[\p{L}\p{M}\p{N} ._/@+=,()[\]{}$-]+$/u.test(file))
     return 'has characters that are not supported';
   // `/flow:work` puts this path on a command line.
   if (operation === 'delete' && !/^[A-Za-z0-9._][A-Za-z0-9._/-]*$/.test(file))
