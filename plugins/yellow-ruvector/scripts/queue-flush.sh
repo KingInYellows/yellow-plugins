@@ -25,8 +25,19 @@ die() {
   exit "${2:-1}"
 }
 
+# Before the cd: $0 can be relative.
+lib=$(CDPATH= cd -- "$(dirname -- "$0")/../hooks/scripts/lib" && pwd) || die 'cannot find the plugin directory'
 cd "$(git rev-parse --show-toplevel 2>/dev/null || pwd)" || die 'cannot enter the project'
 command -v jq >/dev/null 2>&1 || die 'jq is required'
+# In a linked worktree, .ruvector is a link to the store of the main checkout. Work
+# there, so that all worktrees share one lock.
+if [ -L .ruvector ]; then
+  # shellcheck source=../hooks/scripts/lib/resolve.sh
+  . "$lib/resolve.sh"
+  main=$(ruvector_main_worktree "$PWD") && [ -n "$main" ] && [ "$main" != "$PWD" ] && [ .ruvector -ef "$main/.ruvector" ] \
+    || die '.ruvector is a symbolic link, and not to the store of the main checkout'
+  cd "$main" || die 'cannot enter the main checkout'
+fi
 # A cloned repository can ship these names as symlinks.
 for p in .ruvector "$QUEUE" "$LOCK"; do
   [ ! -L "$p" ] || die "$p is a symbolic link"
@@ -91,7 +102,7 @@ start() {
     die 'cannot read the queue'
   fi
   counts "$sorted"
-  printf 'to-process: %s\nfile: %s\n' "$(jq -r '.entries | length' <<<"$sorted")" "$LOCK/entries.jsonl"
+  printf 'to-process: %s\nfile: %s\n' "$(jq -r '.entries | length' <<<"$sorted")" "$PWD/$LOCK/entries.jsonl"
 }
 
 # Stop unless this lock belongs to the flush with this digest.

@@ -92,7 +92,7 @@ started() {
 @test "start gives the latest entry of each file and refuses a changed queue" {
   started
   [ "$(value to-process)" = 3 ]
-  [ "$(value file)" = "$LOCK/entries.jsonl" ]
+  [ "$(value file)" -ef "$LOCK/entries.jsonl" ]
   [ "$(jq -r '.n // .command // .file_path' "$LOCK/entries.jsonl")" = $'x\n2\nb.ts' ]
   run queue cancel "$DIGEST"
   [ "$status" -eq 0 ]
@@ -175,6 +175,34 @@ started() {
   rm "$QUEUE"
   printf '{}\n' > elsewhere.jsonl
   ln -s ../elsewhere.jsonl "$QUEUE"
+  run queue check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'symbolic link'* ]]
+}
+
+@test "a linked worktree flushes the shared queue, and no other link is followed" {
+  mkdir "$BATS_TEST_TMPDIR/main"
+  BATS_TEST_TMPDIR="$BATS_TEST_TMPDIR/main" filled
+  main="$BATS_TEST_TMPDIR/main"
+  cd "$main"
+  echo x > tracked
+  git add tracked
+  git -c user.email=t@t -c user.name=t commit -qm init
+  git worktree add -q "$BATS_TEST_TMPDIR/wt" -b wt
+  cd "$BATS_TEST_TMPDIR/wt"
+  ln -s "$main/.ruvector" .ruvector
+  run queue start "$DIGEST"
+  [ "$status" -eq 0 ]
+  [ "$(value file)" -ef "$main/$LOCK/entries.jsonl" ]
+  cd "$main"
+  run queue start "$DIGEST"
+  [ "$status" -eq 4 ]
+  cd "$BATS_TEST_TMPDIR/wt"
+  run queue finish "$DIGEST"
+  [ "$status" -eq 0 ]
+  [ ! -s "$main/$QUEUE" ] && [ ! -e "$main/$LOCK" ]
+  mkdir "$BATS_TEST_TMPDIR/elsewhere"
+  ln -sfn "$BATS_TEST_TMPDIR/elsewhere" .ruvector
   run queue check
   [ "$status" -eq 1 ]
   [[ "$output" == *'symbolic link'* ]]
