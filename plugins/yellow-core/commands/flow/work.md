@@ -251,19 +251,22 @@ assurance.
 
    ```bash
    scratch=$(mktemp -d "${TMPDIR:-/tmp}/flow-work-XXXXXX") &&
-     if git -C "$scratch" rev-parse --git-dir >/dev/null 2>&1; then
+     scratch=$(cd -- "$scratch" >/dev/null && pwd -P) &&
+     if git -C "$scratch" rev-parse --git-dir >/dev/null 2>&1 &&
+       ! git -C "$scratch" check-ignore -q -- "$scratch"; then
        rmdir -- "$scratch"
-       echo 'TMPDIR is inside a Git repository' >&2
+       echo 'TMPDIR is inside a Git repository that does not ignore it' >&2
        false
      else
-       (cd -- "$scratch" && pwd -P)
+       # Stays ignored in a checkout whose .gitignore lacks the rule.
+       printf '*\n' >"$scratch/.gitignore" && printf '%s\n' "$scratch"
      fi
    ```
 
    It prints `<scratch>`. If it fails or prints nothing, stop and report it: an
    empty path would put the files elsewhere, and in a repository the next commit
-   would include them. Use the literal path in every later call, because shell
-   variables do not survive. If it is lost, make a new one.
+   would include files that are not ignored. Use the literal path in every later
+   call, because shell variables do not survive. If it is lost, make a new one.
    Give each message its own name (`<scratch>/msg-1.txt`, `msg-2.txt`), because
    the Write tool cannot replace a file that it has not read. When the run ends
    or stops, remove the directory with `rm -rf -- '<scratch>'`, unless it holds a
@@ -529,7 +532,7 @@ in order from bottom (item 1) to top:
    **Linear closing line.** Take the Linear ID only from the last path segment of the branch name, which must start with `[A-Z]{2,7}-[0-9]{1,6}` followed by `-` or the end of the name, or from the stack item's `Linear:` field; ignore IDs mentioned anywhere else.
    In that same position a lowercase ID, as in the branch names Linear copies (`claude-444-short-title`), counts only after the user confirms it: uppercase it and ask through `AskUserQuestion` whether the commit is `Part of` it, `Closes` it or gets no line, and write no line without that answer.
    In stack mode the position below decides the word, so ask only whether the ID is right or the item gets no line. Ask this for every item before the loop starts, because a declined ID can change which item is the topmost one that carries it.
-   Ask once per branch and keep the answer for the whole run, including Phase 4: when `smart-submit` reaches the same question there, use the recorded answer instead of asking again.
+   Ask once per branch and keep the answer for the whole run, including Phase 4: pass it to the provider's submit skill there (Phase 4 step 3), and when `smart-submit` reaches the same question there, use the recorded answer instead of asking again.
    When an ID qualifies, write the file as `<type>: <description>`, a blank
    line, then `Closes <ISSUE-ID>` on the topmost stack item that carries the ID
    and `Part of <ISSUE-ID>` on every item below it (the plan lists the whole
@@ -625,7 +628,13 @@ in order from bottom (item 1) to top:
    - "Revise remaining decomposition" — pause for the user to edit the plan.
      After the user signals completion, re-read and re-parse `## Stack
      Decomposition` and `## Stack Progress` from the plan file. Validate that
-     already-completed items are unchanged before continuing.
+     already-completed items are unchanged before continuing. Then settle the
+     Linear lines again as step 5 says. Keep an earlier answer only when both the
+     item's branch and its ID are unchanged, ask about the rest, and work out
+     again which item is the topmost one for each ID. When a submitted PR now has
+     the wrong line (`Part of` although no later item carries the ID, or `Closes`
+     although one does), tell the user which PR, the line it has and the line it
+     needs. Do not change it yourself.
    - "Stop here" — exit; completed items are already submitted
 
    If the user previously selected "Continue all remaining", skip this
@@ -1022,7 +1031,8 @@ it at a Phase 1b checkpoint.
    the notes in the PR body. For a parallel topology keep separate notes for each
    branch; one branch's pass does not replace another's. For a linear stack,
    the review covers the whole stack: note a failed reviewer for every PR, and
-   an open finding for the topmost PR that changes the file it names.
+   an open finding for the topmost PR that changes the file it names, or for the
+   top PR when none does.
    When Phase 3 ends, hold the **noted commit** of each reviewed branch, from
    `git rev-parse '<branch>'`.
 
@@ -1144,11 +1154,15 @@ step 5. Phase 4 submits the Phase 3 fixes and then summarizes:
    checkout (`gt checkout '<branch>' --no-interactive`, or
    `node "${CLAUDE_PLUGIN_ROOT}/lib/run-github-stack-runtime.js" checkout --target '<branch>'`).
    Sync only when `git branch --show-current` prints that branch; otherwise
-   skip the item and say so. Return to the top branch at the end.
+   skip the item and say so. Return to the top branch at the end and check it
+   the same way. If that fails, because the branch was deleted or for another
+   reason, say which branch is checked out.
 5. Update the review notes of each PR in the stack (single-branch mode step 5
    below), each with its own notes. Take a PR's number with
    `gh pr view <branch> --json number -q .number`
-6. Skip directly to Phase 5 (Review)
+6. Skip directly to Phase 5 (Review) with the number of the top PR, not the PR of
+   the branch that is checked out: `gh pr view <top-branch> --json number -q .number`.
+   If the top branch has no PR, stop here and say so.
 
 **Single-branch mode (steps below):**
 
@@ -1167,9 +1181,27 @@ step 5. Phase 4 submits the Phase 3 fixes and then summarizes:
    - Note any deviations
    - Document reasons for changes
 
-3. Delegate to the resolved provider's audit + commit + submit skill:
+3. Delegate to the resolved provider's audit + commit + submit skill. It writes a
+   commit of its own, so pass it the Linear line. If no commit has needed the
+   line yet, settle it now with the rule in Phase 1b step 5. `<branch>` is the
+   branch that the line was settled for. If `git branch --show-current` prints
+   another one, stop and report both names: do not put the line on that branch.
+   Then set `args` to one of these, for either provider:
 
-   **Graphite:** Invoke the Skill tool with `skill: "gt-workflow:smart-submit"`.
+   - `--linear-line <branch> part-of <ISSUE-ID>`
+   - `--linear-line <branch> closes <ISSUE-ID>`
+   - `--linear-line <branch> none` when no ID qualifies or the user declined it
+
+   If the skill ran and then stopped or failed, do not submit another way. Report
+   its reason and ask the user how to go on. When it stopped only because everything
+   was already committed, offer to submit the commits as they are as one of the
+   choices. After the skill commits and submits, read `git log -1 --format=%B`.
+   An older provider plugin ignores `--linear-line`, so when the settled line is
+   not there, tell the user which line is missing and that updating the plugin
+   fixes it.
+
+   **Graphite:** Invoke the Skill tool with `skill: "gt-workflow:smart-submit"`
+   and those `args`.
 
    `/gt-workflow:smart-submit` will:
    - Run 3 parallel audit agents (code review, security, silent failures)
@@ -1177,9 +1209,9 @@ step 5. Phase 4 submits the Phase 3 fixes and then summarizes:
    - Generate a conventional commit message from the diff
    - Submit via `gt submit --no-interactive`
 
-   **Fallback:** If the Skill invocation fails (skill not found, gt-workflow
-   plugin not installed, or any error), generate a conventional commit message
-   from the changes and submit directly:
+   **Fallback:** Only if the skill cannot be loaded (not found, or gt-workflow is
+   not installed or disabled), generate a conventional commit message from the
+   changes and submit directly:
 
    1. Generate a conventional commit message summarizing the work done, with
       the Linear closing line from Phase 1b step 5 when it applies.
@@ -1199,12 +1231,12 @@ step 5. Phase 4 submits the Phase 3 fixes and then summarizes:
       ```
 
    **GitHub:** Invoke the Skill tool with `skill: "github-stack-submit"`
-   (`github-workflow` plugin) — it stages files individually, commits, and
-   submits via the runtime adapter.
+   (`github-workflow` plugin) and those `args` — it stages files individually,
+   commits, and submits via the runtime adapter.
 
-   **Fallback:** If the Skill invocation fails (skill not found,
-   github-workflow plugin not installed, or any error), generate a
-   conventional commit message from the changes and submit directly:
+   **Fallback:** Only if the skill cannot be loaded (not found, or
+   github-workflow is not installed or disabled), generate a conventional commit
+   message from the changes and submit directly:
 
    1. Generate a conventional commit message summarizing the work done, with
       the Linear closing line from Phase 1b step 5 when it applies.
@@ -1336,7 +1368,8 @@ step 5. Phase 4 submits the Phase 3 fixes and then summarizes:
 
 **Steps:**
 
-1. Get the PR number for the current branch:
+1. Get the PR number for the current branch. In stack mode use the top PR's
+   number from Phase 4 instead and skip this call:
 
    ```bash
    gh pr view --json number -q .number

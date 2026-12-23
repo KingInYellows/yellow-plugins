@@ -25,6 +25,9 @@ Optional arguments:
 
 - `--open` — pass `--open` through to the adapter's `submit` call so the
   PR is opened immediately instead of staying in the default draft state.
+- `--linear-line <branch> part-of|closes <ISSUE-ID>` or
+  `--linear-line <branch> none` — the caller has already settled the Linear line
+  for that branch (`/flow:work` does). See Step 1.
 
 The argument text provided after the skill name (if any) is available as
 context for this invocation.
@@ -37,6 +40,13 @@ git diff --stat
 ```
 
 If there are no uncommitted changes, tell the user and exit.
+
+With `--linear-line`, check it now, before anything is registered or staged. If
+`<branch>` is not exactly what `git branch --show-current` prints, `<branch>` is
+the trunk (Step 1b says how to find that; the commit would go to a new branch), the word is
+not `part-of`, `closes` or `none`, or the ID after `part-of` or `closes` does not
+match `^[A-Z]{2,7}-[0-9]{1,6}$`, stop, commit nothing and report which part is
+wrong. `none` takes no ID.
 
 ### Step 1b: Make Sure the Branch Is Tracked
 
@@ -165,6 +175,11 @@ instruction:
 Generate a conventional commit message (`feat:`, `fix:`, `refactor:`,
 `docs:`, `test:`, `chore:`), concise subject line under 72 chars, with a
 body if the changes are complex.
+
+With `--linear-line`, end the body with `Part of <ISSUE-ID>` for `part-of` or
+`Closes <ISSUE-ID>` for `closes`, after every other section, and write no Linear
+line for `none`. Do not ask about it again. Without the argument, write no Linear
+line that the user did not ask for.
 
 Then decide whether the body needs a `## New concepts` section. The catalog is
 `docs/CONCEPTS.md`, or `CONCEPTS.md` at the repo root when that is missing. Read

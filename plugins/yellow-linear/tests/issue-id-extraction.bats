@@ -36,12 +36,20 @@ branch_id() { # file, regex for the line, input variable, output variable, branc
   printf '%s' "${!4}"
 }
 work_id() { branch_id "$WORK_MD" '^ *ISSUE_ID=\$\(printf' BRANCH ISSUE_ID "$1"; }
-work_candidate() { # the whole Phase 4 block, run on a branch name
-  local block
-  block=$(awk '/^ *BRANCH=/ { on = 1 } on && /^ *```/ { exit } on' "$WORK_MD")
-  [ -n "$block" ] || return 1
+# The one block of /flow:work that sets BRANCH_CANDIDATE, run on a branch name.
+# Fails when there is no such block, more than one, or no candidate line.
+work_candidate() {
+  local block out
+  block=$(awk '/^ *```/ { if (on && buf ~ /BRANCH_CANDIDATE=/) { n++; hit = buf } on = !on; buf = ""; next }
+    on { buf = buf $0 "\n" } END { if (n != 1) exit 1; printf "%s", hit }' "$WORK_MD") || return 1
   TEST_BRANCH="$1"
-  eval "$block" | grep '^branch_candidate=' | cut -d= -f2-
+  out=$(eval "$block" | grep '^branch_candidate=') || return 1
+  printf '%s' "${out#*=}"
+}
+# Its candidate must be the given value; a missing line is never "no candidate".
+is_candidate() { # expected value, branch
+  local got
+  got=$(work_candidate "$2") && [ "$got" = "$1" ] || { echo "$2: ${got-}"; return 1; }
 }
 skill_id() { branch_id "$SKILL_MD" '^issue_id="\$\(printf' branch_name issue_id "$1"; }
 
@@ -88,16 +96,16 @@ skill_id() { branch_id "$SKILL_MD" '^issue_id="\$\(printf' branch_name issue_id 
 @test "/flow:work offers a lowercase branch ID only as a candidate" {
   for branch in 'feature/claude-444-linear-issue-id' 'claude-444' 'kiy/feature/claude-444-x'; do
     [ -z "$(work_id "$branch")" ]
-    [ "$(work_candidate "$branch")" = "CLAUDE-444" ]
+    is_candidate CLAUDE-444 "$branch"
   done
   for branch in 'main' 'feat/CLAUDE-216-x' 'fix/see-claude-444' 'claude-444/fix' 'fix/abcdefgh-12' 'fix/claude-444x'; do
-    [ -z "$(work_candidate "$branch")" ] || { echo "$branch"; false; }
+    is_candidate '' "$branch"
   done
 }
 
 @test "/flow:work ignores an uppercase ID outside the closing-line position" {
   [ -z "$(work_id 'team/CLAUDE-123/claude-444-title')" ]
-  [ "$(work_candidate 'team/CLAUDE-123/claude-444-title')" = "CLAUDE-444" ]
+  is_candidate CLAUDE-444 'team/CLAUDE-123/claude-444-title'
   for branch in 'CLAUDE-123/fix' 'fix/see-CLAUDE-123' 'fix/CLAUDE-123x'; do
     [ -z "$(work_id "$branch")" ] || { echo "$branch"; false; }
   done
@@ -111,6 +119,57 @@ skill_id() { branch_id "$SKILL_MD" '^issue_id="\$\(printf' branch_name issue_id 
   [[ "$text" == *'Before the first item, settle the Linear line of every stack item'* ]]
   [[ "$text" == *'in stack mode the line settled for this item, otherwise the single-branch one'* ]]
   [[ "$text" == *'when `smart-submit` reaches the same question there, use the recorded answer instead of asking again'* ]]
+}
+
+@test "/flow:work asks its Closes question once, and only for a single branch" {
+  text=$(tr '\n' ' ' <"$WORK_MD" | tr -s ' ')
+  [[ "$text" == *'In single-branch mode there is no stack to place the line by'*'ask once with `AskUserQuestion` whether this branch completes the issue'* ]]
+  [ "$(grep -o 'whether this branch completes the issue' <<<"$text" | wc -l)" -eq 1 ]
+  [[ "$text" == *'Ask once per branch and keep the answer for the whole run'* ]]
+}
+
+@test "/flow:work passes the settled line to either submit skill" {
+  text=$(tr '\n' ' ' <"$WORK_MD" | tr -s ' ')
+  for form in 'part-of <ISSUE-ID>' 'closes <ISSUE-ID>' 'none'; do
+    [[ "$text" == *"\`--linear-line <branch> $form\`"* ]] || { echo "$form"; false; }
+  done
+  [[ "$text" == *'`skill: "gt-workflow:smart-submit"` and those `args`'* ]]
+  [[ "$text" == *'`skill: "github-stack-submit"` (`github-workflow` plugin) and those `args`'* ]]
+  # A refusal is final: neither the checkout nor the fallback may replace it.
+  [[ "$text" == *'`<branch>` is the branch that the line was settled for'*'do not put the line on that branch'* ]]
+  [[ "$text" == *'If the skill ran and then stopped or failed, do not submit another way'* ]]
+  [ "$(grep -o 'Only if the skill cannot be loaded' <<<"$text" | wc -l)" -eq 2 ]
+  [[ "$text" == *'when the settled line is not there, tell the user which line is missing'* ]]
+}
+
+@test "both submit skills take the settled line and refuse one that does not fit" {
+  for f in gt-workflow/skills/smart-submit gt-workflow/codex/skills/smart-submit \
+    github-workflow/skills/github-stack-submit; do
+    text=$(tr '\n' ' ' <"$PLUGINS/$f/SKILL.md" | tr -s ' ')
+    [[ "$text" == *'`--linear-line <branch> part-of|closes <ISSUE-ID>` or `--linear-line <branch> none`'* ]] || { echo "$f"; false; }
+    # The check stands before the first command that stages a file.
+    before=${text%%'git add -- "'*}
+    [[ "$before" == *'With `--linear-line`, check it now'*'git branch --show-current'*'`<branch>` is the trunk'*'the ID after `part-of` or `closes` does not match `^[A-Z]{2,7}-[0-9]{1,6}$`, stop, commit nothing'*'`none` takes no ID'* ]] || { echo "$f: check"; false; }
+    [[ "$text" == *'`Part of <ISSUE-ID>`'*'`Closes <ISSUE-ID>`'* ]] || { echo "$f: lines"; false; }
+  done
+}
+
+@test "/flow:work reviews the top PR by number and settles a revised stack again" {
+  text=$(tr '\n' ' ' <"$WORK_MD" | tr -s ' ')
+  [[ "$text" == *'with the number of the top PR, not the PR of the branch that is checked out'* ]]
+  [[ "$text" == *"In stack mode use the top PR's number from Phase 4 instead and skip this call"* ]]
+  [[ "$text" == *"Keep an earlier answer only when both the item's branch and its ID are unchanged"* ]]
+  [[ "$text" == *'When a submitted PR now has the wrong line'* ]]
+}
+
+@test "every copy of the lowercase-ID pattern is the same" {
+  # yellow-core cannot load a file from yellow-linear, so the copies are pinned.
+  line() { grep -E '^ *BRANCH_CANDIDATE=\$\(' "$1" | sed 's/^ *//'; }
+  [ "$(line "$WORK_MD" | grep -c .)" -eq 1 ]
+  [ "$(line "$WORK_MD")" = "$(line "$DELEGATE_MD")" ]
+  pattern='[A-Za-z]{2,7}-[0-9]{1,6}'
+  [[ "$(line "$WORK_MD")" == *"'^$pattern(-|\$)'"* ]]
+  grep -qF "\`$pattern\` followed by" "$SKILL_MD"
 }
 
 @test "/flow:work checks out each stack item before it syncs the issue" {
