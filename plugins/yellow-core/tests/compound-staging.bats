@@ -792,6 +792,23 @@ _stale_lock() {
   [ -z "$(find "$STAGING_TEST_ROOT" -maxdepth 1 -name '.lk*' -print)" ]
 }
 
+@test "cs_lock_take knows the id of a lock that a reaper moves aside right after the claim" {
+  l="$STAGING_TEST_ROOT/.lk"
+  mkdir "$STAGING_TEST_ROOT/bin"
+  # The first look at the new lock finds it moved.
+  { printf '#!/bin/sh\n[ ! -e "%s/.owner" ] || mv "%s" "%s.drop.1"\n' "$l" "$l" "$l"
+    printf 'exec "%s" "$@"\n' "$(command -v stat)"
+  } > "$STAGING_TEST_ROOT/bin/stat"
+  chmod +x "$STAGING_TEST_ROOT/bin/stat"
+  PATH="$STAGING_TEST_ROOT/bin:$PATH" cs_lock_take "$l"
+  [ -d "$l.drop.1" ]
+  [ "$CS_LOCK_ID" = "$(cs_lock_id "$l.drop.1")" ]
+  cs_lock_drop "$l" "$CS_LOCK_ID"
+  run _cs_lock_restore "$l.drop.1" "$l"
+  [ "$status" -eq 1 ]
+  [ -z "$(find "$STAGING_TEST_ROOT" -maxdepth 1 -name '.lk*' -print)" ]
+}
+
 @test "a lock released while a reaper has it aside is not put back" {
   l="$STAGING_TEST_ROOT/.lk"
   for when in before-restore during-release; do

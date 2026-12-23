@@ -196,7 +196,7 @@ assert_output_lines() {
 @test "yellow-core compound-staging.sh behaves the same in bash and zsh" {
   assert_same_under_all_profiles plugins/yellow-core/lib/compound-staging.sh
   [[ "$LIB_OUTPUT" == *'content={"x":2}'* && "$LIB_OUTPUT" == *"path_intact=yes"* ]]
-  assert_output_lines 'take=0' 'take_again=1' 'take_uutils=1 owner_kept=yes' 'dropped=yes' 'retake=0' \
+  assert_output_lines 'take=0' 'take_again=1' 'take_uutils=1 owner_kept=yes' 'dropped=yes' 'retake=0' 'take_id=yes' 'take_relative=0' \
     'drop_own=0' 'drop_other=1 owner_kept=yes'
 }
 

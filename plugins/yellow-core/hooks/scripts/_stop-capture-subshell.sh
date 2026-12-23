@@ -208,7 +208,7 @@ while ! cs_lock_take "$LOCK"; do
 done
 # A capture that ran past the minute may have lost the lock to a later one: the
 # id makes its release leave that lock alone.
-LOCK_ID=$(cs_lock_id "$LOCK") || LOCK_ID=""
+LOCK_ID="${CS_LOCK_ID:-$(cs_lock_id "$LOCK")}"
 # Single quotes: LOCK holds a project path and must never become trap source.
 trap 'cs_lock_drop "$LOCK" "$LOCK_ID" || true' EXIT
 PREV_BYTES=$(cat "$MARK" 2>/dev/null) || PREV_BYTES=0

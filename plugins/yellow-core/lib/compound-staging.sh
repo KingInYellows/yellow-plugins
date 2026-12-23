@@ -34,9 +34,19 @@ _COMPOUND_STAGING_LOADED=1
 # would let CLOBBER_EMPTY overwrite the empty file. A caller whose mkdir
 # succeeded but whose owner create failed with no owner present (full disk)
 # removes the ownerless directory, so it never waits out a stale reclaim.
+# On success CS_LOCK_ID holds the cs_lock_id of the new lock. It is read from
+# inside the directory, which still works while a reaper has the lock aside.
 cs_lock_take() {
   mkdir "$1" 2>/dev/null || return 1
-  command sh -C -c ': > "$1"' sh "$1/.owner" 2>/dev/null && return 0
+  # shellcheck disable=SC2016,SC2034 # The child expands its arguments; callers read the id.
+  CS_LOCK_ID=$(command sh -C -c '
+    case "$1" in /*) d="$1" ;; *) d="$PWD/$1" ;; esac
+    cd -- "$d" || exit 1
+    : > "$d/.owner" || exit 1
+    # No .owner here: the name was another directory by then. Print no id.
+    [ -e .owner ] || exit 0
+    stat -c "%i-%Y" . 2>/dev/null || stat -f "%i-%m" . 2>/dev/null || :
+  ' sh "$1" 2>/dev/null) && return 0
   [ -e "$1/.owner" ] || rmdir "$1" 2>/dev/null
   return 1
 }
