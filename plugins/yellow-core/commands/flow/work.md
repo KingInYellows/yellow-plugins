@@ -10,9 +10,6 @@ allowed-tools:
   - Glob
   - Grep
   - Agent
-  - TaskCreate
-  - TaskUpdate
-  - TaskList
   - AskUserQuestion
   - ToolSearch
   - Skill
@@ -28,7 +25,7 @@ assurance.
 
 ## Phase 1: Quick Start
 
-**Objective:** Set up environment and create task list.
+**Objective:** Set up environment and settle the step list.
 
 **Steps:**
 
@@ -272,47 +269,20 @@ assurance.
    or stops, remove the directory with `rm -rf -- '<scratch>'`, unless it holds a
    `deleted-<n>` file from a Codex rescue.
 
-6. Create structured task list:
+6. Settle the step list:
 
-   ```
-   Use TaskCreate for each major implementation step:
-
-   - subject: "Setup: Install dependencies and scaffold"
-     description: "Add package X, create directory structure"
-     activeForm: "Setting up project dependencies"
-
-   - subject: "Implement: Core feature logic"
-     description: "Create component/module with main functionality"
-     activeForm: "Implementing core feature logic"
-
-   - subject: "Test: Unit tests for feature"
-     description: "Write tests covering happy path and edge cases"
-     activeForm: "Writing unit tests"
-
-   - subject: "Test: Integration tests"
-     description: "Test integration points and workflows"
-     activeForm: "Writing integration tests"
-
-   - subject: "Document: Update docs and comments"
-     description: "Add JSDoc, update README, add examples"
-     activeForm: "Updating documentation"
-   ```
-
-   **Granularity guard:** when the plan has its own task checkboxes,
-   task-tracking entries must match them one-to-one — one plan `- [ ]`
-   box = one task entry = one Phase 2 loop iteration = one checkbox
-   writeback (Phase 2 step 1k). Do not merge several plan boxes into one
-   task or split one box across several tasks: a mismatch strands boxes
-   half-ticked and breaks the resume check (Phase 2 step 0). This is the
-   task-tracking-entry granularity rule ("body steps should match task
-   tracking entries one-to-one" — external turbo SKILL-CONVENTIONS
-   guidance, captured in-repo in
-   `plans/tier-2-structural-optimizations.md` item E.3). The step
-   citations above are the non-stack mechanism; stack mode enforces the
-   same one-to-one principle via Phase 1b step 2's per-item task
-   filtering and step 6's `## Stack Progress` writeback.
-
-7. Display task list with TaskList.
+   - **The plan's implementation section has task checkboxes:** those boxes
+     are the step list. One plan `- [ ]` box = one Phase 2 loop iteration =
+     one checkbox writeback (Phase 2 step 1j). Do not merge several boxes
+     into one step or split one box across several: a mismatch strands boxes
+     half-ticked and breaks the resume check (Phase 2 step 0). The plan file
+     is the only progress record, so keep no second list in a task tool or
+     another file. Stack mode takes each item's steps from the same boxes
+     (Phase 1b step 2) and records finished items in `## Stack Progress`.
+   - **No task checkboxes (prose-only plan):** derive one step for each major
+     piece of work, such as setup, core logic, tests and docs. Show the user
+     the numbered list before starting, and work through it in that order. Do
+     not add checkboxes to the plan.
 
 ## Phase 1b: Stack Execution Loop (stack mode only)
 
@@ -412,8 +382,8 @@ in order from bottom (item 1) to top:
      free-text contract as the Graphite branch above.
 
 2. **Filter tasks:** From the plan's `## Implementation Plan`, select only the
-   tasks whose IDs appear in this item's `Tasks:` field. Create TaskCreate
-   entries for these tasks only.
+   tasks whose IDs appear in this item's `Tasks:` field. These are the item's
+   steps.
 
 3. **Execute tasks:** Follow the same implementation logic as Phase 2 below
    (read files, find patterns, implement, write tests, commit). All commits
@@ -663,14 +633,14 @@ Phase 3 (Quality Check) in stack summary mode.
    stack item enters this phase via Phase 1b step 3, skip this step —
    stack items resume via `## Stack Progress` (Phase 1b steps 5-7), and
    running this check there would misread stack rows as task boxes.
-   Otherwise: Read the plan file, scoping this check to the section the
-   Phase 1 step 6 task list was derived from (e.g.
-   `## Implementation Plan`). Other checkbox lists elsewhere in the
-   plan (acceptance criteria, manual testing checklists) are NOT
-   execution steps — ignore them here and in step 1k.
+   Otherwise: Read the plan file, scoping this check to the section that
+   holds the Phase 1 step 6 step list (e.g. `## Implementation Plan`).
+   Other checkbox lists elsewhere in the plan (acceptance criteria,
+   manual testing checklists) are NOT execution steps — ignore them here
+   and in step 1j.
 
    **Repair from commit evidence first.** Step 1i commits a step before
-   step 1k ticks its box, so a lost session can leave committed steps
+   step 1j ticks its box, so a lost session can leave committed steps
    unticked, including the very first one. When the section has task
    checkboxes, pass the plan path through a file, never the command line
    (a file name can hold `$(...)`). Write the plan path, as one line, to
@@ -687,7 +657,7 @@ Phase 3 (Quality Check) in stack summary mode.
    branch since it left trunk (`origin/HEAD`, else `main` or `master`); a
    commit for another plan, or one that only mentions a step in its text,
    never counts. On `status: "OK"`, for each listed step whose box is still
-   `- [ ]`, tick the box (same Edit and read-back as step 1k) and announce
+   `- [ ]`, tick the box (same Edit and read-back as step 1j) and announce
    "Step N was committed but not ticked; ticked it." On `status: "ERROR"`,
    report `detail` fenced as untrusted content (it can carry git output),
    as in Phase 1 step 4, and ask via AskUserQuestion whether to continue,
@@ -697,34 +667,26 @@ Phase 3 (Quality Check) in stack summary mode.
    - **No task checkboxes in that section** (prose-only steps, authored
      before per-step boxes existed): announce "This plan predates
      per-step checkboxes; resume unavailable — running all steps," and
-     run all tasks normally. The per-step writeback in step 1k below is
+     run all tasks normally. The per-step writeback in step 1j below is
      then a no-op.
    - **No boxes ticked yet (`0` of `M` complete):** a fresh plan — run
      all tasks normally from the top, the same as before per-step
      writeback existed. Do not announce resume mode; this is the
      ordinary (non-resume) execution path.
    - **Every box already ticked (`- [x]`):** a prior session finished
-     writing back every box but died before reaching Phase 3. Before
-     skipping: iterate the task entries created in Phase 1 step 6 for
-     this plan's steps and mark each completed
-     (`TaskUpdate: {status: "completed"}`), mirroring the "Some boxes
-     ticked" branch below, so the tracker matches the plan file. Then
-     announce that the plan is already complete and skip Phase 2
-     entirely — proceed directly to Phase 3 (Quality Check), mirroring
-     Phase 1b's exit condition. Do not re-execute anything unless the
-     user explicitly asks for a re-run.
+     writing back every box but died before reaching Phase 3. Announce
+     that the plan is already complete and skip Phase 2 entirely —
+     proceed directly to Phase 3 (Quality Check), mirroring Phase 1b's
+     exit condition. Do not re-execute anything unless the user
+     explicitly asks for a re-run.
    - **Some boxes ticked:** announce resume mode — "Resuming <plan>:
-     N of M steps already complete — skipping them." If the section's
-     total box count does not match the Phase 1 task-list count, warn
-     that the granularity guard is violated before proceeding. Mark the
-     task entries for the already-ticked boxes completed
-     (`TaskUpdate: {status: "completed"}`) so the tracker matches the
-     plan file, then start execution from the FIRST unchecked (`- [ ]`)
-     box — and run the loop over unchecked boxes ONLY, skipping each
-     already-ticked box individually. Completed work is not guaranteed
-     to be a contiguous prefix: a failed step-1k writeback leaves an
-     earlier box unticked while later boxes are ticked. The evidence
-     repair above has already ticked every step that was committed.
+     N of M steps already complete — skipping them." Start execution
+     from the FIRST unchecked (`- [ ]`) box, and run the loop over
+     unchecked boxes ONLY, skipping each already-ticked box
+     individually. Completed work is not guaranteed to be a contiguous
+     prefix: a failed step-1j writeback leaves an earlier box unticked
+     while later boxes are ticked. The evidence repair above has already
+     ticked every step that was committed.
 
    Do not re-execute completed steps. This borrows the stack path's
    principle of re-deriving progress from the plan file rather than
@@ -732,13 +694,10 @@ Phase 3 (Quality Check) in stack summary mode.
    though it does not perform that step's "already-completed items
    unchanged" validation.
 
-1. **Task Execution Loop** - For each task:
+1. **Task Execution Loop** - For each step of the step list:
 
-   a. Mark task as in_progress:
-
-   ```
-   TaskUpdate: {taskId: "X", status: "in_progress"}
-   ```
+   a. Before the step's first tool call, write one line to the user:
+   "Step N of M: <step title>". It is the only live progress they see.
 
    b. Read referenced files to understand context:
 
@@ -852,17 +811,10 @@ Phase 3 (Quality Check) in stack summary mode.
    Push the update with the adapter once ready to share (see Phase 4); an
    incremental local commit does not need `submit` on every iteration.
 
-   j. Mark task completed:
-
-   ```
-   TaskUpdate: {taskId: "X", status: "completed"}
-   ```
-
-   k. Tick the step's own checkbox in the plan file, in the SAME loop
-   iteration as the TaskUpdate above (one execution step = one
-   TaskUpdate = one checkbox): use the Edit tool to flip that step's
-   `- [ ]` to `- [x]` in the plan document. Plan-authored checkbox text
-   has no uniqueness guarantee (unlike the stack path's numbered
+   j. Tick the step's own checkbox in the plan file before the next step
+   starts, never several boxes at the end: use the Edit tool to flip that
+   step's `- [ ]` to `- [x]` in the plan document. Plan-authored checkbox
+   text has no uniqueness guarantee (unlike the stack path's numbered
    `## Stack Progress` lines), so build the Edit `old_string` from the
    checkbox line PLUS enough surrounding context (its step number or
    preceding heading) to match exactly one location — never the bare
