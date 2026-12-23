@@ -977,6 +977,15 @@ SSH
   [ "$(h finish | jq -c .restack)" = '["feat/a"]' ]
 }
 
+@test "a fork's branch named like the starting branch isn't this session's" {
+  jq -c '.number = 3 | .headRefName = "main" | .isCrossRepository = true' "$PRS/1" >"$PRS/3"
+  git push -q origin feat/a:refs/pull/3/head
+  h pin 3 2 1 >/dev/null
+  h begin graphite >/dev/null
+  git checkout -q feat/a
+  h finish | jq -e '.restore.branch == "main" and .restore.inSession == false'
+}
+
 @test "two reviews of one plan on one day get two report files" {
   block="$(awk '/^REPORT_BASE=/ { p = 1 } /^```$/ { p = 0 } p' "$REVIEW")"
   mkdir -p docs/reviews

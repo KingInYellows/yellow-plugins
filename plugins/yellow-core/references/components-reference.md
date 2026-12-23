@@ -352,9 +352,10 @@ than sourced:
   yellow-debt, yellow-devin and yellow-semgrep ship byte-identical copies
   (`tests/integration/run-github-stack-runtime.test.ts`)
 - `session-review-layers.js` — `/flow:review`'s branch bookkeeping. `pin` records
-  the commits under review and lists open PRs it could not read as `unread`. It
-  refuses an `origin` that isn't the PR's repository; `begin` names the Git hooks
-  that would run; `check` allows a checkout, and with `--file` a commit of just
+  the commits under review and lists open PRs it could not read as `unread`. When
+  no remote is known to be the PRs' repository it sets `doubt` and marks every
+  PR unfixable; `begin` refuses a push address that isn't that repository and
+  names the Git hooks that would run; `check` allows a checkout, and with `--file` a commit of just
   those files; `ready`, `committed`, `submitted`, `stop`, `finish` and
   `resume` check one branch at a time and hold the rest of a stack after a
   failure, a closed or retargeted PR, or an unreviewed local branch in it, which

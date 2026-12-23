@@ -23,8 +23,8 @@
  * Output is JSON; `preview` adds the drafts below it. `apply` answers `written`,
  * or `manual` when nothing was saved because the only file is a MEMORY.md that
  * doesn't exist. Exit 0: done. 2: bad
- * input, nothing written. 3: a target changed or the preview was used already.
- * 4: partly written, see `files`.
+ * input, nothing written. 3: a target changed, the preview was used already or
+ * another save is running. 4: partly written, see `files`.
  */
 
 const { execFileSync } = require('child_process');
@@ -753,8 +753,8 @@ function applyLocked({ dir, root }, options, lock) {
   });
   const report = (code, detail) => {
     const some = files.some(isSaved);
-    const done = some ? 'written' : 'manual';
-    const status = code === 0 ? done : some ? 'partial' : 'refused';
+    const saved = some ? 'written' : 'manual';
+    const status = code === 0 ? saved : some ? 'partial' : 'refused';
     return { code: code && some ? 4 : code, head: { status, detail, files } };
   };
   if (unreadable) return report(3, unreadable);

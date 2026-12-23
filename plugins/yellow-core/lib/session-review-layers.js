@@ -1466,7 +1466,7 @@ function finish(run) {
       ? null
       : {
           branch: state.original,
-          inSession: state.layers.some((l) => l.branch === state.original),
+          inSession: pinnedIn(state.layers, state.original),
         };
   const lost =
     restore &&
@@ -1474,7 +1474,9 @@ function finish(run) {
       const head = localHead(state.original);
       if (!head) return `${state.original} is gone`;
       // A branch of this session may have been fixed or restacked since.
-      const own = state.layers.find((l) => l.branch === state.original)?.local;
+      const own = state.layers.find(
+        (l) => !l.fork && l.branch === state.original
+      )?.local;
       if (head !== state.originalHead && head !== own)
         return `${state.original} moved during the review`;
       return overwritten([head]);
