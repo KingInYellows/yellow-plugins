@@ -733,10 +733,12 @@ _debt_todo_list_digest() {
 # digest. Deletes nothing and returns 3 when the set differs from it. A digest of
 # `none` stands for no pending todos, so todos that appeared since are kept too.
 # Each todo is moved aside under its own lock and hashed there before anything is
-# removed, so an edit made after the first check brings all of them back.
+# removed, so an edit made after the first check brings all of them back. Returns 4
+# when one of them can't be put back: its content then stays in the named
+# todos/debt/.debt-delete.* folder, so the caller must stop and not ask again.
 # Usage: debt_delete_pending DIGEST CATEGORY...
 debt_delete_pending() {
-  local approved="${1:-}" now list f hold base held=yes
+  local approved="${1:-}" now list f hold base held=yes stuck=0
   [ $# -ge 2 ] || {
     printf '[debt] Error: name the categories whose pending todos may be deleted\n' >&2; return 1; }
   shift
@@ -765,8 +767,13 @@ debt_delete_pending() {
     base="${f##*/}"
     if [ -e "todos/debt/$base" ] || [ -L "todos/debt/$base" ] || ! mv -- "$f" "todos/debt/$base"; then
       printf '[debt] Warning: %s could not be put back. Its content is in %s\n' "todos/debt/$base" "$f" >&2
+      stuck=$((stuck + 1))
     fi
   done
+  if [ "$stuck" -gt 0 ]; then
+    printf '[debt] Error: the delete stopped and %d pending todo(s) could not be put back. Move them back from %s by hand.\n' "$stuck" "$hold" >&2
+    return 4
+  fi
   rmdir -- "$hold" 2>/dev/null
   printf '[debt] A pending todo changed while it was being deleted. Nothing was deleted.\n' >&2
   return 3

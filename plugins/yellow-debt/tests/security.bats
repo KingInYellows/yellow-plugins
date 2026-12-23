@@ -1042,6 +1042,50 @@ sha16_ref() {
   [ -z "$(find todos -name '.debt-delete.*' -o -name '*.lock')" ]
 }
 
+@test "debt_delete_pending returns 4 when a todo cannot be put back" {
+  require_kislyuk_yq
+  make_todo 001 pending 001-pending-high-one.md
+  make_todo 002 pending 002-pending-high-two.md
+  digest="$(debt_pending_digest complexity)"
+  # Todo 001 is edited just before it is moved, and its name is taken again before
+  # the todos are put back.
+  mv() {
+    [ ! -e "$BATS_TEST_TMPDIR/edited" ] || { command mv "$@"; return; }
+    : > "$BATS_TEST_TMPDIR/edited"
+    printf 'note\n' >> todos/debt/001-pending-high-one.md
+    command mv "$@" && printf 'new\n' > todos/debt/001-pending-high-one.md
+  }
+  run debt_delete_pending "$digest" complexity
+  unset -f mv
+  [ "$status" -eq 4 ]
+  [[ "$output" == *'could not be put back'* && "$output" != *'Nothing was deleted'* ]]
+  [ "$(cat todos/debt/001-pending-high-one.md)" = new ]
+  grep -q '^note$' todos/debt/.debt-delete.*/001-pending-high-one.md
+  [ -f todos/debt/002-pending-high-two.md ]
+  grep -q 'AUDIT_STOPPED' "$PLUGIN_ROOT/agents/synthesis/audit-synthesizer.md"
+  grep -q 'AUDIT_STOPPED' "$PLUGIN_ROOT/commands/debt/audit.md"
+}
+
+@test "debt_delete_pending keeps every todo when a lock or a move fails" {
+  require_kislyuk_yq
+  make_todo 001 pending 001-pending-high-one.md
+  make_todo 002 pending 002-pending-high-two.md
+  digest="$(debt_pending_digest complexity)"
+  mkdir todos/debt/002-pending-high-two.md.lock
+  sleep() { :; }
+  run debt_delete_pending "$digest" complexity
+  unset -f sleep
+  [ "$status" -eq 3 ]
+  # A lock that another run holds is not removed.
+  rmdir todos/debt/002-pending-high-two.md.lock
+  mv() { case "$*" in *.debt-delete.*/002-*) return 1 ;; esac; command mv "$@"; }
+  run debt_delete_pending "$digest" complexity
+  unset -f mv
+  [ "$status" -eq 3 ]
+  [ "$(debt_pending_digest complexity)" = "$digest" ]
+  [ -z "$(find todos -name '.debt-delete.*' -o -name '*.lock')" ]
+}
+
 @test "the synthesizer's delete block keeps the todos without the approved digest (zsh noclobber)" {
   require_zsh
   require_kislyuk_yq

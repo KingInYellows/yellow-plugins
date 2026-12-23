@@ -230,7 +230,10 @@ match resurfaces as a new pending todo.
 #### 5b. Delete the pending todos
 
 Pass the approved value and the categories from Step 5. The block deletes nothing
-when the todos changed since; then stop and return the `AUDIT_NEEDS_APPROVAL` line:
+when the todos changed since: it exits 3. Then stop and return the
+`AUDIT_NEEDS_APPROVAL` line. On exit 4 a todo was moved aside and could not be put
+back: write nothing more and return `AUDIT_STOPPED`, followed by the block's stderr.
+On any other failure, stop and report its stderr:
 
 ```bash
 # lib/validate.sh is bash-only: run this block in bash even when the Bash
