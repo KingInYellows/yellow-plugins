@@ -206,11 +206,45 @@ CASES
   check 'target unreadable'
 }
 
-@test "a bash from the repository is never started" {
+@test "a file and a directory cannot take the same name" {
   codex 2.0.0
   active 2.0.0
-  printf '#!/bin/sh\ntouch "%s/ran"\n' "$TMP" >bash
-  chmod +x bash
+  operations 'create notes' 'edit color.txt' 'create notes/index.md'
+  check 'target unsupported: "notes/index.md" and another path'
+  operations 'create notes/index.md' 'create notes'
+  check 'target unsupported: "notes" and another path'
+  operations 'create notes/index.md' 'create notes-2'
+  check 'target unchanged'
+}
+
+@test "submodules count, other nested repositories do not" {
+  codex 2.0.0
+  active 2.0.0
+  commit() { git -C "$1" add -A && git -C "$1" -c user.name=Fixture -c user.email=test@example.invalid commit -qm 'test: files'; }
+  git init -q "$TMP/module"
+  printf 'x.log\n' >"$TMP/module/.gitignore"
+  echo red >"$TMP/module/file.txt"
+  commit "$TMP/module"
+  git -c protocol.file.allow=always submodule --quiet add "$TMP/module" libs/module
+  git init -q nested
+  echo red >nested/file.txt
+  commit nested
+  TOKEN="$(bash "$PROPOSE" state)"
+  operations 'edit libs/module/file.txt' 'create libs/module/new/a.txt' 'edit color.txt'
+  check 'target unchanged'
+  operations 'create libs/module/x.log'
+  check 'target unsupported: "libs/module/x.log" is ignored by Git'
+  operations 'edit nested/file.txt'
+  check 'target unsupported: "nested/file.txt" is in another repository'
+}
+
+@test "a program from the repository is never started" {
+  codex 2.0.0
+  active 2.0.0
+  for name in bash git cp; do
+    printf '#!/bin/sh\ntouch "%s/ran"\n' "$TMP" >"$name"
+    chmod +x "$name"
+  done
   TOKEN="$(bash "$PROPOSE" state)"
   PATH=".::$PATH" check 'target unchanged'
   [ ! -e "$TMP/ran" ]

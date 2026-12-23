@@ -51,22 +51,23 @@ function locateScript(pluginRoot) {
     .find((file) => fs.existsSync(file));
 }
 
-// Windows looks in the current directory before PATH, so a bare name could
-// start a program from the repository. Use absolute PATH entries only.
+// A relative PATH entry, or the current directory that Windows looks in first,
+// could start a program from the repository. Use absolute entries only.
+const SEARCH = (process.env.PATH || '')
+  .split(path.delimiter)
+  .filter((dir) => path.isAbsolute(dir));
+const env = { ...process.env, PATH: SEARCH.join(path.delimiter) };
+
 function program(name) {
   const file = process.platform === 'win32' ? `${name}.exe` : name;
-  const found = (process.env.PATH || '')
-    .split(path.delimiter)
-    .filter((dir) => path.isAbsolute(dir))
-    .map((dir) => path.join(dir, file))
-    .find((candidate) => {
-      try {
-        fs.accessSync(candidate, fs.constants.X_OK);
-        return fs.statSync(candidate).isFile();
-      } catch {
-        return false;
-      }
-    });
+  const found = SEARCH.map((dir) => path.join(dir, file)).find((candidate) => {
+    try {
+      fs.accessSync(candidate, fs.constants.X_OK);
+      return fs.statSync(candidate).isFile();
+    } catch {
+      return false;
+    }
+  });
   if (!found) throw new Error(`${name} is not on PATH.`);
   return found;
 }
@@ -75,11 +76,12 @@ function git(args, cwd) {
   return spawnSync(program('git'), ['-c', 'core.fsmonitor=false', ...args], {
     cwd,
     encoding: 'utf8',
+    env,
   });
 }
 
-function worktreeRoot() {
-  const top = git(['rev-parse', '--show-toplevel']);
+function worktreeRoot(cwd) {
+  const top = git(['rev-parse', '--show-toplevel'], cwd);
   if (top.status !== 0) throw new Error('this is not a Git working tree.');
   return top.stdout.replace(/\r?\n$/, '');
 }
@@ -104,6 +106,22 @@ function lstat(file) {
   }
 }
 
+// Whether the token covers the repository at `owner`: the worktree itself, or a
+// submodule that .gitmodules names, at any depth.
+function covered(root, owner) {
+  if (owner === root) return true;
+  const parent = worktreeRoot(path.dirname(owner));
+  const paths = git(
+    ['config', '-z', '-f', '.gitmodules', '--get-regexp', '\\.path$'],
+    parent
+  );
+  const name = path.relative(parent, owner).split(path.sep).join('/');
+  return (
+    paths.stdout.split('\0').some((entry) => entry.split('\n')[1] === name) &&
+    covered(root, parent)
+  );
+}
+
 // Why one operation cannot be applied, or null when it can.
 function refusal(root, operation, file) {
   const parts = file.split('/');
@@ -119,21 +137,30 @@ function refusal(root, operation, file) {
   // A linked parent directory would lead the edit somewhere else.
   let parent = root;
   for (const part of parts.slice(0, -1)) {
-    parent = path.join(parent, part);
-    const stat = lstat(parent);
+    const next = path.join(parent, part);
+    const stat = lstat(next);
     if (!stat) break;
     if (!stat.isDirectory()) return 'is not below a regular directory';
+    parent = next;
   }
   const stat = lstat(path.join(root, file));
   if (operation === 'create' && stat) return 'already exists';
   if (operation !== 'create' && !stat) return 'does not exist';
   if (stat && !stat.isFile()) return 'is not a regular file';
-  // Lists untracked files only, which is what the token leaves out.
-  const ignored = git(['check-ignore', '-q', '--', file], root);
+  if (!covered(root, worktreeRoot(parent)))
+    return 'is in another repository that is not a submodule';
+  // Lists untracked files only, which is what the token leaves out. Start in
+  // the file's directory, because Git answers only for its own repository.
+  const ignored = git(
+    ['check-ignore', '-q', '--', path.relative(parent, path.join(root, file))],
+    parent
+  );
   if (ignored.status === 0) return 'is ignored by Git';
   if (ignored.status !== 1) return 'could not be checked by Git';
   return null;
 }
+
+const inside = (file, directory) => file.startsWith(`${directory}/`);
 
 // The reason to refuse the whole proposal, or null.
 function unsupported(root, operationsFile) {
@@ -148,6 +175,8 @@ function unsupported(root, operationsFile) {
     if (!operation)
       return `${JSON.stringify(line)} is not an edit, create or delete.`;
     if (seen.has(file)) return `${JSON.stringify(file)} is listed twice.`;
+    if ([...seen].some((other) => inside(file, other) || inside(other, file)))
+      return `${JSON.stringify(file)} and another path need the same name for a file and a directory.`;
     seen.add(file);
     const reason = refusal(root, operation, file);
     if (reason) return `${JSON.stringify(file)} ${reason}.`;
@@ -171,6 +200,7 @@ function check(pluginRoot, token, startPlace, operationsFile) {
       return unreadable(`no active ${PLUGIN} install has codex-propose.sh.`);
     const run = spawnSync(program('bash'), [script, 'state'], {
       encoding: 'utf8',
+      env,
     });
     const current = (run.stdout || '').trim();
     if (run.status !== 0 || !TOKEN.test(current)) {
