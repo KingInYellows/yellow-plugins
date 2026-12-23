@@ -20,12 +20,5 @@
     "plugins/yellow-ruvector/hooks/scripts/lib/validate.sh"
   ],
   "aliasGuardedCommands": ["ls", "ps", "du", "df", "top"],
-  "allowlist": {
-    "plugins/yellow-core/commands/flow/review.md": {
-      "SHC-001": {
-        "max": 1,
-        "reason": "The refusal is the point: under set -C the redirect creates the report file or fails, so two reviews never share a name"
-      }
-    }
-  }
+  "allowlist": {}
 }

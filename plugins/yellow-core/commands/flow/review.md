@@ -618,7 +618,7 @@ drop `.md`, and write `-` for every character that isn't a letter, a digit, `.`,
 REPORT_BASE="docs/reviews/$(date +%Y-%m-%d)-"'<plan-slug>'"-session-review"
 REPORT_PATH="${REPORT_BASE}.md"
 REPORT_N=2
-until [ ! -e "$REPORT_PATH" ] && [ ! -L "$REPORT_PATH" ] && (set -C; : >"$REPORT_PATH") 2>/dev/null; do
+until [ ! -e "$REPORT_PATH" ] && [ ! -L "$REPORT_PATH" ] && (set -o noclobber; printf '' >"$REPORT_PATH") 2>/dev/null; do
   if [ "$REPORT_N" -gt 99 ]; then
     printf '[session-review] Error: no free report name in docs/reviews/.\n' >&2
     exit 1
