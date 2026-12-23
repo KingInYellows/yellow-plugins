@@ -135,6 +135,11 @@ skill_id() { branch_id "$SKILL_MD" '^issue_id="\$\(printf' branch_name issue_id 
   done
   [[ "$text" == *'`skill: "gt-workflow:smart-submit"` and those `args`'* ]]
   [[ "$text" == *'`skill: "github-stack-submit"` (`github-workflow` plugin) and those `args`'* ]]
+  # A refusal is final: neither the checkout nor the fallback may replace it.
+  [[ "$text" == *'`<branch>` is the branch that the line was settled for'*'do not put the line on that branch'* ]]
+  [[ "$text" == *'If the skill ran and then stopped or failed, do not submit another way'* ]]
+  [ "$(grep -o 'Only if the skill cannot be loaded' <<<"$text" | wc -l)" -eq 2 ]
+  [[ "$text" == *'when the settled line is not there, tell the user which line is missing'* ]]
 }
 
 @test "both submit skills take the settled line and refuse one that does not fit" {
@@ -144,7 +149,7 @@ skill_id() { branch_id "$SKILL_MD" '^issue_id="\$\(printf' branch_name issue_id 
     [[ "$text" == *'`--linear-line <branch> part-of|closes <ISSUE-ID>` or `--linear-line <branch> none`'* ]] || { echo "$f"; false; }
     # The check stands before the first command that stages a file.
     before=${text%%'git add -- "'*}
-    [[ "$before" == *'With `--linear-line`, check it now'*'git branch --show-current'*'^[A-Z]{2,7}-[0-9]{1,6}$'*'stop, commit nothing'* ]] || { echo "$f: check"; false; }
+    [[ "$before" == *'With `--linear-line`, check it now'*'git branch --show-current'*'it is the trunk'*'^[A-Z]{2,7}-[0-9]{1,6}$'*'stop, commit nothing'* ]] || { echo "$f: check"; false; }
     [[ "$text" == *'`Part of <ISSUE-ID>`'*'`Closes <ISSUE-ID>`'* ]] || { echo "$f: lines"; false; }
   done
 }

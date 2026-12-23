@@ -1182,12 +1182,20 @@ step 5. Phase 4 submits the Phase 3 fixes and then summarizes:
 
 3. Delegate to the resolved provider's audit + commit + submit skill. It writes a
    commit of its own, so pass it the Linear line. If no commit has needed the
-   line yet, settle it now with the rule in Phase 1b step 5. Then set `args` to
-   one of these, with the checked-out branch, for either provider:
+   line yet, settle it now with the rule in Phase 1b step 5. `<branch>` is the
+   branch that the line was settled for. If `git branch --show-current` prints
+   another one, stop and report both names: do not put the line on that branch.
+   Then set `args` to one of these, for either provider:
 
    - `--linear-line <branch> part-of <ISSUE-ID>`
    - `--linear-line <branch> closes <ISSUE-ID>`
    - `--linear-line <branch> none` when no ID qualifies or the user declined it
+
+   If the skill ran and then stopped or failed, do not submit another way. Report
+   its reason and ask the user how to go on. After it submits, read
+   `git log -1 --format=%B`. An older provider plugin ignores `--linear-line`, so
+   when the settled line is not there, tell the user which line is missing and
+   that updating the plugin fixes it.
 
    **Graphite:** Invoke the Skill tool with `skill: "gt-workflow:smart-submit"`
    and those `args`.
@@ -1198,9 +1206,9 @@ step 5. Phase 4 submits the Phase 3 fixes and then summarizes:
    - Generate a conventional commit message from the diff
    - Submit via `gt submit --no-interactive`
 
-   **Fallback:** If the Skill invocation fails (skill not found, gt-workflow
-   plugin not installed, or any error), generate a conventional commit message
-   from the changes and submit directly:
+   **Fallback:** Only if the skill cannot be loaded (not found, or gt-workflow is
+   not installed or disabled), generate a conventional commit message from the
+   changes and submit directly:
 
    1. Generate a conventional commit message summarizing the work done, with
       the Linear closing line from Phase 1b step 5 when it applies.
@@ -1223,9 +1231,9 @@ step 5. Phase 4 submits the Phase 3 fixes and then summarizes:
    (`github-workflow` plugin) and those `args` — it stages files individually,
    commits, and submits via the runtime adapter.
 
-   **Fallback:** If the Skill invocation fails (skill not found,
-   github-workflow plugin not installed, or any error), generate a
-   conventional commit message from the changes and submit directly:
+   **Fallback:** Only if the skill cannot be loaded (not found, or
+   github-workflow is not installed or disabled), generate a conventional commit
+   message from the changes and submit directly:
 
    1. Generate a conventional commit message summarizing the work done, with
       the Linear closing line from Phase 1b step 5 when it applies.
