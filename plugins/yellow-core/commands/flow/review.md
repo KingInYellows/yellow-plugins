@@ -436,6 +436,10 @@ After all three dimensions produce findings:
    node "${CLAUDE_PLUGIN_ROOT}/lib/session-review-layers.js" check --run '<run>' '<branch>' --file '<file>' --file '<file>'
    ```
 
+   `retry: true` means that a read failed, for example a lost connection, and
+   that nothing was recorded. Run the same check once more. If it fails that way
+   again, record it with `stop` as below.
+
    Commit only after `OK`, then check the commit:
 
    **Graphite:**
@@ -478,19 +482,20 @@ After all three dimensions produce findings:
 
    **When a step fails** (a command fails, the GitHub `status` isn't `SUCCESS`,
    the tests fail), record it, unless the check above already returned `STOP`
-   for this branch:
+   without `retry` for this branch:
 
    ```bash
    node "${CLAUDE_PLUGIN_ROOT}/lib/session-review-layers.js" stop --run '<run>' '<branch>' --reason '<step and status>'
    ```
 
    Keep the changes where they are: no reset, revert, stash or abort. Report
-   `branch`, `reason`, `resumeAt`, `tree` and the provider's `recoveryAction`.
-   When `resumeAt` is `inspect`, the branch has a commit that wasn't checked:
-   tell the user to look at it before they submit. When it is `remote`, the last
-   restack or submit may have pushed some branches: tell the user to compare
-   them with the remote before they retry. Leave every branch in `blocked`
-   alone. Go on with a branch of another stack only when `tree` is `clean`.
+   `branch`, `reason`, `resumeAt`, `tree`, `gitError` if there is one (what Git
+   couldn't read) and the provider's `recoveryAction`. When `resumeAt` is
+   `inspect`, the branch has a commit that wasn't checked: tell the user to look
+   at it before they submit. When it is `remote`, the last restack or submit may
+   have pushed some branches: tell the user to compare them with the remote
+   before they retry. Leave every branch in `blocked` alone. Go on with a branch
+   of another stack only when `tree` is `clean`.
 
 5. **Restack once and return:**
 

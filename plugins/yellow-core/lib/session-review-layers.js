@@ -19,6 +19,7 @@
  *   check <branch>                   may the provider switch to this branch now?
  *   check <branch> --file <p>...     after `ready`: is the stack still the reviewed one,
  *                                    and are these files all that a commit would hold?
+ *                                    `retry`: a read failed, nothing is recorded
  *   ready <branch>                   is this branch checked out at the reviewed head?
  *   committed <branch> --file <p>... is it one commit with exactly these files?
  *   submitted <branch>               is that commit on the remote?
@@ -50,6 +51,8 @@ const PR_FIELDS =
   'number,state,headRefName,headRefOid,baseRefName,isCrossRepository,url';
 
 class Stop extends Error {}
+/** GitHub, the remote or the provider gave no answer; a second try may get one. */
+class Unread extends Stop {}
 
 /**
  * core.fsmonitor can name a program in the working tree, and `git status` runs
@@ -127,7 +130,7 @@ function contains(head, commit) {
 /** @returns {Map<string, string>} ref name -> commit, read from the remote now */
 function remoteRefs(remote, refs) {
   const res = run('git', ['ls-remote', remote, ...refs]);
-  if (!res.ok) throw new Stop(`could not read ${remote}`);
+  if (!res.ok) throw new Unread(`could not read ${remote}`);
   return new Map(
     res.out
       .split('\n')
@@ -152,7 +155,9 @@ function reviewRemotes() {
   );
 }
 
-const stateDir = () => git('rev-parse', '--absolute-git-dir');
+let gitDir;
+/** Read once, so that a stop can be recorded after Git stopped working. */
+const stateDir = () => (gitDir ??= git('rev-parse', '--absolute-git-dir'));
 const stateFile = (id) =>
   path.join(stateDir(), `yellow-session-review-${id}.json`);
 /**
@@ -235,6 +240,24 @@ const stagedFiles = () =>
   );
 
 /**
+ * Which new files stopped fixes left behind. Files from before a fix are not the
+ * review's. A layer stays `unlisted` until Git could list them.
+ */
+function listLeftover(state) {
+  const layers = state.layers.filter((l) => l.unlisted);
+  if (layers.length === 0) return;
+  const now = newFiles();
+  for (const layer of layers) {
+    state.leftover = [
+      ...(state.leftover || []),
+      ...now.filter((file) => !layer.untracked.includes(file)),
+    ];
+    delete layer.unlisted;
+  }
+  save(state);
+}
+
+/**
  * An unfinished rebase, merge, cherry-pick or revert; changed tracked files; or
  * new files that a stopped fix left behind. Git leaves a submodule's directory
  * alone when it switches branches, so after `begin` a pointer that differs from
@@ -255,6 +278,9 @@ function treeProblem(state, starting = false) {
   if (!starting) status.push('--ignore-submodules=all');
   if (git(...status) !== '' || (!starting && stagedFiles().length > 0))
     return 'tracked files have uncommitted changes';
+  const unlisted = problemOf(() => listLeftover(state));
+  if (unlisted)
+    return `the new files of a stopped fix are unknown (${unlisted})`;
   if (state.leftover?.length) {
     const now = newFiles();
     const left = state.leftover.filter((file) => now.includes(file));
@@ -357,7 +383,7 @@ function openPrs(flag, branch) {
   } catch {
     // Reported below as a failed lookup.
   }
-  throw new Stop(`could not list the open pull requests for ${branch}`);
+  throw new Unread(`could not list the open pull requests for ${branch}`);
 }
 
 /**
@@ -414,7 +440,7 @@ function stackProblem(state, stack) {
     } catch {
       pr = null;
     }
-    if (!pr) return `the lookup of #${l.pr} failed`;
+    if (!pr) throw new Unread(`the lookup of #${l.pr} failed`);
     if (pr.state !== 'OPEN')
       return `#${l.pr} is now ${String(pr.state).toLowerCase()}`;
     if (pr.headRefName !== l.branch || pr.baseRefName !== l.base)
@@ -430,7 +456,8 @@ function stackProblem(state, stack) {
  * what each branch sits on directly.
  */
 function providerStack(provider, branch) {
-  const unread = new Stop(`could not read ${branch}'s stack from ${provider}`);
+  const why = `could not read ${branch}'s stack from ${provider}`;
+  const unread = new Unread(why);
   const res =
     provider === 'graphite'
       ? run('gt', ['state', '--no-interactive'])
@@ -455,7 +482,7 @@ function providerStack(provider, branch) {
         .branches.filter((b) => !b.isMerged)
         .map((b) => b.name);
       const at = names.indexOf(branch);
-      if (at < 0) throw unread;
+      if (at < 0) throw new Stop(why);
       return {
         below: names.slice(0, at),
         others: names.slice(at + 1),
@@ -487,8 +514,8 @@ function providerStack(provider, branch) {
       others: [...stack].filter((b) => !below.includes(b)),
       parents: new Map([branch, ...stack].map((b) => [b, parentsOf(b)])),
     };
-  } catch {
-    throw unread;
+  } catch (error) {
+    throw error instanceof Unread ? error : new Stop(why);
   }
 }
 
@@ -496,7 +523,7 @@ function providerStack(provider, branch) {
  * Why the provider's stack is not the reviewed one. It can hold a branch that
  * only the provider places there, such as an unpublished one that waits for a
  * restack, or link the pinned branches in another way than their PRs do. Run
- * it with `branch` checked out.
+ * it with `branch` checked out. A read that failed is not an answer, so it throws.
  */
 function strangers(state, branch) {
   const pinned = (name) => pinnedIn(state.layers, name);
@@ -540,7 +567,8 @@ function strangers(state, branch) {
       ? `${ahead} below it is not fully on ${state.remote} and is not in this session`
       : null;
   } catch (error) {
-    if (error instanceof Stop) return error.message;
+    if (error instanceof Stop && !(error instanceof Unread))
+      return error.message;
     throw error;
   }
 }
@@ -979,7 +1007,8 @@ function begin(run, provider) {
  * Is this address the repository of the pull requests? Matching refs alone
  * don't prove it, because a mirror has them too. `repo` is host/owner/name.
  * A path or proxy on this machine has no host to compare. An SSH alias has the
- * host that the user's SSH configuration gives it.
+ * host that the user's SSH configuration gives it; one that it doesn't know can
+ * be such a proxy.
  */
 function isRepository(url, repo) {
   if (!repo) return false;
@@ -997,9 +1026,10 @@ function isRepository(url, repo) {
   if (!`/${rest ?? plain}`.endsWith(`/${name.join('/')}`)) return false;
   if (!at || at === host) return true;
   if (/^https?$/.test(scheme)) return ['localhost', '127.0.0.1'].includes(at);
-  if (!at.includes('.') || at.startsWith(`${host}-`)) return true;
   // This only prints the configuration; it connects to nothing.
   const real = /^hostname (.*)$/m.exec(run('ssh', ['-G', '--', at]).out)?.[1];
+  const alias = !at.includes('.') || at.startsWith(`${host}-`);
+  if (alias && (!real || real === at)) return true;
   return [at, real].some((name) => name === host || name === `ssh.${host}`);
 }
 
@@ -1067,13 +1097,15 @@ function layerOf(state, branch) {
 
 /**
  * The problem that `check` returns, or the reason that it could not be made. A
- * lost connection must stop the layer like any other failure.
+ * lost connection must stop the layer like any other failure, unless the caller
+ * can try again and asks to `rethrow` it.
  */
-function problemOf(check) {
+function problemOf(check, rethrow = false) {
   try {
     return check();
   } catch (error) {
-    if (error instanceof Stop) return error.message;
+    if (error instanceof Stop && !(rethrow && error instanceof Unread))
+      return error.message;
     throw error;
   }
 }
@@ -1084,15 +1116,11 @@ function stopLayer(state, layer, reason) {
   layer.step = 'stopped';
   layer.reason = reason;
   // The stop must be recorded, also when Git can't be read any more.
-  const unread = problemOf(() => {
+  const headless = problemOf(() => {
     layer.local = localHead(layer.branch);
-    // Files from before the fix are not the review's; a stopped fix may add some.
-    if (from === 'ready')
-      state.leftover = [
-        ...(state.leftover || []),
-        ...newFiles().filter((file) => !layer.untracked.includes(file)),
-      ];
   });
+  if (from === 'ready') layer.unlisted = true;
+  const unlisted = problemOf(() => listLeftover(state));
   // A commit that failed or never reached its check is looked at first. A
   // provider can also fail after it made one, for example while restacking.
   // A last restack or submit may have changed the remote before it failed.
@@ -1102,13 +1130,14 @@ function stopLayer(state, layer, reason) {
   else if (from === 'committed') layer.resumeAt = 'submit';
   else
     layer.resumeAt =
-      !unread && layer.local === layer.before ? 'commit' : 'inspect';
+      !headless && layer.local === layer.before ? 'commit' : 'inspect';
   save(state);
   return {
     status: 'STOP',
     branch: layer.branch,
     resumeAt: layer.resumeAt,
     reason,
+    ...(headless || unlisted ? { gitError: headless || unlisted } : {}),
     blocked: stackOf(state, layer)
       .filter((l) => l !== layer && l.step !== 'submitted')
       .map((l) => l.branch),
@@ -1163,16 +1192,23 @@ function check(run, branch, files) {
   if (layer.step === 'ready') {
     if (files.length === 0)
       throw new Stop('name every changed file with --file before the commit');
-    const changed = problemOf(() => {
-      if (currentBranch() !== branch || localHead(branch) !== layer.before)
-        return 'another branch or commit was checked out during the fix';
-      return (
-        unnamed(files) ||
-        notReviewed(state, stack) ||
-        stackProblem(state, stack) ||
-        strangers(state, branch)
-      );
-    });
+    let changed;
+    try {
+      changed = problemOf(() => {
+        if (currentBranch() !== branch || localHead(branch) !== layer.before)
+          return 'another branch or commit was checked out during the fix';
+        return (
+          unnamed(files) ||
+          notReviewed(state, stack) ||
+          stackProblem(state, stack) ||
+          strangers(state, branch)
+        );
+      }, true);
+    } catch (error) {
+      if (!(error instanceof Unread)) throw error;
+      // The fix is not committed yet, so stopping here would hold every stack.
+      return { status: 'STOP', branch, reason: error.message, retry: true };
+    }
     return changed
       ? stopLayer(state, layer, changed)
       : { status: 'OK', branch };
