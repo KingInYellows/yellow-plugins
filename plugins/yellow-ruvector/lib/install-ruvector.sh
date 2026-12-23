@@ -342,9 +342,12 @@ yellow_ruvector_drop_lock() {
              done
            done) || :
     [ -n "$held" ] || continue
+    # The stamps go first: once the pid is gone a waiter may take this path, so
+    # only an empty directory is removed after that.
+    rm -f -- "$held"/start.* 2>/dev/null
     # Without -f: a pid file that has just been moved away is a failure.
     rm -- "$held/pid" </dev/null 2>/dev/null || continue
-    yellow_ruvector_unlock_dir "$held" || :
+    rmdir -- "$held" 2>/dev/null || :
     return 0
   done
   return 0

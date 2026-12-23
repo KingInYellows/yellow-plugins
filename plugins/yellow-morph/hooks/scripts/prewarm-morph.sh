@@ -78,7 +78,8 @@ fi
 # lock. All child output → /dev/null to keep the parent's `{"continue":
 # true}` stdout uncorrupted.
 (
-  trap 'yellow_morph_release_install_lock' EXIT INT TERM
+  trap 'yellow_morph_release_install_lock' EXIT
+  trap '' INT TERM # Until the handoff, so that a signal cannot release early.
   # Wait until the parent has put this child's pid in the lock (below). Released
   # earlier, the lock could be another install's when the parent writes. With no
   # handoff the lock names a dead owner, so leave the install to start-morph.sh.
@@ -95,6 +96,7 @@ fi
     [ "$tries" -le 600 ] || exit 0
     sleep 0.1
   done
+  trap 'yellow_morph_release_install_lock' INT TERM
   if ! yellow_morph_do_install; then
     yellow_morph_cleanup_failed_install
   fi

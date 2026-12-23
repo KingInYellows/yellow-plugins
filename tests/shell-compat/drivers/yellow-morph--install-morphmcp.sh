@@ -216,9 +216,10 @@ printf 'prewarm_npm=%s prewarm_left=[%s]\n' "$(cat "$TMPD/prewarm-npm")" "$(find
 printf '#!/bin/sh\nexit 1\n' >| "$TMPD/shim/npm"
 rm -f "$CLAUDE_PLUGIN_DATA"/package*.json
 mkdir -p "$TMPD/slowhook"
-# The hook is slow between starting the child and the handoff.
+# The hook is slow between starting the child and the handoff, and a signal
+# meanwhile does not make the child release.
 # shellcheck disable=SC2016 # The hook copy expands these.
-sed 's/^disown$/disown; sleep 1; ls -d "$CLAUDE_PLUGIN_DATA\/.install.lock" >"$TMPD\/held" 2>\/dev\/null/' \
+sed 's/^disown$/disown; sleep 0.5; kill -TERM "$sub_pid"; sleep 0.5; ls -d "$CLAUDE_PLUGIN_DATA\/.install.lock" >"$TMPD\/held" 2>\/dev\/null/' \
   "$REPO_ROOT/plugins/yellow-morph/hooks/scripts/prewarm-morph.sh" >| "$TMPD/slowhook/prewarm.sh"
 export TMPD
 ( PATH="$TMPD/shim:$PATH"; bash "$TMPD/slowhook/prewarm.sh" </dev/null >/dev/null 2>&1 )

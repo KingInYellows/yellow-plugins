@@ -842,6 +842,22 @@ SH
   [ "$status" -eq 0 ]
 }
 
+@test "a lock taken as soon as the pid is gone keeps its own pid and stamp" {
+  run bash -c '
+    . "$1"; d="$2/x.lock"; mkdir "$d"
+    printf %s "$$" > "$d/pid"; printf old > "$d/start.$$"
+    # A waiter replaces the lock right after the owner removes its pid.
+    rm() {
+      command rm "$@" || return
+      [ "$*" = "-- $d/pid" ] || return 0
+      command rm -rf "$d"; mkdir "$d"; printf 4242 > "$d/pid"; printf new > "$d/start.4242"
+    }
+    yellow_ruvector_drop_lock "$d" "$$"
+    unset -f rm
+    [ "$(cat "$d/pid")" = 4242 ] && [ "$(cat "$d/start.4242")" = new ]' _ "$PLUGIN/lib/install-ruvector.sh" "$(mktemp -d "$BATS_TEST_TMPDIR/c.XXXXXX")"
+  [ "$status" -eq 0 ]
+}
+
 @test "TERM during a stalled npm ci stops npm and releases the install lock at once" {
   nb="$BATS_TEST_TMPDIR/npmbin"; mkdir -p "$nb"
   printf '#!/bin/sh\necho $$ > "%s/npm.pid"\nexec sleep 30\n' "$BATS_TEST_TMPDIR" > "$nb/npm"
