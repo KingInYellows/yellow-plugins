@@ -11,7 +11,8 @@
  * right before it applies the proposal.
  *
  * `place` prints a hash of the worktree root and the checked-out branch, which
- * the token does not hold.
+ * the token does not hold, and then the worktree root. It fails when the state
+ * cannot be read, so that Codex is not started for a proposal nobody can check.
  *
  * <token> is the report's `Target state`. It is compared with a fresh one from
  * yellow-codex's own `scripts/codex-propose.sh state`: the copy beside this
@@ -21,7 +22,8 @@
  *
  * <operations-file> has one `edit <path>`, `create <path>` or `delete <path>`
  * line per file of the proposal, relative to the worktree root. A path that Git
- * ignores is refused, because the token does not cover it.
+ * ignores is refused, because the token does not cover it, and so is one in a
+ * submodule.
  *
  * `check` prints one line and exits 0: `target unchanged`, `target changed`,
  * `target unsupported: <reason>` or `target unreadable: <reason>`. Only the
@@ -106,34 +108,6 @@ function lstat(file) {
   }
 }
 
-// Whether the token covers the repository at `owner`: the worktree itself, or a
-// submodule that .gitmodules names and the index lists, at any depth.
-function covered(root, owner) {
-  if (owner === root) return true;
-  const parent = worktreeRoot(path.dirname(owner));
-  const paths = git(
-    ['config', '-z', '-f', '.gitmodules', '--get-regexp', '\\.path$'],
-    parent
-  );
-  const name = path.relative(parent, owner).split(path.sep).join('/');
-  // For a directory Git lists the entries below it, so compare the whole path.
-  const entries = git(
-    ['--literal-pathspecs', 'ls-files', '-z', '--stage', '--', name],
-    parent
-  );
-  return (
-    entries.stdout
-      .split('\0')
-      .some(
-        (line) =>
-          line.startsWith('160000 ') &&
-          line.slice(line.indexOf('\t') + 1) === name
-      ) &&
-    paths.stdout.split('\0').some((line) => line.split('\n')[1] === name) &&
-    covered(root, parent)
-  );
-}
-
 // The token hashes every file that Git does not ignore. Scratch files inside the
 // worktree would change it on every run, so no proposal could ever be applied.
 function scratchInside(root) {
@@ -188,8 +162,9 @@ function refusal(root, operation, file) {
   if (operation === 'create' && stat) return 'already exists';
   if (operation !== 'create' && !stat) return 'does not exist';
   if (stat && !stat.isFile()) return 'is not a regular file';
-  if (!covered(root, worktreeRoot(parent)))
-    return 'is in another repository that is not a submodule';
+  // The commit of this item would not hold a change in another repository.
+  if (worktreeRoot(parent) !== root)
+    return 'is in a submodule or another repository';
   // Lists untracked files only, which is what the token leaves out. Start in
   // the file's directory, because Git answers only for its own repository.
   const ignored = git(
@@ -210,19 +185,37 @@ function unsupported(root, operationsFile) {
     .split(/\r?\n/)
     .filter(Boolean);
   if (lines.length === 0) return 'the list of operations is empty.';
+  // Some file systems take names that differ only in case for the same file.
   const seen = new Set();
   for (const line of lines) {
     const [, operation, file] = /^(edit|create|delete) (.+)$/.exec(line) || [];
     if (!operation)
       return `${JSON.stringify(line)} is not an edit, create or delete.`;
-    if (seen.has(file)) return `${JSON.stringify(file)} is listed twice.`;
-    if ([...seen].some((other) => inside(file, other) || inside(other, file)))
+    const key = file.normalize('NFC').toLowerCase();
+    if (seen.has(key)) return `${JSON.stringify(file)} is listed twice.`;
+    if ([...seen].some((other) => inside(key, other) || inside(other, key)))
       return `${JSON.stringify(file)} and another path need the same name for a file and a directory.`;
-    seen.add(file);
+    seen.add(key);
     const reason = refusal(root, operation, file);
     if (reason) return `${JSON.stringify(file)} ${reason}.`;
   }
   return null;
+}
+
+function readState(pluginRoot) {
+  const script = locateScript(pluginRoot);
+  if (!script)
+    throw new Error(`no active ${PLUGIN} install has codex-propose.sh.`);
+  const run = spawnSync(program('bash'), [script, 'state'], {
+    encoding: 'utf8',
+    env,
+  });
+  const current = (run.stdout || '').trim();
+  if (run.status !== 0 || !TOKEN.test(current)) {
+    const [line] = (run.stderr || '').trim().split('\n');
+    throw new Error(line || 'codex-propose.sh state failed.');
+  }
+  return current;
 }
 
 function check(pluginRoot, token, startPlace, operationsFile) {
@@ -236,27 +229,18 @@ function check(pluginRoot, token, startPlace, operationsFile) {
     if (place(root) !== startPlace) return 'target changed';
     const reason = unsupported(root, operationsFile || '');
     if (reason) return `target unsupported: ${reason}`;
-    const script = locateScript(pluginRoot);
-    if (!script)
-      return unreadable(`no active ${PLUGIN} install has codex-propose.sh.`);
-    const run = spawnSync(program('bash'), [script, 'state'], {
-      encoding: 'utf8',
-      env,
-    });
-    const current = (run.stdout || '').trim();
-    if (run.status !== 0 || !TOKEN.test(current)) {
-      const [line] = (run.stderr || '').trim().split('\n');
-      return unreadable(line || 'codex-propose.sh state failed.');
-    }
-    return current === token ? 'target unchanged' : 'target changed';
+    return readState(pluginRoot) === token
+      ? 'target unchanged'
+      : 'target changed';
   } catch (error) {
     return unreadable(error.message);
   }
 }
 
 function main([mode, ...args]) {
+  const pluginRoot = path.resolve(__dirname, '..');
   if (mode === 'check') {
-    console.log(check(path.resolve(__dirname, '..'), ...args));
+    console.log(check(pluginRoot, ...args));
     return 0;
   }
   try {
@@ -264,7 +248,9 @@ function main([mode, ...args]) {
     const root = worktreeRoot();
     if (scratchInside(root))
       throw new Error('TMPDIR is inside the working tree and not ignored.');
-    console.log(place(root));
+    // A yellow-codex without this script lets Codex edit the files itself.
+    readState(pluginRoot);
+    console.log(`${place(root)}\n${root}`);
     return 0;
   } catch (error) {
     console.error(`[flow:work] ${error.message}`);

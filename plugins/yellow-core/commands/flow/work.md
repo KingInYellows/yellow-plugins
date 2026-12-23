@@ -411,8 +411,9 @@ in order from bottom (item 1) to top:
        mktemp -d "${TMPDIR:-/tmp}/flow-work-codex-XXXXXX"
      ```
 
-     The first line is `<place>`, the second `<scratch>`. If the block fails,
-     report the reason and ask again without this option. Otherwise spawn
+     The lines are `<place>`, `<root>` and `<scratch>`. If the block fails (an
+     older yellow-codex, for example), report the reason and ask again without
+     this option. Otherwise spawn
      `codex-executor` via
      `Agent(subagent_type="yellow-codex:workflow:codex-executor")` with the error
      context and task description. The report's last line is
@@ -438,18 +439,21 @@ in order from bottom (item 1) to top:
      node "${CLAUDE_PLUGIN_ROOT}/lib/codex-target-state.js" check '<token>' '<place>' '<scratch>/operations'
      ```
 
-     - `target unchanged`: before the first change, read every file that is
+     - `target unchanged`: use the absolute path `<root>/<path>` for every read,
+       edit and write below. Before the first change, read every file that is
        edited or deleted. If a line that a diff removes or keeps is not there, or
        an added line holds a `redacted credential` marker, apply nothing and tell
        the user which change does not fit. Otherwise apply exactly the diffs
        shown: first the edits with the Edit tool, then the new files with the
-       Write tool, last the deletions, from the worktree root, with
-       `mv -- '<path>' '<scratch>/deleted-<n>'`. If one fails, stop there, list the
+       Write tool, last the deletions, each with
+       `(cd -- "$(git rev-parse --show-toplevel)" && mv -- '<path>' '<scratch>/deleted-<n>')`.
+       If one fails, stop there, list the
        changes that were applied, the one that failed and the ones not tried, and
        ask: "Undo the applied changes, or keep them?" Undo only those changes, from the diffs and the
        text you read, never with `git checkout`, `git restore` or `git stash`,
        which would also drop work that is not committed. Move deleted files back
-       from the scratch directory. For a new file, name it and let the user remove
+       the same way, with `mv -n`, so that a file made since then is not
+       overwritten. For a new file, name it and let the user remove
        it, because its path can hold characters that are not safe in a command. When
        all are applied, re-run the tests.
      - `target changed`: apply nothing. Say that the worktree, the branch, the
@@ -460,8 +464,9 @@ in order from bottom (item 1) to top:
      - Anything else, a failed command included: apply nothing, report the
        reason, and ask again with the other options.
 
-     Remove the scratch directory when the rescue ends, whatever the outcome:
-     `rm -rf -- '<scratch>'`.
+     Remove the scratch directory when the rescue ends: `rm -rf -- '<scratch>'`.
+     The exception is an undo that left a `deleted-<n>` file there: keep the
+     directory, and tell the user which file each one is and where it lies.
 
      **Graceful degradation:** If the agent spawn fails (yellow-codex not
      installed), omit this option silently.

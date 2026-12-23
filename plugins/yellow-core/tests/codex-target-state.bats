@@ -17,7 +17,10 @@ setup() {
   git add color.txt
   git -c user.name=Fixture -c user.email=test@example.invalid commit -qm 'test: target'
   TOKEN="$(bash "$PROPOSE" state)"
-  PLACE="$(node "$CORE/lib/codex-target-state.js" place)"
+  codex 1.0.0
+  active 1.0.0
+  PLACE="$(node "$CORE/lib/codex-target-state.js" place | head -1)"
+  rm -r "$MARKET/yellow-codex" "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
   operations 'edit color.txt'
 }
 
@@ -101,7 +104,7 @@ check() { # check <expected prefix> [token] [place]
   git init -q
   TOKEN="$(bash "$PROPOSE" state)"
   [[ "$TOKEN" == unborn:* ]]
-  PLACE="$(node "$CORE/lib/codex-target-state.js" place)"
+  PLACE="$(node "$CORE/lib/codex-target-state.js" place | head -1)"
   check 'target unchanged'
 }
 
@@ -162,7 +165,20 @@ check() { # check <expected prefix> [token] [place]
   [ "$status" -eq 1 ]
 }
 
+@test "place fails when yellow-codex cannot report the state" {
+  run node "$CORE/lib/codex-target-state.js" place
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'no active yellow-codex install has codex-propose.sh'* ]]
+  printf '#!/bin/sh\necho old\n' >"$TMP/old.sh"
+  codex 0.5.0 "$TMP/old.sh"
+  active 0.5.0
+  run node "$CORE/lib/codex-target-state.js" place
+  [ "$status" -eq 1 ]
+}
+
 @test "place refuses a TMPDIR inside the worktree unless Git ignores it" {
+  codex 2.0.0
+  active 2.0.0
   mkdir scratch
   TMPDIR="$TMP/repo/scratch" run node "$CORE/lib/codex-target-state.js" place
   [ "$status" -eq 1 ]
@@ -172,9 +188,9 @@ check() { # check <expected prefix> [token] [place]
   [ "$status" -eq 1 ]
   echo 'scratch/' >.gitignore
   TMPDIR="$TMP/repo/scratch" run node "$CORE/lib/codex-target-state.js" place
-  [ "$output" = "$PLACE" ]
+  [ "$output" = "$PLACE"$'\n'"$TMP/repo" ]
   TMPDIR="$TMP" run node "$CORE/lib/codex-target-state.js" place
-  [ "$output" = "$PLACE" ]
+  [ "$output" = "$PLACE"$'\n'"$TMP/repo" ]
 }
 
 @test "one operation that does not fit refuses the whole proposal" {
@@ -235,16 +251,19 @@ CASES
   check 'target unsupported: "notes/index.md" and another path'
   operations 'create notes/index.md' 'create notes'
   check 'target unsupported: "notes" and another path'
+  operations 'create Notes' 'create notes/index.md'
+  check 'target unsupported: "notes/index.md" and another path'
+  operations 'create Notes' 'create notes'
+  check 'target unsupported: "notes" is listed twice'
   operations 'create notes/index.md' 'create notes-2'
   check 'target unchanged'
 }
 
-@test "submodules count, other nested repositories do not" {
+@test "a file in a submodule or another nested repository is refused" {
   codex 2.0.0
   active 2.0.0
   commit() { git -C "$1" add -A && git -C "$1" -c user.name=Fixture -c user.email=test@example.invalid commit -qm 'test: files'; }
   git init -q "$TMP/module"
-  printf 'x.log\n' >"$TMP/module/.gitignore"
   echo red >"$TMP/module/file.txt"
   commit "$TMP/module"
   git -c protocol.file.allow=always submodule --quiet add "$TMP/module" libs/module
@@ -252,20 +271,11 @@ CASES
   echo red >nested/file.txt
   commit nested
   TOKEN="$(bash "$PROPOSE" state)"
-  operations 'edit libs/module/file.txt' 'create libs/module/new/a.txt' 'edit color.txt'
   check 'target unchanged'
-  operations 'create libs/module/x.log'
-  check 'target unsupported: "libs/module/x.log" is ignored by Git'
-  operations 'edit nested/file.txt'
-  check 'target unsupported: "nested/file.txt" is in another repository'
-  # A .gitmodules entry without an index entry is not part of the token.
-  git config -f .gitmodules submodule.nested.path nested
-  git config -f .gitmodules submodule.nested.url "$TMP/module"
-  TOKEN="$(bash "$PROPOSE" state)"
-  check 'target unsupported: "nested/file.txt" is in another repository'
-  # Neither is one whose only index entry is a repository below it.
-  git update-index --add --cacheinfo "160000,$(git -C nested rev-parse HEAD),nested/inner"
-  check 'target unsupported: "nested/file.txt" is in another repository'
+  for line in 'edit libs/module/file.txt' 'create libs/module/new/a.txt' 'edit nested/file.txt'; do
+    operations 'edit color.txt' "$line"
+    check "target unsupported: \"${line#* }\" is in a submodule or another repository"
+  done
 }
 
 @test "a program from the repository is never started" {
@@ -290,7 +300,7 @@ CASES
 
 @test "/flow:work shows the diff, asks, checks and only then edits" {
   text="$(awk '/Optional Codex rescue/ {p=1} /Graceful degradation/ {p=0} p' "$PLUGIN_DIR/commands/flow/work.md" | tr -s ' \n' ' ')"
-  [[ "$text" == *'lib/codex-target-state.js" place'*'codex-executor'*'last line is `Target state: <token>`'*'yellow-codex before 0.6.0'*'git status --short'*'complete diff'*"Apply Codex's fixes?"*'<scratch>/operations'*'lib/codex-target-state.js" check '*'`target unchanged`: before the first change, read every file'*'redacted credential'*'apply nothing'*'apply exactly'*'Edit tool'*'Write tool'*'deletions'*'If one fails, stop'*'Undo the applied'*'`target changed`: apply nothing'*'`target unsupported`: apply nothing'*'Anything else'*'apply nothing'* ]]
+  [[ "$text" == *'lib/codex-target-state.js" place'*'codex-executor'*'last line is `Target state: <token>`'*'yellow-codex before 0.6.0'*'git status --short'*'complete diff'*"Apply Codex's fixes?"*'<scratch>/operations'*'lib/codex-target-state.js" check '*'`target unchanged`: use the absolute path `<root>/<path>`'*'Before the first change, read every file'*'redacted credential'*'apply nothing'*'apply exactly'*'Edit tool'*'Write tool'*'deletions'*'If one fails, stop'*'Undo the applied'*'`target changed`: apply nothing'*'`target unsupported`: apply nothing'*'Anything else'*'apply nothing'*'Remove the scratch directory'*'keep the directory'* ]]
   # codex-executor must keep ending its report with the line /flow:work reads.
   grep -A1 -F -- '--- end codex-output ---' "$PLUGIN_DIR/../yellow-codex/agents/workflow/codex-executor.md" | grep -q '^Target state: '
 }
