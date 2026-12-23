@@ -432,13 +432,15 @@ state_body() {
   [ "$(jq -c .blockers <<<"$output")" = '["approval_stale"]' ]
 }
 
-@test "CLAUDE-234: fractional seconds order a label and a push in the same second" {
+@test "CLAUDE-363: a label in the push's second is stale whatever the fractions" {
   config 'review_approval_gate: enforce'
-  HEAD_AT=2026-11-02T10:00:00Z SUITE_AT=2026-11-02T10:05:00.700Z \
-    LABELS="[$(lb Test User 2026-11-02T10:05:00.200Z)]" with_files src/a.js
-  run --separate-stderr "$SCRIPT" test/repo 7
-  [ "$status" -eq 1 ]
-  [ "$(jq -c .blockers <<<"$output")" = '["approval_stale"]' ]
+  for at in 2026-11-02T10:05:00.200Z 2026-11-02T10:05:00.900Z; do
+    HEAD_AT=2026-11-02T10:00:00Z SUITE_AT=2026-11-02T10:05:00.700Z \
+      LABELS="[$(lb Test User "$at")]" with_files src/a.js
+    run --separate-stderr "$SCRIPT" test/repo 7
+    [ "$status" -eq 1 ]
+    [ "$(jq -c .blockers <<<"$output")" = '["approval_stale"]' ]
+  done
 }
 
 @test "CLAUDE-234: a label added before the head's push is stale, whatever the commit date" {
@@ -872,6 +874,31 @@ $MOCK_GH_MR_EVENTS"
   run --separate-stderr "$SCRIPT" test/repo 7
   [ "$status" -eq 1 ]
   [ "$(jq -c .blockers <<<"$output")" = '["approval_stale"]' ]
+}
+
+@test "CLAUDE-363: a head forced off the branch and brought back by a plain push has no known arrival time" {
+  config 'review_approval_gate: enforce'
+  LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
+  body=$MOCK_GH_MRA_BODY
+  other=2222222222222222222222222222222222222222
+  forced() { # forced <time> <oid> [<time> <oid>]
+    MOCK_GH_MRA_BODY=$(jq -c --args '.data.repository.pullRequest.timelineItems.nodes = [$ARGS.positional | _nwise(2) | {createdAt:.[0], afterCommit:{oid:.[1]}}]' "$@" <<<"$body")
+    run --separate-stderr "$SCRIPT" test/repo 7
+  }
+  # Head suite 10:01, rewound 10:03, labeled 10:05, then fast-forwarded back.
+  forced 2026-11-02T10:03:00Z "$other"
+  [ "$status" -eq 3 ]
+  [ "$(jq -c .approval.missing <<<"$output")" = '["head_time_unknown"]' ]
+  [ "$(jq -r .approval.humanApproval <<<"$output")" = null ]
+  # Rewound after the label.
+  forced 2026-11-02T10:06:00Z "$other"
+  [ "$status" -eq 3 ]
+  # A rebase before the head was first pushed changes nothing.
+  forced 2026-11-02T09:00:00Z "$other"
+  [ "$status" -eq 0 ]
+  # Forced back to the head: that push has a time, before the label.
+  forced 2026-11-02T10:03:00Z "$other" 2026-11-02T10:04:00Z "$HEAD_SHA"
+  [ "$status" -eq 0 ]
 }
 
 @test "CLAUDE-363: an impossible commit, check suite or force push date leaves the head time unknown" {

@@ -982,7 +982,9 @@ latest change to the label must be an addition by a login in
 `review_approval_humans` whose account type is `User`, with
 `performed_via_github_app` null, in a later second than the head arrived. GitHub
 reports these times in whole seconds, so a label from the same second may
-predate the push and is stale; remove it and add it again.
+predate the push and is stale; remove it and add it again. If a force push took
+the branch off the head and a plain push brought it back, nothing records when
+the head returned, so the label is `head_time_unknown` until a new commit.
 
 - **What it tells apart.** An addition through a GitHub App, such as an agent's
   GitHub tools acting as the owner, never approves.
