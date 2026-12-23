@@ -185,7 +185,8 @@ def report(review):
     folder, name = blocks_after(review, "## Step 11: Persistent Review Document")[:2]
     yield bash(folder)
     path = (yield bash(name.replace("<plan-slug>", "x"))).strip().splitlines()[-1]
-    yield "Write", {"file_path": str(Path(path)), "content": "# Session Review\n\nReported\n"}
+    yield "Read", {"file_path": path}
+    yield "Write", {"file_path": path, "content": "# Session Review\n\nReported\n"}
 
 
 def route(text):

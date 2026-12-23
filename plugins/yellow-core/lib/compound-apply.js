@@ -604,6 +604,8 @@ ${drafted.replace(/\n*$/, '\n')}--- end compound-drafts ${id} ---
  * Run `work` while no other save writes in `folder`. The lock is a folder that
  * holds one file named after its owner, so clearing a dead owner's lock can't
  * remove the one that a third save took meanwhile. Editors don't take it.
+ * An owner on another host can't be asked whether it is alive, so its lock ends
+ * by age. `work` gets a function that tells whether this save still has it.
  */
 function withLock(folder, work) {
   const id = randomBytes(6).toString('hex');
@@ -622,8 +624,8 @@ function withLock(folder, work) {
     const [, host, pid] = /^(.*)\.(\d+)\.[0-9a-f]+$/.exec(owner) || [];
     try {
       const { mtimeMs } = fs.statSync(path.join(lock, owner));
-      if (Date.now() - mtimeMs > LOCK_STALE_MS) return true;
-      if (host === os.hostname()) process.kill(Number(pid), 0);
+      if (host !== os.hostname()) return Date.now() - mtimeMs > LOCK_STALE_MS;
+      process.kill(Number(pid), 0);
       return false;
     } catch (error) {
       return error.code === 'ESRCH';
@@ -661,7 +663,7 @@ function withLock(folder, work) {
     throw error;
   }
   try {
-    return work();
+    return work(() => fs.existsSync(path.join(lock, name)));
   } finally {
     drop(name);
   }
@@ -702,12 +704,13 @@ function publish(target, content, fresh, check) {
 
 function apply(options) {
   const opened = openDir(options.dir);
-  return withLock(inRepo(opened.root, 'docs/solutions'), () =>
-    applyLocked(opened, options)
+  const folder = inRepo(opened.root, 'docs/solutions');
+  return withLock(folder, (held) =>
+    applyLocked(opened, options, { folder, held })
   );
 }
 
-function applyLocked({ dir, root }, options) {
+function applyLocked({ dir, root }, options, lock) {
   const done = path.join(dir, 'applied');
   if (fs.existsSync(done))
     throw new Refusal('this preview was already applied', 3);
@@ -767,15 +770,22 @@ function applyLocked({ dir, root }, options) {
     return report(3, 'a saved file was deleted; do not preview again');
   for (const [i, step] of steps.entries()) {
     if (files[i].state !== 'pending') continue;
-    const write = () =>
+    const write = (held) =>
       publish(locate(step), step.content, step.before === null, () => {
+        if (!lock.held() || !held()) throw new Error('another save took over');
         if (stateOf(step) !== 'pending')
           throw new Error('changed since the preview');
       });
     try {
       // Another worktree can link to the same MEMORY.md.
-      if (step.kind === 'memory') withLock(path.dirname(step.path), write);
-      else write();
+      // Its own link can lead to the folder that this save has locked already.
+      const folder = path.dirname(step.path);
+      if (
+        step.kind === 'memory' &&
+        fs.realpathSync(folder) !== fs.realpathSync(lock.folder)
+      )
+        withLock(folder, write);
+      else write(lock.held);
       files[i].state = 'written';
       recorded.add(sha(step.path));
       try {

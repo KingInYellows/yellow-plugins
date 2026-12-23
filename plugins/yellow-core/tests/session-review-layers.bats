@@ -453,7 +453,7 @@ fix() { # <branch> <text>: the steps of one branch up to its commit
   h pin feat/a feat/b >/dev/null
   [ "$(h begin github | jq -r .remote)" = upstream ]
   git remote remove upstream && git remote remove origin
-  [ "$(h pin feat/a | jq -r .reason)" = '#1 moved while it was read, or fork is another repository' ]
+  [ "$(h pin feat/a | jq -r .reason)" = 'fork reads from an address that is not github.com/acme/app of #1' ]
 }
 
 @test "an unsafe name of the starting branch refuses the fixes" {
@@ -919,6 +919,37 @@ ready_a() { # pins, begins and checks feat/a out
   [ "$(get '.layers[1].from')" = "$(git rev-parse main)" ]
   [ "$(get '[.layers[] | "\(.pr) \(.fixable)"] | join(",")')" = '3 false,1 true,2 true' ]
   [ "$(get '[.aggregates[].branch] | join(",")')" = 'main,feat/b' ]
+}
+
+@test "a mirror is not read for the diffs, whatever the push address is" {
+  mkdir -p "$WORK/mirror/acme" && git clone -q --mirror "$WORK/acme/app.git" "$WORK/mirror/acme/copy.git"
+  git remote set-url origin "$WORK/mirror/acme/copy.git"
+  git remote set-url --push origin "$WORK/acme/app.git"
+  run h pin feat/a feat/b
+  [ "$(get .reason)" = 'origin reads from an address that is not github.com/acme/app of #1' ]
+}
+
+@test "a fork's branch of the same name doesn't hide a stack at the end" {
+  git checkout -q main
+  commit fork-a 'fork' main
+  git push -q origin fork-a:refs/pull/3/head
+  jq -c --arg to "$(git rev-parse fork-a)" '.number = 3 | .headRefOid = $to | .isCrossRepository = true' "$PRS/1" >"$PRS/3"
+  git checkout -q main
+  h pin 3 1 2 >/dev/null
+  h begin graphite >/dev/null
+  fix feat/a 'fixed a'
+  git push -qf origin feat/a feat/a:refs/pull/1/head
+  h submitted feat/a | jq -e '.status == "OK"'
+  [ "$(h finish | jq -c .restack)" = '["feat/a"]' ]
+}
+
+@test "two reviews of one plan on one day get two report files" {
+  block="$(awk '/^REPORT_BASE=/ { p = 1 } /^```$/ { p = 0 } p' "$REVIEW")"
+  mkdir -p docs/reviews
+  for n in 1 2 3 4; do bash -c "$block" >"$WORK/path$n" 3>&- & done
+  wait
+  [ "$(cat "$WORK"/path? | sort -u | wc -l)" -eq 4 ]
+  [ "$(ls docs/reviews | wc -l)" -eq 4 ]
 }
 
 @test "releasing a review that ended never removes the hold of the next one" {

@@ -618,15 +618,19 @@ drop `.md`, and write `-` for every character that isn't a letter, a digit, `.`,
 REPORT_BASE="docs/reviews/$(date +%Y-%m-%d)-"'<plan-slug>'"-session-review"
 REPORT_PATH="${REPORT_BASE}.md"
 REPORT_N=2
-while [ -e "$REPORT_PATH" ] || [ -L "$REPORT_PATH" ]; do
+until [ ! -e "$REPORT_PATH" ] && [ ! -L "$REPORT_PATH" ] && (set -C; : >"$REPORT_PATH") 2>/dev/null; do
+  if [ "$REPORT_N" -gt 99 ]; then
+    printf '[session-review] Error: no free report name in docs/reviews/.\n' >&2
+    exit 1
+  fi
   REPORT_PATH="${REPORT_BASE}-${REPORT_N}.md"
   REPORT_N=$((REPORT_N + 1))
 done
 printf '%s\n' "$REPORT_PATH"
 ```
 
-Write to the printed path, which is always a new file: an earlier report from
-the same day may hold unsaved edits. Content:
+This creates the printed file, empty, so that no other review can take the name
+and no earlier report is replaced. Read it, then Write this content to it:
 
 ```markdown
 # Session Review: <plan title>

@@ -475,6 +475,39 @@ CASES
   done
 }
 
+@test "an old lock of a live save is kept, and one of another host ends by age" {
+  mkdir docs/solutions/.compound-lock
+  sleep 60 3>&- &
+  live=$!
+  touch -d '1 hour ago' "docs/solutions/.compound-lock/$(hostname).$live.aa"
+  report MEMORY_ONLY
+  id="$(approve)"
+  run apply "$id"
+  kill "$live"
+  [[ "$output" == *'another save is running'* ]]
+  rm "docs/solutions/.compound-lock/$(hostname).$live.aa"
+  touch -d '1 hour ago' docs/solutions/.compound-lock/elsewhere.1.aa
+  [ "$(apply "$id" | jq -r .status)" = written ]
+}
+
+@test "a save that lost its lock writes nothing" {
+  report MEMORY_ONLY
+  id="$(approve)"
+  # Another host clears the lock while this save prepares its file.
+  printf 'const fs=require("fs");const w=fs.writeFileSync;fs.writeFileSync=(f,...a)=>{if(String(f).endsWith(".tmp"))fs.rmSync("docs/solutions/.compound-lock",{recursive:true});return w(f,...a)}\n' >"$WORK/lost.js"
+  NODE_OPTIONS="--require $WORK/lost.js" run apply "$id"
+  [[ "$output" == *'another save took over'* ]]
+  [ "$(cat "$MEMORY")" = '# Memory' ]
+}
+
+@test "a MEMORY.md that links into docs/solutions is saved under one lock" {
+  mv "$MEMORY" docs/solutions/MEMORY.md
+  ln -s "$PWD/docs/solutions/MEMORY.md" "$MEMORY"
+  report BOTH
+  [ "$(apply "$(approve)" | jq -r .status)" = written ]
+  grep -q '^## New topic' docs/solutions/MEMORY.md
+}
+
 @test "concepts refine in place, add new terms and leave other entries alone" {
   report DOC_ONLY '[{"term":"Gate","definition":"New words."},{"term":"probe","definition":"A check."}]'
   run preview

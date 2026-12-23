@@ -618,6 +618,15 @@ function findRemote(remotes, layers) {
   let failed = null;
   let moved = null;
   for (const name of remotes) {
+    // The bases and diffs come from here, so a mirror of the PRs won't do.
+    const url = git('remote', 'get-url', name);
+    const other = layers.find((l) => !isRepository(url, l.repo));
+    if (other) {
+      failed =
+        failed ||
+        `${name} reads from an address that is not ${other.repo || 'known to be the repository'} of #${other.pr}`;
+      continue;
+    }
     let found;
     try {
       found = remoteRefs(name, refs);
@@ -1388,8 +1397,9 @@ function finish(run) {
   const roots = new Set();
   for (const layer of state.layers) {
     const stack = stackOf(state, layer);
-    if (roots.has(stack[0].branch)) continue;
-    roots.add(stack[0].branch);
+    // By PR: a fork's branch can have the same name as one of the stack.
+    if (roots.has(stack[0].pr)) continue;
+    roots.add(stack[0].pr);
     if (!stack.some((l) => l.step === 'submitted' || l.last)) continue;
     const stopped = stack.find((l) => l.step === 'stopped');
     if (problem || stopped) {
