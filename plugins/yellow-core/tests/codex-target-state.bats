@@ -293,7 +293,9 @@ CASES
   echo x >new.txt
   rm color.txt
   undo 'undo allowed'
+  # An edit that failed because its file is gone doesn't hold back the others.
   mv dir "$TMP/elsewhere"
+  undo 'undo allowed'
   ln -s "$TMP/elsewhere" dir
   undo 'undo refused: "dir/a.txt" is not below a regular directory.'
   rm dir

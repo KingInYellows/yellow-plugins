@@ -140,6 +140,8 @@ function namesGitDirectory(part) {
   return name === '.git' || /^git~\d+$/.test(name);
 }
 
+const MISSING = 'does not exist';
+
 // Why one operation cannot be applied, or null when it can.
 function refusal(root, operation, file) {
   // On Windows a backslash separates directories and a colon names a drive or a
@@ -178,7 +180,7 @@ function refusal(root, operation, file) {
   }
   const stat = lstat(path.join(root, file));
   if (operation === 'create' && stat) return 'already exists';
-  if (operation !== 'create' && !stat) return 'does not exist';
+  if (operation !== 'create' && !stat) return MISSING;
   if (stat && !stat.isFile()) return 'is not a regular file';
   // The commit of this item would not hold a change in another repository.
   if (worktreeRoot(parent) !== root)
@@ -263,7 +265,9 @@ function undo(startPlace, operationsFile) {
       // New and deleted files are left to the user.
       const [, file] = /^edit (.+)$/.exec(line) || [];
       const reason = file && refusal(root, 'edit', file);
-      if (reason) return refused(`${JSON.stringify(file)} ${reason}.`);
+      // A missing file has nothing to undo. It can be why the apply stopped.
+      if (reason && reason !== MISSING)
+        return refused(`${JSON.stringify(file)} ${reason}.`);
     }
     return 'undo allowed';
   } catch (error) {
