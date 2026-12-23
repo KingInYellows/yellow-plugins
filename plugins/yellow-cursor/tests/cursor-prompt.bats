@@ -58,6 +58,16 @@ SH
   [ ! -e "$NODE_ARGS" ]
 }
 
+@test "a follow-up sends the prompt, needs no key, and deletes the file" {
+  printf -- '--use $(touch pwned)\n' >"$FILE"
+  run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1
+  [ "$status" -eq 0 ]
+  [ ! -e pwned ]
+  mapfile -d '' -t args <"$NODE_ARGS"
+  [ "${args[*]}" = 'follow-up --yes --agent-id bc-1 --prompt=--use $(touch pwned)' ]
+  [ ! -e "$FILE" ]
+}
+
 @test "a missing, empty or foreign file is refused" {
   run bash "$SCRIPT" delegate "$FILE" --dry-run
   [ "$status" -eq 2 ]

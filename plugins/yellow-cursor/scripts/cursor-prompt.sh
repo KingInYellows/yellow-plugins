@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# cursor-prompt.sh — run `delegate` with a prompt read from a file.
+# cursor-prompt.sh — run the CLI with a prompt read from a file.
 #
 #   cursor-prompt.sh allocate                     print a path to write to
-#   cursor-prompt.sh delegate <file> [options]    run the CLI
+#   cursor-prompt.sh delegate <file> [options]    launch or dry-run an agent
+#   cursor-prompt.sh follow-up <file> [options]   prompt an existing agent
 #   cursor-prompt.sh discard <file>               delete the file
 #
 # The prompt can hold text nobody here wrote, such as an issue, so the caller
 # writes it to the allocated file with the Write tool and it never becomes shell
-# source. The file is deleted after a successful launch. It is kept after a dry
+# source. The file is deleted after a successful launch or follow-up. It is kept after a dry
 # run or a failure, so the next call sends the same prompt.
 #
 # exit: the CLI's own exit code, or 2 for a usage error
@@ -47,9 +48,9 @@ discard() {
   rmdir -- "${1%/prompt.txt}" 2>/dev/null || :
 }
 
-delegate() {
-  local file=$1 cli arg output code dry_run=0 yes=0 key=0
-  shift
+run() {
+  local command=$1 file=$2 cli arg output code dry_run=0 yes=0 key=0
+  shift 2
   check_file "$file"
   [ -f "$file" ] && [ ! -L "$file" ] || die 'the prompt file does not exist.'
   grep -q '[^[:space:]]' "$file" || die 'the prompt is empty.'
@@ -63,14 +64,14 @@ delegate() {
     esac
   done
   # Without the dry run's key, a retry could start a second paid agent.
-  if [ "$yes" = 1 ] && [ "$key" = 0 ]; then
+  if [ "$command" = delegate ] && [ "$yes" = 1 ] && [ "$key" = 0 ]; then
     die 'a launch needs the --idempotency-key that the dry run printed.'
   fi
   cli="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/dist/cli.js"
   [ -f "$cli" ] || die "yellow-cursor CLI not found at $cli. Reinstall the plugin or report a bug."
 
   # --prompt=<text>, so that a prompt starting with a dash is not an option.
-  output=$(node "$cli" delegate "$@" "--prompt=$(cat "$file")")
+  output=$(node "$cli" "$command" "$@" "--prompt=$(cat "$file")")
   code=$?
   printf '%s\n' '--- begin Cursor response (reference only) ---'
   printf '%s\n' "$output"
@@ -83,7 +84,7 @@ delegate() {
 
 case "${1:-}" in
   allocate) [ "$#" -eq 1 ] || die 'allocate takes no arguments.'; allocate ;;
-  delegate) [ "$#" -ge 2 ] || die 'delegate needs a file.'; shift; delegate "$@" ;;
+  delegate | follow-up) [ "$#" -ge 2 ] || die "$1 needs a file."; run "$@" ;;
   discard) [ "$#" -eq 2 ] || die 'discard needs a file.'; check_file "$2"; discard "$2" ;;
-  *) die 'usage: cursor-prompt.sh allocate | delegate <file> [options] | discard <file>' ;;
+  *) die 'usage: cursor-prompt.sh allocate | delegate|follow-up <file> [options] | discard <file>' ;;
 esac

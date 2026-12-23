@@ -177,8 +177,8 @@ reports authentication unverified; it is not authenticated remote acceptance.
 
 - Every command builds its CLI invocation as a bash array
   (`args=(...); node "$CLI" "${args[@]}"`) — never string-interpolated — and
-  quotes every variable. `/cursor:delegate` instead writes the prompt to a file
-  and runs `scripts/cursor-prompt.sh`, because a prompt can hold text nobody
+  quotes every variable. `/cursor:delegate` and `/cursor:follow-up` instead write
+  the prompt to a file and run `scripts/cursor-prompt.sh`, because a prompt can hold text nobody
   here wrote and shell variables do not carry over between Bash calls.
 - Mutating operations (`delegate`, `follow-up`, `cancel`, `archive`,
   `unarchive`) always confirm via `AskUserQuestion` before the command itself
