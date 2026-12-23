@@ -90,7 +90,7 @@ send() {
 
   printf 'curl_exit=%s http_code=%s\n' "$curl_exit" "$http_code"
   printf '%s\n' '--- begin Devin response (reference only) ---'
-  printf '%s\n' "$body" | redact
+  printf '%s\n' "$body" | redact | sed -e 's/--- begin/[ESCAPED] begin/g' -e 's/--- end/[ESCAPED] end/g'
   printf '%s\n' '--- end Devin response ---'
   case "$curl_exit:$http_code" in
     0:2??) discard "$file" ;;
@@ -99,7 +99,7 @@ send() {
 }
 
 comment() {
-  local file=$1 pr=$2 repo=$3 text
+  local file=$1 pr=$2 repo=$3 text marker posted
   check_text "$file"
   [[ "$pr" =~ ^[1-9][0-9]*$ ]] || die 'the PR number is malformed.'
   [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die 'the repository is not owner/name.'
@@ -109,7 +109,19 @@ comment() {
   case "$text" in '@devin '*) ;; *) text="@devin $text" ;; esac
   # Overwrite the file first, so that a failed post keeps no token on disk.
   printf '%s\n' "$text" >"$file" || exit 1
-  gh pr comment "$pr" --repo "$repo" --body-file - <"$file" || exit 1
+
+  # A post can succeed and still report a failure. The allocated directory's
+  # name marks the comment, so a retry finds it instead of posting it again.
+  marker="${file%/message.txt}"
+  marker="<!-- ${marker##*/} -->"
+  posted=$(gh api --paginate "repos/$repo/issues/$pr/comments?per_page=100" --jq '.[].body') ||
+    die 'could not read the PR comments; nothing was posted.' 1
+  if grep -qF -- "$marker" <<<"$posted"; then
+    printf 'The comment is already on the PR; it was not posted again.\n'
+  else
+    { cat "$file"; printf '\n%s\n' "$marker"; } |
+      gh pr comment "$pr" --repo "$repo" --body-file - || exit 1
+  fi
   discard "$file"
 }
 

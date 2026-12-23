@@ -23,6 +23,10 @@ exit "${CURL_EXIT:-0}"
 SH
   cat >"$T/bin/gh" <<'SH'
 #!/bin/sh
+if [ "$1" = api ]; then
+  cat "$T/existing" 2>/dev/null
+  exit "${GH_API_EXIT:-0}"
+fi
 printf '%s ' "$@" >"$T/gh-args"
 cat >"$T/comment"
 exit "${GH_EXIT:-0}"
@@ -108,14 +112,14 @@ SH
   [ "$status" -eq 0 ]
   [ ! -e pwned ]
   [ "$(cat "$T/gh-args")" = 'pr comment 12 --repo acme/app --body-file - ' ]
-  [ "$(cat "$T/comment")" = '@devin found ***REDACTED*** and ***REDACTED*** $(touch pwned)' ]
+  [ "$(head -n 1 "$T/comment")" = '@devin found ***REDACTED*** and ***REDACTED*** $(touch pwned)' ]
   [ ! -e "$FILE" ]
 
   FILE=$(bash "$SCRIPT" allocate)
   printf '@devin fix cog_abc\n' >"$FILE"
   GH_EXIT=1 run bash "$SCRIPT" comment "$FILE" 12 acme/app
   [ "$status" -eq 1 ]
-  [ "$(cat "$T/comment")" = '@devin fix ***REDACTED***' ]
+  [ "$(head -n 1 "$T/comment")" = '@devin fix ***REDACTED***' ]
   [ "$(cat "$FILE")" = '@devin fix ***REDACTED***' ]
 }
 
@@ -127,4 +131,22 @@ SH
   [ "$status" -eq 1 ]
   run grep -r cog_abc .git/tmp
   [ "$status" -eq 1 ]
+}
+
+@test "a retry after a post that landed does not post again" {
+  GH_EXIT=1 run bash "$SCRIPT" comment "$FILE" 12 acme/app
+  [ "$status" -eq 1 ]
+  mv "$T/comment" "$T/existing"
+  run bash "$SCRIPT" comment "$FILE" 12 acme/app
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'already on the PR'* ]]
+  [ ! -e "$T/comment" ]
+  [ ! -e "$FILE" ]
+}
+
+@test "nothing is posted when the PR comments cannot be read" {
+  GH_API_EXIT=1 run bash "$SCRIPT" comment "$FILE" 12 acme/app
+  [ "$status" -eq 1 ]
+  [ ! -e "$T/comment" ]
+  [ -f "$FILE" ]
 }

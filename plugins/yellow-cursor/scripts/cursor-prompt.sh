@@ -62,18 +62,19 @@ fingerprint() {
 }
 
 discard() {
-  rm -f -- "$1" "${1%/prompt.txt}/plan"
+  rm -f -- "$1" "${1%/prompt.txt}/plan" "${1%/prompt.txt}/key"
   rmdir -- "${1%/prompt.txt}" 2>/dev/null || :
 }
 
 run() {
-  local command=$1 file=$2 cli arg output code plan prompt dry_run=0 yes=0 key=
+  local command=$1 file=$2 cli arg output code plan saved_key prompt dry_run=0 yes=0 key=
   shift 2
   check_file "$file"
   [ -f "$file" ] && [ ! -L "$file" ] || die 'the prompt file does not exist.'
   grep -q '[^[:space:]]' "$file" || die 'the prompt is empty.'
   [ "$(tr -d '\0' <"$file" | wc -c)" -eq "$(wc -c <"$file")" ] || die 'the prompt holds a NUL byte.'
   plan="${file%/prompt.txt}/plan"
+  saved_key="${file%/prompt.txt}/key"
   for arg in "$@"; do
     [ "$key" != next ] || key=$arg
     case "$arg" in
@@ -92,6 +93,10 @@ run() {
     [ "$(printf '%s\n' "$key"; fingerprint "$file" "$@")" = "$(cat "$plan")" ] ||
       die 'the prompt, options or --idempotency-key differ from the dry run.'
   fi
+  # A follow-up has no dry run, so its key is known only after the first try.
+  if [ "$command" = follow-up ] && [ -s "$saved_key" ] && [ "$key" != "$(cat "$saved_key")" ]; then
+    die "an earlier try used --idempotency-key '$(cat "$saved_key")'; pass the same one."
+  fi
   cli="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/dist/cli.js"
   [ -f "$cli" ] || die "yellow-cursor CLI not found at $cli. Reinstall the plugin or report a bug."
 
@@ -101,7 +106,7 @@ run() {
   output=$(node "$cli" "$command" "$@" "--prompt=${prompt%x}")
   code=$?
   printf '%s\n' '--- begin Cursor response (reference only) ---'
-  printf '%s\n' "$output"
+  printf '%s\n' "$output" | sed -e 's/--- begin/[ESCAPED] begin/g' -e 's/--- end/[ESCAPED] end/g'
   printf '%s\n' '--- end Cursor response ---'
   if [ "$(printf '%s' "$output" | jq -r '.ok' 2>/dev/null)" = true ]; then
     if [ "$dry_run" = 1 ]; then
@@ -109,6 +114,9 @@ run() {
     else
       discard "$file"
     fi
+  elif [ "$command" = follow-up ]; then
+    key=$(printf '%s' "$output" | jq -r '.idempotencyKey // empty' 2>/dev/null)
+    [ -z "$key" ] || printf '%s\n' "$key" >"$saved_key"
   fi
   exit "$code"
 }

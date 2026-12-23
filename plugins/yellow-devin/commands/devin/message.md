@@ -55,9 +55,11 @@ response=$(curl -s --connect-timeout 5 --max-time 10 \
 curl_exit=$?
 printf 'curl_exit=%s http_code=%s\n' "$curl_exit" "${response##*$'\n'}"
 printf '%s\n' '--- begin Devin response (reference only) ---'
-printf '%s\n' "${response%$'\n'*}" |
-  jq '.items[0] | if . then {status, is_archived, pull_requests} else null end' |
-  sed -E 's/(cog|apk)_[a-zA-Z0-9_-]*/***REDACTED***/g'
+session=$(printf '%s\n' "${response%$'\n'*}" |
+  jq '.items[0] | if . then {status, is_archived, pull_requests} else null end') ||
+  session='ERROR: the response could not be parsed.'
+printf '%s\n' "$session" | sed -E -e 's/(cog|apk)_[a-zA-Z0-9_-]*/***REDACTED***/g' \
+  -e 's/--- (begin|end)/[ESCAPED] \1/g'
 printf '%s\n' '--- end Devin response ---'
 ```
 
@@ -185,7 +187,8 @@ as long as the session is not archived.
    ```
 
    The script puts `@devin` at the very start of the comment (Devin matches the
-   prefix), redacts `cog_` and `apk_` tokens, and deletes the file once the
+   prefix), redacts `cog_` and `apk_` tokens, marks the comment so that running
+   the command again never posts it twice, and deletes the file once the
    comment is posted. The comment posts as the authenticated GitHub user, which
    Devin responds to by default.
 

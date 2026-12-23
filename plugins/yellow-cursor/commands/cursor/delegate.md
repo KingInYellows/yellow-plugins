@@ -65,7 +65,7 @@ Write the prompt to the printed path with the `Write` tool, exactly as given.
 Then run the dry run. Put the printed path, the repository and each option the
 user gave between the single quotes, and leave out every option that was not
 given. If one of these values contains a single quote or a line break, stop and
-ask for a corrected value.
+ask for a corrected value. Add `--no-auto-create-pr` only if the user gave it.
 
 ```bash
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/cursor-prompt.sh" delegate \
@@ -75,7 +75,6 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/cursor-prompt.sh" delegate \
   --model 'YELLOW_TODO_MODEL' \
   --idempotency-key 'YELLOW_TODO_KEY' \
   --max-active 'YELLOW_TODO_MAX_ACTIVE' \
-  --no-auto-create-pr \
   --linear-issue 'YELLOW_TODO_LINEAR_ISSUE' \
   --calling-host 'YELLOW_TODO_CALLING_HOST'
 ```
@@ -103,6 +102,7 @@ From the dry-run's `ok:true` response, show the user:
 - **Repository:** `repository`
 - **Starting ref:** `startingRef` (if set)
 - **Model:** `model` (if set, else "Cursor default")
+- **Pull request:** "No automatic PR", if `--no-auto-create-pr` was given
 - **Billing:** "This launches a paid Cursor Cloud Agent run."
 
 Then AskUserQuestion:

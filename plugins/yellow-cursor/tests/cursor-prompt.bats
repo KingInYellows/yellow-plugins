@@ -115,3 +115,15 @@ SH
   [ "$status" -eq 0 ]
   [[ "$output" == *'"ok":true'* || "$output" == *'"ok": true'* ]]
 }
+
+@test "a follow-up retry must reuse the key of the failed try" {
+  printf 'go on\n' >"$FILE"
+  NODE_OUT='{"ok":false,"idempotencyKey":"k9"}' NODE_EXIT=1 run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1
+  [ "$status" -eq 1 ]
+  run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1
+  [ "$status" -eq 2 ]
+  [[ "$output" == *k9* ]]
+  run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1 --idempotency-key k9
+  [ "$status" -eq 0 ]
+  [ ! -e "${FILE%/prompt.txt}" ]
+}
