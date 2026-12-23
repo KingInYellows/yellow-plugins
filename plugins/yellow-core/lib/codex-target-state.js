@@ -131,11 +131,15 @@ function covered(root, owner) {
 // worktree would change it on every run, so no proposal could ever be applied.
 function scratchInside(root) {
   if (!process.env.TMPDIR) return false;
-  const file = path.join(fs.realpathSync(process.env.TMPDIR), 'x');
-  const relative = path.relative(fs.realpathSync(root), file);
+  const base = fs.realpathSync(process.env.TMPDIR);
+  const relative = path.relative(fs.realpathSync(root), base);
   if (path.isAbsolute(relative) || relative.split(path.sep)[0] === '..')
     return false;
-  return git(['check-ignore', '-q', '--', file], root).status !== 0;
+  // The directories that codex-propose.sh and /flow:work create there.
+  return ['codex-propose-XXXXXX/', 'flow-work-codex-XXXXXX/'].some(
+    (name) =>
+      git(['check-ignore', '-q', '--', `${base}/${name}`], root).status !== 0
+  );
 }
 
 // Whether a path component can name the Git directory. Windows ignores dots and

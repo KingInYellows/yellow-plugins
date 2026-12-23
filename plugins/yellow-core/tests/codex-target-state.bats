@@ -167,6 +167,9 @@ check() { # check <expected prefix> [token] [place]
   TMPDIR="$TMP/repo/scratch" run node "$CORE/lib/codex-target-state.js" place
   [ "$status" -eq 1 ]
   [[ "$output" == *'TMPDIR is inside the working tree'* ]]
+  printf 'x\ncodex-propose-*/\n' >.gitignore
+  TMPDIR="$TMP/repo/scratch" run node "$CORE/lib/codex-target-state.js" place
+  [ "$status" -eq 1 ]
   echo 'scratch/' >.gitignore
   TMPDIR="$TMP/repo/scratch" run node "$CORE/lib/codex-target-state.js" place
   [ "$output" = "$PLACE" ]
