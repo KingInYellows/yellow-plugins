@@ -229,6 +229,7 @@ describe('doc-draft', () => {
   });
 
   it('refuses a document edited just before the swap', () => {
+    chmodSync(join(repo, 'README.md'), 0o640);
     const { draft, plan } = start('README.md').out;
     writeFileSync(draft, 'new\n');
     preview(plan);
@@ -240,6 +241,7 @@ describe('doc-draft', () => {
       `const fs = require('fs'); const set = fs.chmodSync;
        fs.chmodSync = (name, mode) => {
          set(name, mode);
+         if ((mode & 0o777) !== 0o640) return;
          fs.writeFileSync(${JSON.stringify(file)}, 'edited by the user\\n');
        };`
     );

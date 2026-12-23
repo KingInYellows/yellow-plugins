@@ -103,14 +103,26 @@ if [ -n "$SCOPE_ARG" ]; then
       exit 1
       ;;
   esac
+  # A submodule or nested clone has its own history, where the ref differs.
+  if [ "$(git -C "$SCOPE_PATH" rev-parse --show-toplevel 2>/dev/null)" != "$repo_top" ]; then
+    printf '[docs:refresh] Error: path belongs to another git repository: %s\n' "$SCOPE_ARG" >&2
+    exit 1
+  fi
 fi
 
-# The patterns are quoted so the shell does not expand them. They apply below the
-# folder that `-C` names, which is what limits the diff to the scope.
-ALL_CHANGED=$(git -C "$SCOPE_PATH" diff --name-only "$REF"...HEAD -- \
-  '*.ts' '*.tsx' '*.js' '*.jsx' '*.py' '*.rs' '*.go' '*.java' '*.kt' '*.c' \
-  '*.cc' '*.cpp' '*.h' '*.hpp' '*.rb' '*.swift' '*.scala' '*.proto' \
-  '*.graphql' '*.sql' '*.yaml' '*.yml' '*.toml' '*.json' \
+# Patterns start at the repository root. Glob characters in the folder name are
+# escaped, so they match only themselves.
+SCOPE_GLOB=""
+if [ "$SCOPE_PATH" != "$repo_top" ]; then
+  SCOPE_GLOB="$(printf '%s' "${SCOPE_PATH#"$repo_top"/}" | sed 's/[][*?\\]/\\&/g')/"
+fi
+set --
+for ext in ts tsx js jsx py rs go java kt c cc cpp h hpp rb swift scala proto \
+  graphql sql yaml yml toml json; do
+  set -- "$@" ":(top)${SCOPE_GLOB}*.${ext}"
+done
+ALL_CHANGED=$(git -C "$repo_top" -c diff.relative=false diff --name-only \
+  "$REF"...HEAD -- "$@" \
   ':(top,exclude)package-lock.json' ':(top,exclude)pnpm-lock.yaml' \
   ':(top,exclude)yarn.lock' ':(top,exclude)go.sum' \
   ':(top,exclude)Cargo.lock' ':(top,exclude)poetry.lock' \
@@ -133,8 +145,8 @@ printf '%s\n' "$ALL_CHANGED" | head -200
 
 If the block exits with an error, stop the command.
 
-If the repo uses a source extension not listed above, expand the pathspecs based
-on the detected project structure before concluding that there were no
+If the repo uses a source extension not listed above, add it to the `ext` list,
+based on the detected project structure, before concluding that there were no
 doc-relevant source changes.
 
 If there are no changed files, report: "No source code changes since {ref}.
