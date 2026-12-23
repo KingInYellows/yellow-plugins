@@ -128,12 +128,15 @@ function readPlan(file) {
   return { plan, dir, target, current, draft: path.join(dir, 'draft.md') };
 }
 
-// Puts the provenance comment after any front matter, or updates the one that is
+// Puts the provenance comment after any YAML (`---`) or TOML (`+++`) front
+// matter, which site generators read only at the top of the file, or updates the one that is
 // already there. A comment elsewhere, such as in a code sample, stays as it is.
 function stamp(text, comment) {
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
   const front =
-    /^\uFEFF?(?:---\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$))?/.exec(text)[0];
+    /^\uFEFF?(?:(---|\+\+\+)\r?\n(?:[\s\S]*?\r?\n)?\1[ \t]*(?:\r?\n|$))?/.exec(
+      text
+    )[0];
   const rest = text.slice(front.length).replace(/^(?:[ \t]*\r?\n)+/, '');
   if (PROVENANCE.test(rest)) {
     const at = text.length - rest.length;
@@ -187,6 +190,11 @@ function preview(planFile) {
     if (run.status !== 1) fail('The diff could not be made.');
     shown = run.stdout.slice(run.stdout.indexOf('\n@@') + 1);
   }
+  // Text that already looks like an escaped marker must not pass for one.
+  shown = shown.replace(
+    /\[(?=(?:LITERAL )*ESCAPED \d+ hyphens\])/g,
+    '[LITERAL '
+  );
   // Keep the hyphen count, so a change to a fence marker itself stays visible.
   const escape = (_, hyphens, rest) =>
     `[ESCAPED ${hyphens.length} hyphens]${rest}`;
@@ -213,6 +221,18 @@ function preview(planFile) {
   });
 }
 
+// Gives the private file `staged` the access control list and extended
+// attributes of `target`, where the system's `cp` can copy them. GNU `cp` needs
+// `--preserve=all`; for others `-p` copies what they support. The text that comes
+// along is replaced by the caller.
+function copyAttributes(target, staged) {
+  for (const flag of ['--preserve=all', '-p']) {
+    const run = spawnSync('cp', [flag, '--', target, staged]);
+    if (run.status === 0) break;
+  }
+  fs.chmodSync(staged, 0o600);
+}
+
 function save(planFile) {
   const { plan, dir, target, current, draft } = readPlan(planFile);
   const data = readDoc(draft);
@@ -231,7 +251,9 @@ function save(planFile) {
       // still lost, because no portable call compares and replaces in one step.
       const { mode } = fs.lstatSync(target);
       process.once('exit', () => fs.rmSync(staged, { force: true }));
-      fs.writeFileSync(staged, data, { flag: 'wx', mode: 0o600 });
+      fs.writeFileSync(staged, '', { flag: 'wx', mode: 0o600 });
+      copyAttributes(target, staged);
+      fs.writeFileSync(staged, data);
       fs.chmodSync(staged, mode);
       if (digest(readDoc(resolveDoc(plan.top, plan.doc))) !== plan.base) {
         throw new Error('it changed while it was being saved');

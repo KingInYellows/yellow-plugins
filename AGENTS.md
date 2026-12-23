@@ -334,7 +334,7 @@ rule id in parentheses is what the failure message cites.
 - Omit `permissionMode`, `hooks`, and `mcpServers` from plugin agent
   frontmatter (RULE 26). Claude Code ignores those fields on plugin agents.
   Configure plugin-wide hooks and MCP servers in the catalog.
-- Leave `AskUserQuestion` out of an agent's `tools:` (RULE 27, warning).
+- Leave `AskUserQuestion` out of an agent's `tools:` (RULE 27).
   Subagents do not get that tool; return a proposal and let the invoking
   command ask the user and apply it.
 - A command that delegates to an agent lists `Agent` in `allowed-tools:`
