@@ -173,7 +173,9 @@ printf '%s' "$body" | sanitize_output >&2
 | Token not set | — | Show setup instructions with service user URL |
 | V1 token detected | — | Show migration message (`apk_` → `cog_`) |
 | Token invalid format | — | Show expected format (cog_...) |
-| Network failure | curl 6/7/28 | Retry 3 times with backoff, then fail |
+| Network failure, read request | curl 6/7/28 | Retry 3 times with backoff, then fail |
+| Network failure, create or message | curl 6/7 | Retry; no request reached Devin |
+| Network failure, create or message | any other curl exit, or HTTP 5xx | Devin may have acted on it: check and ask the user before sending again |
 | Auth rejected | HTTP 401 | Suggest creating new service user |
 | Permission denied | HTTP 403 | Show required permissions |
 | Not found | HTTP 404 | Session or resource doesn't exist |
