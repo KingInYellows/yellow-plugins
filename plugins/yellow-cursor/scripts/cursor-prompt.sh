@@ -46,7 +46,7 @@ check_file() {
 }
 
 # One line per option, sorted, plus the checksum of $prompt: what a dry run
-# showed the user. The key and the mode are left out.
+# or a first follow-up showed the user. The key and the mode are left out.
 fingerprint() {
   local arg line=
   {
@@ -62,7 +62,7 @@ fingerprint() {
 }
 
 discard() {
-  rm -f -- "$1" "${1%/prompt.txt}/plan" "${1%/prompt.txt}/key"
+  rm -f -- "$1" "${1%/prompt.txt}/plan" "${1%/prompt.txt}/key" "${1%/prompt.txt}/key.new"
   rmdir -- "${1%/prompt.txt}" 2>/dev/null || :
 }
 
@@ -120,12 +120,22 @@ run() {
     [ "$(printf '%s\n' "$key"; fingerprint "$@")" = "$(cat "$plan")" ] ||
       die 'the prompt, options or --idempotency-key differ from the dry run.'
   fi
+  # Cursor may already have the first try under this key, so a retry must send
+  # the same prompt to the same agent.
+  if [ "$command" = follow-up ] && [ -s "$saved_key" ]; then
+    [ "$(fingerprint "$@")" = "$(cat "$plan")" ] ||
+      die 'the prompt or options differ from the first try. Restore them, or allocate a new file to send something else.'
+  fi
   cli="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/dist/cli.js"
   [ -f "$cli" ] || die "yellow-cursor CLI not found at $cli. Reinstall the plugin or report a bug."
 
-  # Saved before the call: the call can go through and still report nothing.
-  if [ "$command" = follow-up ] || [ "$yes" = 1 ]; then
-    printf '%s\n' "$key" >"$saved_key" || die 'could not save the idempotency key; nothing was sent.'
+  # Saved before the first paid call: the call can go through and still report
+  # nothing. The key comes last, because it marks the file as tried.
+  if [ ! -s "$saved_key" ] && { [ "$command" = follow-up ] || [ "$yes" = 1 ]; }; then
+    if ! { { [ "$command" != follow-up ] || fingerprint "$@" >"$plan"; } &&
+      printf '%s\n' "$key" >"$saved_key.new" && mv -f -- "$saved_key.new" "$saved_key"; }; then
+      die 'could not save the idempotency key; nothing was sent.'
+    fi
   fi
 
   # --prompt=<text>, so that a prompt starting with a dash is not an option.
@@ -136,8 +146,8 @@ run() {
     sed -e 's/--- begin/[ESCAPED] begin/g' -e 's/--- end/[ESCAPED] end/g'
   printf '%s\n' '--- end Cursor response ---'
   rm -f -- "$errors"
-  if [ "$command" = follow-up ] && ! printf '%s' "$output" | jq -e 'type == "object"' >/dev/null 2>&1; then
-    printf "OUTCOME UNKNOWN: the CLI printed no JSON. A retry needs this file and --idempotency-key '%s'.\n" "$key"
+  if { [ "$command" = follow-up ] || [ "$yes" = 1 ]; } && [ "$dry_run" = 0 ] && ! printf '%s' "$output" | jq -e 'type == "object"' >/dev/null 2>&1; then
+    printf "OUTCOME UNKNOWN: the CLI printed no JSON, so the paid call may have gone through. Check before a retry, which needs this file and --idempotency-key '%s'.\n" "$key"
   fi
   if [ "$(printf '%s' "$output" | jq -r '.ok' 2>/dev/null)" = true ]; then
     if [ "$dry_run" = 1 ]; then

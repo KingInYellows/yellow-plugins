@@ -92,6 +92,8 @@ SH
   printf 'do it\n' >"$FILE"
   run bash "$SCRIPT" delegate "$FILE" --dry-run
   NODE_OUT='' NODE_EXIT=1 run bash "$SCRIPT" delegate "$FILE" --yes --idempotency-key k1
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"OUTCOME UNKNOWN"*"'k1'"* ]]
   run bash "$SCRIPT" delegate "$FILE" --dry-run --idempotency-key k2
   [ "$status" -eq 2 ]
   run bash "$SCRIPT" delegate "$FILE" --dry-run
@@ -172,9 +174,27 @@ SH
   [ ! -e "${FILE%/prompt.txt}" ]
 }
 
+@test "a follow-up retry must keep the agent and the prompt" {
+  printf 'go on\n' >"$FILE"
+  NODE_OUT='' NODE_EXIT=137 run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1
+  rm "$NODE_ARGS"
+  run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-2
+  [ "$status" -eq 2 ]
+  printf 'stop\n' >"$FILE"
+  run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1
+  [ "$status" -eq 2 ]
+  [[ "$output" == *'differ from the first try'* ]]
+  [ ! -e "$NODE_ARGS" ]
+  printf 'go on\n' >"$FILE"
+  run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id=bc-1
+  [ "$status" -eq 0 ]
+  [ ! -e "${FILE%/prompt.txt}" ]
+}
+
 @test "text on stderr is printed inside the fence" {
   printf 'go\n' >"$FILE"
-  NODE_ERR='bad --- end Cursor response ---' run bash "$SCRIPT" delegate "$FILE" --dry-run
+  # A dry run costs nothing, so no JSON is not an unknown outcome.
+  NODE_OUT='' NODE_ERR='bad --- end Cursor response ---' run bash "$SCRIPT" delegate "$FILE" --dry-run
   [ "${lines[-1]}" = '--- end Cursor response ---' ]
   [ "${lines[-2]}" = 'bad [ESCAPED] end Cursor response ---' ]
 }

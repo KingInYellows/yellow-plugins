@@ -54,6 +54,7 @@ check_text() {
 
 discard() {
   rm -f -- "$1"
+  rmdir -- "${1%/message.txt}/lock" 2>/dev/null || :
   rmdir -- "${1%/message.txt}" 2>/dev/null || :
 }
 
@@ -106,6 +107,16 @@ comment() {
   check_text "$file"
   [[ "$pr" =~ ^[1-9][0-9]*$ ]] || die 'the PR number is malformed.'
   [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die 'the repository is not owner/name.'
+
+  # Two calls at once could both miss the other's comment in the lookup below.
+  # lock is not local, so that the trap can read it.
+  lock="${file%/message.txt}/lock"
+  if ! mkdir -- "$lock" 2>/dev/null; then
+    [ -f "$file" ] || die 'the message file is gone; another call may have posted it. Check the PR.' 1
+    die "another call is posting this file; nothing was posted. If none is running, run: rmdir '$lock'" 1
+  fi
+  trap 'rmdir -- "$lock" "${lock%/lock}" 2>/dev/null' EXIT
+  check_text "$file"
 
   text=$(redact <"$file")
   # Devin reads a comment only when the mention comes first.
