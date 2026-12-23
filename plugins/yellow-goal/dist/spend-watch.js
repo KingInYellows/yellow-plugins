@@ -8,6 +8,7 @@ exports.isOverBudget = isOverBudget;
  * separate from the stream validators because they stop at the first rejected
  * record, while the engine may keep running, and spending, after it.
  */
+const node_buffer_1 = require("node:buffer");
 const provider_protocol_js_1 = require("./provider-protocol.js");
 function microDollars(usd) {
     return Math.round(usd * 1e6);
@@ -37,8 +38,6 @@ const SPEND_TYPE_MAX_LENGTH = '"type" : "run.spend"'.length;
 function collapseWhitespace(line) {
     return line.replace(/[ \t\r\n]+/g, ' ');
 }
-/** Strict like the framer: a garbled record counts as unreadable. */
-const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 /** Stands in for a spend record that cannot be read: a success of unknown
  *  cost, which is over any checked budget. */
 const UNREADABLE_SPEND = { exitClass: 'success' };
@@ -66,7 +65,8 @@ class SpendWatch {
      * spend type. Then it counts as a spend of unknown cost.
      */
     push(chunk) {
-        // latin1 keeps one character per byte, also across a split chunk.
+        // latin1 keeps one character per byte, also across a split chunk. The
+        // fields read here are ASCII.
         const lines = chunk.toString('latin1').split('\n');
         const rest = lines.pop() ?? '';
         for (const line of lines) {
@@ -97,7 +97,7 @@ class SpendWatch {
     readLine(line) {
         let record;
         try {
-            record = JSON.parse(utf8.decode(Buffer.from(line, 'latin1')));
+            record = JSON.parse(line);
         }
         catch {
             if (SPEND_TYPE.test(collapseWhitespace(line)))
@@ -107,7 +107,9 @@ class SpendWatch {
         if (!(0, provider_protocol_js_1.isPlainObject)(record) || record['type'] !== 'run.spend')
             return;
         const payload = record['payload'];
-        this.readSpend((0, provider_protocol_js_1.isPlainObject)(payload) ? payload : UNREADABLE_SPEND);
+        // Strict like the framer: a record that is not UTF-8 is unreadable.
+        const readable = (0, node_buffer_1.isUtf8)(Buffer.from(line, 'latin1'));
+        this.readSpend(readable && (0, provider_protocol_js_1.isPlainObject)(payload) ? payload : UNREADABLE_SPEND);
     }
     readSpend(payload) {
         const { attemptIndex, costUsd, exitClass } = payload;

@@ -3,6 +3,8 @@
  * separate from the stream validators because they stop at the first rejected
  * record, while the engine may keep running, and spending, after it.
  */
+import { isUtf8 } from 'node:buffer';
+
 import { isPlainObject } from './provider-protocol.js';
 
 export interface ApprovedSpend {
@@ -49,9 +51,6 @@ function collapseWhitespace(line: string): string {
   return line.replace(/[ \t\r\n]+/g, ' ');
 }
 
-/** Strict like the framer: a garbled record counts as unreadable. */
-const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-
 /** Stands in for a spend record that cannot be read: a success of unknown
  *  cost, which is over any checked budget. */
 const UNREADABLE_SPEND = { exitClass: 'success' };
@@ -81,7 +80,8 @@ export class SpendWatch {
    * spend type. Then it counts as a spend of unknown cost.
    */
   push(chunk: Buffer): void {
-    // latin1 keeps one character per byte, also across a split chunk.
+    // latin1 keeps one character per byte, also across a split chunk. The
+    // fields read here are ASCII.
     const lines = chunk.toString('latin1').split('\n');
     const rest = lines.pop() ?? '';
     for (const line of lines) {
@@ -112,7 +112,7 @@ export class SpendWatch {
   private readLine(line: string): void {
     let record: unknown;
     try {
-      record = JSON.parse(utf8.decode(Buffer.from(line, 'latin1')));
+      record = JSON.parse(line);
     } catch {
       if (SPEND_TYPE.test(collapseWhitespace(line)))
         this.readSpend(UNREADABLE_SPEND);
@@ -120,7 +120,11 @@ export class SpendWatch {
     }
     if (!isPlainObject(record) || record['type'] !== 'run.spend') return;
     const payload = record['payload'];
-    this.readSpend(isPlainObject(payload) ? payload : UNREADABLE_SPEND);
+    // Strict like the framer: a record that is not UTF-8 is unreadable.
+    const readable = isUtf8(Buffer.from(line, 'latin1'));
+    this.readSpend(
+      readable && isPlainObject(payload) ? payload : UNREADABLE_SPEND
+    );
   }
 
   private readSpend(payload: Record<string, unknown>): void {

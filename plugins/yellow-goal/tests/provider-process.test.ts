@@ -327,14 +327,18 @@ describe('spawnProtocolChild', () => {
       child.emit('error', error);
       return false;
     });
+    const setTimer = vi.spyOn(globalThis, 'setTimeout');
     try {
       controller.abort();
+      // Nothing would clear a kill timer that is armed after settlement.
+      expect(setTimer).not.toHaveBeenCalled();
       await expect(promise).rejects.toMatchObject({
         code: 'GOAL_PROTOCOL_TRANSPORT',
         message: expect.stringContaining('may still be running: kill EPERM'),
       });
       expect(onSpawned).toHaveBeenCalledTimes(1);
     } finally {
+      setTimer.mockRestore();
       kill.mockRestore();
       child.kill('SIGKILL');
     }

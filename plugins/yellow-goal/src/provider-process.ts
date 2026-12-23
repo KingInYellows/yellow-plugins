@@ -191,6 +191,8 @@ export function spawnProtocolChild(
       } catch {
         // Best effort: the process may already be gone.
       }
+      // A failed kill() settles at once, and nothing clears a timer after that.
+      if (settled) return;
       sigkillTimer = setTimeout(
         killSigkill,
         opts.killGraceMs ?? SIGKILL_GRACE_MS

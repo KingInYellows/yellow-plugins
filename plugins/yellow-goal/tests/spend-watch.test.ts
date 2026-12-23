@@ -144,6 +144,21 @@ describe('SpendWatch', () => {
     expect(watch.exceeded).toBe(true);
   });
 
+  it('counts a spend with an escaped type and text that is not UTF-8', () => {
+    const [before, after] = spend(1, 0.1, { note: 'XX' })
+      .replace('run.spend', String.raw`run\u002espend`)
+      .split('XX');
+    const watch = new SpendWatch(approved, 1000);
+    watch.push(
+      Buffer.concat([
+        Buffer.from(before as string),
+        Buffer.from([0xff]),
+        Buffer.from(after as string),
+      ])
+    );
+    expect(watch.exceeded).toBe(true);
+  });
+
   it('reads a multibyte character split across chunks', () => {
     const watch = new SpendWatch(approved, 1000);
     for (const byte of Buffer.from(spend(1, 0.1, { note: 'é€' })))

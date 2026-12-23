@@ -11,6 +11,8 @@ describe('GoalEngineError.afterApprovedStart', () => {
     'GOAL_PROTOCOL_TRANSPORT',
     'GOAL_RUN_DEADLINE_EXCEEDED',
     'GOAL_RUN_CANCELLED',
+    'GOAL_ENGINE_MISSING',
+    'GOAL_ENGINE_UNRUNNABLE',
   ] as const)('never advises a retry of an approved run (%s)', (code) => {
     const err = new GoalEngineError(code, 'cause', {
       runId: 'run-1',
@@ -161,9 +163,9 @@ describe('redactSecrets', () => {
   });
 
   it('withholds text over the limit, whose cut could split a credential', () => {
-    const filler = 'x'.repeat(16_384 - 'password: "correct horse'.length);
-    const secret = 'password: "correct horse battery staple"';
-    const text = redactSecrets(`${filler}${secret}`);
+    const [start, end] = ['password: "two', ' words"'];
+    const filler = 'x'.repeat(16_384 - start.length);
+    const text = redactSecrets(`${filler}${start}${end}`);
     expect(text).toBe('[withheld: too long to redact]');
     expect(redactSecrets('x'.repeat(16_384))).toHaveLength(16_384);
   });
