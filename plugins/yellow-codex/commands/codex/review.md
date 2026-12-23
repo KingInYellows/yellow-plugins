@@ -112,8 +112,10 @@ If `estimated_tokens` exceeds 100000, use `AskUserQuestion` to ask the user:
 "Large diff (~N tokens). Codex may fail or run out of time on it. Continue with full diff, or skip?"
 with options "Continue anyway" and "Skip review". Replace `~N` with the actual
 `estimated_tokens` value. If the user chooses "Skip review", report that the
-diff is too large for Codex review, suggest reviewing by file group, and stop
-(do not proceed to Step 4).
+diff is too large for Codex review and stop (do not proceed to Step 4). This
+command cannot pick files, so suggest splitting the change into smaller PRs, or
+staging one group of files at a time in a separate worktree and running
+`/codex:review --staged` there.
 
 **Changed file list (excluding binary):**
 
@@ -559,7 +561,7 @@ Note at bottom: "These findings are from Codex (OpenAI). Cross-reference with
 | Schema missing at Step 4 | "output schema not found — reinstall yellow-codex" | Stop |
 | Run cannot be isolated (exit 78) | "Codex was not used:" + the reason | Report the reason and stop; no direct `codex exec` call |
 | Diff exceeds 100K tokens | AskUserQuestion: continue or split? | User decides |
-| Timeout (5 min) | "review timed out" | Suggest reviewing by file group, naming what each review covers |
+| Timeout (5 min) | "review timed out" | Suggest the same split as for a skipped large diff (Step 3) |
 | Argument parse error (exit 2 + parse error on stderr) | "CLI rejected the invocation (flag drift?)" | Report clap error line |
 | Auth failure (exit 2, no parse error on stderr) | "authentication failed" | Suggest /codex:setup |
 | Rate limit (exit 1 + stderr) | Retry once after 5s | Report if still limited |
