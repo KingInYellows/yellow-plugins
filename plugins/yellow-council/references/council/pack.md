@@ -66,7 +66,20 @@ For each mode:
     BRANCH=$(git symbolic-ref --quiet HEAD)
     BRANCH=${BRANCH#refs/heads/}
     if UPSTREAM=$(git rev-parse --verify --quiet --symbolic-full-name '@{u}' 2>/dev/null) && [ -n "$UPSTREAM" ]; then
-      :
+      # The branch's own pushed copy holds all but the unpushed commits, so use
+      # the remote's default branch instead. On that branch itself, keep it.
+      REMOTE=$(git config --get "branch.${BRANCH}.remote")
+      if [ "$UPSTREAM" = "refs/remotes/${REMOTE}/${BRANCH}" ]; then
+        DEFAULT_REF=$(git symbolic-ref --quiet "refs/remotes/${REMOTE}/HEAD") || DEFAULT_REF="refs/remotes/${REMOTE}/main"
+        if [ "$UPSTREAM" = "$DEFAULT_REF" ]; then
+          :
+        elif git rev-parse --verify --quiet "${DEFAULT_REF}^{commit}" >/dev/null; then
+          printf '[council] The upstream is the pushed copy of this branch — using %s as the base\n' "$DEFAULT_REF" >&2
+          UPSTREAM="$DEFAULT_REF"
+        else
+          printf '[council] Warning: no default branch found for %s — reviewing only unpushed commits; pass --base <ref> for more\n' "$REMOTE" >&2
+        fi
+      fi
     elif [ -n "$BRANCH" ] && git config --get "branch.${BRANCH}.merge" >/dev/null; then
       printf '[council] Error: the upstream of %s is not available locally — fetch it or pass --base <ref>\n' "$BRANCH" >&2
       exit 1

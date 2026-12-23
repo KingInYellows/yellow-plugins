@@ -57,7 +57,9 @@ measure() {
   git diff "$1...$2" >"$WORK/diff" 2>/dev/null || skip 'git diff failed for the review range'
   git diff HEAD >"$WORK/tree" 2>/dev/null || skip 'git diff failed for the working tree'
   # `git diff HEAD` does not see an untracked file at a path the range deletes,
-  # but Codex may read any path the diff names.
+  # but a codex-reviewer that works in the checkout may read any path the diff
+  # names. Other untracked files do not count: the diff names none of them, so
+  # an editor or build that drops one must not cost Codex its vote.
   top=$(git rev-parse --show-toplevel) || skip 'cannot find the working tree'
   git diff --no-renames --diff-filter=D --name-only -z "$1...$2" >"$WORK/deleted" 2>/dev/null \
     || skip 'git diff failed for the deleted paths'
