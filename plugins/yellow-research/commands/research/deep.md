@@ -138,4 +138,4 @@ Research saved to docs/research/<slug>.md
 
 If the findings contain a major architectural decision, novel pattern, or
 institutional knowledge worth keeping: suggest running
-`/compound` on the research file.
+`/flow:compound` on the research file.

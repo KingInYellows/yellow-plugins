@@ -95,7 +95,7 @@ first use) — same UX as Parallel Task, no API key in plugin.json.
 
 ## When to Compound Findings
 
-After `/research:deep`, run `/compound` if the findings include:
+After `/research:deep`, run `/flow:compound` if the findings include:
 
 - A novel architectural pattern worth sharing with the team
 - A critical gotcha or anti-pattern discovered
