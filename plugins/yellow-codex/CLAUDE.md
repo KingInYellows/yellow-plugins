@@ -47,8 +47,9 @@ reviews, a rescue path for stuck tasks, and an alternative research lens.
   configured servers (both observed on 0.140.0 and 0.179.0). The script's header
   has the flags and why. It exits 78 instead of using Codex when isolation
   cannot be shown; callers report its reason (`codex-reviewer`: `UNAVAILABLE`).
-- **Rescue is proposal-only:** the parent shows the diffs, asks, checks that the
-  target has not moved, and applies the edits.
+- **Rescue is proposal-only:** the parent (`/codex:rescue` or `/flow:work`) shows
+  the diffs, collects every approval, then checks once that the target has not
+  moved, and applies the edits.
 - **Session persistence:** `--ephemeral` for review, analysis and setup (prevent
   session accumulation), non-ephemeral for rescue (may want resume).
 - **Output parsing:** Use `-o <file>` for final message capture. Use `--json`
