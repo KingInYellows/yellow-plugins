@@ -392,7 +392,8 @@ fi
 
 On `target changed`, apply nothing. Tell the user that the commit or the files
 moved since Codex read them, and offer to run the rescue again or discard the
-proposal. On `target unreadable`, apply nothing and report the printed reason.
+proposal. On `target unreadable`, apply nothing and report the printed reason. A
+listed path that leads out of the working tree or into `.git` also ends here.
 On `target unchanged`, go through the files one at a time:
 
 - Right before the first edit of a file, run this with its line number in the

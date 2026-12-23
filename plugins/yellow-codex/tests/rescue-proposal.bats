@@ -368,9 +368,9 @@ TOML
   git init -q .
   mkdir sub
   printf 'red\n' >'a color.txt'
-  printf 'x\n' >-dash
+  printf 'x\n' >dash-
   ln -s 'a color.txt' link
-  printf '%s\n' 'a color.txt' -dash link sub/new >"$list"
+  printf '%s\n' 'a color.txt' dash- link sub/new >"$list"
   printf 'sub' >>"$list"
   ids=$(cd sub && bash "$SCRIPT" files "$list")
   [ "$(wc -l <<<"$ids")" -eq 5 ]
@@ -404,5 +404,40 @@ TOML
   for n in 2 9 x; do
     run bash "$SCRIPT" file "$list" "$n" ''
     [[ "$output" == *'file changed' ]] || { echo "$n: $output"; return 1; }
+  done
+}
+
+@test "file and files refuse a path that leaves the working tree or enters .git" {
+  local list="$BATS_TEST_TMPDIR/list" out="$BATS_TEST_TMPDIR/out" bad good
+  mkdir "$out" repo
+  printf 'secret\n' >"$out/file"
+  cd repo
+  git init -q .
+  mkdir -p sub/deep
+  printf 'red\n' >color.txt
+  ln -s "$out" dir-out
+  ln -s "$out/file" file-out
+  ln -s "$out/none" dangling-out
+  ln -s file-out twice-out
+  ln -s ../.. sub/up
+  ln -s .git git-dir
+  ln -s .git/config git-file
+  ln -s loop loop
+  ln -s ../../color.txt sub/deep/in
+  ln -s sub sub-in
+  for bad in ../out/file "$out/file" "$PWD/color.txt" sub/../color.txt .. -dash \
+    dir-out dir-out/file dir-out/new/file file-out dangling-out twice-out \
+    sub/up/x .git/config sub/.GIT/x git-dir/config git-file loop loop/x \
+    $'color.txt\r'; do
+    printf 'color.txt\n%s\n' "$bad" >"$list"
+    run bash "$SCRIPT" files "$list"
+    [ "$status" -eq 1 ] || { echo "files took $bad"; return 1; }
+    [[ "$output" == *'Line 2'*'not a path inside'* ]] || { echo "$bad: $output"; return 1; }
+    run bash "$SCRIPT" file "$list" 2 absent
+    [[ "$output" == *'file changed' ]] || { echo "file took $bad"; return 1; }
+  done
+  for good in color.txt sub/deep/in sub-in/new sub/new/dir/file ..x/a .gitignore; do
+    printf '%s\n' "$good" >"$list"
+    bash "$SCRIPT" files "$list" || { echo "refused $good"; return 1; }
   done
 }

@@ -26,7 +26,8 @@
 # `files` prints `<number> <id>` for each line of <list-file>, which holds one
 # path per line, relative to the top of the working tree. `file` prints `file
 # unchanged` when line <number> still has that ID, else `file changed`. The
-# paths come from Codex, so they stay in the file and out of shell commands.
+# paths come from Codex, so they stay in the file and out of shell commands, and
+# a path that leads out of the working tree or into `.git` fails the whole list.
 #
 # Why these flags (observed on codex-cli 0.140.0 and 0.179.0):
 #   -c 'mcp_servers={}'   merges into the configured table and removes nothing,
@@ -346,18 +347,60 @@ file_id() {
   printf '%s%s\n' "$link" "$id"
 }
 
+# inside <top> <path> — is <path>, with every link on its way resolved, in the
+# working tree at <top> and not in a `.git`? The current directory is <top>.
+inside() {
+  local top=$1 path=$2 dir link hops=0
+  case "$path" in
+    '' | /* | -* | *[[:cntrl:]]*) return 1 ;;
+  esac
+  case "/$path/" in
+    */../* | */.[Gg][Ii][Tt]/*) return 1 ;;
+  esac
+  path=./$path
+  while :; do
+    dir=$path
+    [ -d "$path" ] || dir=$(dirname -- "$path")
+    while [ ! -d "$dir" ]; do
+      # Only a listed path may name directories that are still to be made.
+      if [ "$hops" -gt 0 ] || [ -L "$dir" ] || [ -e "$dir" ]; then return 1; fi
+      dir=$(dirname -- "$dir")
+    done
+    dir=$(cd -P -- "$dir" 2>/dev/null && pwd -P) || return 1
+    case "$dir/" in
+      "$top"/*) ;;
+      *) return 1 ;;
+    esac
+    case "${dir#"$top"}/${path##*/}/" in
+      */.[Gg][Ii][Tt]/*) return 1 ;;
+    esac
+    if [ -d "$path" ] || [ ! -L "$path" ]; then return 0; fi
+    hops=$((hops + 1))
+    [ "$hops" -le 40 ] && link=$(readlink -- "$path") || return 1
+    case "$link" in
+      /*) path=$link ;;
+      *) path=$dir/$link ;;
+    esac
+  done
+}
+
 # files <list-file> [<number>] — the IDs of all lines, or of one.
 files() {
   local list top path id number=0
   list=$(cd "$(dirname "$1")" 2>/dev/null && pwd)/${1##*/}
-  { [ -s "$list" ] && top=$(git rev-parse --show-toplevel 2>/dev/null) && cd "$top"; } || {
+  { [ -s "$list" ] && top=$(git rev-parse --show-toplevel 2>/dev/null) &&
+    cd -P -- "$top" && top=$(pwd -P); } || {
     printf '[yellow-codex] The list of files could not be read.\n' >&2
     return 1
   }
   while IFS= read -r path || [ -n "$path" ]; do
     number=$((number + 1))
     [ "$number" = "${2:-$number}" ] || continue
-    if [ -z "$path" ] || ! id=$(file_id "./$path"); then
+    if ! inside "$top" "$path"; then
+      printf '[yellow-codex] Line %s of the list of files is not a path inside the working tree.\n' "$number" >&2
+      return 1
+    fi
+    if ! id=$(file_id "./$path"); then
       printf '[yellow-codex] Line %s of the list of files could not be read.\n' "$number" >&2
       return 1
     fi
