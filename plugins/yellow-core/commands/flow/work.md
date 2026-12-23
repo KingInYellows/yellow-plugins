@@ -1045,7 +1045,8 @@ it at a Phase 1b checkpoint.
    in Phase 1 step 4. Write the message to a file first — same
    `<scratch>/msg-<n>.txt` pattern as Phase 1b step 5 (never embed generated text
    directly in `-m "..."`) — with content shaped like the block below, keeping
-   the Linear closing line the earlier commits carry:
+   the Linear closing line and, on Graphite, the `Flow-Work-Step` lines (step 1i)
+   the earlier commits carry:
 
    ```
    refactor: address code review feedback
@@ -1200,8 +1201,15 @@ step 5. Phase 4 submits the Phase 3 fixes and then summarizes:
    not there, tell the user which line is missing and that updating the plugin
    fixes it.
 
-   **Graphite:** Invoke the Skill tool with `skill: "gt-workflow:smart-submit"`
-   and those `args`.
+   **Graphite:** When the plan has task checkboxes, first repeat the repair from
+   commit evidence in Phase 2 step 0: run `committed-steps` and tick each listed
+   step whose box is still empty. The submit rewrites the last commit, and an
+   older gt-workflow drops the `Flow-Work-Step` lines there, so the box may be the
+   only record left. When the check finds no trunk ref, repeat it with
+   `--base '<trunk>'`, the name that `gt trunk` prints. If it still fails or a box
+   cannot be ticked, stop before the submit and ask the user, unless they already
+   chose to continue after the same error in step 0. Then invoke the Skill tool with
+   `skill: "gt-workflow:smart-submit"` and those `args`.
 
    `/gt-workflow:smart-submit` will:
    - Run 3 parallel audit agents (code review, security, silent failures)
@@ -1214,7 +1222,11 @@ step 5. Phase 4 submits the Phase 3 fixes and then summarizes:
    changes and submit directly:
 
    1. Generate a conventional commit message summarizing the work done, with
-      the Linear closing line from Phase 1b step 5 when it applies.
+      the Linear closing line from Phase 1b step 5 when it applies. Then add, as
+      the final paragraph, exactly the lines that
+      `git log -1 --no-show-signature --format='%(trailers:key=Flow-Work-Step)' '<trunk>..HEAD'`
+      prints (`<trunk>` is what `gt trunk` prints), never lookalikes from the
+      message body. If it fails, stop.
    2. Stage changed files safely — same NUL-delimited array pattern as
       Phase 1b step 5 (never interpolate filenames as literal text):
       ```bash
