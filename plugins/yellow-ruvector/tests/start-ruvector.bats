@@ -796,6 +796,38 @@ SH
   [ "$status" -eq 0 ]
 }
 
+@test "a lock released while a reclaimer has it aside is not put back" {
+  run bash -c '
+    . "$1"; export HOME="$2"; export RUVECTOR_DATA="$2/data"
+    m=$(yellow_ruvector_model_lock_dir); mkdir -p "$RUVECTOR_DATA" "${m%/*}"
+    for d in "$RUVECTOR_DATA/.install.lock" "$m"; do
+      for when in aside restored; do
+        mkdir "$d"
+        # The claimant links its pid just before the rename. It releases right
+        # after it, or just before the lock is put back.
+        command() {
+          [ "$1" = mv ] || { builtin command "$@"; return; }
+          n=$((n + 1))
+          [ "$n" != 1 ] || yellow_ruvector_claim_pid "$d" "$$" || exit 9
+          [ "$n" != 2 ] || release
+          builtin command "$@" || return
+          [ "$n$when" != 1aside ] || release
+        }
+        release() {
+          [ "$d" = "$m" ] && { _YR_MODEL_LOCK=$$; yellow_ruvector_release_model_lock; return; }
+          yellow_ruvector_release_install_lock
+        }
+        n=0
+        yellow_ruvector_reclaim_dir "$d" ""
+        [ "$n" -ge 1 ] || exit 8
+        [ ! -e "$d" ] || exit 7
+        rm -rf "$d".reclaim.*
+        unset -f command
+      done
+    done' _ "$PLUGIN/lib/install-ruvector.sh" "$(mktemp -d "$BATS_TEST_TMPDIR/c.XXXXXX")"
+  [ "$status" -eq 0 ]
+}
+
 @test "TERM during a stalled npm ci stops npm and releases the install lock at once" {
   nb="$BATS_TEST_TMPDIR/npmbin"; mkdir -p "$nb"
   printf '#!/bin/sh\necho $$ > "%s/npm.pid"\nexec sleep 30\n' "$BATS_TEST_TMPDIR" > "$nb/npm"

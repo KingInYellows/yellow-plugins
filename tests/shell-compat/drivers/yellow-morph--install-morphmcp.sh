@@ -200,6 +200,7 @@ printf '#!/bin/sh\nexit 1\n' >| "$TMPD/shim/npm"
 rm -f "$CLAUDE_PLUGIN_DATA"/package*.json
 mkdir -p "$TMPD/slowhook"
 # The hook is slow between starting the child and the handoff.
+# shellcheck disable=SC2016 # The hook copy expands these.
 sed 's/^disown$/disown; sleep 1; ls -d "$CLAUDE_PLUGIN_DATA\/.install.lock" >"$TMPD\/held" 2>\/dev\/null/' \
   "$REPO_ROOT/plugins/yellow-morph/hooks/scripts/prewarm-morph.sh" >| "$TMPD/slowhook/prewarm.sh"
 export TMPD
