@@ -319,9 +319,10 @@ case $CLI_EXIT in
           fi
         done
       }
-      # The last sed drops words that lead into the cut text, such as "and" or "may".
+      # The last sed drops words that lead into the cut text, such as "and" or "may",
+      # in any case. "May" stays after a day number.
       QUOTA_ETA=$(printf '%s\n' "$QUOTA_ETA" | LC_ALL=C tr -s ' ' '\n' | eta_words \
-        | LC_ALL=C sed -E 's/[, ]+$//; s/( (in|at|on|and|after))+( may)?$//; /[0-9](st|nd|rd|th),? may$/!s/([a-z]) may$/\1/')
+        | LC_ALL=C sed -E 's/[, ]+$//; s/( ([Ii][Nn]|[Aa][Tt]|[Oo][Nn]|[Aa][Nn][Dd]|[Aa][Ff][Tt][Ee][Rr]))+$//; / [0-9]{1,2}(st|nd|rd|th)?,? [Mm][Aa][Yy]$/!s/,? [Mm][Aa][Yy]$//; s/( ([Ii][Nn]|[Aa][Tt]|[Oo][Nn]|[Aa][Nn][Dd]|[Aa][Ff][Tt][Ee][Rr]))+$//')
       ETA_OK=no
       if printf '%s' "$QUOTA_ETA" | LC_ALL=C sed 's/([^)]*)//g' | LC_ALL=C grep -qiE "$ETA_TIME"; then ETA_OK=yes; fi
       case "$QUOTA_ETA" in *!*) ETA_OK=no ;; esac

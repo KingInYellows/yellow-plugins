@@ -1061,8 +1061,9 @@ SH
       agy_case "$profile" 1 "RESOURCE_EXHAUSTED resets $eta." QUOTA_EXHAUSTED "resets $eta"
     done
     # CLI text right after the time is cut off, and the time is kept.
-    for eta in 'in 2h' 'in 30 minutes' 'at 9am (America/New_York)' 'Oct 7, 9am'; do
-      for tail in ' YELLOWPROBE' ', YELLOWPROBE now' ' and may contact YELLOWPROBE' ' at YELLOWPROBE'; do
+    for eta in 'in 2h' 'in 30 minutes' 'at 9am (America/New_York)' 'Oct 7, 9am' 'at 17:30' 'on 7 May'; do
+      for tail in ' YELLOWPROBE' ', YELLOWPROBE now' ' and may contact YELLOWPROBE' ' at YELLOWPROBE' \
+        ' May be YELLOWPROBE' ' And May YELLOWPROBE' ' may At YELLOWPROBE'; do
         agy_case "$profile" 1 "RESOURCE_EXHAUSTED resets $eta$tail" QUOTA_EXHAUSTED "resets $eta"
         [ "${lines[2]}" = "summary=Gemini quota exhausted — resets $eta" ] || { echo "${lines[2]}"; return 1; }
       done
