@@ -7,7 +7,13 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import {
+  mkdtempSync,
+  mkdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 
@@ -75,6 +81,13 @@ describe('validate-arg-substitution', () => {
     ['a comment', '# never put $ARGUMENTS here', 'sh'],
     ['an indexed value', 'echo $ARGUMENTS[0]', 'zsh'],
     ['a braced value, which is never replaced', 'X="${ARGUMENTS:-}"', 'shell'],
+    ['a longer name', 'echo "$ARGUMENTS_COUNT"', 'bash'],
+    ['a value in an untagged fence', 'gh pr view $ARGUMENTS', ''],
+    ['a console session', '$ gh pr view $ARGUMENTS', 'console'],
+    ['a shellscript fence', 'x $ARGUMENTS', 'shellscript'],
+    ['a ksh fence', 'x $ARGUMENTS', 'ksh'],
+    ['a dash fence', 'x $ARGUMENTS', 'dash'],
+    ['another language that runs', 'x = "$ARGUMENTS"', 'python'],
     ['a here-document', "cat <<'E'\n$ARGUMENTS\nE", 'bash title="x"'],
   ])('rejects %s in a shell block', (_, line, lang) => {
     write(
@@ -83,7 +96,27 @@ describe('validate-arg-substitution', () => {
     );
     const r = run(root);
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain('plugins/p/commands/p/raw.md: 1 shell line(s)');
+    expect(r.stderr).toContain('plugins/p/commands/p/raw.md: 1 line(s) with');
+  });
+
+  it('rejects a raw argument in a tilde fence', () => {
+    write('plugins/p/commands/p/t.md', doc('~~~bash\nX="$ARGUMENTS"\n~~~'));
+    const r = run(root);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('plugins/p/commands/p/t.md:6 X=');
+  });
+
+  it('reports a file that breaks both rules under both', () => {
+    write(
+      'plugins/p/commands/p/both.md',
+      doc(`${FENCE}bash\nX="$ARGUMENTS" Y="$1"\n${FENCE}`)
+    );
+    const r = run(root);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('both.md: 1 line(s) with the raw argument');
+    expect(r.stderr).toContain('both.md: 1 bare positional');
+    expect(r.stderr).toContain('pastes $ARGUMENTS');
+    expect(r.stderr).toContain('replaces bare $0-$9');
   });
 
   it('rejects a shell block after an unclosed fence in a block quote', () => {
@@ -96,6 +129,30 @@ describe('validate-arg-substitution', () => {
     expect(r.stderr).toContain('plugins/p/commands/p/quoted.md:9 X=');
   });
 
+  it.each(['- ', '1. ', '  * ', '> - ', '- 2) '])(
+    'rejects a raw argument in a fence that opens after "%s"',
+    (marker) => {
+      const rest = marker.startsWith('>') ? '>   ' : '  ';
+      write(
+        'plugins/p/commands/p/f.md',
+        doc(`${marker}${FENCE}bash\n${rest}run $ARGUMENTS\n${rest}${FENCE}`)
+      );
+      const r = run(root);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('plugins/p/commands/p/f.md:6 run $ARGUMENTS');
+    }
+  );
+
+  it('still sees the end of a quoted list fence', () => {
+    write(
+      'plugins/p/commands/p/f.md',
+      doc(
+        `> - ${FENCE}text\n>   a\n>   ${FENCE}\n\n${FENCE}bash\nrun $ARGUMENTS\n${FENCE}`
+      )
+    );
+    expect(run(root).status).toBe(1);
+  });
+
   it('accepts $ARGUMENTS outside shell blocks', () => {
     write(
       'plugins/p/skills/s/SKILL.md',
@@ -103,7 +160,7 @@ describe('validate-arg-substitution', () => {
         [
           'Read `$ARGUMENTS` yourself.',
           `${FENCE}bash`,
-          'echo "$ARGUMENTS_COUNT"',
+          'echo "${ARGUMENTS_COUNT}"',
           FENCE,
           '#$ARGUMENTS',
           `${FENCE}text`,
@@ -117,7 +174,7 @@ describe('validate-arg-substitution', () => {
     expect(r.status).toBe(0);
   });
 
-  it('accepts ${N}, awk $(N), $NF, $$, $10 and word-adjacent $1x', () => {
+  it('accepts ${N}, awk $(N), $NF, $$, $10, $20.00 and word-adjacent $1x', () => {
     write(
       'plugins/p/commands/p/ok.md',
       doc(
@@ -126,6 +183,7 @@ describe('validate-arg-substitution', () => {
           'f() { printf "%s %s\\n" "${1}" "${0}"; }',
           "awk '{ print $(1), $NF }' file",
           'echo "$$" "$10" "$1x" "$1_a"',
+          '# costs $20.00',
           FENCE,
         ].join('\n')
       )
@@ -172,41 +230,102 @@ describe('validate-arg-substitution', () => {
     expect(r.status).toBe(0);
   });
 
-  it('caps an allowlisted file at its recorded count', () => {
-    write('plugins/p/commands/p/legacy.md', doc('"$1" "$2"'));
-    write(
-      'scripts/arg-substitution-allowlist.json',
-      JSON.stringify({ 'plugins/p/commands/p/legacy.md': 2 })
-    );
-    expect(run(root).status).toBe(0);
-
-    write('plugins/p/commands/p/legacy.md', doc('"$1" "$2" "$3"'));
+  it('flags $$1, where Claude Code still replaces the $1', () => {
+    write('plugins/p/commands/p/pid.md', doc('echo "$$1"'));
     const r = run(root);
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain('allowlist caps it at 2');
+    expect(r.stderr).toContain('pid.md:5:8 $1');
   });
 
-  it('fails when an allowlisted file drops below its count (ratchet)', () => {
-    write('plugins/p/commands/p/legacy.md', doc('"$1"'));
-    write(
-      'scripts/arg-substitution-allowlist.json',
-      JSON.stringify({ 'plugins/p/commands/p/legacy.md': 2 })
-    );
-    const r = run(root);
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain('lower the entry to 1');
-
-    write('plugins/p/commands/p/legacy.md', doc('clean'));
-    expect(run(root).stderr).toContain('remove the entry');
+  it.each([
+    ['CRLF line endings', '---\r\ndescription: $1\r\n---\r\nok\r\n'],
+    [
+      'spaces after the closing line',
+      '---\ndescription: $1\n---  \nok\n\n---\n',
+    ],
+  ])('skips frontmatter with %s', (_, text) => {
+    write('plugins/p/commands/p/f.md', text);
+    expect(run(root).stderr).toBe('');
+    write('plugins/p/commands/p/f.md', text.replace('ok', 'bad $2'));
+    expect(run(root).stderr).toContain('f.md:4:5 $2');
   });
 
-  it('fails on an allowlist entry for a missing file', () => {
+  it('reads a file with unclosed frontmatter from the top, as Claude Code does', () => {
+    write('plugins/p/commands/p/f.md', '---\ndescription: $1\n\nbody $2\n');
+    expect(run(root).stderr).toContain('2 bare positional reference(s)');
+  });
+
+  it.each([
+    ['a string', './extra'],
+    ['an array', ['./other', './extra/']],
+  ])('reads command and skill roots a manifest names as %s', (_, value) => {
     write(
-      'scripts/arg-substitution-allowlist.json',
-      JSON.stringify({ 'plugins/p/commands/p/gone.md': 3 })
+      'plugins/p/.claude-plugin/plugin.json',
+      JSON.stringify({ name: 'p', commands: value, skills: value })
     );
+    write('plugins/p/extra/cmd.md', doc('command $1'));
+    write('plugins/p/extra/s/SKILL.md', doc('skill $1'));
+    write('plugins/p/skills/d/SKILL.md', doc('default $1'));
     const r = run(root);
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain('names a missing file');
+    for (const file of [
+      'extra/cmd.md',
+      'extra/s/SKILL.md',
+      'skills/d/SKILL.md',
+    ])
+      expect(r.stderr).toContain(`plugins/p/${file}: 1 bare`);
+  });
+
+  // The local schema refuses a single command file. The check reads one anyway,
+  // because it can run without the schema check.
+  it('reads a skill folder and a command file a manifest names directly', () => {
+    write(
+      'plugins/p/.claude-plugin/plugin.json',
+      JSON.stringify({ name: 'p', commands: ['./one.md'], skills: ['./solo'] })
+    );
+    write('plugins/p/one.md', doc('command $1'));
+    write('plugins/p/solo/SKILL.md', doc('skill $1'));
+    const r = run(root);
+    expect(r.stderr).toContain('plugins/p/one.md: 1 bare');
+    expect(r.stderr).toContain('plugins/p/solo/SKILL.md: 1 bare');
+  });
+
+  it('walks a declared command folder whose name ends in .md', () => {
+    write(
+      'plugins/p/.claude-plugin/plugin.json',
+      JSON.stringify({ name: 'p', commands: './extra.md/' })
+    );
+    write('plugins/p/extra.md/cmd.md', doc('command $1'));
+    expect(run(root).stderr).toContain('plugins/p/extra.md/cmd.md: 1 bare');
+  });
+
+  it.each(['commands', 'skills'])(
+    'refuses a declared %s path outside the plugin, without printing it',
+    (key) => {
+      write(
+        'plugins/p/.claude-plugin/plugin.json',
+        JSON.stringify({ name: 'p', [key]: '../../outside' })
+      );
+      write('outside/cmd.md', doc('private $1'));
+      write('outside/SKILL.md', doc('private $1'));
+      const r = run(root);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('leads out of its plugin');
+      expect(r.stderr).not.toContain('private');
+    }
+  );
+
+  it.each([
+    ['commands', 'plugins/p/commands', 'outside'],
+    ['a skill file', 'plugins/p/skills/s/SKILL.md', 'outside/SKILL.md'],
+  ])('refuses a link out of the plugin at %s', (_, link, target) => {
+    write('outside/cmd.md', doc('private $1'));
+    write('outside/SKILL.md', doc('private $1'));
+    mkdirSync(dirname(join(root, link)), { recursive: true });
+    symlinkSync(join(root, target), join(root, link));
+    const r = run(root);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('leads out of its plugin');
+    expect(r.stderr).not.toContain('private');
   });
 });

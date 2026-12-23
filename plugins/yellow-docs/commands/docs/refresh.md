@@ -22,7 +22,8 @@ update diffs for human review.
 
 - `[path]` — Optional path to limit refresh scope (e.g., `./src/auth/`)
 - `--since <ref>` — Git ref to compare against (default: last commit on main).
-  Also accepts natural language like "since v1.0" or "since last week".
+  Also accepts a phrase such as "since v1.0", or a time such as "since 2 weeks
+  ago" or "since 2026-12-01".
 
 ## Workflow
 
@@ -30,12 +31,15 @@ update diffs for human review.
 
 Never put the argument text in a shell command as it is: Claude Code pastes it
 in unescaped, so a quote or `$(...)` in it would run. Read `$ARGUMENTS` yourself
-and split it into two values:
+and split it into three values:
 
 - **ref**: the word after `--since`, or after `--since=`. A phrase such as "since
-  v1.0" gives `v1.0`. For a time such as "since last week", find the commit with
-  `git rev-list -1 --before='1 week ago' HEAD` and use its SHA. Leave the ref
-  empty when none is given. It must match `^[A-Za-z0-9][A-Za-z0-9._/@^~+-]*$`.
+  v1.0" gives `v1.0`. Leave the ref empty when none is given, or when the phrase
+  names a time. It must match `^[A-Za-z0-9][A-Za-z0-9._/@^~+-]*$`.
+- **time**: a time instead of a ref, or empty. Write it as `<number> <unit> ago`
+  with the unit hour, day, week, month or year, or as a date `YYYY-MM-DD`. "Since
+  last week" gives `1 week ago`. If the phrase fits neither form, stop and ask for
+  one that does.
 - **path**: the rest, or empty. It must not contain a single quote or a line
   break.
 
@@ -43,12 +47,13 @@ If a value breaks its rule, stop and say which one. Do not repair it.
 
 ### Step 2: Validate and Identify Changed Source Files
 
-Write the two values in place of `<ref>` and `<path>`, inside the single quotes. An
+Write the values in place of `<ref>`, `<time>` and `<path>`, inside the single quotes. An
 empty value leaves `''`. Run it as one block, because shell variables do not
 survive between Bash calls:
 
 ```bash
 REF_ARG='<ref>'
+TIME_ARG='<time>'
 SCOPE_ARG='<path>'
 repo_top=$(git rev-parse --show-toplevel 2>/dev/null || true)
 if [ -z "$repo_top" ]; then
@@ -60,7 +65,31 @@ node -e 'process.exit(parseInt(process.versions.node, 10) >= 18 ? 0 : 1)' >/dev/
   exit 1
 }
 
-if [ -n "$REF_ARG" ]; then
+if [ -n "$TIME_ARG" ]; then
+  if [ -n "$REF_ARG" ]; then
+    printf '[docs:refresh] Error: give a ref or a time, not both\n' >&2
+    exit 1
+  fi
+  # git reads a time it does not understand, or one before 1970 in UTC, as a recent
+  # one, so accept only these forms, with dates from 1971 on.
+  if printf '%s' "$TIME_ARG" | LC_ALL=C grep -Eq '^(197[1-9]|19[89][0-9]|20[0-9][0-9])-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'; then
+    # git turns a day the month does not have, such as 02-30, into a later one.
+    node -e 'const d = process.argv[1]; process.exit(new Date(d).toISOString().startsWith(d) ? 0 : 1)' "$TIME_ARG" 2>/dev/null || {
+      printf '[docs:refresh] Error: no such date: %s\n' "$TIME_ARG" >&2
+      exit 1
+    }
+    # Without a clock time, git uses the current one on that day.
+    TIME_ARG="$TIME_ARG 00:00:00"
+  elif ! printf '%s' "$TIME_ARG" | LC_ALL=C grep -Eq '^([1-9][0-9]{0,2} (hour|day|week)|[1-9][0-9]? month|([1-9]|[1-4][0-9]) year)s? ago$'; then
+    printf '[docs:refresh] Error: time not understood: %s\n' "$TIME_ARG" >&2
+    exit 1
+  fi
+  REF=$(git rev-list -1 --before="$TIME_ARG" HEAD) || exit 1
+  if [ -z "$REF" ]; then
+    printf '[docs:refresh] Error: no commit before: %s\n' "$TIME_ARG" >&2
+    exit 1
+  fi
+elif [ -n "$REF_ARG" ]; then
   REF="$REF_ARG"
 else
   # Default: the default branch, from origin when it is there.

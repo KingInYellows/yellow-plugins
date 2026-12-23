@@ -1,39 +1,38 @@
 #!/usr/bin/env node
 
 /**
- * validate-arg-substitution.js (CLAUDE-418, CLAUDE-484)
+ * validate-arg-substitution.js (CLAUDE-418, CLAUDE-484, CLAUDE-425)
  *
  * When a command or skill is invoked with arguments, Claude Code replaces
  * every bare `$0`..`$9` in its text — shell fences included — with the
  * positional arguments, before the model sees it. A shell `"$1"` inside a
  * command fence therefore becomes the user's first argument, not the
- * function's parameter. Verified on CLI 2.1.336:
+ * function's parameter. Verified on CLI 2.1.357:
  *
  *   - `$N` is replaced when N < argument count and the next character is not
  *     a word character (`$1"`, `$1/`, `$1.` are replaced; `$1x`, `$1_` are not).
+ *   - Only one digit counts, so `$10` stays, whatever the argument count.
+ *   - A `$` in front does not protect it: `$$1` keeps one `$` and loses `$1`.
  *   - `${N}`, `$(N)` (an awk field) and `$NF` pass through unchanged.
- *   - `\$1` loses its backslash when arguments are given and keeps it
- *     otherwise, so it is not an escape.
+ *   - `\$1` always loses its backslash, so shell or awk never sees the escape.
  *   - Files loaded with Read (step references) are never substituted.
  *
- * The rule: no bare `$0`..`$9` in the files Claude Code expands —
- * `plugins/<name>/commands/**\/*.md` and `plugins/<name>/skills/<s>/SKILL.md`.
+ * The rule: no bare `$0`..`$9` in the files Claude Code expands — the Markdown
+ * under a plugin's `commands/` and each `skills/<s>/SKILL.md`, plus the same
+ * below any `commands` or `skills` path its `.claude-plugin/plugin.json` names.
  * Write `${1}` in shell and `$(1)` in awk.
  *
  * A second rule covers `$ARGUMENTS` in the same files. Claude Code pastes the
  * whole argument string in its place without escaping, so in a shell block a
  * quote, backtick or `$(...)` in the argument runs as shell, before any check in
- * that block and even inside a quoted here-document, which the text can end. No
- * bash, sh, zsh or shell fence may hold it, comments included, because a line
- * break ends a comment. `${ARGUMENTS}` is refused as well: it is never replaced,
- * so the script always sees an empty value. Have the model read the argument in
- * prose, check it, and write only the checked value into the block. This rule
- * has no allowlist. It does not see commands in inline code.
- *
- * `scripts/arg-substitution-allowlist.json` maps a file to the exact number
- * of bare positionals it may still carry while a fix is in flight elsewhere. The
- * count is a ratchet: more fails, and fewer fails until the entry is lowered
- * or removed, so fixed occurrences cannot quietly come back.
+ * that block and even inside a quoted here-document, which the text can end. A
+ * longer name does not protect it: `$ARGUMENTS_COUNT` is replaced up to the `_`.
+ * No fence may hold it unless its language is plain data (DATA_LANGS), so an
+ * untagged fence is refused too. Comments count, because a line break ends a
+ * comment. `${ARGUMENTS}` is refused as well: it is never replaced, so the
+ * script always sees an empty value. Have the model read the argument in prose,
+ * check it, and write only the checked value into the block. This rule does not
+ * see commands in inline code.
  *
  * VALIDATE_ARG_SUBSTITUTION_ROOT overrides the repository root (tests).
  */
@@ -48,15 +47,9 @@ const { extractRawFencedBlocks } = require('./lib/markdown-fences');
 const ROOT = process.env.VALIDATE_ARG_SUBSTITUTION_ROOT
   ? path.resolve(process.env.VALIDATE_ARG_SUBSTITUTION_ROOT)
   : path.join(__dirname, '..');
-const ALLOWLIST_PATH = path.join(
-  ROOT,
-  'scripts',
-  'arg-substitution-allowlist.json'
-);
 
-// A bare positional: `$` + one digit, not preceded by `$` (`$$1` is the PID
-// followed by a literal 1) and not followed by a word character.
-const BARE_RE = /(?<!\$)\$[0-9](?![0-9A-Za-z_])/g;
+// A bare positional: `$` + one digit, not followed by a word character.
+const BARE_RE = /\$[0-9](?![0-9A-Za-z_])/g;
 
 function listDir(dir) {
   try {
@@ -77,136 +70,142 @@ function walkMarkdown(dir, out) {
   }
 }
 
+// Whether `target` is really below `base`, with every link followed. A missing
+// path is reported by validate-plugin.js; here it is only skipped.
+function insidePlugin(base, target) {
+  if (!fs.existsSync(target)) return false;
+  const rel = path.relative(fs.realpathSync(base), fs.realpathSync(target));
+  if (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))
+    return true;
+  throw new Error(`${path.relative(ROOT, target)} leads out of its plugin`);
+}
+
+// The component paths a manifest names under `key`: a string or an array.
+function declaredPaths(base, key) {
+  const manifest = path.join(base, '.claude-plugin', 'plugin.json');
+  if (!fs.existsSync(manifest)) return [];
+  const value = JSON.parse(fs.readFileSync(manifest, 'utf8'))[key];
+  return [value]
+    .flat()
+    .filter((entry) => typeof entry === 'string')
+    .map((entry) => path.resolve(base, entry))
+    .filter((entry) => insidePlugin(base, entry));
+}
+
 function collectTargets() {
-  const out = [];
+  const found = [];
   const pluginsDir = path.join(ROOT, 'plugins');
   for (const plugin of listDir(pluginsDir)) {
     if (!plugin.isDirectory()) continue;
     const base = path.join(pluginsDir, plugin.name);
-    walkMarkdown(path.join(base, 'commands'), out);
-    for (const skill of listDir(path.join(base, 'skills'))) {
-      if (!skill.isDirectory()) continue;
-      const p = path.join(base, 'skills', skill.name, 'SKILL.md');
-      if (fs.existsSync(p)) out.push(p);
+    for (const root of ['commands', ...declaredPaths(base, 'commands')]) {
+      const dir = path.resolve(base, root);
+      if (!insidePlugin(base, dir)) continue;
+      // A manifest may also name one command file.
+      if (fs.statSync(dir).isDirectory()) walkMarkdown(dir, found);
+      else if (dir.endsWith('.md')) found.push(dir);
+    }
+    for (const root of ['skills', ...declaredPaths(base, 'skills')]) {
+      const dir = path.resolve(base, root);
+      if (!insidePlugin(base, dir)) continue;
+      const skills = listDir(dir).filter((entry) => entry.isDirectory());
+      for (const name of ['.', ...skills.map((entry) => entry.name)]) {
+        const file = path.join(dir, name, 'SKILL.md');
+        if (insidePlugin(base, file)) found.push(file);
+      }
     }
   }
-  return out.sort();
+  return [...new Set(found)].sort();
+}
+
+// The index of the first body line. Frontmatter is metadata, not expanded text.
+// Without a closing line there is none, and Claude Code expands the whole file.
+function bodyStart(lines) {
+  if (!/^---\s*$/.test(lines[0])) return 0;
+  return lines.findIndex((line, i) => i > 0 && /^---\s*$/.test(line)) + 1;
 }
 
 function findBare(text) {
   const lines = text.split('\n');
-  const hits = [];
-  let start = 0;
-  // Frontmatter is metadata, not expanded body text.
-  if (lines[0] === '---') {
-    const end = lines.indexOf('---', 1);
-    if (end > 0) start = end + 1;
-  }
-  for (let i = start; i < lines.length; i++) {
-    BARE_RE.lastIndex = 0;
-    let m;
-    while ((m = BARE_RE.exec(lines[i])) !== null) {
-      hits.push({
-        line: i + 1,
-        col: m.index + 1,
-        token: m[0],
-        text: lines[i].trim(),
-      });
-    }
-  }
-  return hits;
+  const start = bodyStart(lines);
+  return lines.slice(start).flatMap((line, i) =>
+    [...line.matchAll(BARE_RE)].map((m) => ({
+      line: start + i + 1,
+      col: m.index + 1,
+      token: m[0],
+      text: line.trim(),
+    }))
+  );
 }
 
-const SHELL_FENCE_RE = /^(?:bash|sh|zsh|shell)$/i;
-const RAW_ARGS_RE = /\$\{?ARGUMENTS(?![0-9A-Za-z_])/;
+// Fences that hold data, not something the model would run.
+const DATA_LANGS = new Set(
+  'text txt markdown md json jsonl yaml yml toml xml html'.split(' ')
+);
+const RAW_ARGS_RE = /\$ARGUMENTS|\$\{ARGUMENTS(?![0-9A-Za-z_])/;
 
-// Lines inside shell fences that hold the raw argument string.
+// List markers (also in a quote) in front of a fence on the same line. The fence
+// reader does not see such a fence, so the markers are blanked out first. The `>`
+// stays, because the reader needs it to find the end of the fence.
+const LIST_FENCE_RE = /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)+(?=`{3}|~{3})/gm;
+
+// Lines inside runnable fences that hold the raw argument string.
 function findRawArguments(text) {
-  return extractRawFencedBlocks(text)
-    .filter((block) => SHELL_FENCE_RE.test(block.lang))
+  const plain = text.replace(LIST_FENCE_RE, (m) => m.replace(/[^\s>]/g, ' '));
+  return extractRawFencedBlocks(plain)
+    .filter((block) => !DATA_LANGS.has(block.lang))
     .flatMap((block) =>
-      block.body
-        .split('\n')
-        .map((line, i) => ({
-          line: block.bodyStartLine + i,
-          text: line.trim(),
-        }))
+      block.body.split('\n').map((line, i) => ({
+        line: block.bodyStartLine + i,
+        text: line.trim(),
+      }))
     )
     .filter((hit) => RAW_ARGS_RE.test(hit.text));
 }
 
-function loadAllowlist() {
-  if (!fs.existsSync(ALLOWLIST_PATH)) return {};
-  return JSON.parse(fs.readFileSync(ALLOWLIST_PATH, 'utf8'));
+// Prints what one rule found in one file. Returns whether it found anything.
+function report(rel, hits, what) {
+  if (!hits.length) return false;
+  console.error(`[arg-substitution] ✗ ${rel}: ${hits.length} ${what}`);
+  for (const h of hits.slice(0, 20)) {
+    const at = h.col ? `${h.line}:${h.col} ${h.token} ` : h.line;
+    console.error(`    ${rel}:${at} ${h.text.slice(0, 120)}`);
+  }
+  if (hits.length > 20) console.error(`    … ${hits.length - 20} more`);
+  return true;
 }
 
 function main() {
-  const allow = loadAllowlist();
-  let failed = 0;
-  let rawFailed = 0;
-  let checked = 0;
-  for (const file of collectTargets()) {
-    checked++;
+  const targets = collectTargets();
+  let bare = false;
+  let raw = false;
+  for (const file of targets) {
     const rel = path.relative(ROOT, file).split(path.sep).join('/');
     const text = fs.readFileSync(file, 'utf8');
-    const raw = findRawArguments(text);
-    if (raw.length) {
-      rawFailed++;
-      console.error(
-        `[arg-substitution] ✗ ${rel}: ${raw.length} shell line(s) with the raw argument`
-      );
-      for (const h of raw) {
-        console.error(`    ${rel}:${h.line} ${h.text.slice(0, 120)}`);
-      }
-    }
-    const hits = findBare(text);
-    const cap = Number.isInteger(allow[rel]) ? allow[rel] : 0;
-    if (cap && hits.length < cap) {
-      failed++;
-      console.error(
-        `[arg-substitution] ✗ ${rel}: ${hits.length} bare positional reference(s), below its allowlist count of ${cap}; ` +
-          (hits.length
-            ? `lower the entry to ${hits.length}`
-            : 'remove the entry')
-      );
-      continue;
-    }
-    if (hits.length <= cap) continue;
-    failed++;
-    console.error(
-      `[arg-substitution] ✗ ${rel}: ${hits.length} bare positional reference(s)` +
-        (cap ? ` (allowlist caps it at ${cap})` : '')
-    );
-    for (const h of hits.slice(0, 20)) {
-      console.error(
-        `    ${rel}:${h.line}:${h.col} ${h.token}  ${h.text.slice(0, 120)}`
-      );
-    }
-    if (hits.length > 20) console.error(`    … ${hits.length - 20} more`);
+    raw =
+      report(
+        rel,
+        findRawArguments(text),
+        'line(s) with the raw argument in a block that can run'
+      ) || raw;
+    bare = report(rel, findBare(text), 'bare positional reference(s)') || bare;
   }
-  for (const rel of Object.keys(allow)) {
-    if (!fs.existsSync(path.join(ROOT, rel))) {
-      failed++;
-      console.error(
-        `[arg-substitution] ✗ allowlist entry ${rel} names a missing file; remove it`
-      );
-    }
-  }
-  if (failed) {
+  if (bare) {
     console.error(
       '[arg-substitution] Claude Code replaces bare $0-$9 with command arguments. ' +
         'Write ${1} in shell and $(1) in awk, or move the block to a Read-loaded reference.'
     );
   }
-  if (rawFailed) {
+  if (raw) {
     console.error(
       '[arg-substitution] Claude Code pastes $ARGUMENTS into a shell block unescaped, so the argument can run as shell. ' +
-        'Have the model read and check the argument, and write only the checked value into the block.'
+        'Have the model read and check the argument, and write only the checked value into the block. ' +
+        'Tag a block that is only data as text.'
     );
   }
-  if (failed || rawFailed) process.exit(1);
+  if (bare || raw) process.exit(1);
   console.log(
-    `[arg-substitution] ✓ ${checked} command/skill files have no bare $0-$9 and no $ARGUMENTS in shell blocks`
+    `[arg-substitution] ✓ ${targets.length} command/skill files have no bare $0-$9 and no $ARGUMENTS in shell blocks`
   );
 }
 

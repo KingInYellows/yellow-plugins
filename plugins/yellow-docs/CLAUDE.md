@@ -126,7 +126,9 @@ repository. Detects project structure and adapts analysis accordingly.
 ## Testing
 
 No bats suite. `tests/integration/doc-draft.test.ts` at the repository root covers
-`lib/doc-draft.js`. Validate the rest with `pnpm validate:agents` (ten agents) and
+`lib/doc-draft.js`, `docs-target-paths.test.ts` the path checks of `/docs:audit`,
+`/docs:generate` and `/docs:review`, and `docs-refresh-scope.test.ts` the ref, time
+and scope of `/docs:refresh`. Validate the rest with `pnpm validate:agents` (ten agents) and
 `pnpm validate:schemas`.
 
 ## Project Structure Detection
