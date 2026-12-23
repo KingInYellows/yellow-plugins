@@ -117,5 +117,4 @@ were verified live on 2026-11-17, and `merge-single` first ran live on
 The November pilot called the adapter directly, not
 the slash commands, and adopted ordinary GitHub pull requests, not ones Graphite
 opened. Whole-stack merge by its top layer, `--merge-method` on a stack merge, and
-merge-queue behavior are not verified. The migration guide's verification list predates the
-`merge-single` run and still calls it fixture-only.
+merge-queue behavior are not verified.
