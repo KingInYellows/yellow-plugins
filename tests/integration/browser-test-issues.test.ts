@@ -9,12 +9,13 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from 'fs';
-import { tmpdir } from 'os';
+import { hostname, tmpdir } from 'os';
 import { join } from 'path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -41,8 +42,8 @@ if (process.env.FAKE_BREAK_RECORD) {
 const n = fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8').trim().split('\\n').length + 1 : 1;
 fs.appendFileSync(calls, JSON.stringify({ args, body: fs.readFileSync(0, 'utf8') }) + '\\n');
 if (process.env.FAKE_FAIL === String(n)) {
-  console.error('HTTP 502');
-  process.exit(1);
+  console.error(process.env.FAKE_ERROR || 'HTTP 422: Validation Failed (https://api.github.com/graphql)');
+  process.exit(Number(process.env.FAKE_EXIT || 1));
 }
 if (process.env.FAKE_LABELS === 'no' && args.includes('--label')) {
   console.error("could not add label: 'browser-test' not found");
@@ -327,7 +328,7 @@ describe('create', () => {
     const args = ['create', '--digest', digest(), '--rows', '1,2,3'];
     const failed = run(args, { FAKE_FAIL: '2' });
     expect(failed.status).toBe(1);
-    expect(failed.stderr).toContain('Draft 2 failed: HTTP 502');
+    expect(failed.stderr).toContain('Draft 2 failed: HTTP 422');
     expect(filedCalls()).toHaveLength(2);
     expect(run(['preview']).stdout).toContain(
       'already-filed: 1 https://github.com/acme/app/issues/1'
@@ -382,6 +383,96 @@ describe('the record of filed issues', () => {
     expect(existsSync(lock())).toBe(false);
   });
 
+  it('takes over the lock of a process that is gone, and no other', () => {
+    write([draft()]);
+    const gone = spawnSync(process.execPath, ['-e', '']).pid;
+    for (const held of [
+      `${process.pid} ${hostname()}`,
+      `${gone} another-host`,
+      `${gone}`,
+      '',
+    ]) {
+      writeFileSync(lock(), held);
+      expect(create().stderr).toContain('issues-filed.lock exists');
+      expect(readFileSync(lock(), 'utf8')).toBe(held);
+    }
+    expect(filedCalls()).toHaveLength(0);
+    writeFileSync(lock(), `${gone} ${hostname()}\n`);
+    expect(create().status).toBe(0);
+    expect(filedCalls()).toHaveLength(1);
+    expect(readdirSync(join(work, 'test-reports')).sort()).toEqual([
+      'issues-filed.json',
+      'issues.json',
+      'issues.md',
+    ]);
+  });
+
+  it.each([
+    ['HTTP 502: Bad Gateway (https://api.github.com/graphql)', '1'],
+    ['HTTP 408: Request Timeout (https://api.github.com/graphql)', '1'],
+    ['Post "https://api.github.com/graphql": unexpected EOF', '1'],
+    ['GraphQL: Something went wrong while executing your query', '1'],
+  ])('keeps a draft unconfirmed after %j', (error, exit) => {
+    write([draft()]);
+    const env = { FAKE_FAIL: '1', FAKE_ERROR: error, FAKE_EXIT: exit };
+    const failed = create(env);
+    expect(failed.status).toBe(1);
+    expect(failed.stderr).toContain('may exist all the same');
+    expect(run(['preview']).stdout).toContain('unconfirmed: 1\n');
+    expect(create().status).toBe(1);
+    expect(filedCalls()).toHaveLength(1);
+  });
+
+  it.each([
+    ['HTTP 403: rate limit exceeded (https://api.github.com/graphql)', '1'],
+    ['error connecting to api.github.com', '1'],
+    ["the 'acme/app' repository has disabled issues", '1'],
+    ['To get started with GitHub CLI, please run:  gh auth login', '4'],
+  ])('lets a draft be tried again after %j', (error, exit) => {
+    write([draft()]);
+    const env = { FAKE_FAIL: '1', FAKE_ERROR: error, FAKE_EXIT: exit };
+    expect(create(env).stderr).toContain('was not created');
+    expect(create().status).toBe(0);
+  });
+
+  it('keeps the old record whole when the new one cannot be written', () => {
+    write([draft()]);
+    const old = '{"github.com/acme/app x": "https://github.com/a/b/issues/1"}';
+    writeFileSync(record(), old);
+    const approved = digest();
+    // Stands in for a full disk: the text is cut off and the write fails.
+    writeFileSync(
+      join(work, 'full.js'),
+      `const fs = require('node:fs');
+       const write = fs.writeFileSync;
+       fs.writeFileSync = (file, text, options) => {
+         if (!String(file).includes('issues-filed.json')) return write(file, text, options);
+         write(file, text.slice(0, 5), options);
+         throw Object.assign(new Error('no space left'), { code: 'ENOSPC' });
+       };`
+    );
+    const result = spawnSync(
+      process.execPath,
+      [
+        '--require',
+        join(work, 'full.js'),
+        SCRIPT,
+        ...['create', '--digest', approved, '--rows', '1'],
+      ],
+      {
+        cwd: work,
+        encoding: 'utf8',
+        env: { PATH: join(work, 'bin'), FAKE_CALLS: calls },
+      }
+    );
+    expect(result.stderr).toContain('was not filed');
+    expect(readFileSync(record(), 'utf8')).toBe(old);
+    expect(filedCalls()).toHaveLength(0);
+    expect(
+      readdirSync(join(work, 'test-reports')).filter((f) => f.endsWith('.tmp'))
+    ).toEqual([]);
+  });
+
   it('releases the lock after a failure', () => {
     write([draft()]);
     expect(create({ FAKE_FAIL: '1' }).status).toBe(1);
@@ -425,6 +516,67 @@ describe('the record of filed issues', () => {
     symlinkSync(join(work, 'elsewhere.json'), record());
     expect(run(['create', '--digest', approved, '--rows', '1']).status).toBe(1);
     expect(filedCalls()).toHaveLength(0);
+  });
+});
+
+describe('the run lock', () => {
+  const lock = (...args: string[]) =>
+    spawnSync('bash', [join(PLUGIN, 'lib', 'browser-test-run.sh'), ...args], {
+      cwd: work,
+      encoding: 'utf8',
+    });
+  const id = (text: string) => /^(?:run|busy): (.*)$/m.exec(text)?.[1] ?? '';
+
+  it('lets one run in at a time and only its own ID release it', () => {
+    const first = lock('take');
+    expect(first.status).toBe(0);
+    const busy = lock('take');
+    expect(busy.status).toBe(3);
+    expect(busy.stdout).toMatch(
+      /^busy: \d{14}-\d+\nsince: \d{4}-\d\d-\d\d \d\d:\d\d\n$/
+    );
+    expect(id(busy.stdout)).toBe(id(first.stdout));
+    expect(lock('release', '20200101000000-1').status).toBe(1);
+    expect(lock('take').status).toBe(3);
+    expect(lock('release', id(first.stdout)).status).toBe(0);
+    expect(lock('take').status).toBe(0);
+  });
+
+  it('replaces only the lock that the user was asked about', () => {
+    const old = id(lock('take').stdout);
+    expect(lock('take', '20200101000000-1').status).toBe(3);
+    const next = lock('take', old);
+    expect(next.status).toBe(0);
+    // The replaced run, or a second answer about it, does not touch the new lock.
+    expect(lock('release', old).status).toBe(1);
+    expect(lock('take', old).status).toBe(3);
+    expect(lock('release', id(next.stdout)).status).toBe(0);
+  });
+
+  it('refuses a symlinked folder and a bad ID', () => {
+    for (const bad of ['../x', 'x', ''])
+      expect(lock('release', bad).status).toBe(1);
+    rmSync(join(work, 'test-reports'), { recursive: true });
+    mkdirSync(join(work, 'elsewhere'));
+    symlinkSync(join(work, 'elsewhere'), join(work, 'test-reports'));
+    expect(lock('take').status).toBe(1);
+    expect(readdirSync(join(work, 'elsewhere'))).toEqual([]);
+  });
+
+  it('is taken and released by every command that uses the results', () => {
+    for (const name of ['test', 'explore', 'report']) {
+      const text = readFileSync(
+        join(PLUGIN, 'commands', 'browser-test', `${name}.md`),
+        'utf8'
+      );
+      const take = text.indexOf('browser-test-run.sh" take\n');
+      expect(take).toBeGreaterThan(0);
+      expect(
+        text.indexOf("browser-test-run.sh\" release '<id>'")
+      ).toBeGreaterThan(take);
+      const server = text.indexOf('$DEV_SERVER_CMD >');
+      if (server > 0) expect(server).toBeGreaterThan(take);
+    }
   });
 });
 

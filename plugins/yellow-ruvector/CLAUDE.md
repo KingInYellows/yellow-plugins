@@ -148,7 +148,9 @@ ruvector.
 - `ruvector-semantic-search` — Find code by meaning rather than keyword
 - `ruvector-memory-manager` — Store, retrieve, and flush agent learnings across
   sessions. A flush needs two runs: the first returns counts and a digest, the
-  calling session asks the user, the second gets `flush-approved: <sha256>`
+  calling session asks the user, the second gets `flush-approved: <sha256>`.
+  `scripts/queue-flush.sh` makes every read, check and write of the queue, under a
+  lock (`.ruvector/pending-updates.lock`)
 
 ### Skills (3)
 

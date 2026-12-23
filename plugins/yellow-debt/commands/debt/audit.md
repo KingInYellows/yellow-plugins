@@ -258,6 +258,9 @@ its completion notification arrives. Then:
 
 - `AUDIT_NEEDS_APPROVAL`: the pending todos changed while the audit ran, and nothing
   was deleted. Ask again.
+- `AUDIT_STOPPED`: the delete stopped halfway and a todo could not be put back. Show
+  the message, which names the folder in `todos/debt/` that holds its content, and
+  stop. Do not ask again: the new list would leave that todo out.
 - It failed, or named no report: say so and use "Synthesis failure" below.
 - Otherwise show its summary. When a scanner failed or was partial, call the audit
   partial, say that its pending findings were kept, and never say that its category

@@ -46,18 +46,34 @@ output_status() {
   [ -f "$file" ] && [ ! -L "$file" ] || { printf 'no output file'; return; }
   jq -rs '
     def text: type == "string" and . != "";
+    def oneof($values): type == "string" and (ascii_downcase | IN($values[]));
+    def range: type == "string" and test("^[1-9][0-9]{0,8}(-[1-9][0-9]{0,8})?$")
+      and (split("-") | map(tonumber) | .[0] <= .[-1]);
+    # The first field that breaks the contract, or nothing. The synthesizer drops a
+    # finding without a valid confidence, so accepting one here would lose it.
+    # An absent failure_scenario reads as null, which is valid.
+    def misfit:
+      if type != "object" then "not an object"
+      elif .finding | text | not then "finding"
+      elif .category | IN("ai-pattern", "complexity", "duplication", "architecture", "security-debt") | not then "category"
+      elif .severity | oneof(["critical", "high", "medium", "low"]) | not then "severity"
+      elif .effort | oneof(["quick", "small", "medium", "large"]) | not then "effort"
+      elif .confidence | type == "number" and . >= 0 and . <= 1 | not then "confidence"
+      elif (.file | type) != "object" or (.file.path | text | not) then "file.path"
+      elif .file.lines | range | not then "file.lines"
+      elif .fix | text | not then "fix"
+      elif .failure_scenario | . == null or type == "string" | not then "failure_scenario"
+      else empty end;
     if length != 1 or (.[0] | type) != "object" then "the output is not one JSON object"
     else .[0]
       | if .schema_version != "2.0" then "the output is not schema_version 2.0"
         elif .status == "error" then "the scanner reported an error"
         elif .status != "success" and .status != "partial" then "the output has no valid status"
         elif (.findings | type) != "array" then "the output has no findings list"
-        elif all(.findings[];
-            type == "object" and (.finding | text) and (.severity | text)
-            and (.category | IN("ai-pattern", "complexity", "duplication", "architecture", "security-debt"))
-            and (.file | type) == "object" and (.file.path | text)) | not
-          then "a finding does not fit the v2.0 schema"
-        else .status end
+        else .status as $status
+          | [.findings[] | misfit][0]
+          | if . then "a finding does not fit the v2.0 schema: \(.)" else $status end
+        end
     end' "$file" 2>/dev/null || printf 'the output is not valid JSON'
 }
 

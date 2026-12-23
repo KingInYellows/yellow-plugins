@@ -34,7 +34,7 @@ todo() {
 
 # Usage: scan NAME STATUS
 scan() {
-  printf '{"schema_version":"2.0","scanner":"%s-scanner","status":"%s","findings":[{"category":"%s","severity":"high","finding":"f","file":{"path":"a.ts","lines":"1"}}]}' \
+  printf '{"schema_version":"2.0","scanner":"%s-scanner","status":"%s","findings":[{"category":"%s","severity":"high","effort":"small","finding":"f","file":{"path":"a.ts","lines":"1"},"fix":"x","failure_scenario":null,"confidence":0.8}]}' \
     "$1" "$2" "$1" > "$OUT/$1-scanner.json"
 }
 
@@ -121,6 +121,45 @@ approve() { APPROVED="$(audit pending complexity duplication | sed -n 's/^pendin
   printf '{"schema_version":"2.0","status":"success","findings":[]}' > "$OUT/duplication-scanner.json"
   run --separate-stderr audit finish "$APPROVED" complexity duplication
   [ "$(value result)" = complete ]
+}
+
+@test "a finding with a missing or invalid field fails its scanner, so its todos are kept" {
+  local edit field
+  approve
+  scan complexity success
+  while IFS='|' read -r field edit; do
+    scan duplication success
+    # A valid finding comes first, so every finding has to be checked.
+    jq -c ".findings += [.findings[0] | $edit]" "$OUT/duplication-scanner.json" > bad.json
+    cp bad.json "$OUT/duplication-scanner.json"
+    run --separate-stderr audit finish "$APPROVED" complexity duplication
+    [ "$status" -eq 0 ]
+    [ "$(value failed)" = "duplication (a finding does not fit the v2.0 schema: $field)" ] || { echo "$edit: $output"; return 1; }
+    [ "$(value replace-categories)" = complexity ]
+  done <<'EDITS'
+confidence|del(.confidence)
+confidence|.confidence = null
+confidence|.confidence = "0.8"
+confidence|.confidence = 2.5
+confidence|.confidence = -0.5
+file.lines|del(.file.lines)
+file.lines|.file.lines = 45
+file.lines|.file.lines = "0"
+file.lines|.file.lines = "9-2"
+file.lines|.file.lines = "all"
+file.path|.file = "a.ts"
+severity|.severity = "urgent"
+effort|del(.effort)
+fix|.fix = ""
+failure_scenario|.failure_scenario = 1
+category|.category = null
+EDITS
+  # The synthesizer lowercases severity, so its case does not matter here.
+  scan duplication success
+  jq -c '.findings[0] |= (.severity = "High" | .file.lines = "9-12" | del(.failure_scenario))' "$OUT/duplication-scanner.json" > good.json
+  cp good.json "$OUT/duplication-scanner.json"
+  run --separate-stderr audit finish "$APPROVED" complexity duplication
+  [ "$(value result)" = complete ] || { echo "$output"; return 1; }
 }
 
 @test "finish aborts when more than half of the scanners failed" {

@@ -87,7 +87,8 @@ Layer 3: LIFECYCLE (write state)  → REST API for triage mutations
 - **Write safety:** C1 (validate before write), M3 (confirm every fix via
   AskUserQuestion before applying). `lib/semgrep-fix.sh` makes every fix on a
   private copy and writes only the change that was shown, while the file, branch
-  and commit are still the same.
+  and commit are still the same. Its `commit` is the only way to commit a fix: one
+  new commit with only that file.
 - **Never echo tokens** in error messages or debug output. Sanitize with:
   `sed 's/sgp_[a-zA-Z0-9]*/***REDACTED***/g'`
 - **Never use curl `-v`, `--trace`, or `--trace-ascii`** — they leak auth

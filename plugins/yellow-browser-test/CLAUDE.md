@@ -56,7 +56,9 @@ file nor a dev server. The three commands share
 `references/report-and-issues.md`: the reporter writes drafts to
 `test-reports/issues.json`, the script renders them to `issues.md`, and issues
 that were filed are recorded in `issues-filed.json`, with `issues-filed.lock` held
-while one session files. A run first moves older results to `results.previous.json`,
+while one session files. All three commands hold `run.lock`
+(`lib/browser-test-run.sh`) from start to cleanup, because runs in one checkout share
+these files and the dev server. A run first moves older results to `results.previous.json`,
 so a failed run offers no old findings. Dev-server lifecycle state lives in
 `.claude/browser-test-server.pid` and `.claude/browser-test-server.log`.
 

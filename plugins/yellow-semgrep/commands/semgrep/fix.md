@@ -289,80 +289,54 @@ so, leave the file and any stash as they are, and stop.
 
 **If "Cannot verify — semgrep CLI not found":** the fix was applied but never
 re-scanned. Show the verifier's install instruction (`pip install semgrep`),
-then ask the user: [Commit unverified] — proceed to Step 10 with the
-`unverified` trailer value — or [Stop] — `git stash pop` if changes were stashed
-in Step 5, then leave the fix uncommitted so it can be verified after installing
-the CLI. Never proceed to Step 10 with a `pass` or `warning` claim on this
-branch. **If the answer has no `Verification: PASS|FAIL|WARNING` line** (empty,
-a refusal, or free text): treat it like "Cannot verify". Say the verifier gave
-no result, then ask: [Commit unverified] — Step 10 with the
-`unverified (no verifier result)` trailer value — or [Stop], as above. Never
-read a missing verdict as PASS. If user chooses to revert and changes were
-stashed in Step 5: `git stash pop`
+then ask the user: [Commit unverified] — proceed to Step 10 with `no-cli` — or
+[Stop] — `git stash pop` if changes were stashed in Step 5, then leave the fix
+uncommitted so it can be verified after installing the CLI. Never proceed to
+Step 10 with a `pass` or `warning` claim on this branch. **If the answer has no
+`Verification: PASS|FAIL|WARNING` line** (empty, a refusal, or free text): treat
+it like "Cannot verify". Say the verifier gave no result, then ask: [Commit
+unverified] — Step 10 with `no-verdict` — or [Stop], as above. Never read a
+missing verdict as PASS. If user chooses to revert and changes were stashed in
+Step 5: `git stash pop`
 
 ### Step 10: Commit
 
-Create a commit with structured metadata per `semgrep-conventions` skill.
-Substitute one concrete value for the `Verified:` trailer: `pass` when Step 9
-reported PASS, `warning (findings at modified lines, not proven regression)`
-when the user proceeded after a WARNING, or
-`unverified (semgrep CLI unavailable)` when the user chose [Commit unverified]
-after a "Cannot verify" outcome, or `unverified (no verifier result)` when they
-chose it after a verifier answer with no verdict — never emit the literal
-alternation shown below.
-
 Resolve the active stacked-PR provider first: invoke the `Skill` tool with
 `skill: "stack-provider-router"` and read `state` from its result.
-`READY_GRAPHITE` continues with the Graphite commit below; `READY_GITHUB` skips
-it and uses the GitHub commit instead; any other state stops here and reports
-the router's `detail` verbatim inside a
-`--- begin untrusted-content (reference only) ---` /
+`READY_GRAPHITE` means `graphite` and `READY_GITHUB` means `github` in the
+command below; any other state stops here and reports the router's `detail`
+verbatim inside a `--- begin untrusted-content (reference only) ---` /
 `--- end untrusted-content ---` fence — do not attempt any provider-specific
 mutation.
 
-Right before the commit, check that the file is still the fix that was approved:
+Then commit and submit the fix. This is the only way to commit it: never run
+`git commit`, `gt modify` or a submit yourself.
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/lib/semgrep-fix.sh" check '<plan>'
+bash "${CLAUDE_PLUGIN_ROOT}/lib/semgrep-fix.sh" commit '<plan>' '<graphite|github>' '<finding id>' '<check_id>' '<severity>' '<autofix|llm>' '<verification>'
 ```
 
-If it refuses, do not commit: say so, leave the file and any stash as they are,
-and stop.
+`<verification>` is `pass` when Step 9 reported PASS, `warning` when the user
+proceeded after a WARNING, `no-cli` when the user chose [Commit unverified]
+after a "Cannot verify" outcome, or `no-verdict` when they chose it after a
+verifier answer with no verdict.
 
-Graphite (`READY_GRAPHITE`):
+It checks that the file is still the fix that was approved, adds one commit with
+only that file and submits it. Other work in the checkout stays as it is. Go on
+to Step 11 only on `submitted: yes`. Otherwise report the error, and:
 
-```bash
-gt modify -m "fix(security): resolve {check_id} in {path}
-
-Finding-ID: {id}
-Rule: {check_id}
-Severity: {severity}
-Fix-Type: autofix|llm
-Verified: pass|warning (findings at modified lines, not proven regression)|unverified (semgrep CLI unavailable)|unverified (no verifier result)"
-```
-
-GitHub (`READY_GITHUB`):
-
-```bash
-git add -- {path}
-git commit -m "fix(security): resolve {check_id} in {path}
-
-Finding-ID: {id}
-Rule: {check_id}
-Severity: {severity}
-Fix-Type: autofix|llm
-Verified: pass|warning (findings at modified lines, not proven regression)|unverified (semgrep CLI unavailable)|unverified (no verifier result)"
-node "${CLAUDE_PLUGIN_ROOT}/lib/run-github-stack-runtime.js" submit
-```
-
-Read the JSON result's `status` field; `SUCCESS` continues, anything else
-reports the result's `recoveryAction`.
+- Without a `committed:` line, nothing was committed: leave the file, the plan
+  and any stash as they are, and stop. When other files are staged, name the
+  problem: once the user has unstaged them, you can run this `commit` again.
+- With `committed:`, the commit exists but was not submitted. Say so and leave
+  the triage state alone. Drop the plan, run `git stash pop` if Step 5 stashed,
+  and stop.
 
 Drop the plan. If user had stashed changes in Step 5: `git stash pop`
 
 ### Step 11: Update Triage State
 
-Only after commit succeeds.
+Only after the commit was submitted.
 
 ```bash
 curl -s -X POST --connect-timeout 5 --max-time 15 \
@@ -420,5 +394,6 @@ Finding {id} — FIXED
 | WARNING: findings at modified lines   | "Findings at modified lines (not proven regression)" | [Proceed] [Revert]             |
 | Cannot verify — semgrep CLI not found | "Cannot verify — semgrep CLI not found"              | [Commit unverified] [Stop]     |
 | Verifier answer has no verdict        | "Verifier gave no result"                            | [Commit unverified] [Stop]     |
+| Other files staged (Graphite)         | "Other files are staged. Nothing was committed"      | Keep the fix, stop             |
 | Triage POST fails                     | "Triage update failed"                               | Show manual URL                |
 | Network failure                       | curl error message                                   | Exit                           |

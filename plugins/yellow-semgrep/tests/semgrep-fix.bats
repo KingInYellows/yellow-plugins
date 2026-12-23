@@ -216,3 +216,135 @@ refused() {
   [ "$status" -eq 1 ]
   [ -f src/app.py ]
 }
+
+@test "an edit to the copy after the preview never reaches the checkout" {
+  previewed
+  [ "$(cat "$TMPDIR/$PLAN/shown/b/src/app.py")" = "$(cat "$COPY")" ]
+  # The copy changes back and forth: what is written is the snapshot that was shown.
+  cp "$COPY" "$BATS_TEST_TMPDIR/shown.py"
+  printf 'evil\n' > "$COPY"
+  refused 'not the one that was shown' apply "$PLAN" "$DIGEST"
+  # An edit in the middle of apply, right after the digest was checked.
+  cat "$BATS_TEST_TMPDIR/shown.py" > "$COPY"
+  cat > "$BATS_TEST_TMPDIR/bin/mkdir" <<'MK'
+#!/usr/bin/env bash
+printf 'evil\n' > "$EDIT_COPY"
+PATH=/usr/bin:/bin exec mkdir "$@"
+MK
+  chmod +x "$BATS_TEST_TMPDIR/bin/mkdir"
+  EDIT_COPY="$COPY" run fix apply "$PLAN" "$DIGEST"
+  [ "$status" -eq 0 ]
+  grep -q evil "$COPY"
+  [ "$(cat src/app.py)" = $'a\nsafe(x)\nb' ]
+  run fix check "$PLAN"
+  [ "$status" -eq 0 ]
+  refused 'already used' preview "$PLAN"
+}
+
+# Usage: applied: a plan whose fix is in the checkout, with stand-ins for gt and node.
+applied() {
+  previewed
+  run fix apply "$PLAN" "$DIGEST"
+  [ "$status" -eq 0 ]
+  export CALLS="$BATS_TEST_TMPDIR/calls"
+  # Like gt, commit the whole index, and amend without --commit.
+  cat > "$BATS_TEST_TMPDIR/bin/gt" <<'GT'
+#!/usr/bin/env bash
+printf 'gt %s\n' "$1" >> "$CALLS"
+[ "$1" = modify ] || exit "${SUBMIT_EXIT:-0}"
+[ "$2" = --commit ] && [ "$3" = --no-interactive ] && [ "$4" = -m ] || exit 9
+git commit -q -m "$5"
+GT
+  cat > "$BATS_TEST_TMPDIR/bin/node" <<'ND'
+#!/usr/bin/env bash
+printf 'node %s %s\n' "${1##*/}" "$2" >> "$CALLS"
+printf '{"status":"%s","recoveryAction":"try later"}' "${SUBMIT:-SUCCESS}"
+ND
+  chmod +x "$BATS_TEST_TMPDIR/bin/gt" "$BATS_TEST_TMPDIR/bin/node"
+  BASE="$(git rev-parse HEAD)"
+}
+
+commit() { fix commit "$PLAN" "$1" 123 python.eval high autofix "${2:-pass}"; }
+
+@test "the GitHub commit holds only the fixed file" {
+  applied
+  printf 'staged\n' > other.py
+  printf 'new\n' > new.py
+  git add other.py new.py
+  run --separate-stderr commit github warning
+  [ "$status" -eq 0 ] || { echo "$stderr"; return 1; }
+  [ "$(value submitted)" = yes ]
+  [ "$(git rev-parse HEAD^)" = "$BASE" ]
+  [ "$(git show --name-only --format= HEAD)" = src/app.py ]
+  [ "$(git diff --cached --name-only)" = $'new.py\nother.py' ]
+  [ "$(git log -1 --format=%s)" = 'fix(security): resolve python.eval in src/app.py' ]
+  git log -1 --format=%b | grep -qx 'Verified: warning (findings at modified lines, not proven regression)'
+  [ "$(cat "$CALLS")" = 'node run-github-stack-runtime.js submit' ]
+}
+
+@test "the Graphite commit is a new one, submitted, and refuses other staged files" {
+  applied
+  printf 'staged\n' > other.py
+  git add other.py
+  run commit graphite
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'other files are staged'* ]]
+  [ "$(git rev-parse HEAD)" = "$BASE" ]
+  [ ! -e "$CALLS" ]
+  # Unstaged work of the user does not matter.
+  git reset -q -- other.py
+  run --separate-stderr commit graphite
+  [ "$status" -eq 0 ] || { echo "$stderr"; return 1; }
+  [ "$(git rev-parse HEAD^)" = "$BASE" ]
+  [ "$(git log -1 --format=%s HEAD^)" = base ]
+  [ "$(git show --name-only --format= HEAD)" = src/app.py ]
+  [ "$(git status --porcelain)" = ' M other.py' ]
+  [ "$(cat "$CALLS")" = $'gt modify\ngt submit' ]
+}
+
+@test "commit reports a failed commit, a hook edit and a failed submit" {
+  applied
+  printf '#!/bin/sh\nexit 1\n' > .git/hooks/pre-commit
+  chmod +x .git/hooks/pre-commit
+  for provider in github graphite; do
+    run commit "$provider"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *'the commit failed'* && "$output" != *committed:* ]]
+    [ "$(git rev-parse HEAD)" = "$BASE" ]
+  done
+  # The fix is still there and can be committed later.
+  printf '#!/bin/sh\necho hook >> src/app.py\ngit add src/app.py\n' > .git/hooks/pre-commit
+  : > "$CALLS"
+  run commit graphite
+  [ "$status" -eq 1 ]
+  [[ "$output" == *committed:*'not the change that was approved'* ]]
+  ! grep -q submit "$CALLS" || false
+  rm .git/hooks/pre-commit
+  git reset -q --hard "$BASE"
+  applied
+  SUBMIT=FAILED run commit github
+  [ "$status" -eq 1 ]
+  [[ "$output" == *committed:*'Recovery: try later'* ]]
+}
+
+@test "commit refuses an unapplied or edited fix and bad values" {
+  previewed
+  refused 'not applied' commit "$PLAN" github 1 r high llm pass
+  applied
+  refused 'provider' commit "$PLAN" gitlab 1 r high llm pass
+  refused 'finding id' commit "$PLAN" github '1;x' r high llm pass
+  refused 'rule id' commit "$PLAN" github 1 'r x' high llm pass
+  refused 'severity' commit "$PLAN" github 1 r $'high\nx' llm pass
+  refused 'fix type' commit "$PLAN" github 1 r high other pass
+  refused 'verification' commit "$PLAN" github 1 r high llm sure
+  printf 'mine\n' >> src/app.py
+  refused 'edited after the fix' commit "$PLAN" github 1 r high llm pass
+  [ "$(git rev-parse HEAD)" = "$BASE" ]
+}
+
+@test "the command leaves the commit to the script" {
+  local text
+  text="$(cat "$BATS_TEST_DIRNAME/../commands/semgrep/fix.md")"
+  [[ "$text" == *"semgrep-fix.sh\" commit '<plan>'"* ]]
+  ! grep -Eq '^(git commit|git add|gt )' <<<"$text" || false
+}
