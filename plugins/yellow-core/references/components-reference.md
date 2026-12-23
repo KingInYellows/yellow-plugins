@@ -379,6 +379,10 @@ than sourced:
   an ignored file or needs more than edits, new files and deletions.
   `/flow:work` runs it right before applying a proposal
   (`tests/codex-target-state.bats`)
+- `flow-work-review-notes.js` — `preview` builds a PR body with the review notes
+  of `/flow:work` (or without them, `--clear`) and prints the diff; `publish`
+  makes that edit with `gh pr edit`. It replaces only text between its own
+  markers (`tests/integration/flow-work-review-notes.test.ts`)
 - `claude-web-workflow.py` — Step 7 of `/setup:claude-web --github-actions`
   runs `audit`, then `preview MODE` and optionally `write MODE PREVIEW_SHA256`.
   The digest binds the worktree, destination directory, choice and content.

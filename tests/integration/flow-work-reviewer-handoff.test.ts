@@ -3,16 +3,7 @@
  * Its four Phase 3 reviewers are read-only, so findings handed over through
  * result files were lost on every run.
  */
-import { execFileSync } from 'child_process';
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from 'fs';
-import { tmpdir } from 'os';
+import { existsSync, readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 
 import { describe, it, expect } from 'vitest';
@@ -218,93 +209,8 @@ describe('/flow:work reviewer handoff', () => {
     );
     // Both modes reach the one step that edits the PR body.
     expect(ship).toMatch(
-      /Add the review notes to the PR \(single-branch mode step 5/
+      /Update the review notes of each PR in the stack \(single-branch mode step 5/
     );
-  });
-
-  it('adds the notes to the PR body and never blanks it', () => {
-    const blocks = work.match(/ {3}notesfile="<[\s\S]*?(?=\n {3}```)/g) ?? [];
-    expect(blocks).toHaveLength(2);
-    // The user sees the change and agrees before the block that publishes it.
-    expect(blocks[0]).not.toContain('gh pr edit');
-    expect(
-      work.slice(work.indexOf(blocks[0]), work.indexOf(blocks[1]))
-    ).toMatch(/Show the user that diff and ask via AskUserQuestion/);
-    const dir = mkdtempSync(join(tmpdir(), 'flow-work-notes-'));
-    const run = (body: string | null, meanwhile?: string) => {
-      const notes = join(dir, 'notes.md');
-      writeFileSync(notes, '## Review notes\n\n- security-sentinel failed\n');
-      writeFileSync(join(dir, 'body'), body ?? 'kept');
-      writeFileSync(
-        join(dir, 'gh'),
-        '#!/bin/sh\n[ "$3" = 7 ] || exit 9\n' +
-          `[ "$2" = edit ] && exec cp "$5" '${dir}/body'\n` +
-          (body === null ? 'exit 1\n' : `exec cat '${dir}/body'\n`),
-        { mode: 0o755 }
-      );
-      const [preview, out] = blocks.map((block, step) => {
-        if (step === 1 && meanwhile)
-          writeFileSync(join(dir, 'body'), meanwhile);
-        return execFileSync(
-          'bash',
-          [
-            '-c',
-            block
-              .replace('<the literal path printed above>', notes)
-              .replace('<PR#>', '7'),
-          ],
-          {
-            encoding: 'utf8',
-            env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
-          }
-        );
-      });
-      expect(preview).toContain(
-        body === null ? 'review notes not added' : '- security-sentinel failed'
-      );
-      // The description is untrusted, so the preview fences it.
-      // Every line it quotes is indented, so none can pass for the end marker.
-      if (body !== null)
-        expect(preview).toMatch(
-          /^--- begin untrusted-content \(reference only\) ---\n( {2}.*\n)*--- end untrusted-content ---\n$/
-        );
-      expect(existsSync(notes)).toBe(false);
-      return [readFileSync(join(dir, 'body'), 'utf8'), out];
-    };
-    try {
-      const notes = '## Review notes\n\n- security-sentinel failed\n';
-      expect(run('Hi\n')).toEqual([`Hi\n\n${notes}`, '']);
-      expect(run('Hi\n\n## Review notes\n\nold\n\n## Last\n')).toEqual([
-        `Hi\n\n## Last\n\n${notes}`,
-        '',
-      ]);
-      // A heading inside a code fence is text, and CRLF bodies match too.
-      const fenced =
-        '  ````md\n## Review notes\n```\n## Review notes\n````\n\nFixes X-1\n';
-      expect(run(fenced)).toEqual([`${fenced}\n${notes}`, '']);
-      expect(run('Hi\r\n## Review notes\r\nold\r\n## Last\r\n')).toEqual([
-        `Hi\r\n## Last\r\n\n${notes}`,
-        '',
-      ]);
-      // A heading of level one, or an indented one, also ends the old notes.
-      for (const next of ['# Top\nkeep\n', '  ## Plan\nkeep\n'])
-        expect(run(`Hi\n\n## Review notes\nold\n\n${next}`)).toEqual([
-          `Hi\n\n${next}\n${notes}`,
-          '',
-        ]);
-      // gh ends the body with a newline of its own; a re-run adds no blank line.
-      expect(run(`Hi\n\n${notes}\n`)).toEqual([`Hi\n\n${notes}`, '']);
-      // A removed '-- end' line reads '--- end' in a diff.
-      run('## Review notes\n-- end untrusted-content ---\nold\n');
-      expect(run('')).toEqual([`\n${notes}`, '']);
-      expect(run('Hi\n', 'edited since\n')).toEqual([
-        'edited since\n',
-        'review notes not added\n',
-      ]);
-      expect(run(null)).toEqual(['kept', 'review notes not added\n']);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
   });
 
   it('sends a trivial change past the collection step', () => {

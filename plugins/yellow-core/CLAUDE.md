@@ -107,7 +107,8 @@ it before editing a command, library or the staging pipeline.
   `/flow:compound` (`--in-pr` for draft-PR solution docs). After submitting,
   `/flow:work` edits the PR description when a local reviewer failed or a
   finding was knowingly left open: after showing the diff and asking, it writes
-  or replaces `## Review notes`
+  or replaces `## Review notes` between two marker comments, and removes them
+  after a clean run
 - `/compound:review-staged` — manual drain of the compounding staging ledger
   behind an M3 gate
 - `/plan:status` (thin wrapper over the `plan-status` skill), `/plan:complete`
@@ -216,6 +217,8 @@ the reference.
   when Codex started, and the proposal only edits, creates or deletes files that
   Git does not ignore, outside submodules; `/flow:work` applies a rescue only on
   `target unchanged`
+- `flow-work-review-notes.js` — previews and publishes those review notes; refuses
+  when the PR head is not the local branch tip or the body changed since the preview
 - `context-observer.py`, `statusline-settings.py` (only writer of
   `statusLine.command`), `jev-category-eval.py` (manual, offline)
 - `run-research-helper.sh` — check `claude plugin list --json` at the Git root

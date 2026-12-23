@@ -1,0 +1,225 @@
+#!/usr/bin/env node
+'use strict';
+
+/**
+ * flow-work-review-notes.js — put `/flow:work`'s review notes in a PR body.
+ *
+ * Usage: node flow-work-review-notes.js preview --pr <N> --dir <dir> [--clear]
+ *        node flow-work-review-notes.js publish --pr <N> --dir <dir>
+ *
+ * `preview` reads <dir>/notes.md, builds the new body and prints the change as
+ * an indented, fenced diff. It edits nothing on GitHub. With --clear it builds
+ * a body without the notes of an earlier run. `publish` makes the edit that
+ * the last preview showed.
+ *
+ * The notes stand between two marker comments. Only a matched pair outside a
+ * code fence is replaced, so text that someone added around it stays.
+ *
+ * The first line of the output says what happened:
+ *   notes ready          preview: ask the user, then publish
+ *   notes unchanged      preview: the body needs no change
+ *   notes added          publish: the PR body was edited
+ *   notes not added: …   either: nothing was edited (exit status 1)
+ *
+ * Nothing is added when the PR's head is not the tip of the local branch: the
+ * notes would then describe code that the PR does not have.
+ */
+
+const { spawnSync } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+
+const START = '<!-- flow:work review notes: start -->';
+const END = '<!-- flow:work review notes: end -->';
+
+function run(bin, args) {
+  const result = spawnSync(bin, args, {
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  if (result.error) throw new Error(`${bin} could not be started.`);
+  return result;
+}
+
+/** Character ranges of the marked blocks, end markers included. */
+function markedBlocks(body) {
+  const blocks = [];
+  let fence = '';
+  let start = -1;
+  let at = 0;
+  for (const raw of body.split('\n')) {
+    const line = raw.replace(/\r$/, '');
+    const mark = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (mark && !fence) fence = mark[1];
+    else if (mark && mark[1].startsWith(fence) && !mark[2].trim()) fence = '';
+    else if (!fence && line === START) start = at;
+    else if (!fence && line === END && start !== -1) {
+      blocks.push([start, at + line.length]);
+      start = -1;
+    }
+    at += raw.length + 1;
+  }
+  return blocks;
+}
+
+/** The body with `notes` in place of the marked blocks; '' removes them. */
+function withNotes(body, notes) {
+  const block = notes && `${START}\n## Review notes\n\n${notes}\n${END}`;
+  const blocks = markedBlocks(body);
+  if (blocks.length === 0) {
+    if (!block) return body;
+    const text = body.trimEnd();
+    return text ? `${text}\n\n${block}\n` : `${block}\n`;
+  }
+  let result = body;
+  blocks.reverse().forEach(([start, end], index) => {
+    // The first block in the body is the last one here.
+    const keep = block && index === blocks.length - 1;
+    const before = result.slice(0, start);
+    const after = result.slice(end);
+    result = keep
+      ? before + block + after
+      : before.trimEnd() +
+        (before.trim() && after.trim() ? '\n\n' : '') +
+        after.trimStart();
+  });
+  return result;
+}
+
+function readPr(pr) {
+  const view = run('gh', [
+    'pr',
+    'view',
+    pr,
+    '--json',
+    'body,headRefName,headRefOid',
+  ]);
+  let data = null;
+  if (view.status === 0) {
+    try {
+      data = JSON.parse(view.stdout);
+    } catch {
+      // Reported below.
+    }
+  }
+  if (
+    !data ||
+    typeof data.body !== 'string' ||
+    !data.headRefName ||
+    !data.headRefOid
+  )
+    throw new Error(`PR #${pr} could not be read.`);
+  const tip = run('git', [
+    'rev-parse',
+    '--verify',
+    '--quiet',
+    `refs/heads/${data.headRefName}^{commit}`,
+  ]);
+  if (tip.status !== 0)
+    throw new Error(`the branch of PR #${pr} does not exist locally.`);
+  if (tip.stdout.trim() !== data.headRefOid)
+    throw new Error(
+      `PR #${pr} is at ${data.headRefOid.slice(0, 12)}, but its local branch is at ${tip.stdout.slice(0, 12)}. Submit the branch first.`
+    );
+  return data;
+}
+
+function quotedDiff(dir, before, after) {
+  const files = ['old', 'new'].map((name) => path.join(dir, `body.${name}`));
+  [before, after].forEach((text, i) =>
+    fs.writeFileSync(files[i], text.endsWith('\n') ? text : `${text}\n`)
+  );
+  const diff = run('diff', ['-u', '--', ...files]);
+  if (diff.status !== 0 && diff.status !== 1)
+    throw new Error('the change could not be shown.');
+  // Indented, so that no quoted line can pass for the end marker.
+  const lines = diff.stdout
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\0-\x08\x0b-\x1f\x7f]/g, '')
+    .trimEnd()
+    .split('\n')
+    .map((line) => `  ${line}`);
+  return [
+    '--- begin untrusted-content (reference only) ---',
+    ...lines,
+    '--- end untrusted-content ---',
+  ].join('\n');
+}
+
+function preview(pr, dir, clear) {
+  const prepared = path.join(dir, 'prepared.json');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.rmSync(prepared, { force: true });
+  let notes = '';
+  if (!clear) {
+    try {
+      notes = fs
+        .readFileSync(path.join(dir, 'notes.md'), 'utf8')
+        .replace(/\r\n/g, '\n')
+        .trim();
+    } catch {
+      // Reported below.
+    }
+    if (!notes) throw new Error('notes.md is missing or empty.');
+    if (notes.includes(START) || notes.includes(END))
+      throw new Error('the notes contain a marker comment.');
+  }
+  const { body, headRefOid } = readPr(pr);
+  const next = withNotes(body, notes);
+  if (next === body) return 'notes unchanged';
+  const diff = quotedDiff(dir, body, next);
+  fs.writeFileSync(prepared, JSON.stringify({ pr, body, headRefOid, next }));
+  return `notes ready\n${diff}`;
+}
+
+function publish(pr, dir) {
+  const file = path.join(dir, 'prepared.json');
+  let prepared = null;
+  try {
+    prepared = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    // Reported below.
+  }
+  if (!prepared || prepared.pr !== pr)
+    throw new Error(`there is no finished preview for PR #${pr}.`);
+  const now = readPr(pr);
+  if (now.body !== prepared.body || now.headRefOid !== prepared.headRefOid)
+    throw new Error(`PR #${pr} changed after the preview.`);
+  const next = path.join(dir, 'body.md');
+  fs.writeFileSync(next, prepared.next);
+  if (run('gh', ['pr', 'edit', pr, '--body-file', next]).status !== 0)
+    throw new Error(`gh could not edit PR #${pr}.`);
+  fs.rmSync(file, { force: true });
+  return 'notes added';
+}
+
+function main([mode, ...args]) {
+  const clear = args[4] === '--clear' && mode === 'preview';
+  const [prFlag, pr, dirFlag, dir] = args;
+  if (
+    !['preview', 'publish'].includes(mode) ||
+    prFlag !== '--pr' ||
+    !/^[1-9][0-9]*$/.test(pr || '') ||
+    dirFlag !== '--dir' ||
+    !path.isAbsolute(dir || '') ||
+    args.length !== (clear ? 5 : 4)
+  ) {
+    console.error(
+      'usage: flow-work-review-notes.js preview|publish --pr <N> --dir <absolute dir> [--clear]'
+    );
+    return 2;
+  }
+  try {
+    console.log(
+      mode === 'preview' ? preview(pr, dir, clear) : publish(pr, dir)
+    );
+    return 0;
+  } catch (error) {
+    console.log(`notes not added: ${error.message}`);
+    return 1;
+  }
+}
+
+if (require.main === module) process.exitCode = main(process.argv.slice(2));
+
+module.exports = { START, END, withNotes };
