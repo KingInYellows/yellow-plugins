@@ -114,6 +114,8 @@ local fixture. Submit, restack with a conflict, adoption, partial merge and sync
 were verified live on 2026-11-17, and `merge-single` first ran live on
 2026-12-10 (it merged
 [#2019](https://github.com/KingInYellows/yellow-plugins/pull/2019)).
-Whole-stack merge by its top layer, `--merge-method` on a stack merge, and
+The November pilot called the adapter directly, not
+the slash commands, and adopted ordinary GitHub pull requests, not ones Graphite
+opened. Whole-stack merge by its top layer, `--merge-method` on a stack merge, and
 merge-queue behavior are not verified. The migration guide's verification list predates the
 `merge-single` run and still calls it fixture-only.

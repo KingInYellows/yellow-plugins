@@ -44,6 +44,11 @@ Then run `/jules:setup`.
 
 ## Commands
 
+Jules is now read-only, so anything that writes to it (`/jules:delegate`,
+`/jules:reply`, `/jules:approve`, and a reply or approval from
+`/jules:supervise`) no longer works, and the grant steps below are historical.
+`/jules:list`, `/jules:status` and `/jules:collect` still read existing sessions.
+
 | Command            | What it does                                                                                |
 | ------------------ | ------------------------------------------------------------------------------------------- |
 | `/jules:setup`     | Check the credential and SDK, probe connected sources, install with consent                 |
