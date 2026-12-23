@@ -112,6 +112,9 @@ installs that still bundle DeepWiki here.
   AskUserQuestion. The calling session asks the user and starts it again.
   Parallel sessions also need caller-owned `approved-subtasks:` text, with or
   without the marker.
+- **Messages and PR comments go through `scripts/devin-message.sh`**, which reads
+  the text from a file. Never put message text or review findings in a shell
+  command.
 - **Never echo tokens** in error messages or debug output. Sanitize with:
   `sed 's/cog_[a-zA-Z0-9_-]*/***REDACTED***/g'`
 - **Never use curl `-v`, `--trace`, or `--trace-ascii`** — they leak auth

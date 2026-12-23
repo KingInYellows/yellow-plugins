@@ -191,15 +191,13 @@ filter is relevant.
 
 **Command:**
 
-Compose the body with `@devin` prefix first, then sanitize, then post.
-Variable names are illustrative — callers substitute their own (e.g.,
-`$PR_NUM`/`$REPO` in `review-prs.md`, `$PR_NUMBER`/`$REPO_SLUG` in
-`message.md`):
+Write the text to an allocated file with the `Write` tool, never into the shell
+command. The script adds the `@devin` prefix, redacts tokens and posts:
 
 ```bash
-COMMENT_BODY="@devin ${BODY}"
-SAFE_BODY=$(printf '%s' "$COMMENT_BODY" | sed 's/\(cog\|apk\)_[a-zA-Z0-9_-]*/***REDACTED***/g')
-gh pr comment "$PR_NUMBER" --repo "$REPO_SLUG" --body "$SAFE_BODY"
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/devin-message.sh" allocate
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/devin-message.sh" comment \
+  'YELLOW_TODO_MESSAGE_FILE' 'YELLOW_TODO_PR_NUMBER' 'YELLOW_TODO_OWNER/NAME'
 ```
 
 **Character limits:**

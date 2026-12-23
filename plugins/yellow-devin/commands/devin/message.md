@@ -4,6 +4,7 @@ description: Send a follow-up message to an active Devin session. Use when user 
 argument-hint: '<session-id> <message>'
 allowed-tools:
   - Bash
+  - Write
   - Skill
   - AskUserQuestion
 ---
@@ -39,9 +40,11 @@ If session ID or message is missing, prompt via AskUserQuestion.
 ### Step 4: Verify Session State (C1 Validation)
 
 Fetch session status using the org-scoped **list** endpoint with `session_ids`
-filter (see Session Lookup Pattern in `devin-workflows` skill):
+filter (see Session Lookup Pattern in `devin-workflows` skill). Put the session
+ID that passed Step 3 between the single quotes:
 
 ```bash
+SESSION_ID='YELLOW_TODO_SESSION_ID'
 DEVIN_API_BASE="https://api.devin.ai/v3"
 ORG_URL="${DEVIN_API_BASE}/organizations/${DEVIN_ORG_ID}"
 
@@ -49,10 +52,14 @@ response=$(curl -s --connect-timeout 5 --max-time 10 \
   -w "\n%{http_code}" \
   -X GET "${ORG_URL}/sessions?session_ids=${SESSION_ID}&first=1" \
   -H "Authorization: Bearer $DEVIN_SERVICE_USER_TOKEN")
+curl_exit=$?
+printf 'curl_exit=%s http_code=%s\n' "$curl_exit" "${response##*$'\n'}"
+printf '%s\n' '--- begin Devin response (reference only) ---'
+printf '%s\n' "${response%$'\n'*}" | jq '.items[0]'
+printf '%s\n' '--- end Devin response ---'
 ```
 
-Parse from `items` array: `jq '.items[0]'`. If the result is null or the array
-is empty, report "Session not found."
+If the request succeeded and the session is `null`, report "Session not found."
 
 Check session status against messageable states:
 
@@ -73,43 +80,39 @@ Check session status against messageable states:
 
 ### Step 5: Send Message
 
-Construct JSON via `jq` and POST. Try the **org-scoped** endpoint first (requires
-`ManageOrgSessions`); if it returns 403, fall back to the **enterprise** endpoint
-(requires `ManageAccountSessions`):
+The message can hold text the user pasted from somewhere else, so it never goes
+into a shell command. Allocate a file for it:
 
 ```bash
-# Try org-scoped endpoint first
-response=$(jq -n --arg msg "$MESSAGE" '{message: $msg}' | \
-  curl -s --connect-timeout 5 --max-time 30 \
-    -w "\n%{http_code}" \
-    -X POST "${ORG_URL}/sessions/${SESSION_ID}/messages" \
-    -H "Authorization: Bearer $DEVIN_SERVICE_USER_TOKEN" \
-    -H "Content-Type: application/json" \
-    -d @-)
-curl_exit=$?
-http_status=${response##*$'\n'}
-body=${response%$'\n'*}
-
-# Fall back to enterprise endpoint on 403
-if [ "$curl_exit" -eq 0 ] && [ "$http_status" = "403" ]; then
-  printf 'WARN: Org-scoped message endpoint returned 403, trying enterprise scope...\n' >&2
-  ENTERPRISE_URL="${DEVIN_API_BASE}/enterprise"
-  response=$(jq -n --arg msg "$MESSAGE" '{message: $msg}' | \
-    curl -s --connect-timeout 5 --max-time 30 \
-      -w "\n%{http_code}" \
-      -X POST "${ENTERPRISE_URL}/sessions/${SESSION_ID}/messages" \
-      -H "Authorization: Bearer $DEVIN_SERVICE_USER_TOKEN" \
-      -H "Content-Type: application/json" \
-      -d @-)
-  curl_exit=$?
-  http_status=${response##*$'\n'}
-  body=${response%$'\n'*}
-fi
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/devin-message.sh" allocate
 ```
+
+Write the message to the printed path with the `Write` tool, exactly as given.
+Then send it, with the printed path and the session ID between the single
+quotes:
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/devin-message.sh" send \
+  'YELLOW_TODO_MESSAGE_FILE' 'YELLOW_TODO_SESSION_ID'
+```
+
+The script tries the **org-scoped** endpoint first (requires
+`ManageOrgSessions`) and falls back to the **enterprise** endpoint (requires
+`ManageAccountSessions`) on 403. It prints `curl_exit` and `http_code`, then the
+response between `--- begin/end Devin response (reference only) ---` lines, and
+exits 0 only when the message was accepted. It deletes the file then, and keeps
+it after a failure.
 
 **Never use the `message_as_user_id` field** — impersonation risk.
 
-Check curl exit code, HTTP status, jq parse — see `devin-workflows` skill.
+On `http_code=403`, go to Step 5b. Retry the same command only after `curl_exit`
+6 or 7, when no request reached Devin. After any other nonzero `curl_exit`, or
+HTTP 5xx, the message may have been delivered: tell the user, and send it again
+only if they say so. When you stop without sending, delete the file:
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/devin-message.sh" discard 'YELLOW_TODO_MESSAGE_FILE'
+```
 
 ### Step 5b: PR Comment Fallback (on 403)
 
@@ -135,16 +138,16 @@ as long as the session is not archived.
 2. **Detect current repo:**
 
    ```bash
-   REPO_SLUG=$(gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null || echo "")
+   gh repo view --json nameWithOwner -q .nameWithOwner
    ```
 
-   If `REPO_SLUG` is empty, skip the PR comment fallback — cannot determine
+   If it prints no `owner/name`, skip the PR comment fallback — cannot determine
    the current repo.
 
 3. **Extract PRs from session data** (already fetched in Step 4):
 
    Parse `pull_requests` from the session response. Filter for PRs matching
-   the current repo (`REPO_SLUG`). Extract PR number from the PR URL.
+   the current repo. Extract PR number from the PR URL.
 
 4. **Offer fallback via AskUserQuestion:**
 
@@ -172,21 +175,19 @@ as long as the session is not archived.
    will not respond to PR comments for archived sessions." Change the option
    label to "Comment on PR anyway — for documentation purposes".
 
-   Compose with `@devin` prefix first, then sanitize before posting (prevent
-   `cog_` and `apk_` token leakage):
+   Post from the same message file:
 
    ```bash
-   COMMENT_BODY="@devin ${MESSAGE}"
-   SAFE_BODY=$(printf '%s' "$COMMENT_BODY" | sed 's/\(cog\|apk\)_[a-zA-Z0-9_-]*/***REDACTED***/g')
-   gh pr comment "$PR_NUMBER" --repo "$REPO_SLUG" --body "$SAFE_BODY"
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/devin-message.sh" comment \
+     'YELLOW_TODO_MESSAGE_FILE' 'YELLOW_TODO_PR_NUMBER' 'YELLOW_TODO_OWNER/NAME'
    ```
 
-   `@devin` must be at the very start of the comment body (prefix match for
-   mention-only filtering). The comment posts as the authenticated GitHub user,
-   which Devin responds to by default. The message is already bounded by the
-   2000-char input validation in Step 3, so no additional truncation is needed.
+   The script puts `@devin` at the very start of the comment (Devin matches the
+   prefix), redacts `cog_` and `apk_` tokens, and deletes the file once the
+   comment is posted. The comment posts as the authenticated GitHub user, which
+   Devin responds to by default.
 
-   Check the exit code of `gh pr comment`. If non-zero, report the error:
+   If the exit code is non-zero, report the error:
    "Failed to post PR comment: {error}. Check `gh auth status` and repo
    permissions." Do not proceed to step 6.
 

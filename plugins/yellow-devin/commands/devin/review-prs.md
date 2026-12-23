@@ -498,48 +498,37 @@ explanation and are confident dismissal is appropriate.
      truncation suffix (51 chars)
    - If truncated, append: "... (truncated — see PR comments for full details)"
 
+   Findings quote code and comments, so the text never goes into a shell
+   command. Allocate a file and write the message to the printed path with the
+   `Write` tool:
+
+   ```bash
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/devin-message.sh" allocate
+   ```
+
 3. **Preview message** via AskUserQuestion: "Send this message to Devin session
    {id}?" with options:
    - **Send** — send as-is
    - **Edit** — let user modify the message, then send
    - **Cancel** — treat as Skip
 
-4. **Send message** using the org-scoped endpoint with enterprise 403 fallback
-   (per `devin:message` pattern):
+4. **Send message**, with the printed path and the session ID between the single
+   quotes:
 
    ```bash
-   response=$(jq -n --arg msg "$MESSAGE" '{message: $msg}' | \
-     curl -s --connect-timeout 5 --max-time 30 \
-       -w "\n%{http_code}" \
-       -X POST "${ORG_URL}/sessions/${SESSION_ID}/messages" \
-       -H "Authorization: Bearer $DEVIN_SERVICE_USER_TOKEN" \
-       -H "Content-Type: application/json" \
-       -d @-)
-   curl_exit=$?
-   http_status=${response##*$'\n'}
-   body=${response%$'\n'*}
-
-   # Fall back to enterprise endpoint on 403
-   if [ "$curl_exit" -eq 0 ] && [ "$http_status" = "403" ]; then
-     printf 'WARN: Org-scoped message endpoint returned 403, trying enterprise scope...\n' >&2
-     ENTERPRISE_URL="${DEVIN_API_BASE}/enterprise"
-     response=$(jq -n --arg msg "$MESSAGE" '{message: $msg}' | \
-       curl -s --connect-timeout 5 --max-time 30 \
-         -w "\n%{http_code}" \
-         -X POST "${ENTERPRISE_URL}/sessions/${SESSION_ID}/messages" \
-         -H "Authorization: Bearer $DEVIN_SERVICE_USER_TOKEN" \
-         -H "Content-Type: application/json" \
-         -d @-)
-     curl_exit=$?
-     http_status=${response##*$'\n'}
-     body=${response%$'\n'*}
-   fi
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/devin-message.sh" send \
+     'YELLOW_TODO_MESSAGE_FILE' 'YELLOW_TODO_SESSION_ID'
    ```
+
+   The script tries the org-scoped endpoint, falls back to the enterprise
+   endpoint on 403, prints `curl_exit`, `http_code` and the fenced response, and
+   exits 0 only when the message was accepted.
 
    **Never use the `message_as_user_id` field** — impersonation risk.
 
-   Apply three-layer error handling per `devin-workflows` skill (curl exit →
-   HTTP status → jq parse). On failure:
+   Retry the same command only after `curl_exit` 6 or 7. After any other nonzero
+   `curl_exit`, or HTTP 5xx, the message may have been delivered: say so, and
+   send it again only if the user asks. Other failures:
 
    - **If 403 (both endpoints):** Offer PR comment fallback via AskUserQuestion:
 
@@ -561,9 +550,15 @@ explanation and are confident dismissal is appropriate.
      option via AskUserQuestion.
 
 5. If Edit chosen: let user modify the composed message via AskUserQuestion,
-   validate it is under 2000 characters, then send.
+   validate it is under 2000 characters, write the new text to the same file,
+   then send.
 
-6. If Cancel chosen: treat as Skip.
+6. If Cancel chosen, or you stop without sending: delete the file and treat as
+   Skip.
+
+   ```bash
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/devin-message.sh" discard 'YELLOW_TODO_MESSAGE_FILE'
+   ```
 
 **Option 2b — Comment on PR:**
 
@@ -581,12 +576,10 @@ automatically responds to PR comments as long as the session is not archived.
    - If truncated, append: "... (truncated — see review agent output for full
      details)"
 
-2. **Sanitize** the comment body before posting (prevent `cog_` token leakage
-   in error-derived findings):
-
-   ```bash
-   SAFE_BODY=$(printf '%s' "$COMMENT_BODY" | sed 's/\(cog\|apk\)_[a-zA-Z0-9_-]*/***REDACTED***/g')
-   ```
+2. **Write the comment to a file.** Use the `allocate` command from Option 2 and
+   the `Write` tool. After a 403 from Option 2, write the comment over the same
+   file instead. The script redacts `cog_` and `apk_` tokens when it posts;
+   leave them out of the preview too.
 
 3. **Preview** via AskUserQuestion. If the session is archived, include a
    warning in the prompt:
@@ -606,7 +599,8 @@ automatically responds to PR comments as long as the session is not archived.
 4. **Post comment:**
 
    ```bash
-   gh pr comment "$PR_NUM" --repo "$REPO" --body "$SAFE_BODY"
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/devin-message.sh" comment \
+     'YELLOW_TODO_MESSAGE_FILE' 'YELLOW_TODO_PR_NUMBER' 'YELLOW_TODO_OWNER/NAME'
    ```
 
    Check the exit code. If non-zero, report: "Failed to post PR comment:
@@ -617,9 +611,10 @@ automatically responds to PR comments as long as the session is not archived.
    PR #{num}. Devin will pick up the instructions automatically."
 
 6. If Edit chosen: let user modify the composed comment via AskUserQuestion,
-   re-sanitize, then post.
+   write the new text to the same file, then post.
 
-7. If Cancel chosen: treat as Skip.
+7. If Cancel chosen: delete the file with the `discard` command from Option 2
+   and treat as Skip.
 
 **Option 3 — Skip:**
 

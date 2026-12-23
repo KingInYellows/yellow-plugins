@@ -1,0 +1,84 @@
+#!/usr/bin/env bats
+# Tests for scripts/cursor-prompt.sh, with a fake node except for the last test.
+#
+# Run from the plugin directory: `bats tests/`
+
+setup() {
+  ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
+  SCRIPT="$ROOT/scripts/cursor-prompt.sh"
+  mkdir -p "$BATS_TEST_TMPDIR/bin" "$BATS_TEST_TMPDIR/repo"
+  cat >"$BATS_TEST_TMPDIR/bin/node" <<'SH'
+#!/bin/sh
+shift
+printf '%s\0' "$@" >"$NODE_ARGS"
+printf '%s' "$NODE_OUT"
+exit "${NODE_EXIT:-0}"
+SH
+  chmod +x "$BATS_TEST_TMPDIR/bin/node"
+  export NODE_ARGS="$BATS_TEST_TMPDIR/args" NODE_OUT='{"ok":true,"idempotencyKey":"k1"}'
+  REAL_PATH=$PATH
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+  cd "$BATS_TEST_TMPDIR/repo"
+  git init -q
+  FILE=$(bash "$SCRIPT" allocate)
+}
+
+@test "the prompt reaches the CLI word for word and is never run" {
+  local prompt=$'--fix $(touch pwned) `touch pwned` \'"\nEOF\nend'
+  printf '%s\n' "$prompt" >"$FILE"
+  run bash "$SCRIPT" delegate "$FILE" --dry-run --repo 'https://github.com/a/b'
+  [ "$status" -eq 0 ]
+  [ ! -e pwned ]
+  mapfile -d '' -t args <"$NODE_ARGS"
+  [ "${args[*]:0:4}" = 'delegate --dry-run --repo https://github.com/a/b' ]
+  [ "${args[4]}" = "--prompt=$prompt" ]
+  [[ "$output" == *'"idempotencyKey":"k1"'* ]]
+}
+
+@test "the file outlives a dry run and a failure, not a launch" {
+  printf 'do it\n' >"$FILE"
+  run bash "$SCRIPT" delegate "$FILE" --dry-run
+  [ -f "$FILE" ]
+  NODE_OUT='{"ok":false}' NODE_EXIT=1 run bash "$SCRIPT" delegate "$FILE" --yes --idempotency-key k1
+  [ "$status" -eq 1 ]
+  [ -f "$FILE" ]
+  run bash "$SCRIPT" delegate "$FILE" --yes --idempotency-key k1
+  [ "$status" -eq 0 ]
+  [ ! -e "${FILE%/prompt.txt}" ]
+}
+
+@test "a launch without the key, a placeholder or --prompt is refused" {
+  printf 'do it\n' >"$FILE"
+  local args
+  for args in '--yes' '--yes --ref YELLOW_TODO_REF --idempotency-key k1' '--dry-run --prompt x'; do
+    # shellcheck disable=SC2086
+    run bash "$SCRIPT" delegate "$FILE" $args
+    [ "$status" -eq 2 ]
+  done
+  [ ! -e "$NODE_ARGS" ]
+}
+
+@test "a missing, empty or foreign file is refused" {
+  run bash "$SCRIPT" delegate "$FILE" --dry-run
+  [ "$status" -eq 2 ]
+  printf ' \n' >"$FILE"
+  run bash "$SCRIPT" delegate "$FILE" --dry-run
+  [ "$status" -eq 2 ]
+  printf 'x\n' >mine.txt
+  run bash "$SCRIPT" delegate "$PWD/mine.txt" --dry-run
+  [ "$status" -eq 2 ]
+  run bash "$SCRIPT" discard "$PWD/mine.txt"
+  [ "$status" -eq 2 ]
+  [ -f mine.txt ]
+  run bash "$SCRIPT" discard "$FILE"
+  [ "$status" -eq 0 ]
+  [ ! -e "$FILE" ]
+}
+
+@test "the shipped CLI accepts a prompt that starts with a dash" {
+  PATH=$REAL_PATH
+  printf -- '--fix the test\n' >"$FILE"
+  run bash "$SCRIPT" delegate "$FILE" --dry-run --repo 'https://github.com/a/b'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"ok":true'* || "$output" == *'"ok": true'* ]]
+}

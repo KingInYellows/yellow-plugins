@@ -1,0 +1,111 @@
+#!/usr/bin/env bats
+# Tests for scripts/devin-message.sh, with a fake curl and a fake gh.
+#
+# Run from the plugin directory: `bats tests/`
+
+setup() {
+  SCRIPT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)/scripts/devin-message.sh"
+  export T="$BATS_TEST_TMPDIR"
+  mkdir -p "$T/bin" "$T/repo"
+  # Prints the next code in $CODES per call; keeps each URL and the last payload.
+  cat >"$T/bin/curl" <<'SH'
+#!/usr/bin/env bash
+for arg in "$@"; do
+  case "$arg" in
+    http*) echo "$arg" >>"$T/urls" ;;
+    @*) cp "${arg#@}" "$T/sent" ;;
+  esac
+done
+read -ra codes <<<"$CODES"
+n=$(wc -l <"$T/urls")
+printf '{"note":"cog_secret"}\n%s' "${codes[n - 1]}"
+exit "${CURL_EXIT:-0}"
+SH
+  cat >"$T/bin/gh" <<'SH'
+#!/bin/sh
+printf '%s ' "$@" >"$T/gh-args"
+cat >"$T/comment"
+exit "${GH_EXIT:-0}"
+SH
+  chmod +x "$T/bin/curl" "$T/bin/gh"
+  PATH="$T/bin:$PATH"
+  export CODES=200 DEVIN_ORG_ID=org-1 DEVIN_SERVICE_USER_TOKEN=cog_x
+  cd "$T/repo"
+  git init -q
+  FILE=$(bash "$SCRIPT" allocate)
+  TEXT=$'say $(touch pwned) `touch pwned` \'"\nEOF\nend'
+  printf '%s\n' "$TEXT" >"$FILE"
+}
+
+@test "the message is sent word for word, never run, and its file deleted" {
+  run bash "$SCRIPT" send "$FILE" session-1
+  [ "$status" -eq 0 ]
+  [ ! -e pwned ]
+  [ "$(jq -r .message "$T/sent")" = "$TEXT" ]
+  [ "$(jq -r 'keys | join(",")' "$T/sent")" = message ]
+  [ "$(cat "$T/urls")" = https://api.devin.ai/v3/organizations/org-1/sessions/session-1/messages ]
+  [[ "$output" == *'curl_exit=0 http_code=200'* ]]
+  [[ "$output" != *cog_secret* ]]
+  [ ! -e "${FILE%/message.txt}" ]
+}
+
+@test "a 403 falls back to the enterprise endpoint once" {
+  CODES='403 200' run bash "$SCRIPT" send "$FILE" session-1
+  [ "$status" -eq 0 ]
+  [ "$(tail -n 1 "$T/urls")" = https://api.devin.ai/v3/enterprise/sessions/session-1/messages ]
+}
+
+@test "a failed send exits 1, is not repeated, and keeps the file" {
+  CODES='500 200' run bash "$SCRIPT" send "$FILE" session-1
+  [ "$status" -eq 1 ]
+  [ "$(wc -l <"$T/urls")" -eq 1 ]
+  [ -f "$FILE" ]
+  CODES='000 000 000' CURL_EXIT=28 run bash "$SCRIPT" send "$FILE" session-1
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'curl_exit=28'* ]]
+  [ -f "$FILE" ]
+}
+
+@test "2000 characters pass and 2001 are refused, not truncated" {
+  printf 'é%.0s' $(seq 2001) >"$FILE"
+  run bash "$SCRIPT" send "$FILE" session-1
+  [ "$status" -eq 2 ]
+  [ ! -e "$T/urls" ]
+  printf 'é%.0s' $(seq 2000) >"$FILE"
+  run bash "$SCRIPT" send "$FILE" session-1
+  [ "$status" -eq 0 ]
+}
+
+@test "bad IDs, files and placeholders are refused before any request" {
+  run bash "$SCRIPT" send "$FILE" '../x/../../y'
+  [ "$status" -eq 2 ]
+  run bash "$SCRIPT" send YELLOW_TODO_MESSAGE_FILE session-1
+  [ "$status" -eq 2 ]
+  printf 'x\n' >mine.txt
+  run bash "$SCRIPT" send "$PWD/mine.txt" session-1
+  [ "$status" -eq 2 ]
+  run bash "$SCRIPT" discard "$PWD/mine.txt"
+  [ "$status" -eq 2 ]
+  [ -f mine.txt ]
+  run bash "$SCRIPT" comment "$FILE" 'YELLOW_TODO_PR_NUMBER' a/b
+  [ "$status" -eq 2 ]
+  [ ! -e "$T/urls" ]
+  [ ! -e "$T/gh-args" ]
+}
+
+@test "a comment starts with one @devin, has no tokens, and is never run" {
+  printf 'found cog_abc and apk_def $(touch pwned)\n' >"$FILE"
+  run bash "$SCRIPT" comment "$FILE" 12 acme/app
+  [ "$status" -eq 0 ]
+  [ ! -e pwned ]
+  [ "$(cat "$T/gh-args")" = 'pr comment 12 --repo acme/app --body-file - ' ]
+  [ "$(cat "$T/comment")" = '@devin found ***REDACTED*** and ***REDACTED*** $(touch pwned)' ]
+  [ ! -e "$FILE" ]
+
+  FILE=$(bash "$SCRIPT" allocate)
+  printf '@devin fix it\n' >"$FILE"
+  GH_EXIT=1 run bash "$SCRIPT" comment "$FILE" 12 acme/app
+  [ "$status" -eq 1 ]
+  [ "$(cat "$T/comment")" = '@devin fix it' ]
+  [ -f "$FILE" ]
+}

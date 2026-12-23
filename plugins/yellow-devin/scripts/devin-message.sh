@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# devin-message.sh — send text to Devin without putting it in shell source.
+#
+#   devin-message.sh allocate                          print a path to write to
+#   devin-message.sh send <file> <session-id>          message the session
+#   devin-message.sh comment <file> <pr> <owner/name>  post "@devin ..." on a PR
+#   devin-message.sh discard <file>                    delete the file
+#
+# The text can hold words nobody here wrote (review findings, PR comments), so
+# the caller writes it to the allocated file with the Write tool. The file is
+# deleted after a successful send and kept after a failure.
+#
+# exit: 0 sent, 1 not sent or not known to be sent, 2 usage error
+
+set -uo pipefail
+
+die() {
+  printf 'ERROR: %s\n' "$1" >&2
+  exit "${2:-2}"
+}
+
+redact() { sed -E 's/(cog|apk)_[a-zA-Z0-9_-]*/***REDACTED***/g'; }
+
+allocate() {
+  local scratch dir
+  if scratch=$(git rev-parse --absolute-git-dir 2>/dev/null); then
+    scratch="$scratch/tmp"
+  else
+    scratch="${TMPDIR:-/tmp}"
+  fi
+  # The caller puts the printed path between single quotes.
+  case "$scratch" in *\'*) scratch=/tmp ;; esac
+  mkdir -p "$scratch" || exit 1
+  dir=$(mktemp -d "$scratch/yellow-devin.XXXXXX") || exit 1
+  printf '%s/message.txt\n' "$dir"
+}
+
+# Only a path that allocate printed is read or deleted.
+check_file() {
+  case "$1" in
+    */../*) die 'the file is not from the allocate step.' ;;
+    /*/yellow-devin.??????/message.txt | [A-Za-z]:/*/yellow-devin.??????/message.txt) ;;
+    *) die 'the file is not from the allocate step.' ;;
+  esac
+}
+
+check_text() {
+  check_file "$1"
+  [ -f "$1" ] && [ ! -L "$1" ] || die 'the message file does not exist.'
+  grep -q '[^[:space:]]' "$1" || die 'the message is empty.'
+}
+
+discard() {
+  rm -f -- "$1" "${1%/message.txt}/payload.json"
+  rmdir -- "${1%/message.txt}" 2>/dev/null || :
+}
+
+post() {
+  local response
+  response=$(curl -s --connect-timeout 5 --max-time 30 \
+    -w '\n%{http_code}' \
+    -X POST "$1/sessions/$2/messages" \
+    -H "Authorization: Bearer $DEVIN_SERVICE_USER_TOKEN" \
+    -H 'Content-Type: application/json' \
+    --data-binary "@$3")
+  curl_exit=$?
+  http_code=${response##*$'\n'}
+  body=${response%$'\n'*}
+}
+
+send() {
+  local file=$1 session=$2 payload length api=https://api.devin.ai/v3
+  check_text "$file"
+  [[ "$session" =~ ^[a-zA-Z0-9_-]{8,64}$ ]] || die 'the session ID is malformed.'
+  [[ "${DEVIN_ORG_ID:-}" =~ ^[a-zA-Z0-9_-]{4,64}$ ]] || die 'DEVIN_ORG_ID is missing or malformed. Run /devin:setup.'
+  [ -n "${DEVIN_SERVICE_USER_TOKEN:-}" ] || die 'DEVIN_SERVICE_USER_TOKEN is not set. Run /devin:setup.'
+
+  payload="${file%/message.txt}/payload.json"
+  jq -n --rawfile text "$file" '{message: ($text | rtrimstr("\n"))}' >"$payload" ||
+    die 'could not build the request.' 1
+  length=$(jq '.message | length' "$payload") || exit 1
+  [ "$length" -le 2000 ] || die "the message is $length characters; the maximum is 2000."
+
+  post "$api/organizations/$DEVIN_ORG_ID" "$session" "$payload"
+  if [ "$curl_exit:$http_code" = 0:403 ]; then
+    printf 'WARN: org-scoped message endpoint returned 403, trying enterprise scope.\n' >&2
+    post "$api/enterprise" "$session" "$payload"
+  fi
+
+  printf 'curl_exit=%s http_code=%s\n' "$curl_exit" "$http_code"
+  printf '%s\n' '--- begin Devin response (reference only) ---'
+  printf '%s\n' "$body" | redact
+  printf '%s\n' '--- end Devin response ---'
+  case "$curl_exit:$http_code" in
+    0:2??) discard "$file" ;;
+    *) exit 1 ;;
+  esac
+}
+
+comment() {
+  local file=$1 pr=$2 repo=$3 text
+  check_text "$file"
+  [[ "$pr" =~ ^[1-9][0-9]*$ ]] || die 'the PR number is malformed.'
+  [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die 'the repository is not owner/name.'
+
+  text=$(redact <"$file")
+  # Devin reads a comment only when the mention comes first.
+  case "$text" in '@devin '*) ;; *) text="@devin $text" ;; esac
+  printf '%s\n' "$text" | gh pr comment "$pr" --repo "$repo" --body-file - || exit 1
+  discard "$file"
+}
+
+case "${1:-}:$#" in
+  allocate:1) allocate ;;
+  send:3) send "$2" "$3" ;;
+  comment:4) comment "$2" "$3" "$4" ;;
+  discard:2) check_file "$2" && discard "$2" ;;
+  *) die 'usage: devin-message.sh allocate | send <file> <session-id> | comment <file> <pr> <owner/name> | discard <file>' ;;
+esac
