@@ -59,6 +59,9 @@ _cs_lock_restore() {
   mv -- "$1" "$2" 2>/dev/null || return 1
   [ -e "$2/${1##*/}" ] || return 0
   rm -rf -- "$2/${1##*/}" 2>/dev/null
+  # Moving the copy in and out changed the mtime that is part of that caller's
+  # cs_lock_id. Its .owner still has the time the lock was taken.
+  touch -r "$2/.owner" -- "$2" 2>/dev/null
   return 1
 }
 

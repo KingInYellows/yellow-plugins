@@ -779,7 +779,11 @@ _stale_lock() {
     cs_lock_take "$l.drop.1"
     # The name is taken between the restore's check and its rename.
     mv() {
-      [ -e "$l" ] || { [ "$flavor" = bsd ] && [ "$1" = -T ]; } || cs_lock_take "$l"
+      [ -e "$l" ] || { [ "$flavor" = bsd ] && [ "$1" = -T ]; } || {
+        cs_lock_take "$l"
+        cs_lock_id "$l" > "$STAGING_TEST_ROOT/holder-id"
+        sleep 1.1
+      }
       [ "$flavor" = gnu ] || [ "$1" != -T ] || return 1
       command mv "$@"
     }
@@ -787,6 +791,8 @@ _stale_lock() {
     unset -f mv
     [ "$status" -eq 1 ]
     [ "$(ls -A "$l")" = .owner ]
+    # The holder can still release its lock by id.
+    [ "$(cs_lock_id "$l")" = "$(cat "$STAGING_TEST_ROOT/holder-id")" ]
     rm -rf "$l" "$l.drop.1"
   done
 }
