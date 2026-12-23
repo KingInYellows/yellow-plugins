@@ -64,6 +64,13 @@ SH
   [ "$status" -eq 1 ]
   [ "$(wc -l <"$T/urls")" -eq 1 ]
   [ -f "$FILE" ]
+  # A retry sends the same text, trailing line breaks included.
+  printf 'hi\n\n' >"$FILE"
+  for _ in 1 2; do
+    CODES='500 500 500' run bash "$SCRIPT" send "$FILE" session-1
+    [ "$(jq .message "$T/sent")" = '"hi\n\n"' ]
+  done
+  rm "$T/urls"
   CODES='000 000 000' CURL_EXIT=28 run bash "$SCRIPT" send "$FILE" session-1
   [ "$status" -eq 1 ]
   [[ "$output" == *'curl_exit=28'* ]]

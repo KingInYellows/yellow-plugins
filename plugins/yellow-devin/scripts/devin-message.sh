@@ -79,7 +79,7 @@ send() {
 
   # Built in memory. The file is overwritten without tokens, because a failed
   # send keeps it.
-  payload=$(redact <"$file" | jq -Rs '{message: rtrimstr("\n")}') ||
+  payload=$(redact <"$file" | jq -Rs '{message: .}') ||
     die 'could not build the request.' 1
   jq -j .message <<<"$payload" >"$file" || exit 1
   length=$(jq '.message | length' <<<"$payload") || exit 1

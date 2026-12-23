@@ -68,8 +68,9 @@ discard() {
 }
 
 run() {
-  local command=$1 file=$2 cli arg output code plan saved_key errors prompt dry_run=0 yes=0 key=
+  local command=$1 file=$2 cli arg output code plan saved_key errors prompt dry_run=0 yes=0 key= key_next=0 seen=' '
   shift 2
+  command -v jq >/dev/null || die 'jq is required.'
   check_file "$file"
   [ -f "$file" ] && [ ! -L "$file" ] || die 'the prompt file does not exist.'
   grep -q '[^[:space:]]' "$file" || die 'the prompt is empty.'
@@ -78,16 +79,37 @@ run() {
   saved_key="${file%/prompt.txt}/key"
   errors="${file%/prompt.txt}/stderr"
   for arg in "$@"; do
-    [ "$key" != next ] || key=$arg
+    if [ "$key_next" = 1 ]; then key=$arg key_next=0; fi
+    # The CLI takes the last of a repeated option, which the sorted fingerprint
+    # cannot show.
+    case "$arg" in
+      --*)
+        case "$seen" in *" ${arg%%=*} "*) die "${arg%%=*} is given twice." ;; esac
+        seen="$seen${arg%%=*} "
+        ;;
+    esac
     case "$arg" in
       *YELLOW_TODO_*) die "replace or leave out $arg." ;;
       --prompt | --prompt=*) die 'the prompt comes from the file, not from --prompt.' ;;
       --dry-run) dry_run=1 ;;
       --yes) yes=1 ;;
-      --idempotency-key) key=next ;;
+      --idempotency-key) key_next=1 ;;
       --idempotency-key=*) key=${arg#*=} ;;
     esac
   done
+  # Once a paid call was tried with this file, its key is fixed.
+  if [ -s "$saved_key" ]; then
+    [ "${key:-$(cat "$saved_key")}" = "$(cat "$saved_key")" ] ||
+      die "an earlier try used --idempotency-key '$(cat "$saved_key")'; pass the same one."
+    [ -n "$key" ] || { key=$(cat "$saved_key"); set -- "$@" "--idempotency-key=$key"; }
+  fi
+  if [ "$command" = follow-up ] && [ -z "$key" ]; then
+    key=$(node -e 'process.stdout.write(require("crypto").randomUUID())') && [ -n "$key" ] ||
+      die 'could not create an idempotency key.'
+    set -- "$@" "--idempotency-key=$key"
+  fi
+  # The CLI's own rule. A key that it refuses must not be saved.
+  [[ -z "$key" || "$key" =~ ^[A-Za-z0-9._:-]{1,200}$ ]] || die 'the idempotency key is malformed.'
   # A launch must be what the user confirmed. Another key could also start a
   # second paid agent for the same task.
   if [ "$command" = delegate ] && [ "$yes" = 1 ]; then
@@ -95,12 +117,13 @@ run() {
     [ "$(printf '%s\n' "$key"; fingerprint "$file" "$@")" = "$(cat "$plan")" ] ||
       die 'the prompt, options or --idempotency-key differ from the dry run.'
   fi
-  # A follow-up has no dry run, so its key is known only after the first try.
-  if [ "$command" = follow-up ] && [ -s "$saved_key" ] && [ "$key" != "$(cat "$saved_key")" ]; then
-    die "an earlier try used --idempotency-key '$(cat "$saved_key")'; pass the same one."
-  fi
   cli="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/dist/cli.js"
   [ -f "$cli" ] || die "yellow-cursor CLI not found at $cli. Reinstall the plugin or report a bug."
+
+  # Saved before the call: the call can go through and still report nothing.
+  if [ "$command" = follow-up ] || [ "$yes" = 1 ]; then
+    printf '%s\n' "$key" >"$saved_key" || die 'could not save the idempotency key; nothing was sent.'
+  fi
 
   # --prompt=<text>, so that a prompt starting with a dash is not an option.
   # The x keeps the trailing line breaks that $(...) would drop.
@@ -114,13 +137,13 @@ run() {
   rm -f -- "$errors"
   if [ "$(printf '%s' "$output" | jq -r '.ok' 2>/dev/null)" = true ]; then
     if [ "$dry_run" = 1 ]; then
-      { printf '%s' "$output" | jq -r '.idempotencyKey'; fingerprint "$file" "$@"; } >"$plan"
+      { printf '%s' "$output" | jq -er '.idempotencyKey' && fingerprint "$file" "$@"; } >"$plan" || {
+        rm -f -- "$plan"
+        die 'could not save the plan; run the dry run again.'
+      }
     else
       discard "$file"
     fi
-  elif [ "$command" = follow-up ]; then
-    key=$(printf '%s' "$output" | jq -r '.idempotencyKey // empty' 2>/dev/null)
-    [ -z "$key" ] || printf '%s\n' "$key" >"$saved_key"
   fi
   exit "$code"
 }

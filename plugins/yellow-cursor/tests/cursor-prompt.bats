@@ -9,6 +9,7 @@ setup() {
   mkdir -p "$BATS_TEST_TMPDIR/bin" "$BATS_TEST_TMPDIR/repo"
   cat >"$BATS_TEST_TMPDIR/bin/node" <<'SH'
 #!/bin/sh
+[ "$1" != -e ] || { printf gen-1; exit; }
 shift
 printf '%s\0' "$@" >"$NODE_ARGS"
 printf '%s' "$NODE_OUT"
@@ -71,6 +72,24 @@ SH
   [ "$status" -eq 0 ]
 }
 
+@test "a repeated option is refused" {
+  printf 'do it\n' >"$FILE"
+  run bash "$SCRIPT" delegate "$FILE" --dry-run --repo a --repo=b
+  [ "$status" -eq 2 ]
+  [ ! -e "$NODE_ARGS" ]
+}
+
+@test "a dry run after a failed launch keeps the key" {
+  printf 'do it\n' >"$FILE"
+  run bash "$SCRIPT" delegate "$FILE" --dry-run
+  NODE_OUT='' NODE_EXIT=1 run bash "$SCRIPT" delegate "$FILE" --yes --idempotency-key k1
+  run bash "$SCRIPT" delegate "$FILE" --dry-run --idempotency-key k2
+  [ "$status" -eq 2 ]
+  run bash "$SCRIPT" delegate "$FILE" --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$(tr '\0' ' ' <"$NODE_ARGS")" == *--idempotency-key=k1* ]]
+}
+
 @test "a launch without the key, a placeholder or --prompt is refused" {
   printf 'do it\n' >"$FILE"
   local args
@@ -88,7 +107,7 @@ SH
   [ "$status" -eq 0 ]
   [ ! -e pwned ]
   mapfile -d '' -t args <"$NODE_ARGS"
-  [ "${args[*]}" = 'follow-up --yes --agent-id bc-1 --prompt=--use $(touch pwned)'$'\n' ]
+  [ "${args[*]}" = 'follow-up --yes --agent-id bc-1 --idempotency-key=gen-1 --prompt=--use $(touch pwned)'$'\n' ]
   [ ! -e "$FILE" ]
 }
 
@@ -128,12 +147,17 @@ SH
 
 @test "a follow-up retry must reuse the key of the failed try" {
   printf 'go on\n' >"$FILE"
-  NODE_OUT='{"ok":false,"idempotencyKey":"k9"}' NODE_EXIT=1 run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1
-  [ "$status" -eq 1 ]
-  run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1
+  # A malformed key is refused and not saved.
+  run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1 --idempotency-key 'a b'
   [ "$status" -eq 2 ]
-  [[ "$output" == *k9* ]]
-  run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1 --idempotency-key k9
+  # The call dies without printing anything. "next" is a valid key.
+  NODE_OUT='' NODE_EXIT=137 run bash "$SCRIPT" follow-up "$FILE" --yes --idempotency-key next --agent-id bc-1
+  [ "$status" -eq 137 ]
+  run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1 --idempotency-key other
+  [ "$status" -eq 2 ]
+  [[ "$output" == *next* ]]
+  run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1
+  [[ "$(tr '\0' ' ' <"$NODE_ARGS")" == *--idempotency-key=next* ]]
   [ "$status" -eq 0 ]
   [ ! -e "${FILE%/prompt.txt}" ]
 }

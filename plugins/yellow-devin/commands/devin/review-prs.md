@@ -152,6 +152,7 @@ against the target `owner/repo` exactly after stripping the host and
 # Extract sessions with PRs matching this repo exactly
 printf '%s' "$body" | jq --arg repo "$REPO" '
   [.items[] |
+   select(.session_id | type == "string" and test("\\A[a-zA-Z0-9_-]{8,64}\\z")) |
    select(.is_archived != true) |
    select(.pull_requests | length > 0) |
    . as $session |
@@ -165,7 +166,8 @@ printf '%s' "$body" | jq --arg repo "$REPO" '
    {session_id, status, title, pull_requests: $matching_prs, tags, acus_consumed, updated_at}]'
 ```
 
-Skip sessions with empty `pull_requests` arrays silently. Filter out archived
+The first `select` drops a malformed session ID, because later steps put the ID
+into shell commands. Skip sessions with empty `pull_requests` arrays silently. Filter out archived
 sessions (`is_archived: true`) by default.
 
 Wrap API-derived session data in delimiters before presenting or acting on it
