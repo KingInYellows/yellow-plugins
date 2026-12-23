@@ -24,6 +24,7 @@ printf '%s\n' "$@" >>"$LOG"
 [ -z "$EVENT" ] || printf '%s\n' "$EVENT"
 while [ "$1" != -o ]; do shift; done
 echo proposal >"$2"
+exit "${CODEX_EXIT:-0}"
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/codex"
   PATH="$BATS_TEST_TMPDIR/bin:$PATH"
@@ -156,6 +157,27 @@ TOML
   [ "$status" -eq 0 ]
 }
 
+@test "run exits with Codex's own status" {
+  local code
+  for code in 1 2 78 124; do
+    CODEX_EXIT=$code propose
+    [ "$status" -eq "$code" ]
+    [ -z "$output" ]
+  done
+}
+
+@test "refuses without the timeout command" {
+  local name tools="$BATS_TEST_TMPDIR/tools"
+  mkdir "$tools"
+  for name in bash cat grep mktemp rm tr awk; do
+    ln -s "$(command -v "$name")" "$tools/$name"
+  done
+  ln -s "$BATS_TEST_TMPDIR/bin/codex" "$tools/codex"
+  PATH="$tools" propose
+  refused 'timeout command is missing'
+  [ ! -e "$LOG" ]
+}
+
 @test "state changes with the commit and any file, and leaves the repo alone" {
   git init -q .
   git config user.name Fixture
@@ -180,6 +202,60 @@ TOML
   [ "$(bash "$SCRIPT" state)" = "$start" ]
   git commit -q --allow-empty -m 'test: moved'
   [ "$(bash "$SCRIPT" state)" != "$start" ]
+}
+
+@test "state sees a save that changes only line endings" {
+  local start
+  git init -q .
+  printf '* text=auto\n' >.gitattributes
+  printf 'red\nblue\n' >'a color.txt'
+  ln -s missing link
+  git add .
+  git -c user.name=Fixture -c user.email=test@example.invalid commit -qm 'test: start'
+  start=$(bash "$SCRIPT" state)
+  printf 'red\r\nblue\r\n' >'a color.txt'
+  [ -n "$start" ]
+  [ "$(bash "$SCRIPT" state)" != "$start" ]
+  printf 'red\nblue\n' >'a color.txt'
+  [ "$(bash "$SCRIPT" state)" = "$start" ]
+}
+
+@test "state works in a path with a colon, a quote and a backslash" {
+  local start
+  mkdir 'a:b"c\d'
+  cd 'a:b"c\d'
+  git init -q .
+  printf 'red\n' >color.txt
+  git add .
+  git -c user.name=Fixture -c user.email=test@example.invalid commit -qm 'test: start'
+  start=$(bash "$SCRIPT" state)
+  [ -n "$start" ]
+  printf 'blue\n' >color.txt
+  [ "$(bash "$SCRIPT" state)" != "$start" ]
+}
+
+@test "state names a path Git cannot add and says what to do" {
+  git init -q .
+  git init -q nested
+  run bash "$SCRIPT" state
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"'nested/'"*'fix, ignore or remove it'* ]]
+  printf 'nested\n' >.gitignore
+  run bash "$SCRIPT" state
+  [ "$status" -eq 0 ]
+}
+
+@test "state fails when the marked files cannot be listed" {
+  local real
+  real=$(command -v git)
+  git init -q .
+  printf 'red\n' >color.txt
+  git add .
+  printf '#!/bin/sh\n[ "$1 $2" != "ls-files -v" ] || exit 1\nexec "%s" "$@"\n' "$real" \
+    >"$BATS_TEST_TMPDIR/bin/git"
+  chmod +x "$BATS_TEST_TMPDIR/bin/git"
+  run bash "$SCRIPT" state
+  [ "$status" -eq 1 ]
 }
 
 @test "state changes with a file inside a submodule" {

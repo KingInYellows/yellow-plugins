@@ -26,7 +26,7 @@ SHIM = """#!/bin/sh
 [ "$1" = mcp ] && { echo '[]'; exit 0; }
 exec "$PYTHON" -I "$RECORDER" --shim "$@"
 """
-TOOLS = "bash head sed rm cat cp mkdir tr jq grep awk timeout git dirname".split()
+TOOLS = "bash head sed rm cat cp mkdir tr jq grep awk timeout git dirname xargs".split()
 
 
 def shim(args):
@@ -222,7 +222,8 @@ def check_no_state(tmp, nested):
 
 def check_parent_order():
     """Both parents show, ask and only then edit."""
-    steps = ["### Step 5", "### Step 6: User Approval", "codex-propose.sh\" state"]
+    steps = ["### Step 5", "### Step 6: User Approval", "ask about every change first"]
+    steps.append("codex-propose.sh\" state")
     steps.append("using the Edit tool")
     at = 0
     for step in steps:

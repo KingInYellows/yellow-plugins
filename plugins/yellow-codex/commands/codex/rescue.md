@@ -361,8 +361,11 @@ Use AskUserQuestion:
 > - "Review each change" — Present changes one by one for individual approval
 > - "Discard" — Do not apply any changes
 
-If "Apply all" or "Review each", first check that the files are still the ones
-Codex read. Substitute the token printed after `base-state` in Step 4:
+On "Review each change", ask about every change first and edit nothing yet. If
+none is approved, stop as for "Discard".
+
+With all approvals collected, check once, right before the first edit, that the
+files are still the ones Codex read. Substitute the token printed after `base-state` in Step 4:
 
 ```bash
 if ! CURRENT_STATE=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/codex-propose.sh" state); then

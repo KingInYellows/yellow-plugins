@@ -16,8 +16,8 @@
 # --schema makes the answer JSON of that shape.
 #
 # `state` prints one token for the checked-out commit plus every tracked and
-# untracked, non-ignored file. A changed token means the target moved. On
-# failure it prints a reason on stderr and exits 1.
+# untracked, non-ignored file, with the bytes as they are on disk. A changed
+# token means the target moved. On failure it prints a reason on stderr and exits 1.
 #
 # Why these flags (observed on codex-cli 0.140.0 and 0.179.0):
 #   -c 'mcp_servers={}'   merges into the configured table and removes nothing,
@@ -218,16 +218,30 @@ no_repo_programs() {
 # marks in the index that GIT_INDEX_FILE names. Touch only marked files, since
 # update-index rejects a path with an unresolved merge conflict.
 unhide_edits() {
-  local entry marked
-  marked=$(mktemp "$scratch/marked-XXXXXX") || return 1
+  local entry listed="$scratch/listed" marked="$scratch/marked"
+  git ls-files -v -z >"$listed" || return 1
   while IFS= read -r -d '' entry; do
     case "$entry" in
       [Ss]' '* | [[:lower:]]' '*) printf '%s\0' "${entry#? }" ;;
     esac
-  done < <(git ls-files -v -z) >|"$marked"
+  done <"$listed" >"$marked"
   [ -s "$marked" ] || return 0
   git update-index -z --no-assume-unchanged --stdin <"$marked" &&
     git -c core.sparseCheckout=false update-index -z --no-skip-worktree --stdin <"$marked"
+}
+
+# Print one ID per regular file in the index that GIT_INDEX_FILE names, from the
+# bytes on disk. A tree holds what Git would store, which hides a save that
+# changes only line endings when Git normalizes them.
+raw_ids() {
+  local entry listed="$scratch/entries" files="$scratch/files"
+  git ls-files -s -z >"$listed" || return 1
+  while IFS= read -r -d '' entry; do
+    # Files outside a sparse checkout are not on disk. Links are in the tree.
+    [[ $entry == 100* && -f ${entry#*$'\t'} && ! -L ${entry#*$'\t'} ]] || continue
+    printf './%s\0' "${entry#*$'\t'}"
+  done <"$listed" >"$files"
+  [ ! -s "$files" ] || xargs -0 git hash-object --no-filters <"$files"
 }
 
 no_state() {
@@ -239,7 +253,7 @@ no_state() {
 # Hash the working tree through a throwaway index and object store, so the
 # repository itself is not touched.
 state() {
-  local scratch='' index objects head tree script submodules
+  local scratch='' index objects head files script submodules
   script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/${BASH_SOURCE[0]##*/}"
   { head=$(git rev-parse --show-toplevel 2>/dev/null) && cd "$head"; } ||
     no_state 'this is not a Git working tree.'
@@ -255,14 +269,22 @@ state() {
   # Git compares file times with the index's own, so keep that time.
   [ ! -f "$index" ] || cp -p -- "$index" "$scratch/index" ||
     no_state 'the Git index could not be copied.'
-  tree=$(
+  # Quoted, so that a ":" in the path does not split the list.
+  objects=${objects//\\/\\\\}
+  objects=\"${objects//\"/\\\"}\"
+  files=$(
     export GIT_INDEX_FILE="$scratch/index" GIT_OBJECT_DIRECTORY="$scratch/objects" \
       GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects${GIT_ALTERNATE_OBJECT_DIRECTORIES:+:$GIT_ALTERNATE_OBJECT_DIRECTORIES}"
     { unhide_edits && git -c core.sparseCheckout=false add -A; } >/dev/null 2>"$scratch/errors" &&
-      git write-tree 2>>"$scratch/errors"
-  ) || no_state "$(grep -m1 -E '^(error|fatal):' "$scratch/errors" || echo 'git add failed.')"
+      { git write-tree && raw_ids; } >"$scratch/state" 2>>"$scratch/errors" &&
+      git hash-object --stdin <"$scratch/state"
+  ) || {
+    files=$(grep -m1 -E '^(error|fatal):' "$scratch/errors") ||
+      no_state 'a file command failed.'
+    no_state "$files. If this names a path, fix, ignore or remove it, then try again."
+  }
   rm -rf -- "$scratch"
-  # The tree holds only a submodule's commit, so add each one's own state.
+  # The files hold only a submodule's commit, so add each one's own state.
   submodules=''
   if [ -f .gitmodules ]; then
     # The child shell expands the variable.
@@ -273,7 +295,7 @@ state() {
     submodules=:$(printf '%s' "$submodules" | git hash-object --stdin) ||
       no_state 'git hash-object failed.'
   fi
-  printf '%s:%s%s\n' "$head" "$tree" "$submodules"
+  printf '%s:%s%s\n' "$head" "$files" "$submodules"
 }
 
 case "${1:-}:$#" in
