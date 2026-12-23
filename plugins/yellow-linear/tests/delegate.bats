@@ -672,7 +672,7 @@ run_preview_block_text() {
   flat=$(tr '\n' ' ' <"$DELEGATE_MD")
   [[ "$flat" == *'at most 8000 characters, or 7000 for Devin'* ]]
   # The wrapper itself, a 255-character branch and a 300-character remote.
-  wrapper=$(awk '/^```text$/{on=1;next} /^```$/{on=0} on' "$PLUGIN_DIR/../yellow-devin/commands/devin/delegate.md" | wc -m)
+  wrapper=$(grep -E '"(Repository: |Branch: |--- begin repository|\\n--- end repository)' "$PLUGIN_DIR/../yellow-devin/commands/devin/delegate.md" | wc -m)
   [ "$wrapper" -gt 100 ]
   [ $((7000 + wrapper + 255 + 300)) -le 8000 ]
 }
