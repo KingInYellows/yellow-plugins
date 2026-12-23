@@ -1,6 +1,6 @@
 /**
- * yellow-review and yellow-goal each ship lib/sibling-plugin.sh (a plugin
- * cannot source another plugin's lib/ before it has found it). The copies must
+ * yellow-review, yellow-goal and yellow-council each ship
+ * lib/sibling-plugin.sh (a plugin cannot source another plugin's lib/ before it has found it). The copies must
  * stay byte-identical, and yellow-goal's commands must find yellow-core
  * through it rather than through `${CLAUDE_PLUGIN_ROOT}/../yellow-core`, which
  * misses the version-suffixed plugin cache (CLAUDE-170).
@@ -14,8 +14,8 @@ const PLUGINS = join(__dirname, '..', '..', 'plugins');
 const lib = (plugin: string) => readFileSync(join(PLUGINS, plugin, 'lib', 'sibling-plugin.sh'), 'utf8');
 
 describe('lib/sibling-plugin.sh copies', () => {
-  it('yellow-goal holds a byte-identical copy of yellow-review', () => {
-    expect(lib('yellow-goal')).toBe(lib('yellow-review'));
+  it.each(['yellow-goal', 'yellow-council'])('%s holds a byte-identical copy of yellow-review', (plugin) => {
+    expect(lib(plugin)).toBe(lib('yellow-review'));
   });
 
   it('yellow-goal commands resolve yellow-core through the shared lookup', () => {

@@ -137,6 +137,73 @@ pinned() {
   done
 }
 
+@test "with a pin, Codex reads the committed files and not the checkout" {
+  local block="$BATS_TEST_TMPDIR/block" kept head diff
+  mkdir -p 'sub dir' && printf 'one\n' >'sub dir/a b' && printf 'gone\n' >old
+  printf 'rules\n' >AGENTS.md && printf 'far\n' >unrelated
+  git add . && fixture_commit base && git branch -f release
+  printf 'two\n' >'sub dir/a b' && git rm -q old && ln -s /etc/hostname link
+  git add . && fixture_commit change
+  head=$(git rev-parse HEAD)
+  diff=$(git diff "release...$head" | git hash-object --stdin)
+  # A save the caller can only notice after Codex has read it.
+  printf 'saved later\n' >'sub dir/a b'
+  cat >"$BATS_TEST_TMPDIR/bin/look" <<'LOOK'
+#!/bin/bash
+pwd >"$LOG.pwd"
+find . -mindepth 1 ! -type d | sort >"$LOG.files"
+cat 'sub dir/a b' link >"$LOG.text"
+LOOK
+  chmod +x "$BATS_TEST_TMPDIR/bin/look"
+  sed -i 's/^  exec) /  exec) look; /' "$BATS_TEST_TMPDIR/bin/codex"
+  pinned "$head" "$diff"
+  [ "$(grep -cx exec "$LOG")" -eq 1 ]
+  [ "$(cat "$LOG.files")" = $'./AGENTS.md\n./link\n./sub dir/a b' ]
+  [ "$(cat "$LOG.text")" = $'two\n/etc/hostname' ]
+  kept=$(cat "$LOG.pwd")
+  [[ "$kept" == */codex-reviewer-??????.d/tree ]]
+  [ ! -e "${kept%/tree}" ]
+
+  # The copy also goes when Codex fails, and a run without a pin has none.
+  LIMITED=yes pinned "$head" "$diff"
+  kept=$(cat "$LOG.pwd")
+  [ ! -e "${kept%/tree}" ]
+  pinned '' ''
+  [ "$(cat "$LOG.pwd")" = "$(pwd -P)" ]
+}
+
+@test "with a pin, a file that cannot be copied stops the send" {
+  local head diff
+  head=$(git rev-parse HEAD)
+  diff=$(git diff "release...$head" | git hash-object --stdin)
+  cat >"$BATS_TEST_TMPDIR/bin/git" <<STUB
+#!/bin/bash
+[ "\$1" != cat-file ] || exit 128
+exec $(command -v git) "\$@"
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/git"
+  pinned "$head" "$diff"
+  [ ! -s "$LOG" ]
+  [[ "$output" == *verdict=UNAVAILABLE*'could not be copied'* ]]
+}
+
+@test "Step 3 refuses a malformed pin before it runs git diff" {
+  local bad
+  awk '/^### 3\. /{ on = 1 } on && /^```bash$/ { inside = 1; next }
+    inside && /^```$/ { exit } inside' "$CLAUDE_PLUGIN_ROOT/agents/review/codex-reviewer.md" |
+    sed "s/^BASE_REF='<substitute.*/BASE_REF='release'/" >"$BATS_TEST_TMPDIR/step3"
+  for bad in --output=x HEAD "$(git rev-parse --short HEAD)" '<substitute>'; do
+    sed "s/^HEAD_OID='<substitute.*/HEAD_OID='$bad'/" "$BATS_TEST_TMPDIR/step3" >"$BATS_TEST_TMPDIR/block"
+    run bash "$BATS_TEST_TMPDIR/block"
+    [[ "$output" == *verdict=ERROR*'HEAD_OID is not a full object ID'* ]] || { echo "$bad: $output"; return 1; }
+  done
+  for bad in '' "$(git rev-parse HEAD)"; do
+    sed "s/^HEAD_OID='<substitute.*/HEAD_OID='$bad'/" "$BATS_TEST_TMPDIR/step3" >"$BATS_TEST_TMPDIR/block"
+    run bash "$BATS_TEST_TMPDIR/block"
+    [ -z "$output" ]
+  done
+}
+
 @test "each surface reports why and leaves Codex alone when it cannot be isolated" {
   local file
   export SERVERS='[{"name":"sysguard","enabled":true}]'
@@ -159,6 +226,12 @@ pinned() {
 }
 
 @test "setup probes the model and retries only a rejected CODEX_SMOKE_MODEL" {
+  local calls="$BATS_TEST_TMPDIR/mcp-calls"
+  sed -i "s|^  mcp)|  mcp) echo call >>'$calls'|" "$BATS_TEST_TMPDIR/bin/codex"
+  start commands/codex/setup.md
+  # Without a smoke model there is one run, and no dry run before it.
+  [ "$(wc -l <"$calls")" -eq 1 ]
+  [ "$(grep -cx exec "$LOG")" -eq 1 ]
   export CODEX_SMOKE_MODEL=bad REFUSE=bad
   start commands/codex/setup.md
   [ "$(grep -cx exec "$LOG")" -eq 2 ]
@@ -244,13 +317,19 @@ pinned() {
     bash "$script" run "$BATS_TEST_TMPDIR/out" "$BATS_TEST_TMPDIR/events" task
     [ "$(grep web_search "$LOG")" = "web_search=\"$want\"" ] || { echo "$value"; cat "$LOG"; return 1; }
   done
+  # One that cannot be read counts as off. Root reads any file, so use a folder.
+  rm -f "$system" && mkdir "$system"
+  : >"$LOG"
+  bash "$script" run "$BATS_TEST_TMPDIR/out" "$BATS_TEST_TMPDIR/events" task
+  grep -qx 'web_search="disabled"' "$LOG"
 }
 
 @test "one time limit covers the isolation check and the model run" {
   local script="$CLAUDE_PLUGIN_ROOT/scripts/codex-propose.sh" started=$SECONDS
-  MCP_SLOW=4 SLOW=20 run bash "$script" run --timeout 6 "$BATS_TEST_TMPDIR/out" "$BATS_TEST_TMPDIR/events" task
+  MCP_SLOW=6 SLOW=40 run bash "$script" run --timeout 8 "$BATS_TEST_TMPDIR/out" "$BATS_TEST_TMPDIR/events" task
   [ "$status" -eq 124 ]
-  [ $((SECONDS - started)) -lt 9 ]
+  # A fresh limit for the model run would end at 14 seconds at the earliest.
+  [ $((SECONDS - started)) -lt 13 ]
 }
 
 @test "a dry run checks the isolation and starts no model" {

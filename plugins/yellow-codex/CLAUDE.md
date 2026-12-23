@@ -86,8 +86,8 @@ reviews, a rescue path for stuck tasks, and an alternative research lens.
   `findings_block_begin`...`findings_block_end`) shared with yellow-council's
   Claude, Gemini, and OpenCode reviewers. A caller may pin the review with
   `HEAD_OID` and `DIFF_ID` (`git hash-object` of the diff); it then sends Codex
-  exactly that diff or returns `UNAVAILABLE`. `/council` does, `review:pr` does
-  not
+  exactly that diff, and starts it in a private copy of the touched files as
+  committed, or returns `UNAVAILABLE`. `/council` pins, `review:pr` does not
 - `codex-executor` — Rescue/debug agent spawned by `flow:work` on task failure
 - `codex-analyst` — Codebase research and analysis agent
 

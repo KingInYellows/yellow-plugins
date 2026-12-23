@@ -4,8 +4,8 @@
 # codex-reviewer never reads the council pack: it rebuilds
 # `git diff <base>...<head>` in the live checkout and stops unless the result
 # has the ID `<diff>`. This script gives the orchestrator those values and
-# answers: is that diff the one in the pack, and are the files Codex can read
-# the ones the pack was built from?
+# answers: does the installed codex-reviewer do that, is that diff the one in
+# the pack, and are the files the ones the pack was built from?
 #
 #   start <base> <head>                run before the pack reads any file
 #   record <base> <head> <diff> <tree> <pack-file>
@@ -17,9 +17,10 @@
 #                                      /tmp/council-codex-fenced-<suffix>.txt
 #
 # start, record and check print exactly one line, and always exit 0:
-#   CODEX_SCOPE=ok base=<oid> head=<oid> diff=<id> tree=<id>
+#   CODEX_SCOPE=<step> base=<oid> head=<oid> diff=<id> tree=<id>
 #   CODEX_SCOPE=skip reason=<text>
-# Treat anything other than a CODEX_SCOPE=ok line as skip. The script never
+# <step> is `started`, `recorded` or `ok` (check), so one step's line cannot
+# pass for a later one's. Treat any line but the expected one as skip. The script never
 # writes to the repository. Run it with bash, never source it.
 set -u
 export LC_ALL=C
@@ -83,8 +84,22 @@ pack_holds_diff() {
   ' "$1" "$2"
 }
 
-ok() {
-  printf 'CODEX_SCOPE=ok base=%s head=%s diff=%s tree=%s\n' "$1" "$2" "$DIFF_ID" "$TREE_ID"
+# passed <step> <base> <head>
+passed() {
+  printf 'CODEX_SCOPE=%s base=%s head=%s diff=%s tree=%s\n' "$1" "$2" "$3" "$DIFF_ID" "$TREE_ID"
+}
+
+# reviewer_pins — skip unless the installed codex-reviewer knows DIFF_ID. An
+# older one ignores the pin and would send whatever the checkout then holds.
+reviewer_pins() {
+  local root reviewer
+  root=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P) || skip 'cannot find yellow-council'
+  # shellcheck source=sibling-plugin.sh
+  . "$root/lib/sibling-plugin.sh" || skip 'yellow-council is incomplete; reinstall it'
+  reviewer=$(sp_sibling_file "$root" yellow-codex agents/review/codex-reviewer.md) \
+    || skip 'yellow-codex not installed'
+  grep -q '^DIFF_ID=' "$reviewer" \
+    || skip 'the installed yellow-codex is too old to pin the diff; update it'
 }
 
 # unchanged <base> <head> <diff> <tree> — measure, and skip unless the diff and
@@ -97,18 +112,19 @@ unchanged() {
 
 case "${1:-}:$#" in
   start:3)
+    reviewer_pins
     measure "$2" "$3"
-    ok "$2" "$3"
+    passed started "$2" "$3"
     ;;
   record:6)
     if [ ! -f "$6" ] || [ -L "$6" ]; then skip 'the staged pack is missing'; fi
     unchanged "$2" "$3" "$4" "$5"
     pack_holds_diff "$WORK/diff" "$6" || skip 'the pack does not hold the full review diff'
-    ok "$2" "$3"
+    passed recorded "$2" "$3"
     ;;
   check:5)
     unchanged "$2" "$3" "$4" "$5"
-    ok "$2" "$3"
+    passed ok "$2" "$3"
     ;;
   discard:2)
     # Refuse any suffix codex-reviewer's mktemp could not have minted.

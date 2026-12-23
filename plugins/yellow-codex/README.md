@@ -80,7 +80,7 @@ limitation.
 
 | Agent            | Category | Description                                                       |
 | ---------------- | -------- | ------------------------------------------------------------------ |
-| `codex-reviewer` | Review   | Supplementary reviewer spawned by `/review:pr` and `/council`; returns the structured 6-key contract |
+| `codex-reviewer` | Review   | Supplementary reviewer spawned by `/review:pr` and `/council`; returns the structured 6-key contract. With `HEAD_OID` and `DIFF_ID`, as `/council` passes them, it sends Codex that exact diff and a copy of the committed files, or nothing |
 | `codex-executor` | Workflow | Rescue/debug agent spawned on task failure                        |
 | `codex-analyst`  | Research | Codebase research and analysis                                    |
 
