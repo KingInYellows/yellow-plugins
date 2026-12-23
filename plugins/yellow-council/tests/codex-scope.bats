@@ -221,3 +221,18 @@ resolve() {
   echo "$output"
   [ "$status" -eq 0 ]
 }
+
+@test "a truncated diff stays on the captured commit when HEAD moves" {
+  seq 20000 >numbers && git add numbers && commit big
+  HEAD_OID=$(git rev-parse HEAD)
+  awk '/^### Diff Truncation Algorithm/ { on = 1 }
+    on && /^```bash$/ { inside = 1; next } inside && /^```$/ { exit } inside' \
+    "$BATS_TEST_DIRNAME/../skills/council-patterns/SKILL.md" |
+    sed "s/^BASE=.*/BASE='$BASE'/; s/^TIP=.*/TIP='$HEAD_OID'/" >"$BATS_TEST_TMPDIR/fence"
+  run -0 bash "$BATS_TEST_TMPDIR/fence"
+  [[ "$output" == *'numbers'*'truncated'* ]]
+  local before=$output
+  echo later >later && git add later && commit later
+  run -0 bash "$BATS_TEST_TMPDIR/fence"
+  [ "$output" = "$before" ]
+}
