@@ -209,7 +209,7 @@ codex-reviewer rebuilds a Git diff and never sees the pack, so
 `lib/codex-scope.sh` gates it: `review` only and the whole packed diff only.
 council passes it the commit and the diff ID, and it sends Codex that diff or
 nothing. `start` skips Codex when the installed yellow-codex is missing or too
-old to know the two values; a session that loaded an old version before an
+old to copy the committed files; a session that loaded an old version before an
 update is not noticed. Its vote is dropped if
 `HEAD`, the diff or the working tree changed between the start of the pack and
 its return. `replay.py --require-scope` in the `claude-453-scope`

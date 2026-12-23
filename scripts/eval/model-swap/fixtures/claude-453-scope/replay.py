@@ -319,7 +319,7 @@ def check_installed(replay, authorized):
     agents = cache / "yellow-codex/4.0.0/agents/review"
     agents.mkdir(parents=True)
     reviewer = agents / "codex-reviewer.md"
-    reviewer.write_text(CHILD.replace("DIFF_ID", "OTHER_ID"))
+    reviewer.write_text(CHILD.replace("RUN_DIR", "OTHER_DIR"))
     replay.expect("codex-too-old", replay.target, None)
     reviewer.write_text(CHILD)
     replay.expect("codex-current", replay.target, authorized)

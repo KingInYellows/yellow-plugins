@@ -126,9 +126,10 @@ assert_skip() {
   assert_skip "yellow-codex not installed"
   agents="$market/yellow-codex/4.0.0/agents/review"
   mkdir -p "$agents"
-  printf 'git diff "${BASE_REF}...HEAD"\n' > "$agents/codex-reviewer.md"
+  # It pins the diff, but Codex reads the live files.
+  printf "DIFF_ID=''\n" > "$agents/codex-reviewer.md"
   run start
-  assert_skip "too old to pin"
+  assert_skip "too old to pin the files"
   agents="$market/yellow-codex/4.1.0/agents/review"
   mkdir -p "$agents"
   cp "$ROOT/plugins/yellow-codex/agents/review/codex-reviewer.md" "$agents/"
@@ -140,7 +141,7 @@ assert_skip() {
   printf '{"plugins":{"yellow-codex@market":[{"scope":"user","installPath":"%s"}]}}\n' \
     "$market/yellow-codex/4.0.0" > "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
   run start
-  assert_skip "too old to pin"
+  assert_skip "too old to pin the files"
 }
 
 @test "check skips after HEAD or the working tree moves" {

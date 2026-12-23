@@ -142,6 +142,7 @@ pinned() {
   mkdir -p 'sub dir' && printf 'one\n' >'sub dir/a b' && printf 'gone\n' >old
   printf 'rules\n' >AGENTS.md && printf 'far\n' >unrelated
   git add . && fixture_commit base && git branch -f release
+  printf 'steer\n' >AGENTS.md
   printf 'two\n' >'sub dir/a b' && git rm -q old && ln -s /etc/hostname link
   git add . && fixture_commit change
   head=$(git rev-parse HEAD)
@@ -152,24 +153,53 @@ pinned() {
 #!/bin/bash
 pwd >"$LOG.pwd"
 find . -mindepth 1 ! -type d | sort >"$LOG.files"
-cat 'sub dir/a b' link >"$LOG.text"
+cat AGENTS.md tree/AGENTS.md 'tree/sub dir/a b' tree/link >"$LOG.text"
 LOOK
   chmod +x "$BATS_TEST_TMPDIR/bin/look"
   sed -i 's/^  exec) /  exec) look; /' "$BATS_TEST_TMPDIR/bin/codex"
   pinned "$head" "$diff"
   [ "$(grep -cx exec "$LOG")" -eq 1 ]
-  [ "$(cat "$LOG.files")" = $'./AGENTS.md\n./link\n./sub dir/a b' ]
-  [ "$(cat "$LOG.text")" = $'two\n/etc/hostname' ]
+  [ "$(cat "$LOG.files")" = $'./AGENTS.md\n./tree/AGENTS.md\n./tree/link\n./tree/sub dir/a b' ]
+  [ "$(cat "$LOG.text")" = $'rules\nsteer\ntwo\n/etc/hostname' ]
   kept=$(cat "$LOG.pwd")
-  [[ "$kept" == */codex-reviewer-??????.d/tree ]]
-  [ ! -e "${kept%/tree}" ]
+  [[ "$kept" == */codex-reviewer-??????.d ]]
+  [ ! -e "$kept" ]
 
   # The copy also goes when Codex fails, and a run without a pin has none.
   LIMITED=yes pinned "$head" "$diff"
   kept=$(cat "$LOG.pwd")
-  [ ! -e "${kept%/tree}" ]
+  [ ! -e "$kept" ]
   pinned '' ''
   [ "$(cat "$LOG.pwd")" = "$(pwd -P)" ]
+}
+
+@test "with a pin, the copy holds only what a relative diff names" {
+  local block="$BATS_TEST_TMPDIR/block" head diff
+  mkdir -p in out && printf 'in\n' >in/a && printf 'out\n' >out/b
+  git add . && fixture_commit change
+  head=$(git rev-parse HEAD)
+  git config diff.relative true
+  cd in
+  diff=$(git diff "release...$head" | git hash-object --stdin)
+  cat >"$BATS_TEST_TMPDIR/bin/look" <<'LOOK'
+#!/bin/bash
+find tree ! -type d | sort >"$LOG.files"
+LOOK
+  chmod +x "$BATS_TEST_TMPDIR/bin/look"
+  sed -i 's/^  exec) /  exec) look; /' "$BATS_TEST_TMPDIR/bin/codex"
+  pinned "$head" "$diff"
+  [ "$(cat "$LOG.files")" = tree/in/a ]
+}
+
+@test "with a pin, a huge file behind a small diff stops the send" {
+  local head diff
+  head -c 20000001 /dev/zero >big
+  git add . && fixture_commit change
+  head=$(git rev-parse HEAD)
+  diff=$(git diff "release...$head" | git hash-object --stdin)
+  pinned "$head" "$diff"
+  [ ! -s "$LOG" ]
+  [[ "$output" == *verdict=UNAVAILABLE*'over 20 MB'* ]]
 }
 
 @test "with a pin, a file that cannot be copied stops the send" {

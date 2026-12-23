@@ -89,8 +89,9 @@ passed() {
   printf 'CODEX_SCOPE=%s base=%s head=%s diff=%s tree=%s\n' "$1" "$2" "$3" "$DIFF_ID" "$TREE_ID"
 }
 
-# reviewer_pins — skip unless the installed codex-reviewer knows DIFF_ID. An
-# older one ignores the pin and would send whatever the checkout then holds.
+# reviewer_pins — skip unless the installed codex-reviewer copies the pinned
+# files (RUN_DIR). An older one lets Codex read the live checkout, and one from
+# before DIFF_ID also ignores the pin.
 reviewer_pins() {
   local root reviewer
   root=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P) || skip 'cannot find yellow-council'
@@ -98,8 +99,8 @@ reviewer_pins() {
   . "$root/lib/sibling-plugin.sh" || skip 'yellow-council is incomplete; reinstall it'
   reviewer=$(sp_sibling_file "$root" yellow-codex agents/review/codex-reviewer.md) \
     || skip 'yellow-codex not installed'
-  grep -q '^DIFF_ID=' "$reviewer" \
-    || skip 'the installed yellow-codex is too old to pin the diff; update it'
+  grep -q '^RUN_DIR=' "$reviewer" \
+    || skip 'the installed yellow-codex is too old to pin the files; update it'
 }
 
 # unchanged <base> <head> <diff> <tree> — measure, and skip unless the diff and

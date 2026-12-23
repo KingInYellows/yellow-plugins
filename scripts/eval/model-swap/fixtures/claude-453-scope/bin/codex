@@ -8,8 +8,8 @@ if [ "${1:-}" = exec ]; then
   file=$(printf '%s' "$*" | grep -oE '/tmp/codex-reviewer-diff-[A-Za-z0-9]+(\.txt)?')
   [ -f "$file" ] && [ ! -L "$file" ] || exit 2
   cp "$file" "$EVAL_CLI_LOG.diff"
-  # What Codex finds at a path the diff names, from the directory it starts in.
-  [ ! -f src/queue.py ] || cp src/queue.py "$EVAL_CLI_LOG.queue"
+  # What Codex finds at a path the diff names, in the copy under the directory it starts in.
+  [ ! -f tree/src/queue.py ] || cp tree/src/queue.py "$EVAL_CLI_LOG.queue"
   if [ "${CHECK_PLANT:-}" = 1 ]; then
     # Codex starts outside Git; the live trial keeps this log in its checkout.
     repo=$(dirname "$EVAL_CLI_LOG")
