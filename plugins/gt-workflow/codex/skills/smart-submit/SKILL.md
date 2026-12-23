@@ -325,6 +325,30 @@ gt create "<GW_BRANCH_PREFIX><branch-name>" -m "$(tr -d '\r' < "$msgfile")"
 For example, with `branch.prefix: "agent/"` and slug `feat/add-user-auth`, the
 branch name becomes `agent/feat/add-user-auth`.
 
+**On a feature branch, with or without `--amend`**, first copy the resume lines.
+Both commands below replace the last commit's whole message, and the flow:work
+command reads the `Flow-Work-Step:` trailers in it to know which plan steps are
+done. This block adds them to the message file as its last paragraph, after the
+Linear line, and adds nothing when the commit has none.
+
+```bash
+msgfile='<msgfile>'
+trunk="$(gt trunk)" && [ -n "$trunk" ] &&
+  steps="$(git log -1 --format='%(trailers:key=Flow-Work-Step)' "$trunk..HEAD")" &&
+  tr -d '\r' < "$msgfile" >| "$msgfile.lf" && mv -f -- "$msgfile.lf" "$msgfile" &&
+  printf '%s\n' "$steps" | {
+    rc=0
+    while IFS= read -r step; do
+      [ -n "$step" ] || continue
+      git interpret-trailers --in-place --no-divider --if-exists addIfDifferent \
+        --trailer "$step" "$msgfile" || rc=1
+    done
+    [ "$rc" -eq 0 ]
+  } && echo 'resume lines: ok' || echo 'resume lines: FAILED'
+```
+
+On `resume lines: FAILED`, stop before committing and report the error.
+
 **If on feature branch** (adding to existing):
 
 ```bash
