@@ -59,6 +59,17 @@ dead_id=$(yellow_morph_lock_id "$lk")
   yellow_morph_clear_stale_lock "$lk" "$dead_id" )
 printf 'swapped_kept=%s\n' "$([ "$(cat "$lk/pid" 2>/dev/null)" = "$$" ] && printf yes || printf no)"
 rm -rf "$lk"
+# The same swap, but the new holder has not written its pid yet: that lock would
+# never be reclaimed, so it is not put back.
+mkdir "$lk"; cp "$TMPD/deadpid" "$lk/pid"
+dead_id=$(yellow_morph_lock_id "$lk")
+( yellow_morph_lock_id() {
+    printf '%s@%s' "$(cat "$1/pid" 2>/dev/null)" "${dead_id#*@}"
+    [ "$1" != "$lk" ] || rm -f "$lk/pid"
+  }
+  yellow_morph_clear_stale_lock "$lk" "$dead_id" )
+printf 'unclaimed_left=[%s]\n' "$(find "$CLAUDE_PLUGIN_DATA" -maxdepth 1 -name '.install.lock*' -print)"
+rm -rf "$lk"
 # A lock released while a waiter has it aside is gone, so it can't be put back.
 yellow_morph_acquire_install_lock 1
 mv "$lk" "$lk.drop.1"

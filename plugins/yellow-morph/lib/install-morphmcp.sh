@@ -119,10 +119,14 @@ yellow_morph_claim_pid() {
 }
 
 # yellow_morph_restore_lock <aside-dir> <lock-dir> — put a wrongly moved lock back.
-# Returns 1 when another caller has the name by now. A plain mv would then move
+# Returns 1 when it is not put back: another caller has the name by now, or
+# nobody holds the moved lock. A plain mv would then move
 # the directory inside that caller's lock, so GNU `mv -T` is tried first, and
 # without it a nested copy is removed again.
 yellow_morph_restore_lock() {
+  # With no pid, its maker was still claiming it and fails to now. Put back, it
+  # would be a lock that nobody holds and that is never reclaimed.
+  [ -e "$1/pid" ] || return 1
   [ ! -e "$2" ] && [ ! -L "$2" ] || return 1
   command mv -T -- "$1" "$2" 2>/dev/null && return 0
   [ ! -e "$2" ] || return 1

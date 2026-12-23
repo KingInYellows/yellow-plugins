@@ -773,6 +773,25 @@ _stale_lock() {
   [ -z "$(find "$STAGING_TEST_ROOT" -maxdepth 1 -name '.lk.drop.*' -print)" ]
 }
 
+@test "a lock moved before its maker owned it is not put back" {
+  l="$STAGING_TEST_ROOT/.lk"
+  _stale_lock "$l"
+  id=$(cs_lock_id "$l")
+  # Just before the rename another caller has made the lock, but not its .owner.
+  mv() {
+    if [ ! -e "$STAGING_TEST_ROOT/swapped" ]; then
+      : > "$STAGING_TEST_ROOT/swapped"
+      rm -rf "$l"
+      mkdir "$l"
+    fi
+    command mv "$@"
+  }
+  cs_lock_drop "$l" "$id"
+  unset -f mv
+  [ -e "$STAGING_TEST_ROOT/swapped" ]
+  [ -z "$(find "$STAGING_TEST_ROOT" -maxdepth 1 -name '.lk*' -print)" ]
+}
+
 @test "a lock released while a reaper has it aside is not put back" {
   l="$STAGING_TEST_ROOT/.lk"
   for when in before-restore during-release; do
