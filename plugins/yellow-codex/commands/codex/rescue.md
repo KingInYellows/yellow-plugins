@@ -364,11 +364,24 @@ Use AskUserQuestion:
 On "Review each change", ask about every change first and edit nothing yet. If
 none is approved, stop as for "Discard".
 
-With all approvals collected, check once, right before the first edit, that the
-files are still the ones Codex read. Substitute the token printed after `base-state` in Step 4:
+With all approvals collected, list the files to change. The paths come from
+Codex, so never type one into a shell command. Mint a list file:
 
 ```bash
-if ! CURRENT_STATE=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/codex-propose.sh" state); then
+FILE_LIST=$(mktemp /tmp/codex-rescue-files-XXXXXX) && printf '%s\n' "$FILE_LIST"
+```
+
+Use the Write tool to write each file that an approved change edits, creates or
+deletes to that literal path: one path per line, once each, relative to the top
+of the working tree. Then check, right before the first edit, that the files are
+still the ones Codex read. Substitute the list path, and the token printed after
+`base-state` in Step 4:
+
+```bash
+# The IDs come first, so that the state check also covers them.
+if ! bash "${CLAUDE_PLUGIN_ROOT}/scripts/codex-propose.sh" files "<file-list>"; then
+  printf 'target unreadable\n'
+elif ! CURRENT_STATE=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/codex-propose.sh" state); then
   printf 'target unreadable\n'
 elif [ "$CURRENT_STATE" = "<base-state>" ]; then
   printf 'target unchanged\n'
@@ -379,14 +392,28 @@ fi
 
 On `target changed`, apply nothing. Tell the user that the commit or the files
 moved since Codex read them, and offer to run the rescue again or discard the
-proposal. On `target unreadable`, apply nothing and report the printed reason.
-On `target unchanged`:
+proposal. On `target unreadable`, apply nothing and report the printed reason. A
+listed path that leads out of the working tree or into `.git` also ends here.
+On `target unchanged`, go through the files one at a time:
 
-- The check does not cover git-ignored files, so read each file right before
+- Right before the first edit of a file, run this with its line number in the
+  list and the ID printed for that number:
+
+  ```bash
+  bash "${CLAUDE_PLUGIN_ROOT}/scripts/codex-propose.sh" file "<file-list>" <number> "<id>"
+  ```
+
+  Unless it prints `file unchanged`, someone saved the file since the check.
+  Skip all of its changes and tell the user which file you skipped and why.
+  Otherwise apply all of its approved changes before you start the next file
+- The state check does not cover git-ignored files, so read each file right before
   editing it. If the lines that the diff removes or keeps are not there, or a
   file that it creates already exists, skip that change and tell the user
 - Apply exactly the approved changes using the Edit tool (NOT Codex direct write)
-- After applying, run relevant tests to verify the fix
+- After the last file, delete the list file with `rm -f "<file-list>"`. Delete it
+  also when you apply nothing
+- Then run relevant tests to verify the fix. If a file was skipped, say so with
+  the result: the fix may be incomplete
 - If tests pass, report success
 - If tests fail, report which tests failed and offer to revert
 
@@ -419,5 +446,6 @@ If changes were applied, suggest running the full test suite.
 | Isolation not shown (exit 78) | The reason the script printed | Report it and stop. Never run Codex another way |
 | File state unreadable (Step 4 or 6) | The reason the script printed | Before Codex: stop. Before applying: apply nothing |
 | Files changed before applying | "The files moved since Codex read them" | Apply nothing, offer a new rescue |
+| One file saved while changes are applied | "Skipped: the file changed since the check" | Skip that file, apply the others, report it |
 | Empty output | "Codex returned no analysis" | Report, suggest retry |
 | Applied changes break tests | Report failures, offer revert | User decides |
