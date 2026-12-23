@@ -8,14 +8,16 @@
 import { execFileSync, spawnSync } from 'child_process';
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'fs';
 import { tmpdir } from 'os';
-import { delimiter, join, resolve } from 'path';
+import { delimiter, dirname, join, resolve } from 'path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -160,6 +162,27 @@ describe.each(SHELLS)('smart-submit resume trailers under %s', (shell) => {
       expect(readFileSync(msgFile, 'utf8')).toBe(
         `feat: final\n\nFlow-Work-Step: ${PLAN}#1\n`
       );
+    });
+
+    it('adds the lines even when Git is configured to skip missing trailers', () => {
+      git('config', 'trailer.ifMissing', 'doNothing');
+      commit(`feat: work\n\nFlow-Work-Step: ${PLAN}#1`);
+      writeFileSync(msgFile, 'feat: final\n');
+      expect(carry()).toContain('resume lines: ok');
+      expect(readFileSync(msgFile, 'utf8')).toBe(
+        `feat: final\n\nFlow-Work-Step: ${PLAN}#1\n`
+      );
+    });
+
+    it('mints the message path inside a private directory', () => {
+      const path = run(shell, block(skill, 'smart-submit-msg-')).trim();
+      const dir = dirname(path);
+      try {
+        expect(statSync(dir).mode & 0o777).toBe(0o700);
+        expect(existsSync(path)).toBe(false);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     });
 
     it('adds nothing from a commit that is already on trunk', () => {

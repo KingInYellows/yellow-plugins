@@ -301,8 +301,8 @@ backticks, `$(...)` or quotes, which the shell would run or split. Instead, mint
 a path and print it:
 
 ```bash
-msgfile="$(mktemp -u "${TMPDIR:-/tmp}/smart-submit-msg-XXXXXX")"
-printf '%s\n' "$msgfile"
+msgdir="$(mktemp -d "${TMPDIR:-/tmp}/smart-submit-msg-XXXXXX")" &&
+  printf '%s\n' "$msgdir/msg.txt"
 ```
 
 Write the message to that path with the Write tool (not Bash or a heredoc). Bash
@@ -340,8 +340,8 @@ trunk="$(gt trunk)" && [ -n "$trunk" ] &&
     rc=0
     while IFS= read -r step; do
       [ -n "$step" ] || continue
-      git interpret-trailers --in-place --no-divider --if-exists addIfDifferent \
-        --trailer "$step" "$msgfile" || rc=1
+      git interpret-trailers --in-place --no-divider --if-missing add \
+        --if-exists addIfDifferent --where end --trailer "$step" "$msgfile" || rc=1
     done
     [ "$rc" -eq 0 ]
   } && echo 'resume lines: ok' || echo 'resume lines: FAILED'

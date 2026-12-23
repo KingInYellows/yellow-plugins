@@ -1205,8 +1205,10 @@ step 5. Phase 4 submits the Phase 3 fixes and then summarizes:
    commit evidence in Phase 2 step 0: run `committed-steps` and tick each listed
    step whose box is still empty. The submit rewrites the last commit, and an
    older gt-workflow drops the `Flow-Work-Step` lines there, so the box may be the
-   only record left. If the check fails or a box cannot be ticked, stop before the
-   submit and ask the user. Then invoke the Skill tool with
+   only record left. When the check finds no trunk ref, repeat it with
+   `--base '<trunk>'`, the name that `gt trunk` prints. If it still fails or a box
+   cannot be ticked, stop before the submit and ask the user, unless they already
+   chose to continue after the same error in step 0. Then invoke the Skill tool with
    `skill: "gt-workflow:smart-submit"` and those `args`.
 
    `/gt-workflow:smart-submit` will:
@@ -1223,7 +1225,8 @@ step 5. Phase 4 submits the Phase 3 fixes and then summarizes:
       the Linear closing line from Phase 1b step 5 when it applies. Then add, as
       the final paragraph, exactly the lines that
       `git log -1 --format='%(trailers:key=Flow-Work-Step)' '<trunk>..HEAD'`
-      prints, never lookalikes from the message body. If it fails, stop.
+      prints (`<trunk>` is what `gt trunk` prints), never lookalikes from the
+      message body. If it fails, stop.
    2. Stage changed files safely — same NUL-delimited array pattern as
       Phase 1b step 5 (never interpolate filenames as literal text):
       ```bash
