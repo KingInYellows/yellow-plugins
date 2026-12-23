@@ -701,3 +701,16 @@ git@git.example.com:acme/app.git git@git.example.com:acme/app.git
 URLS
   done <<<"$lines"
 }
+
+@test "the packet step prints the cleaned origin URL, and no token" {
+  repo="$BATS_TEST_TMPDIR/printed"
+  git init -q -b main "$repo"
+  git -C "$repo" remote add origin https://user:s3cret@github.com/acme/app.git
+  block=$(awk '/^### Step 4/{f=1} f && /^```$/{exit} f && on; f && /^```bash$/{on=1}' "$DELEGATE_MD")
+  cd "$repo"
+  run bash -c "$block"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *$'\nREPO_URL=https://github.com/acme/app.git\nBRANCH=main\n'* ]]
+  [[ "$output" != *s3cret* ]]
+  grep -qF 'only from these' "$DELEGATE_MD"
+}

@@ -201,5 +201,6 @@ Task: $task" ]
 }
 
 @test "an uncertain create is never sent again without asking" {
+  [[ "$FLAT" == *'such as a timeout (28), or an HTTP 5xx, Devin may already have created the session'* ]]
   [[ "$FLAT" == *'Repeat Step 4, show what it lists, and ask the user before sending again'* ]]
 }

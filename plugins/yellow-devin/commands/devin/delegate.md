@@ -244,9 +244,9 @@ esac
 
 1. Check curl exit code — retry when no connection was made (exit 6, 7) up to 3
    times with backoff. After any other nonzero exit, such as a timeout (28),
-   Devin may already have created the session, whatever the skill below says
-   about retries. Repeat Step 4, show what it lists, and ask the user before
-   sending again: a session that has already ended is not in that list
+   or an HTTP 5xx, Devin may already have created the session, whatever the
+   skill below says about retries. Repeat Step 4, show what it lists, and ask the user
+   before sending again: a session that has already ended is not in that list
 2. Extract HTTP status from `-w` output
 3. Parse response body with `jq` — check jq exit code
 4. Extract `session_id`, `status`, `url`, `title`
