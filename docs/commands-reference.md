@@ -1,9 +1,8 @@
 # Command and Skill Reference
 
 Every slash command and user-invocable skill in the marketplace, grouped by
-plugin in `catalog/catalog.json` `pluginOrder`. Descriptions are the first
-sentence of each file's frontmatter `description:`, so the plugin file is the
-source of truth. When you add, rename or remove a command, update this page in
+plugin in `catalog/catalog.json` `pluginOrder`. Descriptions here are short
+summaries; the plugin file is the source of truth. When you add, rename or remove a command, update this page in
 the same PR.
 
 Commands come from `plugins/<name>/commands/**/*.md`. Their slash name is the

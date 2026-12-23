@@ -1,6 +1,6 @@
 # CI Validation Pipeline Specification
 
-**Status:** Partially Current **Last Updated:** 2026-12-03 **Maintainer:**
+**Status:** Partially Current **Last Updated:** 2026-12-23 **Maintainer:**
 Platform Team **Document Type:** Technical Specification (Section 2.1 Artifact)
 
 ---
@@ -11,7 +11,7 @@ Platform Team **Document Type:** Technical Specification (Section 2.1 Artifact)
 ## Overview
 
 > Current repo note: the authoritative CI workflow is
-> `.github/workflows/validate-schemas.yml`. Its 21 jobs are listed in the "Job
+> `.github/workflows/validate-schemas.yml`. Its 20 jobs are listed in the "Job
 > Dependency Graph" and "Job Execution Characteristics" below; the per-job
 > specification sections further down cover only the original jobs. Pull
 > requests from forks run `.github/workflows/validate-schemas-fork.yml` instead.
@@ -54,11 +54,11 @@ SLO enforcement mechanisms.
 The validation pipeline (`.github/workflows/validate-schemas.yml`) executes on
 the following triggers:
 
-| Trigger Type          | Configuration                                                                                                                                                                                     | Rationale                                                                      |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| **Pull Request**      | Paths: `.claude-plugin/marketplace.json`, `plugins/**/.claude-plugin/plugin.json`, `schemas/*.schema.json`, `scripts/validate-*.js`, `packages/**/*.ts`, `.github/workflows/validate-schemas.yml` | Validates schema changes, plugin updates, and source code changes before merge |
-| **Push to Main**      | Branches: `main`<br>Paths: Same as PR paths                                                                                                                                                       | Post-merge validation and artifact generation for release readiness            |
-| **Workflow Dispatch** | Manual trigger                                                                                                                                                                                    | Enables on-demand validation for debugging or release preparation              |
+| Trigger Type          | Configuration                                                                                                                                                                | Rationale                                                            |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| **Pull Request**      | Broad path filters: plugins, catalog, schemas, scripts, packages, docs, plans, and most source, config and Markdown extensions. See `on.pull_request.paths` in the workflow. | The flow-namespace and council-roster validators scan the whole repo |
+| **Push to Main**      | The same globs, except that `.changeset/**` is excluded                                                                                                                      | Post-merge validation                                                |
+| **Workflow Dispatch** | Manual trigger                                                                                                                                                               | On-demand validation                                                 |
 
 **Concurrency Control:**
 
@@ -66,15 +66,15 @@ the following triggers:
 concurrency:
   group:
     validate-schemas-${{ github.event_name }}-${{
-    github.event.pull_request.number || github.run_id }}
+    github.event.pull_request.number || (github.event_name == 'push' && 'main')
+    || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 ```
 
-Only a newer run for the same pull request cancels an older pull-request
-validation run, preventing obsolete PR work from consuming runner capacity.
-Pushes to `main` and manually requested validation runs each get a unique
-`github.run_id` group so overlapping non-PR runs are never dropped from the
-pending queue and are never automatically cancelled.
+A newer run for the same pull request cancels the older one. Pushes to `main`
+share one group: the running validation always finishes, and only the newest
+waiting run is kept. Manually requested runs get their own group and are never
+cancelled.
 
 **Environment Variables:**
 
@@ -87,7 +87,7 @@ pending queue and are never automatically cancelled.
 
 ## Job Dependency Graph
 
-The validation workflow (`.github/workflows/validate-schemas.yml`) runs 21 jobs.
+The validation workflow (`.github/workflows/validate-schemas.yml`) runs 20 jobs.
 Jobs with no `needs` start in parallel; arrows show `needs` edges. `ci-status`
 is the required gate (`CI Status Summary`). Jobs marked "not gated" are not
 among its dependencies.
@@ -147,7 +147,7 @@ skipped and `validate-schemas-fork.yml` runs instead.
 | claude-plugin-validate      | Parallel                 | —                                                | ✅    | 5 min   | ~20s         |
 | codex-install-verification  | Matrix (ubuntu, windows) | —                                                | ❌    | 10 min  | ~20-40s      |
 | validate-solutions-advisory | Parallel (PRs only)      | —                                                | ❌    | 2 min   | —            |
-| plugin-shell-tests          | Sequential               | validate-schemas                                 | ✅    | 15 min  | ~7 min       |
+| plugin-shell-tests          | Sequential               | validate-schemas                                 | ✅    | 20 min  | ~7 min       |
 | plugin-shell-tests-advisory | Sequential               | validate-schemas                                 | ❌    | 20 min  | ~2.5 min     |
 | yellow-review-shell-tests   | Matrix (4 shards)        | validate-schemas                                 | ✅    | 15 min  | ~3-8.5 min   |
 | ruvector-shell-tests        | Sequential               | validate-schemas                                 | ❌    | 20 min  | ~5 min       |
@@ -216,9 +216,9 @@ validator scripts in CI. Six of them are also in `pnpm validate:schemas`;
 
 | Step                 | Command/Action                                        | Purpose                                     | Timing                  |
 | -------------------- | ----------------------------------------------------- | ------------------------------------------- | ----------------------- |
-| Checkout             | `actions/checkout@v4` (fetch-depth: 0)                | Full history for git operations             | ~5s                     |
-| Setup pnpm           | `pnpm/action-setup@v2`                                | Install pnpm 8.15.0                         | ~2s                     |
-| Setup Node.js        | `actions/setup-node@v4` (cache: pnpm)                 | Node 20 + pnpm store cache                  | ~10s (hit), ~30s (miss) |
+| Checkout             | `actions/checkout` (pinned by SHA)                    | Full history for git operations             | ~5s                     |
+| Setup pnpm           | `pnpm/action-setup` (pinned by SHA)                   | Install pnpm 8.15.0                         | ~2s                     |
+| Setup Node.js        | `actions/setup-node` (cache: pnpm)                    | Node 22 + pnpm store cache                  | ~10s (hit), ~30s (miss) |
 | Install dependencies | `pnpm install --frozen-lockfile --prefer-offline`     | Install workspace dependencies              | ~15s (cached)           |
 | Install AJV CLI      | `npm install -g ajv-cli@5.0.0`                        | Global AJV for schema validation            | ~5s                     |
 | Start timer          | `echo "CI_JOB_START=$(date +%s)" >> $GITHUB_ENV`      | Capture job start timestamp                 | ~1s                     |
@@ -347,9 +347,9 @@ yellow_plugins_ci_timestamp_seconds{stage="schema_validation",target="marketplac
 
 | Step                 | Command                               | Duration      |
 | -------------------- | ------------------------------------- | ------------- |
-| Checkout             | `actions/checkout@v4`                 | ~5s           |
-| Setup pnpm           | `pnpm/action-setup@v2`                | ~2s           |
-| Setup Node.js        | `actions/setup-node@v4` (cache: pnpm) | ~10s (cached) |
+| Checkout             | `actions/checkout`                    | ~5s           |
+| Setup pnpm           | `pnpm/action-setup` (pinned by SHA)   | ~2s           |
+| Setup Node.js        | `actions/setup-node` (cache: pnpm)    | ~10s (cached) |
 | Install dependencies | `pnpm install --frozen-lockfile`      | ~15s (cached) |
 | Start timer          | `echo "CI_JOB_START=$(date +%s)"`     | ~1s           |
 | Run lint             | `pnpm lint`                           | ~30s          |
@@ -387,7 +387,7 @@ yellow_plugins_ci_validations_total{stage="lint",status="success"} 1
 
 | Step                 | Command                                    | Duration      |
 | -------------------- | ------------------------------------------ | ------------- |
-| Checkout             | `actions/checkout@v4`                      | ~5s           |
+| Checkout             | `actions/checkout`                         | ~5s           |
 | Setup pnpm + Node.js | Standard setup                             | ~17s (cached) |
 | Install dependencies | `pnpm install --frozen-lockfile`           | ~15s (cached) |
 | Start timer          | Capture `CI_JOB_START`                     | ~1s           |
@@ -651,12 +651,12 @@ fi
 
 ```yaml
 - name: Setup pnpm
-  uses: pnpm/action-setup@v2
+  uses: pnpm/action-setup@<commit-sha> # v4
   with:
     version: ${{ env.PNPM_VERSION }}
 
 - name: Setup Node.js with cache
-  uses: actions/setup-node@v4
+  uses: actions/setup-node@<commit-sha> # v7
   with:
     node-version: ${{ env.NODE_VERSION }}
     cache: 'pnpm'
@@ -685,6 +685,10 @@ pnpm install --frozen-lockfile --prefer-offline
 
 ## Artifact Management
 
+> `CI_UPLOAD_ARTIFACTS` is `'false'`, so the validation workflow currently
+> uploads none of the metrics or log artifacts below, and the SLO check in
+> `report-metrics` passes on an empty file.
+
 ### Artifact Types
 
 #### 1. Metrics Artifacts
@@ -696,7 +700,7 @@ root-cause analysis
 
 **Jobs Producing Metrics:**
 
-- `metrics-validate-{target}` (marketplace, plugins, examples)
+- `metrics-validate-{target}` (one per matrix target)
 - `metrics-lint` (includes lint + typecheck)
 - `metrics-unit-tests`
 - `metrics-integration-tests`
@@ -774,7 +778,7 @@ schema validation → lint/typecheck → tests **Measurement:** Sum of job durat
 
 #### Validation Job Runtime (CRIT-021)
 
-**Target:** <60 seconds per validation matrix job **Jobs:** all 11
+**Target:** <60 seconds per validation matrix job **Jobs:** all 10
 `validate-schemas` targets **Measurement:**
 `yellow_plugins_ci_duration_seconds{stage="schema_validation"}`
 
@@ -802,7 +806,7 @@ finish well inside their 60-second budget.
 
 ### Performance Optimization Techniques
 
-1. **Matrix Parallelization:** the 11 validation targets run concurrently, and
+1. **Matrix Parallelization:** the 10 validation targets run concurrently, and
    the yellow-review bats suite is split into 4 shards
 2. **pnpm Caching:** Shared store across jobs (typical savings: 20-30 seconds
    per job)
@@ -853,7 +857,6 @@ workflow steps:
 | `scripts/validate-marketplace.js` | `node scripts/validate-marketplace.js`                     | Business rules for marketplace.json |
 | `scripts/validate-plugin.js`      | `node scripts/validate-plugin.js --plugin {manifest}`      | 12 plugin schema rules              |
 | `scripts/export-ci-metrics.sh`    | `./scripts/export-ci-metrics.sh {stage} {status} [labels]` | Prometheus metrics export           |
-| `scripts/validate-permissions.js` | `node scripts/validate-permissions.js`                     | Permission scope audit (optional)   |
 
 **Metrics Export Example:**
 

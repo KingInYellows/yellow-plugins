@@ -1,6 +1,6 @@
 # CI/CD Operations Guide
 
-**Status:** Active **Last Updated:** 2026-03-19 **Maintainer:** Platform Team
+**Status:** Active **Last Updated:** 2026-12-23 **Maintainer:** Platform Team
 
 ---
 
@@ -40,8 +40,8 @@ procedures.
 The Yellow Plugins CI/CD system consists of two primary workflows, plus a
 fork-PR variant of the validation workflow. Other files in
 `.github/workflows/` (`lint-plugins.yml`, `claude.yml`,
-`claude-code-review.yml`, `upstream-pins-advisory.yml`) are outside this
-guide.
+`claude-code-review.yml`, `review-gate.yml`, `linear-link.yml`,
+`upstream-pins-advisory.yml`) are outside this guide.
 
 ### 1. Validation Workflow (`.github/workflows/validate-schemas.yml`)
 
@@ -68,9 +68,12 @@ job-level `if:`). On a fork pull request every job here is skipped, and
 - `security-audit`
 - `build`
 - `plugin-shell-tests` (needs `validate-schemas`; required by `ci-status`)
+- `plugin-shell-tests-advisory` and `ruvector-shell-tests` (need
+  `validate-schemas`; advisory; not in `ci-status` `needs`)
 - `yellow-review-shell-tests` (needs `validate-schemas`; required by `ci-status`; installs `universal-ctags`; a four-shard matrix, and `ci-status` sees one combined result)
 - `shell-compat-tests` (needs `validate-schemas`; required by `ci-status`)
 - `goal-engine-compat` (needs `build`; required by `ci-status`)
+- `eval-offline` and `claude-plugin-validate` (required by `ci-status`)
 - `codex-install-verification` (advisory; not in `ci-status` `needs`)
 - `validate-solutions-advisory` (pull requests only; advisory; not in `ci-status` `needs`)
 - `report-metrics`
@@ -95,7 +98,7 @@ seconds
 ### Fork pull requests (`validate-schemas-fork.yml`)
 
 A lighter workflow for pull requests from forks, on GitHub-hosted runners so
-untrusted code never reaches self-hosted infrastructure. It runs
+untrusted code runs with the fork workflow's restricted token. It runs
 `validate-schemas`, `lint-and-typecheck`, `unit-tests`, `validate-versions`,
 `changeset-check`, and its own `ci-status`, and only when the PR head is a
 fork. Fork PRs skip the main workflow's `shell-compat-tests` job, so the fork
@@ -110,7 +113,7 @@ yq itself and runs the shell-compat lint, the zsh parse check, and the
 ### Job Dependency Graph
 
 ```text
-Parallel start: validate-schemas, lint-and-typecheck, validate-versions, changeset-check, security-audit
+Parallel start: validate-schemas, lint-and-typecheck, validate-versions, changeset-check, security-audit, eval-offline, claude-plugin-validate
 lint-and-typecheck -> unit-tests -> integration-tests
 validate-schemas + lint-and-typecheck + unit-tests
   -> build
@@ -118,15 +121,16 @@ validate-schemas -> plugin-shell-tests
 validate-schemas -> yellow-review-shell-tests
 validate-schemas -> shell-compat-tests
 build -> goal-engine-compat
-ci-status needs the blocking jobs above, including plugin-shell-tests, yellow-review-shell-tests, shell-compat-tests and goal-engine-compat
-codex-install-verification and validate-solutions-advisory do not feed ci-status
+validate-schemas -> plugin-shell-tests-advisory, ruvector-shell-tests
+ci-status needs the blocking jobs above, including plugin-shell-tests, yellow-review-shell-tests, shell-compat-tests, goal-engine-compat, eval-offline and claude-plugin-validate
+codex-install-verification, validate-solutions-advisory, plugin-shell-tests-advisory and ruvector-shell-tests do not feed ci-status
 report-metrics needs validate-schemas, validate-versions, lint-and-typecheck, unit-tests, integration-tests, security-audit, build, changeset-check, and plugin-shell-tests
-report-metrics does not need yellow-review-shell-tests, goal-engine-compat, shell-compat-tests, the two advisory jobs, or ci-status
+report-metrics does not need the remaining jobs
 ```
 
 ### Matrix Strategy: validate-schemas
 
-The `validate-schemas` job uses a matrix to parallelize validation across eleven
+The `validate-schemas` job uses a matrix to parallelize validation across ten
 targets:
 
 #### Target: `marketplace`
@@ -305,7 +309,8 @@ Requires configuration:
 1. Add `NPM_TOKEN` secret to repository
 2. Only runs for non-prerelease versions
 3. Only runs on main repository (`KingInYellows/yellow-plugins`)
-4. Publishes all workspace packages with `--access public`
+4. Every workspace package is `"private": true`, so the step currently
+   publishes nothing
 
 ---
 
@@ -371,16 +376,16 @@ The Dockerfile is structured for optimal layer caching:
 
 ### pnpm Store Cache
 
-**Action:** `pnpm/action-setup@v2` + `actions/setup-node@v4`
+**Action:** `pnpm/action-setup` + `actions/setup-node` (pinned by commit SHA)
 
 ```yaml
 - name: Setup pnpm
-  uses: pnpm/action-setup@v2
+  uses: pnpm/action-setup@<commit-sha> # v4
   with:
     version: ${{ env.PNPM_VERSION }}
 
 - name: Setup Node.js with cache
-  uses: actions/setup-node@v4
+  uses: actions/setup-node@<commit-sha> # v7
   with:
     node-version: ${{ env.NODE_VERSION }}
     cache: 'pnpm'
@@ -410,6 +415,12 @@ Monitor cache effectiveness:
 ---
 
 ## Artifact Management
+
+> `CI_UPLOAD_ARTIFACTS` is `'false'` in `validate-schemas.yml`, so the
+> validation workflow currently uploads no metrics or log artifacts. The
+> validation artifacts described below exist only when it is set to `'true'`;
+> until then read the job logs with `gh run view <run-id> --log`. Release
+> artifacts come from `version-packages.yml` and are unaffected.
 
 ### Artifact Types
 
@@ -507,7 +518,7 @@ schema validation → lint/typecheck → tests **Measurement:** Sum of job durat
 
 ### Current Performance Baseline
 
-Based on typical 10-plugin marketplace:
+Indicative figures for single jobs:
 
 | Job                            | Target | Typical | Status |
 | ------------------------------ | ------ | ------- | ------ |
@@ -532,7 +543,7 @@ Based on typical 10-plugin marketplace:
 
 #### 3. Conditional Job Execution
 
-- Build job only runs on `main` branch
+- The `build` job waits for schema validation, lint and unit tests
 - Security audit runs in parallel (not on critical path)
 
 #### 4. Concurrency Limits
@@ -625,9 +636,9 @@ pnpm typecheck
 
 **Remediation:**
 
-1. Auto-fix linting: `pnpm lint:fix`
+1. Auto-fix linting: `pnpm lint --fix`
 2. Fix remaining errors manually
-3. Verify locally: `pnpm validate`
+3. Verify locally: `pnpm lint && pnpm typecheck`
 
 #### 3. Test Failures
 
@@ -687,11 +698,11 @@ grep -rE '(api[_-]?key|password|token|secret)' .claude-plugin/ plugins/ --includ
 2. Remove committed secrets (use `.gitignore`, environment variables)
 3. Rotate compromised credentials immediately
 
-#### 5. Build Failures (main branch only)
+#### 5. Build Failures
 
 **Symptoms:**
 
-- `build` job fails on main branch
+- `build` job fails
 - Error message: TypeScript compilation errors
 
 **Diagnosis:**
@@ -713,7 +724,7 @@ pnpm --filter @yellow-plugins/cli run build
 
 1. Fix build errors locally
 2. Test full workspace: `pnpm clean && pnpm install && pnpm build`
-3. Push fix to main
+3. Push the fix through a pull request
 
 ### Escalation Path
 
@@ -834,8 +845,8 @@ docker build -t yellow-plugins-ci:latest .
 # Run validation
 docker run --rm -v $(pwd):/workspace yellow-plugins-ci:latest pnpm validate:schemas
 
-# Run full test suite
-docker run --rm -v $(pwd):/workspace yellow-plugins-ci:latest pnpm test
+# Run unit tests
+docker run --rm -v $(pwd):/workspace yellow-plugins-ci:latest pnpm test:unit
 ```
 
 ### Triggering Workflows Manually
@@ -923,7 +934,8 @@ Add to workflow (temporary debugging only):
 
 ### Internal Documentation
 
-- Appendix D: CI/CD Workflows
+- [CI Validation Pipeline Spec](./ci-pipeline.md)
+- [Operational Runbook](./runbook.md)
 - [CI Metrics](./metrics.md)
 
 ### External Resources

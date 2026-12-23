@@ -71,11 +71,11 @@ OpenCode) via its own Bash tool.
 
 ## remote-agent group
 
-The set of remote-agent-provider plugins (Cursor, Devin, and a planned
-Jules provider) governed by the same exactly-one-enabled pattern as the
-stacked-PR provider selection — exactly one member active at a time, with
-a preferred default among them (`yellow-cursor`; Jules joins the group without
-becoming the default).
+The set of remote-agent-provider plugins (Cursor, Devin, and the deprecated
+Jules) governed by the same exactly-one-enabled pattern as the stacked-PR
+provider selection — exactly one member active at a time, with a preferred
+default among them (`yellow-cursor`). `yellow-agy` runs a local agent and does
+not count toward the rule.
 
 ## not-exercisable outcome
 

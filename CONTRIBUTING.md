@@ -803,12 +803,12 @@ share code:
 
 The two stacks are intentionally separate — `scripts/` exists because the
 filesystem/authoring rules predate (and outgrew) the schema. But the
-**error-code registry must not be re-implemented.** If a `scripts/*.js`
-file ever needs a structured `ERROR-<CATEGORY>-<NNN>` code, it must
-`require` it from the catalog rather than hard-coding the string — the
-packages build emits CJS that `scripts/` can consume. `pnpm
+**error-code registry must not be re-implemented.** `pnpm
 validate:error-codes` (also run inside `pnpm validate:schemas`) fails CI if
-any `scripts/` file hard-codes a code already defined in the catalog.
+any `scripts/` file contains a literal `ERROR-<CATEGORY>-<NNN>` string that the
+catalog already defines. `packages/domain` is ESM-only, so the CommonJS
+scripts cannot `require()` its TypeScript catalog; codes kept as plain JSON
+(`packages/domain/src/validation/error-codes.json`) can be read directly.
 
 There is intentionally **no migration of `scripts/` into `packages/`** —
 the two have different jobs, no shared consumer, and no concrete trigger
@@ -820,8 +820,9 @@ Yellow-plugins runs two local validation passes: `pnpm validate:plugins`
 checks plugin-specific rules in `scripts/validate-plugin.js` (path existence,
 hook script sanity, userConfig allowlist, `hooks/hooks.json` presence
 check), and
-`pnpm validate:schemas` runs AJV against `schemas/plugin.schema.json`. CI
-runs both. **Neither passing guarantees the plugin will install successfully
+the CI `validate-schemas (plugins)` job also runs AJV against
+`schemas/plugin.schema.json` (`pnpm validate:schemas` does not run that AJV
+step). **Neither passing guarantees the plugin will install successfully
 via `claude doctor`.** Claude Code's remote validator can reject keys our
 local schemas permit — recent examples:
 
@@ -909,7 +910,7 @@ for budget pressure alone.
 For downstream installs hitting the budget, see [`claude doctor` says
 "descriptions dropped"](README.md#claude-doctor-says-descriptions-dropped)
 for the user-side workarounds (`skillListingBudgetFraction`,
-`CLAUDE_SLASH_COMMAND_TOOL_CHAR_BUDGET`).
+`SLASH_COMMAND_TOOL_CHAR_BUDGET`).
 
 When trims need to be rolled back, note that yellow-plugins uses a single
 combined changeset per audit PR. Reverting one skill's description

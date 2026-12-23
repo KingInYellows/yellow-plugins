@@ -219,7 +219,7 @@ needing Linear.
 /review:all stack
 ```
 
-Reviews all PRs in your Graphite stack in dependency order (base → tip). Each PR
+Reviews all PRs in your current stack in dependency order (base → tip). Each PR
 goes through: review (compounding runs inside review:pr) → resolve → restack.
 
 ### Batch Review

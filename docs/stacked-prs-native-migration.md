@@ -86,16 +86,17 @@ deleted.
 - merge-queue behavior for a stack
 - whether a server-side "Rebase stack" produces signed commits
 - how `gh pr merge` and the REST merge endpoint behave on a stacked pull request
-- `merge-single` against GitHub: it is covered by fixture tests only. The
+- `merge-single` refusing a stacked pull request: fixture tests only. The
   `stack` field it checks was read from live pull requests (present on #1823,
-  absent on unstacked ones). Its second stack signal
-  (`GET repos/<repo>/stacks?pull_request=<n>`) and the merge preview's reads of
-  the Stacks REST API follow the v0.3.0 source (`internal/github/github.go`) and
-  have not been run live
+  absent on unstacked ones)
+- the merge preview's reads of the Stacks REST API: they follow the v0.3.0
+  source (`internal/github/github.go`) and have not been run live
 
 One live lifecycle (submit, restack, sync, partial merge, sync) was run on
 2026-11-17 from a workstation clone that called the adapter directly. At that
 checkpoint no machine had GitHub selected, and the skills had not been run live.
+The first live `merge-single` run came later, on 2026-12-10: it merged the
+unstacked pull request #2019.
 Statements about the unverified items below come from GitHub's documentation and
 are marked "documented".
 

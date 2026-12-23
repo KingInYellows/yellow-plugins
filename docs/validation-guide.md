@@ -364,8 +364,8 @@ Validation completes in < 1s for typical marketplaces:
 
 **Problem**: Missing Node.js modules.
 
-**Fix**: Validation script uses only built-in modules (fs, path). No npm install
-needed.
+**Fix**: The script uses Node built-ins and local helpers in `scripts/lib/`, so
+no npm install is needed.
 
 ### "Permission denied" Error
 
