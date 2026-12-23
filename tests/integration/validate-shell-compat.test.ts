@@ -74,6 +74,11 @@ describe('SHC-011 mktemp templates', () => {
       '2:/tmp/a-XXXXXX.txt',
     ],
     ['continued line', 'mktemp \\\n  /tmp/a-XXXXXX.txt', '1:/tmp/a-XXXXXX.txt'],
+    [
+      'escaped space',
+      'mktemp /tmp/work\\ dir/a-XXXXXX.txt',
+      '1:/tmp/work\\ dir/a-XXXXXX.txt',
+    ],
   ])('flags %s', (_name, text, expected) => {
     expect(details(text)).toEqual([expected]);
   });

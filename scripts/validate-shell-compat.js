@@ -1703,8 +1703,8 @@ function pluginHandoffVars(markdownByPlugin) {
 // SHC-011: the words after `mktemp`, up to the end of the command. Quoted
 // parts may hold spaces; a `\` line ending continues the command.
 const MKTEMP_CALL_RE =
-  /\bmktemp(?=[ \t\\])((?:(?:[ \t]|\\\r?\n)+(?:"[^"\n]*"|'[^'\n]*'|[^\s"'`;|&()<>\\])+)+)/g;
-const MKTEMP_WORD_RE = /(?:"[^"\n]*"|'[^'\n]*'|[^\s"'\\])+/g;
+  /\bmktemp(?=[ \t\\])((?:(?:[ \t]|\\\r?\n)+(?:"[^"\n]*"|'[^'\n]*'|\\[^\r\n]|[^\s"'`;|&()<>\\])+)+)/g;
+const MKTEMP_WORD_RE = /(?:"[^"\n]*"|'[^'\n]*'|\\[^\r\n]|[^\s"'\\])+/g;
 
 function lintMktempTemplates(content, rel) {
   const findings = [];
