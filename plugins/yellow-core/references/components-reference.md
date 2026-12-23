@@ -373,7 +373,10 @@ than sourced:
   the newest cache directory (`tests/review-report-only.bats`)
 - `codex-target-state.js` — compares a `codex-executor` report's `Target state`
   token with a fresh one from yellow-codex's `scripts/codex-propose.sh state`
-  and prints `target unchanged`, `target changed` or `target unreadable: …`.
+  and prints `target unchanged`, `target changed`, `target unsupported: …` or
+  `target unreadable: …`. It also compares the worktree and branch that its
+  `place` mode recorded before the rescue, and refuses a proposal that touches
+  an ignored file or needs more than edits, new files and deletions.
   `/flow:work` runs it right before applying a proposal
   (`tests/codex-target-state.bats`)
 - `claude-web-workflow.py` — Step 7 of `/setup:claude-web --github-actions`
@@ -498,9 +501,10 @@ contract is also in the README's "Quote grounding" section.
   `/flow:work` commits and submits through the active stacked-PR provider in
   place of `/smart-submit`.
 - **yellow-codex** — `/flow:work` offers Codex rescue (`codex-executor`) when
-  tests fail during stack execution, and applies an approved proposal only while
-  the files are the ones Codex read. Without yellow-codex, the rescue option is
-  silently omitted.
+  tests fail during stack execution. It applies an approved proposal only while
+  the branch and files are the ones Codex read, and only edits, new files and
+  deletions outside submodules and git-ignored paths. Without yellow-codex, the
+  rescue option is silently omitted.
 - **yellow-review** — `/flow:work` invokes `/review:pr --report-only` after
   submission (3.14.0 or later, skipped with a notice otherwise), and
   its Phase 3 simplify pass dispatches yellow-review's `code-simplifier`,

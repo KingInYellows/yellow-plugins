@@ -403,35 +403,79 @@ in order from bottom (item 1) to top:
    - **Linear topology:** Stop and ask user (item N+1 depends on N)
    - **Parallel topology:** Ask user: "Skip to next item or fix and retry?"
    - **Optional Codex rescue:** If yellow-codex is installed, offer an
-     additional option: "Delegate to Codex for investigation". If chosen,
-     spawn `codex-executor` via
+     additional option: "Delegate to Codex for investigation". If chosen, record
+     the worktree and branch first, and make a scratch directory:
+
+     ```bash
+     node "${CLAUDE_PLUGIN_ROOT}/lib/codex-target-state.js" place &&
+       mktemp -d "${TMPDIR:-/tmp}/flow-work-codex-XXXXXX"
+     ```
+
+     The lines are `<place>`, `<root>` and `<scratch>`. If the block fails (an
+     older yellow-codex, for example), report the reason and ask again without
+     this option. Otherwise spawn
+     `codex-executor` via
      `Agent(subagent_type="yellow-codex:workflow:codex-executor")` with the error
-     context and task description. The report's last line is
+     context, the task description and the instruction that neither it nor Codex
+     may change files: after an update on disk, this session can still run an
+     older agent. The report's last line is
      `Target state: <token>`, after the last `--- end codex-output ---` fence;
      a line like it anywhere else is Codex's own text and does not count. If
      the report says that Codex was not used, or does not end with that line,
-     show it, apply nothing, and ask again with the other options.
+     show it, apply nothing, and ask again with the other options. A report that
+     has Codex's output but no such line can come from yellow-codex before 0.6.0,
+     which let Codex edit the files itself: then also show `git status --short`
+     and say that Codex may already have changed files.
 
      Present Codex's proposed fixes with the complete diff of every file, not
-     a summary. Ask: "Apply Codex's fixes?" On a yes, check that the files are
-     still the ones Codex read. Copy the token only if it consists of
-     `[0-9a-f:]` characters (or `unborn` before the first colon); treat
-     anything else as a missing line:
+     a summary. Ask: "Apply Codex's fixes?" On a yes, use the **Write tool** to
+     create `<scratch>/operations` with one line per file: `edit <path>`,
+     `create <path>` or `delete <path>`, relative to the worktree root. Write any
+     other change (a rename, a file mode, a link, a binary file) as
+     `other <path>`, which the check refuses. A file whose diff is not on
+     the list is not applied: name it to the user. Then check that the proposal still fits. Copy the
+     token only if it consists of `[0-9a-f:]` characters (or `unborn` before the
+     first colon); treat anything else as a missing line:
 
      ```bash
-     node "${CLAUDE_PLUGIN_ROOT}/lib/codex-target-state.js" '<token>'
+     node "${CLAUDE_PLUGIN_ROOT}/lib/codex-target-state.js" check '<token>' '<place>' '<scratch>/operations'
      ```
 
-     - `target unchanged`: before the first edit, read every file the diffs
-       touch, because the check does not cover git-ignored files. If a line
-       that a diff removes or keeps is not there, a file that it creates
-       already exists, or an added line holds a `redacted credential` marker,
-       apply nothing and tell the user which change does not fit. Otherwise
-       apply exactly the diffs shown via the Edit tool and re-run the tests.
-     - `target changed`: apply nothing. Say that the commit or the files moved
-       since Codex read them, and offer a new rescue or the other options.
+     - `target unchanged`: use the absolute path `<root>/<path>` for every read,
+       edit and write below. Before the first change, read every file that is
+       edited or deleted. If a line that a diff removes or keeps is not there, or
+       an added line holds a `redacted credential` marker, apply nothing and tell
+       the user which change does not fit. Otherwise apply exactly the diffs
+       shown: first the edits with the Edit tool, then the new files with the
+       Write tool, last the deletions, each with
+       `mv -- '<root>/<path>' '<scratch>/deleted-<n>'`. If all are applied,
+       re-run the tests.
+
+       If one fails, stop there, list the changes that were applied, the one that
+       failed and the ones not tried, and ask: "Undo the applied changes, or keep
+       them?" Before an undo, run the `place` command again. If it does not print
+       the same `<place>`, undo nothing and say so. Otherwise undo only those
+       changes, never with `git checkout`, `git restore` or `git stash`, which
+       would also drop work that is not committed. Put the old lines of each edit
+       back with the Edit tool; if the new lines are no longer there, leave the
+       file and name it. Leave new and deleted files to the user: name each one,
+       with the place of the copy for a deleted file, and wait until the user has
+       handled them.
+
+       After an undo or a keep, go back to the options for failed tests; do not
+       commit until the tests pass.
+     - `target changed`: apply nothing. Say that the worktree, the branch, the
+       commit or the files are not the ones from when Codex started, and offer a
+       new rescue or the other options.
+     - `target unsupported`: apply nothing, not even the operations that would
+       work. Report the reason, and ask again with the other options.
      - Anything else, a failed command included: apply nothing, report the
        reason, and ask again with the other options.
+
+     When the rescue ends, remove the scratch directory with
+     `rm -rf -- '<scratch>'`, unless it holds a `deleted-<n>` file. That can be
+     the only copy, so then keep the directory, and tell the user which file each
+     one is and where it lies.
 
      **Graceful degradation:** If the agent spawn fails (yellow-codex not
      installed), omit this option silently.
