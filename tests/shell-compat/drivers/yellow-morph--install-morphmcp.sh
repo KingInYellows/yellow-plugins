@@ -64,6 +64,7 @@ yellow_morph_release_install_lock
 mkdir -p "$TMPD/racemv"
 real_mv=$(command -v mv)
 for flavor in gnu bsd; do
+  # shellcheck disable=SC2016 # The generated mv expands its own arguments.
   { printf '#!/bin/sh\n'
     [ "$flavor" = gnu ] || printf '[ "$1" != -T ] || exit 1\n'
     printf 'mkdir "%s" && printf 7 > "%s/pid"\nexec "%s" "$@"\n' "$lk" "$lk" "$real_mv"
