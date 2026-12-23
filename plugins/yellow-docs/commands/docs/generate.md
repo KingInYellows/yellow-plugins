@@ -77,6 +77,11 @@ case "$TARGET" in
   /*) target_path="$TARGET" ;;
   *)  [ -e "$repo_top/$TARGET" ] && target_path="$repo_top/$TARGET" || target_path="$TARGET" ;;
 esac
+# A link to a file can lead out of the repository. A linked folder is resolved below.
+if [ -L "$target_path" ] && [ ! -d "$target_path" ]; then
+  printf '[docs:generate] Error: path is a symbolic link: %s\n' "$TARGET" >&2
+  exit 1
+fi
 [ -e "$target_path" ] || { printf '[docs:generate] Error: path not found: %s\n' "$TARGET" >&2; exit 1; }
 if [ -d "$target_path" ]; then
   target_type="module"

@@ -53,6 +53,11 @@ case "$SCAN_PATH" in
   /*) target_path="$SCAN_PATH" ;;
   *)  [ -e "$repo_top/$SCAN_PATH" ] && target_path="$repo_top/$SCAN_PATH" || target_path="$SCAN_PATH" ;;
 esac
+# A link to a file can lead out of the repository. A linked folder is resolved below.
+if [ -L "$target_path" ] && [ ! -d "$target_path" ]; then
+  printf '[docs:audit] Error: path is a symbolic link: %s\n' "$SCAN_PATH" >&2
+  exit 1
+fi
 [ -e "$target_path" ] || { printf '[docs:audit] Error: path not found: %s\n' "$SCAN_PATH" >&2; exit 1; }
 if [ -d "$target_path" ]; then
   resolved=$(cd "$target_path" && pwd -P)

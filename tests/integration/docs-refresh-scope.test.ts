@@ -42,9 +42,10 @@ function write(file: string, text = 'x\n') {
   writeFileSync(file, text);
 }
 
-function refresh(scope: string, cwd = repo) {
+function refresh(scope: string, cwd = repo, ref = 'start', time = '') {
   const script = (BLOCK ?? '')
-    .replace('<ref>', () => 'start')
+    .replace('<ref>', () => ref)
+    .replace('<time>', () => time)
     .replace('<path>', () => scope);
   const run = spawnSync('bash', ['-c', script], { cwd, encoding: 'utf8' });
   const files = run.stdout.split(/^changed files: .*\n/m)[1] ?? '';
@@ -97,5 +98,69 @@ describe('/docs:refresh scope', () => {
     const run = refresh('vendor');
     expect(run.status).toBe(1);
     expect(run.stderr).toContain('belongs to another git repository');
+  });
+
+  describe('with a time', () => {
+    const since = (time: string, ref = '') => refresh('', repo, ref, time);
+
+    beforeEach(() => {
+      // A second history: one commit long ago, one of ten days ago, one of now.
+      git(repo, 'checkout', '-q', '--orphan', 'dated');
+      for (const [file, date] of [
+        ['old.ts', '2020-05-05T12:00:00Z'],
+        ['middle.ts', new Date(Date.now() - 864e6).toISOString()],
+        ['new.ts', new Date().toISOString()],
+      ] as const) {
+        write(join(repo, file));
+        git(repo, 'add', '.');
+        const run = spawnSync(
+          'git',
+          [
+            ...['-c', 'user.name=t', '-c', 'user.email=t@example.com'],
+            ...['commit', '-qm', file],
+          ],
+          { cwd: repo, env: { ...process.env, GIT_COMMITTER_DATE: date } }
+        );
+        expect(run.status).toBe(0);
+      }
+    });
+
+    it.each(['1 week ago', '3 days ago', '36 hours ago'])(
+      'compares with the last commit before %s',
+      (time) => {
+        expect(since(time).files).toEqual(['new.ts']);
+      }
+    );
+
+    it('compares with the start of a day', () => {
+      expect(since('2020-05-06').files).toEqual(['middle.ts', 'new.ts']);
+      // The commit was made at noon on that day, whatever the time is now.
+      expect(since('2020-05-05').stderr).toContain('no commit before');
+    });
+
+    it('stops when no commit is that old', () => {
+      const run = since('2001-01-01');
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain('no commit before');
+      expect(run.stdout).toBe('');
+    });
+
+    it.each([
+      'last week',
+      'yesterday',
+      '2020-13-01',
+      '0 days ago',
+      '--all',
+      '90 years ago',
+      '1950-01-01',
+    ])('refuses the time %s', (time) => {
+      const run = since(time);
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain('time not understood');
+    });
+
+    it('refuses a ref and a time together', () => {
+      expect(since('1 week ago', 'start').stderr).toContain('not both');
+    });
   });
 });
