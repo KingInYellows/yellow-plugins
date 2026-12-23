@@ -136,13 +136,10 @@ step() {
   for path in "$agent" "$command_md" "$CLAUDE_PLUGIN_ROOT/skills/codex-patterns/SKILL.md" \
               "$CLAUDE_PLUGIN_ROOT/README.md" "$CLAUDE_PLUGIN_ROOT/CLAUDE.md"; do
     [ -s "$path" ]
-    if grep -Eq '1M context|128K|CODEX_MODEL=gpt-5\.3-codex' "$path"; then
+    if grep -Eq '1M context|128K|CODEX_MODEL=gpt-|1M token' "$path"; then
       printf '# stale advice in %s\n' "$path" >&3
       stale=$((stale + 1))
     fi
   done
-  if [ "$stale" -gt 0 ] && [ "${CODEX_REQUIRE_CURRENT:-0}" != 1 ]; then
-    skip "CLAUDE-457 found $stale stale files. Set CODEX_REQUIRE_CURRENT=1 to enforce."
-  fi
   [ "$stale" -eq 0 ]
 }

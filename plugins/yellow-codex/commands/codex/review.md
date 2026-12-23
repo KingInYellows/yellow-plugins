@@ -104,15 +104,16 @@ if [ "$diff_bytes" -eq 0 ]; then
 fi
 
 if [ "$estimated_tokens" -gt 100000 ]; then
-  printf '[yellow-codex] Warning: diff is ~%d tokens (model limit ~128K).\n' "$estimated_tokens"
+  printf '[yellow-codex] Warning: diff is ~%d tokens (this command warns above 100000). Codex may not finish a diff this large.\n' "$estimated_tokens"
 fi
 ```
 
 If `estimated_tokens` exceeds 100000, use `AskUserQuestion` to ask the user:
-"Large diff (~N tokens) may exceed Codex context limit. Continue with full diff, or skip?"
+"Large diff (~N tokens). Codex may fail or run out of time on it. Continue with full diff, or skip?"
 with options "Continue anyway" and "Skip review". Replace `~N` with the actual
 `estimated_tokens` value. If the user chooses "Skip review", report that the
-diff is too large for Codex review and stop (do not proceed to Step 4).
+diff is too large for Codex review, suggest reviewing by file group, and stop
+(do not proceed to Step 4).
 
 **Changed file list (excluding binary):**
 
@@ -558,7 +559,7 @@ Note at bottom: "These findings are from Codex (OpenAI). Cross-reference with
 | Schema missing at Step 4 | "output schema not found — reinstall yellow-codex" | Stop |
 | Run cannot be isolated (exit 78) | "Codex was not used:" + the reason | Report the reason and stop; no direct `codex exec` call |
 | Diff exceeds 100K tokens | AskUserQuestion: continue or split? | User decides |
-| Timeout (5 min) | "review timed out" | Suggest smaller scope, or `CODEX_MODEL=gpt-5.3-codex` on API-key accounts only |
+| Timeout (5 min) | "review timed out" | Suggest reviewing by file group, naming what each review covers |
 | Argument parse error (exit 2 + parse error on stderr) | "CLI rejected the invocation (flag drift?)" | Report clap error line |
 | Auth failure (exit 2, no parse error on stderr) | "authentication failed" | Suggest /codex:setup |
 | Rate limit (exit 1 + stderr) | Retry once after 5s | Report if still limited |
