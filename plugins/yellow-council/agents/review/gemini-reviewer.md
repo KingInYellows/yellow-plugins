@@ -298,8 +298,9 @@ case $CLI_EXIT in
       # phrase, it does not let it through.
       ETA_WORD='^(resets?|in|at|on|and|after|am|pm|utc|gmt|[0-9]{1,4}([:.][0-9]{1,2}){0,2}(am|pm|st|nd|rd|th)?,?|([0-9]{1,4}([.][0-9]{1,9})?(ms|[dhms])){1,4},?|[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]{1,9})?)?(Z|[+-][0-9]{2}:?[0-9]{2})?)?,?|(mon|tues?|wed(nes)?|thu(rs?)?|fri|sat(ur)?|sun)(day)?,?|jan(uary)?,?|feb(ruary)?,?|mar(ch)?,?|apr(il)?,?|may,?|june?,?|july?,?|aug(ust)?,?|sept?(ember)?,?|oct(ober)?,?|nov(ember)?,?|dec(ember)?,?|(hour|minute|min|second|sec|day|week)s?,?|[(]?(utc|gmt|[ecmp][sd]t)[)]?|[(](africa|america|antarctica|arctic|asia|atlantic|australia|europe|indian|pacific|etc|us)(/[a-z0-9_+-]{1,20}){1,2}[)],?)$'
       # Text with a zone in it must hold one of these to be a time. Words alone
-      # ("resets at") or a number without a unit ("resets in 5") say nothing.
-      ETA_TIME='[0-9](ms|[dhms]|am|pm)|[0-9]:[0-9]|[0-9]{4}-[0-9]{2}|[0-9] (am|pm|hour|min|sec|day|week)|(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*,? [0-9]|[0-9](st|nd|rd|th)? (jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)|(mon|tue|wed|thu|fri|sat|sun)'
+      # ("resets at") or a number without a unit ("resets in 5") say nothing. "May"
+      # and a dot are ambiguous, so they count only in "on 7 May" and "at 17.30".
+      ETA_TIME='[0-9](ms|[dhms]|am|pm)|[0-9]:[0-9]|(resets?|at) [0-9]{1,2}[.][0-9]{2}([ ,]|$)|(resets?|on) [0-9]{1,2}(st|nd|rd|th)?,? may|[0-9]{4}-[0-9]{2}|[0-9] (am|pm|hour|min|sec|day|week)|(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*,? [0-9]|[0-9](st|nd|rd|th)? (jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)|(mon|tue|wed|thu|fri|sat|sun)'
       # Print the leading time words. A bracket that is not a real zone would change
       # the time, so mark the phrase bad ("!") instead of cutting it there. A host
       # without zoneinfo reports no zoned time. Zone names match in any case.
@@ -320,7 +321,7 @@ case $CLI_EXIT in
       }
       # The last sed drops words that lead into the cut text, such as "and" or "may".
       QUOTA_ETA=$(printf '%s\n' "$QUOTA_ETA" | LC_ALL=C tr -s ' ' '\n' | eta_words \
-        | LC_ALL=C sed -E 's/[, ]+$//; s/( (in|at|on|and|after))+( may)?$//; s/([a-z]) may$/\1/')
+        | LC_ALL=C sed -E 's/[, ]+$//; s/( (in|at|on|and|after))+( may)?$//; /[0-9](st|nd|rd|th),? may$/!s/([a-z]) may$/\1/')
       ETA_OK=no
       if printf '%s' "$QUOTA_ETA" | LC_ALL=C sed 's/([^)]*)//g' | LC_ALL=C grep -qiE "$ETA_TIME"; then ETA_OK=yes; fi
       case "$QUOTA_ETA" in *!*) ETA_OK=no ;; esac

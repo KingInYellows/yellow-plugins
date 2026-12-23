@@ -1056,7 +1056,8 @@ SH
     agy_case "$profile" 125 YELLOWPROBE ERROR cli-error
     for eta in 'after 3h' 'in 3h12m' 'in 3h12m45.5s' 'at 2026-10-07T09:00:00Z' 'in 4 hours' '3:40pm (America/New_York)' 'Mon 12:00am' 'Oct 7, 9am' \
       '3:40pm (america/new_york)' '9am (America/Port-au-Prince)' '9am (Etc/GMT+5)' \
-      '9am (America/Argentina/Rio_Gallegos)' 'on 7 Oct' 'in 30 minutes'; do
+      '9am (America/Argentina/Rio_Gallegos)' 'on 7 Oct' 'in 30 minutes' \
+      'on 7 May' 'on 7th May' 'on 7th may' 'May 7' 'at 17.30' '17.30 (America/New_York)'; do
       agy_case "$profile" 1 "RESOURCE_EXHAUSTED resets $eta." QUOTA_EXHAUSTED "resets $eta"
     done
     # CLI text right after the time is cut off, and the time is kept.
@@ -1079,7 +1080,7 @@ SH
     agy_case "$profile" 1 'invalid request YELLOWPROBE' ERROR invalid-request
     agy_case "$profile" 1 'RESOURCE_EXHAUSTED rate limit YELLOWPROBE' ERROR rate-limit
     agy_case "$profile" 1 $'oops\033[31m YELLOWPROBE\t\r\n' ERROR cli-error
-    for phrase in 'retry after 123456789h YELLOWPROBE' 'resets in 5' 'resets in 5 YELLOWPROBE' 'resets in 5 may YELLOWPROBE' \
+    for phrase in 'retry after 123456789h YELLOWPROBE' 'resets in 5' 'resets in 5 YELLOWPROBE' 'resets in 5 may YELLOWPROBE' 'resets in 1.5' 'resets in 17.30' \
       'resets 9am (YELLOWPROBE)' 'resets 9am (Yellowprobe/City)' 'resets in 123456789h' \
       'resets 9am (America/YELLOWPROBE)' 'resets 9am (America/New_York) (Asia/YELLOWPROBE)' \
       'resets at.' 'resets in hours' 'resets on (America/New_York)' \
