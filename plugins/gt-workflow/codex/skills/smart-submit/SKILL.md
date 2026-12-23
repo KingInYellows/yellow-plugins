@@ -285,6 +285,29 @@ Without it, use this rule:
 
 Take the Linear ID only from the last path segment of the branch name, which must start with `[A-Z]{2,7}-[0-9]{1,6}` followed by `-` or the end of the name, or from the stack item's `Linear:` field; ignore IDs mentioned anywhere else.
 In that same position a lowercase ID, as in the branch names Linear copies (`claude-444-short-title`), counts only after the user confirms it: uppercase it and ask through `AskUserQuestion` whether the commit is `Part of` it, `Closes` it or gets no line, and write no line without that answer.
+
+An ordinary name such as `chore/node-20-upgrade` also gives a lowercase match.
+Before asking about one, check whether its key (`NODE`) is one that trunk's recent
+commits link to:
+
+```bash
+key='<KEY>'
+trunk="$(gt trunk)" && [ -n "$trunk" ] &&
+  keys="$(git log -n 500 --no-show-signature --format=%B "$trunk" -- |
+    grep -oE '([Pp]art of|[Cc]lose[sd]?|[Ff]ix(e[sd])?|[Rr]esolve[sd]?|[Rr]efs?) [A-Z]{2,7}-[0-9]{1,6}' |
+    sed -e 's/.* //' -e 's/-.*//' | sort -u)" && [ -n "$keys" ] || keys=''
+if [ -z "$keys" ]; then echo 'known_key=unknown'
+elif printf '%s\n' "$keys" | grep -qxF -- "$key"; then echo 'known_key=yes'
+else echo 'known_key=no'; fi
+```
+
+On `known_key=no`, don't ask: add no line, and say in the output summary that
+the branch name was not read as a Linear ID. On `yes` or `unknown`, ask.
+
+Both questions here use `AskUserQuestion`. On Codex, which lacks that tool,
+present the same options as a numbered list in your reply and wait for the
+user's answer.
+
 When an ID qualifies, end the body with `Part of <ISSUE-ID>`, and write `Closes
 <ISSUE-ID>` instead only when the user confirms through `AskUserQuestion` that
 this change completes the issue (a stack built bottom-up would otherwise close
@@ -406,6 +429,7 @@ Output a summary:
 - PR link
 - Stack visualization
 - Any audit warnings that were noted
+- A lowercase branch match that was not read as a Linear ID, if any
 
 ### Success Criteria
 
