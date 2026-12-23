@@ -32,7 +32,8 @@ plan-implement-review chains.
 - `DEVIN_ORG_ID` environment variable (organization ID)
 - `curl` and `jq` installed
 - The active stacked-PR provider's tool (`gt`, or `gh` with `gh-stack`) for
-  branch management
+  branch management. With `gh-stack`, a branch you want to fix and submit must
+  already be tracked in a stack
 - github-workflow plugin (optional): under `READY_GITHUB`, stack operations run
   its `lib/github-stack-runtime.js` through this plugin's
   `lib/run-github-stack-runtime.js`, which finds it in a source checkout or the

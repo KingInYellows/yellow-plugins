@@ -46,8 +46,9 @@ Then run `/jules:setup`.
 
 Jules is now read-only, so anything that writes to it (`/jules:delegate`,
 `/jules:reply`, `/jules:approve`, and a reply or approval from
-`/jules:supervise`) no longer works, and the grant steps below are historical.
-`/jules:list`, `/jules:status` and `/jules:collect` still read existing sessions.
+`/jules:supervise`) no longer works. `/jules:list`, `/jules:status` and
+`/jules:collect` still read existing sessions, and a `/jules:supervise` pass
+still asks for a grant.
 
 | Command            | What it does                                                                                |
 | ------------------ | ------------------------------------------------------------------------------------------- |
