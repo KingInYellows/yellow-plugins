@@ -153,6 +153,8 @@ describe('/docs:refresh scope', () => {
       '--all',
       '90 years ago',
       '1950-01-01',
+      // East of UTC, its midnight is before 1970.
+      '1970-01-01',
     ])('refuses the time %s', (time) => {
       const run = since(time);
       expect(run.status).toBe(1);

@@ -70,9 +70,9 @@ if [ -n "$TIME_ARG" ]; then
     printf '[docs:refresh] Error: give a ref or a time, not both\n' >&2
     exit 1
   fi
-  # git reads a time it does not understand, or one before 1970, as a recent one,
-  # so accept only these forms.
-  if printf '%s' "$TIME_ARG" | LC_ALL=C grep -Eq '^(19[7-9]|20[0-9])[0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'; then
+  # git reads a time it does not understand, or one before 1970 in UTC, as a recent
+  # one, so accept only these forms, with dates from 1971 on.
+  if printf '%s' "$TIME_ARG" | LC_ALL=C grep -Eq '^(197[1-9]|19[89][0-9]|20[0-9][0-9])-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'; then
     # git turns a day the month does not have, such as 02-30, into a later one.
     node -e 'const d = process.argv[1]; process.exit(new Date(d).toISOString().startsWith(d) ? 0 : 1)' "$TIME_ARG" 2>/dev/null || {
       printf '[docs:refresh] Error: no such date: %s\n' "$TIME_ARG" >&2

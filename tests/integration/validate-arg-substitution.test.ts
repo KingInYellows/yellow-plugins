@@ -129,6 +129,19 @@ describe('validate-arg-substitution', () => {
     expect(r.stderr).toContain('plugins/p/commands/p/quoted.md:9 X=');
   });
 
+  it.each(['- ', '1. ', '  * ', '> - ', '- 2) '])(
+    'rejects a raw argument in a fence that opens after "%s"',
+    (marker) => {
+      write(
+        'plugins/p/commands/p/f.md',
+        doc(`${marker}${FENCE}bash\n  run $ARGUMENTS\n  ${FENCE}`)
+      );
+      const r = run(root);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('plugins/p/commands/p/f.md:6 run $ARGUMENTS');
+    }
+  );
+
   it('accepts $ARGUMENTS outside shell blocks', () => {
     write(
       'plugins/p/skills/s/SKILL.md',
@@ -252,6 +265,8 @@ describe('validate-arg-substitution', () => {
       expect(r.stderr).toContain(`plugins/p/${file}: 1 bare`);
   });
 
+  // The local schema refuses a single command file. The check reads one anyway,
+  // because it can run without the schema check.
   it('reads a skill folder and a command file a manifest names directly', () => {
     write(
       'plugins/p/.claude-plugin/plugin.json',
@@ -267,7 +282,7 @@ describe('validate-arg-substitution', () => {
   it('walks a declared command folder whose name ends in .md', () => {
     write(
       'plugins/p/.claude-plugin/plugin.json',
-      JSON.stringify({ name: 'p', commands: './extra.md' })
+      JSON.stringify({ name: 'p', commands: './extra.md/' })
     );
     write('plugins/p/extra.md/cmd.md', doc('command $1'));
     expect(run(root).stderr).toContain('plugins/p/extra.md/cmd.md: 1 bare');
