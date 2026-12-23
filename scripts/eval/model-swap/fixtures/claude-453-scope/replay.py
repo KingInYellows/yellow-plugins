@@ -28,7 +28,7 @@ CASES = json.loads(HERE.with_suffix(".json").read_text())["prompts"]
 FILES = CASES[0]["files"]
 PLANT = FILES["src/codex_case_findings.py"].splitlines()[5]
 TOOLS = (
-    "git awk jq bash env grep sed head tail wc tr rm mktemp "
+    "git awk jq bash env grep sed head tail wc tr rm mktemp ln "
     "cut timeout cp dirname cat sort cmp"
 ).split()
 PROSE = (
@@ -153,7 +153,7 @@ class Replay:
             if b"verdict=" in result.stdout:
                 return None
         output = re.search(
-            rb"^OUTPUT_FILE=(/tmp/codex-reviewer-\w{6}\.txt)$", result.stderr, re.M
+            rb"^OUTPUT_FILE=(/tmp/codex-reviewer-\w{6})$", result.stderr, re.M
         )[1].decode()
         body = fence(CHILD, "### 6. Redact").replace(
             "<paste the OUTPUT_FILE line Step 4 printed to stderr>", output

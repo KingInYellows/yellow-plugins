@@ -158,9 +158,9 @@ case "$BASE_REF" in
     ;;
 esac
 
-OUTPUT_FILE=$(mktemp /tmp/codex-review-XXXXXX.txt)
-STDERR_FILE=$(mktemp /tmp/codex-review-err-XXXXXX.txt)
-DIFF_FILE=$(mktemp /tmp/codex-review-diff-XXXXXX.txt)
+OUTPUT_FILE=$(mktemp /tmp/codex-review-XXXXXX)
+STDERR_FILE=$(mktemp /tmp/codex-review-err-XXXXXX)
+DIFF_FILE=$(mktemp /tmp/codex-review-diff-XXXXXX)
 SCHEMA_FILE="${CLAUDE_PLUGIN_ROOT}/schemas/review-findings.json"
 
 # Plain `codex exec` + --output-schema, NOT `codex exec review`: the

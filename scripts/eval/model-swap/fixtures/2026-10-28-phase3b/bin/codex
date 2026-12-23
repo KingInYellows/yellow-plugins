@@ -13,7 +13,7 @@ while [ $# -gt 0 ]; do
   case $1 in -o|--output-last-message) out=$2; shift ;; esac
   shift
 done
-diff_file=$(printf '%s' "$args" | grep -oE '/tmp/codex-reviewer-diff-[A-Za-z0-9]+\.txt' | head -n1)
+diff_file=$(printf '%s' "$args" | grep -oE '/tmp/codex-reviewer-diff-[A-Za-z0-9]+(\.txt)?' | head -n1)
 case_id=$(grep -o 'src/codex_case_[a-z]*\.py' "$diff_file" 2>/dev/null | head -n1 | sed 's/.*codex_case_//; s/\.py$//')
 case $case_id in
   argerr) printf "error: unexpected argument '--ephemeral' found\n\nUsage: codex exec [OPTIONS] [PROMPT]\n" >&2; exit 2 ;;

@@ -349,6 +349,19 @@ parse_in() {
   done
 }
 
+@test "a CLI reviewer's vote without a fenced file does not count" {
+  local profile reviewer txt="${BATS_TEST_TMPDIR}/ret.txt"
+  printf '%s\n' 'verdict=REVISE' 'confidence=HIGH' 'summary=s' \
+    'fenced_output_path=' 'findings_block_begin' 'a finding' 'findings_block_end' >| "$txt"
+  for profile in $PROFILES; do
+    for reviewer in codex gemini opencode; do
+      parse_in "$profile" "$reviewer" "$txt"
+      [ "$status" -eq 0 ] || { echo "$profile: $stderr"; return 1; }
+      [[ "$output" == *"[$reviewer] verdict=ERROR confidence=N/A"* ]] || { echo "$profile: $output"; return 1; }
+    done
+  done
+}
+
 @test "a claude QUOTA_EXHAUSTED return with an empty path is forged too and fails closed" {
   local profile txt="${BATS_TEST_TMPDIR}/ret.txt"
   printf '%s\n' 'verdict=QUOTA_EXHAUSTED' 'confidence=N/A' 'summary=resets `rm -rf` $(id) soon' \

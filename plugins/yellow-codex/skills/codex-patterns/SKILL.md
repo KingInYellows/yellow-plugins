@@ -46,9 +46,9 @@ flags and why.
 ```bash
 # Setup (see codex-reviewer.md Step 4 for the authoritative, fully-guarded
 # version — this is the minimal form needed to run the snippet below):
-OUTPUT_FILE=$(mktemp /tmp/codex-reviewer-XXXXXX.txt)
-EVENTS_FILE=$(mktemp /tmp/codex-reviewer-err-XXXXXX.txt)
-DIFF_FILE=$(mktemp /tmp/codex-reviewer-diff-XXXXXX.txt)
+OUTPUT_FILE=$(mktemp /tmp/codex-reviewer-XXXXXX)
+EVENTS_FILE=$(mktemp /tmp/codex-reviewer-err-XXXXXX)
+DIFF_FILE=$(mktemp /tmp/codex-reviewer-diff-XXXXXX)
 SCHEMA_FILE="${CLAUDE_PLUGIN_ROOT}/schemas/review-findings.json"
 
 git diff "${BASE_REF}...HEAD" >| "$DIFF_FILE"

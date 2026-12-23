@@ -63,7 +63,7 @@ interface Step6Result {
 
 /** Materialize a fixture at the mktemp path shape and run the Step 6 block on it. */
 function runStep6(fixtureContent: string): Step6Result {
-  const fixturePath = `/tmp/codex-reviewer-${mktempId()}.txt`;
+  const fixturePath = `/tmp/codex-reviewer-${mktempId()}`;
   writeFileSync(fixturePath, fixtureContent);
   const placeholder = 'OUTPUT_FILE_RAW="<paste the OUTPUT_FILE line Step 4 printed to stderr>"';
   const block = extractStep6Block();

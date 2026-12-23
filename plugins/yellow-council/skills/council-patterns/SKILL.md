@@ -794,7 +794,7 @@ for REF in "$BASE" "$TIP"; do
   }
 done
 
-DIFF_FILE=$(mktemp /tmp/council-diff-XXXXXX.txt)
+DIFF_FILE=$(mktemp /tmp/council-diff-XXXXXX)
 # `>|` for the same reason as the staging redirect below: mktemp created this
 # file, and a plain `>` onto an existing path is an error under `noclobber`.
 # This one fails closed (the `||` fires), but it fails on every invocation for
@@ -822,7 +822,7 @@ if [ "$DIFF_BYTES" -gt 60000 ]; then
   # redirect creates the file at the ordinary umask, so the unredacted diff is
   # briefly world-readable in /tmp and stays that way if the block dies before
   # the mv. `mv` then carries the private mode onto $DIFF_FILE.
-  TRUNC_FILE=$(mktemp /tmp/council-diff-XXXXXX.txt) || {
+  TRUNC_FILE=$(mktemp /tmp/council-diff-XXXXXX) || {
     printf '[council] Error: cannot stage the truncated diff\n' >&2
     rm -f "$DIFF_FILE"
     exit 1
