@@ -197,6 +197,14 @@ describe('flow-work-review-notes', () => {
     rmSync(join(tmp, 'view-fails'));
     setPr({ body: 'edited since' });
     expect(helper('publish').first).toMatch(/changed after the preview/);
+    // The branch and the PR moved together after the preview.
+    setPr({ body: 'Hi' });
+    helper('preview');
+    git('commit', '-q', '--allow-empty', '-m', 'fix: later');
+    setPr({ headRefOid: git('rev-parse', 'HEAD') });
+    expect(helper('publish').first).toMatch(/changed after the preview/);
+    noted = git('rev-parse', 'HEAD');
+    expect(helper('preview').first).toBe('notes ready');
     // A preview that fails also drops the one before it.
     writeFileSync(join(dir, 'notes.md'), ' \n');
     expect(helper('preview').first).toMatch(/missing or empty/);
@@ -237,7 +245,7 @@ describe('/flow:work scratch files and stack fixes', () => {
     expect(WORK).toMatch(/If it fails or prints nothing, stop/);
   });
 
-  it('makes the directory only outside a Git repository', () => {
+  it('makes the directory only where Git would not add it', () => {
     const at = WORK.indexOf('scratch=$(mktemp -d');
     const script = WORK.slice(at, WORK.indexOf('```', at));
     const make = (TMPDIR: string) =>
@@ -249,9 +257,12 @@ describe('/flow:work scratch files and stack fixes', () => {
     const inside = make(join(repo, 'tmp'));
     expect(inside).toMatchObject({ status: 1, stdout: '' });
     expect(readdirSync(join(repo, 'tmp'))).toEqual([]);
-    const outside = make(tmp);
-    expect(outside.status).toBe(0);
-    expect(existsSync(outside.stdout.trim())).toBe(true);
+    writeFileSync(join(repo, '.gitignore'), 'tmp/\n');
+    for (const base of [join(repo, 'tmp'), tmp]) {
+      const made = make(base);
+      expect(made.status).toBe(0);
+      expect(existsSync(made.stdout.trim())).toBe(true);
+    }
   });
 
   it('asks before it publishes, and submits stack fixes before the notes', () => {

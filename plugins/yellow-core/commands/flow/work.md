@@ -251,19 +251,21 @@ assurance.
 
    ```bash
    scratch=$(mktemp -d "${TMPDIR:-/tmp}/flow-work-XXXXXX") &&
-     if git -C "$scratch" rev-parse --git-dir >/dev/null 2>&1; then
+     scratch=$(cd -- "$scratch" && pwd -P) &&
+     if git -C "$scratch" rev-parse --git-dir >/dev/null 2>&1 &&
+       ! git -C "$scratch" check-ignore -q -- "$scratch"; then
        rmdir -- "$scratch"
-       echo 'TMPDIR is inside a Git repository' >&2
+       echo 'TMPDIR is inside a Git repository that does not ignore it' >&2
        false
      else
-       (cd -- "$scratch" && pwd -P)
+       printf '%s\n' "$scratch"
      fi
    ```
 
    It prints `<scratch>`. If it fails or prints nothing, stop and report it: an
    empty path would put the files elsewhere, and in a repository the next commit
-   would include them. Use the literal path in every later call, because shell
-   variables do not survive. If it is lost, make a new one.
+   would include files that are not ignored. Use the literal path in every later
+   call, because shell variables do not survive. If it is lost, make a new one.
    Give each message its own name (`<scratch>/msg-1.txt`, `msg-2.txt`), because
    the Write tool cannot replace a file that it has not read. When the run ends
    or stops, remove the directory with `rm -rf -- '<scratch>'`, unless it holds a
@@ -1028,7 +1030,8 @@ it at a Phase 1b checkpoint.
    the notes in the PR body. For a parallel topology keep separate notes for each
    branch; one branch's pass does not replace another's. For a linear stack,
    the review covers the whole stack: note a failed reviewer for every PR, and
-   an open finding for the topmost PR that changes the file it names.
+   an open finding for the topmost PR that changes the file it names, or for the
+   top PR when none does.
    When Phase 3 ends, hold the **noted commit** of each reviewed branch, from
    `git rev-parse '<branch>'`.
 
