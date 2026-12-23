@@ -56,7 +56,9 @@ command. Allocate a file for it:
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/cursor-prompt.sh" allocate
 ```
 
-Write the prompt to the printed path with the `Write` tool, exactly as given.
+Write the prompt to the printed path with the `Write` tool, exactly as given
+except that every credential (a token, an API key, a password) becomes
+`***REDACTED***`. If you replaced one, tell the user.
 Then send it, with the printed path and the values from Step 2 between the
 single quotes. Leave out `--idempotency-key` if there is no key yet. If a value
 contains a single quote or a line break, stop and ask for a corrected value.

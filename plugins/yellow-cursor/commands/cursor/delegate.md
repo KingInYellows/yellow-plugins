@@ -60,7 +60,9 @@ into a shell command. Allocate a file for it:
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/cursor-prompt.sh" allocate
 ```
 
-Write the prompt to the printed path with the `Write` tool, exactly as given.
+Write the prompt to the printed path with the `Write` tool, exactly as given
+except that every credential (a token, an API key, a password) becomes
+`***REDACTED***`. If you replaced one, tell the user.
 
 Then run the dry run. Put the printed path, the repository and each option the
 user gave between the single quotes, and leave out every option that was not

@@ -77,9 +77,11 @@ send() {
   [[ "${DEVIN_ORG_ID:-}" =~ ^[a-zA-Z0-9_-]{4,64}$ ]] || die 'DEVIN_ORG_ID is missing or malformed. Run /devin:setup.'
   [ -n "${DEVIN_SERVICE_USER_TOKEN:-}" ] || die 'DEVIN_SERVICE_USER_TOKEN is not set. Run /devin:setup.'
 
-  # Kept in memory: the message file is the only copy on disk.
-  payload=$(jq -n --rawfile text "$file" '{message: ($text | rtrimstr("\n"))}') ||
+  # Built in memory. The file is overwritten without tokens, because a failed
+  # send keeps it.
+  payload=$(redact <"$file" | jq -Rs '{message: rtrimstr("\n")}') ||
     die 'could not build the request.' 1
+  jq -j .message <<<"$payload" >"$file" || exit 1
   length=$(jq '.message | length' <<<"$payload") || exit 1
   [ "$length" -le 2000 ] || die "the message is $length characters; the maximum is 2000."
 

@@ -70,6 +70,14 @@ SH
   [ -f "$FILE" ]
 }
 
+@test "a token is neither sent nor left in the kept file" {
+  printf 'use cog_abc123 and apk_def\n' >"$FILE"
+  CODES=500 run bash "$SCRIPT" send "$FILE" session-1
+  [ "$status" -eq 1 ]
+  [ "$(jq -r .message "$T/sent")" = 'use ***REDACTED*** and ***REDACTED***' ]
+  [ "$(cat "$FILE")" = 'use ***REDACTED*** and ***REDACTED***' ]
+}
+
 @test "2000 characters pass and 2001 are refused, not truncated" {
   printf 'é%.0s' $(seq 2001) >"$FILE"
   run bash "$SCRIPT" send "$FILE" session-1

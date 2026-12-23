@@ -91,7 +91,9 @@ into a shell command. Allocate a file for it:
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/devin-message.sh" allocate
 ```
 
-Write the message to the printed path with the `Write` tool, exactly as given.
+Write the message to the printed path with the `Write` tool, exactly as given
+except that every credential (a `cog_...` or `apk_...` token, an API key, a
+password) becomes `***REDACTED***`. If you replaced one, tell the user.
 Then send it, with the printed path and the session ID between the single
 quotes:
 
