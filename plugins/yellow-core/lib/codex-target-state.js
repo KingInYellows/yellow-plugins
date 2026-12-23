@@ -122,13 +122,27 @@ function covered(root, owner) {
   );
 }
 
+// Whether a path component can name the Git directory. Windows ignores dots and
+// spaces at the end and gives `.git` the short name GIT~1; macOS ignores some
+// invisible characters.
+function namesGitDirectory(part) {
+  const name = part
+    .replace(/[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]/g, '')
+    .replace(/[. ]+$/, '')
+    .toLowerCase();
+  return name === '.git' || /^git~\d+$/.test(name);
+}
+
 // Why one operation cannot be applied, or null when it can.
 function refusal(root, operation, file) {
+  // On Windows a backslash separates directories and a colon names a drive or a
+  // stream, so neither may hide a part from the checks below.
+  if (/[\\:]/.test(file)) return 'has a backslash or a colon';
   const parts = file.split('/');
   if (
     path.isAbsolute(file) ||
     parts.some((part) => ['', '.', '..'].includes(part)) ||
-    parts.some((part) => part.toLowerCase() === '.git')
+    parts.some(namesGitDirectory)
   )
     return 'is not a plain path inside the worktree';
   // `/flow:work` puts this path on a command line.

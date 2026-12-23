@@ -198,6 +198,13 @@ create ../file.txt|is not a plain path inside the worktree
 create /tmp/file.txt|is not a plain path inside the worktree
 edit .git/config|is not a plain path inside the worktree
 create dir/.GIT/hooks/x|is not a plain path inside the worktree
+create .git./hooks/x|is not a plain path inside the worktree
+create .git /hooks/x|is not a plain path inside the worktree
+create GIT~1/hooks/x|is not a plain path inside the worktree
+create .g‌it/hooks/x|is not a plain path inside the worktree
+create dir\..\.git\hooks\x|has a backslash or a colon
+create .git::$INDEX_ALLOCATION/hooks/x|has a backslash or a colon
+create C:/file.txt|has a backslash or a colon
 delete color.txt|is listed twice
 CASES
   operations ''
