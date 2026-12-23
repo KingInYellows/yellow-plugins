@@ -377,7 +377,8 @@ than sourced:
   `target unreadable: …`. It also compares the worktree and branch that its
   `place` mode recorded before the rescue, and refuses a proposal that touches
   an ignored file or needs more than edits, new files and deletions.
-  `/flow:work` runs it right before applying a proposal
+  `/flow:work` runs it right before applying a proposal, and its `undo` mode
+  before reversing one
   (`tests/codex-target-state.bats`)
 - `flow-work-review-notes.js` — `preview` builds a PR body with the review notes
   of `/flow:work` (or without them, `--clear`) and prints the diff; `publish`

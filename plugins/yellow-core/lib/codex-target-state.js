@@ -6,6 +6,7 @@
  *
  * Usage: node codex-target-state.js place
  *        node codex-target-state.js check <token> <place> <operations-file>
+ *        node codex-target-state.js undo <place> <operations-file>
  *
  * `/flow:work` runs `place` before it starts `codex-executor`, and `check`
  * right before it applies the proposal.
@@ -27,7 +28,12 @@
  *
  * `check` prints one line and exits 0: `target unchanged`, `target changed`,
  * `target unsupported: <reason>` or `target unreadable: <reason>`. Only the
- * first one allows an edit.
+ * first one allows an edit. A target that changed is reported as such also when
+ * the change makes an operation impossible, because a new rescue can then help.
+ *
+ * `undo` runs before an applied edit is reversed. It prints `undo allowed`, or
+ * `undo refused: <reason>` when the branch or worktree is another one, or when an
+ * edited file is no longer a regular file below regular directories.
  */
 
 const { spawnSync } = require('child_process');
@@ -190,12 +196,12 @@ function refusal(root, operation, file) {
 
 const inside = (file, directory) => file.startsWith(`${directory}/`);
 
+const operationLines = (file) =>
+  fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean);
+
 // The reason to refuse the whole proposal, or null.
 function unsupported(root, operationsFile) {
-  const lines = fs
-    .readFileSync(operationsFile, 'utf8')
-    .split(/\r?\n/)
-    .filter(Boolean);
+  const lines = operationLines(operationsFile);
   if (lines.length === 0) return 'the list of operations is empty.';
   // Some file systems take names that differ only in case for the same file.
   const seen = new Set();
@@ -240,12 +246,28 @@ function check(pluginRoot, token, startPlace, operationsFile) {
     const root = worktreeRoot();
     if (place(root) !== startPlace) return 'target changed';
     const reason = unsupported(root, operationsFile || '');
-    if (reason) return `target unsupported: ${reason}`;
-    return readState(pluginRoot) === token
-      ? 'target unchanged'
-      : 'target changed';
+    if (readState(pluginRoot) !== token) return 'target changed';
+    return reason ? `target unsupported: ${reason}` : 'target unchanged';
   } catch (error) {
     return unreadable(error.message);
+  }
+}
+
+function undo(startPlace, operationsFile) {
+  const refused = (reason) => `undo refused: ${reason}`;
+  try {
+    const root = worktreeRoot();
+    if (place(root) !== startPlace)
+      return refused('another branch or worktree is checked out.');
+    for (const line of operationLines(operationsFile || '')) {
+      // New and deleted files are left to the user.
+      const [, file] = /^edit (.+)$/.exec(line) || [];
+      const reason = file && refusal(root, 'edit', file);
+      if (reason) return refused(`${JSON.stringify(file)} ${reason}.`);
+    }
+    return 'undo allowed';
+  } catch (error) {
+    return refused(error.message);
   }
 }
 
@@ -255,11 +277,18 @@ function main([mode, ...args]) {
     console.log(check(pluginRoot, ...args));
     return 0;
   }
+  if (mode === 'undo') {
+    console.log(undo(...args));
+    return 0;
+  }
   try {
-    if (mode !== 'place') throw new Error('usage: place | check <token> ...');
+    if (mode !== 'place')
+      throw new Error('usage: place | check <token> ... | undo <place> ...');
     const root = worktreeRoot();
     if (process.env.TMPDIR && !path.isAbsolute(process.env.TMPDIR))
       throw new Error('TMPDIR is not an absolute path.');
+    if (process.env.TMPDIR && !fs.existsSync(process.env.TMPDIR))
+      throw new Error('TMPDIR does not exist.');
     // `/flow:work` puts both paths on a command line, in single quotes.
     if (/['\n]/.test(`${root}${process.env.TMPDIR || ''}`))
       throw new Error('the worktree path or TMPDIR has an apostrophe.');

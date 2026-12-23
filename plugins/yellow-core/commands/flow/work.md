@@ -451,7 +451,9 @@ in order from bottom (item 1) to top:
      and say that Codex may already have changed files.
 
      Present Codex's proposed fixes with the complete diff of every file, not
-     a summary. Ask: "Apply Codex's fixes?" On a yes, use the **Write tool** to
+     a summary. If a path holds a line break, apply nothing, say so, and ask again
+     with the other options: the list below has one line per file. Ask: "Apply
+     Codex's fixes?" On a yes, use the **Write tool** to
      create `<scratch>/operations-<n>` (a new `<n>` for each rescue) with one line
      per file: `edit <path>`,
      `create <path>` or `delete <path>`, relative to the worktree root. Write any
@@ -477,8 +479,14 @@ in order from bottom (item 1) to top:
 
        If one fails, stop there, list the changes that were applied, the one that
        failed and the ones not tried, and ask: "Undo the applied changes, or keep
-       them?" Before an undo, run the `place` command again. If it does not print
-       the same `<place>`, undo nothing and say so. Otherwise undo only those
+       them?" Before an undo, check that the edited files are still in place:
+
+       ```bash
+       node "${CLAUDE_PLUGIN_ROOT}/lib/codex-target-state.js" undo '<place>' '<scratch>/operations-<n>'
+       ```
+
+       Unless it prints `undo allowed`, undo nothing and report the reason. On
+       `undo allowed`, undo only those
        changes, never with `git checkout`, `git restore` or `git stash`, which
        would also drop work that is not committed. Put the old lines of each edit
        back with the Edit tool; if the new lines are no longer there, leave the
