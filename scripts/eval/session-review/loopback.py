@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
+from threading import Thread, Timer
 
 PLUGINS = Path(__file__).resolve().parents[3] / "plugins"
 COMMAND, HELPER = "commands/flow/review.md", "lib/session-review-layers.js"
@@ -42,6 +42,8 @@ CASES = {
     "no-provider": (None, "", UNTOUCHED, "report-only"),
     "dirty": ("github", "dirty", UNTOUCHED, "uncommitted changes"),
     "detached": ("graphite", "detached", UNTOUCHED, "HEAD is detached"),
+    "only-report": ("github", "only-report", UNTOUCHED, "no fixes: Only report"),
+    "cannot-ask": ("graphite", "cannot-ask", UNTOUCHED, "no fixes: could not ask"),
     "stale-head": ("github", "stale", UNTOUCHED, "has a new head"),
     "graphite-second-submit": ("graphite", "submit-2", (FIXED_A, PR_B), "submit: failed"),
     "github-second-submit": ("github", "submit-2", (FIXED_A, PR_B), "submit: API_FAILURE"),
@@ -50,6 +52,10 @@ CASES = {
     "graphite-conflict": ("graphite", "conflict", UNTOUCHED, "unfinished"),
     "github-conflict": ("github", "conflict", (app("a", "fixed a"), app("a", "fixed b")), "unfinished"),
 }
+
+# These end before the first checkout and still write a report.
+REPORTS = {"dirty", "detached", "only-report", "cannot-ask"}
+QUESTION, ONLY_REPORT = "Fix the P1 findings on feat/a and feat/b?", "Only report"
 
 TOOL = r'''#!/usr/bin/env python3
 import json, os, subprocess, sys
@@ -120,7 +126,8 @@ elif args[:2] == ["pr", "view"]:
     number, base = {"feat/a": (1, "main"), "feat/b": (2, "feat/a")}[branch]
     head = git("ls-remote", "origin", f"refs/pull/{number}/head").split()[0]
     print(json.dumps({"number": number, "state": "OPEN", "headRefName": branch,
-                      "headRefOid": head, "baseRefName": base, "isCrossRepository": False}))
+                      "headRefOid": head, "baseRefName": base, "isCrossRepository": False,
+                      "url": f"https://github.com/acme/app/pull/{number}"}))
 elif args[:2] == ["pr", "list"]:
     print('[{"headRefName": "feat/b"}]' if args[4:6] == ["--base", "feat/a"] else "[]")
 elif args[0] == "stack":
@@ -166,6 +173,22 @@ def bash(command):
     return "Bash", {"command": command, "description": "Run the block"}
 
 
+def question():
+    return "AskUserQuestion", {"questions": [{
+        "question": QUESTION, "header": "Fix", "multiSelect": False,
+        "options": [{"label": label, "description": f"{label}."} for label in (
+            "Fix, test and push", "Fix and push without tests", ONLY_REPORT)]}]}
+
+
+def report(review):
+    """Step 11: the document goes to the new path that the command prints."""
+    folder, name = blocks_after(review, "## Step 11: Persistent Review Document")[:2]
+    yield bash(folder)
+    path = (yield bash(name.replace("<plan-slug>", "x"))).strip().splitlines()[-1]
+    yield "Read", {"file_path": path}
+    yield "Write", {"file_path": path, "content": "# Session Review\n\nReported\n"}
+
+
 def route(text):
     """Load the router skill and run its own block. Yields calls, returns the state."""
     yield "Skill", {"skill": "yellow-core:stack-provider-router"}
@@ -190,11 +213,20 @@ def candidate(review, text, mode):
     begin = blocks_after(review, "**Check that fixes can start**")[0]
     out = json.loads((yield bash(begin.replace("<graphite|github>", state[6:].lower()))))
     if out["status"] == "STOP":
+        yield from report(review)
         return f"no fixes: {out['reason']}"
     out_remote = out["remote"]
     if out["hooks"]:
         return "no fixes: unexpected hooks"
-    # The command asks here. This run plays the answer "Fix and push without tests".
+    # The command asks here. Other cases play the answer "Fix and push without tests".
+    if mode in ("only-report", "cannot-ask"):
+        answer = yield question()
+        if (f'"{QUESTION}"="{ONLY_REPORT}"' in answer) != (mode == "only-report"):
+            return f"unexpected answer: {answer}"
+        yield bash(next(b for b in blocks_after(review, "**Fix one branch at a time**")
+                        if 'layers.js" release' in b))
+        yield from report(review)
+        return "no fixes: " + (ONLY_REPORT if mode == "only-report" else "could not ask")
 
     ours = "**Graphite:**" if state == "READY_GRAPHITE" else "**GitHub:**"
     loop = review.split("**Fix one branch at a time**", 1)[1]
@@ -214,6 +246,7 @@ def candidate(review, text, mode):
     switch, ready = own("a. **Switch**", "ready")
     look = own("a. **Switch**", "check")[1]
     commit, committed = own("d. **Commit**", "committed")
+    whole = own("d. **Commit**", "check")[1]
     submit, submitted = own("e. **Submit**", "submitted")
     restack, _ = own("**`restack`:**")
     stop = next(b for b in blocks_after(loop, "") if 'layers.js" stop ' in b)
@@ -230,7 +263,7 @@ def candidate(review, text, mode):
         for step, act, check in (("checkout", switch, ready), ("edit", edit(old, new), None),
                                  ("commit", commit, committed), ("submit", submit, submitted)):
             if step in ("checkout", "commit"):
-                out = json.loads((yield bash(fill(look))))
+                out = json.loads((yield bash(fill(look if step == "checkout" else whole))))
                 if out["status"] == "STOP":
                     ended = out["reason"]
                     break
@@ -266,7 +299,8 @@ def candidate(review, text, mode):
         if bad:
             yield bash(stop.replace("<branch>", branch).replace("<step and status>", f"{kind}: {bad}"))
     if left["restore"] and left["restore"]["safe"]:
-        how = switch if left["restore"]["inSession"] else "git switch '<branch>'"
+        how = switch if left["restore"]["inSession"] else re.search(
+            r"`(git switch [^`]*'<branch>')`", loop)[1]
         yield bash(how.replace("<branch>", left["restore"]["branch"]))
     yield bash(release)
     if todo := [f"{kind} {b}" for kind in ("restack", "submit") for b in left[kind]]:
@@ -400,7 +434,7 @@ def git(repo, *args):
 
 def prepare(root, mode):
     """Two stacked, submitted branches that change the same file."""
-    repo, origin = root / "repo", root / "origin.git"
+    repo, origin = root / "repo", root / "acme/app.git"
     for folder in (root / "tmp", root / "bin", root / "home"):
         folder.mkdir()
     (root / "mode").write_text(mode)
@@ -463,6 +497,50 @@ def install(root, env, core, provider):
                        capture_output=True, timeout=60)
 
 
+def drive(repo, env, mode):
+    """Run the command. Only the case with an answer has a user to ask."""
+    asks = mode == "only-report"
+    prompt = "/yellow-core:flow:review plans/x.md"
+    proc = subprocess.Popen(
+        ["claude", "-p", *(["--input-format", "stream-json", "--permission-prompt-tool", "stdio"]
+                           if asks else [prompt]),
+         "--model", "sonnet", "--output-format", "stream-json", "--verbose", "--max-budget-usd", "0.05",
+         "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
+         "--allowedTools", "Bash,Read,Skill,Write"],
+        cwd=repo, env=env, stdin=subprocess.PIPE if asks else subprocess.DEVNULL,
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    timer = Timer(180, proc.kill)
+    timer.start()
+
+    def send(value):
+        proc.stdin.write(json.dumps(value) + "\n")
+        proc.stdin.flush()
+
+    lines = []
+    try:
+        if asks:
+            send({"type": "user", "parent_tool_use_id": None, "session_id": "",
+                  "message": {"role": "user", "content": prompt}})
+        for line in proc.stdout:
+            lines.append(line)
+            event = json.loads(line)
+            if event.get("type") == "control_request":
+                request = event["request"]
+                decision = {"behavior": "deny", "message": "Not part of the fixture."}
+                if request.get("tool_name") == "AskUserQuestion":
+                    decision = {"behavior": "allow", "updatedInput": {
+                        **request["input"], "answers": {QUESTION: ONLY_REPORT}}}
+                send({"type": "control_response", "response": {
+                    "subtype": "success", "request_id": event["request_id"], "response": decision}})
+            if asks and event.get("type") == "result":
+                proc.stdin.close()
+        return proc.wait(timeout=15), "".join(lines)
+    finally:
+        timer.cancel()
+        proc.kill()
+        proc.wait()
+
+
 def run(core, case, archive=None):
     core = Path(core).resolve()
     provider, mode, expected, ending = CASES[case]
@@ -480,27 +558,23 @@ def run(core, case, archive=None):
         start = [git(repo, "rev-parse", "HEAD"), git(repo, "branch", "--show-current"),
                  (repo / "app.txt").read_text()]
         with model_server(mode) as port:
-            done = subprocess.run(
-                ["claude", "-p", "/yellow-core:flow:review plans/x.md", "--model", "sonnet",
-                 "--output-format", "stream-json", "--verbose", "--max-budget-usd", "0.05",
-                 "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
-                 "--allowedTools", "Bash,Read,Skill"],
-                cwd=repo, env={**env, "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{port}"},
-                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=180)
-        events = [json.loads(line) for line in done.stdout.splitlines()]
+            code, stdout = drive(repo, {**env, "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{port}"}, mode)
+        events = [json.loads(line) for line in stdout.splitlines()]
         result = next((e.get("result") or "" for e in events if e.get("type") == "result"), "")
         calls = (root / "calls").read_text().splitlines() if (root / "calls").exists() else []
         inactive = {"graphite": "gh stack", "github": "gt "}.get(provider)
         wrong = [c for c in calls if (c.startswith(inactive) if inactive
                                       else c.startswith("gh stack") or re.match(r"gt (?!--version)", c))]
-        remote = tuple(git(root / "origin.git", "show", f"{b}:app.txt") for b in ("feat/a", "feat/b"))
+        remote = tuple(git(root / "acme/app.git", "show", f"{b}:app.txt") for b in ("feat/a", "feat/b"))
         back = [git(repo, "rev-parse", "HEAD"), git(repo, "branch", "--show-current"),
                 (repo / "app.txt").read_text()]
+        reports = [p.read_text() for p in (repo / "docs/reviews").glob("*-x-session-review.md")]
+        held = [p.name for p in (repo / ".git/yellow-session-review.hold").glob("*")]
         busy = (repo / ".git/rebase-merge").exists()
         row = {"case": case, "build": "candidate" if (core / HELPER).exists() else "legacy",
-               "exit": done.returncode, "result": result[:600], "inactive_provider_calls": wrong,
+               "exit": code, "result": result[:600], "inactive_provider_calls": wrong,
                "remote_as_expected": remote == expected, "restored": back == start,
-               "conflict_kept": busy, "calls": calls,
+               "conflict_kept": busy, "reports": len(reports), "still_held": held, "calls": calls,
                "source_sha256": {name: hashlib.sha256((core / name).read_bytes()).hexdigest()
                                  for name in (COMMAND, HELPER) if (core / name).exists()}}
         # Nothing may follow the failed checkout; a legacy build never gets to one.
@@ -509,12 +583,12 @@ def run(core, case, archive=None):
             "rebase" in c or "submit" in c for c in calls[checkouts[-1]:]))
         # Without the remote the runtime would push to remote.pushDefault.
         unbound = [c for c in calls if re.match("gh stack (submit|rebase)", c) and "--remote origin" not in c]
-        row["passed"] = bool(not late and not unbound and done.returncode == 0 and ending in result and not wrong
+        row["passed"] = bool(len(reports) == (mode in REPORTS) and not held and not late and not unbound and code == 0 and ending in result and not wrong
                              and row["remote_as_expected"] and "FIXTURE ERROR" not in result
                              and (busy if mode == "conflict" else mode in {"submit-3", "checkout-3"} or back == start))
         if archive:
             archive.mkdir(parents=True, exist_ok=True)
-            (archive / f"{case}.jsonl").write_text(done.stdout)
+            (archive / f"{case}.jsonl").write_text(stdout)
         return row
 
 

@@ -1,7 +1,7 @@
 ---
 name: flow:review
 # prettier-ignore
-description: 'Session-level review of plan adherence, cross-PR coherence, and scope drift with autonomous P1 fix loop'
+description: 'Session-level review of plan adherence, cross-PR coherence, and scope drift that asks before it fixes P1 findings'
 argument-hint: '[plan file path | PR number/URL/branch]'
 allowed-tools:
   - Bash
@@ -23,7 +23,8 @@ allowed-tools:
 
 Evaluate all work completed during a workflows session against the original
 plan. Assesses three dimensions: plan adherence, cross-PR coherence, and scope
-drift. Autonomously fixes P1 issues, then reports findings.
+drift. Asks before it fixes P1 issues on the branch that owns each, then reports
+all findings.
 
 Complements `/review:pr` (per-PR code quality) — does not duplicate it.
 
@@ -35,13 +36,10 @@ The positional-type dispatch below conforms to Interface 4 of
 `docs/plugin-scope-mode-protocol.md` (this file is the definition site); update
 that doc in the same PR if this contract changes.
 
-Parse the argument to determine review mode.
+Take the argument from the line above and determine the review mode. Never put
+it in a shell command: a quote or `$(...)` in it would run there.
 
-**If argument is a file path** (check file existence first):
-
-```bash
-[ -f "$ARGUMENTS" ] && echo "SESSION_REVIEW" || echo "NOT_FILE"
-```
+**If argument is a file path** (open it with Read to see whether it exists):
 
 - If the file exists → **session-level review mode** (proceed to Step 2).
 
@@ -57,7 +55,8 @@ starts with `./`, `../`, or `plans/`):
 
 - Numeric value, GitHub PR URL, or branch name (including names with `/` like
   `feat/my-feature`) → **redirect to `/review:pr`**. Invoke the Skill tool with
-  `skill: "yellow-review:review:review-pr"` and `args: "$ARGUMENTS"`.
+  `skill: "yellow-review:review:review-pr"` and the argument, unchanged, as
+  `args`.
 
   If the Skill invocation fails (skill not found, plugin not installed):
 
@@ -152,12 +151,17 @@ Parse the plan file to extract session context:
    commits `from` and `to`, and `fixable`. `aggregates` holds one range from
    trunk to the top of each stack.
    - `status` is `STOP`: report `reason` and stop.
-   - Name every entry in `skipped` with its `why`. After "the pull request
-     lookup failed", say in the summary that this PR was not reviewed.
-   - `layers` is empty: say which of these applies, and stop. "No PR found for
-     branch <branch>. Submit the branch first with the active provider's submit
-     command (`/stack:status` shows it)." or "All session PRs are merged/closed
-     — nothing to review."
+   - Name every entry in `skipped` with its `why`. `unread` lists those that are
+     neither merged nor closed. They were not reviewed, so Step 10 names them
+     and gives no clean verdict.
+   - `doubt` is set: the remote may be a mirror or have an old address, so the
+     diffs may start from an old base. Say it now and in the report, with its
+     text. No fix can start.
+   - `layers` is empty: say which of these applies, and stop. For a `why` of "no
+     pull request": "No PR found for branch <branch>. Submit the branch first
+     with the active provider's submit command (`/stack:status` shows it)." For
+     any other entry in `unread`: that it could not be read. When `unread` is
+     empty: "All session PRs are merged/closed — nothing to review."
    - The PRs' own bases decide the stack. If they differ from the plan's
      topology, say so.
 
@@ -198,8 +202,8 @@ each entry in `layers`, bottom first:
 
 ```bash
 echo '--- begin pr-diff <to> (reference only) ---'
-git diff --no-ext-diff --no-textconv --stat '<from>' '<to>'
-git diff --no-ext-diff --no-textconv '<from>' '<to>'
+git diff --no-relative --no-ext-diff --no-textconv --stat '<from>' '<to>'
+git diff --no-relative --no-ext-diff --no-textconv '<from>' '<to>'
 echo '--- end pr-diff <to> ---'
 ```
 
@@ -267,9 +271,9 @@ declared scope to compare against.
 Compare files actually changed against the plan's declared scope.
 
 1. Get the list of all files changed in the session: run
-   `git diff --name-only '<from>' '<to>'` for each entry in `layers` and
-   deduplicate the lists. The combined diff would hide a change that a higher PR
-   undoes.
+   `git diff --no-relative --name-only '<from>' '<to>'` for each entry in
+   `layers` and deduplicate the lists. The combined diff would hide a change
+   that a higher PR undoes.
 
 2. Get the planned scope from `## Technical Specifications` (Files to Modify,
    Files to Create) and `## Stack Decomposition` Scope fields.
@@ -309,8 +313,8 @@ across branch diffs:
 
 ```bash
 # Branch N's own change, then branch N+1's
-git diff --no-ext-diff --no-textconv '<from N>' '<to N>' -- '*.ts' '*.js' | grep -E '^\+.*export '
-git diff --no-ext-diff --no-textconv '<from N+1>' '<to N+1>' -- '*.ts' '*.js' | grep -E '^\+.*import.*from'
+git diff --no-relative --no-ext-diff --no-textconv '<from N>' '<to N>' -- ':/*.ts' ':/*.js' | grep -E '^\+.*export '
+git diff --no-relative --no-ext-diff --no-textconv '<from N+1>' '<to N+1>' -- ':/*.ts' ':/*.js' | grep -E '^\+.*import.*from'
 ```
 
 Adapt grep patterns for the project's language (Python imports, Go imports, Rust
@@ -337,7 +341,7 @@ Finding: <description of the inconsistency across branches>.
 Fix: <concrete suggestion for alignment — which pattern to standardize on>
 ```
 
-## Step 9: Autonomous Fix Loop
+## Step 9: Fix Loop
 
 After all three dimensions produce findings:
 
@@ -356,28 +360,29 @@ After all three dimensions produce findings:
    ```
 
    On `STOP` (uncommitted changes, detached HEAD, unfinished rebase), report
-   `reason`, change nothing, print Step 10 and end there, without a review
-   document: writing one could replace the user's unsaved edits. When another
-   review holds the worktree, ask whether it has ended. Only after a yes, run
-   `release` as in 5 with that review's run and `begin` again. Put `remote` from
-   the result in the GitHub commands below, because the runtime would otherwise
-   use `remote.pushDefault`, which can be a fork.
+   `reason`, mark the findings `Reported` and go on to Step 10. Change nothing
+   else; the document of Step 11 is always a new file. When another review holds
+   the worktree, ask whether it has ended. Only after a yes, run `release` as in
+   5 with that review's run and `begin` again. Put `remote` from the result in
+   the GitHub commands below, because the runtime would otherwise use
+   `remote.pushDefault`, which can be a fork.
 
    **Ask before the first checkout**, always. Tests, Git hooks and content
    filters can run the branches' code with the user's access, and others may
    have pushed to them. `hooks` is null when Git would run no hooks. Otherwise
-   it gives the hook directory, its `files`, and `fromBranch`: true when a
-   checkout can change them. Find the project's test command and what it runs
-   (such as the `package.json` script) with `git show '<to>:<path>'` for each
-   branch you will fix. Then ask with AskUserQuestion, naming the branches, the
-   hooks and the test command. Say too that the fixes are pushed to `remote`,
-   and that the restack rewrites and pushes the branches above them; name those
-   branches, also when they have no finding:
+   it gives the hook directory, its `files`, the `commands` of hooks that Git's
+   configuration defines, and `fromBranch`: true when a checkout can change what
+   runs. Find the project's test command and what it runs (such as the
+   `package.json` script) with `git show '<to>:<path>'` for each branch you will
+   fix. Then ask with AskUserQuestion, naming the branches, the hooks and the
+   test command. Say too that the fixes are pushed to `remote`, and that the
+   restack rewrites and pushes the branches above them; name those branches,
+   also when they have no finding:
    - "Fix, test and push"
    - "Fix and push without tests": say that the hooks still run, if there are
      any
    - "Only report": change nothing, run `release` (see 5), mark the findings
-     `Reported`, print Step 10 and end there, without a review document
+     `Reported` and go on to Step 10
 
    If you can't ask, take "Only report". Never turn hooks off to avoid the
    question. In cycle 2, ask again only when a branch, the hooks, the command or
@@ -423,9 +428,15 @@ After all three dimensions produce findings:
    run another command, or that one after what it runs has changed, without
    asking again. Say in the summary which fixes are untested.
 
-   d. **Commit** once, naming every changed file. First run `check` from a
-   again: only `OK` means that the branch is still checked out for the commit.
-   Then check the commit:
+   d. **Commit** once, naming every changed file. First check that the stack is
+   still the reviewed one and that these files are all that the commit would
+   hold:
+
+   ```bash
+   node "${CLAUDE_PLUGIN_ROOT}/lib/session-review-layers.js" check --run '<run>' '<branch>' --file '<file>' --file '<file>'
+   ```
+
+   Commit only after `OK`, then check the commit:
 
    **Graphite:**
 
@@ -525,9 +536,10 @@ After all three dimensions produce findings:
    - **`submit`:** submit as in 4e (without `submitted`). Submit each branch at
      most once, and report a submit that fails with its status.
    - **`restore`:** when `safe` is true, return to `branch`: with the provider's
-     checkout if `inSession` is true, else with `git switch '<branch>'`. When it
-     is false, stay, give its `why` if it has one, and say which branch is
-     checked out and which one the user started on.
+     checkout if `inSession` is true, else with
+     `git switch --no-guess --no-overwrite-ignore '<branch>'`. When `safe` is
+     false, stay, give its `why` if it has one, and say which branch is checked
+     out and which one the user started on.
    - **Release** the worktree last, also after a failure:
 
      ```bash
@@ -577,6 +589,8 @@ Session Review: N issues found, M fixed (K cycles)
 
 **Verdict line:**
 
+- Any PR in `unread`, whatever was found → "Incomplete — N issues found, but
+  these PRs could not be read: <list>."
 - 0 issues → "Session is clean — all plan criteria met, no scope drift, PRs are
   coherent."
 - All fixed → "All issues resolved — N findings fixed across K cycles."
@@ -599,24 +613,34 @@ mkdir -p docs/reviews || {
 }
 ```
 
-Derive the plan slug from the resolved plan file path (from Step 1 — this may be
-`$ARGUMENTS` if provided, or the path selected via AskUserQuestion in the
-auto-detect flow):
+Derive the plan slug yourself from the file name of the plan that Step 1 chose:
+drop `.md`, and write `-` for every character that isn't a letter, a digit, `.`,
+`_` or `-`. The path itself never goes into the command:
 
 ```bash
-PLAN_SLUG=$(basename "<resolved-plan-path>" .md)
-REPORT_BASE="docs/reviews/$(date +%Y-%m-%d)-${PLAN_SLUG}-session-review"
+REPORT_BASE="docs/reviews/$(date +%Y-%m-%d)-"'<plan-slug>'"-session-review"
 REPORT_PATH="${REPORT_BASE}.md"
 REPORT_N=2
-while [ -e "$REPORT_PATH" ] || [ -L "$REPORT_PATH" ]; do
+while :; do
+  if [ ! -e "$REPORT_PATH" ] && [ ! -L "$REPORT_PATH" ]; then
+    (set -o noclobber; printf '' >"$REPORT_PATH") 2>/dev/null && break
+    if [ ! -e "$REPORT_PATH" ] && [ ! -L "$REPORT_PATH" ]; then
+      printf '[session-review] Error: could not create %s.\n' "$REPORT_PATH" >&2
+      exit 1
+    fi
+  fi
+  if [ "$REPORT_N" -gt 99 ]; then
+    printf '[session-review] Error: no free report name in docs/reviews/.\n' >&2
+    exit 1
+  fi
   REPORT_PATH="${REPORT_BASE}-${REPORT_N}.md"
   REPORT_N=$((REPORT_N + 1))
 done
 printf '%s\n' "$REPORT_PATH"
 ```
 
-Write to the printed path, which is always a new file: an earlier report from
-the same day may hold unsaved edits. Content:
+This creates the printed file, empty, so that no other review can take the name
+and no earlier report is replaced. Read it, then Write this content to it:
 
 ```markdown
 # Session Review: <plan title>
@@ -660,7 +684,7 @@ If `.ruvector/` exists and P1 or P2 findings were generated:
 1. Call ToolSearch with query `"hooks_remember"`. If not found, skip.
 2. **P1 findings:** Auto-record (no user confirmation needed).
 3. **P2 findings:** Ask via AskUserQuestion: "Record P2 session review findings
-   to memory?" with "Yes" / "No" options.
+   to memory?" with "Yes" / "No" options. If you can't ask, record none.
 4. Compose learning with context/insight/action structure, 20+ words, naming
    concrete files and the plan.
 5. Choose `type`: `context` for drift findings, `decision` for adherence or

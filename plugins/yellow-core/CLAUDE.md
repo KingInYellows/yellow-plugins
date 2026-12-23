@@ -199,7 +199,7 @@ the reference.
 - `remote-agent-provider-state.js` — active `remote-agent` provider for
   `/linear:delegate` and `/setup:all` Step 2.5
 - `compound-apply.js` — the only writer behind `/flow:compound`; start, preview,
-  apply
+  apply. One save at a time holds `docs/solutions/.compound-lock`
 - `flow-work-resume.js` — `/flow:work` resume evidence: `Flow-Work-Step`
   commit trailers for single-branch runs, the item's PR (via `gh`, never `gt`)
   for stack runs. Read-only; the command applies the repair
@@ -207,7 +207,9 @@ the reference.
   yellow-review, yellow-debt, yellow-devin and yellow-semgrep ship
   byte-identical copies
 - `session-review-layers.js` — `/flow:review`'s pinned commits and per-branch fix
-  state. It checks and records; the command edits, commits and submits
+  state. It checks and records; the command edits, commits and submits. When no
+  remote is known to be the PRs' repository it still pins, with `doubt`, and
+  refuses fixes
 - `review-report-only.js` — whether the active yellow-review supports
   `--report-only`; `/flow:work` Phase 5 skips the review unless it says so
 - `codex-target-state.js` — whether the files are still the ones Codex read;

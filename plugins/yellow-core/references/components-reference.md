@@ -86,8 +86,8 @@ pipeline.
 - `/flow:plan` — transform feature descriptions into structured plans
 - `/flow:work` — execute work plans systematically
 - `/flow:review` — session-level review of plan adherence, cross-PR coherence,
-  and scope drift, then P1 fixes applied one branch at a time through the active
-  stack provider (report only when none is ready). Falls back to `/review:pr`
+  and scope drift, then, once you agree, P1 fixes applied one branch at a time
+  through the active stack provider (report only when none is ready). Falls back to `/review:pr`
   redirect for PR number/URL/branch arguments.
 - `/flow:compound` — document a recently solved problem to compound knowledge.
   Pass `--in-pr` while on a feature branch with an open PR to draft both the
@@ -329,8 +329,9 @@ than sourced:
   what the targets hold, `preview` prints the exact text and paths from the
   agent's report with an `approve_id`, and `apply` writes that preview: solution
   docs, MEMORY.md, then `docs/CONCEPTS.md`. It refuses a target that changed,
-  resumes after a partial write and applies a preview once. Tests:
-  `tests/compound-apply.bats`
+  resumes after a partial write and applies a preview once. Two saves take
+  turns through a `.compound-lock` folder. A save that wrote nothing by itself
+  ends as `manual`. Tests: `tests/compound-apply.bats`
 - `flow-work-resume.js` — read-only resume evidence for `/flow:work`.
   `committed-steps` lists the plan steps whose `Flow-Work-Step: <plan>#<N>`
   commit trailer is on the branch since trunk (Phase 2 step 0 ticks them);
@@ -351,8 +352,11 @@ than sourced:
   yellow-debt, yellow-devin and yellow-semgrep ship byte-identical copies
   (`tests/integration/run-github-stack-runtime.test.ts`)
 - `session-review-layers.js` — `/flow:review`'s branch bookkeeping. `pin` records
-  the commits under review; `begin` names the Git hooks that would run; `check`
-  allows a checkout; `ready`, `committed`, `submitted`, `stop`, `finish` and
+  the commits under review and lists open PRs it could not read as `unread`. When
+  no remote is known to be the PRs' repository it sets `doubt` and marks every
+  PR unfixable; `begin` refuses a push address that isn't that repository and
+  names the Git hooks that would run; `check` allows a checkout, and with `--file` a commit of just
+  those files; `ready`, `committed`, `submitted`, `stop`, `finish` and
   `resume` check one branch at a time and hold the rest of a stack after a
   failure, a closed or retargeted PR, or an unreviewed local branch in it, which
   includes the ones that only the provider (`gt state`, `gh stack view`) places

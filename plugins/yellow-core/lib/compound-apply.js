@@ -17,11 +17,14 @@
  * the approved preview printed, checks every target first and never replaces a
  * file that changed. After a partial write, the same `apply` call resumes. The
  * private folder records each saved file, so one that is edited or deleted later
- * still counts as saved.
+ * still counts as saved. Two saves at once take turns, through a lock folder
+ * beside the files they write.
  *
- * Output is JSON; `preview` adds the drafts below it. Exit 0: done. 2: bad
- * input, nothing written. 3: a target changed or the preview was used already.
- * 4: partly written, see `files`.
+ * Output is JSON; `preview` adds the drafts below it. `apply` answers `written`,
+ * or `manual` when nothing was saved because the only file is a MEMORY.md that
+ * doesn't exist. Exit 0: done. 2: bad
+ * input, nothing written. 3: a target changed, the preview was used already or
+ * another save is running. 4: partly written, see `files`.
  */
 
 const { execFileSync } = require('child_process');
@@ -50,6 +53,9 @@ const MAX_REPORT = 512 * 1024;
 // Bash output is cut at 30,000 characters, and a cut preview is not a preview.
 const MAX_PREVIEW = 27000;
 const MAX_DOCS = 10;
+const LOCK = '.compound-lock';
+const LOCK_WAIT_MS = 10 * 1000;
+const LOCK_STALE_MS = 2 * 60 * 1000;
 const MAX_SLUG = 50; // as in scripts/validate-solutions.js
 
 class Refusal extends Error {
@@ -127,6 +133,7 @@ function snapshot(root) {
     for (const entry of fs.readdirSync(path.join(root, relative), {
       withFileTypes: true,
     })) {
+      if (entry.name.startsWith('.compound-')) continue; // another save's
       const child = `${relative}/${entry.name}`;
       if (entry.isDirectory()) walk(child);
       else if (entry.isFile())
@@ -230,16 +237,20 @@ function parseReport(text) {
   return { result, drafts };
 }
 
+/** Is this file name in use in a live category? */
+function nameTaken(root, name) {
+  const solutions = inRepo(root, 'docs/solutions');
+  return fs
+    .readdirSync(solutions, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && e.name !== 'archived')
+    .some((e) => fs.existsSync(path.join(solutions, e.name, name)));
+}
+
 /**
  * First free name: slug.md, then slug-2.md to slug-10.md. A name counts as
  * taken in any live category, because validate-solutions.js rejects a repeat.
  */
 function freePath(root, category, slug, taken) {
-  const solutions = inRepo(root, 'docs/solutions');
-  const live = fs
-    .readdirSync(solutions, { withFileTypes: true })
-    .filter((e) => e.isDirectory() && e.name !== 'archived')
-    .map((e) => e.name);
   const used = new Set([...taken].map((name) => path.posix.basename(name)));
   for (let n = 1; n <= 10; n += 1) {
     const suffix = n > 1 ? `-${n}` : '';
@@ -249,7 +260,7 @@ function freePath(root, category, slug, taken) {
     if (
       !used.has(name) &&
       !fs.existsSync(inRepo(root, relative)) &&
-      !live.some((folder) => fs.existsSync(path.join(solutions, folder, name)))
+      !nameTaken(root, name)
     )
       return relative;
   }
@@ -266,11 +277,15 @@ function plainTitle(value) {
     : quoted[2].replace(/\\(["\\])/g, '$1');
 }
 
-/** The frontmatter title, also when it continues on indented lines. */
+/**
+ * The frontmatter title, also when it continues on indented lines, else the
+ * first heading. Empty when there is neither.
+ */
 function titleOf(text) {
   const front = /^---\r?\n([\s\S]*?)\r?\n---\s*$/m.exec(text);
   const title = front && /^title:(.*(?:\r?\n[ \t]+\S.*)*)/m.exec(front[1]);
-  return title && plainTitle(title[1].replace(/^\s*[>|][+-]?\s*\n/, ''));
+  const plain = title && plainTitle(title[1].replace(/^\s*[>|][+-]?\s*\n/, ''));
+  return plain || plainTitle(/^# (.*)$/m.exec(text)?.[1] ?? '');
 }
 
 function planDoc(root, before, entry, draft, taken) {
@@ -293,7 +308,11 @@ function planDoc(root, before, entry, draft, taken) {
         3
       );
     const title = titleOf(current);
-    if (title !== null && title !== plainTitle(entry.title ?? ''))
+    if (!title)
+      throw new Refusal(
+        `${entry.amend} has no title to compare with "${entry.title}"`
+      );
+    if (title !== plainTitle(entry.title ?? ''))
       throw new Refusal(`${entry.amend} is not the doc "${entry.title}"`);
     if (!UPDATE.test(text.split('\n')[0]))
       throw new Refusal('an amendment starts with "## Update — YYYY-MM-DD"');
@@ -424,7 +443,8 @@ function planConcepts(root, entries) {
   const current = readText(inRepo(root, CONCEPTS));
   let text = current ?? PREAMBLE;
   const shown = [];
-  for (const { term, definition } of entries) {
+  for (const item of entries) {
+    const { term, definition } = item ?? {};
     if (
       typeof term !== 'string' ||
       !/^[^\s#][^\n\r]{0,79}$/.test(term) ||
@@ -580,6 +600,75 @@ ${drafted.replace(/\n*$/, '\n')}--- end compound-drafts ${id} ---
   return { head, body };
 }
 
+/**
+ * Run `work` while no other save writes in `folder`. The lock is a folder that
+ * holds one file named after its owner, so clearing a dead owner's lock can't
+ * remove the one that a third save took meanwhile. Editors don't take it.
+ * An owner on another host can't be asked whether it is alive, so its lock ends
+ * by age. `work` gets a function that tells whether this save still has it.
+ */
+function withLock(folder, work) {
+  const id = randomBytes(6).toString('hex');
+  const name = `${os.hostname()}.${process.pid}.${id}`;
+  const lock = path.join(folder, LOCK);
+  const own = path.join(folder, `.compound-${id}.lock`);
+  const drop = (owner) => {
+    fs.rmSync(path.join(lock, owner), { force: true });
+    try {
+      fs.rmdirSync(lock);
+    } catch {
+      // Gone, or another save has it already.
+    }
+  };
+  const dead = (owner) => {
+    const [, host, pid] = /^(.*)\.(\d+)\.[0-9a-f]+$/.exec(owner) || [];
+    try {
+      const { mtimeMs } = fs.statSync(path.join(lock, owner));
+      if (host !== os.hostname()) return Date.now() - mtimeMs > LOCK_STALE_MS;
+      process.kill(Number(pid), 0);
+      return false;
+    } catch (error) {
+      return error.code === 'ESRCH';
+    }
+  };
+  fs.mkdirSync(own, { mode: 0o700 });
+  try {
+    fs.writeFileSync(path.join(own, name), '');
+    for (const end = Date.now() + LOCK_WAIT_MS; ; ) {
+      try {
+        // This replaces an empty folder, never one that names an owner.
+        fs.renameSync(own, lock);
+        break;
+      } catch (error) {
+        if (!['ENOTEMPTY', 'EEXIST', 'EPERM'].includes(error.code)) throw error;
+      }
+      if (Date.now() > end)
+        throw new Refusal(
+          `another save is running (${lock}); run the same command again`,
+          3
+        );
+      let owners = [];
+      try {
+        owners = fs.readdirSync(lock);
+      } catch {
+        // Released just now.
+      }
+      const stale = owners.filter(dead);
+      stale.forEach(drop);
+      if (stale.length === 0)
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    }
+  } catch (error) {
+    fs.rmSync(own, { recursive: true, force: true });
+    throw error;
+  }
+  try {
+    return work(() => fs.existsSync(path.join(lock, name)));
+  } finally {
+    drop(name);
+  }
+}
+
 /** Publish whole files only, and never over a file that must not exist. */
 function publish(target, content, fresh, check) {
   fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -590,8 +679,8 @@ function publish(target, content, fresh, check) {
   const mode = fresh ? 0o644 : fs.statSync(target).mode & 0o777;
   try {
     fs.writeFileSync(temp, content, { flag: 'wx', mode });
-    // Look again as late as possible, so an earlier change by another writer is
-    // kept. One made between this check and the rename is still lost.
+    // Look again as late as possible, so an earlier change by a writer without
+    // the lock is kept. One made between this check and the rename is lost.
     check();
     if (!fresh) fs.renameSync(temp, target);
     else {
@@ -614,7 +703,14 @@ function publish(target, content, fresh, check) {
 }
 
 function apply(options) {
-  const { dir, root } = openDir(options.dir);
+  const opened = openDir(options.dir);
+  const folder = inRepo(opened.root, 'docs/solutions');
+  return withLock(folder, (held) =>
+    applyLocked(opened, options, { folder, held })
+  );
+}
+
+function applyLocked({ dir, root }, options, lock) {
   const done = path.join(dir, 'applied');
   if (fs.existsSync(done))
     throw new Refusal('this preview was already applied', 3);
@@ -636,7 +732,13 @@ function apply(options) {
     if (digest === sha(step.content)) return 'written';
     if (recorded.has(sha(step.path)))
       return current === null ? 'deleted' : 'edited';
-    return digest === step.before ? 'pending' : 'changed';
+    if (digest !== step.before) return 'changed';
+    // validate-solutions.js rejects a name that another category has.
+    const twin =
+      step.kind === 'solution' &&
+      step.action === 'create' &&
+      nameTaken(root, path.basename(step.path));
+    return twin ? 'changed' : 'pending';
   };
   const isSaved = (f) => ['written', 'edited', 'deleted'].includes(f.state);
   let unreadable;
@@ -651,7 +753,8 @@ function apply(options) {
   });
   const report = (code, detail) => {
     const some = files.some(isSaved);
-    const status = code === 0 ? 'written' : some ? 'partial' : 'refused';
+    const saved = some ? 'written' : 'manual';
+    const status = code === 0 ? saved : some ? 'partial' : 'refused';
     return { code: code && some ? 4 : code, head: { status, detail, files } };
   };
   if (unreadable) return report(3, unreadable);
@@ -667,11 +770,22 @@ function apply(options) {
     return report(3, 'a saved file was deleted; do not preview again');
   for (const [i, step] of steps.entries()) {
     if (files[i].state !== 'pending') continue;
-    try {
+    const write = (held) =>
       publish(locate(step), step.content, step.before === null, () => {
+        if (!lock.held() || !held()) throw new Error('another save took over');
         if (stateOf(step) !== 'pending')
           throw new Error('changed since the preview');
       });
+    try {
+      // Another worktree can link to the same MEMORY.md.
+      // Its own link can lead to the folder that this save has locked already.
+      const folder = path.dirname(step.path);
+      if (
+        step.kind === 'memory' &&
+        fs.realpathSync(folder) !== fs.realpathSync(lock.folder)
+      )
+        withLock(folder, write);
+      else write(lock.held);
       files[i].state = 'written';
       recorded.add(sha(step.path));
       try {
