@@ -68,7 +68,8 @@ Response:
 Notes:
 
 - **No `idempotent` field** — V3 does not support idempotent session creation.
-  Implement dedup by checking for active sessions with matching `title`.
+  Implement dedup by checking for active sessions with the same Linear issue tag
+  (`tags` filter), or with a matching `title` when there is no such tag.
 - `acus_consumed` starts at 0.0 on creation.
 - `pull_requests` is an empty array on creation.
 

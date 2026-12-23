@@ -657,3 +657,27 @@ run_preview_block_text() {
   [ ! -e "$packet_dir" ]
   [ -d "$repo/.git/tmp" ]
 }
+
+@test "the Devin hand-off puts its options before the delimiter and the packet after it" {
+  devin=$(awk '/^\*\*Devin\*\*:/{on=1} /^\*\*agy\.\*\*/{exit} on' "$DELEGATE_MD" | tr '\n' ' ')
+  [[ "$devin" == *'`--tags linear,<issue-id-lowercase> --`, a space, and the packet text'* ]]
+}
+
+@test "the packet starts with the issue line, so session titles differ per issue" {
+  first=$(awk '/^Build the packet/{f=1} f && on {print; exit} f && /^```text$/{on=1}' "$DELEGATE_MD")
+  [ "$first" = 'Issue: <issue-id> — <title>' ]
+}
+
+@test "the Devin packet limit leaves room for the context /devin:delegate adds" {
+  flat=$(tr '\n' ' ' <"$DELEGATE_MD")
+  [[ "$flat" == *'at most 8000 characters, or 7000 for Devin'* ]]
+  # The wrapper itself, a 255-character branch and a 300-character remote.
+  wrapper=$(awk '/^```text$/{on=1;next} /^```$/{on=0} on' "$PLUGIN_DIR/../yellow-devin/commands/devin/delegate.md" | wc -m)
+  [ "$wrapper" -gt 100 ]
+  [ $((7000 + wrapper + 255 + 300)) -le 8000 ]
+}
+
+@test "--provider together with an issue ID is spelled out" {
+  flat=$(tr '\n' ' ' <"$DELEGATE_MD")
+  [[ "$flat" == *'may stand before or after the issue ID. Take the flag and its value out; what is left is the issue ID.'* ]]
+}
