@@ -57,7 +57,7 @@ the following triggers:
 | Trigger Type          | Configuration                                                                                                                                                                | Rationale                                                            |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
 | **Pull Request**      | Broad path filters: plugins, catalog, schemas, scripts, packages, docs, plans, and most source, config and Markdown extensions. See `on.pull_request.paths` in the workflow. | The flow-namespace and council-roster validators scan the whole repo |
-| **Push to Main**      | The same globs, except that `.changeset/**` is excluded                                                                                                                      | Post-merge validation                                                |
+| **Push to Main**      | The same globs, except that `.changeset/**` and `plans/**` are excluded                                                                                                      | Post-merge validation                                                |
 | **Workflow Dispatch** | Manual trigger                                                                                                                                                               | On-demand validation                                                 |
 
 **Concurrency Control:**

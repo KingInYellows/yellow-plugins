@@ -816,7 +816,7 @@ for unification (YAGNI).
 
 ## Local vs Remote Validator Divergence
 
-Yellow-plugins runs two local validation passes: `pnpm validate:plugins`
+Yellow-plugins checks manifests in two passes: locally, `pnpm validate:plugins`
 checks plugin-specific rules in `scripts/validate-plugin.js` (path existence,
 hook script sanity, userConfig allowlist, `hooks/hooks.json` presence
 check), and
