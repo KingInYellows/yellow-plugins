@@ -106,7 +106,9 @@ comment() {
   text=$(redact <"$file")
   # Devin reads a comment only when the mention comes first.
   case "$text" in '@devin '*) ;; *) text="@devin $text" ;; esac
-  printf '%s\n' "$text" | gh pr comment "$pr" --repo "$repo" --body-file - || exit 1
+  # Overwrite the file first, so that a failed post keeps no token on disk.
+  printf '%s\n' "$text" >"$file" || exit 1
+  gh pr comment "$pr" --repo "$repo" --body-file - <"$file" || exit 1
   discard "$file"
 }
 

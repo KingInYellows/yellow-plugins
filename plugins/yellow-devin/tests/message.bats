@@ -103,9 +103,9 @@ SH
   [ ! -e "$FILE" ]
 
   FILE=$(bash "$SCRIPT" allocate)
-  printf '@devin fix it\n' >"$FILE"
+  printf '@devin fix cog_abc\n' >"$FILE"
   GH_EXIT=1 run bash "$SCRIPT" comment "$FILE" 12 acme/app
   [ "$status" -eq 1 ]
-  [ "$(cat "$T/comment")" = '@devin fix it' ]
-  [ -f "$FILE" ]
+  [ "$(cat "$T/comment")" = '@devin fix ***REDACTED***' ]
+  [ "$(cat "$FILE")" = '@devin fix ***REDACTED***' ]
 }

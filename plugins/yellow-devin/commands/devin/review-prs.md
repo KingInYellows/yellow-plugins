@@ -499,8 +499,9 @@ explanation and are confident dismissal is appropriate.
    - If truncated, append: "... (truncated — see PR comments for full details)"
 
    Findings quote code and comments, so the text never goes into a shell
-   command. Allocate a file and write the message to the printed path with the
-   `Write` tool:
+   command. Replace every `cog_...` or `apk_...` token in the text with
+   `***REDACTED***` before each write, edits included. Allocate a file and write
+   the message to the printed path with the `Write` tool:
 
    ```bash
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/devin-message.sh" allocate
@@ -578,8 +579,8 @@ automatically responds to PR comments as long as the session is not archived.
 
 2. **Write the comment to a file.** Use the `allocate` command from Option 2 and
    the `Write` tool. After a 403 from Option 2, write the comment over the same
-   file instead. The script redacts `cog_` and `apk_` tokens when it posts;
-   leave them out of the preview too.
+   file instead. Redact tokens before each write, as in Option 2; the script
+   redacts again when it posts.
 
 3. **Preview** via AskUserQuestion. If the session is archived, include a
    warning in the prompt:
