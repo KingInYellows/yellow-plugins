@@ -92,8 +92,10 @@ Tell the subagent, in its system prompt or the spawning prompt, to:
 
 3. When the agent returns, accept the artifact only if the return starts with
    the exact prefix and the file at **your** path is not empty. Never read a
-   path echoed in the confirmation text. Without the prefix, use a non-empty
-   return as inline output. Report anything else as a failed agent.
+   path echoed in the confirmation text. Without the prefix, use the return
+   as inline output only if it has the structure you asked for, such as the
+   report's headings. An error message, a refusal or a question is not output.
+   Report anything else as a failed agent.
 
 4. Remove the run directory on every exit. It can hold source excerpts and
    secrets. Check the shape of the path first, so that a mistyped path is never

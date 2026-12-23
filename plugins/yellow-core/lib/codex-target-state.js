@@ -117,7 +117,7 @@ function scratchInside(root) {
   if (path.isAbsolute(relative) || relative.split(path.sep)[0] === '..')
     return false;
   // The directories that codex-propose.sh and /flow:work create there.
-  return ['codex-propose-XXXXXX/', 'flow-work-codex-XXXXXX/'].some(
+  return ['codex-propose-XXXXXX/', 'flow-work-XXXXXX/'].some(
     (name) =>
       git(['check-ignore', '-q', '--', `${base}/${name}`], root).status !== 0
   );
