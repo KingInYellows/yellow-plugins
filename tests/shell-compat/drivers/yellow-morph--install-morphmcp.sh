@@ -225,7 +225,15 @@ printf 'fast_child_left=[%s]\n' "$(find "$CLAUDE_PLUGIN_DATA" -maxdepth 1 -name 
 printf '#!/bin/sh\nprintf run > "%s/stray-npm"\n' "$TMPD" >| "$TMPD/shim/npm"
 # shellcheck disable=SC2016 # The hook copy expands these.
 sed -e 's/^disown$/disown; printf 1 >"$CLAUDE_PLUGIN_DATA\/.install.lock\/new"; mv "$CLAUDE_PLUGIN_DATA\/.install.lock\/new" "$CLAUDE_PLUGIN_DATA\/.install.lock\/pid"/' \
-  -e 's/-le 50 /-le 5 /' -e 's/^json_exit$/while kill -0 "$sub_pid" 2>\/dev\/null; do sleep 0.1; done; json_exit/' \
+  -e 's/-le 600 /-le 5 /' -e 's/^json_exit$/while kill -0 "$sub_pid" 2>\/dev\/null; do sleep 0.1; done; json_exit/' \
   "$REPO_ROOT/plugins/yellow-morph/hooks/scripts/prewarm-morph.sh" >| "$TMPD/slowhook/prewarm.sh"
 ( PATH="$TMPD/shim:$PATH"; bash "$TMPD/slowhook/prewarm.sh" </dev/null >/dev/null 2>&1 )
 printf 'other_owner_npm=%s other_owner_pid=%s\n' "$([ -e "$TMPD/stray-npm" ] && printf run || printf no)" "$(cat "$lk/pid")"
+rm -rf "$lk"
+# A hook that dies before the handoff: the child gives up at once, without npm.
+# shellcheck disable=SC2016 # The hook copy expands these.
+sed -e 's/^disown$/disown; printf %s "$sub_pid" >"$TMPD\/orphan"; kill -9 $$/' \
+  "$REPO_ROOT/plugins/yellow-morph/hooks/scripts/prewarm-morph.sh" >| "$TMPD/slowhook/prewarm.sh"
+( PATH="$TMPD/shim:$PATH"; bash "$TMPD/slowhook/prewarm.sh" </dev/null; : ) >/dev/null 2>&1
+for _ in 1 2 3 4 5; do kill -0 "$(cat "$TMPD/orphan")" 2>/dev/null || break; sleep 1; done
+printf 'no_handoff_npm=%s no_handoff_left=[%s]\n' "$([ -e "$TMPD/stray-npm" ] && printf run || printf no)" "$(find "$CLAUDE_PLUGIN_DATA" -maxdepth 1 -name '.install.lock*' -print)"

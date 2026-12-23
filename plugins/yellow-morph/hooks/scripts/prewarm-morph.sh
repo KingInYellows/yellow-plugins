@@ -82,12 +82,17 @@ fi
   # Wait until the parent has put this child's pid in the lock (below). Released
   # earlier, the lock could be another install's when the parent writes. With no
   # handoff the lock names a dead owner, so leave the install to start-morph.sh.
-  # Any other pid there is another install's lock, not this child's.
+  # Any other pid there is another install's lock, not this child's. Give up only
+  # once the parent is gone, so that it can never write after the release. The
+  # hook timeout ends the parent long before the 60 s limit, which is for a pid
+  # that the OS has reused.
   me=${BASHPID:-$(sh -c 'echo "$PPID"')}
-  tries=0
+  tries=0 gone=
   until [ "$(cat "${CLAUDE_PLUGIN_DATA}/.install.lock/pid" 2>/dev/null)" = "$me" ]; do
+    [ -z "$gone" ] || exit 0
+    kill -0 "$$" 2>/dev/null || { gone=1; continue; } # One last look.
     tries=$((tries + 1))
-    [ "$tries" -le 50 ] || exit 0
+    [ "$tries" -le 600 ] || exit 0
     sleep 0.1
   done
   if ! yellow_morph_do_install; then
@@ -100,8 +105,8 @@ disown
 # acquire_install_lock wrote $$ (parent's PID) to the lock's pid file; the
 # parent is about to exit. Overwrite with $! (the subshell's PID, captured
 # in the parent — works on bash 3.2 unlike $BASHPID) so any concurrent
-# stale-lock check sees a live owner. Only while the lock is still this one: a
-# child that gave up waiting has released it.
+# stale-lock check sees a live owner. Only while the lock is still this one: the
+# child keeps it until this process has ended.
 if [ "$(yellow_morph_inode "${CLAUDE_PLUGIN_DATA}/.install.lock/pid")" = "$_YELLOW_MORPH_LOCK_INODE" ]; then
   printf '%s' "$sub_pid" > "${CLAUDE_PLUGIN_DATA}/.install.lock/pid" 2>/dev/null || true
 fi
