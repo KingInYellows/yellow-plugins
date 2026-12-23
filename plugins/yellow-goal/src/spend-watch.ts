@@ -37,14 +37,20 @@ export function isOverBudget(
 }
 
 /**
- * How a `run.spend` type field looks on a raw line without its whitespace. Text
- * inside another string value has escaped quotes, so it does not match.
+ * A `run.spend` type field on a raw line whose whitespace runs are single
+ * spaces. Text inside another string value has escaped quotes, so it does not
+ * match. A nested field does match: on a line that cannot be parsed, stopping
+ * the run early is safer than missing a spend.
  */
-const SPEND_TYPE = '"type":"run.spend"';
+const SPEND_TYPE = /"type" ?: ?"run\.spend"/;
+const SPEND_TYPE_MAX_LENGTH = '"type" : "run.spend"'.length;
 
-function withoutWhitespace(line: string): string {
-  return line.replace(/[ \t\r\n]+/g, '');
+function collapseWhitespace(line: string): string {
+  return line.replace(/[ \t\r\n]+/g, ' ');
 }
+
+/** Strict like the framer, so a garbled record is never read as a spend. */
+const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /** Stands in for a spend record that cannot be read: a success of unknown
  *  cost, which is over any checked budget. */
@@ -70,12 +76,12 @@ export class SpendWatch {
   }
 
   /**
-   * Never throws. A line that is oversized or not JSON is skipped, because
+   * Never throws. A line that is oversized or not valid JSON is skipped, because
    * garbage alone must not end an approved run, unless it names the spend
    * type. Then it counts as a spend of unknown cost.
    */
   push(chunk: Buffer): void {
-    // latin1 keeps one character per byte; the fields read here are ASCII.
+    // latin1 keeps one character per byte, also across a split chunk.
     const lines = chunk.toString('latin1').split('\n');
     const rest = lines.pop() ?? '';
     for (const line of lines) {
@@ -93,22 +99,22 @@ export class SpendWatch {
     this.pending += part;
     if (!this.skipping && this.pending.length <= this.maxRecordBytes) return;
     this.skipping = true;
-    this.pending = withoutWhitespace(this.pending);
+    this.pending = collapseWhitespace(this.pending);
     // Counted at once, because the line may never end.
-    if (!this.skippedSpend && this.pending.includes(SPEND_TYPE)) {
+    if (!this.skippedSpend && SPEND_TYPE.test(this.pending)) {
       this.skippedSpend = true;
       this.readSpend(UNREADABLE_SPEND);
     }
     // Keep just enough to find a type value split across chunks.
-    this.pending = this.pending.slice(1 - SPEND_TYPE.length);
+    this.pending = this.pending.slice(1 - SPEND_TYPE_MAX_LENGTH);
   }
 
   private readLine(line: string): void {
     let record: unknown;
     try {
-      record = JSON.parse(line);
+      record = JSON.parse(utf8.decode(Buffer.from(line, 'latin1')));
     } catch {
-      if (withoutWhitespace(line).includes(SPEND_TYPE))
+      if (SPEND_TYPE.test(collapseWhitespace(line)))
         this.readSpend(UNREADABLE_SPEND);
       return;
     }

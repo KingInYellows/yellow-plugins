@@ -63,6 +63,7 @@ const MAX_DIAGNOSTIC_STRING = 200;
 /** Bounds the redaction work on untrusted text, in characters. */
 const MAX_REDACT_LENGTH = 16_384;
 const REDACTED = '[REDACTED]';
+const TOO_LONG = '[withheld: too long to redact]';
 /** Shorter values, such as a flag set to `1`, are not credentials. */
 const MIN_SECRET_LENGTH = 8;
 
@@ -114,22 +115,24 @@ function secretValues(env: NodeJS.ProcessEnv): string[] {
     .sort((a, b) => b.length - a.length);
 }
 
-/** One line of engine text without the credentials in `env` or known shapes. */
+/**
+ * One line of engine text without the credentials in `env` or known shapes, and
+ * without the `---` that could close the fence a command shows it in. Text over
+ * the limit is withheld: a cut could leave part of a credential that no pattern
+ * matches any more.
+ */
 export function redactSecrets(
   text: string,
   env: NodeJS.ProcessEnv = {}
 ): string {
   let redacted = toOneLine(text);
-  if (redacted.length > MAX_REDACT_LENGTH) {
-    // Drop the last word too, since the cut may have split a credential.
-    redacted = redacted.slice(0, MAX_REDACT_LENGTH);
-    redacted = `${redacted.slice(0, redacted.lastIndexOf(' ') + 1)}...`;
-  }
+  if (redacted.length > MAX_REDACT_LENGTH) return TOO_LONG;
   for (const value of secretValues(env))
     redacted = redacted.replaceAll(value, REDACTED);
   for (const pattern of SECRET_PATTERNS)
     redacted = redacted.replace(pattern, REDACTED);
-  return redacted;
+  // Last, because the private key patterns need their dashes.
+  return redacted.replace(/-{3,}/g, '--');
 }
 
 /** How much of the end of the engine's stderr {@link describeEngineStderr} reads. */
@@ -288,13 +291,6 @@ const CODE_TABLE: Record<GoalErrorCode, CodeDefaults> = {
 const APPROVED_RUN_RECOVERY_ACTION =
   'Do not retry with this approval: it may be used and money spent. Check the spend ledger and bundle, and report any protocol error, before a run with a new approval.';
 
-/** Codes that prove the engine never got as far as reading the approval. */
-const RUN_NEVER_STARTED: readonly GoalErrorCode[] = [
-  'GOAL_ENGINE_MISSING',
-  'GOAL_ENGINE_UNRUNNABLE',
-  'GOAL_ENGINE_USAGE_ERROR',
-];
-
 export class GoalEngineError extends Error {
   readonly code: GoalErrorCode;
   readonly retryable: boolean;
@@ -331,9 +327,10 @@ export class GoalEngineError extends Error {
     this.engineStderr = extras.engineStderr;
   }
 
-  /** This error as reported once the approved run had been started. */
+  /** This error as reported once the approved run's process had started. */
   afterApprovedStart(engineStderr: string | undefined): GoalEngineError {
-    if (RUN_NEVER_STARTED.includes(this.code)) return this;
+    // The engine rejects its arguments before it reads the approval.
+    if (this.code === 'GOAL_ENGINE_USAGE_ERROR') return this;
     return new GoalEngineError(
       this.code,
       this.message,

@@ -785,6 +785,14 @@ async function handleRealRun() {
     return handleViolationRun(mode, start(), event);
   }
 
+  // Runs until it is cancelled, before or after its first event.
+  if (mode === 'wait' || mode === 'wait-before-start') {
+    if (mode === 'wait') await writeOut(serializeRecords([start()]));
+    await raceSignalOrTimeout(20_000);
+    await writeStderr({ code: 'RUN_CANCELLED', message: 'fake cancel' });
+    process.exit(1);
+  }
+
   let records = [];
   let stderrError = null;
   let exitCode = 0;
@@ -1219,6 +1227,19 @@ async function handleRun() {
 }
 
 // ---------------------------------------------------------------------------
+
+// FAKE_PROVIDER_LEAK_VERB makes one step fail with the forwarded API key in
+// its error message.
+if (
+  process.env.FAKE_PROVIDER_LEAK_VERB ===
+  args.slice(0, 2).join(' ').replace(/ --.*/, '')
+) {
+  await writeStderr({
+    code: 'INTERNAL',
+    message: `rejected ${process.env.ANTHROPIC_API_KEY}`,
+  });
+  process.exit(1);
+}
 
 switch (args[0]) {
   case 'version':

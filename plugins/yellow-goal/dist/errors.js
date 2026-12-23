@@ -8,6 +8,7 @@ const MAX_DIAGNOSTIC_STRING = 200;
 /** Bounds the redaction work on untrusted text, in characters. */
 const MAX_REDACT_LENGTH = 16_384;
 const REDACTED = '[REDACTED]';
+const TOO_LONG = '[withheld: too long to redact]';
 /** Shorter values, such as a flag set to `1`, are not credentials. */
 const MIN_SECRET_LENGTH = 8;
 /** Credential shapes, after yellow-core's `compound-staging.sh`. */
@@ -52,19 +53,22 @@ function secretValues(env) {
         .filter((value) => value.length >= MIN_SECRET_LENGTH)
         .sort((a, b) => b.length - a.length);
 }
-/** One line of engine text without the credentials in `env` or known shapes. */
+/**
+ * One line of engine text without the credentials in `env` or known shapes, and
+ * without the `---` that could close the fence a command shows it in. Text over
+ * the limit is withheld: a cut could leave part of a credential that no pattern
+ * matches any more.
+ */
 function redactSecrets(text, env = {}) {
     let redacted = toOneLine(text);
-    if (redacted.length > MAX_REDACT_LENGTH) {
-        // Drop the last word too, since the cut may have split a credential.
-        redacted = redacted.slice(0, MAX_REDACT_LENGTH);
-        redacted = `${redacted.slice(0, redacted.lastIndexOf(' ') + 1)}...`;
-    }
+    if (redacted.length > MAX_REDACT_LENGTH)
+        return TOO_LONG;
     for (const value of secretValues(env))
         redacted = redacted.replaceAll(value, REDACTED);
     for (const pattern of SECRET_PATTERNS)
         redacted = redacted.replace(pattern, REDACTED);
-    return redacted;
+    // Last, because the private key patterns need their dashes.
+    return redacted.replace(/-{3,}/g, '--');
 }
 /** How much of the end of the engine's stderr {@link describeEngineStderr} reads. */
 exports.STDERR_TAIL_BYTES = 16_384;
@@ -201,12 +205,6 @@ const CODE_TABLE = {
 /** Replaces the per-code advice once an approved run has been started: a
  *  retry would need a new approval and could spend twice. */
 const APPROVED_RUN_RECOVERY_ACTION = 'Do not retry with this approval: it may be used and money spent. Check the spend ledger and bundle, and report any protocol error, before a run with a new approval.';
-/** Codes that prove the engine never got as far as reading the approval. */
-const RUN_NEVER_STARTED = [
-    'GOAL_ENGINE_MISSING',
-    'GOAL_ENGINE_UNRUNNABLE',
-    'GOAL_ENGINE_USAGE_ERROR',
-];
 class GoalEngineError extends Error {
     code;
     retryable;
@@ -236,9 +234,10 @@ class GoalEngineError extends Error {
         this.localCause = extras.localCause;
         this.engineStderr = extras.engineStderr;
     }
-    /** This error as reported once the approved run had been started. */
+    /** This error as reported once the approved run's process had started. */
     afterApprovedStart(engineStderr) {
-        if (RUN_NEVER_STARTED.includes(this.code))
+        // The engine rejects its arguments before it reads the approval.
+        if (this.code === 'GOAL_ENGINE_USAGE_ERROR')
             return this;
         return new GoalEngineError(this.code, this.message, { ...this, engineStderr: this.engineStderr ?? engineStderr }, { retryable: false, recoveryAction: APPROVED_RUN_RECOVERY_ACTION });
     }
