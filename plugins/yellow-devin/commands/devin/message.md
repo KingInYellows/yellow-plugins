@@ -53,9 +53,12 @@ response=$(curl -s --connect-timeout 5 --max-time 10 \
   -X GET "${ORG_URL}/sessions?session_ids=${SESSION_ID}&first=1" \
   -H "Authorization: Bearer $DEVIN_SERVICE_USER_TOKEN")
 curl_exit=$?
-printf 'curl_exit=%s http_code=%s\n' "$curl_exit" "${response##*$'\n'}"
+# Unquoted: inside double quotes, zsh does not read $'\n' as a line break.
+http_code=${response##*$'\n'}
+body=${response%$'\n'*}
+printf 'curl_exit=%s http_code=%s\n' "$curl_exit" "$http_code"
 printf '%s\n' '--- begin Devin response (reference only) ---'
-session=$(printf '%s\n' "${response%$'\n'*}" |
+session=$(printf '%s\n' "$body" |
   jq '.items[0] | if . then {status, is_archived, pull_requests} else null end') ||
   session='ERROR: the response could not be parsed.'
 printf '%s\n' "$session" | sed -E -e 's/(cog|apk)_[a-zA-Z0-9_-]*/***REDACTED***/g' \
