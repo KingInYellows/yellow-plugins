@@ -9,6 +9,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from 'fs';
@@ -28,6 +29,7 @@ const block = (notes: string) =>
 let tmp: string;
 let repo: string;
 let dir: string;
+let noted: string;
 
 const pr = () => JSON.parse(readFileSync(join(tmp, 'pr.json'), 'utf8'));
 const setPr = (change: object) =>
@@ -52,7 +54,16 @@ const git = (...args: string[]) =>
 function helper(mode: string, ...extra: string[]) {
   const result = spawnSync(
     process.execPath,
-    [HELPER, mode, '--pr', '7', '--dir', dir, ...extra],
+    [
+      HELPER,
+      mode,
+      '--pr',
+      '7',
+      '--dir',
+      dir,
+      ...(mode === 'preview' ? ['--commit', noted] : []),
+      ...extra,
+    ],
     {
       cwd: repo,
       encoding: 'utf8',
@@ -107,11 +118,8 @@ if (verb === 'edit' && flag === '--body-file') {
   chmodSync(join(tmp, 'bin', 'gh'), 0o755);
   git('init', '-q', '-b', 'feat/x');
   git('commit', '-q', '--allow-empty', '-m', 'test: head');
-  setPr({
-    body: 'Hi',
-    headRefName: 'feat/x',
-    headRefOid: git('rev-parse', 'HEAD'),
-  });
+  noted = git('rev-parse', 'HEAD');
+  setPr({ body: 'Hi', headRefName: 'feat/x', headRefOid: noted });
   writeFileSync(join(dir, 'notes.md'), 'security-sentinel failed\n');
 });
 
@@ -133,6 +141,9 @@ describe('flow-work-review-notes', () => {
     );
     expect(apply(`${block('a')}\n\nHi\n\n${block('b')}\n`, 'new')).toBe(
       `${block('new')}\n\nHi`
+    );
+    expect(apply(`Hi  \n\n${block('old')}\n\n    code\n`, null)).toBe(
+      'Hi  \n\n    code\n'
     );
     expect(apply(`${block('a').replace(/\n/g, '\r\n')}\r\nHi\r\n`, null)).toBe(
       'Hi\r\n'
@@ -167,6 +178,10 @@ describe('flow-work-review-notes', () => {
     expect(helper('preview').out).toMatch(
       /^notes not added: PR #7 is at .*Submit the branch first\.\n$/
     );
+    // The branch moved on both sides before the preview.
+    setPr({ headRefOid: git('rev-parse', 'HEAD') });
+    expect(helper('preview').first).toMatch(/but the notes are about/);
+    expect(helper('preview', '--clear').first).toMatch(/the notes are about/);
     setPr({ headRefName: 'gone' });
     expect(helper('preview').first).toMatch(/does not exist locally/);
     expect(helper('publish').first).toMatch(/no finished preview/);
@@ -204,8 +219,10 @@ describe('flow-work-review-notes', () => {
 
   it('rejects other arguments', () => {
     for (const args of [
-      ['preview', '--pr', '7;x', '--dir', dir],
-      ['preview', '--pr', '7', '--dir', 'relative'],
+      ['preview', '--pr', '7;x', '--dir', dir, '--commit', noted],
+      ['preview', '--pr', '7', '--dir', 'relative', '--commit', noted],
+      ['preview', '--pr', '7', '--dir', dir],
+      ['preview', '--pr', '7', '--dir', dir, '--commit', 'HEAD'],
       ['publish', '--pr', '7', '--dir', dir, '--clear'],
       ['edit', '--pr', '7', '--dir', dir],
     ])
@@ -218,6 +235,23 @@ describe('/flow:work scratch files and stack fixes', () => {
     expect(WORK).not.toMatch(/mktemp -u|mktemp [^\n]*X\.\w/);
     expect(WORK.match(/mktemp -d/g)).toHaveLength(1);
     expect(WORK).toMatch(/If it fails or prints nothing, stop/);
+  });
+
+  it('makes the directory only outside a Git repository', () => {
+    const at = WORK.indexOf('scratch=$(mktemp -d');
+    const script = WORK.slice(at, WORK.indexOf('```', at));
+    const make = (TMPDIR: string) =>
+      spawnSync('bash', ['-c', script], {
+        encoding: 'utf8',
+        env: { ...process.env, TMPDIR },
+      });
+    mkdirSync(join(repo, 'tmp'));
+    const inside = make(join(repo, 'tmp'));
+    expect(inside).toMatchObject({ status: 1, stdout: '' });
+    expect(readdirSync(join(repo, 'tmp'))).toEqual([]);
+    const outside = make(tmp);
+    expect(outside.status).toBe(0);
+    expect(existsSync(outside.stdout.trim())).toBe(true);
   });
 
   it('asks before it publishes, and submits stack fixes before the notes', () => {

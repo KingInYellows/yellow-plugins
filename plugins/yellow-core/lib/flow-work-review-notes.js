@@ -4,7 +4,8 @@
 /**
  * flow-work-review-notes.js — put `/flow:work`'s review notes in a PR body.
  *
- * Usage: node flow-work-review-notes.js preview --pr <N> --dir <dir> [--clear]
+ * Usage: node flow-work-review-notes.js preview --pr <N> --dir <dir>
+ *          --commit <sha> [--clear]
  *        node flow-work-review-notes.js publish --pr <N> --dir <dir>
  *
  * `preview` reads <dir>/notes.md, builds the new body and prints the change as
@@ -21,8 +22,8 @@
  *   notes added          publish: the PR body was edited
  *   notes not added: …   either: nothing was edited (exit status 1)
  *
- * Nothing is added when the PR's head is not the tip of the local branch: the
- * notes would then describe code that the PR does not have.
+ * Nothing is added unless <sha>, the full commit that the notes are about, is
+ * both the PR's head and the tip of the local branch.
  */
 
 const { spawnSync } = require('child_process');
@@ -31,6 +32,9 @@ const path = require('path');
 
 const START = '<!-- flow:work review notes: start -->';
 const END = '<!-- flow:work review notes: end -->';
+
+const BLANK_START = /^(?:[ \t]*\r?\n)+|^[ \t]+$/;
+const BLANK_END = /(?:\r?\n[ \t]*)+$|^\s+$/;
 
 function run(bin, args) {
   const result = spawnSync(bin, args, {
@@ -68,7 +72,7 @@ function withNotes(body, notes) {
   const blocks = markedBlocks(body);
   if (blocks.length === 0) {
     if (!block) return body;
-    const text = body.trimEnd();
+    const text = body.replace(BLANK_END, '');
     return text ? `${text}\n\n${block}\n` : `${block}\n`;
   }
   let result = body;
@@ -77,11 +81,14 @@ function withNotes(body, notes) {
     const keep = block && index === blocks.length - 1;
     const before = result.slice(0, start);
     const after = result.slice(end);
-    result = keep
-      ? before + block + after
-      : before.trimEnd() +
-        (before.trim() && after.trim() ? '\n\n' : '') +
-        after.trimStart();
+    if (keep) {
+      result = before + block + after;
+      return;
+    }
+    // Drop only blank lines, so that the indentation of the next line stays.
+    const head = before.replace(BLANK_END, '');
+    const tail = after.replace(BLANK_START, '');
+    result = head + (head && tail ? '\n\n' : '') + tail;
   });
   return result;
 }
@@ -146,7 +153,7 @@ function quotedDiff(dir, before, after) {
   ].join('\n');
 }
 
-function preview(pr, dir, clear) {
+function preview(pr, dir, commit, clear) {
   const prepared = path.join(dir, 'prepared.json');
   fs.mkdirSync(dir, { recursive: true });
   fs.rmSync(prepared, { force: true });
@@ -165,6 +172,10 @@ function preview(pr, dir, clear) {
       throw new Error('the notes contain a marker comment.');
   }
   const { body, headRefOid } = readPr(pr);
+  if (headRefOid !== commit)
+    throw new Error(
+      `PR #${pr} is at ${headRefOid.slice(0, 12)}, but the notes are about ${commit.slice(0, 12)}.`
+    );
   const next = withNotes(body, notes);
   if (next === body) return 'notes unchanged';
   const diff = quotedDiff(dir, body, next);
@@ -194,24 +205,29 @@ function publish(pr, dir) {
 }
 
 function main([mode, ...args]) {
-  const clear = args[4] === '--clear' && mode === 'preview';
-  const [prFlag, pr, dirFlag, dir] = args;
+  const [prFlag, pr, dirFlag, dir, commitFlag, commit, clearFlag] = args;
+  const clear = clearFlag === '--clear';
   if (
     !['preview', 'publish'].includes(mode) ||
     prFlag !== '--pr' ||
     !/^[1-9][0-9]*$/.test(pr || '') ||
     dirFlag !== '--dir' ||
     !path.isAbsolute(dir || '') ||
-    args.length !== (clear ? 5 : 4)
+    (mode === 'publish'
+      ? args.length !== 4
+      : commitFlag !== '--commit' ||
+        !/^[0-9a-f]{40,64}$/.test(commit || '') ||
+        args.length !== (clear ? 7 : 6))
   ) {
     console.error(
-      'usage: flow-work-review-notes.js preview|publish --pr <N> --dir <absolute dir> [--clear]'
+      'usage: flow-work-review-notes.js preview --pr <N> --dir <absolute dir> --commit <full sha> [--clear]\n' +
+        '       flow-work-review-notes.js publish --pr <N> --dir <absolute dir>'
     );
     return 2;
   }
   try {
     console.log(
-      mode === 'preview' ? preview(pr, dir, clear) : publish(pr, dir)
+      mode === 'preview' ? preview(pr, dir, commit, clear) : publish(pr, dir)
     );
     return 0;
   } catch (error) {

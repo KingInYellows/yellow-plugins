@@ -250,12 +250,20 @@ assurance.
 5a. **Make the scratch directory** for this run's message and notes files:
 
    ```bash
-   mktemp -d "${TMPDIR:-/tmp}/flow-work-XXXXXX"
+   scratch=$(mktemp -d "${TMPDIR:-/tmp}/flow-work-XXXXXX") &&
+     if git -C "$scratch" rev-parse --git-dir >/dev/null 2>&1; then
+       rmdir -- "$scratch"
+       echo 'TMPDIR is inside a Git repository' >&2
+       false
+     else
+       (cd -- "$scratch" && pwd -P)
+     fi
    ```
 
    It prints `<scratch>`. If it fails or prints nothing, stop and report it: an
-   empty path would put the files elsewhere. Use the literal path in every later
-   call, because shell variables do not survive. If it is lost, make a new one.
+   empty path would put the files elsewhere, and in a repository the next commit
+   would include them. Use the literal path in every later call, because shell
+   variables do not survive. If it is lost, make a new one.
    Give each message its own name (`<scratch>/msg-1.txt`, `msg-2.txt`), because
    the Write tool cannot replace a file that it has not read. When the run ends
    or stops, remove the directory with `rm -rf -- '<scratch>'`, unless it holds a
@@ -1015,6 +1023,8 @@ it at a Phase 1b checkpoint.
    branch; one branch's pass does not replace another's. For a linear stack,
    the review covers the whole stack: note a failed reviewer for every PR, and
    an open finding for the topmost PR that changes the file it names.
+   When Phase 3 ends, hold the **noted commit** of each reviewed branch, from
+   `git rev-parse '<branch>'`.
 
 5. Address critical and important issues:
    - Fix P1 issues immediately
@@ -1105,6 +1115,13 @@ it at a Phase 1b checkpoint.
 ## Phase 4: Ship It
 
 **Objective:** Submit work for review through the provider resolved in Phase 1 step 4.
+
+**Noted commits:** Before the first commit or submit in this phase, check that
+each reviewed branch is still at its noted commit (Phase 3 step 4). If one is
+not, someone changed it after the review: do not touch the notes on its PR in
+step 5, show them only here, and say so. Right after the last submit, take the
+noted commit of the other branches again, because a submit can add a commit or
+rebase the stack.
 
 **Stack mode:** In stack mode, each item was already submitted during Phase 1b
 step 5. Phase 4 submits the Phase 3 fixes and then summarizes:
@@ -1262,7 +1279,7 @@ step 5. Phase 4 submits the Phase 3 fixes and then summarizes:
    adds the `## Review notes` heading. Then preview the change:
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/lib/flow-work-review-notes.js" preview --pr <PR#> --dir '<scratch>/pr-<PR#>'
+   node "${CLAUDE_PLUGIN_ROOT}/lib/flow-work-review-notes.js" preview --pr <PR#> --dir '<scratch>/pr-<PR#>' --commit <noted commit>
    ```
 
    When Phase 3 left no notes for the PR, write no file and add `--clear` to that
