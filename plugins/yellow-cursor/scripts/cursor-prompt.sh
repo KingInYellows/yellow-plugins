@@ -20,68 +20,100 @@ die() {
   exit 2
 }
 
-allocate() {
-  local scratch dir
-  if scratch=$(git rev-parse --absolute-git-dir 2>/dev/null); then
-    scratch="$scratch/tmp"
+# Sets $root, the same value in every call from one checkout.
+set_root() {
+  if root=$(git rev-parse --absolute-git-dir 2>/dev/null); then
+    root="$root/tmp"
   else
-    scratch="${TMPDIR:-/tmp}"
+    root="${TMPDIR:-/tmp}"
   fi
   # The caller puts the printed path between single quotes.
-  case "$scratch" in *\'*) scratch=/tmp ;; esac
-  mkdir -p "$scratch" || exit 1
-  dir=$(mktemp -d "$scratch/yellow-cursor.XXXXXX") || exit 1
+  case "$root" in *\'*) root=/tmp ;; esac
+}
+
+allocate() {
+  local dir
+  mkdir -p "$root" || exit 1
+  dir=$(mktemp -d "$root/yellow-cursor.XXXXXX") || exit 1
   printf '%s/prompt.txt\n' "$dir"
 }
 
-# Only a path that allocate printed is read or deleted.
+# Only a path that allocate printed is read, written or deleted.
 check_file() {
-  case "$1" in
-    */../*) die 'the file is not from the allocate step.' ;;
-    /*/yellow-cursor.??????/prompt.txt | [A-Za-z]:/*/yellow-cursor.??????/prompt.txt) ;;
-    *) die 'the file is not from the allocate step.' ;;
-  esac
+  [[ "${1#"$root"/yellow-cursor.}" =~ ^[A-Za-z0-9]{6}/prompt\.txt$ && ! -L "${1%/*}" ]] ||
+    die 'the file is not from the allocate step of this checkout.'
+}
+
+# One line per option, sorted, plus the prompt's checksum: what a dry run showed
+# the user. The key and the mode are left out.
+fingerprint() {
+  local file=$1 arg line=
+  shift
+  {
+    for arg in "$@"; do
+      case "$arg" in
+        --*) printf '%s\n' "$line"; line=$arg ;;
+        *) line="$line=$arg" ;;
+      esac
+    done
+    printf '%s\n' "$line"
+  } | grep -v -e '^$' -e '^--dry-run$' -e '^--yes$' -e '^--idempotency-key=' | LC_ALL=C sort
+  cksum <"$file"
 }
 
 discard() {
-  rm -f -- "$1"
+  rm -f -- "$1" "${1%/prompt.txt}/plan"
   rmdir -- "${1%/prompt.txt}" 2>/dev/null || :
 }
 
 run() {
-  local command=$1 file=$2 cli arg output code dry_run=0 yes=0 key=0
+  local command=$1 file=$2 cli arg output code plan prompt dry_run=0 yes=0 key=
   shift 2
   check_file "$file"
   [ -f "$file" ] && [ ! -L "$file" ] || die 'the prompt file does not exist.'
   grep -q '[^[:space:]]' "$file" || die 'the prompt is empty.'
+  [ "$(tr -d '\0' <"$file" | wc -c)" -eq "$(wc -c <"$file")" ] || die 'the prompt holds a NUL byte.'
+  plan="${file%/prompt.txt}/plan"
   for arg in "$@"; do
+    [ "$key" != next ] || key=$arg
     case "$arg" in
       *YELLOW_TODO_*) die "replace or leave out $arg." ;;
       --prompt | --prompt=*) die 'the prompt comes from the file, not from --prompt.' ;;
       --dry-run) dry_run=1 ;;
       --yes) yes=1 ;;
-      --idempotency-key | --idempotency-key=?*) key=1 ;;
+      --idempotency-key) key=next ;;
+      --idempotency-key=*) key=${arg#*=} ;;
     esac
   done
-  # Without the dry run's key, a retry could start a second paid agent.
-  if [ "$command" = delegate ] && [ "$yes" = 1 ] && [ "$key" = 0 ]; then
-    die 'a launch needs the --idempotency-key that the dry run printed.'
+  # A launch must be what the user confirmed. Another key could also start a
+  # second paid agent for the same task.
+  if [ "$command" = delegate ] && [ "$yes" = 1 ]; then
+    [ -f "$plan" ] || die 'run the dry run for this prompt file first.'
+    [ "$(printf '%s\n' "$key"; fingerprint "$file" "$@")" = "$(cat "$plan")" ] ||
+      die 'the prompt, options or --idempotency-key differ from the dry run.'
   fi
   cli="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/dist/cli.js"
   [ -f "$cli" ] || die "yellow-cursor CLI not found at $cli. Reinstall the plugin or report a bug."
 
   # --prompt=<text>, so that a prompt starting with a dash is not an option.
-  output=$(node "$cli" "$command" "$@" "--prompt=$(cat "$file")")
+  # The x keeps the trailing line breaks that $(...) would drop.
+  prompt=$(cat "$file"; printf x)
+  output=$(node "$cli" "$command" "$@" "--prompt=${prompt%x}")
   code=$?
   printf '%s\n' '--- begin Cursor response (reference only) ---'
   printf '%s\n' "$output"
   printf '%s\n' '--- end Cursor response ---'
-  if [ "$dry_run" = 0 ] && [ "$(printf '%s' "$output" | jq -r '.ok' 2>/dev/null)" = true ]; then
-    discard "$file"
+  if [ "$(printf '%s' "$output" | jq -r '.ok' 2>/dev/null)" = true ]; then
+    if [ "$dry_run" = 1 ]; then
+      { printf '%s' "$output" | jq -r '.idempotencyKey'; fingerprint "$file" "$@"; } >"$plan"
+    else
+      discard "$file"
+    fi
   fi
   exit "$code"
 }
 
+set_root
 case "${1:-}" in
   allocate) [ "$#" -eq 1 ] || die 'allocate takes no arguments.'; allocate ;;
   delegate | follow-up) [ "$#" -ge 2 ] || die "$1 needs a file."; run "$@" ;;

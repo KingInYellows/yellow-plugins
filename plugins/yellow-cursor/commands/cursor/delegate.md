@@ -133,7 +133,8 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/cursor-prompt.sh" delegate \
   # --linear-issue and --calling-host options as the dry run
 ```
 
-The script refuses `--yes` without the key. It deletes the prompt file after a
+The script refuses `--yes` if the key, the options or the prompt differ from the
+dry run. If the user wants a change, start again from Step 3. It deletes the prompt file after a
 successful launch and keeps it after a failure, so a retry sends the same prompt.
 
 ### Step 6: Report

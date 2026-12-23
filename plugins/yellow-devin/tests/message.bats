@@ -13,7 +13,7 @@ setup() {
 for arg in "$@"; do
   case "$arg" in
     http*) echo "$arg" >>"$T/urls" ;;
-    @*) cp "${arg#@}" "$T/sent" ;;
+    @-) cat >"$T/sent" ;;
   esac
 done
 read -ra codes <<<"$CODES"
@@ -87,6 +87,15 @@ SH
   run bash "$SCRIPT" discard "$PWD/mine.txt"
   [ "$status" -eq 2 ]
   [ -f mine.txt ]
+  # A path of the right shape outside this checkout, and a symlinked directory.
+  mkdir -p "$T/yellow-devin.abcdef"
+  printf 'x\n' >"$T/yellow-devin.abcdef/message.txt"
+  run bash "$SCRIPT" discard "$T/yellow-devin.abcdef/message.txt"
+  [ "$status" -eq 2 ]
+  ln -s "$T/yellow-devin.abcdef" .git/tmp/yellow-devin.zzzzzz
+  run bash "$SCRIPT" discard "$PWD/.git/tmp/yellow-devin.zzzzzz/message.txt"
+  [ "$status" -eq 2 ]
+  [ -f "$T/yellow-devin.abcdef/message.txt" ]
   run bash "$SCRIPT" comment "$FILE" 'YELLOW_TODO_PR_NUMBER' a/b
   [ "$status" -eq 2 ]
   [ ! -e "$T/urls" ]
@@ -108,4 +117,14 @@ SH
   [ "$status" -eq 1 ]
   [ "$(cat "$T/comment")" = '@devin fix ***REDACTED***' ]
   [ "$(cat "$FILE")" = '@devin fix ***REDACTED***' ]
+}
+
+@test "a failed send and then a failed comment leave no token on disk" {
+  printf 'found cog_abc\n' >"$FILE"
+  CODES='403 403' run bash "$SCRIPT" send "$FILE" session-1
+  [ "$status" -eq 1 ]
+  GH_EXIT=1 run bash "$SCRIPT" comment "$FILE" 12 acme/app
+  [ "$status" -eq 1 ]
+  run grep -r cog_abc .git/tmp
+  [ "$status" -eq 1 ]
 }

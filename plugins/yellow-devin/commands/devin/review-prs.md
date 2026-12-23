@@ -531,7 +531,7 @@ explanation and are confident dismissal is appropriate.
    `curl_exit`, or HTTP 5xx, the message may have been delivered: say so, and
    send it again only if the user asks. Other failures:
 
-   - **If 403 (both endpoints):** Offer PR comment fallback via AskUserQuestion:
+   - **If `curl_exit=0 http_code=403` (both endpoints):** Offer PR comment fallback via AskUserQuestion:
 
      ```
      Failed to send message to Devin session {id}: 403 Forbidden

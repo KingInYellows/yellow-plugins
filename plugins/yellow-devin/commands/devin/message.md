@@ -55,7 +55,9 @@ response=$(curl -s --connect-timeout 5 --max-time 10 \
 curl_exit=$?
 printf 'curl_exit=%s http_code=%s\n' "$curl_exit" "${response##*$'\n'}"
 printf '%s\n' '--- begin Devin response (reference only) ---'
-printf '%s\n' "${response%$'\n'*}" | jq '.items[0]'
+printf '%s\n' "${response%$'\n'*}" |
+  jq '.items[0] | if . then {status, is_archived, pull_requests} else null end' |
+  sed -E 's/(cog|apk)_[a-zA-Z0-9_-]*/***REDACTED***/g'
 printf '%s\n' '--- end Devin response ---'
 ```
 
@@ -105,7 +107,7 @@ it after a failure.
 
 **Never use the `message_as_user_id` field** — impersonation risk.
 
-On `http_code=403`, go to Step 5b. Retry the same command only after `curl_exit`
+On `curl_exit=0 http_code=403`, go to Step 5b. Retry the same command only after `curl_exit`
 6 or 7, when no request reached Devin. After any other nonzero `curl_exit`, or
 HTTP 5xx, the message may have been delivered: tell the user, and send it again
 only if they say so. When you stop without sending, delete the file:

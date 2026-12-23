@@ -21,27 +21,28 @@ die() {
 
 redact() { sed -E 's/(cog|apk)_[a-zA-Z0-9_-]*/***REDACTED***/g'; }
 
-allocate() {
-  local scratch dir
-  if scratch=$(git rev-parse --absolute-git-dir 2>/dev/null); then
-    scratch="$scratch/tmp"
+# Sets $root, the same value in every call from one checkout.
+set_root() {
+  if root=$(git rev-parse --absolute-git-dir 2>/dev/null); then
+    root="$root/tmp"
   else
-    scratch="${TMPDIR:-/tmp}"
+    root="${TMPDIR:-/tmp}"
   fi
   # The caller puts the printed path between single quotes.
-  case "$scratch" in *\'*) scratch=/tmp ;; esac
-  mkdir -p "$scratch" || exit 1
-  dir=$(mktemp -d "$scratch/yellow-devin.XXXXXX") || exit 1
+  case "$root" in *\'*) root=/tmp ;; esac
+}
+
+allocate() {
+  local dir
+  mkdir -p "$root" || exit 1
+  dir=$(mktemp -d "$root/yellow-devin.XXXXXX") || exit 1
   printf '%s/message.txt\n' "$dir"
 }
 
-# Only a path that allocate printed is read or deleted.
+# Only a path that allocate printed is read, written or deleted.
 check_file() {
-  case "$1" in
-    */../*) die 'the file is not from the allocate step.' ;;
-    /*/yellow-devin.??????/message.txt | [A-Za-z]:/*/yellow-devin.??????/message.txt) ;;
-    *) die 'the file is not from the allocate step.' ;;
-  esac
+  [[ "${1#"$root"/yellow-devin.}" =~ ^[A-Za-z0-9]{6}/message\.txt$ && ! -L "${1%/*}" ]] ||
+    die 'the file is not from the allocate step of this checkout.'
 }
 
 check_text() {
@@ -51,18 +52,18 @@ check_text() {
 }
 
 discard() {
-  rm -f -- "$1" "${1%/message.txt}/payload.json"
+  rm -f -- "$1"
   rmdir -- "${1%/message.txt}" 2>/dev/null || :
 }
 
 post() {
   local response
-  response=$(curl -s --connect-timeout 5 --max-time 30 \
+  response=$(printf '%s' "$3" | curl -s --connect-timeout 5 --max-time 30 \
     -w '\n%{http_code}' \
     -X POST "$1/sessions/$2/messages" \
     -H "Authorization: Bearer $DEVIN_SERVICE_USER_TOKEN" \
     -H 'Content-Type: application/json' \
-    --data-binary "@$3")
+    --data-binary @-)
   curl_exit=$?
   http_code=${response##*$'\n'}
   body=${response%$'\n'*}
@@ -75,10 +76,10 @@ send() {
   [[ "${DEVIN_ORG_ID:-}" =~ ^[a-zA-Z0-9_-]{4,64}$ ]] || die 'DEVIN_ORG_ID is missing or malformed. Run /devin:setup.'
   [ -n "${DEVIN_SERVICE_USER_TOKEN:-}" ] || die 'DEVIN_SERVICE_USER_TOKEN is not set. Run /devin:setup.'
 
-  payload="${file%/message.txt}/payload.json"
-  jq -n --rawfile text "$file" '{message: ($text | rtrimstr("\n"))}' >"$payload" ||
+  # Kept in memory: the message file is the only copy on disk.
+  payload=$(jq -n --rawfile text "$file" '{message: ($text | rtrimstr("\n"))}') ||
     die 'could not build the request.' 1
-  length=$(jq '.message | length' "$payload") || exit 1
+  length=$(jq '.message | length' <<<"$payload") || exit 1
   [ "$length" -le 2000 ] || die "the message is $length characters; the maximum is 2000."
 
   post "$api/organizations/$DEVIN_ORG_ID" "$session" "$payload"
@@ -112,6 +113,7 @@ comment() {
   discard "$file"
 }
 
+set_root
 case "${1:-}:$#" in
   allocate:1) allocate ;;
   send:3) send "$2" "$3" ;;

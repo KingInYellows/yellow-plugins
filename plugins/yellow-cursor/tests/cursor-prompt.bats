@@ -31,7 +31,7 @@ SH
   [ ! -e pwned ]
   mapfile -d '' -t args <"$NODE_ARGS"
   [ "${args[*]:0:4}" = 'delegate --dry-run --repo https://github.com/a/b' ]
-  [ "${args[4]}" = "--prompt=$prompt" ]
+  [ "${args[4]}" = "--prompt=$prompt"$'\n' ]
   [[ "$output" == *'"idempotencyKey":"k1"'* ]]
 }
 
@@ -45,6 +45,26 @@ SH
   run bash "$SCRIPT" delegate "$FILE" --yes --idempotency-key k1
   [ "$status" -eq 0 ]
   [ ! -e "${FILE%/prompt.txt}" ]
+}
+
+@test "a launch must match the dry run's key, options and prompt" {
+  printf 'do it\n' >"$FILE"
+  run bash "$SCRIPT" delegate "$FILE" --yes --idempotency-key k1
+  [ "$status" -eq 2 ]
+  run bash "$SCRIPT" delegate "$FILE" --dry-run --repo r --model m
+  [ "$status" -eq 0 ]
+  rm "$NODE_ARGS"
+  run bash "$SCRIPT" delegate "$FILE" --yes --idempotency-key k2 --repo r --model m
+  [ "$status" -eq 2 ]
+  run bash "$SCRIPT" delegate "$FILE" --yes --idempotency-key k1 --repo r --model other
+  [ "$status" -eq 2 ]
+  printf 'do more\n' >"$FILE"
+  run bash "$SCRIPT" delegate "$FILE" --yes --idempotency-key k1 --repo r --model m
+  [ "$status" -eq 2 ]
+  [ ! -e "$NODE_ARGS" ]
+  printf 'do it\n' >"$FILE"
+  run bash "$SCRIPT" delegate "$FILE" --yes --idempotency-key k1 --model m --repo r
+  [ "$status" -eq 0 ]
 }
 
 @test "a launch without the key, a placeholder or --prompt is refused" {
@@ -64,7 +84,7 @@ SH
   [ "$status" -eq 0 ]
   [ ! -e pwned ]
   mapfile -d '' -t args <"$NODE_ARGS"
-  [ "${args[*]}" = 'follow-up --yes --agent-id bc-1 --prompt=--use $(touch pwned)' ]
+  [ "${args[*]}" = 'follow-up --yes --agent-id bc-1 --prompt=--use $(touch pwned)'$'\n' ]
   [ ! -e "$FILE" ]
 }
 
@@ -72,6 +92,9 @@ SH
   run bash "$SCRIPT" delegate "$FILE" --dry-run
   [ "$status" -eq 2 ]
   printf ' \n' >"$FILE"
+  run bash "$SCRIPT" delegate "$FILE" --dry-run
+  [ "$status" -eq 2 ]
+  printf 'a\0b' >"$FILE"
   run bash "$SCRIPT" delegate "$FILE" --dry-run
   [ "$status" -eq 2 ]
   printf 'x\n' >mine.txt
