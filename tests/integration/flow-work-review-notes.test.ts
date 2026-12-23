@@ -263,6 +263,12 @@ describe('/flow:work scratch files and stack fixes', () => {
       expect(made.status).toBe(0);
       expect(existsSync(made.stdout.trim())).toBe(true);
     }
+    // A checkout that lacks the rule must not expose the files.
+    rmSync(join(repo, '.gitignore'));
+    const others = ['ls-files', '--others', '--exclude-standard', 'tmp'];
+    expect(
+      spawnSync('git', others, { cwd: repo, encoding: 'utf8' })
+    ).toMatchObject({ status: 0, stdout: '' });
   });
 
   it('asks before it publishes, and submits stack fixes before the notes', () => {

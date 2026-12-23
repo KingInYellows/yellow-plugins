@@ -251,14 +251,15 @@ assurance.
 
    ```bash
    scratch=$(mktemp -d "${TMPDIR:-/tmp}/flow-work-XXXXXX") &&
-     scratch=$(cd -- "$scratch" && pwd -P) &&
+     scratch=$(cd -- "$scratch" >/dev/null && pwd -P) &&
      if git -C "$scratch" rev-parse --git-dir >/dev/null 2>&1 &&
        ! git -C "$scratch" check-ignore -q -- "$scratch"; then
        rmdir -- "$scratch"
        echo 'TMPDIR is inside a Git repository that does not ignore it' >&2
        false
      else
-       printf '%s\n' "$scratch"
+       # Stays ignored in a checkout whose .gitignore lacks the rule.
+       printf '*\n' >"$scratch/.gitignore" && printf '%s\n' "$scratch"
      fi
    ```
 
@@ -1192,7 +1193,10 @@ step 5. Phase 4 submits the Phase 3 fixes and then summarizes:
    - `--linear-line <branch> none` when no ID qualifies or the user declined it
 
    If the skill ran and then stopped or failed, do not submit another way. Report
-   its reason and ask the user how to go on. After it submits, read
+   its reason and ask the user how to go on. The one exception is a branch whose
+   work is already committed: when `git status --short` prints nothing, the skill
+   has nothing to commit, so submit the commits as they are with only the last
+   command of that provider's fallback below. After it submits, read
    `git log -1 --format=%B`. An older provider plugin ignores `--linear-line`, so
    when the settled line is not there, tell the user which line is missing and
    that updating the plugin fixes it.

@@ -383,9 +383,9 @@ drifts, the generated Codex copy included.
   the `## Stack Decomposition` output. Reading plan metadata is input-only and
   creates no runtime dependency on yellow-linear. In the other direction,
   `smart-submit` writes (and `gt-amend` keeps) a text-only Linear closing line
-  (`Part of` or `Closes <ISSUE-ID>`) taken from the branch name; the rule lives
-  in yellow-linear's `linear-workflows` skill and needs no yellow-linear
-  install.
+  (`Part of` or `Closes <ISSUE-ID>`) taken from the branch name, unless the
+  caller settles it with `--linear-line`; the rule lives in yellow-linear's
+  `linear-workflows` skill and needs no yellow-linear install.
 
 ### MCP Tool Integration
 
