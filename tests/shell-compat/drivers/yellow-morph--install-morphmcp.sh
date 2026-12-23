@@ -58,7 +58,7 @@ dead_id=$(yellow_morph_lock_id "$lk")
   }
   yellow_morph_clear_stale_lock "$lk" "$dead_id" )
 printf 'swapped_kept=%s\n' "$([ "$(cat "$lk/pid" 2>/dev/null)" = "$$" ] && printf yes || printf no)"
-yellow_morph_release_install_lock
+rm -rf "$lk"
 # A lock released while a waiter has it aside is gone, so it can't be put back.
 yellow_morph_acquire_install_lock 1
 mv "$lk" "$lk.drop.1"
@@ -77,7 +77,7 @@ mkdir "$lk"; cp "$TMPD/deadpid" "$lk/pid"
     rm -rf "$1"
   }
   yellow_morph_acquire_install_lock 4 2>/dev/null; printf 'second_recovery=%s\n' "$?" )
-yellow_morph_release_install_lock
+rm -rf "$lk"
 # Another install takes the name between the restore's check and its rename:
 # the moved lock never ends up inside that install's lock, with GNU mv or with
 # one that has no -T (stock macOS).
@@ -147,3 +147,14 @@ printf '#!/bin/sh\nprintf run >> "%s/npm-runs"\nexit 7\n' "$TMPD" >| "$TMPD/shim
   printf 'manifests_left=[%s]\n' "$(find "$CLAUDE_PLUGIN_DATA" -name 'package*.json' -print)"
   rm -f "$TMPD/root/package.json"
   yellow_morph_do_install 2>/dev/null; printf 'no_manifest=%s npm_runs=%s\n' "$?" "$(cat "$TMPD/npm-runs")" )
+# The prewarm hook hands its lock to a background child under another pid; the
+# child still releases it when npm ends.
+mkdir -p "$TMPD/root/lib"
+cp "$REPO_ROOT/plugins/yellow-morph/lib/install-morphmcp.sh" "$TMPD/root/lib/"
+: >| "$TMPD/root/package.json"
+printf '#!/bin/sh\nsleep 1\nprintf run > "%s/prewarm-npm"\n' "$TMPD" >| "$TMPD/shim/npm"
+( PATH="$TMPD/shim:$PATH"
+  bash "$REPO_ROOT/plugins/yellow-morph/hooks/scripts/prewarm-morph.sh" </dev/null >/dev/null 2>&1 )
+printf 'prewarm_holds=%s\n' "$([ -s "$lk/pid" ] && printf yes || printf no)"
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -e "$lk" ] || break; sleep 1; done
+printf 'prewarm_npm=%s prewarm_left=[%s]\n' "$(cat "$TMPD/prewarm-npm")" "$(find "$CLAUDE_PLUGIN_DATA" -maxdepth 1 -name '.install.lock*' -print)"

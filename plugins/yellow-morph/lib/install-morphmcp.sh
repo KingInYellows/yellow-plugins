@@ -175,7 +175,8 @@ yellow_morph_acquire_install_lock() {
     if mkdir "$lock_dir" 2>/dev/null; then
       yellow_morph_claim_pid "$lock_dir"
       case $? in
-        0) return 0 ;;
+        0) _YELLOW_MORPH_LOCK_INODE=$(yellow_morph_inode "$lock_dir")
+           return 0 ;;
         2) # An empty lock directory is never reclaimed, so do not leave one.
            rmdir "$lock_dir" 2>/dev/null
            return 1 ;;
@@ -229,22 +230,26 @@ yellow_morph_acquire_install_lock() {
 }
 
 # Release the install lock. Idempotent — safe to call from EXIT/INT/TERM
-# traps and again before exec. Only a lock holding this process's pid is
-# removed. A waiter that judged an earlier holding stale can have this one
-# aside for a moment and then put it back, so look in both places, and again.
+# traps and again before exec. Only the directory that the acquire recorded is
+# removed: its inode, because the prewarm hook hands the lock to a background
+# child and changes the pid. A waiter that judged an earlier holding stale can
+# have this one aside for a moment and then put it back, so look in both
+# places, and again.
 yellow_morph_release_install_lock() {
   local lock_dir="${CLAUDE_PLUGIN_DATA}/.install.lock"
-  local gone="${lock_dir}.drop.$$" held n
+  local gone="${lock_dir}.drop.$$" mine="${_YELLOW_MORPH_LOCK_INODE:-}" held n
+  [ -n "$mine" ] || return 0
+  _YELLOW_MORPH_LOCK_INODE=""
   for n in 1 2 3; do
     held="$lock_dir"
-    [ "$(cat "${lock_dir}/pid" 2>/dev/null)" = "$$" ] || held=$(yellow_morph_lock_aside "$lock_dir")
+    [ "$(yellow_morph_inode "$lock_dir")" = "$mine" ] || held=$(yellow_morph_lock_aside "$lock_dir" "$mine")
     [ -n "$held" ] || continue
     if [ "$held" != "$gone" ]; then
       rm -rf -- "$gone" 2>/dev/null
       command mv -- "$held" "$gone" 2>/dev/null || continue
     fi
     # Not ours: it changed hands between the check and the rename.
-    if [ "$(cat "${gone}/pid" 2>/dev/null)" != "$$" ] \
+    if [ "$(yellow_morph_inode "$gone")" != "$mine" ] \
        && yellow_morph_restore_lock "$gone" "$lock_dir"; then
       continue
     fi
@@ -255,13 +260,18 @@ yellow_morph_release_install_lock() {
   return 0
 }
 
-# yellow_morph_lock_aside <lock-dir> — print where a waiter has moved the lock
-# that this process holds, if it has.
+# yellow_morph_inode <dir> — print its inode number, which a rename keeps.
+yellow_morph_inode() {
+  stat -c '%i' -- "$1" 2>/dev/null || stat -f '%i' -- "$1" 2>/dev/null
+}
+
+# yellow_morph_lock_aside <lock-dir> <inode> — print where a waiter has moved
+# the lock with that inode, if it has.
 yellow_morph_lock_aside() {
   local d
   find "$(dirname -- "$1")" -maxdepth 1 -name "${1##*/}.drop.*" -type d 2>/dev/null \
     | while IFS= read -r d; do
-        [ "$(cat "$d/pid" 2>/dev/null)" = "$$" ] && printf '%s' "$d" && break
+        [ "$(yellow_morph_inode "$d")" = "$2" ] && printf '%s' "$d" && break
       done
 }
 
