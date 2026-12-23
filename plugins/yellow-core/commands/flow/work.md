@@ -1193,13 +1193,12 @@ step 5. Phase 4 submits the Phase 3 fixes and then summarizes:
    - `--linear-line <branch> none` when no ID qualifies or the user declined it
 
    If the skill ran and then stopped or failed, do not submit another way. Report
-   its reason and ask the user how to go on. The one exception is a branch whose
-   work is already committed: when `git status --short` prints nothing, the skill
-   has nothing to commit, so submit the commits as they are with only the last
-   command of that provider's fallback below. After it submits, read
-   `git log -1 --format=%B`. An older provider plugin ignores `--linear-line`, so
-   when the settled line is not there, tell the user which line is missing and
-   that updating the plugin fixes it.
+   its reason and ask the user how to go on. When it stopped only because everything
+   was already committed, offer to submit the commits as they are as one of the
+   choices. After the skill commits and submits, read `git log -1 --format=%B`.
+   An older provider plugin ignores `--linear-line`, so when the settled line is
+   not there, tell the user which line is missing and that updating the plugin
+   fixes it.
 
    **Graphite:** Invoke the Skill tool with `skill: "gt-workflow:smart-submit"`
    and those `args`.
