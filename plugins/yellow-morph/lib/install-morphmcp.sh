@@ -157,11 +157,31 @@ yellow_morph_restore_lock() {
 # yellow_morph_clear_stale_lock <lock-dir> <id> — remove the lock judged stale,
 # but not one that another caller has taken since <id> was read. The lock is
 # renamed aside, checked again, and put back if it changed hands in between.
-# Returns 1 when it left another caller's lock in place.
+# One caller at a time clears a given holding, under a marker file. Without it,
+# a second caller that judged the same holding stale could move the lock that the
+# first one has taken since, and a third could take the free name meanwhile. A
+# marker older than a minute was left by a caller that was killed.
+# Returns 1 when it left the lock in place.
 yellow_morph_clear_stale_lock() {
-  local gone="$1.drop.$$"
+  local marker="$1.reclaim.${2##*@}" rc=0
   # A symlink is never a lock taken here: remove the link, never reach through.
   [ -L "$1" ] && { rm -f -- "$1" 2>/dev/null; return 0; }
+  find "$(dirname -- "$1")" -maxdepth 1 -name "${1##*/}.reclaim.*" -type f -mmin +1 \
+    -exec rm -f -- {} + 2>/dev/null
+  # shellcheck disable=SC2016 # The child expands its argument.
+  if ! command sh -C -c ': > "$1"' sh "$marker" 2>/dev/null; then
+    sleep 1
+    return 1
+  fi
+  _yellow_morph_clear_marked_lock "$1" "$2" || rc=1
+  rm -f -- "$marker" 2>/dev/null
+  return "$rc"
+}
+
+# _yellow_morph_clear_marked_lock <lock-dir> <id> — the clear itself, for the
+# caller that holds the marker.
+_yellow_morph_clear_marked_lock() {
+  local gone="$1.drop.$$"
   [ "$(yellow_morph_lock_id "$1")" = "$2" ] || return 1
   rm -rf -- "$gone" 2>/dev/null
   command mv -- "$1" "$gone" 2>/dev/null || return 0

@@ -66,6 +66,27 @@ dead_id=$(yellow_morph_lock_id "$lk")
   yellow_morph_clear_stale_lock "$lk" "$dead_id" )
 printf 'swapped_kept=%s\n' "$([ "$(cat "$lk/pid" 2>/dev/null)" = "$$" ] && printf yes || printf no)"
 rm -rf "$lk"
+# Two waiters judge one holding stale: the second leaves it to the first, so it
+# never moves the lock that the first one takes next.
+mkdir "$lk"; cp "$TMPD/deadpid" "$lk/pid"
+dead_id=$(yellow_morph_lock_id "$lk")
+( yellow_morph_lock_id() {
+    if [ ! -e "$TMPD/second" ]; then
+      ( . "$REPO_ROOT/plugins/yellow-morph/lib/install-morphmcp.sh"
+        yellow_morph_clear_stale_lock "$lk" "$dead_id"; printf '%s' "$?" >| "$TMPD/second" )
+    fi
+    printf '%s' "$dead_id"
+  }
+  yellow_morph_clear_stale_lock "$lk" "$dead_id"
+  printf 'first_clearer=%s second_clearer=%s\n' "$?" "$(cat "$TMPD/second")" )
+# A marker that a killed waiter left holds the clear up for a minute at most.
+mkdir "$lk"; cp "$TMPD/deadpid" "$lk/pid"
+dead_id=$(yellow_morph_lock_id "$lk")
+: >| "$lk.reclaim.${dead_id##*@}"
+yellow_morph_clear_stale_lock "$lk" "$dead_id"; printf 'fresh_marker=%s\n' "$?"
+touch -t 202001010000 "$lk.reclaim.${dead_id##*@}"
+yellow_morph_clear_stale_lock "$lk" "$dead_id"
+printf 'old_marker=%s left=[%s]\n' "$?" "$(find "$CLAUDE_PLUGIN_DATA" -maxdepth 1 -name '.install.lock*' -print)"
 # The same swap, but the new holder has not written its pid yet: that lock would
 # never be reclaimed, so it is not put back.
 mkdir "$lk"; cp "$TMPD/deadpid" "$lk/pid"

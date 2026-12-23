@@ -110,7 +110,8 @@ do not apply.
 - Install lock: `${CLAUDE_PLUGIN_DATA}/.install.lock` (`mkdir`, held by whoever
   links its already written `pid` file in first, since uutils `mkdir` is not
   exclusive under a race; stale-PID recovery, which leaves a lock alone once
-  its pid, inode or mtime has changed, and where a missing or invalid `pid`
+  its pid, inode or mtime has changed, runs under a `.install.lock.reclaim.*`
+  marker so that one waiter at a time clears a holding, and where a missing or invalid `pid`
   counts as stale only when it is unchanged a second later). The wrapper waits 20s, then
   fails and tells the user to `rm -rf` it — the most likely cause of "morph MCP
   won't start". The lock is released explicitly before `exec` because bash EXIT

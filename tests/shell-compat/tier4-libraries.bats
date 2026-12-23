@@ -213,7 +213,7 @@ assert_output_lines() {
   assert_output_lines 'validate_etc=1' 'needs_install=0' 'lock_again=1' 'uutils_lock_again=1' \
     'empty_pid_once=1 held=yes' 'empty_pid_stale=0' 'dead_owner=0 pid_mine=yes' 'successor_kept=yes' \
     'clear_skipped=1' 'released_aside=1 left=[]' 'other_kept=7' 'unclaimed_left=[]' 'aside_claim=0' 'aside_claim_left=[]' 'errexit_release=survived' 'second_recovery=0' \
-    'restore_gnu=1 holds=[pid] pid=7' 'restore_bsd=1 holds=[pid] pid=7' 'swapped_kept=yes' 'two_holdings=1 held=yes' 'nolink_claim=0' 'nolink_again=1' 'claim_leftovers=[]' \
+    'restore_gnu=1 holds=[pid] pid=7' 'restore_bsd=1 holds=[pid] pid=7' 'swapped_kept=yes' 'first_clearer=0 second_clearer=1' 'fresh_marker=1' 'old_marker=0 left=[]' 'two_holdings=1 held=yes' 'nolink_claim=0' 'nolink_again=1' 'claim_leftovers=[]' \
     'pid_write_fails=1 left=no' 'npm_config_proxy=http://user:pw@proxy.test:3133' \
     'prewarm_holds=yes' 'prewarm_npm=run prewarm_left=[]' 'no_pid_once=1 held=yes' 'no_pid_stale=0' 'fast_child_waits=yes' 'fast_child_left=[]' 'other_owner_npm=no other_owner_pid=1' 'no_handoff_npm=no no_handoff_left=[]' 'nolink_aside=0 pid_mine=yes' 'nolink_aside_released=yes' 'nolink_reaped=1' \
     'npm_fails=7' 'manifests_left=[]' 'no_manifest=1 npm_runs=run'
