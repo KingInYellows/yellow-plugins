@@ -132,9 +132,10 @@ run() {
   # Saved before the first paid call: the call can go through and still report
   # nothing. The key comes last, because it marks the file as tried.
   if [ ! -s "$saved_key" ] && { [ "$command" = follow-up ] || [ "$yes" = 1 ]; }; then
-    { [ "$command" != follow-up ] || fingerprint "$@" >"$plan"; } &&
-      printf '%s\n' "$key" >"$saved_key.new" && mv -f -- "$saved_key.new" "$saved_key" ||
+    if ! { { [ "$command" != follow-up ] || fingerprint "$@" >"$plan"; } &&
+      printf '%s\n' "$key" >"$saved_key.new" && mv -f -- "$saved_key.new" "$saved_key"; }; then
       die 'could not save the idempotency key; nothing was sent.'
+    fi
   fi
 
   # --prompt=<text>, so that a prompt starting with a dash is not an option.
