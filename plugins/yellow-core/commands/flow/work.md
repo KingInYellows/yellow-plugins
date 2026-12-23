@@ -452,8 +452,8 @@ in order from bottom (item 1) to top:
 
      Present Codex's proposed fixes with the complete diff of every file, not
      a summary. If a path holds a line break, apply nothing, say so, and ask again
-     with the other options: the list below has one line per file. Ask: "Apply
-     Codex's fixes?" On a yes, use the **Write tool** to
+     with the other options: the list below has one line per file.
+     Ask: "Apply Codex's fixes?" On a yes, use the **Write tool** to
      create `<scratch>/operations-<n>` (a new `<n>` for each rescue) with one line
      per file: `edit <path>`,
      `create <path>` or `delete <path>`, relative to the worktree root. Write any
