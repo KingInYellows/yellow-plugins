@@ -694,18 +694,15 @@ Before publishing:
 pnpm generate:manifests
 node scripts/validate-plugin.js plugins/my-plugin
 
-# 2. Test lifecycle scripts
-cd plugins/my-plugin
-./scripts/install.sh
-./scripts/uninstall.sh
+# 2. Run any setup scripts the plugin ships
+bash plugins/my-plugin/scripts/install.sh
+bash plugins/my-plugin/scripts/uninstall.sh
 
-# 3. Test commands (if applicable)
-# Copy plugin to Claude Code plugins directory
-cp -r plugins/my-plugin ~/.claude/plugins/
+# 3. Load the plugin into a Claude Code session without installing it
+claude --plugin-dir ./plugins/my-plugin
 
-# 4. Verify in Claude Code
-# /plugin list
-# /my-command
+# 4. Inside that session, run a command
+# /my-plugin:my-command
 ```
 
 ---
