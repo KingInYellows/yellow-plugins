@@ -31,7 +31,8 @@ plan-implement-review chains.
 - `DEVIN_SERVICE_USER_TOKEN` environment variable (service user credential)
 - `DEVIN_ORG_ID` environment variable (organization ID)
 - `curl` and `jq` installed
-- Graphite CLI (`gt`) for branch management
+- The active stacked-PR provider's tool (`gt`, or `gh` with `gh-stack`) for
+  branch management
 - github-workflow plugin (optional): under `READY_GITHUB`, stack operations run
   its `lib/github-stack-runtime.js` through this plugin's
   `lib/run-github-stack-runtime.js`, which finds it in a source checkout or the
@@ -61,6 +62,9 @@ export DEVIN_ORG_ID="your-org-id"
 ```
 
 Find your org ID at **Enterprise Settings > Organizations**.
+
+Export both even if you filled in the plugin's enable-time prompt: the commands
+read these shell variables, not that configuration.
 
 Never commit tokens to version control.
 

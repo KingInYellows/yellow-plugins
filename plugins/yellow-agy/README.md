@@ -1,8 +1,8 @@
 # yellow-agy
 
 Local supervised delegate on the Antigravity CLI (`agy`), running under the
-owner's own Google AI Pro sign-in. It is the successor to yellow-jules, which
-stops taking new sessions after 2026-11-11 when Google makes Jules read-only.
+owner's own Google AI Pro sign-in. It is the successor to yellow-jules: Google
+made Jules read-only after 2026-11-11.
 
 **Status: experimental.** Built to
 [`docs/yellow-agy/contract-v0.md`](../../docs/yellow-agy/contract-v0.md). Every

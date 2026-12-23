@@ -149,9 +149,12 @@ through commands. Bundled-server tool names carry the plugin prefix:
 
 `bats tests/delegate.bats` from the plugin directory — it content-pins the
 provider-neutral text of `commands/linear/delegate.md`, so edits there must
-update the suite. The delegate tooling probe treats Devin as available only when
-both `DEVIN_SERVICE_USER_TOKEN` and `DEVIN_ORG_ID` are set; the Cursor probe
-only checks that `yellow-cursor/dist/cli.js` resolves on disk (not auth).
+update the suite. The other suites are `closing-line-rule.bats` (pins the
+closing-line ID wording across plugins), `issue-id-extraction.bats` (runs the
+shipped issue-ID extraction lines) and `pr-landed.bats`
+(`scripts/pr-landed.sh`). The delegate tooling probe treats Devin as available
+only when both `DEVIN_SERVICE_USER_TOKEN` and `DEVIN_ORG_ID` are set; the Cursor
+probe only checks that `yellow-cursor/dist/cli.js` resolves on disk (not auth).
 
 ## Untrusted Linear Content
 

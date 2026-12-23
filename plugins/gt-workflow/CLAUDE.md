@@ -332,8 +332,8 @@ skill surface: all eleven skills are allowlisted —
 `gt-setup`, `gt-nav`, `gt-stack-plan`, `gt-sync`, `smart-submit`, `gt-amend`,
 `gt-cleanup`, `gt-merge`, `audit-review`, `stack-decomposition-format`,
 `stack-plan-style` — since gt-workflow's skills carry no Claude-only logic
-of their own (contrast yellow-core, which excludes 19 of
-its 22 skills along with all 21 agents and both hooks). `includeHooks` is
+of their own (contrast yellow-core, which excludes 21 of
+its 25 skills along with all 22 agents and its hooks). `includeHooks` is
 left at its default (`true`, not `false` like yellow-core) — see "Hooks"
 above for the verified 0.157.0 lifecycle and trust boundary.
 

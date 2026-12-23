@@ -202,8 +202,8 @@ stays an ordinary error.
 
 - It does NOT block merges. Output is advisory.
 - It does NOT modify git state. Read-only file inspection only.
-- It does NOT replace `/review:pr` from yellow-review. The 14-reviewer
-  Claude-only pipeline runs unchanged. Council is for cases where you want
+- It does NOT replace `/review:pr` from yellow-review. Its Claude review
+  pipeline runs unchanged. Council is for cases where you want
   cross-lineage input.
 - It does NOT auto-trigger. Always invoked by the user explicitly.
 

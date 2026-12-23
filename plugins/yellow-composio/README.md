@@ -91,10 +91,9 @@ plugin also provides:
 
 ### Optional Accelerator Model
 
-Composio is never required. Consuming plugins (yellow-review, yellow-semgrep,
-yellow-linear) detect Composio availability via ToolSearch at runtime. When
-present, they use Composio for batch processing acceleration. When absent,
-they fall back to existing local approaches with zero user-visible difference.
+Composio is never required. No other plugin in this marketplace calls Composio
+tools today; yellow-core's setup checks and dashboard report whether it is
+available, and everything else works without it.
 
 ## Prerequisites
 

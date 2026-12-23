@@ -86,9 +86,10 @@ limitation.
 
 ## Skills
 
-| Skill            | Description                                              |
-| ---------------- | -------------------------------------------------------- |
-| `codex-patterns` | CLI invocation patterns, output parsing, security conventions |
+| Skill             | Description                                                                       |
+| ----------------- | --------------------------------------------------------------------------------- |
+| `codex-patterns`  | CLI invocation patterns, output parsing, security conventions                     |
+| `codex-readiness` | Readiness probe contract for Codex, the Codex CLI and co-installed Claude plugins |
 
 ## Bounded Codex support
 

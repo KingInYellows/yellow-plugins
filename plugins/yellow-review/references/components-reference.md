@@ -33,7 +33,7 @@ flags, exit codes, trust-boundary rules and library behavior.
   `resolve_pr.repass_max_passes` (default 5) is reached; Step 9 prints a
   `Repass:` line before the `Resolve:` line and records the threads it saw for
   `pr-review-delta check`
-- `/review:resolve-stack` — Walk the current Graphite stack bottom-up and run
+- `/review:resolve-stack` — Walk the enabled provider's stack bottom-up and run
   `/review:resolve --non-interactive` on every open PR fully autonomously (no
   prompts), pushing and restacking as it goes. It ends the walk, and exits 1, on
   a dirty tree or a changed ignored `yellow-plugins.local.md` after a PR, a rate
@@ -42,8 +42,8 @@ flags, exit codes, trust-boundary rules and library behavior.
   `ResolveStack: blocking=<n> ratelimited=<0|1> aborted=<0|1> not_attempted=<n> exit=<0|1>`,
   tells a parent agent a rate limit, blocking threads and a dirty-tree abort
   apart; a run without it failed
-- `/review:all` — Sequential review of multiple PRs (Graphite stack, all open,
-  or single PR)
+- `/review:all` — Sequential review of multiple PRs (stack, all open, or single
+  PR)
 - `/review:sweep` — Wrapper that runs `/review:pr --non-interactive` then
   `/review:resolve --non-interactive` on the same PR with no gates in between —
   fully unattended — then `/review:triage --non-interactive` (reconcile only), a
@@ -94,7 +94,7 @@ flags, exit codes, trust-boundary rules and library behavior.
   ledger records; the ledger is read only from a checkout of the same repository
   whose PR has ledger files
 
-### Agents (18)
+### Agents (21)
 
 **Review** — parallel code analysis specialists (report findings, do NOT edit):
 
@@ -133,6 +133,9 @@ flags, exit codes, trust-boundary rules and library behavior.
   every UI action has an agent tool equivalent, agents see the same data users
   see, shared workspace, primitives over workflows, dynamic context injection.
   Adapted from upstream CE v3.3.2.
+- `previous-comments-reviewer` — Conditional persona, selected when the PR
+  already has reviews or comments. Checks that earlier feedback was addressed,
+  threads marked resolved included.
 - `thermonuclear-reviewer` — **Opt-in only, never auto-selected.** Strict
   structural-quality lane: code-judo restructurings, spaghetti-condition growth,
   weak type/module boundaries, misplaced ownership, evidence-gated file-size
@@ -170,8 +173,8 @@ flags, exit codes, trust-boundary rules and library behavior.
 ### Skills (3)
 
 - `pr-review-workflow` — Internal reference for adaptive selection, output
-  format, error handling, and Graphite integration (not user-invocable)
-- `stack-traversal` — Internal reference for the bottom-up Graphite
+  format, error handling, and stack integration (not user-invocable)
+- `stack-traversal` — Internal reference for the bottom-up
   stack-traversal procedure shared by `/review:all` and `/review:resolve-stack`
   (not user-invocable)
 - `yellow-thermonuclear-review` — Portable structural-quality rubric preloaded
@@ -179,7 +182,7 @@ flags, exit codes, trust-boundary rules and library behavior.
   inline MIT attribution so the rules survive on hosts with no tool restriction
   (not user-invocable)
 
-### Scripts (14)
+### Scripts (28)
 
 - `get-pr-comments [--include-outdated] <owner/repo> <pr>` — Fetch unresolved PR
   review threads via GitHub GraphQL API (non-outdated only unless the flag is
@@ -510,6 +513,26 @@ parameter expansion, not `dirname`.
   changed file for `thermonuclear-reviewer`'s size-threshold rule; the header
   and footer rows are its completeness signal
 
+- `review-run-lock acquire | release <holder> | refresh <holder> | drain-live` —
+  Hold yellow-core's review-run lock while a review command runs, so the
+  compound-staging drain does not write into the checkout under review;
+  `drain-live` reports a running drain (`references/review-run-lock.md`)
+- `report-only-root open <PR#> | close <review_root>` — The tree
+  `/review:pr --report-only` reads: the current checkout when it is the clean PR
+  head, else a detached worktree of the head; never checks out or switches
+  branches
+- `cross-model-mode [<repo-file>]` — Resolve `cross_model_review` (`auto` or
+  `off`) from the repo and user-level `yellow-plugins.local.md`
+- `prior-comments-context <owner/repo> <pr>` — The fenced block of earlier
+  threads, review bodies and conversation comments for
+  `previous-comments-reviewer`; prints nothing when the PR has none
+- `rule-pack-context --ref <git-ref> | --worktree [--config-root <dir>]` — The
+  fenced rule-packs block built from `rule-packs/<id>/*.md` and machine-local
+  pack folders
+- `settled-decisions-context --head <git-ref> [--base <git-ref>] [--body-file <file>]`
+  — The fenced block of `(session-settled: ...)` entries from the plans a PR is
+  built from
+
 `reply-pr-thread`, `file-followup-issue` and `check-resolve-text` source
 `lib/resolve-text.sh` (text screen) before posting and exit 6 on a refusal.
 `reply-pr-thread` and `file-followup-issue` exit 7 on a permanent GitHub refusal
@@ -773,13 +796,13 @@ carries the anchored line and the `Reading ratelimited (callers)` rule from
   after receiving feedback: it fixes, replies, resolves, files follow-up issues
   for out-of-scope threads, and lists what still blocks merge. Keeps all of its
   gates for interactive use.
-- **`/review:resolve-stack`** — Resolve comments across an entire Graphite stack
-  in one unattended pass. Walks base → tip, runs `/review:resolve` per PR with
+- **`/review:resolve-stack`** — Resolve comments across an entire stack in one
+  unattended pass. Walks base → tip, runs `/review:resolve` per PR with
   gates suppressed, pushes and restacks autonomously. Best when you have review
   feedback spread across a multi-PR stack and want it all cleared without per-PR
   prompts. Distinct from `/review:all scope=stack` (which runs the full review +
   resolve pipeline per PR) — `resolve-stack` is resolve-only.
-- **`/review:all scope=stack`** — Review entire Graphite stack in dependency
+- **`/review:all scope=stack`** — Review an entire stack in dependency
   order (base → tip). Best before submitting a stack for review.
 - **`/review:all scope=all`** — Batch-review all your open non-draft PRs. Best
   for catching up on review backlog.

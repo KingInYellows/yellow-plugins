@@ -233,6 +233,8 @@ parent when it is named `.git`) rather than its path.
   caching. Returns proposed edits, and nothing changes before you choose which
   to apply
 - **runner-diagnostics** — Deep investigation of runner infrastructure issues
+- **runner-assignment** — Read-only runner placement recommendations, spawned by
+  `/ci:setup-self-hosted`
 
 ## Security
 

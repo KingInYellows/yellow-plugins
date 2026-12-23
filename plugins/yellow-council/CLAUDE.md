@@ -241,7 +241,7 @@ fixture (`scripts/eval/model-swap/fixtures/`) checks the diff the CLI receives.
 |---|---|---|
 | yellow-codex | Provides `codex-reviewer` agent for the Codex leg of the council | Optional |
 | yellow-core `>=2.8.0` | `lib/quote-ground.sh` (`batch`) runs the Tier 1 evidence check; `lib/validate-fs.sh` and `lib/compound-staging.sh` back the citation parse and the Tier 2 redaction | Required (declared in `plugin.json`) |
-| yellow-review | None (yellow-council is a SEPARATE pipeline; yellow-review's 14-reviewer Claude pipeline runs unchanged) | — |
+| yellow-review | None (yellow-council is a SEPARATE pipeline; yellow-review's Claude review pipeline runs unchanged) | — |
 
 Claude Code has no optional dependencies: a missing, disabled or pre-2.8.0
 yellow-core disables yellow-council entirely, and installing yellow-council
@@ -276,8 +276,8 @@ sends rows on to Tier 2.
 ## Testing
 
 `bats tests/` from the plugin directory (`redaction.bats`, `extract.bats`,
-`synthesis.bats`, `verification.bats` and `quota-lineage.bats` —
-the blocking CI gate runs the whole directory). `verification.bats` runs the
+`synthesis.bats`, `verification.bats`, `quota-lineage.bats` and
+`codex-scope.bats` — the blocking CI gate runs the whole directory). `verification.bats` runs the
 evidence check against yellow-core's real `quote-ground.sh`; its Tier 2 hit
 cases need python3 with rapidfuzz and fail rather than skip in CI. The awk redaction program is
 shipped as four synchronized carrier files (`REDACTION_SOURCES` in
