@@ -18,6 +18,7 @@ SH
   export CURL_BODY='{"items":[
     {"session_id":"same","title":"A","status":"running","url":"u1","tags":["linear","claude-478"]},
     {"session_id":"other","title":"A","status":"running","url":"u2","tags":["linear","claude-12"]},
+    {"session_id":"archived","title":"A","status":"suspended","url":"u5","is_archived":true,"tags":["linear","claude-478"]},
     {"session_id":"ended","title":"A","status":"exit","url":"u3","tags":["linear","claude-478"]},
     {"session_id":"untagged","title":"A","status":"new","url":"u4","tags":null}]}'
 }
@@ -43,6 +44,8 @@ ids() { sed -n 's/^active_sessions=//p' <<<"$output" | jq -r 'map(.session_id) |
   [ "$status" -eq 0 ]
   [ "$(ids)" = "same" ]
   grep -qF 'sessions?first=50&tags=claude-478' "$CURL_ARGS"
+  [ "${lines[0]}" = '--- begin Devin sessions (reference only) ---' ]
+  [ "${lines[2]}" = '--- end Devin sessions ---' ]
 }
 
 @test "without an issue tag every active session is listed" {

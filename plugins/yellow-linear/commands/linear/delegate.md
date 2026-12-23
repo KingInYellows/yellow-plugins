@@ -1067,7 +1067,7 @@ carry vendor text) and stop. **Never re-run the launch automatically.** On
 `/jules:status --reconcile` and post no Linear comment.
 
 **Devin**: Invoke `Skill` with `skill: "yellow-devin:devin:delegate"` and `args`
-set to `--tags linear,<issue-id-lowercase> -- ` followed by the packet text from
+set to `--tags linear,<issue-id-lowercase> --`, a space, and the packet text from
 Step 4. Keep that order: `/devin:delegate` reads options only before the `--`, so
 issue text that mentions `--tags` or `--max-acu` stays in the prompt and cannot
 change the tags or the ACU cap. `/devin:delegate`

@@ -660,7 +660,7 @@ run_preview_block_text() {
 
 @test "the Devin hand-off puts its options before the delimiter and the packet after it" {
   devin=$(awk '/^\*\*Devin\*\*:/{on=1} /^\*\*agy\.\*\*/{exit} on' "$DELEGATE_MD" | tr '\n' ' ')
-  [[ "$devin" == *'`--tags linear,<issue-id-lowercase> -- ` followed by the packet text'* ]]
+  [[ "$devin" == *'`--tags linear,<issue-id-lowercase> --`, a space, and the packet text'* ]]
 }
 
 @test "the packet starts with the issue line, so session titles differ per issue" {
