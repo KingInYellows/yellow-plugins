@@ -802,6 +802,25 @@ sha16_ref() {
   [[ "${lines[0]}" == *'"skip":false'* ]]
 }
 
+@test "debt_match_kept_todos with categories matches the pending todos of the others" {
+  require_kislyuk_yq
+  init_repo
+  make_source
+  make_todo 001 pending 001-pending-high-long-fn-abc123.md "affected_files:\n  - src/a.js:2-3"
+  mkdir -p .debt
+  write_surviving 2-3
+  debt_match_kept_todos complexity
+  load_fingerprints
+  [[ "${lines[0]}" == *'"skip":false'* ]]
+  # The complexity scanner failed, so its pending todo stays and must not double.
+  debt_match_kept_todos duplication
+  load_fingerprints
+  [[ "${lines[0]}" == *'"skip":true'*'"kept_id":"001"'* ]]
+  debt_match_kept_todos none
+  load_fingerprints
+  [[ "${lines[0]}" == *'"skip":true'* ]]
+}
+
 @test "debt_match_kept_todos rehashes an older todo with no stored identity, except a complete one" {
   require_kislyuk_yq
   init_repo
@@ -946,39 +965,81 @@ sha16_ref() {
 
 @test "debt_delete_pending deletes only the set whose digest was approved" {
   require_kislyuk_yq
-  [ -z "$(debt_pending_digest)" ]
-  debt_delete_pending none
+  [ -z "$(debt_pending_digest complexity)" ]
+  debt_delete_pending none complexity
   make_todo 001 pending 001-pending-high-one.md
   make_todo 002 ready 002-ready-high-two.md
-  digest="$(debt_pending_digest)"
+  digest="$(debt_pending_digest complexity)"
   [[ "$digest" =~ ^[0-9a-f]{16}$ ]]
 
+  # A call must say which categories it may delete.
+  run debt_delete_pending "$digest"
+  [ "$status" -eq 1 ]
   # Todos that appeared since, with and without an approval, are kept.
-  run debt_delete_pending none
+  run debt_delete_pending none complexity
   [ "$status" -eq 3 ]
-  run debt_delete_pending ''
+  run debt_delete_pending '' complexity
   [ "$status" -eq 3 ]
   make_todo 003 pending 003-pending-high-three.md
-  run debt_delete_pending "$digest"
+  run debt_delete_pending "$digest" complexity
   [ "$status" -eq 3 ]
   # So is an approved todo that was edited.
   rm todos/debt/003-pending-high-three.md
   printf 'note\n' >> todos/debt/001-pending-high-one.md
-  run debt_delete_pending "$digest"
+  run debt_delete_pending "$digest" complexity
   [ "$status" -eq 3 ]
   [ -f todos/debt/001-pending-high-one.md ]
 
   # A todo written right after the check is not part of the approved list.
-  digest="$(debt_pending_digest)"
+  digest="$(debt_pending_digest complexity)"
   eval "_orig_$(declare -f _debt_todo_list_digest)"
   _debt_todo_list_digest() {
     _orig__debt_todo_list_digest "$@" || return 1
     make_todo 004 pending 004-pending-high-four.md
   }
-  debt_delete_pending "$digest"
+  debt_delete_pending "$digest" complexity
   [ ! -e todos/debt/001-pending-high-one.md ]
   [ -f todos/debt/004-pending-high-four.md ]
   [ -f todos/debt/002-ready-high-two.md ]
+}
+
+@test "debt_delete_pending leaves the pending todos of other categories alone" {
+  require_kislyuk_yq
+  make_todo 001 pending 001-pending-high-one.md
+  make_todo 002 pending 002-pending-high-two.md
+  sed -i.bak 's/^category: .*/category: duplication/' todos/debt/002-pending-high-two.md && rm todos/debt/*.bak
+  make_todo 003 pending 003-pending-high-three.md
+  sed -i.bak 's/^category: .*/category: made-up/' todos/debt/003-pending-high-three.md && rm todos/debt/*.bak
+  digest="$(debt_pending_digest complexity 2>/dev/null)"
+  [ "$digest" != "$(debt_pending_digest complexity duplication 2>/dev/null)" ]
+  # The digest of one set does not approve another.
+  run debt_delete_pending "$digest" complexity duplication
+  [ "$status" -eq 3 ]
+  run debt_delete_pending "$digest" complexity
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"003-pending-high-three.md"* ]]
+  [ ! -e todos/debt/001-pending-high-one.md ]
+  [ -f todos/debt/002-pending-high-two.md ]
+  [ -f todos/debt/003-pending-high-three.md ]
+  [ -z "$(find todos -name '.debt-delete.*')" ]
+}
+
+@test "debt_delete_pending puts the todos back when one is edited during the delete" {
+  require_kislyuk_yq
+  make_todo 001 pending 001-pending-high-one.md
+  make_todo 002 pending 002-pending-high-two.md
+  digest="$(debt_pending_digest complexity)"
+  # The edit lands after the first check, just before the files are moved.
+  mv() {
+    [ -e "$BATS_TEST_TMPDIR/edited" ] || { : > "$BATS_TEST_TMPDIR/edited"; printf 'note\n' >> todos/debt/001-pending-high-one.md; }
+    command mv "$@"
+  }
+  run debt_delete_pending "$digest" complexity
+  unset -f mv
+  [ "$status" -eq 3 ]
+  grep -q '^note$' todos/debt/001-pending-high-one.md
+  [ -f todos/debt/002-pending-high-two.md ]
+  [ -z "$(find todos -name '.debt-delete.*' -o -name '*.lock')" ]
 }
 
 @test "the synthesizer's delete block keeps the todos without the approved digest (zsh noclobber)" {
@@ -990,7 +1051,7 @@ sha16_ref() {
   CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" run zsh -f -o noclobber "$BATS_TEST_TMPDIR/del.zsh"
   [ "$status" -eq 3 ]
   [ -f todos/debt/001-pending-high-one.md ]
-  sed -i.bak "s#'<approved-digest>'#'$(debt_pending_digest)'#" "$BATS_TEST_TMPDIR/del.zsh"
+  sed -i.bak "s#'<approved-digest>'#'$(debt_pending_digest complexity)'#; s#'<category>'#'complexity'#" "$BATS_TEST_TMPDIR/del.zsh"
   CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" run zsh -f -o noclobber "$BATS_TEST_TMPDIR/del.zsh"
   [ "$status" -eq 0 ]
   [ ! -e todos/debt/001-pending-high-one.md ]
@@ -1008,7 +1069,7 @@ sha16_ref() {
     | sed "s#^bash /dev/fd/3 .* 3<<#bash /dev/fd/3 '.' '--category' 'complexity' 3<<#" > "$BATS_TEST_TMPDIR/audit.zsh"
   CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" run --separate-stderr zsh -f -o noclobber "$BATS_TEST_TMPDIR/audit.zsh"
   [ "$status" -eq 0 ]
-  [ "$output" = "pending: $(debt_pending_digest)"$'\n'"todos/debt/001-pending-high-one.md" ]
+  [ "$output" = "pending: $(debt_pending_digest complexity)"$'\ncount: 1\n'"todos/debt/001-pending-high-one.md" ]
   # Nothing is removed before the user answers Step 2.
   [ -f .debt/scanner-output/complexity-scanner.json ]
   sed -n '/^   while IFS= read -r s/,/^   done </p' "$PLUGIN_ROOT/commands/debt/audit.md" > "$BATS_TEST_TMPDIR/drop.zsh"
@@ -1022,7 +1083,7 @@ sha16_ref() {
 
 @test "the synthesizer blocks call the library functions this suite tests" {
   local f="$PLUGIN_ROOT/agents/synthesis/audit-synthesizer.md" fn misses=""
-  for fn in debt_pending_todos debt_pending_digest debt_delete_pending debt_match_kept_todos debt_next_todo_id debt_todo_name_ok; do
+  for fn in debt_pending_todos debt-audit.sh debt_delete_pending debt_match_kept_todos debt_next_todo_id debt_todo_name_ok; do
     grep -qF -- "$fn" "$f" || misses="$misses $fn"
   done
   [ -z "$misses" ] || { echo "not called from the synthesizer:$misses"; return 1; }

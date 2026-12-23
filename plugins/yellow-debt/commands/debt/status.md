@@ -277,12 +277,12 @@ __YELLOW_DEBT_BASH__
 
 ## Example Usage
 
-```bash
+```text
 # View dashboard
-$ARGUMENTS
+/debt:status
 
 # Export as JSON
-$ARGUMENTS --json
+/debt:status --json
 ```
 
 ## Output Format

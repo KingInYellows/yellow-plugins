@@ -1,5 +1,5 @@
 /**
- * Integration test for the RULE 27 advisory in
+ * Integration test for RULE 27 in
  * scripts/validate-agent-authoring.js. Claude Code gives a subagent no
  * AskUserQuestion, so an agent that lists it has an approval step that never
  * reaches the user.
@@ -30,15 +30,15 @@ describe('validate-agent-authoring RULE 27 (AskUserQuestion in agents)', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it('warns without failing when an agent lists AskUserQuestion', () => {
+  it('fails when an agent lists AskUserQuestion', () => {
     writeAgent(
       dir,
       'alpha/agents/workflow/demo-agent.md',
       agent('AskUserQuestion')
     );
     const { status, stdout, stderr } = runValidator(dir);
-    expect(status).toBe(0);
-    expect(stdout + stderr).toContain('RULE 27 advisory');
+    expect(status).toBe(1);
+    expect(stdout + stderr).toContain('RULE 27');
   });
 
   it('is silent for an agent without it, and for a command that lists it', () => {

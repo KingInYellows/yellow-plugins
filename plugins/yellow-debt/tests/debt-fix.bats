@@ -288,8 +288,10 @@ preview_ok() {
     untouched
     cp "$BATS_TEST_TMPDIR/saved" "$TMPDIR/$PLAN/$file"
   done
-  run fix apply 042 "$PLAN" "" github
-  [ "$status" -ne 0 ]
+  for bad in '' "${DIGEST%?}" "${DIGEST%?}Z" "${DIGEST}0" none; do
+    run fix apply 042 "$PLAN" "$bad" github
+    [ "$status" -ne 0 ]
+  done
   untouched
   run fix apply 042 "$PLAN" "$DIGEST" github
   [ "$status" -eq 0 ]
@@ -333,4 +335,109 @@ preview_ok() {
   run fix check
   [ "$status" -eq 1 ]
   [[ "$output" == *"default branch"* ]]
+}
+
+@test "check and preview name the changed files, and preview says the checkout was clean before" {
+  edit_worktree
+  printf 'mine\n' >> other.ts
+  run fix check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *" M other.ts"*"Commit or stash them first"* ]]
+  run fix preview 042 "$AGENT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *" M other.ts"*"was clean before the fixer ran"* ]]
+}
+
+@test "preview prints the branch, and apply says when the todo is closed" {
+  preview_ok
+  [ "${lines[0]}" = 'branch: feature' ]
+  run --separate-stderr fix apply 042 "$PLAN" "$DIGEST" github
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"submitted: yes"* && "$(tail -n 1 <<<"$output")" = 'todo: complete' ]]
+}
+
+@test "a todo that cannot be closed after the submit is reported as submitted" {
+  preview_ok
+  printf '\ntransition_todo_state() { return 1; }\n' >> "$CLAUDE_PLUGIN_ROOT/lib/validate.sh"
+  run fix apply 042 "$PLAN" "$DIGEST" github
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"submitted: yes"*"do not apply the fix again"* && "$output" != *"todo: complete"* ]]
+  [ -f todos/debt/042-in-progress-high-long-fn.md ]
+}
+
+@test "a failed gt modify takes the fix back out, and a failed gt submit keeps the commit" {
+  local real="$BATS_TEST_TMPDIR/bin/gt"
+  preview_ok
+  cp "$real" "$BATS_TEST_TMPDIR/gt.saved"
+  printf '#!/bin/sh\nexit 1\n' > "$real"
+  run fix apply 042 "$PLAN" "$DIGEST" graphite
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"taken back out"* ]]
+  untouched
+
+  { cat "$BATS_TEST_TMPDIR/gt.saved"; printf '[ "$1" != submit ]\n'; } > "$real"
+  run --separate-stderr fix preview 042 "$AGENT"
+  run fix apply 042 "$(plan_of "$output")" "$(sed -n 's/^digest: //p' <<<"$output")" graphite
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"committed: "*"gt submit failed"* && "$output" != *"submitted: yes"* ]]
+  [ "$(git rev-parse HEAD~1)" = "$HEAD0" ]
+  [ -f todos/debt/042-in-progress-high-long-fn.md ]
+}
+
+@test "a submit helper that crashes is not a submit" {
+  preview_ok
+  printf 'process.exit(1)\n' > "$CLAUDE_PLUGIN_ROOT/lib/run-github-stack-runtime.js"
+  run fix apply 042 "$PLAN" "$DIGEST" github
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"submit did not succeed"* && "$output" != *"submitted: yes"* ]]
+  [ -f todos/debt/042-in-progress-high-long-fn.md ]
+}
+
+@test "preview refuses a file that only this branch treats as binary" {
+  printf 'app.ts -diff\n' > .gitattributes
+  git add .gitattributes && git commit -qm attributes
+  edit_worktree
+  run fix preview 042 "$AGENT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cannot be shown for approval"* ]]
+  [ -z "$(ls "$TMPDIR")" ]
+}
+
+@test "the content of a refused file is never stored in the repository" {
+  printf 'TOKEN=not-a-real-one\n' > "$WT/.env"
+  blob="$(git hash-object "$WT/.env")"
+  run fix preview 042 "$AGENT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"credential-like"* ]]
+  run git cat-file -e "$blob"
+  [ "$status" -ne 0 ]
+}
+
+@test "a deleted line of dashes keeps all of them in the preview" {
+  printf 'one\n-- end\nthree\n' > app.ts
+  git commit -qam dashes
+  git -C "$WT" reset -q --hard feature
+  printf 'one\nthree\n' > "$WT/app.ts"
+  run --separate-stderr fix preview 042 "$AGENT"
+  [ "$status" -eq 0 ]
+  grep -qxF -- '-[ESCAPED]-- end' <<<"$output"
+  [ "$(grep -c -- '--- *end debt-fix-patch ---' <<<"$output")" -eq 1 ]
+}
+
+@test "an editor's swap file in the plan folder does not change the plan" {
+  preview_ok
+  printf 'x' > "$TMPDIR/$PLAN/.fix.patch.swp"
+  run fix apply 042 "$PLAN" "$DIGEST" github
+  [ "$status" -eq 0 ]
+}
+
+@test "discard drops the fix of a closed todo and leaves the todo as it is" {
+  preview_ok
+  mv todos/debt/042-in-progress-high-long-fn.md todos/debt/042-wont-fix-high-long-fn.md
+  run fix discard 042 "$AGENT" "$PLAN"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"fix was dropped"* ]]
+  [ ! -e "$WT" ]
+  [ -z "$(ls "$TMPDIR")" ]
+  [ -f todos/debt/042-wont-fix-high-long-fn.md ]
 }

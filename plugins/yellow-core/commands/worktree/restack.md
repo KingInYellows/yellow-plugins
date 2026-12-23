@@ -43,59 +43,24 @@ except through the provider's submit when `--submit` is given.
 
 ## Phase 1: Parse flags
 
-`--continue`, `--abort` and `--status` are mutually exclusive. The block runs
-in a bash child because zsh does not word-split `$ARGUMENTS`, which would turn
-`--submit --yes` into one rejected token.
+Read the flags under "Input" yourself. Never put the argument text in a shell
+command: Claude Code pastes it in unescaped, so a quote or `$(...)` in it would
+run. Set these values:
 
-```bash
-bash /dev/fd/3 3<<'__YELLOW_CORE_BASH__'
-MODE=start
-SUBMIT=0
-YES=0
-REMOTE=""
-set_mode() {
-  [ "$MODE" = start ] || { echo "ERROR: --continue, --abort and --status are mutually exclusive"; exit 2; }
-  MODE=${1}
-}
-set -f
-set -- $ARGUMENTS
-while [ $# -gt 0 ]; do
-  case "${1}" in
-    --continue) set_mode continue ;;
-    --abort) set_mode abort ;;
-    --status) set_mode status ;;
-    --submit) SUBMIT=1 ;;
-    --yes) YES=1 ;;
-    --remote)
-      [ $# -ge 2 ] && [ -n "${2}" ] || { echo "ERROR: --remote needs a remote name"; exit 2; }
-      REMOTE=${2}
-      shift
-      ;;
-    --*) echo "ERROR: Unknown option: ${1}"; exit 2 ;;
-    *) echo "ERROR: Unexpected argument: ${1}"; exit 2 ;;
-  esac
-  shift
-done
-case "$REMOTE" in
-  '' | [A-Za-z0-9]*) ;;
-  *) echo "ERROR: --remote must be a remote name"; exit 2 ;;
-esac
-case "$REMOTE" in
-  *[!A-Za-z0-9._/-]* | *..* | *//* | */) echo "ERROR: --remote must be a remote name"; exit 2 ;;
-esac
-if [ "$SUBMIT" = 1 ] && [ "$MODE" != start ]; then
-  echo "ERROR: --submit applies to a new restack only; a paused restack keeps the flag it started with"
-  exit 2
-fi
-if [ -n "$REMOTE" ] && [ "$MODE" != start ]; then
-  echo "ERROR: --remote applies to a new restack only; a paused restack keeps the remote it started with"
-  exit 2
-fi
-printf 'mode=%s submit=%s remote=%s yes=%s\n' "$MODE" "$SUBMIT" "$REMOTE" "$YES"
-__YELLOW_CORE_BASH__
-```
+- `mode`: `continue`, `abort` or `status` for the flag of that name, otherwise
+  `start`. More than one of the three is an error.
+- `submit`: `1` with `--submit`, otherwise `0`. It is an error unless `mode` is
+  `start`, because a paused restack keeps the flag it started with.
+- `remote`: the word after `--remote`, otherwise empty. The word must match
+  `^[A-Za-z0-9][A-Za-z0-9._/-]*$`, and must not contain `..` or `//` or end in
+  `/`. A missing word is an error. So is `--remote` unless `mode` is `start`,
+  because a paused restack keeps the remote it started with.
+- `yes`: `1` with `--yes`, otherwise `0`.
 
-Hold the printed `mode`, `submit`, `remote` and `yes` values for the rest of the
+Any other word is an error. On an error, say which word is wrong and stop before
+Phase 2. Do not guess what was meant.
+
+Hold the `mode`, `submit`, `remote` and `yes` values for the rest of the
 run; shell variables do not survive between Bash calls. `remote` may be empty.
 
 ## Phase 2: Resolve the provider

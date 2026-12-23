@@ -108,7 +108,8 @@ or is in a different triage state. Check `/semgrep:status` for current state.
 Three-layer hybrid design:
 
 - **Layer 1 (Read):** REST API for finding retrieval and triage queries
-- **Layer 2 (Remediate):** Semgrep CLI for autofix + LLM fallback for complex fixes
+- **Layer 2 (Remediate):** Semgrep CLI for autofix + LLM fallback for complex fixes.
+  Fixes are made on a private copy; only the diff you approve reaches your file
 - **Layer 3 (Lifecycle):** REST API for triage state mutations
 
 MCP server is used for local scanning and AST analysis only. REST API handles
