@@ -175,7 +175,7 @@ if [ "$estimated_tokens" -gt 100000 ]; then
   printf '[codex-reviewer] Diff too large (~%d tokens) — returning UNAVAILABLE with a P3 finding\n' "$estimated_tokens" >&2
   FINDING="**[P3] codex — n/a:1** Diff too large for Codex review (~${estimated_tokens} estimated tokens).
   Finding: The diff exceeds the 100K estimated-token pre-flight limit.
-  Fix: Review by file group, or (API-key accounts only) set CODEX_MODEL=gpt-5.3-codex for its 1M context — ChatGPT accounts reject that name.
+  Fix: Review by file group, and say which files each review covered. This limit is fixed, so changing CODEX_MODEL does not lift it.
   [codex] confidence: N/A"
   FENCED_OUTPUT_FILE=$(mktemp /tmp/council-codex-fenced-XXXXXX.txt)
   {
@@ -200,9 +200,9 @@ fi
 ```
 
 If the diff exceeds 100K estimated tokens, emit the full 6-key block above
-(a single retained P3 finding noting the diff was too large, suggesting
-`gpt-5.3-codex` (1M context, API-key accounts only — ChatGPT auth rejects
-it) or reviewing by file group). **Stop here** — do
+(a single retained P3 finding noting the diff was too large and suggesting
+review by file group). Do not suggest another model: the limit is a fixed
+estimate in this agent, not the account's context window. **Stop here** — do
 not proceed to Step 4 (Codex invocation) or any subsequent steps.
 
 ### 4. Invoke Codex Review
