@@ -59,20 +59,18 @@
 # low needs no human; medium needs a listed human's approval of the head SHA
 # (a User account, never a Bot): an APPROVED review on it, or the
 # merge-approved label, added by hand in a later second than the head arrived,
-# which is the latest of its committer date, its first check suite and any
-# force push to it (GitHub blocks self-approval, so the owner approves with
-# the label; humanApproval.via is review or label). GitHub reports whole
-# seconds, so a label from the same second may predate the push and is
-# approval_stale. Only the latest addition
-# of the label counts, and only when the issue events API reports a listed
+# which is the newest push the repository activity API lists for the PR's head
+# branch (GitHub blocks self-approval, so the owner approves with the label;
+# humanApproval.via is review or label). GitHub reports whole seconds, so a
+# label from the same second may predate the push and is approval_stale. Only
+# the latest addition of the label counts, and only when the issue events API reports a listed
 # User as its actor with performed_via_github_app null: an addition made
 # through a GitHub App (an agent's GitHub tools acting as the owner) never
 # approves. A personal token used as the owner, gh included, carries no app
 # and is indistinguishable from the owner, so agents must never hold one for
 # this label. An approval or label from before the head only is
-# approval_stale; a label with no readable head time is head_time_unknown,
-# also when a force push took the branch off the head and a plain push brought
-# it back, since nothing records when;
+# approval_stale; a label with no readable head time (the activity lookup
+# failed, or its newest push is not the head) is head_time_unknown;
 # label events that could not be read, or any change to the label whose time
 # does not parse, are label_events_unknown (a dropped event could hide a
 # removal), unless the label is not on the PR, which is a definite miss.
@@ -104,7 +102,8 @@
 # and, unless approval is off, five approval calls (reviews, the paginated
 # label events, the paginated file list, the policy, the final head re-read),
 # each under one rg_gh timeout (30 s by default, 60 s at most): 360 s at
-# most. The worst case stays about 370 s, inside the 420000 ms Bash tool
+# most. The branch activity lookup runs beside the label events one and adds
+# nothing. The worst case stays about 370 s, inside the 420000 ms Bash tool
 # timeout merge-ready.md gives the call.
 
 set -eu
@@ -314,21 +313,13 @@ query MergeReadyApproval($owner: String!, $name: String!, $number: Int!) {
     pullRequest(number: $number) {
       headRefOid
       headRefName
+      headRepository { nameWithOwner }
       changedFiles
       reviews(last: 100) {
         pageInfo { hasPreviousPage }
         nodes { state author { __typename login } commit { oid } }
       }
-      commits(last: 1) {
-        nodes { commit { oid committedDate checkSuites(first: 100) { nodes { createdAt branch { name } } } } }
-      }
       labels(first: 100) { nodes { name } }
-      timelineItems(last: 100, itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT]) {
-        pageInfo { hasPreviousPage }
-        nodes {
-          ... on HeadRefForcePushedEvent { createdAt afterCommit { oid } }
-        }
-      }
     }
   }
 }'
@@ -374,18 +365,27 @@ if [ "$APPROVAL_MODE" != off ] && [ "$GH_READY" = true ]; then
                 | {nodes, truncated: (.pageInfo.hasPreviousPage != false)}' \
                 "$WORK/approval.raw" >"$WORK/reviews"
             # Label approval: who added the label and when, against the time
-            # the head arrived on this PR: the latest of the head commit's
-            # committer date, its first check suite on the PR's head branch
-            # (set by GitHub at push) and any force push to it. Suites from
-            # another branch do not count, since a commit checked elsewhere
-            # first can be pushed here later. With no suite on the head
-            # branch there is no push-time evidence, so the time is unknown
-            # and the label cannot approve. The label must still be on the PR
-            # (removing it revokes the approval), and a timeline longer than
-            # the 100 events read may hide a force push, so it leaves the
-            # time unknown too, as does a last force push to another commit
-            # after the head's first suite: the head left the branch and came
-            # back by a push that has no recorded time.
+            # the head arrived on its branch. That time is the newest entry
+            # of the head repository's activity for the branch, which lists
+            # every push, force push, creation and deletion. Commit dates,
+            # check suites and force push events are not enough: none records
+            # a commit that left the branch and came back by a plain push. A newest entry that
+            # does not lead to the head, or a failed read, leaves the time
+            # unknown and the label cannot approve. The label must still be
+            # on the PR (removing it revokes the approval).
+            ACTIVITY_URL=$(jq -er '.data.repository.pullRequest
+                | select((.headRepository.nameWithOwner | type == "string"
+                          and test("\\A[A-Za-z0-9-]+/[A-Za-z0-9._-]+\\z"))
+                         and (.headRefName | type == "string" and . != ""))
+                | "repos/\(.headRepository.nameWithOwner)/activity?per_page=1&ref=\("refs/heads/" + .headRefName | @uri)"' \
+                "$WORK/approval.raw" 2>/dev/null) || ACTIVITY_URL=""
+            ACT_RC=0
+            if [ -n "$ACTIVITY_URL" ]; then
+                rg_gh api "$ACTIVITY_URL" >"$WORK/activity.raw" 2>"$WORK/activity.err" &
+            else
+                (echo "the PR's head repository or branch is not readable" >"$WORK/activity.err"; exit 1) &
+            fi
+            ACTIVITY_PID=$!
             # Label additions come from the REST issue events, the only API
             # that reports performed_via_github_app; every page is read, and
             # a failed or malformed read leaves the events null (unknown).
@@ -404,10 +404,20 @@ if [ "$APPROVAL_MODE" != off ] && [ "$GH_READY" = true ]; then
                 note "label events lookup failed; label approval unknown: $(head -c 300 "$WORK/events.err" | tr '\n' ' ')"
                 printf 'null' >"$WORK/events"
             fi
-            # committedDate is a GitTimestamp that keeps the committer's
-            # offset, so every time becomes UTC epoch seconds. The fraction is
-            # kept for ordering events; the approval compares whole seconds.
-            jq -c --arg h "$A_HEAD" --arg label "$APPROVAL_LABEL" --slurpfile ev "$WORK/events" '
+            wait "$ACTIVITY_PID" || ACT_RC=$?
+            if [ "$ACT_RC" -ne 0 ] || ! jq -c --arg h "$A_HEAD" '
+                  if type == "array" then .[0] else error("not a list") end
+                  | if .after == $h then .timestamp else null end' \
+                "$WORK/activity.raw" >"$WORK/arrival" 2>/dev/null; then
+                [ "$ACT_RC" -ne 124 ] || note "gh timed out after ${RG_GH_TIMEOUT}s on the branch activity lookup"
+                note "branch activity lookup failed; the head's arrival time is unknown: $(head -c 300 "$WORK/activity.err" | tr '\n' ' ')"
+                printf 'null' >"$WORK/arrival"
+            elif [ "$(cat "$WORK/arrival")" = null ]; then
+                note "the newest activity on the head branch does not lead to the head; its arrival time is unknown"
+            fi
+            # Every time becomes UTC epoch seconds. The fraction is kept for
+            # ordering events; the approval compares whole seconds.
+            jq -c --arg label "$APPROVAL_LABEL" --slurpfile ev "$WORK/events" --slurpfile arr "$WORK/arrival" '
               def utc: (capture("\\A(?<d>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?<f>\\.[0-9]+)?(?<z>Z|(?<s>[+-])(?<oh>[0-9]{2}):(?<om>[0-9]{2}))\\z") // null) as $m
                 | if $m == null then null
                   else (try ((($m.d + "Z") | fromdateiso8601)
@@ -415,27 +425,10 @@ if [ "$APPROVAL_MODE" != off ] && [ "$GH_READY" = true ]; then
                           else (($m.oh | tonumber) * 3600 + ($m.om | tonumber) * 60) * (if $m.s == "+" then 1 else -1 end) end)
                        + (if $m.f == null then 0 else ("0" + $m.f | tonumber) end)) catch null) end;
               .data.repository.pullRequest as $p
-              | ([($p.commits.nodes // [])[] | .commit | select(.oid == $h)] | first) as $c
-              | ([($c.checkSuites.nodes // [])[]?
-                  | select(($p.headRefName | type) == "string" and .branch.name == $p.headRefName)
-                  | .createdAt | strings] | sort | first) as $suite
-              | [($p.timelineItems.nodes // [])[]? | select(type == "object" and has("createdAt"))
-                  | {t: (if (.createdAt | type) == "string" then .createdAt | utc else null end),
-                     toHead: (.afterCommit.oid == $h)}] as $pushes
               | (if ($p.labels.nodes | type) == "array"
                  then any($p.labels.nodes[]; type == "object" and .name == $label) else null end) as $present
               | {present: $present,
-                 headTime: (if $c == null or ($c.committedDate | type) != "string" or $suite == null
-                               or $present == null or $p.timelineItems.pageInfo.hasPreviousPage != false then null
-                            else ([$c.committedDate, $suite] | map(utc)) + [$pushes[].t]
-                                 | if any(. == null) then null
-                                   else ($pushes | sort_by(.t) | last) as $lastpush
-                                     # Forced away from the head after its first
-                                     # suite, then back by a plain push that
-                                     # leaves no event: arrival time unknown.
-                                     | if $lastpush != null and ($lastpush.toHead | not)
-                                          and ($lastpush.t | floor) >= ($suite | utc | floor) then null
-                                       else .[0:2] + [$pushes[] | select(.toHead) | .t] | max end end end),
+                 headTime: ($arr[0] | if type == "string" then utc else null end),
                  events: (if ($ev[0] | type) == "array"
                           then [$ev[0][] | .t = (.createdAt | utc)]
                                | if any(.[]; .t == null) then null else . end

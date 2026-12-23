@@ -205,12 +205,11 @@ flags, exit codes, trust-boundary rules and library behavior.
   null when the tier is unknown), a listed human's approval of the head SHA (an
   approving review on it, or adding the `merge-approved` label by hand, not
   through a GitHub App, as the latest addition of that label, in a later second
-  than the head arrived (the same second is `approval_stale`): the latest of its
-  committer date, its first check suite on the PR's head branch and any force
-  push to it; no such suite, or a last force push to another commit after that
-  suite, means `head_time_unknown`; a head that moved by the final re-read
-  leaves the approval unknown), the high-tier cross-lineage review on the head,
-  and `missing` tokens, which block only under `enforce`
+  than the head arrived (the same second is `approval_stale`): the newest entry
+  of the head branch's repository activity, which must lead to the head, else
+  `head_time_unknown`; a head that moved by the final re-read leaves the
+  approval unknown), the high-tier cross-lineage review on the head, and
+  `missing` tokens, which block only under `enforce`
 - `pr-base-remote <pr-url>` — prints the configured remote whose fetch URL names
   the PR's base repository (`origin` tried first, host, owner and repo compared
   case-insensitively), else `https://<host>/<owner>/<repo>.git`. The risk-tier

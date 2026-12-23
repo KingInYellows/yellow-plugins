@@ -12,7 +12,8 @@ SRC="${PLUGIN_DIR}/skills/pr-review-workflow/scripts/check-merge-ready"
 setup() {
   export PATH="${BATS_TEST_DIRNAME}/mocks:${PATH}"
   unset MOCK_GH_MR_BODY MOCK_GH_MR_FAIL MOCK_GH_MRA_BODY MOCK_GH_MRA_FAIL \
-    MOCK_GH_MR_POLICY MOCK_GH_MR_POLICY_FAIL MOCK_GH_MR_FILES MOCK_GH_MR_EVENTS_FAIL
+    MOCK_GH_MR_POLICY MOCK_GH_MR_POLICY_FAIL MOCK_GH_MR_FILES MOCK_GH_MR_EVENTS_FAIL \
+    MOCK_GH_MR_ACTIVITY MOCK_GH_MR_ACTIVITY_FAIL
   ROOT="${BATS_TEST_TMPDIR}/plugin"
   mkdir -p "$ROOT/skills/pr-review-workflow/scripts" "$ROOT/lib"
   cp "$SRC" "$ROOT/skills/pr-review-workflow/scripts/check-merge-ready"
@@ -38,7 +39,7 @@ printf '%s\n' "${MR_LEDGER:-{\}}"
 STUB
   chmod +x "$ROOT"/skills/pr-review-workflow/scripts/* "$ROOT/lib/review-ledger.sh"
   unset MR_THREADS MR_THREADS_RC MR_BLOCKERS MR_LEDGER MR_LEDGER_FAIL
-  export MOCK_GH_MR_BODY MOCK_GH_MRA_BODY MOCK_GH_MR_FILES MOCK_GH_MR_POLICY MOCK_GH_MR_DEFAULT_OID MOCK_GH_MR_EVENTS
+  export MOCK_GH_MR_BODY MOCK_GH_MRA_BODY MOCK_GH_MR_FILES MOCK_GH_MR_POLICY MOCK_GH_MR_DEFAULT_OID MOCK_GH_MR_EVENTS MOCK_GH_MR_ACTIVITY
   MOCK_GH_MR_BODY=$(state_body)
   # Approval evidence: a docs-only PR (low) with no reviews, and the risk
   # policy served only for the default branch's tip.
@@ -65,29 +66,29 @@ rv() {
 }
 
 # with_files <path>...: the PR's file list (ADDED lines each, default 1), and an approval response whose
-# changedFiles matches it (reviews from REVIEWS, default none). LABELS entries
-# with an event field are REST label events; the rest (force pushes) go to
-# the GraphQL timeline.
+# changedFiles matches it (reviews from REVIEWS, default none). LABELS holds
+# the REST label events, and the head was pushed at PUSH_AT.
 with_files() {
   MOCK_GH_MR_FILES=$(printf '%s\n' "$@" | jq -R . \
     | jq -sc --argjson a "${ADDED:-1}" 'map({filename: ., additions: $a, deletions: 0})')
-  MOCK_GH_MR_EVENTS=$(jq -c 'map(select(has("event")))' <<<"${LABELS:-[]}")
-  MOCK_GH_MRA_BODY=$(LABELS=$(jq -c 'map(select(has("event") | not))' <<<"${LABELS:-[]}") approval_body "${REVIEWS:-[]}" "$#")
+  MOCK_GH_MR_EVENTS=${LABELS:-[]}
+  MOCK_GH_MR_ACTIVITY="[$(act "${PUSH_AT:-2026-11-02T10:01:00Z}" "$HEAD_SHA")]"
+  MOCK_GH_MRA_BODY=$(approval_body "${REVIEWS:-[]}" "$#")
 }
 
-# approval_body <reviews-json> <changedFiles> [head]: the head commit was
-# committed at HEAD_AT and its first check suite created at SUITE_AT; label
-# events come from LABELS (default none).
+# act <timestamp> <after> [type]: one branch activity entry.
+act() {
+  jq -nc --arg t "$1" --arg a "$2" --arg k "${3:-push}" \
+    '{timestamp:$t, after:$a, activity_type:$k, ref:"refs/heads/feature"}'
+}
+
+# approval_body <reviews-json> <changedFiles> [head]
 approval_body() {
   jq -nc --arg h "${3:-$HEAD_SHA}" --arg d "$DEFAULT_OID" --argjson r "$1" --argjson n "$2" \
-    --arg ca "${HEAD_AT:-2026-11-02T10:00:00Z}" --arg sa "${SUITE_AT:-2026-11-02T10:01:00Z}" \
-    --argjson l "${LABELS:-[]}" \
     '{data:{repository:{defaultBranchRef:{target:{oid:$d}},
       pullRequest:{headRefOid:$h, changedFiles:$n, reviews:{pageInfo:{hasPreviousPage:false}, nodes:$r},
-        headRefName:"feature",
-        commits:{nodes:[{commit:{oid:$h, committedDate:$ca, checkSuites:{nodes:[{createdAt:$sa, branch:{name:"feature"}}]}}}]},
-        labels:{nodes:[{name:"merge-approved"}]},
-        timelineItems:{pageInfo:{hasPreviousPage:false}, nodes:$l}}}}}'
+        headRefName:"feature", headRepository:{nameWithOwner:"test/repo"},
+        labels:{nodes:[{name:"merge-approved"}]}}}}}'
 }
 
 # lb <login> <User|Bot> <createdAt> [label] [app-slug]: one REST labeled
@@ -417,15 +418,15 @@ state_body() {
   [ "$(jq -c .approval.missing <<<"$output")" = '[]' ]
 }
 
-@test "CLAUDE-234: a commit date with a timezone offset is compared in UTC" {
+@test "CLAUDE-234: a push time with a timezone offset is compared in UTC" {
   config 'review_approval_gate: enforce'
   # 19:00+09:00 is 10:00Z, before the 10:05Z label.
-  HEAD_AT=2026-11-02T19:00:00+09:00 LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
+  PUSH_AT=2026-11-02T19:00:00+09:00 LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
   run --separate-stderr "$SCRIPT" test/repo 7
   [ "$status" -eq 0 ]
   [ "$(jq -r .approval.humanApproval.via <<<"$output")" = label ]
   # 03:10-08:00 is 11:10Z, after the label.
-  HEAD_AT=2026-11-02T03:10:00-08:00 SUITE_AT=2026-11-02T10:00:00Z \
+  PUSH_AT=2026-11-02T03:10:00-08:00 \
     LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
   run --separate-stderr "$SCRIPT" test/repo 7
   [ "$status" -eq 1 ]
@@ -435,7 +436,7 @@ state_body() {
 @test "CLAUDE-363: a label in the push's second is stale whatever the fractions" {
   config 'review_approval_gate: enforce'
   for at in 2026-11-02T10:05:00.200Z 2026-11-02T10:05:00.900Z; do
-    HEAD_AT=2026-11-02T10:00:00Z SUITE_AT=2026-11-02T10:05:00.700Z \
+    PUSH_AT=2026-11-02T10:05:00.700Z \
       LABELS="[$(lb Test User "$at")]" with_files src/a.js
     run --separate-stderr "$SCRIPT" test/repo 7
     [ "$status" -eq 1 ]
@@ -443,10 +444,9 @@ state_body() {
   done
 }
 
-@test "CLAUDE-234: a label added before the head's push is stale, whatever the commit date" {
+@test "CLAUDE-234: a label added before the head's push is stale" {
   config 'review_approval_gate: enforce'
-  # Committed long before, pushed (first check suite) after the label.
-  HEAD_AT=2026-11-01T00:00:00Z SUITE_AT=2026-11-02T11:00:00Z \
+  PUSH_AT=2026-11-02T11:00:00Z \
     LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
   run --separate-stderr "$SCRIPT" test/repo 7
   [ "$status" -eq 1 ]
@@ -462,23 +462,22 @@ state_body() {
   [ "$(jq -c .blockers <<<"$output")" = '["approval_required"]' ]
 }
 
-@test "CLAUDE-234: a label with no readable head time is unknown, not approval" {
+@test "CLAUDE-363: a label with no push of the head on record is unknown, not approval" {
   config 'review_approval_gate: enforce'
   LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
-  MOCK_GH_MRA_BODY=$(jq -c 'del(.data.repository.pullRequest.commits)' <<<"$MOCK_GH_MRA_BODY")
-  run --separate-stderr "$SCRIPT" test/repo 7
+  # Nothing recorded, no time, an impossible time, not a list.
+  for activity in '[]' "[{\"after\":\"$HEAD_SHA\"}]" "[$(act 2026-99-02T10:01:00Z "$HEAD_SHA")]" '{}'; do
+    MOCK_GH_MR_ACTIVITY=$activity
+    run --separate-stderr "$SCRIPT" test/repo 7
+    [ "$status" -eq 3 ]
+    [ "$(jq -c .approval.missing <<<"$output")" = '["head_time_unknown"]' ]
+    [ "$(jq -c .unknowns <<<"$output")" = '["approval"]' ]
+    [ "$(jq -r .approval.humanApproval <<<"$output")" = null ]
+  done
+  MOCK_GH_MR_ACTIVITY_FAIL=1 run --separate-stderr "$SCRIPT" test/repo 7
   [ "$status" -eq 3 ]
   [ "$(jq -c .approval.missing <<<"$output")" = '["head_time_unknown"]' ]
-  [ "$(jq -c .unknowns <<<"$output")" = '["approval"]' ]
-}
-
-@test "CLAUDE-234: a head with no check suite has no arrival time, so a label cannot approve it" {
-  config 'review_approval_gate: enforce'
-  LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
-  MOCK_GH_MRA_BODY=$(jq -c '.data.repository.pullRequest.commits.nodes[0].commit.checkSuites.nodes = []' <<<"$MOCK_GH_MRA_BODY")
-  run --separate-stderr "$SCRIPT" test/repo 7
-  [ "$status" -eq 3 ]
-  [ "$(jq -c .approval.missing <<<"$output")" = '["head_time_unknown"]' ]
+  [[ "$stderr" == *"branch activity lookup failed"*"HTTP 404"* ]]
 }
 
 @test "CLAUDE-234: the files API line counts reach the size rule, so a large low-path change is medium" {
@@ -498,21 +497,21 @@ state_body() {
   [ "$(jq -r .approval.tier <<<"$output")" = medium ]
 }
 
-@test "CLAUDE-234: a check suite from another branch is not evidence of this PR's push" {
+@test "CLAUDE-363: the activity is read from the PR's head repository and encoded branch" {
   config 'review_approval_gate: enforce'
   LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
-  MOCK_GH_MRA_BODY=$(jq -c '.data.repository.pullRequest.commits.nodes[0].commit.checkSuites.nodes[0].branch.name = "elsewhere"' <<<"$MOCK_GH_MRA_BODY")
+  body=$MOCK_GH_MRA_BODY
+  MOCK_GH_MRA_BODY=$(jq -c '.data.repository.pullRequest |= (.headRepository.nameWithOwner = "forker/re.po" | .headRefName = "fix/a&b#1")' <<<"$body")
   run --separate-stderr "$SCRIPT" test/repo 7
-  [ "$status" -eq 3 ]
-  [ "$(jq -c .approval.missing <<<"$output")" = '["head_time_unknown"]' ]
-}
-
-@test "CLAUDE-234: a force push to the head after the label makes the label stale" {
-  config 'review_approval_gate: enforce'
-  LABELS="[$(lb Test User 2026-11-02T10:05:00Z),{\"createdAt\":\"2026-11-02T10:30:00Z\",\"afterCommit\":{\"oid\":\"$HEAD_SHA\"}}]" with_files src/a.js
-  run --separate-stderr "$SCRIPT" test/repo 7
-  [ "$status" -eq 1 ]
-  [ "$(jq -c .blockers <<<"$output")" = '["approval_stale"]' ]
+  [ "$status" -eq 0 ]
+  [[ "$(cat "$BATS_TEST_TMPDIR/mock_gh_activity_args")" == *'repos/forker/re.po/activity?per_page=1&ref=refs%2Fheads%2Ffix%2Fa%26b%231'* ]]
+  # A deleted fork, and a name that is not owner/repo.
+  for edit in '.headRepository = null' '.headRepository.nameWithOwner = "a/b/../c"' '.headRefName = null'; do
+    MOCK_GH_MRA_BODY=$(jq -c ".data.repository.pullRequest |= ($edit)" <<<"$body")
+    run --separate-stderr "$SCRIPT" test/repo 7
+    [ "$status" -eq 3 ]
+    [ "$(jq -c .approval.missing <<<"$output")" = '["head_time_unknown"]' ]
+  done
 }
 
 @test "CLAUDE-234: removing the label revokes its approval" {
@@ -531,15 +530,6 @@ state_body() {
   [ "$status" -eq 1 ]
   [ "$(jq -r .verdict <<<"$output")" = blocked ]
   [ "$(jq -r .approval.humanApproval <<<"$output")" = null ]
-}
-
-@test "CLAUDE-234: a timeline longer than the events read leaves a label's head time unknown" {
-  config 'review_approval_gate: enforce'
-  LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
-  MOCK_GH_MRA_BODY=$(jq -c '.data.repository.pullRequest.timelineItems.pageInfo.hasPreviousPage = true' <<<"$MOCK_GH_MRA_BODY")
-  run --separate-stderr "$SCRIPT" test/repo 7
-  [ "$status" -eq 3 ]
-  [ "$(jq -c .approval.missing <<<"$output")" = '["head_time_unknown"]' ]
 }
 
 @test "CLAUDE-234: more than 100 reviews with no on-head approval read is unknown, not missing" {
@@ -853,81 +843,55 @@ $MOCK_GH_MR_EVENTS"
   # A fraction on the label alone does not order it: the head time is cut to
   # the whole second.
   for at in 2026-11-02T10:05:00Z 2026-11-02T10:05:00.900Z; do
-    HEAD_AT=2026-11-02T10:00:00Z SUITE_AT=2026-11-02T10:05:00Z \
+    PUSH_AT=2026-11-02T10:05:00Z \
       LABELS="[$(lb Test User "$at")]" with_files src/a.js
     run --separate-stderr "$SCRIPT" test/repo 7
     [ "$status" -eq 1 ]
     [ "$(jq -c .blockers <<<"$output")" = '["approval_stale"]' ]
     [ "$(jq -r .approval.humanApproval <<<"$output")" = null ]
   done
-  HEAD_AT=2026-11-02T10:00:00Z SUITE_AT=2026-11-02T10:05:00Z \
+  PUSH_AT=2026-11-02T10:05:00Z \
     LABELS="[$(lb Test User 2026-11-02T10:05:01Z)]" with_files src/a.js
   run --separate-stderr "$SCRIPT" test/repo 7
   [ "$status" -eq 0 ]
   [ "$(jq -r .approval.humanApproval.at <<<"$output")" = 2026-11-02T10:05:01Z ]
 }
 
-@test "CLAUDE-363: a label added in the same second as a force push to the head is stale" {
+@test "CLAUDE-363: a head that left the branch and came back is dated by its return" {
   config 'review_approval_gate: enforce'
   LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
-  MOCK_GH_MRA_BODY=$(jq -c --arg h "$HEAD_SHA" '.data.repository.pullRequest.timelineItems.nodes = [{createdAt:"2026-11-02T10:05:00Z", afterCommit:{oid:$h}}]' <<<"$MOCK_GH_MRA_BODY")
-  run --separate-stderr "$SCRIPT" test/repo 7
-  [ "$status" -eq 1 ]
-  [ "$(jq -c .blockers <<<"$output")" = '["approval_stale"]' ]
-}
-
-@test "CLAUDE-363: a head forced off the branch and brought back by a plain push has no known arrival time" {
-  config 'review_approval_gate: enforce'
-  LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
-  body=$MOCK_GH_MRA_BODY
-  other=2222222222222222222222222222222222222222
-  forced() { # forced <time> <oid> [<time> <oid>]
-    MOCK_GH_MRA_BODY=$(jq -c --args '.data.repository.pullRequest.timelineItems.nodes = [$ARGS.positional | _nwise(2) | {createdAt:.[0], afterCommit:{oid:.[1]}}]' "$@" <<<"$body")
+  # Pushed 10:01, rewound 10:03, labeled 10:05, pushed back 10:06. The
+  # branch's own history decides, so it does not matter whether the rewind
+  # came before the PR or before the head's first check suite.
+  old="$(act 2026-11-02T10:03:00Z "$OLD_SHA" force_push),$(act 2026-11-02T10:01:00Z "$HEAD_SHA")"
+  for kind in push force_push branch_creation; do
+    MOCK_GH_MR_ACTIVITY="[$(act 2026-11-02T10:06:00Z "$HEAD_SHA" "$kind"),$old]"
     run --separate-stderr "$SCRIPT" test/repo 7
-  }
-  # Head suite 10:01, rewound 10:03, labeled 10:05, then fast-forwarded back.
-  forced 2026-11-02T10:03:00Z "$other"
+    [ "$status" -eq 1 ]
+    [ "$(jq -c .blockers <<<"$output")" = '["approval_stale"]' ]
+  done
+  # Back before the label: approved.
+  MOCK_GH_MR_ACTIVITY="[$(act 2026-11-02T10:04:00Z "$HEAD_SHA"),$old]"
+  run --separate-stderr "$SCRIPT" test/repo 7
+  [ "$status" -eq 0 ]
+  # The newest entry is not the head: its older push proves nothing.
+  MOCK_GH_MR_ACTIVITY="[$old]"
+  run --separate-stderr "$SCRIPT" test/repo 7
   [ "$status" -eq 3 ]
   [ "$(jq -c .approval.missing <<<"$output")" = '["head_time_unknown"]' ]
-  [ "$(jq -r .approval.humanApproval <<<"$output")" = null ]
-  # Rewound after the label.
-  forced 2026-11-02T10:06:00Z "$other"
-  [ "$status" -eq 3 ]
-  # A rebase before the head was first pushed changes nothing.
-  forced 2026-11-02T09:00:00Z "$other"
-  [ "$status" -eq 0 ]
-  # Forced back to the head: that push has a time, before the label.
-  forced 2026-11-02T10:03:00Z "$other" 2026-11-02T10:04:00Z "$HEAD_SHA"
-  [ "$status" -eq 0 ]
-}
-
-@test "CLAUDE-363: an impossible commit, check suite or force push date leaves the head time unknown" {
-  config 'review_approval_gate: enforce'
-  LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
-  body=$MOCK_GH_MRA_BODY
-  for edit in \
-    '.commits.nodes[0].commit.committedDate = "2026-99-02T10:00:00Z"' \
-    '.commits.nodes[0].commit.checkSuites.nodes[0].createdAt = "2026-99-02T10:01:00Z"' \
-    '.timelineItems.nodes = [{createdAt:"2026-99-02T10:01:00Z", afterCommit:{oid:.headRefOid}}]'; do
-    MOCK_GH_MRA_BODY=$(jq -c ".data.repository.pullRequest |= ($edit)" <<<"$body")
-    run --separate-stderr "$SCRIPT" test/repo 7
-    [ "$status" -eq 3 ]
-    [ "$(jq -c .approval.missing <<<"$output")" = '["head_time_unknown"]' ]
-    [ "$(jq -r .approval.humanApproval <<<"$output")" = null ]
-  done
 }
 
 @test "CLAUDE-363: label evidence that cannot be evaluated is unknown, and a review still approves" {
   config 'review_approval_gate: enforce'
   LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
-  MOCK_GH_MRA_BODY=$(jq -c '.data.repository.pullRequest.commits.nodes = ["not a commit"]' <<<"$MOCK_GH_MRA_BODY")
+  MOCK_GH_MRA_BODY=$(jq -c '.data.repository.pullRequest.labels = "not an object"' <<<"$MOCK_GH_MRA_BODY")
   run --separate-stderr "$SCRIPT" test/repo 7
   [ "$status" -eq 3 ]
   [ "$(jq -c .approval.missing <<<"$output")" = '["label_events_unknown"]' ]
   [ "$(jq -r .approval.humanApproval <<<"$output")" = null ]
   [[ "$stderr" == *"could not evaluate the label evidence"* ]]
   REVIEWS="[$(rv APPROVED Test User "$HEAD_SHA")]" with_files src/a.js
-  MOCK_GH_MRA_BODY=$(jq -c '.data.repository.pullRequest.commits.nodes = ["not a commit"]' <<<"$MOCK_GH_MRA_BODY")
+  MOCK_GH_MRA_BODY=$(jq -c '.data.repository.pullRequest.labels = "not an object"' <<<"$MOCK_GH_MRA_BODY")
   run --separate-stderr "$SCRIPT" test/repo 7
   [ "$status" -eq 0 ]
   [ "$(jq -r .approval.humanApproval.via <<<"$output")" = review ]
