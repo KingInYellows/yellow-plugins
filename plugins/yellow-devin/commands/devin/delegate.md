@@ -77,6 +77,8 @@ if GIT_DIR_ABS=$(git rev-parse --absolute-git-dir 2>/dev/null); then
 else
   SCRATCH="${TMPDIR:-/tmp}"
 fi
+# The printed path goes between single quotes in the later blocks.
+case "$SCRATCH" in *\'*) SCRATCH=/tmp ;; esac
 mkdir -p "$SCRATCH"
 DEVIN_DIR=$(mktemp -d "${SCRATCH}/yellow-devin.XXXXXX")
 printf '%s/task.txt\n' "$DEVIN_DIR"
@@ -242,8 +244,9 @@ esac
 
 1. Check curl exit code — retry when no connection was made (exit 6, 7) up to 3
    times with backoff. After any other nonzero exit, such as a timeout (28),
-   Devin may already have created the session: repeat Step 4 first, and send
-   again only if it lists no new session. If that check fails, ask the user
+   Devin may already have created the session, whatever the skill below says
+   about retries. Repeat Step 4, show what it lists, and ask the user before
+   sending again: a session that has already ended is not in that list
 2. Extract HTTP status from `-w` output
 3. Parse response body with `jq` — check jq exit code
 4. Extract `session_id`, `status`, `url`, `title`

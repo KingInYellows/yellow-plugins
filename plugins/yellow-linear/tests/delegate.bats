@@ -681,3 +681,23 @@ run_preview_block_text() {
   flat=$(tr '\n' ' ' <"$DELEGATE_MD")
   [[ "$flat" == *'may stand before or after the issue ID. Take the flag and its value out; what is left is the issue ID.'* ]]
 }
+
+@test "credentials in an https remote reach neither the packet nor the Cursor launch" {
+  repo="$BATS_TEST_TMPDIR/creds"
+  git init -q "$repo"
+  git -C "$repo" remote add origin x
+  lines=$(grep -n '^REPO_URL=.*get-url' "$DELEGATE_MD" | head -2 | cut -d: -f2-)
+  [ "$(wc -l <<<"$lines")" -eq 2 ]
+  while IFS= read -r line; do
+    while read -r url want; do
+      git -C "$repo" remote set-url origin "$url"
+      got=$(cd "$repo" && bash -c "$line"$'\nprintf %s "$REPO_URL"')
+      [ "$got" = "$want" ]
+    done <<'URLS'
+https://user:s3cret@github.com/acme/app.git https://github.com/acme/app.git
+https://s3c@ret@github.com/acme/app.git https://github.com/acme/app.git
+https://github.com/acme/app.git https://github.com/acme/app.git
+git@git.example.com:acme/app.git git@git.example.com:acme/app.git
+URLS
+  done <<<"$lines"
+}

@@ -42,7 +42,7 @@ dedup() { run_block 'ISSUE_TAG=' "ISSUE_TAG=$1"; }
 # Allocate a task file in a new repository, write $1 to it, and build the
 # payload with tags $2 and ACU limit $3.
 build() {
-  REPO="$BATS_TEST_TMPDIR/repo"
+  REPO="$BATS_TEST_TMPDIR/${TEST_REPO:-repo}"
   rm -rf "$REPO"
   git init -q -b "${TEST_BRANCH:-main}" "$REPO"
   git -C "$REPO" remote add origin "${TEST_REMOTE:-https://github.com/acme/app.git}"
@@ -190,4 +190,16 @@ Task: $task" ]
   grep -qxF "@$PAYLOAD_FILE" "$CURL_ARGS"
   grep -qxF 'https://api.devin.ai/v3/organizations/org/sessions' "$CURL_ARGS"
   [ ! -e "${PAYLOAD_FILE%/payload.json}" ]
+}
+
+@test "a checkout path with an apostrophe still builds the payload" {
+  TEST_REPO="it's" build 'Fix it'
+  [ "$status" -eq 0 ]
+  [[ "$TASK_FILE" == /tmp/yellow-devin.* ]]
+  [ "$(field .title)" = 'Fix it' ]
+  rm -rf -- "${TASK_FILE%/task.txt}"
+}
+
+@test "an uncertain create is never sent again without asking" {
+  [[ "$FLAT" == *'Repeat Step 4, show what it lists, and ask the user before sending again'* ]]
 }

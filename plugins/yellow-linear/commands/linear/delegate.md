@@ -292,7 +292,8 @@ enabled or its CLI did not resolve (`/agy:setup` checks it). Otherwise:
 Gather packet fields:
 
 ```bash
-REPO_URL=$(git remote get-url origin 2>/dev/null || true)
+# Drop credentials an https remote can carry: the packet leaves this machine.
+REPO_URL=$(git remote get-url origin 2>/dev/null | sed -E 's#^(https?://)[^/]*@#\1#' || true)
 BRANCH=$(git branch --show-current 2>/dev/null || true)
 ```
 
@@ -547,7 +548,7 @@ fi
 
 # Re-read git metadata here — never substitute remote/branch strings into this
 # template; branch names and remote URLs can contain shell metacharacters.
-REPO_URL=$(git remote get-url origin 2>/dev/null || true)
+REPO_URL=$(git remote get-url origin 2>/dev/null | sed -E 's#^(https?://)[^/]*@#\1#' || true)
 BRANCH=$(git branch --show-current 2>/dev/null || true)
 
 resolve_plugin_root() {
