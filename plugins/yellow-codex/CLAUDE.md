@@ -49,8 +49,8 @@ reviews, a rescue path for stuck tasks, and an alternative research lens.
   cannot be shown; callers report its reason (`codex-reviewer`: `UNAVAILABLE`).
 - **Rescue is proposal-only:** the parent (`/codex:rescue` or `/flow:work`) shows
   the diffs and collects every approval, checks that the target has not moved
-  right before the first edit, rechecks each file right before its own first
-  edit, and applies the edits.
+  before the first edit, and applies the edits. `/codex:rescue` also rechecks
+  each file right before its own first edit.
 - **Session persistence:** `--ephemeral` for review, analysis and setup (prevent
   session accumulation), non-ephemeral for rescue (may want resume).
 - **Output parsing:** Use `-o <file>` for final message capture. Use `--json`

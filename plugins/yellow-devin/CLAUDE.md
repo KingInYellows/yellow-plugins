@@ -27,8 +27,9 @@ remote-agent provider for new delegation work:
 ## Required Credentials
 
 The plugin uses two credentials. Claude Code prompts for each as plugin
-`userConfig` at enable time (the sensitive token goes to the system keychain),
-and each also has a shell environment variable, which is what the commands read:
+`userConfig` at enable time (both are marked sensitive, so they go to the system
+keychain), and each also has a shell environment variable, which is what the
+commands read:
 
 - **`devin_service_user_token`** / **`DEVIN_SERVICE_USER_TOKEN`** — service user
   credential (`cog_` prefix). Create at: Devin Enterprise Settings > Service

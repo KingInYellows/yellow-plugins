@@ -112,6 +112,8 @@ See `CLAUDE.md` for detail.
 Full command surface implemented and tested against `gh-stack` v0.3.0 with a
 local fixture. Submit, restack with a conflict, adoption, partial merge and sync
 were verified live on 2026-11-17, and `merge-single` first ran live on
-2026-12-10. Whole-stack merge by its top layer, `--merge-method` and merge-queue
-behavior are not verified. The migration guide's verification list predates the
+2026-12-10 (it merged
+[#2019](https://github.com/KingInYellows/yellow-plugins/pull/2019)).
+Whole-stack merge by its top layer, `--merge-method` and merge-queue behavior
+are not verified. The migration guide's verification list predates the
 `merge-single` run and still calls it fixture-only.
