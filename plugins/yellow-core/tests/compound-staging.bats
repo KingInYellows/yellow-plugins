@@ -816,8 +816,8 @@ _stale_lock() {
   # makes the name again.
   cat > "$STAGING_TEST_ROOT/bin/sh" <<'EOF'
 #!/bin/bash
-swap='mv "$1" "$1.drop.1"; mkdir "$1"; : > '
-exec /bin/sh -C -c "${3/: > /"$swap"}" "${@:4}"
+swap='mv "$1" "$1.drop.1"; mkdir "$1"; exec 3> '
+exec /bin/sh -C -c "${3/exec 3> /"$swap"}" "${@:4}"
 EOF
   chmod +x "$STAGING_TEST_ROOT/bin/sh"
   rc=0
@@ -827,6 +827,24 @@ EOF
   [ -z "$CS_LOCK_ID" ]
   # No claim is left in the other caller's directory.
   [ ! -e "$l/.owner" ]
+}
+
+@test "cs_lock_take gives up without touching the lock that replaced its own" {
+  l="$STAGING_TEST_ROOT/.lk"
+  mkdir "$STAGING_TEST_ROOT/bin"
+  # Right after its claim, a reaper removes the lock and another caller takes
+  # the name.
+  cat > "$STAGING_TEST_ROOT/bin/sh" <<'EOF'
+#!/bin/bash
+swap='rm "$1/.owner"; rmdir "$1"; mkdir "$1"; : > "$1/.owner"; { [ -e .owner ]'
+exec /bin/sh -C -c "${3/"{ [ -e .owner ]"/"$swap"}" "${@:4}"
+EOF
+  chmod +x "$STAGING_TEST_ROOT/bin/sh"
+  rc=0
+  PATH="$STAGING_TEST_ROOT/bin:$PATH" cs_lock_take "$l" || rc=$?
+  [ "$rc" -eq 1 ]
+  [ -z "$CS_LOCK_ID" ]
+  [ -e "$l/.owner" ]
 }
 
 @test "a lock released while a reaper has it aside is not put back" {

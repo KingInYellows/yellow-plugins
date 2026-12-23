@@ -144,7 +144,17 @@ printf '#!/bin/sh\nexit 1\n' >| "$TMPD/nolink/ln"
 chmod +x "$TMPD/nolink/ln"
 ( PATH="$TMPD/nolink:$PATH"
   yellow_morph_claim_pid "$TMPD/lk2"; printf 'nolink_claim=%s\n' "$?"
-  yellow_morph_claim_pid "$TMPD/lk2"; printf 'nolink_again=%s\n' "$?" )
+  yellow_morph_claim_pid "$TMPD/lk2"; printf 'nolink_again=%s\n' "$?"
+  # A waiter has that lock aside right after the claim and puts it back: the
+  # holder still knows its lock and releases it.
+  printf '#!/bin/sh\n[ ! -e "%s/pid" ] || mv "%s" "%s.drop.1"\nexec "%s" "$@"\n' "$lk" "$lk" "$lk" "$(command -v stat)" >| "$TMPD/nolink/stat"
+  chmod +x "$TMPD/nolink/stat"
+  mkdir "$lk"; yellow_morph_claim_pid "$lk"
+  printf 'nolink_aside=%s pid_mine=%s\n' "$?" "$([ "$(cat "$lk.drop.1/pid")" = "$$" ] && printf yes || printf no)"
+  rm "$TMPD/nolink/stat"
+  mv "$lk.drop.1" "$lk"
+  yellow_morph_release_install_lock
+  printf 'nolink_aside_released=%s\n' "$([ -e "$lk" ] && printf no || printf yes)" )
 printf 'claim_leftovers=[%s]\n' "$(find "$CLAUDE_PLUGIN_DATA" "$TMPD" -maxdepth 1 \( -name '*.pid.*' -o -name '*.drop.*' \) -print)"
 # A lock whose pid write fails (here: a 0-block file size limit) is given up,
 # not held with an empty pid that a waiter would reclaim.
@@ -188,10 +198,12 @@ printf '#!/bin/sh\nprintf run >> "%s/npm-runs"\nexit 7\n' "$TMPD" >| "$TMPD/shim
 mkdir -p "$TMPD/root/lib"
 cp "$REPO_ROOT/plugins/yellow-morph/lib/install-morphmcp.sh" "$TMPD/root/lib/"
 : >| "$TMPD/root/package.json"
-printf '#!/bin/sh\nsleep 1\nprintf run > "%s/prewarm-npm"\n' "$TMPD" >| "$TMPD/shim/npm"
+# npm runs until the lock has been looked at (or for 10 s).
+printf '#!/bin/sh\ni=0\nwhile [ ! -e "%s/seen" ] && [ $i -lt 100 ]; do i=$((i + 1)); sleep 0.1; done\nprintf run > "%s/prewarm-npm"\n' "$TMPD" "$TMPD" >| "$TMPD/shim/npm"
 ( PATH="$TMPD/shim:$PATH"
   bash "$REPO_ROOT/plugins/yellow-morph/hooks/scripts/prewarm-morph.sh" </dev/null >/dev/null 2>&1 )
 printf 'prewarm_holds=%s\n' "$([ -s "$lk/pid" ] && printf yes || printf no)"
+: >| "$TMPD/seen"
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -e "$lk" ] || break; sleep 1; done
 printf 'prewarm_npm=%s prewarm_left=[%s]\n' "$(cat "$TMPD/prewarm-npm")" "$(find "$CLAUDE_PLUGIN_DATA" -maxdepth 1 -name '.install.lock*' -print)"
 # A child whose npm ends at once waits for the handoff before it releases, and
@@ -208,3 +220,12 @@ export TMPD
 printf 'fast_child_waits=%s\n' "$([ -s "$TMPD/held" ] && printf yes || printf no)"
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -e "$lk" ] || break; sleep 1; done
 printf 'fast_child_left=[%s]\n' "$(find "$CLAUDE_PLUGIN_DATA" -maxdepth 1 -name '.install.lock*' -print)"
+# Another install holds the lock before the handoff: the child does not take its
+# pid for the handoff, and leaves the shared directory and that lock alone.
+printf '#!/bin/sh\nprintf run > "%s/stray-npm"\n' "$TMPD" >| "$TMPD/shim/npm"
+# shellcheck disable=SC2016 # The hook copy expands these.
+sed -e 's/^disown$/disown; printf 1 >"$CLAUDE_PLUGIN_DATA\/.install.lock\/new"; mv "$CLAUDE_PLUGIN_DATA\/.install.lock\/new" "$CLAUDE_PLUGIN_DATA\/.install.lock\/pid"/' \
+  -e 's/-le 50 /-le 5 /' -e 's/^json_exit$/while kill -0 "$sub_pid" 2>\/dev\/null; do sleep 0.1; done; json_exit/' \
+  "$REPO_ROOT/plugins/yellow-morph/hooks/scripts/prewarm-morph.sh" >| "$TMPD/slowhook/prewarm.sh"
+( PATH="$TMPD/shim:$PATH"; bash "$TMPD/slowhook/prewarm.sh" </dev/null >/dev/null 2>&1 )
+printf 'other_owner_npm=%s other_owner_pid=%s\n' "$([ -e "$TMPD/stray-npm" ] && printf run || printf no)" "$(cat "$lk/pid")"

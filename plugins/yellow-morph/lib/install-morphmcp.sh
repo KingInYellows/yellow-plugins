@@ -116,13 +116,22 @@ yellow_morph_claim_pid() {
     return 0
   fi
   rm -f -- "$tmp" 2>/dev/null
-  command sh -C -c ': > "$1"' sh "$1/pid" 2>/dev/null || return 1
-  if printf '%s' "$$" >| "$1/pid" 2>/dev/null; then
-    _YELLOW_MORPH_LOCK_INODE=$(yellow_morph_inode "$1/pid")
-    return 0
-  fi
-  rm -f -- "$1/pid" 2>/dev/null
-  return 2
+  # The child reads the inode from inside the directory and writes through the
+  # open file, so both still work while a waiter has the lock aside. No pid in
+  # there means that the name was another directory by then: give up the claim.
+  # shellcheck disable=SC2016 # The child expands its arguments.
+  inode=$(command sh -C -c '
+    cd -- "$1" || exit 1
+    exec 3> "$1/pid" || exit 1
+    stat -c "%i" pid 2>/dev/null || stat -f "%i" pid 2>/dev/null \
+      || { [ "$1/pid" -ef /dev/fd/3 ] && rm -f -- "$1/pid"; exit 1; }
+    printf "%s" "$2" >&3 || { rm -f pid; exit 3; }
+  ' sh "$1" "$$" 2>/dev/null) || {
+    # dash ends a failed exec with 2, so 3 is the write.
+    [ $? -eq 3 ] && return 2
+    return 1
+  }
+  _YELLOW_MORPH_LOCK_INODE="$inode"
 }
 
 # yellow_morph_restore_lock <aside-dir> <lock-dir> — put a wrongly moved lock back.

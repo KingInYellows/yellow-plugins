@@ -82,10 +82,10 @@ fi
   # Wait until the parent has put this child's pid in the lock (below). Released
   # earlier, the lock could be another install's when the parent writes. With no
   # handoff the lock names a dead owner, so leave the install to start-morph.sh.
+  # Any other pid there is another install's lock, not this child's.
+  me=${BASHPID:-$(sh -c 'echo "$PPID"')}
   tries=0
-  while :; do
-    owner=$(cat "${CLAUDE_PLUGIN_DATA}/.install.lock/pid" 2>/dev/null)
-    [ -z "$owner" ] || [ "$owner" = "$$" ] || break
+  until [ "$(cat "${CLAUDE_PLUGIN_DATA}/.install.lock/pid" 2>/dev/null)" = "$me" ]; do
     tries=$((tries + 1))
     [ "$tries" -le 50 ] || exit 0
     sleep 0.1
