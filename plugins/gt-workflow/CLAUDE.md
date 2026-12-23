@@ -386,6 +386,10 @@ drifts, the generated Codex copy included.
   (`Part of` or `Closes <ISSUE-ID>`) taken from the branch name, unless the
   caller settles it with `--linear-line`; the rule lives in yellow-linear's
   `linear-workflows` skill and needs no yellow-linear install.
+- **`/flow:work` resume lines** — `smart-submit` copies the `Flow-Work-Step`
+  trailers of the commit it rewrites to the end of the new message;
+  `tests/integration/smart-submit-resume-trailers.test.ts` runs that block and
+  reads the result with yellow-core's resume helper.
 
 ### MCP Tool Integration
 
