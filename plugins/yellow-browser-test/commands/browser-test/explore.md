@@ -48,6 +48,20 @@ if ! grep -q 'devServer:' .claude/yellow-browser-test.local.md || \
 fi
 ```
 
+Then take the run lock. Two runs at once would share the dev server and overwrite each
+other's results:
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/lib/browser-test-run.sh" take
+```
+
+`run: <id>` is this run's lock. On `busy:`, nothing was started. Ask with
+AskUserQuestion: "Another browser test has been running here since {since}. Is it still
+running?" [Yes, stop here] [No, it was left behind]. Only on the second answer run
+`take '<busy id>'`. On anything else, or without AskUserQuestion, stop and change
+nothing. On every exit from here on, also a failed one, go through Step 7, which
+releases the lock.
+
 Check if the server is already running, start it if not, and poll for
 readiness (uses `BASE_URL`, `DEV_SERVER_CMD`, `READY_TIMEOUT`, `READY_PATH` — extract
 these from the config file parsed earlier in this step before running the
@@ -195,6 +209,12 @@ if [ -f .claude/browser-test-server.pid ]; then
   fi
   rm -f .claude/browser-test-server.pid
 fi
+```
+
+Then release the lock with the ID from `run:`:
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/lib/browser-test-run.sh" release '<id>'
 ```
 
 Display inline summary.

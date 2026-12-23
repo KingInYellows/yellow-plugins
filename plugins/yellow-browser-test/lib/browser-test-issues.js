@@ -18,6 +18,7 @@
 const { spawnSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const DIR = 'test-reports';
@@ -83,7 +84,15 @@ function writeRegular(file, text) {
   const stat = fs.lstatSync(file, { throwIfNoEntry: false });
   // Thrown, so that a caller can say what the failure means for the issue.
   if (stat && !stat.isFile()) throw new Error(`${file} is not a regular file`);
-  fs.writeFileSync(file, text);
+  // Renamed into place, so that a kill or a full disk leaves the old file whole.
+  const temp = `${file}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(temp, text, { flag: 'wx' });
+    fs.renameSync(temp, file);
+  } catch (error) {
+    if (error.code !== 'EEXIST') fs.rmSync(temp, { force: true });
+    throw error;
+  }
 }
 
 function loadDrafts() {
@@ -166,19 +175,78 @@ function loadFiled() {
   return filed;
 }
 
-// Two sessions must not file the same draft, so one holds the lock from reading
-// the record to writing it. A lock that is left behind is reported, not taken.
-function lockFiled() {
+// True when the lock names a process of this machine that no longer runs. A
+// process id that is in use again counts as running.
+function lockIsDead() {
   try {
-    fs.writeFileSync(LOCK, `${process.pid}\n`, { flag: 'wx' });
+    if (!fs.lstatSync(LOCK).isFile()) return false;
+    const [pid, host] = fs.readFileSync(LOCK, 'utf8').trim().split(' ');
+    if (!/^[1-9]\d*$/.test(pid) || host !== os.hostname()) return false;
+    process.kill(Number(pid), 0);
+    return false;
   } catch (error) {
-    if (error.code !== 'EEXIST')
-      fail(`cannot create ${LOCK}: ${error.message}. No issues were created.`);
+    return error.code === 'ESRCH';
+  }
+}
+
+function takeLock() {
+  try {
+    fs.writeFileSync(LOCK, `${process.pid} ${os.hostname()}\n`, {
+      flag: 'wx',
+    });
+    return true;
+  } catch (error) {
+    if (error.code === 'EEXIST') return false;
+    return fail(
+      `cannot create ${LOCK}: ${error.message}. No issues were created.`
+    );
+  }
+}
+
+// Remove a dead session's lock. Only the holder of the guard may, and it checks
+// the lock again first, so it can't remove one that was taken meanwhile.
+function clearDeadLock() {
+  const guard = `${LOCK}.guard`;
+  try {
+    fs.mkdirSync(guard);
+  } catch {
+    return;
+  }
+  try {
+    if (lockIsDead()) fs.rmSync(LOCK, { force: true });
+  } finally {
+    fs.rmdirSync(guard);
+  }
+}
+
+// Two sessions must not file the same draft, so one holds the lock from reading
+// the record to writing it. A killed session leaves its lock behind. Its last
+// draft stays marked as unconfirmed, so taking that lock over sends nothing twice.
+function lockFiled() {
+  let locked = takeLock();
+  if (!locked && lockIsDead()) {
+    clearDeadLock();
+    locked = takeLock();
+  }
+  if (!locked) {
     fail(
       `Another session is filing issues, or one stopped halfway (${LOCK} exists). No issues were created. If no session is filing, delete that file and try again.`
     );
   }
   process.on('exit', () => fs.rmSync(LOCK, { force: true }));
+}
+
+// True only when gh's answer proves that GitHub created nothing. A 502, a timeout
+// or a dropped connection can come after the issue was created. gh prints an HTTP
+// error as "HTTP <status>: ..." and exits with 4 when it is not signed in.
+function nothingCreated(result) {
+  if (result.status === null) return false;
+  return (
+    result.status === 4 ||
+    /^HTTP 4(?!08)\d\d\b|^error connecting to |^could not add label: |^the '.*' repository has disabled issues$|^GraphQL: (?:Could not resolve to a Repository|Resource not accessible)/m.test(
+      result.stderr || ''
+    )
+  );
 }
 
 const batchOf = (row) => Math.ceil(row / BATCH);
@@ -292,13 +360,14 @@ function create(options) {
         result.stderr || result.error?.message || 'gh returned no issue link',
         300
       );
-      // gh said that it failed. After a timeout or without a link, the issue may exist.
-      if (result.status > 0) {
+      const failed = `Draft ${n} failed: ${why}\n[browser-test] Later drafts were not tried.`;
+      if (result.status !== 0 && nothingCreated(result)) {
         delete filed[key];
         save();
+        fail(`${failed} Draft ${n} was not created and can be tried again.`);
       }
       fail(
-        `Draft ${n} failed: ${why}\n[browser-test] Later drafts were not tried. Check GitHub for draft ${n} before you retry it.`
+        `${failed} Draft ${n} may exist all the same, so it is marked as ${UNCONFIRMED}. Look for it in ${repo}. If it is not there, delete its "${UNCONFIRMED}" entry from ${FILED} and try again.`
       );
     }
     filed[key] = url;
