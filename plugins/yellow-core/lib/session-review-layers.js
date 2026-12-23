@@ -248,10 +248,8 @@ function listLeftover(state) {
   if (layers.length === 0) return;
   const now = newFiles();
   for (const layer of layers) {
-    state.leftover = [
-      ...(state.leftover || []),
-      ...now.filter((file) => !layer.untracked.includes(file)),
-    ];
+    const own = now.filter((file) => !layer.untracked.includes(file));
+    state.leftover = [...new Set([...(state.leftover || []), ...own])];
     delete layer.unlisted;
   }
   save(state);
@@ -1033,7 +1031,10 @@ function isRepository(url, repo) {
   const user = /^(?:[a-z][a-z0-9+.-]*:\/\/)?([^@/:]+)@/i.exec(url)?.[1];
   const dest = user ? `${user}@${at}` : at;
   const real = /^hostname (.*)$/m.exec(run('ssh', ['-G', '--', dest]).out)?.[1];
-  const alias = !at.includes('.') || at.startsWith(`${host}-`);
+  // `github.com-work` is a usual alias; `github.com-work.io` is a real host.
+  const alias =
+    !at.includes('.') ||
+    (at.startsWith(`${host}-`) && !at.slice(host.length).includes('.'));
   if (alias && (!real || real === at)) return true;
   return [at, real].some((name) => name === host || name === `ssh.${host}`);
 }
@@ -1443,6 +1444,8 @@ function resume(run, branch) {
 
 function finish(run) {
   const state = loadActive(run);
+  // A fix that was left without a commit or a stop can have new files too.
+  for (const l of state.layers) if (l.step === 'ready') l.unlisted = true;
   const problem = treeProblem(state);
   const restack = [];
   const submit = [];

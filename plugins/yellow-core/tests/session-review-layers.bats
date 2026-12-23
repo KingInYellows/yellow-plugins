@@ -911,6 +911,17 @@ ready_a() { # pins, begins and checks feat/a out
   h check feat/a --file app.txt | jq -e '.retry == null and .resumeAt == "commit" and .reason == "#1 is now closed"'
 }
 
+@test "new files of a fix that was never committed or stopped hold the end" {
+  ready_a
+  h finish | jq -e '.tree == "clean"'
+  printf 'new\n' >added.txt
+  for _ in 1 2; do
+    h finish | jq -e '.status == "STOP" and .tree == "a stopped fix left new files (added.txt)" and .restore.safe != true'
+  done
+  rm added.txt
+  h finish | jq -e '.tree == "clean"'
+}
+
 @test "a stop while git can't list files reports it and keeps the tree unfinished" {
   printf 'notes\n' >notes.md
   ready_a
@@ -1010,6 +1021,8 @@ GIT
 case "$3" in
   *@work.github.com | hub) echo 'hostname github.com' ;;
   lab | *@github.com-lab | mirror@hub) echo 'hostname gitlab.com' ;;
+  *@github.com-broken) exit 1 ;;
+  *@github.com-silent) echo 'port 22' ;;
   *) echo "hostname ${3#*@}" ;;
 esac
 SSH
@@ -1024,11 +1037,12 @@ SSH
   for url in https://github.com/acme/app https://github.com/Acme/App.git/ https://u:p@github.com/acme/app \
     http://localhost:9/git/acme/app git@github.com:acme/app.git ssh://git@github.com:22/acme/app \
     ssh://git@ssh.github.com:443/acme/app.git work:acme/app git@github.com-work:acme/app.git \
-    git@work.github.com:acme/app.git hub:acme/app; do
+    git@work.github.com:acme/app.git hub:acme/app \
+    git@github.com-broken:acme/app.git git@github.com-silent:acme/app.git; do
     known "$url" || { echo "refused: $url"; return 1; }
   done
   for url in https://gitlab.com/acme/app https://github.com.evil.test/acme/app git@gitlab.com:acme/app.git \
-    lab:acme/app mirror@hub:acme/app ssh://mirror@hub/acme/app git@github.com-lab:acme/app.git ssh://git@mirror.test/acme/app https://github.com/acme/app2 https://github.com/xacme/app; do
+    lab:acme/app git@github.com-x.io:acme/app.git mirror@hub:acme/app ssh://mirror@hub/acme/app git@github.com-lab:acme/app.git ssh://git@mirror.test/acme/app https://github.com/acme/app2 https://github.com/xacme/app; do
     ! known "$url" || { echo "accepted: $url"; return 1; }
   done
 }
