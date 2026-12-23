@@ -85,7 +85,9 @@ Layer 3: LIFECYCLE (write state)  → REST API for triage mutations
 - **Error handling:** Check curl exit code, HTTP status code, jq exit code on
   every API call. See `semgrep-conventions` skill for patterns.
 - **Write safety:** C1 (validate before write), M3 (confirm every fix via
-  AskUserQuestion before applying).
+  AskUserQuestion before applying). `lib/semgrep-fix.sh` makes every fix on a
+  private copy and writes only the change that was shown, while the file, branch
+  and commit are still the same.
 - **Never echo tokens** in error messages or debug output. Sanitize with:
   `sed 's/sgp_[a-zA-Z0-9]*/***REDACTED***/g'`
 - **Never use curl `-v`, `--trace`, or `--trace-ascii`** — they leak auth
@@ -156,6 +158,8 @@ Layer 3: LIFECYCLE (write state)  → REST API for triage mutations
 | github-workflow | `/semgrep:fix` submits under `READY_GITHUB` through its runtime, via `lib/run-github-stack-runtime.js` (a copy of yellow-core's) | Optional |
 
 ## Testing
+
+`bats tests/semgrep-fix.bats` covers `lib/semgrep-fix.sh`.
 
 `bats tests/start-semgrep.bats` from the plugin directory — four cases
 covering the userConfig-vs-shell-env token precedence above (advisory-only in

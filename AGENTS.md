@@ -427,7 +427,8 @@ rule id in parentheses is what the failure message cites.
 - Progressive disclosure: a command's offloaded detail lives at
   `references/<slug>/<file>.md` (slug = command `name:` with `:` → `-`),
   loaded by an imperative `Read ${CLAUDE_PLUGIN_ROOT}/references/<slug>/...`
-  stub with `Read` in `allowed-tools:`. Skills use a skill-relative
+  stub with `Read` in `allowed-tools:`. A file that several commands share sits
+  directly under `references/`. Skills use a skill-relative
   `references/`; a Codex-exposed skill may hold only `SKILL.md` plus a flat
   `references/` whose filenames match `[a-zA-Z0-9_][a-zA-Z0-9_-]*.md`
   (nested dirs, symlinks, or other names hard-error in `emit-codex.js`).

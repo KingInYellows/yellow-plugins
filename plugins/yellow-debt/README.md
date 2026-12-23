@@ -278,7 +278,9 @@ No configuration required. Optional Linear sync settings stored in
 - Scanner agents include prompt injection fencing
 - `/debt:fix` asks for approval; the fix agent cannot ask, run commands or
   commit
-- `/debt:audit` asks before it replaces pending todos from an earlier audit
+- `/debt:audit` asks before it replaces pending todos from an earlier audit. It
+  replaces only the categories it scanned completely: the pending todos of a
+  scanner that failed or covered only part of the code are kept
 - State transitions are atomic with file locks
 - Scanner outputs excluded from version control
 - ast-grep values go through temporary files, never shell text. The complexity

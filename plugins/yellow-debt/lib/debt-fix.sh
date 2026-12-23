@@ -38,26 +38,36 @@ root=$(git rev-parse --show-toplevel 2>/dev/null) || die 'not in a git repositor
 cd "$root" || die 'cannot enter the repository root'
 
 # Todo files, audit output and agent worktrees are not part of a fix.
-tree_is_clean() {
-  local line status
+# Prints each change that would get in the way of one, as git status shows it.
+tree_changes() {
+  local line status name
   status=$(git status --porcelain --untracked-files=all) || return 1
-  # An already staged file would end up in the fix's commit.
-  git diff --cached --quiet || return 1
   while IFS= read -r line; do
     [ -n "$line" ] || continue
-    line="${line:3}"
-    line="${line#\"}"
+    name="${line:3}"
+    name="${name#\"}"
     case "$line" in
+      # An already staged file would end up in the fix's commit.
+      [!\ ?]*) printf '%s\n' "$line"; continue ;;
+    esac
+    case "$name" in
       .debt/* | todos/debt/* | .claude/worktrees/*) ;;
-      *) return 1 ;;
+      *) printf '%s\n' "$line" ;;
     esac
   done <<<"$status"
 }
 
 check_checkout() {
-  local branch trunk
+  local branch trunk changes
   command -v yq >/dev/null 2>&1 || die 'yq is not installed'
-  tree_is_clean || die 'the checkout has uncommitted changes (.debt/ and unstaged todos/debt/ are ignored). Commit or stash them first.'
+  changes=$(tree_changes) || die 'cannot read the state of the checkout'
+  if [ -n "$changes" ]; then
+    printf '[debt-fix] Changed files in the checkout (reference only):\n%s\n' "$changes" >&2
+    # It was clean when `check` ran, before the fixer started.
+    [ "${1:-}" != after-fix ] \
+      || die 'the checkout was clean before the fixer ran and now has the changes above. The fixer may have made them, or someone edited the files meanwhile. Review them before you keep, commit or drop them.'
+    die 'the checkout has uncommitted changes (.debt/ and unstaged todos/debt/ are ignored). Commit or stash them first.'
+  fi
   branch=$(git symbolic-ref --quiet --short HEAD) || die 'HEAD is detached. Switch to the branch that should get the fix.'
   trunk=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD) || trunk=''
   # Without origin/HEAD, the usual names stand in for the default branch.
@@ -107,27 +117,11 @@ remove_worktree() {
   return 0
 }
 
-preview() {
-  local id="$1" agent="$2" todo wt plan name loc allowed files='' ok digest
-  check_checkout
-  todo=$(debt_resolve_todo "$id" in-progress) || exit 1
-  wt=$(agent_worktree "$agent") || die 'the agent left no worktree, so it changed nothing'
-  allowed=$(extract_frontmatter "$todo" | yq -r '.affected_files[]') || die "cannot read affected_files from $todo"
-  [ -n "$allowed" ] || die "no affected_files in $todo"
-
-  plan=$(mktemp -d "$TMP/yellow-debt-fix.XXXXXX") || die 'cannot create a private folder'
-  # shellcheck disable=SC2064  # expand now: remove this plan unless it is complete
-  trap "rm -rf -- '$plan'" EXIT
-  # A private index sees new files too, without touching the worktree's own.
-  GIT_INDEX_FILE="$plan/index" git -C "$wt" read-tree HEAD \
-    && GIT_INDEX_FILE="$plan/index" git -C "$wt" add -A \
-    && GIT_INDEX_FILE="$plan/index" git -C "$wt" diff --cached --name-only --no-renames -z HEAD >"$plan/files" \
-    && GIT_INDEX_FILE="$plan/index" git -C "$wt" diff --cached --no-renames --no-ext-diff --no-textconv \
-      --no-color --binary --src-prefix=a/ --dst-prefix=b/ HEAD >"$plan/fix.patch" \
-    || die "cannot read the agent's changes"
-  rm -f -- "$plan/index"
-  [ -s "$plan/files" ] || die 'the agent changed nothing'
-
+# Read NUL-separated names from FILE and stop at one that a fix must not touch.
+# Leaves the names, indented, in $checked_files. Usage: check_names FILE ALLOWED
+check_names() {
+  local name loc ok
+  checked_files=''
   while IFS= read -r -d '' name; do
     case "$name" in
       *[[:cntrl:]]*) die 'a changed file has a control character in its name' ;;
@@ -139,16 +133,51 @@ preview() {
       # Drop only a line suffix, so that a colon in a path survives.
       [[ "$loc" =~ ^(.*):[0-9]+(-[0-9]+)?$ ]] && loc="${BASH_REMATCH[1]}"
       [ "$name" != "$loc" ] || ok=1
-    done <<<"$allowed"
+    done <<<"$2"
     [ -n "$ok" ] || die "the agent changed a file outside affected_files: $name"
-    files="$files  $name"$'\n'
-  done <"$plan/files"
+    checked_files="$checked_files  $name"$'\n'
+  done <"$1"
+}
 
-  # A binary patch can't be read, and .gitattributes can turn any text file into one.
+# A binary patch can't be read, and .gitattributes can turn any text file into one.
+check_text_patch() {
+  local numstat
   # Read the whole list first: grep -q in a pipe can stop git early, which pipefail reports as a failure.
-  numstat=$(git apply --numstat "$plan/fix.patch") || die 'cannot read the patch'
+  numstat=$(git apply --numstat "$1") || die 'cannot read the patch'
   ! grep -q '^-' <<<"$numstat" \
     || die 'the fix changes a file that git treats as binary, so it cannot be shown for approval'
+}
+
+preview() {
+  local id="$1" agent="$2" todo wt plan allowed digest branch checked_files
+  check_checkout after-fix
+  branch=$(git symbolic-ref --quiet --short HEAD) || die 'HEAD is detached'
+  todo=$(debt_resolve_todo "$id" in-progress) || exit 1
+  wt=$(agent_worktree "$agent") || die 'the agent left no worktree, so it changed nothing'
+  allowed=$(extract_frontmatter "$todo" | yq -r '.affected_files[]') || die "cannot read affected_files from $todo"
+  [ -n "$allowed" ] || die "no affected_files in $todo"
+
+  plan=$(mktemp -d "$TMP/yellow-debt-fix.XXXXXX") || die 'cannot create a private folder'
+  # shellcheck disable=SC2064  # expand now: remove this plan unless it is complete
+  trap "rm -rf -- '$plan'" EXIT
+  # `add` stores the content of every changed file in the repository, so check
+  # the names first. A private index sees new files too, without touching the
+  # worktree's own.
+  GIT_INDEX_FILE="$plan/index" git -C "$wt" read-tree HEAD \
+    && GIT_INDEX_FILE="$plan/index" git -C "$wt" diff --name-only --no-renames -z HEAD >"$plan/files" \
+    && GIT_INDEX_FILE="$plan/index" git -C "$wt" ls-files --others --exclude-standard -z >>"$plan/files" \
+    || die "cannot read the agent's changes"
+  check_names "$plan/files" "$allowed"
+  GIT_INDEX_FILE="$plan/index" git -C "$wt" add -A \
+    && GIT_INDEX_FILE="$plan/index" git -C "$wt" diff --cached --name-only --no-renames -z HEAD >"$plan/files" \
+    && GIT_INDEX_FILE="$plan/index" git -C "$wt" diff --cached --no-renames --no-ext-diff --no-textconv \
+      --no-color --binary --src-prefix=a/ --dst-prefix=b/ HEAD >"$plan/fix.patch" \
+    || die "cannot read the agent's changes"
+  rm -f -- "$plan/index"
+  [ -s "$plan/files" ] || die 'the agent changed nothing'
+
+  check_names "$plan/files" "$allowed"
+  check_text_patch "$plan/fix.patch"
 
   # The host may base the worktree on the default branch, not on this one.
   git apply --check --index --whitespace=nowarn "$plan/fix.patch" 2>/dev/null \
@@ -162,17 +191,20 @@ preview() {
     && mv -- "$plan/target.patch" "$plan/fix.patch" \
     || die 'cannot build the change for this branch'
   rm -f -- "$plan/index"
+  # The same file can have other attributes on this branch.
+  check_text_patch "$plan/fix.patch"
 
   { git symbolic-ref HEAD && git rev-parse HEAD && printf '%s\n%s\n' "$((10#$id))" "$agent"; } >"$plan/meta" \
     || die 'cannot save the plan'
   digest=$(plan_digest "$plan") && [ -n "$digest" ] || die 'cannot compute the digest of the plan'
   trap - EXIT
-  printf 'plan: %s\ndigest: %s\npatch: %s\nlines: %s\n' "${plan##*/}" "$digest" "$plan/fix.patch" \
+  printf 'branch: %s\nplan: %s\ndigest: %s\npatch: %s\nlines: %s\n' "$branch" "${plan##*/}" "$digest" "$plan/fix.patch" \
     "$(git apply --numstat "$plan/fix.patch" | awk '{ n += $1 + $2 } END { print n + 0 }')"
-  # The agent wrote this text, so it must not pose as output of this script.
+  # The agent wrote this text, so it must not pose as output of this script. The
+  # mark goes after the first dash, so a deleted "-- end" line keeps all of them.
   printf '%s\n' '--- begin debt-fix-patch (reference only) ---'
-  { printf 'files:\n%s\n' "$files" && cat -- "$plan/fix.patch"; } \
-    | LC_ALL=C sed -e 's/--- *\([Bb][Ee][Gg][Ii][Nn]\)/[ESCAPED] \1/g' -e 's/--- *\([Ee][Nn][Dd]\)/[ESCAPED] \1/g'
+  { printf 'files:\n%s\n' "$checked_files" && cat -- "$plan/fix.patch"; } \
+    | LC_ALL=C sed -e 's/---\([[:space:]]*[Bb][Ee][Gg][Ii][Nn]\)/-[ESCAPED]--\1/g' -e 's/---\([[:space:]]*[Ee][Nn][Dd]\)/-[ESCAPED]--\1/g'
   printf '%s\n' '--- end debt-fix-patch ---'
 }
 
@@ -234,7 +266,8 @@ apply() {
       || die "submit did not succeed. The commit exists locally and the todo is still in-progress. Recovery: $(printf '%s' "$submit" | jq -r '.recoveryAction')"
   fi
   printf 'submitted: yes\n'
-  transition_todo_state "$todo" complete || die 'the fix was submitted, but the todo could not be marked complete'
+  transition_todo_state "$todo" complete || die 'the fix was submitted, but the todo is still in-progress. Close it by hand and do not apply the fix again.'
+  printf 'todo: complete\n'
   rm -rf -- "$plan"
 }
 
@@ -250,9 +283,12 @@ discard() {
       die 'invalid agent id or plan name'
     fi
   done
-  todo=$(debt_resolve_todo "$id" in-progress) || exit 1
+  [[ "$id" =~ ^[0-9]{1,6}$ ]] || die 'invalid todo id'
+  # The worktree and the plan go even when the todo was closed meanwhile.
   [ -z "$agent" ] || remove_worktree "$agent"
   if [ -n "$plan" ] && plan=$(plan_dir "$plan"); then rm -rf -- "$plan"; fi
+  todo=$(debt_resolve_todo "$id" in-progress) \
+    || die 'the fix was dropped. The todo is no longer in-progress, so it was left as it is.'
   transition_todo_state "$todo" ready
 }
 

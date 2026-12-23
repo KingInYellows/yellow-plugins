@@ -55,7 +55,9 @@ routes, and auth flows. Runs structured and exploratory browser tests.
 file nor a dev server. The three commands share
 `references/report-and-issues.md`: the reporter writes drafts to
 `test-reports/issues.json`, the script renders them to `issues.md`, and issues
-that were filed are recorded in `issues-filed.json`. Dev-server lifecycle state lives in
+that were filed are recorded in `issues-filed.json`, with `issues-filed.lock` held
+while one session files. A run first moves older results to `results.previous.json`,
+so a failed run offers no old findings. Dev-server lifecycle state lives in
 `.claude/browser-test-server.pid` and `.claude/browser-test-server.log`.
 
 - `scripts/install-agent-browser.sh` (run by `/browser-test:setup`) pins the

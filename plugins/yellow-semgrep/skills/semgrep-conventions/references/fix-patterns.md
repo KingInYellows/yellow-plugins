@@ -15,20 +15,20 @@ START: Finding received with check_id, path, line
   │   NO → "Finding not present locally. [Mark fixed on platform] [Skip]"
   │
   ├─ Does rule have autofix?
-  │   semgrep scan --config "r/{check_id}" --autofix --dryrun --metrics off "{path}"
+  │   semgrep-fix.sh start '{path}', then autofix '{plan}' '{check_id}' on the copy
   │   │
-  │   ├─ YES (diff produced):
-  │   │   ├─ Run language syntax check on proposed output
+  │   ├─ YES (copy changed):
+  │   │   ├─ Run language syntax check on the copy
   │   │   │   ├─ PASS → Show diff, ask user approval
   │   │   │   └─ FAIL → Fall through to LLM fix
-  │   │   └─ Apply: semgrep scan --config "r/{check_id}" --autofix --metrics off "{path}"
+  │   │   └─ Apply: semgrep-fix.sh apply '{plan}' '{digest}'
   │   │
   │   └─ NO (no diff / no fix: key in rule):
   │       └─ Spawn finding-fixer agent
   │           Context: { check_id, severity, message, cwe, path, line, code }
   │           Agent generates minimal targeted fix
   │           Show diff, ask user approval
-  │           Apply via Edit tool
+  │           Edit the copy, then preview and apply it the same way
   │
   ├─ VERIFY (spawn scan-verifier)
   │   ├─ Re-scan with same rule → finding gone?
@@ -48,8 +48,8 @@ START: Finding received with check_id, path, line
 ## Autofix Detection
 
 The `fixable` field in the finding response indicates whether the rule has a
-`fix:` key. However, this is not always reliable — always attempt
-`--autofix --dryrun` regardless.
+`fix:` key. However, this is not always reliable — always attempt the autofix on
+the copy regardless.
 
 ## Common Fix Pattern Categories
 
@@ -89,25 +89,17 @@ When processing multiple findings in `/semgrep:fix-batch`:
 
 ## Git State Safety
 
-```bash
-# Check if specific file has uncommitted changes
-if git diff --name-only -- "${FILE}" | grep -q .; then
-  # File has unstaged changes
-  DIRTY=true
-fi
-if git diff --cached --name-only -- "${FILE}" | grep -q .; then
-  # File has staged changes
-  DIRTY=true
-fi
-```
+`lib/semgrep-fix.sh start` accepts only a tracked file without staged or unstaged
+changes, and records the branch, the commit and the file's exact bytes. `apply`
+refuses when any of them changed since.
 
 ## Revert Pattern
 
-If a fix fails verification or user rejects:
+If a fix fails verification:
 
 ```bash
-git checkout -- "${FILE}"
+bash "${CLAUDE_PLUGIN_ROOT}/lib/semgrep-fix.sh" revert '<plan>'
 ```
 
-This reverts ALL changes to the file. If the fix was applied via
-`semgrep --autofix`, this cleanly restores the original.
+This restores the committed file, and refuses when the file was edited or staged
+after the fix. A rejected fix needs no revert, because it never left the copy.

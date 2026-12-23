@@ -3,12 +3,13 @@
 
 // Shows and files the GitHub issues that test-reporter drafts.
 //
-//   browser-test-issues.js preview
+//   browser-test-issues.js preview [--batch <n>]
 //   browser-test-issues.js create --digest <sha256> --rows <1,3>
 //
 // `preview` files nothing. `create` files only rows of the drafts whose digest
 // the user saw: the digest covers the repository with its host and visibility, and
-// every title and body.
+// every title and body of one batch. Longer lists are shown and filed in batches
+// of 50, and a draft keeps its number in the whole list.
 // Draft text comes from tested web pages, so it is data: it is never passed
 // through a shell, and the body fences it as reference-only text.
 //
@@ -23,8 +24,12 @@ const DIR = 'test-reports';
 const DRAFTS = path.join(DIR, 'issues.json');
 const DRAFTS_MD = path.join(DIR, 'issues.md');
 const FILED = path.join(DIR, 'issues-filed.json');
+const LOCK = path.join(DIR, 'issues-filed.lock');
 const MAX_BYTES = 1024 * 1024;
-const MAX_DRAFTS = 50;
+const MAX_DRAFTS = 500;
+const BATCH = 50;
+// Recorded before an issue is sent, and replaced by its link afterwards.
+const UNCONFIRMED = 'unconfirmed';
 const SEVERITIES = ['critical', 'major'];
 
 function fail(message, code = 1) {
@@ -34,14 +39,16 @@ function fail(message, code = 1) {
 
 const sha256 = (text) => createHash('sha256').update(text).digest('hex');
 
-// Control characters except tab and newline, zero-width and direction marks.
+// Text that a reader of the drafts would not see: control characters except tab
+// and newline, zero-width and direction marks, tag characters and the
+// supplementary variation selectors.
 const HIDDEN =
   // eslint-disable-next-line no-control-regex
-  /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g;
+  /[\u{e0100}-\u{e01ef}\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u{e0000}-\u{e007f}]/gu;
 
 function clean(value, max) {
   return String(value ?? '')
-    .replace(/\r\n?/g, '\n')
+    .replace(/\r\n?|[\u2028\u2029]/g, '\n')
     .replace(HIDDEN, '')
     .replace(/::[a-z-]+(?: [^:\n]*)?::/gi, '')
     .replace(/---\s+(begin|end)/gi, '[ESCAPED] $1')
@@ -60,7 +67,7 @@ function block(text) {
   return `${fence}text\n${text}\n${fence}`;
 }
 
-function readRegular(file, missing = null) {
+function readRegular(file, missing) {
   const stat = fs.lstatSync(file, { throwIfNoEntry: false });
   if (!stat) return missing;
   if (!stat.isFile()) fail(`${file} is not a regular file.`);
@@ -74,15 +81,18 @@ function readRegular(file, missing = null) {
 
 function writeRegular(file, text) {
   const stat = fs.lstatSync(file, { throwIfNoEntry: false });
-  if (stat && !stat.isFile()) fail(`${file} is not a regular file.`);
+  // Thrown, so that a caller can say what the failure means for the issue.
+  if (stat && !stat.isFile()) throw new Error(`${file} is not a regular file`);
   fs.writeFileSync(file, text);
 }
 
 function loadDrafts() {
   if (fs.lstatSync(DIR, { throwIfNoEntry: false })?.isSymbolicLink())
     fail(`${DIR} is a symbolic link.`);
-  const raw = readRegular(DRAFTS);
-  if (raw === null) return [];
+  const raw = readRegular(DRAFTS, undefined);
+  // An empty list means that there is nothing to file. No list is a failure.
+  if (raw === undefined)
+    fail(`${DRAFTS} does not exist, so the reporter wrote no list of drafts.`);
   if (!Array.isArray(raw)) fail(`${DRAFTS} is not a list.`);
   if (raw.length > MAX_DRAFTS)
     fail(`${DRAFTS} has more than ${MAX_DRAFTS} drafts.`);
@@ -156,33 +166,62 @@ function loadFiled() {
   return filed;
 }
 
-function preview() {
+// Two sessions must not file the same draft, so one holds the lock from reading
+// the record to writing it. A lock that is left behind is reported, not taken.
+function lockFiled() {
+  try {
+    fs.writeFileSync(LOCK, `${process.pid}\n`, { flag: 'wx' });
+  } catch (error) {
+    if (error.code !== 'EEXIST')
+      fail(`cannot create ${LOCK}: ${error.message}. No issues were created.`);
+    fail(
+      `Another session is filing issues, or one stopped halfway (${LOCK} exists). No issues were created. If no session is filing, delete that file and try again.`
+    );
+  }
+  process.on('exit', () => fs.rmSync(LOCK, { force: true }));
+}
+
+const batchOf = (row) => Math.ceil(row / BATCH);
+const inBatch = (drafts, batch) =>
+  drafts.slice((batch - 1) * BATCH, batch * BATCH);
+
+function preview(batch) {
   const drafts = loadDrafts();
   if (drafts.length === 0) {
     process.stdout.write('drafts: 0\n');
     return;
   }
-  const text = drafts
-    .map((d, i) => `### ${i + 1}. ${d.title}\n\n${d.body}\n`)
-    .join('\n');
-  writeRegular(DRAFTS_MD, `# Issue drafts\n\n${text}`);
+  const batches = batchOf(drafts.length);
+  if (batch > batches) fail(`There is no batch ${batch}.`, 2);
+  const first = (batch - 1) * BATCH;
+  const shown = inBatch(drafts, batch);
+  const text = drafts.map((d, i) => `### ${i + 1}. ${d.title}\n\n${d.body}\n`);
+  writeRegular(DRAFTS_MD, `# Issue drafts\n\n${text.join('\n')}`);
   const { problem, repo, visibility } = target();
   const filed = loadFiled();
   const out = [`drafts: ${drafts.length}`, `saved: ${DRAFTS_MD}`];
+  if (batches > 1)
+    out.push(
+      `batch: ${batch} of ${batches} (drafts ${first + 1}-${first + shown.length})`
+    );
   if (problem) out.push(`cannot-file: ${problem}`);
   else {
     out.push(
       `repository: ${repo} (${visibility})`,
-      `digest: ${digestOf(repo, visibility, drafts)}`
+      `digest: ${digestOf(repo, visibility, shown)}`
     );
-    drafts.forEach((d, i) => {
+    shown.forEach((d, i) => {
       const url = filed[`${repo} ${d.id}`];
-      if (url) out.push(`already-filed: ${i + 1} ${url}`);
+      if (url === UNCONFIRMED) out.push(`unconfirmed: ${first + i + 1}`);
+      else if (url) out.push(`already-filed: ${first + i + 1} ${url}`);
     });
   }
   out.push(
     '--- begin issue-drafts (reference only) ---',
-    text.trimEnd(),
+    text
+      .slice(first, first + shown.length)
+      .join('\n')
+      .trimEnd(),
     '--- end issue-drafts ---'
   );
   process.stdout.write(`${out.join('\n')}\n`);
@@ -192,28 +231,47 @@ function create(options) {
   const { digest, rows } = options;
   if (
     !/^[0-9a-f]{64}$/.test(digest || '') ||
-    !/^[1-9]\d?(,[1-9]\d?)*$/.test(rows || '')
+    !/^[1-9]\d{0,2}(,[1-9]\d{0,2})*$/.test(rows || '')
   )
     fail('usage: create --digest <sha256> --rows <1,3>', 2);
+  const picked = [...new Set(rows.split(',').map(Number))];
+  const batch = batchOf(picked[0]);
+  if (picked.some((n) => batchOf(n) !== batch))
+    fail('The rows are from different batches. No issues were created.', 2);
   const drafts = loadDrafts();
   const { problem, repo, visibility } = target();
   if (problem) fail(`No issues were created: ${problem}.`);
-  if (digestOf(repo, visibility, drafts) !== digest)
+  if (digestOf(repo, visibility, inBatch(drafts, batch)) !== digest)
     fail(
       'The drafts or the repository changed since the preview. No issues were created.',
       3
     );
-  const picked = [...new Set(rows.split(',').map(Number))];
   if (picked.some((n) => n > drafts.length))
     fail('No such draft. No issues were created.', 2);
 
+  lockFiled();
   const filed = loadFiled();
+  const save = () => writeRegular(FILED, `${JSON.stringify(filed, null, 2)}\n`);
   for (const n of picked) {
     const draft = drafts[n - 1];
     const key = `${repo} ${draft.id}`;
+    if (filed[key] === UNCONFIRMED)
+      fail(
+        `Draft ${n} was sent before, but no issue link came back. Look for it in ${repo}. If it is not there, delete its "${UNCONFIRMED}" entry from ${FILED} and try again. Later drafts were not tried.`
+      );
     if (filed[key]) {
       process.stdout.write(`already-filed: ${n} ${filed[key]}\n`);
       continue;
+    }
+    // Record the attempt first, so that a crash, a timeout or a failed write
+    // cannot lead to a second issue.
+    filed[key] = UNCONFIRMED;
+    try {
+      save();
+    } catch (error) {
+      fail(
+        `Draft ${n} was not filed, because ${FILED} cannot be written: ${error.message}. Later drafts were not tried.`
+      );
     }
     const args = ['issue', 'create', '--repo', repo, '--title', draft.title];
     const send = (extra) =>
@@ -234,6 +292,11 @@ function create(options) {
         result.stderr || result.error?.message || 'gh returned no issue link',
         300
       );
+      // gh said that it failed. After a timeout or without a link, the issue may exist.
+      if (result.status > 0) {
+        delete filed[key];
+        save();
+      }
       fail(
         `Draft ${n} failed: ${why}\n[browser-test] Later drafts were not tried. Check GitHub for draft ${n} before you retry it.`
       );
@@ -241,7 +304,7 @@ function create(options) {
     filed[key] = url;
     process.stdout.write(`created: ${n} ${url}${note}\n`);
     try {
-      writeRegular(FILED, `${JSON.stringify(filed, null, 2)}\n`);
+      save();
     } catch (error) {
       fail(
         `Draft ${n} was created but not recorded in ${FILED}: ${error.message}. Do not file it again. Later drafts were not tried.`
@@ -252,7 +315,14 @@ function create(options) {
 
 function main(argv) {
   const [command, ...rest] = argv;
-  if (command === 'preview' && rest.length === 0) return preview();
+  if (command === 'preview' && rest.length === 0) return preview(1);
+  if (
+    command === 'preview' &&
+    rest.length === 2 &&
+    rest[0] === '--batch' &&
+    /^[1-9]\d?$/.test(rest[1])
+  )
+    return preview(Number(rest[1]));
   if (
     command === 'create' &&
     rest.length === 4 &&
@@ -260,7 +330,14 @@ function main(argv) {
     rest[2] === '--rows'
   )
     return create({ digest: rest[1], rows: rest[3] });
-  return fail('usage: preview | create --digest <sha256> --rows <1,3>', 2);
+  return fail(
+    'usage: preview [--batch <n>] | create --digest <sha256> --rows <1,3>',
+    2
+  );
 }
 
-main(process.argv.slice(2));
+try {
+  main(process.argv.slice(2));
+} catch (error) {
+  fail(error.message);
+}
