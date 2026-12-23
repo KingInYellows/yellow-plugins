@@ -1008,9 +1008,10 @@ background, deliberately kept out of the preload budget.
 - 300s timeout (yellow-codex's own cap; council's 600s does NOT propagate)
 - Runs through yellow-codex's `scripts/codex-propose.sh`: read-only, ephemeral, without the user's MCP servers, apps, plugins, hooks or command rules. When that cannot be shown, the slot is `UNAVAILABLE` with the reason in `summary=`
 - Invokes plain `codex exec` with `--output-schema` against a pre-written diff file — **not** `codex exec review`, which silently ignores `--output-schema` and returns unparsable prose
-- Never receives the pack. It rebuilds `git diff <base>...HEAD`, so council
-  spawns it only for `review`, sends it the literal base, and runs
-  `lib/codex-scope.sh` before and after to prove that diff is the packed one.
+- Never receives the pack. It rebuilds `git diff <base>...<head>`, so council
+  spawns it only for `review` and sends it the literal base, commit and diff ID;
+  it sends Codex the diff with that ID or nothing. `lib/codex-scope.sh` runs
+  before and after to prove that diff is the packed one and no file changed.
   In other modes, and for a diff over the 60K budget, the slot is `UNAVAILABLE`
 - Returns the same structured 6-key contract as the Gemini and OpenCode
   reviewers (`verdict=`/`confidence=`/`summary=`/`fenced_output_path=`/

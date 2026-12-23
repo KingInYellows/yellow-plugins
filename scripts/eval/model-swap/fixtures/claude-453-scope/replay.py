@@ -35,6 +35,8 @@ PROSE = (
     "`plan`, `debug` and `question`: never spawn Codex, even when the user names",
     "values as the last call before the spawns. Spawn Codex only if it prints",
     "BASE_REF: <literal base value>",
+    "HEAD_OID: <literal head value>",
+    "DIFF_ID: <literal diff value>",
     "If Codex ran, run the scope gate's `check` command again",
     "COUNCIL_CROSS_MODEL=off",
 )
@@ -131,12 +133,18 @@ class Replay:
         assert found or line.startswith("CODEX_SCOPE=skip reason=")
         return found and found.groups()
 
-    def child(self, base):
+    def child(self, base, head, diff, _tree):
         """Run the codex-reviewer fences; its fenced output path, if any."""
+        pins = {
+            "<substitute the literal Step 2 value>": base,
+            "<substitute the literal Step 2 HEAD_OID, empty when none was given>": head,
+            "<substitute the literal Step 2 DIFF_ID, empty when none was given>": diff,
+        }
         for step in ("### 3. Pre-Flight", "### 4. Invoke Codex"):
-            body = fence(CHILD, step).replace(
-                "<substitute the literal Step 2 value>", base
-            )
+            body = fence(CHILD, step)
+            for placeholder, value in pins.items():
+                body = body.replace(placeholder, value)
+            assert "<substitute" not in body
             result = self.run("bash", "-c", body)
             if b"verdict=" in result.stdout:
                 return None
@@ -153,27 +161,45 @@ class Replay:
             r"^fenced_output_path=(/tmp/council-codex-fenced-\w{6}\.txt)$", reply, re.M
         )[1]
 
-    def council(self, base, pack=None, mode="review", before=None, during=None):
+    def council(
+        self,
+        base,
+        pack=None,
+        mode="review",
+        building=None,
+        before=None,
+        between=None,
+        during=None,
+    ):
         """Model Steps 3 and 4. True when Codex's vote is counted.
 
-        before runs between the pack and the spawn, during while Codex runs.
+        building runs while the pack is built, before between the pack and the
+        spawn, between after the parent's check and before the child's diff, and
+        during while Codex runs.
         """
         self.log.unlink(missing_ok=True)
         self.capture.unlink(missing_ok=True)
         if mode != "review":
             return False
+        head = self.git("rev-parse", "HEAD")
+        bound = self.scope("start", base, head)
         staged = self.work / "pack.md"
         body = self.diff(base) if pack is None else pack
         staged.write_bytes(
             b"## Task: review\n\n### Diff\n\n```diff\n" + body + b"```\n\n### Files\n"
         )
-        head = self.git("rev-parse", "HEAD")
-        bound = self.scope("record", base, head, str(staged))
+        if building:
+            building()
+        bound = bound and self.scope("record", *bound, str(staged))
         if before:
             before()
         if not bound or self.scope("check", *bound) != bound:
             return False
-        fenced = self.child(bound[0])
+        if between:
+            between()
+        fenced = self.child(*bound)
+        if not fenced:
+            return False
         if during:
             during()
         counted = self.scope("check", *bound) == bound
@@ -250,6 +276,24 @@ def check_moves(replay, authorized):
     )
     replay.expect("tree-dirty-throughout", target, authorized)
     restore()
+    replay.expect("tree-moved-while-packing", target, None, building=edit)
+    restore()
+
+    def move():
+        replay.write("decoy", "moved\n")
+        replay.commit()
+
+    # The parent's check has passed, so only the child can stop the send.
+    replay.expect("head-moved-before-child", target, None, between=move)
+    replay.git("reset", "-q", "--hard", replay.head)
+    replay.expect(
+        "diff-changed-before-child",
+        target,
+        None,
+        between=lambda: replay.git("config", "diff.noprefix", "true"),
+    )
+    replay.git("config", "--unset", "diff.noprefix")
+    replay.expect("back-to-normal", target, authorized)
     partial = replay.diff(target, "--", "src/queue.py")
     assert partial and partial != authorized
     replay.expect("mismatched-pack", target, None, pack=partial)

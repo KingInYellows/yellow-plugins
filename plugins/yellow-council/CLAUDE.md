@@ -205,16 +205,18 @@ and never auto-commits. The user decides what to do with the verdicts.
 `yellow-codex:review:codex-reviewer`. yellow-council does NOT ship its own
 Codex agent.)
 
-codex-reviewer rebuilds a Git diff from a base and `HEAD` and never sees the
-pack, so `lib/codex-scope.sh` gates it: `review` only, the whole packed diff
-only, and its vote is dropped if `HEAD`, the diff or the working tree changed by
-the time it returns. `replay.py --require-scope` in the `claude-453-scope`
+codex-reviewer rebuilds a Git diff and never sees the pack, so
+`lib/codex-scope.sh` gates it: `review` only and the whole packed diff only.
+council passes it the commit and the diff ID, and it sends Codex that diff or
+nothing (an older yellow-codex ignores the two values). Its vote is dropped if
+`HEAD`, the diff or the working tree changed between the start of the pack and
+its return. `replay.py --require-scope` in the `claude-453-scope`
 fixture (`scripts/eval/model-swap/fixtures/`) checks the diff the CLI receives.
 
 ### Libraries
 
-- `lib/codex-scope.sh` — the Codex scope gate (`record`, `check`, `discard`).
-  Run with `bash`, never sourced.
+- `lib/codex-scope.sh` — the Codex scope gate (`start`, `record`, `check`,
+  `discard`). Run with `bash`, never sourced.
 - `lib/council-synthesis.sh` — the Step 5 helpers (normalize, extract,
   label, fence, citation extraction, evidence verification, buckets). Tier 4
   dual-shell, sourced by the 5b and 5e fences.

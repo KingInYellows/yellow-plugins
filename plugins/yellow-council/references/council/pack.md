@@ -94,7 +94,17 @@ For each mode:
 - Capture the printed `BASE_REF=` and `HEAD_OID=` values and substitute them as
   literals in the commands below — do not reference `${BASE_REF}`, which is
   unset in their subprocess. The Codex leg in Step 4 needs the same two values.
-- Get diff: `git diff "<literal BASE_REF value printed above>...HEAD"`
+- **Start the Codex scope before you read the diff or any changed file.** It
+  fingerprints the diff and the working tree, so a file saved while you build the
+  pack is noticed. Capture the printed `CODEX_SCOPE=` line; a `skip` line never
+  stops the run.
+
+  ```bash
+  bash "${CLAUDE_PLUGIN_ROOT}/lib/codex-scope.sh" start '<literal BASE_REF>' '<literal HEAD_OID>'
+  ```
+
+- Get diff:
+  `git diff "<literal BASE_REF value printed above>...<literal HEAD_OID value printed above>"`
 - If the diff is empty, stop and report
   `[council] Error: empty diff for the resolved base — nothing to review`. Do
   NOT fan out reviewers on an empty pack: every reviewer would return an
@@ -106,7 +116,7 @@ For each mode:
   step. Do not expect `$DIFF_FILE` or any other variable from it to be readable
   here.
 - Per changed file:
-  `git diff --name-only "<literal BASE_REF value printed above>...HEAD"` then
+  `git diff --name-only "<literal BASE_REF value printed above>...<literal HEAD_OID value printed above>"` then
   read each file capped at 4K chars. **The file COUNT is bounded too, by a total
   budget, not just per file.** Unlike `debug`/`question` there is no 3-file
   limit here, so a wide change would otherwise append excerpts without end. Add
@@ -134,12 +144,14 @@ For each mode:
   costs more bytes than characters. The arithmetic below sizes the sections so
   this check rarely has to fire; the check is what makes the ceiling true.
 - **Record the Codex scope on the final staged pack**, before removing its
-  directory. Codex rebuilds the diff itself instead of reading the pack, so this
-  proves both are the same. Capture the printed `CODEX_SCOPE=` line for Step 4;
-  a `skip` line never stops the run.
+  directory, with the literal values of the `CODEX_SCOPE=ok` line that `start`
+  printed. Codex rebuilds the diff itself instead of reading the pack, so this
+  proves both are the same and that no file changed while the pack was built.
+  Capture the printed line for Step 4. If `start` printed `skip`, do not run
+  this; that line is the one Step 4 needs.
 
   ```bash
-  bash "${CLAUDE_PLUGIN_ROOT}/lib/codex-scope.sh" record '<literal BASE_REF>' '<literal HEAD_OID>' '<literal staged pack path>'
+  bash "${CLAUDE_PLUGIN_ROOT}/lib/codex-scope.sh" record '<base>' '<head>' '<diff>' '<tree>' '<literal staged pack path>'
   ```
 
 - **Hard ceiling on the assembled pack: 100K bytes.** It is the tightest budget

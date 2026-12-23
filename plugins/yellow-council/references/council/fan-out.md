@@ -7,7 +7,7 @@ concurrently). The cross-model switch and the Codex scope gate below decide who
 is eligible. Claude, Gemini and OpenCode get the SAME pack; only
 `{{REVIEWER_NAME}}` in the prompt template differs — plus one extra line in
 claude-reviewer's prompt carrying its fenced-output path (see below). Codex gets
-no pack, only the review base.
+no pack, only the review base, the pinned commit and the diff ID.
 
 First, mint that path — run this BEFORE the spawns:
 
@@ -97,7 +97,7 @@ Claude reviewer only." When the user's message did ask for them, say which
 reviewers will receive the pack before spawning them.
 
 **Codex scope gate.** `codex-reviewer` does not read the pack. Whatever it is
-sent, it rebuilds a Git diff from a base to `HEAD` and reviews that. So spawn it
+sent, it rebuilds a Git diff from a base and reviews that. So spawn it
 only for `review`, and only when that diff is the packed one:
 
 - `plan`, `debug` and `question`: never spawn Codex, even when the user names
@@ -140,12 +140,15 @@ In a single tool-call message, invoke:
      agent body states this override explicitly.
 2. `Agent(subagent_type="yellow-codex:review:codex-reviewer", prompt=<Codex review prompt>)`,
    only when the scope gate passed
-   - The prompt is exactly these two lines, with the literal `base=` value. Add
-     no pack text: this agent treats its prompt as review context.
+   - The prompt is exactly these four lines, with the literal values of the
+     `CODEX_SCOPE=ok` line. Add no pack text: this agent treats its prompt as
+     review context. It sends Codex the diff with that ID or nothing.
 
      ```text
-     Review the committed changes from BASE_REF to HEAD. Use this BASE_REF exactly and do not detect another.
+     Review the committed changes from BASE_REF to HEAD_OID. Use these values exactly and do not detect others.
      BASE_REF: <literal base value>
+     HEAD_OID: <literal head value>
+     DIFF_ID: <literal diff value>
      ```
 
    - If yellow-codex is not installed, the spawn fails. Catch and mark Codex as

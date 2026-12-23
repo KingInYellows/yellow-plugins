@@ -2,16 +2,21 @@
 # codex-scope.sh — bind the Codex leg of /council review to the packed diff.
 #
 # codex-reviewer never reads the council pack: it rebuilds
-# `git diff <base>...HEAD` in the live checkout. This script answers one
-# question for the orchestrator: would that rebuilt diff be the one in the pack?
+# `git diff <base>...<head>` in the live checkout and stops unless the result
+# has the ID `<diff>`. This script gives the orchestrator those values and
+# answers: is that diff the one in the pack, and are the files Codex can read
+# the ones the pack was built from?
 #
-#   record <base> <head> <pack-file>   run once, on the final staged pack
+#   start <base> <head>                run before the pack reads any file
+#   record <base> <head> <diff> <tree> <pack-file>
+#                                      run once, on the final staged pack, with
+#                                      the values `start` printed
 #   check <base> <head> <diff> <tree>  run right before and right after Codex,
-#                                      with the values `record` printed
+#                                      with the same values
 #   discard <suffix>                   drop the output of a run that failed check:
 #                                      /tmp/council-codex-fenced-<suffix>.txt
 #
-# record and check print exactly one line, and always exit 0:
+# start, record and check print exactly one line, and always exit 0:
 #   CODEX_SCOPE=ok base=<oid> head=<oid> diff=<id> tree=<id>
 #   CODEX_SCOPE=skip reason=<text>
 # Treat anything other than a CODEX_SCOPE=ok line as skip. The script never
@@ -46,14 +51,14 @@ measure() {
     skip 'the base or head is not a full commit ID'
   fi
   [ "$(git rev-parse --verify --quiet 'HEAD^{commit}')" = "$2" ] \
-    || skip 'HEAD moved after the pack was built'
+    || skip 'HEAD moved after the pack was started'
   WORK=$(mktemp -d) || skip 'cannot create a private temporary directory'
-  git diff "$1...HEAD" >"$WORK/diff" 2>/dev/null || skip 'git diff failed for the review range'
+  git diff "$1...$2" >"$WORK/diff" 2>/dev/null || skip 'git diff failed for the review range'
   git diff HEAD >"$WORK/tree" 2>/dev/null || skip 'git diff failed for the working tree'
   # `git diff HEAD` does not see an untracked file at a path the range deletes,
   # but Codex may read any path the diff names.
   top=$(git rev-parse --show-toplevel) || skip 'cannot find the working tree'
-  git diff --no-renames --diff-filter=D --name-only -z "$1...HEAD" >"$WORK/deleted" 2>/dev/null \
+  git diff --no-renames --diff-filter=D --name-only -z "$1...$2" >"$WORK/deleted" 2>/dev/null \
     || skip 'git diff failed for the deleted paths'
   while IFS= read -r -d '' path; do
     if [ -f "$top/$path" ] || [ -L "$top/$path" ]; then
@@ -82,17 +87,27 @@ ok() {
   printf 'CODEX_SCOPE=ok base=%s head=%s diff=%s tree=%s\n' "$1" "$2" "$DIFF_ID" "$TREE_ID"
 }
 
+# unchanged <base> <head> <diff> <tree> — measure, and skip unless the diff and
+# the working tree are the ones `start` saw.
+unchanged() {
+  measure "$1" "$2"
+  [ "$DIFF_ID" = "$3" ] || skip 'the review diff changed after the pack was started'
+  [ "$TREE_ID" = "$4" ] || skip 'the working tree changed after the pack was started'
+}
+
 case "${1:-}:$#" in
-  record:4)
-    if [ ! -f "$4" ] || [ -L "$4" ]; then skip 'the staged pack is missing'; fi
+  start:3)
     measure "$2" "$3"
-    pack_holds_diff "$WORK/diff" "$4" || skip 'the pack does not hold the full review diff'
+    ok "$2" "$3"
+    ;;
+  record:6)
+    if [ ! -f "$6" ] || [ -L "$6" ]; then skip 'the staged pack is missing'; fi
+    unchanged "$2" "$3" "$4" "$5"
+    pack_holds_diff "$WORK/diff" "$6" || skip 'the pack does not hold the full review diff'
     ok "$2" "$3"
     ;;
   check:5)
-    measure "$2" "$3"
-    [ "$DIFF_ID" = "$4" ] || skip 'the review diff changed after the pack was built'
-    [ "$TREE_ID" = "$5" ] || skip 'the working tree changed after the pack was built'
+    unchanged "$2" "$3" "$4" "$5"
     ok "$2" "$3"
     ;;
   discard:2)
