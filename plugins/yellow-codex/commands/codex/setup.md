@@ -213,10 +213,19 @@ if command -v codex >/dev/null 2>&1 && [ "$auth_ok" -eq 1 ]; then
   fi
   SETUP_OUT_FILE=$(mktemp /tmp/codex-setup-out-XXXXXX.txt)
   smoke_retried=0
+  smoke_exit=0
+  # CODEX_SMOKE_MODEL replaces config.toml's `model` for the probe only, so
+  # first check that a real run could carry that key over. No model call.
+  if [ -n "${CODEX_SMOKE_MODEL:-}" ]; then
+    smoke_notice=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/codex-propose.sh" run --dry-run \
+      "$SETUP_OUT_FILE" "$SETUP_ERR_FILE" check); smoke_exit=$?
+  fi
   # The isolated run every other surface uses, so a setting it refuses shows
   # up here. On exit 78 it prints the reason.
-  smoke_notice=$(CODEX_MODEL="$smoke_model" bash "${CLAUDE_PLUGIN_ROOT}/scripts/codex-propose.sh" run --ephemeral --timeout 45 \
-    "$SETUP_OUT_FILE" "$SETUP_ERR_FILE" "Reply with exactly: yellow-codex-setup-ok"); smoke_exit=$?
+  if [ "$smoke_exit" -eq 0 ]; then
+    smoke_notice=$(CODEX_MODEL="$smoke_model" bash "${CLAUDE_PLUGIN_ROOT}/scripts/codex-propose.sh" run --ephemeral --timeout 45 \
+      "$SETUP_OUT_FILE" "$SETUP_ERR_FILE" "Reply with exactly: yellow-codex-setup-ok"); smoke_exit=$?
+  fi
   if [ -n "$smoke_model" ] && [ "$smoke_exit" -eq 1 ] && [ "$smoke_model_source" = "CODEX_SMOKE_MODEL" ] && grep -q '^{"type":"error".*invalid_request_error' "$SETUP_ERR_FILE" 2>/dev/null; then
     printf '[yellow-codex] Test invocation: model %s (from %s) rejected for this account (HTTP 400); retrying with the account default\n' "$smoke_model" "$smoke_model_source"
     smoke_retried=1

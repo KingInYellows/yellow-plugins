@@ -38,7 +38,8 @@ flags and why.
   it and stop; do not fall back to a direct call.
 - Any other exit status is Codex's own, or `timeout`'s 124 or 137.
 - `--ephemeral` saves no session, `--schema <file>` sets `--output-schema`, and
-  `--timeout <seconds>` replaces the 300-second limit.
+  `--timeout <seconds>` replaces the 300-second limit, which covers the
+  isolation check and the model run together. `--dry-run` stops after the check.
 
 ### Review (read-only)
 

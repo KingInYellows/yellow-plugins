@@ -215,7 +215,9 @@ TOML
   start=$(bash "$SCRIPT" state)
   printf 'red\r\nblue\r\n' >'a color.txt'
   [ -n "$start" ]
-  [ "$(bash "$SCRIPT" state)" != "$start" ]
+  run bash "$SCRIPT" state
+  [ "$status" -eq 0 ]
+  [ "$output" != "$start" ]
   printf 'red\nblue\n' >'a color.txt'
   [ "$(bash "$SCRIPT" state)" = "$start" ]
 }
@@ -231,7 +233,9 @@ TOML
   start=$(bash "$SCRIPT" state)
   [ -n "$start" ]
   printf 'blue\n' >color.txt
-  [ "$(bash "$SCRIPT" state)" != "$start" ]
+  run bash "$SCRIPT" state
+  [ "$status" -eq 0 ]
+  [ "$output" != "$start" ]
 }
 
 @test "state names a path Git cannot add and says what to do" {
@@ -256,6 +260,7 @@ TOML
   chmod +x "$BATS_TEST_TMPDIR/bin/git"
   run bash "$SCRIPT" state
   [ "$status" -eq 1 ]
+  [[ "$output" == *'could not be read'* ]]
 }
 
 @test "state changes with a file inside a submodule" {

@@ -4,7 +4,7 @@
 #
 # Usage:
 #   codex-propose.sh run [--ephemeral] [--schema <file>] [--timeout <seconds>]
-#                        <output-file> <events-file> <prompt>
+#                        [--dry-run] <output-file> <events-file> <prompt>
 #   codex-propose.sh state
 #
 # `run` starts `codex exec` read-only, with no user or project config, MCP
@@ -12,8 +12,10 @@
 # <output-file>, both of its streams to <events-file>. Exits with Codex's
 # status, or 78 (reason on stdout) when isolation cannot be shown, in which
 # case <output-file> is empty. CODEX_MODEL picks the model. The time limit is
-# 300 seconds unless --timeout sets it. --ephemeral saves no session, and
-# --schema makes the answer JSON of that shape.
+# 300 seconds unless --timeout sets it, and covers the isolation check and the
+# model run together. --ephemeral saves no session, and --schema makes the
+# answer JSON of that shape. --dry-run stops after the isolation check, before
+# any model run.
 #
 # `state` prints one token for the checked-out commit plus every tracked and
 # untracked, non-ignored file, with the bytes as they are on disk. A changed
@@ -40,7 +42,7 @@ set -uo pipefail
 readonly EXIT_NOT_ISOLATED=78
 
 usage() {
-  printf 'usage: codex-propose.sh run [--ephemeral] [--schema <file>] [--timeout <seconds>] <output-file> <events-file> <prompt> | state\n' >&2
+  printf 'usage: codex-propose.sh run [--ephemeral] [--schema <file>] [--timeout <seconds>] [--dry-run] <output-file> <events-file> <prompt> | state\n' >&2
   exit 64
 }
 
@@ -105,9 +107,8 @@ inherited_settings() {
         else
           print "stop\t" key
       } else if (key == "web_search") {
-        # Only the off switch: "live" would let text in untrusted code ask
-        # Codex to send data out. A value this cannot read counts as off.
-        if (value !~ /^["\047](live|cached)["\047][ \t]*(#.*)?$/) print "keep\tweb_search=\"disabled\""
+        # Only the off switch. A value this cannot read counts as off.
+        if (value !~ /^["\047](live|indexed|cached)["\047][ \t]*(#.*)?$/) print "keep\tweb_search=\"disabled\""
       }
     }
     END { if (quote != "" || depth != 0) print "unclear" }
@@ -115,13 +116,14 @@ inherited_settings() {
 }
 
 run() {
-  local limit=300
+  local limit=300 started=$SECONDS left dry_run=''
   local -a options=()
   while [ "$#" -gt 3 ]; do
     case $1 in
       --ephemeral) options+=(--ephemeral) && shift ;;
       --schema) options+=(--output-schema "$2") && shift 2 ;;
       --timeout) limit=$2 && shift 2 ;;
+      --dry-run) dry_run=1 && shift ;;
       *) usage ;;
     esac
   done
@@ -130,6 +132,7 @@ run() {
   local output_file=$1 events_file=$2 prompt=$3
   local config="${CODEX_HOME:-$HOME/.codex}/config.toml"
   local empty_home servers settings='' action setting status=0
+  local system_config=/etc/codex/config.toml system_settings web_search=cached
   local -a args=(-c features.apps=false -c features.plugins=false
     -c features.remote_plugin=false -c features.hooks=false
     -c features.shell_snapshot=false -c 'shell_environment_policy={inherit="core"}')
@@ -144,7 +147,7 @@ run() {
   # config can still add MCP servers. An empty CODEX_HOME shows only those.
   empty_home=$(mktemp -d "${TMPDIR:-/tmp}/codex-propose-XXXXXX") ||
     not_isolated 'could not create a temporary directory.'
-  servers=$(CODEX_HOME="$empty_home" timeout --signal=TERM --kill-after=5 20 \
+  servers=$(CODEX_HOME="$empty_home" timeout --signal=TERM --kill-after=5 "$((limit < 20 ? limit : 20))" \
     codex mcp list --json "${args[@]}" 2>/dev/null </dev/null) || status=$?
   rm -rf -- "$empty_home"
   [ "$status" -eq 0 ] ||
@@ -159,15 +162,34 @@ run() {
   while IFS=$'\t' read -r action setting; do
     case $action in
       unclear) not_isolated "$config could not be understood." ;;
-      keep) args+=(-c "$setting") ;;
+      keep)
+        if [ "$setting" = 'web_search="disabled"' ]; then
+          web_search=disabled
+        else
+          args+=(-c "$setting")
+        fi
+        ;;
       # CODEX_MODEL replaces this key below.
       stop) [ "$setting" = model ] && [ -n "${CODEX_MODEL:-}" ] ||
         not_isolated "an isolated run ignores config.toml and cannot carry over its \"$setting\" setting." ;;
     esac
   done <<<"$settings"
+  # Always name the mode, since system config still applies: "live" there would
+  # let text in untrusted code ask Codex to send data out. Naming it must not
+  # undo an opt-out in that file.
+  if [ -e "$system_config" ]; then
+    system_settings=$(inherited_settings "$system_config" 2>/dev/null) || system_settings=unclear
+    case $system_settings in
+      *'web_search="disabled"'* | *unclear*) web_search=disabled ;;
+    esac
+  fi
+  args+=(-c "web_search=\"$web_search\"")
   [ -z "${CODEX_MODEL:-}" ] || args+=(-m "$CODEX_MODEL")
 
-  timeout --signal=TERM --kill-after=10 "$limit" codex exec \
+  [ -z "$dry_run" ] || return 0
+
+  left=$((limit - (SECONDS - started)))
+  timeout --signal=TERM --kill-after=10 "$((left > 0 ? left : 1))" codex exec \
     --ignore-user-config \
     --ignore-rules \
     -c 'approval_policy="never"' \
