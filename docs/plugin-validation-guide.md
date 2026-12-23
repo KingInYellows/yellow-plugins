@@ -767,8 +767,8 @@ node scripts/validate-plugin.js plugins/yellow-core
 | Code | Meaning   | Description                                |
 | ---- | --------- | ------------------------------------------ |
 | 0    | Success   | Plugin manifest is valid                   |
-| 1    | Invalid   | Validation errors, or a missing manifest   |
-| 2    | Not Found | Plugin directory not found or unusable     |
+| 1    | Invalid   | Validation errors, a missing manifest, or a rejected plugin root |
+| 2    | Not Found | Plugin path not found or outside the repository, or `plugins/` is a symlink |
 
 **Usage in Scripts**:
 

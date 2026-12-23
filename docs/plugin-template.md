@@ -539,8 +539,8 @@ echo "Uninstalling my-plugin..."
 # Remove config directory
 rm -rf ~/.config/my-plugin
 
-# Remove git hooks
-if [ -d ".git/hooks" ]; then
+# Remove the git hook only if it is the one this plugin installed
+if cmp -s hooks/pre-commit .git/hooks/pre-commit; then
   rm -f .git/hooks/pre-commit
 fi
 
@@ -694,9 +694,8 @@ Before publishing:
 pnpm generate:manifests
 node scripts/validate-plugin.js plugins/my-plugin
 
-# 2. Run any setup scripts the plugin ships
-bash plugins/my-plugin/scripts/install.sh
-bash plugins/my-plugin/scripts/uninstall.sh
+# 2. Run any setup scripts the plugin ships, from the plugin's own directory
+(cd plugins/my-plugin && bash scripts/install.sh && bash scripts/uninstall.sh)
 
 # 3. Load the plugin into a Claude Code session without installing it
 claude --plugin-dir ./plugins/my-plugin

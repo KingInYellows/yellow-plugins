@@ -16,6 +16,8 @@ A personal Claude Code plugin marketplace that lets you:
 - Node.js 22.22.0 or later installed
 - pnpm 8+ installed
 - Git repository for your plugins
+- [Claude Code](https://code.claude.com/docs/en/setup) installed (check with
+  `claude --version`)
 - Basic familiarity with JSON
 
 ## Step 1: Create Marketplace Structure (2 minutes)

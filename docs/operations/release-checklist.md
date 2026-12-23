@@ -856,7 +856,7 @@ softprops/action-gh-release.
 - [ ] Verify SBOM integrity
   ```bash
   gh release download "v$VERSION" --pattern "sbom.json"
-  jq 'length' sbom.json
+  jq '[.[] | (.dependencies // {}) + (.devDependencies // {}) | keys[]] | length' sbom.json
   # Expected: Non-zero dependency count
   ```
 
