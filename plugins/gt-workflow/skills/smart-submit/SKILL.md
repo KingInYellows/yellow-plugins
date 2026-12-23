@@ -339,13 +339,14 @@ branch name becomes `agent/feat/add-user-auth`.
 Both commands below replace the last commit's whole message, and the flow:work
 command reads the `Flow-Work-Step:` trailers in it to know which plan steps are
 done. This block adds them to the message file as its last paragraph, after the
-Linear line, and adds nothing when the commit has none.
+Linear line, and adds nothing when the commit has none. `awk` ends an
+unfinished last line; otherwise Git glues the trailer to it and can't read it.
 
 ```bash
 msgfile='<msgfile>'
 trunk="$(gt trunk)" && [ -n "$trunk" ] &&
   steps="$(git log -1 --format='%(trailers:key=Flow-Work-Step)' "$trunk..HEAD")" &&
-  tr -d '\r' < "$msgfile" >| "$msgfile.lf" && mv -f -- "$msgfile.lf" "$msgfile" &&
+  awk '{ gsub(/\r/, ""); print }' "$msgfile" >| "$msgfile.lf" && mv -f -- "$msgfile.lf" "$msgfile" &&
   printf '%s\n' "$steps" | {
     rc=0
     while IFS= read -r step; do

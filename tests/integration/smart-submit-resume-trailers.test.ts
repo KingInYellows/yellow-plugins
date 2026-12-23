@@ -24,8 +24,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 const ROOT = resolve(__dirname, '../..');
 const RESUME = join(ROOT, 'plugins/yellow-core/lib/flow-work-resume.js');
 const PLAN = 'plans/feature.md';
+// zsh may be missing locally, but CI must run both.
 const SHELLS = ['bash', 'zsh'].filter(
-  (s) => spawnSync(s, ['-c', 'exit 0']).status === 0
+  (s) => process.env['CI'] || spawnSync(s, ['-c', 'exit 0']).status === 0
 );
 const SKILLS = [
   'plugins/gt-workflow/skills/smart-submit/SKILL.md',
@@ -151,6 +152,14 @@ describe.each(SHELLS)('smart-submit resume trailers under %s', (shell) => {
       expect(readFileSync(msgFile, 'utf8')).toBe(
         `feat: final\n\nCloses CLAUDE-1\n\nCo-Authored-By: A <a@example.invalid>\nFlow-Work-Step: ${PLAN}#1\n`
       );
+    });
+
+    it('keeps the line readable when the message has no final newline', () => {
+      commit(`feat: work\n\nFlow-Work-Step: ${PLAN}#1`);
+      writeFileSync(msgFile, 'feat: final\n\nPart of CLAUDE-1');
+      expect(carry()).toContain('resume lines: ok');
+      run(shell, block(skill, 'gt modify -m'));
+      expect(resumeSteps()).toEqual([1]);
     });
 
     it('copies parsed trailers, not lookalikes in the message body', () => {
