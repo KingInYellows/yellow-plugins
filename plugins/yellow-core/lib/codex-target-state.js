@@ -107,7 +107,7 @@ function lstat(file) {
 }
 
 // Whether the token covers the repository at `owner`: the worktree itself, or a
-// submodule that .gitmodules names, at any depth.
+// submodule that .gitmodules names and the index lists, at any depth.
 function covered(root, owner) {
   if (owner === root) return true;
   const parent = worktreeRoot(path.dirname(owner));
@@ -116,10 +116,26 @@ function covered(root, owner) {
     parent
   );
   const name = path.relative(parent, owner).split(path.sep).join('/');
+  const entry = git(
+    ['--literal-pathspecs', 'ls-files', '--stage', '--', name],
+    parent
+  );
   return (
-    paths.stdout.split('\0').some((entry) => entry.split('\n')[1] === name) &&
+    entry.stdout.startsWith('160000 ') &&
+    paths.stdout.split('\0').some((line) => line.split('\n')[1] === name) &&
     covered(root, parent)
   );
+}
+
+// The token hashes every file that Git does not ignore. Scratch files inside the
+// worktree would change it on every run, so no proposal could ever be applied.
+function scratchInside(root) {
+  if (!process.env.TMPDIR) return false;
+  const file = path.join(fs.realpathSync(process.env.TMPDIR), 'x');
+  const relative = path.relative(fs.realpathSync(root), file);
+  if (path.isAbsolute(relative) || relative.split(path.sep)[0] === '..')
+    return false;
+  return git(['check-ignore', '-q', '--', file], root).status !== 0;
 }
 
 // Whether a path component can name the Git directory. Windows ignores dots and
@@ -234,7 +250,10 @@ function main([mode, ...args]) {
   }
   try {
     if (mode !== 'place') throw new Error('usage: place | check <token> ...');
-    console.log(place(worktreeRoot()));
+    const root = worktreeRoot();
+    if (scratchInside(root))
+      throw new Error('TMPDIR is inside the working tree and not ignored.');
+    console.log(place(root));
     return 0;
   } catch (error) {
     console.error(`[flow:work] ${error.message}`);

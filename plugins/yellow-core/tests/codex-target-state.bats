@@ -162,6 +162,18 @@ check() { # check <expected prefix> [token] [place]
   [ "$status" -eq 1 ]
 }
 
+@test "place refuses a TMPDIR inside the worktree unless Git ignores it" {
+  mkdir scratch
+  TMPDIR="$TMP/repo/scratch" run node "$CORE/lib/codex-target-state.js" place
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'TMPDIR is inside the working tree'* ]]
+  echo 'scratch/' >.gitignore
+  TMPDIR="$TMP/repo/scratch" run node "$CORE/lib/codex-target-state.js" place
+  [ "$output" = "$PLACE" ]
+  TMPDIR="$TMP" run node "$CORE/lib/codex-target-state.js" place
+  [ "$output" = "$PLACE" ]
+}
+
 @test "one operation that does not fit refuses the whole proposal" {
   codex 2.0.0
   active 2.0.0
@@ -242,6 +254,11 @@ CASES
   operations 'create libs/module/x.log'
   check 'target unsupported: "libs/module/x.log" is ignored by Git'
   operations 'edit nested/file.txt'
+  check 'target unsupported: "nested/file.txt" is in another repository'
+  # A .gitmodules entry without an index entry is not part of the token.
+  git config -f .gitmodules submodule.nested.path nested
+  git config -f .gitmodules submodule.nested.url "$TMP/module"
+  TOKEN="$(bash "$PROPOSE" state)"
   check 'target unsupported: "nested/file.txt" is in another repository'
 }
 

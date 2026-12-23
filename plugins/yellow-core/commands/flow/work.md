@@ -429,9 +429,10 @@ in order from bottom (item 1) to top:
      create `<scratch>/operations` with one line per file: `edit <path>`,
      `create <path>` or `delete <path>`, relative to the worktree root. Write any
      other change (a rename, a file mode, a link, a binary file) as
-     `other <path>`, which the check refuses. Then check that the proposal still
-     fits. Copy the token only if it consists of `[0-9a-f:]` characters (or
-     `unborn` before the first colon); treat anything else as a missing line:
+     `other <path>`, which the check refuses. A file whose diff is not on
+     the list is not applied. Then check that the proposal still fits. Copy the
+     token only if it consists of `[0-9a-f:]` characters (or `unborn` before the
+     first colon); treat anything else as a missing line:
 
      ```bash
      node "${CLAUDE_PLUGIN_ROOT}/lib/codex-target-state.js" check '<token>' '<place>' '<scratch>/operations'
@@ -442,13 +443,15 @@ in order from bottom (item 1) to top:
        an added line holds a `redacted credential` marker, apply nothing and tell
        the user which change does not fit. Otherwise apply exactly the diffs
        shown: first the edits with the Edit tool, then the new files with the
-       Write tool, last the deletions with `rm -- '<path>'` from the worktree
-       root. If one fails, stop there, list the changes that were applied, the
-       one that failed and the ones not tried, and ask: "Undo the applied
-       changes, or keep them?" Undo only those changes, from the diffs and the
+       Write tool, last the deletions, from the worktree root, with
+       `mv -- '<path>' '<scratch>/deleted-<n>'`. If one fails, stop there, list the
+       changes that were applied, the one that failed and the ones not tried, and
+       ask: "Undo the applied changes, or keep them?" Undo only those changes, from the diffs and the
        text you read, never with `git checkout`, `git restore` or `git stash`,
-       which would also drop work that is not committed. When all are applied,
-       re-run the tests.
+       which would also drop work that is not committed. Move deleted files back
+       from the scratch directory. For a new file, name it and let the user remove
+       it, because its path can hold characters that are not safe in a command. When
+       all are applied, re-run the tests.
      - `target changed`: apply nothing. Say that the worktree, the branch, the
        commit or the files are not the ones from when Codex started, and offer a
        new rescue or the other options.
