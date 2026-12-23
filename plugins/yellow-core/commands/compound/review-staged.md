@@ -178,6 +178,8 @@ Use this when:
    PENDING_COUNT=$(find "$STAGING_DIR/pending" -maxdepth 1 -name '*.jsonl' -type f 2>/dev/null \
      | wc -l | tr -d '[:space:]')
 
+   # The id keeps this drain from releasing a later holder's lock.
+   DRAIN_LOCK_ID=$(cs_lock_id "$STAGING_DIR/.drain-lock")
    # Resolve the claude binary (was Step 6 in earlier drafts; merged here
    # so the lock-cleanup-on-error path can run without a stranded subshell).
    CLAUDE_BIN=""
@@ -187,7 +189,7 @@ Use this when:
      CLAUDE_BIN="$(command -v claude 2>/dev/null)"
    fi
    if [ -z "$CLAUDE_BIN" ] || [ ! -x "$CLAUDE_BIN" ]; then
-     cs_lock_drop "$STAGING_DIR/.drain-lock" || true
+     cs_lock_drop "$STAGING_DIR/.drain-lock" "$DRAIN_LOCK_ID" || true
      printf '[compound:review-staged] claude binary not found. Install Claude Code CLI.\n' >&2
      exit 1
    fi
@@ -250,8 +252,6 @@ Use this when:
    # would break the trap payload and leak the lock — a project with
    # `"` in its name would silently disable concurrent-drain protection.
    export STAGING_DIR
-   # The id keeps this drain from releasing a later holder's lock.
-   DRAIN_LOCK_ID=$(cs_lock_id "$STAGING_DIR/.drain-lock")
    (
      trap 'cs_lock_drop "${STAGING_DIR}/.drain-lock" "$DRAIN_LOCK_ID" || true' EXIT INT TERM
      export COMPOUND_DRAIN_IN_PROGRESS=1
