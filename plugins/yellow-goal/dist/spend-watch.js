@@ -37,7 +37,7 @@ const SPEND_TYPE_MAX_LENGTH = '"type" : "run.spend"'.length;
 function collapseWhitespace(line) {
     return line.replace(/[ \t\r\n]+/g, ' ');
 }
-/** Strict like the framer, so a garbled record is never read as a spend. */
+/** Strict like the framer: a garbled record counts as unreadable. */
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 /** Stands in for a spend record that cannot be read: a success of unknown
  *  cost, which is over any checked budget. */
@@ -61,9 +61,9 @@ class SpendWatch {
         return this.pastApproval;
     }
     /**
-     * Never throws. A line that is oversized or not valid JSON is skipped, because
-     * garbage alone must not end an approved run, unless it names the spend
-     * type. Then it counts as a spend of unknown cost.
+     * Never throws. A line that is oversized or not valid JSON is skipped,
+     * because garbage alone must not end an approved run, unless it names the
+     * spend type. Then it counts as a spend of unknown cost.
      */
     push(chunk) {
         // latin1 keeps one character per byte, also across a split chunk.
