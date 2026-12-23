@@ -46,8 +46,8 @@ Stage, audit, and submit changes via Graphite in one flow.
 - Stages specific files (never `git add .`)
 - Auto-generates conventional commit messages from diff analysis
 - Detects trunk vs feature branch for correct `gt` command
-- Supports `--amend`, `--dry-run`, `--no-verify`, and `--publish` (submit as
-  published even if `.graphite.yml` sets `submit.draft: true`)
+- Supports `--amend`, `--dry-run`, `--no-verify`, and `--publish` (leave out the
+  `--draft` flag that `submit.draft: true` in `.graphite.yml` would add)
 
 ```
 /smart-submit
@@ -66,8 +66,8 @@ branch commit.
 - Stages specific files (never `git add .`)
 - Amends the existing branch commit via `gt commit amend --no-edit`
 - Re-submits the stack to update the open PR
-- Supports `--no-verify`, `--no-submit`, and `--publish` (submit as published
-  even if `.graphite.yml` sets `submit.draft: true`)
+- Supports `--no-verify`, `--no-submit`, and `--publish` (leave out the
+  `--draft` flag that `submit.draft: true` in `.graphite.yml` would add)
 
 ```
 /gt-amend
