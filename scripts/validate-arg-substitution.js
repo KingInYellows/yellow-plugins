@@ -118,25 +118,30 @@ function findBare(text) {
 const SHELL_FENCE_RE = /^(?:bash|sh|zsh|shell)$/i;
 const RAW_ARGS_RE = /\$\{?ARGUMENTS(?![0-9A-Za-z_])/;
 
+const FENCE_RE = /^[ \t]*(?:>[ \t]*)*(`{3,}|~{3,})[ \t]*([^`]*)$/;
+
+// The fence state after `line`, given the state before it (null: no open fence).
+function nextFence(fence, line) {
+  const m = FENCE_RE.exec(line);
+  if (!m) return fence;
+  const [, mark, info] = m;
+  if (!fence) {
+    const lang = info.trim().split(/[\s{,]/)[0];
+    return { mark, shell: SHELL_FENCE_RE.test(lang) };
+  }
+  // A closing fence starts with the whole opening mark and has no info string.
+  return mark.startsWith(fence.mark) && !info.trim() ? null : fence;
+}
+
 // Lines inside shell fences that hold the raw argument string.
 function findRawArguments(text) {
   const hits = [];
   let fence = null;
-  text.split('\n').forEach((line, i) => {
-    const m = /^[ \t]*(?:>[ \t]*)*(`{3,}|~{3,})[ \t]*([^`]*)$/.exec(
-      line.replace(/\r$/, '')
-    );
-    if (m && !fence) {
-      const lang = m[2].trim().split(/[\s{,]/)[0];
-      fence = { mark: m[1], shell: SHELL_FENCE_RE.test(lang) };
-    } else if (
-      m &&
-      m[1][0] === fence.mark[0] &&
-      m[1].length >= fence.mark.length &&
-      !m[2].trim()
-    ) {
-      fence = null;
-    } else if (fence && fence.shell && RAW_ARGS_RE.test(line)) {
+  text.split(/\r?\n/).forEach((line, i) => {
+    const before = fence;
+    fence = nextFence(fence, line);
+    // Same state before and after: a line inside the block, not its fence.
+    if (fence === before && fence?.shell && RAW_ARGS_RE.test(line)) {
       hits.push({ line: i + 1, text: line.trim() });
     }
   });
