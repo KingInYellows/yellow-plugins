@@ -210,7 +210,7 @@ check() { # check <expected prefix> [token] [place]
   git add -f kept.log
   TOKEN="$(bash "$PROPOSE" state)"
 
-  operations 'edit color.txt' 'create new/deep/file.txt' 'edit dir/a (b).txt' 'edit kept.log' 'delete color-2.txt'
+  operations 'edit color.txt' 'create new/deep/file.txt' 'edit dir/a (b).txt' 'edit kept.log' 'delete color-2.txt' 'create app/(shop)/[id]/$item-é.tsx'
   check 'target unchanged'
   while IFS='|' read -r line reason; do
     operations 'edit color.txt' "$line"
@@ -227,7 +227,12 @@ create dir/a (b).txt|already exists
 edit missing.txt|does not exist
 delete missing.txt|does not exist
 delete dir/a (b).txt|has characters that a deletion does not support
-delete -rf|has characters that a deletion does not support
+delete -rf|has characters that are not supported
+create -notes.txt|has characters that are not supported
+create ~/notes.txt|has characters that are not supported
+create a;b.txt|has characters that are not supported
+create a`b`.txt|has characters that are not supported
+edit it's.txt|has characters that are not supported
 edit dir|is not a regular file
 edit link|is not a regular file
 create out/file.txt|is not below a regular directory
