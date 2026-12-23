@@ -809,6 +809,26 @@ _stale_lock() {
   [ -z "$(find "$STAGING_TEST_ROOT" -maxdepth 1 -name '.lk*' -print)" ]
 }
 
+@test "cs_lock_take gives up when the name is another directory by the time it claims" {
+  l="$STAGING_TEST_ROOT/.lk"
+  mkdir "$STAGING_TEST_ROOT/bin"
+  # Between its cd and its claim, a reaper moves the lock and another caller
+  # makes the name again.
+  cat > "$STAGING_TEST_ROOT/bin/sh" <<'EOF'
+#!/bin/bash
+swap='mv "$1" "$1.drop.1"; mkdir "$1"; : > '
+exec /bin/sh -C -c "${3/: > /"$swap"}" "${@:4}"
+EOF
+  chmod +x "$STAGING_TEST_ROOT/bin/sh"
+  rc=0
+  PATH="$STAGING_TEST_ROOT/bin:$PATH" cs_lock_take "$l" || rc=$?
+  [ -d "$l.drop.1" ]
+  [ "$rc" -eq 1 ]
+  [ -z "$CS_LOCK_ID" ]
+  # No claim is left in the other caller's directory.
+  [ ! -e "$l/.owner" ]
+}
+
 @test "a lock released while a reaper has it aside is not put back" {
   l="$STAGING_TEST_ROOT/.lk"
   for when in before-restore during-release; do

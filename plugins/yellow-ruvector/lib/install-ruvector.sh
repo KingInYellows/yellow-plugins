@@ -434,7 +434,19 @@ yellow_ruvector_reclaim_dir() {
     '' | *[!0-9]* | 0) ;;
     *) yellow_ruvector_pid_alive "$lock_dir" "$expected" && return 0 ;;
   esac
-  rm -rf -- "$lock_dir" 2>/dev/null
+  # A caller paused in its claim can link its pid after the check above. Move
+  # the lock into the marker first, where a link by name no longer reaches it,
+  # and put it back when that claim came through, unless the name is taken.
+  command mv -- "$lock_dir" "$marker/lock" 2>/dev/null || return 0
+  if [ "$(cat "$marker/lock/pid" 2>/dev/null)" != "$expected" ] && [ ! -e "$lock_dir" ]; then
+    command mv -T -- "$marker/lock" "$lock_dir" 2>/dev/null && return 0
+    if [ ! -e "$lock_dir" ] && command mv -- "$marker/lock" "$lock_dir" 2>/dev/null; then
+      # Without -T, a lock taken just now has the moved one inside it.
+      rm -rf -- "$lock_dir/lock" 2>/dev/null
+      return 0
+    fi
+  fi
+  rm -rf -- "$marker/lock" 2>/dev/null
   return 0
 }
 

@@ -770,6 +770,32 @@ SH
   [ "$status" -eq 0 ]
 }
 
+@test "reclaim keeps a lock whose paused owner links its pid just before the removal" {
+  run bash -c '
+    . "$1"; d="$2/lk"
+    for flavor in gnu bsd; do
+      mkdir "$d"
+      # Resume the claimant between the last stale check and the rename.
+      command() {
+        if [ "$1" = mv ]; then
+          [ -e "$d.claimed" ] || { : > "$d.claimed"; yellow_ruvector_claim_pid "$d" 111 || exit 9; }
+          [ "$flavor" = gnu ] || [ "$2" != -T ] || return 1
+        fi
+        builtin command "$@"
+      }
+      yellow_ruvector_reclaim_dir "$d" ""
+      [ -e "$d.claimed" ] || exit 8
+      [ "$(cat "$d/pid")" = 111 ] || exit 7
+      [ "$(ls -A "$d")" = pid ] || exit 6
+      rm -rf "$d" "$d.claimed" "$d".reclaim.*
+    done
+    # With no such claim the ownerless lock still goes.
+    unset -f command; mkdir "$d"
+    yellow_ruvector_reclaim_dir "$d" ""
+    [ ! -e "$d" ] || exit 5' _ "$PLUGIN/lib/install-ruvector.sh" "$(mktemp -d "$BATS_TEST_TMPDIR/c.XXXXXX")"
+  [ "$status" -eq 0 ]
+}
+
 @test "TERM during a stalled npm ci stops npm and releases the install lock at once" {
   nb="$BATS_TEST_TMPDIR/npmbin"; mkdir -p "$nb"
   printf '#!/bin/sh\necho $$ > "%s/npm.pid"\nexec sleep 30\n' "$BATS_TEST_TMPDIR" > "$nb/npm"

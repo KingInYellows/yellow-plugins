@@ -36,6 +36,13 @@ printf 'empty_pid_once=%s held=%s\n' "$?" "$([ -d "$CLAUDE_PLUGIN_DATA/.install.
 yellow_morph_acquire_install_lock 3 2>/dev/null
 printf 'empty_pid_stale=%s\n' "$?"
 yellow_morph_release_install_lock
+# The same goes for a lock whose owner was killed before it linked a pid.
+mkdir "$CLAUDE_PLUGIN_DATA/.install.lock"
+yellow_morph_acquire_install_lock 1 2>/dev/null
+printf 'no_pid_once=%s held=%s\n' "$?" "$([ -d "$CLAUDE_PLUGIN_DATA/.install.lock" ] && printf yes || printf no)"
+yellow_morph_acquire_install_lock 3 2>/dev/null
+printf 'no_pid_stale=%s\n' "$?"
+yellow_morph_release_install_lock
 # A dead owner's lock is cleared; the same judgement leaves the lock of the
 # caller that replaced it alone.
 lk="$CLAUDE_PLUGIN_DATA/.install.lock"
@@ -187,3 +194,16 @@ printf '#!/bin/sh\nsleep 1\nprintf run > "%s/prewarm-npm"\n' "$TMPD" >| "$TMPD/s
 printf 'prewarm_holds=%s\n' "$([ -s "$lk/pid" ] && printf yes || printf no)"
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -e "$lk" ] || break; sleep 1; done
 printf 'prewarm_npm=%s prewarm_left=[%s]\n' "$(cat "$TMPD/prewarm-npm")" "$(find "$CLAUDE_PLUGIN_DATA" -maxdepth 1 -name '.install.lock*' -print)"
+# A child whose npm ends at once waits for the handoff before it releases, and
+# the hook never writes its pid into a lock that is not its own.
+printf '#!/bin/sh\nexit 1\n' >| "$TMPD/shim/npm"
+rm -f "$CLAUDE_PLUGIN_DATA"/package*.json
+mkdir -p "$TMPD/slowhook"
+# The hook is slow between starting the child and the handoff.
+sed 's/^disown$/disown; sleep 1; ls -d "$CLAUDE_PLUGIN_DATA\/.install.lock" >"$TMPD\/held" 2>\/dev\/null/' \
+  "$REPO_ROOT/plugins/yellow-morph/hooks/scripts/prewarm-morph.sh" >| "$TMPD/slowhook/prewarm.sh"
+export TMPD
+( PATH="$TMPD/shim:$PATH"; bash "$TMPD/slowhook/prewarm.sh" </dev/null >/dev/null 2>&1 )
+printf 'fast_child_waits=%s\n' "$([ -s "$TMPD/held" ] && printf yes || printf no)"
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -e "$lk" ] || break; sleep 1; done
+printf 'fast_child_left=[%s]\n' "$(find "$CLAUDE_PLUGIN_DATA" -maxdepth 1 -name '.install.lock*' -print)"

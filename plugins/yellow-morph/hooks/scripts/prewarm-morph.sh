@@ -79,6 +79,17 @@ fi
 # true}` stdout uncorrupted.
 (
   trap 'yellow_morph_release_install_lock' EXIT INT TERM
+  # Wait until the parent has put this child's pid in the lock (below). Released
+  # earlier, the lock could be another install's when the parent writes. With no
+  # handoff the lock names a dead owner, so leave the install to start-morph.sh.
+  tries=0
+  while :; do
+    owner=$(cat "${CLAUDE_PLUGIN_DATA}/.install.lock/pid" 2>/dev/null)
+    [ -z "$owner" ] || [ "$owner" = "$$" ] || break
+    tries=$((tries + 1))
+    [ "$tries" -le 50 ] || exit 0
+    sleep 0.1
+  done
   if ! yellow_morph_do_install; then
     yellow_morph_cleanup_failed_install
   fi
@@ -89,7 +100,10 @@ disown
 # acquire_install_lock wrote $$ (parent's PID) to the lock's pid file; the
 # parent is about to exit. Overwrite with $! (the subshell's PID, captured
 # in the parent — works on bash 3.2 unlike $BASHPID) so any concurrent
-# stale-lock check sees a live owner.
-printf '%s' "$sub_pid" > "${CLAUDE_PLUGIN_DATA}/.install.lock/pid" 2>/dev/null || true
+# stale-lock check sees a live owner. Only while the lock is still this one: a
+# child that gave up waiting has released it.
+if [ "$(yellow_morph_inode "${CLAUDE_PLUGIN_DATA}/.install.lock/pid")" = "$_YELLOW_MORPH_LOCK_INODE" ]; then
+  printf '%s' "$sub_pid" > "${CLAUDE_PLUGIN_DATA}/.install.lock/pid" 2>/dev/null || true
+fi
 
 json_exit

@@ -43,9 +43,10 @@ cs_lock_take() {
     case "$1" in /*) d="$1" ;; *) d="$PWD/$1" ;; esac
     cd -- "$d" || exit 1
     : > "$d/.owner" || exit 1
-    # No .owner here: the name was another directory by then. Print no id.
-    [ -e .owner ] || exit 0
-    stat -c "%i-%Y" . 2>/dev/null || stat -f "%i-%m" . 2>/dev/null || :
+    # No .owner here means that the name was another directory by then. Without
+    # an id the release could not tell this lock from a later one, so give it up.
+    { [ -e .owner ] && { stat -c "%i-%Y" . 2>/dev/null || stat -f "%i-%m" . 2>/dev/null; }; } \
+      || { rm -f -- "$d/.owner"; exit 1; }
   ' sh "$1" 2>/dev/null) && return 0
   [ -e "$1/.owner" ] || rmdir "$1" 2>/dev/null
   return 1

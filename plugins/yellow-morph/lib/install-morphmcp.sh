@@ -198,7 +198,7 @@ yellow_morph_acquire_install_lock() {
       continue
     fi
 
-    if [ "$stale_recovered" -eq 0 ] && [ -f "${lock_dir}/pid" ]; then
+    if [ "$stale_recovered" -eq 0 ] && [ -d "$lock_dir" ]; then
       seen=$(yellow_morph_lock_id "$lock_dir")
       owner_pid="${seen%@*}"
       # An empty or non-numeric pid file means a partial write or
@@ -212,8 +212,9 @@ yellow_morph_acquire_install_lock() {
           # installer runs (Docker, K8s init), the installer process itself
           # may legitimately be PID 1, and clearing its lock would create
           # a concurrency hazard (codex P2 #532).
-          # The pid can be empty for a moment while a new owner without hard
-          # links writes it, so an invalid value is only stale when the same
+          # The pid is missing until a new owner links it, and stays missing if
+          # that owner is killed first. Without hard links it can also be empty
+          # for a moment. So a missing or invalid value is only stale when the same
           # holding of the lock still has it on the next attempt a second
           # later.
           if [ "$seen" != "$prev_invalid" ]; then

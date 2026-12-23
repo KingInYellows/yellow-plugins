@@ -204,7 +204,7 @@ fi
 LOCK_OWNED_BY_PARENT=1
 # Every release below passes this id, so a drain that outlived the 30-minute
 # reap never releases the lock of the session that replaced it.
-DRAIN_LOCK_ID="${CS_LOCK_ID:-$(cs_lock_id "${STAGING_DIR}/.drain-lock")}"
+DRAIN_LOCK_ID="$CS_LOCK_ID"
 # Export STAGING_DIR so the trap can read it by name at execution time.
 # Single-quote interpolation at definition time would break for any
 # project path containing `'` (legal in Unix paths) — the trap payload
