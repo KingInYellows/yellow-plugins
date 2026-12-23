@@ -39,7 +39,7 @@ commands read:
 
 Commands that call the REST API use `curl` and read the shell env vars only, so
 export both: with userConfig alone they cannot authenticate. `/devin:setup` reports
-which sources are configured, but does not verify API permissions without the
+which sources it can detect (not the macOS keychain), but does not verify API permissions without the
 shell vars. Restart Claude Code after exporting.
 
 ## Required Permissions

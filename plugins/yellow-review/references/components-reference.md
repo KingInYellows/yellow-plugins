@@ -133,9 +133,10 @@ flags, exit codes, trust-boundary rules and library behavior.
   every UI action has an agent tool equivalent, agents see the same data users
   see, shared workspace, primitives over workflows, dynamic context injection.
   Adapted from upstream CE v3.3.2.
-- `previous-comments-reviewer` — Conditional persona, selected when the PR
-  already has reviews or comments. Checks that earlier feedback was addressed,
-  threads marked resolved included.
+- `previous-comments-reviewer` — Conditional persona, eligible when the PR
+  already has reviews or comments; reviewer filters or a failed context fetch
+  can keep it out. Checks that earlier feedback was addressed, threads marked
+  resolved included.
 - `thermonuclear-reviewer` — **Opt-in only, never auto-selected.** Strict
   structural-quality lane: code-judo restructurings, spaghetti-condition growth,
   weak type/module boundaries, misplaced ownership, evidence-gated file-size
