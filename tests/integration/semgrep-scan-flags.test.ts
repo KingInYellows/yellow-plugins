@@ -12,15 +12,15 @@ import { describe, it, expect } from 'vitest';
 const PLUGIN = join(__dirname, '..', '..', 'plugins', 'yellow-semgrep');
 const FULL_SCAN_CONFIG = '--config "${YELLOW_SEMGREP_CONFIG:-p/default}"';
 
-function markdownFiles(dir: string): string[] {
+function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
-    if (statSync(path).isDirectory()) return markdownFiles(path);
-    return name.endsWith('.md') ? [path] : [];
+    if (statSync(path).isDirectory()) return sourceFiles(path);
+    return /\.(md|sh)$/.test(name) ? [path] : [];
   });
 }
 
-const scanLines = markdownFiles(PLUGIN).flatMap((path) =>
+const scanLines = sourceFiles(PLUGIN).flatMap((path) =>
   readFileSync(path, 'utf8')
     .split('\n')
     .filter((line) => /\bsemgrep scan --/.test(line))

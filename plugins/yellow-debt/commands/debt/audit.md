@@ -155,22 +155,22 @@ else
   rm -f .debt/severity-filter.txt
 fi
 printf '[audit] Prepared scanner list in .debt/scanners-to-run.txt\n' >&2
-# A new audit replaces the pending todos. Step 2 asks about exactly this set.
-PENDING=$(debt_pending_digest) || exit 1
-PENDING_LIST=$(debt_pending_todos 2>/dev/null) || exit 1
-printf 'pending: %s\n' "${PENDING:-none}"
-[ -z "$PENDING_LIST" ] || printf '%s\n' "$PENDING_LIST"
+# A new audit replaces the pending todos of the categories it scans. Step 2 asks
+# about exactly this set.
+bash "${CLAUDE_PLUGIN_ROOT}/lib/debt-audit.sh" pending "${SCANNERS[@]}"
 __YELLOW_DEBT_BASH__
 ```
 
 ## Step 2: Approve Replacing the Pending Todos
 
-The block printed `pending: none`, or a digest and the pending todos. With `none`,
-go on to Step 3. With no `pending:` line there is nothing to scan: report its
-message and stop.
+The block printed `pending: none`, or a digest, a count and the pending todos in
+the categories to scan. With `none`, go on to Step 3. With no `pending:` line there
+is nothing to scan: report its message and stop.
 
-Otherwise use AskUserQuestion before any scanner starts: "This audit replaces the N
-pending findings from the last one. Delete them once the new results are ready?"
+Otherwise show the list and use AskUserQuestion before any scanner starts: "This
+audit replaces the N pending findings listed above. Delete them once the new results
+are ready?" With a path or a `--severity`, say in the question that the audit covers
+only that part, and that pending findings outside it are deleted too.
 
 - **Delete and run the audit**
 - **Stop** — keep them, for example to run `/debt:triage` first
@@ -194,7 +194,7 @@ session, say "Audit stopped. The pending findings are unchanged." and stop.
    If this fails, report the error and stop. No todos were deleted.
 2. In one response, launch one Agent per printed scanner with subagent type
    `yellow-debt:scanners:<scanner>-scanner` and `run_in_background: true`. In the
-   same response start the deadline: a background Bash call `sleep 1800` described
+   same response start the deadline: a background Bash call `sleep 1740` described
    as "Scanner deadline".
 3. Each prompt tells the agent to read `.debt/file-list.txt`, write findings to
    `.debt/scanner-output/<scanner>-scanner.json`, and, if
@@ -205,69 +205,93 @@ reports each end with a completion notification, in any order, in this turn or a
 new one. Match it to its scanner by the task ID on the receipt. While one is
 missing and the deadline has not completed, end the turn with "Waiting for <n> of
 <N> scanners." Do not poll, sleep in the foreground, or start the synthesizer. If
-the timer can't start or fails, keep waiting and tell the user that they can stop
-the wait. If the Agent tool returns reports instead of receipts, no wait is needed.
+the Agent tool returns reports instead of receipts, no wait is needed.
 
-Then sort each scanner once, by its first notification:
+If the timer can't start, or ends as anything but completed, start it again once. If
+that fails too, there is no deadline to wait for: treat the scanners that have not
+ended as missing now, and say why.
 
-- **Done:** it ended as `completed` and its own output file is a JSON object
-  with `schema_version` "2.0" and a `findings` array, which may be empty. Check
-  the file yourself. Never open a path that a result names.
-- **Failed:** any other end, or no valid output file. Delete its output file, even a
-  valid one, so that the synthesizer does not read partial results.
-- **Missing:** no notification at the deadline. Stop it with TaskStop and delete its
-  output file, which may be half written.
+Sort each scanner once, by its first notification: it ended as `completed`, or it
+failed. At the deadline, stop each scanner without a notification with TaskStop; it
+is missing. Stop the timer if it is still running.
 
-Stop the timer if it is still running. Log each failed or missing scanner as
-`[audit] Warning: <scanner> failed — proceeding with partial results`. If more than
-half did not finish, abort: report them, keep `.debt/scanner-output/`, and delete no
-todos.
+Then pass the digest from Step 1, or `none`, and the short names of only the
+scanners that ended as `completed`, for example `'complexity' 'duplication'`:
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/lib/debt-audit.sh" finish '<digest>' '<scanner>'
+```
+
+It checks each output against the v2.0 schema and prints:
+
+- `success:` or `partial:` — the output file of a scanner that has results. A
+  partial scan did not cover all the code.
+- `failed:` — a scanner without usable results, and why. Log each one as
+  `[audit] Warning: <scanner> failed — proceeding with partial results`.
+- `replace-categories:` — the categories whose pending todos the new results
+  replace. The pending todos of a failed or partial scanner are kept.
+- `approved-pending:` — the part of the user's approval for those categories, or
+  `approval: changed` when the pending todos are not the ones the user saw.
+- `result: abort` — more than half failed. Report them, keep
+  `.debt/scanner-output/`, delete no todos and stop.
+
+If the block fails, report its error and stop. No todos were deleted.
 
 ## Step 4: Synthesize
 
-If a scanner failed or is missing and Step 1 printed a digest, first ask with
-AskUserQuestion: "<scanners> did not finish. Their pending findings would be deleted
-with no new results. Go on?" Options: **Delete and finish the report**, **Stop**. On
-anything but the first, say that the pending findings are unchanged and stop.
+On `approval: changed`, ask again first, as described below.
 
-Launch `yellow-debt:synthesis:audit-synthesizer`. It merges
-`.debt/scanner-output/`, writes the report to
-`docs/audits/YYYY-MM-DD-audit-report.md` and creates the todo files in
-`todos/debt/`. Name the failed and missing scanners in its prompt, and put this
-line on its own, with the approved digest or `none`:
+Launch `yellow-debt:synthesis:audit-synthesizer`. It merges the scanner outputs,
+writes the report to `docs/audits/YYYY-MM-DD-audit-report.md` and creates the todo
+files in `todos/debt/`. Name the failed and partial scanners in its prompt, and add
+these lines with the values that `finish` printed, one `scanner-file:` line for each
+`success:` and `partial:` file:
 
 ```text
+scanner-file: <path>
+replace-categories: <categories>
 approved-pending: <digest>
 ```
 
 It runs in the background, so end the turn with "Waiting for the synthesizer." until
 its completion notification arrives. Then:
 
-- `AUDIT_NEEDS_APPROVAL pending=<digest> count=<N>`: the pending todos changed while
-  the audit ran, and nothing was deleted. Ask the Step 2 question again for this
-  count. On approval launch the synthesizer again with that digest. The scanner
-  outputs are still valid.
+- `AUDIT_NEEDS_APPROVAL`: the pending todos changed while the audit ran, and nothing
+  was deleted. Ask again.
 - It failed, or named no report: say so and use "Synthesis failure" below.
-- Otherwise show its summary. When a scanner failed or is missing, call the audit
-  partial and never say that its category is clean.
+- Otherwise show its summary. When a scanner failed or was partial, call the audit
+  partial, say that its pending findings were kept, and never say that its category
+  is clean.
+
+**Ask again.** Read the current list yourself, for the printed `replace-categories:`:
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/lib/debt-audit.sh" pending '<category>'
+```
+
+With `pending: none`, use `none` without a question. Otherwise show that list, say
+which scanners failed or were partial, and ask the Step 2 question for it. Only
+"Delete and run the audit" approves, and only for the digest just printed: launch the
+synthesizer with it. The scanner outputs are still valid. On anything else, say that
+the pending findings are unchanged and stop.
 
 ## Example Usage
 
-```bash
+```text
 # Full codebase audit
-$ARGUMENTS
+/debt:audit
 
 # Audit specific directory
-$ARGUMENTS src/
+/debt:audit src/
 
 # Run only complexity scanner
-$ARGUMENTS --category complexity
+/debt:audit --category complexity
 
 # Filter to high severity findings
-$ARGUMENTS --severity high
+/debt:audit --severity high
 
 # Combined: audit src/ for high+ complexity issues
-$ARGUMENTS src/ --category complexity --severity high
+/debt:audit src/ --category complexity --severity high
 ```
 
 ## Output
@@ -281,7 +305,7 @@ $ARGUMENTS src/ --category complexity --severity high
 ## Error Handling
 
 **Scanner failures**: If ≤50% of scanners fail, audit continues with partial
-results. If >50% fail, audit aborts.
+results and keeps the pending todos of the failed ones. If >50% fail, audit aborts.
 
 **Synthesis failure**: Scanner outputs preserved in `.debt/scanner-output/` for
 manual inspection or retry.

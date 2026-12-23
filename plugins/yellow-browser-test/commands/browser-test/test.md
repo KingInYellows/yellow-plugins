@@ -56,17 +56,14 @@ if ! grep -q 'devServer:' .claude/yellow-browser-test.local.md || \
 fi
 ```
 
-If `$ARGUMENTS` is provided, use it as a route filter — only test routes
-matching the filter pattern. Validate route filter:
+The route filter is the command's argument, `$ARGUMENTS`. Read it yourself and never
+put the argument text in a shell command: Claude Code would paste it in unescaped. If
+there is one, only test routes matching it. It must match `^/[a-zA-Z0-9/_-]*$`.
+Otherwise print this and stop:
 
-```bash
-if [ -n "$ARGUMENTS" ]; then
-  if ! printf '%s' "$ARGUMENTS" | grep -qE '^/[a-zA-Z0-9/_-]*$'; then
-    printf '[browser-test] Error: Invalid route filter format.\n' >&2
-    printf '[browser-test] Use: /path/to/route (alphanumeric, /, -, _ only)\n' >&2
-    exit 1
-  fi
-fi
+```text
+[browser-test] Error: Invalid route filter format.
+[browser-test] Use: /path/to/route (alphanumeric, /, -, _ only)
 ```
 
 ### Step 3: Manage Dev Server
@@ -144,11 +141,32 @@ Ask user for confirmation before spawning test-runner:
 AskUserQuestion: "About to test {N} routes at {baseURL}. Proceed?"
 ```
 
-If user confirms, spawn the `test-runner` agent in structured mode:
+If user confirms, set the results of an earlier run aside, so that they can't stand
+in for this one:
+
+```bash
+[ ! -L test-reports ] || { echo 'test-reports is a symlink' >&2; exit 1; }
+if [ -e test-reports/results.json ] || [ -L test-reports/results.json ]; then
+  mv -f test-reports/results.json test-reports/results.previous.json
+fi
+```
+
+If this fails, report the error and go to Step 7. Otherwise spawn the `test-runner` agent in structured mode:
 
 ```
 Agent(subagent_type="yellow-browser-test:testing:test-runner"): "Run structured browser tests. Config at .claude/yellow-browser-test.local.md. Write results to test-reports/results.json. Test mode: structured."
 ```
+
+A message that the agent was launched is not a result: end the turn with "Waiting for
+the test run." and go on when its completion arrives. Then check for new results:
+
+```bash
+[ -f test-reports/results.json ] && [ ! -L test-reports/results.json ]
+```
+
+If the agent failed or there are no new results, say so, skip Step 6 and go to Step
+7. Create no report and offer no issues from an earlier run. When a failed run left
+some results, say that `/browser-test:report` can still show them.
 
 ### Step 6: Generate Report and Offer Issues
 

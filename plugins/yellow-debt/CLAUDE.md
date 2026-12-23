@@ -9,7 +9,9 @@ Technical debt audit and remediation with parallel scanner agents.
 - Subagents cannot reach the user, so no agent holds an approval step. `debt-fixer`
   edits only its own worktree. `/debt:fix` shows the diff, asks, and applies it with
   `lib/debt-fix.sh`, the only writer. `/debt:audit` asks before pending todos are
-  replaced and passes the approved digest to `audit-synthesizer`
+  replaced. `lib/debt-audit.sh` checks the scanner outputs and narrows that approval to
+  the categories with complete results; `audit-synthesizer` gets the digest and
+  deletes only those
 - All findings use the scoring framework from debt-conventions skill
 - Todo files follow atomic state transitions via `transition_todo_state()`
   function
@@ -127,7 +129,8 @@ empty-username URL userinfo. It reports
 
 `bats tests/` from the plugin directory (CI runs it as a required step with
 kislyuk `yq`; the transition tests skip without it locally and fail in CI).
-`tests/debt-fix.bats` covers `lib/debt-fix.sh`. `scripts/eval/debt-fix/loopback.py`
+`tests/debt-fix.bats` covers `lib/debt-fix.sh`, `tests/debt-audit.bats`
+`lib/debt-audit.sh`. `scripts/eval/debt-fix/loopback.py`
 at the repository root runs `/debt:fix` through the real CLI against a scripted
 local model, at no cost: run it after changing the command, the agent or the script.
 `tests/status-parity.bats` fails when a status in `DEBT_TODO_NAME_RE` is

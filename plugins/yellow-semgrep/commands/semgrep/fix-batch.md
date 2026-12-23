@@ -33,20 +33,16 @@ name per skill patterns.
 
 ### Step 2: Parse Arguments
 
-Parse `$ARGUMENTS` for:
+The command's arguments are `$ARGUMENTS`. Read them yourself and never put the
+argument text in a shell command: Claude Code would paste it in unescaped.
 
 - **`--severity critical,high`:** Comma-separated severity filter
-- **`--max N`:** Maximum findings to process (default: 10)
+- **`--max N`:** Maximum findings to process, a whole number of 1 or more (default:
+  10). Cap it at 50 and say so:
+  `[yellow-semgrep] Warning: --max capped at 50 (requested N)`
 - **`--rule check-id`:** Filter to a specific rule ID
 
-```bash
-MAX=$(printf '%s' "$ARGUMENTS" | grep -oE '\-\-max[= ]+([0-9]+)' | grep -oE '[0-9]+')
-MAX=${MAX:-10}
-if [ "$MAX" -gt 50 ]; then
-  printf '[yellow-semgrep] Warning: --max capped at 50 (requested %d)\n' "$MAX" >&2
-  MAX=50
-fi
-```
+Check the values as Step 3 says before you use one in a command.
 
 ### Step 3: Fetch All To-Fix Findings
 
@@ -121,7 +117,7 @@ For each finding, execute the per-finding workflow from `/semgrep:fix`:
 
 1. Check file exists
 2. Pre-fix scan (verify finding still present)
-3. Check git state
+3. Start a fix plan (Step 5)
 4. Read context
 5. Determine fix strategy (autofix → syntax check → LLM fallback)
 6. Ask for approval, then apply (Steps 7b and 8). "Start batch" approves no fix

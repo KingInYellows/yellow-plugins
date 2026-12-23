@@ -666,9 +666,12 @@ debt_anchor_hashes() {
 # Well-named todos whose file name AND frontmatter both say pending, one path
 # per line. A file named pending whose frontmatter says otherwise (a hand edit,
 # such as the legacy wont_fix spelling) is a closed todo: it is reported on
-# stderr and left alone. Run from the git root.
+# stderr and left alone. With arguments, only todos of those categories count;
+# `none` stands for no category. A todo without a known category is then left
+# alone and reported. Run from the git root.
+# Usage: debt_pending_todos [CATEGORY...]
 debt_pending_todos() {
-  local f base st skipped=0
+  local f base st cat want skipped=0
   command -v yq >/dev/null 2>&1 || {
     printf '[debt] Error: yq is required but not installed\n' >&2; return 1; }
   debt_refuse_symlinks todos todos/debt || return 1
@@ -680,9 +683,19 @@ debt_pending_todos() {
       continue
     fi
     [ "${BASH_REMATCH[1]}" = pending ] || continue
-    st=$(extract_frontmatter "$f" | yq -r '.status // ""' 2>/dev/null) || st=""
+    st=$(extract_frontmatter "$f" | yq -r '[(.status // ""), (.category // "")] | join("\u001f")' 2>/dev/null) || st=""
+    cat="${st#*$'\x1f'}"
+    st="${st%%$'\x1f'*}"
     if [ "$st" = pending ]; then
-      printf '%s\n' "$f"
+      if [ $# -eq 0 ]; then
+        printf '%s\n' "$f"
+      elif ! validate_category "$cat"; then
+        printf '[debt] Leaving %s: it has no known category\n' "$f" >&2
+      else
+        for want in "$@"; do
+          [ "$want" != "$cat" ] || { printf '%s\n' "$f"; break; }
+        done
+      fi
     else
       printf '[debt] Leaving %s: its frontmatter status is "%s", not pending\n' "$f" "${st//[^A-Za-z_ -]/?}" >&2
     fi
@@ -696,41 +709,67 @@ debt_pending_todos() {
 # Print a digest of the pending todos, their names and contents, or nothing when
 # there are none. /debt:audit asks the user about exactly this set, and
 # debt_delete_pending deletes only while the digest still matches.
-# Usage: debt_pending_digest
+# Usage: debt_pending_digest [CATEGORY...]
 debt_pending_digest() {
   local list
-  list=$(debt_pending_todos) || return 1
+  list=$(debt_pending_todos "$@") || return 1
   _debt_todo_list_digest "$list"
 }
 
 # Print the digest of LIST, one todo path per line, or nothing when it is empty.
+# With DIR, read each todo's content from DIR instead of from its own path.
 _debt_todo_list_digest() {
-  local list="$1" f
+  local list="$1" dir="${2:-}" f src
   [ -n "$list" ] || return 0
   while IFS= read -r f; do
+    src="$f"
+    [ -z "$dir" ] || src="$dir/${f##*/}"
     printf '%s\0' "$f"
-    _debt_sha16 <"$f" || return 1
+    _debt_sha16 <"$src" || return 1
   done <<<"$list" | _debt_sha16
 }
 
-# Delete the pending todos that the user approved, given their digest. Deletes
-# nothing and returns 3 when the set differs from it. `none` stands for no
-# pending todos, so todos that appeared since are kept too.
-# Usage: debt_delete_pending DIGEST
+# Delete the pending todos of CATEGORY... that the user approved, given their
+# digest. Deletes nothing and returns 3 when the set differs from it. A digest of
+# `none` stands for no pending todos, so todos that appeared since are kept too.
+# Each todo is moved aside under its own lock and hashed there before anything is
+# removed, so an edit made after the first check brings all of them back.
+# Usage: debt_delete_pending DIGEST CATEGORY...
 debt_delete_pending() {
-  local now list f
+  local approved="${1:-}" now list f hold base held=yes
+  [ $# -ge 2 ] || {
+    printf '[debt] Error: name the categories whose pending todos may be deleted\n' >&2; return 1; }
+  shift
   # One listing serves the check and the deletion, so a todo that appears in
   # between is never deleted.
-  list=$(debt_pending_todos) || return 1
+  list=$(debt_pending_todos "$@") || return 1
   now=$(_debt_todo_list_digest "$list") || return 1
-  if [ "${1:-}" != "${now:-none}" ]; then
+  if [ "$approved" != "${now:-none}" ]; then
     printf '[debt] The pending todos are not the ones the user approved deleting. Nothing was deleted.\n' >&2
     return 3
   fi
+  [ -n "$list" ] || return 0
+  hold=$(mktemp -d todos/debt/.debt-delete.XXXXXX) || return 1
   while IFS= read -r f; do
-    [ -n "$f" ] || continue
-    rm -f -- "$f" || return 1
+    debt_acquire_lock "$f.lock" || { held=''; break; }
+    mv -f -- "$f" "$hold/${f##*/}" || held=''
+    rmdir -- "$f.lock" 2>/dev/null
+    [ -n "$held" ] || break
   done <<<"$list"
+  if [ -n "$held" ] && [ "$(_debt_todo_list_digest "$list" "$hold")" = "$approved" ]; then
+    rm -rf -- "$hold"
+    return
+  fi
+  for f in "$hold"/*.md; do
+    [ -e "$f" ] || [ -L "$f" ] || continue
+    base="${f##*/}"
+    if [ -e "todos/debt/$base" ] || [ -L "todos/debt/$base" ] || ! mv -- "$f" "todos/debt/$base"; then
+      printf '[debt] Warning: %s could not be put back. Its content is in %s\n' "todos/debt/$base" "$f" >&2
+    fi
+  done
+  rmdir -- "$hold" 2>/dev/null
+  printf '[debt] A pending todo changed while it was being deleted. Nothing was deleted.\n' >&2
+  return 3
 }
 
 # Print the next free todo ids, one per line, zero-padded to three digits: COUNT
@@ -773,12 +812,15 @@ debt_next_todo_id() {
 # line per skipped finding. Exact fingerprint first; then same category and
 # path whose anchor_hash equals the first substantive line of the new range
 # (never for security-debt). Only a unique match suppresses; a tie, an
-# unreadable range or no match leaves the finding to resurface. Run from the
-# git root.
+# unreadable range or no match leaves the finding to resurface. With arguments,
+# only the pending todos of those categories are about to be deleted (`none`: of no
+# category); any other pending todo stays, so it suppresses like a kept one. Run
+# from the git root.
+# Usage: debt_match_kept_todos [CATEGORY...]
 debt_match_kept_todos() {
   local US=$'\x1f' paths out f base st meta cat loc fp anchor
   local -a k_id=() k_status=() k_cat=() k_path=() k_fp=() k_anchor=() candidates=() d_id=() d_fp=()
-  local unreadable=0 unfingerprinted=0 n i j rec fpath lines first first_done matches how match_idx merged fm_status resurfaced
+  local unreadable=0 unfingerprinted=0 n i j rec fpath lines first first_done matches how match_idx merged fm_status resurfaced want
   command -v yq >/dev/null 2>&1 || {
     printf '[debt] Error: yq is required but not installed\n' >&2; return 1; }
   command -v validate_file_path >/dev/null 2>&1 || {
@@ -819,8 +861,11 @@ debt_match_kept_todos() {
         *) unreadable=$((unreadable + 1)); printf '[debt] Warning: kept todo %s has an unknown status\n' "$base" >&2; continue ;;
       esac
     fi
-    # A pending todo is about to be deleted: it suppresses nothing.
-    [ "$st" != pending ] || continue
+    # A pending todo that is about to be deleted suppresses nothing.
+    if [ "$st" = pending ]; then
+      [ $# -gt 0 ] || continue
+      for want in "$@"; do [ "$want" != "$cat" ] || continue 2; done
+    fi
     _debt_split_loc "$loc"
     # An older todo has no stored identity. Rehash it from the tree, except a
     # complete one: its code was changed by the fix, so the tree says nothing.

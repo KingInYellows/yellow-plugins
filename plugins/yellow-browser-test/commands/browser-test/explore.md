@@ -99,16 +99,13 @@ fi
 
 ### Step 3: Determine Starting Point
 
-If `$ARGUMENTS` provides a starting route, validate it:
+The starting route is the command's argument, `$ARGUMENTS`. Read it yourself and never
+put the argument text in a shell command: Claude Code would paste it in unescaped. If
+there is one, it must match `^/[a-zA-Z0-9/_-]*$`. Otherwise print this and stop:
 
-```bash
-if [ -n "$ARGUMENTS" ]; then
-  if ! printf '%s' "$ARGUMENTS" | grep -qE '^/[a-zA-Z0-9/_-]*$'; then
-    printf '[browser-test] Error: Invalid route filter format.\n' >&2
-    printf '[browser-test] Use: /path/to/route (alphanumeric, /, -, _ only)\n' >&2
-    exit 1
-  fi
-fi
+```text
+[browser-test] Error: Invalid route filter format.
+[browser-test] Use: /path/to/route (alphanumeric, /, -, _ only)
 ```
 
 Use validated argument as the exploration starting point.
@@ -133,7 +130,17 @@ Ask user for confirmation before spawning test-runner:
 AskUserQuestion: "About to explore app starting from {starting_route} at {baseURL}. Proceed?"
 ```
 
-If user confirms, spawn the `test-runner` agent in exploratory mode:
+If user confirms, set the results of an earlier run aside, so that they can't stand
+in for this one:
+
+```bash
+[ ! -L test-reports ] || { echo 'test-reports is a symlink' >&2; exit 1; }
+if [ -e test-reports/results.json ] || [ -L test-reports/results.json ]; then
+  mv -f test-reports/results.json test-reports/results.previous.json
+fi
+```
+
+If this fails, report the error and go to Step 7. Otherwise spawn the `test-runner` agent in exploratory mode:
 
 ```
 Agent(subagent_type="yellow-browser-test:testing:test-runner"): "Run exploratory browser tests. Config at .claude/yellow-browser-test.local.md. Write results to test-reports/results.json. Test mode: exploratory. Starting route: {starting_route}."
@@ -148,6 +155,17 @@ The agent will:
 - Try edge cases on forms
 - Capture console errors and screenshots
 - Stop after 10 minutes or when all reachable elements are explored
+
+A message that the agent was launched is not a result: end the turn with "Waiting for
+the test run." and go on when its completion arrives. Then check for new results:
+
+```bash
+[ -f test-reports/results.json ] && [ ! -L test-reports/results.json ]
+```
+
+If the agent failed or there are no new results, say so, skip Step 6 and go to Step
+7. Create no report and offer no issues from an earlier run. When a failed run left
+some results, say that `/browser-test:report` can still show them.
 
 ### Step 6: Generate Report and Offer Issues
 
