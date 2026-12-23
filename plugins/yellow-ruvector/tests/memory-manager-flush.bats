@@ -48,17 +48,134 @@ pretrain_acknowledged() {
   grep -q 'flush-approved: <sha256>' "$MEMORY_MANAGER_MD"
 }
 
-@test "the documented digest line changes when the queue changes" {
-  local line before after
-  line=$(grep -m1 'sha256sum < .ruvector/pending-updates.jsonl' "$MEMORY_MANAGER_MD")
-  [ -n "$line" ]
+FLUSH="$BATS_TEST_DIRNAME/../scripts/queue-flush.sh"
+QUEUE=.ruvector/pending-updates.jsonl
+LOCK=.ruvector/pending-updates.lock
+
+queue() { bash "$FLUSH" "$@"; }
+value() { sed -n "s/^$1: //p" <<<"$output"; }
+
+# A queue with two edits of a.ts, a failed command and three unusable lines.
+filled() {
   cd "$BATS_TEST_TMPDIR"
+  git init -q .
   mkdir -p .ruvector
-  printf '%s\n' '{"type":"file_change","file_path":"a.ts"}' >| .ruvector/pending-updates.jsonl
-  before=$(bash -c "$line")
-  [[ "$before" =~ ^[0-9a-f]{64} ]]
-  [ "$before" = "$(bash -c "$line")" ]
-  printf '%s\n' '{"type":"file_change","file_path":"b.ts"}' >> .ruvector/pending-updates.jsonl
-  after=$(bash -c "$line")
-  [ "$before" != "$after" ]
+  cat >| "$QUEUE" <<'Q'
+{"type":"file_change","file_path":"a.ts","n":1}
+{"type":"bash_result","exit_code":1,"command":"x"}
+not json
+{"type":"file_change","file_path":"../etc/passwd"}
+{"type":"file_change"}
+{"type":"file_change","file_path":"a.ts","n":2}
+{"type":"file_change","file_path":"b.ts","flush_attempts":3}
+Q
+  DIGEST="$(queue check | sed -n 's/^digest: //p')"
+}
+
+started() {
+  filled
+  run queue start "$DIGEST"
+  [ "$status" -eq 0 ]
+}
+
+@test "check counts and hashes the queue and changes nothing" {
+  filled
+  before="$(cat "$QUEUE")"
+  run queue check
+  [ "$status" -eq 0 ]
+  [ "$(value digest)" = "$( (sha256sum < "$QUEUE" 2>/dev/null || shasum -a 256 < "$QUEUE") | cut -d' ' -f1)" ]
+  [ "$(value entries)" = '4 valid (2 files), 1 skipped, 2 invalid' ]
+  [ "$(cat "$QUEUE")" = "$before" ]
+  [ "$(ls -A .ruvector)" = pending-updates.jsonl ]
+}
+
+@test "start gives the latest entry of each file and refuses a changed queue" {
+  started
+  [ "$(value to-process)" = 3 ]
+  [ "$(value file)" = "$LOCK/entries.jsonl" ]
+  [ "$(jq -r '.n // .command // .file_path' "$LOCK/entries.jsonl")" = $'x\n2\nb.ts' ]
+  run queue cancel "$DIGEST"
+  [ "$status" -eq 0 ]
+  printf '{"type":"file_change","file_path":"c.ts"}\n' >> "$QUEUE"
+  run queue start "$DIGEST"
+  [ "$status" -eq 3 ]
+  [ ! -e "$LOCK" ]
+}
+
+@test "only one flush runs at a time, and only its digest ends it" {
+  started
+  run queue start "$DIGEST"
+  [ "$status" -eq 4 ]
+  [ -f "$LOCK/entries.jsonl" ]
+  for step in finish cancel; do
+    run queue "$step" "$(printf '0%.0s' {1..64})"
+    [ "$status" -eq 1 ]
+  done
+  [ -f "$LOCK/entries.jsonl" ]
+}
+
+@test "finish clears the queue when every entry was processed" {
+  started
+  run queue finish "$DIGEST"
+  [ "$status" -eq 0 ]
+  [ "$(value flushed)" = 3 ]
+  [ "$(value dropped)" = none ]
+  [ -f "$QUEUE" ] && [ ! -s "$QUEUE" ]
+  [ ! -e "$LOCK" ]
+}
+
+@test "finish keeps failed entries, drops a fourth failure and keeps added ones" {
+  started
+  printf '{"type":"file_change","file_path":"c.ts"}\n' >> "$QUEUE"
+  run queue finish "$DIGEST" 4
+  [ "$status" -eq 1 ]
+  run queue finish "$DIGEST" 2 3 2
+  [ "$status" -eq 0 ]
+  [ "$(value retained)" = 1 ]
+  [ "$(value dropped)" = 'lines 3' ]
+  [ "$(value added-meanwhile)" = 1 ]
+  [ "$(value flushed)" = 1 ]
+  [ "$(jq -c '[.file_path, .flush_attempts]' "$QUEUE")" = $'["a.ts",1]\n["c.ts",null]' ]
+}
+
+@test "finish leaves a rewritten queue alone" {
+  started
+  printf '{"type":"file_change","file_path":"z.ts"}\n' >| "$QUEUE"
+  run queue finish "$DIGEST"
+  [ "$status" -eq 3 ]
+  [ "$(jq -r .file_path "$QUEUE")" = z.ts ]
+  [ ! -e "$LOCK" ]
+}
+
+@test "finish never replaces the queue that a stopped finish saved" {
+  started
+  mv "$QUEUE" "$LOCK/moved.jsonl"
+  printf '{"type":"file_change","file_path":"c.ts"}\n' > "$QUEUE"
+  run queue finish "$DIGEST"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c . "$LOCK/moved.jsonl")" = 7 ]
+  [ "$(jq -r .file_path "$QUEUE")" = c.ts ]
+}
+
+@test "an empty or missing queue and a symlink are not flushed" {
+  filled
+  : >| "$QUEUE"
+  run queue check
+  [ "$output" = 'queue: empty' ]
+  run queue start "$DIGEST"
+  [ "$output" = 'queue: empty' ]
+  [ ! -e "$LOCK" ]
+  rm "$QUEUE"
+  printf '{}\n' > elsewhere.jsonl
+  ln -s ../elsewhere.jsonl "$QUEUE"
+  run queue check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'symbolic link'* ]]
+}
+
+@test "the agent leaves the queue file to the script" {
+  for step in check start finish; do
+    grep -q "queue-flush.sh\" $step" "$MEMORY_MANAGER_MD"
+  done
+  ! grep -Eq '^ *- Write$' "$MEMORY_MANAGER_MD" || false
 }
