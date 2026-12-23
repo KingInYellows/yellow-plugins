@@ -255,6 +255,16 @@ function check(pluginRoot, token, startPlace, operationsFile) {
   }
 }
 
+// Why the applied edit of one line can't be undone, or null when it can.
+function keptBy(root, line) {
+  // New and deleted files are left to the user.
+  const [, file] = /^edit (.+)$/.exec(line) || [];
+  const reason = file && refusal(root, 'edit', file);
+  // A missing file has nothing to undo. It can be why the apply stopped.
+  if (!reason || reason === MISSING) return null;
+  return `${JSON.stringify(file)} ${reason}.`;
+}
+
 function undo(startPlace, operationsFile) {
   const refused = (reason) => `undo refused: ${reason}`;
   try {
@@ -262,12 +272,8 @@ function undo(startPlace, operationsFile) {
     if (place(root) !== startPlace)
       return refused('another branch or worktree is checked out.');
     for (const line of operationLines(operationsFile || '')) {
-      // New and deleted files are left to the user.
-      const [, file] = /^edit (.+)$/.exec(line) || [];
-      const reason = file && refusal(root, 'edit', file);
-      // A missing file has nothing to undo. It can be why the apply stopped.
-      if (reason && reason !== MISSING)
-        return refused(`${JSON.stringify(file)} ${reason}.`);
+      const reason = keptBy(root, line);
+      if (reason) return refused(reason);
     }
     return 'undo allowed';
   } catch (error) {
