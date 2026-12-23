@@ -103,12 +103,12 @@ MergeReady: <verdict> blockers=<comma-separated tokens or none> unknowns=<tokens
   and one made through a GitHub App (an agent's GitHub tools acting as the
   owner) never does; a personal token used as the owner looks like a hand-added
   label. A bot's or unlisted account's approval or label never counts
-  (`approval_required`); a listed human's from before the head is
-  `approval_stale`; a label whose timing cannot be checked is
-  `head_time_unknown`, and unreadable label events, or one change to the label
-  whose time does not parse, are `label_events_unknown` (with the label off the
-  PR the miss is definite instead). High also needs a review on the head by an
-  account GitHub reports as a `Bot` whose login is in
+  (`approval_required`); a listed human's from before the head, or a label from
+  the same second the head arrived, is `approval_stale`; a label whose timing
+  cannot be checked is `head_time_unknown`, and unreadable label events, or one
+  change to the label whose time does not parse, are `label_events_unknown`
+  (with the label off the PR the miss is definite instead). High also needs a
+  review on the head by an account GitHub reports as a `Bot` whose login is in
   `review_cross_lineage_bots`; `freshReview` is always unknown until the ledger
   records the head of each review run, so under `enforce` a high PR with no
   other blocker is `unknown` until then (Phase 3), and the default `advisory`

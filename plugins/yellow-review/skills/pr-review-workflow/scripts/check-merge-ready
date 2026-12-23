@@ -58,10 +58,12 @@
 # policy for the child). No policy there is default medium (policy none).
 # low needs no human; medium needs a listed human's approval of the head SHA
 # (a User account, never a Bot): an APPROVED review on it, or the
-# merge-approved label, added by hand at or after the time the head arrived,
-# which is the later of its committer date, its first check suite and any
+# merge-approved label, added by hand in a later second than the head arrived,
+# which is the latest of its committer date, its first check suite and any
 # force push to it (GitHub blocks self-approval, so the owner approves with
-# the label; humanApproval.via is review or label). Only the latest addition
+# the label; humanApproval.via is review or label). GitHub reports whole
+# seconds, so a label from the same second may predate the push and is
+# approval_stale. Only the latest addition
 # of the label counts, and only when the issue events API reports a listed
 # User as its actor with performed_via_github_app null: an addition made
 # through a GitHub App (an agent's GitHub tools acting as the owner) never
@@ -511,8 +513,10 @@ jq -n -c \
     # and an earlier listed human addition does not survive a removal and
     # re-addition by anyone.
     | ([($lab[0].events // [])[] | select(.label.name == $label)] | sort_by(.t) | last) as $lastadd
+    # Whole seconds: a label added in the second the head arrived may have
+    # come before the push, so only a later second approves.
     | (if $ht == null or $lastadd == null or $lab[0].present != true then null
-       elif ($lbl | any(. == $lastadd)) and $lastadd.t >= $ht then $lastadd
+       elif ($lbl | any(. == $lastadd)) and ($lastadd.t | floor) > ($ht | floor) then $lastadd
        else null end) as $lblhead
     | (if $r == null then null
        elif any($r[]; .author.__typename == "Bot" and ((.author.login // "") | norm | IN($bots[]))

@@ -846,13 +846,73 @@ $MOCK_GH_MR_EVENTS"
   [ "$(jq -r .approval.humanApproval.via <<<"$output")" = label ]
 }
 
-@test "CLAUDE-360: a label added in the same instant the head arrived approves" {
+@test "CLAUDE-363: a label added in the same second the head arrived is stale, one second later approves" {
   config 'review_approval_gate: enforce'
+  # A fraction on the label alone does not order it: the head time is cut to
+  # the whole second.
+  for at in 2026-11-02T10:05:00Z 2026-11-02T10:05:00.900Z; do
+    HEAD_AT=2026-11-02T10:00:00Z SUITE_AT=2026-11-02T10:05:00Z \
+      LABELS="[$(lb Test User "$at")]" with_files src/a.js
+    run --separate-stderr "$SCRIPT" test/repo 7
+    [ "$status" -eq 1 ]
+    [ "$(jq -c .blockers <<<"$output")" = '["approval_stale"]' ]
+    [ "$(jq -r .approval.humanApproval <<<"$output")" = null ]
+  done
   HEAD_AT=2026-11-02T10:00:00Z SUITE_AT=2026-11-02T10:05:00Z \
-    LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
+    LABELS="[$(lb Test User 2026-11-02T10:05:01Z)]" with_files src/a.js
   run --separate-stderr "$SCRIPT" test/repo 7
   [ "$status" -eq 0 ]
-  [ "$(jq -r .approval.humanApproval.at <<<"$output")" = 2026-11-02T10:05:00Z ]
+  [ "$(jq -r .approval.humanApproval.at <<<"$output")" = 2026-11-02T10:05:01Z ]
+}
+
+@test "CLAUDE-363: a label added in the same second as a force push to the head is stale" {
+  config 'review_approval_gate: enforce'
+  LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
+  MOCK_GH_MRA_BODY=$(jq -c --arg h "$HEAD_SHA" '.data.repository.pullRequest.timelineItems.nodes = [{createdAt:"2026-11-02T10:05:00Z", afterCommit:{oid:$h}}]' <<<"$MOCK_GH_MRA_BODY")
+  run --separate-stderr "$SCRIPT" test/repo 7
+  [ "$status" -eq 1 ]
+  [ "$(jq -c .blockers <<<"$output")" = '["approval_stale"]' ]
+}
+
+@test "CLAUDE-363: an impossible commit, check suite or force push date leaves the head time unknown" {
+  config 'review_approval_gate: enforce'
+  LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
+  body=$MOCK_GH_MRA_BODY
+  for edit in \
+    '.commits.nodes[0].commit.committedDate = "2026-99-02T10:00:00Z"' \
+    '.commits.nodes[0].commit.checkSuites.nodes[0].createdAt = "2026-99-02T10:01:00Z"' \
+    '.timelineItems.nodes = [{createdAt:"2026-99-02T10:01:00Z", afterCommit:{oid:.headRefOid}}]'; do
+    MOCK_GH_MRA_BODY=$(jq -c ".data.repository.pullRequest |= ($edit)" <<<"$body")
+    run --separate-stderr "$SCRIPT" test/repo 7
+    [ "$status" -eq 3 ]
+    [ "$(jq -c .approval.missing <<<"$output")" = '["head_time_unknown"]' ]
+    [ "$(jq -r .approval.humanApproval <<<"$output")" = null ]
+  done
+}
+
+@test "CLAUDE-363: label evidence that cannot be evaluated is unknown, and a review still approves" {
+  config 'review_approval_gate: enforce'
+  LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
+  MOCK_GH_MRA_BODY=$(jq -c '.data.repository.pullRequest.commits.nodes = ["not a commit"]' <<<"$MOCK_GH_MRA_BODY")
+  run --separate-stderr "$SCRIPT" test/repo 7
+  [ "$status" -eq 3 ]
+  [ "$(jq -c .approval.missing <<<"$output")" = '["label_events_unknown"]' ]
+  [ "$(jq -r .approval.humanApproval <<<"$output")" = null ]
+  [[ "$stderr" == *"could not evaluate the label evidence"* ]]
+  REVIEWS="[$(rv APPROVED Test User "$HEAD_SHA")]" with_files src/a.js
+  MOCK_GH_MRA_BODY=$(jq -c '.data.repository.pullRequest.commits.nodes = ["not a commit"]' <<<"$MOCK_GH_MRA_BODY")
+  run --separate-stderr "$SCRIPT" test/repo 7
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .approval.humanApproval.via <<<"$output")" = review ]
+}
+
+@test "CLAUDE-363: unreadable label events with the label off and a review of an older commit are approval_stale" {
+  config 'review_approval_gate: enforce'
+  REVIEWS="[$(rv APPROVED Test User 2222222222222222222222222222222222222222)]" with_files src/a.js
+  MOCK_GH_MRA_BODY=$(jq -c '.data.repository.pullRequest.labels.nodes = []' <<<"$MOCK_GH_MRA_BODY")
+  MOCK_GH_MR_EVENTS_FAIL=1 run --separate-stderr "$SCRIPT" test/repo 7
+  [ "$status" -eq 1 ]
+  [ "$(jq -c .approval.missing <<<"$output")" = '["approval_stale"]' ]
 }
 
 @test "CLAUDE-360: an impossible label event date is unknown with the label on, and a definite miss with it off" {
