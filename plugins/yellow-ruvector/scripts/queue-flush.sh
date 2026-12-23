@@ -11,7 +11,8 @@
 # The counts, the digest and the entries come from one copy of the queue. No hook of
 # this plugin writes the queue any more, but an older version may append to it without
 # taking the lock. So finish moves the queue aside first, and puts back every line that
-# was added after the copy was made.
+# was added after the copy was made. An append that is still being written while finish
+# deletes the moved file can be lost, because such a writer knows no lock.
 # Run as a program, never sourced.
 set -uo pipefail
 
@@ -30,6 +31,12 @@ command -v jq >/dev/null 2>&1 || die 'jq is required'
 for p in .ruvector "$QUEUE" "$LOCK"; do
   [ ! -L "$p" ] || die "$p is a symbolic link"
 done
+
+# A finish that stopped halfway left the queue in the lock folder. That copy may be the
+# only one, so nothing may replace or delete it.
+no_saved_queue() {
+  [ ! -e "$LOCK/moved.jsonl" ] || die "an earlier finish stopped halfway. The queue as it was is in $LOCK/moved.jsonl. The user has to restore it by hand before that folder is deleted."
+}
 
 digest_of() {
   local out
@@ -57,6 +64,7 @@ counts() {
 
 check() {
   local copy sorted digest
+  no_saved_queue
   [ -s "$QUEUE" ] || { printf 'queue: empty\n'; return; }
   copy=$(mktemp "${TMPDIR:-/tmp}/queue-flush.XXXXXX") || die 'cannot create a temporary file'
   # shellcheck disable=SC2064
@@ -68,6 +76,7 @@ check() {
 
 start() {
   local sorted
+  no_saved_queue
   [ -s "$QUEUE" ] || { printf 'queue: empty\n'; return; }
   mkdir -- "$LOCK" 2>/dev/null \
     || die "another flush is running, or one stopped halfway ($LOCK exists). The queue is unchanged. If no flush is running, the user can delete that folder." 4
@@ -88,6 +97,7 @@ start() {
 # Stop unless this lock belongs to the flush with this digest.
 own_lock() {
   [ -f "$LOCK/digest" ] && [ "$(cat -- "$LOCK/digest")" = "$1" ] || die 'no flush with this digest is running. Nothing was changed.'
+  no_saved_queue
 }
 
 # Put the queue that was moved aside back, and keep any line that was added since.
@@ -102,8 +112,6 @@ finish() {
   local digest="$1" line total size kept failed
   shift
   own_lock "$digest"
-  # An earlier finish stopped halfway. Its copy may be the only one, so do not replace it.
-  [ ! -e "$LOCK/moved.jsonl" ] || die "an earlier finish stopped halfway. The queue as it was is in $LOCK/moved.jsonl. The user has to restore it by hand."
   total=$(($(wc -l <"$LOCK/entries.jsonl")))
   for line in "$@"; do
     [[ "$line" =~ ^[1-9][0-9]{0,6}$ ]] && [ "$line" -le "$total" ] || die "there is no entry on line $line. Nothing was changed. Run finish again."

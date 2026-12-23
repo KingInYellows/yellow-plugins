@@ -147,14 +147,21 @@ started() {
   [ ! -e "$LOCK" ]
 }
 
-@test "finish never replaces the queue that a stopped finish saved" {
+@test "no step replaces or deletes the queue that a stopped finish saved" {
   started
   mv "$QUEUE" "$LOCK/moved.jsonl"
   printf '{"type":"file_change","file_path":"c.ts"}\n' > "$QUEUE"
-  run queue finish "$DIGEST"
-  [ "$status" -eq 1 ]
+  for step in "finish $DIGEST" "cancel $DIGEST" "start $DIGEST" check; do
+    # shellcheck disable=SC2086
+    run queue $step
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"$LOCK/moved.jsonl"* ]]
+  done
   [ "$(grep -c . "$LOCK/moved.jsonl")" = 7 ]
   [ "$(jq -r .file_path "$QUEUE")" = c.ts ]
+  rm "$QUEUE"
+  run queue check
+  [ "$status" -eq 1 ]
 }
 
 @test "an empty or missing queue and a symlink are not flushed" {
