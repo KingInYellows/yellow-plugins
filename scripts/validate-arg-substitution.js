@@ -43,6 +43,8 @@
 const fs = require('fs');
 const path = require('path');
 
+const { extractRawFencedBlocks } = require('./lib/markdown-fences');
+
 const ROOT = process.env.VALIDATE_ARG_SUBSTITUTION_ROOT
   ? path.resolve(process.env.VALIDATE_ARG_SUBSTITUTION_ROOT)
   : path.join(__dirname, '..');
@@ -118,34 +120,19 @@ function findBare(text) {
 const SHELL_FENCE_RE = /^(?:bash|sh|zsh|shell)$/i;
 const RAW_ARGS_RE = /\$\{?ARGUMENTS(?![0-9A-Za-z_])/;
 
-const FENCE_RE = /^[ \t]*(?:>[ \t]*)*(`{3,}|~{3,})[ \t]*([^`]*)$/;
-
-// The fence state after `line`, given the state before it (null: no open fence).
-function nextFence(fence, line) {
-  const m = FENCE_RE.exec(line);
-  if (!m) return fence;
-  const [, mark, info] = m;
-  if (!fence) {
-    const lang = info.trim().split(/[\s{,]/)[0];
-    return { mark, shell: SHELL_FENCE_RE.test(lang) };
-  }
-  // A closing fence starts with the whole opening mark and has no info string.
-  return mark.startsWith(fence.mark) && !info.trim() ? null : fence;
-}
-
 // Lines inside shell fences that hold the raw argument string.
 function findRawArguments(text) {
-  const hits = [];
-  let fence = null;
-  text.split(/\r?\n/).forEach((line, i) => {
-    const before = fence;
-    fence = nextFence(fence, line);
-    // Same state before and after: a line inside the block, not its fence.
-    if (fence === before && fence?.shell && RAW_ARGS_RE.test(line)) {
-      hits.push({ line: i + 1, text: line.trim() });
-    }
-  });
-  return hits;
+  return extractRawFencedBlocks(text)
+    .filter((block) => SHELL_FENCE_RE.test(block.lang))
+    .flatMap((block) =>
+      block.body
+        .split('\n')
+        .map((line, i) => ({
+          line: block.bodyStartLine + i,
+          text: line.trim(),
+        }))
+    )
+    .filter((hit) => RAW_ARGS_RE.test(hit.text));
 }
 
 function loadAllowlist() {

@@ -86,6 +86,16 @@ describe('validate-arg-substitution', () => {
     expect(r.stderr).toContain('plugins/p/commands/p/raw.md: 1 shell line(s)');
   });
 
+  it('rejects a shell block after an unclosed fence in a block quote', () => {
+    write(
+      'plugins/p/commands/p/quoted.md',
+      doc(`> ${FENCE}text\n> example\n\n${FENCE}bash\nX="$ARGUMENTS"\n${FENCE}`)
+    );
+    const r = run(root);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('plugins/p/commands/p/quoted.md:9 X=');
+  });
+
   it('accepts $ARGUMENTS outside shell blocks', () => {
     write(
       'plugins/p/skills/s/SKILL.md',
