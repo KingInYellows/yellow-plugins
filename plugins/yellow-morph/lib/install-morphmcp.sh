@@ -84,8 +84,61 @@ yellow_morph_needs_install() {
             "${CLAUDE_PLUGIN_DATA}/package-lock.json" >/dev/null 2>&1
 }
 
-# Try to acquire the mkdir-based install lock (claimed by an exclusive pid
-# file create). $1 = max retry count
+# yellow_morph_lock_id <lock-dir> — print "<pid>@<inode>-<mtime>", which names
+# one holding of the lock: an inode number that is reused comes with a later
+# mtime, and the pid changes when the prewarm hook hands the lock over.
+yellow_morph_lock_id() {
+  printf '%s@%s' "$(cat "$1/pid" 2>/dev/null)" \
+    "$(stat -c '%i-%Y' -- "$1" 2>/dev/null || stat -f '%i-%m' -- "$1" 2>/dev/null)"
+}
+
+# yellow_morph_claim_pid <lock-dir> — claim the lock by creating its pid file.
+# uutils mkdir (ubuntu-26.04) can tell several racing callers they created the
+# directory, so the pid file decides. It is written beside the lock and linked
+# in: the link fails when a pid is already there, and no waiter ever sees a
+# claim without its pid, however long this process is paused. Where hard links
+# are not supported, fall back to an exclusive create followed by the write.
+# `sh -C` is an O_EXCL open in every shell (zsh's CLOBBER_EMPTY would not be).
+# Returns 1 when another caller holds the lock, 2 when the pid could not be
+# written (full disk).
+yellow_morph_claim_pid() {
+  local tmp="$1.pid.$$"
+  if ! printf '%s' "$$" 2>/dev/null >| "$tmp"; then
+    rm -f -- "$tmp" 2>/dev/null
+    return 2
+  fi
+  if command ln -- "$tmp" "$1/pid" 2>/dev/null; then
+    rm -f -- "$tmp" 2>/dev/null
+    return 0
+  fi
+  rm -f -- "$tmp" 2>/dev/null
+  command sh -C -c ': > "$1"' sh "$1/pid" 2>/dev/null || return 1
+  printf '%s' "$$" >| "$1/pid" 2>/dev/null && return 0
+  rm -f -- "$1/pid" 2>/dev/null
+  return 2
+}
+
+# yellow_morph_clear_stale_lock <lock-dir> <id> — remove the lock judged stale,
+# but not one that another caller has taken since <id> was read. The lock is
+# renamed aside, checked again, and put back if it changed hands in between.
+yellow_morph_clear_stale_lock() {
+  local gone="$1.drop.$$"
+  # A symlink is never a lock taken here: remove the link, never reach through.
+  [ -L "$1" ] && { rm -f -- "$1" 2>/dev/null; return 0; }
+  [ "$(yellow_morph_lock_id "$1")" = "$2" ] || return 0
+  rm -rf -- "$gone" 2>/dev/null
+  command mv -- "$1" "$gone" 2>/dev/null || return 0
+  if [ "$(yellow_morph_lock_id "$gone")" != "$2" ] && [ ! -e "$1" ] \
+     && command mv -- "$gone" "$1" 2>/dev/null; then
+    return 0
+  fi
+  rm -f -- "$gone/pid" 2>/dev/null
+  rmdir -- "$gone" 2>/dev/null
+  return 0
+}
+
+# Try to acquire the mkdir-based install lock (see yellow_morph_claim_pid).
+# $1 = max retry count
 # (1s sleep between attempts). Returns 0 on success, 1 on timeout.
 #
 # Stale-lock recovery: when mkdir fails with EEXIST, read the recorded
@@ -105,18 +158,13 @@ yellow_morph_acquire_install_lock() {
 
   for ((i=1; i<=max_attempts; i++)); do
     if mkdir "$lock_dir" 2>/dev/null; then
-      # The pid file is the claim: uutils mkdir (ubuntu-26.04) can tell
-      # several racing callers they created the directory, so only the one
-      # whose exclusive create of pid succeeds holds the lock. `sh -C` is
-      # an O_EXCL open in every shell (zsh's CLOBBER_EMPTY would not be).
-      if command sh -C -c ': > "$1"' sh "${lock_dir}/pid" 2>/dev/null; then
-        printf '%s' "$$" >| "${lock_dir}/pid" 2>/dev/null && return 0
-        # A pid that stays empty is reclaimed as stale a second later, so
-        # give up a lock whose pid cannot be written (full disk).
-        rm -f "${lock_dir}/pid" 2>/dev/null
-        rmdir "$lock_dir" 2>/dev/null
-        return 1
-      fi
+      yellow_morph_claim_pid "$lock_dir"
+      case $? in
+        0) return 0 ;;
+        2) # An empty lock directory is never reclaimed, so do not leave one.
+           rmdir "$lock_dir" 2>/dev/null
+           return 1 ;;
+      esac
       # Lost the race: the winner's pid is there. With no pid at all the
       # create failed (full disk): drop the ownerless directory.
       [ -e "${lock_dir}/pid" ] || rmdir "$lock_dir" 2>/dev/null
@@ -125,7 +173,8 @@ yellow_morph_acquire_install_lock() {
     fi
 
     if [ "$stale_recovered" -eq 0 ] && [ -f "${lock_dir}/pid" ]; then
-      owner_pid=$(cat "${lock_dir}/pid" 2>/dev/null)
+      seen=$(yellow_morph_lock_id "$lock_dir")
+      owner_pid="${seen%@*}"
       # An empty or non-numeric pid file means a partial write or
       # corruption — treat it as a stale lock rather than passing garbage
       # to `kill -0` (which would print a spurious error and skip the
@@ -137,19 +186,17 @@ yellow_morph_acquire_install_lock() {
           # installer runs (Docker, K8s init), the installer process itself
           # may legitimately be PID 1, and clearing its lock would create
           # a concurrency hazard (codex P2 #532).
-          # A new owner's pid file is empty between its exclusive create
-          # and its write, so an invalid value is only stale when it is
-          # still the same, on the same lock directory (inode), on the next
-          # attempt a second later.
-          seen="${owner_pid}@$(command ls -di "$lock_dir" 2>/dev/null)"
+          # The pid can be empty for a moment while a new owner without hard
+          # links writes it, so an invalid value is only stale when the same
+          # holding of the lock still has it on the next attempt a second
+          # later.
           if [ "$seen" != "$prev_invalid" ]; then
             prev_invalid="$seen"
             sleep 1
             continue
           fi
           printf 'yellow-morph: lock pid file missing or invalid (got %q); clearing stale lock\n' "$owner_pid" >&2
-          rm -f "${lock_dir}/pid" 2>/dev/null
-          rmdir "$lock_dir" 2>/dev/null
+          yellow_morph_clear_stale_lock "$lock_dir" "$seen"
           stale_recovered=1
           continue
           ;;
@@ -157,8 +204,7 @@ yellow_morph_acquire_install_lock() {
       if ! kill -0 "$owner_pid" 2>/dev/null; then
         printf 'yellow-morph: stale lock owner PID %s no longer running; clearing\n' \
           "$owner_pid" >&2
-        rm -f "${lock_dir}/pid" 2>/dev/null
-        rmdir "$lock_dir" 2>/dev/null
+        yellow_morph_clear_stale_lock "$lock_dir" "$seen"
         stale_recovered=1
         continue
       fi

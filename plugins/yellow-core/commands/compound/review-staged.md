@@ -250,8 +250,10 @@ Use this when:
    # would break the trap payload and leak the lock — a project with
    # `"` in its name would silently disable concurrent-drain protection.
    export STAGING_DIR
+   # The id keeps this drain from releasing a later holder's lock.
+   DRAIN_LOCK_ID=$(cs_lock_id "$STAGING_DIR/.drain-lock")
    (
-     trap 'cs_lock_drop "${STAGING_DIR}/.drain-lock" || true' EXIT INT TERM
+     trap 'cs_lock_drop "${STAGING_DIR}/.drain-lock" "$DRAIN_LOCK_ID" || true' EXIT INT TERM
      export COMPOUND_DRAIN_IN_PROGRESS=1
      printf '[compound:review-staged] manual drain dispatch %s (auth=%s, pending=%s, timeout=%s)\n' \
        "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$AUTH_ROUTE" "$PENDING_COUNT" \

@@ -41,16 +41,39 @@ cs_lock_take() {
   return 1
 }
 
-# cs_lock_drop <dir> — release a lock this caller holds, or reap a stale one.
+# cs_lock_id <dir> — print "<inode>-<mtime epoch>", which names one holding of
+# the lock: nothing writes into a held lock directory, and an inode number that
+# is reused comes with a later mtime. Prints nothing when there is no lock.
+cs_lock_id() {
+  stat -c '%i-%Y' -- "$1" 2>/dev/null || stat -f '%i-%m' -- "$1" 2>/dev/null
+}
+
+# cs_lock_drop <dir> [id] — release a lock this caller holds, or reap a stale
+# one. Pass the cs_lock_id read when the lock was taken or judged stale: the
+# lock is then left alone, and 1 returned, when another caller holds it by now.
 # The lock is renamed aside first, so its name is free at once even if the
 # caller dies before the cleanup; a leftover <dir>.drop.* is inert.
 cs_lock_drop() {
   local gone="$1.drop.$$"
+  # A symlink is never a lock taken here. Remove the link itself, so that
+  # nothing below reaches through it.
+  if [ -L "$1" ]; then
+    rm -f -- "$1" 2>/dev/null
+    return 0
+  fi
   [ -d "$1" ] || return 0
+  [ -z "${2:-}" ] || [ "$(cs_lock_id "$1")" = "$2" ] || return 1
   rm -rf -- "$gone" 2>/dev/null
   # A failed rename means another caller already took the lock away (and
   # may have re-acquired it): never fall back to removing it by name.
   mv -- "$1" "$gone" 2>/dev/null || return 0
+  # The lock can change hands between the check above and the rename. Put the
+  # new holder's lock back, unless a third caller has taken the name.
+  if [ -n "${2:-}" ] && [ "$(cs_lock_id "$gone")" != "$2" ]; then
+    if [ ! -e "$1" ] && [ ! -L "$1" ] && mv -- "$gone" "$1" 2>/dev/null; then
+      return 1
+    fi
+  fi
   rm -f -- "$gone/.owner" 2>/dev/null
   rmdir -- "$gone" 2>/dev/null
 }

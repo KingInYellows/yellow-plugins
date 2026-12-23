@@ -36,6 +36,43 @@ printf 'empty_pid_once=%s held=%s\n' "$?" "$([ -d "$CLAUDE_PLUGIN_DATA/.install.
 yellow_morph_acquire_install_lock 3 2>/dev/null
 printf 'empty_pid_stale=%s\n' "$?"
 yellow_morph_release_install_lock
+# A dead owner's lock is cleared; the same judgement leaves the lock of the
+# caller that replaced it alone.
+lk="$CLAUDE_PLUGIN_DATA/.install.lock"
+sh -c 'printf "%s" "$$"' >| "$TMPD/deadpid"
+mkdir "$lk"; cp "$TMPD/deadpid" "$lk/pid"
+dead_id=$(yellow_morph_lock_id "$lk")
+yellow_morph_acquire_install_lock 2 2>/dev/null
+printf 'dead_owner=%s pid_mine=%s\n' "$?" "$([ "$(cat "$lk/pid")" = "$$" ] && printf yes || printf no)"
+yellow_morph_clear_stale_lock "$lk" "$dead_id"
+printf 'successor_kept=%s\n' "$([ -s "$lk/pid" ] && printf yes || printf no)"
+yellow_morph_release_install_lock
+# Where the lock changes hands between the check and the rename, it is put back.
+mkdir "$lk"; cp "$TMPD/deadpid" "$lk/pid"
+dead_id=$(yellow_morph_lock_id "$lk")
+( # The clear reads the id twice: swap the holder right after the first read.
+  yellow_morph_lock_id() {
+    printf '%s@%s' "$(cat "$1/pid" 2>/dev/null)" "${dead_id#*@}"
+    [ "$1" != "$lk" ] || printf '%s' "$$" >| "$lk/pid"
+  }
+  yellow_morph_clear_stale_lock "$lk" "$dead_id" )
+printf 'swapped_kept=%s\n' "$([ "$(cat "$lk/pid" 2>/dev/null)" = "$$" ] && printf yes || printf no)"
+yellow_morph_release_install_lock
+# An empty pid on two different holdings of the lock is never judged stale,
+# even when the second one reuses the inode: only the mtime tells them apart.
+mkdir "$lk"; : >| "$lk/pid"; touch -t 202001010000 "$lk"
+( sleep() { touch -t 202001010001 "$lk"; }
+  yellow_morph_acquire_install_lock 2 2>/dev/null
+  printf 'two_holdings=%s held=%s\n' "$?" "$([ -d "$lk" ] && printf yes || printf no)" )
+rm -f "$lk/pid"; rmdir "$lk"
+# claim_pid without hard links: the exclusive create still decides.
+mkdir -p "$TMPD/nolink" "$TMPD/lk2"
+printf '#!/bin/sh\nexit 1\n' >| "$TMPD/nolink/ln"
+chmod +x "$TMPD/nolink/ln"
+( PATH="$TMPD/nolink:$PATH"
+  yellow_morph_claim_pid "$TMPD/lk2"; printf 'nolink_claim=%s\n' "$?"
+  yellow_morph_claim_pid "$TMPD/lk2"; printf 'nolink_again=%s\n' "$?" )
+printf 'claim_leftovers=[%s]\n' "$(find "$CLAUDE_PLUGIN_DATA" "$TMPD" -maxdepth 1 \( -name '*.pid.*' -o -name '*.drop.*' \) -print)"
 # A lock whose pid write fails (here: a 0-block file size limit) is given up,
 # not held with an empty pid that a waiter would reclaim.
 ( ulimit -f 0 2>/dev/null; trap '' XFSZ; yellow_morph_acquire_install_lock 1 2>/dev/null; printf 'pid_write_fails=%s left=%s\n' "$?" "$([ -e "$CLAUDE_PLUGIN_DATA/.install.lock" ] && printf yes || printf no)" )
@@ -53,11 +90,23 @@ chmod +x "$TMPD/shim/npm"
   NPM_CONFIG__AUTH=secret npm_config__authToken=secret NPM_CONFIG_PASSWORD=secret \
   https_proxy=http://proxy.test:3130 ALL_PROXY=http://proxy.test:3131 all_proxy=http://proxy.test:3132 \
   NPM_CONFIG_OTP=secret npm_config_otp=secret npm_config_custom=secret \
+  npm_config_key=secret npm_config_certfile=secret Npm_Config__AuthToken=secret \
+  NPM_CONFIG_REGISTRY= npm_config_proxy=http://user:pw@proxy.test:3133 \
   GITHUB_TOKEN=secret MULTI="$(printf 'a\nNPM_CONFIG_FAKE=leak')"
   export PATH HTTPS_PROXY NODE_EXTRA_CA_CERTS npm_config_cafile \
     NPM_CONFIG_USERCONFIG NO_PROXY MORPH_API_KEY GITHUB_TOKEN MULTI \
     http_proxy no_proxy SSL_CERT_FILE NPM_CONFIG__AUTH npm_config__authToken \
-    NPM_CONFIG_PASSWORD https_proxy ALL_PROXY all_proxy NPM_CONFIG_OTP npm_config_otp npm_config_custom
+    NPM_CONFIG_PASSWORD https_proxy ALL_PROXY all_proxy NPM_CONFIG_OTP npm_config_otp npm_config_custom \
+    npm_config_key npm_config_certfile Npm_Config__AuthToken NPM_CONFIG_REGISTRY npm_config_proxy
   yellow_morph_do_install >| "$TMPD/npm-env"
   printf 'do_install=%s\n' "$?"
-  grep -E '^(https_proxy|ALL_PROXY|all_proxy|npm_config_otp|npm_config_custom|NPM_CONFIG_OTP|HTTPS_PROXY|http_proxy|no_proxy|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|npm_config_cafile|npm_config__authToken|NPM_CONFIG_(USERCONFIG|_AUTH|PASSWORD|FAKE)|NO_PROXY|MORPH_API_KEY|GITHUB_TOKEN|MULTI)=' "$TMPD/npm-env" )
+  grep -iE '^(npm_config_(key|certfile|registry|proxy)|https_proxy|ALL_PROXY|all_proxy|npm_config_otp|npm_config_custom|NPM_CONFIG_OTP|HTTPS_PROXY|http_proxy|no_proxy|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|npm_config_cafile|npm_config__authToken|NPM_CONFIG_(USERCONFIG|_AUTH|PASSWORD|FAKE)|NO_PROXY|MORPH_API_KEY|GITHUB_TOKEN|MULTI)=' "$TMPD/npm-env" )
+# A failed npm ci and a missing manifest both fail the install; npm never runs
+# without the manifest, and the cleanup leaves nothing that looks installed.
+printf '#!/bin/sh\nprintf run >> "%s/npm-runs"\nexit 7\n' "$TMPD" >| "$TMPD/shim/npm"
+( PATH="$TMPD/shim:$PATH"
+  yellow_morph_do_install; printf 'npm_fails=%s\n' "$?"
+  yellow_morph_cleanup_failed_install
+  printf 'manifests_left=[%s]\n' "$(find "$CLAUDE_PLUGIN_DATA" -name 'package*.json' -print)"
+  rm -f "$TMPD/root/package.json"
+  yellow_morph_do_install 2>/dev/null; printf 'no_manifest=%s npm_runs=%s\n' "$?" "$(cat "$TMPD/npm-runs")" )

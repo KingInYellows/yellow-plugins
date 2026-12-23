@@ -288,12 +288,25 @@ yellow_ruvector_pid_alive() {
 }
 
 # yellow_ruvector_claim_pid <lock-dir> <pid> — claim the lock by creating its
-# pid file exclusively (noclobber is an O_EXCL open in bash), then write <pid>.
-# uutils mkdir (ubuntu-26.04) can tell several racing callers they created
-# the lock directory; the create decides which one holds it. Returns 1 when
-# another caller's pid file is already there, 2 when this caller's own write
-# failed (its empty pid file is removed again).
+# pid file. uutils mkdir (ubuntu-26.04) can tell several racing callers they
+# created the lock directory; the pid file decides which one holds it. <pid> is
+# written beside the lock and linked in: the link fails when a pid file is
+# already there, and no waiter ever sees a claim without its pid, however long
+# this process is paused. Where hard links are not supported, fall back to an
+# exclusive create (noclobber is an O_EXCL open in bash) followed by the write.
+# Returns 1 when another caller's pid file is already there, 2 when this
+# caller's own write failed (nothing of it is left behind).
 yellow_ruvector_claim_pid() {
+  local tmp="$1.pid.$2"
+  if ! printf '%s' "$2" 2>/dev/null >| "$tmp"; then
+    rm -f -- "$tmp" 2>/dev/null
+    return 2
+  fi
+  if ln -- "$tmp" "$1/pid" 2>/dev/null; then
+    rm -f -- "$tmp" 2>/dev/null
+    return 0
+  fi
+  rm -f -- "$tmp" 2>/dev/null
   (set -C; : > "$1/pid") 2>/dev/null || return 1
   printf '%s' "$2" >| "$1/pid" 2>/dev/null && return 0
   rm -f -- "$1/pid" 2>/dev/null

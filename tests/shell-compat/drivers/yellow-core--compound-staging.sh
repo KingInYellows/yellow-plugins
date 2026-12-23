@@ -32,3 +32,10 @@ unset -f mkdir
 cs_lock_drop "$TMPD/lk"; printf 'dropped=%s\n' "$([ -e "$TMPD/lk" ] && printf no || printf yes)"
 cs_lock_take "$TMPD/lk"; printf 'retake=%s\n' "$?"
 cs_lock_drop "$TMPD/lk"
+# A release with an id leaves a later holder's lock alone (CLAUDE-352).
+cs_lock_take "$TMPD/lk"; touch -t 202001010000 "$TMPD/lk"
+old_id=$(cs_lock_id "$TMPD/lk")
+cs_lock_drop "$TMPD/lk" "$old_id"; printf 'drop_own=%s\n' "$?"
+cs_lock_take "$TMPD/lk"
+cs_lock_drop "$TMPD/lk" "$old_id"; printf 'drop_other=%s owner_kept=%s\n' "$?" "$([ -e "$TMPD/lk/.owner" ] && printf yes || printf no)"
+cs_lock_drop "$TMPD/lk"

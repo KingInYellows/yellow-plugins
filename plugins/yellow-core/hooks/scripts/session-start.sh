@@ -101,17 +101,17 @@ if [ -d "${STAGING_DIR}/.drain-lock" ]; then
   # blow away a live lock owned by another concurrent drain whenever
   # stat returned non-zero for a reason other than absence.
   lock_age_min=-1
-  if lock_mtime=$(stat -c '%Y' "${STAGING_DIR}/.drain-lock" 2>/dev/null \
-    || stat -f '%m' "${STAGING_DIR}/.drain-lock" 2>/dev/null); then
+  if stale_lock_id=$(cs_lock_id "${STAGING_DIR}/.drain-lock"); then
     now_epoch=$(date +%s)
-    lock_age_min=$(( (now_epoch - lock_mtime) / 60 ))
+    lock_age_min=$(( (now_epoch - ${stale_lock_id##*-}) / 60 ))
   else
     printf '[yellow-core] compound-staging: Warning: stat failed on .drain-lock; skipping stale-lock reap this cycle\n' >&2
   fi
   if [ "$lock_age_min" -gt 30 ] 2>/dev/null; then
-    cs_lock_drop "${STAGING_DIR}/.drain-lock"
+    # The id keeps a lock that another session took since the stat above.
+    cs_lock_drop "${STAGING_DIR}/.drain-lock" "$stale_lock_id"
     [ ! -d "${STAGING_DIR}/.drain-lock" ] \
-      || printf '[yellow-core] compound-staging: stale lock release failed\n' >&2
+      || printf '[yellow-core] compound-staging: stale lock not released, or another session holds it now\n' >&2
   fi
 fi
 
@@ -202,6 +202,9 @@ fi
 # this trap — preventing it from rmdir'ing the lock while the subshell
 # still holds it.
 LOCK_OWNED_BY_PARENT=1
+# Every release below passes this id, so a drain that outlived the 30-minute
+# reap never releases the lock of the session that replaced it.
+DRAIN_LOCK_ID=$(cs_lock_id "${STAGING_DIR}/.drain-lock")
 # Export STAGING_DIR so the trap can read it by name at execution time.
 # Single-quote interpolation at definition time would break for any
 # project path containing `'` (legal in Unix paths) — the trap payload
@@ -212,7 +215,7 @@ export STAGING_DIR
 # normal completion, hook timeouts, and after the INT/TERM handlers
 # below propagate.
 # shellcheck disable=SC2016  # ${STAGING_DIR} expanded at trap-fire, not register
-trap '[ "$LOCK_OWNED_BY_PARENT" = 1 ] && cs_lock_drop "${STAGING_DIR}/.drain-lock" || true' EXIT
+trap '[ "$LOCK_OWNED_BY_PARENT" = 1 ] && cs_lock_drop "${STAGING_DIR}/.drain-lock" "$DRAIN_LOCK_ID" || true' EXIT
 # INT/TERM: clean up AND exit. Without an explicit exit, bash continues
 # past the trap into subsequent commands (cleanup runs but the script
 # proceeds into dispatch logic and spawns a drain even though termination
@@ -221,9 +224,9 @@ trap '[ "$LOCK_OWNED_BY_PARENT" = 1 ] && cs_lock_drop "${STAGING_DIR}/.drain-loc
 # on the way out — clean up here is duplicate-but-safe (cs_lock_drop is
 # idempotent under the LOCK_OWNED_BY_PARENT guard).
 # shellcheck disable=SC2016  # ${STAGING_DIR} expanded at trap-fire, not register
-trap '[ "$LOCK_OWNED_BY_PARENT" = 1 ] && cs_lock_drop "${STAGING_DIR}/.drain-lock"; exit 130' INT
+trap '[ "$LOCK_OWNED_BY_PARENT" = 1 ] && cs_lock_drop "${STAGING_DIR}/.drain-lock" "$DRAIN_LOCK_ID"; exit 130' INT
 # shellcheck disable=SC2016  # ${STAGING_DIR} expanded at trap-fire, not register
-trap '[ "$LOCK_OWNED_BY_PARENT" = 1 ] && cs_lock_drop "${STAGING_DIR}/.drain-lock"; exit 143' TERM
+trap '[ "$LOCK_OWNED_BY_PARENT" = 1 ] && cs_lock_drop "${STAGING_DIR}/.drain-lock" "$DRAIN_LOCK_ID"; exit 143' TERM
 
 # --- Requeue crashed processing entries (lock-protected) ---
 # Now that we own the drain lock, no concurrent SessionStart can race us
@@ -374,7 +377,7 @@ fi
 
 (
   DRAIN_LOCK_PATH="${STAGING_DIR}/.drain-lock"
-  trap 'cs_lock_drop "$DRAIN_LOCK_PATH" || true' EXIT INT TERM
+  trap 'cs_lock_drop "$DRAIN_LOCK_PATH" "$DRAIN_LOCK_ID" || true' EXIT INT TERM
   export COMPOUND_DRAIN_IN_PROGRESS=1
   printf '[yellow-core] compound-staging: drain dispatch %s (auth=%s, pending=%s, timeout=%s, model=%s, max_budget_usd=%s)\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$AUTH_ROUTE" "$PENDING_COUNT" "$DRAIN_TIMEOUT_S" "$DRAIN_MODEL" "$DRAIN_BUDGET_USD" >> "$DRAIN_LOG" 2>/dev/null

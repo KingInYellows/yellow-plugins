@@ -694,11 +694,13 @@ sha256_of() {
   l="$STAGING_TEST_ROOT/.lk"
   cs_lock_take "$l"
   [ -f "$l/.owner" ]
-  ! cs_lock_take "$l"
+  run cs_lock_take "$l"
+  [ "$status" -eq 1 ]
   # uutils mkdir (ubuntu-26.04) can tell a second racer it created the
   # directory: the exclusive .owner create still keeps it out.
   mkdir() { command mkdir "$@" 2>/dev/null; return 0; }
-  ! cs_lock_take "$l"
+  run cs_lock_take "$l"
+  [ "$status" -eq 1 ]
   unset -f mkdir
   [ -f "$l/.owner" ]
 }
@@ -719,7 +721,64 @@ sha256_of() {
   [ "$(id -u)" -ne 0 ] || skip "root ignores directory permissions"
   l="$STAGING_TEST_ROOT/.lk"
   mkdir() { command mkdir "$@" && chmod 500 "$1"; }
-  ! cs_lock_take "$l"
+  run cs_lock_take "$l"
+  [ "$status" -eq 1 ]
   unset -f mkdir
   [ ! -e "$l" ]
+}
+
+# --- cs_lock_drop with an id (CLAUDE-352) ---
+
+# Take a lock and backdate it, as one left by a holder that died.
+_stale_lock() {
+  cs_lock_take "$1"
+  touch -t 202001010000 "$1"
+}
+
+@test "cs_lock_drop with an id releases only the holding that id names" {
+  l="$STAGING_TEST_ROOT/.lk"
+  _stale_lock "$l"
+  id=$(cs_lock_id "$l")
+  [[ "$id" =~ ^[0-9]+-[0-9]+$ ]]
+  cs_lock_drop "$l" "$id"
+  [ ! -e "$l" ]
+  # A successor holds the lock now: the same judgement no longer applies.
+  cs_lock_take "$l"
+  run cs_lock_drop "$l" "$id"
+  [ "$status" -eq 1 ]
+  [ -f "$l/.owner" ]
+  cs_lock_drop "$l" "$(cs_lock_id "$l")"
+  [ -z "$(find "$STAGING_TEST_ROOT" -maxdepth 1 -name '.lk*' -print)" ]
+}
+
+@test "cs_lock_drop puts back a lock that changed hands between its check and its rename" {
+  l="$STAGING_TEST_ROOT/.lk"
+  _stale_lock "$l"
+  id=$(cs_lock_id "$l")
+  # Just before the first rename the old holder releases and a successor
+  # takes the lock.
+  mv() {
+    if [ ! -e "$STAGING_TEST_ROOT/swapped" ]; then
+      : > "$STAGING_TEST_ROOT/swapped"
+      rm -rf "$l"
+      cs_lock_take "$l"
+    fi
+    command mv "$@"
+  }
+  run cs_lock_drop "$l" "$id"
+  unset -f mv
+  [ -e "$STAGING_TEST_ROOT/swapped" ]
+  [ "$status" -eq 1 ]
+  [ -f "$l/.owner" ]
+  [ -z "$(find "$STAGING_TEST_ROOT" -maxdepth 1 -name '.lk.drop.*' -print)" ]
+}
+
+@test "cs_lock_drop removes a symlinked lock path without touching its target" {
+  l="$STAGING_TEST_ROOT/.lk"
+  mkdir "$STAGING_TEST_ROOT/target"
+  : > "$STAGING_TEST_ROOT/target/.owner"
+  ln -s "$STAGING_TEST_ROOT/target" "$l"
+  cs_lock_drop "$l"
+  [ ! -L "$l" ]
+  [ -f "$STAGING_TEST_ROOT/target/.owner" ]
 }

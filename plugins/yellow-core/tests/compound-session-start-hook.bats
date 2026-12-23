@@ -435,6 +435,51 @@ STUB
   [ -z "$(find "$STAGING" -maxdepth 1 -name '.drain-lock*' -print)" ]
 }
 
+# Replace the claude stub with one that waits for $STUB_DIR/release, so a test
+# can look at the staging dir while a drain runs.
+_blocking_stub() {
+  cat > "$STUB_BIN" <<STUB
+#!/usr/bin/env bash
+printf 'run\n' >> "$STUB_MARKER"
+for _ in \$(seq 1 100); do [ -e "$STUB_DIR/release" ] && break; sleep 0.1; done
+printf '{"result": "stub", "is_error": false}\n'
+STUB
+}
+
+@test "session-start holds .owner while a drain runs, and a second session cannot start one (CLAUDE-352)" {
+  _plant_pending 5
+  _blocking_stub
+  bash "$SS_HOOK" <<< "$(_stdin_json)" >/dev/null
+  _wait_for_stub 3
+  [ -f "$STUB_MARKER" ]
+  [ -f "$STAGING/.drain-lock/.owner" ]
+  run bash "$SS_HOOK" <<< "$(_stdin_json)"
+  [ "$status" -eq 0 ]
+  sleep 0.5
+  [ "$(grep -c run "$STUB_MARKER")" -eq 1 ]
+  [ -f "$STAGING/.drain-lock/.owner" ]
+  : > "$STUB_DIR/release"
+  _wait_for_drain_done
+}
+
+@test "a drain that lost its lock does not release the next holder's (CLAUDE-352)" {
+  _plant_pending 5
+  _blocking_stub
+  bash "$SS_HOOK" <<< "$(_stdin_json)" >/dev/null
+  _wait_for_stub 3
+  [ -f "$STAGING/.drain-lock/.owner" ]
+  # The lock was reaped as stale and another session took it.
+  rm -rf "$STAGING/.drain-lock"
+  cs_lock_take "$STAGING/.drain-lock"
+  touch -t 203001010000 "$STAGING/.drain-lock"
+  : > "$STUB_DIR/release"
+  # The budget is written last, just before the drain's release.
+  for _ in $(seq 1 50); do [ -s "$STAGING/drain-budget.json" ] && break; sleep 0.1; done
+  [ -s "$STAGING/drain-budget.json" ]
+  sleep 0.5
+  [ -f "$STAGING/.drain-lock/.owner" ]
+}
+
 # --- PII TTL reaper ---
 
 @test "session-start reaps pending entries older than 7 days" {

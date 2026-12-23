@@ -382,6 +382,17 @@ _dialogue() {
   [ ! -e "$STAGING/capture-marks/$SESSION_ID.lock" ]
 }
 
+@test "capture clears a stale per-session lock that holds its .owner file (CLAUDE-352)" {
+  STAGING=$(_expected_staging_dir)
+  mkdir -p "$STAGING/capture-marks/$SESSION_ID.lock"
+  : > "$STAGING/capture-marks/$SESSION_ID.lock/.owner"
+  touch -t 202001010000 "$STAGING/capture-marks/$SESSION_ID.lock"
+  printf '%s\n' '{"type":"user","message":{"role":"user","content":"AFTER_OWNED_LOCK"}}' > "$TRANSCRIPT_FILE"
+  bash "$CAPTURE_SCRIPT" "$TRANSCRIPT_FILE" "$SESSION_ID" "$STAGING" "$PROJECT_DIR"
+  jq -r '.transcript_tail' "$STAGING/pending/$SESSION_ID.jsonl" | grep -q 'AFTER_OWNED_LOCK'
+  [ -z "$(find "$STAGING/capture-marks" -name "$SESSION_ID.lock*" -print)" ]
+}
+
 @test "capture releases its lock when the staging path holds shell quotes" {
   STAGING="$PROJECT_DIR/it's \$(touch INJECTED)"
   printf '%s\n' '{"type":"user","message":{"role":"user","content":"QUOTED_PATH"}}' > "$TRANSCRIPT_FILE"

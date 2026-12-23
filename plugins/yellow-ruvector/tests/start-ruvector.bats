@@ -707,6 +707,67 @@ SH
   [ "$status" -eq 0 ]
 }
 
+@test "claim_pid: 0 for the first caller, 1 for a later one, 2 when the pid cannot be written" {
+  run bash -c '
+    . "$1"; d="$2/lk"; mkdir "$d"
+    yellow_ruvector_claim_pid "$d" 111; [ $? -eq 0 ] || exit 9
+    [ "$(cat "$d/pid")" = 111 ] || exit 8
+    yellow_ruvector_claim_pid "$d" 222; [ $? -eq 1 ] || exit 7
+    [ "$(cat "$d/pid")" = 111 ] || exit 6
+    rm "$d/pid"
+    ( ulimit -f 0; trap "" XFSZ; yellow_ruvector_claim_pid "$d" 333 2>/dev/null; exit $? ); [ $? -eq 2 ] || exit 5
+    [ -z "$(ls -A "$d")" ] || exit 4
+    # Nothing is left beside the lock either.
+    [ "$(ls -A "$2")" = lk ] || exit 3' _ "$PLUGIN/lib/install-ruvector.sh" "$(mktemp -d "$BATS_TEST_TMPDIR/c.XXXXXX")"
+  [ "$status" -eq 0 ]
+}
+
+@test "claim_pid falls back to an exclusive create where hard links are not supported" {
+  run bash -c '
+    . "$1"; d="$2/lk"; mkdir "$d"; ln() { return 1; }
+    yellow_ruvector_claim_pid "$d" 111; [ $? -eq 0 ] || exit 9
+    [ "$(cat "$d/pid")" = 111 ] || exit 8
+    yellow_ruvector_claim_pid "$d" 222; [ $? -eq 1 ] || exit 7
+    [ "$(cat "$d/pid")" = 111 ] || exit 6
+    [ "$(ls -A "$2")" = lk ] || exit 5' _ "$PLUGIN/lib/install-ruvector.sh" "$(mktemp -d "$BATS_TEST_TMPDIR/c.XXXXXX")"
+  [ "$status" -eq 0 ]
+}
+
+@test "claim_pid: a claim is never visible without its pid" {
+  run bash -c '
+    . "$1"; d="$2/lk"; mkdir "$d"
+    # What a waiter sees just before and just after the claim appears.
+    ln() {
+      [ ! -e "$d/pid" ] || exit 9
+      command ln "$@" || exit 8
+      [ "$(cat "$d/pid")" = 111 ] || exit 7
+    }
+    yellow_ruvector_claim_pid "$d" 111' _ "$PLUGIN/lib/install-ruvector.sh" "$(mktemp -d "$BATS_TEST_TMPDIR/c.XXXXXX")"
+  [ "$status" -eq 0 ]
+}
+
+@test "reclaim marker: only the caller that creates its .owner clears the lock" {
+  run bash -c '
+    . "$1"; d="$2/lk"; mkdir "$d"
+    sleep 0 & dead=$!; wait $dead
+    printf "%s" "$dead" > "$d/pid"
+    m="$d.reclaim.$dead-$(ls -di "$d" | awk "{print \$1}")-$(yellow_ruvector_mtime "$d")"
+    # uutils mkdir tells this caller that it made the marker another one holds.
+    mkdir "$m"; : > "$m/.owner"
+    mkdir() { command mkdir "$@" 2>/dev/null; return 0; }
+    yellow_ruvector_reclaim_dir "$d" "$dead"
+    [ -d "$d" ] || exit 9
+    # A failed .owner create (here: no marker directory was made) leaves the
+    # lock and no marker, so a later attempt can reclaim.
+    rm -r "$m"; mkdir() { return 0; }
+    yellow_ruvector_reclaim_dir "$d" "$dead"
+    [ -d "$d" ] && [ ! -e "$m" ] || exit 8
+    unset -f mkdir
+    yellow_ruvector_reclaim_dir "$d" "$dead"
+    [ ! -e "$d" ] && [ -e "$m/.owner" ] || exit 7' _ "$PLUGIN/lib/install-ruvector.sh" "$(mktemp -d "$BATS_TEST_TMPDIR/c.XXXXXX")"
+  [ "$status" -eq 0 ]
+}
+
 @test "TERM during a stalled npm ci stops npm and releases the install lock at once" {
   nb="$BATS_TEST_TMPDIR/npmbin"; mkdir -p "$nb"
   printf '#!/bin/sh\necho $$ > "%s/npm.pid"\nexec sleep 30\n' "$BATS_TEST_TMPDIR" > "$nb/npm"
