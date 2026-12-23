@@ -153,7 +153,9 @@ See `docs/plugin-validation-guide.md` for detailed validation rules.
 - Agent `.md` files should focus on project-specific rules, not generic LLM
   knowledge
 - Commands must list all tools used in `allowed-tools`
-- Commands use `$ARGUMENTS` placeholder, never hardcoded values
+- Commands use `$ARGUMENTS` placeholder, never hardcoded values, and only in
+  prose: Claude Code pastes it unescaped, so `validate:arg-substitution` refuses
+  it in shell blocks
 - All files must use LF line endings
 
 ## Testing Requirements

@@ -70,6 +70,43 @@ describe('validate-arg-substitution', () => {
     expect(r.status).toBe(0);
   });
 
+  it.each([
+    ['a quoted value', 'X="$ARGUMENTS"', 'bash'],
+    ['a comment', '# never put $ARGUMENTS here', 'sh'],
+    ['an indexed value', 'echo $ARGUMENTS[0]', 'zsh'],
+    ['a braced value, which is never replaced', 'X="${ARGUMENTS:-}"', 'shell'],
+    ['a here-document', "cat <<'E'\n$ARGUMENTS\nE", 'bash title="x"'],
+  ])('rejects %s in a shell block', (_, line, lang) => {
+    write(
+      'plugins/p/commands/p/raw.md',
+      doc(`1. Run:\n\n   ${FENCE}${lang}\n${line}\n   ${FENCE}`)
+    );
+    const r = run(root);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('plugins/p/commands/p/raw.md: 1 shell line(s)');
+  });
+
+  it('accepts $ARGUMENTS outside shell blocks', () => {
+    write(
+      'plugins/p/skills/s/SKILL.md',
+      doc(
+        [
+          'Read `$ARGUMENTS` yourself.',
+          `${FENCE}bash`,
+          'echo "$ARGUMENTS_COUNT"',
+          FENCE,
+          '#$ARGUMENTS',
+          `${FENCE}text`,
+          '$ARGUMENTS',
+          FENCE,
+        ].join('\n')
+      )
+    );
+    const r = run(root);
+    expect(r.stderr).toBe('');
+    expect(r.status).toBe(0);
+  });
+
   it('accepts ${N}, awk $(N), $NF, $$, $10 and word-adjacent $1x', () => {
     write(
       'plugins/p/commands/p/ok.md',
@@ -78,7 +115,7 @@ describe('validate-arg-substitution', () => {
           `${FENCE}bash`,
           'f() { printf "%s %s\\n" "${1}" "${0}"; }',
           "awk '{ print $(1), $NF }' file",
-          'echo "$$" "$10" "$1x" "$1_a" "$ARGUMENTS"',
+          'echo "$$" "$10" "$1x" "$1_a"',
           FENCE,
         ].join('\n')
       )

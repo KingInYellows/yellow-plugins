@@ -31,9 +31,10 @@ Determine the target PR from `$ARGUMENTS`:
    `…/pull/12abc` from yielding `12`). No match is an extraction failure: fall
    through to the validation guard below.
 3. **If branch name**: validate it against `^[A-Za-z0-9_][A-Za-z0-9/_.-]*$` (no
-   leading `-`, so no flag injection), then run
-   `gh pr view -- "$ARGUMENTS" --json number -q .number`. On mismatch, treat as
-   input error and stop.
+   leading `-`, so no flag injection). On mismatch, treat as input error and
+   stop without running anything. On a match, run
+   `gh pr view --json number -q .number -- '<branch>'` with the checked name in
+   place of `<branch>`.
 4. **If empty**: Detect from current branch:
    `gh pr view --json number -q .number`
 

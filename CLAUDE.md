@@ -30,7 +30,7 @@ pnpm test:integration         # vitest run --dir tests/integration (validator te
 pnpm validate:schemas         # marketplace + plugin + setup-all + agent-authoring + error-codes + snippets + solutions + generated + provider-groups + codex + cursor + jules + flow-namespace + provider-neutral-commands + council-roster + compact-return + doc-counts + arg-substitution + shell-compat
 pnpm validate:agents          # agent-authoring rules only (fast; run after any plugin markdown edit)
 pnpm update:description-baseline  # rewrite scripts/description-budget-baseline.json after adding or removing description text (RULE 23)
-pnpm validate:arg-substitution # no bare $0-$9 in command/skill text (Claude Code substitutes args; use ${1} / awk $(1))
+pnpm validate:arg-substitution # no bare $0-$9 in command/skill text (Claude Code substitutes args; use ${1} / awk $(1)), no $ARGUMENTS in shell blocks
 pnpm validate:shell-compat    # bash/zsh lint of fenced shell blocks + tier 4 libs (run after any shell edit)
 pnpm check:shell-parse        # blocks bash parses but zsh does not (skips locally without zsh; CI fails)
 pnpm test:shell-compat        # tests/shell-compat bats suite: libraries under bash, zsh, zsh+noclobber
