@@ -155,7 +155,7 @@ See `docs/plugin-validation-guide.md` for detailed validation rules.
 - Commands must list all tools used in `allowed-tools`
 - Commands use `$ARGUMENTS` placeholder, never hardcoded values, and only in
   prose: Claude Code pastes it unescaped, so `validate:arg-substitution` refuses
-  it in shell blocks
+  it in every fenced block that is not tagged as data, such as `text`
 - All files must use LF line endings
 
 ## Testing Requirements
