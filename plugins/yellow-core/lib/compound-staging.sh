@@ -80,13 +80,14 @@ _cs_lock_restore() {
 }
 
 # _cs_lock_aside <dir> <id> — print where another caller's cs_lock_drop has moved
-# the holding that <id> names, if it has.
+# the holding that <id> names, if it has. Always succeeds, for a caller under
+# `set -e`.
 _cs_lock_aside() {
   local d
   find "$(dirname -- "$1")" -maxdepth 1 -name "${1##*/}.drop.*" -type d 2>/dev/null \
     | while IFS= read -r d; do
         [ "$(cs_lock_id "$d")" = "$2" ] && printf '%s' "$d" && break
-      done
+      done || :
 }
 
 # _cs_lock_clean <aside-dir> — delete a lock that was renamed aside.

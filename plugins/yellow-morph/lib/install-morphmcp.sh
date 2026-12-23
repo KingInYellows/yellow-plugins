@@ -255,7 +255,7 @@ yellow_morph_release_install_lock() {
     [ "$(yellow_morph_inode "$lock_dir/pid")" = "$mine" ] || held=$(yellow_morph_lock_aside "$lock_dir" "$mine")
     [ -n "$held" ] || continue
     if [ "$held" != "$gone" ]; then
-      rm -rf -- "$gone" 2>/dev/null
+      rm -rf -- "$gone" 2>/dev/null || :
       command mv -- "$held" "$gone" 2>/dev/null || continue
     fi
     # Not ours: it changed hands between the check and the rename.
@@ -263,8 +263,8 @@ yellow_morph_release_install_lock() {
        && yellow_morph_restore_lock "$gone" "$lock_dir"; then
       continue
     fi
-    rm -f -- "${gone}/pid" 2>/dev/null
-    rmdir -- "$gone" 2>/dev/null
+    rm -f -- "${gone}/pid" 2>/dev/null || :
+    rmdir -- "$gone" 2>/dev/null || :
     return 0
   done
   return 0
@@ -276,13 +276,14 @@ yellow_morph_inode() {
 }
 
 # yellow_morph_lock_aside <lock-dir> <inode> — print where a waiter has moved
-# the lock whose pid file has that inode, if it has.
+# the lock whose pid file has that inode, if it has. Always succeeds, because
+# start-morph.sh releases under `set -e`.
 yellow_morph_lock_aside() {
   local d
   find "$(dirname -- "$1")" -maxdepth 1 -name "${1##*/}.drop.*" -type d 2>/dev/null \
     | while IFS= read -r d; do
         [ "$(yellow_morph_inode "$d/pid")" = "$2" ] && printf '%s' "$d" && break
-      done
+      done || :
 }
 
 # Copy the manifest+lockfile from the plugin install into the data dir,

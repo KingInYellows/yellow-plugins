@@ -86,6 +86,14 @@ chmod +x "$TMPD/asideln/ln"
   yellow_morph_release_install_lock )
 printf 'aside_claim_left=[%s]\n' "$(find "$CLAUDE_PLUGIN_DATA" -maxdepth 1 -name '.install.lock*' -print)"
 rm -rf "$lk" "$lk.drop.1"
+# start-morph.sh releases under `set -e`: a lock that went missing while an
+# unrelated aside directory exists must not end it before node starts.
+yellow_morph_acquire_install_lock 1
+mkdir "$lk.drop.1"; printf 5 >| "$lk.drop.1/pid"
+rm -rf "$lk" # Last, so that the other pid file cannot reuse its inode.
+( set -e; yellow_morph_release_install_lock; printf 'errexit_release=survived\n' )
+yellow_morph_release_install_lock
+rm -rf "$lk.drop.1"
 # A release leaves another process's lock alone.
 mkdir "$lk"; printf 7 >| "$lk/pid"
 yellow_morph_release_install_lock
