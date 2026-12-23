@@ -45,7 +45,7 @@ into bash source. Instead, use the Write tool to save it verbatim to a temp
 file, then read the file's content back as plain data:
 
 ```bash
-TASK_DESC_FILE=$(mktemp /tmp/codex-rescue-task-XXXXXX.txt) && printf '%s\n' "$TASK_DESC_FILE"
+TASK_DESC_FILE=$(mktemp /tmp/codex-rescue-task-XXXXXX) && printf '%s\n' "$TASK_DESC_FILE"
 ```
 
 Capture the literal path this prints. Use the Write tool to write the task
@@ -61,8 +61,8 @@ as context. If error logs or test output are mentioned, capture them.
 ### Step 4: Build and Invoke Codex
 
 ```bash
-OUTPUT_FILE=$(mktemp /tmp/codex-rescue-XXXXXX.txt)
-STDERR_FILE=$(mktemp /tmp/codex-rescue-err-XXXXXX.txt)
+OUTPUT_FILE=$(mktemp /tmp/codex-rescue-XXXXXX)
+STDERR_FILE=$(mktemp /tmp/codex-rescue-err-XXXXXX)
 
 # Substitute the literal path printed in Step 3 — read back as plain data
 # (command substitution captures cat's stdout; the file's contents are

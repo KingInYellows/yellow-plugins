@@ -31,6 +31,9 @@
  *            environment assignments before it (`LC_ALL=C ls`) is stripped.
  *            Not detected: a wrapper prefix (`timeout 5 ls`, `sudo df`) and
  *            code in unquoted-tag heredocs or multi-line double-quoted strings.
+ *   SHC-011  mktemp template that does not end in its X's (`x-XXXXXX.txt`).
+ *            Checked in the whole text of markdown and `.sh` files: bash
+ *            wrappers and commands quoted in prose have the same problem.
  *   SHC-101  plugin `.sh` file with no shebang and no library marker
  *   SHC-900  shell-compat-config.json problem (unknown path, missing reason,
  *            stale allowlist cap, ...)
@@ -102,6 +105,10 @@ const RULES = {
   'SHC-010': {
     summary: 'alias-prone command in command position',
     hint: "write `command <cmd>` (`command` also bypasses shell functions). List a glob with `command find -H DIR -maxdepth 1 … -exec ls -t {} +`: `command ls` alone still hits zsh's nomatch error. Users' aliases (ls=eza, ps=procs, du=dust, df=duf) apply to these blocks",
+  },
+  'SHC-011': {
+    summary: "mktemp template does not end in its X's",
+    hint: "end the template in XXXXXX (BSD mktemp fills only trailing X's, so macOS creates the literal name). For a fixed file name use `mktemp -d` and name the file inside it",
   },
   'SHC-101': {
     summary: 'shell file without a shebang or library marker',
@@ -1693,6 +1700,31 @@ function pluginHandoffVars(markdownByPlugin) {
   return vars;
 }
 
+// SHC-011: the words after `mktemp`, up to the end of the command. Quoted
+// parts may hold spaces; a `\` line ending continues the command.
+const MKTEMP_CALL_RE =
+  /\bmktemp(?=[ \t\\])((?:(?:[ \t]|\\\r?\n)+(?:"[^"\n]*"|'[^'\n]*'|[^\s"'`;|&()<>\\])+)+)/g;
+const MKTEMP_WORD_RE = /(?:"[^"\n]*"|'[^'\n]*'|[^\s"'\\])+/g;
+
+function lintMktempTemplates(content, rel) {
+  const findings = [];
+  for (const call of content.matchAll(MKTEMP_CALL_RE)) {
+    const word = (call[1].match(MKTEMP_WORD_RE) || [])
+      .map((w) => w.replace(/["']/g, ''))
+      .find((w) => /X{3,}[^X]+$/.test(w) || /^--suffix\b/.test(w));
+    if (!word) continue;
+    const line = content.slice(0, call.index).split('\n').length;
+    findings.push({
+      rule: 'SHC-011',
+      file: rel,
+      line,
+      detail: word,
+      text: content.split('\n')[line - 1].trim(),
+    });
+  }
+  return findings;
+}
+
 function lintMarkdown(content, rel, ctx) {
   const blocks = shellBlocks(content);
   const pluginVars =
@@ -1707,6 +1739,7 @@ function lintMarkdown(content, rel, ctx) {
       ...lintShellText(block.body, rel, block.bodyStartLine, ctx, { fileVars })
     );
   }
+  findings.push(...lintMktempTemplates(content, rel));
   return findings;
 }
 
@@ -1873,6 +1906,7 @@ function run(root) {
     if (isExcludedPluginPath(rel)) continue;
     const content = fs.readFileSync(path.join(root, rel), 'utf8');
     findings.push(...lintShellFile(content, rel));
+    findings.push(...lintMktempTemplates(content, rel));
     if (ctx.tier4.has(rel)) {
       findings.push(
         ...lintShellText(content, rel, 1, ctx, { checkSources: false })
@@ -1958,6 +1992,7 @@ module.exports = {
   classifyLines,
   lintShellText,
   lintMarkdown,
+  lintMktempTemplates,
   lintShellFile,
   applyAllowlist,
   sourceTail,

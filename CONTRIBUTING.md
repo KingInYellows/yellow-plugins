@@ -695,6 +695,11 @@ Inline blocks:
 - Write `>|` wherever a redirect overwrites a file that may exist (anything
   from `mktemp`, `touch`, or an earlier run). zsh's `noclobber` refuses `>`
   and skips the command; `: > file` truncation fails the same way.
+- End every `mktemp` template in its X's (`/tmp/name-XXXXXX`, no `.txt`). BSD
+  `mktemp` fills only trailing X's, so on macOS a suffixed template creates that
+  literal name and the next run fails. For a fixed file name, use `mktemp -d`
+  and name the file inside it. Lint rule SHC-011 checks this in all plugin
+  markdown, prose included, and `.sh` files.
 - Never name a variable `status`, `path`, `argv`, `pipestatus`, `fpath`,
   `cdpath` or `manpath`: in zsh `status` is read-only and `path` is tied to
   `$PATH`, so `path=x` or `for path in …` breaks every later command.

@@ -204,14 +204,14 @@ if command -v codex >/dev/null 2>&1 && [ "$auth_ok" -eq 1 ]; then
   # same rejected model, so a retry that swaps in the account default would
   # report a false "ok" for a broken production path — leave it failed
   # instead. The API error is a JSONL event in $SETUP_ERR_FILE.
-  SETUP_ERR_FILE=$(mktemp /tmp/codex-setup-err-XXXXXX.txt)
+  SETUP_ERR_FILE=$(mktemp /tmp/codex-setup-err-XXXXXX)
   smoke_model="${CODEX_SMOKE_MODEL:-${CODEX_MODEL:-}}"
   if [ -n "${CODEX_SMOKE_MODEL:-}" ]; then
     smoke_model_source=CODEX_SMOKE_MODEL
   else
     smoke_model_source=CODEX_MODEL
   fi
-  SETUP_OUT_FILE=$(mktemp /tmp/codex-setup-out-XXXXXX.txt)
+  SETUP_OUT_FILE=$(mktemp /tmp/codex-setup-out-XXXXXX)
   smoke_retried=0
   smoke_exit=0
   # CODEX_SMOKE_MODEL replaces config.toml's `model` for the probe only, so

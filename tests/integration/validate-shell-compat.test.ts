@@ -25,6 +25,7 @@ const {
   lintShellText,
   classifyLines,
   findFdWrappers,
+  lintMktempTemplates,
 } = require('../../scripts/validate-shell-compat.js');
 /* eslint-enable @typescript-eslint/no-var-requires */
 
@@ -46,6 +47,50 @@ function lint(text: string): Finding[] {
 function rules(text: string): string[] {
   return lint(text).map((f) => f.rule);
 }
+
+describe('SHC-011 mktemp templates', () => {
+  const details = (text: string): string[] =>
+    (lintMktempTemplates(text, 'plugins/p/x.md') as Finding[]).map(
+      (f) => `${f.line}:${f.detail}`
+    );
+
+  it.each([
+    ['plain suffix', 'f=$(mktemp /tmp/a-XXXXXX.txt)', '1:/tmp/a-XXXXXX.txt'],
+    ['option first', 'f=$(mktemp -u /tmp/a-XXXXXX.txt)', '1:/tmp/a-XXXXXX.txt'],
+    [
+      'quoted, with a directory variable',
+      'f=$(mktemp "${TMPDIR:-/tmp}/a.XXXXXX.json")',
+      '1:${TMPDIR:-/tmp}/a.XXXXXX.json',
+    ],
+    [
+      'suffix outside the quotes',
+      'mktemp "$d/a-XXXXXX".md',
+      '1:$d/a-XXXXXX.md',
+    ],
+    ['GNU --suffix', 'mktemp --suffix=.txt /tmp/a-XXXXXX', '1:--suffix=.txt'],
+    [
+      'command quoted in prose',
+      'x\n- `mktemp /tmp/a-XXXXXX.txt`',
+      '2:/tmp/a-XXXXXX.txt',
+    ],
+    ['continued line', 'mktemp \\\n  /tmp/a-XXXXXX.txt', '1:/tmp/a-XXXXXX.txt'],
+  ])('flags %s', (_name, text, expected) => {
+    expect(details(text)).toEqual([expected]);
+  });
+
+  it.each([
+    ['trailing X', 'f=$(mktemp /tmp/a-XXXXXX)'],
+    ['no template', 'f=$(mktemp)\necho a-XXXXXX.txt'],
+    ['directory with a file inside', 'f="$(mktemp -d /tmp/a-XXXXXX)/a.txt"'],
+    [
+      'suffix added afterwards',
+      'b=$(mktemp "$d/a-XXXXXX") && ln "$b" "$b.txt"',
+    ],
+    ['prose about mktemp', 'the exact mktemp shape (/tmp/a-XXXXXX.txt)'],
+  ])('accepts %s', (_name, text) => {
+    expect(details(text)).toEqual([]);
+  });
+});
 
 describe('inline rules', () => {
   it.each([

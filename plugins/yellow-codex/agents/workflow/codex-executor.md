@@ -84,8 +84,8 @@ Instructions:
 ### 3. Invoke Codex
 
 ```bash
-OUTPUT_FILE=$(mktemp /tmp/codex-executor-XXXXXX.txt)
-STDERR_FILE=$(mktemp /tmp/codex-executor-err-XXXXXX.txt)
+OUTPUT_FILE=$(mktemp /tmp/codex-executor-XXXXXX)
+STDERR_FILE=$(mktemp /tmp/codex-executor-err-XXXXXX)
 
 # Recorded before Codex runs, so the caller can tell whether the files moved.
 TARGET_STATE=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/codex-propose.sh" state) || {

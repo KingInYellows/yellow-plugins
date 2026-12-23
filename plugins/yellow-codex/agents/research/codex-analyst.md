@@ -79,8 +79,8 @@ Instructions:
 ### 3. Invoke Codex
 
 ```bash
-OUTPUT_FILE=$(mktemp /tmp/codex-analyst-XXXXXX.txt)
-STDERR_FILE=$(mktemp /tmp/codex-analyst-err-XXXXXX.txt)
+OUTPUT_FILE=$(mktemp /tmp/codex-analyst-XXXXXX)
+STDERR_FILE=$(mktemp /tmp/codex-analyst-err-XXXXXX)
 
 # The script is the only way this agent starts Codex: read-only, without the
 # user's MCP servers, apps, plugins, hooks or command rules, because the code

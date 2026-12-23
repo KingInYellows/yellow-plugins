@@ -57,7 +57,8 @@ done < <(find /tmp -maxdepth 1 -type f -name 'council-claude-fenced-*.txt' -mmin
 # Write tool refuses to overwrite a file it has not Read, and /tmp files
 # outlive sessions. `-u` prints a name WITHOUT creating the file, so the
 # agent's single Write is a create rather than an overwrite.
-CLAUDE_FENCED_FILE=$(mktemp -u /tmp/council-claude-fenced-XXXXXX.txt) || {
+# `.txt` is added afterwards because BSD mktemp fills only trailing X's.
+CLAUDE_FENCED_FILE=$(mktemp -u /tmp/council-claude-fenced-XXXXXX) || {
   printf '[council] Error: cannot mint claude-reviewer fenced-output path\n' >&2
   exit 1
 }
@@ -65,6 +66,7 @@ CLAUDE_FENCED_FILE=$(mktemp -u /tmp/council-claude-fenced-XXXXXX.txt) || {
   printf '[council] Error: mktemp -u produced an empty path\n' >&2
   exit 1
 }
+CLAUDE_FENCED_FILE="$CLAUDE_FENCED_FILE.txt"
 printf 'CLAUDE_FENCED_FILE=%s\n' "$CLAUDE_FENCED_FILE"
 ```
 
@@ -743,7 +745,7 @@ parse_reviewer_return() {
     # refused here and left for Step 7 to reject too. `! -L` per the skill's
     # validate_path symlink rule — the identity check constrains the path
     # text, not what it resolves to.
-    local claude_fenced redacted_tmp claude_truncate_failed=0
+    local claude_fenced redacted_base redacted_tmp claude_truncate_failed=0
     claude_fenced="<literal CLAUDE_FENCED_FILE value from Step 4>"
     if [ -n "$fenced_path" ] && [ "$fenced_path" = "$claude_fenced" ] \
        && [ -f "$fenced_path" ] && [ ! -L "$fenced_path" ]; then
@@ -781,7 +783,12 @@ parse_reviewer_return() {
       # path this function still reports as good, which Step 5 reads before
       # Step 7`s pass ever runs. Every truncation below therefore routes through
       # a helper that fails the slot when it cannot empty the file.
-      redacted_tmp=$(mktemp /tmp/council-claude-fenced-redact-XXXXXX.txt) || redacted_tmp=""
+      # `ln` adds the .txt because BSD mktemp fills only trailing X's; the link
+      # keeps mode 0600 and fails if the name is taken.
+      redacted_tmp=""
+      redacted_base=$(mktemp /tmp/council-claude-fenced-redact-XXXXXX) \
+        && ln "$redacted_base" "$redacted_base.txt" && redacted_tmp="$redacted_base.txt"
+      rm -f "$redacted_base"
       if [ -z "$redacted_tmp" ]; then
         printf '[council] Error: cannot stage redaction of %s — truncating\n' \
           "$fenced_path" >&2
