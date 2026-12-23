@@ -70,6 +70,16 @@ function walkMarkdown(dir, out) {
   }
 }
 
+// Whether `target` is really below `base`, with every link followed. A missing
+// path is reported by validate-plugin.js; here it is only skipped.
+function insidePlugin(base, target) {
+  if (!fs.existsSync(target)) return false;
+  const rel = path.relative(fs.realpathSync(base), fs.realpathSync(target));
+  if (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))
+    return true;
+  throw new Error(`${path.relative(ROOT, target)} leads out of its plugin`);
+}
+
 // The component paths a manifest names under `key`: a string or an array.
 function declaredPaths(base, key) {
   const manifest = path.join(base, '.claude-plugin', 'plugin.json');
@@ -78,7 +88,8 @@ function declaredPaths(base, key) {
   return [value]
     .flat()
     .filter((entry) => typeof entry === 'string')
-    .map((entry) => path.resolve(base, entry));
+    .map((entry) => path.resolve(base, entry))
+    .filter((entry) => insidePlugin(base, entry));
 }
 
 function collectTargets() {
@@ -89,16 +100,18 @@ function collectTargets() {
     const base = path.join(pluginsDir, plugin.name);
     for (const root of ['commands', ...declaredPaths(base, 'commands')]) {
       const dir = path.resolve(base, root);
+      if (!insidePlugin(base, dir)) continue;
       // A manifest may also name one command file.
-      if (dir.endsWith('.md') && fs.existsSync(dir)) found.push(dir);
-      else walkMarkdown(dir, found);
+      if (fs.statSync(dir).isDirectory()) walkMarkdown(dir, found);
+      else if (dir.endsWith('.md')) found.push(dir);
     }
     for (const root of ['skills', ...declaredPaths(base, 'skills')]) {
       const dir = path.resolve(base, root);
+      if (!insidePlugin(base, dir)) continue;
       const skills = listDir(dir).filter((entry) => entry.isDirectory());
       for (const name of ['.', ...skills.map((entry) => entry.name)]) {
         const file = path.join(dir, name, 'SKILL.md');
-        if (fs.existsSync(file)) found.push(file);
+        if (insidePlugin(base, file)) found.push(file);
       }
     }
   }

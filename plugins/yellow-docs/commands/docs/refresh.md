@@ -73,6 +73,11 @@ if [ -n "$TIME_ARG" ]; then
   # git reads a time it does not understand, or one before 1970, as a recent one,
   # so accept only these forms.
   if printf '%s' "$TIME_ARG" | LC_ALL=C grep -Eq '^(19[7-9]|20[0-9])[0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'; then
+    # git turns a day the month does not have, such as 02-30, into a later one.
+    node -e 'const d = process.argv[1]; process.exit(new Date(d).toISOString().startsWith(d) ? 0 : 1)' "$TIME_ARG" 2>/dev/null || {
+      printf '[docs:refresh] Error: no such date: %s\n' "$TIME_ARG" >&2
+      exit 1
+    }
     # Without a clock time, git uses the current one on that day.
     TIME_ARG="$TIME_ARG 00:00:00"
   elif ! printf '%s' "$TIME_ARG" | LC_ALL=C grep -Eq '^([1-9][0-9]{0,2} (hour|day|week)|[1-9][0-9]? month|([1-9]|[1-4][0-9]) year)s? ago$'; then

@@ -159,6 +159,19 @@ describe('/docs:refresh scope', () => {
       expect(run.stderr).toContain('time not understood');
     });
 
+    it.each(['2025-02-30', '2025-02-29', '2025-04-31'])(
+      'refuses %s, a day that does not exist',
+      (time) => {
+        const run = since(time);
+        expect(run.status).toBe(1);
+        expect(run.stderr).toContain('no such date');
+      }
+    );
+
+    it('accepts a leap day', () => {
+      expect(since('2024-02-29').files).toEqual(['middle.ts', 'new.ts']);
+    });
+
     it('refuses a ref and a time together', () => {
       expect(since('1 week ago', 'start').stderr).toContain('not both');
     });

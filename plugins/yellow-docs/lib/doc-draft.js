@@ -262,7 +262,9 @@ function save(planFile) {
       const { mode } = fs.lstatSync(target);
       // Only the user can enter this folder, so nobody can put a link in place of
       // the staged file. It is next to the document because a rename cannot cross
-      // file systems.
+      // file systems. Someone who may change the document's own folder can still
+      // swap the staging folder itself: Node has no calls relative to an open
+      // folder that would prevent it.
       const stage = fs.mkdtempSync(
         path.join(path.dirname(target), `.${PREFIX}`)
       );

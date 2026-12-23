@@ -7,7 +7,13 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import {
+  mkdtempSync,
+  mkdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 
@@ -256,5 +262,44 @@ describe('validate-arg-substitution', () => {
     const r = run(root);
     expect(r.stderr).toContain('plugins/p/one.md: 1 bare');
     expect(r.stderr).toContain('plugins/p/solo/SKILL.md: 1 bare');
+  });
+
+  it('walks a declared command folder whose name ends in .md', () => {
+    write(
+      'plugins/p/.claude-plugin/plugin.json',
+      JSON.stringify({ name: 'p', commands: './extra.md' })
+    );
+    write('plugins/p/extra.md/cmd.md', doc('command $1'));
+    expect(run(root).stderr).toContain('plugins/p/extra.md/cmd.md: 1 bare');
+  });
+
+  it.each(['commands', 'skills'])(
+    'refuses a declared %s path outside the plugin, without printing it',
+    (key) => {
+      write(
+        'plugins/p/.claude-plugin/plugin.json',
+        JSON.stringify({ name: 'p', [key]: '../../outside' })
+      );
+      write('outside/cmd.md', doc('private $1'));
+      write('outside/SKILL.md', doc('private $1'));
+      const r = run(root);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('leads out of its plugin');
+      expect(r.stderr).not.toContain('private');
+    }
+  );
+
+  it.each([
+    ['commands', 'plugins/p/commands', 'outside'],
+    ['a skill file', 'plugins/p/skills/s/SKILL.md', 'outside/SKILL.md'],
+  ])('refuses a link out of the plugin at %s', (_, link, target) => {
+    write('outside/cmd.md', doc('private $1'));
+    write('outside/SKILL.md', doc('private $1'));
+    mkdirSync(dirname(join(root, link)), { recursive: true });
+    symlinkSync(join(root, target), join(root, link));
+    const r = run(root);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('leads out of its plugin');
+    expect(r.stderr).not.toContain('private');
   });
 });
