@@ -14,32 +14,32 @@ Comprehensive dev toolkit for TypeScript, Python, Rust, and Go projects.
 - **Shell libraries and zsh:** Markdown blocks run under the user's shell, often
   zsh with `noclobber`. `lib/compound-staging.sh`,
   `lib/plan-gate-provenance.sh`, `lib/repo-profile.sh`,
-  `lib/setup-all-dashboard.sh` and `lib/validate-fs.sh` are dual-shell (Tier 4)
-  and are sourced directly; keep them that way — `tests/shell-compat/` runs them
-  under bash and zsh. Bash-only code goes in a
+  `lib/setup-all-dashboard.sh` and `lib/validate-fs.sh`
+  are dual-shell (Tier 4) and are sourced directly; keep them that way —
+  `tests/shell-compat/` runs them under bash and zsh. Bash-only code goes in a
   `bash /dev/fd/3 3<<'__YELLOW_CORE_BASH__'` wrapper (as in `staging-reviewer`);
   see CONTRIBUTING.md "Bash and zsh". `lib/quote-ground.sh` is executed with
   bash and is never sourced. It is not a dual-shell library and is not
   registered in `tests/shell-compat/`.
 - In `/setup:all`, assign the literal `${CLAUDE_PLUGIN_ROOT}` once. Claude
   expands it before Bash runs. It leaves shell fallback expressions untouched.
-  Keep the CLI-expanded path in the quoted here-document as literal data. Reject
-  linked roots, library directories and dashboards. Cache entries alone cannot
-  confirm installation. The Step 2.5 provider lookup is read-only. Offer only
-  eligible rows and require explicit consent for setup, including the optional
-  statusline refresh. Stop on cancellation. A recommendation alone ends with the
-  dashboard and no setup or refresh.
+  Keep the CLI-expanded path in the quoted here-document as literal data.
+  Reject linked roots, library directories and dashboards. Cache entries alone
+  cannot confirm installation. The Step 2.5 provider lookup is read-only.
+  Offer only eligible rows and require explicit consent for setup, including
+  the optional statusline refresh. Stop on cancellation. A recommendation
+  alone ends with the dashboard and no setup or refresh.
 - In `/statusline:setup`, preview before writing. On cancellation, return
-  immediately without touching the script or settings or starting the observer
-  flow. Complete any requested backup before replacing the script. Keep
-  `--session` on every settings helper call. The backup action preserves the
-  full entry and generated script in a private directory. Report only its path.
-  Never take backup paths from the configured command. The statusline action
-  reads JSON labels, tests a private rendering of the shipped template, then
-  publishes the script and writes settings. Step 6 and the dashboard both
-  require the helper's `yellow` label for the active command, including the
-  supported observer prefix. Read the version only from the same regular file
-  with a single link.
+  immediately without touching the script or settings or starting the
+  observer flow. Complete any requested backup before replacing the script.
+  Keep `--session` on every settings helper call. The backup action preserves
+  the full entry and generated script in a private directory. Report only
+  its path. Never take backup paths from the configured command. The
+  statusline action reads JSON labels, tests a private rendering of the
+  shipped template, then publishes the script and writes settings.
+  Step 6 and the dashboard both require the helper's `yellow` label for
+  the active command, including the supported observer prefix. Read the
+  version only from the same regular file with a single link.
 - Review agents (`security-sentinel`, `security-reviewer`, `security-lens`,
   `architecture-strategist`, `polyglot-reviewer`, `test-coverage-analyst`,
   `pattern-recognition-specialist`, `code-simplicity-reviewer`,
@@ -72,33 +72,33 @@ it before editing a command, library or the staging pipeline.
   `staging-scorer` (Haiku), `staging-promoter` (non-interactive writer; its
   `disallowedTools: [AskUserQuestion]` is load-bearing, enforced by RULE 14)
 - Subagents cannot reach the user. `brainstorm-orchestrator` returns a
-  `BRAINSTORM_RESULT` line (one question or a draft), and `/flow:brainstorm`
-  asks, resumes it with SendMessage and writes the file only after Save.
-  `ideation` hands off to the command, never to the agent. Run
-  `scripts/eval/brainstorm/` after editing either file.
+  `BRAINSTORM_RESULT` line (one question or a draft), and `/flow:brainstorm` asks,
+  resumes it with SendMessage and writes the file only after Save. `ideation`
+  hands off to the command, never to the agent. Run `scripts/eval/brainstorm/`
+  after editing either file.
 - `knowledge-compounder` and `staging-scorer` both gate writes on the
   durable-bar counterfactual (ported from Compound Engineering). The paragraph
-  between the `durable-bar` markers must stay byte-identical in both files; RULE
-  22 in `validate-agent-authoring.js` enforces it.
-- During normal extraction dispatch the Category Classifier on Haiku at medium
-  effort. The Context Analyzer and Related Docs Finder stay on Haiku at low
-  effort. The classifier chooses the solution's category by the reusable fix and
-  aims for a three-to-five-word slug within 50 characters. A valid consolidation
-  target takes precedence. An invalid target yields `CATEGORY_FAILED` and stops
-  the pipeline.
+  between the `durable-bar` markers must stay byte-identical in both files;
+  RULE 22 in `validate-agent-authoring.js` enforces it.
+- During normal extraction dispatch the Category Classifier on Haiku at
+  medium effort. The Context Analyzer and Related Docs Finder stay on Haiku
+  at low effort. The classifier chooses the solution's category by the
+  reusable fix and aims for a three-to-five-word slug within 50 characters.
+  A valid consolidation target takes precedence. An invalid target yields
+  `CATEGORY_FAILED` and stops the pipeline.
 - Solution docs may carry an optional single-line `retire_when` (the outside
   change that retires them; `validate-solutions.js` blocks other shapes with
-  SOL-002). `compound-lifecycle` checks it read-only in Step 4a; a met condition
-  bypasses the citation gate, and autofix only marks it `status: stale`.
-- `knowledge-compounder` only drafts. `/flow:compound` shows the draft, asks,
-  and writes through `lib/compound-apply.js`; other workflows go through it with
+  SOL-002). `compound-lifecycle` checks it read-only in Step 4a; a met
+  condition bypasses the citation gate, and autofix only marks it
+  `status: stale`.
+- `knowledge-compounder` only drafts. `/flow:compound` shows the draft, asks, and
+  writes through `lib/compound-apply.js`; other workflows go through it with
   `--from-caller` and never spawn the agent. Keep the agent's `disallowedTools`:
-  `memory: project` would bring Write and Edit back, and the agent reads PR
-  text, so it gets no Bash.
-- After a save, `/flow:compound` runs
-  `scripts/validate-solutions.js --doc <path>` when the script exists, and asks
-  before it fixes any SOL-003 (cited path, commit or link that does not resolve)
-  or marks the line `(historical)`.
+  `memory: project` would bring Write and Edit back, and the agent reads PR text,
+  so it gets no Bash.
+- After a save, `/flow:compound` runs `scripts/validate-solutions.js --doc <path>`
+  when the script exists, and asks before it fixes any SOL-003 (cited path, commit
+  or link that does not resolve) or marks the line `(historical)`.
 
 ### Commands (19)
 
@@ -117,25 +117,24 @@ it before editing a command, library or the staging pipeline.
   `claude plugin list --json` is UNKNOWN before any library runs; otherwise
   resolves yellow-core via `CLAUDE_PLUGIN_ROOT`, then the first enabled
   `installPath` with the library for this repository (never the open
-  repository's tree), before classify), `/stack:select` (switch provider; never
-  edits settings JSON, never falls back)
-- `/statusline:setup`, `/setup:all` (goal-gen 0.5.0 for yellow-goal),
-  `/setup:claude-web`. The last defaults to cloud bootstrap. Only the exact
-  argument `--github-actions` offers an inactive example through
+  repository's tree), before classify),
+  `/stack:select` (switch provider; never edits settings JSON, never falls back)
+- `/statusline:setup`, `/setup:all` (goal-gen 0.5.0 for yellow-goal), `/setup:claude-web`. The last defaults to
+  cloud bootstrap. Only the exact argument `--github-actions` offers an inactive example through
   `lib/claude-web-workflow.py`. The helper requires the literal opt-in flag.
-  Save requires a separate choice and the `--save` confirmation. Keep the
-  example's action SHAs aligned with the repository's `claude.yml`. Bound and
-  validate the README before invoking the Action with tools disabled. Use a
-  fresh Claude configuration and disclose README exposure in run logs. Never
-  infer authorization to activate it or configure credentials.
+  Save requires a separate choice and the `--save` confirmation.
+  Keep the example's action SHAs aligned with the repository's `claude.yml`.
+  Bound and validate the README before invoking the Action with tools disabled.
+  Use a fresh Claude configuration and disclose README exposure in run logs.
+  Never infer authorization to activate it or configure credentials.
 - `/worktree:cleanup`, `/worktree:restack` (logic lives in
   `skills/git-worktree/scripts/worktree-restack.sh`; the command holds no `gt` /
   `gh stack` literals). `--abort` / `--continue` touch only recorded worktrees
-  (run, detached entries, github `owner`s; `owners N` tells a run with none from
-  a legacy state). Every refusal it cannot prove safe exits `31` with the state
-  kept and a final `kept: <reason>` token; add a token to `kept()` and the
-  restack.md table together. `status` labels: `on branch`, `detached`, `moved`,
-  `missing`, `replaced`, `owner`, `rebasing`, `busy`, `unreadable`,
+  (run, detached entries, github `owner`s; `owners N` tells a run with none
+  from a legacy state). Every refusal it cannot prove safe exits `31` with the
+  state kept and a final `kept: <reason>` token; add a token to `kept()` and
+  the restack.md table together. `status` labels: `on branch`, `detached`,
+  `moved`, `missing`, `replaced`, `owner`, `rebasing`, `busy`, `unreadable`,
   `not recorded`
 
 ### Skills (25)
@@ -180,17 +179,17 @@ the reference.
 
 - `stack-provider-state.js` — single owner of provider state; carries a
   `capabilityProvider` replica that `validate-provider-groups.js` checks
-  (`ERROR-PROVIDER-006`). Its `target` mode (`probeTarget`) picks which provider
-  CLI `/stack:status`, the router skill and `/setup:all` probe, so a
+  (`ERROR-PROVIDER-006`). Its `target` mode (`probeTarget`) picks which
+  provider CLI `/stack:status`, the router skill and `/setup:all` probe, so a
   GitHub-stacks repository never runs `gt` (and the reverse)
 - `stack-operation-registry.js` — maps the nine neutral stack operations to one
   Graphite and one GitHub implementation or `null`; `/flow:work` and
   `worktree-restack.sh` derive from it in prose, so change all together
 - Every shell block that reads `claude plugin list --json` uses the generated
-  `plugin_list_json "$repo_root"` helper
-  (`scripts/snippets/plugin-list-json.sh`): the CLI applies project and local
-  overrides only for its current directory, so the query runs from the git root.
-  A direct call fails `tests/integration/plugin-list-json-usage.test.ts`
+  `plugin_list_json "$repo_root"` helper (`scripts/snippets/plugin-list-json.sh`):
+  the CLI applies project and local overrides only for its current directory,
+  so the query runs from the git root. A direct call fails
+  `tests/integration/plugin-list-json-usage.test.ts`
 - `stack-tooling-probe.js` — provider CLI readiness. GitHub is ready only with
   an authenticated `gh`, the official `github/gh-stack` at 0.3.0 or newer (a
   prerelease of 0.3.0 is older) and git 2.36+; an unversioned gh-stack or an
@@ -201,14 +200,14 @@ the reference.
   `/linear:delegate` and `/setup:all` Step 2.5
 - `compound-apply.js` — the only writer behind `/flow:compound`; start, preview,
   apply
-- `flow-work-resume.js` — `/flow:work` resume evidence: `Flow-Work-Step` commit
-  trailers for single-branch runs, the item's PR (via `gh`, never `gt`) for
-  stack runs. Read-only; the command applies the repair
+- `flow-work-resume.js` — `/flow:work` resume evidence: `Flow-Work-Step`
+  commit trailers for single-branch runs, the item's PR (via `gh`, never `gt`)
+  for stack runs. Read-only; the command applies the repair
 - `run-github-stack-runtime.js` — entry to github-workflow's runtime;
   yellow-review, yellow-debt, yellow-devin and yellow-semgrep ship
   byte-identical copies
-- `session-review-layers.js` — `/flow:review`'s pinned commits and per-branch
-  fix state. It checks and records; the command edits, commits and submits
+- `session-review-layers.js` — `/flow:review`'s pinned commits and per-branch fix
+  state. It checks and records; the command edits, commits and submits
 - `review-report-only.js` — whether the active yellow-review supports
   `--report-only`; `/flow:work` Phase 5 skips the review unless it says so
 - `codex-target-state.js` — whether the branch and files are still the ones from
@@ -219,15 +218,14 @@ the reference.
   `statusLine.command`), `jev-category-eval.py` (manual, offline)
 - `run-research-helper.sh` — check `claude plugin list --json` at the Git root
   and any distinct explicit session directory (two calls on purpose, 10 s limit
-  each via `perl`, else `timeout` or `gtimeout`; `RESEARCH_HELPER_LIST_TIMEOUT`
-  takes 1 to 9999 whole seconds). Helpers resolve from `scripts/`, then the
-  older `bin/`. Require the reported install path to match the source sibling or
-  a version in the same marketplace. Reject mixed explicit and missing paths.
-  When both queries omit paths, rank registry installs within the enabled
-  session scopes. Use the data directory for the matching plugin ID only,
-  including `yellow-research@inline` for source siblings with a matching install
-  path. Unknown or disabled state at either location returns empty success, even
-  for writes.
+  each via `perl`, else `timeout` or `gtimeout`;
+  `RESEARCH_HELPER_LIST_TIMEOUT` takes 1 to 9999 whole seconds). Helpers
+  resolve from `scripts/`, then the older `bin/`. Require the reported install
+  path to match the source sibling or a version in the same marketplace.
+  Reject mixed explicit and missing paths. When both queries omit paths,
+  rank registry installs within the enabled session scopes. Use the data directory for the matching plugin ID only, including
+  `yellow-research@inline` for source siblings with a matching install path. Unknown or disabled state at
+  either location returns empty success, even for writes.
 - Sourceable shell: `credential-status.sh`, `compound-staging.sh`,
   `plan-gate-provenance.sh`, `jev-prefilter.sh`, `validate-fs.sh`,
   `repo-profile.sh`, `plugin-identity.sh`, `context-observer.sh`
@@ -325,18 +323,17 @@ marketplace/plugins/contracts/examples/solutions targets), not inside
 
 ## Testing
 
-`bats tests/` from the plugin directory (`compound-apply`,
-`compound-session-start-hook`, `compound-staging`, `compound-stop-hook`,
-`context-observer`, `credential-status`, `handoff`, `jev-category-eval`,
-`jev-prefilter`, `plan-commands`, `plan-status-parity`, `plan-gate-tier`,
-`plugin-identity`, `plugin-list-json`, `setup-all-installed-plugins`,
-`setup-all-stack-tooling`, `stack-provider-root`, `pre-compact-hook`,
-`quote-ground`, `repo-profile`, `setup-all-ruvector-probe`,
-`statusline-refresh`, `statusline-template`, `validate-fs`) plus
-`skills/git-worktree/tests/` (`worktree-manager.bats`, `worktree-restack.bats`
-with stub `gt` / `gh` / `git` shims under `tests/mocks/`). Manifest hook
-budgets: Stop 5s, SessionStart 3s, PreCompact 3s
-(`catalog/plugins/yellow-core.json`).
+`bats tests/` from the plugin directory (`compound-apply`, `compound-session-start-hook`,
+`compound-staging`, `compound-stop-hook`, `context-observer`,
+`credential-status`, `handoff`, `jev-category-eval`, `jev-prefilter`,
+`plan-commands`, `plan-status-parity`, `plan-gate-tier`, `plugin-identity`,
+`plugin-list-json`, `setup-all-installed-plugins`, `setup-all-stack-tooling`,
+`stack-provider-root`, `pre-compact-hook`, `quote-ground`, `repo-profile`,
+`setup-all-ruvector-probe`, `statusline-refresh`, `statusline-template`,
+`validate-fs`) plus `skills/git-worktree/tests/`
+(`worktree-manager.bats`, `worktree-restack.bats` with stub `gt` / `gh` / `git`
+shims under `tests/mocks/`). Manifest hook budgets: Stop 5s, SessionStart 3s,
+PreCompact 3s (`catalog/plugins/yellow-core.json`).
 
 ## Known Limitations
 
@@ -371,12 +368,12 @@ budgets: Stop 5s, SessionStart 3s, PreCompact 3s
   plain text, not `{"continue": true}`: Claude Code appends a PreCompact hook's
   stdout to the **main-session** compaction prompt on exit 0 (exit 2 blocks
   compaction). Subagent compactons (`agentContext` set) discard that stdout. It
-  carries the compaction-preservation instruction (plan path + unchecked tasks,
-  modified files, user decisions verbatim, open questions, last failing command,
-  in-flight branch/PR names — every item secret-redacted then fenced as
-  untrusted-content). Synchronous, no jq, well under its 3s timeout. Hook events
-  live in `catalog/plugins/yellow-core.json` and are regenerated into
-  `plugin.json` by `pnpm generate:manifests`. Tests:
+  carries the compaction-preservation instruction (plan
+  path + unchecked tasks, modified files, user decisions verbatim, open
+  questions, last failing command, in-flight branch/PR names — every item
+  secret-redacted then fenced as untrusted-content). Synchronous, no jq, well
+  under its 3s timeout. Hook events live in `catalog/plugins/yellow-core.json`
+  and are regenerated into `plugin.json` by `pnpm generate:manifests`. Tests:
   `tests/pre-compact-hook.bats`.
 - **MEMORY.md migration is manual.** Plugin install does not partition an
   existing MEMORY.md into `## CORE_RULES`/`## USER_PREFERENCES`/
@@ -389,15 +386,15 @@ budgets: Stop 5s, SessionStart 3s, PreCompact 3s
   entries. Manually `rm -rf` the staging dir to reclaim disk; the directory is
   inert without the hooks installed.
 
-- **`$ARGUMENTS` word-splitting in `/worktree:restack` (won't-fix).** The "Phase
-  1: Parse flags" block in `commands/worktree/restack.md` runs in a
-  `bash /dev/fd/3` child and splits `$ARGUMENTS` unquoted
-  (`set -f; set -- $ARGUMENTS`), because zsh does not word-split it. The
-  residual concern is that a quoted value with a space, such as
-  `--remote "a b"`, splits into two tokens. It is accepted because no flag takes
-  such a value (remote names cannot hold spaces) and the stray token is rejected
-  as an unexpected argument (exit `2`), so it fails closed. Do not replace the
-  block with a zsh-native parser.
+- **`$ARGUMENTS` word-splitting in `/worktree:restack` (won't-fix).** The
+  "Phase 1: Parse flags" block in `commands/worktree/restack.md` runs in a
+  `bash /dev/fd/3` child and splits `$ARGUMENTS` unquoted (`set -f; set --
+  $ARGUMENTS`), because zsh does not word-split it. The residual concern is
+  that a quoted value with a space, such as `--remote "a b"`, splits into two
+  tokens. It is accepted because no flag takes such a value (remote names
+  cannot hold spaces) and the stray token is rejected as an unexpected
+  argument (exit `2`), so it fails closed. Do not replace the block with a
+  zsh-native parser.
 
 ## Codex compatibility expansion
 
