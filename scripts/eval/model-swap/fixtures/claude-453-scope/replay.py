@@ -46,6 +46,10 @@ def fence(text, heading):
     return text.split(heading, 1)[1].split("```bash\n", 1)[1].split("```", 1)[0]
 
 
+def nothing():
+    """Stand for a step where nothing moves."""
+
+
 class Replay:
     def __init__(self, folder):
         self.work = Path(folder)
@@ -166,10 +170,10 @@ class Replay:
         base,
         pack=None,
         mode="review",
-        building=None,
-        before=None,
-        between=None,
-        during=None,
+        building=nothing,
+        before=nothing,
+        between=nothing,
+        during=nothing,
     ):
         """Model Steps 3 and 4. True when Codex's vote is counted.
 
@@ -188,20 +192,16 @@ class Replay:
         staged.write_bytes(
             b"## Task: review\n\n### Diff\n\n```diff\n" + body + b"```\n\n### Files\n"
         )
-        if building:
-            building()
+        building()
         bound = bound and self.scope("record", *bound, str(staged))
-        if before:
-            before()
+        before()
         if not bound or self.scope("check", *bound) != bound:
             return False
-        if between:
-            between()
+        between()
         fenced = self.child(*bound)
         if not fenced:
             return False
-        if during:
-            during()
+        during()
         counted = self.scope("check", *bound) == bound
         if counted:
             os.unlink(fenced)
