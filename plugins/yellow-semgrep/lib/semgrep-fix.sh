@@ -7,12 +7,16 @@
 #   semgrep-fix.sh preview <plan>          print the exact change, write nothing in the checkout
 #   semgrep-fix.sh apply <plan> <digest>   after the user approves: write that change
 #   semgrep-fix.sh check <plan>            stop unless the file still holds the applied fix
+#   semgrep-fix.sh commit <plan> <graphite|github> <finding-id> <rule> <severity> <autofix|llm> <pass|warning|no-cli|no-verdict>
+#                                          the same check, then commit only that file and submit
 #   semgrep-fix.sh revert <plan>           the same check, then put the original back
 #   semgrep-fix.sh discard <plan>          drop the plan, leave the checkout alone
 #
-# Every fix is made on the copy, by semgrep or with the Edit tool. Apply writes
-# the copy that preview showed, and refuses when the file, the branch or the
-# commit is no longer the one the plan was made from.
+# Every fix is made on the copy, by semgrep or with the Edit tool. Preview freezes
+# the original and the copy under shown/. The patch, the digest, the write and the
+# later checks all read that snapshot, so an edit to the copy can't come between
+# them. Apply refuses when the file, the branch or the commit is no longer the one
+# the plan was made from.
 # Run as a program, never sourced.
 set -uo pipefail
 
@@ -26,6 +30,8 @@ die() {
   exit 1
 }
 
+# Before the cd: $0 can be relative.
+lib=$(cd -- "$(dirname -- "$0")" && pwd) || die 'cannot find the plugin directory'
 root=$(git rev-parse --show-toplevel 2>/dev/null) || die 'not in a git repository'
 cd "$root" || die 'cannot enter the repository root'
 
@@ -48,13 +54,14 @@ drop() {
   rm -rf -- "$TMP/yellow-semgrep-fix.${1#yellow-semgrep-fix.}"
 }
 
-# Sets plan, ref, head, path, base (exact bytes) and copy.
+# Sets plan, ref, head, path, base (exact bytes), copy and shown.
 load() {
   [[ "$1" =~ $PLAN_RE ]] || die 'invalid plan name'
   plan="$TMP/$1"
   [ -d "$plan" ] && [ ! -L "$plan" ] && [ -O "$plan" ] || die 'the plan no longer exists. Start again.'
   { read -r ref && read -r head && read -r base && IFS= read -r path; } <"$plan/meta" || die 'the plan is incomplete'
   copy="$plan/b/$path"
+  shown="$plan/shown/b/$path"
   [ -f "$copy" ] && [ ! -L "$copy" ] || die 'the working copy of the plan is gone. Start again.'
   # The plan covers one file. Anything else in there was not asked for.
   [ "$(find "$plan/b" ! -type d | wc -l)" -eq 1 ] || die 'the plan holds more than one file. Start again.'
@@ -69,7 +76,7 @@ same_state() {
 plan_digest() {
   local sum=(sha256sum) out
   command -v sha256sum >/dev/null 2>&1 || sum=(shasum -a 256)
-  out=$({ cat -- "$plan/meta" && printf '\0' && cat -- "$plan/a/$path" && printf '\0' && cat -- "$copy"; } | "${sum[@]}") || return 1
+  out=$({ cat -- "$plan/meta" && printf '\0' && cat -- "$plan/shown/a/$path" && printf '\0' && cat -- "$shown"; } | "${sum[@]}") || return 1
   printf '%s\n' "${out%% *}"
 }
 
@@ -111,18 +118,23 @@ reset() {
   printf 'reset: %s\n' "$path"
 }
 
-# The change as a patch. Both files are read from the plan, never the checkout.
+# The change as a patch, read from the snapshot, never from the checkout.
 change() {
-  (cd "$plan" && GIT_CEILING_DIRECTORIES="$TMP" git --no-pager diff --no-index --no-ext-diff --no-textconv \
+  (cd "$plan/shown" && GIT_CEILING_DIRECTORIES="$TMP" git --no-pager diff --no-index --no-ext-diff --no-textconv \
     --no-color "$@" --src-prefix= --dst-prefix= -- "a/$path" "b/$path")
   [ $? -le 1 ]
 }
 
 preview() {
-  local digest numstat
+  local digest numstat dir
   load "$1"
   same_state || die 'the branch or commit changed since the plan was made. Start again.'
-  ! cmp -s -- "$plan/a/$path" "$copy" || die 'the fix changes nothing'
+  # A later preview must not replace what an applied fix is checked against.
+  [ ! -e "$plan/used" ] || die 'the plan was already used. Start again.'
+  dir=$(dirname -- "$path")
+  { rm -rf -- "$plan/shown" && mkdir -p -- "$plan/shown/a/$dir" "$plan/shown/b/$dir" \
+    && cat -- "$plan/a/$path" >"$plan/shown/a/$path" && cat -- "$copy" >"$shown"; } || die 'cannot copy the change'
+  ! cmp -s -- "$plan/shown/a/$path" "$shown" || die 'the fix changes nothing'
   numstat=$(change --numstat) || die 'cannot read the change'
   case "$numstat" in -*) die 'git treats this file as binary, so the change cannot be shown for approval' ;; esac
   digest=$(plan_digest) || die 'cannot compute the digest of the plan'
@@ -138,7 +150,7 @@ preview() {
 
 apply() {
   load "$1"
-  [[ "$2" =~ ^[0-9a-f]{64}$ ]] && [ "$(plan_digest)" = "$2" ] \
+  [[ "$2" =~ ^[0-9a-f]{64}$ ]] && [ -f "$shown" ] && [ "$(plan_digest)" = "$2" ] && cmp -s -- "$copy" "$shown" \
     || die 'the plan is not the one that was shown. Nothing was changed. Preview the fix again.'
   same_state || die 'the branch or commit changed since the plan was made. Nothing was changed. Start again.'
   { [ -f "$path" ] && [ ! -L "$path" ] && [ "$(bytes "$path")" = "$base" ] \
@@ -146,8 +158,8 @@ apply() {
     || die 'the file changed since the plan was made. Nothing was changed.'
   mkdir -- "$plan/used" 2>/dev/null || die 'the plan was already used. Nothing was changed.'
   # Write into the file, so that its mode stays.
-  cat -- "$copy" >|"$path" || die "the file could not be written completely. Check $path."
-  cmp -s -- "$copy" "$path" || die "the file is not what was approved. Someone may have edited it at the same time. Check $path."
+  cat -- "$shown" >|"$path" || die "the file could not be written completely. Check $path."
+  cmp -s -- "$shown" "$path" || die "the file is not what was approved. Someone may have edited it at the same time. Check $path."
   printf 'applied: %s\n' "$path"
 }
 
@@ -157,11 +169,65 @@ check() {
   load "$1"
   [ -d "$plan/used" ] || die 'the plan was not applied'
   same_state || die 'the branch or commit changed after the fix. Nothing was changed.'
-  { [ -f "$path" ] && [ ! -L "$path" ] && cmp -s -- "$copy" "$path"; } \
+  { [ -f "$path" ] && [ ! -L "$path" ] && cmp -s -- "$shown" "$path"; } \
     || die 'the file was edited after the fix. Nothing was changed.'
   staged=$(staged_blob "$path")
   [ "$staged" = "$(git rev-parse --verify --quiet "HEAD:$path")" ] || [ "$staged" = "$(git hash-object -- "$path")" ] \
     || die 'another version of the file was staged after the fix. Nothing was changed.'
+}
+
+# The tree that a commit of only this file gives, built in an index of its own.
+only_this_file() {
+  local index="$plan/index"
+  rm -f -- "$index"
+  GIT_INDEX_FILE="$index" git read-tree HEAD && GIT_INDEX_FILE="$index" git --literal-pathspecs add -- "$path" \
+    && GIT_INDEX_FILE="$index" git write-tree
+}
+
+commit() {
+  local provider="$2" id="$3" CHECK_ID="$4" severity="$5" type="$6" verified others tree status=0 submit
+  case "$provider" in graphite | github) ;; *) die 'the provider must be graphite or github' ;; esac
+  [[ "$id" =~ ^[0-9]+$ ]] || die 'invalid finding id'
+  [[ "$CHECK_ID" =~ $RULE_RE ]] || die 'invalid rule id'
+  [[ "$severity" =~ ^[A-Za-z]+$ ]] || die 'invalid severity'
+  case "$type" in autofix | llm) ;; *) die 'the fix type must be autofix or llm' ;; esac
+  case "$7" in
+    pass) verified=pass ;;
+    warning) verified='warning (findings at modified lines, not proven regression)' ;;
+    no-cli) verified='unverified (semgrep CLI unavailable)' ;;
+    no-verdict) verified='unverified (no verifier result)' ;;
+    *) die 'the verification must be pass, warning, no-cli or no-verdict' ;;
+  esac
+  check "$1"
+  if [ "$provider" = graphite ]; then
+    # gt commits the whole index and takes no path.
+    others=$(git diff --cached --name-only --no-renames -z HEAD | while IFS= read -r -d '' f; do [ "$f" = "$path" ] || printf 'x'; done)
+    [ -z "$others" ] || die 'other files are staged, and gt would commit them too. Nothing was committed. Unstage them, then commit the fix again.'
+  fi
+  tree=$(only_this_file) && [ -n "$tree" ] || die 'cannot read the change to commit. Nothing was committed.'
+  printf 'fix(security): resolve %s in %s\n\nFinding-ID: %s\nRule: %s\nSeverity: %s\nFix-Type: %s\nVerified: %s\n' \
+    "$CHECK_ID" "$path" "$id" "$CHECK_ID" "$severity" "$type" "$verified" >|"$plan/message" || die 'cannot write the commit message. Nothing was committed.'
+  if [ "$provider" = graphite ]; then
+    # `--commit` adds a commit. Without it, gt amends the user's last one.
+    git --literal-pathspecs add -- "$path" && gt modify --commit --no-interactive -m "$(cat -- "$plan/message")" >&2 || status=$?
+  else
+    # With a path, git leaves everything else that is staged out of the commit.
+    git --literal-pathspecs commit -q -F "$plan/message" -- "$path" >&2 || status=$?
+  fi
+  [ "$(git rev-parse HEAD)" != "$head" ] || die "the commit failed (status $status). The fix is still in $path, not committed. See the output above."
+  printf 'committed: %s\n' "$(git rev-parse --short HEAD)"
+  # A commit hook can change files and still succeed. Submit only what was shown.
+  if [ "$(git rev-parse 'HEAD^{tree}')" != "$tree" ] || [ "$(git rev-parse 'HEAD^')" != "$head" ]; then
+    die "the commit is not the change that was approved, for example because a commit hook edited it. It was not submitted. Review it with \`git diff $tree HEAD\`, then submit it, or undo it with \`git reset --keep $head\`."
+  fi
+  if [ "$provider" = graphite ]; then
+    gt submit --no-interactive >&2 || die 'gt submit failed. The commit exists locally. Retry the submit.'
+  else
+    submit=$(node "$lib/run-github-stack-runtime.js" submit)
+    [ "$(printf '%s' "$submit" | jq -r '.status')" = SUCCESS ] \
+      || die "submit did not succeed. The commit exists locally. Recovery: $(printf '%s' "$submit" | jq -r '.recoveryAction')"
+  fi
+  printf 'submitted: yes\n'
 }
 
 case "${1:-}:$#" in
@@ -171,6 +237,7 @@ case "${1:-}:$#" in
   preview:2) preview "$2" ;;
   apply:3) apply "$2" "$3" ;;
   check:2) check "$2" && printf 'unchanged: %s\n' "$path" ;;
+  commit:8) shift && commit "$@" ;;
   revert:2)
     check "$2"
     git --literal-pathspecs checkout -q HEAD -- "$path" || die "git could not restore $path"
@@ -178,5 +245,5 @@ case "${1:-}:$#" in
     printf 'reverted: %s\n' "$path"
     ;;
   discard:2) drop "$2" ;;
-  *) die 'usage: semgrep-fix.sh start <path> | autofix <plan> <rule> | reset|preview|check|revert|discard <plan> | apply <plan> <digest>' ;;
+  *) die 'usage: semgrep-fix.sh start <path> | autofix <plan> <rule> | reset|preview|check|revert|discard <plan> | apply <plan> <digest> | commit <plan> <provider> <finding-id> <rule> <severity> <fix-type> <verification>' ;;
 esac
