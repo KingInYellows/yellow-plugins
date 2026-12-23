@@ -769,9 +769,11 @@ Set `BASE` from that printed literal at the top of THIS block so the rest of
 the algorithm has a single reference:
 
 ```bash
-# Substitute the literal BASE_REF value the caller printed — do NOT write
-# ${BASE_REF}, which is unset in this subprocess.
+# Substitute the literal BASE_REF and HEAD_OID values the caller printed — do
+# NOT write ${BASE_REF}, which is unset in this subprocess. The commit is the
+# caller's, not HEAD, so the diff matches the file list if HEAD has moved.
 BASE="<literal BASE_REF value printed by the caller>"
+TIP="<literal HEAD_OID value printed by the caller>"
 
 # FAIL CLOSED on a placeholder that was never substituted. Left literal,
 # `git diff` exits 128 — but the redirect has already created the file, `wc -c`
@@ -779,16 +781,18 @@ BASE="<literal BASE_REF value printed by the caller>"
 # EMPTY diff. The reviewers then fan out over nothing and return APPROVE for a
 # change none of them saw. The caller's empty-diff guard does not cover this:
 # it ran before this block recomputed the diff.
-case "$BASE" in
-  ''|*'<'*|*'>'*)
-    printf '[council] Error: BASE was not substituted (got: %s)\n' "$BASE" >&2
+for REF in "$BASE" "$TIP"; do
+  case "$REF" in
+    ''|*'<'*|*'>'*)
+      printf '[council] Error: BASE or TIP was not substituted (got: %s)\n' "$REF" >&2
+      exit 1
+      ;;
+  esac
+  git rev-parse --verify --quiet "${REF}^{commit}" >/dev/null || {
+    printf '[council] Error: BASE or TIP does not resolve to a commit: %s\n' "$REF" >&2
     exit 1
-    ;;
-esac
-git rev-parse --verify --quiet "${BASE}^{commit}" >/dev/null || {
-  printf '[council] Error: BASE does not resolve to a commit: %s\n' "$BASE" >&2
-  exit 1
-}
+  }
+done
 
 DIFF_FILE=$(mktemp /tmp/council-diff-XXXXXX.txt)
 # `>|` for the same reason as the staging redirect below: mktemp created this
@@ -796,7 +800,7 @@ DIFF_FILE=$(mktemp /tmp/council-diff-XXXXXX.txt)
 # This one fails closed (the `||` fires), but it fails on every invocation for
 # anyone who has the option set — the command is simply unusable rather than
 # subtly wrong.
-git diff "${BASE}...HEAD" >| "$DIFF_FILE" || {
+git diff "${BASE}...${TIP}" >| "$DIFF_FILE" || {
   printf '[council] Error: git diff against %s failed\n' "$BASE" >&2
   rm -f "$DIFF_FILE"
   exit 1
@@ -829,7 +833,7 @@ if [ "$DIFF_BYTES" -gt 60000 ]; then
     # Bounded too. A diff big enough to reach this branch can touch thousands
     # of files, and an unbounded stat is then its own budget overrun before a
     # single diff line is emitted.
-    git diff --stat "${BASE}...HEAD" | LC_ALL=C awk -v cap=4000 '
+    git diff --stat "${BASE}...${TIP}" | LC_ALL=C awk -v cap=4000 '
       { n += length($(0)) + 1; if (n > cap) exit; print }'
     printf '\n### Raw diff (first 200 lines of %d total)\n\n' "$(wc -l < "$DIFF_FILE")"
     # Bound by BYTES as well as lines. A line count alone is not a size bound:
@@ -1008,9 +1012,10 @@ background, deliberately kept out of the preload budget.
 - 300s timeout (yellow-codex's own cap; council's 600s does NOT propagate)
 - Runs through yellow-codex's `scripts/codex-propose.sh`: read-only, ephemeral, without the user's MCP servers, apps, plugins, hooks or command rules. When that cannot be shown, the slot is `UNAVAILABLE` with the reason in `summary=`
 - Invokes plain `codex exec` with `--output-schema` against a pre-written diff file — **not** `codex exec review`, which silently ignores `--output-schema` and returns unparsable prose
-- Never receives the pack. It rebuilds `git diff <base>...HEAD`, so council
-  spawns it only for `review`, sends it the literal base, and runs
-  `lib/codex-scope.sh` before and after to prove that diff is the packed one.
+- Never receives the pack. It rebuilds `git diff <base>...<head>`, so council
+  spawns it only for `review` and sends it the literal base, commit and diff ID;
+  it sends Codex the diff with that ID or nothing. `lib/codex-scope.sh` runs
+  before and after to prove that diff is the packed one and no file changed.
   In other modes, and for a diff over the 60K budget, the slot is `UNAVAILABLE`
 - Returns the same structured 6-key contract as the Gemini and OpenCode
   reviewers (`verdict=`/`confidence=`/`summary=`/`fenced_output_path=`/

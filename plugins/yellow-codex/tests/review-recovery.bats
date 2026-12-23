@@ -55,7 +55,8 @@ step() {
     printing && /^```$/ { done=1; exit }
     printing { print }
     END { if (!done) exit 1 }
-  ' "$path" | sed -E "s/^BASE_REF='<substitute .*>'$/BASE_REF='release'/" > "$script"
+  ' "$path" | sed -E "s/^BASE_REF='<substitute .*>'$/BASE_REF='release'/
+    s/^(HEAD_OID|DIFF_ID)='<substitute .*>'$/\1=''/" > "$script"
   grep -q "^BASE_REF='release'$" "$script"
   run --separate-stderr env -i PATH="$bin" HOME="$BATS_TEST_TMPDIR" \
     CLAUDE_PLUGIN_ROOT="$CLAUDE_PLUGIN_ROOT" calls="$calls" SIZE="$SIZE" \

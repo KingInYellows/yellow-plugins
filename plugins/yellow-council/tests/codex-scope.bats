@@ -36,12 +36,21 @@ write_pack() {
   { printf '### Diff\n'; git diff "$BASE...HEAD"; printf '### Changed Files\n'; } > "$PACK"
 }
 
-record() { bash "$SCOPE" record "$BASE" "$HEAD_OID" "$PACK"; }
+start() { bash "$SCOPE" start "$BASE" "$HEAD_OID"; }
+
+# values <ok-line> — the four literals of that line.
+values() { printf '%s\n' "$1" | sed -E 's/^CODEX_SCOPE=ok//; s/ [a-z]+=/ /g'; }
+
+# record — run it with what `start` prints now, or with the ok line in $1.
+record() {
+  # shellcheck disable=SC2046
+  bash "$SCOPE" record $(values "${1:-$(start)}") "$PACK"
+}
 
 # recheck — run `check` with the values of the recorded ok line in $line.
 recheck() {
   # shellcheck disable=SC2046
-  bash "$SCOPE" check $(printf '%s\n' "$line" | sed -E 's/^CODEX_SCOPE=ok//; s/ [a-z]+=/ /g')
+  bash "$SCOPE" check $(values "$line")
 }
 
 assert_skip() {
@@ -54,6 +63,18 @@ assert_skip() {
   [[ "$line" == "CODEX_SCOPE=ok base=$BASE head=$HEAD_OID diff="*" tree="* ]]
   run recheck
   [ "$output" = "$line" ]
+}
+
+@test "record skips when a file or HEAD changed while the pack was built" {
+  begun=$(start)
+  [ "$(record "$begun")" = "$begun" ]
+  printf 'edit\n' >> change
+  run record "$begun"
+  assert_skip "working tree"
+  git checkout -q -- change
+  commit later
+  run record "$begun"
+  assert_skip "HEAD moved"
 }
 
 @test "a pack that lost trailing whitespace still matches" {
@@ -79,10 +100,10 @@ assert_skip() {
   assert_skip "missing"
 }
 
-@test "record skips an empty or oversized diff and malformed IDs" {
-  run bash "$SCOPE" record "$HEAD_OID" "$HEAD_OID" "$PACK"
+@test "start skips an empty or oversized diff and malformed IDs" {
+  run bash "$SCOPE" start "$HEAD_OID" "$HEAD_OID"
   assert_skip "empty"
-  run bash "$SCOPE" record main "$HEAD_OID" "$PACK"
+  run bash "$SCOPE" start main "$HEAD_OID"
   assert_skip "commit ID"
   run bash "$SCOPE" record "$BASE"
   assert_skip "arguments"
@@ -90,7 +111,7 @@ assert_skip() {
   commit big
   HEAD_OID=$(git rev-parse HEAD)
   write_pack
-  run record
+  run start
   assert_skip "truncated"
 }
 
@@ -123,7 +144,7 @@ assert_skip() {
   printf 'local\n' > 'old name'
   run recheck
   assert_skip "deletes still exists"
-  run record
+  run start
   assert_skip "deletes still exists"
 }
 
@@ -199,4 +220,19 @@ resolve() {
   run python3 "$ROOT/scripts/eval/model-swap/fixtures/claude-453-scope/replay.py" --require-scope
   echo "$output"
   [ "$status" -eq 0 ]
+}
+
+@test "a truncated diff stays on the captured commit when HEAD moves" {
+  seq 20000 >numbers && git add numbers && commit big
+  HEAD_OID=$(git rev-parse HEAD)
+  awk '/^### Diff Truncation Algorithm/ { on = 1 }
+    on && /^```bash$/ { inside = 1; next } inside && /^```$/ { exit } inside' \
+    "$BATS_TEST_DIRNAME/../skills/council-patterns/SKILL.md" |
+    sed "s/^BASE=.*/BASE='$BASE'/; s/^TIP=.*/TIP='$HEAD_OID'/" >"$BATS_TEST_TMPDIR/fence"
+  run -0 bash "$BATS_TEST_TMPDIR/fence"
+  [[ "$output" == *'numbers'*'truncated'* ]]
+  local before=$output
+  echo later >later && git add later && commit later
+  run -0 bash "$BATS_TEST_TMPDIR/fence"
+  [ "$output" = "$before" ]
 }

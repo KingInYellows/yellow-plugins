@@ -71,7 +71,8 @@ start_block() {
     /^```$/ && inside { if (block ~ /codex-propose\.sh" run/) { printf "%s", block; found++ } inside = 0 }
     inside { block = block $0 "\n" }
     END { exit found != 1 }
-  ' "$CLAUDE_PLUGIN_ROOT/$1" | sed "s/^BASE_REF='<substitute.*/BASE_REF='release'/"
+  ' "$CLAUDE_PLUGIN_ROOT/$1" | sed -E "s/^BASE_REF='<substitute.*/BASE_REF='release'/
+    s/^(HEAD_OID|DIFF_ID)='<substitute.*/\1=''/"
 }
 
 start() {
@@ -96,6 +97,42 @@ start() {
     if [[ "$file" == *review* ]]; then
       grep -A1 -x -- --output-schema "$LOG" | grep -q 'review-findings\.json$'
     fi
+  done
+}
+
+# pinned <head> <diff> — run the reviewer's start block with these pins.
+pinned() {
+  start_block agents/review/codex-reviewer.md |
+    sed -E "s/^HEAD_OID=''/HEAD_OID='$1'/; s/^DIFF_ID=''/DIFF_ID='$2'/" \
+      >"$BATS_TEST_TMPDIR/block"
+  : >"$LOG"
+  run bash "$BATS_TEST_TMPDIR/block"
+  echo "# pins '$1' '$2': $output"
+}
+
+@test "the reviewer sends the pinned diff or nothing" {
+  local head diff other bad
+  head=$(git rev-parse HEAD)
+  diff=$(git diff "release...$head" | git hash-object --stdin)
+  other=$(printf other | git hash-object --stdin)
+
+  pinned "$head" "$diff"
+  [ "$(grep -cx exec "$LOG")" -eq 1 ]
+
+  pinned "$head" "$other"
+  [ ! -s "$LOG" ]
+  [[ "$output" == *verdict=UNAVAILABLE*'not the one the caller pinned'* ]]
+
+  git -c user.name=Fixture -c user.email=test@example.invalid \
+    commit -q --allow-empty -m 'test: later'
+  pinned "$head" "$diff"
+  [ ! -s "$LOG" ]
+  [[ "$output" == *verdict=UNAVAILABLE*'HEAD moved'* ]]
+
+  for bad in "$head:" ":$diff" "HEAD:$diff" "$head:${diff%?}" "$head:<substitute>" "${head^^}:$diff"; do
+    pinned "${bad%%:*}" "${bad#*:}"
+    [ ! -s "$LOG" ]
+    [[ "$output" == *verdict=ERROR*'nothing was sent'* ]]
   done
 }
 
