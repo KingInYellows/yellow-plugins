@@ -902,6 +902,8 @@ ready_a() { # pins, begins and checks feat/a out
   sed -i 2d "$WORK/bin/gh"
   mv "$WORK/bin/gt" "$WORK/gt" && printf '#!/bin/sh\nexit 1\n' >"$WORK/bin/gt" && chmod +x "$WORK/bin/gt"
   again "could not read feat/a's stack from graphite"
+  printf '#!/bin/sh\necho "{"\n' >"$WORK/bin/gt"
+  again "could not read feat/a's stack from graphite"
   mv "$WORK/gt" "$WORK/bin/gt"
   h check feat/a --file app.txt | jq -e '.status == "OK"'
   # An answer that shows a real problem is still recorded.
@@ -1005,7 +1007,11 @@ GIT
   cat >"$WORK/bin/ssh" <<'SSH'
 #!/bin/sh
 [ "$1 $2" = '-G --' ] || exit 1
-case "$3" in work.github.com | hub) echo 'hostname github.com' ;; lab | github.com-lab) echo 'hostname gitlab.com' ;; *) echo "hostname $3" ;; esac
+case "$3" in
+  *@work.github.com | hub) echo 'hostname github.com' ;;
+  lab | *@github.com-lab | mirror@hub) echo 'hostname gitlab.com' ;;
+  *) echo "hostname ${3#*@}" ;;
+esac
 SSH
   chmod +x "$WORK/bin/ssh"
   h pin feat/a feat/b >/dev/null
@@ -1022,7 +1028,7 @@ SSH
     known "$url" || { echo "refused: $url"; return 1; }
   done
   for url in https://gitlab.com/acme/app https://github.com.evil.test/acme/app git@gitlab.com:acme/app.git \
-    lab:acme/app git@github.com-lab:acme/app.git ssh://git@mirror.test/acme/app https://github.com/acme/app2 https://github.com/xacme/app; do
+    lab:acme/app mirror@hub:acme/app ssh://mirror@hub/acme/app git@github.com-lab:acme/app.git ssh://git@mirror.test/acme/app https://github.com/acme/app2 https://github.com/xacme/app; do
     ! known "$url" || { echo "accepted: $url"; return 1; }
   done
 }

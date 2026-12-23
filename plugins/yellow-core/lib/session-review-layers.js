@@ -515,7 +515,9 @@ function providerStack(provider, branch) {
       parents: new Map([branch, ...stack].map((b) => [b, parentsOf(b)])),
     };
   } catch (error) {
-    throw error instanceof Unread ? error : new Stop(why);
+    if (error instanceof Unread) throw error;
+    // An answer that isn't JSON is none.
+    throw error instanceof SyntaxError ? unread : new Stop(why);
   }
 }
 
@@ -1026,8 +1028,11 @@ function isRepository(url, repo) {
   if (!`/${rest ?? plain}`.endsWith(`/${name.join('/')}`)) return false;
   if (!at || at === host) return true;
   if (/^https?$/.test(scheme)) return ['localhost', '127.0.0.1'].includes(at);
-  // This only prints the configuration; it connects to nothing.
-  const real = /^hostname (.*)$/m.exec(run('ssh', ['-G', '--', at]).out)?.[1];
+  // This only prints the configuration; it connects to nothing. A `Match` rule
+  // can depend on the user in the address.
+  const user = /^(?:[a-z][a-z0-9+.-]*:\/\/)?([^@/:]+)@/i.exec(url)?.[1];
+  const dest = user ? `${user}@${at}` : at;
+  const real = /^hostname (.*)$/m.exec(run('ssh', ['-G', '--', dest]).out)?.[1];
   const alias = !at.includes('.') || at.startsWith(`${host}-`);
   if (alias && (!real || real === at)) return true;
   return [at, real].some((name) => name === host || name === `ssh.${host}`);
