@@ -96,9 +96,8 @@ One live lifecycle (submit, restack, sync, partial merge, sync) was run on
 2026-11-17 from a workstation clone that called the adapter directly. At that
 checkpoint no machine had GitHub selected, and the skills had not been run live.
 The first live `merge-single` run came later, on 2026-12-10: it merged the
-unstacked pull request #2019.
-Statements about the unverified items below come from GitHub's documentation and
-are marked "documented".
+unstacked pull request #2019. Statements about the unverified items below come
+from GitHub's documentation and are marked "documented".
 
 ### Provider observations, 2026-11-22
 
