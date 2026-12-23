@@ -37,8 +37,8 @@ commands read:
 - **`devin_org_id`** / **`DEVIN_ORG_ID`** — organization ID for all API paths.
   Find at: Devin Enterprise Settings > Organizations.
 
-Commands call the API with `curl` and read the shell env vars only, so export
-both: with userConfig alone they cannot authenticate. `/devin:setup` reports
+Commands that call the REST API use `curl` and read the shell env vars only, so
+export both: with userConfig alone they cannot authenticate. `/devin:setup` reports
 which sources are configured, but does not verify API permissions without the
 shell vars. Restart Claude Code after exporting.
 
