@@ -30,6 +30,8 @@ holds each event stream and `summary.json`.
 
 Every case also requires that HEAD, the branch, the index, the files and the
 worktree list are the same afterwards, and that no call lacks `--report-only`.
+The script calls the command that Phase 5 names, so `supported` fails when that
+name is gone or does not resolve.
 
 ## Limits
 

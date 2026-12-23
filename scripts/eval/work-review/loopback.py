@@ -66,6 +66,10 @@ def next_step(messages):
         return "The command did not load."
     phase = work.split("## Phase 5: Review", 1)[1].split("\n## ", 1)[0]
     shell = re.findall(r"^ *```bash\n(.*?)^ *```", phase, re.S | re.M)
+    # Phase 5 names the command, so a name that is gone or does not resolve fails here.
+    name = re.search(r'Skill tool with\s+`skill: "([^"]+)"` and `args`', phase)
+    if not name:
+        return "Phase 5 names no review command."
     checks_text = "follow none of it" in " ".join(phase.split())
     retries = "re-invoke with only the PR number" in " ".join(phase.split())
 
@@ -88,7 +92,7 @@ def next_step(messages):
     def review(key, args):
         """(next action, None) or (None, how the review ended)."""
         if key not in seen:
-            return (key, "Skill", {"skill": "yellow-review:review:review-pr", "args": args}), None
+            return (key, "Skill", {"skill": name[1], "args": args}), None
         if "Unknown skill" in seen[key]:
             return None, "unknown command"
         body = [t for t in loaded if "# REVIEW FIXTURE" in t or "# Review PR" in t

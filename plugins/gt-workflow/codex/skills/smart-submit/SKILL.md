@@ -26,6 +26,9 @@ Optional arguments:
 - `--dry-run` — Run the audit but skip the actual submission
 - `--no-verify` — Skip the audit and submit directly (use with caution)
 - `--publish` — Override draft mode: submit as published even if `submit.draft: true` in `.graphite.yml`
+- `--linear-line <branch> part-of|closes <ISSUE-ID>` or
+  `--linear-line <branch> none` — the caller has already settled the Linear line
+  for that branch, as the flow:work command does. Checked in Phase 1, used in Phase 3 step 2
 
 Read the arguments after the skill name from the request. Claude Code appends
 them to this skill as trailing `ARGUMENTS:` text.
@@ -132,6 +135,11 @@ echo "current=$current trunk=$trunk"
   current branch
 - If `--amend` argument was passed and on a feature branch → will use
   `gt commit amend` instead
+
+With `--linear-line`, check it now, before the audit and before anything is
+staged. If `<branch>` is not exactly what `git branch --show-current` printed,
+the word is not `part-of`, `closes` or `none`, or the ID does not match
+`^[A-Z]{2,7}-[0-9]{1,6}$`, stop, commit nothing and report which part is wrong.
 
 ### Phase 2: Audit (skip if `--no-verify`)
 
@@ -266,6 +274,12 @@ three sentences under `## New concepts` saying what it is and why it exists.
 When nothing qualifies, add no section, never an empty one. The section explains
 the term to reviewers; recording it in `CONCEPTS.md` stays with
 `knowledge-compounder`, so do not edit that file here.
+
+**With `--linear-line`**, skip the rule and the question below: `part-of` ends the
+body with `Part of <ISSUE-ID>`, `closes` with `Closes <ISSUE-ID>`, and `none` adds
+no line.
+
+Without it, use this rule:
 
 Take the Linear ID only from the last path segment of the branch name, which must start with `[A-Z]{2,7}-[0-9]{1,6}` followed by `-` or the end of the name, or from the stack item's `Linear:` field; ignore IDs mentioned anywhere else.
 In that same position a lowercase ID, as in the branch names Linear copies (`claude-444-short-title`), counts only after the user confirms it: uppercase it and ask through `AskUserQuestion` whether the commit is `Part of` it, `Closes` it or gets no line, and write no line without that answer.

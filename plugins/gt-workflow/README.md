@@ -52,6 +52,7 @@ Stage, audit, and submit changes via Graphite in one flow.
 /smart-submit
 /smart-submit --amend
 /smart-submit --dry-run
+/smart-submit --linear-line feat/ENG-123-login closes ENG-123
 ```
 
 ### `/gt-amend`
