@@ -41,7 +41,8 @@ allocate() {
 
 # Only a path that allocate printed is read, written or deleted.
 check_file() {
-  [[ "${1#"$root"/yellow-devin.}" =~ ^[A-Za-z0-9]{6}/message\.txt$ && ! -L "${1%/*}" ]] ||
+  [[ "$1" == "$root"/yellow-devin.* && "${1#"$root"/yellow-devin.}" =~ ^[A-Za-z0-9]{6}/message\.txt$ &&
+    ! -L "${1%/*}" ]] ||
     die 'the file is not from the allocate step of this checkout.'
 }
 

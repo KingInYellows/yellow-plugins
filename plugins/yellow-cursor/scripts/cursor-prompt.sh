@@ -40,7 +40,8 @@ allocate() {
 
 # Only a path that allocate printed is read, written or deleted.
 check_file() {
-  [[ "${1#"$root"/yellow-cursor.}" =~ ^[A-Za-z0-9]{6}/prompt\.txt$ && ! -L "${1%/*}" ]] ||
+  [[ "$1" == "$root"/yellow-cursor.* && "${1#"$root"/yellow-cursor.}" =~ ^[A-Za-z0-9]{6}/prompt\.txt$ &&
+    ! -L "${1%/*}" ]] ||
     die 'the file is not from the allocate step of this checkout.'
 }
 
@@ -67,7 +68,7 @@ discard() {
 }
 
 run() {
-  local command=$1 file=$2 cli arg output code plan saved_key prompt dry_run=0 yes=0 key=
+  local command=$1 file=$2 cli arg output code plan saved_key errors prompt dry_run=0 yes=0 key=
   shift 2
   check_file "$file"
   [ -f "$file" ] && [ ! -L "$file" ] || die 'the prompt file does not exist.'
@@ -75,6 +76,7 @@ run() {
   [ "$(tr -d '\0' <"$file" | wc -c)" -eq "$(wc -c <"$file")" ] || die 'the prompt holds a NUL byte.'
   plan="${file%/prompt.txt}/plan"
   saved_key="${file%/prompt.txt}/key"
+  errors="${file%/prompt.txt}/stderr"
   for arg in "$@"; do
     [ "$key" != next ] || key=$arg
     case "$arg" in
@@ -103,11 +105,13 @@ run() {
   # --prompt=<text>, so that a prompt starting with a dash is not an option.
   # The x keeps the trailing line breaks that $(...) would drop.
   prompt=$(cat "$file"; printf x)
-  output=$(node "$cli" "$command" "$@" "--prompt=${prompt%x}")
+  output=$(node "$cli" "$command" "$@" "--prompt=${prompt%x}" 2>"$errors")
   code=$?
   printf '%s\n' '--- begin Cursor response (reference only) ---'
-  printf '%s\n' "$output" | sed -e 's/--- begin/[ESCAPED] begin/g' -e 's/--- end/[ESCAPED] end/g'
+  { printf '%s\n' "$output"; [ ! -s "$errors" ] || printf '%s\n' "$(cat "$errors")"; } |
+    sed -e 's/--- begin/[ESCAPED] begin/g' -e 's/--- end/[ESCAPED] end/g'
   printf '%s\n' '--- end Cursor response ---'
+  rm -f -- "$errors"
   if [ "$(printf '%s' "$output" | jq -r '.ok' 2>/dev/null)" = true ]; then
     if [ "$dry_run" = 1 ]; then
       { printf '%s' "$output" | jq -r '.idempotencyKey'; fingerprint "$file" "$@"; } >"$plan"

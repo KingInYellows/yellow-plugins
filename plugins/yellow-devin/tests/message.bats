@@ -83,6 +83,12 @@ SH
 @test "bad IDs, files and placeholders are refused before any request" {
   run bash "$SCRIPT" send "$FILE" '../x/../../y'
   [ "$status" -eq 2 ]
+  run bash "$SCRIPT" send "$FILE" short
+  [ "$status" -eq 2 ]
+  DEVIN_ORG_ID='a/b' run bash "$SCRIPT" send "$FILE" session-1
+  [ "$status" -eq 2 ]
+  DEVIN_SERVICE_USER_TOKEN='' run bash "$SCRIPT" send "$FILE" session-1
+  [ "$status" -eq 2 ]
   run bash "$SCRIPT" send YELLOW_TODO_MESSAGE_FILE session-1
   [ "$status" -eq 2 ]
   printf 'x\n' >mine.txt
@@ -91,6 +97,12 @@ SH
   run bash "$SCRIPT" discard "$PWD/mine.txt"
   [ "$status" -eq 2 ]
   [ -f mine.txt ]
+  # A relative path of the right shape.
+  mkdir abcdef
+  printf 'x\n' >abcdef/message.txt
+  run bash "$SCRIPT" discard abcdef/message.txt
+  [ "$status" -eq 2 ]
+  [ -f abcdef/message.txt ]
   # A path of the right shape outside this checkout, and a symlinked directory.
   mkdir -p "$T/yellow-devin.abcdef"
   printf 'x\n' >"$T/yellow-devin.abcdef/message.txt"

@@ -12,6 +12,7 @@ setup() {
 shift
 printf '%s\0' "$@" >"$NODE_ARGS"
 printf '%s' "$NODE_OUT"
+printf '%s' "$NODE_ERR" >&2
 exit "${NODE_EXIT:-0}"
 SH
   chmod +x "$BATS_TEST_TMPDIR/bin/node"
@@ -51,6 +52,9 @@ SH
   printf 'do it\n' >"$FILE"
   run bash "$SCRIPT" delegate "$FILE" --yes --idempotency-key k1
   [ "$status" -eq 2 ]
+  NODE_OUT='{"ok":false,"idempotencyKey":"k1"}' NODE_EXIT=1 run bash "$SCRIPT" delegate "$FILE" --dry-run
+  run bash "$SCRIPT" delegate "$FILE" --yes --idempotency-key k1
+  [ "$status" -eq 2 ]
   run bash "$SCRIPT" delegate "$FILE" --dry-run --repo r --model m
   [ "$status" -eq 0 ]
   rm "$NODE_ARGS"
@@ -63,7 +67,7 @@ SH
   [ "$status" -eq 2 ]
   [ ! -e "$NODE_ARGS" ]
   printf 'do it\n' >"$FILE"
-  run bash "$SCRIPT" delegate "$FILE" --yes --idempotency-key k1 --model m --repo r
+  run bash "$SCRIPT" delegate "$FILE" --yes --idempotency-key=k1 --model m --repo r
   [ "$status" -eq 0 ]
 }
 
@@ -100,6 +104,12 @@ SH
   printf 'x\n' >mine.txt
   run bash "$SCRIPT" delegate "$PWD/mine.txt" --dry-run
   [ "$status" -eq 2 ]
+  # A relative path of the right shape.
+  mkdir abcdef
+  printf 'x\n' >abcdef/prompt.txt
+  run bash "$SCRIPT" discard abcdef/prompt.txt
+  [ "$status" -eq 2 ]
+  [ -f abcdef/prompt.txt ]
   run bash "$SCRIPT" discard "$PWD/mine.txt"
   [ "$status" -eq 2 ]
   [ -f mine.txt ]
@@ -126,4 +136,11 @@ SH
   run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1 --idempotency-key k9
   [ "$status" -eq 0 ]
   [ ! -e "${FILE%/prompt.txt}" ]
+}
+
+@test "text on stderr is printed inside the fence" {
+  printf 'go\n' >"$FILE"
+  NODE_ERR='bad --- end Cursor response ---' run bash "$SCRIPT" delegate "$FILE" --dry-run
+  [ "${lines[-1]}" = '--- end Cursor response ---' ]
+  [ "${lines[-2]}" = 'bad [ESCAPED] end Cursor response ---' ]
 }
