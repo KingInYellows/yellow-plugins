@@ -76,6 +76,16 @@ mv "$lk" "$lk.drop.1"
 yellow_morph_release_install_lock
 yellow_morph_restore_lock "$lk.drop.1" "$lk"
 printf 'released_aside=%s left=[%s]\n' "$?" "$(find "$CLAUDE_PLUGIN_DATA" -maxdepth 1 -name '.install.lock*' -print)"
+# A waiter has the lock aside right after the claim and puts it back: the holder
+# still knows its lock and releases it.
+mkdir -p "$TMPD/asideln"
+printf '#!/bin/sh\n"%s" "$@" && mv "%s" "%s.drop.1"\n' "$(command -v ln)" "$lk" "$lk" >| "$TMPD/asideln/ln"
+chmod +x "$TMPD/asideln/ln"
+( PATH="$TMPD/asideln:$PATH"; yellow_morph_acquire_install_lock 1; printf 'aside_claim=%s\n' "$?"
+  yellow_morph_restore_lock "$lk.drop.1" "$lk"
+  yellow_morph_release_install_lock )
+printf 'aside_claim_left=[%s]\n' "$(find "$CLAUDE_PLUGIN_DATA" -maxdepth 1 -name '.install.lock*' -print)"
+rm -rf "$lk" "$lk.drop.1"
 # A release leaves another process's lock alone.
 mkdir "$lk"; printf 7 >| "$lk/pid"
 yellow_morph_release_install_lock

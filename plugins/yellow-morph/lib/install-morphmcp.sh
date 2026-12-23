@@ -100,20 +100,27 @@ yellow_morph_lock_id() {
 # are not supported, fall back to an exclusive create followed by the write.
 # `sh -C` is an O_EXCL open in every shell (zsh's CLOBBER_EMPTY would not be).
 # Returns 1 when another caller holds the lock, 2 when the pid could not be
-# written (full disk).
+# written (full disk). On success _YELLOW_MORPH_LOCK_INODE names the pid file for
+# the release. It is read before the link, because a waiter can have the lock
+# aside right after it.
 yellow_morph_claim_pid() {
-  local tmp="$1.pid.$$"
+  local tmp="$1.pid.$$" inode
   if ! printf '%s' "$$" 2>/dev/null >| "$tmp"; then
     rm -f -- "$tmp" 2>/dev/null
     return 2
   fi
+  inode=$(yellow_morph_inode "$tmp")
   if command ln -- "$tmp" "$1/pid" 2>/dev/null; then
+    _YELLOW_MORPH_LOCK_INODE="$inode"
     rm -f -- "$tmp" 2>/dev/null
     return 0
   fi
   rm -f -- "$tmp" 2>/dev/null
   command sh -C -c ': > "$1"' sh "$1/pid" 2>/dev/null || return 1
-  printf '%s' "$$" >| "$1/pid" 2>/dev/null && return 0
+  if printf '%s' "$$" >| "$1/pid" 2>/dev/null; then
+    _YELLOW_MORPH_LOCK_INODE=$(yellow_morph_inode "$1/pid")
+    return 0
+  fi
   rm -f -- "$1/pid" 2>/dev/null
   return 2
 }
@@ -179,8 +186,7 @@ yellow_morph_acquire_install_lock() {
     if mkdir "$lock_dir" 2>/dev/null; then
       yellow_morph_claim_pid "$lock_dir"
       case $? in
-        0) _YELLOW_MORPH_LOCK_INODE=$(yellow_morph_inode "$lock_dir")
-           return 0 ;;
+        0) return 0 ;;
         2) # An empty lock directory is never reclaimed, so do not leave one.
            rmdir "$lock_dir" 2>/dev/null
            return 1 ;;
@@ -234,9 +240,9 @@ yellow_morph_acquire_install_lock() {
 }
 
 # Release the install lock. Idempotent — safe to call from EXIT/INT/TERM
-# traps and again before exec. Only the directory that the acquire recorded is
-# removed: its inode, because the prewarm hook hands the lock to a background
-# child and changes the pid. A waiter that judged an earlier holding stale can
+# traps and again before exec. Only the lock whose pid file the claim recorded
+# is removed: by inode, because the prewarm hook hands the lock to a background
+# child and rewrites the pid in place. A waiter that judged an earlier holding stale can
 # have this one aside for a moment and then put it back, so look in both
 # places, and again.
 yellow_morph_release_install_lock() {
@@ -246,14 +252,14 @@ yellow_morph_release_install_lock() {
   _YELLOW_MORPH_LOCK_INODE=""
   for _ in 1 2 3; do
     held="$lock_dir"
-    [ "$(yellow_morph_inode "$lock_dir")" = "$mine" ] || held=$(yellow_morph_lock_aside "$lock_dir" "$mine")
+    [ "$(yellow_morph_inode "$lock_dir/pid")" = "$mine" ] || held=$(yellow_morph_lock_aside "$lock_dir" "$mine")
     [ -n "$held" ] || continue
     if [ "$held" != "$gone" ]; then
       rm -rf -- "$gone" 2>/dev/null
       command mv -- "$held" "$gone" 2>/dev/null || continue
     fi
     # Not ours: it changed hands between the check and the rename.
-    if [ "$(yellow_morph_inode "$gone")" != "$mine" ] \
+    if [ "$(yellow_morph_inode "$gone/pid")" != "$mine" ] \
        && yellow_morph_restore_lock "$gone" "$lock_dir"; then
       continue
     fi
@@ -264,18 +270,18 @@ yellow_morph_release_install_lock() {
   return 0
 }
 
-# yellow_morph_inode <dir> — print its inode number, which a rename keeps.
+# yellow_morph_inode <path> — print its inode number, which a rename keeps.
 yellow_morph_inode() {
   stat -c '%i' -- "$1" 2>/dev/null || stat -f '%i' -- "$1" 2>/dev/null
 }
 
 # yellow_morph_lock_aside <lock-dir> <inode> — print where a waiter has moved
-# the lock with that inode, if it has.
+# the lock whose pid file has that inode, if it has.
 yellow_morph_lock_aside() {
   local d
   find "$(dirname -- "$1")" -maxdepth 1 -name "${1##*/}.drop.*" -type d 2>/dev/null \
     | while IFS= read -r d; do
-        [ "$(yellow_morph_inode "$d")" = "$2" ] && printf '%s' "$d" && break
+        [ "$(yellow_morph_inode "$d/pid")" = "$2" ] && printf '%s' "$d" && break
       done
 }
 
