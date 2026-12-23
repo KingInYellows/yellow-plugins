@@ -500,6 +500,28 @@ CASES
   [ "$(cat "$MEMORY")" = '# Memory' ]
 }
 
+@test "a memory lock that is refused or lost during a save keeps the solution doc" {
+  memory_lock="$(dirname "$MEMORY")/.compound-lock"
+  report BOTH
+  id="$(approve)"
+  # Another worktree holds the lock beside the shared MEMORY.md.
+  sleep 60 3>&- &
+  live=$!
+  mkdir "$memory_lock" && : >"$memory_lock/$(hostname).$live.aa"
+  run apply "$id"
+  kill "$live"
+  [ "$(jq -r '"\(.status) \([.files[].state] | join(","))"' <<<"$output")" = 'partial written,failed' ]
+  [[ "$output" == *'another save is running'* ]]
+  rm -r "$memory_lock"
+  # This time the lock is taken away while the save prepares its file.
+  printf 'const fs=require("fs");const w=fs.writeFileSync;fs.writeFileSync=(f,...a)=>{if(String(f).endsWith(".tmp"))fs.rmSync(process.env.LOST,{recursive:true});return w(f,...a)}\n' >"$WORK/lost.js"
+  LOST="$memory_lock" NODE_OPTIONS="--require $WORK/lost.js" run apply "$id"
+  [[ "$output" == *'another save took over'* ]]
+  [ "$(cat "$MEMORY")" = '# Memory' ]
+  [ "$(apply "$id" | jq -r .status)" = written ]
+  grep -q '^## New topic' "$MEMORY"
+}
+
 @test "a MEMORY.md that links into docs/solutions is saved under one lock" {
   mv "$MEMORY" docs/solutions/MEMORY.md
   ln -s "$PWD/docs/solutions/MEMORY.md" "$MEMORY"

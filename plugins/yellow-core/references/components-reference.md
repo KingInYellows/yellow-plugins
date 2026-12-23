@@ -355,12 +355,12 @@ than sourced:
   the commits under review and lists open PRs it could not read as `unread`. When
   no remote is known to be the PRs' repository it sets `doubt` and marks every
   PR unfixable; `begin` refuses a push address that isn't that repository and
-  names the Git hooks that would run; `check` allows a checkout, and with `--file` a commit of just
-  those files; `ready`, `committed`, `submitted`, `stop`, `finish` and
-  `resume` check one branch at a time and hold the rest of a stack after a
-  failure, a closed or retargeted PR, or an unreviewed local branch in it, which
-  includes the ones that only the provider (`gt state`, `gh stack view`) places
-  there.
+  names the Git hooks that would run; `check` allows a checkout, and with `--file` a
+  commit of just those files, or answers `retry` when a read failed; `ready`,
+  `committed`, `submitted`, `stop`, `finish` and `resume` check one branch at a
+  time and hold the rest of a stack after a failure, a closed or retargeted PR,
+  or an unreviewed local branch in it, which includes the ones that only the
+  provider (`gt state`, `gh stack view`) places there.
   State is one `yellow-session-review-<run>.json` per review in the worktree's
   git dir, and only the review that holds the worktree (`begin` to
   `release`) may change branches. It prints
@@ -377,7 +377,8 @@ than sourced:
   `target unreadable: …`. It also compares the worktree and branch that its
   `place` mode recorded before the rescue, and refuses a proposal that touches
   an ignored file or needs more than edits, new files and deletions.
-  `/flow:work` runs it right before applying a proposal
+  `/flow:work` runs it right before applying a proposal, and its `undo` mode
+  before reversing one
   (`tests/codex-target-state.bats`)
 - `flow-work-review-notes.js` — `preview` builds a PR body with the review notes
   of `/flow:work` (or without them, `--clear`) and prints the diff; `publish`

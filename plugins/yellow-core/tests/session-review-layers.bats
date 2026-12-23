@@ -884,6 +884,75 @@ ready_a() { # pins, begins and checks feat/a out
   [ "$(get '"\(.resumeAt) \(.reason)"')" = 'commit #1: feat/c builds on it and is not in this session' ]
 }
 
+@test "a read that fails before the commit records no stop, so the check can run again" {
+  ready_a
+  printf 'fixed\n' >app.txt
+  again() { # <expected reason>
+    run h check feat/a --file app.txt
+    [ "$(get '"\(.status) \(.retry) \(.resumeAt) \(.reason)"')" = "STOP true null $1" ]
+  }
+  mv "$WORK/acme/app.git" "$WORK/away.git"
+  again 'could not read origin'
+  mv "$WORK/away.git" "$WORK/acme/app.git"
+  mv "$PRS/1" "$WORK/pr1"
+  again 'the lookup of #1 failed'
+  mv "$WORK/pr1" "$PRS/1"
+  sed -i '2i [ "$2" != list ] || exit 1' "$WORK/bin/gh"
+  again 'could not list the open pull requests for feat/a'
+  sed -i 2d "$WORK/bin/gh"
+  mv "$WORK/bin/gt" "$WORK/gt" && printf '#!/bin/sh\nexit 1\n' >"$WORK/bin/gt" && chmod +x "$WORK/bin/gt"
+  again "could not read feat/a's stack from graphite"
+  printf '#!/bin/sh\necho "{"\n' >"$WORK/bin/gt"
+  again "could not read feat/a's stack from graphite"
+  mv "$WORK/gt" "$WORK/bin/gt"
+  h check feat/a --file app.txt | jq -e '.status == "OK"'
+  # An answer that shows a real problem is still recorded.
+  pr 1 feat/a main CLOSED
+  h check feat/a --file app.txt | jq -e '.retry == null and .resumeAt == "commit" and .reason == "#1 is now closed"'
+}
+
+@test "new files of a fix that was never committed or stopped hold the end" {
+  ready_a
+  h finish | jq -e '.tree == "clean"'
+  printf 'new\n' >added.txt
+  for _ in 1 2; do
+    h finish | jq -e '.status == "STOP" and .tree == "a stopped fix left new files (added.txt)" and .restore.safe != true'
+  done
+  rm added.txt
+  h finish | jq -e '.tree == "clean"'
+}
+
+@test "a stop while git can't list files reports it and keeps the tree unfinished" {
+  printf 'notes\n' >notes.md
+  ready_a
+  printf 'x\n' >new-module.js
+  real="$(command -v git)"
+  # Lists no new files, or answers nothing at all, while the flag file says so.
+  cat >"$WORK/bin/git" <<GIT
+#!/bin/sh
+case "\$(cat "$WORK/broken" 2>/dev/null)" in
+  list) case " \$* " in *' --others '*) exit 128 ;; esac ;;
+  heads) case " \$* " in *' refs/heads/feat/a '*) exit 128 ;; esac ;;
+esac
+exec "$real" "\$@"
+GIT
+  chmod +x "$WORK/bin/git"
+  echo list >"$WORK/broken"
+  run h stop feat/a --reason 'tests failed'
+  [ "$(get '"\(.resumeAt) \(.reason) \(.gitError)"')" = 'commit tests failed git ls-files failed' ]
+  [ "$(get .tree)" = 'the new files of a stopped fix are unknown (git ls-files failed)' ]
+  h finish | jq -e '.status == "STOP" and .layers[0].step == "stopped"'
+  # Once git can list them again, only the fix's own file counts.
+  rm "$WORK/broken"
+  [ "$(h finish | jq -r .tree)" = 'a stopped fix left new files (new-module.js)' ]
+  rm new-module.js
+  [ "$(h finish | jq -r .tree)" = clean ]
+  ready_a
+  echo heads >"$WORK/broken"
+  run h stop feat/a --reason 'tests failed'
+  [ "$(get '"\(.resumeAt) \(.gitError)"')" = 'inspect could not read the local branch feat/a' ]
+}
+
 @test "a file that the commit doesn't name stops the fix before its commit" {
   printf 'mine\n' >notes.md
   try() { # <expected reason> <file>...
@@ -937,11 +1006,25 @@ ready_a() { # pins, begins and checks feat/a out
   [ "$(h begin github | jq -r .remote)" = real ]
 }
 
+@test "a PR without a usable URL is read, but nothing is fixed" {
+  for n in 1 2; do jq -c '.url = "not a url"' "$PRS/$n" >"$WORK/pr" && cp "$WORK/pr" "$PRS/$n"; done
+  cp "$PRS/1" "$PRS/feat_a" && cp "$PRS/2" "$PRS/feat_b"
+  run h pin feat/a feat/b
+  [ "$(get '"\(.status) \(.doubt)"')" = 'OK the address of origin is not known to be the repository of the pull requests' ]
+  [ "$(get '[.layers[].fixable] | any')" = false ]
+}
+
 @test "the address of the repository is known in each form, and no other is" {
   cat >"$WORK/bin/ssh" <<'SSH'
 #!/bin/sh
 [ "$1 $2" = '-G --' ] || exit 1
-case "$3" in work.github.com) echo 'hostname github.com' ;; *) echo "hostname $3" ;; esac
+case "$3" in
+  *@work.github.com | hub) echo 'hostname github.com' ;;
+  lab | *@github.com-lab | mirror@hub) echo 'hostname gitlab.com' ;;
+  *@github.com-broken) exit 1 ;;
+  *@github.com-silent) echo 'port 22' ;;
+  *) echo "hostname ${3#*@}" ;;
+esac
 SSH
   chmod +x "$WORK/bin/ssh"
   h pin feat/a feat/b >/dev/null
@@ -954,11 +1037,12 @@ SSH
   for url in https://github.com/acme/app https://github.com/Acme/App.git/ https://u:p@github.com/acme/app \
     http://localhost:9/git/acme/app git@github.com:acme/app.git ssh://git@github.com:22/acme/app \
     ssh://git@ssh.github.com:443/acme/app.git work:acme/app git@github.com-work:acme/app.git \
-    git@work.github.com:acme/app.git; do
+    git@work.github.com:acme/app.git hub:acme/app \
+    git@github.com-broken:acme/app.git git@github.com-silent:acme/app.git; do
     known "$url" || { echo "refused: $url"; return 1; }
   done
   for url in https://gitlab.com/acme/app https://github.com.evil.test/acme/app git@gitlab.com:acme/app.git \
-    ssh://git@mirror.test/acme/app https://github.com/acme/app2 https://github.com/xacme/app; do
+    lab:acme/app git@github.com-x.io:acme/app.git mirror@hub:acme/app ssh://mirror@hub/acme/app git@github.com-lab:acme/app.git ssh://git@mirror.test/acme/app https://github.com/acme/app2 https://github.com/xacme/app; do
     ! known "$url" || { echo "accepted: $url"; return 1; }
   done
 }
@@ -1103,6 +1187,21 @@ GH
   h finish | jq -e '.held == [] and .restack == [] and .submit == ["feat/b"]'
   # A commit of somebody else in it is still refused.
   git checkout -q feat/a && git commit -q --allow-empty -m other
+  h finish | jq -e '.held[0].why == "feat/a changed outside this review"'
+}
+
+@test "a stack moved onto an older trunk is not taken for a restack" {
+  git checkout -q main && printf 'n\n' >n.txt && git add n.txt && git commit -qm n && git push -q origin main
+  git rebase -q --onto main feat/a~1 feat/a && git rebase -q --onto feat/a feat/b~1 feat/b
+  pr 1 feat/a main
+  pr 2 feat/b feat/a
+  h pin feat/a feat/b >/dev/null
+  h begin graphite | jq -e '.status == "OK"'
+  git checkout -q feat/a && h ready feat/a | jq -e '.status == "OK"'
+  printf 'f\n' >new.txt && git add new.txt && git commit -qm 'fix: new'
+  h committed feat/a --file new.txt | jq -e '.status == "OK"'
+  git push -q origin feat/a && h submitted feat/a | jq -e '.status == "OK"'
+  git rebase -q --onto main~1 main feat/a
   h finish | jq -e '.held[0].why == "feat/a changed outside this review"'
 }
 

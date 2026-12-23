@@ -183,6 +183,9 @@ check() { # check <expected prefix> [token] [place]
   TMPDIR=scratch run node "$CORE/lib/codex-target-state.js" place
   [ "$status" -eq 1 ]
   [[ "$output" == *'TMPDIR is not an absolute path'* ]]
+  TMPDIR="$TMP/none" run node "$CORE/lib/codex-target-state.js" place
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'TMPDIR does not exist'* ]]
   mkdir "$TMP/it's"
   TMPDIR="$TMP/it's" run node "$CORE/lib/codex-target-state.js" place
   [ "$status" -eq 1 ]
@@ -263,6 +266,62 @@ CASES
   check 'target unreadable'
 }
 
+@test "a file that changed after Codex ran is a changed target, not an unsupported one" {
+  codex 2.0.0
+  active 2.0.0
+  mv color.txt "$TMP/color.txt"
+  check 'target changed'
+  mv "$TMP/color.txt" color.txt
+  operations 'create new.txt'
+  echo mine >new.txt
+  check 'target changed'
+  rm new.txt
+  check 'target unchanged'
+}
+
+@test "undo is refused when an edited file moved behind a link or the branch changed" {
+  mkdir dir
+  echo x >dir/a.txt
+  operations 'edit dir/a.txt' 'create new.txt' 'delete color.txt'
+  undo() { # undo <expected output>
+    run node "$CORE/lib/codex-target-state.js" undo "$PLACE" "${2:-$TMP/operations}"
+    echo "$output"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$1" ]
+  }
+  # A new file that exists and a deleted one that is gone are the applied state.
+  echo x >new.txt
+  rm color.txt
+  undo 'undo allowed'
+  # An edit that failed because its file is gone doesn't hold back the others.
+  mv dir "$TMP/elsewhere"
+  undo 'undo allowed'
+  ln -s "$TMP/elsewhere" dir
+  undo 'undo refused: "dir/a.txt" is not below a regular directory.'
+  rm dir
+  mv "$TMP/elsewhere" dir
+  git checkout -q -b other
+  undo 'undo refused: another branch or worktree is checked out.'
+  git checkout -q -
+  run node "$CORE/lib/codex-target-state.js" undo "$PLACE" "$TMP/none"
+  [[ "$output" == 'undo refused: '* ]]
+}
+
+@test "place fails when git is missing or cannot read the branch" {
+  codex 2.0.0
+  active 2.0.0
+  mkdir "$TMP/bin"
+  node="$(command -v node)"
+  PATH="$TMP/bin" run "$node" "$CORE/lib/codex-target-state.js" place
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'git is not on PATH'* ]]
+  printf '#!/bin/sh\ncase " $* " in *" symbolic-ref "*) exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" >"$TMP/bin/git"
+  chmod +x "$TMP/bin/git"
+  PATH="$TMP/bin:$PATH" run node "$CORE/lib/codex-target-state.js" place
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'the current branch could not be read'* ]]
+}
+
 @test "a file and a directory cannot take the same name" {
   codex 2.0.0
   active 2.0.0
@@ -319,7 +378,7 @@ CASES
 
 @test "/flow:work shows the diff, asks, checks and only then edits" {
   text="$(awk '/Optional Codex rescue/ {p=1} /Graceful degradation/ {p=0} p' "$PLUGIN_DIR/commands/flow/work.md" | tr -s ' \n' ' ')"
-  [[ "$text" == *'lib/codex-target-state.js" place'*'codex-executor'*'last line is `Target state: <token>`'*'yellow-codex before 0.6.0'*'git status --short'*'complete diff'*"Apply Codex's fixes?"*'<scratch>/operations'*'lib/codex-target-state.js" check '*'`target unchanged`: use the absolute path `<root>/<path>`'*'Before the first change, read every file'*'redacted credential'*'apply nothing'*'apply exactly'*'Edit tool'*'Write tool'*'deletions'*"mv -- '<root>/<path>' '<scratch>/deleted-<n>'"*'If one fails, stop'*'Undo the applied'*'If it does not print the same `<place>`, undo nothing'*'if the new lines are no longer there'*'Leave new and deleted files to the user'*'tests pass'*'`target changed`: apply nothing'*'`target unsupported`: apply nothing'*'Anything else'*'apply nothing'*'Keep the scratch directory'* ]]
+  [[ "$text" == *'lib/codex-target-state.js" place'*'codex-executor'*'last line is `Target state: <token>`'*'yellow-codex before 0.6.0'*'git status --short'*'complete diff'*'a path holds a line break, apply nothing'*"Apply Codex's fixes?"*'<scratch>/operations'*'lib/codex-target-state.js" check '*'`target unchanged`: use the absolute path `<root>/<path>`'*'Before the first change, read every file'*'redacted credential'*'apply nothing'*'apply exactly'*'Edit tool'*'Write tool'*'deletions'*"mv -- '<root>/<path>' '<scratch>/deleted-<n>'"*'If one fails, stop'*'Undo the applied'*'lib/codex-target-state.js" undo '*'Unless it prints `undo allowed`, undo nothing'*'if the new lines are no longer there'*'Leave new and deleted files to the user'*'tests pass'*'`target changed`: apply nothing'*'`target unsupported`: apply nothing'*'Anything else'*'apply nothing'*'Keep the scratch directory'* ]]
   # codex-executor must keep ending its report with the line /flow:work reads.
   grep -A1 -F -- '--- end codex-output ---' "$PLUGIN_DIR/../yellow-codex/agents/workflow/codex-executor.md" | grep -q '^Target state: '
 }
