@@ -76,7 +76,7 @@ its exact procedure, under `${CLAUDE_PLUGIN_ROOT}/references/council/`.
 2. **Pack assembly** (Step 3). Read `references/council/pack.md`. Validate the
    mode's inputs, build the context pack, measure it and cap it at 100K bytes.
    An empty review diff stops the run before any reviewer starts. For `review`,
-   keep the `CODEX_SCOPE=` line it prints.
+   keep the last `CODEX_SCOPE=` line it prints.
 3. **Fan-out** (Step 4). Read `references/council/fan-out.md`. Mint the claude
    fenced path, apply the Codex scope gate, spawn the eligible reviewers in one
    message, then parse, classify and record every slot in the state file.

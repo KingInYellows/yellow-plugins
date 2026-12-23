@@ -83,7 +83,10 @@ reviews, a rescue path for stuck tasks, and an alternative research lens.
   `/council` via Agent tool. Returns the structured 6-key contract
   (`verdict=`/`confidence=`/`summary=`/`fenced_output_path=`/
   `findings_block_begin`...`findings_block_end`) shared with yellow-council's
-  Claude, Gemini, and OpenCode reviewers
+  Claude, Gemini, and OpenCode reviewers. A caller may pin the review with
+  `HEAD_OID` and `DIFF_ID` (`git hash-object` of the diff); it then sends Codex
+  exactly that diff or returns `UNAVAILABLE`. `/council` does, `review:pr` does
+  not
 - `codex-executor` — Rescue/debug agent spawned by `flow:work` on task failure
 - `codex-analyst` — Codebase research and analysis agent
 
