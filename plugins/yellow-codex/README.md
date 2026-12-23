@@ -53,9 +53,9 @@ model your account allows, or unset it (and remove the `model` key from
 **Isolation.** Every command and agent here runs Codex read-only, without your
 MCP servers, apps, plugins, hooks and command rules, because Codex reads diffs
 and code that may contain hidden instructions. Your model, reasoning effort
-and login settings still apply, and so does `web_search = "disabled"`; other
-`web_search` values are ignored. Commands that Codex runs see only
-basic environment variables such as `PATH`.
+and login settings still apply. Web search uses OpenAI's cached results, never
+live pages, and `web_search = "disabled"` in your config or in
+`/etc/codex/config.toml` turns it off. Commands that Codex runs see only basic environment variables such as `PATH`.
 
 Codex is not used, and you get the reason, when:
 
@@ -127,7 +127,8 @@ identically without `yellow-codex` installed.
   in `yellow-plugins.local.md` (repo or user-level) to stop `/review:pr` and
   `/council` from dispatching it automatically
 - `--output-schema` is silently ignored by the `codex exec review` subcommand
-  on every model -- use plain `codex exec` when structured JSON is required
+  on every model -- use `scripts/codex-propose.sh run --schema <file>` when
+  structured JSON is required
 
 ## License
 

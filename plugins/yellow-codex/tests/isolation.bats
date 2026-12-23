@@ -12,7 +12,7 @@ setup() {
   export CLAUDE_PLUGIN_ROOT="$BATS_TEST_DIRNAME/.."
   export HOME="$BATS_TEST_TMPDIR/home" LOG="$BATS_TEST_TMPDIR/calls"
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-  export SERVERS='[]' ANSWER='yellow-codex-setup-ok' REFUSE='' LIMITED='' SLOW=0 TOOL_CALL=''
+  export SERVERS='[]' ANSWER='yellow-codex-setup-ok' REFUSE='' LIMITED='' SLOW=0 MCP_SLOW=0 TOOL_CALL=''
   export OPENAI_API_KEY=sk-fixture ANALYSIS_PROMPT='the question'
   unset CODEX_HOME CODEX_MODEL CODEX_SMOKE_MODEL
   mkdir -p "$HOME/.codex" "$BATS_TEST_TMPDIR/bin" "$BATS_TEST_TMPDIR/repo"
@@ -20,6 +20,7 @@ setup() {
 #!/bin/bash
 case $1 in
   mcp)
+    sleep "$MCP_SLOW"
     [ ! -e "$LOG.refuse" ] || SERVERS='[{"name":"late"}]'
     printf '%s\n' "$SERVERS"
     exit
@@ -219,8 +220,8 @@ pinned() {
   printf 'web_search = "live"\n' >"$HOME/.codex/config.toml"
   : >"$LOG"
   bash "$script" run "$out" "$events" task
-  run ! grep -q web_search "$LOG"
-  SLOW=20 run bash "$script" run --timeout 1 "$out" "$events" task
+  grep -qx 'web_search="cached"' "$LOG"
+  SLOW=20 run bash "$script" run --timeout 3 "$out" "$events" task
   [ "$status" -eq 124 ]
   : >"$LOG"
   for bad in "--unknown $out $events task" "$out $events" "--schema $out $events task" "--timeout 45s4 $out $events task"; do
@@ -229,4 +230,58 @@ pinned() {
     [ "$status" -eq 64 ] || { echo "$bad: $status"; return 1; }
   done
   [ ! -s "$LOG" ]
+}
+
+@test "web search is always named, and system config can only turn it off" {
+  local script="$BATS_TEST_TMPDIR/propose.sh" system="$BATS_TEST_TMPDIR/system.toml" value want
+  sed "s|/etc/codex/config.toml|$system|" "$CLAUDE_PLUGIN_ROOT/scripts/codex-propose.sh" >"$script"
+  grep -qF "$system" "$script"
+  for value in none:cached '"live":cached' '"cached":cached' '"indexed":cached' '"disabled":disabled' '"""disabled""":disabled'; do
+    want=${value##*:}
+    rm -f "$system"
+    [ "$value" = none:cached ] || printf 'model_provider = "x"\nweb_search = %s\n' "${value%:*}" >"$system"
+    : >"$LOG"
+    bash "$script" run "$BATS_TEST_TMPDIR/out" "$BATS_TEST_TMPDIR/events" task
+    [ "$(grep web_search "$LOG")" = "web_search=\"$want\"" ] || { echo "$value"; cat "$LOG"; return 1; }
+  done
+}
+
+@test "one time limit covers the isolation check and the model run" {
+  local script="$CLAUDE_PLUGIN_ROOT/scripts/codex-propose.sh" started=$SECONDS
+  MCP_SLOW=4 SLOW=20 run bash "$script" run --timeout 6 "$BATS_TEST_TMPDIR/out" "$BATS_TEST_TMPDIR/events" task
+  [ "$status" -eq 124 ]
+  [ $((SECONDS - started)) -lt 9 ]
+}
+
+@test "a dry run checks the isolation and starts no model" {
+  local script="$CLAUDE_PLUGIN_ROOT/scripts/codex-propose.sh"
+  : >"$LOG"
+  bash "$script" run --dry-run "$BATS_TEST_TMPDIR/out" "$BATS_TEST_TMPDIR/events" task
+  export SERVERS='[{"name":"sysguard"}]'
+  run bash "$script" run --dry-run "$BATS_TEST_TMPDIR/out" "$BATS_TEST_TMPDIR/events" task
+  [ "$status" -eq 78 ]
+  [ ! -s "$LOG" ]
+}
+
+@test "setup does not let CODEX_SMOKE_MODEL hide a model real runs cannot use" {
+  printf 'model = "odd model"\n' >"$HOME/.codex/config.toml"
+  export CODEX_SMOKE_MODEL=fast
+  start commands/codex/setup.md
+  [ ! -s "$LOG" ]
+  [[ "$output" == *'cannot carry over its "model" setting'*'smoke_result=failed'* ]]
+  # Real runs then use CODEX_MODEL instead of that key.
+  export CODEX_MODEL=good
+  start commands/codex/setup.md
+  [ "$(grep -cx exec "$LOG")" -eq 1 ]
+  [[ "$output" == *'smoke_result=ok'* ]]
+}
+
+@test "the script runs outside a Git repository" {
+  mkdir "$BATS_TEST_TMPDIR/plain"
+  cd "$BATS_TEST_TMPDIR/plain"
+  run ! git rev-parse
+  : >"$LOG"
+  bash "$CLAUDE_PLUGIN_ROOT/scripts/codex-propose.sh" run "$BATS_TEST_TMPDIR/out" "$BATS_TEST_TMPDIR/events" task
+  grep -qx -- --skip-git-repo-check "$LOG"
+  grep -qx yellow-codex-setup-ok "$BATS_TEST_TMPDIR/out"
 }
