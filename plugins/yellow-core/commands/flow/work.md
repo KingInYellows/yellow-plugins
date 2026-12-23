@@ -1199,13 +1199,15 @@ step 5. Phase 4 submits the Phase 3 fixes and then summarizes:
    choices. After the skill commits and submits, read `git log -1 --format=%B`.
    An older provider plugin ignores `--linear-line`, so when the settled line is
    not there, tell the user which line is missing and that updating the plugin
-   fixes it. An older gt-workflow also drops the `Flow-Work-Step` lines (step 1i).
-   When a step committed in this run has no line any more, check that its box in
-   the plan is ticked, tick it if not, and tell the user: a resumed run would
-   otherwise repeat that step.
+   fixes it.
 
-   **Graphite:** Invoke the Skill tool with `skill: "gt-workflow:smart-submit"`
-   and those `args`.
+   **Graphite:** When the plan has task checkboxes, first repeat the repair from
+   commit evidence in Phase 2 step 0: run `committed-steps` and tick each listed
+   step whose box is still empty. The submit rewrites the last commit, and an
+   older gt-workflow drops the `Flow-Work-Step` lines there, so the box may be the
+   only record left. If the check fails or a box cannot be ticked, stop before the
+   submit and ask the user. Then invoke the Skill tool with
+   `skill: "gt-workflow:smart-submit"` and those `args`.
 
    `/gt-workflow:smart-submit` will:
    - Run 3 parallel audit agents (code review, security, silent failures)
@@ -1218,8 +1220,10 @@ step 5. Phase 4 submits the Phase 3 fixes and then summarizes:
    changes and submit directly:
 
    1. Generate a conventional commit message summarizing the work done, with
-      the Linear closing line from Phase 1b step 5 when it applies, then every
-      `Flow-Work-Step` line of the last commit as the final paragraph.
+      the Linear closing line from Phase 1b step 5 when it applies. Then add, as
+      the final paragraph, exactly the lines that
+      `git log -1 --format='%(trailers:key=Flow-Work-Step)' '<trunk>..HEAD'`
+      prints, never lookalikes from the message body. If it fails, stop.
    2. Stage changed files safely — same NUL-delimited array pattern as
       Phase 1b step 5 (never interpolate filenames as literal text):
       ```bash

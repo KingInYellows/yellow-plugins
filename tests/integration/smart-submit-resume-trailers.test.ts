@@ -151,6 +151,17 @@ describe.each(SHELLS)('smart-submit resume trailers under %s', (shell) => {
       );
     });
 
+    it('copies parsed trailers, not lookalikes in the message body', () => {
+      commit(
+        `feat: work\n\nFlow-Work-Step: ${PLAN}#2 is an example, and\nthis is prose.\n\nFlow-Work-Step: ${PLAN}#1`
+      );
+      writeFileSync(msgFile, 'feat: final\n');
+      expect(carry()).toContain('resume lines: ok');
+      expect(readFileSync(msgFile, 'utf8')).toBe(
+        `feat: final\n\nFlow-Work-Step: ${PLAN}#1\n`
+      );
+    });
+
     it('adds nothing from a commit that is already on trunk', () => {
       writeFileSync(msgFile, 'feat: final\n');
       expect(carry()).toContain('resume lines: ok');
