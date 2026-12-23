@@ -13,6 +13,80 @@ and this project adheres to
 
 ---
 
+## [2.1.48] - 2026-12-23
+
+### Security
+
+- **yellow-core 3.1.1, yellow-docs 1.5.3, yellow-research 5.3.1, yellow-semgrep
+  4.2.13 and yellow-browser-test 1.1.15** no longer paste raw command arguments
+  into shell blocks, where a quote or `$(...)` ran as shell before any check.
+  This covers `/plan:complete`, `/worktree:restack`, `/worktree:cleanup`, the
+  four `/docs:` commands, `/flow:deepen-plan`, `/semgrep:fix`,
+  `/semgrep:fix-batch` and the browser-test commands. Paths that contain a
+  single quote or a line break are refused in the plan, worktree, docs and
+  deepen-plan commands.
+- **yellow-review 4.3.2** makes `/review:sweep` check a branch name before it
+  goes into a `gh` command.
+
+### Added
+
+- **yellow-core 3.1.1, gt-workflow 2.3.0 and github-workflow 0.8.0** pass the
+  Linear line you settled in `/flow:work` to the submit skill, so the last
+  commit keeps it and you are not asked twice. Update yellow-core together with
+  the stack plugin you use, gt-workflow or github-workflow. The submit skills
+  take it as `--linear-line` and stop before staging when it does not fit the
+  branch.
+- **yellow-codex 0.7.0 and yellow-council 0.7.3** send Codex exactly the diff
+  that `/council review` packed, or nothing. This needs both versions: an older
+  yellow-codex ignores the pinned commit and diff, and council then has only its
+  own check of the checkout before and after the run.
+
+### Changed
+
+- **yellow-codex 0.7.0** no longer recommends `gpt-5.3-codex` for a large diff.
+  It advises reviewing by file group instead.
+- **yellow-codex 0.7.0** always sets the web search mode of an isolated run, so
+  a `live` setting in `/etc/codex/config.toml` no longer applies. `--timeout`
+  covers the isolation check and the model run together.
+- **yellow-core 3.1.1** makes `/flow:work` refuse a Codex rescue when the
+  installed yellow-codex is older than 0.6.0, which let Codex edit files
+  directly.
+
+### Fixed
+
+- **yellow-debt 1.9.9, yellow-semgrep 4.2.13 and yellow-browser-test 1.1.15**
+  make an approval cover exactly what was shown. `/debt:audit` keeps the
+  findings of a scanner that failed, `/semgrep:fix` writes only the change you
+  approved, and the browser-test commands no longer offer issues from an earlier
+  run or resend a draft that GitHub never answered. After an error from GitHub,
+  look for the issue there before you retry.
+- **yellow-core 3.1.1** applies nothing from a Codex rescue if you switched
+  branch or worktree while the question was open, or if the proposal touches an
+  ignored file, a `.gitignore` or a submodule. If a change fails partway, it
+  lists what was applied and asks whether to undo it.
+- **yellow-core 3.1.1** keeps the `/flow:work` review notes on a pull request
+  correct, and submits the fixes that the final review of a stack makes.
+- **gt-workflow 2.3.0 and yellow-core 3.1.1** keep the lines that tell a resumed
+  `/flow:work` which steps are done. On Graphite, `smart-submit` dropped them
+  when it rewrote the last commit's message, so a step could run twice. Resuming
+  also works when Git shows commit signatures.
+- **yellow-core 3.1.1 and yellow-review 4.3.2** fix edge cases in
+  `/flow:review`, `/flow:compound` and `/review:all`. `/flow:review` pushes
+  fixes only to the repository of the pull requests, and `/flow:compound` runs
+  one save at a time.
+- **yellow-codex 0.7.0** notices more changes to the files of a rescue before it
+  applies one, including a save that changes only line endings.
+- **yellow-docs 1.5.3** keeps TOML front matter at the top of a saved page and
+  keeps the file's access control list where the system can copy it.
+  `/docs:refresh` finds changed files in every folder.
+- **yellow-ci 1.5.17** shows each proposed workflow text between clear begin and
+  end lines.
+
+**yellow-linear 2.3.7** has no change in behaviour; only a comment in its skill
+changed.
+
+---
+
 ## [2.1.47] - 2026-12-22
 
 ### Security
