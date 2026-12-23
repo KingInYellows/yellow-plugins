@@ -199,6 +199,7 @@ mkdir -p "$TMPD/root/lib"
 cp "$REPO_ROOT/plugins/yellow-morph/lib/install-morphmcp.sh" "$TMPD/root/lib/"
 : >| "$TMPD/root/package.json"
 # npm runs until the lock has been looked at (or for 10 s).
+# shellcheck disable=SC2016 # The generated npm expands these.
 printf '#!/bin/sh\ni=0\nwhile [ ! -e "%s/seen" ] && [ $i -lt 100 ]; do i=$((i + 1)); sleep 0.1; done\nprintf run > "%s/prewarm-npm"\n' "$TMPD" "$TMPD" >| "$TMPD/shim/npm"
 ( PATH="$TMPD/shim:$PATH"
   bash "$REPO_ROOT/plugins/yellow-morph/hooks/scripts/prewarm-morph.sh" </dev/null >/dev/null 2>&1 )
