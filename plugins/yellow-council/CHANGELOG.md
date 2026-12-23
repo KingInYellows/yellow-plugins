@@ -1,5 +1,19 @@
 # yellow-council
 
+## 0.7.3
+
+### Patch Changes
+
+- [#2156](https://github.com/KingInYellows/yellow-plugins/pull/2156)
+  [`6d31993`](https://github.com/KingInYellows/yellow-plugins/commit/6d31993452daee06bfb8dce36a4ec3806297eef8)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Send Codex
+  exactly the diff `/council review` packed, or nothing. `codex-reviewer`
+  accepts an optional pinned commit and diff ID, builds the diff from that
+  commit, and returns `UNAVAILABLE` without calling Codex when the diff differs
+  or `HEAD` has moved. `/council` passes both. It also notices a file saved
+  while the pack is being built, so Codex cannot read newer contents than the
+  other reviewers.
+
 ## 0.7.2
 
 ### Patch Changes

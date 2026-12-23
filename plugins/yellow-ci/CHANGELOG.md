@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.5.17
+
+### Patch Changes
+
+- [#2150](https://github.com/KingInYellows/yellow-plugins/pull/2150)
+  [`45be868`](https://github.com/KingInYellows/yellow-plugins/commit/45be86821ef19d7e58ab1802b3b5f8ab8d6c2461)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Saving a
+  documentation draft keeps TOML (`+++`) front matter at the top of the page,
+  and keeps the access control list and extended attributes of the file it
+  replaces where the system's `cp` can copy them. The preview tells text that
+  only looks like an escaped fence marker from a real one, and the agent's notes
+  are shown inside a fence. `workflow-optimizer` puts the workflow text of each
+  proposal inside the begin and end lines that its own rules ask for.
+
 ## 1.5.16
 
 ### Patch Changes
