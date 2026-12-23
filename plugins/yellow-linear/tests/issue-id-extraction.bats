@@ -149,7 +149,7 @@ skill_id() { branch_id "$SKILL_MD" '^issue_id="\$\(printf' branch_name issue_id 
     [[ "$text" == *'`--linear-line <branch> part-of|closes <ISSUE-ID>` or `--linear-line <branch> none`'* ]] || { echo "$f"; false; }
     # The check stands before the first command that stages a file.
     before=${text%%'git add -- "'*}
-    [[ "$before" == *'With `--linear-line`, check it now'*'git branch --show-current'*'it is the trunk'*'^[A-Z]{2,7}-[0-9]{1,6}$'*'stop, commit nothing'* ]] || { echo "$f: check"; false; }
+    [[ "$before" == *'With `--linear-line`, check it now'*'git branch --show-current'*'it is the trunk'*'the ID after `part-of` or `closes` does not match `^[A-Z]{2,7}-[0-9]{1,6}$`, stop, commit nothing'*'`none` takes no ID'* ]] || { echo "$f: check"; false; }
     [[ "$text" == *'`Part of <ISSUE-ID>`'*'`Closes <ISSUE-ID>`'* ]] || { echo "$f: lines"; false; }
   done
 }

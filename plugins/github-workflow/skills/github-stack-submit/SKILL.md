@@ -44,8 +44,9 @@ If there are no uncommitted changes, tell the user and exit.
 With `--linear-line`, check it now, before anything is registered or staged. If
 `<branch>` is not exactly what `git branch --show-current` prints, it is the trunk
 (Step 1b says how to find that; the commit would go to a new branch), the word is
-not `part-of`, `closes` or `none`, or the ID does not match
-`^[A-Z]{2,7}-[0-9]{1,6}$`, stop, commit nothing and report which part is wrong.
+not `part-of`, `closes` or `none`, or the ID after `part-of` or `closes` does not
+match `^[A-Z]{2,7}-[0-9]{1,6}$`, stop, commit nothing and report which part is
+wrong. `none` takes no ID.
 
 ### Step 1b: Make Sure the Branch Is Tracked
 

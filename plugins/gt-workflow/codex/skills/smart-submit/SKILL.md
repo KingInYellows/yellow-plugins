@@ -139,8 +139,9 @@ echo "current=$current trunk=$trunk"
 With `--linear-line`, check it now, before the audit and before anything is
 staged. If `<branch>` is not exactly what `git branch --show-current` printed,
 it is the trunk (the commit would go to a new branch), the word is not `part-of`,
-`closes` or `none`, or the ID does not match `^[A-Z]{2,7}-[0-9]{1,6}$`, stop,
-commit nothing and report which part is wrong.
+`closes` or `none`, or the ID after `part-of` or `closes` does not match
+`^[A-Z]{2,7}-[0-9]{1,6}$`, stop, commit nothing and report which part is wrong.
+`none` takes no ID.
 
 ### Phase 2: Audit (skip if `--no-verify`)
 
