@@ -56,6 +56,8 @@ not_isolated() {
 # Only top-level keys count, so stop at the first table header. Print `unclear`
 # when a string or bracket is still open at the end of the file.
 inherited_settings() {
+  # gawk skips a directory and reports success; mawk fails.
+  [ ! -d "$1" ] || return 1
   LC_ALL=C awk '
     # Follow strings, comments and brackets, so that a value spread over several
     # lines is not read as settings. `quote` is the open delimiter, if any.

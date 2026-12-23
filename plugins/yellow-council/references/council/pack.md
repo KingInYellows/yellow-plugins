@@ -144,8 +144,8 @@ For each mode:
   costs more bytes than characters. The arithmetic below sizes the sections so
   this check rarely has to fire; the check is what makes the ceiling true.
 - **Record the Codex scope on the final staged pack**, before removing its
-  directory, with the literal values of the `CODEX_SCOPE=ok` line that `start`
-  printed. Codex rebuilds the diff itself instead of reading the pack, so this
+  directory, with the literal values of the `CODEX_SCOPE=started` line from
+  `start`. Codex rebuilds the diff itself instead of reading the pack, so this
   proves both are the same and that no file changed while the pack was built.
   Capture the printed line for Step 4. If `start` printed `skip`, do not run
   this; that line is the one Step 4 needs.

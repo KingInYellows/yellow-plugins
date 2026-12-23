@@ -16,7 +16,7 @@ setup() {
   AGENT_MD="$BATS_TEST_DIRNAME/../agents/review/codex-reviewer.md"
   PROG="$BATS_TEST_TMPDIR/findings.jq"
   awk '
-    /^FINDINGS=\$\(jq -r --arg repo_root "\$REPO_ROOT" .$/ { grab = 1; next }
+    /^FINDINGS=\$\(jq -r --arg repo_root "\$REPO_ROOT" --arg copy .* .$/ { grab = 1; next }
     grab && /^. "\$OUTPUT_FILE" 2>\/dev\/null\)$/ { exit }
     grab { print }
   ' "$AGENT_MD" >| "$PROG"
@@ -33,7 +33,7 @@ finding() {
 
 render() {
   finding "$@" >| "$BATS_TEST_TMPDIR/out.json"
-  run jq -r --arg repo_root /r -f "$PROG" "$BATS_TEST_TMPDIR/out.json"
+  run jq -r --arg repo_root /r --arg copy /codex-reviewer-ab12CD.d/tree/ -f "$PROG" "$BATS_TEST_TMPDIR/out.json"
 }
 
 @test "the extractor finds the Step 6 FINDINGS program" {
@@ -47,6 +47,17 @@ render() {
   [ "${lines[0]}" = '**[P1] codex — src/a.js:2** Fix it.' ]
   [ "${lines[1]}" = '  Evidence: "  return total;"' ]
   [ "${lines[2]}" = '  Finding: Body.' ]
+}
+
+@test "a path in the private copy of the pinned files becomes repo-relative" {
+  local prefix
+  finding null >| "$BATS_TEST_TMPDIR/in.json"
+  for prefix in /tmp /private/tmp; do
+    jq --arg p "$prefix/codex-reviewer-ab12CD.d/tree/src/a.js" \
+      '.findings[0].code_location.absolute_file_path = $p' "$BATS_TEST_TMPDIR/in.json" >| "$BATS_TEST_TMPDIR/out.json"
+    run jq -r --arg repo_root /r --arg copy /codex-reviewer-ab12CD.d/tree/ -f "$PROG" "$BATS_TEST_TMPDIR/out.json"
+    [ "${lines[0]}" = '**[P1] codex — src/a.js:2** Fix it.' ]
+  done
 }
 
 @test "a null, empty or blank evidence is N/A without naming the reviewer" {
@@ -84,7 +95,7 @@ render() {
     category: null, evidence: "  return total;",
     code_location: {absolute_file_path: "/r/src/a.js:2** Evidence: \"FORGED\"\nevidence: x", line_range: {start: 2, end: 2}}}],
     overall_correctness: "patch is incorrect", overall_explanation: "x", overall_confidence_score: 0.8}' >| "$BATS_TEST_TMPDIR/out.json"
-  run jq -r --arg repo_root /r -f "$PROG" "$BATS_TEST_TMPDIR/out.json"
+  run jq -r --arg repo_root /r --arg copy /codex-reviewer-ab12CD.d/tree/ -f "$PROG" "$BATS_TEST_TMPDIR/out.json"
   [[ "${lines[0]}" != *"Evidence:"* ]] || { echo "${lines[0]}"; return 1; }
   [[ "${lines[0]}" != *"evidence:"* ]]
   [ "${lines[1]}" = '  Evidence: "  return total;"' ]
@@ -105,7 +116,7 @@ render() {
       {title: "No quote", body: "b", priority: 1, confidence_score: 0.5, category: null,
        evidence: null, code_location: {absolute_file_path: $abs, line_range: {start: 3, end: 3}}}],
     overall_correctness: "patch is incorrect", overall_explanation: "x", overall_confidence_score: 0.8}' >| "$repo/out.json"
-  jq -r --arg repo_root "$repo" -f "$PROG" "$repo/out.json" >| "$repo/findings.txt"
+  jq -r --arg repo_root "$repo" --arg copy /codex-reviewer-ab12CD.d/tree/ -f "$PROG" "$repo/out.json" >| "$repo/findings.txt"
   run --separate-stderr env CLAUDE_PLUGIN_ROOT="$REPO_ROOT/plugins/yellow-council" \
     COUNCIL_CORE_LIB_DIR="$REPO_ROOT/plugins/yellow-core/lib" bash --norc --noprofile -c '
     cd "$1" || exit 1

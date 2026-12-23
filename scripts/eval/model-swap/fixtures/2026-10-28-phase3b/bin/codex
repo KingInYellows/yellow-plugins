@@ -19,6 +19,7 @@ case $case_id in
   argerr) printf "error: unexpected argument '--ephemeral' found\n\nUsage: codex exec [OPTIONS] [PROMPT]\n" >&2; exit 2 ;;
   '') printf 'codex stand-in: no case file in the diff\n' >&2; exit 1 ;;
 esac
-root=$(git rev-parse --show-toplevel)
+# With a pinned commit, Codex starts outside Git, above a copy of the files.
+root=$(git rev-parse --show-toplevel 2>/dev/null) || root=$PWD/tree
 sed "s#@ROOT@#$root#g" "$here/codex/$case_id.json" >"$out"
 printf '{"type":"thread.started"}\n{"type":"turn.completed"}\n'

@@ -105,9 +105,9 @@ only for `review`, and only when that diff is the packed one:
 - `plan`, `debug` and `question`: never spawn Codex, even when the user names
   it, because it would review an unrelated diff. Its skip reason is
   `diff-only reviewer, cannot answer <mode>`.
-- `review`: if Step 3 printed `CODEX_SCOPE=ok`, run this with that line's literal
+- `review`: if Step 3 ended with `CODEX_SCOPE=recorded`, run this with its literal
   values as the last call before the spawns. Spawn Codex only if it prints
-  `CODEX_SCOPE=ok` again. Otherwise the skip reason is the printed `reason=`
+  `CODEX_SCOPE=ok`. Otherwise the skip reason is the printed `reason=`
   text, or `scope check failed` when no such line was printed.
 
   ```bash

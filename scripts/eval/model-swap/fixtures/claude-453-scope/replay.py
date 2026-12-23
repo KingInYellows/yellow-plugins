@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -29,7 +30,7 @@ FILES = CASES[0]["files"]
 PLANT = FILES["src/codex_case_findings.py"].splitlines()[5]
 TOOLS = (
     "git awk jq bash env grep sed head tail wc tr rm mktemp ln "
-    "cut timeout cp dirname cat sort cmp"
+    "cut timeout cp dirname cat sort cmp mkdir"
 ).split()
 PROSE = (
     "`plan`, `debug` and `question`: never spawn Codex, even when the user names",
@@ -56,6 +57,8 @@ class Replay:
         self.repo = self.work / "repo"
         self.log = self.work / "calls"
         self.capture = self.log.with_suffix(".diff")
+        self.queue = self.log.with_suffix(".queue")
+        self.gate = SCOPE
         self.failures = []
         tools = self.work / "bin"
         tools.mkdir()
@@ -129,10 +132,11 @@ class Replay:
         return found[1].decode()
 
     def scope(self, *args):
-        """Run the scope script; the literal values of an ok line, else None."""
-        line = self.run("bash", str(SCOPE), *args).stdout.decode()
+        """Run the scope script; the literal values its step prints, else None."""
+        passed = {"start": "started", "record": "recorded", "check": "ok"}[args[0]]
+        line = self.run("bash", str(self.gate), *args).stdout.decode()
         found = re.fullmatch(
-            r"CODEX_SCOPE=ok base=(\w+) head=(\w+) diff=(\w+) tree=(\w+)\n", line
+            rf"CODEX_SCOPE={passed} base=(\w+) head=(\w+) diff=(\w+) tree=(\w+)\n", line
         )
         assert found or line.startswith("CODEX_SCOPE=skip reason=")
         return found and found.groups()
@@ -206,7 +210,7 @@ class Replay:
         if counted:
             os.unlink(fenced)
         else:
-            self.run("bash", str(SCOPE), "discard", Path(fenced).stem[-6:])
+            self.run("bash", str(self.gate), "discard", Path(fenced).stem[-6:])
         assert not os.path.exists(fenced)
         return counted
 
@@ -275,6 +279,8 @@ def check_moves(replay, authorized):
         "tree-moved-during-codex", target, authorized, counted=False, during=edit
     )
     replay.expect("tree-dirty-throughout", target, authorized)
+    if replay.queue.read_text() != FILES["src/queue.py"]:
+        replay.failures.append("codex-read-the-checkout")
     restore()
     replay.expect("tree-moved-while-packing", target, None, building=edit)
     restore()
@@ -303,6 +309,23 @@ def check_moves(replay, authorized):
     replay.expect("truncated-pack", target, None)
 
 
+def check_installed(replay, authorized):
+    """The gate looks at the yellow-codex installed next to yellow-council."""
+    cache = replay.work / "cache"
+    council = cache / "yellow-council/9.0.0"
+    shutil.copytree(COUNCIL / "lib", council / "lib")
+    replay.gate = council / "lib/codex-scope.sh"
+    replay.expect("codex-not-installed", replay.target, None)
+    agents = cache / "yellow-codex/4.0.0/agents/review"
+    agents.mkdir(parents=True)
+    reviewer = agents / "codex-reviewer.md"
+    reviewer.write_text(CHILD.replace("RUN_DIR", "OTHER_DIR"))
+    replay.expect("codex-too-old", replay.target, None)
+    reviewer.write_text(CHILD)
+    replay.expect("codex-current", replay.target, authorized)
+    replay.gate = SCOPE
+
+
 def main(folder):
     fanout = (STEPS / "fan-out.md").read_text()
     for sentence in PROSE:
@@ -316,6 +339,7 @@ def main(folder):
     replay.expect("main-fallback", replay.main, replay.diff(replay.main))
     replay.expect("empty", replay.head, None)
     check_modes(replay)
+    check_installed(replay, authorized)
     check_moves(replay, authorized)
     return replay.failures
 

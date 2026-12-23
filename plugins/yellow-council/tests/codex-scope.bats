@@ -38,16 +38,16 @@ write_pack() {
 
 start() { bash "$SCOPE" start "$BASE" "$HEAD_OID"; }
 
-# values <ok-line> — the four literals of that line.
-values() { printf '%s\n' "$1" | sed -E 's/^CODEX_SCOPE=ok//; s/ [a-z]+=/ /g'; }
+# values <line> — the four literals of that line.
+values() { printf '%s\n' "$1" | sed -E 's/^CODEX_SCOPE=[a-z]+//; s/ [a-z]+=/ /g'; }
 
-# record — run it with what `start` prints now, or with the ok line in $1.
+# record — run it with what `start` prints now, or with the line in $1.
 record() {
   # shellcheck disable=SC2046
   bash "$SCOPE" record $(values "${1:-$(start)}") "$PACK"
 }
 
-# recheck — run `check` with the values of the recorded ok line in $line.
+# recheck — run `check` with the values of the recorded line in $line.
 recheck() {
   # shellcheck disable=SC2046
   bash "$SCOPE" check $(values "$line")
@@ -60,14 +60,15 @@ assert_skip() {
 
 @test "record and check agree while nothing changes" {
   line=$(record)
-  [[ "$line" == "CODEX_SCOPE=ok base=$BASE head=$HEAD_OID diff="*" tree="* ]]
+  [[ "$line" == "CODEX_SCOPE=recorded base=$BASE head=$HEAD_OID diff="*" tree="* ]]
   run recheck
-  [ "$output" = "$line" ]
+  [ "$output" = "CODEX_SCOPE=ok${line#*=recorded}" ]
 }
 
 @test "record skips when a file or HEAD changed while the pack was built" {
   begun=$(start)
-  [ "$(record "$begun")" = "$begun" ]
+  [[ "$begun" == "CODEX_SCOPE=started "* ]]
+  [ "$(record "$begun")" = "CODEX_SCOPE=recorded${begun#*=started}" ]
   printf 'edit\n' >> change
   run record "$begun"
   assert_skip "working tree"
@@ -80,7 +81,7 @@ assert_skip() {
 @test "a pack that lost trailing whitespace still matches" {
   sed -i -E 's/[[:space:]]+$//' "$PACK"
   run record
-  [[ "$output" == "CODEX_SCOPE=ok "* ]]
+  [[ "$output" == "CODEX_SCOPE=recorded "* ]]
 }
 
 @test "record skips a pack with a missing, changed or interrupted diff" {
@@ -115,6 +116,34 @@ assert_skip() {
   assert_skip "truncated"
 }
 
+@test "start skips a missing or older yellow-codex, in the installed layout" {
+  local market="$BATS_TEST_TMPDIR/market" agents
+  export CLAUDE_CONFIG_DIR="$BATS_TEST_TMPDIR/config"
+  mkdir -p "$market/yellow-council/9.0.0"
+  cp -R "$BATS_TEST_DIRNAME/../lib" "$market/yellow-council/9.0.0/lib"
+  SCOPE="$market/yellow-council/9.0.0/lib/codex-scope.sh"
+  run start
+  assert_skip "yellow-codex not installed"
+  agents="$market/yellow-codex/4.0.0/agents/review"
+  mkdir -p "$agents"
+  # It pins the diff, but Codex reads the live files.
+  printf "DIFF_ID=''\n" > "$agents/codex-reviewer.md"
+  run start
+  assert_skip "too old to pin the files"
+  agents="$market/yellow-codex/4.1.0/agents/review"
+  mkdir -p "$agents"
+  cp "$ROOT/plugins/yellow-codex/agents/review/codex-reviewer.md" "$agents/"
+  run start
+  [[ "$output" == "CODEX_SCOPE=started "* ]]
+  # The active install decides, not the newest folder in the cache.
+  command -v jq >/dev/null || skip "jq not installed"
+  mkdir -p "$CLAUDE_CONFIG_DIR/plugins"
+  printf '{"plugins":{"yellow-codex@market":[{"scope":"user","installPath":"%s"}]}}\n' \
+    "$market/yellow-codex/4.0.0" > "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+  run start
+  assert_skip "too old to pin the files"
+}
+
 @test "check skips after HEAD or the working tree moves" {
   line=$(record)
   printf 'edit\n' >> change
@@ -122,7 +151,7 @@ assert_skip() {
   assert_skip "working tree"
   git checkout -q -- change
   run recheck
-  [ "$output" = "$line" ]
+  [ "$output" = "CODEX_SCOPE=ok${line#*=recorded}" ]
   commit later
   run recheck
   assert_skip "HEAD moved"
@@ -140,7 +169,7 @@ assert_skip() {
   mkdir -p sub
   cd sub
   line=$(record)
-  [[ "$line" == "CODEX_SCOPE=ok "* ]]
+  [[ "$line" == "CODEX_SCOPE=recorded "* ]]
   printf 'local\n' > 'old name'
   run recheck
   assert_skip "deletes still exists"
