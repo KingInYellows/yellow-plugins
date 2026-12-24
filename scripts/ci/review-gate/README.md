@@ -44,9 +44,10 @@ skipped, and so is any run when the secret is missing.
    comment that starts with `<!-- yellow-review:review-gate-ci -->`, and skips
    when the PR head has moved past the reviewed commit. It then adds or removes
    the `review-gate-not-run` label (below), creating the label if the repository
-   lost it. When the job stopped before `prepare` finished there is no artifact,
-   and `post` builds the "not reviewed" comment from the job's `REPO`, `PR` and
-   `HEAD` variables instead.
+   lost it. When the artifact is missing, could not be downloaded or has no
+   comment (the job stopped partway), `post` builds the "not reviewed" comment
+   from the job's `REPO`, `PR` and `HEAD` variables instead. A cancelled run
+   posts nothing.
 
 A result is `complete` only when the eval would grade it. A hunter that returned
 `null` (in `-p`, a usage-limit wait fails the agent instead of pausing) or a
@@ -63,9 +64,13 @@ matches Claude Code's exhaustion message ("You've hit your weekly limit · reset
 under a second at zero cost. `no-model-call` is any other stop with no turns and
 no cost, such as an expired token. `no-reviewer` is a workflow that finished
 with every hunter failed, most often a limit reached mid-run. `setup` is a job
-that left no artifact. The job writes an `::error` annotation, the comment opens
-with "not reviewed", and in advisory mode the `comment` job adds the
-`review-gate-not-run` label. A later run that reviews the PR removes it, so
+that left no usable artifact. `download` is a finished review whose artifact the
+`comment` job could not fetch; that job then fails, so "Re-run failed jobs"
+fetches it again. The comment opens with "not reviewed", and in advisory mode
+the `comment` job adds the `review-gate-not-run` label. `run` writes an
+`::error` annotation for its own causes, and `post` writes the one for `setup`
+and `download`; in shadow mode a `setup` failure shows only as the failed step.
+A later run that reviews the PR removes it, so
 `is:pr is:merged label:review-gate-not-run` lists PRs that merged without a
 review. On 2026-12-13 every run failed this way and PRs #2026 to #2038 merged
 with only "claude exited 1" to show for it.

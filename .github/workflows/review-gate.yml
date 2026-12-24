@@ -142,11 +142,12 @@ jobs:
 
   # advisory only: edit the one sticky comment. This job runs no model and
   # reads only the rendered comment and meta from the artifact. It also runs
-  # when the review job failed before it uploaded one, to say so on the PR.
+  # when the review job failed before it uploaded one, to say so on the PR, but
+  # not when the run was cancelled: a newer run or a person took over.
   comment:
     needs: review-gate
     if: >-
-      always() &&
+      !cancelled() &&
       (needs.review-gate.outputs.ran == 'true' || needs.review-gate.result == 'failure') &&
       vars.REVIEW_GATE_MODE == 'advisory'
     runs-on: ubuntu-latest
@@ -163,7 +164,11 @@ jobs:
           persist-credentials: false
           sparse-checkout: scripts/ci/review-gate
 
+      # A failed download must not skip the post step, which reports it and
+      # then fails the job.
       - name: Download the result
+        id: download
+        continue-on-error: true
         if: needs.review-gate.outputs.artifact != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -173,7 +178,8 @@ jobs:
       - name: Post the sticky comment
         env:
           GH_TOKEN: ${{ github.token }}
-          # post names the PR from these when the job left no artifact.
+          DOWNLOAD: ${{ steps.download.outcome }}
+          # post names the PR from these when the artifact is missing or unusable.
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           HEAD: ${{ github.event.pull_request.head.sha }}

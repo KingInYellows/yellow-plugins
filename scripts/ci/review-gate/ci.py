@@ -5,7 +5,7 @@ CI (plans/risk-tiered-review-pipeline.md, Phase 3; CLAUDE-235).
   ci.py prepare --work DIR --pr-dir DIR --repo O/N --pr N --base SHA --head SHA --policy-ref SHA
   ci.py run     --work DIR [--claude BIN] [--model M] [--timeout S]
   ci.py render  --work DIR --mode shadow|advisory [--run-url URL]
-  ci.py post    --work DIR   (REPO, PR, HEAD and RUN_URL from the environment)
+  ci.py post    --work DIR   (REPO, PR, HEAD, RUN_URL and DOWNLOAD from the environment)
 
 The reviewer (plugins, this script, the risk policy and REVIEW.md) comes from
 the default branch, so a pull request cannot weaken its own review. The run
@@ -14,9 +14,9 @@ headless_argv), so CI runs the reviewer the eval scores. Only `post` touches
 GitHub, and the `claude` run never sees a GitHub token.
 
 A result is `complete` only when the eval would grade it: a hunter that
-returned null (a usage-limit failure in `-p`), an empty run or a malformed
-result is `incomplete`, never clean, and a run where every hunter failed is
-`error`. The review never approves or blocks.
+returned null (a usage-limit failure in `-p`) or a malformed result is
+`incomplete`, never clean, and a run where every hunter failed is `error`
+(cause `no-reviewer`). The review never approves or blocks.
 Stdlib only.
 """
 import argparse
@@ -221,6 +221,8 @@ NOT_REVIEWED = {
                    "is the usual reason. Re-run the failed job after the limit resets.",
     "setup": "The job stopped before the review started, or its result was not uploaded. "
              "Re-run the failed job.",
+    "download": "The review job finished, but its result could not be downloaded, so no finding is "
+                "shown. Re-run the failed comment job.",
 }
 
 
@@ -406,11 +408,9 @@ def run_link(run_url):
     return ""
 
 
-def render(work, mode, run_url=None):
-    meta = read_json(os.path.join(work, "meta.json"))
-    result_path = os.path.join(work, "result.json")
-    result = read_json(result_path) if os.path.exists(result_path) else {
-        "status": "error", "reason": "the run step did not finish", "workflow": None, "cli": {}}
+def comment_body(meta, result, mode, run_url=None):
+    """The comment for one result. `meta` has no `risk` when `post` stands in
+    for a job whose artifact is missing or unusable."""
     wf = result.get("workflow") if isinstance(result.get("workflow"), dict) else {}
     # A malformed result is already incomplete; never let its shape crash the
     # report that says so.
@@ -418,10 +418,12 @@ def render(work, mode, run_url=None):
     by = {d: [f for f in findings if f.get("display") == d] for d in ("Important", "Nit", "Pre-existing")}
     cov = wf.get("coverage") if isinstance(wf.get("coverage"), dict) else {}
     status = result["status"]
-    risk = meta["risk"]
+    risk = meta.get("risk")
     out = [MARKER, "### review-gate (%s)" % mode, ""]
-    out.append("**Head:** `%s` · **Risk tier:** `%s` · **Hunters:** %s"
-               % (meta["head"][:12], risk["tier"], ", ".join("`%s`" % n for n in meta["include"])))
+    out.append("**Head:** `%s`" % meta["head"][:12])
+    if risk:
+        out[-1] += (" · **Risk tier:** `%s` · **Hunters:** %s"
+                    % (risk["tier"], ", ".join("`%s`" % n for n in meta["include"])))
     out.append("")
     if status == "complete":
         out.append("**Result:** %d Important, %d Nit, %d Pre-existing; %d dropped by vote; %s agents."
@@ -454,17 +456,29 @@ def render(work, mode, run_url=None):
         if len(rows) > MAX_ROWS:
             out.append("")
             out.append("%d more in the run's artifact." % (len(rows) - MAX_ROWS))
-    out += ["", "_Advisory only: this review never approves or blocks a merge. Findings come from "
-            "the default branch's reviewer; the full JSON is in the run's `review-gate` artifact._"]
+    out += ["", "_Advisory only: this review never approves or blocks a merge.%s_"
+            % (" Findings come from the default branch's reviewer; the full JSON is in the run's "
+               "`review-gate` artifact." if risk else "")]
     out[-1] += run_link(run_url)
-    status_obj = {"head": meta["head"], "tier": risk["tier"], "status": status,
+    status_obj = {"head": meta["head"], "tier": risk["tier"] if risk else None, "status": status,
                   "important": len(by["Important"]) if status != "error" else None}
     if status == "error" and result.get("cause") in NOT_REVIEWED:
         status_obj["cause"] = result["cause"]
     out += ["", "<!-- review-gate-status %s -->" % json.dumps(status_obj, sort_keys=True)]
-    body = "\n".join(out) + "\n"
+    return "\n".join(out) + "\n"
+
+
+def write_comment(work, body):
     with open(os.path.join(work, "comment.md"), "w", encoding="utf-8") as handle:
         handle.write(body)
+
+
+def render(work, mode, run_url=None):
+    result_path = os.path.join(work, "result.json")
+    result = read_json(result_path) if os.path.exists(result_path) else {
+        "status": "error", "reason": "the run step did not finish", "workflow": None, "cli": {}}
+    body = comment_body(read_json(os.path.join(work, "meta.json")), result, mode, run_url)
+    write_comment(work, body)
     sys.stdout.write(body)
     return 0
 
@@ -475,31 +489,40 @@ def gh(*args):
     return subprocess.run(["gh", "api", *args], capture_output=True, text=True, check=True).stdout
 
 
-def setup_failure(work, repo, pr, head, run_url=None):
-    """Stand in for the artifact of a job that stopped before `prepare`
-    finished (checkout, CLI install, a bad diff): there is no meta.json to
-    render from, but the PR still went unreviewed."""
+def usable(path):
+    return os.path.isfile(path) and os.path.getsize(path) > 0
+
+
+def stand_in(work, cause, reason, repo, pr, head, run_url=None):
+    """Replace a missing or unusable artifact with an `error` result, so the
+    comment and the label both say the PR went unreviewed. The job's own
+    variables name the PR, because the artifact may be cut short."""
     if not (REPO_NAME.match(repo or "") and pr and SHA.match(head or "")):
-        sys.exit("post: no meta.json in the work dir; set REPO, PR and HEAD")
+        sys.exit("post: %s; set REPO, PR and HEAD" % reason)
+    meta = {"repo": repo, "pr": pr, "head": head}
+    result = {"status": "error", "cause": cause, "reason": reason, "workflow": None, "cli": {}}
     os.makedirs(work, exist_ok=True)
-    write_json(os.path.join(work, "meta.json"), {"repo": repo, "pr": pr, "head": head})
-    status = {"head": head, "tier": None, "status": "error", "important": None, "cause": "setup"}
-    with open(os.path.join(work, "comment.md"), "w", encoding="utf-8") as handle:
-        handle.write("\n".join([
-            MARKER, "### review-gate (advisory)", "", "**Head:** `%s`" % head[:12], "",
-            ":warning: **Result: not reviewed.** %s%s" % (NOT_REVIEWED["setup"], run_link(run_url)), "",
-            "<!-- review-gate-status %s -->" % json.dumps(status, sort_keys=True)]) + "\n")
+    write_json(os.path.join(work, "meta.json"), meta)
+    write_json(os.path.join(work, "result.json"), result)
+    write_comment(work, comment_body(meta, result, "advisory", run_url))
+    print("::error title=review-gate did not review this PR::%s"
+          % annotation("%s Cause: %s" % (NOT_REVIEWED[cause], reason)))
 
 
-def post(work, repo=None, pr=None, head=None, run_url=None):
+def post(work, repo=None, pr=None, head=None, run_url=None, download=None):
     """Create or edit the one sticky comment, found by its marker among this
     workflow's own comments. Skipped when the PR head moved on: a newer run
-    owns the comment then."""
-    if not os.path.exists(os.path.join(work, "meta.json")):
-        setup_failure(work, repo, pr, head, run_url)
+    owns the comment then. A failed download returns 1 so that "Re-run failed
+    jobs" picks this job up; the review job itself may have passed."""
+    body_path = os.path.join(work, "comment.md")
+    if download == "failure":
+        stand_in(work, "download", "the artifact download failed", repo, pr, head, run_url)
+    elif not usable(os.path.join(work, "meta.json")):
+        stand_in(work, "setup", "the job left no result", repo, pr, head, run_url)
+    elif not usable(body_path):
+        stand_in(work, "setup", "the job stopped before it wrote its comment", repo, pr, head, run_url)
     meta = read_json(os.path.join(work, "meta.json"))
     repo, pr = meta["repo"], meta["pr"]
-    body_path = os.path.join(work, "comment.md")
     current = gh("repos/%s/pulls/%d" % (repo, pr), "--jq", ".head.sha").strip()
     if current != meta["head"]:
         print("post: PR head is now %s, not %s; leaving the comment to the newer run"
@@ -517,7 +540,7 @@ def post(work, repo=None, pr=None, head=None, run_url=None):
            "--jq", ".id")
         print("post: created the comment")
     label_not_reviewed(work, repo, pr)
-    return 0
+    return 1 if download == "failure" else 0
 
 
 def reviewed_something(result):
@@ -533,15 +556,22 @@ def reviewed_something(result):
 
 
 def add_label(repo, pr):
-    """Add NOT_REVIEWED_LABEL, creating it first when the repository lost it."""
+    """Add NOT_REVIEWED_LABEL, creating it when the repository lost it. Another
+    PR's run may create it first, which is as good as creating it here. Any
+    other create failure reports the error that adding the label gave."""
     add = ("-X", "POST", "repos/%s/issues/%d/labels" % (repo, pr),
            "-f", "labels[]=" + NOT_REVIEWED_LABEL, "--jq", ".[].name")
     try:
         gh(*add)
-    except subprocess.CalledProcessError:
-        gh("-X", "POST", "repos/%s/labels" % repo, "-f", "name=" + NOT_REVIEWED_LABEL,
-           "-f", "color=d93f0b", "-f", "description=The latest review-gate run reviewed nothing",
-           "--jq", ".name")
+    except subprocess.CalledProcessError as add_error:
+        try:
+            gh("-X", "POST", "repos/%s/labels" % repo, "-f", "name=" + NOT_REVIEWED_LABEL,
+               "-f", "color=d93f0b", "-f", "description=The latest review-gate run reviewed nothing",
+               "--jq", ".name")
+        except subprocess.CalledProcessError as create_error:
+            # gh prints the response body, which holds the error code, on stdout.
+            if "already_exists" not in (create_error.stdout or ""):
+                raise add_error from create_error
         gh(*add)
 
 
@@ -599,7 +629,7 @@ def main(argv=None):
     env = os.environ
     pr = env.get("PR", "")
     return post(work, env.get("REPO"), int(pr) if pr.isdecimal() else None, env.get("HEAD"),
-                env.get("RUN_URL"))
+                env.get("RUN_URL"), env.get("DOWNLOAD"))
 
 
 if __name__ == "__main__":
