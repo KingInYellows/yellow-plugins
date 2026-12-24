@@ -313,7 +313,7 @@ yellow_ruvector_claim_pid() {
   (
     cd -- "$1" || exit 1
     set -C
-    exec 3> "$1/pid" || exit 1
+    exec 3> pid || exit 1
     printf '%s' "$2" >&3 || { rm -f pid; exit 2; }
     [ -e pid ]
   ) 2>/dev/null

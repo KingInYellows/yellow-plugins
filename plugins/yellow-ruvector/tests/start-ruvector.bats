@@ -842,6 +842,18 @@ SH
   [ "$status" -eq 0 ]
 }
 
+@test "claim_pid without hard links never creates its pid in a later lock" {
+  run bash -c '
+    . "$1"; d="$2/x.lock"; mkdir "$d"
+    ln() { return 1; }
+    # A waiter reaps the lock, and the next caller makes its own, right after
+    # the claimant has entered the directory.
+    cd() { builtin cd "$@" && rmdir "$d" && mkdir "$d"; }
+    yellow_ruvector_claim_pid "$d" "$$"; rc=$?
+    [ "$rc" -eq 1 ] && [ -d "$d" ] && [ ! -e "$d/pid" ]' _ "$PLUGIN/lib/install-ruvector.sh" "$(mktemp -d "$BATS_TEST_TMPDIR/c.XXXXXX")"
+  [ "$status" -eq 0 ]
+}
+
 @test "a lock taken as soon as the pid is gone keeps its own pid and stamp" {
   run bash -c '
     . "$1"; d="$2/x.lock"; mkdir "$d"
