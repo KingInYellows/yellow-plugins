@@ -87,7 +87,7 @@ fi
   # once the parent is gone, so that it can never write after the release. The
   # hook timeout ends the parent long before the 60 s limit, which is for a pid
   # that the OS has reused.
-  me=${BASHPID:-$(sh -c 'echo "$PPID"')}
+  me=${BASHPID:-$(exec sh -c 'echo "$PPID"')} # bash 3.2 has no BASHPID.
   tries=0 gone=
   until [ "$(cat "${CLAUDE_PLUGIN_DATA}/.install.lock/pid" 2>/dev/null)" = "$me" ]; do
     [ -z "$gone" ] || exit 0
