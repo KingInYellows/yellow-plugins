@@ -159,10 +159,10 @@ row's id.
 
 `cases/examples/` holds two files marked `"example": true` that only show the
 format. Their SHAs are made up; `prepare` loads them only with `--examples` and
-a real case must never set `example`. The December 12 corpus has 19 confirmed
-cases. Three of them (`1645-`, `1648-`, `1649-`) point at intermediate PR
-commits that are not on `main`; if `prepare` says a commit is missing, fetch it
-by SHA (`git fetch origin <sha>`).
+a real case must never set `example`. The December 24 corpus has 22 confirmed
+cases. Six of them (`1645-`, `1648-`, `1649-runs-`, `2079-`, `2127-`, `2196-`)
+point at intermediate PR commits that are not on `main`; if `prepare` says a
+commit is missing, fetch it by SHA (`git fetch origin <sha>`).
 
 ## Adding a case: harvest, confirm, write
 
@@ -496,7 +496,7 @@ expanded the following **requested** eval rosters. No row excluded a reviewer.
 ### Promotion remains gated
 
 Run the [eval gate](../../../CONTRIBUTING.md#eval-gate) at a fixed revision with
-19 incidents (22 goldens) and 10 controls. Register the two baseline rates,
+22 incidents (25 goldens) and 10 controls. Register the two baseline rates,
 noise floor, pass bar, repetitions and result directory in the PR before editing
 the default. The single December 10 pass omitted the new yellow-goal case. It
 cannot establish the floor. Use separate directories for each repetition.
