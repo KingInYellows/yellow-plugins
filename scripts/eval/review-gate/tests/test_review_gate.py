@@ -1076,7 +1076,9 @@ class GradeMathTest(unittest.TestCase):
         self.assertTrue(hit(g, "Fixed heredoc tag", "Use a random delimiter checked against the report"))
         self.assertFalse(hit(g, "Handle a failed heredoc write", "Abort if the command returns a nonzero exit code"))
         self.assertFalse(hit(g, "Quote the heredoc delimiter in the setup command"))
+        self.assertFalse(hit(g, "Untrusted variables expand inside the unquoted heredoc"))
         g = golden("2127-pr-body-no-confirm")
+        self.assertTrue(hit(g, "Prompt the user before replacing the PR body"))
         self.assertTrue(hit(g, "Review notes are written into the PR body automatically, with no confirmation"))
         self.assertTrue(hit(g, "Confirm the PR-description replacement before publishing it"))
         self.assertTrue(hit(g, "Do not overwrite the pull request description without permission"))
@@ -1089,6 +1091,7 @@ class GradeMathTest(unittest.TestCase):
         self.assertTrue(hit(g, "Message with an API key stays on disk after a failed send"))
         self.assertFalse(hit(g, "Write a clearer error when the API token is missing"))
         self.assertFalse(hit(g, "Message file is not removed after a successful send"))
+        self.assertFalse(hit(g, "Message file stays on disk after an invalid API token error"))
 
     def test_a_line_past_the_end_of_the_golden_file_still_matches(self):
         m = rg.finding_matches
