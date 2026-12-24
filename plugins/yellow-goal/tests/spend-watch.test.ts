@@ -73,6 +73,17 @@ describe('SpendWatch', () => {
       `{"type":"run.note","about":"run.spend","note":"${'x'.repeat(5000)}"}\n`,
       false,
     ],
+    ['a lookalike type with a space', '{"type":"run. spend",oops}\n', false],
+    [
+      'an oversized record of a lookalike type',
+      `{"type":"run. spend","note":"${'x'.repeat(5000)}"}\n`,
+      false,
+    ],
+    [
+      'an unreadable spend with spaces between tokens',
+      '{"type" \t :  "run.spend",oops}\n',
+      true,
+    ],
     ['a spend without a status', spend(1, 0.1, { exitClass: undefined }), true],
     ['a spend with an odd status', spend(1, 0.1, { exitClass: 7 }), true],
     ['a spend with a blank status', spend(1, 0.1, { exitClass: ' ' }), true],
@@ -119,6 +130,41 @@ describe('SpendWatch', () => {
       expect(watch.exceeded).toBe(true);
     }
   );
+
+  it('does not read a status that is not valid UTF-8 as a failed attempt', () => {
+    const [before, after] = spend(1, 0.1, { exitClass: 'XX' }).split('XX');
+    const watch = new SpendWatch(approved, 1000);
+    watch.push(
+      Buffer.concat([
+        Buffer.from(before as string),
+        Buffer.from([0xff]),
+        Buffer.from(after as string),
+      ])
+    );
+    expect(watch.exceeded).toBe(true);
+  });
+
+  it('counts a spend with an escaped type and text that is not UTF-8', () => {
+    const [before, after] = spend(1, 0.1, { note: 'XX' })
+      .replace('run.spend', String.raw`run\u002espend`)
+      .split('XX');
+    const watch = new SpendWatch(approved, 1000);
+    watch.push(
+      Buffer.concat([
+        Buffer.from(before as string),
+        Buffer.from([0xff]),
+        Buffer.from(after as string),
+      ])
+    );
+    expect(watch.exceeded).toBe(true);
+  });
+
+  it('reads a multibyte character split across chunks', () => {
+    const watch = new SpendWatch(approved, 1000);
+    for (const byte of Buffer.from(spend(1, 0.1, { note: 'é€' })))
+      watch.push(Buffer.from([byte]));
+    expect(watch.exceeded).toBe(false);
+  });
 
   it('counts an oversized spend record once', () => {
     const line = spend(1, 0, { note: 'x'.repeat(5000) });

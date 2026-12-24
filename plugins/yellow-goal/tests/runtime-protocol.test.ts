@@ -13,10 +13,11 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GoalEngineError } from '../src/errors.js';
 import { PINNED_ENGINE_VERSION } from '../src/pin.js';
+import { RealRunStreamValidator } from '../src/provider-protocol.js';
 import {
   realRunConsumerDeadlineMs,
   runReal,
@@ -935,6 +936,90 @@ describe('runReal — deadline and child environment', () => {
       refusalCode,
       refusalMessage: 'approval file is missing [REDACTED]',
     });
+  });
+
+  it.each(['version', 'capabilities', 'run manifest'])(
+    'keeps the forwarded API key out of a failed %s step',
+    async (verb) => {
+      const deps = realDeps({ ANTHROPIC_API_KEY: 'plain-test-key' });
+      const err = await expectGoalError(
+        runReal(
+          {
+            ...deps,
+            childEnvOverride: {
+              ...deps.childEnvOverride,
+              FAKE_PROVIDER_LEAK_VERB: verb,
+            },
+          },
+          realInput({ authMode: 'api-key' })
+        ),
+        'GOAL_ENGINE_FAILED'
+      );
+      expect(err.message).toBe('INTERNAL: rejected [REDACTED]');
+      expect(err.recoveryAction).not.toContain('spend ledger');
+    }
+  );
+
+  it.each([
+    ['wait', 'cancel', 'GOAL_PROTOCOL_TRANSPORT'],
+    ['wait', 'deadline', 'GOAL_PROTOCOL_TRANSPORT'],
+    ['wait-before-start', 'cancel', 'GOAL_RUN_CANCELLED'],
+    ['wait-before-start', 'deadline', 'GOAL_RUN_DEADLINE_EXCEEDED'],
+  ])(
+    'never advises a retry when a started approved run ends early (%s, %s)',
+    async (mode, cause, code) => {
+      const controller = new AbortController();
+      const promise = runReal(
+        realDeps(),
+        realInput({
+          approvalPath: path.join(scratchBase, `mode-${mode}.json`),
+          signal: controller.signal,
+          ...(cause === 'deadline' ? { deadlineMs: 2500 } : {}),
+        })
+      );
+      const checked = expectGoalError(promise, code);
+      if (cause === 'cancel') {
+        // `run` is only marked ready by the approved run, not the manifest.
+        await waitUntilInvoked('run');
+        controller.abort();
+      }
+      const err = await checked;
+      expect(err.toJson()).toMatchObject({
+        retryable: false,
+        recoveryAction: expect.stringContaining('Do not retry'),
+        localCause: cause === 'cancel' ? 'caller-cancelled' : 'deadline',
+        engineStderr: 'RUN_CANCELLED: the run was cancelled',
+      });
+    }
+  );
+
+  it('keeps the approved-run advice for an unexpected error', async () => {
+    const finish = vi
+      .spyOn(RealRunStreamValidator.prototype, 'finish')
+      .mockImplementation(() => {
+        throw new TypeError('unexpected');
+      });
+    try {
+      const err = await expectGoalError(
+        runReal(realDeps(), realInput()),
+        'GOAL_ENGINE_FAILED'
+      );
+      expect(err.message).toBe('unexpected');
+      expect(err.recoveryAction).toContain('Do not retry');
+    } finally {
+      finish.mockRestore();
+    }
+  });
+
+  it('does not claim a used approval when the run was never started', async () => {
+    const err = await expectGoalError(
+      runReal(realDeps(), realInput({ approvalPath: '--yes' })),
+      'GOAL_INVALID_INPUT'
+    );
+    expect(err.recoveryAction).not.toContain('Do not retry');
+    expect(readCapture().some((c) => c.argv.includes('--approval'))).toBe(
+      false
+    );
   });
 
   it('gives only the approved run 30 s between SIGTERM and SIGKILL', async () => {

@@ -309,6 +309,57 @@ describe('spawnProtocolChild', () => {
     });
   });
 
+  it('does not call a running child unrunnable when a kill fails', async () => {
+    const onSpawned = vi.fn();
+    const controller = new AbortController();
+    const promise = spawnProtocolChild({
+      bin: process.execPath,
+      argv: ['-e', 'setInterval(() => {}, 1000)'],
+      env: process.env,
+      deadlineAt: farFutureDeadline(),
+      signal: controller.signal,
+      limits: GENEROUS_LIMITS,
+      onSpawned,
+    });
+    const child = spawned.last as ChildProcess;
+    const kill = vi.spyOn(child, 'kill').mockImplementation(() => {
+      const error = Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
+      child.emit('error', error);
+      return false;
+    });
+    const setTimer = vi.spyOn(globalThis, 'setTimeout');
+    try {
+      controller.abort();
+      // Nothing would clear a kill timer that is armed after settlement.
+      expect(setTimer).not.toHaveBeenCalled();
+      await expect(promise).rejects.toMatchObject({
+        code: 'GOAL_PROTOCOL_TRANSPORT',
+        message: expect.stringContaining('may still be running: kill EPERM'),
+      });
+      expect(onSpawned).toHaveBeenCalledTimes(1);
+    } finally {
+      setTimer.mockRestore();
+      kill.mockRestore();
+      child.kill('SIGKILL');
+    }
+  });
+
+  it('does not report a start when the binary cannot be spawned', async () => {
+    const onSpawned = vi.fn();
+    await expect(
+      spawnProtocolChild({
+        bin: '/nonexistent/goal-gen',
+        argv: [],
+        env: process.env,
+        deadlineAt: farFutureDeadline(),
+        signal: neverAbortingSignal(),
+        limits: GENEROUS_LIMITS,
+        onSpawned,
+      })
+    ).rejects.toMatchObject({ code: 'GOAL_ENGINE_MISSING' });
+    expect(onSpawned).not.toHaveBeenCalled();
+  });
+
   it('rejects with GOAL_ENGINE_MISSING when the binary does not exist', async () => {
     await expect(
       spawnProtocolChild({

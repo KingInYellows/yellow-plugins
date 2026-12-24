@@ -4,6 +4,7 @@ import {
   GoalEngineError,
   redactSecrets,
   describeEngineStderr,
+  toGoalError,
   type GoalErrorLocalCause,
 } from './errors.js';
 import { PINNED_ENGINE_VERSION } from './pin.js';
@@ -643,6 +644,7 @@ async function runStubPhases(
       signal: versionResult.signal,
       stdout: versionResult.stdout,
       stderr: versionResult.stderr,
+      env,
     });
   }
   const engineVersion = validateVersionProbe(
@@ -668,6 +670,7 @@ async function runStubPhases(
       signal: capabilitiesResult.signal,
       stdout: capabilitiesResult.stdout,
       stderr: capabilitiesResult.stderr,
+      env,
     });
   }
   const capabilities = validateCapabilities(
@@ -782,6 +785,7 @@ async function runStubPhases(
         signal: runResult.signal,
         stdout: Buffer.alloc(0),
         stderr: runResult.stderr,
+        env,
       });
     }
     validator.finish();
@@ -1131,9 +1135,13 @@ async function runRealInScratch(
       approvedRun
     );
   } catch (err) {
-    throw approvedRun.started && err instanceof GoalEngineError
-      ? err.afterApprovedStart(approvedRun.engineStderr)
-      : err;
+    if (!approvedRun.started) throw err;
+    // An unexpected error must not hide that the approval may be used.
+    const failure =
+      err instanceof GoalEngineError
+        ? err
+        : new GoalEngineError('GOAL_ENGINE_FAILED', toGoalError(err).message);
+    throw failure.afterApprovedStart(approvedRun.engineStderr);
   } finally {
     input.signal?.removeEventListener('abort', onCallerAbort);
   }
@@ -1175,9 +1183,9 @@ async function runRealPhases(
     argv: readonly string[],
     limits: ProtocolChildLimits,
     onStdout?: (chunk: Buffer) => void,
-    approvedRun: Pick<
+    approvedRunOptions: Pick<
       SpawnProtocolChildOptions,
-      'killGraceMs' | 'tapStdout' | 'onOutputFailure'
+      'onSpawned' | 'killGraceMs' | 'tapStdout' | 'onOutputFailure'
     > = {}
   ): Promise<ProtocolChildResult> {
     assertForwardingOnly(argv);
@@ -1189,7 +1197,7 @@ async function runRealPhases(
       signal: controller.signal,
       limits,
       ...(onStdout !== undefined ? { onStdout } : {}),
-      ...approvedRun,
+      ...approvedRunOptions,
     });
   }
 
@@ -1330,7 +1338,6 @@ async function runRealPhases(
     return validator.started && !spendWatch.exceeded ? 'finish' : 'stop';
   };
   let runResult: ProtocolChildResult;
-  approvedRun.started = true;
   try {
     runResult = await runChild(
       runArgv,
@@ -1340,6 +1347,9 @@ async function runRealPhases(
       },
       onStdout,
       {
+        onSpawned: () => {
+          approvedRun.started = true;
+        },
         killGraceMs: APPROVED_RUN_SIGKILL_GRACE_MS,
         tapStdout: (chunk) => spendWatch.push(chunk),
         onOutputFailure,

@@ -389,6 +389,7 @@ async function runStubPhases(deps, input, scratchDir, lifecycle) {
             signal: versionResult.signal,
             stdout: versionResult.stdout,
             stderr: versionResult.stderr,
+            env,
         });
     }
     const engineVersion = (0, provider_protocol_js_1.validateVersionProbe)((0, provider_protocol_js_1.parseSingleJsonObject)(versionResult.stdout, 'version probe', provider_protocol_js_1.CONSUMER_LIMITS.bootstrapMaxStdoutBytes), pin_js_1.PINNED_ENGINE_VERSION);
@@ -402,6 +403,7 @@ async function runStubPhases(deps, input, scratchDir, lifecycle) {
             signal: capabilitiesResult.signal,
             stdout: capabilitiesResult.stdout,
             stderr: capabilitiesResult.stderr,
+            env,
         });
     }
     const capabilities = (0, provider_protocol_js_1.validateCapabilities)((0, provider_protocol_js_1.parseSingleJsonObject)(capabilitiesResult.stdout, 'capabilities probe', provider_protocol_js_1.CONSUMER_LIMITS.bootstrapMaxStdoutBytes), pin_js_1.PINNED_ENGINE_VERSION);
@@ -478,6 +480,7 @@ async function runStubPhases(deps, input, scratchDir, lifecycle) {
                 signal: runResult.signal,
                 stdout: Buffer.alloc(0),
                 stderr: runResult.stderr,
+                env,
             });
         }
         validator.finish();
@@ -700,9 +703,13 @@ async function runRealInScratch(deps, input, scratchDir) {
         }, approvedRun);
     }
     catch (err) {
-        throw approvedRun.started && err instanceof errors_js_1.GoalEngineError
-            ? err.afterApprovedStart(approvedRun.engineStderr)
-            : err;
+        if (!approvedRun.started)
+            throw err;
+        // An unexpected error must not hide that the approval may be used.
+        const failure = err instanceof errors_js_1.GoalEngineError
+            ? err
+            : new errors_js_1.GoalEngineError('GOAL_ENGINE_FAILED', (0, errors_js_1.toGoalError)(err).message);
+        throw failure.afterApprovedStart(approvedRun.engineStderr);
     }
     finally {
         input.signal?.removeEventListener('abort', onCallerAbort);
@@ -732,7 +739,7 @@ async function runRealPhases(deps, input, scratchDir, lifecycle, approvedRun) {
                 ? 'api-key'
                 : 'subscription',
     });
-    function runChild(argv, limits, onStdout, approvedRun = {}) {
+    function runChild(argv, limits, onStdout, approvedRunOptions = {}) {
         assertForwardingOnly(argv);
         return (0, provider_process_js_1.spawnProtocolChild)({
             bin,
@@ -742,7 +749,7 @@ async function runRealPhases(deps, input, scratchDir, lifecycle, approvedRun) {
             signal: controller.signal,
             limits,
             ...(onStdout !== undefined ? { onStdout } : {}),
-            ...approvedRun,
+            ...approvedRunOptions,
         });
     }
     const versionResult = await runChild(['version', '--json'], BOOTSTRAP_LIMITS);
@@ -846,12 +853,14 @@ async function runRealPhases(deps, input, scratchDir, lifecycle, approvedRun) {
         return validator.started && !spendWatch.exceeded ? 'finish' : 'stop';
     };
     let runResult;
-    approvedRun.started = true;
     try {
         runResult = await runChild(runArgv, {
             maxStdoutBytes: provider_protocol_js_1.CONSUMER_LIMITS.maxStdoutBytes,
             maxStderrBytes: provider_protocol_js_1.CONSUMER_LIMITS.maxStderrBytes,
         }, onStdout, {
+            onSpawned: () => {
+                approvedRun.started = true;
+            },
             killGraceMs: provider_process_js_1.APPROVED_RUN_SIGKILL_GRACE_MS,
             tapStdout: (chunk) => spendWatch.push(chunk),
             onOutputFailure,

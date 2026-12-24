@@ -3,6 +3,8 @@
  * separate from the stream validators because they stop at the first rejected
  * record, while the engine may keep running, and spending, after it.
  */
+import { isUtf8 } from 'node:buffer';
+
 import { isPlainObject } from './provider-protocol.js';
 
 export interface ApprovedSpend {
@@ -37,13 +39,16 @@ export function isOverBudget(
 }
 
 /**
- * How a `run.spend` type field looks on a raw line without its whitespace. Text
- * inside another string value has escaped quotes, so it does not match.
+ * A `run.spend` type field on a raw line whose whitespace runs are single
+ * spaces. Text inside another string value has escaped quotes, so it does not
+ * match. A nested field does match: on a line that cannot be parsed, stopping
+ * the run early is safer than missing a spend.
  */
-const SPEND_TYPE = '"type":"run.spend"';
+const SPEND_TYPE = /"type" ?: ?"run\.spend"/;
+const SPEND_TYPE_MAX_LENGTH = '"type" : "run.spend"'.length;
 
-function withoutWhitespace(line: string): string {
-  return line.replace(/[ \t\r\n]+/g, '');
+function collapseWhitespace(line: string): string {
+  return line.replace(/[ \t\r\n]+/g, ' ');
 }
 
 /** Stands in for a spend record that cannot be read: a success of unknown
@@ -70,12 +75,13 @@ export class SpendWatch {
   }
 
   /**
-   * Never throws. A line that is oversized or not JSON is skipped, because
-   * garbage alone must not end an approved run, unless it names the spend
-   * type. Then it counts as a spend of unknown cost.
+   * Never throws. A line that is oversized or not valid JSON is skipped,
+   * because garbage alone must not end an approved run, unless it names the
+   * spend type. Then it counts as a spend of unknown cost.
    */
   push(chunk: Buffer): void {
-    // latin1 keeps one character per byte; the fields read here are ASCII.
+    // latin1 keeps one character per byte, also across a split chunk. The
+    // fields read here are ASCII.
     const lines = chunk.toString('latin1').split('\n');
     const rest = lines.pop() ?? '';
     for (const line of lines) {
@@ -93,14 +99,14 @@ export class SpendWatch {
     this.pending += part;
     if (!this.skipping && this.pending.length <= this.maxRecordBytes) return;
     this.skipping = true;
-    this.pending = withoutWhitespace(this.pending);
+    this.pending = collapseWhitespace(this.pending);
     // Counted at once, because the line may never end.
-    if (!this.skippedSpend && this.pending.includes(SPEND_TYPE)) {
+    if (!this.skippedSpend && SPEND_TYPE.test(this.pending)) {
       this.skippedSpend = true;
       this.readSpend(UNREADABLE_SPEND);
     }
     // Keep just enough to find a type value split across chunks.
-    this.pending = this.pending.slice(1 - SPEND_TYPE.length);
+    this.pending = this.pending.slice(1 - SPEND_TYPE_MAX_LENGTH);
   }
 
   private readLine(line: string): void {
@@ -108,13 +114,17 @@ export class SpendWatch {
     try {
       record = JSON.parse(line);
     } catch {
-      if (withoutWhitespace(line).includes(SPEND_TYPE))
+      if (SPEND_TYPE.test(collapseWhitespace(line)))
         this.readSpend(UNREADABLE_SPEND);
       return;
     }
     if (!isPlainObject(record) || record['type'] !== 'run.spend') return;
     const payload = record['payload'];
-    this.readSpend(isPlainObject(payload) ? payload : UNREADABLE_SPEND);
+    // Strict like the framer: a record that is not UTF-8 is unreadable.
+    const readable = isUtf8(Buffer.from(line, 'latin1'));
+    this.readSpend(
+      readable && isPlainObject(payload) ? payload : UNREADABLE_SPEND
+    );
   }
 
   private readSpend(payload: Record<string, unknown>): void {

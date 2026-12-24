@@ -51,6 +51,8 @@ export interface SpawnProtocolChildOptions {
   readonly deadlineAt: number;
   readonly signal: AbortSignal;
   readonly limits: ProtocolChildLimits;
+  /** Called once if the child process starts, before any of its output. */
+  readonly onSpawned?: () => void;
   /** When supplied, stdout chunks are streamed here and never buffered. */
   readonly onStdout?: (chunk: Buffer) => void;
   /** Sees every stdout chunk, also after an output failure. Must not throw. */
@@ -117,6 +119,8 @@ export function spawnProtocolChild(
       shell: false,
       windowsHide: true,
     });
+
+    if (child.pid !== undefined) opts.onSpawned?.();
 
     let settled = false;
     let localCause: 'caller-cancelled' | 'deadline' | undefined;
@@ -187,6 +191,8 @@ export function spawnProtocolChild(
       } catch {
         // Best effort: the process may already be gone.
       }
+      // A failed kill() settles at once, and nothing clears a timer after that.
+      if (settled) return;
       sigkillTimer = setTimeout(
         killSigkill,
         opts.killGraceMs ?? SIGKILL_GRACE_MS
@@ -239,7 +245,17 @@ export function spawnProtocolChild(
     }
 
     const onChildError = (error: Error): void => {
-      finish(() => reject(mapSpawnError(error as NodeJS.ErrnoException)));
+      // A child that started can still report an error, from a failed kill().
+      finish(() =>
+        reject(
+          child.pid === undefined
+            ? mapSpawnError(error as NodeJS.ErrnoException)
+            : new GoalEngineError(
+                'GOAL_PROTOCOL_TRANSPORT',
+                `protocol child error, and it may still be running: ${error.message}`
+              )
+        )
+      );
     };
     const onStdoutData = (chunk: Buffer): void => {
       if (settled) return;

@@ -60,6 +60,8 @@ function spawnProtocolChild(opts) {
             shell: false,
             windowsHide: true,
         });
+        if (child.pid !== undefined)
+            opts.onSpawned?.();
         let settled = false;
         let localCause;
         let forcedKill = false;
@@ -131,6 +133,9 @@ function spawnProtocolChild(opts) {
             catch {
                 // Best effort: the process may already be gone.
             }
+            // A failed kill() settles at once, and nothing clears a timer after that.
+            if (settled)
+                return;
             sigkillTimer = setTimeout(killSigkill, opts.killGraceMs ?? SIGKILL_GRACE_MS);
         }
         function onAbort() {
@@ -174,7 +179,10 @@ function spawnProtocolChild(opts) {
             boundDrain();
         }
         const onChildError = (error) => {
-            finish(() => reject(mapSpawnError(error)));
+            // A child that started can still report an error, from a failed kill().
+            finish(() => reject(child.pid === undefined
+                ? mapSpawnError(error)
+                : new errors_js_1.GoalEngineError('GOAL_PROTOCOL_TRANSPORT', `protocol child error, and it may still be running: ${error.message}`)));
         };
         const onStdoutData = (chunk) => {
             if (settled)
