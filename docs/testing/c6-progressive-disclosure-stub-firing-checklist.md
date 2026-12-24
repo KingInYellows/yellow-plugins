@@ -95,12 +95,11 @@ stub-firing rows.
 
 - [ ] Start `/flow:work` on a plan with per-step `- [ ]` checkboxes,
       let it complete 2+ steps, and confirm each completed step's box is
-      flipped to `- [x]` in the plan file in the same loop iteration as
-      its TaskUpdate (Phase 2 step 1k writeback). Then kill the session,
-      start a FRESH session, re-run `/flow:work` on the same plan,
-      and verify it announces resume mode, marks the already-done steps'
-      tasks completed in TaskList, and starts from the first unchecked
-      box without re-executing completed steps (Phase 2 step 0).
+      flipped to `- [x]` in the plan file before the next step starts
+      (Phase 2 step 1j writeback). Then kill the session, start a FRESH
+      session, re-run `/flow:work` on the same plan, and verify it
+      announces resume mode and starts from the first unchecked box
+      without re-executing completed steps (Phase 2 step 0).
 - [ ] Re-run `/flow:work` on a plan whose every task checkbox is
       already `- [x]`. Verify it announces the plan is already complete
       and proceeds directly to Phase 3 without re-executing any step.
