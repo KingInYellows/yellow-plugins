@@ -5,7 +5,7 @@ Full per-component detail moved out of `CLAUDE.md` so that file stays short.
 command behavior, skill descriptions, library contracts and the compound-staging
 pipeline.
 
-## Agents (21)
+## Agents (22)
 
 **Review** — parallel code review specialists:
 
@@ -198,8 +198,8 @@ pipeline.
   composite-scored staleness detection, BM25+cosine overlap clustering, and
   AskUserQuestion-gated consolidation hand-off; archives superseded entries to
   `docs/solutions/archived/` rather than deleting them
-- `create-agent-skills` — guidance for creating skills and agents: Claude 5 body
-  style, security-fencing for untrusted input, reviewer/ scanner
+- `create-agent-skills` — guidance for creating skills and agents:
+  current-Claude-model body style, security-fencing for untrusted input, reviewer/ scanner
   confidence-scored findings vs task-specific output for other archetypes, and
   W1.5b `disallowedTools` on memory-backed read-only agents
 - `debugging` — systematic root-cause debugging with causal-chain gate,
@@ -283,7 +283,7 @@ pipeline.
 
 ## Shared Libraries
 
-`lib/` also carries six Node modules and four Python scripts, invoked rather
+`lib/` also carries eleven Node modules and four Python scripts, invoked rather
 than sourced:
 
 - `stack-provider-state.js` — the single owner of stacked-PR provider state.

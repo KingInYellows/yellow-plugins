@@ -48,8 +48,9 @@ reviews, a rescue path for stuck tasks, and an alternative research lens.
   has the flags and why. It exits 78 instead of using Codex when isolation
   cannot be shown; callers report its reason (`codex-reviewer`: `UNAVAILABLE`).
 - **Rescue is proposal-only:** the parent (`/codex:rescue` or `/flow:work`) shows
-  the diffs, collects every approval, then checks once that the target has not
-  moved, and applies the edits.
+  the diffs and collects every approval, checks that the target has not moved
+  before the first edit, and applies the edits. `/codex:rescue` also rechecks
+  each file right before its own first edit.
 - **Session persistence:** `--ephemeral` for review, analysis and setup (prevent
   session accumulation), non-ephemeral for rescue (may want resume).
 - **Output parsing:** Use `-o <file>` for final message capture. Use `--json`
@@ -161,6 +162,8 @@ the real CLI does with those flags.
 `evidence.bats` extracts `codex-reviewer`'s Step 6 findings `jq` and runs its
 output through yellow-council's real normalize, extract and verify helpers, so
 a format change that breaks `/council`'s evidence check fails here.
+`review-recovery.bats` runs the blocks of `/codex:review`'s Step 3 and Step 4
+independently, as the host does.
 `redaction.bats` pins the redact-then-cap order
 in `commands/codex/review.md` so a credential can never straddle the byte cap
 unredacted; the mechanics live in that file's header. Also validate with

@@ -110,7 +110,7 @@ Queued input and invalid entries leave the allowance unchanged.
 - **Slug format:** `[a-z0-9-]` only, max 40 chars, auto-generated from topic
 - **Output path:** `docs/research/<slug>.md` (dir created if missing)
 - **Code research:** Always inline — never saves a file
-- **Deep research:** Always saves — suggests `/compound` for major findings
+- **Deep research:** Always saves — suggests `/flow:compound` for major findings
 - **Graceful degradation:** Skip unavailable MCPs; continue with rest
 - **Slug collisions:** Append `-2`, `-3` suffix if file exists
 - **After install:** Verify actual tool names with ToolSearch — never trust
@@ -225,9 +225,10 @@ automatically (no API key needed). You'll be prompted to authorize on first use.
 
 ## Testing
 
-`bats tests/` from the plugin directory — `context7-cache.bats` and
+`bats tests/` from the plugin directory — `context7-cache.bats`,
 `resolve-mcp-key.bats` (the shared key resolver `scripts/lib/resolve-mcp-key.sh`
-that all three MCP wrappers source).
+that all three MCP wrappers source), `ast-grep-recipe.bats`,
+`has-userconfig.bats` and `write-credential-status.bats`.
 
 The broker tests in `research-budget.bats` run without bubblewrap. Only the
 launcher fixtures require bubblewrap with private network, IPC and process

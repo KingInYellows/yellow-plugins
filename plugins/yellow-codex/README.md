@@ -86,9 +86,10 @@ limitation.
 
 ## Skills
 
-| Skill            | Description                                              |
-| ---------------- | -------------------------------------------------------- |
-| `codex-patterns` | CLI invocation patterns, output parsing, security conventions |
+| Skill             | Description                                                                       |
+| ----------------- | --------------------------------------------------------------------------------- |
+| `codex-patterns`  | CLI invocation patterns, output parsing, security conventions                     |
+| `codex-readiness` | Check the local Codex CLI and login without a model request                       |
 
 ## Bounded Codex support
 

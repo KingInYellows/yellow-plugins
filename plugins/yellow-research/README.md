@@ -95,7 +95,7 @@ Returns a concise answer in-context. No file saved.
 ```
 
 Saves a structured report to `docs/research/<slug>.md`. For major findings,
-run `/compound` to add to institutional knowledge.
+run `/flow:compound` to add to institutional knowledge.
 
 ### Limit provider requests for one run
 

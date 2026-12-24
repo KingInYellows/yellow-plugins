@@ -1,13 +1,13 @@
 # yellow-jules
 
-> **Deprecated.** Google is winding Jules down: you can finish sessions until
-> **2026-11-11**, after which Jules is read-only, and it shuts down on
-> **2026-12-31** ([Jules changelog](https://jules.google/docs/changelog/)).
-> Finish or abandon live sessions before 2026-11-11 and export your Jules data
-> with Jules Tools (`npm install -g @google/jules`, then `jules login`) to a
-> private folder outside any repository — the export includes environment
-> variable values. A successor that runs the Antigravity CLI (`agy`) locally on
-> your Google AI Pro sign-in is planned; this plugin will be removed after
+> **Deprecated.** Google is winding Jules down: it has been read-only since
+> **2026-11-11** and shuts down on **2026-12-31**
+> ([Jules changelog](https://jules.google/docs/changelog/)). Before then, export
+> your Jules data with Jules Tools (`npm install -g @google/jules`, then
+> `jules login`) to a private folder outside any repository — the export
+> includes environment variable values. The successor is
+> [yellow-agy](../yellow-agy/README.md), which runs the Antigravity CLI (`agy`)
+> locally on your Google AI Pro sign-in. This plugin will be removed after
 > 2026-12-31.
 
 Google Jules integration for Claude Code and Codex — **experimental**. Hand a
@@ -43,6 +43,12 @@ Then run `/jules:setup`.
   by this plugin.
 
 ## Commands
+
+Jules is now read-only, so anything that writes to it (`/jules:delegate`,
+`/jules:reply`, `/jules:approve`, and a reply or approval from
+`/jules:supervise`) no longer works. `/jules:list`, `/jules:status` and
+`/jules:collect` still read existing sessions, and a `/jules:supervise` pass
+still asks for a grant.
 
 | Command            | What it does                                                                                |
 | ------------------ | ------------------------------------------------------------------------------------------- |

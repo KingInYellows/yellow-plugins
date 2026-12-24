@@ -335,7 +335,10 @@ marketplace/plugins/contracts/examples/solutions targets), not inside
 `plugin-list-json`, `setup-all-installed-plugins`, `setup-all-stack-tooling`,
 `stack-provider-root`, `pre-compact-hook`, `quote-ground`, `repo-profile`,
 `setup-all-ruvector-probe`, `statusline-refresh`, `statusline-template`,
-`validate-fs`) plus `skills/git-worktree/tests/`
+`validate-fs`, `codex-target-state`, `plugin-root-guard`,
+`research-helper-lookup`, `review-report-only`, `rule-pack-context`,
+`session-review-layers`, `settled-decisions`, `web-app-signals`) plus
+`skills/git-worktree/tests/`
 (`worktree-manager.bats`, `worktree-restack.bats` with stub `gt` / `gh` / `git`
 shims under `tests/mocks/`). Manifest hook budgets: Stop 5s, SessionStart 3s,
 PreCompact 3s (`catalog/plugins/yellow-core.json`).

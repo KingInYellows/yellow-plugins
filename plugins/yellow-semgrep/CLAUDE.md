@@ -160,7 +160,9 @@ Layer 3: LIFECYCLE (write state)  → REST API for triage mutations
 
 ## Testing
 
-`bats tests/semgrep-fix.bats` covers `lib/semgrep-fix.sh`.
+`bats tests/semgrep-fix.bats` covers `lib/semgrep-fix.sh`, and
+`bats tests/write-credential-status.bats` covers the SessionStart hook's lookup
+of yellow-core's `credential-status.sh`.
 
 `bats tests/start-semgrep.bats` from the plugin directory — four cases
 covering the userConfig-vs-shell-env token precedence above (advisory-only in

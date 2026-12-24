@@ -10,8 +10,8 @@ TypeScript, Python, Rust, and Go.
 /plugin install yellow-core@yellow-plugins
 ```
 
-Codex exposes only `agent-native-architecture`, `agent-native-audit`, and
-`plan-status`. Its generated manifest sets `commands: []` to prevent extra
+Codex exposes only `agent-native-architecture`, `agent-native-audit`,
+`plan-status`, and `worktree-inventory`. Its generated manifest sets `commands: []` to prevent extra
 skills from Claude command wrappers. See
 [Codex distribution](../../docs/codex-distribution.md).
 
