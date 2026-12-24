@@ -80,11 +80,12 @@ flags, exit codes, trust-boundary rules and library behavior.
   never prunes, even for a PR that closed mid-run (used by `/review:sweep`);
   attended triage of a closed PR asks before pruning. `rl prune` — via
   `--prune <PR#>` (used by `/review:sweep-all`) or that confirmed prompt — is
-  the only explicit ledger deletion path; the only other one is the writer
-  gate, which clears a ledger whose yield export-yield already archived when
-  the PR reopens, so the next closure starts fresh. A ledger whose yield cannot be archived
-  (unknown record version, unreadable records) is kept; only a user-typed
-  `--prune <PR#> --discard-yield` deletes it without its reviewer counts
+  the only explicit ledger deletion path; the only other one is the writer gate,
+  which clears a ledger whose yield export-yield already archived when the PR
+  reopens, so the next closure starts fresh. A ledger whose yield cannot be
+  archived (unknown record version, unreadable records) is kept; only a
+  user-typed `--prune <PR#> --discard-yield` deletes it without its reviewer
+  counts
 - `/review:merge-ready` — Read-only merge gate for one PR via
   `check-merge-ready`: unresolved threads (outdated included),
   `CHANGES_REQUESTED` reviewers, a missing required review, CI rollup, draft,
@@ -203,12 +204,12 @@ flags, exit codes, trust-boundary rules and library behavior.
   applies), and reports an `approval` object: tier, required humans (0 or 1;
   null when the tier is unknown), a listed human's approval of the head SHA (an
   approving review on it, or adding the `merge-approved` label by hand, not
-  through a GitHub App, as the latest addition of that label, after the head
-  arrived: the latest of its committer date, its first check suite on the PR's
-  head branch and any force push to it; no such suite means `head_time_unknown`;
-  a head that moved by the final re-read leaves the approval unknown), the
-  high-tier cross-lineage review on the head, and `missing` tokens, which block
-  only under `enforce`
+  through a GitHub App, as the latest addition of that label, in a later second
+  than the head arrived (the same second is `approval_stale`): the newest entry
+  of the head branch's repository activity, which must lead to the head, else
+  `head_time_unknown`; a head that moved by the final re-read leaves the
+  approval unknown), the high-tier cross-lineage review on the head, and
+  `missing` tokens, which block only under `enforce`
 - `pr-base-remote <pr-url>` — prints the configured remote whose fetch URL names
   the PR's base repository (`origin` tried first, host, owner and repo compared
   case-insensitively), else `https://<host>/<owner>/<repo>.git`. The risk-tier

@@ -34,6 +34,9 @@
 #   */pulls/<n>/files                    MOCK_GH_MR_FILES replaces the fixture
 #   */issues/<n>/events                  MOCK_GH_MR_EVENTS (default []),
 #                                        MOCK_GH_MR_EVENTS_FAIL=1
+#   */activity?*                         MOCK_GH_MR_ACTIVITY (default []),
+#                                        MOCK_GH_MR_ACTIVITY_FAIL=1; the
+#                                        arguments go to mock_gh_activity_args
 #   */protection, */rules/branches/*     MOCK_GH_PROTECTION, MOCK_GH_RULES;
 #                                        MOCK_GH_PROTECTION_MAIN and
 #                                        MOCK_GH_RULES_MAIN override them for
@@ -155,6 +158,8 @@ case "$ALL_ARGS" in
     fi
     _mra_default='{"data":{"repository":null}}'
     printf '%s\n' "${MOCK_GH_MRA_BODY:-$_mra_default}"
+    # Like gh: a response with GraphQL errors is printed, then exit 1.
+    case "${MOCK_GH_MRA_BODY:-}" in *'"errors":[{'*) exit 1 ;; esac
     exit 0
     ;;
   *"/issues/"*"/events"*)
@@ -164,6 +169,16 @@ case "$ALL_ARGS" in
       exit 1
     fi
     printf '%s\n' "${MOCK_GH_MR_EVENTS:-[]}"
+    exit 0
+    ;;
+  *"/activity?"*)
+    # check-merge-ready's head branch activity (when the head arrived).
+    printf '%s\n' "$ALL_ARGS" >"${PAGE_STATE_DIR}/mock_gh_activity_args"
+    if [ "${MOCK_GH_MR_ACTIVITY_FAIL:-0}" = 1 ]; then
+      printf 'gh: Not Found (HTTP 404)\n' >&2
+      exit 1
+    fi
+    printf '%s\n' "${MOCK_GH_MR_ACTIVITY:-[]}"
     exit 0
     ;;
   *"/contents/.github/review-risk.json"*)

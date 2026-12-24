@@ -980,7 +980,13 @@ approving review from the PR's own author. It reads the label's history from the
 REST issue events, the only API that reports `performed_via_github_app`. The
 latest change to the label must be an addition by a login in
 `review_approval_humans` whose account type is `User`, with
-`performed_via_github_app` null, at or after the time the head arrived.
+`performed_via_github_app` null, in a later second than the head arrived. GitHub
+reports these times in whole seconds, so a label from the same second may
+predate the push and is stale; remove it and add it again. The arrival time is
+the newest entry of the branch's repository activity, which lists every push and
+force push, so a commit that left the branch and came back is dated by its
+return. When that entry cannot be read or does not lead to the head, the label
+is `head_time_unknown`, never an approval.
 
 - **What it tells apart.** An addition through a GitHub App, such as an agent's
   GitHub tools acting as the owner, never approves.
@@ -992,8 +998,9 @@ latest change to the label must be an addition by a login in
   anyone else, or a new commit on the head makes the approval stale. Unreadable
   events, including one change to the label whose time does not parse (it could
   be a hidden removal), leave the approval unknown (`label_events_unknown`),
-  never approved; with the label off the PR the result is a definite
-  `approval_required`.
+  never approved; with the label off the PR the result is a definite miss
+  (`approval_required`, or `approval_stale` when a listed human approved an
+  older commit).
 
 ### Persona Selection Shadow Log (yellow-review)
 

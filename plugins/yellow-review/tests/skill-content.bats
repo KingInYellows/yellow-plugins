@@ -1231,15 +1231,29 @@ DIRTY_REF="$BATS_TEST_DIRNAME/../references/review-resolve-stack/dirty-tree-clea
   done
   # resolve-stack: the Read comes before the walk's per-PR iteration
   flat=$(tr '\n' ' ' <"$RESOLVE_STACK" | tr -s ' ')
+  # A missing marker would leave its prefix the whole file, so require both.
+  [[ "$flat" == *'Before the first iteration, Read'*'For each PR in the base-to-tip list'* ]]
   read_pos=${flat%%Before the first iteration, Read*}
   walk_pos=${flat%%For each PR in the base-to-tip list*}
   [ "${#read_pos}" -lt "${#walk_pos}" ]
   grep -qF 'Never parse a final line that fails the anchored form defined there.' <<<"$flat"
   # sweep: the Read comes before the nested /review:resolve invocation
   flat=$(tr '\n' ' ' <"$SWEEP" | tr -s ' ')
+  [[ "$flat" == *'Before invoking the skill, Read'*'Invoke the `Skill` tool with `skill: "yellow-review:review:resolve-pr"`'* ]]
   read_pos=${flat%%Before invoking the skill, Read*}
   invoke_pos=${flat%%Invoke the \`Skill\` tool with \`skill: \"yellow-review:review:resolve-pr\"\`*}
   [ "${#read_pos}" -lt "${#invoke_pos}" ]
+}
+
+@test "sweep, sweep-all and resolve-stack dispatch every nested command by its full skill name" {
+  # RULE 18 checks the names that appear, not that a call exists.
+  calls() { flat "$1" | grep -oiF "invoke the \`Skill\` tool with \`skill: \"yellow-review:review:$2\"\`" | wc -l; }
+  [ "$(calls "$SWEEP" review-pr)" -eq 1 ]
+  [ "$(calls "$SWEEP" resolve-pr)" -eq 1 ]
+  [ "$(calls "$SWEEP" triage)" -eq 1 ]
+  [ "$(calls "$SWEEP_ALL" triage)" -eq 1 ]
+  [ "$(calls "$SWEEP_ALL" sweep)" -eq 1 ]
+  [ "$(calls "$RESOLVE_STACK" resolve-pr)" -eq 2 ]
 }
 
 @test "sweep-all: an unknown Blocking row renders the total as <n>+? or unknown, never 0" {

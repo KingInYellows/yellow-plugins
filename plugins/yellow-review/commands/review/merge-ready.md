@@ -103,12 +103,12 @@ MergeReady: <verdict> blockers=<comma-separated tokens or none> unknowns=<tokens
   and one made through a GitHub App (an agent's GitHub tools acting as the
   owner) never does; a personal token used as the owner looks like a hand-added
   label. A bot's or unlisted account's approval or label never counts
-  (`approval_required`); a listed human's from before the head is
-  `approval_stale`; a label whose timing cannot be checked is
-  `head_time_unknown`, and unreadable label events, or one change to the label
-  whose time does not parse, are `label_events_unknown` (with the label off the
-  PR the miss is definite instead). High also needs a review on the head by an
-  account GitHub reports as a `Bot` whose login is in
+  (`approval_required`); a listed human's from before the head, or a label from
+  the same second the head arrived, is `approval_stale`; a label whose timing
+  cannot be checked is `head_time_unknown`, and unreadable label events, or one
+  change to the label whose time does not parse, are `label_events_unknown`
+  (with the label off the PR the miss is definite instead). High also needs a
+  review on the head by an account GitHub reports as a `Bot` whose login is in
   `review_cross_lineage_bots`; `freshReview` is always unknown until the ledger
   records the head of each review run, so under `enforce` a high PR with no
   other blocker is `unknown` until then (Phase 3), and the default `advisory`
@@ -121,9 +121,14 @@ MergeReady: <verdict> blockers=<comma-separated tokens or none> unknowns=<tokens
   the head by a `review_cross_lineage_bots` account (Codex by default) for
   `cross_lineage_missing`.
 - For `unknown`, say what could not be read and suggest re-running; an unknown
-  is never reported as ready. `merge_state` means GitHub reports the merge as
-  `BLOCKED` for a reason none of the rows show, often a required check that
-  never ran on the head (point at the branch protection's required checks), or
-  `BEHIND`, a base branch that must be merged in first (suggest a restack).
+  is never reported as ready. If `head_time_unknown` is still there after a
+  re-run, GitHub shows no push of the head on its branch (a deleted or private
+  fork, or a token without access; the script's note says which), so the label
+  cannot approve this PR: suggest an approving review of the head by another
+  listed human, and with none, say the merge is the user's call. `merge_state`
+  means GitHub reports the merge as `BLOCKED` for a reason none of the rows
+  show, often a required check that never ran on the head (point at the branch
+  protection's required checks), or `BEHIND`, a base branch that must be merged
+  in first (suggest a restack).
 - For `ready`, say the PR meets the merge rule. Never add `merge-approved`: this
   command is read-only, and only the user adds that label.
