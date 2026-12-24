@@ -159,6 +159,11 @@ mkdir "$lk"; : >| "$lk/pid"; touch -t 202001010000 "$lk"
   yellow_morph_acquire_install_lock 2 2>/dev/null
   printf 'two_holdings=%s held=%s\n' "$?" "$([ -d "$lk" ] && printf yes || printf no)" )
 rm -f "$lk/pid"; rmdir "$lk"
+# claim_pid never writes through a link at its staging path.
+printf keep >| "$TMPD/victim"; mkdir "$lk"; ln -s "$TMPD/victim" "$lk.pid.$$"
+yellow_morph_claim_pid "$lk"
+printf 'staging_link=%s victim=%s\n' "$?" "$(cat "$TMPD/victim")"
+yellow_morph_release_install_lock
 # claim_pid without hard links: the exclusive create still decides.
 mkdir -p "$TMPD/nolink" "$TMPD/lk2"
 printf '#!/bin/sh\nexit 1\n' >| "$TMPD/nolink/ln"

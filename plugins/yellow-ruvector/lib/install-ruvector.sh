@@ -298,7 +298,9 @@ yellow_ruvector_pid_alive() {
 # caller's own write failed (nothing of it is left behind).
 yellow_ruvector_claim_pid() {
   local tmp="$1.pid.$2"
-  if ! printf '%s' "$2" 2>/dev/null >| "$tmp"; then
+  # Created anew, so that the write never goes through a link left at that name.
+  rm -f -- "$tmp" 2>/dev/null
+  if ! (set -C; printf '%s' "$2" > "$tmp") 2>/dev/null; then
     rm -f -- "$tmp" 2>/dev/null
     return 2
   fi
@@ -344,7 +346,7 @@ yellow_ruvector_drop_lock() {
     [ -n "$held" ] || continue
     # The stamps go first: once the pid is gone a waiter may take this path, so
     # only an empty directory is removed after that.
-    rm -f -- "$held"/start.* 2>/dev/null
+    rm -f -- "$held"/start.* 2>/dev/null || :
     # Without -f: a pid file that has just been moved away is a failure.
     rm -- "$held/pid" </dev/null 2>/dev/null || continue
     rmdir -- "$held" 2>/dev/null || :

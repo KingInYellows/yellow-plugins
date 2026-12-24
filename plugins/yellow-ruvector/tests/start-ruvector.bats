@@ -854,6 +854,25 @@ SH
   [ "$status" -eq 0 ]
 }
 
+@test "claim_pid never writes through a link at its staging path" {
+  run bash -c '
+    . "$1"; d="$2/x.lock"; mkdir "$d"; echo keep > "$2/victim"
+    ln -s "$2/victim" "$d.pid.$$"
+    yellow_ruvector_claim_pid "$d" "$$" || exit 9
+    [ "$(cat "$2/victim")" = keep ] && [ "$(cat "$d/pid")" = "$$" ]' _ "$PLUGIN/lib/install-ruvector.sh" "$(mktemp -d "$BATS_TEST_TMPDIR/c.XXXXXX")"
+  [ "$status" -eq 0 ]
+}
+
+@test "drop_lock survives set -e when a stamp cannot be removed" {
+  run bash -c '
+    . "$1"; d="$2/x.lock"; mkdir "$d"; printf %s "$$" > "$d/pid"
+    rm() { case "$*" in */start.*) return 1 ;; esac; command rm "$@"; }
+    set -e
+    yellow_ruvector_drop_lock "$d" "$$"
+    [ ! -e "$d" ]' _ "$PLUGIN/lib/install-ruvector.sh" "$(mktemp -d "$BATS_TEST_TMPDIR/c.XXXXXX")"
+  [ "$status" -eq 0 ]
+}
+
 @test "a lock taken as soon as the pid is gone keeps its own pid and stamp" {
   run bash -c '
     . "$1"; d="$2/x.lock"; mkdir "$d"

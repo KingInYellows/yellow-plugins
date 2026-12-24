@@ -105,7 +105,10 @@ yellow_morph_lock_id() {
 # aside right after it.
 yellow_morph_claim_pid() {
   local tmp="$1.pid.$$" inode
-  if ! printf '%s' "$$" 2>/dev/null >| "$tmp"; then
+  # Created anew, so that the write never goes through a link left at that name.
+  rm -f -- "$tmp" 2>/dev/null
+  # shellcheck disable=SC2016 # The child expands its arguments.
+  if ! command sh -C -c 'printf "%s" "$2" > "$1"' sh "$tmp" "$$" 2>/dev/null; then
     rm -f -- "$tmp" 2>/dev/null
     return 2
   fi
