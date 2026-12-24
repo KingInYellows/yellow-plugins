@@ -209,9 +209,8 @@ plugin is Cursor-enabled.
   (one skill) are Cursor-enabled. No claim is made about any other plugin's
   Cursor readiness.
 - **Live editor load test: pending human-approved verification.** The generated
-  artifacts pass local schema validation and 57 integration tests (emitter
-  characterization, validator, schema examples — see this branch's
-  `feat(catalog): add Cursor generated target...` commit), but installing the
+  artifacts pass local schema validation and the Cursor integration tests
+  (emitter characterization, validator, schema examples), but installing the
   generated `.cursor-plugin/` output into a real Cursor editor and confirming it
   loads has not been done in this repository.
 - **Live `@cursor/sdk` smoke test: pending human-approved verification.** The

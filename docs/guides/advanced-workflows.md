@@ -7,13 +7,15 @@ patterns. Read [Common Workflows](./common-workflows.md) first.
 
 ## Product to Code Pipeline
 
-**Plugins required:** yellow-linear, yellow-devin
-**Credentials:** Linear OAuth, Devin service user (`DEVIN_SERVICE_USER_TOKEN` + `DEVIN_ORG_ID`)
+**Plugins required:** yellow-linear and one `remote-agent` provider
+(yellow-cursor preferred, yellow-devin legacy)
+**Credentials:** Linear OAuth, plus `CURSOR_API_KEY` for Cursor or
+`DEVIN_SERVICE_USER_TOKEN` + `DEVIN_ORG_ID` for Devin
 
 ### Chain
 
 ```
-/linear:create → /linear:delegate → /devin:status
+/linear:create → /linear:delegate → /cursor:status or /devin:status
 ```
 
 ### Step by Step
@@ -22,20 +24,19 @@ patterns. Read [Common Workflows](./common-workflows.md) first.
    issue (write the PRD in your product tool of choice first; paste the
    relevant requirements into the issue description).
 
-2. **`/linear:delegate`** — Delegate the Linear issue to Devin for autonomous
-   implementation. Reports the `SESSION_ID` directly in the "Next steps"
-   section of the output.
+2. **`/linear:delegate`** — Delegate the Linear issue to the enabled
+   `remote-agent` provider for autonomous implementation. The output reports
+   the agent or session ID in its "Next steps" section.
 
-3. **`/devin:status [session-id]`** — Check Devin's progress. Use the
-   `SESSION_ID` reported directly in the `/linear:delegate` output — it is
-   shown in the "Next steps" section.
+3. **`/cursor:status --agent-id <agentId>`** or **`/devin:status
+   [session-id]`** — Check progress with the ID from that output.
 
 ### Graceful Degradation
 
 | Missing Credential | Effect | Alternative |
 |---|---|---|
 | Linear OAuth | `/linear:create` fails | Create issues manually |
-| `DEVIN_SERVICE_USER_TOKEN` / `DEVIN_ORG_ID` | `/linear:delegate` fails | Implement manually via `/flow:work` |
+| Provider credential | `/linear:delegate` fails | Implement manually via `/flow:work` |
 
 ### Without Linear
 
@@ -47,7 +48,7 @@ tasks, then `/flow:work` to implement.
 ## Technical Debt Lifecycle
 
 **Plugins required:** yellow-debt
-**Optional:** yellow-linear (for `/debt:sync`), yellow-devin (for delegation)
+**Optional:** yellow-linear (for `/debt:sync`), a `remote-agent` provider (for delegation)
 
 ### Chain
 
@@ -73,7 +74,7 @@ tasks, then `/flow:work` to implement.
 4. **`/debt:sync`** — Push accepted (ready) findings to Linear as issues.
    Requires yellow-linear.
 
-5. **`/linear:delegate`** — Optionally delegate specific debt issues to Devin.
+5. **`/linear:delegate`** — Optionally delegate specific debt issues to a remote agent.
 
 ### Monitoring
 
@@ -154,11 +155,14 @@ spawning command logs a warning if the target agent's plugin is not installed.
 
 | Event | When | Plugins Using It |
 |---|---|---|
-| SessionStart | Session begins | yellow-ci, yellow-debt, yellow-ruvector (install prewarm + memory recall) |
+| SessionStart | Session begins | yellow-ci, yellow-core, yellow-debt, yellow-morph, yellow-research, yellow-review, yellow-ruvector, yellow-semgrep |
 | UserPromptSubmit | Before each user prompt | (none in this marketplace) |
-| PreToolUse | Before tool executes | gt-workflow (blocks `git push`), yellow-ruvector (co-edit suggestions) |
-| PostToolUse | After tool executes | gt-workflow (commit message check), yellow-ruvector (co-edit tracking) |
-| Stop | Session ends | yellow-core |
+| PreToolUse | Before tool executes | gt-workflow and github-workflow (stacked-PR command guards), yellow-ruvector |
+| PostToolUse | After tool executes | gt-workflow, github-workflow, yellow-ruvector |
+| PreCompact | Before context compaction | yellow-core |
+| Stop | A response ends | yellow-core |
+
+Each plugin's `README.md` describes what its hooks do.
 
 ### Hook Patterns
 

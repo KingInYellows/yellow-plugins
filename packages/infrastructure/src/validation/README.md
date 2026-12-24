@@ -216,11 +216,6 @@ console.log('Plugin:', result.status); // Should be SUCCESS
    - AjvValidatorFactory for schema compilation
    - Domain-level error types with specification traceability
 
-4. ✅ **Diagrams render without syntax errors**
-   - `docs/diagrams/component-overview.mmd` - Mermaid syntax verified
-   - `docs/diagrams/data-erd.puml` - PlantUML syntax verified
-   - Both diagrams follow standard diagram conventions
-
 ## Related Files
 
 - **Domain types**: `packages/domain/src/validation/`
@@ -231,12 +226,10 @@ console.log('Plugin:', result.status); // Should be SUCCESS
 - **Infrastructure**: `packages/infrastructure/src/validation/`
   - `ajvFactory.ts` - AJV configuration and caching
   - `validator.ts` - SchemaValidator implementation
-  - `test-validation.ts` - Manual test script
+  - `validator.test.ts` - Vitest suite
 
 - **Documentation**: `docs/`
   - `contracts/error-codes.md` - Complete error catalog
-  - `diagrams/component-overview.mmd` - Component diagram
-  - `diagrams/data-erd.puml` - Entity relationship diagram
 
 - **Schemas**: `schemas/`
   - `official-marketplace.schema.json` - Marketplace validation rules

@@ -44,7 +44,7 @@ provider-neutral `stack-decompose` skill writes the plan's
 | `yellow-claudemod`    | Claude Code mod: records the model each subagent runs on and can downshift listed Opus reviewers near a usage limit (experimental)     | 1 command, 1 hooks module                      |
 | `yellow-codex`        | OpenAI Codex CLI wrapper with review, rescue, and analysis agents for workflow integration                                             | 3 agents, 4 commands, 2 skills                 |
 | `yellow-composio`     | Composio MCP integration with usage tracking and budget guardrails                                                                     | 2 commands, 1 skill, 1 MCP                     |
-| `yellow-core`         | Dev toolkit with review agents, research agents, and workflow commands for TS/Py/Rust/Go                                               | 21 agents, 19 commands, 25 skills, 3 hooks     |
+| `yellow-core`         | Dev toolkit with review agents, research agents, and workflow commands for TS/Py/Rust/Go                                               | 22 agents, 19 commands, 25 skills, 3 hooks     |
 | `yellow-council`      | On-demand cross-lineage code review fanning out to an in-process Claude reviewer plus the Codex, Gemini, and OpenCode CLIs in parallel | 3 agents, 2 commands, 1 skill                  |
 | `yellow-cursor`       | Cursor Cloud Agent delegation — launch, track, and manage remote coding agents via a typed CLI (pilot Cursor distribution target)      | 10 commands, 2 skills                          |
 | `yellow-debt`         | Technical debt audit and remediation with parallel scanner agents for AI-generated code patterns                                       | 7 agents, 6 commands, 2 skills, 1 hook         |
@@ -171,7 +171,8 @@ integrations" in `plugins/yellow-review/README.md`.
 Provides up-to-date library documentation for LLMs. Works without an API key but
 with lower rate limits.
 
-**Free (no key):** Works out of the box. The plugin connects to
+**Free (no key):** Works out of the box. No plugin here bundles Context7; the
+user-level install (`context7@upstash`) connects to
 `https://mcp.context7.com/mcp` with no configuration needed.
 
 **Free API key (higher rate limits):** Create an account at
@@ -403,7 +404,7 @@ yellow-plugins/
 │   ├── yellow-claudemod/      # Claude Code mod: spawn ledger + usage downshift (1 command, 1 hooks module)
 │   ├── yellow-codex/          # Codex CLI wrapper (3 agents, 4 commands, 2 skills)
 │   ├── yellow-composio/       # Composio MCP (2 commands, 1 skill, 1 MCP)
-│   ├── yellow-core/           # Dev toolkit (21 agents, 19 commands, 25 skills, 3 hooks)
+│   ├── yellow-core/           # Dev toolkit (22 agents, 19 commands, 25 skills, 3 hooks)
 │   ├── yellow-council/        # Cross-lineage code council (3 agents, 2 commands, 1 skill)
 │   ├── yellow-cursor/         # Cursor Cloud Agent delegation, pilot target (10 commands, 2 skills)
 │   ├── yellow-debt/           # Debt audit (7 agents, 6 commands, 2 skills, 1 hook)
@@ -449,14 +450,13 @@ fallback. Two ways to give Claude Code more room:
 
    `0.04` (4%) is enough to fit the full yellow-plugins marketplace plus typical
    adjacent installs, at the cost of roughly 8K extra characters reserved from
-   the per-session context window. Note: this setting is community-discovered
-   (decompiled from Claude Code 2.1.129) and not yet in the official docs — it
-   may be renamed before public documentation.
+   the per-session context window.
+   The setting is described in the
+   [Claude Code skills docs](https://code.claude.com/docs/en/skills).
 
 2. **Set `SLASH_COMMAND_TOOL_CHAR_BUDGET`** as an environment variable for a
-   one-off raise without editing settings. Default is 15,000 characters; set
-   higher (e.g. `SLASH_COMMAND_TOOL_CHAR_BUDGET=40000`) to fit larger skill
-   listings.
+   one-off raise without editing settings (e.g.
+   `SLASH_COMMAND_TOOL_CHAR_BUDGET=40000`) to fit larger skill listings.
 
 (Disabling skills via `/skills` or `skillOverrides` is intentionally omitted:
 those knobs apply to user-scoped skills, not plugin-provided skills, and would

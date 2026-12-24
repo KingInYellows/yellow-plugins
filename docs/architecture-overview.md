@@ -70,7 +70,7 @@ Source of truth for membership and order: `pluginOrder` in
   `stack-tooling-probe.js`, `remote-agent-provider-state.js`,
   `credential-status.sh`. Hooks on `SessionStart` / `Stop` / `PreCompact`.
 - **gt-workflow** — Graphite stacked-PR provider (`gt` CLI + Graphite MCP).
-  `gt-*` and `smart-submit` commands; Bash hooks block raw `git push`.
+  `gt-*` and `smart-submit` skills; Bash hooks block raw `git push`.
 - **github-workflow** — GitHub-native stacked-PR provider (`gh stack`). 10
   `/github-stack:*` commands (the GitHub side of the registry's 9 operations)
   plus `lib/github-stack-runtime.js`, the adapter behind `/flow:work`'s

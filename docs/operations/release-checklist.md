@@ -2,7 +2,7 @@
 
 <!-- anchor: release-checklist -->
 
-**Document Version**: 1.1.0 **Last Updated**: 2026-02-23 **Part of**: Task
+**Document Version**: 1.1.1 **Last Updated**: 2026-12-23 **Part of**: Task
 I4.T5 - Release Packaging & Checklist
 
 ---
@@ -318,9 +318,9 @@ Section 4 security directives.
   # Expected: All checks pass with exit code 0
   ```
 
-- [ ] **Linting**: No errors or warnings
+- [ ] **Linting**: No errors
   - Command: `pnpm lint`
-  - Expected: ✅ All files pass ESLint rules (max warnings: 0)
+  - Expected: ✅ ESLint exits 0
 
 - [ ] **Type Checking**: No type errors
   - Command: `pnpm typecheck`
@@ -328,7 +328,7 @@ Section 4 security directives.
 
 - [ ] **Unit Tests**: All tests pass
   - Command: `pnpm test:unit`
-  - Expected: ✅ 100% pass rate, coverage ≥ target
+  - Expected: ✅ 100% pass rate
 
 - [ ] **Integration Tests**: All tests pass
   - Command: `pnpm test:integration`
@@ -336,7 +336,7 @@ Section 4 security directives.
 
 - [ ] **Schema Validation**: Schemas valid and examples pass
   - Command: `pnpm validate:schemas`
-  - Expected: ✅ 10 marketplace rules + 12 plugin rules all pass
+  - Expected: ✅ every validator in the chain exits 0
 
 - [ ] **Documentation Linting**: Markdown in changed docs is valid
   - There is no `docs:lint` script and CI does not lint Markdown. Run the
@@ -385,13 +385,6 @@ focus.
 
   ```bash
   pnpm release:check > release-validation-$(date +%Y%m%d-%H%M%S).log 2>&1
-  ```
-
-- [ ] Export test coverage report
-
-  ```bash
-  pnpm test:unit --coverage
-  # Save coverage/ directory to artifacts
   ```
 
 - [ ] Archive artifacts in `.ci-artifacts/releases/vX.Y.Z/`
@@ -503,7 +496,7 @@ by hand (nothing writes it automatically) before Sections 2-3 ran.
 - [ ] Entry extractable by GitHub Actions workflow
   ```bash
   VERSION=$(node -p "require('./package.json').version")
-  awk "/## \[?$VERSION\]?/,/## \[?[0-9]/" CHANGELOG.md | head -n -1
+  awk -v v="$VERSION" '/^## /{p=index($0,"["v"]")>0} p' CHANGELOG.md
   # Expected: Clean extraction of release notes
   ```
 
@@ -863,7 +856,7 @@ softprops/action-gh-release.
 - [ ] Verify SBOM integrity
   ```bash
   gh release download "v$VERSION" --pattern "sbom.json"
-  jq '.length' sbom.json
+  jq '[.[] | (.dependencies // {}) + (.devDependencies // {}) | keys[]] | length' sbom.json
   # Expected: Non-zero dependency count
   ```
 
@@ -883,7 +876,6 @@ Published" as N/A.
 
 **Objective**: Notify stakeholders and update project status.
 
-- [ ] Update project README.md "Implementation Status" section (if needed)
 - [ ] Announce release in project communication channels:
   - [ ] GitHub Discussions (if enabled)
   - [ ] Project blog/changelog feed (if applicable)
@@ -1004,7 +996,7 @@ This checklist enforces the following Section 4 directives:
 
 ### Workflow Failures
 
-**Problem**: GitHub Actions workflow fails on validate-release job
+**Problem**: GitHub Actions workflow fails on the build-and-release job
 
 **Solutions**:
 
@@ -1032,9 +1024,8 @@ This checklist enforces the following Section 4 directives:
 
 **Solutions**:
 
-1. Check artifact retention policy (90 days default)
-2. Verify workflow permissions (contents: write)
-3. Review upload-artifact action logs
+1. Verify workflow permissions (contents: write)
+2. Review the logs of the step that creates the GitHub Release
 
 **Problem**: Checksum verification fails
 
@@ -1112,5 +1103,5 @@ procedures change. Increment document version and update Last Updated date.
 
 ---
 
-**Last Updated**: 2026-02-23 **Document Version**: 1.1.0 **Maintained By**:
+**Last Updated**: 2026-12-23 **Document Version**: 1.1.1 **Maintained By**:
 KingInYellows

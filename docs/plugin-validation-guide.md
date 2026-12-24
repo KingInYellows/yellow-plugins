@@ -1,6 +1,6 @@
 # Plugin Validation Guide
 
-**Version**: 1.0.0 **Last Updated**: 2026-03-19 **Schema Version**:
+**Version**: 1.0.1 **Last Updated**: 2026-12-23 **Schema Version**:
 plugin.schema.json v1.0.0
 
 ---
@@ -32,11 +32,8 @@ This guide explains how to validate Claude Code plugin manifests using the
 ### Prerequisites
 
 ```bash
-# Install AJV for JSON Schema validation
-npm install -g ajv ajv-formats
-
-# Or in plugin directory
-npm install --save-dev ajv ajv-formats
+# From the repository root (Node and pnpm versions are pinned in package.json)
+pnpm install
 ```
 
 ### Basic Validation
@@ -57,8 +54,9 @@ node scripts/validate-plugin.js --plugin plugins/yellow-core/.claude-plugin/plug
 node scripts/validate-solutions.js
 ```
 
-This guide focuses on plugin-manifest validation. The full validator
-inventory wired into `pnpm validate:schemas`:
+This guide focuses on plugin-manifest validation. `pnpm validate:schemas` runs
+it together with the repository's other validators; the `validate:schemas`
+script in `package.json` is the current list. It covers, among others:
 
 - `scripts/validate-marketplace.js` — marketplace catalog
 - `scripts/validate-plugin.js` — plugin manifests
@@ -66,8 +64,9 @@ inventory wired into `pnpm validate:schemas`:
 - `scripts/validate-agent-authoring.js` — agent/skill/command markdown rules,
   including the per-plugin description budget
   (`scripts/description-budget-baseline.json`)
-- `scripts/lint-error-codes.js` — error catalog import discipline
-- `scripts/sync-shell-snippets.js --check` — install-script snippet sync
+- `scripts/generate-manifests.js --check` — generated-manifest drift
+- `scripts/validate-codex.js`, `validate-cursor.js`, `validate-jules.js` —
+  per-target artifacts
 - `scripts/validate-solutions.js` — solution-doc frontmatter and slug
   uniqueness, diff-scoped
 
@@ -408,10 +407,6 @@ jobs:
         with:
           node-version: '22.22.0'
 
-      - name: Install dependencies
-        run: |
-          npm install -g ajv ajv-cli ajv-formats
-
       - name: Validate all plugins
         run: |
           set -e
@@ -447,7 +442,7 @@ The two validators disagree in both directions:
 |---|---|---|
 | `CLAUDE.md` at a plugin root "is not loaded as project context" | Claude Code warns; our validators require the file | Known (`plugin-root-claude-md`). The file is contributor documentation for this repo; the plugin's skills carry runtime context. |
 | `userConfig.<key>.pattern`, `plugin.changelog`, npm-style `repository` | Claude Code rejects; our schema allowed them | Now caught here before merge. See CONTRIBUTING.md "Local vs Remote Validator Divergence". |
-| Authoring rules (RULE 1-25), version sync, `setup:all` coverage, generated-manifest drift | Ours only | Still enforced by `pnpm validate:schemas`; Claude Code does not check them. |
+| Authoring rules (the RULE list in `AGENTS.md`), version sync, `setup:all` coverage, generated-manifest drift | Ours only | Still enforced by `pnpm validate:schemas`; Claude Code does not check them. |
 | Files in a plugin's top-level `bin/` | claude.ai refuses the plugin; Claude Code loads it | `validate-plugin.js` RULE 13 errors. `--strict` failed on it in 2.1.336, but 2.1.353 prints only a note. |
 | README install line, plugin icon (`--profile directory` checks) | Claude Code advice only | Not run: we do not submit to the plugin directory. |
 
@@ -573,8 +568,8 @@ Claude Code handles the full OAuth lifecycle (token storage in system keychain,
 automatic refresh, revocation via `/mcp`) for HTTP MCP servers. Users don't need
 to manage any files or environment variables.
 
-Use OAuth when your MCP server supports it (see yellow-linear, yellow-chatprd
-for examples).
+Use OAuth when your MCP server supports it (see yellow-linear
+for an example).
 
 ### For env-var-based auth
 
@@ -665,6 +660,7 @@ Before publishing plugin:
 
 ```javascript
 // scripts/custom-validate.js
+const fs = require('fs');
 const { validatePlugin } = require('./validate-plugin');
 
 async function customValidation(pluginDir) {
@@ -682,10 +678,9 @@ async function customValidation(pluginDir) {
   }
 
   // Example: Check changelog for version
-  if (manifest.docs.changelog) {
-    const changelog = await fetch(manifest.docs.changelog).then((r) =>
-      r.text()
-    );
+  const changelogPath = `${pluginDir}/CHANGELOG.md`;
+  if (fs.existsSync(changelogPath)) {
+    const changelog = fs.readFileSync(changelogPath, 'utf-8');
     if (!changelog.includes(manifest.version)) {
       console.warn(`⚠️  Changelog missing version ${manifest.version}`);
     }
@@ -701,7 +696,7 @@ async function customValidation(pluginDir) {
 const { validatePlugin } = require('./scripts/validate-plugin');
 
 // Validate in Node.js
-const result = validatePlugin('plugins/hookify');
+const result = validatePlugin('plugins/yellow-core');
 
 if (result.valid) {
   console.log('✅ Plugin valid');
@@ -717,13 +712,12 @@ if (result.valid) {
 
 ### "Cannot find module 'ajv'"
 
+`validate-plugin.js` does not use AJV, but other validators do.
+
 **Solution**:
 
 ```bash
-npm install -g ajv ajv-formats
-# Or in plugin directory
-cd plugins/hookify
-npm install --save-dev ajv ajv-formats
+pnpm install   # from the repository root
 ```
 
 ---
@@ -737,7 +731,7 @@ npm install --save-dev ajv ajv-formats
 chmod +x scripts/validate-plugin.js
 
 # Or run with node explicitly
-node scripts/validate-plugin.js plugins/hookify
+node scripts/validate-plugin.js plugins/yellow-core
 ```
 
 ---
@@ -748,10 +742,10 @@ node scripts/validate-plugin.js plugins/hookify
 
 ```bash
 # Check manifest location
-ls -la plugins/hookify/.claude-plugin/plugin.json
+ls -la plugins/yellow-core/.claude-plugin/plugin.json
 
 # Create directory if missing
-mkdir -p plugins/hookify/.claude-plugin
+mkdir -p plugins/yellow-core/.claude-plugin
 ```
 
 ---
@@ -763,23 +757,23 @@ mkdir -p plugins/hookify/.claude-plugin
 ```bash
 # The current validator does not support --skip-network.
 # Run the script directly against the plugin directory instead.
-node scripts/validate-plugin.js plugins/hookify
+node scripts/validate-plugin.js plugins/yellow-core
 ```
 
 ---
 
 ## Exit Codes
 
-| Code | Meaning   | Description                                |
-| ---- | --------- | ------------------------------------------ |
-| 0    | Success   | Plugin manifest is valid                   |
-| 1    | Invalid   | Validation errors (schema, business rules) |
-| 2    | Not Found | Manifest file not found or unreadable      |
+| Code | Meaning   | Description                                                                 |
+| ---- | --------- | --------------------------------------------------------------------------- |
+| 0    | Success   | Plugin manifest is valid                                                    |
+| 1    | Invalid   | Validation errors, a missing manifest, or a rejected plugin root            |
+| 2    | Not Found | Plugin path not found or outside the repository, or `plugins/` is a symlink |
 
 **Usage in Scripts**:
 
 ```bash
-node scripts/validate-plugin.js plugins/hookify
+node scripts/validate-plugin.js plugins/yellow-core
 if [ $? -eq 0 ]; then
   echo "✅ Valid, proceeding with install"
 else

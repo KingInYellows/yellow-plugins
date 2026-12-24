@@ -27,9 +27,11 @@ validators in `scripts/`, the schemas in `schemas/`, and this file.
 - `plugins/<plugin-name>/CLAUDE.md` and `README.md`: Plugin-specific agent
   context and user-facing docs. Update them when behavior, setup, commands,
   agents, skills, hooks, or MCP requirements change.
-- `.claude-plugin/`: Marketplace catalog, registry/config metadata, and audit
-  notes. Keep `.claude-plugin/marketplace.json` aligned with plugin additions,
-  removals, and version sync.
+- `catalog/`: Source of truth for the marketplace and plugin manifests.
+  `pnpm generate:manifests` emits the generated files from it; see
+  `catalog/README.md`.
+- `.claude-plugin/`: The generated `marketplace.json`. Change `catalog/` and
+  regenerate rather than editing it.
 - `packages/`: Strict TypeScript workspace packages: `domain`, `infrastructure`,
   and `cli`. Dependency direction is `cli -> infrastructure -> domain`.
 - `scripts/`: Node and shell validation, sync, release, metrics, and versioning
@@ -94,7 +96,8 @@ Use pnpm only. `preinstall` enforces Node and pnpm through
   the catalog for manifests/allowlists, or the plugin skill source for
   skill bodies, then regenerate.
 - `pnpm validate:error-codes`: Scan `scripts/*.js` for hard-coded `ERROR-*`
-  codes that re-implement entries from `packages/domain/src/errorCatalog.ts`.
+  codes that re-implement entries from
+  `packages/domain/src/validation/errorCatalog.ts`.
 - `pnpm validate:snippets`: Check `--check` mode of `sync-shell-snippets.js`
   — generated blocks in install scripts must match the canonical sources in
   `scripts/snippets/`. Drift fails CI.
@@ -104,7 +107,7 @@ Use pnpm only. `preinstall` enforces Node and pnpm through
 - `pnpm validate:agents`: Run the agent and markdown authoring validator only.
 - `pnpm validate:shell-compat`: bash/zsh compatibility lint of fenced shell
   blocks in plugin markdown and the Tier 4 (dual-shell) libraries listed in
-  `scripts/shell-compat-config.json` (rules SHC-001..010, SHC-101, SHC-900).
+  `scripts/shell-compat-config.json` (rules SHC-001..011, SHC-101, SHC-900).
 - `pnpm check:shell-parse`: Require bash and zsh to parse every shell block.
   Retry a block both reject with its placeholders replaced, and require both to
   accept that result. Check Tier 2 wrapper bodies separately with bash. Without
@@ -131,8 +134,8 @@ Use pnpm only. `preinstall` enforces Node and pnpm through
 - `pnpm lint:plugins`: Run lightweight frontmatter and convention lint across
   plugin markdown.
 - `pnpm test:lint-plugins`: Run Bats self-tests for `scripts/lint-plugins.sh`.
-- `pnpm release:check`: Run schema validation, version validation, and
-  typecheck.
+- `pnpm release:check`: Run schema validation, version validation, doc-count
+  validation, typecheck, and `scripts/validate-catalog-track.js`.
 - `pnpm format` / `pnpm format:check`: Apply or verify Prettier formatting.
 - `pnpm changeset`: Create a changeset for plugin-visible changes.
 - `pnpm apply:changesets`: Apply changesets and sync plugin manifests.
@@ -162,8 +165,8 @@ and `pnpm test:lint-plugins` when `scripts/lint-plugins.sh` changes.
 - Hook or shell-script changes: `pnpm validate:plugins` plus the affected Bats
   suite. Current Bats coverage exists for `github-workflow`, `gt-workflow`,
   `yellow-ci`, `yellow-codex`, `yellow-core`, `yellow-council`, `yellow-debt`,
-  `yellow-linear`, `yellow-research`, `yellow-review`, `yellow-ruvector`, and
-  `yellow-semgrep`. A library sourced from markdown also needs its tier in
+  `yellow-devin`, `yellow-linear`, `yellow-research`, `yellow-review`,
+  `yellow-ruvector`, and `yellow-semgrep`. A library sourced from markdown also needs its tier in
   `scripts/shell-compat-config.json` and `pnpm test:shell-compat` (a Tier 4
   library needs a driver in `tests/shell-compat/drivers/`).
 - Edits to any file carrying the council credential-redaction awk program
@@ -608,10 +611,6 @@ private Unix socket broker for the lifetime of one local run. Standard commands 
   installs deps with the correct Node.
 - The update script runs `pnpm install --frozen-lockfile` (with the nvm Node).
   It is fast and idempotent; `pnpm build` is also quick.
-- Lockfile drift: `plugins/github-workflow` is a committed pnpm workspace
-  member that was missing from `pnpm-lock.yaml`. `pnpm install
-  --frozen-lockfile` still exits 0 but appends an empty importer entry, so an
-  un-synced tree shows `pnpm-lock.yaml` modified after install — harmless.
 - No browser/computer-use testing applies; verify changes with the validators
   and Vitest suites (`pnpm validate:schemas`, `pnpm validate:versions`,
   `pnpm test:unit`, `pnpm test:integration`, `pnpm lint`, `pnpm typecheck`).

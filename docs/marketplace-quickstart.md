@@ -16,6 +16,8 @@ A personal Claude Code plugin marketplace that lets you:
 - Node.js 22.22.0 or later installed
 - pnpm 8+ installed
 - Git repository for your plugins
+- [Claude Code](https://code.claude.com/docs/en/setup) installed (check with
+  `claude --version`)
 - Basic familiarity with JSON
 
 ## Step 1: Create Marketplace Structure (2 minutes)
@@ -27,17 +29,6 @@ cd /path/to/your/repo
 # Create required directories
 mkdir -p .claude-plugin
 mkdir -p plugins
-mkdir -p schemas
-mkdir -p scripts
-
-# Copy the official marketplace schema used by this repository
-curl -o schemas/official-marketplace.schema.json \
-  https://raw.githubusercontent.com/KingInYellows/yellow-plugins/main/schemas/official-marketplace.schema.json
-
-# Copy validation script
-curl -o scripts/validate-marketplace.js \
-  https://raw.githubusercontent.com/KingInYellows/yellow-plugins/main/scripts/validate-marketplace.js
-chmod +x scripts/validate-marketplace.js
 ```
 
 ## Step 2: Create Your First Plugin (3 minutes)
@@ -102,14 +93,10 @@ EOF
 ## Step 4: Validate Your Marketplace (1 minute)
 
 ```bash
-# Run validation
-node scripts/validate-marketplace.js
+# Run Claude Code's built-in validator
+claude plugin validate .
 
-# Expected output:
-# ✓ PASS: Marketplace file loaded: .claude-plugin/marketplace.json
-# ✓ PASS: Marketplace name: my-marketplace
-# ✓ PASS: All plugins have required fields (name, source)
-# ✓ All validation checks passed!
+# Expected output ends with: Validation passed
 ```
 
 ## Step 5: Commit and Publish (1 minute)
@@ -118,8 +105,6 @@ node scripts/validate-marketplace.js
 # Add files
 git add .claude-plugin/marketplace.json
 git add plugins/hello-world/
-git add schemas/official-marketplace.schema.json
-git add scripts/validate-marketplace.js
 
 # Commit
 git commit -m "Initialize personal plugin marketplace"
@@ -177,8 +162,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.22.0'
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code
       - name: Validate marketplace
-        run: node scripts/validate-marketplace.js
+        run: claude plugin validate .
 ```
 
 ### Add Pre-commit Hook
@@ -187,7 +174,7 @@ jobs:
 cat > .git/hooks/pre-commit << 'EOF'
 #!/bin/bash
 echo "Validating marketplace..."
-if ! node scripts/validate-marketplace.js; then
+if ! claude plugin validate .; then
   echo "Fix validation errors before committing"
   exit 1
 fi
@@ -203,21 +190,21 @@ chmod +x .git/hooks/pre-commit
 1. Create plugin directory: `mkdir -p plugins/new-plugin`
 2. Add `.claude-plugin/plugin.json` manifest
 3. Edit `.claude-plugin/marketplace.json` to add plugin entry
-4. Validate: `node scripts/validate-marketplace.js`
+4. Validate: `claude plugin validate .`
 5. Commit and push
 
 ### Updating a Plugin Version
 
 1. Update version in `plugins/my-plugin/.claude-plugin/plugin.json`
 2. Update version in `.claude-plugin/marketplace.json`
-3. Validate: `node scripts/validate-marketplace.js`
+3. Validate: `claude plugin validate .`
 4. Commit and push
 
 ### Removing a Plugin
 
 1. Remove plugin directory: `rm -rf plugins/old-plugin`
 2. Remove entry from `.claude-plugin/marketplace.json`
-3. Validate: `node scripts/validate-marketplace.js`
+3. Validate: `claude plugin validate .`
 4. Commit and push
 
 ## Troubleshooting
@@ -268,10 +255,6 @@ your-repo/
 │   │   └── ... plugin files ...
 │   └── another-plugin/
 │       └── ... same structure ...
-├── schemas/
-│   └── official-marketplace.schema.json
-└── scripts/
-    └── validate-marketplace.js   # Validation tool
 ```
 
 ## Success Metrics
@@ -284,18 +267,11 @@ According to PRD-KIY-MKT-001, success means:
 
 You'll achieve these by following this structure and validation workflow.
 
-## What's Next?
-
-1. Review complete schema documentation: `/docs/marketplace-schema-design.md`
-2. Set up plugin.json schema (coming soon)
-3. Create install/update CLI commands (future phase)
-4. Add GitHub Actions automation (future phase)
-
 ## Support
 
-- Schema definition: `/schemas/official-marketplace.schema.json`
-- Validation guide: `/docs/validation-guide.md`
-- Example marketplace: `/examples/marketplace.example.json`
+- [Claude Code plugin marketplaces](https://code.claude.com/docs/en/plugin-marketplaces)
+- [Validation guide](./validation-guide.md) for this repository's validator
+- [Example marketplace](../examples/marketplace.example.json)
 
 ## Quick Reference
 
@@ -327,7 +303,7 @@ You'll achieve these by following this structure and validation workflow.
 ### Validation Command
 
 ```bash
-node scripts/validate-marketplace.js
+claude plugin validate .
 ```
 
 ### Categories (Choose One)

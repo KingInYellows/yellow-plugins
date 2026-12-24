@@ -67,8 +67,8 @@ mutation authority.
 never hooks, libs, or command wrappers. It unconditionally rejects Claude-only
 constructs in exposed content: `.claude/`, `${CLAUDE_PLUGIN_ROOT}` /
 `CLAUDE_PLUGIN_DATA` (and other `CLAUDE_*` runtime vars), `$ARGUMENTS`,
-`subagent*type`, `userConfig`, `outputStyles`, plus registry-gated real
-sibling-plugin paths, real `mcp\_\_plugin*\*` tool names, and real slash-command
+`subagent_type`, `userConfig`, `outputStyles`, plus registry-gated real
+sibling-plugin paths, real `mcp__plugin_*` tool names, and real slash-command
 names.
 
 The resolution for a plugin whose skills need Claude-only config (e.g. yellow-ci

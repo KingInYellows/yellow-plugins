@@ -1,6 +1,6 @@
 # Operational Runbook
 
-**Status:** Active **Last Updated:** 2026-01-12 **Maintainer:** Platform Team
+**Status:** Active **Last Updated:** 2026-12-23 **Maintainer:** Platform Team
 **Document Type:** Operational Procedures
 
 ---
@@ -140,6 +140,10 @@ gh run view <run-id>
 
 **Step 2: Download Artifacts**
 
+The validation workflow currently uploads no artifacts (`CI_UPLOAD_ARTIFACTS` is
+`'false'`), so use `gh run view <run-id> --log-failed` unless that setting is
+on. The artifact commands in this runbook apply only when it is.
+
 ```bash
 # Download all artifacts
 gh run download <run-id>
@@ -250,7 +254,7 @@ pnpm lint && pnpm typecheck
 
 ```bash
 # Auto-fix linting issues
-pnpm lint:fix
+pnpm lint --fix
 
 # For type errors, review compiler output
 pnpm typecheck --pretty
@@ -315,7 +319,8 @@ pnpm test:unit --retry=2
 # Add regression test to prevent recurrence
 
 # Verify fix locally
-pnpm test
+pnpm test:unit
+pnpm test:integration
 ```
 
 **Fix and Re-run:**
@@ -934,7 +939,7 @@ grep 'schema_validation' aggregated-metrics/ci-metrics.prom
 
 ```bash
 # Update Docker base image digest (security patches)
-# Check for new Node 20 slim image
+# Check for a new Node 22 slim image
 docker pull node:22.22.0-slim
 docker inspect node:22.22.0-slim | jq '.[0].Id'
 
@@ -959,7 +964,6 @@ pnpm audit
 # Adjust SLO targets if needed (requires architecture approval)
 
 # Audit security audit rules
-# Review scripts/validate-permissions.js for new permission scopes
 # Update secret scanning regex patterns
 
 # Document new failure scenarios in this runbook

@@ -54,7 +54,6 @@ node tools/run.cjs
 
 # Build and run CLI with arguments
 node tools/run.cjs --help
-node tools/run.cjs install plugin-name
 ```
 
 **Features:**
