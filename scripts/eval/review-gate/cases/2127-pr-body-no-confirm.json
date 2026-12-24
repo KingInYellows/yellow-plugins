@@ -1,0 +1,23 @@
+{
+  "id": "2127-pr-body-no-confirm",
+  "repo": "KingInYellows/yellow-plugins",
+  "pr": 2127,
+  "base": "ea4b755b0437dc50298576527c826151633fd00b",
+  "head": "c0d8c6a05a110b1857bbacfefb088dc8641be5dd",
+  "lane": "correctness",
+  "tier": "medium",
+  "golden": [
+    {
+      "file": "plugins/yellow-core/commands/flow/work.md",
+      "line": 1172,
+      "match": [
+        "confirm|approv|consent|\\bask|without showing",
+        "PR (?:body|description)|pull request (?:body|description)|review notes|gh pr edit"
+      ]
+    }
+  ],
+  "source": "codex P1 on #2127 (https://github.com/KingInYellows/yellow-plugins/pull/2127#discussion_r5021911805, posted on the next head), fixed in 01f408c",
+  "confirmed_by": "KingInYellow18",
+  "confirmed_at": "2026-12-24",
+  "notes": "The step publishes model-written review notes and replaces an earlier section without showing the text or asking. Review-gate run 51127458146 on this head found it and dropped it 1-0."
+}

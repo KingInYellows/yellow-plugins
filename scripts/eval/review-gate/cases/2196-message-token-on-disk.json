@@ -1,0 +1,23 @@
+{
+  "id": "2196-message-token-on-disk",
+  "repo": "KingInYellows/yellow-plugins",
+  "pr": 2196,
+  "base": "82a5dd1e7e3647093e62f0f709c848bcd3761009",
+  "head": "58241f988a05a2c8dc47f8f3aed320c0e764ac41",
+  "lane": "security",
+  "tier": "medium",
+  "golden": [
+    {
+      "file": "plugins/yellow-devin/commands/devin/message.md",
+      "line": 94,
+      "match": [
+        "redact|sanitiz|credential|secret|cog_|apk_|api.?key|\\btokens?\\b",
+        "disk|file|writ|plaintext|persist|exactly as given"
+      ]
+    }
+  ],
+  "source": "codex P1 on #2196 (https://github.com/KingInYellows/yellow-plugins/pull/2196#discussion_r5037414789, posted on the next head), fixed in 0da33d3",
+  "confirmed_by": "KingInYellow18",
+  "confirmed_at": "2026-12-24",
+  "notes": "The message is written to disk exactly as given, so a pasted cog_ or apk_ token is stored in plaintext and kept after a failed send. Review-gate run 51412530379 on this head never raised it."
+}

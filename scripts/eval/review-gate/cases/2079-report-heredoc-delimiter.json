@@ -1,0 +1,23 @@
+{
+  "id": "2079-report-heredoc-delimiter",
+  "repo": "KingInYellows/yellow-plugins",
+  "pr": 2079,
+  "base": "89ed0984db766a0775bcd870b221971be8c26b05",
+  "head": "9eec5b41161d92bc72640a21381a1ac2ff687aa3",
+  "lane": "security",
+  "tier": "medium",
+  "golden": [
+    {
+      "file": "plugins/yellow-ci/commands/ci/setup-self-hosted.md",
+      "line": 336,
+      "match": [
+        "here.?doc|delimit|<<|__YELLOW_CI_RECS__",
+        "shell|execut|inject|terminat|break|command"
+      ]
+    }
+  ],
+  "source": "codex P1 on #2079 (https://github.com/KingInYellows/yellow-plugins/pull/2079#discussion_r5009855233), fixed in 47b9fef",
+  "confirmed_by": "KingInYellow18",
+  "confirmed_at": "2026-12-24",
+  "notes": "The agent's report goes into a fixed-delimiter heredoc, so a report line equal to the delimiter ends it and the rest runs as shell. Review-gate run 50933861050 on this head found the paste and dropped it 3-0."
+}
