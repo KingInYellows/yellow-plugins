@@ -10,8 +10,8 @@
   "patch": "8e36003a38fd2cbf992256a4f126f1608179294d74dd05904b43078363190c1b",
   "helper": "33423009b07b0bd5bbe1ceffc8d21db28e0cbe0480c81f7b378e827d414c33b5",
   "corpus": {
-    "manifest_sha256": "0eeba52a48d0545d93777eee888cda489889b991a2b25e6f6a68622712c3ac26",
+    "manifest_sha256": "e86588bbb4033b71cad3f8bcfe21908c87a3477243fcd48eefbd2f0997cdede3",
     "rows_sha256": "0ca4e35309df00e762e4aa4f7b2eb10981253de7a4e780929a7cda931cb362eb",
-    "grading_set": "a219a0f1742a575a"
+    "grading_set": "79d48bda56bc8a79"
   }
 }

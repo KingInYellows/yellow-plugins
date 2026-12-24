@@ -1083,6 +1083,12 @@ class GradeMathTest(unittest.TestCase):
         self.assertFalse(hit(g, "Ask the user to retry if the PR body update fails"))
         self.assertFalse(hit(g, "Confirm the PR body update succeeded"))
         self.assertFalse(hit(g, "Lost update: a bot edit to the PR body is overwritten"))
+        g = golden("2196-message-token-on-disk")
+        self.assertTrue(hit(g, "Redact credentials before writing forwarded messages"))
+        self.assertTrue(hit(g, "A pasted cog_ token is saved to the message file"))
+        self.assertTrue(hit(g, "Message with an API key stays on disk after a failed send"))
+        self.assertFalse(hit(g, "Write a clearer error when the API token is missing"))
+        self.assertFalse(hit(g, "Message file is not removed after a successful send"))
 
     def test_a_line_past_the_end_of_the_golden_file_still_matches(self):
         m = rg.finding_matches

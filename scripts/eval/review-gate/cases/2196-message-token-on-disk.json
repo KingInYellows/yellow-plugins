@@ -12,7 +12,7 @@
       "line": 94,
       "match": [
         "redact|sanitiz|credential|secret|cog_|apk_|api.?key|\\btokens?\\b",
-        "disk|file|writ|plaintext|persist|exactly as given"
+        "\\bdisk\\b|plain.?text|persist|unredacted|before (?:every )?writ|exactly as given|\\b(?:to|in|into) (?:a|the) (?:\\w+ )?file"
       ]
     }
   ],
