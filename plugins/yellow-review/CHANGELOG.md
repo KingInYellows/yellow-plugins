@@ -1,5 +1,26 @@
 # Changelog
 
+## 4.3.3
+
+### Patch Changes
+
+- [#2180](https://github.com/KingInYellows/yellow-plugins/pull/2180)
+  [`8151850`](https://github.com/KingInYellows/yellow-plugins/commit/81518506dd401d567b79e82479418580f6c22308)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! -
+  `/review:merge-ready` no longer accepts a `merge-approved` label added in the
+  same second as a push. GitHub reports whole seconds, so that label may have
+  been added before the new commits arrived. It now reads as `approval_stale`;
+  remove the label and add it again to approve. The push time now comes from the
+  branch's repository activity instead of commit dates, check suites and force
+  push events, so a label no longer approves a commit that left the branch and
+  was pushed back after the label. If that activity cannot be read, the check
+  reports `head_time_unknown`.
+
+- [#2197](https://github.com/KingInYellows/yellow-plugins/pull/2197)
+  [`0fa628f`](https://github.com/KingInYellows/yellow-plugins/commit/0fa628fe6f0123ca3f3d6740a5e76247ccfdbb96)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Refresh plugin
+  READMEs, CLAUDE.md files and reference docs so they match the current code.
+
 ## 4.3.2
 
 ### Patch Changes

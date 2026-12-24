@@ -1,5 +1,33 @@
 # Changelog
 
+## 4.2.14
+
+### Patch Changes
+
+- [#2174](https://github.com/KingInYellows/yellow-plugins/pull/2174)
+  [`d11da9c`](https://github.com/KingInYellows/yellow-plugins/commit/d11da9c5d1f304bd5ff70d0dcc58be374671636a)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Stop losing
+  findings, drafts and queued updates when something goes wrong.
+  - `/debt:audit` checks every finding in a scanner's result. A malformed
+    finding counts as a failed scan, so the pending todos of that category are
+    kept. When a deleted todo can't be put back, the audit stops and names the
+    folder that still holds it.
+  - `/semgrep:fix` shows, applies and commits the same frozen copy of the fix,
+    and the commit holds only the fixed file. With Graphite it now also submits,
+    and it stops when other files are staged.
+  - `/browser-test:test`, `/browser-test:explore` and `/browser-test:report` run
+    one at a time in a checkout. A draft issue stays marked as unconfirmed
+    unless GitHub clearly created nothing, and a lock left by a stopped run is
+    taken over.
+  - The ruvector memory manager flushes its queue through a script. The counts,
+    the digest and the entries come from one copy, only one flush can run, and
+    entries added during a flush are kept.
+
+- [#2197](https://github.com/KingInYellows/yellow-plugins/pull/2197)
+  [`0fa628f`](https://github.com/KingInYellows/yellow-plugins/commit/0fa628fe6f0123ca3f3d6740a5e76247ccfdbb96)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Refresh plugin
+  READMEs, CLAUDE.md files and reference docs so they match the current code.
+
 ## 4.2.13
 
 ### Patch Changes

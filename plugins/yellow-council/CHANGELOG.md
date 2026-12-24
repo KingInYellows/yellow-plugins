@@ -1,5 +1,51 @@
 # yellow-council
 
+## 0.7.4
+
+### Patch Changes
+
+- [#2185](https://github.com/KingInYellows/yellow-plugins/pull/2185)
+  [`70b413a`](https://github.com/KingInYellows/yellow-plugins/commit/70b413a1ec09a4c0f053060d5c87c0cf89511b41)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! -
+  `/council review` no longer lets Codex read files saved while it runs: with a
+  pinned commit, `codex-reviewer` gives Codex a private copy of the touched
+  files as committed, and takes `AGENTS.md` from the base. `/council` skips
+  Codex when the installed yellow-codex is too old to do that, and each scope
+  step prints its own `CODEX_SCOPE=` word.
+
+  An isolated Codex run turns web search off when the system config is a folder,
+  also when `awk` is gawk.
+
+- [#2195](https://github.com/KingInYellows/yellow-plugins/pull/2195)
+  [`164322f`](https://github.com/KingInYellows/yellow-plugins/commit/164322fd3d01e009a3c5ab9e54e0d76d735e08e0)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! -
+  `/council review` without `--base` compares against the remote's default
+  branch when the upstream is the pushed copy of the branch itself, so commits
+  that are already pushed are reviewed too.
+
+- [#2193](https://github.com/KingInYellows/yellow-plugins/pull/2193)
+  [`82a5dd1`](https://github.com/KingInYellows/yellow-plugins/commit/82a5dd1e7e3647093e62f0f709c848bcd3761009)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - The Gemini
+  reviewer keeps a quota reset time when other CLI text follows it, accepts zone
+  names with a region, such as `America/Port-au-Prince`, in any letter case, and
+  reports no time when its check cannot run or the text holds only a bare
+  number.
+
+- [#2170](https://github.com/KingInYellows/yellow-plugins/pull/2170)
+  [`140bd26`](https://github.com/KingInYellows/yellow-plugins/commit/140bd2660178bb87865cd63e8e850899525b69ee)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Temporary files
+  get a random name on macOS too. `mktemp` templates in the Codex and council
+  agents, `/codex:*`, `/council` and the debugging skill now end in their X's;
+  stock macOS used a suffixed template such as `name-XXXXXX.txt` literally, so a
+  second or parallel run would fail or share the file. When a council reviewer
+  cannot write its fenced output file, `/council` now records `ERROR` for it
+  instead of a vote with no evidence behind it.
+
+- [#2197](https://github.com/KingInYellows/yellow-plugins/pull/2197)
+  [`0fa628f`](https://github.com/KingInYellows/yellow-plugins/commit/0fa628fe6f0123ca3f3d6740a5e76247ccfdbb96)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Refresh plugin
+  READMEs, CLAUDE.md files and reference docs so they match the current code.
+
 ## 0.7.3
 
 ### Patch Changes
