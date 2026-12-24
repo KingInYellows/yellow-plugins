@@ -1,6 +1,6 @@
 {
   "name": "yellow-docs",
-  "version": "1.5.3",
+  "version": "1.5.4",
   "private": true,
   "description": "Documentation audit, generation, and evidence-backed technical diagrams for any repository"
 }

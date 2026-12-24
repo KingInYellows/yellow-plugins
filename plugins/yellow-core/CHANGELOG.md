@@ -1,5 +1,73 @@
 # Changelog
 
+## 3.1.2
+
+### Patch Changes
+
+- [#2171](https://github.com/KingInYellows/yellow-plugins/pull/2171)
+  [`6e07c43`](https://github.com/KingInYellows/yellow-plugins/commit/6e07c435987ee2d43b5b8f70443da1b03951fa67)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - The Codex
+  rescue in `/flow:work` checks the edited files again before it undoes an edit,
+  so an undo can't follow a new link out of the worktree. A file that was
+  deleted or created after Codex ran now counts as a changed target, which
+  offers a new rescue. A path with a line break is refused, and a `TMPDIR` that
+  does not exist gets a clear error.
+
+- [#2171](https://github.com/KingInYellows/yellow-plugins/pull/2171)
+  [`6e07c43`](https://github.com/KingInYellows/yellow-plugins/commit/6e07c435987ee2d43b5b8f70443da1b03951fa67)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/flow:review`
+  no longer gives up on a branch when a read of GitHub, the remote or the
+  provider fails right before a commit: nothing is recorded, and the check runs
+  once more. A stop that is recorded while Git can't be read now says what could
+  not be read, and the tree counts as unfinished until the new files can be
+  listed. A remote that uses an SSH alias of another host is no longer taken for
+  the repository of the pull requests. New files of a fix that was never
+  committed or stopped now keep the tree unfinished at the end.
+
+- [#2190](https://github.com/KingInYellows/yellow-plugins/pull/2190)
+  [`202e981`](https://github.com/KingInYellows/yellow-plugins/commit/202e9810bd31e285d875ea8ea58ffe8e16bee3b0)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/flow:work`
+  now tracks its steps only in the plan file's own checkboxes. It used to ask
+  for Claude Code's task-list tools as well, which current models are not
+  offered by default. Each step is announced when it starts ("Step 2 of 5") and
+  its box is ticked before the next one starts, so a new session can still
+  resume.
+
+- [#2182](https://github.com/KingInYellows/yellow-plugins/pull/2182)
+  [`efec238`](https://github.com/KingInYellows/yellow-plugins/commit/efec23896d8d7690775b351f281121ec06ebcdd9)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Close narrow
+  races in the background locks.
+  - The compound drain and capture locks are released only by the run that holds
+    them. A drain or capture that ran past the stale limit no longer removes the
+    lock of the session that replaced it, and a symlink at a lock path is
+    removed without touching what it points to.
+  - The Morph and ruvector install locks appear with their owner's pid already
+    in them, so a paused installer can't lose its lock or overwrite the next
+    one's.
+  - Clearing a stale Morph install lock leaves it alone when another install has
+    taken it in the meantime.
+
+- [#2170](https://github.com/KingInYellows/yellow-plugins/pull/2170)
+  [`140bd26`](https://github.com/KingInYellows/yellow-plugins/commit/140bd2660178bb87865cd63e8e850899525b69ee)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Temporary files
+  get a random name on macOS too. `mktemp` templates in the Codex and council
+  agents, `/codex:*`, `/council` and the debugging skill now end in their X's;
+  stock macOS used a suffixed template such as `name-XXXXXX.txt` literally, so a
+  second or parallel run would fail or share the file. When a council reviewer
+  cannot write its fenced output file, `/council` now records `ERROR` for it
+  instead of a vote with no evidence behind it.
+
+- [#2197](https://github.com/KingInYellows/yellow-plugins/pull/2197)
+  [`0fa628f`](https://github.com/KingInYellows/yellow-plugins/commit/0fa628fe6f0123ca3f3d6740a5e76247ccfdbb96)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Refresh plugin
+  READMEs, CLAUDE.md files and reference docs so they match the current code.
+
+- [#2137](https://github.com/KingInYellows/yellow-plugins/pull/2137)
+  [`1aedbab`](https://github.com/KingInYellows/yellow-plugins/commit/1aedbab25e225367d0f4a30a8cfc4646797d7f3b)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - The README now
+  says that, without `perl`, the plugin status time limit only stops the CLI
+  process itself.
+
 ## 3.1.1
 
 ### Patch Changes

@@ -1,5 +1,42 @@
 # Changelog
 
+## 2.1.5
+
+### Patch Changes
+
+- [#2174](https://github.com/KingInYellows/yellow-plugins/pull/2174)
+  [`d11da9c`](https://github.com/KingInYellows/yellow-plugins/commit/d11da9c5d1f304bd5ff70d0dcc58be374671636a)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Stop losing
+  findings, drafts and queued updates when something goes wrong.
+  - `/debt:audit` checks every finding in a scanner's result. A malformed
+    finding counts as a failed scan, so the pending todos of that category are
+    kept. When a deleted todo can't be put back, the audit stops and names the
+    folder that still holds it.
+  - `/semgrep:fix` shows, applies and commits the same frozen copy of the fix,
+    and the commit holds only the fixed file. With Graphite it now also submits,
+    and it stops when other files are staged.
+  - `/browser-test:test`, `/browser-test:explore` and `/browser-test:report` run
+    one at a time in a checkout. A draft issue stays marked as unconfirmed
+    unless GitHub clearly created nothing, and a lock left by a stopped run is
+    taken over.
+  - The ruvector memory manager flushes its queue through a script. The counts,
+    the digest and the entries come from one copy, only one flush can run, and
+    entries added during a flush are kept.
+
+- [#2182](https://github.com/KingInYellows/yellow-plugins/pull/2182)
+  [`efec238`](https://github.com/KingInYellows/yellow-plugins/commit/efec23896d8d7690775b351f281121ec06ebcdd9)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Close narrow
+  races in the background locks.
+  - The compound drain and capture locks are released only by the run that holds
+    them. A drain or capture that ran past the stale limit no longer removes the
+    lock of the session that replaced it, and a symlink at a lock path is
+    removed without touching what it points to.
+  - The Morph and ruvector install locks appear with their owner's pid already
+    in them, so a paused installer can't lose its lock or overwrite the next
+    one's.
+  - Clearing a stale Morph install lock leaves it alone when another install has
+    taken it in the meantime.
+
 ## 2.1.4
 
 ### Patch Changes

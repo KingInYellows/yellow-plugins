@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.3.7
+
+### Patch Changes
+
+- [#2182](https://github.com/KingInYellows/yellow-plugins/pull/2182)
+  [`efec238`](https://github.com/KingInYellows/yellow-plugins/commit/efec23896d8d7690775b351f281121ec06ebcdd9)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Close narrow
+  races in the background locks.
+  - The compound drain and capture locks are released only by the run that holds
+    them. A drain or capture that ran past the stale limit no longer removes the
+    lock of the session that replaced it, and a symlink at a lock path is
+    removed without touching what it points to.
+  - The Morph and ruvector install locks appear with their owner's pid already
+    in them, so a paused installer can't lose its lock or overwrite the next
+    one's.
+  - Clearing a stale Morph install lock leaves it alone when another install has
+    taken it in the meantime.
+
 ## 1.3.6
 
 ### Patch Changes

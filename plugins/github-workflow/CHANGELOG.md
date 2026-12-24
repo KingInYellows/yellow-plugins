@@ -1,5 +1,14 @@
 # github-workflow
 
+## 0.8.1
+
+### Patch Changes
+
+- [#2197](https://github.com/KingInYellows/yellow-plugins/pull/2197)
+  [`0fa628f`](https://github.com/KingInYellows/yellow-plugins/commit/0fa628fe6f0123ca3f3d6740a5e76247ccfdbb96)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Refresh plugin
+  READMEs, CLAUDE.md files and reference docs so they match the current code.
+
 ## 0.8.0
 
 ### Minor Changes

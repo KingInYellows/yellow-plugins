@@ -1,5 +1,43 @@
 # Changelog
 
+## 2.3.8
+
+### Patch Changes
+
+- [#2169](https://github.com/KingInYellows/yellow-plugins/pull/2169)
+  [`b8a2d09`](https://github.com/KingInYellows/yellow-plugins/commit/b8a2d09bcc4a59fddc73cbb900b2a04238ad45e3)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Fix the
+  hand-off from `/linear:delegate` to `/devin:delegate`.
+  - Issue text that mentions `--tags` or `--max-acu` can no longer change the
+    session's tags or spending cap: options now come first, and everything after
+    a standalone `--` is the prompt.
+  - A long issue is shortened to 7000 characters for Devin, so the repository
+    context that `/devin:delegate` adds still fits its limit of 8000.
+  - The duplicate check finds active sessions by Linear issue tag, so another
+    issue's session is no longer offered. Titles now start with the issue ID.
+  - `linear-pr-linker` names the pull request when it asks about a lowercase
+    issue ID, and stops if a different branch is checked out when it runs again.
+
+  In gt-workflow, `smart-submit` no longer asks about a Linear line on branches
+  such as `chore/node-20-upgrade` when trunk's commits link only to other team
+  keys. On Codex, which has no question tool, it asks with a numbered list.
+
+- [#2183](https://github.com/KingInYellows/yellow-plugins/pull/2183)
+  [`118b237`](https://github.com/KingInYellows/yellow-plugins/commit/118b23774df3940a41f218e2055cbea87e52818a)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! -
+  `/devin:delegate` passes the task through a file. Issue text no longer goes
+  through shell source, and the prompt length, title, tags and ACU limit are
+  checked by the block that builds the request. After an uncertain create it
+  asks before sending again.
+
+  `/linear:delegate` removes credentials from an https origin URL before it goes
+  into the packet or to Cursor.
+
+- [#2197](https://github.com/KingInYellows/yellow-plugins/pull/2197)
+  [`0fa628f`](https://github.com/KingInYellows/yellow-plugins/commit/0fa628fe6f0123ca3f3d6740a5e76247ccfdbb96)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Refresh plugin
+  READMEs, CLAUDE.md files and reference docs so they match the current code.
+
 ## 2.3.7
 
 ### Patch Changes

@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.5.4
+
+### Patch Changes
+
+- [#2172](https://github.com/KingInYellows/yellow-plugins/pull/2172)
+  [`51a78d3`](https://github.com/KingInYellows/yellow-plugins/commit/51a78d3c9aab0e158a78536d4633131aae21d19f)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - `/docs:audit`
+  and `/docs:generate` refuse a file target that is a symbolic link, because it
+  can lead out of the repository. `/docs:refresh` takes a time only as "2 weeks
+  ago" or a date, and stops when no commit is that old instead of comparing with
+  the default branch. Saving a draft stages it in a private folder, checks the
+  staged text against the preview, and stops when `cp` cannot copy the
+  document's access rights. It also moves a provenance comment that an earlier
+  release put above TOML front matter.
+
 ## 1.5.3
 
 ### Patch Changes

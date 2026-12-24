@@ -1,5 +1,26 @@
 # yellow-cursor
 
+## 0.3.1
+
+### Patch Changes
+
+- [#2201](https://github.com/KingInYellows/yellow-plugins/pull/2201)
+  [`3a343ae`](https://github.com/KingInYellows/yellow-plugins/commit/3a343ae9d22c0e0e5c93eec5cceacb175990328e)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! - Make retries
+  safer. `/cursor:follow-up` refuses a retry with another prompt or agent ID,
+  `/cursor:delegate` says when a launch ended without a result, and two Devin
+  comment calls at once no longer post the comment twice.
+
+- [#2196](https://github.com/KingInYellows/yellow-plugins/pull/2196)
+  [`a6554a9`](https://github.com/KingInYellows/yellow-plugins/commit/a6554a9664c7c20c7f351f66f9fc5ffd21e52792)
+  Thanks [@KingInYellow18](https://github.com/KingInYellow18)! -
+  `/devin:message`, `/devin:review-prs`, `/cursor:delegate` and
+  `/cursor:follow-up` pass the message or prompt through a file. Pasted text and
+  review findings no longer go through shell source, and the send steps no
+  longer read variables from an earlier Bash call, which were empty. After an
+  uncertain send to Devin the commands ask before sending again. A Cursor launch
+  is refused unless its key, options and prompt match the dry run.
+
 ## 0.3.0
 
 ### Minor Changes
