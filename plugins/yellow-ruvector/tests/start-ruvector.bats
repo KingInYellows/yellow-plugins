@@ -707,6 +707,188 @@ SH
   [ "$status" -eq 0 ]
 }
 
+@test "claim_pid: 0 for the first caller, 1 for a later one, 2 when the pid cannot be written" {
+  run bash -c '
+    . "$1"; d="$2/lk"; mkdir "$d"
+    yellow_ruvector_claim_pid "$d" 111; [ $? -eq 0 ] || exit 9
+    [ "$(cat "$d/pid")" = 111 ] || exit 8
+    yellow_ruvector_claim_pid "$d" 222; [ $? -eq 1 ] || exit 7
+    [ "$(cat "$d/pid")" = 111 ] || exit 6
+    rm "$d/pid"
+    ( ulimit -f 0; trap "" XFSZ; yellow_ruvector_claim_pid "$d" 333 2>/dev/null; exit $? ); [ $? -eq 2 ] || exit 5
+    [ -z "$(ls -A "$d")" ] || exit 4
+    # Nothing is left beside the lock either.
+    [ "$(ls -A "$2")" = lk ] || exit 3' _ "$PLUGIN/lib/install-ruvector.sh" "$(mktemp -d "$BATS_TEST_TMPDIR/c.XXXXXX")"
+  [ "$status" -eq 0 ]
+}
+
+@test "claim_pid falls back to an exclusive create where hard links are not supported" {
+  run bash -c '
+    . "$1"; d="$2/lk"; mkdir "$d"; ln() { return 1; }
+    yellow_ruvector_claim_pid "$d" 111; [ $? -eq 0 ] || exit 9
+    [ "$(cat "$d/pid")" = 111 ] || exit 8
+    yellow_ruvector_claim_pid "$d" 222; [ $? -eq 1 ] || exit 7
+    [ "$(cat "$d/pid")" = 111 ] || exit 6
+    [ "$(ls -A "$2")" = lk ] || exit 5' _ "$PLUGIN/lib/install-ruvector.sh" "$(mktemp -d "$BATS_TEST_TMPDIR/c.XXXXXX")"
+  [ "$status" -eq 0 ]
+}
+
+@test "claim_pid without hard links: a lock reaped before the pid is written is not claimed" {
+  run bash -c '
+    . "$1"; d="$2/lk"; mkdir "$d"
+    ln() { return 1; }
+    # Right before the write, a waiter reaps the lock and another caller takes it.
+    printf() {
+      [ ! -e "$d/pid" ] || { rm "$d/pid"; rmdir "$d"; mkdir "$d"; echo 222 > "$d/pid"; }
+      builtin printf "$@"
+    }
+    yellow_ruvector_claim_pid "$d" 111; [ $? -eq 1 ] || exit 9
+    [ "$(cat "$d/pid")" = 222 ] || exit 8' _ "$PLUGIN/lib/install-ruvector.sh" "$(mktemp -d "$BATS_TEST_TMPDIR/c.XXXXXX")"
+  [ "$status" -eq 0 ]
+}
+
+@test "claim_pid: a claim is never visible without its pid" {
+  run bash -c '
+    . "$1"; d="$2/lk"; mkdir "$d"
+    # What a waiter sees just before and just after the claim appears.
+    ln() {
+      [ ! -e "$d/pid" ] || exit 9
+      command ln "$@" || exit 8
+      [ "$(cat "$d/pid")" = 111 ] || exit 7
+      : > "$d.probed"
+    }
+    yellow_ruvector_claim_pid "$d" 111 || exit 6
+    [ -e "$d.probed" ]' _ "$PLUGIN/lib/install-ruvector.sh" "$(mktemp -d "$BATS_TEST_TMPDIR/c.XXXXXX")"
+  [ "$status" -eq 0 ]
+}
+
+@test "reclaim marker: only the caller that creates its .owner clears the lock" {
+  run bash -c '
+    . "$1"; d="$2/lk"; mkdir "$d"
+    sleep 0 & dead=$!; wait $dead
+    printf "%s" "$dead" > "$d/pid"
+    m="$d.reclaim.$dead-$(ls -di "$d" | awk "{print \$1}")-$(yellow_ruvector_mtime "$d")"
+    # uutils mkdir tells this caller that it made the marker another one holds.
+    mkdir "$m"; : > "$m/.owner"
+    mkdir() { command mkdir "$@" 2>/dev/null; return 0; }
+    yellow_ruvector_reclaim_dir "$d" "$dead"
+    [ -d "$d" ] || exit 9
+    # A failed .owner create (here: no marker directory was made) leaves the
+    # lock and no marker, so a later attempt can reclaim.
+    rm -r "$m"; mkdir() { return 0; }
+    yellow_ruvector_reclaim_dir "$d" "$dead"
+    [ -d "$d" ] && [ ! -e "$m" ] || exit 8
+    unset -f mkdir
+    yellow_ruvector_reclaim_dir "$d" "$dead"
+    [ ! -e "$d" ] && [ -e "$m/.owner" ] || exit 7' _ "$PLUGIN/lib/install-ruvector.sh" "$(mktemp -d "$BATS_TEST_TMPDIR/c.XXXXXX")"
+  [ "$status" -eq 0 ]
+}
+
+@test "reclaim keeps a lock whose paused owner links its pid just before the removal" {
+  run bash -c '
+    . "$1"; d="$2/lk"
+    for flavor in gnu bsd; do
+      mkdir "$d"
+      # Resume the claimant between the last stale check and the rename.
+      command() {
+        if [ "$1" = mv ]; then
+          [ -e "$d.claimed" ] || { : > "$d.claimed"; yellow_ruvector_claim_pid "$d" 111 || exit 9; }
+          [ "$flavor" = gnu ] || [ "$2" != -T ] || return 1
+        fi
+        builtin command "$@"
+      }
+      yellow_ruvector_reclaim_dir "$d" ""
+      [ -e "$d.claimed" ] || exit 8
+      [ "$(cat "$d/pid")" = 111 ] || exit 7
+      [ "$(ls -A "$d")" = pid ] || exit 6
+      rm -rf "$d" "$d.claimed" "$d".reclaim.*
+    done
+    # With no such claim the ownerless lock still goes.
+    unset -f command; mkdir "$d"
+    yellow_ruvector_reclaim_dir "$d" ""
+    [ ! -e "$d" ] || exit 5' _ "$PLUGIN/lib/install-ruvector.sh" "$(mktemp -d "$BATS_TEST_TMPDIR/c.XXXXXX")"
+  [ "$status" -eq 0 ]
+}
+
+@test "a lock released while a reclaimer has it aside is not put back" {
+  run bash -c '
+    . "$1"; export HOME="$2"; export RUVECTOR_DATA="$2/data"
+    m=$(yellow_ruvector_model_lock_dir); mkdir -p "$RUVECTOR_DATA" "${m%/*}"
+    for d in "$RUVECTOR_DATA/.install.lock" "$m"; do
+      for when in aside restored; do
+        mkdir "$d"
+        # The claimant links its pid just before the rename. It releases right
+        # after it, or just before the lock is put back.
+        command() {
+          [ "$1" = mv ] || { builtin command "$@"; return; }
+          n=$((n + 1))
+          [ "$n" != 1 ] || yellow_ruvector_claim_pid "$d" "$$" || exit 9
+          [ "$n" != 2 ] || release
+          builtin command "$@" || return
+          [ "$n$when" != 1aside ] || release
+        }
+        release() {
+          [ "$d" = "$m" ] && { _YR_MODEL_LOCK=$$; yellow_ruvector_release_model_lock; return; }
+          yellow_ruvector_release_install_lock
+        }
+        n=0
+        yellow_ruvector_reclaim_dir "$d" ""
+        [ "$n" -ge 1 ] || exit 8
+        [ ! -e "$d" ] || exit 7
+        rm -rf "$d".reclaim.*
+        unset -f command
+      done
+    done' _ "$PLUGIN/lib/install-ruvector.sh" "$(mktemp -d "$BATS_TEST_TMPDIR/c.XXXXXX")"
+  [ "$status" -eq 0 ]
+}
+
+@test "claim_pid without hard links never creates its pid in a later lock" {
+  run bash -c '
+    . "$1"; d="$2/x.lock"; mkdir "$d"
+    ln() { return 1; }
+    # A waiter reaps the lock, and the next caller makes its own, right after
+    # the claimant has entered the directory.
+    cd() { builtin cd "$@" && rmdir "$d" && mkdir "$d"; }
+    yellow_ruvector_claim_pid "$d" "$$"; rc=$?
+    [ "$rc" -eq 1 ] && [ -d "$d" ] && [ ! -e "$d/pid" ]' _ "$PLUGIN/lib/install-ruvector.sh" "$(mktemp -d "$BATS_TEST_TMPDIR/c.XXXXXX")"
+  [ "$status" -eq 0 ]
+}
+
+@test "claim_pid never writes through a link at its staging path" {
+  run bash -c '
+    . "$1"; d="$2/x.lock"; mkdir "$d"; echo keep > "$2/victim"
+    ln -s "$2/victim" "$d.pid.$$"
+    yellow_ruvector_claim_pid "$d" "$$" || exit 9
+    [ "$(cat "$2/victim")" = keep ] && [ "$(cat "$d/pid")" = "$$" ]' _ "$PLUGIN/lib/install-ruvector.sh" "$(mktemp -d "$BATS_TEST_TMPDIR/c.XXXXXX")"
+  [ "$status" -eq 0 ]
+}
+
+@test "drop_lock survives set -e when a stamp cannot be removed" {
+  run bash -c '
+    . "$1"; d="$2/x.lock"; mkdir "$d"; printf %s "$$" > "$d/pid"
+    rm() { case "$*" in */start.*) return 1 ;; esac; command rm "$@"; }
+    set -e
+    yellow_ruvector_drop_lock "$d" "$$"
+    [ ! -e "$d" ]' _ "$PLUGIN/lib/install-ruvector.sh" "$(mktemp -d "$BATS_TEST_TMPDIR/c.XXXXXX")"
+  [ "$status" -eq 0 ]
+}
+
+@test "a lock taken as soon as the pid is gone keeps its own pid and stamp" {
+  run bash -c '
+    . "$1"; d="$2/x.lock"; mkdir "$d"
+    printf %s "$$" > "$d/pid"; printf old > "$d/start.$$"
+    # A waiter replaces the lock right after the owner removes its pid.
+    rm() {
+      command rm "$@" || return
+      [ "$*" = "-- $d/pid" ] || return 0
+      command rm -rf "$d"; mkdir "$d"; printf 4242 > "$d/pid"; printf new > "$d/start.4242"
+    }
+    yellow_ruvector_drop_lock "$d" "$$"
+    unset -f rm
+    [ "$(cat "$d/pid")" = 4242 ] && [ "$(cat "$d/start.4242")" = new ]' _ "$PLUGIN/lib/install-ruvector.sh" "$(mktemp -d "$BATS_TEST_TMPDIR/c.XXXXXX")"
+  [ "$status" -eq 0 ]
+}
+
 @test "TERM during a stalled npm ci stops npm and releases the install lock at once" {
   nb="$BATS_TEST_TMPDIR/npmbin"; mkdir -p "$nb"
   printf '#!/bin/sh\necho $$ > "%s/npm.pid"\nexec sleep 30\n' "$BATS_TEST_TMPDIR" > "$nb/npm"

@@ -288,22 +288,71 @@ yellow_ruvector_pid_alive() {
 }
 
 # yellow_ruvector_claim_pid <lock-dir> <pid> — claim the lock by creating its
-# pid file exclusively (noclobber is an O_EXCL open in bash), then write <pid>.
-# uutils mkdir (ubuntu-26.04) can tell several racing callers they created
-# the lock directory; the create decides which one holds it. Returns 1 when
-# another caller's pid file is already there, 2 when this caller's own write
-# failed (its empty pid file is removed again).
+# pid file. uutils mkdir (ubuntu-26.04) can tell several racing callers they
+# created the lock directory; the pid file decides which one holds it. <pid> is
+# written beside the lock and linked in: the link fails when a pid file is
+# already there, and no waiter ever sees a claim without its pid, however long
+# this process is paused. Where hard links are not supported, fall back to an
+# exclusive create (noclobber is an O_EXCL open in bash) followed by the write.
+# Returns 1 when another caller's pid file is already there, 2 when this
+# caller's own write failed (nothing of it is left behind).
 yellow_ruvector_claim_pid() {
-  (set -C; : > "$1/pid") 2>/dev/null || return 1
-  printf '%s' "$2" >| "$1/pid" 2>/dev/null && return 0
-  rm -f -- "$1/pid" 2>/dev/null
-  return 2
+  local tmp="$1.pid.$2"
+  # Created anew, so that the write never goes through a link left at that name.
+  rm -f -- "$tmp" 2>/dev/null
+  if ! (set -C; printf '%s' "$2" > "$tmp") 2>/dev/null; then
+    rm -f -- "$tmp" 2>/dev/null
+    return 2
+  fi
+  if ln -- "$tmp" "$1/pid" 2>/dev/null; then
+    rm -f -- "$tmp" 2>/dev/null
+    return 0
+  fi
+  rm -f -- "$tmp" 2>/dev/null
+  # From inside the directory and through the open file, so that the write never
+  # reaches a later lock. No pid in there at the end: a waiter that saw it empty
+  # has reaped this lock.
+  (
+    cd -- "$1" || exit 1
+    set -C
+    exec 3> pid || exit 1
+    printf '%s' "$2" >&3 || { rm -f pid; exit 2; }
+    [ -e pid ]
+  ) 2>/dev/null
 }
 
 # yellow_ruvector_unlock_dir <lock-dir> — remove a lock this shell owns.
 yellow_ruvector_unlock_dir() {
   rm -f "$1/pid" "$1"/start.* 2>/dev/null
   rmdir "$1" 2>/dev/null
+}
+
+# yellow_ruvector_drop_lock <lock-dir> <pid>... — remove the lock if its pid
+# file names one of these pids. A reclaimer that judged it ownerless can have
+# it inside its marker for a moment and then put it back, so look in both
+# places, and again. Removing the pid is what gives the lock up: put back
+# without one, it is stale like any other. Always succeeds.
+yellow_ruvector_drop_lock() {
+  local d="$1" held pid _
+  shift
+  for _ in 1 2 3; do
+    held=$({ printf '%s\n' "$d"
+             find "${d%/*}" -maxdepth 1 -name "${d##*/}.reclaim.*" -type d -exec printf '%s/lock\n' {} \; 2>/dev/null
+           } | while IFS= read -r held; do
+             for pid in "$@"; do
+               [ "$(cat "$held/pid" 2>/dev/null)" = "$pid" ] && printf '%s' "$held" && break 2
+             done
+           done) || :
+    [ -n "$held" ] || continue
+    # The stamps go first: once the pid is gone a waiter may take this path, so
+    # only an empty directory is removed after that.
+    rm -f -- "$held"/start.* 2>/dev/null || :
+    # Without -f: a pid file that has just been moved away is a failure.
+    rm -- "$held/pid" </dev/null 2>/dev/null || continue
+    rmdir -- "$held" 2>/dev/null || :
+    return 0
+  done
+  return 0
 }
 
 # Atomic mkdir lock with one stale-owner recovery, as in yellow-morph.
@@ -394,7 +443,7 @@ yellow_ruvector_reclaim_lock() {
 # reclaim above for any mkdir lock (the install lock, the model-cache lock).
 # Markers sit next to the lock and are pruned after 10 minutes.
 yellow_ruvector_reclaim_dir() {
-  local lock_dir="$1" expected="${2:-}" ino mt marker
+  local lock_dir="$1" expected="${2:-}" ino mt marker now
   # Cheap pre-check (no marker for a lock that is not stale).
   [ "$(cat "${lock_dir}/pid" 2>/dev/null)" = "$expected" ] || return 0
   case "$expected" in
@@ -421,7 +470,21 @@ yellow_ruvector_reclaim_dir() {
     '' | *[!0-9]* | 0) ;;
     *) yellow_ruvector_pid_alive "$lock_dir" "$expected" && return 0 ;;
   esac
-  rm -rf -- "$lock_dir" 2>/dev/null
+  # A caller paused in its claim can link its pid after the check above. Move
+  # the lock into the marker first, where a link by name no longer reaches it,
+  # and put it back when that claim came through, unless the name is taken or
+  # its owner has released it here (yellow_ruvector_drop_lock).
+  command mv -- "$lock_dir" "$marker/lock" 2>/dev/null || return 0
+  now=$(cat "$marker/lock/pid" 2>/dev/null)
+  if [ -n "$now" ] && [ "$now" != "$expected" ] && [ ! -e "$lock_dir" ]; then
+    command mv -T -- "$marker/lock" "$lock_dir" 2>/dev/null && return 0
+    if [ ! -e "$lock_dir" ] && command mv -- "$marker/lock" "$lock_dir" 2>/dev/null; then
+      # Without -T, a lock taken just now has the moved one inside it.
+      rm -rf -- "$lock_dir/lock" 2>/dev/null
+      return 0
+    fi
+  fi
+  rm -rf -- "$marker/lock" 2>/dev/null
   return 0
 }
 
@@ -484,20 +547,15 @@ yellow_ruvector_running() {
 }
 
 yellow_ruvector_release_install_lock() {
-  local lock_dir="${RUVECTOR_DATA}/.install.lock" owner
   yellow_ruvector_stop_warm
   yellow_ruvector_stop_npm
   yellow_ruvector_release_model_lock
   # Only the owner releases: a lock that now carries another pid belongs to
   # someone else. ($$ is the parent shell inside prewarm's subshell, whose
   # pid the parent writes into the lock; BASHPID is the subshell itself.)
-  owner=$(cat "${lock_dir}/pid" 2>/dev/null) || return 0
   # _YR_LOCK_OWNER: the pid a background job was handed (prewarm).
-  case "$owner" in
-    "$$"|"${BASHPID:-$$}"|"${_YR_LOCK_OWNER:-__none__}") ;;
-    *) return 0 ;;
-  esac
-  yellow_ruvector_unlock_dir "$lock_dir" || true
+  yellow_ruvector_drop_lock "${RUVECTOR_DATA}/.install.lock" \
+    "$$" "${BASHPID:-$$}" "${_YR_LOCK_OWNER:-$$}"
 }
 
 # yellow_ruvector_trap_release — release the install lock on exit; on INT or
@@ -834,13 +892,10 @@ yellow_ruvector_acquire_model_lock() {
 # job's): once a waiter has cleared a dead job's lock and taken it, the
 # successor's lock is left alone.
 yellow_ruvector_release_model_lock() {
-  local d mine="${_YR_MODEL_LOCK:-}"
+  local mine="${_YR_MODEL_LOCK:-}"
   [ -n "$mine" ] || return 0
   _YR_MODEL_LOCK=""
-  d=$(yellow_ruvector_model_lock_dir)
-  [ "$(cat "$d/pid" 2>/dev/null)" = "$mine" ] || return 0
-  yellow_ruvector_unlock_dir "$d"
-  return 0
+  yellow_ruvector_drop_lock "$(yellow_ruvector_model_lock_dir)" "$mine"
 }
 
 # yellow_ruvector_run_bounded <secs> <cmd...> — run <cmd> for at most <secs>

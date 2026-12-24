@@ -198,14 +198,19 @@ while ! cs_lock_take "$LOCK"; do
   tries=$((tries + 1))
   [ "$tries" -gt 50 ] && exit 0
   if _lock_stale && cs_lock_take "${LOCK}.reclaim"; then
-    _lock_stale && { cs_lock_drop "$LOCK" || true; }
+    # Read the id before the age: a lock taken in between is not stale.
+    STALE_ID=$(cs_lock_id "$LOCK") && _lock_stale \
+      && { cs_lock_drop "$LOCK" "$STALE_ID" || true; }
     cs_lock_drop "${LOCK}.reclaim" || true
     continue
   fi
   sleep 0.1
 done
+# A capture that ran past the minute may have lost the lock to a later one: the
+# id makes its release leave that lock alone.
+LOCK_ID="$CS_LOCK_ID"
 # Single quotes: LOCK holds a project path and must never become trap source.
-trap 'cs_lock_drop "$LOCK" || true' EXIT
+trap 'cs_lock_drop "$LOCK" "$LOCK_ID" || true' EXIT
 PREV_BYTES=$(cat "$MARK" 2>/dev/null) || PREV_BYTES=0
 case "$PREV_BYTES" in '' | *[!0-9]*) PREV_BYTES=0 ;; esac
 case "$TRANSCRIPT_BYTES" in '' | *[!0-9]*) TRANSCRIPT_BYTES=0 ;; esac
@@ -227,7 +232,7 @@ find "$MARK_DIR" -maxdepth 1 -type f -mtime +7 -delete 2>/dev/null || true
 # Release before the Jev shadow request, which can outlast the waiters' five
 # seconds. Clear the trap first so it cannot remove a later capture's lock.
 trap - EXIT
-cs_lock_drop "$LOCK" || true
+cs_lock_drop "$LOCK" "$LOCK_ID" || true
 
 if [ "$JEV_ON" = 1 ]; then
   # Raw tail: the lib redacts the projected text itself, because redacting

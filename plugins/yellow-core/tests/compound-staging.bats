@@ -694,11 +694,13 @@ sha256_of() {
   l="$STAGING_TEST_ROOT/.lk"
   cs_lock_take "$l"
   [ -f "$l/.owner" ]
-  ! cs_lock_take "$l"
+  run cs_lock_take "$l"
+  [ "$status" -eq 1 ]
   # uutils mkdir (ubuntu-26.04) can tell a second racer it created the
   # directory: the exclusive .owner create still keeps it out.
   mkdir() { command mkdir "$@" 2>/dev/null; return 0; }
-  ! cs_lock_take "$l"
+  run cs_lock_take "$l"
+  [ "$status" -eq 1 ]
   unset -f mkdir
   [ -f "$l/.owner" ]
 }
@@ -719,7 +721,182 @@ sha256_of() {
   [ "$(id -u)" -ne 0 ] || skip "root ignores directory permissions"
   l="$STAGING_TEST_ROOT/.lk"
   mkdir() { command mkdir "$@" && chmod 500 "$1"; }
-  ! cs_lock_take "$l"
+  run cs_lock_take "$l"
+  [ "$status" -eq 1 ]
   unset -f mkdir
   [ ! -e "$l" ]
+}
+
+# --- cs_lock_drop with an id (CLAUDE-352) ---
+
+# Take a lock and backdate it, as one left by a holder that died.
+_stale_lock() {
+  cs_lock_take "$1"
+  touch -t 202001010000 "$1"
+}
+
+@test "cs_lock_drop with an id releases only the holding that id names" {
+  l="$STAGING_TEST_ROOT/.lk"
+  _stale_lock "$l"
+  id=$(cs_lock_id "$l")
+  [[ "$id" =~ ^[0-9]+-[0-9]+$ ]]
+  cs_lock_drop "$l" "$id"
+  [ ! -e "$l" ]
+  # A successor holds the lock now: the same judgement no longer applies.
+  cs_lock_take "$l"
+  run cs_lock_drop "$l" "$id"
+  [ "$status" -eq 1 ]
+  [ -f "$l/.owner" ]
+  cs_lock_drop "$l" "$(cs_lock_id "$l")"
+  [ -z "$(find "$STAGING_TEST_ROOT" -maxdepth 1 -name '.lk*' -print)" ]
+}
+
+@test "cs_lock_drop puts back a lock that changed hands between its check and its rename" {
+  l="$STAGING_TEST_ROOT/.lk"
+  _stale_lock "$l"
+  id=$(cs_lock_id "$l")
+  # Just before the first rename the old holder releases and a successor
+  # takes the lock.
+  mv() {
+    if [ ! -e "$STAGING_TEST_ROOT/swapped" ]; then
+      : > "$STAGING_TEST_ROOT/swapped"
+      rm -rf "$l"
+      cs_lock_take "$l"
+    fi
+    command mv "$@"
+  }
+  run cs_lock_drop "$l" "$id"
+  unset -f mv
+  [ -e "$STAGING_TEST_ROOT/swapped" ]
+  [ "$status" -eq 1 ]
+  [ -f "$l/.owner" ]
+  [ -z "$(find "$STAGING_TEST_ROOT" -maxdepth 1 -name '.lk.drop.*' -print)" ]
+}
+
+@test "a lock moved before its maker owned it is not put back" {
+  l="$STAGING_TEST_ROOT/.lk"
+  _stale_lock "$l"
+  id=$(cs_lock_id "$l")
+  # Just before the rename another caller has made the lock, but not its .owner.
+  mv() {
+    if [ ! -e "$STAGING_TEST_ROOT/swapped" ]; then
+      : > "$STAGING_TEST_ROOT/swapped"
+      rm -rf "$l"
+      mkdir "$l"
+    fi
+    command mv "$@"
+  }
+  cs_lock_drop "$l" "$id"
+  unset -f mv
+  [ -e "$STAGING_TEST_ROOT/swapped" ]
+  [ -z "$(find "$STAGING_TEST_ROOT" -maxdepth 1 -name '.lk*' -print)" ]
+}
+
+@test "cs_lock_take knows the id of a lock that a reaper moves aside right after the claim" {
+  l="$STAGING_TEST_ROOT/.lk"
+  mkdir "$STAGING_TEST_ROOT/bin"
+  # The first look at the new lock finds it moved.
+  { printf '#!/bin/sh\n[ ! -e "%s/.owner" ] || mv "%s" "%s.drop.1"\n' "$l" "$l" "$l"
+    printf 'exec "%s" "$@"\n' "$(command -v stat)"
+  } > "$STAGING_TEST_ROOT/bin/stat"
+  chmod +x "$STAGING_TEST_ROOT/bin/stat"
+  PATH="$STAGING_TEST_ROOT/bin:$PATH" cs_lock_take "$l"
+  [ -d "$l.drop.1" ]
+  [ "$CS_LOCK_ID" = "$(cs_lock_id "$l.drop.1")" ]
+  cs_lock_drop "$l" "$CS_LOCK_ID"
+  run _cs_lock_restore "$l.drop.1" "$l"
+  [ "$status" -eq 1 ]
+  [ -z "$(find "$STAGING_TEST_ROOT" -maxdepth 1 -name '.lk*' -print)" ]
+}
+
+@test "cs_lock_take gives up when the name is another directory by the time it claims" {
+  l="$STAGING_TEST_ROOT/.lk"
+  mkdir "$STAGING_TEST_ROOT/bin"
+  # Between its cd and its claim, a reaper moves the lock and another caller
+  # makes the name again.
+  cat > "$STAGING_TEST_ROOT/bin/sh" <<'EOF'
+#!/bin/bash
+swap='mv "$1" "$1.drop.1"; mkdir "$1"; exec 3> '
+exec /bin/sh -C -c "${3/exec 3> /"$swap"}" "${@:4}"
+EOF
+  chmod +x "$STAGING_TEST_ROOT/bin/sh"
+  rc=0
+  PATH="$STAGING_TEST_ROOT/bin:$PATH" cs_lock_take "$l" || rc=$?
+  [ -d "$l.drop.1" ]
+  [ "$rc" -eq 1 ]
+  [ -z "$CS_LOCK_ID" ]
+  # No claim is left in the other caller's directory.
+  [ ! -e "$l/.owner" ]
+}
+
+@test "cs_lock_take gives up without touching the lock that replaced its own" {
+  l="$STAGING_TEST_ROOT/.lk"
+  mkdir "$STAGING_TEST_ROOT/bin"
+  # Right after its claim, a reaper removes the lock and another caller takes
+  # the name.
+  cat > "$STAGING_TEST_ROOT/bin/sh" <<'EOF'
+#!/bin/bash
+swap='rm "$1/.owner"; rmdir "$1"; mkdir "$1"; : > "$1/.owner"; { [ -e .owner ]'
+exec /bin/sh -C -c "${3/"{ [ -e .owner ]"/"$swap"}" "${@:4}"
+EOF
+  chmod +x "$STAGING_TEST_ROOT/bin/sh"
+  rc=0
+  PATH="$STAGING_TEST_ROOT/bin:$PATH" cs_lock_take "$l" || rc=$?
+  [ "$rc" -eq 1 ]
+  [ -z "$CS_LOCK_ID" ]
+  [ -e "$l/.owner" ]
+}
+
+@test "a lock released while a reaper has it aside is not put back" {
+  l="$STAGING_TEST_ROOT/.lk"
+  for when in before-restore during-release; do
+    cs_lock_take "$l"
+    id=$(cs_lock_id "$l")
+    command mv "$l" "$l.drop.1"
+    if [ "$when" = during-release ]; then
+      # The reaper puts it back between the release's two looks.
+      _cs_lock_aside() {
+        [ ! -d "$l.drop.1" ] || command mv "$l.drop.1" "$l"
+      }
+    fi
+    cs_lock_drop "$l" "$id"
+    # The reaper's restore finds nothing to put back.
+    run _cs_lock_restore "$l.drop.1" "$l"
+    [ "$status" -eq 1 ]
+    [ -z "$(find "$STAGING_TEST_ROOT" -maxdepth 1 -name '.lk*' -print)" ]
+  done
+}
+
+@test "restoring a lock never nests it inside the lock of a caller that took the name" {
+  l="$STAGING_TEST_ROOT/.lk"
+  for flavor in gnu bsd; do
+    cs_lock_take "$l.drop.1"
+    # The name is taken between the restore's check and its rename.
+    mv() {
+      [ -e "$l" ] || { [ "$flavor" = bsd ] && [ "$1" = -T ]; } || {
+        cs_lock_take "$l"
+        cs_lock_id "$l" > "$STAGING_TEST_ROOT/holder-id"
+        sleep 1.1
+      }
+      [ "$flavor" = gnu ] || [ "$1" != -T ] || return 1
+      command mv "$@"
+    }
+    run _cs_lock_restore "$l.drop.1" "$l"
+    unset -f mv
+    [ "$status" -eq 1 ]
+    [ "$(ls -A "$l")" = .owner ]
+    # The holder can still release its lock by id.
+    [ "$(cs_lock_id "$l")" = "$(cat "$STAGING_TEST_ROOT/holder-id")" ]
+    rm -rf "$l" "$l.drop.1"
+  done
+}
+
+@test "cs_lock_drop removes a symlinked lock path without touching its target" {
+  l="$STAGING_TEST_ROOT/.lk"
+  mkdir "$STAGING_TEST_ROOT/target"
+  : > "$STAGING_TEST_ROOT/target/.owner"
+  ln -s "$STAGING_TEST_ROOT/target" "$l"
+  cs_lock_drop "$l"
+  [ ! -L "$l" ]
+  [ -f "$STAGING_TEST_ROOT/target/.owner" ]
 }

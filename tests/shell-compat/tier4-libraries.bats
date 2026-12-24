@@ -52,6 +52,18 @@ assert_same_under_all_profiles() {
   LIB_OUTPUT="$first"
 }
 
+# Every argument must be a whole line of LIB_OUTPUT: agreement between shells
+# alone would still pass if they all produced the same wrong answer.
+assert_output_lines() {
+  local want
+  for want in "$@"; do
+    grep -qxF -- "$want" <<< "$LIB_OUTPUT" || {
+      printf 'driver output is missing: %s\ngot:\n%s\n' "$want" "$LIB_OUTPUT" >&2
+      return 1
+    }
+  done
+}
+
 @test "every Tier 4 library has a driver" {
   local lib missing=0
   while IFS= read -r lib; do
@@ -184,6 +196,8 @@ assert_same_under_all_profiles() {
 @test "yellow-core compound-staging.sh behaves the same in bash and zsh" {
   assert_same_under_all_profiles plugins/yellow-core/lib/compound-staging.sh
   [[ "$LIB_OUTPUT" == *'content={"x":2}'* && "$LIB_OUTPUT" == *"path_intact=yes"* ]]
+  assert_output_lines 'take=0' 'take_again=1' 'take_uutils=1 owner_kept=yes' 'dropped=yes' 'retake=0' 'take_id=yes' 'take_relative=0' \
+    'drop_own=0' 'drop_other=1 owner_kept=yes'
 }
 
 @test "yellow-core validate-fs.sh behaves the same in bash and zsh" {
@@ -196,6 +210,15 @@ assert_same_under_all_profiles() {
   [[ "$LIB_OUTPUT" == *"validate_ok=0"* && "$LIB_OUTPUT" == *"lock=0 pid_file=yes"* && "$LIB_OUTPUT" == *"released=yes"* ]]
   [[ "$LIB_OUTPUT" == *"do_install=0"* && "$LIB_OUTPUT" == *"HTTPS_PROXY=http://proxy.test:3128"* && "$LIB_OUTPUT" == *"NODE_EXTRA_CA_CERTS=/ca/bundle.crt"* && "$LIB_OUTPUT" == *"npm_config_cafile=/ca/npm.crt"* && "$LIB_OUTPUT" == *"NPM_CONFIG_USERCONFIG=/cfg/npmrc"* && "$LIB_OUTPUT" == *"http_proxy=http://proxy.test:3129"* && "$LIB_OUTPUT" == *"no_proxy=localhost"* && "$LIB_OUTPUT" == *"SSL_CERT_FILE=/ca/ssl.crt"* ]]
   [[ "$LIB_OUTPUT" == *"https_proxy=http://proxy.test:3130"* && "$LIB_OUTPUT" == *"ALL_PROXY=http://proxy.test:3131"* && "$LIB_OUTPUT" == *"all_proxy=http://proxy.test:3132"* ]]
+  assert_output_lines 'validate_etc=1' 'needs_install=0' 'lock_again=1' 'uutils_lock_again=1' \
+    'empty_pid_once=1 held=yes' 'empty_pid_stale=0' 'dead_owner=0 pid_mine=yes' 'successor_kept=yes' \
+    'clear_skipped=1' 'released_aside=1 left=[]' 'other_kept=7' 'unclaimed_left=[]' 'aside_claim=0' 'aside_claim_left=[]' 'errexit_release=survived' 'second_recovery=0' \
+    'restore_gnu=1 holds=[pid] pid=7' 'restore_bsd=1 holds=[pid] pid=7' 'swapped_kept=yes' 'first_clearer=0 second_clearer=1' 'fresh_marker=1' 'old_marker=0 left=[]' 'two_holdings=1 held=yes' 'staging_link=0 victim=keep' 'nolink_claim=0' 'nolink_again=1' 'claim_leftovers=[]' \
+    'pid_write_fails=1 left=no' 'npm_config_proxy=http://user:pw@proxy.test:3133' \
+    'prewarm_holds=yes' 'prewarm_npm=run prewarm_left=[]' 'no_pid_once=1 held=yes' 'no_pid_stale=0' 'fast_child_waits=yes' 'fast_child_left=[]' 'other_owner_npm=no other_owner_pid=1' 'no_handoff_npm=no no_handoff_left=[]' 'nolink_aside=0 pid_mine=yes' 'nolink_aside_released=yes' 'nolink_reaped=1' \
+    'npm_fails=7' 'manifests_left=[]' 'no_manifest=1 npm_runs=run'
+  # An empty variable is not forwarded.
+  [[ "$LIB_OUTPUT" != *"NPM_CONFIG_REGISTRY"* ]]
   [[ "$LIB_OUTPUT" != *"secret"* && "$LIB_OUTPUT" != *"NPM_CONFIG_FAKE"* && "$LIB_OUTPUT" != *"NO_PROXY="* ]]
 }
 

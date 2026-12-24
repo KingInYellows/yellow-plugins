@@ -34,25 +34,113 @@ _COMPOUND_STAGING_LOADED=1
 # would let CLOBBER_EMPTY overwrite the empty file. A caller whose mkdir
 # succeeded but whose owner create failed with no owner present (full disk)
 # removes the ownerless directory, so it never waits out a stale reclaim.
+# On success CS_LOCK_ID holds the cs_lock_id of the new lock. It is read from
+# inside the directory, which still works while a reaper has the lock aside.
 cs_lock_take() {
   mkdir "$1" 2>/dev/null || return 1
-  command sh -C -c ': > "$1"' sh "$1/.owner" 2>/dev/null && return 0
+  # shellcheck disable=SC2016,SC2034 # The child expands its arguments; callers read the id.
+  CS_LOCK_ID=$(command sh -C -c '
+    case "$1" in /*) d="$1" ;; *) d="$PWD/$1" ;; esac
+    cd -- "$d" || exit 1
+    exec 3> "$d/.owner" || exit 1
+    # No .owner here means that the name was another directory by then, or that
+    # a reaper has removed this one. Without an id the release could not tell
+    # this lock from a later one, so give it up. The name can be a later lock,
+    # so remove only the .owner made here.
+    { [ -e .owner ] && { stat -c "%i-%Y" . 2>/dev/null || stat -f "%i-%m" . 2>/dev/null; }; } \
+      || { [ "$d/.owner" -ef /dev/fd/3 ] && rm -f -- "$d/.owner"; exit 1; }
+  ' sh "$1" 2>/dev/null) && return 0
   [ -e "$1/.owner" ] || rmdir "$1" 2>/dev/null
   return 1
 }
 
-# cs_lock_drop <dir> — release a lock this caller holds, or reap a stale one.
+# cs_lock_id <dir> — print "<inode>-<mtime epoch>", which names one holding of
+# the lock: nothing writes into a held lock directory, and an inode number that
+# is reused comes with a later mtime. Prints nothing when there is no lock.
+cs_lock_id() {
+  stat -c '%i-%Y' -- "$1" 2>/dev/null || stat -f '%i-%m' -- "$1" 2>/dev/null
+}
+
+# _cs_lock_restore <aside-dir> <lock-dir> — put a wrongly moved lock back.
+# Returns 1 when it is not put back: another caller has the name by now, or
+# nobody holds the moved lock. A plain mv would then move
+# the directory inside that caller's lock, so GNU `mv -T` is tried first, and
+# without it a nested copy is removed again.
+_cs_lock_restore() {
+  # With no .owner, its maker was still taking it, fails to now, and would leave
+  # a restored lock that nobody holds.
+  [ -e "$1/.owner" ] || return 1
+  [ ! -e "$2" ] && [ ! -L "$2" ] || return 1
+  mv -T -- "$1" "$2" 2>/dev/null && return 0
+  [ ! -e "$2" ] || return 1
+  mv -- "$1" "$2" 2>/dev/null || return 1
+  [ -e "$2/${1##*/}" ] || return 0
+  rm -rf -- "$2/${1##*/}" 2>/dev/null
+  # Moving the copy in and out changed the mtime that is part of that caller's
+  # cs_lock_id. Its .owner still has the time the lock was taken.
+  touch -r "$2/.owner" -- "$2" 2>/dev/null
+  return 1
+}
+
+# _cs_lock_aside <dir> <id> — print where another caller's cs_lock_drop has moved
+# the holding that <id> names, if it has. Always succeeds, for a caller under
+# `set -e`.
+_cs_lock_aside() {
+  local d
+  find "$(dirname -- "$1")" -maxdepth 1 -name "${1##*/}.drop.*" -type d 2>/dev/null \
+    | while IFS= read -r d; do
+        [ "$(cs_lock_id "$d")" = "$2" ] && printf '%s' "$d" && break
+      done || :
+}
+
+# _cs_lock_clean <aside-dir> — delete a lock that was renamed aside.
+_cs_lock_clean() {
+  rm -f -- "$1/.owner" 2>/dev/null
+  rmdir -- "$1" 2>/dev/null
+}
+
+# cs_lock_drop <dir> [id] — release a lock this caller holds, or reap a stale
+# one. Pass the cs_lock_id read when the lock was taken or judged stale: only
+# that holding is removed, and 1 returned when another caller holds the lock.
 # The lock is renamed aside first, so its name is free at once even if the
 # caller dies before the cleanup; a leftover <dir>.drop.* is inert.
 cs_lock_drop() {
-  local gone="$1.drop.$$"
-  [ -d "$1" ] || return 0
-  rm -rf -- "$gone" 2>/dev/null
-  # A failed rename means another caller already took the lock away (and
-  # may have re-acquired it): never fall back to removing it by name.
-  mv -- "$1" "$gone" 2>/dev/null || return 0
-  rm -f -- "$gone/.owner" 2>/dev/null
-  rmdir -- "$gone" 2>/dev/null
+  local gone="$1.drop.$$" held
+  # A symlink is never a lock taken here. Remove the link itself, so that
+  # nothing below reaches through it.
+  if [ -L "$1" ]; then
+    rm -f -- "$1" 2>/dev/null
+    return 0
+  fi
+  if [ -z "${2:-}" ]; then
+    [ -d "$1" ] || return 0
+    rm -rf -- "$gone" 2>/dev/null
+    # A failed rename means another caller already took the lock away (and
+    # may have re-acquired it): never fall back to removing it by name.
+    mv -- "$1" "$gone" 2>/dev/null || return 0
+    _cs_lock_clean "$gone"
+    return
+  fi
+  # A reaper that judged an earlier holding stale can have this one aside for a
+  # moment and then put it back. Look in both places, and again, so that a
+  # released lock does not reappear.
+  for _ in 1 2 3; do
+    held="$1"
+    [ "$(cs_lock_id "$1")" = "$2" ] || held=$(_cs_lock_aside "$1" "$2")
+    [ -n "$held" ] || continue
+    if [ "$held" != "$gone" ]; then
+      rm -rf -- "$gone" 2>/dev/null
+      mv -- "$held" "$gone" 2>/dev/null || continue
+    fi
+    if [ "$(cs_lock_id "$gone")" = "$2" ]; then
+      _cs_lock_clean "$gone"
+      return
+    fi
+    # The lock changed hands between the check above and the rename. Put the
+    # new holder's lock back, unless a third caller has taken the name.
+    _cs_lock_restore "$gone" "$1" || _cs_lock_clean "$gone"
+  done
+  [ ! -d "$1" ]
 }
 
 # Derive the per-project slug used as the staging-dir basename.
