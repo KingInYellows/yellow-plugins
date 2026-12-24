@@ -11,8 +11,8 @@
       "file": "plugins/yellow-core/commands/flow/work.md",
       "line": 1172,
       "match": [
-        "confirm|approv|consent|\\bask|without showing",
-        "PR (?:body|description)|pull request (?:body|description)|review notes|gh pr edit"
+        "confirmation|unconfirmed|approval|permission|consent|\\bpreview|AskUserQuestion|without (?:asking|showing|confirming|approv)|\\b(?:ask|confirm)\\b.{0,60}\\bbefore (?:edit|writ|publish|replac|overwrit|updat|chang|post)",
+        "PR[- ](?:body|description)|pull request (?:body|description)|review notes|gh pr edit"
       ]
     }
   ],

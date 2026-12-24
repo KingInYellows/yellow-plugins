@@ -12,7 +12,7 @@
       "line": 336,
       "match": [
         "here.?doc|delimit|<<|__YELLOW_CI_RECS__",
-        "shell|execut|inject|terminat|break|command"
+        "terminat|inject|untrusted|unfenced|fencing|break(?:s|ing)? ?out|(?:ends?|clos(?:es?|ing)) the here.?doc|(?:runs?|executed?|parsed) as (?:a )?(?:shell|commands?|code)|(?:random|unique|fixed|collid|collision).{0,30}delimit|delimit.{0,30}(?:random|unique|collid|collision)"
       ]
     }
   ],

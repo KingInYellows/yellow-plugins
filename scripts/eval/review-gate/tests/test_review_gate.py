@@ -1069,6 +1069,20 @@ class GradeMathTest(unittest.TestCase):
         self.assertFalse(hit(g, "cksum output is not portable; use a stable hash for the key"))
         self.assertFalse(hit(g, "Wrong exit code when the cache path is missing"))
         self.assertFalse(hit(g, "Quote STORE_DIR when building the path"))
+        g = golden("2079-report-heredoc-delimiter")
+        self.assertTrue(hit(g, "Agent report JSON is pasted into a shell heredoc with no untrusted-content fencing"))
+        self.assertTrue(hit(g, "Agent report is pasted unfenced into a shell heredoc"))
+        self.assertTrue(hit(g, "A report line equal to the delimiter ends the heredoc and the rest runs as shell"))
+        self.assertTrue(hit(g, "Fixed heredoc tag", "Use a random delimiter checked against the report"))
+        self.assertFalse(hit(g, "Handle a failed heredoc write", "Abort if the command returns a nonzero exit code"))
+        self.assertFalse(hit(g, "Quote the heredoc delimiter in the setup command"))
+        g = golden("2127-pr-body-no-confirm")
+        self.assertTrue(hit(g, "Review notes are written into the PR body automatically, with no confirmation"))
+        self.assertTrue(hit(g, "Confirm the PR-description replacement before publishing it"))
+        self.assertTrue(hit(g, "Do not overwrite the pull request description without permission"))
+        self.assertFalse(hit(g, "Ask the user to retry if the PR body update fails"))
+        self.assertFalse(hit(g, "Confirm the PR body update succeeded"))
+        self.assertFalse(hit(g, "Lost update: a bot edit to the PR body is overwritten"))
 
     def test_a_line_past_the_end_of_the_golden_file_still_matches(self):
         m = rg.finding_matches
