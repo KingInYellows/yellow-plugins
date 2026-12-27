@@ -1,0 +1,33 @@
+plugins/yellow-ruvector/skills/agent-learning/SKILL.md
+  s_3bf4320eb80c56::t_61529fcf64feb9 4
+plugins/yellow-ruvector/skills/memory-query/SKILL.md
+  s_3bf4320eb80c56::t_8d85e19fe44323 4
+plugins/yellow-ruvector/skills/ruvector-conventions/SKILL.md
+  s_3bf4320eb80c56::t_86576c1d7bd3ec 4
+scripts/description-budget-baseline.json
+  s_21675cc754eda5::t_1cbea26322b802 24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b01ffebef59c638d46b86c9e5f9d6e7daf1d2848",
+  "prompts": {},
+  "sessions": {
+    "s_21675cc754eda5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86d-707a-7d20-92c3-2b071ff0ccee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    },
+    "s_3bf4320eb80c56": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86b-18db-74a0-96b6-11eb9056ff45",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
