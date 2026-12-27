@@ -1,0 +1,35 @@
+.changeset/clarify-docs-instructions.md
+  s_21675cc754eda5::t_96b072e1540f52 1-7
+plugins/yellow-docs/agents/review/adversarial-document-reviewer.md
+  s_21675cc754eda5::t_9e0113eb15eb3c 21-23
+plugins/yellow-docs/agents/review/coherence-reviewer.md
+  s_21675cc754eda5::t_539473771d06d6 19-20
+plugins/yellow-docs/agents/review/design-lens-reviewer.md
+  s_21675cc754eda5::t_48637bc5e76c02 21-23
+plugins/yellow-docs/agents/review/feasibility-reviewer.md
+  s_21675cc754eda5::t_8f5633da3662c2 19-21
+plugins/yellow-docs/agents/review/product-lens-reviewer.md
+  s_21675cc754eda5::t_6c30a002cbc42a 19-21
+plugins/yellow-docs/agents/review/scope-guardian-reviewer.md
+  s_21675cc754eda5::t_378eecc5e651a9 20-22
+plugins/yellow-docs/agents/review/security-lens-reviewer.md
+  s_21675cc754eda5::t_dc25742897133c 20-22
+scripts/prompt-style-exceptions.yml
+  s_21675cc754eda5::t_01b82b91073e71 30-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "64199c5bbc6e14524dbf520ec4067b3dc7f18230",
+  "prompts": {},
+  "sessions": {
+    "s_21675cc754eda5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86d-707a-7d20-92c3-2b071ff0ccee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
