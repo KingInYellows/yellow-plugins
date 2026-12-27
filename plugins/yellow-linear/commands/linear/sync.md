@@ -61,8 +61,8 @@ If no issue ID found, ask user via AskUserQuestion.
 - The issue exists
 - It belongs to the user's workspace
 
-If validation fails, report the error and stop. Do NOT proceed with writes
-against an unverified issue ID.
+If validation fails, report the error and stop before writing anything to
+the unverified issue.
 
 ### Step 3: Display Issue Summary
 
