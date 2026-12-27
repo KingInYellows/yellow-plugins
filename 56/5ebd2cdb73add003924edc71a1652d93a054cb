@@ -1,0 +1,55 @@
+.changeset/shorter-cursor-descriptions.md
+  s_21675cc754eda5::t_d0eb1902a1cfd5 1-7
+evals/yellow-cursor/delegate/queries.json
+  s_21675cc754eda5::t_1c647ee32a8883 1-85
+plugins/yellow-cursor/commands/cursor/archive.md
+  s_21675cc754eda5::t_2be2f9ef141e71 3-4
+plugins/yellow-cursor/commands/cursor/artifacts.md
+  s_21675cc754eda5::t_79a4d6c8f09492 3-4
+plugins/yellow-cursor/commands/cursor/cancel.md
+  s_21675cc754eda5::t_b456cf90b6eb49 3-4
+plugins/yellow-cursor/commands/cursor/delegate.md
+  s_21675cc754eda5::t_ddd0e4351c4492 3-4
+plugins/yellow-cursor/commands/cursor/follow-up.md
+  s_21675cc754eda5::t_f5f5136f61ea9f 3-4
+plugins/yellow-cursor/commands/cursor/list.md
+  s_21675cc754eda5::t_cf84b1d66f7977 3-4
+plugins/yellow-cursor/commands/cursor/setup.md
+  s_21675cc754eda5::t_186130f7e31df3 3-4
+plugins/yellow-cursor/commands/cursor/status.md
+  s_21675cc754eda5::t_8f3c88b967a49d 3-4
+plugins/yellow-cursor/commands/cursor/unarchive.md
+  s_21675cc754eda5::t_7cfe12da61079e 3-4
+plugins/yellow-cursor/commands/cursor/usage.md
+  s_21675cc754eda5::t_413485627992c9 3-4
+plugins/yellow-cursor/cursor/skills/cursor-delegation/SKILL.md
+  s_3bf4320eb80c56::t_26ab87e2a535af 3
+plugins/yellow-cursor/skills/cursor-delegation/SKILL.md
+  s_21675cc754eda5::t_7ab9336c4bfc89 3-4
+scripts/description-budget-baseline.json
+  s_3bf4320eb80c56::t_55ac9c233d5b3b 14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "565ebd2cdb73add003924edc71a1652d93a054cb",
+  "prompts": {},
+  "sessions": {
+    "s_21675cc754eda5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86d-707a-7d20-92c3-2b071ff0ccee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    },
+    "s_3bf4320eb80c56": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86b-18db-74a0-96b6-11eb9056ff45",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
