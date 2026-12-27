@@ -1,7 +1,7 @@
 ---
 name: test-conventions
 # prettier-ignore
-description: "Look up browser test configuration, severity levels, report templates and credential rules."
+description: "Use when configuring browser tests, rating findings, writing reports or handling test credentials."
 user-invocable: false
 ---
 

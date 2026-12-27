@@ -1,7 +1,7 @@
 ---
 name: agent-browser-patterns
 # prettier-ignore
-description: "Use agent-browser element refs, sessions, semantic locators and error handling in browser workflows."
+description: "Use when working with agent-browser refs, sessions, semantic locators or errors."
 user-invocable: false
 ---
 
