@@ -1,6 +1,7 @@
 ---
 name: ruvector:seed-solutions
-description: "Seed ruvector recall memory with ERROR-FIX entries extracted from a repo's docs/solutions/ corpus. Use when user says \"seed solutions\", \"seed error memory\", \"import solution docs into ruvector\", or after new solution docs land and the seeded error memory needs a manual refresh. Not for recording a single new learning — that is /ruvector:learn."
+# prettier-ignore
+description: "Import error fixes from docs/solutions/ into ruvector memory, or refresh that corpus. For one new learning use /ruvector:learn."
 argument-hint: '(no arguments — seeds from docs/solutions)'
 allowed-tools:
   - ToolSearch

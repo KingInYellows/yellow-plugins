@@ -1,6 +1,7 @@
 ---
 name: ruvector:index
-description: "Index codebase for semantic search. Use when user says \"index my code\", \"build search index\", \"update embeddings\", \"re-index project\", or wants to enable semantic code search."
+# prettier-ignore
+description: "Build or refresh this project's semantic code index and embeddings."
 argument-hint: '[path]'
 allowed-tools:
   - Bash

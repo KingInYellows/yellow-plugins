@@ -1,6 +1,7 @@
 ---
 name: ruvector-conventions
-description: "ruvector workflow patterns and conventions reference. Use when commands or agents need ruvector context, MCP tool naming, current tool schemas, or error handling patterns."
+# prettier-ignore
+description: "Look up ruvector workflows, MCP tool names, schemas and error handling when writing agents or commands."
 user-invocable: false
 ---
 

@@ -1,6 +1,7 @@
 ---
 name: agent-learning
-description: "Agent learning patterns and quality guidelines. Use when commands or agents need to determine when and how to record learnings, apply quality gates, or retrieve past knowledge using ranked retrieval."
+# prettier-ignore
+description: "Decide when to record agent learnings, how to check their quality or how to rank past knowledge."
 user-invocable: false
 ---
 

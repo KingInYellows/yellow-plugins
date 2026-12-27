@@ -1,6 +1,7 @@
 ---
 name: ruvector:search
-description: "Search codebase by meaning using vector similarity. Use when user says \"find code that does X\", \"search for implementations of Y\", \"semantic search\", \"find similar functions\", or \"where is X implemented\"."
+# prettier-ignore
+description: "Find code by meaning. Use semantic search for similar functions, implementations of a concept or code that performs a task."
 argument-hint: '<query>'
 allowed-tools:
   - ToolSearch

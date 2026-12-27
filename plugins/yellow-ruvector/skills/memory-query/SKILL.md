@@ -1,6 +1,7 @@
 ---
 name: memory-query
-description: Standard pattern for querying ruvector institutional memory before acting. Use when authoring new agents or commands that should query past patterns, findings, or solutions before executing.
+# prettier-ignore
+description: "Add a lookup of past patterns, findings or solutions to an agent or command before it acts."
 user-invocable: false
 ---
 

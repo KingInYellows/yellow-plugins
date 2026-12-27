@@ -1,0 +1,85 @@
+{
+  "source": "plugins/yellow-ruvector/commands/ruvector/search.md",
+  "queries": [
+    {
+      "q": "Find the code in this project that backs off after an upstream request fails. I don't know what it's called.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Search by meaning for implementations that deduplicate incoming events.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Where in our codebase do we turn a cart into an invoice? Try a semantic search.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Find functions similar to the part that converts a time window into billing periods.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Use our vector index to locate the implementation of offline queue replay.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Locate code that reconciles two copies of the same contact even if it uses different terminology.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Which functions in this project behave like a circuit breaker? Search the implementation by concept.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Show me semantically similar code for grouping notifications into a morning digest.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "What did we learn in earlier sessions about retrying timeouts? Look in project memory.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Rebuild the code index after the directory move.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Remember that the invoices endpoint expects cents for future sessions.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Which files are usually edited alongside src/queue.ts according to our commit history?",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Check how many vectors ruvector has stored and whether their embedder is current.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Import the latest docs/solutions/ entries into our error memory.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "Search saved learnings for prior incidents involving duplicate charges.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "Set up persistent memory and vector storage for this repo for the first time.",
+      "trigger": false,
+      "split": "heldout"
+    }
+  ]
+}
