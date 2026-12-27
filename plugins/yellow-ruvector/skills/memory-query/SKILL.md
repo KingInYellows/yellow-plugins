@@ -1,7 +1,7 @@
 ---
 name: memory-query
 # prettier-ignore
-description: "Add a lookup of past patterns, findings or solutions to an agent or command before it acts."
+description: "Use when adding a lookup of past patterns, findings or fixes to an agent or command."
 user-invocable: false
 ---
 

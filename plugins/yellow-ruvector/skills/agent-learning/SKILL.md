@@ -1,7 +1,7 @@
 ---
 name: agent-learning
 # prettier-ignore
-description: "Decide when to record agent learnings, how to check their quality or how to rank past knowledge."
+description: "Use when deciding what agents should record, how to check quality or how to rank past learnings."
 user-invocable: false
 ---
 
