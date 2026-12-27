@@ -1,7 +1,7 @@
 ---
 name: semgrep-conventions
 # prettier-ignore
-description: "Look up Semgrep triage states, API limits, validation, error handling, safeguards and fix selection."
+description: "Use when mapping Semgrep triage, choosing fixes or handling API limits, errors and validation."
 user-invocable: false
 ---
 
