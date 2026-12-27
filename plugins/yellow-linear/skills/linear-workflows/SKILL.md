@@ -1,7 +1,7 @@
 ---
 name: linear-workflows
 # prettier-ignore
-description: "Look up Linear conventions for issue writing, branch names and workflow steps."
+description: "Use when writing Linear issues, naming branches or choosing workflow steps."
 user-invocable: false
 ---
 
