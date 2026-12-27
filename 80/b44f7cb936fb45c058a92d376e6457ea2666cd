@@ -1,0 +1,47 @@
+.changeset/shorter-semgrep-descriptions.md
+  s_ebceba2bb2aa0f::t_08d4d9fc5ba9af 1-6
+evals/yellow-semgrep/fix/queries.json
+  s_ebceba2bb2aa0f::t_e2f37d6b56e3b8 1-85
+plugins/yellow-semgrep/agents/semgrep/finding-fixer.md
+  s_ebceba2bb2aa0f::t_9413f5487477e3 3-4
+plugins/yellow-semgrep/agents/semgrep/scan-verifier.md
+  s_ebceba2bb2aa0f::t_30163c9c8a2709 3-4
+plugins/yellow-semgrep/commands/semgrep/fix-batch.md
+  s_ebceba2bb2aa0f::t_f76220a3c3c4a0 3-4
+plugins/yellow-semgrep/commands/semgrep/fix.md
+  s_ebceba2bb2aa0f::t_6b397b8b522ea8 4
+plugins/yellow-semgrep/commands/semgrep/scan.md
+  s_ebceba2bb2aa0f::t_b080d9bf213eb4 3-4
+plugins/yellow-semgrep/commands/semgrep/setup.md
+  s_ebceba2bb2aa0f::t_725dd3b0c69035 3-4
+plugins/yellow-semgrep/commands/semgrep/status.md
+  s_ebceba2bb2aa0f::t_d9bacad0941e59 3-4
+plugins/yellow-semgrep/skills/semgrep-conventions/SKILL.md
+  s_ebceba2bb2aa0f::t_006deb19a618d7 4
+scripts/description-budget-baseline.json
+  s_21675cc754eda5::t_9af97420034da2 25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "80b44f7cb936fb45c058a92d376e6457ea2666cd",
+  "prompts": {},
+  "sessions": {
+    "s_21675cc754eda5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86d-707a-7d20-92c3-2b071ff0ccee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    },
+    "s_ebceba2bb2aa0f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b869-78d0-7e93-a4d3-c4737b460694",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
