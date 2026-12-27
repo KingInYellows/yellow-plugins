@@ -1,7 +1,7 @@
 ---
 name: agy:reply
 # prettier-ignore
-description: "Send a follow-up message to a yellow-agy task's agy conversation: a question or change before approval (read-only), or more work after it. Use when the user answers agy's question, asks agy to revise its plan, or gives an agy task more instructions."
+description: "Send instructions to an existing agy task. Revise the plan read-only before approval or request further work afterward."
 argument-hint: '--task <localId> [--correction] [--keep-partial | --reset-partial] [--request-id <id>] -- <message>'
 allowed-tools:
   - Bash

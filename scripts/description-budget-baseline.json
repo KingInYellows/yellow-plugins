@@ -3,7 +3,7 @@
   "plugins": {
     "github-workflow": 3322,
     "gt-workflow": 2523,
-    "yellow-agy": 1895,
+    "yellow-agy": 898,
     "yellow-browser-test": 1743,
     "yellow-ci": 3599,
     "yellow-claudemod": 174,
