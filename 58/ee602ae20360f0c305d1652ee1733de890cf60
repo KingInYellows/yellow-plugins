@@ -1,0 +1,49 @@
+.changeset/shorter-linear-descriptions.md
+  s_21675cc754eda5::t_b21f1f7060a040 1-7
+evals/yellow-linear/work/queries.json
+  s_21675cc754eda5::t_f1682735c6982c 1-85
+plugins/yellow-linear/agents/research/linear-explorer.md
+  s_21675cc754eda5::t_cc1d9b94ba7dfe 3-4
+plugins/yellow-linear/agents/workflow/linear-issue-loader.md
+  s_21675cc754eda5::t_ee0fdeef889d84 3-4
+plugins/yellow-linear/agents/workflow/linear-pr-linker.md
+  s_21675cc754eda5::t_b39411221369f7 3-4
+plugins/yellow-linear/commands/linear/create.md
+  s_21675cc754eda5::t_7de6617ca37cbf 3-4
+plugins/yellow-linear/commands/linear/delegate.md
+  s_21675cc754eda5::t_79f0c0289fa743 3-4
+plugins/yellow-linear/commands/linear/plan-cycle.md
+  s_21675cc754eda5::t_41fe93a43ca486 3-4
+plugins/yellow-linear/commands/linear/setup.md
+  s_21675cc754eda5::t_7d9ae83cfbae37 4
+plugins/yellow-linear/commands/linear/status.md
+  s_21675cc754eda5::t_9e28ac987e09e4 3-4
+plugins/yellow-linear/commands/linear/sync-all.md
+  s_21675cc754eda5::t_c733217f9ea007 3-4
+plugins/yellow-linear/commands/linear/sync.md
+  s_21675cc754eda5::t_0bc049d90ee37a 3-4
+plugins/yellow-linear/commands/linear/triage.md
+  s_21675cc754eda5::t_067418ea5f5845 3-4
+plugins/yellow-linear/commands/linear/work.md
+  s_21675cc754eda5::t_94314183b07aec 3-4
+plugins/yellow-linear/skills/linear-workflows/SKILL.md
+  s_21675cc754eda5::t_9b9832ec08035a 3-4
+scripts/description-budget-baseline.json
+  s_21675cc754eda5::t_b7c5d8fa04b729 20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "58ee602ae20360f0c305d1652ee1733de890cf60",
+  "prompts": {},
+  "sessions": {
+    "s_21675cc754eda5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86d-707a-7d20-92c3-2b071ff0ccee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
