@@ -1,0 +1,85 @@
+{
+  "source": "plugins/yellow-linear/commands/linear/work.md",
+  "queries": [
+    {
+      "q": "Start work on ENG-614 and take me through the planning options.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Pick up Linear ticket APP-82. Load the issue and help me plan it.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "I'm ready to begin working on OPS-43. Pull the Linear context into a brainstorm first.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Kick off implementation planning for Linear issues UI-54 and UI-55 together.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Let's work on DATA-291 from Linear. Show me the context before I choose a plan.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Start on the Linear ticket INFRA-308. I want to decide between a single plan and a stack.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Take up ENG-19 and ENG-24 as a pair and walk me through planning them from Linear.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Begin work on Linear issue MOBILE-107 by bringing in the requirements and offering next steps.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Open a new Linear issue for a bug in the CSV importer.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Check which tickets are still blocked in our current Linear cycle.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Send Linear issue ENG-614 to a Cursor cloud agent to implement remotely.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Link the PR on my current branch to APP-82 and sync Linear status.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Search Linear for duplicates of the billing issue in OPS-43.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Select backlog tickets for our next Linear sprint.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "Triage incoming Linear requests and assign owners.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "Find and close Linear tickets still open after their pull requests were merged.",
+      "trigger": false,
+      "split": "heldout"
+    }
+  ]
+}

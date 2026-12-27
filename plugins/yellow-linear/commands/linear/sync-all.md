@@ -1,6 +1,7 @@
 ---
 name: linear:sync-all
-description: "Audit open Linear issues and close ones with merged PRs. Use when you want to catch up on stale In Progress / In Review issues that were never transitioned to Done."
+# prettier-ignore
+description: "Reconcile stale open Linear issues across the workspace and close those with merged PRs."
 argument-hint: '[--team <name>]'
 allowed-tools:
   - Bash

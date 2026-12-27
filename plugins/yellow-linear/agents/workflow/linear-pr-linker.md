@@ -1,6 +1,7 @@
 ---
 name: linear-pr-linker
-description: "Suggest linking pull requests to Linear issues and syncing status. Use when user creates a pull request via the resolved stacked-PR provider or mentions submitting a PR and the branch name contains a Linear issue identifier. Also use when user says \"link to linear\", \"update issue from PR\", or \"sync status\". Returns the status change as a proposal for the caller to confirm."
+# prettier-ignore
+description: "When submitting a PR on a branch with a Linear ID, propose the PR link and status change for the caller to confirm."
 model: haiku
 effort: low
 skills:

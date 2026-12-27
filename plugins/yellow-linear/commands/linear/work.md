@@ -1,6 +1,7 @@
 ---
 name: linear:work
-description: "Start working on a Linear issue — loads context and routes to plan or stack. Use when user says \"work on ENG-123\", \"start this issue\", \"pick up this ticket\", or \"begin working on\"."
+# prettier-ignore
+description: "Start work on one or more Linear issues by ID. Load their context and choose a plan, a stack or context only."
 argument-hint: '[issue-id(s) or cycle-name]'
 allowed-tools:
   - Bash
