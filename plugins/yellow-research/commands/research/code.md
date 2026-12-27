@@ -1,6 +1,7 @@
 ---
 name: research:code
-description: Inline code research for active development. Use when user asks how a library works, needs code examples, API patterns, or framework documentation. Returns synthesized answer in-context — no file saved.
+# prettier-ignore
+description: "Look up library usage, API examples or framework docs during development and answer inline without saving a file."
 argument-hint: '<topic or question>'
 allowed-tools:
   - Agent

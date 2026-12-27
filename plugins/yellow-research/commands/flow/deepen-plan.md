@@ -1,6 +1,7 @@
 ---
 name: flow:deepen-plan
-description: "Enrich an existing plan with codebase validation and external research, annotating inline. Use when a plan needs deeper validation before starting /flow:work."
+# prettier-ignore
+description: "Validate an existing plan against the codebase and outside research, then annotate it inline before /flow:work."
 argument-hint: '[plan file path]'
 allowed-tools:
   - Bash

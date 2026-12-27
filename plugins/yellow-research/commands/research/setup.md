@@ -1,6 +1,7 @@
 ---
 name: research:setup
-description: "Check which research API keys and MCP sources are configured and active. Use when first installing the plugin, after adding API keys, or to understand why a research command degraded to fewer sources."
+# prettier-ignore
+description: "Check active research keys and MCP sources at install, after key changes or when research loses providers."
 argument-hint: ''
 allowed-tools:
   - Bash

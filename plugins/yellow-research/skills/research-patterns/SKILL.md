@@ -1,7 +1,8 @@
 ---
 name: research-patterns
 user-invocable: false
-description: "Reference conventions for how yellow-research derives slugs, formats reports, and saves output under docs/research/. Use when authoring or modifying yellow-research commands or agents that write research output."
+# prettier-ignore
+description: "Write yellow-research commands or agents using the slug, report and file conventions for docs/research/."
 ---
 
 # Research Patterns

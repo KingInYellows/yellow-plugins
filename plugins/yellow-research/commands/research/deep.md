@@ -1,6 +1,7 @@
 ---
 name: research:deep
-description: Multi-source deep research saved to docs/research/. Use when user needs a comprehensive report, competitive analysis, technical landscape overview, or architectural decision support. Saves output as docs/research/<slug>.md.
+# prettier-ignore
+description: "Research a topic across sources and save a report in docs/research/. Use for competitive comparisons, technology surveys and architecture decisions."
 argument-hint: '<topic>'
 allowed-tools:
   - Read

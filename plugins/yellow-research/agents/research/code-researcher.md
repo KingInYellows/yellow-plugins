@@ -1,7 +1,7 @@
 ---
 name: code-researcher
 # prettier-ignore
-description: "Inline code research for active development. Use when user asks how to use a library, needs code examples, API patterns, or framework documentation. Routes to best source by query type; returns concise in-context synthesis without saving a file."
+description: "Answer library and framework questions with source-backed examples in context, without writing a file."
 model: sonnet
 effort: medium
 memory: project

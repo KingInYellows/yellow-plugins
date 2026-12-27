@@ -1,0 +1,85 @@
+{
+  "source": "plugins/yellow-research/commands/research/deep.md",
+  "queries": [
+    {
+      "q": "Research the managed queue landscape across sources and save a decision report under docs/research/.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Compare search platforms for a multi-tenant catalog using several sources. Write up your findings for our architects.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Prepare a deep research report on open source feature flag services, including tradeoffs and sources.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Survey the browser testing market and save a competitive analysis for the team.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "We need a written architecture study comparing event sourcing and snapshots. Investigate several sources and save it.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Research how different build systems support remote caching and leave a report in docs/research/.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Create a sourced technology landscape report on offline sync engines we can revisit later.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Study several approaches to data warehouse orchestration in depth and save the options in a research document.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Show me a short example of using the React useId hook here in chat.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Look up the official FastAPI docs and explain the route decorator inline.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Check which research providers are active on my machine.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Validate plans/offline.md against our code and annotate that plan with research.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "How do I read an existing file with the Node promises API? Just show the snippet.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Set up the research plugin and check whether its API keys are available.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "Deepen our existing implementation plan at plans/queues.md with inline citations before coding.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "Where in this local repository is the queue implementation? Search the code by meaning.",
+      "trigger": false,
+      "split": "heldout"
+    }
+  ]
+}
