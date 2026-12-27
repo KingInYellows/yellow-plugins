@@ -1,0 +1,19 @@
+docs/research/review-default-and-triggers.md
+  s_21675cc754eda5::t_b2af347e615c1b 1-110
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "50020d1ad153077122c933934eae97450c602467",
+  "prompts": {},
+  "sessions": {
+    "s_21675cc754eda5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86d-707a-7d20-92c3-2b071ff0ccee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
