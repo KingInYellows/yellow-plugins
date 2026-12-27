@@ -38,7 +38,7 @@ content. The credential shapes match yellow-core's `cs_redact_secrets`;
 
 ### False Positive Avoidance
 
-Do NOT redact:
+Leave these identifiers intact during redaction.
 
 - Git commit SHAs (40 hex chars) — different pattern from tokens
 - UUIDs (8-4-4-4-12 format) — different structure
