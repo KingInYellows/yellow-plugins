@@ -1,0 +1,35 @@
+.changeset/clarify-council-instructions.md
+  s_21675cc754eda5::t_6ae45ee1292d53 1-7
+plugins/yellow-council/agents/review/claude-reviewer.md
+  s_21675cc754eda5::t_f0189fb678f7b8 31-32,314
+plugins/yellow-council/agents/review/gemini-reviewer.md
+  s_21675cc754eda5::t_60c3f459300933 18-19,23,74-75,128-129,147,153,371,976
+plugins/yellow-council/agents/review/opencode-reviewer.md
+  s_21675cc754eda5::t_d3524eef440d02 18-20,24,27-28,122,133,139,1008,1012-1014
+plugins/yellow-council/references/council/fan-out.md
+  s_21675cc754eda5::t_00bf4a98645abb 74,78,197
+plugins/yellow-council/references/council/pack.md
+  s_21675cc754eda5::t_d4e2f83ab86268 123,142,198
+plugins/yellow-council/references/council/synthesis.md
+  s_21675cc754eda5::t_e32cd934a1716c 960,965-968,972-973
+plugins/yellow-council/skills/council-patterns/SKILL.md
+  s_21675cc754eda5::t_040fe5c4457182 644,1078,1111
+plugins/yellow-council/skills/council-patterns/references/cross-references.md
+  s_21675cc754eda5::t_93b84920c357a7 16-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fb6b2774e6d85e9ec633f3b6399200a8268ea950",
+  "prompts": {},
+  "sessions": {
+    "s_21675cc754eda5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86d-707a-7d20-92c3-2b071ff0ccee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
