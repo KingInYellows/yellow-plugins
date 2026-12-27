@@ -1,0 +1,21 @@
+.changeset/clarify-core-instructions.md
+  s_21675cc754eda5::t_e2c5eaf89b7b65 6-7
+plugins/yellow-core/agents/workflow/knowledge-compounder.md
+  s_21675cc754eda5::t_0a2ab25fd61213 39-40,361-362
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "179c55778f032872748b639fd7954aaf7d69f1dc",
+  "prompts": {},
+  "sessions": {
+    "s_21675cc754eda5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86d-707a-7d20-92c3-2b071ff0ccee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
