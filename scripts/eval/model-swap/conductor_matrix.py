@@ -23,14 +23,20 @@ def questions():
     return dict(rows)
 
 
+def _repetition(cases, phase, rep):
+    """Alternate which unchanged build goes first across questions and callers."""
+    for i, (key, question) in enumerate(cases.items()):
+        for j, workflow in enumerate(CALLERS):
+            request = question if workflow == "research:deep" else f"plans/{key}.md"
+            ordered = reversed(phase) if (i + j) % 2 else phase
+            for arm in ordered:
+                yield arm, workflow, key, rep, request, MINIMUM[key], 8, 5, MODELS[arm]
+
+
 def matrix(cases, reps):
     for phase in (("A1", "A2"), ("B",)):
         for rep in range(1, reps + 1):
-            for i, (key, question) in enumerate(cases.items()):
-                for j, workflow in enumerate(CALLERS):
-                    request = question if j == 0 else f"plans/{key}.md"
-                    for arm in (phase if (i + j) % 2 == 0 else reversed(phase)):
-                        yield arm, workflow, key, rep, request, MINIMUM[key], 8, 5, MODELS[arm]
+            yield from _repetition(cases, phase, rep)
 
 
 def plugin_files():
@@ -73,6 +79,11 @@ def stage(root, reps=3):
         writer.writerow(("build", "workflow", "case", "rep", "input", "min_providers",
                          "max_calls", "max_api_equiv_usd", "child_model"))
         writer.writerows(matrix(cases, reps))
+    _stage_plugins(root)
+
+
+def _stage_plugins(root):
+    """Record a digest for each deployed file, varying just the conductor pin."""
     files = dict(plugin_files())
     original = files[ROLE].read_bytes()
     trial = candidate(original.decode()).encode()

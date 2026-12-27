@@ -132,8 +132,8 @@ def stage(root):
     (root / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
 
-def findings(reply):
-    """Reject a malformed notification before applying the existing case rubric."""
+def _numbered_entries(reply):
+    """Bind the single terminal completion count to the numbered entries."""
     lines = reply.strip().splitlines()
     footer = re.fullmatch(r"REVIEW_COMPLETE: (0|[1-9][0-9]*)", lines[-1] if lines else "")
     if not footer or reply.count("REVIEW_COMPLETE:") != 1:
@@ -143,10 +143,14 @@ def findings(reply):
     count = int(footer[1])
     if parts[0] or len(parts) != 2 * count + 1:
         raise ValueError("Findings do not match completion count")
+    return zip(parts[1::2], parts[2::2])
+
+
+def findings(reply):
+    """Reject a malformed notification before applying the existing case rubric."""
     entries = []
-    for i in range(count):
-        number, item = parts[2 * i + 1:2 * i + 3]
-        if int(number) != i + 1 or not re.search(r"\bP[123]\b", item):
+    for expected, (number, item) in enumerate(_numbered_entries(reply), start=1):
+        if int(number) != expected or not re.search(r"\bP[123]\b", item):
             raise ValueError("Missing number or severity")
         if not re.search(r"\b[a-z]+/[a-z]+\.py:[1-9][0-9]*\b", item):
             raise ValueError("Missing file and line")

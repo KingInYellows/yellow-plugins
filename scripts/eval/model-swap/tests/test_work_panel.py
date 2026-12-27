@@ -64,7 +64,10 @@ class WorkPanelTest(unittest.TestCase):
                     self.assertFalse(panel.signal(fixture, role, key, reply(checks["reply"], 999)))
 
     def test_rejects_partial_and_contradictory_handbacks(self):
-        for text in ("", "NO_FINDING", "REVIEW_COMPLETE: 1",
+        pair = ["P1 a/b.py:3 first", "P2 c/d.py:4 second"]
+        reply = f"1. {pair[0]}\n2) {pair[1]}\nREVIEW_COMPLETE: 2"
+        self.assertEqual(panel.findings(reply), pair)
+        for text in ("", "NO_FINDING", "REVIEW_COMPLETE: 1", reply.replace("2)", "1)"),
                      "REVIEW_COMPLETE: 0\nREVIEW_COMPLETE: 0", "1. P1 a/b.py:2\nREVIEW_COMPLETE: 0",
                      "2. P3 a/b.py:2\nREVIEW_COMPLETE: 1", "1. P4 a/b.py:2\nREVIEW_COMPLETE: 1",
                      "1. P2 no location\nREVIEW_COMPLETE: 1"):

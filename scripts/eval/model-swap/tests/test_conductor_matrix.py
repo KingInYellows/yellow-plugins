@@ -18,6 +18,9 @@ class ConductorTest(unittest.TestCase):
             rows = list(study.matrix(cases, reps))
             self.assertEqual(len(rows), 24 * reps)
             self.assertEqual(len({row[:4] for row in rows}), len(rows))
+            # Both callers see the same pair in opposite orders. The next question flips it.
+            self.assertEqual([row[0] for row in rows[:8]],
+                             ["A1", "A2", "A2", "A1", "A2", "A1", "A1", "A2"])
             for i, (arm, caller, case, rep, request, minimum, calls, usd, model) in enumerate(rows):
                 self.assertIn(arm, ("A1", "A2") if i < 16 * reps else ("B",))
                 self.assertIn(model, research_trace.REGISTERED_MODELS)
