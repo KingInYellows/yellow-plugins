@@ -1,7 +1,7 @@
 ---
 name: duplication-scanner
 # prettier-ignore
-description: "Code duplication and near-duplicate detection. Use when auditing code for repeated patterns, copy-paste code, or duplicate logic."
+description: "Find duplicate or near-duplicate code, repeated logic and copy-paste patterns in a debt audit."
 model: haiku
 effort: low
 background: true

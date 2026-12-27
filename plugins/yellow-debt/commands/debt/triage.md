@@ -1,6 +1,7 @@
 ---
 name: debt:triage
-description: 'Interactive review and prioritization of pending debt findings. Use when you need to accept, reject, defer, or close as won''t fix findings from an audit.'
+# prettier-ignore
+description: "Prioritize pending debt findings by accepting, rejecting, deferring or closing them as won't fix."
 argument-hint: '[--category <name>] [--priority <level>]'
 allowed-tools:
   - Bash

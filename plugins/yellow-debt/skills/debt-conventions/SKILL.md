@@ -1,7 +1,7 @@
 ---
 name: debt-conventions
 # prettier-ignore
-description: "Technical debt scoring framework and scanner patterns. Use when scanner agents need scoring rubrics, category definitions, safety rules, or output schemas."
+description: "Look up debt scoring rubrics, categories, scanner safety rules and output schemas."
 user-invocable: false
 ---
 

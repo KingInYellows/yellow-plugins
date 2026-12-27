@@ -22,11 +22,11 @@
     plugins/yellow-core/agents/workflow/staging-promoter.md:48: c7570343bfc3ea66c4d2c7da776062608172e8d115c370c08b0a82e22360141b
     plugins/yellow-core/agents/workflow/staging-reviewer.md:36: e41cbce5aca9ed8ddaeab1f1b6c087bca84c68e32803748020d599e18d6b5a50
     plugins/yellow-core/agents/workflow/staging-scorer.md:28: 1330d4fae5ac6ec333d5dea0f4023b070ef2db2b1127921154cf4b10903320a0
-    plugins/yellow-debt/agents/scanners/ai-pattern-scanner.md:46: d4ad64498b6155ad959162d62f10cced20b0184a4bd03e4d369a9ec0addcfb1b
-    plugins/yellow-debt/agents/scanners/architecture-scanner.md:46: 24cb9673f4bc1512df56eb8e184ec1cbb0cf6396a9691c383c7c99dc42f25b0d
-    plugins/yellow-debt/agents/scanners/complexity-scanner.md:48: 194049bed9cd822940605b4d5c537995ff27611ab59daad5d6891a1ca738f244
-    plugins/yellow-debt/agents/scanners/duplication-scanner.md:48: c94fea185d741984e6e3c3558c8cccd875904427e356ec8cfd76c847735887a2
-    plugins/yellow-debt/agents/scanners/security-debt-scanner.md:46: 3c1ce90c5fedf665d047fc682bb696f7dfcfd3749ae137c5f1c3db63c1127bfa
+    plugins/yellow-debt/agents/scanners/ai-pattern-scanner.md:47: 819cb1bdc1d83b513286c8edfdc0c4d0c2ab6248b6c3f50da3ec5f08e5b57db4
+    plugins/yellow-debt/agents/scanners/architecture-scanner.md:47: c0914f155a19e503130bbda706a3260a48427a9369a87f304aed8d0cb1c70e8d
+    plugins/yellow-debt/agents/scanners/complexity-scanner.md:48: 4ca9a53d7099a3b7b7800d8dce55720f25938b244a615e88b89f5f0042ec9132
+    plugins/yellow-debt/agents/scanners/duplication-scanner.md:48: 0c44ed758630e8b869b1e4e0371987591b1d0321dcef37199e722b971f07cb36
+    plugins/yellow-debt/agents/scanners/security-debt-scanner.md:47: d6befdce51467bfe8aebe837c6be0bd73c9863055b60a5c9f928db6535b995d9
     plugins/yellow-docs/agents/review/adversarial-document-reviewer.md:19: c21362d78d302dbf5673980f8d4c5994a6451a9f005e9f7a8ec43f260f594749
     plugins/yellow-docs/agents/review/coherence-reviewer.md:17: c7f56edac7a5ebf4be1ec0ae019df21ece3b951c2d69104d186b928568642c4c
     plugins/yellow-docs/agents/review/design-lens-reviewer.md:19: aa62e12a89417672138579c86f800485d903edc38521c3668cee9571f71abe1c
@@ -64,11 +64,11 @@
     plugins/yellow-core/agents/review/polyglot-reviewer.md:49: 8df5d0c2dffdf447723ea5411e4c97f7050a2c4d1f9f714546645779a4fc4dc4
     plugins/yellow-core/agents/review/security-sentinel.md:68: ff5110e642fa40290fb6894a682ac5452601778d1b3f68f9550df830b8bf7aa2
     plugins/yellow-core/agents/review/test-coverage-analyst.md:48: db233b1ebb35ab4a3b833515020482213ef93648e3067baac06d148e76c379dd
-    plugins/yellow-debt/agents/scanners/ai-pattern-scanner.md:48: d4ad64498b6155ad959162d62f10cced20b0184a4bd03e4d369a9ec0addcfb1b
-    plugins/yellow-debt/agents/scanners/architecture-scanner.md:48: 24cb9673f4bc1512df56eb8e184ec1cbb0cf6396a9691c383c7c99dc42f25b0d
-    plugins/yellow-debt/agents/scanners/complexity-scanner.md:50: 194049bed9cd822940605b4d5c537995ff27611ab59daad5d6891a1ca738f244
-    plugins/yellow-debt/agents/scanners/duplication-scanner.md:50: c94fea185d741984e6e3c3558c8cccd875904427e356ec8cfd76c847735887a2
-    plugins/yellow-debt/agents/scanners/security-debt-scanner.md:48: 3c1ce90c5fedf665d047fc682bb696f7dfcfd3749ae137c5f1c3db63c1127bfa
+    plugins/yellow-debt/agents/scanners/ai-pattern-scanner.md:49: 819cb1bdc1d83b513286c8edfdc0c4d0c2ab6248b6c3f50da3ec5f08e5b57db4
+    plugins/yellow-debt/agents/scanners/architecture-scanner.md:49: c0914f155a19e503130bbda706a3260a48427a9369a87f304aed8d0cb1c70e8d
+    plugins/yellow-debt/agents/scanners/complexity-scanner.md:50: 4ca9a53d7099a3b7b7800d8dce55720f25938b244a615e88b89f5f0042ec9132
+    plugins/yellow-debt/agents/scanners/duplication-scanner.md:50: 0c44ed758630e8b869b1e4e0371987591b1d0321dcef37199e722b971f07cb36
+    plugins/yellow-debt/agents/scanners/security-debt-scanner.md:49: d6befdce51467bfe8aebe837c6be0bd73c9863055b60a5c9f928db6535b995d9
     plugins/yellow-review/agents/review/code-simplifier.md:47: 758f19d37785da7e6b85229048e9c8917b4f33990161c80801bf5d84c55361a0
     plugins/yellow-review/agents/review/comment-analyzer.md:45: bc84ecfdedd9845cead0077649331e7f4f30b95641c6af483e4fa588dd5aec04
     plugins/yellow-review/agents/review/pr-test-analyzer.md:55: 30df80293bccb21095bf57e3077bf1c1c008b00d3b7457e0d2604fdbde6b0302

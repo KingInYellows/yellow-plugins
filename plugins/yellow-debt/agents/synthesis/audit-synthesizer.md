@@ -1,6 +1,7 @@
 ---
 name: audit-synthesizer
-description: "Merge scanner outputs, deduplicate findings, score severity, and generate reports. Use when synthesizing results from multiple debt scanners."
+# prettier-ignore
+description: "Merge debt scanner outputs, deduplicate and score findings, then generate the audit report."
 model: sonnet
 effort: medium
 background: true
