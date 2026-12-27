@@ -1,0 +1,21 @@
+plugins/yellow-codex/skills/codex-patterns/SKILL.md
+  s_21675cc754eda5::t_e596c4f69bd6f9 4
+scripts/description-budget-baseline.json
+  s_21675cc754eda5::t_2bbd1641c311d2 10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "43a961a95fbf6729587e491bb6bee7b0747e08db",
+  "prompts": {},
+  "sessions": {
+    "s_21675cc754eda5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86d-707a-7d20-92c3-2b071ff0ccee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
