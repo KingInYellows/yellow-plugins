@@ -1,7 +1,7 @@
 ---
 name: council-patterns
 # prettier-ignore
-description: "Write or update council reviewers and commands using the shared verdict, CLI, redaction and parsing rules."
+description: "Use when writing council reviewers or commands that share CLI, redaction, verdict and parsing rules."
 user-invocable: false
 ---
 
