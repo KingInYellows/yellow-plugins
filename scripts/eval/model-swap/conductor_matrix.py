@@ -5,7 +5,6 @@ import csv
 import hashlib
 import json
 import re
-import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -41,10 +40,11 @@ def matrix(cases, reps):
 
 def plugin_files():
     """Use tracked runtime files only. Reject symlinks and local additions."""
+    import eval as harness
+
     base = ROOT / "plugins"
-    paths = subprocess.check_output([
-        "git", "-C", base, "ls-files", "-z", "--", "yellow-core", "yellow-research",
-    ]).decode().split("\0")
+    tracked = harness.git("ls-files", "-z", "--", "yellow-core", "yellow-research", cwd=base)
+    paths = tracked.split("\0")
     for path in filter(None, paths):
         if "tests" in Path(path).parts:
             continue
