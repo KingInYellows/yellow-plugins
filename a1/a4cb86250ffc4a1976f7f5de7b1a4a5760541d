@@ -1,0 +1,31 @@
+.changeset/clarify-browser-test-instructions.md
+  s_21675cc754eda5::t_16670f55c99893 1-7
+plugins/yellow-browser-test/agents/testing/app-discoverer.md
+  s_21675cc754eda5::t_ccad2548863a33 33,51,140,142
+plugins/yellow-browser-test/agents/testing/test-runner.md
+  s_21675cc754eda5::t_062961c6a3ec98 114-116
+plugins/yellow-browser-test/commands/browser-test/test.md
+  s_21675cc754eda5::t_219721caf43e2b 94-95
+plugins/yellow-browser-test/skills/agent-browser-patterns/SKILL.md
+  s_21675cc754eda5::t_666f1ec76b209a 69,71,74
+plugins/yellow-browser-test/skills/test-conventions/SKILL.md
+  s_21675cc754eda5::t_c70e050c3619bb 82
+scripts/prompt-style-exceptions.yml
+  s_21675cc754eda5::t_15963dfa0d831d 6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a1a4cb86250ffc4a1976f7f5de7b1a4a5760541d",
+  "prompts": {},
+  "sessions": {
+    "s_21675cc754eda5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86d-707a-7d20-92c3-2b071ff0ccee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
