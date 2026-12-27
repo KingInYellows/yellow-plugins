@@ -1,0 +1,95 @@
+.changeset/clarify-core-instructions.md
+  s_21675cc754eda5::t_e1dafb5811cb22 1-7
+plugins/yellow-core/agents/research/best-practices-researcher.md
+  s_21675cc754eda5::t_5a1da5f5cc0c35 149,182,278-280,287,293,357
+plugins/yellow-core/agents/research/git-history-analyzer.md
+  s_21675cc754eda5::t_31afe7cd3dcb07 57,172
+plugins/yellow-core/agents/review/pattern-recognition-specialist.md
+  s_21675cc754eda5::t_cdac34aa0dbf06 72
+plugins/yellow-core/agents/review/performance-reviewer.md
+  s_21675cc754eda5::t_8154320f26afbf 31
+plugins/yellow-core/agents/review/security-lens.md
+  s_21675cc754eda5::t_391b1b4a7fc225 29
+plugins/yellow-core/agents/review/security-reviewer.md
+  s_21675cc754eda5::t_972b9b23278a53 33,51,53
+plugins/yellow-core/agents/review/security-sentinel.md
+  s_21675cc754eda5::t_e6082f1521ba25 90-92,112
+plugins/yellow-core/agents/workflow/brainstorm-orchestrator.md
+  s_21675cc754eda5::t_11d72324dd545c 93,95
+plugins/yellow-core/agents/workflow/knowledge-compounder.md
+  s_21675cc754eda5::t_c3003393c15e7c 38-40,120,181,361
+plugins/yellow-core/agents/workflow/session-historian.md
+  s_21675cc754eda5::t_3feda8c352d30e 203-204,208-210
+plugins/yellow-core/agents/workflow/staging-promoter.md
+  s_21675cc754eda5::t_efbf723df54586 24,356-357
+plugins/yellow-core/agents/workflow/staging-reviewer.md
+  s_21675cc754eda5::t_38404cd15bf51f 92,97,99,103,349,356-357,360,436,524,558,588-591
+plugins/yellow-core/agents/workflow/staging-scorer.md
+  s_21675cc754eda5::t_16382026659d60 41,48,110-111,235-236
+plugins/yellow-core/codex/skills/agent-native-audit/SKILL.md
+  s_21675cc754eda5::t_9e34ddc8ad2dbf 130
+plugins/yellow-core/commands/flow/brainstorm.md
+  s_21675cc754eda5::t_523e7eb9a8ea9f 41
+plugins/yellow-core/commands/flow/compound.md
+  s_21675cc754eda5::t_07005e706d9f65 363,371
+plugins/yellow-core/commands/flow/decompose.md
+  s_21675cc754eda5::t_5af89722bd1e77 42
+plugins/yellow-core/commands/flow/expand-shell.md
+  s_21675cc754eda5::t_b1ddcb133ac5ce 68,129-130
+plugins/yellow-core/commands/flow/pick-next-shell.md
+  s_21675cc754eda5::t_ee69702abd2e2c 63,86,90
+plugins/yellow-core/commands/flow/plan.md
+  s_21675cc754eda5::t_dd333c7f752d04 89,147,160,180,267-269,644-649
+plugins/yellow-core/commands/flow/review.md
+  s_21675cc754eda5::t_27a4775704f352 178,700,703
+plugins/yellow-core/commands/flow/spec.md
+  s_21675cc754eda5::t_5420b3a182b5b1 54
+plugins/yellow-core/commands/flow/work.md
+  s_21675cc754eda5::t_cf4d44170b361c 99,362,551,575,639,684-685,821,985,1059,1328,1335
+plugins/yellow-core/commands/plan/complete.md
+  s_21675cc754eda5::t_109f52ebc5a8b5 371-372,374
+plugins/yellow-core/commands/setup/all.md
+  s_21675cc754eda5::t_d5ccd3a1468d31 106,108
+plugins/yellow-core/commands/setup/claude-web.md
+  s_21675cc754eda5::t_142d3e7fbd9370 240-241,356,370,519,534,562,820
+plugins/yellow-core/commands/worktree/cleanup.md
+  s_21675cc754eda5::t_0d550235a7f579 275,300
+plugins/yellow-core/references/knowledge-compounder/concepts-vocabulary.md
+  s_21675cc754eda5::t_f856e575a42b3e 16-18
+plugins/yellow-core/references/setup-all/classification.md
+  s_21675cc754eda5::t_4d8003a814ed1a 45,59,87
+plugins/yellow-core/skills/agent-native-audit/SKILL.md
+  s_21675cc754eda5::t_0e4f61c8f25539 132
+plugins/yellow-core/skills/compound-lifecycle/SKILL.md
+  s_21675cc754eda5::t_5fada45aa35b31 62,79,187,202
+plugins/yellow-core/skills/create-agent-skills/SKILL.md
+  s_21675cc754eda5::t_62f7fb62e9f0b7 168
+plugins/yellow-core/skills/git-worktree/SKILL.md
+  s_21675cc754eda5::t_75325af6bcbaec 26
+plugins/yellow-core/skills/mcp-health-probe/SKILL.md
+  s_21675cc754eda5::t_519a0b107914fd 51
+plugins/yellow-core/skills/optimize/SKILL.md
+  s_21675cc754eda5::t_063c677c53cda0 99,177,305
+plugins/yellow-core/skills/session-handoff/SKILL.md
+  s_21675cc754eda5::t_6ba07763104150 77
+scripts/eval/setup-all/loopback.py
+  s_21675cc754eda5::t_95c65a0b983288 54
+scripts/prompt-style-exceptions.yml
+  s_21675cc754eda5::t_e659afeb22f900 11,14,16,18-20,22-24,62,65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "42d5221e17683630a418dc6b15bd514e31ffa7cd",
+  "prompts": {},
+  "sessions": {
+    "s_21675cc754eda5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86d-707a-7d20-92c3-2b071ff0ccee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
