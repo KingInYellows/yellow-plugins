@@ -1,0 +1,31 @@
+.changeset/clarify-codex-instructions.md
+  s_21675cc754eda5::t_50e5b4730be53c 1-7
+plugins/yellow-codex/agents/research/codex-analyst.md
+  s_21675cc754eda5::t_55953599b7bb34 23,223
+plugins/yellow-codex/agents/review/codex-reviewer.md
+  s_21675cc754eda5::t_fad7e286dca075 24,150,742-743,1216-1217
+plugins/yellow-codex/agents/workflow/codex-executor.md
+  s_21675cc754eda5::t_58757204266dcc 24,266,268
+plugins/yellow-codex/commands/codex/rescue.md
+  s_21675cc754eda5::t_55e44f9697759d 43,52-54
+plugins/yellow-codex/commands/codex/review.md
+  s_21675cc754eda5::t_5385b46259dcd1 140-141
+plugins/yellow-codex/skills/codex-patterns/SKILL.md
+  s_21675cc754eda5::t_34eba0fa4add07 147-148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "02bee7f65275b65a160d395d325304105c791638",
+  "prompts": {},
+  "sessions": {
+    "s_21675cc754eda5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86d-707a-7d20-92c3-2b071ff0ccee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
