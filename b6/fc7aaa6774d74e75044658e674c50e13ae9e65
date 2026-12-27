@@ -1,0 +1,47 @@
+.changeset/shorter-codex-descriptions.md
+  s_ebceba2bb2aa0f::t_adb2fbb0e7b652 1-7
+evals/yellow-codex/review/queries.json
+  s_ebceba2bb2aa0f::t_68b76021db43b5 1-85
+plugins/yellow-codex/agents/research/codex-analyst.md
+  s_ebceba2bb2aa0f::t_d907eb038782e5 3-4
+plugins/yellow-codex/agents/review/codex-reviewer.md
+  s_ebceba2bb2aa0f::t_61b98e8143e6d0 3-4
+plugins/yellow-codex/agents/workflow/codex-executor.md
+  s_ebceba2bb2aa0f::t_5613fd3bedd125 3-4
+plugins/yellow-codex/commands/codex/rescue.md
+  s_ebceba2bb2aa0f::t_1c7a29c8bc4f47 3-4
+plugins/yellow-codex/commands/codex/review.md
+  s_ebceba2bb2aa0f::t_b090576f2bc0cd 3-4
+plugins/yellow-codex/commands/codex/setup.md
+  s_ebceba2bb2aa0f::t_380fb9f3c8977a 3-4
+plugins/yellow-codex/commands/codex/status.md
+  s_ebceba2bb2aa0f::t_d1defe06074298 3-4
+plugins/yellow-codex/skills/codex-patterns/SKILL.md
+  s_ebceba2bb2aa0f::t_e5085fc758d66e 3-4
+scripts/description-budget-baseline.json
+  s_21675cc754eda5::t_71e2cf3145211a 10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b6fc7aaa6774d74e75044658e674c50e13ae9e65",
+  "prompts": {},
+  "sessions": {
+    "s_21675cc754eda5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86d-707a-7d20-92c3-2b071ff0ccee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    },
+    "s_ebceba2bb2aa0f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b869-78d0-7e93-a4d3-c4737b460694",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
