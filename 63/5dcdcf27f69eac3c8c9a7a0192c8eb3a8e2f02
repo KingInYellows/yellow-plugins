@@ -1,0 +1,43 @@
+.changeset/shorter-browser-test-descriptions.md
+  s_21675cc754eda5::t_a06ab4f16268ac 1-7
+evals/yellow-browser-test/test/queries.json
+  s_21675cc754eda5::t_98efcda72db95e 1-85
+plugins/yellow-browser-test/agents/testing/app-discoverer.md
+  s_21675cc754eda5::t_b8283de93d4313 3-4
+plugins/yellow-browser-test/agents/testing/test-reporter.md
+  s_21675cc754eda5::t_b6a9dd7033c260 3-4
+plugins/yellow-browser-test/agents/testing/test-runner.md
+  s_21675cc754eda5::t_27d223e8d43eea 3-4
+plugins/yellow-browser-test/commands/browser-test/explore.md
+  s_21675cc754eda5::t_f366c9a224dcff 3-4
+plugins/yellow-browser-test/commands/browser-test/report.md
+  s_21675cc754eda5::t_c73fc59d75bfdb 3-4
+plugins/yellow-browser-test/commands/browser-test/setup.md
+  s_21675cc754eda5::t_45839512076a4a 3-4
+plugins/yellow-browser-test/commands/browser-test/test.md
+  s_21675cc754eda5::t_1c200a6b35817f 3-4
+plugins/yellow-browser-test/skills/agent-browser-patterns/SKILL.md
+  s_21675cc754eda5::t_dba24c65fde5ad 3-4
+plugins/yellow-browser-test/skills/test-conventions/SKILL.md
+  s_21675cc754eda5::t_f9f22162a3c789 3-4
+scripts/description-budget-baseline.json
+  s_21675cc754eda5::t_cb8e28976da295 7
+scripts/prompt-style-exceptions.yml
+  s_21675cc754eda5::t_99af48ce2bdd35 6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "635dcdcf27f69eac3c8c9a7a0192c8eb3a8e2f02",
+  "prompts": {},
+  "sessions": {
+    "s_21675cc754eda5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86d-707a-7d20-92c3-2b071ff0ccee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
