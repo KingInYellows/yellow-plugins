@@ -21,14 +21,19 @@ class ConductorTest(unittest.TestCase):
             # Both callers see the same pair in opposite orders. The next question flips it.
             self.assertEqual([row[0] for row in rows[:8]],
                              ["A1", "A2", "A2", "A1", "A2", "A1", "A1", "A2"])
-            for i, (arm, caller, case, rep, request, minimum, calls, usd, model) in enumerate(rows):
-                self.assertIn(arm, ("A1", "A2") if i < 16 * reps else ("B",))
-                self.assertIn(model, research_trace.REGISTERED_MODELS)
-                self.assertEqual(model, "claude-sonnet-5-6" if arm == "B" else "claude-opus-5-6")
-                self.assertIn(rep, range(1, reps + 1))
-                self.assertEqual((minimum, calls, usd), (2 if case == "mixed-export" else 1, 8, 5))
-                expected = cases[case] if caller == "research:deep" else f"plans/{case}.md"
-                self.assertEqual(request, expected)
+            for i, row in enumerate(rows):
+                self.assertIn(row[0], ("A1", "A2") if i < 16 * reps else ("B",))
+                self.assertIn(row[3], range(1, reps + 1))
+                self.assert_request(row, cases)
+
+    def assert_request(self, row, cases):
+        arm, caller, case, _, request, minimum, calls, usd, model = row
+        self.assertIn(model, research_trace.REGISTERED_MODELS)
+        self.assertEqual(model, "claude-sonnet-5-6" if arm == "B" else "claude-opus-5-6")
+        self.assertEqual((minimum, calls, usd), (2 if case == "mixed-export" else 1, 8, 5))
+        self.assertIn(caller, ("research:deep", "flow:deepen-plan"))
+        expected = cases[case] if caller == "research:deep" else f"plans/{case}.md"
+        self.assertEqual(request, expected)
 
     def test_staging_separates_grading_material_and_checks_pin(self):
         with tempfile.TemporaryDirectory() as tmp:

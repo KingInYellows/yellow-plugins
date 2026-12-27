@@ -14,6 +14,8 @@ CORE = HERE.parents[2] / "plugins/yellow-core"
 SOURCE = HERE / "fixtures/2026-12-06-work-reviewers.json"
 TARGETS = {"sentinel": "security-sentinel", "performance": "performance-oracle"}
 ROSTER = ("code-simplicity-reviewer", *TARGETS.values(), "polyglot-reviewer")
+# Restrict numbers to ASCII digits without changing Unicode word boundaries.
+POSITIVE_INT = r"(?a:[1-9]\d*)"
 # Two examples of each combination of positive and clean inputs. Hold the
 # other reviewer and both Sonnet peers fixed for either candidate.
 PAIRS = ((1, 13), (5, 10), (4, 11), (8, 15), (2, 14), (6, 9), (3, 12), (7, 16))
@@ -135,7 +137,7 @@ def stage(root):
 def _numbered_entries(reply):
     """Bind the single terminal completion count to the numbered entries."""
     lines = reply.strip().splitlines()
-    footer = re.fullmatch(r"REVIEW_COMPLETE: (0|[1-9][0-9]*)", lines[-1] if lines else "")
+    footer = re.fullmatch(rf"REVIEW_COMPLETE: (0|{POSITIVE_INT})", lines[-1] if lines else "")
     if not footer or reply.count("REVIEW_COMPLETE:") != 1:
         raise ValueError("Missing or ambiguous completion count")
     body = "\n".join(lines[:-1]).strip()
@@ -152,7 +154,7 @@ def findings(reply):
     for expected, (number, item) in enumerate(_numbered_entries(reply), start=1):
         if int(number) != expected or not re.search(r"\bP[123]\b", item):
             raise ValueError("Missing number or severity")
-        if not re.search(r"\b[a-z]+/[a-z]+\.py:[1-9][0-9]*\b", item):
+        if not re.search(rf"\b[a-z]+/[a-z]+\.py:{POSITIVE_INT}\b", item):
             raise ValueError("Missing file and line")
         entries.append(item.strip())
     return entries
@@ -169,7 +171,7 @@ def signal(fixture, role, case_id, reply):
     number = int(case_id.removeprefix("row"))
     case = next(row for row in fixture["prompts"] if row["id"] == case_id)
     path, _, source, _ = material(case, number)
-    location = re.compile(rf"(?<![\w./-]){re.escape(path)}:([1-9][0-9]*)\b")
+    location = re.compile(rf"(?<![\w./-]){re.escape(path)}:({POSITIVE_INT})\b")
     for entry in entries:
         citation = location.search(entry)
         if citation and int(citation[1]) <= len(source.splitlines()) and harness.case_passes(expected, entry):

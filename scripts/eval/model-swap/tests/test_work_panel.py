@@ -70,6 +70,7 @@ class WorkPanelTest(unittest.TestCase):
         for text in ("", "NO_FINDING", "REVIEW_COMPLETE: 1", reply.replace("2)", "1)"),
                      "REVIEW_COMPLETE: 0\nREVIEW_COMPLETE: 0", "1. P1 a/b.py:2\nREVIEW_COMPLETE: 0",
                      "2. P3 a/b.py:2\nREVIEW_COMPLETE: 1", "1. P4 a/b.py:2\nREVIEW_COMPLETE: 1",
+                     "1. P2 a/b.py:1\u0662\nREVIEW_COMPLETE: 1",
                      "1. P2 no location\nREVIEW_COMPLETE: 1"):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 panel.findings(text)
