@@ -1,0 +1,41 @@
+.changeset/shorter-council-descriptions.md
+  s_ebceba2bb2aa0f::t_fdcdd42963d1f9 1-7
+plugins/yellow-council/agents/review/claude-reviewer.md
+  s_ebceba2bb2aa0f::t_d6a1e737255f47 3-4
+plugins/yellow-council/agents/review/gemini-reviewer.md
+  s_ebceba2bb2aa0f::t_c7af13d540208d 3-4
+plugins/yellow-council/agents/review/opencode-reviewer.md
+  s_ebceba2bb2aa0f::t_4584b5a54e7608 3-4
+plugins/yellow-council/commands/council/council.md
+  s_ebceba2bb2aa0f::t_ebd1dafee874e3 4
+plugins/yellow-council/commands/council/setup.md
+  s_ebceba2bb2aa0f::t_c94166b0e5bf84 3-4
+plugins/yellow-council/skills/council-patterns/SKILL.md
+  s_ebceba2bb2aa0f::t_f43d2f602a997a 3-4
+scripts/description-budget-baseline.json
+  s_21675cc754eda5::t_6074472a798fa4 13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b647aaa7df2286964f51048dc6cb13914b6ee772",
+  "prompts": {},
+  "sessions": {
+    "s_21675cc754eda5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86d-707a-7d20-92c3-2b071ff0ccee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    },
+    "s_ebceba2bb2aa0f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b869-78d0-7e93-a4d3-c4737b460694",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
