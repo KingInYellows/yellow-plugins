@@ -1,6 +1,6 @@
 ---
 name: cursor-delegation
-description: Build or inspect Cursor Cloud Agent integrations using the CLI lifecycle, JSON contract and idempotency safeguards.
+description: Use when building Cursor Cloud Agent integrations with the CLI lifecycle, JSON contract and idempotency rules.
 ---
 
 # Cursor Cloud Agent Delegation

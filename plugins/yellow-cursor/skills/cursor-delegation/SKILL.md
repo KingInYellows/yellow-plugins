@@ -1,7 +1,7 @@
 ---
 name: cursor-delegation
 # prettier-ignore
-description: "Build or inspect Cursor Cloud Agent integrations using the CLI lifecycle, JSON contract and idempotency safeguards."
+description: "Use when building Cursor Cloud Agent integrations with the CLI lifecycle, JSON contract and idempotency rules."
 user-invocable: false
 ---
 
