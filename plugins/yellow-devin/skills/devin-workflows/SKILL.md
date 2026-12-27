@@ -1,6 +1,7 @@
 ---
 name: devin-workflows
-description: Devin V3 API workflow patterns and conventions. Use when commands or agents need Devin API context, session management, or error handling.
+# prettier-ignore
+description: "Look up Devin V3 API conventions for session management and error handling."
 user-invocable: false
 ---
 

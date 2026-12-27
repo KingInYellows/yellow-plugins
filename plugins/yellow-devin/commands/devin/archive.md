@@ -1,6 +1,7 @@
 ---
 name: devin:archive
-description: Archive a Devin session. Use when user wants to clean up old sessions, says "archive session", "hide session", or "clean up Devin sessions".
+# prettier-ignore
+description: "Hide an old Devin session by archiving it."
 argument-hint: '<session-id>'
 allowed-tools:
   - Bash

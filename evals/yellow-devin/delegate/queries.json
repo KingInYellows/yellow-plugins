@@ -1,0 +1,85 @@
+{
+  "source": "plugins/yellow-devin/commands/devin/delegate.md",
+  "queries": [
+    {
+      "q": "Delegate the changelog generator fix to Devin as a new task.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Have Devin add a pagination test to the catalog service in a single session.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Send this to Devin to implement once and give me the session ID. Update our README badges.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Start a fresh Devin session to migrate the formatter configuration.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Hand off adding CSV export to Devin. I will review the result myself.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Give Devin a new task to document the retry options in the CLI help.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Ask Devin to handle the lint cleanup in one standalone session.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Launch a Devin job to add a timezone selector to preferences and leave it running for me.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Tell the existing Devin session that the tests use UTC.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Look up Devin's progress on the pagination task.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Review all of Devin's open PRs and handle the fixes.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Cancel Devin's active job on the changelog generator.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Use Devin to implement plans/export.md with a review and fix loop after each attempt.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Archive my finished Devin session from yesterday.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "Ask Devin Wiki how the catalog service is structured in our GitHub repository.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "Add the urgent tag to the current Devin session.",
+      "trigger": false,
+      "split": "heldout"
+    }
+  ]
+}

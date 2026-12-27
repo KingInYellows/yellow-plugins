@@ -1,6 +1,7 @@
 ---
 name: devin:message
-description: Send a follow-up message to an active Devin session. Use when user wants to give Devin additional context, says "tell Devin to...", "update Devin", or "send message to session".
+# prettier-ignore
+description: "Send instructions or additional context to an active Devin session."
 argument-hint: '<session-id> <message>'
 allowed-tools:
   - Bash
