@@ -1,0 +1,21 @@
+plugins/yellow-debt/skills/debt-conventions/SKILL.md
+  s_21675cc754eda5::t_9da64be9bb3f7d 4
+scripts/description-budget-baseline.json
+  s_21675cc754eda5::t_e9ab5007207a21 15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9c2e16ba525b35cde26c85256ad5cc4f22a11840",
+  "prompts": {},
+  "sessions": {
+    "s_21675cc754eda5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86d-707a-7d20-92c3-2b071ff0ccee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
