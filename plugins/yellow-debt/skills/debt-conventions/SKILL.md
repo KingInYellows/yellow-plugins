@@ -1,7 +1,7 @@
 ---
 name: debt-conventions
 # prettier-ignore
-description: "Look up debt scoring rubrics, categories, scanner safety rules and output schemas."
+description: "Use when debt scanners need scoring, categories, safety rules or output schemas."
 user-invocable: false
 ---
 
