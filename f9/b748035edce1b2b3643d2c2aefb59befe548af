@@ -1,0 +1,25 @@
+docs/research/agent-frontmatter-runtime.md
+  s_21675cc754eda5::t_1dae6a9ab653c0 3,72,85-88,120,140-225
+docs/research/agent-turn-decisions.md
+  s_21675cc754eda5::t_e8ea1737fa0aa2 3-32,38-40,46-49,55-56,62-83,89-90,96-102,108-117,123-125,131-132,138-158,164-165,171-172
+scripts/eval/frontmatter/test_turn_trials.py
+  s_21675cc754eda5::t_3f4ee1a40d70ed 1-80
+scripts/eval/frontmatter/turn_trials.py
+  s_21675cc754eda5::t_adbff9bbe7c3d7 1-181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f9b748035edce1b2b3643d2c2aefb59befe548af",
+  "prompts": {},
+  "sessions": {
+    "s_21675cc754eda5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86d-707a-7d20-92c3-2b071ff0ccee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
