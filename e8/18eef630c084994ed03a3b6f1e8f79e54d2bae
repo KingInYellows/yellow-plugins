@@ -1,0 +1,19 @@
+.github/workflows/claude-code-review.yml
+  s_3bf4320eb80c56::t_974c7da678f3ba 231-237
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e818eef630c084994ed03a3b6f1e8f79e54d2bae",
+  "prompts": {},
+  "sessions": {
+    "s_3bf4320eb80c56": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86b-18db-74a0-96b6-11eb9056ff45",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
