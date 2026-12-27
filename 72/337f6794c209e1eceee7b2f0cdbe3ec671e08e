@@ -1,0 +1,53 @@
+.changeset/shorter-devin-descriptions.md
+  s_21675cc754eda5::t_68a849fc6aaf9e 1-7
+evals/yellow-devin/delegate/queries.json
+  s_21675cc754eda5::t_ce381fc9fe91ca 1-85
+plugins/yellow-devin/agents/workflow/devin-orchestrator.md
+  s_21675cc754eda5::t_6c2c46065c9566 3-4
+plugins/yellow-devin/commands/devin/archive.md
+  s_21675cc754eda5::t_2d04958663cb26 3-4
+plugins/yellow-devin/commands/devin/cancel.md
+  s_21675cc754eda5::t_3802474ea2cc40 3-4
+plugins/yellow-devin/commands/devin/delegate.md
+  s_21675cc754eda5::t_e66b60209268a7 3-4
+plugins/yellow-devin/commands/devin/message.md
+  s_21675cc754eda5::t_e928e60cebd0e2 3-4
+plugins/yellow-devin/commands/devin/review-prs.md
+  s_21675cc754eda5::t_934e42abcd31b2 3-4
+plugins/yellow-devin/commands/devin/setup.md
+  s_21675cc754eda5::t_ec2f8f362dec39 3-4
+plugins/yellow-devin/commands/devin/status.md
+  s_21675cc754eda5::t_db48c74e43040a 3-4
+plugins/yellow-devin/commands/devin/tag.md
+  s_21675cc754eda5::t_f32827f5515894 3-4
+plugins/yellow-devin/commands/devin/wiki.md
+  s_21675cc754eda5::t_e66faedd3d1476 3-4
+plugins/yellow-devin/skills/devin-workflows/SKILL.md
+  s_21675cc754eda5::t_1f8769b4ec717f 3-4
+scripts/description-budget-baseline.json
+  s_3bf4320eb80c56::t_2c0a4082c9d156 16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "72337f6794c209e1eceee7b2f0cdbe3ec671e08e",
+  "prompts": {},
+  "sessions": {
+    "s_21675cc754eda5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86d-707a-7d20-92c3-2b071ff0ccee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    },
+    "s_3bf4320eb80c56": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86b-18db-74a0-96b6-11eb9056ff45",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
