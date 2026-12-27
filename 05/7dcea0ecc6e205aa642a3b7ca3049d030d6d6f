@@ -1,0 +1,39 @@
+.changeset/shorter-agy-descriptions.md
+  s_21675cc754eda5::t_4102770370a2ea 1-7
+evals/yellow-agy/delegate/queries.json
+  s_21675cc754eda5::t_ac757f4bef4f33 1-85
+plugins/yellow-agy/commands/agy/abandon.md
+  s_21675cc754eda5::t_5b39e3ca82d1ca 4
+plugins/yellow-agy/commands/agy/approve.md
+  s_21675cc754eda5::t_a37529d6e741e3 4
+plugins/yellow-agy/commands/agy/authorize.md
+  s_21675cc754eda5::t_fefb5b23285459 4
+plugins/yellow-agy/commands/agy/collect.md
+  s_21675cc754eda5::t_d4395619bae880 4
+plugins/yellow-agy/commands/agy/delegate.md
+  s_21675cc754eda5::t_3499ffb0d4b664 4
+plugins/yellow-agy/commands/agy/reply.md
+  s_21675cc754eda5::t_39bda451a2d242 4
+plugins/yellow-agy/commands/agy/setup.md
+  s_21675cc754eda5::t_a53bf66e4b16de 4
+plugins/yellow-agy/commands/agy/status.md
+  s_21675cc754eda5::t_f501ca65f499eb 4
+scripts/description-budget-baseline.json
+  s_21675cc754eda5::t_e21ccd8280d97d 6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "057dcea0ecc6e205aa642a3b7ca3049d030d6d6f",
+  "prompts": {},
+  "sessions": {
+    "s_21675cc754eda5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86d-707a-7d20-92c3-2b071ff0ccee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
