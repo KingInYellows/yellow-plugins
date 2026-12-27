@@ -1,0 +1,39 @@
+.changeset/shorter-research-descriptions.md
+  s_21675cc754eda5::t_10c66f0b44d5f5 1-7
+evals/yellow-research/deep/queries.json
+  s_21675cc754eda5::t_7d90dd95fcdb07 1-85
+plugins/yellow-research/agents/research/code-researcher.md
+  s_21675cc754eda5::t_16c6755c7304ac 4
+plugins/yellow-research/agents/research/research-conductor.md
+  s_21675cc754eda5::t_c719f6ec4f8152 3-4
+plugins/yellow-research/commands/flow/deepen-plan.md
+  s_21675cc754eda5::t_1ea486da9f7ce5 3-4
+plugins/yellow-research/commands/research/code.md
+  s_21675cc754eda5::t_47d49effe2464b 3-4
+plugins/yellow-research/commands/research/deep.md
+  s_21675cc754eda5::t_252b1b54e6a1ba 3-4
+plugins/yellow-research/commands/research/setup.md
+  s_21675cc754eda5::t_e54e5ba8413826 3-4
+plugins/yellow-research/skills/library-context/SKILL.md
+  s_21675cc754eda5::t_bd5ffcb5acb4a0 3-4
+plugins/yellow-research/skills/research-patterns/SKILL.md
+  s_21675cc754eda5::t_89f50c0cabaefc 4-5
+scripts/description-budget-baseline.json
+  s_21675cc754eda5::t_7b7379166cb618 22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3d0042cfa0369e2afcd6ff963dd9cb7c188da6cd",
+  "prompts": {},
+  "sessions": {
+    "s_21675cc754eda5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86d-707a-7d20-92c3-2b071ff0ccee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
