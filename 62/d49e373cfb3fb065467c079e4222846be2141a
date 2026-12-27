@@ -1,0 +1,27 @@
+scripts/eval/model-swap/README.md
+  s_21675cc754eda5::t_588d648137c4c3 145-146,174-179,191-195,199-201,283-287,292-327,329-339
+scripts/eval/model-swap/fixtures/2026-12-06-routing/README.md
+  s_21675cc754eda5::t_5cab8d672f1fe6 12-13,24-41,45-46,49-51,55-58,62-81,83-84,87-90,94-95,99-109,118-125
+scripts/eval/model-swap/tests/test_conductor_matrix.py
+  s_21675cc754eda5::t_b97372e3caaeff 24-36
+scripts/eval/model-swap/tests/test_work_panel.py
+  s_21675cc754eda5::t_0967a9a406cd33 73
+scripts/eval/model-swap/work_panel.py
+  s_21675cc754eda5::t_87bfa8200ad4d2 17-18,140,157,174
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "62d49e373cfb3fb065467c079e4222846be2141a",
+  "prompts": {},
+  "sessions": {
+    "s_21675cc754eda5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86d-707a-7d20-92c3-2b071ff0ccee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
