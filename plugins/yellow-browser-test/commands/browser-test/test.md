@@ -1,6 +1,7 @@
 ---
 name: browser-test:test
-description: "Run structured browser test suite. Use when user says \"test the app\", \"run browser tests\", \"check if the UI works\", \"verify routes\", or wants to run the full structured test suite against discovered routes."
+# prettier-ignore
+description: "Run the structured browser test suite to verify the UI across discovered routes or a route filter."
 argument-hint: '[route-filter]'
 allowed-tools:
   - Bash

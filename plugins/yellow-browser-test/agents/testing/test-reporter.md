@@ -1,6 +1,7 @@
 ---
 name: test-reporter
-description: "Write a test report and GitHub issue drafts from browser test results. Use when test results exist at test-reports/results.json. Files no issues itself."
+# prettier-ignore
+description: "Turn test-reports/results.json into a browser report and GitHub issue drafts without filing issues."
 model: haiku
 effort: low
 skills:

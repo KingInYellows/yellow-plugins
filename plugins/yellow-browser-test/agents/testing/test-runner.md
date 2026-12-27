@@ -1,6 +1,7 @@
 ---
 name: test-runner
-description: "Execute browser tests using agent-browser. Use when running structured test flows against discovered routes, performing autonomous exploratory testing, or verifying web app behavior after code changes."
+# prettier-ignore
+description: "Exercise a web app with agent-browser using structured route tests or autonomous exploration."
 model: sonnet
 effort: medium
 skills:

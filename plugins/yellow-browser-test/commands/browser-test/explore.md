@@ -1,6 +1,7 @@
 ---
 name: browser-test:explore
-description: "Run autonomous exploratory browser testing. Use when user says \"explore the app\", \"find bugs\", \"test everything\", \"autonomous testing\", or wants the agent to freely navigate and discover issues without predefined test flows."
+# prettier-ignore
+description: "Explore a web app autonomously in the browser to find bugs outside predefined test flows."
 argument-hint: '[starting-route]'
 allowed-tools:
   - Bash
