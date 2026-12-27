@@ -281,7 +281,8 @@ cache hit.
   reply, `is_error=false` and an empty `permission_denials` list. When present,
   `terminal_reason` must be `completed`, `api_error_status` must be null and
   `safety_stops` must be zero.
-- Require one `modelUsage` entry for the requested `claude-<model>-5-5` with
+- Require one `modelUsage` entry for the registered arm (`claude-sonnet-5-6`
+  or `claude-haiku-5-5` on 2.1.358) with
   matching `canonicalModel`, `provider=firstParty` and positive `costUSD` equal
   to `total_cost_usd` within the cap. Check integer input, cache read, cache
   creation and positive output counts separately in `usage` and `modelUsage`.

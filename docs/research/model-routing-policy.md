@@ -285,9 +285,12 @@ yellow-review's `review-ledger.sh`, CLAUDE-314) adds field data; the
     tasks. Both still inherit Sonnet.
   - Conditional Opus reviewers in `/flow:work`.
 
-The [December model-swap fixtures and conductor procedure][routing-2026-12-06]
-specify the classifier calibration, conditional reviewer controls, and
-live-source grades.
+The [December comparisons][routing-2026-12-06] keep the test-runner on
+Sonnet/medium and the conductor, security-sentinel and performance-oracle on
+Opus/high pending live grades. The offline fixtures exercise structured and
+exploratory browsing, both research callers and the four final-message
+handoffs in `/flow:work`. On Claude Code 2.1.358 the enrolled IDs are Sonnet
+and Opus 5.6 and Haiku 5.5. No quality or cost verdict follows from staging.
 
 [routing-2026-12-06]:
   ../../scripts/eval/model-swap/fixtures/2026-12-06-routing/README.md

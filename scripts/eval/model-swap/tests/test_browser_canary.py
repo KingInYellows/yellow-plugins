@@ -19,7 +19,7 @@ import exploration_grade as grade  # noqa: E402
 
 
 def receipt(row, token):
-    model = f"claude-{row[3]}-5-5"
+    model = {"sonnet": "claude-sonnet-5-6", "haiku": "claude-haiku-5-5"}[row[3]]
     # Usage can describe fewer turns than modelUsage. Both must be complete.
     usage = dict(input_tokens=4, output_tokens=410, cache_read_input_tokens=28100,
                  cache_creation_input_tokens=1558,
@@ -79,8 +79,19 @@ class EvidenceTest(unittest.TestCase):
                         dict(safety_stops=1), dict(safety_stops=False)):
             with self.subTest(invalid=invalid):
                 self.assertFalse(canary.receipt_ok({**record, **invalid}, row, token, 0.75))
-        del record["modelUsage"]["claude-sonnet-5-5"]["provider"]
+        del record["modelUsage"]["claude-sonnet-5-6"]["provider"]
         self.assertFalse(canary.receipt_ok(record, row, token, 0.75))
+
+    def test_each_arm_accepts_only_its_registered_model(self):
+        token = f"yp-{harness.worktree_token('wt')}-" + "a" * 24
+        for alias, wrong in (("sonnet", "claude-sonnet-5-5"), ("haiku", "claude-haiku-5-6"),
+                             ("sonnet", "claude-haiku-5-5"), ("haiku", "claude-sonnet-5-6")):
+            row = ["id", "", "wt", alias, "medium", "", "tr", "tr1", "fp"]
+            record = receipt(row, token)
+            observed = next(iter(record["modelUsage"].values()))
+            record["modelUsage"] = {wrong: dict(observed, canonicalModel=wrong)}
+            with self.subTest(alias=alias, observed=wrong):
+                self.assertFalse(canary.receipt_ok(record, row, token, 0.75))
 
     def test_repetitions_must_be_positive_integers(self):
         for reps in (True, False, 0, -1, "1", 1.0):

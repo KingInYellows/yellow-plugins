@@ -11,7 +11,11 @@ from collections import Counter
 from http.client import responses
 from pathlib import Path
 
-REGISTERED_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5")
+# Earlier records remain readable. Each invocation requires an exact ID.
+REGISTERED_MODELS = (
+    "claude-opus-5-5", "claude-sonnet-5-5",
+    "claude-opus-5-6", "claude-sonnet-5-6",
+)
 
 # Job creation and polling acknowledgments alone are insufficient evidence for
 # a research answer. Only calls that can return source material qualify.
