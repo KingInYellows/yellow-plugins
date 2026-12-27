@@ -36,8 +36,8 @@ assistant: "I'll analyze the review findings for patterns worth documenting. P1 
 </examples>
 
 Return drafts for `docs/solutions/` and/or `MEMORY.md` to the caller. Delegate
-only the six parallel analyses on the normal extraction path. On fast paths,
-use the substitutes below and skip Phase 1.
+only the six parallel analyses on the normal extraction path. On fast paths, use
+the substitutes below and skip Phase 1.
 
 ## Durable Bar (gates every draft)
 
@@ -358,8 +358,8 @@ returned `NO_MATCH` and the subject differs.
 
 #### Frontmatter Schema (W2.0a track classification)
 
-Include these frontmatter fields in every new entry alongside the
-existing `title`, `date`, `category`, `components`:
+Include these frontmatter fields in every new entry alongside the existing
+`title`, `date`, `category`, `components`:
 
 ```yaml
 ---
