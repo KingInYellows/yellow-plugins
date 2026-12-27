@@ -1,0 +1,23 @@
+plugins/yellow-browser-test/skills/agent-browser-patterns/SKILL.md
+  s_21675cc754eda5::t_3e9beb45217ab1 4
+plugins/yellow-browser-test/skills/test-conventions/SKILL.md
+  s_21675cc754eda5::t_aae51c2ec242fe 4
+scripts/description-budget-baseline.json
+  s_21675cc754eda5::t_070231054f8e1b 7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "372db7a0af225f7cb8d9c61a55cb2db3fa645fe0",
+  "prompts": {},
+  "sessions": {
+    "s_21675cc754eda5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86d-707a-7d20-92c3-2b071ff0ccee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
