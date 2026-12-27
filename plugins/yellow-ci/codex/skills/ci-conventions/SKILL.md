@@ -104,9 +104,9 @@ global's.
 runner-assignment agent uses `best_for`/`avoid_for` for semantic scoring. When
 `preferred_selector` is set, it overrides the minimal-label-set derivation.
 
-Use the canonical format for every config file. Indent with two spaces
-and use block sequences only. The shell parser rejects flow syntax
-(`[a, b]`), multi-line scalars (`|`, `>`) and tabs.
+Use the canonical format for every config file. Indent with two spaces and use
+block sequences only. The shell parser rejects flow syntax (`[a, b]`),
+multi-line scalars (`|`, `>`) and tabs.
 
 ## Linter Rules
 
