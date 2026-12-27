@@ -2,7 +2,7 @@
 name: research-patterns
 user-invocable: false
 # prettier-ignore
-description: "Write yellow-research commands or agents using the slug, report and file conventions for docs/research/."
+description: "Use when writing yellow-research commands or agents that name and save reports in docs/research/."
 ---
 
 # Research Patterns

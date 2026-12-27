@@ -1,7 +1,7 @@
 ---
 name: library-context
 # prettier-ignore
-description: "Find official library docs, API examples or migration guides via context7, EXA and WebSearch in fallback order."
+description: "Use when looking up library docs, API examples or migrations. Try context7, EXA, then WebSearch."
 user-invocable: true
 ---
 
