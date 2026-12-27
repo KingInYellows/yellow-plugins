@@ -1,6 +1,7 @@
 ---
 name: council:setup
-description: "Detect Antigravity (agy) and OpenCode CLIs, verify their versions, and report yellow-codex availability for the Codex leg of the council. Run after first install or when /council fails."
+# prettier-ignore
+description: "Check agy and OpenCode versions and yellow-codex availability at install or when /council fails."
 argument-hint: ''
 allowed-tools:
   - Bash

@@ -1,6 +1,7 @@
 ---
 name: council-patterns
-description: "Canonical reference for yellow-council reviewer contracts, CLI invocation, redaction, and output-parsing conventions. Use when authoring or modifying claude-reviewer, gemini-reviewer, opencode-reviewer, or the /council command."
+# prettier-ignore
+description: "Write or update council reviewers and commands using the shared verdict, CLI, redaction and parsing rules."
 user-invocable: false
 ---
 
