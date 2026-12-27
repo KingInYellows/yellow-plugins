@@ -1,0 +1,29 @@
+.changeset/clarify-ruvector-instructions.md
+  s_21675cc754eda5::t_3bc526e8fdd064 1-7
+plugins/yellow-ruvector/commands/ruvector/learn.md
+  s_21675cc754eda5::t_f93ac4c7c5ad06 76
+plugins/yellow-ruvector/commands/ruvector/search.md
+  s_21675cc754eda5::t_47abd88905bc37 55
+plugins/yellow-ruvector/commands/ruvector/seed-solutions.md
+  s_21675cc754eda5::t_132cb365e84648 128-132,136-139,199,201,203,245
+plugins/yellow-ruvector/commands/ruvector/setup.md
+  s_21675cc754eda5::t_347304c6d8b558 30
+plugins/yellow-ruvector/skills/memory-query/SKILL.md
+  s_21675cc754eda5::t_25ed7fe982cae0 110,114
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f0e9d60772cb51fcf1aecab5c880dc86193c382a",
+  "prompts": {},
+  "sessions": {
+    "s_21675cc754eda5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86d-707a-7d20-92c3-2b071ff0ccee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
