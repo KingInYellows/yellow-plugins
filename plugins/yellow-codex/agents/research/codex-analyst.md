@@ -1,6 +1,7 @@
 ---
 name: codex-analyst
-description: "Codebase research and analysis agent using OpenAI Codex CLI. Answers questions about code architecture, patterns, and behavior. Spawned by research workflows or invoked directly."
+# prettier-ignore
+description: "Answer codebase architecture, pattern and behavior questions through read-only Codex analysis."
 model: sonnet
 effort: medium
 tools:

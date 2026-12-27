@@ -1,0 +1,85 @@
+{
+  "source": "plugins/yellow-codex/commands/codex/review.md",
+  "queries": [
+    {
+      "q": "Ask Codex to review the changes on this branch and flag problems by priority.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Get a Codex second opinion on PR #188.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Use the Codex CLI for a code review of just my staged changes.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Have Codex inspect the current diff and report P1, P2 and P3 findings.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Run a standalone Codex review of pull request 73.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Before I open a PR, let Codex critique this diff.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Can I get another review of PR #421 from Codex specifically?",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Give me Codex's assessment of the changes I've added to the index.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "I'm stuck on a test failure. Ask Codex to investigate why and propose a fix.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Check which Codex processes are still running and show recent sessions.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Set up the Codex CLI and verify my login.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Get the entire multi-model council to review the branch and produce a consensus.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Use Codex to explain how this project routes events. I'm asking about the architecture.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "The last Codex job looks hung. Show its process status.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "Have Codex debug a crash on startup independently and suggest a patch.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "Run the standard pull request review for PR #188 without any supplementary Codex review.",
+      "trigger": false,
+      "split": "heldout"
+    }
+  ]
+}

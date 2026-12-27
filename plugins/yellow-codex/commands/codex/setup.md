@@ -1,6 +1,7 @@
 ---
 name: codex:setup
-description: "Detect Codex CLI, verify OpenAI authentication, and install if needed. Run after first install or when codex commands fail."
+# prettier-ignore
+description: "Install or troubleshoot the Codex CLI and check OpenAI authentication."
 argument-hint: ''
 allowed-tools:
   - Bash

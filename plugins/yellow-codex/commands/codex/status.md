@@ -1,6 +1,7 @@
 ---
 name: codex:status
-description: "Check running Codex processes and recent session history. Use to monitor long-running Codex tasks or debug hung processes."
+# prettier-ignore
+description: "Inspect running Codex processes and recent sessions, including jobs that appear stuck."
 argument-hint: ''
 allowed-tools:
   - Bash

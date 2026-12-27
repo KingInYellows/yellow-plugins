@@ -1,6 +1,7 @@
 ---
 name: codex:review
-description: "Invoke Codex CLI to review current diff or a PR. Produces structured findings in P1/P2/P3 format. Use as standalone review or to get a second opinion alongside review:pr."
+# prettier-ignore
+description: "Get a Codex review or second opinion on a diff, staged changes or PR with P1/P2/P3 findings."
 argument-hint: '[PR# | branch | --staged]'
 allowed-tools:
   - Bash
