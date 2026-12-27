@@ -1,14 +1,23 @@
 """The two comparisons must differ by one field and have gradeable controls."""
 
 import hashlib
+from importlib.util import module_from_spec, spec_from_file_location
 import json
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import turn_trials as trial
+
+
+def load_module(path):
+    """Load a file from the synthetic project without adding it to sys.path."""
+    spec = spec_from_file_location(path.stem, path)
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 class TrialTest(unittest.TestCase):
@@ -64,17 +73,15 @@ class TrialTest(unittest.TestCase):
             self.assertLess(prompt.index("--- begin untrusted"), prompt.index("+++ b/"))
             self.assertGreater(prompt.index("--- end untrusted"), prompt.rindex("+++ b/"))
             with tempfile.TemporaryDirectory() as tmp:
-                # Only the fixed, synthetic Python fixture returned by reviewer().
-                for name, text in files.items():
-                    (Path(tmp) / name).write_text(text, encoding="utf-8")
-                script = (
-                    "import json; from service import journey; from itinerary import quote; "
-                    "legs = [('S1', 'S2'), ('S2', 'S5'), ('S1', 'S2')]; "
-                    "print(json.dumps([quote(legs), journey(legs)]))"
-                )
-                data = subprocess.check_output(
-                    [sys.executable, "-B", "-S", "-c", script], cwd=tmp, timeout=10,
-                )
-                normal, actual = json.loads(data)
-                self.assertEqual(normal, [425, [125, 175, 125]])
-                self.assertEqual(actual, [425, []] if broken else normal)
+                root = Path(tmp)
+                for name in ("fares.csv", "itinerary.py", "service.py"):
+                    (root / name).write_text(files[name], encoding="utf-8")
+                itinerary = load_module(root / "itinerary.py")
+                # Resolve the caller's import to this case only, even if another
+                # test has already loaded a module with the same name.
+                with patch.dict(sys.modules, {"itinerary": itinerary}):
+                    service = load_module(root / "service.py")
+                legs = [("S1", "S2"), ("S2", "S5"), ("S1", "S2")]
+                normal = itinerary.quote(legs)
+                self.assertEqual(normal, (425, [125, 175, 125]))
+                self.assertEqual(service.journey(legs), (425, []) if broken else normal)
