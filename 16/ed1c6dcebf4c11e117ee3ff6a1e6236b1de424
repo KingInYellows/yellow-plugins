@@ -1,0 +1,19 @@
+.changeset/shorter-debt-descriptions.md
+  s_3bf4320eb80c56::t_507e1f1cab8eb7 5-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "16ed1c6dcebf4c11e117ee3ff6a1e6236b1de424",
+  "prompts": {},
+  "sessions": {
+    "s_3bf4320eb80c56": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86b-18db-74a0-96b6-11eb9056ff45",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
