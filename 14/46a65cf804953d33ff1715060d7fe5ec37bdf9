@@ -1,0 +1,39 @@
+docs/research/model-routing-policy.md
+  s_21675cc754eda5::t_386ac2e8dd77c6 288-293
+scripts/eval/model-swap/README.md
+  s_21675cc754eda5::t_3a890f20014e9b 284-285
+scripts/eval/model-swap/conductor_matrix.py
+  s_21675cc754eda5::t_863215a150205b 1-97
+scripts/eval/model-swap/exploration_grade.py
+  s_21675cc754eda5::t_59db9757282959 152-156,160-162
+scripts/eval/model-swap/fixtures/2026-12-06-routing/README.md
+  s_21675cc754eda5::t_b88f2a477e4aac 1-21,24-113,116-125
+scripts/eval/model-swap/research_trace.py
+  s_21675cc754eda5::t_f65744bca8ef1c 14-18
+scripts/eval/model-swap/tests/test_browser_canary.py
+  s_21675cc754eda5::t_50d563252702b8 22,82,85-95
+scripts/eval/model-swap/tests/test_conductor_matrix.py
+  s_21675cc754eda5::t_547c9415398110 1-59
+scripts/eval/model-swap/tests/test_research_trace.py
+  s_21675cc754eda5::t_e09ddc42b7342c 308-313
+scripts/eval/model-swap/tests/test_work_panel.py
+  s_21675cc754eda5::t_211624545b0226 1-72
+scripts/eval/model-swap/work_panel.py
+  s_21675cc754eda5::t_5d104165d3c484 1-179
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1446a65cf804953d33ff1715060d7fe5ec37bdf9",
+  "prompts": {},
+  "sessions": {
+    "s_21675cc754eda5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86d-707a-7d20-92c3-2b071ff0ccee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
