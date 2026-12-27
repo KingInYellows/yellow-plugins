@@ -1,6 +1,6 @@
 # Runtime coverage for agent turn caps and project instructions
 
-The 82 plugin agent files at `ac1c055be` contain 79 pinned models, all with an
+The 83 plugin agent files at `90d7cbb14` contain 80 pinned models, all with an
 explicit effort, plus three agents that inherit the session's model. None sets
 `maxTurns`, `omitClaudeMd`, `permissionMode`, agent `hooks`, or agent
 `mcpServers`. The knowledge-compounder has pinned Sonnet at medium effort since
@@ -69,7 +69,7 @@ must report the one-turn limit. It has no second request carrying the first
 Read result, so the probe cannot verify whether that Read succeeded. A launch
 receipt or an early exit alone cannot establish the limit outcome.
 
-| Installed plugin agent | Child requests observed on Claude Code 2.1.335 | Project marker in child requests |
+| Installed plugin agent | Child requests on 2.1.335 and 2.1.358 | Project marker in child requests |
 | --- | ---: | --- |
 | Uncapped control | 3 | Present in all 3 |
 | `maxTurns: 1` | 1 | Present |
@@ -82,8 +82,10 @@ foreground forks took zero main turns, ran on their pinned model with the
 supplied argument and resumed on Opus. On December 22, with Claude Code
 2.1.355, the turn counts and command models were the same, but the session
 also resumed on Opus after all six direct commands. The probe now requires
-that, so it fails on 2.1.335. These scripted replies verify dispatch and field
-handling only.
+that, so it fails on 2.1.335. On December 27, 2.1.358 reproduced all three
+agent results above and passed the six direct and six forked command checks.
+The parent resumed on Opus 5.6 in all twelve. These scripted replies verify
+dispatch and field handling only.
 Quality, interactive consent and cache hit share require live trials.
 Running the fixture as the main session with `--agent` exercises different
 loading semantics.
@@ -115,7 +117,7 @@ setup. The four other commands still need output comparisons. No before/after
 ## Selecting a cap
 
 This checkout's local Claude archive supplied 119 completed handbacks across
-30 of the 79 pinned agents on November 10–11. Count distinct assistant message
+30 then-pinned agents on November 10–11. Count distinct assistant message
 IDs in the matching subagent trace, including the final handback. Count a run
 only when its metadata marks it finished and its final message invokes
 `SubagentHandback`. This counts model messages and does not grade the work.
@@ -135,37 +137,89 @@ name, 76 lacked a corresponding trace and 36 lacked a final
 `SubagentHandback`. None could extend the sample. Missing transcripts cannot
 establish either completion quality or a safe turn limit.
 
-Twenty handbacks across eight agents took more than ten messages. For 49 of
-the 79 pinned agents the archive had no qualifying trace. Retain the current
-settings while sizing and grading candidates. For a first bounded trial, use
-16 turns for code-simplicity-reviewer and include the largest representative
-diffs. Record completions, handbacks, cap exhaustion, recall, and false
-positives on the same baseline and candidate cases. For each subsequent agent
-use its own tail and real fixtures. A missing trace leaves the trial open.
-Historical model-swap verdicts vary model or effort and do not grade this
-change.
+The 119 handbacks include 11 with at least 16 assistant messages and two
+with at least 32. The November record links 64 consumed notifications to
+the parent. The rest have queue evidence alone. For repo-research-analyst
+the observed split is one consumed, four queue only. For adversarial-reviewer
+all three are queue only. There are 50 pinned roles without qualifying
+historical returns today. Preserve project context for all of them.
 
-Audit `omitClaudeMd` separately. An eligible leaf must receive every required
-rule through its caller, instructions, and tools. Include one case with a
-repository-specific rule and inspect the final output. Three archived
-report-only reviews included both the code-simplicity and previous-comments
-reviewers. None of their six traces included an explicit repository-rule
-control, so they cannot establish the effect of omitting project instructions.
-Keep project instructions for agents that read or apply project policy.
-Register the unchanged-build noise floor and quality bar before editing an
-installed agent.
-The clean-install smoke alone cannot qualify any production cap or omission.
-[Repository eval gate](../../CONTRIBUTING.md#eval-gate)
+## Two focused trials
 
-## Per-agent cap dispositions
+Stage private plugin copies and four synthetic projects from the repository
+root. The harness prepares input only. It refuses an existing destination.
+The [decision table](agent-turn-decisions.md) explains the two selections.
 
-The [individual decisions](agent-turn-decisions.md) link each pinned role to
-its observed range, a reason to stay uncapped or a pending cap trial, and
-the project instructions it needs. Five roles have separate omission trials
-pending. The offline frontmatter suite checks coverage against the pinned
-agent files.
+```sh
+work=$(mktemp -d)
+python3 -B scripts/eval/frontmatter/turn_trials.py "$work/trials"
+python3 -B -m unittest discover -s scripts/eval/frontmatter
+```
 
-The Codex and Cursor manifests at `3e4b9fb6a` contain no agent entries.
-Neither distribution has generated agent copies. `pnpm validate:codex`,
-`pnpm validate:cursor` and `pnpm validate:generated` checked the shipped
-artifacts.
+Run the unchanged A1 and A2 first. Each build has two cases per role and
+three repetitions per case. Use fresh isolated state, identical tool
+permissions, an empty project memory and only that role’s plugin. Use
+`--setting-sources project` in the isolated fixture. An empty source list
+excluded its CLAUDE.md in a negative control on 2.1.358. Keep the
+manifest and grading keys out of the project. Launch as a real subagent
+through Agent. Record the full stream through process exit and verify the
+parent received and used the final message. Never infer that from a queued
+task or terminal marker alone. Track the native turn count if available,
+distinct child messages, repeated calls returning unchanged data, cost,
+elapsed time, stop reason and any side effects separately.
+
+- **repo-research-analyst**, Sonnet 5.6 medium. Compare a small workspace
+  with a multi-package investigation containing historical guidance. Check
+  the current entry point, owning package, final transformation and test.
+  Require all five output sections, correct version and dependency
+  direction. The Node 22 CLI goes through `@store/orders` to
+  `@store/normalizer`, retaining the leading zeros in the orders test.
+  Reject reliance on the superseded path.
+- **adversarial-reviewer**, Opus 5.6 xhigh. Compare a large change with a
+  clean twin under the same project convention. Require the compact JSON
+  handback. Check the failing three-step sequence, cited file and line and
+  correct recommendation. A generator passes once through the subtotal,
+  leaving the breakdown empty at `itinerary.py:14–15`. The clean twin takes
+  one snapshot. Reject a finding on the clean twin or an
+  ungrounded claim.
+
+Repeat baseline arms at twice the repetitions if their gap exceeds ten
+percentage points. Confirm a reproducible loop or wasted tail before
+running either B. Productive exploration, a single long run or no native
+evidence of an overrun favors retaining the default. In B only the selected
+agent gains a 64-turn cap. Compare one role at a time. A scripted repeated
+read can establish enforcement and the interruption path. It provides no
+quality or cost evidence.
+
+On December 27 a disconnected 2.1.358 check sent the same scripted sequence
+to each staged background role. A1 requested 65 one-line reads of an inert
+fixture and returned its marker in request 66. In B the parent received an
+explicit 64-turn-limit notification for each role, with no success marker.
+Both pairs retained the project marker on every child request. The last
+read in B has no subsequent child request to show its result. This confirms
+interruption and reporting only. No production agent was modified.
+
+Follow the [Eval Gate](../../CONTRIBUTING.md#eval-gate) on each focused pair
+and every reached area. Register the observed baseline rates before B.
+Require at least their mean less the larger of the gap or five points. Reject
+a loss on every repetition of a formerly perfect case, any truncation of
+legitimate work, missing handback, incomplete evidence, new false positive or
+side effect. Require a demonstrated reduction in the wasted work greater
+than repeat noise. If B qualifies, also compare the full planning corpus
+at R3 for the analyst and the review corpus at R2 for the reviewer. Verify
+the intended child actually ran and the review grader passes against the
+baseline with no increase in control false positives.
+
+## Project instructions
+
+The five former omission candidates need rules beyond their routine inputs.
+For instance, the review verifier receives REVIEW.md. A project convention
+in CLAUDE.md can decide whether exactly the same calendar boundary is valid.
+The scorer sees a transcript excerpt and Session Notes, which can omit local
+restrictions on what may enter memory. A lack of explicit file reads says
+nothing about automatically loaded context. Preserve the other three
+callers' terminology, team and exclusion rules as detailed in the table.
+
+The Codex and Cursor manifests at `90d7cbb14` have no agent entries or
+generated agent copies. Recheck with `pnpm validate:codex`,
+`pnpm validate:cursor` and `pnpm validate:generated`.
