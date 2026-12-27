@@ -1,0 +1,37 @@
+.changeset/clarify-ci-instructions.md
+  s_21675cc754eda5::t_6acf80a7257ca5 1-7
+plugins/yellow-ci/agents/ci/failure-analyst.md
+  s_21675cc754eda5::t_68ab3dfb428b44 37,158-160,162-165
+plugins/yellow-ci/agents/ci/runner-assignment.md
+  s_21675cc754eda5::t_30769f0cb95575 35
+plugins/yellow-ci/agents/ci/workflow-optimizer.md
+  s_21675cc754eda5::t_3b429e3ffb6383 35
+plugins/yellow-ci/agents/maintenance/runner-diagnostics.md
+  s_21675cc754eda5::t_e525198fef2f78 35
+plugins/yellow-ci/codex/skills/ci-conventions/SKILL.md
+  s_21675cc754eda5::t_7ad6c070db3b6c 107-109
+plugins/yellow-ci/commands/ci/setup-self-hosted.md
+  s_21675cc754eda5::t_7af475bf79af81 229
+plugins/yellow-ci/references/security-patterns.md
+  s_21675cc754eda5::t_8c7611f0851b8c 41
+plugins/yellow-ci/skills/ci-conventions/SKILL.md
+  s_21675cc754eda5::t_732aa789518ca6 109-111
+scripts/prompt-style-exceptions.yml
+  s_21675cc754eda5::t_89de54077dc52c 7-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "76e081f825af2441e9331cbdd6945f1d53f8ca38",
+  "prompts": {},
+  "sessions": {
+    "s_21675cc754eda5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86d-707a-7d20-92c3-2b071ff0ccee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
