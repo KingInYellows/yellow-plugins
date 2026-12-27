@@ -1,0 +1,21 @@
+plugins/yellow-council/skills/council-patterns/SKILL.md
+  s_21675cc754eda5::t_6347ff7403e4b6 4
+scripts/description-budget-baseline.json
+  s_21675cc754eda5::t_ab5fdbbc1383e0 13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "dc8745beac6f22c5c6f7c59962bf4238a7ac7bc6",
+  "prompts": {},
+  "sessions": {
+    "s_21675cc754eda5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86d-707a-7d20-92c3-2b071ff0ccee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
