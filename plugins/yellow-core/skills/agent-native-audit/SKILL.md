@@ -129,7 +129,7 @@ A noun failing all three is critical for must-have entities.
 ### Output
 
 A capability map with status column, a list of gaps grouped by priority
-tier, and a verdict: PASS / NEEDS WORK / CRITICAL.
+tier, and one of the verdicts `PASS`, `NEEDS WORK` or `CRITICAL`.
 
 ```markdown
 ## Agent-Native Architecture Audit

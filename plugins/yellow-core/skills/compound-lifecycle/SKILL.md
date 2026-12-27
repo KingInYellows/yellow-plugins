@@ -59,7 +59,7 @@ supersedes an older one in the same `category`) is a deferred integration —
 invoke this skill manually in that situation, passing a narrow scope hint
 via `$ARGUMENTS` (e.g., a single file path).
 
-Do NOT use for: writing new entries (that's `knowledge-compounder`),
+Do not use for: writing new entries (that's `knowledge-compounder`),
 searching the catalog (that's `learnings-researcher`), or general
 documentation refactor.
 
@@ -76,7 +76,7 @@ Append `mode:autofix` to `$ARGUMENTS` for non-interactive operation
 classifications (Keep / Update with file-rename evidence) and marks all
 ambiguous cases (Consolidate / Replace / Delete-and-archive) as
 `status: stale` with a `stale_reason` field for human review later. It
-NEVER auto-merges — every consolidation requires human approval.
+never merges automatically. Every consolidation requires human approval.
 
 ### Step 1 — Discover candidate set
 
@@ -184,7 +184,7 @@ mandatory citation gate (`inbound_refs >= 5` → Keep, skip scoring), the
 ruvector-unavailable fallbacks, the two-pass overlap clustering with its
 BM25 and cosine thresholds, and the per-project configuration keys. Do
 not score from memory: an improvised formula or threshold silently
-reclassifies entries, and the citation gate MUST run before the score
+reclassifies entries, and the citation gate must run before the score
 (it is a pre-check, not a tiebreaker).
 
 ### Step 6 — Classify
@@ -199,7 +199,7 @@ final say in interactive mode.
 | **Update** | References drifted (file moved / renamed) but the recommended fix still matches reality | Apply evidence-backed in-place edits to paths and metadata |
 | **Consolidate** | Two or more entries cover the same fix pattern, all are correct, none subsumes the others | Hand off to `/flow:compound` for a merged canonical entry; archive the originals |
 | **Replace** | The recommended fix conflicts with current code; a better successor exists or has been freshly captured | Hand off to `/flow:compound` for the successor (citing the original as historical context); archive the original |
-| **Delete-and-archive** | The cited code no longer exists, no successor was found, and inbound citations are absent or decorative | Move to `docs/solutions/archived/<original-category>/`; do NOT git-rm |
+| **Delete-and-archive** | The cited code no longer exists, no successor was found, and inbound citations are absent or decorative | Move to `docs/solutions/archived/<original-category>/`; do not git-rm |
 
 **Drift boundary — Update vs Replace:** if you find yourself rewriting
 the solution section or changing what the entry recommends, stop —

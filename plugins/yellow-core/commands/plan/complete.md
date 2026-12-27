@@ -368,13 +368,10 @@ fi
   below.
 
 Prompt the user via `AskUserQuestion` with the
-following options. **The label of the free-text option MUST be the
-literal string `Other`** — only the literal `Other` label opens
-free-text input; any other label (e.g.,
-`Confirm with PR number`) shows as a click-only option and does NOT
-open a text input.
+following options. Label the free-text option exactly `Other`. Every
+other label, including `Confirm with PR number`, is click-only.
 
-**AskUserQuestion (only if the loose tier did NOT produce a unique
+**AskUserQuestion (only if the loose tier did not produce a unique
 match):**
 
 - Question: `No unique merged-PR evidence found for slug "<SLUG>"
