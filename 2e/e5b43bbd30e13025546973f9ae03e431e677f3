@@ -1,0 +1,27 @@
+.changeset/clarify-debt-instructions.md
+  s_21675cc754eda5::t_a3775d8562257e 1-7
+plugins/yellow-debt/agents/scanners/security-debt-scanner.md
+  s_21675cc754eda5::t_a6bb25eba8f265 83-85,91-97
+plugins/yellow-debt/agents/synthesis/audit-synthesizer.md
+  s_21675cc754eda5::t_67fd9aebdbd3a3 268-270,328,387-389
+plugins/yellow-debt/skills/debt-conventions/SKILL.md
+  s_21675cc754eda5::t_48221bc68aff93 26,180,218,367,427
+scripts/prompt-style-exceptions.yml
+  s_21675cc754eda5::t_34648bdeba1991 29,71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2ee5b43bbd30e13025546973f9ae03e431e677f3",
+  "prompts": {},
+  "sessions": {
+    "s_21675cc754eda5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86d-707a-7d20-92c3-2b071ff0ccee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
