@@ -1,6 +1,7 @@
 ---
 name: semgrep:scan
-description: "Run local Semgrep scan and compare results with platform findings. Use when user says 'scan for issues', 'check security', 'run semgrep', or wants to verify local code against the Semgrep platform."
+# prettier-ignore
+description: "Run Semgrep locally and compare the results with platform findings."
 argument-hint: '[--changed-only] [--severity critical,high]'
 allowed-tools:
   - Bash
