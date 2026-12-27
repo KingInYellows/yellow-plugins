@@ -120,7 +120,7 @@ For each mode:
   `git diff "<literal BASE_REF value printed above>...<literal HEAD_OID value printed above>"`
 - If the diff is empty, stop and report
   `[council] Error: empty diff for the resolved base — nothing to review`. Do
-  NOT fan out reviewers on an empty pack: every reviewer would return an
+  not fan out reviewers on an empty pack: every reviewer would return an
   unfounded APPROVE.
 - If diff exceeds **60K bytes** (the diff budget below, not 200K): apply
   truncation algorithm (see skill — `git diff --stat` + first 200 lines +
@@ -139,7 +139,7 @@ For each mode:
   per-file content. Copy the diff exactly, as one block.
 - **After assembling, MEASURE the pack and cap it.** Stage the assembled pack
   inside a private directory minted with `mktemp -d`, then `Write` it to a
-  **not-yet-existing** child of that directory and check `wc -c` on it. Do NOT
+  **not-yet-existing** child of that directory and check `wc -c` on it. Do not
   stage into a file `mktemp` created: `Write` refuses to populate a file it has
   not read, and routing the pack through a Bash heredoc instead is unsafe — a
   crafted diff can terminate the delimiter and become shell input. `mktemp -d`
@@ -195,7 +195,7 @@ For all modes, append the standard `## Required Output Format` block from the
 `council-patterns` skill at the end of the pack. This is what makes each
 reviewer emit `Verdict: / Confidence: / Findings: / Summary:`.
 
-Path validation MUST use the skill's `validate_path` function. Reject:
+Validate paths with the skill’s `validate_path` function. Reject:
 
 - Empty paths
 - Path traversal (`..`, leading `/`, leading `~`)
