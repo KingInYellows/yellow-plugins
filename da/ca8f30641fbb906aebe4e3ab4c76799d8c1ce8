@@ -1,0 +1,29 @@
+plugins/yellow-devin/skills/devin-workflows/SKILL.md
+  s_3bf4320eb80c56::t_9d2363a28fb42a 4
+scripts/description-budget-baseline.json
+  s_21675cc754eda5::t_62cd56064bd912 16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "daca8f30641fbb906aebe4e3ab4c76799d8c1ce8",
+  "prompts": {},
+  "sessions": {
+    "s_21675cc754eda5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86d-707a-7d20-92c3-2b071ff0ccee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    },
+    "s_3bf4320eb80c56": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b86b-18db-74a0-96b6-11eb9056ff45",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
