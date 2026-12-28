@@ -90,7 +90,8 @@ npm_called_within() {
   cli 'console.log("0.3.3")'
   rm -f "$CLAUDE_PLUGIN_DATA/model-verified"
   # BASHPID unset stands in for macOS's bash 3.2; the warm-up fails fast.
-  run bash -c 'unset BASHPID; . "$1"' _ "$HOOK" </dev/null
+  # A shell function simulates the extra fork in a non-exec substitution.
+  run bash -c 'unset BASHPID; sh() { command sh "$@"; :; }; . "$1"' _ "$HOOK" </dev/null
   [ "$status" -eq 0 ]
   for _ in $(seq 1 50); do [ -e "$CLAUDE_PLUGIN_DATA/.install.lock" ] || break; sleep 0.1; done
   [ ! -e "$CLAUDE_PLUGIN_DATA/.install.lock" ]
@@ -125,5 +126,19 @@ npm_called_within() {
   [ "$status" -eq 0 ]
   echo "$output" | jq -e '.continue == true' >/dev/null
   [ "$elapsed" -lt 1500 ]
+  [ ! -e "$BATS_TEST_TMPDIR/npm-called" ]
+}
+
+@test "a failed handoff never overwrites or drops the successor" {
+  run bash -c '
+    disown() {
+      d="$CLAUDE_PLUGIN_DATA/.install.lock"
+      mv "$d" "$d.old"; mkdir "$d"; echo 777 > "$d/pid"; echo new > "$d/start.777"
+    }
+    . "$1"' _ "$HOOK" </dev/null
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"could not hand"* ]]
+  [ "$(cat "$CLAUDE_PLUGIN_DATA/.install.lock/pid")" = 777 ]
+  [ "$(cat "$CLAUDE_PLUGIN_DATA/.install.lock/start.777")" = new ]
   [ ! -e "$BATS_TEST_TMPDIR/npm-called" ]
 }

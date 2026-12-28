@@ -784,61 +784,78 @@ SH
   [ "$status" -eq 0 ]
 }
 
-@test "reclaim keeps a lock whose paused owner links its pid just before the removal" {
+@test "a late link keeps the name taken until release, for both locks" {
   run bash -c '
-    . "$1"; d="$2/lk"
-    for flavor in gnu bsd; do
+    . "$1"; export HOME="$2" RUVECTOR_DATA="$2/data"
+    m=$(yellow_ruvector_model_lock_dir); mkdir -p "$RUVECTOR_DATA" "${m%/*}"
+    for d in "$RUVECTOR_DATA/.install.lock" "$m"; do
       mkdir "$d"
-      # Resume the claimant between the last stale check and the rename.
-      command() {
-        if [ "$1" = mv ]; then
-          [ -e "$d.claimed" ] || { : > "$d.claimed"; yellow_ruvector_claim_pid "$d" 111 || exit 9; }
-          [ "$flavor" = gnu ] || [ "$2" != -T ] || return 1
-        fi
-        builtin command "$@"
+      # After the last empty check, the paused claim succeeds. The third
+      # installer cannot take the name, even briefly.
+      rmdir() {
+        yellow_ruvector_claim_pid "$d" "$$" || exit 9
+        command rmdir "$@" && exit 8
+        mkdir "$d" 2>/dev/null && exit 7
+        return 1
       }
       yellow_ruvector_reclaim_dir "$d" ""
-      [ -e "$d.claimed" ] || exit 8
-      [ "$(cat "$d/pid")" = 111 ] || exit 7
-      [ "$(ls -A "$d")" = pid ] || exit 6
-      rm -rf "$d" "$d.claimed" "$d".reclaim.*
-    done
-    # With no such claim the ownerless lock still goes.
-    unset -f command; mkdir "$d"
-    yellow_ruvector_reclaim_dir "$d" ""
-    [ ! -e "$d" ] || exit 5' _ "$PLUGIN/lib/install-ruvector.sh" "$(mktemp -d "$BATS_TEST_TMPDIR/c.XXXXXX")"
+      unset -f rmdir
+      [ "$(cat "$d/pid")" = "$$" ] || exit 6
+      if [ "$d" = "$m" ]; then
+        _YR_MODEL_LOCK=$$; yellow_ruvector_release_model_lock
+      else
+        yellow_ruvector_release_install_lock
+      fi
+      [ ! -e "$d" ] || exit 5
+    done' _ "$PLUGIN/lib/install-ruvector.sh" "$BATS_TEST_TMPDIR"
   [ "$status" -eq 0 ]
 }
 
-@test "a lock released while a reclaimer has it aside is not put back" {
+@test "fallback writer that resumes after the empty read loses to the reaper" {
   run bash -c '
-    . "$1"; export HOME="$2"; export RUVECTOR_DATA="$2/data"
-    m=$(yellow_ruvector_model_lock_dir); mkdir -p "$RUVECTOR_DATA" "${m%/*}"
-    for d in "$RUVECTOR_DATA/.install.lock" "$m"; do
-      for when in aside restored; do
-        mkdir "$d"
-        # The claimant links its pid just before the rename. It releases right
-        # after it, or just before the lock is put back.
-        command() {
-          [ "$1" = mv ] || { builtin command "$@"; return; }
-          n=$((n + 1))
-          [ "$n" != 1 ] || yellow_ruvector_claim_pid "$d" "$$" || exit 9
-          [ "$n" != 2 ] || release
-          builtin command "$@" || return
-          [ "$n$when" != 1aside ] || release
-        }
-        release() {
-          [ "$d" = "$m" ] && { _YR_MODEL_LOCK=$$; yellow_ruvector_release_model_lock; return; }
-          yellow_ruvector_release_install_lock
-        }
-        n=0
-        yellow_ruvector_reclaim_dir "$d" ""
-        [ "$n" -ge 1 ] || exit 8
-        [ ! -e "$d" ] || exit 7
-        rm -rf "$d".reclaim.*
-        unset -f command
-      done
-    done' _ "$PLUGIN/lib/install-ruvector.sh" "$(mktemp -d "$BATS_TEST_TMPDIR/c.XXXXXX")"
+    . "$1"; d="$2/lk"; mkdir "$d"
+    ln() { return 1; }
+    printf() {
+      if [ -f pid ]; then
+        [ ! -s pid ] || exit 9
+        : > .decision
+      fi
+      builtin printf "$@"
+    }
+    yellow_ruvector_claim_pid "$d" 111; [ $? -eq 1 ] || exit 8
+    [ "$(cat "$d/pid")" = 111 ] || exit 7
+    # A crashed reaper can also leave the decision beside an empty pid.
+    : > "$d/pid"
+    yellow_ruvector_reclaim_dir "$d" ""
+    [ ! -e "$d" ]' _ "$PLUGIN/lib/install-ruvector.sh" "$BATS_TEST_TMPDIR"
+  [ "$status" -eq 0 ]
+}
+
+@test "drop checks and removes inside the same directory even after replacement" {
+  run bash -c '
+    . "$1"; d="$2/lk"; mkdir "$d"; echo "$$" > "$d/pid"
+    rm() {
+      if [ ! -d "$d.old" ]; then
+        mv "$d" "$d.old"; mkdir "$d"; echo 222 > "$d/pid"; echo new > "$d/start.222"
+      fi
+      command rm "$@"
+    }
+    yellow_ruvector_drop_lock "$d" "$$"
+    [ ! -e "$d.old/pid" ] && [ "$(cat "$d/pid")" = 222 ] && [ "$(cat "$d/start.222")" = new ]' \
+    _ "$PLUGIN/lib/install-ruvector.sh" "$BATS_TEST_TMPDIR"
+  [ "$status" -eq 0 ]
+}
+
+@test "a dead job release defers to a waiter already reclaiming the same holding" {
+  run bash -c '
+    . "$1"; d="$2/lk"; mkdir "$d"
+    sleep 0 & dead=$!; wait "$dead"
+    printf "%s" "$dead" > "$d/pid"
+    # The waiter wins the generation marker and pauses before removal.
+    m="$d.reclaim.$dead-$(ls -di "$d" | awk "{print \$1}")-$(yellow_ruvector_mtime "$d")"
+    mkdir "$m"; : > "$m/.owner"
+    yellow_ruvector_drop_lock "$d" "$dead"
+    [ "$(cat "$d/pid")" = "$dead" ]' _ "$PLUGIN/lib/install-ruvector.sh" "$BATS_TEST_TMPDIR"
   [ "$status" -eq 0 ]
 }
 
@@ -880,7 +897,7 @@ SH
     # A waiter replaces the lock right after the owner removes its pid.
     rm() {
       command rm "$@" || return
-      [ "$*" = "-- $d/pid" ] || return 0
+      [ "$*" = "-- ./pid" ] || return 0
       command rm -rf "$d"; mkdir "$d"; printf 4242 > "$d/pid"; printf new > "$d/start.4242"
     }
     yellow_ruvector_drop_lock "$d" "$$"
