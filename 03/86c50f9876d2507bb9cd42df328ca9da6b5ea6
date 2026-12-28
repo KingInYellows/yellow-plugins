@@ -1,0 +1,33 @@
+.changeset/refresh-merge-label-arrival.md
+  s_1b0bf6cc6e2092::t_b0eddde1f7dac2 1-7
+docs/security.md
+  s_1b0bf6cc6e2092::t_52bc5749eb8b75 988-992
+docs/solutions/logic-errors/same-sha-return-during-merge-approval.md
+  s_1b0bf6cc6e2092::t_7b2029cae8dfc5 1-44
+plugins/yellow-review/CLAUDE.md
+  s_1b0bf6cc6e2092::t_c6b58c7db5a0b6 203-207
+plugins/yellow-review/README.md
+  s_1b0bf6cc6e2092::t_4f975858630c30 80-88
+plugins/yellow-review/skills/pr-review-workflow/scripts/check-merge-ready
+  s_1b0bf6cc6e2092::t_34dea31975de29 66-82,99-104,372-373,406-409,417-419,423-433,445-447,500-548,583
+plugins/yellow-review/tests/check-merge-ready.bats
+  s_1b0bf6cc6e2092::t_679ecdf6092001 16,506-509,849,919-972
+plugins/yellow-review/tests/mocks/gh
+  s_1b0bf6cc6e2092::t_baede5d69318e0 40,135-136,180-185
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0386c50f9876d2507bb9cd42df328ca9da6b5ea6",
+  "prompts": {},
+  "sessions": {
+    "s_1b0bf6cc6e2092": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2be8b-38ce-7141-8488-91d2acd24c40",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
