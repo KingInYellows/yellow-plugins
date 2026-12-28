@@ -108,7 +108,7 @@ def worker_exclusions(work, untracked, entries):
     }
     with tempfile.TemporaryDirectory(dir=work.parent) as draft:
         excluded = baseline_ignored(work, Path(draft), rules, untracked | directories)
-    require(directories <= excluded and policies <= excluded, "unsupported-policy-file")
+    require((directories | policies) <= excluded, "unsupported-policy-file")
     return untracked & excluded
 
 
