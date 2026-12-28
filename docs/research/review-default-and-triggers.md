@@ -103,8 +103,9 @@ the existing triggers.
    Keep hunter and verifier changes together.
 4. Only if the affected triggers still govern normal reviews, repeat the
    original builds on fresh neutral prose cases and mixed controls. Require
-   complete readable returns, preservation of kept findings, fewer actual prose
-   launches, intact mixed-file coverage and the same incident gate. Require a
-   drop outside the repeat spread for any cost claim.
+   complete readable returns, a passing paired comparison that retains every
+   verified baseline finding, fewer actual prose launches, intact mixed-file
+   coverage and the same incident gate. Count an unresolved return as unknown,
+   not as no loss. Require a drop outside the repeat spread for any cost claim.
 
 Neither decision needs a paid retry while the transport check fails.
