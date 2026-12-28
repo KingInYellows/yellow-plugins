@@ -1,0 +1,25 @@
+.changeset/review-gate-marketplace-fixtures.md
+  s_1b0bf6cc6e2092::t_fdd28d862b73b3 1-6
+plugins/yellow-core/tests/review-report-only.bats
+  s_1b0bf6cc6e2092::t_b7fce93f431a9b 32-34,74,81-101,157
+scripts/eval/work-review/README.md
+  s_1b0bf6cc6e2092::t_b06def7c96a686 44-54
+scripts/eval/work-review/loopback.py
+  s_1b0bf6cc6e2092::t_3ab957fece25ee 29,134-149,151,172-173,264,283,326,347-358
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "003019f666106af692db6a720424489ee09274ff",
+  "prompts": {},
+  "sessions": {
+    "s_1b0bf6cc6e2092": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2be8b-38ce-7141-8488-91d2acd24c40",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
