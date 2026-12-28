@@ -1,0 +1,24 @@
+.changeset/undo-detached-rescue.md
+  h_12752a115bc0ea 1-6
+docs/solutions/logic-errors/rescue-undo-detached-commit.md
+  h_12752a115bc0ea 1-29
+plugins/yellow-core/CLAUDE.md
+  h_12752a115bc0ea 219-221
+plugins/yellow-core/README.md
+  h_12752a115bc0ea 102-109
+plugins/yellow-core/lib/codex-target-state.js
+  h_12752a115bc0ea 14-15,35-36,101-112,280
+plugins/yellow-core/tests/codex-target-state.bats
+  h_12752a115bc0ea 282-318,335
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ce4b1259c467eb105836a8276245c252bd7c3511",
+  "prompts": {},
+  "humans": {
+    "h_12752a115bc0ea": {
+      "author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
