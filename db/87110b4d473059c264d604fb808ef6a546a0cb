@@ -1,0 +1,25 @@
+plugins/yellow-ruvector/CLAUDE.md
+  s_1b0bf6cc6e2092::t_9421bba8ee854c 175-178
+plugins/yellow-ruvector/README.md
+  s_1b0bf6cc6e2092::t_aa96731536e1a3 105-106
+plugins/yellow-ruvector/lib/install-ruvector.sh
+  s_1b0bf6cc6e2092::t_26211f6dd1c3cb 451,490-499,994-1013,1015-1023
+plugins/yellow-ruvector/tests/start-ruvector.bats
+  s_1b0bf6cc6e2092::t_b56b149a089045 484-502,812,824
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "db87110b4d473059c264d604fb808ef6a546a0cb",
+  "prompts": {},
+  "sessions": {
+    "s_1b0bf6cc6e2092": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2be8b-38ce-7141-8488-91d2acd24c40",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
