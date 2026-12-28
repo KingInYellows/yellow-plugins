@@ -1,0 +1,33 @@
+plugins/yellow-core/references/delegation-worktree.md
+  s_9077a2bc5ea948::t_04e8c7b3f6945d 80-85,139-145,153-160
+  s_9077a2bc5ea948::t_8c25197ee784b0 21-22
+  s_9077a2bc5ea948::t_71db5d45a87947 23-26
+plugins/yellow-core/lib/delegation/plumbing.py
+  s_9077a2bc5ea948::t_33d2f529a6fefe 75
+plugins/yellow-core/CLAUDE.md
+  s_9077a2bc5ea948::t_8c25197ee784b0 236
+plugins/yellow-core/README.md
+  s_9077a2bc5ea948::t_8c25197ee784b0 118-120
+plugins/yellow-core/lib/delegation-worktree.py
+  s_9077a2bc5ea948::t_04e8c7b3f6945d 170-176,204,206,399-402
+plugins/yellow-core/tests/delegation-worktree.bats
+  s_9077a2bc5ea948::t_b2e26a6d529cf7 708-710,712,907-915
+  s_9077a2bc5ea948::t_a8060b965b71da 824,828
+  s_9077a2bc5ea948::t_54c5566d31a45b 378,916-919
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "993eaec6f4ac6a9b9e1f377ef67dcdbb134fedfd",
+  "prompts": {},
+  "sessions": {
+    "s_9077a2bc5ea948": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bb27-248d-7ed3-bc46-588555b567f8",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
