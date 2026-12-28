@@ -138,11 +138,12 @@ it before editing a command, library or the staging pipeline.
   `moved`, `missing`, `replaced`, `owner`, `rebasing`, `busy`, `unreadable`,
   `not recorded`
 
-### Skills (25)
+### Skills (26)
 
 Reference and workflow skills: `agent-native-architecture`,
 `agent-native-audit`, `brainstorming`, `compound-lifecycle`,
-`create-agent-skills`, `debugging`, `git-worktree`, `ideation`, `local-config`,
+`create-agent-skills`, `debugging`, `delegation-preview`, `git-worktree`,
+`ideation`, `local-config`,
 `mcp-health-probe`, `mcp-integration-patterns`, `memory-recall-pattern`,
 `memory-remember-pattern`, `morph-discovery-pattern`, `multi-host-fleet`,
 `optimize`, `plan-status`, `security-fencing`, `session-handoff`,
@@ -159,11 +160,12 @@ selected by the catalog allowlist.
 yellow-core is the first plugin in this repo to set
 `targets.codex.enabled: true` (`catalog/plugins/yellow-core.json`) — the first
 non-empty Codex marketplace state (`.agents/plugins/marketplace.json`). Its
-Codex exposure is a deliberately narrow, read-only allowlist of exactly four
-skills: `agent-native-architecture`, `agent-native-audit`, `plan-status`, and
-`worktree-inventory`. Every other component — all 22 agents, all three hooks
+Codex allowlist includes five read-only skills. They are
+`agent-native-architecture`, `agent-native-audit`, `delegation-preview`,
+`plan-status` and `worktree-inventory`. The preview uses the installed
+`lib/delegation-preview.py` helper. The rest — all 22 agents, all three hooks
 (SessionStart, Stop, PreCompact), background compounding, `setup:all`,
-statusline setup, MCP helpers, `lib/` executables, and the remaining skills — is
+statusline setup, MCP helpers and the remaining skills — is
 excluded. `targets.codex.includeHooks: false` in the catalog source keeps those
 three hooks (Stop and SessionStart are needed for background compounding on the
 Claude side; PreCompact alters compaction prompts) out of the generated Codex
@@ -197,6 +199,10 @@ the reference.
   unreadable git is `unknown`. `commands/setup/all.md` still inlines its own
   `gt` / `gh` / git checks (`tests/setup-all-stack-tooling.bats`), so a
   readiness change must update both
+- `delegation-preview.py` — reads JSON on stdin and optionally a selected
+  local plan. Follow [the coding brief contract](references/coding-brief.md).
+  Keep the current operator request separate from quoted evidence. A preview
+  neither invokes providers nor authorizes work.
 - `remote-agent-provider-state.js` — active `remote-agent` provider for
   `/linear:delegate` and `/setup:all` Step 2.5
 - `compound-apply.js` — the only writer behind `/flow:compound`; start, preview,
@@ -330,7 +336,7 @@ marketplace/plugins/contracts/examples/solutions targets), not inside
 
 `bats tests/` from the plugin directory (`compound-apply`, `compound-session-start-hook`,
 `compound-staging`, `compound-stop-hook`, `context-observer`,
-`credential-status`, `handoff`, `jev-category-eval`, `jev-prefilter`,
+`credential-status`, `delegation-preview`, `handoff`, `jev-category-eval`, `jev-prefilter`,
 `plan-commands`, `plan-status-parity`, `plan-gate-tier`, `plugin-identity`,
 `plugin-list-json`, `setup-all-installed-plugins`, `setup-all-stack-tooling`,
 `stack-provider-root`, `pre-compact-hook`, `quote-ground`, `repo-profile`,

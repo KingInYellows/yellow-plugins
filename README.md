@@ -44,7 +44,7 @@ provider-neutral `stack-decompose` skill writes the plan's
 | `yellow-claudemod`    | Claude Code mod: records the model each subagent runs on and can downshift listed Opus reviewers near a usage limit (experimental)     | 1 command, 1 hooks module                      |
 | `yellow-codex`        | OpenAI Codex CLI wrapper with review, rescue, and analysis agents for workflow integration                                             | 3 agents, 4 commands, 2 skills                 |
 | `yellow-composio`     | Composio MCP integration with usage tracking and budget guardrails                                                                     | 2 commands, 1 skill, 1 MCP                     |
-| `yellow-core`         | Dev toolkit with review agents, research agents, and workflow commands for TS/Py/Rust/Go                                               | 22 agents, 19 commands, 25 skills, 3 hooks     |
+| `yellow-core`         | Dev toolkit with review agents, research agents, and workflow commands for TS/Py/Rust/Go                                               | 22 agents, 19 commands, 26 skills, 3 hooks     |
 | `yellow-council`      | On-demand cross-lineage code review fanning out to an in-process Claude reviewer plus the Codex, Gemini, and OpenCode CLIs in parallel | 3 agents, 2 commands, 1 skill                  |
 | `yellow-cursor`       | Cursor Cloud Agent delegation — launch, track, and manage remote coding agents via a typed CLI (pilot Cursor distribution target)      | 10 commands, 2 skills                          |
 | `yellow-debt`         | Technical debt audit and remediation with parallel scanner agents for AI-generated code patterns                                       | 7 agents, 6 commands, 2 skills, 1 hook         |
@@ -119,8 +119,9 @@ per-run subagent tokens, cache lifetimes and attribution coverage.
 
 ## Codex Distribution
 
-The private/local Codex catalog selects ten plugins and 32 skills. Workflows
-include worktree inventory, documentation audit, technical diagrams, complexity
+The private/local Codex catalog selects ten plugins and 33 skills. Workflows
+include [local delegation previews](plugins/yellow-core/README.md#preview-a-local-delegation),
+worktree inventory, documentation audit, technical diagrams, complexity
 scans, public DeepWiki research, offline Cursor planning and local Codex
 readiness. See the exact support, setup, cache-refresh and unsupported states in
 [Codex distribution](docs/codex-distribution.md). WSL CLI evidence does not
@@ -404,7 +405,7 @@ yellow-plugins/
 │   ├── yellow-claudemod/      # Claude Code mod: spawn ledger + usage downshift (1 command, 1 hooks module)
 │   ├── yellow-codex/          # Codex CLI wrapper (3 agents, 4 commands, 2 skills)
 │   ├── yellow-composio/       # Composio MCP (2 commands, 1 skill, 1 MCP)
-│   ├── yellow-core/           # Dev toolkit (22 agents, 19 commands, 25 skills, 3 hooks)
+│   ├── yellow-core/           # Dev toolkit (22 agents, 19 commands, 26 skills, 3 hooks)
 │   ├── yellow-council/        # Cross-lineage code council (3 agents, 2 commands, 1 skill)
 │   ├── yellow-cursor/         # Cursor Cloud Agent delegation, pilot target (10 commands, 2 skills)
 │   ├── yellow-debt/           # Debt audit (7 agents, 6 commands, 2 skills, 1 hook)

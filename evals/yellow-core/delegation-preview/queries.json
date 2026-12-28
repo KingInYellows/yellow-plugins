@@ -1,0 +1,85 @@
+{
+  "source": "plugins/yellow-core/skills/delegation-preview/SKILL.md",
+  "queries": [
+    {
+      "q": "Preview a local handoff to Codex to investigate why a two-row input displays one row. Leave all files alone.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Draft a coding brief for another local agent to implement a parser fix. Show me what it would get before anything runs.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Prepare a delegation preview from plans/rows.md. Keep changes to the preview parser and exclude exports.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Help me pick a local delegate and show a read-only investigation brief using just this chat.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Make a preview for Antigravity to implement the counter. I only want to see the proposed handoff.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Show the task I would send to Codex about the build timeout. The result should explain the cause with evidence. No launch.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Prepare a local delegation brief for a missing CSS rule. I have not decided who should take it or whether to ask for changes.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Use the selected lines of my plan to preview what another local agent would verify. No issue or job creation.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Review this pull request for a possible parser regression.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Show which of the existing Git worktrees is detached.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Write a handoff note so I can resume my own session tomorrow.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Draft a feature plan for the new local import dialog.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Check if the Codex CLI is installed and signed in.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Diagnose why this process fails on startup. Work through the evidence yourself.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "Read the current status of the existing Antigravity task. Do not start a new one.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "Show which plans in this repository still have open checkboxes.",
+      "trigger": false,
+      "split": "heldout"
+    }
+  ]
+}

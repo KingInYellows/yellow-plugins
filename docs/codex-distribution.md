@@ -35,14 +35,14 @@ and runs the **exposure lint** (below).
 
 ## Codex-enabled plugins
 
-The catalog now selects **ten plugins and exactly 32 skills**. The final
+The catalog now selects **ten plugins and exactly 33 skills**. The final
 installed gate derives this inventory from the catalog and rejects migrated
 commands, unselected skills and undeclared resources.
 
 | Plugin          | Selected skill surface                                                         | Runtime scope                                                                                                                                                                     |
 | --------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | gt-workflow     | Existing 11 skills                                                             | Original pilot; setup references verified; live mutations excluded                                                                                                                |
-| yellow-core     | agent-native-architecture, agent-native-audit, plan-status, worktree-inventory | Read-only references/dashboard/native Git inventory                                                                                                                               |
+| yellow-core     | agent-native-architecture, agent-native-audit, delegation-preview, plan-status, worktree-inventory | Read-only references, [local brief preview](../plugins/yellow-core/README.md#preview-a-local-delegation), dashboard and native Git inventory |
 | yellow-review   | yellow-thermonuclear-review                                                    | Explicit-only structural findings; no edits                                                                                                                                       |
 | yellow-ci       | Existing 8 skills                                                              | CI pilot; diagnosis and runner approval/refusal fixtures; no live SSH                                                                                                             |
 | yellow-docs     | docs-audit, technical-diagrams                                                 | Read-only documentation audit and approval-gated diagram revisions                                                                                                                |
@@ -51,6 +51,10 @@ commands, unselected skills and undeclared resources.
 | yellow-cursor   | cursor-plan                                                                    | Installed offline CLI dry-run; no remote launch/auth claim                                                                                                                        |
 | yellow-codex    | codex-readiness                                                                | Local CLI/native login classification; no nested model                                                                                                                            |
 | yellow-jules    | jules-delegation, jules-supervision                                            | Reference skills only; every command stays Claude-only, no hooks; `authorize`, `abandon` and `supervise --clear-pause` are owner terminal commands (see "Jules and the terminal") |
+
+The delegation preview needs Python 3.9+ with POSIX directory descriptors.
+It selects a recipient for one task without calling a worker or Linear.
+The earlier installed reports predate this skill.
 
 This is bounded skill support, not all commands/agents/hooks or all-plugin
 compatibility. Full Claude setup remains separate from this Codex selection. The

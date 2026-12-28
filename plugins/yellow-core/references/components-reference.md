@@ -182,7 +182,7 @@ pipeline.
   work lives in `skills/git-worktree/scripts/worktree-restack.sh`; the command
   holds no `gt` / `gh stack` literals
 
-## Skills (25)
+## Skills (26)
 
 - `agent-native-architecture` — reference for the five agent-native architecture
   principles (action parity, context parity, shared workspace, primitives over
@@ -207,6 +207,9 @@ pipeline.
   escalation, and conditional defense-in-depth/post-mortem; routes to the active
   stacked-PR provider / `/yellow-core:flow:brainstorm` /
   `/yellow-core:flow:compound`
+- `delegation-preview` — prepare a local coding brief from chat or a selected
+  plan and resolve the recipient and mode for this task only. The preview
+  stops without calling a delegate or Linear.
 - `git-worktree` — git worktree management for parallel development; injects a
   `.ruvector/` symlink into new worktrees so the ruvector MCP server reaches the
   shared project DB instead of silently no-op'ing on a missing directory.
@@ -247,7 +250,7 @@ pipeline.
 - `plan-status` — canonical read-only dashboard of `plans/` (open) and
   `plans/complete/` (archived) with per-file checkbox progress; the
   `/plan:status` command is a thin wrapper over this skill. One of yellow-core's
-  four Codex-distributed skills (see "Codex Distribution" below)
+  five Codex-distributed skills
 - `security-fencing` — canonical prompt-injection hardening block for agents
   that analyze untrusted content (source code, CI logs, workflow files); single
   source of truth for the inlined `CRITICAL SECURITY RULES` block (internal)
@@ -279,11 +282,11 @@ pipeline.
   the other six states stop with the classifier's own `detail` string. Uses the
   same library-root order as `/stack:status`
 - `worktree-inventory` — read-only list of Git worktrees with branch, detached,
-  lock and prune status; one of the four Codex-exposed skills
+  lock and prune status. Available in Codex.
 
 ## Shared Libraries
 
-`lib/` also carries eleven Node modules and four Python scripts, invoked rather
+`lib/` also carries eleven Node modules and five Python scripts, invoked rather
 than sourced:
 
 - `stack-provider-state.js` — the single owner of stacked-PR provider state.
@@ -388,6 +391,9 @@ than sourced:
   runs `audit`, then `preview MODE` and optionally `write MODE PREVIEW_SHA256`.
   The digest binds the worktree, destination directory, choice and content.
   Only an inactive example can be written. Never activate it from setup.
+- `delegation-preview.py` — the installed helper for both hosts. The
+  [coding brief contract](coding-brief.md) defines its fields and statuses.
+  See `tests/delegation-preview.bats` for the offline route matrix.
 - `context-observer.py` — opt-in statusline stage (installed as
   `<config>/yellow-context-observer.py`): passes the payload through, always
   exits 0, and records context-window numbers to

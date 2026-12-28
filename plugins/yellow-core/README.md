@@ -11,7 +11,8 @@ TypeScript, Python, Rust, and Go.
 ```
 
 Codex exposes only `agent-native-architecture`, `agent-native-audit`,
-`plan-status`, and `worktree-inventory`. Its generated manifest sets `commands: []` to prevent extra
+`delegation-preview`, `plan-status`, and `worktree-inventory`. Its generated
+manifest sets `commands: []` to prevent extra
 skills from Claude command wrappers. See
 [Codex distribution](../../docs/codex-distribution.md).
 
@@ -21,6 +22,28 @@ skills from Claude command wrappers. See
 - Stack provider: GitHub-native stacks (`github-workflow`) are recommended. Graphite (`gt`) stays supported for stacks already submitted with it. This repository plans to finish moving off Graphite by 2026-12-28; see [the migration guide](../../docs/stacked-prs-native-migration.md)
 - For the GitHub stacked-PR provider: an authenticated `gh`, the official `github/gh-stack` extension at 0.3.0 or newer, and git 2.36 or newer. `/stack:status` and `/setup:all` report an older gh-stack or git as not ready, and a gh-stack with no version or a git whose version cannot be read as unknown.
 - github-workflow plugin (optional): under `READY_GITHUB`, stack operations run its `lib/github-stack-runtime.js` through this plugin's `lib/run-github-stack-runtime.js`, which finds it in a source checkout or the active installed version (the newest cached one when that is unknown). Without it they report `RUNTIME_NOT_FOUND` and tell you to install it or run `/stack:select`.
+
+## Preview a local delegation
+
+Use `yellow-core:delegation-preview` in Claude Code or Codex. For example,
+ask “Preview a handoff to Codex to investigate the missing last row. Leave
+the exporter alone.” Or ask “Preview a delegation to implement the parser
+fix in plans/rows.md.” An unnamed task gets a fresh recipient choice, even
+if only one CLI is present. A missing recipient leaves the brief intact.
+
+To try both examples from this plugin directory, use Python 3.9+ on a POSIX
+host. Neither requires Linear, Git, credentials or an installed delegate.
+
+```bash
+cd tests/fixtures/delegation-preview
+python3 -I -B ../../../lib/delegation-preview.py < chat.json
+python3 -I -B ../../../lib/delegation-preview.py < plan.json
+```
+
+Add `--json` for the [coding brief contract](references/coding-brief.md).
+Only the selected material belongs in the preview. Keep secrets out. The
+helper checks for local executables without running them. It creates no
+branch, worktree, ticket or job.
 
 ## Commands
 
@@ -203,6 +226,7 @@ supplied during consolidation.
 | `compound-lifecycle`  | Audit, refresh, and consolidate `docs/solutions/` with composite-scored staleness detection, BM25+cosine overlap clustering, and archive superseded entries; checks each `retire_when` condition read-only and never auto-applies a met one |
 | `create-agent-skills` | Guidance for creating skills and agents: current-Claude-model body style, security-fencing for untrusted input, reviewer/scanner confidence-scored findings vs task-specific output for other archetypes, W1.5b `disallowedTools` on memory-backed read-only agents |
 | `debugging`           | Systematic root-cause debugging with causal-chain gate, prediction-for-uncertain-links hypotheses, three-failed-attempts smart escalation, and conditional defense-in-depth |
+| `delegation-preview`  | Preview a coding brief and choose the local recipient and mode without launching a worker |
 | `git-worktree`        | Git worktree management for parallel development                                                                                                                  |
 | `ideation`            | Generate 3 grounded approaches via the Toulmin warrant contract and MIDAS filtering, then hand the winner to `/flow:brainstorm`                                   |
 | `local-config`        | Defines the `yellow-plugins.local.md` per-project config file schema — per-project overrides for review pipeline behavior, reviewer set narrowing, depth controls, and focus-area filtering |
