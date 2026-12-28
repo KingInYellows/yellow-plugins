@@ -414,6 +414,11 @@ than sourced:
   coverage at `tests/jev-category-eval.bats` with a local stub endpoint and
   fixture repository under `tests/fixtures/jev-eval/`
 
+In addition to the standalone scripts above, `lib/delegation/` ships with
+its own entry point, `lib/delegation-worktree.py`. Keep them together. The
+[worktree contract](delegation-worktree.md) covers the selected baseline,
+recovery and worker-only patches. See `tests/delegation-worktree.bats`.
+
 `lib/` otherwise contains sourceable shell helpers that consumer plugins reach
 via the `${CLAUDE_PLUGIN_ROOT}/../yellow-core/lib/<name>.sh` cross-plugin
 pattern:

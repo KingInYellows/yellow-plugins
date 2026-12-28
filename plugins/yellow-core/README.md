@@ -111,6 +111,14 @@ labels each recorded worktree `on branch`, `detached`, `moved`, `missing`,
 `replaced`, `owner`, `rebasing`, `busy` or `unreadable`, and an unrecorded one
 `not recorded`.
 
+### Isolated local work
+
+A host can use the [delegation worktree helper](references/delegation-worktree.md)
+to preview selected unfinished files, start a detached worktree at local HEAD
+and recover a patch containing only worker edits. It requires Python 3.9+ on
+POSIX with `flock` and Git with support for locked, detached worktrees. The
+helper leaves worker execution, access control and patch application to the host.
+
 ## Statusline
 
 `/statusline:setup` copies a generated `yellow-statusline.py` into your Claude
