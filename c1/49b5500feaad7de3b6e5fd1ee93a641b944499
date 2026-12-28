@@ -1,0 +1,96 @@
+plugins/yellow-core/lib/delegation-preview.py
+  s_e83ad8bc3f46ae::t_a0ecd5a40abe7f 1-15,20-74,76-79,82-85,87-88,110-131,133-134,136-146,148-158,161-163,169-182,184-192,200-201,211,216-217,224-231,233-237,239,242-257,259,269-272,274-287,289-310
+  s_e83ad8bc3f46ae::t_995d5ad8a8aabc 16,19,80-81,86,193-199,202,204,208-210,212-215,223
+  s_e83ad8bc3f46ae::t_7e567236083c0d 89-109,132,135
+  s_e83ad8bc3f46ae::t_3e3adde7d6f31e 147,258
+  s_e83ad8bc3f46ae::t_82d2a9e3e26501 159-160,164-168
+  s_e83ad8bc3f46ae::t_78cd1d2d864ad1 17-18,203,205-207,232
+  s_e83ad8bc3f46ae::t_93fb34ac7630f9 260-268,273
+  s_e83ad8bc3f46ae::t_f59a4079c00644 218-222,238,240-241
+  s_e83ad8bc3f46ae::t_2b6a54428cea21 75,183,288
+.agents/plugins/marketplace.json
+  s_e83ad8bc3f46ae::t_60495083d8f80f 22
+plugins/yellow-core/.codex-plugin/plugin.json
+  s_e83ad8bc3f46ae::t_60495083d8f80f 23
+catalog/plugins/yellow-core.json
+  s_e83ad8bc3f46ae::t_d4428c2f3b4240 63,67
+plugins/yellow-core/tests/fixtures/delegation-preview/plan.json
+  s_e83ad8bc3f46ae::t_7b14e24685f0f5 1-6
+plugins/yellow-core/tests/fixtures/delegation-preview/chat.json
+  s_e83ad8bc3f46ae::t_45dd149caf6745 1-13
+plugins/yellow-core/tests/delegation-preview.bats
+  s_e83ad8bc3f46ae::t_920ab9195332fb 11-13,15,42,44,46-49,51-56
+  s_e83ad8bc3f46ae::t_c06f10c857c141 14
+  s_e83ad8bc3f46ae::t_ef1d9e0faed388 213-224
+  s_e83ad8bc3f46ae::t_73c792e8c202ce 22-25,32
+  s_e83ad8bc3f46ae::t_3e9efad6d84762 61-62,108-109,112-130,180-196,269-278,291
+  s_e83ad8bc3f46ae::t_0a1111f850f771 39
+  s_e83ad8bc3f46ae::t_b7897434c738b9 1-10,16-21,26-31,33-38,40-41,43,45,50,57-60,65-80
+  s_e83ad8bc3f46ae::t_66a2481529fa70 81-107,131-179,197,199-200,202-212,242-253,258-266,279-284,288-289,292-297
+  s_e83ad8bc3f46ae::t_4c6795646b0809 225-241
+  s_e83ad8bc3f46ae::t_b72b5aa3ca939a 63-64,110-111,254-257,267-268,285-287,290
+  s_e83ad8bc3f46ae::t_39fde65e748d0f 198,201
+scripts/description-budget-baseline.json
+  s_e83ad8bc3f46ae::t_60495083d8f80f 12
+docs/commands-reference.md
+  s_e83ad8bc3f46ae::t_2c3625492596a8 93
+plugins/yellow-core/CLAUDE.md
+  s_e83ad8bc3f46ae::t_42456fdc36ca88 141,145-146,163-166,168,202-205,339
+.changeset/preview-local-delegation.md
+  s_e83ad8bc3f46ae::t_e2f2f826dacbe6 1-7
+plugins/yellow-core/references/coding-brief.md
+  s_e83ad8bc3f46ae::t_f116f68aa344ba 56-58
+  s_e83ad8bc3f46ae::t_74927b70551934 63,65
+  s_e83ad8bc3f46ae::t_1dff10cdcd3224 51-52,66-79
+  s_e83ad8bc3f46ae::t_404315582aa37c 64
+  s_e83ad8bc3f46ae::t_d6df9dc0d001bd 1-47,53-55,59-62,80-88
+  s_e83ad8bc3f46ae::t_53d91b5ceb2293 48-50
+docs/codex-distribution.md
+  s_e83ad8bc3f46ae::t_6bfb236a5b0862 38,45,55-57
+  s_d7e3f499cf5f0d::t_b88242d6429db7 58
+README.md
+  s_e83ad8bc3f46ae::t_135ace3fc3cc0d 47,122-124,408
+plugins/yellow-core/references/components-reference.md
+  s_e83ad8bc3f46ae::t_16ee48784939ca 185,210-212,253,285,289,394-396
+plugins/yellow-core/codex/skills/delegation-preview/SKILL.md
+  s_e83ad8bc3f46ae::t_18478af6c2b687 23-25,40-43,53-55
+  s_e83ad8bc3f46ae::t_60495083d8f80f 1-22,29-39,44-52
+  s_e83ad8bc3f46ae::t_49f814d8eb1128 26-28
+evals/yellow-core/delegation-preview/queries.json
+  s_e83ad8bc3f46ae::t_5bf9a52bc18792 1-85
+docs/security.md
+  s_e83ad8bc3f46ae::t_eb62db8d53eddb 583-597
+plugins/yellow-core/skills/delegation-preview/SKILL.md
+  s_e83ad8bc3f46ae::t_a5f932043502d6 1-24,31-41,46-54
+  s_e83ad8bc3f46ae::t_7d0dc5c0e4ecff 25-27,42-45,55-57
+  s_e83ad8bc3f46ae::t_ed782ffae25174 28-30
+plugins/yellow-core/README.md
+  s_e83ad8bc3f46ae::t_111241704686bf 38-40
+  s_e83ad8bc3f46ae::t_da2100172bded0 14-15,26-37,41-47,229
+plugins/yellow-core/tests/fixtures/delegation-preview/plans/rows.md
+  s_e83ad8bc3f46ae::t_c1be9adf945ff2 1-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c149b5500feaad7de3b6e5fd1ee93a641b944499",
+  "prompts": {},
+  "sessions": {
+    "s_d7e3f499cf5f0d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2baf6-459b-7691-a52c-12cf8c3696fa",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    },
+    "s_e83ad8bc3f46ae": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bb26-b097-7e70-bbe7-405334a3bf31",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
