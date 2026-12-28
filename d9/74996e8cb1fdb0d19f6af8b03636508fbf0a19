@@ -1,0 +1,23 @@
+.changeset/linear-sync-write-timing.md
+  s_1b0bf6cc6e2092::t_c9da7e8390922a 1-6
+plugins/yellow-linear/CLAUDE.md
+  s_1b0bf6cc6e2092::t_3f3fad6b0edb6a 181-184
+plugins/yellow-linear/README.md
+  s_1b0bf6cc6e2092::t_e2bd2ea762f1cb 102-110
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d974996e8cb1fdb0d19f6af8b03636508fbf0a19",
+  "prompts": {},
+  "sessions": {
+    "s_1b0bf6cc6e2092": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2be8b-38ce-7141-8488-91d2acd24c40",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
