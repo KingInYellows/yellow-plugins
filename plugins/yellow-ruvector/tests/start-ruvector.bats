@@ -803,16 +803,33 @@ SH
   [ "$status" -eq 0 ]
 }
 
+@test "a stamped claimant that dies before publishing its pid can be reclaimed immediately" {
+  run bash -c '
+    . "$1"; export HOME="$2" RUVECTOR_DATA="$2/data"
+    for d in "$RUVECTOR_DATA/.install.lock" "$(yellow_ruvector_model_lock_dir)"; do
+      mkdir -p "$d"
+      sleep 30 & claimant=$!
+      yellow_ruvector_stamp_pid "$d" "$claimant"
+      yellow_ruvector_reclaim_dir "$d" ""
+      kill "$claimant"; wait "$claimant" 2>/dev/null
+      [ -s "$d/start.$claimant" ] || exit 9
+      # Death alone changes neither the inode nor the mtime.
+      yellow_ruvector_reclaim_dir "$d" ""
+      [ ! -e "$d" ] || exit 8
+    done' _ "$PLUGIN/lib/install-ruvector.sh" "$BATS_TEST_TMPDIR"
+  [ "$status" -eq 0 ]
+}
+
 @test "a late link keeps the name taken until release, for both locks" {
   run bash -c '
     . "$1"; export HOME="$2" RUVECTOR_DATA="$2/data"
     m=$(yellow_ruvector_model_lock_dir); mkdir -p "$RUVECTOR_DATA" "${m%/*}"
     for d in "$RUVECTOR_DATA/.install.lock" "$m"; do
       mkdir "$d"
-      yellow_ruvector_stamp_pid "$d" "$$"
       # After the last empty check, the paused claim succeeds. The third
       # installer cannot take the name, even briefly.
       rmdir() {
+        yellow_ruvector_stamp_pid "$d" "$$"
         yellow_ruvector_claim_pid "$d" "$$" || exit 9
         command rmdir "$@" && exit 8
         mkdir "$d" 2>/dev/null && exit 7

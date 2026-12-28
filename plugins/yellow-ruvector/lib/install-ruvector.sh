@@ -438,8 +438,8 @@ yellow_ruvector_mtime() {
 # (atomic mkdir), so two
 # waiters that judged the same lock stale cannot both act, and a waiter can
 # never delete the fresh lock that replaced it (different inode, or its
-# marker already exists). Markers are left behind and pruned after 10
-# minutes, long after any reclaimer that saw that generation has finished.
+# marker already exists). Keep markers after reclaim for 10 minutes.
+# A live claimant defers reclaim without consuming the election.
 yellow_ruvector_reclaim_lock() {
   yellow_ruvector_reclaim_dir "${RUVECTOR_DATA}/.install.lock" "${1:-}"
 }
@@ -493,13 +493,21 @@ yellow_ruvector_reclaim_dir() {
         owner=${stamp#./start.}
         case "$owner" in
           ''|*[!0-9]*|0) ;;
-          *) yellow_ruvector_pid_alive . "$owner" && continue ;;
+          *) yellow_ruvector_pid_alive . "$owner" && exit 2 ;;
         esac
         rm -f -- "$stamp"
       done
     fi
     if [ -e .decision ] && [ ! -e pid ]; then rm -f -- .decision; fi
-  ) 2>/dev/null && rmdir -- "$lock_dir" 2>/dev/null || :
+  ) 2>/dev/null || {
+    # A paused claimant may die without changing the directory again.
+    # Return only a deferred election, before anyone removes the lock.
+    if [ "$?" -eq 2 ]; then
+      rm -- "$marker/.owner" 2>/dev/null && rmdir -- "$marker" 2>/dev/null
+    fi
+    return 0
+  }
+  rmdir -- "$lock_dir" 2>/dev/null || :
 }
 
 # Idempotent; safe from traps and again before exec.
