@@ -93,10 +93,8 @@ EOF
 ## Step 4: Validate Your Marketplace (1 minute)
 
 ```bash
-# Run Claude Code's built-in validator
-claude plugin validate .
-
-# Expected output ends with: Validation passed
+# Check the marketplace index and the plugin separately.
+claude plugin validate . && claude plugin validate ./plugins/hello-world
 ```
 
 ## Step 5: Commit and Publish (1 minute)
@@ -164,23 +162,24 @@ jobs:
           node-version: '22.22.0'
       - name: Install Claude Code
         run: npm install -g @anthropic-ai/claude-code
-      - name: Validate marketplace
-        run: claude plugin validate .
+      - name: Validate marketplace and plugin
+        run: |
+          claude plugin validate .
+          claude plugin validate ./plugins/hello-world
 ```
 
 ### Add Pre-commit Hook
 
-```bash
-cat > .git/hooks/pre-commit << 'EOF'
-#!/bin/bash
-echo "Validating marketplace..."
-if ! claude plugin validate .; then
-  echo "Fix validation errors before committing"
-  exit 1
-fi
-EOF
+For a new hook, save this script as `.git/hooks/pre-commit` and run
+`chmod +x .git/hooks/pre-commit`. If you already have a hook, integrate the
+two checks into it and propagate either failure. Add a validation command
+for each new plugin in both the hook and CI.
 
-chmod +x .git/hooks/pre-commit
+```bash
+#!/bin/sh
+set -e
+claude plugin validate .
+claude plugin validate ./plugins/hello-world
 ```
 
 ## Common Tasks
@@ -190,14 +189,14 @@ chmod +x .git/hooks/pre-commit
 1. Create plugin directory: `mkdir -p plugins/new-plugin`
 2. Add `.claude-plugin/plugin.json` manifest
 3. Edit `.claude-plugin/marketplace.json` to add plugin entry
-4. Validate: `claude plugin validate .`
+4. Run `claude plugin validate .` and `claude plugin validate ./plugins/new-plugin`
 5. Commit and push
 
 ### Updating a Plugin Version
 
 1. Update version in `plugins/my-plugin/.claude-plugin/plugin.json`
 2. Update version in `.claude-plugin/marketplace.json`
-3. Validate: `claude plugin validate .`
+3. Run `claude plugin validate .` and `claude plugin validate ./plugins/my-plugin`
 4. Commit and push
 
 ### Removing a Plugin
@@ -300,10 +299,10 @@ You'll achieve these by following this structure and validation workflow.
 }
 ```
 
-### Validation Command
+### Validation Commands
 
 ```bash
-claude plugin validate .
+claude plugin validate . && claude plugin validate ./plugins/hello-world
 ```
 
 ### Categories (Choose One)

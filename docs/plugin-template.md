@@ -498,32 +498,38 @@ files unless `Write`/`Edit` are in `tools:` and the task asks for it.
 Claude Code does not run these automatically — there is no `lifecycle` key in
 the schema. Wire the setup/teardown steps you need into a `SessionStart` hook
 (see the full-featured example above) if they must run without user action,
-or document these as scripts the user runs by hand (e.g. `npm run install`,
-`./scripts/uninstall.sh`).
+or document them as scripts the user runs by hand.
+
+These examples assume a repository root with the default `.git/hooks`
+directory and a plugin containing `config/default.json` and
+`hooks/pre-commit`. Run the scripts from the target repository root. A
+hard link lets uninstall distinguish the installed hook from a replacement
+with identical contents. Uninstall preserves user configuration.
 
 ### Install Script
 
 **File**: `scripts/install.sh`
 
 ```bash
-#!/bin/bash
-set -e
-
-echo "Installing my-plugin..."
-
-# Create config directory
-mkdir -p ~/.config/my-plugin
-
-# Copy default config
-cp config/default.json ~/.config/my-plugin/config.json
-
-# Set up git hooks (if needed)
-if [ -d ".git" ]; then
-  cp hooks/pre-commit .git/hooks/
-  chmod +x .git/hooks/pre-commit
+#!/usr/bin/env bash
+set -euo pipefail
+plugin=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+hook=.git/hooks/pre-commit
+owned=.git/hooks/.my-plugin-pre-commit
+if [[ ! -d .git/hooks || -e "$hook" || -L "$hook" || -e "$owned" || -L "$owned" ]]; then
+  echo "Need a free pre-commit hook in .git/hooks. Check the repository root and existing hooks." >&2
+  exit 1
 fi
 
-echo "✅ my-plugin installed successfully"
+config="${HOME:?}/.config/my-plugin/config.json"
+mkdir -p -- "${config%/*}"
+if [[ ! -e "$config" && ! -L "$config" ]]; then
+  (set -C; cat "$plugin/config/default.json" > "$config")
+fi
+
+(set -C; cat "$plugin/hooks/pre-commit" > "$owned")
+chmod +x "$owned"
+ln "$owned" "$hook"
 ```
 
 ### Uninstall Script
@@ -531,20 +537,18 @@ echo "✅ my-plugin installed successfully"
 **File**: `scripts/uninstall.sh`
 
 ```bash
-#!/bin/bash
-set -e
-
-echo "Uninstalling my-plugin..."
-
-# Remove config directory
-rm -rf ~/.config/my-plugin
-
-# Remove the git hook only if it is the one this plugin installed
-if cmp -s hooks/pre-commit .git/hooks/pre-commit; then
-  rm -f .git/hooks/pre-commit
+#!/usr/bin/env bash
+set -euo pipefail
+plugin=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+hook=.git/hooks/pre-commit
+owned=.git/hooks/.my-plugin-pre-commit
+if [[ -f "$owned" && ! -L "$owned" && ! -L "$hook" && "$hook" -ef "$owned" ]] &&
+   cmp -s "$plugin/hooks/pre-commit" "$owned"; then
+  rm -- "$hook" "$owned"
+elif [[ -e "$owned" || -L "$owned" ]]; then
+  echo "Hook changed. Inspect $hook and $owned before manual cleanup." >&2
+  exit 1
 fi
-
-echo "✅ my-plugin uninstalled successfully"
 ```
 
 **Make executable**:
@@ -694,8 +698,24 @@ Before publishing:
 pnpm generate:manifests
 node scripts/validate-plugin.js plugins/my-plugin
 
-# 2. Run any setup scripts the plugin ships, from the plugin's own directory
-(cd plugins/my-plugin && bash scripts/install.sh && bash scripts/uninstall.sh)
+# 2. Test the optional scripts above in a temporary home and Git repository.
+(
+  set -euo pipefail
+  plugin="$PWD/plugins/my-plugin"
+  tmp=$(mktemp -d /tmp/my-plugin-XXXXXX)
+  trap 'rm -rf -- "$tmp"' EXIT
+  export HOME="$tmp/home"
+  mkdir "$HOME"
+  unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE
+  git init -q "$tmp/repo"
+  cd "$tmp/repo"
+  bash "$plugin/scripts/install.sh"
+  test -x .git/hooks/pre-commit
+  test -f "$HOME/.config/my-plugin/config.json"
+  bash "$plugin/scripts/uninstall.sh"
+  test ! -e .git/hooks/pre-commit
+  test ! -e .git/hooks/.my-plugin-pre-commit
+)
 
 # 3. Load the plugin into a Claude Code session without installing it
 claude --plugin-dir ./plugins/my-plugin

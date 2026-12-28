@@ -442,7 +442,8 @@ The two validators disagree in both directions:
 |---|---|---|
 | `CLAUDE.md` at a plugin root "is not loaded as project context" | Claude Code warns; our validators require the file | Known (`plugin-root-claude-md`). The file is contributor documentation for this repo; the plugin's skills carry runtime context. |
 | `userConfig.<key>.pattern`, `plugin.changelog`, npm-style `repository` | Claude Code rejects; our schema allowed them | Now caught here before merge. See CONTRIBUTING.md "Local vs Remote Validator Divergence". |
-| Authoring rules (the RULE list in `AGENTS.md`), version sync, `setup:all` coverage, generated-manifest drift | Ours only | Still enforced by `pnpm validate:schemas`; Claude Code does not check them. |
+| Authoring rules (the RULE list in `AGENTS.md`), `setup:all` coverage, generated-manifest drift | Ours only | Run `pnpm validate:schemas`. |
+| Version consistency across package, plugin and marketplace manifests | Ours only | Run `pnpm validate:versions`, also included in `pnpm release:check`. |
 | Files in a plugin's top-level `bin/` | claude.ai refuses the plugin; Claude Code loads it | `validate-plugin.js` RULE 13 errors. `--strict` failed on it in 2.1.336, but 2.1.353 prints only a note. |
 | README install line, plugin icon (`--profile directory` checks) | Claude Code advice only | Not run: we do not submit to the plugin directory. |
 
@@ -768,7 +769,11 @@ node scripts/validate-plugin.js plugins/yellow-core
 | ---- | --------- | --------------------------------------------------------------------------- |
 | 0    | Success   | Plugin manifest is valid                                                    |
 | 1    | Invalid   | Validation errors, a missing manifest, or a rejected plugin root            |
-| 2    | Not Found | Plugin path not found or outside the repository, or `plugins/` is a symlink |
+| 2    | Path error | Missing plugin directory, `--plugin <manifest>` resolves to a plugin root outside the repository, or discovery encounters a symlinked `plugins/` |
+
+Run the validator from the repository root. It uses the current directory
+as the boundary for `--plugin`. An existing positional plugin directory can
+be outside that boundary. The validator checks its contents and returns 0 or 1.
 
 **Usage in Scripts**:
 
