@@ -226,8 +226,7 @@ using the following priority order:
    - `linux` if any label matches `linux` (case-insensitive)
    - `unknown` if none match
 
-Architecture labels (for example `x64`, `x86_64`, `arm64`) MUST NOT be used to
-infer OS.
+Do not infer the OS from architecture labels such as `x64`, `x86_64` or `arm64`.
 
 Assemble the runner inventory JSON:
 
