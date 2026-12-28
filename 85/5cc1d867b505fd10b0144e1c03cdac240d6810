@@ -1,0 +1,28 @@
+.changeset/cursor-retry-recovery.md
+  h_12752a115bc0ea 1-7
+.changeset/serialize-draft-sends.md
+  h_12752a115bc0ea 1-6
+docs/solutions/logic-errors/cursor-retry-plan-missing-after-update.md
+  h_12752a115bc0ea 1-28
+docs/solutions/logic-errors/draft-locks-for-follow-ups-and-comments.md
+  h_12752a115bc0ea 1-34
+plugins/yellow-cursor/CLAUDE.md
+  h_12752a115bc0ea 59-65,190-193
+plugins/yellow-cursor/README.md
+  h_12752a115bc0ea 88-91,114-133
+plugins/yellow-cursor/scripts/cursor-prompt.sh
+  h_12752a115bc0ea 14,20,48-78,91-92,97-119,123-124,127-129,132-133,157-168,171,173,176-179,182,184,189-190,196-198,205,208-230,232,234-242,246,248-249,251-252,261
+plugins/yellow-cursor/tests/cursor-prompt.bats
+  h_12752a115bc0ea 2,9-10,14-24,26-28,31-46,51-52,55,190-295,307,331-503,505-508,510-512
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "855cc1d867b505fd10b0144e1c03cdac240d6810",
+  "prompts": {},
+  "humans": {
+    "h_12752a115bc0ea": {
+      "author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
