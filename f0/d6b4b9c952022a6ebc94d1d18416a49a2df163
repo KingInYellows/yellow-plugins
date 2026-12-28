@@ -1,0 +1,23 @@
+CLAUDE.md
+  s_1b0bf6cc6e2092::t_ceeeeb337213cf 45
+docs/operations/release-checklist.md
+  s_1b0bf6cc6e2092::t_a1cb01adcd0e7b 314-316,319-339,342-345,351,363,409-413
+package.json
+  s_1b0bf6cc6e2092::t_d0d9ba732ac42e 55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f0d6b4b9c952022a6ebc94d1d18416a49a2df163",
+  "prompts": {},
+  "sessions": {
+    "s_1b0bf6cc6e2092": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2be8b-38ce-7141-8488-91d2acd24c40",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
