@@ -73,7 +73,7 @@ Build a structured plain-text entry:
    "dedup check unavailable — entry not stored; retry when ruvector is
    healthy" (per the `memory-query` canonical write path, which routes
    dedup-check failures to the failure handler rather than storing
-   undeduplicated). Do NOT retry on validation or parameter errors.
+   undeduplicated). Do not retry on validation or parameter errors.
 
 ### Step 5: Store Entry
 
