@@ -1031,3 +1031,41 @@ runpy.run_path(sys.argv[0], run_name="__main__")
   [ "$(cat "$work/ignored/build/result")" = generated ]
   [ "$(caller_state)" = "$before" ]
 }
+
+@test "diff prefixes can grow a valid worker patch past the combined input budgets" {
+  # Scale MiB to KiB in this process only. Exercise the real Git diff and
+  # publication twice without writing a quarter GiB on every CI run.
+  files='[]'
+  mkdir many
+  for n in {1..87}; do
+    printf 'a\n%.0s' {1..512} > "many/$n"
+  done
+  git add many
+  git commit -qm 'short lines' -- many
+  before=$(caller_state)
+  capture
+  for n in {1..87}; do
+    printf 'b\n%.0s' {1..512} > "$work/many/$n"
+  done
+  for pass in 1 2; do
+    result=$(python3 -I -c '
+import runpy, sys
+from pathlib import Path
+sys.dont_write_bytecode = True
+sys.argv = sys.argv[1:]
+sys.path.insert(0, str(Path(sys.argv[0]).resolve().parent))
+from delegation import plumbing
+plumbing.FILE_LIMIT = 1024
+plumbing.TREE_LIMIT = 128 * plumbing.FILE_LIMIT
+runpy.run_path(sys.argv[0], run_name="__main__")
+' "$helper" collect "$state" <<< "$handle")
+    if [ "$pass" -eq 1 ]; then
+      first="$result"
+      patch=$(jq -er .patch <<< "$result")
+      [ "$(wc -c < "$patch")" -gt $((256 * 1024)) ]
+    else
+      [ "$result" = "$first" ]
+    fi
+  done
+  [ "$(caller_state)" = "$before" ]
+}
