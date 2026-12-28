@@ -107,7 +107,7 @@ refuse() {
 
 @test "equivalent chat and plan briefs keep the same outcome, evidence and limits" {
   preview "$(cat "$fixtures/plan.json")"
-  plan_brief=$(jq -r '.brief | sub("Source: plan plans/rows.md";"Source: chat")
+  plan_brief=$(jq -r '.brief | sub("Source: plan plans/rows.md:3-29";"Source: chat")
               | gsub("Reference (?<first>[a-z])";"\(.first | ascii_upcase)")' <<< "$output")
   preview "$(jq -c '.host="codex" | del(.target) | .request="Implement the preview parser fix."
             | .done="Show both rows and keep single-row input working."
@@ -230,13 +230,45 @@ refuse() {
     printf '\nFinal observation.'
   } > plans/rows.md
   before=$(state)
-  refuse "$(cat "$fixtures/plan.json")"
+  refuse "$(jq -c 'del(.lines)' "$fixtures/plan.json")"
   preview "$(jq -c '.lines = [2,3]' "$fixtures/plan.json")"
   jq -e '.brief | contains("Reference done: Keep both rows.") and
         (contains("Final observation.") or contains("xxx") or contains("yyy") | not)' <<< "$output"
   preview "$(jq -c '.lines = [5,5]' "$fixtures/plan.json")"
   jq -e '.brief | contains("Final observation.") and contains("Done: unknown")' <<< "$output"
   refuse "$(jq -c '.lines = [4,4]' "$fixtures/plan.json")"
+}
+
+@test "selection inside a fenced example retains context without importing earlier text" {
+  for marker in '````' '~~~~'; do
+    printf '%s\n' 'Private preamble' "${marker}md" '## Acceptance Criteria' 'Example only' \
+      '## Verification' 'Example check' "$marker" '## Constraints' 'Keep the API' 'Private end' > plans/rows.md
+    before=$(state)
+    preview '{"host":"claude","request":"Investigate","plan":"plans/rows.md","lines":[3,9]}'
+    jq -e '.brief | contains("Done: unknown") and contains("Checks: unknown")
+      and contains("Example only") and contains("Example check")
+      and contains("Reference constraints: Keep the API") and (contains("Private") | not)' <<< "$output"
+  done
+}
+
+@test "compound actions need one operator choice when the modes disagree" {
+  for action in 'plan and implement' 'investigate then fix' 'investigate and then implement'; do
+    task=$(jq -nc --arg verb "$action" '{host:"codex",request:("Ask Claude Code to " + $verb + " the parser fix.")}')
+    preview "$task"
+    jq -e '.status == "needs-input" and .target == "claude" and .mode == null
+           and .question == "Which mode (advice or implementation)?"' <<< "$output"
+    preview "$(jq -c '.mode="implementation"' <<< "$task")"
+    jq -e '.status == "preview" and .target == "claude" and .mode == "implementation"' <<< "$output"
+  done
+}
+
+@test "a confirmed change of intent resolves a mode conflict for this task" {
+  task='{"host":"claude","target":"codex","request":"Investigate rows","mode":"implementation"}'
+  preview "$task"
+  jq -e '.status == "needs-input" and .mode == null' <<< "$output"
+  preview "$(jq -c '.request="Implement the row fix"' <<< "$task")"
+  jq -e '.status == "preview" and .question == null and .mode == "implementation"
+         and .target == "codex" and (.brief | contains("Implement the row fix"))' <<< "$output"
 }
 
 @test "quoted requests and examples never fill missing intent or criteria" {

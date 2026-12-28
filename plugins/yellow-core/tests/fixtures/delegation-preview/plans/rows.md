@@ -1,3 +1,5 @@
+# Preview parser
+
 ## Acceptance Criteria
 
 Show both rows and keep single-row input working.

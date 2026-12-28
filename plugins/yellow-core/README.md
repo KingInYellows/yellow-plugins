@@ -226,7 +226,7 @@ supplied during consolidation.
 | `compound-lifecycle`  | Audit, refresh, and consolidate `docs/solutions/` with composite-scored staleness detection, BM25+cosine overlap clustering, and archive superseded entries; checks each `retire_when` condition read-only and never auto-applies a met one |
 | `create-agent-skills` | Guidance for creating skills and agents: current-Claude-model body style, security-fencing for untrusted input, reviewer/scanner confidence-scored findings vs task-specific output for other archetypes, W1.5b `disallowedTools` on memory-backed read-only agents |
 | `debugging`           | Systematic root-cause debugging with causal-chain gate, prediction-for-uncertain-links hypotheses, three-failed-attempts smart escalation, and conditional defense-in-depth |
-| `delegation-preview`  | Preview a coding brief and choose the local recipient and mode without launching a worker |
+| `delegation-preview` | Preview a coding brief and choose the local recipient and mode without launching a worker |
 | `git-worktree`        | Git worktree management for parallel development                                                                                                                  |
 | `ideation`            | Generate 3 grounded approaches via the Toulmin warrant contract and MIDAS filtering, then hand the winner to `/flow:brainstorm`                                   |
 | `local-config`        | Defines the `yellow-plugins.local.md` per-project config file schema — per-project overrides for review pipeline behavior, reviewer set narrowing, depth controls, and focus-area filtering |

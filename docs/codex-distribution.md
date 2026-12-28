@@ -42,7 +42,7 @@ commands, unselected skills and undeclared resources.
 | Plugin          | Selected skill surface                                                         | Runtime scope                                                                                                                                                                     |
 | --------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | gt-workflow     | Existing 11 skills                                                             | Original pilot; setup references verified; live mutations excluded                                                                                                                |
-| yellow-core     | agent-native-architecture, agent-native-audit, delegation-preview, plan-status, worktree-inventory | Read-only references, [local brief preview](../plugins/yellow-core/README.md#preview-a-local-delegation), dashboard and native Git inventory |
+| yellow-core     | Five skills including delegation-preview (see below)                           | Read-only references, [local brief preview](../plugins/yellow-core/README.md#preview-a-local-delegation), dashboard and native Git inventory                                      |
 | yellow-review   | yellow-thermonuclear-review                                                    | Explicit-only structural findings; no edits                                                                                                                                       |
 | yellow-ci       | Existing 8 skills                                                              | CI pilot; diagnosis and runner approval/refusal fixtures; no live SSH                                                                                                             |
 | yellow-docs     | docs-audit, technical-diagrams                                                 | Read-only documentation audit and approval-gated diagram revisions                                                                                                                |
@@ -52,6 +52,8 @@ commands, unselected skills and undeclared resources.
 | yellow-codex    | codex-readiness                                                                | Local CLI/native login classification; no nested model                                                                                                                            |
 | yellow-jules    | jules-delegation, jules-supervision                                            | Reference skills only; every command stays Claude-only, no hooks; `authorize`, `abandon` and `supervise --clear-pause` are owner terminal commands (see "Jules and the terminal") |
 
+The five yellow-core skills are `agent-native-architecture`, `agent-native-audit`,
+`delegation-preview`, `plan-status` and `worktree-inventory`.
 The delegation preview needs Python 3.9+ with POSIX directory descriptors.
 It selects a recipient for one task without calling a worker or Linear.
 The earlier installed reports predate this skill.
