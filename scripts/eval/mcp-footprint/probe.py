@@ -65,18 +65,6 @@ def measure(name, init_result, tools, enabled=None):
     }
 
 
-def _sse_messages(text):
-    data = []
-    for line in text.splitlines():
-        if line.startswith("data:"):
-            data.append(line[5:].lstrip())
-        elif not line.strip() and data:
-            yield "\n".join(data)
-            data = []
-    if data:
-        yield "\n".join(data)
-
-
 def _match(messages, want_id):
     """Return the result for want_id from decoded messages (batches unpacked), or None."""
     for parsed in messages:
@@ -86,20 +74,16 @@ def _match(messages, want_id):
                 if "error" in msg:
                     # Untruncated: HttpSession masks the credential, then cuts the text.
                     raise RuntimeError("server error: %s" % compact(msg["error"]))
-                result = msg.get("result", {})
+                result = msg.get("result")
                 if not isinstance(result, dict):
                     raise RuntimeError("result for id %r is not an object" % want_id)
                 return result
     return None
 
 
-def parse_response(body, content_type, want_id):
-    """Return the JSON-RPC message with id want_id from a JSON or SSE body."""
-    if "text/event-stream" in (content_type or ""):
-        messages = [json.loads(m) for m in _sse_messages(body) if m.strip()]
-    else:
-        messages = [json.loads(body)]
-    result = _match(messages, want_id)
+def parse_response(body, want_id):
+    """Return the matching JSON-RPC result from a non-streaming JSON body."""
+    result = _match([json.loads(body)], want_id)
     if result is None:
         raise RuntimeError("no response with id %r" % want_id)
     return result
@@ -217,7 +201,7 @@ class HttpSession:
                     return None
                 if "text/event-stream" in ctype:
                     return _read_sse(resp, want_id, time.monotonic() + self.timeout, self._answer)
-                return parse_response(resp.read().decode("utf-8"), ctype, want_id)
+                return parse_response(resp.read().decode("utf-8"), want_id)
         except urllib.error.HTTPError as err:
             raise RuntimeError("HTTP %d from %s" % (err.code, self.url)) from None
         except RuntimeError as err:
@@ -267,7 +251,7 @@ class StdioSession:
     def __init__(self, argv, timeout=60):
         self.proc = subprocess.Popen(
             argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
+            stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
             start_new_session=True,
         )
         self.timeout = timeout
@@ -362,7 +346,7 @@ def probe(session, name, enabled=None):
     tools, cursor, seen = [], None, set()
     while True:
         result = session.request("tools/list", {"cursor": cursor} if cursor else {})
-        page = result.get("tools", [])
+        page = result.get("tools")
         if not isinstance(page, list) or not all(isinstance(t, dict) for t in page):
             raise RuntimeError("tools/list returned a malformed tools array")
         tools.extend(page)
@@ -448,7 +432,7 @@ def main(argv=None):
     h.add_argument("--name", default=None)
     h.add_argument("--auth-env", default=None, help="env var holding the Authorization value")
     c = sub.add_parser("catalog", parents=[common])
-    c.add_argument("--only", nargs="*", default=None, help="server names to probe")
+    c.add_argument("--only", nargs="+", action="extend", help="HTTP server names to probe")
     s = sub.add_parser("stdio", parents=[common])
     s.add_argument("--name", default="stdio")
     s.add_argument("argv", nargs=argparse.REMAINDER)
@@ -473,9 +457,13 @@ def main(argv=None):
         return 0
 
     if args.cmd == "catalog":
+        servers = [row for row in catalog_servers() if "url" in row[2]]
+        unknown = set(args.only or ()) - {server for _, server, _ in servers}
+        if unknown:
+            ap.error("unknown HTTP server(s) for --only: " + ", ".join(sorted(unknown)))
         status = 0
-        for plugin, server, cfg in catalog_servers():
-            if "url" not in cfg or (args.only and server not in args.only):
+        for plugin, server, cfg in servers:
+            if args.only and server not in args.only:
                 continue
             auth = (os.environ.get(auth_env_name(server)) or "").strip() or None
             try:
