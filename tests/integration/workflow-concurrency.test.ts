@@ -172,15 +172,19 @@ describe('GitHub Actions workflow concurrency contracts', () => {
         expect(group as string, `${file} event isolation`).toContain(
           'github.event_name'
         );
-        // Pushes to main share one group, so a burst of merges keeps only the
-        // newest waiting run. Other events fall back to a per-run group.
-        expect(group as string, `${file} shared main group`).toContain(
-          "(github.event_name == 'push' && 'main') || github.run_id"
-        );
-        expect(
-          (triggers.push as { branches?: string[] } | undefined)?.branches,
-          `${file} push trigger is main only`
-        ).toEqual(['main']);
+        if ('push' in triggers) {
+          expect(group as string, `${file} shared main group`).toContain(
+            "(github.event_name == 'push' && 'main') || github.run_id"
+          );
+          expect(
+            (triggers.push as { branches?: string[] } | undefined)?.branches,
+            `${file} push trigger is main only`
+          ).toEqual(['main']);
+        } else {
+          expect(group as string, `${file} per-run fallback`).toContain(
+            'github.event.pull_request.number || github.run_id'
+          );
+        }
         expect(group as string, `${file} no ref fallback`).not.toContain(
           'github.ref'
         );
@@ -201,6 +205,17 @@ describe('GitHub Actions workflow concurrency contracts', () => {
         ).toBeTruthy();
       }
     }
+  });
+
+  it('cancels optional metrics but never skips the required PR summary on cancellation', () => {
+    const jobs = workflows.get('validate-schemas.yml')!.document.jobs as Record<
+      string,
+      { if: string }
+    >;
+    const eligible =
+      "(github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)";
+    expect(jobs['report-metrics'].if).toBe(`!cancelled() && ${eligible}`);
+    expect(jobs['ci-status'].if).toBe(`always() && ${eligible}`);
   });
 
   it('does not enable cancellation for documented exemptions', () => {
