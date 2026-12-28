@@ -1,0 +1,18 @@
+docs/solutions/code-quality/mktemp-template-word-boundaries.md
+  h_12752a115bc0ea 1-35
+scripts/validate-shell-compat.js
+  h_12752a115bc0ea 1703-1724,1728-1729
+tests/integration/validate-shell-compat.test.ts
+  h_12752a115bc0ea 77-93,106-111
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7d37c4d25665e1675b800c24d5bad8465ec08de8",
+  "prompts": {},
+  "humans": {
+    "h_12752a115bc0ea": {
+      "author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
