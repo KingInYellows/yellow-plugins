@@ -1,0 +1,31 @@
+.changeset/clarify-docs-review-wait.md
+  s_1b0bf6cc6e2092::t_da344c4ab80106 1-6
+plugins/yellow-docs/CLAUDE.md
+  s_1b0bf6cc6e2092::t_8b22d6c3afd33a 35-42
+plugins/yellow-docs/README.md
+  s_1b0bf6cc6e2092::t_ca7cb0667b6452 80-86
+scripts/eval/docs-review/README.md
+  s_1b0bf6cc6e2092::t_70a08de4651175 8-20,58-59,63-65
+scripts/eval/docs-review/loopback.py
+  s_1b0bf6cc6e2092::t_e421acb1af3aa5 21-23,67-68,247-248,284-285,400-401
+scripts/eval/docs-review/review_host.py
+  s_1b0bf6cc6e2092::t_963d8fdcc8d71e 1-77
+scripts/eval/docs-review/test_review_host.py
+  s_1b0bf6cc6e2092::t_15a73f7ba69be0 1-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d64e3441204c1a4973b2dcc8727b0d9d5ae0e311",
+  "prompts": {},
+  "sessions": {
+    "s_1b0bf6cc6e2092": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2be8b-38ce-7141-8488-91d2acd24c40",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
