@@ -216,7 +216,9 @@ the reference.
 - `codex-target-state.js` — whether the branch and files are still the ones from
   when Codex started, and the proposal only edits, creates or deletes files that
   Git does not ignore, outside submodules; `/flow:work` applies a rescue only on
-  `target unchanged`
+  `target unchanged`. On a detached HEAD, both apply and undo require the
+  original commit. Undo checks all proposed edit paths, even after a partial
+  application
 - `flow-work-review-notes.js` — previews and publishes those review notes; refuses
   when the PR head is not the local branch tip or the body changed since the preview
 - `context-observer.py`, `statusline-settings.py` (only writer of

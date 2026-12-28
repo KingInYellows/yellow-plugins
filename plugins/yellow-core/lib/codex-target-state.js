@@ -11,8 +11,8 @@
  * `/flow:work` runs `place` before it starts `codex-executor`, and `check`
  * right before it applies the proposal.
  *
- * `place` prints a hash of the worktree root and the checked-out branch, which
- * the token does not hold, and then the worktree root. It fails when the state
+ * `place` prints a hash of the worktree root and the checked-out branch or
+ * detached commit, then the worktree root. It fails when the state
  * cannot be read, so that Codex is not started for a proposal nobody can check.
  *
  * <token> is the report's `Target state`. It is compared with a fresh one from
@@ -32,8 +32,8 @@
  * the change makes an operation impossible, because a new rescue can then help.
  *
  * `undo` runs before an applied edit is reversed. It prints `undo allowed`, or
- * `undo refused: <reason>` when the branch or worktree is another one, or when an
- * edited file is no longer a regular file below regular directories.
+ * `undo refused: <reason>` when the worktree, branch or detached commit changed,
+ * or an edited file became a link or directory.
  */
 
 const { spawnSync } = require('child_process');
@@ -95,14 +95,21 @@ function worktreeRoot(cwd) {
 }
 
 function place(root) {
-  // Exit 1 means a detached HEAD; the token holds its commit.
   const branch = git(['symbolic-ref', '-q', 'HEAD'], root);
   if (branch.status !== 0 && branch.status !== 1)
     throw new Error('the current branch could not be read.');
-  return crypto
-    .createHash('sha256')
-    .update(`${root}\0${branch.stdout.trim()}`)
-    .digest('hex');
+  let ref = branch.stdout.trim();
+  // Undo has no target token. On a detached HEAD only the commit identifies it.
+  if (branch.status === 1) {
+    const head = git(['rev-parse', '--verify', 'HEAD^{commit}'], root);
+    if (
+      head.status !== 0 ||
+      !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(head.stdout.trim())
+    )
+      throw new Error('the detached commit could not be read.');
+    ref = head.stdout.trim();
+  }
+  return crypto.createHash('sha256').update(`${root}\0${ref}`).digest('hex');
 }
 
 function lstat(file) {
@@ -270,7 +277,7 @@ function undo(startPlace, operationsFile) {
   try {
     const root = worktreeRoot();
     if (place(root) !== startPlace)
-      return refused('another branch or worktree is checked out.');
+      return refused('the worktree, branch or detached commit changed.');
     for (const line of operationLines(operationsFile || '')) {
       const reason = keptBy(root, line);
       if (reason) return refused(reason);
