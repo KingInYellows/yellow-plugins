@@ -1,0 +1,20 @@
+.changeset/sibling-plugin-three-copies.md
+  h_12752a115bc0ea 1-7
+plugins/yellow-council/lib/sibling-plugin.sh
+  h_12752a115bc0ea 2-5
+plugins/yellow-goal/lib/sibling-plugin.sh
+  h_12752a115bc0ea 2-5
+plugins/yellow-review/lib/sibling-plugin.sh
+  h_12752a115bc0ea 2-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1c61a4e33d3e1a07177d5b144e8b3a3536711553",
+  "prompts": {},
+  "humans": {
+    "h_12752a115bc0ea": {
+      "author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
