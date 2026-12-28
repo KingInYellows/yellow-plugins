@@ -1,0 +1,19 @@
+plugins/yellow-core/tests/delegation-worktree.bats
+  s_9077a2bc5ea948::t_0b0f3bb625f414 1034-1071
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d11748cf96bf0e586a9cccf5bde62e9354eeaf62",
+  "prompts": {},
+  "sessions": {
+    "s_9077a2bc5ea948": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bb27-248d-7ed3-bc46-588555b567f8",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
