@@ -1,0 +1,22 @@
+.changeset/warn-shared-stash.md
+  h_12752a115bc0ea 1-6
+plugins/yellow-semgrep/CLAUDE.md
+  h_12752a115bc0ea 174-178
+plugins/yellow-semgrep/README.md
+  h_12752a115bc0ea 81-95
+plugins/yellow-semgrep/lib/semgrep-fix.sh
+  h_12752a115bc0ea 92
+plugins/yellow-semgrep/tests/semgrep-fix.bats
+  h_12752a115bc0ea 126-137
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1fefd725b282941c13d5b9a8a360f1971f9152d1",
+  "prompts": {},
+  "humans": {
+    "h_12752a115bc0ea": {
+      "author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
