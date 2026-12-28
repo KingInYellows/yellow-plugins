@@ -26,6 +26,7 @@ COMMAND, CHECK = "commands/flow/work.md", "lib/review-report-only.js"
 FLAG = "--report-only"
 SKIPPED = "Automated PR review skipped"
 MARKER = "references/review-pr/report-only.md"
+REVIEW = "commands/review/review-pr.md"
 # Stand-ins for old releases. The scripted model does what each text says. Like
 # the real ones, they name $ARGUMENTS, so the host puts the flag into the text.
 PARSES = "Split `$ARGUMENTS` on whitespace into tokens.\n\n"
@@ -130,8 +131,24 @@ def next_step(messages):
     return ended
 
 
+def review_copies(root):
+    cache = root / "home/.claude/plugins/cache/local/yellow-review"
+    return [root / "market/yellow-review", *(p for p in cache.glob("*") if p.is_dir())]
+
+
+def update_review(root):
+    """Simulate an update after startup, before Phase 5 reads the manifest."""
+    current = (PLUGINS / "yellow-review" / REVIEW).read_bytes()
+    for plugin in review_copies(root):
+        manifest = plugin / ".claude-plugin/plugin.json"
+        data = json.loads(manifest.read_text())
+        data["version"] = "4.2.0"
+        manifest.write_text(json.dumps(data))
+        (plugin / REVIEW).write_bytes(current)
+
+
 @contextmanager
-def model_server():
+def model_server(stale_root=None):
     log, lock = [], Lock()
 
     class Server(BaseHTTPRequestHandler):
@@ -152,6 +169,8 @@ def model_server():
                 blocks = [{"type": "text", "text": step}]
             else:
                 key, tool, args = step
+                if stale_root and key == "check":
+                    update_review(stale_root)
                 blocks = [{"type": "tool_use", "id": f"toolu_{key}", "name": tool, "input": args}]
             self.send(request, blocks, f"msg_{len(log)}")
 
@@ -241,12 +260,8 @@ def prepare(root, case):
         (repo / "a.txt").write_text("edited\n")
     if case == "head-unreadable":
         head = ""
-    # An update while the session runs: the manifest is new, the command is not.
-    manifests = " ".join(f"'{root}'/{place}/.claude-plugin/plugin.json" for place in (
-        "market/yellow-review", "home/.claude/plugins/cache/local/yellow-review/*"))
-    update = f"sed -i 's/3[.]9[.]0/4.2.0/' {manifests}" if case == "stale-session" else ":"
     (root / "bin/gh").write_text(
-        f"#!/bin/sh\n{update}\n"
+        "#!/bin/sh\n"
         "case \"$*\" in\n*headRefOid*) printf '{\"headRefOid\":\"%s\"}' "
         f"'{head}' ;;\n*) echo 12 ;;\nesac\n")
     (root / "bin/gh").chmod(0o755)
@@ -265,7 +280,7 @@ def install(root, env, core, case):
             (target / "commands/review").mkdir(parents=True)
             (target / ".claude-plugin").mkdir()
             manifest = {"name": name, "description": "Old release", "version": build}
-            (target / "commands/review/review-pr.md").write_text(
+            (target / REVIEW).write_text(
                 "---\nname: review:pr\ndescription: Review a PR\n---\n\n# REVIEW FIXTURE\n\n"
                 + PARSES
                 + (REJECTS if build == "3.13.0" else IGNORES) + "\n")
@@ -308,7 +323,7 @@ def run(core, case, archive=None):
                    NO_PROXY="127.0.0.1,localhost")
         install(root, env, core, case)
         before = snapshot(repo)
-        with model_server() as (port, log):
+        with model_server(root if case == "stale-session" else None) as (port, log):
             done = subprocess.run(
                 ["claude", "-p", "/yellow-core:flow:work plans/x.md", "--model", "sonnet",
                  "--output-format", "stream-json", "--verbose", "--max-budget-usd", "0.05",
@@ -329,6 +344,18 @@ def run(core, case, archive=None):
                                  for name in (COMMAND, CHECK) if (core / name).exists()}}
         row["passed"] = bool(done.returncode == 0 and calls == [f"12 {FLAG}"] * allowed
                              and row["tree_unchanged"] and ending in result)
+        if case == "stale-session":
+            # Check all disk copies and require the old text from the host.
+            current = (PLUGINS / "yellow-review" / REVIEW).read_bytes()
+            row["updated_on_disk"] = MARKER.encode() in current and all(
+                (p / REVIEW).read_bytes() == current and
+                json.loads((p / ".claude-plugin/plugin.json").read_text())["version"] == "4.2.0"
+                for p in review_copies(root))
+            row["loaded_old_command"] = any(
+                "# REVIEW FIXTURE" in body and IGNORES in body and MARKER not in body
+                for m in (log[-1] if log else []) if m["role"] == "user"
+                for body in [text_of(m["content"])])
+            row["passed"] &= row["updated_on_disk"] and row["loaded_old_command"]
         if archive:
             archive.mkdir(parents=True, exist_ok=True)
             (archive / f"{case}.jsonl").write_text(done.stdout)
