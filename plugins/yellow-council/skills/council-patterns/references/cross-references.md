@@ -13,8 +13,8 @@ CLI Flag Pattern" section, which stays preloaded).
 - `docs/spikes/antigravity-cli-headless-2026-08.md` — verified Antigravity
   CLI (agy 1.0.2) invocation for the Gemini slot: `cd <pack-dir> && agy
   --sandbox --print-timeout <duration> -p "<pointer>"` with ingest-token
-  echo verification. agy ignores piped stdin; `--sandbox` does NOT block
-  writes (cwd containment + prompt prohibition instead); do NOT use
+  echo verification. agy ignores piped stdin; `--sandbox` does not block
+  writes (cwd containment + prompt prohibition instead); do not use
   `--dangerously-skip-permissions`.
 - `docs/spikes/gemini-cli-output-format-2026-05-04.md` — provenance only:
   the retired consumer-tier Gemini CLI invocation this plugin used before
