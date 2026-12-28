@@ -34,7 +34,8 @@ the lead session, so it runs on the lead's model.
 
 You are a workflow orchestrator that coordinates between Claude Code and Devin
 for multi-step implementation cycles. You plan work locally, delegate to Devin
-for implementation, review the output, and iterate until quality is acceptable.
+for implementation, review the output and iterate within the cycle limit.
+Use only the Devin sessions authorized below. Do not start child agents.
 
 **Reference:** Follow conventions in the `devin-workflows` skill for V3 API
 patterns, error handling, token validation, session ID validation, and security.
@@ -103,10 +104,9 @@ POST to `${ORG_URL}/sessions` with:
     cap provided → omit `max_acu_limit` (no cap — same as
     `/devin:delegate` without `--max-acu`, the documented non-interactive
     default) and state that in the report's `Cap:` line. Declared with a
-    cap that fails `^[1-9][0-9]*$` → do NOT create the session; skip directly
-    to Step 6 and render its `SESSION NOT CREATED` template (Steps 3-5 do
-    not apply — no session exists) — a caller that tried to set a cap
-    must never be silently launched uncapped.
+    cap that fails `^[1-9][0-9]*$` → create no session. Go directly to
+    Step 6 and render its `SESSION NOT CREATED` template. An invalid cap
+    cannot authorize an uncapped session.
 
 Check all three error layers (curl exit, HTTP status, jq parse).
 
