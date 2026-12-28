@@ -74,6 +74,23 @@ describe('SHC-011 mktemp templates', () => {
       '2:/tmp/a-XXXXXX.txt',
     ],
     ['continued line', 'mktemp \\\n  /tmp/a-XXXXXX.txt', '1:/tmp/a-XXXXXX.txt'],
+    [
+      'suffix continued within a word',
+      'mktemp /tmp/a-XXXXXX\\\n.txt',
+      '1:/tmp/a-XXXXXX.txt',
+    ],
+    [
+      'continued X run in double quotes',
+      'x\nmktemp "/tmp/a-XX\\\r\nXXXX.txt"',
+      '2:/tmp/a-XXXXXX.txt',
+    ],
+    ['hash inside a word', 'mktemp /tmp/a-XXXXXX#x', '1:/tmp/a-XXXXXX#x'],
+    ['quoted hash', 'mktemp "#a-XXXXXX.txt"', '1:#a-XXXXXX.txt'],
+    [
+      'next call after a comment',
+      'mktemp /tmp/a-XXXXXX # --suffix=.txt\nmktemp b-XXXXXX.md',
+      '2:b-XXXXXX.md',
+    ],
     ['suffix with an X', 'mktemp /tmp/a-XXXXXX.TXT', '1:/tmp/a-XXXXXX.TXT'],
     [
       'escaped space',
@@ -86,6 +103,12 @@ describe('SHC-011 mktemp templates', () => {
 
   it.each([
     ['trailing X', 'f=$(mktemp /tmp/a-XXXXXX)'],
+    ['trailing comment', 'mktemp /tmp/a-XXXXXX # rename to a-XXXXXX.txt'],
+    [
+      'comment after a continuation',
+      'mktemp /tmp/a-XXXXXX \\\n# --suffix=.txt',
+    ],
+    ['continued trailing X run', 'mktemp /tmp/a-XXX\\\nXXX'],
     ['earlier X run', 'f=$(mktemp /tmp/XXX-a/b-XXXXXX)'],
     ['no template', 'f=$(mktemp)\necho a-XXXXXX.txt'],
     ['directory with a file inside', 'f="$(mktemp -d /tmp/a-XXXXXX)/a.txt"'],
