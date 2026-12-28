@@ -1,0 +1,36 @@
+.changeset/stop-capture-lock-identity.md
+  h_12752a115bc0ea 1-6
+docs/security.md
+  h_12752a115bc0ea 821-827
+docs/solutions/logic-errors/stop-capture-after-lock-reclaim.md
+  h_12752a115bc0ea 1-31
+plugins/yellow-core/CLAUDE.md
+  h_12752a115bc0ea 362-366
+plugins/yellow-core/README.md
+  h_12752a115bc0ea 256-258
+plugins/yellow-core/hooks/scripts/_stop-capture-subshell.sh
+  h_12752a115bc0ea 197,204,219-220,223-224
+plugins/yellow-core/hooks/scripts/session-start.sh
+  h_12752a115bc0ea 78-80
+plugins/yellow-core/lib/compound-staging.sh
+  h_12752a115bc0ea 30,39-40,42,47-65,109-111,116,122-123,128,198-200,213,226-228
+plugins/yellow-core/tests/compound-session-start-hook.bats
+  h_12752a115bc0ea 517-519,531
+plugins/yellow-core/tests/compound-staging.bats
+  h_12752a115bc0ea 708-719,723,727,729,735-740,829-830,833,842-843,854-855,914
+plugins/yellow-core/tests/compound-stop-hook.bats
+  h_12752a115bc0ea 396-433
+tests/shell-compat/drivers/yellow-core--compound-staging.sh
+  h_12752a115bc0ea 26,33,37,44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "aa540106baf353989bd377603934d90e04afd450",
+  "prompts": {},
+  "humans": {
+    "h_12752a115bc0ea": {
+      "author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
