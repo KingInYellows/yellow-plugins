@@ -1,0 +1,31 @@
+.changeset/check-ambiguous-rescue-paths.md
+  s_1b0bf6cc6e2092::t_aafd5091d8144c 1-6
+docs/solutions/logic-errors/rescue-ambiguous-missing-target.md
+  s_1b0bf6cc6e2092::t_8fb7e32bf3542f 1-32
+plugins/yellow-codex/CLAUDE.md
+  s_1b0bf6cc6e2092::t_f49cbee69cbde3 53-58
+plugins/yellow-codex/README.md
+  s_1b0bf6cc6e2092::t_d637db77b7b231 76-82
+plugins/yellow-codex/scripts/codex-propose.sh
+  s_1b0bf6cc6e2092::t_9306eb9ea8e1c9 389,392,408-418
+plugins/yellow-codex/tests/rescue-proposal.bats
+  s_1b0bf6cc6e2092::t_d0e5fe8603c212 395-439
+plugins/yellow-codex/tests/rescue-replay.py
+  s_1b0bf6cc6e2092::t_bc5d3401763078 54-57,214-215
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4b7cddc7f73755c505ba26fccb90f7b9e9d1d6b4",
+  "prompts": {},
+  "sessions": {
+    "s_1b0bf6cc6e2092": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2be8b-38ce-7141-8488-91d2acd24c40",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
