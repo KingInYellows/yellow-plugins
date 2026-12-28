@@ -1,0 +1,25 @@
+docs/guides/advanced-workflows.md
+  s_1b0bf6cc6e2092::t_2c5636d8afa0fc 10-16,20-21,30-32,34-36
+docs/marketplace-quickstart.md
+  s_1b0bf6cc6e2092::t_ebe75d294f6e68 96-97,165-168,173-176,178-182,192,199,302,305
+docs/plugin-template.md
+  s_1b0bf6cc6e2092::t_568b1b2c8bfa60 501-507,514-522,524-527,530-532,540-550,701-718
+docs/plugin-validation-guide.md
+  s_1b0bf6cc6e2092::t_0ee9dc2838a635 445-446,772-776
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4a0a1b9261e8a017d0560ea807bee4310fcf5d82",
+  "prompts": {},
+  "sessions": {
+    "s_1b0bf6cc6e2092": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2be8b-38ce-7141-8488-91d2acd24c40",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
