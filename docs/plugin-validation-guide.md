@@ -765,10 +765,10 @@ node scripts/validate-plugin.js plugins/yellow-core
 
 ## Exit Codes
 
-| Code | Meaning   | Description                                                                 |
-| ---- | --------- | --------------------------------------------------------------------------- |
-| 0    | Success   | Plugin manifest is valid                                                    |
-| 1    | Invalid   | Validation errors, a missing manifest, or a rejected plugin root            |
+| Code | Meaning    | Description                                                                                                                                      |
+| ---- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0    | Success    | Plugin manifest is valid                                                                                                                         |
+| 1    | Invalid    | Validation errors, a missing manifest, or a rejected plugin root                                                                                 |
 | 2    | Path error | Missing plugin directory, `--plugin <manifest>` resolves to a plugin root outside the repository, or discovery encounters a symlinked `plugins/` |
 
 Run the validator from the repository root. It uses the current directory
