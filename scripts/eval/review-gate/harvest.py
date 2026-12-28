@@ -97,6 +97,10 @@ def own_pr(subject):
     return int(m.group(1)) if m else None
 
 
+def pr_url(repo, number):
+    return "https://github.com/%s/pull/%d" % (repo, number) if repo and number else None
+
+
 def referenced_prs(commit):
     """PR numbers a commit names, minus its own squash-merge `(#N)` suffix."""
     subject = OWN_PR_RE.sub("", commit["subject"])
@@ -284,7 +288,7 @@ def git_candidates(commits, repo, show, since=None, until=None, between=None):
             merged = by_pr.get(n)
             target = {
                 "pr": n,
-                "pr_url": "https://github.com/%s/pull/%d" % (repo, n) if repo else None,
+                "pr_url": pr_url(repo, n),
                 "head": merged["sha"] if merged else None,
                 "base": merged["parents"][0] if merged and merged["parents"] else None,
                 "note": None if merged else "PR not found on this ref; look up its SHAs by hand",
@@ -495,7 +499,7 @@ def ci_targets(commits, positions, passed, failed, repo, show):
         n = own_pr(c["subject"])
         targets.append({
             "pr": n,
-            "pr_url": "https://github.com/%s/pull/%d" % (repo, n) if repo and n else None,
+            "pr_url": pr_url(repo, n),
             "head": c["sha"],
             "base": parent,
             "hunks_at_head": new_side_hunks(show(c["sha"])),
