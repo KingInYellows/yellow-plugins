@@ -236,7 +236,7 @@ parse_in() {
   local profile="$1" reviewer="$2" textfile="$3"
   local fence="${BATS_TEST_TMPDIR}/parse-fence.sh" repo="${BATS_TEST_TMPDIR}/repo"
   extract_fence_after "$COUNCIL_MD" 'Parse each return value into structured data.' "$fence.raw"
-  sed -e 's|<literal CLAUDE_FENCED_FILE value from Step 4>|/tmp/council-claude-fenced-TESTFIXED.txt|' "$fence.raw" >| "$fence"
+  sed -e 's|<literal CLAUDE_FENCED_FILE value from Step 4>|$BATS_TEST_TMPDIR/claude-fenced.txt|' "$fence.raw" >| "$fence"
   rm -rf "$repo"
   mkdir -p "$repo"
   git -C "$repo" init -q
@@ -248,7 +248,7 @@ parse_in() {
   local main="${BATS_TEST_TMPDIR}/main-repo" wt="${BATS_TEST_TMPDIR}/wt" gd
   printf '%s\n' "Agent failed: You've hit your session limit · resets 3:40pm (America/New_York)" >| "$txt"
   extract_fence_after "$COUNCIL_MD" 'Parse each return value into structured data.' "$fence.raw"
-  sed -e 's|<literal CLAUDE_FENCED_FILE value from Step 4>|/tmp/council-claude-fenced-TESTFIXED.txt|' "$fence.raw" >| "$fence"
+  sed -e 's|<literal CLAUDE_FENCED_FILE value from Step 4>|$BATS_TEST_TMPDIR/claude-fenced.txt|' "$fence.raw" >| "$fence"
   for profile in $PROFILES; do
     rm -rf "$main" "$wt"
     mkdir -p "$main"
@@ -270,7 +270,7 @@ parse_in() {
   local repo="${BATS_TEST_TMPDIR}/repo" victim="${BATS_TEST_TMPDIR}/victim.txt"
   printf '%s\n' 'Verdict: APPROVE' >| "$txt"
   extract_fence_after "$COUNCIL_MD" 'Parse each return value into structured data.' "$fence.raw"
-  sed -e 's|<literal CLAUDE_FENCED_FILE value from Step 4>|/tmp/council-claude-fenced-TESTFIXED.txt|' "$fence.raw" >| "$fence"
+  sed -e 's|<literal CLAUDE_FENCED_FILE value from Step 4>|$BATS_TEST_TMPDIR/claude-fenced.txt|' "$fence.raw" >| "$fence"
   for profile in $PROFILES; do
     rm -rf "$repo"
     mkdir -p "$repo"
@@ -350,14 +350,17 @@ parse_in() {
 }
 
 @test "a CLI reviewer's vote without a fenced file does not count" {
-  local profile reviewer txt="${BATS_TEST_TMPDIR}/ret.txt"
-  printf '%s\n' 'verdict=REVISE' 'confidence=HIGH' 'summary=s' \
-    'fenced_output_path=' 'findings_block_begin' 'a finding' 'findings_block_end' >| "$txt"
-  for profile in $PROFILES; do
-    for reviewer in codex gemini opencode; do
-      parse_in "$profile" "$reviewer" "$txt"
-      [ "$status" -eq 0 ] || { echo "$profile: $stderr"; return 1; }
-      [[ "$output" == *"[$reviewer] verdict=ERROR confidence=N/A"* ]] || { echo "$profile: $output"; return 1; }
+  local profile reviewer vote txt="${BATS_TEST_TMPDIR}/ret.txt"
+  for vote in APPROVE REVISE REJECT; do
+    printf '%s\n' "verdict=$vote" 'confidence=HIGH' 'summary=s' \
+      'fenced_output_path=' 'findings_block_begin' 'a finding' 'findings_block_end' >| "$txt"
+    for profile in $PROFILES; do
+      for reviewer in codex gemini opencode; do
+        parse_in "$profile" "$reviewer" "$txt"
+        [ "$status" -eq 0 ] || { echo "$profile $vote: $stderr"; return 1; }
+        [[ "$output" == *"[$reviewer] verdict=ERROR confidence=N/A"* ]] || { echo "$profile $vote: $output"; return 1; }
+        [[ "$output" == *"$reviewer"$'\tERROR\tN/A\t' ]]
+      done
     done
   done
 }
@@ -571,7 +574,7 @@ opencode_arm_in() {
 }
 
 @test "a quota-looking claude return is ERROR unless it is a real spawn failure" {
-  local profile txt="${BATS_TEST_TMPDIR}/ret.txt" minted=/tmp/council-claude-fenced-TESTFIXED.txt
+  local profile txt="${BATS_TEST_TMPDIR}/ret.txt" minted="$BATS_TEST_TMPDIR/claude-fenced.txt"
   # Prose that merely carries a confidence= key is a reviewer return, not an Agent error.
   printf '%s\n' 'confidence=HIGH' "You've hit your session limit, resets 3:40pm" >| "$txt"
   for profile in $PROFILES; do
@@ -1068,6 +1071,15 @@ SH
         [ "${lines[2]}" = "summary=Gemini quota exhausted — resets $eta" ] || { echo "${lines[2]}"; return 1; }
       done
     done
+  done
+}
+
+@test "agy with no zoneinfo withholds named zones but keeps unzoned reset times" {
+  local profile
+  export TZDIR="$BATS_TEST_TMPDIR/missing"
+  for profile in $PROFILES; do
+    agy_case "$profile" 1 'RESOURCE_EXHAUSTED resets 9am (America/New_York)' QUOTA_EXHAUSTED 'reset time not reported'
+    agy_case "$profile" 1 'RESOURCE_EXHAUSTED resets 9am' QUOTA_EXHAUSTED 'resets 9am'
   done
 }
 

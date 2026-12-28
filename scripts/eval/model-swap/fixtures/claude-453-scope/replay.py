@@ -73,7 +73,7 @@ class Replay:
         if missing:
             sys.exit("Missing tools: " + ", ".join(missing))
         for name in TOOLS:
-            (tools / name).symlink_to(found[name])
+            (tools / name).symlink_to(os.path.abspath(found[name]))
         self.env = {
             "PATH": f"{HERE}/bin:{tools}",
             "HOME": folder,
