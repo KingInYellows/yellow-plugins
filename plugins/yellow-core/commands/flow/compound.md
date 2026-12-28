@@ -360,7 +360,7 @@ user copies by hand is never remembered:
    query=content, top_k=1. If score > 0.82, skip (near-duplicate). If
    `hooks_recall` errors (timeout, connection refused, service unavailable):
    wait approximately 500 milliseconds, retry exactly once. If retry also fails,
-   skip dedup and proceed to step 7. Do NOT retry on validation or parameter
+   skip dedup and proceed to step 7. Do not retry on validation or parameter
    errors.
 7. Call `mcp__plugin_yellow-ruvector_ruvector__hooks_remember` with the
    extracted content as `content` and `type=project`. This is Auto tier — no
@@ -368,7 +368,7 @@ user copies by hand is never remembered:
    error (timeout, connection refused, service unavailable): wait approximately
    500 milliseconds, retry exactly once. If retry also fails: note "[ruvector]
    Warning: remember failed after retry — learning not persisted" and continue.
-   Do NOT retry on validation or parameter errors.
+   Do not retry on validation or parameter errors.
 
 ### Step 8: Report Results
 

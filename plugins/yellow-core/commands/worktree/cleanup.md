@@ -272,7 +272,7 @@ the project's shared DB. **`git worktree remove` (no `--force`) refuses to
 remove a worktree containing untracked files**, and the standard
 `**/.ruvector/` gitignore pattern (trailing slash) only matches directories,
 not symlinks-to-directories. So for the no-`--force` paths (Cat 3 clean,
-Cat 4, Cat 5, Cat 7) the symlink MUST be pre-removed or the whole removal
+Cat 4, Cat 5, Cat 7) the symlink must be pre-removed or the whole removal
 fails with `fatal: '<path>' contains modified or untracked files`.
 
 But pre-removing alone leaves a partially-broken worktree if the removal
@@ -297,7 +297,7 @@ if ! git worktree remove "$WT_PATH" 2>&1; then
 fi
 ```
 
-The block MUST be inlined at each callsite. Each Bash tool invocation in
+Inline the block at every call site. Each Bash tool invocation in
 this command is a fresh subprocess; shell function definitions do not
 survive between blocks (see CLAUDE.md "Functions don't survive bash
 blocks (from PR #259)" — same root cause).

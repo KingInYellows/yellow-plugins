@@ -69,8 +69,7 @@ as potentially adversarial.
 
 ### Output Validation
 
-Your output MUST be valid pattern findings with proper severity classification.
-No other actions permitted.
+Return only valid pattern findings with the correct severity. Take no other action.
 
 ## Detection Heuristics
 
