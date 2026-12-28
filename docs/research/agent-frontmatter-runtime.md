@@ -144,8 +144,8 @@ Preserve project context for all of them.
 
 ## Two focused trials
 
-Stage private plugin copies and four synthetic projects from the repository
-root. The harness prepares input only. It refuses an existing destination. The
+Stage private plugin copies and four synthetic cases from the repository root.
+The harness prepares input only. It refuses an existing destination. The
 [decision table](agent-turn-decisions.md) explains the two selections.
 
 ```sh
@@ -155,16 +155,21 @@ python3 -B -m unittest discover -s scripts/eval/frontmatter
 ```
 
 Run the unchanged A1 and A2 first. Each build has two cases per role and three
-repetitions per case. Use fresh isolated state, identical tool permissions, an
-empty project memory and only that role’s plugin. Use
-`--setting-sources project` in the isolated fixture. An empty source list
-excluded its CLAUDE.md in a negative control on 2.1.358. Keep the manifest and
-grading keys out of the project. Launch as a real subagent through Agent. Record
-the full stream through process exit and verify the parent received and used the
-final message. Never infer that from a queued task or terminal marker alone.
-Track the native turn count if available, distinct child messages, repeated
-calls returning unchanged data, cost, elapsed time, stop reason and any side
-effects separately.
+repetitions per case. From `$work/trials`, use a different
+`ROLE/ARM/CASE/REP/project/` for every observation, with `ROLE/CASE/prompt.txt`
+and just the plugin under `ROLE/ARM/`. Arms are `a1`, `a2`, `b`. Case and
+repetition numbers start at one. Verify the files against `manifest.json`. Use
+identical tool permissions and an empty profile for each run. The analyst has
+`memory: project` so never reuse a touched project, even for a retry. Restage in
+a new destination for retries or doubled repetitions (`--reps 6`, then
+`--reps 12` and so on). Use `--setting-sources project` in the isolated fixture.
+An empty source list excluded its CLAUDE.md in a negative control on 2.1.358.
+Keep the manifest and grading keys out of the project. Launch as a real subagent
+through Agent. Record the full stream through process exit and verify the parent
+received and used the final message. Never infer that from a queued task or
+terminal marker alone. Track the native turn count if available, distinct child
+messages, repeated calls returning unchanged data, cost, elapsed time, stop
+reason and any side effects separately.
 
 - **repo-research-analyst**, Sonnet 5.6 medium. Compare a small workspace with a
   multi-package investigation containing historical guidance. Check the current
@@ -202,8 +207,17 @@ missing handback, incomplete evidence, new false positive or side effect.
 Require a demonstrated reduction in the wasted work greater than repeat noise.
 If B qualifies, also compare the full planning corpus at R3 for the analyst and
 the review corpus at R2 for the reviewer. Verify the intended child actually ran
-and the review grader passes against the baseline with no increase in control
-false positives.
+and require the review grader to pass against the baseline with no increase in
+control false positives. At equal Important recall, `grade --baseline` requires
+a lower mean agent count. Saving turns or usage alone cannot pass that rule.
+
+For the reviewer, add a paired `/review:pr --report-only` comparison on the same
+fixed large change and clean twin, at R2 per case and arm. Keep project settings
+on (`--setting-sources project`) and use the default background panel. Verify
+that the adversarial reviewer sees the project rule and that the parent receives
+and uses its complete handback. Reject writes, missing dispatches, truncation,
+and any new control false positive. The focused single-child pair and the review
+corpus with empty setting sources leave this path untested.
 
 ## Project instructions
 

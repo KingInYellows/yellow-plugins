@@ -1,10 +1,14 @@
 import csv
 import hashlib
 import json
+import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import conductor_matrix as study  # noqa: E402
@@ -41,12 +45,19 @@ class ConductorTest(unittest.TestCase):
             study.stage(root)
             with self.assertRaises(FileExistsError):
                 study.stage(root)
-            hashes = json.loads((root / "plugins.json").read_bytes())
+            manifest = json.loads((root / "plugins.json").read_bytes())
+            self.assertEqual(manifest["commit"], subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], text=True, cwd=study.ROOT).strip())
+            hashes = manifest["arms"]
             self.assertEqual(hashes["A1"], hashes["A2"])
             self.assertEqual([k for k, v in hashes["A1"].items() if hashes["B"][k] != v],
                              [study.ROLE])
             for arm, files in hashes.items():
+                marketplace = json.loads((root / arm / ".claude-plugin/marketplace.json").read_bytes())
+                self.assertEqual({p["source"] for p in marketplace["plugins"]},
+                                 {"./yellow-core", "./yellow-research"})
                 for path, digest in files.items():
+                    self.assertNotIn("tests", Path(path).parts)
                     self.assertEqual(hashlib.sha256((root / arm / path).read_bytes()).hexdigest(),
                                      digest)
             conductor = (root / "A1" / study.ROLE).read_text()
@@ -60,6 +71,84 @@ class ConductorTest(unittest.TestCase):
                 plan = (root / "plans" / f"{case}.md").read_text()
                 self.assertEqual(plan.splitlines()[-1], question)
                 self.assertNotIn("Required evidence", plan)
+
+    def test_unstaged_edits_cannot_enter_any_arm(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "trial"
+            relative = "yellow-core/README.md"
+            committed = subprocess.check_output(["git", "show", f"HEAD:plugins/{relative}"],
+                                                cwd=study.ROOT)
+            # Reuse the repository's objects with a disposable working directory.
+            checkout = Path(tmp) / "checkout"
+            dirty = checkout / "plugins" / relative
+            dirty.parent.mkdir(parents=True)
+            dirty.write_bytes(b"uncommitted edit")
+            objects = subprocess.check_output(["git", "rev-parse", "--absolute-git-dir"],
+                                              cwd=study.ROOT, text=True).strip()
+            with patch.object(study, "ROOT", checkout), patch.dict(
+                os.environ, GIT_DIR=objects, GIT_WORK_TREE=str(checkout)
+            ):
+                study.stage(root)
+            for arm in study.MODELS:
+                self.assertEqual((root / arm / relative).read_bytes(), committed)
+
+    def test_refuses_nonregular_entries_in_the_enrolled_tree(self):
+        for kind in ("120000 blob", "160000 commit"):
+            entry = f"{kind} {'a' * 40}\tyellow-core/alias\0"
+            with self.subTest(kind=kind), patch.object(subprocess, "check_output", return_value=entry):
+                with self.assertRaisesRegex(ValueError, "regular"):
+                    list(study.plugin_files("a" * 40))
+
+    @staticmethod
+    def profile(root, arm):
+        profile = root / "profiles" / arm
+        rows = []
+        for name in ("yellow-core", "yellow-research"):
+            plugin = root / arm / name
+            version = json.loads((plugin / ".claude-plugin/plugin.json").read_bytes())["version"]
+            dest = profile / "plugins/cache/yellow-plugins" / name / version
+            shutil.copytree(plugin, dest)
+            rows.append({"id": name + "@yellow-plugins", "enabled": True, "scope": "user",
+                         "installPath": str(dest)})
+        return str(profile), rows
+
+    def test_preflight_binds_paths_and_exact_contents_even_for_identical_arms(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve() / "trial"
+            study.stage(root)
+            profiles = {arm: self.profile(root, arm) for arm in study.MODELS}
+            for arm, (profile, rows) in profiles.items():
+                with patch.dict(os.environ, CLAUDE_CONFIG_DIR=profile):
+                    self.assertEqual(study.check_profile(root, arm, rows), Path(rows[1]["installPath"]))
+            profile, rows = profiles["A1"]
+            with patch.dict(os.environ, CLAUDE_CONFIG_DIR=profile):
+                for other in (rows[:1], rows + rows[:1], profiles["A2"][1], profiles["B"][1],
+                              [rows[0], dict(rows[1], enabled=False)],
+                              [rows[0], dict(rows[1], scope="project")]):
+                    with self.subTest(rows=other), self.assertRaises(ValueError):
+                        study.check_profile(root, "A1", other)
+                with self.assertRaises(ValueError):
+                    study.check_profile(root, "A2", profiles["A2"][1])
+                with patch.object(study, "revision", return_value="f" * 40):
+                    with self.assertRaisesRegex(ValueError, "changed"):
+                        study.check_profile(root, "A1", rows)
+                installed = Path(rows[0]["installPath"])
+                file = installed / "README.md"
+                original = file.read_bytes()
+                file.write_bytes(b"edited")
+                self.assertRaisesRegex(ValueError, "digest", study.check_profile, root, "A1", rows)
+                file.unlink()
+                self.assertRaisesRegex(ValueError, "inventory", study.check_profile, root, "A1", rows)
+                file.symlink_to(root / "A1/yellow-core/README.md")
+                self.assertRaisesRegex(ValueError, "type", study.check_profile, root, "A1", rows)
+                file.unlink()
+                file.write_bytes(original)
+                extra = installed / "extra.md"
+                extra.touch()
+                self.assertRaisesRegex(ValueError, "inventory", study.check_profile, root, "A1", rows)
+                extra.unlink()
+                (root / "A1/yellow-research/README.md").write_bytes(b"edited")
+                self.assertRaisesRegex(ValueError, "digest", study.check_profile, root, "A1", rows)
 
     def test_disallow_short_runs(self):
         for reps in (0, 1, 2, 4, 9):

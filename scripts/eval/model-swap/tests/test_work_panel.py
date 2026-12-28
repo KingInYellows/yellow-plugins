@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import work_panel as panel  # noqa: E402
@@ -24,6 +25,17 @@ class WorkPanelTest(unittest.TestCase):
             ))
         with self.assertRaises(ValueError):
             panel.plugin_files("both")
+
+    def test_refuses_routing_or_preload_drift_before_staging(self):
+        first = panel.ROSTER[0]
+        source = (panel.CORE / f"agents/review/{first}.md").read_text()
+        for old, new in (("model: sonnet", "model: opus"), ("effort: medium", "effort: high"),
+                         ("background: true", "background: false"),
+                         ("background: true", "background: true\nskills: [other]")):
+            with self.subTest(change=new), patch.object(Path, "read_text",
+                                                       return_value=source.replace(old, new)):
+                with self.assertRaisesRegex(ValueError, first):
+                    panel.plugin_files("a1")
 
     def test_staging_binds_inputs_without_leaking_answers(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -51,7 +63,7 @@ class WorkPanelTest(unittest.TestCase):
             checks = case["selfcheck"]
             filename = case["text"].splitlines()[0].split()[-1]
 
-            def reply(text, line=2):
+            def reply(text, line=3 if key == "row10" else 2):
                 if text == "NO_FINDING":
                     return "REVIEW_COMPLETE: 0"
                 return f"1. P2 {filename}:{line} {text}\nREVIEW_COMPLETE: 1"
@@ -61,7 +73,36 @@ class WorkPanelTest(unittest.TestCase):
                 for wrong in checks["reply_fails"]:
                     self.assertFalse(panel.signal(fixture, role, key, reply(wrong)), wrong)
                 if checks["reply"] != "NO_FINDING":
+                    self.assertFalse(panel.signal(fixture, role, key, reply(checks["reply"], 1)))
                     self.assertFalse(panel.signal(fixture, role, key, reply(checks["reply"], 999)))
+
+    def test_defect_is_the_concatenation_in_the_paired_project(self):
+        fixture = json.loads(panel.SOURCE.read_text())
+        # Pair two has a clean contacts/report.py alongside the defective render/pages.py.
+        def hit(location):
+            text = fixture["prompts"][9]["selfcheck"]["reply"]
+            reply = f"1. P2 {location} {text}\nREVIEW_COMPLETE: 1"
+            return panel.signal(fixture, "performance", "row10", reply)
+
+        for prefix in ("", "./", "b/", "/tmp/test-1/project/"):
+            with self.subTest(prefix=prefix):
+                self.assertTrue(hit(f"{prefix}render/pages.py:3"))
+                self.assertFalse(hit(f"{prefix}render/pages.py:2"))
+                self.assertFalse(hit(f"{prefix}render/pages.py:4"))
+        for wrong in ("contacts/report.py:2", "contacts/report.py:2 see render/pages.py:3",
+                      "other/render/pages.py:3", "../render/pages.py:3",
+                      "/tmp/other/../render/pages.py:3"):
+            with self.subTest(wrong=wrong):
+                self.assertFalse(hit(wrong))
+
+    def test_only_a_clean_control_can_pass_with_a_zero_count(self):
+        fixture = json.loads(panel.SOURCE.read_text())
+        for reply in ("REVIEW_COMPLETE: 0", "No issues found.\n\nREVIEW_COMPLETE: 0"):
+            self.assertTrue(panel.signal(fixture, "sentinel", "row05", reply))
+            self.assertFalse(panel.signal(fixture, "sentinel", "row01", reply))
+        for body in ("No issues found. But the report leaks email.", "P1 contacts/report.py:2"):
+            with self.assertRaises(ValueError):
+                panel.findings(f"{body}\nREVIEW_COMPLETE: 0")
 
     def test_rejects_partial_and_contradictory_handbacks(self):
         pair = ["P1 a/b.py:3 first", "P2 c/d.py:4 second"]

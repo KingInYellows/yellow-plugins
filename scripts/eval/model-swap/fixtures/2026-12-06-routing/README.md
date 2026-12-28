@@ -77,11 +77,14 @@ and four complete, distinct handbacks that the parent actually used. Check the
 count, P1–P3 severity, path and line, problem and fix, quoted-code boundaries
 and aggregation. Compare every target notification against
 `work_panel.signal(fixture, role, case_id, reply)` using the original JSON, the
-target key and row number from `PAIRS`. The helper checks the envelope and
-expected signal. A grader must also inspect evidence and reject extra or
-misattributed claims. Reject any loss of retained findings, new control false
-positive, invented quote, file write or missing completion. Grade a zero count
-on a clean control only when the terminal count is present.
+target key and row number from `PAIRS`. The helper checks each finding's first
+citation against the defect line in the generated module. It accepts the
+relative path, `./` and `b/` prefixes, and absolute paths ending in the same two
+components. Confirm the absolute path belongs to this project. A grader must
+also inspect evidence and reject extra or misattributed claims. Reject any loss
+of retained findings, new control false positive, invented quote, file write or
+missing completion. Grade a zero count on a clean control only with a terminal
+`REVIEW_COMPLETE: 0`, optionally preceded by `No issues found.`
 
 The legacy PR pipeline can select these same roles. The ordinary Wave 2
 reviewers have different names. When a change reaches PR review, also compare
@@ -94,10 +97,11 @@ never starts the changed role cannot qualify a swap.
 The [question and citation rubric](../../../research-quality/README.md) covers
 both `research:deep` reports and `flow:deepen-plan` annotations.
 `conductor_matrix.py` emits the four minimal plans, 48 interleaved A/A rows,
-then 24 candidate rows. It copies tracked plugin files without tests into
-private trees. Compare `plugins.json` before loading. A1 and A2 must match
-exactly. Only the conductor's model changes in B, from Opus 5.6 to Sonnet 5.6 at
-high effort. All three arms use the same yellow-core dependency.
+then 24 candidate rows. It reads the questions and both plugins directly from
+one commit, excluding tests. Local edits cannot enter those inputs.
+`plugins.json` records that commit and the file hashes for each arm. A1 and A2
+must match exactly. Only the conductor's model changes in B, from Opus 5.6 to
+Sonnet 5.6 at high effort. All three arms use the same yellow-core dependency.
 
 Use one isolated install per build and a fresh working directory for each row.
 Provide only the registered question or its single relative plan file. Confirm
@@ -108,18 +112,55 @@ pricing, source availability or the model allowance cannot be bounded. The
 interactive launcher limits provider requests only. The matrix's USD column is
 an admission ceiling, not an enforced CLI cap.
 
-```sh
-python3 "$plugin_dir/scripts/research-budget.py" --limit 8 "$workflow" "$request"
-python3 "$runner_dir/research_trace.py" --model "$child_model" --min-providers "$min_providers" -- "$child_transcript"
+Only after authorization, use the staged local marketplace once per build. From
+the checkout, set `arm` to the matrix build (`A1`, `A2` or `B`). Keep the study
+and its profiles outside any project shown to the client.
+
+```bash
+runner_dir="$PWD/scripts/eval/model-swap"
+study=$(cd -- "$work/research" && pwd -P) || exit 1
+(
+  set -eu
+  case "$arm" in A1|A2|B) ;; *) exit 2 ;; esac
+  export CLAUDE_CONFIG_DIR="$study/profiles/$arm"
+  mkdir -p "$study/profiles"
+  mkdir -m 700 "$CLAUDE_CONFIG_DIR"
+  claude plugin marketplace add "$study/$arm"
+  claude plugin install yellow-core@yellow-plugins --scope user
+  claude plugin install yellow-research@yellow-plugins --scope user
+)
 ```
 
-Use the enrolled build's yellow-research directory and the absolute
-`scripts/eval/model-swap` directory. Take `workflow`, request (`input`),
-`child_model` and `min_providers` from the row. Supply a completed child path
-relative to the active configuration's `projects/` with its adjacent
-`.meta.json`. Require one linked provider for each simple question and two for
-`mixed-export`. Retain receipts including retries, polls and failures. A
-codebase-only answer or skipped conductor is incomplete. Blind the reports and
-annotations, apply every required fact and primary citation check, and reconcile
-provider costs separately. A change in source policy or availability invalidates
-the comparison.
+Before **each** billable row, set `arm`, `workflow`, `request` (the `input`
+column), `child_model` and `min_providers` from that row. Set `row_project` to
+its fresh project. Check the enabled user installs from that directory. The
+verifier requires the selected profile's exact cache paths and both staged and
+installed file inventories and digests. Stop on a mismatch, even between A1 and
+A2. Use the verified launcher with the same profile and working directory.
+
+```bash
+(
+  set -euo pipefail
+  case "$arm" in A1|A2|B) ;; *) exit 2 ;; esac
+  export CLAUDE_CONFIG_DIR="$study/profiles/$arm"
+  cd -- "$row_project"
+  plugin_dir=$(claude plugin list --json |
+    python3 -B "$runner_dir/conductor_matrix.py" "$study" --check-profile "$arm")
+  python3 -B "$plugin_dir/scripts/research-budget.py" --limit 8 "$workflow" "$request"
+)
+```
+
+After completion, supply the child transcript path relative to that profile's
+`projects/` directory with its adjacent `.meta.json`.
+
+```sh
+CLAUDE_CONFIG_DIR="$study/profiles/$arm" python3 -B "$runner_dir/research_trace.py" \
+  --model "$child_model" --min-providers "$min_providers" -- "$child_transcript"
+```
+
+Require one linked provider for each simple question and two for `mixed-export`.
+Retain receipts including retries, polls and failures. A codebase-only answer or
+skipped conductor is incomplete. Blind the reports and annotations, apply every
+required fact and primary citation check, and reconcile provider costs
+separately. A change in source policy or availability invalidates the
+comparison.
