@@ -1,0 +1,23 @@
+scripts/eval/brainstorm/README.md
+  s_1b0bf6cc6e2092::t_91e31d0f5eddaf 55-66
+scripts/eval/brainstorm/loopback.py
+  s_1b0bf6cc6e2092::t_340c9899569881 124,135-137,139-142,169-170,178,186-189,193-194,196-197,232-234,237-238,243,245
+scripts/eval/brainstorm/test_loopback.py
+  s_1b0bf6cc6e2092::t_7d3b3e5cc44f3c 1-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2a4ac05e17422f4102f6a3dd359183e16e45a0ae",
+  "prompts": {},
+  "sessions": {
+    "s_1b0bf6cc6e2092": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2be8b-38ce-7141-8488-91d2acd24c40",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
