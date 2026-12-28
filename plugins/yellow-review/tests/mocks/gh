@@ -37,6 +37,7 @@
 #   */activity?*                         MOCK_GH_MR_ACTIVITY (default []),
 #                                        MOCK_GH_MR_ACTIVITY_FAIL=1; the
 #                                        arguments go to mock_gh_activity_args
+#                                        MOCK_GH_MR_END_ACTIVITY after policy (JSON or timeout)
 #   */protection, */rules/branches/*     MOCK_GH_PROTECTION, MOCK_GH_RULES;
 #                                        MOCK_GH_PROTECTION_MAIN and
 #                                        MOCK_GH_RULES_MAIN override them for
@@ -131,6 +132,8 @@ emit_pages() {
 # below never capture them.
 case "$ALL_ARGS" in
   *"MergeReadyState"*)
+    # A test can invoke the gate more than once. Reset the policy marker.
+    if [ -n "${MOCK_GH_MR_END_ACTIVITY:-}" ]; then : >"${PAGE_STATE_DIR}/mock_gh_contents_args"; fi
     # check-merge-ready state query. MOCK_GH_MR_BODY is the whole response;
     # MOCK_GH_MR_FAIL=1|ratelimit simulates a failure.
     case "${MOCK_GH_MR_FAIL:-0}" in
@@ -174,6 +177,12 @@ case "$ALL_ARGS" in
   *"/activity?"*)
     # check-merge-ready's head branch activity (when the head arrived).
     printf '%s\n' "$ALL_ARGS" >"${PAGE_STATE_DIR}/mock_gh_activity_args"
+    # Model a push while the files and policy are being read.
+    if [ -n "${MOCK_GH_MR_END_ACTIVITY:-}" ] && [ -s "$PAGE_STATE_DIR/mock_gh_contents_args" ]; then
+      [ "$MOCK_GH_MR_END_ACTIVITY" != timeout ] || exit 124
+      printf '%s\n' "$MOCK_GH_MR_END_ACTIVITY"
+      exit 0
+    fi
     if [ "${MOCK_GH_MR_ACTIVITY_FAIL:-0}" = 1 ]; then
       printf 'gh: Not Found (HTTP 404)\n' >&2
       exit 1

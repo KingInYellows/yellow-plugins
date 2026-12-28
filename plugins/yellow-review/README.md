@@ -77,6 +77,15 @@ Linear.
 | `/review:triage`        | Re-verify a PR's review-findings ledger, then fix, dismiss, restore or skip each residual finding (`--non-interactive`, `--prune <PR#>`)                                                                                                                                                   |
 | `/review:merge-ready`   | Read-only merge gate: unresolved threads (outdated included), changes requested, CI, mergeability and pending P0-P2 ledger findings; ends with a `MergeReady:` line                                                                                                                        |
 
+### Merge approval timing
+
+For a `merge-approved` label to count, a listed human must add it by hand in a
+later second than the head reached the branch. `/review:merge-ready` checks
+branch activity again alongside its final head read. If the arrival changed or
+could not be verified, `head_time_unknown` means the label cannot prove
+approval. Check the script's diagnostic for the cause and retry. An approving
+review by a listed human on the head SHA still counts.
+
 ### Running unattended
 
 Every `/review:*` command declares `allowed-tools`, so when Claude invokes one

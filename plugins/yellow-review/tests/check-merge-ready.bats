@@ -13,7 +13,7 @@ setup() {
   export PATH="${BATS_TEST_DIRNAME}/mocks:${PATH}"
   unset MOCK_GH_MR_BODY MOCK_GH_MR_FAIL MOCK_GH_MRA_BODY MOCK_GH_MRA_FAIL \
     MOCK_GH_MR_POLICY MOCK_GH_MR_POLICY_FAIL MOCK_GH_MR_FILES MOCK_GH_MR_EVENTS_FAIL \
-    MOCK_GH_MR_ACTIVITY MOCK_GH_MR_ACTIVITY_FAIL
+    MOCK_GH_MR_ACTIVITY MOCK_GH_MR_ACTIVITY_FAIL MOCK_GH_MR_END_ACTIVITY
   ROOT="${BATS_TEST_TMPDIR}/plugin"
   mkdir -p "$ROOT/skills/pr-review-workflow/scripts" "$ROOT/lib"
   cp "$SRC" "$ROOT/skills/pr-review-workflow/scripts/check-merge-ready"
@@ -503,6 +503,10 @@ state_body() {
   body=$MOCK_GH_MRA_BODY
   MOCK_GH_MRA_BODY=$(jq -c '.data.repository.pullRequest |= (.headRepository.nameWithOwner = "forker/re.po" | .headRefName = "fix/a&b#1")' <<<"$body")
   run --separate-stderr "$SCRIPT" test/repo 7
+  [ "$status" -eq 3 ]
+  [ "$(jq -c .approval.missing <<<"$output")" = '["head_time_unknown"]' ]
+  MOCK_GH_MR_ACTIVITY=$(jq -c '.[0].ref = "refs/heads/fix/a&b#1"' <<<"$MOCK_GH_MR_ACTIVITY")
+  run --separate-stderr "$SCRIPT" test/repo 7
   [ "$status" -eq 0 ]
   [[ "$(cat "$BATS_TEST_TMPDIR/mock_gh_activity_args")" == *'repos/forker/re.po/activity?per_page=1&ref=refs%2Fheads%2Ffix%2Fa%26b%231'* ]]
   # A deleted fork, and a name that is not owner/repo.
@@ -842,7 +846,7 @@ $MOCK_GH_MR_EVENTS"
   config 'review_approval_gate: enforce'
   # A fraction on the label alone does not order it: the head time is cut to
   # the whole second.
-  for at in 2026-11-02T10:05:00Z 2026-11-02T10:05:00.900Z; do
+  for at in 2026-11-02T10:05:00Z 2026-11-02T10:05:00.900Z 2026-11-02T10:05:00.999999999Z; do
     PUSH_AT=2026-11-02T10:05:00Z \
       LABELS="[$(lb Test User "$at")]" with_files src/a.js
     run --separate-stderr "$SCRIPT" test/repo 7
@@ -910,6 +914,60 @@ $MOCK_GH_MR_EVENTS"
   run --separate-stderr "$SCRIPT" test/repo 7
   [ "$status" -eq 3 ]
   [ "$(jq -c .approval.missing <<<"$output")" = '["head_time_unknown"]' ]
+}
+
+@test "CLAUDE-519: the head leaves and returns during the check, invalidating the label" {
+  config 'review_approval_gate: enforce'
+  LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
+  # The policy read separates the original push from the return. All three
+  # head queries see the same commit.
+  export MOCK_GH_MR_END_ACTIVITY="[$(act 2026-11-02T10:06:00Z "$HEAD_SHA"),$(act 2026-11-02T10:05:30Z "$OLD_SHA" force_push)]"
+  run --separate-stderr "$SCRIPT" test/repo 7
+  [ "$status" -eq 3 ]
+  jq -e --arg h "$HEAD_SHA" '.head == $h and .verdict == "unknown" and .unknowns == ["approval"]
+    and .approval.humanApproval == null and .approval.missing == ["head_time_unknown"]' <<<"$output"
+  [[ "$stderr" == *"activity changed"* ]]
+}
+
+@test "CLAUDE-519: different activity IDs in the same second still mean a new arrival" {
+  config 'review_approval_gate: enforce'
+  LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
+  MOCK_GH_MR_ACTIVITY=$(jq -c '.[0].id = 10' <<<"$MOCK_GH_MR_ACTIVITY")
+  export MOCK_GH_MR_END_ACTIVITY
+  MOCK_GH_MR_END_ACTIVITY=$(jq -c '.[0].id = 12' <<<"$MOCK_GH_MR_ACTIVITY")
+  run --separate-stderr "$SCRIPT" test/repo 7
+  [ "$status" -eq 3 ]
+  jq -e '.approval.humanApproval == null and .approval.missing == ["head_time_unknown"]' <<<"$output"
+}
+
+@test "CLAUDE-519: missing, unreadable or timed-out final activity cannot confirm a label" {
+  config 'review_approval_gate: enforce'
+  LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
+  export MOCK_GH_MR_END_ACTIVITY
+  for MOCK_GH_MR_END_ACTIVITY in '[]' "[$(act bad "$HEAD_SHA")]" timeout; do
+    run --separate-stderr "$SCRIPT" test/repo 7
+    [ "$status" -eq 3 ]
+    jq -e '.approval.humanApproval == null and .approval.missing == ["head_time_unknown"]' <<<"$output"
+    [[ "$stderr" == *"activity"* ]]
+  done
+  [[ "$stderr" == *"timed out"*"final branch activity lookup"* ]]
+  # The timeout affects only the label. A review binds directly to the SHA.
+  REVIEWS="[$(rv APPROVED Test User "$HEAD_SHA")]" \
+    LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
+  run --separate-stderr "$SCRIPT" test/repo 7
+  [ "$status" -eq 0 ]
+  jq -e '.approval.humanApproval.via == "review" and .approval.missing == []' <<<"$output"
+}
+
+@test "CLAUDE-519: an unreadable arrival timestamp explains head_time_unknown" {
+  config 'review_approval_gate: enforce'
+  for at in nonsense 2026-02-31T10:01:00Z 2026-11-02T10:01:00+30:00; do
+    PUSH_AT=$at LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
+    run --separate-stderr "$SCRIPT" test/repo 7
+    [ "$status" -eq 3 ]
+    jq -e '.approval.humanApproval == null and .approval.missing == ["head_time_unknown"]' <<<"$output"
+    [[ "$stderr" == *"arrival time could not be read"* ]]
+  done
 }
 
 @test "CLAUDE-363: label evidence that cannot be evaluated is unknown, and a review still approves" {

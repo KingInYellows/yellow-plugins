@@ -63,24 +63,23 @@
 # branch (GitHub blocks self-approval, so the owner approves with the label;
 # humanApproval.via is review or label). GitHub reports whole seconds, so a
 # label from the same second may predate the push and is approval_stale. Only
-# the latest addition of the label counts, and only when the issue events API reports a listed
-# User as its actor with performed_via_github_app null: an addition made
-# through a GitHub App (an agent's GitHub tools acting as the owner) never
-# approves. A personal token used as the owner, gh included, carries no app
-# and is indistinguishable from the owner, so agents must never hold one for
-# this label. An approval or label from before the head only is
-# approval_stale; a label with no readable head time (the activity lookup
-# failed, or its newest push is not the head) is head_time_unknown;
-# label events that could not be read, or any change to the label whose time
-# does not parse, are label_events_unknown (a dropped event could hide a
-# removal), unless the label is not on the PR, which is a definite miss.
-# high needs the same plus a review on the head SHA
-# by a listed cross-lineage bot. freshReview is always null: the review
-# ledger records a head SHA per finding, not per run, and a clean run writes
-# no record, so nothing proves a fresh review of the head (missing token
-# fresh_review_unknown). Other missing tokens: approval_required,
-# approval_stale, cross_lineage_missing, head_time_unknown,
-# label_events_unknown, tier_unknown (the file list, the
+# the latest addition counts. The issue events API must report a listed User
+# as its actor with performed_via_github_app null. An addition through a
+# GitHub App (an agent's GitHub tools acting as the owner) never approves.
+# A personal token used as the owner, gh included, carries no app and is
+# indistinguishable from the owner, so agents must never hold one for this
+# label. An approval or label predating the current head is approval_stale.
+# An unreadable arrival time, a different newest push or a change in that
+# activity during the check leaves the label at head_time_unknown. Unreadable
+# label events or any change to the label whose time does not parse are
+# label_events_unknown (a dropped event could hide a removal), unless the
+# label is absent from the PR, which is a definite miss.
+# high needs the same plus a review on the head SHA by a listed cross-lineage
+# bot. freshReview is always null: the review ledger records a head SHA per
+# finding, not per run, and a clean run writes no record, so nothing proves a
+# fresh review of the head (missing token fresh_review_unknown). Other missing
+# tokens: approval_required, approval_stale, cross_lineage_missing,
+# head_time_unknown, label_events_unknown, tier_unknown (the file list, the
 # policy or the classification failed, or the head moved during the run;
 # required is then null and no other token is listed), reviews_unknown.
 # Config: yellow-plugins.local.md at the root of a checkout of <owner/repo>,
@@ -97,14 +96,12 @@
 # blocker but something unread), 2 usage. Every lookup failure exits 1 or 3
 # with a note on stderr, never with an empty stdout; with jq missing or no
 # temp directory the report keeps its shape with every field null.
-# Time bound: get-pr-comments (270 s deadline) and get-pr-blockers (up to
-# 360 s) run in the background while the foreground makes the state query
-# and, unless approval is off, five approval calls (reviews, the paginated
-# label events, the paginated file list, the policy, the final head re-read),
-# each under one rg_gh timeout (30 s by default, 60 s at most): 360 s at
-# most. The branch activity lookup runs beside the label events one and adds
-# nothing. The worst case stays about 370 s, inside the 420000 ms Bash tool
-# timeout merge-ready.md gives the call.
+# With timeout or gtimeout, get-pr-comments (270 s deadline), get-pr-blockers
+# (five calls at most, 300 s) and the foreground run in parallel. The latter
+# takes up to five rg_gh timeouts (30 s by default, 60 s at most) for state,
+# reviews, label events alongside activity, files and policy. After all three
+# finish, the final head and activity reads share one more 60 s window. That
+# leaves 60 s of the 420 s Bash budget for local work, including the ledger.
 
 set -eu
 
@@ -372,10 +369,8 @@ if [ "$APPROVAL_MODE" != off ] && [ "$GH_READY" = true ]; then
             # of the head repository's activity for the branch, which lists
             # every push, force push, creation and deletion. Commit dates,
             # check suites and force push events are not enough: none records
-            # a commit that left the branch and came back by a plain push. A newest entry that
-            # does not lead to the head, or a failed read, leaves the time
-            # unknown and the label cannot approve. The label must still be
-            # on the PR (removing it revokes the approval).
+            # a commit that left the branch and came back by a plain push.
+            # The label must still be on the PR (removing it revokes approval).
             ACTIVITY_URL=$(jq -er '.data.repository.pullRequest
                 | select((.headRepository.nameWithOwner | type == "string"
                           and test("\\A[A-Za-z0-9-]+/[A-Za-z0-9._-]+\\z"))
@@ -408,9 +403,10 @@ if [ "$APPROVAL_MODE" != off ] && [ "$GH_READY" = true ]; then
                 printf 'null' >"$WORK/events"
             fi
             wait "$ACTIVITY_PID" || ACT_RC=$?
-            if [ "$ACT_RC" -ne 0 ] || ! jq -c --arg h "$A_HEAD" '
-                  if type == "array" then .[0] else error("not a list") end
-                  | if .after == $h then .timestamp else null end' \
+            if [ "$ACT_RC" -ne 0 ] || ! jq -sc --arg h "$A_HEAD" --slurpfile pr "$WORK/approval.raw" '
+                  ("refs/heads/" + $pr[0].data.repository.pullRequest.headRefName) as $ref
+                  | if length == 1 and (.[0] | type == "array") then .[0][0] else error("bad activity") end
+                  | if .ref == $ref and .after == $h then .timestamp else null end' \
                 "$WORK/activity.raw" >"$WORK/arrival" 2>/dev/null; then
                 [ "$ACT_RC" -ne 124 ] || note "gh timed out after ${RG_GH_TIMEOUT}s on the branch activity lookup"
                 note "branch activity lookup failed; the head's arrival time is unknown: $(head -c 300 "$WORK/activity.err" | tr '\n' ' ')"
@@ -418,15 +414,23 @@ if [ "$APPROVAL_MODE" != off ] && [ "$GH_READY" = true ]; then
             elif [ "$(cat "$WORK/arrival")" = null ]; then
                 note "the newest activity on the head branch does not date the head; its arrival time is unknown"
             fi
-            # Every time becomes UTC epoch seconds. The fraction is kept for
-            # ordering events; the approval compares whole seconds.
+            # Sort by [UTC second, fractional digits] so a long fraction never
+            # rounds up into a later second. Round-trip the date because jq
+            # normalizes some impossible dates (Feb 31).
             jq -c --arg label "$APPROVAL_LABEL" --slurpfile ev "$WORK/events" --slurpfile arr "$WORK/arrival" '
               def utc: (capture("\\A(?<d>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?<f>\\.[0-9]+)?(?<z>Z|(?<s>[+-])(?<oh>[0-9]{2}):(?<om>[0-9]{2}))\\z") // null) as $m
                 | if $m == null then null
-                  else (try ((($m.d + "Z") | fromdateiso8601)
-                       - (if $m.z == "Z" then 0
-                          else (($m.oh | tonumber) * 3600 + ($m.om | tonumber) * 60) * (if $m.s == "+" then 1 else -1 end) end)
-                       + (if $m.f == null then 0 else ("0" + $m.f | tonumber) end)) catch null) end;
+                  elif $m.z != "Z" and (($m.oh | tonumber) > 23 or ($m.om | tonumber) > 59) then null
+                  else ($m.d + "Z") as $date
+                    | (try ($date | fromdateiso8601) catch null) as $epoch
+                    | if $epoch == null or ($epoch | todateiso8601) != $date then null
+                      else (if $m.z == "Z" then 0
+                            else (($m.oh | tonumber) * 3600 + ($m.om | tonumber) * 60)
+                              * (if $m.s == "+" then 1 else -1 end)
+                            end) as $offset
+                        | [$epoch - $offset, (($m.f // "")[1:] | sub("0+$"; ""))]
+                      end
+                  end;
               .data.repository.pullRequest as $p
               | (if ($p.labels.nodes | type) == "array"
                  then any($p.labels.nodes[]; type == "object" and .name == $label) else null end) as $present
@@ -438,6 +442,9 @@ if [ "$APPROVAL_MODE" != off ] && [ "$GH_READY" = true ]; then
                           else null end)}' "$WORK/approval.raw" >"$WORK/labels" 2>/dev/null \
               || { note "could not evaluate the label evidence; label approval unknown"
                    printf '{"headTime":null,"events":null,"failed":true}' >"$WORK/labels"; }
+            if [ "$(cat "$WORK/arrival")" != null ] && jq -e '.failed != true and .headTime == null' "$WORK/labels" >/dev/null; then
+                note "the head's arrival time could not be read from the activity timestamp"
+            fi
             if jq -e 'type == "array"' "$WORK/events" >/dev/null 2>&1 \
                 && jq -e '.failed != true and .events == null' "$WORK/labels" >/dev/null 2>&1; then
                 note "a label event time could not be read; label approval unknown while the label is on the PR"
@@ -490,6 +497,55 @@ elif [ "$APPROVAL_MODE" != off ]; then
     note "gh unavailable; tier and reviews unknown"
 fi
 
+wait "$THREADS_PID" || THREADS_RC=$?
+wait "$BLOCKERS_PID" || BLOCKERS_RC=$?
+
+# The head must not have moved while the evidence was read: re-read it last,
+# after the background lookups finish, and any change or failed read leaves
+# the approval unknown.
+if [ -n "$A_HEAD" ]; then
+    # The same SHA can leave and return between reads. For a potential
+    # label approval, confirm the newest activity alongside the final SHA.
+    FINAL_PID=""
+    if [ -n "$ACTIVITY_URL" ] && ! jq -e '.present != true or .headTime == null or (.events | length) == 0' \
+        "$WORK/labels" >/dev/null; then
+        rg_gh api "$ACTIVITY_URL" >"$WORK/final.raw" 2>"$WORK/final.err" &
+        FINAL_PID=$!
+    fi
+    H_RC=0
+    # shellcheck disable=SC2016
+    rg_gh api graphql -f owner="$OWNER" -f name="$NAME" -F "number=$PR_NUMBER" \
+        -f query='query MergeReadyHead($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) { headRefOid } } }' \
+        >"$WORK/head.raw" 2>"$WORK/head.err" || H_RC=$?
+    FINAL_RC=0
+    if [ -n "$FINAL_PID" ]; then wait "$FINAL_PID" || FINAL_RC=$?; fi
+    END_HEAD=""
+    [ "$H_RC" -ne 0 ] || END_HEAD=$(jq -r '.data.repository.pullRequest.headRefOid // empty' \
+        "$WORK/head.raw" 2>/dev/null) || END_HEAD=""
+    if [ "$END_HEAD" != "$A_HEAD" ]; then
+        note "the head moved or could not be re-read after the approval check; approval unknown"
+        TIER=unknown
+        printf 'null' >"$WORK/reviews"
+        printf 'null' >"$WORK/labels"
+    elif [ -n "$FINAL_PID" ]; then
+        if [ "$FINAL_RC" -ne 0 ] || ! jq -se --slurpfile first "$WORK/activity.raw" '
+              def push: {id, ref, after, timestamp};
+              length == 1 and (.[0] | type == "array")
+                and (.[0][0] | push) == ($first[0][0] | push)' "$WORK/final.raw" >/dev/null 2>&1; then
+            if [ "$FINAL_RC" -eq 124 ]; then
+                note "gh timed out after ${RG_GH_TIMEOUT}s on the final branch activity lookup"
+            elif [ "$FINAL_RC" -ne 0 ]; then
+                note "final branch activity lookup failed; the head's arrival time is unknown"
+            else
+                note "the newest branch activity changed or could not be verified; the head's arrival time is unknown"
+            fi
+            jq -c '.headTime = null' "$WORK/labels" >"$WORK/labels.new"
+            mv "$WORK/labels.new" "$WORK/labels"
+        fi
+    fi
+fi
+
 jq -n -c \
     --arg mode "$APPROVAL_MODE" --arg tier "$TIER" --arg policy "$POLICY" --arg head "$A_HEAD" \
     --arg owner "$OWNER" --slurpfile cfg "$WORK/acfg" --slurpfile rev "$WORK/reviews" \
@@ -524,7 +580,7 @@ jq -n -c \
     # Whole seconds: a label added in the second the head arrived may have
     # come before the push, so only a later second approves.
     | (if $ht == null or $lastadd == null or $lab[0].present != true then null
-       elif ($lbl | any(. == $lastadd)) and ($lastadd.t | floor) > ($ht | floor) then $lastadd
+       elif ($lbl | any(. == $lastadd)) and $lastadd.t[0] > $ht[0] then $lastadd
        else null end) as $lblhead
     | (if $r == null then null
        elif any($r[]; .author.__typename == "Bot" and ((.author.login // "") | norm | IN($bots[]))
@@ -557,28 +613,6 @@ jq -n -c \
       policy: null, required: null, humanApproval: null, extras: {crossLineage: null, freshReview: null},
       missing: (if $mode == "off" then [] else ["tier_unknown"] end)}' >"$WORK/approval"
 }
-
-wait "$THREADS_PID" || THREADS_RC=$?
-wait "$BLOCKERS_PID" || BLOCKERS_RC=$?
-
-# The head must not have moved while the evidence was read: re-read it last,
-# after the background lookups finish, and any change or failed read leaves
-# the approval unknown.
-if [ -n "$A_HEAD" ]; then
-    H_RC=0
-    rg_gh api graphql -f owner="$OWNER" -f name="$NAME" -F "number=$PR_NUMBER" \
-        -f query='query MergeReadyHead($owner: String!, $name: String!, $number: Int!) {
-  repository(owner: $owner, name: $name) { pullRequest(number: $number) { headRefOid } } }' \
-        >"$WORK/head.raw" 2>"$WORK/head.err" || H_RC=$?
-    END_HEAD=""
-    [ "$H_RC" -ne 0 ] || END_HEAD=$(jq -r '.data.repository.pullRequest.headRefOid // empty' "$WORK/head.raw" 2>/dev/null) || END_HEAD=""
-    if [ "$END_HEAD" != "$A_HEAD" ]; then
-        note "the head moved or could not be re-read after the approval check; approval unknown"
-        jq -c '.tier = "unknown" | .required = null | .humanApproval = null
-               | .extras = {crossLineage: null, freshReview: null} | .missing = ["tier_unknown"]' \
-            "$WORK/approval" >"$WORK/approval.new" && mv "$WORK/approval.new" "$WORK/approval"
-    fi
-fi
 
 # --- Threads: any non-zero exit (3 = truncated list) leaves them unknown ---
 THREADS_OK=false
