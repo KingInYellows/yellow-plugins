@@ -448,7 +448,7 @@ yellow_ruvector_reclaim_lock() {
 # reclaim above for any mkdir lock (the install lock, the model-cache lock).
 # Markers sit next to the lock and are pruned after 10 minutes.
 yellow_ruvector_reclaim_dir() {
-  local lock_dir="$1" expected="${2:-}" ino mt marker owner
+  local lock_dir="$1" expected="${2:-}" ino mt marker owner stamp
   # Cheap pre-check (no marker for a lock that is not stale).
   [ "$(cat "${lock_dir}/pid" 2>/dev/null)" = "$expected" ] || return 0
   case "$expected" in
@@ -487,8 +487,16 @@ yellow_ruvector_reclaim_dir() {
       # first could change mtime and admit a second reaper for this pid.
       rm -f -- ./pid ./start.* || exit 1
     else
-      # A late link wins atomically over rmdir, even after the last check.
-      rm -f -- ./start.*
+      # A paused claimant stamps its live PID before linking it. Keep that
+      # stamp even when no pid file is visible yet. A dead stamp can go.
+      for stamp in ./start.*; do
+        owner=${stamp#./start.}
+        case "$owner" in
+          ''|*[!0-9]*|0) ;;
+          *) yellow_ruvector_pid_alive . "$owner" && continue ;;
+        esac
+        rm -f -- "$stamp"
+      done
     fi
     if [ -e .decision ] && [ ! -e pid ]; then rm -f -- .decision; fi
   ) 2>/dev/null && rmdir -- "$lock_dir" 2>/dev/null || :
@@ -982,20 +990,37 @@ yellow_ruvector_warm_model() {
   # warm-up's own bound, so the caller's budget is never spent twice.
   local t0=$SECONDS
   yellow_ruvector_acquire_model_lock "${secs:-60}" || return 1
-  if [ -n "$secs" ]; then
-    secs=$(( secs - (SECONDS - t0) ))
-    [ "$secs" -ge 1 ] || { yellow_ruvector_release_model_lock; return 1; }
-  fi
   tmp=$(mktemp "${TMPDIR:-/tmp}/rv-warm.XXXXXX") || { yellow_ruvector_release_model_lock; return 1; }
-  if [ -n "$secs" ]; then
-    ( cd "${TMPDIR:-/tmp}" && yellow_ruvector_run_bounded "$secs" node "$entry" embed text "warmup" ) >"$tmp" 2>&1 &
-  else
-    ( cd "${TMPDIR:-/tmp}" && exec node "$entry" embed text "warmup" ) >"$tmp" 2>&1 &
-  fi
+  local lock i handed
+  lock=$(yellow_ruvector_model_lock_dir)
+  (
+    # The parent writes this job's PID to the empty output file only after
+    # handoff succeeds. Bound the wait in case the parent dies.
+    for ((i=0; i<100; i++)); do
+      [ -s "$tmp" ] && break
+      sleep 0.02
+    done
+    IFS= read -r handed < "$tmp" && [ "$handed" = "$(cat "$lock/pid")" ] || exit 1
+    exec >|"$tmp" 2>&1 || exit 1
+    cd "${TMPDIR:-/tmp}" || exit 1
+    if [ -n "$secs" ]; then
+      secs=$(( secs - (SECONDS - t0) ))
+      [ "$secs" -ge 1 ] || exit 1
+      yellow_ruvector_run_bounded "$secs" node "$entry" embed text "warmup"
+    else
+      exec node "$entry" embed text "warmup"
+    fi
+  ) 2>/dev/null &
   _YR_WARM_PID=$!
-  # The lock now names the download itself.
-  yellow_ruvector_handoff_pid "$(yellow_ruvector_model_lock_dir)" "$_YR_MODEL_LOCK" "$_YR_WARM_PID" 2>/dev/null \
-    && _YR_MODEL_LOCK=$_YR_WARM_PID
+  if yellow_ruvector_handoff_pid "$lock" "$_YR_MODEL_LOCK" "$_YR_WARM_PID" 2>/dev/null; then
+    _YR_MODEL_LOCK=$_YR_WARM_PID
+  fi
+  if [ "$_YR_MODEL_LOCK" != "$_YR_WARM_PID" ] || ! printf '%s\n' "$_YR_WARM_PID" >>"$tmp"; then
+    yellow_ruvector_stop_warm
+    rm -f -- "$tmp"
+    yellow_ruvector_release_model_lock
+    return 1
+  fi
   wait "$_YR_WARM_PID" 2>/dev/null
   _YR_WARM_PID=""
   out=$(cat "$tmp" 2>/dev/null); rm -f "$tmp"

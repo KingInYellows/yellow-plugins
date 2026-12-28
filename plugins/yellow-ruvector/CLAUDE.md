@@ -172,8 +172,10 @@ progress.
   lock. Install and model locks retain their directory names throughout
   stale recovery. On filesystems without hard links, a writer and a waiter
   reclaiming an empty PID compete to create `.decision` exclusively.
-  The hook transfers ownership through a pinned PID file. The MCP launcher
-  installs synchronously if the handoff fails.
+  An ownerless lock keeps a live claimant's process-start stamp. The hook
+  transfers ownership through a pinned PID file. The MCP launcher installs
+  synchronously if the handoff fails. The model download also waits for a
+  successful handoff and skips the cache if the lock has changed.
 - `session-start.sh` (SessionStart, 6s; ~60–90ms) — injects the recall a
   detached job saved at the previous session start
   (`<plugin data>/recall/<key>.json`, never in the worktree; keyed by physical

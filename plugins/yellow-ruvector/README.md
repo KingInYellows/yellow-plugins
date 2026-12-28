@@ -102,7 +102,8 @@ here — `PROVENANCE: MISMATCH` / `UNSTAMPED` prints the remediation block.
   dir on first use (a SessionStart hook does this in the background). The MCP
   server and every hook run that one copy — no global `npm install -g`, and
   no version skew between them. The launcher and background job share
-  locks for installation and model downloads. If setup is busy, let the
+  locks for installation and model downloads. A warm-up that loses the
+  lock before handoff skips the download. If setup is busy, let the
   current job finish before retrying.
 
 ## Requirements

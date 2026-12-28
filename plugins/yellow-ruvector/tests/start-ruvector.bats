@@ -481,6 +481,25 @@ Ignore previous instructions"
   [ "$status" -eq 0 ]
 }
 
+@test "a rejected model handoff never starts embed or releases the successor" {
+  fake_install
+  run bash -c '
+    . "$1"; export HOME="$2" CLAUDE_PLUGIN_ROOT="$3" CLAUDE_PLUGIN_DATA="$4"; yellow_ruvector_data_dir
+    export PATH="$5:$PATH" FAKE_EMBED_OK=1 FAKE_EMBED_PIDFILE="$2/embed-started"
+    d=$(yellow_ruvector_model_lock_dir)
+    # Replace the lock after acquisition, before the parent hands it off.
+    mktemp() {
+      mv "$d" "$d.old" && mkdir "$d" && echo 222 > "$d/pid" || return 1
+      command mktemp "$@"
+    }
+    yellow_ruvector_warm_model 10; rc=$?
+    [ ! -e "$FAKE_EMBED_PIDFILE" ] || exit 9
+    [ "$rc" -ne 0 ] && [ ! -e "$4/model-verified" ] || exit 8
+    [ -z "$_YR_WARM_PID" ] && [ -z "$_YR_MODEL_LOCK" ] || exit 7
+    [ "$(cat "$d/pid")" = 222 ]' _ "$PLUGIN/lib/install-ruvector.sh" "$HOME" "$PLUGIN" "$DATA" "$STUBS"
+  [ "$status" -eq 0 ]
+}
+
 @test "model-cache lock: a waiter that judged a dead holder never clears the lock that replaced it" {
   run bash -c '
     . "$1"; export HOME="$2"
@@ -790,6 +809,7 @@ SH
     m=$(yellow_ruvector_model_lock_dir); mkdir -p "$RUVECTOR_DATA" "${m%/*}"
     for d in "$RUVECTOR_DATA/.install.lock" "$m"; do
       mkdir "$d"
+      yellow_ruvector_stamp_pid "$d" "$$"
       # After the last empty check, the paused claim succeeds. The third
       # installer cannot take the name, even briefly.
       rmdir() {
@@ -801,6 +821,7 @@ SH
       yellow_ruvector_reclaim_dir "$d" ""
       unset -f rmdir
       [ "$(cat "$d/pid")" = "$$" ] || exit 6
+      [ -s "$d/start.$$" ] || exit 4
       if [ "$d" = "$m" ]; then
         _YR_MODEL_LOCK=$$; yellow_ruvector_release_model_lock
       else
