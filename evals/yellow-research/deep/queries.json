@@ -57,7 +57,7 @@
       "split": "train"
     },
     {
-      "q": "Validate plans/offline.md against our code and annotate that plan with research.",
+      "q": "My plan: cache reads in IndexedDB, queue writes, replay them on reconnect. Annotate these steps with research here in chat.",
       "trigger": false,
       "split": "train"
     },
@@ -72,12 +72,12 @@
       "split": "heldout"
     },
     {
-      "q": "Deepen our existing implementation plan at plans/queues.md with inline citations before coding.",
+      "q": "My plan: add a jobs table, poll it every second, retry three times. Add inline citations to these steps before I code.",
       "trigger": false,
       "split": "heldout"
     },
     {
-      "q": "Where in this local repository is the queue implementation? Search the code by meaning.",
+      "q": "Check a few sources on whether Postgres LISTEN/NOTIFY survives a failover and answer here in two sentences.",
       "trigger": false,
       "split": "heldout"
     }

@@ -1,7 +1,7 @@
 ---
 name: code-researcher
 # prettier-ignore
-description: "Answer library and framework questions with source-backed examples in context, without writing a file."
+description: "Answer library, framework and code pattern questions with source-backed examples in context, without writing a file."
 model: sonnet
 effort: medium
 memory: project

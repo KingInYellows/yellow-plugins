@@ -1,7 +1,7 @@
 ---
 name: research:code
 # prettier-ignore
-description: "Look up library usage, API examples or framework docs during development and answer inline without saving a file."
+description: "Find code examples, API patterns, library usage or framework docs during development. Answers inline without saving a file."
 argument-hint: '<topic or question>'
 allowed-tools:
   - Agent
