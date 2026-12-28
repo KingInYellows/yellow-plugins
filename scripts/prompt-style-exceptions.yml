@@ -26,7 +26,7 @@
     plugins/yellow-debt/agents/scanners/architecture-scanner.md:46: 24cb9673f4bc1512df56eb8e184ec1cbb0cf6396a9691c383c7c99dc42f25b0d
     plugins/yellow-debt/agents/scanners/complexity-scanner.md:48: 194049bed9cd822940605b4d5c537995ff27611ab59daad5d6891a1ca738f244
     plugins/yellow-debt/agents/scanners/duplication-scanner.md:48: c94fea185d741984e6e3c3558c8cccd875904427e356ec8cfd76c847735887a2
-    plugins/yellow-debt/agents/scanners/security-debt-scanner.md:46: 3c1ce90c5fedf665d047fc682bb696f7dfcfd3749ae137c5f1c3db63c1127bfa
+    plugins/yellow-debt/agents/scanners/security-debt-scanner.md:46: 37d9b58f68099a1a29c91c4a950f4ca8cdf301b0024e38bed176255a0e1a1c0e
     plugins/yellow-docs/agents/review/adversarial-document-reviewer.md:19: c21362d78d302dbf5673980f8d4c5994a6451a9f005e9f7a8ec43f260f594749
     plugins/yellow-docs/agents/review/coherence-reviewer.md:17: c7f56edac7a5ebf4be1ec0ae019df21ece3b951c2d69104d186b928568642c4c
     plugins/yellow-docs/agents/review/design-lens-reviewer.md:19: aa62e12a89417672138579c86f800485d903edc38521c3668cee9571f71abe1c
@@ -68,7 +68,7 @@
     plugins/yellow-debt/agents/scanners/architecture-scanner.md:48: 24cb9673f4bc1512df56eb8e184ec1cbb0cf6396a9691c383c7c99dc42f25b0d
     plugins/yellow-debt/agents/scanners/complexity-scanner.md:50: 194049bed9cd822940605b4d5c537995ff27611ab59daad5d6891a1ca738f244
     plugins/yellow-debt/agents/scanners/duplication-scanner.md:50: c94fea185d741984e6e3c3558c8cccd875904427e356ec8cfd76c847735887a2
-    plugins/yellow-debt/agents/scanners/security-debt-scanner.md:48: 3c1ce90c5fedf665d047fc682bb696f7dfcfd3749ae137c5f1c3db63c1127bfa
+    plugins/yellow-debt/agents/scanners/security-debt-scanner.md:48: 37d9b58f68099a1a29c91c4a950f4ca8cdf301b0024e38bed176255a0e1a1c0e
     plugins/yellow-review/agents/review/code-simplifier.md:47: 758f19d37785da7e6b85229048e9c8917b4f33990161c80801bf5d84c55361a0
     plugins/yellow-review/agents/review/comment-analyzer.md:45: bc84ecfdedd9845cead0077649331e7f4f30b95641c6af483e4fa588dd5aec04
     plugins/yellow-review/agents/review/pr-test-analyzer.md:55: 30df80293bccb21095bf57e3077bf1c1c008b00d3b7457e0d2604fdbde6b0302
