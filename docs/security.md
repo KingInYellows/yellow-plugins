@@ -170,6 +170,12 @@ export DEVIN_ORG_ID="your_org_id"                      # Enterprise Settings > O
 Never commit tokens to version control. The `.gitignore` already excludes `.env`
 files if you use one locally.
 
+The Devin PR fallback checks the authenticated GitHub user ID and exact comment
+body before accepting a previous post. A marker alone is public and can be
+copied. While a post is unresolved, an owner-only local record stores the user
+ID, draft identifier and a fingerprint of the target and redacted feedback. The
+draft itself still contains the redacted feedback.
+
 ### API key CLI (yellow-jules)
 
 yellow-jules has no MCP server. Its typed CLI reads one environment variable:

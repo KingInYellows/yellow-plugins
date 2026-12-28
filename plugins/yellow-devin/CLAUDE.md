@@ -112,9 +112,14 @@ installs that still bundle DeepWiki here.
   AskUserQuestion. The calling session asks the user and starts it again.
   Parallel sessions also need caller-owned `approved-subtasks:` text, with or
   without the marker.
-- **Messages and PR comments go through `scripts/devin-message.sh`**, which reads
-  the text from a file. Never put message text or review findings in a shell
-  command.
+- **Messages and PR comments go through `scripts/devin-message.sh`**, which
+  reads the text from a file. Never put message text or review findings in a
+  shell command. Sending, commenting and discarding share a lock on that file. A
+  successful message response must identify the session and its status. PR
+  comment calls also lock the target and redacted text across drafts.
+  Reconciliation requires the authenticated GitHub user ID, full body and
+  original marker. Preserve unresolved attempts. See the README for recovery
+  after a confirmed non-post or loss of the original draft directory.
 - **Never echo tokens** in error messages or debug output. Sanitize with:
   `sed 's/cog_[a-zA-Z0-9_-]*/***REDACTED***/g'`
 - **Never use curl `-v`, `--trace`, or `--trace-ascii`** — they leak auth
