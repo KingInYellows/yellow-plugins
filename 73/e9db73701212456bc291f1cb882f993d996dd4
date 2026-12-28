@@ -1,0 +1,45 @@
+.changeset/goal-blank-spend-status.md
+  s_1b0bf6cc6e2092::t_a1d84b89c0d4bb 1-6
+.changeset/goal-supervise-failed-signals.md
+  s_1b0bf6cc6e2092::t_727459e5f6dd1e 1-7
+docs/solutions/logic-errors/keep-supervising-after-a-failed-signal.md
+  s_1b0bf6cc6e2092::t_ce48c09c9f764c 1-33
+plugins/yellow-goal/CLAUDE.md
+  s_1b0bf6cc6e2092::t_fdcfc38035c631 80-84,95-99
+plugins/yellow-goal/README.md
+  s_1b0bf6cc6e2092::t_ec2e1b788b1550 45-47,66-70
+plugins/yellow-goal/dist/provider-process.js
+  s_1b0bf6cc6e2092::t_f018fa150b286e 27,45-48,76,120-124,126,128-130,133-136,146-149,165-167,176,181-183,190-201,206-208,231,253,279-283
+plugins/yellow-goal/dist/spend-watch.js
+  s_1b0bf6cc6e2092::t_5a8b07429dbf47 68-69,98,101-103,113-114
+plugins/yellow-goal/src/provider-process.ts
+  s_1b0bf6cc6e2092::t_93827998b24128 29,72-74,112-115,145,189-195,197-200,204-208,217-219,238-239,248,257-259,267-283,287-288,313,360,397-404
+plugins/yellow-goal/src/spend-watch.ts
+  s_1b0bf6cc6e2092::t_0825a78e939ac7 83-84,113,116-118,126,128
+plugins/yellow-goal/tests/cli-contract.test.ts
+  s_1b0bf6cc6e2092::t_f0730db1cda939 1139
+plugins/yellow-goal/tests/fixtures/fake-provider-engine.mjs
+  s_1b0bf6cc6e2092::t_4315fc3bc3abb2 697,725
+plugins/yellow-goal/tests/provider-process.test.ts
+  s_1b0bf6cc6e2092::t_17dc0a8c631a2f 2-4,9,13,25-28,32-33,323-339,341-343,345-405,407-420,422,424-456
+plugins/yellow-goal/tests/runtime-protocol.test.ts
+  s_1b0bf6cc6e2092::t_17efb146f0c162 11,1023-1066
+plugins/yellow-goal/tests/spend-watch.test.ts
+  s_1b0bf6cc6e2092::t_cee5d8d5e31b94 102-139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "73e9db73701212456bc291f1cb882f993d996dd4",
+  "prompts": {},
+  "sessions": {
+    "s_1b0bf6cc6e2092": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2be8b-38ce-7141-8488-91d2acd24c40",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
