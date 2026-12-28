@@ -1,0 +1,16 @@
+.changeset/parallel-session-test.md
+  h_12752a115bc0ea 1-6
+plugins/yellow-ruvector/tests/post-tool-use.bats
+  h_12752a115bc0ea 783-785
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "921ae1cefd4c6698718c35166705d21e08e3ab93",
+  "prompts": {},
+  "humans": {
+    "h_12752a115bc0ea": {
+      "author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
