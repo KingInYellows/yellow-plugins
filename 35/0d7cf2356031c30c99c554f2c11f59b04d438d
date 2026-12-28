@@ -1,0 +1,70 @@
+plugins/yellow-goal/CLAUDE.md
+  s_7920608f00723f::t_7cbd41f2926375 19-24
+plugins/yellow-goal/src/cli.ts
+  s_7920608f00723f::t_06fcae66c21b27 12,495-503,506-513
+  s_7920608f00723f::t_ef2f87de34631d 33-40
+  s_7920608f00723f::t_68bf0ee4f6d56a 514-515,517
+plugins/yellow-goal/src/runtime.ts
+  s_7920608f00723f::t_a054741b3d48c9 1468
+  s_7920608f00723f::t_dd25ddae063521 631,1197
+  s_7920608f00723f::t_ef2f87de34631d 411,1144,1367-1371
+docs/security.md
+  s_7920608f00723f::t_2316c7573c96ee 1327-1331
+plugins/yellow-goal/src/errors.ts
+  s_7920608f00723f::t_ef2f87de34631d 48,315,331-345,353-357
+  s_7920608f00723f::t_91ae41f5903934 314
+plugins/yellow-goal/tests/cli-contract.test.ts
+  s_7920608f00723f::t_25d2dbe7f614fe 465-479
+  s_7920608f00723f::t_d44019bbe1cb22 178-194
+  s_7920608f00723f::t_216ca6b13fa8cb 480-492,497-507,509-511
+  s_7920608f00723f::t_574ddb5f9122d9 493-496,508
+  s_7920608f00723f::t_bcfd6b87e7aee9 195,512
+plugins/yellow-goal/tests/runtime-protocol.test.ts
+  s_7920608f00723f::t_61c111b6425335 1006-1009
+  s_7920608f00723f::t_df2f0e7b4c69ca 1043-1045,1054-1057,1062-1064
+  s_7920608f00723f::t_216ca6b13fa8cb 251-269,1020,1024,1028,1031-1035,1042,1046-1053,1058-1061,1065-1071
+  s_3f49da3d52078b::t_e21657a13ce728 1072-1073
+plugins/yellow-goal/README.md
+  s_7920608f00723f::t_7cbd41f2926375 48-51
+plugins/yellow-goal/tests/errors.test.ts
+  s_7920608f00723f::t_574ddb5f9122d9 9-28
+plugins/yellow-goal/src/provider-process.ts
+  s_7920608f00723f::t_dd25ddae063521 17,51-52,79-82,87-88,94-95,98,100-102,125,247-251,267,271,333,344
+  s_7920608f00723f::t_ef2f87de34631d 268,270,272,330,332,334,341,343,345,362
+.changeset/goal-redact-run-errors.md
+  s_7920608f00723f::t_30322c758f21a9 1-6
+docs/solutions/logic-errors/goal-report-errors-after-spawn.md
+  s_7920608f00723f::t_d91e4d6f27e415 1-37
+plugins/yellow-goal/dist/cli.js
+  s_7920608f00723f::t_0ded54e4da705d 58-65,412-418,421-430,432
+plugins/yellow-goal/dist/errors.js
+  s_7920608f00723f::t_a7b9944f24e150 222-223,238-245,251-255
+plugins/yellow-goal/dist/provider-process.js
+  s_7920608f00723f::t_07d9f6c1b9c6e4 29,32,35,37,56,172,185-186,230,235,242
+plugins/yellow-goal/dist/runtime.js
+  s_7920608f00723f::t_a40becc81bb655 216,378,713,750,875-879,946
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "350d7cf2356031c30c99c554f2c11f59b04d438d",
+  "prompts": {},
+  "sessions": {
+    "s_3f49da3d52078b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bbd6-c9e8-77d1-841a-fbea14c6d9f5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    },
+    "s_7920608f00723f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2be6e-4f96-7450-9c67-51c4c562b974",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
