@@ -211,7 +211,8 @@ the reference.
   state. It checks and records; the command edits, commits and submits. When no
   remote is known to be the PRs' repository it still pins, with `doubt`, and
   refuses fixes. A delayed file list after a stop cannot establish which
-  files belong to the fix. Preserve those files. Verify SSH destinations
+  files belong to the fix. Preserve those files. A pre-checkout check can
+  retry a missed list without stopping the next branch. Verify SSH destinations
   separately when using local proxies or custom SSH commands
 - `review-report-only.js` — whether the active yellow-review supports
   `--report-only`; `/flow:work` Phase 5 skips the review unless it says so

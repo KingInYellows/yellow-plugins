@@ -242,7 +242,7 @@ const stagedFiles = () =>
 /**
  * Record names at the stop. A retry can see the user's later saves too.
  * Keep those candidates separate and never claim them as the fix's.
- * The caller saves this with the rest of the stop or finish state.
+ * The caller saves this with the stop or the first successful retry.
  */
 function recordLeftover(state, layer) {
   const error = problemOf(() => {
@@ -252,6 +252,9 @@ function recordLeftover(state, layer) {
         !layer.untracked.includes(file) && !state.uncertain?.includes(file)
     );
     state[key] = [...new Set([...(state[key] || []), ...added])];
+    // An implicit stop stays ready. Later finishes must not classify fresh
+    // saves against the baseline of the fix that already stopped.
+    if (layer.unlisted && layer.step === 'ready') layer.recoveredList = true;
   });
   if (error) layer.unlisted = error;
   else delete layer.unlisted;
@@ -1229,6 +1232,14 @@ function check(run, branch, files) {
     throw new Stop(
       `${stopped.branch} in the same stack stopped: ${stopped.reason}`
     );
+  // Recover missed lists before deciding whether another stack can start.
+  // A failed read must not permanently stop an unrelated pending branch.
+  for (const pending of state.layers) {
+    if (!pending.unlisted) continue;
+    const error = recordLeftover(state, pending);
+    if (error) return { status: 'STOP', branch, reason: error, retry: true };
+    save(state);
+  }
   const problem =
     layer.held ||
     treeProblem(state) ||
@@ -1451,7 +1462,23 @@ function finish(run) {
   const state = loadActive(run);
   // A fix that was left without a commit or a stop can have new files too.
   for (const l of state.layers)
-    if (l.step === 'ready' || l.unlisted) recordLeftover(state, l);
+    if (l.unlisted || (l.step === 'ready' && !l.recoveredList))
+      recordLeftover(state, l);
+  // Retire a name only after observing its absence. An ignored file or a
+  // replacement at the same path may still be the user's only copy.
+  if (state.uncertain?.length) {
+    const top = tryGit('rev-parse', '--show-toplevel');
+    if (top)
+      state.uncertain = state.uncertain.filter((file) => {
+        if (file.includes('\uFFFD')) return true;
+        try {
+          fs.lstatSync(path.join(top, file));
+          return true;
+        } catch (error) {
+          return error.code !== 'ENOENT';
+        }
+      });
+  }
   // A second read failure must not lose an unlisted marker before save().
   const problem = problemOf(() => treeProblem(state));
   const restack = [];
