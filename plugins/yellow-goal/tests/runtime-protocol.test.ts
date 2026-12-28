@@ -8,6 +8,7 @@
  * a synchronous handler. FAKE_PROVIDER_* knobs still travel through the
  * test-only `childEnvOverride` seam; production code never sets it.
  */
+import { ChildProcess } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -1018,6 +1019,50 @@ describe('runReal — deadline and child environment', () => {
       });
     }
   );
+
+  it('retains owned scratch and cancellation diagnostics until a failed kill is followed by close', async () => {
+    const controller = new AbortController();
+    const checked = expectGoalError(
+      runReal(
+        realDeps({ GOAL_GEN_SCRATCH: '' }),
+        realInput({
+          approvalPath: path.join(scratchBase, 'mode-wait.json'),
+          signal: controller.signal,
+        })
+      ),
+      'GOAL_PROTOCOL_TRANSPORT'
+    );
+    await waitUntilInvoked('run');
+    const tmp = readCapture().at(-1)?.env['TMPDIR'] as string;
+    const scratch = path.dirname(tmp);
+    let stopFixture: (() => void) | undefined;
+    const kill = vi
+      .spyOn(ChildProcess.prototype, 'kill')
+      .mockImplementationOnce(function (this: ChildProcess) {
+        stopFixture = () => this.kill('SIGTERM');
+        this.emit(
+          'error',
+          Object.assign(new Error('kill EPERM'), { code: 'EPERM' })
+        );
+        return false;
+      });
+    try {
+      controller.abort();
+      await sleep(0);
+      expect(kill).toHaveBeenCalledWith('SIGTERM');
+      expect(fs.existsSync(tmp)).toBe(true);
+    } finally {
+      kill.mockRestore();
+      stopFixture?.();
+    }
+    expect((await checked).toJson()).toMatchObject({
+      localCause: 'caller-cancelled',
+      retryable: false,
+      recoveryAction: expect.stringContaining('Do not retry'),
+      engineStderr: 'RUN_CANCELLED: the run was cancelled',
+    });
+    expect(fs.existsSync(scratch)).toBe(false);
+  });
 
   it('keeps the approved-run advice for an unexpected error', async () => {
     const original = new TypeError(

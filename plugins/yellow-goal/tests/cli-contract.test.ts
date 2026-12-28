@@ -1136,6 +1136,7 @@ describe('run-target-bound validation boundaries', () => {
   it.each([
     ['late-violation', 'timeout'],
     ['late-framing', 'timeout'],
+    ['late-blank-status', 'signal'],
     ['start-violation', 'signal'],
     ['over-budget', 'signal'],
     ['over-budget-bad-sequence', 'signal'],

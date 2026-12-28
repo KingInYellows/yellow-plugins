@@ -42,6 +42,9 @@ relative to the current directory. Evidence must stay outside the target.
 Start Claude from a common parent with the target in `target/` and the
 bundle and ledger in a separate `evidence/` directory. The preview checks
 both tool lists against the request.
+If a target-bound spend record has a missing or blank status, including
+Unicode whitespace, the bridge treats its cost as unknown and asks the engine
+to stop.
 No plugin command issues an approval. A subscription login alone does not
 guarantee included usage.
 
@@ -59,6 +62,11 @@ or a protocol. It never invokes `analyze` or `claude -p`, and never imports
 yellow-goal source. Every request probes the pinned artifact version before
 proceeding. The plugin version and engine version are independent release
 identities.
+
+If the engine cannot be stopped, the bridge keeps watching it until it
+exits. The command can stay open past its deadline if the operating system
+rejects both signals. Check the spend ledger and evidence bundle before
+considering another run. An approval may already have been consumed.
 
 ## See also
 
