@@ -311,19 +311,44 @@ Section 4 security directives.
 
 **Objective**: Execute comprehensive validation via `pnpm release:check`.
 
-- [ ] Run release check command
+- [ ] After the final candidate commit, confirm the clean HEAD matches the SHA
+      recorded in Section 1.1. Run the release check once and archive its output
+      and exit code with that SHA.
 
   ```bash
-  pnpm release:check
-  # Expected: All checks pass with exit code 0
+  (
+    set -e
+    clean_head() {
+      changes=$(git status --porcelain --untracked-files=normal) || return 1
+      [ -z "$changes" ] && git rev-parse --verify HEAD
+    }
+    sha=$(clean_head) || { echo 'A clean candidate is required.' >&2; exit 1; }
+    version=$(node -p "require('./package.json').version")
+    archive=".ci-artifacts/releases/v$version"
+    mkdir -p "$archive"
+    run=$(mktemp -d "$archive/$sha.XXXXXX")
+    log="$run/release-validation.log"
+    printf 'Validation log %s\n' "$log"
+    printf 'HEAD=%s\n' "$sha" > "$log"
+    rc=0
+    pnpm release:check >> "$log" 2>&1 || rc=$?
+    printf '\nrelease:check exit=%s\n' "$rc" >> "$log"
+    [ "$rc" -eq 0 ] || exit "$rc"
+    [ "$(clean_head)" = "$sha" ] || { echo 'Candidate changed.' >&2; exit 1; }
+    echo 'Candidate unchanged.' >> "$log"
+  )
   ```
+
+  Stop on any failure. Reuse the log only while HEAD is unchanged and the
+  working tree and index remain clean. Any new commit or uncommitted change
+  invalidates the evidence. Repeat validation on the final clean candidate.
 
 - [ ] **Linting**: No errors
   - Command: `pnpm lint`
   - Expected: ✅ ESLint exits 0
 
 - [ ] **Type Checking**: No type errors
-  - Command: `pnpm typecheck`
+  - Verify `pnpm typecheck` in the release log above.
   - Expected: ✅ TypeScript compilation succeeds across all packages
 
 - [ ] **Unit Tests**: All tests pass
@@ -335,7 +360,7 @@ Section 4 security directives.
   - Expected: ✅ 100% pass rate
 
 - [ ] **Schema Validation**: Schemas valid and examples pass
-  - Command: `pnpm validate:schemas`
+  - Verify `pnpm validate:schemas` (including doc counts) in the same log.
   - Expected: ✅ every validator in the chain exits 0
 
 - [ ] **Documentation Linting**: Markdown in changed docs is valid
@@ -381,17 +406,11 @@ focus.
 
 **Objective**: Archive validation outputs for audit trail.
 
-- [ ] Save release:check output
-
-  ```bash
-  pnpm release:check > release-validation-$(date +%Y%m%d-%H%M%S).log 2>&1
-  ```
-
-- [ ] Archive artifacts in `.ci-artifacts/releases/vX.Y.Z/`
-  ```bash
-  mkdir -p .ci-artifacts/releases/v$(node -p "require('./package.json').version")
-  mv release-*.log .ci-artifacts/releases/v$(node -p "require('./package.json').version")/
-  ```
+- [ ] Record the exact log path printed in Section 2.1 under
+      `.ci-artifacts/releases/vX.Y.Z/`. Verify the log shows exit code 0 and
+      ends with `Candidate unchanged.` Before signing off, confirm that
+      `git status --porcelain --untracked-files=normal` is still empty and
+      `git rev-parse HEAD` still matches the logged SHA.
 
 **Reference**: Section 4 directive - CI artifacts must be archived, Section 6
 metrics/observability.

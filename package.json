@@ -52,7 +52,7 @@
     "lint:plugins": "bash scripts/lint-plugins.sh",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md,yml,yaml}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,md,yml,yaml}\"",
-    "release:check": "pnpm run validate:schemas && pnpm run validate:versions && pnpm run validate:doc-counts && pnpm run typecheck && node scripts/validate-catalog-track.js",
+    "release:check": "pnpm run validate:schemas && pnpm run validate:versions && pnpm run typecheck && node scripts/validate-catalog-track.js",
     "changeset": "changeset",
     "apply:changesets": "changeset version && node scripts/sync-manifests.js",
     "version-packages": "pnpm run apply:changesets && node scripts/catalog-version.js patch && vitest run tests/integration/generate-manifests-characterization.test.ts -u",
