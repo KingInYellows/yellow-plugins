@@ -1,7 +1,7 @@
 ---
 name: devin-orchestrator
 # prettier-ignore
-description: "Have Devin implement an existing plan or spec with repeated review and fixes. For a single handoff use /devin:delegate."
+description: "Have Devin implement a plan, spec or task while Claude reviews and requests fixes. For a single handoff use /devin:delegate."
 model: inherit
 memory: project
 skills:
