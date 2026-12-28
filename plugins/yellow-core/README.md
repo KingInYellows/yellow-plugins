@@ -113,6 +113,12 @@ labels each recorded worktree `on branch`, `detached`, `moved`, `missing`,
 
 ## Statusline
 
+In Git Bash on Windows, use a full plugin directory such as
+`C:/Users/me/plugins/yellow-core`, without a final slash or backslash.
+`/setup:all` trims trailing separators but `/statusline:setup` can stop
+silently. Never use a bare drive such as `C:`. The stack provider lookup
+still needs a slash-prefixed path such as `/c/Users/me/plugins/yellow-core`.
+
 `/statusline:setup` copies a generated `yellow-statusline.py` into your Claude
 config directory. That copy does not change when yellow-core updates, so re-run
 `/statusline:setup` after an upgrade to pick up template fixes. The command

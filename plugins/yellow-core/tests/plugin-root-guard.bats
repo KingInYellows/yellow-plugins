@@ -6,6 +6,7 @@ bats_require_minimum_version 1.5.0
 
 setup() {
   SHELLS=(bash)
+  GUARDS=(0 1 2 3 4 5)
   if command -v zsh >/dev/null 2>&1; then
     SHELLS+=(zsh)
   else
@@ -20,7 +21,7 @@ setup() {
   mkdir -p "$ROOT/lib"
   printf 'printf "loaded %%s\\n" "$_setup_root"\n' > "$ROOT/lib/setup-all-dashboard.sh"
   : > "$ROOT/lib/statusline-settings.py"
-  cd "$WORK"
+  cd "$WORK" || return 1
 }
 
 # Print guard number $1 with $2 as the substituted plugin path. Guard 0 is
@@ -45,14 +46,17 @@ PY
 
 each_guard() { # $1 = path, $2 = expected status, $3 = expected output
   local shell index script
-  for index in 0 1 2 3 4 5; do
+  for index in "${GUARDS[@]}"; do
     script=$(guard "$index" "$1")
     for shell in "${SHELLS[@]}"; do
       run "$shell" -c "${SHELL_OS:+OSTYPE=$SHELL_OS; }$script"
       echo "$shell guard $index: $status $output"
       [ "$status" -eq "$2" ]
-      [[ "$output" == *"$3"* ]]
-      [ "$2" -eq 0 ] || [[ "$output" != *loaded* ]]
+      if [ "$2" -eq 0 ]; then
+        [ "$output" = "$3" ]
+      else
+        [[ "$output" == *"$3"* && "$output" != *loaded* ]]
+      fi
     done
   done
 }
@@ -61,6 +65,25 @@ each_guard() { # $1 = path, $2 = expected status, $3 = expected output
   SHELL_OS=msys
   each_guard 'C:\Users\a b\yellow-core' 0 'loaded C:/Users/a b/yellow-core'
   each_guard 'C:/Users/a b/yellow-core' 0 'loaded C:/Users/a b/yellow-core'
+}
+
+@test "setup trims trailing separators and rejects a bare drive" {
+  SHELL_OS=msys
+  # The five statusline guards still reject a final separator (CLAUDE-485).
+  GUARDS=(0)
+  each_guard 'C:\Users\a b\yellow-core\' 0 'loaded C:/Users/a b/yellow-core'
+  each_guard 'C:/Users/a b/yellow-core/' 0 'loaded C:/Users/a b/yellow-core'
+  each_guard "$ROOT/" 0 "loaded $ROOT"
+  each_guard 'C:' 1 'Unsupported plugin path: C:'
+}
+
+@test "a final slash or backslash cannot conceal a linked plugin root" {
+  SHELL_OS=msys
+  mv "$ROOT" "$ROOT-real"
+  ln -s yellow-core-real "$ROOT"
+  each_guard 'C:\Users\a b\yellow-core\' 1 ''
+  each_guard 'C:/Users/a b/yellow-core/' 1 ''
+  each_guard "$ROOT/" 1 ''
 }
 
 @test "a POSIX path still loads" {
