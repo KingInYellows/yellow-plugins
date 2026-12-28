@@ -1,7 +1,7 @@
 ---
 name: ruvector-conventions
 # prettier-ignore
-description: "Use when writing agents that need ruvector workflows, MCP tool names, schemas or error handling."
+description: "Use when ruvector commands or agents need workflows, MCP tool names, schemas or error handling."
 user-invocable: false
 ---
 

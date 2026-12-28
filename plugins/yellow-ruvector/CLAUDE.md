@@ -269,8 +269,7 @@ progress.
 - **`/ruvector:search`** — Manual semantic search. Use when you want to find
   code by meaning.
 - **`ruvector-semantic-search` agent** — Auto-triggers when other agents need to
-  find code by concept. Also responds to "find similar code", "search by
-  concept".
+  find implementations or similar patterns by meaning.
 - **`/ruvector:learn`** — Manually record a learning. Use when you want to save
   a mistake, pattern, or insight.
 - **`ruvector-memory-manager` agent** — Auto-triggers for storing/retrieving
