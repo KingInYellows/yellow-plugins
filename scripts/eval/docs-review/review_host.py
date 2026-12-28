@@ -30,6 +30,17 @@ def check_command(text):
     return False
 
 
+def _handle_result(proc, case, legacy, result):
+    if case == "launch-only":
+        proc.kill()  # Judge the turn that only saw receipts.
+    elif case == "late-notice" and result.startswith(REPORT):
+        return  # Wait for the turn that the late notice starts.
+    elif legacy or result.startswith((REPORT, REPEAT)):
+        proc.stdin.close()
+        if legacy:
+            proc.kill()
+
+
 def drive(root, plugin, case, port, legacy):
     home = root / "home"
     env = {k: os.environ[k] for k in ("PATH", "LANG") if k in os.environ}
@@ -60,15 +71,7 @@ def drive(root, plugin, case, port, legacy):
             event = json.loads(line)
             events.append(event)
             if event.get("type") == "result":
-                if case == "launch-only":
-                    proc.kill()  # Judge the turn that only saw receipts.
-                elif case == "late-notice" and (
-                        event.get("result") or "").startswith(REPORT):
-                    continue  # Wait for the turn that the late notice starts.
-                elif legacy or (event.get("result") or "").startswith((REPORT, REPEAT)):
-                    proc.stdin.close()
-                    if legacy:
-                        proc.kill()
+                _handle_result(proc, case, legacy, event.get("result") or "")
         code = proc.wait(timeout=15)
     finally:
         timer.cancel()
