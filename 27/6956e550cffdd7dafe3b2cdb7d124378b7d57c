@@ -1,0 +1,42 @@
+plugins/yellow-core/tests/fixtures/delegation-preview/plans/rows.md
+  s_e83ad8bc3f46ae::t_47a4709fe01106 1-2
+docs/codex-distribution.md
+  s_e83ad8bc3f46ae::t_47a4709fe01106 45,55-56
+plugins/yellow-core/README.md
+  s_e83ad8bc3f46ae::t_47a4709fe01106 229
+plugins/yellow-core/codex/skills/delegation-preview/SKILL.md
+  s_e83ad8bc3f46ae::t_280a3066f4645a 27-32,50-53
+plugins/yellow-core/references/coding-brief.md
+  s_e83ad8bc3f46ae::t_280a3066f4645a 49-52,64-67
+  s_e83ad8bc3f46ae::t_4c42f05625db64 63
+docs/commands-reference.md
+  s_e83ad8bc3f46ae::t_47a4709fe01106 93
+plugins/yellow-core/tests/fixtures/delegation-preview/plan.json
+  s_e83ad8bc3f46ae::t_47a4709fe01106 5-6
+plugins/yellow-core/skills/delegation-preview/SKILL.md
+  s_e83ad8bc3f46ae::t_eb3f42355f2c2c 29-30
+  s_e83ad8bc3f46ae::t_280a3066f4645a 31-34,52-55
+plugins/yellow-core/tests/delegation-preview.bats
+  s_e83ad8bc3f46ae::t_47a4709fe01106 110,233
+  s_e83ad8bc3f46ae::t_b9e78e8cdc8aea 242-273
+plugins/yellow-core/lib/delegation-preview.py
+  s_e83ad8bc3f46ae::t_d72fc994f17bfe 130,136-142,164,173-175,177,180-190,209-210,237-265,273-276,281,287-307,313,322-333,351
+  s_e83ad8bc3f46ae::t_ee736aa97d3329 89-111,114,116,118-120,123,127,157,160,163,167-168,176,178,234,317
+  s_e83ad8bc3f46ae::t_47a4709fe01106 230
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "276956e550cffdd7dafe3b2cdb7d124378b7d57c",
+  "prompts": {},
+  "sessions": {
+    "s_e83ad8bc3f46ae": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bb26-b097-7e70-bbe7-405334a3bf31",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
