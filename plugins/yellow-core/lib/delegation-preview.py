@@ -6,6 +6,7 @@ import re
 import shutil
 import stat
 import sys
+import unicodedata
 
 ROUTES = {"claude": ("codex", "antigravity"), "codex": ("claude", "antigravity")}
 NAMES = {"claude": "Claude Code", "codex": "Codex", "antigravity": "Antigravity"}
@@ -70,13 +71,19 @@ def unique_object(pairs):
 def checked(text):
     if not isinstance(text, str) or not text.strip():
         raise InvalidInput("Provide nonempty text or omit unknown fields.")
-    if re.search(
-        r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ud800-\udfff\ufeff]",
-        text,
+    if any(
+        char not in "\n\t" and unicodedata.category(char) in {"Cc", "Cf", "Cs", "Zl", "Zp"}
+        for char in text
     ):
         raise InvalidInput("Remove control or invisible characters.")
     if re.search(
-        r"(?i)-----BEGIN .*PRIVATE KEY|(?:password|token|api[_-]?key|secret)\s*[:=]\s*\S"
+        r"(?i)-----BEGIN .*PRIVATE KEY"
+        # Quoted keys always introduce data. For unquoted keys, distinguish
+        # assignments from empty shell defaults and common parameter types.
+        r"|(?:password|token|api[_-]?key|secret)"
+        r"""(?:["']\s*[:=]|\s*=|\s*:(?!-\})"""
+        r"(?![ \t]*(?:str|string|bytes)[ \t]*(?:[,;)\]\r\n]|$)))"
+        r"\s*\S"
         r"|\bauthorization\s*:\s*(?:basic|bearer)\s+\S"
         # Plain prose can name the scheme. Keep the stricter header rule above
         # and still reject unlabelled values made entirely of letters.
@@ -247,7 +254,8 @@ def choose_mode(request, answer):
     if answer not in (None, *MODES):
         raise InvalidInput("Expected advice or implementation.")
     mode = leading_mode(request)
-    alternatives = re.findall(r"\b(?:or|and(?:\s+then)?|then)\s+(\w+)", request)
+    # Leave the next word available as a conjunction in “, then review”.
+    alternatives = re.findall(r"(?:\b(?:or|and|then)\s+|[,;]\s*)(?=(\w+))", request)
     if not mode or any(ACTIONS.get(verb, mode) != mode for verb in alternatives):
         return answer
     return mode if answer in (None, mode) else None

@@ -252,7 +252,8 @@ refuse() {
 }
 
 @test "compound actions need one operator choice when the modes disagree" {
-  for action in 'plan and implement' 'investigate then fix' 'investigate and then implement'; do
+  for action in 'plan and implement' 'investigate then fix' 'investigate and then implement' \
+                'plan, implement and test' 'plan; implement' 'implement, then review'; do
     task=$(jq -nc --arg verb "$action" '{host:"codex",request:("Ask Claude Code to " + $verb + " the parser fix.")}')
     preview "$task"
     jq -e '.status == "needs-input" and .target == "claude" and .mode == null
@@ -314,6 +315,38 @@ refuse() {
     jq -e '.error | contains("Possible credential")' <<< "$output"
   done
   refuse '{"host":"codex","request":"Investigate","evidence":"Authorization: Bearer authentication"}'
+}
+
+@test "plan guards and parameter types pass without accepting quoted credential fields" {
+  printf '%s\n' 'Check the environment guard.' 'guard=${SERVICE_TOKEN:-}' 'def parse(token: str):' \
+    '  password: string;' > plans/usage.md
+  before=$(state)
+  preview '{"host":"claude","request":"Investigate the guard","plan":"plans/usage.md"}'
+  jq -e '.brief | contains("SERVICE_TOKEN") and contains("password: string")' <<< "$output"
+  for field in token password api_key secret; do
+    printf '{"%s": "fixture-do-not-echo"}\n' "$field" > plans/usage.md
+    before=$(state)
+    refuse '{"host":"claude","request":"Investigate the guard","plan":"plans/usage.md"}'
+    [[ "$output" != *fixture-do-not-echo* ]]
+  done
+}
+
+@test "common credential patterns stay out of the brief and diagnostics" {
+  for pattern in '-----BEGIN PRIVATE KEY-----' 'https://fixture:example@host.invalid' \
+                 'ghp_' 'github_pat_' 'token='; do
+    refuse "$(jq -nc --arg p "$pattern" '{host:"codex",request:"Investigate",evidence:($p + ("x" * 24))}')"
+    jq -e '.error == "Possible credential. Supply a redacted excerpt."' <<< "$output"
+  done
+}
+
+@test "a selected plan cannot conceal text in Unicode format characters" {
+  # Use UTF-8 bytes even in a C locale (soft hyphen, Arabic letter mark, tag A).
+  for invisible in $'\xc2\xad' $'\xd8\x9c' $'\xf3\xa0\x81\xa1'; do
+    printf 'unsafe%stext\n' "$invisible" > plans/rows.md
+    before=$(state)
+    refuse '{"host":"claude","request":"Investigate","plan":"plans/rows.md"}'
+    jq -e '.error | contains("invisible")' <<< "$output"
+  done
 }
 
 @test "malformed JSON, an unreadable plan and invalid UTF-8 in scope get distinct safe errors" {
