@@ -305,6 +305,12 @@ class ResearchTraceTest(unittest.TestCase):
         for expected, observed, accepted in (
             (BASELINE, BASELINE, True),
             (CANDIDATE, CANDIDATE, True),
+            ("claude-opus-5-6", "claude-opus-5-6", True),
+            ("claude-sonnet-5-6", "claude-sonnet-5-6", True),
+            ("claude-opus-5-6", BASELINE, False),
+            ("claude-sonnet-5-6", CANDIDATE, False),
+            (BASELINE, "claude-opus-5-6", False),
+            (CANDIDATE, "claude-sonnet-5-6", False),
             (BASELINE, "claude-opus-4-6", False),
             (CANDIDATE, "claude-sonnet-4-6", False),
             (CANDIDATE, "claude-sonnet-5-5-variant", False),
