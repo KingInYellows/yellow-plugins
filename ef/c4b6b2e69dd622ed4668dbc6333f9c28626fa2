@@ -1,0 +1,48 @@
+.changeset/guard-morph-install-lock.md
+  h_12752a115bc0ea 1-6
+.changeset/guard-ruvector-install-lock.md
+  h_12752a115bc0ea 1-6
+docs/security.md
+  h_12752a115bc0ea 1653-1658
+docs/solutions/logic-errors/install-lock-reclaim-late-pid.md
+  h_12752a115bc0ea 1-33
+plugins/yellow-morph/CLAUDE.md
+  h_12752a115bc0ea 110-118
+plugins/yellow-morph/README.md
+  h_12752a115bc0ea 55-58
+plugins/yellow-morph/hooks/scripts/prewarm-morph.sh
+  h_12752a115bc0ea 99,108-118
+plugins/yellow-morph/lib/install-morphmcp.sh
+  h_12752a115bc0ea 104,107,115-118,125-127,131,133,135,144-147,168-186,266-267,270,273-277
+plugins/yellow-morph/scripts/start-morph.sh
+  h_12752a115bc0ea 50-51
+plugins/yellow-morph/tests/install-lock.bats
+  h_12752a115bc0ea 1-88
+plugins/yellow-ruvector/CLAUDE.md
+  h_12752a115bc0ea 172-176
+plugins/yellow-ruvector/README.md
+  h_12752a115bc0ea 104-106
+plugins/yellow-ruvector/hooks/scripts/prewarm.sh
+  h_12752a115bc0ea 73,93,106
+plugins/yellow-ruvector/lib/install-ruvector.sh
+  h_12752a115bc0ea 313-315,321,325-335,338-339,341,343-360,451,471-491,493-494,997
+plugins/yellow-ruvector/tests/prewarm.bats
+  h_12752a115bc0ea 93-94,131-144
+plugins/yellow-ruvector/tests/start-ruvector.bats
+  h_12752a115bc0ea 787,789-791,793-799,802-828,830,834,836-858,900
+tests/shell-compat/drivers/yellow-morph--install-morphmcp.sh
+  h_12752a115bc0ea 58,64,96,141,147
+tests/shell-compat/tier4-libraries.bats
+  h_12752a115bc0ea 215-216,218
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "efc4b6b2e69dd622ed4668dbc6333f9c28626fa2",
+  "prompts": {},
+  "humans": {
+    "h_12752a115bc0ea": {
+      "author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
