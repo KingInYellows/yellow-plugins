@@ -823,6 +823,8 @@ ledger and is never pushed.
 Stop writes the redacted transcript entry and the size mark in turn to an
 owner-only file under `compound-staging/capture-marks/<session>.lock/.publish.<pid>/`.
 Reclaiming the lock removes the source path for either pending rename.
+Publication uses a rename that fails across filesystems so a drain cannot
+claim a partially copied entry.
 SessionStart deletes interrupted capture temp files older than an hour.
 
 ### Jev Shadow Pre-Filter (yellow-core)

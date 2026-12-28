@@ -395,11 +395,12 @@ _dialogue() {
 
 @test "a Stop capture past the stale limit leaves its successor's lock, entry and mark alone" {
   export LIB="$BATS_TEST_DIRNAME/../lib/compound-staging.sh"
-  export REAL_MV
+  export REAL_MV REAL_NODE
+  REAL_NODE="$(command -v node)"
   REAL_MV="$(command -v mv)"
   # Interrupt each final rename in turn, after any ownership check.
   mkdir "$PROJECT_DIR/bin"
-  cat > "$PROJECT_DIR/bin/mv" <<'SH'
+  cat > "$PROJECT_DIR/bin/node" <<'SH'
 #!/usr/bin/env bash
 set -eu
 if [ "${!#}" = "$DEST" ]; then
@@ -412,9 +413,9 @@ if [ "${!#}" = "$DEST" ]; then
   printf '9999' > "$MARK"
   printf 'NEW' > "$PENDING"
 fi
-exec "$REAL_MV" "$@"
+exec "$REAL_NODE" "$@"
 SH
-  chmod +x "$PROJECT_DIR/bin/mv"
+  chmod +x "$PROJECT_DIR/bin/node"
   printf '%s\n' '{"type":"user","message":{"role":"user","content":"OLD"}}' > "$TRANSCRIPT_FILE"
   . "$LIB"
   for phase in pending mark; do

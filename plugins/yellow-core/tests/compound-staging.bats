@@ -882,15 +882,38 @@ EOF
   done
 }
 
+@test "a cross-device capture cannot overwrite the pending entry by copying" {
+  [ -w /dev/shm ] || skip "no writable /dev/shm"
+  [ "$(stat -c %d /dev/shm)" != "$(stat -c %d "$STAGING_TEST_ROOT")" ] || skip "need two filesystems"
+  pending=$(mktemp -d /dev/shm/compound-staging.XXXXXXXX)
+  printf '%s' OLD > "$pending/session.jsonl"
+  cs_lock_take "$STAGING_TEST_ROOT/.lk" capture
+  run cs_atomic_jsonl_write "$pending/session.jsonl" NEW "$STAGING_TEST_ROOT/.lk"
+  saved=$(cat "$pending/session.jsonl")
+  rm -f "$pending/session.jsonl"
+  rmdir "$pending"
+  [ "$status" -ne 0 ]
+  [ "$saved" = OLD ]
+  [ ! -e "$STAGING_TEST_ROOT/.lk/.publish.$$/entry.tmp" ]
+}
+
 @test "restoring a lock never nests it inside the lock of a caller that took the name" {
   l="$STAGING_TEST_ROOT/.lk"
+  # The capture directory may be created in a later second than .owner.
+  mkdir "$STAGING_TEST_ROOT/bin"
+  cat > "$STAGING_TEST_ROOT/bin/mkdir" <<'EOF'
+#!/bin/sh
+case "$3" in .publish.*) touch -t 202001010000 .owner ;; esac
+exec /bin/mkdir "$@"
+EOF
+  chmod +x "$STAGING_TEST_ROOT/bin/mkdir"
   for flavor in gnu bsd; do
     cs_lock_take "$l.drop.1"
     # The name is taken between the restore's check and its rename.
     mv() {
       [ -e "$l" ] || { [ "$flavor" = bsd ] && [ "$1" = -T ]; } || {
-        cs_lock_take "$l"
-        cs_lock_id "$l" > "$STAGING_TEST_ROOT/holder-id"
+        PATH="$STAGING_TEST_ROOT/bin:$PATH" cs_lock_take "$l" capture
+        printf '%s' "$CS_LOCK_ID" > "$STAGING_TEST_ROOT/holder-id"
         sleep 1.1
       }
       [ "$flavor" = gnu ] || [ "$1" != -T ] || return 1
@@ -899,10 +922,13 @@ EOF
     run _cs_lock_restore "$l.drop.1" "$l"
     unset -f mv
     [ "$status" -eq 1 ]
-    [ "$(ls -A "$l")" = .owner ]
+    [ -f "$l/.owner" ]
+    [ -d "$l/.publish.$$" ]
+    [ ! -e "$l/.lk.drop.1" ]
     # The holder can still release its lock by id.
     [ "$(cs_lock_id "$l")" = "$(cat "$STAGING_TEST_ROOT/holder-id")" ]
-    rm -rf "$l" "$l.drop.1"
+    cs_lock_drop "$l" "$(cat "$STAGING_TEST_ROOT/holder-id")"
+    rm -rf "$l.drop.1"
   done
 }
 

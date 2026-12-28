@@ -361,7 +361,9 @@ PreCompact 3s (`catalog/plugins/yellow-core.json`).
   not publish. A capture that cannot take the per-session lock within five
   seconds also skips publishing. Stop renames its entry and mark from
   `.publish.<pid>/` inside the lock. Moving a stale lock away invalidates
-  those source paths. Save `CS_LOCK_ID` when taking a lock and pass it to
+  those source paths. Keep the lock and destination on the same filesystem.
+  Node.js `renameSync` fails across mounts without publishing a partial copy.
+  Save `CS_LOCK_ID` when taking a lock and pass it to
   `cs_lock_drop`. A missing or empty ID fails closed. The marks share the
   7-day TTL.
 - **A failed dialogue filter stages nothing.** The Stop capture keeps only

@@ -255,7 +255,9 @@ Three hooks run automatically once the plugin is enabled:
 - **Stop** — captures the last user and assistant records of the session
   transcript into that queue, skipping a session with none. If a newer
   capture takes over a stale lock, the old capture can no longer replace
-  the newer entry or release its lock. With
+  the newer entry or release its lock. Keep `capture-marks/` and `pending/`
+  on one filesystem. Stop uses Node.js to rename each file and skips the
+  write if Node.js is unavailable or the rename would cross a mount. With
   `COMPOUND_JEV_PREFILTER=shadow` and `TYPESAFE_API_KEY` set, it also asks
   TypeSafe's Jev model whether the session looks worth keeping and logs the
   latest answer per session under `jev-shadow/` without changing what is queued. This sends

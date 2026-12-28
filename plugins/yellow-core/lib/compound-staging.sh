@@ -15,7 +15,7 @@
 #   - Sourced library only — never invoked as a script.
 #   - Functions exit non-zero on failure but do not abort the caller via set -e.
 #   - Never echoes secrets; cs_redact_secrets is the gate before any disk write.
-#   - All disk writes are atomic (sibling tmp + rename in same filesystem).
+#   - Publish complete files by rename on the same filesystem.
 #
 # Note: this file MUST NOT set top-level shell options (no `set -e`, `set -u`,
 # `set -o pipefail`) — doing so changes the caller's hook semantics and can
@@ -53,7 +53,10 @@ cs_lock_take() {
     if [ "$2" = capture ]; then
       mkdir -m 700 ".publish.$3" || { rm -f .owner; exit 1; }
     fi
+    # A BSD restore race resets directory mtime from .owner. Record
+    # the final mtime after mkdir without recreating a removed owner.
     if [ -e .owner ] && [ . -ef "$d" ] &&
+       { [ "$2" != capture ] || touch -c -r . .owner; } &&
        id=$(stat -c "%i-%Y" . 2>/dev/null || stat -f "%i-%m" . 2>/dev/null) &&
        [ -n "$id" ]; then
       printf "%s" "$id"
@@ -224,12 +227,21 @@ cs_atomic_jsonl_write() {
   chmod 700 -- "$dir" 2>/dev/null || true
   local tmp="${dest}.tmp.$$"
   # Never recreate the work directory. If this capture lost its lock even
-  # immediately before mv, its source file is no longer at this path.
+  # immediately before rename, its source file is no longer at this path.
   [ -z "${3:-}" ] || tmp="$3/.publish.$$/entry.tmp"
   # Subshell scopes umask to the write only; sibling shell state untouched.
   ( umask 077; printf '%s' "$content" >| "$tmp" ) 2>/dev/null \
     || { rm -f -- "$tmp" 2>/dev/null; return 1; }
-  mv -- "$tmp" "$dest" 2>/dev/null || { rm -f -- "$tmp" 2>/dev/null; return 1; }
+  if [ -n "${3:-}" ]; then
+    # pending/ may be mounted separately. Never let mv fall back to
+    # copying a partial entry into a path the drain can already claim.
+    node -e 'require("node:fs").renameSync(process.argv[1], process.argv[2])' \
+      -- "$tmp" "$dest" 2>/dev/null && return 0
+  else
+    mv -- "$tmp" "$dest" 2>/dev/null && return 0
+  fi
+  rm -f -- "$tmp" 2>/dev/null
+  return 1
 }
 
 # Redact secrets from stdin, write to stdout.
