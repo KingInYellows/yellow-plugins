@@ -282,6 +282,56 @@ refuse() {
   done
 }
 
+@test "read-only requests with a negated edit action never select implementation" {
+  for request in 'Change nothing; investigate the failure.' 'Change no files, review the parser.' \
+                 'Implement nothing. Explain the result.' 'Ask Codex to change nothing and investigate.'; do
+    task=$(jq -nc --arg r "$request" '{host:"claude", target:"codex", request:$r}')
+    preview "$task"
+    jq -e '.mode == "advice" and .status == "preview"' <<< "$output"
+    preview "$(jq -c '.mode="implementation"' <<< "$task")"
+    jq -e '.mode == null and .status == "needs-input"' <<< "$output"
+  done
+  preview '{"host":"claude","request":"Implement no-op handling."}'
+  jq -e '.mode == "implementation"' <<< "$output"
+}
+
+@test "ordinary risk and task names pass while a standalone credential pattern fails closed" {
+  cp plans/rows.md plans/risk-tiered-review-pipeline.md
+  before=$(state)
+  preview '{"host":"codex","request":"Investigate task-selection-behavior","plan":"plans/risk-tiered-review-pipeline.md"}'
+  jq -e '.brief | contains("risk-tiered-review-pipeline.md")' <<< "$output"
+  refuse "$(jq -nc '{host:"codex",request:"Investigate",evidence:("example: sk-" + ("x" * 20))}')"
+  jq -e '.error | contains("Possible credential")' <<< "$output"
+}
+
+@test "malformed JSON, an unreadable plan and invalid UTF-8 in scope get distinct safe errors" {
+  refuse '{"host":'
+  jq -e '.error | contains("JSON")' <<< "$output"
+  refuse '{"host":"codex","request":"Investigate","plan":"private-name.md"}'
+  jq -e '.error | contains("plan") and (contains("private-name") or contains("JSON") | not)' <<< "$output"
+  printf 'Intro\nhidden text \xff\nEnd\n' > plans/rows.md
+  before=$(state)
+  refuse '{"host":"codex","request":"Investigate","plan":"plans/rows.md","lines":[2,2]}'
+  jq -e '.error | contains("UTF-8") and (contains("hidden") | not)' <<< "$output"
+}
+
+@test "text previews match JSON for a named task and a picker, and reject unknown arguments" {
+  for input in chat plan; do
+    preview "$(cat "$fixtures/$input.json")"
+    brief=$(jq -r '.brief' <<< "$output")
+    question=$(jq -r '.question // empty' <<< "$output")
+    run env -i PATH="$tools" HOME="$BATS_TEST_TMPDIR" "$python" -I -B \
+      "$runtime/delegation-preview.py" < "$fixtures/$input.json"
+    [ "$status" = 0 ]
+    [[ "$output" == "Preview only | "*"$brief"* ]]
+    [[ "$output" == *"$question" ]]
+  done
+  run env -i PATH="$tools" HOME="$BATS_TEST_TMPDIR" "$python" -I -B \
+    "$runtime/delegation-preview.py" --unknown < /dev/null
+  [ "$status" = 2 ]
+  jq -e '.status == "invalid" and (.error | startswith("Usage:"))' <<< "$output"
+}
+
 @test "malformed envelopes, hidden characters and excessive text fail without echo or truncation" {
   refuse '{"host":"codex"}'
   refuse '{"host":"codex","request":false}'

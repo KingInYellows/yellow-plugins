@@ -78,7 +78,7 @@ def checked(text):
     if re.search(
         r"(?i)-----BEGIN .*PRIVATE KEY|(?:password|token|api[_-]?key|secret)\s*[:=]\s*\S"
         r"|(?:bearer|authorization:\s*basic)\s+[a-z0-9._+/=-]{8,}"
-        r"|(?:gh[pousr]_|github_pat_|sk-)[\w-]{16,}"
+        r"|(?:gh[pousr]_|github_pat_|\bsk-)[\w-]{16,}"
         r"|https?://[^/\s]+@",
         text,
     ):
@@ -224,13 +224,25 @@ def recipient(name):
     return {"agy": "antigravity", "claude code": "claude"}.get(name, name)
 
 
+def leading_mode(request):
+    # A prohibition such as “change nothing” is read-only even when its
+    # first word normally asks for edits. Keep “implement no-op” distinct.
+    if re.match(
+        r"(?:change|edit|modify|implement|update|fix|add)\s+"
+        r"(?:nothing|no\s+(?:files?|code|changes?|edits?))\b",
+        request,
+    ):
+        return "advice"
+    first = re.match(r"(\w+)\b", request)
+    return ACTIONS.get(first[1]) if first else None
+
+
 def choose_mode(request, answer):
     # Only the leading action can select a mode. An explicit alternative
     # can make that selection ambiguous, never turn advice into edits.
     if answer not in (None, *MODES):
         raise InvalidInput("Expected advice or implementation.")
-    first = re.match(r"(\w+)\b", request)
-    mode = ACTIONS.get(first[1]) if first else None
+    mode = leading_mode(request)
     alternatives = re.findall(r"\b(?:or|and(?:\s+then)?|then)\s+(\w+)", request)
     if not mode or any(ACTIONS.get(verb, mode) != mode for verb in alternatives):
         return answer
@@ -314,7 +326,12 @@ def preview(task):
     result = selection(task)
     source, reference = "chat", {}
     if "plan" in task:
-        source, reference = read_plan(task["plan"], task.get("lines"))
+        try:
+            source, reference = read_plan(task["plan"], task.get("lines"))
+        except UnicodeDecodeError as error:
+            raise InvalidInput("The selected plan text must be valid UTF-8.") from error
+        except OSError as error:
+            raise InvalidInput("Cannot read the plan. Check its path and permissions.") from error
     result["brief"] = render_brief(task, source, reference)
     return result
 
@@ -331,19 +348,26 @@ def print_preview(result):
         print(result["blocker"] or result["question"])
 
 
+def read_request():
+    try:
+        data = sys.stdin.buffer.read(INPUT_LIMIT + 1)
+    except OSError as error:
+        raise InvalidInput("Cannot read the request from stdin.") from error
+    if len(data) > INPUT_LIMIT:
+        raise InvalidInput("Input exceeds 64 KiB.")
+    try:
+        return json.loads(data.decode("utf-8"), object_pairs_hook=unique_object)
+    except (ValueError, RecursionError) as error:
+        raise InvalidInput("Supply one valid UTF-8 JSON object.") from error
+
+
 def main():
     try:
         if sys.argv[1:] not in ([], ["--json"]):
             raise InvalidInput("Usage: python3 -I -B delegation-preview.py [--json] < request.json")
-        data = sys.stdin.buffer.read(INPUT_LIMIT + 1)
-        if len(data) > INPUT_LIMIT:
-            raise InvalidInput("Input exceeds 64 KiB.")
-        result = preview(json.loads(data.decode("utf-8"), object_pairs_hook=unique_object))
-    except (ValueError, OSError, RecursionError, InvalidInput) as error:
-        message = (
-            str(error) if isinstance(error, InvalidInput) else "Invalid JSON or unreadable plan."
-        )
-        print(json.dumps({"status": "invalid", "error": message}))
+        result = preview(read_request())
+    except InvalidInput as error:
+        print(json.dumps({"status": "invalid", "error": str(error)}))
         return 2
     if sys.argv[1:]:
         print(json.dumps(result))
