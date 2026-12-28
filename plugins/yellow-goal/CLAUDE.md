@@ -77,16 +77,20 @@ engine finishes under its own caps. Before one, it gets SIGTERM. It also gets
 SIGTERM when any spend record, even one after the rejected output, goes past the
 approved attempts or v3 budget (`src/spend-watch.ts`). An oversized or
 unparsable line that names the `run.spend` type counts as a spend of unknown
-cost. Other garbage does not stop the run. Count bytes through the newline
-before decoding UTF-8. Reading a literal em space as Latin-1 makes a blank
-`exitClass` look like a failed attempt and skips the budget check. Blank
-statuses count as unknown cost whether literal or JSON-escaped.
-SIGKILL waits 30 s after any
-SIGTERM to an approved run, Ctrl-C and the deadline included, because the
-engine gives its own process groups 5 s. The command still
-reports the protocol error, never success. Errors raised after the approved
-run's process started (`onSpawned`) are never `retryable`; a run that could not
-be spawned keeps the usual advice. `engineStderr` names the
+cost. Other garbage does not stop the run. SIGKILL waits 30 s after any SIGTERM
+to an approved run, Ctrl-C and the deadline included, because the engine gives
+its own process groups 5 s.
+
+Count bytes through the newline before decoding UTF-8. Reading a literal em
+space as Latin-1 makes a blank `exitClass` look like a failed attempt and
+skips the budget check. Both the v3 validator and the watcher use
+`hasSpendStatus`. Reject invisible or padded labels. JavaScript `trim()` alone
+misses NEXT LINE (U+0085), and comparing a padded success to the literal
+`success` would classify it as a failure.
+
+After invalid output the command reports the protocol error. Errors raised
+after the approved run's process started (`onSpawned`) are never `retryable`.
+A run that could not be spawned keeps the usual advice. `engineStderr` names the
 engine error code that ends stderr, in our own words (`ENGINE_ERRORS` in
 `src/errors.ts`; update it with the pin). Engine-written stderr text is withheld
 from it, because no pattern recognizes every secret. Refusal and preflight
@@ -95,8 +99,9 @@ characters instead of cutting it.
 Stub runs and probes request immediate SIGKILL on rejected output.
 If a signal fails, keep the child under supervision. Preserve the first
 failure, cancellation cause, stderr tail, spend watch and scratch directory
-until close. Only after the child exits can a two-second drain limit end
-the wait for inherited pipes after failure or cancellation.
+until close. If both signals fail, supervision can outlast the deadline.
+After failure or cancellation, the two-second drain limit for inherited
+pipes can start only once the child exits.
 `runtime.runStub` applies the error precedence: transport, then a local
 cancellation/deadline with a valid terminal agreement, then incompatible/invalid
 protocol, then the engine terminal (`GOAL_RUN_*`). Results carry only the

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { SpendWatch } from '../src/spend-watch.js';
+import { hasSpendStatus, SpendWatch } from '../src/spend-watch.js';
 
 const approved = {
   maxAttempts: 3,
@@ -24,6 +24,17 @@ const exceeded = (
   watch.push(Buffer.from(output));
   return watch.exceeded;
 };
+
+describe('hasSpendStatus', () => {
+  it('requires a readable label without padding or invisible characters', () => {
+    for (const value of [undefined, 7, '', '\u0085', '\u3164', ' timeout ']) {
+      expect(hasSpendStatus(value)).toBe(false);
+    }
+    for (const label of ['success', 'worker-not-terminated', 'échec', '失敗']) {
+      expect(hasSpendStatus(label)).toBe(true);
+    }
+  });
+});
 
 describe('SpendWatch', () => {
   it.each([
@@ -87,6 +98,9 @@ describe('SpendWatch', () => {
     ['a spend without a status', spend(1, 0.1, { exitClass: undefined }), true],
     ['a spend with an odd status', spend(1, 0.1, { exitClass: 7 }), true],
     ['a spend with a blank status', spend(1, 0.1, { exitClass: ' ' }), true],
+    ['a control status', spend(1, 1.01, { exitClass: '\0' }), true],
+    ['a padded success', spend(1, 1.01, { exitClass: 'success ' }), true],
+    ['a hidden suffix', spend(1, 1.01, { exitClass: 'success\u200b' }), true],
     ['a spend of the largest size', spendOfSize(1000), false],
     ['a spend one byte too large', spendOfSize(1001), true],
     [
@@ -100,10 +114,14 @@ describe('SpendWatch', () => {
   });
 
   it.each([
+    ['\u0085', '\\u0085'],
     ['\u00a0', '\\u00a0'],
     ['\u2003', '\\u2003'],
+    ['\u200b', '\\u200b'],
+    ['\ufe0f', '\\ufe0f'],
+    ['\ufeff', '\\ufeff'],
   ])(
-    'treats literal, split and escaped blank status %j (%s) as unmetered',
+    'treats literal, split and escaped unreadable status %j (%s) as unmetered',
     (exitClass, escaped) => {
       const line = spend(1, 1.01, { exitClass });
       expect(exceeded(line.replace(exitClass, escaped))).toBe(true);

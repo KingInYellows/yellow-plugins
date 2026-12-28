@@ -42,9 +42,10 @@ relative to the current directory. Evidence must stay outside the target.
 Start Claude from a common parent with the target in `target/` and the
 bundle and ledger in a separate `evidence/` directory. The preview checks
 both tool lists against the request.
-If a target-bound spend record has a missing or blank status, including
-Unicode whitespace, the bridge treats its cost as unknown and asks the engine
-to stop.
+If a target-bound spend record has a missing or unreadable status, the bridge
+treats its cost as unknown and asks the engine to stop. Status labels need a
+letter or number and cannot contain whitespace, controls or invisible formatting.
+This includes NEXT LINE (U+0085) and zero-width spaces.
 No plugin command issues an approval. A subscription login alone does not
 guarantee included usage.
 

@@ -12,7 +12,7 @@ import {
   type RealRunOutcomeKind,
   type ValidatedRealSpend,
 } from './provider-protocol.js';
-import { isOverBudget, microDollars } from './spend-watch.js';
+import { hasSpendStatus, isOverBudget, microDollars } from './spend-watch.js';
 import { oid, strings, text, type Target } from './target-manifest.js';
 
 type Fields = Record<string, unknown>;
@@ -324,7 +324,7 @@ export class TargetRunStreamValidator {
       attemptIndex !== this.spends.length + 1 ||
       attemptIndex > this.target.maxAttempts ||
       !validMeasurements(costUsd, turns, durationMs) ||
-      !text(exitClass) ||
+      !hasSpendStatus(exitClass) ||
       (previous && previous.exitClass !== 'success')
     )
       invalid('invalid v3 per-attempt spend');

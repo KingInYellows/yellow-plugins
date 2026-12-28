@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.SpendWatch = void 0;
 exports.microDollars = microDollars;
+exports.hasSpendStatus = hasSpendStatus;
 exports.isOverBudget = isOverBudget;
 /**
  * Watches an approved run's raw stdout for spend past its approval. It is
@@ -12,6 +13,14 @@ const node_buffer_1 = require("node:buffer");
 const provider_protocol_js_1 = require("./provider-protocol.js");
 function microDollars(usd) {
     return Math.round(usd * 1e6);
+}
+/** An exit class is a machine label. Require a letter or number without
+ * whitespace, controls or invisible formatting. In particular, a decorated
+ * 'success' must never count as evidence of a failed attempt. */
+function hasSpendStatus(value) {
+    return (typeof value === 'string' &&
+        /[\p{L}\p{N}]/u.test(value) &&
+        !/[\p{White_Space}\p{C}\p{Default_Ignorable_Code_Point}]/u.test(value));
 }
 /**
  * Whether a successful attempt went past the approved budget. The approved
@@ -121,7 +130,7 @@ class SpendWatch {
         if (attempt > this.approved.maxAttempts || this.attemptFailed)
             this.pastApproval = true;
         // Only a readable status shows that the engine failed the attempt.
-        const hasStatus = typeof exitClass === 'string' && exitClass.trim() !== '';
+        const hasStatus = hasSpendStatus(exitClass);
         this.attemptFailed = hasStatus && exitClass !== 'success';
         // A garbled cost counts as unmetered, so it cannot refill the balance.
         const cost = hasStatus &&

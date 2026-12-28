@@ -203,7 +203,7 @@ class TargetRunStreamValidator {
         if (attemptIndex !== this.spends.length + 1 ||
             attemptIndex > this.target.maxAttempts ||
             !validMeasurements(costUsd, turns, durationMs) ||
-            !(0, target_manifest_js_1.text)(exitClass) ||
+            !(0, spend_watch_js_1.hasSpendStatus)(exitClass) ||
             (previous && previous.exitClass !== 'success'))
             (0, provider_protocol_js_1.invalid)('invalid v3 per-attempt spend');
         const spend = {
