@@ -64,8 +64,12 @@ not keep Nits, dropped findings or votes. `W` is the work folder from
 [Running](#running):
 
 ```bash
-python3 scripts/eval/review-gate/losses.py --work "$W" \
-  >| "scripts/eval/review-gate/losses-$(date +%F).md"
+(
+  sheet=$(mktemp "scripts/eval/review-gate/losses-$(date +%F)-XXXXXX") || exit 1
+  trap 'rm -f "$sheet"' EXIT
+  python3 scripts/eval/review-gate/losses.py --work "$W" >| "$sheet" &&
+    ln "$sheet" "$sheet.md" && printf '%s.md\n' "$sheet"
+)
 ```
 
 | Stage                     | Evidence                                                        |
@@ -74,7 +78,7 @@ python3 scripts/eval/review-gate/losses.py --work "$W" \
 | `emitted below threshold` | A matching finding was shown, but not as Important              |
 | `lost at vote or limit`   | A matching finding was refuted or cut by a cap                  |
 | `suppressed by matching`  | It was merged into a shown finding or matched a dismissal       |
-| `absent hunter evidence`  | No hunter that ran returned a matching finding                  |
+| `absent from saved reply` | The saved findings and drops contain no match                   |
 | `unobservable`            | The run is missing or incomplete, or the trace cannot settle it |
 
 A copy merged into a finding that is not shown is `unobservable`: the dropped
@@ -91,9 +95,14 @@ cannot place any miss; do not draw a conclusion from one that does. `--json`
 includes finding titles, which can quote reviewed code, so read it before
 committing.
 
-`absent hunter evidence` trusts the saved `dropped` list. The workflow's result
-has no count to check it against, so a list that was shortened on the way out
-would look the same.
+The parent can omit entries from either list. Absence from its saved reply
+cannot establish that a hunter missed the bug and does not count as a located
+loss. A possible vote or cap with missing location can also leave a dismissal
+unsettled. The worksheet keeps both receipts in that case.
+
+The example gives each successful run a fresh name. An unreadable output is
+excluded from the digest with a warning. For synthetic controls, use a full
+local clone containing the base objects needed to reconstruct their heads.
 
 ## Cases and controls
 
