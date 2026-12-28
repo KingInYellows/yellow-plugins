@@ -872,8 +872,8 @@ startup; …)` suffix replacement.
 
 `PRESENT (userConfig only — pending MCP-visibility confirmation)` and the
 Perplexity form of `PRESENT (userConfig takes precedence — …; pending
-MCP-visibility confirmation)` do NOT count as active until Step 3.5 promotes
-them; if the Perplexity visibility check finds the MCP UNAVAILABLE, treat the
+MCP-visibility confirmation)` remain inactive until Step 3.5 promotes
+them. If the Perplexity visibility check finds the MCP UNAVAILABLE, treat the
 key as inactive for the summary. `UNVERIFIED (shell key rejected; …)` and
 `UNVERIFIED (shell key passed; …)` also do not count as active (the effective
 key is unconfirmed) and are not `INVALID`. For Perplexity, both end with
