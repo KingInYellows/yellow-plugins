@@ -1,0 +1,22 @@
+.changeset/browser-filing-guard.md
+  h_12752a115bc0ea 1-5
+plugins/yellow-browser-test/CLAUDE.md
+  h_12752a115bc0ea 59-61
+plugins/yellow-browser-test/README.md
+  h_12752a115bc0ea 44-50
+plugins/yellow-browser-test/lib/browser-test-issues.js
+  h_12752a115bc0ea 212-217
+tests/integration/browser-test-issues.test.ts
+  h_12752a115bc0ea 386-404
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "494e9ee4c484c5f682d1912d4a52255221273292",
+  "prompts": {},
+  "humans": {
+    "h_12752a115bc0ea": {
+      "author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
