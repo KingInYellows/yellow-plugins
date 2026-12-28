@@ -91,13 +91,28 @@ allow Actions to create pull requests in the repository settings. Then:
   run, a rerun would rebuild the version PR from an old commit.
 
 **The run for a merged version PR is cancelled and has no jobs.** A newer push
-replaced it while it was queued, so that catalog version was not released. Rerun
-it with `gh run rerun <run-id>`, unless a later catalog version is already
-released.
+can replace the queued run. If that push had no pending changesets, it may have
+published the same version from a later commit. Read the catalog version from
+`git show <merge-sha>:package.json`. Check both the remote tag with
+`git ls-remote --exit-code --tags origin refs/tags/vX.Y.Z` and the exact Release
+with `gh api 'repos/{owner}/{repo}/releases/tags/vX.Y.Z'`. Only exit 2 from
+`ls-remote` and HTTP 404 with confirmed release access indicate absence. Stop on
+other lookup errors or a Release without a tag.
+
+- **Tag and Release exist.** Verify the assets in Section 5.4. A complete
+  release needs no rerun. For a partial upload, inspect the publishing run.
+- **Tag exists without a Release.** Find the run that pushed the tag, even if
+  that was a later push. If only its build failed for an external reason,
+  correct that cause and use `gh run rerun <publishing-run-id> --failed`.
+  Otherwise follow Section 5.2. If the tag points to a later commit, stop and
+  reconcile the publishing run and tagged commit with the maintainer. Never
+  move the tag or dispatch against the earlier merge.
+- **Both missing.** Only if no later catalog version has shipped and the
+  workflow is idle, rerun the cancelled run with `gh run rerun <run-id>`.
 
 Before any rerun in this section, check that no other release run is queued or
-in progress, and start one rerun at a time. Otherwise the runs can finish in the
-wrong order.
+in progress, and start one rerun at a time. The shared concurrency group lets
+a new run replace a pending one.
 
 **`version-or-publish` fails after pushing the catalog tag.** Do not rerun it:
 the rerun finds the tag, passes, and releases nothing. Follow Section 5.2 of the

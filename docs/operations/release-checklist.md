@@ -571,8 +571,8 @@ generates API docs.
 > **Note**: In the standard release flow, git tags are created **automatically**  
 > when the "chore: version packages" PR merges. The `release-tags.sh` script  
 > creates per-plugin tags (e.g., `yellow-core@1.2.0`) and the root catalog tag  
-> (e.g., `v1.2.1`). Manual tag creation is **only** needed for emergency recovery  
-> scenarios where `workflow_dispatch` with `force_publish=true` won't suffice.
+> (e.g., `v1.2.1`). Every emergency dispatch in Section 5.2 requires a verified
+> catalog tag. Create it manually only if it is missing.
 
 - [ ] Verify the release PR you are shipping has been merged to `main` (name it
       by number; a title search can match a different Version Packages PR)
@@ -607,6 +607,17 @@ tagging conventions.
 
 **Objective**: Recover a stuck release without hand-tagging the wrong commit.
 
+- [ ] Before any retry, deletion or tag change, check **Actions → Version
+      Packages**. Wait for queued, pending and running jobs to finish, then
+      recheck the tag and Release. Pushes and dispatches share the
+      `version-packages` concurrency group, so a new run can replace a queued one.
+
+If a later push tagged this version after the release PR run was cancelled,
+use the run that actually pushed the tag for any failed build rerun. If the
+tag points to a different commit than the PR merge, stop before manual
+recovery and reconcile the two commits with the maintainer. Never move the
+tag to the earlier merge or substitute a different SHA for `MERGE_SHA`.
+
 Use this section only when the failure can be fixed without changing the release
 commit, such as a runner outage or a wrong setting or secret. If
 `version-or-publish` passed and only `build-and-release` failed, first try
@@ -630,6 +641,15 @@ merged since. The dispatched run creates any missing per-plugin tags itself.
 This still needs GitHub Actions. During an Actions outage, or with the workflow
 disabled, nothing can publish, so wait instead of tagging by hand.
 
+- [ ] Before tag recovery, open **Settings → Environments → production**.
+      Confirm that deployment branches and tags allow the intended `v*` tag.
+      Unrestricted refs allow it. A `main`-only policy blocks the tagged
+      `build-and-release` job. Stop if permission is unclear or denied.
+
+- [ ] Confirm the tagged `scripts/ci/release-tags.sh` accepts the version
+      before creating or pushing tags. The current helper allows `1.2.3-rc.1`
+      but rejects `1.2.3-rc-test.1` after processing plugin tags.
+
 - [ ] Resolve the release PR's actual merge commit SHA
 
   ```bash
@@ -650,20 +670,27 @@ disabled, nothing can publish, so wait instead of tagging by hand.
   is absent:
 
   ```bash
+  TAG_OK=""
   VERSION=$(git show "$MERGE_SHA:package.json" | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")
   # Ask the remote, not a possibly stale local tag. `^{}` peels an annotated
   # tag to its commit; fall back to the plain ref for a lightweight tag.
-  remote=$(git ls-remote origin "refs/tags/v$VERSION^{}" | cut -f1)
-  [ -n "$remote" ] || remote=$(git ls-remote origin "refs/tags/v$VERSION" | cut -f1)
-  local_tag=$(git rev-parse -q --verify "refs/tags/v$VERSION^{commit}" 2>/dev/null)
-  TAG_OK=""
-  if [ -n "$remote" ] && [ "$remote" != "$MERGE_SHA" ]; then
+  lookup_rc=0
+  refs=$(git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" \
+    "refs/tags/v$VERSION^{}") || lookup_rc=$?
+  remote=$(printf '%s\n' "$refs" |
+    awk '/\^\{\}$/ { peeled=$1 } { ref=$1 } END { print peeled ? peeled : ref }')
+  local_tag=$(git rev-parse -q --verify "refs/tags/v$VERSION^{commit}" 2>/dev/null) || local_tag=""
+  if [ -z "$MERGE_SHA" ] || ! printf '%s\n' "$VERSION" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?'; then
+    echo 'Verify the merge commit and catalog version. Stop.' >&2
+  elif [ "$lookup_rc" -eq 0 ] && [ "$remote" != "$MERGE_SHA" ]; then
     echo "Remote v$VERSION points at $remote, not $MERGE_SHA; stop." >&2
     echo "Do not continue to the push or dispatch steps." >&2
-  elif [ -n "$remote" ]; then
+  elif [ "$lookup_rc" -eq 0 ] && [ -n "$remote" ]; then
     TAG_OK=1  # the remote tag is already right; nothing to create or push
+  elif [ "$lookup_rc" -ne 2 ]; then
+    echo 'Tag lookup failed. Only exit 2 confirms a missing tag. Stop.' >&2
   elif [ -n "$local_tag" ] && [ "$local_tag" != "$MERGE_SHA" ]; then
-    echo "Local v$VERSION points at $local_tag; delete it before tagging." >&2
+    echo "Local v$VERSION points at $local_tag. Stop and reconcile the tag." >&2
   elif [ -n "$local_tag" ]; then
     TAG_OK=1  # correct local tag, not yet pushed
   else
@@ -675,58 +702,83 @@ disabled, nothing can publish, so wait instead of tagging by hand.
   fi
   ```
 
-- [ ] Push the tag only if you just created it (reuse `$VERSION` from the
-      previous step — do not re-derive it from the working tree)
+- [ ] Push only a verified tag that is still missing remotely. Reuse
+      `$VERSION` from the merge commit. Pin the local tag object so a change
+      to the ref between checks cannot publish a different commit.
 
   ```bash
   # Refuses to run unless the previous step verified or created the tag.
-  if [ "$TAG_OK" != 1 ]; then
-    echo "Tag not verified at $MERGE_SHA; not pushing." >&2
-  else
-    git ls-remote --exit-code --tags origin "v$VERSION" >/dev/null ||
-      git push origin "v$VERSION"
-  fi
+  (
+    [ "$TAG_OK" = 1 ] || { echo 'Tag not verified. Stop.' >&2; exit 1; }
+    if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null; then
+      echo "Remote v$VERSION already exists."
+    elif [ "$?" -eq 2 ]; then
+      object=$(git rev-parse --verify "refs/tags/v$VERSION") || exit 1
+      target=$(git rev-parse --verify "$object^{commit}") || exit 1
+      [ "$target" = "${MERGE_SHA:?Resolve the merge commit first}" ] || {
+        echo 'Local tag changed. Stop.' >&2
+        exit 1
+      }
+      git push origin "${object}:refs/tags/v$VERSION"
+    else
+      echo 'Tag lookup failed. Stop.' >&2
+      exit 1
+    fi
+  )
   ```
 
-- [ ] Dispatch the workflow from that tag and watch the run it starts. Recovery
-      mode skips the existing catalog tag, creates any missing per-plugin tags,
-      and publishes the GitHub Release. Keep this in one block: the watch step
-      needs the list of runs from before the dispatch
+- [ ] Keep this block together. It checks the exact Release and the workflow
+      queue before dispatching from the tag. Recovery creates any missing
+      per-plugin tags and publishes the GitHub Release. Coordinate with other
+      maintainers because the queue check cannot reserve a slot.
 
   ```bash
-  list_ids() {
-    gh run list --workflow=version-packages.yml --event workflow_dispatch \
-      --user "$me" --limit 20 --json databaseId -q '.[].databaseId'
-  }
-  # Read the remote tag again: it is what the run will build.
-  remote=$(git ls-remote origin "refs/tags/v$VERSION^{}" | cut -f1)
-  [ -n "$remote" ] || remote=$(git ls-remote origin "refs/tags/v$VERSION" | cut -f1)
-  if [ -z "$MERGE_SHA" ] || [ "$remote" != "$MERGE_SHA" ]; then
-    echo "Remote v$VERSION is not at $MERGE_SHA; not dispatching." >&2
-  # List the releases rather than view one: a failed `gh release view` can mean
-  # a network or login error, not a missing release.
-  elif ! releases=$(gh release list --limit 1000 --json tagName -q '.[].tagName'); then
-    echo "Could not list the releases; not dispatching." >&2
-  elif printf '%s\n' "$releases" | grep -qxF "v$VERSION"; then
-    echo "Release v$VERSION already exists; not dispatching." >&2
-  elif ! me=$(gh api user -q .login) || ! before=$(list_ids); then
-    echo "Could not list the current runs; not dispatching." >&2
-  elif gh workflow run version-packages.yml --ref "v$VERSION" -f force_publish=true; then
-    # Accept exactly one run that was not there before the dispatch, so an
-    # earlier recovery attempt is never picked up.
-    new=""
-    for _ in $(seq 1 15); do
-      new=$(list_ids | grep -vxF -e "${before:-none}")
-      [ -n "$new" ] && break
-      sleep 10
-    done
-    if [ -z "$new" ] || [ "$(printf '%s\n' "$new" | wc -l)" -ne 1 ]; then
-      echo "Could not identify exactly one new run ($new); check the Actions tab." >&2
-    else
-      gh run watch "$new" --exit-status
+  (
+    set -eo pipefail
+    [ "${TAG_OK:-}" = 1 ] || { echo 'Verify the tag first.' >&2; exit 1; }
+    tag="v${VERSION:?Read the version from the merge commit first}"
+    workflow=version-packages.yml
+    me=$(gh api user -q .login)
+    [ -n "$me" ] || exit 1
+    remote=$(git ls-remote origin "refs/tags/$tag^{}" | cut -f1)
+    [ -n "$remote" ] || remote=$(git ls-remote origin "refs/tags/$tag" | cut -f1)
+    if [ "$remote" != "${MERGE_SHA:?Resolve the merge commit first}" ]; then
+      echo "Stop. Remote $tag must point at $MERGE_SHA." >&2
+      exit 1
     fi
-  fi
+    # Confirm access before accepting a 404 for this specific tag.
+    gh api --silent 'repos/{owner}/{repo}/releases?per_page=1'
+    if reason=$(gh api "repos/{owner}/{repo}/releases/tags/$tag" 2>&1 >/dev/null); then
+      echo "Stop. Release $tag already exists." >&2
+      exit 1
+    fi
+    case "$reason" in
+      *'(HTTP 404)') ;;
+      *) echo 'Release lookup failed. Stop.' >&2; exit 1 ;;
+    esac
+    for state in requested waiting pending queued in_progress; do
+      count=$(gh run list --workflow "$workflow" --status "$state" --limit 1 \
+        --json databaseId -q 'length')
+      [ "$count" = 0 ] || { echo 'Check active runs before retrying.' >&2; exit 1; }
+    done
+    url=$(gh workflow run "$workflow" --ref "$tag" -f force_publish=true)
+    printf '%s\n' "$url"
+    case "$url" in https://*/actions/runs/*) ;; *) exit 1 ;; esac
+    id=${url##*/}
+    case "$id" in ''|*[!0-9]*) exit 1 ;; esac
+    actual=$(gh api "repos/{owner}/{repo}/actions/runs/$id" \
+      -q '[.html_url, .path, .event, .actor.login, .head_branch, .head_sha] | join(" ")')
+    if [ "$actual" != "$url .github/workflows/$workflow workflow_dispatch $me $tag $MERGE_SHA" ]; then
+      echo 'Unexpected recovery run. Check Actions.' >&2
+      exit 1
+    fi
+    gh run watch "$id" --exit-status
+  )
   ```
+
+  If dispatch or watch fails, or your `gh` returns no run URL, check Actions
+  before retrying. Verify the dispatch event, actor, tag and commit on the
+  Version Packages run. Never dispatch again just to obtain a run ID.
 
 **Reference**: `.github/workflows/version-packages.yml` (workflow_dispatch with
 `force_publish`), `CONTRIBUTING.md` emergency release section.
@@ -771,12 +823,15 @@ outputs.
 
 **Objective**: Confirm all expected artifacts were generated and uploaded.
 
-- [ ] Download the assets of the catalog release. Set `VERSION` to the catalog
-      version you released
+- [ ] Set `VERSION` to the released catalog version. Use a fresh directory on
+      every attempt so a previous download cannot supply a missing file.
+      Stop if directory creation or download fails.
 
   ```bash
   VERSION=X.Y.Z
-  gh release download "v$VERSION" --dir "release-assets-v$VERSION" --clobber
+  assets=$(mktemp -d "${TMPDIR:-/tmp}/release-assets-v$VERSION.XXXXXX") &&
+    gh release download "v$VERSION" --dir "$assets" &&
+    printf 'Downloaded to %s\n' "$assets"
   ```
 
 - [ ] Verify that the directory has all four files:
@@ -786,8 +841,15 @@ outputs.
   - [ ] `SHA256SUMS.txt` (checksums)
 
 - [ ] Validate checksums
+
   ```bash
-  (cd "release-assets-v$VERSION" && sha256sum -c SHA256SUMS.txt)
+  (
+    cd "${assets:?Download the assets first}" || exit 1
+    for file in "yellow-plugins-v$VERSION.tar.gz" sbom.json dependencies.txt SHA256SUMS.txt; do
+      [ -f "$file" ] || { echo "Missing $file" >&2; exit 1; }
+    done
+    sha256sum -c SHA256SUMS.txt
+  )
   # Expected: All files OK
   ```
 
@@ -1073,7 +1135,7 @@ This checklist enforces the following Section 4 directives:
    ```bash
    OLD=X.Y.Z
    MAIN_VERSION=$(git fetch -q origin main && git show FETCH_HEAD:package.json | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")
-   if ! printf '%s\n' "$OLD" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?'; then
+   if ! printf '%s\n' "$OLD" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?'; then
      echo "OLD must be a version such as 1.2.3, not '$OLD'." >&2
    elif [ -z "$MAIN_VERSION" ] || [ "$MAIN_VERSION" = "$OLD" ]; then
      echo "main is still at v$OLD (or unreadable); keep the tag." >&2
