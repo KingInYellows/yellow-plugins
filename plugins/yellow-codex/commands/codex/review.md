@@ -137,8 +137,8 @@ Build and execute the review command:
 
 Substitute the literal `BASE_REF` value resolved in Step 2 into this block —
 bash variables do not survive across separate Bash tool calls. The value
-MUST already have passed Step 2's `^[A-Za-z0-9_][A-Za-z0-9/_.-]*$`
-allowlist, and MUST be substituted as a SINGLE-QUOTED assignment with
+must already have passed Step 2's `^[A-Za-z0-9_][A-Za-z0-9/_.-]*$`
+allowlist. Use a single-quoted assignment with
 every literal `'` escaped as `'\''` (double quotes would execute a
 `feat/$(cmd)` refname at assignment time; an unescaped `'` would end the
 assignment early and start executing whatever follows as a new command,
