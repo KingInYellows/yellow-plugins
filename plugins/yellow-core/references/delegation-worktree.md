@@ -104,7 +104,13 @@ additions, deletions, executable bits and edits to supplied files. Renames
 appear as deletion plus addition. The worker should leave edits on disk. Busy
 Git state, distinct index-only edits and worker commits require manual
 reconciliation. Ignored outputs stay in place and cannot qualify as returned
-changes.
+changes. Generated policy files are tolerated only beneath directories already
+excluded by baseline rules. A new ignore file cannot exclude its own changes.
+
+If collection stops during patch publication, repeat `collect` after checking
+that writers have stopped. For the same candidate the helper verifies the
+published bytes and removes a matching temporary hard link left by that
+publication. Unknown links and conflicting bytes block reuse.
 
 The candidate ID is the SHA-256 of a compact JSON array containing `inputId`,
 `baselineTree`, `candidateTree` and `patchSha256` in that order. Recollect to

@@ -322,6 +322,10 @@ def check_baseline_ignores(root, draft, content, selected):
         return
     # The caller may have an unselected change to an ignore file. Check the
     # pinned rules separately *before* registering or populating a worktree.
+    require(not baseline_ignored(root, draft, content, selected), "ignored-at-baseline")
+
+
+def baseline_ignored(root, draft, content, names):
     rules = draft / "rules"
     rules.mkdir()
     materialize(
@@ -333,7 +337,7 @@ def check_baseline_ignores(root, draft, content, selected):
         },
     )
     env = {"GIT_DIR": str(location(root)[1]), "GIT_WORK_TREE": str(rules)}
-    require(not ignored(rules, selected, env=env), "ignored-at-baseline")
+    return ignored(rules, names, env=env)
 
 
 def recheck(root, task, files, expected):

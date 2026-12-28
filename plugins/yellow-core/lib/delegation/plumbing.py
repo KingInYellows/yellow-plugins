@@ -223,13 +223,13 @@ def text_check(data):
     require(not SECRET.search(data), "sensitive-content")
 
 
-def regular(path, limit=FILE_LIMIT, *, parent=None):
+def regular(path, limit=FILE_LIMIT, *, parent=None, links=1):
     original = os.stat(path, dir_fd=parent, follow_symlinks=False)
     require(stat.S_ISREG(original.st_mode), "unsafe-file")
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
     with os.fdopen(fd, "rb") as source:
         info = os.fstat(fd)
-        require(os.path.samestat(original, info) and info.st_nlink == 1, "unsafe-file")
+        require(os.path.samestat(original, info) and info.st_nlink == links, "unsafe-file")
         require(info.st_size <= limit, "file-too-large")
         data = source.read(limit + 1)
         after = os.fstat(fd)

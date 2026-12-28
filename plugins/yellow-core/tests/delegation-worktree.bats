@@ -982,3 +982,44 @@ sys.exit(subprocess.run([sys.executable, "-I", sys.argv[1], "capture", sys.argv[
   [ ! -e "$work/delegation" ]
   jq -e '.status == "cleaned"' <<< "$(call_helper cleanup "$handle")"
 }
+
+@test "a kill during patch publication is retryable without accepting unrelated hard links" {
+  capture
+  printf 'worker\n' >> "$work/code.txt"
+  run python3 -I -c '
+import os, runpy, signal, sys
+link = os.link
+def interrupt(source, target):
+    link(source, target)
+    os.kill(os.getpid(), signal.SIGKILL)
+os.link = interrupt
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+' "$helper" collect "$state" <<< "$handle"
+  [ "$status" -eq 137 ]
+  patch=$(find "$state" -name '*.patch' -type f)
+  [ "$(stat -c %h "$patch")" = 2 ]
+  expected=$(sha256sum "$patch")
+  collected=$(call_helper collect "$handle")
+  [ "$(jq -r .patch <<< "$collected")" = "$patch" ]
+  [ "$(stat -c %h "$patch")" = 1 ]
+  [ "$(sha256sum "$patch")" = "$expected" ]
+  ln "$patch" "$state/unrelated"
+  blocked unsafe-file collect "$handle"
+  [ "$state/unrelated" -ef "$patch" ]
+  [ "$(caller_state)" = "$before" ]
+}
+
+@test "generated policy files in an ignored directory stay out of worker patches" {
+  capture
+  mkdir -p "$work/ignored/build"
+  printf '!result\n' > "$work/ignored/build/.gitignore"
+  printf 'generated\n' > "$work/ignored/build/result"
+  printf 'worker\n' >> "$work/code.txt"
+  collected=$(call_helper collect "$handle")
+  jq -e '.ignoredCount==2 and .changedPaths==["code.txt"]' <<< "$collected"
+  grep -Fx '+worker' "$(jq -r .patch <<< "$collected")"
+  blocked worker-changes cleanup "$handle"
+  [ "$(cat "$work/ignored/build/result")" = generated ]
+  [ "$(caller_state)" = "$before" ]
+}

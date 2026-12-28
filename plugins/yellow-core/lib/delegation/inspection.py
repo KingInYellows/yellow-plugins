@@ -31,7 +31,13 @@ from .plumbing import (
     text_check,
     tree_entries,
 )
-from .selection import check_collisions, object_store, overlay, recheck
+from .selection import (
+    baseline_ignored,
+    check_collisions,
+    object_store,
+    overlay,
+    recheck,
+)
 
 
 def lock_reason(record):
@@ -86,13 +92,28 @@ def changed_file(parent, leaf, entry):
     return None
 
 
-def include_new_files(work, untracked, include):
-    # Worker-edited ignore rules are never authority over what to read.
-    require(
-        not any(Path(name).name.lower() in POLICY_FILES for name in untracked),
-        "unsupported-policy-file",
-    )
-    excluded = ignored(work, untracked)
+def worker_exclusions(work, untracked, entries):
+    policies = {name for name in untracked if Path(name).name.lower() in POLICY_FILES}
+    if not policies:
+        return ignored(work, untracked)
+
+    # New ignore files can hide themselves and other edits. Only permit them
+    # under entire directories already excluded by the original rules.
+    directories = {str(Path(name).parent) + "/" for name in policies}
+    require("./" not in directories, "unsupported-policy-file")
+    rules = {
+        name: (mode, git(work, "cat-file", "blob", blob))
+        for name, (mode, blob) in entries.items()
+        if Path(name).name.lower() == ".gitignore" and mode in MODES
+    }
+    with tempfile.TemporaryDirectory(dir=work.parent) as draft:
+        excluded = baseline_ignored(work, Path(draft), rules, untracked | directories)
+    require(directories <= excluded and policies <= excluded, "unsupported-policy-file")
+    return untracked & excluded
+
+
+def include_new_files(work, untracked, entries, include):
+    excluded = worker_exclusions(work, untracked, entries)
     for name in untracked - excluded:
         path_check(name)
         include(name, disk_version(work, name))
@@ -124,7 +145,7 @@ def worker_changes(work, entries, *, strict=False):
             include(name, version)
     for name in changes:
         path_check(name)
-    excluded = include_new_files(work, paths - entries.keys(), include)
+    excluded = include_new_files(work, paths - entries.keys(), entries, include)
     return changes, excluded
 
 
@@ -180,13 +201,26 @@ def parents(entries):
     return {p for name in entries for p in Path(name).parents if p != Path(".")}
 
 
+def finish_publication(path, patch):
+    # SIGKILL between link and close leaves a second name. Retire only our
+    # candidate-specific temporary name for exactly the already-published bytes.
+    published = path.lstat()
+    if published.st_nlink == 2:
+        for pending in path.parent.glob(f".{path.name}.pending-*"):
+            if os.path.samestat(published, pending.lstat()):
+                require(regular(path, 256 * FILE_LIMIT, links=2)[1] == patch, "artifact-collision")
+                pending.unlink()
+                break
+    require(regular(path, 256 * FILE_LIMIT)[1] == patch, "artifact-collision")
+
+
 def publish_patch(path, patch):
     # A kill must not leave half a patch under a valid candidate identity.
     # Publish without replacing an existing file, including a dangling link.
     if os.path.lexists(path):
-        require(regular(path, 256 * FILE_LIMIT)[1] == patch, "artifact-collision")
+        finish_publication(path, patch)
         return
-    with tempfile.NamedTemporaryFile(dir=path.parent) as output:
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}.pending-") as output:
         output.write(patch)
         output.flush()
         os.fsync(output.fileno())
