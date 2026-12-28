@@ -5,6 +5,19 @@ so when one failed or never returned (CLAUDE-460). It runs the real command and
 reviewer agents through a local Claude CLI. A scripted server on localhost plays
 the models, so a run needs no account and spends nothing.
 
+Check the command and driver without launching Claude Code or a server.
+
+```sh
+python3 -B -m unittest discover -s scripts/eval/docs-review
+```
+
+The replay checks the declared tools and a digest from the reviewer timer
+through the end of Step 5. If the command changes there, compare it with
+`lead_step` and its cases before updating `WAIT_GATE` in `review_host.py`. The
+host run below relies on the command's own tool permissions, including turns
+resumed by notifications. Only the duplicate and late-notice fixtures grant an
+extra tool, `SendMessage`. CLI diagnostics go to stderr.
+
 ```sh
 python3 scripts/eval/docs-review/loopback.py --archive "$run_dir"
 python3 scripts/eval/docs-review/loopback.py --plugin "$base/plugins/yellow-docs"
@@ -42,13 +55,14 @@ case fails, and an archive directory holds each event stream and `summary.json`.
 Every case also requires one report at most and no new file in the project. A
 missing reviewer that still ran must have a stop the host confirmed, and
 `timer-late` must not end before its original deadline either. A build that
-still names `TaskOutput` runs as the legacy flow and is expected to fail,
-because the host has no such tool.
+still declares and waits on `TaskOutput` runs as the legacy flow and is expected
+to fail, because the host has no such tool.
 
 ## Limits
 
-The script picks each action, so a pass shows what the host delivers and that
-the Step 5 rules sort it correctly, not that a model follows them. The timer is
+The script picks each action. A pass covers the host events and scripted
+classification only. Live prompt adherence, inline results without task IDs and
+timer retries without a readable start time remain untested. The timer is
 shortened to 4 seconds in the two `deadline` cases, 10 in `timer-late` and 30
 elsewhere. Validation, the learnings pre-pass, the adversarial reviewer, the
 confidence gate and the safe-auto question are outside the fixture.

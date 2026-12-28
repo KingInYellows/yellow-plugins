@@ -77,8 +77,13 @@ or later on `PATH` to preview and save drafts.
   Sub-75 coherence output is expected orchestrator input; the Suppressed
   Findings Summary lists 50–74 individually and rolls sub-50 counts per
   persona (only for findings the orchestrator actually received). The report
-  waits up to 9 minutes for the reviewers. It is marked incomplete, and names
-  them, when any reviewer failed or did not return.
+  lists failed and missing reviewers. Read its **Status** line for a complete,
+  incomplete or failed review. A CLI exit code alone cannot tell you which.
+  The normal reviewer timer runs for nine minutes after a separate learnings
+  step of up to five minutes. Stopping the timer can restart it or trigger a
+  foreground wait. Recovery can exceed nine minutes if the start time is
+  unavailable. If the fallback also fails, the command waits for reviewers
+  or a request to stop.
 - **General-purpose**: Works in any git repo — TypeScript, Python, Rust, Go,
   and more
 
