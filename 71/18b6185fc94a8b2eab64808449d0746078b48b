@@ -1,0 +1,18 @@
+.changeset/ruvector-cancel-recovery.md
+  h_12752a115bc0ea 1-6
+plugins/yellow-ruvector/README.md
+  h_12752a115bc0ea 140-149
+plugins/yellow-ruvector/tests/memory-manager-flush.bats
+  h_12752a115bc0ea 117-134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7118b6185fc94a8b2eab64808449d0746078b48b",
+  "prompts": {},
+  "humans": {
+    "h_12752a115bc0ea": {
+      "author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
