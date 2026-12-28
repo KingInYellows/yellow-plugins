@@ -228,13 +228,7 @@ jobs:
 
       - name: Run Claude Code Review
         id: claude-review
-        # The review prompt already stops on a draft. For the milestone 3
-        # branches, check that status before incurring the first model call.
-        if: >-
-          steps.gate.outputs.run == 'true' &&
-          (github.event.pull_request.draft == false ||
-           github.event.pull_request.head.repo.full_name != github.repository ||
-           !startsWith(github.head_ref, 'm3/claude-'))
+        if: steps.gate.outputs.run == 'true'
         # Third-party action with write scopes: pin to a commit, not the
         # mutable v1 tag.
         uses: anthropics/claude-code-action@6fed3ca145920b639991cb756090506e1bcaf515 # v1.0.245
