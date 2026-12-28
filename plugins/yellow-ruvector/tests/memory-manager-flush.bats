@@ -114,6 +114,24 @@ started() {
   [ -f "$LOCK/entries.jsonl" ]
 }
 
+@test "cancel after an interruption preserves every byte, retry count and append" {
+  started
+  printf '{"type":"file_change","file_path":"c.ts"}\n' >> "$QUEUE"
+  cp "$QUEUE" before.jsonl
+  run queue cancel "$DIGEST"
+  [ "$status" -eq 0 ]
+  cmp before.jsonl "$QUEUE"
+  [ ! -e "$LOCK" ]
+  run queue start "$DIGEST"
+  [ "$status" -eq 3 ]
+  [ ! -e "$LOCK" ]
+  run queue check
+  [ "$status" -eq 0 ]
+  run queue start "$(value digest)"
+  [ "$status" -eq 0 ]
+  [ "$(value to-process)" = 4 ]
+}
+
 @test "finish clears the queue when every entry was processed" {
   started
   run queue finish "$DIGEST"
