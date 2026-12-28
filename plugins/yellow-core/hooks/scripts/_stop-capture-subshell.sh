@@ -194,14 +194,14 @@ LOCK="${MARK}.lock"
 ( umask 077; mkdir -p "$MARK_DIR" ) 2>/dev/null || true
 _lock_stale() { [ -n "$(find "$LOCK" -maxdepth 0 -mmin +1 2>/dev/null)" ]; }
 tries=0
-while ! cs_lock_take "$LOCK"; do
+while ! cs_lock_take "$LOCK" capture; do
   tries=$((tries + 1))
   [ "$tries" -gt 50 ] && exit 0
   if _lock_stale && cs_lock_take "${LOCK}.reclaim"; then
     # Read the id before the age: a lock taken in between is not stale.
     STALE_ID=$(cs_lock_id "$LOCK") && _lock_stale \
       && { cs_lock_drop "$LOCK" "$STALE_ID" || true; }
-    cs_lock_drop "${LOCK}.reclaim" || true
+    cs_lock_drop "${LOCK}.reclaim" "$CS_LOCK_ID" || true
     continue
   fi
   sleep 0.1
@@ -216,17 +216,12 @@ case "$PREV_BYTES" in '' | *[!0-9]*) PREV_BYTES=0 ;; esac
 case "$TRANSCRIPT_BYTES" in '' | *[!0-9]*) TRANSCRIPT_BYTES=0 ;; esac
 [ "$PREV_BYTES" -gt "$TRANSCRIPT_BYTES" ] && exit 0
 
-# Atomic write: tmp/ then mv to pending/. The tmp/ and pending/ subdirs are
-# siblings under STAGING_DIR — guaranteed same filesystem — so rename(2) is
-# atomic. cs_atomic_jsonl_write handles the tmp + mv internally; we just
-# point it at the final destination.
+# Both renames originate inside this holding. A stale capture loses
+# access to its temporary files as soon as the lock is moved aside.
 PENDING_PATH="${STAGING_DIR}/pending/${SESSION_ID}.jsonl"
-# JSONL requires each entry terminated by a newline. cs_atomic_jsonl_write
-# does not append \n on its own (the helper is content-agnostic), so the
-# caller is responsible for line termination.
 cs_atomic_jsonl_write "$PENDING_PATH" "${ENTRY}
-" || exit 0
-cs_atomic_jsonl_write "$MARK" "$TRANSCRIPT_BYTES" || true
+" "$LOCK" || exit 0
+cs_atomic_jsonl_write "$MARK" "$TRANSCRIPT_BYTES" "$LOCK" || true
 # Marks share the pending entries' 7-day TTL.
 find "$MARK_DIR" -maxdepth 1 -type f -mtime +7 -delete 2>/dev/null || true
 # Release before the Jev shadow request, which can outlast the waiters' five

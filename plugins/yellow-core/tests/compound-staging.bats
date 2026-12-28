@@ -705,26 +705,40 @@ sha256_of() {
   [ -f "$l/.owner" ]
 }
 
+@test "cs_lock_drop refuses missing and empty ids even after a failed lookup" {
+  l="$STAGING_TEST_ROOT/.lk"
+  cs_lock_take "$l"
+  run cs_lock_drop "$l"
+  [ "$status" -ne 0 ]
+  [ -f "$l/.owner" ]
+  run cs_lock_drop "$l" "$(cs_lock_id "$l.missing")"
+  [ "$status" -ne 0 ]
+  [ -f "$l/.owner" ]
+  [ "$(cs_lock_id "$l")" = "$CS_LOCK_ID" ]
+}
+
 @test "cs_lock_drop frees the lock name and leaves nothing behind" {
   l="$STAGING_TEST_ROOT/.lk"
   cs_lock_take "$l"
-  cs_lock_drop "$l"
+  cs_lock_drop "$l" "$CS_LOCK_ID"
   [ ! -e "$l" ]
   [ -z "$(find "$STAGING_TEST_ROOT" -maxdepth 1 -name '.lk*' -print)" ]
   cs_lock_take "$l"
-  cs_lock_drop "$l"
+  cs_lock_drop "$l" "$CS_LOCK_ID"
   # Dropping a lock that is not there is a no-op.
-  cs_lock_drop "$l"
+  cs_lock_drop "$l" "$CS_LOCK_ID"
 }
 
 @test "cs_lock_take removes a lock directory whose .owner it could not create" {
   [ "$(id -u)" -ne 0 ] || skip "root ignores directory permissions"
   l="$STAGING_TEST_ROOT/.lk"
-  mkdir() { command mkdir "$@" && chmod 500 "$1"; }
-  run cs_lock_take "$l"
-  [ "$status" -eq 1 ]
+  mkdir() { command mkdir "$@" && chmod "$mode" "$1"; }
+  for mode in 500 000; do
+    run cs_lock_take "$l"
+    [ "$status" -eq 1 ]
+    [ ! -e "$l" ]
+  done
   unset -f mkdir
-  [ ! -e "$l" ]
 }
 
 # --- cs_lock_drop with an id (CLAUDE-352) ---
@@ -812,11 +826,11 @@ _stale_lock() {
 @test "cs_lock_take gives up when the name is another directory by the time it claims" {
   l="$STAGING_TEST_ROOT/.lk"
   mkdir "$STAGING_TEST_ROOT/bin"
-  # Between its cd and its claim, a reaper moves the lock and another caller
-  # makes the name again.
+  # After cd, another claimant wins the old directory, a reaper moves it
+  # aside, and a new caller creates the directory but has yet to claim it.
   cat > "$STAGING_TEST_ROOT/bin/sh" <<'EOF'
 #!/bin/bash
-swap='mv "$1" "$1.drop.1"; mkdir "$1"; exec 3> '
+swap=': > .owner; mv "$1" "$1.drop.1"; mkdir "$1"; exec 3> '
 exec /bin/sh -C -c "${3/exec 3> /"$swap"}" "${@:4}"
 EOF
   chmod +x "$STAGING_TEST_ROOT/bin/sh"
@@ -825,7 +839,8 @@ EOF
   [ -d "$l.drop.1" ]
   [ "$rc" -eq 1 ]
   [ -z "$CS_LOCK_ID" ]
-  # No claim is left in the other caller's directory.
+  [ -f "$l.drop.1/.owner" ]
+  [ -d "$l" ]
   [ ! -e "$l/.owner" ]
 }
 
@@ -836,8 +851,8 @@ EOF
   # the name.
   cat > "$STAGING_TEST_ROOT/bin/sh" <<'EOF'
 #!/bin/bash
-swap='rm "$1/.owner"; rmdir "$1"; mkdir "$1"; : > "$1/.owner"; { [ -e .owner ]'
-exec /bin/sh -C -c "${3/"{ [ -e .owner ]"/"$swap"}" "${@:4}"
+swap='rm "$1/.owner"; rmdir "$1"; mkdir "$1"; : > "$1/.owner"; if [ -e .owner ]'
+exec /bin/sh -C -c "${3/"if [ -e .owner ]"/"$swap"}" "${@:4}"
 EOF
   chmod +x "$STAGING_TEST_ROOT/bin/sh"
   rc=0
@@ -896,7 +911,7 @@ EOF
   mkdir "$STAGING_TEST_ROOT/target"
   : > "$STAGING_TEST_ROOT/target/.owner"
   ln -s "$STAGING_TEST_ROOT/target" "$l"
-  cs_lock_drop "$l"
+  cs_lock_drop "$l" "$(cs_lock_id "$l")"
   [ ! -L "$l" ]
   [ -f "$STAGING_TEST_ROOT/target/.owner" ]
 }
