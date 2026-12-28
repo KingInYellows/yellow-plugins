@@ -148,6 +148,23 @@ def reviewer(broken):
     return after, prompt
 
 
+def _stage_trials(role, reps, save):
+    plugin, group, name, _, _ = ROLES[role]
+    for case, hard in enumerate((False, True), 1):
+        files, task = analyst(hard) if role == "analyst" else reviewer(hard)
+        # Project memory belongs to one observation, even across A/A repeats.
+        for arm in ARMS:
+            for rep in range(1, reps + 1):
+                for path, content in files.items():
+                    save(f"{role}/{arm}/{case}/{rep}/project/{path}", content)
+        prompt = (
+            f"Delegate this task once to {plugin}:{group}:{name} in the background. "
+            "Wait for the final notification. Return its entire result unchanged. "
+            "Keep the project read-only and use no external services.\n\n" + task
+        )
+        save(f"{role}/{case}/prompt.txt", prompt)
+
+
 def stage(root, reps=3):
     if reps < 3 or reps % 3 or (reps // 3) & (reps // 3 - 1):
         raise ValueError("Use R3 or successive doublings")
@@ -160,25 +177,13 @@ def stage(root, reps=3):
         path.write_text(content, encoding="utf-8")
         hashes[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
 
-    for role, (plugin, group, name, _, _) in ROLES.items():
+    for role, (plugin, *_) in ROLES.items():
         for arm in ARMS:
             path, content = role_source(role, arm)
             save(f"{role}/{arm}/{path}", content)
             manifest = {"name": plugin, "version": "1.0.0", "description": "Turn trial"}
             save(f"{role}/{arm}/{plugin}/.claude-plugin/plugin.json", json.dumps(manifest) + "\n")
-        for case, hard in enumerate((False, True), 1):
-            files, task = analyst(hard) if role == "analyst" else reviewer(hard)
-            # Project memory belongs to one observation, even across A/A repeats.
-            for arm in ARMS:
-                for rep in range(1, reps + 1):
-                    for path, content in files.items():
-                        save(f"{role}/{arm}/{case}/{rep}/project/{path}", content)
-            prompt = (
-                f"Delegate this task once to {plugin}:{group}:{name} in the background. "
-                "Wait for the final notification. Return its entire result unchanged. "
-                "Keep the project read-only and use no external services.\n\n" + task
-            )
-            save(f"{role}/{case}/prompt.txt", prompt)
+        _stage_trials(role, reps, save)
     (root / "manifest.json").write_text(json.dumps(hashes, indent=2) + "\n", encoding="utf-8")
 
 

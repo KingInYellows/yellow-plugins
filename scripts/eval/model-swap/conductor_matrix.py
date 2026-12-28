@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -97,15 +98,19 @@ def stage(root, reps=3):
     _stage_plugins(root, commit)
 
 
-def _stage_plugins(root, commit):
-    """Record a digest for each deployed file, varying just the conductor pin."""
+def _stage_marketplaces(root):
     market = {"name": "yellow-plugins", "owner": {"name": "Routing comparison"},
               "plugins": [{"name": name, "source": f"./{name}"} for name in PLUGINS]}
-    digests = {arm: {} for arm in MODELS}
     for arm in MODELS:
         directory = root / arm / ".claude-plugin"
         directory.mkdir(parents=True)
         (directory / "marketplace.json").write_text(json.dumps(market) + "\n", encoding="utf-8")
+
+
+def _stage_plugins(root, commit):
+    """Record a digest for each deployed file, varying just the conductor pin."""
+    _stage_marketplaces(root)
+    digests = {arm: {} for arm in MODELS}
     for path, content, executable in plugin_files(commit):
         for arm in MODELS:
             dest = root / arm / path
@@ -125,13 +130,34 @@ def _check_files(directory, expected):
         raise ValueError("Expected a real plugin directory")
     actual = {}
     for path in directory.rglob("*"):
-        if path.is_symlink() or not (path.is_dir() or path.is_file()):
+        mode = path.lstat().st_mode
+        if stat.S_ISDIR(mode):
+            continue
+        if not stat.S_ISREG(mode):
             raise ValueError("Unexpected plugin file type")
-        if path.is_file():
-            relative = path.relative_to(directory).as_posix()
-            actual[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
+        relative = path.relative_to(directory).as_posix()
+        actual[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
     if actual != expected:
         raise ValueError("Plugin inventory or digest differs from plugins.json")
+
+
+def _enabled_paths(rows):
+    if not isinstance(rows, list) or len(rows) != len(PLUGINS):
+        raise ValueError("Expected exactly two enabled user plugins")
+    paths = {}
+    for row in rows:
+        if (not isinstance(row, dict) or not isinstance(row.get("id"), str)
+                or row.get("enabled") is not True or row.get("scope") != "user"):
+            raise ValueError("Expected exactly two enabled user plugins")
+        paths[row["id"]] = row.get("installPath")
+    return paths
+
+
+def _staged_version(staged):
+    version = json.loads((staged / ".claude-plugin/plugin.json").read_bytes())["version"]
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        raise ValueError("Unexpected plugin version")
+    return version
 
 
 def check_profile(root, arm, rows):
@@ -144,21 +170,13 @@ def check_profile(root, arm, rows):
     if manifest["commit"] != revision():
         raise ValueError("Checkout changed since staging")
     hashes = manifest["arms"][arm]
-    if not isinstance(rows, list) or len(rows) != len(PLUGINS) or not all(
-        isinstance(row, dict) and isinstance(row.get("id"), str)
-        and row.get("enabled") is True and row.get("scope") == "user"
-        for row in rows
-    ):
-        raise ValueError("Expected exactly two enabled user plugins")
-    paths = {row.get("id"): row.get("installPath") for row in rows}
+    paths = _enabled_paths(rows)
     for plugin in PLUGINS:
         staged = root / arm / plugin
         expected = {path.removeprefix(plugin + "/"): sha for path, sha in hashes.items()
                     if path.startswith(plugin + "/")}
         _check_files(staged, expected)
-        version = json.loads((staged / ".claude-plugin/plugin.json").read_bytes())["version"]
-        if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
-            raise ValueError("Unexpected plugin version")
+        version = _staged_version(staged)
         installed = profile / "plugins/cache/yellow-plugins" / plugin / version
         if paths.get(plugin + "@yellow-plugins") != str(installed):
             raise ValueError("Enabled install path does not belong to this arm")
