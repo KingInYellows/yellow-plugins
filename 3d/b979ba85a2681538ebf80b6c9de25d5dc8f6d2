@@ -1,0 +1,21 @@
+scripts/eval/frontmatter/turn_trials.py
+  s_1b0bf6cc6e2092::t_9ebeb12e71aa03 151-167,180,186
+scripts/eval/model-swap/conductor_matrix.py
+  s_1b0bf6cc6e2092::t_514e0f29f7183c 9,101,108-113,133-136,138-139,144-162,173,179
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3db979ba85a2681538ebf80b6c9de25d5dc8f6d2",
+  "prompts": {},
+  "sessions": {
+    "s_1b0bf6cc6e2092": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2be8b-38ce-7141-8488-91d2acd24c40",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
