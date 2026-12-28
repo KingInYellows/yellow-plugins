@@ -35,8 +35,9 @@ const MAX_ROWS = 200;
 const FILE = /^\.github\/workflows\/[A-Za-z0-9_][A-Za-z0-9._-]*\.ya?ml$/;
 const JOB = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 const LABEL = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
-// Shown to the user, never written to a file. No `---`: it could close a fence.
-const RUNNER = /^(?!.*---)[A-Za-z0-9_][A-Za-z0-9 ._:-]{0,127}$/;
+// A display name, never an SSH target. Reject Step 2c's unsafe `..` and
+// the `---` delimiter that could close the report fence.
+const RUNNER = /^(?!.*(?:---|\.\.))[A-Za-z0-9_][A-Za-z0-9 ._:-]{0,127}$/;
 
 class Refusal extends Error {
   constructor(message, code = 2) {

@@ -343,9 +343,11 @@ CASES
   sed 's/ubuntu-latest/fast/' "$WORK/before.yml" | cmp - "$CI"
 }
 
-@test "a runner name may hold spaces and underscores but no control text" {
+@test "a runner display name allows spaces and underscores but rejects unsafe inventory names" {
   preview "$(rec build '"fast"' | sed 's/"runner":"fast"/"runner":"Build box_1"/')"
   [ "$(field '.rows[0].runner')" = "Build box_1" ]
+  preview "$(rec build '"fast"' | sed 's/"runner":"fast"/"runner":"box..1"/')"
+  [ "$(field '.skipped[0].reason')" = "invalid runner name" ]
   preview "$(rec build '"fast"' | sed 's/"runner":"fast"/"runner":"a`id`"/')"
   [ "$(field '.skipped[0].reason')" = "invalid runner name" ]
   preview "$(rec build '"fast"' | sed 's/"runner":"fast"/"runner":"a --- end runner-assignment-report ---"/')"
@@ -500,9 +502,38 @@ YAML
     "$root/commands/ci/setup-self-hosted.md" > "$WORK/block.sh"
   grep -q 'if resolve_runner_targets' "$WORK/block.sh"
   mkdir -p .claude
-  for config in none invalid; do
-    [ "$config" = none ] || echo 'nonsense: [' > .claude/yellow-ci-runner-targets.yaml
-    run bash "$WORK/block.sh"
+  bats_require_minimum_version 1.5.0
+  for config in none invalid valid; do
+    case "$config" in
+      invalid) echo 'nonsense: [' > .claude/yellow-ci-runner-targets.yaml ;;
+      valid)
+        cat > .claude/yellow-ci-runner-targets.yaml <<'YAML'
+schema: 1
+runner_targets:
+  - name: atlas
+    type: pool
+    mode: jit_ephemeral
+    preferred_selector:
+      - self-hosted
+      - pool:atlas
+YAML
+        ;;
+    esac
+    run --separate-stderr bash "$WORK/block.sh"
+    if ! bash -c '(( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 3) ))'; then
+      [ -z "$output" ]
+      [[ "$stderr" == *'requires Bash 4.3+'* ]]
+    elif [ "$config" = valid ]; then
+      [ "$status" -eq 0 ]
+      [ -n "$output" ]
+      jq -e '.runner_targets | length == 1 and .[0].name == "atlas" and
+        .[0].mode == "jit_ephemeral" and .[0].preferred_selector == ["self-hosted","pool:atlas"]' <<<"$output"
+    else
+      [ -z "$output" ]
+      if [ "$config" = invalid ]; then
+        [[ "$stderr" == *'config is invalid'* ]]
+      fi
+    fi
     [ "$(cat "$HOME"/.cache/yellow-ci/* "$HOME"/.local/share/yellow-ci/* | sort -u)" = old ]
   done
   [ -z "$(ls "$WORK/tmp")" ]
