@@ -107,11 +107,11 @@ ERROR-FIX: <error signature> | FIX: <fix text> | SOURCE: <doc path> — <one-lin
 - Seeded by `/ruvector:seed-solutions` from `track: bug` solution docs
   (archived docs excluded), idempotent via the standard dedup constant
   above. Seeding is manual — new solution docs are invisible until the
-  next run. The seeder MUST verify `hooks_stats` reports an `intel_path`
+  next run. The seeder must verify `hooks_stats` reports an `intel_path`
   inside the project root — or, for a healed worktree whose `.ruvector`
   is a symlink, inside the `readlink`-resolved target (never `~/.ruvector`;
   deny wins) — before writing (global-store pollution guard),
-  and MUST finish with a reembed through the plugin-managed CLI
+  and must finish with a reembed through the plugin-managed CLI
   (`scripts/ruvector-cli.sh hooks reembed` — see seed-solutions.md Step 6) — mixed embedding provenance
   (hash-embedded entries vs ONNX semantic queries) degrades recall
   scores to near zero until re-embedded (ADR-210 stamping).

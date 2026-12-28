@@ -149,10 +149,17 @@ def cost_ok(record, model, budget):
             and 0 < cost <= budget <= 0.75 and model["costUSD"] == cost)
 
 
+# Register one exact first-party ID per arm. Recheck the aliases on a
+# client change and prepare fresh arms. This file is a fingerprinted input.
+BROWSER_MODELS = {"sonnet": "claude-sonnet-5-6", "haiku": "claude-haiku-5-5"}
+
+
 def receipt_ok(record, row, token, budget):
     if not _valid_attempt(record, row[2], row[8]):
         return False
-    model = first_party_usage(record, f"claude-{row[3]}-5-5")
+    if row[3] not in BROWSER_MODELS:
+        return False
+    model = first_party_usage(record, BROWSER_MODELS[row[3]])
     return (model is not None and record["eval_browser_attempt"] == token
             and valid_count(record["eval_rc"]) and successful_terminal(record)
             and usage_ok(record, model) and cost_ok(record, model, budget))

@@ -42,7 +42,7 @@ the same reason as gt-workflow above.
   `OUTDATED` — gh-stack needs Git 2.36+; detail: "upgrade git to 2.36 or newer
   (show the version from that row)"
 - UNKNOWN: `gh` OK AND `gh_auth` OK AND `gh_stack_ext` OK AND `gh_stack_git` is
-  `UNAVAILABLE` — git's version was never read; do NOT report READY
+  `UNAVAILABLE` — git's version was never read; do not report READY
 - PARTIAL: `gh` OK AND `gh_auth` OK AND `gh_stack_ext` is `OUTDATED` — the
   official extension is older than the tested version; detail: "upgrade with
   `gh extension upgrade stack`, in every clone's environment at once"
@@ -56,7 +56,7 @@ the same reason as gt-workflow above.
   `gh extension install github/gh-stack`"
 - UNKNOWN: `gh` OK AND `gh_auth` OK AND `gh_stack_ext` is `UNAVAILABLE` —
   `gh extension list` itself failed, so the extension's state was never read.
-  Report it as undetermined; do NOT offer the install and do NOT report READY.
+  Report it as undetermined; do not offer the install and do not report READY.
   Suggest re-running after checking `gh auth status`.
 - NEEDS SETUP: `gh` missing OR `gh_auth` NOT AUTHENTICATED
 
@@ -84,7 +84,7 @@ authoritative OFFLINE detection.
   present in `~/.claude/.credentials.json` (userConfig was answered). Detection:
   classification derives from the `MORPH_API_KEY` row already produced by Step 1
   — if it shows `set (shell env)` or `set (userConfig)`, condition (b) is
-  satisfied. Do NOT re-run a grep here; the Step 1 row is the source. It is a
+  satisfied. Do not re-run a grep here; the Step 1 row is the source. It is a
   key-name match in `${CLAUDE_CONFIG_DIR:-~/.claude}/.credentials.json`, not a
   path-scoped lookup, and `/morph:status` remains authoritative.
 - PARTIAL: local prerequisites are satisfied but neither the shell env var nor

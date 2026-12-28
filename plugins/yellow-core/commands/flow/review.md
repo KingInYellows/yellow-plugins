@@ -175,7 +175,7 @@ If `.ruvector/` exists in the project root:
 3. Build query: `"[session-review] "` + first 500 chars of the plan's Overview
    (or first 500 chars of plan body if no Overview heading).
 4. Call `mcp__plugin_yellow-ruvector_ruvector__hooks_recall`(query, top_k=5). If
-   MCP execution error: wait ~500ms, retry once. If retry fails, skip. Do NOT
+   MCP execution error: wait ~500ms, retry once. If retry fails, skip. Do not
    retry on validation or parameter errors.
 5. Discard results with score < 0.5. Take top 3. Truncate combined to 800 chars
    at word boundary.
@@ -697,10 +697,10 @@ If `.ruvector/` exists and P1 or P2 findings were generated:
 6. Dedup check: call `hooks_recall` with query=content, top_k=1. If score >
    0.82, skip (near-duplicate). If error (timeout, connection refused, service
    unavailable): wait ~500ms, retry once. If retry fails, skip dedup and
-   proceed. Do NOT retry on validation or parameter errors.
+   proceed. Do not retry on validation or parameter errors.
 7. Call `hooks_remember` with the composed content. If error (timeout,
    connection refused, service unavailable): wait ~500ms, retry once. If retry
-   fails: "[ruvector] Warning: remember failed — learning not persisted." Do NOT
+   fails: "[ruvector] Warning: remember failed — learning not persisted." Do not
    retry on validation or parameter errors.
 
 If `.ruvector/` does not exist, skip this step entirely.

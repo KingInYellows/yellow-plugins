@@ -51,7 +51,7 @@ If `.ruvector/` exists in the project root:
 4. Call `mcp__plugin_yellow-ruvector_ruvector__hooks_recall`(query, top_k=5).
    On MCP execution error (timeout, connection refused, service unavailable):
    wait approximately 500 milliseconds, retry exactly once. If retry also fails,
-   skip to `## Step 1`. Do NOT retry on validation or parameter errors.
+   skip to `## Step 1`. Do not retry on validation or parameter errors.
 5. Discard results with score < 0.5. Take top 3. Truncate combined content to
    800 chars at word boundary.
 6. Sanitize XML metacharacters in each finding's content: replace `&` with
