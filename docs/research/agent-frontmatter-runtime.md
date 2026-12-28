@@ -53,12 +53,15 @@ Bubblewrap, Git and native Claude Code on PATH. Install the system package
 `/usr/lib/python3/dist-packages` with Python site initialization disabled. Pip
 installations under `/usr/local` or a user home are outside its mounts.
 
-Run `/usr/bin/python3 scripts/eval/frontmatter/smoke.py` from a trusted
-checkout. The launcher creates a disposable root with no user profiles or
-managed settings, an empty environment and only loopback networking. It exposes
-the system tools, the probe, the six command files and the CLI read-only. It
-stops if isolation fails. A temporary home alone can still load host-managed
-hooks.
+Run `/usr/bin/python3 scripts/eval/frontmatter/smoke.py` from a trusted checkout
+with Claude Code **2.1.355 or newer** on PATH. The probe stops before installing
+the fixture if the CLI is older or the version is unreadable. It checks newer
+clients against the same 2.1.355 expectation for resumed turns.
+
+The launcher creates a disposable root with no user profiles or managed
+settings, an empty environment and only loopback networking. It exposes the
+system tools, the probe, the six command files and the CLI read-only. It stops
+if isolation fails. A temporary home alone can still load host-managed hooks.
 
 The script installs from a temporary marketplace and serves scripted Messages
 responses locally. The lead requests a foreground agent so its tool result
@@ -81,10 +84,10 @@ took one main turn and the next turn used the command model. All six foreground
 forks took zero main turns, ran on their pinned model with the supplied argument
 and resumed on Opus. On December 22, with Claude Code 2.1.355, the turn counts
 and command models were the same, but the session also resumed on Opus after all
-six direct commands. The probe now requires that, so it fails on 2.1.335. On
-December 27, 2.1.358 reproduced all three agent results above and passed the six
-direct and six forked command checks. The parent resumed on Opus 5.6 in all
-twelve. These scripted replies verify dispatch and field handling only. Quality,
+six direct commands. This is the baseline the probe now requires. On December
+27, 2.1.358 reproduced all three agent results above and passed the six direct
+and six forked command checks. The parent resumed on Opus 5.6 in all twelve.
+These scripted replies verify dispatch and field handling only. Quality,
 interactive consent and cache hit share require live trials. Running the fixture
 as the main session with `--agent` exercises different loading semantics.
 [Claude Code subagent frontmatter](https://code.claude.com/docs/en/sub-agents#frontmatter-reference)
