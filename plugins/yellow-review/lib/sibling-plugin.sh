@@ -1,8 +1,8 @@
 #!/bin/false
-# Bash only; sourced. yellow-review's review-ledger.sh and resolve-paths.sh
-# use it, and yellow-goal's commands find yellow-core through it (in a
-# bash -c child). plugins/yellow-review/lib/ and plugins/yellow-goal/lib/ hold
-# byte-identical copies (tests/integration/sibling-plugin-copies.test.ts).
+# Sourced in Bash by yellow-review's review-ledger.sh and resolve-paths.sh,
+# yellow-goal's commands (in a bash -c child) and yellow-council's codex-scope.sh.
+# Keep the three lib/sibling-plugin.sh copies byte-identical.
+# See tests/integration/sibling-plugin-copies.test.ts.
 # shellcheck shell=bash
 
 # sp_active_version <cache-dir> <plugin>: print the version directory name
