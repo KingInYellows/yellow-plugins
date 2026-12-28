@@ -392,6 +392,51 @@ TOML
   ! same 4 || return 1
 }
 
+@test "files refuses missing paths that match existing files under another spelling" {
+  local list="$BATS_TEST_TMPDIR/list" name expected
+  git init -q .
+  mkdir sub
+  printf 'red\n' >sub/color.txt
+  cd sub
+  for name in color.txt a/sub/color.txt b/sub/color.txt a/color.txt; do
+    printf '%s\n' "$name" >"$list"
+    run bash "$SCRIPT" files "$list"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *'Line 1'*'ambiguous'* ]]
+    # The wrong spelling used to hide a save on the real file.
+    printf 'blue\n' >color.txt
+    run bash "$SCRIPT" file "$list" 1 absent
+    [[ "$output" == *'file changed' ]]
+  done
+  # A real root-relative name wins, even under a directory called a.
+  mkdir -p ../a/sub
+  printf 'green\n' >../a/sub/color.txt
+  printf 'a/sub/color.txt\na/sub/new\n' >"$list"
+  expected=$(printf '1 %s\n2 absent' "$(git hash-object ../a/sub/color.txt)")
+  [ "$(bash "$SCRIPT" files "$list")" = "$expected" ]
+}
+
+@test "files rejects an empty list and an unreadable listed file" {
+  local list="$BATS_TEST_TMPDIR/list" real
+  git init -q .
+  : >"$list"
+  run bash "$SCRIPT" files "$list"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'list of files could not be read'* ]]
+
+  printf 'color.txt\n' >"$list"
+  printf 'red\n' >color.txt
+  # Force a read failure even under root, where chmod 000 is ineffective.
+  real=$(command -v git)
+  printf '#!/bin/sh\n[ "$1" != hash-object ] || exit 1\nexec "%s" "$@"\n' "$real" >"$BATS_TEST_TMPDIR/bin/git"
+  chmod +x "$BATS_TEST_TMPDIR/bin/git"
+  run bash "$SCRIPT" files "$list"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'Line 1 of the list of files could not be read'* ]]
+  run bash "$SCRIPT" file "$list" 1 absent
+  [[ "$output" == *'file changed' ]]
+}
+
 @test "file and files fail closed on a bad list, number or ID" {
   local list="$BATS_TEST_TMPDIR/list"
   git init -q .
