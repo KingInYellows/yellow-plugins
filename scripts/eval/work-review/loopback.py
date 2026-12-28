@@ -147,6 +147,15 @@ def update_review(root):
         (plugin / REVIEW).write_bytes(current)
 
 
+def response_block(step, stale_root):
+    if isinstance(step, str):
+        return {"type": "text", "text": step}
+    key, tool, args = step
+    if stale_root and key == "check":
+        update_review(stale_root)
+    return {"type": "tool_use", "id": f"toolu_{key}", "name": tool, "input": args}
+
+
 @contextmanager
 def model_server(stale_root=None):
     log, lock = [], Lock()
@@ -165,13 +174,7 @@ def model_server(stale_root=None):
                 step = next_step(request["messages"])
             except (KeyError, IndexError, ValueError, TypeError) as error:
                 return self.send_error(400, f"fixture has no next step: {error!r}"[:200])
-            if isinstance(step, str):
-                blocks = [{"type": "text", "text": step}]
-            else:
-                key, tool, args = step
-                if stale_root and key == "check":
-                    update_review(stale_root)
-                blocks = [{"type": "tool_use", "id": f"toolu_{key}", "name": tool, "input": args}]
+            blocks = [response_block(step, stale_root)]
             self.send(request, blocks, f"msg_{len(log)}")
 
         def reply(self, value):
