@@ -128,10 +128,8 @@ jq -r --arg m "$MONTH" '
 
 ### Step 4: Probe MCP health
 
-Quick ToolSearch for `"COMPOSIO_REMOTE_WORKBENCH"` to check if the MCP server
-is still available. Do NOT execute a Composio tool call -- just verify the tool
-is discoverable (this dashboard deliberately makes no live calls, to conserve
-Composio quota — the very budget this command exists to track).
+Use ToolSearch to look up `"COMPOSIO_REMOTE_WORKBENCH"` by name only.
+To preserve quota, do not execute any Composio tool on this dashboard.
 
 Classify per the `mcp-health-probe` vocabulary. This dashboard does not
 call Composio, so a visible tool is loaded but not proven authenticated:
