@@ -1,0 +1,33 @@
+docs/research/agent-frontmatter-runtime.md
+  s_d79bc47803516c::t_607548ac692478 147-148,158-172,210-220
+scripts/eval/frontmatter/test_turn_trials.py
+  s_d79bc47803516c::t_03126c2a700c66 39-53,69-87,99-101
+scripts/eval/frontmatter/turn_trials.py
+  s_d79bc47803516c::t_22f68216c2d299 28-30,151-153,171-175,188-190
+scripts/eval/model-swap/conductor_matrix.py
+  s_d79bc47803516c::t_e149eb9c019821 7,9-10,14-15,22-30,52-63,65,67-68,82-83,97,100,102-109,113,115-166,171-174,176-182
+scripts/eval/model-swap/fixtures/2026-12-06-routing/README.md
+  s_d79bc47803516c::t_db788a9d6d4a78 80-87,100-104,115-155,157-158,161-166
+scripts/eval/model-swap/tests/test_conductor_matrix.py
+  s_d79bc47803516c::t_09d035d1b28543 4,6-7,11,48-51,56-58,60,75-152
+scripts/eval/model-swap/tests/test_work_panel.py
+  s_d79bc47803516c::t_c3c6cd806ac5d8 9,29-39,66,76,79-106
+scripts/eval/model-swap/work_panel.py
+  s_d79bc47803516c::t_d50a5355e329d9 19,30-35,151-152,166,183-184,186-191
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "39e95a1f78ae8e87ce87cc9a05f9cbda199e637f",
+  "prompts": {},
+  "sessions": {
+    "s_d79bc47803516c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2be62-1d7c-73f0-9d9e-c3bf583b6013",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
