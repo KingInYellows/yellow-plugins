@@ -115,9 +115,9 @@ labels each recorded worktree `on branch`, `detached`, `moved`, `missing`,
 
 A host can use the [delegation worktree helper](references/delegation-worktree.md)
 to preview selected unfinished files, start a detached worktree at local HEAD
-and recover a patch containing only worker edits. It requires Python 3.9+ on
-POSIX with `flock` and Git with support for locked, detached worktrees. The
-helper leaves worker execution, access control and patch application to the host.
+and recover a patch containing only worker edits. It requires Git 2.33.0 or
+newer and Python 3.9+ on POSIX with `flock`. The host controls worker execution,
+access and patch application.
 
 ## Statusline
 

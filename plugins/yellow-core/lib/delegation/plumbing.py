@@ -72,6 +72,7 @@ def git(root, *args, data=b"", env=None, allowed=(0,)):
         "maintenance.auto=false",
         "worktree.useRelativePaths=false",
         "core.quotePath=true",
+        "diff.suppressBlankEmpty=false",
     )
     if args[0] in ("ls-tree", "ls-files", "diff"):
         settings["GIT_LITERAL_PATHSPECS"] = "1"

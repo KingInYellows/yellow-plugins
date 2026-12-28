@@ -375,6 +375,7 @@ approve_preview() {
   printf '*.txt filter=local diff=local\n' > .gitattributes
   git add .gitattributes
   git commit -qm 'fixture attributes' -- .gitattributes
+  mkdir -p .git/hooks
   cp "$program" .git/hooks/post-checkout
   git config filter.local.smudge "$program"
   git config filter.local.clean "$program"
@@ -704,7 +705,11 @@ case " $* " in
       blob=$(printf 'late stage\n' | "$base/original" -C "$retiring" hash-object -w --stdin)
       "$base/original" -C "$retiring" update-index --cacheinfo "100644,$blob,code.txt"
     fi ;;
+  *" worktree lock "*)
+    if [ "$(cat "$base/event")" = relock ]; then exit 94; fi
+    exec "$base/original" "$@" ;;
   *" worktree remove "*)
+    if [ "$(cat "$base/event")" = relock ]; then exit 93; fi
     "$base/original" "$@" || exit $?
     if [ "$(cat "$base/event")" = late ]; then
       for arg do work=$arg; done
@@ -816,9 +821,11 @@ sys.exit(subprocess.run([sys.executable, "-I", sys.argv[1], "capture", sys.argv[
 }
 
 @test "caller diff settings and unselected attributes cannot change the worker artifact" {
+  printf '\n' >> code.txt
   capture
   printf 'new line\n' >> "$work/code.txt"
   one=$(call_helper collect "$handle")
+  git config diff.suppressBlankEmpty true
   git config diff.context 0
   git config diff.algorithm patience
   git config diff.outputIndicatorNew '>'
@@ -893,6 +900,19 @@ sys.exit(subprocess.run([sys.executable, "-I", sys.argv[1], "capture", sys.argv[
   [ "$(git -C "$kept" show :code.txt)" = 'late stage' ]
   [ "$(cat "$kept/code.txt")" = working ]
   git worktree list --porcelain | grep -F 'locked yellow-delegation-'
+  blocked incomplete-workspace cleanup "$handle"
+  [ "$(caller_state)" = "$before" ]
+}
+
+@test "a failed re-lock preserves the registration and reports the cleanup failure" {
+  capture
+  interpose_registration relock
+  blocked relock-failed cleanup "$handle"
+  jq -e '.cause=="git-worktree-failed"' <<< "$output"
+  kept=$(jq -er .worktree <<< "$output")
+  [ "$kept" = "$(dirname "$recovery")/retiring" ]
+  [ "$(cat "$kept/code.txt")" = working ]
+  git worktree list --porcelain | grep -Fx "worktree $work"
   blocked incomplete-workspace cleanup "$handle"
   [ "$(caller_state)" = "$before" ]
 }

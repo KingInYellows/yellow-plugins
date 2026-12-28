@@ -18,8 +18,12 @@ physical root of the caller checkout. For `capture`, `resume`, `collect` and
 `cleanup`, append the host's private state directory as the next argument after
 the action. Use a pre-existing, canonical absolute directory owned by the user
 (mode `0700`) outside all checkouts and Git metadata. Keep it stable across
-processes. Use Python 3.9+ on POSIX with `flock` and Git with locked, detached
-`worktree add --no-checkout` support.
+processes. Use Python 3.9+ on POSIX with `flock` and Git 2.33.0 or newer.
+Preview uses `rev-parse --path-format=absolute`. Capture needs
+`worktree add --lock --reason` to identify the owner before checkout. To verify
+the minimum, put Git 2.33.0 first on `PATH`, check `git --version` and run
+`bats plugins/yellow-core/tests/delegation-worktree.bats` from the marketplace
+root.
 
 Supply one JSON object on stdin (up to 1 MiB) and parse one JSON object on
 stdout. Exit 0 includes decisions to wait or cancel. Exit 1 returns
@@ -72,6 +76,12 @@ supplies relevant repository-relative paths, at most 128 distinct files.
   digest binds the task, choices, version fingerprints and preview. A changed
   selection, index version, working copy, new file, branch, HEAD or caller
   identity requires a fresh preview.
+
+A `ready` preview describes the named inputs. Capture also screens the entire
+pinned tree before worktree registration. Even a committed example environment
+file can block capture. Credential checks can also reject ordinary prose after a
+Basic or Bearer label and code assigning token variables. Review the input
+locally when blocked. Keep uncertain material out of delegation.
 
 ### 2. Capture and recover
 
@@ -126,11 +136,13 @@ future application. Never apply this patch automatically.
 
 Stop all writers before `cleanup`. It accepts only the original registration,
 detached HEAD, unchanged Git state, current selected inputs and a pristine
-baseline. Unrelated caller progress is fine. It refuses unknown files,
-directories, ignored output, staged changes and partial work. It quarantines the
-tree as `retiring`, checks again, deregisters without force and removes only
-expected paths. Repeated cleanup returns `cleaned`. The private record, objects
-and patches remain for inspection. Use a fresh task ID for new work.
+baseline. Unrelated uncommitted caller edits are fine. A caller commit, branch
+switch or change to selected inputs prevents automatic cleanup. Retire pristine
+workspaces before such changes. Cleanup refuses unknown files, directories,
+ignored output, staged changes and partial work. It quarantines the tree as
+`retiring`, checks again, deregisters without force and removes only expected
+paths. Repeated cleanup returns `cleaned`. The private record, objects and
+patches remain for inspection. Use a fresh task ID for new work.
 
 Recovery lives under the state directory in the SHA-256 of the UTF-8 task ID.
 `recovery.json` records the snapshot (format version 1), input fingerprints,
@@ -138,11 +150,14 @@ ownership and phase. The private store keeps the overlay blobs and trees even if
 a staged copy disappears from the caller. Unchanged objects still depend on the
 pinned repository. A checksum detects accidental changes. A missing or damaged
 record, a `preparing` or `retiring` phase, or a missing lock requires manual
-inspection. Preserve the directory and the registered worktree. Compare
-`worktree` and `retiring` with `git worktree list --porcelain` and the last host
-record. Verify any surviving files, index and commits before deciding what to
-keep. Do not retry a launch, prune, force removal or infer success from absent
-files.
+inspection. A device number change after a remount can invalidate directory
+identity. If Git cannot restore the lock during cleanup, `relock-failed`
+includes the original `cause`. Treat the registration as potentially unlocked
+and keep Git maintenance from pruning it. Preserve the directory and
+registration. Compare `worktree` and `retiring` with
+`git worktree list --porcelain` and the last host record. Verify any surviving
+files, index and commits before deciding what to keep. Do not retry a launch,
+prune, force removal or infer success from absent files.
 
 ## Boundaries
 

@@ -233,7 +233,7 @@ the reference.
   either location returns empty success, even for writes.
 - `delegation-worktree.py` and `delegation/` — use `python3 -I` from the caller
   root to isolate selected local edits and recover worker-only patches. Requires
-  Python 3.9+ on POSIX with `flock` and Git with locked, detached worktrees.
+  Git 2.33.0 or newer and Python 3.9+ on POSIX with `flock`.
   Follow the [host contract](references/delegation-worktree.md) and stop writers
   before collection or cleanup.
 - Sourceable shell: `credential-status.sh`, `compound-staging.sh`,

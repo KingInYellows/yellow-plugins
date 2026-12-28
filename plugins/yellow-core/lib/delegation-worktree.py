@@ -167,6 +167,13 @@ def create(root, directory, task, files, expected):
     return record
 
 
+def restore_lock(root, work, record, failure):
+    try:
+        git(root, "worktree", "lock", "--reason", lock_reason(record), "--", str(work))
+    except FAILURES:
+        raise Refusal("relock-failed") from failure
+
+
 def deregister(root, work, admin, record, index_hash):
     # Keep the registration recoverable if an index or Git operation raced
     # the unlock. Only re-lock our own still-absent worktree.
@@ -194,9 +201,9 @@ def deregister(root, work, admin, record, index_hash):
         git(root, "worktree", "unlock", "--", str(work))
         unchanged()
         git(root, "worktree", "remove", "--", str(work))
-    except FAILURES:
+    except FAILURES as failure:
         if admin.is_dir() and still_owned() and not os.path.lexists(admin / "locked"):
-            git(root, "worktree", "lock", "--reason", lock_reason(record), "--", str(work))
+            restore_lock(root, work, record, failure)
         raise
     require(not os.path.lexists(admin), "ownership-mismatch")
 
@@ -389,7 +396,10 @@ def blocked_result(exc):
     reason = str(exc) if isinstance(exc, Refusal) else "unreadable"
     if isinstance(exc, BlockingIOError):
         reason = "busy"
-    return {"status": "blocked", "reason": reason}
+    result = {"status": "blocked", "reason": reason}
+    if reason == "relock-failed":
+        result["cause"] = blocked_result(exc.__cause__)["reason"]
+    return result
 
 
 if __name__ == "__main__":
