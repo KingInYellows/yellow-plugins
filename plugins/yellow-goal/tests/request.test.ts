@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { describe, expect, it } from 'vitest';
 
 import { GoalEngineError } from '../src/errors.js';
@@ -71,6 +73,29 @@ describe('requestCreate', () => {
 });
 
 describe('requestValidate', () => {
+  it('redacts decoded validation details and omits unrelated engine fields', () => {
+    const secret = `test"${randomUUID()}`;
+    const stdout = JSON.stringify({
+      path: 'request.json',
+      valid: false,
+      errors: [{ path: 'goal', message: `invalid ${secret}` }],
+      extra: 'private note',
+    });
+    expect(() =>
+      requestValidate(
+        {
+          env: { PARENT_SECRET: secret },
+          spawn: spawnOf({ exitCode: 1, stdout, stderr: '' }),
+        },
+        { request: 'request.json' }
+      )
+    ).toThrowError(
+      expect.objectContaining({
+        message: 'request validation failed: goal: invalid [REDACTED]',
+      })
+    );
+  });
+
   it.each([
     { valid: false, errors: [{ path: 'goal', message: 'Required' }] },
     {

@@ -1324,6 +1324,11 @@ child process and never imports it. Containment assumptions:
   all phases, cancellation is SIGTERM then SIGKILL after 5 s, and results carry
   the validated result and bounded diagnostics. Approved operations also
   return the engine manifest, which may include sensitive prompt text.
+- **Diagnostics**: the bridge checks unexpected process errors for known
+  credential shapes and credential values from the parent and child environments.
+  The original exception stays in the local error cause. Never log that cause
+  or forward it to a report. CLI JSON escapes fence delimiters and Unicode line
+  breaks. Treat decoded fields as untrusted when formatting a new report.
 - **Request path**: `/goal:run-stub` validates the request path, and
   both user-only commands validate the request path, the approval path, and the
   `--bundle-dir` / `--spend-ledger` write destinations, with yellow-core's

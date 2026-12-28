@@ -45,6 +45,12 @@ both tool lists against the request.
 No plugin command issues an approval. A subscription login alone does not
 guarantee included usage.
 
+If the approved process cannot start, follow the reported setup or transport
+advice. Once it starts, an unexpected failure can mean the approval was used
+and money was spent. Check the ledger and bundle before seeking a new approval.
+Error reports omit oversized run identifiers to avoid disclosing fragments of
+sensitive values.
+
 This plugin spawns the engine's version, capabilities (v2 or v3),
 request-create, request-validate, stub `run --executor stub --protocol v2`,
 manifest and approved `run` operations with `agx-claude-code`.

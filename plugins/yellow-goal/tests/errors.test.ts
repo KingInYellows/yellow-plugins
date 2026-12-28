@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -5,6 +7,26 @@ import {
   GoalEngineError,
   redactSecrets,
 } from '../src/errors.js';
+
+describe('GoalEngineError.unexpected', () => {
+  it('redacts a thrown string while keeping its cause local', () => {
+    const cause = 'unexpected plain-test-key';
+    const error = GoalEngineError.unexpected('GOAL_ENGINE_FAILED', cause, {
+      PARENT_SECRET: 'plain-test-key',
+    }).afterApprovedStart(undefined);
+    expect(error.cause).toBe(cause);
+    expect(error.message).toBe('unexpected [REDACTED]');
+    expect(Object.keys(error)).not.toContain('cause');
+    expect(JSON.stringify(error)).not.toContain('plain-test-key');
+  });
+
+  it('does not stringify an opaque value thrown by a callback', () => {
+    const cause = Object.create(null) as object;
+    const error = GoalEngineError.unexpected('GOAL_ENGINE_FAILED', cause, {});
+    expect(error.cause).toBe(cause);
+    expect(error.toJson().message).toBe('unexpected failure');
+  });
+});
 
 describe('GoalEngineError.afterApprovedStart', () => {
   it.each([
@@ -151,8 +173,9 @@ describe('redactSecrets', () => {
   });
 
   it('redacts environment values that hold whitespace', () => {
-    const env = { MY_PASSPHRASE: 'two\n words here' };
-    for (const text of ['two\n words here', String.raw`two\n words here`]) {
+    const lines = [randomUUID(), randomUUID()];
+    const env = { MY_PASSPHRASE: lines.join('\n ') };
+    for (const text of [env.MY_PASSPHRASE, lines.join('\\n ')]) {
       expect(redactSecrets(`bad ${text}`, env)).toBe('bad [REDACTED]');
     }
   });

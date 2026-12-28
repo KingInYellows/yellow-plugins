@@ -30,7 +30,7 @@ function firstJsonLine(text) {
         return JSON.parse(line);
     }
     catch {
-        throw new errors_js_1.GoalEngineError('GOAL_ENGINE_UNPARSEABLE', `goal-gen stdout was not JSON: ${line.slice(0, 200)}`);
+        throw new errors_js_1.GoalEngineError('GOAL_ENGINE_UNPARSEABLE', 'goal-gen stdout was not JSON');
     }
 }
 function isRecord(value) {
@@ -50,7 +50,7 @@ function isSchemaInvalidValidationResult(value, validationPath) {
         value['errors'].length > 0 &&
         value['errors'].every(isValidationError));
 }
-function engineErrorMessage(result, validationPath) {
+function engineErrorMessage(result, env, validationPath) {
     if (result.stderr.trim()) {
         if (result.stdout.trim()) {
             throw new errors_js_1.GoalEngineError('GOAL_ENGINE_UNPARSEABLE', 'engine failure contains both stdout and stderr');
@@ -61,7 +61,7 @@ function engineErrorMessage(result, validationPath) {
                 typeof parsed?.error?.code === 'string' &&
                 typeof parsed.error.message === 'string' &&
                 (result.exitCode === 2) === (parsed.error.code === 'USAGE_ERROR')) {
-                return `${parsed.error.code}: ${parsed.error.message}`;
+                return (0, errors_js_1.redactSecrets)(`${parsed.error.code}: ${parsed.error.message}`, env);
             }
         }
         catch {
@@ -74,11 +74,15 @@ function engineErrorMessage(result, validationPath) {
     if (validationPath !== undefined &&
         result.exitCode === 1 &&
         isSchemaInvalidValidationResult(parsed, validationPath)) {
-        return `request validation failed: ${JSON.stringify(parsed).slice(0, 400)}`;
+        // JSON quoting can hide part of a credential. Only use decoded fields.
+        const details = parsed.errors
+            .map(({ path, message }) => `${path}: ${message}`)
+            .join(' | ');
+        return `request validation failed: ${(0, errors_js_1.redactSecrets)(details, env).slice(0, 400)}`;
     }
     throw new errors_js_1.GoalEngineError('GOAL_ENGINE_UNPARSEABLE', 'engine failure has no structured error or validation result');
 }
-function throwOnEngineFailure(result, validationPath) {
+function throwOnEngineFailure(result, env, validationPath) {
     if (![0, 1, 2].includes(result.exitCode)) {
         throw new errors_js_1.GoalEngineError('GOAL_ENGINE_UNPARSEABLE', `engine returned unsupported exit code ${result.exitCode}`);
     }
@@ -89,13 +93,13 @@ function throwOnEngineFailure(result, validationPath) {
         return;
     }
     if (result.exitCode === 2) {
-        throw new errors_js_1.GoalEngineError('GOAL_ENGINE_USAGE_ERROR', engineErrorMessage(result, validationPath));
+        throw new errors_js_1.GoalEngineError('GOAL_ENGINE_USAGE_ERROR', engineErrorMessage(result, env, validationPath));
     }
-    throw new errors_js_1.GoalEngineError('GOAL_ENGINE_FAILED', engineErrorMessage(result, validationPath));
+    throw new errors_js_1.GoalEngineError('GOAL_ENGINE_FAILED', engineErrorMessage(result, env, validationPath));
 }
 function setup(deps) {
     const result = deps.spawn(['version', '--json']);
-    throwOnEngineFailure(result);
+    throwOnEngineFailure(result, deps.env);
     const parsed = firstJsonLine(result.stdout);
     if (parsed === null ||
         typeof parsed !== 'object' ||
@@ -126,7 +130,7 @@ function requestCreate(deps, input) {
         input.output,
         '--json',
     ]);
-    throwOnEngineFailure(result);
+    throwOnEngineFailure(result, deps.env);
     const parsed = firstJsonLine(result.stdout);
     if (parsed === null ||
         typeof parsed !== 'object' ||
@@ -148,12 +152,12 @@ function requestValidate(deps, input) {
         '--',
         input.request,
     ]);
-    throwOnEngineFailure(result, input.request);
+    throwOnEngineFailure(result, deps.env, input.request);
     const parsed = firstJsonLine(result.stdout);
     if (parsed === null ||
         typeof parsed !== 'object' ||
         parsed.valid !== true) {
-        throw new errors_js_1.GoalEngineError('GOAL_ENGINE_FAILED', `request validate did not return valid:true (${JSON.stringify(parsed).slice(0, 200)})`);
+        throw new errors_js_1.GoalEngineError('GOAL_ENGINE_FAILED', 'request validate did not return valid:true');
     }
     return { valid: true, request: input.request };
 }
@@ -213,6 +217,7 @@ function localCauseError(cause, extras = {}) {
 function attachRunDiagnostics(err, runId, eventCount) {
     if (err instanceof errors_js_1.GoalEngineError) {
         throw new errors_js_1.GoalEngineError(err.code, err.message, {
+            cause: errors_js_1.GoalEngineError.originalCause(err),
             engineVersion: err.engineVersion,
             pinnedVersion: err.pinnedVersion,
             runId: err.runId ?? runId,
@@ -369,11 +374,13 @@ async function runStubPhases(deps, input, scratchDir, lifecycle) {
         scratchDir,
         childEnvOverride: deps.childEnvOverride,
     });
+    const redactionEnv = { ...deps.env, ...env };
     function runChild(argv, limits, onStdout) {
         return (0, provider_process_js_1.spawnProtocolChild)({
             bin,
             argv,
             env,
+            redactionEnv,
             deadlineAt,
             signal: controller.signal,
             limits,
@@ -389,7 +396,7 @@ async function runStubPhases(deps, input, scratchDir, lifecycle) {
             signal: versionResult.signal,
             stdout: versionResult.stdout,
             stderr: versionResult.stderr,
-            env,
+            env: redactionEnv,
         });
     }
     const engineVersion = (0, provider_protocol_js_1.validateVersionProbe)((0, provider_protocol_js_1.parseSingleJsonObject)(versionResult.stdout, 'version probe', provider_protocol_js_1.CONSUMER_LIMITS.bootstrapMaxStdoutBytes), pin_js_1.PINNED_ENGINE_VERSION);
@@ -403,7 +410,7 @@ async function runStubPhases(deps, input, scratchDir, lifecycle) {
             signal: capabilitiesResult.signal,
             stdout: capabilitiesResult.stdout,
             stderr: capabilitiesResult.stderr,
-            env,
+            env: redactionEnv,
         });
     }
     const capabilities = (0, provider_protocol_js_1.validateCapabilities)((0, provider_protocol_js_1.parseSingleJsonObject)(capabilitiesResult.stdout, 'capabilities probe', provider_protocol_js_1.CONSUMER_LIMITS.bootstrapMaxStdoutBytes), pin_js_1.PINNED_ENGINE_VERSION);
@@ -480,7 +487,7 @@ async function runStubPhases(deps, input, scratchDir, lifecycle) {
                 signal: runResult.signal,
                 stdout: Buffer.alloc(0),
                 stderr: runResult.stderr,
-                env,
+                env: redactionEnv,
             });
         }
         validator.finish();
@@ -506,6 +513,7 @@ async function runStubPhases(deps, input, scratchDir, lifecycle) {
             // that is a transport artifact of our own signal, never a protocol
             // violation by the engine.
             throw new errors_js_1.GoalEngineError('GOAL_PROTOCOL_TRANSPORT', 'run stream was incomplete after cancellation', {
+                cause: errors_js_1.GoalEngineError.originalCause(err),
                 runId: validator.snapshot.runId,
                 eventCount: validator.snapshot.eventCount,
                 localCause: runResult.localCause,
@@ -693,7 +701,7 @@ async function runRealInScratch(deps, input, scratchDir) {
         else
             input.signal.addEventListener('abort', onCallerAbort, { once: true });
     }
-    const approvedRun = { started: false };
+    const approvedRun = {};
     try {
         return await runRealPhases(deps, input, scratchDir, {
             controller,
@@ -708,7 +716,7 @@ async function runRealInScratch(deps, input, scratchDir) {
         // An unexpected error must not hide that the approval may be used.
         const failure = err instanceof errors_js_1.GoalEngineError
             ? err
-            : new errors_js_1.GoalEngineError('GOAL_ENGINE_FAILED', (0, errors_js_1.toGoalError)(err).message);
+            : errors_js_1.GoalEngineError.unexpected('GOAL_ENGINE_FAILED', err, approvedRun.started.redactionEnv);
         throw failure.afterApprovedStart(approvedRun.engineStderr);
     }
     finally {
@@ -739,12 +747,14 @@ async function runRealPhases(deps, input, scratchDir, lifecycle, approvedRun) {
                 ? 'api-key'
                 : 'subscription',
     });
+    const redactionEnv = { ...deps.env, ...env };
     function runChild(argv, limits, onStdout, approvedRunOptions = {}) {
         assertForwardingOnly(argv);
         return (0, provider_process_js_1.spawnProtocolChild)({
             bin,
             argv,
             env,
+            redactionEnv,
             deadlineAt,
             signal: controller.signal,
             limits,
@@ -760,7 +770,7 @@ async function runRealPhases(deps, input, scratchDir, lifecycle, approvedRun) {
             signal: versionResult.signal,
             stdout: versionResult.stdout,
             stderr: versionResult.stderr,
-            env,
+            env: redactionEnv,
         });
     }
     const engineVersion = (0, provider_protocol_js_1.validateVersionProbe)((0, provider_protocol_js_1.parseSingleJsonObject)(versionResult.stdout, 'version probe', provider_protocol_js_1.CONSUMER_LIMITS.bootstrapMaxStdoutBytes), pin_js_1.PINNED_ENGINE_VERSION);
@@ -774,7 +784,7 @@ async function runRealPhases(deps, input, scratchDir, lifecycle, approvedRun) {
             signal: capabilitiesResult.signal,
             stdout: capabilitiesResult.stdout,
             stderr: capabilitiesResult.stderr,
-            env,
+            env: redactionEnv,
         });
     }
     const discover = protocol === 'v3' ? provider_protocol_js_1.validateTargetCapabilities : provider_protocol_js_1.validateCapabilities;
@@ -797,7 +807,7 @@ async function runRealPhases(deps, input, scratchDir, lifecycle, approvedRun) {
             signal: manifestResult.signal,
             stdout: manifestResult.stdout,
             stderr: manifestResult.stderr,
-            env,
+            env: redactionEnv,
         });
     }
     const manifest = (0, provider_protocol_js_1.parseSingleJsonObject)(manifestResult.stdout, 'run manifest', provider_protocol_js_1.CONSUMER_LIMITS.bootstrapMaxStdoutBytes);
@@ -859,7 +869,7 @@ async function runRealPhases(deps, input, scratchDir, lifecycle, approvedRun) {
             maxStderrBytes: provider_protocol_js_1.CONSUMER_LIMITS.maxStderrBytes,
         }, onStdout, {
             onSpawned: () => {
-                approvedRun.started = true;
+                approvedRun.started = { redactionEnv };
             },
             killGraceMs: provider_process_js_1.APPROVED_RUN_SIGKILL_GRACE_MS,
             tapStdout: (chunk) => spendWatch.push(chunk),
@@ -869,7 +879,11 @@ async function runRealPhases(deps, input, scratchDir, lifecycle, approvedRun) {
     }
     catch (err) {
         attachRunDiagnostics(outputFailed && err instanceof errors_js_1.GoalEngineError
-            ? new errors_js_1.GoalEngineError(err.code, `${err.message}. The approval may be used and money spent: check the spend ledger and bundle before another run`, { localCause: err.localCause, engineStderr: err.engineStderr })
+            ? new errors_js_1.GoalEngineError(err.code, `${err.message}. The approval may be used and money spent: check the spend ledger and bundle before another run`, {
+                cause: errors_js_1.GoalEngineError.originalCause(err),
+                localCause: err.localCause,
+                engineStderr: err.engineStderr,
+            })
             : err, validator.snapshot.runId, validator.snapshot.eventCount);
     }
     if (!runResult.forcedKill &&
@@ -905,27 +919,30 @@ async function runRealPhases(deps, input, scratchDir, lifecycle, approvedRun) {
                 signal: runResult.signal,
                 stdout: Buffer.alloc(0),
                 stderr: runResult.stderr,
-                env,
+                env: redactionEnv,
             });
         }
         if (runResult.exitCode !== 1) {
             throw new errors_js_1.GoalEngineError('GOAL_PROTOCOL_INVALID', `refusal requires exit 1, received ${String(runResult.exitCode)}`);
         }
         const refusal = (0, provider_protocol_js_1.validateRealRunRefusal)(runResult.stderr);
+        const { approvalId } = refusal;
         if (protocol === 'v3' &&
             (['RUN_VERIFICATION_REJECTED', 'RUN_WORKER_FAILED'].includes(refusal.code) ||
-                (refusal.approvalId !== undefined &&
-                    !(0, target_protocol_js_1.validApprovalId)(refusal.approvalId)))) {
+                (approvalId !== undefined && !(0, target_protocol_js_1.validApprovalId)(approvalId)))) {
             throw new errors_js_1.GoalEngineError('GOAL_PROTOCOL_INVALID', 'invalid target-bound refusal or missing event stream');
         }
         return {
             ...base,
             outcome: 'refused',
             eventCount: 0,
-            refusalCode: (0, errors_js_1.redactSecrets)(refusal.code, env),
-            refusalMessage: (0, errors_js_1.redactSecrets)(refusal.message, env),
-            ...(refusal.approvalId !== undefined
-                ? { approvalId: refusal.approvalId }
+            refusalCode: (0, errors_js_1.redactSecrets)(refusal.code, redactionEnv),
+            refusalMessage: (0, errors_js_1.redactSecrets)(refusal.message, redactionEnv),
+            // A v2 refusal can supply arbitrary text here. Never display a partial
+            // or redacted ID that an operator might mistake for a usable reference.
+            ...((0, target_protocol_js_1.validApprovalId)(approvalId) &&
+                (0, errors_js_1.redactSecrets)(approvalId, redactionEnv) === approvalId
+                ? { approvalId }
                 : {}),
         };
     }
@@ -936,6 +953,7 @@ async function runRealPhases(deps, input, scratchDir, lifecycle, approvedRun) {
     catch (err) {
         if (runResult.localCause !== undefined) {
             throw new errors_js_1.GoalEngineError('GOAL_PROTOCOL_TRANSPORT', 'run stream was incomplete after cancellation', {
+                cause: errors_js_1.GoalEngineError.originalCause(err),
                 runId: validator.snapshot.runId,
                 eventCount: validator.snapshot.eventCount,
                 localCause: runResult.localCause,

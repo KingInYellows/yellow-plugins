@@ -1425,18 +1425,23 @@ describe('classifyPreflightFailure', () => {
 });
 
 describe('GoalEngineError diagnostics extras (errors.ts additive)', () => {
-  it('caps bounded diagnostic strings at 200 characters', () => {
-    const long = 'z'.repeat(500);
+  it('omits overlong diagnostics without exposing a partial value', () => {
+    const atLimit = 'z'.repeat(200);
+    const long = atLimit + 'z';
     const err = new GoalEngineError('GOAL_PROTOCOL_INVALID', 'x', {
       runId: long,
       terminalStatus: long,
       terminationReason: long,
       gateKind: long,
     });
-    expect(err.runId).toHaveLength(200);
-    expect(err.terminalStatus).toHaveLength(200);
-    expect(err.terminationReason).toHaveLength(200);
-    expect(err.gateKind).toHaveLength(200);
+    expect(err.runId).toBeUndefined();
+    expect(err.terminalStatus).toBeUndefined();
+    expect(err.terminationReason).toBeUndefined();
+    expect(err.gateKind).toBeUndefined();
+    const kept = new GoalEngineError('GOAL_PROTOCOL_INVALID', 'x', {
+      runId: atLimit,
+    });
+    expect(kept.runId).toBe(atLimit);
   });
 
   it('drops an out-of-range eventCount instead of throwing', () => {

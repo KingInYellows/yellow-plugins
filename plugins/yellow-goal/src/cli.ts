@@ -9,7 +9,7 @@
  */
 import { parseArgs } from 'node:util';
 
-import { GoalEngineError, toGoalError } from './errors.js';
+import { GoalEngineError, redactSecrets, toGoalError } from './errors.js';
 import { STUB_SCENARIOS, type StubScenario } from './provider-protocol.js';
 import * as runtime from './runtime.js';
 import { createDefaultSpawn } from './spawn.js';
@@ -30,7 +30,14 @@ type DispatchResult =
   | runtime.RunRealResult;
 
 function printJson(value: unknown): void {
-  process.stdout.write(`${JSON.stringify(value)}\n`);
+  // Escape report delimiters on the wire only. JSON.parse must recover
+  // exact engine paths and the full manifest used for approval.
+  const json = JSON.stringify(value)
+    .replaceAll('---', '--\\u002d')
+    .replaceAll('\u0085', '\\u0085')
+    .replaceAll('\u2028', '\\u2028')
+    .replaceAll('\u2029', '\\u2029');
+  process.stdout.write(`${json}\n`);
 }
 
 class UsageError extends Error {}
@@ -485,24 +492,33 @@ async function main(): Promise<void> {
     }
     printJson({ ok: true, operation: resolvedOperation, ...result });
   } catch (err) {
-    if (isUsageError(err)) {
-      process.stderr.write(`${err.message}\n`);
-      printJson({
-        ok: false,
-        operation: resolvedOperation,
-        error: new GoalEngineError('GOAL_INVALID_INPUT', err.message).toJson(),
-      });
-      process.exitCode = 2;
-      return;
+    const usage = isUsageError(err);
+    const error = {
+      ...(usage
+        ? new GoalEngineError('GOAL_INVALID_INPUT', err.message).toJson()
+        : toGoalError(err)),
+    };
+    // Even a rejected event may have supplied the run ID before validation failed.
+    for (const field of [
+      'message',
+      'engineVersion',
+      'runId',
+      'terminalStatus',
+      'terminationReason',
+      'gateKind',
+    ] as const) {
+      const value = error[field];
+      if (value !== undefined) error[field] = redactSecrets(value, process.env);
     }
-    const appError = toGoalError(err);
-    process.stderr.write(`${appError.code}: ${appError.message}\n`);
+    process.stderr.write(
+      usage ? `${error.message}\n` : `${error.code}: ${error.message}\n`
+    );
     printJson({
       ok: false,
-      operation: resolvedOperation,
-      error: appError,
+      operation: redactSecrets(resolvedOperation, process.env),
+      error,
     });
-    process.exitCode = 1;
+    process.exitCode = usage ? 2 : 1;
   } finally {
     removeSignalForwarding();
   }

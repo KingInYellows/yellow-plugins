@@ -42,10 +42,9 @@ interface CodeDefaults {
   readonly recoveryAction: string;
 }
 
-/** Bounded diagnostics accepted by {@link GoalEngineError}. Strings are
- *  capped, not rejected; an out-of-range eventCount is dropped rather than
- *  thrown, since this is a diagnostics-only channel. */
-export interface GoalErrorExtras {
+/** Out-of-range run metadata is omitted. A truncated string can expose a
+ *  credential fragment that cannot be recognized at the CLI boundary. */
+export interface GoalErrorExtras extends ErrorOptions {
   readonly engineVersion?: string;
   readonly pinnedVersion?: string;
   readonly runId?: string;
@@ -194,10 +193,9 @@ export function describeEngineStderr(
 }
 
 function capDiagnostic(value: string | undefined): string | undefined {
-  if (value === undefined) return undefined;
-  return value.length > MAX_DIAGNOSTIC_STRING
-    ? value.slice(0, MAX_DIAGNOSTIC_STRING)
-    : value;
+  return value !== undefined && value.length <= MAX_DIAGNOSTIC_STRING
+    ? value
+    : undefined;
 }
 
 function normalizeEventCount(value: number | undefined): number | undefined {
@@ -311,7 +309,8 @@ export class GoalEngineError extends Error {
     extras: GoalErrorExtras = {},
     defaults: CodeDefaults = CODE_TABLE[code]
   ) {
-    super(message);
+    // Native Error.cause stays non-enumerable and out of the CLI response.
+    super(message, extras);
     this.name = 'GoalEngineError';
     this.code = code;
     this.retryable = defaults.retryable;
@@ -327,6 +326,28 @@ export class GoalEngineError extends Error {
     this.engineStderr = extras.engineStderr;
   }
 
+  /** Keep the original exception for local inspection only. */
+  static unexpected(
+    code: 'GOAL_ENGINE_FAILED' | 'GOAL_PROTOCOL_TRANSPORT',
+    cause: unknown,
+    env: NodeJS.ProcessEnv,
+    prefix = ''
+  ): GoalEngineError {
+    const text = cause instanceof Error ? cause.message : cause;
+    const message =
+      typeof text === 'string'
+        ? redactSecrets(text, env)
+        : 'unexpected failure';
+    return new GoalEngineError(code, prefix + message, { cause });
+  }
+
+  /** Retain the original thrown value across successive diagnostic wrappers. */
+  static originalCause(error: unknown): unknown {
+    return error instanceof GoalEngineError && 'cause' in error
+      ? error.cause
+      : error;
+  }
+
   /** This error as reported once the approved run's process had started. */
   afterApprovedStart(engineStderr: string | undefined): GoalEngineError {
     // The engine rejects its arguments before it reads the approval.
@@ -334,7 +355,11 @@ export class GoalEngineError extends Error {
     return new GoalEngineError(
       this.code,
       this.message,
-      { ...this, engineStderr: this.engineStderr ?? engineStderr },
+      {
+        ...this,
+        cause: GoalEngineError.originalCause(this),
+        engineStderr: this.engineStderr ?? engineStderr,
+      },
       { retryable: false, recoveryAction: APPROVED_RUN_RECOVERY_ACTION }
     );
   }
