@@ -140,9 +140,17 @@ asking, removes them (a `settings.json.bak-<time>` backup is kept).
 ### Interrupted queue flush
 
 If processing stopped before every entry was accounted for, avoid `finish`.
-It treats every line outside the failure list as complete. Once the worker
-has stopped, use `queue-flush.sh cancel <digest>` with that flush's approved
-digest to release its lock. This keeps the whole queue, so check for writes
+It treats every line outside the failure list as complete. Let the memory
+manager handle the queue. If the worker has stopped and left a lock,
+run the installed helper from the affected project. Substitute the
+absolute path to the installed yellow-ruvector plugin and the digest
+approved for the interrupted flush.
+
+```bash
+bash "/absolute/path/to/yellow-ruvector/scripts/queue-flush.sh" cancel '<approved-digest>'
+```
+
+This keeps the whole queue, so check for writes
 that already succeeded before approving a retry. If the script reports
 `moved.jsonl`, preserve the lock directory and reconcile that saved copy
 with any newer queue entries before cleanup.
