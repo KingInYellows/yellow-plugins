@@ -81,7 +81,7 @@ Linear.
 
 For a `merge-approved` label to count, a listed human must add it by hand in a
 later second than the head reached the branch. `/review:merge-ready` checks
-branch activity again alongside its final head read. If the arrival changed or
+branch activity again after its final head read. If the arrival changed or
 could not be verified, `head_time_unknown` means the label cannot prove
 approval. Check the script's diagnostic for the cause and retry. An approving
 review by a listed human on the head SHA still counts.

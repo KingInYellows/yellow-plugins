@@ -79,7 +79,7 @@ with_files() {
 # act <timestamp> <after> [type]: one branch activity entry.
 act() {
   jq -nc --arg t "$1" --arg a "$2" --arg k "${3:-push}" \
-    '{timestamp:$t, after:$a, activity_type:$k, ref:"refs/heads/feature"}'
+    '{id:10, timestamp:$t, after:$a, activity_type:$k, ref:"refs/heads/feature"}'
 }
 
 # approval_body <reviews-json> <changedFiles> [head]
@@ -916,10 +916,10 @@ $MOCK_GH_MR_EVENTS"
   [ "$(jq -c .approval.missing <<<"$output")" = '["head_time_unknown"]' ]
 }
 
-@test "CLAUDE-519: the head leaves and returns during the check, invalidating the label" {
+@test "CLAUDE-519: the head leaves and returns just before the final head response" {
   config 'review_approval_gate: enforce'
   LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
-  # The policy read separates the original push from the return. All three
+  # Only activity read after the final head can see the return. All three
   # head queries see the same commit.
   export MOCK_GH_MR_END_ACTIVITY="[$(act 2026-11-02T10:06:00Z "$HEAD_SHA"),$(act 2026-11-02T10:05:30Z "$OLD_SHA" force_push)]"
   run --separate-stderr "$SCRIPT" test/repo 7
@@ -932,12 +932,28 @@ $MOCK_GH_MR_EVENTS"
 @test "CLAUDE-519: different activity IDs in the same second still mean a new arrival" {
   config 'review_approval_gate: enforce'
   LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
-  MOCK_GH_MR_ACTIVITY=$(jq -c '.[0].id = 10' <<<"$MOCK_GH_MR_ACTIVITY")
   export MOCK_GH_MR_END_ACTIVITY
   MOCK_GH_MR_END_ACTIVITY=$(jq -c '.[0].id = 12' <<<"$MOCK_GH_MR_ACTIVITY")
   run --separate-stderr "$SCRIPT" test/repo 7
   [ "$status" -eq 3 ]
   jq -e '.approval.humanApproval == null and .approval.missing == ["head_time_unknown"]' <<<"$output"
+}
+
+@test "CLAUDE-519: matching activity without a reliable ID cannot approve by label" {
+  config 'review_approval_gate: enforce'
+  LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
+  for edit in 'del(.[0].id)' '.[0].id = null' '.[0].id = 9007199254740992'; do
+    MOCK_GH_MR_ACTIVITY=$(jq -c "$edit" <<<"$MOCK_GH_MR_ACTIVITY")
+    run --separate-stderr "$SCRIPT" test/repo 7
+    [ "$status" -eq 3 ]
+    jq -e '.approval.humanApproval == null and .approval.missing == ["head_time_unknown"]' <<<"$output"
+  done
+  REVIEWS="[$(rv APPROVED Test User "$HEAD_SHA")]" \
+    LABELS="[$(lb Test User 2026-11-02T10:05:00Z)]" with_files src/a.js
+  MOCK_GH_MR_ACTIVITY=$(jq -c 'del(.[0].id)' <<<"$MOCK_GH_MR_ACTIVITY")
+  run --separate-stderr "$SCRIPT" test/repo 7
+  [ "$status" -eq 0 ]
+  jq -e '.approval.humanApproval.via == "review"' <<<"$output"
 }
 
 @test "CLAUDE-519: missing, unreadable or timed-out final activity cannot confirm a label" {

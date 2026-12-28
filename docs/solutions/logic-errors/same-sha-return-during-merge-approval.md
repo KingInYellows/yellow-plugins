@@ -20,25 +20,28 @@ early activity lookup let a label from before the return approve the PR.
 ## Solution
 
 `check-merge-ready` compares the latest activity at the label lookup with the
-latest activity alongside the final head query. A change or a failed read leaves
-the arrival unknown. On a stable rerun, the label must be from a later second
-than the latest arrival. A review on the commit itself still counts.
+latest activity after the final head query. Both entries need the same valid
+activity ID because two pushes can share a timestamp. A change or a failed
+read leaves the arrival unknown. On a stable rerun, the label must be from a
+later second than the latest arrival. A review on the commit itself still
+counts.
 
-Run the final two queries concurrently. The longer of the foreground, review and
-thread lookups takes at most 300 seconds of network time with `timeout` or
-`gtimeout`. Adding one concurrent window of 60 seconds leaves 60 seconds for
-local processing within the 420-second Bash budget.
+If the final two queries run concurrently, the activity snapshot can miss a
+return that occurs before the head read. Query the head first, then activity.
+With `timeout` or `gtimeout`, the foreground, review and thread lookups take
+at most 300 seconds in parallel. Cap the final pair at 30 seconds each to
+leave 60 seconds for local processing within the 420-second Bash budget.
 
 ## Remaining limit
 
 A delayed feed can return the same old push twice. A commit date belongs to the
 commit, check suites need not run on every push and a force-push event can miss
 a plain push back to the commit. None independently verifies arrival. The
-validator therefore uses branch activity without a second timing source. Neither
-read guards against a change after the final snapshot.
+validator therefore uses branch activity without a second timing source. A later
+push can still supersede the snapshot.
 
 ## Regression test
 
 `plugins/yellow-review/tests/check-merge-ready.bats` changes the activity
-response after the policy read while all head queries return the original SHA.
+response at the final head read while all head queries return the original SHA.
 It checks that enforcement yields an unknown verdict with no label approval.

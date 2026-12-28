@@ -200,9 +200,10 @@ the resolve scripts: `references/resolve/dispositions.md`.
   counts with the policy fetched at the default branch tip, and checks one
   listed human's approval on the head SHA, or a `merge-approved` label they
   added by hand (not through a GitHub App) in a later second than the head
-  arrived and that is still on the PR (medium, high). A change in branch
-  activity by the final head check or an unverifiable arrival time leaves
-  label approval unknown (`head_time_unknown`). Unreadable label events are
+  arrived and that is still on the PR (medium, high). Recheck branch activity
+  after reading the final head. Changed activity, a missing or invalid ID or
+  an unverifiable arrival time leaves label approval unknown
+  (`head_time_unknown`). Unreadable label events are
   unknown while the label is on the PR and a definite miss when it is off.
   High also needs a cross-lineage bot review on the head, and
   its fresh-review check stays unknown until the ledger records each run's

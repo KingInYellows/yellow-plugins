@@ -100,7 +100,7 @@
 # (five calls at most, 300 s) and the foreground run in parallel. The latter
 # takes up to five rg_gh timeouts (30 s by default, 60 s at most) for state,
 # reviews, label events alongside activity, files and policy. After all three
-# finish, the final head and activity reads share one more 60 s window. That
+# finish, the final head then activity take at most 30 s each when paired. That
 # leaves 60 s of the 420 s Bash budget for local work, including the ledger.
 
 set -eu
@@ -500,17 +500,16 @@ fi
 wait "$THREADS_PID" || THREADS_RC=$?
 wait "$BLOCKERS_PID" || BLOCKERS_RC=$?
 
-# The head must not have moved while the evidence was read: re-read it last,
-# after the background lookups finish, and any change or failed read leaves
-# the approval unknown.
+# Re-read the head after the background lookups finish. A change or failed
+# read leaves the approval unknown.
 if [ -n "$A_HEAD" ]; then
-    # The same SHA can leave and return between reads. For a potential
-    # label approval, confirm the newest activity alongside the final SHA.
-    FINAL_PID=""
+    # A push away and back can occur before the head response. Read
+    # activity strictly after it, splitting the last minute between calls.
+    CHECK_ACTIVITY=false
     if [ -n "$ACTIVITY_URL" ] && ! jq -e '.present != true or .headTime == null or (.events | length) == 0' \
         "$WORK/labels" >/dev/null; then
-        rg_gh api "$ACTIVITY_URL" >"$WORK/final.raw" 2>"$WORK/final.err" &
-        FINAL_PID=$!
+        CHECK_ACTIVITY=true
+        [ "$RG_GH_TIMEOUT" -le 30 ] || RG_GH_TIMEOUT=30
     fi
     H_RC=0
     # shellcheck disable=SC2016
@@ -518,8 +517,6 @@ if [ -n "$A_HEAD" ]; then
         -f query='query MergeReadyHead($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) { headRefOid } } }' \
         >"$WORK/head.raw" 2>"$WORK/head.err" || H_RC=$?
-    FINAL_RC=0
-    if [ -n "$FINAL_PID" ]; then wait "$FINAL_PID" || FINAL_RC=$?; fi
     END_HEAD=""
     [ "$H_RC" -ne 0 ] || END_HEAD=$(jq -r '.data.repository.pullRequest.headRefOid // empty' \
         "$WORK/head.raw" 2>/dev/null) || END_HEAD=""
@@ -528,10 +525,15 @@ if [ -n "$A_HEAD" ]; then
         TIER=unknown
         printf 'null' >"$WORK/reviews"
         printf 'null' >"$WORK/labels"
-    elif [ -n "$FINAL_PID" ]; then
+    elif [ "$CHECK_ACTIVITY" = true ]; then
+        FINAL_RC=0
+        rg_gh api "$ACTIVITY_URL" >"$WORK/final.raw" 2>"$WORK/final.err" || FINAL_RC=$?
         if [ "$FINAL_RC" -ne 0 ] || ! jq -se --slurpfile first "$WORK/activity.raw" '
               def push: {id, ref, after, timestamp};
+              # Require an exact integer ID. Two missing IDs compare equal,
+              # and jq can round distinct integers beyond 53 bits together.
               length == 1 and (.[0] | type == "array")
+                and (.[0][0].id | type == "number" and . > 0 and . < 9007199254740992 and . == floor)
                 and (.[0][0] | push) == ($first[0][0] | push)' "$WORK/final.raw" >/dev/null 2>&1; then
             if [ "$FINAL_RC" -eq 124 ]; then
                 note "gh timed out after ${RG_GH_TIMEOUT}s on the final branch activity lookup"

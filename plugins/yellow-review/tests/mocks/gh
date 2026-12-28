@@ -37,7 +37,7 @@
 #   */activity?*                         MOCK_GH_MR_ACTIVITY (default []),
 #                                        MOCK_GH_MR_ACTIVITY_FAIL=1; the
 #                                        arguments go to mock_gh_activity_args
-#                                        MOCK_GH_MR_END_ACTIVITY after policy (JSON or timeout)
+#                                        MOCK_GH_MR_END_ACTIVITY after final head (JSON or timeout)
 #   */protection, */rules/branches/*     MOCK_GH_PROTECTION, MOCK_GH_RULES;
 #                                        MOCK_GH_PROTECTION_MAIN and
 #                                        MOCK_GH_RULES_MAIN override them for
@@ -132,8 +132,8 @@ emit_pages() {
 # below never capture them.
 case "$ALL_ARGS" in
   *"MergeReadyState"*)
-    # A test can invoke the gate more than once. Reset the policy marker.
-    if [ -n "${MOCK_GH_MR_END_ACTIVITY:-}" ]; then : >"${PAGE_STATE_DIR}/mock_gh_contents_args"; fi
+    # A test can invoke the gate more than once. Reset the final head marker.
+    if [ -n "${MOCK_GH_MR_END_ACTIVITY:-}" ]; then : >"${PAGE_STATE_DIR}/mock_gh_final_head"; fi
     # check-merge-ready state query. MOCK_GH_MR_BODY is the whole response;
     # MOCK_GH_MR_FAIL=1|ratelimit simulates a failure.
     case "${MOCK_GH_MR_FAIL:-0}" in
@@ -148,6 +148,7 @@ case "$ALL_ARGS" in
     # check-merge-ready's final head re-read. MOCK_GH_MRH_OID overrides the
     # head; by default it repeats the approval response's head.
     _mrh=${MOCK_GH_MRH_OID:-$(printf '%s' "${MOCK_GH_MRA_BODY:-}" | jq -r '.data.repository.pullRequest.headRefOid // empty' 2>/dev/null)}
+    if [ -n "${MOCK_GH_MR_END_ACTIVITY:-}" ]; then printf '%s\n' "$_mrh" >"${PAGE_STATE_DIR}/mock_gh_final_head"; fi
     jq -nc --arg h "$_mrh" '{data:{repository:{pullRequest:{headRefOid:$h}}}}'
     exit 0
     ;;
@@ -177,8 +178,8 @@ case "$ALL_ARGS" in
   *"/activity?"*)
     # check-merge-ready's head branch activity (when the head arrived).
     printf '%s\n' "$ALL_ARGS" >"${PAGE_STATE_DIR}/mock_gh_activity_args"
-    # Model a push while the files and policy are being read.
-    if [ -n "${MOCK_GH_MR_END_ACTIVITY:-}" ] && [ -s "$PAGE_STATE_DIR/mock_gh_contents_args" ]; then
+    # Model a push just before the final head response.
+    if [ -n "${MOCK_GH_MR_END_ACTIVITY:-}" ] && [ -s "$PAGE_STATE_DIR/mock_gh_final_head" ]; then
       [ "$MOCK_GH_MR_END_ACTIVITY" != timeout ] || exit 124
       printf '%s\n' "$MOCK_GH_MR_END_ACTIVITY"
       exit 0
