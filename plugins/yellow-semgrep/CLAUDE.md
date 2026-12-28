@@ -171,6 +171,11 @@ CI, so a break does not block a PR). The wrapper also unsets an empty
 
 ## Known Limitations
 
+- **Dirty files** — The helper refuses a dirty target, but the command's
+  optional stash path still restores the top entry. Linked worktrees share
+  that list. Step 10 may already have restored the edit when triage fails.
+  See the README for recovery by object ID.
+
 - **SAST only** — SCA/dependency findings not supported in v1 (different fix
   strategy needed)
 - **REST API rate limit** — ~60 requests/minute; batch operations add 1s delays

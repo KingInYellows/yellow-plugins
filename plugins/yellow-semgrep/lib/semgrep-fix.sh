@@ -89,7 +89,7 @@ start() {
   git --literal-pathspecs ls-files --error-unmatch -- "$path" >/dev/null 2>&1 || die 'git does not track this file, so a fix could not be undone. No files were changed.'
   [ -f "$path" ] && [ ! -L "$path" ] || die 'the path is not a regular file'
   { git --literal-pathspecs diff --quiet HEAD -- "$path" && git --literal-pathspecs diff --cached --quiet HEAD -- "$path"; } \
-    || die 'the file has uncommitted changes. Commit or stash them first.'
+    || die 'the file has uncommitted changes. Choose Abort to protect them. A plain stash pop can take another entry because linked worktrees share the stash list.'
   now=$(state) || exit 1
   plan=$(mktemp -d "$TMP/yellow-semgrep-fix.XXXXXX") || die 'cannot create a private folder'
   dir=$(dirname -- "$path")

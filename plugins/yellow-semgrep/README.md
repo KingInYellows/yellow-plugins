@@ -78,6 +78,21 @@ verify MCP tool availability.
 /semgrep:fix-batch --max 5        # Work through the to-fix queue
 ```
 
+### Protecting local edits
+
+If `/semgrep:fix` offers to stash a dirty file, choose **Abort**. Save your
+work separately and retry with a clean target. Git shares the stash list
+across linked worktrees. The command currently uses a plain `git stash pop`,
+so another push while the fix waits for approval can change which entry it
+restores and removes.
+
+If a run already stashed your work, check the working tree and
+`git stash list --format='%H %gs'` before trying to recover it. Step 10 may
+already have restored it even if triage failed. If you can identify the
+missing edit, inspect `git stash show -p <full-object-id>` and apply it once
+in a clean checkout with `git stash apply <full-object-id>`. This leaves the
+stash intact. Stop if the entry is uncertain or the apply conflicts.
+
 ## Troubleshooting
 
 **"SEMGREP_APP_TOKEN not set"** — Export your token in your shell profile. Create
