@@ -1,0 +1,24 @@
+CONTRIBUTING.md
+  h_12752a115bc0ea 569-572,651-653
+docs/CLAUDE.md
+  h_12752a115bc0ea 113-114
+docs/commands-reference.md
+  h_12752a115bc0ea 69-70,94,103,323
+docs/guides/common-workflows.md
+  h_12752a115bc0ea 109-112,225-227,249-252,254,256-262
+docs/research/agent-frontmatter-runtime.md
+  h_12752a115bc0ea 109-112
+docs/research/command-model-forks.md
+  h_12752a115bc0ea 203,210-211
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "56b07e4193a0b7d25f7275076a2bf987545cc7b0",
+  "prompts": {},
+  "humans": {
+    "h_12752a115bc0ea": {
+      "author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
