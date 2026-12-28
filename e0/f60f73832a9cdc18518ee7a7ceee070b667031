@@ -1,0 +1,31 @@
+docs/security.md
+  s_1b0bf6cc6e2092::t_634003eea2c981 826-827
+docs/solutions/logic-errors/stop-capture-after-lock-reclaim.md
+  s_1b0bf6cc6e2092::t_3580c8d4ae9c5f 28-35
+plugins/yellow-core/CLAUDE.md
+  s_1b0bf6cc6e2092::t_26def9444dd650 364-366
+plugins/yellow-core/README.md
+  s_1b0bf6cc6e2092::t_8face161d2ed8c 258-260
+plugins/yellow-core/lib/compound-staging.sh
+  s_1b0bf6cc6e2092::t_a4cab19a4cf609 18,56-57,59,230,235-244
+plugins/yellow-core/tests/compound-staging.bats
+  s_1b0bf6cc6e2092::t_9c09d5f54a1fe0 885-899,902-909,915-916,925-927,930-931
+plugins/yellow-core/tests/compound-stop-hook.bats
+  s_1b0bf6cc6e2092::t_98e82431f5137a 398-399,403,416,418
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e0f60f73832a9cdc18518ee7a7ceee070b667031",
+  "prompts": {},
+  "sessions": {
+    "s_1b0bf6cc6e2092": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2be8b-38ce-7141-8488-91d2acd24c40",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
