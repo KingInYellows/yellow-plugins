@@ -922,31 +922,56 @@ ready_a() { # pins, begins and checks feat/a out
   h finish | jq -e '.tree == "clean"'
 }
 
-@test "a stop while git can't list files reports it and keeps the tree unfinished" {
-  printf 'notes\n' >notes.md
-  ready_a
-  printf 'x\n' >new-module.js
+break_git_reads() {
   real="$(command -v git)"
   # Lists no new files, or answers nothing at all, while the flag file says so.
   cat >"$WORK/bin/git" <<GIT
 #!/bin/sh
 case "\$(cat "$WORK/broken" 2>/dev/null)" in
   list) case " \$* " in *' --others '*) exit 128 ;; esac ;;
+  both) case " \$* " in *' --others '*|*' status '*) exit 128 ;; esac ;;
   heads) case " \$* " in *' refs/heads/feat/a '*) exit 128 ;; esac ;;
 esac
 exec "$real" "\$@"
 GIT
   chmod +x "$WORK/bin/git"
+}
+
+@test "finish records the missed file list even when status fails too" {
+  ready_a
+  break_git_reads
+  echo both >"$WORK/broken"
+  h finish | jq -e '.status == "STOP" and .tree == "git status failed"'
+  printf 'mine\n' >saved.txt
+  rm "$WORK/broken"
+  h finish | jq -e '.status == "STOP" and .restore.safe == false and (.tree | contains("uncertain"))'
+  [ "$(cat saved.txt)" = mine ]
+}
+
+@test "a stop while git can't list files reports it and keeps the tree unfinished" {
+  printf 'notes\n' >notes.md
+  ready_a
+  printf 'x\n' >new-module.js
+  break_git_reads
   echo list >"$WORK/broken"
   run h stop feat/a --reason 'tests failed'
   [ "$(get '"\(.resumeAt) \(.reason) \(.gitError)"')" = 'commit tests failed git ls-files failed' ]
   [ "$(get .tree)" = 'the new files of a stopped fix are unknown (git ls-files failed)' ]
   h finish | jq -e '.status == "STOP" and .layers[0].step == "stopped"'
-  # Once git can list them again, only the fix's own file counts.
+  # The first successful list includes a save made after the stop. Neither
+  # name can safely be attributed to the fix. Keep both files in place.
+  printf 'mine\n' >saved.txt
   rm "$WORK/broken"
-  [ "$(h finish | jq -r .tree)" = 'a stopped fix left new files (new-module.js)' ]
-  rm new-module.js
+  h finish | jq -e '.status == "STOP" and .restore.safe == false and .tree == "new files of uncertain origin after a stopped fix (new-module.js, saved.txt)"'
+  jq -e '(.leftover // []) == []' .git/yellow-session-review-*.json
+  mv new-module.js "$WORK/"
+  printf 'later\n' >later.txt
+  h finish | jq -e '.status == "STOP" and .restore.safe == false and .tree == "new files of uncertain origin after a stopped fix (saved.txt)"'
+  [ "$(cat saved.txt)" = mine ]
+  mv saved.txt "$WORK/"
   [ "$(h finish | jq -r .tree)" = clean ]
+  [ "$(cat notes.md)" = notes ]
+  [ "$(cat later.txt)" = later ]
   ready_a
   echo heads >"$WORK/broken"
   run h stop feat/a --reason 'tests failed'
