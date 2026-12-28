@@ -1,0 +1,19 @@
+plugins/yellow-core/lib/delegation/inspection.py
+  s_9077a2bc5ea948::t_e5e0346c5a828d 111
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8afc166f547f888ef419aee9a5788931ffc36fd7",
+  "prompts": {},
+  "sessions": {
+    "s_9077a2bc5ea948": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bb27-248d-7ed3-bc46-588555b567f8",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
