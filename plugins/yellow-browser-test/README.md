@@ -41,6 +41,13 @@ flows, exploratory testing, and bug reporting.
 | `agent-browser-patterns` | Ref workflow, session persistence, error recovery |
 | `test-conventions`       | Report format, severity levels, config schema     |
 
+## Interrupted issue filing
+
+If a retry reports `test-reports/issues-filed.lock.guard`, first confirm that
+no session is filing issues. Remove only the empty guard directory with
+`rmdir test-reports/issues-filed.lock.guard` and retry. The next run checks
+the lock owner again. Keep `issues-filed.json` to avoid duplicate issues.
+
 ## Limitations
 
 - Chromium only (agent-browser uses Chromium)

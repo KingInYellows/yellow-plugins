@@ -383,6 +383,25 @@ describe('the record of filed issues', () => {
     expect(existsSync(lock())).toBe(false);
   });
 
+  it('names the guard that blocks takeover of a dead filing lock', () => {
+    write([draft()]);
+    const gone = spawnSync(process.execPath, ['-e', '']).pid;
+    const held = `${gone} ${hostname()}\n`;
+    writeFileSync(lock(), held);
+    const guard = `${lock()}.guard`;
+    mkdirSync(guard);
+
+    const blocked = create();
+    expect(blocked.status).toBe(1);
+    expect(blocked.stderr).toContain('test-reports/issues-filed.lock.guard');
+    expect(readFileSync(lock(), 'utf8')).toBe(held);
+    expect(existsSync(guard)).toBe(true);
+    expect(filedCalls()).toHaveLength(0);
+    rmSync(guard, { recursive: true });
+    expect(create().status).toBe(0);
+    expect(filedCalls()).toHaveLength(1);
+  });
+
   it('takes over the lock of a process that is gone, and no other', () => {
     write([draft()]);
     const gone = spawnSync(process.execPath, ['-e', '']).pid;

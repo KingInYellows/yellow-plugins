@@ -209,7 +209,12 @@ function clearDeadLock() {
   const guard = `${LOCK}.guard`;
   try {
     fs.mkdirSync(guard);
-  } catch {
+  } catch (error) {
+    if (error.code === 'EEXIST') {
+      fail(
+        `Cannot take over ${LOCK} while ${guard} exists. No issues were created. Only if no session is filing issues, remove the empty guard directory and try again.`
+      );
+    }
     return;
   }
   try {
