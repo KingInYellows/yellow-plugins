@@ -1,0 +1,24 @@
+.changeset/review-stop-missing-file-list.md
+  h_12752a115bc0ea 1-7
+docs/solutions/logic-errors/delayed-review-file-list.md
+  h_12752a115bc0ea 1-31
+plugins/yellow-core/CLAUDE.md
+  h_12752a115bc0ea 213-215
+plugins/yellow-core/README.md
+  h_12752a115bc0ea 150-162
+plugins/yellow-core/lib/session-review-layers.js
+  h_12752a115bc0ea 243-245,247-258,282-285,287-290,1134,1453-1456
+plugins/yellow-core/tests/session-review-layers.bats
+  h_12752a115bc0ea 925,932,938-955,961-963,965-971,973-974
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "69074cdef8f0810308ea6a6f4054a0632e352b46",
+  "prompts": {},
+  "humans": {
+    "h_12752a115bc0ea": {
+      "author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
