@@ -42,6 +42,11 @@
       "split": "heldout"
     },
     {
+      "q": "Start work on everything in the Linear cycle named Payments 12 and plan it as a stack.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
       "q": "Open a new Linear issue for a bug in the CSV importer.",
       "trigger": false,
       "split": "train"
@@ -57,7 +62,7 @@
       "split": "train"
     },
     {
-      "q": "Link the PR on my current branch to APP-82 and sync Linear status.",
+      "q": "Link PR 212 to APP-82 and sync Linear status.",
       "trigger": false,
       "split": "train"
     },

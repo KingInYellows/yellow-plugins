@@ -1,7 +1,7 @@
 ---
 name: linear:delegate
 # prettier-ignore
-description: "Send a Linear issue to Cursor or Devin for implementation. Use --provider to choose, including agy for a local plan under an owner grant."
+description: "Send a Linear issue to the enabled agent: Cursor, Devin or a local agy plan under an owner grant. --provider breaks a tie or picks agy."
 argument-hint: '[issue-id] [--provider cursor|devin|jules|agy]'
 allowed-tools:
   - Bash

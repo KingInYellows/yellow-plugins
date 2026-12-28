@@ -1,7 +1,7 @@
 ---
 name: linear-pr-linker
 # prettier-ignore
-description: "When submitting a PR on a branch with a Linear ID, propose the PR link and status change for the caller to confirm."
+description: "Link a submitted or merged PR to its Linear issue. Propose the status change for the caller to confirm."
 model: haiku
 effort: low
 skills:

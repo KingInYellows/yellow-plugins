@@ -1,7 +1,7 @@
 ---
 name: linear:work
 # prettier-ignore
-description: "Start work on one or more Linear issues by ID. Load their context and choose a plan, a stack or context only."
+description: "Start work on Linear issues by ID or on a named cycle. Load the context and choose a plan, a stack or context only."
 argument-hint: '[issue-id(s) or cycle-name]'
 allowed-tools:
   - Bash
