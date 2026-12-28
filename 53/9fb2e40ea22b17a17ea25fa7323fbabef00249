@@ -1,0 +1,20 @@
+.changeset/guard-setup-separators.md
+  h_12752a115bc0ea 1-6
+plugins/yellow-core/CLAUDE.md
+  h_12752a115bc0ea 32-34
+plugins/yellow-core/README.md
+  h_12752a115bc0ea 116-121
+plugins/yellow-core/tests/plugin-root-guard.bats
+  h_12752a115bc0ea 9,24,49,55-59,70-88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "539fb2e40ea22b17a17ea25fa7323fbabef00249",
+  "prompts": {},
+  "humans": {
+    "h_12752a115bc0ea": {
+      "author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
