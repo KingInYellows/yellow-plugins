@@ -90,9 +90,10 @@ Determine visibility with
     yellow-research plugin — install/enable yellow-research."
 - If the lookup fails (missing `gh`, failed authentication or network
   error), visibility is unknown. DeepWiki receives the repository identifier
-  and question and serves only public repositories. Before querying it,
-  ask the user to confirm the repository is public or authenticate `gh`
-  and verify public visibility.
+  and question and serves only public repositories. Ask the user to confirm
+  the repository is public, or to authenticate `gh` so you can check. Query
+  DeepWiki only after an explicit yes or a successful check that shows the
+  repository is public. Otherwise stop without calling it.
 
 **Important:** The Devin MCP tool names are pinned in this command's
 `allowed-tools` frontmatter and called directly — no discovery needed for
