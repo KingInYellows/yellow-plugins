@@ -671,6 +671,14 @@ os.kill(os.getpid(),signal.SIGKILL)' "$work"
   [ "$(cat "$work/fixtures/option-c")" = short ]
   [ "$(cat "$work/fixtures/option-C")" = long ]
   jq -e '.changedPaths==[]' <<< "$(call_helper collect "$handle")"
+  printf 'edited\n' > "$work/fixtures/option-c"
+  collected=$(call_helper collect "$handle")
+  jq -e '.changedPaths==["fixtures/option-c"] and .caller=="unchanged"' <<< "$collected"
+  grep -Fx '+edited' "$(jq -r .patch <<< "$collected")"
+  [ "$(cat "$work/fixtures/option-C")" = long ]
+  rm "$work/fixtures/option-C"
+  collected=$(call_helper collect "$handle")
+  jq -e '.changedPaths==["fixtures/option-C","fixtures/option-c"]' <<< "$collected"
   printf 'other contents\n' > "$work/CODE.txt"
   blocked path-collision collect "$handle"
   [ -f "$work/CODE.txt" ]

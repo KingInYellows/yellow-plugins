@@ -7,7 +7,6 @@ import tempfile
 from pathlib import Path
 
 from .plumbing import (
-    FILE_LIMIT,
     MODES,
     POLICY_FILES,
     SECRET,
@@ -208,10 +207,10 @@ def finish_publication(path, patch):
     if published.st_nlink == 2:
         for pending in path.parent.glob(f".{path.name}.pending-*"):
             if os.path.samestat(published, pending.lstat()):
-                require(regular(path, 256 * FILE_LIMIT, links=2)[1] == patch, "artifact-collision")
+                require(regular(path, len(patch), links=2)[1] == patch, "artifact-collision")
                 pending.unlink()
                 break
-    require(regular(path, 256 * FILE_LIMIT)[1] == patch, "artifact-collision")
+    require(regular(path, len(patch))[1] == patch, "artifact-collision")
 
 
 def publish_patch(path, patch):
@@ -266,7 +265,9 @@ def collect(root, directory, record):
     admin = location(work)[1]
     require(admin_state(admin) == record["admin"], "worker-busy")
     changes, excluded = worker_changes(work, entries)
-    check_collisions(changes, entries)
+    # Existing case-distinct pairs already fit this filesystem. Only a new
+    # spelling can introduce a collision with the selected baseline.
+    check_collisions(changes.keys() - entries.keys(), entries)
     for name in changes.keys() & entries.keys():
         text_check(blob_version(root, entries[name], env=env)[1])
     candidate = overlay(root, directory, tree, changes)
