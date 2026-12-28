@@ -1636,6 +1636,59 @@ class HarvestCiTest(Tmp):
         found = hv.ci_candidates(runs, commits, "t/d", show, "main", "2026-10-03", "2026-10-03")
         self.assertEqual([c["run_id"] for c in found], [2, 9])
 
+    def test_ci_includes_cancelled_and_unbuilt_merges_since_the_same_workflow_passed(self):
+        _, good, bad, later = self.history()
+        tip = commit(self.tmp, "chore: tidy", {"notes": "text\n"})
+        commits, show, _ = hv.read_history(self.tmp, "main")
+        runs = [self.run_(4, 1, 4, "timed_out", tip, "2026-10-03"),
+                self.run_(3, 2, 3, "success", later, "2026-10-02"),
+                self.run_(2, 1, 2, "cancelled", bad, "2026-10-02"),
+                self.run_(1, 1, 1, "success", good, "2026-09-30")]
+        # No push run for the docs-only commit in workflow 1. The lookback
+        # crosses both the date cutoff and the page boundary.
+        calls = []
+        def get(path, params):
+            calls.append(path)
+            if path.endswith("/jobs"):
+                return {"jobs": [{"name": "build", "conclusion": "failure"}]}
+            return {"workflow_runs": runs[:3] + [None] * 97 if params["page"] == 1 else runs[3:]}
+
+        found, truncated = hv.harvest_ci("t/d", "main", "2026-10-03", None, commits, show, get=get)
+        self.assertFalse(truncated)
+        self.assertEqual(len(found), 1)
+        hit = found[0]
+        self.assertEqual((hit["commit"], hit["pr"], hit["head"], hit["base"], hit["hunks"]),
+                         (tip, None, None, None, []))
+        self.assertEqual([(t["pr"], t["base"], t["head"]) for t in hit["targets"]],
+                         [(21, good, bad), (22, bad, later), (None, later, tip)])
+        self.assertEqual(hit["targets"][0]["hunks_at_head"], [{"file": "lib/a.sh", "line": 4}])
+        self.assertEqual(hit["targets"][1]["hunks_at_head"], [{"file": "README.md", "line": 1}])
+        self.assertEqual(calls.count("repos/t/d/actions/runs/4/jobs"), 1)
+        self.assertEqual(hit["failed_jobs"][0]["job"], "build")
+
+    def test_ci_does_not_guess_a_culprit_without_a_forward_range(self):
+        (commits, _, _), good, bad, later = self.history()
+        for start in (None, "f" * 40, bad, later):
+            with self.subTest(start=start):
+                runs = [self.run_(2, 1, 2, "failure", bad, "2026-10-03")]
+                if start:
+                    runs.append(self.run_(1, 1, 1, "success", start, "2026-10-02"))
+                hit, = hv.ci_candidates(runs, commits, "t/d", self.fail, "main")
+                self.assertEqual(hit["commit"], bad)
+                self.assertIsNone(hit["pr"])
+                self.assertEqual(hit["targets"], [])
+                self.assertTrue(hit["note"])
+
+    def test_ci_does_not_bridge_a_gap_in_first_parent_history(self):
+        (commits, _, _), good, bad, later = self.history()
+        runs = [self.run_(1, 1, 1, "success", good, "2026-10-01"),
+                self.run_(2, 1, 2, "failure", later, "2026-10-03")]
+        incomplete = [c for c in commits if c["sha"] != bad]
+        hit, = hv.ci_candidates(runs, incomplete, "t/d", self.fail, "main")
+        self.assertIsNone(hit["pr"])
+        self.assertEqual(hit["targets"], [])
+        self.assertIn("incomplete", hit["note"])
+
     def test_harvest_ci_queries_with_lookback_and_fetches_failed_jobs(self):
         (commits, show, _), good, bad, _ = self.history()
         calls = []

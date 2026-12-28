@@ -205,10 +205,15 @@ commit is missing, fetch it by SHA (`git fetch origin <sha>`).
      (`--branch`, default `--ref` without `origin/`) that failed or timed out in
      the range after the same workflow's previous decided run passed. A failure
      right after another failure is dropped, since the break came earlier; one
-     with no earlier run in the 7-day lookback says `previous: "unknown"`. Each
-     is tied to the commit it ran on, that commit's PR (`pr`, `head`, `base`),
-     the lines the PR changed at `head` (`hunks`), and the names of its failed
-     jobs and steps. `sources.ci` says `truncated` when the page cap stopped it
+     with no earlier run in the 7-day lookback says `previous: "unknown"`.
+     Each failure names the tested `commit` and its failed jobs and steps.
+     Inspect every entry in `targets`, oldest first. These are all first-parent
+     commits after the previous success through the failed push, including
+     cancelled or unbuilt merges. Each has its own `head`, `base`,
+     `hunks_at_head` and PR when known. Only a one-commit range fills the
+     top-level `pr`, `head`, `base` and `hunks`. An unavailable or non-forward
+     range leaves `targets` empty with a `note` for manual investigation.
+     `sources.ci` says `truncated` when the page cap stopped it
      early, so older in-range failures may be missing.
 
    `--bots` and `--ci` are skipped with a note when `gh` is missing or not
