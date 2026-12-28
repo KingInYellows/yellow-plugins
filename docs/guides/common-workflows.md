@@ -106,7 +106,10 @@ uncommitted changes first and exit without submitting if there are none.
 ### Step by Step
 
 1. **`/flow:brainstorm`** — Explore the problem space through dialogue.
-   Captures decisions in `docs/brainstorms/YYYY-MM-DD-<topic>-brainstorm.md`.
+   Answer in the command and check the path and draft before choosing Save.
+   Save only to a private destination in `docs/brainstorms/`. If another
+   writer replaces the reserved path during Save, the command can overwrite
+   or remove their file.
    Skip if requirements are already clear.
 
 2. **`/flow:plan`** — Transform the brainstorm into an actionable plan at
@@ -219,8 +222,9 @@ needing Linear.
 /review:all stack
 ```
 
-Reviews all PRs in your current stack in dependency order (base → tip). Each PR
-goes through: review (compounding runs inside review:pr) → resolve → restack.
+Reviews all PRs in your current stack in dependency order (base → tip).
+Each PR goes through review, resolution and restacking. The command waits
+until the end of the stack to offer knowledge capture.
 
 ### Batch Review
 
@@ -242,17 +246,20 @@ Reviews all your open non-draft PRs.
 /flow:compound [brief context]
 ```
 
-Run after solving a significant problem. Captures the solution in
-`docs/solutions/<category>/<slug>.md` and/or `MEMORY.md`. Uses 6 parallel
-subagents to extract problem, solution, related docs, prevention steps,
-category, and vocabulary candidates (for `docs/CONCEPTS.md`).
+Run after solving a significant problem. The `knowledge-compounder` agent
+uses six parallel analyses to draft a solution, a memory entry or both.
+The command shows the proposed paths and contents and asks before saving.
+Cancel or leave the question unanswered to keep the drafts unsaved.
 
-### Automatic Capture
+### Capture during review
 
-After each PR in `/review:all`, the `knowledge-compounder` agent automatically
-compounds review findings as part of the inline `review:pr` flow. P1 findings
-are always compounded; P2 findings only if the same pattern recurs across 2+
-files in the review. The step is skipped if no P1 or P2 findings were reported.
+For P0, P1 or P2 findings, interactive `/review:pr` calls `/flow:compound`
+for a preview and a decision. Non-interactive runs stage findings for
+later review. Report-only runs skip compounding entirely.
+
+After the last PR, `/review:all` offers one preview per eligible PR. Saves
+remain uncommitted on the last PR's branch. Check the files and commit
+them before the next review command.
 
 ---
 

@@ -106,9 +106,10 @@ fixture.
   `run_in_background`. Supplying `false` and testing an explicit
   `background: false` on a disposable child copy did not restore the dialog.
 
-The scripted command check above cannot establish interactive consent. Keep the
-current routes. Test both approval and cancellation with real command inputs and
-verify the resulting file changes before moving either setup. The four other
+Since #2079, `/ci:setup-self-hosted` asks about the proposed changes in the
+command. The December 12 diagnostic predates that change. Test approval and
+cancellation in the command and verify the resulting files before moving
+either setup to a fork. The scripted check cannot establish consent. The four other
 commands still need output comparisons. No before/after `Prompt cache (main)`
 readings were available, so no cache saving is claimed.
 

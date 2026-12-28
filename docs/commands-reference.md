@@ -66,8 +66,8 @@ Details: [plugins/yellow-core/README.md](../plugins/yellow-core/README.md)
 | Command                   | What it does                                                                                                                                                                                                                                                               |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `/compound:review-staged` | Manually drain the compound-staging ledger ahead of the SessionStart auto-drain threshold.                                                                                                                                                                                 |
-| `/flow:brainstorm`        | Explore a feature or problem through iterative Q&A and optional research before planning.                                                                                                                                                                                  |
-| `/flow:compound`          | Document a recently solved problem to compound team knowledge into memory or solution docs                                                                                                                                                                                 |
+| `/flow:brainstorm`        | Answer questions in the command and preview the draft and path before choosing Save.                                                                                                                                                                                       |
+| `/flow:compound`          | Preview a proposed learning and choose whether to save it in solution docs or memory.                                                                                                                                                                                      |
 | `/flow:decompose`         | Decompose a spec from plans/specs/ into dependency-ordered shell files in plans/shells/, enforcing R-id coverage and depends_on traceability.                                                                                                                              |
 | `/flow:expand-shell`      | Expand one shell from plans/shells/ into a concrete checkbox plan in plans/, verifying Consumes against the live codebase, then deleting the shell only after approval.                                                                                                    |
 | `/flow:pick-next-shell`   | Pick the lowest-numbered shell whose dependencies are archived in plans/complete/, expand it via /flow:expand-shell, capture learnings, and halt for a fresh /flow:work session.                                                                                           |
@@ -91,7 +91,7 @@ Details: [plugins/yellow-core/README.md](../plugins/yellow-core/README.md)
 | `create-agent-skills`                   | Expert guidance for creating Claude Code skills and agents.                                                                                           |
 | `debugging`                             | Find root causes systematically before fixing — trace the causal chain and form hypotheses with predictions for uncertain links.                      |
 | `git-worktree`                          | Git worktree management for isolated parallel development, and restacking a stack whose branches live in separate worktrees.                          |
-| `ideation`                              | Generate 3 grounded approaches to a soft problem, then hand the chosen one off to `brainstorm-orchestrator`.                                          |
+| `ideation`                              | Generate three approaches to a problem and pass the chosen one to `/flow:brainstorm`.                                                                 |
 | `multi-host-fleet`                      | Multi-host plugin credential and config reference for yellow-plugins.                                                                                 |
 | `optimize`                              | Run a metric-driven optimization pass: parallel candidate variants scored against an LLM-as-judge analytic rubric.                                    |
 | `session-handoff`                       | Write a validated session-handoff note at `plans/handoff/<YYYY-MM-DD>-<slug>.md`, or resume from an explicitly named one after a read-only preflight. |
@@ -100,7 +100,7 @@ Details: [plugins/yellow-core/README.md](../plugins/yellow-core/README.md)
 
 Agents: `architecture-strategist`, `best-practices-researcher`,
 `brainstorm-orchestrator`, `code-simplicity-reviewer`, `git-history-analyzer`,
-`knowledge-compounder`, `learnings-researcher`,
+`knowledge-compounder`, `learning-extractor`, `learnings-researcher`,
 `pattern-recognition-specialist`, `performance-oracle`, `performance-reviewer`,
 `polyglot-reviewer`, `repo-research-analyst`, `security-lens`,
 `security-reviewer`, `security-sentinel`, `session-historian`,
@@ -320,7 +320,7 @@ Details: [plugins/yellow-ci/README.md](../plugins/yellow-ci/README.md)
 | `/ci:runner-health`        | Check self-hosted runner health via SSH.                                                                                      |
 | `/ci:setup`                | Check CI prerequisites and configure self-hosted runner SSH config.                                                           |
 | `/ci:setup-runner-targets` | Configure runner pool targets, routing rules, and semantic metadata for CI workflow optimization.                             |
-| `/ci:setup-self-hosted`    | Inventory available self-hosted runners and optimize workflow jobs to use the best runner based on labels, OS, and live load. |
+| `/ci:setup-self-hosted`    | Preview runner assignments by labels, OS and live load. Apply only the changes you approve in the command.                    |
 | `/ci:status`               | Show recent CI workflow run status.                                                                                           |
 
 | Skill (invoke as `yellow-ci:<skill>`) | What it does                                                                                                                          |
