@@ -1,0 +1,25 @@
+docs/security.md
+  s_9077a2bc5ea948::t_39a27447f33c2c 1141-1155
+plugins/yellow-core/CLAUDE.md
+  s_9077a2bc5ea948::t_51c4d907c048b8 234-238
+plugins/yellow-core/README.md
+  s_9077a2bc5ea948::t_84b43d5dc4e269 114-121
+plugins/yellow-core/references/components-reference.md
+  s_9077a2bc5ea948::t_a7f1832f7b15fa 417-421
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4da118003a388925afabdca05583aa628c9ca4b0",
+  "prompts": {},
+  "sessions": {
+    "s_9077a2bc5ea948": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bb27-248d-7ed3-bc46-588555b567f8",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
