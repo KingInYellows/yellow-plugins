@@ -165,7 +165,7 @@ See [API Reference](./api-reference.md) for full method documentation.
 
 ## Effective Descriptions
 
-Description MUST include:
+Include these details in the description:
 
 1. **WHAT** the skill does (functionality)
 2. **WHEN** to use it (trigger conditions)

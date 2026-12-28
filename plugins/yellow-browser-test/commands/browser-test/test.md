@@ -91,8 +91,8 @@ CURL_EXIT=$?
 rm -f "$CURL_ERROR"
 ```
 
-**If running (HTTP 200-399):** Use existing server. Do NOT stop it when tests
-finish.
+**If running (HTTP 200-399):** Use the existing server and leave it running
+after the tests.
 
 **If not running:** Start it:
 

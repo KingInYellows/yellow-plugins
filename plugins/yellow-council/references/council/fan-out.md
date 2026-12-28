@@ -71,11 +71,11 @@ printf 'CLAUDE_FENCED_FILE=%s\n' "$CLAUDE_FENCED_FILE"
 ```
 
 Capture the literal path this prints and substitute it verbatim into
-claude-reviewer's spawn prompt below — Bash variables do NOT survive across
+claude-reviewer's spawn prompt below — Bash variables do not survive across
 separate Bash tool calls, and the Agent prompt is not shell-expanded, so passing
 the string `$CLAUDE_FENCED_FILE` would hand the agent a useless literal.
 
-Do NOT write this path to `$STATE_FILE` here: the parse block below opens with
+Do not write this path to `$STATE_FILE` here: the parse block below opens with
 `: > "$STATE_FILE"`, which truncates anything written beforehand.
 claude-reviewer returns the same path back in its `fenced_output_path=` line, so
 `parse_reviewer_return` persists it exactly like the other three reviewers'
@@ -194,7 +194,7 @@ Parse each return value into structured data. The function fills associative
 arrays — `REVIEWER_VERDICTS`, `REVIEWER_CONFIDENCES`, `REVIEWER_SUMMARIES`,
 `REVIEWER_FENCED_PATHS`, `REVIEWER_FINDINGS` — keyed by reviewer name (`claude`,
 `codex`, `gemini`, `opencode`). Because each bash block is a fresh subprocess,
-arrays do NOT survive into Steps 7–9; the function therefore also persists each
+arrays do not survive into Steps 7–9; the function therefore also persists each
 entry to `$STATE_FILE`, and every later block that reads reviewer state must
 start with the re-load snippet shown in Step 7. Summaries and findings are only
 needed for the Step 5 synthesis you compose in-context, so they are not

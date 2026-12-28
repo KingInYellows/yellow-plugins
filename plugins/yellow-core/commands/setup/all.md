@@ -103,9 +103,9 @@ UNKNOWN when a probe cannot establish readiness.
 
 If Step 1 printed `plugin_cache: NOT FOUND` OR
 `plugin_cache_warning: unable to inspect plugin cache` (both only appear when
-`claude plugin list --json` could not be read either), STOP before classifying:
+`claude plugin list --json` could not be read either), stop before classifying:
 in both branches no installed-status lines were emitted, so installed state is
-unknown for every plugin — do NOT read the absence of a plugin's line as
+unknown for every plugin — do not read the absence of a plugin's line as
 `NOT INSTALLED`. Report the matching cause — "Plugin cache directory not found
 at ~/.claude/plugins/cache — cannot determine installed plugins. Fix the cache
 path (or reinstall plugins) and re-run /setup:all." or "Plugin cache exists but
