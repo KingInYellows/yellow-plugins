@@ -1,0 +1,23 @@
+docs/solutions/integration-issues/mcp-footprint-stdio-reader-timeout.md
+  s_1b0bf6cc6e2092::t_3d078f302143c5 1-25
+scripts/eval/mcp-footprint/probe.py
+  s_1b0bf6cc6e2092::t_dffd956cdc91ef 77,84-86,204,254,349,435,460-463,465-466
+scripts/eval/mcp-footprint/tests/test_probe.py
+  s_1b0bf6cc6e2092::t_f1c19ebf00a66c 1-2,7,10-11,63,67,122,128-140,144,148-159,466-568
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2785ab91e2418ba11d0a6c896b73dd97c5c9f7e0",
+  "prompts": {},
+  "sessions": {
+    "s_1b0bf6cc6e2092": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2be8b-38ce-7141-8488-91d2acd24c40",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
