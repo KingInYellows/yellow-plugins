@@ -398,7 +398,8 @@ TOML
   mkdir sub
   printf 'red\n' >sub/color.txt
   cd sub
-  for name in color.txt a/sub/color.txt b/sub/color.txt a/color.txt; do
+  for name in color.txt a/sub/color.txt b/sub/color.txt a/color.txt \
+    ./a/sub/color.txt .//./b/sub/color.txt ./a/color.txt; do
     printf '%s\n' "$name" >"$list"
     run bash "$SCRIPT" files "$list"
     [ "$status" -eq 1 ]
@@ -411,9 +412,27 @@ TOML
   # A real root-relative name wins, even under a directory called a.
   mkdir -p ../a/sub
   printf 'green\n' >../a/sub/color.txt
-  printf 'a/sub/color.txt\na/sub/new\n' >"$list"
+  printf './a/sub/color.txt\na/sub/new\n' >"$list"
   expected=$(printf '1 %s\n2 absent' "$(git hash-object ../a/sub/color.txt)")
   [ "$(bash "$SCRIPT" files "$list")" = "$expected" ]
+}
+
+@test "an alternate directory permits creation but an alternate symlink stays ambiguous" {
+  local list="$BATS_TEST_TMPDIR/list" target
+  git init -q .
+  mkdir a docs
+  printf 'a/docs\n' >"$list"
+  [ "$(bash "$SCRIPT" files "$list")" = "1 absent" ]
+  [ "$(bash "$SCRIPT" file "$list" 1 absent)" = "file unchanged" ]
+  for target in docs missing; do
+    ln -sfn "$target" link
+    printf './b/link\n' >"$list"
+    run bash "$SCRIPT" files "$list"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *ambiguous* ]]
+    run bash "$SCRIPT" file "$list" 1 absent
+    [[ "$output" == *'file changed' ]]
+  done
 }
 
 @test "files rejects an empty list and an unreadable listed file" {

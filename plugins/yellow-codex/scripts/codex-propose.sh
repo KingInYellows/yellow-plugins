@@ -386,7 +386,7 @@ inside() {
 
 # files <list-file> [<number>] — the IDs of all lines, or of one.
 files() {
-  local list top prefix path alternate id number=0
+  local list top prefix path stripped alternate id number=0
   list=$(cd "$(dirname "$1")" 2>/dev/null && pwd)/${1##*/}
   { [ -s "$list" ] && top=$(git rev-parse --show-toplevel 2>/dev/null) &&
     prefix=$(git rev-parse --show-prefix 2>/dev/null) &&
@@ -408,9 +408,14 @@ files() {
     if [ "$id" = absent ]; then
       # A missing name may be an intended creation, or a file named from
       # the caller's subdirectory or a diff header. Never guess which to edit.
-      for alternate in "$prefix$path" "${path#[ab]/}" "$prefix${path#[ab]/}"; do
+      # Ignore leading ./ only when testing a possible a/ or b/ prefix.
+      stripped=$path
+      if [[ $path =~ ^(\./+)*[ab]/+(.+)$ ]]; then
+        stripped=${BASH_REMATCH[2]}
+      fi
+      for alternate in "$prefix$path" "$stripped" "$prefix$stripped"; do
         [ "$alternate" != "$path" ] || continue
-        if [ -e "./$alternate" ] || [ -L "./$alternate" ]; then
+        if [ -L "./$alternate" ] || [ -f "./$alternate" ]; then
           printf '[yellow-codex] Line %s is ambiguous. Check the path from the working tree root without diff prefixes.\n' "$number" >&2
           return 1
         fi

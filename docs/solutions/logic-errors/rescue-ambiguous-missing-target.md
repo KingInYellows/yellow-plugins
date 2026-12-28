@@ -21,8 +21,10 @@ the same thing.
 
 In `plugins/yellow-codex/scripts/codex-propose.sh`, keep an existing
 root-relative path literal. When a listed path is absent, check for a match from
-the calling subdirectory or after removing a diff prefix. Refuse an ambiguous
-name instead of redirecting the approved edit. Repeat the test on the per-file
+the calling subdirectory or after removing a diff prefix. Account for leading
+`./` components when testing that prefix. Refuse an alternate file or symlink,
+including a broken link. A plain alternate directory cannot be the file edited
+by the diff. Keep the approved path literal. Repeat the test on the per-file
 recheck. The list also permits new files, so a blanket refusal of every absent
 path would break valid proposals.
 

@@ -75,10 +75,11 @@ whether the files moved.
 
 `/codex:rescue` checks each file again just before its first edit. An
 ambiguous missing path can stop the whole proposal. Use paths from the
-repository root and omit Git's diff prefixes. A later save can cause
-rescue to skip that file and apply the other approved edits. If it reports
-a skipped file, inspect the combined diff and test the fix before relying
-on it. Discard the proposal if its edits must all land together.
+repository root and omit Git's diff prefixes, including `./a/` and `./b/`.
+If the edits must land together, discard the proposal before applying any
+changes. A later save can cause rescue to skip a file after applying other
+edits. If that happens, inspect the combined diff and test the result or
+revert only the applied edits. Discarding a proposal cannot undo them.
 
 A diagnosis that needs a build or test which writes files is reported as a
 limitation.

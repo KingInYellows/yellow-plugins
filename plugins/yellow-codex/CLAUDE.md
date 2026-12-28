@@ -51,8 +51,9 @@ reviews, a rescue path for stuck tasks, and an alternative research lens.
   the diffs and collects every approval, checks that the target has not moved
   before the first edit, and applies the edits. `/codex:rescue` also rechecks
   each file right before its own first edit. The `files` check rejects a
-  missing root-relative name when an existing path matches it from the
-  invoking subdirectory or without a diff prefix. The list contains paths
+  missing root-relative name when a file or symlink matches it from the
+  invoking subdirectory or without a diff prefix, including `./a/` and
+  `./b/`. A directory alone does not block creation. The list contains paths
   only, so a different typo can still look like a new file. A failed
   initial check stops the proposal. A later failed `file` check skips that
   file and reports it. Other approved edits can still be applied.
