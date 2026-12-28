@@ -1,0 +1,22 @@
+.changeset/runner-display-name-check.md
+  h_12752a115bc0ea 1-7
+plugins/yellow-ci/CLAUDE.md
+  h_12752a115bc0ea 23-26,207-210
+plugins/yellow-ci/README.md
+  h_12752a115bc0ea 130-140
+plugins/yellow-ci/lib/runner-assignment-edits.js
+  h_12752a115bc0ea 38-40
+plugins/yellow-ci/tests/runner-assignment-edits.bats
+  h_12752a115bc0ea 346,349-350,505-536
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9f8ce70ce32ca86a953f2ae2c8002552e59d815e",
+  "prompts": {},
+  "humans": {
+    "h_12752a115bc0ea": {
+      "author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
