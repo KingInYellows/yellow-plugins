@@ -77,8 +77,12 @@ def checked(text):
         raise InvalidInput("Remove control or invisible characters.")
     if re.search(
         r"(?i)-----BEGIN .*PRIVATE KEY|(?:password|token|api[_-]?key|secret)\s*[:=]\s*\S"
-        r"|(?:bearer|authorization:\s*basic)\s+[a-z0-9._+/=-]{8,}"
-        r"|(?:gh[pousr]_|github_pat_|\bsk-)[\w-]{16,}"
+        r"|\bauthorization\s*:\s*(?:basic|bearer)\s+\S"
+        # Plain prose can name the scheme. Keep the stricter header rule above
+        # and still reject unlabelled values made entirely of letters.
+        r"|\bbearer\s+(?!(?:authentication|authorization|credentials?|headers?|schemes?|tokens?)"
+        r"[.,;:!?]?(?:\s|$))[a-z0-9._+/=-]{8,}"
+        r"|(?<![a-z0-9])(?:gh[pousr]_|github_pat_|sk-)[\w-]{16,}"
         r"|https?://[^/\s]+@",
         text,
     ):

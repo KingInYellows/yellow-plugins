@@ -304,6 +304,18 @@ refuse() {
   jq -e '.error | contains("Possible credential")' <<< "$output"
 }
 
+@test "authentication prose is valid but bearer values and authorization headers are refused" {
+  printf '%s\n' 'Bearer authentication flow' 'Bearer credentials are not required.' > plans/auth.md
+  before=$(state)
+  preview '{"host":"codex","request":"Investigate Bearer authentication in task-scheduler-service.ts","plan":"plans/auth.md"}'
+  jq -e '.brief | contains("Bearer authentication flow")' <<< "$output"
+  for prefix in 'Bearer ' 'Authorization: Basic ' 'Authorization: Bearer '; do
+    refuse "$(jq -nc --arg p "$prefix" '{host:"codex",request:"Investigate",evidence:($p + ("x" * 24))}')"
+    jq -e '.error | contains("Possible credential")' <<< "$output"
+  done
+  refuse '{"host":"codex","request":"Investigate","evidence":"Authorization: Bearer authentication"}'
+}
+
 @test "malformed JSON, an unreadable plan and invalid UTF-8 in scope get distinct safe errors" {
   refuse '{"host":'
   jq -e '.error | contains("JSON")' <<< "$output"
