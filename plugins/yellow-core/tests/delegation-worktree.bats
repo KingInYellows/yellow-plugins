@@ -971,3 +971,14 @@ sys.exit(subprocess.run([sys.executable, "-I", sys.argv[1], "capture", sys.argv[
   jq -e '.status=="cleaned"' <<< "$(call_helper cleanup "$handle")"
   [ "$(caller_state)" = "$independent" ]
 }
+
+@test "isolated imports use the bundled helpers even when the caller has a delegation package" {
+  mkdir delegation
+  printf 'raise RuntimeError("unexpected import")\n' > delegation/__init__.py
+  export PYTHONPATH="$repo"
+  preview
+  jq -e '.status == "ready"' <<< "$shown"
+  capture
+  [ ! -e "$work/delegation" ]
+  jq -e '.status == "cleaned"' <<< "$(call_helper cleanup "$handle")"
+}

@@ -9,6 +9,10 @@ to the caller, credentials, private state and shared Git directory.
 
 ## Host interface
 
+Keep the entry point and its sibling `lib/delegation/` package together. The
+package handles Git plumbing, selection and worker inspection. Isolated Python
+loads it from the plugin directory and ignores the caller's Python path.
+
 Run `python3 -I /absolute/path/to/lib/delegation-worktree.py preview` from the
 physical root of the caller checkout. For `capture`, `resume`, `collect` and
 `cleanup`, append the host's private state directory as the next argument after

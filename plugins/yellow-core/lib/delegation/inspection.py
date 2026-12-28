@@ -1,0 +1,261 @@
+"""Verify workspace ownership, compare worker bytes and publish candidate patches."""
+
+import os
+import stat
+import subprocess
+import tempfile
+from pathlib import Path
+
+from .plumbing import (
+    FILE_LIMIT,
+    MODES,
+    POLICY_FILES,
+    SECRET,
+    TREE_LIMIT,
+    Refusal,
+    blob_id,
+    blob_version,
+    digest,
+    disk_version,
+    git,
+    identifier,
+    ignored,
+    index_entries,
+    inode,
+    location,
+    parent_of,
+    path_check,
+    regular,
+    require,
+    revision,
+    text_check,
+    tree_entries,
+)
+from .selection import check_collisions, object_store, overlay, recheck
+
+
+def lock_reason(record):
+    return "yellow-delegation-" + identifier(record["snapshot"])
+
+
+def ownership(root, work, record):
+    common, admin = location(work)
+    require(
+        common == location(root)[0]
+        and admin.parent == common / "worktrees"
+        and regular(work / ".git")[1] == os.fsencode(f"gitdir: {admin}\n")
+        and regular(admin / "gitdir")[1] == os.fsencode(work / ".git") + b"\n"
+        and regular(admin / "locked")[1].rstrip(b"\n") == lock_reason(record).encode(),
+        "ownership-mismatch",
+    )
+    require(revision(work) == (record["snapshot"]["base"]["head"], None), "worker-head-moved")
+    return [inode(work), inode(admin)]
+
+
+def working_paths(work, expected_dirs):
+    def fail(_error):
+        raise Refusal("unreadable-worker")
+
+    for parent, dirs, files in os.walk(work, onerror=fail):
+        directory = Path(parent)
+        if directory == work:
+            files.remove(".git")
+        require(".git" not in files + dirs, "nested-repository")
+        for part in dirs.copy():
+            if (directory / part).is_symlink():
+                dirs.remove(part)
+                files.append(part)
+            elif expected_dirs is not None:
+                require((directory / part).relative_to(work) in expected_dirs, "worker-changes")
+        for part in files:
+            yield (directory / part).relative_to(work).as_posix()
+
+
+def changed_file(parent, leaf, entry):
+    mode, blob = entry
+    if mode == "120000":
+        require(
+            stat.S_ISLNK(os.stat(leaf, dir_fd=parent, follow_symlinks=False).st_mode)
+            and blob_id(os.fsencode(os.readlink(leaf, dir_fd=parent)), blob) == blob,
+            "changed-symlink",
+        )
+        return None
+    current = regular(leaf, TREE_LIMIT, parent=parent)
+    if current[0] != mode or blob_id(current[1], blob) != blob:
+        return current
+    return None
+
+
+def include_new_files(work, untracked, include):
+    # Worker-edited ignore rules are never authority over what to read.
+    require(
+        not any(Path(name).name.lower() in POLICY_FILES for name in untracked),
+        "unsupported-policy-file",
+    )
+    excluded = ignored(work, untracked)
+    for name in untracked - excluded:
+        path_check(name)
+        include(name, disk_version(work, name))
+    return excluded
+
+
+def worker_changes(work, entries, *, strict=False):
+    """Compare raw bytes, even when Git would trust cached times or index flags."""
+    paths = set(working_paths(work, parents(entries) if strict else None))
+    require(not strict or paths == entries.keys(), "worker-changes")
+    changes = {}
+    size = 0
+
+    def include(name, version):
+        nonlocal size
+        require(version is not None, "worker-changed")
+        text_check(version[1])
+        size += len(version[1])
+        require(size <= TREE_LIMIT, "worker-delta-too-large")
+        changes[name] = version
+
+    for name in entries.keys() - paths:
+        require(entries[name][0] in MODES, "changed-symlink")
+        changes[name] = None
+    for name in paths & entries.keys():
+        with parent_of(work, name) as (parent, leaf):
+            version = changed_file(parent, leaf, entries[name])
+        if version is not None:
+            include(name, version)
+    for name in changes:
+        path_check(name)
+    excluded = include_new_files(work, paths - entries.keys(), include)
+    return changes, excluded
+
+
+def check_other_paths(root, snapshot, other):
+    head = tree_entries(root, snapshot["base"]["head"], *other)
+    if head != index_entries(root, *other) or ignored(root, other):
+        return "collision"
+    for name in other:
+        if disk_version(root, name) != blob_version(root, head.get(name)):
+            return "collision"
+    return "unchanged"
+
+
+def caller_status(root, snapshot, paths=()):
+    try:
+        _, selected = recheck(root, snapshot["task"], snapshot["files"], snapshot["inputId"])
+        if any(disk_version(root, name) != selected[name] for name in set(paths) & selected.keys()):
+            return "collision"
+        other = set(paths) - selected.keys()
+        if other:
+            return check_other_paths(root, snapshot, other)
+        return "unchanged"
+    except (Refusal, OSError, ValueError, subprocess.TimeoutExpired):
+        return "changed-or-unreadable"
+
+
+def admin_state(admin):
+    # Index stat-cache refreshes are benign. Compare actual index entries
+    # separately. Preserve other Git state, including detached reflog history.
+    rows = {}
+    for path in admin.rglob("*"):
+        name = str(path.relative_to(admin))
+        require(not path.is_symlink() and not name.endswith(".lock"), "worker-busy")
+        if name not in ("index", "locked"):
+            rows[name] = None if path.is_dir() else digest(regular(path)[1])
+    return identifier(rows)
+
+
+def verify_index(work, head, entries, candidate):
+    staged = index_entries(work)
+    # An index-only version would be lost in a diff of final working bytes.
+    for name in staged.keys() | head.keys():
+        if staged.get(name) not in (head.get(name), entries.get(name), candidate.get(name)):
+            raise Refusal("ambiguous-worker-index")
+
+
+def pristine(work, entries):
+    changes, excluded = worker_changes(work, entries, strict=True)
+    require(not changes and not excluded, "worker-changes")
+
+
+def parents(entries):
+    return {p for name in entries for p in Path(name).parents if p != Path(".")}
+
+
+def publish_patch(path, patch):
+    # A kill must not leave half a patch under a valid candidate identity.
+    # Publish without replacing an existing file, including a dangling link.
+    if os.path.lexists(path):
+        require(regular(path, 256 * FILE_LIMIT)[1] == patch, "artifact-collision")
+        return
+    with tempfile.NamedTemporaryFile(dir=path.parent) as output:
+        output.write(patch)
+        output.flush()
+        os.fsync(output.fileno())
+        os.link(output.name, path)
+
+
+def worker_patch(work, tree, candidate, env):
+    # Read pinned attributes, never the caller's dirty .gitattributes.
+    return git(
+        work,
+        "diff",
+        "--binary",
+        "--full-index",
+        "--no-ext-diff",
+        "--text",
+        "--no-textconv",
+        "--no-renames",
+        "--no-color",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        "--no-relative",
+        "--diff-algorithm=myers",
+        "--unified=3",
+        "--inter-hunk-context=0",
+        "--indent-heuristic",
+        "--output-indicator-new=+",
+        "--output-indicator-old=-",
+        "--output-indicator-context= ",
+        "-O/dev/null",
+        tree,
+        candidate,
+        "--",
+        env=env,
+    )
+
+
+def collect(root, directory, record):
+    work = directory / "worktree"
+    snapshot = record["snapshot"]
+    tree = snapshot["baselineTree"]
+    env = object_store(root, directory)
+    entries = tree_entries(root, tree, env=env)
+    admin = location(work)[1]
+    require(admin_state(admin) == record["admin"], "worker-busy")
+    changes, excluded = worker_changes(work, entries)
+    check_collisions(changes, entries)
+    for name in changes.keys() & entries.keys():
+        text_check(blob_version(root, entries[name], env=env)[1])
+    candidate = overlay(root, directory, tree, changes)
+    head = tree_entries(root, snapshot["base"]["head"])
+    candidate_entries = tree_entries(root, candidate, env=env)
+    verify_index(work, head, entries, candidate_entries)
+    patch = worker_patch(work, tree, candidate, env)
+    require(bool(patch) == bool(changes) == (tree != candidate), "inconsistent-patch")
+    require(not SECRET.search(patch), "sensitive-content")
+    require(worker_changes(work, entries) == (changes, excluded), "worker-changed")
+    require(ownership(root, work, record) == record["owner"], "ownership-mismatch")
+    verify_index(work, head, entries, candidate_entries)
+    require(admin_state(admin) == record["admin"], "worker-busy")
+    patch_id = digest(patch)
+    candidate_id = identifier([snapshot["inputId"], tree, candidate, patch_id])
+    path = directory / (candidate_id + ".patch")
+    publish_patch(path, patch)
+    return {
+        "candidateTree": candidate,
+        "candidateId": candidate_id,
+        "changedPaths": sorted(changes),
+        "ignoredCount": len(excluded),
+        "patch": str(path),
+        "patchSha256": patch_id,
+        "caller": caller_status(root, snapshot, changes),
+    }

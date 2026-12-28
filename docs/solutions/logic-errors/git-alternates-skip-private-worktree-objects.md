@@ -6,7 +6,7 @@ track: bug
 problem: Git returned correct object IDs but left the private overlay empty.
 tags: [git, worktree, alternates, recovery, staging]
 components:
-  - plugins/yellow-core/lib/delegation-worktree.py
+  - plugins/yellow-core/lib/delegation/selection.py
 ---
 
 # Git alternates can skip private worktree objects
@@ -31,7 +31,7 @@ A detached worktree pins its commit, which need not contain any of them.
 ## Fix
 
 In
-[the worktree helper](../../../plugins/yellow-core/lib/delegation-worktree.py),
+[the selection module](../../../plugins/yellow-core/lib/delegation/selection.py),
 `overlay` reads the pinned tree into a temporary index with the alternate
 enabled. It writes changed blobs with only the private object directory visible.
 It updates the temporary index and writes the resulting tree with
