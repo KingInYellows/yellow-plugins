@@ -27,13 +27,13 @@
     plugins/yellow-debt/agents/scanners/complexity-scanner.md:48: 194049bed9cd822940605b4d5c537995ff27611ab59daad5d6891a1ca738f244
     plugins/yellow-debt/agents/scanners/duplication-scanner.md:48: c94fea185d741984e6e3c3558c8cccd875904427e356ec8cfd76c847735887a2
     plugins/yellow-debt/agents/scanners/security-debt-scanner.md:46: 37d9b58f68099a1a29c91c4a950f4ca8cdf301b0024e38bed176255a0e1a1c0e
-    plugins/yellow-docs/agents/review/adversarial-document-reviewer.md:19: c21362d78d302dbf5673980f8d4c5994a6451a9f005e9f7a8ec43f260f594749
-    plugins/yellow-docs/agents/review/coherence-reviewer.md:17: c7f56edac7a5ebf4be1ec0ae019df21ece3b951c2d69104d186b928568642c4c
-    plugins/yellow-docs/agents/review/design-lens-reviewer.md:19: aa62e12a89417672138579c86f800485d903edc38521c3668cee9571f71abe1c
-    plugins/yellow-docs/agents/review/feasibility-reviewer.md:17: daa4d081f4831e16d58df5e67874b84b49694cbb473e77b80306bdb844ad5855
-    plugins/yellow-docs/agents/review/product-lens-reviewer.md:17: ed6633a9ddf24370f3abe9420b94e00f210a53343d9c7b30493ea990024ae97d
-    plugins/yellow-docs/agents/review/scope-guardian-reviewer.md:18: 2620e9e582c428d2a72ece2529ed0d93543b054747611a8e56de01617cfd2df1
-    plugins/yellow-docs/agents/review/security-lens-reviewer.md:18: d8d9476b5cfc89781ca64a84ddcc51680984550d44e1e1dfb08990d6f88d1bb5
+    plugins/yellow-docs/agents/review/adversarial-document-reviewer.md:19: 52168bb883cc7f99125172f44205b5556b66fe833c12b78773e4e9c8eb26dc82
+    plugins/yellow-docs/agents/review/coherence-reviewer.md:17: 837fc6b07ed0c59914aa39e064d2c20e4fa015abf7b77a74f931e697989072d3
+    plugins/yellow-docs/agents/review/design-lens-reviewer.md:19: 5f36f34824b8621020739782dc647525e83c0d889734b4c7397099f1e23ade33
+    plugins/yellow-docs/agents/review/feasibility-reviewer.md:17: 742aaf45b777f43ffefdafc250d709ab13e72572c8185a4c525cd0f12239bde9
+    plugins/yellow-docs/agents/review/product-lens-reviewer.md:17: fa857095e27278fa829b17ad34ae7a516d008e3e91a5cf6d7304cb5d8dedfb1b
+    plugins/yellow-docs/agents/review/scope-guardian-reviewer.md:18: 2128487a5136e725c7798b9370b614d9bc2f73eec25e4f4cec399c11800b5822
+    plugins/yellow-docs/agents/review/security-lens-reviewer.md:18: 003f07626c69cebd9486443f1bfd373c1d5b6a657521f911cb34eb6ee17f89cd
     plugins/yellow-review/agents/review/adversarial-reviewer.md:19: 42df204f977ebdb16757c0a985942cd5522008a2429ae66f6928ede373cffd15
     plugins/yellow-review/agents/review/agent-cli-readiness-reviewer.md:27: 0689428d5119578eb0c2e74f8246cf112c6bc36dbdbfa1a13762dd3fb1f885f1
     plugins/yellow-review/agents/review/agent-native-reviewer.md:19: a1407f70bfdd202cd14ce4005c5da6c5a8492ad9963a1ec3b7c883aa82874340
