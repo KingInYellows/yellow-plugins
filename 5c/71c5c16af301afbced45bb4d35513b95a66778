@@ -1,0 +1,16 @@
+.changeset/debt-delete-recovery.md
+  h_12752a115bc0ea 1-6
+plugins/yellow-debt/tests/security.bats
+  h_12752a115bc0ea 1045-1046,1048,1054-1068,1070
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5c71c5c16af301afbced45bb4d35513b95a66778",
+  "prompts": {},
+  "humans": {
+    "h_12752a115bc0ea": {
+      "author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
