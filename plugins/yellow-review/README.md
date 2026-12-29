@@ -26,8 +26,14 @@ resolution, and sequential stack review.
   extraction ignore local Ctags options. Each call gets two seconds by
   default (`RL_CTAGS_TIMEOUT`) and one more second to stop after termination.
   Use a positive duration such as `2` or `1.5s`. Failed and timed-out
-  probes leave scopes unverified. If extraction fails while rechecking a
+  probes leave new scopes unverified. If extraction fails while rechecking a
   previously verified scope, the ledger reports `unverifiable`.
+
+During an outage, `observe` can keep an existing finding's identity and
+dismissal when the complete scope claim matches one verified site at the
+same commit, file, line and anchor. The ledger warns when it reuses that
+evidence. A successful lookup with no matching scope, conflicting claims,
+changed commits, Git replacements and worktree snapshots do not qualify.
 
 If Ctags is slow or fails, check it before running `/review:setup`. Setup
 retries the version check without a deadline and can stall. It can also

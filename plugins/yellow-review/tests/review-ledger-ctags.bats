@@ -173,6 +173,106 @@ STUB
   done
 }
 
+seed_verified_site() {
+  printf 'class Admin:\n    def run(self):\n        action()\naction()\n' > n.py
+  head=$(commit_all nested)
+  scoped=$(finding n.py 3 '{"scope":"Admin.run"}')
+  observe "$head" "[$scoped]" | jq -e '.new == 1'
+  id=$(ids)
+  fold | jq -e '.findings[0].obs | .scope_status == "verified" and .scope == "Admin.run"'
+}
+
+@test "an unavailable Ctags probe preserves the same committed dismissal through recovery" {
+  seed_verified_site
+  transition "$id" dismissed --head "$head" --reason 'unchanged site' >/dev/null
+  cp "$LEDGER_DIR/$LEDGER_PR.jsonl" "$BATS_TEST_TMPDIR/original"
+  local mode
+  for mode in stall fail invalid; do
+    if [ "$mode" = stall ]; then
+      CTAGS_FIELDS_MODE=stall RL_CTAGS_TIMEOUT=0.5 run -0 --separate-stderr observe "$head" "[$scoped]"
+      [ "$(cat "$BATS_TEST_TMPDIR/stalled-probe")" = 'e end' ]
+    else
+      CTAGS_EXTRACT_MODE=$mode run -0 --separate-stderr observe "$head" "[$scoped]"
+    fi
+    jq -e --arg id "$id" '.new == 0 and .suppressed_dismissed == 1 and .pending == 0
+      and .findings[0].finding_id == $id' <<< "$output"
+    [[ "$stderr" == *"previously verified scope"* ]]
+    cmp "$LEDGER_DIR/$LEDGER_PR.jsonl" "$BATS_TEST_TMPDIR/original"
+  done
+  observe "$head" "[$scoped]" | jq -e '.pending == 0 and .suppressed_dismissed == 1'
+  [ "$(ids)" = "$id" ]
+}
+
+@test "a matching Ctags outage keeps the original scope and records new reviewer and blocker evidence" {
+  seed_verified_site
+  local repeat blocker
+  repeat=$(jq -c '.reviewer = "new-reviewer"' <<< "$scoped")
+  blocker=$(finding n.py 3 '{"scope":"Admin.run","severity":"P1","rule":"null-handling"}')
+  CTAGS_EXTRACT_MODE=fail run -0 --separate-stderr observe "$head" "[$repeat,$blocker]"
+  jq -e --arg id "$id" '.new == 1 and .merged == 1 and .pending == 2
+    and .findings[0].finding_id == $id and .findings[1].finding_id != $id' <<< "$output"
+  fold | jq -e --arg id "$id" '.merge_blocking == 2
+    and any(.findings[]; .finding_id == $id and .obs.scope_status == "verified"
+      and .obs.scope == "Admin.run" and .obs.reviewers == ["new-reviewer"])
+    and any(.findings[]; .obs.severity == "P1" and .obs.scope_status == "unscoped")'
+  jq -se 'all(.[]; all(keys[]; startswith("_") | not))' "$LEDGER_DIR/$LEDGER_PR.jsonl"
+}
+
+@test "successful empty tags and uncertain Ctags identities cannot suppress a new finding" {
+  seed_verified_site
+  transition "$id" dismissed --head "$head" --reason 'prior site' >/dev/null
+  echo other > unrelated
+  local newer original kind input target mode
+  newer=$(commit_all unrelated)
+  original="$LEDGER_DIR/$LEDGER_PR.jsonl"
+  local -a options
+  for kind in empty head worktree line missing shortened repeated redacted other mixed; do
+    LEDGER_PR=$((LEDGER_PR + 1))
+    # Each case starts from its own copy of the prior dismissal.
+    jq -c --argjson pr "$LEDGER_PR" --arg kind "$kind" '
+      if .type == "observation" then .pr = $pr
+        | if $kind == "shortened" then .scope = "Admin"
+          elif $kind == "repeated" then .occ = "1/2" else . end
+      else . end' "$original" > "$LEDGER_DIR/$LEDGER_PR.jsonl"
+    input="[$scoped]" target=$head mode=fail options=()
+    case "$kind" in
+      empty) mode=empty ;;
+      head) target=$newer ;;
+      worktree) git checkout -q --detach "$head"; options=(--step 8 --anchor-source worktree) ;;
+      line) input="[$(finding n.py 4 '{"scope":"Admin.run"}')]" ;;
+      missing) input="[$(finding n.py 3)]" ;;
+      redacted) export RL_CORE_LIB="$BATS_TEST_TMPDIR/missing" ;;
+      other) input="[$(finding n.py 3 '{"scope":"Admin"}')]" ;;
+      mixed) input="[$scoped,$(finding n.py 3 '{"scope":"Admin","severity":"P1"}')]" ;;
+    esac
+    CTAGS_EXTRACT_MODE=$mode run -0 --separate-stderr observe "$target" "$input" "${options[@]}"
+    unset RL_CORE_LIB
+    jq -e '.new == 1 and .pending == 1 and .suppressed_dismissed == 0' <<< "$output"
+    [[ "$stderr" != *"previously verified scope"* ]]
+    [ "$(state_of "$id")" = dismissed ]
+  done
+}
+
+@test "a competing verified scope at the same site rules out fallback" {
+  seed_verified_site
+  observe "$head" "[$(finding n.py 3 '{"scope":"Admin"}')]" | jq -e '.new == 1'
+  local existing
+  for existing in $(ids); do
+    transition "$existing" dismissed --head "$head" --reason 'known site' >/dev/null
+  done
+  CTAGS_EXTRACT_MODE=fail observe "$head" "[$scoped]" |
+    jq -e '.new == 1 and .pending == 1 and .suppressed_dismissed == 0'
+}
+
+@test "a replacement commit invalidates the same-head Ctags fallback" {
+  seed_verified_site
+  transition "$id" dismissed --head "$head" --reason 'prior site' >/dev/null
+  printf 'class Other:\n    def run(self):\n        action()\n' > n.py
+  git replace "$head" "$(commit_all other)"
+  CTAGS_EXTRACT_MODE=fail observe "$head" "[$scoped]" |
+    jq -e '.new == 1 and .pending == 1 and .suppressed_dismissed == 0'
+}
+
 @test "a stalled ctags version probe is bounded and cached as unavailable" {
   CTAGS_VERSION_MODE=stall assert_stalled_probe_rejected 'Universal Ctags'
 }

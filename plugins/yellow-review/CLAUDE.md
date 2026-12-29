@@ -413,6 +413,9 @@ Run `bats tests/` from the plugin directory. See the
 [testing reference](references/components-reference.md#testing) for each suite.
 Cases that require the real Universal Ctags binary skip locally when it is
 unavailable and fail in CI. The probe tests supply their own ctags executable.
+When testing identity, distinguish a failed extraction from an empty tag
+list. Only the former can reuse a prior verified scope at the exact same
+committed site. Keep conflicting claims and new blockers visible.
 Both sets need `timeout` or `gtimeout` with `-k` support and apply the
 same rule when neither is available.
 

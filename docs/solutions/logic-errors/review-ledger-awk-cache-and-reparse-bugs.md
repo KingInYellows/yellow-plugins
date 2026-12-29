@@ -240,6 +240,17 @@ used to compute equality, dedup keys, or fingerprints must be keyed on the
 pre-redaction value (or a hash of it); apply redaction only on the copy that
 gets displayed or logged.
 
+**Follow-up for Ctags outages.** An unavailable lookup can turn a repeat of a
+dismissed finding into a new open one. Keep extraction failure distinct from a
+successful lookup with no matching tag. For failure only, compare the full
+unredacted claim with the verified scope hash before inheriting the stored
+identity. Require the complete display value to hash to the same key, all
+reviewers in the group to agree and a single eligible finding at the same
+commit, file, line, anchor, category and rule. Skip worktree snapshots, repeated
+occurrences and Git replacements. Warn on reuse and discard the temporary claim
+hash before writing. Test that the dismissed journal stays byte-identical
+through failure and recovery while a new blocker still appears.
+
 ### P2-4: `gh pr view` Ran With No Timeout While Holding the Per-PR flock
 
 **File:** `lib/review-ledger.sh`, `rl_...` PR-state check (around line 229)
