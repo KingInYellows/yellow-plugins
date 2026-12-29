@@ -52,15 +52,27 @@ function isOverBudget(caps, attemptIndex, spentUsd, costUsd) {
     return costUsd > Math.min(microDollars(caps.perActionUsd), remaining) / 1e6;
 }
 /**
- * A `run.spend` type field on a raw line whose whitespace runs are single
- * spaces. Text inside another string value has escaped quotes, so it does not
- * match. A nested field does match: on a line that cannot be parsed, stopping
- * the run early is safer than missing a spend.
+ * An unreadable line can still name a spend. Match nested fields too:
+ * stopping early is safer than missing a spend. After compacting whitespace,
+ * six bytes per character cover even a fully Unicode-escaped key and value.
  */
-const SPEND_TYPE = /"type" ?: ?"run\.spend"/;
-const SPEND_TYPE_MAX_LENGTH = '"type" : "run.spend"'.length;
+const SPEND_TYPE = '"type":"run.spend"';
+const SPEND_TYPE_MAX_LENGTH = SPEND_TYPE.length * 6;
 function collapseWhitespace(line) {
-    return line.replace(/[ \t\r\n]+/g, ' ');
+    return line.replace(/[ \t\r\n]+/g, ' ').replace(/ ?: ?/g, ':');
+}
+function namesSpend(line) {
+    if (line.includes(SPEND_TYPE))
+        return true;
+    if (!line.includes('\\u00'))
+        return false;
+    // Decode only marker text, never quotes, colons or backslashes. Keep the
+    // raw suffix for the next chunk in case an escape crosses the boundary.
+    const decoded = line.replace(/\\u00([0-7][\da-fA-F])/g, (raw, hex) => {
+        const char = String.fromCharCode(Number.parseInt(hex, 16));
+        return /[a-z.]/.test(char) ? char : raw;
+    });
+    return decoded.includes(SPEND_TYPE);
 }
 /** Stands in for a spend record that cannot be read: a success of unknown
  *  cost, which is over any checked budget. */
@@ -111,7 +123,7 @@ class SpendWatch {
         this.skipping = true;
         this.pending = collapseWhitespace(this.pending);
         // Counted at once, because the line may never end.
-        if (!this.skippedSpend && SPEND_TYPE.test(this.pending)) {
+        if (!this.skippedSpend && namesSpend(this.pending)) {
             this.skippedSpend = true;
             this.readSpend(UNREADABLE_SPEND);
         }
@@ -127,7 +139,7 @@ class SpendWatch {
             record = JSON.parse(new TextDecoder().decode(bytes));
         }
         catch {
-            if (SPEND_TYPE.test(collapseWhitespace(line)))
+            if (namesSpend(collapseWhitespace(line)))
                 this.readSpend(UNREADABLE_SPEND);
             return;
         }

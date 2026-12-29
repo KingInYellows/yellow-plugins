@@ -114,6 +114,26 @@ describe('SpendWatch', () => {
       '{"type" \t :  "run.spend",oops}\n',
       true,
     ],
+    [
+      'an unreadable spend with an escaped field name and type',
+      '{"t\\u0079pe" \t :  "run\\u002Espend",oops}\n',
+      true,
+    ],
+    [
+      'an escaped space inside the type',
+      '{"type":"run.\\u0020spend",oops}\n',
+      false,
+    ],
+    [
+      'a string quoting a spend marker',
+      '{"note":"\\"type\\":\\"run\\u002espend\\"",oops}\n',
+      false,
+    ],
+    [
+      'escaped quotes instead of field delimiters',
+      '{\\u0022type\\u0022:"run.spend",oops}\n',
+      false,
+    ],
     ['a spend without a status', spend(1, 0.1, { exitClass: undefined }), true],
     ['a spend with an odd status', spend(1, 0.1, { exitClass: 7 }), true],
     ['a spend with a blank status', spend(1, 0.1, { exitClass: ' ' }), true],
@@ -260,6 +280,25 @@ describe('SpendWatch', () => {
     const line = spend(1, 0, { note: 'x'.repeat(5000) });
     expect(exceeded(line, { maxAttempts: 1 })).toBe(false);
     expect(exceeded(line.repeat(2), { maxAttempts: 1 })).toBe(true);
+  });
+
+  it('counts an oversized escaped spend once, before the line ends', () => {
+    const escape = (text: string) =>
+      [...text].map((ch) => '\\u00' + ch.charCodeAt(0).toString(16)).join('');
+    const key = escape('type');
+    const value = escape('run.spend');
+    const line = `{"note":"${'x'.repeat(2000)}","${key}" : "${value}"}`;
+    const v2 = new SpendWatch({ maxAttempts: 1 }, 1000);
+    const v3 = new SpendWatch(approved, 1000);
+    for (const byte of Buffer.from(line)) {
+      v2.push(Buffer.from([byte]));
+      v3.push(Buffer.from([byte]));
+    }
+    expect(v3.exceeded).toBe(true);
+    v2.push(Buffer.from('\n'));
+    expect(v2.exceeded).toBe(false);
+    v2.push(Buffer.from(spend(undefined, 0)));
+    expect(v2.exceeded).toBe(true);
   });
 
   it('counts one unreadable v2 spend and flags a second', () => {

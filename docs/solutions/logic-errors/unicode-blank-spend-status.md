@@ -36,3 +36,13 @@ The v3 validator rejects an unreadable status. The independent watcher also
 checks records after validation stops, so a late unreadable status still
 requests a stop. Test literal and escaped forms, split UTF-8 bytes and a real
 failure label.
+
+## When the whole record cannot be decoded
+
+The watcher still looks for a spend on damaged and oversized lines.
+For example, `"t\u0079pe":"run\u002Espend"` names the same event as
+`"type":"run.spend"`. Keep enough raw bytes to recognize a split escape
+even after the record has exceeded its limit. Collapse whitespace around
+the colon and decode only letters and periods in a temporary copy. Escaped
+quotes inside a note must never turn into field delimiters. Count each
+such spend once, even if the line never ends.
