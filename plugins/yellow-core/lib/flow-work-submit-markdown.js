@@ -355,12 +355,17 @@ function readExampleText(state, line) {
   if (/<\/pre>/i.test(line)) state.raw = '';
 }
 
-// A generic block ends at a blank line. Read its tags as a unit so
-// a wrapped attribute cannot release a nested example. Keep the same
-// single-line comment check on each raw line.
+const itemColumn = (state) => state.levels[0]?.at(-1) || 0;
+
+// A generic block ends at a blank line or when its list item ends.
+// Check the original indentation before removing container prefixes.
+// Read tags together so a wrapped attribute cannot release a nested
+// example. Check for comment closure on each raw line.
 function readContainer(state, lines, start) {
+  const margin = ' '.repeat(itemColumn(state));
   let end = start;
   while (end < lines.length && !blank(lines[end])) {
+    if (end > start && !expandIndent(lines[end]).startsWith(margin)) break;
     if (scanCommentsAndExamples(lines[end])) return null;
     end++;
   }
@@ -414,6 +419,13 @@ function rawPreEnd(lines, start) {
   return lines.length;
 }
 
+// An outdented quote belongs to a different item, even at the same
+// quote depth. Plain text can still continue the paragraph lazily.
+function startsNewBlock(line, depth, column, state) {
+  if (itemColumn(state) !== column && quoteMarker(line)) return true;
+  return interruptsParagraph(line, depth);
+}
+
 // Tags, quoted attributes and code spans can cross soft line breaks.
 // Fences and raw containers have already been handled separately.
 function paragraphEnd(lines, start, state, depth) {
@@ -422,9 +434,10 @@ function paragraphEnd(lines, start, state, depth) {
   if (htmlTerminator(lines[start].toLowerCase()) === '</pre>')
     return rawPreEnd(lines, start);
   if (blockLine(lines[start], state.paragraph)) return end;
+  const column = itemColumn(state);
   while (end < lines.length) {
     prepareLine(lines, end, state);
-    if (interruptsParagraph(lines[end], depth)) break;
+    if (startsNewBlock(lines[end], depth, column, state)) break;
     end++;
   }
   return end;
