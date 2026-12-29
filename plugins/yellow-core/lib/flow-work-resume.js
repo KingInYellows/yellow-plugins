@@ -94,6 +94,13 @@ function missingBranch(branch, cwd) {
   return true;
 }
 
+// Check the command status and the entire ID before using a Git result.
+// Each caller decides whether a missing or ambiguous ref is recoverable.
+function objectId(result) {
+  const oid = result.stdout.trim();
+  return result.ok && OID.test(oid) ? oid : undefined;
+}
+
 // Only a detached checkout reads HEAD directly. A null result means an
 // unborn or deleted branch. Failed reads remain indeterminate.
 function commitAt(ref, cwd) {
@@ -107,8 +114,7 @@ function commitAt(ref, cwd) {
     const missing = missingBranch(ref, cwd);
     if (missing !== false) return missing ? null : undefined;
   }
-  const oid = result.stdout.trim();
-  return result.ok && OID.test(oid) ? oid : undefined;
+  return objectId(result);
 }
 
 function symbolicRef(name, cwd) {
@@ -213,9 +219,9 @@ function resolveBase(ref, cwd) {
     // Even refs/heads/x can also name refs/tags/refs/heads/x. Peel
     // the object found by exact lookup so Git cannot choose again.
     const exact = git(['show-ref', '--verify', '--hash', ref], cwd);
-    if (!exact.ok || exact.stderr || !OID.test(exact.stdout.trim()))
-      return null;
-    ref = exact.stdout.trim();
+    const id = objectId(exact);
+    if (!id || exact.stderr) return null;
+    ref = id;
   }
   const result = git(
     [
@@ -227,8 +233,8 @@ function resolveBase(ref, cwd) {
     ],
     cwd
   );
-  const oid = result.stdout.trim();
-  if (!result.ok || !OID.test(oid)) return null;
+  const oid = objectId(result);
+  if (!oid) return null;
   return result.stderr ? undefined : oid;
 }
 

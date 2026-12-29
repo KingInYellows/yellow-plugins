@@ -343,7 +343,12 @@ Outside the tree, for this repository:
   none were open on 2026-11-17.
 - Cloud session environments may install `gt` and hold a Graphite token. Check
   the environment's setup script and secrets.
-- Local clones carry `.git/.graphite_repo_config`. It is inert without `gt`.
+- Local clones can still carry `.graphite_repo_config` in the common Git
+  directory. The [resume helper](../plugins/yellow-core/README.md) checks
+  that file against its default trunk even without `gt`. If the recorded
+  trunk conflicts with the intended GitHub base, verify the base independently
+  and pass its full ref to `committed-steps` with `--base`. Keep shared
+  metadata intact while other worktrees may still use it.
 
 ### Other repositories (not changed by this work)
 

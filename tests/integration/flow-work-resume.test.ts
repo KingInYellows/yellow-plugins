@@ -393,6 +393,7 @@ describe('committed-steps (CLAUDE-384)', () => {
   it('uses an exact branch even with a tag named after its full ref', () => {
     sh('git', ['switch', '-qc', 'feat/x']);
     commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+    sh('git', ['tag', 'refs/heads/feat/x', 'main']);
     sh('git', ['tag', 'refs/heads/main']);
     const args = ['committed-steps', '--plan', PLAN];
     expect(cli(args)).toMatchObject({ status: 'OK', steps: [1] });
