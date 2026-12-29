@@ -160,9 +160,8 @@ const RUN_REFUSALS: ReadonlyMap<string, string> = new Map([
   ['CANDIDATE_REF_EXISTS', 'the candidate branch already exists'],
 ]);
 
-export function isRunRefusalCode(code: string): boolean {
-  return RUN_REFUSALS.has(code);
-}
+// Expose the same immutable set to the validator and release comparison.
+export const RUN_REFUSAL_CODES = Object.freeze([...RUN_REFUSALS.keys()]);
 
 /** What the approved-run error codes of the pinned engine mean, in our words. */
 const ENGINE_ERRORS: ReadonlyMap<unknown, string> = new Map([

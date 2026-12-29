@@ -867,15 +867,6 @@ class RealRunStreamValidator {
             invalid('stream ended without run.start');
         if (this.summary === undefined)
             invalid('stream ended without run.summary');
-        // The engine can fail before spawn or after a successful worker.
-        if (this.summary.outcome === 'worker-failed')
-            return;
-        if (this.spend === undefined) {
-            invalid(`${this.summary.outcome} outcome requires one spend event after spawn`);
-        }
-        if (this.spend.exitClass !== 'success') {
-            invalid(`${this.summary.outcome} requires a successful worker spend`);
-        }
     }
     validateStartPayload(payload) {
         if (!isPlainObject(payload))
@@ -943,6 +934,16 @@ class RealRunStreamValidator {
             exitClass: payload['exitClass'],
         };
     }
+    // Check a complete summary as it arrives. Waiting for close can mask a
+    // contradiction as an interrupted stream if the caller cancels meanwhile.
+    requireSuccessfulSpend(outcome) {
+        if (this.spend === undefined) {
+            invalid(`${outcome} outcome requires one spend event after spawn`);
+        }
+        if (this.spend.exitClass !== 'success') {
+            invalid(`${outcome} requires a successful worker spend`);
+        }
+    }
     validateSummaryPayload(payload) {
         if (!isPlainObject(payload)) {
             invalid('run.summary payload must be an object');
@@ -965,6 +966,7 @@ class RealRunStreamValidator {
             invalid('bundle path must be carried as bundleDir');
         }
         const bundleDir = payload['bundleDir'];
+        // The engine can fail before spawn or after a successful worker.
         if (outcome === 'worker-failed') {
             if (bundleDir !== undefined) {
                 invalid('worker-failed outcome must not carry a bundle path');
@@ -982,6 +984,7 @@ class RealRunStreamValidator {
                 reason: payload['reason'],
             };
         }
+        this.requireSuccessfulSpend(outcome);
         if (!isNonEmptyString(bundleDir)) {
             invalid(`${outcome} outcome requires a bundle path`);
         }
@@ -1028,7 +1031,7 @@ function validateRealRunRefusal(stderr, protocol) {
     if (hasBundleField(errorField)) {
         invalid('refusal must not carry a bundle path');
     }
-    if (!(0, errors_js_1.isRunRefusalCode)(code)) {
+    if (!errors_js_1.RUN_REFUSAL_CODES.includes(code)) {
         invalid('engine error without events does not establish a run refusal');
     }
     const approvalId = refusalApprovalId(errorField['approvalId'], protocol);

@@ -1,8 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.GoalEngineError = exports.STDERR_TAIL_BYTES = void 0;
+exports.GoalEngineError = exports.RUN_REFUSAL_CODES = exports.STDERR_TAIL_BYTES = void 0;
 exports.redactSecrets = redactSecrets;
-exports.isRunRefusalCode = isRunRefusalCode;
 exports.describeEngineStderr = describeEngineStderr;
 exports.toGoalError = toGoalError;
 const MAX_DIAGNOSTIC_STRING = 200;
@@ -95,9 +94,8 @@ const RUN_REFUSALS = new Map([
     ['RO_MOUNT_INVALID', 'a read-only mount is invalid'],
     ['CANDIDATE_REF_EXISTS', 'the candidate branch already exists'],
 ]);
-function isRunRefusalCode(code) {
-    return RUN_REFUSALS.has(code);
-}
+// Expose the same immutable set to the validator and release comparison.
+exports.RUN_REFUSAL_CODES = Object.freeze([...RUN_REFUSALS.keys()]);
 /** What the approved-run error codes of the pinned engine mean, in our words. */
 const ENGINE_ERRORS = new Map([
     ...RUN_REFUSALS,

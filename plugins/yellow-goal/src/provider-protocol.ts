@@ -5,7 +5,7 @@
  * observable JSON and bytes using local diagnostics and the consumer pin.
  * Keep them free of I/O, child processes and imports from the engine.
  */
-import { GoalEngineError, isRunRefusalCode, redactSecrets } from './errors.js';
+import { GoalEngineError, RUN_REFUSAL_CODES, redactSecrets } from './errors.js';
 import { hasSpendStatus } from './pin.js';
 
 export const PROTOCOL_V1 = 'yellow-goal/provider-protocol/v1' as const;
@@ -1193,16 +1193,6 @@ export class RealRunStreamValidator {
   finish(): void {
     if (this.start === undefined) invalid('stream ended without run.start');
     if (this.summary === undefined) invalid('stream ended without run.summary');
-    // The engine can fail before spawn or after a successful worker.
-    if (this.summary.outcome === 'worker-failed') return;
-    if (this.spend === undefined) {
-      invalid(
-        `${this.summary.outcome} outcome requires one spend event after spawn`
-      );
-    }
-    if (this.spend.exitClass !== 'success') {
-      invalid(`${this.summary.outcome} requires a successful worker spend`);
-    }
   }
 
   private validateStartPayload(payload: unknown): ValidatedRealStart {
@@ -1270,6 +1260,17 @@ export class RealRunStreamValidator {
     };
   }
 
+  // Check a complete summary as it arrives. Waiting for close can mask a
+  // contradiction as an interrupted stream if the caller cancels meanwhile.
+  private requireSuccessfulSpend(outcome: RealRunOutcomeKind): void {
+    if (this.spend === undefined) {
+      invalid(`${outcome} outcome requires one spend event after spawn`);
+    }
+    if (this.spend.exitClass !== 'success') {
+      invalid(`${outcome} requires a successful worker spend`);
+    }
+  }
+
   private validateSummaryPayload(payload: unknown): ValidatedRealSummary {
     if (!isPlainObject(payload)) {
       invalid('run.summary payload must be an object');
@@ -1293,6 +1294,7 @@ export class RealRunStreamValidator {
       invalid('bundle path must be carried as bundleDir');
     }
     const bundleDir = payload['bundleDir'];
+    // The engine can fail before spawn or after a successful worker.
     if (outcome === 'worker-failed') {
       if (bundleDir !== undefined) {
         invalid('worker-failed outcome must not carry a bundle path');
@@ -1310,6 +1312,7 @@ export class RealRunStreamValidator {
         reason: payload['reason'],
       };
     }
+    this.requireSuccessfulSpend(outcome);
     if (!isNonEmptyString(bundleDir)) {
       invalid(`${outcome} outcome requires a bundle path`);
     }
@@ -1375,7 +1378,7 @@ export function validateRealRunRefusal(
   if (hasBundleField(errorField)) {
     invalid('refusal must not carry a bundle path');
   }
-  if (!isRunRefusalCode(code)) {
+  if (!RUN_REFUSAL_CODES.includes(code)) {
     invalid('engine error without events does not establish a run refusal');
   }
   const approvalId = refusalApprovalId(errorField['approvalId'], protocol);

@@ -53,7 +53,7 @@ Scratch runs use the same status labels and allow one attempt. Only a
 successful worker with a reported cost, including zero, can reach
 verification. If a failed or unmetered worker appears to have reached
 verification, the bridge reports a protocol error and asks you to
-check the ledger.
+check the ledger. A later cancellation preserves that error.
 
 No plugin command issues an approval. A subscription login alone does not
 guarantee included usage.

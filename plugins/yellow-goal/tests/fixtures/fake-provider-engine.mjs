@@ -793,9 +793,20 @@ async function handleRealRun() {
     return handleViolationRun(mode, start(), event);
   }
 
-  // Runs until it is cancelled, before or after its first event.
-  if (mode === 'wait' || mode === 'wait-before-start') {
+  // Mark ready for cancellation only after publishing the intended events.
+  if (
+    ['wait', 'wait-before-start', 'wait-after-invalid-summary'].includes(mode)
+  ) {
     if (mode === 'wait') await writeOut(serializeRecords([start()]));
+    if (mode === 'wait-after-invalid-summary') {
+      await writeOut(
+        serializeRecords([
+          start(),
+          spend({ exitClass: 'budget' }),
+          summary('verified', { bundleDir, outOfScopeChanges: [] }),
+        ])
+      );
+    }
     await raceSignalOrTimeout(20_000);
     await writeStderr({ code: 'RUN_CANCELLED', message: 'fake cancel' });
     process.exit(1);

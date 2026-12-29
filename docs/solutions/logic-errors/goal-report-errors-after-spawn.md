@@ -42,6 +42,11 @@ event stream, report a protocol error and direct the operator to the ledger.
 Take the same precaution for unknown codes. Checking only those two names
 would let a damaged terminal error imply that no money was spent.
 
+The release check compares all accepted codes with the approval errors and
+request validation in the verified package. Recheck where the engine
+consumes approval at each upgrade. A code can keep its name while moving
+to a later stage.
+
 ## What to preserve
 
 Keep the original exception in the non-enumerable error cause through each
@@ -53,6 +58,12 @@ never received. Pass only the filtered environment to the child.
 After an approved start, retain the advice to check the ledger and bundle before
 another approval. The fake engine tests exercise a validator failure during
 streaming and another after the engine exits.
+
+Validate a complete v2 summary against its spend when the summary arrives.
+If it claims verification after a failed worker, report that protocol
+error even if the operator cancels before close. Include the cancellation
+cause. An interruption before any summary can still leave an incomplete
+stream and produce a transport error.
 
 ## Where to escape the report
 

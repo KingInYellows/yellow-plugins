@@ -1036,6 +1036,33 @@ describe('runReal — deadline and child environment', () => {
     }
   );
 
+  it('keeps a contradictory summary when cancellation follows it', async () => {
+    const controller = new AbortController();
+    const checked = expectGoalError(
+      runReal(
+        realDeps(),
+        realInput({
+          approvalPath: path.join(
+            scratchBase,
+            'mode-wait-after-invalid-summary.json'
+          ),
+          signal: controller.signal,
+        })
+      ),
+      'GOAL_PROTOCOL_INVALID'
+    );
+    await waitUntilInvoked('run');
+    controller.abort();
+    expect((await checked).toJson()).toMatchObject({
+      message: expect.stringContaining('requires a successful worker spend'),
+      eventCount: 3,
+      localCause: 'caller-cancelled',
+      engineStderr: 'RUN_CANCELLED: the run was cancelled',
+      retryable: false,
+      recoveryAction: expect.stringContaining('Check the spend ledger'),
+    });
+  });
+
   it('retains owned scratch and cancellation diagnostics until a failed kill is followed by close', async () => {
     const controller = new AbortController();
     const checked = expectGoalError(

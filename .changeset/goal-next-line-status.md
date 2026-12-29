@@ -11,4 +11,5 @@ Keep the ledger warning for a partial scratch-run event, a missing terminal
 stream or an unknown error code. Preserve a genuine refusal with an empty
 optional v2 approval ID and omit the ID. Reject an unknown scratch-run
 spend status, a success without a reported cost or a verification result
-after a failed worker.
+after a failed worker. Preserve a contradictory summary's protocol error
+if the operator cancels before the process closes.

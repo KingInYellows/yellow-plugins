@@ -4,7 +4,11 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { GoalEngineError, type GoalErrorCode } from '../src/errors.js';
+import {
+  GoalEngineError,
+  RUN_REFUSAL_CODES,
+  type GoalErrorCode,
+} from '../src/errors.js';
 import {
   CAPABILITIES_SCHEMA_VERSION,
   CONSUMER_LIMITS,
@@ -1679,8 +1683,11 @@ describe('real-run stream validation', () => {
         bundleDir: '/evidence/bundle',
         reasons: ['mismatch'],
       });
+      const validator = new RealRunStreamValidator();
+      validator.accept(start());
+      validator.accept(spend(1, 'timeout'));
       expectGoalError(
-        () => acceptAll([start(), spend(1, 'timeout'), result]),
+        () => validator.accept(result),
         'GOAL_PROTOCOL_INVALID'
       );
     }
@@ -1723,8 +1730,13 @@ describe('real-run stream validation', () => {
 
     const missingSpend = new RealRunStreamValidator();
     missingSpend.accept(start());
-    missingSpend.accept(summary(1, 'verified', { bundleDir: '/evidence/bundle' }));
-    expectGoalError(() => missingSpend.finish(), 'GOAL_PROTOCOL_INVALID');
+    expectGoalError(
+      () =>
+        missingSpend.accept(
+          summary(1, 'verified', { bundleDir: '/evidence/bundle' })
+        ),
+      'GOAL_PROTOCOL_INVALID'
+    );
 
     const missingBundle = new RealRunStreamValidator();
     missingBundle.accept(start());
@@ -1751,6 +1763,8 @@ describe('real-run stream validation', () => {
         'RUN_WORKER_FAILED',
         'RUN_VERIFICATION_REJECTED',
         'RUN_WORKER_FAILED\u2800',
+        'USAGE_ERROR',
+        'RUN_STDOUT_TRANSPORT_FAILED',
         'EVIDENCE_WRITE_FAILED',
         'APPROVAL_DECLINED',
         'UNEXPECTED_ERROR',
@@ -1761,12 +1775,8 @@ describe('real-run stream validation', () => {
           'GOAL_PROTOCOL_INVALID'
         );
       }
-      for (const code of [
-        'RUN_CANCELLED',
-        'VALIDATION_FAILED',
-        'APPROVAL_EXPIRED',
-        'AUTH_MODE_MISMATCH',
-      ]) {
+      expect(RUN_REFUSAL_CODES).toHaveLength(17);
+      for (const code of RUN_REFUSAL_CODES) {
         expect(validateRealRunRefusal(stderrFor(code), protocol).code).toBe(code);
       }
     }

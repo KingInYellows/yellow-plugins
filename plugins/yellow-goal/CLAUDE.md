@@ -93,8 +93,10 @@ can fail before spawn or after a successful spend.
 Keep `PINNED_SPEND_EXIT_CLASSES` in `src/pin.ts` matched to the release's
 `SpendExitClass` and `AgentRunFailureClass`.
 
-After invalid output the command reports the protocol error and never
-reports success. Finish framing before accepting a zero-event refusal.
+Check spend agreement as soon as a summary arrives. A later cancellation
+must preserve that error. An interrupted stream without a summary still
+reports a transport failure. Finish framing before accepting a zero-event
+refusal.
 Only the codes in `RUN_REFUSALS` in `src/errors.ts` can establish a refusal.
 Recheck these against the pinned run command on each upgrade. In 0.5.0,
 both real-run paths throw `RUN_CANCELLED` before consuming approval.
@@ -129,8 +131,8 @@ ambient engine is needed. Do not point tests at a product clone.
 The blocking `Released Goal Engine Compatibility` CI job downloads the public
 GitHub Release `v0.5.0` tarball, verifies its SHA-256 before installing it into
 a temporary consumer with lifecycle scripts ignored, then runs
-`tests/release-spend-labels.mjs` to compare labels with the two declarations
-in the asset as text. The job verifies version, the v2 and v3 discovery
+`tests/release-spend-labels.mjs` to compare spend labels and refusal codes
+with the asset's declarations as text. The job verifies version, the v2 and v3 discovery
 handshakes, offline target manifest rendering, create/validate, usage errors,
 schema rejection and incompatible identity. Then `tests/release-protocol-smoke.mjs`
 drives `run-stub` through the consumer CLI against that installed asset:
