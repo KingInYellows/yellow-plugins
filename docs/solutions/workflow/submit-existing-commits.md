@@ -29,7 +29,11 @@ Check the whole stack before submitting. The
 [verified output of `view`](../../research/2026-08-18-github-stack-provider-operations-revalidation.md)
 includes the name and head SHA of each branch. Even a draft can show
 `state: "OPEN"`, so check `isDraft` on GitHub separately. Using `--open` can
-make existing drafts ready on other layers.
+make existing drafts ready on other layers. While you confirm draft states,
+another worktree can advance a different branch without changing the current
+tip. Rerun `view` and refresh every PR immediately before submitting. Stop on a
+changed or incomplete result. These reads narrow the race. The adapter does not
+lock the branches between the last read and submit.
 
 ## Graphite settings
 
@@ -49,3 +53,13 @@ documented default for an empty value is true. Confirm the original boolean in
 `.graphite.yml` before a manual submission. A false value skips the separate
 restack. Draft and merge-when-ready default to false, so a test restricted to
 those two flags would miss this difference.
+
+## Local rewrites and remote updates
+
+In a three-branch stack, advance the bottom branch and check out the middle one.
+A default `gt restack` can move both the middle and top branches. A later
+`gt submit --no-stack --dry-run` previews a submission that excludes the top PR.
+By then its local branch may already have moved. When approval covers only the
+current branch and its ancestors, verify that the installed CLI supports
+`gt restack --downstack` before restacking. Stop if the approved scope cannot be
+expressed. Recheck the resulting tips before submission.

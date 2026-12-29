@@ -73,26 +73,36 @@ separator can also make the result unreadable in a default checkout.
 
 #### When all changes are already committed
 
-`/smart-submit` exits on a clean checkout. To submit an existing Graphite
-stack, run `/stack:status` first. Continue only on `READY_GRAPHITE`. Confirm
-the repository, stack membership, branch, tip, intended PRs and Linear line
-or omission. The CLI does not read `.graphite.yml`. Check its `submit`
-settings directly. The skill's `yq` expression can turn an explicit
+`/smart-submit` exits on a clean checkout. To submit an existing Graphite stack,
+run `/stack:status` first. Continue only on `READY_GRAPHITE`. Confirm the
+repository, stack membership, branch, tip, intended PRs and Linear line or
+omission. The CLI does not read `.graphite.yml`. Check its `submit` settings
+directly. The skill's `yq` expression can turn an explicit
 `restack_before: false` into an empty value.
 
-- `restack_before` defaults to true. Run `gt restack` separately when enabled.
-  Stop on conflict. Recheck the resulting stack and tips, including any
-  branches skipped because they are checked out in another worktree.
-- Choose the [submission scope](https://graphite.com/docs/command-reference#gt-submit)
-  explicitly. Use `gt submit --no-interactive --no-stack` for the current
-  branch and its ancestors. Use `--stack` instead of `--no-stack` only if
-  the requested PRs include all descendants too. Restacking can move those
-  descendants locally without updating their PRs.
+- **Confirm local rewrites first.** If `restack_before` is false, skip the
+  separate restack. Otherwise (the default), inspect `gt log short --stack`, the
+  local tips and `git worktree list`. Identify which branches may move locally,
+  independently of which PRs will be submitted.
+- If enabled, choose a
+  [restack scope](https://graphite.com/docs/command-reference#gt-restack)
+  supported by `gt restack --help`. Use `gt restack --downstack` for the current
+  branch and its ancestors, or `gt restack --only` for just this branch. Plain
+  `gt restack` can also rewrite descendants. Run it only if the entire stack is
+  approved for local rewrites. If no supported scope fits the approval, stop.
+  After a restack, check the new tips and any branches skipped in other
+  worktrees. Stop on conflicts or unexpected changes.
+- Choose the
+  [submission scope](https://graphite.com/docs/command-reference#gt-submit)
+  separately. Use `gt submit --no-interactive --no-stack` for the current branch
+  and its ancestors. Use `--stack` instead of `--no-stack` only if the requested
+  PRs include all descendants too.
 - Include `--draft` for `draft: true` unless publishing was requested. Include
   `--merge-when-ready` only when `merge_when_ready: true` and merging is
   authorized for every submitted PR. Both settings default to false.
-- Preview the chosen flags with `--dry-run` before submitting. If the scope
-  differs from the intended PRs, stop. Check `gt log short` and the resulting
+- Preview the chosen flags with `--dry-run` and confirm the proposed PRs and
+  local tips. Immediately before submitting, recheck the stack, tips and PRs.
+  Stop on any change or missing evidence. Check `gt log short` and the resulting
   PRs before retrying a partial run.
 
 ### `/gt-amend`

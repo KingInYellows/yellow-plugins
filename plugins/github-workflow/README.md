@@ -96,8 +96,8 @@ checkout on that branch throughout and verify the resulting commit.
 
 `/github-stack:submit` exits on a clean checkout. To submit existing commits
 without creating a new one, run `/stack:status` first. Continue only on
-`READY_GITHUB`. Confirm the target repository, branch, tip, intended PRs
-and expected Linear line or omission. Use the installed github-workflow adapter
+`READY_GITHUB`. Confirm the target repository, branch, tip, intended PRs and
+expected Linear line or omission. Use the installed github-workflow adapter
 `node "$plugin_root/lib/github-stack-runtime.js"` with the operations below,
 where `plugin_root` points to that plugin.
 
@@ -110,18 +110,23 @@ where `plugin_root` points to that plugin.
    `init --base "<trunk>" --branch "<current-branch>"`. Confirm the trunk from
    the remote default branch. Require `SUCCESS` from both `init` and a fresh
    `view` before continuing.
-3. **Check the whole stack.** The adapter runs `gh stack submit --auto`. Compare
-   every branch name and head SHA in `view` with the approved branches and
-   commits. Check each existing PR's head and draft status on GitHub. Stop if
-   any layer is outside the approved scope, a tip has changed unexpectedly or
-   you cannot verify the full set.
-4. Recheck the current branch and tip. Use `submit` for new draft PRs.
-   `submit --open` also marks existing drafts ready for review. Use it only when
-   every affected PR should be ready. If the intended draft states cannot be
-   achieved together, stop.
-5. Check the JSON status, PR heads and draft states. For `INCOMPLETE` or any
-   other failure, inspect the reported recovery action and remote state before a
-   retry. The adapter can exit zero on failure.
+3. **Check the whole stack.** Submission runs `gh stack submit --auto`. Compare
+   every branch name and local head SHA in `view` with the approved branches and
+   commits. Record the repository, trunk, current branch and ordered list of
+   layers. For each layer, record the existing PR number, remote head and draft
+   state on GitHub, or confirm that there is no PR. Stop if any layer is outside
+   scope or the result is incomplete or truncated.
+4. Use `submit` for new draft PRs. `submit --open` also marks existing drafts
+   ready for review. Use it only when every affected PR should be ready. If the
+   intended draft states cannot be achieved together, stop.
+5. **After any confirmation, immediately before submitting**, run `view` again
+   and refresh the PR details on GitHub. Repeat step 3 against the approved
+   snapshot, including every branch and head SHA and each PR's draft state. If
+   anything changed or cannot be verified, stop. Confirm the revised scope
+   before trying again.
+6. Run the chosen submit operation. Check the JSON status, PR heads and draft
+   states. For `INCOMPLETE` or any other failure, inspect the reported recovery
+   action and remote state before a retry. The adapter can exit zero on failure.
 
 ## Hooks
 
