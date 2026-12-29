@@ -285,7 +285,8 @@ copies under `references/review-sweep/`, `review-sweep-all/` and
 - `lib/review-ledger.sh` — durable per-PR findings ledger (append-only JSONL
   under the Git common directory). Keep `/review:pr` and `/review:all` in parity
   through `references/review-pr/ledger.md`. Use `export-yield` to snapshot
-  aggregate counts after closure. The first write after a confirmed reopen
+  aggregate counts after closure. Export receipts use the retained byte count
+  even when recovery repairs a copy. The first write after a confirmed reopen
   retains the full log, stable IDs, pending findings and applicable dismissals.
   Only observations since that boundary earn reviewer credit for the next
   closure. Cached summaries validate review provenance and the retained

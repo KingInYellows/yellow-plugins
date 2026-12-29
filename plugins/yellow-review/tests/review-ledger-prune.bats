@@ -378,6 +378,56 @@ MOCK
   jq -e '.["12"].pending == 2' <<<"$output"
 }
 
+# A pre-window ledger can have a v1 snapshot from an earlier closure.
+# Make it eligible for recovery so export must first repair a private copy.
+legacy_torn_tail() {
+  rm "$prefix.fresh" "$prefix.reviewed"
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  printf '{"type":' >"$BATS_TEST_TMPDIR/fragment"
+  cat "$BATS_TEST_TMPDIR/fragment" >>"$prefix.jsonl"
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/torn"
+  jq -c '.v = 1' "$first" >"$BATS_TEST_TMPDIR/legacy"
+  cp "$BATS_TEST_TMPDIR/legacy" "$first"
+  cat >"$BATS_TEST_TMPDIR/fail-rename" <<'MOCK'
+mv() {
+  if [ "${!#}" = "$FAIL_DEST" ]; then touch "$BATS_TEST_TMPDIR/failed"; return 1; fi
+  command mv "$@"
+}
+MOCK
+  export MOCK_GH_PR_STATE=CLOSED
+}
+
+@test "CLAUDE-423: a new legacy export commits the repaired length before dropping a torn tail" {
+  legacy_torn_tail
+  FAIL_DEST="$prefix.exported" BASH_ENV="$BATS_TEST_TMPDIR/fail-rename" run -1 "$RL" export-yield "$LEDGER_PR"
+  [ -f "$BATS_TEST_TMPDIR/failed" ]
+  [ ! -e "$prefix.exported" ]
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/torn"
+  run -0 "$RL" export-yield "$LEDGER_PR"
+  [ "$(cut -d ' ' -f3 "$prefix.exported")" -eq "$(wc -c <"$BATS_TEST_TMPDIR/history")" ]
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  cmp "$prefix.jsonl".corrupt-* "$BATS_TEST_TMPDIR/fragment"
+  jq -e '.v == 1 and .finding_count == 2' "$archive"
+  cp "$archive" "$BATS_TEST_TMPDIR/counts"
+  run -0 "$RL" export-yield "$LEDGER_PR"
+  MOCK_GH_PR_STATE=OPEN observe "$BASE" "[$(finding a.sh 3)]" | jq -e '.pending == 3'
+  cmp "$first" "$BATS_TEST_TMPDIR/legacy"
+  cmp "$archive" "$BATS_TEST_TMPDIR/counts"
+}
+
+@test "CLAUDE-423: interrupted repair of a new legacy export retries from the retained length" {
+  legacy_torn_tail
+  FAIL_DEST="$prefix.jsonl" BASH_ENV="$BATS_TEST_TMPDIR/fail-rename" run -1 "$RL" export-yield "$LEDGER_PR"
+  [ -f "$BATS_TEST_TMPDIR/failed" ]
+  cp "$prefix.exported" "$BATS_TEST_TMPDIR/receipt"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/torn"
+  run -0 "$RL" export-yield "$LEDGER_PR"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  cmp "$prefix.exported" "$BATS_TEST_TMPDIR/receipt"
+  cmp "$first" "$BATS_TEST_TMPDIR/legacy"
+  jq -e '.v == 1 and .finding_count == 2' "$archive"
+}
+
 @test "CLAUDE-423: a legacy reopen boundary works but a damaged digest stops recovery" {
   cut -d ' ' -f1-3 "$prefix.fresh" >"$BATS_TEST_TMPDIR/legacy"
   printf '%s broken\n' "$(cat "$BATS_TEST_TMPDIR/legacy")" >"$prefix.fresh"

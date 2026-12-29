@@ -3014,11 +3014,14 @@ rl_write_yield() {
   if [ "$retry_stage" = false ]; then
     rl_atomic_write "$destination.pending" "$snapshot"$'\n' || return 1
   fi
-  rl_record_export "$d/$pr.exported" "$closed_at" <<<"$snapshot" || {
+  # An earlier archive can make this export fold a repaired copy. Bind the
+  # receipt to those retained bytes before quarantining the original tail.
+  rl_record_export "$d/$pr.exported" "$closed_at" "$input" <<<"$snapshot" || {
     if [ "$retry_stage" = false ]; then rm -f -- "$destination.pending"; fi
     return 1
   }
   rl_check_receipts "$d" "$pr" "$ledger" >/dev/null || return 1
+  if [ "$input" != "$ledger" ]; then rl_repair_tail "$ledger" || return 1; fi
   printf 'exported: PR #%s (%s)\n' "$pr" "$closed_at"
 }
 

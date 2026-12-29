@@ -195,6 +195,12 @@ This keeps the original timestamp eligible for recovery. A newer ledger or an
 advanced window rules out this repair. A reused timestamp has only one archive
 name. A different snapshot cannot replace it.
 
+An eligible archive from an earlier closure can also require a temporary copy
+when creating a new archive. Record the byte count of the repaired copy used for
+the counts. Including a torn fragment in that minimum would prevent the next
+retry from removing it. Commit the marker and verify the new archive before
+repairing the original log.
+
 After reopening, a matching unmarked v2 file can be ambiguous. This includes the
 first archive of a nonempty ledger that predates `.fresh`. An older writer could
 publish that archive and then fail to save the marker. A completed prune or

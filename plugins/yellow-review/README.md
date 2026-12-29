@@ -550,6 +550,10 @@ any earlier clean result until you recover the store and repeat the request.
 A reopened ledger requires an export receipt for any archive newer than the
 retained boundary, even when its reviewer totals differ from the log.
 
+An older archive may require counting a repaired copy of the log. The export
+records that copy's byte count before repairing the original. Retry a failed
+export at the same closure to finish the repair.
+
 Upgrade all writers sharing the clone together. Older versions can clear the
 retained log. Retry failed exports with `export-yield` while the PR is still
 closed. If the export stopped before writing its marker, only that command

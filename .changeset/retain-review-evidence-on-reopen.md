@@ -19,3 +19,6 @@ records. Only explicit `prune --discard-yield` waives their counts. Missing
 history, archive or tool failures still block deletion. Upgrade all writers
 sharing a clone together, since older versions can erase retained findings on
 reopen.
+
+When an older archive requires counting a repaired copy, use its retained length
+so retry and reopen can finish repairing the original log.
