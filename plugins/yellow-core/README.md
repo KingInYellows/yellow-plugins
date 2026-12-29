@@ -264,12 +264,16 @@ line breaks or with emphasis around individual words. The check looks
 for issue IDs and destinations in common inline tags, Markdown links
 and references, including links whose label has no ID. For example,
 a malformed destination in `[ticket](see notes)` can still link to
-an issue through a separate `[ticket]:` definition.
+an issue through a separate `[ticket]:` definition. The same can happen
+if a list or heading interrupts a link title or reference label. Keep
+each link in a single paragraph.
 
 Separate the subject from the body with a blank line. A required link
 occupies the last body line and may directly follow prose. Close code
 fences and HTML examples first, including a `<pre>` that starts after
-prose. In raw HTML, close comments on the same line. Use only spaces or tabs after a closing fence. Leave Git's scissors
+prose or spans several lines. A `</pre>` shown inside a code span or
+quoted attribute leaves the example open. In raw HTML, close comments on
+the same line. Use only spaces or tabs after a closing fence. Leave Git's scissors
 marker out of the message because it can hide later trailers. Only a
 separate paragraph of
 `Flow-Work-Step: plans/example.md#1`, `Co-authored-by:` or `Signed-off-by:`

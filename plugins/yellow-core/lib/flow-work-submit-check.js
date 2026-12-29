@@ -159,17 +159,24 @@ function inlineLink(text, start) {
   const close =
     /(?:[ \t\n]+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\((?:[^()\\]|\\.)*\)))?[ \t\n]*\)/sy;
   close.lastIndex = end;
-  return (
-    close.test(text) && !/\n[ \t]*\n/.test(text.slice(start, close.lastIndex))
-  );
+  return close.test(text) && !crossesBlock(text, start, close.lastIndex);
+}
+
+// A block can end a paragraph in the middle of a title or label. Check
+// before stripping '>', '*' and tags that can mark the start of that block.
+function preserveShortcuts(text) {
+  const label = new RegExp(LABEL, 'y');
+  return text.replace(/\](?=[[(])/g, (mark, at) => {
+    if (text[at + 1] === '(') return inlineLink(text, at + 2) ? mark : '] ';
+    label.lastIndex = at + 1;
+    return label.test(text) && crossesBlock(text, at + 1, label.lastIndex)
+      ? '] '
+      : mark;
+  });
 }
 
 function hasDirective(text) {
-  // Preserve the reference when a following parenthesis is ordinary prose.
-  if (text.includes(']:'))
-    text = text.replace(/\]\(/g, (mark, at) =>
-      inlineLink(text, at + 2) ? mark : '] ('
-    );
+  if (text.includes(']:')) text = preserveShortcuts(text);
   // Formatting can surround individual words, a line break or a key. Only
   // normalize for rejection. An approved line still has to match verbatim.
   const plain = stripTags(text, ' ').replace(
@@ -206,7 +213,7 @@ function nextFence(fence, line, html) {
 
 function htmlTerminator(text) {
   if (/^ {0,3}<!--/.test(text)) return '-->';
-  const tag = /^ {0,3}<(pre|script|style|textarea)(?:[ \t>]|$)/.exec(text);
+  const tag = /^ {0,3}<(pre|script|style|textarea)(?:[ \t\n>]|$)/.exec(text);
   if (tag) return `</${tag[1]}>`;
   if (/^ {0,3}<\?/.test(text)) return '?>';
   if (/^ {0,3}<!\[cdata\[/.test(text)) return ']]>';
@@ -239,7 +246,7 @@ function scanCommentsAndExamples(text, state) {
     } else if (value[0] === '`' && last.get(value.length) > token.index) {
       tokens.lastIndex = afterCodeSpan(text, tokens.lastIndex, value.length);
     } else if (value[0] === '<') {
-      state.nested = exampleTag(state.nested, value);
+      exampleTag(state.nested, value);
     }
   }
   return '';
@@ -263,12 +270,15 @@ function nextHtmlEnd(state, line) {
   // A block's closing line is still raw until the newline. By contrast,
   // prose after an inline comment can contain another real code span.
   const marker = close === 'inline' ? '-->' : close;
+  // The first </pre> ends the Markdown block. In the rendered HTML it
+  // can leave an outer example open, so account for every nested tag.
+  if (close === '</pre>') nestedExample(state.nested, text);
   const at = text.indexOf(marker);
   if (at === -1) return close;
   const rest = text.slice(at + marker.length);
   if (close === 'inline')
     return scanCommentsAndExamples(rest, state) && 'inline';
-  state.nested = nestedExample(state.nested, rest);
+  if (close !== '</pre>') nestedExample(state.nested, rest);
   return scanCommentsAndExamples(rest);
 }
 
@@ -320,19 +330,22 @@ function rawStart(line, paragraph) {
 // A raw block suppresses Markdown fences, but a nested <pre> can still
 // hide the directive, even across a blank line. Consume whole tags so a
 // quoted attribute or a closed comment cannot open or close the example.
-function exampleTag(end, token) {
+function exampleTag(stack, token) {
   const tag = token.toLowerCase();
-  if (end) return tag === end ? '' : end;
-  return htmlTerminator(tag);
+  const end = stack.at(-1);
+  if (end === tag) stack.pop();
+  else if (!end || end === '</pre>') {
+    const close = htmlTerminator(tag);
+    if (close) stack.push(close);
+  }
 }
 
-function nestedExample(end, line) {
+function nestedExample(stack, line) {
   const tokens = /<!--.*?-->|<\/?[a-z](?:[^<>"']|"[^"]*"|'[^']*')*(?:>|$)/gi;
   for (const [token] of line.matchAll(tokens)) {
     if (token.startsWith('<!--')) continue;
-    end = exampleTag(end, token);
+    exampleTag(stack, token);
   }
-  return end;
 }
 
 // A generic HTML tag can start a block immediately after another block,
@@ -341,6 +354,39 @@ function inParagraph(line, wasOpen) {
   if (blank(line) || /^ {0,3}#{1,6}(?:[ \t]|$)/.test(line)) return false;
   if (wasOpen && /^ {0,3}(?:=+|-+)[ \t]*$/.test(line)) return false;
   return !/^ {0,3}([*_-])(?:[ \t]*\1){2,}[ \t]*$/.test(line);
+}
+
+function blockLine(line, paragraph) {
+  return (
+    !inParagraph(line, paragraph) ||
+    nextFence('', line, '') !== '' ||
+    htmlTerminator(line.toLowerCase()) !== '' ||
+    rawStart(line, paragraph) === 'block'
+  );
+}
+
+// Repeating the same block quote marker continues the quoted paragraph.
+const quoteMarker = (line) => /^(?: {0,3}>[ \t]?)+/.exec(line)?.[0] || '';
+
+function interruptsParagraph(line, quote) {
+  if (quote && line.startsWith(quote)) line = line.slice(quote.length);
+  // Only nonempty items interrupt prose. An ordered list interrupting a
+  // paragraph must start at 1, with at most nine digits including zeros.
+  return (
+    /^ {0,3}(?:>|(?:[-+*]|0{0,8}1[.)])[ \t]+[^ \t])/.test(line) ||
+    blockLine(line, true)
+  );
+}
+
+function crossesBlock(text, start, end) {
+  const part = text.slice(start, end);
+  if (!part.includes('\n')) return false;
+  const first = text.lastIndexOf('\n', start - 1) + 1;
+  const quote = quoteMarker(text.slice(first, start));
+  return part
+    .split('\n')
+    .slice(1)
+    .some((line) => interruptsParagraph(line, quote));
 }
 
 function readExampleText(state, line) {
@@ -362,10 +408,10 @@ function readExampleLine(state, line) {
     return true;
   }
   state.raw = rawBlock(state.raw, state.html, line, state.paragraph);
-  if ((state.raw || state.nested) && scanCommentsAndExamples(line))
+  if ((state.raw || state.nested.length) && scanCommentsAndExamples(line))
     return false;
   if (state.raw === 'block') {
-    state.nested = nestedExample(state.nested, line);
+    nestedExample(state.nested, line);
   } else {
     state.fence = nextFence('', line, state.html);
     if (!state.fence) {
@@ -379,12 +425,47 @@ function readExampleLine(state, line) {
   return true;
 }
 
+// Tags, quoted attributes and code spans can cross soft line breaks.
+// Keep fences and raw blocks on their existing line-by-line path.
+function paragraphEnd(lines, start, state) {
+  let end = start + 1;
+  if (
+    state.fence ||
+    !acceptsMarkdown(state.html) ||
+    state.raw === 'block' ||
+    blockLine(lines[start], state.paragraph)
+  )
+    return end;
+  const quote = quoteMarker(lines[start]);
+  while (end < lines.length && !interruptsParagraph(lines[end], quote)) end++;
+  return end;
+}
+
+// Indented code can show a closing tag after a blank line.
+function indentedCode(line, state) {
+  return (
+    !state.paragraph &&
+    !state.fence &&
+    !state.raw &&
+    !state.html &&
+    /^(?: {4}| {0,3}\t)/.test(line)
+  );
+}
+
 function hiddenByExample(lines) {
-  const state = { fence: '', html: '', nested: '', raw: '', paragraph: false };
-  for (const line of lines) {
-    if (!readExampleLine(state, line)) return true;
+  const state = { fence: '', html: '', nested: [], raw: '', paragraph: false };
+  for (let start = 0; start < lines.length; ) {
+    if (indentedCode(lines[start], state)) {
+      start++;
+      continue;
+    }
+    const end = paragraphEnd(lines, start, state);
+    const text =
+      end === start + 1 ? lines[start] : lines.slice(start, end).join('\n');
+    if (!readExampleLine(state, text)) return true;
+    start = end;
   }
-  return Boolean(state.fence || state.html || state.nested);
+  return Boolean(state.fence || state.html || state.nested.length);
 }
 
 // Displaced resume lines disappear from Git's trailer parser even when
