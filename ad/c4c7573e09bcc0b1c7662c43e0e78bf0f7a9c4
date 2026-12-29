@@ -1,0 +1,32 @@
+plugins/yellow-goal/README.md
+  s_bf17e4f24f56a1::t_745e61f6743f8c 52-55
+docs/solutions/logic-errors/unicode-blank-spend-status.md
+  s_bf17e4f24f56a1::t_745e61f6743f8c 59-65
+.changeset/goal-next-line-status.md
+  s_bf17e4f24f56a1::t_745e61f6743f8c 8-9
+plugins/yellow-goal/CLAUDE.md
+  s_bf17e4f24f56a1::t_745e61f6743f8c 81-82
+plugins/yellow-goal/tests/spend-watch.test.ts
+  s_bf17e4f24f56a1::t_c0ba6993b05110 286-320
+  s_bf17e4f24f56a1::t_7599d7c500af4c 321-323
+plugins/yellow-goal/src/spend-watch.ts
+  s_bf17e4f24f56a1::t_96b36b94e7f175 50-57,64,123,141
+plugins/yellow-goal/dist/spend-watch.js
+  s_bf17e4f24f56a1::t_e27e0558eddb02 38-45,53,107,125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "adc4c7573e09bcc0b1c7662c43e0e78bf0f7a9c4",
+  "prompts": {},
+  "sessions": {
+    "s_bf17e4f24f56a1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c302-941b-7012-9c31-5631bd22944e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
