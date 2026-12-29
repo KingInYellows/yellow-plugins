@@ -161,8 +161,8 @@ function readNotes(dir) {
       .readFileSync(path.join(dir, 'notes.md'), 'utf8')
       .replace(/\r\n/g, '\n')
       .trim();
-  } catch {
-    // Reported below.
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw new Error('notes.md could not be read.');
   }
   if (!notes) throw new Error('notes.md is missing or empty.');
   if (notes.includes(START) || notes.includes(END))

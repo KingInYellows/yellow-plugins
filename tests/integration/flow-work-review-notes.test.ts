@@ -141,6 +141,7 @@ describe('flow-work-review-notes', () => {
     '## Review notes',
     '   ## Review notes  ',
     '## Review notes ##',
+    `${START}\n## Review notes`,
     '## Review  notes',
     '##\tReview\tnotes  ###',
     'Review notes\r\n-----',
@@ -163,6 +164,21 @@ describe('flow-work-review-notes', () => {
       }
     }
   );
+
+  it('keeps a quoted heading when publishing or clearing the real notes', () => {
+    const quote = '> ## Review notes\n> example';
+    expect(apply(quote, 'new')).toBe(quote + '\n\n' + block('new') + '\n');
+    expect(apply(pr().body, null)).toBe(quote);
+  });
+
+  it('reports an unreadable notes file without leaking its path', () => {
+    rmSync(join(dir, 'notes.md'));
+    mkdirSync(join(dir, 'notes.md'));
+    const result = helper('preview');
+    expect(result.status).toBe(1);
+    expect(result.first).toBe('notes not added: notes.md could not be read.');
+    expect(edits()).toBe(0);
+  });
 
   it('allows marked migration and preserves the human footer on clear', () => {
     const before = 'Intro  \n\n';
@@ -416,6 +432,9 @@ describe('flow-work-review-notes', () => {
       '[docs]:\n    /docs\n    "One\n    more line"',
       "[docs]:\n  /docs\n  'Read the \\'guide\\'\n  for details'",
       '[docs]: <help docs> (A title\nwith a \\) in it\nand more)',
+      '[docs]: /doc(v1(2)) "A title"',
+      '[docs]:\n  /docs\\(',
+      '[docs]: <help\\> docs(>',
     ]) {
       const sample = [
         reference,
@@ -436,6 +455,22 @@ describe('flow-work-review-notes', () => {
         sample + '\n\n' + block('again') + '\n'
       );
       expect(apply(pr().body, null)).toBe(sample);
+    }
+  });
+
+  it('allows updates after an invalid reference and a closed fence', () => {
+    for (const ref of [
+      '/url(',
+      '/url)',
+      '/url)(',
+      '/url(\\)',
+      '<unclosed\\>',
+    ]) {
+      const example =
+        '[docs]: ' + ref + '\n2. prose\n   ~~~sh\n   echo ok\n~~~';
+      const body = example + '\n\n' + block('old');
+      expect(apply(body, 'new'), ref).toBe(example + '\n\n' + block('new'));
+      expect(apply(body, null), ref).toBe(example);
     }
   });
 

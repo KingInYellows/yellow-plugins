@@ -36,8 +36,10 @@ The installed helper runs without the repository's Markdown dependencies.
 It looks for exact marker lines at column one. It tracks list indentation
 because a less-indented line can continue a paragraph, while a heading or a
 [block tag](https://github.github.com/gfm/#html-blocks) can leave the list.
-A reference definition can have a multiline label or title. Once it ends,
-even an ordered item starting at two can open a list without a blank line.
+A reference definition can have a multiline label or title. Bare destinations
+need balanced parentheses unless escaped. A line like `[docs]: /url(` stays
+in the paragraph. After a complete definition, even an ordered item starting
+at two can open a list without a blank line.
 The same applies when a paragraph continues a blockquote without repeating
 the `>` marker. A fence inside that list ends when the text returns to column
 one. A second fence there can protect a literal marker example. A table row

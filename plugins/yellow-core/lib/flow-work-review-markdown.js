@@ -83,11 +83,27 @@ function startTitle(text) {
   return continueTitle(text.slice(1), text[0] === '(' ? ')' : text[0]);
 }
 
+// Only a bare destination needs balanced parentheses. Match the installed
+// parser's nesting limit and ignore backslash-escaped delimiters.
+function balancedDestination(url) {
+  let depth = 0;
+  for (let i = 0; i < url.length; i++) {
+    if (url[i] === '\\') i++;
+    else if (url[i] === '(') depth++;
+    else if (url[i] === ')') depth--;
+    if (depth < 0 || depth > 32) return false;
+  }
+  return depth === 0;
+}
+
 function afterDestination(text) {
-  const match = /^(?:<[^<>]*>|[^<\s]\S*)(?:[ \t]+(.*))?$/.exec(text.trimEnd());
-  if (!match) return prose;
-  if (!match[1]) return { title: true };
-  return titleStart.test(match[1]) ? startTitle(match[1]) : prose;
+  const match = /^(?:<(?:\\.|[^\\<>])*>|((?!<)[^ \t]+))(?:[ \t]+(.*))?$/.exec(
+    text
+  );
+  if (!match || (match[1] && !balancedDestination(match[1]))) return prose;
+  const title = match[2];
+  if (!title) return { title: true };
+  return titleStart.test(title) ? startTitle(title) : prose;
 }
 
 function tableCells(text) {
