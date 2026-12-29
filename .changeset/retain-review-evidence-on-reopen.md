@@ -3,8 +3,11 @@
 ---
 
 Keep pending findings and applicable dismissals when a PR reopens after
-`export-yield`. Count only the current review period in the next archive.
-Plain prune repairs a torn final record but refuses unreadable records. Only
-explicit `prune --discard-yield` waives their counts. Missing history, archive
-or tool failures still block deletion. Upgrade all writers sharing a clone
-together, since older versions can erase retained findings on reopen.
+`export-yield`. Count only the current review period in the next archive. Block
+a clean merge verdict after a failed record write or damaged review marker.
+Retry a failed write with its original inputs. Preserve older archives and
+require the matching receipts before advancing a reopened ledger. Plain prune
+repairs a torn final record but refuses unreadable records. Only explicit
+`prune --discard-yield` waives their counts. Missing history, archive or tool
+failures still block deletion. Upgrade all writers sharing a clone together,
+since older versions can erase retained findings on reopen.

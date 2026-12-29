@@ -114,6 +114,40 @@ MOCK
   cmp "$archive" "$BATS_TEST_TMPDIR/counts"
 }
 
+@test "CLAUDE-423: a divergent later archive still requires its export receipt" {
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  mv "$prefix.exported" "$BATS_TEST_TMPDIR/second"
+  cp "$archive" "$BATS_TEST_TMPDIR/counts"
+  jq -c '.reviewers[0].reviewer = "different"' "$BATS_TEST_TMPDIR/counts" >"$archive"
+  cp "$archive" "$BATS_TEST_TMPDIR/conflict"
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  run -1 observe "$BASE" "[$(finding a.sh 3)]"
+  [[ "$output" == *'unmarked'*'restore'* ]]
+  export MOCK_GH_CLOSED_AT=2026-11-02T00:01:02Z
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  cmp "$archive" "$BATS_TEST_TMPDIR/conflict"
+  mv "$BATS_TEST_TMPDIR/counts" "$archive"
+  mv "$BATS_TEST_TMPDIR/second" "$prefix.exported"
+  observe "$BASE" "[$(finding a.sh 3)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  jq -e '.finding_count == 1' "${archive%/*}/$LEDGER_PR-20261102T000102Z.json"
+}
+
+@test "CLAUDE-423: an empty review cannot erase evidence of a lost reopen boundary" {
+  mv "$prefix.fresh" "$BATS_TEST_TMPDIR/boundary"
+  cp "$prefix.reviewed" "$BATS_TEST_TMPDIR/reviewed"
+  run -1 observe "$BASE" '[]'
+  run -1 "$RL" summary "$LEDGER_PR"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" export-yield "$LEDGER_PR"
+  cmp "$prefix.reviewed" "$BATS_TEST_TMPDIR/reviewed"
+  [ ! -e "$archive" ]
+  mv "$BATS_TEST_TMPDIR/boundary" "$prefix.fresh"
+  observe "$BASE" '[]' >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  jq -e '.finding_count == 1 and .v == 2' "$archive"
+}
+
 @test "CLAUDE-423: a torn tail cannot hide an archive missing its second receipt" {
   MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
   mv "$prefix.exported" "$BATS_TEST_TMPDIR/second"

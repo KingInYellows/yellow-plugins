@@ -355,6 +355,20 @@ state_body() {
   jq -e '.verdict == "ready" and .ledger.status == "read"' <<<"$output"
 }
 
+@test "CLAUDE-423: a clean cache cannot certify a malformed review marker" {
+  cp "$PLUGIN_DIR"/lib/{review-ledger.sh,sibling-plugin.sh,review-ledger-vocab.json} "$ROOT/lib/"
+  mkdir -p "$LEDGER_DIR"
+  printf '0 0 0\n' >"$LEDGER_DIR/7.pending"
+  local head marker
+  head=$(printf '%040d' 1)
+  for marker in "$head 1710000000" "broken 1710000000\n" "$head damaged\n" \
+    "$head 1710000000 2026-10-20T19:34:32Z\n"; do
+    printf '%b' "$marker" >"$LEDGER_DIR/7.reviewed"
+    run --separate-stderr -3 "$SCRIPT" test/repo 7
+    jq -e '.verdict == "unknown" and .ledger.status == "unavailable"' <<<"$output"
+  done
+}
+
 @test "CLAUDE-423: an uncommitted stage alone prevents a ready verdict" {
   cp "$PLUGIN_DIR"/lib/{review-ledger.sh,sibling-plugin.sh,review-ledger-vocab.json} "$ROOT/lib/"
   local archive="${LEDGER_DIR%/*}/findings-yield"

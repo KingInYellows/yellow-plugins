@@ -406,6 +406,28 @@ assert_export_marker() {
   jq -e '.finding_count == 1' "${archive%/*}/$LEDGER_PR-20261101T000102Z.json"
 }
 
+@test "CLAUDE-423: reading a legacy tail preserves its unmarked export for a closed retry" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  rm "$prefix.exported"
+  cp "$archive" "$BATS_TEST_TMPDIR/counts"
+  head -c "$(($(wc -c <"$prefix.jsonl") - 1))" "$prefix.jsonl" >"$BATS_TEST_TMPDIR/tail"
+  touch -r "$prefix.jsonl" "$BATS_TEST_TMPDIR/tail"
+  cp -p "$BATS_TEST_TMPDIR/tail" "$prefix.jsonl"
+  "$RL" summary "$LEDGER_PR" | jq -e '.["12"].pending == 1'
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/tail"
+  run -1 observe "$BASE" "[$(finding a.sh 2)]"
+  fail_ledger_write
+  FAIL_DEST="$prefix.exported" MOCK_GH_PR_STATE=CLOSED run -1 "$RL" export-yield "$LEDGER_PR"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/tail"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  cmp "$archive" "$BATS_TEST_TMPDIR/counts"
+  observe "$BASE" "[$(finding a.sh 2)]" | jq -e '.pending == 2'
+  MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z run -0 "$RL" export-yield "$LEDGER_PR"
+  jq -e '.finding_count == 1' "${archive%/*}/$LEDGER_PR-20261101T000102Z.json"
+}
+
 @test "CLAUDE-423: same-closure adoption checks all counts and preserves legacy v1" {
   local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
   observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
@@ -826,6 +848,87 @@ done
 exec "$REAL_RM" "$@"
 MOCK
   chmod +x "$BATS_TEST_TMPDIR/bin/"{mv,rm}
+}
+
+fail_record() {
+  export REAL_JQ
+  REAL_JQ=$(command -v jq)
+  cat >"$BATS_TEST_TMPDIR/bin/jq" <<'MOCK'
+#!/bin/bash
+case "$* " in
+  *'type: "observation", finding_id: $id'*) kind=observation ;;
+  *'type: "transition", finding_id: $id'*) kind=transition ;;
+  *) exec "$REAL_JQ" "$@" ;;
+esac
+if [ "$FAIL_RECORD" = "$kind" ]; then
+  echo "$kind" >>"$BATS_TEST_TMPDIR/injected"
+  exit 5
+fi
+if [ "$FAIL_RECORD" = half ] && [ "$kind" = observation ]; then
+  "$REAL_JQ" "$@" | head -n 1
+  exit 0
+fi
+exec "$REAL_JQ" "$@"
+MOCK
+  chmod +x "$BATS_TEST_TMPDIR/bin/jq"
+}
+
+@test "CLAUDE-423: failed observation serialization invalidates readiness until retry" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" rows
+  observe "$BASE" "[$(finding a.sh 1 '{"owner":"human"}')]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  cp "$prefix.reviewed" "$BATS_TEST_TMPDIR/reviewed"
+  rows="[$(finding a.sh 2 '{"severity":"P1"}')]"
+  fail_record
+  fail_ledger_write
+  cp "$prefix.pending" "$BATS_TEST_TMPDIR/cache"
+  FAIL_RECORD=observation FAIL_DEST="$prefix.pending" run -1 observe "$BASE" "$rows"
+  grep -qx observation "$BATS_TEST_TMPDIR/injected"
+  head -n 1 "$prefix.pending" | cmp - "$BATS_TEST_TMPDIR/cache"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  cmp "$prefix.reviewed" "$BATS_TEST_TMPDIR/reviewed"
+  run -1 "$RL" summary "$LEDGER_PR"
+  "$RL" summary --all | jq -e 'has("12") and .["12"] == null'
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  cp "$prefix.pending" "$BATS_TEST_TMPDIR/interrupted"
+  FAIL_RECORD=observation run -1 observe "$BASE" "$rows"
+  run -1 observe "$BASE" '[]'
+  cmp "$prefix.pending" "$BATS_TEST_TMPDIR/interrupted"
+  observe "$BASE" "$rows" | jq -e '.new == 1 and .pending == 1'
+  "$RL" summary "$LEDGER_PR" | jq -e '.["12"].merge_blocking == 1'
+}
+
+@test "CLAUDE-423: incomplete opening pair cannot become a clean review" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" rows
+  rows="[$(finding a.sh 1)]"
+  fail_record
+  FAIL_RECORD=half run -1 observe "$BASE" "$rows"
+  [ ! -s "$prefix.jsonl" ]
+  [ ! -e "$prefix.reviewed" ]
+  run -1 "$RL" summary "$LEDGER_PR"
+  observe "$BASE" "$rows" | jq -e '.pending == 1'
+}
+
+@test "CLAUDE-423: failed transition serialization cannot hide a reopened finding" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" rows id
+  rows="[$(finding a.sh 1)]"
+  observe "$BASE" "$rows" >/dev/null
+  id=$(ids)
+  transition "$id" stale --reason moved >/dev/null
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  fail_record
+  FAIL_RECORD=transition run -1 observe "$BASE" "$rows"
+  grep -qx transition "$BATS_TEST_TMPDIR/injected"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  run -1 "$RL" summary "$LEDGER_PR"
+  observe "$BASE" "$rows" | jq -e '.reopened == 1 and .pending == 1'
+  transition "$id" stale --reason moved >/dev/null
+  FAIL_RECORD=transition run -1 transition "$id" reopened --reason reproduced
+  run -1 "$RL" summary "$LEDGER_PR"
+  fail_ledger_write
+  FAIL_DEST="$prefix.pending" transition "$id" reopened --reason reproduced | jq -e '.pending == 1'
+  "$RL" summary "$LEDGER_PR" | jq -e '.["12"].merge_blocking == 1'
 }
 
 @test "CLAUDE-423: the first finding must retire an earlier clean cache before appending" {
@@ -2067,6 +2170,19 @@ stub_pruning_flock() {
   transition "$id" dismissed --reason "not a defect" >/dev/null
   [ ! -e "$LEDGER_DIR/$LEDGER_PR.pending" ]
   [ "$("$RL" summary 12 | jq -c '."12"')" = '{"pending":0,"attention":0,"merge_blocking":0,"skipped":1}' ]
+}
+
+@test "CLAUDE-423: a malformed cache or damaged finding cannot certify zero blockers" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" expr
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  printf '0 0 %s\nbad\n' "$(wc -c <"$prefix.jsonl" | tr -d ' ')" >"$prefix.pending"
+  "$RL" summary 12 | jq -e '.["12"].merge_blocking == 1'
+  rm "$prefix.pending"
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/intact"
+  for expr in 's/"open"/"opex"/' 's/"P2"/"Px"/' '2d'; do
+    sed "$expr" "$BATS_TEST_TMPDIR/intact" >"$prefix.jsonl"
+    "$RL" summary 12 | jq -e '.["12"].skipped > 0'
+  done
 }
 
 @test "CLAUDE-190: once nothing is pending the sidecar fast path reports skipped 0" {

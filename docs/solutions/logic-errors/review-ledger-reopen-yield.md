@@ -34,7 +34,10 @@ answers two questions under the same PR lock.
    type. A directory or a dangling link still counts as evidence at a log, cache
    or marker path. `summary --all` reports that PR as `null`. Only a complete
    creation timestamp can stand alone without implying retained history. A
-   `.reviewed` marker can record a blocking review. With no log, require the
+   `.reviewed` marker can record a blocking review. Validate the head, time and
+   optional window even with a clean cache. A review can predate the current
+   boundary after triage. A review naming a later or missing boundary stops both
+   reads and writes. Restore `.fresh` before retrying. With no log, require the
    complete `0 0 0` cache before treating the review as clean. The first finding
    removes this cache before appending. If the next cache write fails, the log
    still shows the finding. Losing that log leaves the status unknown. If the
@@ -95,11 +98,19 @@ the closure was never recorded.
   only that uncommitted `.json.pending` file aside with the backup, then retry
   the write. The next export includes work since the last committed boundary. If
   uncertain, keep the files intact for manual recovery.
-- If `.exported` is missing after a reopen, compare later archives with counts
-  since the retained boundary. A match can mean this window was already
-  published. Restore the matching receipt before recording new observations. An
-  unexplained archive at the current closure also blocks explicit discard, even
-  when the log has unreadable rows.
+- After a reopen, every archive newer than the retained boundary requires its
+  matching `.exported` receipt. Divergent reviewer totals can mean the archive
+  and log came from different backups. Preserve both and restore a consistent
+  backup before retrying. An unexplained archive at the current closure also
+  blocks explicit discard, even when the log has unreadable rows.
+- Prepare the whole observation batch before appending it, including each
+  opening or reopening transition. If serialization fails, preserve the last
+  `.reviewed` marker. The `.pending` cache records `incomplete`, a digest of the
+  request and the retained byte count. Summary, export, prune and unrelated
+  writes stop. Fix the tool or storage problem and repeat the same request with
+  its original inputs. A new run ID is allowed. The successful write refreshes
+  the cache. If those inputs are unavailable, preserve the evidence and recover
+  from a consistent backup.
 - Obtain observation and review timestamps before appending findings so a failed
   clock leaves the log and previous review marker intact.
 - Replace `.fresh` before removing `.exported`. Refuse the write if either
@@ -149,7 +160,9 @@ Upgrade every writer sharing the clone together. An older writer may clear the
 log on reopen, or publish the count file before saving `.exported`. If the PR is
 still closed at that exact timestamp, retry `export-yield <PR>`. For a matching
 v1 or v2 archive, the retry verifies the PR, closure, state and every count
-against the retained log before restoring just the marker. A newer ledger or an
+against the retained log before restoring the marker. If the final row lost its
+newline, reads and retries repair a temporary copy until the receipt commits.
+This keeps the original timestamp eligible for recovery. A newer ledger or an
 advanced window rules out this repair. A reused timestamp has only one archive
 name. A different snapshot cannot replace it.
 

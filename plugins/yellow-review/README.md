@@ -524,6 +524,15 @@ reports it in the new period. A triage pass alone adds no sample. The
 [quality scorecard](../../docs/research/quality-scorecard.md) explains the
 monthly rollup.
 
+If a record fails to serialize, retry the same ledger request with the original
+inputs. A new run ID is fine. The ledger preserves the previous review marker
+and marks the cache incomplete. Until the retry succeeds, merge readiness
+reports the ledger as unknown, and export and prune stop. An empty review cannot
+substitute for a failed capture.
+
+A reopened ledger requires an export receipt for any archive newer than the
+retained boundary, even when its reviewer totals differ from the log.
+
 Upgrade all writers sharing the clone together. Older versions can clear the
 retained log. Retry failed exports with `export-yield` while the PR is still
 closed. If the export stopped before writing its marker, only that command

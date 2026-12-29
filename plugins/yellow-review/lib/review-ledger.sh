@@ -201,13 +201,35 @@ rl_atomic_write() {
   }
 }
 
-# Append one JSON record as a single printf (P5). Caller holds the lock.
-rl_append() {
-  local file="$1" line="$2"
-  case "$line" in
-    *$'\n'*) rl_err "refusing multi-line record"; return 1 ;;
-  esac
-  (umask 077 && printf '%s\n' "$line" >>"$file")
+# Invalidate a previously clean cache when a record could not be built.
+# Keep both the log length and the last completed review. Only a retry
+# with the same inputs (apart from run ID) may replace the failed cache.
+RL_WRITER=''
+RL_RETRY_BYTES=''
+rl_retry_key() {
+  case "$RL_WRITER" in
+    observe) printf '%s\n' observe "$RL_O_HEAD" "$RL_O_BASE" "$RL_O_STEP" "$RL_O_SOURCE" "$RL_O_ASRC" && cat "$RL_O_CANDS" ;;
+    transition) printf '%s\n' transition "$RL_T_IDS" "$RL_T_STATE" "$RL_T_HEAD" "$RL_T_ACTOR" \
+      "$RL_T_FIX" "$RL_T_PUB" "$RL_T_PROOF" "$RL_T_DEPS" "$RL_T_REASON" ;;
+    settle) printf '%s\n' settle "$RL_S_HEAD" "$RL_S_IDS" "$RL_S_ACTOR" ;;
+    reconcile) printf '%s\n' reconcile "$RL_C_HEAD" "$RL_C_BASE" "$RL_C_ACTOR" ;;
+    *) return 1 ;;
+  esac | rl_sha256
+}
+
+rl_record_failed() {
+  local file="$1" bytes=0 key cache="${1%.jsonl}.pending"
+  if [ -f "$file" ]; then bytes=$(rl_file_size "$file") || bytes=unknown; fi
+  key=$(rl_retry_key) || key=unknown
+  # Preserve the original size proof and avoid depending on a successful
+  # cache rename to report a failed write. The caller holds the PR lock.
+  if [ "$bytes" != "$RL_RETRY_BYTES" ]; then
+    if ! rl_regular_or_absent "$cache" || ! (umask 077 && printf '\nincomplete %s %s\n' "$key" "$bytes" >>"$cache"); then
+      rl_err "could not invalidate the cache. Stop using this ledger until storage is repaired"
+    fi
+  fi
+  rl_err "$RL_WRITER could not write all ledger records. Retry the same request before continuing"
+  return 1
 }
 
 # Read one byte even on the summary fast path. A matching byte count
@@ -242,7 +264,7 @@ rl_repair_tail() {
   # Damage to the final newline can make a retained row look like a torn
   # append. Verify the proposed size before quarantining any bytes. The
   # number of complete lines stays the same when removing this tail.
-  (rl_read_window "${file%.jsonl}.fresh" "$keep") || return 1
+  (rl_read_window "${2:-${file%.jsonl}}.fresh" "$keep") || return 1
   ts=$(date -u +%Y%m%dT%H%M%SZ).$$ || return 1
   (umask 077 && set -C && tail -n 1 -- "$file" >"$file.corrupt-$ts") || return 1
   tmp=$(mktemp "$file.tmp.XXXXXX") || return 1
@@ -251,7 +273,7 @@ rl_repair_tail() {
     return 1
   }
   mv -f -- "$tmp" "$file" || { rm -f -- "$tmp"; return 1; }
-  rl_err "quarantined an unparseable ledger tail ($taillen bytes)"
+  [ -n "${2:-}" ] || rl_err "quarantined an unparseable ledger tail ($taillen bytes)"
 }
 
 # --- PR state ---------------------------------------------------------------
@@ -339,7 +361,7 @@ rl_check_minimum() {
 }
 
 rl_check_length() {
-  local prefix="$1" p a bytes marker
+  local prefix="$1" p a bytes marker key
   rl_regular_or_absent "$prefix.pending" && rl_regular_or_absent "$prefix.jsonl" &&
     rl_regular_or_absent "$prefix.exported" && rl_regular_or_absent "$prefix.reviewed" || return 1
   if [ -f "$prefix.exported" ]; then
@@ -355,6 +377,18 @@ rl_check_length() {
     fi
     return 0
   fi
+  marker=$(rl_marker_line "$prefix.pending") || marker=$(tail -n 1 -- "$prefix.pending") || return 1
+  read -r p a bytes <<<"$marker"
+  if [ "$p" = incomplete ]; then
+    if [ -z "$RL_WRITER" ] || ! rl_is_sha256 "$a" || ! key=$(rl_retry_key) || [ "$a" != "$key" ] ||
+      [ "$marker" != "$p $a $bytes" ]; then
+      rl_err "incomplete ledger write. Retry the failed request with the same inputs or restore the matching backup"
+      return 1
+    fi
+    rl_check_minimum "$prefix" -c "$bytes" "${2:-}" || return 1
+    RL_RETRY_BYTES=$bytes
+    return 0
+  fi
   if [ ! -s "$prefix.jsonl" ] || [ "${2:-}" = 0 ]; then
     marker=$(rl_marker_line "$prefix.pending") && [ "$marker" = '0 0 0' ] && return 0
     rl_missing_history "${prefix##*/}"
@@ -366,6 +400,25 @@ rl_check_length() {
 }
 
 rl_read_window() {
+  local reviewed="${1%.fresh}.reviewed" line head at window
+  rl_read_boundary "$@" || return 1
+  RL_REVIEWED=false
+  [ -f "$reviewed" ] || return 0
+  if ! line=$(rl_marker_line "$reviewed") || ! read -r head at window <<<"$line" ||
+    [ "$line" != "$head $at${window:+ $window}" ] || ! rl_is_sha "$head" || ! [[ "$at" =~ ^[0-9]+$ ]]; then
+    rl_err "damaged review marker. Restore the matching .reviewed file before retrying"
+    return 1
+  fi
+  # A triage-only reopen may leave the review in an older window. A
+  # newer review proves that restoring this boundary lost evidence.
+  if [ -n "$window" ] && { ! [[ "$window" =~ $RL_CLOSURE_RE ]] || [[ "$window" > "$RL_WINDOW" ]]; }; then
+    rl_err "review window mismatch. Restore the matching .fresh and .reviewed files before retrying"
+    return 1
+  fi
+  if [ "$window" = "$RL_WINDOW" ]; then RL_REVIEWED=true; fi
+}
+
+rl_read_boundary() {
   local marker="$1" kind='' line prefix="${1%.fresh}"
   RL_WINDOW='' RL_START=0 RL_WINDOW_DIGEST=''
   rl_check_length "$prefix" "${2:-}" || return 1
@@ -417,7 +470,7 @@ rl_check_snapshot() {
 # including their final newline. Only older, already published files may rely
 # on a timestamp alone.
 rl_record_export() {
-  local digest bytes=0 log="${1%.exported}.jsonl"
+  local digest bytes=0 log="${3:-${1%.exported}.jsonl}"
   digest=$(rl_sha256) && rl_is_sha256 "$digest" || return 1
   if [ -f "$log" ]; then
     bytes=$(rl_file_size "$log") && [[ "$bytes" =~ ^(0|[1-9][0-9]{0,17})$ ]] || return 1
@@ -467,17 +520,30 @@ rl_legacy_candidate() {
     [ ! "$prefix.reviewed" -nt "$file" ]
 }
 
+# Tail repair changes the timestamp used to distinguish an interrupted
+# legacy export from a new ledger. Read a repaired copy until the marker
+# commits. Still check any proposed truncation against the original proofs.
+rl_fold_input() {
+  local dir="$1" pr="$2" file="$1/$2.jsonl" earlier
+  if [ ! -e "$dir/$pr.exported" ] && [ -z "$RL_WINDOW" ] && [ -s "$file" ]; then
+    for earlier in "${dir%/*}/findings-yield/$pr-"*.json; do
+      rl_legacy_candidate "$dir" "$pr" "$earlier" || continue
+      [ "$(rl_last_byte "$file")" = 0a ] && break
+      file="$(rl_tmp)/$pr.jsonl"
+      cp -- "$dir/$pr.jsonl" "$file" && rl_repair_tail "$file" "$dir/$pr" || return 1
+      printf '%s' "$file"
+      return 0
+    done
+  fi
+  rl_repair_tail "$file" || return 1
+  printf '%s' "$file"
+}
+
 # A matching, unmarked v2 sample can indicate an interrupted old export,
 # including the first archive of a ledger that predates .fresh.
 rl_check_unmarked() {
   local dir="$1" pr="$2" file="$3" result input="$1/$2.jsonl" reviewed=false
-  if [ -n "$RL_WINDOW" ]; then
-    # Closure times order the archives even if a restore changed file times.
-    [[ "${file##*/}" > "$pr-${RL_WINDOW//[-:]/}.json" ]] || return 0
-    [ -f "$file" ] && [ ! -L "$file" ] || return 1
-  else
-    rl_legacy_candidate "$dir" "$pr" "$file" || return 0
-  fi
+  rl_legacy_candidate "$dir" "$pr" "$file" || return 0
   [ -f "$dir/$pr.reviewed" ] && reviewed=true
   [ -f "$input" ] || input=/dev/null
   # Compare the rows that rl_repair_tail would keep. Do this in memory so
@@ -498,11 +564,7 @@ rl_check_unmarked() {
     return 1
   }
   if [ "$result" != different ]; then
-    if [ -n "$RL_WINDOW" ]; then
-      rl_err "unmarked PR #$pr yield matches this window. Please restore the matching export receipt before writing"
-    else
-      rl_err "unmarked PR #$pr yield matches this ledger. Retry export-yield at the original closure or restore the matching backup before writing"
-    fi
+    rl_err "unmarked PR #$pr yield matches this ledger. Retry export-yield at the original closure or restore the matching backup before writing"
     return 1
   fi
 }
@@ -522,9 +584,17 @@ rl_check_receipts() {
   for file in "$archive/$pr-"*.json*; do
     [ -e "$file" ] || [ -L "$file" ] || continue
     if [[ "$file" == *.json ]]; then
-      if [ -z "$at" ] && [ -n "$ledger" ] && [ "$action" != inspect ] &&
-        { [ -s "$ledger" ] || [ -f "$dir/$pr.reviewed" ]; } &&
-        [ "$file" != "$destination" ] && [[ "${file##*/}" =~ ^[0-9]+-[0-9]{8}T[0-9]{6}Z\.json$ ]]; then
+      [ -n "$ledger" ] || continue
+      [[ "${file##*/}" =~ ^[0-9]+-[0-9]{8}T[0-9]{6}Z\.json$ ]] || continue
+      # Once a boundary exists, later archives require their own receipt
+      # even if restoring a different log changed the reviewer totals.
+      if [ -n "$RL_WINDOW" ] && [[ "${file##*/}" > "$pr-${RL_WINDOW//[-:]/}.json" ]] &&
+        [ "$file" != "$archive/$pr-${at//[-:]/}.json" ]; then
+        rl_err "unexplained yield archive for PR #$pr. Found an unmarked closure after this window. Please restore the matching export receipt before retrying"
+        return 1
+      fi
+      if [ -z "$at$RL_WINDOW" ] && [ "$action" != inspect ] && [ "$file" != "$destination" ] &&
+        { [ -s "$ledger" ] || [ -f "$dir/$pr.reviewed" ]; }; then
         rl_check_unmarked "$dir" "$pr" "$file" || return 1
       fi
       continue
@@ -602,6 +672,7 @@ rl_clear_pruned_markers() {
 # OPEN. An ordinary ledger can still capture findings during a gh outage.
 rl_writer_gate() {
   local dir="$1" pr="$2" st='' cst='' cts=0 now
+  RL_WRITER=$3
   rl_regular_or_absent "$dir/$pr.closed" || return 1
   if [ -f "$dir/$pr.closed" ]; then
     st=$(rl_gh_state "$pr") || st=''
@@ -1332,7 +1403,8 @@ RL_FOLD_JQ='
       ($lines[$i] | try fromjson catch "bad") as $r
       | if $lines[$i] == "" then .
       elif ($r | type) != "object" or $r.v != 1 then .skipped += 1
-      elif $r.type == "observation" and ($r.finding_id | type) == "string" then
+      elif $r.type == "observation" and ($r.finding_id | type) == "string"
+          and ($r.severity | IN("P0", "P1", "P2", "P3")) then
         (if .obs[$r.finding_id] == null and .st[$r.finding_id] == null then .ids += [$r.finding_id] else . end)
         | .obs[$r.finding_id] = $r
         | .first[$r.finding_id] = (.first[$r.finding_id] // $r.at)
@@ -1340,7 +1412,7 @@ RL_FOLD_JQ='
         | if $yield and $i >= $start then .reviewers[$r.finding_id] |= ((. // []) + ($r | reviewer_ids) | unique)
           else . end
       elif $r.type == "transition" and ($r.finding_id | type) == "string"
-          and ($yield == false or ($r.state | IN("open", "report_only", "applied", "fixed", "dismissed", "stale", "reopened"))) then
+          and ($r.state | IN("open", "report_only", "applied", "fixed", "dismissed", "stale", "reopened")) then
         (.st[$r.finding_id] // {}) as $p
         | .st[$r.finding_id] = {
             state: $r.state, reason: $r.reason, actor: $r.actor, at: $r.at,
@@ -1356,12 +1428,13 @@ RL_FOLD_JQ='
   | . as $f
   | [ $f.ids[] | select($f.obs[.] != null and $f.st[.] != null) as $id
       | {finding_id: $id, first_seen: $f.first[$id], fingerprints: $f.fps[$id], obs: $f.obs[$id]} + $f.st[$id] ] as $findings
+  | (($f.obs | length) + ($f.st | length) - (2 * ($findings | length))) as $unpaired
   | if $yield then
     # Validate pairs over the lifetime of the log. A repeated observation
     # can inherit its state from a transition in a previous closure.
     ($findings | map(select($f.reviewers[.finding_id] != null))) as $current
     | {
-      skipped: ($f.skipped + ($f.obs | length) + ($f.st | length) - (2 * ($findings | length))),
+      skipped: ($f.skipped + $unpaired),
       finding_count: ($current | length),
       rework: any($current[]; .finding_id as $id | $f.reworked[$id] == true),
       reviewers: ([
@@ -1382,7 +1455,8 @@ RL_FOLD_JQ='
       by_state: (reduce $findings[] as $x ({}; .[$x.state] += 1)),
       category_split: ([ $findings[] | {k: "\(.obs.file)\u0000\(.obs.anchor_hash)", c: .obs.category} ]
                        | group_by(.k) | map(select((map(.c) | unique | length) > 1)) | length),
-      skipped: $f.skipped,
+      # A damaged record may itself explain a missing partner.
+      skipped: ([$f.skipped, $unpaired] | max),
       findings: $findings
     } end'
 
@@ -1399,15 +1473,23 @@ rl_fold_file() {
 # skipped records has no trustworthy counts (a skipped record may be a
 # pending finding), so it removes the sidecar instead and readers fold.
 rl_refresh_sidecar() {
-  local dir="$1" pr="$2" fold="$3" f bytes
+  local dir="$1" pr="$2" fold="$3" f bytes=0
   f="$dir/$pr.jsonl"
+  if [ -f "$f" ]; then bytes=$(rl_file_size "$f") || return 1; fi
+  if [ -n "$RL_RETRY_BYTES" ] && [ "$bytes" -le "$RL_RETRY_BYTES" ]; then
+    rl_err "retry wrote no records. Preserve the ledger and recover the original request before continuing"
+    return 1
+  fi
   if [ "$(printf '%s' "$fold" | jq '.skipped // 0')" != 0 ]; then
     rm -f -- "$dir/$pr.pending"
     return 0
   fi
-  bytes=0
-  [ -f "$f" ] && bytes=$(rl_file_size "$f")
-  rl_atomic_write "$dir/$pr.pending" "$(printf '%s' "$fold" | jq -r '"\(.pending) \(.attention)"') $bytes"$'\n'
+  if ! rl_atomic_write "$dir/$pr.pending" "$(printf '%s' "$fold" | jq -r '"\(.pending) \(.attention)"') $bytes"$'\n'; then
+    rl_err "sidecar refresh failed"
+    # A committed transition cannot necessarily be repeated. Force a fold
+    # of the new log if refreshing an incomplete cache failed.
+    if [ -n "$RL_RETRY_BYTES" ]; then rm -f -- "$dir/$pr.pending" || return 1; fi
+  fi
 }
 
 # --- transitions ------------------------------------------------------------
@@ -1427,7 +1509,8 @@ rl_edge_ok() {
 
 # Build one transition record. Args: id state reason head actor fix pub proof deps-json
 rl_transition_record() {
-  jq -cn --arg id "$1" --arg state "$2" --arg reason "$3" --arg head "$4" --arg actor "$5" \
+  local line
+  line=$(jq -cen --arg id "$1" --arg state "$2" --arg reason "$3" --arg head "$4" --arg actor "$5" \
     --arg fix "$6" --arg pub "$7" --arg proof "$8" --argjson deps "${9:-null}" --arg at "${RL_AT:-$(rl_now)}" '
     {v: 1, type: "transition", finding_id: $id, state: $state,
      reason: (if $reason == "" then null else $reason end),
@@ -1435,7 +1518,19 @@ rl_transition_record() {
      fix_sha: (if $fix == "" then null else $fix end),
      published_head_sha: (if $pub == "" then null else $pub end),
      proof: (if $proof == "" then null else $proof end),
-     depends_on: $deps}'
+     depends_on: $deps}') || return 1
+  [[ "$line" != *$'\n'* ]] && jq -se --arg id "$1" --arg state "$2" '
+    length == 1 and (.[0] | .v == 1 and .type == "transition" and .finding_id == $id and .state == $state)
+  ' <<<"$line" >/dev/null || return 1
+  printf '%s' "$line"
+}
+
+rl_append_transition() {
+  local file="$1" line
+  shift
+  if ! line=$(rl_transition_record "$@") || ! (umask 077 && printf '%s\n' "$line" >>"$file"); then
+    rl_record_failed "$file"
+  fi
 }
 
 rl_redact_reason() {
@@ -1986,7 +2081,7 @@ rl_observe_locked() {
   local cfp cdel cfile cline cocc ctext cro cords
   local rid _rstate rfile rline rhead rbase ranchor
   local -a cands crows match via unavail inherit
-  rl_writer_gate "$RL_O_DIR" "$RL_O_PR" || return $?
+  rl_writer_gate "$RL_O_DIR" "$RL_O_PR" observe || return $?
   f="$RL_O_DIR/$RL_O_PR.jsonl"
   rl_repair_tail "$f" || return 1
   fold=$(rl_fold_file "$f") || return 1
@@ -2194,7 +2289,7 @@ rl_observe_locked() {
         id=$(printf '%s:%s:%s' "$id" "$RL_O_RUN" "$i" | rl_sha256)
       fi
       if [ "$cro" = true ]; then state=report_only; else state=open; fi
-      rl_append_pair "$f" "$(rl_observation_record "$c" "$id" "$at" "$state")" || return 1
+      rl_stage_observation "$c" "$id" "$at" "$state" || { rl_record_failed "$f"; return 1; }
       new=$((new + 1))
       for o in $cords; do results+="$o"$'\t'"$id"$'\tnew\n'; done
       continue
@@ -2214,30 +2309,29 @@ rl_observe_locked() {
           suppressed=$((suppressed + 1))
           status=suppressed
         else
-          rl_append "$f" "$(rl_observation_record "$c" "$id" "$at")" || return 1
-          rl_append "$f" "$(rl_transition_record "$id" reopened "dismissal no longer applies" "$RL_O_HEAD" "$RL_O_SOURCE" "" "" "" null)" || return 1
+          rl_stage_observation "$c" "$id" "$at" reopened "dismissal no longer applies" || { rl_record_failed "$f"; return 1; }
           reopened=$((reopened + 1))
           status=reopened
         fi
         ;;
       fixed | stale)
-        rl_append "$f" "$(rl_observation_record "$c" "$id" "$at")" || return 1
-        rl_append "$f" "$(rl_transition_record "$id" reopened "re-observed after $state" "$RL_O_HEAD" "$RL_O_SOURCE" "" "" "" null)" || return 1
+        rl_stage_observation "$c" "$id" "$at" reopened "re-observed after $state" || { rl_record_failed "$f"; return 1; }
         reopened=$((reopened + 1))
         status=reopened
         ;;
       *)
-        rl_append "$f" "$(rl_observation_record "$c" "$id" "$at")" || return 1
+        rl_stage_observation "$c" "$id" "$at" || { rl_record_failed "$f"; return 1; }
         merged=$((merged + 1))
         status=merged
         ;;
     esac
     for o in $cords; do results+="$o"$'\t'"$id"$'\t'"$status"$'\n'; done
   done
+  rl_append_observations "$f" || return 1
   results=$(printf '%s' "$results" | jq -Rsc 'split("\n") | map(select(length > 0) | split("\t")
     | {ordinal: (.[0] | tonumber), finding_id: .[1], status: .[2]}) | sort_by(.ordinal)')
   fold=$(rl_fold_file "$f") || return 1
-  rl_refresh_sidecar "$RL_O_DIR" "$RL_O_PR" "$fold" || rl_err "sidecar refresh failed"
+  rl_refresh_sidecar "$RL_O_DIR" "$RL_O_PR" "$fold" || return 1
   # Review provenance for the yield export: a completed observe, even one
   # with no findings, is a captured review.
   rl_atomic_write "$RL_O_DIR/$RL_O_PR.reviewed" "$RL_O_HEAD $reviewed_at${RL_WINDOW:+ $RL_WINDOW}"$'\n' || {
@@ -2264,20 +2358,38 @@ rl_observation_record() {
        actor: $src, fix_sha: null, published_head_sha: null, proof: null, depends_on: null} end)' <<<"$1"
 }
 
-# Append an observation and, optionally, its opening transition: one or two
-# complete lines in a single write. Caller holds the lock.
-rl_append_pair() {
-  local file="$1" lines="$2"
-  case "$lines" in
-    *$'\n'*$'\n'*) rl_err "refusing more than two records"; return 1 ;;
-  esac
+# Never pass a serializer as an append argument. That hides a failing jq
+# exit status behind a successful printf. Prepare the entire review under
+# the lock before modifying history, including any reopening transitions.
+rl_stage_observation() {
+  local id="$2" state="${4:-}" lines next
+  if [ "$state" = reopened ]; then
+    lines=$(rl_observation_record "$1" "$id" "$3") || return 1
+    next=$(rl_transition_record "$id" reopened "$5" "$RL_O_HEAD" "$RL_O_SOURCE" "" "" "" null) || return 1
+    lines+=$'\n'"$next"
+  else
+    lines=$(rl_observation_record "$@") || return 1
+  fi
+  jq -Rse --arg id "$id" --arg state "$state" '
+    rtrimstr("\n") | split("\n") | map(fromjson)
+    | all(.[]; .v == 1 and .finding_id == $id) and .[0].type == "observation" and
+      (if $state == "" then length == 1 else
+        length == 2 and .[1].type == "transition" and .[1].state == $state end)
+  ' <<<"$lines" >/dev/null || return 1
+  printf '%s\n' "$lines" >>"$RL_TMP/records"
+}
+
+rl_append_observations() {
+  local file="$1" lines
+  [ -s "$RL_TMP/records" ] || return 0
+  if ! lines=$(cat "$RL_TMP/records") || [ -z "$lines" ]; then rl_record_failed "$file"; return 1; fi
   # An empty review can leave a 0 0 0 cache. Retire it before the first
   # finding so a failed cache refresh plus a lost log cannot look clean.
   local cache="${file%.jsonl}.pending"
-  if [ ! -s "$file" ] && [ -f "$cache" ]; then
+  if [ ! -s "$file" ] && [ -f "$cache" ] && [ -z "$RL_RETRY_BYTES" ]; then
     rm -f -- "$cache" || { rl_err "could not retire the clean review cache"; return 1; }
   fi
-  (umask 077 && printf '%s\n' "$lines" >>"$file")
+  (umask 077 && printf '%s\n' "$lines" >>"$file") || rl_record_failed "$file"
 }
 
 # --- subcommands ------------------------------------------------------------
@@ -2401,7 +2513,7 @@ cmd_observe() {
 rl_transition_locked() {
   local f fold id cur row froms='' recs='' rec RL_AT
   RL_AT=$(rl_now)
-  rl_writer_gate "$RL_T_DIR" "$RL_T_PR" || return $?
+  rl_writer_gate "$RL_T_DIR" "$RL_T_PR" transition || return $?
   f="$RL_T_DIR/$RL_T_PR.jsonl"
   rl_repair_tail "$f" || return 1
   fold=$(rl_fold_file "$f") || return 1
@@ -2423,14 +2535,15 @@ rl_transition_locked() {
     fi
     froms+="$cur "
     ids_done+="$id "
-    rec=$(rl_transition_record "$id" "$RL_T_STATE" "$RL_T_REASON" "$RL_T_HEAD" "$RL_T_ACTOR" "$RL_T_FIX" "$RL_T_PUB" "$RL_T_PROOF" "$RL_T_DEPS")
+    rec=$(rl_transition_record "$id" "$RL_T_STATE" "$RL_T_REASON" "$RL_T_HEAD" "$RL_T_ACTOR" "$RL_T_FIX" "$RL_T_PUB" "$RL_T_PROOF" "$RL_T_DEPS") ||
+      { rl_record_failed "$f"; return 1; }
     recs+="$rec"$'\n'
   done
   if [ -n "$recs" ]; then
-    (umask 077 && printf '%s' "$recs" >>"$f") || return 1
+    (umask 077 && printf '%s' "$recs" >>"$f") || { rl_record_failed "$f"; return 1; }
   fi
   fold=$(rl_fold_file "$f") || return 1
-  rl_refresh_sidecar "$RL_T_DIR" "$RL_T_PR" "$fold" || rl_err "sidecar refresh failed"
+  rl_refresh_sidecar "$RL_T_DIR" "$RL_T_PR" "$fold" || return 1
   jq -c --arg ids "$ids_done" --arg froms "$froms" --arg to "$RL_T_STATE" --argjson batch "$RL_T_BATCH" \
     --arg skipped "$skipped" '
     ($ids | split(" ") | map(select(length > 0))) as $i | ($froms | split(" ")) as $fr
@@ -2499,11 +2612,9 @@ cmd_transition() {
 # Read-side helper: repair the tail and fold, under the lock.
 rl_fold_locked() {
   local f="$RL_R_DIR/$RL_R_PR.jsonl"
-  if [ -f "$f" ]; then
-    rl_repair_tail "$f" || return 1
-  fi
   if ! rl_pruned "$RL_R_DIR" "$RL_R_PR"; then
     rl_read_window "$RL_R_DIR/$RL_R_PR.fresh" || return 1
+    f=$(rl_fold_input "$RL_R_DIR" "$RL_R_PR") || return 1
     if [ ! -s "$f" ]; then
       rl_check_receipts "$RL_R_DIR" "$RL_R_PR" "$f" inspect >/dev/null || return 1
     fi
@@ -2613,7 +2724,7 @@ cmd_validate_path() {
 # Prints one line and returns 0 when nothing needs archiving.
 rl_write_yield() {
   local d="$1" pr="$2" state="$3" closed_at="$4" ledger archive snapshot exported='' version=2
-  local action="$5" reviewed=false window='' earlier line head at retry_stage=false
+  local action="$5" earlier input retry_stage=false
   ledger="$d/$pr.jsonl"
   archive="${d%/*}/findings-yield"
   local destination="$archive/$pr-${closed_at//[-:]/}.json"
@@ -2632,19 +2743,9 @@ rl_write_yield() {
   [ ! -e "$archive" ] || [ -d "$archive" ] || return 1
   rl_regular_or_absent "$destination" && rl_regular_or_absent "$destination.pending" || return 1
   exported=$(rl_check_receipts "$d" "$pr" "$ledger" "$action" "$destination") || return 1
-  if [ -f "$d/$pr.reviewed" ]; then
-    line=$(rl_marker_line "$d/$pr.reviewed") || return 1
-    read -r head at window <<<"$line" || return 1
-    rl_is_sha "$head" && [[ "$at" =~ ^[0-9]+$ ]] || return 1
-    if [ -n "$window" ]; then
-      [[ "$window" =~ $RL_CLOSURE_RE ]] && [ -n "$RL_WINDOW" ] || return 1
-    fi
-    [ "$window" != "$RL_WINDOW" ] || reviewed=true
-  fi
   # A single torn record can repair to an empty log. With no completed
   # review in this window, even a nonempty history may have no sample.
-  rl_repair_tail "$ledger" || return 1
-  local input="$ledger"
+  input=$(rl_fold_input "$d" "$pr") || return 1
   [ -f "$input" ] || input=/dev/null
   # Old retained ledgers have no boundary. Their overlapping v1 snapshots
   # are collapsed by the rollup until the next confirmed reopen.
@@ -2656,7 +2757,7 @@ rl_write_yield() {
   # jq must succeed at both stages. In particular, its own exit 5 is a
   # runtime error and cannot authorize --discard-yield.
   snapshot=$(jq -R -s -c --argjson yield true --argjson start "$RL_START" "$RL_FOLD_JQ" "$input" |
-    jq -cer --argjson pr "$pr" --argjson v "$version" --arg state "$state" --arg at "$closed_at" --argjson reviewed "$reviewed" '
+    jq -cer --argjson pr "$pr" --argjson v "$version" --arg state "$state" --arg at "$closed_at" --argjson reviewed "$RL_REVIEWED" '
       if .skipped > 0 then "unreadable"
       elif .finding_count == 0 and ($reviewed | not) then "empty"
       else del(.skipped) | {v: $v, pr: $pr, state: $state, closed_at: $at} + . end') || return 1
@@ -2719,7 +2820,8 @@ rl_write_yield() {
       rl_check_snapshot "$destination" "$pr" "$closed_at" "$ledger" &&
       jq -e --slurpfile prior "$destination" --argjson legacy "$legacy" \
         '$prior[0] == . or ($legacy and $prior[0] == (.v = 1))' <<<"$snapshot" >/dev/null; then
-      rl_record_export "$d/$pr.exported" "$closed_at" <"$destination" || return 1
+      rl_record_export "$d/$pr.exported" "$closed_at" "$input" <"$destination" || return 1
+      if [ "$input" != "$ledger" ]; then rl_repair_tail "$ledger" || return 1; fi
       printf 'already exported: PR #%s\n' "$pr"
       return 0
     fi
@@ -2856,7 +2958,7 @@ rl_summary_one() {
 }
 
 rl_summary_locked() {
-  local d="$1" pr="$2" p a b fold
+  local d="$1" pr="$2" p a b fold line
   # A readable log or matching cache can predate a refused write.
   # Validate its receipts before reporting counts to merge readiness.
   # Empty logs get the same check in rl_fold_locked.
@@ -2864,8 +2966,9 @@ rl_summary_locked() {
     rl_read_window "$d/$pr.fresh" || return 1
     rl_check_receipts "$d" "$pr" "$d/$pr.jsonl" inspect >/dev/null || return 1
   fi
-  if [ -s "$d/$pr.jsonl" ] && [ -f "$d/$pr.pending" ] && read -r p a b <"$d/$pr.pending" && [[ "$p$a$b" =~ ^[0-9]+$ ]] &&
-    [ "$p" = 0 ] && [ "$b" = "$(rl_file_size "$d/$pr.jsonl")" ] &&
+  if [ -s "$d/$pr.jsonl" ] && [ -f "$d/$pr.pending" ] && line=$(rl_marker_line "$d/$pr.pending") &&
+    [[ "$line" =~ ^0\ (0|[1-9][0-9]*)\ [1-9][0-9]*$ ]] && read -r p a b <<<"$line" &&
+    [ "$b" = "$(rl_file_size "$d/$pr.jsonl")" ] &&
     [ "$(rl_last_byte "$d/$pr.jsonl")" = 0a ]; then
     printf '{"pending":0,"attention":%s,"merge_blocking":0,"skipped":0}' "$a"
     return 0
@@ -3041,7 +3144,7 @@ rl_settle_one() {
   esac
   if [ -n "$to" ]; then
     [ "$to" = reopened ] && proof=''
-    rl_append "$f" "$(rl_transition_record "$id" "$to" "$reason" "$H" "$actor" "" "$H" "$proof" null)" || return 1
+    rl_append_transition "$f" "$id" "$to" "$reason" "$H" "$actor" "" "$H" "$proof" null || return 1
     printf '%s %s %s' "$to" "$pub" "${rv:-skipped}"
   else
     printf 'applied %s %s' "$pub" "${rv:-skipped}"
@@ -3050,7 +3153,7 @@ rl_settle_one() {
 
 rl_settle_locked() {
   local f fold id out res pub rv row results='[]'
-  rl_writer_gate "$RL_S_DIR" "$RL_S_PR" || return $?
+  rl_writer_gate "$RL_S_DIR" "$RL_S_PR" settle || return $?
   f="$RL_S_DIR/$RL_S_PR.jsonl"
   rl_repair_tail "$f" || return 1
   fold=$(rl_fold_file "$f") || return 1
@@ -3066,7 +3169,7 @@ rl_settle_locked() {
     .findings[] | select(.state == "applied" and (.fix_sha // "") != ""
       and ($ids == null or (.finding_id as $x | $ids | index($x)) != null)) | .finding_id')
   fold=$(rl_fold_file "$f") || return 1
-  rl_refresh_sidecar "$RL_S_DIR" "$RL_S_PR" "$fold" || rl_err "sidecar refresh failed"
+  rl_refresh_sidecar "$RL_S_DIR" "$RL_S_PR" "$fold" || return 1
   jq -c --argjson r "$results" '{results: $r, pending: .pending, attention: .attention}' <<<"$fold"
 }
 
@@ -3107,7 +3210,7 @@ cmd_settle() {
 # only ever moves through publication proof.
 rl_reconcile_locked() {
   local f fold id state deletion file rv out res pub t='[]' unv='[]' bytes
-  rl_writer_gate "$RL_C_DIR" "$RL_C_PR" || return $?
+  rl_writer_gate "$RL_C_DIR" "$RL_C_PR" reconcile || return $?
   f="$RL_C_DIR/$RL_C_PR.jsonl"
   rl_repair_tail "$f" || return 1
   fold=$(rl_fold_file "$f") || return 1
@@ -3126,7 +3229,7 @@ rl_reconcile_locked() {
       # (partial clone, promisor offline) proves nothing either way
       case "$(rl_tree_lookup "$RL_C_BASE" "$file")" in
         absent)
-          rl_append "$f" "$(rl_transition_record "$id" dismissed "retired: base deleted path" "$RL_C_HEAD" "$RL_C_ACTOR" "" "" "" null)" || return 1
+          rl_append_transition "$f" "$id" dismissed "retired: base deleted path" "$RL_C_HEAD" "$RL_C_ACTOR" "" "" "" null || return 1
           rec "$id" "$state" dismissed "retired: base deleted path"
           continue
           ;;
@@ -3150,7 +3253,7 @@ rl_reconcile_locked() {
         rv=$(rl_reverify_row "$row" "$RL_C_HEAD")
         case "$rv" in
           not_reproduced)
-            rl_append "$f" "$(rl_transition_record "$id" stale "anchor no longer matches at ${RL_C_HEAD:0:12}" "$RL_C_HEAD" "$RL_C_ACTOR" "" "" "" null)" || return 1
+            rl_append_transition "$f" "$id" stale "anchor no longer matches at ${RL_C_HEAD:0:12}" "$RL_C_HEAD" "$RL_C_ACTOR" "" "" "" null || return 1
             rec "$id" "$state" stale "anchor no longer matches"
             ;;
           unverifiable) unv=$(jq -c --arg id "$id" '. + [$id]' <<<"$unv") ;;
@@ -3160,7 +3263,7 @@ rl_reconcile_locked() {
         rv=$(rl_reverify_row "$row" "$RL_C_HEAD")
         case "$rv" in
           reproduced)
-            rl_append "$f" "$(rl_transition_record "$id" reopened "re-matched at ${RL_C_HEAD:0:12}" "$RL_C_HEAD" "$RL_C_ACTOR" "" "" "" null)" || return 1
+            rl_append_transition "$f" "$id" reopened "re-matched at ${RL_C_HEAD:0:12}" "$RL_C_HEAD" "$RL_C_ACTOR" "" "" "" null || return 1
             rec "$id" stale reopened "re-matched"
             ;;
           unverifiable) unv=$(jq -c --arg id "$id" '. + [$id]' <<<"$unv") ;;
@@ -3169,7 +3272,7 @@ rl_reconcile_locked() {
     esac
   done <"$(rl_tmp)/index"
   fold=$(rl_fold_file "$f") || return 1
-  rl_refresh_sidecar "$RL_C_DIR" "$RL_C_PR" "$fold" || rl_err "sidecar refresh failed"
+  rl_refresh_sidecar "$RL_C_DIR" "$RL_C_PR" "$fold" || return 1
   bytes=0
   [ -f "$f" ] && bytes=$(rl_file_size "$f")
   jq -c --argjson t "$t" --argjson u "$unv" --argjson bytes "$bytes" '
