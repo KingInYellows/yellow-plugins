@@ -393,8 +393,9 @@ explicit-invocation wording live in the skill body and description.
 ## Testing
 
 `bats tests/` from the plugin directory. Per-suite descriptions are in the
-reference; `review-ledger.bats` ctags cases skip locally and fail when `CI` is
-set.
+reference. If Universal Ctags is missing, `review-ledger.bats` skips the
+dependent cases locally and fails in CI. `review-ledger-ctags.bats` also tests
+long output and failed probes with a fixture on every host.
 
 ## Known Limitations
 

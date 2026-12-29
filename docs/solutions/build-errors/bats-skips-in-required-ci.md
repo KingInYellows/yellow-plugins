@@ -25,3 +25,18 @@ When moving tests between jobs, move the prerequisite check with them.
 Run the dependent cases with the tool present, then run the CLAUDE-49
 regression case to exercise the missing-tool behavior. Check the TAP
 output for skips before treating a local pass as coverage.
+
+## When a working tool sometimes appears unavailable
+
+An early match from `grep -q` can close a pipe while `ctags --list-fields`
+is still writing. Under `pipefail` the producer's SIGPIPE (status 141) then
+makes the ledger cache a negative result for the whole invocation. A class
+and a method cited on the same line can collapse into one finding.
+
+The probe in `rl_ctags_usable` reads to EOF and redirects matching output to
+`/dev/null`. A subshell enables `pipefail` locally so setup also rejects a
+producer that prints a valid line and then fails. A successful probe leaves
+the caller's shell options unchanged. Exercise both paths with
+`plugins/yellow-review/tests/review-ledger-ctags.bats`. The fixture puts a
+match before more than a pipe buffer of text and checks both finding IDs
+over two reviews.

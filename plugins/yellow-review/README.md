@@ -20,7 +20,9 @@ resolution, and sequential stack review.
 - Clean working directory before running review commands
 - For the review-findings ledger: `flock`, `realpath`, git 2.31+ and the
   yellow-core plugin (credential redaction). On macOS:
-  `brew install flock coreutils`. universal-ctags is optional.
+  `brew install flock coreutils`. Universal Ctags is optional. With a working
+  `end` field, the ledger can distinguish a class and its method even when
+  reviewers cite the same line. A failed probe leaves scopes unverified.
 
 Run `/review:setup` after install to verify the local prerequisites and optional
 yellow-core integration before reviewing real PRs.
