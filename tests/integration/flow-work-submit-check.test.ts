@@ -257,6 +257,10 @@ describe('Linear decisions and trailer placement', () => {
     'Closes **\nOPS-77**',
     '**Part** of OPS-77',
     'Closes [the bug](https://linear.app/team/issue/OPS-77/title)',
+    'Closes [the bug][id]\n\n[ID]: https://linear.app/team/issue/OPS-77',
+    'Refs <a href="https://linear.app/team/issue/OPS-77">the bug</a>',
+    'Part of <code>OPS-77</code>',
+    'Fixes [[OPS-77]]',
   ])('stops on an unapproved directive in a draft or commit: %s', (extra) => {
     for (const choice of [['none'], ['closes', 'ENG-123']]) {
       const suffix = choice[0] === 'none' ? '' : '\n\nCloses ENG-123';
@@ -385,7 +389,7 @@ describe('checkout and input errors', () => {
     });
   });
 
-  it('checks the real object even when a replacement hides the Linear line', () => {
+  it('stops if a replacement hides the approved line from the provider', () => {
     const other = git(
       'commit-tree',
       '-m',
@@ -394,8 +398,15 @@ describe('checkout and input errors', () => {
     );
     git('replace', tip, other);
     expect(git('log', '-1', '--format=%B')).toBe('fix: no line');
-    expect(check(args('committed', 'none')).status).toBe('STOP');
-    expect(check(args('committed', 'closes', 'ENG-123')).status).toBe('OK');
+    const expected = { status: 'STOP', reason: 'replaced-tip' };
+    expect(check(args('committed', 'none'))).toEqual(expected);
+    expect(check(args('committed', 'closes', 'ENG-123'))).toEqual(expected);
+    expect(check(args('draft', 'closes', 'ENG-123'), LINK)).toEqual(expected);
+    git('replace', '-d', tip);
+    git('replace', other, tip);
+    expect(check(args('committed', 'closes', 'ENG-123'))).toEqual({
+      status: 'OK',
+    });
   });
 
   it('never accepts a tag named HEAD as the tip of an unborn branch', () => {
@@ -424,6 +435,7 @@ describe('checkout and input errors', () => {
     'GIT_WORK_TREE',
     'GIT_INDEX_FILE',
     'GIT_NAMESPACE',
+    'GIT_REPLACE_REF_BASE',
   ])('refuses a %s override', (key) => {
     env[key] = join(repo, '.git');
     expect(check(args('committed', 'closes', 'ENG-123')).reason).toBe(
@@ -439,6 +451,7 @@ describe('checkout and input errors', () => {
   it.each([
     ['real-git switch -qc feat/other', 'branch-changed'],
     ['real-git update-ref HEAD main', 'tip-changed'],
+    ['real-git replace HEAD main', 'replaced-tip'],
     ['echo private-message >&2; exit 1', 'unreadable'],
     ['echo commit-without-header-separator; exit 0', 'unreadable'],
   ])(

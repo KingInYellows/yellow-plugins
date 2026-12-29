@@ -292,8 +292,8 @@ the argument and message rules.
 
 ## Shared Libraries
 
-`lib/` also carries eleven Node modules and four Python scripts, invoked rather
-than sourced:
+The twelve Node modules in `lib/` include the manual submit check above.
+The directory also contains four Python scripts.
 
 - `stack-provider-state.js` — the single owner of stacked-PR provider state.
   Classifies `claude plugin list --json` plus the repository's optional

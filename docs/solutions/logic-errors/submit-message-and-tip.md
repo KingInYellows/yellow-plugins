@@ -32,8 +32,11 @@ same loose ref on a case-insensitive filesystem. Git applies its
 The operator supplies the intended trunk and repository context. The checker
 refuses the trunk, a detached checkout, an unreadable revision and Git
 environment overrides that redirect the checkout. It reads a committed message
-from the approved object without replacement refs. Draft mode reads standard
-input. The limit is 1 MiB for the draft or raw commit object including headers.
+from the approved object with replacements disabled. A provider using ordinary
+Git reads can see a different message for that same ID. Both modes therefore
+stop on a replacement ref for the approved tip or a custom replacement
+namespace. Draft mode reads standard input through EOF and refuses a detected
+TTY. The limit is 1 MiB for the draft or raw commit object including headers.
 Messages must be UTF-8 with LF or CRLF endings.
 
 Only the exact provider line can satisfy a requested link. The subject and body
@@ -44,11 +47,13 @@ an issue key or a Linear issue URL, even across line breaks. This includes
 relation and suppression instructions such as `Related to ENG-123` or
 `Ignore ENG-123`. The same check applies to ambiguous text such as
 `fix: ENG-123`, examples and attribution trailers. The rejection check looks
-through common inline formatting and line breaks. It checks both the label and
-destination of a simple Markdown link. Only the literal approved line can pass.
-Open fences, HTML comments, raw text, declarations, processing instructions and
-CDATA can hide that line. An ID alone in ordinary prose can remain. This check
-cannot predict every way an external service might link an issue.
+through common inline tags, formatting and line breaks. It checks Markdown link
+labels and destinations, including named references to Linear issues. A closing
+fence can have trailing spaces or tabs. A nonbreaking space can leave the line
+inside the example. Only the literal approved line can pass. Open fences, HTML
+comments, raw text, declarations, processing instructions and CDATA can hide
+that line. An ID alone in ordinary prose can remain. This check cannot predict
+every way an external service might link an issue.
 
 ## Preserve trailer placement
 

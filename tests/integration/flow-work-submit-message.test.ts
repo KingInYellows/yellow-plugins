@@ -107,6 +107,9 @@ describe('the submit option and message contract', () => {
     for (const [example, visible] of [
       ['```sh\nexample\n```', true],
       ['```sh\nexample\n````  ', true],
+      ['~~~\nexample\n~~~\t', true],
+      ['~~~\nexample\n~~~\u00a0', false],
+      ['```\nexample\n```\u3000', false],
       ['```info`text', true],
       ['```\nexample', false],
       ['````\nexample\n```', false],
@@ -189,6 +192,40 @@ describe('the submit option and message contract', () => {
         null
       )
     ).toBe(true);
+  });
+
+  it('checks which reference a linking phrase actually uses', () => {
+    const definitions =
+      '[ticket]: <https://linear.app/a/issue/ENG-123>\n[manual]: https://example.org';
+    for (const form of [
+      '[ticket]',
+      '[ticket][]',
+      '[bug][TICKET]',
+      '(ENG-123)',
+      '<code>ENG-123</code>',
+    ]) {
+      expect(
+        matchesMessage(`fix: login\n\nCloses ${form}\n\n${definitions}`, null),
+        form
+      ).toBe(false);
+    }
+    for (const form of [
+      '[ticket][manual]',
+      '[ticket](https://example.org)',
+      '[manual]',
+      'the login dialog',
+    ]) {
+      expect(
+        matchesMessage(`fix: login\n\nCloses ${form}\n\n${definitions}`, null),
+        form
+      ).toBe(true);
+    }
+    expect(
+      matchesMessage(
+        `fix: login\n\n${definitions}\n\nSigned-off-by: Closes [ticket]`,
+        null
+      )
+    ).toBe(false);
   });
 
   it('refuses suspect or conflicting directives even when no line was requested', () => {

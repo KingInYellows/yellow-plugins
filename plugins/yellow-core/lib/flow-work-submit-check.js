@@ -38,18 +38,46 @@ const linkWords = [
 ]
   .join('|')
   .replaceAll(' ', '\\s+');
+const verb = `\\b(?:${linkWords})`;
+const issue = /[a-z][a-z0-9_]*-(?:\d|NEW\b)/.source;
+const issueUrl = /https?:\/\/linear\.app\/[^/\s]+\/issue\//.source + issue;
 const DIRECTIVE = new RegExp(
-  `\\b(?:${linkWords})` +
-    /[\s:]+(?:\[\s*)?(?:https?:\/\/linear\.app\/[^/\s]+\/issue\/)?/.source +
-    /[a-z][a-z0-9_]*-(?:\d|NEW\b)/.source,
+  verb + /[\s:][\s:[(]*/.source + `(?:${issue}|${issueUrl})`,
   'i'
 );
+const TARGET = new RegExp(issueUrl, 'i');
+const DEFINITION = new RegExp(
+  /^ {0,3}\[([^[\]\n]+)\]:[ \t]*(?:\n[ \t]*)?/.source + issueUrl,
+  'gim'
+);
+const REFERENCE = new RegExp(
+  verb + /[\s:]+\[([^[\]]+)\](?:\[([^[\]]*)\])?(?!\()/.source,
+  'gi'
+);
+
+// Look up the label instead of expanding a repeated reference into its URL.
+function referencesIssue(text) {
+  const labels = new Set();
+  const normalize = (s) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+  for (const [, label] of text.matchAll(DEFINITION))
+    labels.add(normalize(label));
+  if (!labels.size) return false;
+  for (const [, label, id] of text.matchAll(REFERENCE)) {
+    if (labels.has(normalize(id || label))) return true;
+  }
+  return false;
+}
 
 function hasDirective(text) {
   // Formatting can surround individual words, a line break or a key. Only
   // normalize for rejection. An approved line still has to match verbatim.
-  const plain = text.replace(/[*`~<>]|(?<![a-z0-9])_|_(?![a-z0-9])/gi, ' ');
-  if (DIRECTIVE.test(plain)) return true;
+  const plain = text
+    .replace(
+      /<\/?(?:a|code|em|strong|b|i|del|s|span|kbd)(?:\s[^<>]*)?>/gi,
+      (tag) => ' ' + (tag.match(TARGET)?.[0] || '') + ' '
+    )
+    .replace(/[*`~<>]|(?<![a-z0-9])_|_(?![a-z0-9])/gi, ' ');
+  if (DIRECTIVE.test(plain) || referencesIssue(plain)) return true;
   // Check the destination too, even if the label contains no issue key.
   const links = plain.replace(
     /\[[^[\]]*\]\(\s*(?=https?:\/\/linear\.app\/)/gi,
@@ -59,7 +87,6 @@ function hasDirective(text) {
 }
 
 function supportedTrailer(line) {
-  if (hasDirective(line)) return false;
   // smart-submit may append the steps to an existing attribution block.
   if (/^(?:Co-authored-by|Signed-off-by): \S/i.test(line)) return true;
   const match = /^Flow-Work-Step: (.+)#[1-9][0-9]{0,5}$/.exec(line);
@@ -69,7 +96,7 @@ function supportedTrailer(line) {
 function nextFence(fence, line) {
   const mark = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
   if (!mark) return fence;
-  if (fence) return mark[1].startsWith(fence) && !mark[2].trim() ? '' : fence;
+  if (fence) return mark[1].startsWith(fence) && blank(mark[2]) ? '' : fence;
   return mark[1][0] === '~' || !mark[2].includes('`') ? mark[1] : '';
 }
 
@@ -123,13 +150,18 @@ function withoutTrailers(lines) {
 
 // A misplaced or differently formatted directive cannot serve as evidence
 // for either a link or an explicit omission. Do not print it.
-function matchesDecision(lines, expected) {
-  if (expected === null) return !hasDirective(lines.join('\n'));
-  // Separate subject and body. The last body line may follow prose.
-  if (lines.length < 3 || !blank(lines[1]) || lines.at(-1) !== expected)
+function matchesDecision(lines, trailers, expected) {
+  const before = expected === null ? lines : lines.slice(0, -1);
+  if (
+    expected !== null &&
+    (lines.length < 3 ||
+      !blank(lines[1]) ||
+      lines.at(-1) !== expected ||
+      hiddenByExample(before))
+  )
     return false;
-  const before = lines.slice(0, -1);
-  return !hiddenByExample(before) && !hasDirective(before.join('\n'));
+  // A directive in an attribution may use a reference defined in the body.
+  return !hasDirective(before.concat(trailers).join('\n'));
 }
 
 function matchesMessage(message, expected) {
@@ -145,7 +177,7 @@ function matchesMessage(message, expected) {
   const body = withoutTrailers(lines);
   if (!body) return false;
   while (blank(body.at(-1))) body.pop();
-  return matchesDecision(body, expected);
+  return matchesDecision(body, lines.slice(body.length), expected);
 }
 
 function git(...args) {
@@ -189,6 +221,10 @@ function checkoutProblem(branch, tip) {
   // Follow symbolic aliases to the branch a commit would actually update.
   if (!git('symbolic-ref', '-q', 'HEAD').equals(Buffer.from(`${ref}\n`)))
     return 'branch-changed';
+  // A provider using ordinary Git reads may see a different message at
+  // this same tip. Check before and after reading the draft or object.
+  if (git('for-each-ref', '--format=%(refname)', `refs/replace/${tip}`).length)
+    return 'replaced-tip';
   return null;
 }
 
@@ -236,6 +272,7 @@ function checkCheckout(branch, trunk) {
       'GIT_WORK_TREE',
       'GIT_INDEX_FILE',
       'GIT_NAMESPACE',
+      'GIT_REPLACE_REF_BASE',
     ].some((key) => process.env[key] !== undefined)
   )
     return stop('git-environment');

@@ -254,11 +254,14 @@ made in either mode. `part-of ENG-123` requires `Part of ENG-123` and
 require no directive, even on a branch named for an issue. IDs match
 `^[A-Z]{2,7}-[0-9]{1,6}$`. Other link phrases such as `Fixes ENG-123`
 or `Refs ENG-123` cause a stop in every mode, even in examples, across
-line breaks or with emphasis around individual words. An inline Markdown
-link to a Linear issue can carry a directive even if its label has no ID.
+line breaks or with emphasis around individual words. The check looks
+for issue IDs and destinations in common inline tags, Markdown links
+and references, including links whose label has no ID.
+
 Separate the subject from the body with a blank line. A required link
 occupies the last body line and may directly follow prose. Close code
-fences and HTML blocks first. Leave Git's scissors marker out of the
+fences and HTML blocks first. Use only spaces or tabs after a closing
+fence. Leave Git's scissors marker out of the
 message because it can hide later trailers. Only a separate paragraph of
 `Flow-Work-Step: plans/example.md#1`, `Co-authored-by:` or `Signed-off-by:`
 trailers may follow.
@@ -274,9 +277,13 @@ directive. For example, `fix: utf-8 decoding` stops with `linear-line`.
 Use a descriptive verb such as `fix: handle UTF-8 decoding`.
 
 An `OK` result exits 0 for the snapshot checked. `STOP` exits 1 for a
-mismatch or unreadable evidence. Draft mode needs input from a pipe or
-file. Close the pipe after the draft so the check can finish reading it.
-An interactive terminal without redirection returns `STOP`.
+mismatch or unreadable evidence. A replacement ref for the approved tip
+returns `STOP` with `replaced-tip` because the provider may see a different
+message. Check the repository before proceeding.
+
+Draft mode needs a redirected file or a pipe closed after the draft.
+It returns `STOP` when Node detects a terminal on standard input.
+An open pipe or a terminal presented as a pipe can wait indefinitely.
 `ERROR` exits 2 for invalid arguments.
 Keep the checkout stable through the next operation. This check neither
 locks the branch nor establishes that every expected trailer was copied.
