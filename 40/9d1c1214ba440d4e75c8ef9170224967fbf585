@@ -1,0 +1,66 @@
+plugins/yellow-goal/tests/release-pin.test.ts
+  s_ae18228b2a0562::t_0aa7abb5b4e5ae 69-70
+plugins/yellow-goal/README.md
+  s_ae18228b2a0562::t_74ef8578459636 52-56
+plugins/yellow-goal/CLAUDE.md
+  s_ae18228b2a0562::t_74ef8578459636 87-91,98-100
+plugins/yellow-goal/src/pin.ts
+  s_ae18228b2a0562::t_7e048bee7f4bbd 44-47
+plugins/yellow-goal/src/provider-protocol.ts
+  s_ae18228b2a0562::t_7e048bee7f4bbd 9,1196,1203-1205,1254-1255
+docs/solutions/logic-errors/unicode-blank-spend-status.md
+  s_ae18228b2a0562::t_74ef8578459636 28-29,38-46
+plugins/yellow-goal/tests/provider-protocol.test.ts
+  s_ae18228b2a0562::t_7e048bee7f4bbd 1523-1526
+  s_ae18228b2a0562::t_c5ef44fa06fe0c 1532,1642-1667
+  s_ae18228b2a0562::t_0aa7abb5b4e5ae 1735,1746
+  s_27b9a12615b0b9::t_f1cd5b5a75740c 1668
+plugins/yellow-goal/tests/spend-watch.test.ts
+  s_ae18228b2a0562::t_7e048bee7f4bbd 3-4
+  s_ae18228b2a0562::t_0aa7abb5b4e5ae 305-323
+plugins/yellow-goal/src/target-protocol.ts
+  s_ae18228b2a0562::t_7e048bee7f4bbd 4,16
+.changeset/goal-next-line-status.md
+  s_ae18228b2a0562::t_74ef8578459636 12-13
+plugins/yellow-goal/src/spend-watch.ts
+  s_ae18228b2a0562::t_7e048bee7f4bbd 8
+plugins/yellow-goal/tests/fixtures/fake-provider-engine.mjs
+  s_ae18228b2a0562::t_0aa7abb5b4e5ae 672
+  s_ae18228b2a0562::t_c5ef44fa06fe0c 679-680,775,781,904-907,910
+plugins/yellow-goal/tests/cli-contract.test.ts
+  s_ae18228b2a0562::t_c5ef44fa06fe0c 844-863
+plugins/yellow-goal/tests/runtime-protocol.test.ts
+  s_ae18228b2a0562::t_c5ef44fa06fe0c 887
+plugins/yellow-goal/dist/pin.js
+  s_ae18228b2a0562::t_0ef269773f08b2 4,44-46
+plugins/yellow-goal/dist/provider-protocol.js
+  s_ae18228b2a0562::t_e606305da07f8f 27,870,876-878,928-929
+plugins/yellow-goal/dist/spend-watch.js
+  s_ae18228b2a0562::t_cc6bd5d79822e8 137
+plugins/yellow-goal/dist/target-protocol.js
+  s_ae18228b2a0562::t_1f9eca5a2a7522 7,207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "409d1c1214ba440d4e75c8ef9170224967fbf585",
+  "prompts": {},
+  "sessions": {
+    "s_27b9a12615b0b9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bf54-0528-7523-b66b-38a261e43f3a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    },
+    "s_ae18228b2a0562": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0a8-1367-7c50-8cfb-1eb58dbe18b9",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
