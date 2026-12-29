@@ -1,0 +1,23 @@
+docs/solutions/workflow/submit-existing-commits.md
+  s_27b9a12615b0b9::t_4ba538958299bc 55-65,75-77
+plugins/github-workflow/README.md
+  s_27b9a12615b0b9::t_e9ec438eaaee09 106-112,119-122,128-130,166-169,184-186
+plugins/gt-workflow/README.md
+  s_27b9a12615b0b9::t_539ba3f7c79c1c 104-117,119-122,141-151
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e396b3a818ebab2eaf9630fa891c310b104f8aaa",
+  "prompts": {},
+  "sessions": {
+    "s_27b9a12615b0b9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bf54-0528-7523-b66b-38a261e43f3a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
