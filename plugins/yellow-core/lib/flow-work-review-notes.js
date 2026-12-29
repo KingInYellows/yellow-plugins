@@ -46,69 +46,96 @@ function run(bin, args) {
   return result;
 }
 
-function columns(prefix) {
-  let width = 0;
+function columns(prefix, width = 0) {
   for (const ch of prefix) width += ch === '\t' ? 4 - (width % 4) : 1;
   return width;
 }
 
-// Keep the content column of each open list item. A fence may start on
-// a later line, after a blank, or after returning from a nested item.
-function listContent(line, margins) {
-  const leading = /^[ \t]*/.exec(line)[0];
-  const indent = columns(leading);
-  while (indent < margins.at(-1)) margins.pop();
-  if (indent > margins.at(-1) + 3) return '';
-  const text = line.slice(leading.length);
+const thematicBreak = /^([*_-])(?:[ \t]*\1){2,}[ \t]*$/;
+
+function listMarker(text, inParagraph) {
   const item = /^([-+*]|\d{1,9}[.)])([ \t]+|$)/.exec(text);
-  if (!item) return text;
-  const end = indent + item[1].length;
-  const padding = columns(leading + item[0]) - end;
-  // Empty items and indented code use one column of list padding.
-  margins.push(end + (padding > 4 || !padding ? 1 : padding));
-  return padding > 4 ? '' : text.slice(item[0].length);
+  if (!item || !inParagraph) return item;
+  // An empty list item or a number other than 1 cannot interrupt prose.
+  if (item[0] === text || (/^\d/.test(item[1]) && parseInt(item[1], 10) !== 1))
+    return null;
+  return item;
 }
 
-function openFence(line, margins) {
-  const mark = /^(`{3,}|~{3,})(.*)$/.exec(listContent(line, margins));
+// Keep the content column of each open list item. A fence may start on
+// a later line, after a blank, or after returning from a nested item.
+function listContent(text, indent, state) {
+  const { margins } = state;
+  const continuation = state.paragraph && indent >= margins.at(-1);
+  while (indent < margins.at(-1)) margins.pop();
+  if (indent > margins.at(-1) + 3 || thematicBreak.test(text)) return '';
+  // Several nested items can begin on one line. Count each tab from the
+  // column where it occurs, including the preceding list markers.
+  let item = listMarker(text, continuation);
+  while (item) {
+    const end = indent + item[1].length;
+    const padding = item[0] === text ? 1 : columns(item[2], end) - end;
+    // Empty items and indented code use one column of list padding.
+    if (padding > 4) {
+      margins.push(end + 1);
+      return '';
+    }
+    indent = end + padding;
+    margins.push(indent);
+    text = text.slice(item[0].length);
+    item = listMarker(text, false);
+  }
+  return text;
+}
+
+function openExample(text, margin) {
+  // Single-line marker comments must still reach the ownership check.
+  if (text.startsWith('<!--') && !text.includes('-->'))
+    return { margin, kind: 'HTML comment' };
+  const mark = /^(`{3,}|~{3,})(.*)$/.exec(text);
   if (!mark) return null;
   const [, ticks, info] = mark;
   // A backtick in the info string disqualifies a backtick opener.
   if (ticks[0] === '`' && info.includes('`')) return null;
-  return { ticks, margin: margins.at(-1) };
+  return { margin, kind: 'code fence', ticks };
 }
 
-function fenceAfter(line, fence, margins) {
-  const leading = /^[ \t]*/.exec(line)[0];
-  if (leading.length === line.length) return fence;
-  if (!fence) return openFence(line, margins);
-  // The three-space allowance starts at the list item's content column.
-  // A dedented line leaves the item and may open a different fence.
-  const indent = columns(leading) - fence.margin;
-  if (indent < 0) return openFence(line, margins);
-  const closer = /^(`{3,}|~{3,})[ \t]*$/.exec(line.slice(leading.length));
-  return indent <= 3 && closer && closer[1].startsWith(fence.ticks)
-    ? null
-    : fence;
+function closesExample(text, indent, block) {
+  if (block.kind === 'HTML comment') return text.includes('-->');
+  const closer = /^(`{3,}|~{3,})[ \t]*$/.exec(text);
+  return (
+    indent <= block.margin + 3 && closer && closer[1].startsWith(block.ticks)
+  );
 }
 
 function inExample(line, state) {
-  if (state.comment) {
-    state.comment = !line.includes('-->');
+  const leading = /^[ \t]*/.exec(line)[0];
+  if (leading.length === line.length) {
+    state.paragraph = false;
     return true;
   }
-  state.fence = fenceAfter(line, state.fence, state.margins);
-  if (state.fence) return true;
-  // Single-line marker comments must still reach the ownership check.
-  state.comment = /^ {0,3}<!--/.test(line) && !line.includes('-->');
-  return state.comment;
+  const indent = columns(leading);
+  const text = line.slice(leading.length);
+  if (state.block && indent >= state.block.margin) {
+    if (closesExample(text, indent, state.block)) state.block = null;
+    return true;
+  }
+  // A dedent can leave both the list item and its example. Scan that
+  // same line for a new opener, a heading or a marker.
+  const content = listContent(text, indent, state);
+  state.block = openExample(content, state.margins.at(-1));
+  state.paragraph =
+    !state.block &&
+    Boolean(content) &&
+    !/^(?:#{1,6}(?:[ \t]|$)|>|<!--)/.test(content);
+  return Boolean(state.block);
 }
 
 /** Block ranges include both markers. */
-function scanNotes(body) {
+function scanNotes(body, source = 'the PR body') {
   const blocks = [];
   const headings = [];
-  const state = { fence: null, margins: [0], comment: false };
+  const state = { block: null, margins: [0], paragraph: false };
   let start = -1;
   let at = 0;
   for (const raw of body.split('\n')) {
@@ -124,26 +151,25 @@ function scanNotes(body) {
     }
     at += raw.length + 1;
   }
-  if (state.comment)
-    throw new Error('close the unfinished HTML comment first.');
+  if (state.block)
+    throw new Error(
+      `close the unfinished ${state.block.kind} in ${source} first.`
+    );
   const unmarked = headings.some(
     (pos) => !blocks.some(([from, to]) => from < pos && pos < to)
   );
-  return { blocks, unmarked, fence: state.fence };
+  return { blocks, unmarked };
 }
 
 function markedNotes(notes) {
   if (!notes) return '';
-  if (scanNotes(notes).fence)
-    throw new Error('close the unfinished code fence in notes.md first.');
+  scanNotes(notes, 'notes.md');
   return `${START}\n## Review notes\n\n${notes}\n${END}`;
 }
 
 /** The body with `notes` in place of the marked blocks; '' removes them. */
 function withNotes(body, notes, scan = scanNotes(body)) {
-  const { blocks, unmarked, fence } = scan;
-  if (fence)
-    throw new Error('close the unfinished code fence in the PR body first.');
+  const { blocks, unmarked } = scan;
   const block = markedNotes(notes);
   if (blocks.length === 0) {
     // An old release appended free-form notes with no end marker. Even the

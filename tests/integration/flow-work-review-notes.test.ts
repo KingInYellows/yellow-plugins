@@ -195,10 +195,14 @@ describe('flow-work-review-notes', () => {
     setPr({ body: before + '## Review notes\n\nstale' });
     expect(helper('preview').first).toMatch(/unmarked/);
     setPr({ body: '<!-- unfinished' });
-    expect(helper('preview').first).toMatch(/unfinished HTML comment/);
+    expect(helper('preview').first).toMatch(
+      /unfinished HTML comment in the PR body/
+    );
     setPr({ body: 'Hi' });
     writeFileSync(join(dir, 'notes.md'), '<!-- unfinished');
-    expect(helper('preview').first).toMatch(/unfinished HTML comment/);
+    expect(helper('preview').first).toMatch(
+      /unfinished HTML comment in notes.md/
+    );
     expect(edits()).toBe(1);
   });
 
@@ -214,6 +218,32 @@ describe('flow-work-review-notes', () => {
     );
   });
 
+  it('leaves a multiline comment with its list item on dedent', () => {
+    for (const comment of ['- Example\n  <!-- hidden', '- <!-- hidden']) {
+      setPr({ body: comment + '\n## Review notes\n\nstale\n\n<!-- end -->' });
+      for (const args of [[], ['--clear']])
+        expect(helper('preview', ...args).first).toMatch(/unmarked/);
+    }
+    expect(edits()).toBe(0);
+  });
+
+  it('does not turn a thematic break or continued paragraph into a list', () => {
+    for (const line of [
+      '* * *',
+      '- - -',
+      'paragraph\n2. example',
+      'paragraph\n+',
+    ]) {
+      const before = line + '\n   ```sh\n   echo ok\n```\n';
+      setPr({
+        body: before + '## Review notes\n\nstale\n\n```md\nsample\n```',
+      });
+      expect(helper('preview').first).toMatch(/unmarked/);
+      expect(helper('preview', '--clear').first).toMatch(/unmarked/);
+    }
+    expect(edits()).toBe(0);
+  });
+
   it('finds a visible legacy heading after a fenced list example', () => {
     for (const example of [
       '- ```sh\n  echo ok\n  ```',
@@ -224,6 +254,9 @@ describe('flow-work-review-notes', () => {
       '1. Example\n   ```sh\n   echo ok\n      ```',
       '10. Example\n\n    ~~~md\n    example\n       ~~~',
       '- Outer\n  - Inner\n    ~~~md\n    example\n    ~~~\n  ```\n  ok\n    ```',
+      '> ```sh\n> example\n> ```',
+      '    ```sh',
+      '\t~~~',
     ]) {
       setPr({ body: `${example}\n\n## Review notes\n\nstale` });
       for (const args of [[], ['--clear']])
@@ -238,6 +271,23 @@ describe('flow-work-review-notes', () => {
     const body = before + block('old') + after;
     expect(apply(body, 'new')).toBe(before + block('new') + after);
     expect(apply(body, null)).toBe(before + after.slice(2));
+  });
+
+  it('consumes each list marker before a fence on the same line', () => {
+    for (const before of [
+      '- - ```sh\n    echo ok\n    ```',
+      '1. 10. ~~~text\n       sample\n          ~~~',
+      '+\t* 1) ```sh\n         sample\n         ```',
+    ]) {
+      setPr({ body: before });
+      expect(helper('preview', '--clear').first).toBe('notes unchanged');
+      expect(apply(before, 'next')).toBe(
+        before + '\n\n' + block('next') + '\n'
+      );
+      expect(apply(pr().body, null)).toBe(before);
+      setPr({ body: before + '\n\n## Review notes\n\nstale' });
+      expect(helper('preview').first).toMatch(/unmarked/);
+    }
   });
 
   it('treats a dedented fence as a new opener after leaving a list', () => {
