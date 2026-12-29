@@ -1,0 +1,21 @@
+plugins/github-workflow/README.md
+  s_27b9a12615b0b9::t_44c8caaef1c987 170-175,182-186
+plugins/gt-workflow/README.md
+  s_27b9a12615b0b9::t_c99110deda6ca2 118-122,125-129
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "31399f644c0a9fc2d24126bc6a4e93f7ba522517",
+  "prompts": {},
+  "sessions": {
+    "s_27b9a12615b0b9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bf54-0528-7523-b66b-38a261e43f3a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
