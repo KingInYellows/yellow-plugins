@@ -118,6 +118,32 @@ afterEach(() => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
+describe.each(SHELLS)('gt-amend message choices under %s', (shell) => {
+  it.each([
+    'plugins/gt-workflow/skills/gt-amend/SKILL.md',
+    'plugins/gt-workflow/codex/skills/gt-amend/SKILL.md',
+  ])('distinguishes the default from a replacement in %s', (skill) => {
+    const trailer = `Flow-Work-Step: ${PLAN}#1`;
+    const link = 'Closes TEAM-42';
+    const original = `feat: first\n\n${link}\n\n${trailer}`;
+    commit(original);
+    run(shell, block(skill, 'gt commit amend --no-edit'));
+    expect(git('log', '-1', '--format=%B').trim()).toBe(original);
+    expect(resumeSteps()).toEqual([1]);
+
+    // Supply a replacement just as an operator would. The command itself
+    // cannot restore a trailer left out of the supplied message.
+    const replace = block(skill, 'gt commit amend -m');
+    expect(replace).toContain('"<new message>"');
+    const revised = `feat: revised\n\n${link}`;
+    run(shell, replace.replace('<new message>', revised));
+    expect(git('log', '-1', '--format=%B').trim()).toBe(revised);
+    expect(resumeSteps()).toEqual([]);
+    run(shell, replace.replace('<new message>', revised + '\n\n' + trailer));
+    expect(resumeSteps()).toEqual([1]);
+  });
+});
+
 describe.each(SHELLS)('smart-submit resume trailers under %s', (shell) => {
   describe.each(SKILLS)('%s', (skill) => {
     const carry = (): string => run(shell, block(skill, 'interpret-trailers'));

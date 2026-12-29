@@ -38,6 +38,16 @@ before submitting. Stop on a changed or incomplete result. These reads narrow
 the race. The adapter does not lock the branches between the last read and
 submit.
 
+## Updating the message
+
+Both copies of `gt-amend` use `gt commit amend --no-edit` by default. When the
+user requests a new message, the skill offers `gt commit amend -m`. Its
+instructions preserve a Linear line but do not copy the resume trailers. Include
+those trailers in the new text. The local tests in
+`tests/integration/smart-submit-resume-trailers.test.ts` exercise each command
+with a stand-in for Graphite. They show which steps the resume reader can still
+recover from the amended commit.
+
 ## Graphite settings
 
 The

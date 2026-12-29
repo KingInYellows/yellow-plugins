@@ -66,8 +66,8 @@ feature branch and an ID matching `^[A-Z]{2,7}-[0-9]{1,6}$` before audit.
 Keep the checkout and tip stable and verify the line or omission afterwards.
 
 On a feature branch, `smart-submit` copies the tip's `Flow-Work-Step`
-trailers into a final paragraph after any Linear line. Earlier commits
-retain their own trailers. An empty child can share its parent's tip, so
+trailers into the final trailer block, creating a new paragraph after any
+Linear line if needed. Earlier commits retain their own trailers. An empty child can share its parent's tip, so
 check which branch owns those steps before rewriting. A custom Git trailer
 separator can also make the result unreadable in a default checkout.
 
@@ -91,7 +91,10 @@ directly. The skill's `yq` expression can turn an explicit
   `gt restack` can also rewrite descendants. Run it only if the entire stack is
   approved for local rewrites. If no supported scope fits the approval, stop.
   After a restack, check the new tips and any branches skipped in other
-  worktrees. Stop on conflicts or unexpected changes.
+  worktrees. Stop on conflicts or unexpected changes. Identify open PRs above a
+  rewritten parent. They can still show the old parent commits until their
+  owners restack and submit them. Confirm that impact before updating the
+  parent.
 - Choose the
   [submission scope](https://graphite.com/docs/command-reference#gt-submit)
   separately. Use `gt submit --no-interactive --no-stack` for the current branch
@@ -116,9 +119,10 @@ branch commit.
   default 3)
 - Stages specific files (never `git add .`)
 - Amends the existing branch commit via `gt commit amend --no-edit`.
-  The skill keeps the existing message. If you run
-  `gt commit amend -m "new message"` manually, include any
-  `Flow-Work-Step` trailers you want to keep.
+  This default keeps the existing message. If you ask the skill to update
+  it, the skill uses `gt commit amend -m` and preserves the Linear line.
+  Include the existing `Flow-Work-Step` trailers in the replacement too.
+  Omitting them can make a resumed plan repeat completed work.
 - Re-submits the stack to update the open PR
 - Supports `--no-verify`, `--no-submit`, and `--publish` (leave out the
   `--draft` flag that `submit.draft: true` in `.graphite.yml` would add)
