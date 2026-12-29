@@ -52,6 +52,9 @@ const fs = require('fs');
 const path = require('path');
 
 const TRAILER_KEY = 'Flow-Work-Step';
+const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+const PR_LIMIT = 20;
+const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
 function run(cmd, args, opts = {}) {
   const result = spawnSync(cmd, args, {
@@ -71,6 +74,33 @@ function run(cmd, args, opts = {}) {
 
 function git(args, cwd) {
   return run('git', args, { cwd });
+}
+
+// Missing refs (unborn HEAD or a deleted stack branch) and failed reads
+// have different meanings for resume. Keep the latter indeterminate.
+function commitAt(ref, cwd, branch = ref) {
+  const result = git(
+    ['rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`],
+    cwd
+  );
+  // rev-parse also exits 1 for a present ref it cannot peel to a commit.
+  if (
+    result.status === 1 &&
+    !result.stderr &&
+    branch?.startsWith('refs/heads/')
+  ) {
+    const exists = git(['show-ref', '--verify', '--quiet', branch], cwd);
+    if (exists.status === 1 && !exists.stderr) return null;
+  }
+  const oid = result.stdout.trim();
+  return result.ok && OID.test(oid) ? oid : undefined;
+}
+
+function checkedOutRef(cwd) {
+  const ref = git(['symbolic-ref', '-q', 'HEAD'], cwd);
+  if (ref.stderr) return undefined;
+  if (ref.ok) return ref.stdout.trim() || undefined;
+  return ref.status === 1 ? null : undefined; // detached or unreadable
 }
 
 // Same rule as /flow:work Phase 1b step 1: a valid ref name with no shell
@@ -136,17 +166,38 @@ function validatePlanPath(plan, root) {
 }
 
 function defaultBase(cwd) {
-  const head = git(
-    ['symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD'],
-    cwd
-  );
-  if (head.ok && head.stdout.trim()) return head.stdout.trim();
-  for (const ref of ['origin/main', 'origin/master', 'main', 'master']) {
-    if (git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], cwd).ok) {
-      return ref;
-    }
+  const head = git(['symbolic-ref', '-q', 'refs/remotes/origin/HEAD'], cwd);
+  if (head.ok) return head.stdout.trim() || undefined;
+  if (head.status !== 1 || head.stderr) return undefined;
+  for (const ref of [
+    'refs/remotes/origin/main',
+    'refs/remotes/origin/master',
+    'refs/heads/main',
+    'refs/heads/master',
+  ]) {
+    const exists = git(['show-ref', '--verify', '--quiet', ref], cwd);
+    if (exists.ok) return ref;
+    if (exists.status !== 1 || exists.stderr) return undefined;
   }
   return null;
+}
+
+// --quiet suppresses Git's ambiguity warning and can silently select a tag
+// instead of the branch named by --base. Ask for a qualified ref on ambiguity.
+function resolveBase(ref, cwd) {
+  const result = git(
+    [
+      '-c',
+      'core.warnAmbiguousRefs=true',
+      'rev-parse',
+      '--verify',
+      '--end-of-options',
+      `${ref}^{commit}`,
+    ],
+    cwd
+  );
+  const oid = result.stdout.trim();
+  return result.ok && !result.stderr && OID.test(oid) ? oid : null;
 }
 
 /**
@@ -237,8 +288,14 @@ function committedSteps(opts, cwd) {
       detail: `plan path leaves the repository through a symlink: ${plan}`,
     };
   }
-  const base = opts.base || defaultBase(cwd);
-  if (!base) {
+  const baseRef = opts.base || defaultBase(cwd);
+  if (baseRef === undefined)
+    return {
+      status: 'ERROR',
+      plan,
+      detail: 'cannot read the default trunk refs',
+    };
+  if (!baseRef) {
     return {
       status: 'ERROR',
       plan,
@@ -246,18 +303,22 @@ function committedSteps(opts, cwd) {
         'no trunk ref found (tried origin/HEAD, origin/main, origin/master, main, master); pass --base',
     };
   }
-  if (!git(['rev-parse', '--verify', '--quiet', `${base}^{commit}`], cwd).ok) {
+  const base = opts.base || baseRef.replace(/^refs\/(heads|remotes)\//, '');
+  const baseOid = resolveBase(baseRef, cwd);
+  if (!baseOid) {
     return {
       status: 'ERROR',
       plan,
       base,
-      detail: `base ref not found: ${base}`,
+      detail: `cannot resolve ${base} unambiguously, pass a qualified --base ref`,
     };
   }
-  if (!git(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], cwd).ok) {
-    return { status: 'OK', plan, base, steps: [] };
-  }
-  const mb = git(['merge-base', 'HEAD', base], cwd);
+  const ref = checkedOutRef(cwd);
+  const head = commitAt('HEAD', cwd, ref);
+  if (head === null) return { status: 'OK', plan, base, steps: [] };
+  if (!head || ref === undefined)
+    return { status: 'ERROR', plan, base, detail: 'cannot read HEAD' };
+  const mb = git(['merge-base', head, baseOid], cwd);
   if (!mb.ok) {
     return {
       status: 'ERROR',
@@ -266,13 +327,34 @@ function committedSteps(opts, cwd) {
       detail: `no merge base between HEAD and ${base}`,
     };
   }
+  // A checkout may not include ':' in its trailer separators. Always read
+  // canonical trailers and retain any locally configured legacy separators.
+  const separators = git(['config', '--get', 'trailer.separators'], cwd);
+  if (!separators.ok && (separators.status !== 1 || separators.stderr)) {
+    return {
+      status: 'ERROR',
+      plan,
+      base,
+      detail: 'cannot read Git trailer separators',
+    };
+  }
+  // A separator inside Flow-Work-Step itself (notably '-') would split
+  // even a canonical key before Git looks for its colon.
+  const usable = [...separators.stdout.replace(/\n$/, '')]
+    .filter((char) => !TRAILER_KEY.includes(char))
+    .join('');
+  // Unfold each parsed value to one line. A control character used as a
+  // delimiter can itself occur inside an unrelated trailer value.
   const log = git(
     [
+      '-c',
+      `trailer.separators=:${usable}`,
       'log',
       '-z',
       '--no-show-signature',
-      `--format=%(trailers:key=${TRAILER_KEY},valueonly,separator=%x1f)`,
-      `${mb.stdout.trim()}..HEAD`,
+      `--format=%(trailers:key=${TRAILER_KEY},valueonly,unfold,separator=%x0a)`,
+      `${mb.stdout.trim()}..${head}`,
+      '--',
     ],
     cwd
   );
@@ -284,10 +366,19 @@ function committedSteps(opts, cwd) {
       detail: `git log failed: ${log.stderr}`,
     };
   }
-  const values = log.stdout
-    .split('\0')
-    .flatMap((entry) => entry.split('\x1f'))
-    .filter((v) => v.trim().length > 0);
+  if (
+    commitAt('HEAD', cwd) !== head ||
+    checkedOutRef(cwd) !== ref ||
+    (!opts.base && defaultBase(cwd) !== baseRef) ||
+    resolveBase(baseRef, cwd) !== baseOid
+  )
+    return {
+      status: 'ERROR',
+      plan,
+      base,
+      detail: 'checkout or base changed during the resume check, retry',
+    };
+  const values = log.stdout.split(/[\0\n]/);
   return {
     status: 'OK',
     plan,
@@ -317,7 +408,7 @@ function classifyStackItem({
 }) {
   const localBranch = Boolean(localHead);
   const own = rows.filter(
-    (r) => r && r.isCrossRepository !== true && r.headRefName === branch
+    (r) => r && r.isCrossRepository === false && r.headRefName === branch
   );
   // A closed, unmerged PR is not a submission of the current branch.
   const live = own.filter((r) => r.state === 'OPEN' || r.state === 'MERGED');
@@ -383,7 +474,16 @@ function classifyStackItem({
         detail: `merged PR #${pr.number} was merged into ${pr.baseRefName}, not trunk, and ${branch} is gone; check where its code landed, then tick the row by hand`,
       };
     }
-    if (typeof pr.headRefOid === 'string' && inReflog(pr.headRefOid)) {
+    const seen = typeof pr.headRefOid === 'string' && inReflog(pr.headRefOid);
+    if (seen === null) {
+      return {
+        status: 'UNAVAILABLE',
+        localBranch,
+        pr: summary,
+        detail: 'cannot read the local HEAD reflog',
+      };
+    }
+    if (seen) {
       return {
         status: 'SUBMITTED',
         localBranch,
@@ -424,10 +524,43 @@ function headReflog(cwd) {
   return (sha) => {
     if (shas === null) {
       const log = git(['reflog', 'show', '--format=%H', 'HEAD', '--'], cwd);
-      shas = new Set(log.ok ? log.stdout.split('\n').map((l) => l.trim()) : []);
+      if (!log.ok) return null;
+      shas = new Set(log.stdout.split('\n').map((l) => l.trim()));
     }
-    return /^[0-9a-f]{40,64}$/.test(sha) && shas.has(sha);
+    return OID.test(sha) && shas.has(sha);
   };
+}
+
+function validRow(row, repo, branch) {
+  if (
+    !row ||
+    row.headRefName !== branch ||
+    typeof row.isCrossRepository !== 'boolean' ||
+    !['OPEN', 'MERGED', 'CLOSED'].includes(row.state) ||
+    !Number.isSafeInteger(row.number) ||
+    row.number < 1 ||
+    typeof row.url !== 'string'
+  )
+    return false;
+  const url =
+    /^https:\/\/[A-Za-z0-9.-]+(?::\d+)?\/([^/]+\/[^/]+)\/pull\/([1-9][0-9]*)$/.exec(
+      row.url
+    );
+  if (
+    !url ||
+    url[1].toLowerCase() !== repo.toLowerCase() ||
+    url[2] !== String(row.number)
+  )
+    return false;
+  // Closed and fork PRs are ignored even when their head no longer exists.
+  return (
+    row.state === 'CLOSED' ||
+    row.isCrossRepository ||
+    (typeof row.baseRefName === 'string' &&
+      row.baseRefName.length > 0 &&
+      typeof row.headRefOid === 'string' &&
+      OID.test(row.headRefOid))
+  );
 }
 
 function stackItem(opts, cwd) {
@@ -452,18 +585,20 @@ function stackItem(opts, cwd) {
       };
     }
   }
-  if (opts.repo && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(opts.repo)) {
+  if (opts.repo && !REPO.test(opts.repo)) {
     return {
       status: 'UNAVAILABLE',
       detail: `invalid --repo: ${JSON.stringify(opts.repo)}`,
     };
   }
 
-  const local = git(
-    ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`],
-    cwd
-  );
-  const localHead = local.ok ? local.stdout.trim() : null;
+  const ref = `refs/heads/${branch}`;
+  const localHead = commitAt(ref, cwd);
+  if (localHead === undefined)
+    return {
+      status: 'UNAVAILABLE',
+      detail: 'cannot read the local branch tip',
+    };
 
   let repo = opts.repo;
   if (!repo) {
@@ -481,7 +616,7 @@ function stackItem(opts, cwd) {
           'gh is not installed; install the GitHub CLI or check the pull request by hand',
       };
     }
-    if (!view.ok || !view.stdout.trim()) {
+    if (!view.ok || !REPO.test(view.stdout.trim())) {
       return {
         status: 'UNAVAILABLE',
         detail: `gh could not resolve the repository (${view.stderr || 'no output'}); pass --repo or run gh auth login`,
@@ -502,7 +637,7 @@ function stackItem(opts, cwd) {
       '--state',
       'all',
       '--limit',
-      '20',
+      String(PR_LIMIT + 1), // distinguish a complete page from a truncated one
       '--json',
       'number,url,state,headRefName,baseRefName,headRefOid,isCrossRepository',
     ],
@@ -536,19 +671,44 @@ function stackItem(opts, cwd) {
       detail: 'gh pr list returned unreadable JSON',
     };
   }
-  return {
-    repo,
+  if (
+    rows.length > PR_LIMIT ||
+    !rows.every((row) => validRow(row, repo, branch)) ||
+    new Set(rows.map((row) => row.number)).size !== rows.length
+  ) {
+    return {
+      status: 'UNAVAILABLE',
+      repo,
+      detail:
+        'the PR list may be incomplete or does not match the requested repository and branch',
+    };
+  }
+  const decision = classifyStackItem({
     branch,
     base,
-    ...classifyStackItem({
+    trunk: opts.trunk || null,
+    rows,
+    localHead,
+    inReflog: headReflog(cwd),
+  });
+  // A deleted branch may have been restored during the lazy reflog read.
+  const currentHead = commitAt(ref, cwd);
+  if (currentHead === undefined)
+    return {
+      status: 'UNAVAILABLE',
+      repo,
+      detail: 'cannot recheck the local branch tip',
+    };
+  if (currentHead !== localHead)
+    return {
+      status: 'MISMATCH',
+      repo,
       branch,
       base,
-      trunk: opts.trunk || null,
-      rows,
-      localHead,
-      inReflog: headReflog(cwd),
-    }),
-  };
+      localBranch: Boolean(currentHead),
+      detail: `local branch ${branch} changed during the PR lookup; check it and retry`,
+    };
+  return { repo, branch, base, ...decision };
 }
 
 function main(argv) {

@@ -201,9 +201,14 @@ the reference.
   `/linear:delegate` and `/setup:all` Step 2.5
 - `compound-apply.js` — the only writer behind `/flow:compound`; start, preview,
   apply. One save at a time holds `docs/solutions/.compound-lock`
-- `flow-work-resume.js` — `/flow:work` resume evidence: `Flow-Work-Step`
-  commit trailers for single-branch runs, the item's PR (via `gh`, never `gt`)
-  for stack runs. Read-only; the command applies the repair
+- `flow-work-resume.js` — read-only evidence for `/flow:work`. Git parses
+  `Flow-Work-Step` trailers with colon and configured separators that
+  do not split the key.
+  The command repairs missing task boxes on resume and repeats the check
+  before a single-branch Graphite submit. Its first check uses the Git
+  default base, which can differ from Graphite's trunk. Stack items use
+  `gh` and require a matching PR and stable local branch evidence. More
+  than 20 results stops reconciliation because the list may be incomplete.
 - `run-github-stack-runtime.js` — entry to github-workflow's runtime;
   yellow-review, yellow-debt, yellow-devin and yellow-semgrep ship
   byte-identical copies
