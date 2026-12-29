@@ -33,10 +33,11 @@ is still writing. Under `pipefail` the producer's SIGPIPE (status 141) then
 makes the ledger cache a negative result for the whole invocation. A class
 and a method cited on the same line can collapse into one finding.
 
-The probe in `rl_ctags_usable` reads to EOF and redirects matching output to
-`/dev/null`. A subshell enables `pipefail` locally so setup also rejects a
-producer that prints a valid line and then fails. A successful probe leaves
-the caller's shell options unchanged. Exercise both paths with
-`plugins/yellow-review/tests/review-ledger-ctags.bats`. The fixture puts a
-match before more than a pipe buffer of text and checks both finding IDs
-over two reviews.
+The probe in `rl_ctags_usable` records each match in `awk` and decides in the
+`END` block after reading to EOF. The field name must be exactly `end`. A
+subshell enables `pipefail` locally so setup also rejects a producer that prints
+a valid line and then fails. A successful probe leaves the caller's shell
+options unchanged. Exercise both paths with
+`plugins/yellow-review/tests/review-ledger-ctags.bats`. The fixture puts a match
+before more than a pipe buffer of text and checks both finding IDs over two
+reviews.

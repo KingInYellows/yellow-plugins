@@ -860,13 +860,13 @@ rl_ctags_usable() {
   RL_CTAGS_STATE=no
   command -v ctags >/dev/null 2>&1 || return 1
   command -v timeout >/dev/null 2>&1 || return 1
-  # Read both probes to EOF. grep -q can close a valid producer's pipe
-  # early, making pipefail turn a successful match into a missing scope.
+  # Decide at EOF. An early exit can break the producer's pipe and turn
+  # a successful match into a missing scope under pipefail.
   # Setup sources the same probe without necessarily enabling pipefail.
   (
     set -o pipefail
-    ctags --version 2>/dev/null | grep -F 'Universal Ctags' >/dev/null &&
-      ctags --list-fields 2>/dev/null | grep -E '^e[[:space:]]+end' >/dev/null
+    ctags --version 2>/dev/null | awk '/Universal Ctags/ { seen = 1 } END { if (!seen) exit 1 }' &&
+      ctags --list-fields 2>/dev/null | awk '$1 == "e" && $2 == "end" { seen = 1 } END { if (!seen) exit 1 }'
   ) || return 1
   RL_CTAGS_STATE=yes
 }

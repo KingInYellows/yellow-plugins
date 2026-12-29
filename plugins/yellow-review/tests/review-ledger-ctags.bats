@@ -9,7 +9,7 @@ setup() {
     skip "timeout is required for the ctags probe"
   fi
   ledger_repo_init
-  unset RL_CTAGS_STATE CTAGS_VERSION_MODE CTAGS_FIELDS_MODE
+  unset RL_CTAGS_STATE CTAGS_VERSION_MODE CTAGS_FIELDS_MODE CTAGS_BANNER CTAGS_FIELD
   cat >"$BATS_TEST_TMPDIR/bin/ctags" <<'STUB'
 #!/bin/sh
 probe() {
@@ -27,8 +27,8 @@ probe() {
 }
 
 case "$1" in
-  --version) probe 'Universal Ctags' "${CTAGS_VERSION_MODE:-ok}" ;;
-  --list-fields) probe 'e end' "${CTAGS_FIELDS_MODE:-ok}" ;;
+  --version) probe "${CTAGS_BANNER:-Universal Ctags}" "${CTAGS_VERSION_MODE:-ok}" ;;
+  --list-fields) probe "${CTAGS_FIELD:-e end}" "${CTAGS_FIELDS_MODE:-ok}" ;;
   --options=NONE)
     echo '{"_type":"tag","name":"Admin","line":1,"end":3}'
     echo '{"_type":"tag","name":"run","scope":"Admin","line":2,"end":3}' ;;
@@ -65,4 +65,22 @@ assert_probe_rejected() {
 @test "a failed ctags producer cannot pass setup by printing an early match" {
   CTAGS_VERSION_MODE=fail assert_probe_rejected 'Universal Ctags'
   CTAGS_FIELDS_MODE=fail assert_probe_rejected 'e end'
+}
+
+@test "successful ctags probes preserve the caller's pipefail setting" {
+  local option
+  for option in +o -o; do
+    run -0 bash "$option" pipefail -c '
+      . "$1" || exit 1
+      before=$SHELLOPTS
+      rl_ctags_usable && [ "$SHELLOPTS" = "$before" ]
+    ' _ "$RL"
+  done
+}
+
+@test "a working ctags must be Universal and report the exact end field" {
+  CTAGS_BANNER='Exuberant Ctags' run -1 bash -c '. "$1" && rl_ctags_usable' _ "$RL"
+  CTAGS_FIELD='n name' run -1 bash -c '. "$1" && rl_ctags_usable' _ "$RL"
+  CTAGS_FIELD='e endless' run -1 bash -c '. "$1" && rl_ctags_usable' _ "$RL"
+  CTAGS_FIELD='e  end  no  NONE' run -0 bash -c '. "$1" && rl_ctags_usable' _ "$RL"
 }

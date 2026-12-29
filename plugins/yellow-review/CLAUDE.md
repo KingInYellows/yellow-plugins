@@ -394,8 +394,9 @@ explicit-invocation wording live in the skill body and description.
 
 Run `bats tests/` from the plugin directory. See the
 [testing reference](references/components-reference.md#testing) for each suite.
-If Universal Ctags or `timeout` is unavailable, dependent ledger cases skip
-locally and fail in CI.
+Cases that require the real Universal Ctags binary skip locally when it is
+unavailable and fail in CI. The probe tests supply their own ctags executable.
+Both sets need `timeout` and apply the same rule if it is missing.
 
 ## Known Limitations
 
