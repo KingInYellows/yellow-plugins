@@ -265,6 +265,97 @@ supplied during consolidation.
 | `stack-provider-router` | Resolves which stacked-PR provider is active from `stack-provider-state.js` (`CLAUDE_PLUGIN_ROOT`, then the first enabled `installPath` with the library for this repository; never the open repository's tree) and routes provider-specific work to it; a failed plugin list is UNKNOWN before any library runs, and any other non-READY state stops rather than guessing |
 | `worktree-inventory` | Read-only list of Git worktrees with branch, detached, lock and prune status, for inspecting worktree locations or diagnosing isolation |
 
+## Checking a submit message by hand
+
+Use `lib/flow-work-submit-check.js` to check a draft before a manual commit
+or an existing commit before a manual submission. It reads the current Git
+checkout. It never commits or submits. Neither `/flow:work` nor the provider
+skills run it automatically.
+
+Run from the intended working tree with `core` pointing to the yellow-core
+plugin directory. Record the exact branch, trunk and full lowercase commit
+ID when you review the work. In the draft example, `before` holds that ID.
+For the committed example, `approved` holds the full ID of the commit you
+intend to submit. A new commit or amend needs its own review and ID.
+Reusing the latest HEAD without checking it defeats the comparison.
+Choose a branch whose name differs from trunk by more than letter case.
+
+```sh
+node "$core/lib/flow-work-submit-check.js" draft --tip "$before" --trunk main \
+  --linear-line feat/ENG-123-login closes ENG-123 < message.txt
+```
+
+Draft mode checks the input before Git cleans up the message. For example,
+with `commit.cleanup=strip` and `core.commentChar=C`, Git can remove the
+`Closes` line and keep the step trailers. If cleanup or a hook may change
+the message, review the saved commit and run `committed` with its approved
+tip and the same decision before submitting.
+
+```sh
+node "$core/lib/flow-work-submit-check.js" committed --tip "$approved" --trunk main \
+  --linear-line feat/ENG-123-login none
+```
+
+The examples show different decisions. Supply the decision you actually
+made in either mode. `part-of ENG-123` requires `Part of ENG-123` and
+`closes ENG-123` requires `Closes ENG-123`. Use `none` without an ID to
+require no directive, even on a branch named for an issue. IDs match
+`^[A-Z]{2,7}-[0-9]{1,6}$`. Other link phrases such as `Fixes ENG-123`
+or `Refs ENG-123` cause a stop in every mode, even in examples, across
+line breaks or with emphasis around individual words. The check looks
+for issue IDs and destinations in common inline tags, Markdown links
+and references, including links whose label has no ID. For example,
+a malformed destination in `[ticket](see notes)` can still link to
+an issue through a separate `[ticket]:` definition. The same can happen
+if a list or heading interrupts a link title or reference label. Keep
+each link in a single paragraph.
+
+Separate the subject from the body with a blank line. A required link
+occupies the last body line and may directly follow prose. Close code
+fences and HTML examples first, including a `<pre>` that starts after
+prose or spans several lines. A `</pre>` shown inside a code span or
+quoted attribute leaves the example open, even inside a `<div>` or
+`<details>` block. A blank line can interrupt a wrapped attribute.
+Use a fenced example to keep the directive visible. In raw HTML, close
+comments on the same line. Use only spaces or tabs after a closing
+fence. Leave Git's scissors marker out of the message because it can hide
+later trailers. Only a separate paragraph of
+`Flow-Work-Step: plans/example.md#1`, `Co-authored-by:` or `Signed-off-by:`
+trailers may follow.
+
+Use a shell without inherited Git command-line overrides. The checker
+stops on runtime configuration from `GIT_CONFIG_COUNT` or
+`GIT_CONFIG_PARAMETERS`. It also refuses `GIT_OBJECT_DIRECTORY` and
+`GIT_ALTERNATE_OBJECT_DIRECTORIES` because they can change which objects
+Git can read.
+
+The check reads one UTF-8 message. A commit declaring another encoding
+stops the check because Git can display different text from the stored
+bytes. Review earlier commits separately before submitting a range.
+Choosing `none` checks for directives in that message.
+Linear can still link a PR by its branch name or title. A bare ID in
+prose is allowed. Relation and suppression instructions such as
+`Relates to ENG-123` and `Skip ENG-123` also cause a stop.
+
+The checker treats an issue-like token after a linking word as a possible
+directive. For example, `fix: utf-8 decoding` stops with `linear-line`.
+Use a descriptive verb such as `fix: handle UTF-8 decoding`.
+
+An `OK` result exits 0 for the snapshot checked. `STOP` exits 1 for a
+mismatch or unreadable evidence. A local trunk that points through symbolic
+refs to the approved branch also stops the check. A replacement ref for the approved
+tip returns `STOP` with `replaced-tip` because the provider may see a different
+message. Check the repository before proceeding.
+
+Draft mode needs a redirected file or a pipe closed after the draft.
+It returns `STOP` when Node detects a terminal on standard input.
+An open pipe or a terminal presented as a pipe can wait indefinitely.
+`ERROR` exits 2 for invalid arguments.
+Keep the checkout stable through the next operation. This check neither
+locks the branch nor establishes that every expected trailer was copied.
+See the [message and Git checks](https://github.com/KingInYellows/yellow-plugins/blob/main/docs/solutions/logic-errors/submit-message-and-tip.md)
+for exact limits.
+
 ## Prompt cache TTL
 
 No yellow-core agent sets `experimental.cacheTtl`. `learnings-researcher` was
