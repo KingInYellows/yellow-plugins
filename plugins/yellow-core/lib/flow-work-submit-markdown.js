@@ -407,6 +407,20 @@ function readFence(state, first, start) {
   return start + 1;
 }
 
+function opensFence(state, start, body) {
+  // A fence may start on the same line as the item marker.
+  const opening = state.prepared === start ? state.content : body;
+  state.fence = nextFence('', opening, state.html);
+  if (state.fence) {
+    state.fenceDepth = state.depth;
+    state.raw = '';
+    state.html = '';
+    state.paragraph = false;
+    return true;
+  }
+  return false;
+}
+
 // A nested example can outlive its surrounding block. Never close it
 // with a literal tag from a fence after the block's last line.
 function readExample(state, lines, start) {
@@ -418,14 +432,7 @@ function readExample(state, lines, start) {
   if (state.raw === 'block')
     return readContainer(state, lines, start, depth, body);
 
-  state.fence = nextFence('', body, state.html);
-  if (state.fence) {
-    state.fenceDepth = depth;
-    state.raw = '';
-    state.html = '';
-    state.paragraph = false;
-    return start + 1;
-  }
+  if (opensFence(state, start, body)) return start + 1;
   const end = paragraphEnd(lines, start, state, depth);
   const text = paragraphText(lines, start, end, depth);
   // An inline code element can outlive a paragraph, but Markdown still
@@ -527,7 +534,8 @@ function listContent(line, columns, continuing) {
 
 // A quote can contain a list and vice versa. Walk alternating markers
 // while keeping each quote's indentation separate from its parent.
-function containerContent(line, levels, paragraphDepth) {
+function containerContent(line, state, paragraphDepth) {
+  const { levels } = state;
   let rest = expandIndent(line);
   let prefix = '';
   for (let depth = 0; ; depth++) {
@@ -536,7 +544,11 @@ function containerContent(line, levels, paragraphDepth) {
     const quote = /^ {0,3}> ?/.exec(inner);
     if (items || !quote) levels.length = depth + 1;
     prefix += items;
-    if (!quote) return blank(inner) ? '' : prefix + inner;
+    if (!quote) {
+      state.content = inner;
+      state.depth = depth;
+      return blank(inner) ? '' : prefix + inner;
+    }
     prefix += quote[0];
     rest = inner.slice(quote[0].length);
   }
@@ -546,12 +558,10 @@ const inLiteralBlock = (state) => state.fence || state.raw || state.html;
 
 // Indented code can show a closing tag after a blank line.
 function indentedCode(line, state) {
-  // The quote marker and its optional space are outside the code.
-  const marker = quoteMarker(line);
   return (
-    (!state.paragraph || marker.length > 0) &&
     !inLiteralBlock(state) &&
-    /^(?: {4}| {0,3}\t)/.test(line.slice(marker.length))
+    (!state.paragraph || state.content !== line) &&
+    state.content.startsWith('    ')
   );
 }
 
@@ -568,7 +578,7 @@ function hiddenByExample(lines) {
 // first line, so never consume its list markers twice.
 function prepareLine(lines, index, state, paragraphDepth = -1) {
   if (state.prepared === index || inLiteralBlock(state)) return;
-  lines[index] = containerContent(lines[index], state.levels, paragraphDepth);
+  lines[index] = containerContent(lines[index], state, paragraphDepth);
   state.prepared = index;
 }
 
@@ -594,7 +604,14 @@ function scanBlocks(input, definitions) {
     start = readExample(state, lines, start);
     if (start === null || state.brokenAttribute) return true;
   }
-  return Boolean(state.fence || state.html || state.nested.length);
+  return insideExample(state);
+}
+
+function insideExample(state) {
+  // The approved line starts at column zero, outside every list and
+  // quote. Only a top-level fence can still contain it.
+  const fenced = state.fence && !state.fenceDepth && !itemColumn(state);
+  return Boolean(fenced || state.html || state.nested.length);
 }
 
 module.exports = { blank, crossesBlock, hiddenByExample, inlineLinkEnd };
