@@ -257,6 +257,11 @@ P1 can also share a queue. Without fresh scope verification, only replay a
 dismissal if the group's highest severity is at or below the dismissed
 severity. Without enough evidence, leave the new finding visible.
 
+For a pending finding, a lower report can leave the ID open while clearing
+its merge blocker. During replay, keep the higher severity for the existing
+ID and record the group's lower value in `reported_severity` alongside the
+new reviewers. Check both the folded severity and the merge-blocking count.
+
 During an outage, distinct claims can share an unscoped fingerprint.
 Keep a line match provisional until the
 verified identity checks finish. The original claim can then retain its

@@ -279,6 +279,27 @@ seed_verified_site() {
   "$RL" summary "$LEDGER_PR" | jq -e --arg pr "$LEDGER_PR" '.[$pr].merge_blocking == 1'
 }
 
+@test "a lower residual report during a Ctags outage keeps the open blocker and both severity reports" {
+  printf 'class Admin:\n    def run(self):\n        action()\n' > n.py
+  local head blocker minor id
+  head=$(commit_all nested)
+  blocker=$(finding n.py 3 '{"scope":"Admin.run","queue":"residual","severity":"P1"}')
+  minor=$(jq -c '.severity = "P3" | .reviewer = "later"' <<< "$blocker")
+  observe "$head" "[$blocker]" | jq -e '.new == 1 and .pending == 1'
+  id=$(ids)
+  CTAGS_EXTRACT_MODE=fail run -0 --separate-stderr observe "$head" "[$minor]"
+  jq -e --arg id "$id" '.merged == 1 and .pending == 1 and .findings[0].finding_id == $id' <<< "$output"
+  fold | jq -e --arg id "$id" '.merge_blocking == 1 and (.findings | length) == 1
+    and (.findings[0] | .finding_id == $id and .state == "open" and .obs.severity == "P1")'
+  "$RL" summary "$LEDGER_PR" | jq -e --arg pr "$LEDGER_PR" '.[$pr].merge_blocking == 1'
+  jq -se '[.[] | select(.type == "observation") | [(.reported_severity // .severity), .reviewers]]
+    == [["P1",["correctness-reviewer"]],["P3",["later"]]]' "$LEDGER_DIR/$LEDGER_PR.jsonl"
+  # Fresh verification can update the same ID normally.
+  observe "$head" "[$minor]" | jq -e '.merged == 1'
+  fold | jq -e --arg id "$id" '.merge_blocking == 0 and (.findings[0] |
+    .finding_id == $id and .obs.severity == "P3" and .obs.reported_severity == null)'
+}
+
 @test "a residual P3 dismissal cannot hide a residual P1 during a Ctags outage" {
   printf 'class Admin:\n    def run(self):\n        action()\n' > n.py
   local head minor blocker id

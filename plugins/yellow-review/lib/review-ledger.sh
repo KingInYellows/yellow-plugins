@@ -2424,7 +2424,7 @@ rl_observe_locked() {
   # A finding recorded from a worktree is skipped: its line is in the
   # frame of that run's worktree, not a coordinate in its head.
   local cocc css cend rskey rocc rsrc rdisp eid rest sv retry_key csev warned=''
-  local -a quals qbad ccontent reused digests
+  local -a quals qbad ccontent replay_severity digests
   while IFS= read -r r; do
     i=${r%%$'\x1f'*}
     r=${r#*$'\x1f'}
@@ -2468,7 +2468,7 @@ rl_observe_locked() {
           dismissed:* | report_only:true) ;;
           report_only:* | *:true) continue ;;
         esac
-        reused[i]=1
+        replay_severity[i]=$csev
         quals[i]="${quals[i]:-} $rid"
         continue
       fi
@@ -2515,12 +2515,12 @@ rl_observe_locked() {
     [ -n "$eid" ] && [ -z "$rest" ] || continue
     [[ "$claimed" == *" $eid "* ]] && continue
     if [ -n "${match[$i]:-}" ]; then
-      [ -n "${reused[$i]:-}" ] || continue
+      [ -n "${replay_severity[$i]:-}" ] || continue
       claimed=${claimed/" ${match[$i]} "/" "}
     fi
     match[$i]=$eid via[$i]=scope
     claimed="$claimed$eid "
-    if [ -n "${reused[$i]:-}" ] && [ -z "$warned" ]; then
+    if [ -n "${replay_severity[$i]:-}" ] && [ -z "$warned" ]; then
       rl_err "ctags unavailable, retaining previously verified scope at the same committed site"
       warned=1
     fi
@@ -2529,11 +2529,17 @@ rl_observe_locked() {
     if [ -n "${ccontent[$i]:-}" ]; then
       # A successful Pass D lookup verifies today's file. An outage can
       # carry the digest forward only after the comparison above.
-      if [ -n "${RL_O_CLEAN_COMMIT:-}" ] && [ -z "${reused[$i]:-}" ]; then
+      if [ -n "${RL_O_CLEAN_COMMIT:-}" ] && [ -z "${replay_severity[$i]:-}" ]; then
         digests[i]=$(rl_sha256 <"${ccontent[$i]}") || digests[i]=''
       fi
-      inherit[$i]=$(jq -ce --arg id "$eid" --arg digest "${digests[$i]:-}" '.findings[] | select(.finding_id == $id)
+      # An outage cannot downgrade a pending finding. Retain the incoming
+      # report alongside the effective severity when they differ.
+      inherit[$i]=$(jq -ce --arg id "$eid" --arg digest "${digests[$i]:-}" --arg replay "${replay_severity[$i]:-}" '
+        .findings[] | select(.finding_id == $id)
+        | (if $replay != "" and (.state | IN("open", "reopened", "applied")) and .obs.severity < $replay
+           then {severity: .obs.severity, reported_severity: $replay} else {} end) as $retained
         | .obs | {fingerprint, scope, scope_key, scope_status, occ}
+        + $retained
         + (if $digest == "" then {} else {scope_content_sha256: $digest} end)' "$(rl_tmp)/fold.json") || {
         rl_err "observe: could not read the scope of $eid; nothing was written"
         return 1

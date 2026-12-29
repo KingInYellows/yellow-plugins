@@ -35,6 +35,9 @@ same commit, file, line and anchor. The prior observation must also record
 the same file contents and queue. Dismissing a report-only advisory cannot
 hide an actionable blocker. Even within the same queue, replaying a
 dismissal requires the new severity to be no higher than the original.
+For pending findings, replay keeps the higher severity on the original ID.
+If the new group reports a lower severity, the observation records it in
+`reported_severity`. Fresh verification can update the severity as usual.
 When a verified claim also matches an unscoped finding by line, the verified
 identity takes priority and the other finding keeps its own evidence.
 The ledger warns when it reuses this evidence.
