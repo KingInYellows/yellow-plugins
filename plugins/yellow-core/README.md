@@ -111,48 +111,6 @@ labels each recorded worktree `on branch`, `detached`, `moved`, `missing`,
 `replaced`, `owner`, `rebasing`, `busy` or `unreadable`, and an unrecorded one
 `not recorded`.
 
-## Checking a submit message by hand
-
-Use `lib/flow-work-submit-check.js` to check a draft before a manual commit
-or an existing commit before a manual submission. It reads the current Git
-checkout. It never commits or submits. Neither `/flow:work` nor the provider
-skills run it automatically.
-
-Run from the intended working tree with `core` pointing to the yellow-core
-plugin directory. Record the exact branch, trunk and full lowercase commit
-ID when you review the work. In the draft example, `before` holds that ID.
-For the committed example, `approved` holds the full ID of the commit you
-intend to submit. A new commit or amend needs its own review and ID.
-Reusing the latest HEAD without checking it defeats the comparison.
-
-```sh
-node "$core/lib/flow-work-submit-check.js" draft --tip "$before" --trunk main \
-  --linear-line feat/ENG-123-login closes ENG-123 < message.txt
-```
-
-```sh
-node "$core/lib/flow-work-submit-check.js" committed --tip "$approved" --trunk main \
-  --linear-line feat/ENG-123-login none
-```
-
-The examples show different decisions. Supply the decision you actually
-made in either mode. `part-of ENG-123` requires `Part of ENG-123` and
-`closes ENG-123` requires `Closes ENG-123`. Use `none` without an ID to
-require no directive, even on a branch named for an issue. IDs match
-`^[A-Z]{2,7}-[0-9]{1,6}$`. Other link phrases such as `Fixes ENG-123`
-or `Refs ENG-123` cause a stop in every mode, even in examples. Separate
-the subject from the body with a blank line. A required link occupies
-the last body line and may directly follow prose. Only a separate paragraph of
-`Flow-Work-Step: plans/example.md#1`, `Co-authored-by:` or `Signed-off-by:`
-trailers may follow.
-
-An `OK` result exits 0 for the snapshot checked. `STOP` exits 1 for a
-mismatch or unreadable evidence. `ERROR` exits 2 for incorrect usage.
-Keep the checkout stable through the next operation. This check neither
-locks the branch nor establishes that every expected trailer was copied.
-See the [message and Git checks](../../docs/solutions/logic-errors/submit-message-and-tip.md)
-for exact limits.
-
 ## Statusline
 
 `/statusline:setup` copies a generated `yellow-statusline.py` into your Claude
@@ -264,6 +222,53 @@ supplied during consolidation.
 | `stack-provider-guard` | Enforces the stacked-PR provider invariants before any provider-changing action — exactly one enabled, managed scopes fail closed, no direct settings-JSON edits, no silent fallback |
 | `stack-provider-router` | Resolves which stacked-PR provider is active from `stack-provider-state.js` (`CLAUDE_PLUGIN_ROOT`, then the first enabled `installPath` with the library for this repository; never the open repository's tree) and routes provider-specific work to it; a failed plugin list is UNKNOWN before any library runs, and any other non-READY state stops rather than guessing |
 | `worktree-inventory` | Read-only list of Git worktrees with branch, detached, lock and prune status, for inspecting worktree locations or diagnosing isolation |
+
+## Checking a submit message by hand
+
+Use `lib/flow-work-submit-check.js` to check a draft before a manual commit
+or an existing commit before a manual submission. It reads the current Git
+checkout. It never commits or submits. Neither `/flow:work` nor the provider
+skills run it automatically.
+
+Run from the intended working tree with `core` pointing to the yellow-core
+plugin directory. Record the exact branch, trunk and full lowercase commit
+ID when you review the work. In the draft example, `before` holds that ID.
+For the committed example, `approved` holds the full ID of the commit you
+intend to submit. A new commit or amend needs its own review and ID.
+Reusing the latest HEAD without checking it defeats the comparison.
+
+```sh
+node "$core/lib/flow-work-submit-check.js" draft --tip "$before" --trunk main \
+  --linear-line feat/ENG-123-login closes ENG-123 < message.txt
+```
+
+```sh
+node "$core/lib/flow-work-submit-check.js" committed --tip "$approved" --trunk main \
+  --linear-line feat/ENG-123-login none
+```
+
+The examples show different decisions. Supply the decision you actually
+made in either mode. `part-of ENG-123` requires `Part of ENG-123` and
+`closes ENG-123` requires `Closes ENG-123`. Use `none` without an ID to
+require no directive, even on a branch named for an issue. IDs match
+`^[A-Z]{2,7}-[0-9]{1,6}$`. Other link phrases such as `Fixes ENG-123`
+or `Refs ENG-123` cause a stop in every mode, even in examples. Separate
+the subject from the body with a blank line. A required link occupies
+the last body line and may directly follow prose. Only a separate paragraph of
+`Flow-Work-Step: plans/example.md#1`, `Co-authored-by:` or `Signed-off-by:`
+trailers may follow.
+
+The check reads one message. Review earlier commits separately before
+submitting a range. The checker treats an issue-like token after a linking
+word as a possible directive. For example, `fix: utf-8 decoding` stops
+with `linear-line`. Use a descriptive verb such as `fix: handle UTF-8 decoding`.
+
+An `OK` result exits 0 for the snapshot checked. `STOP` exits 1 for a
+mismatch or unreadable evidence. `ERROR` exits 2 for incorrect usage.
+Keep the checkout stable through the next operation. This check neither
+locks the branch nor establishes that every expected trailer was copied.
+See the [message and Git checks](../../docs/solutions/logic-errors/submit-message-and-tip.md)
+for exact limits.
 
 ## Prompt cache TTL
 
