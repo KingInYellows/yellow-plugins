@@ -1,0 +1,33 @@
+.changeset/flow-work-legacy-notes.md
+  s_bf17e4f24f56a1::t_e5d622b72d80ca 5-8
+docs/solutions/logic-errors/review-note-ownership.md
+  s_bf17e4f24f56a1::t_63ef7b542907a6 62-65,86-88,92-100,106-108
+plugins/yellow-core/CLAUDE.md
+  s_bf17e4f24f56a1::t_1b86f136ab08b3 114-116,228
+plugins/yellow-core/README.md
+  s_bf17e4f24f56a1::t_1ae05bb89c8da0 82-84
+plugins/yellow-core/lib/flow-work-review-markdown.js
+  s_bf17e4f24f56a1::t_16c790807a03b0 95-100
+plugins/yellow-core/lib/flow-work-review-notes.js
+  s_bf17e4f24f56a1::t_b2a1214fbab4a1 88-94,101,115,198-199,214,238,247-248
+plugins/yellow-core/references/components-reference.md
+  s_bf17e4f24f56a1::t_e2ac72c61470f4 386-389
+tests/integration/flow-work-review-notes.test.ts
+  s_bf17e4f24f56a1::t_a5b8293e176fcc 107-112,115-116,130,623-644,653,655,880-885,905-922,928
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bd93e3e5f933d9a48525b4dd73947b2c6d354132",
+  "prompts": {},
+  "sessions": {
+    "s_bf17e4f24f56a1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c302-941b-7012-9c31-5631bd22944e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
