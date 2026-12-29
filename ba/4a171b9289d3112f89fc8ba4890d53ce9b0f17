@@ -1,0 +1,29 @@
+.changeset/check-submit-message.md
+  s_bf17e4f24f56a1::t_72514914a7abb4 7-9
+docs/solutions/logic-errors/submit-message-and-tip.md
+  s_bf17e4f24f56a1::t_33b1dd297e0516 35-42,68-77,83-90
+plugins/yellow-core/README.md
+  s_bf17e4f24f56a1::t_e53d1bc83edb7f 265-267,271-272,280-282
+plugins/yellow-core/lib/flow-work-submit-check.js
+  s_bf17e4f24f56a1::t_214eb3019ef45e 77-78,80-84,130-166,168-172,227-230,241-242,258-259,262,269-272,323-328,333,352,365,559-560
+tests/integration/flow-work-submit-check.test.ts
+  s_bf17e4f24f56a1::t_d4f1571c917592 461-462
+tests/integration/flow-work-submit-message.test.ts
+  s_bf17e4f24f56a1::t_a69f05bd215380 279-331,336-339
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ba4a171b9289d3112f89fc8ba4890d53ce9b0f17",
+  "prompts": {},
+  "sessions": {
+    "s_bf17e4f24f56a1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c302-941b-7012-9c31-5631bd22944e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
