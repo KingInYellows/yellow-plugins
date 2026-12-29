@@ -1,0 +1,41 @@
+plugins/yellow-core/README.md
+  s_27b9a12615b0b9::t_812c03350635da 304-320
+plugins/yellow-core/lib/flow-work-resume.js
+  s_27b9a12615b0b9::t_f687129e32a707 57-58,213-214,304,306-312,315-318,324-328
+  s_27b9a12615b0b9::t_69fb7e17aa1ef5 21
+  s_27b9a12615b0b9::t_68dd474d1102df 301-303,305,313-314,319-323,329-339,639
+  s_27b9a12615b0b9::t_866ddd177abac8 209-212,215-216
+  s_27b9a12615b0b9::t_3194cf3968e685 366-368
+  s_27b9a12615b0b9::t_13c25f69013d4c 340-341,369-374,428,430,610-613,640,804
+.changeset/flow-work-resume-evidence.md
+  s_27b9a12615b0b9::t_3cb0ea733884cf 6-8
+docs/solutions/logic-errors/flow-work-resume-evidence.md
+  s_27b9a12615b0b9::t_eb0d6ea13b4901 53-56
+  s_27b9a12615b0b9::t_38a1e59c19a74e 46-49
+  s_27b9a12615b0b9::t_5085148343fb24 26-28
+  s_27b9a12615b0b9::t_1ec18e4470cf61 69-79
+  s_27b9a12615b0b9::t_cbf82338fff905 25,29-38,45,57-64
+tests/integration/flow-work-resume.test.ts
+  s_27b9a12615b0b9::t_116ea46e8405c2 421-422,430,440,445-446,464,466-468,470,480-483,497
+  s_27b9a12615b0b9::t_4655dfc64b58cb 398,400-401,403,423-429,431-439,441-444,447-463,465,469,471-479,484-496,499-504,531-532,534-540,546,551,855-864,866,869,871,873-884,886,897
+  s_27b9a12615b0b9::t_4c5d0173ffdc36 393-397,399,402,404-406
+  s_27b9a12615b0b9::t_b97724686fd753 533,541-544
+  s_27b9a12615b0b9::t_80da79e3482eb6 865,867-868,870,872,885,887-891,893
+  s_27b9a12615b0b9::t_24b1d19522e6d2 498,545,547-550,892,894-896,898
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "73338f9addfcf341a88d934f65e46bc637431103",
+  "prompts": {},
+  "sessions": {
+    "s_27b9a12615b0b9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bf54-0528-7523-b66b-38a261e43f3a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
