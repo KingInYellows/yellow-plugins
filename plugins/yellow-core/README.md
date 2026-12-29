@@ -292,6 +292,39 @@ Without `perl`, only the CLI process itself is sure to be killed, so a child it
 leaves running can hold the lookup open longer. Older
 yellow-research versions that keep the cache helpers in `bin/` also work.
 
+## Resuming a plan
+
+If a task commit landed on the working branch before its plan checkbox was
+ticked, `/flow:work` uses Git's `Flow-Work-Step: plans/example.md#1` trailer to
+repair that box. For single-branch Graphite work it repeats the check before
+`smart-submit` can replace the last commit message. A failed check or write
+stops that submit unless you already chose to continue after the same error.
+
+The reader accepts the usual colon and configured Git trailer separators.
+If a separator splits any capitalization of the key, the reader converts
+legacy delimiters in memory and lets Git parse each matching message.
+This includes attributions in the same block as the steps. A custom
+separator used only in another checkout may still be unreadable here.
+
+The reader tries main or master only when `origin/HEAD` is absent. If
+`origin/HEAD` points to a deleted branch, verify the new default before
+refreshing the pointer or passing a qualified `--base` for a manual check.
+A fetched base can be ahead of the single local Graphite trunk if it
+contains all that trunk's commits. Conflicting histories, multiple trunks
+or unreadable metadata stop the check before it reports any steps.
+Verify the intended trunk before continuing. To inspect the range manually,
+use `committed-steps --plan plans/example.md --base refs/heads/develop`.
+This read-only check leaves the plan unchanged.
+
+For stack items the reader asks `gh` for the repository URL and uses its host
+for the PR lookup. When the same repository name exists on two hosts, use
+`stack-item --repo git.example.org/owner/repo` with the branch and base.
+A bare `owner/repo` uses the CLI's default host. An incomplete list, a
+different host, repository or branch, or a local tip change stops
+reconciliation. For a deleted branch, supply `--trunk` to confirm that
+its PR landed there. A merge into the planned parent alone cannot verify
+that. The command leaves an unverified item's checkbox alone.
+
 ## Quote grounding
 
 `lib/quote-ground.sh` grounds a single-line quote inside a cited window.
