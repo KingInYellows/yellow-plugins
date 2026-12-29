@@ -546,10 +546,12 @@ const inLiteralBlock = (state) => state.fence || state.raw || state.html;
 
 // Indented code can show a closing tag after a blank line.
 function indentedCode(line, state) {
+  // The quote marker and its optional space are outside the code.
+  const marker = quoteMarker(line);
   return (
-    !state.paragraph &&
+    (!state.paragraph || marker.length > 0) &&
     !inLiteralBlock(state) &&
-    /^(?: {4}| {0,3}\t)/.test(line)
+    /^(?: {4}| {0,3}\t)/.test(line.slice(marker.length))
   );
 }
 

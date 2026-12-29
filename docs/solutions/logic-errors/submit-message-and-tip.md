@@ -102,7 +102,8 @@ the current item's content column. A definition four spaces from the margin can
 belong to a nested item. Four spaces beyond that item's content column still
 mark literal code. Count each marker even when consecutive items begin on the
 same line. An ordered list interrupting prose starts at one. Later list items
-can use other numbers. Expand tabs to four-column stops before measuring
+can use other numbers. For quoted code, count the four spaces after the quote
+marker and its optional space. Expand tabs to four-column stops before measuring
 indentation. Measure each line before deciding whether it continues a paragraph.
 Walk list and quote markers in order, keeping list indentation local to each
 quote. Measure each list margin at its own quote depth. A closing fence uses the

@@ -345,6 +345,17 @@ describe('Linear decisions and trailer placement', () => {
       '> - a\n>\n>   <div>\n>   </div>\n>   [ref]: /u\n\n[outer [ref]](url "<pre>")',
       true,
     ],
+    ['>     <code>', true],
+    ['Example: <code>\n\n>     </code>', false],
+    ['>    <code>', false],
+    [
+      '[ref]: /u\n2. item\n\n    [inner]: /u\n\n[outer [inner]](u "<pre>")',
+      true,
+    ],
+    [
+      '[ref]: /u\n\n2. item\n\n    [inner]: /u\n\n[outer [inner]](u "<pre>")',
+      false,
+    ],
     ['- - -\n\n    [ref]: /guide\n\n[outer [ref]](url "<pre>")', true],
     ['[docs](https://example.org "<code>")\n', true],
     ['![<code>](icon.png)', true],
