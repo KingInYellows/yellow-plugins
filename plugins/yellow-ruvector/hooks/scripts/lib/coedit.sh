@@ -176,16 +176,31 @@ coedit_normalize() {
   printf '%s' "$rel"
 }
 
-# coedit_store_dir <root> — print the physical store dir for <root>, or fail.
+# Called in a subshell. Use only builtins so the portable watcher can
+# terminate a slow directory lookup even when pgrep is unavailable.
+_coedit_physical_dir() {
+  CDPATH= cd -- "$1" 2>/dev/null && pwd -P
+}
+
+coedit_resolve_dir() {
+  if [ -n "$2" ]; then
+    TIMEOUT_CMD='' run_budgeted "$2" _coedit_physical_dir "$1"
+  else
+    _coedit_physical_dir "$1"
+  fi
+}
+
+# coedit_store_dir <root> [probe-seconds] — print the physical store or fail.
 # The store is <root>/.ruvector, or, in a linked worktree, the main
 # worktree's .ruvector that ruvector_heal_store links to. Anything else (a
 # checkout shipping .ruvector as a symlink to elsewhere) is refused, so the
 # hooks never write to or prune files outside the project's store.
 coedit_store_dir() {
   local root="${1:-}" phys rroot main
+  local budget="${2:-}"
   [ -n "$root" ] && [ -d "${root}/.ruvector" ] || return 1
-  phys=$(CDPATH= cd -- "${root}/.ruvector" 2>/dev/null && pwd -P) || return 1
-  rroot=$(CDPATH= cd -- "$root" 2>/dev/null && pwd -P) || return 1
+  phys=$(coedit_resolve_dir "${root}/.ruvector" "$budget") || return
+  rroot=$(coedit_resolve_dir "$root" "$budget") || return
   if [ "$phys" != "${rroot}/.ruvector" ]; then
     [ -f "${root}/.git" ] || return 1
     # The main worktree as resolve.sh identifies it: never a bare repo's
@@ -197,7 +212,7 @@ coedit_store_dir() {
     command -v ruvector_main_worktree >/dev/null 2>&1 || return 1
     main=$(TIMEOUT_CMD='' run_budgeted "$COEDIT_WT_SECS" ruvector_main_worktree "$root") || return 1
     [ -n "$main" ] || return 1
-    main=$(CDPATH= cd -- "$main" 2>/dev/null && pwd -P) || return 1
+    main=$(coedit_resolve_dir "$main" "$budget") || return
     [ "$phys" = "${main}/.ruvector" ] || return 1
   fi
   printf '%s' "$phys"
@@ -599,12 +614,13 @@ coedit_shard() {
   printf '%s%s' "${sh[$(( i % n ))]}" "${sh[$(( (i / n) % n ))]}"
 }
 
-# coedit_prune_sessions <root> — delete session files untouched for 7+ days.
-# Never follows a symlinked store or session dir: it could point at
-# unrelated files.
-coedit_prune_sessions() {
+# coedit_session_store <root> <probe-seconds> — return the validated store
+# for SessionStart and prune session files untouched for 7+ days there.
+# Keep the one store check inside this function, before any deletion.
+coedit_session_store() {
   local store sdir
-  store=$(coedit_store_dir "${1:-}") || return 0
+  store=$(coedit_store_dir "${1:-}" "$2") || return
+  printf '%s' "$store"
   sdir="${store}/coedit-sessions"
   [ -d "$sdir" ] && [ ! -L "$sdir" ] || return 0
   # POSIX-only primaries (no -mindepth/-maxdepth/-delete): the top level

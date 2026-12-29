@@ -288,6 +288,10 @@ ruvector_proc_tree() {
   for c in $(pgrep -P "$1" 2>/dev/null); do ruvector_proc_tree "$c"; done
 }
 
+# A detached reader can keep the watcher's temporary files out of the
+# directory it is observing without changing TMPDIR for child commands.
+_RUVECTOR_WATCH_DIR=''
+
 # run_budgeted <seconds> <cmd...> — run for at most <seconds>: under
 # TIMEOUT_CMD when available, otherwise (stock macOS) with a background
 # watcher that sends TERM to the command's whole process tree (a function or
@@ -314,7 +318,7 @@ run_budgeted() {
   # knows to let it finish escalating even when the timed command exited 0
   # after handling TERM while a descendant ignored it.
   local flag
-  flag=$(mktemp -d "${TMPDIR:-/tmp}/rvwatch.XXXXXX" 2>/dev/null) || flag=""
+  flag=$(mktemp -d "${_RUVECTOR_WATCH_DIR:-${TMPDIR:-/tmp}}/rvwatch.XXXXXX" 2>/dev/null) || flag=""
   ( sleep "$cap"; [ -n "$flag" ] && : > "$flag/fired"; tree=$(ruvector_proc_tree "$pid")
     # shellcheck disable=SC2086
     kill -TERM $tree 2>/dev/null

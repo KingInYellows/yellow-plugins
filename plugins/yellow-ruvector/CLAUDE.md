@@ -184,11 +184,12 @@ progress.
   GNU `stat` supplies the UTC birth time with nine fractional digits.
   BSD `stat` supplies fractional epoch seconds. The two formats and
   different device IDs after a remount get separate cache and refresh
-  files. The hook leaves earlier files intact. After store and plugin data
-  validation, the physical path check and each `stat` and `cksum` call
-  have separate 0.2 s budgets. If the initial lookup fails, the hook skips cached
-  recall and refresh and prints one fixed line to stderr. Provenance
-  warnings still reach the operator.
+  files. The hook leaves earlier files intact. The co-edit sweep and
+  recall share one validated store path. Each physical directory lookup
+  for store validation and each recall key probe has a 0.2 s budget.
+  A timeout during validation or a failed key lookup skips cached recall
+  and refresh and prints one fixed line to stderr. Missing and rejected
+  stores stay silent. Provenance warnings still reach the operator.
   A worktree refresh requires a link directly to the absolute physical
   store path. Relative or indirect links can still read a validated cache
   but leave the shared launch stamp alone. The worker rechecks the link.

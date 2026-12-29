@@ -42,7 +42,15 @@ fi
 # Drop co-edit session state older than 7 days (lib/coedit.sh).
 # shellcheck source=lib/coedit.sh
 . "$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/coedit.sh"
-coedit_prune_sessions "$PROJECT_DIR"
+recall_identity_warning() {
+  printf '%s\n' '[ruvector] store identity unavailable, skipping cached recall and refresh' >&2
+}
+# Use the same validated physical path for the sweep and the first key.
+# Missing or rejected stores stay quiet. A timed-out probe is diagnostic.
+STORE_DIR=$(coedit_session_store "$PROJECT_DIR" "$RUVECTOR_RECALL_KEY_BUDGET") || {
+  if [ "$?" -eq 124 ]; then recall_identity_warning; fi
+  STORE_DIR=""
+}
 # ruvector picks its store from process.cwd(); run every CLI call from the
 # root so a subdirectory session reads <root>/.ruvector.
 cd "$PROJECT_DIR" 2>/dev/null || json_exit "cannot cd to project root; skipping session-start"
@@ -140,10 +148,6 @@ RECALL_MAX_BYTES=1500
 RECALL_REFRESH_SECS="${RUVECTOR_RECALL_REFRESH_SECS:-30}"
 case "$RECALL_REFRESH_SECS" in ''|*[!0-9]*) RECALL_REFRESH_SECS=30 ;; esac
 
-# The physical store dir as coedit validates it (a worktree's symlinked
-# .ruvector must resolve to the main checkout's store).
-STORE_DIR=$(coedit_store_dir "$PROJECT_DIR") || STORE_DIR=""
-
 # Keep the cache and refresh stamp in the validated plugin data directory.
 # Worktree artifacts would trip yellow-review's ignored-file guard. Both names
 # include the physical store's identity so replacing it starts a fresh cache.
@@ -157,7 +161,7 @@ recall_paths() {
   export CLAUDE_PLUGIN_ROOT
   yellow_ruvector_validate_paths --data-only >/dev/null 2>&1 || return 1
   key=$(ruvector_recall_key "$STORE_DIR" .ruvector 2>/dev/null) || {
-    printf '%s\n' '[ruvector] store identity unavailable, skipping cached recall and refresh' >&2
+    recall_identity_warning
     return 1
   }
   RECALL_DIR="${RUVECTOR_DATA}/recall"
@@ -269,6 +273,9 @@ if [ -n "$RECALL_CACHE" ] && [ ! -L "$RECALL_DIR" ] && mkdir -p "$RECALL_DIR" 2>
   # write (temp file + rename, never through a symlink). Two sessions
   # starting together each refresh; the last rename wins.
   (
+    # A checkout-root TMPDIR would make every watchdog change the
+    # observed parent between snapshots, even on an ordinary store write.
+    _RUVECTOR_WATCH_DIR=$RECALL_DIR
     # A rename and restore can leave the same key. Compare change times
     # across this read only, since normal writes can also change them.
     before=$(recall_snapshot) || exit 0

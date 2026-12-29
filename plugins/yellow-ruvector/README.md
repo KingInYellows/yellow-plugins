@@ -105,11 +105,12 @@ here — `PROVENANCE: MISMATCH` / `UNSTAMPED` prints the remediation block.
   store directory and its parent change. An
   ordinary file creation in just one directory can still refresh the cache.
   The next retry is normally due 60 seconds after launch.
-  If the initial key lookup fails for a validated store, the hook skips both
-  steps and logs `store identity unavailable` once on stderr. Check that
-  `stat` reports a birth time and `cksum` works. A busy filesystem can also
-  trigger this warning if the physical path check or either utility
-  exceeds its 0.2 second budget.
+  A timeout resolving the physical store or a failed key lookup skips
+  both steps and logs `store identity unavailable` once on stderr. Check
+  that `stat` reports a birth time and `cksum` works. A busy filesystem can
+  also trigger this warning if any directory lookup during validation or
+  either utility exceeds its 0.2 second budget. An absent or rejected
+  store stays quiet.
 - **MCP integration:** ruvector runs as a stdio MCP server, discovered via
   ToolSearch. `scripts/start-ruvector.sh` starts it from the git toplevel, so
   sessions launched from a subdirectory or a new worktree use the project

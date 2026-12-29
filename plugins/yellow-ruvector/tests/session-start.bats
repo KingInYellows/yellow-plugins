@@ -283,6 +283,30 @@ check_cold_then_warm() {
   done
 }
 
+@test "a stalled initial store lookup is bounded and never repeated for pruning" {
+  seed_warm_recall
+  export PROJECT_ROOT MOCK_BIN BASH_ENV="$BATS_TEST_TMPDIR/slow-initial"
+  cat > "$BASH_ENV" <<'SH'
+cd() {
+  if [ "$*" = "-- $PROJECT_ROOT/.ruvector" ]; then
+    echo checking >> "$MOCK_BIN/initial"
+    exec sleep 3
+  fi
+  builtin cd "$@"
+}
+SH
+  local start
+  start=$(now_ms)
+  run --separate-stderr run_hook '{}'
+  [ "$status" -eq 0 ]
+  [ "$(( $(now_ms) - start ))" -lt 1500 ]
+  [ "$(cat "$MOCK_BIN/initial")" = checking ]
+  [ "$stderr" = '[ruvector] store identity unavailable, skipping cached recall and refresh' ]
+  jq -es '. == [{"continue":true,"permission":"allow"}]' <<<"$output"
+  cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"
+  [ "$(cat "$RECALL_STAMP")" = stale ]
+}
+
 @test "a stalled physical recall path check returns the warning and allows the session" {
   seed_warm_recall
   export MOCK_BIN BASH_ENV="$BATS_TEST_TMPDIR/slow-path"
@@ -424,6 +448,22 @@ SH
       jq -e '.results[0].content == "updated"' "$RECALL_CACHE"
     done
   done
+}
+
+@test "a checkout-root TMPDIR does not invalidate a refresh during a store write" {
+  export MOCK_BIN PROJECT_ROOT TMPDIR="$PROJECT_ROOT"
+  make_ruvector_stub 'set -e
+    [ "$TMPDIR" = "$PROJECT_ROOT" ]
+    echo updated > .ruvector/new-entry
+    mv .ruvector/new-entry .ruvector/current
+    cat "$MOCK_BIN/recall.json"'
+  seed_warm_recall
+  recall_json updated 0.9 > "$MOCK_BIN/recall.json"
+  run --separate-stderr run_hook_and_wait_for_refresh '{}'
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  [ "$(cat "$PROJECT_ROOT/.ruvector/current")" = updated ]
+  jq -e '.results[0].content == "updated"' "$RECALL_CACHE"
 }
 
 @test "an intermediate alias cannot redirect a linked worktree refresh" {
