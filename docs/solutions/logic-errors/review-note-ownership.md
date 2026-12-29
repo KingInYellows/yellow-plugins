@@ -71,6 +71,12 @@ An unfinished fence or comment can hide a marker. If either remains open or a
 marker would close an earlier comment, preview stops even on a clear. Correct
 the example before retrying.
 
+If a marked section is open when an example hides an end marker, preview stops.
+Pairing the start with a later end could delete a human footer. A complete
+example outside a managed section stays literal. The scanner recognizes LF, CRLF
+and bare CR and uses the original line lengths to locate each edit, even in a
+body with mixed line endings.
+
 After argument validation, a preview clears any previous proposal before reading
 the notes or PR. A usage error leaves the scratch directory alone. A successful
 preview records the PR's node ID, fork status and branch name along with its

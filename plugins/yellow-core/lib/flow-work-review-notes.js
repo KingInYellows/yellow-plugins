@@ -33,8 +33,8 @@ const path = require('path');
 
 const { START, END, scanNotes } = require('./flow-work-review-markdown');
 
-const BLANK_START = /^(?:[ \t]*\r?\n)+|^[ \t]+$/;
-const BLANK_END = /(?:\r?\n[ \t]*)+$|^\s+$/;
+const BLANK_START = /^(?:[ \t]*[\r\n])+|^[ \t]+$/;
+const BLANK_END = /(?:[\r\n][ \t]*)+$|^\s+$/;
 
 function run(bin, args) {
   const result = spawnSync(bin, args, {
@@ -159,7 +159,7 @@ function readNotes(dir) {
   try {
     notes = fs
       .readFileSync(path.join(dir, 'notes.md'), 'utf8')
-      .replace(/\r\n/g, '\n')
+      .replace(/\r\n?/g, '\n')
       .trim();
   } catch (error) {
     if (error.code !== 'ENOENT') throw new Error('notes.md could not be read.');

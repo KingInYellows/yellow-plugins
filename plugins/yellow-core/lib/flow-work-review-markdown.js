@@ -316,13 +316,28 @@ function reviewHeading(line, lines, index, previous) {
     return false;
   let underline = index + 1;
   if (/^ {0,3}Review[ \t]*$/i.test(line)) {
-    line += ' ' + lines[underline]?.replace(/\r$/, '');
+    line += ' ' + lines[underline];
     underline++;
   }
   return (
     /^ {0,3}Review[ \t]+notes[ \t]*$/i.test(line) &&
-    /^ {0,3}-+[ \t]*\r?$/.test(lines[underline])
+    /^ {0,3}-+[ \t]*$/.test(lines[underline])
   );
+}
+
+function visibleLine(line, state, start) {
+  if (!inExample(line, state)) return true;
+  // Pairing the open marker with a later end could swallow a human footer.
+  if (line === END && start !== -1)
+    throw new Error(
+      'resolve the end marker inside the example before editing the review notes.'
+    );
+  return false;
+}
+
+// Keep offsets in the original body even when it mixes CRLF, CR and LF.
+function nextLineOffset(body, end) {
+  return end + (body.startsWith('\r\n', end) ? 2 : 1);
 }
 
 /** Block ranges include both markers. */
@@ -337,11 +352,10 @@ function scanNotes(body, source) {
   };
   let start = -1;
   let at = 0;
-  const lines = body.split('\n');
-  for (const [index, raw] of lines.entries()) {
-    const line = raw.replace(/\r$/, '');
+  const lines = body.split(/\r\n?|\n/);
+  for (const [index, line] of lines.entries()) {
     const previous = state.previous;
-    if (!inExample(line, state)) {
+    if (visibleLine(line, state, start)) {
       if (reviewHeading(line, lines, index, previous)) headings.push(at);
       else if (line === START) start = at;
       else if (line === END && start !== -1) {
@@ -349,7 +363,7 @@ function scanNotes(body, source) {
         start = -1;
       }
     }
-    at += raw.length + 1;
+    at = nextLineOffset(body, at + line.length);
   }
   // Only named examples require an explicit closer. The end of the body
   // also ends a blank-line-delimited HTML block.

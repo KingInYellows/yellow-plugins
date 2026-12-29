@@ -246,6 +246,33 @@ describe('flow-work-review-notes', () => {
     }
   );
 
+  it('protects a footer after a hidden end marker in an open managed block', () => {
+    const body = block('old\n<pre>') + '\n</pre>\n\nHuman footer\n' + END;
+    setPr({ body });
+    for (const args of [[], ['--clear']]) {
+      expect(helper('preview', ...args)).toMatchObject({
+        first: expect.stringMatching(/end marker.*example/),
+        status: 1,
+      });
+      expect(helper('publish').status).toBe(1);
+    }
+    expect(pr().body).toBe(body);
+    expect(edits()).toBe(0);
+  });
+
+  it('recognizes bare CR before a legacy heading and preserves mixed offsets', () => {
+    const before = 'Intro\r\rDetails\r\n\r';
+    const after = '\r\r    Human footer\r';
+    setPr({ body: 'Intro\r\r## Review notes\r\rOld notes' });
+    expect(helper('preview').first).toMatch(/unmarked/);
+    expect(helper('preview', '--clear').first).toMatch(/unmarked/);
+    expect(edits()).toBe(0);
+
+    const body = before + block('old').replaceAll('\n', '\r') + after;
+    expect(apply(body, 'new')).toBe(before + block('new') + after);
+    expect(apply(body, null)).toBe('Intro\r\rDetails\n\n    Human footer\r');
+  });
+
   it('protects raw preformatted samples even when they contain marker lines', () => {
     const sample =
       '<PRE class="snippet">\n' + block('sample') + '\n~~~\n</PRE>';
