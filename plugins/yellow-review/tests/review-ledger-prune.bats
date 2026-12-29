@@ -167,6 +167,69 @@ MOCK
   [ ! -e "$archive.pending" ]
 }
 
+@test "CLAUDE-423: a committed stage cannot change reviewers or state under the same closure" {
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  mv "$archive" "$BATS_TEST_TMPDIR/counts"
+  cp "$prefix.exported" "$BATS_TEST_TMPDIR/marker"
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  local mutation
+  for mutation in '.reviewers[0].reviewer = "unrelated"' '.state = "MERGED"' '.reviewers[0] |= (.kept = 1 | .unresolved = 0)'; do
+    jq -c "$mutation" "$BATS_TEST_TMPDIR/counts" >"$archive.pending"
+    cp "$archive.pending" "$BATS_TEST_TMPDIR/other"
+    MOCK_GH_PR_STATE=CLOSED run -1 "$RL" export-yield "$LEDGER_PR"
+    MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+    run -1 observe "$BASE" "[$(finding a.sh 3)]"
+    cmp "$archive.pending" "$BATS_TEST_TMPDIR/other"
+    cmp "$prefix.exported" "$BATS_TEST_TMPDIR/marker"
+    cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+    [ ! -e "$archive" ]
+  done
+  cp "$BATS_TEST_TMPDIR/other" "$archive"
+  rm "$archive.pending"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR"
+  cmp "$archive" "$BATS_TEST_TMPDIR/other"
+  rm "$archive"
+  cp "$BATS_TEST_TMPDIR/counts" "$archive.pending"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  cmp "$archive" "$BATS_TEST_TMPDIR/counts"
+}
+
+@test "CLAUDE-423: a failed checksum cannot commit or retire a yield marker" {
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  cat >"$BATS_TEST_TMPDIR/bin/sha256sum" <<'MOCK'
+#!/bin/bash
+cat >/dev/null
+printf '%064d  -\n' 0
+exit 1
+MOCK
+  chmod +x "$BATS_TEST_TMPDIR/bin/sha256sum"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" export-yield "$LEDGER_PR"
+  [ ! -e "$prefix.exported" ]
+  [ ! -e "$archive" ]
+  rm "$BATS_TEST_TMPDIR/bin/sha256sum"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  cp "$prefix.exported" "$BATS_TEST_TMPDIR/marker"
+  local bad
+  for bad in short 'extra fields' ''; do
+    printf '%s %s\n' "$MOCK_GH_CLOSED_AT" "$bad" >"$prefix.exported"
+    MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+    cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  done
+  cp "$BATS_TEST_TMPDIR/marker" "$prefix.exported"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" prune "$LEDGER_PR"
+}
+
+@test "CLAUDE-423: legacy timestamp markers require a published archive" {
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  printf '%s\n' "$MOCK_GH_CLOSED_AT" >"$prefix.exported"
+  mv "$archive" "$archive.pending"
+  run -1 observe "$BASE" '[]'
+  [ ! -e "$archive" ]
+  mv "$archive.pending" "$archive"
+  observe "$BASE" "[$(finding a.sh 3)]" | jq -e '.pending == 3'
+  [ ! -e "$prefix.exported" ]
+}
+
 @test "CLAUDE-423: missing previous archive blocks deletion until its exact backup is restored" {
   cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
   mv "$first" "$BATS_TEST_TMPDIR/counts"

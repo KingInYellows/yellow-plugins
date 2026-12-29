@@ -20,7 +20,10 @@ record of which findings a reviewer had already dismissed.
 answers two questions under the same PR lock.
 
 1. What is still open? Fold every observation and transition. The original ID,
-   fix evidence and dismissal dependencies remain available.
+   fix evidence and dismissal dependencies remain available. Refuse a log
+   shorter than the retained line count, even with complete rows and a
+   matching cache. A single summary then fails and `summary --all` reports
+   that PR as `null`. A partial restore cannot prove that a blocker is gone.
 2. What belongs in this closure's yield? When a writer confirms a live `OPEN`
    after export, record the previous `closedAt` and the number of existing lines
    in `.fresh`. Only later observations contribute IDs and reviewers.
@@ -44,9 +47,14 @@ the closure was never recorded.
 ## Keep interruptions recoverable
 
 - Stage the count file as `.json.pending` outside the rollup's filename pattern.
-  Commit `.exported`, then rename the staged file. A retry can finish the rename
-  after verifying the PR, closure and counts. If the process stopped before
-  writing the marker, retry `export-yield` while the PR is still closed. Under
+  Commit `.exported` with the closure time and the SHA-256 of the exact
+  snapshot bytes, including the final newline. Verify the file before
+  renaming it. Recheck the digest while the marker remains, including
+  before reopen or prune. A valid reviewer total for the same PR and
+  closure can still be the wrong snapshot. A legacy timestamp alone
+  requires an already published archive.
+- If the process stopped before writing the marker, retry
+  `export-yield` while the PR is still closed. Under
   the PR lock, it may commit the stage only if the final file is absent and
   the staged bytes exactly match a fresh count for the same PR, state and
   closure. A failed retry leaves that stage intact. Prune and ordinary writers
@@ -102,8 +110,10 @@ count against the retained log before restoring just the marker. A newer
 ledger or an advanced window rules out this repair. A reused timestamp has
 only one archive name. A different snapshot cannot replace it.
 
-After reopening, a matching unmarked v2 file can be ambiguous. An older
-completed prune or reset may have left identical counts. A newer log, review
+After reopening, a matching unmarked v2 file can be ambiguous. This includes
+the first archive of a nonempty ledger that predates `.fresh`. An older
+writer could publish that archive and then fail to save the marker. A
+completed prune or reset may also have left identical counts. A newer log, review
 or creation marker rules out that old file. Tied times cannot prove a
 boundary. If the command reports an unmarked match, preserve both copies.
 Restore a backup taken after a successful export with the matching log and

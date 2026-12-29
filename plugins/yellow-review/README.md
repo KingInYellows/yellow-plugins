@@ -528,9 +528,15 @@ Upgrade all writers sharing the clone together. Older versions can clear the
 retained log. Retry failed exports with `export-yield` while the PR is still
 closed. If the export stopped before writing its marker, only that command
 can recover a staged file that exactly matches a fresh count for the same
-closure. Prune cannot use an uncommitted file to authorize deletion. If a
-retained log or its archive is missing, stop writers in every worktree and restore the
-matching files from one backup of this clone. The
+closure. New export markers include a checksum of the exact archive. An
+older timestamp alone cannot authorize publishing a staged file. Prune
+cannot use an uncommitted file to authorize deletion.
+
+Even a readable log may be missing rows from an earlier closure. The
+summary checks the retained line count before trusting cached counts.
+If the log is short, the archive is missing or the checksum differs, stop
+writers in every worktree and restore matching files from one backup of
+this clone. The
 [ledger recovery guide](../../docs/solutions/logic-errors/review-ledger-reopen-yield.md#recover-a-missing-log-or-archive)
 lists the files and checks. If prune reports incomplete cleanup, fix the
 storage problem and retry prune.

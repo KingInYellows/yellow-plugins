@@ -288,7 +288,9 @@ copies under `references/review-sweep/`, `review-sweep-all/` and
   aggregate counts after closure. The first write after a confirmed reopen
   retains the full log, stable IDs, pending findings and applicable dismissals.
   Only observations since that boundary earn reviewer credit for the next
-  closure. Prune archives before deleting. Only unreadable records qualify for
+  closure. Check the retained line count even on a cached summary and
+  verify the archive checksum in new export markers. Prune archives before
+  deleting. Only unreadable records qualify for
   explicit `--discard-yield`. Restore missing retained history or yield from
   a matching backup before retrying. Upgrade all writers sharing a clone
   together. Keep PR-controlled file names off command lines and let the

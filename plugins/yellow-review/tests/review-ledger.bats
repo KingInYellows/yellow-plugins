@@ -105,6 +105,31 @@ setup() {
   [ ! -e "$archive/$LEDGER_PR-20261101T000102Z.json" ]
 }
 
+@test "CLAUDE-423: a short retained log cannot clear a blocker even with a matching cache" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR"
+  observe "$BASE" "[$(finding a.sh 1 '{"owner":"human"}')]" >/dev/null
+  fold | jq -e '.merge_blocking == 0 and .pending == 0'
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/short"
+  cp "$prefix.pending" "$BATS_TEST_TMPDIR/clear"
+  observe "$BASE" "[$(finding a.sh 2)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  observe "$BASE" '[]' >/dev/null
+  fold | jq -e '.merge_blocking == 1'
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/full"
+
+  cp "$BATS_TEST_TMPDIR/short" "$prefix.jsonl"
+  run -1 fold
+  [[ "$output" == *'retained history'* ]]
+  run -1 "$RL" summary "$LEDGER_PR"
+  cp "$BATS_TEST_TMPDIR/clear" "$prefix.pending"
+  run -1 "$RL" summary "$LEDGER_PR"
+  run --separate-stderr -0 "$RL" summary --all
+  jq -e '. == {"12": null}' <<<"$output"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/short"
+  cp "$BATS_TEST_TMPDIR/full" "$prefix.jsonl"
+  "$RL" summary "$LEDGER_PR" | jq -e '."12".merge_blocking == 1'
+}
+
 @test "CLAUDE-423: a receipt for nonzero counts never substitutes for missing history" {
   local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
   observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
@@ -139,6 +164,17 @@ setup() {
   [ ! -e "$archive.pending" ]
 }
 
+assert_export_marker() {
+  local at="$1" snapshot digest
+  snapshot="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-${at//[-:]/}.json"
+  if command -v sha256sum >/dev/null 2>&1; then
+    digest=$(sha256sum <"$snapshot")
+  else
+    digest=$(shasum -a 256 <"$snapshot")
+  fi
+  [ "$(cat "$LEDGER_DIR/$LEDGER_PR.exported")" = "$at ${digest%% *}" ]
+}
+
 @test "CLAUDE-423: a closed export can retry an exact stage stranded before its marker" {
   local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
   observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
@@ -161,7 +197,7 @@ setup() {
   MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
   cmp "$archive" "$BATS_TEST_TMPDIR/counts"
   cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/log"
-  [ "$(cat "$prefix.exported")" = '2026-10-20T19:34:32Z' ]
+  assert_export_marker 2026-10-20T19:34:32Z
   [ ! -e "$archive.pending" ]
   observe "$BASE" "[$(finding a.sh 2)]" | jq -e '.pending == 2'
 }
@@ -176,6 +212,26 @@ setup() {
   [[ "$output" == *'unreadable records'* ]]
   [ -e "$prefix.jsonl" ]
   cmp "$archive" "$BATS_TEST_TMPDIR/counts"
+}
+
+@test "CLAUDE-423: an interrupted first v2 export without fresh cannot carry counts into a second month" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  rm "$prefix.fresh"
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  jq -e '.v == 2 and .finding_count == 1' "$archive/$LEDGER_PR-20261020T193432Z.json"
+  # Older writers published first. A crash could leave only the v2 file.
+  rm "$prefix.exported"
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  run -1 observe "$BASE" "[$(finding a.sh 2)]"
+  [[ "$output" == *'unmarked'*'export-yield'* ]]
+  MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z run -1 "$RL" prune "$LEDGER_PR"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  [ ! -e "$prefix.fresh" ]
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  observe "$BASE" "[$(finding a.sh 2)]" | jq -e '.pending == 2'
+  MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z run -0 "$RL" export-yield "$LEDGER_PR"
+  jq -e '.v == 2 and .finding_count == 1' "$archive/$LEDGER_PR-20261101T000102Z.json"
 }
 
 @test "CLAUDE-423: a matching legacy export without its marker requires a closed retry" {
@@ -194,7 +250,7 @@ setup() {
   FAIL_DEST="$prefix.exported" MOCK_GH_PR_STATE=CLOSED run -1 "$RL" export-yield "$LEDGER_PR"
   FAIL_DEST="$archive" MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
   cmp "$archive" "$BATS_TEST_TMPDIR/counts"
-  [ "$(cat "$prefix.exported")" = 2026-10-20T19:34:32Z ]
+  assert_export_marker 2026-10-20T19:34:32Z
   observe "$BASE" "[$(finding a.sh 2)]" | jq -e '.pending == 2'
   MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z run -0 "$RL" export-yield "$LEDGER_PR"
   jq -e '.finding_count == 1' "${archive%/*}/$LEDGER_PR-20261101T000102Z.json"
@@ -425,7 +481,7 @@ setup() {
   local archive="${LEDGER_DIR%/*}/findings-yield"
   observe "$BASE" "[$(finding a.sh 2)]" >/dev/null
   MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
-  [ "$(cat "$LEDGER_DIR/$LEDGER_PR.exported")" = 2026-10-20T19:34:32Z ]
+  assert_export_marker 2026-10-20T19:34:32Z
   # a second closure with no review in between archives nothing new
   MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z \
     run -0 "$RL" export-yield "$LEDGER_PR"
@@ -439,7 +495,7 @@ setup() {
   MOCK_GH_PR_STATE=UNKNOWN run -6 observe "$BASE" '[]'
   MOCK_GH_FAIL=1 run -6 observe "$BASE" "[$(finding a.sh 3)]"
   cmp "$BATS_TEST_TMPDIR/before" "$LEDGER_DIR/$LEDGER_PR.jsonl"
-  [ "$(cat "$LEDGER_DIR/$LEDGER_PR.exported")" = 2026-10-20T19:34:32Z ]
+  assert_export_marker 2026-10-20T19:34:32Z
   # The old finding is still pending but contributes no new yield.
   observe "$BASE" "[$(finding a.sh 3 '{"reviewers":["next-reviewer"]}')]" >/dev/null
   [ ! -e "$LEDGER_DIR/$LEDGER_PR.exported" ]

@@ -58,7 +58,7 @@ rl_die() {
 
 rl_sha256() {
   local h
-  if command -v sha256sum >/dev/null 2>&1; then h=$(sha256sum); else h=$(shasum -a 256); fi
+  if command -v sha256sum >/dev/null 2>&1; then h=$(sha256sum) || return 1; else h=$(shasum -a 256) || return 1; fi
   printf '%s' "${h%% *}"
 }
 
@@ -353,25 +353,44 @@ rl_check_snapshot() {
   fi
 }
 
+# Keep closedAt first for old readers. Hash the bytes intended for publication,
+# including their final newline. Only older, already published files may rely
+# on a timestamp alone.
+rl_record_export() {
+  local digest
+  digest=$(rl_sha256) && rl_is_sha256 "$digest" || return 1
+  rl_atomic_write "$1" "$2 $digest"$'\n'
+}
+
 # An export stages the counts, commits the closure marker, then makes the
 # snapshot visible to the rollup. Finish a rename interrupted after that
 # commit before moving past the closure. Caller holds the PR lock.
 rl_finish_export() {
-  local archive="$1" pr="$2" at="$3" ledger="$4" destination
+  local archive="$1" pr="$2" at="$3" ledger="$4" digest="$5" destination file actual
   [[ "$at" =~ $RL_CLOSURE_RE ]] && [ ! -L "$archive" ] || return 1
   destination="$archive/$pr-${at//[-:]/}.json"
   rl_regular_or_absent "$destination" && rl_regular_or_absent "$destination.pending" || return 1
+  file="$destination"
   if [ -f "$destination.pending" ]; then
-    rl_check_snapshot "$destination.pending" "$pr" "$at" "$ledger" || return 1
-    if [ -f "$destination" ] && ! cmp -s "$destination.pending" "$destination"; then
+    file="$destination.pending"
+    if [ -z "$digest" ] && [ ! -f "$destination" ]; then
+      rl_err "legacy marker cannot verify staged yield for PR #$pr. Restore the matching published archive and markers"
+      return 1
+    fi
+    if [ -f "$destination" ] && ! cmp -s "$file" "$destination"; then
       rl_err "conflicting yield snapshots for PR #$pr. Restore the matching backup before retrying"
       return 1
     fi
-    [ "${5:-}" != inspect ] || return 0
-    mv -f -- "$destination.pending" "$destination" || return 1
-  else
-    rl_check_snapshot "$destination" "$pr" "$at" "$ledger" || return 1
   fi
+  rl_check_snapshot "$file" "$pr" "$at" "$ledger" || return 1
+  if [ -n "$digest" ]; then
+    actual=$(rl_sha256 <"$file") && [ "$actual" = "$digest" ] || {
+      rl_err "yield does not match the export marker for PR #$pr. Check storage and restore the matching archive and marker"
+      return 1
+    }
+  fi
+  [ "${6:-}" != inspect ] || return 0
+  if [ "$file" != "$destination" ]; then mv -f -- "$file" "$destination" || return 1; fi
   [ -f "$destination" ]
 }
 
@@ -385,8 +404,8 @@ rl_legacy_candidate() {
     [ ! "$prefix.reviewed" -nt "$file" ]
 }
 
-# A numeric .fresh and a matching, unmarked v2 sample can indicate an
-# interrupted old export. Do not guess which rows to exclude on OPEN.
+# A matching, unmarked v2 sample can indicate an interrupted old export,
+# including the first archive of a ledger that predates .fresh.
 rl_check_unmarked() {
   local dir="$1" pr="$2" file="$3" result input="$1/$2.jsonl" reviewed=false
   rl_legacy_candidate "$dir" "$pr" "$file" || return 0
@@ -412,17 +431,23 @@ rl_check_unmarked() {
 # uncommitted stage to the live fold before writing a missing marker.
 rl_check_receipts() {
   local dir="$1" pr="$2" ledger="$3" archive="${1%/*}/findings-yield" at='' file
-  local action="${4:-}" destination="${5:-}"
+  local action="${4:-}" destination="${5:-}" marker digest=''
   [ ! -L "$archive" ] || return 1
   rl_regular_or_absent "$dir/$pr.exported" || return 1
   if [ -f "$dir/$pr.exported" ]; then
-    at=$(rl_marker_line "$dir/$pr.exported") && [[ "$at" =~ $RL_CLOSURE_RE ]] || return 1
+    marker=$(rl_marker_line "$dir/$pr.exported") || return 1
+    at=${marker%% *}
+    [[ "$at" =~ $RL_CLOSURE_RE ]] || return 1
+    if [ "$marker" != "$at" ]; then
+      digest=${marker#* }
+      rl_is_sha256 "$digest" || return 1
+    fi
   fi
   for file in "$archive/$pr-"*.json*; do
     [ -e "$file" ] || [ -L "$file" ] || continue
     if [[ "$file" == *.json ]]; then
       if [ -z "$at$RL_WINDOW" ] && [ -n "$ledger" ] && [ "$action" != inspect ] &&
-        [ -f "$dir/$pr.fresh" ] && { [ -s "$ledger" ] || [ -f "$dir/$pr.reviewed" ]; } &&
+        { [ -s "$ledger" ] || [ -f "$dir/$pr.reviewed" ]; } &&
         [ "$file" != "$destination" ] && [[ "${file##*/}" =~ ^[0-9]+-[0-9]{8}T[0-9]{6}Z\.json$ ]]; then
         rl_check_unmarked "$dir" "$pr" "$file" || return 1
       fi
@@ -442,7 +467,7 @@ rl_check_receipts() {
     rl_check_snapshot "$archive/$pr-${RL_WINDOW//[-:]/}.json" "$pr" "$RL_WINDOW" "$ledger" || return 1
   fi
   if [ -n "$at" ]; then
-    rl_finish_export "$archive" "$pr" "$at" "$ledger" "$action" || return 1
+    rl_finish_export "$archive" "$pr" "$at" "$ledger" "$digest" "$action" || return 1
   fi
   printf '%s' "$at"
 }
@@ -2373,12 +2398,14 @@ cmd_transition() {
 # Read-side helper: repair the tail and fold, under the lock.
 rl_fold_locked() {
   local f="$RL_R_DIR/$RL_R_PR.jsonl"
-  if [ ! -s "$f" ] && ! rl_pruned "$RL_R_DIR" "$RL_R_PR"; then
-    rl_read_window "$RL_R_DIR/$RL_R_PR.fresh" || return 1
-    rl_check_receipts "$RL_R_DIR" "$RL_R_PR" "$f" inspect >/dev/null || return 1
-  fi
   if [ -f "$f" ]; then
     rl_repair_tail "$f" || return 1
+  fi
+  if ! rl_pruned "$RL_R_DIR" "$RL_R_PR"; then
+    rl_read_window "$RL_R_DIR/$RL_R_PR.fresh" || return 1
+    if [ ! -s "$f" ]; then
+      rl_check_receipts "$RL_R_DIR" "$RL_R_PR" "$f" inspect >/dev/null || return 1
+    fi
   fi
   rl_fold_file "$f"
 }
@@ -2480,7 +2507,7 @@ cmd_validate_path() {
 
 # Archive the yield of one closure. Markers beside the ledger:
 #   <pr>.reviewed  observe's head, time and optional window (prior closedAt)
-#   <pr>.exported  the archived closedAt until a writer confirms a reopen
+#   <pr>.exported  the archived closedAt and SHA-256 until a confirmed reopen
 #   <pr>.fresh     creation time or the start of the current yield window
 # Prints one line and returns 0 when nothing needs archiving.
 rl_write_yield() {
@@ -2564,7 +2591,7 @@ rl_write_yield() {
     # the last real archive as the gate so the next live OPEN advances
     # past those transitions, without inventing a clean review here.
     if [ -n "$RL_WINDOW" ]; then
-      rl_atomic_write "$d/$pr.exported" "$RL_WINDOW"$'\n' || return 1
+      rl_record_export "$d/$pr.exported" "$RL_WINDOW" <"$archive/$pr-${RL_WINDOW//[-:]/}.json" || return 1
     fi
     if [ -f "$destination" ]; then
       printf 'already exported: PR #%s\n' "$pr"
@@ -2584,7 +2611,7 @@ rl_write_yield() {
       rl_check_snapshot "$destination" "$pr" "$closed_at" "$ledger" &&
       jq -e --slurpfile prior "$destination" --argjson legacy "$legacy" \
         '$prior[0] == . or ($legacy and $prior[0] == (.v = 1))' <<<"$snapshot" >/dev/null; then
-      rl_atomic_write "$d/$pr.exported" "$closed_at"$'\n' || return 1
+      rl_record_export "$d/$pr.exported" "$closed_at" <"$destination" || return 1
       printf 'already exported: PR #%s\n' "$pr"
       return 0
     fi
@@ -2595,11 +2622,11 @@ rl_write_yield() {
   if [ "$retry_stage" = false ]; then
     rl_atomic_write "$destination.pending" "$snapshot"$'\n' || return 1
   fi
-  rl_atomic_write "$d/$pr.exported" "$closed_at"$'\n' || {
+  rl_record_export "$d/$pr.exported" "$closed_at" <<<"$snapshot" || {
     if [ "$retry_stage" = false ]; then rm -f -- "$destination.pending"; fi
     return 1
   }
-  rl_finish_export "$archive" "$pr" "$closed_at" "$ledger" || return 1
+  rl_check_receipts "$d" "$pr" "$ledger" >/dev/null || return 1
   printf 'exported: PR #%s (%s)\n' "$pr" "$closed_at"
 }
 
@@ -2712,13 +2739,20 @@ cmd_refresh_state() {
 # records the fold could not read; the sidecar exists only for a fold that
 # skipped none, so the fast path reports 0.
 rl_summary_one() {
+  local RL_R_DIR="$1" RL_R_PR="$2"
+  rl_locked "$2" rl_summary_locked "$1" "$2"
+}
+
+rl_summary_locked() {
   local d="$1" pr="$2" p a b fold
   if [ -s "$d/$pr.jsonl" ] && [ -f "$d/$pr.pending" ] && read -r p a b <"$d/$pr.pending" && [[ "$p$a$b" =~ ^[0-9]+$ ]] &&
     [ "$p" = 0 ] && [ "$b" = "$(rl_file_size "$d/$pr.jsonl")" ]; then
+    # A matching cache may have been restored along with a short log.
+    rl_read_window "$d/$pr.fresh" || return 1
     printf '{"pending":0,"attention":%s,"merge_blocking":0,"skipped":0}' "$a"
     return 0
   fi
-  fold=$(rl_read_fold "$pr") || return 1
+  fold=$(rl_fold_locked) || return 1
   printf '%s' "$fold" | jq -c '{pending, attention, merge_blocking, skipped}'
 }
 
