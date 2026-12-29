@@ -65,6 +65,19 @@ function printJson(value) {
 }
 class UsageError extends Error {
 }
+// Only a failure at the argument boundary proves that dispatch never began.
+function parseArgs(config) {
+    try {
+        return (0, node_util_1.parseArgs)(config);
+    }
+    catch (err) {
+        if (err instanceof Error &&
+            err.code?.startsWith('ERR_PARSE_ARGS_')) {
+            throw new UsageError('Invalid CLI arguments. Check option names and values.');
+        }
+        throw err;
+    }
+}
 function requireString(value, flag) {
     if (value === undefined) {
         throw new UsageError(`missing required flag ${flag}`);
@@ -86,7 +99,7 @@ let pendingIdempotencyKey;
 async function dispatch(operation, rest, deps) {
     switch (operation) {
         case 'setup': {
-            const { values } = (0, node_util_1.parseArgs)({
+            const { values } = parseArgs({
                 args: rest,
                 options: { 'install-sdk': { type: 'boolean', default: false } },
                 strict: true,
@@ -97,7 +110,7 @@ async function dispatch(operation, rest, deps) {
             });
         }
         case 'delegate': {
-            const { values } = (0, node_util_1.parseArgs)({
+            const { values } = parseArgs({
                 args: rest,
                 options: {
                     repo: { type: 'string' },
@@ -151,7 +164,7 @@ async function dispatch(operation, rest, deps) {
             });
         }
         case 'follow-up': {
-            const { values } = (0, node_util_1.parseArgs)({
+            const { values } = parseArgs({
                 args: rest,
                 options: {
                     'agent-id': { type: 'string' },
@@ -175,7 +188,7 @@ async function dispatch(operation, rest, deps) {
             });
         }
         case 'list': {
-            const { values } = (0, node_util_1.parseArgs)({
+            const { values } = parseArgs({
                 args: rest,
                 options: {
                     cursor: { type: 'string' },
@@ -192,7 +205,7 @@ async function dispatch(operation, rest, deps) {
             });
         }
         case 'status': {
-            const { values } = (0, node_util_1.parseArgs)({
+            const { values } = parseArgs({
                 args: rest,
                 options: {
                     'agent-id': { type: 'string' },
@@ -212,7 +225,7 @@ async function dispatch(operation, rest, deps) {
             });
         }
         case 'cancel': {
-            const { values } = (0, node_util_1.parseArgs)({
+            const { values } = parseArgs({
                 args: rest,
                 options: {
                     'run-id': { type: 'string' },
@@ -231,7 +244,7 @@ async function dispatch(operation, rest, deps) {
             });
         }
         case 'archive': {
-            const { values } = (0, node_util_1.parseArgs)({
+            const { values } = parseArgs({
                 args: rest,
                 options: {
                     'agent-id': { type: 'string' },
@@ -249,7 +262,7 @@ async function dispatch(operation, rest, deps) {
             });
         }
         case 'unarchive': {
-            const { values } = (0, node_util_1.parseArgs)({
+            const { values } = parseArgs({
                 args: rest,
                 options: {
                     'agent-id': { type: 'string' },
@@ -265,7 +278,7 @@ async function dispatch(operation, rest, deps) {
             });
         }
         case 'artifacts': {
-            const { values } = (0, node_util_1.parseArgs)({
+            const { values } = parseArgs({
                 args: rest,
                 options: {
                     'agent-id': { type: 'string' },
@@ -285,7 +298,7 @@ async function dispatch(operation, rest, deps) {
             });
         }
         case 'usage': {
-            const { values } = (0, node_util_1.parseArgs)({
+            const { values } = parseArgs({
                 args: rest,
                 options: { 'agent-id': { type: 'string' } },
                 strict: true,

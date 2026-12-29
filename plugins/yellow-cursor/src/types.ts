@@ -17,7 +17,8 @@ export interface RunGitBranch {
 export interface AdapterRun {
   readonly id: string;
   readonly agentId: string;
-  readonly status: RunStatus;
+  /** Reads may observe an unfamiliar SDK status. Sends require a known one. */
+  readonly status: RunStatus | 'unknown';
   readonly requestId?: string;
   readonly result?: string;
   readonly errorMessage?: string;

@@ -10,7 +10,15 @@ import * as fs from 'node:fs';
 
 import { hasEnvApiKey, type CredentialSource } from './config.js';
 import { resolveArtifactDownloadDir } from './config.js';
-import { AdapterError, AppErrorException, throwAppError } from './errors.js';
+import {
+  AdapterError,
+  AppErrorException,
+  makeAppError,
+  throwAppError,
+  toAppError,
+  type CursorAppError,
+  type RunReference,
+} from './errors.js';
 import {
   installSdk,
   probeSdkResolutionState,
@@ -73,65 +81,112 @@ function nowIso(deps: RuntimeDeps): string {
   return new Date(deps.clock.now()).toISOString();
 }
 
-async function withRetry<T>(
-  fn: () => Promise<T>,
-  clock: Clock,
-  maxRetries = 2,
-  baseDelayMs = 500
-): Promise<T> {
-  let attempt = 0;
-  for (;;) {
-    try {
-      return await fn();
-    } catch (err) {
-      if (
-        err instanceof AdapterError &&
-        err.isRetryable &&
-        attempt < maxRetries
-      ) {
-        const delay = baseDelayMs * 2 ** attempt;
-        attempt += 1;
-        await clock.sleep(delay);
-        continue;
-      }
-      throw err;
-    }
+/** A send can be confirmed before the server's agent ID is known. */
+interface SendReceipt extends RunReference {
+  readonly requestId?: string;
+}
+
+function sendReceipt(run: AdapterRun, agentId?: string): SendReceipt {
+  return {
+    runId: run.id,
+    ...(run.requestId !== undefined ? { requestId: run.requestId } : {}),
+    ...(agentId !== undefined ? { agentId } : {}),
+  };
+}
+
+/** Keep the first error and any confirmed IDs even when recovery cannot write. */
+function reportSendFailure(
+  err: unknown,
+  accepted: SendReceipt | undefined,
+  writeFailed: boolean
+): never {
+  if (!accepted && !writeFailed) throw err;
+  const original = toAppError(err);
+  const advice = accepted
+    ? 'Cursor accepted the run. Match the run ID to the original agent. Do not resend.'
+    : original.recoveryAction;
+  const error: CursorAppError = {
+    ...original,
+    // An I/O failure after acceptance is not a malformed SDK response.
+    code:
+      accepted && !(err instanceof AppErrorException)
+        ? 'CURSOR_UNKNOWN_OUTCOME'
+        : original.code,
+    ...accepted,
+    retryable: accepted ? false : original.retryable,
+    recoveryAction: writeFailed
+      ? `Could not save the local record. ${advice}`
+      : advice,
+  };
+  throw new AppErrorException(error);
+}
+
+function unknownOutcome(
+  first: AdapterError,
+  last: unknown,
+  provisionalId?: string
+): AppErrorException {
+  // A later incomplete reply may name the run, but cannot erase the first
+  // ambiguous request ID or prove a client-generated agent ID is usable.
+  const run = last instanceof AdapterError ? last.run : undefined;
+  const ids = run && run.agentId === provisionalId ? { runId: run.runId } : run;
+  const error: CursorAppError = {
+    ...makeAppError('CURSOR_UNKNOWN_OUTCOME', first.message),
+    ...(first.requestId !== undefined ? { requestId: first.requestId } : {}),
+    ...(ids
+      ? { ...ids, recoveryAction: 'Check the original run ID before retrying.' }
+      : {}),
+  };
+  return new AppErrorException(error);
+}
+
+function ambiguousSendError(err: unknown): AdapterError | undefined {
+  if (
+    err instanceof AdapterError &&
+    (err.kind === 'service_unavailable' ||
+      err.kind === 'malformed_response' ||
+      err.kind === 'unknown')
+  ) {
+    return err;
   }
+  return undefined;
+}
+
+function sendRetryDelayMs(err: unknown, attempt: number): number | undefined {
+  const maxRetries = 2;
+  const baseDelayMs = 500;
+  if (err instanceof AdapterError && err.isRetryable && attempt < maxRetries) {
+    return baseDelayMs * 2 ** attempt;
+  }
+  return undefined;
 }
 
 /**
- * send() is the real create/auth point for cloud agents (create() is lazy).
- * A retryable failure here is safe to retry (same idempotencyKey dedups
- * server-side); after retries are exhausted, an ambiguous failure kind
- * (network/malformed/unknown — we can't tell if the run was actually
- * created) is reported as CURSOR_UNKNOWN_OUTCOME rather than its normal
- * code, so the caller knows to reconcile instead of assuming failure.
+ * Cloud creation happens at send(). Reuse the key on every retry. A later
+ * refusal only describes that attempt, so it cannot rule out an earlier
+ * dispatch. A successful response resolves the whole operation.
  */
 async function sendWithOutcomeTracking(
   handle: AdapterAgentHandle,
   prompt: string,
   idempotencyKey: string,
-  clock: Clock
+  clock: Clock,
+  provisionalId?: string
 ): Promise<AdapterRun> {
-  try {
-    return await withRetry(
-      () => handle.send(prompt, { idempotencyKey }),
-      clock
-    );
-  } catch (err) {
-    if (
-      err instanceof AdapterError &&
-      (err.kind === 'service_unavailable' ||
-        err.kind === 'malformed_response' ||
-        err.kind === 'unknown')
-    ) {
-      return throwAppError(
-        'CURSOR_UNKNOWN_OUTCOME',
-        err.message,
-        err.requestId !== undefined ? { requestId: err.requestId } : {}
-      );
+  let ambiguous: AdapterError | undefined;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await handle.send(prompt, { idempotencyKey });
+    } catch (err) {
+      ambiguous ??= ambiguousSendError(err);
+      const delay = sendRetryDelayMs(err, attempt);
+      if (delay !== undefined) {
+        await clock.sleep(delay);
+        continue;
+      }
+      if (ambiguous) throw unknownOutcome(ambiguous, err, provisionalId);
+      throw err;
     }
-    throw err;
   }
 }
 
@@ -412,11 +467,9 @@ export async function delegate(
     await upsertRecordUnderLock(deps.stateFilePath, reservation);
   });
 
-  // Hoisted so the catch block can tell "createAgent() itself failed" (handle
-  // never assigned) apart from "createAgent() succeeded but send() failed"
-  // (handle assigned) — both must terminal-mark the reservation, but only the
-  // latter has an agentId to record.
+  // Keep the confirmed IDs for reconciliation if the local update fails.
   let handle: AdapterAgentHandle | undefined;
+  let accepted: SendReceipt | undefined;
   try {
     handle = await deps.adapter.createAgent({
       repoUrl,
@@ -429,22 +482,23 @@ export async function delegate(
       handle,
       prompt,
       idempotencyKey,
-      deps.clock
+      deps.clock,
+      handle.agentId
     );
+    accepted = sendReceipt(run);
     const canonicalAgentId = await resolveCanonicalAgentId(
       deps,
       handle.agentId,
       run,
       idempotencyKey
     );
+    accepted = { ...accepted, agentId: canonicalAgentId };
     const branch = run.branches[0];
     await upsertRecord(deps.stateFilePath, {
       ...reservation,
-      agentId: canonicalAgentId,
-      runId: run.id,
+      ...accepted,
       status: run.status,
       updatedAt: nowIso(deps),
-      ...(run.requestId !== undefined ? { requestId: run.requestId } : {}),
       ...(branch?.branch !== undefined ? { targetBranch: branch.branch } : {}),
       ...(branch?.prUrl !== undefined ? { prUrl: branch.prUrl } : {}),
     });
@@ -462,23 +516,26 @@ export async function delegate(
       ...(model !== undefined ? { model } : {}),
     };
   } catch (err) {
-    const failedStatus =
-      err instanceof AppErrorException &&
-      err.appError.code === 'CURSOR_UNKNOWN_OUTCOME'
-        ? 'unknown'
-        : 'error';
-    // Terminal-mark the reservation regardless of WHERE it failed — a
-    // createAgent() failure never got an agentId; a send() failure did.
-    // Either way this makes the idempotencyKey non-terminal-free so a
-    // same-key retry is allowed instead of permanently hitting
-    // CURSOR_DUPLICATE_LAUNCH against a reservation nothing will ever advance.
-    await upsertRecord(deps.stateFilePath, {
-      ...reservation,
-      ...(handle !== undefined ? { agentId: handle.agentId } : {}),
-      status: failedStatus,
-      updatedAt: nowIso(deps),
-    });
-    throw err;
+    // Only a definite refusal frees the key for a new launch.
+    const failure = toAppError(err);
+    const uncertain = failure.code === 'CURSOR_UNKNOWN_OUTCOME';
+    const agentId =
+      failure.runId !== undefined ? failure.agentId : handle?.agentId;
+    try {
+      await upsertRecord(deps.stateFilePath, {
+        ...reservation,
+        ...(accepted ?? (agentId !== undefined ? { agentId } : {})),
+        ...(failure.runId !== undefined ? { runId: failure.runId } : {}),
+        ...(uncertain && failure.requestId !== undefined
+          ? { requestId: failure.requestId }
+          : {}),
+        status: accepted || uncertain ? 'unknown' : 'error',
+        updatedAt: nowIso(deps),
+      });
+    } catch {
+      return reportSendFailure(err, accepted, true);
+    }
+    return reportSendFailure(err, accepted, false);
   }
 }
 
@@ -534,7 +591,7 @@ async function resolveCanonicalAgentId(
   }
   return throwAppError(
     'CURSOR_UNKNOWN_OUTCOME',
-    'launch succeeded but the canonical agent id could not be resolved; run list or status --reconcile.'
+    'launch succeeded but the canonical agent id could not be resolved.'
   );
 }
 
@@ -598,21 +655,24 @@ export async function followUp(
   );
   const branch = run.branches[0];
 
-  const index = await readHealthyIndex(deps.stateFilePath);
-  const existing = findByAgentId(index, agentId);
-  await upsertRecord(deps.stateFilePath, {
-    repository: info.repository ?? existing?.repository ?? '',
-    idempotencyKey,
-    createdAt: existing?.createdAt ?? nowIso(deps),
-    ...existing,
-    agentId,
-    runId: run.id,
-    status: run.status,
-    updatedAt: nowIso(deps),
-    ...(run.requestId !== undefined ? { requestId: run.requestId } : {}),
-    ...(branch?.branch !== undefined ? { targetBranch: branch.branch } : {}),
-    ...(branch?.prUrl !== undefined ? { prUrl: branch.prUrl } : {}),
-  });
+  const accepted = sendReceipt(run, agentId);
+  try {
+    const index = await readHealthyIndex(deps.stateFilePath);
+    const existing = findByAgentId(index, agentId);
+    await upsertRecord(deps.stateFilePath, {
+      repository: info.repository ?? existing?.repository ?? '',
+      idempotencyKey,
+      createdAt: existing?.createdAt ?? nowIso(deps),
+      ...existing,
+      ...accepted,
+      status: run.status,
+      updatedAt: nowIso(deps),
+      ...(branch?.branch !== undefined ? { targetBranch: branch.branch } : {}),
+      ...(branch?.prUrl !== undefined ? { prUrl: branch.prUrl } : {}),
+    });
+  } catch (err) {
+    return reportSendFailure(err, accepted, true);
+  }
 
   return {
     operation: 'follow-up',

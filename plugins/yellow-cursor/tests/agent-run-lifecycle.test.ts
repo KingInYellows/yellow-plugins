@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AdapterError, toAppError } from '../src/errors.js';
 import {
@@ -11,15 +11,20 @@ import {
   delegate,
   followUp,
   list,
+  status,
   unarchive,
   type RuntimeDeps,
 } from '../src/runtime.js';
+import { CursorSdkAdapter } from '../src/sdk-adapter.js';
+import { resolveSdk } from '../src/sdk-resolver.js';
 
 import {
   FakeSdkAdapter,
   makeFakeClock,
   resetFakeSdkSequence,
 } from './fake-sdk.js';
+
+vi.mock('../src/sdk-resolver.js', () => ({ resolveSdk: vi.fn() }));
 
 let tmpDir: string;
 let deps: RuntimeDeps;
@@ -92,6 +97,70 @@ describe('create-lazy / send-real semantics', () => {
     // The agent WAS minted server-side even though the operation is reported as a failure.
     expect(adapter.agents.has('bc-lazy-created')).toBe(true);
   });
+});
+
+describe('SDK run status reads', () => {
+  const agentId = 'bc-deadbeef-0001';
+  const runId = 'run-reader';
+  const idempotencyKey = 'reader-key';
+
+  it.each([
+    ['queued', 'unknown'],
+    [undefined, 'unknown'],
+    ['running', 'running'],
+  ])(
+    'keeps status and confirmed cancel usable with SDK status %s',
+    async (runStatus, expected) => {
+      const cancelRun = vi.fn();
+      const sdk = {
+        Agent: {
+          get: async () => ({
+            agentId,
+            runtime: 'cloud',
+            status: 'running',
+            metadata: { yellowIdempotencyKey: idempotencyKey },
+          }),
+          getRun: async () => ({ id: runId, agentId, status: runStatus }),
+          cancelRun,
+        },
+      };
+      vi.mocked(resolveSdk).mockReturnValue(
+        sdk as unknown as ReturnType<typeof resolveSdk>
+      );
+      const ctx = { ...deps, adapter: new CursorSdkAdapter(tmpDir) };
+      const ids = { agentId, runId };
+      const result = await status(ctx, { ...ids, reconcile: true });
+      expect(result.run).toMatchObject({ id: runId, status: expected });
+
+      await expect(cancel(ctx, { ...ids, yes: false })).rejects.toMatchObject({
+        appError: { code: 'CURSOR_CONFIRMATION_REQUIRED' },
+      });
+      expect(cancelRun).not.toHaveBeenCalled();
+      await expect(cancel(ctx, { ...ids, yes: true })).resolves.toMatchObject({
+        alreadyTerminal: false,
+        status: expected,
+      });
+      expect(cancelRun).toHaveBeenCalledTimes(1);
+      expect(cancelRun).toHaveBeenCalledWith(runId, {
+        runtime: 'cloud',
+        agentId,
+      });
+
+      await expect(
+        delegate(ctx, {
+          repoUrl: 'https://github.com/org/repo',
+          prompt: 'retry',
+          idempotencyKey,
+          maxActive: 3,
+          yes: true,
+          dryRun: false,
+          autoCreatePr: true,
+        })
+      ).rejects.toMatchObject({
+        appError: { code: 'CURSOR_DUPLICATE_LAUNCH' },
+      });
+    }
+  );
 });
 
 describe('cancel TOCTOU re-fetch', () => {

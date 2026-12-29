@@ -32,7 +32,7 @@ if [ "${NODE_OUT+x}" ]; then
   printf '%s' "$NODE_OUT"
 else
   response_key=k1
-  fields='"agentId":"bc-1","runId":"run-1"'
+  fields='"agentId":"bc-1","runId":"run-1","status":"running"'
   previous=
   for arg in "$@"; do
     if [ "$previous" = --idempotency-key ]; then response_key=$arg; fi
@@ -197,7 +197,7 @@ pause_cli() {
   [ -e "$NODE_ARGS.ready" ]
 }
 
-@test "two first follow-ups cannot pick different keys and both send" {
+assert_single_follow_up() {
   pause_cli key follow-up --yes --agent-id bc-1
   # A second caller that gets through would keep the file on an unknown outcome.
   NODE_KEY=gen-2 NODE_OUT='' NODE_EXIT=137 run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1
@@ -208,6 +208,56 @@ pause_cli() {
   [ "$status" -eq 1 ]
   [[ "$output" == *'another call'* ]]
   [ ! -e "${FILE%/*}" ]
+}
+
+@test "two first follow-ups cannot pick different keys and both send" {
+  assert_single_follow_up
+}
+
+@test "only one follow-up sends even when mkdir reports success to both contenders" {
+  # Model a second success for the same lock directory, as in the uutils race.
+  REAL_MKDIR=$(command -v mkdir)
+  export REAL_MKDIR
+  cat >"$BATS_TEST_TMPDIR/bin/mkdir" <<'SH'
+#!/bin/sh
+case "$2" in */lock) [ ! -d "$2" ] || exit 0 ;; esac
+exec "$REAL_MKDIR" "$@"
+SH
+  chmod +x "$BATS_TEST_TMPDIR/bin/mkdir"
+  assert_single_follow_up
+}
+
+@test "an in-flight follow-up also excludes a competing dry run" {
+  pause_cli key follow-up --yes --agent-id bc-1
+  run bash "$SCRIPT" delegate "$FILE" --dry-run
+  : >"$NODE_ARGS.go"
+  wait "$first"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'another call'* ]]
+  [ "$(cat "$NODE_ARGS.calls")" = --idempotency-key=gen-1 ]
+}
+
+@test "a numbered directory lock from an older helper still protects the draft" {
+  local dir=${FILE%/*}
+  echo go >"$FILE"
+  mkdir -p "$dir/lock/123"
+  run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1
+  [ "$status" -eq 1 ]
+  run bash "$SCRIPT" discard "$FILE"
+  [ "$status" -eq 1 ]
+  [ -d "$dir/lock/123" ] && [ -s "$FILE" ] && [ ! -e "$NODE_ARGS" ]
+}
+
+@test "a replaced owner file stops the first caller without releasing its replacement" {
+  local dir=${FILE%/*} result=0
+  pause_cli key follow-up --yes --agent-id bc-1
+  mv "$dir/lock" old-lock
+  echo replacement >"$dir/lock"
+  : >"$NODE_ARGS.go"
+  wait "$first" || result=$?
+  [ "$result" -eq 1 ]
+  [ "$(cat "$dir/lock")" = replacement ]
+  [ ! -e "$dir/key" ] && [ -s "$FILE" ] && [ ! -e "$NODE_ARGS" ]
 }
 
 @test "a follow-up that lost its lock cannot save a key, send or release the new lock" {
@@ -293,6 +343,48 @@ pause_cli() {
   [ -s "$FILE" ]
 }
 
+@test "a failed first key write leaves the same draft available for a retry" {
+  local dir=${FILE%/*}
+  echo go >"$FILE"
+  mkdir "$dir/key.new"
+  run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1
+  [ "$status" -eq 2 ]
+  [[ "$output" == *'nothing was sent'* ]]
+  [ ! -e "$NODE_ARGS" ] && [ -s "$FILE" ]
+  rmdir "$dir/key.new"
+  [ ! -e "$dir/key" ] && [ ! -e "$dir/plan" ]
+  run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1
+  [ "$status" -eq 0 ]
+  [ "$(wc -l <"$NODE_ARGS.calls")" -eq 1 ]
+}
+
+@test "a failed key or plan rename preserves the original launch preview" {
+  local dir=${FILE%/*} name
+  echo go >"$FILE"
+  run bash "$SCRIPT" delegate "$FILE" --dry-run
+  [ "$status" -eq 0 ]
+  cp "$dir/plan" preview
+  rm "$NODE_ARGS"
+  REAL_MV=$(command -v mv)
+  export REAL_MV
+  cat >"$BATS_TEST_TMPDIR/bin/mv" <<'SH'
+#!/bin/bash
+[[ "${!#}" != "$FAIL_DEST" ]] || exit 1
+exec "$REAL_MV" "$@"
+SH
+  chmod +x "$BATS_TEST_TMPDIR/bin/mv"
+  for name in key plan; do
+    FAIL_DEST="$dir/$name" run bash "$SCRIPT" delegate "$FILE" --yes --idempotency-key k1
+    [ "$status" -eq 2 ]
+    [ ! -e "$NODE_ARGS" ] && [ ! -e "$dir/key" ]
+    [ ! -e "$dir/key.new" ] && [ ! -e "$dir/plan.new" ]
+    cmp preview "$dir/plan"
+  done
+  run bash "$SCRIPT" delegate "$FILE" --yes --idempotency-key k1
+  [ "$status" -eq 0 ]
+  [ ! -e "$dir" ]
+}
+
 @test "a follow-up retry must reuse the key of the failed try" {
   printf 'go on\n' >"$FILE"
   # A malformed key is refused and not saved.
@@ -309,6 +401,30 @@ pause_cli() {
   [[ "$(tr '\0' ' ' <"$NODE_ARGS")" == *--idempotency-key=next* ]]
   [ "$status" -eq 0 ]
   [ ! -e "${FILE%/prompt.txt}" ]
+}
+
+@test "an ambiguous key cannot strand a draft before dispatch" {
+  local dir=${FILE%/*} value
+  echo go >"$FILE"
+  for value in '--test' '-x' '--yes' ''; do
+    run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1 --idempotency-key "$value"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *'--idempotency-key='* && "$output" != *'OUTCOME UNKNOWN'* ]]
+  done
+  run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1 --idempotency-key
+  [ "$status" -eq 2 ]
+  run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1 --idempotency-key=
+  [ "$status" -eq 2 ]
+  [ ! -e "$NODE_ARGS" ] && [ ! -e "$dir/key" ] && [ ! -e "$dir/plan" ]
+  [ "$(cat "$FILE")" = go ]
+
+  NODE_OUT='' NODE_EXIT=137 run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1 --idempotency-key=--test
+  [ "$status" -eq 137 ]
+  [[ "$output" == *"OUTCOME UNKNOWN"*"--idempotency-key='--test'"* ]]
+  run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1
+  [ "$status" -eq 0 ]
+  [ "$(cat "$NODE_ARGS.calls")" = $'--idempotency-key=--test\n--idempotency-key=--test' ]
+  [ ! -e "$dir" ]
 }
 
 @test "a follow-up retry must keep the agent and the prompt" {
@@ -343,6 +459,84 @@ pause_cli() {
   [ ! -e "$dir/plan" ]
   [ "$(cat "$dir/key")" = old-key ]
   [ "$(cat "$FILE")" = edited ]
+}
+
+@test "a changed saved key cannot replay a retained follow-up" {
+  local dir=${FILE%/*}
+  echo original >"$FILE"
+  NODE_OUT='' NODE_EXIT=137 run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1 --idempotency-key=original-key
+  [ "$status" -eq 137 ]
+  cp "$dir/plan" expected
+  echo orig >"$dir/key"
+  run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1
+  [ "$status" -eq 2 ]
+  [[ "$output" == *'key'*'Reconcile'* ]]
+  [ "$(cat "$dir/key")" = orig ]
+  [ "$(cat "$FILE")" = original ]
+  [ "$(wc -l <"$NODE_ARGS.calls")" -eq 1 ]
+  cmp expected "$dir/plan"
+}
+
+@test "a missing key cannot let a preview replace the prior follow-up plan" {
+  local dir=${FILE%/*}
+  echo original >"$FILE"
+  NODE_OUT='' NODE_EXIT=137 run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1
+  [ "$status" -eq 137 ]
+  cp "$dir/plan" expected
+  rm "$dir/key" "$NODE_ARGS"
+  run bash "$SCRIPT" delegate "$FILE" --dry-run --repo r
+  [ "$status" -eq 2 ]
+  [[ "$output" == *'missing saved key'* ]]
+  [ ! -e "$NODE_ARGS" ] && [ ! -e "$dir/key" ]
+  cmp expected "$dir/plan"
+}
+
+@test "a matching follow-up plan from before keys were included still permits a retry" {
+  local dir=${FILE%/*}
+  echo original >"$FILE"
+  echo old-key >"$dir/key"
+  { echo '--agent-id=bc-1'; cksum <"$FILE"; } >"$dir/plan"
+  run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-2
+  [ "$status" -eq 2 ]
+  [ ! -e "$NODE_ARGS" ]
+  run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1
+  [ "$status" -eq 0 ]
+  [ "$(cat "$NODE_ARGS.calls")" = --idempotency-key=old-key ]
+  [ ! -e "$dir" ]
+}
+
+@test "a lost launch key cannot turn an attempted send into an unused preview" {
+  local dir=${FILE%/*}
+  echo original >"$FILE"
+  run bash "$SCRIPT" delegate "$FILE" --dry-run --repo r
+  [ "$status" -eq 0 ]
+  run bash "$SCRIPT" delegate "$FILE" --dry-run --repo r --model changed
+  [ "$status" -eq 0 ]
+  NODE_OUT='' NODE_EXIT=137 run bash "$SCRIPT" delegate "$FILE" --yes --repo r --model changed --idempotency-key k1
+  [ "$status" -eq 137 ]
+  cp "$dir/plan" expected
+  rm "$dir/key" "$NODE_ARGS"
+  run bash "$SCRIPT" delegate "$FILE" --dry-run --repo r --idempotency-key other
+  [ "$status" -eq 2 ]
+  [[ "$output" == *'missing saved key'* ]]
+  run bash "$SCRIPT" delegate "$FILE" --yes --repo r --model changed --idempotency-key k1
+  [ "$status" -eq 2 ]
+  [ ! -e "$NODE_ARGS" ] && [ ! -e "$dir/key" ]
+  cmp expected "$dir/plan"
+}
+
+@test "an old launch preview can only be confirmed with the original key and options" {
+  local dir=${FILE%/*}
+  echo original >"$FILE"
+  { echo old-key; echo '--repo=r'; cksum <"$FILE"; } >"$dir/plan"
+  run bash "$SCRIPT" delegate "$FILE" --dry-run --repo r --idempotency-key other
+  [ "$status" -eq 2 ]
+  run bash "$SCRIPT" delegate "$FILE" --yes --repo r --idempotency-key other
+  [ "$status" -eq 2 ]
+  [ ! -e "$NODE_ARGS" ]
+  run bash "$SCRIPT" delegate "$FILE" --yes --repo r --idempotency-key old-key
+  [ "$status" -eq 0 ]
+  [ ! -e "$dir" ]
 }
 
 @test "a broken saved key cannot turn a retry into a first send" {
@@ -400,6 +594,56 @@ pause_cli() {
   [ -s "$FILE" ]
 }
 
+@test "a busy agent cannot settle an earlier follow-up after a lost response" {
+  local dir=${FILE%/*} busy='{"ok":false,"operation":"follow-up","error":{"code":"CURSOR_AGENT_BUSY"}}'
+  echo go >"$FILE"
+  NODE_OUT='' NODE_EXIT=137 run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1
+  [ "$status" -eq 137 ]
+  [[ "$output" == *'OUTCOME UNKNOWN'* ]]
+  cp "$dir/plan" expected
+  NODE_OUT=$busy NODE_EXIT=1 run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'CURSOR_AGENT_BUSY'*'OUTCOME UNKNOWN'*'earlier attempt'*"'gen-1'"* ]]
+  [ "$(cat "$NODE_ARGS.calls")" = $'--idempotency-key=gen-1\n--idempotency-key=gen-1' ]
+  [ "$(cat "$dir/key")" = gen-1 ] && [ "$(cat "$FILE")" = go ]
+  cmp expected "$dir/plan"
+
+  run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1
+  [ "$status" -eq 0 ]
+  [[ "$output" != *'OUTCOME UNKNOWN'* ]]
+  [ ! -e "$dir" ]
+}
+
+@test "a duplicate launch cannot settle an earlier launch with an unknown outcome" {
+  local dir=${FILE%/*}
+  echo go >"$FILE"
+  run bash "$SCRIPT" delegate "$FILE" --dry-run --repo r
+  [ "$status" -eq 0 ]
+  NODE_OUT='{"ok":false,"operation":"delegate","error":{"code":"CURSOR_UNKNOWN_OUTCOME"}}' NODE_EXIT=1 \
+    run bash "$SCRIPT" delegate "$FILE" --yes --repo r --idempotency-key=k1
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'OUTCOME UNKNOWN'* ]]
+  cp "$dir/plan" expected
+  NODE_OUT='{"ok":false,"operation":"delegate","error":{"code":"CURSOR_DUPLICATE_LAUNCH"}}' NODE_EXIT=1 \
+    run bash "$SCRIPT" delegate "$FILE" --yes --repo r
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'CURSOR_DUPLICATE_LAUNCH'*'OUTCOME UNKNOWN'*'earlier attempt'*"'k1'"* ]]
+  [ "$(cat "$NODE_ARGS.calls")" = $'none\n--idempotency-key=k1\n--idempotency-key=k1' ]
+  [ "$(cat "$dir/key")" = k1 ] && [ "$(cat "$FILE")" = go ]
+  cmp expected "$dir/plan"
+}
+
+@test "a usage error on a legacy retry leaves only the earlier attempt uncertain" {
+  local dir=${FILE%/*}
+  echo go >"$FILE"
+  echo old-key >"$dir/key"
+  { echo '--agent-id=bc-1'; cksum <"$FILE"; } >"$dir/plan"
+  NODE_OUT='' NODE_ERR='bad flag' NODE_EXIT=2 run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1
+  [ "$status" -eq 2 ]
+  [[ "$output" == *'bad flag'*'OUTCOME UNKNOWN'*'earlier attempt'*"'old-key'"* ]]
+  [ "$(cat "$dir/key")" = old-key ] && [ -s "$dir/plan" ] && [ -s "$FILE" ]
+}
+
 @test "a post-send state failure or opaque CLI error must be reconciled" {
   echo go >"$FILE"
   local code
@@ -447,17 +691,32 @@ pause_cli() {
   [ ! -e "$dir" ]
 }
 
+@test "an incomplete successful run cannot erase the retry plan" {
+  local reply dir=${FILE%/*}
+  echo go >"$FILE"
+  for reply in \
+    '{"ok":true,"operation":"follow-up","idempotencyKey":"gen-1","agentId":"bc-1","status":"running"}' \
+    '{"ok":true,"operation":"follow-up","idempotencyKey":"gen-1","agentId":"bc-1","runId":"run-1"}'; do
+    NODE_OUT=$reply run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1
+    [ "$status" -eq 1 ]
+    [[ "$output" == *'OUTCOME UNKNOWN'* ]]
+    [[ "$output" != *'"ok":true'* ]]
+    [ -s "$dir/key" ] && [ -s "$dir/plan" ] && [ -s "$FILE" ]
+  done
+}
+
 @test "a success for another operation, mode or key cannot erase the retry plan" {
   echo go >"$FILE"
   local dir=${FILE%/*} reply
   for reply in '{"ok":true}' \
-    '{"ok":true,"operation":"follow-up","idempotencyKey":"gen-1"}' \
-    '{"ok":true,"operation":"delegate","idempotencyKey":"gen-1","agentId":"bc-1"}' \
-    '{"ok":true,"operation":"follow-up","idempotencyKey":"wrong","agentId":"bc-1"}' \
-    '{"ok":true,"operation":"follow-up","idempotencyKey":"gen-1","dryRun":true}'; do
+    '{"ok":true,"operation":"follow-up","idempotencyKey":"gen-1","runId":"run-1","status":"running"}' \
+    '{"ok":true,"operation":"delegate","idempotencyKey":"gen-1","agentId":"bc-1","runId":"run-1","status":"running"}' \
+    '{"ok":true,"operation":"follow-up","idempotencyKey":"wrong","agentId":"bc-1","runId":"run-1","status":"running"}' \
+    '{"ok":true,"operation":"follow-up","idempotencyKey":"gen-1","agentId":"bc-1","runId":"run-1","status":"running","dryRun":true}'; do
     NODE_OUT=$reply run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1
     [ "$status" -eq 1 ]
     [[ "$output" == *'OUTCOME UNKNOWN'*"'gen-1'"* ]]
+    [[ "$output" != *'"ok":true'* ]]
     [ "$(cat "$dir/key")" = gen-1 ]
     [ -s "$dir/plan" ] && [ -s "$FILE" ]
   done
@@ -483,6 +742,23 @@ pause_cli() {
   [ "$status" -eq 2 ]
   [[ "$output" != *"$sample"* && "$output" == *'without --idempotency-key'* ]]
   [ ! -e "${FILE%/*}/plan" ]
+}
+
+@test "a broken redactor is an installation error and cannot replace a key" {
+  local dir=${FILE%/*}
+  echo go >"$FILE"
+  REAL_NODE="$BATS_TEST_TMPDIR/missing" run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'installation'* && "$output" != *'gen-1'* ]]
+  [ ! -e "$NODE_ARGS" ] && [ ! -e "$dir/key" ] && [ ! -e "$dir/plan" ]
+  NODE_OUT='' NODE_EXIT=137 run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1
+  [ "$status" -eq 137 ]
+  rm "$NODE_ARGS"
+  REAL_NODE="$BATS_TEST_TMPDIR/missing" run bash "$SCRIPT" follow-up "$FILE" --yes --agent-id bc-1
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'installation'* && "$output" != *'gen-1'* ]]
+  [ "$(cat "$dir/key")" = gen-1 ]
+  [ -s "$FILE" ] && [ -s "$dir/plan" ] && [ ! -e "$NODE_ARGS" ]
 }
 
 @test "a saved key now subject to redaction is never printed or replaced" {

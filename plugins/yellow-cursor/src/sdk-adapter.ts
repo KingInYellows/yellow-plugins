@@ -38,6 +38,7 @@ import type {
 type CursorSdkModule = typeof import('@cursor/sdk');
 
 function classifySdkError(err: unknown, sdk: CursorSdkModule): AdapterError {
+  if (err instanceof AdapterError) return err;
   const requestId =
     err instanceof sdk.CursorSdkError ? err.requestId : undefined;
   const isRetryable =
@@ -79,28 +80,61 @@ function classifySdkError(err: unknown, sdk: CursorSdkModule): AdapterError {
   });
 }
 
-function toRunStatus(status: string): RunStatus {
-  if (
+function isRunStatus(status: unknown): status is RunStatus {
+  return (
     status === 'running' ||
     status === 'finished' ||
     status === 'error' ||
     status === 'cancelled'
-  ) {
-    return status;
-  }
-  return 'error';
+  );
 }
 
-function toAdapterRun(run: SdkRun): AdapterRun {
+function hasId(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+type RunSource = 'send' | 'getRun';
+
+function invalidRun(run: SdkRun): AdapterError {
+  const agent = hasId(run?.agentId) ? { agentId: run.agentId } : {};
+  return new AdapterError(
+    'malformed_response',
+    'Cursor returned a run without a valid run ID or status.',
+    {
+      ...(typeof run?.requestId === 'string'
+        ? { requestId: run.requestId }
+        : {}),
+      ...(hasId(run?.id) ? { run: { runId: run.id, ...agent } } : {}),
+    }
+  );
+}
+
+function runIdentity(
+  run: SdkRun,
+  source: RunSource
+): Pick<AdapterRun, 'id' | 'agentId' | 'status'> {
+  // Keep unfamiliar read statuses non-terminal so cancellation stays available.
+  // Only a recognized status can confirm a send.
+  const status = isRunStatus(run?.status) ? run.status : 'unknown';
+  if (!hasId(run?.id) || (source === 'send' && status === 'unknown')) {
+    throw invalidRun(run);
+  }
+  return {
+    id: run.id,
+    agentId: hasId(run.agentId) ? run.agentId : '',
+    status,
+  };
+}
+
+function toAdapterRun(run: SdkRun, source: RunSource): AdapterRun {
+  const identity = runIdentity(run, source);
   const branches = (run.git?.branches ?? []).map((branch) => ({
     repoUrl: branch.repoUrl,
     ...(branch.branch !== undefined ? { branch: branch.branch } : {}),
     ...(branch.prUrl !== undefined ? { prUrl: branch.prUrl } : {}),
   }));
   return {
-    id: run.id,
-    agentId: run.agentId,
-    status: toRunStatus(run.status),
+    ...identity,
     branches,
     ...(run.requestId !== undefined ? { requestId: run.requestId } : {}),
     ...(run.result !== undefined ? { result: run.result } : {}),
@@ -172,7 +206,7 @@ function wrapHandle(agent: SDKAgent, sdk: CursorSdkModule): AdapterAgentHandle {
         const run = await agent.send(message, {
           idempotencyKey: options.idempotencyKey,
         });
-        return toAdapterRun(run);
+        return toAdapterRun(run, 'send');
       } catch (err) {
         throw classifySdkError(err, sdk);
       }
@@ -271,7 +305,7 @@ export class CursorSdkAdapter implements SdkAdapter {
     const sdk = this.sdk();
     try {
       const run = await sdk.Agent.getRun(runId, { runtime: 'cloud', agentId });
-      return toAdapterRun(run);
+      return toAdapterRun(run, 'getRun');
     } catch (err) {
       throw classifySdkError(err, sdk);
     }

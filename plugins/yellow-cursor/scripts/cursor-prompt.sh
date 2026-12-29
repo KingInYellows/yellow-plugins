@@ -45,29 +45,33 @@ check_file() {
     die 'the file is not from the allocate step of this checkout.'
 }
 
-# Lock before looking for a saved key. Discard and dry runs also change the
-# draft. Only the process that created the owner directory may release it.
+# Lock before looking for a saved key. Some mkdir implementations can report
+# success to both contenders. Bash noclobber creates one regular file with
+# O_EXCL. Use the old lock path so directory locks still exclude us.
 lock_file() {
   check_file "$1"
   lock="${1%/*}/lock"
-  if ! mkdir -- "$lock" 2>/dev/null; then
+  lock_owner="$$.$RANDOM.$RANDOM"
+  if [[ -e "$lock" || -L "$lock" ]] ||
+    ! (set -C; printf '%s\n' "$lock_owner" >"$lock") 2>/dev/null; then
     if [ ! -d "${1%/*}" ]; then
       [ "$2" = discard ] && exit 0
       die 'the prompt file is gone. Check the previous result before retrying.'
     fi
-    die "cannot lock this file. Check for another call before removing the owner directory inside '$lock' and then the lock." 1
+    die "cannot lock this file. Check for another call before clearing '$lock'." 1
   fi
-  mkdir -- "$lock/$$" || { rmdir -- "$lock"; exit 1; }
   discarded=0
   trap release_file EXIT
 }
 
 owns_lock() {
-  [[ ! -L "$lock" && -d "$lock/$$" ]]
+  local owner
+  [[ -f "$lock" && ! -L "$lock" ]] &&
+    IFS= read -r owner <"$lock" && [[ "$owner" = "$lock_owner" ]]
 }
 
 release_file() {
-  owns_lock && rmdir -- "$lock/$$" && rmdir -- "$lock" || return
+  owns_lock && rm -- "$lock" || return
   if [ "$discarded" = 1 ]; then rmdir -- "${lock%/*}" 2>/dev/null || :; fi
 }
 
@@ -95,7 +99,7 @@ fingerprint() {
 
 discard() {
   owns_lock || die 'lost the lock. Check the previous result before retrying.' 1
-  rm -f -- "$1" "${1%/prompt.txt}/plan" "${1%/prompt.txt}/key" "${1%/prompt.txt}/key.new" "${1%/prompt.txt}/stderr" || exit 1
+  rm -f -- "$1" "${1%/prompt.txt}/plan" "${1%/prompt.txt}/plan.new" "${1%/prompt.txt}/key" "${1%/prompt.txt}/key.new" "${1%/prompt.txt}/stderr" || exit 1
   discarded=1
 }
 
@@ -103,14 +107,20 @@ discard() {
 # Use its own redactor, without passing the value on the command line.
 key_pattern='^[A-Za-z0-9._:-]{1,200}$'
 check_key() {
-  local key=$1 redactor=$2 prior=$3
-  if [[ ! "$key" =~ $key_pattern ]] || ! printf '%s' "$key" | node -e '
-    const key = require("node:fs").readFileSync(0, "utf8");
-    if (require(process.argv[1]).redact(key) !== key) process.exit(1);
-  ' "$redactor" >/dev/null 2>&1; then
-    [ -z "$prior" ] || die 'cannot verify the saved key. Reconcile the earlier attempt before any retry.'
-    die 'the key is malformed or may be redacted. Nothing was sent. Start again without --idempotency-key.'
+  local key=$1 redactor=$2 prior=$3 verdict
+  if [[ "$key" =~ $key_pattern ]]; then
+    verdict=$(printf '%s' "$key" | node -e '
+      const key = require("node:fs").readFileSync(0, "utf8");
+      process.stdout.write(require(process.argv[1]).redact(key) === key ? "ok" : "redacted");
+    ' "$redactor" 2>/dev/null) || verdict=''
+    case "$verdict" in
+      ok) return 0 ;;
+      redacted) ;;
+      *) die 'cannot check the key. Check the plugin installation and reconcile any earlier send.' 1 ;;
+    esac
   fi
+  [ -z "$prior" ] || die 'cannot verify the saved key. Reconcile the earlier attempt before any retry.'
+  die 'the key is malformed or may be redacted. Nothing was sent. Start again without --idempotency-key.'
 }
 
 fence() {
@@ -119,9 +129,24 @@ fence() {
   printf -- '--- end Cursor %s ---\n' "$1"
 }
 
+# First dispatch only. Publish the key before replacing any unused preview.
+# A failed rename can then roll back the new key without rebuilding the plan.
+# After an interruption, incomplete state still requires reconciliation.
+save_attempt() {
+  local command=$1 key=$2 current=$3 plan=$4 saved_key=$5
+  if printf '%s\n' "$key" >"$saved_key.new" &&
+    printf '%s %s\n%s\n' "$command" "$key" "$current" >"$plan.new" &&
+    owns_lock && mv -f -- "$saved_key.new" "$saved_key"; then
+    owns_lock && mv -f -- "$plan.new" "$plan" && return 0
+    owns_lock && rm -f -- "$saved_key"
+  fi
+  owns_lock && rm -f -- "$plan.new" "$saved_key.new" 2>/dev/null
+  die 'could not save the retry record; nothing was sent.'
+}
+
 run() {
   local command=$1 file=$2 cli arg output code plan saved_key errors prompt current dry_run=0 yes=0 key='' key_next=0 seen=' '
-  local prior='' result dry_key
+  local prior='' result dry_key saved_plan='' phase=preview
   shift 2
   command -v jq >/dev/null || die 'jq is required.'
   command -v node >/dev/null || die 'node is required. Nothing was sent by this call.'
@@ -136,7 +161,13 @@ run() {
   saved_key="${file%/prompt.txt}/key"
   errors="${file%/prompt.txt}/stderr"
   for arg in "$@"; do
-    if [ "$key_next" = 1 ]; then key=$arg key_next=0; fi
+    if [ "$key_next" = 1 ]; then
+      # Node rejects a separate option-shaped value. Never save it as part
+      # of the fingerprint or mistake it for a confirmation flag.
+      [[ -n "$arg" && "$arg" != -?* ]] ||
+        die 'supply a nonempty key. Use --idempotency-key=<value> for a leading dash.'
+      key=$arg key_next=0
+    fi
     # The CLI takes the last of a repeated option, which the sorted fingerprint
     # cannot show.
     case "$arg" in
@@ -151,21 +182,33 @@ run() {
       --dry-run) dry_run=1 ;;
       --yes) yes=1 ;;
       --idempotency-key) key_next=1 ;;
+      --idempotency-key=) die 'supply a nonempty idempotency key.' ;;
       --idempotency-key=*) key=${arg#*=} ;;
     esac
   done
+  [ "$key_next" = 0 ] || die 'missing value for --idempotency-key.'
+  if [[ -e "$plan" || -L "$plan" ]]; then
+    if [[ ! -f "$plan" || -L "$plan" ]] || ! saved_plan=$(cat "$plan") || [ -z "$saved_plan" ]; then
+      die 'cannot read the retry plan. Reconcile the earlier attempt.'
+    fi
+  fi
   # Older helpers kept a key without recording the prompt or agent. Neither
   # this retry nor a new dry run can reconstruct what might have been sent.
   if [[ -e "$saved_key" || -L "$saved_key" ]]; then
     if [[ ! -f "$saved_key" || -L "$saved_key" ]] || ! prior=$(cat "$saved_key") || [ -z "$prior" ]; then
       die 'unreadable saved key. Reconcile the earlier attempt before any retry.'
     fi
-    [[ -f "$plan" && ! -L "$plan" && -s "$plan" ]] ||
+    [ -n "$saved_plan" ] ||
       die 'missing retry plan. Check /cursor:status --agent-id <original-id> --reconcile and the saved key before any new draft. Do not resend an unresolved request.'
     [[ -z "$key" || "$key" = "$prior" ]] || die 'a previous attempt used a different key. Omit --idempotency-key to reuse the saved key.'
     [ -n "$key" ] || { key=$prior; set -- "$@" "--idempotency-key=$key"; }
-  elif [[ "$command" = follow-up && ( -e "$plan" || -L "$plan" ) ]]; then
-    die 'missing saved key for this retry plan. Reconcile the earlier attempt before any retry.'
+    phase=$command
+  elif [ -n "$saved_plan" ]; then
+    # Only an unused preview may be replaced. A legacy launch plan starts
+    # with a bare key. Allow exact confirmation but never a new preview.
+    [[ "$command" = delegate && ( "$saved_plan" = 'preview '* ||
+      ( "$yes" = 1 && "$dry_run" = 0 && "${saved_plan%%$'\n'*}" =~ $key_pattern ) ) ]] ||
+      die 'missing saved key for this retry plan. Reconcile the earlier attempt before any retry.'
   fi
   if [ "$command" = follow-up ] && [ -z "$key" ]; then
     if ! key=$(node -e 'process.stdout.write(require("crypto").randomUUID())') || [ -z "$key" ]; then
@@ -180,32 +223,34 @@ run() {
   # A launch must be what the user confirmed. Another key could also start a
   # second paid agent for the same task.
   if [[ "$command" = delegate && ( "$yes" = 1 || -n "$prior" ) ]]; then
-    [ -f "$plan" ] || die 'run the dry run for this prompt file first.'
-    [ "$key"$'\n'"$current" = "$(cat "$plan")" ] ||
+    [ -n "$saved_plan" ] || die 'run the dry run for this prompt file first.'
+    [[ "$saved_plan" = "$phase $key"$'\n'"$current" || "$saved_plan" = "$key"$'\n'"$current" ]] ||
       die 'the prompt, options or --idempotency-key differ from the dry run.'
   fi
   # Cursor may already have the first try under this key, so a retry must send
   # the same prompt to the same agent.
   if [ "$command" = follow-up ] && [ -n "$prior" ]; then
-    [ "$current" = "$(cat "$plan")" ] ||
+    # Older plans contain just the fingerprint. New plans also bind the
+    # original key so a damaged key file cannot silently change the request.
+    if [[ "$saved_plan" = 'follow-up '* ]]; then
+      [ "${saved_plan%%$'\n'*}" = "follow-up $key" ] ||
+        die 'saved key differs from the retry plan. Reconcile the earlier attempt.'
+      saved_plan=${saved_plan#*$'\n'}
+    fi
+    [ "$current" = "$saved_plan" ] ||
       die 'the prompt or options differ from the first try. Restore them, or allocate a new file to send something else.'
   fi
 
-  # Saved before the first paid call: the call can go through and still report
-  # nothing. The key comes last, because it marks the file as tried.
+  # Commit both files before calling the CLI, which can send and return nothing.
   same_prompt "$file" "$prompt" || die 'the lock or prompt changed. Nothing was sent.' 1
-  if [ -z "$prior" ] && { [ "$command" = follow-up ] || [ "$yes" = 1 ]; }; then
-    if ! { { [ "$command" != follow-up ] || printf '%s\n' "$current" >"$plan"; } &&
-      printf '%s\n' "$key" >"$saved_key.new" && mv -f -- "$saved_key.new" "$saved_key"; }; then
-      die 'could not save the idempotency key; nothing was sent.'
-    fi
+  if [[ -z "$prior" && "$dry_run" = 0 && ( "$command" = follow-up || "$yes" = 1 ) ]]; then
+    save_attempt "$command" "$key" "$current" "$plan" "$saved_key"
   fi
 
   # --prompt=<text>, so that a prompt starting with a dash is not an option.
   owns_lock || die 'the lock changed. Nothing was sent.' 1
   output=$(node "$cli" "$command" "$@" "--prompt=$prompt" 2>"$errors")
   code=$?
-  fence response "$output"
   if owns_lock; then
     [ ! -s "$errors" ] || fence diagnostics "$(cat "$errors")" >&2
     rm -f -- "$errors"
@@ -215,19 +260,34 @@ run() {
   # known refusals here. Even a state write can fail after a successful send.
   result=$(printf '%s' "$output" | jq -sr --argjson status "$code" \
     --arg operation "$command" --arg key "$key" --argjson dry "$dry_run" '
-    if length != 1 or (.[0]|type) != "object" then "unknown"
+    if length != 1 or (.[0]|type) != "object" then "invalid"
     elif $status == 0 and (.[0] | .ok == true and .error == null and .operation == $operation and
       (if $dry == 1 then .dryRun == true
-       else .dryRun == null and .idempotencyKey == $key and (.agentId | type == "string" and length > 0)
+       else .dryRun == null and .idempotencyKey == $key and
+         (.agentId | type == "string" and test("\\S")) and
+         (.runId | type == "string" and test("\\S")) and
+         (.status | IN("running", "finished", "error", "cancelled"))
        end)) then "ok"
     elif $status == 1 and .[0].ok == false and (.[0].error.code | IN(
       "CURSOR_INVALID_INPUT", "CURSOR_CONFIRMATION_REQUIRED", "CURSOR_NESTED_DELEGATION",
       "CURSOR_SDK_MISSING", "CURSOR_CONCURRENCY_LIMIT", "CURSOR_DUPLICATE_LAUNCH",
       "CURSOR_AUTH_FAILED", "CURSOR_REPO_ACCESS", "CURSOR_NOT_FOUND",
       "CURSOR_AGENT_BUSY", "CURSOR_RATE_LIMITED")) then "refused"
-    else "unknown" end' 2>/dev/null) || result=unknown
+    elif .[0].ok == false then "unknown"
+    else "invalid" end' 2>/dev/null) || result=invalid
+  # Never report a rejected ok:true envelope as a successful operation.
+  if [ "$result" = invalid ]; then
+    [ -z "$output" ] || printf 'WARN: ignored an inconsistent CLI response.\n' >&2
+    result=unknown
+  elif [[ "$result" != ok || "$dry_run" = 0 ]]; then
+    fence response "$output"
+  fi
   if [[ "$result" = unknown && "$code" != 2 && "$yes" = 1 && "$dry_run" = 0 ]]; then
-    printf "OUTCOME UNKNOWN: reconcile before any retry. Keep this file and --idempotency-key '%s'.\n" "$key"
+    printf "OUTCOME UNKNOWN: reconcile before any retry. Keep this file and --idempotency-key='%s'.\n" "$key"
+  elif [[ -n "$prior" && "$result" != ok ]]; then
+    # The saved key predates this call. A refusal or usage error says
+    # nothing about whether the earlier request reached Cursor.
+    printf "OUTCOME UNKNOWN: check the earlier attempt before any retry. Keep this file and --idempotency-key='%s'.\n" "$prior"
   fi
   if [ "$result" = ok ]; then
     if [ "$dry_run" = 1 ]; then
@@ -238,11 +298,11 @@ run() {
         rm -f -- "$plan"
         die 'the dry-run key was missing, redacted or changed. Repeat the dry run without --idempotency-key.'
       fi
-      [ -z "$prior" ] || exit 0
-      { printf '%s\n' "$dry_key" && printf '%s\n' "$current"; } >"$plan" || {
+      [ -n "$prior" ] || printf 'preview %s\n%s\n' "$dry_key" "$current" >"$plan" || {
         rm -f -- "$plan"
         die 'could not save the plan; run the dry run again.'
       }
+      fence response "$output"
     elif same_prompt "$file" "$prompt"; then
       discard "$file"
     else

@@ -65,45 +65,88 @@ exports.REAL_CLOCK = {
 function nowIso(deps) {
     return new Date(deps.clock.now()).toISOString();
 }
-async function withRetry(fn, clock, maxRetries = 2, baseDelayMs = 500) {
-    let attempt = 0;
-    for (;;) {
+function sendReceipt(run, agentId) {
+    return {
+        runId: run.id,
+        ...(run.requestId !== undefined ? { requestId: run.requestId } : {}),
+        ...(agentId !== undefined ? { agentId } : {}),
+    };
+}
+/** Keep the first error and any confirmed IDs even when recovery cannot write. */
+function reportSendFailure(err, accepted, writeFailed) {
+    if (!accepted && !writeFailed)
+        throw err;
+    const original = (0, errors_js_1.toAppError)(err);
+    const advice = accepted
+        ? 'Cursor accepted the run. Match the run ID to the original agent. Do not resend.'
+        : original.recoveryAction;
+    const error = {
+        ...original,
+        // An I/O failure after acceptance is not a malformed SDK response.
+        code: accepted && !(err instanceof errors_js_1.AppErrorException)
+            ? 'CURSOR_UNKNOWN_OUTCOME'
+            : original.code,
+        ...accepted,
+        retryable: accepted ? false : original.retryable,
+        recoveryAction: writeFailed
+            ? `Could not save the local record. ${advice}`
+            : advice,
+    };
+    throw new errors_js_1.AppErrorException(error);
+}
+function unknownOutcome(first, last, provisionalId) {
+    // A later incomplete reply may name the run, but cannot erase the first
+    // ambiguous request ID or prove a client-generated agent ID is usable.
+    const run = last instanceof errors_js_1.AdapterError ? last.run : undefined;
+    const ids = run && run.agentId === provisionalId ? { runId: run.runId } : run;
+    const error = {
+        ...(0, errors_js_1.makeAppError)('CURSOR_UNKNOWN_OUTCOME', first.message),
+        ...(first.requestId !== undefined ? { requestId: first.requestId } : {}),
+        ...(ids
+            ? { ...ids, recoveryAction: 'Check the original run ID before retrying.' }
+            : {}),
+    };
+    return new errors_js_1.AppErrorException(error);
+}
+function ambiguousSendError(err) {
+    if (err instanceof errors_js_1.AdapterError &&
+        (err.kind === 'service_unavailable' ||
+            err.kind === 'malformed_response' ||
+            err.kind === 'unknown')) {
+        return err;
+    }
+    return undefined;
+}
+function sendRetryDelayMs(err, attempt) {
+    const maxRetries = 2;
+    const baseDelayMs = 500;
+    if (err instanceof errors_js_1.AdapterError && err.isRetryable && attempt < maxRetries) {
+        return baseDelayMs * 2 ** attempt;
+    }
+    return undefined;
+}
+/**
+ * Cloud creation happens at send(). Reuse the key on every retry. A later
+ * refusal only describes that attempt, so it cannot rule out an earlier
+ * dispatch. A successful response resolves the whole operation.
+ */
+async function sendWithOutcomeTracking(handle, prompt, idempotencyKey, clock, provisionalId) {
+    let ambiguous;
+    for (let attempt = 0;; attempt += 1) {
         try {
-            return await fn();
+            return await handle.send(prompt, { idempotencyKey });
         }
         catch (err) {
-            if (err instanceof errors_js_1.AdapterError &&
-                err.isRetryable &&
-                attempt < maxRetries) {
-                const delay = baseDelayMs * 2 ** attempt;
-                attempt += 1;
+            ambiguous ??= ambiguousSendError(err);
+            const delay = sendRetryDelayMs(err, attempt);
+            if (delay !== undefined) {
                 await clock.sleep(delay);
                 continue;
             }
+            if (ambiguous)
+                throw unknownOutcome(ambiguous, err, provisionalId);
             throw err;
         }
-    }
-}
-/**
- * send() is the real create/auth point for cloud agents (create() is lazy).
- * A retryable failure here is safe to retry (same idempotencyKey dedups
- * server-side); after retries are exhausted, an ambiguous failure kind
- * (network/malformed/unknown — we can't tell if the run was actually
- * created) is reported as CURSOR_UNKNOWN_OUTCOME rather than its normal
- * code, so the caller knows to reconcile instead of assuming failure.
- */
-async function sendWithOutcomeTracking(handle, prompt, idempotencyKey, clock) {
-    try {
-        return await withRetry(() => handle.send(prompt, { idempotencyKey }), clock);
-    }
-    catch (err) {
-        if (err instanceof errors_js_1.AdapterError &&
-            (err.kind === 'service_unavailable' ||
-                err.kind === 'malformed_response' ||
-                err.kind === 'unknown')) {
-            return (0, errors_js_1.throwAppError)('CURSOR_UNKNOWN_OUTCOME', err.message, err.requestId !== undefined ? { requestId: err.requestId } : {});
-        }
-        throw err;
     }
 }
 /** Safety bound on remote pagination sweeps, so a huge account can't hang a launch. */
@@ -267,11 +310,9 @@ async function delegate(deps, args) {
         }
         await (0, state_js_1.upsertRecordUnderLock)(deps.stateFilePath, reservation);
     });
-    // Hoisted so the catch block can tell "createAgent() itself failed" (handle
-    // never assigned) apart from "createAgent() succeeded but send() failed"
-    // (handle assigned) — both must terminal-mark the reservation, but only the
-    // latter has an agentId to record.
+    // Keep the confirmed IDs for reconciliation if the local update fails.
     let handle;
+    let accepted;
     try {
         handle = await deps.adapter.createAgent({
             repoUrl,
@@ -280,16 +321,16 @@ async function delegate(deps, args) {
             ...(startingRef !== undefined ? { startingRef } : {}),
             ...(model !== undefined ? { model } : {}),
         });
-        const run = await sendWithOutcomeTracking(handle, prompt, idempotencyKey, deps.clock);
+        const run = await sendWithOutcomeTracking(handle, prompt, idempotencyKey, deps.clock, handle.agentId);
+        accepted = sendReceipt(run);
         const canonicalAgentId = await resolveCanonicalAgentId(deps, handle.agentId, run, idempotencyKey);
+        accepted = { ...accepted, agentId: canonicalAgentId };
         const branch = run.branches[0];
         await (0, state_js_1.upsertRecord)(deps.stateFilePath, {
             ...reservation,
-            agentId: canonicalAgentId,
-            runId: run.id,
+            ...accepted,
             status: run.status,
             updatedAt: nowIso(deps),
-            ...(run.requestId !== undefined ? { requestId: run.requestId } : {}),
             ...(branch?.branch !== undefined ? { targetBranch: branch.branch } : {}),
             ...(branch?.prUrl !== undefined ? { prUrl: branch.prUrl } : {}),
         });
@@ -308,22 +349,26 @@ async function delegate(deps, args) {
         };
     }
     catch (err) {
-        const failedStatus = err instanceof errors_js_1.AppErrorException &&
-            err.appError.code === 'CURSOR_UNKNOWN_OUTCOME'
-            ? 'unknown'
-            : 'error';
-        // Terminal-mark the reservation regardless of WHERE it failed — a
-        // createAgent() failure never got an agentId; a send() failure did.
-        // Either way this makes the idempotencyKey non-terminal-free so a
-        // same-key retry is allowed instead of permanently hitting
-        // CURSOR_DUPLICATE_LAUNCH against a reservation nothing will ever advance.
-        await (0, state_js_1.upsertRecord)(deps.stateFilePath, {
-            ...reservation,
-            ...(handle !== undefined ? { agentId: handle.agentId } : {}),
-            status: failedStatus,
-            updatedAt: nowIso(deps),
-        });
-        throw err;
+        // Only a definite refusal frees the key for a new launch.
+        const failure = (0, errors_js_1.toAppError)(err);
+        const uncertain = failure.code === 'CURSOR_UNKNOWN_OUTCOME';
+        const agentId = failure.runId !== undefined ? failure.agentId : handle?.agentId;
+        try {
+            await (0, state_js_1.upsertRecord)(deps.stateFilePath, {
+                ...reservation,
+                ...(accepted ?? (agentId !== undefined ? { agentId } : {})),
+                ...(failure.runId !== undefined ? { runId: failure.runId } : {}),
+                ...(uncertain && failure.requestId !== undefined
+                    ? { requestId: failure.requestId }
+                    : {}),
+                status: accepted || uncertain ? 'unknown' : 'error',
+                updatedAt: nowIso(deps),
+            });
+        }
+        catch {
+            return reportSendFailure(err, accepted, true);
+        }
+        return reportSendFailure(err, accepted, false);
     }
 }
 /**
@@ -372,7 +417,7 @@ async function resolveCanonicalAgentId(deps, provisionalId, run, idempotencyKey)
     catch {
         // fall through to UNKNOWN_OUTCOME — provisional id is not usable
     }
-    return (0, errors_js_1.throwAppError)('CURSOR_UNKNOWN_OUTCOME', 'launch succeeded but the canonical agent id could not be resolved; run list or status --reconcile.');
+    return (0, errors_js_1.throwAppError)('CURSOR_UNKNOWN_OUTCOME', 'launch succeeded but the canonical agent id could not be resolved.');
 }
 async function followUp(deps, args) {
     const agentId = (0, validate_js_1.validateAgentId)(args.agentId);
@@ -391,21 +436,25 @@ async function followUp(deps, args) {
     const handle = await deps.adapter.resumeAgent(agentId);
     const run = await sendWithOutcomeTracking(handle, prompt, idempotencyKey, deps.clock);
     const branch = run.branches[0];
-    const index = await readHealthyIndex(deps.stateFilePath);
-    const existing = (0, state_js_1.findByAgentId)(index, agentId);
-    await (0, state_js_1.upsertRecord)(deps.stateFilePath, {
-        repository: info.repository ?? existing?.repository ?? '',
-        idempotencyKey,
-        createdAt: existing?.createdAt ?? nowIso(deps),
-        ...existing,
-        agentId,
-        runId: run.id,
-        status: run.status,
-        updatedAt: nowIso(deps),
-        ...(run.requestId !== undefined ? { requestId: run.requestId } : {}),
-        ...(branch?.branch !== undefined ? { targetBranch: branch.branch } : {}),
-        ...(branch?.prUrl !== undefined ? { prUrl: branch.prUrl } : {}),
-    });
+    const accepted = sendReceipt(run, agentId);
+    try {
+        const index = await readHealthyIndex(deps.stateFilePath);
+        const existing = (0, state_js_1.findByAgentId)(index, agentId);
+        await (0, state_js_1.upsertRecord)(deps.stateFilePath, {
+            repository: info.repository ?? existing?.repository ?? '',
+            idempotencyKey,
+            createdAt: existing?.createdAt ?? nowIso(deps),
+            ...existing,
+            ...accepted,
+            status: run.status,
+            updatedAt: nowIso(deps),
+            ...(branch?.branch !== undefined ? { targetBranch: branch.branch } : {}),
+            ...(branch?.prUrl !== undefined ? { prUrl: branch.prUrl } : {}),
+        });
+    }
+    catch (err) {
+        return reportSendFailure(err, accepted, true);
+    }
     return {
         operation: 'follow-up',
         idempotencyKey,
