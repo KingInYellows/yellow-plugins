@@ -19,6 +19,12 @@ probe() {
     fail)
       printf '%s\n' "$1" >"$BATS_TEST_TMPDIR/failed-probe"
       exit 7 ;;
+    stall)
+      # Keep stdout open after the match. The finite sleep also bounds
+      # the test itself if the probe ever loses its timeout.
+      trap '' TERM
+      printf '%s\n' "$1" >"$BATS_TEST_TMPDIR/stalled-probe"
+      exec sleep 3 ;;
     long)
       # An early grep exit breaks the producer's pipe after the match.
       exec awk 'BEGIN { for (i=0; i<32768; i++) print "another field description after the match" }' ;;
@@ -67,13 +73,44 @@ assert_probe_rejected() {
   CTAGS_FIELDS_MODE=fail assert_probe_rejected 'e end'
 }
 
+assert_stalled_probe_rejected() {
+  rm -f "$BATS_TEST_TMPDIR/stalled-probe"
+  RL_CTAGS_TIMEOUT=0.5 run -0 bash +o pipefail -c '
+    . "$1" || exit 2
+    before=$SHELLOPTS
+    if rl_ctags_usable; then exit 3; fi
+    [ "$SHELLOPTS" = "$before" ] && [ "$RL_CTAGS_STATE" = no ] || exit 4
+    unset CTAGS_VERSION_MODE CTAGS_FIELDS_MODE
+    ! rl_ctags_usable
+  ' _ "$RL"
+  [ "$(cat "$BATS_TEST_TMPDIR/stalled-probe")" = "$1" ]
+  [ -z "$output" ]
+}
+
+@test "a zero or invalid ctags timeout cannot disable the probe deadline" {
+  local duration
+  for duration in 0 0.00s 0e1 -1; do
+    RL_CTAGS_TIMEOUT="$duration" run -1 bash -c '. "$1" && rl_ctags_usable' _ "$RL"
+  done
+}
+
+@test "a stalled ctags version probe is bounded and cached as unavailable" {
+  CTAGS_VERSION_MODE=stall assert_stalled_probe_rejected 'Universal Ctags'
+}
+
+@test "a stalled ctags field probe is bounded and cached as unavailable" {
+  CTAGS_FIELDS_MODE=stall assert_stalled_probe_rejected 'e end'
+}
+
 @test "successful ctags probes preserve the caller's pipefail setting" {
   local option
   for option in +o -o; do
     run -0 bash "$option" pipefail -c '
       . "$1" || exit 1
       before=$SHELLOPTS
-      rl_ctags_usable && [ "$SHELLOPTS" = "$before" ]
+      rl_ctags_usable && [ "$SHELLOPTS" = "$before" ] && [ "$RL_CTAGS_STATE" = yes ] || exit 2
+      export CTAGS_VERSION_MODE=fail
+      rl_ctags_usable
     ' _ "$RL"
   done
 }

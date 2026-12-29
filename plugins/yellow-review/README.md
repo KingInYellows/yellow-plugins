@@ -22,15 +22,18 @@ resolution, and sequential stack review.
   yellow-core plugin (credential redaction). On macOS:
   `brew install flock coreutils`. Universal Ctags is optional. With `timeout`
   and a working `end` field, the ledger can distinguish a class and its method
-  even when reviewers cite the same line. A failed probe leaves scopes
-  unverified.
+  even when reviewers cite the same line. The ledger gives each capability
+  probe two seconds by default (`RL_CTAGS_TIMEOUT`) and one more second to
+  stop after termination. A failed or timed-out probe leaves scopes unverified.
 
 Run `/review:setup` after install to verify the local prerequisites and optional
 yellow-core integration before reviewing real PRs.
 
-If setup reports `missing end field` even though `ctags --list-fields` shows
-`end`, check that both `ctags --version` and `ctags --list-fields` exit
-successfully. Either command can print a match before failing.
+Setup can report `missing end field` after a failed probe. Check
+`timeout -k 1 2 ctags --version` and `timeout -k 1 2 ctags --list-fields`
+separately. If either exits nonzero, investigate the failure or timeout
+first. Only a successful listing without the exact `e end` field confirms
+that the field is missing.
 
 ## Optional integrations
 

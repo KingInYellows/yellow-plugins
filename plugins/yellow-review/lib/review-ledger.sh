@@ -860,14 +860,20 @@ rl_ctags_usable() {
   RL_CTAGS_STATE=no
   command -v ctags >/dev/null 2>&1 || return 1
   command -v timeout >/dev/null 2>&1 || return 1
+  # Accept positive decimal durations. A zero duration disables timeout.
+  [[ "$RL_CTAGS_TIMEOUT" =~ ^([0-9]+|[0-9]*[.][0-9]+)[smhd]?$ ]] || return 1
+  [[ "$RL_CTAGS_TIMEOUT" == *[1-9]* ]] || return 1
   # Decide at EOF. An early exit can break the producer's pipe and turn
   # a successful match into a missing scope under pipefail.
+  # Limit each producer, including one that ignores TERM after a match.
   # Setup sources the same probe without necessarily enabling pipefail.
   (
     set -o pipefail
-    ctags --version 2>/dev/null | awk '/Universal Ctags/ { seen = 1 } END { if (!seen) exit 1 }' &&
-      ctags --list-fields 2>/dev/null | awk '$1 == "e" && $2 == "end" { seen = 1 } END { if (!seen) exit 1 }'
-  ) || return 1
+    timeout -k 1 "$RL_CTAGS_TIMEOUT" ctags --version |
+      awk '/Universal Ctags/ { seen = 1 } END { if (!seen) exit 1 }' &&
+      timeout -k 1 "$RL_CTAGS_TIMEOUT" ctags --list-fields |
+        awk '$1 == "e" && $2 == "end" { seen = 1 } END { if (!seen) exit 1 }'
+  ) 2>/dev/null || return 1
   RL_CTAGS_STATE=yes
 }
 
