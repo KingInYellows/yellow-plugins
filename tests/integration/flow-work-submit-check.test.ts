@@ -324,6 +324,12 @@ describe('Linear decisions and trailer placement', () => {
       '[outer <https://example.org/ [ref]>](url "<code>")\n\n[ref]: /guide\n',
       false,
     ],
+    ['[outer <?xml version="[ref]"?>](url "<code>")\n\n[ref]: /u\n', true],
+    ['Example: <code>[outer <?x [ref]?>](url "</code>")\n\n[ref]: /u\n', false],
+    ['[outer <!DOCTYPE [ref]>](url "<code>")\n\n[ref]: /u\n', true],
+    ['[outer <!doctype [ref]>](url "<code>")\n\n[ref]: /u\n', false],
+    ['[outer <?x [ref]>](url "<code>")\n\n[ref]: /u\n', false],
+    ['[outer <![CDATA[[ref]]]>](url "<code>")\n\n[ref]: /u\n', false],
     ['- item\n  - nested\n\n    ~~~\n    sample\n    ~~~\n', true],
     [
       '- - item\n\n    ~~~\n    [ref]: /u\n    ~~~\n\n[outer [ref]](url "<pre>")',

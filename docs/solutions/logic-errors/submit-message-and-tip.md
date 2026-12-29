@@ -112,7 +112,10 @@ list or quote but stays inside a top-level open fence. A closing fence uses the
 same list indentation as its opener. A generic HTML block ends when its quote or
 list item ends. An outdented blockquote starts a separate paragraph even if the
 quote depth is unchanged. Only a valid inline tag can hide brackets inside an
-attribute. In `<foo [ref]>`, the reference can still resolve to a link.
+attribute. In `<foo [ref]>`, the reference can still resolve to a link. Complete
+processing instructions and uppercase declarations can contain brackets without
+creating a link. In an inline CDATA example, GitHub still resolves the
+reference. Use a code span for literal XML.
 
 In a standalone `<pre>` block, Markdown can resume at the first literal `</pre>`
 in an attribute. The rendered HTML still treats that text as part of the

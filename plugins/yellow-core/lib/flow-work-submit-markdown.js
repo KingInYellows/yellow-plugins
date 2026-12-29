@@ -147,10 +147,19 @@ function scanBracket(text, tokens, value, links) {
   tokens.lastIndex = end;
 }
 
+function skipMarkup(text, tokens, opener, ends) {
+  const end = opener === '<?' ? '?>' : '>';
+  if (tokens.lastIndex <= ends[end]) {
+    tokens.lastIndex = text.indexOf(end, tokens.lastIndex) + end.length;
+  }
+}
+
 function scanInline(text, tokens, token, last, links) {
-  // Brackets in a URI autolink belong to the URL, even when a
-  // matching reference is defined elsewhere in the message.
+  // Brackets inside autolinks, declarations and processing instructions
+  // cannot form a shortcut reference. Inline GFM declarations require
+  // an uppercase name followed by whitespace.
   if (token[1]) return;
+  if (token[2]) return skipMarkup(text, tokens, token[2], links.ends);
   const [value] = token;
   if (value[0] === '`' && last.get(value.length) > token.index) {
     tokens.lastIndex = afterCodeSpan(text, tokens.lastIndex, value.length);
@@ -169,9 +178,11 @@ function scanInline(text, tokens, token, last, links) {
 // A closer inside a span cannot be escaped. Raw HTML scans comments only.
 function scanCommentsAndExamples(text, state) {
   const tokens = state
-    ? /\\[\\`<]|`+|\\[![\]]|!?\[|\]|<!--|(<[a-z][a-z0-9+.-]{1,31}:[^<>\s]*>)|<\/?[a-z](?:[^<>"']|"[^"]*"|'[^']*')*(?:>|$)/gi
+    ? /\\[\\`<]|`+|\\[![\]]|!?\[|\]|<!--|(<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]*>)|(<\?|<![A-Z]+(?=[ \t\n]))|<\/?[A-Za-z](?:[^<>"']|"[^"]*"|'[^']*')*(?:>|$)/g
     : /<!--/g;
   const links = {
+    // Avoid scanning the tail for each unmatched opener.
+    ends: { '?>': text.lastIndexOf('?>'), '>': text.lastIndexOf('>') },
     open: [],
     tags: [],
     lastLink: 0,
@@ -205,6 +216,13 @@ function afterCodeSpan(text, start, width) {
 }
 
 function inlineCommentEnd(text, state) {
+  // Unlike raw blocks, prose resumes immediately after an inline comment.
+  // Keep its case so an uppercase declaration stays distinguishable.
+  if (state.html === 'inline') {
+    const at = text.indexOf('-->');
+    if (at === -1) return 'inline';
+    text = text.slice(at + 3);
+  }
   return scanCommentsAndExamples(text, state) ? 'inline' : '';
 }
 
@@ -212,17 +230,13 @@ function nextHtmlEnd(state, line) {
   const end = state.html;
   const text = line.toLowerCase();
   const close = end || htmlTerminator(text);
-  if (!close) return inlineCommentEnd(text, state);
-  // A block's closing line is still raw until the newline. By contrast,
-  // prose after an inline comment can contain another real code span.
-  const marker = close === 'inline' ? '-->' : close;
+  if (!close || close === 'inline') return inlineCommentEnd(line, state);
   // The first </pre> ends the Markdown block. In the rendered HTML it
   // can leave an outer example open, so account for every nested tag.
   if (close === '</pre>') nestedExample(state, text);
-  const at = text.indexOf(marker);
+  const at = text.indexOf(close);
   if (at === -1) return close;
-  const rest = text.slice(at + marker.length);
-  if (close === 'inline') return inlineCommentEnd(rest, state);
+  const rest = text.slice(at + close.length);
   if (close !== '</pre>') nestedExample(state, rest);
   return scanCommentsAndExamples(rest);
 }
