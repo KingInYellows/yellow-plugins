@@ -148,6 +148,9 @@ function scanBracket(text, tokens, value, links) {
 }
 
 function scanInline(text, tokens, token, last, links) {
+  // Brackets in a URI autolink belong to the URL, even when a
+  // matching reference is defined elsewhere in the message.
+  if (token[1]) return;
   const [value] = token;
   if (value[0] === '`' && last.get(value.length) > token.index) {
     tokens.lastIndex = afterCodeSpan(text, tokens.lastIndex, value.length);
@@ -166,7 +169,7 @@ function scanInline(text, tokens, token, last, links) {
 // A closer inside a span cannot be escaped. Raw HTML scans comments only.
 function scanCommentsAndExamples(text, state) {
   const tokens = state
-    ? /\\[\\`<]|`+|\\[![\]]|!?\[|\]|<!--|<\/?[a-z](?:[^<>"']|"[^"]*"|'[^']*')*(?:>|$)/gi
+    ? /\\[\\`<]|`+|\\[![\]]|!?\[|\]|<!--|(<[a-z][a-z0-9+.-]{1,31}:[^<>\s]*>)|<\/?[a-z](?:[^<>"']|"[^"]*"|'[^']*')*(?:>|$)/gi
     : /<!--/g;
   const links = {
     open: [],
