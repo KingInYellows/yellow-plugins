@@ -407,10 +407,12 @@ rl_check_unmarked() {
   fi
 }
 
-# Only .exported authorizes publishing its staged file. A .fresh boundary
-# already refers to a published snapshot. Never guess at an orphaned stage.
+# Only .exported authorizes publication. A .fresh boundary already refers
+# to a published snapshot. An explicit closed export can compare its own
+# uncommitted stage to the live fold before writing a missing marker.
 rl_check_receipts() {
   local dir="$1" pr="$2" ledger="$3" archive="${1%/*}/findings-yield" at='' file
+  local action="${4:-}" destination="${5:-}"
   [ ! -L "$archive" ] || return 1
   rl_regular_or_absent "$dir/$pr.exported" || return 1
   if [ -f "$dir/$pr.exported" ]; then
@@ -419,16 +421,20 @@ rl_check_receipts() {
   for file in "$archive/$pr-"*.json*; do
     [ -e "$file" ] || [ -L "$file" ] || continue
     if [[ "$file" == *.json ]]; then
-      if [ -z "$at$RL_WINDOW" ] && [ -n "$ledger" ] && [ "${4:-}" != inspect ] &&
+      if [ -z "$at$RL_WINDOW" ] && [ -n "$ledger" ] && [ "$action" != inspect ] &&
         [ -f "$dir/$pr.fresh" ] && { [ -s "$ledger" ] || [ -f "$dir/$pr.reviewed" ]; } &&
-        [ "$file" != "${5:-}" ] && [[ "${file##*/}" =~ ^[0-9]+-[0-9]{8}T[0-9]{6}Z\.json$ ]]; then
+        [ "$file" != "$destination" ] && [[ "${file##*/}" =~ ^[0-9]+-[0-9]{8}T[0-9]{6}Z\.json$ ]]; then
         rl_check_unmarked "$dir" "$pr" "$file" || return 1
       fi
       continue
     fi
     [[ "$file" == *.json.pending ]] || continue
+    if [ -z "$at" ] && [ "$action" = export-yield ] &&
+      [ "$file" = "$destination.pending" ] && [ ! -e "$destination" ]; then
+      continue
+    fi
     if [ -z "$at" ] || [ "$file" != "$archive/$pr-${at//[-:]/}.json.pending" ]; then
-      rl_err "uncommitted yield snapshot for PR #$pr. Restore matching markers and archive from backup before retrying"
+      rl_err "uncommitted yield snapshot for PR #$pr. Retry export-yield at the original closure or restore matching markers and archive from backup"
       return 1
     fi
   done
@@ -436,7 +442,7 @@ rl_check_receipts() {
     rl_check_snapshot "$archive/$pr-${RL_WINDOW//[-:]/}.json" "$pr" "$RL_WINDOW" "$ledger" || return 1
   fi
   if [ -n "$at" ]; then
-    rl_finish_export "$archive" "$pr" "$at" "$ledger" "${4:-}" || return 1
+    rl_finish_export "$archive" "$pr" "$at" "$ledger" "$action" || return 1
   fi
   printf '%s' "$at"
 }
@@ -2479,7 +2485,7 @@ cmd_validate_path() {
 # Prints one line and returns 0 when nothing needs archiving.
 rl_write_yield() {
   local d="$1" pr="$2" state="$3" closed_at="$4" ledger archive snapshot exported='' version=2
-  local reviewed=false window='' earlier line head at
+  local action="$5" reviewed=false window='' earlier line head at retry_stage=false
   ledger="$d/$pr.jsonl"
   archive="${d%/*}/findings-yield"
   local destination="$archive/$pr-${closed_at//[-:]/}.json"
@@ -2497,7 +2503,7 @@ rl_write_yield() {
     rl_read_window "$d/$pr.fresh" && [ ! -L "$archive" ] || return 1
   [ ! -e "$archive" ] || [ -d "$archive" ] || return 1
   rl_regular_or_absent "$destination" && rl_regular_or_absent "$destination.pending" || return 1
-  exported=$(rl_check_receipts "$d" "$pr" "$ledger" closed "$destination") || return 1
+  exported=$(rl_check_receipts "$d" "$pr" "$ledger" "$action" "$destination") || return 1
   if [ -f "$d/$pr.reviewed" ]; then
     line=$(rl_marker_line "$d/$pr.reviewed") || return 1
     read -r head at window <<<"$line" || return 1
@@ -2541,6 +2547,18 @@ rl_write_yield() {
     fi
     return 0
   fi
+  # A crash before committing .exported can strand a complete stage. Only
+  # export-yield for this closure may recover it. Never replace those bytes
+  # or let an uncommitted file authorize prune, even with --discard-yield.
+  if [ -f "$destination.pending" ]; then
+    if [ "$action" != export-yield ] || [ -e "$destination" ] ||
+      ! rl_check_snapshot "$destination.pending" "$pr" "$closed_at" "$ledger" ||
+      ! cmp -s "$destination.pending" - <<<"$snapshot"; then
+      rl_err "staged yield for PR #$pr does not match this export. Preserve the stage and restore matching history before retrying"
+      return 1
+    fi
+    retry_stage=true
+  fi
   if [ "$snapshot" = empty ]; then
     # A retained finding can be fixed in a triage-only period. Keep
     # the last real archive as the gate so the next live OPEN advances
@@ -2574,9 +2592,11 @@ rl_write_yield() {
     return 1
   fi
   mkdir -p -- "$archive" && chmod 700 -- "$archive" || return 1
-  rl_atomic_write "$destination.pending" "$snapshot"$'\n' || return 1
+  if [ "$retry_stage" = false ]; then
+    rl_atomic_write "$destination.pending" "$snapshot"$'\n' || return 1
+  fi
   rl_atomic_write "$d/$pr.exported" "$closed_at"$'\n' || {
-    rm -f -- "$destination.pending"
+    if [ "$retry_stage" = false ]; then rm -f -- "$destination.pending"; fi
     return 1
   }
   rl_finish_export "$archive" "$pr" "$closed_at" "$ledger" || return 1
@@ -2614,7 +2634,7 @@ rl_closed_ledger_locked() {
     done
   fi
   local rc=0
-  result=$(rl_write_yield "$d" "$pr" "$state" "$closed_at") || rc=$?
+  result=$(rl_write_yield "$d" "$pr" "$state" "$closed_at" "$action") || rc=$?
   if [ "$rc" -ne 0 ]; then
     if [ "$rc" -ne "$RL_YIELD_UNREADABLE" ]; then
       [ -f "$d/$pr.jsonl" ] || rl_die 1 "$action: could not write PR #$pr yield archive. Remaining files preserved"

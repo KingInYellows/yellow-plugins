@@ -139,6 +139,33 @@ setup() {
   [ ! -e "$archive.pending" ]
 }
 
+@test "CLAUDE-423: a closed export can retry an exact stage stranded before its marker" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  cp "$archive" "$BATS_TEST_TMPDIR/counts"
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/log"
+  mv "$archive" "$archive.pending"
+  rm "$prefix.exported"
+
+  # A different closure, changed state, or a second failed marker write
+  # cannot retire or overwrite the uncommitted stage.
+  MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-10-22T00:00:00Z run -1 "$RL" export-yield "$LEDGER_PR"
+  MOCK_GH_PR_STATE=MERGED run -1 "$RL" export-yield "$LEDGER_PR"
+  fail_ledger_write
+  FAIL_DEST="$prefix.exported" MOCK_GH_PR_STATE=CLOSED run -1 "$RL" export-yield "$LEDGER_PR"
+  cmp "$archive.pending" "$BATS_TEST_TMPDIR/counts"
+  [ ! -e "$prefix.exported" ]
+  [ ! -e "$archive" ]
+
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  cmp "$archive" "$BATS_TEST_TMPDIR/counts"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/log"
+  [ "$(cat "$prefix.exported")" = '2026-10-20T19:34:32Z' ]
+  [ ! -e "$archive.pending" ]
+  observe "$BASE" "[$(finding a.sh 2)]" | jq -e '.pending == 2'
+}
+
 @test "CLAUDE-423: an existing export still requires a readable log before plain prune" {
   local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
   observe "$BASE" "[$(finding a.sh 1)]" >/dev/null

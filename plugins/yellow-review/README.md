@@ -525,8 +525,11 @@ reports it in the new period. A triage pass alone adds no sample. The
 monthly rollup.
 
 Upgrade all writers sharing the clone together. Older versions can clear the
-retained log. Retry failed exports while the PR is still closed. If a retained
-log or its archive is missing, stop writers in every worktree and restore the
+retained log. Retry failed exports with `export-yield` while the PR is still
+closed. If the export stopped before writing its marker, only that command
+can recover a staged file that exactly matches a fresh count for the same
+closure. Prune cannot use an uncommitted file to authorize deletion. If a
+retained log or its archive is missing, stop writers in every worktree and restore the
 matching files from one backup of this clone. The
 [ledger recovery guide](../../docs/solutions/logic-errors/review-ledger-reopen-yield.md#recover-a-missing-log-or-archive)
 lists the files and checks. If prune reports incomplete cleanup, fix the

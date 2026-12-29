@@ -137,6 +137,36 @@ MOCK
   jq -e '.finding_count == 1' "$archive"
 }
 
+@test "CLAUDE-423: summary --all reports unknown when a retained boundary outlives the log and cache" {
+  mv "$prefix.jsonl" "$BATS_TEST_TMPDIR/log"
+  mv "$prefix.pending" "$BATS_TEST_TMPDIR/cache"
+  run --separate-stderr -0 "$RL" summary --all
+  jq -e '. == {"12": null}' <<<"$output"
+  mv "$BATS_TEST_TMPDIR/log" "$prefix.jsonl"
+  mv "$BATS_TEST_TMPDIR/cache" "$prefix.pending"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  rm "$prefix.jsonl" "$prefix.pending" "$prefix.fresh"
+  [ -f "$prefix.exported" ]
+  run --separate-stderr -0 "$RL" summary --all
+  jq -e '. == {"12": null}' <<<"$output"
+}
+
+@test "CLAUDE-423: an unmarked stage must match the entire fresh fold before retry" {
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  mv "$archive" "$BATS_TEST_TMPDIR/counts"
+  rm "$prefix.exported"
+  jq -c '.reviewers[0].reviewer = "unrelated"' "$BATS_TEST_TMPDIR/counts" > "$archive.pending"
+  cp "$archive.pending" "$BATS_TEST_TMPDIR/bad"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" export-yield "$LEDGER_PR"
+  cmp "$archive.pending" "$BATS_TEST_TMPDIR/bad"
+  [ ! -e "$prefix.exported" ]
+  [ ! -e "$archive" ]
+  cp "$BATS_TEST_TMPDIR/counts" "$archive.pending"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  cmp "$archive" "$BATS_TEST_TMPDIR/counts"
+  [ ! -e "$archive.pending" ]
+}
+
 @test "CLAUDE-423: missing previous archive blocks deletion until its exact backup is restored" {
   cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
   mv "$first" "$BATS_TEST_TMPDIR/counts"

@@ -45,8 +45,12 @@ the closure was never recorded.
 
 - Stage the count file as `.json.pending` outside the rollup's filename pattern.
   Commit `.exported`, then rename the staged file. A retry can finish the rename
-  after verifying the PR, closure and counts. A staged file alone cannot
-  establish which closure was committed.
+  after verifying the PR, closure and counts. If the process stopped before
+  writing the marker, retry `export-yield` while the PR is still closed. Under
+  the PR lock, it may commit the stage only if the final file is absent and
+  the staged bytes exactly match a fresh count for the same PR, state and
+  closure. A failed retry leaves that stage intact. Prune and ordinary writers
+  still refuse an uncommitted stage.
 - Replace `.fresh` before removing `.exported`. Refuse the write if either
   operation fails. No new observations can slip into the old period.
 - A failed tool is insufficient proof of a bad record. Only a successful fold
