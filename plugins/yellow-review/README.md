@@ -34,6 +34,8 @@ dismissal when the complete scope claim matches one verified site at the
 same commit, file, line and anchor. The ledger warns when it reuses that
 evidence. A successful lookup with no matching scope, conflicting claims,
 changed commits, Git replacements and worktree snapshots do not qualify.
+During an outage, actionable findings and report-only advisories stay
+separate so neither can hide a blocker from the merge summary.
 
 If Ctags is slow or fails, check it before running `/review:setup`. Setup
 retries the version check without a deadline and can stall. It can also

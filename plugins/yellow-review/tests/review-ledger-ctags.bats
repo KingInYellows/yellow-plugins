@@ -218,6 +218,27 @@ seed_verified_site() {
   jq -se 'all(.[]; all(keys[]; startswith("_") | not))' "$LEDGER_DIR/$LEDGER_PR.jsonl"
 }
 
+@test "a Ctags outage keeps an actionable P1 separate from a report-only advisory" {
+  printf 'class Admin:\n    def run(self):\n        action()\n' > n.py
+  local head advisory blocker first second
+  head=$(commit_all nested)
+  advisory=$(finding n.py 3 '{"scope":"Admin.run","owner":"human","severity":"P3"}')
+  blocker=$(finding n.py 3 '{"scope":"Admin.run","severity":"P1"}')
+  for first in "$advisory" "$blocker"; do
+    LEDGER_PR=$((LEDGER_PR + 1))
+    second=$advisory
+    if [ "$first" = "$advisory" ]; then second=$blocker; fi
+    observe "$head" "[$first]" | jq -e '.new == 1'
+    CTAGS_EXTRACT_MODE=fail observe "$head" "[$first]" | jq -e '.merged == 1 and .new == 0'
+    CTAGS_EXTRACT_MODE=fail observe "$head" "[$second]" | jq -e '.new == 1 and .pending == 1'
+    fold | jq -e '.merge_blocking == 1 and .attention == 1
+      and any(.findings[]; .state == "open" and .obs.severity == "P1")
+      and any(.findings[]; .state == "report_only" and .obs.severity == "P3")
+      and any(.findings[]; .obs.scope_status == "verified")'
+    "$RL" summary "$LEDGER_PR" | jq -e --arg pr "$LEDGER_PR" '.[$pr].merge_blocking == 1'
+  done
+}
+
 @test "successful empty tags and uncertain Ctags identities cannot suppress a new finding" {
   seed_verified_site
   transition "$id" dismissed --head "$head" --reason 'prior site' >/dev/null

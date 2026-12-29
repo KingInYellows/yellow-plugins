@@ -2422,7 +2422,7 @@ rl_observe_locked() {
     i=${r%%$'\x1f'*}
     r=${r#*$'\x1f'}
     [ -n "${match[$i]:-}" ] && continue
-    IFS=$'\x1f' read -r _ _ _ cskey _ _ cfile cline cocc _ _ _ css cend retry_key <<<"${crows[$i]}"
+    IFS=$'\x1f' read -r _ _ _ cskey _ _ cfile cline cocc _ cro _ css cend retry_key <<<"${crows[$i]}"
     IFS=$'\x1f' read -r rid _rstate rfile rline rhead _rbase _ _ _ rskey rss rocc _ rsrc _ _ _ _ rdisp <<<"$r"
     [ "$rsrc" = worktree ] && continue
     if [ "$cskey" = unscoped ] && [ "$rss" = verified ]; then
@@ -2446,6 +2446,13 @@ rl_observe_locked() {
           qbad[i]=1
           continue
         fi
+        # A merged observation inherits the old state but replaces its
+        # severity. Crossing queues could hide either the new blocker or
+        # the existing one. Dismissals still require their own checks.
+        case "$_rstate:$cro" in
+          dismissed:* | report_only:true) ;;
+          report_only:* | *:true) continue ;;
+        esac
         reused[i]=1
         quals[i]="${quals[i]:-} $rid"
         continue

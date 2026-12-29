@@ -247,9 +247,12 @@ unredacted claim with the verified scope hash before inheriting the stored
 identity. Require the complete display value to hash to the same key, all
 reviewers in the group to agree and a single eligible finding at the same
 commit, file, line, anchor, category and rule. Skip worktree snapshots, repeated
-occurrences and Git replacements. Warn on reuse and discard the temporary claim
-hash before writing. Test that the dismissed journal stays byte-identical
-through failure and recovery while a new blocker still appears.
+occurrences and Git replacements. The latest observation supplies the severity
+but inherits the prior state. Keep a report-only advisory separate from an
+actionable finding during fallback. Otherwise a P1 can inherit the advisory's
+state, or an advisory can lower a pending P1 to P3. Warn on reuse and discard
+the temporary claim hash before writing. Test that the dismissed journal stays
+byte-identical through failure and recovery while a new blocker still appears.
 
 ### P2-4: `gh pr view` Ran With No Timeout While Holding the Per-PR flock
 
