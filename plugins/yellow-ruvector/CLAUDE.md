@@ -185,10 +185,13 @@ progress.
   BSD `stat` supplies fractional epoch seconds. The two formats and
   different device IDs after a remount get separate cache and refresh
   files. The hook leaves earlier files intact. After store and plugin data
-  validation, each key lookup gives each `stat` or `cksum` call 0.2 s
-  before termination. If the initial lookup fails, the hook skips cached
+  validation, the physical path check and each `stat` and `cksum` call
+  have separate 0.2 s budgets. If the initial lookup fails, the hook skips cached
   recall and refresh and prints one fixed line to stderr. Provenance
   warnings still reach the operator.
+  A worktree refresh requires a link directly to the absolute physical
+  store path. Relative or indirect links can still read a validated cache
+  but leave the shared launch stamp alone. The worker rechecks the link.
   When a refresh is due, the launcher writes a new `.refresh` stamp beside
   the cache before starting the detached `hooks recall --top-k 5` job.
   `RUVECTOR_RECALL_REFRESH_SECS` bounds the CLI call (30 seconds by default).

@@ -23,6 +23,14 @@ changes before the CLI reads it, the result can contain the replacement's
 memories. Restoring the original store then exposes those memories on its next
 cache hit.
 
+The CLI finds `.ruvector` from its working directory. A worktree link that
+points through an alias can reach the right store during both checks and a
+different one during recall. The outer link and physical store may never change.
+Before taking the shared stamp, require a real directory or a link whose text is
+the physical store's absolute path. Check the link in the worker as well. A
+relative or indirect link still allows a validated cache read. Use the main
+checkout or a worktree with a direct link to refresh the cache.
+
 When a refresh is due, the launcher replaces the `.refresh` stamp before
 starting the worker. A failed worker check leaves the prior cache and the new
 launch stamp in place. The normal 60-second retry interval starts at launch.
@@ -63,10 +71,11 @@ test. Check the ranges of the GNU month, day and time fields even when `stat`
 exits successfully. Verify the 32-bit CRC range and the exact input byte count
 from `cksum`. Bash needs the C locale to count bytes in a UTF-8 path.
 
-Apply timeouts to `stat` and `cksum` directly. Without `pgrep`, the portable
-watchdog can stop a shell function while a child utility keeps running. These
-timeouts apply to key construction. The separate refresh stamp mtime check keeps
-its existing behavior.
+After store validation, check the physical path in one bounded shell job. Use
+builtins there. The separate link check replaces its process with `readlink`
+when needed. Apply timeouts to `stat` and `cksum` directly. Without `pgrep`, the
+portable watchdog can stop a shell function while a child utility keeps running.
+The separate refresh stamp mtime check keeps its existing behavior.
 
 GNU `stat` emits UTC text with nine fractional digits. BSD `stat` emits
 fractional epoch seconds. The persistent key requires a positive birth time on

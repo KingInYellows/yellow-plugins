@@ -385,7 +385,9 @@ yellow-ruvector has the most hooks. Its shell scripts:
   discards the result if the worktree link changes, both the physical
   store directory and its parent change, or a directory's change time
   advances without a new modification time. The worker checks the target's
-  ancestors too when a worktree uses a link. Coarse timestamps and
+  ancestors too when a worktree uses a link. A relative or indirect link
+  can read a validated cache but cannot start a refresh. An intermediate
+  alias could change without affecting the outer link. Coarse timestamps and
   concurrent writes can hide a brief swap. The final check and cache
   update are separate operations.
 - Queue files are append-only JSONL with `flock` for concurrency safety

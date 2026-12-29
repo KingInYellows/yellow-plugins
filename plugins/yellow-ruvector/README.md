@@ -95,7 +95,10 @@ here — `PROVENANCE: MISMATCH` / `UNSTAMPED` prints the remediation block.
   move the floor. Ordinary writes keep the cache warm. A replacement store,
   a remount with a new device ID, or switching between GNU and BSD `stat`
   can leave the first session without cached results. Each new key gets its
-  own refresh. The worker discards a result when the store identity or
+  own refresh. A linked worktree can refresh the cache when its link
+  points directly to the absolute physical store path. Relative or
+  indirect links can still read a verified cache. Use the main checkout
+  to refresh it. The worker discards a result when the store identity or
   worktree link changes. Moving the store, main checkout or an ancestor of
   the link target away and back can leave a change time that reveals the
   move. The worker keeps the old cache if it detects this or if both the
@@ -105,7 +108,8 @@ here — `PROVENANCE: MISMATCH` / `UNSTAMPED` prints the remediation block.
   If the initial key lookup fails for a validated store, the hook skips both
   steps and logs `store identity unavailable` once on stderr. Check that
   `stat` reports a birth time and `cksum` works. A busy filesystem can also
-  trigger this warning if either utility exceeds its 0.2 second budget.
+  trigger this warning if the physical path check or either utility
+  exceeds its 0.2 second budget.
 - **MCP integration:** ruvector runs as a stdio MCP server, discovered via
   ToolSearch. `scripts/start-ruvector.sh` starts it from the git toplevel, so
   sessions launched from a subdirectory or a new worktree use the project

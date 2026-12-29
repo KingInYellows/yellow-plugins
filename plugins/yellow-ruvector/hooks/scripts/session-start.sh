@@ -228,6 +228,7 @@ recall_snapshot() {
   local parent="${STORE_DIR%/*}"
   set -- "$STORE_DIR" "${parent:-/}"
   if [ -L .ruvector ]; then
+    ruvector_recall_path_matches "$STORE_DIR" .ruvector direct || return 1
     # An absolute link can be redirected by moving any directory above
     # its target. Include the whole path in the same bounded stat call.
     set -- "$@" .ruvector
@@ -259,7 +260,7 @@ recall_snapshot_matches() {
   return 0
 }
 if [ -n "$RECALL_CACHE" ] && [ ! -L "$RECALL_DIR" ] && mkdir -p "$RECALL_DIR" 2>/dev/null \
-   && refresh_due && ruvector_resolve_bin \
+   && refresh_due && ruvector_recall_path_matches "$STORE_DIR" .ruvector direct && ruvector_resolve_bin \
    && { [ -n "${RUVECTOR_BIN:-}" ] || ruvector_hash_selected || yellow_ruvector_model_cached; } \
    && date +%s | coedit_write_atomic "$RECALL_STAMP"; then
   # Detached: the hook prints its JSON without waiting. `hooks recall` does

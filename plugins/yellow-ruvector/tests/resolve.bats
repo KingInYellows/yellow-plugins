@@ -548,6 +548,22 @@ fake_install() {
   [ -z "$output" ]
 }
 
+@test "a refresh requires the exact direct path even when an alias resolves to the same store" {
+  . "$LIB"
+  local store entry="$BATS_TEST_TMPDIR/entry" alias
+  store=$(cd "$WORK" && pwd -P)
+  ln -s "$store" "$entry"
+  ruvector_recall_path_matches "$store" "$entry" direct
+  # A trailing newline in a link target is part of its name.
+  alias="$store"$'\n'
+  ln -s "$store" "$alias"
+  ln -sfn "$alias" "$entry"
+  ruvector_recall_path_matches "$store" "$entry" physical
+  run ruvector_recall_path_matches "$store" "$entry" direct
+  [ "$status" -ne 0 ]
+  [ -z "$output" ]
+}
+
 @test "recall observations require precise GNU or BSD change and modification times for each path" {
   . "$LIB"
   cat > "$STUBS/stat" <<'SH'

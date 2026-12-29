@@ -394,16 +394,31 @@ ruvector_recall_stat() {
   printf '%s' "$records"
 }
 
+# A second alias can change without touching the outer link or the
+# physical store. For a refresh, require the link itself to point directly
+# at the store. A validated cache read only needs the physical destination.
+_ruvector_recall_path() {
+  [ ! -L "$1" ] || return 1
+  if [ "$3" = direct ] && [ -L "$2" ]; then exec readlink -- "$2"; fi
+  CDPATH='' cd -P -- "$2" && pwd -P
+}
+
+# ruvector_recall_path_matches <physical-store-dir> <entry> physical|direct
+# Use the portable watcher for a shell function. The job uses only builtins
+# or replaces itself with readlink, so it works without pgrep. Preserve
+# trailing newlines in a link name across command substitution.
+ruvector_recall_path_matches() {
+  local path
+  path=$(TIMEOUT_CMD='' run_budgeted "$RUVECTOR_RECALL_KEY_BUDGET" _ruvector_recall_path "$@" 2>/dev/null && printf .) || return 1
+  [ "$path" = "$1"$'\n.' ]
+}
+
 # ruvector_recall_key <physical-store-dir> [project-store-entry]
 # Recreating a directory can reuse its inode. Its birth time survives
 # ordinary store writes, so use it for the persistent key.
 ruvector_recall_key() {
-  local identity path_sum physical
-  # A trailing slash or /. makes -L follow a directory link. Accept only
-  # the physical directory coedit_store_dir already resolved for this store.
-  [ ! -L "$1" ] || return 1
-  physical=$(CDPATH='' cd -P -- "${2:-$1}" 2>/dev/null && pwd -P) || return 1
-  [ "$physical" = "$1" ] || return 1
+  local identity path_sum
+  ruvector_recall_path_matches "$1" "${2:-$1}" physical || return 1
   identity=$(ruvector_recall_stat birth "$1") || return 1
   identity=${identity//[ :+]/-}
   # cksum reports a 32-bit CRC and the input byte count. Use the C locale

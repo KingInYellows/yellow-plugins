@@ -283,6 +283,29 @@ check_cold_then_warm() {
   done
 }
 
+@test "a stalled physical recall path check returns the warning and allows the session" {
+  seed_warm_recall
+  export MOCK_BIN BASH_ENV="$BATS_TEST_TMPDIR/slow-path"
+  cat > "$BASH_ENV" <<'SH'
+cd() {
+  if [ "$*" = "-P -- .ruvector" ]; then
+    echo checking > "$MOCK_BIN/checking"
+    exec sleep 4
+  fi
+  builtin cd "$@"
+}
+SH
+  local start
+  start=$(now_ms)
+  run --separate-stderr run_hook '{}'
+  [ "$status" -eq 0 ]
+  [ -s "$MOCK_BIN/checking" ]
+  [ "$(( $(now_ms) - start ))" -lt 1500 ]
+  [ "$stderr" = '[ruvector] store identity unavailable, skipping cached recall and refresh' ]
+  jq -es '. == [{"continue":true,"permission":"allow"}]' <<<"$output"
+  [ "$(cat "$RECALL_STAMP")" = stale ]
+}
+
 # Keep a copy of the output pipe open in the detached worker. EOF then
 # signals that even a discarded refresh has finished, without a sleep.
 run_hook_and_wait_for_refresh() {
@@ -401,6 +424,30 @@ SH
       jq -e '.results[0].content == "updated"' "$RECALL_CACHE"
     done
   done
+}
+
+@test "an intermediate alias cannot redirect a linked worktree refresh" {
+  make_worktree alias-swap
+  seed_warm_recall
+  export MOCK_BIN PROJECT_ROOT
+  mkdir "$MOCK_BIN/other"
+  echo other > "$MOCK_BIN/other/memory"
+  ln -s "$PROJECT_ROOT/.ruvector" "$MOCK_BIN/alias"
+  ln -s "$MOCK_BIN/alias" "$PROJECT_ROOT/wt/.ruvector"
+  recall_json other 0.9 > "$MOCK_BIN/recall.json"
+  make_ruvector_stub 'set -e
+    ln -sfn "$MOCK_BIN/other" "$MOCK_BIN/alias"
+    cat .ruvector/memory > "$MOCK_BIN/observed"
+    ln -sfn "$PROJECT_ROOT/.ruvector" "$MOCK_BIN/alias"
+    cat "$MOCK_BIN/recall.json"'
+  run --separate-stderr run_hook_and_wait_for_refresh '{}' "$PROJECT_ROOT/wt"
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  jq -e '.hookSpecificOutput.additionalContext | contains("original")' <<<"$output"
+  cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"
+  [ ! -e "$MOCK_BIN/observed" ]
+  # An unsupported link must not hold back the main checkout's refresh.
+  [ "$(cat "$RECALL_STAMP")" = stale ]
 }
 
 @test "moving an ancestor of the linked store away and back keeps the original cache" {
