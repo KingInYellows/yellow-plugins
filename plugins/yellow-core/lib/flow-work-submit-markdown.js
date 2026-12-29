@@ -422,7 +422,11 @@ function paragraphEnd(lines, start, state, depth) {
   if (htmlTerminator(lines[start].toLowerCase()) === '</pre>')
     return rawPreEnd(lines, start);
   if (blockLine(lines[start], state.paragraph)) return end;
-  while (end < lines.length && !interruptsParagraph(lines[end], depth)) end++;
+  while (end < lines.length) {
+    prepareLine(lines, end, state);
+    if (interruptsParagraph(lines[end], depth)) break;
+    end++;
+  }
   return end;
 }
 
@@ -503,10 +507,20 @@ function hiddenByExample(lines) {
   return scanBlocks(lines, definitions);
 }
 
+// Measure indentation before deciding whether a line continues the
+// paragraph. A new item seen in lookahead becomes the next block's
+// first line, so never consume its list markers twice.
+function prepareLine(lines, index, state) {
+  if (state.prepared === index || inLiteralBlock(state)) return;
+  lines[index] = containerContent(lines[index], state.levels);
+  state.prepared = index;
+}
+
 function scanBlocks(input, definitions) {
   const lines = input.slice();
-  const levels = [];
   const state = {
+    levels: [],
+    prepared: -1,
     definitions,
     fence: '',
     html: '',
@@ -516,8 +530,7 @@ function scanBlocks(input, definitions) {
     brokenAttribute: false,
   };
   for (let start = 0; start < lines.length; ) {
-    if (!inLiteralBlock(state))
-      lines[start] = containerContent(lines[start], levels);
+    prepareLine(lines, start, state);
     if (indentedCode(lines[start], state)) {
       start++;
       continue;
