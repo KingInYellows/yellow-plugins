@@ -1,0 +1,23 @@
+docs/solutions/logic-errors/review-note-ownership.md
+  s_27b9a12615b0b9::t_8ad8574973eb6d 22-33
+plugins/yellow-core/lib/flow-work-review-markdown.js
+  s_27b9a12615b0b9::t_333825a990786a 26,30,41-59,63,164,173-174,178-182,214,221-237,242-243,247,250-254,330-332
+tests/integration/flow-work-review-notes.test.ts
+  s_27b9a12615b0b9::t_43a570d9f231ad 259-305
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2d5592b078ea8106e0801073713dff358a0e0529",
+  "prompts": {},
+  "sessions": {
+    "s_27b9a12615b0b9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bf54-0528-7523-b66b-38a261e43f3a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
