@@ -35,8 +35,14 @@ function isOverBudget(caps, attemptIndex, spentUsd, costUsd) {
  */
 const SPEND_TYPE = '"type":"run.spend"';
 const SPEND_TYPE_MAX_LENGTH = SPEND_TYPE.length * 6;
-function collapseWhitespace(line) {
-    return line.replace(/[ \t\r\n]+/g, ' ').replace(/ ?: ?/g, ':');
+function compactForSpendScan(line) {
+    // Mask escaped backslashes and quotes before trimming the suffix. Only
+    // an unpaired trailing backslash can escape the next chunk's first quote.
+    // Keep a placeholder so text on either side cannot form a new marker.
+    return line
+        .replace(/\\["\\]/g, '?')
+        .replace(/[ \t\r\n]+/g, ' ')
+        .replace(/ ?: ?/g, ':');
 }
 function namesSpend(line) {
     if (line.includes(SPEND_TYPE))
@@ -44,7 +50,7 @@ function namesSpend(line) {
     if (!line.includes('\\u00'))
         return false;
     // Decode only marker text, never quotes, colons or backslashes. Keep the
-    // raw suffix for the next chunk in case an escape crosses the boundary.
+    // Unicode escapes in the suffix in case one crosses a chunk boundary.
     const decoded = line.replace(/\\u00([0-7][\da-fA-F])/g, (raw, hex) => {
         const char = String.fromCharCode(Number.parseInt(hex, 16));
         return /[a-z.]/.test(char) ? char : raw;
@@ -98,7 +104,7 @@ class SpendWatch {
         if (!this.skipping && this.pending.length <= this.maxRecordBytes)
             return;
         this.skipping = true;
-        this.pending = collapseWhitespace(this.pending);
+        this.pending = compactForSpendScan(this.pending);
         // Counted at once, because the line may never end.
         if (!this.skippedSpend && namesSpend(this.pending)) {
             this.skippedSpend = true;
@@ -116,7 +122,7 @@ class SpendWatch {
             record = JSON.parse(new TextDecoder().decode(bytes));
         }
         catch {
-            if (namesSpend(collapseWhitespace(line)))
+            if (namesSpend(compactForSpendScan(line)))
                 this.readSpend(UNREADABLE_SPEND);
             return;
         }

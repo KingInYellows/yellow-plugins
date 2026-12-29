@@ -5,7 +5,8 @@
 Treat unknown target-bound spend statuses as unmetered and request a stop,
 including when a blank character follows `success`. Only exact failure labels
 from the pinned engine may exceed the cap. Count a damaged or oversized
-spend even when its event type contains JSON Unicode escapes.
+spend even when its event type contains JSON Unicode escapes. Ignore an
+escaped quote in a longer field name so it cannot cause a false stop.
 
 Keep the ledger warning for a partial scratch-run event, a missing terminal
 stream or an unknown error code. Preserve a genuine refusal with an empty

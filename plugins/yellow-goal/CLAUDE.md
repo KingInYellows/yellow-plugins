@@ -78,6 +78,8 @@ SIGTERM when any spend record, even one after the rejected output, goes past the
 approved attempts or v3 budget (`src/spend-watch.ts`). An oversized or
 unparsable line that names the `run.spend` type counts once as a spend of
 unknown cost, even if the field name or value uses JSON Unicode escapes.
+Keep nested spend fields, but ignore an escaped quote inside a longer key.
+Mask escape pairs before discarding the prefix of an oversized line.
 Other garbage does not stop the run. SIGKILL waits 30 s after any SIGTERM
 to an approved run, Ctrl-C and the deadline included, because the engine gives
 its own process groups 5 s.

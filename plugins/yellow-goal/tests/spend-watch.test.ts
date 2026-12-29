@@ -283,6 +283,44 @@ describe('SpendWatch', () => {
     expect(exceeded(line.repeat(2), { maxAttempts: 1 })).toBe(true);
   });
 
+  it.each(['type', '\\u0074ype'])(
+    'ignores an escaped quote before %s inside a longer key',
+    (key) => {
+      const field = '{"note\\"' + key + '":"run.spend"';
+      for (const line of [
+        field + '\n',
+        field + ',"pad":"' + 'x'.repeat(300) + '"}\n',
+      ]) {
+        const v2 = new SpendWatch({ maxAttempts: 1 }, 256);
+        const v3 = new SpendWatch(approved, 256);
+        for (const byte of Buffer.from(line)) {
+          v2.push(Buffer.from([byte]));
+          v3.push(Buffer.from([byte]));
+        }
+        expect(v3.exceeded).toBe(false);
+        v2.push(Buffer.from(spend(1, 0.1)));
+        expect(v2.exceeded).toBe(false);
+      }
+    }
+  );
+
+  it('keeps backslash parity across chunks after dropping an oversized prefix', () => {
+    for (const count of [512, 513]) {
+      const watch = new SpendWatch(approved, 256);
+      watch.push(Buffer.from('x'.repeat(300) + '\\'.repeat(count - 1)));
+      watch.push(Buffer.from('\\'));
+      watch.push(Buffer.from('"type":"run.spend"'));
+      expect(watch.exceeded).toBe(count % 2 === 0);
+    }
+  });
+
+  it('still counts a later nested spend on the same damaged line', () => {
+    const watch = new SpendWatch(approved, 128);
+    watch.push(Buffer.from('{"note\\"type":"run.spend","inner":{'));
+    watch.push(Buffer.from('"t\\u0079pe":"run.spend",oops}\n'));
+    expect(watch.exceeded).toBe(true);
+  });
+
   it('counts an oversized escaped spend once, before the line ends', () => {
     const escape = (text: string) =>
       [...text].map((ch) => '\\u00' + ch.charCodeAt(0).toString(16)).join('');

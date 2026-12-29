@@ -47,15 +47,21 @@ export function isOverBudget(
 const SPEND_TYPE = '"type":"run.spend"';
 const SPEND_TYPE_MAX_LENGTH = SPEND_TYPE.length * 6;
 
-function collapseWhitespace(line: string): string {
-  return line.replace(/[ \t\r\n]+/g, ' ').replace(/ ?: ?/g, ':');
+function compactForSpendScan(line: string): string {
+  // Mask escaped backslashes and quotes before trimming the suffix. Only
+  // an unpaired trailing backslash can escape the next chunk's first quote.
+  // Keep a placeholder so text on either side cannot form a new marker.
+  return line
+    .replace(/\\["\\]/g, '?')
+    .replace(/[ \t\r\n]+/g, ' ')
+    .replace(/ ?: ?/g, ':');
 }
 
 function namesSpend(line: string): boolean {
   if (line.includes(SPEND_TYPE)) return true;
   if (!line.includes('\\u00')) return false;
   // Decode only marker text, never quotes, colons or backslashes. Keep the
-  // raw suffix for the next chunk in case an escape crosses the boundary.
+  // Unicode escapes in the suffix in case one crosses a chunk boundary.
   const decoded = line.replace(
     /\\u00([0-7][\da-fA-F])/g,
     (raw, hex: string) => {
@@ -114,7 +120,7 @@ export class SpendWatch {
     this.pending += part;
     if (!this.skipping && this.pending.length <= this.maxRecordBytes) return;
     this.skipping = true;
-    this.pending = collapseWhitespace(this.pending);
+    this.pending = compactForSpendScan(this.pending);
     // Counted at once, because the line may never end.
     if (!this.skippedSpend && namesSpend(this.pending)) {
       this.skippedSpend = true;
@@ -132,7 +138,7 @@ export class SpendWatch {
       // only to recognize the type (including escapes) on a damaged line.
       record = JSON.parse(new TextDecoder().decode(bytes));
     } catch {
-      if (namesSpend(collapseWhitespace(line)))
+      if (namesSpend(compactForSpendScan(line)))
         this.readSpend(UNREADABLE_SPEND);
       return;
     }

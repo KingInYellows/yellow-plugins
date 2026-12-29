@@ -56,6 +56,13 @@ even after the record has exceeded its limit. Collapse whitespace around
 the colon and decode only letters and periods in a temporary copy. Escaped
 quotes inside a note must never turn into field delimiters.
 
+In `"note\"\u0074ype":"run.spend"`, the escaped quote belongs to a
+longer key. A substring search can mistake it for the start of a field.
+Mask each escaped backslash or quote with a placeholder before keeping
+the suffix. Even a long run of backslashes then leaves at most one
+unpaired backslash to affect the next chunk. Removing the pairs outright
+could join two fragments into a false marker.
+
 Count an unreadable line once even if its marker appears twice. A nested
 field can repeat that marker. If two records lose the newline between
 them, the watcher cannot reliably distinguish them from one damaged

@@ -49,6 +49,10 @@ allows a cost above the cap. For a missing or unknown status, including
 `success` with a blank suffix, the bridge treats the cost as unknown,
 rejects the record and asks the engine to stop.
 
+On damaged or oversized lines, the bridge counts a `type` field naming
+`run.spend` once, even inside a nested object. A quote inside a longer
+field name such as `note"type` does not consume an attempt.
+
 Scratch runs use the same status labels and allow one attempt. Only a
 successful worker with a reported cost, including zero, can reach
 verification. If a failed or unmetered worker appears to have reached
