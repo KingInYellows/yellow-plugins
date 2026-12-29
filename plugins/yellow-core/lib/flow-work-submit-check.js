@@ -134,11 +134,10 @@ function htmlTerminator(text) {
 // Skip only closed inline spans. An unmatched run is literal text. The
 // last position for each width avoids rescanning the rest of a long line
 // for every unmatched opener. A closer inside a span cannot be escaped.
-function commentTerminator(text) {
+function commentTerminator(text, tokens = /\\[\\`<]|`+|<!--/g) {
   if (!text.includes('<!--')) return '';
   const last = new Map();
   for (const mark of text.matchAll(/`+/g)) last.set(mark[0].length, mark.index);
-  const tokens = /\\[\\`<]|`+|<!--/g;
   let token;
   while ((token = tokens.exec(text))) {
     const [value] = token;
@@ -174,14 +173,29 @@ function nextHtmlEnd(end, line) {
   return commentTerminator(text);
 }
 
+// In a block of raw HTML, backticks cannot quote an opening comment.
+// Require same-line comment closure there. A closing tag in a comment
+// cannot prove where the block ends.
+function rawBlock(previous, html, fence, line) {
+  if (fence) return previous;
+  if (html) return html === '</pre>';
+  if (blank(line)) return false;
+  return previous || /^ {0,3}<[a-z][a-z0-9-]*(?:[ \t>]|$)/i.test(line);
+}
+
 // The requested line must be visible. Examples in a comment or raw HTML
 // block cannot open a fence, and fenced text cannot hide a later line.
 function hiddenByExample(lines) {
   let fence = '';
   let html = '';
+  let raw = false;
   for (const line of lines) {
+    raw = rawBlock(raw, html, fence, line);
+    if (raw && commentTerminator(line, /<!--/g)) return true;
     if (!html) fence = nextFence(fence, line);
-    if (!fence) html = nextHtmlEnd(html, line);
+    if (fence) continue;
+    html = nextHtmlEnd(html, line);
+    if (/<\/pre>/i.test(line)) raw = false;
   }
   return Boolean(fence || html);
 }
@@ -260,12 +274,16 @@ function git(...args) {
     maxBuffer: LIMIT,
   });
   if (result.error || result.stderr.length) throw new Error('git read failed');
-  if (args[0] === 'check-ref-format' && result.status === 1) return null;
+  if (
+    result.status === 1 &&
+    ['check-ref-format', 'symbolic-ref'].includes(args[0])
+  )
+    return null;
   if (result.status !== 0) throw new Error('git read failed');
   return result.stdout;
 }
 
-function checkoutProblem(branch, tip) {
+function checkoutProblem({ branch, tip, trunk }) {
   // An unborn branch can still resolve HEAD^{commit} via a tag named HEAD.
   const ref = `refs/heads/${branch}`;
   if (
@@ -273,12 +291,17 @@ function checkoutProblem(branch, tip) {
   )
     return 'tip-changed';
   // Follow symbolic aliases to the branch a commit would actually update.
-  if (!git('symbolic-ref', '-q', 'HEAD').equals(Buffer.from(`${ref}\n`)))
+  if (!git('symbolic-ref', '-q', 'HEAD')?.equals(Buffer.from(`${ref}\n`)))
     return 'branch-changed';
+  // The reverse alias also matters. Updating the feature branch would
+  // advance a symbolic local trunk that resolves to it.
+  const alias = git('symbolic-ref', '-q', `refs/heads/${trunk}`);
+  if (alias?.toString().toLowerCase() === ref.toLowerCase() + '\n')
+    return 'trunk';
   // A provider using ordinary Git reads may see a different message at
   // this same tip. Check before and after reading the draft or object.
-  // Git reads the last component as the object ID, even for nested or
-  // uppercase replacement refs. Unrelated replacements can stay in place.
+  // Git reads the object ID at the start of the last component, even
+  // with a suffix, uppercase hex or a nested replacement namespace.
   const replacements = git(
     'for-each-ref',
     '--format=%(refname)',
@@ -287,7 +310,9 @@ function checkoutProblem(branch, tip) {
     .toString()
     .toLowerCase()
     .split('\n');
-  if (replacements.some((name) => name.endsWith('/' + tip)))
+  if (
+    replacements.some((name) => name.startsWith(tip, name.lastIndexOf('/') + 1))
+  )
     return 'replaced-tip';
   return null;
 }
@@ -356,12 +381,12 @@ async function check(argv) {
   try {
     const refusal = checkCheckout(branch, trunk);
     if (refusal) return refusal;
-    const problem = checkoutProblem(branch, tip);
+    const problem = checkoutProblem(args);
     if (problem) return stop(problem);
     const bytes = mode === 'draft' ? await draft(tip) : committed(tip);
     const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     if (!matchesMessage(text, line)) return stop('linear-line');
-    const changed = checkoutProblem(branch, tip);
+    const changed = checkoutProblem(args);
     return changed ? stop(changed) : { status: 'OK' };
   } catch {
     return stop('unreadable');

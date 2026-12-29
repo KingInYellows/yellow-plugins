@@ -266,8 +266,9 @@ and references, including links whose label has no ID.
 
 Separate the subject from the body with a blank line. A required link
 occupies the last body line and may directly follow prose. Close code
-fences and HTML blocks first. Use only spaces or tabs after a closing
-fence. Leave Git's scissors marker out of the
+fences and HTML blocks first. In raw HTML, close comments on the same
+line. Use only spaces or tabs after a closing fence. Leave Git's scissors
+marker out of the
 message because it can hide later trailers. Only a separate paragraph of
 `Flow-Work-Step: plans/example.md#1`, `Co-authored-by:` or `Signed-off-by:`
 trailers may follow.
@@ -283,8 +284,9 @@ directive. For example, `fix: utf-8 decoding` stops with `linear-line`.
 Use a descriptive verb such as `fix: handle UTF-8 decoding`.
 
 An `OK` result exits 0 for the snapshot checked. `STOP` exits 1 for a
-mismatch or unreadable evidence. A replacement ref for the approved tip
-returns `STOP` with `replaced-tip` because the provider may see a different
+mismatch or unreadable evidence. A local trunk that points through symbolic refs to the
+approved branch also stops the check. A replacement ref for the approved
+tip returns `STOP` with `replaced-tip` because the provider may see a different
 message. Check the repository before proceeding.
 
 Draft mode needs a redirected file or a pipe closed after the draft.
@@ -293,7 +295,7 @@ An open pipe or a terminal presented as a pipe can wait indefinitely.
 `ERROR` exits 2 for invalid arguments.
 Keep the checkout stable through the next operation. This check neither
 locks the branch nor establishes that every expected trailer was copied.
-See the [message and Git checks](../../docs/solutions/logic-errors/submit-message-and-tip.md)
+See the [message and Git checks](https://github.com/KingInYellows/yellow-plugins/blob/main/docs/solutions/logic-errors/submit-message-and-tip.md)
 for exact limits.
 
 ## Prompt cache TTL

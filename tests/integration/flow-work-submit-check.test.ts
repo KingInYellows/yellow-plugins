@@ -409,6 +409,25 @@ describe('checkout and input errors', () => {
     });
   });
 
+  it('refuses a symbolic trunk that ultimately points to the approved branch', () => {
+    git('symbolic-ref', 'refs/heads/alias', `refs/heads/${BRANCH}`);
+    git('symbolic-ref', 'refs/heads/main', 'refs/heads/alias');
+    expect(git('symbolic-ref', 'refs/heads/main')).toBe(`refs/heads/${BRANCH}`);
+    for (const mode of ['draft', 'committed']) {
+      expect(check(args(mode, 'closes', 'ENG-123'), LINK)).toEqual({
+        status: 'STOP',
+        reason: 'trunk',
+      });
+    }
+  });
+
+  it('allows a trunk name that has no local branch', () => {
+    git('branch', '-D', 'main');
+    expect(check(args('committed', 'closes', 'ENG-123'))).toEqual({
+      status: 'OK',
+    });
+  });
+
   it('stops if a replacement hides the approved line from the provider', () => {
     const other = git(
       'commit-tree',
@@ -429,22 +448,29 @@ describe('checkout and input errors', () => {
     });
   });
 
-  it('checks replacement refs by object ID even in a nested namespace', () => {
-    const other = git(
-      'commit-tree',
-      '-m',
-      'fix: other message',
-      git('rev-parse', 'HEAD^{tree}')
-    );
-    git('update-ref', `refs/replace/nested/${tip.toUpperCase()}`, other);
-    expect(git('log', '-1', '--format=%B')).toBe('fix: other message');
-    for (const mode of ['committed', 'draft']) {
-      expect(check(args(mode, 'closes', 'ENG-123'), LINK)).toEqual({
-        status: 'STOP',
-        reason: 'replaced-tip',
-      });
+  it.each(['nested/TIP', 'TIP-old'])(
+    'checks the object ID prefix in refs/replace/%s',
+    (pattern) => {
+      const other = git(
+        'commit-tree',
+        '-m',
+        'fix: other message',
+        git('rev-parse', 'HEAD^{tree}')
+      );
+      git(
+        'update-ref',
+        'refs/replace/' + pattern.replace('TIP', tip.toUpperCase()),
+        other
+      );
+      expect(git('log', '-1', '--format=%B')).toBe('fix: other message');
+      for (const mode of ['committed', 'draft']) {
+        expect(check(args(mode, 'closes', 'ENG-123'), LINK)).toEqual({
+          status: 'STOP',
+          reason: 'replaced-tip',
+        });
+      }
     }
-  });
+  );
 
   it('never accepts a tag named HEAD as the tip of an unborn branch', () => {
     git('update-ref', 'refs/tags/HEAD', tip);
@@ -489,6 +515,7 @@ describe('checkout and input errors', () => {
     ['real-git switch -qc feat/other', 'branch-changed'],
     ['real-git update-ref HEAD main', 'tip-changed'],
     ['real-git replace HEAD main', 'replaced-tip'],
+    [`real-git symbolic-ref refs/heads/main refs/heads/${BRANCH}`, 'trunk'],
     ['echo private-message >&2; exit 1', 'unreadable'],
     ['echo commit-without-header-separator; exit 0', 'unreadable'],
   ])(
@@ -504,6 +531,17 @@ fi`);
       });
     }
   );
+
+  it('refuses an oversized commit without showing its content', () => {
+    const file = join(root, 'large');
+    writeFileSync(file, 'fix: private\n\n' + 'x'.repeat(1024 * 1024));
+    git('commit', '-q', '--allow-empty', '-F', file);
+    tip = git('rev-parse', 'HEAD');
+    expect(check(args('committed', 'none'))).toEqual({
+      status: 'STOP',
+      reason: 'unreadable',
+    });
+  });
 
   it('rejects unreadable, empty and oversized input without disclosing it', () => {
     for (const input of [
