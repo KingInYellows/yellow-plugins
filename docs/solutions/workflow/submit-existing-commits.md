@@ -52,14 +52,17 @@ tip. A PR can also change base or close without a new commit. Record the head
 and base repositories, base branch, PR number, remote head SHA, lifecycle state
 and draft flag.
 
-A branch can exist without a PR, especially after an interrupted submit. Record
-the remote ref's exact ID or confirmed absence for every layer. Stop on
-unexpected divergence. Rewriting an existing branch requires approval against
-its observed tip. Immediately before submitting, rerun `view`, check every
-remote ref again and compare all PR fields. Stop on a changed or incomplete
-result. The guide uses `${remote:?}` to stop the shell if the remote variable is
-unset or empty. These reads narrow the race. The adapter does not lock branches
-between the last read and submit.
+Either provider can leave a remote branch without a PR after an interrupted
+submit. Verify the push destination, then record every remote ref's exact ID or
+confirmed absence. Check again immediately before submitting, including after a
+Graphite preview. On GitHub, also rerun `view`. Compare local tips and PR
+fields. Stop on a changed or incomplete result. The guides use `${remote:?}` to
+stop the shell if the remote variable is unset or empty.
+
+Reading a tip does not enforce a lease. The GitHub adapter accepts no expected
+old ID for the write. A non-fast-forward update needs a separate procedure that
+can enforce the approved ID. Even for a fast-forward, avoid concurrent writers
+between the last comparison and submission.
 
 ## Updating the message
 
@@ -69,8 +72,9 @@ instructions preserve a Linear line but do not copy the resume trailers. Include
 those trailers in the new text. The `--no-submit` flag has no effect on the
 message input. Keep the original message in the skill. On a clean tracked
 branch, a separately approved `gt modify --edit` lets you enter replacement text
-literally in the editor. It can also restack descendants, so verify the rewrite
-scope first.
+in the editor. It can also restack descendants, so verify the rewrite scope
+first. Git's editor cleanup may remove headings that begin with the comment
+character. Check the complete saved message before submitting.
 
 The local tests in `tests/integration/smart-submit-resume-trailers.test.ts`
 exercise each command with a stand-in for Graphite. They require successful

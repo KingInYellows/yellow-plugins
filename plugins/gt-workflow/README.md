@@ -101,14 +101,25 @@ directly. The skill's `yq` expression can turn an explicit
   and its ancestors. Use `--stack` instead of `--no-stack` only if the requested
   PRs include all descendants too.
 - For `draft: true`, include `--draft` for new PRs unless publishing was
-  requested. The flag does not convert an existing ready PR to a draft.
-  Check the draft state of every existing PR first. If any state conflicts
-  with the requested outcome, stop and agree on that transition separately.
-  Include `--merge-when-ready` only when `merge_when_ready: true` and merging
-  is authorized for every submitted PR. Both settings default to false.
+  requested. The flag does not convert an existing ready PR to a draft. Check
+  the draft state of every existing PR first. If any state conflicts with the
+  requested outcome, stop and agree on that transition separately. Include
+  `--merge-when-ready` only when `merge_when_ready: true` and merging is
+  authorized for every submitted PR. Both settings default to false.
+- Verify which Git remote Graphite will push to. Check its fetch and push URLs
+  privately, including SSH routing. Require a single approved repository for
+  both. Stop if the destination is uncertain. Set `remote` to that remote name
+  and `branch` to each layer in the submission, even if it has no PR. Run
+  `git ls-remote --refs --exit-code "${remote:?}" "refs/heads/${branch:?}"`.
+  Record one exact ref and its full ID, or absence on
+  [exit 2](https://git-scm.com/docs/git-ls-remote) with no output. Stop on
+  unexpected divergence, an ambiguous match or any other error. Never add
+  `--force` to bypass a conflict.
 - Preview the chosen flags with `--dry-run` and confirm the proposed PRs and
-  local tips. Immediately before submitting, recheck the stack, tips and PRs.
-  Compare each PR's number, head repository and SHA, base repository and branch,
+  local tips. Immediately before submitting, recheck the destination, stack,
+  local tips, remote refs and PRs. Compare each ref's presence and full ID. If a
+  PR exists, require its head to match the remote branch. Compare each PR's
+  number, head repository and SHA, base repository and branch,
   open/closed/merged state and draft flag. Stop on any change or missing
   evidence. Check `gt log short` and the resulting PRs before retrying a partial
   run.
@@ -127,14 +138,17 @@ branch commit.
   command. By default, the skill submits the stack after the amend.
   Use `/gt-amend --no-submit` to skip publication and keep the original
   message when prompted.
-- For a separately approved message edit, check that the worktree and index
-  are clean, confirm the branch and tip again and check which branches may
-  restack. Stop if a rewrite would go beyond the approved scope. Run
-  `gt modify --edit` in a terminal and choose **Just edit the commit message**
-  if prompted. Enter the replacement in the editor. Keep the Linear line and
-  all `Flow-Work-Step` trailers. Omitting them can make a resumed plan repeat
-  completed work. Inspect `git log -1 --format=%B`, the saved changes and
-  stack tips before following the existing-commit procedure above.
+- For a separately approved message edit, check that the worktree and index are
+  clean, confirm the branch and tip again and check which branches may restack.
+  Stop if a rewrite would go beyond the approved scope. Run `gt modify --edit`
+  in a terminal and choose **Just edit the commit message** if prompted. Enter
+  the replacement in the editor. Keep the Linear line and all `Flow-Work-Step`
+  trailers. Omitting them can make a resumed plan repeat completed work.
+  [Git cleanup](https://git-scm.com/docs/git-commit) can strip lines that start
+  with the comment character, including `##` headings. Compare the full saved
+  message in `git log -1 --format=%B` with the intended text. Stop on a
+  mismatch. Check the saved changes and stack tips before following the
+  existing-commit procedure above.
 - Supports `--no-verify`, `--no-submit`, and `--publish` (leave out the
   `--draft` flag that `submit.draft: true` in `.graphite.yml` would add)
 

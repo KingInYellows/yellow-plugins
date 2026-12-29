@@ -103,26 +103,31 @@ where `plugin_root` points to that plugin.
 
 **Verify the destination before registration or submission.** Use a dedicated
 shell on a host with working GitHub GraphQL access. The provider status alone
-cannot establish this. [A blocked cloud session](../../docs/stacked-prs-native-migration.md)
-pushed the branches but opened no PRs. Replace the three sample values with
-the approved GitHub.com owner, repository and remote name. Keep the same
-environment for the adapter calls.
+cannot establish this.
+[A blocked cloud session](../../docs/stacked-prs-native-migration.md) pushed the
+branches but opened no PRs. Replace the three sample values with the approved
+GitHub.com owner, repository and remote name. Set `expected` from the approved
+destination. For SSH use `git@github.com:$owner/$repository.git` inside double
+quotes. Use a private shell with tracing off. Never paste remote URLs from the
+checkout into a chat or log. Keep the same environment for the adapter calls.
 
 ```sh
 owner=example
 repository=project
 remote=origin
 export GH_HOST=github.com GH_REPO="github.com/$owner/$repository"
-git remote get-url --all "$remote" &&
-git remote get-url --push --all "$remote" &&
+expected="https://github.com/$owner/$repository.git"
+actual_fetch=$(git remote get-url --all "$remote" 2>/dev/null) &&
+actual_push=$(git remote get-url --push --all "$remote" 2>/dev/null) &&
+[ "$actual_fetch" = "$expected" ] && [ "$actual_push" = "$expected" ] &&
 gh api graphql --hostname github.com -f owner="$owner" -f name="$repository" \
   -f query='query($owner:String!, $name:String!) { repository(owner:$owner, name:$name) { nameWithOwner url } }' \
   --jq '.data.repository'
 ```
 
-Inspect URLs locally and keep any embedded credentials private. Require
-successful reads, one fetch URL, one push URL and the expected GraphQL
-repository. All must identify the same approved host, owner and repository.
+Require a successful command and the expected GraphQL repository. This example
+requires one matching [fetch and push URL](https://git-scm.com/docs/git-remote)
+each. If the command fails or prints no repository, stop.
 
 For an SSH URL, also verify where SSH will connect from that shell. Check
 the effective SSH host, user and port, including any host aliases. Git
@@ -158,9 +163,10 @@ repository with the approved scope. Close the shell when finished.
      `git ls-remote --refs --exit-code "${remote:?}" "refs/heads/${branch:?}"`.
      Record one exact ref name and its full object ID, or record absence on
      [exit 2](https://git-scm.com/docs/git-ls-remote) with no output. Stop on
-     any other error or ambiguous result. For an existing branch, require the remote
-     tip to equal or be an ancestor of the approved local tip. A rewrite
-     needs explicit approval for that exact remote tip.
+     any other error or ambiguous result. For an existing branch, require the
+     remote tip to equal or be an ancestor of the approved local tip. **Stop on
+     a non-fast-forward update**, even if a rewrite was approved. The adapter
+     cannot require the remote tip to equal a specific ID at write time.
    - Confirm there is no PR or record its number, head repository and SHA, base
      repository and branch, open/closed/merged state and draft flag on GitHub.
      Stop if a PR targets the wrong base, is closed or merged, its head
@@ -175,7 +181,9 @@ repository with the approved scope. Close the shell when finished.
    `view` again. Repeat the remote ref and PR checks for every layer from
    step 3. Compare the remote name, URLs, API repository, each ref's presence
    and full ID, and each PR's target, state and draft flag. Stop if anything
-   changed or cannot be verified. Confirm the revised scope before trying again.
+   changed or cannot be verified. These reads leave a race before the write. If
+   another writer can move a branch during submission, coordinate first. Confirm
+   the revised scope before trying again.
 6. Run the chosen operation with the verified `--remote`. Check the JSON
    status, PR heads and draft states. For `INCOMPLETE` or any other failure,
    inspect the reported recovery action and remote state before a retry. The
