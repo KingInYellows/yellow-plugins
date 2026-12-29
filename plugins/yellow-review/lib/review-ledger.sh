@@ -2219,6 +2219,7 @@ rl_build_candidate() {
 #   11 report_only  12 input ordinals (space-joined)
 #   13 verified scope span start  14 span end (0 = EOF; both empty when unscoped)
 #   15 exact claim hash for a failed Ctags lookup, if all reviewers agree
+#   16 highest severity in the group (P0 through P3)
 RL_CAND_ROW_JQ='
   def f: (. // "") | tostring | gsub("[\u0000-\u001f]"; " ");
   def norm: gsub("\r"; "") | gsub("\t"; " ") | gsub(" +"; " ") | sub("^ "; "") | sub(" $"; "");
@@ -2227,7 +2228,7 @@ RL_CAND_ROW_JQ='
     (if .anchor_lines == null then "" else (.anchor_lines | join(" ") | norm)
        | (if test("[\u0000-\u001f\u007f]") then "" else . end) end),
     (.report_only | tostring), (._ordinals | map(tostring) | join(" ")),
-    (._span[0]? // "" | tostring), (._span[1]? // "" | tostring), (._retry_key // "") ] | join("\u001f")'
+    (._span[0]? // "" | tostring), (._span[1]? // "" | tostring), (._retry_key // ""), .severity ] | join("\u001f")'
 
 # --- observe: matching and append (under the lock) --------------------------
 
@@ -2422,12 +2423,12 @@ rl_observe_locked() {
   # snapshot and existing lines map through the uncommitted edits into it.
   # A finding recorded from a worktree is skipped: its line is in the
   # frame of that run's worktree, not a coordinate in its head.
-  local cocc css cend rskey rocc rsrc rdisp eid rest sv retry_key warned=''
+  local cocc css cend rskey rocc rsrc rdisp eid rest sv retry_key csev warned=''
   local -a quals qbad ccontent reused digests
   while IFS= read -r r; do
     i=${r%%$'\x1f'*}
     r=${r#*$'\x1f'}
-    IFS=$'\x1f' read -r _ _ _ cskey _ _ cfile cline cocc _ cro _ css cend retry_key <<<"${crows[$i]}"
+    IFS=$'\x1f' read -r _ _ _ cskey _ _ cfile cline cocc _ cro _ css cend retry_key csev <<<"${crows[$i]}"
     # During an outage different claims can share an unscoped line and
     # fingerprint. Keep that match provisional until replay is checked.
     [ -z "${match[$i]:-}" ] || [ -n "$retry_key" ] || continue
@@ -2456,9 +2457,12 @@ rl_observe_locked() {
           digests[i]=$(rl_sha256 <"${ccontent[$i]}") || digests[i]=-
         fi
         rl_is_sha256 "${digests[$i]}" || continue
-        jq -e --arg id "$rid" --argjson ro "$cro" --arg digest "${digests[$i]}" '
-          .findings[] | select(.finding_id == $id) | .obs
-          | .report_only == $ro and .scope_content_sha256 == $digest' "$(rl_tmp)/fold.json" >/dev/null || continue
+        # With no fresh scope check, a dismissal covers at most its
+        # recorded severity. Both values are validated P0 through P3.
+        jq -e --arg id "$rid" --argjson ro "$cro" --arg digest "${digests[$i]}" --arg sev "$csev" '
+          .findings[] | select(.finding_id == $id)
+          | .obs.report_only == $ro and .obs.scope_content_sha256 == $digest
+            and (.state != "dismissed" or .obs.severity <= $sev)' "$(rl_tmp)/fold.json" >/dev/null || continue
         # Inheriting an incompatible state can itself hide a blocker.
         case "$_rstate:$cro" in
           dismissed:* | report_only:true) ;;

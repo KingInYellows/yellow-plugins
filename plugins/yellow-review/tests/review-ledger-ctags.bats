@@ -279,6 +279,35 @@ seed_verified_site() {
   "$RL" summary "$LEDGER_PR" | jq -e --arg pr "$LEDGER_PR" '.[$pr].merge_blocking == 1'
 }
 
+@test "a residual P3 dismissal cannot hide a residual P1 during a Ctags outage" {
+  printf 'class Admin:\n    def run(self):\n        action()\n' > n.py
+  local head minor blocker id
+  head=$(commit_all nested)
+  minor=$(finding n.py 3 '{"scope":"Admin.run","queue":"residual","severity":"P3"}')
+  blocker=$(jq -c '.severity = "P1"' <<< "$minor")
+  observe "$head" "[$minor]" | jq -e '.new == 1 and .pending == 1'
+  id=$(ids)
+  transition "$id" dismissed --head "$head" --reason 'minor only' >/dev/null
+  CTAGS_EXTRACT_MODE=fail run -0 --separate-stderr observe "$head" "[$blocker]"
+  jq -e --arg id "$id" '.new == 1 and .pending == 1 and .suppressed_dismissed == 0
+    and .findings[0].status == "new" and .findings[0].finding_id != $id' <<< "$output"
+  [[ "$stderr" != *"previously verified scope"* ]]
+  [ "$(state_of "$id")" = dismissed ]
+  "$RL" summary "$LEDGER_PR" | jq -e --arg pr "$LEDGER_PR" '.[$pr].merge_blocking == 1'
+}
+
+@test "equal and lower severity repeats can still replay the same dismissal" {
+  seed_verified_site
+  transition "$id" dismissed --head "$head" --reason 'verified P2' >/dev/null
+  cp "$LEDGER_DIR/$LEDGER_PR.jsonl" "$BATS_TEST_TMPDIR/before"
+  local repeat
+  for repeat in "$scoped" "$(jq -c '.severity = "P3"' <<< "$scoped")"; do
+    CTAGS_EXTRACT_MODE=fail observe "$head" "[$repeat]" |
+      jq -e --arg id "$id" '.suppressed_dismissed == 1 and .pending == 0 and .findings[0].finding_id == $id'
+  done
+  cmp "$BATS_TEST_TMPDIR/before" "$LEDGER_DIR/$LEDGER_PR.jsonl"
+}
+
 @test "successful empty tags and uncertain Ctags identities cannot suppress a new finding" {
   seed_verified_site
   transition "$id" dismissed --head "$head" --reason 'prior site' >/dev/null

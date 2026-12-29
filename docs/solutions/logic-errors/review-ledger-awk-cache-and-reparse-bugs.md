@@ -252,9 +252,13 @@ so check for replacements on both runs and compare the digest of the file
 Ctags inspected. A dismissal hides the original queue. Persist the effective
 report-only flag after grouping and compare it with the incoming group even
 when the finding is dismissed. A P1 could otherwise inherit an advisory's
-dismissal, or an advisory could lower a pending P1 to P3. Without both pieces
-of evidence, leave the new finding visible. During an outage, distinct claims
-can share an unscoped fingerprint. Keep a line match provisional until the
+dismissal, or an advisory could lower a pending P1 to P3. A residual P3 and
+P1 can also share a queue. Without fresh scope verification, only replay a
+dismissal if the group's highest severity is at or below the dismissed
+severity. Without enough evidence, leave the new finding visible.
+
+During an outage, distinct claims can share an unscoped fingerprint.
+Keep a line match provisional until the
 verified identity checks finish. The original claim can then retain its
 dismissal without overwriting another open finding's severity or reviewer.
 Warn on reuse and discard the temporary claim hash before writing. Test that
