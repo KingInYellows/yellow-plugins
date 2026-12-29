@@ -1,0 +1,43 @@
+tests/integration/flow-work-review-notes.test.ts
+  s_27b9a12615b0b9::t_3c34e8e57ffa10 528
+  s_27b9a12615b0b9::t_ad5580b64695dd 368-375,382-385,387,395
+  s_27b9a12615b0b9::t_7aa5e8d68a9e7b 394
+  s_27b9a12615b0b9::t_02f61c9671eaaf 361-367,376-381,386,388-389
+  s_27b9a12615b0b9::t_99c729de128cd0 411
+  s_27b9a12615b0b9::t_11d92ed988f493 446-451
+  s_27b9a12615b0b9::t_cac96c84334cff 414-415
+plugins/yellow-core/lib/flow-work-review-markdown.js
+  s_27b9a12615b0b9::t_4b8303269c317b 128
+  s_27b9a12615b0b9::t_31b7eddb76f8ce 269,271,273
+  s_27b9a12615b0b9::t_64c336021caba9 139
+  s_27b9a12615b0b9::t_078f9db6457cae 277,279
+  s_27b9a12615b0b9::t_5e4ad0f2ea1183 136-138,140-141,143
+  s_27b9a12615b0b9::t_baec05a1feb4af 239,241,245
+  s_27b9a12615b0b9::t_e5bc7e02d0b0e6 211,213
+  s_27b9a12615b0b9::t_e95d2a0f51f213 246,254-257,264-268,270,272,274-276
+  s_27b9a12615b0b9::t_760a29d536d3c4 258-263,280
+  s_27b9a12615b0b9::t_e8124578492760 111-113
+  s_27b9a12615b0b9::t_4dc8d6bf4d3346 244
+  s_27b9a12615b0b9::t_11cd7d9ee5c8df 51-56,59,61,66
+  s_27b9a12615b0b9::t_3c21ac9dd1f91b 57-58,60,62-65
+  s_27b9a12615b0b9::t_ff1edb1af26d2a 278
+  s_27b9a12615b0b9::t_f6eb1eb531029f 252,281,292
+docs/solutions/logic-errors/review-note-ownership.md
+  s_27b9a12615b0b9::t_25eec1dd8924a2 39,41-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d47824b36ab8fc244d1924b359433cbe1aeacf44",
+  "prompts": {},
+  "sessions": {
+    "s_27b9a12615b0b9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bf54-0528-7523-b66b-38a261e43f3a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
