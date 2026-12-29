@@ -171,8 +171,8 @@ progress.
   downloads the ONNX model in a detached background job under the install
   lock (yellow-morph's prewarm pattern). Purely an optimization: the MCP
   launcher installs synchronously when needed.
-- `session-start.sh` (SessionStart, 6s; ~60–90ms) — injects the last
-  successful background refresh for this store
+- `session-start.sh` (SessionStart, 6s; ~60–90ms) — injects the recall a
+  detached job saved at the last successful refresh for this store
   (`<plugin data>/recall/<key>.json`, never in the worktree; keyed by physical
   store path and stable store directory identity — `dev`, `inode`, and birth
   time — so a change to any field invalidates both cached memories and
