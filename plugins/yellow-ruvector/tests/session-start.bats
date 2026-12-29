@@ -707,6 +707,28 @@ SH
   jq -e '.results[0].content == "updated"' "$RECALL_CACHE"
 }
 
+@test "exclusive refresh locking opens a writable descriptor without truncating the lock" {
+  command -v flock >/dev/null || skip "flock unavailable"
+  export REAL_FLOCK
+  REAL_FLOCK=$(command -v flock)
+  seed_warm_recall
+  printf keep > "$RECALL_STAMP.lock"
+  ln "$RECALL_STAMP.lock" "$MOCK_BIN/original-lock"
+  # Simulate NFS requiring write access. Rewrite only the first byte.
+  cat > "$MOCK_BIN/flock" <<'SH'
+#!/bin/sh
+printf k >&7 || exit 1
+exec "$REAL_FLOCK" "$@"
+SH
+  chmod +x "$MOCK_BIN/flock"
+  make_recall_stub fresh 0.9
+  run run_hook_and_wait_for_refresh '{}'
+  [ "$status" -eq 0 ]
+  [ "$RECALL_STAMP.lock" -ef "$MOCK_BIN/original-lock" ]
+  [ "$(cat "$RECALL_STAMP.lock")" = keep ]
+  jq -e '.results[0].content == "fresh"' "$RECALL_CACHE"
+}
+
 @test "a portable watcher cannot keep the launch lock from a fast publisher" {
   command -v flock >/dev/null || skip "flock unavailable"
   export MOCK_BIN RECALL_STAMP RUVECTOR_RECALL_REFRESH_SECS=1

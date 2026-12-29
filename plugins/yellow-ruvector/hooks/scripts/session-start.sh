@@ -254,7 +254,7 @@ lock_refresh() {
   if [ ! -e "$lock" ]; then
     (set -C; : > "$lock") 2>/dev/null || :
   fi
-  [ -f "$lock" ] && [ ! -L "$lock" ] && { exec 7< "$lock"; } 2>/dev/null || return 1
+  [ -f "$lock" ] && [ ! -L "$lock" ] && { exec 7<> "$lock"; } 2>/dev/null || return 1
   if ! reply=$(ruvector_read_probe "$RUVECTOR_RECALL_KEY_BUDGET" flock -n 7) || [ -n "$reply" ]; then
     exec 7<&-
     return 1

@@ -75,13 +75,14 @@ both launches have identical timestamps. Skip a busy lock and release it as soon
 as the worker starts.
 
 A publisher can pause between the stamp check and the rename. Age cannot prove
-it has stopped. Use a nonblocking `flock` on a persistent regular file and keep
-the descriptor open through the rename. Close the launcher's descriptor in the
-worker and in the portable watcher's sleep so neither holds up publication.
-Without `flock`, create an exclusive directory at the same path and never
-reclaim it by age. A directory left after a crash, or a file on a system that
-has lost `flock`, prevents further refreshes. Stop all users of the cache before
-moving an abandoned lock aside.
+it has stopped. Use a nonblocking `flock` on a persistent regular file. Open it
+for reading and writing without truncation because an exclusive lock on NFS
+requires write access. Keep the descriptor open through the rename. Close the
+launcher’s descriptor in the worker and in the portable watcher’s sleep so
+neither holds up publication. Without `flock`, create an exclusive directory at
+the same path and never reclaim it by age. A directory left after a crash, or a
+file on a system that has lost `flock`, prevents further refreshes. Stop all
+users of the cache before moving an abandoned lock aside.
 
 ## What distinguishes stores
 
