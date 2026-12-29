@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { PINNED_ENGINE_VERSION } from '../src/pin.js';
 import {
+  JsonLinesFramer,
   PROTOCOL_V3,
   RUN_EVENT_SCHEMA_VERSION,
 } from '../src/provider-protocol.js';
@@ -244,6 +245,7 @@ describe('TargetRunStreamValidator', () => {
     ['zero-width exit class', [spend(1, { exitClass: '\u200b' })]],
     ['padded success', [spend(1, { exitClass: ' success' })]],
     ['hidden suffix', [spend(1, { exitClass: 'success\u200b' })]],
+    ['unknown failure', [spend(1, { exitClass: 'over-budget' })]],
     ['spend after a failure', [spend(1, { exitClass: 'timeout' }), spend(2)]],
     ['unmetered success', [spend(1, { costUsd: null })]],
     ['over the action cap', [spend(1, { costUsd: 1.01 })]],
@@ -267,9 +269,30 @@ describe('TargetRunStreamValidator', () => {
     expect(() => stream(spends)).toThrow();
   });
 
+  it.each(['success\u2800', 'success\\u2800', '\u0085', '\\u0085'])(
+    'rejects an in-sequence spend with invalid wire status %j',
+    (wireStatus) => {
+      const validator = stream([]);
+      const framer = new JsonLinesFramer({
+        maxRecordBytes: 1024,
+        maxTotalBytes: 1024,
+      });
+      const record = event(1, 'run.spend', spend(1, { costUsd: 1.01 }));
+      const wire = JSON.stringify(record).replace('success', wireStatus) + '\n';
+      const records = [...Buffer.from(wire)].flatMap((byte) =>
+        framer.push(Buffer.from([byte]))
+      );
+      expect(records).toHaveLength(1);
+      expect(() => validator.accept(records[0])).toThrow(
+        'invalid v3 per-attempt spend'
+      );
+      expect(validator.snapshot.eventCount).toBe(1);
+    }
+  );
+
   it('accepts an over-cap cost on a failed attempt and reports it', () => {
     const validator = stream(
-      [spend(1, { costUsd: 1.5, exitClass: 'over-budget' })],
+      [spend(1, { costUsd: 1.5, exitClass: 'wall-clock' })],
       failed({ totalCostUsd: 1.5 })
     );
     expect(validator.snapshot.summary).toMatchObject({

@@ -20,10 +20,17 @@ LINE (U+0085) intact, while Unicode's `White_Space` property excludes the byte
 order mark (U+FEFF) that `trim()` removes. A zero-width space can also look
 blank, and a padded success differs from the exact label `success`.
 
+Filtering character classes still misses BRAILLE PATTERN BLANK (U+2800).
+Appending it to `success` left a $1.01 spend unchecked against a $1 cap.
+Even an ordinary typo has the same effect if every label other than
+`success` counts as a failure.
+
 Use `hasSpendStatus` in `plugins/yellow-goal/src/spend-watch.ts` for both
-checks. Require a letter or number and reject whitespace, controls and invisible
-formatting anywhere in the label. This preserves failure labels such as
-`worker-not-terminated` and `échec` without duplicating the engine's list.
+checks. Match the decoded string exactly against the pinned engine's spend
+labels. The old test values `x`, `échec` and `over-budget` cannot establish
+failure. The engine uses `budget` when it rejects a cost above the cap.
+Recheck the list against `SpendExitClass` and `AgentRunFailureClass` at
+each engine pin change.
 
 The v3 validator rejects an unreadable status. The independent watcher also
 checks records after validation stops, so a late unreadable status still

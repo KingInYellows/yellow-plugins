@@ -2,6 +2,6 @@
 'yellow-goal': patch
 ---
 
-Count invisible or padded spend statuses, including NEXT LINE (U+0085), as
-unknown cost. The v3 validator rejects these records and the watcher requests a
-stop.
+Treat unknown target-bound spend statuses as unmetered and request a stop,
+including when a blank character follows `success`. Only exact failure labels
+from the pinned engine may exceed the cap.

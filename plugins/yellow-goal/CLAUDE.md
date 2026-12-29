@@ -83,12 +83,13 @@ its own process groups 5 s.
 
 Count bytes through the newline before decoding UTF-8. Reading a literal em
 space as Latin-1 makes a blank `exitClass` look like a failed attempt and
-skips the budget check. Both the v3 validator and the watcher use
-`hasSpendStatus`. Reject invisible or padded labels. JavaScript `trim()` alone
-misses NEXT LINE (U+0085), and comparing a padded success to the literal
-`success` would classify it as a failure.
+skips the budget check. The v3 validator and the watcher use `hasSpendStatus`
+to recognize exact engine labels. Unknown labels count as unmetered. On a
+pin change, compare `SPEND_EXIT_CLASSES` with the release's `SpendExitClass`
+and `AgentRunFailureClass`, including `success`, `wall-clock` and `engine-error`.
 
-After invalid output the command reports the protocol error. Errors raised
+After invalid output the command reports the protocol error and never
+reports success. Errors raised
 after the approved run's process started (`onSpawned`) are never `retryable`.
 A run that could not be spawned keeps the usual advice. `engineStderr` names the
 engine error code that ends stderr, in our own words (`ENGINE_ERRORS` in

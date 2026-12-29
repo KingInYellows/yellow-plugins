@@ -26,11 +26,25 @@ const exceeded = (
 };
 
 describe('hasSpendStatus', () => {
-  it('requires a readable label without padding or invisible characters', () => {
-    for (const value of [undefined, 7, '', '\u0085', '\u3164', ' timeout ']) {
-      expect(hasSpendStatus(value)).toBe(false);
+  it('accepts only exact spend labels from the pinned engine', () => {
+    for (const value of [
+      undefined,
+      7,
+      '',
+      '\u0085',
+      '\u3164',
+      ' timeout ',
+      'SUCCESS',
+      'success!',
+      'success\u2800',
+      'time\u0301out',
+      'x',
+      'échec',
+      '失敗',
+    ]) {
+      expect(hasSpendStatus(value), String(value)).toBe(false);
     }
-    for (const label of ['success', 'worker-not-terminated', 'échec', '失敗']) {
+    for (const label of ['success', 'worker-not-terminated', 'engine-error']) {
       expect(hasSpendStatus(label)).toBe(true);
     }
   });
@@ -39,7 +53,11 @@ describe('hasSpendStatus', () => {
 describe('SpendWatch', () => {
   it.each([
     ['spend within the approval', spend(1, 1) + spend(2, 1), false],
-    ['a failed attempt over its cap', spend(1, 1.5, { exitClass: 'x' }), false],
+    [
+      'a failed attempt over its cap',
+      spend(1, 1.5, { exitClass: 'budget' }),
+      false,
+    ],
     ['an attempt over its cap', spend(1, 1.01), true],
     [
       'a sum over the total',
@@ -53,7 +71,8 @@ describe('SpendWatch', () => {
     ],
     [
       'an attempt after a failed one',
-      spend(1, 2, { exitClass: 'x' }) + spend(2, 0, { exitClass: 'x' }),
+      spend(1, 2, { exitClass: 'budget' }) +
+        spend(2, 0, { exitClass: 'timeout' }),
       true,
     ],
     ['an unmetered success', spend(1, null), true],
@@ -101,6 +120,16 @@ describe('SpendWatch', () => {
     ['a control status', spend(1, 1.01, { exitClass: '\0' }), true],
     ['a padded success', spend(1, 1.01, { exitClass: 'success ' }), true],
     ['a hidden suffix', spend(1, 1.01, { exitClass: 'success\u200b' }), true],
+    [
+      'an unknown failure below the cap',
+      spend(1, 0.1, { exitClass: 'x' }),
+      true,
+    ],
+    [
+      'a misspelled success over the cap',
+      spend(1, 1.01, { exitClass: 'succes' }),
+      true,
+    ],
     ['a spend of the largest size', spendOfSize(1000), false],
     ['a spend one byte too large', spendOfSize(1001), true],
     [
@@ -120,6 +149,7 @@ describe('SpendWatch', () => {
     ['\u200b', '\\u200b'],
     ['\ufe0f', '\\ufe0f'],
     ['\ufeff', '\\ufeff'],
+    ['success\u2800', 'success\\u2800'],
   ])(
     'treats literal, split and escaped unreadable status %j (%s) as unmetered',
     (exitClass, escaped) => {
@@ -127,14 +157,18 @@ describe('SpendWatch', () => {
       expect(exceeded(line.replace(exitClass, escaped))).toBe(true);
       expect(exceeded(line)).toBe(true);
       expect(exceeded(spend(1, 0.1, { exitClass }))).toBe(true);
-      const watch = new SpendWatch(approved, 1000);
-      for (const byte of Buffer.from(line)) watch.push(Buffer.from([byte]));
-      expect(watch.exceeded).toBe(true);
+      for (const wire of [line, line.replace(exitClass, escaped)]) {
+        const watch = new SpendWatch(approved, 1000);
+        for (const byte of Buffer.from(wire)) watch.push(Buffer.from([byte]));
+        expect(watch.exceeded).toBe(true);
+      }
     }
   );
 
-  it('still counts bytes for a multibyte failed status at the size limit', () => {
-    const line = Buffer.from(spend(1, 1.5, { exitClass: 'échec' }));
+  it('counts bytes for a failure with multibyte text at the size limit', () => {
+    const line = Buffer.from(
+      spend(1, 1.5, { exitClass: 'budget', note: 'échec' })
+    );
     const exact = new SpendWatch(approved, line.length);
     const tooSmall = new SpendWatch(approved, line.length - 1);
     exact.push(line);
@@ -170,7 +204,7 @@ describe('SpendWatch', () => {
 
   it('does not let a negative cost refill the balance', () => {
     expect(exceeded(spend(1, 1) + spend(2, -1))).toBe(true);
-    expect(exceeded(spend(1, -1, { exitClass: 'x' }))).toBe(false);
+    expect(exceeded(spend(1, -1, { exitClass: 'timeout' }))).toBe(false);
   });
 
   it.each([

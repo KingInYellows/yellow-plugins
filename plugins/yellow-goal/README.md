@@ -42,10 +42,13 @@ relative to the current directory. Evidence must stay outside the target.
 Start Claude from a common parent with the target in `target/` and the
 bundle and ledger in a separate `evidence/` directory. The preview checks
 both tool lists against the request.
-If a target-bound spend record has a missing or unreadable status, the bridge
-treats its cost as unknown and asks the engine to stop. Status labels need a
-letter or number and cannot contain whitespace, controls or invisible formatting.
-This includes NEXT LINE (U+0085) and zero-width spaces.
+
+The bridge checks each target-bound spend against the status labels in
+goal-gen 0.5.0. Only an exact failure label, such as `budget` or `wall-clock`,
+allows a cost above the cap. For a missing or unknown status, including
+`success` with a blank suffix, the bridge treats the cost as unknown,
+rejects the record and asks the engine to stop.
+
 No plugin command issues an approval. A subscription login alone does not
 guarantee included usage.
 

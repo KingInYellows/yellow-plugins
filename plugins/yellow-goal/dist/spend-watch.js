@@ -14,13 +14,28 @@ const provider_protocol_js_1 = require("./provider-protocol.js");
 function microDollars(usd) {
     return Math.round(usd * 1e6);
 }
-/** An exit class is a machine label. Require a letter or number without
- * whitespace, controls or invisible formatting. In particular, a decorated
- * 'success' must never count as evidence of a failed attempt. */
+// Recheck SpendExitClass and AgentRunFailureClass when changing the engine
+// pin. Only an exact failure label proves that the engine ended the attempt.
+const SPEND_EXIT_CLASSES = new Set([
+    'success',
+    'error-result',
+    'budget',
+    'max-turns',
+    'permission-denied',
+    'malformed-output',
+    'cost-unmetered',
+    'timeout',
+    'cancel',
+    'spawn-error',
+    'worker-not-terminated',
+    'auth-mode-mismatch',
+    'worktree-refused',
+    'mode-rejected',
+    'wall-clock',
+    'engine-error',
+]);
 function hasSpendStatus(value) {
-    return (typeof value === 'string' &&
-        /[\p{L}\p{N}]/u.test(value) &&
-        !/[\p{White_Space}\p{C}\p{Default_Ignorable_Code_Point}]/u.test(value));
+    return typeof value === 'string' && SPEND_EXIT_CLASSES.has(value);
 }
 /**
  * Whether a successful attempt went past the approved budget. The approved
@@ -129,7 +144,7 @@ class SpendWatch {
         // A failed attempt ends the run, so any spend after one is unapproved.
         if (attempt > this.approved.maxAttempts || this.attemptFailed)
             this.pastApproval = true;
-        // Only a readable status shows that the engine failed the attempt.
+        // An unknown status counts as unmetered, even with a numeric cost.
         const hasStatus = hasSpendStatus(exitClass);
         this.attemptFailed = hasStatus && exitClass !== 'success';
         // A garbled cost counts as unmetered, so it cannot refill the balance.

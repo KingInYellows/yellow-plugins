@@ -1137,6 +1137,7 @@ describe('run-target-bound validation boundaries', () => {
     ['late-violation', 'timeout'],
     ['late-framing', 'timeout'],
     ['late-blank-status', 'signal'],
+    ['late-unknown-status', 'signal'],
     ['start-violation', 'signal'],
     ['over-budget', 'signal'],
     ['over-budget-bad-sequence', 'signal'],

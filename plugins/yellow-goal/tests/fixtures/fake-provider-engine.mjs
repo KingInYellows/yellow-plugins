@@ -672,7 +672,8 @@ async function handleTargetRun(mode, approvalId, event) {
  *  still working: the late modes need time to finish after a valid start, the
  *  others run until SIGTERM and then need time to clean up. The first records
  *  go out in one write, so they normally arrive as one chunk;
- *  violation-then-overspend reports an over-budget second attempt later.
+ *  violation-then-overspend and late-unknown-status report a second spend
+ *  after the validator has already rejected the first.
  *  fake-end.json proves the engine reached its own end. */
 async function handleViolationRun(mode, start, event) {
   const ending = raceSignalOrTimeout(mode.startsWith('late-') ? 300 : 20000);
@@ -703,9 +704,11 @@ async function handleViolationRun(mode, start, event) {
     serializeRecords([start]) +
       (unreadable[mode] ?? serializeRecords([rejected]))
   );
-  if (mode === 'violation-then-overspend') {
+  if (mode === 'violation-then-overspend' || mode === 'late-unknown-status') {
     await delay(100);
-    await writeOut(serializeRecords([spend(2, 1.5)]));
+    const late = spend(2, 1.5);
+    if (mode === 'late-unknown-status') late.payload.exitClass = 'success\u2800';
+    await writeOut(serializeRecords([late]));
   }
   const endedBy = await ending;
   // More than a pipe buffer: blocks unless the consumer keeps reading.
@@ -723,6 +726,7 @@ const VIOLATION_MODES = [
   'late-violation',
   'late-framing',
   'late-blank-status',
+  'late-unknown-status',
   'start-violation',
   'over-budget',
   'over-budget-bad-sequence',
