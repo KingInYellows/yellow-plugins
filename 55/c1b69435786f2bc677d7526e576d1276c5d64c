@@ -1,0 +1,23 @@
+plugins/gt-workflow/CLAUDE.md
+  s_27b9a12615b0b9::t_cc4eaec745164a 398-400
+plugins/gt-workflow/README.md
+  s_27b9a12615b0b9::t_c4c4e1f3565fbe 103-108,129-132
+tests/integration/smart-submit-resume-trailers.test.ts
+  s_27b9a12615b0b9::t_4f6b487d9f4579 93,189-190
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "55c1b69435786f2bc677d7526e576d1276c5d64c",
+  "prompts": {},
+  "sessions": {
+    "s_27b9a12615b0b9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bf54-0528-7523-b66b-38a261e43f3a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
