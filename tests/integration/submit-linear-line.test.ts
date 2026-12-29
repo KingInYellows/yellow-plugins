@@ -1,6 +1,6 @@
 /**
- * Exercise the ID expressions in the three shipped submit skills against the
- * same inputs and the public examples. The skills interpret arguments in
+ * Compare submit hints, skill declarations and examples with one contract.
+ * Exercise the shipped ID expressions too. The skills interpret arguments in
  * prose, so these tests do not establish what a client actually commits.
  */
 import { readFileSync } from 'fs';
@@ -9,6 +9,18 @@ import { join } from 'path';
 import { describe, expect, it } from 'vitest';
 
 const plugins = join(__dirname, '../../plugins');
+const option = '--linear-line <branch>';
+const linked = ['part-of', 'closes'];
+const modes = [...linked, 'none'];
+
+it.each([
+  'github-workflow/commands/github-stack/submit.md',
+  'gt-workflow/skills/smart-submit/SKILL.md',
+])('%s declares the full argument hint', (path) => {
+  const text = readFileSync(join(plugins, path), 'utf8');
+  const hint = text.match(/^argument-hint: .*$/m)?.[0];
+  expect(hint).toContain(`[${option} ${modes.join('|')} [<ISSUE-ID>]]`);
+});
 
 describe.each([
   ['github-workflow', 'skills/github-stack-submit', '/github-stack:submit'],
@@ -19,6 +31,17 @@ describe.each([
   const expression = skill.match(/`(\^[^`\n]+\$)`/)?.[1];
   if (!expression) throw new Error('Missing anchored issue ID expression');
   const id = new RegExp(expression);
+
+  it('requires an ID only for the two linked modes', () => {
+    const forms = Array.from(
+      skill.matchAll(/`(--linear-line [^`\n]+)`/g),
+      (match) => match[1]
+    );
+    expect(forms).toEqual([
+      `${option} ${linked.join('|')} <ISSUE-ID>`,
+      `${option} none`,
+    ]);
+  });
 
   it('accepts complete IDs within the key and number bounds', () => {
     for (const valid of ['AB-1', 'ABCDEFG-123456']) expect(valid).toMatch(id);
@@ -39,11 +62,11 @@ describe.each([
     const examples = readme
       .split('\n')
       .filter((line) => line.startsWith(command + ' --linear-line '));
-    const modes = [];
+    const documented = [];
     for (const line of examples) {
       const [, , branch, mode, ...values] = line.split(/\s+/);
       expect(branch).toMatch(/\S/);
-      modes.push(mode);
+      documented.push(mode);
       if (mode === 'none') {
         expect(values).toEqual([]);
       } else {
@@ -51,6 +74,6 @@ describe.each([
         expect(values[0]).toMatch(id);
       }
     }
-    expect(modes.sort()).toEqual(['closes', 'none', 'part-of']);
+    expect(documented.sort()).toEqual([...modes].sort());
   });
 });

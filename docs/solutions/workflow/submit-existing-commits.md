@@ -25,6 +25,12 @@ Graphite-owned branch cannot be registered this way. An error from `init` ends
 the attempt before `submit`. An `INCOMPLETE` submit needs inspection because it
 may already have created some PRs.
 
+Check the whole stack before submitting. The
+[verified output of `view`](../../research/2026-08-18-github-stack-provider-operations-revalidation.md)
+includes the name and head SHA of each branch. Even a draft can show
+`state: "OPEN"`, so check `isDraft` on GitHub separately. Using `--open` can
+make existing drafts ready on other layers.
+
 ## Graphite settings
 
 The

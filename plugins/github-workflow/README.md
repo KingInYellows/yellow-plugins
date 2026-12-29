@@ -101,19 +101,27 @@ and expected Linear line or omission. Use the installed github-workflow adapter
 `node "$plugin_root/lib/github-stack-runtime.js"` with the operations below,
 where `plugin_root` points to that plugin.
 
-1. Run `view`. On `SUCCESS`, check the stack membership and skip to step 3.
-   For `NOT_IN_STACK`, first rule out Graphite ownership. If ownership is
-   unclear or a branch depends on another PR, stop and consult the
-   [migration guide](../../docs/stacked-prs-native-migration.md).
-   For any other result, report `status` and `recoveryAction` and stop.
+1. Run `view`. On `SUCCESS`, skip to step 3. For `NOT_IN_STACK`, first rule out
+   Graphite ownership. If ownership is unclear or a branch depends on another
+   PR, stop and consult the
+   [migration guide](../../docs/stacked-prs-native-migration.md). For any other
+   result, report `status` and `recoveryAction` and stop.
 2. Only for an unregistered independent feature branch, use
-   `init --base "<trunk>" --branch "<current-branch>"`. Confirm the trunk
-   from the remote default branch. Continue only on JSON `status: "SUCCESS"`.
-3. After rechecking branch and tip, `submit` creates draft PRs by default.
-   `submit --open` requests open PRs. Check the JSON status and PR heads.
-   For `INCOMPLETE` or any other failure, inspect the reported recovery
-   action and remote state before a retry. The adapter can exit zero on
-   failure.
+   `init --base "<trunk>" --branch "<current-branch>"`. Confirm the trunk from
+   the remote default branch. Require `SUCCESS` from both `init` and a fresh
+   `view` before continuing.
+3. **Check the whole stack.** The adapter runs `gh stack submit --auto`. Compare
+   every branch name and head SHA in `view` with the approved branches and
+   commits. Check each existing PR's head and draft status on GitHub. Stop if
+   any layer is outside the approved scope, a tip has changed unexpectedly or
+   you cannot verify the full set.
+4. Recheck the current branch and tip. Use `submit` for new draft PRs.
+   `submit --open` also marks existing drafts ready for review. Use it only when
+   every affected PR should be ready. If the intended draft states cannot be
+   achieved together, stop.
+5. Check the JSON status, PR heads and draft states. For `INCOMPLETE` or any
+   other failure, inspect the reported recovery action and remote state before a
+   retry. The adapter can exit zero on failure.
 
 ## Hooks
 
