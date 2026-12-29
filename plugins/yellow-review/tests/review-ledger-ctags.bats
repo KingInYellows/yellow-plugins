@@ -300,6 +300,32 @@ seed_verified_site() {
     .finding_id == $id and .obs.severity == "P3" and .obs.reported_severity == null)'
 }
 
+@test "unscoped outage repeats keep the residual blocker separate from a verified advisory" {
+  printf 'class Admin:\n    def run(self):\n        action()\n' > n.py
+  local head advisory blocker minor other id rows
+  head=$(commit_all nested)
+  advisory=$(finding n.py 3 '{"scope":"Admin.run","queue":"report_only","severity":"P3"}')
+  blocker=$(finding n.py 3 '{"scope":"Admin.run","queue":"residual","severity":"P1"}')
+  minor=$(jq -c '.severity = "P3" | .reviewer = "later"' <<< "$blocker")
+  other=$(jq -c '.scope = "Admin"' <<< "$minor")
+  observe "$head" "[$advisory]" | jq -e '.attention == 1'
+  CTAGS_EXTRACT_MODE=fail run -0 --separate-stderr observe "$head" "[$blocker]"
+  id=$(jq -er 'select(.new == 1) | .findings[0].finding_id' <<< "$output")
+  # Conflicting claims cannot replay a scope but still failed extraction.
+  for rows in "[$minor]" "[$minor,$other]"; do
+    CTAGS_EXTRACT_MODE=fail run -0 --separate-stderr observe "$head" "$rows"
+    jq -e --arg id "$id" '.merged == 1 and all(.findings[]; .finding_id == $id)' <<< "$output"
+    [[ "$stderr" != *"previously verified scope"* ]]
+    fold | jq -e --arg id "$id" '.pending == 1 and .attention == 1 and .merge_blocking == 1
+      and any(.findings[]; .finding_id == $id and .state == "open" and .obs.scope_status == "unscoped"
+        and .obs.severity == "P1" and .obs.reported_severity == "P3" and .obs.reviewers == ["later"])
+      and any(.findings[]; .state == "report_only" and .obs.scope == "Admin.run")'
+  done
+  # A successful empty lookup is distinct from failure.
+  CTAGS_EXTRACT_MODE=empty observe "$head" "[$minor]" | jq -e '.merged == 1'
+  fold | jq -e '.merge_blocking == 0'
+}
+
 @test "a residual P3 dismissal cannot hide a residual P1 during a Ctags outage" {
   printf 'class Admin:\n    def run(self):\n        action()\n' > n.py
   local head minor blocker id
