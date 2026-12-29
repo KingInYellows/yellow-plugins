@@ -59,26 +59,32 @@ through common inline tags, formatting and line breaks. It checks Markdown link
 labels and destinations, including references inside parentheses such as
 `Closes ([ticket])` when `ticket` names a Linear issue. In
 `Closes [the [login] bug][ticket]`, the definition of `ticket` determines the
-destination even with brackets in the link text. Use a single destination for
-each reference label. GitHub displays the first definition. The check stops if
-any definition for a referenced label names a Linear issue, even a second
-definition hidden in the rendered text. Remove the duplicate and check the
-stored message again. A Linear issue URL anywhere after a linking word in the
-same paragraph can trigger a stop, even if it was meant as context. Put
-unrelated links in a separate paragraph and check the stored message. A closing
-fence can have trailing spaces or tabs. A nonbreaking space can leave the line
-inside the example. Only the literal approved line can pass. Open fences, HTML
-comments, raw text, declarations, processing instructions and CDATA can hide
-that line. In ordinary prose, `<!--` within a closed inline code span on the
-same line does not start a comment. A fence can interrupt a paragraph containing
-an unfinished inline comment. A comment starting a block instead keeps fence
-markers literal until that comment closes. In a block of raw HTML, backticks are
-literal. A fence marker inside a block such as `<div>` stays literal through the
-next blank line. A complete tag such as `<span>` on its own line after a blank
-line also starts a block. Inline text after the tag leaves the following fence
-active. A nested `<pre>` can keep the directive inside an example even across a
-blank line. Close the example before the approved line. Close comments on the
-same line in raw blocks, or move examples into a fenced block. An ID alone in
+destination even with brackets in the link text. A label can also contain
+escaped brackets. For example, `Closes [login \[ticket\]]` can resolve to a
+Linear issue using a definition in a separate paragraph. Use a single
+destination for each reference label. GitHub displays the first definition. The
+check stops if any definition for a referenced label names a Linear issue, even
+a second definition hidden in the rendered text. Remove the duplicate and check
+the stored message again. A Linear issue URL anywhere after a linking word in
+the same paragraph can trigger a stop, even if it was meant as context. Put
+unrelated links in a separate paragraph and check the stored message.
+
+A closing fence can have trailing spaces or tabs. A nonbreaking space can leave
+the line inside the example. Only the literal approved line can pass. Open
+fences, HTML comments, raw text, declarations, processing instructions and CDATA
+can hide that line. In ordinary prose, `<!--` within a closed inline code span
+on the same line does not start a comment. A fence or a raw block such as
+`<pre>` can interrupt prose with an unfinished inline comment. A comment
+starting a block instead keeps fence markers literal until that comment closes.
+In a block of raw HTML, backticks are literal. A fence marker inside a block
+such as `<div>` stays literal through the next blank line.
+
+A complete tag such as `<span>` on its own line can start a block after a
+heading or closing fence even without a blank line. Inside an open paragraph,
+the same tag leaves the following fence active. A nested `<pre>` can stay open
+across a blank line. A closing tag shown as code leaves it open. Put the actual
+closing tag on its own line before the approved line. Close comments on the same
+line in raw blocks, or move examples into a fenced block. An ID alone in
 ordinary prose can remain. This check cannot predict every way an external
 service might link an issue.
 

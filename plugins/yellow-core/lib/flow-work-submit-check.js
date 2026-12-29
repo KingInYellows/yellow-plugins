@@ -46,9 +46,14 @@ const DIRECTIVE = new RegExp(
   'i'
 );
 const TARGET = new RegExp(issueUrl, 'i');
+// Escape sequences contribute to a reference ID. Use the same label
+// grammar on both sides, including a literal escaped bracket.
+const LABEL = /\[((?:\\[^\r\n]|[^[\]\\])+)\]/.source;
 const DEFINITION = new RegExp(
-  /^[ \t]*(?:(?:[+-]|\d{1,9}[.)])[ \t]+)*\[([^[\]]+)\]:[ \t]*(?:\n[ \t]*)?/
-    .source + issueUrl,
+  /^[ \t]*(?:(?:[+-]|\d{1,9}[.)])[ \t]+)*/.source +
+    LABEL +
+    /:[ \t]*(?:\n[ \t]*)?/.source +
+    issueUrl,
   'gim'
 );
 const REFERENCE = new RegExp(verb + /[\s:][\s:(]*\[/.source, 'gi');
@@ -72,7 +77,7 @@ function referenceLabel(text, ends, open) {
   // An explicit ID overrides the displayed text. Empty brackets use
   // the same label as a shortcut reference.
   const explicit = ends.get(end + 1);
-  const label = /\[([^[\]]+)\]/y;
+  const label = new RegExp(LABEL, 'y');
   label.lastIndex = explicit > end + 2 ? end + 1 : open;
   return label.exec(text)?.[1] || '';
 }
@@ -142,10 +147,12 @@ function supportedTrailer(line) {
 
 const blank = (line) => /^[ \t]*$/.test(line);
 
+// A fence can interrupt prose before inline markup is parsed. Only a
+// block comment or other raw block suppresses the opener.
+const acceptsMarkdown = (html) => html === '' || html === 'inline';
+
 function nextFence(fence, line, html) {
-  // A fence can interrupt a paragraph before its inline markup is parsed.
-  // Only a block comment or other raw block suppresses the opener.
-  if (!['', 'inline'].includes(html)) return fence;
+  if (!acceptsMarkdown(html)) return fence;
   const mark = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
   if (!mark) return fence;
   if (fence) return mark[1].startsWith(fence) && blank(mark[2]) ? '' : fence;
@@ -231,15 +238,11 @@ const BLOCK_TAGS = new Set(
 // In a block of raw HTML, backticks cannot quote an opening comment.
 // Require same-line comment closure there. A closing tag in a comment
 // cannot prove where the block ends.
-function rawBlock(previous, html, fence, line, priorLine) {
-  if (fence) return previous;
-  if (html) {
-    if (previous === 'block') return previous;
-    return html === '</pre>' ? 'tag' : '';
-  }
+function rawBlock(previous, html, line, paragraph) {
   if (blank(line)) return '';
   if (previous === 'block') return previous;
-  return rawStart(line, priorLine) || previous;
+  if (!acceptsMarkdown(html)) return html === '</pre>' ? 'tag' : '';
+  return rawStart(line, paragraph) || previous;
 }
 
 // Consume complete attributes one at a time. A quoted '>' does not
@@ -254,11 +257,11 @@ function tagOnly(line, tag) {
   return /^[ \t]*\/?>[ \t]*$/.test(rest.slice(offset));
 }
 
-function rawStart(line, priorLine = '') {
+function rawStart(line, paragraph) {
   const tag = /^ {0,3}<(\/?)([a-z][a-z0-9-]*)(?=[ \t]|\/?>|$)/i.exec(line);
   if (!tag) return '';
   if (BLOCK_TAGS.has(tag[2].toLowerCase())) return 'block';
-  if (!blank(priorLine) || htmlTerminator(line.toLowerCase())) return 'tag';
+  if (paragraph || htmlTerminator(line.toLowerCase())) return 'tag';
   return tagOnly(line, tag) ? 'block' : 'tag';
 }
 
@@ -277,28 +280,59 @@ function nestedExample(end, line) {
   return end;
 }
 
-// The requested line must be visible. Examples in a comment or raw HTML
-// block cannot open a fence, and fenced text cannot hide a later line.
-function hiddenByExample(lines) {
-  let fence = '';
-  let html = '';
-  let raw = '';
-  for (const [index, line] of lines.entries()) {
-    raw = rawBlock(raw, html, fence, line, lines[index - 1]);
-    if (raw && commentTerminator(line, /<!--/g)) return true;
-    if (raw === 'block') {
-      html = nestedExample(html, line);
-      continue;
-    }
-    fence = nextFence(fence, line, html);
-    if (fence) {
-      html = '';
-      continue;
-    }
-    html = nextHtmlEnd(html, line);
-    if (/<\/pre>/i.test(line)) raw = '';
+// A generic HTML tag can start a block immediately after another block,
+// even without a blank line. It cannot interrupt an open paragraph.
+function inParagraph(line, wasOpen) {
+  if (blank(line) || /^ {0,3}#{1,6}(?:[ \t]|$)/.test(line)) return false;
+  if (wasOpen && /^ {0,3}(?:=+|-+)[ \t]*$/.test(line)) return false;
+  return !/^ {0,3}([*_-])(?:[ \t]*\1){2,}[ \t]*$/.test(line);
+}
+
+function readExampleText(state, line) {
+  const block = htmlTerminator(line.toLowerCase());
+  // A raw block, like a fence, can interrupt an unfinished inline comment.
+  if (block && state.html === 'inline') state.html = '';
+  state.paragraph =
+    !block && acceptsMarkdown(state.html) && inParagraph(line, state.paragraph);
+  state.html = nextHtmlEnd(state.html, line);
+  // A quoted or escaped closer in prose cannot prove a raw example ended.
+  if (state.nested && !/[`\\]/.test(line))
+    state.nested = nestedExample(state.nested, line);
+  if (/<\/pre>/i.test(line)) state.raw = '';
+}
+
+// A blank line ends a generic HTML block for Markdown. A nested <pre>
+// can still be open in the rendered result. Never close it with literal
+// text from a fence that opened after the block ended.
+function readExampleLine(state, line) {
+  if (state.fence) {
+    state.fence = nextFence(state.fence, line, '');
+    return true;
   }
-  return Boolean(fence || html);
+  state.raw = rawBlock(state.raw, state.html, line, state.paragraph);
+  if ((state.raw || state.nested) && commentTerminator(line, /<!--/g))
+    return false;
+  if (state.raw === 'block') {
+    state.nested = nestedExample(state.nested, line);
+  } else {
+    state.fence = nextFence('', line, state.html);
+    if (!state.fence) {
+      readExampleText(state, line);
+      return true;
+    }
+    state.raw = '';
+  }
+  state.html = '';
+  state.paragraph = false;
+  return true;
+}
+
+function hiddenByExample(lines) {
+  const state = { fence: '', html: '', nested: '', raw: '', paragraph: false };
+  for (const line of lines) {
+    if (!readExampleLine(state, line)) return true;
+  }
+  return Boolean(state.fence || state.html || state.nested);
 }
 
 // Displaced resume lines disappear from Git's trailer parser even when

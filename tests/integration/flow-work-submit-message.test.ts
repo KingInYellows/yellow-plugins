@@ -71,6 +71,8 @@ describe('the submit option and message contract', () => {
     ]) {
       expect(parseLinearLine([BRANCH, 'part-of', bad])).toBeNull();
     }
+    for (const branch of ['', 'HEAD', '@', '-feature', 'refs/heads/fix', 'a b'])
+      expect(parseLinearLine([branch, 'none'])).toBeNull();
     for (const mode of ['part of', 'close', 'NONE'])
       expect(parseLinearLine([BRANCH, mode, 'AB-1'])).toBeNull();
   });
@@ -204,6 +206,65 @@ describe('the submit option and message contract', () => {
         matchesMessage('fix: login\n\n' + before + '\n' + line, line),
         before
       ).toBe(visible);
+  });
+
+  it('starts a raw tag block after a fence closes or a heading ends', () => {
+    const line = 'Closes ENG-123';
+    for (const prefix of [
+      '~~~\nexample\n~~~',
+      '```text\n````',
+      'Heading\n===',
+      '# Heading',
+      '---',
+      '<pre>sample</pre>',
+    ]) {
+      const body = 'fix: login\n\n' + prefix + '\n<span>\n~~~\n\n';
+      expect(matchesMessage(body + line, line), prefix).toBe(true);
+      expect(matchesMessage(body + '~~~\n' + line, line), prefix).toBe(false);
+    }
+  });
+
+  it('allows raw examples to interrupt prose with an unfinished comment', () => {
+    const line = 'Part of ENG-123';
+    for (const tag of ['pre', 'script', 'style', 'textarea']) {
+      const body = 'fix: login\n\ntext <!--\n<' + tag + '>\n-->\n';
+      expect(matchesMessage(body + line, line), tag).toBe(false);
+      expect(matchesMessage(body + '</' + tag + '>\n' + line, line), tag).toBe(
+        true
+      );
+    }
+  });
+
+  it('keeps a nested example open when a fence quotes its closing tag', () => {
+    const line = 'Part of ENG-123';
+    const body = 'fix: a\n\n<div>\n<pre>\n\n~~~\n</pre>\n';
+    expect(matchesMessage(body + line, line)).toBe(false);
+    expect(matchesMessage(body + '~~~\n' + line, line)).toBe(false);
+    expect(matchesMessage(body + '~~~\n</pre>\n\n' + line, line)).toBe(true);
+    const example = 'fix: a\n\n<div>\n<pre>\n\n';
+    for (const quoted of ['<!--\n</pre>\n-->', '\\</pre>', '`</pre>`']) {
+      expect(matchesMessage(example + quoted + '\n' + line, line)).toBe(false);
+    }
+  });
+
+  it('matches escaped brackets in shortcut, collapsed and explicit labels', () => {
+    const line = 'Part of ENG-123';
+    const label = '[login \\[ticket\\]]';
+    for (const reference of [label, label + '[]', '[login]' + label]) {
+      const body = 'fix: login\n\nCloses ' + reference + '\n\n' + label + ': ';
+      for (const expected of [null, line]) {
+        const suffix = expected ? '\n\n' + expected : '';
+        expect(
+          matchesMessage(
+            body + 'https://linear.app/work/issue/OPS-77' + suffix,
+            expected
+          )
+        ).toBe(false);
+        expect(
+          matchesMessage(body + 'https://example.org/manual' + suffix, expected)
+        ).toBe(true);
+      }
+    }
   });
 
   it('stops for conflicting reference definitions in either order', () => {
