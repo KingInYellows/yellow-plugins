@@ -53,8 +53,39 @@ Stage, audit, and submit changes via Graphite in one flow.
 /smart-submit
 /smart-submit --amend
 /smart-submit --dry-run
+/smart-submit --linear-line feat/ENG-123-login part-of ENG-123
 /smart-submit --linear-line feat/ENG-123-login closes ENG-123
+/smart-submit --linear-line feat/ENG-123-login none
 ```
+
+Since gt-workflow 2.3.0, `--linear-line` supplies a settled choice.
+`part-of` writes `Part of ENG-123`, `closes` writes `Closes ENG-123`, and
+`none` takes no ID and suppresses the branch-derived line. Older versions
+can still infer a line despite `none`. The skill checks the exact current
+feature branch and an ID matching `^[A-Z]{2,7}-[0-9]{1,6}$` before audit.
+Keep the checkout and tip stable and verify the line or omission afterwards.
+
+On a feature branch, `smart-submit` copies the tip's `Flow-Work-Step`
+trailers into a final paragraph after any Linear line. Earlier commits
+retain their own trailers. An empty child can share its parent's tip, so
+check which branch owns those steps before rewriting. A custom Git trailer
+separator can also make the result unreadable in a default checkout.
+
+#### When all changes are already committed
+
+`/smart-submit` exits on a clean checkout. For an existing Graphite stack,
+verify the selected provider, branch, tip, intended PRs and Linear line or
+omission before a manual submission. The CLI does not read `.graphite.yml`.
+Check its `submit` settings directly. The skill's `yq` expression can turn
+an explicit `restack_before: false` into an empty value.
+
+- `restack_before` defaults to true. Run `gt stack restack` separately when
+  enabled. Stop on conflict and recheck the resulting stack and tips.
+- `gt submit --no-interactive` submits the existing commits. Include `--draft`
+  for `draft: true` unless publishing was requested. Include
+  `--merge-when-ready` only when `merge_when_ready: true` and merging is
+  authorized. Both settings default to false.
+- Check `gt log short` and the resulting PRs before retrying a partial run.
 
 ### `/gt-amend`
 
@@ -64,7 +95,8 @@ branch commit.
 - Runs 1-3 parallel code review agents (configurable via `audit.agents`,
   default 3)
 - Stages specific files (never `git add .`)
-- Amends the existing branch commit via `gt commit amend --no-edit`
+- Amends the existing branch commit via `gt commit amend --no-edit`.
+  A replacement message can lose `Flow-Work-Step` trailers.
 - Re-submits the stack to update the open PR
 - Supports `--no-verify`, `--no-submit`, and `--publish` (leave out the
   `--draft` flag that `submit.draft: true` in `.graphite.yml` would add)

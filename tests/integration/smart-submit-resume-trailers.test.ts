@@ -88,6 +88,7 @@ beforeEach(() => {
     `#!/bin/sh
 case "$1" in
   trunk) [ -z "$GT_TRUNK_FAILS" ] || exit 1; echo main ;;
+  create) git switch -q -c "$2" || exit 1; shift 2; exec git commit -q --allow-empty "$@" ;;
   modify) shift; exec git commit -q --allow-empty --amend "$@" ;;
   commit) shift 2; exec git commit -q --allow-empty --amend "$@" ;;
   *) exit 9 ;;
@@ -120,6 +121,32 @@ afterEach(() => {
 describe.each(SHELLS)('smart-submit resume trailers under %s', (shell) => {
   describe.each(SKILLS)('%s', (skill) => {
     const carry = (): string => run(shell, block(skill, 'interpret-trailers'));
+
+    it('carries only the amended tip and recovers earlier steps from history', () => {
+      commit(`feat: one\n\nFlow-Work-Step: ${PLAN}#1`);
+      const first = git('rev-parse', 'HEAD');
+      commit(`feat: two\n\nFlow-Work-Step: ${PLAN}#2`);
+      writeFileSync(msgFile, 'feat: revised\n\nCloses TEAM-42\n');
+      expect(carry()).toContain('resume lines: ok');
+      run(shell, block(skill, 'gt modify -m'));
+      expect(git('rev-parse', 'HEAD^')).toBe(first);
+      expect(git('log', '-1', '--format=%B').trim()).toBe(
+        `feat: revised\n\nCloses TEAM-42\n\nFlow-Work-Step: ${PLAN}#2`
+      );
+      expect(resumeSteps()).toEqual([1, 2]);
+    });
+
+    it('creates a fresh branch on trunk without inheriting a landed trailer', () => {
+      git('switch', '-q', 'main');
+      const trunk = git('rev-parse', 'main');
+      writeFileSync(msgFile, 'feat: first change\n');
+      const name = '<GW_BRANCH_PREFIX><branch-name>';
+      run(shell, block(skill, name).replace(name, 'feat/new'));
+      expect(git('branch', '--show-current').trim()).toBe('feat/new');
+      expect(git('rev-parse', 'HEAD^')).toBe(trunk);
+      expect(git('log', '-1', '--format=%B').trim()).toBe('feat: first change');
+      expect(resumeSteps()).toEqual([]);
+    });
 
     it.each(['gt modify -m', 'gt commit amend -m'])(
       'keeps every step through `%s`, after the Linear line',

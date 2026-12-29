@@ -74,6 +74,46 @@ reported, never silently resolved.
 Each is a thin wrapper over a skill with a distinct name, matching the `/plan:status` →
 `plan-status` pattern used elsewhere in this marketplace.
 
+### Choosing a Linear line
+
+Since github-workflow 0.8.0, `--linear-line` records a choice already made
+for the current feature branch, as in `/flow:work`. These are alternatives.
+
+```text
+/github-stack:submit --linear-line feat/ENG-123-login part-of ENG-123
+/github-stack:submit --linear-line feat/ENG-123-login closes ENG-123
+/github-stack:submit --linear-line feat/ENG-123-login none
+```
+
+`part-of` writes `Part of ENG-123`, `closes` writes `Closes ENG-123`, and
+`none` takes no ID and adds no line. Without the option there is no automatic
+Linear line. The skill checks the exact branch name, excludes trunk and
+checks IDs against `^[A-Z]{2,7}-[0-9]{1,6}$` before registration or staging.
+Older versions may ignore the option. The check runs once, so keep the
+checkout on that branch throughout and verify the resulting commit.
+
+### When all changes are already committed
+
+`/github-stack:submit` exits on a clean checkout. A manual submission of
+existing commits needs no new commit. Confirm the selected provider, target
+repository, branch, tip, intended PRs and expected Linear line or omission
+before submitting. Use the installed github-workflow adapter
+`node "$plugin_root/lib/github-stack-runtime.js"` with the operations below,
+where `plugin_root` points to that plugin.
+
+1. `view` returns `SUCCESS` for a registered stack. Check its membership.
+   For `NOT_IN_STACK`, first rule out Graphite ownership. If ownership is
+   unclear or a branch depends on another PR, stop and consult the
+   [migration guide](../../docs/stacked-prs-native-migration.md).
+2. Only for an unregistered independent feature branch, use
+   `init --base "<trunk>" --branch "<current-branch>"`. Confirm the trunk
+   from the remote default branch. Continue only on JSON `status: "SUCCESS"`.
+3. After rechecking branch and tip, `submit` creates draft PRs by default.
+   `submit --open` requests open PRs. Check the JSON status and PR heads.
+   For `INCOMPLETE` or any other failure, inspect the reported recovery
+   action and remote state before a retry. The adapter can exit zero on
+   failure.
+
 ## Hooks
 
 Two safety hooks (independent copies of `gt-workflow`'s, not a shared runtime
