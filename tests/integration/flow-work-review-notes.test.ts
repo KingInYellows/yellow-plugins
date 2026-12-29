@@ -177,6 +177,43 @@ describe('flow-work-review-notes', () => {
     expect(edits()).toBe(0);
   });
 
+  it('keeps the last proposal on a usage error and drops it on a failed new preview', () => {
+    const prepared = join(dir, 'prepared.json');
+    expect(helper('preview').first).toBe('notes ready');
+    const prior = readFileSync(prepared);
+    expect(helper('preview', '--unknown').status).toBe(2);
+    expect(readFileSync(prepared)).toEqual(prior);
+    rmSync(join(dir, 'notes.md'));
+    expect(helper('preview').first).toMatch(/missing or empty/);
+    expect(existsSync(prepared)).toBe(false);
+    expect(edits()).toBe(0);
+  });
+
+  it('keeps headings and fence examples in a multiline HTML comment out of the scan', () => {
+    const before = '<!-- example\n## Review notes\n```sh\n-->\n\n';
+    expect(apply(before + block('old'), 'new')).toBe(before + block('new'));
+    setPr({ body: before + '## Review notes\n\nstale' });
+    expect(helper('preview').first).toMatch(/unmarked/);
+    setPr({ body: '<!-- unfinished' });
+    expect(helper('preview').first).toMatch(/unfinished HTML comment/);
+    setPr({ body: 'Hi' });
+    writeFileSync(join(dir, 'notes.md'), '<!-- unfinished');
+    expect(helper('preview').first).toMatch(/unfinished HTML comment/);
+    expect(edits()).toBe(1);
+  });
+
+  it('ends a continuation fence when the list ends, before a second fenced example', () => {
+    const before = '- Example\n  ```sh\n  echo ok\n';
+    const after = '\n\n```md\n' + block('sample') + '\n```';
+    setPr({ body: before + '## Review notes\n\nstale' + after });
+    for (const args of [[], ['--clear']])
+      expect(helper('preview', ...args).first).toMatch(/unmarked/);
+    expect(edits()).toBe(0);
+    expect(apply(before + block('old') + after, 'new')).toBe(
+      before + block('new') + after
+    );
+  });
+
   it('finds a visible legacy heading after a fenced list example', () => {
     for (const example of [
       '- ```sh\n  echo ok\n  ```',
@@ -184,6 +221,9 @@ describe('flow-work-review-notes', () => {
       '10. ```sh\n    echo ok\n    ```',
       '  - ~~~md\n    example\n       ~~~',
       '10.\t```sh\n\techo ok\n\t```',
+      '1. Example\n   ```sh\n   echo ok\n      ```',
+      '10. Example\n\n    ~~~md\n    example\n       ~~~',
+      '- Outer\n  - Inner\n    ~~~md\n    example\n    ~~~\n  ```\n  ok\n    ```',
     ]) {
       setPr({ body: `${example}\n\n## Review notes\n\nstale` });
       for (const args of [[], ['--clear']])
@@ -214,10 +254,12 @@ describe('flow-work-review-notes', () => {
       const preview = helper('preview', ...args);
       expect(preview.first).toBe('notes ready');
       expect(preview.out).toMatch(/unmarked .* remains/);
+      if (args.length) expect(preview.out).toMatch(/later updates will stop/);
     }
     expect(edits()).toBe(0);
     expect(helper('publish').first).toBe('notes added');
     expect(pr().body.trimEnd()).toBe(legacy);
+    expect(helper('preview').first).toMatch(/unmarked/);
   });
 
   it('keeps fenced marker examples after an inline span or tilde info string', () => {

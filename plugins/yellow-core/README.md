@@ -55,12 +55,14 @@ without identifying where the notes ended. The text below it may be yours.
 If a marked block and an unmarked heading coexist, the helper warns that
 the unmarked section will remain. Check it for stale notes before approving.
 An unchanged preview needs no approval, so the command may omit this warning.
-If clearing stops, the existing text remains on the PR.
+Clearing the managed block leaves that heading on its own, so later updates
+will stop until you rename or mark it. If clearing stops, the existing text
+remains on the PR.
 
 To keep your own section, rename the heading. To let a later run manage the
 old notes, put these markers on separate lines with no indentation or
 trailing spaces. Enclose just the heading and its notes. Leave any footer
-outside. Close any unfinished code fence before retrying.
+outside. Close any unfinished code fence or HTML comment before retrying.
 
 ```md
 <!-- flow:work review notes: start -->

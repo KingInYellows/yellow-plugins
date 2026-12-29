@@ -52,41 +52,68 @@ function columns(prefix) {
   return width;
 }
 
-function openFence(line) {
-  const mark =
-    /^( {0,3})((?:[-+*]|\d{1,9}[.)])[ \t]{1,4})?(`{3,}|~{3,})(.*)$/.exec(line);
-  if (!mark) return null;
-  const [, indent, item, run, info] = mark;
-  // A backtick in the info string disqualifies a backtick opener.
-  if (run[0] === '`' && info.includes('`')) return null;
-  return { run, margin: item ? columns(indent + item) : 0 };
+// Keep the content column of each open list item. A fence may start on
+// a later line, after a blank, or after returning from a nested item.
+function listContent(line, margins) {
+  const leading = /^[ \t]*/.exec(line)[0];
+  const indent = columns(leading);
+  while (indent < margins.at(-1)) margins.pop();
+  if (indent > margins.at(-1) + 3) return '';
+  const text = line.slice(leading.length);
+  const item = /^([-+*]|\d{1,9}[.)])([ \t]+|$)/.exec(text);
+  if (!item) return text;
+  const end = indent + item[1].length;
+  const padding = columns(leading + item[0]) - end;
+  // Empty items and indented code use one column of list padding.
+  margins.push(end + (padding > 4 || !padding ? 1 : padding));
+  return padding > 4 ? '' : text.slice(item[0].length);
 }
 
-function fenceAfter(line, fence) {
-  if (!fence) return openFence(line);
+function openFence(line, margins) {
+  const mark = /^(`{3,}|~{3,})(.*)$/.exec(listContent(line, margins));
+  if (!mark) return null;
+  const [, ticks, info] = mark;
+  // A backtick in the info string disqualifies a backtick opener.
+  if (ticks[0] === '`' && info.includes('`')) return null;
+  return { ticks, margin: margins.at(-1) };
+}
+
+function fenceAfter(line, fence, margins) {
   const leading = /^[ \t]*/.exec(line)[0];
   if (leading.length === line.length) return fence;
+  if (!fence) return openFence(line, margins);
   // The three-space allowance starts at the list item's content column.
   // A dedented line leaves the item and may open a different fence.
   const indent = columns(leading) - fence.margin;
-  if (indent < 0) return openFence(line);
+  if (indent < 0) return openFence(line, margins);
   const closer = /^(`{3,}|~{3,})[ \t]*$/.exec(line.slice(leading.length));
-  return indent <= 3 && closer && closer[1].startsWith(fence.run)
+  return indent <= 3 && closer && closer[1].startsWith(fence.ticks)
     ? null
     : fence;
 }
 
-/** Scan only outside code fences. Block ranges include both markers. */
+function inExample(line, state) {
+  if (state.comment) {
+    state.comment = !line.includes('-->');
+    return true;
+  }
+  state.fence = fenceAfter(line, state.fence, state.margins);
+  if (state.fence) return true;
+  // Single-line marker comments must still reach the ownership check.
+  state.comment = /^ {0,3}<!--/.test(line) && !line.includes('-->');
+  return state.comment;
+}
+
+/** Block ranges include both markers. */
 function scanNotes(body) {
   const blocks = [];
   const headings = [];
-  let fence = null;
+  const state = { fence: null, margins: [0], comment: false };
   let start = -1;
   let at = 0;
   for (const raw of body.split('\n')) {
     const line = raw.replace(/\r$/, '');
-    fence = fenceAfter(line, fence);
-    if (!fence) {
+    if (!inExample(line, state)) {
       if (/^ {0,3}##[ \t]+Review notes(?:[ \t]+#+)?[ \t]*$/.test(line))
         headings.push(at);
       else if (line === START) start = at;
@@ -97,10 +124,12 @@ function scanNotes(body) {
     }
     at += raw.length + 1;
   }
+  if (state.comment)
+    throw new Error('close the unfinished HTML comment first.');
   const unmarked = headings.some(
     (pos) => !blocks.some(([from, to]) => from < pos && pos < to)
   );
-  return { blocks, unmarked, fence };
+  return { blocks, unmarked, fence: state.fence };
 }
 
 function markedNotes(notes) {
@@ -230,6 +259,13 @@ function readNotes(dir) {
   return notes;
 }
 
+function unmarkedNotice(clear) {
+  const action = clear
+    ? 'After clearing, later updates will stop until you rename or mark it.'
+    : 'Check it for stale notes.';
+  return '\nA separate unmarked Review notes section remains. ' + action;
+}
+
 function preview(pr, dir, commit, clear) {
   const prepared = path.join(dir, 'prepared.json');
   fs.mkdirSync(dir, { recursive: true });
@@ -242,9 +278,7 @@ function preview(pr, dir, commit, clear) {
     );
   const scan = scanNotes(body);
   const next = withNotes(body, notes, scan);
-  const notice = scan.unmarked
-    ? '\nA separate unmarked Review notes section remains. Check it for stale notes.'
-    : '';
+  const notice = scan.unmarked ? unmarkedNotice(clear) : '';
   if (next === body) return `notes unchanged${notice}`;
   const diff = quotedDiff(dir, body, next);
   fs.writeFileSync(
