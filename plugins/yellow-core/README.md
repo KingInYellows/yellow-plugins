@@ -268,14 +268,19 @@ Separate the subject from the body with a blank line. A required link
 occupies the last body line and may directly follow prose. Close code
 fences and HTML blocks first. In raw HTML, close comments on the same
 line. Use only spaces or tabs after a closing fence. Leave Git's scissors
-marker out of the
-message because it can hide later trailers. Only a separate paragraph of
+marker out of the message because it can hide later trailers. Only a
+separate paragraph of
 `Flow-Work-Step: plans/example.md#1`, `Co-authored-by:` or `Signed-off-by:`
 trailers may follow.
 
+Use a shell without inherited Git command-line overrides. The checker
+stops on runtime configuration from `GIT_CONFIG_COUNT` or
+`GIT_CONFIG_PARAMETERS` so it cannot silently ignore a launcher's settings.
+
 The check reads one UTF-8 message. A commit declaring another encoding
 stops the check because Git can display different text from the stored
-bytes. Review earlier commits separately before submitting a range. Choosing `none` checks for directives in that message.
+bytes. Review earlier commits separately before submitting a range.
+Choosing `none` checks for directives in that message.
 Linear can still link a PR by its branch name or title. A bare ID in
 prose is allowed. Relation and suppression instructions such as
 `Relates to ENG-123` and `Skip ENG-123` also cause a stop.

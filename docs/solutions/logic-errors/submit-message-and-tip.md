@@ -32,16 +32,20 @@ identify the same loose ref on a case-insensitive filesystem. Git applies its
 [directory ownership settings](https://git-scm.com/docs/git-config#Documentation/git-config.txt-safedirectory).
 The operator supplies the intended trunk and repository context. The checker
 refuses the trunk, a detached checkout, an unreadable revision and Git
-environment overrides that redirect the checkout. It reads a committed message
-from the approved object with replacements disabled. Refuse commits that declare
-another encoding, since Git may recode even ASCII bytes before showing the
-message. A provider using ordinary Git reads can see a different message for
-that same ID. Both modes therefore stop on a replacement ref for the approved
-tip, even when the last component of a nested ref starts with an uppercase
-object ID followed by a suffix. They also refuse a custom replacement namespace.
-Draft mode reads standard input through EOF and refuses a detected TTY. The
-limit is 1 MiB for the draft or raw commit object including headers. Messages
-must be UTF-8 with LF or CRLF endings.
+environment overrides that redirect the checkout. It also refuses inherited
+runtime configuration via `GIT_CONFIG_COUNT` or `GIT_CONFIG_PARAMETERS`. A
+launcher can pass settings this way that an isolated Git process would miss.
+Return to the intended checkout in a regular shell and verify it again.
+
+It reads a committed message from the approved object with replacements
+disabled. Refuse commits that declare another encoding, since Git may recode
+even ASCII bytes before showing the message. A provider using ordinary Git reads
+can see a different message for that same ID. Both modes therefore stop on a
+replacement ref for the approved tip, even when the last component of a nested
+ref starts with an uppercase object ID followed by a suffix. They also refuse a
+custom replacement namespace. Draft mode reads standard input through EOF and
+refuses a detected TTY. The limit is 1 MiB for the draft or raw commit object
+including headers. Messages must be UTF-8 with LF or CRLF endings.
 
 Only the exact provider line can satisfy a requested link. The subject and body
 need a blank separator. The link may immediately follow another body line. The
@@ -60,10 +64,11 @@ or tabs. A nonbreaking space can leave the line inside the example. Only the
 literal approved line can pass. Open fences, HTML comments, raw text,
 declarations, processing instructions and CDATA can hide that line. In ordinary
 prose, `<!--` within a closed inline code span on the same line does not start a
-comment. In a block of raw HTML, backticks are literal. Close comments on the
-same line there, or move examples into a fenced block. An ID alone in ordinary
-prose can remain. This check cannot predict every way an external service might
-link an issue.
+comment. In a block of raw HTML, backticks are literal. A fence marker inside a
+block such as `<div>` stays literal through the next blank line. Close comments
+on the same line there, or move examples into a fenced block. An ID alone in
+ordinary prose can remain. This check cannot predict every way an external
+service might link an issue.
 
 ## Check the message Git actually saved
 

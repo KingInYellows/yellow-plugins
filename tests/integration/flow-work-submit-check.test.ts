@@ -78,6 +78,13 @@ function check(argv: string[], input: string | Buffer = '') {
   return result;
 }
 
+function expectRefusal(reason: string) {
+  for (const mode of ['draft', 'committed']) {
+    const result = check(args(mode, 'closes', 'ENG-123'), LINK);
+    expect(result).toEqual({ status: 'STOP', reason });
+  }
+}
+
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'submit-check-'));
   repo = root;
@@ -364,21 +371,13 @@ describe('Linear decisions and trailer placement', () => {
 describe('checkout and input errors', () => {
   it('refuses the trunk, a detached checkout and an unborn branch', () => {
     const current = args('draft', 'none');
-    expect(
-      check(
-        current.map((s) => (s === 'main' ? BRANCH : s)),
-        'fix: test'
-      ).reason
-    ).toBe('trunk');
+    const trunk = current.map((s) => (s === 'main' ? BRANCH : s));
+    expect(check(trunk, 'fix: test').reason).toBe('trunk');
     git('switch', '-q', '--detach');
     expect(check(current, 'fix: test').status).toBe('STOP');
     git('switch', '--orphan', 'fresh', '-q');
-    expect(
-      check(
-        current.map((s) => (s === BRANCH ? 'fresh' : s)),
-        'fix: test'
-      ).status
-    ).toBe('STOP');
+    const fresh = current.map((s) => (s === BRANCH ? 'fresh' : s));
+    expect(check(fresh, 'fix: test').status).toBe('STOP');
   });
 
   it('respects the operator’s protected directory list without adding an exception', () => {
@@ -398,22 +397,14 @@ describe('checkout and input errors', () => {
     git('update-ref', 'refs/heads/main', tip);
     git('symbolic-ref', `refs/heads/${BRANCH}`, 'refs/heads/main');
     expect(git('branch', '--show-current')).toBe('main');
-    expect(check(args('committed', 'closes', 'ENG-123'))).toEqual({
-      status: 'STOP',
-      reason: 'branch-changed',
-    });
+    expectRefusal('branch-changed');
   });
 
   it('refuses a symbolic trunk that ultimately points to the approved branch', () => {
     git('symbolic-ref', 'refs/heads/alias', `refs/heads/${BRANCH}`);
     git('symbolic-ref', 'refs/heads/main', 'refs/heads/alias');
     expect(git('symbolic-ref', 'refs/heads/main')).toBe(`refs/heads/${BRANCH}`);
-    for (const mode of ['draft', 'committed']) {
-      expect(check(args(mode, 'closes', 'ENG-123'), LINK)).toEqual({
-        status: 'STOP',
-        reason: 'trunk',
-      });
-    }
+    expectRefusal('trunk');
   });
 
   it('allows a trunk name that has no local branch', () => {
@@ -471,9 +462,20 @@ describe('checkout and input errors', () => {
     'GIT_REPLACE_REF_BASE',
   ])('refuses a %s override', (key) => {
     env[key] = join(repo, '.git');
-    expect(check(args('committed', 'closes', 'ENG-123')).reason).toBe(
-      'git-environment'
-    );
+    expectRefusal('git-environment');
+  });
+
+  it.each([
+    {
+      GIT_CONFIG_COUNT: '1',
+      GIT_CONFIG_KEY_0: 'core.bare',
+      GIT_CONFIG_VALUE_0: 'true',
+    },
+    { GIT_CONFIG_PARAMETERS: "'core.bare=true'" },
+  ])('refuses inherited runtime configuration %j', (settings) => {
+    Object.assign(env, settings);
+    expect(git('config', '--get', 'core.bare')).toBe('true');
+    expectRefusal('git-environment');
   });
 
   it('refuses a bare repository', () => {

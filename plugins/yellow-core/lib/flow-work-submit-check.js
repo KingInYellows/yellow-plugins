@@ -119,7 +119,8 @@ function supportedTrailer(line) {
 
 const blank = (line) => /^[ \t]*$/.test(line);
 
-function nextFence(fence, line) {
+function nextFence(fence, line, html) {
+  if (html) return fence;
   const mark = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
   if (!mark) return fence;
   if (fence) return mark[1].startsWith(fence) && blank(mark[2]) ? '' : fence;
@@ -187,14 +188,32 @@ function nextHtmlEnd(end, line) {
   return commentTerminator(rest, /<!--/g);
 }
 
+// GFM type 6 HTML blocks continue to the next blank line. A generic
+// inline tag can be followed by a real fence, so only suppress fence
+// parsing for known block tags. https://github.github.com/gfm/#html-blocks
+const BLOCK_TAGS = new Set(
+  [
+    'html head title base basefont link body frame frameset noframes iframe',
+    'h1 h2 h3 h4 h5 h6 header main section article aside footer nav address',
+    'p hr div center blockquote figure figcaption details summary dialog',
+    'li ol ul dl dt dd dir menu menuitem form fieldset legend optgroup option',
+    'table caption colgroup col tbody thead tfoot tr td th param source track',
+  ]
+    .join(' ')
+    .split(' ')
+);
+
 // In a block of raw HTML, backticks cannot quote an opening comment.
 // Require same-line comment closure there. A closing tag in a comment
 // cannot prove where the block ends.
 function rawBlock(previous, html, fence, line) {
   if (fence) return previous;
-  if (html) return html === '</pre>';
-  if (blank(line)) return false;
-  return previous || /^ {0,3}<\/?[a-z][a-z0-9-]*(?:[ \t]|\/?>|$)/i.test(line);
+  if (html) return html === '</pre>' ? 'tag' : '';
+  if (blank(line)) return '';
+  if (previous) return previous;
+  const tag = /^ {0,3}<\/?([a-z][a-z0-9-]*)(?:[ \t]|\/?>|$)/i.exec(line);
+  if (!tag) return '';
+  return BLOCK_TAGS.has(tag[1].toLowerCase()) ? 'block' : 'tag';
 }
 
 // The requested line must be visible. Examples in a comment or raw HTML
@@ -202,14 +221,15 @@ function rawBlock(previous, html, fence, line) {
 function hiddenByExample(lines) {
   let fence = '';
   let html = '';
-  let raw = false;
+  let raw = '';
   for (const line of lines) {
     raw = rawBlock(raw, html, fence, line);
     if (raw && commentTerminator(line, /<!--/g)) return true;
-    if (!html) fence = nextFence(fence, line);
+    if (raw === 'block') continue;
+    fence = nextFence(fence, line, html);
     if (fence) continue;
     html = nextHtmlEnd(html, line);
-    if (/<\/pre>/i.test(line)) raw = false;
+    if (/<\/pre>/i.test(line)) raw = '';
   }
   return Boolean(fence || html);
 }
@@ -372,18 +392,24 @@ function parseArgs([mode, tipFlag, tip, trunkFlag, trunk, flag, ...choice]) {
   return { mode, tip, trunk, ...decision };
 }
 
+// Do not silently compare a sanitized checkout to one chosen by a
+// launcher's runtime config. An empty parameter list adds no overrides.
+function gitOverride() {
+  const { GIT_CONFIG_COUNT, GIT_CONFIG_PARAMETERS } = process.env;
+  if (GIT_CONFIG_PARAMETERS || (GIT_CONFIG_COUNT && GIT_CONFIG_COUNT !== '0'))
+    return true;
+  return [
+    'GIT_DIR',
+    'GIT_COMMON_DIR',
+    'GIT_WORK_TREE',
+    'GIT_INDEX_FILE',
+    'GIT_NAMESPACE',
+    'GIT_REPLACE_REF_BASE',
+  ].some((key) => process.env[key] !== undefined);
+}
+
 function checkCheckout(branch, trunk) {
-  if (
-    [
-      'GIT_DIR',
-      'GIT_COMMON_DIR',
-      'GIT_WORK_TREE',
-      'GIT_INDEX_FILE',
-      'GIT_NAMESPACE',
-      'GIT_REPLACE_REF_BASE',
-    ].some((key) => process.env[key] !== undefined)
-  )
-    return stop('git-environment');
+  if (gitOverride()) return stop('git-environment');
   for (const name of [branch, trunk])
     if (git('check-ref-format', `refs/heads/${name}`) === null) return USAGE;
   // Loose ref names can alias each other on case-insensitive filesystems.
