@@ -288,7 +288,9 @@ for a proposed message or an existing commit. It compares the current
 branch, approved tip and explicit Linear decision without invoking a
 provider. See `tests/integration/flow-work-submit-check.test.ts` for the
 Git checks and `tests/integration/flow-work-submit-message.test.ts` for
-the argument and message rules.
+the argument and message rules. The internal `flow-work-submit-markdown.js`
+checks block boundaries and the visibility of the approved line. Its
+regressions are in `tests/integration/flow-work-submit-markdown.test.ts`.
 
 The count under Shared Libraries covers the entry points listed there.
 It excludes this standalone check and any internal modules those entry

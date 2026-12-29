@@ -64,6 +64,33 @@ describe('submit message Markdown', () => {
     }
   });
 
+  it('keeps quoted closing tags inside a nested raw example across lines', () => {
+    const line = 'Closes ENG-123';
+    for (const container of ['<div>', '<details>', '<span>', '<blockquote>']) {
+      for (const example of [
+        '<em title="first\n</pre>">example</em>',
+        "<span data-x='a\n</PRE>\nlast'>example</span>",
+      ]) {
+        const body =
+          'fix: login\n\n' + container + '\n<pre>\n' + example + '\n';
+        expect(matchesMessage(body + line, line), body).toBe(false);
+        expect(matchesMessage(body + '</pre>\n' + line, line), body).toBe(true);
+        const fenced = body + '\n~~~\n</pre>\n~~~\n';
+        expect(matchesMessage(fenced + line, line), body).toBe(false);
+        expect(matchesMessage(fenced + '</pre>\n' + line, line), body).toBe(
+          true
+        );
+      }
+    }
+  });
+
+  it('stops when a blank line breaks a raw attribute before the closer', () => {
+    const line = 'Part of ENG-123';
+    const body = 'fix: login\n\n<div>\n<pre>\n<em title="a\n\n</pre>">x</em>\n';
+    expect(matchesMessage(body + line, line)).toBe(false);
+    expect(matchesMessage(body + '</pre>\n' + line, line)).toBe(false);
+  });
+
   it('matches escaped brackets in shortcut, collapsed and explicit labels', () => {
     const line = 'Part of ENG-123';
     const label = '[login \\[ticket\\]]';

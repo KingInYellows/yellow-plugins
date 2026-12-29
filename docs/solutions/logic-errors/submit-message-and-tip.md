@@ -100,7 +100,21 @@ A fence or a raw block such as `<pre>` can interrupt prose with an unfinished
 inline comment. A comment starting a block instead keeps fence markers literal
 until that comment closes. In a block of raw HTML, backticks are literal. A
 fence marker inside a block such as `<div>` stays literal through the next blank
-line.
+line. Read tags across those lines as a unit. For example, in this fragment the
+apparent closer on the fourth line belongs to the title attribute. The last line
+is still part of the example.
+
+```text
+<div>
+<pre>
+<em title="first
+</pre>">example</em>
+Closes ENG-123
+```
+
+Close the example with a real `</pre>` before the directive. A blank line inside
+an unfinished attribute can return control to Markdown and hide the directive.
+Stop when the block ends before the quote closes.
 
 A complete tag such as `<span>` on its own line can start a block after a
 heading or closing fence even without a blank line. Inside an open paragraph,
