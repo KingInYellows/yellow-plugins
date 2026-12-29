@@ -134,15 +134,17 @@ function rawStart(line, paragraph) {
   return tagOnly(line, tag) ? 'block' : 'tag';
 }
 
-// A raw block suppresses Markdown fences, but a nested <pre> can still
-// hide the directive, even across a blank line. Consume whole tags so a
-// quoted attribute or a closed comment cannot open or close the example.
+// Both <pre> and <code> can contain other examples. Track <code> here
+// because it can enclose the directive without interrupting Markdown.
+// The caller has already isolated tags from quoted attributes and comments.
 function exampleTag(stack, token) {
-  const tag = token.toLowerCase();
+  const tag = token.toLowerCase().replace(/^<\/code[ \t\n]+>$/, '</code>');
   const end = stack.at(-1);
   if (end === tag) stack.pop();
-  else if (!end || end === '</pre>') {
-    const close = htmlTerminator(tag);
+  else if (!end || end === '</pre>' || end === '</code>') {
+    const close = /^<code(?:[ \t\n].*|\/?)>$/s.test(tag)
+      ? '</code>'
+      : htmlTerminator(tag);
     if (close) stack.push(close);
   }
 }

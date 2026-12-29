@@ -85,10 +85,11 @@ A closing fence can have trailing spaces or tabs. A nonbreaking space can leave
 the line inside the example. Only the literal approved line can pass. Open
 fences, HTML comments, raw text, declarations, processing instructions and CDATA
 can hide that line. In ordinary prose, `<!--` within a closed inline code span
-does not start a comment. An example tag after prose, such as `Example: <pre>`,
-can hide the next line. The scanner follows quoted attributes and code spans
-across lines in the same paragraph. A `</pre>` inside either one leaves the
-example open.
+does not start a comment. An example tag after prose, such as `Example: <code>`
+or `Example: <pre>`, can hide the next line. An inline `<code>` element keeps
+the directive inside the example even though Markdown continues in the same
+paragraph. The scanner follows quoted attributes and code spans across lines. A
+closing tag inside either one leaves the example open.
 
 In a standalone `<pre>` block, Markdown can resume at the first literal `</pre>`
 in an attribute. The rendered HTML still treats that text as part of the

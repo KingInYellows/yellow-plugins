@@ -249,6 +249,30 @@ describe('approved branch and tip', () => {
 });
 
 describe('Linear decisions and trailer placement', () => {
+  it.each([
+    ['Example: <code>', false],
+    ['<code>', false],
+    ['Example: <CODE title="a > b">', false],
+    ['Example: <code>`</code>`', false],
+    ['Example: <code><!-- </code> -->', false],
+    ['Example: <code><span title="</code>">sample</span>', false],
+    ['Example: <code>sample</code>', true],
+    ['Example: <CODE>sample\n</code >', true],
+    ['Example: \\<code>', true],
+    ['Example: `<code>`', true],
+    ['Example: <!-- <code> -->', true],
+    ['Example: <codepoint>', true],
+  ])('checks for an open HTML code example after %s', (example, visible) => {
+    const message = `fix: login\n\n${example}\nCloses ENG-123`;
+    const expected = visible ? OK : { status: 'STOP', reason: 'linear-line' };
+    git('commit', '-q', '--allow-empty', '-m', message);
+    tip = git('rev-parse', 'HEAD');
+    expect(check(args('draft', 'closes', 'ENG-123'), message)).toEqual(
+      expected
+    );
+    expect(check(args('committed', 'closes', 'ENG-123'))).toEqual(expected);
+  });
+
   it('checks explicit omission even on an uppercase ID branch', () => {
     expect(check(args('draft', 'none'), 'fix: edit').status).toBe('OK');
     expect(check(args('draft', 'none'), LINK).status).toBe('STOP');
