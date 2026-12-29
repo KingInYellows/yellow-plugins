@@ -76,10 +76,19 @@ function inlineLinkEnd(text, start) {
     : 0;
 }
 
+const referenceKey = (label) =>
+  label
+    .trim()
+    .toLowerCase()
+    .toUpperCase()
+    .replace(/[ \t\n]+/g, ' ');
+
 // Only definitions at the beginning of a paragraph disappear from the
 // rendered body. A lookalike in ordinary prose can contain real tags.
-function afterDefinitions(text) {
-  const label = / {0,3}\[((?:\\.|[^[\]\\])+)\]:/y;
+function afterDefinitions(text, definitions) {
+  // Quoted and list-item definitions are also visible outside the container.
+  const label =
+    /(?: {0,3}(?:>[ \t]?|(?:[-+*]|\d{1,9}[.)])[ \t]))* {0,3}\[((?:\\.|[^[\]\\])+)\]:/y;
   const tail =
     /(?:[ \t\n]+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\((?:[^()\\]|\\.)*\)))?[ \t]*(?:\n|$)/sy;
   let start = 0;
@@ -90,9 +99,31 @@ function afterDefinitions(text) {
     if (end <= label.lastIndex || /\s/.test(text[end - 1])) break;
     tail.lastIndex = end;
     if (!tail.test(text)) break;
+    definitions.add(referenceKey(match[1]));
     start = label.lastIndex = tail.lastIndex;
   }
   return start;
+}
+
+// A resolved full, collapsed or shortcut link prevents an outer link.
+// An unresolved explicit label must not fall back to the first label.
+function referenceEnd(text, start, after, definitions) {
+  if (!definitions.size) return 0;
+  const explicit = /\[((?:\\.|[^[\]\\]){0,999})\]/y;
+  explicit.lastIndex = after;
+  const match = explicit.exec(text);
+  if (!match?.[1] && after - start > 1000) return 0;
+  const label = match?.[1] || text.slice(start, after - 1);
+  if (!definitions.has(referenceKey(label))) return 0;
+  return match ? explicit.lastIndex : after;
+}
+
+function linkEnd(text, start, after, definitions) {
+  if (text[after] === '(') {
+    const end = inlineLinkEnd(text, after + 1);
+    if (end) return end;
+  }
+  return referenceEnd(text, start, after, definitions);
 }
 
 // Link text renders inline HTML. Image descriptions and link titles become
@@ -107,9 +138,9 @@ function scanBracket(text, tokens, value, links) {
     return;
   }
   const open = links.open.pop();
-  if (!open || text[tokens.lastIndex] !== '(') return;
+  if (!open) return;
   if (!open.image && open.start < links.lastLink) return;
-  const end = inlineLinkEnd(text, tokens.lastIndex + 1);
+  const end = linkEnd(text, open.start, tokens.lastIndex, links.definitions);
   if (!end) return;
   if (open.image) links.tags.length = open.offset;
   else links.lastLink = end;
@@ -133,8 +164,13 @@ function scanCommentsAndExamples(text, state) {
   const tokens = state
     ? /\\[\\`<]|`+|\\[![\]]|!?\[|\]|<!--|<\/?[a-z](?:[^<>"']|"[^"]*"|'[^']*')*(?:>|$)/gi
     : /<!--/g;
-  const links = { open: [], tags: [], lastLink: 0 };
-  tokens.lastIndex = state ? afterDefinitions(text) : 0;
+  const links = {
+    open: [],
+    tags: [],
+    lastLink: 0,
+    definitions: state?.definitions,
+  };
+  tokens.lastIndex = state ? afterDefinitions(text, state.definitions) : 0;
   const last = lastCodeRuns(text);
   let token;
   while ((token = tokens.exec(text))) {
@@ -383,7 +419,16 @@ function indentedCode(line, state) {
 }
 
 function hiddenByExample(lines) {
+  const definitions = new Set();
+  // Definitions may follow their uses. Reuse the block walk to exclude
+  // lookalikes in fences, raw blocks and indented code.
+  if (lines.some((line) => line.includes(']:'))) scanBlocks(lines, definitions);
+  return scanBlocks(lines, definitions);
+}
+
+function scanBlocks(lines, definitions) {
   const state = {
+    definitions,
     fence: '',
     html: '',
     nested: [],

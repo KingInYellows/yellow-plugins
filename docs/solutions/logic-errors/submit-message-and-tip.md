@@ -92,7 +92,9 @@ paragraph. The scanner follows quoted attributes and code spans across lines. A
 closing tag inside either one leaves the example open. Link titles, image
 descriptions and reference definitions can also contain literal tags. For
 example, `[docs](/guide "</code>")` cannot close an example. The same tag in the
-visible text of a link can close it.
+visible text of a link can close it. An inner link can prevent an outer link
+from rendering, which exposes the outer title as ordinary text. Resolve
+reference definitions on either side of the use before skipping a title.
 
 In a standalone `<pre>` block, Markdown can resume at the first literal `</pre>`
 in an attribute. The rendered HTML still treats that text as part of the
