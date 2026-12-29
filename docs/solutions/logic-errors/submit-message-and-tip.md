@@ -34,10 +34,11 @@ refuses the trunk, a detached checkout, an unreadable revision and Git
 environment overrides that redirect the checkout. It reads a committed message
 from the approved object with replacements disabled. A provider using ordinary
 Git reads can see a different message for that same ID. Both modes therefore
-stop on a replacement ref for the approved tip or a custom replacement
-namespace. Draft mode reads standard input through EOF and refuses a detected
-TTY. The limit is 1 MiB for the draft or raw commit object including headers.
-Messages must be UTF-8 with LF or CRLF endings.
+stop on a replacement ref for the approved tip, including an uppercase object ID
+under a nested ref. They also refuse a custom replacement namespace. Draft mode
+reads standard input through EOF and refuses a detected TTY. The limit is 1 MiB
+for the draft or raw commit object including headers. Messages must be UTF-8
+with LF or CRLF endings.
 
 Only the exact provider line can satisfy a requested link. The subject and body
 need a blank separator. The link may immediately follow another body line. The
@@ -48,13 +49,16 @@ relation and suppression instructions such as `Related to ENG-123` or
 `Ignore ENG-123`. The same check applies to ambiguous text such as
 `fix: ENG-123`, examples and attribution trailers. The rejection check looks
 through common inline tags, formatting and line breaks. It checks Markdown link
-labels and destinations, including named references to Linear issues. A closing
-fence can have trailing spaces or tabs. A nonbreaking space can leave the line
-inside the example. Only the literal approved line can pass. Open fences, HTML
-comments, raw text, declarations, processing instructions and CDATA can hide
-that line. A literal `<!--` within a closed inline code span on the same line
-does not start a comment. An ID alone in ordinary prose can remain. This check
-cannot predict every way an external service might link an issue.
+labels and destinations, including named references to Linear issues. A Linear
+issue URL anywhere after a linking word in the same paragraph can trigger a
+stop, even if it was meant as context. Put unrelated links in a separate
+paragraph and check the stored message. A closing fence can have trailing spaces
+or tabs. A nonbreaking space can leave the line inside the example. Only the
+literal approved line can pass. Open fences, HTML comments, raw text,
+declarations, processing instructions and CDATA can hide that line. A literal
+`<!--` within a closed inline code span on the same line does not start a
+comment. An ID alone in ordinary prose can remain. This check cannot predict
+every way an external service might link an issue.
 
 ## Check the message Git actually saved
 

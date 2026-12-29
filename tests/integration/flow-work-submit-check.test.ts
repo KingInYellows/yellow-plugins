@@ -429,6 +429,23 @@ describe('checkout and input errors', () => {
     });
   });
 
+  it('checks replacement refs by object ID even in a nested namespace', () => {
+    const other = git(
+      'commit-tree',
+      '-m',
+      'fix: other message',
+      git('rev-parse', 'HEAD^{tree}')
+    );
+    git('update-ref', `refs/replace/nested/${tip.toUpperCase()}`, other);
+    expect(git('log', '-1', '--format=%B')).toBe('fix: other message');
+    for (const mode of ['committed', 'draft']) {
+      expect(check(args(mode, 'closes', 'ENG-123'), LINK)).toEqual({
+        status: 'STOP',
+        reason: 'replaced-tip',
+      });
+    }
+  });
+
   it('never accepts a tag named HEAD as the tip of an unborn branch', () => {
     git('update-ref', 'refs/tags/HEAD', tip);
     git('switch', '--orphan', 'fresh', '-q');

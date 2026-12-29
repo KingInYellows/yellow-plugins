@@ -102,6 +102,25 @@ describe('the submit option and message contract', () => {
     expect(matchesMessage(`fix: a\nbody text\n\n${line}`, line)).toBe(false);
   });
 
+  it('normalizes CRLF and refuses incomplete records or invalid step trailers', () => {
+    const line = 'Closes ENG-123';
+    expect(matchesMessage(LINK.replaceAll('\n', '\r\n'), line)).toBe(true);
+    expect(matchesMessage(LINK + '\0', line)).toBe(false);
+    expect(matchesMessage('fix: a\n\ntext\rmore\n' + line, line)).toBe(false);
+    expect(matchesMessage('fix: a\n' + STEPS, null)).toBe(false);
+    for (const step of [
+      'flow-work-step: plans/login.md#1',
+      'Flow-Work-Step: plans/login.md#0',
+      'Flow-Work-Step: plans/login.md#1234567',
+    ]) {
+      expect(matchesMessage(LINK + '\n\n' + step, line), step).toBe(false);
+    }
+    const author = 'Co-authored-by: A <a@example.invalid>';
+    expect(matchesMessage(LINK + '\n\n' + author + '\n' + STEPS, line)).toBe(
+      true
+    );
+  });
+
   it('distinguishes a closing fence from a shorter marker or more code', () => {
     const line = 'Closes ENG-123';
     for (const [example, visible] of [
@@ -213,6 +232,28 @@ describe('the submit option and message contract', () => {
         null
       )
     ).toBe(true);
+  });
+
+  it('checks formatted words, nested labels and list or quote references', () => {
+    const url = 'https://linear.app/work/issue/ENG-123';
+    for (const example of [
+      'Clos**es** ENG-123',
+      'Closes E*NG*-123',
+      'Closes <mark>ENG-123</mark>',
+      'Closes<br>ENG-123',
+      'Cl<sup>os</sup>es EN<ins>G</ins>-123',
+      `Closes [one [two]](${url})`,
+      `Closes <a title="a > b" href="${url}">ticket</a>`,
+      `- Closes [ticket]\n\n- [ticket]: ${url}`,
+      `> Closes [ticket]\n>\n> [ticket]: ${url}`,
+    ]) {
+      const body = 'feat: login\n\n' + example;
+      expect(matchesMessage(body, null), example).toBe(false);
+      expect(
+        matchesMessage(body + '\n\nCloses AB-1', 'Closes AB-1'),
+        example
+      ).toBe(false);
+    }
   });
 
   it('checks which reference a linking phrase actually uses', () => {

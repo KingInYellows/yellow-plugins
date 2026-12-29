@@ -290,10 +290,14 @@ provider. See `tests/integration/flow-work-submit-check.test.ts` for the
 Git checks and `tests/integration/flow-work-submit-message.test.ts` for
 the argument and message rules.
 
+The count under Shared Libraries covers the entry points listed there.
+It excludes this standalone check and any internal modules those entry
+points import.
+
 ## Shared Libraries
 
-The twelve Node modules in `lib/` include the manual submit check above.
-The directory also contains four Python scripts.
+`lib/` also carries eleven Node modules and four Python scripts, invoked rather
+than sourced:
 
 - `stack-provider-state.js` — the single owner of stacked-PR provider state.
   Classifies `claude plugin list --json` plus the repository's optional

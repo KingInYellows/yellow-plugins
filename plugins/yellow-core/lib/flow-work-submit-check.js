@@ -47,7 +47,8 @@ const DIRECTIVE = new RegExp(
 );
 const TARGET = new RegExp(issueUrl, 'i');
 const DEFINITION = new RegExp(
-  /^ {0,3}\[([^[\]\n]+)\]:[ \t]*(?:\n[ \t]*)?/.source + issueUrl,
+  /^[ \t]*(?:(?:[+-]|\d{1,9}[.)])[ \t]+)*\[([^[\]\n]+)\]:[ \t]*(?:\n[ \t]*)?/
+    .source + issueUrl,
   'gim'
 );
 const REFERENCE = new RegExp(
@@ -68,22 +69,43 @@ function referencesIssue(text) {
   return false;
 }
 
+const INTRO = new RegExp(verb + /[\s:]/.source, 'i');
+
+function targetsIssue(text) {
+  if (DIRECTIVE.test(text) || referencesIssue(text)) return true;
+  // An inline link label can itself contain balanced brackets. Refuse a
+  // Linear URL after a linking word in that paragraph, regardless of label.
+  return (
+    TARGET.test(text) &&
+    text.split(/\n[ \t]*\n/).some((paragraph) => {
+      const start = paragraph.search(INTRO);
+      return start >= 0 && TARGET.test(paragraph.slice(start));
+    })
+  );
+}
+
+function stripTags(text, space) {
+  return text.replace(
+    /<\/?[a-z][a-z0-9-]*(?:\s(?:[^<>"']|"[^"<]*"|'[^'<]*')*)?\/?>/gi,
+    (tag) => {
+      const target = tag.match(TARGET);
+      return target ? ' ' + target[0] + ' ' : space;
+    }
+  );
+}
+
 function hasDirective(text) {
   // Formatting can surround individual words, a line break or a key. Only
   // normalize for rejection. An approved line still has to match verbatim.
-  const plain = text
-    .replace(
-      /<\/?(?:a|code|em|strong|b|i|del|s|span|kbd)(?:\s[^<>]*)?>/gi,
-      (tag) => ' ' + (tag.match(TARGET)?.[0] || '') + ' '
-    )
-    .replace(/[*`~<>]|(?<![a-z0-9])_|_(?![a-z0-9])/gi, ' ');
-  if (DIRECTIVE.test(plain) || referencesIssue(plain)) return true;
-  // Check the destination too, even if the label contains no issue key.
-  const links = plain.replace(
-    /\[[^[\]]*\]\(\s*(?=https?:\/\/linear\.app\/)/gi,
+  const plain = stripTags(text, ' ').replace(
+    /[*`~<>]|(?<![a-z0-9])_|_(?![a-z0-9])/gi,
     ' '
   );
-  return links !== plain && DIRECTIVE.test(links);
+  if (targetsIssue(plain)) return true;
+  const joined = stripTags(text, '')
+    .replace(/[*`~_]/g, '')
+    .replace(/[<>]/g, ' ');
+  return joined !== plain && targetsIssue(joined);
 }
 
 function supportedTrailer(line) {
@@ -255,7 +277,17 @@ function checkoutProblem(branch, tip) {
     return 'branch-changed';
   // A provider using ordinary Git reads may see a different message at
   // this same tip. Check before and after reading the draft or object.
-  if (git('for-each-ref', '--format=%(refname)', `refs/replace/${tip}`).length)
+  // Git reads the last component as the object ID, even for nested or
+  // uppercase replacement refs. Unrelated replacements can stay in place.
+  const replacements = git(
+    'for-each-ref',
+    '--format=%(refname)',
+    'refs/replace'
+  )
+    .toString()
+    .toLowerCase()
+    .split('\n');
+  if (replacements.some((name) => name.endsWith('/' + tip)))
     return 'replaced-tip';
   return null;
 }
