@@ -446,8 +446,12 @@ function listContent(line, columns) {
   while (columns.length && columns.at(-1) > indent) columns.pop();
   const base = columns.at(-1) || 0;
   const content = line.slice(base);
-  const item = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?: {1,4}(?! )| )/.exec(content);
-  if (item) columns.push(base + item[0].length);
+  // Each marker in "- - Item" starts its own list. Preserve both
+  // columns so a later outdent can return to the enclosing item.
+  const item = / {0,3}(?:[-+*]|\d{1,9}[.)])(?: {1,4}(?! )| )/y;
+  if (inParagraph(content, false)) {
+    while (item.test(content)) columns.push(base + item.lastIndex);
+  }
   return content;
 }
 
