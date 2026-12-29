@@ -110,6 +110,50 @@ setup() {
   [ ! -e "$archive/$LEDGER_PR-20261101T000102Z.json" ]
 }
 
+@test "CLAUDE-423: tail repair cannot discard a row covered by the active size cache" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  [ -s "$prefix.pending" ]
+  [ ! -e "$prefix.exported" ]
+  head -c "$(($(wc -c <"$prefix.jsonl") - 1))" "$prefix.jsonl" >"$BATS_TEST_TMPDIR/damaged"
+  printf 'x' >>"$BATS_TEST_TMPDIR/damaged"
+  cp "$BATS_TEST_TMPDIR/damaged" "$prefix.jsonl"
+  run -1 fold
+  [[ "$output" == *'retained history'* ]]
+  cmp "$BATS_TEST_TMPDIR/damaged" "$prefix.jsonl"
+}
+
+@test "CLAUDE-423: tail repair on first reopen cannot cut into the exported rows" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" backup="$BATS_TEST_TMPDIR" size
+  observe "$BASE" "[$(finding a.sh 1 '{"severity":"P1"}')]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  cp "$prefix.jsonl" "$backup/intact"
+  cp "$prefix.exported" "$backup/receipt"
+  cp "$prefix.fresh" "$backup/window"
+  rm "$prefix.pending"
+  # Corrupt the final transition without changing the recorded size.
+  size=$(wc -c <"$backup/intact")
+  head -c "$((size - 1))" "$backup/intact" >"$prefix.jsonl"
+  printf 'x' >>"$prefix.jsonl"
+  cp "$prefix.jsonl" "$backup/damaged"
+  run -1 observe "$BASE" '[]'
+  [[ "$output" == *'retained history'* ]]
+  run -1 "$RL" summary "$LEDGER_PR"
+  run -1 fold
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  cmp "$backup/damaged" "$prefix.jsonl"
+  cmp "$backup/window" "$prefix.fresh"
+  cmp "$backup/receipt" "$prefix.exported"
+  [ ! -e "$prefix.jsonl".corrupt-* ]
+
+  # A torn append beyond that boundary can still be quarantined.
+  cp "$backup/intact" "$prefix.jsonl"
+  printf '{"v":' >>"$prefix.jsonl"
+  observe "$BASE" '[]' >/dev/null
+  cmp "$backup/intact" "$prefix.jsonl"
+  "$RL" summary "$LEDGER_PR" | jq -e '."12".merge_blocking == 1'
+}
+
 @test "CLAUDE-423: the first export protects retained history even without the size cache" {
   local prefix="$LEDGER_DIR/$LEDGER_PR"
   observe "$BASE" "[$(finding a.sh 1 '{"owner":"human"}')]" >/dev/null

@@ -233,6 +233,10 @@ rl_repair_tail() {
   [[ "$size" =~ ^[1-9][0-9]*$ ]] && [[ "$taillen" =~ ^[1-9][0-9]*$ ]] &&
     [ "$size" -ge "$taillen" ] || return 1
   keep=$((size - taillen))
+  # Damage to the final newline can make a retained row look like a torn
+  # append. Verify the proposed size before quarantining any bytes. The
+  # number of complete lines stays the same when removing this tail.
+  (rl_read_window "${file%.jsonl}.fresh" "$keep") || return 1
   ts=$(date -u +%Y%m%dT%H%M%SZ).$$ || return 1
   (umask 077 && set -C && tail -n 1 -- "$file" >"$file.corrupt-$ts") || return 1
   tmp=$(mktemp "$file.tmp.XXXXXX") || return 1
@@ -309,9 +313,14 @@ rl_export_marker() {
 # last row missing only its newline is one short in both bytes and lines.
 # Leave actual repair to the locked fold or writer.
 rl_check_minimum() {
-  local prefix="$1" unit="$2" minimum="$3" file="$1.jsonl" size
+  local prefix="$1" unit="$2" minimum="$3" file="$1.jsonl" size kept="${4:-}"
   [ "$minimum" != 0 ] || return 0
   if [ -s "$file" ] && [[ "$minimum" =~ ^[1-9][0-9]{0,17}$ ]]; then
+    if [ -n "$kept" ]; then
+      # The proposed prefix already ends at a newline. No one-byte allowance.
+      [ "$kept" -ge "$minimum" ] || rl_missing_history "${prefix##*/}"
+      return
+    fi
     size=$(wc "$unit" <"$file" | tr -d ' ') && [[ "$size" =~ ^[0-9]+$ ]] || return 1
     [ "$size" -ge "$minimum" ] && return 0
     if [ "$((size + 1))" -eq "$minimum" ] && [ "$(tail -c 1 -- "$file")" = '}' ] &&
@@ -329,7 +338,7 @@ rl_check_length() {
   if [ -f "$prefix.exported" ]; then
     marker=$(rl_export_marker "$prefix.exported") || return 1
     read -r _ _ bytes <<<"$marker" || return 1
-    [ -z "$bytes" ] || rl_check_minimum "$prefix" -c "$bytes" || return 1
+    [ -z "$bytes" ] || rl_check_minimum "$prefix" -c "$bytes" "${2:-}" || return 1
   fi
   [ -f "$prefix.pending" ] || return 0
   if [ ! -s "$prefix.jsonl" ]; then
@@ -340,13 +349,13 @@ rl_check_length() {
   fi
   # A smaller cache is stale. An unreadable one forces a fold.
   read -r p a bytes <"$prefix.pending" && [[ "$p $a $bytes" =~ ^[0-9]+\ [0-9]+\ [0-9]+$ ]] || return 0
-  rl_check_minimum "$prefix" -c "$bytes"
+  rl_check_minimum "$prefix" -c "$bytes" "${2:-}"
 }
 
 rl_read_window() {
   local marker="$1" kind='' line prefix="${1%.fresh}"
   RL_WINDOW='' RL_START=0
-  rl_check_length "$prefix" || return 1
+  rl_check_length "$prefix" "${2:-}" || return 1
   rl_regular_or_absent "$marker" || return 1
   [ -f "$marker" ] || return 0
   line=$(rl_marker_line "$marker") || return 1
@@ -2799,14 +2808,18 @@ rl_summary_locked() {
   printf '%s' "$fold" | jq -c '{pending, attention, merge_blocking, skipped}'
 }
 
+# Include dangling links and nonregular entries in discovery. Only the
+# locked reader can decide whether a ledger is usable.
+rl_present() { [ -e "$1" ] || [ -L "$1" ]; }
+
 # A retained boundary is evidence even if both the log and cache went
 # missing. An explicit prune retires that evidence under the same lock.
 rl_summary_present() {
   local prefix="$1/$2" marker
-  if [ -f "$prefix.jsonl" ] || [ -f "$prefix.pending" ]; then return 0; fi
-  [ ! -e "$prefix.closed" ] || return 1
-  [ -f "$prefix.exported" ] && return 0
-  [ -f "$prefix.fresh" ] || return 1
+  if rl_present "$prefix.jsonl" || rl_present "$prefix.pending"; then return 0; fi
+  rl_pruned "$1" "$2" && return 1
+  rl_present "$prefix.exported" && return 0
+  rl_present "$prefix.fresh" || return 1
   # Always pass a lone marker through the locked reader. After the read
   # only a complete creation timestamp can be ignored.
   [ "${3:-}" = probe ] && return 0
@@ -2831,7 +2844,7 @@ cmd_summary() {
     return 0
   fi
   for f in "$d"/*.jsonl "$d"/*.pending "$d"/*.exported "$d"/*.fresh; do
-    [ -f "$f" ] || continue
+    rl_present "$f" || continue
     pr=$(basename -- "$f")
     pr=${pr%.*}
     rl_validate_pr "$pr" || continue

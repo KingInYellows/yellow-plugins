@@ -21,11 +21,17 @@ answers two questions under the same PR lock.
 
 1. What is still open? Fold every observation and transition. The original ID,
    fix evidence and dismissal dependencies remain available. Refuse a log
-   shorter than the retained line count, even with complete rows and a
-   matching cache. A newer cache can also prove that bytes are missing
-   beyond that line count. A complete final row missing only its newline
-   can be repaired. A single summary fails on a short log or malformed
-   marker and `summary --all` reports that PR as `null`. Only a complete
+   shorter than the retained line count, even with complete rows and a matching
+   cache. A newer cache can also prove that bytes are missing beyond that line
+   count. A complete final row missing only its newline can be repaired. Before
+   quarantining a torn append, check the length that would remain. A damaged
+   final newline can make a retained row look like a partial write without
+   changing the current byte count. Leave the log and markers in place if repair
+   would remove retained history.
+
+   A single summary fails on a short log, invalid marker or unexpected file
+   type. A directory or a dangling link still counts as evidence at a log, cache
+   or marker path. `summary --all` reports that PR as `null`. Only a complete
    creation timestamp can stand alone without implying retained history.
    If the log and cache both roll back together, the earlier boundary
    cannot detect loss of later findings. Always restore a consistent backup.

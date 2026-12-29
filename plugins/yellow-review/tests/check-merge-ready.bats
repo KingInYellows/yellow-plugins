@@ -341,6 +341,27 @@ state_body() {
   jq -e '.verdict == "ready" and .ledger.status == "none"' <<<"$output"
 }
 
+@test "CLAUDE-423: a directory or dangling link cannot masquerade as an absent ledger" {
+  cp "$PLUGIN_DIR"/lib/{review-ledger.sh,sibling-plugin.sh,review-ledger-vocab.json} "$ROOT/lib/"
+  mkdir -p "$LEDGER_DIR"
+  local path
+  for path in "$LEDGER_DIR/7".{fresh,exported,jsonl,pending}; do
+    mkdir "$path"
+    run --separate-stderr -3 "$SCRIPT" test/repo 7
+    jq -e '.verdict == "unknown" and .ledger.status == "unavailable" and .unknowns == ["ledger"]' <<<"$output"
+    run --separate-stderr -0 "$ROOT/lib/review-ledger.sh" summary --all
+    jq -e '. == {"7": null}' <<<"$output"
+    rmdir "$path"
+    ln -s missing "$path"
+    run --separate-stderr -3 "$SCRIPT" test/repo 7
+    jq -e '.verdict == "unknown" and .ledger.status == "unavailable" and .unknowns == ["ledger"]' <<<"$output"
+    run --separate-stderr -0 "$ROOT/lib/review-ledger.sh" summary --all
+    jq -e '. == {"7": null}' <<<"$output"
+    [ -L "$path" ]
+    rm "$path"
+  done
+}
+
 @test "CLAUDE-423: an export receipt with no log or cache cannot grant readiness" {
   cp "$PLUGIN_DIR"/lib/{review-ledger.sh,sibling-plugin.sh,review-ledger-vocab.json} "$ROOT/lib/"
   mkdir -p "$LEDGER_DIR"
