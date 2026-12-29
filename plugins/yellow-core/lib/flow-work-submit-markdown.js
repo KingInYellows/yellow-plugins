@@ -407,12 +407,18 @@ function readFence(state, first, start) {
   return start + 1;
 }
 
-function opensFence(state, start, body) {
-  // A fence may start on the same line as the item marker.
-  const opening = state.prepared === start ? state.content : body;
-  state.fence = nextFence('', opening, state.html);
+// A raw block or fence may start on the list marker's own line.
+// Lines in an existing literal block bypass the container walk.
+function blockOpening(state, lines, start, depth) {
+  if (state.prepared === start)
+    return { body: state.content, quoteDepth: state.depth };
+  return { body: continuation(lines[start], depth), quoteDepth: depth };
+}
+
+function opensFence(state, opening) {
+  state.fence = nextFence('', opening.body, state.html);
   if (state.fence) {
-    state.fenceDepth = state.depth;
+    state.fenceDepth = opening.quoteDepth;
     state.raw = '';
     state.html = '';
     state.paragraph = false;
@@ -427,12 +433,12 @@ function readExample(state, lines, start) {
   const first = lines[start];
   if (state.fence) return readFence(state, first, start);
   const depth = quoteDepth(quoteMarker(first));
-  const body = continuation(first, depth);
-  state.raw = rawBlock(state.raw, state.html, body, state.paragraph);
+  const opening = blockOpening(state, lines, start, depth);
+  state.raw = rawBlock(state.raw, state.html, opening.body, state.paragraph);
   if (state.raw === 'block')
-    return readContainer(state, lines, start, depth, body);
+    return readContainer(state, lines, start, opening.quoteDepth, opening.body);
 
-  if (opensFence(state, start, body)) return start + 1;
+  if (opensFence(state, opening)) return start + 1;
   const end = paragraphEnd(lines, start, state, depth);
   const text = paragraphText(lines, start, end, depth);
   // An inline code element can outlive a paragraph, but Markdown still

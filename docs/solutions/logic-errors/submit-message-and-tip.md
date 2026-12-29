@@ -106,12 +106,12 @@ can use other numbers. For quoted code, count the four spaces after the quote
 marker and its optional space. Expand tabs to four-column stops before measuring
 indentation. Measure each line before deciding whether it continues a paragraph.
 Walk list and quote markers in order, keeping list indentation local to each
-quote. Measure each list margin at its own quote depth. A fence can open
-immediately after a list marker. An unindented directive leaves a list or quote
-but stays inside a top-level open fence. A closing fence uses the same list
-indentation as its opener. A generic HTML block ends when its quote or list item
-ends. An outdented blockquote starts a separate paragraph even if the quote
-depth is unchanged. Only a valid inline tag can hide brackets inside an
+quote. Measure each list margin at its own quote depth. A fence or raw HTML
+block can open immediately after a list marker. An unindented directive leaves a
+list or quote but stays inside a top-level open fence. A closing fence uses the
+same list indentation as its opener. A generic HTML block ends when its quote or
+list item ends. An outdented blockquote starts a separate paragraph even if the
+quote depth is unchanged. Only a valid inline tag can hide brackets inside an
 attribute. In `<foo [ref]>`, the reference can still resolve to a link.
 
 In a standalone `<pre>` block, Markdown can resume at the first literal `</pre>`
