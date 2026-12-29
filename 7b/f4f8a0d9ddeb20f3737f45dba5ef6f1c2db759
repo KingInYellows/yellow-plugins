@@ -1,0 +1,28 @@
+.changeset/submit-linear-line-usage.md
+  h_12752a115bc0ea 1-8
+docs/solutions/workflow/submit-existing-commits.md
+  h_12752a115bc0ea 1-45
+plugins/github-workflow/CLAUDE.md
+  h_12752a115bc0ea 69-75
+plugins/github-workflow/README.md
+  h_12752a115bc0ea 77-116
+plugins/gt-workflow/CLAUDE.md
+  h_12752a115bc0ea 389-391,394-396
+plugins/gt-workflow/README.md
+  h_12752a115bc0ea 56,58,61-89,98-99
+tests/integration/smart-submit-resume-trailers.test.ts
+  h_12752a115bc0ea 91,125-150
+tests/integration/submit-linear-line.test.ts
+  h_12752a115bc0ea 1-56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7bf4f8a0d9ddeb20f3737f45dba5ef6f1c2db759",
+  "prompts": {},
+  "humans": {
+    "h_12752a115bc0ea": {
+      "author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
