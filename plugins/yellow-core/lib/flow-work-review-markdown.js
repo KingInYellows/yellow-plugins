@@ -49,13 +49,30 @@ function paragraphText(text) {
 // context needed by the next line, without resolving a link or rendering it.
 const prose = { prose: true };
 const definition = /^\[((?:\\.|[^\\[\]]){1,999})\]:[ \t]*(.*)$/;
-const title = /^(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\))$/;
+
+// A reference title can span nonblank lines. Carry only the closing
+// delimiter. An incomplete or malformed title is ordinary paragraph text.
+function continueTitle(text, closing) {
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '\\') i++;
+    else if (closing === ')' && text[i] === '(') return prose;
+    else if (text[i] === closing)
+      return /^[ \t]*$/.test(text.slice(i + 1)) ? null : prose;
+  }
+  return { prose: true, openTitle: closing };
+}
+
+const titleStart = /^["'(]/;
+
+function startTitle(text) {
+  return continueTitle(text.slice(1), text[0] === '(' ? ')' : text[0]);
+}
 
 function afterDestination(text) {
   const match = /^(?:<[^<>]*>|[^<\s]\S*)(?:[ \t]+(.*))?$/.exec(text.trimEnd());
   if (!match) return prose;
   if (!match[1]) return { title: true };
-  return title.test(match[1]) ? null : prose;
+  return titleStart.test(match[1]) ? startTitle(match[1]) : prose;
 }
 
 function tableCells(text) {
@@ -90,9 +107,15 @@ function paragraphContext(text, previous) {
   if (!paragraphText(text)) return null;
   if (!previous) return firstLine(text);
   if (inTable(text, previous)) return { table: true };
+  return continueParagraph(text, previous, false);
+}
+
+function continueParagraph(text, previous, indented) {
   if (previous.destination) return afterDestination(text);
-  if (previous.title && title.test(text.trimEnd())) return null;
-  return previous.prose ? prose : firstLine(text);
+  if (previous.openTitle) return continueTitle(text, previous.openTitle);
+  if (previous.title && titleStart.test(text)) return startTitle(text);
+  if (previous.prose) return prose;
+  return indented ? null : firstLine(text);
 }
 
 // Markdown allows a paragraph to continue without repeating a list's
@@ -114,10 +137,11 @@ function listContent(text, indent, state) {
   const { margins } = state;
   const continuation = state.previous?.prose && indent >= margins.at(-1);
   while (indent < margins.at(-1)) margins.pop();
-  // Four spaces can continue prose or start indented code. Neither can
-  // open a fence here. Preserve the distinction for the following line.
+  // Four spaces can continue a reference or prose, or start indented
+  // code. None can open a fence here.
   if (indent > margins.at(-1) + 3) {
-    state.previous = continuation ? prose : null;
+    if (state.previous)
+      state.previous = continueParagraph(text, state.previous, true);
     return null;
   }
   // A setext underline ends the paragraph. A following list may start
@@ -213,6 +237,19 @@ function inExample(line, state) {
   return Boolean(state.block);
 }
 
+// Only an exact marker pair can authorize an edit. These equivalent H2
+// forms just identify older notes to leave alone. A Setext underline
+// belongs to the whole paragraph, not just its last line.
+function reviewHeading(line, next, previous) {
+  if (/^ {0,3}##[ \t]+Review[ \t]+notes(?:[ \t]+#+)?[ \t]*$/.test(line))
+    return true;
+  return (
+    !previous?.prose &&
+    /^ {0,3}Review[ \t]+notes[ \t]*$/.test(line) &&
+    /^ {0,3}-+[ \t]*\r?$/.test(next)
+  );
+}
+
 /** Block ranges include both markers. */
 function scanNotes(body, source) {
   const blocks = [];
@@ -225,11 +262,12 @@ function scanNotes(body, source) {
   };
   let start = -1;
   let at = 0;
-  for (const raw of body.split('\n')) {
+  const lines = body.split('\n');
+  for (const [index, raw] of lines.entries()) {
     const line = raw.replace(/\r$/, '');
+    const previous = state.previous;
     if (!inExample(line, state)) {
-      if (/^ {0,3}##[ \t]+Review notes(?:[ \t]+#+)?[ \t]*$/.test(line))
-        headings.push(at);
+      if (reviewHeading(line, lines[index + 1], previous)) headings.push(at);
       else if (line === START) start = at;
       else if (line === END && start !== -1) {
         blocks.push([start, at + line.length]);

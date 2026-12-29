@@ -60,7 +60,7 @@ function withNotes(body, notes, scan = scanNotes(body, 'the PR body')) {
     // next heading is no proof of where a human footer starts.
     if (unmarked)
       throw new Error(
-        'unmarked "## Review notes" section left untouched. Rename the heading or use the exact marker lines in the yellow-core README under "Earlier review notes".'
+        'unmarked "Review notes" section left untouched. Rename the heading or use the exact marker lines in the yellow-core README under "Earlier review notes".'
       );
     if (!block) return body;
     const text = body.replace(BLANK_END, '');

@@ -49,9 +49,11 @@ skills from Claude command wrappers. See
 ### Earlier review notes
 
 After a review, `/flow:work` previews the change to the PR description and asks
-before updating or clearing its marked notes. If the only `## Review notes`
-section has no markers, the preview stops. Earlier versions used that heading
-without identifying where the notes ended. The text below it may be yours.
+before updating or clearing its marked notes. If a Review notes heading has
+no markers and there are no marked notes, the preview stops. This includes
+`## Review notes` and a heading underlined with dashes, even with extra
+spaces or tabs between the words. Earlier versions used that heading without
+identifying where the notes ended. The text below it may be yours.
 If a marked block and an unmarked heading coexist, the helper warns that
 the unmarked section will remain. Check it for stale notes before approving.
 An unchanged preview needs no approval, so the command may omit this warning.

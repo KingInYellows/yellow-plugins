@@ -137,7 +137,15 @@ if (verb === 'edit' && flag === '--body-file') {
 afterEach(() => rmSync(tmp, { recursive: true, force: true }));
 
 describe('flow-work-review-notes', () => {
-  it.each(['## Review notes', '   ## Review notes  ', '## Review notes ##'])(
+  it.each([
+    '## Review notes',
+    '   ## Review notes  ',
+    '## Review notes ##',
+    '## Review  notes',
+    '##\tReview\tnotes  ###',
+    'Review notes\r\n-----',
+    '   Review \t notes\t\r\n  -  ',
+  ])(
     'refuses to duplicate or clear an unmarked %s and forgets the old preview',
     (heading) => {
       const body = `Before\r\n\r\n${heading}\r\n\r\nold\r\n\r\n    footer\r\n`;
@@ -369,10 +377,42 @@ describe('flow-work-review-notes', () => {
     }
   });
 
+  it('preserves a fenced marker sample after a multiline reference title', () => {
+    for (const reference of [
+      '[docs]: /docs "Multi\nline title"',
+      '[docs]:\n    /docs\n    "One\n    more line"',
+      "[docs]:\n  /docs\n  'Read the \\'guide\\'\n  for details'",
+      '[docs]: <help docs> (A title\nwith a \\) in it\nand more)',
+    ]) {
+      const sample = [
+        reference,
+        '2. prose',
+        '   ~~~sh',
+        '   echo ok',
+        '~~~',
+        block('sample'),
+        '~~~md',
+        '~~~',
+      ].join('\n');
+      setPr({ body: sample });
+      expect(helper('preview', '--clear').first, reference).toBe(
+        'notes unchanged'
+      );
+      expect(apply(sample, 'new')).toBe(sample + '\n\n' + block('new') + '\n');
+      expect(apply(pr().body, 'again')).toBe(
+        sample + '\n\n' + block('again') + '\n'
+      );
+      expect(apply(pr().body, null)).toBe(sample);
+    }
+  });
+
   it('keeps reference-like prose inside a paragraph', () => {
     for (const before of [
       'Intro\n[docs]: https://example.org',
       '[docs]: a sentence without a link',
+      '[docs]: /docs "unfinished\ntitle',
+      '[docs]: /docs (invalid\n(nested))',
+      '[docs]: /docs "first\nsecond" trailing text',
       '[ ]: url',
       'Name | Link\n--- | invalid',
     ]) {
@@ -442,8 +482,19 @@ describe('flow-work-review-notes', () => {
     expect(edits()).toBe(0);
   });
 
+  it('ignores Setext examples and longer headings when guarding unmarked notes', () => {
+    const example = [
+      '~~~md\nReview notes\n-----\n~~~',
+      '<!-- sample\nReview notes\n-----\n-->',
+      'More than\nReview notes\n-----',
+      'Review notes\n=====',
+    ].join('\n\n');
+    expect(apply(example, 'new')).toBe(example + '\n\n' + block('new') + '\n');
+    expect(apply(pr().body, null)).toBe(example);
+  });
+
   it('warns before leaving separate unmarked notes behind', () => {
-    const legacy = '## Review notes\n\nNeeds attention\n\n    footer';
+    const legacy = 'Review  notes\n-----\n\nNeeds attention\n\n    footer';
     setPr({ body: `${legacy}\n\n${block('old')}\n` });
     for (const args of [[], ['--clear']]) {
       const preview = helper('preview', ...args);
