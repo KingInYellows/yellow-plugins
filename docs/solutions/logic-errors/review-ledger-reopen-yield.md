@@ -103,14 +103,20 @@ the closure was never recorded.
   and log came from different backups. Preserve both and restore a consistent
   backup before retrying. An unexplained archive at the current closure also
   blocks explicit discard, even when the log has unreadable rows.
-- Prepare the whole observation batch before appending it, including each
-  opening or reopening transition. If serialization fails, preserve the last
-  `.reviewed` marker. The `.pending` cache records `incomplete`, a digest of the
-  request and the retained byte count. Summary, export, prune and unrelated
-  writes stop. Fix the tool or storage problem and repeat the same request with
-  its original inputs. A new run ID is allowed. The successful write refreshes
-  the cache. If those inputs are unavailable, preserve the evidence and recover
-  from a consistent backup.
+- Stage the whole request before appending, including transitions from `settle`
+  and `reconcile`. If serialization or the append fails, the `.pending` cache
+  records `incomplete`, a digest of the request and the byte count **before**
+  the append. Summary, export, prune and unrelated writes stop. Fix the tool or
+  storage problem and repeat the whole request with its original inputs. A new
+  run ID is allowed.
+- An append can write complete rows before returning an error. The failure
+  receipt includes checksums for the retained history and that history plus the
+  expected portion of the batch. A matching retry checks both, saves the
+  interrupted bytes in `.jsonl.corrupt-*`, then restores the original prefix
+  before checking transitions again. This also covers failure to save the review
+  marker after a complete append. If the receipt conflicts with the log or the
+  original request is unavailable, keep every copy and restore a consistent
+  backup.
 - Obtain observation and review timestamps before appending findings so a failed
   clock leaves the log and previous review marker intact.
 - Replace `.fresh` before removing `.exported`. Refuse the write if either

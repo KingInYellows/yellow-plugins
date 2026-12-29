@@ -524,11 +524,12 @@ reports it in the new period. A triage pass alone adds no sample. The
 [quality scorecard](../../docs/research/quality-scorecard.md) explains the
 monthly rollup.
 
-If a record fails to serialize, retry the same ledger request with the original
-inputs. A new run ID is fine. The ledger preserves the previous review marker
-and marks the cache incomplete. Until the retry succeeds, merge readiness
-reports the ledger as unknown, and export and prune stop. An empty review cannot
-substitute for a failed capture.
+If a ledger write fails, retry the entire request with its original inputs. A
+new run ID is fine. The ledger marks the cache incomplete and checks the prior
+history and any partial append before retrying. It saves the interrupted rows in
+a `.corrupt-*` file before replaying the batch. If the files disagree, preserve
+them and restore a matching backup. While the cache is incomplete, merge
+readiness reports the ledger as unknown, and export and prune stop.
 
 A reopened ledger requires an export receipt for any archive newer than the
 retained boundary, even when its reviewer totals differ from the log.

@@ -931,6 +931,145 @@ MOCK
   "$RL" summary "$LEDGER_PR" | jq -e '.["12"].merge_blocking == 1'
 }
 
+# Fail only the real CLI's append to this PR's log. Leave all writes to
+# scratch, the interruption receipt and the recovery copy untouched.
+interrupt_append() {
+  local kind="$1"
+  shift
+  cat >"$BATS_TEST_TMPDIR/interrupt" <<'MOCK'
+printf() {
+  if ! [ /dev/fd/1 -ef "$FAIL_LOG" ]; then builtin printf "$@"; return; fi
+  builtin printf "$@" >"$BATS_TEST_TMPDIR/request"
+  case "$FAIL_AT" in
+    torn) head -c 17 "$BATS_TEST_TMPDIR/request" ;;
+    first) head -n 1 "$BATS_TEST_TMPDIR/request" ;;
+    complete) cat "$BATS_TEST_TMPDIR/request" ;;
+  esac
+  return 1
+}
+MOCK
+  FAIL_LOG="$LEDGER_DIR/$LEDGER_PR.jsonl" FAIL_AT="$kind" BASH_ENV="$BATS_TEST_TMPDIR/interrupt" run -1 "$@"
+  [ -s "$BATS_TEST_TMPDIR/request" ]
+  run -1 "$RL" summary "$LEDGER_PR"
+}
+
+@test "CLAUDE-423: a torn transition can retry without surrendering earlier history" {
+  local file="$LEDGER_DIR/$LEDGER_PR.jsonl" id
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  id=$(ids)
+  cp "$file" "$BATS_TEST_TMPDIR/history"
+  interrupt_append torn transition "$id" dismissed --reason reviewed
+  cp "$file" "$BATS_TEST_TMPDIR/interrupted"
+  cp "${file%.jsonl}.pending" "$BATS_TEST_TMPDIR/receipt"
+  sed '/^incomplete /s/ [0-9][0-9]* / 0 /' "$BATS_TEST_TMPDIR/receipt" >"${file%.jsonl}.pending"
+  run -1 transition "$id" dismissed --reason reviewed
+  cmp "$file" "$BATS_TEST_TMPDIR/interrupted"
+  cp "$BATS_TEST_TMPDIR/receipt" "${file%.jsonl}.pending"
+  head -n 1 "$BATS_TEST_TMPDIR/history" >"$file"
+  run -1 transition "$id" dismissed --reason reviewed
+  [[ "$output" == *'retained history'* ]]
+  [ "$(wc -l <"$file")" -eq 1 ]
+  cp "$BATS_TEST_TMPDIR/interrupted" "$file"
+  fail_ledger_write
+  FAIL_DEST="$file" run -1 transition "$id" dismissed --reason reviewed
+  cmp "$file" "$BATS_TEST_TMPDIR/interrupted"
+  run -0 transition "$id" dismissed --reason reviewed
+  head -n 2 "$file" | cmp - "$BATS_TEST_TMPDIR/history"
+  [ "$(wc -l <"$file")" -eq 3 ]
+  [ "$(state_of "$id")" = dismissed ]
+}
+
+@test "CLAUDE-423: a partially appended transition batch retries all ids exactly once" {
+  local file="$LEDGER_DIR/$LEDGER_PR.jsonl" batch
+  observe "$BASE" "[$(finding a.sh 1),$(finding a.sh 2)]" >/dev/null
+  batch=$(ids | jq -Rsc 'split("\n")[:-1]')
+  interrupt_append first transition - dismissed --ids-json "$batch" --reason reviewed
+  run -1 transition "$(jq -r '.[1]' <<<"$batch")" dismissed --reason reviewed
+  run -1 transition - dismissed --ids-json "$batch" --reason different
+  run --separate-stderr -0 transition - dismissed --ids-json "$batch" --reason reviewed
+  jq -e '(.results | length) == 2 and .pending == 0' <<<"$output"
+  jq -se '[.[] | select(.state == "dismissed") | .finding_id] | length == 2 and (unique | length == 2)' "$file"
+}
+
+@test "CLAUDE-423: a failed first observation retries exactly once even if all rows landed" {
+  local file="$LEDGER_DIR/$LEDGER_PR.jsonl" rows
+  rows="[$(finding a.sh 1)]"
+  interrupt_append complete observe "$BASE" "$rows"
+  run -1 observe "$BASE" '[]'
+  run -1 observe "$BASE" "[$(finding a.sh 2)]"
+  observe "$BASE" "$rows" | jq -e '.new == 1 and .merged == 0 and .pending == 1'
+  cmp "$BATS_TEST_TMPDIR/request" "$file".corrupt-*
+  [ "$(wc -l <"$file")" -eq 2 ]
+  "$RL" summary "$LEDGER_PR" | jq -e '.["12"].merge_blocking == 1'
+}
+
+@test "CLAUDE-423: a conflicting failed suffix cannot authorize rollback" {
+  local file="$LEDGER_DIR/$LEDGER_PR.jsonl" rows
+  rows="[$(finding a.sh 1)]"
+  interrupt_append first observe "$BASE" "$rows"
+  cp "$file" "$BATS_TEST_TMPDIR/interrupted"
+  sed 's/"P2"/"P1"/' "$BATS_TEST_TMPDIR/interrupted" >"$file"
+  cp "$file" "$BATS_TEST_TMPDIR/conflict"
+  run -1 observe "$BASE" "$rows"
+  cmp "$file" "$BATS_TEST_TMPDIR/conflict"
+  run -1 "$RL" summary "$LEDGER_PR"
+  cp "$BATS_TEST_TMPDIR/interrupted" "$file"
+  observe "$BASE" "$rows" | jq -e '.new == 1 and .pending == 1'
+  [ "$(wc -l <"$file")" -eq 2 ]
+}
+
+@test "CLAUDE-423: a failed review receipt after append cannot duplicate the observation" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" rows
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  rows="[$(finding a.sh 2)]"
+  fail_ledger_write
+  FAIL_DEST="$prefix.reviewed" run -1 observe "$BASE" "$rows"
+  run -1 "$RL" summary "$LEDGER_PR"
+  observe "$BASE" "$rows" | jq -e '.new == 1 and .pending == 2'
+  [ "$(wc -l <"$prefix.jsonl")" -eq 4 ]
+}
+
+@test "CLAUDE-423: a failed reconcile append retries the complete set of transitions" {
+  observe "$BASE" "[$(finding a.sh 1),$(finding a.sh 2)]" >/dev/null
+  printf 'three\nfour\nfive\n' >a.sh
+  local changed
+  changed=$(commit_all remove)
+  interrupt_append first reconcile "$changed"
+  reconcile "$changed" | jq -e '(.transitions | length) == 2 and .by_state.stale == 2'
+  [ "$(wc -l <"$LEDGER_DIR/$LEDGER_PR.jsonl")" -eq 6 ]
+}
+
+@test "CLAUDE-423: settle retries a completed append that reported failure" {
+  pr_with_finding
+  interrupt_append complete "$RL" settle "$LEDGER_PR" --remote-head "$FIX"
+  "$RL" settle "$LEDGER_PR" --remote-head "$FIX" | jq -e '.results[0].state == "fixed"'
+  [ "$(grep -c '"state":"fixed"' "$LEDGER_DIR/$LEDGER_PR.jsonl")" -eq 1 ]
+}
+
+@test "CLAUDE-423: losing the pre-append size cannot leave an older clean cache ready" {
+  local rows prefix="$LEDGER_DIR/$LEDGER_PR"
+  observe "$BASE" "[$(finding a.sh 1 '{"owner":"human"}')]" >/dev/null
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  rows="[$(finding a.sh 2)]"
+  export TMPDIR="$BATS_TEST_TMPDIR" FAIL_LOG="$prefix.jsonl" REAL_WC
+  REAL_WC=$(command -v wc)
+  cat >"$BATS_TEST_TMPDIR/bin/wc" <<'MOCK'
+#!/bin/bash
+if [ /dev/fd/0 -ef "$FAIL_LOG" ] && [ "$*" = -c ] &&
+  [ -s "$TMPDIR"/review-ledger.*/records ] && [ ! -f "$TMPDIR/size-failed" ]; then
+  touch "$TMPDIR/size-failed"
+  exit 1
+fi
+exec "$REAL_WC" "$@"
+MOCK
+  chmod +x "$BATS_TEST_TMPDIR/bin/wc"
+  run -1 observe "$BASE" "$rows"
+  [ -f "$TMPDIR/size-failed" ]
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  run -1 "$RL" summary "$LEDGER_PR"
+  observe "$BASE" "$rows" | jq -e '.pending == 1'
+}
+
 @test "CLAUDE-423: the first finding must retire an earlier clean cache before appending" {
   local prefix="$LEDGER_DIR/$LEDGER_PR"
   observe "$BASE" '[]' >/dev/null

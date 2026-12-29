@@ -206,6 +206,7 @@ rl_atomic_write() {
 # with the same inputs (apart from run ID) may replace the failed cache.
 RL_WRITER=''
 RL_RETRY_BYTES=''
+RL_RETRY_PROOF=''
 rl_retry_key() {
   case "$RL_WRITER" in
     observe) printf '%s\n' observe "$RL_O_HEAD" "$RL_O_BASE" "$RL_O_STEP" "$RL_O_SOURCE" "$RL_O_ASRC" && cat "$RL_O_CANDS" ;;
@@ -217,14 +218,29 @@ rl_retry_key() {
   esac | rl_sha256
 }
 
+# On an append error, bind recovery to the committed prefix and the
+# attempted rows, including a possible partial last row. Hash only on
+# failure. Never authorize removing arbitrary bytes from a restored log.
+rl_failed_append_proof() {
+  local file="$1" before="$2" size prior expected
+  size=$(rl_file_size "$file") && [ "$size" -ge "$before" ] || return 1
+  prior=$(head -c "$before" -- "$file" | rl_sha256) || return 1
+  expected=$({ head -c "$before" -- "$file" && head -c "$((size - before))" -- "$RL_TMP/records"; } | rl_sha256) || return 1
+  printf '%s %s' "$prior" "$expected"
+}
+
 rl_record_failed() {
-  local file="$1" bytes=0 key cache="${1%.jsonl}.pending"
-  if [ -f "$file" ]; then bytes=$(rl_file_size "$file") || bytes=unknown; fi
+  local file="$1" bytes=0 key cache="${1%.jsonl}.pending" proof='' marker
+  if [ -n "${2:-}" ]; then
+    bytes=$2
+    if [ -f "$file" ]; then proof=$(rl_failed_append_proof "$file" "$bytes") || proof=unknown; fi
+  elif [ -f "$file" ]; then bytes=$(rl_file_size "$file") || bytes=unknown; fi
   key=$(rl_retry_key) || key=unknown
   # Preserve the original size proof and avoid depending on a successful
   # cache rename to report a failed write. The caller holds the PR lock.
-  if [ "$bytes" != "$RL_RETRY_BYTES" ]; then
-    if ! rl_regular_or_absent "$cache" || ! (umask 077 && printf '\nincomplete %s %s\n' "$key" "$bytes" >>"$cache"); then
+  marker="incomplete $key $bytes${proof:+ $proof}"
+  if [ ! -f "$cache" ] || [ "$(tail -n 1 -- "$cache")" != "$marker" ]; then
+    if ! rl_regular_or_absent "$cache" || ! (umask 077 && printf '\n%s\n' "$marker" >>"$cache"); then
       rl_err "could not invalidate the cache. Stop using this ledger until storage is repaired"
     fi
   fi
@@ -242,9 +258,26 @@ rl_last_byte() {
 # missing only its newline gets it; an unparseable tail is quarantined to
 # <file>.corrupt-<ts> and the file truncated to its last newline.
 rl_repair_tail() {
-  local file="$1" size last taillen keep tmp ts kind
+  local file="$1" size last taillen keep kind prior expected actual
   rl_regular_or_absent "$file" || return 1
   [ -s "$file" ] || return 0
+  if [ -n "$RL_RETRY_BYTES" ]; then
+    size=$(rl_file_size "$file") || return 1
+    if [ "$size" != "$RL_RETRY_BYTES" ] || [ -n "$RL_RETRY_PROOF" ]; then
+      read -r prior expected <<<"$RL_RETRY_PROOF"
+      # A previous retry may already have quarantined the entire suffix.
+      if [ "$size" = "$RL_RETRY_BYTES" ]; then expected=$prior; fi
+      if ! rl_is_sha256 "$expected" || ! actual=$(rl_sha256 <"$file") || [ "$actual" != "$expected" ] ||
+        ! actual=$(head -c "$RL_RETRY_BYTES" -- "$file" | rl_sha256) || [ "$actual" != "$prior" ]; then
+        rl_err "ledger conflicts with the failed append. Preserve the files and restore the matching backup"
+        return 1
+      fi
+      if [ "$size" -gt "$RL_RETRY_BYTES" ]; then
+        rl_quarantine_suffix "$file" "$size" "$RL_RETRY_BYTES"
+        return
+      fi
+    fi
+  fi
   last=$(rl_last_byte "$file") || return 1
   [[ "$last" =~ ^[0-9a-f]{2}$ ]] || return 1
   [ "$last" = "0a" ] && return 0
@@ -261,19 +294,23 @@ rl_repair_tail() {
   [[ "$size" =~ ^[1-9][0-9]*$ ]] && [[ "$taillen" =~ ^[1-9][0-9]*$ ]] &&
     [ "$size" -ge "$taillen" ] || return 1
   keep=$((size - taillen))
+  rl_quarantine_suffix "$file" "$size" "$keep" "${2:-}"
+}
+
+rl_quarantine_suffix() {
+  local file="$1" keep="$3" taillen=$(($2 - $3)) tmp ts
   # Damage to the final newline can make a retained row look like a torn
-  # append. Verify the proposed size before quarantining any bytes. The
-  # number of complete lines stays the same when removing this tail.
-  (rl_read_window "${2:-${file%.jsonl}}.fresh" "$keep") || return 1
+  # append. Verify both byte and line boundaries before moving any bytes.
+  (rl_read_window "${4:-${file%.jsonl}}.fresh" "$keep") || return 1
   ts=$(date -u +%Y%m%dT%H%M%SZ).$$ || return 1
-  (umask 077 && set -C && tail -n 1 -- "$file" >"$file.corrupt-$ts") || return 1
+  (umask 077 && set -C && tail -c "$taillen" -- "$file" >"$file.corrupt-$ts") || return 1
   tmp=$(mktemp "$file.tmp.XXXXXX") || return 1
   (umask 077 && head -c "$keep" -- "$file" >|"$tmp") || {
     rm -f -- "${tmp:?}"
     return 1
   }
   mv -f -- "$tmp" "$file" || { rm -f -- "$tmp"; return 1; }
-  [ -n "${2:-}" ] || rl_err "quarantined an unparseable ledger tail ($taillen bytes)"
+  [ -n "${4:-}" ] || rl_err "quarantined an incomplete ledger append ($taillen bytes)"
 }
 
 # --- PR state ---------------------------------------------------------------
@@ -361,7 +398,7 @@ rl_check_minimum() {
 }
 
 rl_check_length() {
-  local prefix="$1" p a bytes marker key
+  local prefix="$1" p a bytes marker key proof
   rl_regular_or_absent "$prefix.pending" && rl_regular_or_absent "$prefix.jsonl" &&
     rl_regular_or_absent "$prefix.exported" && rl_regular_or_absent "$prefix.reviewed" || return 1
   if [ -f "$prefix.exported" ]; then
@@ -378,15 +415,16 @@ rl_check_length() {
     return 0
   fi
   marker=$(rl_marker_line "$prefix.pending") || marker=$(tail -n 1 -- "$prefix.pending") || return 1
-  read -r p a bytes <<<"$marker"
+  read -r p a bytes proof <<<"$marker"
   if [ "$p" = incomplete ]; then
     if [ -z "$RL_WRITER" ] || ! rl_is_sha256 "$a" || ! key=$(rl_retry_key) || [ "$a" != "$key" ] ||
-      [ "$marker" != "$p $a $bytes" ]; then
+      [ "$marker" != "$p $a $bytes${proof:+ $proof}" ] ||
+      { [ -n "$proof" ] && ! [[ "$proof" =~ ^[0-9a-f]{64}\ [0-9a-f]{64}$ ]]; }; then
       rl_err "incomplete ledger write. Retry the failed request with the same inputs or restore the matching backup"
       return 1
     fi
     rl_check_minimum "$prefix" -c "$bytes" "${2:-}" || return 1
-    RL_RETRY_BYTES=$bytes
+    RL_RETRY_BYTES=$bytes RL_RETRY_PROOF=$proof
     return 0
   fi
   if [ ! -s "$prefix.jsonl" ] || [ "${2:-}" = 0 ]; then
@@ -419,7 +457,7 @@ rl_read_window() {
 }
 
 rl_read_boundary() {
-  local marker="$1" kind='' line prefix="${1%.fresh}"
+  local marker="$1" kind='' line prefix="${1%.fresh}" kept=''
   RL_WINDOW='' RL_START=0 RL_WINDOW_DIGEST=''
   rl_check_length "$prefix" "${2:-}" || return 1
   rl_regular_or_absent "$marker" || return 1
@@ -433,7 +471,10 @@ rl_read_boundary() {
   [ "$kind" = after ] && [[ "$RL_WINDOW" =~ $RL_CLOSURE_RE ]] &&
     [[ "$RL_START" =~ ^(0|[1-9][0-9]{0,14})$ ]] || return 1
   [ -z "$RL_WINDOW_DIGEST" ] || rl_is_sha256 "$RL_WINDOW_DIGEST" || return 1
-  rl_check_minimum "$prefix" -l "$RL_START"
+  if [ -n "${2:-}" ] && [ "$RL_START" != 0 ]; then
+    kept=$(head -c "$2" -- "$prefix.jsonl" | wc -l | tr -d ' ') || return 1
+  fi
+  rl_check_minimum "$prefix" -l "$RL_START" "$kept"
 }
 
 # Validate a single count-only receipt against the rollup contract before
@@ -1525,10 +1566,10 @@ rl_transition_record() {
   printf '%s' "$line"
 }
 
-rl_append_transition() {
+rl_stage_transition() {
   local file="$1" line
   shift
-  if ! line=$(rl_transition_record "$@") || ! (umask 077 && printf '%s\n' "$line" >>"$file"); then
+  if ! line=$(rl_transition_record "$@") || ! printf '%s\n' "$line" >>"$RL_TMP/records"; then
     rl_record_failed "$file"
   fi
 }
@@ -2327,17 +2368,12 @@ rl_observe_locked() {
     esac
     for o in $cords; do results+="$o"$'\t'"$id"$'\t'"$status"$'\n'; done
   done
-  rl_append_observations "$f" || return 1
   results=$(printf '%s' "$results" | jq -Rsc 'split("\n") | map(select(length > 0) | split("\t")
     | {ordinal: (.[0] | tonumber), finding_id: .[1], status: .[2]}) | sort_by(.ordinal)')
-  fold=$(rl_fold_file "$f") || return 1
-  rl_refresh_sidecar "$RL_O_DIR" "$RL_O_PR" "$fold" || return 1
   # Review provenance for the yield export: a completed observe, even one
   # with no findings, is a captured review.
-  rl_atomic_write "$RL_O_DIR/$RL_O_PR.reviewed" "$RL_O_HEAD $reviewed_at${RL_WINDOW:+ $RL_WINDOW}"$'\n' || {
-    rl_err "review marker write failed"
-    return 1
-  }
+  rl_commit_records "$f" "$RL_O_HEAD $reviewed_at${RL_WINDOW:+ $RL_WINDOW}" || return 1
+  fold=$RL_COMMITTED_FOLD
   jq -c --arg run "$RL_O_RUN" --argjson new "$new" --argjson merged "$merged" --argjson reopened "$reopened" \
     --argjson sup "$suppressed" --argjson def "$RL_O_DEFAULTED" --argjson unm "$RL_O_UNMAPPED" \
     --argjson rej "$RL_O_REJECTED" --argjson results "$results" '
@@ -2379,17 +2415,36 @@ rl_stage_observation() {
   printf '%s\n' "$lines" >>"$RL_TMP/records"
 }
 
-rl_append_observations() {
-  local file="$1" lines
-  [ -s "$RL_TMP/records" ] || return 0
-  if ! lines=$(cat "$RL_TMP/records") || [ -z "$lines" ]; then rl_record_failed "$file"; return 1; fi
-  # An empty review can leave a 0 0 0 cache. Retire it before the first
-  # finding so a failed cache refresh plus a lost log cannot look clean.
-  local cache="${file%.jsonl}.pending"
-  if [ ! -s "$file" ] && [ -f "$cache" ] && [ -z "$RL_RETRY_BYTES" ]; then
-    rm -f -- "$cache" || { rl_err "could not retire the clean review cache"; return 1; }
+# All writers stage the complete request before the single locked append.
+# A failed append can leave any prefix of the batch, including every row.
+rl_commit_records() {
+  local file="$1" prefix="${1%.jsonl}" lines before=''
+  if [ -s "$RL_TMP/records" ]; then
+    if ! lines=$(cat "$RL_TMP/records") || [ -z "$lines" ]; then rl_record_failed "$file"; return 1; fi
+    before=0
+    if [ -f "$file" ] && { ! before=$(rl_file_size "$file") || ! [[ "$before" =~ ^(0|[1-9][0-9]{0,17})$ ]]; }; then
+      rl_record_failed "$file"
+      return 1
+    fi
+    # A failed cache refresh plus a lost log must not look clean.
+    if [ "$before" = 0 ] && [ -f "$prefix.pending" ] && [ -z "$RL_RETRY_BYTES" ]; then
+      rm -f -- "$prefix.pending" || { rl_err "could not retire the clean review cache"; return 1; }
+    fi
+    if ! (umask 077 && printf '%s\n' "$lines" >>"$file"); then
+      rl_record_failed "$file" "$before"
+      return 1
+    fi
   fi
-  (umask 077 && printf '%s\n' "$lines" >>"$file") || rl_record_failed "$file"
+  if ! RL_COMMITTED_FOLD=$(rl_fold_file "$file") ||
+    ! rl_refresh_sidecar "${file%/*}" "${prefix##*/}" "$RL_COMMITTED_FOLD"; then
+    [ -z "$before" ] || rl_record_failed "$file" "$before"
+    return 1
+  fi
+  if [ -n "${2:-}" ] && ! rl_atomic_write "$prefix.reviewed" "$2"$'\n'; then
+    rl_err "review marker write failed"
+    [ -z "$before" ] || rl_record_failed "$file" "$before"
+    return 1
+  fi
 }
 
 # --- subcommands ------------------------------------------------------------
@@ -2511,7 +2566,7 @@ cmd_observe() {
 # Every id in RL_T_IDS moves to RL_T_STATE, or none does: all edges are
 # checked before the first append.
 rl_transition_locked() {
-  local f fold id cur row froms='' recs='' rec RL_AT
+  local f fold id cur row froms='' RL_AT
   RL_AT=$(rl_now)
   rl_writer_gate "$RL_T_DIR" "$RL_T_PR" transition || return $?
   f="$RL_T_DIR/$RL_T_PR.jsonl"
@@ -2535,15 +2590,11 @@ rl_transition_locked() {
     fi
     froms+="$cur "
     ids_done+="$id "
-    rec=$(rl_transition_record "$id" "$RL_T_STATE" "$RL_T_REASON" "$RL_T_HEAD" "$RL_T_ACTOR" "$RL_T_FIX" "$RL_T_PUB" "$RL_T_PROOF" "$RL_T_DEPS") ||
-      { rl_record_failed "$f"; return 1; }
-    recs+="$rec"$'\n'
+    rl_stage_transition "$f" "$id" "$RL_T_STATE" "$RL_T_REASON" "$RL_T_HEAD" "$RL_T_ACTOR" \
+      "$RL_T_FIX" "$RL_T_PUB" "$RL_T_PROOF" "$RL_T_DEPS" || return 1
   done
-  if [ -n "$recs" ]; then
-    (umask 077 && printf '%s' "$recs" >>"$f") || { rl_record_failed "$f"; return 1; }
-  fi
-  fold=$(rl_fold_file "$f") || return 1
-  rl_refresh_sidecar "$RL_T_DIR" "$RL_T_PR" "$fold" || return 1
+  rl_commit_records "$f" || return 1
+  fold=$RL_COMMITTED_FOLD
   jq -c --arg ids "$ids_done" --arg froms "$froms" --arg to "$RL_T_STATE" --argjson batch "$RL_T_BATCH" \
     --arg skipped "$skipped" '
     ($ids | split(" ") | map(select(length > 0))) as $i | ($froms | split(" ")) as $fr
@@ -3144,7 +3195,7 @@ rl_settle_one() {
   esac
   if [ -n "$to" ]; then
     [ "$to" = reopened ] && proof=''
-    rl_append_transition "$f" "$id" "$to" "$reason" "$H" "$actor" "" "$H" "$proof" null || return 1
+    rl_stage_transition "$f" "$id" "$to" "$reason" "$H" "$actor" "" "$H" "$proof" null || return 1
     printf '%s %s %s' "$to" "$pub" "${rv:-skipped}"
   else
     printf 'applied %s %s' "$pub" "${rv:-skipped}"
@@ -3168,8 +3219,8 @@ rl_settle_locked() {
   done < <(printf '%s' "$fold" | jq -r --argjson ids "$RL_S_IDS" '
     .findings[] | select(.state == "applied" and (.fix_sha // "") != ""
       and ($ids == null or (.finding_id as $x | $ids | index($x)) != null)) | .finding_id')
-  fold=$(rl_fold_file "$f") || return 1
-  rl_refresh_sidecar "$RL_S_DIR" "$RL_S_PR" "$fold" || return 1
+  rl_commit_records "$f" || return 1
+  fold=$RL_COMMITTED_FOLD
   jq -c --argjson r "$results" '{results: $r, pending: .pending, attention: .attention}' <<<"$fold"
 }
 
@@ -3229,7 +3280,7 @@ rl_reconcile_locked() {
       # (partial clone, promisor offline) proves nothing either way
       case "$(rl_tree_lookup "$RL_C_BASE" "$file")" in
         absent)
-          rl_append_transition "$f" "$id" dismissed "retired: base deleted path" "$RL_C_HEAD" "$RL_C_ACTOR" "" "" "" null || return 1
+          rl_stage_transition "$f" "$id" dismissed "retired: base deleted path" "$RL_C_HEAD" "$RL_C_ACTOR" "" "" "" null || return 1
           rec "$id" "$state" dismissed "retired: base deleted path"
           continue
           ;;
@@ -3253,7 +3304,7 @@ rl_reconcile_locked() {
         rv=$(rl_reverify_row "$row" "$RL_C_HEAD")
         case "$rv" in
           not_reproduced)
-            rl_append_transition "$f" "$id" stale "anchor no longer matches at ${RL_C_HEAD:0:12}" "$RL_C_HEAD" "$RL_C_ACTOR" "" "" "" null || return 1
+            rl_stage_transition "$f" "$id" stale "anchor no longer matches at ${RL_C_HEAD:0:12}" "$RL_C_HEAD" "$RL_C_ACTOR" "" "" "" null || return 1
             rec "$id" "$state" stale "anchor no longer matches"
             ;;
           unverifiable) unv=$(jq -c --arg id "$id" '. + [$id]' <<<"$unv") ;;
@@ -3263,7 +3314,7 @@ rl_reconcile_locked() {
         rv=$(rl_reverify_row "$row" "$RL_C_HEAD")
         case "$rv" in
           reproduced)
-            rl_append_transition "$f" "$id" reopened "re-matched at ${RL_C_HEAD:0:12}" "$RL_C_HEAD" "$RL_C_ACTOR" "" "" "" null || return 1
+            rl_stage_transition "$f" "$id" reopened "re-matched at ${RL_C_HEAD:0:12}" "$RL_C_HEAD" "$RL_C_ACTOR" "" "" "" null || return 1
             rec "$id" stale reopened "re-matched"
             ;;
           unverifiable) unv=$(jq -c --arg id "$id" '. + [$id]' <<<"$unv") ;;
@@ -3271,8 +3322,8 @@ rl_reconcile_locked() {
         ;;
     esac
   done <"$(rl_tmp)/index"
-  fold=$(rl_fold_file "$f") || return 1
-  rl_refresh_sidecar "$RL_C_DIR" "$RL_C_PR" "$fold" || return 1
+  rl_commit_records "$f" || return 1
+  fold=$RL_COMMITTED_FOLD
   bytes=0
   [ -f "$f" ] && bytes=$(rl_file_size "$f")
   jq -c --argjson t "$t" --argjson u "$unv" --argjson bytes "$bytes" '
