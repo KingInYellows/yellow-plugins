@@ -341,16 +341,22 @@ rl_check_minimum() {
 rl_check_length() {
   local prefix="$1" p a bytes marker
   rl_regular_or_absent "$prefix.pending" && rl_regular_or_absent "$prefix.jsonl" &&
-    rl_regular_or_absent "$prefix.exported" || return 1
+    rl_regular_or_absent "$prefix.exported" && rl_regular_or_absent "$prefix.reviewed" || return 1
   if [ -f "$prefix.exported" ]; then
     marker=$(rl_export_marker "$prefix.exported") || return 1
     read -r _ _ bytes <<<"$marker" || return 1
     [ -z "$bytes" ] || rl_check_minimum "$prefix" -c "$bytes" "${2:-}" || return 1
   fi
-  [ -f "$prefix.pending" ] || return 0
-  if [ ! -s "$prefix.jsonl" ]; then
-    # Only a clean review may have a cache without a log.
-    read -r p a bytes <"$prefix.pending" && [ "$p $a $bytes" = '0 0 0' ] && return 0
+  if [ ! -f "$prefix.pending" ]; then
+    # Repair must not turn a reviewed log into a marker with no evidence.
+    if [ "${2:-}" = 0 ] && [ -f "$prefix.reviewed" ]; then
+      rl_missing_history "${prefix##*/}"
+      return 1
+    fi
+    return 0
+  fi
+  if [ ! -s "$prefix.jsonl" ] || [ "${2:-}" = 0 ]; then
+    marker=$(rl_marker_line "$prefix.pending") && [ "$marker" = '0 0 0' ] && return 0
     rl_missing_history "${prefix##*/}"
     return 1
   fi
@@ -465,10 +471,16 @@ rl_legacy_candidate() {
 # including the first archive of a ledger that predates .fresh.
 rl_check_unmarked() {
   local dir="$1" pr="$2" file="$3" result input="$1/$2.jsonl" reviewed=false
-  rl_legacy_candidate "$dir" "$pr" "$file" || return 0
+  if [ -n "$RL_WINDOW" ]; then
+    # Closure times order the archives even if a restore changed file times.
+    [[ "${file##*/}" > "$pr-${RL_WINDOW//[-:]/}.json" ]] || return 0
+    [ -f "$file" ] && [ ! -L "$file" ] || return 1
+  else
+    rl_legacy_candidate "$dir" "$pr" "$file" || return 0
+  fi
   [ -f "$dir/$pr.reviewed" ] && reviewed=true
   [ -f "$input" ] || input=/dev/null
-  result=$(jq -Rser --argjson yield true --argjson start 0 --argjson pr "$pr" \
+  result=$(jq -Rser --argjson yield true --argjson start "$RL_START" --argjson pr "$pr" \
     --argjson reviewed "$reviewed" --slurpfile prior "$file" "$RL_FOLD_JQ"'
       | if .skipped == 0 and (.finding_count > 0 or $reviewed) and ($prior | length) == 1 and
           $prior[0].v == 2 and $prior[0].pr == $pr and
@@ -478,7 +490,11 @@ rl_check_unmarked() {
     return 1
   }
   if [ "$result" != different ]; then
-    rl_err "unmarked PR #$pr yield matches this ledger. Retry export-yield at the original closure or restore the matching backup before writing"
+    if [ -n "$RL_WINDOW" ]; then
+      rl_err "unmarked PR #$pr yield matches this window. Please restore the matching export receipt before writing"
+    else
+      rl_err "unmarked PR #$pr yield matches this ledger. Retry export-yield at the original closure or restore the matching backup before writing"
+    fi
     return 1
   fi
 }
@@ -498,7 +514,7 @@ rl_check_receipts() {
   for file in "$archive/$pr-"*.json*; do
     [ -e "$file" ] || [ -L "$file" ] || continue
     if [[ "$file" == *.json ]]; then
-      if [ -z "$at$RL_WINDOW" ] && [ -n "$ledger" ] && [ "$action" != inspect ] &&
+      if [ -z "$at" ] && [ -n "$ledger" ] && [ "$action" != inspect ] &&
         { [ -s "$ledger" ] || [ -f "$dir/$pr.reviewed" ]; } &&
         [ "$file" != "$destination" ] && [[ "${file##*/}" =~ ^[0-9]+-[0-9]{8}T[0-9]{6}Z\.json$ ]]; then
         rl_check_unmarked "$dir" "$pr" "$file" || return 1
@@ -515,6 +531,12 @@ rl_check_receipts() {
       return 1
     fi
   done
+  # A review marker records completion even for a blocking review. Without
+  # rows, require the clean cache verified by rl_check_length.
+  if [ -n "$ledger" ] && [ ! -s "$ledger" ] && [ -f "$dir/$pr.reviewed" ] && [ ! -f "$dir/$pr.pending" ]; then
+    rl_missing_history "$pr"
+    return 1
+  fi
   # When both markers name the same closure (interrupted reopen or
   # triage-only export), the new marker must not override the old digest.
   if [ -n "$ledger" ] && [ -n "$RL_WINDOW" ]; then
@@ -2624,19 +2646,18 @@ rl_write_yield() {
       if .skipped > 0 then "unreadable"
       elif .finding_count == 0 and ($reviewed | not) then "empty"
       else del(.skipped) | {v: $v, pr: $pr, state: $state, closed_at: $at} + . end') || return 1
+  # An empty or unreadable window cannot explain an existing archive.
+  # Even explicit discard must preserve the log for conflict recovery.
+  if [ -f "$destination" ] && [ "$closed_at" != "$RL_WINDOW" ] && [ "$closed_at" != "$exported" ] &&
+    { [ "$snapshot" = empty ] || [ "$snapshot" = unreadable ] || [ -n "$exported" ]; }; then
+    rl_err "unexplained yield archive for PR #$pr at $closed_at. Restore matching evidence before retrying"
+    return 1
+  fi
   case "$snapshot" in
     unreadable) return "$RL_YIELD_UNREADABLE" ;;
     empty|'{'*'}') ;;
     *) return 1 ;;
   esac
-  # An empty window can only reuse a receipt already verified above.
-  # Check before either early return, including a repeated triage-only
-  # export whose marker still refers to the previous closure.
-  if [ -f "$destination" ] && [ "$closed_at" != "$RL_WINDOW" ] && [ "$closed_at" != "$exported" ] &&
-    { [ "$snapshot" = empty ] || [ -n "$exported" ]; }; then
-    rl_err "unexplained yield archive for PR #$pr at $closed_at. Restore matching evidence before retrying"
-    return 1
-  fi
   # Even an archived log must be readable before plain prune. Its committed
   # snapshot cannot be replaced by a new fold of potentially damaged history.
   if [ -n "$exported" ]; then
@@ -2852,7 +2873,7 @@ rl_summary_present() {
   local prefix="$1/$2" marker stage
   if rl_present "$prefix.jsonl" || rl_present "$prefix.pending"; then return 0; fi
   rl_pruned "$1" "$2" && return 1
-  rl_present "$prefix.exported" && return 0
+  if rl_present "$prefix.exported" || rl_present "$prefix.reviewed"; then return 0; fi
   for stage in "${1%/*}/findings-yield/$2-"*.json.pending; do
     rl_present "$stage" && return 0
   done
@@ -2869,15 +2890,14 @@ cmd_summary() {
   d=$(rl_ensure_dir) || rl_die 1 "cannot create ledger directory"
   if [ -n "${1:-}" ] && [ "$1" != --all ]; then
     rl_need_pr "$1"
-    # A review with no findings leaves only the sidecar (observe of `[]`), so
-    # either file means the PR has a ledger record.
+    # Sidecars can outlive the log. Validate them under the PR lock.
     rl_summary_present "$d" "$1" probe || { printf '{}\n'; return 0; }
     one=$(rl_summary_one "$d" "$1") || exit $?
     [ -n "$one" ] || { printf '{}\n'; return 0; }
     jq -cn --arg pr "$1" --argjson v "$one" '{($pr): $v}'
     return 0
   fi
-  for f in "$d"/*.jsonl "$d"/*.pending "$d"/*.exported "$d"/*.fresh "${d%/*}/findings-yield/"*-*.json.pending; do
+  for f in "$d"/*.jsonl "$d"/*.pending "$d"/*.reviewed "$d"/*.exported "$d"/*.fresh "${d%/*}/findings-yield/"*-*.json.pending; do
     rl_present "$f" || continue
     pr=${f##*/}
     case "$pr" in

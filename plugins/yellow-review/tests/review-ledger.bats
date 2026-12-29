@@ -139,6 +139,25 @@ setup() {
   cmp "$backup/damaged" "$prefix.jsonl"
 }
 
+@test "CLAUDE-423: restore of a review marker alone is not proof of zero findings" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR"
+  observe "$BASE" "[$(finding a.sh 1 '{"severity":"P1"}')]" >/dev/null
+  cp "$prefix.reviewed" "$BATS_TEST_TMPDIR/reviewed"
+  rm "$prefix.jsonl" "$prefix.pending"
+  [ -s "$prefix.fresh" ]
+  run -1 "$RL" summary "$LEDGER_PR"
+  "$RL" summary --all | jq -e 'has("12") and ."12" == null'
+  rm "$prefix.fresh"
+  run -1 "$RL" summary "$LEDGER_PR"
+  "$RL" summary --all | jq -e 'has("12") and ."12" == null'
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" export-yield "$LEDGER_PR"
+  [ ! -e "$prefix.exported" ]
+  [ ! -e "${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json" ]
+  run -1 observe "$BASE" '[]'
+  cmp "$prefix.reviewed" "$BATS_TEST_TMPDIR/reviewed"
+  [ ! -e "$prefix.pending" ]
+}
+
 @test "CLAUDE-423: a creation timestamp cannot mask a staged export after loss of the log" {
   local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
   observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
@@ -1938,8 +1957,8 @@ require_universal_ctags() {
 # ledger files when $1 is "prune" (a concurrent prune finishing mid-read).
 stub_failing_flock() {
   mkdir -p "$BATS_TEST_TMPDIR/stub-bin"
-  printf '#!/bin/sh\n[ "%s" = prune ] && rm -f "%s/12.jsonl" "%s/12.pending"\nexit 1\n' \
-    "$1" "$LEDGER_DIR" "$LEDGER_DIR" >|"$BATS_TEST_TMPDIR/stub-bin/flock"
+  printf '#!/bin/sh\n[ "%s" = prune ] && rm -f "%s/12.jsonl" "%s/12.pending" "%s/12.reviewed" "%s/12.fresh"\nexit 1\n' \
+    "$1" "$LEDGER_DIR" "$LEDGER_DIR" "$LEDGER_DIR" "$LEDGER_DIR" >|"$BATS_TEST_TMPDIR/stub-bin/flock"
   chmod +x "$BATS_TEST_TMPDIR/stub-bin/flock"
 }
 
@@ -1947,8 +1966,8 @@ stub_failing_flock() {
 # finishing first) and then grants the lock, so the fold itself succeeds.
 stub_pruning_flock() {
   mkdir -p "$BATS_TEST_TMPDIR/stub-bin"
-  printf '#!/bin/sh\nrm -f "%s/12.jsonl" "%s/12.pending"\nexit 0\n' \
-    "$LEDGER_DIR" "$LEDGER_DIR" >|"$BATS_TEST_TMPDIR/stub-bin/flock"
+  printf '#!/bin/sh\nrm -f "%s/12.jsonl" "%s/12.pending" "%s/12.reviewed" "%s/12.fresh"\nexit 0\n' \
+    "$LEDGER_DIR" "$LEDGER_DIR" "$LEDGER_DIR" "$LEDGER_DIR" >|"$BATS_TEST_TMPDIR/stub-bin/flock"
   chmod +x "$BATS_TEST_TMPDIR/stub-bin/flock"
 }
 

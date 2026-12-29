@@ -341,6 +341,20 @@ state_body() {
   jq -e '.verdict == "ready" and .ledger.status == "none"' <<<"$output"
 }
 
+@test "CLAUDE-423: restore of a review marker needs a clean cache for readiness without a log" {
+  cp "$PLUGIN_DIR"/lib/{review-ledger.sh,sibling-plugin.sh,review-ledger-vocab.json} "$ROOT/lib/"
+  mkdir -p "$LEDGER_DIR"
+  printf '%040d 1710000000\n' 1 >"$LEDGER_DIR/7.reviewed"
+  run --separate-stderr -3 "$SCRIPT" test/repo 7
+  jq -e '.verdict == "unknown" and .ledger.status == "unavailable"' <<<"$output"
+  printf '1710000000\n' >"$LEDGER_DIR/7.fresh"
+  run --separate-stderr -3 "$SCRIPT" test/repo 7
+  jq -e '.verdict == "unknown" and .ledger.status == "unavailable"' <<<"$output"
+  printf '0 0 0\n' >"$LEDGER_DIR/7.pending"
+  run --separate-stderr -0 "$SCRIPT" test/repo 7
+  jq -e '.verdict == "ready" and .ledger.status == "read"' <<<"$output"
+}
+
 @test "CLAUDE-423: an uncommitted stage alone prevents a ready verdict" {
   cp "$PLUGIN_DIR"/lib/{review-ledger.sh,sibling-plugin.sh,review-ledger-vocab.json} "$ROOT/lib/"
   local archive="${LEDGER_DIR%/*}/findings-yield"
@@ -361,7 +375,7 @@ state_body() {
   cp "$PLUGIN_DIR"/lib/{review-ledger.sh,sibling-plugin.sh,review-ledger-vocab.json} "$ROOT/lib/"
   mkdir -p "$LEDGER_DIR"
   local path
-  for path in "$LEDGER_DIR/7".{fresh,exported,jsonl,pending}; do
+  for path in "$LEDGER_DIR/7".{fresh,exported,jsonl,pending,reviewed}; do
     mkdir "$path"
     run --separate-stderr -3 "$SCRIPT" test/repo 7
     jq -e '.verdict == "unknown" and .ledger.status == "unavailable" and .unknowns == ["ledger"]' <<<"$output"
