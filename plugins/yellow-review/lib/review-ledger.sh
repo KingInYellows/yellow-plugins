@@ -915,28 +915,34 @@ rl_ctags_usable() {
 # accepted when every dotted segment is a tag containing the anchor line:
 # by [line, end] when ctags reports `end` (Go, Python), otherwise from the
 # tag line to the next sibling tag. Prints "<full>\t<start>\t<end>".
+# Status 1 means a successful lookup found no matching scope. Status 2
+# means extraction or verification failed, so absence cannot be inferred.
 rl_ctags_scope() {
   local content="$1" path="$2" L="$3" claim="$4" dir tags base rc out
-  rl_ctags_usable || return 1
-  base=$(basename -- "$path")
+  rl_ctags_usable || return 2
+  base=$(basename -- "$path") || return 2
   dir="$content.ctags/$base"
   tags="$dir/tags.json"
   if [ ! -f "$tags" ]; then
-    mkdir -p -- "$dir" || return 1
-    cp -- "$content" "$dir/$base" || return 1
+    # Keep a failed or partial extraction out of the successful cache.
+    # A successful zero-byte file really does mean no tags. Keep the
+    # original basename in its own directory, even for a file named tags.json.
+    [ ! -e "$tags.pending" ] || return 2
+    mkdir -p -- "$dir/input" || return 2
+    cp -- "$content" "$dir/input/$base" || return 2
     # Universal Ctags 5.9 (the Ubuntu package) rejects `--`; `./` keeps a
     # leading `-` in the name from reading as an option.
     rc=0
-    (cd -- "$dir" && rl_run_ctags --fields=+neKZ --output-format=json -o - "./$base") >|"$tags" 2>|"$dir/ctags.err" || rc=$?
+    (cd -- "$dir/input" && rl_run_ctags --fields=+neKZ --output-format=json -o - "./$base") >|"$tags.pending" 2>|"$dir/ctags.err" || rc=$?
     if [ "$rc" -ne 0 ]; then
-      : >|"$tags"
       if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
         rl_err "ctags timed out: scope unverified"
       else
         rl_err "ctags exited $rc: $(head -n 1 "$dir/ctags.err" | tr -cd '[:print:]')"
       fi
-      return 1
+      return 2
     fi
+    mv -- "$tags.pending" "$tags" || return 2
   fi
   [ -s "$tags" ] || return 1
   out=$(jq -rs --argjson L "$L" --arg claim "$claim" '
@@ -953,13 +959,13 @@ rl_ctags_scope() {
     | first // empty
     | "\(.full)\t\(.line)\t\(span(.) | if . >= 1e9 then 0 else . end)"' "$tags" 2>|"$dir/jq.err") || {
     rl_err "ctags tag parse failed: $(head -n 1 "$dir/jq.err" | tr -cd '[:print:]')"
-    return 1
+    return 2
   }
   [ -n "$out" ] || return 1
   printf '%s\n' "$out"
 }
 
-# rl_verify_scope <content-file> <path> <line> <claimed>
+# rl_verify_scope <content-file> <path> <line> <claimed> [reverify]
 # Prints "verified\t<scope>\t<start>\t<end>" or "unscoped". <end> of 0
 # means "to end of file".
 rl_verify_scope() {
@@ -987,8 +993,12 @@ rl_verify_scope() {
       ;;
   esac
   claim=$(printf '%s' "$claim" | sed -E -e 's/::|#/./g' -e 's/\(\)$//' -e 's/[[:space:]]+//g')
-  if r=$(rl_ctags_scope "$content" "$path" "$L" "$claim"); then
+  local rc=0
+  r=$(rl_ctags_scope "$content" "$path" "$L" "$claim") || rc=$?
+  if [ "$rc" -eq 0 ]; then
     printf 'verified\t%s' "$r"
+  elif [ "$rc" -eq 2 ] && [ "${5:-}" = reverify ]; then
+    return 2
   else
     printf 'unscoped'
   fi
@@ -1348,7 +1358,9 @@ rl_scope_still() {
     [ "$(printf '%s' "$claim" | rl_sha256)" = "$skey" ] || return 2
     rl_ctags_usable || return 2
   fi
-  now=$(rl_verify_scope "$content" "$path" "$line" "$claim" | cut -f2)
+  # Keep a failed lookup distinct from an absent scope under either pipefail setting.
+  now=$(rl_verify_scope "$content" "$path" "$line" "$claim" reverify) || return 2
+  IFS=$'\t' read -r _ now _ <<<"$now"
   [ -n "$now" ] || return 1
   if rl_is_sha256 "$skey"; then
     [ "$(printf '%s' "$now" | rl_sha256)" = "$skey" ]

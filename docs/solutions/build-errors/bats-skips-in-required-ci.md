@@ -48,3 +48,9 @@ the probe caches the failure. Exercise these cases with
 `plugins/yellow-review/tests/review-ledger-ctags.bats`. The fixture puts a match
 before more than a pipe buffer of text and checks both finding IDs over two
 reviews.
+
+Keep a partial tag file out of the successful cache. An empty result after
+a successful extraction can rule out the original scope. A timeout, failed
+producer or unreadable tag stream leaves the scope unknown. The test first
+records a verified method, then rechecks the same anchor under each outcome.
+A failed extraction must report `unverifiable` with exit status 6.

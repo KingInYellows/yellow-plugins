@@ -39,7 +39,12 @@ case "$1" in
   --version) probe "${CTAGS_BANNER:-Universal Ctags}" "${CTAGS_VERSION_MODE:-ok}" ;;
   --list-fields) probe "${CTAGS_FIELD:-e end}" "${CTAGS_FIELDS_MODE:-ok}" ;;
   --fields=+neKZ)
-    if [ "${CTAGS_EXTRACT_MODE:-}" = stall ]; then probe extracting stall; fi
+    case "${CTAGS_EXTRACT_MODE:-}" in
+      stall) probe extracting stall ;;
+      fail) probe extracting fail ;;
+      invalid) echo 'not json'; exit 0 ;;
+      empty) exit 0 ;;
+    esac
     echo '{"_type":"tag","name":"Admin","line":1,"end":3}'
     echo '{"_type":"tag","name":"run","scope":"Admin","line":2,"end":3}' ;;
   *) exit 1 ;;
@@ -129,12 +134,43 @@ STUB
 
 @test "ctags extraction has the same deadline for a producer ignoring TERM" {
   printf 'def run(): pass\n' >a.py
-  CTAGS_EXTRACT_MODE=stall RL_CTAGS_TIMEOUT=0.5 run -1 bash -c '
+  CTAGS_EXTRACT_MODE=stall RL_CTAGS_TIMEOUT=0.5 run -2 bash -c '
     . "$1" && rl_ctags_scope "$PWD/a.py" a.py 1 run
   ' _ "$RL"
   [ "$(cat "$BATS_TEST_TMPDIR/stalled-probe")" = extracting ]
   [[ "$output" == *'ctags timed out'* ]]
   [ ! -s a.py.ctags/a.py/tags.json ]
+}
+
+@test "ctags extraction failure leaves a verified anchor unverifiable, unlike a missing scope" {
+  printf 'class Admin:\n    def run(self):\n        action()\n' >n.py
+  local head id mode
+  head=$(commit_all nested)
+  observe "$head" "[$(finding n.py 3 '{"scope":"Admin.run"}')]" --step 8 --anchor-source worktree >/dev/null
+  id=$(ids)
+  fold | jq -e '.findings[0].obs.scope_status == "verified"'
+  [ "$("$RL" reverify "$LEDGER_PR" "$id" --head "$head")" = reproduced ]
+  for mode in stall fail invalid; do
+    CTAGS_EXTRACT_MODE=$mode RL_CTAGS_TIMEOUT=0.5 run -6 --separate-stderr "$RL" reverify "$LEDGER_PR" "$id" --head "$head"
+    [ "$output" = unverifiable ]
+  done
+  [ "$(cat "$BATS_TEST_TMPDIR/stalled-probe")" = extracting ]
+  [ "$(CTAGS_EXTRACT_MODE=empty "$RL" reverify "$LEDGER_PR" "$id" --head "$head")" = not_reproduced ]
+}
+
+@test "ctags remembers failed extraction separately from an empty tag list" {
+  printf 'def run(): pass\n' >a.py
+  source "$RL"
+  local result expected
+  for result in fail empty; do
+    cp a.py "$result.py"
+    CTAGS_EXTRACT_MODE=$result run rl_ctags_scope "$PWD/$result.py" a.py 1 run
+    expected=1
+    [ "$result" != fail ] || expected=2
+    [ "$status" -eq "$expected" ]
+    run rl_ctags_scope "$PWD/$result.py" a.py 1 run
+    [ "$status" -eq "$expected" ]
+  done
 }
 
 @test "a stalled ctags version probe is bounded and cached as unavailable" {
