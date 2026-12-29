@@ -204,9 +204,10 @@ progress.
   When a refresh is due, the launcher writes a new `.refresh` stamp beside
   the cache before starting the detached `hooks recall --top-k 5` job.
   The worker holds the stamp open and publishes only while the same file
-  is current. A short lock serializes launches and publication. Busy
-  callers skip the update without waiting for the lock.
-  The launcher bounds stamp reads and never steals a lock by age. With
+  is current. A short lock serializes launches and publication. The
+  launcher skips a busy lock. Only the detached publisher retries once
+  after 0.2 seconds. The launcher bounds the combined stamp type and
+  modification time check and never steals a lock by age. With
   `flock` the lock file persists and its descriptor protects the rename.
   Otherwise an exclusive directory serves as the lock. Move a stranded
   lock aside only after all sessions and workers using the cache stop.

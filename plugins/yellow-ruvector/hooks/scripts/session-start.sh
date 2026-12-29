@@ -232,13 +232,20 @@ fi
 # Both live under RECALL_DIR (see recall_paths).
 RECALL_REFRESH_GAP="${RUVECTOR_RECALL_REFRESH_GAP:-60}"
 case "$RECALL_REFRESH_GAP" in ''|*[!0-9]*) RECALL_REFRESH_GAP=60 ;; esac
+# An absent or invalid stamp is replaceable (3). A failed or timed-out
+# metadata probe must leave even an expired stamp alone.
+# shellcheck disable=SC2317  # Called indirectly by ruvector_read_probe.
+refresh_stamp_mtime() {
+  [ ! -L "$1" ] && [ -f "$1" ] || return 3
+  coedit_mtime "$1" || return 1
+}
 refresh_due() {
-  local mt
-  [ ! -L "$RECALL_STAMP" ] && [ -f "$RECALL_STAMP" ] || return 0
+  local mt rc=0
   # A blocked second lookup must not keep the launcher's lock alive.
   mt=$(exec 7<&-; TIMEOUT_CMD='' ruvector_read_probe "$RUVECTOR_RECALL_KEY_BUDGET" \
-    coedit_mtime "$RECALL_STAMP") || return 1
-  coedit_older_than "$mt" "$RECALL_REFRESH_GAP"
+    refresh_stamp_mtime "$RECALL_STAMP") || rc=$?
+  [ "$rc" -ne 3 ] || return 0
+  [ "$rc" -eq 0 ] && coedit_older_than "$mt" "$RECALL_REFRESH_GAP"
 }
 # A paused publisher can resume its rename at any age. Never reclaim a
 # refresh lock by timestamp. Leave the file in place so all callers lock
@@ -346,7 +353,12 @@ launch_refresh() {
     recall_snapshot_matches "$before" "$after" || exit 0
     # Check the open launch stamp while holding the same short lock as
     # the launcher. A later stamp can have the same timestamp.
-    lock_refresh || exit 0
+    # Another launcher may only be rechecking this stamp. Give that
+    # probe one interval to finish. Only the detached writer retries.
+    if ! lock_refresh; then
+      sleep "$RUVECTOR_RECALL_KEY_BUDGET"
+      lock_refresh || exit 0
+    fi
     if [ ! -L "$RECALL_STAMP" ] && [ "$RECALL_STAMP" -ef /dev/fd/8 ]; then
       printf '%s\n' "$out" | coedit_write_atomic "$RECALL_CACHE"
     fi

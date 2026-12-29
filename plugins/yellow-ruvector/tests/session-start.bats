@@ -1117,6 +1117,83 @@ SH
   check_paused_publisher directory
 }
 
+@test "the stamp type check shares the age probe deadline before and under the lock" {
+  seed_warm_recall
+  export MOCK_BIN RECALL_STAMP SLOW_CHECK
+  make_ruvector_stub 'touch "$MOCK_BIN/called"'
+  cat > "$MOCK_BIN/slow-type" <<'SH'
+function [ {
+  if [[ "${2:-}" = -L && "${3:-}" = "$RECALL_STAMP" ]]; then
+    echo hit >> "$MOCK_BIN/checked"
+    if [[ $(wc -l < "$MOCK_BIN/checked") -eq "$SLOW_CHECK" ]]; then
+      sleep 3
+    fi
+  fi
+  builtin [ "$@"
+}
+SH
+  local start
+  for SLOW_CHECK in 1 2; do
+    : > "$MOCK_BIN/checked"
+    start=$(now_ms)
+    BASH_ENV="$MOCK_BIN/slow-type" run run_hook '{}'
+    [ "$status" -eq 0 ]
+    [ "$(( $(now_ms) - start ))" -lt 1500 ]
+    [ "$(wc -l < "$MOCK_BIN/checked")" -eq "$SLOW_CHECK" ]
+    jq -e '.continue and (.hookSpecificOutput.additionalContext | contains("original"))' <<<"$output"
+    [ "$(cat "$RECALL_STAMP")" = stale ]
+    cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"
+    [ ! -e "$MOCK_BIN/called" ]
+  done
+}
+
+@test "a second launcher rechecking a fresh stamp cannot discard the current recall" {
+  seed_warm_recall
+  export MOCK_BIN RECALL_STAMP BASH_ENV="$MOCK_BIN/race"
+  recall_json fresh 0.9 > "$MOCK_BIN/fresh"
+  make_ruvector_stub 'echo "$ROLE" >> "$MOCK_BIN/called"; cat "$MOCK_BIN/fresh"'
+  # Both launchers see the expired stamp. Hold one just before locking
+  # until the first refresh is ready, then overlap its locked age check.
+  cat > "$BASH_ENV" <<'SH'
+signal_and_wait() {
+  local i
+  echo ready > "$MOCK_BIN/$1"
+  for ((i = 0; i < 300; i++)); do
+    [[ -s "$MOCK_BIN/$2" ]] && return 0
+    sleep 0.01
+  done
+  exit 1
+}
+command() {
+  if [[ "$*" = '-v flock' ]]; then
+    if [[ "$ROLE" = second ]]; then
+      signal_and_wait stale ready
+    elif [[ -s "$MOCK_BIN/called" ]]; then
+      signal_and_wait ready checking
+    fi
+  fi
+  builtin command "$@"
+}
+stat() {
+  if [[ "$ROLE" = second && "${!#}" = "$RECALL_STAMP" && -s "$MOCK_BIN/ready" && ! -e "$MOCK_BIN/checking" ]]; then
+    echo checking > "$MOCK_BIN/checking"
+    sleep 0.1
+  fi
+  command stat "$@"
+}
+SH
+  ROLE=second run_hook_and_wait_for_refresh '{}' > "$MOCK_BIN/second" &
+  local second=$!
+  wait_for "$MOCK_BIN/stale"
+  ROLE=first run run_hook_and_wait_for_refresh '{}'
+  wait "$second"
+  [ "$status" -eq 0 ]
+  [ -s "$MOCK_BIN/checking" ]
+  [ "$(cat "$MOCK_BIN/called")" = first ]
+  jq -e '.continue and (.hookSpecificOutput.additionalContext | contains("original"))' "$MOCK_BIN/second"
+  jq -e '.results[0].content == "fresh"' "$RECALL_CACHE"
+}
+
 @test "a slow refresh stamp or busy lock leaves the warm session responsive" {
   seed_warm_recall
   export MOCK_BIN SLOW_PATH

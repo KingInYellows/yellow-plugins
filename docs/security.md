@@ -397,7 +397,9 @@ yellow-ruvector has the most hooks. Its shell scripts:
   the newline. The launcher and publisher share a short lock so a worker
   can publish only while its exact launch stamp is current. A failed check
   leaves the existing cache untouched.
-  Foreground stamp checks are bounded. A publisher holds a descriptor
+  A worker from an earlier version can still write the same cache during
+  a live upgrade. Foreground stamp type and age checks share a deadline.
+  Only a detached publisher retries a busy lock once. It holds a descriptor
   lock or exclusive directory through the rename, regardless of lock age.
 - Queue files are append-only JSONL with `flock` for concurrency safety
 - No network calls in any hook script except `prewarm.sh`'s detached background

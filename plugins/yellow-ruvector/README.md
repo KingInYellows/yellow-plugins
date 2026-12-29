@@ -106,9 +106,11 @@ here — `PROVENANCE: MISMATCH` / `UNSTAMPED` prints the remediation block.
   ordinary file creation in just one directory can still refresh the cache.
   A refresh must contain one JSON object. The worker keeps the old cache
   if the fields it would save exceed 65,536 bytes including the final newline.
-  If refreshes overlap, only the most recent launch can publish.
-  The next retry is normally due 60 seconds after launch.
-  A busy lock or slow stamp check skips refresh and keeps cached context.
+  Among workers using the shared lock, only the latest launch can publish.
+  A worker from before a live upgrade may still write the same cache.
+  The next refresh is normally due 60 seconds after launch.
+  A busy lock or slow stamp check skips launch and keeps cached context.
+  Only the detached publisher retries a busy lock, once after 0.2 seconds.
   With `flock`, the empty `.refresh.lock` file stays in place between uses.
   Without it, the hook uses a directory at the same path. If a crash leaves
   that directory behind, or `flock` is no longer installed, stop all sessions

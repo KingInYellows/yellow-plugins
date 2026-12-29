@@ -71,9 +71,19 @@ verify the next session can still read the last good result.
 Two refreshes can finish in reverse order. Keep the launch stamp open in the
 worker. Compare that file with the current stamp while holding the same lock
 used to replace the stamp. An atomic rename changes the file identity even if
-both launches have identical timestamps. Skip a busy lock. Open the stamp under
-the lock, then release the lock before starting the worker. Otherwise a fast
-publisher can lose its own result while the launcher records the install lease.
+both launches have identical timestamps. Open the stamp under the lock, then
+release the lock before starting the worker. Otherwise a fast publisher can lose
+its own result while the launcher records the install lease.
+
+A second launcher can find a fresh stamp under the lock and skip the refresh.
+The launcher never waits for a busy lock. A detached publisher that finds it
+busy retries once after 0.2 seconds, then checks its pinned stamp under the lock
+before publishing. If the lock remains busy, keep the prior cache.
+
+This ordering applies only to workers using the shared lock and stamp check.
+During a live upgrade a worker from an older version can still write the same v2
+cache without either check. Let earlier refreshes finish before upgrading if
+publication order matters.
 
 A publisher can pause between the stamp check and the rename. Age cannot prove
 it has stopped. Use a nonblocking `flock` on a persistent regular file. Open it
@@ -106,9 +116,10 @@ can create a link after discovery succeeds. On timeout, keep both missing and
 dangling links unchanged. The MCP launcher still uses its ordinary checks.
 
 The launcher checks an expired stamp before taking the launch lock and again
-under it. Give each timestamp lookup the same 0.2-second budget and return the
-warm context if a check times out. Skip busy locks without looking up their
-inode or timestamp.
+under it. Check the stamp type and modification time together within each
+0.2-second probe. A missing or invalid stamp permits replacement under lock. A
+timeout keeps the stamp and returns warm context. Skip busy locks without
+looking up their inode or timestamp.
 
 A process blocked in the filesystem can outlive both TERM and KILL. SessionStart
 reads probe results through a private pipe. The sender closes the hook's stderr
