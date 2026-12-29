@@ -192,7 +192,7 @@ exec git commit -q --amend "$@"
   });
 });
 
-describe('flow-work-submit-check', () => {
+describe('approved branch and tip', () => {
   it('reads a pinned visible line followed by a trailer block without touching local edits', () => {
     git('tag', BRANCH, 'main');
     const file = join(repo, 'file');
@@ -240,7 +240,9 @@ describe('flow-work-submit-check', () => {
     expect(check(args('committed', 'closes', 'ENG-123')).status).toBe('STOP');
     expect(check(args('draft', 'none'), 'fix: edit').status).toBe('STOP');
   });
+});
 
+describe('Linear decisions and trailer placement', () => {
   it('checks explicit omission even on an uppercase ID branch', () => {
     expect(check(args('draft', 'none'), 'fix: edit').status).toBe('OK');
     expect(check(args('draft', 'none'), LINK).status).toBe('STOP');
@@ -328,7 +330,9 @@ describe('flow-work-submit-check', () => {
       });
     }
   });
+});
 
+describe('checkout and input errors', () => {
   it('refuses the trunk, a detached checkout and an unborn branch', () => {
     const current = args('draft', 'none');
     expect(
