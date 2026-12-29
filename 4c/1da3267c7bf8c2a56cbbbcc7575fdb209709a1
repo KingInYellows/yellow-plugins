@@ -1,0 +1,24 @@
+.changeset/flow-work-legacy-notes.md
+  h_12752a115bc0ea 1-7
+docs/solutions/logic-errors/review-note-ownership.md
+  h_12752a115bc0ea 1-42
+plugins/yellow-core/CLAUDE.md
+  h_12752a115bc0ea 111-114
+plugins/yellow-core/README.md
+  h_12752a115bc0ea 49-70
+plugins/yellow-core/lib/flow-work-review-notes.js
+  h_12752a115bc0ea 17-18,49-50,53,59-68,76,82-84,86-91,93-94,122,134-138,140,142-143,146,202,210-221,236-242
+tests/integration/flow-work-review-notes.test.ts
+  h_12752a115bc0ea 110-113,125-133,140-219,317-319
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4c1da3267c7bf8c2a56cbbbcc7575fdb209709a1",
+  "prompts": {},
+  "humans": {
+    "h_12752a115bc0ea": {
+      "author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
