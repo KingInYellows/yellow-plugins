@@ -480,8 +480,16 @@ rl_check_unmarked() {
   fi
   [ -f "$dir/$pr.reviewed" ] && reviewed=true
   [ -f "$input" ] || input=/dev/null
+  # Compare the rows that rl_repair_tail would keep. Do this in memory so
+  # a missing receipt leaves both the original bytes and file times intact.
   result=$(jq -Rser --argjson yield true --argjson start "$RL_START" --argjson pr "$pr" \
-    --argjson reviewed "$reviewed" --slurpfile prior "$file" "$RL_FOLD_JQ"'
+    --argjson reviewed "$reviewed" --slurpfile prior "$file" '
+      if . == "" or endswith("\n") then .
+      else split("\n")
+        | if (.[-1] | try (fromjson | true) catch false) then . else .[-1] = "" end
+        | join("\n")
+      end
+      | '"$RL_FOLD_JQ"'
       | if .skipped == 0 and (.finding_count > 0 or $reviewed) and ($prior | length) == 1 and
           $prior[0].v == 2 and $prior[0].pr == $pr and
           ($prior[0] | del(.v,.pr,.state,.closed_at)) == del(.skipped)
@@ -2263,6 +2271,12 @@ rl_append_pair() {
   case "$lines" in
     *$'\n'*$'\n'*) rl_err "refusing more than two records"; return 1 ;;
   esac
+  # An empty review can leave a 0 0 0 cache. Retire it before the first
+  # finding so a failed cache refresh plus a lost log cannot look clean.
+  local cache="${file%.jsonl}.pending"
+  if [ ! -s "$file" ] && [ -f "$cache" ]; then
+    rm -f -- "$cache" || { rl_err "could not retire the clean review cache"; return 1; }
+  fi
   (umask 077 && printf '%s\n' "$lines" >>"$file")
 }
 

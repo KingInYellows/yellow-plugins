@@ -35,20 +35,22 @@ answers two questions under the same PR lock.
    or marker path. `summary --all` reports that PR as `null`. Only a complete
    creation timestamp can stand alone without implying retained history. A
    `.reviewed` marker can record a blocking review. With no log, require the
-   complete `0 0 0` cache before treating the review as clean. If the log and
-   cache both roll back together, the earlier boundary cannot detect loss of
-   later findings. Always restore a consistent backup. The merge-readiness check
-   asks for a summary even when only the review, reopen or export marker
-   remains. A staged `.json.pending` file also requires a check, even with only
-   a creation timestamp or no other ledger files. The checker reports an unknown
-   ledger if that check fails. Only a successful empty result can clear a marker
-   with no log or cache, as after an explicit prune. Only a complete
-   `CLOSED <epoch>` or `MERGED <epoch>` record and an absent log establish a
-   completed prune. A missing archive named by `.fresh` or `.exported` blocks
-   summaries, including a cached zero. Older closures have no inventory once
-   both markers advance. Check those archives against your backup before
-   pruning. You can still use `fold` to inspect findings in a retained log while
-   restoring the archive.
+   complete `0 0 0` cache before treating the review as clean. The first finding
+   removes this cache before appending. If the next cache write fails, the log
+   still shows the finding. Losing that log leaves the status unknown. If the
+   log and cache both roll back together, the earlier boundary cannot detect
+   loss of later findings. Always restore a consistent backup. The
+   merge-readiness check asks for a summary even when only the review, reopen or
+   export marker remains. A staged `.json.pending` file also requires a check,
+   even with only a creation timestamp or no other ledger files. The checker
+   reports an unknown ledger if that check fails. Only a successful empty result
+   can clear a marker with no log or cache, as after an explicit prune. Only a
+   complete `CLOSED <epoch>` or `MERGED <epoch>` record and an absent log
+   establish a completed prune. A missing archive named by `.fresh` or
+   `.exported` blocks summaries, including a cached zero. Older closures have no
+   inventory once both markers advance. Check those archives against your backup
+   before pruning. You can still use `fold` to inspect findings in a retained
+   log while restoring the archive.
 
 2. What belongs in this closure's yield? When a writer confirms a live `OPEN`
    after export, record the previous `closedAt`, the number of existing lines
@@ -156,7 +158,9 @@ first archive of a nonempty ledger that predates `.fresh`. An older writer could
 publish that archive and then fail to save the marker. A completed prune or
 reset may also have left identical counts. A newer log, review or creation
 marker rules out that old file. Tied times cannot prove a boundary. If the
-command reports an unmarked match, preserve both copies. Restore a backup taken
+command reports an unmarked match, preserve both copies. The comparison uses the
+rows that tail repair would keep, without changing the log. This prevents a torn
+append from hiding a matching archive during recovery. Restore a backup taken
 after a successful export with the matching log and `.exported` for that
 closure, or a verified post-reset backup with its own creation marker and
 records. Then retry the write. If neither is available, stop for manual

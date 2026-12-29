@@ -828,6 +828,33 @@ MOCK
   chmod +x "$BATS_TEST_TMPDIR/bin/"{mv,rm}
 }
 
+@test "CLAUDE-423: the first finding must retire an earlier clean cache before appending" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR"
+  observe "$BASE" '[]' >/dev/null
+  fail_ledger_write
+  FAIL_REMOVE="$prefix.pending" run -1 observe "$BASE" "[$(finding a.sh 1)]"
+  [ ! -e "$prefix.jsonl" ]
+  [ "$(cat "$prefix.pending")" = '0 0 0' ]
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  [ -s "$prefix.jsonl" ]
+}
+
+@test "CLAUDE-423: a failed cache refresh cannot leave stale clean evidence after log loss" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR"
+  observe "$BASE" '[]' >/dev/null
+  [ "$(cat "$prefix.pending")" = '0 0 0' ]
+  fail_ledger_write
+  FAIL_DEST="$prefix.pending" run -0 observe "$BASE" "[$(finding a.sh 1 '{"severity":"P1"}')]"
+  [[ "$output" == *'sidecar refresh failed'* ]]
+  "$RL" summary "$LEDGER_PR" | jq -e '."12".merge_blocking == 1'
+  mv "$prefix.jsonl" "$BATS_TEST_TMPDIR/retained"
+  run -1 "$RL" summary "$LEDGER_PR"
+  "$RL" summary --all | jq -e 'has("12") and ."12" == null'
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" export-yield "$LEDGER_PR"
+  mv "$BATS_TEST_TMPDIR/retained" "$prefix.jsonl"
+  "$RL" summary "$LEDGER_PR" | jq -e '."12".merge_blocking == 1'
+}
+
 @test "CLAUDE-423: fresh and reviewed marker failures never acknowledge a clean review" {
   local prefix="$LEDGER_DIR/$LEDGER_PR"
   fail_ledger_write

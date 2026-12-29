@@ -114,6 +114,24 @@ MOCK
   cmp "$archive" "$BATS_TEST_TMPDIR/counts"
 }
 
+@test "CLAUDE-423: a torn tail cannot hide an archive missing its second receipt" {
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  mv "$prefix.exported" "$BATS_TEST_TMPDIR/second"
+  printf '{"type":"observ' >>"$prefix.jsonl"
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  export MOCK_GH_CLOSED_AT=2026-11-02T00:01:02Z
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" export-yield "$LEDGER_PR"
+  [[ "$output" == *'unmarked'*'restore'* ]]
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  run -1 observe "$BASE" "[$(finding a.sh 3)]"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  [ ! -e "${archive%/*}/$LEDGER_PR-20261102T000102Z.json" ]
+  mv "$BATS_TEST_TMPDIR/second" "$prefix.exported"
+  observe "$BASE" "[$(finding a.sh 3)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  jq -e '.finding_count == 1' "${archive%/*}/$LEDGER_PR-20261102T000102Z.json"
+}
+
 @test "CLAUDE-423: restore with a conflicting later archive blocks discard of an unreadable row" {
   local later="${archive%/*}/$LEDGER_PR-20261102T000102Z.json"
   MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
