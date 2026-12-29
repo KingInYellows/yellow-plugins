@@ -1,0 +1,33 @@
+.changeset/retain-review-evidence-on-reopen.md
+  s_bf17e4f24f56a1::t_e1cd9ff120faf3 6-13
+docs/solutions/logic-errors/review-ledger-reopen-yield.md
+  s_bf17e4f24f56a1::t_9d2fd1998eee81 37-40,101-113,163-165
+plugins/yellow-review/CLAUDE.md
+  s_bf17e4f24f56a1::t_9c98300147ddb3 291-298
+plugins/yellow-review/README.md
+  s_bf17e4f24f56a1::t_98af8d6088b98a 527-535
+plugins/yellow-review/lib/review-ledger.sh
+  s_bf17e4f24f56a1::t_cd9d897b7cb583 204-232,267,276,364,380-391,403-421,473,523-541,546,567,587-597,675,1406-1407,1415,1431,1437,1458-1459,1476,1478-1482,1487-1492,1512-1513,1521-1533,2084,2292,2312,2318,2323,2330,2334,2361-2385,2389,2392,2516,2538-2539,2543,2546,2617,2727,2748,2760,2823-2824,2961,2969-2971,3147,3156,3172,3213,3232,3256,3266,3275
+plugins/yellow-review/tests/check-merge-ready.bats
+  s_bf17e4f24f56a1::t_7217a898f40a91 358-371
+plugins/yellow-review/tests/review-ledger-prune.bats
+  s_bf17e4f24f56a1::t_fdb75329d9b6f7 117-150
+plugins/yellow-review/tests/review-ledger.bats
+  s_bf17e4f24f56a1::t_3c36b1271a4c97 409-430,853-933,2175-2187
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1754637a61a45f058a7079a4aa1e08d10d5a0ad3",
+  "prompts": {},
+  "sessions": {
+    "s_bf17e4f24f56a1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c302-941b-7012-9c31-5631bd22944e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
