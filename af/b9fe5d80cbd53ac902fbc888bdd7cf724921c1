@@ -1,0 +1,41 @@
+plugins/yellow-goal/tests/fixtures/fake-provider-engine.mjs
+  s_ae18228b2a0562::t_9318ef418624b1 707,709-711,729
+  s_ae18228b2a0562::t_bef21412307674 675-676
+plugins/yellow-goal/tests/target-protocol.test.ts
+  s_ae18228b2a0562::t_bef21412307674 278
+  s_ae18228b2a0562::t_9318ef418624b1 7,248,272-277,279-288
+  s_ae18228b2a0562::t_afda20a51d1a49 289-292,295
+plugins/yellow-goal/tests/spend-watch.test.ts
+  s_ae18228b2a0562::t_9318ef418624b1 29-45,47,56-60,74-75,123-126
+  s_ae18228b2a0562::t_94b9ba84521d60 127-132,152,160-164,168-171,207
+plugins/yellow-goal/tests/cli-contract.test.ts
+  s_ae18228b2a0562::t_9318ef418624b1 1140
+docs/solutions/logic-errors/unicode-blank-spend-status.md
+  s_ae18228b2a0562::t_94033761813ce2 23-27,29-33
+plugins/yellow-goal/README.md
+  s_ae18228b2a0562::t_bef21412307674 45-51
+plugins/yellow-goal/CLAUDE.md
+  s_ae18228b2a0562::t_bef21412307674 86-89,91-92
+plugins/yellow-goal/src/spend-watch.ts
+  s_ae18228b2a0562::t_186db7327be552 23-43,45,167
+.changeset/goal-next-line-status.md
+  s_ae18228b2a0562::t_94033761813ce2 5-7
+plugins/yellow-goal/dist/spend-watch.js
+  s_ae18228b2a0562::t_d8efaac427af03 17-36,38,147
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "afb9fe5d80cbd53ac902fbc888bdd7cf724921c1",
+  "prompts": {},
+  "sessions": {
+    "s_ae18228b2a0562": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0a8-1367-7c50-8cfb-1eb58dbe18b9",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
