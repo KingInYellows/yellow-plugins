@@ -56,11 +56,433 @@ setup() {
   while IFS= read -r l; do printf '%s' "$l" | jq -e . >/dev/null; done <"$f"
 }
 
+@test "CLAUDE-423: complete unsupported JSON tails and malformed rows need explicit discard" {
+  local row f="$LEDGER_DIR/$LEDGER_PR.jsonl"
+  mkdir -p "$LEDGER_DIR"
+  for row in '{"v":99}' 42 null false '[]' '{malformed'; do
+    printf '%s' "$row" >"$f"
+    if [ "$row" = '{malformed' ]; then printf '\n' >>"$f"; fi
+    printf '%s\n' "$row" >"$BATS_TEST_TMPDIR/completed"
+    fold | jq -e '.skipped == 1 and .findings == []'
+    cmp "$BATS_TEST_TMPDIR/completed" "$f"
+    [ ! -e "$f".corrupt-* ]
+    MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR"
+    [[ "$output" == *'unreadable records'* ]]
+    cmp "$BATS_TEST_TMPDIR/completed" "$f"
+  done
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" prune "$LEDGER_PR" --discard-yield
+  [[ "$output" == 'pruned without yield:'* ]]
+  [ ! -e "$f" ]
+}
+
+@test "CLAUDE-423: failed tail inspection or size tools never permit a destructive repair" {
+  local f="$LEDGER_DIR/$LEDGER_PR.jsonl" tool
+  mkdir -p "$LEDGER_DIR"
+  printf '{"v":99}\n{"v":' >"$f"
+  cp "$f" "$BATS_TEST_TMPDIR/original"
+  for tool in tail od wc; do
+    printf '#!/bin/sh\nexit 7\n' >"$BATS_TEST_TMPDIR/bin/$tool"
+    chmod +x "$BATS_TEST_TMPDIR/bin/$tool"
+    MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+    rm "$BATS_TEST_TMPDIR/bin/$tool"
+    cmp "$f" "$BATS_TEST_TMPDIR/original"
+    [ ! -e "$f".corrupt-* ]
+    [ ! -e "$LEDGER_DIR/$LEDGER_PR.closed" ]
+  done
+}
+
+@test "CLAUDE-423: reopen counts a complete unterminated final observation exactly once" {
+  local f="$LEDGER_DIR/$LEDGER_PR.jsonl" archive="${LEDGER_DIR%/*}/findings-yield"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  cp "$f" "$BATS_TEST_TMPDIR/completed"
+  head -c "$(($(wc -c <"$f") - 1))" "$BATS_TEST_TMPDIR/completed" >"$f"
+  "$RL" reconcile "$LEDGER_PR" --head "$BASE" --base "$BASE" >/dev/null
+  cmp "$f" "$BATS_TEST_TMPDIR/completed"
+  # Lose only the newline again, after establishing the reopen boundary.
+  head -c "$(($(wc -c <"$f") - 1))" "$BATS_TEST_TMPDIR/completed" >"$f"
+  "$RL" summary "$LEDGER_PR" | jq -e '."12".merge_blocking == 1'
+  "$RL" reconcile "$LEDGER_PR" --head "$BASE" --base "$BASE" >/dev/null
+  cmp "$f" "$BATS_TEST_TMPDIR/completed"
+  MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z run -0 "$RL" export-yield "$LEDGER_PR"
+  [[ "$output" == 'no review:'* ]]
+  [ ! -e "$archive/$LEDGER_PR-20261101T000102Z.json" ]
+}
+
+@test "CLAUDE-423: tail repair cannot discard a row covered by the active size cache" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  [ -s "$prefix.pending" ]
+  [ ! -e "$prefix.exported" ]
+  head -c "$(($(wc -c <"$prefix.jsonl") - 1))" "$prefix.jsonl" >"$BATS_TEST_TMPDIR/damaged"
+  printf 'x' >>"$BATS_TEST_TMPDIR/damaged"
+  cp "$BATS_TEST_TMPDIR/damaged" "$prefix.jsonl"
+  run -1 fold
+  [[ "$output" == *'retained history'* ]]
+  cmp "$BATS_TEST_TMPDIR/damaged" "$prefix.jsonl"
+}
+
+@test "CLAUDE-423: a cached zero cannot hide a damaged final newline" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" backup="$BATS_TEST_TMPDIR"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  transition "$(ids)" dismissed --reason intended >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  grep -q '^0 ' "$prefix.pending"
+  "$RL" summary "$LEDGER_PR" | jq -e '."12".merge_blocking == 0'
+  head -c "$(($(wc -c <"$prefix.jsonl") - 1))" "$prefix.jsonl" >"$backup/damaged"
+  printf 'x' >>"$backup/damaged"
+  cp "$backup/damaged" "$prefix.jsonl"
+  run -1 "$RL" summary "$LEDGER_PR"
+  [[ "$output" == *'retained history'* ]]
+  "$RL" summary --all | jq -e 'has("12") and ."12" == null'
+  cmp "$backup/damaged" "$prefix.jsonl"
+}
+
+@test "CLAUDE-423: restore of a review marker alone is not proof of zero findings" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR"
+  observe "$BASE" "[$(finding a.sh 1 '{"severity":"P1"}')]" >/dev/null
+  cp "$prefix.reviewed" "$BATS_TEST_TMPDIR/reviewed"
+  rm "$prefix.jsonl" "$prefix.pending"
+  [ -s "$prefix.fresh" ]
+  run -1 "$RL" summary "$LEDGER_PR"
+  "$RL" summary --all | jq -e 'has("12") and ."12" == null'
+  rm "$prefix.fresh"
+  run -1 "$RL" summary "$LEDGER_PR"
+  "$RL" summary --all | jq -e 'has("12") and ."12" == null'
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" export-yield "$LEDGER_PR"
+  [ ! -e "$prefix.exported" ]
+  [ ! -e "${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json" ]
+  run -1 observe "$BASE" '[]'
+  cmp "$prefix.reviewed" "$BATS_TEST_TMPDIR/reviewed"
+  [ ! -e "$prefix.pending" ]
+}
+
+@test "CLAUDE-423: a creation timestamp cannot mask a staged export after loss of the log" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  mv "$archive" "$archive.pending"
+  cp "$archive.pending" "$BATS_TEST_TMPDIR/staged"
+  rm "$prefix.exported" "$prefix.pending" "$prefix.jsonl"
+  [ -s "$prefix.fresh" ]
+  run -1 "$RL" summary "$LEDGER_PR"
+  [[ "$output" == *'uncommitted yield snapshot'* ]]
+  "$RL" summary --all | jq -e 'has("12") and ."12" == null'
+  rm "$prefix.fresh" "$prefix.reviewed"
+  run -1 "$RL" summary "$LEDGER_PR"
+  "$RL" summary --all | jq -e 'has("12") and ."12" == null'
+  cmp "$BATS_TEST_TMPDIR/staged" "$archive.pending"
+}
+
+@test "CLAUDE-423: tail repair on first reopen cannot cut into the exported rows" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" backup="$BATS_TEST_TMPDIR" size
+  observe "$BASE" "[$(finding a.sh 1 '{"severity":"P1"}')]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  cp "$prefix.jsonl" "$backup/intact"
+  cp "$prefix.exported" "$backup/receipt"
+  cp "$prefix.fresh" "$backup/window"
+  rm "$prefix.pending"
+  # Corrupt the final transition without changing the recorded size.
+  size=$(wc -c <"$backup/intact")
+  head -c "$((size - 1))" "$backup/intact" >"$prefix.jsonl"
+  printf 'x' >>"$prefix.jsonl"
+  cp "$prefix.jsonl" "$backup/damaged"
+  run -1 observe "$BASE" '[]'
+  [[ "$output" == *'retained history'* ]]
+  run -1 "$RL" summary "$LEDGER_PR"
+  run -1 fold
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  cmp "$backup/damaged" "$prefix.jsonl"
+  cmp "$backup/window" "$prefix.fresh"
+  cmp "$backup/receipt" "$prefix.exported"
+  [ ! -e "$prefix.jsonl".corrupt-* ]
+
+  # A torn append beyond that boundary can still be quarantined.
+  cp "$backup/intact" "$prefix.jsonl"
+  printf '{"v":' >>"$prefix.jsonl"
+  observe "$BASE" '[]' >/dev/null
+  cmp "$backup/intact" "$prefix.jsonl"
+  "$RL" summary "$LEDGER_PR" | jq -e '."12".merge_blocking == 1'
+}
+
+@test "CLAUDE-423: the first export protects retained history even without the size cache" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR"
+  observe "$BASE" "[$(finding a.sh 1 '{"owner":"human"}')]" >/dev/null
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/short"
+  observe "$BASE" "[$(finding a.sh 2 '{"severity":"P1"}')]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/full"
+  cp "$prefix.exported" "$BATS_TEST_TMPDIR/receipt"
+  rm "$prefix.pending"
+  cp "$BATS_TEST_TMPDIR/short" "$prefix.jsonl"
+  run -1 "$RL" summary "$LEDGER_PR"
+  [[ "$output" == *'retained history'* ]]
+  run -1 fold
+  run -1 observe "$BASE" '[]'
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/short"
+  cmp "$prefix.exported" "$BATS_TEST_TMPDIR/receipt"
+  cp "$BATS_TEST_TMPDIR/full" "$prefix.jsonl"
+  observe "$BASE" '[]' >/dev/null
+  "$RL" summary "$LEDGER_PR" | jq -e '."12".merge_blocking == 1'
+}
+
+@test "CLAUDE-423: a short retained log cannot clear a blocker even with a matching cache" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR"
+  observe "$BASE" "[$(finding a.sh 1 '{"owner":"human"}')]" >/dev/null
+  fold | jq -e '.merge_blocking == 0 and .pending == 0'
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/short"
+  cp "$prefix.pending" "$BATS_TEST_TMPDIR/clear"
+  observe "$BASE" "[$(finding a.sh 2)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  observe "$BASE" '[]' >/dev/null
+  fold | jq -e '.merge_blocking == 1'
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/full"
+
+  cp "$BATS_TEST_TMPDIR/short" "$prefix.jsonl"
+  run -1 fold
+  [[ "$output" == *'retained history'* ]]
+  run -1 "$RL" summary "$LEDGER_PR"
+  cp "$BATS_TEST_TMPDIR/clear" "$prefix.pending"
+  run -1 "$RL" summary "$LEDGER_PR"
+  run --separate-stderr -0 "$RL" summary --all
+  jq -e '. == {"12": null}' <<<"$output"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/short"
+  cp "$BATS_TEST_TMPDIR/full" "$prefix.jsonl"
+  "$RL" summary "$LEDGER_PR" | jq -e '."12".merge_blocking == 1'
+}
+
+@test "CLAUDE-423: a restored reopen prefix cannot erase a later blocker when the newer cache survives" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR"
+  observe "$BASE" "[$(finding a.sh 1 '{"owner":"human"}')]" >/dev/null
+  fold | jq -e '.merge_blocking == 0'
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/earlier"
+  observe "$BASE" "[$(finding a.sh 2 '{"severity":"P1"}')]" >/dev/null
+  fold | jq -e '.merge_blocking == 1'
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/current"
+  cp "$prefix.pending" "$BATS_TEST_TMPDIR/cache"
+  cp "$BATS_TEST_TMPDIR/earlier" "$prefix.jsonl"
+  [ "$(wc -l <"$prefix.jsonl" | tr -d ' ')" = "$(cut -d ' ' -f3 "$prefix.fresh")" ]
+  run -1 "$RL" summary "$LEDGER_PR"
+  [[ "$output" == *'retained history'* ]]
+  run --separate-stderr -0 "$RL" summary --all
+  jq -e '. == {"12": null}' <<<"$output"
+  run -1 fold
+  run -1 observe "$BASE" '[]'
+  cmp "$prefix.pending" "$BATS_TEST_TMPDIR/cache"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/earlier"
+  cp "$BATS_TEST_TMPDIR/current" "$prefix.jsonl"
+  "$RL" summary "$LEDGER_PR" | jq -e '."12".merge_blocking == 1'
+}
+
+@test "CLAUDE-423: a receipt for nonzero counts never substitutes for missing history" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  cp "$archive" "$BATS_TEST_TMPDIR/counts"
+  mv "$prefix.jsonl" "$BATS_TEST_TMPDIR/original"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" export-yield "$LEDGER_PR"
+  cmp "$archive" "$BATS_TEST_TMPDIR/counts"
+  rm "$prefix.pending"
+  run -1 observe "$BASE" '[]'
+  run -1 fold
+  run -1 "$RL" summary "$LEDGER_PR"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  cmp "$archive" "$BATS_TEST_TMPDIR/counts"
+  mv "$BATS_TEST_TMPDIR/original" "$prefix.jsonl"
+  observe "$BASE" '[]' | jq -e '.pending == 1'
+}
+
+@test "CLAUDE-423: a staged file without a matching export marker cannot authorize deletion" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  mv "$archive" "$archive.pending"
+  mv "$prefix.exported" "$BATS_TEST_TMPDIR/marker"
+  run -1 observe "$BASE" '[]'
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  [ -e "$prefix.jsonl" ]
+  [ ! -e "$archive" ]
+  mv "$BATS_TEST_TMPDIR/marker" "$prefix.exported"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  [ -e "$archive" ]
+  [ ! -e "$archive.pending" ]
+}
+
+assert_export_marker() {
+  local at="$1" snapshot digest bytes=0
+  snapshot="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-${at//[-:]/}.json"
+  if command -v sha256sum >/dev/null 2>&1; then
+    digest=$(sha256sum <"$snapshot")
+  else
+    digest=$(shasum -a 256 <"$snapshot")
+  fi
+  if [ -f "$LEDGER_DIR/$LEDGER_PR.jsonl" ]; then
+    bytes=$(wc -c <"$LEDGER_DIR/$LEDGER_PR.jsonl" | tr -d ' ')
+  fi
+  [ "$(cat "$LEDGER_DIR/$LEDGER_PR.exported")" = "$at ${digest%% *} $bytes" ]
+}
+
+@test "CLAUDE-423: a closed export can retry an exact stage stranded before its marker" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  cp "$archive" "$BATS_TEST_TMPDIR/counts"
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/log"
+  mv "$archive" "$archive.pending"
+  rm "$prefix.exported"
+
+  # A different closure, changed state, or a second failed marker write
+  # cannot retire or overwrite the uncommitted stage.
+  MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-10-22T00:00:00Z run -1 "$RL" export-yield "$LEDGER_PR"
+  MOCK_GH_PR_STATE=MERGED run -1 "$RL" export-yield "$LEDGER_PR"
+  fail_ledger_write
+  FAIL_DEST="$prefix.exported" MOCK_GH_PR_STATE=CLOSED run -1 "$RL" export-yield "$LEDGER_PR"
+  cmp "$archive.pending" "$BATS_TEST_TMPDIR/counts"
+  [ ! -e "$prefix.exported" ]
+  [ ! -e "$archive" ]
+
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  cmp "$archive" "$BATS_TEST_TMPDIR/counts"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/log"
+  assert_export_marker 2026-10-20T19:34:32Z
+  [ ! -e "$archive.pending" ]
+  observe "$BASE" "[$(finding a.sh 2)]" | jq -e '.pending == 2'
+}
+
+@test "CLAUDE-423: an existing export still requires a readable log before plain prune" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  cp "$archive" "$BATS_TEST_TMPDIR/counts"
+  printf '{malformed\n' >>"$prefix.jsonl"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR"
+  [[ "$output" == *'unreadable records'* ]]
+  [ -e "$prefix.jsonl" ]
+  cmp "$archive" "$BATS_TEST_TMPDIR/counts"
+}
+
+@test "CLAUDE-423: an interrupted first v2 export without fresh cannot carry counts into a second month" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  rm "$prefix.fresh"
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  jq -e '.v == 2 and .finding_count == 1' "$archive/$LEDGER_PR-20261020T193432Z.json"
+  # Older writers published first. A crash could leave only the v2 file.
+  rm "$prefix.exported"
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  run -1 observe "$BASE" "[$(finding a.sh 2)]"
+  [[ "$output" == *'unmarked'*'export-yield'* ]]
+  MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z run -1 "$RL" prune "$LEDGER_PR"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  [ ! -e "$prefix.fresh" ]
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  observe "$BASE" "[$(finding a.sh 2)]" | jq -e '.pending == 2'
+  MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z run -0 "$RL" export-yield "$LEDGER_PR"
+  jq -e '.v == 2 and .finding_count == 1' "$archive/$LEDGER_PR-20261101T000102Z.json"
+}
+
+@test "CLAUDE-423: a matching legacy export without its marker requires a closed retry" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  rm "$prefix.exported"
+  cp "$archive" "$BATS_TEST_TMPDIR/counts"
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  run -1 observe "$BASE" "[$(finding a.sh 2)]"
+  [[ "$output" == *'unmarked'*'export-yield'* ]]
+  MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z run -1 "$RL" prune "$LEDGER_PR"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  [ ! -e "$prefix.exported" ]
+  fail_ledger_write
+  FAIL_DEST="$prefix.exported" MOCK_GH_PR_STATE=CLOSED run -1 "$RL" export-yield "$LEDGER_PR"
+  FAIL_DEST="$archive" MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  cmp "$archive" "$BATS_TEST_TMPDIR/counts"
+  assert_export_marker 2026-10-20T19:34:32Z
+  observe "$BASE" "[$(finding a.sh 2)]" | jq -e '.pending == 2'
+  MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z run -0 "$RL" export-yield "$LEDGER_PR"
+  jq -e '.finding_count == 1' "${archive%/*}/$LEDGER_PR-20261101T000102Z.json"
+}
+
+@test "CLAUDE-423: reading a legacy tail preserves its unmarked export for a closed retry" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  rm "$prefix.exported"
+  cp "$archive" "$BATS_TEST_TMPDIR/counts"
+  head -c "$(($(wc -c <"$prefix.jsonl") - 1))" "$prefix.jsonl" >"$BATS_TEST_TMPDIR/tail"
+  touch -r "$prefix.jsonl" "$BATS_TEST_TMPDIR/tail"
+  cp -p "$BATS_TEST_TMPDIR/tail" "$prefix.jsonl"
+  "$RL" summary "$LEDGER_PR" | jq -e '.["12"].pending == 1'
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/tail"
+  run -1 observe "$BASE" "[$(finding a.sh 2)]"
+  fail_ledger_write
+  FAIL_DEST="$prefix.exported" MOCK_GH_PR_STATE=CLOSED run -1 "$RL" export-yield "$LEDGER_PR"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/tail"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  cmp "$archive" "$BATS_TEST_TMPDIR/counts"
+  observe "$BASE" "[$(finding a.sh 2)]" | jq -e '.pending == 2'
+  MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z run -0 "$RL" export-yield "$LEDGER_PR"
+  jq -e '.finding_count == 1' "${archive%/*}/$LEDGER_PR-20261101T000102Z.json"
+}
+
+@test "CLAUDE-423: same-closure adoption checks all counts and preserves legacy v1" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  rm "$prefix.exported" "$prefix.fresh" "$prefix.reviewed"
+  jq -c '.v = 1' "$archive" >"$BATS_TEST_TMPDIR/legacy"
+  jq -c '.reviewers[0].reviewer = "different"' "$BATS_TEST_TMPDIR/legacy" >"$archive"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  [ ! -e "$prefix.exported" ]
+  [ -s "$prefix.jsonl" ]
+  cp "$BATS_TEST_TMPDIR/legacy" "$archive"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" prune "$LEDGER_PR"
+  cmp "$archive" "$BATS_TEST_TMPDIR/legacy"
+}
+
+@test "CLAUDE-423: an interrupted clean export never credits a later triage-only month" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield"
+  observe "$BASE" '[]' >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  rm "$prefix.exported"
+  [ ! -e "$prefix.jsonl" ]
+  touch -r "$prefix.fresh" "$prefix.reviewed" "$archive/$LEDGER_PR-20261020T193432Z.json"
+  run -1 "$RL" reconcile "$LEDGER_PR" --head "$BASE" --base "$BASE"
+  [[ "$output" == *'unmarked'*'export-yield'* ]]
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  "$RL" reconcile "$LEDGER_PR" --head "$BASE" --base "$BASE" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z run -0 "$RL" export-yield "$LEDGER_PR"
+  [[ "$output" == 'no review:'* ]]
+  [ ! -e "$archive/$LEDGER_PR-20261101T000102Z.json" ]
+}
+
+@test "CLAUDE-423: post-prune findings can match an older archive without being suppressed" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" prune "$LEDGER_PR"
+  touch -t 200001010000 "$archive"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" export-yield "$LEDGER_PR"
+  [ ! -e "$prefix.exported" ]
+  observe "$BASE" "[$(finding a.sh 2)]" | jq -e '.pending == 2'
+  MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z run -0 "$RL" export-yield "$LEDGER_PR"
+  jq -e '.finding_count == 2' "${archive%/*}/$LEDGER_PR-20261101T000102Z.json"
+}
+
 @test "orphan observation without a transition is invisible until re-observed" {
   observe "$BASE" "[$(finding a.sh 2)]" >/dev/null
   f="$LEDGER_DIR/$LEDGER_PR.jsonl"
   head -n 1 "$f" >|"$f.orphan"
   mv "$f.orphan" "$f"
+  # A completed review's cache proves the log has since shrunk.
+  run -1 fold
+  [[ "$output" == *'retained history'* ]]
+  # Model an interruption before the very first transition. Neither
+  # the cache nor the completed-review marker would have been written.
+  rm "$LEDGER_DIR/$LEDGER_PR.pending" "$LEDGER_DIR/$LEDGER_PR.reviewed"
   [ "$(fold | jq '.pending')" -eq 0 ]
   [ "$(fold | jq '.attention')" -eq 0 ]
   [ "$(fold | jq '.findings | length')" -eq 0 ]
@@ -233,28 +655,974 @@ setup() {
   [ -f "$LEDGER_DIR/$LEDGER_PR.closed" ]
 }
 
-@test "CLAUDE-412: a PR reopened after export-yield starts a fresh ledger" {
+@test "CLAUDE-412: a PR reopened after export-yield starts fresh counts" {
   local archive="${LEDGER_DIR%/*}/findings-yield"
   observe "$BASE" "[$(finding a.sh 2)]" >/dev/null
   MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
-  [ "$(cat "$LEDGER_DIR/$LEDGER_PR.exported")" = 2026-10-20T19:34:32Z ]
+  assert_export_marker 2026-10-20T19:34:32Z
   # a second closure with no review in between archives nothing new
   MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z \
     run -0 "$RL" export-yield "$LEDGER_PR"
   [[ "$output" == 'already exported: PR #'*'earlier closure'* ]]
   [ ! -e "$archive/$LEDGER_PR-20261101T000102Z.json" ]
-  # an unconfirmed state cannot tell a reopen apart, so the write waits
+  # An exported ledger bypasses the cached OPEN. Only a live OPEN can
+  # start the next window, and every refusal preserves the original log.
+  cp "$LEDGER_DIR/$LEDGER_PR.jsonl" "$BATS_TEST_TMPDIR/before"
+  MOCK_GH_PR_STATE=CLOSED run -5 observe "$BASE" '[]'
+  MOCK_GH_PR_STATE=MERGED run -5 observe "$BASE" '[]'
+  MOCK_GH_PR_STATE=UNKNOWN run -6 observe "$BASE" '[]'
   MOCK_GH_FAIL=1 run -6 observe "$BASE" "[$(finding a.sh 3)]"
-  [ -f "$LEDGER_DIR/$LEDGER_PR.exported" ]
-  # reopened and reviewed again: the first closure's finding is gone
+  cmp "$BATS_TEST_TMPDIR/before" "$LEDGER_DIR/$LEDGER_PR.jsonl"
+  assert_export_marker 2026-10-20T19:34:32Z
+  # The old finding is still pending but contributes no new yield.
   observe "$BASE" "[$(finding a.sh 3 '{"reviewers":["next-reviewer"]}')]" >/dev/null
   [ ! -e "$LEDGER_DIR/$LEDGER_PR.exported" ]
-  [ "$(fold | jq '.findings | length')" -eq 1 ]
+  fold | jq -e '.pending == 2 and .merge_blocking == 2'
   MOCK_GH_PR_STATE=MERGED MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z \
     run -0 "$RL" prune "$LEDGER_PR"
   jq -e '.finding_count == 1 and .reviewers == [
     {reviewer: "next-reviewer", raised: 1, kept: 0, dismissed: 0, unresolved: 1}]' \
     "$archive/$LEDGER_PR-20261101T000102Z.json"
+}
+
+@test "CLAUDE-423: reconcile after export keeps the reader's IDs, pending count and dismissal" {
+  local archive="${LEDGER_DIR%/*}/findings-yield" before dismissed result
+  local -a id
+  observe "$BASE" "[$(finding a.sh 1), $(finding a.sh 2), $(finding a.sh 3)]" >/dev/null
+  mapfile -t id < <(ids)
+  transition "${id[1]}" dismissed --reason 'agreed earlier' >/dev/null
+  transition "${id[2]}" applied >/dev/null
+  transition "${id[2]}" fixed --proof ancestor >/dev/null
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  cp "$archive/$LEDGER_PR-20261020T193432Z.json" "$BATS_TEST_TMPDIR/original"
+  jq -e '.finding_count == 3 and .rework and .reviewers[0].dismissed == 1' "$BATS_TEST_TMPDIR/original"
+  before=$(fold)
+  dismissed=$("$RL" dismissed-context "$LEDGER_PR" --head "$BASE")
+  jq -e --arg id "${id[1]}" 'length == 1 and .[0].finding_id == $id' <<<"$dismissed"
+  "$RL" reconcile "$LEDGER_PR" --head "$BASE" --base "$BASE" >/dev/null
+  [ "$(fold)" = "$before" ]
+  [ "$("$RL" dismissed-context "$LEDGER_PR" --head "$BASE")" = "$dismissed" ]
+  "$RL" summary "$LEDGER_PR" | jq -e '.["12"] | .pending == 1 and .merge_blocking == 1'
+  # A carried open finding needs no new transition. A fixed one reopens.
+  result=$(observe "$BASE" "[$(finding a.sh 1 '{"reviewers":["later"]}'),
+    $(finding a.sh 2),$(finding a.sh 3 '{"reviewers":["later"]}')]")
+  jq -e --arg o "${id[0]}" --arg d "${id[1]}" --arg f "${id[2]}" '
+    [.findings[].finding_id] == [$o,$d,$f] and .new == 0 and .merged == 1 and
+    .suppressed_dismissed == 1 and .reopened == 1 and .pending == 2' <<<"$result"
+  MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-10-21T01:02:03Z run -0 "$RL" export-yield "$LEDGER_PR"
+  jq -e '.v == 2 and .finding_count == 2 and .rework == false and
+    .reviewers == [{reviewer:"later",raised:2,kept:0,dismissed:0,unresolved:2}]' \
+    "$archive/$LEDGER_PR-20261021T010203Z.json"
+  # Third closure. A transition by itself earns no reviewer credit.
+  transition "${id[0]}" dismissed --reason 'retired' >/dev/null
+  observe "$BASE" "[$(finding a.sh 3 '{"reviewers":["third"]}')]" >/dev/null
+  transition "${id[2]}" applied >/dev/null
+  MOCK_GH_PR_STATE=MERGED MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z run -0 "$RL" prune "$LEDGER_PR"
+  jq -e '.finding_count == 1 and .rework and
+    .reviewers == [{reviewer:"third",raised:1,kept:1,dismissed:0,unresolved:0}]' \
+    "$archive/$LEDGER_PR-20261101T000102Z.json"
+  cmp "$BATS_TEST_TMPDIR/original" "$archive/$LEDGER_PR-20261020T193432Z.json"
+}
+
+@test "CLAUDE-423: stale review provenance does not turn triage into a clean review" {
+  local archive="${LEDGER_DIR%/*}/findings-yield"
+  observe "$BASE" "[$(finding a.sh 2)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  "$RL" settle "$LEDGER_PR" --remote-head "$BASE" >/dev/null
+  transition "$(ids)" dismissed --reason 'agreed' >/dev/null
+  MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-10-21T01:02:03Z run -0 "$RL" export-yield "$LEDGER_PR"
+  [[ "$output" == 'no review:'* ]]
+  [ ! -e "$archive/$LEDGER_PR-20261021T010203Z.json" ]
+  observe "$BASE" '[]' >/dev/null
+  MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-10-22T01:02:03Z run -0 "$RL" export-yield "$LEDGER_PR"
+  jq -e '.finding_count == 0 and .rework == false and .reviewers == []' \
+    "$archive/$LEDGER_PR-20261022T010203Z.json"
+}
+
+reopen_after_october() {
+  prefix="$LEDGER_DIR/$LEDGER_PR"
+  first="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
+  archive="${first%/*}/$LEDGER_PR-20261101T000102Z.json"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR" >/dev/null
+  cp "$prefix.exported" "$BATS_TEST_TMPDIR/october"
+  observe "$BASE" "[$(finding a.sh 2)]" >/dev/null
+  export MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z
+}
+
+@test "CLAUDE-423: an older closure cannot strand an export behind the current boundary" {
+  reopen_after_october
+  export MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-10-19T00:00:00Z
+  run -1 "$RL" export-yield "$LEDGER_PR"
+  [[ "$output" == *'closure predates'* ]]
+  [ ! -e "$prefix.exported" ]
+  [ ! -e "${archive%/*}/$LEDGER_PR-20261019T000000Z.json" ]
+  [ ! -e "${archive%/*}/$LEDGER_PR-20261019T000000Z.json.pending" ]
+  MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z run -0 "$RL" export-yield "$LEDGER_PR"
+  jq -e '.finding_count == 1' "$archive"
+}
+
+@test "CLAUDE-423: an older receipt cannot move the reopen boundary backwards" {
+  local file
+  reopen_after_october
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  observe "$BASE" "[$(finding a.sh 3)]" >/dev/null
+  [ ! -e "$prefix.exported" ]
+  cp "$BATS_TEST_TMPDIR/october" "$prefix.exported"
+  cp "$prefix".{fresh,jsonl,reviewed,pending} "$archive" "$first" "$BATS_TEST_TMPDIR/"
+  run -1 observe "$BASE" '[]'
+  [[ "$output" == *'receipt conflicts'* ]]
+  run -1 "$RL" summary "$LEDGER_PR"
+  export MOCK_GH_CLOSED_AT=2026-11-02T00:01:02Z MOCK_GH_PR_STATE=CLOSED
+  run -1 "$RL" export-yield "$LEDGER_PR"
+  run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  for file in "$prefix".{fresh,jsonl,reviewed,pending} "$archive" "$first"; do
+    cmp "$file" "$BATS_TEST_TMPDIR/${file##*/}"
+  done
+  cmp "$prefix.exported" "$BATS_TEST_TMPDIR/october"
+  rm "$prefix.exported"
+  run -0 "$RL" export-yield "$LEDGER_PR"
+  jq -e '.finding_count == 1' "${archive%/*}/$LEDGER_PR-20261102T000102Z.json"
+}
+
+@test "CLAUDE-423: a restored receipt cannot prune the review after that closure" {
+  reopen_after_october
+  cp "$BATS_TEST_TMPDIR/october" "$prefix.exported"
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  [ ! -e "$prefix.closed" ]
+  [ ! -e "$archive" ]
+  run -1 observe "$BASE" '[]'
+  mv "$prefix.reviewed" "$BATS_TEST_TMPDIR/reviewed"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  [[ "$output" == *'receipt conflicts'* ]]
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  mv "$BATS_TEST_TMPDIR/reviewed" "$prefix.reviewed"
+  rm "$prefix.exported"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  jq -e '.finding_count == 1' "$archive"
+}
+
+@test "CLAUDE-423: retry an interrupted reopen but protect a subsequent empty review" {
+  reopen_after_october
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  cp "$prefix.exported" "$BATS_TEST_TMPDIR/november"
+  fail_ledger_write
+  FAIL_REMOVE="$prefix.exported" run -1 observe "$BASE" '[]'
+  cmp "$prefix.exported" "$BATS_TEST_TMPDIR/november"
+  run -0 observe "$BASE" '[]'
+  cp "$BATS_TEST_TMPDIR/november" "$prefix.exported"
+  export MOCK_GH_CLOSED_AT=2026-11-02T00:01:02Z MOCK_GH_PR_STATE=CLOSED
+  run -1 "$RL" prune "$LEDGER_PR"
+  rm "$prefix.exported"
+  run -0 "$RL" export-yield "$LEDGER_PR"
+  jq -e '.finding_count == 0' "${archive%/*}/$LEDGER_PR-20261102T000102Z.json"
+}
+
+@test "CLAUDE-423: a triage-only closure cannot lend its fixes to the next review" {
+  local archive="${LEDGER_DIR%/*}/findings-yield" prefix="$LEDGER_DIR/$LEDGER_PR" id
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  id=$(ids)
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  cp "$archive/$LEDGER_PR-20261020T193432Z.json" "$BATS_TEST_TMPDIR/original"
+  transition "$id" applied >/dev/null
+  transition "$id" fixed --proof ancestor >/dev/null
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/triaged"
+  fail_ledger_write
+  FAIL_DEST="$prefix.exported" MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-10-21T01:02:03Z \
+    run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/triaged"
+  MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-10-21T01:02:03Z run -0 "$RL" export-yield "$LEDGER_PR"
+  [[ "$output" == 'no review:'* ]]
+  [ ! -e "$archive/$LEDGER_PR-20261021T010203Z.json" ]
+  MOCK_GH_PR_STATE=CLOSED run -5 observe "$BASE" '[]'
+  MOCK_GH_FAIL=1 run -6 observe "$BASE" '[]'
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/triaged"
+  observe "$BASE" "[$(finding a.sh 1)]" | jq -e '.reopened == 1'
+  [ "$(ids)" = "$id" ]
+  MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-10-22T01:02:03Z run -0 "$RL" export-yield "$LEDGER_PR"
+  jq -e '.finding_count == 1 and .reviewers[0].unresolved == 1 and .rework == false' \
+    "$archive/$LEDGER_PR-20261022T010203Z.json"
+  cmp "$BATS_TEST_TMPDIR/original" "$archive/$LEDGER_PR-20261020T193432Z.json"
+}
+
+@test "CLAUDE-423: an unexplained archive cannot authorize a triage-only prune" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield" destination
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  transition "$(ids)" dismissed --reason intended >/dev/null
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/triaged"
+  destination="$archive/$LEDGER_PR-20261021T010203Z.json"
+  export MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-10-21T01:02:03Z
+  jq --arg at "$MOCK_GH_CLOSED_AT" '.closed_at = $at' "$archive/$LEDGER_PR-20261020T193432Z.json" >"$destination"
+  cp "$destination" "$BATS_TEST_TMPDIR/unexpected"
+  run -1 "$RL" export-yield "$LEDGER_PR"
+  [ ! -e "$prefix.exported" ]
+  run -1 "$RL" prune "$LEDGER_PR"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/triaged"
+  cmp "$destination" "$BATS_TEST_TMPDIR/unexpected"
+  rm "$destination"
+  run -0 "$RL" export-yield "$LEDGER_PR"
+  [[ "$output" == 'no review:'* ]]
+  printf 'invalid\n' >"$destination"
+  run -1 "$RL" prune "$LEDGER_PR"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/triaged"
+}
+
+@test "CLAUDE-423: a lone torn record repairs to no review and plain prune succeeds" {
+  local ledger="$LEDGER_DIR/$LEDGER_PR.jsonl"
+  mkdir -p "$LEDGER_DIR"
+  printf '{"v":1,"type":"observ' >"$ledger"
+  cp "$ledger" "$BATS_TEST_TMPDIR/torn"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  [[ "$output" == *'no review:'* ]]
+  cmp "$BATS_TEST_TMPDIR/torn" "$ledger".corrupt-*
+  [ ! -s "$ledger" ]
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" prune "$LEDGER_PR"
+  [[ "$output" == 'pruned: '* ]]
+  [ ! -e "${LEDGER_DIR%/*}/findings-yield" ]
+  [ -f "$LEDGER_DIR/$LEDGER_PR.closed" ]
+}
+
+@test "CLAUDE-423: failed jq at tail probe, fold or snapshot cannot authorize discard" {
+  local ledger="$LEDGER_DIR/$LEDGER_PR.jsonl" phase
+  observe "$BASE" "[$(finding a.sh 2)]" >/dev/null
+  export REAL_JQ
+  REAL_JQ=$(command -v jq)
+  cat >"$BATS_TEST_TMPDIR/bin/jq" <<'MOCK'
+#!/bin/bash
+case "$FAIL_AT $* " in
+  "fold "*'--argjson yield true '*|"snapshot "*'--argjson pr '*|"tail "*'fromjson'*) exit 5 ;;
+esac
+exec "$REAL_JQ" "$@"
+MOCK
+  chmod +x "$BATS_TEST_TMPDIR/bin/jq"
+  for phase in fold snapshot tail; do
+    if [ "$phase" = tail ]; then printf '{"v":' >>"$ledger"; fi
+    cp "$ledger" "$BATS_TEST_TMPDIR/before"
+    FAIL_AT=$phase MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+    [[ "$output" == *'could not write'* && "$output" != *'unreadable records'* ]]
+    cmp "$ledger" "$BATS_TEST_TMPDIR/before"
+    [ ! -e "$LEDGER_DIR/$LEDGER_PR.closed" ]
+  done
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" prune "$LEDGER_PR"
+  [[ "$output" == *'pruned: '* ]]
+}
+
+# Fail exactly one rename or unlink in the real CLI. The old and new paths
+# stay on the same filesystem so all other renames are real.
+fail_ledger_write() {
+  export REAL_MV REAL_RM
+  REAL_MV=$(command -v mv)
+  REAL_RM=$(command -v rm)
+  cat >"$BATS_TEST_TMPDIR/bin/mv" <<'MOCK'
+#!/bin/bash
+if [ "${!#}" = "$FAIL_DEST" ]; then exit 1; fi
+exec "$REAL_MV" "$@"
+MOCK
+  cat >"$BATS_TEST_TMPDIR/bin/rm" <<'MOCK'
+#!/bin/bash
+for item in "$@"; do
+  if [ "$item" = "$FAIL_REMOVE" ]; then exit 1; fi
+done
+exec "$REAL_RM" "$@"
+MOCK
+  chmod +x "$BATS_TEST_TMPDIR/bin/"{mv,rm}
+}
+
+fail_record() {
+  export REAL_JQ
+  REAL_JQ=$(command -v jq)
+  cat >"$BATS_TEST_TMPDIR/bin/jq" <<'MOCK'
+#!/bin/bash
+case "$* " in
+  *'type: "observation", finding_id: $id'*) kind=observation ;;
+  *'type: "transition", finding_id: $id'*) kind=transition ;;
+  *) exec "$REAL_JQ" "$@" ;;
+esac
+if [ "$FAIL_RECORD" = "$kind" ]; then
+  echo "$kind" >>"$BATS_TEST_TMPDIR/injected"
+  exit 5
+fi
+if [ "$FAIL_RECORD" = half ] && [ "$kind" = observation ]; then
+  "$REAL_JQ" "$@" | head -n 1
+  exit 0
+fi
+exec "$REAL_JQ" "$@"
+MOCK
+  chmod +x "$BATS_TEST_TMPDIR/bin/jq"
+}
+
+@test "CLAUDE-423: failed observation serialization invalidates readiness until retry" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" rows
+  observe "$BASE" "[$(finding a.sh 1 '{"owner":"human"}')]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  cp "$prefix.reviewed" "$BATS_TEST_TMPDIR/reviewed"
+  rows="[$(finding a.sh 2 '{"severity":"P1"}')]"
+  fail_record
+  fail_ledger_write
+  cp "$prefix.pending" "$BATS_TEST_TMPDIR/cache"
+  FAIL_RECORD=observation FAIL_DEST="$prefix.pending" run -1 observe "$BASE" "$rows"
+  grep -qx observation "$BATS_TEST_TMPDIR/injected"
+  head -n 1 "$prefix.pending" | cmp - "$BATS_TEST_TMPDIR/cache"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  cmp "$prefix.reviewed" "$BATS_TEST_TMPDIR/reviewed"
+  run -1 "$RL" summary "$LEDGER_PR"
+  "$RL" summary --all | jq -e 'has("12") and .["12"] == null'
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  cp "$prefix.pending" "$BATS_TEST_TMPDIR/interrupted"
+  FAIL_RECORD=observation run -1 observe "$BASE" "$rows"
+  run -1 observe "$BASE" '[]'
+  cmp "$prefix.pending" "$BATS_TEST_TMPDIR/interrupted"
+  observe "$BASE" "$rows" | jq -e '.new == 1 and .pending == 1'
+  "$RL" summary "$LEDGER_PR" | jq -e '.["12"].merge_blocking == 1'
+}
+
+@test "CLAUDE-423: an identical committed observation retries after Ctags recovers" {
+  source "$RL"
+  require_universal_ctags
+  local head rows
+  printf 'class Admin:\n    def run(self):\n        action()\n' >|n.py
+  head=$(commit_all nested)
+  rows="[$(finding n.py 3 '{"scope":"Admin.run","severity":"P1"}')]"
+  fail_record
+  RL_CTAGS_STATE=no FAIL_RECORD=observation run -1 observe "$head" "$rows"
+  grep -qx observation "$BATS_TEST_TMPDIR/injected"
+  run -1 "$RL" summary "$LEDGER_PR"
+  run -1 observe "$head" "$rows" --source review-all
+  OBS_BASE="$BASE" run -1 observe "$head" "$rows"
+  run -1 observe "$head" "$rows" --step 8
+  run -1 observe "$head" "$(jq '.[0].severity = "P3"' <<<"$rows")"
+  run -0 observe "$head" "$rows"
+  jq -e '.new == 1 and .pending == 1' <<<"$output"
+  fold | jq -e '.merge_blocking == 1 and .findings[0].obs.scope_status == "verified"'
+}
+
+@test "CLAUDE-423: retry cannot lose a blocker to an existing report-only finding" {
+  source "$RL"
+  require_universal_ctags
+  local head rows
+  printf 'class Admin:\n    def run(self):\n        action()\n' >|n.py
+  head=$(commit_all nested)
+  observe "$head" "[$(finding n.py 3 '{"scope":"Admin.run","owner":"human"}')]" | jq -e '.attention == 1'
+  # The earlier scope is from another revision. The initial probe cannot
+  # confirm that the new P1 belongs to that report-only finding.
+  printf 'extra\n' >>a.sh
+  head=$(commit_all unrelated)
+  rows="[$(finding n.py 3 '{"scope":"Admin.run","severity":"P1"}'),$(finding a.sh 2 '{"owner":"human"}')]"
+  fail_record
+  RL_CTAGS_STATE=no FAIL_RECORD=observation run -1 observe "$head" "$rows"
+  cat >"$BATS_TEST_TMPDIR/unavailable" <<'MOCK'
+git() {
+  if [ "$*" = "cat-file blob $MISSING" ]; then return 1; fi
+  command git "$@"
+}
+MOCK
+  MISSING=$(git rev-parse "$head:n.py") BASH_ENV="$BATS_TEST_TMPDIR/unavailable" run -1 observe "$head" "$rows"
+  [[ "$output" == *'incomplete ledger write'* ]]
+  run -1 observe "$head" "$rows"
+  [[ "$output" == *'finding matches'* ]]
+  run -1 "$RL" summary "$LEDGER_PR"
+  RL_CTAGS_STATE=no observe "$head" "$rows" | jq -e '.new == 2 and .pending == 1'
+}
+
+fail_dependency_lookup() {
+  cat >"$BATS_TEST_TMPDIR/missing" <<'MOCK'
+git() {
+  if [[ $* == *' ls-tree '* && ${!#} == dep.sh ]]; then
+    touch "$BATS_TEST_TMPDIR/lookup-failed"
+    return 1
+  fi
+  command git "$@"
+}
+MOCK
+  BASH_ENV="$BATS_TEST_TMPDIR/missing" run -1 observe "$@"
+  [ -f "$BATS_TEST_TMPDIR/lookup-failed" ]
+}
+
+# The grouped candidates sort by fingerprint. Swapping which line has the
+# dismissal exercises both orders, including an already staged human row.
+retry_changed_dependency() {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" head original blocker other rows id ext
+  printf 'old\n' >dep.sh
+  head=$(commit_all guarded)
+  original=$head
+  blocker=$(finding a.sh "$1" '{"severity":"P1"}')
+  other=$(finding a.sh "$2" '{"owner":"human"}')
+  observe "$head" "[$blocker]" >/dev/null
+  id=$(ids)
+  transition "$id" dismissed --head "$head" --reason guarded --depends-on-json '["dep.sh"]' >/dev/null
+  printf 'new\n' >dep.sh
+  head=$(commit_all changed)
+  if [ "$1" = 1 ]; then rows="[$blocker,$other]"; else rows="[$other,$blocker]"; fi
+  cp "$prefix."{jsonl,reviewed} "$BATS_TEST_TMPDIR/"
+  if [ "${3:-}" = first ]; then
+    fail_dependency_lookup "$head" "$rows"
+  elif [ "${3:-}" = shallow ]; then
+    printf '%s\n' "$original" >.git/shallow
+    [ "$(git rev-parse --is-shallow-repository)" = true ]
+    run -1 observe "$head" "$rows"
+    rm .git/shallow
+  else
+    fail_record
+    FAIL_RECORD=transition run -1 observe "$head" "$rows"
+    grep -qx transition "$BATS_TEST_TMPDIR/injected"
+  fi
+  cp "$prefix.pending" "$BATS_TEST_TMPDIR/"
+  fail_dependency_lookup "$head" "$rows"
+  for ext in jsonl reviewed pending; do cmp "$prefix.$ext" "$BATS_TEST_TMPDIR/$LEDGER_PR.$ext"; done
+  run -1 "$RL" summary "$LEDGER_PR"
+  "$RL" summary --all | jq -e 'has("12") and .["12"] == null'
+  observe "$head" "$rows" | jq -e '.reopened == 1 and .new == 1 and .pending == 1 and .attention == 1'
+  [ "$(state_of "$id")" = reopened ]
+  [ "$(wc -l <"$prefix.jsonl")" -eq 7 ]
+  "$RL" summary "$LEDGER_PR" | jq -e '.["12"].merge_blocking == 1'
+}
+
+@test "CLAUDE-423: retry must verify a dismissal before a report-only row" {
+  retry_changed_dependency 1 2
+}
+
+@test "CLAUDE-423: retry must verify a dismissal after a report-only row" {
+  retry_changed_dependency 2 1
+}
+
+@test "CLAUDE-423: a first dependency read failure invalidates a mixed report-only batch" {
+  retry_changed_dependency 2 1 first
+}
+
+@test "CLAUDE-423: a shallow first observation cannot suppress a lapsed dismissal" {
+  retry_changed_dependency 1 2 shallow
+}
+
+@test "CLAUDE-423: a verified unchanged dependency can complete a retry without appending" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" head rows
+  printf 'guard\n' >dep.sh
+  head=$(commit_all guarded)
+  rows="[$(finding a.sh 1 '{"severity":"P1"}')]"
+  observe "$head" "$rows" >/dev/null
+  transition "$(ids)" dismissed --head "$head" --reason guarded --depends-on-json '["dep.sh"]' >/dev/null
+  printf 'other\n' >b.sh
+  head=$(commit_all unrelated)
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  fail_dependency_lookup "$head" "$rows"
+  cp "$prefix.pending" "$BATS_TEST_TMPDIR/receipt"
+  run -1 observe "$head" '[]'
+  fail_ledger_write
+  FAIL_DEST="$prefix.reviewed" run -1 observe "$head" "$rows"
+  FAIL_DEST="$prefix.pending" run -1 observe "$head" "$rows"
+  cmp "$prefix.pending" "$BATS_TEST_TMPDIR/receipt"
+  run -1 "$RL" summary "$LEDGER_PR"
+  observe "$head" "$rows" | jq -e '.suppressed_dismissed == 1 and .pending == 0'
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  grep -q "^$head " "$prefix.reviewed"
+  "$RL" summary "$LEDGER_PR" | jq -e '.["12"].merge_blocking == 0'
+}
+
+@test "CLAUDE-423: verified dismissals can retry with the original pre-existing row only" {
+  local head known prior rows prefix="$LEDGER_DIR/$LEDGER_PR"
+  printf 'guard\n' >dep.sh
+  head=$(commit_all guarded)
+  known=$(finding a.sh 1 '{"severity":"P1"}')
+  prior=$(finding a.sh 2 '{"pre_existing":true}')
+  observe "$head" "[$known]" >/dev/null
+  transition "$(ids)" dismissed --head "$head" --reason guarded --depends-on-json '["dep.sh"]' >/dev/null
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  rows="[$known,$prior]"
+  fail_dependency_lookup "$head" "$rows"
+  run -1 observe "$head" "[$known]"
+  observe "$head" "$rows" | jq -e '
+    .suppressed_dismissed == 1 and .pending == 0 and
+    .rejected == [{ordinal: 2, reason: "pre-existing"}]'
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  "$RL" summary "$LEDGER_PR" | jq -e '.["12"].merge_blocking == 0'
+
+  # An invalid field cannot prove that the excluded row was pre-existing.
+  rows="[$known,$(finding a.sh 2 '{"severity":"P9","pre_existing":true}')]"
+  fail_dependency_lookup "$head" "$rows"
+  run -1 observe "$head" "$rows"
+  run -1 "$RL" summary "$LEDGER_PR"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+}
+
+@test "CLAUDE-423: retry checks every input row before grouping and rejection" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" rows
+  rows="[$(finding a.sh 1 '{"severity":"P1"}'),$(finding a.sh 1 '{"title":"additional detail"}')]"
+  fail_record
+  FAIL_RECORD=observation run -1 observe "$BASE" "$rows"
+  cp "$prefix.pending" "$BATS_TEST_TMPDIR/interrupted"
+  run -1 observe "$BASE" "$(jq '.[1].title = "different"' <<<"$rows")"
+  run -1 observe "$BASE" "$(jq '. + [null]' <<<"$rows")"
+  cmp "$prefix.pending" "$BATS_TEST_TMPDIR/interrupted"
+  # A receipt that cannot prove its original assignments stays incomplete.
+  sed -E '/^incomplete /s/\.[0-9a-f]{64} / /' "$BATS_TEST_TMPDIR/interrupted" >"$prefix.pending"
+  run -1 observe "$BASE" "$rows"
+  run -1 "$RL" summary "$LEDGER_PR"
+  cp "$BATS_TEST_TMPDIR/interrupted" "$prefix.pending"
+  observe "$BASE" "$(jq -S . <<<"$rows")" | jq -e '.new == 1 and .pending == 1'
+}
+
+@test "CLAUDE-423: worktree retry still requires the original anchor" {
+  local rows
+  rows="[$(finding a.sh 2)]"
+  fail_record
+  FAIL_RECORD=observation run -1 observe "$BASE" "$rows" --step 8 --anchor-source worktree
+  printf 'one\nchanged\n' >|a.sh
+  run -1 observe "$BASE" "$rows" --step 8 --anchor-source worktree
+  run -1 observe "$BASE" "$rows" --step 8
+  run -1 "$RL" summary "$LEDGER_PR"
+  git show "$BASE:a.sh" >|a.sh
+  observe "$BASE" "$rows" --step 8 --anchor-source worktree | jq -e '.pending == 1'
+}
+
+@test "CLAUDE-423: incomplete opening pair cannot become a clean review" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" rows
+  rows="[$(finding a.sh 1)]"
+  fail_record
+  FAIL_RECORD=half run -1 observe "$BASE" "$rows"
+  [ ! -s "$prefix.jsonl" ]
+  [ ! -e "$prefix.reviewed" ]
+  run -1 "$RL" summary "$LEDGER_PR"
+  observe "$BASE" "$rows" | jq -e '.pending == 1'
+}
+
+@test "CLAUDE-423: failed transition serialization cannot hide a reopened finding" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" rows id
+  rows="[$(finding a.sh 1)]"
+  observe "$BASE" "$rows" >/dev/null
+  id=$(ids)
+  transition "$id" stale --reason moved >/dev/null
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  fail_record
+  FAIL_RECORD=transition run -1 observe "$BASE" "$rows"
+  grep -qx transition "$BATS_TEST_TMPDIR/injected"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  run -1 "$RL" summary "$LEDGER_PR"
+  observe "$BASE" "$rows" | jq -e '.reopened == 1 and .pending == 1'
+  transition "$id" stale --reason moved >/dev/null
+  FAIL_RECORD=transition run -1 transition "$id" reopened --reason reproduced
+  run -1 "$RL" summary "$LEDGER_PR"
+  fail_ledger_write
+  FAIL_DEST="$prefix.pending" transition "$id" reopened --reason reproduced | jq -e '.pending == 1'
+  "$RL" summary "$LEDGER_PR" | jq -e '.["12"].merge_blocking == 1'
+}
+
+@test "CLAUDE-423: log and cache append failures cannot leave readiness clear" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" rows
+  observe "$BASE" "[$(finding a.sh 1 '{"owner":"human"}')]" >/dev/null
+  "$RL" summary "$LEDGER_PR" | jq -e '.["12"].merge_blocking == 0'
+  rows="[$(finding a.sh 2 '{"severity":"P1"}')]"
+  cp "$prefix."{jsonl,reviewed} "$BATS_TEST_TMPDIR/"
+  cat >"$BATS_TEST_TMPDIR/full" <<'MOCK'
+printf() {
+  if [ /dev/fd/1 -ef "$WATCH.jsonl" ] || [ /dev/fd/1 -ef "$WATCH.pending" ]; then
+    echo blocked >>"$BATS_TEST_TMPDIR/blocked"
+    return 1
+  fi
+  builtin printf "$@"
+}
+MOCK
+  BASH_ENV="$BATS_TEST_TMPDIR/full" WATCH="$prefix" run -1 observe "$BASE" "$rows"
+  [ -f "$BATS_TEST_TMPDIR/blocked" ]
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/$LEDGER_PR.jsonl"
+  cmp "$prefix.reviewed" "$BATS_TEST_TMPDIR/$LEDGER_PR.reviewed"
+  run -1 "$RL" summary "$LEDGER_PR"
+  "$RL" summary --all | jq -e '.["12"] == null and has("12")'
+  run -1 observe "$BASE" '[]'
+  observe "$BASE" "$rows" | jq -e '.new == 1 and .pending == 1'
+  "$RL" summary "$LEDGER_PR" | jq -e '.["12"].merge_blocking == 1'
+}
+
+@test "CLAUDE-423: an interruption after a complete prefix still has a receipt" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" rows
+  observe "$BASE" "[$(finding a.sh 1 '{"owner":"human"}')]" >/dev/null
+  rows="[$(finding a.sh 1 '{"owner":"human"}'),$(finding a.sh 2 '{"severity":"P1"}')]"
+  # Snapshot exactly what a killed writer would leave after the report-only
+  # update and before the new blocker, without the error handler.
+  cat >"$BATS_TEST_TMPDIR/snapshot" <<'MOCK'
+printf() {
+  if ! [ /dev/fd/1 -ef "$WATCH.jsonl" ]; then builtin printf "$@"; return; fi
+  builtin printf "$@" >"$BATS_TEST_TMPDIR/request"
+  head -n 1 "$BATS_TEST_TMPDIR/request"
+  cp "$WATCH.pending" "$BATS_TEST_TMPDIR/during"
+  # Check the actual append independently of the reported success.
+  return 0
+}
+MOCK
+  BASH_ENV="$BATS_TEST_TMPDIR/snapshot" WATCH="$prefix" run -1 observe "$BASE" "$rows"
+  tail -n 1 "$prefix.jsonl" | jq -e '.type == "observation" and .owner == "human"'
+  cp "$prefix.pending" "$BATS_TEST_TMPDIR/notified"
+  cp "$BATS_TEST_TMPDIR/during" "$prefix.pending"
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/interrupted"
+  run -1 "$RL" summary "$LEDGER_PR"
+  run -1 observe "$BASE" "$rows"
+  cmp "$BATS_TEST_TMPDIR/interrupted" "$prefix.jsonl"
+  # The observed failure can prove the exact partial append and recover.
+  cp "$BATS_TEST_TMPDIR/notified" "$prefix.pending"
+  observe "$BASE" "$rows" | jq -e '.pending == 1 and .new == 1'
+  [ "$(wc -l <"$prefix.jsonl")" -eq 5 ]
+}
+
+@test "CLAUDE-423: intent failure refuses the append even if cache replacement fails" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" rows
+  observe "$BASE" "[$(finding a.sh 1 '{"owner":"human"}')]" >/dev/null
+  rows="[$(finding a.sh 2 '{"severity":"P1"}')]"
+  cp "$prefix."{jsonl,pending,reviewed} "$BATS_TEST_TMPDIR/"
+  fail_ledger_write
+  cat >"$BATS_TEST_TMPDIR/no-receipt" <<'MOCK'
+printf() {
+  if [ /dev/fd/1 -ef "$WATCH.pending" ]; then return 1; fi
+  if [ /dev/fd/1 -ef "$WATCH.jsonl" ]; then touch "$BATS_TEST_TMPDIR/attempted"; fi
+  builtin printf "$@"
+}
+MOCK
+  BASH_ENV="$BATS_TEST_TMPDIR/no-receipt" WATCH="$prefix" FAIL_DEST="$prefix.pending" run -1 observe "$BASE" "$rows"
+  [ ! -e "$BATS_TEST_TMPDIR/attempted" ]
+  [ -f "$prefix.blocked" ]
+  for ext in jsonl pending reviewed; do cmp "$prefix.$ext" "$BATS_TEST_TMPDIR/$LEDGER_PR.$ext"; done
+  run -1 "$RL" summary "$LEDGER_PR"
+  "$RL" summary --all | jq -e '.["12"] == null and has("12")'
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" export-yield "$LEDGER_PR"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+}
+
+@test "CLAUDE-423: a torn receipt renewal cannot hide the previous interruption" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" rows
+  observe "$BASE" "[$(finding a.sh 1 '{"owner":"human"}')]" >/dev/null
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  rows="[$(finding a.sh 2 '{"severity":"P1"}')]"
+  fail_record
+  FAIL_RECORD=observation run -1 observe "$BASE" "$rows"
+  cp "$prefix.pending" "$BATS_TEST_TMPDIR/previous"
+  fail_ledger_write
+  cat >"$BATS_TEST_TMPDIR/torn" <<'MOCK'
+printf() {
+  if ! [ /dev/fd/1 -ef "$WATCH.pending" ]; then builtin printf "$@"; return; fi
+  builtin printf '\ninc'
+  # The guard must already exist if the process stops here.
+  [ ! -f "$WATCH.blocked" ] || touch "$BATS_TEST_TMPDIR/guarded"
+  return 1
+}
+MOCK
+  BASH_ENV="$BATS_TEST_TMPDIR/torn" WATCH="$prefix" FAIL_DEST="$prefix.pending" run -1 observe "$BASE" "$rows"
+  [ -f "$BATS_TEST_TMPDIR/guarded" ]
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  head -n 1 "$prefix.pending" | cmp - "$BATS_TEST_TMPDIR/previous"
+  run -1 "$RL" summary "$LEDGER_PR"
+  "$RL" summary --all | jq -e '.["12"] == null and has("12")'
+  run -1 observe "$BASE" '[]'
+}
+
+@test "CLAUDE-423: a failed size check after the append retains the original receipt" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" rows
+  observe "$BASE" "[$(finding a.sh 1 '{"owner":"human"}')]" >/dev/null
+  rows="[$(finding a.sh 2 '{"severity":"P1"}')]"
+  export REAL_WC
+  REAL_WC=$(command -v wc)
+  cat >"$BATS_TEST_TMPDIR/bin/wc" <<'MOCK'
+#!/bin/bash
+if [ "$*" = -c ] && [ /dev/fd/0 -ef "$WATCH.jsonl" ] && grep -q '^incomplete ' "$WATCH.pending"; then
+  cp "$WATCH.pending" "$BATS_TEST_TMPDIR/original"
+  exit 1
+fi
+exec "$REAL_WC" "$@"
+MOCK
+  chmod +x "$BATS_TEST_TMPDIR/bin/wc"
+  WATCH="$prefix" run -1 observe "$BASE" "$rows"
+  cmp "$prefix.pending" "$BATS_TEST_TMPDIR/original"
+  run -1 "$RL" summary "$LEDGER_PR"
+  observe "$BASE" "$rows" | jq -e '.new == 1 and .pending == 1'
+  [ "$(wc -l <"$prefix.jsonl")" -eq 4 ]
+  "$RL" summary "$LEDGER_PR" | jq -e '.["12"].merge_blocking == 1'
+}
+
+# Fail only the real CLI's append to this PR's log. Leave all writes to
+# scratch, the interruption receipt and the recovery copy untouched.
+interrupt_append() {
+  local kind="$1"
+  shift
+  cat >"$BATS_TEST_TMPDIR/interrupt" <<'MOCK'
+printf() {
+  if ! [ /dev/fd/1 -ef "$FAIL_LOG" ]; then builtin printf "$@"; return; fi
+  builtin printf "$@" >"$BATS_TEST_TMPDIR/request"
+  case "$FAIL_AT" in
+    torn) head -c 17 "$BATS_TEST_TMPDIR/request" ;;
+    first) head -n 1 "$BATS_TEST_TMPDIR/request" ;;
+    complete) cat "$BATS_TEST_TMPDIR/request" ;;
+  esac
+  return 1
+}
+MOCK
+  FAIL_LOG="$LEDGER_DIR/$LEDGER_PR.jsonl" FAIL_AT="$kind" BASH_ENV="$BATS_TEST_TMPDIR/interrupt" run -1 "$@"
+  [ -s "$BATS_TEST_TMPDIR/request" ]
+  run -1 "$RL" summary "$LEDGER_PR"
+}
+
+@test "CLAUDE-423: a torn transition can retry without surrendering earlier history" {
+  local file="$LEDGER_DIR/$LEDGER_PR.jsonl" id
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  id=$(ids)
+  cp "$file" "$BATS_TEST_TMPDIR/history"
+  interrupt_append torn transition "$id" dismissed --reason reviewed
+  cp "$file" "$BATS_TEST_TMPDIR/interrupted"
+  cp "${file%.jsonl}.pending" "$BATS_TEST_TMPDIR/receipt"
+  sed '/^incomplete /s/ [0-9][0-9]* / 0 /' "$BATS_TEST_TMPDIR/receipt" >"${file%.jsonl}.pending"
+  run -1 transition "$id" dismissed --reason reviewed
+  cmp "$file" "$BATS_TEST_TMPDIR/interrupted"
+  cp "$BATS_TEST_TMPDIR/receipt" "${file%.jsonl}.pending"
+  head -n 1 "$BATS_TEST_TMPDIR/history" >"$file"
+  run -1 transition "$id" dismissed --reason reviewed
+  [[ "$output" == *'retained history'* ]]
+  [ "$(wc -l <"$file")" -eq 1 ]
+  cp "$BATS_TEST_TMPDIR/interrupted" "$file"
+  fail_ledger_write
+  FAIL_DEST="$file" run -1 transition "$id" dismissed --reason reviewed
+  cmp "$file" "$BATS_TEST_TMPDIR/interrupted"
+  run -0 transition "$id" dismissed --reason reviewed
+  head -n 2 "$file" | cmp - "$BATS_TEST_TMPDIR/history"
+  [ "$(wc -l <"$file")" -eq 3 ]
+  [ "$(state_of "$id")" = dismissed ]
+}
+
+@test "CLAUDE-423: a partially appended transition batch retries all ids exactly once" {
+  local file="$LEDGER_DIR/$LEDGER_PR.jsonl" batch
+  observe "$BASE" "[$(finding a.sh 1),$(finding a.sh 2)]" >/dev/null
+  batch=$(ids | jq -Rsc 'split("\n")[:-1]')
+  interrupt_append first transition - dismissed --ids-json "$batch" --reason reviewed
+  run -1 transition "$(jq -r '.[1]' <<<"$batch")" dismissed --reason reviewed
+  run -1 transition - dismissed --ids-json "$batch" --reason different
+  run --separate-stderr -0 transition - dismissed --ids-json "$batch" --reason reviewed
+  jq -e '(.results | length) == 2 and .pending == 0' <<<"$output"
+  jq -se '[.[] | select(.state == "dismissed") | .finding_id] | length == 2 and (unique | length == 2)' "$file"
+}
+
+@test "CLAUDE-423: a failed first observation retries exactly once even if all rows landed" {
+  local file="$LEDGER_DIR/$LEDGER_PR.jsonl" rows
+  rows="[$(finding a.sh 1)]"
+  interrupt_append complete observe "$BASE" "$rows"
+  run -1 observe "$BASE" '[]'
+  run -1 observe "$BASE" "[$(finding a.sh 2)]"
+  observe "$BASE" "$rows" | jq -e '.new == 1 and .merged == 0 and .pending == 1'
+  cmp "$BATS_TEST_TMPDIR/request" "$file".corrupt-*
+  [ "$(wc -l <"$file")" -eq 2 ]
+  "$RL" summary "$LEDGER_PR" | jq -e '.["12"].merge_blocking == 1'
+}
+
+@test "CLAUDE-423: a conflicting failed suffix cannot authorize rollback" {
+  local file="$LEDGER_DIR/$LEDGER_PR.jsonl" rows
+  rows="[$(finding a.sh 1)]"
+  interrupt_append first observe "$BASE" "$rows"
+  cp "$file" "$BATS_TEST_TMPDIR/interrupted"
+  sed 's/"P2"/"P1"/' "$BATS_TEST_TMPDIR/interrupted" >"$file"
+  cp "$file" "$BATS_TEST_TMPDIR/conflict"
+  run -1 observe "$BASE" "$rows"
+  cmp "$file" "$BATS_TEST_TMPDIR/conflict"
+  run -1 "$RL" summary "$LEDGER_PR"
+  cp "$BATS_TEST_TMPDIR/interrupted" "$file"
+  observe "$BASE" "$rows" | jq -e '.new == 1 and .pending == 1'
+  [ "$(wc -l <"$file")" -eq 2 ]
+}
+
+@test "CLAUDE-423: a failed review receipt after append cannot duplicate the observation" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" rows
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  rows="[$(finding a.sh 2)]"
+  fail_ledger_write
+  FAIL_DEST="$prefix.reviewed" run -1 observe "$BASE" "$rows"
+  run -1 "$RL" summary "$LEDGER_PR"
+  observe "$BASE" "$rows" | jq -e '.new == 1 and .pending == 2'
+  [ "$(wc -l <"$prefix.jsonl")" -eq 4 ]
+}
+
+@test "CLAUDE-423: a failed reconcile append retries the complete set of transitions" {
+  observe "$BASE" "[$(finding a.sh 1),$(finding a.sh 2)]" >/dev/null
+  printf 'three\nfour\nfive\n' >a.sh
+  local changed
+  changed=$(commit_all remove)
+  interrupt_append first reconcile "$changed"
+  reconcile "$changed" | jq -e '(.transitions | length) == 2 and .by_state.stale == 2'
+  [ "$(wc -l <"$LEDGER_DIR/$LEDGER_PR.jsonl")" -eq 6 ]
+}
+
+@test "CLAUDE-423: settle retries a completed append that reported failure" {
+  pr_with_finding
+  interrupt_append complete "$RL" settle "$LEDGER_PR" --remote-head "$FIX"
+  "$RL" settle "$LEDGER_PR" --remote-head "$FIX" | jq -e '.results[0].state == "fixed"'
+  [ "$(grep -c '"state":"fixed"' "$LEDGER_DIR/$LEDGER_PR.jsonl")" -eq 1 ]
+}
+
+@test "CLAUDE-423: losing the pre-append size cannot leave an older clean cache ready" {
+  local rows prefix="$LEDGER_DIR/$LEDGER_PR"
+  observe "$BASE" "[$(finding a.sh 1 '{"owner":"human"}')]" >/dev/null
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  rows="[$(finding a.sh 2)]"
+  export TMPDIR="$BATS_TEST_TMPDIR" FAIL_LOG="$prefix.jsonl" REAL_WC
+  REAL_WC=$(command -v wc)
+  cat >"$BATS_TEST_TMPDIR/bin/wc" <<'MOCK'
+#!/bin/bash
+if [ /dev/fd/0 -ef "$FAIL_LOG" ] && [ "$*" = -c ] &&
+  [ -s "$TMPDIR"/review-ledger.*/records ] && [ ! -f "$TMPDIR/size-failed" ]; then
+  touch "$TMPDIR/size-failed"
+  exit 1
+fi
+exec "$REAL_WC" "$@"
+MOCK
+  chmod +x "$BATS_TEST_TMPDIR/bin/wc"
+  run -1 observe "$BASE" "$rows"
+  [ -f "$TMPDIR/size-failed" ]
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  run -1 "$RL" summary "$LEDGER_PR"
+  observe "$BASE" "$rows" | jq -e '.pending == 1'
+}
+
+@test "CLAUDE-423: the first finding replaces an earlier clean cache without unlinking it" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR"
+  observe "$BASE" '[]' >/dev/null
+  [ "$(cat "$prefix.pending")" = '0 0 0' ]
+  fail_ledger_write
+  FAIL_REMOVE="$prefix.pending" run -0 observe "$BASE" "[$(finding a.sh 1 '{"severity":"P1"}')]"
+  [ -s "$prefix.jsonl" ]
+  "$RL" summary "$LEDGER_PR" | jq -e '.["12"].merge_blocking == 1'
+}
+
+@test "CLAUDE-423: a failed cache refresh cannot leave stale clean evidence after log loss" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR"
+  observe "$BASE" '[]' >/dev/null
+  [ "$(cat "$prefix.pending")" = '0 0 0' ]
+  fail_ledger_write
+  FAIL_DEST="$prefix.pending" run -0 observe "$BASE" "[$(finding a.sh 1 '{"severity":"P1"}')]"
+  [[ "$output" == *'sidecar refresh failed'* ]]
+  "$RL" summary "$LEDGER_PR" | jq -e '."12".merge_blocking == 1'
+  mv "$prefix.jsonl" "$BATS_TEST_TMPDIR/retained"
+  run -1 "$RL" summary "$LEDGER_PR"
+  "$RL" summary --all | jq -e 'has("12") and ."12" == null'
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" export-yield "$LEDGER_PR"
+  mv "$BATS_TEST_TMPDIR/retained" "$prefix.jsonl"
+  "$RL" summary "$LEDGER_PR" | jq -e '."12".merge_blocking == 1'
+}
+
+@test "CLAUDE-423: an empty review requires evidence of zero rows before completion" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR"
+  fail_ledger_write
+  FAIL_DEST="$prefix.pending" run -1 observe "$BASE" '[]'
+  [ ! -e "$prefix.reviewed" ]
+  [ ! -e "$prefix.pending" ]
+  observe "$BASE" '[]' >/dev/null
+  [ -s "$prefix.reviewed" ]
+  [ "$(cat "$prefix.pending")" = '0 0 0' ]
+  "$RL" summary "$LEDGER_PR" | jq -e '.["12"].merge_blocking == 0'
+}
+
+@test "CLAUDE-423: fresh and reviewed marker failures never acknowledge a clean review" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR"
+  fail_ledger_write
+  FAIL_DEST="$prefix.fresh" run -1 observe "$BASE" "[$(finding a.sh 1)]"
+  [ ! -e "$prefix.jsonl" ]
+  FAIL_DEST="$prefix.reviewed" run -1 observe "$BASE" '[]'
+  [ ! -e "$prefix.reviewed" ]
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  [[ "$output" == 'no review:'* ]]
+  mkdir "$prefix.reviewed"
+  run -1 observe "$BASE" '[]'
+  rmdir "$prefix.reviewed"
+  run -0 observe "$BASE" '[]'
+}
+
+@test "CLAUDE-423: failed reopen reset cannot strand or erase a previous closure" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield" suffix
+  observe "$BASE" "[$(finding a.sh 2)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  cp "$archive/$LEDGER_PR-20261020T193432Z.json" "$BATS_TEST_TMPDIR/original"
+  for suffix in jsonl reviewed pending exported; do cp "$prefix.$suffix" "$BATS_TEST_TMPDIR/$suffix"; done
+  fail_ledger_write
+  FAIL_DEST="$prefix.fresh" run -1 observe "$BASE" "[$(finding a.sh 3)]"
+  FAIL_REMOVE="$prefix.exported" run -1 observe "$BASE" "[$(finding a.sh 3)]"
+  for suffix in jsonl reviewed pending exported; do cmp "$prefix.$suffix" "$BATS_TEST_TMPDIR/$suffix"; done
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  cmp "$archive/$LEDGER_PR-20261020T193432Z.json" "$BATS_TEST_TMPDIR/original"
+  observe "$BASE" "[$(finding a.sh 3)]" >/dev/null
+  fold | jq -e '.pending == 2'
+  MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-10-21T01:02:03Z run -0 "$RL" export-yield "$LEDGER_PR"
+  jq -e '.finding_count == 1' "$archive/$LEDGER_PR-20261021T010203Z.json"
+}
+
+@test "CLAUDE-423: marker and snapshot failures preserve evidence through retries" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/original"
+  fail_ledger_write
+  FAIL_DEST="$prefix.exported" MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  [ ! -e "$prefix.exported" ]
+  [ ! -e "$archive" ]
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/original"
+  FAIL_DEST="$archive" MOCK_GH_PR_STATE=CLOSED run -1 "$RL" export-yield "$LEDGER_PR"
+  [ -f "$prefix.exported" ]
+  [ ! -e "$archive" ]
+  FAIL_DEST="$archive" run -1 observe "$BASE" '[]'
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/original"
+  observe "$BASE" '[]' >/dev/null
+  jq -e '.finding_count == 1' "$archive"
+  FAIL_DEST="$prefix.closed" MOCK_GH_PR_STATE=MERGED MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z \
+    run -1 "$RL" prune "$LEDGER_PR"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/original"
+  MOCK_GH_PR_STATE=MERGED MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z run -0 "$RL" prune "$LEDGER_PR"
+  [ ! -e "$prefix.jsonl" ]
+}
+
+@test "CLAUDE-423: an invalid count boundary blocks writers and cannot authorize discard" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" bad
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  observe "$BASE" '[]' >/dev/null
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  cp "$prefix.fresh" "$BATS_TEST_TMPDIR/start"
+  for bad in 'after broken' 'after 2026-10-20T19:34:32Z 3' $'123\nunexpected'; do
+    printf '%s\n' "$bad" >"$prefix.fresh"
+    run -1 observe "$BASE" "[$(finding a.sh 2)]"
+    MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z \
+      run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+    [[ "$output" == *'could not write'* ]]
+    cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  done
+  cp "$BATS_TEST_TMPDIR/start" "$prefix.fresh"
+  run -0 observe "$BASE" "[$(finding a.sh 2)]"
+  fold | jq -e '.pending == 2'
+}
+
+@test "CLAUDE-423: same-closure retry finishes a committed snapshot before restaging" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  fail_ledger_write
+  FAIL_DEST="$archive" MOCK_GH_PR_STATE=CLOSED run -1 "$RL" export-yield "$LEDGER_PR"
+  cp "$archive.pending" "$BATS_TEST_TMPDIR/committed"
+  FAIL_DEST="$prefix.exported" MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  [ ! -e "$archive.pending" ]
+  cmp "$archive" "$BATS_TEST_TMPDIR/committed"
+  observe "$BASE" "[$(finding a.sh 2)]" >/dev/null
+  fold | jq -e '.pending == 2'
+}
+
+@test "CLAUDE-423: unreadable markers and blocked paths never count as bad ledger records" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield"
+  observe "$BASE" '[]' >/dev/null
+  cp "$prefix.reviewed" "$BATS_TEST_TMPDIR/review"
+  printf 'broken\n' >"$prefix.reviewed"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  [ ! -e "$archive" ]
+  cp "$BATS_TEST_TMPDIR/review" "$prefix.reviewed"
+  printf '%s\n' '{"v":99}' >"$prefix.jsonl"
+  touch "$archive"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  [[ "$output" == *'could not write'* ]]
+  rm "$archive"
+  mkdir "$prefix.jsonl.corrupt-dir"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  [ -s "$prefix.jsonl" ]
+  [ ! -e "$prefix.closed" ]
+  rmdir "$prefix.jsonl.corrupt-dir"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" prune "$LEDGER_PR" --discard-yield
 }
 
 @test "CLAUDE-412: prune repairs a torn tail and --discard-yield clears an unreadable ledger" {
@@ -853,6 +2221,25 @@ dismiss_with_guard() {
   [ "$("$RL" dismissed-context "$LEDGER_PR" --head "$H1" | jq 'length')" -eq 1 ]
 }
 
+@test "CLAUDE-423: an exported dismissal suppresses until the guard changes across closures" {
+  local archive="${LEDGER_DIR%/*}/findings-yield" repeated
+  dismiss_with_guard
+  repeated="[$(finding src/sink.sh 2 '{"category":"security","rule":"injection"}')]"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  observe "$H1" "$repeated" | jq -e --arg id "$ID" '
+    .suppressed_dismissed == 1 and .findings[0].finding_id == $id and .pending == 0'
+  MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-10-21T01:02:03Z run -0 "$RL" export-yield "$LEDGER_PR"
+  jq -e '.finding_count == 0 and .reviewers == [] and .rework == false' \
+    "$archive/$LEDGER_PR-20261021T010203Z.json"
+  git rm -q lib/guard.sh
+  H2=$(commit_all drop-guard)
+  observe "$H2" "$repeated" | jq -e --arg id "$ID" '
+    .reopened == 1 and .findings[0].finding_id == $id and .pending == 1'
+  [ "$(ids)" = "$ID" ]
+  MOCK_GH_PR_STATE=MERGED MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z run -0 "$RL" prune "$LEDGER_PR"
+  jq -e '.finding_count == 1 and .reviewers[0].unresolved == 1' "$archive/$LEDGER_PR-20261101T000102Z.json"
+}
+
 @test "CLAUDE-44: an applicable dismissal is injected and suppresses re-adding" {
   dismiss_with_guard
   out=$(observe "$H1" "[$(finding src/sink.sh 2 '{"category":"security","rule":"injection"}')]")
@@ -1257,8 +2644,8 @@ require_universal_ctags() {
 # ledger files when $1 is "prune" (a concurrent prune finishing mid-read).
 stub_failing_flock() {
   mkdir -p "$BATS_TEST_TMPDIR/stub-bin"
-  printf '#!/bin/sh\n[ "%s" = prune ] && rm -f "%s/12.jsonl" "%s/12.pending"\nexit 1\n' \
-    "$1" "$LEDGER_DIR" "$LEDGER_DIR" >|"$BATS_TEST_TMPDIR/stub-bin/flock"
+  printf '#!/bin/sh\n[ "%s" = prune ] && rm -f "%s/12.jsonl" "%s/12.pending" "%s/12.reviewed" "%s/12.fresh"\nexit 1\n' \
+    "$1" "$LEDGER_DIR" "$LEDGER_DIR" "$LEDGER_DIR" "$LEDGER_DIR" >|"$BATS_TEST_TMPDIR/stub-bin/flock"
   chmod +x "$BATS_TEST_TMPDIR/stub-bin/flock"
 }
 
@@ -1266,8 +2653,8 @@ stub_failing_flock() {
 # finishing first) and then grants the lock, so the fold itself succeeds.
 stub_pruning_flock() {
   mkdir -p "$BATS_TEST_TMPDIR/stub-bin"
-  printf '#!/bin/sh\nrm -f "%s/12.jsonl" "%s/12.pending"\nexit 0\n' \
-    "$LEDGER_DIR" "$LEDGER_DIR" >|"$BATS_TEST_TMPDIR/stub-bin/flock"
+  printf '#!/bin/sh\nrm -f "%s/12.jsonl" "%s/12.pending" "%s/12.reviewed" "%s/12.fresh"\nexit 0\n' \
+    "$LEDGER_DIR" "$LEDGER_DIR" "$LEDGER_DIR" "$LEDGER_DIR" >|"$BATS_TEST_TMPDIR/stub-bin/flock"
   chmod +x "$BATS_TEST_TMPDIR/stub-bin/flock"
 }
 
@@ -1325,7 +2712,13 @@ stub_pruning_flock() {
   # file, so tail repair leaves it alone and the fold skips it.
   n=$(grep -n '"type":"transition"' "$f" | head -n 1 | cut -d: -f1)
   [ "$n" -lt "$(wc -l <"$f")" ]
+  cp "$f" "$BATS_TEST_TMPDIR/complete"
   awk -v n="$n" 'NR == n { print "{not json"; next } { print }' "$f" >|"$f.x" && mv "$f.x" "$f"
+  # Shortening the record also triggers the missing-history guard.
+  run -1 "$RL" summary 12
+  [[ "$output" == *'retained history'* ]]
+  # Keep its length unchanged to isolate the skipped-record case.
+  awk -v n="$n" 'NR == n { sub(/^./, "!") } { print }' "$BATS_TEST_TMPDIR/complete" >|"$f"
   [ "$("$RL" summary 12 | jq -c '."12"')" = '{"pending":1,"attention":0,"merge_blocking":1,"skipped":1}' ]
   [ "$("$RL" summary --all | jq -c '."12".skipped')" = 1 ]
   # Dismissing the readable finding leaves nothing pending; a write whose fold
@@ -1334,6 +2727,19 @@ stub_pruning_flock() {
   transition "$id" dismissed --reason "not a defect" >/dev/null
   [ ! -e "$LEDGER_DIR/$LEDGER_PR.pending" ]
   [ "$("$RL" summary 12 | jq -c '."12"')" = '{"pending":0,"attention":0,"merge_blocking":0,"skipped":1}' ]
+}
+
+@test "CLAUDE-423: a malformed cache or damaged finding cannot certify zero blockers" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" expr
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  printf '0 0 %s\nbad\n' "$(wc -c <"$prefix.jsonl" | tr -d ' ')" >"$prefix.pending"
+  "$RL" summary 12 | jq -e '.["12"].merge_blocking == 1'
+  rm "$prefix.pending"
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/intact"
+  for expr in 's/"open"/"opex"/' 's/"P2"/"Px"/' '2d'; do
+    sed "$expr" "$BATS_TEST_TMPDIR/intact" >"$prefix.jsonl"
+    "$RL" summary 12 | jq -e '.["12"].skipped > 0'
+  done
 }
 
 @test "CLAUDE-190: once nothing is pending the sidecar fast path reports skipped 0" {
