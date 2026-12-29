@@ -610,6 +610,15 @@ ledger_has_entry() {
     return 1
 }
 
+# After an interrupted export the staged counts can be the only file
+# left. Ask summary to check them before assuming there was no ledger.
+ledger_has_stage() {
+    for stage in "$COMMON_DIR/yellow-review/findings-yield/$PR_NUMBER-"*.json.pending; do
+        if [ -e "$stage" ] || [ -L "$stage" ]; then return 0; fi
+    done
+    return 1
+}
+
 LEDGER_STATUS=none
 LEDGER_BLOCKING=null
 LEDGER_SKIPPED=null
@@ -617,7 +626,7 @@ if [ -n "$COMMON_DIR" ]; then
     LEDGER_PREFIX="$COMMON_DIR/yellow-review/findings/$PR_NUMBER"
     if [ "$SAME_REPO" != true ]; then
         LEDGER_STATUS=other_repo
-    elif ledger_has_entry jsonl pending fresh exported; then
+    elif ledger_has_entry jsonl pending fresh exported || ledger_has_stage; then
         LEDGER_STATUS=unavailable
         if [ -x "$LEDGER_LIB" ] \
             && "$LEDGER_LIB" summary "$PR_NUMBER" >"$WORK/ledger" 2>"$WORK/ledger.err"; then

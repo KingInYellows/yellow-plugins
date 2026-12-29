@@ -341,6 +341,22 @@ state_body() {
   jq -e '.verdict == "ready" and .ledger.status == "none"' <<<"$output"
 }
 
+@test "CLAUDE-423: an uncommitted stage alone prevents a ready verdict" {
+  cp "$PLUGIN_DIR"/lib/{review-ledger.sh,sibling-plugin.sh,review-ledger-vocab.json} "$ROOT/lib/"
+  local archive="${LEDGER_DIR%/*}/findings-yield"
+  mkdir -p "$LEDGER_DIR" "$archive"
+  printf '1710000000\n' >"$LEDGER_DIR/7.fresh"
+  printf '{}\n' >"$archive/7-20261020T193432Z.json.pending"
+  run --separate-stderr -3 "$SCRIPT" test/repo 7
+  jq -e '.verdict == "unknown" and .ledger.status == "unavailable"' <<<"$output"
+  rm "$LEDGER_DIR/7.fresh"
+  run --separate-stderr -3 "$SCRIPT" test/repo 7
+  jq -e '.verdict == "unknown" and .ledger.status == "unavailable"' <<<"$output"
+  mv "$archive/7-20261020T193432Z.json.pending" "$archive/77-20261020T193432Z.json.pending"
+  run --separate-stderr -0 "$SCRIPT" test/repo 7
+  jq -e '.verdict == "ready" and .ledger.status == "none"' <<<"$output"
+}
+
 @test "CLAUDE-423: a directory or dangling link cannot masquerade as an absent ledger" {
   cp "$PLUGIN_DIR"/lib/{review-ledger.sh,sibling-plugin.sh,review-ledger-vocab.json} "$ROOT/lib/"
   mkdir -p "$LEDGER_DIR"

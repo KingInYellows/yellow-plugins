@@ -27,7 +27,8 @@ answers two questions under the same PR lock.
    quarantining a torn append, check the length that would remain. A damaged
    final newline can make a retained row look like a partial write without
    changing the current byte count. Leave the log and markers in place if repair
-   would remove retained history.
+   would remove retained history. A cached zero also requires a newline at the
+   recorded length.
 
    A single summary fails on a short log, invalid marker or unexpected file
    type. A directory or a dangling link still counts as evidence at a log, cache
@@ -36,14 +37,16 @@ answers two questions under the same PR lock.
    log and cache both roll back together, the earlier boundary cannot detect
    loss of later findings. Always restore a consistent backup. The
    merge-readiness check asks for a summary even when only the reopen or export
-   marker remains. It reports an unknown ledger if that check fails. Only a
-   successful empty result can clear a marker with no log or cache, as after an
-   explicit prune. Only a complete `CLOSED <epoch>` or `MERGED <epoch>` record
-   and an absent log establish a completed prune. A missing archive named by
-   `.fresh` or `.exported` blocks summaries, including a cached zero. Older
-   closures have no inventory once both markers advance. Check those archives
-   against your backup before pruning. You can still use `fold` to inspect
-   findings in a retained log while restoring the archive.
+   marker remains. A staged `.json.pending` file also requires a check, even
+   with only a creation timestamp or no other ledger files. The checker reports
+   an unknown ledger if that check fails. Only a successful empty result can
+   clear a marker with no log or cache, as after an explicit prune. Only a
+   complete `CLOSED <epoch>` or `MERGED <epoch>` record and an absent log
+   establish a completed prune. A missing archive named by `.fresh` or
+   `.exported` blocks summaries, including a cached zero. Older closures have no
+   inventory once both markers advance. Check those archives against your backup
+   before pruning. You can still use `fold` to inspect findings in a retained
+   log while restoring the archive.
 
 2. What belongs in this closure's yield? When a writer confirms a live `OPEN`
    after export, record the previous `closedAt`, the number of existing lines
@@ -58,9 +61,10 @@ merge with an existing open ID without writing a new transition, so folding only
 the suffix would omit a valid finding. A completed `observe` marks `.reviewed`
 with the period it belongs to. An old review cannot give a triage-only pass
 credit for a clean review. When a PR closes after triage alone, keep the last
-real archive as the marker. The next confirmed reopen advances the line count
-past any fixes from that triage pass. A later review of the same ID cannot
-inherit those fixes as its own rework.
+real archive as the marker. If a different archive exists for that triage-only
+closure, restore matching evidence before pruning. The next confirmed reopen
+advances the line count past any fixes from that triage pass. A later review of
+the same ID cannot inherit those fixes as its own rework.
 
 Retry a failed export while the PR is still closed, even after triage alone. The
 log survives a failed marker write, but a later reopen can count earlier work if

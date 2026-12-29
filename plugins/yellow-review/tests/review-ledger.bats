@@ -123,6 +123,39 @@ setup() {
   cmp "$BATS_TEST_TMPDIR/damaged" "$prefix.jsonl"
 }
 
+@test "CLAUDE-423: a cached zero cannot hide a damaged final newline" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" backup="$BATS_TEST_TMPDIR"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  transition "$(ids)" dismissed --reason intended >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  grep -q '^0 ' "$prefix.pending"
+  "$RL" summary "$LEDGER_PR" | jq -e '."12".merge_blocking == 0'
+  head -c "$(($(wc -c <"$prefix.jsonl") - 1))" "$prefix.jsonl" >"$backup/damaged"
+  printf 'x' >>"$backup/damaged"
+  cp "$backup/damaged" "$prefix.jsonl"
+  run -1 "$RL" summary "$LEDGER_PR"
+  [[ "$output" == *'retained history'* ]]
+  "$RL" summary --all | jq -e 'has("12") and ."12" == null'
+  cmp "$backup/damaged" "$prefix.jsonl"
+}
+
+@test "CLAUDE-423: a creation timestamp cannot mask a staged export after loss of the log" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  mv "$archive" "$archive.pending"
+  cp "$archive.pending" "$BATS_TEST_TMPDIR/staged"
+  rm "$prefix.exported" "$prefix.pending" "$prefix.jsonl"
+  [ -s "$prefix.fresh" ]
+  run -1 "$RL" summary "$LEDGER_PR"
+  [[ "$output" == *'uncommitted yield snapshot'* ]]
+  "$RL" summary --all | jq -e 'has("12") and ."12" == null'
+  rm "$prefix.fresh" "$prefix.reviewed"
+  run -1 "$RL" summary "$LEDGER_PR"
+  "$RL" summary --all | jq -e 'has("12") and ."12" == null'
+  cmp "$BATS_TEST_TMPDIR/staged" "$archive.pending"
+}
+
 @test "CLAUDE-423: tail repair on first reopen cannot cut into the exported rows" {
   local prefix="$LEDGER_DIR/$LEDGER_PR" backup="$BATS_TEST_TMPDIR" size
   observe "$BASE" "[$(finding a.sh 1 '{"severity":"P1"}')]" >/dev/null
@@ -690,6 +723,29 @@ assert_export_marker() {
   jq -e '.finding_count == 1 and .reviewers[0].unresolved == 1 and .rework == false' \
     "$archive/$LEDGER_PR-20261022T010203Z.json"
   cmp "$BATS_TEST_TMPDIR/original" "$archive/$LEDGER_PR-20261020T193432Z.json"
+}
+
+@test "CLAUDE-423: an unexplained archive cannot authorize a triage-only prune" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield" destination
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  transition "$(ids)" dismissed --reason intended >/dev/null
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/triaged"
+  destination="$archive/$LEDGER_PR-20261021T010203Z.json"
+  export MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-10-21T01:02:03Z
+  jq --arg at "$MOCK_GH_CLOSED_AT" '.closed_at = $at' "$archive/$LEDGER_PR-20261020T193432Z.json" >"$destination"
+  cp "$destination" "$BATS_TEST_TMPDIR/unexpected"
+  run -1 "$RL" export-yield "$LEDGER_PR"
+  [ ! -e "$prefix.exported" ]
+  run -1 "$RL" prune "$LEDGER_PR"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/triaged"
+  cmp "$destination" "$BATS_TEST_TMPDIR/unexpected"
+  rm "$destination"
+  run -0 "$RL" export-yield "$LEDGER_PR"
+  [[ "$output" == 'no review:'* ]]
+  printf 'invalid\n' >"$destination"
+  run -1 "$RL" prune "$LEDGER_PR"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/triaged"
 }
 
 @test "CLAUDE-423: a lone torn record repairs to no review and plain prune succeeds" {

@@ -210,6 +210,12 @@ rl_append() {
   (umask 077 && printf '%s\n' "$line" >>"$file")
 }
 
+# Read one byte even on the summary fast path. A matching byte count
+# alone cannot distinguish a newline from a damaged final character.
+rl_last_byte() {
+  tail -c 1 -- "$1" | od -An -tx1 | tr -d ' \n'
+}
+
 # Tail repair, under the lock, before any append or fold. A final record
 # missing only its newline gets it; an unparseable tail is quarantined to
 # <file>.corrupt-<ts> and the file truncated to its last newline.
@@ -217,7 +223,7 @@ rl_repair_tail() {
   local file="$1" size last taillen keep tmp ts kind
   rl_regular_or_absent "$file" || return 1
   [ -s "$file" ] || return 0
-  last=$(tail -c 1 -- "$file" | od -An -tx1 | tr -d ' \n') || return 1
+  last=$(rl_last_byte "$file") || return 1
   [[ "$last" =~ ^[0-9a-f]{2}$ ]] || return 1
   [ "$last" = "0a" ] && return 0
   # A failed tool cannot tell us the line is torn. Let the fold classify
@@ -2623,6 +2629,14 @@ rl_write_yield() {
     empty|'{'*'}') ;;
     *) return 1 ;;
   esac
+  # An empty window can only reuse a receipt already verified above.
+  # Check before either early return, including a repeated triage-only
+  # export whose marker still refers to the previous closure.
+  if [ -f "$destination" ] && [ "$closed_at" != "$RL_WINDOW" ] && [ "$closed_at" != "$exported" ] &&
+    { [ "$snapshot" = empty ] || [ -n "$exported" ]; }; then
+    rl_err "unexplained yield archive for PR #$pr at $closed_at. Restore matching evidence before retrying"
+    return 1
+  fi
   # Even an archived log must be readable before plain prune. Its committed
   # snapshot cannot be replaced by a new fold of potentially damaged history.
   if [ -n "$exported" ]; then
@@ -2798,8 +2812,12 @@ cmd_refresh_state() {
 # records the fold could not read; the sidecar exists only for a fold that
 # skipped none, so the fast path reports 0.
 rl_summary_one() {
-  local RL_R_DIR="$1" RL_R_PR="$2"
-  rl_locked "$2" rl_summary_locked "$1" "$2"
+  local RL_R_DIR="$1" RL_R_PR="$2" rc=0
+  rl_locked "$2" rl_summary_locked "$1" "$2" || rc=$?
+  # A concurrent prune can finish before we acquire the lock. Only
+  # that lock failure may fall back to checking for vanished evidence.
+  if [ "$rc" = "$RL_EXIT_LOCK" ] && ! rl_summary_present "$1" "$2"; then return 0; fi
+  return "$rc"
 }
 
 rl_summary_locked() {
@@ -2812,11 +2830,15 @@ rl_summary_locked() {
     rl_check_receipts "$d" "$pr" "$d/$pr.jsonl" inspect >/dev/null || return 1
   fi
   if [ -s "$d/$pr.jsonl" ] && [ -f "$d/$pr.pending" ] && read -r p a b <"$d/$pr.pending" && [[ "$p$a$b" =~ ^[0-9]+$ ]] &&
-    [ "$p" = 0 ] && [ "$b" = "$(rl_file_size "$d/$pr.jsonl")" ]; then
+    [ "$p" = 0 ] && [ "$b" = "$(rl_file_size "$d/$pr.jsonl")" ] &&
+    [ "$(rl_last_byte "$d/$pr.jsonl")" = 0a ]; then
     printf '{"pending":0,"attention":%s,"merge_blocking":0,"skipped":0}' "$a"
     return 0
   fi
   fold=$(rl_fold_locked) || return 1
+  # A lone creation timestamp is harmless only after the fold and
+  # receipt checks succeed. Decide absence while still holding the lock.
+  rl_summary_present "$d" "$pr" || return 0
   printf '%s' "$fold" | jq -c '{pending, attention, merge_blocking, skipped}'
 }
 
@@ -2827,10 +2849,13 @@ rl_present() { [ -e "$1" ] || [ -L "$1" ]; }
 # A retained boundary is evidence even if both the log and cache went
 # missing. An explicit prune retires that evidence under the same lock.
 rl_summary_present() {
-  local prefix="$1/$2" marker
+  local prefix="$1/$2" marker stage
   if rl_present "$prefix.jsonl" || rl_present "$prefix.pending"; then return 0; fi
   rl_pruned "$1" "$2" && return 1
   rl_present "$prefix.exported" && return 0
+  for stage in "${1%/*}/findings-yield/$2-"*.json.pending; do
+    rl_present "$stage" && return 0
+  done
   rl_present "$prefix.fresh" || return 1
   # Always pass a lone marker through the locked reader. After the read
   # only a complete creation timestamp can be ignored.
@@ -2847,25 +2872,23 @@ cmd_summary() {
     # A review with no findings leaves only the sidecar (observe of `[]`), so
     # either file means the PR has a ledger record.
     rl_summary_present "$d" "$1" probe || { printf '{}\n'; return 0; }
-    local rc=0
-    one=$(rl_summary_one "$d" "$1") || rc=$?
-    # A prune between the check and the read leaves no record: same as none.
-    rl_summary_present "$d" "$1" || { printf '{}\n'; return 0; }
-    [ "$rc" = 0 ] || exit "$rc"
+    one=$(rl_summary_one "$d" "$1") || exit $?
+    [ -n "$one" ] || { printf '{}\n'; return 0; }
     jq -cn --arg pr "$1" --argjson v "$one" '{($pr): $v}'
     return 0
   fi
-  for f in "$d"/*.jsonl "$d"/*.pending "$d"/*.exported "$d"/*.fresh; do
+  for f in "$d"/*.jsonl "$d"/*.pending "$d"/*.exported "$d"/*.fresh "${d%/*}/findings-yield/"*-*.json.pending; do
     rl_present "$f" || continue
-    pr=$(basename -- "$f")
-    pr=${pr%.*}
+    pr=${f##*/}
+    case "$pr" in
+      *-*.json.pending) pr=${pr%%-*} ;;
+      *) pr=${pr%.*} ;;
+    esac
     rl_validate_pr "$pr" || continue
     [ "$(jq -r --arg pr "$pr" 'has($pr)' <<<"$out")" = false ] || continue
     rl_summary_present "$d" "$pr" probe || continue
     one=$(rl_summary_one "$d" "$pr") || one='null'
-    # A ledger pruned mid-read (a concurrent `prune`) has no record left, so
-    # it is skipped; only a ledger that is still there can report null.
-    rl_summary_present "$d" "$pr" || continue
+    [ -n "$one" ] || continue
     out=$(jq -c --arg pr "$pr" --argjson v "$one" '. + {($pr): $v}' <<<"$out")
   done
   printf '%s\n' "$out"
