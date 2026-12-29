@@ -123,9 +123,17 @@ gh api graphql --hostname github.com -f owner="$owner" -f name="$repository" \
 Inspect URLs locally and keep any embedded credentials private. Require
 successful reads, one fetch URL, one push URL and the expected GraphQL
 repository. All must identify the same approved host, owner and repository.
-Stop on a fork mismatch, extra push destination, unknown alias, blocked query
-or other uncertainty. Record the remote name, credential-free destinations
-and API repository with the approved scope. Close the shell when finished.
+
+For an SSH URL, also verify where SSH will connect from that shell. Check
+the effective SSH host, user and port, including any host aliases. Git
+can override the SSH command through `core.sshCommand`, `GIT_SSH` or
+`GIT_SSH_COMMAND`. A matching URL and GraphQL result alone cannot verify
+that destination. If you cannot confirm the effective connection, stop
+before registration or submission.
+
+Stop on a fork mismatch, extra push destination, blocked query or other
+uncertainty. Record the remote name, credential-free destinations and API
+repository with the approved scope. Close the shell when finished.
 
 1. Run `view`. On `SUCCESS`, skip to step 3. For `NOT_IN_STACK`, first rule out
    Graphite ownership. If ownership is unclear or a branch depends on another
@@ -155,8 +163,9 @@ and API repository with the approved scope. Close the shell when finished.
    review. Use it only when every affected PR should be ready. If the
    intended draft states cannot be achieved together, stop.
 5. **After any confirmation, immediately before submitting**, repeat the
-   destination checks with the approved values. Run `view` again and refresh
-   the PR details on GitHub. Compare the remote, URLs, API repository and
+   destination checks, including SSH routing, with the approved values.
+   Run `view` again and refresh the PR details on GitHub. Compare the
+   remote, URLs, API repository and
    every layer from step 3, including each PR's target, state and draft flag,
    even when all head SHAs match. If anything changed or cannot be verified,
    stop. Confirm the revised scope before trying again.

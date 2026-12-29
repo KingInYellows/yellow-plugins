@@ -24,7 +24,9 @@ The adapter can select `remote.pushDefault` independently of the repository
 selected by `GH_REPO` or the GitHub CLI default. A fork may be writable while
 the approved PRs are in the upstream repository. Pin the API repository and pass
 the verified remote to `submit`. Inspect all effective push URLs, since a single
-remote can have more than one. Repeat the comparison before local registration
+remote can have more than one. The URLs do not establish which server an SSH
+client will reach. Confirm the effective connection, including Git SSH command
+overrides and SSH host mappings. Repeat these checks before local registration
 and submission.
 
 Verify GraphQL access to the expected repository from the same shell. A
@@ -58,12 +60,17 @@ submit.
 Both copies of `gt-amend` use `gt commit amend --no-edit` by default. When the
 user requests a new message, the skill offers `gt commit amend -m`. Its
 instructions preserve a Linear line but do not copy the resume trailers. Include
-those trailers in the new text. The local tests in
-`tests/integration/smart-submit-resume-trailers.test.ts` exercise each command
-with a stand-in for Graphite. They require successful exits for create, modify
-and amend, including commands that could fail after changing Git. They also
-verify that the staged change reached the amended commit and which steps the
-resume reader can still recover from its message.
+those trailers in the new text. The `--no-submit` flag has no effect on the
+message input. Keep the original message in the skill. On a clean tracked
+branch, a separately approved `gt modify --edit` lets you enter replacement text
+literally in the editor. It can also restack descendants, so verify the rewrite
+scope first.
+
+The local tests in `tests/integration/smart-submit-resume-trailers.test.ts`
+exercise each command with a stand-in for Graphite. They require successful
+exits for create, modify and amend, including commands that could fail after
+changing Git. They also verify that the staged change reached the amended commit
+and which steps the resume reader can still recover from its message.
 
 ## Graphite settings
 

@@ -69,6 +69,7 @@ describe.each([
 
   it('documents each declared argument form with the expected number of values', () => {
     const readme = readFileSync(join(plugins, plugin, 'README.md'), 'utf8');
+    expect(readme).toContain('`' + expression + '`');
     const examples = readme
       .split('\n')
       .filter((line) => line.startsWith(command + ' --linear-line '));

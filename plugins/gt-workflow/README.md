@@ -122,15 +122,19 @@ branch commit.
   default 3)
 - Stages specific files (never `git add .`)
 - Amends the existing branch commit via `gt commit amend --no-edit`.
-  This default keeps the existing message. If you ask the skill to update
-  it, the skill uses `gt commit amend -m` and preserves the Linear line.
-  Include the existing `Flow-Work-Step` trailers in the replacement too.
-  Omitting them can make a resumed plan repeat completed work. Avoid pasting
-  arbitrary message text into a shell command. Use `/gt-amend --no-submit`
-  to inspect the result before submission. Check the saved changes and
-  `git log -1 --format=%B`, then follow the existing-commit procedure above.
-  Without `--no-submit`, the skill proceeds directly to submission.
-- Re-submits the stack to update the open PR
+  Keep this default for the code change. The optional replacement prompt
+  uses `gt commit amend -m`. Do not put arbitrary text into that shell
+  command. By default, the skill submits the stack after the amend.
+  Use `/gt-amend --no-submit` to skip publication and keep the original
+  message when prompted.
+- For a separately approved message edit, check that the worktree and index
+  are clean, confirm the branch and tip again and check which branches may
+  restack. Stop if a rewrite would go beyond the approved scope. Run
+  `gt modify --edit` in a terminal and choose **Just edit the commit message**
+  if prompted. Enter the replacement in the editor. Keep the Linear line and
+  all `Flow-Work-Step` trailers. Omitting them can make a resumed plan repeat
+  completed work. Inspect `git log -1 --format=%B`, the saved changes and
+  stack tips before following the existing-commit procedure above.
 - Supports `--no-verify`, `--no-submit`, and `--publish` (leave out the
   `--draft` flag that `submit.draft: true` in `.graphite.yml` would add)
 
