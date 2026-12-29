@@ -392,10 +392,10 @@ explicit-invocation wording live in the skill body and description.
 
 ## Testing
 
-`bats tests/` from the plugin directory. Per-suite descriptions are in the
-reference. If Universal Ctags is missing, `review-ledger.bats` skips the
-dependent cases locally and fails in CI. `review-ledger-ctags.bats` also tests
-long output and failed probes with a fixture on every host.
+Run `bats tests/` from the plugin directory. See the
+[testing reference](references/components-reference.md#testing) for each suite.
+If Universal Ctags or `timeout` is unavailable, dependent ledger cases skip
+locally and fail in CI.
 
 ## Known Limitations
 

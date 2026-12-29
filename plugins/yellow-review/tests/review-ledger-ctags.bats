@@ -4,26 +4,39 @@ bats_require_minimum_version 1.5.0
 load helpers/ledger-repo
 
 setup() {
+  if ! command -v timeout >/dev/null 2>&1; then
+    [ -z "${CI:-}" ] || { echo "timeout is required in CI"; return 1; }
+    skip "timeout is required for the ctags probe"
+  fi
   ledger_repo_init
+  unset RL_CTAGS_STATE CTAGS_VERSION_MODE CTAGS_FIELDS_MODE
   cat >"$BATS_TEST_TMPDIR/bin/ctags" <<'STUB'
 #!/bin/sh
+probe() {
+  printf '%s\n' "$1"
+  case "$2" in
+    ok) return 0 ;;
+    fail)
+      printf '%s\n' "$1" >"$BATS_TEST_TMPDIR/failed-probe"
+      exit 7 ;;
+    long)
+      # An early grep exit breaks the producer's pipe after the match.
+      exec awk 'BEGIN { for (i=0; i<32768; i++) print "another field description after the match" }' ;;
+    *) exit 2 ;;
+  esac
+}
+
 case "$1" in
-  --version) echo 'Universal Ctags' ;;
-  --list-fields) echo 'e end' ;;
+  --version) probe 'Universal Ctags' "${CTAGS_VERSION_MODE:-ok}" ;;
+  --list-fields) probe 'e end' "${CTAGS_FIELDS_MODE:-ok}" ;;
   --options=NONE)
     echo '{"_type":"tag","name":"Admin","line":1,"end":3}'
-    echo '{"_type":"tag","name":"run","scope":"Admin","line":2,"end":3}'
-    exit 0 ;;
+    echo '{"_type":"tag","name":"run","scope":"Admin","line":2,"end":3}' ;;
   *) exit 1 ;;
 esac
-[ "$1" != "$FAIL" ] || exit 7
-if [ "$1" = "$LONG" ]; then
-  # The match comes first. A grep that exits there breaks the producer's
-  # pipe even when the banner and field list are both valid.
-  exec awk 'BEGIN { for (i=0; i<32768; i++) print "another field description after the match" }'
-fi
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/ctags"
+  [ "$(command -v ctags)" = "$BATS_TEST_TMPDIR/bin/ctags" ]
 }
 
 @test "a long ctags banner or field list keeps separate findings at the same line" {
@@ -31,18 +44,25 @@ STUB
   local head findings first
   head=$(commit_all nested)
   findings="[$(finding n.py 3 '{"scope":"Admin"}'), $(finding n.py 3 '{"scope":"Admin.run"}')]"
-  LONG=--list-fields observe "$head" "$findings" | jq -e '.new == 2'
+  CTAGS_FIELDS_MODE=long observe "$head" "$findings" | jq -e '.new == 2'
   first=$(ids)
-  LONG=--version observe "$head" "$findings" | jq -e '.new == 0 and .merged == 2'
+  CTAGS_VERSION_MODE=long observe "$head" "$findings" | jq -e '.new == 0 and .merged == 2'
   [ "$(ids)" = "$first" ]
   fold | jq -e '[.findings[] | select(.obs.scope_status == "verified") | .obs.scope]
     | sort == ["Admin", "Admin.run"]'
 }
 
-@test "a failed ctags producer cannot pass setup by printing an early match" {
-  local flag
-  for flag in --version --list-fields; do
-    FAIL="$flag" run -1 bash +o pipefail -c '. "$1" && rl_ctags_usable' _ "$RL"
-    FAIL="$flag" run -1 bash -o pipefail -c '. "$1" && rl_ctags_usable' _ "$RL"
+assert_probe_rejected() {
+  local option
+  for option in +o -o; do
+    rm -f "$BATS_TEST_TMPDIR/failed-probe"
+    run -1 bash "$option" pipefail -c '. "$1" && rl_ctags_usable' _ "$RL"
+    # A missing prerequisite can also return 1 before this producer runs.
+    [ "$(cat "$BATS_TEST_TMPDIR/failed-probe")" = "$1" ]
   done
+}
+
+@test "a failed ctags producer cannot pass setup by printing an early match" {
+  CTAGS_VERSION_MODE=fail assert_probe_rejected 'Universal Ctags'
+  CTAGS_FIELDS_MODE=fail assert_probe_rejected 'e end'
 }
