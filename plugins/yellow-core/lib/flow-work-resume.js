@@ -49,6 +49,7 @@
 
 const { spawnSync } = require('child_process');
 const fs = require('fs');
+const { devNull } = require('os');
 const path = require('path');
 
 const TRAILER_KEY = 'Flow-Work-Step';
@@ -75,8 +76,10 @@ function run(cmd, args, opts = {}) {
   };
 }
 
-function git(args, cwd) {
-  return run('git', args, { cwd });
+function git(args, cwd, opts) {
+  // A replace ref can change an ancestor's message or parents without
+  // moving either tip. Use the original objects throughout the check.
+  return run('git', ['--no-replace-objects', ...args], { cwd, ...opts });
 }
 
 // rev-parse tries other namespaces, even for a fully qualified name. A tag
@@ -437,11 +440,18 @@ function trailerLog(range, separators, cwd) {
   return { values: log.stdout.split(/[\0\n]/) };
 }
 
+function trailerConfig(args, cwd) {
+  // GIT_CONFIG redirects git config alone. Read the same settings as git log.
+  return git(['config', ...args], cwd, {
+    env: { ...process.env, GIT_CONFIG: undefined },
+  });
+}
+
 function readTrailers({ head, base, baseOid }, cwd) {
   if (head === null) return { values: [] }; // unborn branch
   const mb = git(['merge-base', head, baseOid], cwd);
   if (!mb.ok) return { error: `no merge base between HEAD and ${base}` };
-  const separators = git(['config', '--get', 'trailer.separators'], cwd);
+  const separators = trailerConfig(['--get', 'trailer.separators'], cwd);
   if (!separators.ok && (separators.status !== 1 || separators.stderr)) {
     return { error: 'cannot read Git trailer separators' };
   }
@@ -457,8 +467,22 @@ function scanTrailers(range, configured, cwd) {
   const usable = [...configured]
     .filter((char) => !key.includes(char.toLowerCase()))
     .join('');
-  if (usable === configured) return trailerLog(range, `:${usable}`, cwd);
+  if (usable === configured) {
+    // Git formats the key before filtering it. Even an alias with an
+    // unrelated name can turn its own trailer into a Flow-Work-Step.
+    const aliases = trailerConfig(
+      ['--name-only', '--get-regexp', '^trailer\\..*\\.key$'],
+      cwd
+    );
+    if (aliases.status === 1 && !aliases.stderr)
+      return trailerLog(range, `:${usable}`, cwd);
+    if (!aliases.ok || aliases.stderr)
+      return { error: 'cannot read Git trailer aliases' };
+  }
+  return scanStepBlocks(range, configured, usable, cwd);
+}
 
+function scanStepBlocks(range, configured, usable, cwd) {
   // Git decides whether a whole paragraph is a trailer block before it
   // filters keys. Two partial scans can both miss a block with mixed keys.
   const log = git(
@@ -505,11 +529,15 @@ function normalizeField(field, configured, usable) {
 }
 
 function parseStepBlock(message, configured, usable, cwd) {
-  const input = message.replace(/^[a-z0-9-]+[ \t]*.?/gim, (field) =>
-    normalizeField(field, configured, usable)
-  );
-  const parsed = run(
-    'git',
+  const input =
+    configured === usable
+      ? message
+      : message.replace(/^[a-z0-9-]+[ \t]*.?/gim, (field) =>
+          normalizeField(field, configured, usable)
+        );
+  // Parse the stored keys, independent of aliases from the worktree,
+  // shared Git directory, user, system or inherited command line.
+  const parsed = git(
     [
       '-c',
       `trailer.separators=:${usable}`,
@@ -517,7 +545,20 @@ function parseStepBlock(message, configured, usable, cwd) {
       '--parse',
       '--no-divider',
     ],
-    { cwd, input, stdio: 'pipe' }
+    cwd,
+    {
+      input,
+      stdio: 'pipe',
+      env: {
+        ...process.env,
+        GIT_DIR: devNull,
+        GIT_COMMON_DIR: devNull,
+        GIT_CONFIG_GLOBAL: devNull,
+        GIT_CONFIG_NOSYSTEM: '1',
+        GIT_CONFIG_COUNT: '0',
+        GIT_CONFIG_PARAMETERS: '',
+      },
+    }
   );
   if (!parsed.ok || parsed.stderr)
     return { error: 'cannot parse custom step trailers' };

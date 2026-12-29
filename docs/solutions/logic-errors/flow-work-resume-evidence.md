@@ -15,18 +15,39 @@ return success and no trailer. A reader interpreting that as an empty plan would
 repeat work. Conversely, a delimiter byte in another trailer's value could cause
 the old reader to report an extra step.
 
+Replacing an ancestor with `git replace` can change its message and parents
+while both branch tips stay fixed. A different local setting,
+`trailer.fws.key=Flow-Work-Step`, can make Git report an unrelated `fws:`
+trailer as step evidence. An output key with a trailing colon and space can even
+hide the original step.
+
 Stack mode has another ambiguity. Reading a local tip before the PR lookup and
 comparing the response with just that tip can mark an old version done after the
 branch advances. A partial PR row can also look like no match.
 
 ## Verification
 
-`plugins/yellow-core/lib/flow-work-resume.js` asks Git to parse the trailer
-block, giving it a colon alongside the configured separators for that process. A
-separator in any capitalization of the key can split the name before Git
-compares it. For example, `W` splits the standard key but can terminate
-`flow-work-stepW plans/example.md#1`. Reading each spelling separately can lose
-both steps when one paragraph mixes them with an attribution.
+`plugins/yellow-core/lib/flow-work-resume.js` passes `--no-replace-objects` to
+Git for every read, including ancestry checks, merge-base selection and the
+trailer scan. This keeps the original commit range and messages together. Git
+still honors replacement refs outside the helper.
+
+Git applies configured trailer keys before filtering by name. The reader checks
+for these mappings using the same configuration as `git log`. `GIT_CONFIG`
+redirects only `git config`, so the helper omits that variable when reading
+separators and aliases. If any output keys are configured, the reader selects
+messages containing the literal key and parses them with
+`git interpret-trailers` in isolation. Only the separator setting carries over.
+This also prevents an alias in a shared Git directory or an inherited
+command-line setting from rewriting a step. A failed configuration read stops
+the scan.
+
+The reader asks Git to parse the trailer block, giving it a colon alongside the
+configured separators for that process. A separator in any capitalization of the
+key can split the name before Git compares it. For example, `W` splits the
+standard key but can terminate `flow-work-stepW plans/example.md#1`. Reading
+each spelling separately can lose both steps when one paragraph mixes them with
+an attribution.
 
 In this case the reader selects messages containing the key and normalizes
 legacy delimiters in memory. This includes an attribution such as

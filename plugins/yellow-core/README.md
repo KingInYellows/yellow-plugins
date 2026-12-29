@@ -433,6 +433,11 @@ repair that box. For single-branch Graphite work it repeats the check before
 `smart-submit` can replace the last commit message. A failed check or write
 stops that submit unless you already chose to continue after the same error.
 
+The reader checks original commits even when a local Git replacement ref
+changes how the history looks. Only the stored `Flow-Work-Step` key counts.
+For example, configuring `fws` as an alias cannot turn an `fws:` line into
+evidence of a completed task. The reader leaves your Git settings unchanged.
+
 The reader accepts the usual colon and configured Git trailer separators.
 If a separator splits any capitalization of the key, the reader converts
 legacy delimiters in memory and lets Git parse each matching message.
