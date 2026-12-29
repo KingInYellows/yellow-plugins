@@ -1,0 +1,26 @@
+plugins/yellow-review/references/components-reference.md
+  s_27b9a12615b0b9::t_efacc878da51a4 888-890
+plugins/yellow-review/CLAUDE.md
+  s_27b9a12615b0b9::t_6af908f3f58186 395-398
+plugins/yellow-review/README.md
+  s_27b9a12615b0b9::t_6af908f3f58186 23-26,31-33
+  s_27b9a12615b0b9::t_52ce5211abb391 34
+plugins/yellow-review/tests/review-ledger-ctags.bats
+  s_27b9a12615b0b9::t_b803f08dfcb456 7-10,12,15-28,30-31,34,39,47,49,55-61,64-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d8f30c6810cc7e16c4427f6e27bc7141ee042fc3",
+  "prompts": {},
+  "sessions": {
+    "s_27b9a12615b0b9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bf54-0528-7523-b66b-38a261e43f3a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
