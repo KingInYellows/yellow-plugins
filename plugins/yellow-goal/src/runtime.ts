@@ -1422,7 +1422,7 @@ async function runRealPhases(
 
   if (framer.bytesConsumed === 0) {
     // A partial first event is a broken stream, never a zero-event refusal.
-    if (protocol === 'v3') framer.finish();
+    framer.finish();
     if (
       runResult.exitCode === 1 &&
       isEngineStdoutTransportFailure(runResult.stderr)
@@ -1447,18 +1447,16 @@ async function runRealPhases(
         `refusal requires exit 1, received ${String(runResult.exitCode)}`
       );
     }
-    const refusal = validateRealRunRefusal(runResult.stderr);
+    const refusal = validateRealRunRefusal(runResult.stderr, protocol);
     const { approvalId } = refusal;
     if (
       protocol === 'v3' &&
-      (['RUN_VERIFICATION_REJECTED', 'RUN_WORKER_FAILED'].includes(
-        refusal.code
-      ) ||
-        (approvalId !== undefined && !validApprovalId(approvalId)))
+      approvalId !== undefined &&
+      !validApprovalId(approvalId)
     ) {
       throw new GoalEngineError(
         'GOAL_PROTOCOL_INVALID',
-        'invalid target-bound refusal or missing event stream'
+        'invalid target-bound refusal approval ID'
       );
     }
     return {

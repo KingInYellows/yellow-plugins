@@ -89,8 +89,11 @@ pin change, compare `SPEND_EXIT_CLASSES` with the release's `SpendExitClass`
 and `AgentRunFailureClass`, including `success`, `wall-clock` and `engine-error`.
 
 After invalid output the command reports the protocol error and never
-reports success. Errors raised
-after the approved run's process started (`onSpawned`) are never `retryable`.
+reports success. Finish framing before accepting a zero-event refusal.
+Both protocols require events for worker or verification failures. Omit
+an empty optional refusal ID in v2 and reject it in v3.
+Errors raised after the approved run's process started (`onSpawned`) are
+never `retryable`.
 A run that could not be spawned keeps the usual advice. `engineStderr` names the
 engine error code that ends stderr, in our own words (`ENGINE_ERRORS` in
 `src/errors.ts`; update it with the pin). Engine-written stderr text is withheld

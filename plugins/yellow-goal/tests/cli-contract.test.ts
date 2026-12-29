@@ -713,11 +713,49 @@ await import(${JSON.stringify(pathToFileURL(providerFixturePath).href)});`
     expect(knownBody.bundleDir).toBeUndefined();
   });
 
-  it.each(['malformed', 'oversized', 'credential'] as const)(
+  it.each([
+    ['refusal-fragment', 'GOAL_PROTOCOL_TRANSPORT'],
+    ['refusal-fragment-usage', 'GOAL_PROTOCOL_TRANSPORT'],
+    ['refusal-run-code', 'GOAL_PROTOCOL_INVALID'],
+    ['refusal-verification-code', 'GOAL_PROTOCOL_INVALID'],
+  ])('keeps ledger advice for a broken v2 stream (%s)', async (mode, code) => {
+    const { args } = realArgs(mode, path.join(scratch, `mode-${mode}.json`));
+    const result = await runCli(args, { GOAL_GEN_BIN: providerFixturePath });
+    expect(result.exitCode).toBe(1);
+    const body = parseSingleJsonLine(result.stdout);
+    expect(body).toMatchObject({
+      ok: false,
+      error: {
+        code,
+        retryable: false,
+        recoveryAction: expect.stringContaining('Check the spend ledger'),
+      },
+    });
+    expect(body).not.toHaveProperty('outcome');
+    expect(body).not.toHaveProperty('refusalCode');
+  });
+
+  it('keeps usage advice when a v2 argument error has empty stdout', async () => {
+    const { args } = realArgs(
+      'usage',
+      path.join(scratch, 'mode-refusal-usage.json')
+    );
+    const result = await runCli(args, { GOAL_GEN_BIN: providerFixturePath });
+    expect(result.exitCode).toBe(1);
+    expect(parseSingleJsonLine(result.stdout)).toMatchObject({
+      error: {
+        code: 'GOAL_ENGINE_USAGE_ERROR',
+        recoveryAction: expect.stringContaining('invocation and retry'),
+      },
+    });
+  });
+
+  it.each(['empty', 'malformed', 'oversized', 'credential'] as const)(
     'preserves the refusal but omits its approval ID (%s)',
     async (mode) => {
       const secret = randomUUID();
       const approvalId = {
+        empty: '',
         malformed: 'not-an-approval',
         oversized: 'x'.repeat(190) + secret,
         credential: secret,
@@ -1165,7 +1203,7 @@ describe('run-target-bound validation boundaries', () => {
     }
   );
 
-  it.each(['refusal-run-code', 'refusal-bad-approval'])(
+  it.each(['refusal-run-code', 'refusal-bad-approval', 'refusal-empty-id'])(
     'rejects an unusable v3 refusal (%s)',
     async (mode) => {
       const result = await runCli(targetArgs(mode).args, targetEnv);

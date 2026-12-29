@@ -1703,7 +1703,8 @@ describe('real-run stream validation', () => {
             message: 'approval file is missing',
           },
         })}\n`
-      )
+      ),
+      'v2'
     );
     expect(unread.approvalId).toBeUndefined();
     expect(unread.code).toBe('APPROVAL_MISSING');
@@ -1716,7 +1717,8 @@ describe('real-run stream validation', () => {
             approvalId,
           },
         })}\n`
-      )
+      ),
+      'v2'
     );
     expect(read.approvalId).toBe(approvalId);
     expectGoalError(
@@ -1730,7 +1732,8 @@ describe('real-run stream validation', () => {
                 approvalId: '',
               },
             })}\n`
-          )
+          ),
+          'v3'
         ),
       'GOAL_PROTOCOL_INVALID'
     );
@@ -1745,7 +1748,8 @@ describe('real-run stream validation', () => {
                 bundleDir: '/evidence/bundle',
               },
             })}\n`
-          )
+          ),
+          'v2'
         ),
       'GOAL_PROTOCOL_INVALID'
     );

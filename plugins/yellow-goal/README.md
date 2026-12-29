@@ -58,6 +58,11 @@ and money was spent. Check the ledger and bundle before seeking a new approval.
 Error reports omit oversized run identifiers to avoid disclosing fragments of
 sensitive values.
 
+An incomplete first event or a worker or verification failure with no event
+stream leaves spend uncertain. Check the ledger even if no spend was shown.
+A scratch run can still report a genuine refusal when its optional approval
+ID is empty. The bridge omits that ID from the report.
+
 This plugin spawns the engine's version, capabilities (v2 or v3),
 request-create, request-validate, stub `run --executor stub --protocol v2`,
 manifest and approved `run` operations with `agx-claude-code`.

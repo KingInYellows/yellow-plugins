@@ -1330,10 +1330,13 @@ export interface ValidatedRealRefusal {
 
 /**
  * A refusal is one structured stderr error and no stdout events. `approvalId`
- * is present only when the engine read a valid approval (R6); both shapes
- * are accepted. A bundle path on the error is rejected.
+ * is present only when the engine read a valid approval (R6). Ignore an
+ * empty optional v2 ID. A terminal outcome requires a stream on both protocols.
  */
-export function validateRealRunRefusal(stderr: Buffer): ValidatedRealRefusal {
+export function validateRealRunRefusal(
+  stderr: Buffer,
+  protocol: 'v2' | 'v3'
+): ValidatedRealRefusal {
   const parsed = parseSingleJsonObject(
     stderr,
     'stderr',
@@ -1351,8 +1354,13 @@ export function validateRealRunRefusal(stderr: Buffer): ValidatedRealRefusal {
   if (hasBundleField(errorField)) {
     invalid('refusal must not carry a bundle path');
   }
+  if (code === 'RUN_WORKER_FAILED' || code === 'RUN_VERIFICATION_REJECTED') {
+    invalid('missing event stream for an approved run outcome');
+  }
   const approvalId = errorField['approvalId'];
-  if (approvalId === undefined) return { code, message };
+  if (approvalId === undefined || (protocol === 'v2' && approvalId === '')) {
+    return { code, message };
+  }
   if (!isNonEmptyString(approvalId)) {
     invalid('refusal approvalId must be a nonempty string when present');
   }

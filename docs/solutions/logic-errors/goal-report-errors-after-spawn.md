@@ -24,7 +24,20 @@ quoting can otherwise hide part of a credential.
 
 Refusals with no events take a separate reporting path. Only show an
 approval ID if it has the expected UUID form and redaction leaves it
-unchanged. Keep the refusal outcome even if the v2 ID is unusable.
+unchanged. Keep the refusal outcome if its optional v2 ID is an empty or
+otherwise unusable string. A supplied v3 ID still has to be valid.
+
+### Check that stdout was empty
+
+The framer counts consumed bytes only after a complete line. A partial first
+event also leaves that counter at zero. Call `framer.finish()` before reading
+stderr as a refusal or an argument error. Otherwise a broken stream can
+produce advice to retry an approval that may have been used.
+
+The engine writes `RUN_WORKER_FAILED` and `RUN_VERIFICATION_REJECTED` after
+approval consumption. Without the corresponding event stream, report a
+protocol error and direct the operator to the ledger. A genuine refusal,
+including cancellation before consumption, can have empty stdout.
 
 ## What to preserve
 

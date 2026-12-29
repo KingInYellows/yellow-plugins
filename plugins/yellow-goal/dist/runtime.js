@@ -907,8 +907,7 @@ async function runRealPhases(deps, input, scratchDir, lifecycle, approvedRun) {
     };
     if (framer.bytesConsumed === 0) {
         // A partial first event is a broken stream, never a zero-event refusal.
-        if (protocol === 'v3')
-            framer.finish();
+        framer.finish();
         if (runResult.exitCode === 1 &&
             (0, provider_protocol_js_1.isEngineStdoutTransportFailure)(runResult.stderr)) {
             throw new errors_js_1.GoalEngineError('GOAL_PROTOCOL_TRANSPORT', 'engine reported stdout transport failure before any event');
@@ -925,12 +924,12 @@ async function runRealPhases(deps, input, scratchDir, lifecycle, approvedRun) {
         if (runResult.exitCode !== 1) {
             throw new errors_js_1.GoalEngineError('GOAL_PROTOCOL_INVALID', `refusal requires exit 1, received ${String(runResult.exitCode)}`);
         }
-        const refusal = (0, provider_protocol_js_1.validateRealRunRefusal)(runResult.stderr);
+        const refusal = (0, provider_protocol_js_1.validateRealRunRefusal)(runResult.stderr, protocol);
         const { approvalId } = refusal;
         if (protocol === 'v3' &&
-            (['RUN_VERIFICATION_REJECTED', 'RUN_WORKER_FAILED'].includes(refusal.code) ||
-                (approvalId !== undefined && !(0, target_protocol_js_1.validApprovalId)(approvalId)))) {
-            throw new errors_js_1.GoalEngineError('GOAL_PROTOCOL_INVALID', 'invalid target-bound refusal or missing event stream');
+            approvalId !== undefined &&
+            !(0, target_protocol_js_1.validApprovalId)(approvalId)) {
+            throw new errors_js_1.GoalEngineError('GOAL_PROTOCOL_INVALID', 'invalid target-bound refusal approval ID');
         }
         return {
             ...base,

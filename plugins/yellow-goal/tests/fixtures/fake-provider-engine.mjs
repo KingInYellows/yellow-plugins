@@ -863,6 +863,10 @@ async function handleRealRun() {
       message: 'approval file is missing',
     };
     exitCode = 1;
+  } else if (mode === 'refusal-usage' || mode === 'refusal-fragment-usage') {
+    if (mode === 'refusal-fragment-usage') await writeOut('{"type":"run.start"');
+    stderrError = { code: 'USAGE_ERROR', message: 'invalid argument' };
+    exitCode = 2;
   } else if (mode === 'refusal-known') {
     stderrError = {
       code: 'APPROVAL_CONSUMED',
@@ -874,11 +878,18 @@ async function handleRealRun() {
     // A run code without events is a lost stream, not a refusal.
     stderrError = { code: 'RUN_WORKER_FAILED', message: 'worker failed' };
     exitCode = 1;
-  } else if (mode === 'refusal-bad-approval') {
+  } else if (mode === 'refusal-verification-code') {
+    stderrError = {
+      code: 'RUN_VERIFICATION_REJECTED',
+      message: 'verification rejected the candidate',
+      approvalId,
+    };
+    exitCode = 1;
+  } else if (mode === 'refusal-bad-approval' || mode === 'refusal-empty-id') {
     stderrError = {
       code: 'APPROVAL_CONSUMED',
       message: 'approval was already consumed',
-      approvalId: 'invalid',
+      approvalId: mode === 'refusal-empty-id' ? '' : 'invalid',
     };
     exitCode = 1;
   } else if (mode === 'double-spend') {
