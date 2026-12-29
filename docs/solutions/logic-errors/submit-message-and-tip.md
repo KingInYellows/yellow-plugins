@@ -105,11 +105,11 @@ same line. An ordered list interrupting prose starts at one. Later list items
 can use other numbers. Expand tabs to four-column stops before measuring
 indentation. Measure each line before deciding whether it continues a paragraph.
 Walk list and quote markers in order, keeping list indentation local to each
-quote. A closing fence uses the same list indentation as its opener. A generic
-HTML block ends when its quote or list item ends. An outdented blockquote starts
-a separate paragraph even if the quote depth is unchanged. Only a valid inline
-tag can hide brackets inside an attribute. In `<foo [ref]>`, the reference can
-still resolve to a link.
+quote. Measure each list margin at its own quote depth. A closing fence uses the
+same list indentation as its opener. A generic HTML block ends when its quote or
+list item ends. An outdented blockquote starts a separate paragraph even if the
+quote depth is unchanged. Only a valid inline tag can hide brackets inside an
+attribute. In `<foo [ref]>`, the reference can still resolve to a link.
 
 In a standalone `<pre>` block, Markdown can resume at the first literal `</pre>`
 in an attribute. The rendered HTML still treats that text as part of the

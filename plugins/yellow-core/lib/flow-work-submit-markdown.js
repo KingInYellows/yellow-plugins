@@ -358,31 +358,31 @@ function readExampleText(state, line) {
   if (/<\/pre>/i.test(line)) state.raw = '';
 }
 
-const itemColumn = (state) => state.levels[0]?.at(-1) || 0;
+const itemColumn = (state, depth = 0) => state.levels[depth]?.at(-1) || 0;
 
 // Inside a literal block, strip the enclosing markers only. Its
 // contents cannot start another list or change the active column.
-function literalLine(line, column, depth) {
-  const expanded = expandIndent(line);
-  if (!expanded.startsWith(' '.repeat(column))) return null;
-  let rest = expanded.slice(column);
-  for (let i = 0; i < depth; i++) {
+function literalLine(line, state, depth) {
+  let rest = expandIndent(line);
+  for (let i = 0; ; i++) {
+    const column = itemColumn(state, i);
+    if (!rest.startsWith(' '.repeat(column))) return null;
+    rest = rest.slice(column);
+    if (i === depth) return rest;
     const marker = /^ {0,3}> ?/.exec(rest);
     if (!marker) return null;
     rest = rest.slice(marker[0].length);
   }
-  return rest;
 }
 
 // A generic block ends at a blank line or when its list or quote ends.
 // Read tags together so a wrapped attribute cannot release a nested
 // example. Check for comment closure on each raw line.
-function readContainer(state, lines, start, depth) {
-  const column = itemColumn(state);
+function readContainer(state, lines, start, depth, body) {
   let end = start;
   const parts = [];
   while (end < lines.length) {
-    const line = literalLine(lines[end], end === start ? 0 : column, depth);
+    const line = end === start ? body : literalLine(lines[end], state, depth);
     if (line === null || blank(line)) break;
     if (scanCommentsAndExamples(line)) return null;
     parts.push(line);
@@ -398,8 +398,8 @@ function readContainer(state, lines, start, depth) {
 // Leaving the item ends its fence. Reprocess the outdented line in
 // its own container, since it can itself open a new example.
 function readFence(state, first, start) {
-  const line = literalLine(first, itemColumn(state), 0);
-  if (line === null && !blank(first)) {
+  const line = literalLine(first, state, state.fenceDepth);
+  if (line === null && (state.fenceDepth || !blank(first))) {
     state.fence = '';
     return start;
   }
@@ -415,8 +415,17 @@ function readExample(state, lines, start) {
   const depth = quoteDepth(quoteMarker(first));
   const body = continuation(first, depth);
   state.raw = rawBlock(state.raw, state.html, body, state.paragraph);
-  if (state.raw === 'block') return readContainer(state, lines, start, depth);
+  if (state.raw === 'block')
+    return readContainer(state, lines, start, depth, body);
 
+  state.fence = nextFence('', body, state.html);
+  if (state.fence) {
+    state.fenceDepth = depth;
+    state.raw = '';
+    state.html = '';
+    state.paragraph = false;
+    return start + 1;
+  }
   const end = paragraphEnd(lines, start, state, depth);
   const text = paragraphText(lines, start, end, depth);
   // An inline code element can outlive a paragraph, but Markdown still
@@ -427,14 +436,7 @@ function readExample(state, lines, start) {
     scanCommentsAndExamples(text)
   )
     return null;
-  state.fence = nextFence('', text, state.html);
-  if (state.fence) {
-    state.raw = '';
-    state.html = '';
-    state.paragraph = false;
-  } else {
-    readExampleText(state, text);
-  }
+  readExampleText(state, text);
   return end;
 }
 
