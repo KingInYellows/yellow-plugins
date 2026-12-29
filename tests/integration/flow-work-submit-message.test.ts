@@ -122,6 +122,27 @@ describe('the submit option and message contract', () => {
       ).toBe(visible);
   });
 
+  it('ignores comment openers in closed inline code only', () => {
+    for (const [before, visible] of [
+      ['Document the `<!--` delimiter.', true],
+      ['Use ``one ` <!--`` or `<!--`.', true],
+      ['<!-- closed --> then `<!--`', true],
+      ['Word `<!--` then <!-- real', false],
+      ['An unmatched ` followed by <!--', false],
+      ['An unmatched `` then <!--`', false],
+      ['Escaped \\`<!--`', false],
+      ['`sample` <!-- real `comment`', false],
+      ['`<!--` <!-- closes\n--> then `<!--`', true],
+    ] as const)
+      expect(
+        matchesMessage(
+          'fix: a\n\n' + before + '\nCloses ENG-123',
+          'Closes ENG-123'
+        ),
+        before
+      ).toBe(visible);
+  });
+
   it('requires the final directive outside HTML examples and comments', () => {
     for (const [before, visible] of [
       ['<!-- draft', false],

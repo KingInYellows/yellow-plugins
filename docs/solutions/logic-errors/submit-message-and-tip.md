@@ -52,8 +52,18 @@ labels and destinations, including named references to Linear issues. A closing
 fence can have trailing spaces or tabs. A nonbreaking space can leave the line
 inside the example. Only the literal approved line can pass. Open fences, HTML
 comments, raw text, declarations, processing instructions and CDATA can hide
-that line. An ID alone in ordinary prose can remain. This check cannot predict
-every way an external service might link an issue.
+that line. A literal `<!--` within a closed inline code span on the same line
+does not start a comment. An ID alone in ordinary prose can remain. This check
+cannot predict every way an external service might link an issue.
+
+## Check the message Git actually saved
+
+A successful draft check covers only the input. With
+[`commit.cleanup=strip`](https://git-scm.com/docs/git-commit#Documentation/git-commit.txt---cleanupmode)
+and `core.commentChar=C`, a commit from a file can lose the `Closes` line but
+retain a following `Flow-Work-Step` trailer. Inspect the saved message and run
+the committed check on the reviewed new tip with the original decision before
+submitting. Stop if the saved directive differs.
 
 ## Preserve trailer placement
 

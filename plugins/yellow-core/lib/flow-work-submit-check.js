@@ -109,6 +109,38 @@ function htmlTerminator(text) {
   return '';
 }
 
+// Skip only closed inline spans. An unmatched run is literal text. The
+// last position for each width avoids rescanning the rest of a long line
+// for every unmatched opener. A closer inside a span cannot be escaped.
+function commentTerminator(text) {
+  if (!text.includes('<!--')) return '';
+  const last = new Map();
+  for (const mark of text.matchAll(/`+/g)) last.set(mark[0].length, mark.index);
+  const tokens = /\\[\\`<]|`+|<!--/g;
+  let token;
+  while ((token = tokens.exec(text))) {
+    const [value] = token;
+    if (value === '<!--') {
+      const close = text.indexOf('-->', tokens.lastIndex);
+      if (close === -1) return '-->';
+      tokens.lastIndex = close + 3;
+    } else if (value[0] === '`' && last.get(value.length) > token.index) {
+      tokens.lastIndex = afterCodeSpan(text, tokens.lastIndex, value.length);
+    }
+  }
+  return '';
+}
+
+function afterCodeSpan(text, start, width) {
+  const runs = /`+/g;
+  runs.lastIndex = start;
+  let mark;
+  while ((mark = runs.exec(text))) {
+    if (mark[0].length === width) return runs.lastIndex;
+  }
+  return start;
+}
+
 function nextHtmlEnd(end, line) {
   let text = line.toLowerCase();
   const close = end || htmlTerminator(text);
@@ -117,7 +149,7 @@ function nextHtmlEnd(end, line) {
     if (at === -1) return close;
     text = text.slice(at + close.length);
   }
-  return text.lastIndexOf('<!--') > text.lastIndexOf('-->') ? '-->' : '';
+  return commentTerminator(text);
 }
 
 // The requested line must be visible. Examples in a comment or raw HTML

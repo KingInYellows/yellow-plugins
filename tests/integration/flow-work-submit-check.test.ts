@@ -278,6 +278,26 @@ describe('Linear decisions and trailer placement', () => {
     expect(check(args('draft', 'none'), message)).toEqual({ status: 'OK' });
   });
 
+  it('rechecks the actual commit when Git cleanup drops the approved directive', () => {
+    const message = `${LINK}\n\n${STEPS}\n`;
+    git('config', 'commit.cleanup', 'strip');
+    git('config', 'core.commentChar', 'C');
+    expect(check(args('draft', 'closes', 'ENG-123'), message)).toEqual({
+      status: 'OK',
+    });
+    const file = join(repo, 'message.txt');
+    writeFileSync(file, message);
+    git('commit', '-q', '--allow-empty', '-F', file);
+    tip = git('rev-parse', 'HEAD');
+    const stored = git('log', '-1', '--format=%B');
+    expect(stored).not.toContain('Closes ENG-123');
+    expect(stored).toContain(STEPS);
+    expect(check(args('committed', 'closes', 'ENG-123'))).toEqual({
+      status: 'STOP',
+      reason: 'linear-line',
+    });
+  });
+
   it('rejects a duplicate even if the final line is correct', () => {
     expect(
       check(args('draft', 'closes', 'ENG-123'), `${LINK}\n\nCloses ENG-123`)

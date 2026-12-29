@@ -243,6 +243,12 @@ node "$core/lib/flow-work-submit-check.js" draft --tip "$before" --trunk main \
   --linear-line feat/ENG-123-login closes ENG-123 < message.txt
 ```
 
+Draft mode checks the input before Git cleans up the message. For example,
+with `commit.cleanup=strip` and `core.commentChar=C`, Git can remove the
+`Closes` line and keep the step trailers. If cleanup or a hook may change
+the message, review the saved commit and run `committed` with its approved
+tip and the same decision before submitting.
+
 ```sh
 node "$core/lib/flow-work-submit-check.js" committed --tip "$approved" --trunk main \
   --linear-line feat/ENG-123-login none
