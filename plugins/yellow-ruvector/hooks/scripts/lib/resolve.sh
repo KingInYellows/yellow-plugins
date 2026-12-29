@@ -140,31 +140,55 @@ _ruvector_any_clean() {
   return 1
 }
 
-# ruvector_heal_store <project-root>
+# Run only the metadata test under SessionStart's portable watcher.
+# A timeout following a link must never look like a dangling link.
+ruvector_store_test() {
+  local budget="$1"
+  shift
+  if [ -n "$budget" ]; then
+    # Bash 3.2 can report a cancelled watcher on the next command.
+    # Isolate the job and return only its status to the hook.
+    ( TIMEOUT_CMD='' run_budgeted "$budget" test "$@" ) 2>/dev/null
+  else
+    test "$@"
+  fi
+}
+
+# ruvector_heal_store <project-root> [probe-seconds]
 # In a linked git worktree whose .ruvector is missing (or a dangling
 # symlink), link it to the main checkout's store — the shared-store contract
 # yellow-core's worktree-manager sets up at creation. Never replaces a real
 # directory or file (it may hold per-worktree data); warns instead. No-op for
 # ordinary checkouts, non-git dirs, and git < 2.31 (no --path-format).
-# Always returns 0; diagnostics go to stderr.
+# A failed probe returns 124 to SessionStart. The launcher sets no budget.
 ruvector_heal_store() {
-  local root="${1:-}" target common gitdir main
+  local root="${1:-}" budget="${2:-}" target common gitdir main
   [ -n "$root" ] || return 0
   target="${root}/.ruvector"
   # A linked worktree's .git is a FILE; ordinary checkouts skip here with
   # zero subprocesses.
   [ -f "${root}/.git" ] || return 0
-  [ -L "$target" ] && [ -e "$target" ] && return 0
+  if [ -L "$target" ]; then
+    ruvector_store_test "$budget" -e "$target" && return 0
+    [ "$?" -eq 1 ] || return 124
+  fi
   common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
   gitdir=$(git -C "$root" rev-parse --path-format=absolute --git-dir 2>/dev/null) || return 0
   [ -n "$common" ] && [ -n "$gitdir" ] && [ "$common" != "$gitdir" ] || return 0
   # The main worktree as git reports it: never the parent of a bare repo or
   # of a --separate-git-dir common dir.
   main=$(ruvector_main_worktree "$root") || return 0
-  [ "$main" != "$root" ] && [ -d "${main}/.ruvector" ] || return 0
-  if [ -e "$target" ] && [ ! -L "$target" ]; then
+  [ "$main" != "$root" ] || return 0
+  ruvector_store_test "$budget" -d "${main}/.ruvector" || {
+    [ "$?" -eq 1 ] && return 0
+    return 124
+  }
+  if ruvector_store_test "$budget" -e "$target"; then
+    [ -L "$target" ] && return 0
     printf '[ruvector] Warning: %s is a non-symlink path diverged from the shared store %s/.ruvector — merge or relink manually\n' "$target" "$main" >&2
     return 0
+  elif [ "$?" -ne 1 ]; then
+    return 124
   fi
   # -sfn also heals a dangling symlink (plain ln -s fails with EEXIST).
   ln -sfn "${main}/.ruvector" "$target" 2>/dev/null \

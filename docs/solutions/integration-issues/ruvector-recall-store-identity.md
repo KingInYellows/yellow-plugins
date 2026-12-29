@@ -71,20 +71,24 @@ test. Check the ranges of the GNU month, day and time fields even when `stat`
 exits successfully. Verify the 32-bit CRC range and the exact input byte count
 from `cksum`. Bash needs the C locale to count bytes in a UTF-8 path.
 
-SessionStart resolves each physical directory for co-edit validation under a 0.2
-second limit. The detached sweep and recall use that same validated store. An
-absent or rejected store stays quiet. A timed-out lookup skips both jobs and
-emits the identity warning. The later key check revalidates the path. Use
-builtins for each bounded lookup. The separate link check replaces its process
-with `readlink` when needed. Apply timeouts to `stat` and `cksum` directly.
-Without `pgrep`, the portable watchdog can stop a shell function while a child
-utility keeps running.
+SessionStart limits each store existence check that follows a link and each
+physical directory lookup to 0.2 seconds. Apply the deadline to the read before
+deciding whether a worktree link is dangling. A timeout leaves that link alone.
+The link operation itself and the launcher's checks are unchanged. The detached
+sweep checks its own session directory. An absent or rejected store stays quiet.
+A timed-out probe skips both jobs and emits the identity warning. The later key
+check revalidates the path. Use builtins for each bounded lookup. The separate
+link check replaces its process with `readlink` when needed. Apply timeouts to
+`stat` and `cksum` directly. Without `pgrep`, the portable watchdog can stop a
+shell function while a child utility keeps running.
 
 During refresh, place the watchdog's private directories under the validated
-recall cache. If `TMPDIR` names the checkout, creating them there would change
-the store parent's timestamps between snapshots. A simultaneous ordinary store
-write would then look like a swap. The CLI keeps the caller's `TMPDIR`. The
-separate refresh stamp mtime check keeps its existing behavior.
+recall cache. The concurrent cleanup job keeps its own temporary directories
+inside the session directory after confirming its physical path. If either job
+used a checkout-root `TMPDIR`, cleanup could change the store parent's
+timestamps between snapshots. A simultaneous ordinary store write would then
+look like a swap. The CLI keeps the caller's `TMPDIR`. The separate refresh
+stamp mtime check keeps its existing behavior.
 
 GNU `stat` emits UTC text with nine fractional digits. BSD `stat` emits
 fractional epoch seconds. The persistent key requires a positive birth time on

@@ -198,7 +198,9 @@ coedit_resolve_dir() {
 coedit_store_dir() {
   local root="${1:-}" phys rroot main
   local budget="${2:-}"
-  [ -n "$root" ] && [ -d "${root}/.ruvector" ] || return 1
+  # The physical cd also checks the directory. An earlier -d would
+  # follow the same link before the SessionStart watchdog is running.
+  [ -n "$root" ] || return 1
   phys=$(coedit_resolve_dir "${root}/.ruvector" "$budget") || return
   rroot=$(coedit_resolve_dir "$root" "$budget") || return
   if [ "$phys" != "${rroot}/.ruvector" ]; then
@@ -619,10 +621,11 @@ coedit_shard() {
 # Keep the one store check inside this function, before any deletion.
 coedit_session_store() {
   local store sdir
-  store=$(coedit_store_dir "${1:-}" "$2") || return
+  # Keep watcher diagnostics inside the lookup. Redirecting this whole
+  # function would leave a saved stderr open in the detached sweep.
+  store=$(coedit_store_dir "${1:-}" "$2" 2>/dev/null) || return
   printf '%s' "$store"
   sdir="${store}/coedit-sessions"
-  [ -d "$sdir" ] && [ ! -L "$sdir" ] || return 0
   # POSIX-only primaries (no -mindepth/-maxdepth/-delete): the top level
   # of $sdir, regular session files older than 7 days.
   # Detached and time-bounded: a huge or slow session dir must never delay
@@ -634,7 +637,11 @@ coedit_session_store() {
   # Each candidate is deleted only under its per-session lock (the one
   # coedit_record holds) after its age is checked again, so a session that
   # was resumed and rewritten after `find` listed it is never removed.
-  ( CDPATH= cd -P -- "$sdir" 2>/dev/null && [ "$(pwd -P)" = "$sdir" ] || exit 0
+  ( [ -d "$sdir" ] && [ ! -L "$sdir" ] || exit 0
+    CDPATH= cd -P -- "$sdir" 2>/dev/null && [ "$(pwd -P)" = "$sdir" ] || exit 0
+    # A checkout-root TMPDIR would change the store parent's timestamps
+    # during recall. Keep the sweep's watches under this checked directory.
+    _RUVECTOR_WATCH_DIR=.
     SECONDS=0
     # A full listing gets 3s. If it times out (a huge or slow dir), the next
     # 2s go to one random name shard (session ids are [A-Za-z0-9._-], never a leading dot; -name

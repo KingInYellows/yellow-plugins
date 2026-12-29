@@ -28,23 +28,28 @@ CWD=$(printf '%s' "$INPUT" | jq -r '.cwd // ""' 2>/dev/null) || CWD=""
 PROJECT_DIR=$(ruvector_resolve_root "${CWD:-${CLAUDE_PROJECT_DIR:-$PWD}}")
 RUVECTOR_DIR="${PROJECT_DIR}/.ruvector"
 
+recall_identity_warning() {
+  printf '%s\n' '[ruvector] store identity unavailable, skipping cached recall and refresh' >&2
+}
+
 # Worktree store-heal: a linked worktree whose .ruvector is missing gets a
 # symlink to the main checkout's store (see ruvector_heal_store). The MCP
 # launcher (scripts/start-ruvector.sh) runs the same heal before the server
 # starts, so this is a second chance for worktrees created mid-session.
-ruvector_heal_store "$PROJECT_DIR"
-
-# Exit silently if ruvector is not initialized in this project
-if [ ! -d "$RUVECTOR_DIR" ]; then
+# Keep the link operation itself outside the watchdog. A missing store
+# stays quiet. On an inconclusive check, avoid touching the store again.
+ruvector_heal_store "$PROJECT_DIR" "$RUVECTOR_RECALL_KEY_BUDGET" || {
+  recall_identity_warning
   json_exit
-fi
+}
+ruvector_store_test "$RUVECTOR_RECALL_KEY_BUDGET" -d "$RUVECTOR_DIR" || {
+  if [ "$?" -ne 1 ]; then recall_identity_warning; fi
+  json_exit
+}
 
 # Drop co-edit session state older than 7 days (lib/coedit.sh).
 # shellcheck source=lib/coedit.sh
 . "$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/coedit.sh"
-recall_identity_warning() {
-  printf '%s\n' '[ruvector] store identity unavailable, skipping cached recall and refresh' >&2
-}
 # Use the same validated physical path for the sweep and the first key.
 # Missing or rejected stores stay quiet. A timed-out probe is diagnostic.
 STORE_DIR=$(coedit_session_store "$PROJECT_DIR" "$RUVECTOR_RECALL_KEY_BUDGET") || {

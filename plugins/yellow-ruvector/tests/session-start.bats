@@ -283,6 +283,49 @@ check_cold_then_warm() {
   done
 }
 
+@test "a slow store existence check warns once and allows without healing or refreshing" {
+  make_worktree slow-probe
+  seed_warm_recall
+  local link="$PROJECT_ROOT/wt/.ruvector" root start
+  export MOCK_BIN PROJECT_ROOT PROBE_PATH PROBE_FLAG
+  # Cover the initial directory check and both kinds of worktree probe.
+  # Stall the builtin itself, before any physical path lookup.
+  cat > "$MOCK_BIN/stall" <<'SH'
+probe() {
+  if [[ "$*" == *"$PROBE_FLAG $PROBE_PATH"* ]]; then
+    echo hit >> "$MOCK_BIN/probes"
+    exec sleep 3
+  fi
+}
+function [ { probe "$@"; builtin [ "$@"; }
+test() { probe "$@"; builtin test "$@"; }
+SH
+  for kind in direct missing linked; do
+    root=$PROJECT_ROOT
+    PROBE_FLAG=-d PROBE_PATH=$RUVECTOR_DIR
+    if [ "$kind" != direct ]; then root="$PROJECT_ROOT/wt"; fi
+    if [ "$kind" = linked ]; then
+      ln -s "$RUVECTOR_DIR" "$link"
+      PROBE_FLAG=-e PROBE_PATH=$link
+    fi
+    : > "$MOCK_BIN/probes"
+    start=$(now_ms)
+    BASH_ENV="$MOCK_BIN/stall" run --separate-stderr run_hook '{}' "$root"
+    [ "$status" -eq 0 ]
+    [ "$(( $(now_ms) - start ))" -lt 1500 ]
+    [ "$(cat "$MOCK_BIN/probes")" = hit ]
+    [ "$stderr" = '[ruvector] store identity unavailable, skipping cached recall and refresh' ]
+    jq -es '. == [{"continue":true,"permission":"allow"}]' <<<"$output"
+    if [ "$kind" = linked ]; then
+      [ "$(readlink "$link")" = "$RUVECTOR_DIR" ]
+    else
+      [ ! -e "$link" ] && [ ! -L "$link" ]
+    fi
+    cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"
+    [ "$(cat "$RECALL_STAMP")" = stale ]
+  done
+}
+
 @test "a stalled initial store lookup is bounded and never repeated for pruning" {
   seed_warm_recall
   export PROJECT_ROOT MOCK_BIN BASH_ENV="$BATS_TEST_TMPDIR/slow-initial"
@@ -463,6 +506,43 @@ SH
   [ "$status" -eq 0 ]
   [ -z "$stderr" ]
   [ "$(cat "$PROJECT_ROOT/.ruvector/current")" = updated ]
+  jq -e '.results[0].content == "updated"' "$RECALL_CACHE"
+}
+
+@test "a portable cleanup watcher overlapping a store write leaves checkout timestamps alone" {
+  export MOCK_BIN PROJECT_ROOT TMPDIR="$PROJECT_ROOT" RUVECTOR_RECALL_REFRESH_SECS=3
+  mkdir "$RUVECTOR_DIR/coedit-sessions"
+  for cmd in timeout gtimeout; do
+    printf '#!/bin/sh\nexit 1\n' > "$MOCK_BIN/$cmd"
+    chmod +x "$MOCK_BIN/$cmd"
+  done
+  # Hold the first session listing until recall writes to the store.
+  # Its watcher is then removed before the next listing releases recall.
+  cat > "$MOCK_BIN/find" <<'SH'
+#!/bin/sh
+if [ -e "$MOCK_BIN/listing" ]; then
+  : > "$MOCK_BIN/overlap"
+else
+  : > "$MOCK_BIN/listing"
+  for i in $(seq 1 100); do [ -e "$MOCK_BIN/wrote" ] && exit 0; sleep 0.02; done
+  exit 1
+fi
+SH
+  chmod +x "$MOCK_BIN/find"
+  make_ruvector_stub 'set -e
+    [ "$TMPDIR" = "$PROJECT_ROOT" ]
+    echo written > .ruvector/new-entry
+    : > "$MOCK_BIN/wrote"
+    for i in $(seq 1 100); do [ -e "$MOCK_BIN/overlap" ] && break; sleep 0.02; done
+    [ -e "$MOCK_BIN/overlap" ]
+    cat "$MOCK_BIN/recall.json"'
+  seed_warm_recall
+  recall_json updated 0.9 > "$MOCK_BIN/recall.json"
+  run --separate-stderr run_hook_and_wait_for_refresh '{}'
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  [ -e "$MOCK_BIN/overlap" ]
+  [ "$(cat "$RUVECTOR_DIR/new-entry")" = written ]
   jq -e '.results[0].content == "updated"' "$RECALL_CACHE"
 }
 
