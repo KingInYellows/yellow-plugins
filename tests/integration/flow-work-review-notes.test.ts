@@ -181,11 +181,29 @@ describe('flow-work-review-notes', () => {
     for (const example of [
       '- ```sh\n  echo ok\n  ```',
       '1. ~~~md\n   example\n   ~~~',
+      '10. ```sh\n    echo ok\n    ```',
+      '  - ~~~md\n    example\n       ~~~',
+      '10.\t```sh\n\techo ok\n\t```',
     ]) {
       setPr({ body: `${example}\n\n## Review notes\n\nstale` });
       for (const args of [[], ['--clear']])
         expect(helper('preview', ...args).first).toMatch(/unmarked/);
     }
+    expect(edits()).toBe(0);
+  });
+
+  it('updates only the managed block between a list fence and another example', () => {
+    const before = '- task\n  - ```sh\n    echo ok\n    ```\n\n';
+    const after = '\n\n```text\n' + block('example') + '\n```\n';
+    const body = before + block('old') + after;
+    expect(apply(body, 'new')).toBe(before + block('new') + after);
+    expect(apply(body, null)).toBe(before + after.slice(2));
+  });
+
+  it('treats a dedented fence as a new opener after leaving a list', () => {
+    setPr({ body: '- ```sh\n  example\n```' });
+    expect(helper('preview').first).toMatch(/fence/);
+    expect(helper('preview', '--clear').first).toMatch(/fence/);
     expect(edits()).toBe(0);
   });
 

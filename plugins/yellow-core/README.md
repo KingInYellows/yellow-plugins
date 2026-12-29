@@ -32,7 +32,7 @@ skills from Claude command wrappers. See
 | `/flow:pick-next-shell` | Pick the lowest-numbered shell whose `depends_on` are archived in `plans/complete/`, expand it, and halt for a fresh `/flow:work` session; reports cycles and the terminal state |
 | `/flow:expand-shell` | Expand one shell into a concrete `- [ ]` checkbox plan in `plans/`, verifying `Consumes` against the live codebase and deleting the shell only after approval |
 | `/flow:plan`       | Transform feature descriptions into structured plans; carries settled decisions forward and stops when research invalidates one; stack decomposition uses `gt-stack-plan` on `READY_GRAPHITE` with tooling confirmed and `stack-decompose` otherwise |
-| `/flow:work`       | Execute work plans systematically; resumes a partly done plan, with or without Graphite (stack-mode resume needs a ready provider). Ticked items: one whose branch was deleted is skipped automatically once its PR is verified merged, otherwise it asks whether to re-execute or skip it. Unticked items: one whose open PR matches its branch, base and tip is skipped; a merged PR whose branch was deleted and whose head this checkout built asks whether to mark it done or rebuild it; a branch with no PR stops reconciliation; an item with no branch and no PR is built; a mismatched or unreadable PR stops reconciliation. When a local reviewer failed or a finding was knowingly left open, it shows the change and, once you agree, writes a `## Review notes` section into the submitted PR's description, replacing an earlier one and keeping the rest |
+| `/flow:work`       | Execute work plans systematically; resumes a partly done plan, with or without Graphite (stack-mode resume needs a ready provider). Ticked items: one whose branch was deleted is skipped automatically once its PR is verified merged, otherwise it asks whether to re-execute or skip it. Unticked items: one whose open PR matches its branch, base and tip is skipped; a merged PR whose branch was deleted and whose head this checkout built asks whether to mark it done or rebuild it; a branch with no PR stops reconciliation; an item with no branch and no PR is built; a mismatched or unreadable PR stops reconciliation. When a local reviewer failed or a finding was knowingly left open, it shows the change and, once you agree, writes a `## Review notes` section into the submitted PR's description, replacing only a [marked section](#earlier-review-notes) and keeping the rest |
 | `/flow:review`     | Session-level review of plan adherence, cross-PR coherence, and scope drift. Asks before it fixes, tests or pushes P1 findings, and always writes a report when there are P1 or P2 findings |
 | `/flow:compound`   | Document a recently solved problem to compound knowledge. Shows the complete draft and its paths, and writes only after you choose Save. Pass `--in-pr` while on a feature branch with an open PR to draft the doc + MEMORY.md line from the PR body and commits (the default pattern in CONTRIBUTING.md "Solution Docs") |
 | `/compound:review-staged` | Manually drain the background-compounding staging ledger (M3-gated) |
@@ -52,8 +52,10 @@ After a review, `/flow:work` previews the change to the PR description and asks
 before updating or clearing its marked notes. If the only `## Review notes`
 section has no markers, the preview stops. Earlier versions used that heading
 without identifying where the notes ended. The text below it may be yours.
-If a marked block and an unmarked heading coexist, the preview warns that
+If a marked block and an unmarked heading coexist, the helper warns that
 the unmarked section will remain. Check it for stale notes before approving.
+An unchanged preview needs no approval, so the command may omit this warning.
+If clearing stops, the existing text remains on the PR.
 
 To keep your own section, rename the heading. To let a later run manage the
 old notes, put these markers on separate lines with no indentation or

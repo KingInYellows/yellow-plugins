@@ -46,27 +46,41 @@ function run(bin, args) {
   return result;
 }
 
+function columns(prefix) {
+  let width = 0;
+  for (const ch of prefix) width += ch === '\t' ? 4 - (width % 4) : 1;
+  return width;
+}
+
+function openFence(line) {
+  const mark =
+    /^( {0,3})((?:[-+*]|\d{1,9}[.)])[ \t]{1,4})?(`{3,}|~{3,})(.*)$/.exec(line);
+  if (!mark) return null;
+  const [, indent, item, run, info] = mark;
+  // A backtick in the info string disqualifies a backtick opener.
+  if (run[0] === '`' && info.includes('`')) return null;
+  return { run, margin: item ? columns(indent + item) : 0 };
+}
+
 function fenceAfter(line, fence) {
-  // A list marker can precede an opener, never a closer inside an example.
-  if (fence) {
-    const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
-    return close && close[1].startsWith(fence) ? '' : fence;
-  }
-  const mark = /^ {0,3}(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)?(`{3,}|~{3,})(.*)$/.exec(
-    line
-  );
-  if (!mark) return '';
-  const [, run, info] = mark;
-  // Backticks in the info string disqualify a backtick opener. A span
-  // such as ```inline``` must not invert which lines are inside a fence.
-  return run[0] === '~' || !info.includes('`') ? run : '';
+  if (!fence) return openFence(line);
+  const leading = /^[ \t]*/.exec(line)[0];
+  if (leading.length === line.length) return fence;
+  // The three-space allowance starts at the list item's content column.
+  // A dedented line leaves the item and may open a different fence.
+  const indent = columns(leading) - fence.margin;
+  if (indent < 0) return openFence(line);
+  const closer = /^(`{3,}|~{3,})[ \t]*$/.exec(line.slice(leading.length));
+  return indent <= 3 && closer && closer[1].startsWith(fence.run)
+    ? null
+    : fence;
 }
 
 /** Scan only outside code fences. Block ranges include both markers. */
 function scanNotes(body) {
   const blocks = [];
   const headings = [];
-  let fence = '';
+  let fence = null;
   let start = -1;
   let at = 0;
   for (const raw of body.split('\n')) {
