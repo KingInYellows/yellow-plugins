@@ -992,6 +992,14 @@ class RealRunStreamValidator {
     }
 }
 exports.RealRunStreamValidator = RealRunStreamValidator;
+function refusalApprovalId(value, protocol) {
+    if (value === undefined || (protocol === 'v2' && value === ''))
+        return undefined;
+    if (!isNonEmptyString(value)) {
+        invalid('refusal approvalId must be a nonempty string when present');
+    }
+    return value;
+}
 /**
  * A refusal is one structured stderr error and no stdout events. `approvalId`
  * is present only when the engine read a valid approval (R6). Ignore an
@@ -1011,17 +1019,13 @@ function validateRealRunRefusal(stderr, protocol) {
     if (hasBundleField(errorField)) {
         invalid('refusal must not carry a bundle path');
     }
-    if (code === 'RUN_WORKER_FAILED' || code === 'RUN_VERIFICATION_REJECTED') {
-        invalid('missing event stream for an approved run outcome');
+    if (!(0, errors_js_1.isRunRefusalCode)(code)) {
+        invalid('engine error without events does not establish a run refusal');
     }
-    const approvalId = errorField['approvalId'];
-    if (approvalId === undefined || (protocol === 'v2' && approvalId === '')) {
-        return { code, message };
-    }
-    if (!isNonEmptyString(approvalId)) {
-        invalid('refusal approvalId must be a nonempty string when present');
-    }
-    return { code, message, approvalId };
+    const approvalId = refusalApprovalId(errorField['approvalId'], protocol);
+    return approvalId === undefined
+        ? { code, message }
+        : { code, message, approvalId };
 }
 /** Exit and stderr must agree with the terminal outcome. Spend is not here. */
 function validateRealRunTerminalAgreement(input) {

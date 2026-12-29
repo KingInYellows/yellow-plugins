@@ -34,10 +34,13 @@ event also leaves that counter at zero. Call `framer.finish()` before reading
 stderr as a refusal or an argument error. Otherwise a broken stream can
 produce advice to retry an approval that may have been used.
 
-The engine writes `RUN_WORKER_FAILED` and `RUN_VERIFICATION_REJECTED` after
-approval consumption. Without the corresponding event stream, report a
-protocol error and direct the operator to the ledger. A genuine refusal,
-including cancellation before consumption, can have empty stdout.
+An exit status of 1 and empty stdout only establish a refusal when the error
+code matches a known pre-run failure, including cancellation before approval
+consumption. The engine writes `RUN_WORKER_FAILED` and
+`RUN_VERIFICATION_REJECTED` after consumption. Without the corresponding
+event stream, report a protocol error and direct the operator to the ledger.
+Take the same precaution for unknown codes. Checking only those two names
+would let a damaged terminal error imply that no money was spent.
 
 ## What to preserve
 

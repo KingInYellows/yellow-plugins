@@ -5,7 +5,7 @@
  * no imports from yellow-goal source: these are consumer guards over
  * observable JSON/bytes, not a copy of the engine's schemas.
  */
-import { GoalEngineError, redactSecrets } from './errors.js';
+import { GoalEngineError, isRunRefusalCode, redactSecrets } from './errors.js';
 
 export const PROTOCOL_V1 = 'yellow-goal/provider-protocol/v1' as const;
 export const PROTOCOL_V3 = 'yellow-goal/provider-protocol/v3' as const;
@@ -1328,6 +1328,18 @@ export interface ValidatedRealRefusal {
   readonly approvalId?: string;
 }
 
+function refusalApprovalId(
+  value: unknown,
+  protocol: 'v2' | 'v3'
+): string | undefined {
+  if (value === undefined || (protocol === 'v2' && value === ''))
+    return undefined;
+  if (!isNonEmptyString(value)) {
+    invalid('refusal approvalId must be a nonempty string when present');
+  }
+  return value;
+}
+
 /**
  * A refusal is one structured stderr error and no stdout events. `approvalId`
  * is present only when the engine read a valid approval (R6). Ignore an
@@ -1354,17 +1366,13 @@ export function validateRealRunRefusal(
   if (hasBundleField(errorField)) {
     invalid('refusal must not carry a bundle path');
   }
-  if (code === 'RUN_WORKER_FAILED' || code === 'RUN_VERIFICATION_REJECTED') {
-    invalid('missing event stream for an approved run outcome');
+  if (!isRunRefusalCode(code)) {
+    invalid('engine error without events does not establish a run refusal');
   }
-  const approvalId = errorField['approvalId'];
-  if (approvalId === undefined || (protocol === 'v2' && approvalId === '')) {
-    return { code, message };
-  }
-  if (!isNonEmptyString(approvalId)) {
-    invalid('refusal approvalId must be a nonempty string when present');
-  }
-  return { code, message, approvalId };
+  const approvalId = refusalApprovalId(errorField['approvalId'], protocol);
+  return approvalId === undefined
+    ? { code, message }
+    : { code, message, approvalId };
 }
 
 /** Exit and stderr must agree with the terminal outcome. Spend is not here. */

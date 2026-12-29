@@ -58,8 +58,9 @@ and money was spent. Check the ledger and bundle before seeking a new approval.
 Error reports omit oversized run identifiers to avoid disclosing fragments of
 sensitive values.
 
-An incomplete first event or a worker or verification failure with no event
-stream leaves spend uncertain. Check the ledger even if no spend was shown.
+An incomplete first event, an unknown error code or a missing event stream
+after worker or verification failure leaves spend uncertain. Check the
+ledger even if no spend was shown.
 A scratch run can still report a genuine refusal when its optional approval
 ID is empty. The bridge omits that ID from the report.
 

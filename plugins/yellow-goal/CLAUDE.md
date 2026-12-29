@@ -91,8 +91,10 @@ and `AgentRunFailureClass`, including `success`, `wall-clock` and `engine-error`
 
 After invalid output the command reports the protocol error and never
 reports success. Finish framing before accepting a zero-event refusal.
-Both protocols require events for worker or verification failures. Omit
-an empty optional refusal ID in v2 and reject it in v3.
+Only the codes in `RUN_REFUSALS` in `src/errors.ts` can establish a refusal.
+Recheck these against the pinned run command on each upgrade. An unknown
+error or a worker or verification failure without events requires a ledger
+check. Omit an empty optional refusal ID in v2 and reject it in v3.
 Errors raised after the approved run's process started (`onSpawned`) are
 never `retryable`.
 A run that could not be spawned keeps the usual advice. `engineStderr` names the

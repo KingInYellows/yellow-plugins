@@ -1694,6 +1694,47 @@ describe('real-run stream validation', () => {
     expectGoalError(() => early.accept(spend(0)), 'GOAL_PROTOCOL_INVALID');
   });
 
+  it.each(['v2', 'v3'] as const)(
+    'requires positive evidence for a zero-event %s refusal',
+    (protocol) => {
+      for (const code of [
+        'RUN_WORKER_FAILED',
+        'RUN_VERIFICATION_REJECTED',
+        'RUN_WORKER_FAILED\u2800',
+        'EVIDENCE_WRITE_FAILED',
+        'UNEXPECTED_ERROR',
+        'UNRECOGNIZED_CODE',
+      ]) {
+        expectGoalError(
+          () => validateRealRunRefusal(stderrFor(code), protocol),
+          'GOAL_PROTOCOL_INVALID'
+        );
+      }
+      for (const code of [
+        'RUN_CANCELLED',
+        'APPROVAL_EXPIRED',
+        'AUTH_MODE_MISMATCH',
+      ]) {
+        expect(validateRealRunRefusal(stderrFor(code), protocol).code).toBe(code);
+      }
+    }
+  );
+
+  it('ignores an empty v2 refusal ID but still rejects non-string IDs', () => {
+    const error = { code: 'APPROVAL_CONSUMED', message: 'already used' };
+    const stderr = (id: unknown) =>
+      Buffer.from(
+        JSON.stringify({ error: { ...error, approvalId: id } }) + '\n'
+      );
+    expect(validateRealRunRefusal(stderr(''), 'v2')).toStrictEqual(error);
+    for (const protocol of ['v2', 'v3'] as const) {
+      expectGoalError(
+        () => validateRealRunRefusal(stderr(null), protocol),
+        'GOAL_PROTOCOL_INVALID'
+      );
+    }
+  });
+
   it('accepts a refusal with approvalId only when the error carries one', () => {
     const unread = validateRealRunRefusal(
       Buffer.from(
