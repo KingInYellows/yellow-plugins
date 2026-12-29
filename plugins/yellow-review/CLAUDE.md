@@ -90,7 +90,7 @@ it before editing a script, library or command.
   Graphite) bottom-up running `/review:resolve --non-interactive`, fully
   unattended. A checkout change while reading the stack stops the walk with
   `aborted=1` and exit 1 on the `ResolveStack:` outcome line
-- `/review:all` — sequential review of multiple PRs (stack, all open, or one) In
+- `/review:all` — sequential review of multiple PRs (stack, all open, or one). In
   `scope=stack` (the default), both stack commands stop before acting on the
   list if the branch or `HEAD` reflog length changed. This includes a switch
   away and back. Rerun on the intended, stable checkout.
@@ -289,9 +289,10 @@ copies under `references/review-sweep/`, `review-sweep-all/` and
   retains the full log, stable IDs, pending findings and applicable dismissals.
   Only observations since that boundary earn reviewer credit for the next
   closure. Prune archives before deleting. Only unreadable records qualify for
-  explicit `--discard-yield`. Tool and marker failures keep the ledger for
-  retry. Keep PR-controlled file names off command lines and let the review
-  continue on a ledger error.
+  explicit `--discard-yield`. Restore missing retained history or yield from
+  a matching backup before retrying. Upgrade all writers sharing a clone
+  together. Keep PR-controlled file names off command lines and let the
+  review continue on a ledger error.
 - `lib/persona-shadow.sh` — opt-in persona-selection shadow log for `/review:pr`
   Step 4; procedure in `references/review-pr/persona-shadow.md`
 - `lib/stage-learning.sh` — stages unattended `/review:pr` learnings in

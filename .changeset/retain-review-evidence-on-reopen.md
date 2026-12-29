@@ -4,5 +4,7 @@
 
 Keep pending findings and applicable dismissals when a PR reopens after
 `export-yield`. Count only the current review period in the next archive.
-Preserve the ledger when a tool or marker write fails, and let a plain prune
-handle a lone torn record.
+Plain prune repairs a torn final record but refuses unreadable records. Only
+explicit `prune --discard-yield` waives their counts. Missing history, archive
+or tool failures still block deletion. Upgrade all writers sharing a clone
+together, since older versions can erase retained findings on reopen.

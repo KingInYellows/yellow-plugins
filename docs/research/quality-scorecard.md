@@ -30,8 +30,13 @@ share and metered spend are pending for October.
 
 ### Reviewer yield — 2026-10 UTC
 
-Captured PRs: 5 (#1286, #1289, #1291, #1292, #1293). Unique findings across PRs: 119.
+Captured PRs: 5 (#1286, #1289, #1291, #1292, #1293). Findings summed across closures: 119.
 Rework: 1/5 PRs (20.0%).
+
+The December backfill reported 119 under the old label “Unique findings
+across PRs”. The rollup still sums the same archived counts. The new label
+clarifies that a finding observed again after reopening can count in more
+than one closure. The historical values below are unchanged.
 
 | Reviewer | Raised | Kept | Dismissed | Unresolved |
 | --- | ---: | ---: | ---: | ---: |

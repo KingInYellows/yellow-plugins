@@ -880,6 +880,8 @@ in the transcript (Ctrl-O) on a second `/review:pr` run within the hour.
   rejected input
 - `file-line-counts.bats` — pins the thermonuclear line-count invariant
   alongside `skills/pr-review-workflow/scripts/file-line-counts`
+- `review-ledger-prune.bats` — interrupts archive publication and prune across
+  two closures, then checks retained IDs, saved counts and recovery on retry
 - `review-ledger.bats` — throwaway repositories with a bare origin, built by
   `tests/helpers/ledger-repo.bash`; the two universal-ctags cases (CLAUDE-49)
   skip locally when ctags is absent and fail when `CI` is set, because CI

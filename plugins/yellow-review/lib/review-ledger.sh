@@ -218,6 +218,7 @@ rl_repair_tail() {
   rl_regular_or_absent "$file" || return 1
   [ -s "$file" ] || return 0
   last=$(tail -c 1 -- "$file" | od -An -tx1 | tr -d ' \n') || return 1
+  [[ "$last" =~ ^[0-9a-f]{2}$ ]] || return 1
   [ "$last" = "0a" ] && return 0
   # A failed tool cannot tell us the line is torn. Let the fold classify
   # complete but unsupported JSON just as it would a newline-terminated row.
@@ -229,8 +230,10 @@ rl_repair_tail() {
   esac
   size=$(rl_file_size "$file") || return 1
   taillen=$(tail -n 1 -- "$file" | wc -c | tr -d ' ') || return 1
+  [[ "$size" =~ ^[1-9][0-9]*$ ]] && [[ "$taillen" =~ ^[1-9][0-9]*$ ]] &&
+    [ "$size" -ge "$taillen" ] || return 1
   keep=$((size - taillen))
-  ts=$(date -u +%Y%m%dT%H%M%SZ).$$
+  ts=$(date -u +%Y%m%dT%H%M%SZ).$$ || return 1
   (umask 077 && set -C && tail -n 1 -- "$file" >"$file.corrupt-$ts") || return 1
   tmp=$(mktemp "$file.tmp.XXXXXX") || return 1
   (umask 077 && head -c "$keep" -- "$file" >|"$tmp") || {
@@ -285,9 +288,22 @@ rl_marker_line() {
   } <"$1"
 }
 
+rl_missing_history() {
+  rl_err "retained history missing or too short. Please restore the matching backup of findings/$1.jsonl and its markers before retrying"
+  return 1
+}
+
 rl_read_window() {
-  local marker="$1" kind='' line lines
+  local marker="$1" kind='' line lines prefix="${1%.fresh}" p a bytes
   RL_WINDOW='' RL_START=0
+  # A clean review need not create a log. The sidecar of a review that did
+  # write records is also evidence of loss before the first reopen.
+  if [ ! -s "$prefix.jsonl" ] && [ -f "$prefix.pending" ]; then
+    if ! read -r p a bytes <"$prefix.pending" || [ "$p $a $bytes" != '0 0 0' ]; then
+      rl_missing_history "${prefix##*/}"
+      return 1
+    fi
+  fi
   rl_regular_or_absent "$marker" || return 1
   [ -f "$marker" ] || return 0
   line=$(rl_marker_line "$marker") || return 1
@@ -300,8 +316,40 @@ rl_read_window() {
     [[ "$RL_START" =~ ^(0|[1-9][0-9]{0,14})$ ]] || return 1
   # Refuse an append that could hide new observations below a bad offset.
   if [ "$RL_START" -gt 0 ]; then
-    lines=$(wc -l <"${marker%.fresh}.jsonl" | tr -d ' ') || return 1
-    [ "$lines" -ge "$RL_START" ] || return 1
+    [ -f "$prefix.jsonl" ] || { rl_missing_history "${prefix##*/}"; return 1; }
+    lines=$(wc -l <"$prefix.jsonl" | tr -d ' ') || return 1
+    [[ "$lines" =~ ^[0-9]+$ ]] || return 1
+    [ "$lines" -ge "$RL_START" ] || { rl_missing_history "${prefix##*/}"; return 1; }
+  fi
+}
+
+# Validate a single count-only receipt against the rollup contract before
+# publishing it or relying on it to retire a marker. Never print its contents.
+rl_check_snapshot() {
+  local path="$1" pr="$2" at="$3" ledger="$4" count
+  if [ ! -f "$path" ] || [ -L "$path" ] ||
+    ! count=$(jq -esr --argjson pr "$pr" --arg at "$at" '
+      def count: type == "number" and . >= 0 and . <= 9007199254740991 and floor == .;
+      select(length == 1) | .[0]
+      | select(keys == ["closed_at","finding_count","pr","reviewers","rework","state","v"])
+      | select(.pr == $pr and .closed_at == $at and (.v | IN(1,2)) and (.state | IN("CLOSED","MERGED")))
+      | select((.closed_at | fromdateiso8601 | todateiso8601) == $at)
+      | .finding_count as $n
+      | select(($n | count) and (.rework | type) == "boolean" and (.rework == false or $n > 0))
+      | select((.reviewers | type) == "array" and all(.reviewers[];
+          keys == ["dismissed","kept","raised","reviewer","unresolved"] and
+          (.reviewer | type == "string" and test("^[A-Za-z0-9._-]{1,64}\\z")) and
+          all(.raised, .kept, .dismissed, .unresolved; count) and
+          .raised > 0 and .raised <= $n and .raised == .kept + .dismissed + .unresolved))
+      | select((.reviewers | unique_by(.reviewer) | length) == (.reviewers | length)
+          and (([.reviewers[].raised] | add) // 0) >= $n)
+      | $n' "$path" 2>/dev/null) || ! [[ "$count" =~ ^[0-9]+$ ]]; then
+    rl_err "could not verify yield for PR #$pr. Check jq and storage, then restore the matching backup of findings-yield/${path##*/} if missing or damaged and retry"
+    return 1
+  fi
+  if [ -n "$ledger" ] && [ "$count" != 0 ] && [ ! -s "$ledger" ]; then
+    rl_missing_history "$pr"
+    return 1
   fi
 }
 
@@ -309,21 +357,96 @@ rl_read_window() {
 # snapshot visible to the rollup. Finish a rename interrupted after that
 # commit before moving past the closure. Caller holds the PR lock.
 rl_finish_export() {
-  local archive="$1" pr="$2" at="$3" destination
+  local archive="$1" pr="$2" at="$3" ledger="$4" destination
   [[ "$at" =~ $RL_CLOSURE_RE ]] && [ ! -L "$archive" ] || return 1
   destination="$archive/$pr-${at//[-:]/}.json"
   rl_regular_or_absent "$destination" && rl_regular_or_absent "$destination.pending" || return 1
   if [ -f "$destination.pending" ]; then
+    rl_check_snapshot "$destination.pending" "$pr" "$at" "$ledger" || return 1
+    if [ -f "$destination" ] && ! cmp -s "$destination.pending" "$destination"; then
+      rl_err "conflicting yield snapshots for PR #$pr. Restore the matching backup before retrying"
+      return 1
+    fi
+    [ "${5:-}" != inspect ] || return 0
     mv -f -- "$destination.pending" "$destination" || return 1
+  else
+    rl_check_snapshot "$destination" "$pr" "$at" "$ledger" || return 1
   fi
   [ -f "$destination" ]
 }
 
+# An older writer published before setting .exported. A subsequent reset
+# or prune creates a newer log generation, even for identical findings.
+# File times can rule out recovery but cannot establish a new boundary.
+rl_legacy_candidate() {
+  local prefix="$1/$2" file="$3"
+  [ -z "$RL_WINDOW" ] && [ -f "$file" ] && [ ! -L "$file" ] &&
+    [ ! "$prefix.fresh" -nt "$file" ] && [ ! "$prefix.jsonl" -nt "$file" ] &&
+    [ ! "$prefix.reviewed" -nt "$file" ]
+}
+
+# A numeric .fresh and a matching, unmarked v2 sample can indicate an
+# interrupted old export. Do not guess which rows to exclude on OPEN.
+rl_check_unmarked() {
+  local dir="$1" pr="$2" file="$3" result input="$1/$2.jsonl" reviewed=false
+  rl_legacy_candidate "$dir" "$pr" "$file" || return 0
+  [ -f "$dir/$pr.reviewed" ] && reviewed=true
+  [ -f "$input" ] || input=/dev/null
+  result=$(jq -Rser --argjson yield true --argjson start 0 --argjson pr "$pr" \
+    --argjson reviewed "$reviewed" --slurpfile prior "$file" "$RL_FOLD_JQ"'
+      | if .skipped == 0 and (.finding_count > 0 or $reviewed) and ($prior | length) == 1 and
+          $prior[0].v == 2 and $prior[0].pr == $pr and
+          ($prior[0] | del(.v,.pr,.state,.closed_at)) == del(.skipped)
+        then "match" else "different" end' "$input" 2>/dev/null) || {
+    rl_err "could not check the unmarked PR #$pr yield. Check jq and storage before retrying"
+    return 1
+  }
+  if [ "$result" != different ]; then
+    rl_err "unmarked PR #$pr yield matches this ledger. Retry export-yield at the original closure or restore the matching backup before writing"
+    return 1
+  fi
+}
+
+# Only .exported authorizes publishing its staged file. A .fresh boundary
+# already refers to a published snapshot. Never guess at an orphaned stage.
+rl_check_receipts() {
+  local dir="$1" pr="$2" ledger="$3" archive="${1%/*}/findings-yield" at='' file
+  [ ! -L "$archive" ] || return 1
+  rl_regular_or_absent "$dir/$pr.exported" || return 1
+  if [ -f "$dir/$pr.exported" ]; then
+    at=$(rl_marker_line "$dir/$pr.exported") && [[ "$at" =~ $RL_CLOSURE_RE ]] || return 1
+  fi
+  for file in "$archive/$pr-"*.json*; do
+    [ -e "$file" ] || [ -L "$file" ] || continue
+    if [[ "$file" == *.json ]]; then
+      if [ -z "$at$RL_WINDOW" ] && [ -n "$ledger" ] && [ "${4:-}" != inspect ] &&
+        [ -f "$dir/$pr.fresh" ] && { [ -s "$ledger" ] || [ -f "$dir/$pr.reviewed" ]; } &&
+        [ "$file" != "${5:-}" ] && [[ "${file##*/}" =~ ^[0-9]+-[0-9]{8}T[0-9]{6}Z\.json$ ]]; then
+        rl_check_unmarked "$dir" "$pr" "$file" || return 1
+      fi
+      continue
+    fi
+    [[ "$file" == *.json.pending ]] || continue
+    if [ -z "$at" ] || [ "$file" != "$archive/$pr-${at//[-:]/}.json.pending" ]; then
+      rl_err "uncommitted yield snapshot for PR #$pr. Restore matching markers and archive from backup before retrying"
+      return 1
+    fi
+  done
+  if [ -n "$ledger" ] && [ -n "$RL_WINDOW" ] && [ "$RL_WINDOW" != "$at" ]; then
+    rl_check_snapshot "$archive/$pr-${RL_WINDOW//[-:]/}.json" "$pr" "$RL_WINDOW" "$ledger" || return 1
+  fi
+  if [ -n "$at" ]; then
+    rl_finish_export "$archive" "$pr" "$at" "$ledger" "${4:-}" || return 1
+  fi
+  printf '%s' "$at"
+}
+
 rl_reopen_yield() {
   local dir="$1" pr="$2" at lines=0
-  at=$(rl_marker_line "$dir/$pr.exported") || return 1
-  rl_finish_export "${dir%/*}/findings-yield" "$pr" "$at" || return 1
+  at=$(rl_check_receipts "$dir" "$pr" "$dir/$pr.jsonl") && [ -n "$at" ] || return 1
   if [ -f "$dir/$pr.jsonl" ]; then
+    # Count a complete final row even if the writer lost its newline.
+    rl_repair_tail "$dir/$pr.jsonl" || return 1
     lines=$(wc -l <"$dir/$pr.jsonl" | tr -d ' ') || return 1
     [[ "$lines" =~ ^[0-9]+$ ]] || return 1
   fi
@@ -347,7 +470,9 @@ rl_clear_pruned_markers() {
   for file in "$prefix".{pending,state,reviewed,exported,fresh}; do
     rl_regular_or_absent "$file" || return 1
   done
-  rm -f -- "$prefix".{pending,state,reviewed,exported,fresh}
+  # Leave the receipt available for verification after partial cleanup.
+  rm -f -- "$prefix".{pending,state,reviewed,fresh} || return 1
+  rm -f -- "$prefix.exported"
 }
 
 # Writer preamble, under the lock. A tombstone or export requires a live
@@ -362,6 +487,7 @@ rl_writer_gate() {
       return "$RL_EXIT_CLOSED"
     fi
     if rl_pruned "$dir" "$pr"; then
+      rl_check_receipts "$dir" "$pr" '' >/dev/null || return 1
       rl_clear_pruned_markers "$dir" "$pr" || return 1
       rl_err "PR #$pr was reopened; starting a fresh ledger"
     fi
@@ -370,6 +496,9 @@ rl_writer_gate() {
     ! rl_regular_or_absent "$dir/$pr.reviewed" || ! rl_read_window "$dir/$pr.fresh"; then
     rl_err "could not verify the PR #$pr ledger or its markers; refusing to write"
     return 1
+  fi
+  if [ ! -e "$dir/$pr.exported" ]; then
+    rl_check_receipts "$dir" "$pr" "$dir/$pr.jsonl" >/dev/null || return 1
   fi
   # Do not relabel an existing, possibly cumulative, v1 ledger.
   now=$(rl_epoch) || return 1
@@ -2238,6 +2367,10 @@ cmd_transition() {
 # Read-side helper: repair the tail and fold, under the lock.
 rl_fold_locked() {
   local f="$RL_R_DIR/$RL_R_PR.jsonl"
+  if [ ! -s "$f" ] && ! rl_pruned "$RL_R_DIR" "$RL_R_PR"; then
+    rl_read_window "$RL_R_DIR/$RL_R_PR.fresh" || return 1
+    rl_check_receipts "$RL_R_DIR" "$RL_R_PR" "$f" inspect >/dev/null || return 1
+  fi
   if [ -f "$f" ]; then
     rl_repair_tail "$f" || return 1
   fi
@@ -2351,6 +2484,7 @@ rl_write_yield() {
   archive="${d%/*}/findings-yield"
   local destination="$archive/$pr-${closed_at//[-:]/}.json"
   if rl_pruned "$d" "$pr"; then
+    rl_check_receipts "$d" "$pr" '' >/dev/null || return 1
     if [ -f "$destination" ]; then
       printf 'already exported: PR #%s\n' "$pr"
     else
@@ -2363,23 +2497,7 @@ rl_write_yield() {
     rl_read_window "$d/$pr.fresh" && [ ! -L "$archive" ] || return 1
   [ ! -e "$archive" ] || [ -d "$archive" ] || return 1
   rl_regular_or_absent "$destination" && rl_regular_or_absent "$destination.pending" || return 1
-  if [ -f "$d/$pr.exported" ]; then
-    exported=$(rl_marker_line "$d/$pr.exported") || return 1
-    # A committed snapshot awaiting its final rename must survive a retry
-    # even if a second marker write would now fail.
-    if [ "$exported" = "$closed_at" ] && [ -f "$destination.pending" ]; then
-      rl_finish_export "$archive" "$pr" "$exported" || return 1
-      printf 'exported: PR #%s (%s)\n' "$pr" "$closed_at"
-      return 0
-    fi
-    # No write since export, or the first writer stopped between setting
-    # the window and unlinking the marker. Never recount the old review.
-    if [ "$exported" != "$closed_at" ] || [ "$RL_WINDOW" = "$exported" ]; then
-      rl_finish_export "$archive" "$pr" "$exported" || return 1
-      printf 'already exported: PR #%s (earlier closure %s)\n' "$pr" "$exported"
-      return 0
-    fi
-  fi
+  exported=$(rl_check_receipts "$d" "$pr" "$ledger" closed "$destination") || return 1
   if [ -f "$d/$pr.reviewed" ]; then
     line=$(rl_marker_line "$d/$pr.reviewed") || return 1
     read -r head at window <<<"$line" || return 1
@@ -2410,33 +2528,58 @@ rl_write_yield() {
       else del(.skipped) | {v: $v, pr: $pr, state: $state, closed_at: $at} + . end') || return 1
   case "$snapshot" in
     unreadable) return "$RL_YIELD_UNREADABLE" ;;
-    empty)
-      # A retained finding can be fixed in a triage-only period. Keep
-      # the last real archive as the gate so the next live OPEN advances
-      # past those transitions, without inventing a clean review here.
-      if [ -n "$RL_WINDOW" ]; then
-        rl_finish_export "$archive" "$pr" "$RL_WINDOW" || return 1
-        rl_atomic_write "$d/$pr.exported" "$RL_WINDOW"$'\n' || return 1
-      fi
-      if [ -f "$destination" ]; then
-        printf 'already exported: PR #%s\n' "$pr"
-      elif [ -e "$ledger" ] || [ -f "$d/$pr.pending" ]; then
-        printf 'no review: PR #%s\n' "$pr"
-      else
-        printf 'no ledger: PR #%s\n' "$pr"
-      fi
-      return 0
-      ;;
-    '{'*'}') ;;
+    empty|'{'*'}') ;;
     *) return 1 ;;
   esac
+  # Even an archived log must be readable before plain prune. Its committed
+  # snapshot cannot be replaced by a new fold of potentially damaged history.
+  if [ -n "$exported" ]; then
+    if [ "$exported" = "$closed_at" ]; then
+      printf 'already exported: PR #%s\n' "$pr"
+    else
+      printf 'already exported: PR #%s (earlier closure %s)\n' "$pr" "$exported"
+    fi
+    return 0
+  fi
+  if [ "$snapshot" = empty ]; then
+    # A retained finding can be fixed in a triage-only period. Keep
+    # the last real archive as the gate so the next live OPEN advances
+    # past those transitions, without inventing a clean review here.
+    if [ -n "$RL_WINDOW" ]; then
+      rl_atomic_write "$d/$pr.exported" "$RL_WINDOW"$'\n' || return 1
+    fi
+    if [ -f "$destination" ]; then
+      printf 'already exported: PR #%s\n' "$pr"
+    elif [ -e "$ledger" ] || [ -f "$d/$pr.pending" ]; then
+      printf 'no review: PR #%s\n' "$pr"
+    else
+      printf 'no ledger: PR #%s\n' "$pr"
+    fi
+    return 0
+  fi
+  if [ -e "$destination" ]; then
+    # A live same-closure retry can safely finish the old marker write
+    # only if all counts and metadata match. Preserve pre-.fresh v1 bytes.
+    local legacy=false
+    [ -e "$d/$pr.fresh" ] || legacy=true
+    if rl_legacy_candidate "$d" "$pr" "$destination" &&
+      rl_check_snapshot "$destination" "$pr" "$closed_at" "$ledger" &&
+      jq -e --slurpfile prior "$destination" --argjson legacy "$legacy" \
+        '$prior[0] == . or ($legacy and $prior[0] == (.v = 1))' <<<"$snapshot" >/dev/null; then
+      rl_atomic_write "$d/$pr.exported" "$closed_at"$'\n' || return 1
+      printf 'already exported: PR #%s\n' "$pr"
+      return 0
+    fi
+    rl_err "yield for PR #$pr at $closed_at already exists without a matching export marker. Check closure time and restore matching markers before retrying"
+    return 1
+  fi
   mkdir -p -- "$archive" && chmod 700 -- "$archive" || return 1
   rl_atomic_write "$destination.pending" "$snapshot"$'\n' || return 1
   rl_atomic_write "$d/$pr.exported" "$closed_at"$'\n' || {
     rm -f -- "$destination.pending"
     return 1
   }
-  rl_finish_export "$archive" "$pr" "$closed_at" || return 1
+  rl_finish_export "$archive" "$pr" "$closed_at" "$ledger" || return 1
   printf 'exported: PR #%s (%s)\n' "$pr" "$closed_at"
 }
 
@@ -2474,6 +2617,7 @@ rl_closed_ledger_locked() {
   result=$(rl_write_yield "$d" "$pr" "$state" "$closed_at") || rc=$?
   if [ "$rc" -ne 0 ]; then
     if [ "$rc" -ne "$RL_YIELD_UNREADABLE" ]; then
+      [ -f "$d/$pr.jsonl" ] || rl_die 1 "$action: could not write PR #$pr yield archive. Remaining files preserved"
       rl_die 1 "$action: could not write PR #$pr yield archive; ledger preserved"
     fi
     [ "$action" = prune ] && [ "$discard" = --discard-yield ] ||
@@ -2484,9 +2628,15 @@ rl_closed_ledger_locked() {
     printf '%s\n' "$result"
     return 0
   fi
-  at=$(rl_epoch) || return 1
-  rl_atomic_write "$d/$pr.closed" "$state $at"$'\n' || return 1
-  rl_prune_files "$d" "$pr" || return 1
+  at=$(rl_epoch) || rl_die 1 "prune: clock unavailable for PR #$pr. Fix the clock and retry prune"
+  rl_atomic_write "$d/$pr.closed" "$state $at"$'\n' ||
+    rl_die 1 "prune: could not write tombstone for PR #$pr. Check storage and retry prune"
+  if ! rl_prune_files "$d" "$pr"; then
+    if [ -e "$d/$pr.jsonl" ]; then
+      rl_die 1 "prune: tombstone written for PR #$pr but ledger remains. Check storage and retry prune"
+    fi
+    rl_die 1 "prune: ledger removed for PR #$pr but cleanup is incomplete. Check storage and retry prune"
+  fi
   case "$result" in
     'yield discarded:'*) printf 'pruned without yield: PR #%s (%s)\n' "$pr" "$state" ;;
     *) printf 'pruned: PR #%s (%s)\n' "$pr" "$state" ;;
@@ -2543,13 +2693,23 @@ cmd_refresh_state() {
 # skipped none, so the fast path reports 0.
 rl_summary_one() {
   local d="$1" pr="$2" p a b fold
-  if [ -f "$d/$pr.pending" ] && read -r p a b <"$d/$pr.pending" && [[ "$p$a$b" =~ ^[0-9]+$ ]] &&
+  if [ -s "$d/$pr.jsonl" ] && [ -f "$d/$pr.pending" ] && read -r p a b <"$d/$pr.pending" && [[ "$p$a$b" =~ ^[0-9]+$ ]] &&
     [ "$p" = 0 ] && [ "$b" = "$(rl_file_size "$d/$pr.jsonl")" ]; then
     printf '{"pending":0,"attention":%s,"merge_blocking":0,"skipped":0}' "$a"
     return 0
   fi
   fold=$(rl_read_fold "$pr") || return 1
   printf '%s' "$fold" | jq -c '{pending, attention, merge_blocking, skipped}'
+}
+
+# A retained boundary is evidence even if both the log and cache went
+# missing. An explicit prune retires that evidence under the same lock.
+rl_summary_present() {
+  local prefix="$1/$2" kind
+  if [ -f "$prefix.jsonl" ] || [ -f "$prefix.pending" ]; then return 0; fi
+  [ ! -e "$prefix.closed" ] || return 1
+  [ -f "$prefix.exported" ] && return 0
+  [ -f "$prefix.fresh" ] && read -r kind _ <"$prefix.fresh" && [ "$kind" = after ]
 }
 
 cmd_summary() {
@@ -2559,25 +2719,26 @@ cmd_summary() {
     rl_need_pr "$1"
     # A review with no findings leaves only the sidecar (observe of `[]`), so
     # either file means the PR has a ledger record.
-    [ -f "$d/$1.jsonl" ] || [ -f "$d/$1.pending" ] || { printf '{}\n'; return 0; }
+    rl_summary_present "$d" "$1" || { printf '{}\n'; return 0; }
     local rc=0
     one=$(rl_summary_one "$d" "$1") || rc=$?
     # A prune between the check and the read leaves no record: same as none.
-    [ -f "$d/$1.jsonl" ] || [ -f "$d/$1.pending" ] || { printf '{}\n'; return 0; }
+    rl_summary_present "$d" "$1" || { printf '{}\n'; return 0; }
     [ "$rc" = 0 ] || exit "$rc"
     jq -cn --arg pr "$1" --argjson v "$one" '{($pr): $v}'
     return 0
   fi
-  for f in "$d"/*.jsonl "$d"/*.pending; do
+  for f in "$d"/*.jsonl "$d"/*.pending "$d"/*.exported "$d"/*.fresh; do
     [ -f "$f" ] || continue
     pr=$(basename -- "$f")
     pr=${pr%.*}
     rl_validate_pr "$pr" || continue
     [ "$(jq -r --arg pr "$pr" 'has($pr)' <<<"$out")" = false ] || continue
+    rl_summary_present "$d" "$pr" || continue
     one=$(rl_summary_one "$d" "$pr") || one='null'
     # A ledger pruned mid-read (a concurrent `prune`) has no record left, so
     # it is skipped; only a ledger that is still there can report null.
-    [ -f "$d/$pr.jsonl" ] || [ -f "$d/$pr.pending" ] || continue
+    rl_summary_present "$d" "$pr" || continue
     out=$(jq -c --arg pr "$pr" --argjson v "$one" '. + {($pr): $v}' <<<"$out")
   done
   printf '%s\n' "$out"

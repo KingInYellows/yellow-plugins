@@ -56,6 +56,167 @@ setup() {
   while IFS= read -r l; do printf '%s' "$l" | jq -e . >/dev/null; done <"$f"
 }
 
+@test "CLAUDE-423: complete unsupported JSON tails and malformed rows need explicit discard" {
+  local row f="$LEDGER_DIR/$LEDGER_PR.jsonl"
+  mkdir -p "$LEDGER_DIR"
+  for row in '{"v":99}' 42 null false '[]' '{malformed'; do
+    printf '%s' "$row" >"$f"
+    if [ "$row" = '{malformed' ]; then printf '\n' >>"$f"; fi
+    printf '%s\n' "$row" >"$BATS_TEST_TMPDIR/completed"
+    fold | jq -e '.skipped == 1 and .findings == []'
+    cmp "$BATS_TEST_TMPDIR/completed" "$f"
+    [ ! -e "$f".corrupt-* ]
+    MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR"
+    [[ "$output" == *'unreadable records'* ]]
+    cmp "$BATS_TEST_TMPDIR/completed" "$f"
+  done
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" prune "$LEDGER_PR" --discard-yield
+  [[ "$output" == 'pruned without yield:'* ]]
+  [ ! -e "$f" ]
+}
+
+@test "CLAUDE-423: failed tail inspection or size tools never permit a destructive repair" {
+  local f="$LEDGER_DIR/$LEDGER_PR.jsonl" tool
+  mkdir -p "$LEDGER_DIR"
+  printf '{"v":99}\n{"v":' >"$f"
+  cp "$f" "$BATS_TEST_TMPDIR/original"
+  for tool in tail od wc; do
+    printf '#!/bin/sh\nexit 7\n' >"$BATS_TEST_TMPDIR/bin/$tool"
+    chmod +x "$BATS_TEST_TMPDIR/bin/$tool"
+    MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+    rm "$BATS_TEST_TMPDIR/bin/$tool"
+    cmp "$f" "$BATS_TEST_TMPDIR/original"
+    [ ! -e "$f".corrupt-* ]
+    [ ! -e "$LEDGER_DIR/$LEDGER_PR.closed" ]
+  done
+}
+
+@test "CLAUDE-423: reopen counts a complete unterminated final observation exactly once" {
+  local f="$LEDGER_DIR/$LEDGER_PR.jsonl" archive="${LEDGER_DIR%/*}/findings-yield"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  cp "$f" "$BATS_TEST_TMPDIR/completed"
+  head -c "$(($(wc -c <"$f") - 1))" "$BATS_TEST_TMPDIR/completed" >"$f"
+  "$RL" reconcile "$LEDGER_PR" --head "$BASE" --base "$BASE" >/dev/null
+  cmp "$f" "$BATS_TEST_TMPDIR/completed"
+  MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z run -0 "$RL" export-yield "$LEDGER_PR"
+  [[ "$output" == 'no review:'* ]]
+  [ ! -e "$archive/$LEDGER_PR-20261101T000102Z.json" ]
+}
+
+@test "CLAUDE-423: a receipt for nonzero counts never substitutes for missing history" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  cp "$archive" "$BATS_TEST_TMPDIR/counts"
+  mv "$prefix.jsonl" "$BATS_TEST_TMPDIR/original"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" export-yield "$LEDGER_PR"
+  cmp "$archive" "$BATS_TEST_TMPDIR/counts"
+  rm "$prefix.pending"
+  run -1 observe "$BASE" '[]'
+  run -1 fold
+  run -1 "$RL" summary "$LEDGER_PR"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  cmp "$archive" "$BATS_TEST_TMPDIR/counts"
+  mv "$BATS_TEST_TMPDIR/original" "$prefix.jsonl"
+  observe "$BASE" '[]' | jq -e '.pending == 1'
+}
+
+@test "CLAUDE-423: a staged file without a matching export marker cannot authorize deletion" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  mv "$archive" "$archive.pending"
+  mv "$prefix.exported" "$BATS_TEST_TMPDIR/marker"
+  run -1 observe "$BASE" '[]'
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  [ -e "$prefix.jsonl" ]
+  [ ! -e "$archive" ]
+  mv "$BATS_TEST_TMPDIR/marker" "$prefix.exported"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  [ -e "$archive" ]
+  [ ! -e "$archive.pending" ]
+}
+
+@test "CLAUDE-423: an existing export still requires a readable log before plain prune" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  cp "$archive" "$BATS_TEST_TMPDIR/counts"
+  printf '{malformed\n' >>"$prefix.jsonl"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR"
+  [[ "$output" == *'unreadable records'* ]]
+  [ -e "$prefix.jsonl" ]
+  cmp "$archive" "$BATS_TEST_TMPDIR/counts"
+}
+
+@test "CLAUDE-423: a matching legacy export without its marker requires a closed retry" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  rm "$prefix.exported"
+  cp "$archive" "$BATS_TEST_TMPDIR/counts"
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  run -1 observe "$BASE" "[$(finding a.sh 2)]"
+  [[ "$output" == *'unmarked'*'export-yield'* ]]
+  MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z run -1 "$RL" prune "$LEDGER_PR"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  [ ! -e "$prefix.exported" ]
+  fail_ledger_write
+  FAIL_DEST="$prefix.exported" MOCK_GH_PR_STATE=CLOSED run -1 "$RL" export-yield "$LEDGER_PR"
+  FAIL_DEST="$archive" MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  cmp "$archive" "$BATS_TEST_TMPDIR/counts"
+  [ "$(cat "$prefix.exported")" = 2026-10-20T19:34:32Z ]
+  observe "$BASE" "[$(finding a.sh 2)]" | jq -e '.pending == 2'
+  MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z run -0 "$RL" export-yield "$LEDGER_PR"
+  jq -e '.finding_count == 1' "${archive%/*}/$LEDGER_PR-20261101T000102Z.json"
+}
+
+@test "CLAUDE-423: same-closure adoption checks all counts and preserves legacy v1" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  rm "$prefix.exported" "$prefix.fresh" "$prefix.reviewed"
+  jq -c '.v = 1' "$archive" >"$BATS_TEST_TMPDIR/legacy"
+  jq -c '.reviewers[0].reviewer = "different"' "$BATS_TEST_TMPDIR/legacy" >"$archive"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  [ ! -e "$prefix.exported" ]
+  [ -s "$prefix.jsonl" ]
+  cp "$BATS_TEST_TMPDIR/legacy" "$archive"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" prune "$LEDGER_PR"
+  cmp "$archive" "$BATS_TEST_TMPDIR/legacy"
+}
+
+@test "CLAUDE-423: an interrupted clean export never credits a later triage-only month" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield"
+  observe "$BASE" '[]' >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  rm "$prefix.exported"
+  [ ! -e "$prefix.jsonl" ]
+  touch -r "$prefix.fresh" "$prefix.reviewed" "$archive/$LEDGER_PR-20261020T193432Z.json"
+  run -1 "$RL" reconcile "$LEDGER_PR" --head "$BASE" --base "$BASE"
+  [[ "$output" == *'unmarked'*'export-yield'* ]]
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  "$RL" reconcile "$LEDGER_PR" --head "$BASE" --base "$BASE" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z run -0 "$RL" export-yield "$LEDGER_PR"
+  [[ "$output" == 'no review:'* ]]
+  [ ! -e "$archive/$LEDGER_PR-20261101T000102Z.json" ]
+}
+
+@test "CLAUDE-423: post-prune findings can match an older archive without being suppressed" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" prune "$LEDGER_PR"
+  touch -t 200001010000 "$archive"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" export-yield "$LEDGER_PR"
+  [ ! -e "$prefix.exported" ]
+  observe "$BASE" "[$(finding a.sh 2)]" | jq -e '.pending == 2'
+  MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z run -0 "$RL" export-yield "$LEDGER_PR"
+  jq -e '.finding_count == 2' "${archive%/*}/$LEDGER_PR-20261101T000102Z.json"
+}
+
 @test "orphan observation without a transition is invisible until re-observed" {
   observe "$BASE" "[$(finding a.sh 2)]" >/dev/null
   f="$LEDGER_DIR/$LEDGER_PR.jsonl"

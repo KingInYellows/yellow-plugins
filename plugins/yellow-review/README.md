@@ -524,6 +524,14 @@ reports it in the new period. A triage pass alone adds no sample. The
 [quality scorecard](../../docs/research/quality-scorecard.md) explains the
 monthly rollup.
 
+Upgrade all writers sharing the clone together. Older versions can clear the
+retained log. Retry failed exports while the PR is still closed. If a retained
+log or its archive is missing, stop writers in every worktree and restore the
+matching files from one backup of this clone. The
+[ledger recovery guide](../../docs/solutions/logic-errors/review-ledger-reopen-yield.md#recover-a-missing-log-or-archive)
+lists the files and checks. If prune reports incomplete cleanup, fix the
+storage problem and retry prune.
+
 Triage Step 3, sweep Step 3b and sweep-all Step 2b each record a closed or
 merged PR's live state via `review-ledger.sh refresh-state`, so the SessionStart
 notice below lists that PR as unverified instead of pending. A failed refresh

@@ -45,21 +45,67 @@ the closure was never recorded.
 
 - Stage the count file as `.json.pending` outside the rollup's filename pattern.
   Commit `.exported`, then rename the staged file. A retry can finish the rename
-  before replacing the snapshot or advancing the period.
+  after verifying the PR, closure and counts. A staged file alone cannot
+  establish which closure was committed.
 - Replace `.fresh` before removing `.exported`. Refuse the write if either
   operation fails. No new observations can slip into the old period.
 - A failed tool is insufficient proof of a bad record. Only a successful fold
-  reporting skipped or unpaired records can allow explicit discard. Quarantine
-  an unparseable final fragment before deciding whether there is a sample. A
-  fragment alone supplies no evidence of a review.
+  reporting skipped or unpaired records can allow explicit discard. Complete
+  JSON without its newline gets a newline before counting records, even if the
+  record is unsupported. Quarantine an unparseable final fragment before
+  deciding whether there is a sample. A fragment alone supplies no evidence
+  of a review.
 - Explicit prune writes the tombstone before removing the log. Remove the log
-  separately so a failed unlink leaves every marker intact. A tombstone and an
-  absent log allow a retry to finish clearing leftover sidecars.
+  separately so a failed unlink leaves every marker intact. Keep the export
+  receipt until the other markers are gone. A tombstone and an absent log
+  allow a retry to finish clearing leftover sidecars.
 
-Older cumulative archives remain readable. Upgrade all writers sharing the clone
-together. An older writer may still delete an exported ledger on reopen. Reuse
-of a GitHub closure timestamp within one second still means a single archive
-name.
+## Recover a missing log or archive
+
+1. Stop writers in every worktree of this clone and save a separate copy of
+   the remaining files. Locate `yellow-review/` under
+   `git rev-parse --path-format=absolute --git-common-dir`. Fix a failed tool,
+   permissions or disk space first. Retry without replacing files if the
+   original files are intact.
+2. For a missing or short retained log, restore `findings/<PR>.jsonl` from the
+   same clone and PR at the last known good point. Match its `.fresh`,
+   `.reviewed`, `.pending`, `.exported`, `.state` and `.closed` sidecars to the
+   same backup, including which markers were absent. Leave the lock file
+   alone. An `after <closedAt> <N>` marker requires the original first `N`
+   rows and every later retained observation. Never reset the offset or
+   manufacture an empty log to satisfy it.
+3. For a missing archive, match the closure in `.exported` or `.fresh` to
+   `findings-yield/<PR>-<YYYYMMDDTHHMMSSZ>.json`. Restore its exact bytes
+   from that backup. A committed but unpublished archive instead needs its
+   matching `.json.pending` and `.exported`. Leave the rename to the retry.
+   Keep any conflicting or uncommitted file aside with the saved evidence.
+   Do not guess the counts or substitute a different closure. Without a
+   matching backup, keep the remaining evidence and stop for manual recovery.
+4. Check `review-ledger.sh fold <PR>` against the saved finding IDs and
+   pending total. Retry the failed write after a live reopen or retry
+   `export-yield <PR>` while still closed. For an intended prune, retry
+   `prune <PR>` after fixing the reported failure. If the tombstone is present
+   and prune already removed the log, retry cleanup without restoring the log.
+   `--discard-yield` cannot override a missing receipt or a tool failure.
+
+### Upgrading an older writer
+
+Upgrade every writer sharing the clone together. An older writer may clear
+the log on reopen, or publish the count file before saving `.exported`. If the
+PR is still closed at that exact timestamp, retry `export-yield <PR>`. For a
+matching v1 or v2 archive, the retry verifies the PR, closure, state and every
+count against the retained log before restoring just the marker. A newer
+ledger or an advanced window rules out this repair. A reused timestamp has
+only one archive name. A different snapshot cannot replace it.
+
+After reopening, a matching unmarked v2 file can be ambiguous. An older
+completed prune or reset may have left identical counts. A newer log, review
+or creation marker rules out that old file. Tied times cannot prove a
+boundary. If the command reports an unmarked match, preserve both copies.
+Restore a backup taken after a successful export with the matching log and
+`.exported` for that closure, or a verified post-reset backup with its own
+creation marker and records. Then retry the write. If neither is available,
+stop for manual recovery. Copying timestamps alone cannot repair the ledger.
 
 ## Verify
 

@@ -16,6 +16,7 @@ setup() {
   export MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z
   prefix="$LEDGER_DIR/$LEDGER_PR"
   archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261101T000102Z.json"
+  first="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
   export REAL_RM
   REAL_RM=$(command -v rm)
   cat >"$BATS_TEST_TMPDIR/bin/rm" <<'MOCK'
@@ -35,6 +36,7 @@ MOCK
 @test "CLAUDE-423: failed ledger unlink leaves the window intact for prune retry" {
   cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
   BLOCK="$prefix.jsonl" MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR"
+  [[ "$output" == *'tombstone'*'ledger remains'*'retry prune'* ]]
   cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
   cp "$archive" "$BATS_TEST_TMPDIR/counts"
   jq -e '.finding_count == 1 and .v == 2' "$archive"
@@ -45,6 +47,7 @@ MOCK
 
 @test "CLAUDE-423: prune retry after partial cleanup never refolds a deleted ledger" {
   BLOCK="$prefix.fresh" MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR"
+  [[ "$output" == *'ledger removed'*'retry prune'* ]]
   [ ! -e "$prefix.jsonl" ]
   [ -e "$prefix.fresh" ]
   [ -e "$prefix.closed" ]
@@ -86,8 +89,117 @@ MOCK
   CLOCK=fail run -1 observe "$BASE" '[]'
   cmp "$prefix.reviewed" "$BATS_TEST_TMPDIR/reviewed"
   CLOCK=blank MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR"
+  [[ "$output" == *'clock'*'retry prune'* ]]
   [ ! -e "$prefix.closed" ]
   cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
   MOCK_GH_PR_STATE=CLOSED run -0 "$RL" prune "$LEDGER_PR"
   jq -e '.v == 2 and .finding_count == 1' "$archive"
+}
+
+@test "CLAUDE-423: a failed tombstone write reports an intact ledger and permits retry" {
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  export REAL_MV
+  REAL_MV=$(command -v mv)
+  cat >"$BATS_TEST_TMPDIR/bin/mv" <<'MOCK'
+#!/bin/bash
+[[ "${!#}" != *.closed ]] || exit 1
+exec "$REAL_MV" "$@"
+MOCK
+  chmod +x "$BATS_TEST_TMPDIR/bin/mv"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR"
+  [[ "$output" == *'tombstone'*'retry prune'* ]]
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  [ ! -e "$prefix.closed" ]
+  cp "$archive" "$BATS_TEST_TMPDIR/counts"
+  rm "$BATS_TEST_TMPDIR/bin/mv"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" prune "$LEDGER_PR"
+  cmp "$archive" "$BATS_TEST_TMPDIR/counts"
+}
+
+@test "CLAUDE-423: restoring a missing retained log preserves the original window and IDs" {
+  local before
+  before=$(ids)
+  cp "$prefix.fresh" "$BATS_TEST_TMPDIR/boundary"
+  mv "$prefix.jsonl" "$BATS_TEST_TMPDIR/backup"
+  run -1 fold
+  [[ "$output" == *'restore'*'12.jsonl'* ]]
+  run -1 "$RL" summary "$LEDGER_PR"
+  run -1 observe "$BASE" '[]'
+  [[ "$output" == *'restore'*'12.jsonl'* ]]
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  [[ "$output" == *'restore'*'12.jsonl'* ]]
+  [ ! -e "$prefix.jsonl" ]
+  [ ! -e "$archive" ]
+  cmp "$prefix.fresh" "$BATS_TEST_TMPDIR/boundary"
+  mv "$BATS_TEST_TMPDIR/backup" "$prefix.jsonl"
+  [ "$(ids)" = "$before" ]
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  jq -e '.finding_count == 1' "$archive"
+}
+
+@test "CLAUDE-423: missing previous archive blocks deletion until its exact backup is restored" {
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  mv "$first" "$BATS_TEST_TMPDIR/counts"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  [[ "$output" == *'restore'*'12-20261020T193432Z.json'* ]]
+  [ ! -e "$prefix.closed" ]
+  [ ! -e "$archive" ]
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  mv "$BATS_TEST_TMPDIR/counts" "$first"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" prune "$LEDGER_PR"
+  jq -e '.finding_count == 1' "$archive"
+}
+
+@test "CLAUDE-423: missing committed counts cannot be silently restaged, skipped or discarded" {
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  mv "$archive" "$BATS_TEST_TMPDIR/counts"
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  cp "$prefix.exported" "$BATS_TEST_TMPDIR/gate"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" export-yield "$LEDGER_PR"
+  [[ "$output" == *'restore'*'12-20261101T000102Z.json'* ]]
+  run -1 observe "$BASE" "[$(finding a.sh 3)]"
+  [[ "$output" == *'restore'*'12-20261101T000102Z.json'* ]]
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  [ ! -e "$prefix.closed" ]
+  [ ! -e "$archive" ]
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  cmp "$prefix.exported" "$BATS_TEST_TMPDIR/gate"
+  cp "$BATS_TEST_TMPDIR/counts" "$archive"
+  observe "$BASE" "[$(finding a.sh 3)]" | jq -e '.pending == 3'
+  cmp "$archive" "$BATS_TEST_TMPDIR/counts"
+}
+
+@test "CLAUDE-423: unverified pending counts survive without being published or discarded" {
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  mv "$archive" "$BATS_TEST_TMPDIR/counts"
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  for bad in "$first" "$prefix.jsonl"; do
+    cp "$bad" "$archive.pending"
+    MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+    [ ! -e "$archive" ]
+    cmp "$archive.pending" "$bad"
+    cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+    run -1 observe "$BASE" '[]'
+    [ ! -e "$archive" ]
+  done
+  cp "$BATS_TEST_TMPDIR/counts" "$archive.pending"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  cmp "$archive" "$BATS_TEST_TMPDIR/counts"
+  [ ! -e "$archive.pending" ]
+}
+
+@test "CLAUDE-423: partial prune retains its archive receipt until cleanup succeeds" {
+  BLOCK="$prefix.fresh" MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR"
+  [ ! -e "$prefix.jsonl" ]
+  [ -e "$prefix.exported" ]
+  mv "$archive" "$BATS_TEST_TMPDIR/counts"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  [[ "$output" == *'restore'*'12-20261101T000102Z.json'* ]]
+  run -1 observe "$BASE" '[]'
+  [ -e "$prefix.exported" ]
+  [ -e "$prefix.closed" ]
+  mv "$BATS_TEST_TMPDIR/counts" "$archive"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" prune "$LEDGER_PR"
+  [ ! -e "$prefix.exported" ]
+  [ ! -e "$prefix.fresh" ]
 }
