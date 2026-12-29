@@ -262,12 +262,14 @@ require no directive, even on a branch named for an issue. IDs match
 or `Refs ENG-123` cause a stop in every mode, even in examples, across
 line breaks or with emphasis around individual words. The check looks
 for issue IDs and destinations in common inline tags, Markdown links
-and references, including links whose label has no ID.
+and references, including links whose label has no ID. For example,
+a malformed destination in `[ticket](see notes)` can still link to
+an issue through a separate `[ticket]:` definition.
 
 Separate the subject from the body with a blank line. A required link
 occupies the last body line and may directly follow prose. Close code
-fences and HTML blocks first. In raw HTML, close comments on the same
-line. Use only spaces or tabs after a closing fence. Leave Git's scissors
+fences and HTML examples first, including a `<pre>` that starts after
+prose. In raw HTML, close comments on the same line. Use only spaces or tabs after a closing fence. Leave Git's scissors
 marker out of the message because it can hide later trailers. Only a
 separate paragraph of
 `Flow-Work-Step: plans/example.md#1`, `Co-authored-by:` or `Signed-off-by:`
@@ -275,7 +277,9 @@ trailers may follow.
 
 Use a shell without inherited Git command-line overrides. The checker
 stops on runtime configuration from `GIT_CONFIG_COUNT` or
-`GIT_CONFIG_PARAMETERS` so it cannot silently ignore a launcher's settings.
+`GIT_CONFIG_PARAMETERS`. It also refuses `GIT_OBJECT_DIRECTORY` and
+`GIT_ALTERNATE_OBJECT_DIRECTORIES` because they can change which objects
+Git can read.
 
 The check reads one UTF-8 message. A commit declaring another encoding
 stops the check because Git can display different text from the stored

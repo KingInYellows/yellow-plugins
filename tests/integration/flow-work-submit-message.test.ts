@@ -276,10 +276,67 @@ describe('the submit option and message contract', () => {
     expect(matchesMessage(body + issue + '\n' + other, null)).toBe(false);
   });
 
+  it('checks a shortcut when its apparent link or reference is malformed', () => {
+    const definition = '\n\n[ticket]: https://linear.app/work/issue/OPS-77';
+    for (const [suffix, allowed] of [
+      ['(see notes)', false],
+      ['[ ]', false],
+      ['[a [b]]', false],
+      ['[two\n\nparagraphs]', false],
+      ['[unknown]', true],
+      ['(missing', false],
+      ['(bad(link)', false],
+      ['(manual\n\n)', false],
+      ['(manual "incomplete)', false],
+      ['(manual\\)', false],
+      ['(manual)', true],
+      ['(manual "line 1\\\nline 2")', true],
+      ['()', true],
+      ['(https://example.org/a_(b) "see notes")', true],
+      ["(<manual page> 'see notes')", true],
+      ['(manual\\))', true],
+    ] as const) {
+      const body = 'fix: login\n\nCloses [ticket]' + suffix + definition;
+      expect(matchesMessage(body, null), suffix).toBe(allowed);
+      const line = 'Part of ENG-123';
+      expect(matchesMessage(body + '\n\n' + line, line), suffix).toBe(allowed);
+    }
+  });
+
+  it('keeps the approved line outside raw examples that start in prose', () => {
+    const line = 'Closes ENG-123';
+    for (const [example, visible] of [
+      ['<pre>', false],
+      ['<PRE title="a > b">', false],
+      ['<textarea>', false],
+      ['<style>', false],
+      ['<script>', false],
+      ['<pre>\\</pre>', false],
+      ['<pre>`</pre>`', false],
+      ['<pre><!-- </pre> -->', false],
+      ['<!-- done --> <pre>', false],
+      ['<pre>done</pre>', true],
+      ['<pre>\n</pre>', true],
+      ['<span title="<pre>">text</span>', true],
+      ['<!-- <pre> -->', true],
+      ['`<pre>`', true],
+      ['\\<pre>', true],
+      ['<prelude>', true],
+    ] as const)
+      expect(
+        matchesMessage('fix: login\n\nExample: ' + example + '\n' + line, line),
+        example
+      ).toBe(visible);
+  });
+
   it('requires the final directive outside HTML examples and comments', () => {
     for (const [before, visible] of [
       ['<!-- draft', false],
       ['<!-- closed --> <!-- draft', false],
+      ['<!-- done --> <pre>', false],
+      ['<pre>one</pre><pre>', false],
+      ['<!-- done --> <pre>closed</pre>', true],
+      ['<pre>one</pre> <!-- <pre> -->', true],
       ['<!-- draft\n~~~\n-->', true],
       ['<!-- draft\n<pre> -->', true],
       ['<pre>\n<!-- </pre>', false],

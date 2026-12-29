@@ -32,10 +32,14 @@ identify the same loose ref on a case-insensitive filesystem. Git applies its
 [directory ownership settings](https://git-scm.com/docs/git-config#Documentation/git-config.txt-safedirectory).
 The operator supplies the intended trunk and repository context. The checker
 refuses the trunk, a detached checkout, an unreadable revision and Git
-environment overrides that redirect the checkout. It also refuses inherited
-runtime configuration via `GIT_CONFIG_COUNT` or `GIT_CONFIG_PARAMETERS`. A
-launcher can pass settings this way that an isolated Git process would miss.
-Return to the intended checkout in a regular shell and verify it again.
+environment overrides that redirect the checkout or its object stores. For
+instance, if `GIT_OBJECT_DIRECTORY` points to an empty directory, the caller's
+Git can lose access to the tip even though a subprocess that drops the override
+still reads it. Both modes refuse this variable and
+`GIT_ALTERNATE_OBJECT_DIRECTORIES`. The checker also refuses inherited runtime
+configuration via `GIT_CONFIG_COUNT` or `GIT_CONFIG_PARAMETERS`. A launcher can
+pass settings this way that an isolated Git process would miss. Return to the
+intended checkout in a regular shell and verify it again.
 
 It reads a committed message from the approved object with replacements
 disabled. Refuse commits that declare another encoding, since Git may recode
@@ -61,23 +65,29 @@ labels and destinations, including references inside parentheses such as
 `Closes [the [login] bug][ticket]`, the definition of `ticket` determines the
 destination even with brackets in the link text. A label can also contain
 escaped brackets. For example, `Closes [login \[ticket\]]` can resolve to a
-Linear issue using a definition in a separate paragraph. Use a single
-destination for each reference label. GitHub displays the first definition. The
-check stops if any definition for a referenced label names a Linear issue, even
-a second definition hidden in the rendered text. Remove the duplicate and check
-the stored message again. A Linear issue URL anywhere after a linking word in
-the same paragraph can trigger a stop, even if it was meant as context. Put
-unrelated links in a separate paragraph and check the stored message.
+Linear issue using a definition in a separate paragraph. In
+`Closes [ticket](see notes)` the space breaks the inline destination. The
+shortcut `[ticket]` can still link to an issue defined elsewhere. A complete
+inline link takes precedence over a shortcut. Use a single destination for each
+reference label. GitHub displays the first definition. The check stops if any
+definition for a referenced label names a Linear issue, even a second definition
+hidden in the rendered text. Remove the duplicate and check the stored message
+again. A Linear issue URL anywhere after a linking word in the same paragraph
+can trigger a stop, even if it was meant as context. Put unrelated links in a
+separate paragraph and check the stored message.
 
 A closing fence can have trailing spaces or tabs. A nonbreaking space can leave
 the line inside the example. Only the literal approved line can pass. Open
 fences, HTML comments, raw text, declarations, processing instructions and CDATA
 can hide that line. In ordinary prose, `<!--` within a closed inline code span
-on the same line does not start a comment. A fence or a raw block such as
-`<pre>` can interrupt prose with an unfinished inline comment. A comment
-starting a block instead keeps fence markers literal until that comment closes.
-In a block of raw HTML, backticks are literal. A fence marker inside a block
-such as `<div>` stays literal through the next blank line.
+on the same line does not start a comment. An example tag after prose, such as
+`Example: <pre>`, can hide the next line. The scanner skips escapes, closed code
+spans, HTML attributes and closed comments while checking for those tags. A
+fence or a raw block such as `<pre>` can interrupt prose with an unfinished
+inline comment. A comment starting a block instead keeps fence markers literal
+until that comment closes. In a block of raw HTML, backticks are literal. A
+fence marker inside a block such as `<div>` stays literal through the next blank
+line.
 
 A complete tag such as `<span>` on its own line can start a block after a
 heading or closing fence even without a blank line. Inside an open paragraph,

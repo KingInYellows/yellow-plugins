@@ -74,11 +74,14 @@ function bracketPairs(text) {
 function referenceLabel(text, ends, open) {
   const end = ends.get(open);
   if (end === undefined || text[end + 1] === '(') return '';
-  // An explicit ID overrides the displayed text. Empty brackets use
-  // the same label as a shortcut reference.
-  const explicit = ends.get(end + 1);
+  // Only a valid explicit label overrides the displayed text. A blank
+  // label, nested bracket or paragraph break leaves a possible shortcut.
   const label = new RegExp(LABEL, 'y');
-  label.lastIndex = explicit > end + 2 ? end + 1 : open;
+  label.lastIndex = end + 1;
+  const explicit = label.exec(text)?.[1];
+  if (explicit && /[^ \t\n]/.test(explicit) && !/\n[ \t]*\n/.test(explicit))
+    return explicit;
+  label.lastIndex = open;
   return label.exec(text)?.[1] || '';
 }
 
@@ -124,7 +127,49 @@ function stripTags(text, space) {
   );
 }
 
+// Only a complete inline link overrides a shortcut reference. Inspect the
+// original text before stripping markup that may be part of the destination.
+function bareDestination(text, start) {
+  const token = /\\[()\\]|[^\p{Cc} ()\\]+|[()\\]/uy;
+  token.lastIndex = start;
+  let depth = 0;
+  let part;
+  while ((part = token.exec(text))) {
+    if (part[0] === ')' && !depth) return start;
+    if (part[0] === ')') depth--;
+    if (part[0] === '(' && ++depth > 32) return -1;
+    start = token.lastIndex;
+  }
+  return depth ? -1 : start;
+}
+
+function inlineLink(text, start) {
+  const space = /[ \t]*\n?[ \t]*/y;
+  space.lastIndex = start;
+  space.test(text);
+  let end = space.lastIndex;
+  if (text[end] === '<') {
+    const angle = /<(?:[^<>\\\n]|\\[^\n])*>/y;
+    angle.lastIndex = end;
+    if (!angle.test(text)) return false;
+    end = angle.lastIndex;
+  } else end = bareDestination(text, end);
+  if (end < 0) return false;
+  // A title needs whitespace after the destination and a matching closer.
+  const close =
+    /(?:[ \t\n]+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\((?:[^()\\]|\\.)*\)))?[ \t\n]*\)/sy;
+  close.lastIndex = end;
+  return (
+    close.test(text) && !/\n[ \t]*\n/.test(text.slice(start, close.lastIndex))
+  );
+}
+
 function hasDirective(text) {
+  // Preserve the reference when a following parenthesis is ordinary prose.
+  if (text.includes(']:'))
+    text = text.replace(/\]\(/g, (mark, at) =>
+      inlineLink(text, at + 2) ? mark : '] ('
+    );
   // Formatting can surround individual words, a line break or a key. Only
   // normalize for rejection. An approved line still has to match verbatim.
   const plain = stripTags(text, ' ').replace(
@@ -179,8 +224,10 @@ function lastCodeRuns(text) {
 
 // Skip only closed inline spans. An unmatched run is literal text.
 // A closer inside a span cannot be escaped. Raw HTML scans comments only.
-function commentTerminator(text, tokens = /\\[\\`<]|`+|<!--/g) {
-  if (!text.includes('<!--')) return '';
+function scanCommentsAndExamples(text, state) {
+  const tokens = state
+    ? /\\[\\`<]|`+|<!--|<\/?[a-z](?:[^<>"']|"[^"]*"|'[^']*')*(?:>|$)/gi
+    : /<!--/g;
   const last = lastCodeRuns(text);
   let token;
   while ((token = tokens.exec(text))) {
@@ -191,6 +238,8 @@ function commentTerminator(text, tokens = /\\[\\`<]|`+|<!--/g) {
       tokens.lastIndex = close + 3;
     } else if (value[0] === '`' && last.get(value.length) > token.index) {
       tokens.lastIndex = afterCodeSpan(text, tokens.lastIndex, value.length);
+    } else if (value[0] === '<') {
+      state.nested = exampleTag(state.nested, value);
     }
   }
   return '';
@@ -206,18 +255,21 @@ function afterCodeSpan(text, start, width) {
   return start;
 }
 
-function nextHtmlEnd(end, line) {
+function nextHtmlEnd(state, line) {
+  const end = state.html;
   const text = line.toLowerCase();
   const close = end || htmlTerminator(text);
-  if (!close) return commentTerminator(text) && 'inline';
+  if (!close) return scanCommentsAndExamples(text, state) && 'inline';
   // A block's closing line is still raw until the newline. By contrast,
   // prose after an inline comment can contain another real code span.
   const marker = close === 'inline' ? '-->' : close;
   const at = text.indexOf(marker);
   if (at === -1) return close;
   const rest = text.slice(at + marker.length);
-  if (close === 'inline') return commentTerminator(rest) && 'inline';
-  return commentTerminator(rest, /<!--/g);
+  if (close === 'inline')
+    return scanCommentsAndExamples(rest, state) && 'inline';
+  state.nested = nestedExample(state.nested, rest);
+  return scanCommentsAndExamples(rest);
 }
 
 // These GFM block tags can interrupt a paragraph. A complete generic
@@ -268,14 +320,17 @@ function rawStart(line, paragraph) {
 // A raw block suppresses Markdown fences, but a nested <pre> can still
 // hide the directive, even across a blank line. Consume whole tags so a
 // quoted attribute or a closed comment cannot open or close the example.
+function exampleTag(end, token) {
+  const tag = token.toLowerCase();
+  if (end) return tag === end ? '' : end;
+  return htmlTerminator(tag);
+}
+
 function nestedExample(end, line) {
   const tokens = /<!--.*?-->|<\/?[a-z](?:[^<>"']|"[^"]*"|'[^']*')*(?:>|$)/gi;
   for (const [token] of line.matchAll(tokens)) {
     if (token.startsWith('<!--')) continue;
-    const tag = token.toLowerCase();
-    if (end) {
-      if (tag === end) end = '';
-    } else end = htmlTerminator(tag);
+    end = exampleTag(end, token);
   }
   return end;
 }
@@ -294,10 +349,7 @@ function readExampleText(state, line) {
   if (block && state.html === 'inline') state.html = '';
   state.paragraph =
     !block && acceptsMarkdown(state.html) && inParagraph(line, state.paragraph);
-  state.html = nextHtmlEnd(state.html, line);
-  // A quoted or escaped closer in prose cannot prove a raw example ended.
-  if (state.nested && !/[`\\]/.test(line))
-    state.nested = nestedExample(state.nested, line);
+  state.html = nextHtmlEnd(state, line);
   if (/<\/pre>/i.test(line)) state.raw = '';
 }
 
@@ -310,7 +362,7 @@ function readExampleLine(state, line) {
     return true;
   }
   state.raw = rawBlock(state.raw, state.html, line, state.paragraph);
-  if ((state.raw || state.nested) && commentTerminator(line, /<!--/g))
+  if ((state.raw || state.nested) && scanCommentsAndExamples(line))
     return false;
   if (state.raw === 'block') {
     state.nested = nestedExample(state.nested, line);
@@ -504,6 +556,8 @@ function gitOverride() {
     'GIT_COMMON_DIR',
     'GIT_WORK_TREE',
     'GIT_INDEX_FILE',
+    'GIT_OBJECT_DIRECTORY',
+    'GIT_ALTERNATE_OBJECT_DIRECTORIES',
     'GIT_NAMESPACE',
     'GIT_REPLACE_REF_BASE',
   ].some((key) => process.env[key] !== undefined);
