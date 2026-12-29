@@ -32,6 +32,10 @@ recall_identity_warning() {
   printf '%s\n' '[ruvector] store identity unavailable, skipping cached recall and refresh' >&2
 }
 
+# A project-local TMPDIR can stall before the timer even starts. Use the
+# watcher's normal fallback here without changing the CLI environment.
+_RUVECTOR_WATCH_DIR=/tmp
+
 # Worktree store-heal: a linked worktree whose .ruvector is missing gets a
 # symlink to the main checkout's store (see ruvector_heal_store). The MCP
 # launcher (scripts/start-ruvector.sh) runs the same heal before the server
@@ -53,7 +57,11 @@ ruvector_store_test "$RUVECTOR_RECALL_KEY_BUDGET" -d "$RUVECTOR_DIR" || {
 # Use the same validated physical path for the sweep and the first key.
 # Missing or rejected stores stay quiet. A timed-out probe is diagnostic.
 STORE_DIR=$(coedit_session_store "$PROJECT_DIR" "$RUVECTOR_RECALL_KEY_BUDGET") || {
-  if [ "$?" -eq 124 ]; then recall_identity_warning; fi
+  if [ "$?" -eq 124 ]; then
+    # The project root and provenance file may be on the same stalled mount.
+    recall_identity_warning
+    json_exit
+  fi
   STORE_DIR=""
 }
 # ruvector picks its store from process.cwd(); run every CLI call from the

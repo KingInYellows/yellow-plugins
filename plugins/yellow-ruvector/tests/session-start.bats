@@ -326,24 +326,42 @@ SH
   done
 }
 
-@test "a stalled initial store lookup is bounded and never repeated for pruning" {
+@test "a stalled initial store lookup stops before accessing the project or store again" {
   seed_warm_recall
-  export PROJECT_ROOT MOCK_BIN BASH_ENV="$BATS_TEST_TMPDIR/slow-initial"
+  export PROJECT_ROOT MOCK_BIN BASH_ENV="$BATS_TEST_TMPDIR/slow-initial" TMPDIR="$PROJECT_ROOT"
   cat > "$BASH_ENV" <<'SH'
+# A project-local scratch directory would stall before the timer starts.
+mktemp() {
+  if [[ "$*" == *"$PROJECT_ROOT/rvwatch."* ]]; then
+    echo scratch >> "$MOCK_BIN/initial"
+    sleep 2
+  fi
+  command mktemp "$@"
+}
 cd() {
   if [ "$*" = "-- $PROJECT_ROOT/.ruvector" ]; then
     echo checking >> "$MOCK_BIN/initial"
     exec sleep 3
   fi
+  if [[ -e "$MOCK_BIN/initial" && "$*" == "$PROJECT_ROOT" ]]; then
+    echo root >> "$MOCK_BIN/initial"
+  fi
   builtin cd "$@"
+}
+# A second check of the stalled mount could block the allow response.
+function [ {
+  if [[ "$*" == *"$PROJECT_ROOT/.ruvector/intelligence.json"* ]]; then
+    echo provenance >> "$MOCK_BIN/initial"
+  fi
+  builtin [ "$@"
 }
 SH
   local start
   start=$(now_ms)
   run --separate-stderr run_hook '{}'
   [ "$status" -eq 0 ]
+  diff -u <(printf 'checking\n') "$MOCK_BIN/initial"
   [ "$(( $(now_ms) - start ))" -lt 1500 ]
-  [ "$(cat "$MOCK_BIN/initial")" = checking ]
   [ "$stderr" = '[ruvector] store identity unavailable, skipping cached recall and refresh' ]
   jq -es '. == [{"continue":true,"permission":"allow"}]' <<<"$output"
   cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"

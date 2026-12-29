@@ -76,11 +76,16 @@ physical directory lookup to 0.2 seconds. Apply the deadline to the read before
 deciding whether a worktree link is dangling. A timeout leaves that link alone.
 The link operation itself and the launcher's checks are unchanged. The detached
 sweep checks its own session directory. An absent or rejected store stays quiet.
-A timed-out probe skips both jobs and emits the identity warning. The later key
-check revalidates the path. Use builtins for each bounded lookup. The separate
-link check replaces its process with `readlink` when needed. Apply timeouts to
-`stat` and `cksum` directly. Without `pgrep`, the portable watchdog can stop a
-shell function while a child utility keeps running.
+A timed-out probe skips both jobs, warns once and allows the session
+immediately. Changing into the project or testing the provenance file could hit
+the same stalled mount again. A project-local `TMPDIR` can also stall before the
+timer starts. Foreground watchers use private directories in `/tmp` and leave
+the CLI's `TMPDIR` unchanged. The deadline covers the lookup. Creating the
+watcher directory still needs a responsive `/tmp`. After a successful lookup the
+later key check revalidates the path. Use builtins for each bounded lookup. The
+separate link check replaces its process with `readlink` when needed. Apply
+timeouts to `stat` and `cksum` directly. Without `pgrep`, the portable watchdog
+can stop a shell function while a child utility keeps running.
 
 During refresh, place the watchdog's private directories under the validated
 recall cache. The concurrent cleanup job keeps its own temporary directories
