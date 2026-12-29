@@ -46,52 +46,70 @@ function run(bin, args) {
   return result;
 }
 
+function fenceAfter(line, fence) {
+  // A list marker can precede an opener, never a closer inside an example.
+  if (fence) {
+    const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
+    return close && close[1].startsWith(fence) ? '' : fence;
+  }
+  const mark = /^ {0,3}(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)?(`{3,}|~{3,})(.*)$/.exec(
+    line
+  );
+  if (!mark) return '';
+  const [, run, info] = mark;
+  // Backticks in the info string disqualify a backtick opener. A span
+  // such as ```inline``` must not invert which lines are inside a fence.
+  return run[0] === '~' || !info.includes('`') ? run : '';
+}
+
 /** Scan only outside code fences. Block ranges include both markers. */
 function scanNotes(body) {
   const blocks = [];
+  const headings = [];
   let fence = '';
-  let heading = false;
   let start = -1;
   let at = 0;
   for (const raw of body.split('\n')) {
     const line = raw.replace(/\r$/, '');
-    const mark = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-    if (mark && !fence) {
-      // Backticks in the info string disqualify a backtick opener. A span
-      // such as ```inline``` must not invert which lines are inside a fence.
-      if (mark[1][0] === '~' || !mark[2].includes('`')) fence = mark[1];
-    } else if (mark && mark[1].startsWith(fence) && !mark[2].trim()) fence = '';
-    else if (
-      !fence &&
-      /^ {0,3}##[ \t]+Review notes(?:[ \t]+#+)?[ \t]*$/.test(line)
-    )
-      heading = true;
-    else if (!fence && line === START) start = at;
-    else if (!fence && line === END && start !== -1) {
-      blocks.push([start, at + line.length]);
-      start = -1;
+    fence = fenceAfter(line, fence);
+    if (!fence) {
+      if (/^ {0,3}##[ \t]+Review notes(?:[ \t]+#+)?[ \t]*$/.test(line))
+        headings.push(at);
+      else if (line === START) start = at;
+      else if (line === END && start !== -1) {
+        blocks.push([start, at + line.length]);
+        start = -1;
+      }
     }
     at += raw.length + 1;
   }
-  return { blocks, heading, fence };
+  const unmarked = headings.some(
+    (pos) => !blocks.some(([from, to]) => from < pos && pos < to)
+  );
+  return { blocks, unmarked, fence };
+}
+
+function markedNotes(notes) {
+  if (!notes) return '';
+  if (scanNotes(notes).fence)
+    throw new Error('close the unfinished code fence in notes.md first.');
+  return `${START}\n## Review notes\n\n${notes}\n${END}`;
 }
 
 /** The body with `notes` in place of the marked blocks; '' removes them. */
-function withNotes(body, notes) {
-  const block = notes && `${START}\n## Review notes\n\n${notes}\n${END}`;
-  const { blocks, heading, fence } = scanNotes(body);
-  if (notes && scanNotes(notes).fence)
-    throw new Error('close the unfinished code fence in notes.md first.');
+function withNotes(body, notes, scan = scanNotes(body)) {
+  const { blocks, unmarked, fence } = scan;
+  if (fence)
+    throw new Error('close the unfinished code fence in the PR body first.');
+  const block = markedNotes(notes);
   if (blocks.length === 0) {
     // An old release appended free-form notes with no end marker. Even the
     // next heading is no proof of where a human footer starts.
-    if (heading)
+    if (unmarked)
       throw new Error(
-        'unmarked "## Review notes" section. Rename the heading or mark the exact old notes before retrying.'
+        'unmarked "## Review notes" section left untouched. Rename the heading or use the exact marker lines in the yellow-core README under "Earlier review notes".'
       );
     if (!block) return body;
-    if (fence)
-      throw new Error('close the unfinished code fence in the PR body first.');
     const text = body.replace(BLANK_END, '');
     return text ? `${text}\n\n${block}\n` : `${block}\n`;
   }
@@ -144,11 +162,12 @@ function readPr(pr) {
   )
     throw new Error(`PR #${pr} could not be read.`);
   if (data.state !== 'OPEN') throw new Error(`PR #${pr} is no longer open.`);
+  // rev-parse can resolve a tag named refs/heads/<branch> after deletion.
   const tip = run('git', [
-    'rev-parse',
+    'show-ref',
     '--verify',
-    '--quiet',
-    `refs/heads/${data.headRefName}^{commit}`,
+    '--hash',
+    `refs/heads/${data.headRefName}`,
   ]);
   if (tip.status !== 0)
     throw new Error(`the branch of PR #${pr} does not exist locally.`);
@@ -181,31 +200,38 @@ function quotedDiff(dir, before, after) {
   ].join('\n');
 }
 
+function readNotes(dir) {
+  let notes;
+  try {
+    notes = fs
+      .readFileSync(path.join(dir, 'notes.md'), 'utf8')
+      .replace(/\r\n/g, '\n')
+      .trim();
+  } catch {
+    // Reported below.
+  }
+  if (!notes) throw new Error('notes.md is missing or empty.');
+  if (notes.includes(START) || notes.includes(END))
+    throw new Error('the notes contain a marker comment.');
+  return notes;
+}
+
 function preview(pr, dir, commit, clear) {
   const prepared = path.join(dir, 'prepared.json');
   fs.mkdirSync(dir, { recursive: true });
   fs.rmSync(prepared, { force: true });
-  let notes = '';
-  if (!clear) {
-    try {
-      notes = fs
-        .readFileSync(path.join(dir, 'notes.md'), 'utf8')
-        .replace(/\r\n/g, '\n')
-        .trim();
-    } catch {
-      // Reported below.
-    }
-    if (!notes) throw new Error('notes.md is missing or empty.');
-    if (notes.includes(START) || notes.includes(END))
-      throw new Error('the notes contain a marker comment.');
-  }
+  const notes = clear ? '' : readNotes(dir);
   const { id, isCrossRepository, body, headRefName, headRefOid } = readPr(pr);
   if (headRefOid !== commit)
     throw new Error(
       `PR #${pr} is at ${headRefOid.slice(0, 12)}, but the notes are about ${commit.slice(0, 12)}.`
     );
-  const next = withNotes(body, notes);
-  if (next === body) return 'notes unchanged';
+  const scan = scanNotes(body);
+  const next = withNotes(body, notes, scan);
+  const notice = scan.unmarked
+    ? '\nA separate unmarked Review notes section remains. Check it for stale notes.'
+    : '';
+  if (next === body) return `notes unchanged${notice}`;
   const diff = quotedDiff(dir, body, next);
   fs.writeFileSync(
     prepared,
@@ -219,7 +245,7 @@ function preview(pr, dir, commit, clear) {
       next,
     })
   );
-  return `notes ready\n${diff}`;
+  return `notes ready${notice}\n${diff}`;
 }
 
 function publish(pr, dir) {

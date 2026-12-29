@@ -52,10 +52,13 @@ After a review, `/flow:work` previews the change to the PR description and asks
 before updating or clearing its marked notes. If the only `## Review notes`
 section has no markers, the preview stops. Earlier versions used that heading
 without identifying where the notes ended. The text below it may be yours.
+If a marked block and an unmarked heading coexist, the preview warns that
+the unmarked section will remain. Check it for stale notes before approving.
 
 To keep your own section, rename the heading. To let a later run manage the
-old notes, put these markers on separate lines around just the heading and
-its notes. Leave any footer outside.
+old notes, put these markers on separate lines with no indentation or
+trailing spaces. Enclose just the heading and its notes. Leave any footer
+outside. Close any unfinished code fence before retrying.
 
 ```md
 <!-- flow:work review notes: start -->

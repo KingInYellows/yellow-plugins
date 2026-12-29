@@ -148,6 +148,7 @@ describe('flow-work-review-notes', () => {
         const result = helper('preview', ...args);
         expect(result.status).toBe(1);
         expect(result.first).toMatch(/^notes not added: .*unmarked/);
+        expect(result.first).toContain('Earlier review notes');
         expect(helper('publish').first).toMatch(/no finished preview/);
         expect(pr().body).toBe(body);
         expect(edits()).toBe(0);
@@ -168,11 +169,37 @@ describe('flow-work-review-notes', () => {
   it('does not create hidden notes when a fence is unfinished', () => {
     setPr({ body: 'Intro\n~~~md\nexample' });
     expect(helper('preview').first).toMatch(/fence/);
+    expect(helper('preview', '--clear').first).toMatch(/fence/);
     setPr({ body: 'Intro' });
     writeFileSync(join(dir, 'notes.md'), '~~~\nexample');
     expect(helper('preview').first).toMatch(/fence/);
     expect(helper('publish').first).toMatch(/no finished preview/);
     expect(edits()).toBe(0);
+  });
+
+  it('finds a visible legacy heading after a fenced list example', () => {
+    for (const example of [
+      '- ```sh\n  echo ok\n  ```',
+      '1. ~~~md\n   example\n   ~~~',
+    ]) {
+      setPr({ body: `${example}\n\n## Review notes\n\nstale` });
+      for (const args of [[], ['--clear']])
+        expect(helper('preview', ...args).first).toMatch(/unmarked/);
+    }
+    expect(edits()).toBe(0);
+  });
+
+  it('warns before leaving separate unmarked notes behind', () => {
+    const legacy = '## Review notes\n\nNeeds attention\n\n    footer';
+    setPr({ body: `${legacy}\n\n${block('old')}\n` });
+    for (const args of [[], ['--clear']]) {
+      const preview = helper('preview', ...args);
+      expect(preview.first).toBe('notes ready');
+      expect(preview.out).toMatch(/unmarked .* remains/);
+    }
+    expect(edits()).toBe(0);
+    expect(helper('publish').first).toBe('notes added');
+    expect(pr().body.trimEnd()).toBe(legacy);
   });
 
   it('keeps fenced marker examples after an inline span or tilde info string', () => {
@@ -210,6 +237,16 @@ describe('flow-work-review-notes', () => {
       expect(helper('publish').status, JSON.stringify(change)).toBe(1);
       expect(edits()).toBe(0);
     }
+  });
+
+  it('does not publish through a same-tip tag after the local branch disappears', () => {
+    expect(helper('preview').first).toBe('notes ready');
+    git('tag', 'refs/heads/feat/x');
+    git('switch', '-qc', 'feat/other');
+    git('branch', '-D', 'feat/x');
+    expect(helper('publish').status).toBe(1);
+    expect(edits()).toBe(0);
+    expect(helper('preview').status).toBe(1);
   });
 
   it('accepts an unchanged fork PR when its local branch matches the reviewed tip', () => {
@@ -253,6 +290,10 @@ describe('flow-work-review-notes', () => {
       `\`\`\`\`md\n${block('sample')}\n\`\`\`\`\nkeep`,
     ])
       expect(apply(body, 'new')).toBe(`${body}\n\n${block('new')}\n`);
+    for (const orphan of [START, END]) {
+      const before = `${orphan}\nkeep\n\n`;
+      expect(apply(before + block('old'), 'new')).toBe(before + block('new'));
+    }
   });
 
   it('prints the untrusted body indented inside a fence', () => {
