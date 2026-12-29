@@ -293,34 +293,58 @@ rl_missing_history() {
   return 1
 }
 
-# The log is append-only. A smaller cached length is merely stale. A
-# larger one is evidence that a restore dropped observations, even if the
-# restored prefix still contains every row from the previous closure.
-rl_check_length() {
-  local prefix="$1" p a bytes size
-  rl_regular_or_absent "$prefix.pending" && rl_regular_or_absent "$prefix.jsonl" || return 1
-  [ -f "$prefix.pending" ] || return 0
-  if [ ! -s "$prefix.jsonl" ]; then
-    # Only a clean review may have a cache without a log.
-    read -r p a bytes <"$prefix.pending" && [ "$p $a $bytes" = '0 0 0' ] && return 0
-  else
-    # An unreadable cache cannot take the fast path. Fall back to the log.
-    read -r p a bytes <"$prefix.pending" && [[ "$p $a $bytes" =~ ^[0-9]+\ [0-9]+\ [0-9]+$ ]] || return 0
-    size=$(rl_file_size "$prefix.jsonl") && [[ "$size" =~ ^[0-9]+$ ]] || return 1
-    if [[ "$bytes" =~ ^(0|[1-9][0-9]{0,17})$ ]]; then
-      [ "$size" -ge "$bytes" ] && return 0
-      # Tail repair can recover exactly one lost newline on a complete row.
-      if [ "$((size + 1))" -eq "$bytes" ] && [ "$(tail -c 1 -- "$prefix.jsonl")" = '}' ] &&
-        tail -n 1 -- "$prefix.jsonl" | jq -se 'length == 1 and (.[0] | type == "object")' >/dev/null; then
-        return 0
-      fi
+# Old exports contain just a timestamp, or the timestamp and archive
+# digest. New markers also retain the ledger's byte count until reopen.
+rl_export_marker() {
+  local marker at digest bytes
+  marker=$(rl_marker_line "$1") || return 1
+  read -r at digest bytes <<<"$marker" || return 1
+  [[ "$at" =~ $RL_CLOSURE_RE ]] && [ "$marker" = "$at${digest:+ $digest}${bytes:+ $bytes}" ] || return 1
+  [ -z "$digest" ] || rl_is_sha256 "$digest" || return 1
+  [ -z "$bytes" ] || [[ "$bytes" =~ ^(0|[1-9][0-9]{0,17})$ ]] || return 1
+  printf '%s' "$marker"
+}
+
+# The append-only log must still cover every recorded boundary. A complete
+# last row missing only its newline is one short in both bytes and lines.
+# Leave actual repair to the locked fold or writer.
+rl_check_minimum() {
+  local prefix="$1" unit="$2" minimum="$3" file="$1.jsonl" size
+  [ "$minimum" != 0 ] || return 0
+  if [ -s "$file" ] && [[ "$minimum" =~ ^[1-9][0-9]{0,17}$ ]]; then
+    size=$(wc "$unit" <"$file" | tr -d ' ') && [[ "$size" =~ ^[0-9]+$ ]] || return 1
+    [ "$size" -ge "$minimum" ] && return 0
+    if [ "$((size + 1))" -eq "$minimum" ] && [ "$(tail -c 1 -- "$file")" = '}' ] &&
+      tail -n 1 -- "$file" | jq -se 'length == 1 and (.[0] | type == "object")' >/dev/null; then
+      return 0
     fi
   fi
   rl_missing_history "${prefix##*/}"
 }
 
+rl_check_length() {
+  local prefix="$1" p a bytes marker
+  rl_regular_or_absent "$prefix.pending" && rl_regular_or_absent "$prefix.jsonl" &&
+    rl_regular_or_absent "$prefix.exported" || return 1
+  if [ -f "$prefix.exported" ]; then
+    marker=$(rl_export_marker "$prefix.exported") || return 1
+    read -r _ _ bytes <<<"$marker" || return 1
+    [ -z "$bytes" ] || rl_check_minimum "$prefix" -c "$bytes" || return 1
+  fi
+  [ -f "$prefix.pending" ] || return 0
+  if [ ! -s "$prefix.jsonl" ]; then
+    # Only a clean review may have a cache without a log.
+    read -r p a bytes <"$prefix.pending" && [ "$p $a $bytes" = '0 0 0' ] && return 0
+    rl_missing_history "${prefix##*/}"
+    return 1
+  fi
+  # A smaller cache is stale. An unreadable one forces a fold.
+  read -r p a bytes <"$prefix.pending" && [[ "$p $a $bytes" =~ ^[0-9]+\ [0-9]+\ [0-9]+$ ]] || return 0
+  rl_check_minimum "$prefix" -c "$bytes"
+}
+
 rl_read_window() {
-  local marker="$1" kind='' line lines prefix="${1%.fresh}"
+  local marker="$1" kind='' line prefix="${1%.fresh}"
   RL_WINDOW='' RL_START=0
   rl_check_length "$prefix" || return 1
   rl_regular_or_absent "$marker" || return 1
@@ -333,13 +357,7 @@ rl_read_window() {
   fi
   [ "$kind" = after ] && [[ "$RL_WINDOW" =~ $RL_CLOSURE_RE ]] &&
     [[ "$RL_START" =~ ^(0|[1-9][0-9]{0,14})$ ]] || return 1
-  # Refuse an append that could hide new observations below a bad offset.
-  if [ "$RL_START" -gt 0 ]; then
-    [ -f "$prefix.jsonl" ] || { rl_missing_history "${prefix##*/}"; return 1; }
-    lines=$(wc -l <"$prefix.jsonl" | tr -d ' ') || return 1
-    [[ "$lines" =~ ^[0-9]+$ ]] || return 1
-    [ "$lines" -ge "$RL_START" ] || { rl_missing_history "${prefix##*/}"; return 1; }
-  fi
+  rl_check_minimum "$prefix" -l "$RL_START"
 }
 
 # Validate a single count-only receipt against the rollup contract before
@@ -376,9 +394,12 @@ rl_check_snapshot() {
 # including their final newline. Only older, already published files may rely
 # on a timestamp alone.
 rl_record_export() {
-  local digest
+  local digest bytes=0 log="${1%.exported}.jsonl"
   digest=$(rl_sha256) && rl_is_sha256 "$digest" || return 1
-  rl_atomic_write "$1" "$2 $digest"$'\n'
+  if [ -f "$log" ]; then
+    bytes=$(rl_file_size "$log") && [[ "$bytes" =~ ^(0|[1-9][0-9]{0,17})$ ]] || return 1
+  fi
+  rl_atomic_write "$1" "$2 $digest $bytes"$'\n'
 }
 
 # An export stages the counts, commits the closure marker, then makes the
@@ -454,13 +475,8 @@ rl_check_receipts() {
   [ ! -L "$archive" ] || return 1
   rl_regular_or_absent "$dir/$pr.exported" || return 1
   if [ -f "$dir/$pr.exported" ]; then
-    marker=$(rl_marker_line "$dir/$pr.exported") || return 1
-    at=${marker%% *}
-    [[ "$at" =~ $RL_CLOSURE_RE ]] || return 1
-    if [ "$marker" != "$at" ]; then
-      digest=${marker#* }
-      rl_is_sha256 "$digest" || return 1
-    fi
+    marker=$(rl_export_marker "$dir/$pr.exported") || return 1
+    read -r at digest _ <<<"$marker" || return 1
   fi
   for file in "$archive/$pr-"*.json*; do
     [ -e "$file" ] || [ -L "$file" ] || continue
@@ -2529,7 +2545,7 @@ cmd_validate_path() {
 
 # Archive the yield of one closure. Markers beside the ledger:
 #   <pr>.reviewed  observe's head, time and optional window (prior closedAt)
-#   <pr>.exported  the archived closedAt and SHA-256 until a confirmed reopen
+#   <pr>.exported  closedAt, archive SHA-256 and log size until a confirmed reopen
 #   <pr>.fresh     creation time or the start of the current yield window
 # Prints one line and returns 0 when nothing needs archiving.
 rl_write_yield() {

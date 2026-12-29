@@ -100,9 +100,36 @@ setup() {
   head -c "$(($(wc -c <"$f") - 1))" "$BATS_TEST_TMPDIR/completed" >"$f"
   "$RL" reconcile "$LEDGER_PR" --head "$BASE" --base "$BASE" >/dev/null
   cmp "$f" "$BATS_TEST_TMPDIR/completed"
+  # Lose only the newline again, after establishing the reopen boundary.
+  head -c "$(($(wc -c <"$f") - 1))" "$BATS_TEST_TMPDIR/completed" >"$f"
+  "$RL" summary "$LEDGER_PR" | jq -e '."12".merge_blocking == 1'
+  "$RL" reconcile "$LEDGER_PR" --head "$BASE" --base "$BASE" >/dev/null
+  cmp "$f" "$BATS_TEST_TMPDIR/completed"
   MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z run -0 "$RL" export-yield "$LEDGER_PR"
   [[ "$output" == 'no review:'* ]]
   [ ! -e "$archive/$LEDGER_PR-20261101T000102Z.json" ]
+}
+
+@test "CLAUDE-423: the first export protects retained history even without the size cache" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR"
+  observe "$BASE" "[$(finding a.sh 1 '{"owner":"human"}')]" >/dev/null
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/short"
+  observe "$BASE" "[$(finding a.sh 2 '{"severity":"P1"}')]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/full"
+  cp "$prefix.exported" "$BATS_TEST_TMPDIR/receipt"
+  rm "$prefix.pending"
+  cp "$BATS_TEST_TMPDIR/short" "$prefix.jsonl"
+  run -1 "$RL" summary "$LEDGER_PR"
+  [[ "$output" == *'retained history'* ]]
+  run -1 fold
+  run -1 observe "$BASE" '[]'
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/short"
+  cmp "$prefix.exported" "$BATS_TEST_TMPDIR/receipt"
+  cp "$BATS_TEST_TMPDIR/full" "$prefix.jsonl"
+  observe "$BASE" '[]' >/dev/null
+  "$RL" summary "$LEDGER_PR" | jq -e '."12".merge_blocking == 1'
 }
 
 @test "CLAUDE-423: a short retained log cannot clear a blocker even with a matching cache" {
@@ -189,14 +216,17 @@ setup() {
 }
 
 assert_export_marker() {
-  local at="$1" snapshot digest
+  local at="$1" snapshot digest bytes=0
   snapshot="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-${at//[-:]/}.json"
   if command -v sha256sum >/dev/null 2>&1; then
     digest=$(sha256sum <"$snapshot")
   else
     digest=$(shasum -a 256 <"$snapshot")
   fi
-  [ "$(cat "$LEDGER_DIR/$LEDGER_PR.exported")" = "$at ${digest%% *}" ]
+  if [ -f "$LEDGER_DIR/$LEDGER_PR.jsonl" ]; then
+    bytes=$(wc -c <"$LEDGER_DIR/$LEDGER_PR.jsonl" | tr -d ' ')
+  fi
+  [ "$(cat "$LEDGER_DIR/$LEDGER_PR.exported")" = "$at ${digest%% *} $bytes" ]
 }
 
 @test "CLAUDE-423: a closed export can retry an exact stage stranded before its marker" {

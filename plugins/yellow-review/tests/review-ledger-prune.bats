@@ -264,14 +264,28 @@ MOCK
   rm "$BATS_TEST_TMPDIR/bin/sha256sum"
   MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
   cp "$prefix.exported" "$BATS_TEST_TMPDIR/marker"
-  local bad
-  for bad in short 'extra fields' ''; do
+  local bad digest
+  digest=$(cut -d ' ' -f2 "$BATS_TEST_TMPDIR/marker")
+  for bad in short 'extra fields' '' "$digest -1" "$digest 00" "$digest 1 trailing" "$digest 9999999999999999999"; do
     printf '%s %s\n' "$MOCK_GH_CLOSED_AT" "$bad" >"$prefix.exported"
     MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
     cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
   done
   cp "$BATS_TEST_TMPDIR/marker" "$prefix.exported"
   MOCK_GH_PR_STATE=CLOSED run -0 "$RL" prune "$LEDGER_PR"
+}
+
+@test "CLAUDE-423: an older digest-only marker still verifies its archive" {
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  cut -d ' ' -f1,2 "$prefix.exported" >"$BATS_TEST_TMPDIR/legacy"
+  mv "$BATS_TEST_TMPDIR/legacy" "$prefix.exported"
+  cp "$archive" "$BATS_TEST_TMPDIR/counts"
+  printf '\n' >>"$archive"
+  run -1 observe "$BASE" '[]'
+  [[ "$output" == *'does not match'* ]]
+  cp "$BATS_TEST_TMPDIR/counts" "$archive"
+  run -0 observe "$BASE" '[]'
+  fold | jq -e '.pending == 2'
 }
 
 @test "CLAUDE-423: legacy timestamp markers require a published archive" {

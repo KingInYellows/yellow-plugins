@@ -58,9 +58,12 @@ the closure was never recorded.
 ## Keep interruptions recoverable
 
 - Stage the count file as `.json.pending` outside the rollup's filename pattern.
-  Commit `.exported` with the closure time and the SHA-256 of the exact
-  snapshot bytes, including the final newline. Verify the file before
-  renaming it. Recheck the digest while the marker remains, including
+  Commit `.exported` with the closure time, the SHA-256 of the exact
+  snapshot bytes including the final newline, and the retained log's byte
+  count. This count protects the first closure even if the cache goes missing
+  before the first reopen write. Earlier markers lack this length check.
+  Verify the file before renaming it. Recheck the digest while the marker
+  remains, including
   before reopen or prune. A valid reviewer total for the same PR and
   closure can still be the wrong snapshot. A legacy timestamp alone
   requires an already published archive.

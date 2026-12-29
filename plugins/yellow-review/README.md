@@ -528,16 +528,17 @@ Upgrade all writers sharing the clone together. Older versions can clear the
 retained log. Retry failed exports with `export-yield` while the PR is still
 closed. If the export stopped before writing its marker, only that command
 can recover a staged file that exactly matches a fresh count for the same
-closure. New export markers include a checksum of the exact archive. An
-older timestamp alone cannot authorize publishing a staged file. Prune
+closure. New export markers include the archive checksum and the log's
+byte count. A missing cache cannot erase that lower bound before reopen.
+An older timestamp alone cannot authorize publishing a staged file. Prune
 cannot use an uncommitted file to authorize deletion.
 
 Even a readable log may be missing rows from an earlier closure. The
 summary checks the retained line count, the last recorded byte count and
 the required closure archives. A malformed marker or missing archive makes
 the merge check report an unknown ledger. Use `fold` to inspect an intact
-log while restoring an archive. If the log and cache both roll back, later
-observations can be lost without detection.
+log while restoring an archive. If the log and cache both roll back to
+the last recorded boundary, later observations can be lost without detection.
 If the log is short, the archive is missing or the checksum differs, stop
 writers in every worktree and restore matching files from one backup of
 this clone. The
