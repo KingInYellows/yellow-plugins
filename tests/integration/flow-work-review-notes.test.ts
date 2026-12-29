@@ -141,6 +141,11 @@ describe('flow-work-review-notes', () => {
     '## Review notes',
     '   ## Review notes  ',
     '## Review notes ##',
+    '## Review Notes',
+    '[docs]: /url\nReview notes\n---',
+    'review NOTES\n---',
+    'Review\nnotes\n---',
+    '| Column |\n---\nReview notes\n---',
     `${START}\n## Review notes`,
     '## Review  notes',
     '##\tReview\tnotes  ###',
@@ -403,7 +408,7 @@ describe('flow-work-review-notes', () => {
     expect(helper('preview', '--clear').first).toMatch(/unmarked/);
   });
 
-  it('recognizes ordered code samples after reference definitions and tables', () => {
+  it('recognizes ordered code samples after a paragraph break or table', () => {
     for (const before of [
       '[docs]: https://example.org',
       ' [one]: <docs/read me> "Manual"\n[ref]: /link',
@@ -412,7 +417,8 @@ describe('flow-work-review-notes', () => {
       '[docs]:\n  https://example.org\n  "Title"',
       'Name | Link\n:--- | ---:\nHelp | [docs]',
     ]) {
-      const example = before + '\n2. ~~~sh\n   echo ok\n   ~~~';
+      const gap = before.startsWith('Name') ? '\n' : '\n\n';
+      const example = before + gap + '2. ~~~sh\n   echo ok\n   ~~~';
       setPr({ body: example });
       expect(helper('preview', '--clear').first, before).toBe(
         'notes unchanged'
@@ -437,7 +443,7 @@ describe('flow-work-review-notes', () => {
       '[docs]: <help\\> docs(>',
     ]) {
       const sample = [
-        reference,
+        reference.startsWith('>') ? reference : reference + '\n',
         '2. prose',
         '   ~~~sh',
         '   echo ok',
@@ -456,6 +462,32 @@ describe('flow-work-review-notes', () => {
       );
       expect(apply(pr().body, null)).toBe(sample);
     }
+  });
+
+  it('uses GitHub fence boundaries when 2. follows a definition without a blank line', () => {
+    for (const reference of [
+      '[docs]: /link',
+      '[foo\nbar]: /docs "A\nlong title"',
+    ]) {
+      const before = reference + '\n2. prose\n   ~~~sh\n   echo ok\n~~~';
+      const after = '~~~md\n~~~';
+      const body = before + '\n\n' + block('old') + '\n\n' + after;
+      expect(apply(body, 'new')).toBe(
+        before + '\n\n' + block('new') + '\n\n' + after
+      );
+      expect(apply(body, null)).toBe(before + '\n\n' + after);
+    }
+  });
+
+  it('lets only 1. interrupt a reference paragraph to open an ordered example', () => {
+    const prefix = '[docs]: /link\n';
+    const code = '. ~~~sh\n   echo ok\n   ~~~';
+    setPr({ body: prefix + '2' + code });
+    expect(helper('preview', '--clear').first).toMatch(/unfinished .*fence/);
+    expect(edits()).toBe(0);
+    const sample = prefix + '1' + code;
+    expect(apply(sample, 'new')).toBe(sample + '\n\n' + block('new') + '\n');
+    expect(apply(pr().body, null)).toBe(sample);
   });
 
   it('allows updates after an invalid reference and a closed fence', () => {
@@ -562,6 +594,9 @@ describe('flow-work-review-notes', () => {
       '<!-- sample\nReview notes\n-----\n-->',
       '> <!-- sample\n> ' + block('sample').replace(/\n/g, '\n> '),
       'More than\nReview notes\n-----',
+      'More than\nReview\nnotes\n-----',
+      '| Column |\n|---|\nReview notes\n---',
+      '| Column |\n:---\nReview notes\n---',
       'Review notes\n=====',
     ].join('\n\n');
     expect(apply(example, 'new')).toBe(example + '\n\n' + block('new') + '\n');

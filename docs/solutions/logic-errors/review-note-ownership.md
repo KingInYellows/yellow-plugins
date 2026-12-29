@@ -20,35 +20,38 @@ mistakenly report that the body needs no change.
 `plugins/yellow-core/lib/flow-work-review-notes.js` scans outside Markdown code
 fences and multiline HTML comments. List items can open a fence on the marker
 line or on a later indented line. Leaving the item also leaves that fence. The
-scanner recognizes the two Markdown forms of a level-two Review notes
-heading, with leading hashes or a dashed underline. It treats extra spaces
-and tabs between the words alike for this warning. It does not render
-arbitrary HTML, so keep examples in fenced code.
+scanner recognizes the two Markdown forms of a level-two Review notes heading,
+with leading hashes or a dashed underline. The warning ignores capitalization
+and accepts extra spaces and tabs between the words. A dashed heading can wrap
+between the two words. The scanner does not render arbitrary HTML, so keep
+examples in fenced code.
 
-Only paired markers establish what can change. The preview warns about
-any separate unmarked section that will survive. After a clear, a remaining
-heading will stop later previews. Without a pair, a review heading stops
-the preview, even on a clear.
-The PR owner can rename their heading or mark the exact old block as shown in
-the [plugin guide](../../../plugins/yellow-core/README.md#earlier-review-notes).
+Only paired markers establish what can change. The preview warns about any
+separate unmarked section that will survive. After a clear, a remaining heading
+will stop later previews. Without a pair, a review heading stops the preview,
+even on a clear. The PR owner can rename their heading or mark the exact old
+block as shown in the
+[plugin guide](../../../plugins/yellow-core/README.md#earlier-review-notes).
 
-The installed helper runs without the repository's Markdown dependencies.
-It looks for exact marker lines at column one. It tracks list indentation
-because a less-indented line can continue a paragraph, while a heading or a
-[block tag](https://github.github.com/gfm/#html-blocks) can leave the list.
-A reference definition can have a multiline label or title. Bare destinations
-need balanced parentheses unless escaped. A line like `[docs]: /url(` stays
-in the paragraph. After a complete definition, even an ordered item starting
-at two can open a list without a blank line.
-The same applies when a paragraph continues a blockquote without repeating
-the `>` marker. A fence inside that list ends when the text returns to column
-one. A second fence there can protect a literal marker example. A table row
-followed by dashes is distinct from a heading after the table.
+The installed helper runs without the repository's Markdown dependencies. It
+looks for exact marker lines at column one. It tracks list indentation because a
+less-indented line can continue a paragraph, while a heading or a
+[block tag](https://github.github.com/gfm/#html-blocks) can leave the list. On
+GitHub, `2. prose` immediately after `[docs]: /link` is still paragraph text.
+Only a list starting at one can interrupt that paragraph. A following fence
+indented three spaces opens at the top level. This also holds for multiline
+definitions and malformed links. A dashed Review notes heading after a possible
+definition triggers a conservative warning.
 
-Avoid raw HTML examples that depend
-on a particular renderer. An unfinished fence or comment can hide a marker.
-If either remains open or a marker would close an earlier comment, preview
-stops even on a clear. Correct the example before retrying.
+After a blank line, a table or a blockquote with a lazy continuation, an ordered
+list can start at two. A fence inside that list ends when the text returns to
+column one. A second fence there can protect a literal marker example. A table
+row followed by dashes is distinct from a heading after the table.
+
+Avoid raw HTML examples that depend on a particular renderer. An unfinished
+fence or comment can hide a marker. If either remains open or a marker would
+close an earlier comment, preview stops even on a clear. Correct the example
+before retrying.
 
 After argument validation, a preview clears any previous proposal before reading
 the notes or PR. A usage error leaves the scratch directory alone. A successful

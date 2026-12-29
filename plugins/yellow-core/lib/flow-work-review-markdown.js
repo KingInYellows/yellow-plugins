@@ -44,67 +44,12 @@ function paragraphText(text) {
   return !tag || !blockTags.has(tag[1].toLowerCase());
 }
 
-// An ordered item can start at any number after a complete reference
-// definition or table. Inside prose it must start at one. Keep only the
-// context needed by the next line, without resolving a link or rendering it.
+// On GitHub, 2. cannot interrupt a paragraph even when it contains
+// only reference definitions. Keep that context until a block boundary.
+// A following Setext heading can stand alone after definitions, so warn
+// conservatively without trying to parse link destinations or titles.
 const prose = { prose: true };
-
-// A link label can continue on the next line. Preserve the label limit,
-// escaped brackets and the distinction between an empty and a missing
-// destination. Invalid labels remain ordinary paragraph text.
-function referenceLine(text, prefix = '') {
-  const part = /^((?:\\.|[^\\[\]])*)(?:\]:[ \t]*(.*))?$/.exec(text);
-  const invalid = prefix ? prose : undefined;
-  if (!part) return invalid;
-  const label = prefix + part[1];
-  if (label.length > 999) return invalid;
-  if (part[2] === undefined) return { prose: true, label: label + '\n' };
-  if (!label.trim()) return invalid;
-  return part[2]
-    ? afterDestination(part[2])
-    : { prose: true, destination: true };
-}
-
-// A reference title can span nonblank lines. Carry only the closing
-// delimiter. An incomplete or malformed title is ordinary paragraph text.
-function continueTitle(text, closing) {
-  for (let i = 0; i < text.length; i++) {
-    if (text[i] === '\\') i++;
-    else if (closing === ')' && text[i] === '(') return prose;
-    else if (text[i] === closing)
-      return /^[ \t]*$/.test(text.slice(i + 1)) ? null : prose;
-  }
-  return { prose: true, openTitle: closing };
-}
-
-const titleStart = /^["'(]/;
-
-function startTitle(text) {
-  return continueTitle(text.slice(1), text[0] === '(' ? ')' : text[0]);
-}
-
-// Only a bare destination needs balanced parentheses. Match the installed
-// parser's nesting limit and ignore backslash-escaped delimiters.
-function balancedDestination(url) {
-  let depth = 0;
-  for (let i = 0; i < url.length; i++) {
-    if (url[i] === '\\') i++;
-    else if (url[i] === '(') depth++;
-    else if (url[i] === ')') depth--;
-    if (depth < 0 || depth > 32) return false;
-  }
-  return depth === 0;
-}
-
-function afterDestination(text) {
-  const match = /^(?:<(?:\\.|[^\\<>])*>|((?!<)[^ \t]+))(?:[ \t]+(.*))?$/.exec(
-    text
-  );
-  if (!match || (match[1] && !balancedDestination(match[1]))) return prose;
-  const title = match[2];
-  if (!title) return { title: true };
-  return titleStart.test(title) ? startTitle(title) : prose;
-}
+const possibleReference = { prose: true, possibleReference: true };
 
 function tableCells(text) {
   return text
@@ -123,30 +68,14 @@ function inTable(text, { table, columns }) {
   );
 }
 
-function firstLine(text) {
-  if (text.startsWith('[')) {
-    const reference = referenceLine(text.slice(1));
-    if (reference !== undefined) return reference;
-  }
-  if (text.includes('|'))
-    return { prose: true, columns: tableCells(text).length };
-  return prose;
-}
-
 function paragraphContext(text, previous) {
   if (!paragraphText(text)) return null;
-  if (!previous) return firstLine(text);
-  if (inTable(text, previous)) return { table: true };
-  return continueParagraph(text, previous, false);
-}
-
-function continueParagraph(text, previous, indented) {
-  if (previous.label) return referenceLine(text, previous.label);
-  if (previous.destination) return afterDestination(text);
-  if (previous.openTitle) return continueTitle(text, previous.openTitle);
-  if (previous.title && titleStart.test(text)) return startTitle(text);
-  if (previous.prose) return prose;
-  return indented ? null : firstLine(text);
+  if (previous && inTable(text, previous)) return { table: true };
+  if (previous?.possibleReference) return possibleReference;
+  if (previous?.prose) return prose;
+  const start = text.startsWith('[') ? possibleReference : prose;
+  if (text.includes('|')) return { ...start, columns: tableCells(text).length };
+  return start;
 }
 
 // A paragraph can continue without repeating a quote marker or a list's
@@ -175,8 +104,7 @@ function listContent(text, indent, state) {
   // Four spaces can continue a reference or prose, or start indented
   // code. None can open a fence here.
   if (indent > margins.at(-1) + 3) {
-    if (state.previous)
-      state.previous = continueParagraph(text, state.previous, true);
+    if (!state.previous?.prose) state.previous = null;
     return null;
   }
   // A setext underline ends the paragraph. A following list may start
@@ -300,14 +228,19 @@ function inExample(line, state) {
 // Only an exact marker pair can authorize an edit. These equivalent H2
 // forms just identify older notes to leave alone. A Setext underline
 // belongs to the whole paragraph, not just its last line.
-function reviewHeading(line, next, previous) {
-  if (/^ {0,3}##[ \t]+Review[ \t]+notes(?:[ \t]+#+)?[ \t]*$/.test(line))
+function reviewHeading(line, lines, index, previous) {
+  if (/^ {0,3}##[ \t]+Review[ \t]+notes(?:[ \t]+#+)?[ \t]*$/i.test(line))
     return true;
+  if (previous?.table || (previous?.prose && !previous.possibleReference))
+    return false;
+  let underline = index + 1;
+  if (/^ {0,3}Review[ \t]*$/i.test(line)) {
+    line += ' ' + lines[underline]?.replace(/\r$/, '');
+    underline++;
+  }
   return (
-    !previous?.prose &&
-    !previous?.table &&
-    /^ {0,3}Review[ \t]+notes[ \t]*$/.test(line) &&
-    /^ {0,3}-+[ \t]*\r?$/.test(next)
+    /^ {0,3}Review[ \t]+notes[ \t]*$/i.test(line) &&
+    /^ {0,3}-+[ \t]*\r?$/.test(lines[underline])
   );
 }
 
@@ -328,7 +261,7 @@ function scanNotes(body, source) {
     const line = raw.replace(/\r$/, '');
     const previous = state.previous;
     if (!inExample(line, state)) {
-      if (reviewHeading(line, lines[index + 1], previous)) headings.push(at);
+      if (reviewHeading(line, lines, index, previous)) headings.push(at);
       else if (line === START) start = at;
       else if (line === END && start !== -1) {
         blocks.push([start, at + line.length]);
