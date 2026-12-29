@@ -1,0 +1,27 @@
+docs/solutions/logic-errors/review-ledger-reopen-yield.md
+  s_27b9a12615b0b9::t_bb5463b3c86d79 35-45,47,49-54,72-91,98-99,102-103,107-108,115-118,120-127,135-152
+plugins/yellow-review/README.md
+  s_27b9a12615b0b9::t_b5cbbe8b7efaaa 538-544
+plugins/yellow-review/lib/review-ledger.sh
+  s_27b9a12615b0b9::t_b943aa3bc0b99c 281-282,285,358,363-364,370,512-515,520-524,528-530,539,541,547,549-551
+plugins/yellow-review/tests/check-merge-ready.bats
+  s_27b9a12615b0b9::t_25872a6f0c08eb 372-387
+plugins/yellow-review/tests/review-ledger-prune.bats
+  s_27b9a12615b0b9::t_8accdb08376363 278-306
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "25488c4ea5257f04b451c3039dfdd864c9021b1e",
+  "prompts": {},
+  "sessions": {
+    "s_27b9a12615b0b9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bf54-0528-7523-b66b-38a261e43f3a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
