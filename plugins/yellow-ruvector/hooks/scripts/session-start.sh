@@ -224,6 +224,23 @@ recall_key_matches() {
   key=$(ruvector_recall_key "$STORE_DIR" .ruvector) || return 1
   [ "$RECALL_CACHE" = "$RECALL_DIR/$key.json" ]
 }
+recall_snapshot() {
+  local parent="${STORE_DIR%/*}"
+  set -- "$STORE_DIR" "${parent:-/}"
+  if [ -L .ruvector ]; then set -- "$@" .ruvector; fi
+  ruvector_recall_stat change "$@"
+}
+recall_snapshot_matches() {
+  local store parent link new_store new_parent new_link
+  # The validated stat records contain no pipes. A direct checkout has
+  # two records, a worktree has a third for its link.
+  IFS='|' read -r store parent link <<< "${1//$'\n'/|}" || return 1
+  IFS='|' read -r new_store new_parent new_link <<< "${2//$'\n'/|}" || return 1
+  [ "$link" = "$new_link" ] || return 1
+  # Renaming the store away and back changes it AND its parent. A file
+  # created inside the store or beside it changes only one directory.
+  [ "$store" = "$new_store" ] || [ "$parent" = "$new_parent" ]
+}
 if [ -n "$RECALL_CACHE" ] && [ ! -L "$RECALL_DIR" ] && mkdir -p "$RECALL_DIR" 2>/dev/null \
    && refresh_due && ruvector_resolve_bin \
    && { [ -n "${RUVECTOR_BIN:-}" ] || ruvector_hash_selected || yellow_ruvector_model_cached; } \
@@ -236,7 +253,7 @@ if [ -n "$RECALL_CACHE" ] && [ ! -L "$RECALL_DIR" ] && mkdir -p "$RECALL_DIR" 2>
   (
     # A rename and restore can leave the same key. Compare change times
     # across this read only, since normal writes can also change them.
-    before=$(ruvector_recall_stat change .ruvector "$STORE_DIR") || exit 0
+    before=$(recall_snapshot) || exit 0
     recall_key_matches || exit 0
     out=$(run_budgeted "$RECALL_REFRESH_SECS" "${RUVECTOR_CMD[@]}" hooks recall --top-k 5 "$RECALL_QUERY" 2>/dev/null) || exit 0
     out=$(printf '%s' "$out" | jq -c '
@@ -246,8 +263,8 @@ if [ -n "$RECALL_CACHE" ] && [ ! -L "$RECALL_DIR" ] && mkdir -p "$RECALL_DIR" 2>
       else error("not a recall") end' 2>/dev/null) || exit 0
     [ -n "$out" ] || exit 0
     recall_key_matches || exit 0
-    after=$(ruvector_recall_stat change .ruvector "$STORE_DIR") || exit 0
-    [ "$before" = "$after" ] || exit 0
+    after=$(recall_snapshot) || exit 0
+    recall_snapshot_matches "$before" "$after" || exit 0
     printf '%s\n' "$out" | coedit_write_atomic "$RECALL_CACHE"
   ) </dev/null >/dev/null 2>&1 &
   # Lease the install for the job, so a prune cannot remove it mid-recall.

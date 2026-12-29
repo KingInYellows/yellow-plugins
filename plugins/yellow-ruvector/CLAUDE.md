@@ -95,8 +95,8 @@ ruvector.
 - **Hook architecture:** Hooks run the plugin-managed CLI resolved by
   `hooks/scripts/lib/resolve.sh` (`RUVECTOR_BIN` overrides it in tests;
   a global `ruvector` on PATH is never used) from the git toplevel.
-  `session-start.sh` injects the cached recall saved by the previous session's
-  background refresh into `hookSpecificOutput.additionalContext` and triggers a
+  `session-start.sh` injects the last successful background refresh for this
+  store into `hookSpecificOutput.additionalContext` and triggers a
   detached `hooks recall` refresh for the next session; the co-edit hooks
   (`pre-tool-use.sh`, `post-tool-use.sh`) use jq only. Every hook prints dual-client allow JSON.
   Embedder warnings use `systemMessage`. Cache diagnostics go to stderr.
@@ -171,8 +171,8 @@ progress.
   downloads the ONNX model in a detached background job under the install
   lock (yellow-morph's prewarm pattern). Purely an optimization: the MCP
   launcher installs synchronously when needed.
-- `session-start.sh` (SessionStart, 6s; ~60–90ms) — injects the recall a
-  detached job saved at the previous session start
+- `session-start.sh` (SessionStart, 6s; ~60–90ms) — injects the last
+  successful background refresh for this store
   (`<plugin data>/recall/<key>.json`, never in the worktree; keyed by physical
   store path and stable store directory identity — `dev`, `inode`, and birth
   time — so a change to any field invalidates both cached memories and
@@ -194,9 +194,10 @@ progress.
   `RUVECTOR_RECALL_REFRESH_SECS` bounds the CLI call (30 seconds by default).
   Version 0.3.3 loads the ONNX model in 1.2–2.1s warm. Before and after
   recall, the worker checks the physical store path and key. It also
-  compares device, inode and change time for both the project's `.ruvector`
-  entry and the physical directory across this read only. A detected
-  change, failed check or invalid recall object leaves the prior cache and
+  compares device, inode and change time across this read. A changed
+  worktree link or changes to both the store directory and its parent can
+  indicate a temporary swap. A detected swap, failed check or invalid
+  recall object leaves the prior cache and
   the new launch stamp in place. Cached results can then be older than one
   session. Only a successful refresh replaces the cache atomically.
   `RUVECTOR_RECALL_REFRESH_GAP` (60 seconds by default) counts from launch.

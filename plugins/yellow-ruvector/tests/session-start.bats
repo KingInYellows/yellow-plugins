@@ -382,6 +382,50 @@ SH
   done
 }
 
+@test "ordinary atomic writes inside the store or beside it still allow a refresh" {
+  make_worktree refresh-writes
+  export MOCK_BIN PROJECT_ROOT WRITE_DIR
+  make_ruvector_stub 'set -e
+    echo updated > "$WRITE_DIR/new-entry"
+    mv "$WRITE_DIR/new-entry" "$WRITE_DIR/current"
+    cat "$MOCK_BIN/recall.json"'
+  for project in "$PROJECT_ROOT" "$PROJECT_ROOT/wt"; do
+    for WRITE_DIR in "$PROJECT_ROOT/.ruvector" "$PROJECT_ROOT"; do
+      seed_warm_recall
+      recall_json updated 0.9 > "$MOCK_BIN/recall.json"
+      run --separate-stderr run_hook_and_wait_for_refresh '{}' "$project"
+      [ "$status" -eq 0 ]
+      [ -z "$stderr" ]
+      jq -e '.hookSpecificOutput.additionalContext | contains("original")' <<<"$output"
+      [ "$(cat "$WRITE_DIR/current")" = updated ]
+      jq -e '.results[0].content == "updated"' "$RECALL_CACHE"
+    done
+  done
+}
+
+@test "a temporary swap of the physical target behind an unchanged worktree link discards the refresh" {
+  make_worktree swap-main
+  seed_warm_recall
+  export MOCK_BIN PROJECT_ROOT
+  mkdir "$PROJECT_ROOT/replacement"
+  echo replacement > "$PROJECT_ROOT/replacement/memory"
+  recall_json replacement 0.9 > "$MOCK_BIN/recall.json"
+  make_ruvector_stub 'set -e
+    mv "$PROJECT_ROOT/.ruvector" "$PROJECT_ROOT/previous"
+    mv "$PROJECT_ROOT/replacement" "$PROJECT_ROOT/.ruvector"
+    cat .ruvector/memory > observed
+    mv "$PROJECT_ROOT/.ruvector" "$PROJECT_ROOT/replacement"
+    mv "$PROJECT_ROOT/previous" "$PROJECT_ROOT/.ruvector"
+    cat "$MOCK_BIN/recall.json"'
+  run --separate-stderr run_hook_and_wait_for_refresh '{}' "$PROJECT_ROOT/wt"
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  [ -L "$PROJECT_ROOT/wt/.ruvector" ]
+  [ "$(cat "$PROJECT_ROOT/wt/observed")" = replacement ]
+  [ ! -e "$PROJECT_ROOT/.ruvector/memory" ]
+  cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"
+}
+
 @test "a detected rename and restore of the directory or worktree link discards the refresh" {
   make_worktree refresh-restore
   seed_warm_recall

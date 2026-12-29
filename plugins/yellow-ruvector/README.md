@@ -95,8 +95,10 @@ here — `PROVENANCE: MISMATCH` / `UNSTAMPED` prints the remediation block.
   move the floor. Ordinary writes keep the cache warm. A replacement store,
   a remount with a new device ID, or switching between GNU and BSD `stat`
   can leave the first session without cached results. Each new key gets its
-  own refresh. If the worker detects a change to the directory or worktree
-  link during recall, it discards the result. The old cache stays available.
+  own refresh. The worker discards a result when the store identity or
+  worktree link changes. It also discards a result if both the directory
+  and its parent change during recall, since the store may have moved
+  away and back. The old cache stays available.
   The next retry is normally due 60 seconds after launch.
   If the initial key lookup fails for a validated store, the hook skips both
   steps and logs `store identity unavailable` once on stderr. Check that

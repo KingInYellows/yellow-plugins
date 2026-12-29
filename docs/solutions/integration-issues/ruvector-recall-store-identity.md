@@ -28,12 +28,13 @@ starting the worker. A failed worker check leaves the prior cache and the new
 launch stamp in place. The normal 60-second retry interval starts at launch.
 
 Before and after the CLI runs, the worker requires the original physical path
-and complete cache key. It also compares the device, inode and change time of
-both the project's `.ruvector` entry and the physical store directory.
-Inspecting the link itself catches a rename and restore that leaves the target
-unchanged when the filesystem records a new change time. A concurrent write that
-adds or removes a directory entry can also discard one refresh. These
-observations never enter the persistent key.
+and complete cache key. It also compares device, inode and change time for the
+store directory, its parent and any worktree link. A link change alone can
+indicate a temporary swap. Moving the physical store away and back can change
+both the directory and its parent. An atomic file replacement inside the store
+or beside it normally changes just one of them and can still publish. Concurrent
+writes in both directories may discard one good refresh. These observations
+never enter the persistent key.
 
 The checks sample the filesystem. They cannot detect a temporary swap that
 leaves identical metadata, for example on a filesystem with coarse timestamps. A

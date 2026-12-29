@@ -352,14 +352,16 @@ run_budgeted() {
   return "$rc"
 }
 
-# ruvector_recall_stat birth <store> | change <project-entry> <store>
+RUVECTOR_RECALL_KEY_BUDGET=0.2
+
+# ruvector_recall_stat birth <store> | change <store> <parent> [worktree-link]
 # Preserve each path's device, inode and nanosecond timestamp. Without -L
-# the first change record describes the worktree link itself, when present.
+# a link's change record describes the link itself.
 ruvector_recall_stat() {
   local gnu bsd records pattern line count=0
   case "${1:-}:$#" in
     birth:2) gnu=%w bsd=%.9FB ;;
-    change:3) gnu=%z bsd=%.9Fc ;;
+    change:3|change:4) gnu=%z bsd=%.9Fc ;;
     *) return 1 ;;
   esac
   shift
@@ -367,12 +369,12 @@ ruvector_recall_stat() {
   # uutils rounds %.9W to seconds. An unavailable birth time prints "-".
   # Give the watcher the utility's PID directly. Without pgrep, timing a
   # shell function around these calls would leave a stalled child running.
-  if records=$(LC_ALL=C TZ=UTC run_budgeted 0.2 stat -c "%d-%i-$gnu" -- "$@" 2>/dev/null); then
+  if records=$(LC_ALL=C TZ=UTC run_budgeted "$RUVECTOR_RECALL_KEY_BUDGET" stat -c "%d-%i-$gnu" -- "$@" 2>/dev/null); then
     pattern='^[0-9]+-[0-9]+-[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])'
     pattern+=' ([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\.[0-9]{9} \+0000$'
   else
     case $? in 124|137|143) return 1 ;; esac
-    records=$(LC_ALL=C run_budgeted 0.2 stat -f "%d-%i-$bsd" "$@" 2>/dev/null) || return 1
+    records=$(LC_ALL=C run_budgeted "$RUVECTOR_RECALL_KEY_BUDGET" stat -f "%d-%i-$bsd" "$@" 2>/dev/null) || return 1
     pattern='^[0-9]+-[0-9]+-[1-9][0-9]*\.[0-9]{9}$'
   fi
   while IFS= read -r line; do
@@ -398,7 +400,7 @@ ruvector_recall_key() {
   # cksum reports a 32-bit CRC and the input byte count. Use the C locale
   # so Bash counts bytes even when the physical path contains UTF-8.
   local LC_ALL=C
-  path_sum=$(printf '%s' "$1" | run_budgeted 0.2 cksum 2>/dev/null) || return 1
+  path_sum=$(printf '%s' "$1" | run_budgeted "$RUVECTOR_RECALL_KEY_BUDGET" cksum 2>/dev/null) || return 1
   [[ "$path_sum" =~ ^(0|[1-9][0-9]{0,9})[[:blank:]]+${#1}$ ]] || return 1
   [ "${BASH_REMATCH[1]}" -le 4294967295 ] || return 1
   printf 'v2-%s-%s' "$identity" "${BASH_REMATCH[1]}"

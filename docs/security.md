@@ -381,10 +381,10 @@ yellow-ruvector has the most hooks. Its shell scripts:
   device or timestamp format gets a separate key. If the initial key lookup
   fails for a validated store, the hook skips the read and refresh. It
   reports that failure on stderr without exposing paths, tool output or
-  memories. The worker checks the key and compares the directory and
-  worktree link metadata before and after recall. It discards the result
-  if either entry changes detectably. Coarse timestamps can hide a brief
-  swap. The final check and cache update are separate operations.
+  memories. The worker checks the key before and after recall. It also
+  discards the result if the worktree link changes or both the physical
+  store directory and its parent change. Coarse timestamps can hide a
+  brief swap. The final check and cache update are separate operations.
 - Queue files are append-only JSONL with `flock` for concurrency safety
 - No network calls in any hook script except `prewarm.sh`'s detached background
   install (`npm ci`) and model download
