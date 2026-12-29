@@ -436,7 +436,9 @@ stops that submit unless you already chose to continue after the same error.
 The reader checks original commits even when a local Git replacement ref
 changes how the history looks. Only the stored `Flow-Work-Step` key counts.
 For example, configuring `fws` as an alias cannot turn an `fws:` line into
-evidence of a completed task. The reader leaves your Git settings unchanged.
+evidence of a completed task. The reader preserves Git's comment marker so
+that a comment saved after a step cannot hide it when an alias is present.
+It leaves your Git settings unchanged.
 
 The reader accepts the usual colon and configured Git trailer separators.
 If a separator splits any capitalization of the key, the reader converts

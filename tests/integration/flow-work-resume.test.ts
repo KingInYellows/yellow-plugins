@@ -666,6 +666,53 @@ describe('committed-steps (CLAUDE-384)', () => {
     expect(result).toMatchObject({ status: 'OK', steps: [1] });
   });
 
+  it('keeps the Git comment marker when a trailer alias forces isolated parsing', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    sh('git', ['config', 'commit.cleanup', 'verbatim']);
+    sh('git', ['config', 'core.commentChar', ';']);
+    const args = ['committed-steps', '--plan', PLAN];
+    for (const [step, marker] of [';', '//', '#'].entries()) {
+      commit(
+        `feat: task\n\nFlow-Work-Step: ${PLAN}#${step + 1}\n${marker} retained comment`,
+        `file-${step}`
+      );
+    }
+    expect(cli(args)).toMatchObject({ status: 'OK', steps: [1] });
+    sh('git', ['config', 'trailer.other.key', 'Other']);
+    expect(cli(args)).toMatchObject({ status: 'OK', steps: [1] });
+
+    // Git before 2.45 ignores commentString. Compare with this Git's
+    // native trailer scan, including a later override in either direction.
+    for (const [key, value] of [
+      ['core.commentString', '//'],
+      ['core.commentChar', ';'],
+    ] as const) {
+      sh('git', ['config', '--unset', 'trailer.other.key']);
+      sh('git', ['config', '--add', key, value]);
+      const native = cli(args);
+      expect(native.status).toBe('OK');
+      expect(native.steps).toHaveLength(1);
+      sh('git', ['config', 'trailer.other.key', 'Other']);
+      expect(cli(args)).toEqual(native);
+      sh('git', ['config', 'trailer.separators', 'W%']);
+      expect(cli(args)).toEqual(native);
+      sh('git', ['config', '--unset', 'trailer.separators']);
+    }
+  });
+
+  it.each(['exit 128', 'echo unreadable >&2; exit 1', 'echo partial; exit 0'])(
+    'returns no steps when reading the comment marker fails with %s',
+    (action) => {
+      sh('git', ['switch', '-qc', 'feat/x']);
+      sh('git', ['config', 'trailer.other.key', 'Other']);
+      commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+      interceptGit('^core', action);
+      const result = cli(['committed-steps', '--plan', PLAN]);
+      expect(result.status).toBe('ERROR');
+      expect(result.steps).toBeUndefined();
+    }
+  );
+
   it('stops if the trailer alias configuration cannot be read', () => {
     sh('git', ['switch', '-qc', 'feat/x']);
     commit(`feat: work\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');

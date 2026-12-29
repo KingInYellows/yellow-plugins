@@ -482,7 +482,31 @@ function scanTrailers(range, configured, cwd) {
   return scanStepBlocks(range, configured, usable, cwd);
 }
 
+// Replay just the comment settings in Git's configuration order. Git
+// before 2.45 ignores commentString, while newer Git treats the names
+// as aliases. Let the same Git that reads the log choose its marker.
+function commentOptions(cwd) {
+  const config = trailerConfig(
+    ['--null', '--get-regexp', '^core\\.comment(char|string)$'],
+    cwd
+  );
+  if (config.stderr) return null;
+  if (config.status === 1 && !config.stdout) return [];
+  if (!config.ok || !config.stdout.endsWith('\0')) return null;
+  const options = [];
+  for (const entry of config.stdout.slice(0, -1).split('\0')) {
+    const setting = /^(core\.comment(?:char|string))\n([^\r\n\ufffd]+)$/.exec(
+      entry
+    );
+    if (!setting) return null;
+    options.push('-c', `${setting[1]}=${setting[2]}`);
+  }
+  return options;
+}
+
 function scanStepBlocks(range, configured, usable, cwd) {
+  const comments = commentOptions(cwd);
+  if (!comments) return { error: 'cannot read Git comment marker' };
   // Git decides whether a whole paragraph is a trailer block before it
   // filters keys. Two partial scans can both miss a block with mixed keys.
   const log = git(
@@ -505,7 +529,7 @@ function scanStepBlocks(range, configured, usable, cwd) {
   const values = [];
   for (const message of log.stdout.split('\0')) {
     if (!message) continue;
-    const result = parseStepBlock(message, configured, usable, cwd);
+    const result = parseStepBlock(message, configured, usable, comments, cwd);
     if (result.error) return result;
     for (const value of result.values) values.push(value);
   }
@@ -528,7 +552,7 @@ function normalizeField(field, configured, usable) {
   return field;
 }
 
-function parseStepBlock(message, configured, usable, cwd) {
+function parseStepBlock(message, configured, usable, comments, cwd) {
   const input =
     configured === usable
       ? message
@@ -539,6 +563,7 @@ function parseStepBlock(message, configured, usable, cwd) {
   // shared Git directory, user, system or inherited command line.
   const parsed = git(
     [
+      ...comments,
       '-c',
       `trailer.separators=:${usable}`,
       'interpret-trailers',

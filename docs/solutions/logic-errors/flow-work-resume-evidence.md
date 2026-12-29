@@ -35,12 +35,18 @@ still honors replacement refs outside the helper.
 Git applies configured trailer keys before filtering by name. The reader checks
 for these mappings using the same configuration as `git log`. `GIT_CONFIG`
 redirects only `git config`, so the helper omits that variable when reading
-separators and aliases. If any output keys are configured, the reader selects
-messages containing the literal key and parses them with
-`git interpret-trailers` in isolation. Only the separator setting carries over.
-This also prevents an alias in a shared Git directory or an inherited
-command-line setting from rewriting a step. A failed configuration read stops
-the scan.
+separators, aliases and comment markers. If any output keys are configured, the
+reader selects messages containing the literal key and parses them with
+`git interpret-trailers` in isolation. This prevents an alias in a shared Git
+directory or an inherited command-line setting from rewriting a step. A failed
+configuration read stops the scan.
+
+The isolated parser needs the configured comment marker as well as the
+separators. With `core.commentChar` set to `;`, a retained `;` comment after a
+step can make that step disappear if the parser defaults to `#`. Replay only
+`core.commentChar` and `core.commentString` in their original order. Git before
+2.45 ignores `core.commentString`, while newer Git treats the two names as
+aliases.
 
 The reader asks Git to parse the trailer block, giving it a colon alongside the
 configured separators for that process. A separator in any capitalization of the
