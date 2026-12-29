@@ -38,7 +38,7 @@ Only the exact provider line can satisfy a requested link. The subject and body
 need a blank separator. The link may immediately follow another body line. The
 checker refuses other
 [Linear linking words](https://linear.app/docs/github#magic-words) followed by
-an issue key or a Linear issue URL on the same line. This includes relation
+an issue key or a Linear issue URL, even across line breaks. This includes relation
 and suppression instructions such as `Related to ENG-123` or `Ignore ENG-123`.
 The same check applies to ambiguous text such as `fix: ENG-123`, examples
 and attribution trailers. An ID alone in ordinary prose can remain. This
@@ -54,6 +54,8 @@ that paragraph with `Co-authored-by` and `Signed-off-by` trailers. This checks
 layout only. Local `trailer.separators` can change what Git recognizes, and a
 missing trailer leaves nothing to inspect.
 
+`tests/integration/flow-work-submit-message.test.ts` checks the option syntax
+and message rules without setting up a Git repository.
 `tests/integration/flow-work-submit-check.test.ts` compares the layout with
 Git's parser, exercises changed checkouts and runs the commit blocks from both
 providers using real local Git and a stand-in for `gt`. The fixture supplies the

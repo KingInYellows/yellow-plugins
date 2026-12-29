@@ -17,8 +17,6 @@ const CHECK = resolve(
   __dirname,
   '../../plugins/yellow-core/lib/flow-work-submit-check.js'
 );
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const { matchesMessage, parseLinearLine } = require(CHECK);
 const BRANCH = 'feat/ENG-123-login';
 const LINK = 'fix: allow login\n\nCloses ENG-123';
 const STEPS =
@@ -440,114 +438,5 @@ fi`);
       expect(result.status).toBe('STOP');
       expect(JSON.stringify(result)).not.toContain('private');
     }
-  });
-});
-
-describe('the submit option and message contract', () => {
-  it('uses the same three modes and issue ID bounds for either provider', () => {
-    expect(parseLinearLine([BRANCH, 'none'])).toEqual({
-      branch: BRANCH,
-      line: null,
-    });
-    expect(parseLinearLine([BRANCH, 'part-of', 'AB-1']).line).toBe(
-      'Part of AB-1'
-    );
-    expect(parseLinearLine([BRANCH, 'closes', 'ABCDEFG-123456']).line).toBe(
-      'Closes ABCDEFG-123456'
-    );
-    for (const bad of [
-      'A-1',
-      'ABCDEFGH-1',
-      'AB-1234567',
-      'AB-x',
-      'ab-1',
-      'AB-1-other',
-      'AB-1\n',
-    ]) {
-      expect(parseLinearLine([BRANCH, 'part-of', bad])).toBeNull();
-    }
-    for (const mode of ['part of', 'close', 'NONE'])
-      expect(parseLinearLine([BRANCH, mode, 'AB-1'])).toBeNull();
-  });
-
-  it('requires exactly one whole body line in its final position', () => {
-    const line = 'Closes ENG-123';
-    for (const body of [
-      '',
-      line,
-      `subject\n${line}`,
-      'fix: a\n\nDiscuss Closes ENG-123',
-      `${LINK} later`,
-      `${LINK}\n\nmore text`,
-      `${LINK}\n${STEPS}`,
-      `${LINK}\n\nFlow-Work-Step: unrelated`,
-      `${LINK}\n\nFlow-Work-Step: ../plan.md#1`,
-      `${LINK}\n\n${STEPS}\nextra text`,
-      `${LINK}\n\nCo-authored-by: A <a@example.invalid>\nCloses ENG-123`,
-      `${LINK}\n\nSigned-off-by: A <a@example.invalid>\n\n${STEPS}`,
-      `fix: a\n\n~~~\n${line}\n~~~`,
-      `fix: a\n\n~~~\n${line}`,
-    ])
-      expect(matchesMessage(body, line), body).toBe(false);
-    expect(
-      matchesMessage(`fix: a\n\n~~~\nexample\n~~~\n\n${line}\n`, line)
-    ).toBe(true);
-    expect(matchesMessage(`${LINK}\n\n${STEPS}\n`, line)).toBe(true);
-    expect(matchesMessage(`fix: a\n\nbody text\n${line}`, line)).toBe(true);
-    expect(matchesMessage(`fix: a\nbody text\n\n${line}`, line)).toBe(false);
-  });
-
-  it('distinguishes a closing fence from a shorter marker or more code', () => {
-    const line = 'Closes ENG-123';
-    for (const [example, visible] of [
-      ['```sh\nexample\n```', true],
-      ['```sh\nexample\n````  ', true],
-      ['```info`text', true],
-      ['```\nexample', false],
-      ['````\nexample\n```', false],
-      ['```\nexample\n``` more', false],
-      ['```\nexample\n~~~', false],
-    ] as const)
-      expect(
-        matchesMessage(`fix: a\n\n${example}\n${line}`, line),
-        example
-      ).toBe(visible);
-  });
-
-  it('refuses suspect or conflicting directives even when no line was requested', () => {
-    for (const suspect of [
-      'Part of ENG-123',
-      'closes eng-123',
-      'Closes: ENG-123',
-      'Closes ENG-1234',
-      ' Closes ENG-123',
-      'Closes ENG-123 ',
-      'Closes ENG-123.',
-      'Fixes ENG-123',
-      'Resolves ENG-123',
-      'Closed ENG-123',
-      'This resolves ENG-234.',
-      'also refs: ENG-45',
-      'Contributes to [ENG-123](https://example.invalid)',
-      'implements ENG-NEW',
-      'See also Closes https://linear.app/example/issue/ENG-123/feature',
-      'fix: ENG-123',
-      'Co-authored-by: Fixes ENG-123 <a@example.invalid>',
-    ]) {
-      const body = `fix: x\n\n${suspect}`;
-      expect(matchesMessage(body, null), suspect).toBe(false);
-      expect(matchesMessage(body, 'Closes ENG-123'), suspect).toBe(false);
-      expect(
-        matchesMessage(`${body}\n\nCloses ENG-123`, 'Closes ENG-123'),
-        suspect
-      ).toBe(false);
-    }
-    expect(
-      matchesMessage(
-        'feat: ENG-123\n\nPart of the rollout concerns ENG-123.',
-        null
-      )
-    ).toBe(true);
-    expect(matchesMessage('fix: ENG-123', null)).toBe(false);
   });
 });

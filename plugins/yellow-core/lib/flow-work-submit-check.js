@@ -27,15 +27,17 @@ function parseLinearLine([branch, mode, ...ids]) {
 }
 
 // Only two forms can be approved. Reject other link, relation or suppression
-// directives next to an issue key, even mid-line or in a trailer.
+// directives next to an issue key, even in wrapped prose or a trailer.
+// https://linear.app/docs/github#magic-words
 const linkWords = [
-  /clos(?:e[sd]?|ing)|fix(?:e[sd]|ing)?|resolv(?:e[sd]?|ing)/,
-  /complet(?:e[sd]?|ing)|implement(?:s|ed|ing)?|linear\s+issue/,
-  /ref(?:s|erences)?|part\s+of|contributes\s+to|towards?/,
-  /relate[ds]\s+to|ignore|skip/,
+  'close|closes|closed|closing|fix|fixes|fixed|fixing',
+  'resolve|resolves|resolved|resolving|complete|completes|completed|completing',
+  'implement|implements|implemented|implementing|linear issue',
+  'ref|refs|references|part of|contributes to|toward|towards',
+  'related to|relates to|ignore|skip',
 ]
-  .map((pattern) => pattern.source)
-  .join('|');
+  .join('|')
+  .replaceAll(' ', '\\s+');
 const DIRECTIVE = new RegExp(
   `\\b(?:${linkWords})` +
     /[\s:]+\[?(?:https:\/\/linear\.app\/[^/\s]+\/issue\/)?/.source +
@@ -62,28 +64,27 @@ const blank = (line) => /^[ \t]*$/.test(line);
 
 // Displaced resume lines disappear from Git's trailer parser even when
 // there is another, valid paragraph at the end. Check the first one.
-function removeTrailers(lines) {
+function withoutTrailers(lines) {
   const first = lines.findIndex((line) =>
     /^\s*(?:Flow-Work-Step\s*[^\w\s]|(?:Co-authored-by|Signed-off-by):)/i.test(
       line
     )
   );
-  if (first < 0) return true;
-  if (first < 2 || !blank(lines[first - 1])) return false;
-  return lines.splice(first).every(supportedTrailer);
+  if (first < 0) return lines;
+  if (first < 2 || !blank(lines[first - 1])) return null;
+  if (!lines.slice(first).every(supportedTrailer)) return null;
+  return lines.slice(0, first);
 }
 
 // A misplaced or differently formatted directive cannot serve as evidence
 // for either a link or an explicit omission. Do not print it.
 function matchesDecision(lines, expected) {
-  if (expected !== null) {
-    // Separate subject and body. The last body line may follow prose.
-    if (lines.length < 3 || !blank(lines[1]) || lines.at(-1) !== expected)
-      return false;
-    lines.pop();
-    if (lines.reduce(nextFence, '')) return false;
-  }
-  return !lines.some((line) => DIRECTIVE.test(line));
+  if (expected === null) return !DIRECTIVE.test(lines.join('\n'));
+  // Separate subject and body. The last body line may follow prose.
+  if (lines.length < 3 || !blank(lines[1]) || lines.at(-1) !== expected)
+    return false;
+  const before = lines.slice(0, -1);
+  return !before.reduce(nextFence, '') && !DIRECTIVE.test(before.join('\n'));
 }
 
 function matchesMessage(message, expected) {
@@ -92,9 +93,10 @@ function matchesMessage(message, expected) {
   const lines = text.split('\n');
   if (!lines[0].trim()) return false;
   while (blank(lines.at(-1))) lines.pop();
-  if (!removeTrailers(lines)) return false;
-  while (blank(lines.at(-1))) lines.pop();
-  return matchesDecision(lines, expected);
+  const body = withoutTrailers(lines);
+  if (!body) return false;
+  while (blank(body.at(-1))) body.pop();
+  return matchesDecision(body, expected);
 }
 
 function git(...args) {
