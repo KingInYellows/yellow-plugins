@@ -1,0 +1,32 @@
+plugins/yellow-core/lib/flow-work-review-notes.js
+  s_27b9a12615b0b9::t_ae4cc021ff8287 71-85,143,179,310
+  s_27b9a12615b0b9::t_f5cbbd610d803c 194-196,199,204
+tests/integration/flow-work-review-notes.test.ts
+  s_27b9a12615b0b9::t_4bf10e08b0076c 276-287
+  s_27b9a12615b0b9::t_f5cbbd610d803c 288,347-371
+  s_bc2d86c5b362cf::t_f729c3447e8023 289
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8ce75a4fbdad2370820cd6cefaa6eedc6cf6f176",
+  "prompts": {},
+  "sessions": {
+    "s_27b9a12615b0b9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bf54-0528-7523-b66b-38a261e43f3a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    },
+    "s_bc2d86c5b362cf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bfac-0083-7e02-8f5d-1f36306e56e5",
+        "model": "gpt-6-luna"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
