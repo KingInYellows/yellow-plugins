@@ -115,14 +115,18 @@ directly. The skill's `yq` expression can turn an explicit
   [exit 2](https://git-scm.com/docs/git-ls-remote) with no output. Stop on
   unexpected divergence, an ambiguous match or any other error. Never add
   `--force` to bypass a conflict.
+- Before preview, confirm PR absence or identify the expected open PR for each
+  layer. Verify the exact head repository and branch and the base repository and
+  branch against the approved stack. Require the PR head SHA to match the remote
+  branch. Record the PR number and draft flag. Stop on a mismatch, closed or
+  merged PR, ambiguous match or incomplete result.
 - Preview the chosen flags with `--dry-run` and confirm the proposed PRs and
   local tips. Immediately before submitting, recheck the destination, stack,
-  local tips, remote refs and PRs. Compare each ref's presence and full ID. If a
-  PR exists, require its head to match the remote branch. Compare each PR's
-  number, head repository and SHA, base repository and branch,
-  open/closed/merged state and draft flag. Stop on any change or missing
-  evidence. Check `gt log short` and the resulting PRs before retrying a partial
-  run.
+  local tips, remote refs and PRs. Repeat the identity and target checks above.
+  Compare the ordered layers and local tips, each ref's presence and full ID,
+  and each PR's number, state and draft flag with the approved values.
+  Stop on any change or missing evidence. Check `gt log short` and the
+  resulting PRs before retrying a partial run.
 
 ### `/gt-amend`
 

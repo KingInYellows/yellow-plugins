@@ -167,20 +167,23 @@ repository with the approved scope. Close the shell when finished.
      remote tip to equal or be an ancestor of the approved local tip. **Stop on
      a non-fast-forward update**, even if a rewrite was approved. The adapter
      cannot require the remote tip to equal a specific ID at write time.
-   - Confirm there is no PR or record its number, head repository and SHA, base
-     repository and branch, open/closed/merged state and draft flag on GitHub.
-     Stop if a PR targets the wrong base, is closed or merged, its head
-     disagrees with the remote, or any layer is outside scope. Stop on
-     incomplete or truncated results.
+   - Confirm there is no PR or identify the expected open PR on GitHub. Check
+     the exact head and base repositories and branches against the approved
+     layer. Record the PR number, head SHA and draft flag. Stop if the target is
+     wrong, the PR is closed or merged, its head disagrees with the remote, or
+     any layer is outside scope. Stop on incomplete, ambiguous or truncated
+     results.
 4. Choose `submit --remote "${remote:?}"` for new draft PRs. The form
    `submit --open --remote "${remote:?}"` also marks existing drafts ready for
    review. Use it only when every affected PR should be ready. If the intended
    draft states cannot be achieved together, stop.
 5. **After any confirmation, immediately before submitting**, repeat the
    destination checks, including SSH routing, with the approved values. Run
-   `view` again. Repeat the remote ref and PR checks for every layer from
-   step 3. Compare the remote name, URLs, API repository, each ref's presence
-   and full ID, and each PR's target, state and draft flag. Stop if anything
+   `view` again and require a complete `SUCCESS` result. Compare the current
+   branch, trunk, ordered layers and every local head SHA with the approved
+   snapshot from step 3. Repeat the remote ref and PR checks for every layer.
+   Compare the remote name, URLs, API repository, each ref's presence and full
+   ID, and each PR's identity, target, state and draft flag. Stop if anything
    changed or cannot be verified. These reads leave a race before the write. If
    another writer can move a branch during submission, coordinate first. Confirm
    the revised scope before trying again.
