@@ -61,6 +61,8 @@ describe.each([
       'AB-',
       'AB-1234567',
       'ab-1',
+      'A1-42',
+      'AB-4X',
       'AB-1-suffix',
       'feat/AB-1',
     ])

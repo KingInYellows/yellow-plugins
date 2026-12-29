@@ -80,21 +80,11 @@ omission. The CLI does not read `.graphite.yml`. Check its `submit` settings
 directly. The skill's `yq` expression can turn an explicit
 `restack_before: false` into an empty value.
 
-- **Confirm local rewrites first.** If `restack_before` is false, skip the
-  separate restack. Otherwise (the default), inspect `gt log short --stack`, the
-  local tips and `git worktree list`. Identify which branches may move locally,
-  independently of which PRs will be submitted.
-- If enabled, choose a
-  [restack scope](https://graphite.com/docs/command-reference#gt-restack)
-  supported by `gt restack --help`. Use `gt restack --downstack` for the current
-  branch and its ancestors, or `gt restack --only` for just this branch. Plain
-  `gt restack` can also rewrite descendants. Run it only if the entire stack is
-  approved for local rewrites. If no supported scope fits the approval, stop.
-  After a restack, check the new tips and any branches skipped in other
-  worktrees. Stop on conflicts or unexpected changes. Identify open PRs above a
-  rewritten parent. They can still show the old parent commits until their
-  owners restack and submit them. Confirm that impact before updating the
-  parent.
+- **Identify both scopes before rewriting.** Inspect `gt log short --stack`
+  and `git worktree list`. List every branch that may move locally and every
+  branch you intend to submit. Save each full local tip before any restack.
+  If `restack_before` is false, skip the separate restack. Otherwise (the
+  default), confirm approval for every local rewrite.
 - Choose the
   [submission scope](https://graphite.com/docs/command-reference#gt-submit)
   separately. Use `gt submit --no-interactive --no-stack` for the current branch
@@ -109,17 +99,40 @@ directly. The skill's `yq` expression can turn an explicit
 - Verify which Git remote Graphite will push to. Check its fetch and push URLs
   privately, including SSH routing. Require a single approved repository for
   both. Stop if the destination is uncertain. Set `remote` to that remote name
-  and `branch` to each layer in the submission, even if it has no PR. Run
+  and `branch` to each layer in either scope, even if it has no PR. Run
   `git ls-remote --refs --exit-code "${remote:?}" "refs/heads/${branch:?}"`.
   Record one exact ref and its full ID, or absence on
   [exit 2](https://git-scm.com/docs/git-ls-remote) with no output. Stop on
-  unexpected divergence, an ambiguous match or any other error. Never add
-  `--force` to bypass a conflict.
-- Before preview, confirm PR absence or identify the expected open PR for each
+  an ambiguous match or any other error.
+- **Check remote work before restacking.** For each existing remote branch,
+  set `remote_tip` to the observed full ID and `saved_tip` to the full local
+  ID saved for that branch. Require exit 0 from
+  `git --no-replace-objects merge-base --is-ancestor "${remote_tip:?}" "${saved_tip:?}"`.
+  If either commit is unavailable or the check fails, stop and reconcile the
+  branch with its owner. Two later reads can agree even when the original
+  local branch was missing a teammate's commit.
+- Even if restacking is off, confirm PR absence or the expected open PR for each
   layer. Verify the exact head repository and branch and the base repository and
   branch against the approved stack. Require the PR head SHA to match the remote
   branch. Record the PR number and draft flag. Stop on a mismatch, closed or
   merged PR, ambiguous match or incomplete result.
+- If enabled, choose a
+  [restack scope](https://graphite.com/docs/command-reference#gt-restack)
+  supported by `gt restack --help`. Use `gt restack --downstack` for the current
+  branch and its ancestors, or `gt restack --only` for just this branch. Plain
+  `gt restack` can also rewrite descendants. Run it only if the entire stack is
+  approved for local rewrites. If no supported scope fits the approval, stop.
+  After a restack, check the new tips and any branches skipped in other
+  worktrees. Stop on conflicts or unexpected changes. Identify open PRs above a
+  rewritten parent. They can still show the old parent commits until their
+  owners restack and submit them. Confirm that impact before updating the
+  parent.
+- After any restack, repeat the remote checks. Stop if a ref appeared,
+  disappeared or changed. Compare each remote tip with the proposed local
+  tip using the same ancestry check. A non-fast-forward update needs
+  separate approval and a procedure that enforces the approved old remote
+  ID at the time of the write. Stop here for that layer and any submission
+  that includes it. Never add `--force` to bypass a conflict.
 - Preview the chosen flags with `--dry-run` and confirm the proposed PRs and
   local tips. Immediately before submitting, recheck the destination, stack,
   local tips, remote refs and PRs. Repeat the identity and target checks above.

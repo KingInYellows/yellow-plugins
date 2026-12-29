@@ -110,3 +110,11 @@ By then its local branch may already have moved. When approval covers only the
 current branch and its ancestors, verify that the installed CLI supports
 `gt restack --downstack` before restacking. Stop if the approved scope cannot be
 expressed. Recheck the resulting tips before submission.
+
+When the remote tip and a restacked branch diverge, even a matching PR head and
+two identical remote reads can hide a teammate's change. Save each affected
+local tip first. Check that it contains the observed remote tip before
+restacking. Stop on missing history, a failed ancestry check or a remote change.
+Repeat the check against the proposed tip before a normal submission. A restack
+can legitimately rewrite an included commit. Replacing the remote history still
+requires separate approval and a write that checks the exact old remote ID.
