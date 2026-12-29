@@ -306,7 +306,9 @@ legacy delimiters in memory and lets Git parse each matching message.
 This includes attributions in the same block as the steps. A custom
 separator used only in another checkout may still be unreadable here.
 
-The default base comes from `origin/HEAD` or a fallback main or master.
+The reader tries main or master only when `origin/HEAD` is absent. If
+`origin/HEAD` points to a deleted branch, verify the new default before
+refreshing the pointer or passing a qualified `--base` for a manual check.
 A fetched base can be ahead of the single local Graphite trunk if it
 contains all that trunk's commits. Conflicting histories, multiple trunks
 or unreadable metadata stop the check before it reports any steps.

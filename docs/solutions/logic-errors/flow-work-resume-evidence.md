@@ -51,12 +51,16 @@ Git can resolve `HEAD` on an unborn branch or even `refs/heads/feat/x` after
 deletion through a tag of the same name. Read the exact branch and its object ID
 together with `git show-ref --verify --hash`. Resolve that ID to a commit. A
 separate existence check could pass for a new tip while returning an old commit.
-Only a failed lookup needs a separate check for a missing branch. If
-`origin/HEAD` points to a confirmed missing ref, try `origin/main`,
-`origin/master`, `main` and `master` in order. Only the absence of all four
-allows the no-trunk retry with an explicit base. A failed read stops the check.
-An ambiguous `--base` needs a qualified name such as `refs/heads/develop`. For a
-full ref, use the object ID from
+Only a failed lookup needs a separate check for a missing branch.
+
+Try `origin/main`, `origin/master`, `main` and `master` in order only when
+`origin/HEAD` itself is absent. A branch rename can leave that symbolic ref
+pointing to a deleted branch while an older `main` still exists. The range from
+`main` could count steps already on the renamed trunk. A dangling or
+non-symbolic default stops the scan. Verify the new trunk, then refresh
+`origin/HEAD` or supply its exact ref with `--base`. A failed read also stops
+the check. An ambiguous `--base` needs a qualified name such as
+`refs/heads/develop`. For a full ref, use the object ID from
 [`git show-ref --verify --hash`](https://git-scm.com/docs/git-show-ref) before
 peeling to a commit. Otherwise a tag named `refs/heads/develop` can make even
 the qualified lookup ambiguous.

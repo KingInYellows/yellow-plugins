@@ -339,30 +339,44 @@ describe('committed-steps (CLAUDE-384)', () => {
     expect(result.detail).not.toContain('no trunk ref found');
   });
 
-  it('falls back from a dangling origin/HEAD only when its target is absent', () => {
-    sh('git', [
-      'symbolic-ref',
-      'refs/remotes/origin/HEAD',
-      'refs/remotes/origin/old',
-    ]);
+  it('refuses stale main after a renamed trunk leaves a dangling origin/HEAD', () => {
+    const head = 'refs/remotes/origin/HEAD';
+    const remote = 'refs/remotes/origin/trunk';
+    sh('git', ['symbolic-ref', head, 'refs/remotes/origin/old']);
+    sh('git', ['switch', '-qc', 'trunk']);
+    commit(`feat: landed\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+    sh('git', ['update-ref', remote, 'HEAD']);
     sh('git', ['switch', '-qc', 'feat/x']);
-    commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
-    sh('git', ['tag', 'refs/remotes/origin/old']);
+    commit(`feat: current\n\nFlow-Work-Step: ${PLAN}#2`, 'b.txt');
     const args = ['committed-steps', '--plan', PLAN];
-    expect(cli(args)).toMatchObject({ status: 'OK', base: 'main', steps: [1] });
-    sh('git', ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+    const stale = cli(args);
+    expect(stale.status).toBe('ERROR');
+    expect(stale.detail).toContain('origin/old');
+    expect(stale.detail).toContain('--base');
+    expect(stale.steps).toBeUndefined();
+    sh('git', ['update-ref', 'refs/remotes/origin/main', 'main']);
+    sh('git', ['tag', 'refs/remotes/origin/old']);
+    expect(cli(args).status).toBe('ERROR');
+    expect(cli([...args, '--base', remote])).toMatchObject({
+      status: 'OK',
+      steps: [2],
+    });
+    sh('git', ['symbolic-ref', head, remote]);
     expect(cli(args)).toMatchObject({
       status: 'OK',
-      base: 'origin/main',
-      steps: [],
+      base: 'origin/trunk',
+      steps: [2],
     });
-    interceptGit(' refs/remotes/origin/old ', 'exit 128');
-    const failed = cli(args);
-    expect(failed.status).toBe('ERROR');
-    expect(failed.detail).not.toContain('no trunk ref found');
   });
 
-  it('keeps the no-trunk retry available when a dangling origin/HEAD has no fallback', () => {
+  it('does not guess from a non-symbolic origin/HEAD', () => {
+    sh('git', ['update-ref', 'refs/remotes/origin/HEAD', 'HEAD']);
+    const result = cli(['committed-steps', '--plan', PLAN]);
+    expect(result.status).toBe('ERROR');
+    expect(result.steps).toBeUndefined();
+  });
+
+  it('distinguishes a dangling origin/HEAD from a missing default without a fallback', () => {
     sh('git', [
       'symbolic-ref',
       'refs/remotes/origin/HEAD',
@@ -372,7 +386,7 @@ describe('committed-steps (CLAUDE-384)', () => {
     const args = ['committed-steps', '--plan', PLAN];
     expect(cli(args)).toMatchObject({
       status: 'ERROR',
-      detail: expect.stringContaining('no trunk ref found'),
+      detail: expect.stringContaining('origin/old'),
     });
     expect(cli([...args, '--base', 'trunk'])).toMatchObject({
       status: 'OK',

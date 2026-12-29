@@ -198,22 +198,20 @@ function validatePlanPath(plan, root) {
 }
 
 function defaultBase(cwd) {
-  const target = symbolicRef('refs/remotes/origin/HEAD', cwd);
-  if (
-    target === undefined ||
-    (target && !target.startsWith('refs/remotes/origin/'))
-  )
-    return undefined;
-  // A stale origin/HEAD can still name a removed default branch. Fall
-  // through only on confirmed absence, never on a failed read.
+  const head = 'refs/remotes/origin/HEAD';
+  const target = symbolicRef(head, cwd);
+  if (target === undefined) return undefined;
+  // A renamed default can leave a dangling target and an unrelated
+  // main branch. Resolve the named ref exactly or stop the scan.
+  if (target)
+    return target.startsWith('refs/remotes/origin/') ? target : undefined;
+  if (missingBranch(head, cwd) !== true) return undefined;
   for (const ref of [
-    target,
     'refs/remotes/origin/main',
     'refs/remotes/origin/master',
     'refs/heads/main',
     'refs/heads/master',
   ]) {
-    if (!ref) continue;
     const missing = missingBranch(ref, cwd);
     if (missing === undefined) return undefined;
     if (!missing) return ref;
@@ -373,7 +371,13 @@ function resolveTrunk(requested, cwd) {
   const base = requested ?? baseRef.replace(/^refs\/(heads|remotes)\//, '');
   const baseOid = resolveBase(baseRef, cwd);
   if (baseOid === null)
-    return { base, error: `base ref not found or unreadable: ${base}` };
+    return {
+      base,
+      error:
+        requested === undefined
+          ? `default base ref not found or unreadable: ${base}. Refresh origin/HEAD or pass a verified --base`
+          : `base ref not found or unreadable: ${base}`,
+    };
   if (baseOid === undefined)
     return {
       base,
