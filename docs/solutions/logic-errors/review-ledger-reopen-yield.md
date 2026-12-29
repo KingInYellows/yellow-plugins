@@ -103,6 +103,13 @@ the closure was never recorded.
   and log came from different backups. Preserve both and restore a consistent
   backup before retrying. An unexplained archive at the current closure also
   blocks explicit discard, even when the log has unreadable rows.
+- Reject a closure or export receipt older than the retained boundary. An
+  interrupted reopen or a triage-only closure can legitimately repeat the
+  boundary time. A completed review in that window, even one with no findings,
+  rules out both explanations. Check for observations past the boundary too in
+  case the review marker was lost. Restoring just the old receipt could
+  otherwise let prune delete the only copy of a later review. Back up the log,
+  markers and archives together and restore a consistent set before retrying.
 - Stage the whole request, including transitions from `settle` and `reconcile`.
   Before appending, replace the `.pending` cache with `incomplete`, a digest of
   the request and the original byte count. Record failed serialization there

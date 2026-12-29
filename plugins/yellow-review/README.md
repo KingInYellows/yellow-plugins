@@ -548,7 +548,11 @@ before moving that file aside. If storage refused even that file, disregard
 any earlier clean result until you recover the store and repeat the request.
 
 A reopened ledger requires an export receipt for any archive newer than the
-retained boundary, even when its reviewer totals differ from the log.
+retained boundary, even when its reviewer totals differ from the log. An older
+receipt cannot move that boundary back. A receipt matching the boundary cannot
+cover a later review, even one with zero findings. If the receipt conflicts with
+the current window, preserve the store and restore the log, markers and archives
+from a consistent backup.
 
 An older archive may require counting a repaired copy of the log. The export
 records that copy's byte count before repairing the original. Retry a failed

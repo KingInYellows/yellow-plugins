@@ -24,4 +24,6 @@ sharing a clone together, since older versions can erase retained findings on
 reopen.
 
 When an older archive requires counting a repaired copy, use its retained length
-so retry and reopen can finish repairing the original log.
+so retry and reopen can finish repairing the original log. Reject stale export
+receipts before they can hide a later review or let prune delete it without
+archiving its counts.

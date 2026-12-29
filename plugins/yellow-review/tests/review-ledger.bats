@@ -739,6 +739,87 @@ assert_export_marker() {
     "$archive/$LEDGER_PR-20261022T010203Z.json"
 }
 
+reopen_after_october() {
+  prefix="$LEDGER_DIR/$LEDGER_PR"
+  first="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
+  archive="${first%/*}/$LEDGER_PR-20261101T000102Z.json"
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR" >/dev/null
+  cp "$prefix.exported" "$BATS_TEST_TMPDIR/october"
+  observe "$BASE" "[$(finding a.sh 2)]" >/dev/null
+  export MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z
+}
+
+@test "CLAUDE-423: an older closure cannot strand an export behind the current boundary" {
+  reopen_after_october
+  export MOCK_GH_PR_STATE=CLOSED MOCK_GH_CLOSED_AT=2026-10-19T00:00:00Z
+  run -1 "$RL" export-yield "$LEDGER_PR"
+  [[ "$output" == *'closure predates'* ]]
+  [ ! -e "$prefix.exported" ]
+  [ ! -e "${archive%/*}/$LEDGER_PR-20261019T000000Z.json" ]
+  [ ! -e "${archive%/*}/$LEDGER_PR-20261019T000000Z.json.pending" ]
+  MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z run -0 "$RL" export-yield "$LEDGER_PR"
+  jq -e '.finding_count == 1' "$archive"
+}
+
+@test "CLAUDE-423: an older receipt cannot move the reopen boundary backwards" {
+  local file
+  reopen_after_october
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  observe "$BASE" "[$(finding a.sh 3)]" >/dev/null
+  [ ! -e "$prefix.exported" ]
+  cp "$BATS_TEST_TMPDIR/october" "$prefix.exported"
+  cp "$prefix".{fresh,jsonl,reviewed,pending} "$archive" "$first" "$BATS_TEST_TMPDIR/"
+  run -1 observe "$BASE" '[]'
+  [[ "$output" == *'receipt conflicts'* ]]
+  run -1 "$RL" summary "$LEDGER_PR"
+  export MOCK_GH_CLOSED_AT=2026-11-02T00:01:02Z MOCK_GH_PR_STATE=CLOSED
+  run -1 "$RL" export-yield "$LEDGER_PR"
+  run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  for file in "$prefix".{fresh,jsonl,reviewed,pending} "$archive" "$first"; do
+    cmp "$file" "$BATS_TEST_TMPDIR/${file##*/}"
+  done
+  cmp "$prefix.exported" "$BATS_TEST_TMPDIR/october"
+  rm "$prefix.exported"
+  run -0 "$RL" export-yield "$LEDGER_PR"
+  jq -e '.finding_count == 1' "${archive%/*}/$LEDGER_PR-20261102T000102Z.json"
+}
+
+@test "CLAUDE-423: a restored receipt cannot prune the review after that closure" {
+  reopen_after_october
+  cp "$BATS_TEST_TMPDIR/october" "$prefix.exported"
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  [ ! -e "$prefix.closed" ]
+  [ ! -e "$archive" ]
+  run -1 observe "$BASE" '[]'
+  mv "$prefix.reviewed" "$BATS_TEST_TMPDIR/reviewed"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  [[ "$output" == *'receipt conflicts'* ]]
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  mv "$BATS_TEST_TMPDIR/reviewed" "$prefix.reviewed"
+  rm "$prefix.exported"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  jq -e '.finding_count == 1' "$archive"
+}
+
+@test "CLAUDE-423: retry an interrupted reopen but protect a subsequent empty review" {
+  reopen_after_october
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  cp "$prefix.exported" "$BATS_TEST_TMPDIR/november"
+  fail_ledger_write
+  FAIL_REMOVE="$prefix.exported" run -1 observe "$BASE" '[]'
+  cmp "$prefix.exported" "$BATS_TEST_TMPDIR/november"
+  run -0 observe "$BASE" '[]'
+  cp "$BATS_TEST_TMPDIR/november" "$prefix.exported"
+  export MOCK_GH_CLOSED_AT=2026-11-02T00:01:02Z MOCK_GH_PR_STATE=CLOSED
+  run -1 "$RL" prune "$LEDGER_PR"
+  rm "$prefix.exported"
+  run -0 "$RL" export-yield "$LEDGER_PR"
+  jq -e '.finding_count == 0' "${archive%/*}/$LEDGER_PR-20261102T000102Z.json"
+}
+
 @test "CLAUDE-423: a triage-only closure cannot lend its fixes to the next review" {
   local archive="${LEDGER_DIR%/*}/findings-yield" prefix="$LEDGER_DIR/$LEDGER_PR" id
   observe "$BASE" "[$(finding a.sh 1)]" >/dev/null

@@ -700,6 +700,19 @@ rl_check_unmarked() {
   fi
 }
 
+# A receipt can repeat the boundary after an interrupted reopen or a
+# triage-only closure. Neither can have a review in the new window. Check
+# the rows too, since restoring a backup can also lose the review marker.
+rl_receipt_fits_window() {
+  local at="$1" ledger="$2" LC_ALL=C
+  [[ "$at" > "$RL_WINDOW" ]] && return 0
+  [ "$at" = "$RL_WINDOW" ] && [ "$RL_REVIEWED" = false ] || return 1
+  [ -s "$ledger" ] || return 0
+  jq -Rne --argjson start "$RL_START" '
+    all(inputs; input_line_number <= $start or . == "" or
+      (fromjson | .v == 1 and .type == "transition"))' <"$ledger" >/dev/null 2>&1
+}
+
 # Only .exported authorizes publication. A .fresh boundary already refers
 # to a published snapshot. An explicit closed export can compare its own
 # uncommitted stage to the live fold before writing a missing marker.
@@ -711,6 +724,10 @@ rl_check_receipts() {
   if [ -f "$dir/$pr.exported" ]; then
     marker=$(rl_export_marker "$dir/$pr.exported") || return 1
     read -r at digest _ <<<"$marker" || return 1
+    if [ -n "$ledger" ] && [ -n "$RL_WINDOW" ] && ! rl_receipt_fits_window "$at" "$ledger"; then
+      rl_err "export receipt conflicts with the current review window for PR #$pr. Check storage and restore matching evidence before retrying"
+      return 1
+    fi
   fi
   for file in "$archive/$pr-"*.json*; do
     [ -e "$file" ] || [ -L "$file" ] || continue
@@ -2927,6 +2944,10 @@ rl_write_yield() {
   rl_regular_or_absent "$ledger" && rl_regular_or_absent "$d/$pr.pending" &&
     rl_regular_or_absent "$d/$pr.reviewed" && rl_regular_or_absent "$d/$pr.exported" &&
     rl_read_window "$d/$pr.fresh" && [ ! -L "$archive" ] || return 1
+  if [[ "$closed_at" < "$RL_WINDOW" ]]; then
+    rl_err "closure predates the current review window for PR #$pr. Verify the closure time and matching backup before retrying"
+    return 1
+  fi
   [ ! -e "$archive" ] || [ -d "$archive" ] || return 1
   rl_regular_or_absent "$destination" && rl_regular_or_absent "$destination.pending" || return 1
   exported=$(rl_check_receipts "$d" "$pr" "$ledger" "$action" "$destination") || return 1
