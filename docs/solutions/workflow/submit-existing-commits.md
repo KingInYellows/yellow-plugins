@@ -20,6 +20,18 @@ the manual procedure in the provider README.
 The
 [GitHub guide](../../../plugins/github-workflow/README.md#when-all-changes-are-already-committed)
 uses the runtime adapter. Its shell exit status can be zero even on a refusal.
+The adapter can select `remote.pushDefault` independently of the repository
+selected by `GH_REPO` or the GitHub CLI default. A fork may be writable while
+the approved PRs are in the upstream repository. Pin the API repository and pass
+the verified remote to `submit`. Inspect all effective push URLs, since a single
+remote can have more than one. Repeat the comparison before local registration
+and submission.
+
+Verify GraphQL access to the expected repository from the same shell. A
+[cloud session with blocked GraphQL](../../stacked-prs-native-migration.md)
+pushed branches without opening PRs. A successful read still cannot guarantee
+that a later write will succeed.
+
 Only `NOT_IN_STACK` calls for checking whether registration is needed. A
 Graphite-owned branch cannot be registered this way. Check the existing PR's
 head repository, state and base before running `init`. Local registration
@@ -48,9 +60,10 @@ user requests a new message, the skill offers `gt commit amend -m`. Its
 instructions preserve a Linear line but do not copy the resume trailers. Include
 those trailers in the new text. The local tests in
 `tests/integration/smart-submit-resume-trailers.test.ts` exercise each command
-with a stand-in for Graphite. They verify that the amend succeeded, that the
-staged change reached the commit and which steps the resume reader can still
-recover from its message.
+with a stand-in for Graphite. They require successful exits for create, modify
+and amend, including commands that could fail after changing Git. They also
+verify that the staged change reached the amended commit and which steps the
+resume reader can still recover from its message.
 
 ## Graphite settings
 

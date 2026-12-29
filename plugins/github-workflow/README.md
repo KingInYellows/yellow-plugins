@@ -101,6 +101,32 @@ expected Linear line or omission. Use the installed github-workflow adapter
 `node "$plugin_root/lib/github-stack-runtime.js"` with the operations below,
 where `plugin_root` points to that plugin.
 
+**Verify the destination before registration or submission.** Use a dedicated
+shell on a host with working GitHub GraphQL access. The provider status alone
+cannot establish this. [A blocked cloud session](../../docs/stacked-prs-native-migration.md)
+pushed the branches but opened no PRs. Replace the three sample values with
+the approved GitHub.com owner, repository and remote name. Keep the same
+environment for the adapter calls.
+
+```sh
+owner=example
+repository=project
+remote=origin
+export GH_HOST=github.com GH_REPO="github.com/$owner/$repository"
+git remote get-url --all "$remote" &&
+git remote get-url --push --all "$remote" &&
+gh api graphql --hostname github.com -f owner="$owner" -f name="$repository" \
+  -f query='query($owner:String!, $name:String!) { repository(owner:$owner, name:$name) { nameWithOwner url } }' \
+  --jq '.data.repository'
+```
+
+Inspect URLs locally and keep any embedded credentials private. Require
+successful reads, one fetch URL, one push URL and the expected GraphQL
+repository. All must identify the same approved host, owner and repository.
+Stop on a fork mismatch, extra push destination, unknown alias, blocked query
+or other uncertainty. Record the remote name, credential-free destinations
+and API repository with the approved scope. Close the shell when finished.
+
 1. Run `view`. On `SUCCESS`, skip to step 3. For `NOT_IN_STACK`, first rule out
    Graphite ownership. If ownership is unclear or a branch depends on another
    PR, stop and consult the
@@ -111,6 +137,7 @@ where `plugin_root` points to that plugin.
    PRs from this exact repository and branch, including closed and merged
    PRs. Continue only if there is no PR or the expected open PR targets the
    intended repository and trunk. Stop on incomplete or ambiguous results.
+   Repeat the destination checks immediately before registration.
    Run `init --base "<trunk>" --branch "<current-branch>"`. Require
    `SUCCESS` from both `init` and a fresh `view` before continuing. A later
    stop leaves this local registration in place. Repeat the checks in step 3
@@ -123,17 +150,20 @@ where `plugin_root` points to that plugin.
    draft flag on GitHub. Stop if a PR targets the wrong base, is closed or
    merged, or any layer is outside scope. Stop on incomplete or truncated
    results.
-4. Use `submit` for new draft PRs. `submit --open` also marks existing drafts
-   ready for review. Use it only when every affected PR should be ready. If the
+4. Choose `submit --remote "$remote"` for new draft PRs. The form
+   `submit --open --remote "$remote"` also marks existing drafts ready for
+   review. Use it only when every affected PR should be ready. If the
    intended draft states cannot be achieved together, stop.
-5. **After any confirmation, immediately before submitting**, run `view` again
-   and refresh the PR details on GitHub. Repeat step 3 against the approved
-   snapshot. Compare every layer, including each PR's target, state and draft
-   flag, even when all head SHAs match. If anything changed or cannot be
-   verified, stop. Confirm the revised scope before trying again.
-6. Run the chosen submit operation. Check the JSON status, PR heads and draft
-   states. For `INCOMPLETE` or any other failure, inspect the reported recovery
-   action and remote state before a retry. The adapter can exit zero on failure.
+5. **After any confirmation, immediately before submitting**, repeat the
+   destination checks with the approved values. Run `view` again and refresh
+   the PR details on GitHub. Compare the remote, URLs, API repository and
+   every layer from step 3, including each PR's target, state and draft flag,
+   even when all head SHAs match. If anything changed or cannot be verified,
+   stop. Confirm the revised scope before trying again.
+6. Run the chosen operation with the verified `--remote`. Check the JSON
+   status, PR heads and draft states. For `INCOMPLETE` or any other failure,
+   inspect the reported recovery action and remote state before a retry. The
+   adapter can exit zero on failure.
 
 ## Hooks
 

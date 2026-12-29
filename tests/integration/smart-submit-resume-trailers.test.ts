@@ -67,6 +67,11 @@ function run(shell: string, script: string): string {
   return `${r.stdout}${r.stderr}`;
 }
 
+// A command can change the commit and still exit with a failure.
+function runCommit(shell: string, script: string): void {
+  execFileSync(shell, ['-c', `set -Ce\n${script}`], { cwd: repo, env });
+}
+
 function resumeSteps(): unknown {
   const out = execFileSync(
     process.execPath,
@@ -126,14 +131,12 @@ describe.each(SHELLS)('gt-amend message choices under %s', (shell) => {
     const trailer = `Flow-Work-Step: ${PLAN}#1`;
     const link = 'Closes TEAM-42';
     const original = `feat: first\n\n${link}\n\n${trailer}`;
-    const amend = (script: string) =>
-      execFileSync(shell, ['-c', `set -Ce\n${script}`], { cwd: repo, env });
     commit(original);
     // An unchanged message alone would also pass if the command did nothing.
     writeFileSync(join(repo, 'change.txt'), 'fix\n');
     git('add', '--', 'change.txt');
     const staged = git('write-tree');
-    amend(block(skill, 'gt commit amend --no-edit'));
+    runCommit(shell, block(skill, 'gt commit amend --no-edit'));
     expect(git('rev-parse', 'HEAD^{tree}')).toBe(staged);
     expect(git('log', '-1', '--format=%B').trim()).toBe(original);
     expect(resumeSteps()).toEqual([1]);
@@ -142,10 +145,13 @@ describe.each(SHELLS)('gt-amend message choices under %s', (shell) => {
     // cannot restore a trailer left out of the supplied message.
     const replace = block(skill, '<new message>');
     const revised = `feat: revised\n\n${link}`;
-    amend(replace.replace('<new message>', revised));
+    runCommit(shell, replace.replace('<new message>', revised));
     expect(git('log', '-1', '--format=%B').trim()).toBe(revised);
     expect(resumeSteps()).toEqual([]);
-    amend(replace.replace('<new message>', revised + '\n\n' + trailer));
+    runCommit(
+      shell,
+      replace.replace('<new message>', revised + '\n\n' + trailer)
+    );
     expect(resumeSteps()).toEqual([1]);
   });
 });
@@ -160,7 +166,7 @@ describe.each(SHELLS)('smart-submit resume trailers under %s', (shell) => {
       commit(`feat: two\n\nFlow-Work-Step: ${PLAN}#2`);
       writeFileSync(msgFile, 'feat: revised\n\nCloses TEAM-42\n');
       expect(carry()).toContain('resume lines: ok');
-      run(shell, block(skill, 'gt modify -m'));
+      runCommit(shell, block(skill, 'gt modify -m'));
       expect(git('rev-parse', 'HEAD^')).toBe(first);
       expect(git('log', '-1', '--format=%B').trim()).toBe(
         `feat: revised\n\nCloses TEAM-42\n\nFlow-Work-Step: ${PLAN}#2`
@@ -173,7 +179,7 @@ describe.each(SHELLS)('smart-submit resume trailers under %s', (shell) => {
       const trunk = git('rev-parse', 'main');
       writeFileSync(msgFile, 'feat: first change\n');
       const name = '<GW_BRANCH_PREFIX><branch-name>';
-      run(shell, block(skill, name).replace(name, 'feat/new'));
+      runCommit(shell, block(skill, name).replace(name, 'feat/new'));
       expect(git('branch', '--show-current').trim()).toBe('feat/new');
       expect(git('rev-parse', 'HEAD^')).toBe(trunk);
       expect(git('log', '-1', '--format=%B').trim()).toBe('feat: first change');
@@ -194,7 +200,7 @@ describe.each(SHELLS)('smart-submit resume trailers under %s', (shell) => {
           'feat: final\r\n\r\n- body\r\n\r\n## New concepts\r\n\r\nA term.\r\n\r\n---\r\n\r\nPart of CLAUDE-1\r\n'
         );
         expect(carry()).toContain('resume lines: ok');
-        run(shell, block(skill, command));
+        runCommit(shell, block(skill, command));
         expect(git('log', '-1', '--format=%B').trim()).toBe(
           `feat: final\n\n- body\n\n## New concepts\n\nA term.\n\n---\n\nPart of CLAUDE-1\n\nFlow-Work-Step: ${PLAN}#1\nFlow-Work-Step: ${PLAN}#2`
         );
@@ -219,7 +225,7 @@ describe.each(SHELLS)('smart-submit resume trailers under %s', (shell) => {
       commit(`feat: work\n\nFlow-Work-Step: ${PLAN}#1`);
       writeFileSync(msgFile, 'feat: final\n\nPart of CLAUDE-1');
       expect(carry()).toContain('resume lines: ok');
-      run(shell, block(skill, 'gt modify -m'));
+      runCommit(shell, block(skill, 'gt modify -m'));
       expect(resumeSteps()).toEqual([1]);
     });
 
