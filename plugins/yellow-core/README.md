@@ -236,6 +236,7 @@ ID when you review the work. In the draft example, `before` holds that ID.
 For the committed example, `approved` holds the full ID of the commit you
 intend to submit. A new commit or amend needs its own review and ID.
 Reusing the latest HEAD without checking it defeats the comparison.
+Choose a branch whose name differs from trunk by more than letter case.
 
 ```sh
 node "$core/lib/flow-work-submit-check.js" draft --tip "$before" --trunk main \
@@ -252,9 +253,10 @@ made in either mode. `part-of ENG-123` requires `Part of ENG-123` and
 `closes ENG-123` requires `Closes ENG-123`. Use `none` without an ID to
 require no directive, even on a branch named for an issue. IDs match
 `^[A-Z]{2,7}-[0-9]{1,6}$`. Other link phrases such as `Fixes ENG-123`
-or `Refs ENG-123` cause a stop in every mode, even in examples. Separate
-the subject from the body with a blank line. A required link occupies
-the last body line and may directly follow prose. Only a separate paragraph of
+or `Refs ENG-123` cause a stop in every mode, even in examples or with
+emphasis around the ID. Separate the subject from the body with a blank
+line. A required link occupies the last body line and may directly follow
+prose. Close any code fence or HTML comment first. Only a separate paragraph of
 `Flow-Work-Step: plans/example.md#1`, `Co-authored-by:` or `Signed-off-by:`
 trailers may follow.
 

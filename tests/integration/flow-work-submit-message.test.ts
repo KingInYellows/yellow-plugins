@@ -85,6 +85,29 @@ describe('the submit option and message contract', () => {
       ).toBe(visible);
   });
 
+  it('requires the final directive outside HTML examples and comments', () => {
+    for (const [before, visible] of [
+      ['<!-- draft', false],
+      ['<!-- closed --> <!-- draft', false],
+      ['<!-- draft\n~~~\n-->', true],
+      ['<!-- draft\n<pre> -->', true],
+      ['<pre>\n<!-- </pre>', true],
+      ['<pre>example</pre> <!-- draft', false],
+      ['~~~\n<!-- draft\n~~~', true],
+      ['<pre class="example">', false],
+      ['<TEXTAREA>\ndraft', false],
+      ['<script>\nexample\n</script>', true],
+      ['<style>example</style>', true],
+    ] as const)
+      expect(
+        matchesMessage(
+          'fix: a\n\n' + before + '\nCloses ENG-123',
+          'Closes ENG-123'
+        ),
+        before
+      ).toBe(visible);
+  });
+
   it('checks every linking phrase, including wrapped directives', () => {
     const phrases = [
       'close',
@@ -150,6 +173,12 @@ describe('the submit option and message contract', () => {
       'This resolves ENG-234.',
       'also refs: ENG-45',
       'Contributes to [ENG-123](https://example.invalid)',
+      'Fixes **ENG-123**',
+      'Close `ENG-123`',
+      '_Refs_ _ENG-123_',
+      '**Part of** [ENG-123](https://example.invalid)',
+      'Closes <https://linear.app/example/issue/ENG-123>',
+      'Resolve http://linear.app/example/issue/ENG-123',
       'implements ENG-NEW',
       'See also Closes https://linear.app/example/issue/ENG-123/feature',
       'fix: ENG-123',

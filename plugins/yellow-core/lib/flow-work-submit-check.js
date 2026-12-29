@@ -39,8 +39,9 @@ const linkWords = [
   .join('|')
   .replaceAll(' ', '\\s+');
 const DIRECTIVE = new RegExp(
-  `\\b(?:${linkWords})` +
-    /[\s:]+\[?(?:https:\/\/linear\.app\/[^/\s]+\/issue\/)?/.source +
+  `(?:^|[^a-z0-9])(?:${linkWords})` +
+    /[*_`~]*[\s:]+[*_`~[<]*(?:https?:\/\/linear\.app\/[^/\s]+\/issue\/)?/
+      .source +
     /[a-z][a-z0-9_]*-(?:\d|NEW\b)/.source,
   'i'
 );
@@ -58,6 +59,35 @@ function nextFence(fence, line) {
   if (!mark) return fence;
   if (fence) return mark[1].startsWith(fence) && !mark[2].trim() ? '' : fence;
   return mark[1][0] === '~' || !mark[2].includes('`') ? mark[1] : '';
+}
+
+function nextHtmlEnd(end, line) {
+  let text = line.toLowerCase();
+  if (end) {
+    const at = text.indexOf(end);
+    if (at === -1) return end;
+    text = text.slice(at + end.length);
+  }
+  const tag = /^ {0,3}<(pre|script|style|textarea)(?:[ \t>]|$)/.exec(text);
+  if (tag) {
+    const close = `</${tag[1]}>`;
+    const at = text.indexOf(close);
+    if (at === -1) return close;
+    text = text.slice(at + close.length);
+  }
+  return text.lastIndexOf('<!--') > text.lastIndexOf('-->') ? '-->' : '';
+}
+
+// The requested line must be visible. Examples in a comment or raw HTML
+// block cannot open a fence, and fenced text cannot hide a later line.
+function hiddenByExample(lines) {
+  let fence = '';
+  let html = '';
+  for (const line of lines) {
+    if (!html) fence = nextFence(fence, line);
+    if (!fence) html = nextHtmlEnd(html, line);
+  }
+  return Boolean(fence || html);
 }
 
 const blank = (line) => /^[ \t]*$/.test(line);
@@ -84,7 +114,7 @@ function matchesDecision(lines, expected) {
   if (lines.length < 3 || !blank(lines[1]) || lines.at(-1) !== expected)
     return false;
   const before = lines.slice(0, -1);
-  return !before.reduce(nextFence, '') && !DIRECTIVE.test(before.join('\n'));
+  return !hiddenByExample(before) && !DIRECTIVE.test(before.join('\n'));
 }
 
 function matchesMessage(message, expected) {
@@ -192,7 +222,8 @@ function checkCheckout(branch, trunk) {
     return stop('git-environment');
   for (const name of [branch, trunk])
     if (git('check-ref-format', `refs/heads/${name}`) === null) return USAGE;
-  if (branch === trunk) return stop('trunk');
+  // Loose ref names can alias each other on case-insensitive filesystems.
+  if (branch.toLowerCase() === trunk.toLowerCase()) return stop('trunk');
   if (git('rev-parse', '--is-inside-work-tree').toString() !== 'true\n')
     return stop('no-worktree');
   return null;

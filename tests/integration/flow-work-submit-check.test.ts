@@ -397,12 +397,29 @@ describe('flow-work-submit-check', () => {
     }
   });
 
-  it('refuses a Git directory override and a bare repository', () => {
-    env['GIT_DIR'] = join(repo, '.git');
+  it('refuses a case variant of the trunk even on a case-sensitive checkout', () => {
+    for (const mode of ['draft', 'committed']) {
+      const argv = args(mode, 'closes', 'ENG-123').map((s) =>
+        s === 'main' ? BRANCH.toUpperCase() : s
+      );
+      expect(check(argv, LINK).reason).toBe('trunk');
+    }
+  });
+
+  it.each([
+    'GIT_DIR',
+    'GIT_COMMON_DIR',
+    'GIT_WORK_TREE',
+    'GIT_INDEX_FILE',
+    'GIT_NAMESPACE',
+  ])('refuses a %s override', (key) => {
+    env[key] = join(repo, '.git');
     expect(check(args('committed', 'closes', 'ENG-123')).reason).toBe(
       'git-environment'
     );
-    delete env['GIT_DIR'];
+  });
+
+  it('refuses a bare repository', () => {
     repo = join(repo, '.git');
     expect(check(args('committed', 'closes', 'ENG-123')).status).toBe('STOP');
   });
