@@ -54,7 +54,10 @@ step can make that step disappear if the parser defaults to `#`. Replay only
 `core.commentChar` and `core.commentString` in their original order. Git before
 2.45 ignores `core.commentString`, while newer Git treats the two names as
 aliases. Strict UTF-8 decoding accepts a literal U+FFFD marker and stops the
-scan if the configuration contains malformed bytes.
+scan if the configuration contains malformed bytes. Request UTF-8 explicitly on
+both Git log reads. Otherwise `i18n.logOutputEncoding` can change a retained
+comment marker before isolated parsing, or add zero bytes to the trailer values
+that the direct scan reads.
 
 The reader asks Git to parse the trailer block, giving it a colon alongside the
 configured separators for that process. A separator in any capitalization of the

@@ -429,6 +429,7 @@ function trailerLog(range, separators, cwd) {
       `trailer.separators=${separators}`,
       'log',
       '-z',
+      '--encoding=UTF-8',
       '--no-show-signature',
       `--format=%(trailers:key=${TRAILER_KEY},valueonly,unfold,separator=%x0a)`,
       range,
@@ -545,6 +546,7 @@ function scanStepBlocks(range, configured, usable, trailers, cwd) {
     [
       'log',
       '-z',
+      '--encoding=UTF-8',
       '--no-show-signature',
       '--format=%B',
       '--no-notes',

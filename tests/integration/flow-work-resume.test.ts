@@ -701,6 +701,35 @@ describe('committed-steps (CLAUDE-384)', () => {
     expect(existsSync(join(repo, 'helper-ran'))).toBe(false);
   });
 
+  it.each([
+    ['ISO-8859-1', '§'],
+    ['ISO-8859-1', '\ufffd'],
+    ['UTF-16LE', '§'],
+  ])(
+    'keeps step evidence under log encoding %s and marker %s',
+    (encoding, marker) => {
+      sh('git', ['switch', '-qc', 'feat/x']);
+      sh('git', ['config', 'commit.cleanup', 'verbatim']);
+      sh('git', ['config', 'core.commentString', marker]);
+      commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1\n§ retained`, 'a');
+      commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#2`, 'b');
+      const args = ['committed-steps', '--plan', PLAN];
+      // Git before 2.45 ignores commentString. Preserve this Git's answer
+      // even when the log would recode § into an invalid UTF-8 byte.
+      const native = cli(args);
+      expect(native.status).toBe('OK');
+      expect(native.steps).toContain(2);
+      if (marker === '\ufffd') expect(native.steps).toEqual([2]);
+      sh('git', ['config', 'i18n.logOutputEncoding', encoding]);
+      expect(cli(args)).toEqual(native);
+      sh('git', ['config', 'trailer.other.key', 'Other']);
+      expect(cli(args)).toEqual(native);
+      expect(sh('git', ['config', 'i18n.logOutputEncoding']).trim()).toBe(
+        encoding
+      );
+    }
+  );
+
   it('distinguishes a literal U+FFFD comment marker from invalid UTF-8', () => {
     sh('git', ['switch', '-qc', 'feat/x']);
     sh('git', ['config', 'commit.cleanup', 'verbatim']);
