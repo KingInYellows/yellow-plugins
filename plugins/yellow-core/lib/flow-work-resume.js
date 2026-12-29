@@ -387,7 +387,9 @@ function checkoutRefs(requested, cwd) {
   const branch = symbolicRef('HEAD', cwd);
   const ref = branch ?? 'HEAD';
   const head = branch === undefined ? undefined : commitAt(ref, cwd);
-  if (head === undefined)
+  // Reading an exact ref still succeeds after switching to a different
+  // branch at the same commit. Check the selection around the tip read.
+  if (head === undefined || symbolicRef('HEAD', cwd) !== branch)
     return { base: trunk.base, error: 'cannot read HEAD' };
   return { ...trunk, ref, head };
 }

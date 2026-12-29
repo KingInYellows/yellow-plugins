@@ -206,6 +206,20 @@ describe('committed-steps (CLAUDE-384)', () => {
     expect(result.steps).toBeUndefined();
   });
 
+  it('detects a branch switch during the final tip read', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    commit('feat: task\n\nFlow-Work-Step: ' + PLAN + '#1', 'a.txt');
+    sh('git', ['branch', 'feat/also']);
+    interceptGit(
+      ' refs/heads/feat/x^{commit} ',
+      'if [ -e "$HOME/read-tip" ]; then real_git switch -q feat/also || exit 1; else : >"$HOME/read-tip"; fi'
+    );
+    const result = cli(['committed-steps', '--plan', PLAN, '--base', 'main']);
+    expect(sh('git', ['branch', '--show-current']).trim()).toBe('feat/also');
+    expect(result.status).toBe('ERROR');
+    expect(result.steps).toBeUndefined();
+  });
+
   it.each([
     ' symbolic-ref -q HEAD ',
     ' refs/heads/main^{commit} ',

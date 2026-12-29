@@ -39,10 +39,13 @@ so Git evaluates the whole block, including attribution and continuation lines.
 A failed read or parse stops recovery without returning partial results. A
 malformed line can still prevent Git from recognizing a whole paragraph. The
 reader uses pinned commits for the scan and checks the checkout, head, base and
-default branch selection afterwards. A nonstandard delimiter still needs to be
-configured in the reading checkout. A submit that copies trailers using Git's
-local separators can drop a colon trailer when that setting excludes `:`. The
-reader cannot recover lines removed by a rewrite.
+default branch selection afterwards. It reads the symbolic `HEAD` on both sides
+of the tip lookup, including on the final check. Switching to another branch at
+the same commit leaves the first branch's tip unchanged. After the last read,
+another process can still change the checkout. A nonstandard delimiter still
+needs to be configured in the reading checkout. A submit that copies trailers
+using Git's local separators can drop a colon trailer when that setting excludes
+`:`. The reader cannot recover lines removed by a rewrite.
 
 Git can resolve `HEAD` on an unborn branch or even `refs/heads/feat/x` after
 deletion through a tag of the same name. Verify the exact branch separately. If
