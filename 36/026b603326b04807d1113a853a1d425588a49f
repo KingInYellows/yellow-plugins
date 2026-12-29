@@ -1,0 +1,21 @@
+plugins/gt-workflow/README.md
+  s_27b9a12615b0b9::t_8ef5745cda81b1 83-91,93-96
+tests/integration/smart-submit-resume-trailers.test.ts
+  s_27b9a12615b0b9::t_8ef5745cda81b1 139,250-253
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "36026b603326b04807d1113a853a1d425588a49f",
+  "prompts": {},
+  "sessions": {
+    "s_27b9a12615b0b9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bf54-0528-7523-b66b-38a261e43f3a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
