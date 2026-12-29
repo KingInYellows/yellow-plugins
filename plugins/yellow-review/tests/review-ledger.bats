@@ -1197,7 +1197,7 @@ require_universal_ctags() {
   chmod +x "$BATS_TEST_TMPDIR/badctags/ctags"
   printf 'def run():\n    pass\n' >|blob.content
   RL_CTAGS_STATE=yes PATH="$BATS_TEST_TMPDIR/badctags:$PATH" run rl_ctags_scope "$PWD/blob.content" a.py 1 run
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [[ "$output" == *"[review-ledger] ctags exited 3: ctags: boom"* ]]
 }
 

@@ -392,9 +392,12 @@ explicit-invocation wording live in the skill body and description.
 
 ## Testing
 
-`bats tests/` from the plugin directory. Per-suite descriptions are in the
-reference; `review-ledger.bats` ctags cases skip locally and fail when `CI` is
-set.
+Run `bats tests/` from the plugin directory. See the
+[testing reference](references/components-reference.md#testing) for each suite.
+Cases that require the real Universal Ctags binary skip locally when it is
+unavailable and fail in CI. The probe tests supply their own ctags executable.
+Both sets need `timeout` or `gtimeout` with `-k` support and apply the
+same rule when neither is available.
 
 ## Known Limitations
 

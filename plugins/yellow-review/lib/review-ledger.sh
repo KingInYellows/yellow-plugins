@@ -39,6 +39,7 @@ RL_SELF_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 RL_VOCAB="${RL_VOCAB:-$RL_SELF_DIR/review-ledger-vocab.json}"
 RL_LOCK_WAIT="${RL_LOCK_WAIT:-10}"
 RL_CTAGS_TIMEOUT="${RL_CTAGS_TIMEOUT:-2}"
+RL_CTAGS_TIMER=timeout
 RL_WITHHELD='[withheld: possible credential]'
 RL_UNREDACTED='[withheld: redaction unavailable]'
 RL_GENERIC_SCOPES=' module file global top-level toplevel unscoped none null '
@@ -852,6 +853,42 @@ rl_md_heading_path() {
     }' "$1"
 }
 
+# Keep the same deadline and configuration for probes and extraction. Some
+# timeout implementations cannot stop a producer that ignores TERM.
+rl_ctags_timer() {
+  local timer
+  for timer in timeout gtimeout; do
+    if command -v "$timer" >/dev/null 2>&1 && "$timer" -k 1 1 true >/dev/null 2>&1; then
+      printf '%s' "$timer"
+      return 0
+    fi
+  done
+  return 1
+}
+
+rl_run_ctags() {
+  "$RL_CTAGS_TIMER" -k 1 "$RL_CTAGS_TIMEOUT" ctags --options=NONE "$@"
+}
+
+# Decide at EOF. Leaving early can break a working producer's pipe.
+# Keep both statuses even without pipefail and when a timeout also
+# leaves the reader without a match.
+rl_ctags_probe() {
+  local -a status
+  rl_run_ctags "$1" 2>/dev/null | awk -v probe="$1" '
+    probe == "--version" && /Universal Ctags/ { seen = 1 }
+    probe == "--list-fields" && $1 == "e" && $2 == "end" { seen = 1 }
+    END { if (!seen) exit 1 }
+  '
+  status=("${PIPESTATUS[@]}")
+  case "${status[0]}" in
+    0) [ "${status[1]}" = 0 ]; return ;;
+    124 | 137) rl_err "ctags probe timed out: scope unverified" ;;
+    *) rl_err "ctags probe exited ${status[0]}: scope unverified" ;;
+  esac
+  return 1
+}
+
 rl_ctags_usable() {
   case "${RL_CTAGS_STATE:-}" in
     yes) return 0 ;;
@@ -859,9 +896,17 @@ rl_ctags_usable() {
   esac
   RL_CTAGS_STATE=no
   command -v ctags >/dev/null 2>&1 || return 1
-  command -v timeout >/dev/null 2>&1 || return 1
-  ctags --version 2>/dev/null | grep -q 'Universal Ctags' || return 1
-  ctags --list-fields 2>/dev/null | grep -Eq '^e[[:space:]]+end' || return 1
+  RL_CTAGS_TIMER=$(rl_ctags_timer) || {
+    rl_err "ctags needs timeout or gtimeout with -k: scope unverified"
+    return 1
+  }
+  # Accept positive decimal durations. A zero duration disables timeout.
+  if ! [[ "$RL_CTAGS_TIMEOUT" =~ ^([0-9]+|[0-9]*[.][0-9]+)[smhd]?$ && "$RL_CTAGS_TIMEOUT" == *[1-9]* ]]; then
+    rl_err "invalid RL_CTAGS_TIMEOUT, expected a positive duration: scope unverified"
+    return 1
+  fi
+  rl_ctags_probe --version || return 1
+  rl_ctags_probe --list-fields || return 1
   RL_CTAGS_STATE=yes
 }
 
@@ -870,28 +915,34 @@ rl_ctags_usable() {
 # accepted when every dotted segment is a tag containing the anchor line:
 # by [line, end] when ctags reports `end` (Go, Python), otherwise from the
 # tag line to the next sibling tag. Prints "<full>\t<start>\t<end>".
+# Status 1 means a successful lookup found no matching scope. Status 2
+# means extraction or verification failed, so absence cannot be inferred.
 rl_ctags_scope() {
   local content="$1" path="$2" L="$3" claim="$4" dir tags base rc out
-  rl_ctags_usable || return 1
-  base=$(basename -- "$path")
+  rl_ctags_usable || return 2
+  base=$(basename -- "$path") || return 2
   dir="$content.ctags/$base"
   tags="$dir/tags.json"
   if [ ! -f "$tags" ]; then
-    mkdir -p -- "$dir" || return 1
-    cp -- "$content" "$dir/$base" || return 1
+    # Keep a failed or partial extraction out of the successful cache.
+    # A successful zero-byte file really does mean no tags. Keep the
+    # original basename in its own directory, even for a file named tags.json.
+    [ ! -e "$tags.pending" ] || return 2
+    mkdir -p -- "$dir/input" || return 2
+    cp -- "$content" "$dir/input/$base" || return 2
     # Universal Ctags 5.9 (the Ubuntu package) rejects `--`; `./` keeps a
     # leading `-` in the name from reading as an option.
     rc=0
-    (cd -- "$dir" && timeout "$RL_CTAGS_TIMEOUT" ctags --options=NONE --fields=+neKZ --output-format=json -o - "./$base") >|"$tags" 2>|"$dir/ctags.err" || rc=$?
+    (cd -- "$dir/input" && rl_run_ctags --fields=+neKZ --output-format=json -o - "./$base") >|"$tags.pending" 2>|"$dir/ctags.err" || rc=$?
     if [ "$rc" -ne 0 ]; then
-      : >|"$tags"
-      if [ "$rc" -eq 124 ]; then
-        rl_err "ctags timed out after ${RL_CTAGS_TIMEOUT}s: scope unverified"
+      if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+        rl_err "ctags timed out: scope unverified"
       else
         rl_err "ctags exited $rc: $(head -n 1 "$dir/ctags.err" | tr -cd '[:print:]')"
       fi
-      return 1
+      return 2
     fi
+    mv -- "$tags.pending" "$tags" || return 2
   fi
   [ -s "$tags" ] || return 1
   out=$(jq -rs --argjson L "$L" --arg claim "$claim" '
@@ -908,13 +959,13 @@ rl_ctags_scope() {
     | first // empty
     | "\(.full)\t\(.line)\t\(span(.) | if . >= 1e9 then 0 else . end)"' "$tags" 2>|"$dir/jq.err") || {
     rl_err "ctags tag parse failed: $(head -n 1 "$dir/jq.err" | tr -cd '[:print:]')"
-    return 1
+    return 2
   }
   [ -n "$out" ] || return 1
   printf '%s\n' "$out"
 }
 
-# rl_verify_scope <content-file> <path> <line> <claimed>
+# rl_verify_scope <content-file> <path> <line> <claimed> [reverify]
 # Prints "verified\t<scope>\t<start>\t<end>" or "unscoped". <end> of 0
 # means "to end of file".
 rl_verify_scope() {
@@ -942,8 +993,12 @@ rl_verify_scope() {
       ;;
   esac
   claim=$(printf '%s' "$claim" | sed -E -e 's/::|#/./g' -e 's/\(\)$//' -e 's/[[:space:]]+//g')
-  if r=$(rl_ctags_scope "$content" "$path" "$L" "$claim"); then
+  local rc=0
+  r=$(rl_ctags_scope "$content" "$path" "$L" "$claim") || rc=$?
+  if [ "$rc" -eq 0 ]; then
     printf 'verified\t%s' "$r"
+  elif [ "$rc" -eq 2 ] && [ "${5:-}" = reverify ]; then
+    return 2
   else
     printf 'unscoped'
   fi
@@ -1303,7 +1358,9 @@ rl_scope_still() {
     [ "$(printf '%s' "$claim" | rl_sha256)" = "$skey" ] || return 2
     rl_ctags_usable || return 2
   fi
-  now=$(rl_verify_scope "$content" "$path" "$line" "$claim" | cut -f2)
+  # Keep a failed lookup distinct from an absent scope under either pipefail setting.
+  now=$(rl_verify_scope "$content" "$path" "$line" "$claim" reverify) || return 2
+  IFS=$'\t' read -r _ now _ <<<"$now"
   [ -n "$now" ] || return 1
   if rl_is_sha256 "$skey"; then
     [ "$(printf '%s' "$now" | rl_sha256)" = "$skey" ]

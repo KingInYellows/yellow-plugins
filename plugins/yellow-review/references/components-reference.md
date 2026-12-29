@@ -885,6 +885,11 @@ in the transcript (Ctrl-O) on a second `/review:pr` run within the hour.
   `tests/helpers/ledger-repo.bash`; the two universal-ctags cases (CLAUDE-49)
   skip locally when ctags is absent and fail when `CI` is set, because CI
   installs ctags in `yellow-review-shell-tests`
+- `review-ledger-ctags.bats` — a Ctags stub exercises long version and field
+  output, stable finding IDs, cached decisions and probes that fail or
+  stall after printing a match. Both probes and extraction use
+  `--options=NONE` and the same deadline. Without `timeout` or `gtimeout`
+  supporting `-k`, the cases skip locally and fail in CI.
 - `session-start.bats` — the hook's counts, orphan and stale-state handling,
   fold fallback, held-lock and 5 MB budget
 - `persona-shadow.bats` — exact-trigger rules against throwaway repositories,

@@ -20,7 +20,23 @@ resolution, and sequential stack review.
 - Clean working directory before running review commands
 - For the review-findings ledger: `flock`, `realpath`, git 2.31+ and the
   yellow-core plugin (credential redaction). On macOS:
-  `brew install flock coreutils`. universal-ctags is optional.
+  `brew install flock coreutils`. Universal Ctags is optional. With a working
+  `end` field and `timeout` or `gtimeout` supporting `-k`, the ledger can
+  distinguish a class and its method even on the same line. Probes and
+  extraction ignore local Ctags options. Each call gets two seconds by
+  default (`RL_CTAGS_TIMEOUT`) and one more second to stop after termination.
+  Use a positive duration such as `2` or `1.5s`. Failed and timed-out
+  probes leave scopes unverified. If extraction fails while rechecking a
+  previously verified scope, the ledger reports `unverifiable`.
+
+If Ctags is slow or fails, check it before running `/review:setup`. Setup
+retries the version check without a deadline and can stall. It can also
+report `missing end field` after a failed probe. Run
+`timeout -k 1 2 ctags --options=NONE --version` and
+`timeout -k 1 2 ctags --options=NONE --list-fields` separately. Substitute
+`gtimeout` if needed. If either exits nonzero, investigate the failure or timeout
+first. Only a successful listing without the exact `e end` field confirms
+that the field is missing.
 
 Run `/review:setup` after install to verify the local prerequisites and optional
 yellow-core integration before reviewing real PRs.
