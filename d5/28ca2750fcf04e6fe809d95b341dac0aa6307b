@@ -1,0 +1,34 @@
+.changeset/retain-review-evidence-on-reopen.md
+  h_12752a115bc0ea 1-8
+docs/research/quality-scorecard.md
+  h_12752a115bc0ea 79-85,110-115,117-120
+docs/solutions/logic-errors/review-ledger-reopen-yield.md
+  h_12752a115bc0ea 1-70
+plugins/yellow-review/CLAUDE.md
+  h_12752a115bc0ea 91-96,104,288-294
+plugins/yellow-review/README.md
+  h_12752a115bc0ea 97-105,512-516,519-525
+plugins/yellow-review/lib/review-ledger.sh
+  h_12752a115bc0ea 35-36,67-73,184-188,192-193,217-218,220,222-231,234-235,240,268-305,308-354,356-377,383,386-388,392-393,396,404-406,1076-1082,1088,1101,1107-1111,1113-1114,1116,1143,1987-1988,2343-2345,2349,2353-2358,2361-2420,2429-2432,2434-2439,2445-2449,2453,2466-2472,2476,2487-2488
+plugins/yellow-review/references/components-reference.md
+  h_12752a115bc0ea 83-87,649-652
+plugins/yellow-review/tests/review-ledger-prune.bats
+  h_12752a115bc0ea 1-93
+plugins/yellow-review/tests/review-ledger.bats
+  h_12752a115bc0ea 236,246-251,253-255,258,266-517,1114-1132
+scripts/review-yield-rollup.js
+  h_12752a115bc0ea 79-81,141
+tests/integration/review-yield-rollup.test.ts
+  h_12752a115bc0ea 78,108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d528ca2750fcf04e6fe809d95b341dac0aa6307b",
+  "prompts": {},
+  "humans": {
+    "h_12752a115bc0ea": {
+      "author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
