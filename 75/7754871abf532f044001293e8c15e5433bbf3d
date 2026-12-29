@@ -1,0 +1,26 @@
+tests/integration/flow-work-review-notes.test.ts
+  s_27b9a12615b0b9::t_ad35baf423193b 184-186,195-206,208
+  s_27b9a12615b0b9::t_1e52921af1bb33 207,209
+plugins/yellow-core/lib/flow-work-review-notes.js
+  s_27b9a12615b0b9::t_76999efbe3b89f 49-64,66-76
+  s_27b9a12615b0b9::t_b429d17f38d091 83
+plugins/yellow-core/README.md
+  s_27b9a12615b0b9::t_b429d17f38d091 55,57-58
+  s_27b9a12615b0b9::t_ea2ecceb70543f 35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "757754871abf532f044001293e8c15e5433bbf3d",
+  "prompts": {},
+  "sessions": {
+    "s_27b9a12615b0b9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bf54-0528-7523-b66b-38a261e43f3a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
