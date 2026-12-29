@@ -1,0 +1,48 @@
+plugins/yellow-ruvector/hooks/scripts/session-start.sh
+  s_bf17e4f24f56a1::t_e656e63fe0a636 238-240,243-246,248-257,259-270,325-327,350,354,363,369
+  s_bf17e4f24f56a1::t_fb93c9fcf012f0 247,258
+.changeset/ruvector-session-recall-integrity.md
+  s_bf17e4f24f56a1::t_e2622997f01c7e 10-11
+docs/security.md
+  s_bf17e4f24f56a1::t_e2622997f01c7e 400-401
+plugins/yellow-ruvector/README.md
+  s_bf17e4f24f56a1::t_e2622997f01c7e 111-115
+plugins/yellow-ruvector/hooks/scripts/lib/resolve.sh
+  s_bf17e4f24f56a1::t_ce11d12ff27e59 361-364
+plugins/yellow-ruvector/tests/session-start.bats
+  s_bf17e4f24f56a1::t_8e8e349099c009 240,259,1076,1100-1104
+  s_bf17e4f24f56a1::t_d8aa7201d70543 453-476,1011-1012,1014-1015,1018-1022,1024-1045,1053-1060,1062-1072,1074-1075,1113-1138
+  s_bf17e4f24f56a1::t_b5b04ce434526d 710-729
+  s_bf17e4f24f56a1::t_fb93c9fcf012f0 1013,1016-1017,1023,1046-1052,1061,1073
+  s_a2015a61085f55::t_3b9a8a31dac546 1139
+docs/solutions/integration-issues/ruvector-recall-store-identity.md
+  s_bf17e4f24f56a1::t_e2622997f01c7e 77-85,107-109,122
+plugins/yellow-ruvector/hooks/scripts/lib/coedit.sh
+  s_bf17e4f24f56a1::t_e656e63fe0a636 299,326,347,369,629-631
+plugins/yellow-ruvector/CLAUDE.md
+  s_bf17e4f24f56a1::t_e2622997f01c7e 209-212
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9e755d0fdeef6a653587d487f6acc40b10bae919",
+  "prompts": {},
+  "sessions": {
+    "s_a2015a61085f55": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c39e-6c7b-7850-998b-a81f07625052",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    },
+    "s_bf17e4f24f56a1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c302-941b-7012-9c31-5631bd22944e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
