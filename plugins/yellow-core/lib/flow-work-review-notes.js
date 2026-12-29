@@ -68,14 +68,23 @@ function listContent(text, indent, state) {
   const { margins } = state;
   const continuation = state.paragraph && indent >= margins.at(-1);
   while (indent < margins.at(-1)) margins.pop();
-  if (indent > margins.at(-1) + 3) return '';
-  return stripListMarkers(text, indent, margins, continuation);
+  // Four spaces can continue prose or start indented code. Neither can
+  // open a fence here. Preserve the distinction for the following line.
+  if (indent > margins.at(-1) + 3) {
+    state.paragraph = continuation;
+    return null;
+  }
+  // A setext underline ends the paragraph. A following list may start
+  // with any number even when there's no intervening blank line.
+  if (continuation && /^(?:=+|-+)[ \t]*$/.test(text)) return '';
+  return stripListMarkers(text, indent, state, continuation);
 }
 
 // Several nested items can begin on one line. A thematic break takes
 // precedence at any depth. A run of identical bullets needs only one
 // check because removing a matching bullet cannot turn it into a break.
-function stripListMarkers(text, indent, margins, continuation) {
+function stripListMarkers(text, indent, state, continuation) {
+  const { margins } = state;
   let previous;
   for (;;) {
     if (text[0] !== previous && thematicBreak.test(text)) return '';
@@ -84,7 +93,8 @@ function stripListMarkers(text, indent, margins, continuation) {
     previous = item[1];
     continuation = false;
     const end = indent + item[1].length;
-    const padding = item[0] === text ? 1 : columns(item[2], end) - end;
+    state.emptyItem = item[0] === text;
+    const padding = state.emptyItem ? 1 : columns(item[2], end) - end;
     // Empty items and indented code use one column of list padding.
     if (padding > 4) {
       margins.push(end + 1);
@@ -109,28 +119,46 @@ function openExample(text, margin) {
 }
 
 function closesExample(text, indent, block) {
-  if (block.kind === 'HTML comment') return text.includes('-->');
+  if (block.kind === 'HTML comment') {
+    if (indent === 0 && (text === START || text === END))
+      throw new Error(
+        'close the unfinished HTML comment before the review notes.'
+      );
+    return text.includes('-->');
+  }
   const closer = /^(`{3,}|~{3,})[ \t]*$/.exec(text);
   return (
     indent <= block.margin + 3 && closer && closer[1].startsWith(block.ticks)
   );
 }
 
-function inExample(line, state) {
+function beginLine(line, state) {
   const leading = /^[ \t]*/.exec(line)[0];
-  if (leading.length === line.length) {
+  const blank = leading.length === line.length;
+  // An empty item may start with just one blank line, the marker line
+  // itself. A second blank leaves that item but keeps any outer list.
+  if (blank && state.emptyItem) state.margins.pop();
+  state.emptyItem = false;
+  if (blank) {
     state.paragraph = false;
-    return true;
+    return null;
   }
-  const indent = columns(leading);
-  const text = line.slice(leading.length);
+  return { indent: columns(leading), text: line.slice(leading.length) };
+}
+
+function inExample(line, state) {
+  const current = beginLine(line, state);
+  if (!current) return true;
+  const { indent, text } = current;
   if (state.block && indent >= state.block.margin) {
     if (closesExample(text, indent, state.block)) state.block = null;
     return true;
   }
   // A dedent can leave both the list item and its example. Scan that
   // same line for a new opener, a heading or a marker.
+  state.block = null;
   const content = listContent(text, indent, state);
+  if (content === null) return true;
   state.block = openExample(content, state.margins.at(-1));
   state.paragraph =
     !state.block &&
@@ -143,7 +171,12 @@ function inExample(line, state) {
 function scanNotes(body, source) {
   const blocks = [];
   const headings = [];
-  const state = { block: null, margins: [0], paragraph: false };
+  const state = {
+    block: null,
+    margins: [0],
+    paragraph: false,
+    emptyItem: false,
+  };
   let start = -1;
   let at = 0;
   for (const raw of body.split('\n')) {
@@ -190,6 +223,10 @@ function withNotes(body, notes, scan = scanNotes(body, 'the PR body')) {
     const text = body.replace(BLANK_END, '');
     return text ? `${text}\n\n${block}\n` : `${block}\n`;
   }
+  return replaceMarkedBlocks(body, blocks, block);
+}
+
+function replaceMarkedBlocks(body, blocks, block) {
   let result = body;
   // Edit from the end to preserve offsets. Only the first block survives.
   for (let index = blocks.length - 1; index >= 0; index--) {

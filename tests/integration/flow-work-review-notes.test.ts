@@ -273,6 +273,47 @@ describe('flow-work-review-notes', () => {
     expect(apply(body, null)).toBe(before + after.slice(2));
   });
 
+  it('leaves fenced markers after an empty item and a blank line untouched', () => {
+    for (const empty of ['-', '1.', '  +   ', '10)\t']) {
+      const sample =
+        empty + '\n\n  ```md\n' + block('sample') + '\n```\n```sh\nok\n```';
+      setPr({ body: sample });
+      expect(helper('preview', '--clear').first).toBe('notes unchanged');
+      expect(apply(sample, 'new')).toBe(sample + '\n\n' + block('new') + '\n');
+      expect(apply(pr().body, null)).toBe(sample);
+    }
+  });
+
+  it('keeps an indented paragraph continuation before a numbered line', () => {
+    const before =
+      'Intro\n    continued\n2. prose\n   ```sh\n   echo ok\n```\n\n';
+    setPr({ body: before + '## Review notes\n\nstale' });
+    expect(helper('preview').first).toMatch(/unmarked/);
+    expect(helper('preview', '--clear').first).toMatch(/unmarked/);
+    expect(edits()).toBe(0);
+  });
+
+  it('refuses to use a marker to close an earlier HTML comment', () => {
+    for (const marker of [START, END]) {
+      setPr({ body: '<!-- unfinished\n' + marker + '\n\n' + block('old') });
+      for (const args of [[], ['--clear']]) {
+        expect(helper('preview', ...args).first).toMatch(
+          /unfinished HTML comment/
+        );
+      }
+    }
+    expect(edits()).toBe(0);
+  });
+
+  it('starts an ordered item after a setext heading, even without a blank', () => {
+    for (const heading of ['Title\n===', 'Title\n  -', 'Title\n  ==\t']) {
+      const example = heading + '\n2. ```sh\n   echo ok\n   ```';
+      const body = block('old') + '\n\n' + example;
+      expect(apply(body, 'new')).toBe(block('new') + '\n\n' + example);
+      expect(apply(pr().body, null)).toBe(example);
+    }
+  });
+
   it('stops at a thematic break inside an item before scanning the next fence', () => {
     for (const [line, indent] of [
       ['- * * *', '  '],
