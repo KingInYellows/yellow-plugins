@@ -1,0 +1,67 @@
+plugins/yellow-goal/src/errors.ts
+  s_ae18228b2a0562::t_4c59f576ae0b8e 163-164
+plugins/yellow-goal/tests/fixtures/fake-provider-engine.mjs
+  s_ae18228b2a0562::t_3f622e1d0baaed 796,801-809
+  s_ae18228b2a0562::t_2850bd05ea7b74 797-799
+plugins/yellow-goal/src/provider-protocol.ts
+  s_ae18228b2a0562::t_4c59f576ae0b8e 8,1381
+  s_ae18228b2a0562::t_2850bd05ea7b74 1297
+  s_ae18228b2a0562::t_3f622e1d0baaed 1263-1271,1315
+  s_059fdb8fa5040a::t_09140692773105 1272-1273
+.changeset/goal-next-line-status.md
+  s_ae18228b2a0562::t_211f4cc1832f38 14-15
+docs/solutions/logic-errors/goal-report-errors-after-spawn.md
+  s_ae18228b2a0562::t_6d5264d6c85427 45-49,62-66
+  s_60478475d1b1b5::t_8a11da1d02499a 67
+plugins/yellow-goal/tests/release-spend-labels.mjs
+  s_ae18228b2a0562::t_a8e459fa4c857b 1,7,40-70
+  s_60478475d1b1b5::t_f3e86792d11710 71
+plugins/yellow-goal/README.md
+  s_ae18228b2a0562::t_4c59f576ae0b8e 56
+plugins/yellow-goal/tests/runtime-protocol.test.ts
+  s_ae18228b2a0562::t_8310c68a5390b9 1045-1048
+  s_ae18228b2a0562::t_06f97719294f03 1039-1044,1049-1065
+plugins/yellow-goal/tests/provider-protocol.test.ts
+  s_ae18228b2a0562::t_8310c68a5390b9 1686-1688,1690
+  s_ae18228b2a0562::t_06f97719294f03 1733-1739
+  s_ae18228b2a0562::t_a8e459fa4c857b 8-11,1766-1767,1778-1779
+  s_60478475d1b1b5::t_b0fa2b316cf488 7
+plugins/yellow-goal/CLAUDE.md
+  s_ae18228b2a0562::t_4c59f576ae0b8e 96-99,134-135
+plugins/yellow-goal/dist/errors.js
+  s_ae18228b2a0562::t_f81ba7c616d3ea 3,97-98
+plugins/yellow-goal/dist/provider-protocol.js
+  s_ae18228b2a0562::t_2cc0a6c7024f32 937-946,969,987,1034
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7b728675f6a2c9e819f887dac2321f992cb9f246",
+  "prompts": {},
+  "sessions": {
+    "s_059fdb8fa5040a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0aa-f445-73b2-954e-e70846e8e8ff",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    },
+    "s_60478475d1b1b5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0d9-262c-7113-9ba8-44f06d356e0d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    },
+    "s_ae18228b2a0562": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0a8-1367-7c50-8cfb-1eb58dbe18b9",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
