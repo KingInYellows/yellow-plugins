@@ -136,7 +136,7 @@ describe.each(SHELLS)('smart-submit resume trailers under %s', (shell) => {
       expect(resumeSteps()).toEqual([1, 2]);
     });
 
-    it('creates a fresh branch on trunk without inheriting a landed trailer', () => {
+    it('creates a branch on the trunk tip with the supplied message', () => {
       git('switch', '-q', 'main');
       const trunk = git('rev-parse', 'main');
       writeFileSync(msgFile, 'feat: first change\n');
@@ -247,6 +247,10 @@ esac
     });
 
     it('adds nothing from a commit that is already on trunk', () => {
+      expect(git('rev-parse', 'HEAD')).toBe(git('rev-parse', 'main'));
+      expect(
+        git('log', '-1', '--format=%(trailers:key=Flow-Work-Step)').trim()
+      ).toBe(`Flow-Work-Step: ${PLAN}#9`);
       writeFileSync(msgFile, 'feat: final\n');
       expect(carry()).toContain('resume lines: ok');
       expect(readFileSync(msgFile, 'utf8')).toBe('feat: final\n');

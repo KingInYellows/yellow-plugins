@@ -80,13 +80,20 @@ or omission. The CLI does not read `.graphite.yml`. Check its `submit`
 settings directly. The skill's `yq` expression can turn an explicit
 `restack_before: false` into an empty value.
 
-- `restack_before` defaults to true. Run `gt stack restack` separately when
-  enabled. Stop on conflict and recheck the resulting stack and tips.
-- `gt submit --no-interactive` submits the existing commits. Include `--draft`
-  for `draft: true` unless publishing was requested. Include
+- `restack_before` defaults to true. Run `gt restack` separately when enabled.
+  Stop on conflict. Recheck the resulting stack and tips, including any
+  branches skipped because they are checked out in another worktree.
+- Choose the [submission scope](https://graphite.com/docs/command-reference#gt-submit)
+  explicitly. Use `gt submit --no-interactive --no-stack` for the current
+  branch and its ancestors. Use `--stack` instead of `--no-stack` only if
+  the requested PRs include all descendants too. Restacking can move those
+  descendants locally without updating their PRs.
+- Include `--draft` for `draft: true` unless publishing was requested. Include
   `--merge-when-ready` only when `merge_when_ready: true` and merging is
-  authorized. Both settings default to false.
-- Check `gt log short` and the resulting PRs before retrying a partial run.
+  authorized for every submitted PR. Both settings default to false.
+- Preview the chosen flags with `--dry-run` before submitting. If the scope
+  differs from the intended PRs, stop. Check `gt log short` and the resulting
+  PRs before retrying a partial run.
 
 ### `/gt-amend`
 
