@@ -1,0 +1,36 @@
+docs/solutions/logic-errors/review-note-ownership.md
+  s_27b9a12615b0b9::t_fc015167ab81bd 22-24,26-27,34-35
+  s_27b9a12615b0b9::t_55e35b9ed59687 36
+plugins/yellow-core/CLAUDE.md
+  s_27b9a12615b0b9::t_003576719f66e5 223-225
+plugins/yellow-core/references/components-reference.md
+  s_27b9a12615b0b9::t_003576719f66e5 384-388
+plugins/yellow-core/lib/flow-work-review-notes.js
+  s_27b9a12615b0b9::t_003576719f66e5 55-57,92-94,96,104
+  s_27b9a12615b0b9::t_81dbc5ce808cd3 50-54,58,68,77,86-88,100,102-103,110,229-230
+  s_27b9a12615b0b9::t_8efda38e83d82a 89,101,108,203-218,223,231-234,248
+  s_27b9a12615b0b9::t_fc015167ab81bd 165,167,169-170
+  s_27b9a12615b0b9::t_93a44d341c52c9 49,59-64,74-76,78-82,97
+  s_27b9a12615b0b9::t_c9571782a23e7f 98-99
+tests/integration/flow-work-review-notes.test.ts
+  s_27b9a12615b0b9::t_eb5304f0394d32 151,172,180-204,293-296
+  s_27b9a12615b0b9::t_ee3366111a442e 242-251
+plugins/yellow-core/README.md
+  s_27b9a12615b0b9::t_003576719f66e5 55-56,59-61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0803451295dc7c041a4b3369eb506d3b680d9ab2",
+  "prompts": {},
+  "sessions": {
+    "s_27b9a12615b0b9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bf54-0528-7523-b66b-38a261e43f3a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
