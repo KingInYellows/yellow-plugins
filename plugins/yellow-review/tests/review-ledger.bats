@@ -947,6 +947,125 @@ MOCK
   RL_CTAGS_STATE=no observe "$head" "$rows" | jq -e '.new == 2 and .pending == 1'
 }
 
+fail_dependency_lookup() {
+  cat >"$BATS_TEST_TMPDIR/missing" <<'MOCK'
+git() {
+  if [[ $* == *' ls-tree '* && ${!#} == dep.sh ]]; then
+    touch "$BATS_TEST_TMPDIR/lookup-failed"
+    return 1
+  fi
+  command git "$@"
+}
+MOCK
+  BASH_ENV="$BATS_TEST_TMPDIR/missing" run -1 observe "$@"
+  [ -f "$BATS_TEST_TMPDIR/lookup-failed" ]
+}
+
+# The grouped candidates sort by fingerprint. Swapping which line has the
+# dismissal exercises both orders, including an already staged human row.
+retry_changed_dependency() {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" head original blocker other rows id ext
+  printf 'old\n' >dep.sh
+  head=$(commit_all guarded)
+  original=$head
+  blocker=$(finding a.sh "$1" '{"severity":"P1"}')
+  other=$(finding a.sh "$2" '{"owner":"human"}')
+  observe "$head" "[$blocker]" >/dev/null
+  id=$(ids)
+  transition "$id" dismissed --head "$head" --reason guarded --depends-on-json '["dep.sh"]' >/dev/null
+  printf 'new\n' >dep.sh
+  head=$(commit_all changed)
+  if [ "$1" = 1 ]; then rows="[$blocker,$other]"; else rows="[$other,$blocker]"; fi
+  cp "$prefix."{jsonl,reviewed} "$BATS_TEST_TMPDIR/"
+  if [ "${3:-}" = first ]; then
+    fail_dependency_lookup "$head" "$rows"
+  elif [ "${3:-}" = shallow ]; then
+    printf '%s\n' "$original" >.git/shallow
+    [ "$(git rev-parse --is-shallow-repository)" = true ]
+    run -1 observe "$head" "$rows"
+    rm .git/shallow
+  else
+    fail_record
+    FAIL_RECORD=transition run -1 observe "$head" "$rows"
+    grep -qx transition "$BATS_TEST_TMPDIR/injected"
+  fi
+  cp "$prefix.pending" "$BATS_TEST_TMPDIR/"
+  fail_dependency_lookup "$head" "$rows"
+  for ext in jsonl reviewed pending; do cmp "$prefix.$ext" "$BATS_TEST_TMPDIR/$LEDGER_PR.$ext"; done
+  run -1 "$RL" summary "$LEDGER_PR"
+  "$RL" summary --all | jq -e 'has("12") and .["12"] == null'
+  observe "$head" "$rows" | jq -e '.reopened == 1 and .new == 1 and .pending == 1 and .attention == 1'
+  [ "$(state_of "$id")" = reopened ]
+  [ "$(wc -l <"$prefix.jsonl")" -eq 7 ]
+  "$RL" summary "$LEDGER_PR" | jq -e '.["12"].merge_blocking == 1'
+}
+
+@test "CLAUDE-423: retry must verify a dismissal before a report-only row" {
+  retry_changed_dependency 1 2
+}
+
+@test "CLAUDE-423: retry must verify a dismissal after a report-only row" {
+  retry_changed_dependency 2 1
+}
+
+@test "CLAUDE-423: a first dependency read failure invalidates a mixed report-only batch" {
+  retry_changed_dependency 2 1 first
+}
+
+@test "CLAUDE-423: a shallow first observation cannot suppress a lapsed dismissal" {
+  retry_changed_dependency 1 2 shallow
+}
+
+@test "CLAUDE-423: a verified unchanged dependency can complete a retry without appending" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" head rows
+  printf 'guard\n' >dep.sh
+  head=$(commit_all guarded)
+  rows="[$(finding a.sh 1 '{"severity":"P1"}')]"
+  observe "$head" "$rows" >/dev/null
+  transition "$(ids)" dismissed --head "$head" --reason guarded --depends-on-json '["dep.sh"]' >/dev/null
+  printf 'other\n' >b.sh
+  head=$(commit_all unrelated)
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  fail_dependency_lookup "$head" "$rows"
+  cp "$prefix.pending" "$BATS_TEST_TMPDIR/receipt"
+  run -1 observe "$head" '[]'
+  fail_ledger_write
+  FAIL_DEST="$prefix.reviewed" run -1 observe "$head" "$rows"
+  FAIL_DEST="$prefix.pending" run -1 observe "$head" "$rows"
+  cmp "$prefix.pending" "$BATS_TEST_TMPDIR/receipt"
+  run -1 "$RL" summary "$LEDGER_PR"
+  observe "$head" "$rows" | jq -e '.suppressed_dismissed == 1 and .pending == 0'
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  grep -q "^$head " "$prefix.reviewed"
+  "$RL" summary "$LEDGER_PR" | jq -e '.["12"].merge_blocking == 0'
+}
+
+@test "CLAUDE-423: verified dismissals can retry with the original pre-existing row only" {
+  local head known prior rows prefix="$LEDGER_DIR/$LEDGER_PR"
+  printf 'guard\n' >dep.sh
+  head=$(commit_all guarded)
+  known=$(finding a.sh 1 '{"severity":"P1"}')
+  prior=$(finding a.sh 2 '{"pre_existing":true}')
+  observe "$head" "[$known]" >/dev/null
+  transition "$(ids)" dismissed --head "$head" --reason guarded --depends-on-json '["dep.sh"]' >/dev/null
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  rows="[$known,$prior]"
+  fail_dependency_lookup "$head" "$rows"
+  run -1 observe "$head" "[$known]"
+  observe "$head" "$rows" | jq -e '
+    .suppressed_dismissed == 1 and .pending == 0 and
+    .rejected == [{ordinal: 2, reason: "pre-existing"}]'
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  "$RL" summary "$LEDGER_PR" | jq -e '.["12"].merge_blocking == 0'
+
+  # An invalid field cannot prove that the excluded row was pre-existing.
+  rows="[$known,$(finding a.sh 2 '{"severity":"P9","pre_existing":true}')]"
+  fail_dependency_lookup "$head" "$rows"
+  run -1 observe "$head" "$rows"
+  run -1 "$RL" summary "$LEDGER_PR"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+}
+
 @test "CLAUDE-423: retry checks every input row before grouping and rejection" {
   local prefix="$LEDGER_DIR/$LEDGER_PR" rows
   rows="[$(finding a.sh 1 '{"severity":"P1"}'),$(finding a.sh 1 '{"title":"additional detail"}')]"

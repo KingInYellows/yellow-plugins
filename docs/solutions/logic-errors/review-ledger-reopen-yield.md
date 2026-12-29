@@ -116,6 +116,13 @@ the closure was never recorded.
   A new match to a dismissed or report-only finding could otherwise hide a
   blocker. Worktree anchors also require the original derived evidence. Keep
   older incomplete receipts without match evidence for manual recovery.
+- Even with the same finding ID, a shallow repository or unreadable dependency
+  can hide a lapsed dismissal. Keep the batch incomplete until the anchor and
+  dependencies can be checked. A separate digest identifies an interruption
+  during verification. Only that retry can finish without new records, and only
+  when every accepted finding is verified as dismissed. The original rows marked
+  pre-existing stay excluded. Other rejections keep recovery blocked. Save the
+  completed review marker before replacing the incomplete cache.
 - An append can write complete rows before returning an error. The failure
   receipt includes checksums for the retained history and that history plus the
   expected portion of the batch. A matching retry checks both, saves the

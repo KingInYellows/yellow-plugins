@@ -8,7 +8,8 @@ a clean merge verdict after a failed record write or damaged review marker.
 Retry an interrupted write with its original inputs. The ledger verifies and
 saves any partial batch before retrying, so a completed row is counted once.
 Committed observations can retry after Ctags recovers when the original
-findings, their grouping and their ledger matches agree.
+findings, their grouping and their ledger matches agree. An unverifiable
+dismissal keeps the batch incomplete until the ledger can recheck it.
 
 Preserve older archives and require the matching receipts before advancing a
 reopened ledger. Plain prune repairs a torn final record but refuses unreadable

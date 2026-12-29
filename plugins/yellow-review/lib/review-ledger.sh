@@ -238,6 +238,9 @@ rl_retry_key() {
 rl_observe_targets() {
   local i ordinals alias
   {
+    # Only this kind of interruption can finish with verified dismissals
+    # and no new rows. Keep its digest distinct from failed writes.
+    if [ "${1:-}" = verification ]; then printf 'verification\n'; fi
     cat "$RL_TMP/fold.json" || return 1
     for i in "${!match[@]}"; do
       IFS=$'\x1f' read -r _ _ _ _ _ _ _ _ _ _ _ ordinals _ <<<"${crows[$i]}" || return 1
@@ -267,7 +270,7 @@ rl_record_failed() {
   elif [ -f "$file" ]; then bytes=$(rl_file_size "$file") || bytes=unknown; fi
   key=$(rl_retry_key) || key=unknown
   if [ "$RL_WRITER" = observe ]; then
-    targets=$(rl_observe_targets) || targets=unknown
+    targets=$(rl_observe_targets "${3:-}") || targets=unknown
     key+=".$targets"
   fi
   # Preserve the original size proof and avoid depending on a successful
@@ -2353,10 +2356,17 @@ rl_observe_locked() {
 
   # A recovered scope must not redirect a retry into an existing dismissal
   # or report-only record and silently drop a blocker from a mixed batch.
-  local targets
-  if [ -n "$RL_RETRY_BYTES" ] && { ! targets=$(rl_observe_targets) || [ "$targets" != "$RL_RETRY_TARGETS" ]; }; then
-    rl_err "observe: retry would change finding matches or history. Preserve the ledger and restore the matching inputs"
-    return 1
+  local targets verification_retry=''
+  if [ -n "$RL_RETRY_BYTES" ]; then
+    targets=$(rl_observe_targets) || return 1
+    if [ "$targets" != "$RL_RETRY_TARGETS" ] && [ -z "$RL_RETRY_PROOF" ]; then
+      targets=$(rl_observe_targets verification) || return 1
+      verification_retry=1
+    fi
+    if [ "$targets" != "$RL_RETRY_TARGETS" ]; then
+      rl_err "observe: retry would change finding matches or history. Preserve the ledger and restore the matching inputs"
+      return 1
+    fi
   fi
 
   # Actions.
@@ -2387,20 +2397,25 @@ rl_observe_locked() {
     IFS=$'\x1f' read -r _ state _ <<<"$row"
     case "$state" in
       dismissed)
-        # 0 applicable, 1 lapsed, 2 unverifiable: only a lapsed dismissal
-        # (or an alias match) reopens; an unverifiable one is left alone
+        # Only a lapsed dismissal or alias match reopens.
         app=1
         if [ "${via[$i]}" != alias ]; then
           rl_dismissal_applicable_row "$row" "$RL_O_HEAD"
           app=$?
         fi
-        if [ "$app" -ne 1 ]; then
+        if [ "$app" = 0 ]; then
           suppressed=$((suppressed + 1))
           status=suppressed
-        else
+        elif [ "$app" = 1 ]; then
           rl_stage_observation "$c" "$id" "$at" reopened "dismissal no longer applies" || { rl_record_failed "$f"; return 1; }
           reopened=$((reopened + 1))
           status=reopened
+        else
+          # Another row could otherwise clear the receipt while a blocker
+          # still needs its anchor or dependencies checked.
+          rl_err "observe: cannot verify a dismissal. Restore the evidence and retry the same request"
+          [ -n "$RL_RETRY_BYTES" ] || rl_record_failed "$f" '' verification
+          return 1
         fi
         ;;
       fixed | stale)
@@ -2420,8 +2435,25 @@ rl_observe_locked() {
     | {ordinal: (.[0] | tonumber), finding_id: .[1], status: .[2]}) | sort_by(.ordinal)')
   # Review provenance for the yield export: a completed observe, even one
   # with no findings, is a captured review.
-  rl_commit_records "$f" "$RL_O_HEAD $reviewed_at${RL_WINDOW:+ $RL_WINDOW}" || return 1
-  fold=$RL_COMMITTED_FOLD
+  local receipt="$RL_O_HEAD $reviewed_at${RL_WINDOW:+ $RL_WINDOW}" counts
+  # The request key also binds the excluded rows. Only pre-existing
+  # findings are intentionally outside this review. Other rejections
+  # could mean a blocker was unreadable.
+  if [ -n "$verification_retry" ] && [ "$n" -gt 0 ] && [ "$suppressed" -eq "$n" ] &&
+    jq -e 'all(.[]; .reason == "pre-existing")' <<<"$RL_O_REJECTED" >/dev/null; then
+    # Every dismissal now applies. Unlike a committed append there is no
+    # new evidence in the log, so clear the failed receipt strictly last.
+    [ "$(rl_file_size "$f")" = "$RL_RETRY_BYTES" ] || return 1
+    counts=$(jq -er 'select(.skipped == 0) | "\(.pending) \(.attention)"' <<<"$fold") || return 1
+    if ! rl_atomic_write "${f%.jsonl}.reviewed" "$receipt"$'\n' ||
+      ! rl_atomic_write "${f%.jsonl}.pending" "$counts $RL_RETRY_BYTES"$'\n'; then
+      rl_err "observe: could not record verified dismissals. Retry the same request"
+      return 1
+    fi
+  else
+    rl_commit_records "$f" "$receipt" || return 1
+    fold=$RL_COMMITTED_FOLD
+  fi
   jq -c --arg run "$RL_O_RUN" --argjson new "$new" --argjson merged "$merged" --argjson reopened "$reopened" \
     --argjson sup "$suppressed" --argjson def "$RL_O_DEFAULTED" --argjson unm "$RL_O_UNMAPPED" \
     --argjson rej "$RL_O_REJECTED" --argjson results "$results" '

@@ -528,7 +528,10 @@ If a ledger write fails, retry the entire request with its original inputs. A
 new run ID is fine. Keep every observation in its original order, including
 duplicates. Committed findings can retry after Ctags recovers if the same rows
 still group together and match the same ledger entries. For worktree anchors,
-restore the original content and scope evidence too.
+restore the original content and scope evidence too. If the ledger cannot verify
+a dismissal, restore the needed Git history and access to its dependencies.
+Retry the full batch even if all findings were dismissed. Include the original
+pre-existing rows. They stay excluded from this review.
 
 The ledger marks the cache incomplete and checks prior history and any partial
 append before retrying. It saves the interrupted rows in a `.corrupt-*` file

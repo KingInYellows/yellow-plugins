@@ -293,6 +293,7 @@ copies under `references/review-sweep/`, `review-sweep-all/` and
   verifies and quarantines the interrupted bytes before replaying the batch.
   Retry observations in their original order. Committed observations can
   tolerate Ctags recovery if validation, grouping and finding matches agree.
+  Unverifiable dismissals leave the entire observation batch incomplete.
   Worktree observations also require unchanged anchor and scope evidence. New
   export markers retain the archive checksum. Prune archives before deleting.
   Only unreadable records qualify for explicit `--discard-yield`. Restore
