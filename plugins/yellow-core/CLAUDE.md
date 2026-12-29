@@ -108,7 +108,10 @@ it before editing a command, library or the staging pipeline.
   `/flow:work` edits the PR description when a local reviewer failed or a
   finding was knowingly left open: after showing the diff and asking, it writes
   or replaces `## Review notes` between two marker comments, and removes them
-  after a clean run
+  after a clean run. With no marked block, a visible `## Review notes` heading
+  stops both update and clear. The README describes the markers. Publication
+  checks that the PR is open and its ID, fork status, branch, body and reviewed
+  tip still match the preview. The local branch must still point at that commit.
 - `/compound:review-staged` — manual drain of the compounding staging ledger
   behind an M3 gate
 - `/plan:status` (thin wrapper over the `plan-status` skill), `/plan:complete`

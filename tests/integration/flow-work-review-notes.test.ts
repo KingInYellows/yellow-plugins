@@ -107,7 +107,10 @@ const fs = require('fs');
 const [, verb, number, flag, value] = process.argv.slice(2);
 const file = process.env.STATE + '/pr.json';
 if (number !== '7' || fs.existsSync(process.env.STATE + '/' + verb + '-fails')) process.exit(1);
-if (verb === 'view') process.stdout.write(fs.readFileSync(file));
+if (verb === 'view' && flag === '--json') {
+  const pr = JSON.parse(fs.readFileSync(file));
+  process.stdout.write(JSON.stringify(Object.fromEntries(value.split(',').map(k => [k, pr[k]]))));
+}
 if (verb === 'edit' && flag === '--body-file') {
   fs.appendFileSync(process.env.STATE + '/edits', 'edit\\n');
   const pr = JSON.parse(fs.readFileSync(file));
@@ -119,13 +122,101 @@ if (verb === 'edit' && flag === '--body-file') {
   git('init', '-q', '-b', 'feat/x');
   git('commit', '-q', '--allow-empty', '-m', 'test: head');
   noted = git('rev-parse', 'HEAD');
-  setPr({ body: 'Hi', headRefName: 'feat/x', headRefOid: noted });
+  setPr({
+    id: 'PR_node7',
+    number: 7,
+    state: 'OPEN',
+    isCrossRepository: false,
+    body: 'Hi',
+    headRefName: 'feat/x',
+    headRefOid: noted,
+  });
   writeFileSync(join(dir, 'notes.md'), 'security-sentinel failed\n');
 });
 
 afterEach(() => rmSync(tmp, { recursive: true, force: true }));
 
 describe('flow-work-review-notes', () => {
+  it.each(['## Review notes', '   ## Review notes  ', '## Review notes ##'])(
+    'refuses to duplicate or clear an unmarked %s and forgets the old preview',
+    (heading) => {
+      const body = `Before\r\n\r\n${heading}\r\n\r\nold\r\n\r\n    footer\r\n`;
+      for (const args of [[], ['--clear']]) {
+        setPr({ body: 'Before' });
+        expect(helper('preview').first).toBe('notes ready');
+        setPr({ body });
+        const result = helper('preview', ...args);
+        expect(result.status).toBe(1);
+        expect(result.first).toMatch(/^notes not added: .*unmarked/);
+        expect(helper('publish').first).toMatch(/no finished preview/);
+        expect(pr().body).toBe(body);
+        expect(edits()).toBe(0);
+      }
+    }
+  );
+
+  it('allows marked migration and preserves the human footer on clear', () => {
+    const before = 'Intro  \n\n';
+    const after = '\n\n    human footer\n';
+    const migrated = before + block('old') + after;
+    expect(apply(migrated, 'new')).toBe(before + block('new') + after);
+    expect(apply(pr().body, null)).toBe(before + after.slice(2));
+    const example = '~~~md\n## Review notes\n~~~\n\n## Review notes from QA';
+    expect(apply(example, 'new')).toBe(`${example}\n\n${block('new')}\n`);
+  });
+
+  it('does not create hidden notes when a fence is unfinished', () => {
+    setPr({ body: 'Intro\n~~~md\nexample' });
+    expect(helper('preview').first).toMatch(/fence/);
+    setPr({ body: 'Intro' });
+    writeFileSync(join(dir, 'notes.md'), '~~~\nexample');
+    expect(helper('preview').first).toMatch(/fence/);
+    expect(helper('publish').first).toMatch(/no finished preview/);
+    expect(edits()).toBe(0);
+  });
+
+  it('keeps fenced marker examples after an inline span or tilde info string', () => {
+    for (const [start, end] of [
+      ['```inline```\n\n```', '```'],
+      ['~~~ `md`', '~~~'],
+    ]) {
+      const sample = [start, block('manual example'), end].join('\n');
+      setPr({ body: sample });
+      expect(helper('preview', '--clear').first).toBe('notes unchanged');
+      expect(apply(sample, 'new')).toBe(`${sample}\n\n${block('new')}\n`);
+      const legacy = `${sample}\n\n## Review notes\n\nold\n`;
+      setPr({ body: legacy });
+      for (const args of [[], ['--clear']]) {
+        expect(helper('preview', ...args).first).toMatch(/unmarked/);
+        expect(pr().body).toBe(legacy);
+      }
+    }
+  });
+
+  it('refuses a different PR or branch at the same commit', () => {
+    git('branch', 'feat/other');
+    const original = pr();
+    for (const change of [
+      { id: 'PR_in_another_repo' },
+      { headRefName: 'feat/other' },
+      { number: 8 },
+      { isCrossRepository: true },
+      { isCrossRepository: null },
+      { state: 'CLOSED' },
+    ]) {
+      setPr(original);
+      expect(helper('preview').first).toBe('notes ready');
+      setPr(change);
+      expect(helper('publish').status, JSON.stringify(change)).toBe(1);
+      expect(edits()).toBe(0);
+    }
+  });
+
+  it('accepts an unchanged fork PR when its local branch matches the reviewed tip', () => {
+    setPr({ isCrossRepository: true });
+    expect(apply('Intro', 'new')).toBe(`Intro\n\n${block('new')}\n`);
+  });
+
   it('appends the notes, then replaces only its own block', () => {
     const first = apply('Hi\n', 'old');
     expect(first).toBe(`Hi\n\n${block('old')}\n`);
@@ -223,6 +314,9 @@ describe('flow-work-review-notes', () => {
       first: 'notes not added: gh could not edit PR #7.',
       status: 1,
     });
+    rmSync(join(tmp, 'edit-fails'));
+    expect(helper('publish').first).toBe('notes added');
+    expect(edits()).toBe(1);
   });
 
   it('rejects other arguments', () => {

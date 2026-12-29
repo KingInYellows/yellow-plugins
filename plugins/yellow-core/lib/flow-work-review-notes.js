@@ -14,7 +14,8 @@
  * the last preview showed.
  *
  * The notes stand between two marker comments. Only a matched pair outside a
- * code fence is replaced, so text that someone added around it stays.
+ * code fence is replaced, so text that someone added around it stays. Without
+ * a pair, a pre-existing heading has unknown ownership and needs human review.
  *
  * The first line of the output says what happened:
  *   notes ready          preview: ask the user, then publish
@@ -45,17 +46,26 @@ function run(bin, args) {
   return result;
 }
 
-/** Character ranges of the marked blocks, end markers included. */
-function markedBlocks(body) {
+/** Scan only outside code fences. Block ranges include both markers. */
+function scanNotes(body) {
   const blocks = [];
   let fence = '';
+  let heading = false;
   let start = -1;
   let at = 0;
   for (const raw of body.split('\n')) {
     const line = raw.replace(/\r$/, '');
     const mark = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-    if (mark && !fence) fence = mark[1];
-    else if (mark && mark[1].startsWith(fence) && !mark[2].trim()) fence = '';
+    if (mark && !fence) {
+      // Backticks in the info string disqualify a backtick opener. A span
+      // such as ```inline``` must not invert which lines are inside a fence.
+      if (mark[1][0] === '~' || !mark[2].includes('`')) fence = mark[1];
+    } else if (mark && mark[1].startsWith(fence) && !mark[2].trim()) fence = '';
+    else if (
+      !fence &&
+      /^ {0,3}##[ \t]+Review notes(?:[ \t]+#+)?[ \t]*$/.test(line)
+    )
+      heading = true;
     else if (!fence && line === START) start = at;
     else if (!fence && line === END && start !== -1) {
       blocks.push([start, at + line.length]);
@@ -63,15 +73,25 @@ function markedBlocks(body) {
     }
     at += raw.length + 1;
   }
-  return blocks;
+  return { blocks, heading, fence };
 }
 
 /** The body with `notes` in place of the marked blocks; '' removes them. */
 function withNotes(body, notes) {
   const block = notes && `${START}\n## Review notes\n\n${notes}\n${END}`;
-  const blocks = markedBlocks(body);
+  const { blocks, heading, fence } = scanNotes(body);
+  if (notes && scanNotes(notes).fence)
+    throw new Error('close the unfinished code fence in notes.md first.');
   if (blocks.length === 0) {
+    // An old release appended free-form notes with no end marker. Even the
+    // next heading is no proof of where a human footer starts.
+    if (heading)
+      throw new Error(
+        'unmarked "## Review notes" section. Rename the heading or mark the exact old notes before retrying.'
+      );
     if (!block) return body;
+    if (fence)
+      throw new Error('close the unfinished code fence in the PR body first.');
     const text = body.replace(BLANK_END, '');
     return text ? `${text}\n\n${block}\n` : `${block}\n`;
   }
@@ -99,7 +119,7 @@ function readPr(pr) {
     'view',
     pr,
     '--json',
-    'body,headRefName,headRefOid',
+    'id,number,state,isCrossRepository,body,headRefName,headRefOid',
   ]);
   let data = null;
   if (view.status === 0) {
@@ -111,11 +131,19 @@ function readPr(pr) {
   }
   if (
     !data ||
+    typeof data.id !== 'string' ||
+    !data.id ||
+    !Number.isSafeInteger(data.number) ||
+    data.number !== Number(pr) ||
+    typeof data.isCrossRepository !== 'boolean' ||
     typeof data.body !== 'string' ||
+    typeof data.headRefName !== 'string' ||
     !data.headRefName ||
-    !data.headRefOid
+    typeof data.headRefOid !== 'string' ||
+    !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(data.headRefOid)
   )
     throw new Error(`PR #${pr} could not be read.`);
+  if (data.state !== 'OPEN') throw new Error(`PR #${pr} is no longer open.`);
   const tip = run('git', [
     'rev-parse',
     '--verify',
@@ -171,7 +199,7 @@ function preview(pr, dir, commit, clear) {
     if (notes.includes(START) || notes.includes(END))
       throw new Error('the notes contain a marker comment.');
   }
-  const { body, headRefOid } = readPr(pr);
+  const { id, isCrossRepository, body, headRefName, headRefOid } = readPr(pr);
   if (headRefOid !== commit)
     throw new Error(
       `PR #${pr} is at ${headRefOid.slice(0, 12)}, but the notes are about ${commit.slice(0, 12)}.`
@@ -179,7 +207,18 @@ function preview(pr, dir, commit, clear) {
   const next = withNotes(body, notes);
   if (next === body) return 'notes unchanged';
   const diff = quotedDiff(dir, body, next);
-  fs.writeFileSync(prepared, JSON.stringify({ pr, body, headRefOid, next }));
+  fs.writeFileSync(
+    prepared,
+    JSON.stringify({
+      pr,
+      id,
+      isCrossRepository,
+      body,
+      headRefName,
+      headRefOid,
+      next,
+    })
+  );
   return `notes ready\n${diff}`;
 }
 
@@ -194,7 +233,13 @@ function publish(pr, dir) {
   if (!prepared || prepared.pr !== pr)
     throw new Error(`there is no finished preview for PR #${pr}.`);
   const now = readPr(pr);
-  if (now.body !== prepared.body || now.headRefOid !== prepared.headRefOid)
+  if (
+    now.id !== prepared.id ||
+    now.isCrossRepository !== prepared.isCrossRepository ||
+    now.body !== prepared.body ||
+    now.headRefName !== prepared.headRefName ||
+    now.headRefOid !== prepared.headRefOid
+  )
     throw new Error(`PR #${pr} changed after the preview.`);
   const next = path.join(dir, 'body.md');
   fs.writeFileSync(next, prepared.next);

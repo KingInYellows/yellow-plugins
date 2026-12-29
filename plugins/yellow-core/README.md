@@ -46,6 +46,28 @@ skills from Claude command wrappers. See
 | `/worktree:cleanup`     | Scan git worktrees, classify by state, and remove stale worktrees with safeguards |
 | `/worktree:restack` | Restack branches in separate worktrees; restore after; pause with `--continue` / `--abort` |
 
+### Earlier review notes
+
+After a review, `/flow:work` previews the change to the PR description and asks
+before updating or clearing its marked notes. If the only `## Review notes`
+section has no markers, the preview stops. Earlier versions used that heading
+without identifying where the notes ended. The text below it may be yours.
+
+To keep your own section, rename the heading. To let a later run manage the
+old notes, put these markers on separate lines around just the heading and
+its notes. Leave any footer outside.
+
+```md
+<!-- flow:work review notes: start -->
+## Review notes
+
+Existing notes
+<!-- flow:work review notes: end -->
+```
+
+The update requires the same open PR, branch, reviewed commit and description
+at the final check. A changed preview needs a fresh review of the proposed edit.
+
 ### Cloud setup
 
 `/setup:claude-web` checks cloud bootstrap files, including
