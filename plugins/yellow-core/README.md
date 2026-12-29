@@ -259,12 +259,19 @@ the last body line and may directly follow prose. Only a separate paragraph of
 trailers may follow.
 
 The check reads one message. Review earlier commits separately before
-submitting a range. The checker treats an issue-like token after a linking
-word as a possible directive. For example, `fix: utf-8 decoding` stops
-with `linear-line`. Use a descriptive verb such as `fix: handle UTF-8 decoding`.
+submitting a range. Choosing `none` checks for directives in that message.
+Linear can still link a PR by its branch name or title. A bare ID in
+prose is allowed. Relation and suppression instructions such as
+`Relates to ENG-123` and `Skip ENG-123` also cause a stop.
+
+The checker treats an issue-like token after a linking word as a possible
+directive. For example, `fix: utf-8 decoding` stops with `linear-line`.
+Use a descriptive verb such as `fix: handle UTF-8 decoding`.
 
 An `OK` result exits 0 for the snapshot checked. `STOP` exits 1 for a
-mismatch or unreadable evidence. `ERROR` exits 2 for incorrect usage.
+mismatch or unreadable evidence. Draft mode needs input from a pipe or
+file. An interactive terminal without redirection returns `STOP`.
+`ERROR` exits 2 for invalid arguments.
 Keep the checkout stable through the next operation. This check neither
 locks the branch nor establishes that every expected trailer was copied.
 See the [message and Git checks](../../docs/solutions/logic-errors/submit-message-and-tip.md)

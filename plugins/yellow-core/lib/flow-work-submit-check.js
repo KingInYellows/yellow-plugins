@@ -26,12 +26,13 @@ function parseLinearLine([branch, mode, ...ids]) {
   return null;
 }
 
-// Only two forms can be approved. Other common Linear magic words next to
-// an issue key can contradict that decision, even mid-line or in a trailer.
+// Only two forms can be approved. Reject other link, relation or suppression
+// directives next to an issue key, even mid-line or in a trailer.
 const linkWords = [
   /clos(?:e[sd]?|ing)|fix(?:e[sd]|ing)?|resolv(?:e[sd]?|ing)/,
   /complet(?:e[sd]?|ing)|implement(?:s|ed|ing)?|linear\s+issue/,
   /ref(?:s|erences)?|part\s+of|contributes\s+to|towards?/,
+  /relate[ds]\s+to|ignore|skip/,
 ]
   .map((pattern) => pattern.source)
   .join('|');

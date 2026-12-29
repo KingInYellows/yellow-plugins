@@ -38,10 +38,11 @@ Only the exact provider line can satisfy a requested link. The subject and body
 need a blank separator. The link may immediately follow another body line. The
 checker refuses other
 [Linear linking words](https://linear.app/docs/github#magic-words) followed by
-an issue key or a Linear issue URL on the same line. This includes ambiguous
-text such as `fix: ENG-123`, examples and attribution trailers. An ID alone in
-ordinary prose can remain. This check cannot predict every way an external
-service might link an issue.
+an issue key or a Linear issue URL on the same line. This includes relation
+and suppression instructions such as `Related to ENG-123` or `Ignore ENG-123`.
+The same check applies to ambiguous text such as `fix: ENG-123`, examples
+and attribution trailers. An ID alone in ordinary prose can remain. This
+check cannot predict every way an external service might link an issue.
 
 ## Preserve trailer placement
 

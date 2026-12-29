@@ -249,6 +249,28 @@ describe('flow-work-submit-check', () => {
     expect(check(args('committed', 'none')).status).toBe('STOP');
   });
 
+  it.each([
+    'Related to OPS-77',
+    'relates to https://linear.app/team/issue/OPS-77/example',
+    'Ignore ENG-123',
+    'Skip ENG-123',
+  ])('stops on an unapproved directive in a draft or commit: %s', (extra) => {
+    for (const choice of [['none'], ['closes', 'ENG-123']]) {
+      const suffix = choice[0] === 'none' ? '' : '\n\nCloses ENG-123';
+      const message = 'fix: login\n\n' + extra + suffix;
+      const stop = { status: 'STOP', reason: 'linear-line' };
+      git('commit', '-q', '--allow-empty', '-m', message);
+      tip = git('rev-parse', 'HEAD');
+      expect(check(args('draft', ...choice), message)).toEqual(stop);
+      expect(check(args('committed', ...choice))).toEqual(stop);
+    }
+  });
+
+  it('allows relation words in prose without a directive', () => {
+    const message = 'fix: login\n\nThis relates to the rollout. See OPS-77.';
+    expect(check(args('draft', 'none'), message)).toEqual({ status: 'OK' });
+  });
+
   it('rejects a duplicate even if the final line is correct', () => {
     expect(
       check(args('draft', 'closes', 'ENG-123'), `${LINK}\n\nCloses ENG-123`)
@@ -391,6 +413,7 @@ describe('flow-work-submit-check', () => {
     ['real-git switch -qc feat/other', 'branch-changed'],
     ['real-git update-ref HEAD main', 'tip-changed'],
     ['echo private-message >&2; exit 1', 'unreadable'],
+    ['echo commit-without-header-separator; exit 0', 'unreadable'],
   ])(
     'rechecks after reading the exact approved object (%s)',
     (change, reason) => {
