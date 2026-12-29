@@ -1,0 +1,23 @@
+docs/solutions/logic-errors/submit-message-and-tip.md
+  s_bf17e4f24f56a1::t_a06ffab414b6b1 109-114
+plugins/yellow-core/lib/flow-work-submit-markdown.js
+  s_bf17e4f24f56a1::t_a64cf547ea6e19 410-419,421,436-437,439,441
+tests/integration/flow-work-submit-check.test.ts
+  s_bf17e4f24f56a1::t_3d47f67dd35265 365-367
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d0c9871199c52b0c2cfd8490a4f7530280a0f77b",
+  "prompts": {},
+  "sessions": {
+    "s_bf17e4f24f56a1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c302-941b-7012-9c31-5631bd22944e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
