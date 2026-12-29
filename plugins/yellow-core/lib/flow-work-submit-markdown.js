@@ -308,11 +308,20 @@ function blockLine(line, paragraph) {
   );
 }
 
-// Repeating the same block quote marker continues the quoted paragraph.
+// Matching quote markers belong to the container, even if the spacing
+// changes. A deeper quote starts a new block. A lazy continuation has
+// no marker to strip.
 const quoteMarker = (line) => /^(?: {0,3}>[ \t]?)+/.exec(line)?.[0] || '';
+const quoteDepth = (marker) => marker.replace(/[^>]/g, '').length;
 
-function interruptsParagraph(line, quote) {
-  if (quote && line.startsWith(quote)) line = line.slice(quote.length);
+function continuation(line, depth) {
+  if (!depth) return line;
+  const marker = quoteMarker(line);
+  return quoteDepth(marker) === depth ? line.slice(marker.length) : line;
+}
+
+function interruptsParagraph(line, depth) {
+  line = continuation(line, depth);
   // Only nonempty items interrupt prose. An ordered list interrupting a
   // paragraph must start at 1, with at most nine digits including zeros.
   return (
@@ -325,11 +334,11 @@ function crossesBlock(text, start, end) {
   const part = text.slice(start, end);
   if (!part.includes('\n')) return false;
   const first = text.lastIndexOf('\n', start - 1) + 1;
-  const quote = quoteMarker(text.slice(first, start));
+  const depth = quoteDepth(quoteMarker(text.slice(first, start)));
   return part
     .split('\n')
     .slice(1)
-    .some((line) => interruptsParagraph(line, quote));
+    .some((line) => interruptsParagraph(line, depth));
 }
 
 function readExampleText(state, line) {
@@ -369,8 +378,9 @@ function readExample(state, lines, start) {
   state.raw = rawBlock(state.raw, state.html, first, state.paragraph);
   if (state.raw === 'block') return readContainer(state, lines, start);
 
-  const end = paragraphEnd(lines, start, state);
-  const text = end === start + 1 ? first : lines.slice(start, end).join('\n');
+  const depth = quoteDepth(quoteMarker(first));
+  const end = paragraphEnd(lines, start, state, depth);
+  const text = paragraphText(lines, start, end, depth);
   if ((state.raw || state.nested.length) && scanCommentsAndExamples(text))
     return null;
   state.fence = nextFence('', text, state.html);
@@ -396,15 +406,26 @@ function rawPreEnd(lines, start) {
 
 // Tags, quoted attributes and code spans can cross soft line breaks.
 // Fences and raw containers have already been handled separately.
-function paragraphEnd(lines, start, state) {
+function paragraphEnd(lines, start, state, depth) {
   let end = start + 1;
   if (!acceptsMarkdown(state.html)) return end;
   if (htmlTerminator(lines[start].toLowerCase()) === '</pre>')
     return rawPreEnd(lines, start);
   if (blockLine(lines[start], state.paragraph)) return end;
-  const quote = quoteMarker(lines[start]);
-  while (end < lines.length && !interruptsParagraph(lines[end], quote)) end++;
+  while (end < lines.length && !interruptsParagraph(lines[end], depth)) end++;
   return end;
+}
+
+// Parse labels and destinations from the same continuation text used
+// to decide where this paragraph stops. Keep the original input intact.
+function paragraphText(lines, start, end, depth) {
+  if (end === start + 1) return lines[start];
+  const parts = lines.slice(start, end);
+  if (depth) {
+    for (let i = 1; i < parts.length; i++)
+      parts[i] = continuation(parts[i], depth);
+  }
+  return parts.join('\n');
 }
 
 // Indented code can show a closing tag after a blank line.

@@ -94,7 +94,9 @@ descriptions and reference definitions can also contain literal tags. For
 example, `[docs](/guide "</code>")` cannot close an example. The same tag in the
 visible text of a link can close it. An inner link can prevent an outer link
 from rendering, which exposes the outer title as ordinary text. Resolve
-reference definitions on either side of the use before skipping a title.
+reference definitions on either side of the use before skipping a title. For a
+wrapped label or destination in a blockquote, remove the repeated quote markers
+before interpreting the link. A deeper quote starts a new block.
 
 In a standalone `<pre>` block, Markdown can resume at the first literal `</pre>`
 in an attribute. The rendered HTML still treats that text as part of the
