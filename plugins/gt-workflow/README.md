@@ -100,9 +100,12 @@ directly. The skill's `yq` expression can turn an explicit
   separately. Use `gt submit --no-interactive --no-stack` for the current branch
   and its ancestors. Use `--stack` instead of `--no-stack` only if the requested
   PRs include all descendants too.
-- Include `--draft` for `draft: true` unless publishing was requested. Include
-  `--merge-when-ready` only when `merge_when_ready: true` and merging is
-  authorized for every submitted PR. Both settings default to false.
+- For `draft: true`, include `--draft` for new PRs unless publishing was
+  requested. The flag does not convert an existing ready PR to a draft.
+  Check the draft state of every existing PR first. If any state conflicts
+  with the requested outcome, stop and agree on that transition separately.
+  Include `--merge-when-ready` only when `merge_when_ready: true` and merging
+  is authorized for every submitted PR. Both settings default to false.
 - Preview the chosen flags with `--dry-run` and confirm the proposed PRs and
   local tips. Immediately before submitting, recheck the stack, tips and PRs.
   Compare each PR's number, head repository and SHA, base repository and branch,
@@ -123,8 +126,10 @@ branch commit.
   it, the skill uses `gt commit amend -m` and preserves the Linear line.
   Include the existing `Flow-Work-Step` trailers in the replacement too.
   Omitting them can make a resumed plan repeat completed work. Avoid pasting
-  arbitrary message text into a shell command. Check the staged changes and
-  read back the saved message before submitting.
+  arbitrary message text into a shell command. Use `/gt-amend --no-submit`
+  to inspect the result before submission. Check the saved changes and
+  `git log -1 --format=%B`, then follow the existing-commit procedure above.
+  Without `--no-submit`, the skill proceeds directly to submission.
 - Re-submits the stack to update the open PR
 - Supports `--no-verify`, `--no-submit`, and `--publish` (leave out the
   `--draft` flag that `submit.draft: true` in `.graphite.yml` would add)

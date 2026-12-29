@@ -90,7 +90,7 @@ case "$1" in
   trunk) [ -z "$GT_TRUNK_FAILS" ] || exit 1; echo main ;;
   create) git switch -q -c "$2" || exit 1; shift 2; exec git commit -q --allow-empty "$@" ;;
   modify) shift; exec git commit -q --allow-empty --amend "$@" ;;
-  commit) shift 2; exec git commit -q --allow-empty --amend "$@" ;;
+  commit) [ "$2" = amend ] || exit 9; shift 2; exec git commit -q --amend "$@" ;;
   *) exit 9 ;;
 esac
 `
@@ -186,6 +186,8 @@ describe.each(SHELLS)('smart-submit resume trailers under %s', (shell) => {
         commit(
           `feat: work\n\nPart of CLAUDE-1\n\nFlow-Work-Step: ${PLAN}#1\nFlow-Work-Step: ${PLAN}#2`
         );
+        writeFileSync(join(repo, 'change.txt'), 'fix\n');
+        git('add', '--', 'change.txt');
         // CRLF, as the Write tool can emit on WSL2.
         writeFileSync(
           msgFile,

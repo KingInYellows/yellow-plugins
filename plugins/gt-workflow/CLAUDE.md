@@ -395,8 +395,9 @@ drifts, the generated Codex copy included.
   and reads the result with yellow-core's resume helper.
   By default, `gt-amend` keeps the message with `gt commit amend --no-edit`.
   When the user requests a replacement, the skill uses `gt commit amend -m`
-  and asks to preserve the Linear line. Include each existing resume trailer
-  in the new message too. The command drops any that were omitted.
+  and asks to preserve the Linear line. It does not copy the resume trailers.
+  Include each one in the replacement. Use `--no-submit` to inspect the
+  resulting commit before submission.
   The [README](README.md) covers empty branches, custom separators and
   manual submission of existing commits with `.graphite.yml` settings.
 
