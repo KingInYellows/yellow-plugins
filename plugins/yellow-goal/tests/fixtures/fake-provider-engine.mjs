@@ -772,13 +772,14 @@ async function handleRealRun() {
   };
   if (mode !== 'missing-approval') startPayload.approvalId = approvalId;
   const start = () => event('run.start', startPayload);
-  const spend = (exitClass = 'success') =>
+  const spend = (extra = {}) =>
     event('run.spend', {
       approvalId,
       costUsd: 0.25,
       turns: 3,
       durationMs: 40,
-      exitClass,
+      exitClass: 'success',
+      ...extra,
     });
   const summary = (outcome, extra = {}) =>
     event('run.summary', {
@@ -901,13 +902,14 @@ async function handleRealRun() {
       summary('verified', { bundleDir, outOfScopeChanges: [] }),
     ];
   } else {
-    const exitClass = {
-      'verified-budget': 'budget',
-      'verified-unknown': 'success\u2800',
+    const overrides = {
+      'verified-budget': { exitClass: 'budget' },
+      'verified-unknown': { exitClass: 'success\u2800' },
+      'verified-unmetered': { costUsd: null },
     }[mode];
     records = [
       start(),
-      spend(exitClass),
+      spend(overrides),
       summary('verified', { bundleDir, outOfScopeChanges: [] }),
     ];
   }

@@ -841,7 +841,7 @@ process.exitCode = 1;`
     expect(result.stdout + result.stderr).not.toContain(secret.slice(0, 10));
   });
 
-  it.each(['verified-budget', 'verified-unknown'])(
+  it.each(['verified-budget', 'verified-unknown', 'verified-unmetered'])(
     'withholds the v2 bundle after an inconsistent spend (%s)',
     async (mode) => {
       const { args } = realArgs(mode, path.join(scratch, `mode-${mode}.json`));

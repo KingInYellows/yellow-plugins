@@ -87,8 +87,9 @@ space as Latin-1 makes a blank `exitClass` look like a failed attempt and
 skips the budget check. Both validators and the watcher use `hasSpendStatus`
 in `src/pin.ts` to recognize exact engine labels. Unknown labels count as
 unmetered. The v2 watcher limits attempts to one. Its stream has no checked
-dollar caps. A v2 verification outcome requires a successful worker, but
-the engine can fail before spawn or after a successful spend.
+dollar caps. A successful worker must report a cost (AGX-R12), even if
+it is zero. Only a successful worker can reach verification. The engine
+can fail before spawn or after a successful spend.
 Keep `PINNED_SPEND_EXIT_CLASSES` in `src/pin.ts` matched to the release's
 `SpendExitClass` and `AgentRunFailureClass`.
 

@@ -36,7 +36,9 @@ and update `plugins/yellow-goal/tests/release-spend-labels.mjs` alongside
 the pin.
 
 Both validators reject an unreadable status. In v2, verification also
-requires a successful worker. A `worker-failed` summary can follow a
+requires a successful worker. Zero is a reported cost. A missing cost
+(`null`) rules out success and is valid for failures such as
+`cost-unmetered`. A `worker-failed` summary can follow a
 successful spend if writing evidence failed. It can also occur before
 the worker starts, with no spend.
 
@@ -52,5 +54,10 @@ For example, `"t\u0079pe":"run\u002Espend"` names the same event as
 `"type":"run.spend"`. Keep enough raw bytes to recognize a split escape
 even after the record has exceeded its limit. Collapse whitespace around
 the colon and decode only letters and periods in a temporary copy. Escaped
-quotes inside a note must never turn into field delimiters. Count each
-such spend once, even if the line never ends.
+quotes inside a note must never turn into field delimiters.
+
+Count an unreadable line once even if its marker appears twice. A nested
+field can repeat that marker. If two records lose the newline between
+them, the watcher cannot reliably distinguish them from one damaged
+record. The stream still fails validation. In v3 one unreadable spend
+already triggers a stop. In v2 check the ledger for the actual count.

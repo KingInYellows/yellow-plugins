@@ -1522,11 +1522,12 @@ describe('real-run stream validation', () => {
 
   function spend(
     sequence: number,
-    exitClass = 'success'
+    exitClass = 'success',
+    costUsd: number | null = 0.25
   ): Record<string, unknown> {
     return envelope(sequence, 'run.spend', {
       approvalId,
-      costUsd: 0.25,
+      costUsd,
       turns: 2,
       durationMs: 10,
       exitClass,
@@ -1648,6 +1649,25 @@ describe('real-run stream validation', () => {
     expect(run.snapshot.spend?.exitClass).toBe('timeout');
     expectGoalError(
       () => acceptAll([start(), spend(1, 'unknown'), failure]),
+      'GOAL_PROTOCOL_INVALID'
+    );
+  });
+
+  it('distinguishes zero cost from an unmetered v2 worker', () => {
+    const result = summary(2, 'verified', { bundleDir: '/evidence/bundle' });
+    const free = acceptAll([start(), spend(1, 'success', 0), result]);
+    expect(free.snapshot.spend?.costUsd).toBe(0);
+    const failed = acceptAll([
+      start(),
+      spend(1, 'cost-unmetered', null),
+      summary(2, 'worker-failed', {
+        reason: 'cost-unmetered',
+        evidence: {},
+      }),
+    ]);
+    expect(failed.snapshot.spend?.costUsd).toBeNull();
+    expectGoalError(
+      () => acceptAll([start(), spend(1, 'success', null), result]),
       'GOAL_PROTOCOL_INVALID'
     );
   });

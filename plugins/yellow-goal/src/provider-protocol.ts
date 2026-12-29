@@ -1,9 +1,9 @@
 /**
  * Pure Provider Protocol validators. Stub streams are the v1 run-event
  * contract with the v2 protocol id (PP-01..PP-11 plus R23). Real-run streams
- * use v2 for scratch runs and target-protocol.ts for v3. No I/O, no child_process,
- * no imports from yellow-goal source: these are consumer guards over
- * observable JSON/bytes, not a copy of the engine's schemas.
+ * use v2 for scratch runs and target-protocol.ts for v3. These guards check
+ * observable JSON and bytes using local diagnostics and the consumer pin.
+ * Keep them free of I/O, child processes and imports from the engine.
  */
 import { GoalEngineError, isRunRefusalCode, redactSecrets } from './errors.js';
 import { hasSpendStatus } from './pin.js';
@@ -1253,6 +1253,10 @@ export class RealRunStreamValidator {
     }
     if (!hasSpendStatus(payload['exitClass'])) {
       invalid('unrecognized run.spend exitClass');
+    }
+    // The real executor fails an unmetered worker (AGX-R12).
+    if (payload['exitClass'] === 'success' && costUsd === null) {
+      invalid('successful run.spend requires a reported cost');
     }
     if (hasBundleField(payload)) {
       invalid('run.spend must not carry a bundle path');
