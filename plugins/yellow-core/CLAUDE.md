@@ -221,9 +221,10 @@ the reference.
   when Codex started, and the proposal only edits, creates or deletes files that
   Git does not ignore, outside submodules; `/flow:work` applies a rescue only on
   `target unchanged`
-- `flow-work-review-notes.js` — stops on unmarked notes alone or an unfinished
-  code fence. Warns when an unmarked section will remain. Checks the open PR,
-  node ID, fork status, branch, body and reviewed tip before publishing.
+- `flow-work-review-notes.js` — previews and publishes those review notes; refuses
+  to edit an unmarked section alone or an unfinished example. Warns when
+  separate unmarked notes will remain. Checks the open PR, node ID, fork
+  status, branch, body and reviewed tip before publishing.
 - `context-observer.py`, `statusline-settings.py` (only writer of
   `statusLine.command`), `jev-category-eval.py` (manual, offline)
 - `run-research-helper.sh` — check `claude plugin list --json` at the Git root

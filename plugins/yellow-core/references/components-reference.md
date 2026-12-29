@@ -384,7 +384,8 @@ than sourced:
   of `/flow:work` (or without them, `--clear`) and prints the diff. It refuses
   unmarked notes alone and warns if an unmarked section will remain alongside
   a managed block. Before `gh pr edit`, `publish` rechecks the open PR's ID,
-  fork status, branch, tip and body. Only paired markers establish ownership
+  fork status, branch, tip and body. `flow-work-review-markdown.js` locates
+  paired markers and unmarked headings in the original text
   (`tests/integration/flow-work-review-notes.test.ts`).
 - `claude-web-workflow.py` — Step 7 of `/setup:claude-web --github-actions`
   runs `audit`, then `preview MODE` and optionally `write MODE PREVIEW_SHA256`.

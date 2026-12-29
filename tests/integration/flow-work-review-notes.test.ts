@@ -350,6 +350,39 @@ describe('flow-work-review-notes', () => {
     expect(edits()).toBe(0);
   });
 
+  it('recognizes ordered code samples after reference definitions and tables', () => {
+    for (const before of [
+      '[docs]: https://example.org',
+      ' [one]: <docs/read me> "Manual"\n[ref]: /link',
+      '[docs]:\n  https://example.org\n  "Title"',
+      'Name | Link\n:--- | ---:\nHelp | [docs]',
+    ]) {
+      const example = before + '\n2. ~~~sh\n   echo ok\n   ~~~';
+      setPr({ body: example });
+      expect(helper('preview', '--clear').first, before).toBe(
+        'notes unchanged'
+      );
+      expect(apply(example, 'new')).toBe(
+        example + '\n\n' + block('new') + '\n'
+      );
+      expect(apply(pr().body, null)).toBe(example);
+    }
+  });
+
+  it('keeps reference-like prose inside a paragraph', () => {
+    for (const before of [
+      'Intro\n[docs]: https://example.org',
+      '[docs]: a sentence without a link',
+      '[ ]: url',
+      'Name | Link\n--- | invalid',
+    ]) {
+      const example = before + '\n2. prose\n   ~~~sh\n   echo ok\n~~~';
+      setPr({ body: example + '\n\n## Review notes\n\nstale' });
+      expect(helper('preview').first, before).toMatch(/unmarked/);
+    }
+    expect(edits()).toBe(0);
+  });
+
   it('starts an ordered item after a setext heading, even without a blank', () => {
     for (const heading of ['Title\n===', 'Title\n  -', 'Title\n  ==\t']) {
       const example = heading + '\n2. ```sh\n   echo ok\n   ```';
@@ -394,6 +427,18 @@ describe('flow-work-review-notes', () => {
     setPr({ body: '- ```sh\n  example\n```' });
     expect(helper('preview').first).toMatch(/fence/);
     expect(helper('preview', '--clear').first).toMatch(/fence/);
+    expect(edits()).toBe(0);
+  });
+
+  it('warns about separate unmarked notes even if the marked notes match', () => {
+    const body =
+      '## Review notes\n\nEarlier\n\n' + block('security-sentinel failed');
+    setPr({ body });
+    const preview = helper('preview');
+    expect(preview.first).toBe('notes unchanged');
+    expect(preview.out).toMatch(/unmarked .* remains/);
+    expect(existsSync(join(dir, 'prepared.json'))).toBe(false);
+    expect(pr().body).toBe(body);
     expect(edits()).toBe(0);
   });
 
