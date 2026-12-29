@@ -113,17 +113,19 @@ where `plugin_root` points to that plugin.
 3. **Check the whole stack.** Submission runs `gh stack submit --auto`. Compare
    every branch name and local head SHA in `view` with the approved branches and
    commits. Record the repository, trunk, current branch and ordered list of
-   layers. For each layer, record the existing PR number, remote head and draft
-   state on GitHub, or confirm that there is no PR. Stop if any layer is outside
-   scope or the result is incomplete or truncated.
+   layers. For each layer, confirm there is no PR or record its number, head
+   repository and SHA, base repository and branch, open/closed/merged state and
+   draft flag on GitHub. Stop if a PR targets the wrong base, is closed or
+   merged, or any layer is outside scope. Stop on incomplete or truncated
+   results.
 4. Use `submit` for new draft PRs. `submit --open` also marks existing drafts
    ready for review. Use it only when every affected PR should be ready. If the
    intended draft states cannot be achieved together, stop.
 5. **After any confirmation, immediately before submitting**, run `view` again
    and refresh the PR details on GitHub. Repeat step 3 against the approved
-   snapshot, including every branch and head SHA and each PR's draft state. If
-   anything changed or cannot be verified, stop. Confirm the revised scope
-   before trying again.
+   snapshot. Compare every layer, including each PR's target, state and draft
+   flag, even when all head SHAs match. If anything changed or cannot be
+   verified, stop. Confirm the revised scope before trying again.
 6. Run the chosen submit operation. Check the JSON status, PR heads and draft
    states. For `INCOMPLETE` or any other failure, inspect the reported recovery
    action and remote state before a retry. The adapter can exit zero on failure.

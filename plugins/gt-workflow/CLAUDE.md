@@ -393,7 +393,9 @@ drifts, the generated Codex copy included.
   trailers of the commit it rewrites to the end of the new message.
   `tests/integration/smart-submit-resume-trailers.test.ts` runs the copy step
   and reads the result with yellow-core's resume helper.
-  `gt-amend` with an explicit replacement message can still lose them.
+  The `gt-amend` skill keeps the message with `gt commit amend --no-edit`.
+  A manual `gt commit amend -m "new message"` drops any trailers omitted
+  from the replacement.
   The [README](README.md) covers empty branches, custom separators and
   manual submission of existing commits with `.graphite.yml` settings.
 

@@ -102,8 +102,10 @@ directly. The skill's `yq` expression can turn an explicit
   authorized for every submitted PR. Both settings default to false.
 - Preview the chosen flags with `--dry-run` and confirm the proposed PRs and
   local tips. Immediately before submitting, recheck the stack, tips and PRs.
-  Stop on any change or missing evidence. Check `gt log short` and the resulting
-  PRs before retrying a partial run.
+  Compare each PR's number, head repository and SHA, base repository and branch,
+  open/closed/merged state and draft flag. Stop on any change or missing
+  evidence. Check `gt log short` and the resulting PRs before retrying a partial
+  run.
 
 ### `/gt-amend`
 
@@ -114,7 +116,9 @@ branch commit.
   default 3)
 - Stages specific files (never `git add .`)
 - Amends the existing branch commit via `gt commit amend --no-edit`.
-  A replacement message can lose `Flow-Work-Step` trailers.
+  The skill keeps the existing message. If you run
+  `gt commit amend -m "new message"` manually, include any
+  `Flow-Work-Step` trailers you want to keep.
 - Re-submits the stack to update the open PR
 - Supports `--no-verify`, `--no-submit`, and `--publish` (leave out the
   `--draft` flag that `submit.draft: true` in `.graphite.yml` would add)

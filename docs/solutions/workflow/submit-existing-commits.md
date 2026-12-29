@@ -31,9 +31,12 @@ includes the name and head SHA of each branch. Even a draft can show
 `state: "OPEN"`, so check `isDraft` on GitHub separately. Using `--open` can
 make existing drafts ready on other layers. While you confirm draft states,
 another worktree can advance a different branch without changing the current
-tip. Rerun `view` and refresh every PR immediately before submitting. Stop on a
-changed or incomplete result. These reads narrow the race. The adapter does not
-lock the branches between the last read and submit.
+tip. A PR can also change base or close without a new commit. Record the head
+and base repositories, base branch, PR number, remote head SHA, lifecycle state
+and draft flag. Rerun `view` and compare all fields on every PR immediately
+before submitting. Stop on a changed or incomplete result. These reads narrow
+the race. The adapter does not lock the branches between the last read and
+submit.
 
 ## Graphite settings
 

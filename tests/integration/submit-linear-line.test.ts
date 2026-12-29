@@ -22,6 +22,16 @@ it.each([
   expect(hint).toContain(`[${option} ${modes.join('|')} [<ISSUE-ID>]]`);
 });
 
+it('forwards the full GitHub command arguments to github-stack-submit', () => {
+  const wrapper = readFileSync(
+    join(plugins, 'github-workflow/commands/github-stack/submit.md'),
+    'utf8'
+  );
+  const usage = wrapper.split('## Usage')[1]?.replace(/\s+/g, ' ');
+  expect(usage).toContain('skill: "github-stack-submit"');
+  expect(usage).toContain('Pass the args string `$ARGUMENTS`');
+});
+
 describe.each([
   ['github-workflow', 'skills/github-stack-submit', '/github-stack:submit'],
   ['gt-workflow', 'skills/smart-submit', '/smart-submit'],
