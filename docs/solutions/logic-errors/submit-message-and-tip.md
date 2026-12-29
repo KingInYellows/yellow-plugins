@@ -100,10 +100,11 @@ before interpreting the link. A deeper quote starts a new block. Within lists,
 count indentation from the current item's content column. A definition four
 spaces from the margin can belong to a nested item. Four spaces beyond that
 item's content column still mark literal code. Count each marker even when
-consecutive items begin on the same line. In a blockquote, measure from the end
-of the quote marker. Keep the list indentation local to that quote. Only a valid
-inline tag can hide brackets inside an attribute. In `<foo [ref]>`, the
-reference can still resolve to a link.
+consecutive items begin on the same line. Expand tabs to four-column stops
+before measuring indentation. Walk list and quote markers in order, keeping list
+indentation local to each quote. Only a valid inline tag can hide brackets
+inside an attribute. In `<foo [ref]>`, the reference can still resolve to a
+link.
 
 In a standalone `<pre>` block, Markdown can resume at the first literal `</pre>`
 in an attribute. The rendered HTML still treats that text as part of the

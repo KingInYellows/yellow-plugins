@@ -438,10 +438,21 @@ function paragraphText(lines, start, end, depth) {
   return parts.join('\n');
 }
 
+// Markdown tab stops are absolute, including inside a list or quote.
+// Expand only the possible container prefix, leaving link text intact.
+function expandIndent(line) {
+  if (!line.includes('\t')) return line;
+  const prefix = /^[-+*.)>0-9 \t]*/.exec(line)[0];
+  let expanded = '';
+  for (const ch of prefix)
+    expanded += ch === '\t' ? ' '.repeat(4 - (expanded.length % 4)) : ch;
+  return expanded + line.slice(prefix.length);
+}
+
 // List content columns survive blank lines. Four spaces can be a nested
 // item's definition, while four more spaces are still literal code.
 function listContent(line, columns) {
-  if (blank(line)) return line;
+  if (blank(line)) return ['', line];
   const indent = /^ */.exec(line)[0].length;
   while (columns.length && columns.at(-1) > indent) columns.pop();
   const base = columns.at(-1) || 0;
@@ -452,23 +463,25 @@ function listContent(line, columns) {
   if (inParagraph(content, false)) {
     while (item.test(content)) columns.push(base + item.lastIndex);
   }
-  return content;
+  const width = (columns.at(-1) || 0) - base;
+  return [content.slice(0, width), content.slice(width)];
 }
 
-// List indentation is relative to each quote. Retain the marker for
-// paragraph parsing and drop inner columns when a quote ends.
+// A quote can contain a list and vice versa. Walk alternating markers
+// while keeping each quote's indentation separate from its parent.
 function containerContent(line, levels) {
-  const content = listContent(line, (levels[0] ??= []));
-  const marker = quoteMarker(content);
-  const depth = quoteDepth(marker);
-  levels.length = depth + 1;
-  if (!depth) return content;
-  const inner = listContent(
-    content.slice(marker.length),
-    (levels[depth] ??= [])
-  );
-  // A bare quote marker separates paragraphs, even within the list.
-  return blank(inner) ? '' : marker + inner;
+  let rest = expandIndent(line);
+  let prefix = '';
+  for (let depth = 0; ; depth++) {
+    const columns = (levels[depth] ??= []);
+    const [items, inner] = listContent(rest, columns);
+    const quote = /^ {0,3}> ?/.exec(inner);
+    if (items || !quote) levels.length = depth + 1;
+    prefix += items;
+    if (!quote) return blank(inner) ? '' : prefix + inner;
+    prefix += quote[0];
+    rest = inner.slice(quote[0].length);
+  }
 }
 
 const inLiteralBlock = (state) => state.fence || state.raw || state.html;
