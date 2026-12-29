@@ -1,0 +1,93 @@
+#!/usr/bin/env bats
+# Interrupt the real prune before and after its ledger unlink. The fixture
+# uses two closures so that losing the boundary would change the archive.
+
+bats_require_minimum_version 1.5.0
+load helpers/ledger-repo
+
+setup() {
+  ledger_repo_init
+  export TMPDIR="$BATS_TEST_TMPDIR"
+  printf 'one\ntwo\nthree\n' >a.sh
+  BASE=$(commit_all base)
+  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR" >/dev/null
+  observe "$BASE" "[$(finding a.sh 2)]" >/dev/null
+  export MOCK_GH_CLOSED_AT=2026-11-01T00:01:02Z
+  prefix="$LEDGER_DIR/$LEDGER_PR"
+  archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261101T000102Z.json"
+  export REAL_RM
+  REAL_RM=$(command -v rm)
+  cat >"$BATS_TEST_TMPDIR/bin/rm" <<'MOCK'
+#!/bin/bash
+# Simulate one unlink failing while rm continues with the other operands.
+[ -n "$BLOCK" ] && [ "$1" = -f ] || exec "$REAL_RM" "$@"
+rc=0
+for path in "$@"; do
+  case "$path" in -f|--) continue ;; esac
+  if [[ "$path" == "$BLOCK" ]]; then rc=1; else "$REAL_RM" -f -- "$path" || rc=1; fi
+done
+exit "$rc"
+MOCK
+  chmod +x "$BATS_TEST_TMPDIR/bin/rm"
+}
+
+@test "CLAUDE-423: failed ledger unlink leaves the window intact for prune retry" {
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  BLOCK="$prefix.jsonl" MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  cp "$archive" "$BATS_TEST_TMPDIR/counts"
+  jq -e '.finding_count == 1 and .v == 2' "$archive"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" prune "$LEDGER_PR"
+  cmp "$archive" "$BATS_TEST_TMPDIR/counts"
+  [ ! -e "$prefix.jsonl" ]
+}
+
+@test "CLAUDE-423: prune retry after partial cleanup never refolds a deleted ledger" {
+  BLOCK="$prefix.fresh" MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR"
+  [ ! -e "$prefix.jsonl" ]
+  [ -e "$prefix.fresh" ]
+  [ -e "$prefix.closed" ]
+  cp "$archive" "$BATS_TEST_TMPDIR/counts"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  [ -e "$prefix.fresh" ]
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" prune "$LEDGER_PR"
+  cmp "$archive" "$BATS_TEST_TMPDIR/counts"
+  [ ! -e "$prefix.fresh" ]
+}
+
+@test "CLAUDE-423: only a live OPEN can retire leftover markers after explicit prune" {
+  BLOCK="$prefix.fresh" MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR"
+  cp "$archive" "$BATS_TEST_TMPDIR/counts"
+  MOCK_GH_FAIL=1 run -5 observe "$BASE" '[]'
+  BLOCK="$prefix.fresh" run -1 observe "$BASE" '[]'
+  [ -e "$prefix.closed" ]
+  [ -e "$prefix.fresh" ]
+  observe "$BASE" "[$(finding a.sh 3)]" >/dev/null
+  fold | jq -e '.pending == 1 and .findings[0].obs.line == 3'
+  cmp "$archive" "$BATS_TEST_TMPDIR/counts"
+  [ ! -e "$prefix.closed" ]
+}
+
+@test "CLAUDE-423: a failed or blank clock keeps earlier review evidence and blocks pruning" {
+  export REAL_DATE
+  REAL_DATE=$(command -v date)
+  cat >"$BATS_TEST_TMPDIR/bin/date" <<'MOCK'
+#!/bin/bash
+case "$CLOCK $*" in
+  'fail -u +%s') exit 1 ;;
+  'blank -u +%s') exit 0 ;;
+esac
+exec "$REAL_DATE" "$@"
+MOCK
+  chmod +x "$BATS_TEST_TMPDIR/bin/date"
+  cp "$prefix.reviewed" "$BATS_TEST_TMPDIR/reviewed"
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  CLOCK=fail run -1 observe "$BASE" '[]'
+  cmp "$prefix.reviewed" "$BATS_TEST_TMPDIR/reviewed"
+  CLOCK=blank MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR"
+  [ ! -e "$prefix.closed" ]
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" prune "$LEDGER_PR"
+  jq -e '.v == 2 and .finding_count == 1' "$archive"
+}

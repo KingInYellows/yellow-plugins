@@ -94,6 +94,15 @@ The rule needs the plugin prefix: `Skill(review:sweep)` does not match. Checked
 on Claude Code 2.1.325, where scheduled tasks and `/loop` started asking too;
 headless runs already denied on 2.1.322.
 
+### When the checkout moves
+
+`/review:resolve-stack` and `/review:all` in its default `scope=stack` compare
+the current branch and the length of the `HEAD` reflog before and after listing
+the stack. If either changes, they stop before acting on the list. Even a switch
+away and back can trigger this check. `/review:resolve-stack` reports
+`aborted=1` and exits 1. Return to the intended branch and rerun once the
+checkout is stable.
+
 ### Dispositions
 
 `/review:resolve` ends every unresolved thread with one of five dispositions,
@@ -500,13 +509,20 @@ at a time:
 `--non-interactive` reconciles and applies nothing, and keeps the ledger of a PR
 that has merged or closed. Attended triage of such a PR asks before deleting its
 ledger. `--prune <PR#>` archives reviewer counts before deleting the ledger of a
-merged or closed PR. An archive failure preserves the ledger for retry; add
-`--discard-yield` to delete a ledger whose counts cannot be read. To archive
-counts and keep the ledger, run
+merged or closed PR. If archiving fails, the ledger stays in place for retry.
+Only an explicit `--discard-yield` can waive counts for unreadable records. A
+failed tool or marker write still blocks deletion.
+
+To archive counts and keep the ledger, run
 `"${CLAUDE_PLUGIN_ROOT}/lib/review-ledger.sh" export-yield <PR#>` from the
 reviewed clone (`plugins/yellow-review/lib/review-ledger.sh` in this
-repository). The [quality scorecard](../../docs/research/quality-scorecard.md)
-documents the archive and monthly rollup.
+repository). If the PR reopens, the first writer must confirm it is `OPEN`. That
+writer resets only the reviewer counts. Open findings keep their IDs and still
+block merge as before. Dismissals still apply until the anchor or a dependency
+changes. Each finding observed again earns credit once for each reviewer who
+reports it in the new period. A triage pass alone adds no sample. The
+[quality scorecard](../../docs/research/quality-scorecard.md) explains the
+monthly rollup.
 
 Triage Step 3, sweep Step 3b and sweep-all Step 2b each record a closed or
 merged PR's live state via `review-ledger.sh refresh-state`, so the SessionStart

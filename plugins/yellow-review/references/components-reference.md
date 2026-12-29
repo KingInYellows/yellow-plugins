@@ -80,12 +80,11 @@ flags, exit codes, trust-boundary rules and library behavior.
   never prunes, even for a PR that closed mid-run (used by `/review:sweep`);
   attended triage of a closed PR asks before pruning. `rl prune` — via
   `--prune <PR#>` (used by `/review:sweep-all`) or that confirmed prompt — is
-  the only explicit ledger deletion path; the only other one is the writer gate,
-  which clears a ledger whose yield export-yield already archived when the PR
-  reopens, so the next closure starts fresh. A ledger whose yield cannot be
-  archived (unknown record version, unreadable records) is kept; only a
-  user-typed `--prune <PR#> --discard-yield` deletes it without its reviewer
-  counts
+  the only ledger deletion path. After `export-yield` the first writer to
+  confirm a reopen starts new counts and retains the full finding history. Tool
+  failures preserve the ledger. Only a user-typed
+  `--prune <PR#> --discard-yield` can delete it without counts when the records
+  are unreadable
 - `/review:merge-ready` — Read-only merge gate for one PR via
   `check-merge-ready`: unresolved threads (outdated included),
   `CHANGES_REQUESTED` reviewers, a missing required review, CI rollup, draft,
@@ -647,10 +646,10 @@ carries the anchored line and the `Reading ratelimited (callers)` rule from
   at `$(git rev-parse --git-common-dir)/yellow-review/findings/<pr>.jsonl`,
   shared by every worktree of the clone. Subcommands `observe`, `transition`,
   `fold`, `dismissed-context`, `reverify`, `publication`, `validate-path`,
-  `prune`, `refresh-state`, `summary`, `new-run-id`, `remote-head`, `settle`,
-  `reconcile`, `restore`, `cards`, `resolve-path`; JSON on stdin/stdout, exit
-  codes 2 usage / 3 invalid / 4 lock timeout / 5 PR closed / 6 unverifiable. The
-  rule vocabulary is `lib/review-ledger-vocab.json`.
+  `prune`, `export-yield`, `refresh-state`, `summary`, `new-run-id`,
+  `remote-head`, `settle`, `reconcile`, `restore`, `cards`, `resolve-path`; JSON
+  on stdin/stdout, exit codes 2 usage / 3 invalid / 4 lock timeout / 5 PR closed
+  / 6 unverifiable. The rule vocabulary is `lib/review-ledger-vocab.json`.
 - Stored file names are PR-controlled: command prose addresses findings by id
   and gets a checked absolute path from `resolve-path` for Read/Edit; it never
   copies a file name onto a command line. Batch writes use

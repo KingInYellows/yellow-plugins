@@ -88,8 +88,12 @@ it before editing a script, library or command.
   another writer pushed meanwhile
 - `/review:resolve-stack` — walk the enabled provider's stack (GitHub-native or
   Graphite) bottom-up running `/review:resolve --non-interactive`, fully
-  unattended; ends with the `ResolveStack:` outcome line
-- `/review:all` — sequential review of multiple PRs (stack, all open, or one)
+  unattended. A checkout change while reading the stack stops the walk with
+  `aborted=1` and exit 1 on the `ResolveStack:` outcome line
+- `/review:all` — sequential review of multiple PRs (stack, all open, or one) In
+  `scope=stack` (the default), both stack commands stop before acting on the
+  list if the branch or `HEAD` reflog length changed. This includes a switch
+  away and back. Rerun on the intended, stable checkout.
 - `/review:sweep` — `/review:pr` then `/review:resolve` then `/review:triage` on
   one PR, all non-interactive
 - `/review:sweep-all` — `/review:sweep` over every open non-draft PR you
@@ -97,9 +101,7 @@ it before editing a script, library or command.
   `YELLOW_REVIEW_RECENT_PUSH_MINUTES` (another writer); ends with the
   `SweepAll:` outcome line
 - `/review:triage` — own the review-findings ledger lifecycle for one PR
-  (reconcile, apply, dismiss, restore); `rl prune` is the only explicit ledger
-  deletion path (the writer gate also clears a ledger whose yield was exported
-  when the PR reopens)
+  (reconcile, apply, dismiss, restore). Only `rl prune` removes the ledger.
 - `/review:merge-ready` — read-only merge gate (threads, reviews, CI,
   mergeability, ledger P0-P2); ends with the `MergeReady:` contract line and
   never writes to GitHub or adds ledger records
@@ -283,9 +285,13 @@ copies under `references/review-sweep/`, `review-sweep-all/` and
 - `lib/review-ledger.sh` — durable per-PR findings ledger (append-only JSONL
   under the Git common directory). Keep `/review:pr` and `/review:all` in parity
   through `references/review-pr/ledger.md`. Use `export-yield` to snapshot
-  aggregate counts after closure. Explicit prune snapshots counts before
-  deleting the ledger. Keep PR-controlled file names off command lines and let
-  the review continue on a ledger error.
+  aggregate counts after closure. The first write after a confirmed reopen
+  retains the full log, stable IDs, pending findings and applicable dismissals.
+  Only observations since that boundary earn reviewer credit for the next
+  closure. Prune archives before deleting. Only unreadable records qualify for
+  explicit `--discard-yield`. Tool and marker failures keep the ledger for
+  retry. Keep PR-controlled file names off command lines and let the review
+  continue on a ledger error.
 - `lib/persona-shadow.sh` — opt-in persona-selection shadow log for `/review:pr`
   Step 4; procedure in `references/review-pr/persona-shadow.md`
 - `lib/stage-learning.sh` — stages unattended `/review:pr` learnings in

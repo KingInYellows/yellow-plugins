@@ -76,12 +76,13 @@ Rework: 1/5 PRs (20.0%).
 2. Run `node scripts/review-yield-rollup.js --month YYYY-MM` and copy the
    table and its coverage into that month's section. Archives live in
    `yellow-review/findings-yield/` under the Git common directory. Every
-   valid archived closure of a PR in the month contributes, and the PR counts once in the
-   coverage and rework denominators: the ledger restarts after each archived
-   closure, so a reopened PR is never counted twice. A clean review recorded
-   by `/review:pr` or `/review:all` contributes to PR coverage and rework
-   denominators; a ledger that only `/review:triage` touched, or a missing
-   ledger, contributes no sample.
+   v2 closure in the month contributes, and each PR counts once in the
+   coverage and rework denominators. If older cumulative v1 snapshots exist,
+   count only the latest v1 for that PR in the month and all subsequent v2
+   closures. After `export-yield`, reopening starts new counts on the first
+   confirmed write while keeping the finding history. A completed review
+   with zero new observations counts toward coverage. A triage pass alone
+   contributes no sample.
 3. Add the latest dated review-gate and skill-trigger results available for
    the month. Include counts and source dates. Record unavailable when the
    source has no usable sample. Retain older monthly sections.
@@ -106,11 +107,14 @@ Rework: 1/5 PRs (20.0%).
   held-out queries. Report expected-trigger and expected-quiet counts
   separately. Use the recorded `fired` and `runs` counts from complete,
   successful trigger results.
-- **Reviewer yield** counts each reviewer once per finding across recorded
-  observations. Kept means final state `applied` or `fixed`. Dismissed means
-  final state `dismissed`. Other final states count as unresolved. A finding
-  can credit multiple reviewers. Reviewer identifiers are reported as
+- **Reviewer yield** counts each reviewer once per finding within a closure. A
+  finding observed again after a reopen counts again for that closure's
+  reviewers. An old pending finding or a suppressed dismissal earns no new
+  credit on its own. Kept means final state `applied` or `fixed`. Dismissed
+  means final state `dismissed`. Other final states count as unresolved. A
+  finding can credit multiple reviewers. Reviewer identifiers are reported as
   recorded, so aliases can occupy separate rows.
-- **Rework** is captured PRs with at least one recorded finding that reached
-  `applied` or `fixed`, divided by captured PRs. It measures ledger activity,
-  including local fixes, and covers only rework recorded in the clone.
+- **Rework** is captured PRs with at least one counted finding that reached
+  `applied` or `fixed` in the same period, divided by captured PRs. It measures
+  ledger activity, including local fixes, and covers only rework recorded in the
+  clone.

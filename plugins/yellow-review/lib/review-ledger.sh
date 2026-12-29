@@ -32,6 +32,8 @@ RL_EXIT_INVALID=3
 RL_EXIT_LOCK=4
 RL_EXIT_CLOSED=5
 RL_EXIT_UNVERIFIABLE=6
+# Internal to rl_write_yield. Only a successful fold can report bad records.
+RL_YIELD_UNREADABLE=7
 
 RL_SELF_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 # shellcheck source=sibling-plugin.sh
@@ -61,6 +63,13 @@ rl_sha256() {
 }
 
 rl_now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+
+rl_epoch() {
+  local now
+  now=$(date -u +%s) || return 1
+  [[ "$now" =~ ^[0-9]+$ ]] || return 1
+  printf '%s' "$now"
+}
 
 rl_new_run_id() {
   local id=''
@@ -172,10 +181,16 @@ rl_locked() {
   )
 }
 
+# mv would put the temp file *inside* a directory and report success.
+rl_regular_or_absent() {
+  [ ! -L "$1" ] && { [ ! -e "$1" ] || [ -f "$1" ]; }
+}
+
 # Replace <path> with <content> via a sibling temp file and rename.
 rl_atomic_write() {
   local path="$1" content="$2" tmp
-  tmp="$path.tmp.$$"
+  rl_regular_or_absent "$path" || return 1
+  tmp=$(mktemp "$path.tmp.XXXXXX") || return 1
   (umask 077 && printf '%s' "$content" >|"$tmp") || {
     rm -f -- "${tmp:?}"
     return 1
@@ -199,25 +214,30 @@ rl_append() {
 # missing only its newline gets it; an unparseable tail is quarantined to
 # <file>.corrupt-<ts> and the file truncated to its last newline.
 rl_repair_tail() {
-  local file="$1" size last taillen keep tmp ts
+  local file="$1" size last taillen keep tmp ts kind
+  rl_regular_or_absent "$file" || return 1
   [ -s "$file" ] || return 0
-  last=$(tail -c 1 -- "$file" | od -An -tx1 | tr -d ' \n')
+  last=$(tail -c 1 -- "$file" | od -An -tx1 | tr -d ' \n') || return 1
   [ "$last" = "0a" ] && return 0
-  size=$(rl_file_size "$file")
-  taillen=$(tail -n 1 -- "$file" | wc -c | tr -d ' ')
-  if tail -n 1 -- "$file" | jq -se 'length == 1 and (.[0] | type) == "object"' >/dev/null 2>&1; then
-    printf '\n' >>"$file"
-    return 0
-  fi
+  # A failed tool cannot tell us the line is torn. Let the fold classify
+  # complete but unsupported JSON just as it would a newline-terminated row.
+  kind=$(tail -n 1 -- "$file" | jq -Rser 'try (fromjson | "complete") catch "torn"') || return 1
+  case "$kind" in
+    complete) printf '\n' >>"$file"; return $? ;;
+    torn) ;;
+    *) return 1 ;;
+  esac
+  size=$(rl_file_size "$file") || return 1
+  taillen=$(tail -n 1 -- "$file" | wc -c | tr -d ' ') || return 1
   keep=$((size - taillen))
   ts=$(date -u +%Y%m%dT%H%M%SZ).$$
-  tmp="$file.tmp.$$"
-  (umask 077 && tail -n 1 -- "$file" >|"$file.corrupt-$ts") || return 1
+  (umask 077 && set -C && tail -n 1 -- "$file" >"$file.corrupt-$ts") || return 1
+  tmp=$(mktemp "$file.tmp.XXXXXX") || return 1
   (umask 077 && head -c "$keep" -- "$file" >|"$tmp") || {
     rm -f -- "${tmp:?}"
     return 1
   }
-  mv -f -- "$tmp" "$file" || return 1
+  mv -f -- "$tmp" "$file" || { rm -f -- "$tmp"; return 1; }
   rl_err "quarantined an unparseable ledger tail ($taillen bytes)"
 }
 
@@ -245,63 +265,144 @@ rl_gh_state() {
 }
 
 rl_write_state() {
-  local dir="$1" pr="$2" st="$3"
-  rl_atomic_write "$dir/$pr.state" "$st $(date -u +%s)"$'\n'
+  local dir="$1" pr="$2" st="$3" at
+  at=$(rl_epoch) || return 1
+  rl_atomic_write "$dir/$pr.state" "$st $at"$'\n'
 }
 
-# Writer preamble, under the lock: honour the tombstone and the live state.
-# A reopened PR drops its tombstone (or its exported ledger) and starts a
-# fresh ledger; a closed or
-# merged PR refuses the write (exit 5). If gh is unavailable and there is
-# no tombstone the write proceeds: losing findings is the failure this
-# ledger exists to prevent.
+# The first .fresh markers were creation times. A reopen instead records
+# the last exported closure and how many physical lines already belong to
+# history. Readers always fold the whole log. Only yield uses the offset.
+RL_WINDOW=''
+RL_START=0
+RL_CLOSURE_RE='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
+rl_marker_line() {
+  local line extra=''
+  {
+    IFS= read -r line || return 1
+    if IFS= read -r extra || [ -n "$extra" ]; then return 1; fi
+    printf '%s' "$line"
+  } <"$1"
+}
+
+rl_read_window() {
+  local marker="$1" kind='' line lines
+  RL_WINDOW='' RL_START=0
+  rl_regular_or_absent "$marker" || return 1
+  [ -f "$marker" ] || return 0
+  line=$(rl_marker_line "$marker") || return 1
+  read -r kind RL_WINDOW RL_START <<<"$line" || return 1
+  if [[ "$kind" =~ ^[0-9]+$ ]] && [ -z "$RL_WINDOW$RL_START" ]; then
+    RL_START=0
+    return 0
+  fi
+  [ "$kind" = after ] && [[ "$RL_WINDOW" =~ $RL_CLOSURE_RE ]] &&
+    [[ "$RL_START" =~ ^(0|[1-9][0-9]{0,14})$ ]] || return 1
+  # Refuse an append that could hide new observations below a bad offset.
+  if [ "$RL_START" -gt 0 ]; then
+    lines=$(wc -l <"${marker%.fresh}.jsonl" | tr -d ' ') || return 1
+    [ "$lines" -ge "$RL_START" ] || return 1
+  fi
+}
+
+# An export stages the counts, commits the closure marker, then makes the
+# snapshot visible to the rollup. Finish a rename interrupted after that
+# commit before moving past the closure. Caller holds the PR lock.
+rl_finish_export() {
+  local archive="$1" pr="$2" at="$3" destination
+  [[ "$at" =~ $RL_CLOSURE_RE ]] && [ ! -L "$archive" ] || return 1
+  destination="$archive/$pr-${at//[-:]/}.json"
+  rl_regular_or_absent "$destination" && rl_regular_or_absent "$destination.pending" || return 1
+  if [ -f "$destination.pending" ]; then
+    mv -f -- "$destination.pending" "$destination" || return 1
+  fi
+  [ -f "$destination" ]
+}
+
+rl_reopen_yield() {
+  local dir="$1" pr="$2" at lines=0
+  at=$(rl_marker_line "$dir/$pr.exported") || return 1
+  rl_finish_export "${dir%/*}/findings-yield" "$pr" "$at" || return 1
+  if [ -f "$dir/$pr.jsonl" ]; then
+    lines=$(wc -l <"$dir/$pr.jsonl" | tr -d ' ') || return 1
+    [[ "$lines" =~ ^[0-9]+$ ]] || return 1
+  fi
+  # No append is allowed until both steps succeed. A retry after a failed
+  # unlink sees the same offset. Never delete the ledger or its sidecars.
+  rl_atomic_write "$dir/$pr.fresh" "after $at $lines"$'\n' || return 1
+  rm -f -- "$dir/$pr.exported" || return 1
+  RL_WINDOW=$at RL_START=$lines
+}
+
+# Prune commits its tombstone before deleting the log. Only when the
+# log is gone can a retry retire its sidecars without re-counting it.
+rl_pruned() {
+  [ -f "$1/$2.closed" ] && [ ! -L "$1/$2.closed" ] &&
+    [ ! -e "$1/$2.jsonl" ] && [ ! -L "$1/$2.jsonl" ]
+}
+
+rl_clear_pruned_markers() {
+  local prefix="${1:?}/${2:?}" file
+  rl_pruned "$1" "$2" || return 1
+  for file in "$prefix".{pending,state,reviewed,exported,fresh}; do
+    rl_regular_or_absent "$file" || return 1
+  done
+  rm -f -- "$prefix".{pending,state,reviewed,exported,fresh}
+}
+
+# Writer preamble, under the lock. A tombstone or export requires a live
+# OPEN. An ordinary ledger can still capture findings during a gh outage.
 rl_writer_gate() {
-  local dir="$1" pr="$2" st='' cst='' cts=0
-  # Lineage marker: a ledger started by this version holds only records
-  # written since its last archived closure (prune and the reopen reset
-  # delete it). A ledger without it may predate an earlier v1 archive.
-  if [ ! -s "$dir/$pr.jsonl" ] && [ ! -e "$dir/$pr.fresh" ]; then
-    rl_atomic_write "$dir/$pr.fresh" "$(date -u +%s)"$'\n' || {
+  local dir="$1" pr="$2" st='' cst='' cts=0 now
+  rl_regular_or_absent "$dir/$pr.closed" || return 1
+  if [ -f "$dir/$pr.closed" ]; then
+    st=$(rl_gh_state "$pr") || st=''
+    if [ "$st" != OPEN ]; then
+      rl_err "PR #$pr is tombstoned (closed or merged); refusing to write"
+      return "$RL_EXIT_CLOSED"
+    fi
+    if rl_pruned "$dir" "$pr"; then
+      rl_clear_pruned_markers "$dir" "$pr" || return 1
+      rl_err "PR #$pr was reopened; starting a fresh ledger"
+    fi
+  fi
+  if ! rl_regular_or_absent "$dir/$pr.jsonl" || ! rl_regular_or_absent "$dir/$pr.exported" ||
+    ! rl_regular_or_absent "$dir/$pr.reviewed" || ! rl_read_window "$dir/$pr.fresh"; then
+    rl_err "could not verify the PR #$pr ledger or its markers; refusing to write"
+    return 1
+  fi
+  # Do not relabel an existing, possibly cumulative, v1 ledger.
+  now=$(rl_epoch) || return 1
+  if [ ! -s "$dir/$pr.jsonl" ] && [ ! -e "$dir/$pr.fresh" ] && [ ! -e "$dir/$pr.exported" ]; then
+    rl_atomic_write "$dir/$pr.fresh" "$now"$'\n' || {
       rl_err "could not mark the new PR #$pr ledger; refusing to write"
       return 1
     }
   fi
   if [ ! -e "$dir/$pr.closed" ] && [ ! -e "$dir/$pr.exported" ] && [ -f "$dir/$pr.state" ] && read -r cst cts <"$dir/$pr.state" &&
-    [ "$cst" = OPEN ] && [[ "$cts" =~ ^[0-9]+$ ]] && [ $(($(date +%s) - cts)) -lt "${RL_STATE_FRESH:-120}" ]; then
+    [ "$cst" = OPEN ] && [[ "$cts" =~ ^[0-9]+$ ]] && [ "$((now - cts))" -lt "${RL_STATE_FRESH:-120}" ]; then
     return 0
   fi
-  st=$(rl_gh_state "$pr") || st=''
-  if [ -e "$dir/$pr.closed" ]; then
-    if [ "$st" = "OPEN" ]; then
-      rm -f -- "${dir:?}/${pr:?}.closed"
-      rl_err "PR #$pr was reopened; starting a fresh ledger"
-    else
-      rl_err "PR #$pr is tombstoned (closed or merged); refusing to write"
-      return "$RL_EXIT_CLOSED"
-    fi
-  fi
-  # A ledger already archived by export-yield belongs to that closure; a
-  # reopened PR's next review must not count its findings again.
-  # Without a state read, a write here could later be deleted with that
-  # ledger, so it is refused for retry instead.
+  if [ -z "$st" ]; then st=$(rl_gh_state "$pr") || st=''; fi
+  # Reset the accounting only. Dismissals, pending fixes and stable IDs
+  # must agree with what the reader saw before this first write.
   if [ -e "$dir/$pr.exported" ]; then
     case "$st" in
       OPEN)
-        rl_prune_files "$dir" "$pr" || {
-          rl_err "could not reset the archived PR #$pr ledger; refusing to write"
+        rl_reopen_yield "$dir" "$pr" || {
+          rl_err "could not reset yield for PR #$pr; refusing to write"
           return 1
         }
-        rl_atomic_write "$dir/$pr.fresh" "$(date -u +%s)"$'\n' || {
-          rl_err "could not mark the new PR #$pr ledger; refusing to write"
-          return 1
-        }
-        rl_err "PR #$pr was reopened after export-yield; starting a fresh ledger"
+        rl_err "PR #$pr was reopened after export-yield; retaining findings and starting new counts"
         ;;
       '')
         rl_err "could not confirm PR #$pr state after export-yield; refusing to write"
         return "$RL_EXIT_UNVERIFIABLE"
         ;;
     esac
+  fi
+  if [ -f "$dir/$pr.closed" ]; then
+    rm -f -- "${dir:?}/${pr:?}.closed" || return 1
   fi
   case "$st" in
     MERGED | CLOSED)
@@ -972,15 +1073,19 @@ RL_FOLD_JQ='
     | if length == 0 then [null] else . end
     | map(if type == "string" and test("^[A-Za-z0-9._-]{1,64}\\z")
           then . else "unknown" end);
-  split("\n") | map(select(length > 0) | (try fromjson catch "bad"))
-  | reduce .[] as $r ({skipped: 0, ids: [], obs: {}, first: {}, fps: {}, st: {}};
-      if ($r | type) != "object" or $r.v != 1 then .skipped += 1
+  split("\n") | if .[-1] == "" then .[:-1] else . end
+  | if length < $start then error("ledger shorter than last export") else . end
+  | . as $lines
+  | reduce range(0; length) as $i ({skipped: 0, ids: [], obs: {}, first: {}, fps: {}, st: {}};
+      ($lines[$i] | try fromjson catch "bad") as $r
+      | if $lines[$i] == "" then .
+      elif ($r | type) != "object" or $r.v != 1 then .skipped += 1
       elif $r.type == "observation" and ($r.finding_id | type) == "string" then
         (if .obs[$r.finding_id] == null and .st[$r.finding_id] == null then .ids += [$r.finding_id] else . end)
         | .obs[$r.finding_id] = $r
         | .first[$r.finding_id] = (.first[$r.finding_id] // $r.at)
         | .fps[$r.finding_id] = ((.fps[$r.finding_id] // []) + [$r.fingerprint] | unique)
-        | if $yield then .reviewers[$r.finding_id] |= ((. // []) + ($r | reviewer_ids) | unique)
+        | if $yield and $i >= $start then .reviewers[$r.finding_id] |= ((. // []) + ($r | reviewer_ids) | unique)
           else . end
       elif $r.type == "transition" and ($r.finding_id | type) == "string"
           and ($yield == false or ($r.state | IN("open", "report_only", "applied", "fixed", "dismissed", "stale", "reopened"))) then
@@ -993,18 +1098,22 @@ RL_FOLD_JQ='
             proof: ($r.proof // $p.proof),
             depends_on: (if $r.state == "dismissed" then ($r.depends_on // []) else $p.depends_on end)
           }
-        | if $yield and ($r.state | IN("applied", "fixed")) then .reworked[$r.finding_id] = true
+        | if $yield and $i >= $start and ($r.state | IN("applied", "fixed")) then .reworked[$r.finding_id] = true
           else . end
       else .skipped += 1 end)
   | . as $f
   | [ $f.ids[] | select($f.obs[.] != null and $f.st[.] != null) as $id
       | {finding_id: $id, first_seen: $f.first[$id], fingerprints: $f.fps[$id], obs: $f.obs[$id]} + $f.st[$id] ] as $findings
-  | if $yield then {
+  | if $yield then
+    # Validate pairs over the lifetime of the log. A repeated observation
+    # can inherit its state from a transition in a previous closure.
+    ($findings | map(select($f.reviewers[.finding_id] != null))) as $current
+    | {
       skipped: ($f.skipped + ($f.obs | length) + ($f.st | length) - (2 * ($findings | length))),
-      finding_count: ($findings | length),
-      rework: any($findings[]; .finding_id as $id | $f.reworked[$id] == true),
+      finding_count: ($current | length),
+      rework: any($current[]; .finding_id as $id | $f.reworked[$id] == true),
       reviewers: ([
-        $findings[] | .state as $state | $f.reviewers[.finding_id][]
+        $current[] | .state as $state | $f.reviewers[.finding_id][]
         | {reviewer: ., state: $state}
       ] | group_by(.reviewer) | map({
         reviewer: .[0].reviewer,
@@ -1031,7 +1140,7 @@ rl_fold_file() {
     printf '%s' '{"pending":0,"attention":0,"merge_blocking":0,"by_state":{},"category_split":0,"skipped":0,"findings":[]}'
     return 0
   fi
-  jq -R -s -c --argjson yield false "$RL_FOLD_JQ" "$file"
+  jq -R -s -c --argjson yield false --argjson start 0 "$RL_FOLD_JQ" "$file"
 }
 
 # Refresh <pr>.pending from a fold. Caller holds the lock. A fold that
@@ -1875,7 +1984,8 @@ rl_observe_locked() {
   rl_refresh_sidecar "$RL_O_DIR" "$RL_O_PR" "$fold" || rl_err "sidecar refresh failed"
   # Review provenance for the yield export: a completed observe, even one
   # with no findings, is a captured review.
-  rl_atomic_write "$RL_O_DIR/$RL_O_PR.reviewed" "$RL_O_HEAD $(date -u +%s)"$'\n' || {
+  at=$(rl_epoch) || return 1
+  rl_atomic_write "$RL_O_DIR/$RL_O_PR.reviewed" "$RL_O_HEAD $at${RL_WINDOW:+ $RL_WINDOW}"$'\n' || {
     rl_err "review marker write failed"
     return 1
   }
@@ -2230,33 +2340,84 @@ cmd_validate_path() {
 }
 
 # Archive the yield of one closure. Markers beside the ledger:
-#   <pr>.reviewed  written by observe, so only a completed review counts as a
-#                  clean (zero-finding) one; triage alone never writes it
-#   <pr>.exported  the closedAt an export-yield archived; the writer gate
-#                  starts a fresh ledger when the PR reopens after it
-#   <pr>.fresh     the writer gate's lineage marker for a ledger it started;
-#                  without it, a ledger that saw an earlier archive is a
-#                  legacy cumulative one and archives as v1
+#   <pr>.reviewed  observe's head, time and optional window (prior closedAt)
+#   <pr>.exported  the archived closedAt until a writer confirms a reopen
+#   <pr>.fresh     creation time or the start of the current yield window
 # Prints one line and returns 0 when nothing needs archiving.
 rl_write_yield() {
   local d="$1" pr="$2" state="$3" closed_at="$4" ledger archive snapshot exported='' version=2
+  local reviewed=false window='' earlier line head at
   ledger="$d/$pr.jsonl"
   archive="${d%/*}/findings-yield"
-  if [ -L "$ledger" ] || [ -L "$d/$pr.pending" ] || [ -L "$d/$pr.reviewed" ] ||
-    [ -L "$d/$pr.exported" ] || [ -L "$d/$pr.fresh" ] || [ -L "$archive" ]; then
-    return 1
-  fi
   local destination="$archive/$pr-${closed_at//[-:]/}.json"
-  [ ! -L "$destination" ] && { [ ! -e "$destination" ] || [ -f "$destination" ]; } || return 1
-  # This ledger was archived for an earlier closure and nothing has been
-  # written since (a write after the reopen would have reset it).
-  [ -f "$d/$pr.exported" ] && read -r exported _ <"$d/$pr.exported"
-  if [ -n "$exported" ] && [ "$exported" != "$closed_at" ]; then
-    printf 'already exported: PR #%s (earlier closure %s)\n' "$pr" "$exported"
+  if rl_pruned "$d" "$pr"; then
+    if [ -f "$destination" ]; then
+      printf 'already exported: PR #%s\n' "$pr"
+    else
+      printf 'no ledger: PR #%s\n' "$pr"
+    fi
     return 0
   fi
-  if [ ! -s "$ledger" ]; then
-    if [ ! -f "$d/$pr.reviewed" ]; then
+  rl_regular_or_absent "$ledger" && rl_regular_or_absent "$d/$pr.pending" &&
+    rl_regular_or_absent "$d/$pr.reviewed" && rl_regular_or_absent "$d/$pr.exported" &&
+    rl_read_window "$d/$pr.fresh" && [ ! -L "$archive" ] || return 1
+  [ ! -e "$archive" ] || [ -d "$archive" ] || return 1
+  rl_regular_or_absent "$destination" && rl_regular_or_absent "$destination.pending" || return 1
+  if [ -f "$d/$pr.exported" ]; then
+    exported=$(rl_marker_line "$d/$pr.exported") || return 1
+    # A committed snapshot awaiting its final rename must survive a retry
+    # even if a second marker write would now fail.
+    if [ "$exported" = "$closed_at" ] && [ -f "$destination.pending" ]; then
+      rl_finish_export "$archive" "$pr" "$exported" || return 1
+      printf 'exported: PR #%s (%s)\n' "$pr" "$closed_at"
+      return 0
+    fi
+    # No write since export, or the first writer stopped between setting
+    # the window and unlinking the marker. Never recount the old review.
+    if [ "$exported" != "$closed_at" ] || [ "$RL_WINDOW" = "$exported" ]; then
+      rl_finish_export "$archive" "$pr" "$exported" || return 1
+      printf 'already exported: PR #%s (earlier closure %s)\n' "$pr" "$exported"
+      return 0
+    fi
+  fi
+  if [ -f "$d/$pr.reviewed" ]; then
+    line=$(rl_marker_line "$d/$pr.reviewed") || return 1
+    read -r head at window <<<"$line" || return 1
+    rl_is_sha "$head" && [[ "$at" =~ ^[0-9]+$ ]] || return 1
+    if [ -n "$window" ]; then
+      [[ "$window" =~ $RL_CLOSURE_RE ]] && [ -n "$RL_WINDOW" ] || return 1
+    fi
+    [ "$window" != "$RL_WINDOW" ] || reviewed=true
+  fi
+  # A single torn record can repair to an empty log. With no completed
+  # review in this window, even a nonempty history may have no sample.
+  rl_repair_tail "$ledger" || return 1
+  local input="$ledger"
+  [ -f "$input" ] || input=/dev/null
+  # Old retained ledgers have no boundary. Their overlapping v1 snapshots
+  # are collapsed by the rollup until the next confirmed reopen.
+  if [ -s "$ledger" ] && [ ! -e "$d/$pr.fresh" ]; then
+    for earlier in "$archive/$pr"-*.json; do
+      [ -f "$earlier" ] && [ "$earlier" != "$destination" ] && version=1 && break
+    done
+  fi
+  # jq must succeed at both stages. In particular, its own exit 5 is a
+  # runtime error and cannot authorize --discard-yield.
+  snapshot=$(jq -R -s -c --argjson yield true --argjson start "$RL_START" "$RL_FOLD_JQ" "$input" |
+    jq -cer --argjson pr "$pr" --argjson v "$version" --arg state "$state" --arg at "$closed_at" --argjson reviewed "$reviewed" '
+      if .skipped > 0 then "unreadable"
+      elif .finding_count == 0 and ($reviewed | not) then "empty"
+      else del(.skipped) | {v: $v, pr: $pr, state: $state, closed_at: $at} + . end') || return 1
+  case "$snapshot" in
+    unreadable) return "$RL_YIELD_UNREADABLE" ;;
+    empty)
+      # A retained finding can be fixed in a triage-only period. Keep
+      # the last real archive as the gate so the next live OPEN advances
+      # past those transitions, without inventing a clean review here.
+      if [ -n "$RL_WINDOW" ]; then
+        rl_finish_export "$archive" "$pr" "$RL_WINDOW" || return 1
+        rl_atomic_write "$d/$pr.exported" "$RL_WINDOW"$'\n' || return 1
+      fi
       if [ -f "$destination" ]; then
         printf 'already exported: PR #%s\n' "$pr"
       elif [ -e "$ledger" ] || [ -f "$d/$pr.pending" ]; then
@@ -2265,41 +2426,31 @@ rl_write_yield() {
         printf 'no ledger: PR #%s\n' "$pr"
       fi
       return 0
-    fi
-    # A completed clean review: observe ran and recorded no finding.
-    ledger=/dev/null
-  else
-    rl_repair_tail "$ledger" || return 1
-    # A ledger without the lineage marker that already saw an earlier
-    # archived closure was kept across a reopen by an older version, so it
-    # is cumulative: label it v1 and the rollup keeps it as the latest v1.
-    if [ ! -e "$d/$pr.fresh" ]; then
-      local earlier
-      for earlier in "$archive/$pr"-*.json; do
-        [ -f "$earlier" ] && [ "$earlier" != "$destination" ] && version=1 && break
-      done
-    fi
-  fi
-  snapshot=$(jq -R -s -c --argjson yield true "$RL_FOLD_JQ" "$ledger" |
-    jq -ce --argjson pr "$pr" --argjson v "$version" --arg state "$state" --arg at "$closed_at" --arg ledger "$ledger" '
-      select(.skipped == 0 and (.finding_count > 0 or $ledger == "/dev/null"))
-      | del(.skipped)
-      | {v: $v, pr: $pr, state: $state, closed_at: $at} + .') || return 5
+      ;;
+    '{'*'}') ;;
+    *) return 1 ;;
+  esac
   mkdir -p -- "$archive" && chmod 700 -- "$archive" || return 1
-  rl_atomic_write "$destination" "$snapshot"$'\n' || return 1
-  rl_atomic_write "$d/$pr.exported" "$closed_at"$'\n' || return 1
+  rl_atomic_write "$destination.pending" "$snapshot"$'\n' || return 1
+  rl_atomic_write "$d/$pr.exported" "$closed_at"$'\n' || {
+    rm -f -- "$destination.pending"
+    return 1
+  }
+  rl_finish_export "$archive" "$pr" "$closed_at" || return 1
   printf 'exported: PR #%s (%s)\n' "$pr" "$closed_at"
 }
 
 rl_prune_files() {
   local d="$1" pr="$2"
-  rm -f -- "${d:?}/${pr:?}.jsonl" "${d:?}/${pr:?}.pending" "${d:?}/${pr:?}.state" \
-    "${d:?}/${pr:?}.reviewed" "${d:?}/${pr:?}.exported" "${d:?}/${pr:?}.fresh" \
-    "${d:?}/${pr:?}.jsonl.corrupt-"*
+  # rm continues after a failed operand. Never unlink the accounting
+  # boundary while its log might still be present.
+  rm -f -- "${d:?}/${pr:?}.jsonl" || return 1
+  rl_clear_pruned_markers "$d" "$pr" || return 1
+  rm -f -- "${d:?}/${pr:?}.jsonl.corrupt-"*
 }
 
 rl_closed_ledger_locked() {
-  local pr="$1" action="$2" d="$3" discard="${4:-}" meta state closed_at result
+  local pr="$1" action="$2" d="$3" discard="${4:-}" meta state closed_at result file at
   meta=$(rl_gh_pr_json "$pr" state,closedAt) ||
     rl_die "$RL_EXIT_UNVERIFIABLE" "$action: could not read PR #$pr state"
   state=$(jq -r '.state' <<<"$meta") ||
@@ -2312,14 +2463,17 @@ rl_closed_ledger_locked() {
   closed_at=$(jq -er '.closedAt | select(type == "string")
     | select((try (fromdateiso8601 | todateiso8601) catch null) == .)' <<<"$meta") ||
     rl_die "$RL_EXIT_UNVERIFIABLE" "$action: could not read PR #$pr closure time"
+  # Check the remaining prune targets before any destructive operation.
+  # rm would otherwise delete the log even if one sibling is a directory.
+  if [ "$action" = prune ]; then
+    for file in "$d/$pr.closed" "$d/$pr.state" "$d/$pr.jsonl.corrupt-"*; do
+      rl_regular_or_absent "$file" || rl_die 1 "prune: unexpected file type for PR #$pr; ledger preserved"
+    done
+  fi
   local rc=0
   result=$(rl_write_yield "$d" "$pr" "$state" "$closed_at") || rc=$?
   if [ "$rc" -ne 0 ]; then
-    # rc 5: the ledger's records cannot be folded into counts (unknown
-    # record version, skipped records), so it can never archive; only an
-    # explicit --discard-yield deletes it anyway. Any other failure (I/O,
-    # symlink refusal) always preserves the ledger for retry.
-    if [ "$rc" -ne 5 ]; then
+    if [ "$rc" -ne "$RL_YIELD_UNREADABLE" ]; then
       rl_die 1 "$action: could not write PR #$pr yield archive; ledger preserved"
     fi
     [ "$action" = prune ] && [ "$discard" = --discard-yield ] ||
@@ -2330,8 +2484,9 @@ rl_closed_ledger_locked() {
     printf '%s\n' "$result"
     return 0
   fi
+  at=$(rl_epoch) || return 1
+  rl_atomic_write "$d/$pr.closed" "$state $at"$'\n' || return 1
   rl_prune_files "$d" "$pr" || return 1
-  rl_atomic_write "$d/$pr.closed" "$state $(date -u +%s)"$'\n' || return 1
   case "$result" in
     'yield discarded:'*) printf 'pruned without yield: PR #%s (%s)\n' "$pr" "$state" ;;
     *) printf 'pruned: PR #%s (%s)\n' "$pr" "$state" ;;
