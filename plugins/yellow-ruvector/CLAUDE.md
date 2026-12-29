@@ -189,17 +189,19 @@ progress.
   before termination. If the initial lookup fails, the hook skips cached
   recall and refresh and prints one fixed line to stderr. Provenance
   warnings still reach the operator.
-  For an identifiable store, the hook starts the next
-  `hooks recall --top-k 5` in a detached job (bounded by
-  `RUVECTOR_RECALL_REFRESH_SECS`, 30; 0.3.3 recall loads the ONNX model,
-  1.2–2.1s warm). Before replacing the cache atomically, the worker checks
-  that the result is a recall object and the project's `.ruvector` still
-  resolves to the original directory with the same key. On failure it
-  preserves the prior cache and the refresh stamp. No refresh within
-  `RUVECTOR_RECALL_REFRESH_GAP` (60) seconds of
-  the last one (the `.refresh` stamp beside the cache), and none until
-  prewarm has verified the ONNX model, so the two never download it
-  concurrently (always run when the env selects hash). A project's first
+  When a refresh is due, the launcher writes a new `.refresh` stamp beside
+  the cache before starting the detached `hooks recall --top-k 5` job.
+  `RUVECTOR_RECALL_REFRESH_SECS` bounds the CLI call (30 seconds by default).
+  Version 0.3.3 loads the ONNX model in 1.2–2.1s warm. Before and after
+  recall, the worker checks the physical store path and key. It also
+  compares device, inode and change time for both the project's `.ruvector`
+  entry and the physical directory across this read only. A detected
+  change, failed check or invalid recall object leaves the prior cache and
+  the new launch stamp in place. Cached results can then be older than one
+  session. Only a successful refresh replaces the cache atomically.
+  `RUVECTOR_RECALL_REFRESH_GAP` (60 seconds by default) counts from launch.
+  ONNX refreshes wait until prewarm has verified the model, so the two
+  never download it concurrently. Hash mode skips this wait. A project's first
   session after the upgrade injects nothing (CLAUDE-368). Plus a jq-only embedder-provenance check:
   a `hash`-stamped store with the default (onnx-minilm) embedder, or a
   stamp-less store that already holds vectors (`ERR_LEGACY_STORE_READONLY`),

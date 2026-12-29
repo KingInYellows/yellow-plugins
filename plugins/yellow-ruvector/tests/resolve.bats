@@ -530,6 +530,57 @@ fake_install() {
   done
 }
 
+@test "recall keys require the project entry to resolve to the approved physical directory" {
+  . "$LIB"
+  stub_recall_stat "$STUBS"
+  export PATH="$STUBS:$PATH" STAT_KIND=gnu STAT_IDENTITY='5-42-2000-01-01 00:00:00.123456789 +0000'
+  store=$(cd "$WORK" && pwd -P)
+  entry="$BATS_TEST_TMPDIR/project-store"
+  ln -s "$store" "$entry"
+  expected=$(ruvector_recall_key "$store")
+  run ruvector_recall_key "$store" "$entry"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$expected" ]
+  # Both directories exist and stat always returns the same identity.
+  ln -sfn "$DATA" "$entry"
+  run ruvector_recall_key "$store" "$entry"
+  [ "$status" -ne 0 ]
+  [ -z "$output" ]
+}
+
+@test "recall observations require both entry and target with precise GNU or BSD change times" {
+  . "$LIB"
+  cat > "$STUBS/stat" <<'SH'
+#!/bin/sh
+case "$STAT_KIND $1 $2" in
+  'gnu -c %d-%i-%z') [ "$3" = -- ] && [ "$TZ" = UTC ] || exit 1; shift ;;
+  'bsd -f %d-%i-%.9Fc') ;;
+  *) exit 1 ;;
+esac
+[ "$LC_ALL" = C ] && [ "$3" = .ruvector ] && [ "$4" = "$TARGET" ] || exit 1
+printf '%s\n' "$OBSERVATION"
+SH
+  chmod +x "$STUBS/stat"
+  export PATH="$STUBS:$PATH" STAT_KIND OBSERVATION TARGET="$DATA"
+  for STAT_KIND in gnu bsd; do
+    if [ "$STAT_KIND" = gnu ]; then
+      stamp='2000-01-01 00:00:00.123456789 +0000'
+    else
+      stamp='946684800.123456789'
+    fi
+    pair="5-11-$stamp"$'\n'"5-12-$stamp"
+    OBSERVATION=$pair
+    run ruvector_recall_stat change .ruvector "$TARGET"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$pair" ]
+    for OBSERVATION in "5-11-$stamp" "${pair/123456789/123}" "$pair"$'\n'"5-13-$stamp"; do
+      run ruvector_recall_stat change .ruvector "$TARGET"
+      [ "$status" -ne 0 ]
+      [ -z "$output" ]
+    done
+  done
+}
+
 @test "recall keys require a complete birth timestamp" {
   . "$LIB"
   stub_recall_stat "$STUBS"

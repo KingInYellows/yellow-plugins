@@ -2,8 +2,8 @@
 # session-start.sh — Initialize ruvector session and load past learnings
 # NOTE: SessionStart hooks run in parallel across plugins. This hook must be independent.
 # Receives hook input as JSON on stdin. Must complete within 6 seconds.
-# Injects the semantic recall a background job saved at the previous session
-# start, then starts the next one (no model load on the critical path).
+# Injects the last successful semantic recall, then starts the next one
+# in the background (no model load on the critical path).
 set -uo pipefail
 # Note: -e omitted intentionally — hook must output allow JSON on all paths
 
@@ -125,10 +125,8 @@ finish() {
 # --- Recall: read last session's prefetch, refresh it in the background ---
 # A semantic recall loads the ONNX model (1.2-2.1s warm), which would set the
 # floor for every session start (SessionStart budget: p95 500ms). The hook
-# instead injects the recall a background job saved at the previous session
-# start (in the plugin data dir, see recall_paths) and starts a new one for the next
-# session. The query is fixed, so the saved results are one session old at
-# most; a project's first session after the upgrade gets none.
+# instead injects the last successful refresh (in the plugin data dir, see
+# recall_paths). A failed or skipped refresh can leave an older result.
 RECALL_QUERY="recent mistakes, fixes, and useful patterns for this project"
 # Results scoring under this (cosine, onnx-minilm) are noise for the fixed
 # query and are dropped; nothing is injected when none pass.
@@ -221,6 +219,11 @@ refresh_due() {
   [ -f "$RECALL_STAMP" ] || return 0
   coedit_older_than "$(coedit_mtime "$RECALL_STAMP")" "$RECALL_REFRESH_GAP"
 }
+recall_key_matches() {
+  local key
+  key=$(ruvector_recall_key "$STORE_DIR" .ruvector) || return 1
+  [ "$RECALL_CACHE" = "$RECALL_DIR/$key.json" ]
+}
 if [ -n "$RECALL_CACHE" ] && [ ! -L "$RECALL_DIR" ] && mkdir -p "$RECALL_DIR" 2>/dev/null \
    && refresh_due && ruvector_resolve_bin \
    && { [ -n "${RUVECTOR_BIN:-}" ] || ruvector_hash_selected || yellow_ruvector_model_cached; } \
@@ -230,17 +233,21 @@ if [ -n "$RECALL_CACHE" ] && [ ! -L "$RECALL_DIR" ] && mkdir -p "$RECALL_DIR" 2>
   # the cache, reduced to the fields read above, through coedit's atomic
   # write (temp file + rename, never through a symlink). Two sessions
   # starting together each refresh; the last rename wins.
-  ( out=$(run_budgeted "$RECALL_REFRESH_SECS" "${RUVECTOR_CMD[@]}" hooks recall --top-k 5 "$RECALL_QUERY" 2>/dev/null) || exit 0
+  (
+    # A rename and restore can leave the same key. Compare change times
+    # across this read only, since normal writes can also change them.
+    before=$(ruvector_recall_stat change .ruvector "$STORE_DIR") || exit 0
+    recall_key_matches || exit 0
+    out=$(run_budgeted "$RECALL_REFRESH_SECS" "${RUVECTOR_CMD[@]}" hooks recall --top-k 5 "$RECALL_QUERY" 2>/dev/null) || exit 0
     out=$(printf '%s' "$out" | jq -c '
       if type == "object" and (.results | type) == "array"
       then {version: 1, results: [.results[] | select(type == "object")
             | {type, content, score}]}
       else error("not a recall") end' 2>/dev/null) || exit 0
     [ -n "$out" ] || exit 0
-    # A remount, replacement or retargeted worktree link during recall
-    # could otherwise put another store's memories under the original key.
-    key=$(ruvector_recall_key "$STORE_DIR" .ruvector) || exit 0
-    [ "$RECALL_CACHE" = "$RECALL_DIR/$key.json" ] || exit 0
+    recall_key_matches || exit 0
+    after=$(ruvector_recall_stat change .ruvector "$STORE_DIR") || exit 0
+    [ "$before" = "$after" ] || exit 0
     printf '%s\n' "$out" | coedit_write_atomic "$RECALL_CACHE"
   ) </dev/null >/dev/null 2>&1 &
   # Lease the install for the job, so a prune cannot remove it mid-recall.

@@ -352,32 +352,49 @@ run_budgeted() {
   return "$rc"
 }
 
+# ruvector_recall_stat birth <store> | change <project-entry> <store>
+# Preserve each path's device, inode and nanosecond timestamp. Without -L
+# the first change record describes the worktree link itself, when present.
+ruvector_recall_stat() {
+  local gnu bsd records pattern line count=0
+  case "${1:-}:$#" in
+    birth:2) gnu=%w bsd=%.9FB ;;
+    change:3) gnu=%z bsd=%.9Fc ;;
+    *) return 1 ;;
+  esac
+  shift
+  # GNU and uutils stat both retain nanoseconds in %w. On Ubuntu 26.04
+  # uutils rounds %.9W to seconds. An unavailable birth time prints "-".
+  # Give the watcher the utility's PID directly. Without pgrep, timing a
+  # shell function around these calls would leave a stalled child running.
+  if records=$(LC_ALL=C TZ=UTC run_budgeted 0.2 stat -c "%d-%i-$gnu" -- "$@" 2>/dev/null); then
+    pattern='^[0-9]+-[0-9]+-[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])'
+    pattern+=' ([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\.[0-9]{9} \+0000$'
+  else
+    case $? in 124|137|143) return 1 ;; esac
+    records=$(LC_ALL=C run_budgeted 0.2 stat -f "%d-%i-$bsd" "$@" 2>/dev/null) || return 1
+    pattern='^[0-9]+-[0-9]+-[1-9][0-9]*\.[0-9]{9}$'
+  fi
+  while IFS= read -r line; do
+    [[ "$line" =~ $pattern ]] || return 1
+    count=$((count + 1))
+  done <<< "$records"
+  [ "$count" -eq "$#" ] || return 1
+  printf '%s' "$records"
+}
+
 # ruvector_recall_key <physical-store-dir> [project-store-entry]
-# The project's .ruvector may be a validated worktree link. It must still
-# point to the original physical directory when the refresh finishes.
-# The store directory can be deleted and recreated at the same path and
-# even reuse the same inode. Its birth time survives ordinary store writes.
+# Recreating a directory can reuse its inode. Its birth time survives
+# ordinary store writes, so use it for the persistent key.
 ruvector_recall_key() {
-  local identity path_sum gnu_identity physical
+  local identity path_sum physical
   # A trailing slash or /. makes -L follow a directory link. Accept only
   # the physical directory coedit_store_dir already resolved for this store.
   [ ! -L "$1" ] || return 1
   physical=$(CDPATH='' cd -P -- "${2:-$1}" 2>/dev/null && pwd -P) || return 1
   [ "$physical" = "$1" ] || return 1
-  # GNU and uutils stat both retain nanoseconds in %w. On Ubuntu 26.04
-  # uutils rounds %.9W to seconds. An unavailable birth time prints "-".
-  # Give the watcher the utility's PID directly. Without pgrep, timing a
-  # shell function around these calls would leave a stalled child running.
-  if identity=$(LC_ALL=C TZ=UTC run_budgeted 0.2 stat -c '%d-%i-%w' -- "$1" 2>/dev/null); then
-    gnu_identity='^[0-9]+-[0-9]+-[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])'
-    gnu_identity+=' ([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\.[0-9]{9} \+0000$'
-    [[ "$identity" =~ $gnu_identity ]] || return 1
-    identity=${identity//[ :+]/-}
-  else
-    case $? in 124|137|143) return 1 ;; esac
-    identity=$(LC_ALL=C run_budgeted 0.2 stat -f '%d-%i-%.9FB' "$1" 2>/dev/null) || return 1
-    [[ "$identity" =~ ^[0-9]+-[0-9]+-[1-9][0-9]*\.[0-9]{9}$ ]] || return 1
-  fi
+  identity=$(ruvector_recall_stat birth "$1") || return 1
+  identity=${identity//[ :+]/-}
   # cksum reports a 32-bit CRC and the input byte count. Use the C locale
   # so Bash counts bytes even when the physical path contains UTF-8.
   local LC_ALL=C

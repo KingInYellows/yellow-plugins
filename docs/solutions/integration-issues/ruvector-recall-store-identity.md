@@ -23,11 +23,21 @@ changes before the CLI reads it, the result can contain the replacement's
 memories. Restoring the original store then exposes those memories on its next
 cache hit.
 
-Before saving the result, the worker resolves the project's `.ruvector` again.
-The path must still point to the original physical directory and the complete
-key must still match. Comparing the old directory alone would miss a worktree
-link that now points elsewhere. A failed check leaves the original cache and the
-refresh stamp intact.
+When a refresh is due, the launcher replaces the `.refresh` stamp before
+starting the worker. A failed worker check leaves the prior cache and the new
+launch stamp in place. The normal 60-second retry interval starts at launch.
+
+Before and after the CLI runs, the worker requires the original physical path
+and complete cache key. It also compares the device, inode and change time of
+both the project's `.ruvector` entry and the physical store directory.
+Inspecting the link itself catches a rename and restore that leaves the target
+unchanged when the filesystem records a new change time. A concurrent write that
+adds or removes a directory entry can also discard one refresh. These
+observations never enter the persistent key.
+
+The checks sample the filesystem. They cannot detect a temporary swap that
+leaves identical metadata, for example on a filesystem with coarse timestamps. A
+change can also occur between the final check and the atomic cache rename.
 
 ## What distinguishes stores
 
@@ -65,9 +75,11 @@ each new identity, the first read should be empty even with a warm prior cache.
 The next read should see the new data. This second check catches accidental
 reuse of the prior refresh stamp.
 
-For the detached worker, swap the store while a fake recall is running, wait for
-the worker to finish, then compare the prior cache byte for byte. Repeat with a
-linked worktree and replace only the link.
+For the detached worker, swap the store while a fake recall is running. Try
+leaving it swapped and restoring it before the CLI returns. Repeat with a linked
+worktree and replace only the link. When a change is detected, compare the prior
+cache byte for byte. A failed key lookup after a successful CLI read should also
+keep the old cache and the stamp seen at launch.
 
 When the initial key lookup fails for a validated store,
 `plugins/yellow-ruvector/hooks/scripts/session-start.sh` returns allow JSON,
