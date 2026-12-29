@@ -386,10 +386,20 @@ drifts, the generated Codex copy included.
   (`Part of` or `Closes <ISSUE-ID>`) taken from the branch name, unless the
   caller settles it with `--linear-line`; the rule lives in yellow-linear's
   `linear-workflows` skill and needs no yellow-linear install.
+  Since 2.3.0, `--linear-line <branch> part-of|closes <ISSUE-ID>` selects
+  the line and `--linear-line <branch> none` suppresses it. `none` takes no
+  ID. Validation runs before the audit on the named feature branch.
 - **`/flow:work` resume lines** — `smart-submit` copies the `Flow-Work-Step`
-  trailers of the commit it rewrites to the end of the new message;
-  `tests/integration/smart-submit-resume-trailers.test.ts` runs that block and
-  reads the result with yellow-core's resume helper.
+  trailers of the commit it rewrites to the end of the new message.
+  `tests/integration/smart-submit-resume-trailers.test.ts` runs the copy step
+  and reads the result with yellow-core's resume helper.
+  By default, `gt-amend` keeps the message with `gt commit amend --no-edit`.
+  When the user requests a replacement, the skill uses `gt commit amend -m`
+  and asks to preserve the Linear line. It does not copy the resume trailers.
+  Include each one in the replacement. Use `--no-submit` to inspect the
+  resulting commit before submission.
+  The [README](README.md) covers empty branches, custom separators and
+  manual submission of existing commits with `.graphite.yml` settings.
 
 ### MCP Tool Integration
 

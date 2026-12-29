@@ -74,6 +74,124 @@ reported, never silently resolved.
 Each is a thin wrapper over a skill with a distinct name, matching the `/plan:status` →
 `plan-status` pattern used elsewhere in this marketplace.
 
+### Choosing a Linear line
+
+Since github-workflow 0.8.0, `--linear-line` records a choice already made
+for the current feature branch, as in `/flow:work`. These are alternatives.
+
+```text
+/github-stack:submit --linear-line feat/ENG-123-login part-of ENG-123
+/github-stack:submit --linear-line feat/ENG-123-login closes ENG-123
+/github-stack:submit --linear-line feat/ENG-123-login none
+```
+
+`part-of` writes `Part of ENG-123`, `closes` writes `Closes ENG-123`, and
+`none` takes no ID and adds no line. Without the option there is no automatic
+Linear line. The skill checks the exact branch name, excludes trunk and
+checks IDs against `^[A-Z]{2,7}-[0-9]{1,6}$` before registration or staging.
+Older versions may ignore the option. The check runs once, so keep the
+checkout on that branch throughout and verify the resulting commit.
+
+### When all changes are already committed
+
+`/github-stack:submit` exits on a clean checkout. To submit existing commits
+without creating a new one, run `/stack:status` first. Continue only on
+`READY_GITHUB`. Confirm the target repository, branch, tip, intended PRs and
+expected Linear line or omission. Use the installed github-workflow adapter
+`node "$plugin_root/lib/github-stack-runtime.js"` with the operations below,
+where `plugin_root` points to that plugin.
+
+**Verify the destination before registration or submission.** Use a dedicated
+shell on a host with working GitHub GraphQL access. The provider status alone
+cannot establish this.
+[A blocked cloud session](../../docs/stacked-prs-native-migration.md) pushed the
+branches but opened no PRs. Replace the three sample values with the approved
+GitHub.com owner, repository and remote name. Set `expected` from the approved
+destination. For SSH use `git@github.com:$owner/$repository.git` inside double
+quotes. Use a private shell with tracing off. Never paste remote URLs from the
+checkout into a chat or log. Keep the same environment for the adapter calls.
+
+```sh
+owner=example
+repository=project
+remote=origin
+export GH_HOST=github.com GH_REPO="github.com/$owner/$repository"
+expected="https://github.com/$owner/$repository.git"
+actual_fetch=$(git remote get-url --all "$remote" 2>/dev/null) &&
+actual_push=$(git remote get-url --push --all "$remote" 2>/dev/null) &&
+[ "$actual_fetch" = "$expected" ] && [ "$actual_push" = "$expected" ] &&
+gh api graphql --hostname github.com -f owner="$owner" -f name="$repository" \
+  -f query='query($owner:String!, $name:String!) { repository(owner:$owner, name:$name) { nameWithOwner url } }' \
+  --jq '.data.repository'
+```
+
+Require a successful command and the expected GraphQL repository. This example
+requires one matching [fetch and push URL](https://git-scm.com/docs/git-remote)
+each. If the command fails or prints no repository, stop.
+
+For an SSH URL, also verify where SSH will connect from that shell. Check
+the effective SSH host, user and port, including any host aliases. Git
+can override the SSH command through `core.sshCommand`, `GIT_SSH` or
+`GIT_SSH_COMMAND`. A matching URL and GraphQL result alone cannot verify
+that destination. If you cannot confirm the effective connection, stop
+before registration or submission.
+
+Stop on a fork mismatch, extra push destination, blocked query or other
+uncertainty. Record the remote name, credential-free destinations and API
+repository with the approved scope. Close the shell when finished.
+
+1. Run `view`. On `SUCCESS`, skip to step 3. For `NOT_IN_STACK`, first rule out
+   Graphite ownership. If ownership is unclear or a branch depends on another
+   PR, stop and consult the
+   [migration guide](../../docs/stacked-prs-native-migration.md). For any other
+   result, report `status` and `recoveryAction` and stop.
+2. Only for an unregistered independent feature branch, confirm the trunk
+   from the remote default branch. **Before registering**, check GitHub for
+   PRs from this exact repository and branch, including closed and merged
+   PRs. Continue only if there is no PR or the expected open PR targets the
+   intended repository and trunk. Stop on incomplete or ambiguous results.
+   Repeat the destination checks immediately before registration.
+   Run `init --base "<trunk>" --branch "<current-branch>"`. Require
+   `SUCCESS` from both `init` and a fresh `view` before continuing. A later
+   stop leaves this local registration in place. Repeat the checks in step 3
+   on every retry.
+3. **Check the whole stack.** Submission runs `gh stack submit --auto`. Compare
+   every branch name and local head SHA in `view` with the approved branches and
+   commits. Record the repository, trunk, current branch and ordered list of
+   layers. For each layer, set `branch` to its exact name from `view`.
+   - Check the verified remote even when there is no PR. Run
+     `git ls-remote --refs --exit-code "${remote:?}" "refs/heads/${branch:?}"`.
+     Record one exact ref name and its full object ID, or record absence on
+     [exit 2](https://git-scm.com/docs/git-ls-remote) with no output. Stop on
+     any other error or ambiguous result. For an existing branch, require the
+     remote tip to equal or be an ancestor of the approved local tip. **Stop on
+     a non-fast-forward update**, even if a rewrite was approved. The adapter
+     cannot require the remote tip to equal a specific ID at write time.
+   - Confirm there is no PR or identify the expected open PR on GitHub. Check
+     the exact head and base repositories and branches against the approved
+     layer. Record the PR number, head SHA and draft flag. Stop if the target is
+     wrong, the PR is closed or merged, its head disagrees with the remote, or
+     any layer is outside scope. Stop on incomplete, ambiguous or truncated
+     results.
+4. Choose `submit --remote "${remote:?}"` for new draft PRs. The form
+   `submit --open --remote "${remote:?}"` also marks existing drafts ready for
+   review. Use it only when every affected PR should be ready. If the intended
+   draft states cannot be achieved together, stop.
+5. **After any confirmation, immediately before submitting**, repeat the
+   destination checks, including SSH routing, with the approved values. Run
+   `view` again and require a complete `SUCCESS` result. Compare the current
+   branch, trunk, ordered layers and every local head SHA with the approved
+   snapshot from step 3. Repeat the remote ref and PR checks for every layer.
+   Compare the remote name, URLs, API repository, each ref's presence and full
+   ID, and each PR's identity, target, state and draft flag. Stop if anything
+   changed or cannot be verified. These reads leave a race before the write. If
+   another writer can move a branch during submission, coordinate first. Confirm
+   the revised scope before trying again.
+6. Run the chosen operation with the verified `--remote`. Check the JSON
+   status, PR heads and draft states. For `INCOMPLETE` or any other failure,
+   inspect the reported recovery action and remote state before a retry. The
+   adapter can exit zero on failure.
+
 ## Hooks
 
 Two safety hooks (independent copies of `gt-workflow`'s, not a shared runtime
