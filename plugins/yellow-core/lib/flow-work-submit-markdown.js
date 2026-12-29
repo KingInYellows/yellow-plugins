@@ -465,7 +465,7 @@ function paragraphEnd(lines, start, state, depth) {
   if (blockLine(lines[start], state.paragraph)) return end;
   const column = itemColumn(state);
   while (end < lines.length) {
-    prepareLine(lines, end, state);
+    prepareLine(lines, end, state, depth);
     if (startsNewBlock(lines[end], depth, column, state)) break;
     end++;
   }
@@ -495,18 +495,28 @@ function expandIndent(line) {
   return expanded + line.slice(prefix.length);
 }
 
+function mayStartItem(content, continuing, sibling) {
+  return !continuing || sibling || interruptsParagraph(content, 0);
+}
+
 // List content columns survive blank lines. Four spaces can be a nested
 // item's definition, while four more spaces are still literal code.
-function listContent(line, columns) {
+function listContent(line, columns, continuing) {
   if (blank(line)) return ['', line];
   const indent = /^ */.exec(line)[0].length;
-  while (columns.length && columns.at(-1) > indent) columns.pop();
+  // A sibling may have any number. A new ordered list cannot interrupt
+  // prose unless it starts at one, so leave other markers in the text.
+  const sibling = columns.at(-1) > indent;
+  while (columns.at(-1) > indent) columns.pop();
   const base = columns.at(-1) || 0;
   const content = line.slice(base);
   // Each marker in "- - Item" starts its own list. Preserve both
   // columns so a later outdent can return to the enclosing item.
   const item = / {0,3}(?:[-+*]|\d{1,9}[.)])(?: {1,4}(?! )| )/y;
-  if (inParagraph(content, false)) {
+  if (
+    inParagraph(content, false) &&
+    mayStartItem(content, continuing, sibling)
+  ) {
     while (item.test(content)) columns.push(base + item.lastIndex);
   }
   const width = (columns.at(-1) || 0) - base;
@@ -515,12 +525,12 @@ function listContent(line, columns) {
 
 // A quote can contain a list and vice versa. Walk alternating markers
 // while keeping each quote's indentation separate from its parent.
-function containerContent(line, levels) {
+function containerContent(line, levels, paragraphDepth) {
   let rest = expandIndent(line);
   let prefix = '';
   for (let depth = 0; ; depth++) {
     const columns = (levels[depth] ??= []);
-    const [items, inner] = listContent(rest, columns);
+    const [items, inner] = listContent(rest, columns, depth === paragraphDepth);
     const quote = /^ {0,3}> ?/.exec(inner);
     if (items || !quote) levels.length = depth + 1;
     prefix += items;
@@ -552,9 +562,9 @@ function hiddenByExample(lines) {
 // Measure indentation before deciding whether a line continues the
 // paragraph. A new item seen in lookahead becomes the next block's
 // first line, so never consume its list markers twice.
-function prepareLine(lines, index, state) {
+function prepareLine(lines, index, state, paragraphDepth = -1) {
   if (state.prepared === index || inLiteralBlock(state)) return;
-  lines[index] = containerContent(lines[index], state.levels);
+  lines[index] = containerContent(lines[index], state.levels, paragraphDepth);
   state.prepared = index;
 }
 
