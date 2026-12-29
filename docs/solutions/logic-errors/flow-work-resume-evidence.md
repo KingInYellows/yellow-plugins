@@ -41,12 +41,20 @@ reader selects messages containing the literal key and parses them with
 directory or an inherited command-line setting from rewriting a step. A failed
 configuration read stops the scan.
 
+Git also uses configured names to decide whether a final paragraph containing
+prose qualifies as a trailer block. Removing `trailer.refs.key=Refs` can hide a
+literal step beside `Refs:` and a line of prose. Register each name and
+effective output token with the inert `where=end` setting in the isolated
+parser. Git can recognize the paragraph without rewriting stored names or
+running a configured trailer command.
+
 The isolated parser needs the configured comment marker as well as the
 separators. With `core.commentChar` set to `;`, a retained `;` comment after a
 step can make that step disappear if the parser defaults to `#`. Replay only
 `core.commentChar` and `core.commentString` in their original order. Git before
 2.45 ignores `core.commentString`, while newer Git treats the two names as
-aliases.
+aliases. Strict UTF-8 decoding accepts a literal U+FFFD marker and stops the
+scan if the configuration contains malformed bytes.
 
 The reader asks Git to parse the trailer block, giving it a colon alongside the
 configured separators for that process. A separator in any capitalization of the

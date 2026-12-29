@@ -666,6 +666,57 @@ describe('committed-steps (CLAUDE-384)', () => {
     expect(result).toMatchObject({ status: 'OK', steps: [1] });
   });
 
+  it.each([':', 'W%'])(
+    'recognizes configured trailer names in mixed paragraphs with separators %s',
+    (separators) => {
+      sh('git', ['switch', '-qc', 'feat/x']);
+      sh('git', ['config', 'trailer.separators', separators]);
+      sh('git', ['config', 'trailer.link.key', 'Refs: ']);
+      const args = ['committed-steps', '--plan', PLAN];
+      const step = separators === ':' ? 'Flow-Work-Step:' : 'flow-work-stepW';
+      commit(`feat: task\n\n${step} ${PLAN}#1\nRefs: issue\nMore detail.`, 'a');
+      commit(`feat: task\n\n${step} ${PLAN}#2\nlink: issue\nMore detail.`, 'b');
+      commit(
+        `feat: prose\n\n${step} ${PLAN}#3\nOther: issue\nMore detail.`,
+        'c'
+      );
+      expect(cli(args)).toMatchObject({ status: 'OK', steps: [1, 2] });
+    }
+  );
+
+  it('keeps literal keys in mixed trailer blocks without invoking configured helpers', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    commit(
+      `feat: task\n\nFlow-Work-Step: ${PLAN}#1\nfws: ${PLAN}#2\nRefs: issue\nMore detail.`,
+      'a'
+    );
+    sh('git', ['config', 'trailer.refs.key', 'Refs']);
+    sh('git', ['config', 'trailer.flow-work-step.key', 'Other']);
+    sh('git', ['config', 'trailer.fws.key', 'Flow-Work-Step']);
+    sh('git', ['config', 'trailer.refs.cmd', 'echo ran > helper-ran']);
+    expect(cli(['committed-steps', '--plan', PLAN])).toMatchObject({
+      status: 'OK',
+      steps: [1],
+    });
+    expect(existsSync(join(repo, 'helper-ran'))).toBe(false);
+  });
+
+  it('distinguishes a literal U+FFFD comment marker from invalid UTF-8', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    sh('git', ['config', 'commit.cleanup', 'verbatim']);
+    sh('git', ['config', 'core.commentString', '\ufffd']);
+    commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1\n\ufffd retained`, 'a');
+    const args = ['committed-steps', '--plan', PLAN];
+    const native = cli(args);
+    expect(native.status).toBe('OK');
+    sh('git', ['config', 'trailer.other.key', 'Other']);
+    expect(cli(args)).toEqual(native);
+    interceptGit('^core', "printf 'core.commentstring\\n\\377\\000'; exit 0");
+    const result = cli(args);
+    expect(result.status).toBe('ERROR');
+    expect(result.steps).toBeUndefined();
+  });
+
   it('keeps the Git comment marker when a trailer alias forces isolated parsing', () => {
     sh('git', ['switch', '-qc', 'feat/x']);
     sh('git', ['config', 'commit.cleanup', 'verbatim']);

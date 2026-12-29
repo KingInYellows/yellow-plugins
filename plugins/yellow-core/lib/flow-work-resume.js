@@ -72,7 +72,7 @@ function run(cmd, args, opts = {}) {
     missing: Boolean(result.error && result.error.code === 'ENOENT'),
     status: result.status,
     stdout: result.stdout || '',
-    stderr: (result.stderr || '').trim(),
+    stderr: (result.stderr || '').toString().trim(),
   };
 }
 
@@ -442,9 +442,18 @@ function trailerLog(range, separators, cwd) {
 
 function trailerConfig(args, cwd) {
   // GIT_CONFIG redirects git config alone. Read the same settings as git log.
-  return git(['config', ...args], cwd, {
+  const result = git(['config', ...args], cwd, {
+    encoding: 'buffer',
     env: { ...process.env, GIT_CONFIG: undefined },
   });
+  try {
+    // A literal U+FFFD in a marker is valid. Detect bad bytes before
+    // decoding can turn them into the same character.
+    const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+    return { ...result, stdout: decoder.decode(result.stdout) };
+  } catch {
+    return { ok: false, stderr: 'invalid Git configuration encoding' };
+  }
 }
 
 function readTrailers({ head, base, baseOid }, cwd) {
@@ -467,46 +476,69 @@ function scanTrailers(range, configured, cwd) {
   const usable = [...configured]
     .filter((char) => !key.includes(char.toLowerCase()))
     .join('');
-  if (usable === configured) {
-    // Git formats the key before filtering it. Even an alias with an
-    // unrelated name can turn its own trailer into a Flow-Work-Step.
-    const aliases = trailerConfig(
-      ['--name-only', '--get-regexp', '^trailer\\..*\\.key$'],
-      cwd
-    );
-    if (aliases.status === 1 && !aliases.stderr)
-      return trailerLog(range, `:${usable}`, cwd);
-    if (!aliases.ok || aliases.stderr)
-      return { error: 'cannot read Git trailer aliases' };
+  const options = trailerOptions(cwd);
+  if (!options) return { error: 'cannot read Git trailer aliases' };
+  if (usable === configured && !options.length)
+    return trailerLog(range, `:${usable}`, cwd);
+  return scanStepBlocks(range, configured, usable, options, cwd);
+}
+
+function configEntries(pattern, cwd) {
+  const config = trailerConfig(['--null', '--get-regexp', pattern], cwd);
+  if (config.stderr) return null;
+  if (config.status === 1 && !config.stdout) return [];
+  if (!config.ok || !config.stdout.endsWith('\0')) return null;
+  return config.stdout.slice(0, -1).split('\0');
+}
+
+// Git recognizes mixed prose and trailers when a configured token is
+// present. Register the name and the effective output key with an inert
+// placement setting. Never replay a key rewrite or a helper command.
+function trailerOptions(cwd) {
+  const entries = configEntries(
+    '^trailer\\..*\\.(key|where|ifexists|ifmissing|cmd|command)$',
+    cwd
+  );
+  if (!entries) return null;
+  const keys = new Map();
+  for (const entry of entries) {
+    const setting = /^trailer\.(.+)\.([a-z]+)\n([\s\S]*)$/.exec(entry);
+    if (!setting) return null;
+    const name = setting[1].toLowerCase();
+    if (setting[2] === 'key') keys.set(name, setting[3]);
+    else if (!keys.has(name)) keys.set(name, '');
   }
-  return scanStepBlocks(range, configured, usable, cwd);
+  return recognitionOptions(keys);
+}
+
+function recognitionOptions(keys) {
+  const names = new Set();
+  for (const value of [...keys.keys(), ...keys.values()]) {
+    const token = /^[a-z0-9-]+/i.exec(value);
+    if (token) names.add(token[0].toLowerCase());
+  }
+  return [...names].flatMap((name) => ['-c', `trailer.${name}.where=end`]);
 }
 
 // Replay just the comment settings in Git's configuration order. Git
 // before 2.45 ignores commentString, while newer Git treats the names
 // as aliases. Let the same Git that reads the log choose its marker.
 function commentOptions(cwd) {
-  const config = trailerConfig(
-    ['--null', '--get-regexp', '^core\\.comment(char|string)$'],
-    cwd
-  );
-  if (config.stderr) return null;
-  if (config.status === 1 && !config.stdout) return [];
-  if (!config.ok || !config.stdout.endsWith('\0')) return null;
+  const entries = configEntries('^core\\.comment(char|string)$', cwd);
+  if (!entries) return null;
   const options = [];
-  for (const entry of config.stdout.slice(0, -1).split('\0')) {
-    const setting = /^(core\.comment(?:char|string))\n([^\r\n\ufffd]+)$/.exec(
-      entry
-    );
+  for (const entry of entries) {
+    const setting = /^(core\.comment(?:char|string))\n([^\r\n]+)$/.exec(entry);
     if (!setting) return null;
     options.push('-c', `${setting[1]}=${setting[2]}`);
   }
   return options;
 }
 
-function scanStepBlocks(range, configured, usable, cwd) {
+function scanStepBlocks(range, configured, usable, trailers, cwd) {
   const comments = commentOptions(cwd);
   if (!comments) return { error: 'cannot read Git comment marker' };
+  const options = [...comments, ...trailers];
   // Git decides whether a whole paragraph is a trailer block before it
   // filters keys. Two partial scans can both miss a block with mixed keys.
   const log = git(
@@ -529,7 +561,7 @@ function scanStepBlocks(range, configured, usable, cwd) {
   const values = [];
   for (const message of log.stdout.split('\0')) {
     if (!message) continue;
-    const result = parseStepBlock(message, configured, usable, comments, cwd);
+    const result = parseStepBlock(message, configured, usable, options, cwd);
     if (result.error) return result;
     for (const value of result.values) values.push(value);
   }
@@ -552,7 +584,7 @@ function normalizeField(field, configured, usable) {
   return field;
 }
 
-function parseStepBlock(message, configured, usable, comments, cwd) {
+function parseStepBlock(message, configured, usable, options, cwd) {
   const input =
     configured === usable
       ? message
@@ -563,7 +595,7 @@ function parseStepBlock(message, configured, usable, comments, cwd) {
   // shared Git directory, user, system or inherited command line.
   const parsed = git(
     [
-      ...comments,
+      ...options,
       '-c',
       `trailer.separators=:${usable}`,
       'interpret-trailers',
