@@ -13,21 +13,22 @@ function columns(prefix, width = 0) {
 
 const THEMATIC_BREAK = /^([*_-])(?:[ \t]*\1){2,}[ \t]*$/;
 
+// An empty list item or a number other than 1 cannot interrupt prose.
+function needsParagraphBreak(item, text) {
+  return (
+    item[0] === text || (/^\d/.test(item[1]) && parseInt(item[1], 10) !== 1)
+  );
+}
+
 function listMarker(text, inParagraph, uncertainTable = false) {
   const item = /^([-+*]|\d{1,9}[.)])([ \t]+|$)/.exec(text);
   if (!item || (!inParagraph && !uncertainTable)) return item;
-  // An empty list item or a number other than 1 cannot interrupt prose.
-  if (
-    item[0] === text ||
-    (/^\d/.test(item[1]) && parseInt(item[1], 10) !== 1)
-  ) {
-    if (uncertainTable)
-      throw new Error(
-        'insert a blank line before the list after the possible table.'
-      );
-    return null;
-  }
-  return item;
+  if (!needsParagraphBreak(item, text)) return item;
+  if (uncertainTable)
+    throw new Error(
+      'insert a blank line before the list after the possible table.'
+    );
+  return null;
 }
 
 // Inline tags and autolinks can continue a paragraph. Block tags can
@@ -86,28 +87,44 @@ function tableCells(text) {
   return text.replace(/^[ \t]*\||\|[ \t]*$/g, '').split(/(?<!\\)\|/);
 }
 
+// A renderer can drop padding at just one outer pipe. Include that
+// intermediate width as well as the raw and fully trimmed counts.
+function matchesHeader(width, { columns = 1, trimmedColumns = 1 }) {
+  return width >= trimmedColumns && width <= columns;
+}
+
 // Renderers disagree about pipe-less single columns, whitespace-only
 // edge cells and vertical tabs or form feeds in a delimiter. Keep that
 // uncertainty until it would change whether a list can interrupt prose.
 function tableStart(text, previous) {
-  if (!previous?.prose || !/^[|:-]/.test(text)) return null;
   const row = text.replace(/[\v\f]/g, ' ');
+  if (!/^[ \t]*[|:-]/.test(row)) return null;
   const cells = tableCells(row);
-  const { columns: count, trimmedColumns } = previous;
-  if (![count ?? 1, trimmedColumns].includes(cells.length)) return null;
+  if (!matchesHeader(cells.length, previous)) return null;
   if (!cells.every((cell) => /^[ \t]*:?-+:?[ \t]*$/.test(cell))) return null;
   return {
     table: true,
-    uncertain: !count || count !== trimmedColumns || row !== text,
+    uncertain:
+      !previous.columns ||
+      previous.indented ||
+      previous.columns !== previous.trimmedColumns ||
+      row !== text,
   };
 }
 
 function paragraphContext(text, previous) {
   if (!paragraphText(text)) return null;
-  const table = previous?.table ? previous : tableStart(text, previous);
-  if (table) return table;
-  // A table header can immediately follow prose. Keep the paragraph's
-  // reference context, but count columns on the most recent line only.
+  if (previous?.table) return previous;
+  if (previous?.prose) {
+    const table = tableStart(text, previous);
+    if (table) return table;
+  }
+  return paragraphLine(text, previous);
+}
+
+// Count only the line immediately above the delimiter. Four spaces can
+// continue prose, but renderers disagree on using that line as a header.
+function paragraphLine(text, previous, indented = false) {
   const reference = previous?.prose
     ? previous.possibleReference
     : text.startsWith('[');
@@ -115,6 +132,7 @@ function paragraphContext(text, previous) {
   if (!text.includes('|')) return start;
   return {
     ...start,
+    indented,
     columns: tableCells(text).length,
     trimmedColumns: tableCells(text.trim()).length,
   };
@@ -150,7 +168,9 @@ function listContent(text, indent, state) {
   // Four spaces can continue a reference or prose, or start indented
   // code. None can open a fence here.
   if (indent > margins.at(-1) + 3) {
-    if (!state.previous?.prose) state.previous = null;
+    state.previous = state.previous?.prose
+      ? paragraphLine(text, state.previous, true)
+      : null;
     return null;
   }
   // A setext underline ends the paragraph. A following list may start

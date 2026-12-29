@@ -70,18 +70,19 @@ After a blank line, a table or a blockquote with a lazy continuation, an ordered
 list can start at two. A fence inside that list ends when the text returns to
 column one. A second fence there can protect a literal marker example. A table
 header can directly follow prose, so compare the delimiter row with the line
-immediately above it. Missing the table can make the scanner treat the list's
+immediately above it. Even a four-space continuation replaces the preceding line
+as the possible header. Missing the table can make the scanner treat the list's
 closing fence as an opener and expose that second example to edits. A table row
 followed by dashes is distinct from a heading after the table.
 
 Use only ASCII spaces and tabs as padding in the delimiter row. A nonbreaking
 space beside a pipe keeps the row in the paragraph. That changes whether
 `2. ~~~sh` can open a list and whether the next indented fence opens or closes
-an example. Renderers can disagree about a one-column header without a pipe,
-whitespace around the outer pipes of a header, or vertical tabs and form feeds
-around delimiter cells. If the following list depends on that distinction,
-preview stops. Inserting a blank line before the list makes the boundary
-explicit.
+an example. Renderers can disagree about an indented header, a one-column header
+without a pipe or padding at either outer pipe. Even a vertical tab or form feed
+before the first dash can make GitHub render a table where another renderer
+shows prose. If the following list depends on that distinction, preview stops.
+Inserting a blank line before the list makes the boundary explicit.
 
 If a different raw closing tag appears on an earlier line than the expected
 closer, preview stops. For example, after `<pre>` followed by `</script>`,

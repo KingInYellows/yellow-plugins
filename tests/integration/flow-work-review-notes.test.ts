@@ -655,12 +655,15 @@ describe('flow-work-review-notes', () => {
     '--- | ---\u2028',
     '\u3000| --- | --- |',
     '| --- | --- |\u00a0',
-  ])('keeps fenced human notes when %j is part of the paragraph', (row) => {
+    '\t\f--- | ---',
+    '    continued\n--- | ---',
+    '\tName | Link | Extra\n--- | ---',
+  ])('keeps fenced human notes when %j is part of the paragraph', (tail) => {
     // The numbered line is prose. The indented fence opens the example.
     const example = [
       'Intro',
       'Name | Link',
-      row,
+      tail,
       '2. ~~~sh',
       '   echo ok',
       '   ~~~',
@@ -703,6 +706,12 @@ describe('flow-work-review-notes', () => {
     ['Name', '| --- |'],
     ['Name | Link |\u00a0', '--- | ---'],
     ['Name | Link', '---\v| ---'],
+    ['Name | Link', '\v--- | ---'],
+    ['Name | Link', '\f--- | ---'],
+    ['Name | Link', ' \f\t\v| :--- | ---: |'],
+    ['\v| Name | Link |\f', '--- | --- | ---'],
+    ['    Name | Link', '--- | ---'],
+    ['Name | Link\n\tName | Link', '--- | ---'],
   ])(
     'stops when %j and %j give the following list two possible fence margins',
     (header, row) => {
