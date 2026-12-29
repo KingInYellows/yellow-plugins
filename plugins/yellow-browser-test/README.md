@@ -43,10 +43,16 @@ flows, exploratory testing, and bug reporting.
 
 ## Interrupted issue filing
 
-If a retry reports `test-reports/issues-filed.lock.guard`, first confirm that
-no session is filing issues. Remove only the empty guard directory with
-`rmdir test-reports/issues-filed.lock.guard` and retry. The next run checks
-the lock owner again. Keep `issues-filed.json` to avoid duplicate issues.
+An empty `test-reports/issues-filed.lock.guard` directory can belong to a
+live recovery attempt even when the filing PID is dead. Wait for **all**
+filing and recovery attempts to finish. Prevent new attempts during cleanup.
+If you cannot ensure both conditions, leave the guard alone.
+
+If the guard is still present, check that it is an empty directory. Leave
+files, links and nonempty directories untouched and investigate. Only then
+use `rmdir test-reports/issues-filed.lock.guard` on an abandoned empty guard.
+Keep the lock and `issues-filed.json`. Retry from one session only. The
+script checks the filing lock owner again before takeover.
 
 ## Limitations
 

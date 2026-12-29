@@ -205,37 +205,47 @@ function takeLock() {
 
 // Remove a dead session's lock. Only the holder of the guard may, and it checks
 // the lock again first, so it can't remove one that was taken meanwhile.
-function clearDeadLock() {
+function takeOverDeadLock() {
   const guard = `${LOCK}.guard`;
   try {
     fs.mkdirSync(guard);
   } catch (error) {
-    if (error.code === 'EEXIST') {
+    if (error.code !== 'EEXIST') {
+      fail(`Cannot create ${guard}: ${error.message}. No issues were created.`);
+    }
+    const entry = fs.lstatSync(guard, { throwIfNoEntry: false });
+    if (entry && !entry.isDirectory()) {
       fail(
-        `Cannot take over ${LOCK} while ${guard} exists. No issues were created. Only if no session is filing issues, remove the empty guard directory and try again.`
+        `${guard} is not a directory. Leave it in place and investigate. No issues were created.`
       );
     }
-    return;
+    // Another clearer may have removed the dead lock already. Retry the
+    // exclusive create without disturbing that session's guard.
+    if (takeLock()) return true;
+    if (!entry || !lockIsDead()) return false;
+    fail(
+      `Cannot take over ${LOCK} while ${guard} exists. No issues were created. ` +
+        'An empty guard or dead filing PID does not prove recovery is idle. ' +
+        'Wait for all filing and recovery attempts to finish and prevent new attempts during cleanup. ' +
+        'See the README before removing any guard. Retry from one session only.'
+    );
   }
   try {
     if (lockIsDead()) fs.rmSync(LOCK, { force: true });
   } finally {
     fs.rmdirSync(guard);
   }
+  return takeLock();
 }
 
 // Two sessions must not file the same draft, so one holds the lock from reading
 // the record to writing it. A killed session leaves its lock behind. Its last
 // draft stays marked as unconfirmed, so taking that lock over sends nothing twice.
 function lockFiled() {
-  let locked = takeLock();
-  if (!locked && lockIsDead()) {
-    clearDeadLock();
-    locked = takeLock();
-  }
+  const locked = takeLock() || (lockIsDead() && takeOverDeadLock());
   if (!locked) {
     fail(
-      `Another session is filing issues, or one stopped halfway (${LOCK} exists). No issues were created. If no session is filing, delete that file and try again.`
+      `Another session is filing issues, or one stopped halfway (${LOCK} exists). No issues were created. Wait for all filing and recovery attempts to finish. Retry from one session only.`
     );
   }
   process.on('exit', () => fs.rmSync(LOCK, { force: true }));
