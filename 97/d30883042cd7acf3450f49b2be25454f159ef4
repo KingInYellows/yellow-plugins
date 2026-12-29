@@ -1,0 +1,25 @@
+docs/solutions/logic-errors/review-ledger-reopen-yield.md
+  s_27b9a12615b0b9::t_ab30011c2b5f76 38-53,161-163
+plugins/yellow-review/lib/review-ledger.sh
+  s_27b9a12615b0b9::t_eefca98e2b473b 483-484,486-492,2274-2279
+plugins/yellow-review/tests/review-ledger-prune.bats
+  s_27b9a12615b0b9::t_a1dfb9045d9ee7 117-134
+plugins/yellow-review/tests/review-ledger.bats
+  s_27b9a12615b0b9::t_9ad25df7361816 831-857
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "97d30883042cd7acf3450f49b2be25454f159ef4",
+  "prompts": {},
+  "sessions": {
+    "s_27b9a12615b0b9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bf54-0528-7523-b66b-38a261e43f3a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
