@@ -24,15 +24,18 @@ branch advances. A partial PR row can also look like no match.
 `plugins/yellow-core/lib/flow-work-resume.js` asks Git to parse the trailer
 block, giving it a colon alongside the configured separators for that process. A
 separator in any capitalization of the key can split the name before Git
-compares it. For example, `f` splits an older `flow-work-step:` trailer. If the
-reader drops a separator for this pass, it also scans the same commit range with
-the original settings. For example, `W` splits the standard key but Git can
-still parse `flow-work-stepW plans/example.md#1`. The reader combines validated
-step numbers and stops on failure of either scan. A malformed line can still
-prevent Git from recognizing a whole paragraph. Git unfolds continuations to a
-single value, so a line boundary separates values unambiguously. The reader uses
-pinned commits for the scan and checks the checkout, head, base and default
-branch selection afterwards. A nonstandard delimiter still needs to be
+compares it. For example, `W` splits the standard key but can terminate
+`flow-work-stepW plans/example.md#1`. Reading each spelling separately can lose
+both steps when one paragraph mixes them with an attribution.
+
+In this case the reader selects messages containing the key and normalizes
+legacy step delimiters in memory. It passes each message to
+[`git interpret-trailers --parse --no-divider`](https://git-scm.com/docs/git-interpret-trailers)
+so Git evaluates the whole block, including attribution and continuation lines.
+A failed read or parse stops recovery without returning partial results. A
+malformed line can still prevent Git from recognizing a whole paragraph. The
+reader uses pinned commits for the scan and checks the checkout, head, base and
+default branch selection afterwards. A nonstandard delimiter still needs to be
 configured in the reading checkout. A submit that copies trailers using Git's
 local separators can drop a colon trailer when that setting excludes `:`. The
 reader cannot recover lines removed by a rewrite.

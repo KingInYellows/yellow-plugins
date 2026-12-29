@@ -202,8 +202,9 @@ the reference.
 - `compound-apply.js` — the only writer behind `/flow:compound`; start, preview,
   apply. One save at a time holds `docs/solutions/.compound-lock`
 - `flow-work-resume.js` — read-only evidence for `/flow:work`. Git parses
-  `Flow-Work-Step` trailers with colon and configured separators, using
-  a second pass when a separator would split the standard key.
+  `Flow-Work-Step` trailers with colon and configured separators. When a
+  separator splits the key, the helper normalizes legacy delimiters in
+  memory and asks Git to parse each affected message as a whole.
   The command repairs missing task boxes on resume and repeats the check
   before a single-branch Graphite submit. Its first check uses the Git
   default base, which can differ from Graphite's trunk. Stack items use

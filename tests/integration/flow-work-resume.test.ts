@@ -585,6 +585,27 @@ describe('committed-steps (CLAUDE-384)', () => {
     }
   );
 
+  it('never passes a leading-dash base to the revision parser', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    interceptGit(
+      ' rev-parse ',
+      'case "$*" in *-leading*) : >"$HOME/flag" ;; esac'
+    );
+    expect(
+      cli(['committed-steps', '--plan', PLAN, '--base', '-leading']).status
+    ).toBe('ERROR');
+    expect(existsSync(join(tmp, 'flag'))).toBe(false);
+  });
+
+  it('reads qualified refs when Git lacks the newer rev-parse option terminator', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+    interceptGit(' --end-of-options ', 'exit 129');
+    expect(
+      cli(['committed-steps', '--plan', PLAN, '--base', 'refs/heads/main'])
+    ).toMatchObject({ status: 'OK', steps: [1] });
+  });
+
   it('keeps legacy keys with different casing alongside canonical steps', () => {
     sh('git', ['switch', '-qc', 'feat/x']);
     sh('git', ['config', 'trailer.separators', 'W']);
@@ -596,11 +617,54 @@ describe('committed-steps (CLAUDE-384)', () => {
     });
   });
 
+  it.each(['', 'Reviewed-by: A <a@example.invalid>\n'])(
+    'reads mixed separator spellings in one trailer block with attribution %j',
+    (attribution) => {
+      sh('git', ['switch', '-qc', 'feat/x']);
+      sh('git', ['config', 'trailer.separators', 'W']);
+      commit(
+        `feat: work\n\nFlow-Work-Step: ${PLAN}#1\n${attribution}flow-work-stepW ${PLAN}#2`,
+        'a.txt'
+      );
+      const result = cli(['committed-steps', '--plan', PLAN]);
+      expect(result).toMatchObject({ status: 'OK', steps: [1, 2] });
+      expect(sh('git', ['config', '--get', 'trailer.separators']).trim()).toBe(
+        'W'
+      );
+    }
+  );
+
+  it('keeps mixed trailer-like prose out of the resume result', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    sh('git', ['config', 'trailer.separators', 'W']);
+    commit(
+      `feat: flow-work-stepW ${PLAN}#1\n\nflow-work-stepW ${PLAN}#2\n\nExample only.\n\nFlow-Work-Step: ${PLAN}#3`,
+      'a.txt'
+    );
+    expect(cli(['committed-steps', '--plan', PLAN])).toMatchObject({
+      status: 'OK',
+      steps: [3],
+    });
+  });
+
+  it('returns no partial answer when Git cannot parse a mixed block', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    sh('git', ['config', 'trailer.separators', 'W']);
+    commit(
+      `feat: work\n\nFlow-Work-Step: ${PLAN}#1\nflow-work-stepW ${PLAN}#2`,
+      'a.txt'
+    );
+    interceptGit(' interpret-trailers ', 'exit 128');
+    const result = cli(['committed-steps', '--plan', PLAN]);
+    expect(result.status).toBe('ERROR');
+    expect(result.steps).toBeUndefined();
+  });
+
   it('returns no partial answer if the legacy trailer scan fails', () => {
     sh('git', ['switch', '-qc', 'feat/x']);
     sh('git', ['config', 'trailer.separators', 'W']);
     commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
-    interceptGit(' trailer.separators=W log ', 'exit 128');
+    interceptGit(' --format=%B ', 'exit 128');
     const result = cli(['committed-steps', '--plan', PLAN]);
     expect(result.status).toBe('ERROR');
     expect(result.steps).toBeUndefined();

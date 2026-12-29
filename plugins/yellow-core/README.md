@@ -301,9 +301,10 @@ repair that box. For single-branch Graphite work it repeats the check before
 stops that submit unless you already chose to continue after the same error.
 
 The reader accepts the usual colon and configured Git trailer separators.
-If a separator splits any capitalization of the key, the reader also checks
-the same commits under the original settings. A custom separator written
-by another checkout may still be unreadable here.
+If a separator splits any capitalization of the key, the reader converts
+legacy step delimiters in memory and lets Git parse each matching message.
+A block containing both forms can then recover both steps. A custom
+separator used only in another checkout may still be unreadable here.
 
 The default base comes from `origin/HEAD` or a fallback main or master.
 A fetched base can be ahead of the single local Graphite trunk if it

@@ -334,8 +334,9 @@ than sourced:
   ends as `manual`. Tests: `tests/compound-apply.bats`
 - `flow-work-resume.js` — read-only resume evidence for `/flow:work`.
   `committed-steps` lists the plan steps whose `Flow-Work-Step: <plan>#<N>`
-  trailer is on the branch since trunk. It checks both the usual colon and
-  any configured separators that split the key. Local Graphite metadata can
+  trailer is on the branch since trunk. For a separator that splits the key,
+  it normalizes legacy step delimiters in memory before Git parses the
+  complete block. Local Graphite metadata can
   rule out the inferred base. The reader never runs `gt`.
   `stack-item` checks up to 20 PRs on the host resolved by `gh repo view`.
   It compares the repository, head, stack base and local tip. A deleted

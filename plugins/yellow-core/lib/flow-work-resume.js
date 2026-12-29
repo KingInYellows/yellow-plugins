@@ -97,8 +97,9 @@ function missingBranch(branch, cwd) {
 // Only a detached checkout reads HEAD directly. A null result means an
 // unborn or deleted branch. Failed reads remain indeterminate.
 function commitAt(ref, cwd) {
+  if (ref !== 'HEAD' && !ref.startsWith('refs/')) return undefined;
   const result = git(
-    ['rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`],
+    ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`],
     cwd
   );
   if (result.stderr || ![0, 1].includes(result.status)) return undefined;
@@ -206,6 +207,8 @@ function defaultBase(cwd) {
 // --quiet suppresses Git's ambiguity warning and can silently select a tag
 // instead of the branch named by --base. Ask for a qualified ref on ambiguity.
 function resolveBase(ref, cwd) {
+  // Reject options directly, including on Git without --end-of-options.
+  if (ref.startsWith('-')) return null;
   if (ref.startsWith('refs/')) {
     // Even refs/heads/x can also name refs/tags/refs/heads/x. Peel
     // the object found by exact lookup so Git cannot choose again.
@@ -220,7 +223,6 @@ function resolveBase(ref, cwd) {
       'core.warnAmbiguousRefs=true',
       'rev-parse',
       '--verify',
-      '--end-of-options',
       `${ref}^{commit}`,
     ],
     cwd
@@ -433,13 +435,71 @@ function scanTrailers(range, configured, cwd) {
   const usable = [...configured]
     .filter((char) => !key.includes(char.toLowerCase()))
     .join('');
-  // Git splits on separators before comparing keys case-insensitively.
-  // A configured W splits Flow-Work-Step but can end flow-work-stepW.
-  const canonical = trailerLog(range, `:${usable}`, cwd);
-  if (canonical.error || usable === configured) return canonical;
-  const legacy = trailerLog(range, configured, cwd);
-  if (legacy.error) return legacy;
-  return { values: canonical.values.concat(legacy.values) };
+  if (usable === configured) return trailerLog(range, `:${usable}`, cwd);
+
+  // Git decides whether a whole paragraph is a trailer block before it
+  // filters keys. Two partial scans can both miss a block with mixed keys.
+  const log = git(
+    [
+      'log',
+      '-z',
+      '--no-show-signature',
+      '--format=%B',
+      '--no-notes',
+      '--basic-regexp',
+      '--regexp-ignore-case',
+      `--grep=^${TRAILER_KEY}`,
+      range,
+      '--',
+    ],
+    cwd
+  );
+  if (!log.ok)
+    return { error: 'cannot read commits with custom trailer separators' };
+  const values = [];
+  for (const message of log.stdout.split('\0')) {
+    if (!message) continue;
+    const result = parseStepBlock(message, configured, usable, cwd);
+    if (result.error) return result;
+    for (const value of result.values) values.push(value);
+  }
+  return { values };
+}
+
+// W splits Flow-Work-Step but can end the intact key in flow-work-stepW.
+// Normalize only those legacy delimiters in memory. Git still owns block
+// boundaries, continuation lines and trailer parsing.
+function parseStepBlock(message, configured, usable, cwd) {
+  const input = message.replace(
+    /^(Flow-Work-Step)[ \t]*([^ \t:])/gim,
+    (line, key, sep) => {
+      if (
+        !configured.includes(sep) ||
+        [...key].some((c) => configured.includes(c))
+      )
+        return line;
+      return key + ':';
+    }
+  );
+  const parsed = run(
+    'git',
+    [
+      '-c',
+      `trailer.separators=:${usable}`,
+      'interpret-trailers',
+      '--parse',
+      '--no-divider',
+    ],
+    { cwd, input, stdio: 'pipe' }
+  );
+  if (!parsed.ok || parsed.stderr)
+    return { error: 'cannot parse custom step trailers' };
+  const values = [];
+  for (const line of parsed.stdout.split('\n')) {
+    const match = /^Flow-Work-Step:(.*)$/i.exec(line);
+    if (match) values.push(match[1]);
+  }
+  return { values };
 }
 
 function committedSteps(opts, cwd) {
