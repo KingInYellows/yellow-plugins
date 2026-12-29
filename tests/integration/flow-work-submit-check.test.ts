@@ -262,6 +262,22 @@ describe('Linear decisions and trailer placement', () => {
     ['Example: `<code>`', true],
     ['Example: <!-- <code> -->', true],
     ['Example: <codepoint>', true],
+    ['Example: <code>[docs](/u\\name "</code>")', false],
+    ['Example: <code class=>', true],
+    ['Example: <code class=test>', false],
+    ['Example: <code>\n\nDone: </code> `<!--`\n', true],
+    [
+      '- Item\n  - Nested\n\n    [ref]: /guide\n\n[outer [ref]](url "<pre>")',
+      false,
+    ],
+    [
+      '- Item\n  - Nested\n\n        [ref]: /guide\n\n[outer [ref]](url "<pre>")',
+      true,
+    ],
+    [
+      '1. Item\n   1. Nested\n\n      [ref]: /guide\n\n[outer [ref]](url "<pre>")',
+      false,
+    ],
     ['[docs](https://example.org "<code>")\n', true],
     ['![<code>](icon.png)', true],
     ['[docs]: /guide "<code>"\n', true],

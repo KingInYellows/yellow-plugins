@@ -152,8 +152,12 @@ function scanInline(text, tokens, token, last, links) {
   if (value[0] === '`' && last.get(value.length) > token.index) {
     tokens.lastIndex = afterCodeSpan(text, tokens.lastIndex, value.length);
   } else if (value[0] === '<') {
-    links.tags.push(value);
-  } else if (value === '[' || value === '![' || value === ']') {
+    // In prose a malformed opening tag is literal text. Raw containers
+    // use the HTML scanner directly and do not have this restriction.
+    const code = /^<code(?=[ \t\n]|\/?>)/i.exec(value);
+    if (!code || tagOnly(value.replace(/\n/g, ' '), code))
+      links.tags.push(value);
+  } else if (['[', '![', ']'].includes(value)) {
     scanBracket(text, tokens, value, links);
   }
 }
@@ -381,7 +385,13 @@ function readExample(state, lines, start) {
   const depth = quoteDepth(quoteMarker(first));
   const end = paragraphEnd(lines, start, state, depth);
   const text = paragraphText(lines, start, end, depth);
-  if ((state.raw || state.nested.length) && scanCommentsAndExamples(text))
+  // An inline code element can outlive a paragraph, but Markdown still
+  // quotes comment markers in the next one.
+  const outer = state.nested[0];
+  if (
+    (state.raw || (outer && outer !== '</code>')) &&
+    scanCommentsAndExamples(text)
+  )
     return null;
   state.fence = nextFence('', text, state.html);
   if (state.fence) {
@@ -428,13 +438,26 @@ function paragraphText(lines, start, end, depth) {
   return parts.join('\n');
 }
 
+// List content columns survive blank lines. Four spaces can be a nested
+// item's definition, while four more spaces are still literal code.
+function listContent(line, columns) {
+  if (blank(line)) return line;
+  const indent = /^ */.exec(line)[0].length;
+  while (columns.length && columns.at(-1) > indent) columns.pop();
+  const base = columns.at(-1) || 0;
+  const content = line.slice(base);
+  const item = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?: {1,4}(?! )| )/.exec(content);
+  if (item) columns.push(base + item[0].length);
+  return content;
+}
+
+const inLiteralBlock = (state) => state.fence || state.raw || state.html;
+
 // Indented code can show a closing tag after a blank line.
 function indentedCode(line, state) {
   return (
     !state.paragraph &&
-    !state.fence &&
-    !state.raw &&
-    !state.html &&
+    !inLiteralBlock(state) &&
     /^(?: {4}| {0,3}\t)/.test(line)
   );
 }
@@ -447,7 +470,9 @@ function hiddenByExample(lines) {
   return scanBlocks(lines, definitions);
 }
 
-function scanBlocks(lines, definitions) {
+function scanBlocks(input, definitions) {
+  const lines = input.slice();
+  const columns = [];
   const state = {
     definitions,
     fence: '',
@@ -458,6 +483,8 @@ function scanBlocks(lines, definitions) {
     brokenAttribute: false,
   };
   for (let start = 0; start < lines.length; ) {
+    if (!inLiteralBlock(state))
+      lines[start] = listContent(lines[start], columns);
     if (indentedCode(lines[start], state)) {
       start++;
       continue;

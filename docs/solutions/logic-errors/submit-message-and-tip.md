@@ -96,7 +96,10 @@ visible text of a link can close it. An inner link can prevent an outer link
 from rendering, which exposes the outer title as ordinary text. Resolve
 reference definitions on either side of the use before skipping a title. For a
 wrapped label or destination in a blockquote, remove the repeated quote markers
-before interpreting the link. A deeper quote starts a new block.
+before interpreting the link. A deeper quote starts a new block. Within lists,
+count indentation from the current item's content column. A definition four
+spaces from the margin can belong to a nested item. Four spaces beyond that
+item's content column still mark literal code.
 
 In a standalone `<pre>` block, Markdown can resume at the first literal `</pre>`
 in an attribute. The rendered HTML still treats that text as part of the
