@@ -82,12 +82,13 @@ function cli(args: string[]): Record<string, unknown> {
   return JSON.parse(out);
 }
 
-function stubGh(rows: unknown, exitCode = 0): void {
+function stubGh(rows: unknown, exitCode = 0, beforeList = ''): void {
   writeFileSync(join(tmp, 'gh.json'), JSON.stringify(rows));
   const script = `#!/bin/sh
 printf '%s\\n' "$*" >> "$GH_LOG"
 if [ "$1" = repo ]; then printf 'owner/repo\\n'; exit 0; fi
 if [ ${exitCode} -ne 0 ]; then echo 'HTTP 401: Bad credentials' >&2; exit ${exitCode}; fi
+${beforeList}
 cat "$GH_FIXTURE"
 `;
   writeFileSync(join(bin, 'gh'), script);
@@ -120,15 +121,18 @@ function stubGt(): void {
 
 function interceptGit(pattern: string, action: string): void {
   const file = join(bin, 'git');
-  symlinkSync(readlinkSync(file), join(bin, 'real-git'));
+  // Apple's command-line tools dispatch on the executable's basename.
+  mkdirSync(join(tmp, 'real'));
+  symlinkSync(readlinkSync(file), join(tmp, 'real', 'git'));
   rmSync(file);
   writeFileSync(
     file,
     `#!/bin/sh
+real_git() { "$HOME/real/git" "$@"; }
 case " $* " in
   *"${pattern}"*) ${action} ;;
 esac
-exec real-git "$@"
+real_git "$@"
 `,
     { mode: 0o755 }
   );
@@ -191,14 +195,18 @@ describe('committed-steps (CLAUDE-384)', () => {
     sh('git', ['switch', '-qc', 'feat/x']);
     commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
     sh('git', ['branch', 'feat/also']);
-    interceptGit(' log ', 'real-git switch -q feat/also || exit 1');
+    interceptGit(' log ', 'real_git switch -q feat/also || exit 1');
     const result = cli(['committed-steps', '--plan', PLAN, '--base', 'main']);
     expect(sh('git', ['branch', '--show-current']).trim()).toBe('feat/also');
     expect(result.status).toBe('ERROR');
     expect(result.steps).toBeUndefined();
   });
 
-  it.each([' HEAD^{commit} ', ' trailer.separators '])(
+  it.each([
+    ' symbolic-ref -q HEAD ',
+    ' refs/heads/main^{commit} ',
+    ' trailer.separators ',
+  ])(
     'does not report a fresh start on a Git read failure for %s',
     (pattern) => {
       interceptGit(pattern, 'exit 128');
@@ -291,7 +299,7 @@ describe('committed-steps (CLAUDE-384)', () => {
     commit(`feat: current\n\nFlow-Work-Step: ${PLAN}#2`, 'b.txt');
     interceptGit(
       ' log ',
-      'real-git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/develop || exit 1'
+      'real_git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/develop || exit 1'
     );
     const args = ['committed-steps', '--plan', PLAN];
     expect(cli(args).status).toBe('ERROR');
@@ -304,9 +312,61 @@ describe('committed-steps (CLAUDE-384)', () => {
 
   it.each([
     [' refs/remotes/origin/HEAD ', 'exit 128'],
+    [' refs/remotes/origin/main ', 'echo unreadable >&2; exit 1'],
     [' trailer.separators ', 'echo unreadable >&2; exit 1'],
   ])('does not fall back on a failed read of %s', (pattern, action) => {
     interceptGit(pattern, action);
+    const result = cli(['committed-steps', '--plan', PLAN]);
+    expect(result.status).toBe('ERROR');
+    expect(result.detail).not.toContain('no trunk ref found');
+  });
+
+  it('falls back from a dangling origin/HEAD only when its target is absent', () => {
+    sh('git', [
+      'symbolic-ref',
+      'refs/remotes/origin/HEAD',
+      'refs/remotes/origin/old',
+    ]);
+    sh('git', ['switch', '-qc', 'feat/x']);
+    commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+    sh('git', ['tag', 'refs/remotes/origin/old']);
+    const args = ['committed-steps', '--plan', PLAN];
+    expect(cli(args)).toMatchObject({ status: 'OK', base: 'main', steps: [1] });
+    sh('git', ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+    expect(cli(args)).toMatchObject({
+      status: 'OK',
+      base: 'origin/main',
+      steps: [],
+    });
+    interceptGit(' refs/remotes/origin/old ', 'exit 128');
+    const failed = cli(args);
+    expect(failed.status).toBe('ERROR');
+    expect(failed.detail).not.toContain('no trunk ref found');
+  });
+
+  it('keeps the no-trunk retry available when a dangling origin/HEAD has no fallback', () => {
+    sh('git', [
+      'symbolic-ref',
+      'refs/remotes/origin/HEAD',
+      'refs/remotes/origin/old',
+    ]);
+    sh('git', ['branch', '-m', 'main', 'trunk']);
+    const args = ['committed-steps', '--plan', PLAN];
+    expect(cli(args)).toMatchObject({
+      status: 'ERROR',
+      detail: expect.stringContaining('no trunk ref found'),
+    });
+    expect(cli([...args, '--base', 'trunk'])).toMatchObject({
+      status: 'OK',
+      base: 'trunk',
+      steps: [],
+    });
+  });
+
+  it('does not hide a broken default ref by falling through to local main', () => {
+    const remote = join(repo, '.git', 'refs', 'remotes', 'origin');
+    mkdirSync(remote, { recursive: true });
+    writeFileSync(join(remote, 'main'), 'broken\n');
     const result = cli(['committed-steps', '--plan', PLAN]);
     expect(result.status).toBe('ERROR');
     expect(result.detail).not.toContain('no trunk ref found');
@@ -319,8 +379,25 @@ describe('committed-steps (CLAUDE-384)', () => {
     sh('git', ['config', 'core.warnAmbiguousRefs', 'false']);
     const args = ['committed-steps', '--plan', PLAN];
     expect(cli(args).steps).toEqual([1]);
-    expect(cli([...args, '--base', 'main']).status).toBe('ERROR');
+    expect(cli([...args, '--base', 'main'])).toMatchObject({
+      status: 'ERROR',
+      detail: expect.stringContaining('unambiguously'),
+    });
     expect(cli([...args, '--base', 'refs/heads/main']).steps).toEqual([1]);
+  });
+
+  it('never substitutes a tag for a missing qualified --base', () => {
+    sh('git', ['tag', 'refs/heads/missing']);
+    const result = cli([
+      'committed-steps',
+      '--plan',
+      PLAN,
+      '--base',
+      'refs/heads/missing',
+    ]);
+    expect(result.status).toBe('ERROR');
+    expect(result.steps).toBeUndefined();
+    expect(result.detail).toContain('base ref not found');
   });
 
   it('uses the supplied trunk even with a different origin/HEAD and an empty child', () => {
@@ -467,23 +544,39 @@ describe('committed-steps (CLAUDE-384)', () => {
     expect(result.status).toBe('ERROR');
   });
 
-  it('exits 2 on a usage error', () => {
-    const run = spawnSync(process.execPath, [LIB, 'bogus-mode'], {
+  it.each([
+    [undefined, 'cannot read --plan-file'],
+    ['', 'exactly one line'],
+    ['\r\n', 'exactly one line'],
+    ['  \n', 'unsafe plan path'],
+    ['plans/fea\rture.md\n', 'unsafe plan path'],
+  ])(
+    'returns ERROR for missing or malformed --plan-file input %j',
+    (content, detail) => {
+      const file = join(tmp, 'plan-arg.txt');
+      if (content !== undefined) writeFileSync(file, content);
+      const result = cli(['committed-steps', '--plan-file', file]);
+      expect(result.status).toBe('ERROR');
+      expect(result.detail).toContain(detail);
+      expect(result.steps).toBeUndefined();
+    }
+  );
+
+  it.each([
+    ['bogus-mode'],
+    ['committed-steps', '--nope', 'x'],
+    ['committed-steps', '--plan-file'],
+    ['committed-steps', '--plan-file', '--base', 'main'],
+    ['committed-steps', PLAN],
+  ])('exits 2 on usage error (case %#)', (...args) => {
+    const run = spawnSync(process.execPath, [LIB, ...args], {
       cwd: repo,
       encoding: 'utf8',
       env: { PATH: bin, HOME: tmp },
     });
     expect(run.status).toBe(2);
-    const missing = spawnSync(
-      process.execPath,
-      [LIB, 'committed-steps', '--nope', 'x'],
-      {
-        cwd: repo,
-        encoding: 'utf8',
-        env: { PATH: bin, HOME: tmp },
-      }
-    );
-    expect(missing.status).toBe(2);
+    expect(run.stdout).toBe('');
+    expect(run.stderr).toContain('usage:');
   });
 
   it('reports ERROR when HEAD and the base share no history (CLAUDE-399)', () => {
@@ -499,6 +592,26 @@ describe('committed-steps (CLAUDE-384)', () => {
     sh('git', ['checkout', '-q', '--orphan', 'fresh']);
     const result = cli(['committed-steps', '--plan', PLAN, '--base', 'main']);
     expect(result).toMatchObject({ status: 'OK', steps: [] });
+  });
+
+  it('never reads step evidence from a tag called HEAD on an unborn branch', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+    sh('git', ['update-ref', 'refs/tags/HEAD', 'HEAD']);
+    sh('git', ['symbolic-ref', 'HEAD', 'refs/heads/fresh']);
+    expect(cli(['committed-steps', '--plan', PLAN])).toMatchObject({
+      status: 'OK',
+      steps: [],
+    });
+  });
+
+  it('reads a detached HEAD and stops on an unreadable detached commit', () => {
+    sh('git', ['switch', '-q', '--detach', 'main']);
+    commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+    const args = ['committed-steps', '--plan', PLAN];
+    expect(cli(args)).toMatchObject({ status: 'OK', steps: [1] });
+    interceptGit(' HEAD^{commit} ', 'exit 1');
+    expect(cli(args).status).toBe('ERROR');
   });
 
   it('falls back to a local master when there is no origin or main (CLAUDE-399)', () => {
@@ -519,6 +632,7 @@ describe('committed-steps (CLAUDE-384)', () => {
   it('reports ERROR, not an empty list, when the base cannot be read', () => {
     const result = cli(['committed-steps', '--plan', PLAN, '--base', 'nope']);
     expect(result.status).toBe('ERROR');
+    expect(result.detail).toContain('base ref not found');
     expect(result.steps).toBeUndefined();
   });
 });
@@ -626,12 +740,11 @@ describe('stack-item (CLAUDE-385)', () => {
 
   it('does not tick a stale submission when the item moves during the lookup', () => {
     const row = pr();
-    const script = `#!/bin/sh
-git -c user.name=t -c user.email=t@example.invalid commit --allow-empty -qm later || exit 1
-cat "$GH_FIXTURE"
-`;
-    writeFileSync(join(tmp, 'gh.json'), JSON.stringify([row]));
-    writeFileSync(join(bin, 'gh'), script, { mode: 0o755 });
+    stubGh(
+      [row],
+      0,
+      'git -c user.name=t -c user.email=t@example.invalid commit --allow-empty -qm later || exit 1'
+    );
     const result = cli([
       'stack-item',
       '--branch',
@@ -643,6 +756,51 @@ cat "$GH_FIXTURE"
     ]);
     expect(head('feat/one')).not.toBe(row['headRefOid']);
     expect(result.status).toBe('MISMATCH');
+  });
+
+  it.each([true, false])(
+    'refuses a branch deleted or restored during PR lookup (initially present: %s)',
+    (present) => {
+      const row = pr({ state: 'MERGED' });
+      sh('git', ['switch', '-q', 'main']);
+      if (!present) sh('git', ['branch', '-D', 'feat/one']);
+      const change = present
+        ? 'git branch -D feat/one >/dev/null'
+        : `git branch feat/one ${row['headRefOid']}`;
+      stubGh([row], 0, `${change} || exit 1`);
+      const result = cli([
+        'stack-item',
+        '--branch',
+        'feat/one',
+        '--base',
+        'main',
+      ]);
+      expect(result).toMatchObject({
+        status: 'MISMATCH',
+        localBranch: !present,
+        detail: expect.stringContaining('changed during'),
+      });
+      expect(result.branchDeleted).toBeUndefined();
+    }
+  );
+
+  it('stops on an unreadable branch recheck after the PR lookup', () => {
+    stubGh([pr()]);
+    interceptGit(
+      ' refs/heads/feat/one^{commit} ',
+      'if [ -f "$GH_LOG" ]; then exit 128; fi'
+    );
+    const result = cli([
+      'stack-item',
+      '--branch',
+      'feat/one',
+      '--base',
+      'main',
+    ]);
+    expect(result).toMatchObject({
+      status: 'UNAVAILABLE',
+      detail: 'cannot recheck the local branch tip',
+    });
   });
 
   it('an invalid --repo is UNAVAILABLE before gh runs', () => {
@@ -679,11 +837,21 @@ cat "$GH_FIXTURE"
     }
   );
 
-  it('gh missing is UNAVAILABLE', () => {
-    expect(
-      cli(['stack-item', '--branch', 'feat/one', '--base', 'main']).status
-    ).toBe('UNAVAILABLE');
-  });
+  it.each([[], ['--repo', 'owner/repo']])(
+    'gh missing is UNAVAILABLE (case %#)',
+    (...repoArgs) => {
+      const result = cli([
+        'stack-item',
+        '--branch',
+        'feat/one',
+        '--base',
+        'main',
+        ...repoArgs,
+      ]);
+      expect(result.status).toBe('UNAVAILABLE');
+      expect(result.detail).toContain('gh is not installed');
+    }
+  );
 
   it('missing --branch or --base is UNAVAILABLE (CLAUDE-399)', () => {
     stubGh([pr()]);
@@ -746,6 +914,19 @@ cat "$GH_FIXTURE"
     expect(result).toMatchObject({ status: 'MISMATCH', localBranch: false });
   });
 
+  it('does not use a tag named for the missing local branch as submission evidence', () => {
+    const row = deleteFeatOne();
+    sh('git', ['tag', 'refs/heads/feat/one', String(row['headRefOid'])]);
+    const args = ['stack-item', '--branch', 'feat/one', '--base', 'main'];
+    stubGh([row]);
+    expect(cli(args)).toMatchObject({ status: 'MISMATCH', localBranch: false });
+    stubGh([]);
+    expect(cli(args)).toMatchObject({
+      status: 'NOT_SUBMITTED',
+      localBranch: false,
+    });
+  });
+
   it('a merged PR whose branch was deleted is SUBMITTED, so resume does not rebuild it (CLAUDE-399)', () => {
     stubGh([deleteFeatOne({ state: 'MERGED' })]);
     const result = cli([
@@ -766,7 +947,7 @@ cat "$GH_FIXTURE"
   });
 
   it.each([
-    ['real-git branch feat/one main || exit 1', 'MISMATCH'],
+    ['real_git branch feat/one main || exit 1', 'MISMATCH'],
     ['exit 128', 'UNAVAILABLE'],
   ])(
     'rejects unreliable deleted-branch evidence during reflog lookup (%s)',
@@ -930,6 +1111,17 @@ describe('classifyStackItem', () => {
     expect(
       resume.classifyStackItem({ ...base, localHead: null, rows: [row] }).status
     ).toBe('MISMATCH');
+  });
+
+  it('keeps a failed reflog read distinct from an unseen merged commit', () => {
+    const result = resume.classifyStackItem({
+      ...base,
+      localHead: null,
+      rows: [{ ...row, state: 'MERGED' }],
+      inReflog: () => null,
+    });
+    expect(result.status).toBe('UNAVAILABLE');
+    expect(result.branchDeleted).toBeUndefined();
   });
 });
 

@@ -76,31 +76,42 @@ function git(args, cwd) {
   return run('git', args, { cwd });
 }
 
-// Missing refs (unborn HEAD or a deleted stack branch) and failed reads
-// have different meanings for resume. Keep the latter indeterminate.
-function commitAt(ref, cwd, branch = ref) {
+// rev-parse tries other namespaces, even for a fully qualified name. A tag
+// named refs/heads/x is not evidence that the local branch x exists.
+function missingBranch(branch, cwd) {
+  const exists = git(['show-ref', '--verify', '--quiet', branch], cwd);
+  if (exists.stderr) return undefined;
+  if (exists.ok) return false;
+  if (exists.status !== 1) return undefined;
+  // show-ref --quiet also exits 1 for a malformed loose ref. Check for
+  // diagnostics and conflicting evidence before declaring it absent.
+  const refs = git(['for-each-ref', '--format=%(refname)', branch], cwd);
+  if (!refs.ok || refs.stderr || refs.stdout.split('\n').includes(branch))
+    return undefined;
+  return true;
+}
+
+// Only a detached checkout reads HEAD directly. A null result means an
+// unborn or deleted branch. Failed reads remain indeterminate.
+function commitAt(ref, cwd) {
   const result = git(
     ['rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`],
     cwd
   );
-  // rev-parse also exits 1 for a present ref it cannot peel to a commit.
-  if (
-    result.status === 1 &&
-    !result.stderr &&
-    branch?.startsWith('refs/heads/')
-  ) {
-    const exists = git(['show-ref', '--verify', '--quiet', branch], cwd);
-    if (exists.status === 1 && !exists.stderr) return null;
+  if (result.stderr || ![0, 1].includes(result.status)) return undefined;
+  if (ref !== 'HEAD') {
+    const missing = missingBranch(ref, cwd);
+    if (missing !== false) return missing ? null : undefined;
   }
   const oid = result.stdout.trim();
   return result.ok && OID.test(oid) ? oid : undefined;
 }
 
-function checkedOutRef(cwd) {
-  const ref = git(['symbolic-ref', '-q', 'HEAD'], cwd);
+function symbolicRef(name, cwd) {
+  const ref = git(['symbolic-ref', '-q', name], cwd);
   if (ref.stderr) return undefined;
   if (ref.ok) return ref.stdout.trim() || undefined;
-  return ref.status === 1 ? null : undefined; // detached or unreadable
+  return ref.status === 1 ? null : undefined; // absent/detached or unreadable
 }
 
 // Same rule as /flow:work Phase 1b step 1: a valid ref name with no shell
@@ -166,18 +177,25 @@ function validatePlanPath(plan, root) {
 }
 
 function defaultBase(cwd) {
-  const head = git(['symbolic-ref', '-q', 'refs/remotes/origin/HEAD'], cwd);
-  if (head.ok) return head.stdout.trim() || undefined;
-  if (head.status !== 1 || head.stderr) return undefined;
+  const target = symbolicRef('refs/remotes/origin/HEAD', cwd);
+  if (
+    target === undefined ||
+    (target && !target.startsWith('refs/remotes/origin/'))
+  )
+    return undefined;
+  // A stale origin/HEAD can still name a removed default branch. Fall
+  // through only on confirmed absence, never on a failed read.
   for (const ref of [
+    target,
     'refs/remotes/origin/main',
     'refs/remotes/origin/master',
     'refs/heads/main',
     'refs/heads/master',
   ]) {
-    const exists = git(['show-ref', '--verify', '--quiet', ref], cwd);
-    if (exists.ok) return ref;
-    if (exists.status !== 1 || exists.stderr) return undefined;
+    if (!ref) continue;
+    const missing = missingBranch(ref, cwd);
+    if (missing === undefined) return undefined;
+    if (!missing) return ref;
   }
   return null;
 }
@@ -185,6 +203,7 @@ function defaultBase(cwd) {
 // --quiet suppresses Git's ambiguity warning and can silently select a tag
 // instead of the branch named by --base. Ask for a qualified ref on ambiguity.
 function resolveBase(ref, cwd) {
+  if (ref.startsWith('refs/') && missingBranch(ref, cwd) !== false) return null;
   const result = git(
     [
       '-c',
@@ -197,7 +216,8 @@ function resolveBase(ref, cwd) {
     cwd
   );
   const oid = result.stdout.trim();
-  return result.ok && !result.stderr && OID.test(oid) ? oid : null;
+  if (!result.ok || !OID.test(oid)) return null;
+  return result.stderr ? undefined : oid;
 }
 
 /**
@@ -227,116 +247,99 @@ function readPlanFile(file) {
   } catch (err) {
     return { error: `cannot read --plan-file: ${err.code || err.message}` };
   }
-  const lines = text
-    .replace(/\r/g, '')
-    .split('\n')
-    .filter((l) => l.length > 0);
+  const lines = text.split(/\r?\n/).filter((l) => l.length > 0);
   if (lines.length !== 1) {
     return { error: '--plan-file must hold exactly one line: the plan path' };
   }
   return { plan: lines[0] };
 }
 
-function committedSteps(opts, cwd) {
+function resolvePlan(opts, cwd) {
   let raw = opts.plan;
-  if (opts['plan-file']) {
+  if (opts['plan-file'] !== undefined) {
     const read = readPlanFile(opts['plan-file']);
-    if (read.error) return { status: 'ERROR', detail: read.error };
+    if (read.error) return read;
     raw = read.plan;
   }
-  if (!raw) {
-    return {
-      status: 'ERROR',
-      detail: 'committed-steps needs --plan-file (or --plan)',
-    };
-  }
+  if (!raw) return { error: 'committed-steps needs --plan-file (or --plan)' };
   const root = repoRoot(cwd);
-  if (!root) return { status: 'ERROR', detail: 'not inside a git repository' };
+  if (!root) return { error: 'not inside a git repository' };
   const plan = validatePlanPath(raw, root);
   if (!plan) {
     return {
-      status: 'ERROR',
-      detail: `unsafe plan path (must be a .md file inside the repository, letters, digits, . _ / - only): ${JSON.stringify(raw)}`,
+      error: `unsafe plan path (must be a .md file inside the repository, letters, digits, . _ / - only): ${JSON.stringify(raw)}`,
     };
   }
-  let stat;
+  return checkPlanFile(plan, root);
+}
+
+function checkPlanFile(plan, root) {
+  const file = path.join(root, plan);
   try {
-    stat = fs.lstatSync(path.join(root, plan));
-  } catch {
-    stat = null;
+    if (!fs.lstatSync(file).isFile())
+      return { error: `plan is not a regular file: ${plan}` };
+    // A symlinked directory can pass the lexical checks.
+    const real = path.relative(fs.realpathSync(root), fs.realpathSync(file));
+    if (real !== plan.split('/').join(path.sep))
+      return { error: `plan path crosses a symlink: ${plan}` };
+    return { plan };
+  } catch (err) {
+    return { error: `cannot inspect plan ${plan}: ${err.code || err.message}` };
   }
-  if (!stat || !stat.isFile()) {
-    return {
-      status: 'ERROR',
-      detail: `plan is not a regular file: ${plan}`,
-    };
-  }
-  // A symlinked directory on the way (say `plans` -> elsewhere) would pass
-  // the lexical checks, so compare real paths too.
-  let real;
-  try {
-    real = path.relative(
-      fs.realpathSync(root),
-      fs.realpathSync(path.join(root, plan))
-    );
-  } catch {
-    real = null;
-  }
-  if (real === null || real !== plan.split('/').join(path.sep)) {
-    return {
-      status: 'ERROR',
-      detail: `plan path leaves the repository through a symlink: ${plan}`,
-    };
-  }
-  const baseRef = opts.base || defaultBase(cwd);
+}
+
+function resolveTrunk(requested, cwd) {
+  const baseRef = requested ?? defaultBase(cwd);
   if (baseRef === undefined)
+    return { error: 'cannot read the default trunk refs' };
+  if (baseRef === null)
     return {
-      status: 'ERROR',
-      plan,
-      detail: 'cannot read the default trunk refs',
-    };
-  if (!baseRef) {
-    return {
-      status: 'ERROR',
-      plan,
-      detail:
+      error:
         'no trunk ref found (tried origin/HEAD, origin/main, origin/master, main, master); pass --base',
     };
-  }
-  const base = opts.base || baseRef.replace(/^refs\/(heads|remotes)\//, '');
+  const base = requested ?? baseRef.replace(/^refs\/(heads|remotes)\//, '');
   const baseOid = resolveBase(baseRef, cwd);
-  if (!baseOid) {
+  if (baseOid === null)
+    return { base, error: `base ref not found or unreadable: ${base}` };
+  if (baseOid === undefined)
     return {
-      status: 'ERROR',
-      plan,
       base,
-      detail: `cannot resolve ${base} unambiguously, pass a qualified --base ref`,
+      error: `cannot resolve ${base} unambiguously, pass a qualified --base ref`,
     };
-  }
-  const ref = checkedOutRef(cwd);
-  const head = commitAt('HEAD', cwd, ref);
-  if (head === null) return { status: 'OK', plan, base, steps: [] };
-  if (!head || ref === undefined)
-    return { status: 'ERROR', plan, base, detail: 'cannot read HEAD' };
+  return { base, baseRef, baseOid };
+}
+
+function checkoutRefs(requested, cwd) {
+  const trunk = resolveTrunk(requested, cwd);
+  if (trunk.error) return trunk;
+  const branch = symbolicRef('HEAD', cwd);
+  const ref = branch ?? 'HEAD';
+  const head = branch === undefined ? undefined : commitAt(ref, cwd);
+  if (head === undefined)
+    return { base: trunk.base, error: 'cannot read HEAD' };
+  return { ...trunk, ref, head };
+}
+
+function sameRefs(before, after) {
+  return (
+    before.ref === after.ref &&
+    before.head === after.head &&
+    before.baseRef === after.baseRef &&
+    before.baseOid === after.baseOid
+  );
+}
+
+function readTrailers({ head, base, baseOid }, cwd) {
+  if (head === null) return { values: [] }; // unborn branch
   const mb = git(['merge-base', head, baseOid], cwd);
   if (!mb.ok) {
-    return {
-      status: 'ERROR',
-      plan,
-      base,
-      detail: `no merge base between HEAD and ${base}`,
-    };
+    return { error: `no merge base between HEAD and ${base}` };
   }
   // A checkout may not include ':' in its trailer separators. Always read
   // canonical trailers and retain any locally configured legacy separators.
   const separators = git(['config', '--get', 'trailer.separators'], cwd);
   if (!separators.ok && (separators.status !== 1 || separators.stderr)) {
-    return {
-      status: 'ERROR',
-      plan,
-      base,
-      detail: 'cannot read Git trailer separators',
-    };
+    return { error: 'cannot read Git trailer separators' };
   }
   // A separator inside Flow-Work-Step itself (notably '-') would split
   // even a canonical key before Git looks for its colon.
@@ -358,32 +361,31 @@ function committedSteps(opts, cwd) {
     ],
     cwd
   );
-  if (!log.ok) {
-    return {
-      status: 'ERROR',
-      plan,
-      base,
-      detail: `git log failed: ${log.stderr}`,
-    };
-  }
-  if (
-    commitAt('HEAD', cwd) !== head ||
-    checkedOutRef(cwd) !== ref ||
-    (!opts.base && defaultBase(cwd) !== baseRef) ||
-    resolveBase(baseRef, cwd) !== baseOid
-  )
+  if (!log.ok) return { error: `git log failed: ${log.stderr}` };
+  return { values: log.stdout.split(/[\0\n]/) };
+}
+
+function committedSteps(opts, cwd) {
+  const { plan, error } = resolvePlan(opts, cwd);
+  if (error) return { status: 'ERROR', detail: error };
+  const refs = checkoutRefs(opts.base, cwd);
+  const { base } = refs;
+  if (refs.error) return { status: 'ERROR', plan, base, detail: refs.error };
+  const trailers = readTrailers(refs, cwd);
+  if (trailers.error)
+    return { status: 'ERROR', plan, base, detail: trailers.error };
+  if (!sameRefs(refs, checkoutRefs(opts.base, cwd)))
     return {
       status: 'ERROR',
       plan,
       base,
       detail: 'checkout or base changed during the resume check, retry',
     };
-  const values = log.stdout.split(/[\0\n]/);
   return {
     status: 'OK',
     plan,
     base,
-    steps: stepsFromTrailerValues(values, plan),
+    steps: stepsFromTrailerValues(trailers.values, plan),
   };
 }
 
@@ -531,36 +533,40 @@ function headReflog(cwd) {
   };
 }
 
+function matchesPrUrl({ number, url }, repo) {
+  if (!Number.isSafeInteger(number) || number < 1 || typeof url !== 'string')
+    return false;
+  const match =
+    /^https:\/\/[A-Za-z0-9.-]+(?::\d+)?\/([^/]+\/[^/]+)\/pull\/([1-9][0-9]*)$/.exec(
+      url
+    );
+  return (
+    match !== null &&
+    match[1].toLowerCase() === repo.toLowerCase() &&
+    match[2] === String(number)
+  );
+}
+
+function hasStackRefs({ baseRefName, headRefOid }) {
+  return (
+    typeof baseRefName === 'string' &&
+    baseRefName.length > 0 &&
+    typeof headRefOid === 'string' &&
+    OID.test(headRefOid)
+  );
+}
+
 function validRow(row, repo, branch) {
   if (
     !row ||
     row.headRefName !== branch ||
     typeof row.isCrossRepository !== 'boolean' ||
     !['OPEN', 'MERGED', 'CLOSED'].includes(row.state) ||
-    !Number.isSafeInteger(row.number) ||
-    row.number < 1 ||
-    typeof row.url !== 'string'
-  )
-    return false;
-  const url =
-    /^https:\/\/[A-Za-z0-9.-]+(?::\d+)?\/([^/]+\/[^/]+)\/pull\/([1-9][0-9]*)$/.exec(
-      row.url
-    );
-  if (
-    !url ||
-    url[1].toLowerCase() !== repo.toLowerCase() ||
-    url[2] !== String(row.number)
+    !matchesPrUrl(row, repo)
   )
     return false;
   // Closed and fork PRs are ignored even when their head no longer exists.
-  return (
-    row.state === 'CLOSED' ||
-    row.isCrossRepository ||
-    (typeof row.baseRefName === 'string' &&
-      row.baseRefName.length > 0 &&
-      typeof row.headRefOid === 'string' &&
-      OID.test(row.headRefOid))
-  );
+  return row.state === 'CLOSED' || row.isCrossRepository || hasStackRefs(row);
 }
 
 function stackItem(opts, cwd) {
