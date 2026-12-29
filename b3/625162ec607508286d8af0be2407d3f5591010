@@ -1,0 +1,25 @@
+plugins/yellow-browser-test/CLAUDE.md
+  s_1b0bf6cc6e2092::t_fe621cee767b9a 59-61
+plugins/yellow-browser-test/README.md
+  s_1b0bf6cc6e2092::t_1223c53b6cd1a3 46-55
+plugins/yellow-browser-test/lib/browser-test-issues.js
+  s_1b0bf6cc6e2092::t_9a53aadf63c704 208,213-217,219,222-231,238,245,248
+tests/integration/browser-test-issues.test.ts
+  s_1b0bf6cc6e2092::t_262a4dcfbca0f3 14-15,399-401,405,410-471
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b3625162ec607508286d8af0be2407d3f5591010",
+  "prompts": {},
+  "sessions": {
+    "s_1b0bf6cc6e2092": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2be8b-38ce-7141-8488-91d2acd24c40",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
