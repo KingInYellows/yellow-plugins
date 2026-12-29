@@ -273,8 +273,9 @@ message because it can hide later trailers. Only a separate paragraph of
 `Flow-Work-Step: plans/example.md#1`, `Co-authored-by:` or `Signed-off-by:`
 trailers may follow.
 
-The check reads one message. Review earlier commits separately before
-submitting a range. Choosing `none` checks for directives in that message.
+The check reads one UTF-8 message. A commit declaring another encoding
+stops the check because Git can display different text from the stored
+bytes. Review earlier commits separately before submitting a range. Choosing `none` checks for directives in that message.
 Linear can still link a PR by its branch name or title. A bare ID in
 prose is allowed. Relation and suppression instructions such as
 `Relates to ENG-123` and `Skip ENG-123` also cause a stop.
@@ -284,8 +285,8 @@ directive. For example, `fix: utf-8 decoding` stops with `linear-line`.
 Use a descriptive verb such as `fix: handle UTF-8 decoding`.
 
 An `OK` result exits 0 for the snapshot checked. `STOP` exits 1 for a
-mismatch or unreadable evidence. A local trunk that points through symbolic refs to the
-approved branch also stops the check. A replacement ref for the approved
+mismatch or unreadable evidence. A local trunk that points through symbolic
+refs to the approved branch also stops the check. A replacement ref for the approved
 tip returns `STOP` with `replaced-tip` because the provider may see a different
 message. Check the repository before proceeding.
 

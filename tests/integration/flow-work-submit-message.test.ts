@@ -145,7 +145,12 @@ describe('the submit option and message contract', () => {
     for (const [before, visible] of [
       ['Document the `<!--` delimiter.', true],
       ['Use ``one ` <!--`` or `<!--`.', true],
-      ['<!-- closed --> then `<!--`', true],
+      ['A <!-- closed --> then `<!--`', true],
+      ['<!-- closed --> then `<!--`', false],
+      ['<!-- original\n--> then `<!--`', false],
+      ['</div>\n`<!--`', false],
+      ['<span/>\n`<!--`', false],
+      ['<?xml?> `<!--`', false],
       ['Word `<!--` then <!-- real', false],
       ['An unmatched ` followed by <!--', false],
       ['An unmatched `` then <!--`', false],
@@ -251,6 +256,8 @@ describe('the submit option and message contract', () => {
       `Closes [one [two]](${url})`,
       `Closes [the \\[login\\] bug](${url})`,
       `Closes <a title="a > b" href="${url}">ticket</a>`,
+      `Closes [ticket info]\n\n[ticket\ninfo]: ${url}`,
+      `Closes [ticket][STRASSE]\n\n[Straße]: ${url}`,
       `- Closes [ticket]\n\n- [ticket]: ${url}`,
       `> Closes [ticket]\n>\n> [ticket]: ${url}`,
     ]) {

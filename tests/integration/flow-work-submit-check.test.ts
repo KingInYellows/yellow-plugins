@@ -17,6 +17,7 @@ const CHECK = resolve(
   __dirname,
   '../../plugins/yellow-core/lib/flow-work-submit-check.js'
 );
+const OK = { status: 'OK' };
 const BRANCH = 'feat/ENG-123-login';
 const LINK = 'fix: allow login\n\nCloses ENG-123';
 const STEPS =
@@ -173,7 +174,7 @@ exec git commit -q --amend "$@"
         'resume lines: ok'
       );
     const draft = readFileSync(file, 'utf8');
-    expect(check(args('draft', ...choice), draft)).toEqual({ status: 'OK' });
+    expect(check(args('draft', ...choice), draft)).toEqual(OK);
     const before = tip;
     commitBlock(skill, marker);
     expect(git('log', '-1', '--format=%B')).toBe(draft.trimEnd());
@@ -186,7 +187,7 @@ exec git commit -q --amend "$@"
       );
     tip = git('rev-parse', 'HEAD');
     expect(tip).not.toBe(before);
-    expect(check(args('committed', ...choice))).toEqual({ status: 'OK' });
+    expect(check(args('committed', ...choice))).toEqual(OK);
     const wrong = mode === 'none' ? ['closes', 'ENG-123'] : ['none'];
     expect(check(args('committed', ...wrong)).reason).toBe('linear-line');
   });
@@ -205,10 +206,8 @@ describe('approved branch and tip', () => {
         args('draft', 'part-of', 'ENG-123'),
         'feat: test\r\n\r\nPart of ENG-123\r\n'
       )
-    ).toEqual({ status: 'OK' });
-    expect(check(args('committed', 'closes', 'ENG-123'))).toEqual({
-      status: 'OK',
-    });
+    ).toEqual(OK);
+    expect(check(args('committed', 'closes', 'ENG-123'))).toEqual(OK);
     expect(readFileSync(join(repo, '.git', 'index'))).toEqual(before);
     expect(readFileSync(file, 'utf8')).toBe('other');
     expect(git('symbolic-ref', 'HEAD')).toBe(`refs/heads/${BRANCH}`);
@@ -275,16 +274,14 @@ describe('Linear decisions and trailer placement', () => {
 
   it('allows relation words in prose without a directive', () => {
     const message = 'fix: login\n\nThis relates to the rollout. See OPS-77.';
-    expect(check(args('draft', 'none'), message)).toEqual({ status: 'OK' });
+    expect(check(args('draft', 'none'), message)).toEqual(OK);
   });
 
   it('rechecks the actual commit when Git cleanup drops the approved directive', () => {
     const message = `${LINK}\n\n${STEPS}\n`;
     git('config', 'commit.cleanup', 'strip');
     git('config', 'core.commentChar', 'C');
-    expect(check(args('draft', 'closes', 'ENG-123'), message)).toEqual({
-      status: 'OK',
-    });
+    expect(check(args('draft', 'closes', 'ENG-123'), message)).toEqual(OK);
     const file = join(repo, 'message.txt');
     writeFileSync(file, message);
     git('commit', '-q', '--allow-empty', '-F', file);
@@ -389,14 +386,12 @@ describe('checkout and input errors', () => {
     const current = args('committed', 'closes', 'ENG-123');
     expect(check(current).status).toBe('STOP');
     git('config', '--global', '--add', 'safe.directory', realpathSync(repo));
-    expect(check(current)).toEqual({ status: 'OK' });
+    expect(check(current)).toEqual(OK);
   });
 
   it('can use Git without the --no-recurse option', () => {
     wrapGit('for arg do [ "$arg" != --no-recurse ] || exit 129; done');
-    expect(check(args('committed', 'closes', 'ENG-123'))).toEqual({
-      status: 'OK',
-    });
+    expect(check(args('committed', 'closes', 'ENG-123'))).toEqual(OK);
   });
 
   it('refuses a branch that points through a symbolic ref to the trunk at the same tip', () => {
@@ -423,52 +418,27 @@ describe('checkout and input errors', () => {
 
   it('allows a trunk name that has no local branch', () => {
     git('branch', '-D', 'main');
-    expect(check(args('committed', 'closes', 'ENG-123'))).toEqual({
-      status: 'OK',
-    });
+    expect(check(args('committed', 'closes', 'ENG-123'))).toEqual(OK);
   });
 
-  it('stops if a replacement hides the approved line from the provider', () => {
-    const other = git(
-      'commit-tree',
-      '-m',
-      'fix: no line',
-      git('rev-parse', 'HEAD^{tree}')
-    );
-    git('replace', tip, other);
-    expect(git('log', '-1', '--format=%B')).toBe('fix: no line');
-    const expected = { status: 'STOP', reason: 'replaced-tip' };
-    expect(check(args('committed', 'none'))).toEqual(expected);
-    expect(check(args('committed', 'closes', 'ENG-123'))).toEqual(expected);
-    expect(check(args('draft', 'closes', 'ENG-123'), LINK)).toEqual(expected);
-    git('replace', '-d', tip);
-    git('replace', other, tip);
-    expect(check(args('committed', 'closes', 'ENG-123'))).toEqual({
-      status: 'OK',
-    });
-  });
+  it.each(['tip', 'nested/TIP', 'TIP-old'])(
+    'stops when refs/replace/%s hides the approved line',
+    (name) => {
+      const tree = git('rev-parse', 'HEAD^{tree}');
+      const other = git('commit-tree', '-m', 'fix: no line', tree);
+      const suffix =
+        name === 'tip' ? tip : name.replace('TIP', tip.toUpperCase());
+      const ref = 'refs/replace/' + suffix;
+      git('update-ref', ref, other);
+      expect(git('log', '-1', '--format=%B')).toBe('fix: no line');
+      const stop = { status: 'STOP', reason: 'replaced-tip' };
+      expect(check(args('committed', 'none'))).toEqual(stop);
+      expect(check(args('committed', 'closes', 'ENG-123'))).toEqual(stop);
+      expect(check(args('draft', 'closes', 'ENG-123'), LINK)).toEqual(stop);
 
-  it.each(['nested/TIP', 'TIP-old'])(
-    'checks the object ID prefix in refs/replace/%s',
-    (pattern) => {
-      const other = git(
-        'commit-tree',
-        '-m',
-        'fix: other message',
-        git('rev-parse', 'HEAD^{tree}')
-      );
-      git(
-        'update-ref',
-        'refs/replace/' + pattern.replace('TIP', tip.toUpperCase()),
-        other
-      );
-      expect(git('log', '-1', '--format=%B')).toBe('fix: other message');
-      for (const mode of ['committed', 'draft']) {
-        expect(check(args(mode, 'closes', 'ENG-123'), LINK)).toEqual({
-          status: 'STOP',
-          reason: 'replaced-tip',
-        });
-      }
+      git('update-ref', '-d', ref);
+      git('replace', other, tip);
+      expect(check(args('committed', 'closes', 'ENG-123'))).toEqual(OK);
     }
   );
 
@@ -531,6 +501,15 @@ fi`);
       });
     }
   );
+
+  it('refuses a commit whose encoding changes how Git reads the decision', () => {
+    const body = 'fix: docs\n\nRefs ENG-+ADk-';
+    const encoding = 'i18n.commitEncoding=UTF-7';
+    git('-c', encoding, 'commit', '-q', '--allow-empty', '-m', body);
+    tip = git('rev-parse', 'HEAD');
+    expect(git('cat-file', 'commit', tip)).toContain('encoding UTF-7');
+    expect(check(args('committed', 'none')).reason).toBe('unreadable');
+  });
 
   it('refuses an oversized commit without showing its content', () => {
     const file = join(root, 'large');

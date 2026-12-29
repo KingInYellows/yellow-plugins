@@ -47,7 +47,7 @@ const DIRECTIVE = new RegExp(
 );
 const TARGET = new RegExp(issueUrl, 'i');
 const DEFINITION = new RegExp(
-  /^[ \t]*(?:(?:[+-]|\d{1,9}[.)])[ \t]+)*\[([^[\]\n]+)\]:[ \t]*(?:\n[ \t]*)?/
+  /^[ \t]*(?:(?:[+-]|\d{1,9}[.)])[ \t]+)*\[([^[\]]+)\]:[ \t]*(?:\n[ \t]*)?/
     .source + issueUrl,
   'gim'
 );
@@ -59,7 +59,9 @@ const REFERENCE = new RegExp(
 // Look up the label instead of expanding a repeated reference into its URL.
 function referencesIssue(text) {
   const labels = new Set();
-  const normalize = (s) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+  // Fold both forms of sharp S together with SS and normalize wrapped labels.
+  const normalize = (s) =>
+    s.trim().toLowerCase().toUpperCase().replace(/\s+/g, ' ');
   for (const [, label] of text.matchAll(DEFINITION))
     labels.add(normalize(label));
   if (!labels.size) return false;
@@ -115,6 +117,8 @@ function supportedTrailer(line) {
   return match && validatePlanPath(match[1], process.cwd());
 }
 
+const blank = (line) => /^[ \t]*$/.test(line);
+
 function nextFence(fence, line) {
   const mark = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
   if (!mark) return fence;
@@ -123,6 +127,7 @@ function nextFence(fence, line) {
 }
 
 function htmlTerminator(text) {
+  if (/^ {0,3}<!--/.test(text)) return '-->';
   const tag = /^ {0,3}<(pre|script|style|textarea)(?:[ \t>]|$)/.exec(text);
   if (tag) return `</${tag[1]}>`;
   if (/^ {0,3}<\?/.test(text)) return '?>';
@@ -131,13 +136,19 @@ function htmlTerminator(text) {
   return '';
 }
 
-// Skip only closed inline spans. An unmatched run is literal text. The
-// last position for each width avoids rescanning the rest of a long line
-// for every unmatched opener. A closer inside a span cannot be escaped.
-function commentTerminator(text, tokens = /\\[\\`<]|`+|<!--/g) {
-  if (!text.includes('<!--')) return '';
+// The last position for each width avoids rescanning the rest of a
+// long line for every unmatched backtick opener.
+function lastCodeRuns(text) {
   const last = new Map();
   for (const mark of text.matchAll(/`+/g)) last.set(mark[0].length, mark.index);
+  return last;
+}
+
+// Skip only closed inline spans. An unmatched run is literal text.
+// A closer inside a span cannot be escaped. Raw HTML scans comments only.
+function commentTerminator(text, tokens = /\\[\\`<]|`+|<!--/g) {
+  if (!text.includes('<!--')) return '';
+  const last = lastCodeRuns(text);
   let token;
   while ((token = tokens.exec(text))) {
     const [value] = token;
@@ -163,14 +174,17 @@ function afterCodeSpan(text, start, width) {
 }
 
 function nextHtmlEnd(end, line) {
-  let text = line.toLowerCase();
+  const text = line.toLowerCase();
   const close = end || htmlTerminator(text);
-  if (close) {
-    const at = text.indexOf(close);
-    if (at === -1) return close;
-    text = text.slice(at + close.length);
-  }
-  return commentTerminator(text);
+  if (!close) return commentTerminator(text) && 'inline';
+  // A block's closing line is still raw until the newline. By contrast,
+  // prose after an inline comment can contain another real code span.
+  const marker = close === 'inline' ? '-->' : close;
+  const at = text.indexOf(marker);
+  if (at === -1) return close;
+  const rest = text.slice(at + marker.length);
+  if (close === 'inline') return commentTerminator(rest) && 'inline';
+  return commentTerminator(rest, /<!--/g);
 }
 
 // In a block of raw HTML, backticks cannot quote an opening comment.
@@ -180,7 +194,7 @@ function rawBlock(previous, html, fence, line) {
   if (fence) return previous;
   if (html) return html === '</pre>';
   if (blank(line)) return false;
-  return previous || /^ {0,3}<[a-z][a-z0-9-]*(?:[ \t>]|$)/i.test(line);
+  return previous || /^ {0,3}<\/?[a-z][a-z0-9-]*(?:[ \t]|\/?>|$)/i.test(line);
 }
 
 // The requested line must be visible. Examples in a comment or raw HTML
@@ -199,8 +213,6 @@ function hiddenByExample(lines) {
   }
   return Boolean(fence || html);
 }
-
-const blank = (line) => /^[ \t]*$/.test(line);
 
 // Displaced resume lines disappear from Git's trailer parser even when
 // there is another, valid paragraph at the end. Check the first one.
@@ -335,6 +347,13 @@ function committed(tip) {
   const raw = git('cat-file', 'commit', tip);
   const separator = raw.indexOf('\n\n');
   if (separator < 0) throw new Error('missing commit body');
+  // Even an ASCII byte sequence can be recoded by Git when the commit
+  // declares a different encoding. Only check the agreed UTF-8 form.
+  const headers = raw.subarray(0, separator).toString('latin1').split('\n');
+  for (const header of headers) {
+    if (header.startsWith('encoding ') && !/^encoding utf-?8$/i.test(header))
+      throw new Error('unsupported commit encoding');
+  }
   return raw.subarray(separator + 2);
 }
 

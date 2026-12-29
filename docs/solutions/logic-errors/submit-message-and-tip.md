@@ -33,13 +33,15 @@ identify the same loose ref on a case-insensitive filesystem. Git applies its
 The operator supplies the intended trunk and repository context. The checker
 refuses the trunk, a detached checkout, an unreadable revision and Git
 environment overrides that redirect the checkout. It reads a committed message
-from the approved object with replacements disabled. A provider using ordinary
-Git reads can see a different message for that same ID. Both modes therefore
-stop on a replacement ref for the approved tip, even when the last component of
-a nested ref starts with an uppercase object ID followed by a suffix. They also
-refuse a custom replacement namespace. Draft mode reads standard input through
-EOF and refuses a detected TTY. The limit is 1 MiB for the draft or raw commit
-object including headers. Messages must be UTF-8 with LF or CRLF endings.
+from the approved object with replacements disabled. Refuse commits that declare
+another encoding, since Git may recode even ASCII bytes before showing the
+message. A provider using ordinary Git reads can see a different message for
+that same ID. Both modes therefore stop on a replacement ref for the approved
+tip, even when the last component of a nested ref starts with an uppercase
+object ID followed by a suffix. They also refuse a custom replacement namespace.
+Draft mode reads standard input through EOF and refuses a detected TTY. The
+limit is 1 MiB for the draft or raw commit object including headers. Messages
+must be UTF-8 with LF or CRLF endings.
 
 Only the exact provider line can satisfy a requested link. The subject and body
 need a blank separator. The link may immediately follow another body line. The
