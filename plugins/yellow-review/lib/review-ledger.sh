@@ -875,7 +875,11 @@ rl_run_ctags() {
 # leaves the reader without a match.
 rl_ctags_probe() {
   local -a status
-  rl_run_ctags "$1" 2>/dev/null | awk "$2"
+  rl_run_ctags "$1" 2>/dev/null | awk -v probe="$1" '
+    probe == "--version" && /Universal Ctags/ { seen = 1 }
+    probe == "--list-fields" && $1 == "e" && $2 == "end" { seen = 1 }
+    END { if (!seen) exit 1 }
+  '
   status=("${PIPESTATUS[@]}")
   case "${status[0]}" in
     0) [ "${status[1]}" = 0 ]; return ;;
@@ -901,8 +905,8 @@ rl_ctags_usable() {
     rl_err "invalid RL_CTAGS_TIMEOUT, expected a positive duration: scope unverified"
     return 1
   fi
-  rl_ctags_probe --version '/Universal Ctags/ { seen = 1 } END { if (!seen) exit 1 }' || return 1
-  rl_ctags_probe --list-fields '$1 == "e" && $2 == "end" { seen = 1 } END { if (!seen) exit 1 }' || return 1
+  rl_ctags_probe --version || return 1
+  rl_ctags_probe --list-fields || return 1
   RL_CTAGS_STATE=yes
 }
 

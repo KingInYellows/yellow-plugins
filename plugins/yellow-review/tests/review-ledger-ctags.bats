@@ -109,7 +109,15 @@ assert_stalled_probe_rejected() {
 
 @test "ctags uses gtimeout if timeout lacks kill-after and stops when neither supports it" {
   local bin="$BATS_TEST_TMPDIR/bin"
-  ln -s "$(command -v "$TIMER")" "$bin/gtimeout"
+  # A multicall binary can dispatch on its name. Preserve the actual
+  # timer's name when testing the gtimeout fallback.
+  export CTAGS_TEST_TIMER
+  CTAGS_TEST_TIMER=$(type -P "$TIMER")
+  cat >"$bin/gtimeout" <<'STUB'
+#!/bin/sh
+exec "$CTAGS_TEST_TIMER" "$@"
+STUB
+  chmod +x "$bin/gtimeout"
   printf '#!/bin/sh\nexit 2\n' >"$bin/timeout"
   chmod +x "$bin/timeout"
   run -0 bash -c '. "$1" && rl_ctags_usable && [ "$RL_CTAGS_TIMER" = gtimeout ]' _ "$RL"
