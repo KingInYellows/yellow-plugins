@@ -155,6 +155,11 @@ describe('flow-work-review-notes', () => {
     '##\tReview\tnotes  ###',
     'Review notes\r\n-----',
     '   Review \t notes\t\r\n  -  ',
+    '- ## Review notes',
+    '- Review notes\n  ---',
+    '- first\n- Review notes\n  ---',
+    '- outer\n  - Review notes\n    ---',
+    '1. Review\n   notes\n   ---',
   ])(
     'refuses to duplicate or clear an unmarked %s and forgets the old preview',
     (heading) => {
@@ -174,10 +179,17 @@ describe('flow-work-review-notes', () => {
     }
   );
 
-  it('keeps a quoted heading when publishing or clearing the real notes', () => {
-    const quote = '> ## Review notes\n> example';
-    expect(apply(quote, 'new')).toBe(quote + '\n\n' + block('new') + '\n');
-    expect(apply(pr().body, null)).toBe(quote);
+  it.each([
+    '> ## Review notes\n> example',
+    '- > ## Review notes',
+    '> Name\n> | --- |\n> 2. ## Review notes',
+    '- ~~~md\n  ## Review notes\n  ~~~',
+    '- Review notes\n---',
+    '- Review notes\n      ---',
+    '- prose\n  Review notes\n  ---',
+  ])('keeps %j when publishing or clearing the real notes', (sample) => {
+    expect(apply(sample, 'new')).toBe(sample + '\n\n' + block('new') + '\n');
+    expect(apply(pr().body, null)).toBe(sample);
   });
 
   it('reports an unreadable notes file without leaking its path', () => {
@@ -513,6 +525,23 @@ describe('flow-work-review-notes', () => {
     }
   });
 
+  it('protects a literal example after a standalone span leaves a list', () => {
+    const example = [
+      '- first',
+      '<span>',
+      '',
+      '  ~~~sh',
+      '  echo ok',
+      '    ~~~',
+      block('manual example'),
+      '~~~md',
+      '~~~',
+    ].join('\n');
+    const body = example + '\n\n' + block('old');
+    expect(apply(body, 'new')).toBe(example + '\n\n' + block('new'));
+    expect(apply(body, null)).toBe(example);
+  });
+
   it('protects fenced markers after a block tag leaves a list paragraph', () => {
     for (const tag of [
       '<details open>',
@@ -620,27 +649,76 @@ describe('flow-work-review-notes', () => {
     expect(helper('preview', '--clear').first).toMatch(/unmarked/);
   });
 
-  it('keeps fenced human notes after a table immediately following prose', () => {
+  it.each([
+    '---\u00a0| ---',
+    '--- |\u2003---',
+    '--- | ---\u2028',
+    '\u3000| --- | --- |',
+    '| --- | --- |\u00a0',
+  ])('keeps fenced human notes when %j is part of the paragraph', (row) => {
+    // The numbered line is prose. The indented fence opens the example.
     const example = [
       'Intro',
       'Name | Link',
-      '--- | ---',
+      row,
       '2. ~~~sh',
       '   echo ok',
       '   ~~~',
-      '',
-      '~~~',
       block('manual example'),
-      '~~~',
-      '',
-      '~~~sh',
-      'echo 2',
+      '~~~md',
       '~~~',
     ].join('\n');
     const body = example + '\n\n' + block('old');
-    expect(apply(body, 'new')).toBe(example + '\n\n' + block('new'));
-    expect(apply(body, null)).toBe(example);
+    const updated = apply(body, 'new');
+    const cleared = apply(body, null);
+    expect(updated).toBe(example + '\n\n' + block('new'));
+    expect(cleared).toBe(example);
   });
+
+  const listAndExample = [
+    '2. ~~~sh',
+    '   echo ok',
+    '   ~~~',
+    '',
+    '~~~',
+    block('manual example'),
+    '~~~',
+    '',
+    '~~~sh',
+    'echo 2',
+    '~~~',
+  ].join('\n');
+
+  it.each(['--- | ---', '| :---\t|\t---: |\t'])(
+    'keeps fenced human notes after a table immediately following prose with %j',
+    (row) => {
+      const example = ['Intro', 'Name | Link', row, listAndExample].join('\n');
+      const body = example + '\n\n' + block('old');
+      expect(apply(body, 'new')).toBe(example + '\n\n' + block('new'));
+      expect(apply(body, null)).toBe(example);
+    }
+  );
+
+  it.each([
+    ['Name', '| --- |'],
+    ['Name | Link |\u00a0', '--- | ---'],
+    ['Name | Link', '---\v| ---'],
+  ])(
+    'stops when %j and %j give the following list two possible fence margins',
+    (header, row) => {
+      const before = ['Intro', header, row].join('\n');
+      const body = before + '\n' + listAndExample + '\n\n' + block('old');
+      setPr({ body });
+      for (const args of [[], ['--clear']])
+        expect(helper('preview', ...args).first).toMatch(
+          /blank line before the list/
+        );
+      expect(pr().body).toBe(body);
+      expect(edits()).toBe(0);
+      const separated = before + '\n\n' + listAndExample;
+      expect(apply(separated + '\n\n' + block('old'), null)).toBe(separated);
+    }
+  );
 
   it('recognizes ordered code samples after a paragraph break or table', () => {
     for (const before of [

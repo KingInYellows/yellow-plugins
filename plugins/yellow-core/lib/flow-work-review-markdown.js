@@ -13,12 +13,20 @@ function columns(prefix, width = 0) {
 
 const THEMATIC_BREAK = /^([*_-])(?:[ \t]*\1){2,}[ \t]*$/;
 
-function listMarker(text, inParagraph) {
+function listMarker(text, inParagraph, uncertainTable = false) {
   const item = /^([-+*]|\d{1,9}[.)])([ \t]+|$)/.exec(text);
-  if (!item || !inParagraph) return item;
+  if (!item || (!inParagraph && !uncertainTable)) return item;
   // An empty list item or a number other than 1 cannot interrupt prose.
-  if (item[0] === text || (/^\d/.test(item[1]) && parseInt(item[1], 10) !== 1))
+  if (
+    item[0] === text ||
+    (/^\d/.test(item[1]) && parseInt(item[1], 10) !== 1)
+  ) {
+    if (uncertainTable)
+      throw new Error(
+        'insert a blank line before the list after the possible table.'
+      );
     return null;
+  }
   return item;
 }
 
@@ -73,33 +81,43 @@ const PROSE = { prose: true };
 const POSSIBLE_REFERENCE = { prose: true, possibleReference: true };
 
 function tableCells(text) {
-  return text
-    .trim()
-    .replace(/^\||\|$/g, '')
-    .split(/(?<!\\)\|/);
+  // Only spaces and tabs can pad a table delimiter. Trimming Unicode
+  // whitespace here or inside a cell can turn prose into a table.
+  return text.replace(/^[ \t]*\||\|[ \t]*$/g, '').split(/(?<!\\)\|/);
 }
 
-function inTable(text, { table, columns: count }) {
-  if (table) return true;
-  if (!count) return false;
-  const cells = tableCells(text);
-  return (
-    cells.length === count &&
-    cells.every((cell) => /^:?-+:?$/.test(cell.trim()))
-  );
+// Renderers disagree about pipe-less single columns, whitespace-only
+// edge cells and vertical tabs or form feeds in a delimiter. Keep that
+// uncertainty until it would change whether a list can interrupt prose.
+function tableStart(text, previous) {
+  if (!previous?.prose || !/^[|:-]/.test(text)) return null;
+  const row = text.replace(/[\v\f]/g, ' ');
+  const cells = tableCells(row);
+  const { columns: count, trimmedColumns } = previous;
+  if (![count ?? 1, trimmedColumns].includes(cells.length)) return null;
+  if (!cells.every((cell) => /^[ \t]*:?-+:?[ \t]*$/.test(cell))) return null;
+  return {
+    table: true,
+    uncertain: !count || count !== trimmedColumns || row !== text,
+  };
 }
 
 function paragraphContext(text, previous) {
   if (!paragraphText(text)) return null;
-  if (previous && inTable(text, previous)) return { table: true };
+  const table = previous?.table ? previous : tableStart(text, previous);
+  if (table) return table;
   // A table header can immediately follow prose. Keep the paragraph's
   // reference context, but count columns on the most recent line only.
   const reference = previous?.prose
     ? previous.possibleReference
     : text.startsWith('[');
   const start = reference ? POSSIBLE_REFERENCE : PROSE;
-  if (text.includes('|')) return { ...start, columns: tableCells(text).length };
-  return start;
+  if (!text.includes('|')) return start;
+  return {
+    ...start,
+    columns: tableCells(text).length,
+    trimmedColumns: tableCells(text.trim()).length,
+  };
 }
 
 // A paragraph can continue without repeating a quote marker or a list's
@@ -112,6 +130,8 @@ function lazyContinuation(text, indent, state) {
   if (!canContinue(indent, state)) return false;
   // On GitHub a dedented 2. can start a new list here. The stricter
   // interruption rule applies inside the same container.
+  // A standalone tag such as <span> can also leave the list. Passing
+  // the old paragraph to openExample would keep the wrong fence margin.
   return (
     paragraphText(text) &&
     !listMarker(text, false) &&
@@ -147,7 +167,11 @@ function stripListMarkers(text, indent, state, continuation) {
   let previous;
   for (;;) {
     if (text[0] !== previous && THEMATIC_BREAK.test(text)) return '';
-    const item = listMarker(text, continuation);
+    const item = listMarker(
+      text,
+      continuation,
+      !state.quoted && state.previous?.uncertain
+    );
     if (!item) return text;
     previous = item[1];
     continuation = false;
@@ -293,7 +317,7 @@ function rememberQuotedParagraph(parents, previous) {
 
 // A quote keeps its own paragraph, list and fence state. A following
 // unquoted list starts outside it, even after a lazy continuation.
-function inExample(line, state) {
+function visibleLine(line, state, start) {
   let scope = state;
   let content = lineContent(line, scope);
   const parents = [];
@@ -304,39 +328,44 @@ function inExample(line, state) {
     scope = quote;
     content = lineContent(content.replace(/^>[ \t]?/, ''), scope);
   }
-  if (content !== null)
-    scope.previous = paragraphContext(content, scope.previous);
+  // A new list item resets the previous paragraph in lineContent.
+  const previous = scope.previous;
+  if (content !== null) scope.previous = paragraphContext(content, previous);
   rememberQuotedParagraph(parents, scope.previous);
-  return content === null || scope !== state;
-}
-
-// Only an exact marker pair can authorize an edit. These equivalent H2
-// forms just identify older notes to leave alone. A Setext underline
-// belongs to the whole paragraph, not just its last line.
-function reviewHeading(line, lines, index, previous) {
-  if (/^ {0,3}##[ \t]+Review[ \t]+notes(?:[ \t]+#+)?[ \t]*$/i.test(line))
-    return true;
-  if (previous?.table || (previous?.prose && !previous.possibleReference))
-    return false;
-  let underline = index + 1;
-  if (/^ {0,3}Review[ \t]*$/i.test(line)) {
-    line += ' ' + lines[underline];
-    underline++;
-  }
-  return (
-    /^ {0,3}Review[ \t]+notes[ \t]*$/i.test(line) &&
-    /^ {0,3}-+[ \t]*$/.test(lines[underline])
-  );
-}
-
-function visibleLine(line, state, start) {
-  if (!inExample(line, state)) return true;
+  if (content !== null && scope === state)
+    return { content, previous, margin: state.margins.at(-1) };
   // Pairing the open marker with a later end could swallow a human footer.
   if (line === END && start !== -1)
     throw new Error(
       'resolve the end marker inside the example before editing the review notes.'
     );
-  return false;
+  return null;
+}
+
+function setextUnderline(line, margin) {
+  const underline = /^([ \t]*)-+[ \t]*$/.exec(line);
+  if (!underline) return false;
+  const indent = columns(underline[1]) - margin;
+  return indent >= 0 && indent <= 3;
+}
+
+// Only an exact marker pair can authorize an edit. These equivalent H2
+// forms just identify older notes to leave alone. A Setext underline
+// belongs to the whole paragraph, not just its last line.
+function reviewHeading({ content, previous, margin }, lines, index) {
+  if (/^##[ \t]+Review[ \t]+notes(?:[ \t]+#+)?[ \t]*$/i.test(content))
+    return true;
+  if (previous?.table || (previous?.prose && !previous.possibleReference))
+    return false;
+  let underline = index + 1;
+  if (/^Review[ \t]*$/i.test(content)) {
+    content += ' ' + lines[underline];
+    underline++;
+  }
+  return (
+    /^Review[ \t]+notes[ \t]*$/i.test(content) &&
+    setextUnderline(lines[underline], margin)
+  );
 }
 
 // Keep offsets in the original body even when it mixes CRLF, CR and LF.
@@ -358,9 +387,9 @@ function scanNotes(body, source) {
   let at = 0;
   const lines = body.split(/\r\n?|\n/);
   for (const [index, line] of lines.entries()) {
-    const previous = state.previous;
-    if (visibleLine(line, state, start)) {
-      if (reviewHeading(line, lines, index, previous)) headings.push(at);
+    const visible = visibleLine(line, state, start);
+    if (visible) {
+      if (reviewHeading(visible, lines, index)) headings.push(at);
       else if (line === START) start = at;
       else if (line === END && start !== -1) {
         blocks.push([start, at + line.length]);

@@ -33,6 +33,11 @@ spaces and tabs between the words. A dashed heading can wrap between the two
 words. The scanner does not render arbitrary HTML, so keep examples in fenced
 code.
 
+For headings in lists, scan the content after the list marker and measure any
+dashed underline from that item's content column. A dedented line of dashes can
+be a separate rule. Keep testing the original lines for ownership markers so an
+indented or list-prefixed comment cannot authorize an edit.
+
 Only paired markers establish what can change. The preview warns about any
 separate unmarked section that will survive. After a clear, a remaining heading
 will stop later previews. Without a pair, a review heading stops the preview,
@@ -50,6 +55,11 @@ indented three spaces opens at the top level. This also holds for multiline
 definitions and malformed links. A dashed Review notes heading after a possible
 definition triggers a conservative warning.
 
+A standalone tag such as `<span>` dedented out of a list ends that item on
+GitHub. A code fence after the next blank line can then start at the top level.
+A line indented four spaces cannot close that fence. Keeping the old list margin
+would let it close and expose a literal marker pair.
+
 A line beginning with `<!` can still be prose. In GitHub's renderer, `<! note`
 and `<!doctype html>` continue the paragraph. An uppercase `<!DOCTYPE html>`, a
 comment or a CDATA section interrupts it. Use the same test for both the
@@ -63,6 +73,15 @@ header can directly follow prose, so compare the delimiter row with the line
 immediately above it. Missing the table can make the scanner treat the list's
 closing fence as an opener and expose that second example to edits. A table row
 followed by dashes is distinct from a heading after the table.
+
+Use only ASCII spaces and tabs as padding in the delimiter row. A nonbreaking
+space beside a pipe keeps the row in the paragraph. That changes whether
+`2. ~~~sh` can open a list and whether the next indented fence opens or closes
+an example. Renderers can disagree about a one-column header without a pipe,
+whitespace around the outer pipes of a header, or vertical tabs and form feeds
+around delimiter cells. If the following list depends on that distinction,
+preview stops. Inserting a blank line before the list makes the boundary
+explicit.
 
 If a different raw closing tag appears on an earlier line than the expected
 closer, preview stops. For example, after `<pre>` followed by `</script>`,

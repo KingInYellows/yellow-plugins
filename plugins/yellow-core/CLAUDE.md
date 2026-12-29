@@ -108,9 +108,9 @@ it before editing a command, library or the staging pipeline.
   `/flow:work` edits the PR description when a local reviewer failed or a
   finding was knowingly left open: after showing the diff and asking, it writes
   or replaces `## Review notes` between two marker comments, and removes them
-  after a clean run. With no marked block, a `## Review notes` line
-  outside recognized code fences and multiline HTML comments
-  stops both update and clear. The README describes the markers. Publication
+  after a clean run. With no marked block, a Review notes heading stops
+  both update and clear, including inside a list. The scanner skips quoted
+  and fenced examples. The README describes the markers. Publication
   checks that the PR is open and its ID, URL, fork status, branch, body and
   reviewed tip still match the preview. The local branch must still point at
   that commit.

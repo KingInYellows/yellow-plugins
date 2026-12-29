@@ -51,8 +51,9 @@ skills from Claude command wrappers. See
 After a review, `/flow:work` previews the change to the PR description and asks
 before updating or clearing its marked notes. If a Review notes heading has
 no markers and there are no marked notes, the preview stops. This includes
-`## Review notes` and a heading underlined with dashes. Capitalization,
-extra spaces and tabs between the words do not affect the warning.
+`## Review notes` and a heading underlined with dashes, even inside a list
+item. Quoted and fenced examples remain untouched. Capitalization, extra
+spaces and tabs between the words do not affect the warning.
 Earlier versions used that heading without
 identifying where the notes ended. The text below it may be yours.
 If a marked block and an unmarked heading coexist, the helper warns that
@@ -65,6 +66,10 @@ remains on the PR.
 The preview displays CR, CRLF and LF as line breaks. If the only difference
 is the line endings in the marked notes, the preview says so. Approving that
 update changes those line endings to LF.
+
+Use ordinary spaces or tabs around table delimiters. If the preview asks
+for a blank line before a list, separate it from the preceding table or
+paragraph so the preview can tell which lines belong to a code example.
 
 To keep your own section, rename the heading. To let a later run manage the
 old notes, put these markers on separate lines with no indentation or
