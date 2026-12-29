@@ -126,20 +126,26 @@ describe.each(SHELLS)('gt-amend message choices under %s', (shell) => {
     const trailer = `Flow-Work-Step: ${PLAN}#1`;
     const link = 'Closes TEAM-42';
     const original = `feat: first\n\n${link}\n\n${trailer}`;
+    const amend = (script: string) =>
+      execFileSync(shell, ['-c', `set -Ce\n${script}`], { cwd: repo, env });
     commit(original);
-    run(shell, block(skill, 'gt commit amend --no-edit'));
+    // An unchanged message alone would also pass if the command did nothing.
+    writeFileSync(join(repo, 'change.txt'), 'fix\n');
+    git('add', '--', 'change.txt');
+    const staged = git('write-tree');
+    amend(block(skill, 'gt commit amend --no-edit'));
+    expect(git('rev-parse', 'HEAD^{tree}')).toBe(staged);
     expect(git('log', '-1', '--format=%B').trim()).toBe(original);
     expect(resumeSteps()).toEqual([1]);
 
     // Supply a replacement just as an operator would. The command itself
     // cannot restore a trailer left out of the supplied message.
-    const replace = block(skill, 'gt commit amend -m');
-    expect(replace).toContain('"<new message>"');
+    const replace = block(skill, '<new message>');
     const revised = `feat: revised\n\n${link}`;
-    run(shell, replace.replace('<new message>', revised));
+    amend(replace.replace('<new message>', revised));
     expect(git('log', '-1', '--format=%B').trim()).toBe(revised);
     expect(resumeSteps()).toEqual([]);
-    run(shell, replace.replace('<new message>', revised + '\n\n' + trailer));
+    amend(replace.replace('<new message>', revised + '\n\n' + trailer));
     expect(resumeSteps()).toEqual([1]);
   });
 });

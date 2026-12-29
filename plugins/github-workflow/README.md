@@ -106,10 +106,15 @@ where `plugin_root` points to that plugin.
    PR, stop and consult the
    [migration guide](../../docs/stacked-prs-native-migration.md). For any other
    result, report `status` and `recoveryAction` and stop.
-2. Only for an unregistered independent feature branch, use
-   `init --base "<trunk>" --branch "<current-branch>"`. Confirm the trunk from
-   the remote default branch. Require `SUCCESS` from both `init` and a fresh
-   `view` before continuing.
+2. Only for an unregistered independent feature branch, confirm the trunk
+   from the remote default branch. **Before registering**, check GitHub for
+   PRs from this exact repository and branch, including closed and merged
+   PRs. Continue only if there is no PR or the expected open PR targets the
+   intended repository and trunk. Stop on incomplete or ambiguous results.
+   Run `init --base "<trunk>" --branch "<current-branch>"`. Require
+   `SUCCESS` from both `init` and a fresh `view` before continuing. A later
+   stop leaves this local registration in place. Repeat the checks in step 3
+   on every retry.
 3. **Check the whole stack.** Submission runs `gh stack submit --auto`. Compare
    every branch name and local head SHA in `view` with the approved branches and
    commits. Record the repository, trunk, current branch and ordered list of

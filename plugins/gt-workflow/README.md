@@ -122,7 +122,9 @@ branch commit.
   This default keeps the existing message. If you ask the skill to update
   it, the skill uses `gt commit amend -m` and preserves the Linear line.
   Include the existing `Flow-Work-Step` trailers in the replacement too.
-  Omitting them can make a resumed plan repeat completed work.
+  Omitting them can make a resumed plan repeat completed work. Avoid pasting
+  arbitrary message text into a shell command. Check the staged changes and
+  read back the saved message before submitting.
 - Re-submits the stack to update the open PR
 - Supports `--no-verify`, `--no-submit`, and `--publish` (leave out the
   `--draft` flag that `submit.draft: true` in `.graphite.yml` would add)

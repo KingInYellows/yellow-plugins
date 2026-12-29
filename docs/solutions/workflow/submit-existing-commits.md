@@ -21,9 +21,12 @@ The
 [GitHub guide](../../../plugins/github-workflow/README.md#when-all-changes-are-already-committed)
 uses the runtime adapter. Its shell exit status can be zero even on a refusal.
 Only `NOT_IN_STACK` calls for checking whether registration is needed. A
-Graphite-owned branch cannot be registered this way. An error from `init` ends
-the attempt before `submit`. An `INCOMPLETE` submit needs inspection because it
-may already have created some PRs.
+Graphite-owned branch cannot be registered this way. Check the existing PR's
+head repository, state and base before running `init`. Local registration
+survives a later refusal, so a successful `view` on retry still requires the
+full comparison. An error from `init` ends the attempt before `submit`. An
+`INCOMPLETE` submit needs inspection because it may already have created some
+PRs.
 
 Check the whole stack before submitting. The
 [verified output of `view`](../../research/2026-08-18-github-stack-provider-operations-revalidation.md)
@@ -45,8 +48,9 @@ user requests a new message, the skill offers `gt commit amend -m`. Its
 instructions preserve a Linear line but do not copy the resume trailers. Include
 those trailers in the new text. The local tests in
 `tests/integration/smart-submit-resume-trailers.test.ts` exercise each command
-with a stand-in for Graphite. They show which steps the resume reader can still
-recover from the amended commit.
+with a stand-in for Graphite. They verify that the amend succeeded, that the
+staged change reached the commit and which steps the resume reader can still
+recover from its message.
 
 ## Graphite settings
 
