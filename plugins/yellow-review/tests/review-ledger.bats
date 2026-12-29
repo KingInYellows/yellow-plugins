@@ -899,6 +899,84 @@ MOCK
   "$RL" summary "$LEDGER_PR" | jq -e '.["12"].merge_blocking == 1'
 }
 
+@test "CLAUDE-423: an identical committed observation retries after Ctags recovers" {
+  source "$RL"
+  require_universal_ctags
+  local head rows
+  printf 'class Admin:\n    def run(self):\n        action()\n' >|n.py
+  head=$(commit_all nested)
+  rows="[$(finding n.py 3 '{"scope":"Admin.run","severity":"P1"}')]"
+  fail_record
+  RL_CTAGS_STATE=no FAIL_RECORD=observation run -1 observe "$head" "$rows"
+  grep -qx observation "$BATS_TEST_TMPDIR/injected"
+  run -1 "$RL" summary "$LEDGER_PR"
+  run -1 observe "$head" "$rows" --source review-all
+  OBS_BASE="$BASE" run -1 observe "$head" "$rows"
+  run -1 observe "$head" "$rows" --step 8
+  run -1 observe "$head" "$(jq '.[0].severity = "P3"' <<<"$rows")"
+  run -0 observe "$head" "$rows"
+  jq -e '.new == 1 and .pending == 1' <<<"$output"
+  fold | jq -e '.merge_blocking == 1 and .findings[0].obs.scope_status == "verified"'
+}
+
+@test "CLAUDE-423: retry cannot lose a blocker to an existing report-only finding" {
+  source "$RL"
+  require_universal_ctags
+  local head rows
+  printf 'class Admin:\n    def run(self):\n        action()\n' >|n.py
+  head=$(commit_all nested)
+  observe "$head" "[$(finding n.py 3 '{"scope":"Admin.run","owner":"human"}')]" | jq -e '.attention == 1'
+  # The earlier scope is from another revision. The initial probe cannot
+  # confirm that the new P1 belongs to that report-only finding.
+  printf 'extra\n' >>a.sh
+  head=$(commit_all unrelated)
+  rows="[$(finding n.py 3 '{"scope":"Admin.run","severity":"P1"}'),$(finding a.sh 2 '{"owner":"human"}')]"
+  fail_record
+  RL_CTAGS_STATE=no FAIL_RECORD=observation run -1 observe "$head" "$rows"
+  cat >"$BATS_TEST_TMPDIR/unavailable" <<'MOCK'
+git() {
+  if [ "$*" = "cat-file blob $MISSING" ]; then return 1; fi
+  command git "$@"
+}
+MOCK
+  MISSING=$(git rev-parse "$head:n.py") BASH_ENV="$BATS_TEST_TMPDIR/unavailable" run -1 observe "$head" "$rows"
+  [[ "$output" == *'incomplete ledger write'* ]]
+  run -1 observe "$head" "$rows"
+  [[ "$output" == *'finding matches'* ]]
+  run -1 "$RL" summary "$LEDGER_PR"
+  RL_CTAGS_STATE=no observe "$head" "$rows" | jq -e '.new == 2 and .pending == 1'
+}
+
+@test "CLAUDE-423: retry checks every input row before grouping and rejection" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" rows
+  rows="[$(finding a.sh 1 '{"severity":"P1"}'),$(finding a.sh 1 '{"title":"additional detail"}')]"
+  fail_record
+  FAIL_RECORD=observation run -1 observe "$BASE" "$rows"
+  cp "$prefix.pending" "$BATS_TEST_TMPDIR/interrupted"
+  run -1 observe "$BASE" "$(jq '.[1].title = "different"' <<<"$rows")"
+  run -1 observe "$BASE" "$(jq '. + [null]' <<<"$rows")"
+  cmp "$prefix.pending" "$BATS_TEST_TMPDIR/interrupted"
+  # A receipt that cannot prove its original assignments stays incomplete.
+  sed -E '/^incomplete /s/\.[0-9a-f]{64} / /' "$BATS_TEST_TMPDIR/interrupted" >"$prefix.pending"
+  run -1 observe "$BASE" "$rows"
+  run -1 "$RL" summary "$LEDGER_PR"
+  cp "$BATS_TEST_TMPDIR/interrupted" "$prefix.pending"
+  observe "$BASE" "$(jq -S . <<<"$rows")" | jq -e '.new == 1 and .pending == 1'
+}
+
+@test "CLAUDE-423: worktree retry still requires the original anchor" {
+  local rows
+  rows="[$(finding a.sh 2)]"
+  fail_record
+  FAIL_RECORD=observation run -1 observe "$BASE" "$rows" --step 8 --anchor-source worktree
+  printf 'one\nchanged\n' >|a.sh
+  run -1 observe "$BASE" "$rows" --step 8 --anchor-source worktree
+  run -1 observe "$BASE" "$rows" --step 8
+  run -1 "$RL" summary "$LEDGER_PR"
+  git show "$BASE:a.sh" >|a.sh
+  observe "$BASE" "$rows" --step 8 --anchor-source worktree | jq -e '.pending == 1'
+}
+
 @test "CLAUDE-423: incomplete opening pair cannot become a clean review" {
   local prefix="$LEDGER_DIR/$LEDGER_PR" rows
   rows="[$(finding a.sh 1)]"

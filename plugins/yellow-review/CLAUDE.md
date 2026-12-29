@@ -290,7 +290,10 @@ copies under `references/review-sweep/`, `review-sweep-all/` and
   Only observations since that boundary earn reviewer credit for the next
   closure. Cached summaries validate review provenance and the retained
   boundary. A failed append marks the cache incomplete. A matching retry
-  verifies and quarantines the interrupted bytes before replaying the batch. New
+  verifies and quarantines the interrupted bytes before replaying the batch.
+  Retry observations in their original order. Committed observations can
+  tolerate Ctags recovery if validation, grouping and finding matches agree.
+  Worktree observations also require unchanged anchor and scope evidence. New
   export markers retain the archive checksum. Prune archives before deleting.
   Only unreadable records qualify for explicit `--discard-yield`. Restore
   missing retained history or yield from a matching backup before retrying.

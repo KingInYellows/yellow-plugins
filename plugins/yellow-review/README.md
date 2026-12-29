@@ -525,11 +525,17 @@ reports it in the new period. A triage pass alone adds no sample. The
 monthly rollup.
 
 If a ledger write fails, retry the entire request with its original inputs. A
-new run ID is fine. The ledger marks the cache incomplete and checks the prior
-history and any partial append before retrying. It saves the interrupted rows in
-a `.corrupt-*` file before replaying the batch. If the files disagree, preserve
-them and restore a matching backup. While the cache is incomplete, merge
-readiness reports the ledger as unknown, and export and prune stop.
+new run ID is fine. Keep every observation in its original order, including
+duplicates. Committed findings can retry after Ctags recovers if the same rows
+still group together and match the same ledger entries. For worktree anchors,
+restore the original content and scope evidence too.
+
+The ledger marks the cache incomplete and checks prior history and any partial
+append before retrying. It saves the interrupted rows in a `.corrupt-*` file
+before replaying the batch. If the files disagree or an older receipt lacks the
+evidence needed for a retry, preserve them and restore a matching backup. While
+the cache is incomplete, merge readiness reports the ledger as unknown, and
+export and prune stop.
 
 A reopened ledger requires an export receipt for any archive newer than the
 retained boundary, even when its reviewer totals differ from the log.

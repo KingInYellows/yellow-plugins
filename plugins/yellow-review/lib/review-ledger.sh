@@ -207,15 +207,45 @@ rl_atomic_write() {
 RL_WRITER=''
 RL_RETRY_BYTES=''
 RL_RETRY_PROOF=''
+RL_RETRY_TARGETS=''
 rl_retry_key() {
   case "$RL_WRITER" in
-    observe) printf '%s\n' observe "$RL_O_HEAD" "$RL_O_BASE" "$RL_O_STEP" "$RL_O_SOURCE" "$RL_O_ASRC" && cat "$RL_O_CANDS" ;;
+    observe)
+      # Grouping can discard a reviewer's fields. Hash every original row,
+      # including rejected ones, plus the validation and grouping results.
+      # Commit anchors are immutable. A Ctags outage can change the derived
+      # scope, fingerprint and sort order without changing the request.
+      printf '%s\n' observe-v2 "$RL_O_PR" "$RL_O_HEAD" "$RL_O_BASE" "$RL_O_STEP" "$RL_O_SOURCE" "$RL_O_ASRC" &&
+        jq -cSen --slurpfile input "$RL_TMP/input.json" --slurpfile groups "$RL_O_CANDS" \
+          --argjson rejected "$RL_O_REJECTED" --arg src "$RL_O_ASRC" '
+          select(($input | length) == 1 and ($input[0] | type) == "array")
+          | {input: $input[0], rejected: $rejected, groups:
+             (if $src == "worktree" then $groups else
+                $groups | map({_ordinals, file, line, deletion, anchor_hash, category, rule, severity, report_only})
+                | sort_by(._ordinals)
+              end)}' ;;
     transition) printf '%s\n' transition "$RL_T_IDS" "$RL_T_STATE" "$RL_T_HEAD" "$RL_T_ACTOR" \
       "$RL_T_FIX" "$RL_T_PUB" "$RL_T_PROOF" "$RL_T_DEPS" "$RL_T_REASON" ;;
     settle) printf '%s\n' settle "$RL_S_HEAD" "$RL_S_IDS" "$RL_S_ACTOR" ;;
     reconcile) printf '%s\n' reconcile "$RL_C_HEAD" "$RL_C_BASE" "$RL_C_ACTOR" ;;
     *) return 1 ;;
   esac | rl_sha256
+}
+
+# Only available after matching under the lock, once any failed append
+# has been set aside. Bind the original fold and each input ordinal to its
+# existing finding. An alias reopens even an applicable dismissal.
+rl_observe_targets() {
+  local i ordinals alias
+  {
+    cat "$RL_TMP/fold.json" || return 1
+    for i in "${!match[@]}"; do
+      IFS=$'\x1f' read -r _ _ _ _ _ _ _ _ _ _ _ ordinals _ <<<"${crows[$i]}" || return 1
+      alias=''
+      [ "${via[$i]}" != alias ] || alias='alias'
+      printf '%s\t%s\t%s\n' "$ordinals" "${match[$i]}" "$alias"
+    done | LC_ALL=C sort
+  } | rl_sha256
 }
 
 # On an append error, bind recovery to the committed prefix and the
@@ -230,12 +260,16 @@ rl_failed_append_proof() {
 }
 
 rl_record_failed() {
-  local file="$1" bytes=0 key cache="${1%.jsonl}.pending" proof='' marker
+  local file="$1" bytes=0 key cache="${1%.jsonl}.pending" proof='' marker targets
   if [ -n "${2:-}" ]; then
     bytes=$2
     if [ -f "$file" ]; then proof=$(rl_failed_append_proof "$file" "$bytes") || proof=unknown; fi
   elif [ -f "$file" ]; then bytes=$(rl_file_size "$file") || bytes=unknown; fi
   key=$(rl_retry_key) || key=unknown
+  if [ "$RL_WRITER" = observe ]; then
+    targets=$(rl_observe_targets) || targets=unknown
+    key+=".$targets"
+  fi
   # Preserve the original size proof and avoid depending on a successful
   # cache rename to report a failed write. The caller holds the PR lock.
   marker="incomplete $key $bytes${proof:+ $proof}"
@@ -398,7 +432,7 @@ rl_check_minimum() {
 }
 
 rl_check_length() {
-  local prefix="$1" p a bytes marker key proof
+  local prefix="$1" p a bytes marker key proof request
   rl_regular_or_absent "$prefix.pending" && rl_regular_or_absent "$prefix.jsonl" &&
     rl_regular_or_absent "$prefix.exported" && rl_regular_or_absent "$prefix.reviewed" || return 1
   if [ -f "$prefix.exported" ]; then
@@ -417,7 +451,13 @@ rl_check_length() {
   marker=$(rl_marker_line "$prefix.pending") || marker=$(tail -n 1 -- "$prefix.pending") || return 1
   read -r p a bytes proof <<<"$marker"
   if [ "$p" = incomplete ]; then
-    if [ -z "$RL_WRITER" ] || ! rl_is_sha256 "$a" || ! key=$(rl_retry_key) || [ "$a" != "$key" ] ||
+    request=$a
+    if [ "$RL_WRITER" = observe ]; then
+      request=${a%.*}
+      RL_RETRY_TARGETS=${a#*.}
+      if [ "$request" = "$a" ] || ! rl_is_sha256 "$RL_RETRY_TARGETS"; then request=''; fi
+    fi
+    if [ -z "$RL_WRITER" ] || ! rl_is_sha256 "$request" || ! key=$(rl_retry_key) || [ "$request" != "$key" ] ||
       [ "$marker" != "$p $a $bytes${proof:+ $proof}" ] ||
       { [ -n "$proof" ] && ! [[ "$proof" =~ ^[0-9a-f]{64}\ [0-9a-f]{64}$ ]]; }; then
       rl_err "incomplete ledger write. Retry the failed request with the same inputs or restore the matching backup"
@@ -2310,6 +2350,14 @@ rl_observe_locked() {
       }
     fi
   done
+
+  # A recovered scope must not redirect a retry into an existing dismissal
+  # or report-only record and silently drop a blocker from a mixed batch.
+  local targets
+  if [ -n "$RL_RETRY_BYTES" ] && { ! targets=$(rl_observe_targets) || [ "$targets" != "$RL_RETRY_TARGETS" ]; }; then
+    rl_err "observe: retry would change finding matches or history. Preserve the ledger and restore the matching inputs"
+    return 1
+  fi
 
   # Actions.
   local new=0 merged=0 reopened=0 suppressed=0 app reviewed_at

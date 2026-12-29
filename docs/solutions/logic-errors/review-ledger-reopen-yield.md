@@ -109,6 +109,13 @@ the closure was never recorded.
   the append. Summary, export, prune and unrelated writes stop. Fix the tool or
   storage problem and repeat the whole request with its original inputs. A new
   run ID is allowed.
+- An observation retry checks the original JSON rows, including fields lost when
+  reviewers report the same site. For a committed anchor, Ctags can recover
+  without changing the input. Verify the same rows were accepted and grouped,
+  then check the original fold and the matches by input ordinal under the lock.
+  A new match to a dismissed or report-only finding could otherwise hide a
+  blocker. Worktree anchors also require the original derived evidence. Keep
+  older incomplete receipts without match evidence for manual recovery.
 - An append can write complete rows before returning an error. The failure
   receipt includes checksums for the retained history and that history plus the
   expected portion of the batch. A matching retry checks both, saves the

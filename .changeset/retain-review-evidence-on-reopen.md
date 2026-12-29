@@ -7,6 +7,9 @@ Keep pending findings and applicable dismissals when a PR reopens after
 a clean merge verdict after a failed record write or damaged review marker.
 Retry an interrupted write with its original inputs. The ledger verifies and
 saves any partial batch before retrying, so a completed row is counted once.
+Committed observations can retry after Ctags recovers when the original
+findings, their grouping and their ledger matches agree.
+
 Preserve older archives and require the matching receipts before advancing a
 reopened ledger. Plain prune repairs a torn final record but refuses unreadable
 records. Only explicit `prune --discard-yield` waives their counts. Missing
