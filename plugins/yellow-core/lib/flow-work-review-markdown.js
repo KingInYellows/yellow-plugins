@@ -23,12 +23,11 @@ function listMarker(text, inParagraph) {
 }
 
 // Inline tags and autolinks can continue a paragraph. Block tags can
-// interrupt it. Use the block tags in https://github.github.com/gfm/#html-blocks
-// and https://spec.commonmark.org/0.31.2/#html-blocks (including search).
+// interrupt it. See https://github.github.com/gfm/#html-blocks.
 const BLOCK_TAGS = new Set(
   [
     'html head title base basefont link body frame frameset noframes iframe',
-    'h1 h2 h3 h4 h5 h6 header main section article aside footer nav search address',
+    'h1 h2 h3 h4 h5 h6 header main section article aside footer nav address',
     'p hr div center blockquote figure figcaption details summary dialog',
     'li ol ul dl dt dd dir menu menuitem form fieldset legend optgroup option',
     'table caption colgroup col tbody thead tfoot tr td th param source track',
@@ -39,11 +38,29 @@ const BLOCK_TAGS = new Set(
 
 const RAW_TAG = /^<(script|style|pre|textarea)(?:[ \t>]|$)/i;
 
+function blockTag(text) {
+  const tag = /^<\/?([a-z][a-z0-9]*)(?:[ \t]|\/?>|$)/i.exec(text);
+  return tag && BLOCK_TAGS.has(tag[1].toLowerCase());
+}
+
+// A complete tag on its own line can start an HTML block outside a
+// paragraph. Consume one attribute at a time, including quoted > signs.
+function standaloneTag(text) {
+  if (/^<\/[a-z][a-z0-9-]*[ \t]*>[ \t]*$/i.test(text)) return true;
+  const tag = /^<[a-z][a-z0-9-]*/i.exec(text);
+  if (!tag) return false;
+  const attribute =
+    /[ \t]+[a-z_:][a-z0-9_.:-]*(?:[ \t]*=[ \t]*(?:[^ \t"'=<>\x60]+|'[^']*'|"[^"]*"))?/iy;
+  let offset = tag[0].length;
+  attribute.lastIndex = offset;
+  while (attribute.test(text)) offset = attribute.lastIndex;
+  return /^[ \t]*\/?>[ \t]*$/.test(text.slice(offset));
+}
+
 function paragraphText(text) {
   if (!text || /^(?:#{1,6}(?:[ \t]|$)|>|<[!?])/.test(text)) return false;
   if (RAW_TAG.test(text)) return false;
-  const tag = /^<\/?([a-z][a-z0-9]*)(?:[ \t]|\/?>|$)/i.exec(text);
-  return !tag || !BLOCK_TAGS.has(tag[1].toLowerCase());
+  return !blockTag(text);
 }
 
 // On GitHub, 2. cannot interrupt a paragraph even when it contains
@@ -144,7 +161,7 @@ function stripListMarkers(text, indent, state, continuation) {
   }
 }
 
-function openExample(text, margin) {
+function htmlExample(text, margin, inParagraph) {
   // A raw text block can contain literal markers, fence characters and
   // blank lines. A new heading may start directly after its closing tag.
   const tag = RAW_TAG.exec(text);
@@ -153,9 +170,16 @@ function openExample(text, margin) {
     if (text.toLowerCase().includes(end)) return null;
     return { margin, kind: 'HTML block', end };
   }
+  if (blockTag(text) || (!inParagraph && standaloneTag(text)))
+    return { margin, untilBlank: true };
   // Single-line marker comments must still reach the ownership check.
   if (text.startsWith('<!--') && !text.includes('-->'))
     return { margin, kind: 'HTML comment' };
+  return null;
+}
+
+function openExample(text, margin, inParagraph = false) {
+  if (text.startsWith('<')) return htmlExample(text, margin, inParagraph);
   const mark = /^(`{3,}|~{3,})(.*)$/.exec(text);
   if (!mark) return null;
   const [, ticks, info] = mark;
@@ -187,27 +211,47 @@ function beginLine(line, state) {
   if (blank && state.emptyItem) state.margins.pop();
   state.emptyItem = false;
   if (blank) {
+    if (state.block?.untilBlank) state.block = null;
     state.previous = null;
     return null;
   }
   return { indent: columns(leading), text: line.slice(leading.length) };
 }
 
+// A block like <details> can contain plain heading and fence text
+// through the next blank line, even after </details>. A managed note
+// can end with HTML, so its end marker still counts. Never infer a new
+// editable region from a start marker embedded in an HTML example.
+function exampleContent(line, { indent, text }, state) {
+  if (state.block.untilBlank) {
+    if (!state.quoted && line === START)
+      throw new Error(
+        'insert a blank line before the review notes start marker after HTML.'
+      );
+    return line === END ? line : null;
+  }
+  if (closesExample(text, indent, state.block, state.quoted))
+    state.block = null;
+  return null;
+}
+
 function lineContent(line, state) {
   const current = beginLine(line, state);
   if (!current) return null;
   const { indent, text } = current;
-  if (state.block && indent >= state.block.margin) {
-    if (closesExample(text, indent, state.block, state.quoted))
-      state.block = null;
-    return null;
-  }
+  if (state.block && indent >= state.block.margin)
+    return exampleContent(line, current, state);
   // A dedent can leave both the list item and its example. Scan that
   // same line for a new opener, a heading or a marker.
   state.block = null;
+  const within = indent >= state.margins.at(-1);
   const content = listContent(text, indent, state);
   if (content === null) return null;
-  state.block = openExample(content, state.margins.at(-1));
+  state.block = openExample(
+    content,
+    state.margins.at(-1),
+    within && state.previous?.prose
+  );
   if (!state.block) return content;
   state.previous = null;
   return null;
@@ -283,7 +327,9 @@ function scanNotes(body, source) {
     }
     at += raw.length + 1;
   }
-  if (state.block)
+  // Only named examples require an explicit closer. The end of the body
+  // also ends a blank-line-delimited HTML block.
+  if (state.block?.kind)
     throw new Error(
       `close the unfinished ${state.block.kind} in ${source} first.`
     );

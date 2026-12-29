@@ -256,6 +256,53 @@ describe('flow-work-review-notes', () => {
     expect(helper('preview', '--clear').first).toMatch(/unfinished HTML/);
   });
 
+  it('ignores heading and fence text until a blank line ends an HTML block', () => {
+    const sample =
+      '<details>\n<summary>Example</summary>\n## Review notes\n</details>';
+    setPr({ body: sample });
+    expect(helper('preview', '--clear').first).toBe('notes unchanged');
+    expect(apply(sample, 'new')).toBe(sample + '\n\n' + block('new') + '\n');
+    const before = sample + '\n~~~\n \t\n';
+    expect(apply(before + block('old'), 'new')).toBe(before + block('new'));
+    setPr({ body: before + '## Review notes' });
+    expect(helper('preview').first).toMatch(/unmarked/);
+    expect(helper('preview', '--clear').first).toMatch(/unmarked/);
+  });
+
+  it('distinguishes standalone tags from markup in a paragraph', () => {
+    for (const tag of ['<span>', '<SEARCH class="x">']) {
+      setPr({ body: tag + '\n## Review notes' });
+      expect(helper('preview', '--clear').first).toBe('notes unchanged');
+      for (const inline of [tag + 'text', 'before\n' + tag]) {
+        setPr({ body: inline + '\n## Review notes' });
+        expect(helper('preview').first).toMatch(/unmarked/);
+      }
+    }
+    expect(edits()).toBe(0);
+  });
+
+  it('leaves an HTML block with its list item or quote', () => {
+    for (const prefix of ['- <details>\n  ~~~', '> <div>\n> ~~~']) {
+      setPr({ body: prefix + '\nReview notes\n---' });
+      expect(helper('preview').first).toMatch(/unmarked/);
+      expect(helper('preview', '--clear').first).toMatch(/unmarked/);
+    }
+    expect(edits()).toBe(0);
+  });
+
+  it('can update and clear notes ending in HTML without claiming an ambiguous start', () => {
+    const notes = '<details>\n<summary>Run</summary>\n~~~\n</details>';
+    const footer = '\n\nHuman footer';
+    const body = block(notes) + footer;
+    expect(apply(block('old') + footer, notes)).toBe(body);
+    expect(apply(body, 'fresh')).toBe(block('fresh') + footer);
+    expect(apply(body, null)).toBe('Human footer');
+    setPr({ body: '<div>\n' + block('sample') + '\n</div>' });
+    expect(helper('preview').first).toMatch(/blank line/);
+    expect(helper('preview', '--clear').first).toMatch(/blank line/);
+    expect(edits()).toBe(3);
+  });
+
   it('opens a new ordered list after a dedented bullet on GitHub', () => {
     const before = '-   first\n2. prose\n   ~~~sh\n   echo ok\n~~~\n~~~';
     const after = '~~~\n~~~md\n~~~';
