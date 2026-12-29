@@ -1,0 +1,45 @@
+plugins/yellow-goal/dist/spend-watch.js
+  s_7920608f00723f::t_b874ccd72f2154 5,17-24,133
+docs/solutions/logic-errors/unicode-blank-spend-status.md
+  s_7920608f00723f::t_851f97d5917010 19
+  s_7920608f00723f::t_51083a2f92df4c 7,20-29
+  s_7920608f00723f::t_5108ab068aae85 1-6,8-18,30
+  s_7920608f00723f::t_4a06ddaa455406 31
+plugins/yellow-goal/src/target-protocol.ts
+  s_7920608f00723f::t_6b411afff4cb89 15,327
+plugins/yellow-goal/CLAUDE.md
+  s_7920608f00723f::t_51083a2f92df4c 80-90,102
+  s_7920608f00723f::t_c2bb923f5d6b74 91-93,103-104
+plugins/yellow-goal/tests/target-protocol.test.ts
+  s_7920608f00723f::t_11e6fcdd73033f 242
+  s_7920608f00723f::t_ae80c0b0c6d5ad 241,243-246
+plugins/yellow-goal/tests/spend-watch.test.ts
+  s_7920608f00723f::t_11e6fcdd73033f 117,122
+  s_7920608f00723f::t_ae80c0b0c6d5ad 3,28-38,101-103,120-121,124
+plugins/yellow-goal/src/spend-watch.ts
+  s_7920608f00723f::t_4993d50f6ab163 23-25,27-31
+  s_7920608f00723f::t_6b411afff4cb89 26,32-33,154
+plugins/yellow-goal/README.md
+  s_7920608f00723f::t_51083a2f92df4c 45-48
+plugins/yellow-goal/dist/target-protocol.js
+  s_7920608f00723f::t_fa08d4b5c383e3 206
+.changeset/goal-next-line-status.md
+  s_7920608f00723f::t_5108ab068aae85 1-4
+  s_7920608f00723f::t_51083a2f92df4c 5-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "92ec4c3e883dbfeb1503f26e4cb585bb99e79c2f",
+  "prompts": {},
+  "sessions": {
+    "s_7920608f00723f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2be6e-4f96-7450-9c67-51c4c562b974",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": null
+    }
+  }
+}
