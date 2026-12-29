@@ -194,11 +194,12 @@ progress.
   `RUVECTOR_RECALL_REFRESH_SECS` bounds the CLI call (30 seconds by default).
   Version 0.3.3 loads the ONNX model in 1.2–2.1s warm. Before and after
   recall, the worker checks the physical store path and key. It also
-  compares device, inode and change time across this read. A changed
-  worktree link or changes to both the store directory and its parent can
-  indicate a temporary swap. A detected swap, failed check or invalid
-  recall object leaves the prior cache and
-  the new launch stamp in place. Cached results can then be older than one
+  compares the worktree link and checks the store directory and its parent
+  for a move. A rename can change either directory's status change time
+  without changing its modification time. An ordinary file creation changes
+  both times on just one directory. A detected swap, failed check or invalid
+  recall object leaves the prior cache and the new launch stamp in place.
+  Cached results can then be older than one
   session. Only a successful refresh replaces the cache atomically.
   `RUVECTOR_RECALL_REFRESH_GAP` (60 seconds by default) counts from launch.
   ONNX refreshes wait until prewarm has verified the model, so the two

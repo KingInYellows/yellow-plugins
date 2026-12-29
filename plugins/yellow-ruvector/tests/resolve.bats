@@ -548,13 +548,13 @@ fake_install() {
   [ -z "$output" ]
 }
 
-@test "recall observations require one precise GNU or BSD change time for each path" {
+@test "recall observations require precise GNU or BSD change and modification times for each path" {
   . "$LIB"
   cat > "$STUBS/stat" <<'SH'
 #!/bin/sh
 case "$STAT_KIND $1 $2" in
-  'gnu -c %d-%i-%z') [ "$3" = -- ] && [ "$TZ" = UTC ] || exit 1; shift ;;
-  'bsd -f %d-%i-%.9Fc') ;;
+  'gnu -c %d-%i:%z,%y') [ "$3" = -- ] && [ "$TZ" = UTC ] || exit 1; shift ;;
+  'bsd -f %d-%i:%.9Fc,%.9Fm') ;;
   *) exit 1 ;;
 esac
 [ "$LC_ALL" = C ] && [ "$3" = "$TARGET" ] && [ "$4" = "${TARGET%/*}" ] || exit 1
@@ -569,12 +569,14 @@ SH
     else
       stamp='946684800.123456789'
     fi
-    pair="5-11-$stamp"$'\n'"5-12-$stamp"
+    row="5-11:$stamp,$stamp"
+    pair="$row"$'\n'"5-12:$stamp,$stamp"
     OBSERVATION=$pair
     run ruvector_recall_stat change "$TARGET" "${TARGET%/*}"
     [ "$status" -eq 0 ]
     [ "$output" = "$pair" ]
-    for OBSERVATION in "5-11-$stamp" "${pair/123456789/123}" "$pair"$'\n'"5-13-$stamp"; do
+    for OBSERVATION in "$row" "${pair/123456789/123}" "$row"$'\n'"5-12:$stamp" \
+      "$row"$'\n'"5-12:$stamp,${stamp/123456789/123}" "$pair"$'\n'"5-13:$stamp,$stamp"; do
       run ruvector_recall_stat change "$TARGET" "${TARGET%/*}"
       [ "$status" -ne 0 ]
       [ -z "$output" ]
@@ -583,7 +585,7 @@ SH
     run ruvector_recall_stat change "$TARGET" "${TARGET%/*}" .ruvector
     [ "$status" -ne 0 ]
     [ -z "$output" ]
-    OBSERVATION=$pair$'\n'"5-13-$stamp"
+    OBSERVATION=$pair$'\n'"5-13:$stamp,$stamp"
     run ruvector_recall_stat change "$TARGET" "${TARGET%/*}" .ruvector
     [ "$status" -eq 0 ]
     [ "$output" = "$OBSERVATION" ]

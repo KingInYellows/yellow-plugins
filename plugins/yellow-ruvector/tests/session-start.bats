@@ -403,6 +403,29 @@ SH
   done
 }
 
+@test "moving the main checkout away and back during linked recall keeps the original cache" {
+  make_worktree move-main
+  seed_warm_recall
+  export MOCK_BIN PROJECT_ROOT
+  mkdir -p "$MOCK_BIN/other/.ruvector"
+  echo other > "$MOCK_BIN/other/.ruvector/memory"
+  recall_json other 0.9 > "$MOCK_BIN/recall.json"
+  make_ruvector_stub 'set -e
+    mv "$PROJECT_ROOT" "$MOCK_BIN/saved"
+    mv "$MOCK_BIN/other" "$PROJECT_ROOT"
+    cat .ruvector/memory > "$MOCK_BIN/observed"
+    mv "$PROJECT_ROOT" "$MOCK_BIN/other"
+    mv "$MOCK_BIN/saved" "$PROJECT_ROOT"
+    cat "$MOCK_BIN/recall.json"'
+  run --separate-stderr run_hook_and_wait_for_refresh '{}' "$PROJECT_ROOT/wt"
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  [ -L "$PROJECT_ROOT/wt/.ruvector" ]
+  [ "$(cat "$MOCK_BIN/observed")" = other ]
+  [ ! -e "$PROJECT_ROOT/.ruvector/memory" ]
+  cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"
+}
+
 @test "a temporary swap of the physical target behind an unchanged worktree link discards the refresh" {
   make_worktree swap-main
   seed_warm_recall

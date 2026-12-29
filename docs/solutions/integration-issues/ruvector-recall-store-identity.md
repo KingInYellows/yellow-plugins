@@ -28,17 +28,23 @@ starting the worker. A failed worker check leaves the prior cache and the new
 launch stamp in place. The normal 60-second retry interval starts at launch.
 
 Before and after the CLI runs, the worker requires the original physical path
-and complete cache key. It also compares device, inode and change time for the
-store directory, its parent and any worktree link. A link change alone can
-indicate a temporary swap. Moving the physical store away and back can change
-both the directory and its parent. An atomic file replacement inside the store
-or beside it normally changes just one of them and can still publish. Concurrent
-writes in both directories may discard one good refresh. These observations
-never enter the persistent key.
+and complete cache key. It also compares device, inode, status change time and
+modification time for the store directory, its parent and any worktree link. A
+link change alone can indicate a temporary swap. Moving the physical store away
+and back can change both the directory and its parent. Moving the whole checkout
+instead can leave the store untouched while the absolute worktree link briefly
+reaches another store.
+
+A rename can change a directory's status change time without changing its
+modification time. Discard that refresh. An atomic file replacement inside the
+store or beside it normally updates both times on just one directory and can
+still publish. A metadata change or writes in both directories may discard one
+good refresh. These observations never enter the persistent key.
 
 The checks sample the filesystem. They cannot detect a temporary swap that
 leaves identical metadata, for example on a filesystem with coarse timestamps. A
-change can also occur between the final check and the atomic cache rename.
+concurrent write can also mask a move, and a change can occur between the final
+check and the atomic cache rename.
 
 ## What distinguishes stores
 
@@ -78,9 +84,10 @@ reuse of the prior refresh stamp.
 
 For the detached worker, swap the store while a fake recall is running. Try
 leaving it swapped and restoring it before the CLI returns. Repeat with a linked
-worktree and replace only the link. When a change is detected, compare the prior
-cache byte for byte. A failed key lookup after a successful CLI read should also
-keep the old cache and the stamp seen at launch.
+worktree and replace only the link, then move and restore the main checkout with
+the link unchanged. When a change is detected, compare the prior cache byte for
+byte. A failed key lookup after a successful CLI read should also keep the old
+cache and the stamp seen at launch.
 
 When the initial key lookup fails for a validated store,
 `plugins/yellow-ruvector/hooks/scripts/session-start.sh` returns allow JSON,

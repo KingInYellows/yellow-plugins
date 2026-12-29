@@ -355,13 +355,13 @@ run_budgeted() {
 RUVECTOR_RECALL_KEY_BUDGET=0.2
 
 # ruvector_recall_stat birth <store> | change <store> <parent> [worktree-link]
-# Preserve each path's device, inode and nanosecond timestamp. Without -L
-# a link's change record describes the link itself.
+# Birth records retain the v2 key format. For a single refresh, compare
+# device-inode:ctime,mtime instead. Without -L the link describes itself.
 ruvector_recall_stat() {
-  local gnu bsd records pattern line count=0
+  local gnu bsd records stamp pattern line count=0 kind=${1:-}
   case "${1:-}:$#" in
-    birth:2) gnu=%w bsd=%.9FB ;;
-    change:3|change:4) gnu=%z bsd=%.9Fc ;;
+    birth:2) gnu=%d-%i-%w bsd=%d-%i-%.9FB ;;
+    change:3|change:4) gnu=%d-%i:%z,%y bsd=%d-%i:%.9Fc,%.9Fm ;;
     *) return 1 ;;
   esac
   shift
@@ -369,13 +369,18 @@ ruvector_recall_stat() {
   # uutils rounds %.9W to seconds. An unavailable birth time prints "-".
   # Give the watcher the utility's PID directly. Without pgrep, timing a
   # shell function around these calls would leave a stalled child running.
-  if records=$(LC_ALL=C TZ=UTC run_budgeted "$RUVECTOR_RECALL_KEY_BUDGET" stat -c "%d-%i-$gnu" -- "$@" 2>/dev/null); then
-    pattern='^[0-9]+-[0-9]+-[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])'
-    pattern+=' ([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\.[0-9]{9} \+0000$'
+  if records=$(LC_ALL=C TZ=UTC run_budgeted "$RUVECTOR_RECALL_KEY_BUDGET" stat -c "$gnu" -- "$@" 2>/dev/null); then
+    stamp='[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])'
+    stamp+=' ([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\.[0-9]{9} \+0000'
   else
     case $? in 124|137|143) return 1 ;; esac
-    records=$(LC_ALL=C run_budgeted "$RUVECTOR_RECALL_KEY_BUDGET" stat -f "%d-%i-$bsd" "$@" 2>/dev/null) || return 1
-    pattern='^[0-9]+-[0-9]+-[1-9][0-9]*\.[0-9]{9}$'
+    records=$(LC_ALL=C run_budgeted "$RUVECTOR_RECALL_KEY_BUDGET" stat -f "$bsd" "$@" 2>/dev/null) || return 1
+    stamp='[1-9][0-9]*\.[0-9]{9}'
+  fi
+  if [ "$kind" = birth ]; then
+    pattern="^[0-9]+-[0-9]+-${stamp}$"
+  else
+    pattern="^[0-9]+-[0-9]+:${stamp},${stamp}$"
   fi
   while IFS= read -r line; do
     [[ "$line" =~ $pattern ]] || return 1

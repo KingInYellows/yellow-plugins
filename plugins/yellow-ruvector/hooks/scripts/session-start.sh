@@ -231,15 +231,26 @@ recall_snapshot() {
   ruvector_recall_stat change "$@"
 }
 recall_snapshot_matches() {
-  local store parent link new_store new_parent new_link
+  local store parent link new_store new_parent new_link before after
   # The validated stat records contain no pipes. A direct checkout has
   # two records, a worktree has a third for its link.
   IFS='|' read -r store parent link <<< "${1//$'\n'/|}" || return 1
   IFS='|' read -r new_store new_parent new_link <<< "${2//$'\n'/|}" || return 1
   [ "$link" = "$new_link" ] || return 1
-  # Renaming the store away and back changes it AND its parent. A file
-  # created inside the store or beside it changes only one directory.
-  [ "$store" = "$new_store" ] || [ "$parent" = "$new_parent" ]
+  # A store rename changes both directories. Renaming the entire checkout
+  # can change only its own ctime, leaving the store record untouched.
+  if [ "$store" = "$new_store" ]; then
+    before=$parent after=$new_parent
+  elif [ "$parent" = "$new_parent" ]; then
+    before=$store after=$new_store
+  else
+    return 1
+  fi
+  # An ordinary file creation can change one directory. Its device and
+  # inode must stay the same and its entry list must have changed (mtime).
+  [ "$before" = "$after" ] || {
+    [ "${before%%:*}" = "${after%%:*}" ] && [ "${before##*,}" != "${after##*,}" ]
+  }
 }
 if [ -n "$RECALL_CACHE" ] && [ ! -L "$RECALL_DIR" ] && mkdir -p "$RECALL_DIR" 2>/dev/null \
    && refresh_due && ruvector_resolve_bin \
