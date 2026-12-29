@@ -1,0 +1,31 @@
+.changeset/review-ctags-verified-replay.md
+  s_bf17e4f24f56a1::t_9d65b05928b8e2 1-6
+docs/solutions/logic-errors/review-ledger-awk-cache-and-reparse-bugs.md
+  s_bf17e4f24f56a1::t_f0f79e1457fc8e 243-253
+plugins/yellow-review/CLAUDE.md
+  s_bf17e4f24f56a1::t_e783b02636d024 416-418
+plugins/yellow-review/README.md
+  s_bf17e4f24f56a1::t_edcda9aefe9940 29,32-37
+plugins/yellow-review/lib/review-ledger.sh
+  s_bf17e4f24f56a1::t_6f9e82d01f1ce6 2152-2161,2186,2206,2215,2224,2419-2420,2425,2433-2452,2497-2502,2625,2798-2799,2801-2802
+plugins/yellow-review/references/components-reference.md
+  s_bf17e4f24f56a1::t_4fdca1c49da055 665-668,893-895
+plugins/yellow-review/tests/review-ledger-ctags.bats
+  s_bf17e4f24f56a1::t_698e5e74eea439 176-275
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3ebf2607402eb1afce05fb45d4e57398e02721b8",
+  "prompts": {},
+  "sessions": {
+    "s_bf17e4f24f56a1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c302-941b-7012-9c31-5631bd22944e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
