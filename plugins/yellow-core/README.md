@@ -62,6 +62,10 @@ Clearing the managed block leaves that heading on its own, so later updates
 will stop until you rename or mark it. If clearing stops, the existing text
 remains on the PR.
 
+The preview displays CR, CRLF and LF as line breaks. If the only difference
+is the line endings in the marked notes, the preview says so. Approving that
+update changes those line endings to LF.
+
 To keep your own section, rename the heading. To let a later run manage the
 old notes, put these markers on separate lines with no indentation or
 trailing spaces. Enclose just the heading and its notes. Leave any footer

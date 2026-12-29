@@ -205,7 +205,8 @@ function htmlExample(text, margin, inParagraph) {
 
 function openExample(text, margin, inParagraph = false) {
   if (text.startsWith('<')) return htmlExample(text, margin, inParagraph);
-  const mark = /^(`{3,}|~{3,})(.*)$/.exec(text);
+  // Markdown has already split the lines. U+2028 and U+2029 are info text.
+  const mark = /^(`{3,}|~{3,})(.*)$/s.exec(text);
   if (!mark) return null;
   const [, ticks, info] = mark;
   // A backtick in the info string disqualifies a backtick opener.

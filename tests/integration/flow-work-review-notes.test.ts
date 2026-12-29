@@ -269,8 +269,44 @@ describe('flow-work-review-notes', () => {
     expect(edits()).toBe(0);
 
     const body = before + block('old').replaceAll('\n', '\r') + after;
+    setPr({ body });
+    const { out } = helper('preview', '--clear');
+    expect(out).toContain('   Details\n');
+    expect(out).toContain('  -' + START + '\n');
+    expect(out).toContain('  -' + END + '\n');
+    expect(out).toContain('       Human footer\n');
+    expect(pr().body).toBe(body);
     expect(apply(body, 'new')).toBe(before + block('new') + after);
     expect(apply(body, null)).toBe('Intro\r\rDetails\n\n    Human footer\r');
+  });
+
+  it('shows when only the line endings of the marked notes will change', () => {
+    const body = block('security-sentinel failed').replaceAll('\n', '\r\n');
+    setPr({ body });
+    expect(helper('preview').out).toContain('Only line endings changed');
+    expect(pr().body).toBe(body);
+    expect(helper('publish').first).toBe('notes added');
+    expect(pr().body).toBe(block('security-sentinel failed'));
+  });
+
+  it('keeps marker examples in consecutive fences with Unicode separators', () => {
+    for (const [ticks, separator] of [
+      ['~~~', '\u2028'],
+      ['```', '\u2029'],
+    ]) {
+      const sample = [
+        ticks + 'js' + separator + 'example',
+        block('literal'),
+        ticks,
+        '',
+        ticks + 'sh',
+        'echo ok',
+        ticks,
+      ].join('\n');
+      const body = sample + '\n\n' + block('old');
+      expect(apply(body, 'new')).toBe(sample + '\n\n' + block('new'));
+      expect(apply(body, null)).toBe(sample);
+    }
   });
 
   it('protects raw preformatted samples even when they contain marker lines', () => {

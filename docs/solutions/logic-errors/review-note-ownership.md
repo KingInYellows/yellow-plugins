@@ -75,7 +75,14 @@ If a marked section is open when an example hides an end marker, preview stops.
 Pairing the start with a later end could delete a human footer. A complete
 example outside a managed section stays literal. The scanner recognizes LF, CRLF
 and bare CR and uses the original line lengths to locate each edit, even in a
-body with mixed line endings.
+body with mixed line endings. Unicode separators U+2028 and U+2029 in the
+opening line of a code fence belong to its info string. Treating either as a
+line break could expose literal markers when a second fence followed.
+
+The preview gives `diff` two copies with LF line endings so a bare CR cannot
+hide the start or end of a deletion. If these copies match but the proposed
+body differs, the preview calls out the line ending change. The original body
+and the proposal keep their exact bytes for the publish check.
 
 After argument validation, a preview clears any previous proposal before reading
 the notes or PR. A usage error leaves the scratch directory alone. A successful

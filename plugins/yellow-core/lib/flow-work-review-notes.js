@@ -134,14 +134,19 @@ function readPr(pr) {
 
 function quotedDiff(dir, before, after) {
   const files = ['old', 'new'].map((name) => path.join(dir, `body.${name}`));
+  // diff reads LF-delimited lines. Only normalize its display copies.
   [before, after].forEach((text, i) =>
-    fs.writeFileSync(files[i], text.endsWith('\n') ? text : `${text}\n`)
+    fs.writeFileSync(files[i], text.replace(/\r\n?/g, '\n'))
   );
   const diff = run('diff', ['-u', '--', ...files]);
   if (diff.status !== 0 && diff.status !== 1)
     throw new Error('the change could not be shown.');
+  const output =
+    diff.status === 0
+      ? 'Only line endings changed. The marked notes will use LF.'
+      : diff.stdout;
   // Indented, so that no quoted line can pass for the end marker.
-  const lines = diff.stdout
+  const lines = output
     // eslint-disable-next-line no-control-regex
     .replace(/[\0-\x08\x0b-\x1f\x7f]/g, '')
     .trimEnd()
