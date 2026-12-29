@@ -27,8 +27,16 @@ section that will survive. After a clear, a remaining heading will stop later
 previews. Without a pair, a review heading stops the preview, even on a clear.
 The PR owner can rename their heading or mark the exact old block as shown in
 the [plugin guide](../../../plugins/yellow-core/README.md#earlier-review-notes).
-An unfinished code fence can hide an existing marker or a new one, so the
-preview also stops before a clear when a fence is still open.
+
+The installed helper runs without the repository's Markdown dependencies.
+It looks for exact marker lines at column one. It tracks list indentation
+because a less-indented line can continue a paragraph, while a heading or a
+[block tag](https://github.github.com/gfm/#html-blocks) can leave the list.
+That distinction determines whether a later fence protects an example.
+Use fenced code for literal markers. Avoid raw HTML examples that depend
+on a particular renderer. An unfinished fence or comment can hide a marker.
+If either remains open or a marker would close an earlier comment, preview
+stops even on a clear. Correct the example before retrying.
 
 After argument validation, a preview clears any previous proposal before reading
 the notes or PR. A usage error leaves the scratch directory alone. A successful

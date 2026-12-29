@@ -62,9 +62,44 @@ function listMarker(text, inParagraph) {
   return item;
 }
 
+// Inline tags and autolinks can continue a paragraph. Block tags can
+// interrupt it. Use the block tags in https://github.github.com/gfm/#html-blocks
+// and https://spec.commonmark.org/0.31.2/#html-blocks (including search).
+const blockTags = new Set(
+  [
+    'html head title base basefont link body frame frameset noframes iframe',
+    'h1 h2 h3 h4 h5 h6 header main section article aside footer nav search address',
+    'p hr div center blockquote figure figcaption details summary dialog',
+    'li ol ul dl dt dd dir menu menuitem form fieldset legend optgroup option',
+    'table caption colgroup col tbody thead tfoot tr td th param source track',
+  ]
+    .join(' ')
+    .split(' ')
+);
+
+function paragraphText(text) {
+  if (!text || /^(?:#{1,6}(?:[ \t]|$)|>|<[!?])/.test(text)) return false;
+  if (/^<(?:script|style|pre|textarea)(?:[ \t>]|$)/i.test(text)) return false;
+  const tag = /^<\/?([a-z][a-z0-9]*)(?:[ \t]|\/?>|$)/i.exec(text);
+  return !tag || !blockTags.has(tag[1].toLowerCase());
+}
+
+// Markdown allows a paragraph to continue without repeating a list's
+// indentation. A new block or a sibling item ends that continuation.
+function lazyContinuation(text, indent, state) {
+  if (!state.paragraph || indent >= state.margins.at(-1)) return false;
+  return (
+    paragraphText(text) &&
+    !listMarker(text, false) &&
+    !thematicBreak.test(text) &&
+    !openExample(text, indent)
+  );
+}
+
 // Keep the content column of each open list item. A fence may start on
 // a later line, after a blank, or after returning from a nested item.
 function listContent(text, indent, state) {
+  if (lazyContinuation(text, indent, state)) return null;
   const { margins } = state;
   const continuation = state.paragraph && indent >= margins.at(-1);
   while (indent < margins.at(-1)) margins.pop();
@@ -160,10 +195,7 @@ function inExample(line, state) {
   const content = listContent(text, indent, state);
   if (content === null) return true;
   state.block = openExample(content, state.margins.at(-1));
-  state.paragraph =
-    !state.block &&
-    Boolean(content) &&
-    !/^(?:#{1,6}(?:[ \t]|$)|>|<!--)/.test(content);
+  state.paragraph = !state.block && paragraphText(content);
   return Boolean(state.block);
 }
 

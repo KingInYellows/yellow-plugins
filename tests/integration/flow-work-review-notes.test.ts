@@ -284,6 +284,51 @@ describe('flow-work-review-notes', () => {
     }
   });
 
+  it('keeps list margins when prose continues outside the item indent', () => {
+    for (const sample of [
+      '- first\ncontinued\n\n  ```sh\n  echo ok\n    ```',
+      '- first\n<em>next</em>\n\n  ~~~sh\n  echo ok\n    ~~~',
+      '- first\n<https://example.org>\n\n  ~~~sh\n  echo ok\n    ~~~',
+      '10. first\n  continued\nagain\n\n    ~~~sh\n    echo ok\n       ~~~',
+      '- outer\n  + inner\ncontinued\n\n    ```\n    ok\n    ```',
+    ]) {
+      setPr({ body: sample });
+      expect(helper('preview', '--clear').first).toBe('notes unchanged');
+      expect(apply(sample, 'new')).toBe(sample + '\n\n' + block('new') + '\n');
+      expect(apply(pr().body, null)).toBe(sample);
+    }
+  });
+
+  it('protects fenced markers after a block tag leaves a list paragraph', () => {
+    for (const tag of [
+      '<details open>',
+      '</details>',
+      '<search>',
+      '<SUMMARY>More</SUMMARY>',
+    ]) {
+      const example =
+        '- first\n' +
+        tag +
+        '\n\n  ~~~md\n' +
+        block('sample') +
+        '\n~~~\n~~~sh\nok\n~~~';
+      setPr({ body: example });
+      expect(helper('preview', '--clear').first).toBe('notes unchanged');
+      expect(apply(example, 'new')).toBe(
+        example + '\n\n' + block('new') + '\n'
+      );
+    }
+  });
+
+  it('ends a list on a dedented heading, comment, rule or quote', () => {
+    for (const line of ['## Heading', '<!-- note -->', '- - -', '> quoted']) {
+      const before = '- first\n' + line + '\n\n  ```sh\n  echo ok\n```\n\n';
+      setPr({ body: before + '## Review notes\n\nstale' });
+      expect(helper('preview').first).toMatch(/unmarked/);
+    }
+    expect(edits()).toBe(0);
+  });
+
   it('keeps an indented paragraph continuation before a numbered line', () => {
     const before =
       'Intro\n    continued\n2. prose\n   ```sh\n   echo ok\n```\n\n';
