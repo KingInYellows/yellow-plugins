@@ -5,8 +5,10 @@
 Keep pending findings and applicable dismissals when a PR reopens after
 `export-yield`. Count only the current review period in the next archive. Block
 a clean merge verdict after a failed record write or damaged review marker.
-Retry an interrupted write with its original inputs. The ledger verifies and
-saves any partial batch before retrying, so a completed row is counted once.
+Record the request before appending so an interruption cannot expose a partial
+batch as complete. Preserve any `.blocked` file until recovery verifies the
+store. Retry an interrupted write with its original inputs. The ledger verifies
+and saves any partial batch before retrying, so a completed row is counted once.
 Committed observations can retry after Ctags recovers when the original
 findings, their grouping and their ledger matches agree. An unverifiable
 dismissal keeps the batch incomplete until the ledger can recheck it.

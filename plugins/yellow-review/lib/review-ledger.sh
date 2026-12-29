@@ -177,6 +177,12 @@ rl_locked() {
       rl_err "lock timeout for PR #$pr"
       exit "$RL_EXIT_LOCK"
     }
+    # A full store may still allow a directory entry without file data.
+    # An interrupted in-place receipt write requires manual recovery.
+    if rl_present "$dir/$pr.blocked"; then
+      rl_err "cannot verify PR #$pr after a storage failure. Preserve all ledger files and restore a matching backup"
+      exit 1
+    fi
     "$@"
   )
 }
@@ -251,35 +257,76 @@ rl_observe_targets() {
   } | rl_sha256
 }
 
-# On an append error, bind recovery to the committed prefix and the
-# attempted rows, including a possible partial last row. Hash only on
-# failure. Never authorize removing arbitrary bytes from a restored log.
-rl_failed_append_proof() {
+# Before touching history, bind the receipt to the prefix and the whole
+# staged batch. If append reports a short write, narrow the proof to the
+# attempted prefix that actually reached disk. Never authorize arbitrary
+# bytes in a restored log just because they have the right length.
+RL_EXPECTED_APPEND=''
+rl_append_proof() {
   local file="$1" before="$2" size prior expected
-  size=$(rl_file_size "$file") && [ "$size" -ge "$before" ] || return 1
-  prior=$(head -c "$before" -- "$file" | rl_sha256) || return 1
-  expected=$({ head -c "$before" -- "$file" && head -c "$((size - before))" -- "$RL_TMP/records"; } | rl_sha256) || return 1
+  if [ "$before" = 0 ] && [ ! -f "$file" ]; then file=/dev/null; fi
+  prior=$(head -c "$before" -- "$file" | rl_sha256) && rl_is_sha256 "$prior" || return 1
+  if [ "$3" = intent ]; then
+    expected=$({ head -c "$before" -- "$file" && cat "$RL_TMP/records"; } | rl_sha256) || return 1
+  else
+    size=$(rl_file_size "$file") && [ "$size" -ge "$before" ] || return 1
+    expected=$({ head -c "$before" -- "$file" && head -c "$((size - before))" -- "$RL_TMP/records"; } | rl_sha256) || return 1
+  fi
+  rl_is_sha256 "$expected" || return 1
   printf '%s %s' "$prior" "$expected"
 }
 
-rl_record_failed() {
-  local file="$1" bytes=0 key cache="${1%.jsonl}.pending" proof='' marker targets
+# If a cache rename fails, guard any in-place write before extending the
+# cache. A truncated final line would otherwise hide a previous receipt.
+rl_save_incomplete() {
+  local cache="$1" marker="$2" action="$3" guard="${1%.pending}.blocked"
+  if [ -f "$cache" ] && [ "$(tail -n 1 -- "$cache")" = "$marker" ]; then return 0; fi
+  if rl_atomic_write "$cache" "$marker"$'\n'; then return 0; fi
+  if [ "$action" = append ]; then
+    rl_err "could not update the partial append proof. Preserve the original receipt"
+    return 1
+  fi
+  if ! (umask 077 && set -C && : >"$guard"); then
+    rl_err "could not mark the storage failure. Stop using this store immediately"
+    return 1
+  fi
+  if rl_regular_or_absent "$cache" && (umask 077 && printf '\n%s\n' "$marker" >>"$cache") &&
+    [ "$(tail -n 1 -- "$cache")" = "$marker" ] && rm -f -- "$guard"; then
+    return 0
+  fi
+  rl_err "could not persist ledger intent. Restore matching evidence before continuing"
+  return 1
+}
+
+rl_incomplete() {
+  local file="$1" bytes=0 key cache="${1%.jsonl}.pending" proof='' targets action="${3:-}"
   if [ -n "${2:-}" ]; then
     bytes=$2
-    if [ -f "$file" ]; then proof=$(rl_failed_append_proof "$file" "$bytes") || proof=unknown; fi
+    action=${action:-append}
+    # Keep the existing receipt if we cannot refine it. Before the first
+    # append the original byte count still permits an identical retry.
+    if ! proof=$(rl_append_proof "$file" "$bytes" "$action"); then
+      [ "$action" = intent ] && [ -z "$RL_RETRY_BYTES" ] || return 1
+      proof=''
+    fi
   elif [ -f "$file" ]; then bytes=$(rl_file_size "$file") || bytes=unknown; fi
   key=$(rl_retry_key) || key=unknown
   if [ "$RL_WRITER" = observe ]; then
-    targets=$(rl_observe_targets "${3:-}") || targets=unknown
+    targets=$(rl_observe_targets "$action") || targets=unknown
     key+=".$targets"
   fi
-  # Preserve the original size proof and avoid depending on a successful
-  # cache rename to report a failed write. The caller holds the PR lock.
-  marker="incomplete $key $bytes${proof:+ $proof}"
-  if [ ! -f "$cache" ] || [ "$(tail -n 1 -- "$cache")" != "$marker" ]; then
-    if ! rl_regular_or_absent "$cache" || ! (umask 077 && printf '\n%s\n' "$marker" >>"$cache"); then
-      rl_err "could not invalidate the cache. Stop using this ledger until storage is repaired"
-    fi
+  if [[ "$key" = *unknown* ]] && { [ -n "$RL_RETRY_BYTES" ] || [ "$action" = append ]; }; then return 1; fi
+  rl_save_incomplete "$cache" "incomplete $key $bytes${proof:+ $proof}" "$action" || return 1
+  if [ "$action" = intent ]; then
+    [ -n "$proof" ] || return 1
+    RL_EXPECTED_APPEND=${proof#* }
+  fi
+  [[ "$key $bytes" != *unknown* ]]
+}
+
+rl_record_failed() {
+  if [ -z "$RL_RETRY_BYTES" ] || [ -n "${2:-}" ]; then
+    rl_incomplete "$@" || rl_err "could not verify the interrupted request. Restore the matching backup"
   fi
   rl_err "$RL_WRITER could not write all ledger records. Retry the same request before continuing"
   return 1
@@ -1566,13 +1613,13 @@ rl_refresh_sidecar() {
   fi
   if [ "$(printf '%s' "$fold" | jq '.skipped // 0')" != 0 ]; then
     rm -f -- "$dir/$pr.pending"
-    return 0
+    return
   fi
   if ! rl_atomic_write "$dir/$pr.pending" "$(printf '%s' "$fold" | jq -r '"\(.pending) \(.attention)"') $bytes"$'\n'; then
     rl_err "sidecar refresh failed"
-    # A committed transition cannot necessarily be repeated. Force a fold
-    # of the new log if refreshing an incomplete cache failed.
-    if [ -n "$RL_RETRY_BYTES" ]; then rm -f -- "$dir/$pr.pending" || return 1; fi
+    # A committed transition cannot necessarily be repeated. With the
+    # complete log and review marker in place, retire the intent and fold.
+    if [ -s "$RL_TMP/records" ]; then rm -f -- "$dir/$pr.pending" || return 1; fi
   fi
 }
 
@@ -2506,25 +2553,29 @@ rl_commit_records() {
       rl_record_failed "$file"
       return 1
     fi
-    # A failed cache refresh plus a lost log must not look clean.
-    if [ "$before" = 0 ] && [ -f "$prefix.pending" ] && [ -z "$RL_RETRY_BYTES" ]; then
-      rm -f -- "$prefix.pending" || { rl_err "could not retire the clean review cache"; return 1; }
+    # Replace even an empty review's clean cache before the first row.
+    if ! rl_incomplete "$file" "$before" intent; then
+      rl_err "could not verify write intent. No records appended"
+      return 1
     fi
-    if ! (umask 077 && printf '%s\n' "$lines" >>"$file"); then
+    if ! (umask 077 && printf '%s\n' "$lines" >>"$file") ||
+      [ "$(rl_sha256 <"$file")" != "$RL_EXPECTED_APPEND" ]; then
       rl_record_failed "$file" "$before"
       return 1
     fi
-  fi
-  if ! RL_COMMITTED_FOLD=$(rl_fold_file "$file") ||
-    ! rl_refresh_sidecar "${file%/*}" "${prefix##*/}" "$RL_COMMITTED_FOLD"; then
-    [ -z "$before" ] || rl_record_failed "$file" "$before"
+  elif [ -n "$RL_RETRY_BYTES" ]; then
+    rl_err "retry wrote no records. Preserve the ledger and recover the original request before continuing"
     return 1
   fi
+  # From here on, the full append proof already covers a failed commit.
+  RL_COMMITTED_FOLD=$(rl_fold_file "$file") || return 1
   if [ -n "${2:-}" ] && ! rl_atomic_write "$prefix.reviewed" "$2"$'\n'; then
     rl_err "review marker write failed"
-    [ -z "$before" ] || rl_record_failed "$file" "$before"
     return 1
   fi
+  # The cache replacement releases the receipt only after both durable
+  # records are complete. No reader sees the new counts before then.
+  rl_refresh_sidecar "${file%/*}" "${prefix##*/}" "$RL_COMMITTED_FOLD"
 }
 
 # --- subcommands ------------------------------------------------------------
@@ -3119,7 +3170,7 @@ rl_present() { [ -e "$1" ] || [ -L "$1" ]; }
 # missing. An explicit prune retires that evidence under the same lock.
 rl_summary_present() {
   local prefix="$1/$2" marker stage
-  if rl_present "$prefix.jsonl" || rl_present "$prefix.pending"; then return 0; fi
+  if rl_present "$prefix.jsonl" || rl_present "$prefix.pending" || rl_present "$prefix.blocked"; then return 0; fi
   rl_pruned "$1" "$2" && return 1
   if rl_present "$prefix.exported" || rl_present "$prefix.reviewed"; then return 0; fi
   for stage in "${1%/*}/findings-yield/$2-"*.json.pending; do
@@ -3145,7 +3196,7 @@ cmd_summary() {
     jq -cn --arg pr "$1" --argjson v "$one" '{($pr): $v}'
     return 0
   fi
-  for f in "$d"/*.jsonl "$d"/*.pending "$d"/*.reviewed "$d"/*.exported "$d"/*.fresh "${d%/*}/findings-yield/"*-*.json.pending; do
+  for f in "$d"/*.jsonl "$d"/*.pending "$d"/*.blocked "$d"/*.reviewed "$d"/*.exported "$d"/*.fresh "${d%/*}/findings-yield/"*-*.json.pending; do
     rl_present "$f" || continue
     pr=${f##*/}
     case "$pr" in

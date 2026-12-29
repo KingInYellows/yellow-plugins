@@ -533,12 +533,19 @@ a dismissal, restore the needed Git history and access to its dependencies.
 Retry the full batch even if all findings were dismissed. Include the original
 pre-existing rows. They stay excluded from this review.
 
-The ledger marks the cache incomplete and checks prior history and any partial
-append before retrying. It saves the interrupted rows in a `.corrupt-*` file
-before replaying the batch. If the files disagree or an older receipt lacks the
-evidence needed for a retry, preserve them and restore a matching backup. While
-the cache is incomplete, merge readiness reports the ledger as unknown, and
-export and prune stop.
+The ledger marks the cache incomplete before appending. Until it verifies the
+append and saves the review marker, merge readiness reports the ledger as
+unknown and export and prune stop. A retry checks the original history and
+saves any verified interrupted rows in a `.corrupt-*` file before replaying the
+batch. A crash can leave a partial batch with no proof of where it stopped.
+If the files disagree or the proof is missing, keep them and restore a matching
+backup.
+
+If storage cannot record a receipt safely, the ledger stops before appending.
+A `<pr>.blocked` file means the fallback write may be incomplete. Stop writers,
+back up the entire store and verify or restore matching history and markers
+before moving that file aside. If storage refused even that file, disregard
+any earlier clean result until you recover the store and repeat the request.
 
 A reopened ledger requires an export receipt for any archive newer than the
 retained boundary, even when its reviewer totals differ from the log.

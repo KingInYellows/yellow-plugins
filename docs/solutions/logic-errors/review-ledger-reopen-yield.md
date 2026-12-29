@@ -103,12 +103,19 @@ the closure was never recorded.
   and log came from different backups. Preserve both and restore a consistent
   backup before retrying. An unexplained archive at the current closure also
   blocks explicit discard, even when the log has unreadable rows.
-- Stage the whole request before appending, including transitions from `settle`
-  and `reconcile`. If serialization or the append fails, the `.pending` cache
-  records `incomplete`, a digest of the request and the byte count **before**
-  the append. Summary, export, prune and unrelated writes stop. Fix the tool or
-  storage problem and repeat the whole request with its original inputs. A new
-  run ID is allowed.
+- Stage the whole request, including transitions from `settle` and `reconcile`.
+  Before appending, replace the `.pending` cache with `incomplete`, a digest of
+  the request and the original byte count. Record failed serialization there
+  too. Summary, export, prune and unrelated writes stop. Fix the tool or storage
+  problem and repeat the whole request with its original inputs. A new run ID is
+  allowed.
+- If atomic replacement fails, create an empty `<pr>.blocked` file under the PR
+  lock before extending the cache. Remove it only after checking the receipt. An
+  interrupted fallback could otherwise hide the prior receipt behind a partial
+  line. If the file remains, stop writers, save the entire store and verify or
+  restore a consistent backup before moving it aside. If the store refused even
+  the directory entry, treat any previous counts as unverified until recovery
+  and retry.
 - An observation retry checks the original JSON rows, including fields lost when
   reviewers report the same site. For a committed anchor, Ctags can recover
   without changing the input. Verify the same rows were accepted and grouped,
@@ -123,14 +130,16 @@ the closure was never recorded.
   when every accepted finding is verified as dismissed. The original rows marked
   pre-existing stay excluded. Other rejections keep recovery blocked. Save the
   completed review marker before replacing the incomplete cache.
-- An append can write complete rows before returning an error. The failure
-  receipt includes checksums for the retained history and that history plus the
-  expected portion of the batch. A matching retry checks both, saves the
-  interrupted bytes in `.jsonl.corrupt-*`, then restores the original prefix
-  before checking transitions again. This also covers failure to save the review
-  marker after a complete append. If the receipt conflicts with the log or the
-  original request is unavailable, keep every copy and restore a consistent
-  backup.
+- An append can write complete rows before returning an error. The initial
+  receipt covers the retained history and that history plus the whole batch.
+  Check the complete log against the expected checksum before saving the review
+  marker and replacing the receipt. On a short write, narrow the second checksum
+  to the attempted prefix. A matching retry checks both, saves the interrupted
+  bytes in `.jsonl.corrupt-*`, then restores the original prefix before checking
+  transitions again. This also covers failure to save the review marker after a
+  complete append. A crash during the append can leave a prefix without a
+  matching checksum. If the receipt conflicts with the log or the request is
+  unavailable, keep every copy and restore a consistent backup.
 - Obtain observation and review timestamps before appending findings so a failed
   clock leaves the log and previous review marker intact.
 - Replace `.fresh` before removing `.exported`. Refuse the write if either

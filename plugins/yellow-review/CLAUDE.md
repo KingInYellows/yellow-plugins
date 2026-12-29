@@ -289,8 +289,9 @@ copies under `references/review-sweep/`, `review-sweep-all/` and
   retains the full log, stable IDs, pending findings and applicable dismissals.
   Only observations since that boundary earn reviewer credit for the next
   closure. Cached summaries validate review provenance and the retained
-  boundary. A failed append marks the cache incomplete. A matching retry
+  boundary. Mark the cache incomplete before appending. A matching retry
   verifies and quarantines the interrupted bytes before replaying the batch.
+  Preserve any `.blocked` file until manual recovery verifies the store.
   Retry observations in their original order. Committed observations can
   tolerate Ctags recovery if validation, grouping and finding matches agree.
   Unverifiable dismissals leave the entire observation batch incomplete.

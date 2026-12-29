@@ -1128,6 +1128,135 @@ retry_changed_dependency() {
   "$RL" summary "$LEDGER_PR" | jq -e '.["12"].merge_blocking == 1'
 }
 
+@test "CLAUDE-423: log and cache append failures cannot leave readiness clear" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" rows
+  observe "$BASE" "[$(finding a.sh 1 '{"owner":"human"}')]" >/dev/null
+  "$RL" summary "$LEDGER_PR" | jq -e '.["12"].merge_blocking == 0'
+  rows="[$(finding a.sh 2 '{"severity":"P1"}')]"
+  cp "$prefix."{jsonl,reviewed} "$BATS_TEST_TMPDIR/"
+  cat >"$BATS_TEST_TMPDIR/full" <<'MOCK'
+printf() {
+  if [ /dev/fd/1 -ef "$WATCH.jsonl" ] || [ /dev/fd/1 -ef "$WATCH.pending" ]; then
+    echo blocked >>"$BATS_TEST_TMPDIR/blocked"
+    return 1
+  fi
+  builtin printf "$@"
+}
+MOCK
+  BASH_ENV="$BATS_TEST_TMPDIR/full" WATCH="$prefix" run -1 observe "$BASE" "$rows"
+  [ -f "$BATS_TEST_TMPDIR/blocked" ]
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/$LEDGER_PR.jsonl"
+  cmp "$prefix.reviewed" "$BATS_TEST_TMPDIR/$LEDGER_PR.reviewed"
+  run -1 "$RL" summary "$LEDGER_PR"
+  "$RL" summary --all | jq -e '.["12"] == null and has("12")'
+  run -1 observe "$BASE" '[]'
+  observe "$BASE" "$rows" | jq -e '.new == 1 and .pending == 1'
+  "$RL" summary "$LEDGER_PR" | jq -e '.["12"].merge_blocking == 1'
+}
+
+@test "CLAUDE-423: an interruption after a complete prefix still has a receipt" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" rows
+  observe "$BASE" "[$(finding a.sh 1 '{"owner":"human"}')]" >/dev/null
+  rows="[$(finding a.sh 1 '{"owner":"human"}'),$(finding a.sh 2 '{"severity":"P1"}')]"
+  # Snapshot exactly what a killed writer would leave after the report-only
+  # update and before the new blocker, without the error handler.
+  cat >"$BATS_TEST_TMPDIR/snapshot" <<'MOCK'
+printf() {
+  if ! [ /dev/fd/1 -ef "$WATCH.jsonl" ]; then builtin printf "$@"; return; fi
+  builtin printf "$@" >"$BATS_TEST_TMPDIR/request"
+  head -n 1 "$BATS_TEST_TMPDIR/request"
+  cp "$WATCH.pending" "$BATS_TEST_TMPDIR/during"
+  # Check the actual append independently of the reported success.
+  return 0
+}
+MOCK
+  BASH_ENV="$BATS_TEST_TMPDIR/snapshot" WATCH="$prefix" run -1 observe "$BASE" "$rows"
+  tail -n 1 "$prefix.jsonl" | jq -e '.type == "observation" and .owner == "human"'
+  cp "$prefix.pending" "$BATS_TEST_TMPDIR/notified"
+  cp "$BATS_TEST_TMPDIR/during" "$prefix.pending"
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/interrupted"
+  run -1 "$RL" summary "$LEDGER_PR"
+  run -1 observe "$BASE" "$rows"
+  cmp "$BATS_TEST_TMPDIR/interrupted" "$prefix.jsonl"
+  # The observed failure can prove the exact partial append and recover.
+  cp "$BATS_TEST_TMPDIR/notified" "$prefix.pending"
+  observe "$BASE" "$rows" | jq -e '.pending == 1 and .new == 1'
+  [ "$(wc -l <"$prefix.jsonl")" -eq 5 ]
+}
+
+@test "CLAUDE-423: intent failure refuses the append even if cache replacement fails" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" rows
+  observe "$BASE" "[$(finding a.sh 1 '{"owner":"human"}')]" >/dev/null
+  rows="[$(finding a.sh 2 '{"severity":"P1"}')]"
+  cp "$prefix."{jsonl,pending,reviewed} "$BATS_TEST_TMPDIR/"
+  fail_ledger_write
+  cat >"$BATS_TEST_TMPDIR/no-receipt" <<'MOCK'
+printf() {
+  if [ /dev/fd/1 -ef "$WATCH.pending" ]; then return 1; fi
+  if [ /dev/fd/1 -ef "$WATCH.jsonl" ]; then touch "$BATS_TEST_TMPDIR/attempted"; fi
+  builtin printf "$@"
+}
+MOCK
+  BASH_ENV="$BATS_TEST_TMPDIR/no-receipt" WATCH="$prefix" FAIL_DEST="$prefix.pending" run -1 observe "$BASE" "$rows"
+  [ ! -e "$BATS_TEST_TMPDIR/attempted" ]
+  [ -f "$prefix.blocked" ]
+  for ext in jsonl pending reviewed; do cmp "$prefix.$ext" "$BATS_TEST_TMPDIR/$LEDGER_PR.$ext"; done
+  run -1 "$RL" summary "$LEDGER_PR"
+  "$RL" summary --all | jq -e '.["12"] == null and has("12")'
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" export-yield "$LEDGER_PR"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+}
+
+@test "CLAUDE-423: a torn receipt renewal cannot hide the previous interruption" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" rows
+  observe "$BASE" "[$(finding a.sh 1 '{"owner":"human"}')]" >/dev/null
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  rows="[$(finding a.sh 2 '{"severity":"P1"}')]"
+  fail_record
+  FAIL_RECORD=observation run -1 observe "$BASE" "$rows"
+  cp "$prefix.pending" "$BATS_TEST_TMPDIR/previous"
+  fail_ledger_write
+  cat >"$BATS_TEST_TMPDIR/torn" <<'MOCK'
+printf() {
+  if ! [ /dev/fd/1 -ef "$WATCH.pending" ]; then builtin printf "$@"; return; fi
+  builtin printf '\ninc'
+  # The guard must already exist if the process stops here.
+  [ ! -f "$WATCH.blocked" ] || touch "$BATS_TEST_TMPDIR/guarded"
+  return 1
+}
+MOCK
+  BASH_ENV="$BATS_TEST_TMPDIR/torn" WATCH="$prefix" FAIL_DEST="$prefix.pending" run -1 observe "$BASE" "$rows"
+  [ -f "$BATS_TEST_TMPDIR/guarded" ]
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/history"
+  head -n 1 "$prefix.pending" | cmp - "$BATS_TEST_TMPDIR/previous"
+  run -1 "$RL" summary "$LEDGER_PR"
+  "$RL" summary --all | jq -e '.["12"] == null and has("12")'
+  run -1 observe "$BASE" '[]'
+}
+
+@test "CLAUDE-423: a failed size check after the append retains the original receipt" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR" rows
+  observe "$BASE" "[$(finding a.sh 1 '{"owner":"human"}')]" >/dev/null
+  rows="[$(finding a.sh 2 '{"severity":"P1"}')]"
+  export REAL_WC
+  REAL_WC=$(command -v wc)
+  cat >"$BATS_TEST_TMPDIR/bin/wc" <<'MOCK'
+#!/bin/bash
+if [ "$*" = -c ] && [ /dev/fd/0 -ef "$WATCH.jsonl" ] && grep -q '^incomplete ' "$WATCH.pending"; then
+  cp "$WATCH.pending" "$BATS_TEST_TMPDIR/original"
+  exit 1
+fi
+exec "$REAL_WC" "$@"
+MOCK
+  chmod +x "$BATS_TEST_TMPDIR/bin/wc"
+  WATCH="$prefix" run -1 observe "$BASE" "$rows"
+  cmp "$prefix.pending" "$BATS_TEST_TMPDIR/original"
+  run -1 "$RL" summary "$LEDGER_PR"
+  observe "$BASE" "$rows" | jq -e '.new == 1 and .pending == 1'
+  [ "$(wc -l <"$prefix.jsonl")" -eq 4 ]
+  "$RL" summary "$LEDGER_PR" | jq -e '.["12"].merge_blocking == 1'
+}
+
 # Fail only the real CLI's append to this PR's log. Leave all writes to
 # scratch, the interruption receipt and the recovery copy untouched.
 interrupt_append() {
@@ -1267,15 +1396,14 @@ MOCK
   observe "$BASE" "$rows" | jq -e '.pending == 1'
 }
 
-@test "CLAUDE-423: the first finding must retire an earlier clean cache before appending" {
+@test "CLAUDE-423: the first finding replaces an earlier clean cache without unlinking it" {
   local prefix="$LEDGER_DIR/$LEDGER_PR"
   observe "$BASE" '[]' >/dev/null
-  fail_ledger_write
-  FAIL_REMOVE="$prefix.pending" run -1 observe "$BASE" "[$(finding a.sh 1)]"
-  [ ! -e "$prefix.jsonl" ]
   [ "$(cat "$prefix.pending")" = '0 0 0' ]
-  observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
+  fail_ledger_write
+  FAIL_REMOVE="$prefix.pending" run -0 observe "$BASE" "[$(finding a.sh 1 '{"severity":"P1"}')]"
   [ -s "$prefix.jsonl" ]
+  "$RL" summary "$LEDGER_PR" | jq -e '.["12"].merge_blocking == 1'
 }
 
 @test "CLAUDE-423: a failed cache refresh cannot leave stale clean evidence after log loss" {
