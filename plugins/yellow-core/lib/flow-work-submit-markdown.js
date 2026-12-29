@@ -152,11 +152,11 @@ function scanInline(text, tokens, token, last, links) {
   if (value[0] === '`' && last.get(value.length) > token.index) {
     tokens.lastIndex = afterCodeSpan(text, tokens.lastIndex, value.length);
   } else if (value[0] === '<') {
-    // In prose a malformed opening tag is literal text. Raw containers
-    // use the HTML scanner directly and do not have this restriction.
-    const code = /^<code(?=[ \t\n]|\/?>)/i.exec(value);
-    if (!code || tagOnly(value.replace(/\n/g, ' '), code))
-      links.tags.push(value);
+    // Only valid HTML can hide bracket syntax in an attribute. Resume
+    // after a literal '<' so links in malformed markup remain visible.
+    const tag = /^<(\/?)[a-z][a-z0-9-]*/i.exec(value);
+    if (tagOnly(value.replace(/\n/g, ' '), tag)) links.tags.push(value);
+    else tokens.lastIndex = token.index + 1;
   } else if (['[', '![', ']'].includes(value)) {
     scanBracket(text, tokens, value, links);
   }
@@ -455,6 +455,22 @@ function listContent(line, columns) {
   return content;
 }
 
+// List indentation is relative to each quote. Retain the marker for
+// paragraph parsing and drop inner columns when a quote ends.
+function containerContent(line, levels) {
+  const content = listContent(line, (levels[0] ??= []));
+  const marker = quoteMarker(content);
+  const depth = quoteDepth(marker);
+  levels.length = depth + 1;
+  if (!depth) return content;
+  const inner = listContent(
+    content.slice(marker.length),
+    (levels[depth] ??= [])
+  );
+  // A bare quote marker separates paragraphs, even within the list.
+  return blank(inner) ? '' : marker + inner;
+}
+
 const inLiteralBlock = (state) => state.fence || state.raw || state.html;
 
 // Indented code can show a closing tag after a blank line.
@@ -476,7 +492,7 @@ function hiddenByExample(lines) {
 
 function scanBlocks(input, definitions) {
   const lines = input.slice();
-  const columns = [];
+  const levels = [];
   const state = {
     definitions,
     fence: '',
@@ -488,7 +504,7 @@ function scanBlocks(input, definitions) {
   };
   for (let start = 0; start < lines.length; ) {
     if (!inLiteralBlock(state))
-      lines[start] = listContent(lines[start], columns);
+      lines[start] = containerContent(lines[start], levels);
     if (indentedCode(lines[start], state)) {
       start++;
       continue;
