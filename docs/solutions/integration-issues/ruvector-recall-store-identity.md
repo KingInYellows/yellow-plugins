@@ -33,7 +33,10 @@ modification time for the store directory, its parent and any worktree link. A
 link change alone can indicate a temporary swap. Moving the physical store away
 and back can change both the directory and its parent. Moving the whole checkout
 instead can leave the store untouched while the absolute worktree link briefly
-reaches another store.
+reaches another store. A linked worktree can also sit outside a moved ancestor
+of the main checkout. Include every directory up the target path in the same
+bounded `stat` call. Check each ancestor for a change of identity or a move
+while allowing ordinary entry changes in shared directories such as `/tmp`.
 
 A rename can change a directory's status change time without changing its
 modification time. Discard that refresh. An atomic file replacement inside the
@@ -66,11 +69,13 @@ timeouts apply to key construction. The separate refresh stamp mtime check keeps
 its existing behavior.
 
 GNU `stat` emits UTC text with nine fractional digits. BSD `stat` emits
-fractional epoch seconds. Converting both to whole seconds would alias
-replacements. A changed device ID could be a different store at the same path.
-Keep the keys distinct in both cases. Each unseen key costs one cold start and
-can trigger another refresh. Earlier files may still belong to an active session
-and are left in place.
+fractional epoch seconds. The persistent key requires a positive birth time on
+BSD. Directory observations accept zero and negative modification or change
+times, including a checkout restored with its mtime set to the epoch. Converting
+both to whole seconds would alias replacements. A changed device ID could be a
+different store at the same path. Keep the keys distinct in both cases. Each
+unseen key costs one cold start and can trigger another refresh. Earlier files
+may still belong to an active session and are left in place.
 
 ## How to verify
 

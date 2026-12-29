@@ -96,9 +96,10 @@ here — `PROVENANCE: MISMATCH` / `UNSTAMPED` prints the remediation block.
   a remount with a new device ID, or switching between GNU and BSD `stat`
   can leave the first session without cached results. Each new key gets its
   own refresh. The worker discards a result when the store identity or
-  worktree link changes. Moving the store or the whole main checkout away
-  and back can leave a change time that reveals the move. The worker keeps
-  the old cache if it detects this, or if both directories change. An
+  worktree link changes. Moving the store, main checkout or an ancestor of
+  the link target away and back can leave a change time that reveals the
+  move. The worker keeps the old cache if it detects this or if both the
+  store directory and its parent change. An
   ordinary file creation in just one directory can still refresh the cache.
   The next retry is normally due 60 seconds after launch.
   If the initial key lookup fails for a validated store, the hook skips both

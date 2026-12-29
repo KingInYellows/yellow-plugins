@@ -227,30 +227,36 @@ recall_key_matches() {
 recall_snapshot() {
   local parent="${STORE_DIR%/*}"
   set -- "$STORE_DIR" "${parent:-/}"
-  if [ -L .ruvector ]; then set -- "$@" .ruvector; fi
+  if [ -L .ruvector ]; then
+    # An absolute link can be redirected by moving any directory above
+    # its target. Include the whole path in the same bounded stat call.
+    set -- "$@" .ruvector
+    while [[ "$parent" == /*/* ]]; do
+      parent=${parent%/*}
+      set -- "$@" "$parent"
+    done
+  fi
   ruvector_recall_stat change "$@"
 }
 recall_snapshot_matches() {
-  local store parent link new_store new_parent new_link before after
-  # The validated stat records contain no pipes. A direct checkout has
-  # two records, a worktree has a third for its link.
-  IFS='|' read -r store parent link <<< "${1//$'\n'/|}" || return 1
-  IFS='|' read -r new_store new_parent new_link <<< "${2//$'\n'/|}" || return 1
-  [ "$link" = "$new_link" ] || return 1
-  # A store rename changes both directories. Renaming the entire checkout
-  # can change only its own ctime, leaving the store record untouched.
-  if [ "$store" = "$new_store" ]; then
-    before=$parent after=$new_parent
-  elif [ "$parent" = "$new_parent" ]; then
-    before=$store after=$new_store
-  else
-    return 1
-  fi
-  # An ordinary file creation can change one directory. Its device and
-  # inode must stay the same and its entry list must have changed (mtime).
-  [ "$before" = "$after" ] || {
-    [ "${before%%:*}" = "${after%%:*}" ] && [ "${before##*,}" != "${after##*,}" ]
-  }
+  local -a original current
+  local i old new
+  # The validated records contain no pipes. Compare the store and its
+  # parent first, then the optional link and the target's ancestors.
+  IFS='|' read -r -a original <<< "${1//$'\n'/|}" || return 1
+  IFS='|' read -r -a current <<< "${2//$'\n'/|}" || return 1
+  [ "${#original[@]}" -eq "${#current[@]}" ] && [ "${#original[@]}" -ge 2 ] || return 1
+  # A store rename can change both the directory and its parent.
+  [ "${original[0]}" = "${current[0]}" ] || [ "${original[1]}" = "${current[1]}" ] || return 1
+  for ((i = 0; i < ${#original[@]}; i++)); do
+    old=${original[i]} new=${current[i]}
+    [ "$old" != "$new" ] || continue
+    [ "$i" -ne 2 ] || return 1 # The worktree link itself must not change.
+    # Ordinary entry writes can also affect shared ancestors such as /tmp.
+    # A move can change just ctime while leaving mtime unchanged.
+    [ "${old%%:*}" = "${new%%:*}" ] && [ "${old##*,}" != "${new##*,}" ] || return 1
+  done
+  return 0
 }
 if [ -n "$RECALL_CACHE" ] && [ ! -L "$RECALL_DIR" ] && mkdir -p "$RECALL_DIR" 2>/dev/null \
    && refresh_due && ruvector_resolve_bin \

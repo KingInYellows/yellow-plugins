@@ -568,6 +568,11 @@ SH
       stamp='2000-01-01 00:00:00.123456789 +0000'
     else
       stamp='946684800.123456789'
+      # Directory times can predate the epoch or be normalized to zero.
+      OBSERVATION="5-11:$stamp,0.000000000"$'\n'"5-12:0.000000000,-1.123456789"
+      run ruvector_recall_stat change "$TARGET" "${TARGET%/*}"
+      [ "$status" -eq 0 ]
+      [ "$output" = "$OBSERVATION" ]
     fi
     row="5-11:$stamp,$stamp"
     pair="$row"$'\n'"5-12:$stamp,$stamp"

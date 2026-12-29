@@ -194,8 +194,8 @@ progress.
   `RUVECTOR_RECALL_REFRESH_SECS` bounds the CLI call (30 seconds by default).
   Version 0.3.3 loads the ONNX model in 1.2–2.1s warm. Before and after
   recall, the worker checks the physical store path and key. It also
-  compares the worktree link and checks the store directory and its parent
-  for a move. A rename can change either directory's status change time
+  compares the worktree link and checks the store directory, its parent and
+  any ancestors of the link target. A move can change a directory's status time
   without changing its modification time. An ordinary file creation changes
   both times on just one directory. A detected swap, failed check or invalid
   recall object leaves the prior cache and the new launch stamp in place.

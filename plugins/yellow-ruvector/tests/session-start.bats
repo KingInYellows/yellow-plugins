@@ -403,6 +403,37 @@ SH
   done
 }
 
+@test "moving an ancestor of the linked store away and back keeps the original cache" {
+  local outer="$BATS_TEST_TMPDIR/outer" linked="$BATS_TEST_TMPDIR/external"
+  mkdir -p "$outer/group/nested"
+  mv "$PROJECT_ROOT" "$outer/group/nested/main"
+  PROJECT_ROOT="$outer/group/nested/main"
+  RUVECTOR_DIR="$PROJECT_ROOT/.ruvector"
+  update_recall_paths
+  make_worktree move-ancestor
+  git -C "$PROJECT_ROOT" worktree move "$PROJECT_ROOT/wt" "$linked"
+  seed_warm_recall
+  export MOCK_BIN
+  export OUTER="$outer"
+  mkdir -p "$outer/other/group/nested/main/.ruvector"
+  echo other > "$outer/other/group/nested/main/.ruvector/memory"
+  recall_json other 0.9 > "$MOCK_BIN/recall.json"
+  make_ruvector_stub 'set -e
+    mv "$OUTER/group" "$OUTER/saved"
+    mv "$OUTER/other/group" "$OUTER/group"
+    cat .ruvector/memory > "$MOCK_BIN/observed"
+    mv "$OUTER/group" "$OUTER/other/group"
+    mv "$OUTER/saved" "$OUTER/group"
+    cat "$MOCK_BIN/recall.json"'
+  run --separate-stderr run_hook_and_wait_for_refresh '{}' "$linked"
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  [ -L "$linked/.ruvector" ]
+  [ "$(cat "$MOCK_BIN/observed")" = other ]
+  [ ! -e "$PROJECT_ROOT/.ruvector/memory" ]
+  cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"
+}
+
 @test "moving the main checkout away and back during linked recall keeps the original cache" {
   make_worktree move-main
   seed_warm_recall

@@ -354,14 +354,15 @@ run_budgeted() {
 
 RUVECTOR_RECALL_KEY_BUDGET=0.2
 
-# ruvector_recall_stat birth <store> | change <store> <parent> [worktree-link]
+# ruvector_recall_stat birth <store> | change <store> <parent> [worktree-link ancestor...]
 # Birth records retain the v2 key format. For a single refresh, compare
 # device-inode:ctime,mtime instead. Without -L the link describes itself.
 ruvector_recall_stat() {
   local gnu bsd records stamp pattern line count=0 kind=${1:-}
   case "${1:-}:$#" in
     birth:2) gnu=%d-%i-%w bsd=%d-%i-%.9FB ;;
-    change:3|change:4) gnu=%d-%i:%z,%y bsd=%d-%i:%.9Fc,%.9Fm ;;
+    change:*) [ "$#" -ge 3 ] || return 1
+      gnu=%d-%i:%z,%y bsd=%d-%i:%.9Fc,%.9Fm ;;
     *) return 1 ;;
   esac
   shift
@@ -375,7 +376,10 @@ ruvector_recall_stat() {
   else
     case $? in 124|137|143) return 1 ;; esac
     records=$(LC_ALL=C run_budgeted "$RUVECTOR_RECALL_KEY_BUDGET" stat -f "$bsd" "$@" 2>/dev/null) || return 1
-    stamp='[1-9][0-9]*\.[0-9]{9}'
+    # A zero birth time cannot identify the store. Change and modification
+    # times can legitimately be at or before the Unix epoch.
+    stamp='-?[0-9]+\.[0-9]{9}'
+    if [ "$kind" = birth ]; then stamp='[1-9][0-9]*\.[0-9]{9}'; fi
   fi
   if [ "$kind" = birth ]; then
     pattern="^[0-9]+-[0-9]+-${stamp}$"
