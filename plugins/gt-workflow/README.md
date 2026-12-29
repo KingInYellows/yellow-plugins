@@ -73,11 +73,12 @@ separator can also make the result unreadable in a default checkout.
 
 #### When all changes are already committed
 
-`/smart-submit` exits on a clean checkout. For an existing Graphite stack,
-verify the selected provider, branch, tip, intended PRs and Linear line or
-omission before a manual submission. The CLI does not read `.graphite.yml`.
-Check its `submit` settings directly. The skill's `yq` expression can turn
-an explicit `restack_before: false` into an empty value.
+`/smart-submit` exits on a clean checkout. To submit an existing Graphite
+stack, run `/stack:status` first. Continue only on `READY_GRAPHITE`. Confirm
+the repository, stack membership, branch, tip, intended PRs and Linear line
+or omission. The CLI does not read `.graphite.yml`. Check its `submit`
+settings directly. The skill's `yq` expression can turn an explicit
+`restack_before: false` into an empty value.
 
 - `restack_before` defaults to true. Run `gt stack restack` separately when
   enabled. Stop on conflict and recheck the resulting stack and tips.

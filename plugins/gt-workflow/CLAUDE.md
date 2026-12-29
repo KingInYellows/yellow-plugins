@@ -390,12 +390,12 @@ drifts, the generated Codex copy included.
   the line and `--linear-line <branch> none` suppresses it. `none` takes no
   ID. Validation runs before the audit on the named feature branch.
 - **`/flow:work` resume lines** — `smart-submit` copies the `Flow-Work-Step`
-  trailers of the commit it rewrites to the end of the new message;
+  trailers of the commit it rewrites to the end of the new message.
+  `tests/integration/smart-submit-resume-trailers.test.ts` runs the copy step
+  and reads the result with yellow-core's resume helper.
   `gt-amend` with an explicit replacement message can still lose them.
   The [README](README.md) covers empty branches, custom separators and
   manual submission of existing commits with `.graphite.yml` settings.
-  `tests/integration/smart-submit-resume-trailers.test.ts` runs that block and
-  reads the result with yellow-core's resume helper.
 
 ### MCP Tool Integration
 

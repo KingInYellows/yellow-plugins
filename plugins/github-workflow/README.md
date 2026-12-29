@@ -94,17 +94,18 @@ checkout on that branch throughout and verify the resulting commit.
 
 ### When all changes are already committed
 
-`/github-stack:submit` exits on a clean checkout. A manual submission of
-existing commits needs no new commit. Confirm the selected provider, target
-repository, branch, tip, intended PRs and expected Linear line or omission
-before submitting. Use the installed github-workflow adapter
+`/github-stack:submit` exits on a clean checkout. To submit existing commits
+without creating a new one, run `/stack:status` first. Continue only on
+`READY_GITHUB`. Confirm the target repository, branch, tip, intended PRs
+and expected Linear line or omission. Use the installed github-workflow adapter
 `node "$plugin_root/lib/github-stack-runtime.js"` with the operations below,
 where `plugin_root` points to that plugin.
 
-1. `view` returns `SUCCESS` for a registered stack. Check its membership.
+1. Run `view`. On `SUCCESS`, check the stack membership and skip to step 3.
    For `NOT_IN_STACK`, first rule out Graphite ownership. If ownership is
    unclear or a branch depends on another PR, stop and consult the
    [migration guide](../../docs/stacked-prs-native-migration.md).
+   For any other result, report `status` and `recoveryAction` and stop.
 2. Only for an unregistered independent feature branch, use
    `init --base "<trunk>" --branch "<current-branch>"`. Confirm the trunk
    from the remote default branch. Continue only on JSON `status: "SUCCESS"`.
