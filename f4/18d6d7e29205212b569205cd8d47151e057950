@@ -1,0 +1,39 @@
+plugins/yellow-goal/src/pin.ts
+  s_ae18228b2a0562::t_c1f3248d342e7e 23-43
+plugins/yellow-goal/tests/release-spend-labels.mjs
+  s_ae18228b2a0562::t_89381f0ab25e5c 1-13,23-35
+  s_ae18228b2a0562::t_b45e903980a3d2 14-22,36
+  s_ae18228b2a0562::t_44a0cddbca3652 37-38
+plugins/yellow-goal/CLAUDE.md
+  s_ae18228b2a0562::t_d09f4ed3da60ec 88-90
+  s_ae18228b2a0562::t_c1f3248d342e7e 125-129
+plugins/yellow-goal/tests/release-pin.test.ts
+  s_ae18228b2a0562::t_d09f4ed3da60ec 104-106,111
+scripts/verify-goal-release.sh
+  s_ae18228b2a0562::t_89381f0ab25e5c 53
+docs/solutions/logic-errors/unicode-blank-spend-status.md
+  s_ae18228b2a0562::t_d09f4ed3da60ec 33-34
+  s_ae18228b2a0562::t_b45e903980a3d2 32,35-36
+plugins/yellow-goal/dist/pin.js
+  s_ae18228b2a0562::t_7d4f7159884198 3,23-42
+plugins/yellow-goal/dist/spend-watch.js
+  s_ae18228b2a0562::t_cdceefc4d4ed16 13,19
+plugins/yellow-goal/src/spend-watch.ts
+  s_ae18228b2a0562::t_a268c9e109cf5b 8,25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f418d6d7e29205212b569205cd8d47151e057950",
+  "prompts": {},
+  "sessions": {
+    "s_ae18228b2a0562": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0a8-1367-7c50-8cfb-1eb58dbe18b9",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
