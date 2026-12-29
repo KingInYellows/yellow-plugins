@@ -48,7 +48,22 @@ function paragraphText(text) {
 // definition or table. Inside prose it must start at one. Keep only the
 // context needed by the next line, without resolving a link or rendering it.
 const prose = { prose: true };
-const definition = /^\[((?:\\.|[^\\[\]]){1,999})\]:[ \t]*(.*)$/;
+
+// A link label can continue on the next line. Preserve the label limit,
+// escaped brackets and the distinction between an empty and a missing
+// destination. Invalid labels remain ordinary paragraph text.
+function referenceLine(text, prefix = '') {
+  const part = /^((?:\\.|[^\\[\]])*)(?:\]:[ \t]*(.*))?$/.exec(text);
+  const invalid = prefix ? prose : undefined;
+  if (!part) return invalid;
+  const label = prefix + part[1];
+  if (label.length > 999) return invalid;
+  if (part[2] === undefined) return { prose: true, label: label + '\n' };
+  if (!label.trim()) return invalid;
+  return part[2]
+    ? afterDestination(part[2])
+    : { prose: true, destination: true };
+}
 
 // A reference title can span nonblank lines. Carry only the closing
 // delimiter. An incomplete or malformed title is ordinary paragraph text.
@@ -93,10 +108,9 @@ function inTable(text, { table, columns }) {
 }
 
 function firstLine(text) {
-  const match = definition.exec(text);
-  if (match && match[1].trim()) {
-    if (!match[2]) return { prose: true, destination: true };
-    return afterDestination(match[2]);
+  if (text.startsWith('[')) {
+    const reference = referenceLine(text.slice(1));
+    if (reference !== undefined) return reference;
   }
   if (text.includes('|'))
     return { prose: true, columns: tableCells(text).length };
@@ -111,6 +125,7 @@ function paragraphContext(text, previous) {
 }
 
 function continueParagraph(text, previous, indented) {
+  if (previous.label) return referenceLine(text, previous.label);
   if (previous.destination) return afterDestination(text);
   if (previous.openTitle) return continueTitle(text, previous.openTitle);
   if (previous.title && titleStart.test(text)) return startTitle(text);
@@ -118,10 +133,14 @@ function continueParagraph(text, previous, indented) {
   return indented ? null : firstLine(text);
 }
 
-// Markdown allows a paragraph to continue without repeating a list's
-// indentation. A new block or a sibling item ends that continuation.
+// A paragraph can continue without repeating a quote marker or a list's
+// indentation. A new block still ends that continuation.
+function canContinue(indent, { previous, margins }) {
+  return previous?.quotedProse || (previous?.prose && indent < margins.at(-1));
+}
+
 function lazyContinuation(text, indent, state) {
-  if (!state.previous?.prose || indent >= state.margins.at(-1)) return false;
+  if (!canContinue(indent, state)) return false;
   return (
     paragraphText(text) &&
     !listMarker(text, false) &&
@@ -189,9 +208,9 @@ function openExample(text, margin) {
   return { margin, kind: 'code fence', ticks };
 }
 
-function closesExample(text, indent, block) {
+function closesExample(text, indent, block, quoted) {
   if (block.kind === 'HTML comment') {
-    if (indent === 0 && (text === START || text === END))
+    if (!quoted && indent === 0 && (text === START || text === END))
       throw new Error(
         'close the unfinished HTML comment before the review notes.'
       );
@@ -217,24 +236,49 @@ function beginLine(line, state) {
   return { indent: columns(leading), text: line.slice(leading.length) };
 }
 
-function inExample(line, state) {
+function lineContent(line, state) {
   const current = beginLine(line, state);
-  if (!current) return true;
+  if (!current) return null;
   const { indent, text } = current;
   if (state.block && indent >= state.block.margin) {
-    if (closesExample(text, indent, state.block)) state.block = null;
-    return true;
+    if (closesExample(text, indent, state.block, state.quoted))
+      state.block = null;
+    return null;
   }
   // A dedent can leave both the list item and its example. Scan that
   // same line for a new opener, a heading or a marker.
   state.block = null;
   const content = listContent(text, indent, state);
-  if (content === null) return true;
+  if (content === null) return null;
   state.block = openExample(content, state.margins.at(-1));
-  state.previous = state.block
-    ? null
-    : paragraphContext(content, state.previous);
-  return Boolean(state.block);
+  if (!state.block) return content;
+  state.previous = null;
+  return null;
+}
+
+// Avoid walking the quote chain again for each continuation.
+function rememberQuotedParagraph(parents, previous) {
+  const quotedProse = previous?.prose || previous?.quotedProse;
+  for (const parent of parents) parent.quotedProse = quotedProse;
+}
+
+// A quote keeps its own paragraph, list and fence state. A following
+// unquoted list starts outside it, even after a lazy continuation.
+function inExample(line, state) {
+  let scope = state;
+  let content = lineContent(line, scope);
+  const parents = [];
+  while (content?.startsWith('>')) {
+    const quote = scope.previous?.quote ?? { margins: [0], quoted: true };
+    scope.previous = { quote };
+    parents.push(scope.previous);
+    scope = quote;
+    content = lineContent(content.replace(/^>[ \t]?/, ''), scope);
+  }
+  if (content !== null)
+    scope.previous = paragraphContext(content, scope.previous);
+  rememberQuotedParagraph(parents, scope.previous);
+  return content === null || scope !== state;
 }
 
 // Only an exact marker pair can authorize an edit. These equivalent H2
@@ -245,6 +289,7 @@ function reviewHeading(line, next, previous) {
     return true;
   return (
     !previous?.prose &&
+    !previous?.table &&
     /^ {0,3}Review[ \t]+notes[ \t]*$/.test(line) &&
     /^ {0,3}-+[ \t]*\r?$/.test(next)
   );

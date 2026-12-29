@@ -358,10 +358,41 @@ describe('flow-work-review-notes', () => {
     expect(edits()).toBe(0);
   });
 
+  it('keeps a lazy continuation inside the quote before a new ordered list', () => {
+    for (const before of [
+      '> quote\ncontinued',
+      '> outer\n> > nested\ncontinued\nanother line',
+      '> - list\ncontinued',
+    ]) {
+      const example = before + '\n2. ~~~sh\n   echo ok\n   ~~~';
+      setPr({ body: example });
+      expect(helper('preview', '--clear').first, before).toBe(
+        'notes unchanged'
+      );
+      expect(apply(example, 'new')).toBe(
+        example + '\n\n' + block('new') + '\n'
+      );
+      expect(apply(pr().body, null)).toBe(example);
+    }
+  });
+
+  it('excludes a table row from Setext detection until the table ends', () => {
+    const table = 'Name | Link\n--- | ---';
+    const title = 'Review notes\n-----';
+    const example = table + '\n' + title;
+    expect(apply(example, 'new')).toBe(example + '\n\n' + block('new') + '\n');
+    expect(apply(pr().body, null)).toBe(example);
+    setPr({ body: table + '\n\n' + title });
+    expect(helper('preview').first).toMatch(/unmarked/);
+    expect(helper('preview', '--clear').first).toMatch(/unmarked/);
+  });
+
   it('recognizes ordered code samples after reference definitions and tables', () => {
     for (const before of [
       '[docs]: https://example.org',
       ' [one]: <docs/read me> "Manual"\n[ref]: /link',
+      '[foo\nbar]: /url',
+      '[one\ntwo\nthree\\]]:\n  <docs here> "Long\ntitle"',
       '[docs]:\n  https://example.org\n  "Title"',
       'Name | Link\n:--- | ---:\nHelp | [docs]',
     ]) {
@@ -377,9 +408,11 @@ describe('flow-work-review-notes', () => {
     }
   });
 
-  it('preserves a fenced marker sample after a multiline reference title', () => {
+  it('preserves a fenced marker sample after a quote or reference definition', () => {
     for (const reference of [
       '[docs]: /docs "Multi\nline title"',
+      '> quote\ncontinued',
+      '[foo\nbar]: /docs',
       '[docs]:\n    /docs\n    "One\n    more line"',
       "[docs]:\n  /docs\n  'Read the \\'guide\\'\n  for details'",
       '[docs]: <help docs> (A title\nwith a \\) in it\nand more)',
@@ -410,6 +443,12 @@ describe('flow-work-review-notes', () => {
     for (const before of [
       'Intro\n[docs]: https://example.org',
       '[docs]: a sentence without a link',
+      '[foo\nbar] no colon',
+      '[foo\n[inner]]: /url',
+      '[foo\n\nbar]: /url',
+      '> ### Heading\nnew paragraph',
+      '> quote\n\nnew paragraph',
+      '> ~~~md\n> sample\nnew paragraph',
       '[docs]: /docs "unfinished\ntitle',
       '[docs]: /docs (invalid\n(nested))',
       '[docs]: /docs "first\nsecond" trailing text',
@@ -486,6 +525,7 @@ describe('flow-work-review-notes', () => {
     const example = [
       '~~~md\nReview notes\n-----\n~~~',
       '<!-- sample\nReview notes\n-----\n-->',
+      '> <!-- sample\n> ' + block('sample').replace(/\n/g, '\n> '),
       'More than\nReview notes\n-----',
       'Review notes\n=====',
     ].join('\n\n');
