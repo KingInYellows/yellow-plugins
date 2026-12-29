@@ -2427,8 +2427,10 @@ rl_observe_locked() {
   while IFS= read -r r; do
     i=${r%%$'\x1f'*}
     r=${r#*$'\x1f'}
-    [ -n "${match[$i]:-}" ] && continue
     IFS=$'\x1f' read -r _ _ _ cskey _ _ cfile cline cocc _ cro _ css cend retry_key <<<"${crows[$i]}"
+    # During an outage different claims can share an unscoped line and
+    # fingerprint. Keep that match provisional until replay is checked.
+    [ -z "${match[$i]:-}" ] || [ -n "$retry_key" ] || continue
     IFS=$'\x1f' read -r rid _rstate rfile rline rhead _rbase _ _ _ rskey rss rocc _ rsrc _ _ _ _ rdisp <<<"$r"
     [ "$rsrc" = worktree ] && continue
     if [ "$cskey" = unscoped ] && [ "$rss" = verified ]; then
@@ -2504,10 +2506,14 @@ rl_observe_locked() {
     $13 != "true" { k = $3 FS $8 FS $9 FS $7; if (k in c) { n = split(c[k], a, " "); for (j = 1; j <= n; j++) print a[j] "\037" $0 } }' \
     "$(rl_tmp)/crows" "$(rl_tmp)/index")
   for i in "${!quals[@]}"; do
-    [ -z "${match[$i]:-}" ] && [ -z "${qbad[$i]:-}" ] || continue
+    [ -z "${qbad[$i]:-}" ] || continue
     read -r eid rest <<<"${quals[$i]}"
     [ -n "$eid" ] && [ -z "$rest" ] || continue
     [[ "$claimed" == *" $eid "* ]] && continue
+    if [ -n "${match[$i]:-}" ]; then
+      [ -n "${reused[$i]:-}" ] || continue
+      claimed=${claimed/" ${match[$i]} "/" "}
+    fi
     match[$i]=$eid via[$i]=scope
     claimed="$claimed$eid "
     if [ -n "${reused[$i]:-}" ] && [ -z "$warned" ]; then

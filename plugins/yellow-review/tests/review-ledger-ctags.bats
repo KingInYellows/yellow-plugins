@@ -203,6 +203,28 @@ seed_verified_site() {
   [ "$(ids)" = "$id" ]
 }
 
+@test "verified outage replay leaves another open claim at the same line untouched" {
+  seed_verified_site
+  transition "$id" dismissed --head "$head" --reason 'verified site only' >/dev/null
+  local other open
+  other=$(finding n.py 3 '{"scope":"Admin","severity":"P1","reviewer":"other-reviewer"}')
+  CTAGS_EXTRACT_MODE=fail run -0 --separate-stderr observe "$head" "[$other]"
+  open=$(jq -er '.findings[0].finding_id' <<< "$output")
+  [ "$open" != "$id" ]
+  cp "$LEDGER_DIR/$LEDGER_PR.jsonl" "$BATS_TEST_TMPDIR/before"
+  CTAGS_EXTRACT_MODE=fail run -0 --separate-stderr observe "$head" "[$scoped]"
+  jq -e --arg id "$id" '.suppressed_dismissed == 1 and .pending == 1
+    and .findings[0].finding_id == $id' <<< "$output"
+  [[ "$stderr" == *"previously verified scope"* ]]
+  cmp "$BATS_TEST_TMPDIR/before" "$LEDGER_DIR/$LEDGER_PR.jsonl"
+  fold | jq -e --arg id "$id" --arg open "$open" '.merge_blocking == 1 and (.findings | length) == 2
+    and any(.findings[]; .finding_id == $id and .state == "dismissed" and .obs.scope == "Admin.run")
+    and any(.findings[]; .finding_id == $open and .state == "open" and .obs.severity == "P1"
+      and .obs.scope_claimed == "Admin" and .obs.reviewers == ["other-reviewer"])'
+  CTAGS_EXTRACT_MODE=fail observe "$head" "[$other]" |
+    jq -e --arg open "$open" '.merged == 1 and .pending == 1 and .findings[0].finding_id == $open'
+}
+
 @test "a matching Ctags outage keeps the original scope and records new reviewer and blocker evidence" {
   seed_verified_site
   local repeat blocker
