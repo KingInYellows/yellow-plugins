@@ -887,8 +887,9 @@ in the transcript (Ctrl-O) on a second `/review:pr` run within the hour.
   installs ctags in `yellow-review-shell-tests`
 - `review-ledger-ctags.bats` — a Ctags stub exercises long version and field
   output, stable finding IDs, cached decisions and probes that fail or
-  stall after printing a match.
-  Without `timeout`, these cases skip locally and fail in CI.
+  stall after printing a match. Both probes and extraction use
+  `--options=NONE` and the same deadline. Without `timeout` or `gtimeout`
+  supporting `-k`, the cases skip locally and fail in CI.
 - `session-start.bats` — the hook's counts, orphan and stale-state handling,
   fold fallback, held-lock and 5 MB budget
 - `persona-shadow.bats` — exact-trigger rules against throwaway repositories,

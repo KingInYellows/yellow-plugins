@@ -4,12 +4,12 @@ bats_require_minimum_version 1.5.0
 load helpers/ledger-repo
 
 setup() {
-  if ! command -v timeout >/dev/null 2>&1; then
-    [ -z "${CI:-}" ] || { echo "timeout is required in CI"; return 1; }
-    skip "timeout is required for the ctags probe"
+  if ! TIMER=$(bash -c '. "$1" && rl_ctags_timer' _ "$RL"); then
+    [ -z "${CI:-}" ] || { echo "timeout with -k is required in CI"; return 1; }
+    skip "timeout or gtimeout with -k is required for the ctags probe"
   fi
   ledger_repo_init
-  unset RL_CTAGS_STATE CTAGS_VERSION_MODE CTAGS_FIELDS_MODE CTAGS_BANNER CTAGS_FIELD
+  unset RL_CTAGS_STATE CTAGS_VERSION_MODE CTAGS_FIELDS_MODE CTAGS_BANNER CTAGS_FIELD CTAGS_EXTRACT_MODE
   cat >"$BATS_TEST_TMPDIR/bin/ctags" <<'STUB'
 #!/bin/sh
 probe() {
@@ -32,10 +32,14 @@ probe() {
   esac
 }
 
+# Both capability calls must ignore local files just as extraction does.
+[ "$1" = --options=NONE ] || exit 8
+shift
 case "$1" in
   --version) probe "${CTAGS_BANNER:-Universal Ctags}" "${CTAGS_VERSION_MODE:-ok}" ;;
   --list-fields) probe "${CTAGS_FIELD:-e end}" "${CTAGS_FIELDS_MODE:-ok}" ;;
-  --options=NONE)
+  --fields=+neKZ)
+    if [ "${CTAGS_EXTRACT_MODE:-}" = stall ]; then probe extracting stall; fi
     echo '{"_type":"tag","name":"Admin","line":1,"end":3}'
     echo '{"_type":"tag","name":"run","scope":"Admin","line":2,"end":3}' ;;
   *) exit 1 ;;
@@ -65,6 +69,7 @@ assert_probe_rejected() {
     run -1 bash "$option" pipefail -c '. "$1" && rl_ctags_usable' _ "$RL"
     # A missing prerequisite can also return 1 before this producer runs.
     [ "$(cat "$BATS_TEST_TMPDIR/failed-probe")" = "$1" ]
+    [[ "$output" == *"ctags probe exited 7"* ]]
   done
 }
 
@@ -84,14 +89,44 @@ assert_stalled_probe_rejected() {
     ! rl_ctags_usable
   ' _ "$RL"
   [ "$(cat "$BATS_TEST_TMPDIR/stalled-probe")" = "$1" ]
-  [ -z "$output" ]
+  [ "$output" = '[review-ledger] ctags probe timed out: scope unverified' ]
 }
 
 @test "a zero or invalid ctags timeout cannot disable the probe deadline" {
   local duration
   for duration in 0 0.00s 0e1 -1; do
     RL_CTAGS_TIMEOUT="$duration" run -1 bash -c '. "$1" && rl_ctags_usable' _ "$RL"
+    [[ "$output" == *'invalid RL_CTAGS_TIMEOUT'* ]]
   done
+}
+
+@test "ctags accepts positive decimal deadlines and unit suffixes" {
+  local duration
+  for duration in .5 0.5s 2s 1m 1h 1d; do
+    RL_CTAGS_TIMEOUT="$duration" run -0 bash -c '. "$1" && rl_ctags_usable' _ "$RL"
+  done
+}
+
+@test "ctags uses gtimeout if timeout lacks kill-after and stops when neither supports it" {
+  local bin="$BATS_TEST_TMPDIR/bin"
+  ln -s "$(command -v "$TIMER")" "$bin/gtimeout"
+  printf '#!/bin/sh\nexit 2\n' >"$bin/timeout"
+  chmod +x "$bin/timeout"
+  run -0 bash -c '. "$1" && rl_ctags_usable && [ "$RL_CTAGS_TIMER" = gtimeout ]' _ "$RL"
+  rm "$bin/gtimeout"
+  cp "$bin/timeout" "$bin/gtimeout"
+  run -1 bash -c '. "$1" && rl_ctags_usable' _ "$RL"
+  [[ "$output" == *"timeout or gtimeout with -k"* ]]
+}
+
+@test "ctags extraction has the same deadline for a producer ignoring TERM" {
+  printf 'def run(): pass\n' >a.py
+  CTAGS_EXTRACT_MODE=stall RL_CTAGS_TIMEOUT=0.5 run -1 bash -c '
+    . "$1" && rl_ctags_scope "$PWD/a.py" a.py 1 run
+  ' _ "$RL"
+  [ "$(cat "$BATS_TEST_TMPDIR/stalled-probe")" = extracting ]
+  [[ "$output" == *'ctags timed out'* ]]
+  [ ! -s a.py.ctags/a.py/tags.json ]
 }
 
 @test "a stalled ctags version probe is bounded and cached as unavailable" {

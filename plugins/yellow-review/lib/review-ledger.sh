@@ -39,6 +39,7 @@ RL_SELF_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 RL_VOCAB="${RL_VOCAB:-$RL_SELF_DIR/review-ledger-vocab.json}"
 RL_LOCK_WAIT="${RL_LOCK_WAIT:-10}"
 RL_CTAGS_TIMEOUT="${RL_CTAGS_TIMEOUT:-2}"
+RL_CTAGS_TIMER=timeout
 RL_WITHHELD='[withheld: possible credential]'
 RL_UNREDACTED='[withheld: redaction unavailable]'
 RL_GENERIC_SCOPES=' module file global top-level toplevel unscoped none null '
@@ -852,6 +853,38 @@ rl_md_heading_path() {
     }' "$1"
 }
 
+# Keep the same deadline and configuration for probes and extraction. Some
+# timeout implementations cannot stop a producer that ignores TERM.
+rl_ctags_timer() {
+  local timer
+  for timer in timeout gtimeout; do
+    if command -v "$timer" >/dev/null 2>&1 && "$timer" -k 1 1 true >/dev/null 2>&1; then
+      printf '%s' "$timer"
+      return 0
+    fi
+  done
+  return 1
+}
+
+rl_run_ctags() {
+  "$RL_CTAGS_TIMER" -k 1 "$RL_CTAGS_TIMEOUT" ctags --options=NONE "$@"
+}
+
+# Decide at EOF. Leaving early can break a working producer's pipe.
+# Keep both statuses even without pipefail and when a timeout also
+# leaves the reader without a match.
+rl_ctags_probe() {
+  local -a status
+  rl_run_ctags "$1" 2>/dev/null | awk "$2"
+  status=("${PIPESTATUS[@]}")
+  case "${status[0]}" in
+    0) [ "${status[1]}" = 0 ]; return ;;
+    124 | 137) rl_err "ctags probe timed out: scope unverified" ;;
+    *) rl_err "ctags probe exited ${status[0]}: scope unverified" ;;
+  esac
+  return 1
+}
+
 rl_ctags_usable() {
   case "${RL_CTAGS_STATE:-}" in
     yes) return 0 ;;
@@ -859,21 +892,17 @@ rl_ctags_usable() {
   esac
   RL_CTAGS_STATE=no
   command -v ctags >/dev/null 2>&1 || return 1
-  command -v timeout >/dev/null 2>&1 || return 1
+  RL_CTAGS_TIMER=$(rl_ctags_timer) || {
+    rl_err "ctags needs timeout or gtimeout with -k: scope unverified"
+    return 1
+  }
   # Accept positive decimal durations. A zero duration disables timeout.
-  [[ "$RL_CTAGS_TIMEOUT" =~ ^([0-9]+|[0-9]*[.][0-9]+)[smhd]?$ ]] || return 1
-  [[ "$RL_CTAGS_TIMEOUT" == *[1-9]* ]] || return 1
-  # Decide at EOF. An early exit can break the producer's pipe and turn
-  # a successful match into a missing scope under pipefail.
-  # Limit each producer, including one that ignores TERM after a match.
-  # Setup sources the same probe without necessarily enabling pipefail.
-  (
-    set -o pipefail
-    timeout -k 1 "$RL_CTAGS_TIMEOUT" ctags --version |
-      awk '/Universal Ctags/ { seen = 1 } END { if (!seen) exit 1 }' &&
-      timeout -k 1 "$RL_CTAGS_TIMEOUT" ctags --list-fields |
-        awk '$1 == "e" && $2 == "end" { seen = 1 } END { if (!seen) exit 1 }'
-  ) 2>/dev/null || return 1
+  if ! [[ "$RL_CTAGS_TIMEOUT" =~ ^([0-9]+|[0-9]*[.][0-9]+)[smhd]?$ && "$RL_CTAGS_TIMEOUT" == *[1-9]* ]]; then
+    rl_err "invalid RL_CTAGS_TIMEOUT, expected a positive duration: scope unverified"
+    return 1
+  fi
+  rl_ctags_probe --version '/Universal Ctags/ { seen = 1 } END { if (!seen) exit 1 }' || return 1
+  rl_ctags_probe --list-fields '$1 == "e" && $2 == "end" { seen = 1 } END { if (!seen) exit 1 }' || return 1
   RL_CTAGS_STATE=yes
 }
 
@@ -894,11 +923,11 @@ rl_ctags_scope() {
     # Universal Ctags 5.9 (the Ubuntu package) rejects `--`; `./` keeps a
     # leading `-` in the name from reading as an option.
     rc=0
-    (cd -- "$dir" && timeout "$RL_CTAGS_TIMEOUT" ctags --options=NONE --fields=+neKZ --output-format=json -o - "./$base") >|"$tags" 2>|"$dir/ctags.err" || rc=$?
+    (cd -- "$dir" && rl_run_ctags --fields=+neKZ --output-format=json -o - "./$base") >|"$tags" 2>|"$dir/ctags.err" || rc=$?
     if [ "$rc" -ne 0 ]; then
       : >|"$tags"
-      if [ "$rc" -eq 124 ]; then
-        rl_err "ctags timed out after ${RL_CTAGS_TIMEOUT}s: scope unverified"
+      if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+        rl_err "ctags timed out: scope unverified"
       else
         rl_err "ctags exited $rc: $(head -n 1 "$dir/ctags.err" | tr -cd '[:print:]')"
       fi

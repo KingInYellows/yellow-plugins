@@ -3,5 +3,7 @@
 ---
 
 Read the complete Universal Ctags capability output so long field lists keep
-distinct findings at the same line. Bound each ledger probe and reject a failure
-or timeout even if the command already printed a matching line.
+distinct findings at the same line. Ignore local Ctags options during both
+detection and extraction. Report producer failures and timeouts, including
+after an early match. Scope detection requires `timeout` or `gtimeout` with
+`-k` support.

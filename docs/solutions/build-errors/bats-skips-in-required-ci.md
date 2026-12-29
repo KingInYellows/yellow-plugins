@@ -34,13 +34,17 @@ still writing. Under `pipefail` the producer's SIGPIPE (status 141) then makes
 the ledger cache a negative result for the whole invocation. A class and a
 method cited on the same line can collapse into one finding.
 
-The probe in `rl_ctags_usable` records each match in `awk` and decides in the
-`END` block after reading to EOF. The field name must be exactly `end`. A
-subshell enables `pipefail` locally so setup also rejects a producer that prints
-a valid line and then fails. Bound each producer with `RL_CTAGS_TIMEOUT` and a
-one-second kill grace period. Otherwise a stalled producer can prevent the
-reader from ever reaching EOF. A failed or timed-out probe caches an unavailable
-result. The caller's shell options stay unchanged. Exercise these cases with
+The probe records each match in `awk` and decides in the `END` block after
+reading to EOF. The field name must be exactly `end`. Bash's `PIPESTATUS`
+reports both results, including a producer that prints a match and then
+fails. The caller's shell options stay unchanged.
+
+Use `--options=NONE` for both capability checks and tag extraction. A local
+`.ctags.d` file can otherwise break a probe even when extraction works.
+Use the same timeout and one-second kill grace period on all three calls.
+Try `gtimeout` if `timeout` lacks `-k`. If neither works, leave scopes
+unverified. A producer error or timeout emits a diagnostic on stderr and
+the probe caches the failure. Exercise these cases with
 `plugins/yellow-review/tests/review-ledger-ctags.bats`. The fixture puts a match
 before more than a pipe buffer of text and checks both finding IDs over two
 reviews.
