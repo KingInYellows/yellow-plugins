@@ -18,7 +18,7 @@
  *     -> {"status":"OK","plan":"plans/x.md","base":"origin/main","steps":[1]}
  *
  *   stack-item --branch <name> --base <expected-base> [--trunk <trunk>]
- *              [--repo <owner/name>]
+ *              [--repo <owner/name|host/owner/name>]
  *     Stack runs. Phase 1b submits an item and then writes `## Stack
  *     Progress`; a session lost in between leaves a submitted item
  *     unticked. This mode looks for the item's pull request with `gh` and
@@ -54,7 +54,8 @@ const path = require('path');
 const TRAILER_KEY = 'Flow-Work-Step';
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const PR_LIMIT = 20;
-const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+const REPO =
+  /^(?:([A-Za-z0-9][A-Za-z0-9.-]*(?::\d+)?)\/)?([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)$/;
 const GH_MISSING =
   'gh is not installed. Install the GitHub CLI or check the pull request by hand.';
 
@@ -205,7 +206,14 @@ function defaultBase(cwd) {
 // --quiet suppresses Git's ambiguity warning and can silently select a tag
 // instead of the branch named by --base. Ask for a qualified ref on ambiguity.
 function resolveBase(ref, cwd) {
-  if (ref.startsWith('refs/') && missingBranch(ref, cwd) !== false) return null;
+  if (ref.startsWith('refs/')) {
+    // Even refs/heads/x can also name refs/tags/refs/heads/x. Peel
+    // the object found by exact lookup so Git cannot choose again.
+    const exact = git(['show-ref', '--verify', '--hash', ref], cwd);
+    if (!exact.ok || exact.stderr || !OID.test(exact.stdout.trim()))
+      return null;
+    ref = exact.stdout.trim();
+  }
   const result = git(
     [
       '-c',
@@ -290,6 +298,47 @@ function checkPlanFile(plan, root) {
   }
 }
 
+// The default is only a guess. Existing Graphite metadata can disprove
+// it even when origin/HEAD is a perfectly readable branch. Never invoke
+// the provider or choose another base on the strength of this file.
+function hasOneTrunk({ trunk, trunks }) {
+  if (typeof trunk !== 'string' || !trunk) return false;
+  if (trunks === undefined) return true;
+  return (
+    Array.isArray(trunks) && trunks.length === 1 && trunks[0]?.name === trunk
+  );
+}
+
+function agreesWithTrunk(config, ref, oid, cwd) {
+  if (!hasOneTrunk(config)) return false;
+  const { trunk, remote = 'origin' } = config;
+  const local = 'refs/heads/' + trunk;
+  if (ref === local) return true;
+  return (
+    ref === 'refs/remotes/' + remote + '/' + trunk &&
+    resolveBase(local, cwd) === oid
+  );
+}
+
+function checkDefaultTrunk(ref, oid, cwd) {
+  const common = git(['rev-parse', '--git-common-dir'], cwd);
+  if (!common.ok || common.stderr || !common.stdout.trim()) return false;
+  const file = path.resolve(
+    cwd,
+    common.stdout.replace(/\n$/, ''),
+    '.graphite_repo_config'
+  );
+  try {
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (!stat) return true;
+    if (!stat.isFile()) return false;
+    const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return agreesWithTrunk(config, ref, oid, cwd);
+  } catch {
+    return false;
+  }
+}
+
 function resolveTrunk(requested, cwd) {
   const baseRef = requested ?? defaultBase(cwd);
   if (baseRef === undefined)
@@ -314,6 +363,15 @@ function resolveTrunk(requested, cwd) {
 function checkoutRefs(requested, cwd) {
   const trunk = resolveTrunk(requested, cwd);
   if (trunk.error) return trunk;
+  if (
+    requested === undefined &&
+    !checkDefaultTrunk(trunk.baseRef, trunk.baseOid, cwd)
+  )
+    return {
+      base: trunk.base,
+      error:
+        'cannot confirm the default base against local Graphite metadata. Verify the intended trunk and pass --base explicitly.',
+    };
   const branch = symbolicRef('HEAD', cwd);
   const ref = branch ?? 'HEAD';
   const head = branch === undefined ? undefined : commitAt(ref, cwd);
@@ -367,8 +425,9 @@ function readTrailers({ head, base, baseOid }, cwd) {
 }
 
 function scanTrailers(range, configured, cwd) {
+  const key = TRAILER_KEY.toLowerCase();
   const usable = [...configured]
-    .filter((char) => !TRAILER_KEY.includes(char))
+    .filter((char) => !key.includes(char.toLowerCase()))
     .join('');
   // Git splits on separators before comparing keys case-insensitively.
   // A configured W splits Flow-Work-Step but can end flow-work-stepW.
@@ -548,12 +607,10 @@ function headReflog(cwd) {
 }
 
 function repositoryFromUrl(url) {
-  const match = /^https:\/\/([A-Za-z0-9][A-Za-z0-9.-]*(?::\d+)?)\/(.+)$/.exec(
-    url
-  );
-  if (!match || !REPO.test(match[2])) return null;
-  const [, host, repo] = match;
-  return { repo, qualified: `${host}/${repo}` };
+  if (!url.startsWith('https://')) return null;
+  const match = REPO.exec(url.slice('https://'.length));
+  if (!match?.[1]) return null;
+  return { repo: match[2], qualified: match[0] };
 }
 
 // A slug alone can select a different default host on the next gh call.
@@ -579,7 +636,8 @@ function resolveRepository(requested, cwd) {
       error: `gh could not resolve the repository (${view.stderr || 'invalid URL'}). Check --repo and gh auth status.`,
     };
   }
-  if (requested && requested.toLowerCase() !== result.repo.toLowerCase()) {
+  const names = [result.repo.toLowerCase(), result.qualified.toLowerCase()];
+  if (requested && !names.includes(requested.toLowerCase())) {
     return { error: 'gh resolved a different repository than --repo' };
   }
   return result;
@@ -743,7 +801,7 @@ function main(argv) {
   if (parsed.error || (mode !== 'committed-steps' && mode !== 'stack-item')) {
     process.stderr.write(
       `${parsed.error ? `${parsed.error}\n` : ''}usage: flow-work-resume.js committed-steps --plan-file <file holding the plan path> [--base <ref>]\n` +
-        '       flow-work-resume.js stack-item --branch <name> --base <expected-base> [--trunk <trunk>] [--repo <owner/name>]\n'
+        '       flow-work-resume.js stack-item --branch <name> --base <expected-base> [--trunk <trunk>] [--repo <owner/name|host/owner/name>]\n'
     );
     return 2;
   }

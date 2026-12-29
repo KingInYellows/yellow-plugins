@@ -390,6 +390,20 @@ describe('committed-steps (CLAUDE-384)', () => {
     expect(cli([...args, '--base', 'refs/heads/main']).steps).toEqual([1]);
   });
 
+  it('uses an exact branch even with a tag named after its full ref', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+    sh('git', ['tag', 'refs/heads/main']);
+    const args = ['committed-steps', '--plan', PLAN];
+    expect(cli(args)).toMatchObject({ status: 'OK', steps: [1] });
+    expect(cli([...args, '--base', 'refs/heads/main'])).toMatchObject({
+      status: 'OK',
+      steps: [1],
+    });
+    sh('git', ['tag', '-a', 'landed', '-m', 'landed', 'main']);
+    expect(cli([...args, '--base', 'refs/tags/landed']).steps).toEqual([1]);
+  });
+
   it('never substitutes a tag for a missing qualified --base', () => {
     sh('git', ['tag', 'refs/heads/missing']);
     const result = cli([
@@ -402,6 +416,90 @@ describe('committed-steps (CLAUDE-384)', () => {
     expect(result.status).toBe('ERROR');
     expect(result.steps).toBeUndefined();
     expect(result.detail).toContain('base ref not found');
+  });
+
+  it('stops before reporting steps if Graphite and origin disagree in a linked worktree', () => {
+    stubGt();
+    sh('git', ['update-ref', 'refs/remotes/origin/main', 'main']);
+    sh('git', [
+      'symbolic-ref',
+      'refs/remotes/origin/HEAD',
+      'refs/remotes/origin/main',
+    ]);
+    sh('git', ['switch', '-qc', 'develop']);
+    commit(`feat: landed\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+    writeFileSync(
+      join(repo, '.git', '.graphite_repo_config'),
+      JSON.stringify({ trunk: 'develop', trunks: [{ name: 'develop' }] })
+    );
+    const linked = join(tmp, 'linked');
+    sh('git', ['worktree', 'add', '-q', '-b', 'feat/x', linked]);
+    repo = linked;
+    mkdirSync(join(repo, 'plans'));
+    writeFileSync(join(repo, PLAN), '# Plan\n');
+    commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#2`, 'b.txt');
+    const planFile = join(tmp, 'path');
+    writeFileSync(planFile, PLAN + '\n');
+    const args = ['committed-steps', '--plan-file', planFile];
+    const result = cli(args);
+    expect(result.status).toBe('ERROR');
+    expect(result.detail).toContain('--base');
+    expect(result.steps).toBeUndefined();
+    expect(cli([...args, '--base', 'develop'])).toMatchObject({
+      status: 'OK',
+      steps: [2],
+    });
+    expect(existsSync(join(tmp, 'gt.log'))).toBe(false);
+  });
+
+  it('requires the inferred remote base and recorded local trunk to agree on a commit', () => {
+    sh('git', ['update-ref', 'refs/remotes/origin/main', 'main']);
+    writeFileSync(
+      join(repo, '.git', '.graphite_repo_config'),
+      '{"trunk":"main","trunks":[{"name":"main"}]}'
+    );
+    const args = ['committed-steps', '--plan', PLAN];
+    expect(cli(args)).toMatchObject({
+      status: 'OK',
+      base: 'origin/main',
+      steps: [],
+    });
+    commit(`feat: landed\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+    sh('git', ['switch', '-qc', 'feat/x']);
+    const result = cli(args);
+    expect(result.status).toBe('ERROR');
+    expect(result.steps).toBeUndefined();
+    expect(cli([...args, '--base', 'refs/heads/main']).steps).toEqual([]);
+  });
+
+  it('rechecks the recorded trunk before returning steps', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+    const config = join(repo, '.git', '.graphite_repo_config');
+    writeFileSync(config, JSON.stringify({ trunk: 'main' }));
+    const args = ['committed-steps', '--plan', PLAN];
+    expect(cli(args)).toMatchObject({ status: 'OK', steps: [1] });
+    interceptGit(
+      ' log ',
+      `printf '%s' '{"trunk":"develop"}' > .git/.graphite_repo_config`
+    );
+    const changed = cli(args);
+    expect(changed.status).toBe('ERROR');
+    expect(changed.steps).toBeUndefined();
+  });
+
+  it.each([
+    '{',
+    '{}',
+    '{"trunk":"main","trunks":[{"name":"main"},{"name":"develop"}]}',
+  ])('requires an explicit base for ambiguous Graphite metadata %s', (text) => {
+    writeFileSync(join(repo, '.git', '.graphite_repo_config'), text);
+    const args = ['committed-steps', '--plan', PLAN];
+    expect(cli(args)).toMatchObject({
+      status: 'ERROR',
+      detail: expect.stringContaining('--base'),
+    });
+    expect(cli([...args, '--base', 'main']).status).toBe('OK');
   });
 
   it('uses the supplied trunk even with a different origin/HEAD and an empty child', () => {
@@ -429,6 +527,27 @@ describe('committed-steps (CLAUDE-384)', () => {
     commit(`feat: task\n\nFlow-Work-StepO ${PLAN}#1`, 'a.txt');
     expect(cli(['committed-steps', '--plan', PLAN]).steps).toEqual([1]);
   });
+
+  it.each([
+    ['f', 'flow-work-step'],
+    ['L', 'FLOW-WORK-STEP'],
+    ['T', 'Flow-Work-STep'],
+  ])(
+    'protects colon trailers when %s occurs only in the older spelling %s',
+    (separator, key) => {
+      sh('git', ['switch', '-qc', 'feat/x']);
+      sh('git', ['config', 'trailer.separators', separator]);
+      commit(`feat: old\n\n${key}: ${PLAN}#1`, 'a.txt');
+      commit(
+        `feat: configured\n\nFlow-Work-Step${separator} ${PLAN}#2`,
+        'b.txt'
+      );
+      expect(cli(['committed-steps', '--plan', PLAN])).toMatchObject({
+        status: 'OK',
+        steps: [1, 2],
+      });
+    }
+  );
 
   it('keeps legacy keys with different casing alongside canonical steps', () => {
     sh('git', ['switch', '-qc', 'feat/x']);
@@ -732,6 +851,50 @@ describe('stack-item (CLAUDE-385)', () => {
     expect(log).toContain('pr list --repo github.com/me/proj --head feat/one');
     expect(result.status).toBe('SUBMITTED');
   });
+
+  it('pins the requested enterprise host even with a different CLI default', () => {
+    const target = 'git.example.invalid/owner/repo';
+    stubGh([pr({ url: `https://${target}/pull/41` })]);
+    const args = [
+      'stack-item',
+      '--branch',
+      'feat/one',
+      '--base',
+      'main',
+      '--repo',
+      target,
+    ];
+    const result = cli(args, 'https://' + target);
+    expect(result).toMatchObject({ status: 'SUBMITTED', repo: 'owner/repo' });
+    const log = sh('cat', [join(tmp, 'gh.log')]);
+    expect(log).toContain('repo view ' + target + ' --json url');
+    expect(log).toContain('pr list --repo ' + target + ' --head feat/one');
+    stubGh([]);
+    expect(cli(args, 'https://' + target).status).toBe('NOT_SUBMITTED');
+  });
+
+  it.each(['github.com/owner/repo', 'git.example.invalid/other/repo'])(
+    'rejects a different host or slug before listing PRs on %s',
+    (mirror) => {
+      stubGh([]);
+      const result = cli(
+        [
+          'stack-item',
+          '--branch',
+          'feat/one',
+          '--base',
+          'main',
+          '--repo',
+          'git.example.invalid/owner/repo',
+        ],
+        'https://' + mirror
+      );
+      expect(result.status).toBe('UNAVAILABLE');
+      const log = sh('cat', [join(tmp, 'gh.log')]);
+      expect(log).toContain('repo view git.example.invalid/owner/repo');
+      expect(log).not.toContain('pr list');
+    }
+  );
 
   it('binds even an empty list to the host from the checkout', () => {
     stubGh([]);

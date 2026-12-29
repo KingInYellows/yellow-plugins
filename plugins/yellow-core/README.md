@@ -301,18 +301,23 @@ repair that box. For single-branch Graphite work it repeats the check before
 stops that submit unless you already chose to continue after the same error.
 
 The reader accepts the usual colon and configured Git trailer separators.
-If a separator splits the standard key, it checks the same commits again
-with the original settings for older keys with different capitalization.
-A custom separator written by another checkout may still be unreadable here.
-By default the check uses `origin/HEAD`, falling back to main or master. If
-Graphite uses a different trunk, compare the result against the intended base
-before relying on repaired boxes. The read-only helper accepts an explicit
-base, for example `committed-steps --plan plans/example.md --base develop`.
+If a separator splits any capitalization of the key, the reader also checks
+the same commits under the original settings. A custom separator written
+by another checkout may still be unreadable here.
 
-For stack items the reader asks `gh` for the repository URL and uses its
-host for the PR lookup. An incomplete list, a different host, repository
-or branch, or a local tip change stops reconciliation. The command leaves
-that item's checkbox alone.
+The default base comes from `origin/HEAD` or a fallback main or master.
+Local Graphite metadata can rule out this guess. Conflicting tips, multiple
+trunks or unreadable metadata stop the check before it reports any steps.
+Verify the intended trunk before continuing. To inspect the range manually,
+use `committed-steps --plan plans/example.md --base refs/heads/develop`.
+This read-only check leaves the plan unchanged.
+
+For stack items the reader asks `gh` for the repository URL and uses its host
+for the PR lookup. When the same repository name exists on two hosts, use
+`stack-item --repo git.example.org/owner/repo` with the branch and base.
+A bare `owner/repo` uses the CLI's default host. An incomplete list, a
+different host, repository or branch, or a local tip change stops
+reconciliation. The command leaves that item's checkbox alone.
 
 ## Quote grounding
 

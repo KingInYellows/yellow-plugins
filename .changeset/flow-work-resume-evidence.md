@@ -3,5 +3,6 @@
 ---
 
 Read standard and legacy `Flow-Work-Step` trailers when Git uses custom
-separators. Look up PRs on the resolved GitHub host. Stop on checkout changes or
-incomplete or inconsistent PR evidence.
+separators. Stop if local Graphite metadata contradicts the inferred base. Allow
+a host in `--repo` and check the resolved repository before listing PRs. Stop on
+checkout changes or incomplete or inconsistent PR evidence.
