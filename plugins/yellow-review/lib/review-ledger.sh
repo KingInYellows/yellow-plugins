@@ -293,17 +293,36 @@ rl_missing_history() {
   return 1
 }
 
-rl_read_window() {
-  local marker="$1" kind='' line lines prefix="${1%.fresh}" p a bytes
-  RL_WINDOW='' RL_START=0
-  # A clean review need not create a log. The sidecar of a review that did
-  # write records is also evidence of loss before the first reopen.
-  if [ ! -s "$prefix.jsonl" ] && [ -f "$prefix.pending" ]; then
-    if ! read -r p a bytes <"$prefix.pending" || [ "$p $a $bytes" != '0 0 0' ]; then
-      rl_missing_history "${prefix##*/}"
-      return 1
+# The log is append-only. A smaller cached length is merely stale. A
+# larger one is evidence that a restore dropped observations, even if the
+# restored prefix still contains every row from the previous closure.
+rl_check_length() {
+  local prefix="$1" p a bytes size
+  rl_regular_or_absent "$prefix.pending" && rl_regular_or_absent "$prefix.jsonl" || return 1
+  [ -f "$prefix.pending" ] || return 0
+  if [ ! -s "$prefix.jsonl" ]; then
+    # Only a clean review may have a cache without a log.
+    read -r p a bytes <"$prefix.pending" && [ "$p $a $bytes" = '0 0 0' ] && return 0
+  else
+    # An unreadable cache cannot take the fast path. Fall back to the log.
+    read -r p a bytes <"$prefix.pending" && [[ "$p $a $bytes" =~ ^[0-9]+\ [0-9]+\ [0-9]+$ ]] || return 0
+    size=$(rl_file_size "$prefix.jsonl") && [[ "$size" =~ ^[0-9]+$ ]] || return 1
+    if [[ "$bytes" =~ ^(0|[1-9][0-9]{0,17})$ ]]; then
+      [ "$size" -ge "$bytes" ] && return 0
+      # Tail repair can recover exactly one lost newline on a complete row.
+      if [ "$((size + 1))" -eq "$bytes" ] && [ "$(tail -c 1 -- "$prefix.jsonl")" = '}' ] &&
+        tail -n 1 -- "$prefix.jsonl" | jq -se 'length == 1 and (.[0] | type == "object")' >/dev/null; then
+        return 0
+      fi
     fi
   fi
+  rl_missing_history "${prefix##*/}"
+}
+
+rl_read_window() {
+  local marker="$1" kind='' line lines prefix="${1%.fresh}"
+  RL_WINDOW='' RL_START=0
+  rl_check_length "$prefix" || return 1
   rl_regular_or_absent "$marker" || return 1
   [ -f "$marker" ] || return 0
   line=$(rl_marker_line "$marker") || return 1
@@ -459,7 +478,7 @@ rl_check_receipts() {
       continue
     fi
     if [ -z "$at" ] || [ "$file" != "$archive/$pr-${at//[-:]/}.json.pending" ]; then
-      rl_err "uncommitted yield snapshot for PR #$pr. Retry export-yield at the original closure or restore matching markers and archive from backup"
+      rl_err "uncommitted yield snapshot for PR #$pr. Retry export-yield while still at that closure. If reopened, stop writers, back up the ledger and markers, then set the .json.pending file aside only after verifying it was never committed or published"
       return 1
     fi
   done
@@ -532,7 +551,7 @@ rl_writer_gate() {
     rl_check_receipts "$dir" "$pr" "$dir/$pr.jsonl" >/dev/null || return 1
   fi
   # Do not relabel an existing, possibly cumulative, v1 ledger.
-  now=$(rl_epoch) || return 1
+  now=$(rl_epoch) || { rl_err "clock unavailable for PR #$pr. Fix the clock and retry the write"; return 1; }
   if [ ! -s "$dir/$pr.jsonl" ] && [ ! -e "$dir/$pr.fresh" ] && [ ! -e "$dir/$pr.exported" ]; then
     rl_atomic_write "$dir/$pr.fresh" "$now"$'\n' || {
       rl_err "could not mark the new PR #$pr ledger; refusing to write"
@@ -2084,8 +2103,12 @@ rl_observe_locked() {
   done
 
   # Actions.
-  local new=0 merged=0 reopened=0 suppressed=0 app
-  at=$(rl_now)
+  local new=0 merged=0 reopened=0 suppressed=0 app reviewed_at
+  # Get both timestamps before appending any observations.
+  if ! at=$(rl_now) || [ -z "$at" ] || ! reviewed_at=$(rl_epoch); then
+    rl_err "observe: clock unavailable for PR #$RL_O_PR. Fix the clock and retry observe"
+    return 1
+  fi
   RL_AT=$at
   for ((i = 0; i < n; i++)); do
     c="${cands[$i]}"
@@ -2144,8 +2167,7 @@ rl_observe_locked() {
   rl_refresh_sidecar "$RL_O_DIR" "$RL_O_PR" "$fold" || rl_err "sidecar refresh failed"
   # Review provenance for the yield export: a completed observe, even one
   # with no findings, is a captured review.
-  at=$(rl_epoch) || return 1
-  rl_atomic_write "$RL_O_DIR/$RL_O_PR.reviewed" "$RL_O_HEAD $at${RL_WINDOW:+ $RL_WINDOW}"$'\n' || {
+  rl_atomic_write "$RL_O_DIR/$RL_O_PR.reviewed" "$RL_O_HEAD $reviewed_at${RL_WINDOW:+ $RL_WINDOW}"$'\n' || {
     rl_err "review marker write failed"
     return 1
   }
@@ -2745,10 +2767,15 @@ rl_summary_one() {
 
 rl_summary_locked() {
   local d="$1" pr="$2" p a b fold
+  # A readable log or matching cache can predate a refused write.
+  # Validate its receipts before reporting counts to merge readiness.
+  # Empty logs get the same check in rl_fold_locked.
+  if [ -s "$d/$pr.jsonl" ]; then
+    rl_read_window "$d/$pr.fresh" || return 1
+    rl_check_receipts "$d" "$pr" "$d/$pr.jsonl" inspect >/dev/null || return 1
+  fi
   if [ -s "$d/$pr.jsonl" ] && [ -f "$d/$pr.pending" ] && read -r p a b <"$d/$pr.pending" && [[ "$p$a$b" =~ ^[0-9]+$ ]] &&
     [ "$p" = 0 ] && [ "$b" = "$(rl_file_size "$d/$pr.jsonl")" ]; then
-    # A matching cache may have been restored along with a short log.
-    rl_read_window "$d/$pr.fresh" || return 1
     printf '{"pending":0,"attention":%s,"merge_blocking":0,"skipped":0}' "$a"
     return 0
   fi
@@ -2759,11 +2786,16 @@ rl_summary_locked() {
 # A retained boundary is evidence even if both the log and cache went
 # missing. An explicit prune retires that evidence under the same lock.
 rl_summary_present() {
-  local prefix="$1/$2" kind
+  local prefix="$1/$2" marker
   if [ -f "$prefix.jsonl" ] || [ -f "$prefix.pending" ]; then return 0; fi
   [ ! -e "$prefix.closed" ] || return 1
   [ -f "$prefix.exported" ] && return 0
-  [ -f "$prefix.fresh" ] && read -r kind _ <"$prefix.fresh" && [ "$kind" = after ]
+  [ -f "$prefix.fresh" ] || return 1
+  # Always pass a lone marker through the locked reader. After the read
+  # only a complete creation timestamp can be ignored.
+  [ "${3:-}" = probe ] && return 0
+  rl_regular_or_absent "$prefix.fresh" && marker=$(rl_marker_line "$prefix.fresh") || return 0
+  ! [[ "$marker" =~ ^[0-9]+$ ]]
 }
 
 cmd_summary() {
@@ -2773,7 +2805,7 @@ cmd_summary() {
     rl_need_pr "$1"
     # A review with no findings leaves only the sidecar (observe of `[]`), so
     # either file means the PR has a ledger record.
-    rl_summary_present "$d" "$1" || { printf '{}\n'; return 0; }
+    rl_summary_present "$d" "$1" probe || { printf '{}\n'; return 0; }
     local rc=0
     one=$(rl_summary_one "$d" "$1") || rc=$?
     # A prune between the check and the read leaves no record: same as none.
@@ -2788,7 +2820,7 @@ cmd_summary() {
     pr=${pr%.*}
     rl_validate_pr "$pr" || continue
     [ "$(jq -r --arg pr "$pr" 'has($pr)' <<<"$out")" = false ] || continue
-    rl_summary_present "$d" "$pr" || continue
+    rl_summary_present "$d" "$pr" probe || continue
     one=$(rl_summary_one "$d" "$pr") || one='null'
     # A ledger pruned mid-read (a concurrent `prune`) has no record left, so
     # it is skipped; only a ledger that is still there can report null.

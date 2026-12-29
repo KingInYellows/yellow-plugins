@@ -22,12 +22,19 @@ answers two questions under the same PR lock.
 1. What is still open? Fold every observation and transition. The original ID,
    fix evidence and dismissal dependencies remain available. Refuse a log
    shorter than the retained line count, even with complete rows and a
-   matching cache. A single summary then fails and `summary --all` reports
-   that PR as `null`. A partial restore cannot prove that a blocker is gone.
+   matching cache. A newer cache can also prove that bytes are missing
+   beyond that line count. A complete final row missing only its newline
+   can be repaired. A single summary fails on a short log or malformed
+   marker and `summary --all` reports that PR as `null`. Only a complete
+   creation timestamp can stand alone without implying retained history.
+   If the log and cache both roll back together, the earlier boundary
+   cannot detect loss of later findings. Always restore a consistent backup.
    The merge-readiness check asks for a summary even when only the reopen
    or export marker remains. It reports an unknown ledger if that check
    fails. Only a successful empty result can clear a marker with no log or
-   cache, as after an explicit prune.
+   cache, as after an explicit prune. Missing closure archives also block
+   summaries, including a cached zero. You can still use `fold` to inspect
+   findings in a retained log while restoring the archive.
 2. What belongs in this closure's yield? When a writer confirms a live `OPEN`
    after export, record the previous `closedAt` and the number of existing lines
    in `.fresh`. Only later observations contribute IDs and reviewers.
@@ -62,7 +69,14 @@ the closure was never recorded.
   the PR lock, it may commit the stage only if the final file is absent and
   the staged bytes exactly match a fresh count for the same PR, state and
   closure. A failed retry leaves that stage intact. Prune and ordinary writers
-  still refuse an uncommitted stage.
+  still refuse an uncommitted stage. If the PR has already reopened, stop
+  writers and back up the log, markers and stage together. Confirm that
+  the stage was never committed and no published copy exists. Move only
+  that uncommitted `.json.pending` file aside with the backup, then retry
+  the write. The next export includes work since the last committed
+  boundary. If uncertain, keep the files intact for manual recovery.
+- Obtain observation and review timestamps before appending findings so
+  a failed clock leaves the log and previous review marker intact.
 - Replace `.fresh` before removing `.exported`. Refuse the write if either
   operation fails. No new observations can slip into the old period.
 - A failed tool is insufficient proof of a bad record. Only a successful fold

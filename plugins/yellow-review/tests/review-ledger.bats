@@ -130,6 +130,30 @@ setup() {
   "$RL" summary "$LEDGER_PR" | jq -e '."12".merge_blocking == 1'
 }
 
+@test "CLAUDE-423: a restored reopen prefix cannot erase a later blocker when the newer cache survives" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR"
+  observe "$BASE" "[$(finding a.sh 1 '{"owner":"human"}')]" >/dev/null
+  fold | jq -e '.merge_blocking == 0'
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/earlier"
+  observe "$BASE" "[$(finding a.sh 2 '{"severity":"P1"}')]" >/dev/null
+  fold | jq -e '.merge_blocking == 1'
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/current"
+  cp "$prefix.pending" "$BATS_TEST_TMPDIR/cache"
+  cp "$BATS_TEST_TMPDIR/earlier" "$prefix.jsonl"
+  [ "$(wc -l <"$prefix.jsonl" | tr -d ' ')" = "$(cut -d ' ' -f3 "$prefix.fresh")" ]
+  run -1 "$RL" summary "$LEDGER_PR"
+  [[ "$output" == *'retained history'* ]]
+  run --separate-stderr -0 "$RL" summary --all
+  jq -e '. == {"12": null}' <<<"$output"
+  run -1 fold
+  run -1 observe "$BASE" '[]'
+  cmp "$prefix.pending" "$BATS_TEST_TMPDIR/cache"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/earlier"
+  cp "$BATS_TEST_TMPDIR/current" "$prefix.jsonl"
+  "$RL" summary "$LEDGER_PR" | jq -e '."12".merge_blocking == 1'
+}
+
 @test "CLAUDE-423: a receipt for nonzero counts never substitutes for missing history" {
   local prefix="$LEDGER_DIR/$LEDGER_PR" archive="${LEDGER_DIR%/*}/findings-yield/$LEDGER_PR-20261020T193432Z.json"
   observe "$BASE" "[$(finding a.sh 1)]" >/dev/null
@@ -305,6 +329,12 @@ assert_export_marker() {
   f="$LEDGER_DIR/$LEDGER_PR.jsonl"
   head -n 1 "$f" >|"$f.orphan"
   mv "$f.orphan" "$f"
+  # A completed review's cache proves the log has since shrunk.
+  run -1 fold
+  [[ "$output" == *'retained history'* ]]
+  # Model an interruption before the very first transition. Neither
+  # the cache nor the completed-review marker would have been written.
+  rm "$LEDGER_DIR/$LEDGER_PR.pending" "$LEDGER_DIR/$LEDGER_PR.reviewed"
   [ "$(fold | jq '.pending')" -eq 0 ]
   [ "$(fold | jq '.attention')" -eq 0 ]
   [ "$(fold | jq '.findings | length')" -eq 0 ]
@@ -1846,7 +1876,13 @@ stub_pruning_flock() {
   # file, so tail repair leaves it alone and the fold skips it.
   n=$(grep -n '"type":"transition"' "$f" | head -n 1 | cut -d: -f1)
   [ "$n" -lt "$(wc -l <"$f")" ]
+  cp "$f" "$BATS_TEST_TMPDIR/complete"
   awk -v n="$n" 'NR == n { print "{not json"; next } { print }' "$f" >|"$f.x" && mv "$f.x" "$f"
+  # Shortening the record also triggers the missing-history guard.
+  run -1 "$RL" summary 12
+  [[ "$output" == *'retained history'* ]]
+  # Keep its length unchanged to isolate the skipped-record case.
+  awk -v n="$n" 'NR == n { sub(/^./, "!") } { print }' "$BATS_TEST_TMPDIR/complete" >|"$f"
   [ "$("$RL" summary 12 | jq -c '."12"')" = '{"pending":1,"attention":0,"merge_blocking":1,"skipped":1}' ]
   [ "$("$RL" summary --all | jq -c '."12".skipped')" = 1 ]
   # Dismissing the readable finding leaves nothing pending; a write whose fold

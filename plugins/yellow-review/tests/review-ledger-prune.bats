@@ -72,6 +72,61 @@ MOCK
   [ ! -e "$prefix.closed" ]
 }
 
+@test "CLAUDE-423: a failed marker clock prevents a partial observation" {
+  export REAL_DATE
+  REAL_DATE=$(command -v date)
+  printf 'OPEN %s\n' "$(date -u +%s)" > "$prefix.state"
+  cat >"$BATS_TEST_TMPDIR/bin/date" <<'MOCK'
+#!/bin/bash
+if [ "$*" = '-u +%s' ]; then
+  # Let the writer gate see the cached OPEN status.
+  [ ! -f "$BATS_TEST_TMPDIR/clock-read" ] || exit 1
+  touch "$BATS_TEST_TMPDIR/clock-read"
+fi
+exec "$REAL_DATE" "$@"
+MOCK
+  chmod +x "$BATS_TEST_TMPDIR/bin/date"
+  cp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  cp "$prefix.reviewed" "$BATS_TEST_TMPDIR/reviewed"
+  cp "$prefix.pending" "$BATS_TEST_TMPDIR/cache"
+  run -1 observe "$BASE" "[$(finding a.sh 3)]"
+  cmp "$prefix.jsonl" "$BATS_TEST_TMPDIR/before"
+  cmp "$prefix.reviewed" "$BATS_TEST_TMPDIR/reviewed"
+  cmp "$prefix.pending" "$BATS_TEST_TMPDIR/cache"
+  [[ "$output" == *'clock unavailable'* ]]
+}
+
+@test "CLAUDE-423: a missing earlier archive blocks both summary paths while fold stays readable" {
+  local id
+  for id in $(ids); do
+    transition "$id" dismissed --reason 'reviewed' >/dev/null
+  done
+  grep -q '^0 ' "$prefix.pending"
+  mv "$first" "$BATS_TEST_TMPDIR/counts"
+  run -1 "$RL" summary "$LEDGER_PR"
+  [[ "$output" == *'restore'*'12-20261020T193432Z.json'* ]]
+  rm "$prefix.pending"
+  run -1 "$RL" summary "$LEDGER_PR"
+  "$RL" summary --all | jq -e 'has("12") and .["12"] == null'
+  fold | jq -e '.findings | length == 2'
+  mv "$BATS_TEST_TMPDIR/counts" "$first"
+  "$RL" summary "$LEDGER_PR" | jq -e '.["12"].merge_blocking == 0'
+}
+
+@test "CLAUDE-423: an open PR with a stranded stage needs a manual recovery path" {
+  MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
+  mv "$archive" "$archive.pending"
+  rm "$prefix.exported"
+  cp "$archive.pending" "$BATS_TEST_TMPDIR/staged"
+  run -1 observe "$BASE" '[]'
+  [[ "$output" == *'reopened'*'pending'*'aside'* ]]
+  cmp "$archive.pending" "$BATS_TEST_TMPDIR/staged"
+  [ ! -e "$prefix.exported" ]
+  mv "$archive.pending" "$BATS_TEST_TMPDIR/saved"
+  run -0 observe "$BASE" '[]'
+  fold | jq -e '.pending == 2'
+}
+
 @test "CLAUDE-423: a failed or blank clock keeps earlier review evidence and blocks pruning" {
   export REAL_DATE
   REAL_DATE=$(command -v date)

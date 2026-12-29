@@ -329,6 +329,13 @@ state_body() {
   jq -e '.verdict == "unknown" and .ledger.status == "unavailable" and .unknowns == ["ledger"]' <<<"$output"
   [[ "$stderr" == *'retained history missing'* ]]
 
+  local marker
+  for marker in '' 'aft' 'after' '1710000000\nextra' '1710000000'; do
+    printf '%b' "$marker" >"$LEDGER_DIR/7.fresh"
+    run --separate-stderr -3 "$SCRIPT" test/repo 7
+    jq -e '.verdict == "unknown" and .ledger.status == "unavailable" and .unknowns == ["ledger"]' <<<"$output"
+  done
+
   printf '1710000000\n' >"$LEDGER_DIR/7.fresh"
   run --separate-stderr -0 "$SCRIPT" test/repo 7
   jq -e '.verdict == "ready" and .ledger.status == "none"' <<<"$output"
