@@ -524,22 +524,36 @@ function recognitionOptions(keys) {
 // Replay just the comment settings in Git's configuration order. Git
 // before 2.45 ignores commentString, while newer Git treats the names
 // as aliases. Let the same Git that reads the log choose its marker.
-function commentOptions(cwd) {
+function parserOptions(cwd, normalize, trailers) {
   const entries = configEntries('^core\\.comment(char|string)$', cwd);
   if (!entries) return null;
-  const options = [];
+  const comments = [];
   for (const entry of entries) {
-    const setting = /^(core\.comment(?:char|string))\n([^\r\n]+)$/.exec(entry);
+    const setting = /^(core\.comment(?:char|string))\n([\s\S]*)$/.exec(entry);
     if (!setting) return null;
-    options.push('-c', `${setting[1]}=${setting[2]}`);
+    comments.push('-c', `${setting[1]}=${setting[2]}`);
   }
-  return options;
+  const marker =
+    normalize && comments.length ? commentMarker(comments, cwd) : '#';
+  return marker && { args: [...comments, ...trailers], marker };
+}
+
+// Ask this Git to comment one blank line. Strip only the final LF, since
+// a valid marker can itself contain a carriage return or trailing spaces.
+function commentMarker(comments, cwd) {
+  const probe = isolatedGit(
+    [...comments, 'stripspace', '--comment-lines'],
+    cwd,
+    '\n'
+  );
+  if (!probe.ok || probe.stderr || !/^[^\n]+\n$/.test(probe.stdout))
+    return null;
+  return probe.stdout.slice(0, -1);
 }
 
 function scanStepBlocks(range, configured, usable, trailers, cwd) {
-  const comments = commentOptions(cwd);
-  if (!comments) return { error: 'cannot read Git comment marker' };
-  const options = [...comments, ...trailers];
+  const options = parserOptions(cwd, configured !== usable, trailers);
+  if (!options) return { error: 'cannot read Git comment marker' };
   // Git decides whether a whole paragraph is a trailer block before it
   // filters keys. Two partial scans can both miss a block with mixed keys.
   const log = git(
@@ -586,18 +600,38 @@ function normalizeField(field, configured, usable) {
   return field;
 }
 
+// Keep both the marker probe and trailer parser independent of aliases
+// from the worktree, shared Git directory, user, system or command line.
+function isolatedGit(args, cwd, input) {
+  return git(args, cwd, {
+    input,
+    stdio: 'pipe',
+    env: {
+      ...process.env,
+      GIT_DIR: devNull,
+      GIT_COMMON_DIR: devNull,
+      GIT_CONFIG_GLOBAL: devNull,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_COUNT: '0',
+      GIT_CONFIG_PARAMETERS: '',
+    },
+  });
+}
+
 function parseStepBlock(message, configured, usable, options, cwd) {
+  // Git splits on LF. Neither a comment nor a CR inside its marker is
+  // the start of a trailer to normalize.
   const input =
     configured === usable
       ? message
-      : message.replace(/^[a-z0-9-]+[ \t]*.?/gim, (field) =>
-          normalizeField(field, configured, usable)
+      : message.replace(/(?<=^|\n)[a-z0-9-]+[ \t]*.?/gi, (field, offset) =>
+          message.startsWith(options.marker, offset)
+            ? field
+            : normalizeField(field, configured, usable)
         );
-  // Parse the stored keys, independent of aliases from the worktree,
-  // shared Git directory, user, system or inherited command line.
-  const parsed = git(
+  const parsed = isolatedGit(
     [
-      ...options,
+      ...options.args,
       '-c',
       `trailer.separators=:${usable}`,
       'interpret-trailers',
@@ -605,19 +639,7 @@ function parseStepBlock(message, configured, usable, options, cwd) {
       '--no-divider',
     ],
     cwd,
-    {
-      input,
-      stdio: 'pipe',
-      env: {
-        ...process.env,
-        GIT_DIR: devNull,
-        GIT_COMMON_DIR: devNull,
-        GIT_CONFIG_GLOBAL: devNull,
-        GIT_CONFIG_NOSYSTEM: '1',
-        GIT_CONFIG_COUNT: '0',
-        GIT_CONFIG_PARAMETERS: '',
-      },
-    }
+    input
   );
   if (!parsed.ok || parsed.stderr)
     return { error: 'cannot parse custom step trailers' };

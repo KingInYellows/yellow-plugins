@@ -913,6 +913,62 @@ describe('committed-steps (CLAUDE-384)', () => {
     }
   );
 
+  it('keeps the active Git comment marker out of delimiter normalization', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    sh('git', ['config', 'commit.cleanup', 'verbatim']);
+    sh('git', ['config', 'core.commentString', 'NoteW']);
+    sh('git', ['config', 'trailer.refs.key', 'Refs']);
+    sh('git', ['config', 'trailer.separators', 'W%']);
+    for (const [index, token] of ['NoteW', 'NoteworthyW'].entries()) {
+      commit(
+        `feat: example\n\nflow-work-step: ${PLAN}#${index + 1}\nRefs: issue\n` +
+          'More prose.\n'.repeat(7) +
+          `${token} retained`,
+        `file-${index}`
+      );
+    }
+    // Lowercase step keys let Git parse both delimiters directly. Before
+    // Git 2.45, NoteW is a trailer because commentString is ignored.
+    const format = '--format=%(trailers:key=Flow-Work-Step,valueonly)';
+    const native = sh('git', ['-c', 'trailer.separators=:W%', 'log', format]);
+    const args = ['committed-steps', '--plan', PLAN];
+    expect(native).toContain(`${PLAN}#2`);
+    expect(cli(args)).toMatchObject({
+      status: 'OK',
+      steps: native.includes(`${PLAN}#1`) ? [1, 2] : [2],
+    });
+    sh('git', ['config', 'core.commentChar', ';']);
+    expect(cli(args)).toMatchObject({ status: 'OK', steps: [1, 2] });
+  });
+
+  it('preserves a carriage return inside a configured Git comment marker', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    sh('git', ['config', 'commit.cleanup', 'verbatim']);
+    sh('git', ['config', 'core.commentString', 'Mark\rNoteW']);
+    commit(
+      `feat: task\n\nFlow-Work-Step: ${PLAN}#1\nMark\rNoteW retained`,
+      'a'
+    );
+    const args = ['committed-steps', '--plan', PLAN];
+    const native = cli(args);
+    expect(native.status).toBe('OK');
+    sh('git', ['config', 'trailer.other.key', 'Other']);
+    expect(cli(args)).toEqual(native);
+    sh('git', ['config', 'trailer.separators', 'W%']);
+    expect(cli(args)).toEqual(native);
+  });
+
+  it('stops when Git cannot identify the active comment marker', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    sh('git', ['config', 'core.commentString', 'NoteW']);
+    sh('git', ['config', 'trailer.separators', 'W%']);
+    commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1`, 'a');
+    interceptGit(' stripspace ', 'echo partial; exit 128');
+    const result = cli(['committed-steps', '--plan', PLAN]);
+    expect(result.status).toBe('ERROR');
+    expect(result.steps).toBeUndefined();
+  });
+
   it('keeps mixed trailer-like prose out of the resume result', () => {
     sh('git', ['switch', '-qc', 'feat/x']);
     sh('git', ['config', 'trailer.separators', 'W']);
