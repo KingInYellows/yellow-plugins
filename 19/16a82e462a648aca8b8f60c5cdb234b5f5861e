@@ -1,0 +1,31 @@
+.changeset/stored-flow-step-evidence.md
+  s_bf17e4f24f56a1::t_d731e5416ba3e9 1-7
+docs/solutions/logic-errors/flow-work-resume-evidence.md
+  s_bf17e4f24f56a1::t_49168029258e7b 18-23,30-50
+plugins/yellow-core/CLAUDE.md
+  s_bf17e4f24f56a1::t_43495ebe14c03d 215-216
+plugins/yellow-core/README.md
+  s_bf17e4f24f56a1::t_97ad1f7e3a2fb3 436-440
+plugins/yellow-core/lib/flow-work-resume.js
+  s_bf17e4f24f56a1::t_d5377d6c39f376 52,79-82,443-449,454,470-483,485,532-540,548-561
+plugins/yellow-core/references/components-reference.md
+  s_bf17e4f24f56a1::t_88fbe82dd24be0 352-354
+tests/integration/flow-work-resume.test.ts
+  s_bf17e4f24f56a1::t_393dff78f3e92f 72-73,79,591-691
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1916a82e462a648aca8b8f60c5cdb234b5f5861e",
+  "prompts": {},
+  "sessions": {
+    "s_bf17e4f24f56a1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c302-941b-7012-9c31-5631bd22944e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
