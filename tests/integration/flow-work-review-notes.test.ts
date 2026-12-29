@@ -273,6 +273,20 @@ describe('flow-work-review-notes', () => {
     expect(apply(body, null)).toBe(before + after.slice(2));
   });
 
+  it('stops at a thematic break inside an item before scanning the next fence', () => {
+    for (const [line, indent] of [
+      ['- * * *', '  '],
+      ['1. - - -', '   '],
+      ['+ 2. _ _ _', '     '],
+    ] as const) {
+      const body = `${line}\n\n${indent}  \`\`\`sh\n${indent}  echo ok\n${indent}\`\`\``;
+      setPr({ body });
+      expect(helper('preview', '--clear').first).toBe('notes unchanged');
+      expect(apply(body, 'new')).toBe(`${body}\n\n${block('new')}\n`);
+      expect(apply(pr().body, null)).toBe(body);
+    }
+  });
+
   it('consumes each list marker before a fence on the same line', () => {
     for (const before of [
       '- - ```sh\n    echo ok\n    ```',
@@ -328,6 +342,31 @@ describe('flow-work-review-notes', () => {
         expect(pr().body).toBe(legacy);
       }
     }
+  });
+
+  it('rejects incomplete or mismatched PR identity before preview', () => {
+    const original = pr();
+    for (const change of [
+      { id: '' },
+      { id: 7 },
+      { number: 8 },
+      { headRefOid: noted.slice(0, 12) },
+      { headRefOid: 'x'.repeat(40) },
+      { headRefName: 1 },
+      { headRefName: '' },
+      { isCrossRepository: null },
+      { body: null },
+    ]) {
+      setPr({ ...original, ...change });
+      expect(helper('preview'), JSON.stringify(change)).toMatchObject({
+        status: 1,
+        first: 'notes not added: PR #7 could not be read.',
+      });
+    }
+    setPr({ ...original, state: 'MERGED' });
+    expect(helper('preview').first).toMatch(/no longer open/);
+    expect(helper('publish').first).toMatch(/no finished preview/);
+    expect(edits()).toBe(0);
   });
 
   it('refuses a different PR or branch at the same commit', () => {

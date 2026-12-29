@@ -68,11 +68,21 @@ function listContent(text, indent, state) {
   const { margins } = state;
   const continuation = state.paragraph && indent >= margins.at(-1);
   while (indent < margins.at(-1)) margins.pop();
-  if (indent > margins.at(-1) + 3 || thematicBreak.test(text)) return '';
-  // Several nested items can begin on one line. Count each tab from the
-  // column where it occurs, including the preceding list markers.
-  let item = listMarker(text, continuation);
-  while (item) {
+  if (indent > margins.at(-1) + 3) return '';
+  return stripListMarkers(text, indent, margins, continuation);
+}
+
+// Several nested items can begin on one line. A thematic break takes
+// precedence at any depth. A run of identical bullets needs only one
+// check because removing a matching bullet cannot turn it into a break.
+function stripListMarkers(text, indent, margins, continuation) {
+  let previous;
+  for (;;) {
+    if (text[0] !== previous && thematicBreak.test(text)) return '';
+    const item = listMarker(text, continuation);
+    if (!item) return text;
+    previous = item[1];
+    continuation = false;
     const end = indent + item[1].length;
     const padding = item[0] === text ? 1 : columns(item[2], end) - end;
     // Empty items and indented code use one column of list padding.
@@ -83,9 +93,7 @@ function listContent(text, indent, state) {
     indent = end + padding;
     margins.push(indent);
     text = text.slice(item[0].length);
-    item = listMarker(text, false);
   }
-  return text;
 }
 
 function openExample(text, margin) {
@@ -132,7 +140,7 @@ function inExample(line, state) {
 }
 
 /** Block ranges include both markers. */
-function scanNotes(body, source = 'the PR body') {
+function scanNotes(body, source) {
   const blocks = [];
   const headings = [];
   const state = { block: null, margins: [0], paragraph: false };
@@ -168,7 +176,7 @@ function markedNotes(notes) {
 }
 
 /** The body with `notes` in place of the marked blocks; '' removes them. */
-function withNotes(body, notes, scan = scanNotes(body)) {
+function withNotes(body, notes, scan = scanNotes(body, 'the PR body')) {
   const { blocks, unmarked } = scan;
   const block = markedNotes(notes);
   if (blocks.length === 0) {
@@ -183,20 +191,17 @@ function withNotes(body, notes, scan = scanNotes(body)) {
     return text ? `${text}\n\n${block}\n` : `${block}\n`;
   }
   let result = body;
-  blocks.reverse().forEach(([start, end], index) => {
-    // The first block in the body is the last one here.
-    const keep = block && index === blocks.length - 1;
+  // Edit from the end to preserve offsets. Only the first block survives.
+  for (let index = blocks.length - 1; index >= 0; index--) {
+    const [start, end] = blocks[index];
     const before = result.slice(0, start);
     const after = result.slice(end);
-    if (keep) {
-      result = before + block + after;
-      return;
-    }
+    if (block && index === 0) return before + block + after;
     // Drop only blank lines, so that the indentation of the next line stays.
     const head = before.replace(BLANK_END, '');
     const tail = after.replace(BLANK_START, '');
     result = head + (head && tail ? '\n\n' : '') + tail;
-  });
+  }
   return result;
 }
 
@@ -302,7 +307,7 @@ function preview(pr, dir, commit, clear) {
     throw new Error(
       `PR #${pr} is at ${headRefOid.slice(0, 12)}, but the notes are about ${commit.slice(0, 12)}.`
     );
-  const scan = scanNotes(body);
+  const scan = scanNotes(body, 'the PR body');
   const next = withNotes(body, notes, scan);
   const notice = scan.unmarked ? unmarkedNotice(clear) : '';
   if (next === body) return `notes unchanged${notice}`;
