@@ -1,0 +1,33 @@
+.changeset/review-ctags-probe.md
+  s_27b9a12615b0b9::t_8113ed4d83b8b2 6-7
+plugins/yellow-review/lib/review-ledger.sh
+  s_27b9a12615b0b9::t_8113ed4d83b8b2 863-864
+  s_27b9a12615b0b9::t_9ee1f72e087c2a 865,868,872-876
+plugins/yellow-review/references/components-reference.md
+  s_27b9a12615b0b9::t_8113ed4d83b8b2 889-890
+docs/solutions/build-errors/bats-skips-in-required-ci.md
+  s_27b9a12615b0b9::t_8113ed4d83b8b2 40-43
+  s_27b9a12615b0b9::t_4e4741aecf665e 6-8,15-17,19-23,25-28,32-35
+plugins/yellow-review/tests/review-ledger-ctags.bats
+  s_27b9a12615b0b9::t_8113ed4d83b8b2 90-94
+  s_27b9a12615b0b9::t_8a20bf86a3e162 22-27,76-86,95-104,111-113
+  s_27b9a12615b0b9::t_9ee1f72e087c2a 87-89
+plugins/yellow-review/README.md
+  s_27b9a12615b0b9::t_8113ed4d83b8b2 25-27,32-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "767ba1ecc0c0e9ad3c32adce486243e2555c04c5",
+  "prompts": {},
+  "sessions": {
+    "s_27b9a12615b0b9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bf54-0528-7523-b66b-38a261e43f3a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
