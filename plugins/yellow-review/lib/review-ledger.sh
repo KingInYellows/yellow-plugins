@@ -2152,7 +2152,7 @@ rl_build_candidate() {
   # A failed Ctags lookup (status 2) proves neither presence nor absence.
   # Only an exact, unredacted claim on a committed line can use a previous
   # verification in Pass D. A successful empty lookup stays unscoped.
-  local retry_key=''
+  local retry_key='' scope_digest=''
   sv=$(rl_verify_scope "$content" "$file" "$line" "$scope_claimed" reverify) || {
     if [ "$?" -eq 2 ] && [ "$src" = commit ] && [ "$deletion" = false ] &&
       [ "$mapped" = 1 ] && [ "$rule" != unclassified ] && [ "$scope_claimed" = "$scope_stored" ]; then
@@ -2168,6 +2168,11 @@ rl_build_candidate() {
     scope=$(rl_redact "${scope:0:200}")
     scope_status=verified
     occ=$(rl_occurrence "$content" "$line" "$sstart" "$send")
+    # A Git replacement can change even the bytes behind a blob ID.
+    # Bind replay to the exact file used to verify this scope.
+    if [ -n "${RL_O_CLEAN_COMMIT:-}" ] && [ "$deletion" = false ]; then
+      scope_digest=$(rl_sha256 <"$content") || scope_digest=''
+    fi
   fi
 
   # title, fix, migration path and claimed scope arrive pre-redacted (._red);
@@ -2183,7 +2188,7 @@ rl_build_candidate() {
     --arg text "$text" --argjson withheld "$withheld" --arg src "$src" --arg title "$title" \
     --arg fix "$fix" --arg bcc "$bcc" --arg mig "$mig" --argjson ro "$report_only" \
     --argjson defaulted "$defaulted" --argjson unmapped "$((1 - mapped))" --argjson ord "${RL_ORDINAL:-0}" \
-    --arg rev_red "$rev_red" --arg sstart "${sstart:-}" --arg send "${send:-}" --arg retry "$retry_key" '
+    --arg rev_red "$rev_red" --arg sstart "${sstart:-}" --arg send "${send:-}" --arg retry "$retry_key" --arg digest "$scope_digest" '
     def nn: if . == "" then null else . end;
     {fingerprint: $fp,
      reviewers: ((if ($f.reviewers | type) == "array" then $f.reviewers
@@ -2204,7 +2209,8 @@ rl_build_candidate() {
      title: $title, suggested_fix: ($fix | nn), breaking_change_class: ($bcc | nn),
      migration_path: ($mig | nn), report_only: $ro, _defaulted: $defaulted, _unmapped: $unmapped,
      _retry_key: (if $f.scope == $sc and $f.line == $line then ($retry | nn) else null end),
-     _ordinals: [$ord], _span: (if $sstart == "" then null else [($sstart | tonumber), ($send | tonumber)] end)}'
+     _ordinals: [$ord], _span: (if $sstart == "" then null else [($sstart | tonumber), ($send | tonumber)] end)}
+    + (if $digest == "" then {} else {scope_content_sha256: $digest} end)'
 }
 
 # Candidate rows for the matching passes, \x1f-separated like the index:
@@ -2416,8 +2422,8 @@ rl_observe_locked() {
   # snapshot and existing lines map through the uncommitted edits into it.
   # A finding recorded from a worktree is skipped: its line is in the
   # frame of that run's worktree, not a coordinate in its head.
-  local cocc css cend rskey rocc rsrc rdisp eid rest sv retry_key warned='' replacements=unchecked
-  local -a quals qbad ccontent reused
+  local cocc css cend rskey rocc rsrc rdisp eid rest sv retry_key warned=''
+  local -a quals qbad ccontent reused digests
   while IFS= read -r r; do
     i=${r%%$'\x1f'*}
     r=${r#*$'\x1f'}
@@ -2435,20 +2441,23 @@ rl_observe_locked() {
         # anchor hash. Only this exact committed site has prior evidence.
         # A competing scope or repeated occurrence makes it ambiguous.
         if [ "$rhead" != "$RL_O_HEAD" ] || [ "$rline" != "$cline" ]; then continue; fi
-        # A replacement can change the enclosing code under the same SHA.
-        # Check the active replacement namespace once, only on this path.
-        if [ "$replacements" = unchecked ]; then
-          replacements=$(git replace -l 2>/dev/null) || replacements=unknown
-        fi
-        [ -z "$replacements" ] || continue
+        [ -n "${RL_O_CLEAN_COMMIT:-}" ] || continue
         if [ "$rsrc" != commit ] || [ -n "$rocc" ] || ! rl_is_sha256 "$rskey" ||
           [ "$retry_key" != "$rskey" ] || [ "$(printf '%s' "$rdisp" | rl_sha256)" != "$rskey" ]; then
           qbad[i]=1
           continue
         fi
-        # A merged observation inherits the old state but replaces its
-        # severity. Crossing queues could hide either the new blocker or
-        # the existing one. Dismissals still require their own checks.
+        # A dismissal hides the previous queue, and the latest observation
+        # can differ from the lifecycle state. Require both the effective
+        # queue and the bytes verified then. Legacy rows lack this proof.
+        if [ -z "${digests[$i]:-}" ]; then
+          digests[i]=$(rl_sha256 <"${ccontent[$i]}") || digests[i]=-
+        fi
+        rl_is_sha256 "${digests[$i]}" || continue
+        jq -e --arg id "$rid" --argjson ro "$cro" --arg digest "${digests[$i]}" '
+          .findings[] | select(.finding_id == $id) | .obs
+          | .report_only == $ro and .scope_content_sha256 == $digest' "$(rl_tmp)/fold.json" >/dev/null || continue
+        # Inheriting an incompatible state can itself hide a blocker.
         case "$_rstate:$cro" in
           dismissed:* | report_only:true) ;;
           report_only:* | *:true) continue ;;
@@ -2508,8 +2517,14 @@ rl_observe_locked() {
     # Keep the verified scope and its fingerprint. A line-keyed fingerprint
     # would let Pass B skip the scope check next time.
     if [ -n "${ccontent[$i]:-}" ]; then
-      inherit[$i]=$(jq -ce --arg id "$eid" '.findings[] | select(.finding_id == $id)
-        | .obs | {fingerprint, scope, scope_key, scope_status, occ}' "$(rl_tmp)/fold.json") || {
+      # A successful Pass D lookup verifies today's file. An outage can
+      # carry the digest forward only after the comparison above.
+      if [ -n "${RL_O_CLEAN_COMMIT:-}" ] && [ -z "${reused[$i]:-}" ]; then
+        digests[i]=$(rl_sha256 <"${ccontent[$i]}") || digests[i]=''
+      fi
+      inherit[$i]=$(jq -ce --arg id "$eid" --arg digest "${digests[$i]:-}" '.findings[] | select(.finding_id == $id)
+        | .obs | {fingerprint, scope, scope_key, scope_status, occ}
+        + (if $digest == "" then {} else {scope_content_sha256: $digest} end)' "$(rl_tmp)/fold.json") || {
         rl_err "observe: could not read the scope of $eid; nothing was written"
         return 1
       }
@@ -2629,7 +2644,7 @@ rl_observe_locked() {
 rl_observation_record() {
   jq -c --arg id "$2" --argjson pr "$RL_O_PR" --arg H "$RL_O_HEAD" --arg B "$RL_O_BASE" --arg at "$3" \
     --arg run "$RL_O_RUN" --arg src "$RL_O_SOURCE" --arg step "$RL_O_STEP" --arg state "${4:-}" '
-    ({v: 1, type: "observation", finding_id: $id} + del(.report_only, ._ordinals, ._defaulted, ._unmapped, ._span, ._retry_key)
+    ({v: 1, type: "observation", finding_id: $id} + del(._ordinals, ._defaulted, ._unmapped, ._span, ._retry_key)
      + {pr: $pr, head_sha: $H, base_sha: (if $B == "" then null else $B end), at: $at, run_id: $run, source: $src, step: $step}),
     (if $state == "" then empty else
       {v: 1, type: "transition", finding_id: $id, state: $state, reason: null, head_sha: $H, at: $at,
@@ -2751,6 +2766,12 @@ cmd_observe() {
   # once, in this shell, so every per-finding subshell inherits the result
   rl_load_core || true
   rl_ctags_usable || true
+  # A replacement may disappear before replay. Require a clean namespace
+  # both when recording evidence and when relying on it during an outage.
+  local RL_O_CLEAN_COMMIT='' replacements
+  if [ "$src" = commit ] && replacements=$(git replace -l 2>/dev/null) && [ -z "$replacements" ]; then
+    RL_O_CLEAN_COMMIT=1
+  fi
   : >|"$(rl_tmp)/cands.jsonl"
   : >|"$(rl_tmp)/rejected.tsv"
   # Every model-authored text field, redacted in one batch. Any ._red the
@@ -2799,7 +2820,8 @@ cmd_observe() {
     | if $c.scope_status == "unscoped" and ($c.deletion | not) then
         ([ $sc[] | select(.file == $c.file and .category == $c.category and .rule == $c.rule
              and .anchor_hash == $c.anchor_hash and .line == $c.line) ] | unique_by(.fingerprint)) as $m
-        | if ($m | length) == 1 then $c + ($m[0] | {fingerprint, scope, scope_key, scope_status, occ, _span}) else $c end
+        | if ($m | length) == 1 then $c + ($m[0] | {fingerprint, scope, scope_key, scope_status, occ, _span}
+            + (if has("scope_content_sha256") then {scope_content_sha256} else {} end)) else $c end
       else $c end' "$(rl_tmp)/cands.jsonl" >|"$(rl_tmp)/cands.coalesced.jsonl" || rl_die 1 "observe: batch scope merge failed"
   mv -f -- "$(rl_tmp)/cands.coalesced.jsonl" "$(rl_tmp)/cands.jsonl"
   # An unavailable lookup gives different claims the same unscoped

@@ -31,11 +31,12 @@ resolution, and sequential stack review.
 
 During an outage, `observe` can keep an existing finding's identity and
 dismissal when the complete scope claim matches one verified site at the
-same commit, file, line and anchor. The ledger warns when it reuses that
-evidence. A successful lookup with no matching scope, conflicting claims,
-changed commits, Git replacements and worktree snapshots do not qualify.
-During an outage, actionable findings and report-only advisories stay
-separate so neither can hide a blocker from the merge summary.
+same commit, file, line and anchor. The prior observation must also record
+the same file contents and queue. Dismissing a report-only advisory cannot
+hide an actionable blocker. The ledger warns when it reuses this evidence.
+Older observations without that proof, Git replacements at verification
+or replay, worktree snapshots, conflicting claims and successful lookups
+with no matching scope do not qualify.
 
 If Ctags is slow or fails, check it before running `/review:setup`. Setup
 retries the version check without a deadline and can stall. It can also

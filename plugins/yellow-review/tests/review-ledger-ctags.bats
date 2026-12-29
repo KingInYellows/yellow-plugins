@@ -239,6 +239,24 @@ seed_verified_site() {
   done
 }
 
+@test "a dismissed advisory cannot suppress an actionable P1 during a Ctags outage" {
+  printf 'class Admin:\n    def run(self):\n        action()\n' > n.py
+  local head advisory blocker id
+  head=$(commit_all nested)
+  # Explicit queues override the owner in both directions.
+  advisory=$(finding n.py 3 '{"scope":"Admin.run","queue":"report_only","severity":"P3"}')
+  blocker=$(finding n.py 3 '{"scope":"Admin.run","queue":"residual","owner":"human","severity":"P1"}')
+  observe "$head" "[$advisory]" | jq -e '.new == 1 and .attention == 1'
+  id=$(ids)
+  transition "$id" dismissed --head "$head" --reason 'advisory only' >/dev/null
+  CTAGS_EXTRACT_MODE=fail observe "$head" "[$advisory]" |
+    jq -e '.suppressed_dismissed == 1 and .pending == 0'
+  CTAGS_EXTRACT_MODE=fail observe "$head" "[$blocker]" |
+    jq -e '.new == 1 and .pending == 1 and .suppressed_dismissed == 0'
+  [ "$(state_of "$id")" = dismissed ]
+  "$RL" summary "$LEDGER_PR" | jq -e --arg pr "$LEDGER_PR" '.[$pr].merge_blocking == 1'
+}
+
 @test "successful empty tags and uncertain Ctags identities cannot suppress a new finding" {
   seed_verified_site
   transition "$id" dismissed --head "$head" --reason 'prior site' >/dev/null
@@ -247,13 +265,16 @@ seed_verified_site() {
   newer=$(commit_all unrelated)
   original="$LEDGER_DIR/$LEDGER_PR.jsonl"
   local -a options
-  for kind in empty head worktree line missing shortened repeated redacted other mixed; do
+  for kind in empty head worktree line missing shortened repeated redacted other mixed noqueue nohash wronghash; do
     LEDGER_PR=$((LEDGER_PR + 1))
     # Each case starts from its own copy of the prior dismissal.
     jq -c --argjson pr "$LEDGER_PR" --arg kind "$kind" '
       if .type == "observation" then .pr = $pr
         | if $kind == "shortened" then .scope = "Admin"
-          elif $kind == "repeated" then .occ = "1/2" else . end
+          elif $kind == "repeated" then .occ = "1/2"
+          elif $kind == "noqueue" then del(.report_only)
+          elif $kind == "nohash" then del(.scope_content_sha256)
+          elif $kind == "wronghash" then .scope_content_sha256 = ("0" * 64) else . end
       else . end' "$original" > "$LEDGER_DIR/$LEDGER_PR.jsonl"
     input="[$scoped]" target=$head mode=fail options=()
     case "$kind" in
@@ -292,6 +313,52 @@ seed_verified_site() {
   git replace "$head" "$(commit_all other)"
   CTAGS_EXTRACT_MODE=fail observe "$head" "[$scoped]" |
     jq -e '.new == 1 and .pending == 1 and .suppressed_dismissed == 0'
+}
+
+@test "a removed Git replacement cannot carry a dismissal to different bytes during a Ctags outage" {
+  local head replaced original scoped id kind
+  printf 'class Other:\n    def run(self):\n        action()\n' > n.py
+  head=$(commit_all original)
+  printf 'class Admin:\n    def run(self):\n        action()\n' > n.py
+  replaced=$(commit_all replacement)
+  scoped=$(finding n.py 3 '{"scope":"Admin.run","severity":"P1"}')
+  for kind in commit blob; do
+    LEDGER_PR=$((LEDGER_PR + 1))
+    original=$head
+    if [ "$kind" = blob ]; then
+      original=$(git rev-parse "$head:n.py")
+      replaced=$(git rev-parse "$replaced:n.py")
+    fi
+    git replace "$original" "$replaced"
+    observe "$head" "[$scoped]" | jq -e '.new == 1'
+    fold | jq -e '.findings[0].obs | .scope_status == "verified" and .scope_content_sha256 == null'
+    id=$(ids)
+    transition "$id" dismissed --head "$head" --reason 'Admin only' >/dev/null
+    git replace -d "$original"
+    CTAGS_EXTRACT_MODE=fail observe "$head" "[$scoped]" |
+      jq -e '.new == 1 and .pending == 1 and .suppressed_dismissed == 0'
+    [ "$(state_of "$id")" = dismissed ]
+    fold | jq -e '.merge_blocking == 1'
+  done
+}
+
+@test "grouping and fresh scope checks retain the verified bytes and effective queue" {
+  printf 'class Admin:\n    def run(self):\n        action()\n' > n.py
+  local head advisory blocker scoped id digest
+  head=$(commit_all nested)
+  advisory=$(finding n.py 3 '{"queue":"report_only","severity":"P3"}')
+  blocker=$(finding n.py 3 '{"severity":"P1"}')
+  scoped=$(jq -c '.scope = "Admin.run"' <<< "$blocker")
+  observe "$head" "[$advisory,$scoped]" | jq -e '.new == 1 and .pending == 1'
+  id=$(ids)
+  digest=$(bash -c '. "$1" && rl_sha256 < n.py' _ "$RL")
+  fold | jq -e --arg digest "$digest" '.findings[0].obs | .report_only == false and .scope_content_sha256 == $digest'
+  printf '# changed bytes\n' >> n.py
+  head=$(commit_all changed)
+  observe "$head" "[$blocker]" | jq -e '.merged == 1'
+  CTAGS_EXTRACT_MODE=fail observe "$head" "[$scoped]" | jq -e '.merged == 1 and .new == 0'
+  transition "$id" dismissed --head "$head" --reason 'checked again' >/dev/null
+  CTAGS_EXTRACT_MODE=fail observe "$head" "[$scoped]" | jq -e '.suppressed_dismissed == 1 and .pending == 0'
 }
 
 @test "a stalled ctags version probe is bounded and cached as unavailable" {
