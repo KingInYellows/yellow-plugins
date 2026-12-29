@@ -75,6 +75,12 @@ both launches have identical timestamps. Open the stamp under the lock, then
 release the lock before starting the worker. Otherwise a fast publisher can lose
 its own result while the launcher records the install lease.
 
+On platforms where `/dev/fd/8` identifies a device, comparing its path with the
+stamp can reject every refresh. The detached worker uses Node to compare the
+open descriptor's device and inode with those of the current regular stamp. Use
+integer precision and refuse symlinks. If the descriptor path resolves to the
+open regular file, Bash can compare the paths directly with `-ef`.
+
 A second launcher can find a fresh stamp under the lock and skip the refresh.
 The launcher never waits for a busy lock. A detached publisher that finds it
 busy retries once after 0.2 seconds, then checks its pinned stamp under the lock

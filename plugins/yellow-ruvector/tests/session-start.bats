@@ -1032,7 +1032,7 @@ exit 0'
   jq -e '.hookSpecificOutput.additionalContext | contains("fresh界")' <<<"$output"
 }
 
-@test "a worker superseded in the same second cannot replace a newer recall" {
+check_superseded_recall() {
   seed_warm_recall
   export MOCK_BIN RECALL_STAMP RECALL_CACHE
   recall_json newer 0.9 > "$MOCK_BIN/newer"
@@ -1050,6 +1050,34 @@ exit 0'
   cmp "$MOCK_BIN/newer" "$RECALL_CACHE"
   run run_hook '{}'
   jq -e '.hookSpecificOutput.additionalContext | contains("newer")' <<<"$output"
+}
+
+@test "a worker superseded in the same second cannot replace a newer recall" {
+  check_superseded_recall
+}
+
+@test "a descriptor device permits only the current refresh to publish" {
+  export MOCK_BIN BASH_ENV="$MOCK_BIN/descriptor-device"
+  # Simulate a platform with descriptor devices and no flock. The worker
+  # still inherits the real stamp on fd 8, even when stat sees a device.
+  cat > "$BASH_ENV" <<'SH'
+function [ {
+  case "$*" in
+    '-f /dev/fd/8 ]'|*' -ef /dev/fd/8 ]') echo device >> "$MOCK_BIN/checked"; return 1 ;;
+  esac
+  builtin [ "$@"
+}
+command() {
+  [ "$*" != '-v flock' ] || return 1
+  builtin command "$@"
+}
+SH
+  make_recall_stub fresh 0.9
+  run run_hook_and_wait_for_refresh '{}'
+  [ "$status" -eq 0 ]
+  [ -s "$MOCK_BIN/checked" ]
+  jq -e '.results[0].content == "fresh"' "$RECALL_CACHE"
+  check_superseded_recall
 }
 
 check_paused_publisher() {

@@ -323,6 +323,25 @@ recall_snapshot_matches() {
   done
   return 0
 }
+refresh_stamp_current() {
+  local match
+  [ ! -L "$RECALL_STAMP" ] && [ -f "$RECALL_STAMP" ] || return 1
+  if [ -f /dev/fd/8 ]; then
+    [ "$RECALL_STAMP" -ef /dev/fd/8 ]
+    return
+  fi
+  # On macOS the descriptor path identifies a device. Compare the open
+  # file itself with the regular stamp, keeping the full inode precision.
+  match=$(node -e '
+    const fs = require("node:fs");
+    const pinned = fs.fstatSync(8, { bigint: true });
+    const current = fs.lstatSync(process.argv[1], { bigint: true });
+    if (pinned.isFile() && current.isFile() &&
+        pinned.dev === current.dev && pinned.ino === current.ino)
+      process.stdout.write("same");
+  ' "$RECALL_STAMP") || return 1
+  [ "$match" = same ]
+}
 launch_refresh() {
   # Detached: the hook prints its JSON without waiting. `hooks recall` does
   # not write the store. Only a JSON object with a results array replaces
@@ -359,7 +378,7 @@ launch_refresh() {
       sleep "$RUVECTOR_RECALL_KEY_BUDGET"
       lock_refresh || exit 0
     fi
-    if [ ! -L "$RECALL_STAMP" ] && [ "$RECALL_STAMP" -ef /dev/fd/8 ]; then
+    if refresh_stamp_current; then
       printf '%s\n' "$out" | coedit_write_atomic "$RECALL_CACHE"
     fi
     unlock_refresh
