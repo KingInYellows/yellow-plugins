@@ -9,4 +9,5 @@ spend even when its event type contains JSON Unicode escapes.
 
 Keep the ledger warning for a partial scratch-run event, a missing terminal
 stream or an unknown error code. Preserve a genuine refusal with an empty
-optional v2 approval ID and omit the ID.
+optional v2 approval ID and omit the ID. Reject an unknown scratch-run
+spend status or a verification result after a failed worker.

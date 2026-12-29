@@ -1,6 +1,7 @@
 /** Observable Protocol v3 evidence. Approval verification remains in goal-gen. */
 import { isDeepStrictEqual } from 'node:util';
 
+import { hasSpendStatus } from './pin.js';
 import {
   PROTOCOL_V3,
   RUN_EVENT_SCHEMA_VERSION,
@@ -12,7 +13,7 @@ import {
   type RealRunOutcomeKind,
   type ValidatedRealSpend,
 } from './provider-protocol.js';
-import { hasSpendStatus, isOverBudget, microDollars } from './spend-watch.js';
+import { isOverBudget, microDollars } from './spend-watch.js';
 import { oid, strings, text, type Target } from './target-manifest.js';
 
 type Fields = Record<string, unknown>;

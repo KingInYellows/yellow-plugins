@@ -2,7 +2,6 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.SpendWatch = void 0;
 exports.microDollars = microDollars;
-exports.hasSpendStatus = hasSpendStatus;
 exports.isOverBudget = isOverBudget;
 /**
  * Watches an approved run's raw stdout for spend past its approval. It is
@@ -14,9 +13,6 @@ const pin_js_1 = require("./pin.js");
 const provider_protocol_js_1 = require("./provider-protocol.js");
 function microDollars(usd) {
     return Math.round(usd * 1e6);
-}
-function hasSpendStatus(value) {
-    return typeof value === 'string' && pin_js_1.PINNED_SPEND_EXIT_CLASSES.includes(value);
 }
 /**
  * Whether a successful attempt went past the approved budget. The approved
@@ -138,7 +134,7 @@ class SpendWatch {
         if (attempt > this.approved.maxAttempts || this.attemptFailed)
             this.pastApproval = true;
         // An unknown status counts as unmetered, even with a numeric cost.
-        const hasStatus = hasSpendStatus(exitClass);
+        const hasStatus = (0, pin_js_1.hasSpendStatus)(exitClass);
         this.attemptFailed = hasStatus && exitClass !== 'success';
         // A garbled cost counts as unmetered, so it cannot refill the balance.
         const cost = hasStatus &&

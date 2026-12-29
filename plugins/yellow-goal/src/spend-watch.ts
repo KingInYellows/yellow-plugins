@@ -5,7 +5,7 @@
  */
 import { isUtf8 } from 'node:buffer';
 
-import { PINNED_SPEND_EXIT_CLASSES } from './pin.js';
+import { hasSpendStatus } from './pin.js';
 import { isPlainObject } from './provider-protocol.js';
 
 export interface ApprovedSpend {
@@ -19,10 +19,6 @@ export interface ApprovedSpend {
 
 export function microDollars(usd: number): number {
   return Math.round(usd * 1e6);
-}
-
-export function hasSpendStatus(value: unknown): value is string {
-  return typeof value === 'string' && PINNED_SPEND_EXIT_CLASSES.includes(value);
 }
 
 /**

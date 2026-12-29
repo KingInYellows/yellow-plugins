@@ -884,6 +884,7 @@ describe('runReal — deadline and child environment', () => {
     ['late-framing', 'timeout'],
     ['start-violation', 'signal'],
     ['violation-then-overspend', 'signal'],
+    ['late-unknown-status', 'signal'],
   ])(
     'never SIGKILLs an approved run over rejected output (%s)',
     async (mode, endedBy) => {

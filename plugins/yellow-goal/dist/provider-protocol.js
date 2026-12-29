@@ -24,6 +24,7 @@ exports.validateRealRunTerminalAgreement = validateRealRunTerminalAgreement;
  * observable JSON/bytes, not a copy of the engine's schemas.
  */
 const errors_js_1 = require("./errors.js");
+const pin_js_1 = require("./pin.js");
 exports.PROTOCOL_V1 = 'yellow-goal/provider-protocol/v1';
 exports.PROTOCOL_V3 = 'yellow-goal/provider-protocol/v3';
 /** Stub and scratch runs stay on v2. */
@@ -866,10 +867,14 @@ class RealRunStreamValidator {
             invalid('stream ended without run.start');
         if (this.summary === undefined)
             invalid('stream ended without run.summary');
+        // The engine can fail before spawn or after a successful worker.
         if (this.summary.outcome === 'worker-failed')
             return;
         if (this.spend === undefined) {
             invalid(`${this.summary.outcome} outcome requires one spend event after spawn`);
+        }
+        if (this.spend.exitClass !== 'success') {
+            invalid(`${this.summary.outcome} requires a successful worker spend`);
         }
     }
     validateStartPayload(payload) {
@@ -920,8 +925,8 @@ class RealRunStreamValidator {
         if (!isNonNegativeSafeInteger(payload['durationMs'])) {
             invalid('run.spend durationMs must be a nonnegative safe integer');
         }
-        if (!isNonEmptyString(payload['exitClass'])) {
-            invalid('run.spend exitClass must be a nonempty string');
+        if (!(0, pin_js_1.hasSpendStatus)(payload['exitClass'])) {
+            invalid('unrecognized run.spend exitClass');
         }
         if (hasBundleField(payload)) {
             invalid('run.spend must not carry a bundle path');

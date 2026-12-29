@@ -41,3 +41,7 @@ export const PINNED_SPEND_EXIT_CLASSES = Object.freeze([
   'wall-clock',
   'engine-error',
 ]);
+
+export function hasSpendStatus(value: unknown): value is string {
+  return typeof value === 'string' && PINNED_SPEND_EXIT_CLASSES.includes(value);
+}

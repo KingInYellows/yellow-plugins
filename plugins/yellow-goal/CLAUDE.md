@@ -84,15 +84,20 @@ its own process groups 5 s.
 
 Count bytes through the newline before decoding UTF-8. Reading a literal em
 space as Latin-1 makes a blank `exitClass` look like a failed attempt and
-skips the budget check. The v3 validator and the watcher use `hasSpendStatus`
-to recognize exact engine labels. Unknown labels count as unmetered.
+skips the budget check. Both validators and the watcher use `hasSpendStatus`
+in `src/pin.ts` to recognize exact engine labels. Unknown labels count as
+unmetered. The v2 watcher limits attempts to one. Its stream has no checked
+dollar caps. A v2 verification outcome requires a successful worker, but
+the engine can fail before spawn or after a successful spend.
 Keep `PINNED_SPEND_EXIT_CLASSES` in `src/pin.ts` matched to the release's
 `SpendExitClass` and `AgentRunFailureClass`.
 
 After invalid output the command reports the protocol error and never
 reports success. Finish framing before accepting a zero-event refusal.
 Only the codes in `RUN_REFUSALS` in `src/errors.ts` can establish a refusal.
-Recheck these against the pinned run command on each upgrade. An unknown
+Recheck these against the pinned run command on each upgrade. In 0.5.0,
+both real-run paths throw `RUN_CANCELLED` before consuming approval.
+Later cancellation produces a worker failure with events. An unknown
 error or a worker or verification failure without events requires a ledger
 check. Omit an empty optional refusal ID in v2 and reject it in v3.
 Errors raised after the approved run's process started (`onSpawned`) are

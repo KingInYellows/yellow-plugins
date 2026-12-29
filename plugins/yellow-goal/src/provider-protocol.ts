@@ -6,6 +6,7 @@
  * observable JSON/bytes, not a copy of the engine's schemas.
  */
 import { GoalEngineError, isRunRefusalCode, redactSecrets } from './errors.js';
+import { hasSpendStatus } from './pin.js';
 
 export const PROTOCOL_V1 = 'yellow-goal/provider-protocol/v1' as const;
 export const PROTOCOL_V3 = 'yellow-goal/provider-protocol/v3' as const;
@@ -1192,11 +1193,15 @@ export class RealRunStreamValidator {
   finish(): void {
     if (this.start === undefined) invalid('stream ended without run.start');
     if (this.summary === undefined) invalid('stream ended without run.summary');
+    // The engine can fail before spawn or after a successful worker.
     if (this.summary.outcome === 'worker-failed') return;
     if (this.spend === undefined) {
       invalid(
         `${this.summary.outcome} outcome requires one spend event after spawn`
       );
+    }
+    if (this.spend.exitClass !== 'success') {
+      invalid(`${this.summary.outcome} requires a successful worker spend`);
     }
   }
 
@@ -1246,8 +1251,8 @@ export class RealRunStreamValidator {
     if (!isNonNegativeSafeInteger(payload['durationMs'])) {
       invalid('run.spend durationMs must be a nonnegative safe integer');
     }
-    if (!isNonEmptyString(payload['exitClass'])) {
-      invalid('run.spend exitClass must be a nonempty string');
+    if (!hasSpendStatus(payload['exitClass'])) {
+      invalid('unrecognized run.spend exitClass');
     }
     if (hasBundleField(payload)) {
       invalid('run.spend must not carry a bundle path');

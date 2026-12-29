@@ -1520,13 +1520,16 @@ describe('real-run stream validation', () => {
     });
   }
 
-  function spend(sequence: number): Record<string, unknown> {
+  function spend(
+    sequence: number,
+    exitClass = 'success'
+  ): Record<string, unknown> {
     return envelope(sequence, 'run.spend', {
       approvalId,
       costUsd: 0.25,
       turns: 2,
       durationMs: 10,
-      exitClass: 'success',
+      exitClass,
     });
   }
 
@@ -1636,6 +1639,33 @@ describe('real-run stream validation', () => {
     );
   });
 
+  it('accepts a failed spend only with a worker failure', () => {
+    const failure = summary(2, 'worker-failed', {
+      reason: 'timeout',
+      evidence: {},
+    });
+    const run = acceptAll([start(), spend(1, 'timeout'), failure]);
+    expect(run.snapshot.spend?.exitClass).toBe('timeout');
+    expectGoalError(
+      () => acceptAll([start(), spend(1, 'unknown'), failure]),
+      'GOAL_PROTOCOL_INVALID'
+    );
+  });
+
+  it.each(['verified', 'verification-rejected'])(
+    'requires a successful worker spend for %s',
+    (outcome) => {
+      const result = summary(2, outcome, {
+        bundleDir: '/evidence/bundle',
+        reasons: ['mismatch'],
+      });
+      expectGoalError(
+        () => acceptAll([start(), spend(1, 'timeout'), result]),
+        'GOAL_PROTOCOL_INVALID'
+      );
+    }
+  );
+
   it('requires one spend and a bundle path for verified and verification-rejected', () => {
     const verified = acceptAll([
       start(),
@@ -1702,6 +1732,7 @@ describe('real-run stream validation', () => {
         'RUN_VERIFICATION_REJECTED',
         'RUN_WORKER_FAILED\u2800',
         'EVIDENCE_WRITE_FAILED',
+        'APPROVAL_DECLINED',
         'UNEXPECTED_ERROR',
         'UNRECOGNIZED_CODE',
       ]) {
@@ -1712,6 +1743,7 @@ describe('real-run stream validation', () => {
       }
       for (const code of [
         'RUN_CANCELLED',
+        'VALIDATION_FAILED',
         'APPROVAL_EXPIRED',
         'AUTH_MODE_MISMATCH',
       ]) {

@@ -66,6 +66,8 @@ describe('released engine pin provenance', () => {
     );
   });
 
+  // On a bump, recheck RUN_REFUSALS against both real-run preflight paths.
+  // In 0.5.0 each throws RUN_CANCELLED only before approval consumption.
   it('names the released goal-gen 0.5.0 asset and nothing newer', () => {
     expect(PINNED_ENGINE_VERSION).toBe('0.5.0');
     expect(PINNED_ENGINE_TAG).toBe('v0.5.0');

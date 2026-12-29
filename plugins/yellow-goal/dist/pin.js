@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.PINNED_SPEND_EXIT_CLASSES = exports.PINNED_ENGINE_ASSET_SHA256 = exports.PINNED_ENGINE_ASSET_URL = exports.PINNED_ENGINE_ASSET_NAME = exports.PINNED_ENGINE_COMMIT = exports.PINNED_ENGINE_TAG = exports.PINNED_ENGINE_VERSION = void 0;
+exports.hasSpendStatus = hasSpendStatus;
 /**
  * Consumer pin for the yellow-goal engine. The blocking checks are the
  * runtime probes (`version --json` and `capabilities --json --protocol v2|v3`
@@ -40,3 +41,6 @@ exports.PINNED_SPEND_EXIT_CLASSES = Object.freeze([
     'wall-clock',
     'engine-error',
 ]);
+function hasSpendStatus(value) {
+    return typeof value === 'string' && exports.PINNED_SPEND_EXIT_CLASSES.includes(value);
+}

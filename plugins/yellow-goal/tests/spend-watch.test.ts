@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { hasSpendStatus, SpendWatch } from '../src/spend-watch.js';
+import { hasSpendStatus } from '../src/pin.js';
+import { SpendWatch } from '../src/spend-watch.js';
 
 const approved = {
   maxAttempts: 3,
@@ -296,6 +297,25 @@ describe('SpendWatch', () => {
     }
     expect(v3.exceeded).toBe(true);
     v2.push(Buffer.from('\n'));
+    expect(v2.exceeded).toBe(false);
+    v2.push(Buffer.from(spend(undefined, 0)));
+    expect(v2.exceeded).toBe(true);
+  });
+
+  it('counts a split mixed-escape marker once even if repeated on the line', () => {
+    const v2 = new SpendWatch({ maxAttempts: 1 }, 32);
+    const v3 = new SpendWatch(approved, 32);
+    for (const part of [
+      'x'.repeat(64) + '"t\\u0',
+      '079pe" ' + '\t'.repeat(200),
+      ': "run\\u00',
+      '2Espend"',
+    ]) {
+      v2.push(Buffer.from(part));
+      v3.push(Buffer.from(part));
+    }
+    expect(v3.exceeded).toBe(true);
+    v2.push(Buffer.from(',"type":"run.spend"}\n'));
     expect(v2.exceeded).toBe(false);
     v2.push(Buffer.from(spend(undefined, 0)));
     expect(v2.exceeded).toBe(true);

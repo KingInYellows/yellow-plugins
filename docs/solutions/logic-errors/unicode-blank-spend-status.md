@@ -25,8 +25,8 @@ Appending it to `success` left a $1.01 spend unchecked against a $1 cap.
 Even an ordinary typo has the same effect if every label other than
 `success` counts as a failure.
 
-Use `hasSpendStatus` in `plugins/yellow-goal/src/spend-watch.ts` for both
-checks. Match the decoded string exactly against the pinned engine's spend
+Use `hasSpendStatus` in `plugins/yellow-goal/src/pin.ts` for both validators
+and the watcher. Match the decoded string exactly against the engine's spend
 labels. The old test values `x`, `échec` and `over-budget` cannot establish
 failure. The engine uses `budget` when it rejects a cost above the cap.
 The release check compares the list in `plugins/yellow-goal/src/pin.ts` against
@@ -35,10 +35,15 @@ future release changes how those types are declared, review the labels
 and update `plugins/yellow-goal/tests/release-spend-labels.mjs` alongside
 the pin.
 
-The v3 validator rejects an unreadable status. The independent watcher also
-checks records after validation stops, so a late unreadable status still
-requests a stop. Test literal and escaped forms, split UTF-8 bytes and a real
-failure label.
+Both validators reject an unreadable status. In v2, verification also
+requires a successful worker. A `worker-failed` summary can follow a
+successful spend if writing evidence failed. It can also occur before
+the worker starts, with no spend.
+
+The independent watcher checks records after validation stops. A late
+unreadable status in v3 still requests a stop. In v2 the watcher counts
+attempts and stops on the second spend, even if its status is unreadable.
+Test literal and escaped forms, split UTF-8 bytes and a real failure label.
 
 ## When the whole record cannot be decoded
 

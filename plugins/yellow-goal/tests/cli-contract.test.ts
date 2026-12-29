@@ -841,6 +841,26 @@ process.exitCode = 1;`
     expect(result.stdout + result.stderr).not.toContain(secret.slice(0, 10));
   });
 
+  it.each(['verified-budget', 'verified-unknown'])(
+    'withholds the v2 bundle after an inconsistent spend (%s)',
+    async (mode) => {
+      const { args } = realArgs(mode, path.join(scratch, `mode-${mode}.json`));
+      const result = await runCli(args, { GOAL_GEN_BIN: providerFixturePath });
+      expect(result.exitCode).toBe(1);
+      const body = parseSingleJsonLine(result.stdout);
+      expect(body).toMatchObject({
+        ok: false,
+        error: {
+          code: 'GOAL_PROTOCOL_INVALID',
+          retryable: false,
+          recoveryAction: expect.stringContaining('Check the spend ledger'),
+        },
+      });
+      expect(body).not.toHaveProperty('outcome');
+      expect(body).not.toHaveProperty('bundleDir');
+    }
+  );
+
   it.each(['simulation-true', 'missing-approval', 'target-honored'])(
     'rejects a real-run stream with %s',
     async (mode) => {

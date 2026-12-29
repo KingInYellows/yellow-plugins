@@ -49,6 +49,11 @@ allows a cost above the cap. For a missing or unknown status, including
 `success` with a blank suffix, the bridge treats the cost as unknown,
 rejects the record and asks the engine to stop.
 
+Scratch runs use the same status labels and allow one attempt. Only a
+successful worker can reach verification. If a scratch run reports a
+verified or rejected bundle after a failed worker, the bridge reports
+a protocol error and asks you to check the ledger.
+
 No plugin command issues an approval. A subscription login alone does not
 guarantee included usage.
 

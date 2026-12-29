@@ -669,14 +669,15 @@ async function handleTargetRun(mode, approvalId, event) {
 }
 
 /** Emits output the consumer must reject, then behaves like an engine that is
- *  still working: the late modes need time to finish after a valid start, the
+ *  still working. Two modes finish on their own after a valid start. The
  *  others run until SIGTERM and then need time to clean up. The first records
  *  go out in one write, so they normally arrive as one chunk;
  *  violation-then-overspend and late-unknown-status report a second spend
  *  after the validator has already rejected the first.
  *  fake-end.json proves the engine reached its own end. */
 async function handleViolationRun(mode, start, event) {
-  const ending = raceSignalOrTimeout(mode.startsWith('late-') ? 300 : 20000);
+  const finishesOnItsOwn = mode === 'late-violation' || mode === 'late-framing';
+  const ending = raceSignalOrTimeout(finishesOnItsOwn ? 300 : 20000);
   const spend = (attemptIndex, costUsd, envelope = {}) =>
     event(
       'run.spend',
@@ -771,13 +772,13 @@ async function handleRealRun() {
   };
   if (mode !== 'missing-approval') startPayload.approvalId = approvalId;
   const start = () => event('run.start', startPayload);
-  const spend = () =>
+  const spend = (exitClass = 'success') =>
     event('run.spend', {
       approvalId,
       costUsd: 0.25,
       turns: 3,
       durationMs: 40,
-      exitClass: 'success',
+      exitClass,
     });
   const summary = (outcome, extra = {}) =>
     event('run.summary', {
@@ -900,9 +901,13 @@ async function handleRealRun() {
       summary('verified', { bundleDir, outOfScopeChanges: [] }),
     ];
   } else {
+    const exitClass = {
+      'verified-budget': 'budget',
+      'verified-unknown': 'success\u2800',
+    }[mode];
     records = [
       start(),
-      spend(),
+      spend(exitClass),
       summary('verified', { bundleDir, outOfScopeChanges: [] }),
     ];
   }

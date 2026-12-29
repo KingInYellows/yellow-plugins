@@ -4,6 +4,7 @@ exports.TargetRunStreamValidator = void 0;
 exports.validApprovalId = validApprovalId;
 /** Observable Protocol v3 evidence. Approval verification remains in goal-gen. */
 const node_util_1 = require("node:util");
+const pin_js_1 = require("./pin.js");
 const provider_protocol_js_1 = require("./provider-protocol.js");
 const spend_watch_js_1 = require("./spend-watch.js");
 const target_manifest_js_1 = require("./target-manifest.js");
@@ -203,7 +204,7 @@ class TargetRunStreamValidator {
         if (attemptIndex !== this.spends.length + 1 ||
             attemptIndex > this.target.maxAttempts ||
             !validMeasurements(costUsd, turns, durationMs) ||
-            !(0, spend_watch_js_1.hasSpendStatus)(exitClass) ||
+            !(0, pin_js_1.hasSpendStatus)(exitClass) ||
             (previous && previous.exitClass !== 'success'))
             (0, provider_protocol_js_1.invalid)('invalid v3 per-attempt spend');
         const spend = {
