@@ -1,0 +1,29 @@
+.changeset/review-ctags-probe.md
+  s_27b9a12615b0b9::t_12b2093123b49b 8-9
+docs/solutions/build-errors/bats-skips-in-required-ci.md
+  s_27b9a12615b0b9::t_46500e1bbad4e2 51-56
+plugins/yellow-review/README.md
+  s_27b9a12615b0b9::t_57cf85ea2dea2e 29-30,32-34,41-43
+plugins/yellow-review/lib/review-ledger.sh
+  s_27b9a12615b0b9::t_7e40daf41350f5 918-919,922-923,927-932,936,943,945,962,968,996-998,1000-1001,1361-1363
+plugins/yellow-review/tests/review-ledger-ctags.bats
+  s_27b9a12615b0b9::t_fe7f084e1f79a5 42-47,137,145-175
+plugins/yellow-review/tests/review-ledger.bats
+  s_27b9a12615b0b9::t_d08ff530cbfad1 1200
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7f16760565127d529cd97f5be0e8307a5d4cc2d2",
+  "prompts": {},
+  "sessions": {
+    "s_27b9a12615b0b9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bf54-0528-7523-b66b-38a261e43f3a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
