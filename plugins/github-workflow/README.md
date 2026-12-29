@@ -153,22 +153,29 @@ repository with the approved scope. Close the shell when finished.
 3. **Check the whole stack.** Submission runs `gh stack submit --auto`. Compare
    every branch name and local head SHA in `view` with the approved branches and
    commits. Record the repository, trunk, current branch and ordered list of
-   layers. For each layer, confirm there is no PR or record its number, head
-   repository and SHA, base repository and branch, open/closed/merged state and
-   draft flag on GitHub. Stop if a PR targets the wrong base, is closed or
-   merged, or any layer is outside scope. Stop on incomplete or truncated
-   results.
-4. Choose `submit --remote "$remote"` for new draft PRs. The form
-   `submit --open --remote "$remote"` also marks existing drafts ready for
-   review. Use it only when every affected PR should be ready. If the
-   intended draft states cannot be achieved together, stop.
+   layers. For each layer, set `branch` to its exact name from `view`.
+   - Check the verified remote even when there is no PR. Run
+     `git ls-remote --refs --exit-code "${remote:?}" "refs/heads/${branch:?}"`.
+     Record one exact ref name and its full object ID, or record absence on
+     [exit 2](https://git-scm.com/docs/git-ls-remote) with no output. Stop on
+     any other error or ambiguous result. For an existing branch, require the remote
+     tip to equal or be an ancestor of the approved local tip. A rewrite
+     needs explicit approval for that exact remote tip.
+   - Confirm there is no PR or record its number, head repository and SHA, base
+     repository and branch, open/closed/merged state and draft flag on GitHub.
+     Stop if a PR targets the wrong base, is closed or merged, its head
+     disagrees with the remote, or any layer is outside scope. Stop on
+     incomplete or truncated results.
+4. Choose `submit --remote "${remote:?}"` for new draft PRs. The form
+   `submit --open --remote "${remote:?}"` also marks existing drafts ready for
+   review. Use it only when every affected PR should be ready. If the intended
+   draft states cannot be achieved together, stop.
 5. **After any confirmation, immediately before submitting**, repeat the
-   destination checks, including SSH routing, with the approved values.
-   Run `view` again and refresh the PR details on GitHub. Compare the
-   remote, URLs, API repository and
-   every layer from step 3, including each PR's target, state and draft flag,
-   even when all head SHAs match. If anything changed or cannot be verified,
-   stop. Confirm the revised scope before trying again.
+   destination checks, including SSH routing, with the approved values. Run
+   `view` again. Repeat the remote ref and PR checks for every layer from
+   step 3. Compare the remote name, URLs, API repository, each ref's presence
+   and full ID, and each PR's target, state and draft flag. Stop if anything
+   changed or cannot be verified. Confirm the revised scope before trying again.
 6. Run the chosen operation with the verified `--remote`. Check the JSON
    status, PR heads and draft states. For `INCOMPLETE` or any other failure,
    inspect the reported recovery action and remote state before a retry. The

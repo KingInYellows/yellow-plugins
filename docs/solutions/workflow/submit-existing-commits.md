@@ -50,10 +50,16 @@ make existing drafts ready on other layers. While you confirm draft states,
 another worktree can advance a different branch without changing the current
 tip. A PR can also change base or close without a new commit. Record the head
 and base repositories, base branch, PR number, remote head SHA, lifecycle state
-and draft flag. Rerun `view` and compare all fields on every PR immediately
-before submitting. Stop on a changed or incomplete result. These reads narrow
-the race. The adapter does not lock the branches between the last read and
-submit.
+and draft flag.
+
+A branch can exist without a PR, especially after an interrupted submit. Record
+the remote ref's exact ID or confirmed absence for every layer. Stop on
+unexpected divergence. Rewriting an existing branch requires approval against
+its observed tip. Immediately before submitting, rerun `view`, check every
+remote ref again and compare all PR fields. Stop on a changed or incomplete
+result. The guide uses `${remote:?}` to stop the shell if the remote variable is
+unset or empty. These reads narrow the race. The adapter does not lock branches
+between the last read and submit.
 
 ## Updating the message
 

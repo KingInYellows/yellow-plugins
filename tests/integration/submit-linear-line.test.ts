@@ -76,7 +76,7 @@ describe.each([
     const documented = [];
     for (const line of examples) {
       const [, , branch, mode, ...values] = line.split(/\s+/);
-      expect(branch).toMatch(/\S/);
+      expect(branch).toBe('feat/ENG-123-login');
       documented.push(mode);
       if (mode === 'none') {
         expect(values).toEqual([]);
