@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'fs';
@@ -30,6 +31,24 @@ let tip: string;
 
 function git(...args: string[]): string {
   return execFileSync('git', args, { cwd: repo, env, encoding: 'utf8' }).trim();
+}
+
+function wrapGit(script: string) {
+  const bin = join(repo, 'bin');
+  mkdirSync(bin);
+  const real = execFileSync('sh', ['-c', 'command -v git'], {
+    encoding: 'utf8',
+  }).trim();
+  writeFileSync(
+    join(bin, 'git'),
+    `#!/bin/sh
+real_git="${real}"
+${script}
+exec "$real_git" "$@"
+`,
+    { mode: 0o755 }
+  );
+  env['PATH'] = bin + delimiter + env['PATH'];
 }
 
 function args(mode = 'committed', ...choice: string[]) {
@@ -277,6 +296,8 @@ describe('flow-work-submit-check', () => {
       [...good, '--tip', tip],
       good.map((s) => (s === tip ? tip.slice(0, 10) : s)),
       good.map((s) => (s === '--trunk' ? '--base' : s)),
+      good.map((s) => (s === 'main' ? 'main.lock' : s)),
+      good.map((s) => (s === BRANCH ? 'feat..x' : s)),
       args('draft', 'closes'),
       args('draft', 'part-of', 'eng-123'),
       args('other', 'none'),
@@ -305,6 +326,31 @@ describe('flow-work-submit-check', () => {
         'fix: test'
       ).status
     ).toBe('STOP');
+  });
+
+  it('respects the operator’s protected directory list without adding an exception', () => {
+    wrapGit('export GIT_TEST_ASSUME_DIFFERENT_OWNER=1');
+    const current = args('committed', 'closes', 'ENG-123');
+    expect(check(current).status).toBe('STOP');
+    git('config', '--global', '--add', 'safe.directory', realpathSync(repo));
+    expect(check(current)).toEqual({ status: 'OK' });
+  });
+
+  it('can use Git without the --no-recurse option', () => {
+    wrapGit('for arg do [ "$arg" != --no-recurse ] || exit 129; done');
+    expect(check(args('committed', 'closes', 'ENG-123'))).toEqual({
+      status: 'OK',
+    });
+  });
+
+  it('refuses a branch that points through a symbolic ref to the trunk at the same tip', () => {
+    git('update-ref', 'refs/heads/main', tip);
+    git('symbolic-ref', `refs/heads/${BRANCH}`, 'refs/heads/main');
+    expect(git('branch', '--show-current')).toBe('main');
+    expect(check(args('committed', 'closes', 'ENG-123'))).toEqual({
+      status: 'STOP',
+      reason: 'branch-changed',
+    });
   });
 
   it('checks the real object even when a replacement hides the Linear line', () => {
@@ -348,23 +394,10 @@ describe('flow-work-submit-check', () => {
   ])(
     'rechecks after reading the exact approved object (%s)',
     (change, reason) => {
-      const bin = join(repo, 'bin');
-      mkdirSync(bin);
-      const real = execFileSync('sh', ['-c', 'command -v git'], {
-        encoding: 'utf8',
-      }).trim();
-      writeFileSync(
-        join(bin, 'git'),
-        `#!/bin/sh
-if [ "$1" = cat-file ]; then
+      wrapGit(`if [ "$1" = cat-file ]; then
   [ "$*" = "cat-file commit ${tip}" ] || exit 9
-  ${change.replace('real-git', `"${real}"`)}
-fi
-exec "${real}" "$@"
-`,
-        { mode: 0o755 }
-      );
-      env['PATH'] = bin + delimiter + env['PATH'];
+  ${change.replace('real-git', '"$real_git"')}
+fi`);
       expect(check(args('committed', 'closes', 'ENG-123'))).toEqual({
         status: 'STOP',
         reason,
@@ -437,6 +470,25 @@ describe('the submit option and message contract', () => {
       matchesMessage(`fix: a\n\n~~~\nexample\n~~~\n\n${line}\n`, line)
     ).toBe(true);
     expect(matchesMessage(`${LINK}\n\n${STEPS}\n`, line)).toBe(true);
+    expect(matchesMessage(`fix: a\n\nbody text\n${line}`, line)).toBe(true);
+    expect(matchesMessage(`fix: a\nbody text\n\n${line}`, line)).toBe(false);
+  });
+
+  it('distinguishes a closing fence from a shorter marker or more code', () => {
+    const line = 'Closes ENG-123';
+    for (const [example, visible] of [
+      ['```sh\nexample\n```', true],
+      ['```sh\nexample\n````  ', true],
+      ['```info`text', true],
+      ['```\nexample', false],
+      ['````\nexample\n```', false],
+      ['```\nexample\n``` more', false],
+      ['```\nexample\n~~~', false],
+    ] as const)
+      expect(
+        matchesMessage(`fix: a\n\n${example}\n${line}`, line),
+        example
+      ).toBe(visible);
   });
 
   it('refuses suspect or conflicting directives even when no line was requested', () => {
@@ -448,6 +500,16 @@ describe('the submit option and message contract', () => {
       ' Closes ENG-123',
       'Closes ENG-123 ',
       'Closes ENG-123.',
+      'Fixes ENG-123',
+      'Resolves ENG-123',
+      'Closed ENG-123',
+      'This resolves ENG-234.',
+      'also refs: ENG-45',
+      'Contributes to [ENG-123](https://example.invalid)',
+      'implements ENG-NEW',
+      'See also Closes https://linear.app/example/issue/ENG-123/feature',
+      'fix: ENG-123',
+      'Co-authored-by: Fixes ENG-123 <a@example.invalid>',
     ]) {
       const body = `fix: x\n\n${suspect}`;
       expect(matchesMessage(body, null), suspect).toBe(false);
@@ -459,9 +521,10 @@ describe('the submit option and message contract', () => {
     }
     expect(
       matchesMessage(
-        'fix: ENG-123\n\nPart of the rollout concerns ENG-123.',
+        'feat: ENG-123\n\nPart of the rollout concerns ENG-123.',
         null
       )
     ).toBe(true);
+    expect(matchesMessage('fix: ENG-123', null)).toBe(false);
   });
 });

@@ -23,20 +23,25 @@ The
 [manual validator](../../../plugins/yellow-core/README.md#checking-a-submit-message-by-hand)
 compares a literal local branch and a full 40- or 64-digit commit ID before and
 after checking the message. The lookup uses the full local branch ref. An unborn
-branch can still resolve `HEAD^{commit}` through a tag named `HEAD`. The
-operator supplies the intended trunk and repository context. The checker refuses
-the trunk, a detached checkout, an unreadable revision and Git environment
-overrides that redirect the checkout. It reads a committed message from the
-approved object without replacement refs. Draft mode reads standard input. The
-limit is 1 MiB for the draft or raw commit object including headers. Messages
-must be UTF-8 with LF or CRLF endings.
+branch can still resolve `HEAD^{commit}` through a tag named `HEAD`. The checker
+follows symbolic refs to the branch Git would update. An alias pointing at trunk
+fails the feature branch comparison even at the same tip. Git applies its
+[directory ownership settings](https://git-scm.com/docs/git-config#Documentation/git-config.txt-safedirectory).
+The operator supplies the intended trunk and repository context. The checker
+refuses the trunk, a detached checkout, an unreadable revision and Git
+environment overrides that redirect the checkout. It reads a committed message
+from the approved object without replacement refs. Draft mode reads standard
+input. The limit is 1 MiB for the draft or raw commit object including headers.
+Messages must be UTF-8 with LF or CRLF endings.
 
-The check covers the two provider directives. An uppercase ID in ordinary prose
-cannot satisfy a required link. A line starting with a link-like directive and
-issue key, even inside an example, can cause refusal. Differences in case,
-spacing or punctuation are never accepted as the requested line. A second
-directive also fails. The checker does not try to interpret every form of
-automatic issue linking on external services.
+Only the exact provider line can satisfy a requested link. The subject and body
+need a blank separator. The link may immediately follow another body line. The
+checker refuses other
+[Linear linking words](https://linear.app/docs/github#magic-words) followed by
+an issue key or a Linear issue URL on the same line. This includes ambiguous
+text such as `fix: ENG-123`, examples and attribution trailers. An ID alone in
+ordinary prose can remain. This check cannot predict every way an external
+service might link an issue.
 
 ## Preserve trailer placement
 

@@ -4,7 +4,6 @@
 // Operator check for an already settled choice. Never infer the intended
 // branch, trunk, tip or Linear line from the checkout being checked.
 const { spawnSync } = require('child_process');
-const { devNull } = require('os');
 
 const { validatePlanPath } = require('./flow-work-resume');
 
@@ -27,7 +26,24 @@ function parseLinearLine([branch, mode, ...ids]) {
   return null;
 }
 
+// Only two forms can be approved. Other common Linear magic words next to
+// an issue key can contradict that decision, even mid-line or in a trailer.
+const linkWords = [
+  /clos(?:e[sd]?|ing)|fix(?:e[sd]|ing)?|resolv(?:e[sd]?|ing)/,
+  /complet(?:e[sd]?|ing)|implement(?:s|ed|ing)?|linear\s+issue/,
+  /ref(?:s|erences)?|part\s+of|contributes\s+to|towards?/,
+]
+  .map((pattern) => pattern.source)
+  .join('|');
+const DIRECTIVE = new RegExp(
+  `\\b(?:${linkWords})` +
+    /[\s:]+\[?(?:https:\/\/linear\.app\/[^/\s]+\/issue\/)?/.source +
+    /[a-z][a-z0-9_]*-(?:\d|NEW\b)/.source,
+  'i'
+);
+
 function supportedTrailer(line) {
+  if (DIRECTIVE.test(line)) return false;
   // smart-submit may append the steps to an existing attribution block.
   if (/^(?:Co-authored-by|Signed-off-by): \S/i.test(line)) return true;
   const match = /^Flow-Work-Step: (.+)#[1-9][0-9]{0,5}$/.exec(line);
@@ -59,17 +75,14 @@ function removeTrailers(lines) {
 // A misplaced or differently formatted directive cannot serve as evidence
 // for either a link or an explicit omission. Do not print it.
 function matchesDecision(lines, expected) {
-  let fence = '';
-  let found = false;
-  for (const [i, line] of lines.entries()) {
-    fence = nextFence(fence, line);
-    if (!/^\s*(?:part\s+of|closes)[\s:]+[a-z][a-z0-9_]*-\d/i.test(line))
-      continue;
-    if (line !== expected || fence || i !== lines.length - 1) return false;
-    if (i < 2 || !blank(lines[1])) return false;
-    found = true;
+  if (expected !== null) {
+    // Separate subject and body. The last body line may follow prose.
+    if (lines.length < 3 || !blank(lines[1]) || lines.at(-1) !== expected)
+      return false;
+    lines.pop();
+    if (lines.reduce(nextFence, '')) return false;
   }
-  return found === (expected !== null);
+  return !lines.some((line) => DIRECTIVE.test(line));
 }
 
 function matchesMessage(message, expected) {
@@ -84,14 +97,21 @@ function matchesMessage(message, expected) {
 }
 
 function git(...args) {
-  // Inspect the working directory's repository and raw objects. Exclude
-  // ambient config, replacement commits and network access for missing blobs.
+  // Preserve Git's own protected config lookup (including safe.directory).
+  // Read raw local objects without replacements or fetching missing objects.
   const result = spawnSync('git', args, {
     env: {
       PATH: process.env.PATH,
       SystemRoot: process.env.SystemRoot,
-      GIT_CONFIG_NOSYSTEM: '1',
-      GIT_CONFIG_GLOBAL: devNull,
+      HOME: process.env.HOME,
+      USERPROFILE: process.env.USERPROFILE,
+      XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
+      GIT_CONFIG_SYSTEM: process.env.GIT_CONFIG_SYSTEM,
+      GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM,
+      GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL,
+      GIT_CEILING_DIRECTORIES: process.env.GIT_CEILING_DIRECTORIES,
+      GIT_DISCOVERY_ACROSS_FILESYSTEM:
+        process.env.GIT_DISCOVERY_ACROSS_FILESYSTEM,
       GIT_NO_REPLACE_OBJECTS: '1',
       GIT_NO_LAZY_FETCH: '1',
       GIT_ALLOW_PROTOCOL: '',
@@ -101,8 +121,9 @@ function git(...args) {
     stdio: ['ignore', 'pipe', 'pipe'],
     maxBuffer: LIMIT,
   });
-  if (result.error || result.status !== 0 || result.stderr.length)
-    throw new Error('git read failed');
+  if (result.error || result.stderr.length) throw new Error('git read failed');
+  if (args[0] === 'check-ref-format' && result.status === 1) return null;
+  if (result.status !== 0) throw new Error('git read failed');
   return result.stdout;
 }
 
@@ -113,11 +134,8 @@ function checkoutProblem(branch, tip) {
     !git('show-ref', '--verify', '--hash', ref).equals(Buffer.from(`${tip}\n`))
   )
     return 'tip-changed';
-  if (
-    !git('symbolic-ref', '-q', '--no-recurse', 'HEAD').equals(
-      Buffer.from(`${ref}\n`)
-    )
-  )
+  // Follow symbolic aliases to the branch a commit would actually update.
+  if (!git('symbolic-ref', '-q', 'HEAD').equals(Buffer.from(`${ref}\n`)))
     return 'branch-changed';
   return null;
 }
@@ -159,7 +177,6 @@ function parseArgs([mode, tipFlag, tip, trunkFlag, trunk, flag, ...choice]) {
 }
 
 function checkCheckout(branch, trunk) {
-  if (branch === trunk) return stop('trunk');
   if (
     [
       'GIT_DIR',
@@ -171,7 +188,8 @@ function checkCheckout(branch, trunk) {
   )
     return stop('git-environment');
   for (const name of [branch, trunk])
-    git('check-ref-format', `refs/heads/${name}`);
+    if (git('check-ref-format', `refs/heads/${name}`) === null) return USAGE;
+  if (branch === trunk) return stop('trunk');
   if (git('rev-parse', '--is-inside-work-tree').toString() !== 'true\n')
     return stop('no-worktree');
   return null;

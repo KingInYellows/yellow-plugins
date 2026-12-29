@@ -138,9 +138,11 @@ node "$core/lib/flow-work-submit-check.js" committed --tip "$approved" --trunk m
 The examples show different decisions. Supply the decision you actually
 made in either mode. `part-of ENG-123` requires `Part of ENG-123` and
 `closes ENG-123` requires `Closes ENG-123`. Use `none` without an ID to
-require no such line, even on a branch named for an issue. IDs match
-`^[A-Z]{2,7}-[0-9]{1,6}$`. A link must appear once as the last body line,
-after a subject and blank line. Only a separate final paragraph of
+require no directive, even on a branch named for an issue. IDs match
+`^[A-Z]{2,7}-[0-9]{1,6}$`. Other link phrases such as `Fixes ENG-123`
+or `Refs ENG-123` cause a stop in every mode, even in examples. Separate
+the subject from the body with a blank line. A required link occupies
+the last body line and may directly follow prose. Only a separate paragraph of
 `Flow-Work-Step: plans/example.md#1`, `Co-authored-by:` or `Signed-off-by:`
 trailers may follow.
 
