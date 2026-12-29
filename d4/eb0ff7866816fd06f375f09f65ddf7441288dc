@@ -1,0 +1,112 @@
+docs/solutions/logic-errors/cursor-retry-plan-missing-after-update.md
+  s_7920608f00723f::t_146fd6aa0749dd 30-32,45-49
+  s_7920608f00723f::t_7cba7e5fdc00c3 22-24,39-44
+  s_7920608f00723f::t_7420a3ad12683f 33-36
+  s_7920608f00723f::t_d412d55e2586fd 37-38,50-52
+plugins/yellow-cursor/CLAUDE.md
+  s_7920608f00723f::t_d412d55e2586fd 64-68
+  s_7920608f00723f::t_948adc24ad48c6 10
+  s_7920608f00723f::t_146fd6aa0749dd 102-106
+plugins/yellow-cursor/dist/cli.js
+  s_7920608f00723f::t_df6c2c5e6cae9b 68-80,102,113,167,191,208,228,247,265,281,301
+plugins/yellow-cursor/tests/cursor-prompt.bats
+  s_7920608f00723f::t_9a2a75f9ffadf9 662-665
+  s_7920608f00723f::t_8596ec3e3b000f 406-429
+  s_7920608f00723f::t_04ef45a41abb81 200,213-262,697-711
+  s_7920608f00723f::t_7091562537f284 35,508-541,644-646,650-652,654-656,712
+  s_7920608f00723f::t_0bcfe7ab971381 464-507
+  s_1b0bf6cc6e2092::t_e45d40019871ed 657
+  s_7920608f00723f::t_043470f67d025e 647-649
+  s_7920608f00723f::t_bd4261e7f614f7 346-387,653,669
+  s_7920608f00723f::t_a0c9f9b1544c6c 713
+plugins/yellow-cursor/dist/runtime.js
+  s_7920608f00723f::t_d97c8481bdae3a 272,274,285,289,311-314,319-320
+  s_7920608f00723f::t_7af62dd7962341 68
+  s_7920608f00723f::t_de4c462d23130a 69-92,94,97-99,103-106
+docs/solutions/logic-errors/draft-locks-for-follow-ups-and-comments.md
+  s_7920608f00723f::t_eafb304f8d25b3 24-33,37-39
+plugins/yellow-cursor/src/cli.ts
+  s_7920608f00723f::t_747e975452e15b 11,39,43-49,53-56
+  s_7920608f00723f::t_7dbea40a0fd171 50-52
+  s_1b0bf6cc6e2092::t_90d9ce46688b3a 57
+  s_7920608f00723f::t_44887fd3391d6b 40-42
+plugins/yellow-cursor/tests/idempotency.test.ts
+  s_7920608f00723f::t_8f372500a6df9a 8,92-145,153-171
+  s_7920608f00723f::t_9551ce5cef03ec 172-191,222-225
+  s_7920608f00723f::t_993ef83165e8a1 5,9-10,19-20,192-221
+  s_7920608f00723f::t_d412d55e2586fd 146-152
+.changeset/cursor-uncertain-send.md
+  s_7920608f00723f::t_146fd6aa0749dd 1-4
+  s_7920608f00723f::t_eafb304f8d25b3 5-8
+plugins/yellow-cursor/scripts/cursor-prompt.sh
+  s_7920608f00723f::t_812a9b92fd9628 48-50,54-56,61,68-70,74,110-120,122-123
+  s_7920608f00723f::t_5482c7c8d07679 132-146,244,247,263,276-284,297,301
+  s_7920608f00723f::t_d412d55e2586fd 191
+  s_7920608f00723f::t_948adc24ad48c6 102,149,190,192-194,201,205-210,226-227,246,266-269
+  s_7920608f00723f::t_747e975452e15b 164-170,185,189,286
+  s_7920608f00723f::t_ed18e6a7548ba1 211,233-240
+plugins/yellow-cursor/src/sdk-adapter.ts
+  s_7920608f00723f::t_0037fa2d6797b4 97-100
+  s_7920608f00723f::t_f28efd4ba2b15a 41,83-84,89,93-96,112-113
+  s_7920608f00723f::t_db6a6b83083b6d 101-104,114
+plugins/yellow-cursor/tests/cli-json-contract.test.ts
+  s_7920608f00723f::t_2a97fc130d3d4d 223-224
+  s_7920608f00723f::t_8596ec3e3b000f 210-222,225
+plugins/yellow-cursor/dist/sdk-adapter.js
+  s_7920608f00723f::t_bba42d71e6eb7f 18-19,57-58,61,64-69,77-78
+plugins/yellow-cursor/README.md
+  s_7920608f00723f::t_eafb304f8d25b3 90-92,148
+  s_7920608f00723f::t_7cba7e5fdc00c3 117-119,121-132,149-150
+  s_7920608f00723f::t_d412d55e2586fd 137-142
+  s_7920608f00723f::t_68cc0cf7906a86 151-156
+  h_12752a115bc0ea 120
+  s_7920608f00723f::t_146fd6aa0749dd 133-136
+  s_781cf4189815d8::t_5fa47f2d643249 89
+plugins/yellow-cursor/src/runtime.ts
+  s_7920608f00723f::t_44887fd3391d6b 409,411,432,436,457,459-461
+  s_7920608f00723f::t_d412d55e2586fd 466-467
+  s_7920608f00723f::t_d8283360a2e906 76-92,94,109,113-115
+  s_7920608f00723f::t_0c1d34cda9e336 120,123-124
+  s_63804f6df2bb07::t_cc6eea105f9cc1 110,112,116-117,127
+  s_7920608f00723f::t_474e5802c45b8f 98-100,108,111,118-119,121-122,125-126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d4eb0ff7866816fd06f375f09f65ddf7441288dc",
+  "prompts": {},
+  "sessions": {
+    "s_1b0bf6cc6e2092": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2be8b-38ce-7141-8488-91d2acd24c40",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    },
+    "s_63804f6df2bb07": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2be70-b0be-7e93-86db-1fa48266d1a5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    },
+    "s_781cf4189815d8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bf2c-f960-7f41-963c-319bcf7cbbc9",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    },
+    "s_7920608f00723f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2be6e-4f96-7450-9c67-51c4c562b974",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": null
+    }
+  }
+}
