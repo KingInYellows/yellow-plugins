@@ -161,12 +161,20 @@ function stripListMarkers(text, indent, state, continuation) {
   }
 }
 
-function htmlExample(text, margin, inParagraph) {
-  // A raw text block can contain literal markers, fence characters and
-  // blank lines. A new heading may start directly after its closing tag.
+// These HTML blocks can contain blank lines and literal markers. A
+// heading can start on the line immediately following the closer.
+function rawEnd(text) {
   const tag = RAW_TAG.exec(text);
-  if (tag) {
-    const end = '</' + tag[1].toLowerCase() + '>';
+  if (tag) return '</' + tag[1].toLowerCase() + '>';
+  if (text.startsWith('<?')) return '?>';
+  if (text.startsWith('<![CDATA[')) return ']]>';
+  if (/^<![a-z]/i.test(text)) return '>';
+  return null;
+}
+
+function htmlExample(text, margin, inParagraph) {
+  const end = rawEnd(text);
+  if (end) {
     if (text.toLowerCase().includes(end)) return null;
     return { margin, kind: 'HTML block', end };
   }
@@ -219,16 +227,15 @@ function beginLine(line, state) {
 }
 
 // A block like <details> can contain plain heading and fence text
-// through the next blank line, even after </details>. A managed note
-// can end with HTML, so its end marker still counts. Never infer a new
-// editable region from a start marker embedded in an HTML example.
+// through the next blank line, even after </details>. A marker inside
+// it could belong to an example. Neither boundary is safe to infer.
 function exampleContent(line, { indent, text }, state) {
   if (state.block.untilBlank) {
-    if (!state.quoted && line === START)
+    if (!state.quoted && (line === START || line === END))
       throw new Error(
-        'insert a blank line before the review notes start marker after HTML.'
+        'insert a blank line before the review notes marker after HTML.'
       );
-    return line === END ? line : null;
+    return null;
   }
   if (closesExample(text, indent, state.block, state.quoted))
     state.block = null;
@@ -336,7 +343,7 @@ function scanNotes(body, source) {
   const unmarked = headings.some(
     (pos) => !blocks.some(([from, to]) => from < pos && pos < to)
   );
-  return { blocks, unmarked };
+  return { blocks, unmarked, needsBlankLine: Boolean(state.block?.untilBlank) };
 }
 
 module.exports = { START, END, scanNotes };

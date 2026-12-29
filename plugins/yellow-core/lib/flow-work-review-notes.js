@@ -47,8 +47,8 @@ function run(bin, args) {
 
 function markedNotes(notes) {
   if (!notes) return '';
-  scanNotes(notes, 'notes.md');
-  return `${START}\n## Review notes\n\n${notes}\n${END}`;
+  const { needsBlankLine } = scanNotes(notes, 'notes.md');
+  return `${START}\n## Review notes\n\n${notes}${needsBlankLine ? '\n' : ''}\n${END}`;
 }
 
 /** The body with `notes` in place of the marked blocks; '' removes them. */

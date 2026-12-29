@@ -293,7 +293,7 @@ describe('flow-work-review-notes', () => {
   it('can update and clear notes ending in HTML without claiming an ambiguous start', () => {
     const notes = '<details>\n<summary>Run</summary>\n~~~\n</details>';
     const footer = '\n\nHuman footer';
-    const body = block(notes) + footer;
+    const body = block(notes + '\n') + footer;
     expect(apply(block('old') + footer, notes)).toBe(body);
     expect(apply(body, 'fresh')).toBe(block('fresh') + footer);
     expect(apply(body, null)).toBe('Human footer');
@@ -301,6 +301,30 @@ describe('flow-work-review-notes', () => {
     expect(helper('preview').first).toMatch(/blank line/);
     expect(helper('preview', '--clear').first).toMatch(/blank line/);
     expect(edits()).toBe(3);
+  });
+
+  it('refuses an unmatched start followed by an end marker in a human HTML sample', () => {
+    const original =
+      START + '\nOld notes\n\nHuman footer\n\n<div>\n' + END + '\n</div>';
+    setPr({ body: original });
+    expect(helper('preview', '--clear').first).toMatch(/blank line/);
+    expect(helper('preview').first).toMatch(/blank line/);
+    expect(pr().body).toBe(original);
+    expect(edits()).toBe(0);
+  });
+
+  it.each([
+    ['<![CDATA[', ']]>'],
+    ['<?example', '?>'],
+  ])('protects literal markers inside %s examples', (open, close) => {
+    const sample = open + '\n' + block('sample') + '\n' + close;
+    const body = sample + '\n\n' + block('old');
+    expect(apply(body, 'new')).toBe(sample + '\n\n' + block('new'));
+    expect(apply(body, null)).toBe(sample);
+    setPr({ body: sample + '\n## Review notes' });
+    expect(helper('preview').first).toMatch(/unmarked/);
+    setPr({ body: open + '\n' + block('sample') });
+    expect(helper('preview', '--clear').first).toMatch(/unfinished HTML/);
   });
 
   it('opens a new ordered list after a dedented bullet on GitHub', () => {
