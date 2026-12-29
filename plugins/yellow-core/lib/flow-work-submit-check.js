@@ -51,7 +51,7 @@ const DEFINITION = new RegExp(
     .source + issueUrl,
   'gim'
 );
-const REFERENCE = new RegExp(verb + /[\s:]+\[/.source, 'gi');
+const REFERENCE = new RegExp(verb + /[\s:][\s:(]*\[/.source, 'gi');
 
 // A full reference can have nested brackets in its link text. Pair them
 // once so repeated linking words never rescan the same long suffix.
@@ -143,7 +143,9 @@ function supportedTrailer(line) {
 const blank = (line) => /^[ \t]*$/.test(line);
 
 function nextFence(fence, line, html) {
-  if (html) return fence;
+  // A fence can interrupt a paragraph before its inline markup is parsed.
+  // Only a block comment or other raw block suppresses the opener.
+  if (!['', 'inline'].includes(html)) return fence;
   const mark = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
   if (!mark) return fence;
   if (fence) return mark[1].startsWith(fence) && blank(mark[2]) ? '' : fence;
@@ -289,7 +291,10 @@ function hiddenByExample(lines) {
       continue;
     }
     fence = nextFence(fence, line, html);
-    if (fence) continue;
+    if (fence) {
+      html = '';
+      continue;
+    }
     html = nextHtmlEnd(html, line);
     if (/<\/pre>/i.test(line)) raw = '';
   }

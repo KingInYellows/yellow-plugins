@@ -167,6 +167,20 @@ describe('the submit option and message contract', () => {
       ).toBe(visible);
   });
 
+  it('allows fences to interrupt prose with an unfinished inline comment', () => {
+    const line = 'Closes ENG-123';
+    for (const fence of ['~~~', '```']) {
+      for (const gap of ['\n', '\n\n', '\n \t\n']) {
+        const before = 'fix: a\n\nprefix <!--' + gap + fence + 'md\n-->\n';
+        expect(matchesMessage(before + line, line)).toBe(false);
+        expect(matchesMessage(before + fence + '\n' + line, line)).toBe(true);
+        const block = before.replace('prefix <!--', '<!--');
+        expect(matchesMessage(block + line, line)).toBe(true);
+        expect(matchesMessage(block + fence + '\n' + line, line)).toBe(false);
+      }
+    }
+  });
+
   it('keeps the approved line outside examples nested in raw HTML', () => {
     const line = 'Closes ENG-123';
     for (const [before, visible] of [
@@ -332,6 +346,20 @@ describe('the submit option and message contract', () => {
         text
       ).toBe(true);
     }
+  });
+
+  it('checks references in parentheses against the same linking decision', () => {
+    const definitions =
+      '\n\n[ticket]: https://linear.app/a/issue/ENG-123\n[manual]: https://example.org';
+    for (const reference of ['[ticket]', '[ticket][]', '[bug][TICKET]']) {
+      const body = 'fix: login\n\nCloses (' + reference + ')' + definitions;
+      expect(matchesMessage(body, null), reference).toBe(false);
+      expect(matchesMessage(body + '\n\nCloses AB-1', 'Closes AB-1')).toBe(
+        false
+      );
+    }
+    const other = 'fix: login\n\nCloses ([ticket][manual])' + definitions;
+    expect(matchesMessage(other, null)).toBe(true);
   });
 
   it('checks which reference a linking phrase actually uses', () => {

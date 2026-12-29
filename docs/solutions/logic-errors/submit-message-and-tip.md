@@ -56,7 +56,8 @@ relation and suppression instructions such as `Related to ENG-123` or
 `Ignore ENG-123`. The same check applies to ambiguous text such as
 `fix: ENG-123`, examples and attribution trailers. The rejection check looks
 through common inline tags, formatting and line breaks. It checks Markdown link
-labels and destinations, including named references to Linear issues. In
+labels and destinations, including references inside parentheses such as
+`Closes ([ticket])` when `ticket` names a Linear issue. In
 `Closes [the [login] bug][ticket]`, the definition of `ticket` determines the
 destination even with brackets in the link text. Use a single destination for
 each reference label. GitHub displays the first definition. The check stops if
@@ -69,7 +70,9 @@ fence can have trailing spaces or tabs. A nonbreaking space can leave the line
 inside the example. Only the literal approved line can pass. Open fences, HTML
 comments, raw text, declarations, processing instructions and CDATA can hide
 that line. In ordinary prose, `<!--` within a closed inline code span on the
-same line does not start a comment. In a block of raw HTML, backticks are
+same line does not start a comment. A fence can interrupt a paragraph containing
+an unfinished inline comment. A comment starting a block instead keeps fence
+markers literal until that comment closes. In a block of raw HTML, backticks are
 literal. A fence marker inside a block such as `<div>` stays literal through the
 next blank line. A complete tag such as `<span>` on its own line after a blank
 line also starts a block. Inline text after the tag leaves the following fence
