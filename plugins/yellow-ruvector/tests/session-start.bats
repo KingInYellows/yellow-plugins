@@ -729,6 +729,28 @@ SH
   jq -e '.results[0].content == "fresh"' "$RECALL_CACHE"
 }
 
+@test "a fast refresh publishes even while the launcher records the install lease" {
+  export MOCK_BIN _RUVECTOR_LEASE="$MOCK_BIN/lease.$$"
+  # Exercise the real parent-side lease call with a delayed write. Wait
+  # for the detached worker to finish before letting the parent continue.
+  cat > "$MOCK_BIN/slow-lease" <<'SH'
+ps() {
+  for i in $(seq 1 100); do
+    if ! kill -0 "$4" 2>/dev/null; then
+      touch "$MOCK_BIN/finished"
+      return 0
+    fi
+    sleep 0.02
+  done
+}
+SH
+  make_recall_stub fresh 0.9
+  BASH_ENV="$MOCK_BIN/slow-lease" run run_hook_and_wait_for_refresh '{}'
+  [ "$status" -eq 0 ]
+  [ -e "$MOCK_BIN/finished" ]
+  jq -e '.results[0].content == "fresh"' "$RECALL_CACHE"
+}
+
 @test "a portable watcher cannot keep the launch lock from a fast publisher" {
   command -v flock >/dev/null || skip "flock unavailable"
   export MOCK_BIN RECALL_STAMP RUVECTOR_RECALL_REFRESH_SECS=1

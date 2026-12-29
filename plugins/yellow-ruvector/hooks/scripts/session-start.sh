@@ -324,7 +324,6 @@ launch_refresh() {
   (
     # Keep only the stamp (fd 8) during recall. Reacquire the publication
     # lock after the CLI returns and hold it through the cache rename.
-    exec 7<&-
     # A checkout-root TMPDIR would make every watchdog change the
     # observed parent between snapshots, even on an ordinary store write.
     _RUVECTOR_WATCH_DIR=$RECALL_DIR
@@ -363,10 +362,15 @@ if [ -n "$RECALL_CACHE" ] && [ ! -L "$RECALL_DIR" ] && mkdir -p "$RECALL_DIR" 2>
    && lock_refresh; then
   # Never queue SessionStart behind a publisher. Recheck the interval
   # under the lock and pin this exact stamp before forking the worker.
-  if refresh_due && write_refresh_stamp; then
-    launch_refresh 8< "$RECALL_STAMP"
+  if refresh_due && write_refresh_stamp && { exec 8< "$RECALL_STAMP"; } 2>/dev/null; then
+    # A fast worker can finish before its install lease is recorded.
+    # Keep the stamp pinned, but let the worker take the lock immediately.
+    unlock_refresh
+    launch_refresh
+    exec 8<&-
+  else
+    unlock_refresh
   fi
-  unlock_refresh
 fi
 
 # Recall is additionalContext. Provenance, if any, stays on systemMessage.
