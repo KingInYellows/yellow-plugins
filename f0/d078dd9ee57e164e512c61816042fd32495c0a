@@ -1,0 +1,49 @@
+plugins/yellow-goal/src/errors.ts
+  s_ae18228b2a0562::t_f72ada3995dcb5 141-143,145,161-173
+plugins/yellow-goal/tests/provider-protocol.test.ts
+  s_ae18228b2a0562::t_59bceb987ac995 1697-1712,1718-1722,1726-1728
+  s_ae18228b2a0562::t_2c5b9fc595abc7 1723-1725,1729-1737
+  s_ae18228b2a0562::t_f72ada3995dcb5 1713-1717
+.changeset/goal-next-line-status.md
+  s_ae18228b2a0562::t_2379bea1ff5a02 10-11
+plugins/yellow-goal/src/provider-protocol.ts
+  s_ae18228b2a0562::t_2c5b9fc595abc7 1331-1334,1337-1342,1372
+  s_ae18228b2a0562::t_f72ada3995dcb5 8,1335-1336,1369-1370,1373-1375
+docs/solutions/logic-errors/goal-report-errors-after-spawn.md
+  s_ae18228b2a0562::t_2379bea1ff5a02 37-43
+plugins/yellow-goal/CLAUDE.md
+  s_ae18228b2a0562::t_2379bea1ff5a02 94-97
+plugins/yellow-goal/README.md
+  s_ae18228b2a0562::t_824d8906da9a33 61-63
+plugins/yellow-goal/tests/runtime-protocol.test.ts
+  s_ae18228b2a0562::t_59bceb987ac995 946,951,956,961-976
+  s_2214a94ab61f6f::t_3d02b15ef76990 977-978
+plugins/yellow-goal/dist/errors.js
+  s_ae18228b2a0562::t_2861bf0ca9fa05 5,77-79,81,97-107
+plugins/yellow-goal/dist/provider-protocol.js
+  s_ae18228b2a0562::t_c85835132a21e1 995-1002,1022-1023,1025-1028
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f0d078dd9ee57e164e512c61816042fd32495c0a",
+  "prompts": {},
+  "sessions": {
+    "s_2214a94ab61f6f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bfb8-cef6-7261-8ed9-3863e0badd49",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    },
+    "s_ae18228b2a0562": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0a8-1367-7c50-8cfb-1eb58dbe18b9",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
