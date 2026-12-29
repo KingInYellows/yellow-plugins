@@ -56,19 +56,22 @@ relation and suppression instructions such as `Related to ENG-123` or
 `Ignore ENG-123`. The same check applies to ambiguous text such as
 `fix: ENG-123`, examples and attribution trailers. The rejection check looks
 through common inline tags, formatting and line breaks. It checks Markdown link
-labels and destinations, including named references to Linear issues. A Linear
-issue URL anywhere after a linking word in the same paragraph can trigger a
-stop, even if it was meant as context. Put unrelated links in a separate
-paragraph and check the stored message. A closing fence can have trailing spaces
-or tabs. A nonbreaking space can leave the line inside the example. Only the
-literal approved line can pass. Open fences, HTML comments, raw text,
-declarations, processing instructions and CDATA can hide that line. In ordinary
-prose, `<!--` within a closed inline code span on the same line does not start a
-comment. In a block of raw HTML, backticks are literal. A fence marker inside a
-block such as `<div>` stays literal through the next blank line. Close comments
-on the same line there, or move examples into a fenced block. An ID alone in
-ordinary prose can remain. This check cannot predict every way an external
-service might link an issue.
+labels and destinations, including named references to Linear issues. In
+`Closes [the [login] bug][ticket]`, the definition of `ticket` determines the
+destination even with brackets in the link text. A Linear issue URL anywhere
+after a linking word in the same paragraph can trigger a stop, even if it was
+meant as context. Put unrelated links in a separate paragraph and check the
+stored message. A closing fence can have trailing spaces or tabs. A nonbreaking
+space can leave the line inside the example. Only the literal approved line can
+pass. Open fences, HTML comments, raw text, declarations, processing
+instructions and CDATA can hide that line. In ordinary prose, `<!--` within a
+closed inline code span on the same line does not start a comment. In a block of
+raw HTML, backticks are literal. A fence marker inside a block such as `<div>`
+stays literal through the next blank line. A nested `<pre>` can keep the
+directive inside an example even across a blank line. Close the example before
+the approved line. Close comments on the same line in raw blocks, or move
+examples into a fenced block. An ID alone in ordinary prose can remain. This
+check cannot predict every way an external service might link an issue.
 
 ## Check the message Git actually saved
 

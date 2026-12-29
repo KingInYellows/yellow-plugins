@@ -167,6 +167,24 @@ describe('the submit option and message contract', () => {
       ).toBe(visible);
   });
 
+  it('keeps the approved line outside examples nested in raw HTML', () => {
+    const line = 'Closes ENG-123';
+    for (const [before, visible] of [
+      ['<div>\n<pre>', false],
+      ['<div>\n  <PRE class="sample">\n\nexample', false],
+      ['<div><pre>sample', false],
+      ['<details>\n<textarea>', false],
+      ['<div>\n<pre>\n<!-- </pre> -->', false],
+      ['<div>\n<pre>\n~~~\n</pre>\n</div>', true],
+      ['<div><pre>sample</pre></div>', true],
+      ['<div>\n<!-- <pre> -->\n</div>', true],
+    ] as const)
+      expect(
+        matchesMessage('fix: login\n\n' + before + '\n' + line, line),
+        before
+      ).toBe(visible);
+  });
+
   it('requires the final directive outside HTML examples and comments', () => {
     for (const [before, visible] of [
       ['<!-- draft', false],
@@ -271,6 +289,32 @@ describe('the submit option and message contract', () => {
         matchesMessage(body + '\n\nCloses AB-1', 'Closes AB-1'),
         example
       ).toBe(false);
+    }
+  });
+
+  it('resolves the reference after balanced link text', () => {
+    const definitions =
+      '\n\n[ticket]: https://linear.app/work/issue/OPS-77\n[manual]: https://example.org';
+    for (const text of [
+      'the [login] bug',
+      'a [b [c]] d',
+      'escaped \\] bracket',
+      'two\n[lines]',
+    ]) {
+      const start = 'feat: login\n\nCloses [' + text + ']';
+      const body = start + '[TICKET]' + definitions;
+      expect(matchesMessage(body, null), text).toBe(false);
+      expect(
+        matchesMessage(body + '\n\nCloses AB-1', 'Closes AB-1'),
+        text
+      ).toBe(false);
+      expect(matchesMessage(start + '[manual]' + definitions, null), text).toBe(
+        true
+      );
+      expect(
+        matchesMessage(start + '(https://example.org)' + definitions, null),
+        text
+      ).toBe(true);
     }
   });
 

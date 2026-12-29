@@ -51,10 +51,31 @@ const DEFINITION = new RegExp(
     .source + issueUrl,
   'gim'
 );
-const REFERENCE = new RegExp(
-  verb + /[\s:]+\[([^[\]]+)\](?:\[([^[\]]*)\])?(?!\()/.source,
-  'gi'
-);
+const REFERENCE = new RegExp(verb + /[\s:]+\[/.source, 'gi');
+
+// A full reference can have nested brackets in its link text. Pair them
+// once so repeated linking words never rescan the same long suffix.
+function bracketPairs(text) {
+  const ends = new Map();
+  const stack = [];
+  for (const token of text.matchAll(/\\.|[[\]]/g)) {
+    if (token[0] === '[') stack.push(token.index);
+    else if (token[0] === ']' && stack.length)
+      ends.set(stack.pop(), token.index);
+  }
+  return ends;
+}
+
+function referenceLabel(text, ends, open) {
+  const end = ends.get(open);
+  if (end === undefined || text[end + 1] === '(') return '';
+  // An explicit ID overrides the displayed text. Empty brackets use
+  // the same label as a shortcut reference.
+  const explicit = ends.get(end + 1);
+  const label = /\[([^[\]]+)\]/y;
+  label.lastIndex = explicit > end + 2 ? end + 1 : open;
+  return label.exec(text)?.[1] || '';
+}
 
 // Look up the label instead of expanding a repeated reference into its URL.
 function referencesIssue(text) {
@@ -65,8 +86,10 @@ function referencesIssue(text) {
   for (const [, label] of text.matchAll(DEFINITION))
     labels.add(normalize(label));
   if (!labels.size) return false;
-  for (const [, label, id] of text.matchAll(REFERENCE)) {
-    if (labels.has(normalize(id || label))) return true;
+  const ends = bracketPairs(text);
+  for (const intro of text.matchAll(REFERENCE)) {
+    const open = intro.index + intro[0].length - 1;
+    if (labels.has(normalize(referenceLabel(text, ends, open)))) return true;
   }
   return false;
 }
@@ -208,12 +231,31 @@ const BLOCK_TAGS = new Set(
 // cannot prove where the block ends.
 function rawBlock(previous, html, fence, line) {
   if (fence) return previous;
+  if (previous === 'block' && html) return previous;
   if (html) return html === '</pre>' ? 'tag' : '';
   if (blank(line)) return '';
-  if (previous) return previous;
+  return previous || rawStart(line);
+}
+
+function rawStart(line) {
   const tag = /^ {0,3}<\/?([a-z][a-z0-9-]*)(?:[ \t]|\/?>|$)/i.exec(line);
   if (!tag) return '';
   return BLOCK_TAGS.has(tag[1].toLowerCase()) ? 'block' : 'tag';
+}
+
+// A raw block suppresses Markdown fences, but a nested <pre> can still
+// hide the directive, even across a blank line. Consume whole tags so a
+// quoted attribute or a closed comment cannot open or close the example.
+function nestedExample(end, line) {
+  const tokens = /<!--.*?-->|<\/?[a-z](?:[^<>"']|"[^"]*"|'[^']*')*(?:>|$)/gi;
+  for (const [token] of line.matchAll(tokens)) {
+    if (token.startsWith('<!--')) continue;
+    const tag = token.toLowerCase();
+    if (end) {
+      if (tag === end) end = '';
+    } else end = htmlTerminator(tag);
+  }
+  return end;
 }
 
 // The requested line must be visible. Examples in a comment or raw HTML
@@ -225,7 +267,10 @@ function hiddenByExample(lines) {
   for (const line of lines) {
     raw = rawBlock(raw, html, fence, line);
     if (raw && commentTerminator(line, /<!--/g)) return true;
-    if (raw === 'block') continue;
+    if (raw === 'block') {
+      html = nestedExample(html, line);
+      continue;
+    }
     fence = nextFence(fence, line, html);
     if (fence) continue;
     html = nextHtmlEnd(html, line);
