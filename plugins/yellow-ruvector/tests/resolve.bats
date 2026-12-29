@@ -4,6 +4,7 @@
 # and the worktree store heal.
 
 bats_require_minimum_version 1.5.0
+load recall-stat
 
 LIB="$BATS_TEST_DIRNAME/../hooks/scripts/lib/resolve.sh"
 PLUGIN_ROOT="$BATS_TEST_DIRNAME/.."
@@ -484,20 +485,103 @@ fake_install() {
   [ $(( (end - start) / 1000000 )) -lt 900 ]
 }
 
-@test "recall keys distinguish reused inodes on BSD and skip filesystems without birth times" {
-  cat >"$STUBS/stat" <<'SH'
-#!/bin/sh
-case "$1 $2" in
-  '-c %d-%i-%w') [ "$STAT_KIND" = gnu ] || exit 1; echo '5-42--' ;;
-  '-f %d-%i-%.9FB') [ "$STAT_KIND" = bsd ] || exit 1; printf '5-42-%s\n' "$BIRTH" ;;
-  *) exit 1 ;;
-esac
-SH
-  chmod +x "$STUBS/stat"
+@test "recall keys retain the native GNU stat birth timestamp in UTC" {
+  mkdir "$WORK/été-雪"
+  store=$(cd "$WORK/été-雪" && pwd -P)
+  raw=$(LC_ALL=C TZ=UTC stat -c '%d-%i-%w' -- "$store" 2>/dev/null) || skip "no GNU stat"
+  [[ "$raw" != *-- ]] || skip "filesystem has no birth time"
+  sum=$(printf '%s' "$store" | cksum)
   . "$LIB"
-  run env PATH="$STUBS:$PATH" STAT_KIND=gnu bash -c '. "$1"; ruvector_recall_key "$2"' _ "$LIB" "$WORK"
+  for locale in C C.UTF-8; do
+    LC_ALL=$locale run ruvector_recall_key "$store"
+    [ "$status" -eq 0 ]
+    [ "$output" = "v2-${raw//[ :+]/-}-${sum%% *}" ]
+  done
+}
+
+@test "recall keys distinguish reused device and inode one nanosecond apart on GNU and BSD" {
+  . "$LIB"
+  stub_recall_stat "$STUBS"
+  export PATH="$STUBS:$PATH" STAT_KIND
+  store=$(cd "$WORK" && pwd -P)
+  for STAT_KIND in gnu bsd; do
+    if [ "$STAT_KIND" = gnu ]; then
+      birth='5-42-2000-01-01 00:00:00.12345678' zone=' +0000'
+    else
+      birth='5-42-946684800.12345678' zone=''
+    fi
+    one=$(STAT_IDENTITY="${birth}1$zone" ruvector_recall_key "$store")
+    two=$(STAT_IDENTITY="${birth}2$zone" ruvector_recall_key "$store")
+    [ -n "$one" ] && [ -n "$two" ] && [ "$one" != "$two" ]
+  done
+}
+
+@test "recall keys refuse links, non-directories and missing paths even with a valid stat answer" {
+  . "$LIB"
+  stub_recall_stat "$STUBS"
+  export PATH="$STUBS:$PATH" STAT_KIND=gnu STAT_IDENTITY='5-42-2000-01-01 00:00:00.123456789 +0000'
+  store=$(cd "$WORK" && pwd -P)
+  ln -s "$store" "$store/link"
+  touch "$store/file"
+  for target in link link/ link/. file absent; do
+    run ruvector_recall_key "$store/$target"
+    [ "$status" -ne 0 ]
+    [ -z "$output" ]
+  done
+}
+
+@test "recall keys require a complete birth timestamp" {
+  . "$LIB"
+  stub_recall_stat "$STUBS"
+  export PATH="$STUBS:$PATH" STAT_KIND=gnu STAT_IDENTITY
+  store=$(cd "$WORK" && pwd -P)
+  for STAT_IDENTITY in '5-42--' '5-42-2000-- 11:.123456789 +0000' '5-42-2000-01-01 00:00:00.123 +0000'; do
+    run ruvector_recall_key "$store"
+    [ "$status" -ne 0 ]
+    [ -z "$output" ]
+  done
+  STAT_KIND=bsd STAT_IDENTITY='5-42-0.000000000'
+  run ruvector_recall_key "$store"
   [ "$status" -ne 0 ]
-  one=$(PATH="$STUBS:$PATH" STAT_KIND=bsd BIRTH=123.123456781 ruvector_recall_key "$WORK")
-  two=$(PATH="$STUBS:$PATH" STAT_KIND=bsd BIRTH=123.123456782 ruvector_recall_key "$WORK")
-  [ "$one" != "$two" ]
+  [ -z "$output" ]
+}
+
+@test "recall keys reject out-of-range GNU birth time fields" {
+  . "$LIB"
+  stub_recall_stat "$STUBS"
+  export PATH="$STUBS:$PATH" STAT_KIND=gnu STAT_IDENTITY
+  store=$(cd "$WORK" && pwd -P)
+  for fields in '99-99 60:00:00' '00-01 00:00:00' '13-01 00:00:00' '01-00 00:00:00' \
+    '01-32 00:00:00' '01-01 24:00:00' '01-01 23:60:00' '01-01 23:59:60'; do
+    STAT_IDENTITY="5-42-2000-$fields.123456789 +0000"
+    run ruvector_recall_key "$store"
+    [ "$status" -ne 0 ]
+    [ -z "$output" ]
+  done
+}
+
+@test "recall keys require a 32-bit checksum and the exact path byte count" {
+  . "$LIB"
+  stub_recall_stat "$STUBS"
+  export PATH="$STUBS:$PATH" STAT_KIND=gnu STAT_IDENTITY='5-42-2000-12-31 23:59:59.123456789 +0000'
+  store=$(cd "$WORK" && pwd -P)
+  bytes=$(printf '%s' "$store" | wc -c | tr -d ' ')
+  cat >"$STUBS/cksum" <<'SH'
+#!/bin/sh
+cat >/dev/null
+printf '%s\n' "$STUB_SUM"
+SH
+  chmod +x "$STUBS/cksum"
+  export STUB_SUM
+  for STUB_SUM in '' '123456 0' "123456 $((bytes + 1))" "4294967296 $bytes"; do
+    run ruvector_recall_key "$store"
+    [ "$status" -ne 0 ]
+    [ -z "$output" ]
+  done
+  for crc in 0 4294967295; do
+    STUB_SUM="$crc $bytes"
+    run ruvector_recall_key "$store"
+    [ "$status" -eq 0 ]
+    [ "$output" = "v2-5-42-2000-12-31-23-59-59.123456789--0000-$crc" ]
+  done
 }

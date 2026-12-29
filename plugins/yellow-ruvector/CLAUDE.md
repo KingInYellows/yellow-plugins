@@ -99,8 +99,8 @@ ruvector.
   background refresh into `hookSpecificOutput.additionalContext` and triggers a
   detached `hooks recall` refresh for the next session; the co-edit hooks
   (`pre-tool-use.sh`, `post-tool-use.sh`) use jq only. Every hook prints dual-client allow JSON.
-  Operator warnings stay on `systemMessage`. **No hook writes
-  `.ruvector/intelligence.json`** — memories come only from MCP
+  Embedder warnings use `systemMessage`. Cache diagnostics go to stderr.
+  **No hook writes `.ruvector/intelligence.json`** — memories come only from MCP
   `hooks_remember`. Do not re-add `hooks post-edit` / `post-command`: each
   writes a near-empty hash-embedded memory that stamps a fresh store
   hash/64d (ADR-210), and their co-edit tracking never worked (ruvector's
@@ -175,18 +175,28 @@ progress.
   detached job saved at the previous session start
   (`<plugin data>/recall/<key>.json`, never in the worktree; keyed by physical
   store path and stable store directory identity — `dev`, `inode`, and birth
-  time — so a replaced store at the same path never reads the
-  previous store's memories or refresh stamp, while ordinary writes inside
+  time — so a change to any field invalidates both cached memories and
+  the refresh stamp, while ordinary writes inside
   `.ruvector/` preserve cache hits; one JSON document, a regular file under
   64 KB, never a symlink): results scoring at least `RUVECTOR_RECALL_MIN_SCORE`
   (0.3), one `- [type] content` bullet each, at most 1,500 bytes, so the fenced
   block stays under the 2 KB SessionStart budget; nothing when none pass.
-  Filesystems without a usable birth timestamp skip cached recall.
+  GNU `stat` supplies the UTC birth time with nine fractional digits.
+  BSD `stat` supplies fractional epoch seconds. The two formats and
+  different device IDs after a remount get separate cache and refresh
+  files. The hook leaves earlier files intact. After store and plugin data
+  validation, each key lookup gives each `stat` or `cksum` call 0.2 s
+  before termination. If the initial lookup fails, the hook skips cached
+  recall and refresh and prints one fixed line to stderr. Provenance
+  warnings still reach the operator.
   For an identifiable store, the hook starts the next
   `hooks recall --top-k 5` in a detached job (bounded by
   `RUVECTOR_RECALL_REFRESH_SECS`, 30; 0.3.3 recall loads the ONNX model,
-  1.2–2.1s warm), which replaces the cache atomically only with a recall
-  object. No refresh within `RUVECTOR_RECALL_REFRESH_GAP` (60) seconds of
+  1.2–2.1s warm). Before replacing the cache atomically, the worker checks
+  that the result is a recall object and the project's `.ruvector` still
+  resolves to the original directory with the same key. On failure it
+  preserves the prior cache and the refresh stamp. No refresh within
+  `RUVECTOR_RECALL_REFRESH_GAP` (60) seconds of
   the last one (the `.refresh` stamp beside the cache), and none until
   prewarm has verified the ONNX model, so the two never download it
   concurrently (always run when the env selects hash). A project's first

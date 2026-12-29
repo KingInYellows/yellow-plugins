@@ -92,7 +92,14 @@ here — `PROVENANCE: MISMATCH` / `UNSTAMPED` prints the remediation block.
   more, as plain bullets, under 2 KB) as untrusted reference context, then
   refreshes it in the background for the next session. The session start
   never waits for the model load. Set `RUVECTOR_RECALL_MIN_SCORE` (0-1) to
-  move the floor.
+  move the floor. Ordinary writes keep the cache warm. A replacement store,
+  a remount with a new device ID, or switching between GNU and BSD `stat`
+  can leave the first session without cached results. Each new key gets its
+  own refresh. If the store changes during that refresh, the hook discards
+  the result. If the initial key lookup fails for a validated store, the
+  hook skips both steps and logs `store identity unavailable` once on
+  stderr. Check that `stat` reports a birth time and `cksum` works.
+  Clearing the cache won't restore missing filesystem metadata.
 - **MCP integration:** ruvector runs as a stdio MCP server, discovered via
   ToolSearch. `scripts/start-ruvector.sh` starts it from the git toplevel, so
   sessions launched from a subdirectory or a new worktree use the project

@@ -47,8 +47,8 @@ coedit_prune_sessions "$PROJECT_DIR"
 # root so a subdirectory session reads <root>/.ruvector.
 cd "$PROJECT_DIR" 2>/dev/null || json_exit "cannot cd to project root; skipping session-start"
 
-# Budget inside the 6s SessionStart watchdog: a 0.2s provenance parse and a
-# 0.2s cache read, each with a --kill-after=0.1 escalation. The semantic
+# Budget inside the 6s SessionStart watchdog: 0.2s each for provenance,
+# each recall key utility and the cache read. The semantic
 # recall runs in a detached job (below), never on this path. See
 # ruvector_probe_timeout for why BusyBox/non-GNU timeout is skipped; without
 # one (stock macOS), run_budgeted bounds every call with its portable
@@ -158,7 +158,10 @@ recall_paths() {
   : "${CLAUDE_PLUGIN_ROOT:=$RUVECTOR_PLUGIN_ROOT}"
   export CLAUDE_PLUGIN_ROOT
   yellow_ruvector_validate_paths --data-only >/dev/null 2>&1 || return 1
-  key=$(ruvector_recall_key "$STORE_DIR") || return 1
+  key=$(ruvector_recall_key "$STORE_DIR" .ruvector 2>/dev/null) || {
+    printf '%s\n' '[ruvector] store identity unavailable, skipping cached recall and refresh' >&2
+    return 1
+  }
   RECALL_DIR="${RUVECTOR_DATA}/recall"
   RECALL_CACHE="${RECALL_DIR}/${key}.json"
   RECALL_STAMP="${RECALL_DIR}/${key}.refresh"
@@ -234,6 +237,10 @@ if [ -n "$RECALL_CACHE" ] && [ ! -L "$RECALL_DIR" ] && mkdir -p "$RECALL_DIR" 2>
             | {type, content, score}]}
       else error("not a recall") end' 2>/dev/null) || exit 0
     [ -n "$out" ] || exit 0
+    # A remount, replacement or retargeted worktree link during recall
+    # could otherwise put another store's memories under the original key.
+    key=$(ruvector_recall_key "$STORE_DIR" .ruvector) || exit 0
+    [ "$RECALL_CACHE" = "$RECALL_DIR/$key.json" ] || exit 0
     printf '%s\n' "$out" | coedit_write_atomic "$RECALL_CACHE"
   ) </dev/null >/dev/null 2>&1 &
   # Lease the install for the job, so a prune cannot remove it mid-recall.
