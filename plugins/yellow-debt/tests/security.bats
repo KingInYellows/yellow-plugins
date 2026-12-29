@@ -1069,7 +1069,11 @@ MV
   [ "$status" -eq 4 ]
   [[ "$stderr" == *'could not be put back'* && "$stderr" != *'Nothing was deleted'* ]]
   [ "$(cat todos/debt/001-pending-high-one.md)" = new ]
-  grep -q '^note$' todos/debt/.debt-delete.*/001-pending-high-one.md
+  local held=(todos/debt/.debt-delete.*/001-pending-high-one.md)
+  [ "${#held[@]}" -eq 1 ]
+  [[ "$stderr" == *"Its content is in ${held[0]}"* ]]
+  [[ "$stderr" == *"Move them back from ${held[0]%/*} by hand."* ]]
+  grep -q '^note$' "${held[0]}"
   [ -f todos/debt/002-pending-high-two.md ]
   grep -q 'AUDIT_STOPPED' "$PLUGIN_ROOT/agents/synthesis/audit-synthesizer.md"
   grep -q 'AUDIT_STOPPED' "$PLUGIN_ROOT/commands/debt/audit.md"
