@@ -278,10 +278,11 @@ rl_write_state() {
 }
 
 # The first .fresh markers were creation times. A reopen instead records
-# the last exported closure and how many physical lines already belong to
-# history. Readers always fold the whole log. Only yield uses the offset.
+# the last closure, how many physical lines already belong to history
+# and, when available, that archive's digest. Only yield uses the offset.
 RL_WINDOW=''
 RL_START=0
+RL_WINDOW_DIGEST=''
 RL_CLOSURE_RE='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
 rl_marker_line() {
   local line extra=''
@@ -354,18 +355,19 @@ rl_check_length() {
 
 rl_read_window() {
   local marker="$1" kind='' line prefix="${1%.fresh}"
-  RL_WINDOW='' RL_START=0
+  RL_WINDOW='' RL_START=0 RL_WINDOW_DIGEST=''
   rl_check_length "$prefix" "${2:-}" || return 1
   rl_regular_or_absent "$marker" || return 1
   [ -f "$marker" ] || return 0
   line=$(rl_marker_line "$marker") || return 1
-  read -r kind RL_WINDOW RL_START <<<"$line" || return 1
-  if [[ "$kind" =~ ^[0-9]+$ ]] && [ -z "$RL_WINDOW$RL_START" ]; then
+  read -r kind RL_WINDOW RL_START RL_WINDOW_DIGEST <<<"$line" || return 1
+  if [[ "$kind" =~ ^[0-9]+$ ]] && [ -z "$RL_WINDOW$RL_START$RL_WINDOW_DIGEST" ]; then
     RL_START=0
     return 0
   fi
   [ "$kind" = after ] && [[ "$RL_WINDOW" =~ $RL_CLOSURE_RE ]] &&
     [[ "$RL_START" =~ ^(0|[1-9][0-9]{0,14})$ ]] || return 1
+  [ -z "$RL_WINDOW_DIGEST" ] || rl_is_sha256 "$RL_WINDOW_DIGEST" || return 1
   rl_check_minimum "$prefix" -l "$RL_START"
 }
 
@@ -507,18 +509,25 @@ rl_check_receipts() {
       return 1
     fi
   done
-  if [ -n "$ledger" ] && [ -n "$RL_WINDOW" ] && [ "$RL_WINDOW" != "$at" ]; then
-    rl_check_snapshot "$archive/$pr-${RL_WINDOW//[-:]/}.json" "$pr" "$RL_WINDOW" "$ledger" || return 1
+  # When both markers name the same closure (interrupted reopen or
+  # triage-only export), the new marker must not override the old digest.
+  if [ -n "$ledger" ] && [ -n "$RL_WINDOW" ]; then
+    rl_finish_export "$archive" "$pr" "$RL_WINDOW" "$ledger" "$RL_WINDOW_DIGEST" inspect || return 1
   fi
   if [ -n "$at" ]; then
     rl_finish_export "$archive" "$pr" "$at" "$ledger" "$digest" "$action" || return 1
   fi
-  printf '%s' "$at"
+  if [ "$action" = reopen ]; then
+    printf '%s' "$at${digest:+ $digest}"
+  else
+    printf '%s' "$at"
+  fi
 }
 
 rl_reopen_yield() {
-  local dir="$1" pr="$2" at lines=0
-  at=$(rl_check_receipts "$dir" "$pr" "$dir/$pr.jsonl") && [ -n "$at" ] || return 1
+  local dir="$1" pr="$2" marker at digest lines=0
+  marker=$(rl_check_receipts "$dir" "$pr" "$dir/$pr.jsonl" reopen) || return 1
+  read -r at digest <<<"$marker" && [ -n "$at" ] || return 1
   if [ -f "$dir/$pr.jsonl" ]; then
     # Count a complete final row even if the writer lost its newline.
     rl_repair_tail "$dir/$pr.jsonl" || return 1
@@ -527,16 +536,19 @@ rl_reopen_yield() {
   fi
   # No append is allowed until both steps succeed. A retry after a failed
   # unlink sees the same offset. Never delete the ledger or its sidecars.
-  rl_atomic_write "$dir/$pr.fresh" "after $at $lines"$'\n' || return 1
+  rl_atomic_write "$dir/$pr.fresh" "after $at $lines${digest:+ $digest}"$'\n' || return 1
   rm -f -- "$dir/$pr.exported" || return 1
-  RL_WINDOW=$at RL_START=$lines
+  RL_WINDOW=$at RL_START=$lines RL_WINDOW_DIGEST=$digest
 }
 
 # Prune commits its tombstone before deleting the log. Only when the
 # log is gone can a retry retire its sidecars without re-counting it.
 rl_pruned() {
+  local record
   [ -f "$1/$2.closed" ] && [ ! -L "$1/$2.closed" ] &&
-    [ ! -e "$1/$2.jsonl" ] && [ ! -L "$1/$2.jsonl" ]
+    [ ! -e "$1/$2.jsonl" ] && [ ! -L "$1/$2.jsonl" ] || return 1
+  record=$(rl_marker_line "$1/$2.closed") || return 1
+  [[ "$record" =~ ^(CLOSED|MERGED)\ [0-9]+$ ]]
 }
 
 rl_clear_pruned_markers() {

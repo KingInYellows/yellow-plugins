@@ -32,21 +32,26 @@ answers two questions under the same PR lock.
    A single summary fails on a short log, invalid marker or unexpected file
    type. A directory or a dangling link still counts as evidence at a log, cache
    or marker path. `summary --all` reports that PR as `null`. Only a complete
-   creation timestamp can stand alone without implying retained history.
-   If the log and cache both roll back together, the earlier boundary
-   cannot detect loss of later findings. Always restore a consistent backup.
-   The merge-readiness check asks for a summary even when only the reopen
-   or export marker remains. It reports an unknown ledger if that check
-   fails. Only a successful empty result can clear a marker with no log or
-   cache, as after an explicit prune. Missing closure archives also block
-   summaries, including a cached zero. You can still use `fold` to inspect
+   creation timestamp can stand alone without implying retained history. If the
+   log and cache both roll back together, the earlier boundary cannot detect
+   loss of later findings. Always restore a consistent backup. The
+   merge-readiness check asks for a summary even when only the reopen or export
+   marker remains. It reports an unknown ledger if that check fails. Only a
+   successful empty result can clear a marker with no log or cache, as after an
+   explicit prune. Only a complete `CLOSED <epoch>` or `MERGED <epoch>` record
+   and an absent log establish a completed prune. A missing archive named by
+   `.fresh` or `.exported` blocks summaries, including a cached zero. Older
+   closures have no inventory once both markers advance. Check those archives
+   against your backup before pruning. You can still use `fold` to inspect
    findings in a retained log while restoring the archive.
+
 2. What belongs in this closure's yield? When a writer confirms a live `OPEN`
-   after export, record the previous `closedAt` and the number of existing lines
-   in `.fresh`. Only later observations contribute IDs and reviewers.
-   Deduplicate each reviewer per ID in this period. Use the lifetime fold for
-   final state and count rework only for contributing findings with a new
-   `applied` or `fixed` transition.
+   after export, record the previous `closedAt`, the number of existing lines
+   and the available archive checksum in `.fresh`. Older boundaries without a
+   checksum still require a valid snapshot. Only later observations contribute
+   IDs and reviewers. Deduplicate each reviewer per ID in this period. Use the
+   lifetime fold for final state and count rework only for contributing findings
+   with a new `applied` or `fixed` transition.
 
 Line counts follow append order even when timestamps tie. An observation can
 merge with an existing open ID without writing a new transition, so folding only
@@ -64,64 +69,62 @@ the closure was never recorded.
 ## Keep interruptions recoverable
 
 - Stage the count file as `.json.pending` outside the rollup's filename pattern.
-  Commit `.exported` with the closure time, the SHA-256 of the exact
-  snapshot bytes including the final newline, and the retained log's byte
-  count. This count protects the first closure even if the cache goes missing
-  before the first reopen write. Earlier markers lack this length check.
-  Verify the file before renaming it. Recheck the digest while the marker
-  remains, including
-  before reopen or prune. A valid reviewer total for the same PR and
-  closure can still be the wrong snapshot. A legacy timestamp alone
-  requires an already published archive.
-- If the process stopped before writing the marker, retry
-  `export-yield` while the PR is still closed. Under
-  the PR lock, it may commit the stage only if the final file is absent and
-  the staged bytes exactly match a fresh count for the same PR, state and
-  closure. A failed retry leaves that stage intact. Prune and ordinary writers
-  still refuse an uncommitted stage. If the PR has already reopened, stop
-  writers and back up the log, markers and stage together. Confirm that
-  the stage was never committed and no published copy exists. Move only
-  that uncommitted `.json.pending` file aside with the backup, then retry
-  the write. The next export includes work since the last committed
-  boundary. If uncertain, keep the files intact for manual recovery.
-- Obtain observation and review timestamps before appending findings so
-  a failed clock leaves the log and previous review marker intact.
+  Commit `.exported` with the closure time, the SHA-256 of the exact snapshot
+  bytes including the final newline, and the retained log's byte count. This
+  count protects the first closure even if the cache goes missing before the
+  first reopen write. Earlier markers lack this length check. Verify the file
+  before renaming it. Recheck the digest while either marker references that
+  closure, including before a triage-only export or prune. A valid reviewer
+  total for the same PR and closure can still be the wrong snapshot. A legacy
+  timestamp alone requires an already published archive.
+- If the process stopped before writing the marker, retry `export-yield` while
+  the PR is still closed. Under the PR lock, it may commit the stage only if the
+  final file is absent and the staged bytes exactly match a fresh count for the
+  same PR, state and closure. A failed retry leaves that stage intact. Prune and
+  ordinary writers still refuse an uncommitted stage. If the PR has already
+  reopened, stop writers and back up the log, markers and stage together.
+  Confirm that the stage was never committed and no published copy exists. Move
+  only that uncommitted `.json.pending` file aside with the backup, then retry
+  the write. The next export includes work since the last committed boundary. If
+  uncertain, keep the files intact for manual recovery.
+- Obtain observation and review timestamps before appending findings so a failed
+  clock leaves the log and previous review marker intact.
 - Replace `.fresh` before removing `.exported`. Refuse the write if either
   operation fails. No new observations can slip into the old period.
 - A failed tool is insufficient proof of a bad record. Only a successful fold
   reporting skipped or unpaired records can allow explicit discard. Complete
   JSON without its newline gets a newline before counting records, even if the
   record is unsupported. Quarantine an unparseable final fragment before
-  deciding whether there is a sample. A fragment alone supplies no evidence
-  of a review.
+  deciding whether there is a sample. A fragment alone supplies no evidence of a
+  review.
 - Explicit prune writes the tombstone before removing the log. Remove the log
   separately so a failed unlink leaves every marker intact. Keep the export
-  receipt until the other markers are gone. A tombstone and an absent log
-  allow a retry to finish clearing leftover sidecars.
+  receipt until the other markers are gone. A tombstone and an absent log allow
+  a retry to finish clearing leftover sidecars.
 
 ## Recover a missing log or archive
 
-1. Stop writers in every worktree of this clone and save a separate copy of
-   the remaining files. Locate `yellow-review/` under
+1. Stop writers in every worktree of this clone and save a separate copy of the
+   remaining files. Locate `yellow-review/` under
    `git rev-parse --path-format=absolute --git-common-dir`. Fix a failed tool,
    permissions or disk space first. Retry without replacing files if the
    original files are intact.
 2. For a missing or short retained log, restore `findings/<PR>.jsonl` from the
    same clone and PR at the last known good point. Match its `.fresh`,
    `.reviewed`, `.pending`, `.exported`, `.state` and `.closed` sidecars to the
-   same backup, including which markers were absent. Leave the lock file
-   alone. An `after <closedAt> <N>` marker requires the original first `N`
-   rows and every later retained observation. Never reset the offset or
-   manufacture an empty log to satisfy it.
+   same backup, including which markers were absent. Leave the lock file alone.
+   An `after <closedAt> <N>` marker requires the original first `N` rows and
+   every later retained observation. Never reset the offset or manufacture an
+   empty log to satisfy it.
 3. For a missing archive, match the closure in `.exported` or `.fresh` to
-   `findings-yield/<PR>-<YYYYMMDDTHHMMSSZ>.json`. Restore its exact bytes
-   from that backup. A committed but unpublished archive instead needs its
-   matching `.json.pending` and `.exported`. Leave the rename to the retry.
-   Keep any conflicting or uncommitted file aside with the saved evidence.
-   Do not guess the counts or substitute a different closure. Without a
-   matching backup, keep the remaining evidence and stop for manual recovery.
-4. Check `review-ledger.sh fold <PR>` against the saved finding IDs and
-   pending total. Retry the failed write after a live reopen or retry
+   `findings-yield/<PR>-<YYYYMMDDTHHMMSSZ>.json`. Restore its exact bytes from
+   that backup. A committed but unpublished archive instead needs its matching
+   `.json.pending` and `.exported`. Leave the rename to the retry. Keep any
+   conflicting or uncommitted file aside with the saved evidence. Do not guess
+   the counts or substitute a different closure. Without a matching backup, keep
+   the remaining evidence and stop for manual recovery.
+4. Check `review-ledger.sh fold <PR>` against the saved finding IDs and pending
+   total. Retry the failed write after a live reopen or retry
    `export-yield <PR>` while still closed. For an intended prune, retry
    `prune <PR>` after fixing the reported failure. If the tombstone is present
    and prune already removed the log, retry cleanup without restoring the log.
@@ -129,24 +132,24 @@ the closure was never recorded.
 
 ### Upgrading an older writer
 
-Upgrade every writer sharing the clone together. An older writer may clear
-the log on reopen, or publish the count file before saving `.exported`. If the
-PR is still closed at that exact timestamp, retry `export-yield <PR>`. For a
-matching v1 or v2 archive, the retry verifies the PR, closure, state and every
-count against the retained log before restoring just the marker. A newer
-ledger or an advanced window rules out this repair. A reused timestamp has
-only one archive name. A different snapshot cannot replace it.
+Upgrade every writer sharing the clone together. An older writer may clear the
+log on reopen, or publish the count file before saving `.exported`. If the PR is
+still closed at that exact timestamp, retry `export-yield <PR>`. For a matching
+v1 or v2 archive, the retry verifies the PR, closure, state and every count
+against the retained log before restoring just the marker. A newer ledger or an
+advanced window rules out this repair. A reused timestamp has only one archive
+name. A different snapshot cannot replace it.
 
-After reopening, a matching unmarked v2 file can be ambiguous. This includes
-the first archive of a nonempty ledger that predates `.fresh`. An older
-writer could publish that archive and then fail to save the marker. A
-completed prune or reset may also have left identical counts. A newer log, review
-or creation marker rules out that old file. Tied times cannot prove a
-boundary. If the command reports an unmarked match, preserve both copies.
-Restore a backup taken after a successful export with the matching log and
-`.exported` for that closure, or a verified post-reset backup with its own
-creation marker and records. Then retry the write. If neither is available,
-stop for manual recovery. Copying timestamps alone cannot repair the ledger.
+After reopening, a matching unmarked v2 file can be ambiguous. This includes the
+first archive of a nonempty ledger that predates `.fresh`. An older writer could
+publish that archive and then fail to save the marker. A completed prune or
+reset may also have left identical counts. A newer log, review or creation
+marker rules out that old file. Tied times cannot prove a boundary. If the
+command reports an unmarked match, preserve both copies. Restore a backup taken
+after a successful export with the matching log and `.exported` for that
+closure, or a verified post-reset backup with its own creation marker and
+records. Then retry the write. If neither is available, stop for manual
+recovery. Copying timestamps alone cannot repair the ledger.
 
 ## Verify
 

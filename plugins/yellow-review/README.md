@@ -535,9 +535,13 @@ cannot use an uncommitted file to authorize deletion.
 
 Even a readable log may be missing rows from an earlier closure. The
 summary checks the retained line count, the last recorded byte count and
-the required closure archives. Tail repair stops if removing a partial row
-would shorten retained history. A malformed marker, directory, dangling
-link or missing archive makes the merge check report an unknown ledger.
+the archives named by the current export and reopen markers. New reopen
+markers keep the export checksum. Older archives without a marker need
+a separate comparison with a backup before pruning. Tail repair stops
+if removing a partial row would shorten retained history. A malformed
+marker, directory, dangling link or missing required archive makes the
+merge check report an unknown ledger. Only a complete prune record can
+retire retained evidence when the log is gone.
 Use `fold` to inspect an intact
 log while restoring an archive. If the log and cache both roll back to
 the last recorded boundary, later observations can be lost without detection.

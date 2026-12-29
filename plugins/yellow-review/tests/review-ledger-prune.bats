@@ -275,6 +275,35 @@ MOCK
   MOCK_GH_PR_STATE=CLOSED run -0 "$RL" prune "$LEDGER_PR"
 }
 
+@test "CLAUDE-423: a reopened ledger still verifies the last exported bytes" {
+  cp "$first" "$BATS_TEST_TMPDIR/receipt"
+  # A different set of counts can still satisfy the schema for this closure.
+  jq -c '.finding_count = 0 | .reviewers = [] | .rework = false' \
+    "$BATS_TEST_TMPDIR/receipt" >"$first"
+  run -1 "$RL" summary "$LEDGER_PR"
+  [[ "$output" == *'does not match'* ]]
+  run -1 observe "$BASE" '[]'
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" export-yield "$LEDGER_PR"
+  MOCK_GH_PR_STATE=CLOSED run -1 "$RL" prune "$LEDGER_PR" --discard-yield
+  [ -s "$prefix.jsonl" ]
+  [ ! -e "$archive" ]
+  [ ! -e "$prefix.exported" ]
+  cp "$BATS_TEST_TMPDIR/receipt" "$first"
+  run -0 "$RL" summary "$LEDGER_PR"
+  jq -e '.["12"].pending == 2' <<<"$output"
+}
+
+@test "CLAUDE-423: a legacy reopen boundary works but a damaged digest stops recovery" {
+  cut -d ' ' -f1-3 "$prefix.fresh" >"$BATS_TEST_TMPDIR/legacy"
+  printf '%s broken\n' "$(cat "$BATS_TEST_TMPDIR/legacy")" >"$prefix.fresh"
+  run -1 "$RL" summary "$LEDGER_PR"
+  cp "$BATS_TEST_TMPDIR/legacy" "$prefix.fresh"
+  run -0 "$RL" summary "$LEDGER_PR"
+  jq -e '.["12"].pending == 2' <<<"$output"
+  MOCK_GH_PR_STATE=CLOSED run -0 "$RL" export-yield "$LEDGER_PR"
+  jq -e '.finding_count == 1' "$archive"
+}
+
 @test "CLAUDE-423: an older digest-only marker still verifies its archive" {
   MOCK_GH_PR_STATE=CLOSED "$RL" export-yield "$LEDGER_PR"
   cut -d ' ' -f1,2 "$prefix.exported" >"$BATS_TEST_TMPDIR/legacy"

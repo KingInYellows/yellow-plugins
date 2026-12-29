@@ -369,10 +369,22 @@ state_body() {
   run --separate-stderr -3 "$SCRIPT" test/repo 7
   jq -e '.verdict == "unknown" and .ledger.status == "unavailable" and .unknowns == ["ledger"]' <<<"$output"
 
-  # A completed prune explicitly retires the boundary.
-  printf '1710000000\n' >"$LEDGER_DIR/7.closed"
-  run --separate-stderr -0 "$SCRIPT" test/repo 7
-  jq -e '.verdict == "ready" and .ledger.status == "none"' <<<"$output"
+  # A partial restore can leave a file without a complete prune record.
+  local bad state
+  for bad in '' '1710000000' 'CLOSED' 'OPEN 1710000000' 'MERGED bad' 'CLOSED 1 extra' $'CLOSED 1\nextra'; do
+    printf '%s\n' "$bad" >"$LEDGER_DIR/7.closed"
+    run --separate-stderr -3 "$SCRIPT" test/repo 7
+    jq -e '.verdict == "unknown" and .ledger.status == "unavailable"' <<<"$output"
+  done
+  printf 'CLOSED 1710000000' >"$LEDGER_DIR/7.closed"
+  run --separate-stderr -3 "$SCRIPT" test/repo 7
+
+  # Only a complete record from prune retires the boundary.
+  for state in CLOSED MERGED; do
+    printf '%s 1710000000\n' "$state" >"$LEDGER_DIR/7.closed"
+    run --separate-stderr -0 "$SCRIPT" test/repo 7
+    jq -e '.verdict == "ready" and .ledger.status == "none"' <<<"$output"
+  done
 }
 
 @test "an unreadable ledger is unknown, not ready" {
