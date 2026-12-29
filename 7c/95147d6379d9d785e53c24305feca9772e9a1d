@@ -1,0 +1,29 @@
+.changeset/retain-review-evidence-on-reopen.md
+  s_bf17e4f24f56a1::t_c074730c73ff67 10-12
+docs/solutions/logic-errors/review-ledger-reopen-yield.md
+  s_bf17e4f24f56a1::t_00b8a28c2b2adf 112-118
+plugins/yellow-review/CLAUDE.md
+  s_bf17e4f24f56a1::t_f054a26cba1aef 293-296
+plugins/yellow-review/README.md
+  s_bf17e4f24f56a1::t_55d1e6a4c678bd 528-538
+plugins/yellow-review/lib/review-ledger.sh
+  s_bf17e4f24f56a1::t_60727bd2d99f11 210,213-226,235-250,263,269-272,435,454-460,2354-2361
+plugins/yellow-review/tests/review-ledger.bats
+  s_bf17e4f24f56a1::t_02a7d7082cec15 902-979
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7c95147d6379d9d785e53c24305feca9772e9a1d",
+  "prompts": {},
+  "sessions": {
+    "s_bf17e4f24f56a1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c302-941b-7012-9c31-5631bd22944e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
