@@ -34,27 +34,121 @@ function lastCodeRuns(text) {
   return last;
 }
 
+// Only a complete inline link overrides a shortcut reference. Inspect the
+// original text before stripping markup that may be part of the destination.
+function bareDestination(text, start) {
+  const token = /\\[()\\]|[^\p{Cc} ()\\]+|[()\\]/uy;
+  token.lastIndex = start;
+  let depth = 0;
+  let part;
+  while ((part = token.exec(text))) {
+    if (part[0] === ')' && !depth) return start;
+    if (part[0] === ')') depth--;
+    if (part[0] === '(' && ++depth > 32) return -1;
+    start = token.lastIndex;
+  }
+  return depth ? -1 : start;
+}
+
+function destinationEnd(text, start) {
+  const space = /[ \t]*\n?[ \t]*/y;
+  space.lastIndex = start;
+  space.test(text);
+  let end = space.lastIndex;
+  if (text[end] === '<') {
+    const angle = /<(?:[^<>\\\n]|\\[^\n])*>/y;
+    angle.lastIndex = end;
+    if (!angle.test(text)) return 0;
+    end = angle.lastIndex;
+  } else end = bareDestination(text, end);
+  return Math.max(0, end);
+}
+
+function inlineLinkEnd(text, start) {
+  const end = destinationEnd(text, start);
+  if (!end) return 0;
+  // A title needs whitespace after the destination and a matching closer.
+  const close =
+    /(?:[ \t\n]+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\((?:[^()\\]|\\.)*\)))?[ \t\n]*\)/sy;
+  close.lastIndex = end;
+  return close.test(text) && !crossesBlock(text, start, close.lastIndex)
+    ? close.lastIndex
+    : 0;
+}
+
+// Only definitions at the beginning of a paragraph disappear from the
+// rendered body. A lookalike in ordinary prose can contain real tags.
+function afterDefinitions(text) {
+  const label = / {0,3}\[((?:\\.|[^[\]\\])+)\]:/y;
+  const tail =
+    /(?:[ \t\n]+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\((?:[^()\\]|\\.)*\)))?[ \t]*(?:\n|$)/sy;
+  let start = 0;
+  let match;
+  while ((match = label.exec(text)) && match[1].trim()) {
+    const end = destinationEnd(text, label.lastIndex);
+    if (match[1].length > 999) break;
+    if (end <= label.lastIndex || /\s/.test(text[end - 1])) break;
+    tail.lastIndex = end;
+    if (!tail.test(text)) break;
+    start = label.lastIndex = tail.lastIndex;
+  }
+  return start;
+}
+
+// Link text renders inline HTML. Image descriptions and link titles become
+// attributes instead. Defer applying tags until the matching ] is known.
+function scanBracket(text, tokens, value, links) {
+  if (value !== ']') {
+    links.open.push({
+      image: value === '![',
+      offset: links.tags.length,
+      start: tokens.lastIndex,
+    });
+    return;
+  }
+  const open = links.open.pop();
+  if (!open || text[tokens.lastIndex] !== '(') return;
+  if (!open.image && open.start < links.lastLink) return;
+  const end = inlineLinkEnd(text, tokens.lastIndex + 1);
+  if (!end) return;
+  if (open.image) links.tags.length = open.offset;
+  else links.lastLink = end;
+  tokens.lastIndex = end;
+}
+
+function scanInline(text, tokens, token, last, links) {
+  const [value] = token;
+  if (value[0] === '`' && last.get(value.length) > token.index) {
+    tokens.lastIndex = afterCodeSpan(text, tokens.lastIndex, value.length);
+  } else if (value[0] === '<') {
+    links.tags.push(value);
+  } else if (value === '[' || value === '![' || value === ']') {
+    scanBracket(text, tokens, value, links);
+  }
+}
+
 // Skip only closed inline spans. An unmatched run is literal text.
 // A closer inside a span cannot be escaped. Raw HTML scans comments only.
 function scanCommentsAndExamples(text, state) {
   const tokens = state
-    ? /\\[\\`<]|`+|<!--|<\/?[a-z](?:[^<>"']|"[^"]*"|'[^']*')*(?:>|$)/gi
+    ? /\\[\\`<]|`+|\\[![\]]|!?\[|\]|<!--|<\/?[a-z](?:[^<>"']|"[^"]*"|'[^']*')*(?:>|$)/gi
     : /<!--/g;
+  const links = { open: [], tags: [], lastLink: 0 };
+  tokens.lastIndex = state ? afterDefinitions(text) : 0;
   const last = lastCodeRuns(text);
   let token;
   while ((token = tokens.exec(text))) {
     const [value] = token;
     if (value === '<!--') {
       const close = text.indexOf('-->', tokens.lastIndex);
-      if (close === -1) return '-->';
+      if (close === -1) break;
       tokens.lastIndex = close + 3;
-    } else if (value[0] === '`' && last.get(value.length) > token.index) {
-      tokens.lastIndex = afterCodeSpan(text, tokens.lastIndex, value.length);
-    } else if (value[0] === '<') {
-      exampleTag(state.nested, value);
+    } else {
+      scanInline(text, tokens, token, last, links);
     }
   }
-  return '';
+  for (const tag of links.tags) exampleTag(state.nested, tag);
+  return token ? '-->' : '';
 }
 
 function afterCodeSpan(text, start, width) {
@@ -308,4 +402,4 @@ function hiddenByExample(lines) {
   return Boolean(state.fence || state.html || state.nested.length);
 }
 
-module.exports = { blank, crossesBlock, hiddenByExample };
+module.exports = { blank, crossesBlock, hiddenByExample, inlineLinkEnd };

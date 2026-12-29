@@ -89,7 +89,10 @@ does not start a comment. An example tag after prose, such as `Example: <code>`
 or `Example: <pre>`, can hide the next line. An inline `<code>` element keeps
 the directive inside the example even though Markdown continues in the same
 paragraph. The scanner follows quoted attributes and code spans across lines. A
-closing tag inside either one leaves the example open.
+closing tag inside either one leaves the example open. Link titles, image
+descriptions and reference definitions can also contain literal tags. For
+example, `[docs](/guide "</code>")` cannot close an example. The same tag in the
+visible text of a link can close it.
 
 In a standalone `<pre>` block, Markdown can resume at the first literal `</pre>`
 in an attribute. The rendered HTML still treats that text as part of the

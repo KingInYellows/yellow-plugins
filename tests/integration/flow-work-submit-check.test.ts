@@ -262,6 +262,18 @@ describe('Linear decisions and trailer placement', () => {
     ['Example: `<code>`', true],
     ['Example: <!-- <code> -->', true],
     ['Example: <codepoint>', true],
+    ['[docs](https://example.org "<code>")\n', true],
+    ['![<code>](icon.png)', true],
+    ['[docs]: /guide "<code>"\n', true],
+    ['Example: <code>[docs](url "</code>")', false],
+    ['Example: <code>![</code>](icon.png)', false],
+    ['Example: <code>\n\n[docs]: /guide "</code>"\n', false],
+    ['[<code>](url)', false],
+    ['\\[docs](url "<code>")', false],
+    ['[one [two](url)](url "<code>")', false],
+    ['[docs](url "<code>"', false],
+    ['\\![<code>](url)', false],
+    ['Prose\n[docs]: /guide "<code>"', false],
   ])('checks for an open HTML code example after %s', (example, visible) => {
     const message = `fix: login\n\n${example}\nCloses ENG-123`;
     const expected = visible ? OK : { status: 'STOP', reason: 'linear-line' };
