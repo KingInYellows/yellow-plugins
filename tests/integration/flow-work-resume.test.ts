@@ -618,7 +618,27 @@ describe('committed-steps (CLAUDE-384)', () => {
     });
   });
 
-  it.each(['', 'Reviewed-by: A <a@example.invalid>\n'])(
+  it('preserves Git evidence when the attribution also uses the legacy delimiter', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    sh('git', ['config', 'trailer.separators', 'W']);
+    commit(
+      `feat: old\n\nReviewed-byW A <a@example.invalid>\nflow-work-stepW ${PLAN}#1`,
+      'a.txt'
+    );
+    const format = '--format=%(trailers:key=Flow-Work-Step,valueonly)';
+    expect(sh('git', ['log', '-1', format]).trim()).toBe(`${PLAN}#1`);
+    expect(cli(['committed-steps', '--plan', PLAN])).toMatchObject({
+      status: 'OK',
+      steps: [1],
+    });
+  });
+
+  it.each([
+    '',
+    'Reviewed-by: A <a@example.invalid>\n',
+    'Reviewed-byW A <a@example.invalid>\n',
+    'Reviewed-by W A <a@example.invalid>\n',
+  ])(
     'reads mixed separator spellings in one trailer block with attribution %j',
     (attribution) => {
       sh('git', ['switch', '-qc', 'feat/x']);

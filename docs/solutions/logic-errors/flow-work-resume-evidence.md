@@ -29,7 +29,11 @@ compares it. For example, `W` splits the standard key but can terminate
 both steps when one paragraph mixes them with an attribution.
 
 In this case the reader selects messages containing the key and normalizes
-legacy step delimiters in memory. It passes each message to
+legacy delimiters in memory. This includes an attribution such as
+`Reviewed-byW A <a@example.invalid>`. Converting only the step would leave an
+unrecognized line beside it and Git could reject the whole paragraph. The reader
+preserves colon keys and leaves indented continuations alone. It passes each
+message to
 [`git interpret-trailers --parse --no-divider`](https://git-scm.com/docs/git-interpret-trailers)
 so Git evaluates the whole block, including attribution and continuation lines.
 A failed read or parse stops recovery without returning partial results. A

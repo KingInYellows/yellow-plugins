@@ -472,20 +472,25 @@ function scanTrailers(range, configured, cwd) {
   return { values };
 }
 
-// W splits Flow-Work-Step but can end the intact key in flow-work-stepW.
-// Normalize only those legacy delimiters in memory. Git still owns block
-// boundaries, continuation lines and trailer parsing.
+// W splits Flow-Work-Step but can end flow-work-stepW or Reviewed-byW.
+// Translate the first configured delimiter of each key in memory. Keep
+// colon keys and still-usable step delimiters intact. Git owns paragraph
+// boundaries, continuations and the final decision to accept a trailer.
+function normalizeField(field, configured, usable) {
+  if (field.endsWith(':')) return field;
+  const step = /^Flow-Work-Step[ \t]*([^ \t])/i.exec(field);
+  if (step && usable.includes(step[1])) return field;
+  for (let i = 0; i < field.length; i++) {
+    if (!configured.includes(field[i])) continue;
+    if (!i || usable.includes(field[i])) return field;
+    return field.slice(0, i) + ':' + field.slice(i + 1);
+  }
+  return field;
+}
+
 function parseStepBlock(message, configured, usable, cwd) {
-  const input = message.replace(
-    /^(Flow-Work-Step)[ \t]*([^ \t:])/gim,
-    (line, key, sep) => {
-      if (
-        !configured.includes(sep) ||
-        [...key].some((c) => configured.includes(c))
-      )
-        return line;
-      return key + ':';
-    }
+  const input = message.replace(/^[a-z0-9-]+[ \t]*.?/gim, (field) =>
+    normalizeField(field, configured, usable)
   );
   const parsed = run(
     'git',

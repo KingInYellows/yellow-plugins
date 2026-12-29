@@ -302,8 +302,8 @@ stops that submit unless you already chose to continue after the same error.
 
 The reader accepts the usual colon and configured Git trailer separators.
 If a separator splits any capitalization of the key, the reader converts
-legacy step delimiters in memory and lets Git parse each matching message.
-A block containing both forms can then recover both steps. A custom
+legacy delimiters in memory and lets Git parse each matching message.
+This includes attributions in the same block as the steps. A custom
 separator used only in another checkout may still be unreadable here.
 
 The default base comes from `origin/HEAD` or a fallback main or master.
