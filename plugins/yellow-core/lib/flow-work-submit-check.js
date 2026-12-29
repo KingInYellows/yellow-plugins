@@ -39,15 +39,27 @@ const linkWords = [
   .join('|')
   .replaceAll(' ', '\\s+');
 const DIRECTIVE = new RegExp(
-  `(?:^|[^a-z0-9])(?:${linkWords})` +
-    /[*_`~]*[\s:]+[*_`~[<]*(?:https?:\/\/linear\.app\/[^/\s]+\/issue\/)?/
-      .source +
+  `\\b(?:${linkWords})` +
+    /[\s:]+(?:\[\s*)?(?:https?:\/\/linear\.app\/[^/\s]+\/issue\/)?/.source +
     /[a-z][a-z0-9_]*-(?:\d|NEW\b)/.source,
   'i'
 );
 
+function hasDirective(text) {
+  // Formatting can surround individual words, a line break or a key. Only
+  // normalize for rejection. An approved line still has to match verbatim.
+  const plain = text.replace(/[*`~<>]|(?<![a-z0-9])_|_(?![a-z0-9])/gi, ' ');
+  if (DIRECTIVE.test(plain)) return true;
+  // Check the destination too, even if the label contains no issue key.
+  const links = plain.replace(
+    /\[[^[\]]*\]\(\s*(?=https?:\/\/linear\.app\/)/gi,
+    ' '
+  );
+  return links !== plain && DIRECTIVE.test(links);
+}
+
 function supportedTrailer(line) {
-  if (DIRECTIVE.test(line)) return false;
+  if (hasDirective(line)) return false;
   // smart-submit may append the steps to an existing attribution block.
   if (/^(?:Co-authored-by|Signed-off-by): \S/i.test(line)) return true;
   const match = /^Flow-Work-Step: (.+)#[1-9][0-9]{0,5}$/.exec(line);
@@ -61,16 +73,19 @@ function nextFence(fence, line) {
   return mark[1][0] === '~' || !mark[2].includes('`') ? mark[1] : '';
 }
 
+function htmlTerminator(text) {
+  const tag = /^ {0,3}<(pre|script|style|textarea)(?:[ \t>]|$)/.exec(text);
+  if (tag) return `</${tag[1]}>`;
+  if (/^ {0,3}<\?/.test(text)) return '?>';
+  if (/^ {0,3}<!\[cdata\[/.test(text)) return ']]>';
+  if (/^ {0,3}<![a-z]/.test(text)) return '>';
+  return '';
+}
+
 function nextHtmlEnd(end, line) {
   let text = line.toLowerCase();
-  if (end) {
-    const at = text.indexOf(end);
-    if (at === -1) return end;
-    text = text.slice(at + end.length);
-  }
-  const tag = /^ {0,3}<(pre|script|style|textarea)(?:[ \t>]|$)/.exec(text);
-  if (tag) {
-    const close = `</${tag[1]}>`;
+  const close = end || htmlTerminator(text);
+  if (close) {
     const at = text.indexOf(close);
     if (at === -1) return close;
     text = text.slice(at + close.length);
@@ -109,17 +124,21 @@ function withoutTrailers(lines) {
 // A misplaced or differently formatted directive cannot serve as evidence
 // for either a link or an explicit omission. Do not print it.
 function matchesDecision(lines, expected) {
-  if (expected === null) return !DIRECTIVE.test(lines.join('\n'));
+  if (expected === null) return !hasDirective(lines.join('\n'));
   // Separate subject and body. The last body line may follow prose.
   if (lines.length < 3 || !blank(lines[1]) || lines.at(-1) !== expected)
     return false;
   const before = lines.slice(0, -1);
-  return !hiddenByExample(before) && !DIRECTIVE.test(before.join('\n'));
+  return !hiddenByExample(before) && !hasDirective(before.join('\n'));
 }
 
 function matchesMessage(message, expected) {
   const text = message.replace(/\r\n/g, '\n');
   if (/[\0\r]/.test(text)) return false;
+  // Git can ignore every trailer after a cut line. Its comment prefix is
+  // configurable, so refuse the scissors marker with any prefix.
+  if (text.includes('------------------------ >8 ------------------------'))
+    return false;
   const lines = text.split('\n');
   if (!lines[0].trim()) return false;
   while (blank(lines.at(-1))) lines.pop();

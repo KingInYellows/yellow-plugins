@@ -25,9 +25,9 @@ compares a literal local branch and a full 40- or 64-digit commit ID before and
 after checking the message. The lookup uses the full local branch ref. An unborn
 branch can still resolve `HEAD^{commit}` through a tag named `HEAD`. The checker
 follows symbolic refs to the branch Git would update. An alias pointing at trunk
-fails the feature branch comparison even at the same tip. A name differing
-from trunk only in case stops on every platform, since those names may
-identify the same loose ref on a case-insensitive filesystem. Git applies its
+fails the feature branch comparison even at the same tip. A name differing from
+trunk only in case stops on every platform, since those names may identify the
+same loose ref on a case-insensitive filesystem. Git applies its
 [directory ownership settings](https://git-scm.com/docs/git-config#Documentation/git-config.txt-safedirectory).
 The operator supplies the intended trunk and repository context. The checker
 refuses the trunk, a detached checkout, an unreadable revision and Git
@@ -40,16 +40,22 @@ Only the exact provider line can satisfy a requested link. The subject and body
 need a blank separator. The link may immediately follow another body line. The
 checker refuses other
 [Linear linking words](https://linear.app/docs/github#magic-words) followed by
-an issue key or a Linear issue URL, even across line breaks. This includes relation
-and suppression instructions such as `Related to ENG-123` or `Ignore ENG-123`.
-The same check applies to ambiguous text such as `fix: ENG-123`, examples
-and attribution trailers. Emphasis, inline code and angle brackets around a
-key or URL cannot make a suspect directive count as an omission. A requested
-line inside an open fence, HTML comment or raw `pre`, `script`, `style` or
-`textarea` block also fails. An ID alone in ordinary prose can remain. This
-check cannot predict every way an external service might link an issue.
+an issue key or a Linear issue URL, even across line breaks. This includes
+relation and suppression instructions such as `Related to ENG-123` or
+`Ignore ENG-123`. The same check applies to ambiguous text such as
+`fix: ENG-123`, examples and attribution trailers. The rejection check looks
+through common inline formatting and line breaks. It checks both the label and
+destination of a simple Markdown link. Only the literal approved line can pass.
+Open fences, HTML comments, raw text, declarations, processing instructions and
+CDATA can hide that line. An ID alone in ordinary prose can remain. This check
+cannot predict every way an external service might link an issue.
 
 ## Preserve trailer placement
+
+Git can ignore trailers after its
+[scissors line](https://git-scm.com/docs/git-commit#Documentation/git-commit.txt-scissors).
+The check refuses the full scissors marker, even in a quoted example, since the
+comment prefix is configurable.
 
 Git reads the last trailer paragraph. A `Flow-Work-Step` line before the Linear
 decision can disappear from the parser even if another valid one follows it. The

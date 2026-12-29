@@ -11,6 +11,40 @@ const CHECK = resolve(
 const { matchesMessage, parseLinearLine } = require(CHECK);
 const BRANCH = 'feat/ENG-123-login';
 const LINK = 'fix: allow login\n\nCloses ENG-123';
+const PHRASES = [
+  'close',
+  'closes',
+  'closed',
+  'closing',
+  'fix',
+  'fixes',
+  'fixed',
+  'fixing',
+  'resolve',
+  'resolves',
+  'resolved',
+  'resolving',
+  'complete',
+  'completes',
+  'completed',
+  'completing',
+  'implement',
+  'implements',
+  'implemented',
+  'implementing',
+  'linear issue',
+  'ref',
+  'refs',
+  'references',
+  'toward',
+  'towards',
+  'part of',
+  'contributes to',
+  'related to',
+  'relates to',
+  'skip',
+  'ignore',
+];
 const STEPS =
   'Flow-Work-Step: plans/login.md#1\nFlow-Work-Step: plans/login.md#2';
 
@@ -98,6 +132,12 @@ describe('the submit option and message contract', () => {
       ['<TEXTAREA>\ndraft', false],
       ['<script>\nexample\n</script>', true],
       ['<style>example</style>', true],
+      ['<?xml', false],
+      ['<?xml\n?>', true],
+      ['<!DOCTYPE', false],
+      ['<!DOCTYPE html>', true],
+      ['<![CDATA[', false],
+      ['<![CDATA[\nexample\n]]>', true],
     ] as const)
       expect(
         matchesMessage(
@@ -108,54 +148,47 @@ describe('the submit option and message contract', () => {
       ).toBe(visible);
   });
 
+  it('refuses a Git scissors marker with either decision and any comment prefix', () => {
+    for (const prefix of ['#', '!', '//']) {
+      const cut =
+        prefix + ' ------------------------ >8 ------------------------';
+      const message = 'fix: example\n\n' + cut + '\n';
+      expect(matchesMessage(message + '\n' + STEPS, null)).toBe(false);
+      expect(matchesMessage(message + 'Closes ENG-123', 'Closes ENG-123')).toBe(
+        false
+      );
+    }
+  });
+
   it('checks every linking phrase, including wrapped directives', () => {
-    const phrases = [
-      'close',
-      'closes',
-      'closed',
-      'closing',
-      'fix',
-      'fixes',
-      'fixed',
-      'fixing',
-      'resolve',
-      'resolves',
-      'resolved',
-      'resolving',
-      'complete',
-      'completes',
-      'completed',
-      'completing',
-      'implement',
-      'implements',
-      'implemented',
-      'implementing',
-      'linear issue',
-      'ref',
-      'refs',
-      'references',
-      'toward',
-      'towards',
-      'part of',
-      'contributes to',
-      'related to',
-      'relates to',
-      'skip',
-      'ignore',
-    ];
-    for (const phrase of phrases) {
+    for (const phrase of PHRASES) {
       for (const separator of [' ', '\n', '\r\n  ']) {
         const wrapped = phrase.toUpperCase().replace(' ', separator);
-        const body = 'fix: login\n\nThis ' + wrapped + separator + 'OPS-77';
-        expect(matchesMessage(body, null), body).toBe(false);
-        for (const approved of ['Part of ENG-123', 'Closes ENG-123'])
-          expect(matchesMessage(body + '\n\n' + approved, approved), body).toBe(
-            false
-          );
+        for (const example of [
+          wrapped + separator + 'OPS-77',
+          wrapped + ' **' + separator + 'OPS-77**',
+          '**' +
+            wrapped.replace(separator, '**' + separator + '**') +
+            '** [label](<https://linear.app/a/issue/OPS-77>)',
+        ]) {
+          const body = 'fix: login\n\nThis ' + example;
+          expect(matchesMessage(body, null), body).toBe(false);
+          for (const approved of ['Part of ENG-123', 'Closes ENG-123'])
+            expect(
+              matchesMessage(body + '\n\n' + approved, approved),
+              body
+            ).toBe(false);
+        }
       }
     }
     expect(matchesMessage('fix: prefix ENG-123', null)).toBe(true);
     expect(matchesMessage('fix: references\nordinary prose', null)).toBe(true);
+    expect(
+      matchesMessage(
+        'fix: login\n\nCloses [the case](https://example.org)',
+        null
+      )
+    ).toBe(true);
   });
 
   it('refuses suspect or conflicting directives even when no line was requested', () => {

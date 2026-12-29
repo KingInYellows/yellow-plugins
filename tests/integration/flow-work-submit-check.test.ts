@@ -254,6 +254,9 @@ describe('Linear decisions and trailer placement', () => {
     'relates to https://linear.app/team/issue/OPS-77/example',
     'Ignore ENG-123',
     'Skip ENG-123',
+    'Closes **\nOPS-77**',
+    '**Part** of OPS-77',
+    'Closes [the bug](https://linear.app/team/issue/OPS-77/title)',
   ])('stops on an unapproved directive in a draft or commit: %s', (extra) => {
     for (const choice of [['none'], ['closes', 'ENG-123']]) {
       const suffix = choice[0] === 'none' ? '' : '\n\nCloses ENG-123';
@@ -279,6 +282,11 @@ describe('Linear decisions and trailer placement', () => {
   });
 
   it.each([
+    [
+      `fix: login\n\n# ------------------------ >8 ------------------------\nCloses ENG-123\n\n${STEPS}`,
+      'STOP',
+      '',
+    ],
     [`fix: login\n\n${STEPS}\n\nCloses ENG-123`, 'STOP', ''],
     [
       `fix: login\n\n${STEPS}\n\nCloses ENG-123\n\nFlow-Work-Step: plans/login.md#3`,

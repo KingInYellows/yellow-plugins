@@ -253,10 +253,13 @@ made in either mode. `part-of ENG-123` requires `Part of ENG-123` and
 `closes ENG-123` requires `Closes ENG-123`. Use `none` without an ID to
 require no directive, even on a branch named for an issue. IDs match
 `^[A-Z]{2,7}-[0-9]{1,6}$`. Other link phrases such as `Fixes ENG-123`
-or `Refs ENG-123` cause a stop in every mode, even in examples or with
-emphasis around the ID. Separate the subject from the body with a blank
-line. A required link occupies the last body line and may directly follow
-prose. Close any code fence or HTML comment first. Only a separate paragraph of
+or `Refs ENG-123` cause a stop in every mode, even in examples, across
+line breaks or with emphasis around individual words. An inline Markdown
+link to a Linear issue can carry a directive even if its label has no ID.
+Separate the subject from the body with a blank line. A required link
+occupies the last body line and may directly follow prose. Close code
+fences and HTML blocks first. Leave Git's scissors marker out of the
+message because it can hide later trailers. Only a separate paragraph of
 `Flow-Work-Step: plans/example.md#1`, `Co-authored-by:` or `Signed-off-by:`
 trailers may follow.
 
@@ -272,7 +275,8 @@ Use a descriptive verb such as `fix: handle UTF-8 decoding`.
 
 An `OK` result exits 0 for the snapshot checked. `STOP` exits 1 for a
 mismatch or unreadable evidence. Draft mode needs input from a pipe or
-file. An interactive terminal without redirection returns `STOP`.
+file. Close the pipe after the draft so the check can finish reading it.
+An interactive terminal without redirection returns `STOP`.
 `ERROR` exits 2 for invalid arguments.
 Keep the checkout stable through the next operation. This check neither
 locks the branch nor establishes that every expected trailer was copied.
