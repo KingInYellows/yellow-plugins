@@ -941,6 +941,38 @@ describe('committed-steps (CLAUDE-384)', () => {
     expect(cli(args)).toMatchObject({ status: 'OK', steps: [1, 2] });
   });
 
+  it.each([
+    ['flow-work-step:', 'W%'],
+    ['flow-work-step: plans/', 'W%'],
+    ['flow-work-step:', 'W% '],
+  ])(
+    'keeps a legacy trailer when normalization would create comment marker %s with %j',
+    (marker, separators) => {
+      sh('git', ['switch', '-qc', 'feat/x']);
+      sh('git', ['config', 'commit.cleanup', 'verbatim']);
+      sh('git', ['config', 'core.commentString', marker]);
+      sh('git', ['config', 'trailer.separators', separators]);
+      commit(
+        `feat: task\n\nflow-work-stepW ${PLAN}#1\nflow-work-step: ${PLAN}#2`,
+        'a'
+      );
+      // Older Git ignores commentString and sees the second line as a trailer.
+      const format = '--format=%(trailers:key=Flow-Work-Step,valueonly)';
+      const native = sh('git', [
+        '-c',
+        `trailer.separators=:${separators}`,
+        'log',
+        '-1',
+        format,
+      ]);
+      expect(native).toContain(`${PLAN}#1`);
+      expect(cli(['committed-steps', '--plan', PLAN])).toMatchObject({
+        status: 'OK',
+        steps: native.includes(`${PLAN}#2`) ? [1, 2] : [1],
+      });
+    }
+  );
+
   it('preserves a carriage return inside a configured Git comment marker', () => {
     sh('git', ['switch', '-qc', 'feat/x']);
     sh('git', ['config', 'commit.cleanup', 'verbatim']);

@@ -584,18 +584,26 @@ function scanStepBlocks(range, configured, usable, trailers, cwd) {
   return { values };
 }
 
+// A synthesized colon can turn a real trailer into a comment. Git allows
+// a space before the colon, or the space alone if it is a separator.
+function normalizedDelimiter(key, marker, usable) {
+  if (!marker.startsWith(key + ':')) return ':';
+  return usable.includes(' ') ? ' ' : ' :';
+}
+
 // W splits Flow-Work-Step but can end flow-work-stepW or Reviewed-byW.
 // Translate the first configured delimiter of each key in memory. Keep
 // colon keys and still-usable step delimiters intact. Git owns paragraph
 // boundaries, continuations and the final decision to accept a trailer.
-function normalizeField(field, configured, usable) {
+function normalizeField(field, configured, usable, marker) {
   if (field.endsWith(':')) return field;
   const step = /^Flow-Work-Step[ \t]*([^ \t])/i.exec(field);
   if (step && usable.includes(step[1])) return field;
   for (let i = 0; i < field.length; i++) {
     if (!configured.includes(field[i])) continue;
     if (!i || usable.includes(field[i])) return field;
-    return field.slice(0, i) + ':' + field.slice(i + 1);
+    const key = field.slice(0, i);
+    return key + normalizedDelimiter(key, marker, usable) + field.slice(i + 1);
   }
   return field;
 }
@@ -627,7 +635,7 @@ function parseStepBlock(message, configured, usable, options, cwd) {
       : message.replace(/(?<=^|\n)[a-z0-9-]+[ \t]*.?/gi, (field, offset) =>
           message.startsWith(options.marker, offset)
             ? field
-            : normalizeField(field, configured, usable)
+            : normalizeField(field, configured, usable, options.marker)
         );
   const parsed = isolatedGit(
     [
