@@ -277,7 +277,7 @@ recall_snapshot_matches() {
   return 0
 }
 if [ -n "$RECALL_CACHE" ] && [ ! -L "$RECALL_DIR" ] && mkdir -p "$RECALL_DIR" 2>/dev/null \
-   && refresh_due && ruvector_recall_path_matches "$STORE_DIR" .ruvector direct && ruvector_resolve_bin \
+   && ruvector_recall_path_matches "$STORE_DIR" .ruvector direct && refresh_due && ruvector_resolve_bin \
    && { [ -n "${RUVECTOR_BIN:-}" ] || ruvector_hash_selected || yellow_ruvector_model_cached; } \
    && date +%s | coedit_write_atomic "$RECALL_STAMP"; then
   # Detached: the hook prints its JSON without waiting. `hooks recall` does

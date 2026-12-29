@@ -212,7 +212,8 @@ coedit_store_dir() {
     # but the hook still answers. TIMEOUT_CMD is cleared so run_budgeted
     # uses its background runner (timeout(1) cannot run a shell function).
     command -v ruvector_main_worktree >/dev/null 2>&1 || return 1
-    main=$(TIMEOUT_CMD='' run_budgeted "$COEDIT_WT_SECS" ruvector_main_worktree "$root") || return 1
+    # Preserve a timeout so SessionStart avoids another read through the link.
+    main=$(TIMEOUT_CMD='' run_budgeted "$COEDIT_WT_SECS" ruvector_main_worktree "$root") || return
     [ -n "$main" ] || return 1
     main=$(coedit_resolve_dir "$main" "$budget") || return
     [ "$phys" = "${main}/.ruvector" ] || return 1

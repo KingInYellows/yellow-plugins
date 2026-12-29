@@ -368,6 +368,38 @@ SH
   [ "$(cat "$RECALL_STAMP")" = stale ]
 }
 
+@test "a stalled main-worktree lookup stops before checking provenance through the link" {
+  make_worktree slow-main
+  ln -s "$RUVECTOR_DIR" "$PROJECT_ROOT/wt/.ruvector"
+  seed_warm_recall
+  export MOCK_BIN BASH_ENV="$BATS_TEST_TMPDIR/slow-main"
+  cat > "$BASH_ENV" <<'SH'
+git() {
+  if [[ "$*" == *" worktree list --porcelain" ]]; then
+    echo lookup >> "$MOCK_BIN/access"
+    exec sleep 3
+  fi
+  command git "$@"
+}
+function [ {
+  if [[ "$*" == *".ruvector/intelligence.json"* ]]; then
+    echo provenance >> "$MOCK_BIN/access"
+  fi
+  builtin [ "$@"
+}
+SH
+  local start
+  start=$(now_ms)
+  run --separate-stderr run_hook '{}' "$PROJECT_ROOT/wt"
+  [ "$status" -eq 0 ]
+  diff -u <(printf 'lookup\n') "$MOCK_BIN/access"
+  [ "$(( $(now_ms) - start ))" -lt 1500 ]
+  [ "$stderr" = '[ruvector] store identity unavailable, skipping cached recall and refresh' ]
+  jq -es '. == [{"continue":true,"permission":"allow"}]' <<<"$output"
+  cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"
+  [ "$(cat "$RECALL_STAMP")" = stale ]
+}
+
 @test "a stalled physical recall path check returns the warning and allows the session" {
   seed_warm_recall
   export MOCK_BIN BASH_ENV="$BATS_TEST_TMPDIR/slow-path"
@@ -586,6 +618,15 @@ SH
   [ ! -e "$MOCK_BIN/observed" ]
   # An unsupported link must not hold back the main checkout's refresh.
   [ "$(cat "$RECALL_STAMP")" = stale ]
+
+  # The same read-only path cannot remove an invalid stamp either.
+  mv "$RECALL_STAMP" "$MOCK_BIN/target"
+  ln -s "$MOCK_BIN/target" "$RECALL_STAMP"
+  run --separate-stderr run_hook_and_wait_for_refresh '{}' "$PROJECT_ROOT/wt"
+  [ "$status" -eq 0 ]
+  [ "$(readlink "$RECALL_STAMP")" = "$MOCK_BIN/target" ]
+  [ "$(cat "$MOCK_BIN/target")" = stale ]
+  [ ! -e "$MOCK_BIN/observed" ]
 }
 
 @test "moving an ancestor of the linked store away and back keeps the original cache" {
