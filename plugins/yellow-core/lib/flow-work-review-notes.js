@@ -85,13 +85,20 @@ function replaceMarkedBlocks(body, blocks, block) {
   return result;
 }
 
+function matchesPrUrl(value, pr) {
+  if (typeof value !== 'string' || !URL.canParse(value)) return false;
+  const { host, pathname } = new URL(value);
+  const match = /^\/[\w-]+\/[\w.-]+\/pull\/([1-9]\d*)$/.exec(pathname);
+  return value === `https://${host}${pathname}` && match?.[1] === pr;
+}
+
 function readPr(pr) {
   const view = run('gh', [
     'pr',
     'view',
     pr,
     '--json',
-    'id,number,state,isCrossRepository,body,headRefName,headRefOid',
+    'id,url,number,state,isCrossRepository,body,headRefName,headRefOid',
   ]);
   let data = null;
   if (view.status === 0) {
@@ -105,6 +112,7 @@ function readPr(pr) {
     !data ||
     typeof data.id !== 'string' ||
     !data.id ||
+    !matchesPrUrl(data.url, pr) ||
     !Number.isSafeInteger(data.number) ||
     data.number !== Number(pr) ||
     typeof data.isCrossRepository !== 'boolean' ||
@@ -187,7 +195,8 @@ function preview(pr, dir, commit, clear) {
   fs.mkdirSync(dir, { recursive: true });
   fs.rmSync(prepared, { force: true });
   const notes = clear ? '' : readNotes(dir);
-  const { id, isCrossRepository, body, headRefName, headRefOid } = readPr(pr);
+  const { id, url, isCrossRepository, body, headRefName, headRefOid } =
+    readPr(pr);
   if (headRefOid !== commit)
     throw new Error(
       `PR #${pr} is at ${headRefOid.slice(0, 12)}, but the notes are about ${commit.slice(0, 12)}.`
@@ -202,6 +211,7 @@ function preview(pr, dir, commit, clear) {
     JSON.stringify({
       pr,
       id,
+      url,
       isCrossRepository,
       body,
       headRefName,
@@ -225,6 +235,7 @@ function publish(pr, dir) {
   const now = readPr(pr);
   if (
     now.id !== prepared.id ||
+    now.url !== prepared.url ||
     now.isCrossRepository !== prepared.isCrossRepository ||
     now.body !== prepared.body ||
     now.headRefName !== prepared.headRefName ||
@@ -233,7 +244,8 @@ function publish(pr, dir) {
     throw new Error(`PR #${pr} changed after the preview.`);
   const next = path.join(dir, 'body.md');
   fs.writeFileSync(next, prepared.next);
-  if (run('gh', ['pr', 'edit', pr, '--body-file', next]).status !== 0)
+  // A number alone would resolve the default repository again after the check.
+  if (run('gh', ['pr', 'edit', now.url, '--body-file', next]).status !== 0)
     throw new Error(`gh could not edit PR #${pr}.`);
   fs.rmSync(file, { force: true });
   return 'notes added';

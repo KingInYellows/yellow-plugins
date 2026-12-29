@@ -111,8 +111,9 @@ it before editing a command, library or the staging pipeline.
   after a clean run. With no marked block, a `## Review notes` line
   outside recognized code fences and multiline HTML comments
   stops both update and clear. The README describes the markers. Publication
-  checks that the PR is open and its ID, fork status, branch, body and reviewed
-  tip still match the preview. The local branch must still point at that commit.
+  checks that the PR is open and its ID, URL, fork status, branch, body and
+  reviewed tip still match the preview. The local branch must still point at
+  that commit.
 - `/compound:review-staged` — manual drain of the compounding staging ledger
   behind an M3 gate
 - `/plan:status` (thin wrapper over the `plan-status` skill), `/plan:complete`
@@ -224,7 +225,7 @@ the reference.
 - `flow-work-review-notes.js` — previews and publishes those review notes; refuses
   to edit an unmarked section alone or an unfinished example. Warns when
   separate unmarked notes will remain. Checks the open PR, node ID, fork
-  status, branch, body and reviewed tip before publishing.
+  status, branch, body and reviewed tip, then publishes using the verified URL.
 - `context-observer.py`, `statusline-settings.py` (only writer of
   `statusLine.command`), `jev-category-eval.py` (manual, offline)
 - `run-research-helper.sh` — check `claude plugin list --json` at the Git root

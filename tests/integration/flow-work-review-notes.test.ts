@@ -104,16 +104,19 @@ beforeEach(() => {
     join(tmp, 'bin', 'gh'),
     `#!${process.execPath}
 const fs = require('fs');
-const [, verb, number, flag, value] = process.argv.slice(2);
-const file = process.env.STATE + '/pr.json';
-if (number !== '7' || fs.existsSync(process.env.STATE + '/' + verb + '-fails')) process.exit(1);
+const [, verb, target, flag, value] = process.argv.slice(2);
+const state = process.env.STATE;
+const other = state + '/other.json';
+const file = target === '7' && fs.existsSync(other) ? other : state + '/pr.json';
+const pr = JSON.parse(fs.readFileSync(file));
+if ((target !== '7' && target !== pr.url) || fs.existsSync(state + '/' + verb + '-fails')) process.exit(1);
 if (verb === 'view' && flag === '--json') {
-  const pr = JSON.parse(fs.readFileSync(file));
   process.stdout.write(JSON.stringify(Object.fromEntries(value.split(',').map(k => [k, pr[k]]))));
+  const pending = state + '/switch-after-view';
+  if (fs.existsSync(pending)) fs.renameSync(pending, other);
 }
 if (verb === 'edit' && flag === '--body-file') {
   fs.appendFileSync(process.env.STATE + '/edits', 'edit\\n');
-  const pr = JSON.parse(fs.readFileSync(file));
   fs.writeFileSync(file, JSON.stringify({ ...pr, body: fs.readFileSync(value, 'utf8') }));
 }
 `
@@ -124,6 +127,7 @@ if (verb === 'edit' && flag === '--body-file') {
   noted = git('rev-parse', 'HEAD');
   setPr({
     id: 'PR_node7',
+    url: 'https://github.com/owner/repo/pull/7',
     number: 7,
     state: 'OPEN',
     isCrossRepository: false,
@@ -616,6 +620,28 @@ describe('flow-work-review-notes', () => {
     expect(helper('preview', '--clear').first).toMatch(/unmarked/);
   });
 
+  it('keeps fenced human notes after a table immediately following prose', () => {
+    const example = [
+      'Intro',
+      'Name | Link',
+      '--- | ---',
+      '2. ~~~sh',
+      '   echo ok',
+      '   ~~~',
+      '',
+      '~~~',
+      block('manual example'),
+      '~~~',
+      '',
+      '~~~sh',
+      'echo 2',
+      '~~~',
+    ].join('\n');
+    const body = example + '\n\n' + block('old');
+    expect(apply(body, 'new')).toBe(example + '\n\n' + block('new'));
+    expect(apply(body, null)).toBe(example);
+  });
+
   it('recognizes ordered code samples after a paragraph break or table', () => {
     for (const before of [
       '[docs]: https://example.org',
@@ -624,8 +650,9 @@ describe('flow-work-review-notes', () => {
       '[one\ntwo\nthree\\]]:\n  <docs here> "Long\ntitle"',
       '[docs]:\n  https://example.org\n  "Title"',
       'Name | Link\n:--- | ---:\nHelp | [docs]',
+      'Intro\nName | Link\n--- | ---',
     ]) {
-      const gap = before.startsWith('Name') ? '\n' : '\n\n';
+      const gap = before.includes('|') ? '\n' : '\n\n';
       const example = before + gap + '2. ~~~sh\n   echo ok\n   ~~~';
       setPr({ body: example });
       expect(helper('preview', '--clear').first, before).toBe(
@@ -850,6 +877,12 @@ describe('flow-work-review-notes', () => {
       { id: '' },
       { id: 7 },
       { number: 8 },
+      { url: null },
+      { url: 'https://github.com/owner/repo/pull/8' },
+      { url: 'https://github.com/owner/repo/pull/7#discussion' },
+      { url: 'https://github.com/owner/../pull/7' },
+      { url: 'https://user@github.com/owner/repo/pull/7' },
+      { url: 'http://github.com/owner/repo/pull/7' },
       { headRefOid: noted.slice(0, 12) },
       { headRefOid: 'x'.repeat(40) },
       { headRefName: 1 },
@@ -869,11 +902,30 @@ describe('flow-work-review-notes', () => {
     expect(edits()).toBe(0);
   });
 
+  it('edits only the verified PR when the default repository changes after the final read', () => {
+    setPr({ url: 'https://enterprise.invalid/team/repo/pull/7' });
+    expect(helper('preview').first).toBe('notes ready');
+    const other = {
+      ...pr(),
+      id: 'PR_other7',
+      url: 'https://github.com/team/repo/pull/7',
+      body: 'Human notes in a different repository',
+    };
+    writeFileSync(join(tmp, 'switch-after-view'), JSON.stringify(other));
+    expect(helper('publish').first).toBe('notes added');
+    expect(JSON.parse(readFileSync(join(tmp, 'other.json'), 'utf8'))).toEqual(
+      other
+    );
+    expect(pr().body).toBe('Hi\n\n' + block('security-sentinel failed') + '\n');
+    expect(edits()).toBe(1);
+  });
+
   it('refuses a different PR or branch at the same commit', () => {
     git('branch', 'feat/other');
     const original = pr();
     for (const change of [
       { id: 'PR_in_another_repo' },
+      { url: 'https://github.com/owner/renamed/pull/7' },
       { headRefName: 'feat/other' },
       { number: 8 },
       { isCrossRepository: true },

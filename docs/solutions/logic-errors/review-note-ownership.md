@@ -59,7 +59,10 @@ to open a list and expose a marker pair inside a fenced example to edits.
 After a blank line, a table or a blockquote with a lazy continuation, an ordered
 list can start at two. A fence inside that list ends when the text returns to
 column one. A second fence there can protect a literal marker example. A table
-row followed by dashes is distinct from a heading after the table.
+header can directly follow prose, so compare the delimiter row with the line
+immediately above it. Missing the table can make the scanner treat the list's
+closing fence as an opener and expose that second example to edits. A table row
+followed by dashes is distinct from a heading after the table.
 
 If a different raw closing tag appears on an earlier line than the expected
 closer, preview stops. For example, after `<pre>` followed by `</script>`,
@@ -80,22 +83,26 @@ opening line of a code fence belong to its info string. Treating either as a
 line break could expose literal markers when a second fence followed.
 
 The preview gives `diff` two copies with LF line endings so a bare CR cannot
-hide the start or end of a deletion. If these copies match but the proposed
-body differs, the preview calls out the line ending change. The original body
-and the proposal keep their exact bytes for the publish check.
+hide the start or end of a deletion. If these copies match but the proposed body
+differs, the preview calls out the line ending change. The original body and the
+proposal keep their exact bytes for the publish check.
 
 After argument validation, a preview clears any previous proposal before reading
 the notes or PR. A usage error leaves the scratch directory alone. A successful
-preview records the PR's node ID, fork status and branch name along with its
-body and head commit. A branch can share the same tip with another branch, and
-PR numbers are local to a repository. Checking only the tip and number missed
-both kinds of change. An exact branch lookup also rules out a tag with the name
-of a deleted ref. The last read narrows the race before editing. It cannot make
-the read and the GitHub edit atomic.
+preview records the PR's node ID, URL, fork status and branch name along with
+its body and head commit. A branch can share the same tip with another branch.
+An exact branch lookup also rules out a tag with the name of a deleted ref.
+
+PR numbers are local to a repository. Publishing rechecks the preview and passes
+the verified HTTPS PR URL to `gh pr edit`. If the default repository changes
+after the last read, a number alone could target another PR. The last read and
+edit remain separate operations. A concurrent change to the same PR can still
+race the edit.
 
 ## Regression checks
 
 `tests/integration/flow-work-review-notes.test.ts` runs the helper against a
 local Git repository and a simulated GitHub CLI. It exercises replacement,
-clear, a human footer, fenced examples, failed previews and changed targets at
-the same commit. Each refusal must leave the PR untouched.
+clear, a human footer, fenced examples after tables, failed previews, changed
+targets at the same commit and a switch of the default repository after the last
+read. Each refusal must leave the PR untouched.

@@ -79,8 +79,9 @@ Existing notes
 <!-- flow:work review notes: end -->
 ```
 
-The update requires the same open PR, branch, reviewed commit and description
-at the final check. A changed preview needs a fresh review of the proposed edit.
+The update requires the same open PR, URL, branch, reviewed commit and
+description at the final check. A change requires a fresh preview. The edit
+uses the verified PR URL even if the default repository changes after the check.
 
 ### Cloud setup
 

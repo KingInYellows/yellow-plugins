@@ -92,9 +92,12 @@ function inTable(text, { table, columns: count }) {
 function paragraphContext(text, previous) {
   if (!paragraphText(text)) return null;
   if (previous && inTable(text, previous)) return { table: true };
-  if (previous?.possibleReference) return POSSIBLE_REFERENCE;
-  if (previous?.prose) return PROSE;
-  const start = text.startsWith('[') ? POSSIBLE_REFERENCE : PROSE;
+  // A table header can immediately follow prose. Keep the paragraph's
+  // reference context, but count columns on the most recent line only.
+  const reference = previous?.prose
+    ? previous.possibleReference
+    : text.startsWith('[');
+  const start = reference ? POSSIBLE_REFERENCE : PROSE;
   if (text.includes('|')) return { ...start, columns: tableCells(text).length };
   return start;
 }
