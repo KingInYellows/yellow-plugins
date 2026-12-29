@@ -173,6 +173,13 @@ describe('the submit option and message contract', () => {
       ['<div>\n<pre>', false],
       ['<div>\n  <PRE class="sample">\n\nexample', false],
       ['<div><pre>sample', false],
+      ['<span>\n<div><pre>', false],
+      ['  <span title=">">\n<b><PRE>', false],
+      ['<span>\n<div><pre>done</pre></div>\n</span>', true],
+      ['<span>\n~~~\n</span>\n', true],
+      ['<span>inline</span>\n~~~', false],
+      ['text\n<span>\n~~~', false],
+      ['<pre>\n</pre>\n~~~', false],
       ['<details>\n<textarea>', false],
       ['<div>\n<pre>\n<!-- </pre> -->', false],
       ['<div>\n<pre>\n~~~\n</pre>\n</div>', true],
@@ -183,6 +190,15 @@ describe('the submit option and message contract', () => {
         matchesMessage('fix: login\n\n' + before + '\n' + line, line),
         before
       ).toBe(visible);
+  });
+
+  it('stops for conflicting reference definitions in either order', () => {
+    const other = '[ticket]: https://example.org';
+    const issue = '[ticket]: https://linear.app/work/issue/OPS-77';
+    const body = 'fix: login\n\nCloses [ticket]\n\n';
+    expect(matchesMessage(body + other, null)).toBe(true);
+    expect(matchesMessage(body + other + '\n' + issue, null)).toBe(false);
+    expect(matchesMessage(body + issue + '\n' + other, null)).toBe(false);
   });
 
   it('requires the final directive outside HTML examples and comments', () => {

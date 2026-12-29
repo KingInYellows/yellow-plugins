@@ -211,9 +211,9 @@ function nextHtmlEnd(end, line) {
   return commentTerminator(rest, /<!--/g);
 }
 
-// GFM type 6 HTML blocks continue to the next blank line. A generic
-// inline tag can be followed by a real fence, so only suppress fence
-// parsing for known block tags. https://github.github.com/gfm/#html-blocks
+// These GFM block tags can interrupt a paragraph. A complete generic
+// tag can start a block after a blank line, but an inline tag may be
+// followed by a real fence. https://github.github.com/gfm/#html-blocks
 const BLOCK_TAGS = new Set(
   [
     'html head title base basefont link body frame frameset noframes iframe',
@@ -229,18 +229,35 @@ const BLOCK_TAGS = new Set(
 // In a block of raw HTML, backticks cannot quote an opening comment.
 // Require same-line comment closure there. A closing tag in a comment
 // cannot prove where the block ends.
-function rawBlock(previous, html, fence, line) {
+function rawBlock(previous, html, fence, line, priorLine) {
   if (fence) return previous;
-  if (previous === 'block' && html) return previous;
-  if (html) return html === '</pre>' ? 'tag' : '';
+  if (html) {
+    if (previous === 'block') return previous;
+    return html === '</pre>' ? 'tag' : '';
+  }
   if (blank(line)) return '';
-  return previous || rawStart(line);
+  if (previous === 'block') return previous;
+  return rawStart(line, priorLine) || previous;
 }
 
-function rawStart(line) {
-  const tag = /^ {0,3}<\/?([a-z][a-z0-9-]*)(?:[ \t]|\/?>|$)/i.exec(line);
+// Consume complete attributes one at a time. A quoted '>' does not
+// close the tag, and text after the tag makes it inline.
+function tagOnly(line, tag) {
+  const rest = line.slice(tag[0].length);
+  if (tag[1]) return /^[ \t]*>[ \t]*$/.test(rest);
+  const attribute =
+    /[ \t]+[a-z_:][a-z0-9_.:-]*(?:[ \t]*=[ \t]*(?:[^ \t"'=<>\x60]+|'[^']*'|"[^"]*"))?/iy;
+  let offset = 0;
+  while (attribute.test(rest)) offset = attribute.lastIndex;
+  return /^[ \t]*\/?>[ \t]*$/.test(rest.slice(offset));
+}
+
+function rawStart(line, priorLine = '') {
+  const tag = /^ {0,3}<(\/?)([a-z][a-z0-9-]*)(?=[ \t]|\/?>|$)/i.exec(line);
   if (!tag) return '';
-  return BLOCK_TAGS.has(tag[1].toLowerCase()) ? 'block' : 'tag';
+  if (BLOCK_TAGS.has(tag[2].toLowerCase())) return 'block';
+  if (!blank(priorLine) || htmlTerminator(line.toLowerCase())) return 'tag';
+  return tagOnly(line, tag) ? 'block' : 'tag';
 }
 
 // A raw block suppresses Markdown fences, but a nested <pre> can still
@@ -264,8 +281,8 @@ function hiddenByExample(lines) {
   let fence = '';
   let html = '';
   let raw = '';
-  for (const line of lines) {
-    raw = rawBlock(raw, html, fence, line);
+  for (const [index, line] of lines.entries()) {
+    raw = rawBlock(raw, html, fence, line, lines[index - 1]);
     if (raw && commentTerminator(line, /<!--/g)) return true;
     if (raw === 'block') {
       html = nestedExample(html, line);
