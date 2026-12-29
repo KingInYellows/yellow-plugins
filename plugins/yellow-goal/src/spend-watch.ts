@@ -5,6 +5,7 @@
  */
 import { isUtf8 } from 'node:buffer';
 
+import { PINNED_SPEND_EXIT_CLASSES } from './pin.js';
 import { isPlainObject } from './provider-protocol.js';
 
 export interface ApprovedSpend {
@@ -20,29 +21,8 @@ export function microDollars(usd: number): number {
   return Math.round(usd * 1e6);
 }
 
-// Recheck SpendExitClass and AgentRunFailureClass when changing the engine
-// pin. Only an exact failure label proves that the engine ended the attempt.
-const SPEND_EXIT_CLASSES = new Set([
-  'success',
-  'error-result',
-  'budget',
-  'max-turns',
-  'permission-denied',
-  'malformed-output',
-  'cost-unmetered',
-  'timeout',
-  'cancel',
-  'spawn-error',
-  'worker-not-terminated',
-  'auth-mode-mismatch',
-  'worktree-refused',
-  'mode-rejected',
-  'wall-clock',
-  'engine-error',
-]);
-
 export function hasSpendStatus(value: unknown): value is string {
-  return typeof value === 'string' && SPEND_EXIT_CLASSES.has(value);
+  return typeof value === 'string' && PINNED_SPEND_EXIT_CLASSES.includes(value);
 }
 
 /**

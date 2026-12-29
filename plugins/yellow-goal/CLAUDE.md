@@ -85,9 +85,9 @@ its own process groups 5 s.
 Count bytes through the newline before decoding UTF-8. Reading a literal em
 space as Latin-1 makes a blank `exitClass` look like a failed attempt and
 skips the budget check. The v3 validator and the watcher use `hasSpendStatus`
-to recognize exact engine labels. Unknown labels count as unmetered. On a
-pin change, compare `SPEND_EXIT_CLASSES` with the release's `SpendExitClass`
-and `AgentRunFailureClass`, including `success`, `wall-clock` and `engine-error`.
+to recognize exact engine labels. Unknown labels count as unmetered.
+Keep `PINNED_SPEND_EXIT_CLASSES` in `src/pin.ts` matched to the release's
+`SpendExitClass` and `AgentRunFailureClass`.
 
 After invalid output the command reports the protocol error and never
 reports success. Finish framing before accepting a zero-event refusal.
@@ -122,9 +122,11 @@ ambient engine is needed. Do not point tests at a product clone.
 
 The blocking `Released Goal Engine Compatibility` CI job downloads the public
 GitHub Release `v0.5.0` tarball, verifies its SHA-256 before installing it into
-a temporary consumer with lifecycle scripts ignored, and verifies version, the
-v2 and v3 discovery handshakes, offline target manifest rendering, create/validate, usage errors, schema
-rejection, and incompatible identity, then `tests/release-protocol-smoke.mjs`
+a temporary consumer with lifecycle scripts ignored, then runs
+`tests/release-spend-labels.mjs` to compare labels with the two declarations
+in the asset as text. The job verifies version, the v2 and v3 discovery
+handshakes, offline target manifest rendering, create/validate, usage errors,
+schema rejection and incompatible identity. Then `tests/release-protocol-smoke.mjs`
 drives `run-stub` through the consumer CLI against that installed asset:
 success, failed, budget-exhausted, the noninteractive DoD gate, the engine
 timeout and a consumer-forwarded SIGTERM, with failing `claude`/`codex` traps

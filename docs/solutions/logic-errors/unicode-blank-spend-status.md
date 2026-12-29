@@ -29,8 +29,11 @@ Use `hasSpendStatus` in `plugins/yellow-goal/src/spend-watch.ts` for both
 checks. Match the decoded string exactly against the pinned engine's spend
 labels. The old test values `x`, `échec` and `over-budget` cannot establish
 failure. The engine uses `budget` when it rejects a cost above the cap.
-Recheck the list against `SpendExitClass` and `AgentRunFailureClass` at
-each engine pin change.
+The release check compares the list in `plugins/yellow-goal/src/pin.ts` against
+`SpendExitClass` and `AgentRunFailureClass` in the verified package. If a
+future release changes how those types are declared, review the labels
+and update `plugins/yellow-goal/tests/release-spend-labels.mjs` alongside
+the pin.
 
 The v3 validator rejects an unreadable status. The independent watcher also
 checks records after validation stops, so a late unreadable status still

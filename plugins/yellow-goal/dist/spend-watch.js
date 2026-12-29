@@ -10,32 +10,13 @@ exports.isOverBudget = isOverBudget;
  * record, while the engine may keep running, and spending, after it.
  */
 const node_buffer_1 = require("node:buffer");
+const pin_js_1 = require("./pin.js");
 const provider_protocol_js_1 = require("./provider-protocol.js");
 function microDollars(usd) {
     return Math.round(usd * 1e6);
 }
-// Recheck SpendExitClass and AgentRunFailureClass when changing the engine
-// pin. Only an exact failure label proves that the engine ended the attempt.
-const SPEND_EXIT_CLASSES = new Set([
-    'success',
-    'error-result',
-    'budget',
-    'max-turns',
-    'permission-denied',
-    'malformed-output',
-    'cost-unmetered',
-    'timeout',
-    'cancel',
-    'spawn-error',
-    'worker-not-terminated',
-    'auth-mode-mismatch',
-    'worktree-refused',
-    'mode-rejected',
-    'wall-clock',
-    'engine-error',
-]);
 function hasSpendStatus(value) {
-    return typeof value === 'string' && SPEND_EXIT_CLASSES.has(value);
+    return typeof value === 'string' && pin_js_1.PINNED_SPEND_EXIT_CLASSES.includes(value);
 }
 /**
  * Whether a successful attempt went past the approved budget. The approved
