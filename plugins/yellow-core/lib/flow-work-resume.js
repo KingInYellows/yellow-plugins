@@ -101,20 +101,31 @@ function objectId(result) {
   return result.ok && OID.test(oid) ? oid : undefined;
 }
 
+// Read the exact ref and its ID together. An earlier rev-parse result
+// can be stale even when a later existence check still succeeds.
+function exactRefId(ref, cwd) {
+  const result = git(['show-ref', '--verify', '--hash', ref], cwd);
+  // Both an absent ref and a failed lookup can exit nonzero. Only the
+  // caller with separate absence evidence can report a deleted branch.
+  if ([1, 128].includes(result.status)) return null;
+  return result.stderr ? undefined : objectId(result);
+}
+
 // Only a detached checkout reads HEAD directly. A null result means an
 // unborn or deleted branch. Failed reads remain indeterminate.
 function commitAt(ref, cwd) {
-  if (ref !== 'HEAD' && !ref.startsWith('refs/')) return undefined;
+  if (ref !== 'HEAD') {
+    if (!ref.startsWith('refs/')) return undefined;
+    const id = exactRefId(ref, cwd);
+    if (id === null) return missingBranch(ref, cwd) ? null : undefined;
+    if (!id) return undefined;
+    ref = id;
+  }
   const result = git(
     ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`],
     cwd
   );
-  if (result.stderr || ![0, 1].includes(result.status)) return undefined;
-  if (ref !== 'HEAD') {
-    const missing = missingBranch(ref, cwd);
-    if (missing !== false) return missing ? null : undefined;
-  }
-  return objectId(result);
+  return result.stderr ? undefined : objectId(result);
 }
 
 function symbolicRef(name, cwd) {
@@ -218,9 +229,8 @@ function resolveBase(ref, cwd) {
   if (ref.startsWith('refs/')) {
     // Even refs/heads/x can also name refs/tags/refs/heads/x. Peel
     // the object found by exact lookup so Git cannot choose again.
-    const exact = git(['show-ref', '--verify', '--hash', ref], cwd);
-    const id = objectId(exact);
-    if (!id || exact.stderr) return null;
+    const id = exactRefId(ref, cwd);
+    if (!id) return null;
     ref = id;
   }
   const result = git(

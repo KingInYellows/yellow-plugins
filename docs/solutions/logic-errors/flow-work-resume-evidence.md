@@ -48,7 +48,10 @@ using Git's local separators can drop a colon trailer when that setting excludes
 `:`. The reader cannot recover lines removed by a rewrite.
 
 Git can resolve `HEAD` on an unborn branch or even `refs/heads/feat/x` after
-deletion through a tag of the same name. Verify the exact branch separately. If
+deletion through a tag of the same name. Read the exact branch and its object ID
+together with `git show-ref --verify --hash`. Resolve that ID to a commit. A
+separate existence check could pass for a new tip while returning an old commit.
+Only a failed lookup needs a separate check for a missing branch. If
 `origin/HEAD` points to a confirmed missing ref, try `origin/main`,
 `origin/master`, `main` and `master` in order. Only the absence of all four
 allows the no-trunk retry with an explicit base. A failed read stops the check.

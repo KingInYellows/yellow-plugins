@@ -211,7 +211,7 @@ describe('committed-steps (CLAUDE-384)', () => {
     commit('feat: task\n\nFlow-Work-Step: ' + PLAN + '#1', 'a.txt');
     sh('git', ['branch', 'feat/also']);
     interceptGit(
-      ' refs/heads/feat/x^{commit} ',
+      ' show-ref --verify --hash refs/heads/feat/x ',
       'if [ -e "$HOME/read-tip" ]; then real_git switch -q feat/also || exit 1; else : >"$HOME/read-tip"; fi'
     );
     const result = cli(['committed-steps', '--plan', PLAN, '--base', 'main']);
@@ -222,7 +222,7 @@ describe('committed-steps (CLAUDE-384)', () => {
 
   it.each([
     ' symbolic-ref -q HEAD ',
-    ' refs/heads/main^{commit} ',
+    ' show-ref --verify --hash refs/heads/main ',
     ' trailer.separators ',
   ])(
     'does not report a fresh start on a Git read failure for %s',
@@ -1164,10 +1164,28 @@ describe('stack-item (CLAUDE-385)', () => {
     }
   );
 
+  it('sees a branch advance just before the final exact ref lookup', () => {
+    const row = pr();
+    stubGh([row]);
+    interceptGit(
+      ' refs/heads/feat/one ',
+      'if [ -f "$GH_LOG" ]; then real_git -c user.name=t -c user.email=t@example.invalid commit --allow-empty -qm later || exit 1; fi'
+    );
+    const result = cli([
+      'stack-item',
+      '--branch',
+      'feat/one',
+      '--base',
+      'main',
+    ]);
+    expect(head('feat/one')).not.toBe(row['headRefOid']);
+    expect(result).toMatchObject({ status: 'MISMATCH', localBranch: true });
+  });
+
   it('stops on an unreadable branch recheck after the PR lookup', () => {
     stubGh([pr()]);
     interceptGit(
-      ' refs/heads/feat/one^{commit} ',
+      ' show-ref --verify --hash refs/heads/feat/one ',
       'if [ -f "$GH_LOG" ]; then exit 128; fi'
     );
     const result = cli([
@@ -1181,6 +1199,15 @@ describe('stack-item (CLAUDE-385)', () => {
       status: 'UNAVAILABLE',
       detail: 'cannot recheck the local branch tip',
     });
+  });
+
+  it('stops when the pinned branch object cannot be read as a commit', () => {
+    stubGh([]);
+    interceptGit(` ${head('feat/one')}^{commit} `, 'exit 1');
+    expect(
+      cli(['stack-item', '--branch', 'feat/one', '--base', 'main']).status
+    ).toBe('UNAVAILABLE');
+    expect(existsSync(join(tmp, 'gh.log'))).toBe(false);
   });
 
   it('an invalid --repo is UNAVAILABLE before gh runs', () => {
@@ -1209,7 +1236,10 @@ describe('stack-item (CLAUDE-385)', () => {
     'distinguishes Git exit %i on an existing ref from deletion',
     (status) => {
       stubGh([]);
-      interceptGit(' refs/heads/feat/one^{commit} ', `exit ${status}`);
+      interceptGit(
+        ' show-ref --verify --hash refs/heads/feat/one ',
+        `exit ${status}`
+      );
       expect(
         cli(['stack-item', '--branch', 'feat/one', '--base', 'main']).status
       ).toBe('UNAVAILABLE');
