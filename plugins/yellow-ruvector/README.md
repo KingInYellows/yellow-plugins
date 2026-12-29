@@ -104,9 +104,16 @@ here — `PROVENANCE: MISMATCH` / `UNSTAMPED` prints the remediation block.
   move. The worker keeps the old cache if it detects this or if both the
   store directory and its parent change. An
   ordinary file creation in just one directory can still refresh the cache.
+  A refresh must contain one JSON object. The worker keeps the old cache
+  if the fields it would save exceed 65,536 bytes including the final newline.
+  If refreshes overlap, only the most recent launch can publish.
   The next retry is normally due 60 seconds after launch.
-  A timeout resolving the physical store or a failed key lookup skips
-  both steps and logs `store identity unavailable` once on stderr. Check
+  A timeout during Git discovery leaves missing or dangling links alone.
+  A stalled compatibility check for GNU `timeout` falls back to the
+  portable watcher.
+  If discovery or store validation times out, or a key lookup fails, the
+  hook skips cached recall and refresh and logs `store identity unavailable`
+  once on stderr. Check
   that `stat` reports a birth time and `cksum` works. A busy filesystem can
   also trigger this warning if any directory lookup during validation or
   either utility exceeds its 0.2 second budget. An absent or rejected

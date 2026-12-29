@@ -148,10 +148,20 @@ ruvector_store_test() {
   if [ -n "$budget" ]; then
     # Bash 3.2 can report a cancelled watcher on the next command.
     # Isolate the job and return only its status to the hook.
-    ( TIMEOUT_CMD='' run_budgeted "$budget" test "$@" ) 2>/dev/null
+    TIMEOUT_CMD='' ruvector_read_probe "$budget" test "$@"
   else
     test "$@"
   fi
+}
+
+# Keep discovery read-only. A slow or abandoned lookup must never heal
+# a link after the hook has allowed the session.
+_ruvector_heal_main() {
+  local root="$1" common gitdir
+  common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+  gitdir=$(git -C "$root" rev-parse --path-format=absolute --git-dir 2>/dev/null) || return 1
+  [ -n "$common" ] && [ -n "$gitdir" ] && [ "$common" != "$gitdir" ] || return 1
+  ruvector_main_worktree "$root"
 }
 
 # ruvector_heal_store <project-root> [probe-seconds]
@@ -162,7 +172,7 @@ ruvector_store_test() {
 # ordinary checkouts, non-git dirs, and git < 2.31 (no --path-format).
 # A failed probe returns 124 to SessionStart. The launcher sets no budget.
 ruvector_heal_store() {
-  local root="${1:-}" budget="${2:-}" target common gitdir main
+  local root="${1:-}" budget="${2:-}" target main
   [ -n "$root" ] || return 0
   target="${root}/.ruvector"
   # A linked worktree's .git is a FILE; ordinary checkouts skip here with
@@ -172,12 +182,14 @@ ruvector_heal_store() {
     ruvector_store_test "$budget" -e "$target" && return 0
     [ "$?" -eq 1 ] || return 124
   fi
-  common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
-  gitdir=$(git -C "$root" rev-parse --path-format=absolute --git-dir 2>/dev/null) || return 0
-  [ -n "$common" ] && [ -n "$gitdir" ] && [ "$common" != "$gitdir" ] || return 0
-  # The main worktree as git reports it: never the parent of a bare repo or
-  # of a --separate-git-dir common dir.
-  main=$(ruvector_main_worktree "$root") || return 0
+  if [ -n "$budget" ]; then
+    main=$(TIMEOUT_CMD='' ruvector_read_probe "$budget" _ruvector_heal_main "$root") || {
+      [ "$?" -eq 1 ] && return 0
+      return 124
+    }
+  else
+    main=$(_ruvector_heal_main "$root") || return 0
+  fi
   [ "$main" != "$root" ] || return 0
   ruvector_store_test "$budget" -d "${main}/.ruvector" || {
     [ "$?" -eq 1 ] && return 0
@@ -292,7 +304,10 @@ ruvector_probe_timeout() {
     # stall comes out of the calling hook's budget.
     # stdin is /dev/null: a candidate that reads stdin must never consume
     # the hook's event payload before the hook parses it.
-    TIMEOUT_CMD='' run_budgeted 0.1 "$cmd" --kill-after=0.05 0.05 true </dev/null >/dev/null 2>&1
+    # A blocked executable may outlive the watcher's signals. Stop waiting
+    # for its status in that case and keep using the portable watcher.
+    ( exec </dev/null >/dev/null 2>&1
+      TIMEOUT_CMD='' ruvector_read_probe 0.1 "$cmd" --kill-after=0.05 0.05 true )
     case $? in
       0) TIMEOUT_CMD="$cmd"; return 0 ;;
       124|137|143) return 1 ;;
@@ -328,7 +343,7 @@ run_budgeted() {
   # A TIMEOUT_CMD this process never probed came from the environment (a
   # stale path, BusyBox timeout): probe it first, or every call would fail.
   if [ -n "${TIMEOUT_CMD:-}" ] && [ -z "${_RUVECTOR_TIMEOUT_PROBED:-}" ]; then
-    ruvector_probe_timeout >/dev/null 2>&1 || true
+    ruvector_probe_timeout || true
   fi
   if [ -n "${TIMEOUT_CMD:-}" ]; then
     "$TIMEOUT_CMD" --kill-after=0.1 "$cap" "$@"
@@ -382,6 +397,30 @@ run_budgeted() {
 
 RUVECTOR_RECALL_KEY_BUDGET=0.2
 
+# Read-only hook probes. A process in a stalled filesystem call
+# can outlive TERM and KILL. Bound the wait for its exit independently,
+# keeping partial output and the hook's response on separate descriptors.
+# Bash 3.2 accepts whole seconds for read -t. The normal probe budget and
+# tree cleanup still run inside this one-second fallback. Silence errors
+# here, not by redirecting the caller. Bash saves temporary redirections
+# on other descriptors that a stuck subshell can keep open.
+ruvector_read_probe() {
+  local reply data rc
+  # Send one complete response (status line and NUL-terminated text).
+  # A sentinel preserves trailing newlines in a link name.
+  IFS= read -r -d '' -t 1 reply < <(
+    exec 2>/dev/null
+    if data=$(run_budgeted "$@" && printf .); then
+      printf '0\n%s\0' "${data%.}"
+    else
+      printf '%s\n\0' "$?"
+    fi
+  ) || return 124
+  rc=${reply%%$'\n'*}
+  [ "$rc" = 0 ] || return "$rc"
+  printf '%s' "${reply#*$'\n'}"
+}
+
 # ruvector_recall_stat birth <store> | change <store> <parent> [worktree-link ancestor...]
 # Birth records retain the v2 key format. For a single refresh, compare
 # device-inode:ctime,mtime instead. Without -L the link describes itself.
@@ -398,12 +437,12 @@ ruvector_recall_stat() {
   # uutils rounds %.9W to seconds. An unavailable birth time prints "-".
   # Give the watcher the utility's PID directly. Without pgrep, timing a
   # shell function around these calls would leave a stalled child running.
-  if records=$(LC_ALL=C TZ=UTC run_budgeted "$RUVECTOR_RECALL_KEY_BUDGET" stat -c "$gnu" -- "$@" 2>/dev/null); then
+  if records=$(LC_ALL=C TZ=UTC ruvector_read_probe "$RUVECTOR_RECALL_KEY_BUDGET" stat -c "$gnu" -- "$@"); then
     stamp='[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])'
     stamp+=' ([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\.[0-9]{9} \+0000'
   else
     case $? in 124|137|143) return 1 ;; esac
-    records=$(LC_ALL=C run_budgeted "$RUVECTOR_RECALL_KEY_BUDGET" stat -f "$bsd" "$@" 2>/dev/null) || return 1
+    records=$(LC_ALL=C ruvector_read_probe "$RUVECTOR_RECALL_KEY_BUDGET" stat -f "$bsd" "$@") || return 1
     # A zero birth time cannot identify the store. Change and modification
     # times can legitimately be at or before the Unix epoch.
     stamp='-?[0-9]+\.[0-9]{9}'
@@ -437,7 +476,7 @@ _ruvector_recall_path() {
 # trailing newlines in a link name across command substitution.
 ruvector_recall_path_matches() {
   local path
-  path=$(TIMEOUT_CMD='' run_budgeted "$RUVECTOR_RECALL_KEY_BUDGET" _ruvector_recall_path "$@" 2>/dev/null && printf .) || return 1
+  path=$(TIMEOUT_CMD='' ruvector_read_probe "$RUVECTOR_RECALL_KEY_BUDGET" _ruvector_recall_path "$@" && printf .) || return 1
   [ "$path" = "$1"$'\n.' ]
 }
 
@@ -452,7 +491,7 @@ ruvector_recall_key() {
   # cksum reports a 32-bit CRC and the input byte count. Use the C locale
   # so Bash counts bytes even when the physical path contains UTF-8.
   local LC_ALL=C
-  path_sum=$(printf '%s' "$1" | run_budgeted "$RUVECTOR_RECALL_KEY_BUDGET" cksum 2>/dev/null) || return 1
+  path_sum=$(printf '%s' "$1" | ruvector_read_probe "$RUVECTOR_RECALL_KEY_BUDGET" cksum) || return 1
   [[ "$path_sum" =~ ^(0|[1-9][0-9]{0,9})[[:blank:]]+${#1}$ ]] || return 1
   [ "${BASH_REMATCH[1]}" -le 4294967295 ] || return 1
   printf 'v2-%s-%s' "$identity" "${BASH_REMATCH[1]}"

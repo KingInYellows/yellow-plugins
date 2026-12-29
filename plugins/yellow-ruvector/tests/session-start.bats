@@ -109,7 +109,9 @@ gnu_timeout_available() {
   return 1
 }
 
-# Millisecond-resolution clock for budget assertions. `date +%s` truncates to
+# Prefer a monotonic clock so a wall-clock adjustment cannot change a
+# deadline assertion. Without Python 3, use the existing shell clocks.
+# `date +%s` truncates to
 # whole seconds, so a run lasting up to 3.999s can still read as an elapsed
 # delta of 3 and pass a `<= 3` check — the budget it is meant to enforce is
 # 3000ms, not "fewer than 4 wall-clock second boundaries crossed". Bash 5+
@@ -122,7 +124,9 @@ gnu_timeout_available() {
 # available, fall back to whole-second resolution (the old, coarser
 # granularity) rather than failing.
 now_ms() {
-  if [ -n "${EPOCHREALTIME:-}" ]; then
+  if command -v python3 >/dev/null 2>&1; then
+    python3 -I -S -c 'import time; print(int(time.monotonic() * 1000))'
+  elif [ -n "${EPOCHREALTIME:-}" ]; then
     local epoch="$EPOCHREALTIME"
     local s="${epoch%%.*}"
     local frac="${epoch#*.}"
@@ -324,6 +328,126 @@ SH
     cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"
     [ "$(cat "$RECALL_STAMP")" = stale ]
   done
+}
+
+@test "slow Git discovery leaves missing and dangling links untouched and allows the session" {
+  make_worktree slow-heal
+  seed_warm_recall
+  export MOCK_BIN SLOW_GIT
+  local link="$PROJECT_ROOT/wt/.ruvector" start
+  cat > "$MOCK_BIN/slow-git" <<'SH'
+git() {
+  if [ "${!#}" = "$SLOW_GIT" ]; then
+    echo hit >> "$MOCK_BIN/lookup"
+    exec sleep 3
+  fi
+  command git "$@"
+}
+SH
+  for SLOW_GIT in --show-toplevel --git-common-dir --git-dir --porcelain; do
+    if [ "$SLOW_GIT" = --git-dir ]; then ln -s "$PROJECT_ROOT/absent" "$link"; fi
+    : > "$MOCK_BIN/lookup"
+    start=$(now_ms)
+    BASH_ENV="$MOCK_BIN/slow-git" run --separate-stderr run_hook '{}' "$PROJECT_ROOT/wt"
+    [ "$status" -eq 0 ]
+    [ "$(( $(now_ms) - start ))" -lt 1500 ]
+    [ "$(cat "$MOCK_BIN/lookup")" = hit ]
+    [ "$stderr" = '[ruvector] store identity unavailable, skipping cached recall and refresh' ]
+    jq -es '. == [{"continue":true,"permission":"allow"}]' <<<"$output"
+    case "$SLOW_GIT" in
+      --git-dir|--porcelain) [ "$(readlink "$link")" = "$PROJECT_ROOT/absent" ] ;;
+      *) [ ! -e "$link" ] && [ ! -L "$link" ] ;;
+    esac
+    cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"
+    [ "$(cat "$RECALL_STAMP")" = stale ]
+  done
+}
+
+# Simulate a filesystem wait that survives both signals.
+block_probe_signals() {
+  export MOCK_BIN
+  cat > "$MOCK_BIN/slow-test" <<'SH'
+kill() {
+  if [ -e "$MOCK_BIN/blocked" ]; then
+    case "$1" in -TERM|-KILL) echo "$1" >> "$MOCK_BIN/signals"; return 0 ;; esac
+  fi
+  builtin kill "$@"
+}
+SH
+}
+
+@test "a blocked timeout compatibility check cannot hold the session response open" {
+  block_probe_signals
+  printf '#!/bin/sh\necho hit >> "$MOCK_BIN/blocked"\nexec sleep 4\n' > "$MOCK_BIN/timeout"
+  chmod +x "$MOCK_BIN/timeout"
+  local start
+  start=$(now_ms)
+  BASH_ENV="$MOCK_BIN/slow-test" run --separate-stderr run_hook '{}'
+  [ "$status" -eq 0 ]
+  [ "$(( $(now_ms) - start ))" -lt 2500 ]
+  [ "$(cat "$MOCK_BIN/blocked")" = hit ]
+  diff -u <(printf '%s\n' -TERM -KILL) "$MOCK_BIN/signals"
+  jq -es 'length == 1 and .[0].continue and .[0].permission == "allow"' <<<"$output"
+}
+
+check_stalled_identity() {
+  seed_warm_recall
+  export MOCK_BIN STALLED_STAT_FLAG="$1"
+  cat > "$MOCK_BIN/timeout" <<'SH'
+#!/bin/sh
+shift 2
+if [ "$1" = stat ]; then
+  [ "$2" = "$STALLED_STAT_FLAG" ] || exit 1
+  echo hit >> "$MOCK_BIN/blocked"
+  exec sleep 4
+fi
+exec "$@"
+SH
+  chmod +x "$MOCK_BIN/timeout"
+  local start
+  start=$(now_ms)
+  # Keep stderr on the capture pipe. Bats' separate-stderr mode uses a file.
+  run run_hook '{}'
+  [ "$status" -eq 0 ]
+  [ "$(( $(now_ms) - start ))" -lt 2500 ]
+  [ "$(cat "$MOCK_BIN/blocked")" = hit ]
+  [ "${lines[0]}" = '[ruvector] store identity unavailable, skipping cached recall and refresh' ]
+  jq -es '. == [{"continue":true,"permission":"allow"}]' <<<"${output#*$'\n'}"
+  cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"
+  [ "$(cat "$RECALL_STAMP")" = stale ]
+}
+
+@test "a stalled identity utility cannot keep the hook stderr pipe open" {
+  check_stalled_identity -c
+}
+
+@test "a stalled BSD stat fallback cannot keep the hook stderr pipe open" {
+  check_stalled_identity -f
+}
+
+@test "a probe still blocked after TERM and KILL cannot hold the session response open" {
+  seed_warm_recall
+  export PROJECT_ROOT
+  block_probe_signals
+  cat >> "$MOCK_BIN/slow-test" <<'SH'
+test() {
+  if [ "$*" = "-d $PROJECT_ROOT/.ruvector" ]; then
+    echo hit > "$MOCK_BIN/blocked"
+    exec sleep 3
+  fi
+  builtin test "$@"
+}
+SH
+  local start
+  start=$(now_ms)
+  BASH_ENV="$MOCK_BIN/slow-test" run --separate-stderr run_hook '{}'
+  [ "$status" -eq 0 ]
+  [ "$(( $(now_ms) - start ))" -lt 1500 ]
+  diff -u <(printf '%s\n' -TERM -KILL) "$MOCK_BIN/signals"
+  [ "$stderr" = '[ruvector] store identity unavailable, skipping cached recall and refresh' ]
+  jq -es '. == [{"continue":true,"permission":"allow"}]' <<<"$output"
+  cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"
+  [ "$(cat "$RECALL_STAMP")" = stale ]
 }
 
 @test "a stalled initial store lookup stops before accessing the project or store again" {
@@ -772,6 +896,87 @@ exit 0'
   wait_for "$RECALL_STAMP"
   sleep 1
   [ "$(cat "$RECALL_CACHE")" = "$before" ]
+}
+
+@test "two recall documents leave the last readable cache and the new stamp intact" {
+  seed_warm_recall
+  export MOCK_BIN RECALL_STAMP
+  { recall_json first 0.9; recall_json second 0.9; } > "$MOCK_BIN/recall.json"
+  make_ruvector_stub 'cp "$RECALL_STAMP" "$MOCK_BIN/at-launch"
+    cat "$MOCK_BIN/recall.json"'
+  run --separate-stderr run_hook_and_wait_for_refresh '{}'
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  grep -Eq '^[0-9]+$' "$MOCK_BIN/at-launch"
+  cmp "$MOCK_BIN/at-launch" "$RECALL_STAMP"
+  cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"
+  run run_hook '{}'
+  jq -e '.hookSpecificOutput.additionalContext | contains("original")' <<<"$output"
+}
+
+@test "recall publication counts normalized UTF-8 bytes including the final newline" {
+  seed_warm_recall
+  export MOCK_BIN
+  make_ruvector_stub 'echo refresh >> "$MOCK_BIN/calls"
+    cat "$MOCK_BIN/recall.json"'
+  # Extra fields disappear from the cache. The version field gets added.
+  # Include a multibyte character so a character count misses the boundary.
+  local sample='{"version":1,"results":[{"type":"context","content":"fresh界","score":0.9}]}'
+  local padding=$((65536 - $(printf '%s\n' "$sample" | wc -c)))
+  jq -c --argjson n "$padding" 'del(.version) | .results[0].content += ("x" * $n)
+    | .extra = ("y" * 75000)' <<<"$sample" > "$MOCK_BIN/recall.json"
+  [ "$(wc -c < "$MOCK_BIN/recall.json")" -gt 65536 ]
+  run run_hook_and_wait_for_refresh '{}'
+  [ "$status" -eq 0 ]
+  [ "$(wc -c < "$RECALL_CACHE")" -eq 65536 ]
+  cp "$RECALL_CACHE" "$MOCK_BIN/accepted"
+
+  touch -t 202001010000 "$RECALL_STAMP"
+  jq -c 'del(.version) | .results[0].content += "x"' "$MOCK_BIN/accepted" > "$MOCK_BIN/recall.json"
+  [ "$(wc -c < "$MOCK_BIN/recall.json")" -lt 65536 ]
+  run --separate-stderr run_hook_and_wait_for_refresh '{}'
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  jq -e '.hookSpecificOutput.additionalContext | contains("fresh界")' <<<"$output"
+  [ "$(wc -l < "$MOCK_BIN/calls")" -eq 2 ]
+  cmp "$MOCK_BIN/accepted" "$RECALL_CACHE"
+  run run_hook '{}'
+  jq -e '.hookSpecificOutput.additionalContext | contains("fresh界")' <<<"$output"
+}
+
+@test "a worker superseded in the same second cannot replace a newer recall" {
+  seed_warm_recall
+  export MOCK_BIN RECALL_STAMP RECALL_CACHE
+  recall_json newer 0.9 > "$MOCK_BIN/newer"
+  recall_json older 0.9 > "$MOCK_BIN/older"
+  # Simulate another launcher replacing the stamp with the same timestamp
+  # and publishing before this worker returns.
+  make_ruvector_stub 'set -e
+    cp "$RECALL_STAMP" "$RECALL_STAMP.next"
+    mv "$RECALL_STAMP.next" "$RECALL_STAMP"
+    cp "$MOCK_BIN/newer" "$RECALL_CACHE"
+    cat "$MOCK_BIN/older"'
+  run --separate-stderr run_hook_and_wait_for_refresh '{}'
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  cmp "$MOCK_BIN/newer" "$RECALL_CACHE"
+  run run_hook '{}'
+  jq -e '.hookSpecificOutput.additionalContext | contains("newer")' <<<"$output"
+}
+
+@test "a busy publisher keeps its launch stamp and allows a warm session" {
+  seed_warm_recall
+  export MOCK_BIN
+  make_ruvector_stub 'touch "$MOCK_BIN/called"'
+  mkdir "$RECALL_STAMP.lock"
+  touch "$RECALL_STAMP.lock/.owner"
+  run --separate-stderr run_hook_and_wait_for_refresh '{}'
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  jq -e '.hookSpecificOutput.additionalContext | contains("original")' <<<"$output"
+  [ -e "$RECALL_STAMP.lock/.owner" ]
+  [ "$(cat "$RECALL_STAMP")" = stale ]
+  [ ! -e "$MOCK_BIN/called" ]
 }
 
 @test "a refresh started under a minute ago is not repeated" {

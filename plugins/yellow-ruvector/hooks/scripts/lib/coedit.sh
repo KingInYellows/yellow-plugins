@@ -84,7 +84,7 @@ _COEDIT_BUMP_JQ='
 # resolve.sh; plain jq when that is not loaded).
 coedit_jq() {
   if command -v run_budgeted >/dev/null 2>&1; then
-    [ -n "${_RUVECTOR_TIMEOUT_PROBED:-}" ] || ruvector_probe_timeout >/dev/null 2>&1 || true
+    [ -n "${_RUVECTOR_TIMEOUT_PROBED:-}" ] || ruvector_probe_timeout || true
     run_budgeted "$COEDIT_JQ_SECS" jq "$@"
   else
     jq "$@"
@@ -94,7 +94,7 @@ coedit_jq() {
 # $(...) and <(...) subshells, where a probe's result is lost, so a stalling
 # timeout would otherwise be probed (and waited on) by every call.
 if command -v ruvector_probe_timeout >/dev/null 2>&1 && [ -z "${_RUVECTOR_TIMEOUT_PROBED:-}" ]; then
-  ruvector_probe_timeout >/dev/null 2>&1 || true
+  ruvector_probe_timeout || true
 fi
 
 # coedit_sanitize_session <id> — print a filename-safe session id, or fail.
@@ -184,7 +184,7 @@ _coedit_physical_dir() {
 
 coedit_resolve_dir() {
   if [ -n "$2" ]; then
-    TIMEOUT_CMD='' run_budgeted "$2" _coedit_physical_dir "$1"
+    TIMEOUT_CMD='' ruvector_read_probe "$2" _coedit_physical_dir "$1"
   else
     _coedit_physical_dir "$1"
   fi
@@ -213,7 +213,11 @@ coedit_store_dir() {
     # uses its background runner (timeout(1) cannot run a shell function).
     command -v ruvector_main_worktree >/dev/null 2>&1 || return 1
     # Preserve a timeout so SessionStart avoids another read through the link.
-    main=$(TIMEOUT_CMD='' run_budgeted "$COEDIT_WT_SECS" ruvector_main_worktree "$root") || return
+    if [ -n "$budget" ]; then
+      main=$(TIMEOUT_CMD='' ruvector_read_probe "$COEDIT_WT_SECS" ruvector_main_worktree "$root") || return
+    else
+      main=$(TIMEOUT_CMD='' run_budgeted "$COEDIT_WT_SECS" ruvector_main_worktree "$root") || return
+    fi
     [ -n "$main" ] || return 1
     main=$(coedit_resolve_dir "$main" "$budget") || return
     [ "$phys" = "${main}/.ruvector" ] || return 1

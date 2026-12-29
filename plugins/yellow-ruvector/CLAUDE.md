@@ -177,16 +177,24 @@ progress.
   store path and stable store directory identity — `dev`, `inode`, and birth
   time — so a change to any field invalidates both cached memories and
   the refresh stamp, while ordinary writes inside
-  `.ruvector/` preserve cache hits; one JSON document, a regular file under
-  64 KB, never a symlink): results scoring at least `RUVECTOR_RECALL_MIN_SCORE`
-  (0.3), one `- [type] content` bullet each, at most 1,500 bytes, so the fenced
-  block stays under the 2 KB SessionStart budget; nothing when none pass.
+  `.ruvector/` preserve cache hits). The reader and writer both accept one
+  JSON document in a regular file of at most 65,536 bytes, including its
+  final newline. The writer measures the fields it stores after normalization.
+  Both reject symlinks. Results scoring at least `RUVECTOR_RECALL_MIN_SCORE`
+  (0.3) appear as `- [type] content` bullets, at most 1,500 bytes in total, so
+  the fenced block stays under the 2 KB SessionStart budget. The hook omits
+  the block when no results pass.
   GNU `stat` supplies the UTC birth time with nine fractional digits.
   BSD `stat` supplies fractional epoch seconds. The two formats and
   different device IDs after a remount get separate cache and refresh
   files. The hook leaves earlier files intact. The co-edit sweep and
   recall share one validated store path. Each physical directory lookup
   for store validation and each recall key probe has a 0.2 s budget.
+  Git root discovery and discovery for link repair each get 0.2 s.
+  A separate one-second limit on the response pipe lets SessionStart
+  abandon a read-only probe still blocked after TERM and KILL. If the
+  timeout utility stalls during its compatibility check, the hook uses
+  the portable watcher. Links change only after successful discovery.
   A timeout during validation or a failed key lookup skips cached recall
   and refresh and prints one fixed line to stderr. Missing and rejected
   stores stay silent. Provenance warnings still reach the operator.
@@ -195,6 +203,9 @@ progress.
   but leave the shared launch stamp alone. The worker rechecks the link.
   When a refresh is due, the launcher writes a new `.refresh` stamp beside
   the cache before starting the detached `hooks recall --top-k 5` job.
+  The worker holds the stamp open and publishes only while the same file
+  is current. A short lock serializes launches and publication. Busy
+  callers skip the update without waiting for the lock.
   `RUVECTOR_RECALL_REFRESH_SECS` bounds the CLI call (30 seconds by default).
   Version 0.3.3 loads the ONNX model in 1.2–2.1s warm. Before and after
   recall, the worker checks the physical store path and key. It also

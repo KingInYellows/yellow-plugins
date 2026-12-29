@@ -29,9 +29,9 @@ different one during recall. The outer link and physical store may never change.
 Before taking the shared stamp, require a real directory or a link whose text is
 the physical store's absolute path. Check the link in the worker as well. A
 relative or indirect link still allows a validated cache read. Check the path
-before looking at the age of the stamp because the age check can also remove an
-invalid stamp. Use the main checkout or a worktree with a direct link to refresh
-the cache.
+before touching the shared stamp. Only the launcher holding the publication lock
+may remove an invalid stamp. Use the main checkout or a worktree with a direct
+link to refresh the cache.
 
 When a refresh is due, the launcher replaces the `.refresh` stamp before
 starting the worker. A failed worker check leaves the prior cache and the new
@@ -59,6 +59,21 @@ leaves identical metadata, for example on a filesystem with coarse timestamps. A
 concurrent write can also mask a move, and a change can occur between the final
 check and the atomic cache rename.
 
+## When a successful refresh leaves the next session cold
+
+A CLI can return two valid JSON documents. Parsing them one at a time would
+replace the cache with a stream that the next session rejects. Require one
+object with a results array. Measure the serialized UTF-8 bytes after dropping
+unused fields and adding the cache version. Include the final newline in the
+65,536-byte limit. Check both sides of that limit with multibyte content and
+verify the next session can still read the last good result.
+
+Two refreshes can finish in reverse order. Keep the launch stamp open in the
+worker. Compare that file with the current stamp while holding the same lock
+used to replace the stamp. An atomic rename changes the file identity even if
+both launches have identical timestamps. Skip a busy lock and release it as soon
+as the worker starts.
+
 ## What distinguishes stores
 
 Replacing a directory can reuse its device and inode within the same second.
@@ -74,16 +89,31 @@ exits successfully. Verify the 32-bit CRC range and the exact input byte count
 from `cksum`. Bash needs the C locale to count bytes in a UTF-8 path.
 
 SessionStart limits each store existence check that follows a link and each
-physical directory lookup to 0.2 seconds. Apply the deadline to the read before
-deciding whether a worktree link is dangling. A timeout leaves that link alone.
-The link operation itself and the launcher's checks are unchanged. The detached
-sweep checks its own session directory. An absent or rejected store stays quiet.
-A timed-out probe, including Git's lookup of a linked store's main worktree,
-skips both jobs, warns once and allows the session immediately. Changing into
-the project or testing the provenance file could hit the same stalled mount
-again. A project-local `TMPDIR` can also stall before the timer starts.
-Foreground watchers use private directories in `/tmp` and leave the CLI's
-`TMPDIR` unchanged. The deadline covers the lookup. Creating the watcher
+physical directory lookup to 0.2 seconds. Give Git's root lookup and the
+combined Git discovery for link repair a 0.2-second budget each. Only the hook
+can create a link after discovery succeeds. On timeout, keep both missing and
+dangling links unchanged. The MCP launcher still uses its ordinary checks.
+
+A process blocked in the filesystem can outlive both TERM and KILL. SessionStart
+reads probe results through a private pipe. The sender closes the hook's stderr
+and reports a complete result only after the budgeted call returns. The receiver
+gives up after one second even if the process is still blocked. Only read-only
+checks can use this fallback. Include the compatibility check for the timeout
+utility itself. If that check hangs, continue with the portable watcher.
+
+Silence diagnostics inside the worker. A temporary redirection around a shell
+function can leave a saved copy of stdout or stderr in its subshells. The hook
+process can then exit on time while the caller still waits for the pipe to
+close. Capture both streams through pipes in the deadline test. Exercise the GNU
+identity lookup and the BSD fallback separately.
+
+The detached sweep checks its own session directory. An absent or rejected store
+stays quiet. A timed-out probe, including Git's lookup of a linked store's main
+worktree, skips both jobs, warns once and allows the session immediately.
+Changing into the project or testing the provenance file could hit the same
+stalled mount again. A project-local `TMPDIR` can also stall before the timer
+starts. Foreground watchers use private directories in `/tmp` and leave the
+CLI's `TMPDIR` unchanged. The deadline covers the lookup. Creating the watcher
 directory still needs a responsive `/tmp`. After a successful lookup the later
 key check revalidates the path. Use builtins for each bounded lookup. The
 separate link check replaces its process with `readlink` when needed. Apply
