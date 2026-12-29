@@ -88,11 +88,19 @@ can hide that line. In ordinary prose, `<!--` within a closed inline code span
 does not start a comment. An example tag after prose, such as `Example: <pre>`,
 can hide the next line. The scanner follows quoted attributes and code spans
 across lines in the same paragraph. A `</pre>` inside either one leaves the
-example open. A fence or a raw block such as `<pre>` can interrupt prose with an
-unfinished inline comment. A comment starting a block instead keeps fence
-markers literal until that comment closes. In a block of raw HTML, backticks are
-literal. A fence marker inside a block such as `<div>` stays literal through the
-next blank line.
+example open.
+
+In a standalone `<pre>` block, Markdown can resume at the first literal `</pre>`
+in an attribute. The rendered HTML still treats that text as part of the
+attribute. A wrapped attribute can even lose its closing quote when Markdown
+escapes the next line. Check the rendered tag separately and stop if the quote
+is unfinished at that boundary. Use a fenced example to remove the ambiguity.
+
+A fence or a raw block such as `<pre>` can interrupt prose with an unfinished
+inline comment. A comment starting a block instead keeps fence markers literal
+until that comment closes. In a block of raw HTML, backticks are literal. A
+fence marker inside a block such as `<div>` stays literal through the next blank
+line.
 
 A complete tag such as `<span>` on its own line can start a block after a
 heading or closing fence even without a blank line. Inside an open paragraph,

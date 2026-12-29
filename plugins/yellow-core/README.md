@@ -272,10 +272,11 @@ Separate the subject from the body with a blank line. A required link
 occupies the last body line and may directly follow prose. Close code
 fences and HTML examples first, including a `<pre>` that starts after
 prose or spans several lines. A `</pre>` shown inside a code span or
-quoted attribute leaves the example open. In raw HTML, close comments on
-the same line. Use only spaces or tabs after a closing fence. Leave Git's scissors
-marker out of the message because it can hide later trailers. Only a
-separate paragraph of
+quoted attribute leaves the example open. If a quote wraps past that
+tag, use a fenced example to keep the directive visible. In raw HTML,
+close comments on the same line. Use only spaces or tabs after a closing
+fence. Leave Git's scissors marker out of the message because it can hide
+later trailers. Only a separate paragraph of
 `Flow-Work-Step: plans/example.md#1`, `Co-authored-by:` or `Signed-off-by:`
 trailers may follow.
 

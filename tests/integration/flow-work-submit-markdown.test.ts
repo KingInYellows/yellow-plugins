@@ -15,6 +15,55 @@ function expectShortcut(suffix: string, allowed: boolean, prefix = '') {
 }
 
 describe('submit message Markdown', () => {
+  it('resolves quoted definitions separated from a shortcut by a blank line', () => {
+    const line = 'Closes ENG-123';
+    for (const prefix of ['> ', '>> ', '> - ', '- > ', '> 1. ']) {
+      const body = 'fix: login\n\nCloses [ticket]\n\n' + prefix + '[ticket]: ';
+      for (const expected of [null, line]) {
+        const suffix = expected ? '\n\n' + expected : '';
+        expect(
+          matchesMessage(
+            body + 'https://linear.app/work/issue/OPS-77' + suffix,
+            expected
+          ),
+          prefix
+        ).toBe(false);
+        expect(
+          matchesMessage(
+            body + 'https://example.org/manual' + suffix,
+            expected
+          ),
+          prefix
+        ).toBe(true);
+      }
+    }
+  });
+
+  it('stops if Markdown breaks an attribute at its apparent pre closer', () => {
+    const line = 'Part of ENG-123';
+    const body =
+      'fix: login\n\n<pre>\n<span title="one\n</pre>\ntwo">example</span>\n';
+    expect(matchesMessage(body + line, line)).toBe(false);
+    expect(matchesMessage(body + '</pre>\n' + line, line)).toBe(false);
+  });
+
+  it('distinguishes a quoted pre closer from the real one in a raw block', () => {
+    const line = 'Closes ENG-123';
+    for (const example of [
+      '<span title="</pre>">example</span>',
+      "<span data-text='</PRE>'>example</span>",
+      '<span title="part\n</pre>">example</span>',
+      "<em data-x='first\n\n</pre>'>example</em>",
+      '<!-- </pre> -->',
+    ]) {
+      const body = 'fix: login\n\n<pre>\n' + example + '\n';
+      expect(matchesMessage(body + line, line), example).toBe(false);
+      expect(matchesMessage(body + '</pre>\n' + line, line), example).toBe(
+        true
+      );
+    }
+  });
+
   it('matches escaped brackets in shortcut, collapsed and explicit labels', () => {
     const line = 'Part of ENG-123';
     const label = '[login \\[ticket\\]]';

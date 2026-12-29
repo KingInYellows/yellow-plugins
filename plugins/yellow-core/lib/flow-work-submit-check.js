@@ -272,13 +272,13 @@ function nextHtmlEnd(state, line) {
   const marker = close === 'inline' ? '-->' : close;
   // The first </pre> ends the Markdown block. In the rendered HTML it
   // can leave an outer example open, so account for every nested tag.
-  if (close === '</pre>') nestedExample(state.nested, text);
+  if (close === '</pre>') nestedExample(state, text);
   const at = text.indexOf(marker);
   if (at === -1) return close;
   const rest = text.slice(at + marker.length);
   if (close === 'inline')
     return scanCommentsAndExamples(rest, state) && 'inline';
-  if (close !== '</pre>') nestedExample(state.nested, rest);
+  if (close !== '</pre>') nestedExample(state, rest);
   return scanCommentsAndExamples(rest);
 }
 
@@ -340,11 +340,15 @@ function exampleTag(stack, token) {
   }
 }
 
-function nestedExample(stack, line) {
-  const tokens = /<!--.*?-->|<\/?[a-z](?:[^<>"']|"[^"]*"|'[^']*')*(?:>|$)/gi;
-  for (const [token] of line.matchAll(tokens)) {
+function nestedExample(state, line) {
+  const tokens =
+    /<!--.*?-->|<\/?[a-z](?:[^<>"']|"[^"]*"|'[^']*')*(?:>|$|("[^"]*|'[^']*)$)/gi;
+  for (const [token, unfinished] of line.matchAll(tokens)) {
     if (token.startsWith('<!--')) continue;
-    exampleTag(stack, token);
+    // A raw block can end mid-attribute. The next line renders as
+    // Markdown and may never close the quote, hiding later directives.
+    if (unfinished && /<\/pre>/i.test(unfinished)) state.brokenAttribute = true;
+    exampleTag(state.nested, token);
   }
 }
 
@@ -411,7 +415,7 @@ function readExampleLine(state, line) {
   if ((state.raw || state.nested.length) && scanCommentsAndExamples(line))
     return false;
   if (state.raw === 'block') {
-    nestedExample(state.nested, line);
+    nestedExample(state, line);
   } else {
     state.fence = nextFence('', line, state.html);
     if (!state.fence) {
@@ -425,17 +429,25 @@ function readExampleLine(state, line) {
   return true;
 }
 
+// The Markdown raw block stops on the first line containing </pre>.
+// Inspect those lines together so a soft wrap cannot turn attribute
+// text into a closing tag for the rendered example.
+function rawPreEnd(lines, start) {
+  for (let i = start; i < lines.length; i++) {
+    if (/<\/pre>/i.test(lines[i])) return i + 1;
+  }
+  return lines.length;
+}
+
 // Tags, quoted attributes and code spans can cross soft line breaks.
-// Keep fences and raw blocks on their existing line-by-line path.
+// Fences and other raw blocks still advance a line at a time.
 function paragraphEnd(lines, start, state) {
   let end = start + 1;
-  if (
-    state.fence ||
-    !acceptsMarkdown(state.html) ||
-    state.raw === 'block' ||
-    blockLine(lines[start], state.paragraph)
-  )
+  if (state.fence || !acceptsMarkdown(state.html) || state.raw === 'block')
     return end;
+  if (htmlTerminator(lines[start].toLowerCase()) === '</pre>')
+    return rawPreEnd(lines, start);
+  if (blockLine(lines[start], state.paragraph)) return end;
   const quote = quoteMarker(lines[start]);
   while (end < lines.length && !interruptsParagraph(lines[end], quote)) end++;
   return end;
@@ -453,7 +465,14 @@ function indentedCode(line, state) {
 }
 
 function hiddenByExample(lines) {
-  const state = { fence: '', html: '', nested: [], raw: '', paragraph: false };
+  const state = {
+    fence: '',
+    html: '',
+    nested: [],
+    raw: '',
+    paragraph: false,
+    brokenAttribute: false,
+  };
   for (let start = 0; start < lines.length; ) {
     if (indentedCode(lines[start], state)) {
       start++;
@@ -462,7 +481,7 @@ function hiddenByExample(lines) {
     const end = paragraphEnd(lines, start, state);
     const text =
       end === start + 1 ? lines[start] : lines.slice(start, end).join('\n');
-    if (!readExampleLine(state, text)) return true;
+    if (!readExampleLine(state, text) || state.brokenAttribute) return true;
     start = end;
   }
   return Boolean(state.fence || state.html || state.nested.length);
