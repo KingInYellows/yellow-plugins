@@ -358,7 +358,10 @@ run_budgeted() {
   # after handling TERM while a descendant ignored it.
   local flag
   flag=$(mktemp -d "${_RUVECTOR_WATCH_DIR:-${TMPDIR:-/tmp}}/rvwatch.XXXXXX" 2>/dev/null) || flag=""
-  ( sleep "$cap"; [ -n "$flag" ] && : > "$flag/fired"; tree=$(ruvector_proc_tree "$pid")
+  ( # The sleep can outlive this watcher. Drop SessionStart's lock first
+    # so a fast recall can publish as soon as the launcher releases it.
+    exec 7<&-
+    sleep "$cap"; [ -n "$flag" ] && : > "$flag/fired"; tree=$(ruvector_proc_tree "$pid")
     # shellcheck disable=SC2086
     kill -TERM $tree 2>/dev/null
     # The grace ends as soon as the whole tree is gone (zombies count as

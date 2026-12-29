@@ -235,8 +235,38 @@ case "$RECALL_REFRESH_GAP" in ''|*[!0-9]*) RECALL_REFRESH_GAP=60 ;; esac
 refresh_due() {
   local mt
   [ ! -L "$RECALL_STAMP" ] && [ -f "$RECALL_STAMP" ] || return 0
-  mt=$(coedit_probe_mtime "$RECALL_STAMP" "$RUVECTOR_RECALL_KEY_BUDGET") || return 1
+  # A blocked second lookup must not keep the launcher's lock alive.
+  mt=$(exec 7<&-; TIMEOUT_CMD='' ruvector_read_probe "$RUVECTOR_RECALL_KEY_BUDGET" \
+    coedit_mtime "$RECALL_STAMP") || return 1
   coedit_older_than "$mt" "$RECALL_REFRESH_GAP"
+}
+# A paused publisher can resume its rename at any age. Never reclaim a
+# refresh lock by timestamp. Leave the file in place so all callers lock
+# the same inode. A directory on that same path excludes flock users too.
+lock_refresh() {
+  local lock="$RECALL_STAMP.lock" reply
+  [ ! -L "$lock" ] || return 1
+  if ! command -v flock >/dev/null 2>&1; then
+    coedit_mkdir_excl "$lock" || return 1
+    refresh_lock=directory
+    return 0
+  fi
+  if [ ! -e "$lock" ]; then
+    (set -C; : > "$lock") 2>/dev/null || :
+  fi
+  [ -f "$lock" ] && [ ! -L "$lock" ] && { exec 7< "$lock"; } 2>/dev/null || return 1
+  if ! reply=$(ruvector_read_probe "$RUVECTOR_RECALL_KEY_BUDGET" flock -n 7) || [ -n "$reply" ]; then
+    exec 7<&-
+    return 1
+  fi
+  refresh_lock=descriptor
+}
+unlock_refresh() {
+  if [ "$refresh_lock" = descriptor ]; then
+    exec 7<&-
+  else
+    coedit_unlock_path "$RECALL_STAMP.lock"
+  fi
 }
 write_refresh_stamp() {
   # Anything but a regular file there (a checkout's symlink) is unlinked,
@@ -292,6 +322,9 @@ launch_refresh() {
   # the cache, reduced to the fields read above, through coedit's atomic
   # write (temp file + rename, never through a symlink).
   (
+    # Keep only the stamp (fd 8) during recall. Reacquire the publication
+    # lock after the CLI returns and hold it through the cache rename.
+    exec 7<&-
     # A checkout-root TMPDIR would make every watchdog change the
     # observed parent between snapshots, even on an ordinary store write.
     _RUVECTOR_WATCH_DIR=$RECALL_DIR
@@ -314,11 +347,11 @@ launch_refresh() {
     recall_snapshot_matches "$before" "$after" || exit 0
     # Check the open launch stamp while holding the same short lock as
     # the launcher. A later stamp can have the same timestamp.
-    _coedit_tries_left=0 coedit_lock_path "$RECALL_STAMP.lock" || exit 0
+    lock_refresh || exit 0
     if [ ! -L "$RECALL_STAMP" ] && [ "$RECALL_STAMP" -ef /dev/fd/8 ]; then
       printf '%s\n' "$out" | coedit_write_atomic "$RECALL_CACHE"
     fi
-    coedit_unlock_path "$RECALL_STAMP.lock"
+    unlock_refresh
   ) </dev/null >/dev/null 2>&1 &
   # Lease the install for the job, so a prune cannot remove it mid-recall.
   ruvector_lease_pid "$!"
@@ -327,13 +360,13 @@ launch_refresh() {
 if [ -n "$RECALL_CACHE" ] && [ ! -L "$RECALL_DIR" ] && mkdir -p "$RECALL_DIR" 2>/dev/null \
    && ruvector_recall_path_matches "$STORE_DIR" .ruvector direct && refresh_due && ruvector_resolve_bin \
    && { [ -n "${RUVECTOR_BIN:-}" ] || ruvector_hash_selected || yellow_ruvector_model_cached; } \
-   && _coedit_tries_left=0 coedit_lock_path "$RECALL_STAMP.lock" "$RUVECTOR_RECALL_KEY_BUDGET"; then
+   && lock_refresh; then
   # Never queue SessionStart behind a publisher. Recheck the interval
   # under the lock and pin this exact stamp before forking the worker.
   if refresh_due && write_refresh_stamp; then
     launch_refresh 8< "$RECALL_STAMP"
   fi
-  coedit_unlock_path "$RECALL_STAMP.lock"
+  unlock_refresh
 fi
 
 # Recall is additionalContext. Provenance, if any, stays on systemMessage.

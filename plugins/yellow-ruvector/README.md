@@ -108,8 +108,11 @@ here — `PROVENANCE: MISMATCH` / `UNSTAMPED` prints the remediation block.
   if the fields it would save exceed 65,536 bytes including the final newline.
   If refreshes overlap, only the most recent launch can publish.
   The next retry is normally due 60 seconds after launch.
-  If reading the refresh stamp or lock timestamp stalls, the hook keeps
-  the cached context and skips that refresh.
+  A busy lock or slow stamp check skips refresh and keeps cached context.
+  With `flock`, the empty `.refresh.lock` file stays in place between uses.
+  Without it, the hook uses a directory at the same path. If a crash leaves
+  that directory behind, or `flock` is no longer installed, stop all sessions
+  and workers using the cache before moving the abandoned lock aside.
   A timeout during Git discovery leaves missing or dangling links alone.
   A stalled compatibility check for GNU `timeout` falls back to the
   portable watcher.

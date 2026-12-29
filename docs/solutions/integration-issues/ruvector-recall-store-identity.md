@@ -74,6 +74,15 @@ used to replace the stamp. An atomic rename changes the file identity even if
 both launches have identical timestamps. Skip a busy lock and release it as soon
 as the worker starts.
 
+A publisher can pause between the stamp check and the rename. Age cannot prove
+it has stopped. Use a nonblocking `flock` on a persistent regular file and keep
+the descriptor open through the rename. Close the launcher's descriptor in the
+worker and in the portable watcher's sleep so neither holds up publication.
+Without `flock`, create an exclusive directory at the same path and never
+reclaim it by age. A directory left after a crash, or a file on a system that
+has lost `flock`, prevents further refreshes. Stop all users of the cache before
+moving an abandoned lock aside.
+
 ## What distinguishes stores
 
 Replacing a directory can reuse its device and inode within the same second.
@@ -95,9 +104,9 @@ can create a link after discovery succeeds. On timeout, keep both missing and
 dangling links unchanged. The MCP launcher still uses its ordinary checks.
 
 The launcher checks an expired stamp before taking the launch lock and again
-under it. Give each timestamp lookup the same 0.2-second budget, including
-checks for stale locks. Keep lock changes outside the read-only probe and return
-the warm context if a check times out.
+under it. Give each timestamp lookup the same 0.2-second budget and return the
+warm context if a check times out. Skip busy locks without looking up their
+inode or timestamp.
 
 A process blocked in the filesystem can outlive both TERM and KILL. SessionStart
 reads probe results through a private pipe. The sender closes the hook's stderr
@@ -110,7 +119,7 @@ Silence diagnostics inside the worker. A temporary redirection around a shell
 function can leave a saved copy of stdout or stderr in its subshells. The hook
 process can then exit on time while the caller still waits for the pipe to
 close. Capture both streams through pipes in the deadline test. Exercise the GNU
-identity lookup and the BSD fallback separately.
+identity lookup, the BSD fallback and the physical store lookup separately.
 
 The detached sweep checks its own session directory. An absent or rejected store
 stays quiet. A timed-out probe, including Git's lookup of a linked store's main
