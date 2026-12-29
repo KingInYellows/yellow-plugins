@@ -256,6 +256,22 @@ describe('flow-work-review-notes', () => {
     expect(helper('preview', '--clear').first).toMatch(/unfinished HTML/);
   });
 
+  it.each([
+    '<pre>\n</script>\n' + block('old') + '\n</pre>',
+    block('old\n<pre>\n</script>') + '\n\nHuman footer\n</pre>\n' + END,
+    '<style></TEXTAREA>\n' + block('old') + '\n</style>',
+  ])('stops at mismatched raw HTML around markers in %s', (body) => {
+    setPr({ body });
+    for (const args of [[], ['--clear']]) {
+      const preview = helper('preview', ...args);
+      expect(preview.first).toMatch(/raw HTML/);
+      expect(preview.status).toBe(1);
+      expect(helper('publish').status).toBe(1);
+    }
+    expect(pr().body).toBe(body);
+    expect(edits()).toBe(0);
+  });
+
   it('ignores heading and fence text until a blank line ends an HTML block', () => {
     const sample =
       '<details>\n<summary>Example</summary>\n## Review notes\n</details>';

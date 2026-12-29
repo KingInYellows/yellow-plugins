@@ -55,10 +55,15 @@ list can start at two. A fence inside that list ends when the text returns to
 column one. A second fence there can protect a literal marker example. A table
 row followed by dashes is distinct from a heading after the table.
 
-Avoid raw HTML examples that depend on a particular renderer. An unfinished
-fence or comment can hide a marker. If either remains open or a marker would
-close an earlier comment, preview stops even on a clear. Correct the example
-before retrying.
+If a different raw closing tag appears on an earlier line than the expected
+closer, preview stops. For example, after `<pre>` followed by `</script>`,
+GitHub can resume parsing Markdown before `</pre>`. Ignoring an end marker there
+can remove text through a later marker. Match the tags or put the example inside
+a code fence.
+
+An unfinished fence or comment can hide a marker. If either remains open or a
+marker would close an earlier comment, preview stops even on a clear. Correct
+the example before retrying.
 
 After argument validation, a preview clears any previous proposal before reading
 the notes or PR. A usage error leaves the scratch directory alone. A successful

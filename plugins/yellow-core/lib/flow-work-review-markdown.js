@@ -172,10 +172,23 @@ function rawEnd(text) {
   return null;
 }
 
+function closesHtmlBlock(text, end) {
+  const line = text.toLowerCase();
+  if (line.includes(end)) return true;
+  // GitHub can resume Markdown after a different raw closing tag.
+  // Treating the next marker as literal could pair the opening marker
+  // with a later one and erase the text between them.
+  if (end.startsWith('</') && /<\/(?:script|style|pre|textarea)>/.test(line))
+    throw new Error(
+      'match the raw HTML tags or put the example in a code fence.'
+    );
+  return false;
+}
+
 function htmlExample(text, margin, inParagraph) {
   const end = rawEnd(text);
   if (end) {
-    if (text.toLowerCase().includes(end)) return null;
+    if (closesHtmlBlock(text, end)) return null;
     return { margin, kind: 'HTML block', end };
   }
   if (blockTag(text) || (!inParagraph && standaloneTag(text)))
@@ -197,7 +210,7 @@ function openExample(text, margin, inParagraph = false) {
 }
 
 function closesExample(text, indent, block, quoted) {
-  if (block.end) return text.toLowerCase().includes(block.end);
+  if (block.end) return closesHtmlBlock(text, block.end);
   if (block.kind === 'HTML comment') {
     if (!quoted && indent === 0 && [START, END].includes(text))
       throw new Error(
