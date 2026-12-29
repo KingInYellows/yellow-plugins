@@ -26,8 +26,8 @@
  *     local branch tip. It never runs `gt`: the same check serves Graphite
  *     and GitHub-native stacks, and works before or without Graphite.
  *     It also answers for an item whose branch is gone (deleted after its PR
- *     merged): a merged PR whose head commit this checkout's HEAD reflog
- *     holds is SUBMITTED with `branchDeleted: true`.
+ *     merged): only a merge into the supplied --trunk whose head this
+ *     checkout's HEAD reflog holds is SUBMITTED with `branchDeleted: true`.
  *     -> {"status":"SUBMITTED"|"NOT_SUBMITTED"|"MISMATCH"|"UNAVAILABLE",
  *         "localBranch": true|false, ...}
  *
@@ -314,10 +314,14 @@ function agreesWithTrunk(config, ref, oid, cwd) {
   const { trunk, remote = 'origin' } = config;
   const local = 'refs/heads/' + trunk;
   if (ref === local) return true;
-  return (
-    ref === 'refs/remotes/' + remote + '/' + trunk &&
-    resolveBase(local, cwd) === oid
-  );
+  if (ref !== 'refs/remotes/' + remote + '/' + trunk) return false;
+  const localOid = resolveBase(local, cwd);
+  if (!localOid) return false;
+  if (localOid === oid) return true;
+  // Fetch can advance the remote without moving the local branch. The
+  // remote must include all local trunk commits before we use its range.
+  const ancestor = git(['merge-base', '--is-ancestor', localOid, oid], cwd);
+  return ancestor.ok && !ancestor.stderr;
 }
 
 function checkDefaultTrunk(ref, oid, cwd) {
@@ -540,8 +544,15 @@ function classifyStackItem({
     // be an older PR that reused the branch name.
     // Only a merge into trunk lets the next item restack on trunk. A PR
     // merged into its parent branch leaves its code off trunk.
-    const intoTrunk = pr.baseRefName === (trunk || base);
-    if (!intoTrunk) {
+    if (!trunk) {
+      return {
+        status: 'UNAVAILABLE',
+        localBranch,
+        pr: summary,
+        detail: `supply --trunk to verify where PR #${pr.number} landed after ${branch} was deleted`,
+      };
+    }
+    if (pr.baseRefName !== trunk) {
       return {
         status: 'MISMATCH',
         localBranch,

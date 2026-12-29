@@ -306,8 +306,9 @@ the same commits under the original settings. A custom separator written
 by another checkout may still be unreadable here.
 
 The default base comes from `origin/HEAD` or a fallback main or master.
-Local Graphite metadata can rule out this guess. Conflicting tips, multiple
-trunks or unreadable metadata stop the check before it reports any steps.
+A fetched base can be ahead of the single local Graphite trunk if it
+contains all that trunk's commits. Conflicting histories, multiple trunks
+or unreadable metadata stop the check before it reports any steps.
 Verify the intended trunk before continuing. To inspect the range manually,
 use `committed-steps --plan plans/example.md --base refs/heads/develop`.
 This read-only check leaves the plan unchanged.
@@ -317,7 +318,9 @@ for the PR lookup. When the same repository name exists on two hosts, use
 `stack-item --repo git.example.org/owner/repo` with the branch and base.
 A bare `owner/repo` uses the CLI's default host. An incomplete list, a
 different host, repository or branch, or a local tip change stops
-reconciliation. The command leaves that item's checkbox alone.
+reconciliation. For a deleted branch, supply `--trunk` to confirm that
+its PR landed there. A merge into the planned parent alone cannot verify
+that. The command leaves an unverified item's checkbox alone.
 
 ## Quote grounding
 

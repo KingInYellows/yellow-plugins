@@ -334,12 +334,15 @@ than sourced:
   ends as `manual`. Tests: `tests/compound-apply.bats`
 - `flow-work-resume.js` — read-only resume evidence for `/flow:work`.
   `committed-steps` lists the plan steps whose `Flow-Work-Step: <plan>#<N>`
-  commit trailer is on the branch since trunk (Phase 2 step 0 ticks them);
-  `stack-item` checks an unticked stack item's pull request with `gh` against
-  the repository, head, stack base and local tip (Phase 1 step 4a). A merged PR
-  whose branch was deleted is `SUBMITTED` with `branchDeleted: true` only when
-  the PR head is in this checkout's HEAD reflog. It never runs `gt`, and an
-  unreadable answer is `UNAVAILABLE` / `ERROR`, never "no evidence". Verified by
+  trailer is on the branch since trunk. It checks both the usual colon and
+  any configured separators that split the key. Local Graphite metadata can
+  rule out the inferred base. The reader never runs `gt`.
+  `stack-item` checks up to 20 PRs on the host resolved by `gh repo view`.
+  It compares the repository, head, stack base and local tip. A deleted
+  branch needs a merge into the supplied `--trunk` and the PR head in this
+  checkout's HEAD reflog before it can return `SUBMITTED` with
+  `branchDeleted: true`. A changed branch yields `MISMATCH`. An unreadable
+  reflog or incomplete listing yields `UNAVAILABLE`. Verified by
   `tests/integration/flow-work-resume.test.ts`
 - `run-github-stack-runtime.js` — how commands call github-workflow's
   `lib/github-stack-runtime.js`:

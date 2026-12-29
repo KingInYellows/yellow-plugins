@@ -452,7 +452,43 @@ describe('committed-steps (CLAUDE-384)', () => {
     expect(existsSync(join(tmp, 'gt.log'))).toBe(false);
   });
 
-  it('requires the inferred remote base and recorded local trunk to agree on a commit', () => {
+  it('accepts a fetched trunk ahead of local but refuses a failed ancestry check', () => {
+    writeFileSync(
+      join(repo, '.git', '.graphite_repo_config'),
+      '{"trunk":"main"}'
+    );
+    sh('git', ['switch', '-qc', 'feat/x']);
+    commit(`feat: upstream\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+    sh('git', ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+    commit(`feat: new work\n\nFlow-Work-Step: ${PLAN}#2`, 'b.txt');
+    const args = ['committed-steps', '--plan', PLAN];
+    expect(cli(args)).toMatchObject({
+      status: 'OK',
+      base: 'origin/main',
+      steps: [2],
+    });
+    interceptGit(' merge-base --is-ancestor ', 'exit 128');
+    const failed = cli(args);
+    expect(failed.status).toBe('ERROR');
+    expect(failed.steps).toBeUndefined();
+  });
+
+  it('rejects a default remote that diverged from the local trunk', () => {
+    writeFileSync(
+      join(repo, '.git', '.graphite_repo_config'),
+      '{"trunk":"main"}'
+    );
+    sh('git', ['switch', '-qc', 'feat/x']);
+    commit('feat: upstream', 'upstream.txt');
+    sh('git', ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+    sh('git', ['switch', '-q', 'main']);
+    commit(`feat: local\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+    const result = cli(['committed-steps', '--plan', PLAN]);
+    expect(result.status).toBe('ERROR');
+    expect(result.steps).toBeUndefined();
+  });
+
+  it('rejects a default remote behind the recorded local trunk', () => {
     sh('git', ['update-ref', 'refs/remotes/origin/main', 'main']);
     writeFileSync(
       join(repo, '.git', '.graphite_repo_config'),
@@ -806,6 +842,21 @@ describe('stack-item (CLAUDE-385)', () => {
       expect(existsSync(join(tmp, 'gt.log'))).toBe(false);
     });
   }
+
+  it.each([{ state: 'CLOSED' }, { isCrossRepository: true }])(
+    'ignores an unrelated row with missing refs (%o)',
+    (ignored) => {
+      stubGh([pr({ ...ignored, baseRefName: null, headRefOid: null })]);
+      const result = cli([
+        'stack-item',
+        '--branch',
+        'feat/one',
+        '--base',
+        'main',
+      ]);
+      expect(result.status).toBe('NOT_SUBMITTED');
+    }
+  );
 
   it('negative control: a branch with no pull request stays NOT_SUBMITTED', () => {
     stubGt();
@@ -1190,11 +1241,30 @@ describe('stack-item (CLAUDE-385)', () => {
         'feat/one',
         '--base',
         'main',
+        '--trunk',
+        'main',
       ]);
       expect(result.status).toBe(status);
       expect(result.branchDeleted).toBeUndefined();
     }
   );
+
+  it('does not treat the planned parent of a deleted branch as a verified trunk', () => {
+    stubGh([deleteFeatOne({ state: 'MERGED', baseRefName: 'feat/zero' })]);
+    const result = cli([
+      'stack-item',
+      '--branch',
+      'feat/one',
+      '--base',
+      'feat/zero',
+    ]);
+    expect(result).toMatchObject({
+      status: 'UNAVAILABLE',
+      localBranch: false,
+      detail: expect.stringContaining('--trunk'),
+    });
+    expect(result.branchDeleted).toBeUndefined();
+  });
 
   it('a deleted branch whose PR merged into its parent, not trunk, is MISMATCH', () => {
     stubGh([deleteFeatOne({ state: 'MERGED', baseRefName: 'feat/zero' })]);
@@ -1218,6 +1288,8 @@ describe('stack-item (CLAUDE-385)', () => {
       '--branch',
       'feat/one',
       '--base',
+      'main',
+      '--trunk',
       'main',
     ]);
     expect(result.status).toBe('MISMATCH');
@@ -1347,6 +1419,7 @@ describe('classifyStackItem', () => {
     const result = resume.classifyStackItem({
       ...base,
       localHead: null,
+      trunk: 'main',
       rows: [{ ...row, state: 'MERGED' }],
       inReflog: () => null,
     });

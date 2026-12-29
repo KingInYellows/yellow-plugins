@@ -57,11 +57,13 @@ to [`gh pr list`](https://cli.github.com/manual/gh_pr_list) so a mirror on
 another host cannot supply an empty list or matching PR. Check each PR URL
 against the host, owner, repository and number. Validate the requested branch
 and the fork indicator, and re-read the local ref after checking the reflog if
-the branch was deleted. Asking for one row beyond the limit of 20 detects a
-truncated list. Duplicate numbers or an unreadable or partial response stop the
-operation before it can tick or rebuild the item. If the checkout changes, retry
-from the intended branch. If a reused branch name has more than 20 matching PRs,
-review the history manually.
+the branch was deleted. In that case, require the PR to have merged into the
+supplied `--trunk`. A planned parent named by `--base` can still be unmerged.
+Asking for one row beyond the limit of 20 detects a truncated list. Duplicate
+numbers or an unreadable or partial response stop the operation before it can
+tick or rebuild the item. If the checkout changes, retry from the intended
+branch. If a reused branch name has more than 20 matching PRs, review the
+history manually.
 
 `tests/integration/flow-work-resume.test.ts` exercises these checks with real
 local Git history and a stand-in GitHub CLI. A separate test uses an empty child
@@ -69,9 +71,10 @@ branch above a parent containing a completed step. The selected base determines
 whether that step appears. With no explicit base, the validator checks
 `.graphite_repo_config` in the common Git directory when present, including in a
 linked worktree. It requires a single matching trunk. For a remote base, the
-local trunk must also point to the same commit. It checks again after reading
-the trailers. Conflicting or unreadable metadata yields an error and no steps,
-even when the default branch exists.
+local trunk must point to the same commit or an ancestor. Fetching new commits
+is safe when the remote still includes all local trunk commits. The reader
+checks again after scanning the trailers. A failed ancestry check or conflicting
+metadata yields an error and no steps.
 
 This guard cannot establish which provider is active or detect an alternative
 trunk when the metadata is absent. It never runs Graphite. Supply the verified
