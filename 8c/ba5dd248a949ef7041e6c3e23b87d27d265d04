@@ -1,0 +1,42 @@
+plugins/yellow-goal/tests/fixtures/fake-provider-engine.mjs
+  s_ae18228b2a0562::t_303b7861b206e2 866-869,881-888,892
+plugins/yellow-goal/src/provider-protocol.ts
+  s_ae18228b2a0562::t_6d85adb9a3591c 1333-1334,1336-1339,1357-1359,1361-1363
+docs/solutions/logic-errors/goal-report-errors-after-spawn.md
+  s_ae18228b2a0562::t_849a0f2ce3d600 27-40
+docs/security.md
+  s_ae18228b2a0562::t_849a0f2ce3d600 1324-1328
+plugins/yellow-goal/README.md
+  s_ae18228b2a0562::t_7b3ecb21affd60 61-65
+.changeset/goal-next-line-status.md
+  s_ae18228b2a0562::t_849a0f2ce3d600 8-11
+plugins/yellow-goal/tests/cli-contract.test.ts
+  s_ae18228b2a0562::t_303b7861b206e2 716-750
+  s_ae18228b2a0562::t_b5e3e84848a07c 751-753,758,1206
+plugins/yellow-goal/CLAUDE.md
+  s_ae18228b2a0562::t_7b3ecb21affd60 92-96
+plugins/yellow-goal/src/runtime.ts
+  s_ae18228b2a0562::t_6d85adb9a3591c 1425,1450,1454-1455,1459
+plugins/yellow-goal/tests/provider-protocol.test.ts
+  s_ae18228b2a0562::t_6d85adb9a3591c 1706-1707,1720-1721,1735-1736,1751-1752
+plugins/yellow-goal/dist/provider-protocol.js
+  s_ae18228b2a0562::t_16069f5282910b 997-998,1000,1014-1016,1018,1020
+plugins/yellow-goal/dist/runtime.js
+  s_ae18228b2a0562::t_4fcc1d05153eb9 910,927,930-932
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8cba5dd248a949ef7041e6c3e23b87d27d265d04",
+  "prompts": {},
+  "sessions": {
+    "s_ae18228b2a0562": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0a8-1367-7c50-8cfb-1eb58dbe18b9",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
