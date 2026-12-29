@@ -1,0 +1,29 @@
+plugins/gt-workflow/README.md
+  s_27b9a12615b0b9::t_31042712fd2e3c 87-88
+  s_27b9a12615b0b9::t_20f56b93753623 103-104
+  s_27b9a12615b0b9::t_d6a7d31ed3d648 83-86,89-98
+  s_27b9a12615b0b9::t_9a93f485a634ba 76-80,99,105
+docs/solutions/workflow/submit-existing-commits.md
+  s_27b9a12615b0b9::t_e4b02a00a40689 32-36
+  s_27b9a12615b0b9::t_37db19f2bc2e64 56-65
+plugins/github-workflow/README.md
+  s_27b9a12615b0b9::t_b33982cedfb12a 114-129
+  s_27b9a12615b0b9::t_680eb06d8a9676 113
+  s_27b9a12615b0b9::t_d43566dda8fc60 99-100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "67c5e5bd572b1e2118eff9aeb25491ef05c4ffac",
+  "prompts": {},
+  "sessions": {
+    "s_27b9a12615b0b9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bf54-0528-7523-b66b-38a261e43f3a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
