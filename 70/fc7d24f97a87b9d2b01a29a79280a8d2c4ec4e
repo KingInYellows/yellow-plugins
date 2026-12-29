@@ -1,0 +1,47 @@
+plugins/yellow-review/tests/review-ledger-prune.bats
+  s_27b9a12615b0b9::t_856e09eca1e109 19,39,50,92,98-205
+docs/solutions/logic-errors/review-ledger-reopen-yield.md
+  s_27b9a12615b0b9::t_33de34b7227735 91-108
+  s_27b9a12615b0b9::t_0048960a1da610 48-49,53-57,59-61,63-89
+  s_27b9a12615b0b9::t_dbf25e9d2ab274 90
+.changeset/retain-review-evidence-on-reopen.md
+  s_27b9a12615b0b9::t_4700eff2bd066a 7-10
+docs/research/quality-scorecard.md
+  s_27b9a12615b0b9::t_4700eff2bd066a 33,36-39
+  s_27b9a12615b0b9::t_b1b081fe4d4840 40
+plugins/yellow-review/lib/review-ledger.sh
+  s_27b9a12615b0b9::t_6ef1e64888c9f5 221,233-234,236,291,293-295,297,299-301,306,319-333,335,337-339,341-352,360,365-369,372-373,410-412,414-418,431-438,440-443,446,448-449,473-475,490,500-501
+  s_27b9a12615b0b9::t_92126681cdc366 302-305,334,336,340,370,439,2372,2531,2534-2543,2696,2705-2708,2722,2726,2731,2737,2741
+  s_27b9a12615b0b9::t_71d640d54c3a7a 391,393-394,396-397,400,422-423
+  s_27b9a12615b0b9::t_afee23e545d01b 378-390,392,395,398-399,401-409,413,419-421,424-430,2500,2561-2572,2713
+  s_27b9a12615b0b9::t_33441c069556d4 292,502,2370-2371,2373,2487,2582,2631-2639
+  s_27b9a12615b0b9::t_91c9c653601795 2544-2560,2573-2575,2620,2709-2712
+  s_27b9a12615b0b9::t_4b0ce643abc9d0 2714
+plugins/yellow-review/references/components-reference.md
+  s_27b9a12615b0b9::t_4700eff2bd066a 883-884
+plugins/yellow-review/README.md
+  s_27b9a12615b0b9::t_0048960a1da610 527-534
+plugins/yellow-review/CLAUDE.md
+  s_27b9a12615b0b9::t_4700eff2bd066a 93,292-295
+plugins/yellow-review/tests/review-ledger.bats
+  s_27b9a12615b0b9::t_1835864540285f 59-67,69-88,90-91,152-153
+  s_27b9a12615b0b9::t_88faf22bfdfd2b 154-190,207-219
+  s_27b9a12615b0b9::t_502b182398ef1f 191-206
+  s_27b9a12615b0b9::t_2292c798899a86 68,89,92-151
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "70fc7d24f97a87b9d2b01a29a79280a8d2c4ec4e",
+  "prompts": {},
+  "sessions": {
+    "s_27b9a12615b0b9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bf54-0528-7523-b66b-38a261e43f3a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
