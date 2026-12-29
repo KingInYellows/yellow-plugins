@@ -115,7 +115,12 @@ the closure was never recorded.
   line. If the file remains, stop writers, save the entire store and verify or
   restore a consistent backup before moving it aside. If the store refused even
   the directory entry, treat any previous counts as unverified until recovery
-  and retry.
+  and retry. The merge checker looks for the guard even when it is the only file
+  left for the PR.
+- For an empty review with no log, save the zero-count cache before the review
+  marker. Without that cache a restored marker could belong to a lost log with
+  blocking findings. If the cache write fails, repeat the empty review after
+  repairing storage.
 - An observation retry checks the original JSON rows, including fields lost when
   reviewers report the same site. For a committed anchor, Ctags can recover
   without changing the input. Verify the same rows were accepted and grouped,

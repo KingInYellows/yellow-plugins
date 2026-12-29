@@ -2545,7 +2545,7 @@ rl_stage_observation() {
 # All writers stage the complete request before the single locked append.
 # A failed append can leave any prefix of the batch, including every row.
 rl_commit_records() {
-  local file="$1" prefix="${1%.jsonl}" lines before=''
+  local file="$1" prefix="${1%.jsonl}" lines before='' empty=false
   if [ -s "$RL_TMP/records" ]; then
     if ! lines=$(cat "$RL_TMP/records") || [ -z "$lines" ]; then rl_record_failed "$file"; return 1; fi
     before=0
@@ -2567,15 +2567,20 @@ rl_commit_records() {
     rl_err "retry wrote no records. Preserve the ledger and recover the original request before continuing"
     return 1
   fi
-  # From here on, the full append proof already covers a failed commit.
+  # Without a log, only the zero-count cache distinguishes a completed
+  # clean review from a review whose evidence disappeared. Save it first.
   RL_COMMITTED_FOLD=$(rl_fold_file "$file") || return 1
+  if [ -z "$before" ] && [ ! -s "$file" ]; then
+    rl_atomic_write "$prefix.pending" $'0 0 0\n' || { rl_err "could not record the empty ledger"; return 1; }
+    empty=true
+  fi
   if [ -n "${2:-}" ] && ! rl_atomic_write "$prefix.reviewed" "$2"$'\n'; then
     rl_err "review marker write failed"
     return 1
   fi
   # The cache replacement releases the receipt only after both durable
   # records are complete. No reader sees the new counts before then.
-  rl_refresh_sidecar "${file%/*}" "${prefix##*/}" "$RL_COMMITTED_FOLD"
+  [ "$empty" = true ] || rl_refresh_sidecar "${file%/*}" "${prefix##*/}" "$RL_COMMITTED_FOLD"
 }
 
 # --- subcommands ------------------------------------------------------------

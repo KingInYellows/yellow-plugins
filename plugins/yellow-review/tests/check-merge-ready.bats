@@ -369,6 +369,17 @@ state_body() {
   done
 }
 
+@test "CLAUDE-423: an isolated receipt guard prevents a ready verdict for its PR" {
+  cp "$PLUGIN_DIR"/lib/{review-ledger.sh,sibling-plugin.sh,review-ledger-vocab.json} "$ROOT/lib/"
+  mkdir -p "$LEDGER_DIR"
+  : >"$LEDGER_DIR/7.blocked"
+  run --separate-stderr -3 "$SCRIPT" test/repo 7
+  jq -e '.verdict == "unknown" and .ledger.status == "unavailable" and .unknowns == ["ledger"]' <<<"$output"
+  mv "$LEDGER_DIR/7.blocked" "$LEDGER_DIR/77.blocked"
+  run --separate-stderr -0 "$SCRIPT" test/repo 7
+  jq -e '.verdict == "ready" and .ledger.status == "none"' <<<"$output"
+}
+
 @test "CLAUDE-423: an uncommitted stage alone prevents a ready verdict" {
   cp "$PLUGIN_DIR"/lib/{review-ledger.sh,sibling-plugin.sh,review-ledger-vocab.json} "$ROOT/lib/"
   local archive="${LEDGER_DIR%/*}/findings-yield"

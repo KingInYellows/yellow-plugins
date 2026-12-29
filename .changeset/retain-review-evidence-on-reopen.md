@@ -13,6 +13,9 @@ Committed observations can retry after Ctags recovers when the original
 findings, their grouping and their ledger matches agree. An unverifiable
 dismissal keeps the batch incomplete until the ledger can recheck it.
 
+The merge checker recognizes a storage failure even if only the guard remains.
+An empty review must save evidence of zero rows before it can complete.
+
 Preserve older archives and require the matching receipts before advancing a
 reopened ledger. Plain prune repairs a torn final record but refuses unreadable
 records. Only explicit `prune --discard-yield` waives their counts. Missing

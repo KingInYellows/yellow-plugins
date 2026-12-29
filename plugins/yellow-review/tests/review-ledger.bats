@@ -1422,6 +1422,18 @@ MOCK
   "$RL" summary "$LEDGER_PR" | jq -e '."12".merge_blocking == 1'
 }
 
+@test "CLAUDE-423: an empty review requires evidence of zero rows before completion" {
+  local prefix="$LEDGER_DIR/$LEDGER_PR"
+  fail_ledger_write
+  FAIL_DEST="$prefix.pending" run -1 observe "$BASE" '[]'
+  [ ! -e "$prefix.reviewed" ]
+  [ ! -e "$prefix.pending" ]
+  observe "$BASE" '[]' >/dev/null
+  [ -s "$prefix.reviewed" ]
+  [ "$(cat "$prefix.pending")" = '0 0 0' ]
+  "$RL" summary "$LEDGER_PR" | jq -e '.["12"].merge_blocking == 0'
+}
+
 @test "CLAUDE-423: fresh and reviewed marker failures never acknowledge a clean review" {
   local prefix="$LEDGER_DIR/$LEDGER_PR"
   fail_ledger_write

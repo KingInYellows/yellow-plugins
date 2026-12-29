@@ -626,14 +626,14 @@ if [ -n "$COMMON_DIR" ]; then
     LEDGER_PREFIX="$COMMON_DIR/yellow-review/findings/$PR_NUMBER"
     if [ "$SAME_REPO" != true ]; then
         LEDGER_STATUS=other_repo
-    elif ledger_has_entry jsonl pending fresh exported reviewed || ledger_has_stage; then
+    elif ledger_has_entry jsonl pending fresh exported reviewed blocked || ledger_has_stage; then
         LEDGER_STATUS=unavailable
         if [ -x "$LEDGER_LIB" ] \
             && "$LEDGER_LIB" summary "$PR_NUMBER" >"$WORK/ledger" 2>"$WORK/ledger.err"; then
             # Let summary distinguish a retained boundary from a creation
             # timestamp or an explicitly pruned record. Never infer absence
             # just because both the log and the cache disappeared.
-            if ! ledger_has_entry jsonl pending \
+            if ! ledger_has_entry jsonl pending blocked \
                 && jq -se '. == [{}]' "$WORK/ledger" >/dev/null 2>&1; then
                 LEDGER_STATUS=none
             elif LEDGER_BLOCKING=$(jq -e --arg pr "$PR_NUMBER" '.[$pr].merge_blocking | numbers' "$WORK/ledger" 2>/dev/null); then
