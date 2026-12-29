@@ -186,6 +186,9 @@ the reference.
 - `stack-operation-registry.js` — maps the nine neutral stack operations to one
   Graphite and one GitHub implementation or `null`; `/flow:work` and
   `worktree-restack.sh` derive from it in prose, so change all together
+- `flow-work-submit-check.js` — [manual, read-only validator](README.md#checking-a-submit-message-by-hand)
+  for a draft or pinned commit. It compares the supplied feature branch,
+  tip and explicit Linear decision. It has no automatic submit hook.
 - Every shell block that reads `claude plugin list --json` uses the generated
   `plugin_list_json "$repo_root"` helper (`scripts/snippets/plugin-list-json.sh`):
   the CLI applies project and local overrides only for its current directory,

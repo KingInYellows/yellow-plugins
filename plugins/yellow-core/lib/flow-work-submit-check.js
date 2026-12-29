@@ -1,0 +1,206 @@
+#!/usr/bin/env node
+'use strict';
+
+// Operator check for an already settled choice. Never infer the intended
+// branch, trunk, tip or Linear line from the checkout being checked.
+const { spawnSync } = require('child_process');
+const { devNull } = require('os');
+
+const { validatePlanPath } = require('./flow-work-resume');
+
+const LIMIT = 1024 * 1024;
+const USAGE = { status: 'ERROR', reason: 'usage' };
+const stop = (reason) => ({ status: 'STOP', reason });
+
+// Check full refs with Git too. In particular, never expand a shorthand
+// like @{-1} as the identity of the branch the operator approved.
+function literalBranch(name) {
+  return Boolean(name) && !/^(?:-|refs\/|HEAD$|@$)|\s/.test(name);
+}
+
+function parseLinearLine([branch, mode, ...ids]) {
+  if (!literalBranch(branch)) return null;
+  if (mode === 'none' && ids.length === 0) return { branch, line: null };
+  if (ids.length !== 1 || !/^[A-Z]{2,7}-[0-9]{1,6}$/.test(ids[0])) return null;
+  if (mode === 'part-of') return { branch, line: `Part of ${ids[0]}` };
+  if (mode === 'closes') return { branch, line: `Closes ${ids[0]}` };
+  return null;
+}
+
+function supportedTrailer(line) {
+  // smart-submit may append the steps to an existing attribution block.
+  if (/^(?:Co-authored-by|Signed-off-by): \S/i.test(line)) return true;
+  const match = /^Flow-Work-Step: (.+)#[1-9][0-9]{0,5}$/.exec(line);
+  return match && validatePlanPath(match[1], process.cwd());
+}
+
+function nextFence(fence, line) {
+  const mark = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+  if (!mark) return fence;
+  if (fence) return mark[1].startsWith(fence) && !mark[2].trim() ? '' : fence;
+  return mark[1][0] === '~' || !mark[2].includes('`') ? mark[1] : '';
+}
+
+const blank = (line) => /^[ \t]*$/.test(line);
+
+// Displaced resume lines disappear from Git's trailer parser even when
+// there is another, valid paragraph at the end. Check the first one.
+function removeTrailers(lines) {
+  const first = lines.findIndex((line) =>
+    /^\s*(?:Flow-Work-Step\s*[^\w\s]|(?:Co-authored-by|Signed-off-by):)/i.test(
+      line
+    )
+  );
+  if (first < 0) return true;
+  if (first < 2 || !blank(lines[first - 1])) return false;
+  return lines.splice(first).every(supportedTrailer);
+}
+
+// A misplaced or differently formatted directive cannot serve as evidence
+// for either a link or an explicit omission. Do not print it.
+function matchesDecision(lines, expected) {
+  let fence = '';
+  let found = false;
+  for (const [i, line] of lines.entries()) {
+    fence = nextFence(fence, line);
+    if (!/^\s*(?:part\s+of|closes)[\s:]+[a-z][a-z0-9_]*-\d/i.test(line))
+      continue;
+    if (line !== expected || fence || i !== lines.length - 1) return false;
+    if (i < 2 || !blank(lines[1])) return false;
+    found = true;
+  }
+  return found === (expected !== null);
+}
+
+function matchesMessage(message, expected) {
+  const text = message.replace(/\r\n/g, '\n');
+  if (/[\0\r]/.test(text)) return false;
+  const lines = text.split('\n');
+  if (!lines[0].trim()) return false;
+  while (blank(lines.at(-1))) lines.pop();
+  if (!removeTrailers(lines)) return false;
+  while (blank(lines.at(-1))) lines.pop();
+  return matchesDecision(lines, expected);
+}
+
+function git(...args) {
+  // Inspect the working directory's repository and raw objects. Exclude
+  // ambient config, replacement commits and network access for missing blobs.
+  const result = spawnSync('git', args, {
+    env: {
+      PATH: process.env.PATH,
+      SystemRoot: process.env.SystemRoot,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_GLOBAL: devNull,
+      GIT_NO_REPLACE_OBJECTS: '1',
+      GIT_NO_LAZY_FETCH: '1',
+      GIT_ALLOW_PROTOCOL: '',
+      GIT_TERMINAL_PROMPT: '0',
+      GIT_OPTIONAL_LOCKS: '0',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    maxBuffer: LIMIT,
+  });
+  if (result.error || result.status !== 0 || result.stderr.length)
+    throw new Error('git read failed');
+  return result.stdout;
+}
+
+function checkoutProblem(branch, tip) {
+  // An unborn branch can still resolve HEAD^{commit} via a tag named HEAD.
+  const ref = `refs/heads/${branch}`;
+  if (
+    !git('show-ref', '--verify', '--hash', ref).equals(Buffer.from(`${tip}\n`))
+  )
+    return 'tip-changed';
+  if (
+    !git('symbolic-ref', '-q', '--no-recurse', 'HEAD').equals(
+      Buffer.from(`${ref}\n`)
+    )
+  )
+    return 'branch-changed';
+  return null;
+}
+
+async function draft(tip) {
+  if (process.stdin.isTTY) throw new Error('expected a draft on stdin');
+  if (git('cat-file', '-t', tip).toString() !== 'commit\n')
+    throw new Error('expected a commit');
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of process.stdin) {
+    size += chunk.length;
+    if (size > LIMIT) throw new Error('draft too large');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+function committed(tip) {
+  const raw = git('cat-file', 'commit', tip);
+  const separator = raw.indexOf('\n\n');
+  if (separator < 0) throw new Error('missing commit body');
+  return raw.subarray(separator + 2);
+}
+
+function parseArgs([mode, tipFlag, tip, trunkFlag, trunk, flag, ...choice]) {
+  const decision = parseLinearLine(choice);
+  if (
+    !['draft', 'committed'].includes(mode) ||
+    tipFlag !== '--tip' ||
+    !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(tip) ||
+    trunkFlag !== '--trunk' ||
+    !literalBranch(trunk) ||
+    flag !== '--linear-line' ||
+    !decision
+  )
+    return null;
+  return { mode, tip, trunk, ...decision };
+}
+
+function checkCheckout(branch, trunk) {
+  if (branch === trunk) return stop('trunk');
+  if (
+    [
+      'GIT_DIR',
+      'GIT_COMMON_DIR',
+      'GIT_WORK_TREE',
+      'GIT_INDEX_FILE',
+      'GIT_NAMESPACE',
+    ].some((key) => process.env[key] !== undefined)
+  )
+    return stop('git-environment');
+  for (const name of [branch, trunk])
+    git('check-ref-format', `refs/heads/${name}`);
+  if (git('rev-parse', '--is-inside-work-tree').toString() !== 'true\n')
+    return stop('no-worktree');
+  return null;
+}
+
+async function check(argv) {
+  const args = parseArgs(argv);
+  if (!args) return USAGE;
+  const { mode, tip, trunk, branch, line } = args;
+  try {
+    const refusal = checkCheckout(branch, trunk);
+    if (refusal) return refusal;
+    const problem = checkoutProblem(branch, tip);
+    if (problem) return stop(problem);
+    const bytes = mode === 'draft' ? await draft(tip) : committed(tip);
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    if (!matchesMessage(text, line)) return stop('linear-line');
+    const changed = checkoutProblem(branch, tip);
+    return changed ? stop(changed) : { status: 'OK' };
+  } catch {
+    return stop('unreadable');
+  }
+}
+
+if (require.main === module) {
+  check(process.argv.slice(2)).then((result) => {
+    console.log(JSON.stringify(result));
+    process.exitCode = { OK: 0, STOP: 1, ERROR: 2 }[result.status];
+  });
+}
+
+module.exports = { parseLinearLine, matchesMessage };

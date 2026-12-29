@@ -111,6 +111,46 @@ labels each recorded worktree `on branch`, `detached`, `moved`, `missing`,
 `replaced`, `owner`, `rebasing`, `busy` or `unreadable`, and an unrecorded one
 `not recorded`.
 
+## Checking a submit message by hand
+
+Use `lib/flow-work-submit-check.js` to check a draft before a manual commit
+or an existing commit before a manual submission. It reads the current Git
+checkout. It never commits or submits. Neither `/flow:work` nor the provider
+skills run it automatically.
+
+Run from the intended working tree with `core` pointing to the yellow-core
+plugin directory. Record the exact branch, trunk and full lowercase commit
+ID when you review the work. In the draft example, `before` holds that ID.
+For the committed example, `approved` holds the full ID of the commit you
+intend to submit. A new commit or amend needs its own review and ID.
+Reusing the latest HEAD without checking it defeats the comparison.
+
+```sh
+node "$core/lib/flow-work-submit-check.js" draft --tip "$before" --trunk main \
+  --linear-line feat/ENG-123-login closes ENG-123 < message.txt
+```
+
+```sh
+node "$core/lib/flow-work-submit-check.js" committed --tip "$approved" --trunk main \
+  --linear-line feat/ENG-123-login none
+```
+
+The examples show different decisions. Supply the decision you actually
+made in either mode. `part-of ENG-123` requires `Part of ENG-123` and
+`closes ENG-123` requires `Closes ENG-123`. Use `none` without an ID to
+require no such line, even on a branch named for an issue. IDs match
+`^[A-Z]{2,7}-[0-9]{1,6}$`. A link must appear once as the last body line,
+after a subject and blank line. Only a separate final paragraph of
+`Flow-Work-Step: plans/example.md#1`, `Co-authored-by:` or `Signed-off-by:`
+trailers may follow.
+
+An `OK` result exits 0 for the snapshot checked. `STOP` exits 1 for a
+mismatch or unreadable evidence. `ERROR` exits 2 for incorrect usage.
+Keep the checkout stable through the next operation. This check neither
+locks the branch nor establishes that every expected trailer was copied.
+See the [message and Git checks](../../docs/solutions/logic-errors/submit-message-and-tip.md)
+for exact limits.
+
 ## Statusline
 
 `/statusline:setup` copies a generated `yellow-statusline.py` into your Claude

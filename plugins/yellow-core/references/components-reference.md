@@ -341,6 +341,10 @@ than sourced:
   the PR head is in this checkout's HEAD reflog. It never runs `gt`, and an
   unreadable answer is `UNAVAILABLE` / `ERROR`, never "no evidence". Verified by
   `tests/integration/flow-work-resume.test.ts`
+- `flow-work-submit-check.js` — a [manual check](../README.md#checking-a-submit-message-by-hand)
+  for a proposed message or an existing commit. It compares the current
+  branch, approved tip and explicit Linear decision without invoking a
+  provider (`tests/integration/flow-work-submit-check.test.ts`).
 - `run-github-stack-runtime.js` — how commands call github-workflow's
   `lib/github-stack-runtime.js`:
   `node "${CLAUDE_PLUGIN_ROOT}/lib/run-github-stack-runtime.js" <op> ...`. Finds
