@@ -1,0 +1,31 @@
+docs/solutions/integration-issues/ruvector-recall-store-identity.md
+  s_27b9a12615b0b9::t_71f51bdca9962b 74-87
+plugins/yellow-ruvector/CLAUDE.md
+  s_27b9a12615b0b9::t_9f934906a6d265 187-192
+plugins/yellow-ruvector/README.md
+  s_27b9a12615b0b9::t_a842f6dc2f0143 108-113
+plugins/yellow-ruvector/hooks/scripts/lib/coedit.sh
+  s_27b9a12615b0b9::t_ba029eb94ce73b 179-193,200,202-203,215,617-620,622-623
+plugins/yellow-ruvector/hooks/scripts/lib/resolve.sh
+  s_27b9a12615b0b9::t_d1f65e8f315c08 291-294,321
+plugins/yellow-ruvector/hooks/scripts/session-start.sh
+  s_27b9a12615b0b9::t_e7f1e1d7238d3c 45-53,164,276-278
+plugins/yellow-ruvector/tests/session-start.bats
+  s_27b9a12615b0b9::t_274fa37c0348bb 286-309,453-468
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "41d719e82496c306aa19214c6572d1f63395721d",
+  "prompts": {},
+  "sessions": {
+    "s_27b9a12615b0b9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bf54-0528-7523-b66b-38a261e43f3a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
