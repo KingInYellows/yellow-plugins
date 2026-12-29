@@ -964,6 +964,39 @@ exit 0'
   jq -e '.hookSpecificOutput.additionalContext | contains("newer")' <<<"$output"
 }
 
+@test "slow refresh stamp and lock timestamps leave the warm session responsive" {
+  seed_warm_recall
+  export MOCK_BIN SLOW_PATH
+  make_ruvector_stub 'touch "$MOCK_BIN/called"'
+  cat > "$MOCK_BIN/slow-mtime" <<'SH'
+stat() {
+  if [ "${!#}" = "$SLOW_PATH" ]; then
+    echo hit >> "$MOCK_BIN/checked"
+    exec sleep 3
+  fi
+  command stat "$@"
+}
+SH
+  local start
+  for SLOW_PATH in "$RECALL_STAMP" "$RECALL_STAMP.lock"; do
+    if [ "$SLOW_PATH" != "$RECALL_STAMP" ]; then
+      mkdir "$RECALL_STAMP.lock"
+      touch "$RECALL_STAMP.lock/.owner"
+    fi
+    : > "$MOCK_BIN/checked"
+    start=$(now_ms)
+    BASH_ENV="$MOCK_BIN/slow-mtime" run run_hook '{}'
+    [ "$status" -eq 0 ]
+    [ "$(( $(now_ms) - start ))" -lt 1500 ]
+    [ "$(cat "$MOCK_BIN/checked")" = hit ]
+    jq -e '.continue and (.hookSpecificOutput.additionalContext | contains("original"))' <<<"$output"
+    [ "$(cat "$RECALL_STAMP")" = stale ]
+    cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"
+    [ ! -e "$MOCK_BIN/called" ]
+  done
+  [ -f "$RECALL_STAMP.lock/.owner" ]
+}
+
 @test "a busy publisher keeps its launch stamp and allows a warm session" {
   seed_warm_recall
   export MOCK_BIN

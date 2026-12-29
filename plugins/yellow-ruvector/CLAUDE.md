@@ -206,6 +206,8 @@ progress.
   The worker holds the stamp open and publishes only while the same file
   is current. A short lock serializes launches and publication. Busy
   callers skip the update without waiting for the lock.
+  The launcher bounds stamp and lock timestamp reads. A timeout skips
+  refresh while keeping any warm context.
   `RUVECTOR_RECALL_REFRESH_SECS` bounds the CLI call (30 seconds by default).
   Version 0.3.3 loads the ONNX model in 1.2–2.1s warm. Before and after
   recall, the worker checks the physical store path and key. It also

@@ -397,6 +397,7 @@ yellow-ruvector has the most hooks. Its shell scripts:
   the newline. The launcher and publisher share a short lock so a worker
   can publish only while its exact launch stamp is current. A failed check
   leaves the existing cache untouched.
+  Foreground stamp and lock timestamp checks use the read-only probe budget.
 - Queue files are append-only JSONL with `flock` for concurrency safety
 - No network calls in any hook script except `prewarm.sh`'s detached background
   install (`npm ci`) and model download

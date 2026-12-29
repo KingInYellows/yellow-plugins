@@ -233,8 +233,10 @@ fi
 RECALL_REFRESH_GAP="${RUVECTOR_RECALL_REFRESH_GAP:-60}"
 case "$RECALL_REFRESH_GAP" in ''|*[!0-9]*) RECALL_REFRESH_GAP=60 ;; esac
 refresh_due() {
+  local mt
   [ ! -L "$RECALL_STAMP" ] && [ -f "$RECALL_STAMP" ] || return 0
-  coedit_older_than "$(coedit_mtime "$RECALL_STAMP")" "$RECALL_REFRESH_GAP"
+  mt=$(coedit_probe_mtime "$RECALL_STAMP" "$RUVECTOR_RECALL_KEY_BUDGET") || return 1
+  coedit_older_than "$mt" "$RECALL_REFRESH_GAP"
 }
 write_refresh_stamp() {
   # Anything but a regular file there (a checkout's symlink) is unlinked,
@@ -325,7 +327,7 @@ launch_refresh() {
 if [ -n "$RECALL_CACHE" ] && [ ! -L "$RECALL_DIR" ] && mkdir -p "$RECALL_DIR" 2>/dev/null \
    && ruvector_recall_path_matches "$STORE_DIR" .ruvector direct && refresh_due && ruvector_resolve_bin \
    && { [ -n "${RUVECTOR_BIN:-}" ] || ruvector_hash_selected || yellow_ruvector_model_cached; } \
-   && _coedit_tries_left=0 coedit_lock_path "$RECALL_STAMP.lock"; then
+   && _coedit_tries_left=0 coedit_lock_path "$RECALL_STAMP.lock" "$RUVECTOR_RECALL_KEY_BUDGET"; then
   # Never queue SessionStart behind a publisher. Recheck the interval
   # under the lock and pin this exact stamp before forking the worker.
   if refresh_due && write_refresh_stamp; then

@@ -296,7 +296,7 @@ coedit_mkdir_excl() {
   return 1
 }
 
-# coedit_lock_path <lock-dir> — take a directory lock (coedit_mkdir_excl),
+# coedit_lock_path <lock-dir> [mtime-budget] — take a directory lock (coedit_mkdir_excl),
 # waiting 50ms per try out of the hook call's shared budget
 # (_coedit_tries_left, reset to COEDIT_LOCK_TRIES by each coedit_record /
 # coedit_suggest_once call), so concurrent edits queue up instead of
@@ -323,7 +323,7 @@ coedit_lock_path() {
       rm -f -- "$lock" 2>/dev/null
       continue
     fi
-    mt=$(coedit_mtime "$lock")
+    mt=$(coedit_probe_mtime "$lock" "${2:-}")
     # One stale-lock check and reclaim per call, outside the wait budget:
     # a call whose budget the parse and lookups already spent can still
     # free a lock a killed hook left behind (only waiting costs tries).
@@ -344,7 +344,7 @@ coedit_lock_path() {
       # mkdir): it is unlinked at once.
       if [ -L "$marker" ] || { [ -e "$marker" ] && [ ! -d "$marker" ]; }; then
         rm -f -- "$marker" 2>/dev/null
-      elif [ -e "$marker" ] && coedit_older_than "$(coedit_mtime "$marker")" 600; then
+      elif [ -e "$marker" ] && coedit_older_than "$(coedit_probe_mtime "$marker" "${2:-}")" 600; then
         if [ -d "$marker" ] && [ ! -L "$marker" ]; then
           # Renamed aside, never emptied in place: removing its .owner first
           # would let a racing waiter claim the marker and then lose it to
@@ -366,7 +366,7 @@ coedit_lock_path() {
       # holds the hook past its 1s budget.
       if coedit_mkdir_excl "$marker" \
          && [ "$(ls -di "$lock" 2>/dev/null | awk '{print $1}')" = "$ino" ] \
-         && [ "$(coedit_mtime "$lock")" = "$mt" ] \
+         && [ "$(coedit_probe_mtime "$lock" "${2:-}")" = "$mt" ] \
          && aside=$(coedit_move_aside "$lock" "${lock}.stale.${ino}-${mt}.$$."); then
         ( rm -rf -- "$aside" ) </dev/null >/dev/null 2>&1 &
       fi
@@ -383,6 +383,16 @@ coedit_lock_path() {
 # `stat -c %Y`, BSD/macOS `stat -f %m`); prints nothing on failure.
 coedit_mtime() {
   stat -c %Y -- "$1" 2>/dev/null || stat -f %m -- "$1" 2>/dev/null
+}
+
+# Bound the GNU/BSD lookup together for foreground SessionStart. Only
+# the read may outlive the caller, never a lock mutation.
+coedit_probe_mtime() {
+  if [ -n "${2:-}" ]; then
+    TIMEOUT_CMD='' ruvector_read_probe "$2" coedit_mtime "$1"
+  else
+    coedit_mtime "$1"
+  fi
 }
 
 # coedit_older_than <epoch-mtime> <secs> — true when the mtime is numeric and

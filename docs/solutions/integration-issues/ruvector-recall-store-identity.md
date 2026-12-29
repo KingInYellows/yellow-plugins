@@ -94,6 +94,11 @@ combined Git discovery for link repair a 0.2-second budget each. Only the hook
 can create a link after discovery succeeds. On timeout, keep both missing and
 dangling links unchanged. The MCP launcher still uses its ordinary checks.
 
+The launcher checks an expired stamp before taking the launch lock and again
+under it. Give each timestamp lookup the same 0.2-second budget, including
+checks for stale locks. Keep lock changes outside the read-only probe and return
+the warm context if a check times out.
+
 A process blocked in the filesystem can outlive both TERM and KILL. SessionStart
 reads probe results through a private pipe. The sender closes the hook's stderr
 and reports a complete result only after the budgeted call returns. The receiver
