@@ -24,6 +24,10 @@ answers two questions under the same PR lock.
    shorter than the retained line count, even with complete rows and a
    matching cache. A single summary then fails and `summary --all` reports
    that PR as `null`. A partial restore cannot prove that a blocker is gone.
+   The merge-readiness check asks for a summary even when only the reopen
+   or export marker remains. It reports an unknown ledger if that check
+   fails. Only a successful empty result can clear a marker with no log or
+   cache, as after an explicit prune.
 2. What belongs in this closure's yield? When a writer confirms a live `OPEN`
    after export, record the previous `closedAt` and the number of existing lines
    in `.fresh`. Only later observations contribute IDs and reviewers.
@@ -123,7 +127,8 @@ stop for manual recovery. Copying timestamps alone cannot repair the ledger.
 
 ## Verify
 
-Run `bats plugins/yellow-review/tests/review-ledger*.bats` and
+Run `bats plugins/yellow-review/tests/review-ledger*.bats`,
+`bats plugins/yellow-review/tests/check-merge-ready.bats` and
 `pnpm exec vitest run tests/integration/review-yield-rollup.test.ts`. The ledger
 tests use disposable repositories and a fake GitHub CLI. Compare archived bytes
 after injected failures as well as the reader's finding IDs, reviewer counts and

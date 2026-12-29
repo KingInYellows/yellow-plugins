@@ -319,6 +319,34 @@ state_body() {
   [ ! -d "$LEDGER_DIR" ]
 }
 
+@test "CLAUDE-423: a retained boundary still requires evidence after losing log and cache" {
+  # Exercise summary itself, including its distinction between a creation
+  # timestamp and retained history.
+  cp "$PLUGIN_DIR"/lib/{review-ledger.sh,sibling-plugin.sh,review-ledger-vocab.json} "$ROOT/lib/"
+  mkdir -p "$LEDGER_DIR"
+  printf 'after 2026-06-01T00:00:00Z 3\n' >"$LEDGER_DIR/7.fresh"
+  run --separate-stderr -3 "$SCRIPT" test/repo 7
+  jq -e '.verdict == "unknown" and .ledger.status == "unavailable" and .unknowns == ["ledger"]' <<<"$output"
+  [[ "$stderr" == *'retained history missing'* ]]
+
+  printf '1710000000\n' >"$LEDGER_DIR/7.fresh"
+  run --separate-stderr -0 "$SCRIPT" test/repo 7
+  jq -e '.verdict == "ready" and .ledger.status == "none"' <<<"$output"
+}
+
+@test "CLAUDE-423: an export receipt with no log or cache cannot grant readiness" {
+  cp "$PLUGIN_DIR"/lib/{review-ledger.sh,sibling-plugin.sh,review-ledger-vocab.json} "$ROOT/lib/"
+  mkdir -p "$LEDGER_DIR"
+  printf '2026-06-01T00:00:00Z\n' >"$LEDGER_DIR/7.exported"
+  run --separate-stderr -3 "$SCRIPT" test/repo 7
+  jq -e '.verdict == "unknown" and .ledger.status == "unavailable" and .unknowns == ["ledger"]' <<<"$output"
+
+  # A completed prune explicitly retires the boundary.
+  printf '1710000000\n' >"$LEDGER_DIR/7.closed"
+  run --separate-stderr -0 "$SCRIPT" test/repo 7
+  jq -e '.verdict == "ready" and .ledger.status == "none"' <<<"$output"
+}
+
 @test "an unreadable ledger is unknown, not ready" {
   with_ledger_files
   export MR_LEDGER_FAIL=1

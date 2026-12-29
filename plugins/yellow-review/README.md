@@ -551,8 +551,11 @@ A SessionStart hook prints one line when any open PR in this clone has pending
 or attention findings, for example
 `[yellow-review] Review ledger: 3 pending, 1 need attention (PRs #12, #34). Run /review:triage 12.`
 It names PRs whose last-seen state is not OPEN, or is over a week old, as
-unverified instead of counting them. It reads only small sidecar files and never
-prints finding text.
+unverified instead of counting them. It uses cached counts or a bounded fold
+of existing logs and never prints finding text. A missing log can be absent
+from this notice. Use `/review:merge-ready` to check a PR. It also checks
+for retained history when only an export or reopen marker remains and
+reports an unknown ledger when the missing history cannot be verified.
 
 Trade-offs: the ledger is local to one clone on one machine. Deleting the clone
 deletes it, and nothing is posted to GitHub.
