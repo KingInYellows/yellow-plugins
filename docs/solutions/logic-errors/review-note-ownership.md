@@ -50,6 +50,12 @@ indented three spaces opens at the top level. This also holds for multiline
 definitions and malformed links. A dashed Review notes heading after a possible
 definition triggers a conservative warning.
 
+A line beginning with `<!` can still be prose. In GitHub's renderer, `<! note`
+and `<!doctype html>` continue the paragraph. An uppercase `<!DOCTYPE html>`, a
+comment or a CDATA section interrupts it. Use the same test for both the
+paragraph boundary and the HTML block. Otherwise a later `2. prose` can appear
+to open a list and expose a marker pair inside a fenced example to edits.
+
 After a blank line, a table or a blockquote with a lazy continuation, an ordered
 list can start at two. A fence inside that list ends when the text returns to
 column one. A second fence there can protect a literal marker example. A table

@@ -476,6 +476,33 @@ describe('flow-work-review-notes', () => {
     expect(edits()).toBe(0);
   });
 
+  it('keeps literal declaration prefixes in the paragraph before a fenced marker pair', () => {
+    const sample = (prefix: string) =>
+      'Intro\n' +
+      prefix +
+      '\n2. prose\n   ~~~md\n' +
+      block('sample') +
+      '\n~~~\n~~~md\nok\n~~~';
+    for (const prefix of ['<! note', '<!>', '<!doctype html>']) {
+      const body = sample(prefix);
+      setPr({ body });
+      expect(helper('preview', '--clear').first).toBe('notes unchanged');
+      expect(pr().body).toBe(body);
+      const updated = apply(body, 'new');
+      expect(updated).toBe(body + '\n\n' + block('new') + '\n');
+      expect(apply(updated, null)).toBe(body);
+    }
+    for (const prefix of [
+      '<!DOCTYPE html>',
+      '<![cdata[done]]>',
+      '<!-- x -->',
+    ]) {
+      expect(apply(sample(prefix), 'new')).toBe(
+        sample(prefix).replace(block('sample'), block('new'))
+      );
+    }
+  });
+
   it('keeps an indented paragraph continuation before a numbered line', () => {
     const before =
       'Intro\n    continued\n2. prose\n   ```sh\n   echo ok\n```\n\n';

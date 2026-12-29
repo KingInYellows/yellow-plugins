@@ -58,8 +58,10 @@ function standaloneTag(text) {
 }
 
 function paragraphText(text) {
-  if (!text || /^(?:#{1,6}(?:[ \t]|$)|>|<[!?])/.test(text)) return false;
-  if (RAW_TAG.test(text)) return false;
+  if (!text || /^(?:#{1,6}(?:[ \t]|$)|>)/.test(text)) return false;
+  // Use the same openers as htmlExample. A literal "<! note" still
+  // belongs to the paragraph, so a following "2." cannot start a list.
+  if (text.startsWith('<!--') || rawEnd(text)) return false;
   return !blockTag(text);
 }
 
@@ -167,8 +169,10 @@ function rawEnd(text) {
   const tag = RAW_TAG.exec(text);
   if (tag) return '</' + tag[1].toLowerCase() + '>';
   if (text.startsWith('<?')) return '?>';
-  if (text.startsWith('<![CDATA[')) return ']]>';
-  if (/^<![a-z]/i.test(text)) return '>';
+  // GitHub folds the case of CDATA but requires an uppercase letter
+  // to start a declaration. A lowercase prefix can be literal prose.
+  if (/^<!\[CDATA\[/i.test(text)) return ']]>';
+  if (/^<![A-Z]/.test(text)) return '>';
   return null;
 }
 
