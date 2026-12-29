@@ -18,13 +18,14 @@ mistakenly report that the body needs no change.
 ## Keep the existing preview boundary
 
 `plugins/yellow-core/lib/flow-work-review-notes.js` scans outside Markdown code
-fences and multiline HTML comments. List items can open a fence on the marker
-line or on a later indented line. Leaving the item also leaves that fence. The
-scanner recognizes the two Markdown forms of a level-two Review notes heading,
-with leading hashes or a dashed underline. The warning ignores capitalization
-and accepts extra spaces and tabs between the words. A dashed heading can wrap
-between the two words. The scanner does not render arbitrary HTML, so keep
-examples in fenced code.
+fences, multiline HTML comments and raw `pre`, `script`, `style` and `textarea`
+blocks. The line after a closing tag can start a heading without a blank line.
+List items can open a fence on the marker line or on a later indented line.
+Leaving the item also leaves that fence. The scanner recognizes the two Markdown
+forms of a level-two Review notes heading, with leading hashes or a dashed
+underline. The warning ignores capitalization and accepts extra spaces and tabs
+between the words. A dashed heading can wrap between the two words. The scanner
+does not render arbitrary HTML, so keep examples in fenced code.
 
 Only paired markers establish what can change. The preview warns about any
 separate unmarked section that will survive. After a clear, a remaining heading

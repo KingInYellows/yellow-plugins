@@ -11,7 +11,7 @@ function columns(prefix, width = 0) {
   return width;
 }
 
-const thematicBreak = /^([*_-])(?:[ \t]*\1){2,}[ \t]*$/;
+const THEMATIC_BREAK = /^([*_-])(?:[ \t]*\1){2,}[ \t]*$/;
 
 function listMarker(text, inParagraph) {
   const item = /^([-+*]|\d{1,9}[.)])([ \t]+|$)/.exec(text);
@@ -25,7 +25,7 @@ function listMarker(text, inParagraph) {
 // Inline tags and autolinks can continue a paragraph. Block tags can
 // interrupt it. Use the block tags in https://github.github.com/gfm/#html-blocks
 // and https://spec.commonmark.org/0.31.2/#html-blocks (including search).
-const blockTags = new Set(
+const BLOCK_TAGS = new Set(
   [
     'html head title base basefont link body frame frameset noframes iframe',
     'h1 h2 h3 h4 h5 h6 header main section article aside footer nav search address',
@@ -37,19 +37,21 @@ const blockTags = new Set(
     .split(' ')
 );
 
+const RAW_TAG = /^<(script|style|pre|textarea)(?:[ \t>]|$)/i;
+
 function paragraphText(text) {
   if (!text || /^(?:#{1,6}(?:[ \t]|$)|>|<[!?])/.test(text)) return false;
-  if (/^<(?:script|style|pre|textarea)(?:[ \t>]|$)/i.test(text)) return false;
+  if (RAW_TAG.test(text)) return false;
   const tag = /^<\/?([a-z][a-z0-9]*)(?:[ \t]|\/?>|$)/i.exec(text);
-  return !tag || !blockTags.has(tag[1].toLowerCase());
+  return !tag || !BLOCK_TAGS.has(tag[1].toLowerCase());
 }
 
 // On GitHub, 2. cannot interrupt a paragraph even when it contains
 // only reference definitions. Keep that context until a block boundary.
 // A following Setext heading can stand alone after definitions, so warn
 // conservatively without trying to parse link destinations or titles.
-const prose = { prose: true };
-const possibleReference = { prose: true, possibleReference: true };
+const PROSE = { prose: true };
+const POSSIBLE_REFERENCE = { prose: true, possibleReference: true };
 
 function tableCells(text) {
   return text
@@ -58,12 +60,12 @@ function tableCells(text) {
     .split(/(?<!\\)\|/);
 }
 
-function inTable(text, { table, columns }) {
+function inTable(text, { table, columns: count }) {
   if (table) return true;
-  if (!columns) return false;
+  if (!count) return false;
   const cells = tableCells(text);
   return (
-    cells.length === columns &&
+    cells.length === count &&
     cells.every((cell) => /^:?-+:?$/.test(cell.trim()))
   );
 }
@@ -71,9 +73,9 @@ function inTable(text, { table, columns }) {
 function paragraphContext(text, previous) {
   if (!paragraphText(text)) return null;
   if (previous && inTable(text, previous)) return { table: true };
-  if (previous?.possibleReference) return possibleReference;
-  if (previous?.prose) return prose;
-  const start = text.startsWith('[') ? possibleReference : prose;
+  if (previous?.possibleReference) return POSSIBLE_REFERENCE;
+  if (previous?.prose) return PROSE;
+  const start = text.startsWith('[') ? POSSIBLE_REFERENCE : PROSE;
   if (text.includes('|')) return { ...start, columns: tableCells(text).length };
   return start;
 }
@@ -86,10 +88,12 @@ function canContinue(indent, { previous, margins }) {
 
 function lazyContinuation(text, indent, state) {
   if (!canContinue(indent, state)) return false;
+  // On GitHub a dedented 2. can start a new list here. The stricter
+  // interruption rule applies inside the same container.
   return (
     paragraphText(text) &&
     !listMarker(text, false) &&
-    !thematicBreak.test(text) &&
+    !THEMATIC_BREAK.test(text) &&
     !openExample(text, indent)
   );
 }
@@ -120,7 +124,7 @@ function stripListMarkers(text, indent, state, continuation) {
   const { margins } = state;
   let previous;
   for (;;) {
-    if (text[0] !== previous && thematicBreak.test(text)) return '';
+    if (text[0] !== previous && THEMATIC_BREAK.test(text)) return '';
     const item = listMarker(text, continuation);
     if (!item) return text;
     previous = item[1];
@@ -141,6 +145,14 @@ function stripListMarkers(text, indent, state, continuation) {
 }
 
 function openExample(text, margin) {
+  // A raw text block can contain literal markers, fence characters and
+  // blank lines. A new heading may start directly after its closing tag.
+  const tag = RAW_TAG.exec(text);
+  if (tag) {
+    const end = '</' + tag[1].toLowerCase() + '>';
+    if (text.toLowerCase().includes(end)) return null;
+    return { margin, kind: 'HTML block', end };
+  }
   // Single-line marker comments must still reach the ownership check.
   if (text.startsWith('<!--') && !text.includes('-->'))
     return { margin, kind: 'HTML comment' };
@@ -153,8 +165,9 @@ function openExample(text, margin) {
 }
 
 function closesExample(text, indent, block, quoted) {
+  if (block.end) return text.toLowerCase().includes(block.end);
   if (block.kind === 'HTML comment') {
-    if (!quoted && indent === 0 && (text === START || text === END))
+    if (!quoted && indent === 0 && [START, END].includes(text))
       throw new Error(
         'close the unfinished HTML comment before the review notes.'
       );

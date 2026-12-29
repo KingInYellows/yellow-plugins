@@ -235,6 +235,37 @@ describe('flow-work-review-notes', () => {
     expect(edits()).toBe(1);
   });
 
+  it.each(['pre', 'script', 'style', 'textarea'])(
+    'recognizes a heading immediately after a closed %s block',
+    (tag) => {
+      const example = '<' + tag + '>\nExample\n</' + tag + '>';
+      setPr({ body: example + '\nReview notes\n---' });
+      expect(helper('preview').first).toMatch(/unmarked/);
+      expect(helper('preview', '--clear').first).toMatch(/unmarked/);
+      expect(edits()).toBe(0);
+    }
+  );
+
+  it('protects raw preformatted samples even when they contain marker lines', () => {
+    const sample =
+      '<PRE class="snippet">\n' + block('sample') + '\n~~~\n</PRE>';
+    const body = sample + '\n\n' + block('old');
+    expect(apply(body, 'new')).toBe(sample + '\n\n' + block('new'));
+    expect(apply(body, null)).toBe(sample);
+    setPr({ body: '<pre>\n' + block('example') });
+    expect(helper('preview', '--clear').first).toMatch(/unfinished HTML/);
+  });
+
+  it('opens a new ordered list after a dedented bullet on GitHub', () => {
+    const before = '-   first\n2. prose\n   ~~~sh\n   echo ok\n~~~\n~~~';
+    const after = '~~~\n~~~md\n~~~';
+    const body = before + '\n\n' + block('old') + '\n\n' + after;
+    expect(apply(body, 'new')).toBe(
+      before + '\n\n' + block('new') + '\n\n' + after
+    );
+    expect(apply(body, null)).toBe(before + '\n\n' + after);
+  });
+
   it('ends a continuation fence when the list ends, before a second fenced example', () => {
     const before = '- Example\n  ```sh\n  echo ok\n';
     const after = '\n\n```md\n' + block('sample') + '\n```';
