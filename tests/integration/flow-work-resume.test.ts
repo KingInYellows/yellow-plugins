@@ -67,7 +67,10 @@ function amend(message: string, file: string): void {
 }
 
 // Run the CLI with PATH limited to `bin` (stubs plus a real git link).
-function cli(args: string[]): Record<string, unknown> {
+function cli(
+  args: string[],
+  repoUrl = 'https://github.com/owner/repo'
+): Record<string, unknown> {
   const out = execFileSync(process.execPath, [LIB, ...args], {
     cwd: repo,
     encoding: 'utf8',
@@ -75,6 +78,7 @@ function cli(args: string[]): Record<string, unknown> {
       PATH: bin,
       HOME: tmp,
       GH_FIXTURE: join(tmp, 'gh.json'),
+      GH_FIXTURE_REPO: repoUrl,
       GH_LOG: join(tmp, 'gh.log'),
       GT_LOG: join(tmp, 'gt.log'),
     },
@@ -86,7 +90,7 @@ function stubGh(rows: unknown, exitCode = 0, beforeList = ''): void {
   writeFileSync(join(tmp, 'gh.json'), JSON.stringify(rows));
   const script = `#!/bin/sh
 printf '%s\\n' "$*" >> "$GH_LOG"
-if [ "$1" = repo ]; then printf 'owner/repo\\n'; exit 0; fi
+if [ "$1" = repo ]; then printf '%s\\n' "$GH_FIXTURE_REPO"; exit 0; fi
 if [ ${exitCode} -ne 0 ]; then echo 'HTTP 401: Bad credentials' >&2; exit ${exitCode}; fi
 ${beforeList}
 cat "$GH_FIXTURE"
@@ -102,7 +106,7 @@ function stubGhRaw(body: string, repoViewOk = true): void {
   const script = `#!/bin/sh
 printf '%s\\n' "$*" >> "$GH_LOG"
 if [ "$1" = repo ]; then
-  if [ ${repoViewOk ? 1 : 0} -eq 1 ]; then printf 'owner/repo\\n'; exit 0; fi
+  if [ ${repoViewOk ? 1 : 0} -eq 1 ]; then printf '%s\\n' "$GH_FIXTURE_REPO"; exit 0; fi
   echo 'no git remotes found' >&2; exit 1
 fi
 cat "$GH_FIXTURE"
@@ -426,6 +430,27 @@ describe('committed-steps (CLAUDE-384)', () => {
     expect(cli(['committed-steps', '--plan', PLAN]).steps).toEqual([1]);
   });
 
+  it('keeps legacy keys with different casing alongside canonical steps', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    sh('git', ['config', 'trailer.separators', 'W']);
+    commit(`feat: old\n\nflow-work-stepW ${PLAN}#1`, 'a.txt');
+    commit(`feat: current\n\nFlow-Work-Step: ${PLAN}#2`, 'b.txt');
+    expect(cli(['committed-steps', '--plan', PLAN])).toMatchObject({
+      status: 'OK',
+      steps: [1, 2],
+    });
+  });
+
+  it('returns no partial answer if the legacy trailer scan fails', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    sh('git', ['config', 'trailer.separators', 'W']);
+    commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+    interceptGit(' trailer.separators=W log ', 'exit 128');
+    const result = cli(['committed-steps', '--plan', PLAN]);
+    expect(result.status).toBe('ERROR');
+    expect(result.steps).toBeUndefined();
+  });
+
   it.each(['%', '%:', ':%', '-%', 'W%'])(
     'recovers a missing checkbox under trailer.separators=%s',
     (separators) => {
@@ -686,22 +711,63 @@ describe('stack-item (CLAUDE-385)', () => {
     ).toBe('MISMATCH');
   });
 
-  it('passes the intended repository to gh', () => {
+  it('pins an explicit repository to its resolved host', () => {
     stubGh([pr({ url: 'https://github.com/me/proj/pull/41' })]);
-    const result = cli([
-      'stack-item',
-      '--branch',
-      'feat/one',
-      '--base',
-      'main',
-      '--repo',
-      'me/proj',
-    ]);
+    const result = cli(
+      [
+        'stack-item',
+        '--branch',
+        'feat/one',
+        '--base',
+        'main',
+        '--repo',
+        'me/proj',
+      ],
+      'https://github.com/me/proj'
+    );
     const log = execFileSync('cat', [join(tmp, 'gh.log')], {
       encoding: 'utf8',
     });
-    expect(log).toContain('pr list --repo me/proj --head feat/one');
+    expect(log).toContain('repo view me/proj --json url');
+    expect(log).toContain('pr list --repo github.com/me/proj --head feat/one');
     expect(result.status).toBe('SUBMITTED');
+  });
+
+  it('binds even an empty list to the host from the checkout', () => {
+    stubGh([]);
+    const result = cli(
+      ['stack-item', '--branch', 'feat/one', '--base', 'main'],
+      'https://git.example.invalid/owner/repo'
+    );
+    expect(result.status).toBe('NOT_SUBMITTED');
+    expect(sh('cat', [join(tmp, 'gh.log')])).toContain(
+      'pr list --repo git.example.invalid/owner/repo --head feat/one'
+    );
+  });
+
+  it('rejects a mirror PR with the same slug, number, branch and commit', () => {
+    stubGh([pr()]);
+    const result = cli(
+      ['stack-item', '--branch', 'feat/one', '--base', 'main'],
+      'https://git.example.invalid/owner/repo'
+    );
+    expect(result.status).toBe('UNAVAILABLE');
+    expect(sh('cat', [join(tmp, 'gh.log')])).toContain(
+      'pr list --repo git.example.invalid/owner/repo'
+    );
+  });
+
+  it.each([
+    'owner/repo',
+    'https://github.com/owner/other',
+    'https://github.com/owner/repo/extra',
+  ])('refuses ambiguous or mismatched repository evidence %s', (url) => {
+    stubGh([]);
+    const args = ['stack-item', '--branch', 'feat/one', '--base', 'main'];
+    expect(cli([...args, '--repo', 'owner/repo'], url).status).toBe(
+      'UNAVAILABLE'
+    );
+    expect(sh('cat', [join(tmp, 'gh.log')])).not.toContain('pr list');
   });
 
   it('stops on incomplete, ambiguous or mismatched PR evidence', () => {
@@ -731,11 +797,12 @@ describe('stack-item (CLAUDE-385)', () => {
       number: i + 1,
       url: `https://git.example.invalid/Owner/Repo/pull/${i + 1}`,
     }));
+    const url = 'https://git.example.invalid/owner/repo';
     stubGh(rows.slice(0, 20));
-    expect(cli(args).status).toBe('SUBMITTED');
+    expect(cli(args, url).status).toBe('SUBMITTED');
     expect(sh('cat', [join(tmp, 'gh.log')])).toContain('--limit 21');
     stubGh(rows);
-    expect(cli(args).status).toBe('UNAVAILABLE');
+    expect(cli(args, url).status).toBe('UNAVAILABLE');
   });
 
   it('does not tick a stale submission when the item moves during the lookup', () => {

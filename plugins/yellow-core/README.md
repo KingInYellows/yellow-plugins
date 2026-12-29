@@ -300,17 +300,19 @@ repair that box. For single-branch Graphite work it repeats the check before
 `smart-submit` can replace the last commit message. A failed check or write
 stops that submit unless you already chose to continue after the same error.
 
-The reader accepts the usual colon and configured Git trailer separators
-that do not split the key itself. A custom separator written by another
-checkout may still be unreadable here.
+The reader accepts the usual colon and configured Git trailer separators.
+If a separator splits the standard key, it checks the same commits again
+with the original settings for older keys with different capitalization.
+A custom separator written by another checkout may still be unreadable here.
 By default the check uses `origin/HEAD`, falling back to main or master. If
 Graphite uses a different trunk, compare the result against the intended base
 before relying on repaired boxes. The read-only helper accepts an explicit
 base, for example `committed-steps --plan plans/example.md --base develop`.
 
-Stack items use PR evidence instead. If the PR list is incomplete, the
-repository or branch does not match, or the local tip moves during the lookup,
-reconciliation stops. The command leaves that item's checkbox alone.
+For stack items the reader asks `gh` for the repository URL and uses its
+host for the PR lookup. An incomplete list, a different host, repository
+or branch, or a local tip change stops reconciliation. The command leaves
+that item's checkbox alone.
 
 ## Quote grounding
 

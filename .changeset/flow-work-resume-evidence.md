@@ -2,6 +2,6 @@
 'yellow-core': patch
 ---
 
-Keep standard `Flow-Work-Step` trailers readable when Git uses a custom
-separator. On resume, stop when the checkout changes during the scan or the
-submitted PR evidence is incomplete or inconsistent.
+Read standard and legacy `Flow-Work-Step` trailers when Git uses custom
+separators. Look up PRs on the resolved GitHub host. Stop on checkout changes or
+incomplete or inconsistent PR evidence.

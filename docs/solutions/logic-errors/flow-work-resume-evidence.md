@@ -24,8 +24,11 @@ branch advances. A partial PR row can also look like no match.
 `plugins/yellow-core/lib/flow-work-resume.js` asks Git to parse the trailer
 block, giving it a colon alongside the configured separators for that process.
 Separators inside the key itself, such as `-`, would split the name before the
-colon and are excluded case-sensitively. Mixing such malformed lines with valid
-ones can still prevent Git from recognizing the entire paragraph. Git unfolds
+colon. If the reader drops a separator for this pass, it also scans the same
+commit range with the original settings. For example, `W` splits the standard
+key but Git can still parse `flow-work-stepW plans/example.md#1`. The reader
+combines validated step numbers and stops on failure of either scan. A malformed
+line can still prevent Git from recognizing a whole paragraph. Git unfolds
 continuations to a single value, so a line boundary separates values
 unambiguously. The reader uses pinned commits for the scan and checks the
 checkout, head, base and default branch selection afterwards. A nonstandard
@@ -40,13 +43,18 @@ deletion through a tag of the same name. Verify the exact branch separately. If
 allows the no-trunk retry with an explicit base. A failed read stops the check.
 An ambiguous `--base` needs a qualified name such as `refs/heads/develop`.
 
-For stack items, check the returned PR URL against the owner, repository and
-number, validate the requested branch and the fork indicator, and re-read the
-local ref after checking the reflog if the branch was deleted. Asking for one
-row beyond the limit of 20 detects a truncated list. Duplicate numbers or an
-unreadable or partial response stop the operation before it can tick or rebuild
-the item. If the checkout changes, retry from the intended branch. If a reused
-branch name has more than 20 matching PRs, review the history manually.
+For stack items, resolve the repository URL with
+[`gh repo view`](https://cli.github.com/manual/gh_repo_view) even for an
+explicit `--repo owner/name`. Pass `HOST/OWNER/REPO` to
+[`gh pr list`](https://cli.github.com/manual/gh_pr_list) so a mirror on another
+host cannot supply an empty list or matching PR. Check each PR URL against the
+host, owner, repository and number. Validate the requested branch and the fork
+indicator, and re-read the local ref after checking the reflog if the branch was
+deleted. Asking for one row beyond the limit of 20 detects a truncated list.
+Duplicate numbers or an unreadable or partial response stop the operation before
+it can tick or rebuild the item. If the checkout changes, retry from the
+intended branch. If a reused branch name has more than 20 matching PRs, review
+the history manually.
 
 `tests/integration/flow-work-resume.test.ts` exercises these checks with real
 local Git history and a stand-in GitHub CLI. A separate test uses an empty child

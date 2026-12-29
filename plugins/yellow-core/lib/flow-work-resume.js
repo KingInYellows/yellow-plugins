@@ -55,6 +55,8 @@ const TRAILER_KEY = 'Flow-Work-Step';
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const PR_LIMIT = 20;
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+const GH_MISSING =
+  'gh is not installed. Install the GitHub CLI or check the pull request by hand.';
 
 function run(cmd, args, opts = {}) {
   const result = spawnSync(cmd, args, {
@@ -329,40 +331,52 @@ function sameRefs(before, after) {
   );
 }
 
-function readTrailers({ head, base, baseOid }, cwd) {
-  if (head === null) return { values: [] }; // unborn branch
-  const mb = git(['merge-base', head, baseOid], cwd);
-  if (!mb.ok) {
-    return { error: `no merge base between HEAD and ${base}` };
-  }
-  // A checkout may not include ':' in its trailer separators. Always read
-  // canonical trailers and retain any locally configured legacy separators.
-  const separators = git(['config', '--get', 'trailer.separators'], cwd);
-  if (!separators.ok && (separators.status !== 1 || separators.stderr)) {
-    return { error: 'cannot read Git trailer separators' };
-  }
-  // A separator inside Flow-Work-Step itself (notably '-') would split
-  // even a canonical key before Git looks for its colon.
-  const usable = [...separators.stdout.replace(/\n$/, '')]
-    .filter((char) => !TRAILER_KEY.includes(char))
-    .join('');
+function trailerLog(range, separators, cwd) {
   // Unfold each parsed value to one line. A control character used as a
   // delimiter can itself occur inside an unrelated trailer value.
   const log = git(
     [
       '-c',
-      `trailer.separators=:${usable}`,
+      `trailer.separators=${separators}`,
       'log',
       '-z',
       '--no-show-signature',
       `--format=%(trailers:key=${TRAILER_KEY},valueonly,unfold,separator=%x0a)`,
-      `${mb.stdout.trim()}..${head}`,
+      range,
       '--',
     ],
     cwd
   );
   if (!log.ok) return { error: `git log failed: ${log.stderr}` };
   return { values: log.stdout.split(/[\0\n]/) };
+}
+
+function readTrailers({ head, base, baseOid }, cwd) {
+  if (head === null) return { values: [] }; // unborn branch
+  const mb = git(['merge-base', head, baseOid], cwd);
+  if (!mb.ok) return { error: `no merge base between HEAD and ${base}` };
+  const separators = git(['config', '--get', 'trailer.separators'], cwd);
+  if (!separators.ok && (separators.status !== 1 || separators.stderr)) {
+    return { error: 'cannot read Git trailer separators' };
+  }
+  return scanTrailers(
+    `${mb.stdout.trim()}..${head}`,
+    separators.stdout.replace(/\n$/, ''),
+    cwd
+  );
+}
+
+function scanTrailers(range, configured, cwd) {
+  const usable = [...configured]
+    .filter((char) => !TRAILER_KEY.includes(char))
+    .join('');
+  // Git splits on separators before comparing keys case-insensitively.
+  // A configured W splits Flow-Work-Step but can end flow-work-stepW.
+  const canonical = trailerLog(range, `:${usable}`, cwd);
+  if (canonical.error || usable === configured) return canonical;
+  const legacy = trailerLog(range, configured, cwd);
+  if (legacy.error) return legacy;
+  return { values: canonical.values.concat(legacy.values) };
 }
 
 function committedSteps(opts, cwd) {
@@ -533,17 +547,49 @@ function headReflog(cwd) {
   };
 }
 
-function matchesPrUrl({ number, url }, repo) {
+function repositoryFromUrl(url) {
+  const match = /^https:\/\/([A-Za-z0-9][A-Za-z0-9.-]*(?::\d+)?)\/(.+)$/.exec(
+    url
+  );
+  if (!match || !REPO.test(match[2])) return null;
+  const [, host, repo] = match;
+  return { repo, qualified: `${host}/${repo}` };
+}
+
+// A slug alone can select a different default host on the next gh call.
+// Resolve an explicit slug too, even if the checkout has no remote.
+function resolveRepository(requested, cwd) {
+  const view = run(
+    'gh',
+    [
+      'repo',
+      'view',
+      ...(requested ? [requested] : []),
+      '--json',
+      'url',
+      '--jq',
+      '.url',
+    ],
+    { cwd }
+  );
+  if (view.missing) return { error: GH_MISSING };
+  const result = repositoryFromUrl(view.stdout.trim());
+  if (!view.ok || !result) {
+    return {
+      error: `gh could not resolve the repository (${view.stderr || 'invalid URL'}). Check --repo and gh auth status.`,
+    };
+  }
+  if (requested && requested.toLowerCase() !== result.repo.toLowerCase()) {
+    return { error: 'gh resolved a different repository than --repo' };
+  }
+  return result;
+}
+
+function matchesPrUrl({ number, url }, qualified) {
   if (!Number.isSafeInteger(number) || number < 1 || typeof url !== 'string')
     return false;
-  const match =
-    /^https:\/\/[A-Za-z0-9.-]+(?::\d+)?\/([^/]+\/[^/]+)\/pull\/([1-9][0-9]*)$/.exec(
-      url
-    );
   return (
-    match !== null &&
-    match[1].toLowerCase() === repo.toLowerCase() &&
-    match[2] === String(number)
+    url.toLowerCase() === `https://${qualified.toLowerCase()}/pull/${number}`
   );
 }
 
@@ -556,13 +602,13 @@ function hasStackRefs({ baseRefName, headRefOid }) {
   );
 }
 
-function validRow(row, repo, branch) {
+function validRow(row, qualified, branch) {
   if (
     !row ||
     row.headRefName !== branch ||
     typeof row.isCrossRepository !== 'boolean' ||
     !['OPEN', 'MERGED', 'CLOSED'].includes(row.state) ||
-    !matchesPrUrl(row, repo)
+    !matchesPrUrl(row, qualified)
   )
     return false;
   // Closed and fork PRs are ignored even when their head no longer exists.
@@ -591,7 +637,10 @@ function stackItem(opts, cwd) {
       };
     }
   }
-  if (opts.repo && !REPO.test(opts.repo)) {
+  if (
+    opts.repo !== undefined &&
+    (!REPO.test(opts.repo) || opts.repo.startsWith('-'))
+  ) {
     return {
       status: 'UNAVAILABLE',
       detail: `invalid --repo: ${JSON.stringify(opts.repo)}`,
@@ -606,30 +655,8 @@ function stackItem(opts, cwd) {
       detail: 'cannot read the local branch tip',
     };
 
-  let repo = opts.repo;
-  if (!repo) {
-    const view = run(
-      'gh',
-      ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'],
-      {
-        cwd,
-      }
-    );
-    if (view.missing) {
-      return {
-        status: 'UNAVAILABLE',
-        detail:
-          'gh is not installed; install the GitHub CLI or check the pull request by hand',
-      };
-    }
-    if (!view.ok || !REPO.test(view.stdout.trim())) {
-      return {
-        status: 'UNAVAILABLE',
-        detail: `gh could not resolve the repository (${view.stderr || 'no output'}); pass --repo or run gh auth login`,
-      };
-    }
-    repo = view.stdout.trim();
-  }
+  const { repo, qualified, error } = resolveRepository(opts.repo, cwd);
+  if (error) return { status: 'UNAVAILABLE', detail: error };
 
   const list = run(
     'gh',
@@ -637,7 +664,7 @@ function stackItem(opts, cwd) {
       'pr',
       'list',
       '--repo',
-      repo,
+      qualified,
       '--head',
       branch,
       '--state',
@@ -649,14 +676,7 @@ function stackItem(opts, cwd) {
     ],
     { cwd }
   );
-  if (list.missing) {
-    return {
-      status: 'UNAVAILABLE',
-      repo,
-      detail:
-        'gh is not installed; install the GitHub CLI or check the pull request by hand',
-    };
-  }
+  if (list.missing) return { status: 'UNAVAILABLE', repo, detail: GH_MISSING };
   if (!list.ok) {
     return {
       status: 'UNAVAILABLE',
@@ -679,7 +699,7 @@ function stackItem(opts, cwd) {
   }
   if (
     rows.length > PR_LIMIT ||
-    !rows.every((row) => validRow(row, repo, branch)) ||
+    !rows.every((row) => validRow(row, qualified, branch)) ||
     new Set(rows.map((row) => row.number)).size !== rows.length
   ) {
     return {
