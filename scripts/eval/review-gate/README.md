@@ -68,7 +68,8 @@ not keep Nits, dropped findings or votes. `W` is the work folder from
   sheet=$(mktemp "scripts/eval/review-gate/losses-$(date +%F)-XXXXXX") || exit 1
   trap 'rm -f "$sheet"' EXIT
   python3 scripts/eval/review-gate/losses.py --work "$W" >| "$sheet" &&
-    ln "$sheet" "$sheet.md" && printf '%s.md\n' "$sheet"
+    python3 -c 'import os, sys; os.link(*sys.argv[1:])' "$sheet" "$sheet.md" &&
+    printf '%s.md\n' "$sheet"
 )
 ```
 

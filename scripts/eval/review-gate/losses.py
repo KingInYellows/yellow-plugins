@@ -85,8 +85,9 @@ def receipt(source, entry, note):
             "title": entry.get("title"), "note": note}
 
 
-def attribute_raw(golden, wf, file_lines, source):
+def attribute_raw(golden, wf, file_lines, source, others=()):
     """(stage, receipts) for one golden entry of a complete workflow result.
+    others holds the case's remaining golden entries.
     The saved reply may omit findings or drops from the original run."""
     located, unsure, voted, late, nearby, uncertain_important = {}, [], [], [], [], []
     for i, f in enumerate(wf["findings"]):
@@ -108,7 +109,9 @@ def attribute_raw(golden, wf, file_lines, source):
                     receipt(where, f, "%s, %s" % (f.get("severity"), f.get("display"))))
             else:
                 unsure.append(receipt(where, f, "matches the text outside the line window"))
-                if rg.is_important(f):
+                if any(rg.finding_matches(o, f) for o in others):
+                    pass  # Located at another entry, so it is no copy of this one.
+                elif rg.is_important(f):
                     uncertain_important.append(unsure[-1])
                 elif file_lines is None and in_window(golden, f, golden["line"]):
                     late.append(unsure[-1])
@@ -132,7 +135,12 @@ def attribute_raw(golden, wf, file_lines, source):
             # dropped[] keeps no suggested_fix, so the title alone cannot rule it out,
             # and with an unknown file length neither can a later line.
             unsure.append(receipt(where, d, reason or "missing drop reason"))
-            if stage == VOTE or not reason:
+            # A surviving line can still rule out a drop whose file is missing.
+            line = d.get("line")
+            elsewhere = (incomplete and isinstance(line, int) and line
+                         and not in_window(golden, d, file_lines)
+                         and not (file_lines is None and line > golden["line"]))
+            if (stage == VOTE or not reason) and not elsewhere:
                 voted.append(unsure[-1])
     if late and BELOW not in located:
         return UNKNOWN, late  # a Nit past an unknown end may be the furthest copy
@@ -192,7 +200,9 @@ def from_work(work):
             if why:
                 stage, receipts = UNKNOWN, [receipt(source, g, why)]
             else:
-                stage, receipts = attribute_raw(g, saved["workflow"], n, source)
+                stage, receipts = attribute_raw(
+                    g, saved["workflow"], n, source,
+                    others=item["golden"][:i] + item["golden"][i + 1:])
             out.append(sheet_entry(rid, i, g, stage, receipts, file_length=length_note(n)))
     return out
 

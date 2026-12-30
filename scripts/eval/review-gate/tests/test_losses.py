@@ -8,6 +8,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -250,6 +251,41 @@ class RawTest(unittest.TestCase):
         text = ls.markdown(ls.worksheet([ls.sheet_entry("c", 0, GOLDEN, ls.UNKNOWN, [
             ls.receipt("s", {}, "n")])]), "s", "d")
         self.assertIn("s: `?:?` n |", text)
+
+    def test_a_hit_at_another_entry_does_not_hide_this_loss(self):
+        refuted = "refuted (0 confirmed, 1 refuted, 0 unverifiable)"
+        other = {**GOLDEN, "line": 10}
+        hit = item(line=10, severity="P1", display="Important")
+        for wf, want in ((trace([hit, item(id="F2")]), ls.BELOW),
+                         (trace([hit], [item(reason=refuted)]), ls.VOTE)):
+            self.assertEqual(ls.attribute_raw(GOLDEN, wf, 100, "s")[0], ls.UNKNOWN)
+            self.assertEqual(ls.attribute_raw(GOLDEN, wf, 100, "s", others=[other])[0], want)
+            self.assertEqual(ls.attribute_raw(other, wf, 100, "s", others=[GOLDEN])[0], ls.REPORTED)
+
+    def test_a_surviving_line_can_rule_out_a_drop_without_a_file(self):
+        refuted = "refuted (0 confirmed, 1 refuted, 0 unverifiable)"
+        dismissed = item(reason="dismissed earlier")
+        for line, lines, want in ((90, 100, ls.MATCHING), (55, 100, ls.UNKNOWN), (0, 100, ls.UNKNOWN),
+                                  (101, 100, ls.UNKNOWN), (90, None, ls.UNKNOWN), (10, None, ls.MATCHING)):
+            wf = trace(dropped=[dismissed, item(file="", line=line, reason=refuted)])
+            self.assertEqual(ls.attribute_raw(GOLDEN, wf, lines, "s")[0], want, (line, lines))
+
+    def test_the_documented_command_never_replaces_a_worksheet(self):
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as handle:
+            code, = re.findall(r"python3 -c '(import os, sys; os\.link[^']+)'", handle.read())
+        with tempfile.TemporaryDirectory() as tmp:
+            sheet, taken = os.path.join(tmp, "sheet"), os.path.join(tmp, "sheet.md")
+            with open(sheet, "w", encoding="utf-8") as handle:
+                handle.write("new")
+
+            def publish():
+                return subprocess.run([sys.executable, "-c", code, sheet, taken], stderr=subprocess.DEVNULL).returncode
+            os.mkdir(taken)
+            self.assertNotEqual(publish(), 0)
+            self.assertEqual(os.listdir(taken), [])
+            os.rmdir(taken)
+            self.assertEqual(publish(), 0)
+            self.assertNotEqual(publish(), 0)
 
     def test_a_drop_whose_location_was_left_out_rules_nothing_out(self):
         refuted = "refuted (0 confirmed, 1 refuted, 0 unverifiable)"
