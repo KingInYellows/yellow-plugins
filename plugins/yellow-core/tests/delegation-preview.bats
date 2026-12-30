@@ -295,6 +295,7 @@ refuse() {
 @test "read-only requests with a negated edit action never select implementation" {
   for request in 'Change nothing; investigate the failure.' 'Change no files, review the parser.' \
                  'Change no source files. Explain why CI fails.' 'Modify no production code; review it.' \
+                 'Change none of the files. Just review the parser.' \
                  'Implement nothing. Explain the result.' 'Ask Codex to change nothing and investigate.'; do
     task=$(jq -nc --arg r "$request" '{host:"claude", target:"codex", request:$r}')
     preview "$task"
@@ -306,6 +307,21 @@ refuse() {
   jq -e '.mode == "implementation"' <<< "$output"
   preview '{"host":"claude","target":"codex","request":"Add no new files. Fix the parser."}'
   jq -e '.mode == null and .status == "needs-input"' <<< "$output"
+}
+
+@test "a different action in a later sentence needs the mode confirmed" {
+  for request in 'Investigate the failure. Implement the fix.' 'Fix the parser. Review the tests.'; do
+    task=$(jq -nc --arg r "$request" '{host:"claude", target:"codex", request:$r}')
+    preview "$task"
+    jq -e '.mode == null and .status == "needs-input"' <<< "$output"
+    for mode in advice implementation; do
+      preview "$(jq -c --arg m "$mode" '.mode=$m' <<< "$task")"
+      jq -e --arg m "$mode" '.mode == $m and .status == "preview" and
+             (.brief | contains("Confirmed mode: " + $m))' <<< "$output"
+    done
+  done
+  preview '{"host":"claude","target":"codex","request":"Investigate update.fix in parser.py. Name the cause."}'
+  jq -e '.mode == "advice"' <<< "$output"
 }
 
 @test "ordinary risk and task names pass while a standalone credential pattern fails closed" {

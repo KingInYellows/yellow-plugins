@@ -256,7 +256,7 @@ def recipient(name):
 # before the noun. Keep “implement no-op” distinct.
 PROHIBITION = re.compile(
     r"(?:change|edit|modify|implement|update|fix|add)\s+"
-    r"(?:nothing|no\s+(?:[\w-]+\s+){0,2}(?:files?|code|changes?|edits?))\b"
+    r"(?:nothing|(?:no|none\s+of)\s+(?:[\w-]+\s+){0,2}(?:files?|code|changes?|edits?))\b"
 )
 
 
@@ -272,11 +272,11 @@ def named_modes(request):
     # Only the leading action can select a mode. An explicit alternative
     # can make that selection ambiguous, never turn advice into edits.
     # Leave the next word available as a conjunction in “, then review”.
-    alternatives = re.findall(r"(?:\b(?:or|and|then)\s+|[,;]\s*)(?=(\w+))", request)
-    if PROHIBITION.match(request):
-        # “Add no new files. Fix the parser.” limits the edits. It does not
-        # rule them out, so a later sentence can make the mode unclear.
-        alternatives += re.findall(r"[.!?:\n]\s*(?=(\w+))", request)
+    # A later sentence counts too: “Investigate the failure. Fix it.” and
+    # “Add no new files. Fix the parser.” both leave the mode unclear.
+    alternatives = re.findall(
+        r"(?:\b(?:or|and|then)\s+|[,;:\n]\s*|[.!?]\s+)(?=(\w+))", request
+    )
     leading = leading_mode(request)
     named = {leading, *(ACTIONS.get(verb) for verb in alternatives)} - {None}
     return leading, named
