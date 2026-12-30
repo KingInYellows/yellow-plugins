@@ -17,6 +17,8 @@ type WorkflowPolicy = {
     | 'operational-exemption';
   reason?: string;
   workflowKey?: string;
+  /** Must also run on pushes to main; every other workflow must not. */
+  pushMain?: true;
 };
 
 /**
@@ -40,6 +42,7 @@ const WORKFLOW_POLICIES: Record<string, WorkflowPolicy> = {
   'lint-plugins.yml': {
     category: 'supersedable-pr-validation',
     workflowKey: 'lint-plugins',
+    pushMain: true,
   },
   'review-gate.yml': {
     category: 'supersedable-pr-validation',
@@ -57,11 +60,13 @@ const WORKFLOW_POLICIES: Record<string, WorkflowPolicy> = {
   'validate-schemas.yml': {
     category: 'supersedable-pr-validation',
     workflowKey: 'validate-schemas',
+    pushMain: true,
   },
   'version-packages.yml': {
     category: 'operational-exemption',
     reason:
       'Release, publication, tag, and manual recovery operations must not be interrupted or auto-cancelled.',
+    pushMain: true,
   },
 };
 
@@ -123,6 +128,21 @@ describe('GitHub Actions workflow concurrency contracts', () => {
     }
   });
 
+  it('runs exactly the listed workflows on pushes to main', () => {
+    for (const [file, policy] of Object.entries(WORKFLOW_POLICIES)) {
+      const triggers = workflows.get(file)?.triggers ?? {};
+      // A bare `push:` has no branches either, so look for the key itself.
+      expect('push' in triggers, `${file} push trigger`).toBe(
+        policy.pushMain === true
+      );
+      if (!policy.pushMain) continue;
+      expect(
+        (triggers.push as { branches?: string[] } | null)?.branches,
+        `${file} push branches`
+      ).toEqual(['main']);
+    }
+  });
+
   it('preserves the on key with YAML 1.1 and 1.2 parsers', () => {
     for (const file of workflows.keys()) {
       const source = readFileSync(join(WORKFLOWS_DIR, file), 'utf8');
@@ -172,17 +192,20 @@ describe('GitHub Actions workflow concurrency contracts', () => {
         expect(group as string, `${file} event isolation`).toContain(
           'github.event_name'
         );
-        // Pushes to main share one group, so a burst of merges keeps only the
-        // newest waiting run. Other events fall back to a per-run group.
-        expect(group as string, `${file} shared main group`).toContain(
-          "(github.event_name == 'push' && 'main') || github.run_id"
-        );
-        expect(
-          (triggers.push as { branches?: string[] } | undefined)?.branches,
-          `${file} push trigger is main only`
-        ).toEqual(['main']);
+        if ('push' in triggers) {
+          expect(group as string, `${file} shared main group`).toContain(
+            "(github.event_name == 'push' && 'main') || github.run_id"
+          );
+        } else {
+          expect(group as string, `${file} per-run fallback`).toContain(
+            'github.event.pull_request.number || github.run_id'
+          );
+        }
         expect(group as string, `${file} no ref fallback`).not.toContain(
           'github.ref'
+        );
+        expect(group as string, `${file} no per-commit identity`).not.toMatch(
+          /github\.(run_attempt|sha)|github\.event\.pull_request\.head\.sha/
         );
         expect(cancelInProgress, `${file} PR-only cancellation`).toBe(
           "${{ github.event_name == 'pull_request' }}"
@@ -201,6 +224,17 @@ describe('GitHub Actions workflow concurrency contracts', () => {
         ).toBeTruthy();
       }
     }
+  });
+
+  it('cancels optional metrics but never skips the required PR summary on cancellation', () => {
+    const jobs = workflows.get('validate-schemas.yml')!.document.jobs as Record<
+      string,
+      { if: string }
+    >;
+    const eligible =
+      "(github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)";
+    expect(jobs['report-metrics'].if).toBe(`!cancelled() && ${eligible}`);
+    expect(jobs['ci-status'].if).toBe(`always() && ${eligible}`);
   });
 
   it('does not enable cancellation for documented exemptions', () => {

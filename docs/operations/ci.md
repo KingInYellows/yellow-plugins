@@ -876,7 +876,67 @@ gh run watch <run-id>
 4. Fill in inputs (if any)
 5. Click "Run workflow"
 
+### Unblocking a superseded PR validation
+
+A cancelled validation can still hold the PR's concurrency group while
+**CI Status Summary** waits for a runner. Its two-minute timeout does not
+limit time in the queue. Keep `always()` on this required job. Skipping it
+on cancellation can satisfy a required check without any validation result.
+The optional metrics job can use `!cancelled()`.
+
+If normal cancellation has stalled, a maintainer can force-cancel just the
+obsolete run. This is an operator action. Do not add Actions write access
+to PR jobs. Use the two **run IDs** from Actions, oldest first, and the PR
+number. In the repository checkout, set `OLD`, `NEW` and `PR` to those
+numbers. The following read-only check prints a command for inspection
+only when a newer validation of the current head is waiting and the only
+unfinished job on the old head is the queued summary.
+
+```bash
+(
+  set -eo pipefail
+  for id in "${OLD:?}" "${NEW:?}" "${PR:?}"; do
+    case "$id" in *[!0-9]*|0*) exit 1 ;; esac
+  done
+  repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
+  [ "$repo" = KingInYellows/yellow-plugins ] || exit 1
+  runs="repos/$repo/actions/runs"
+  jobs=$(gh api "$runs/$OLD/jobs?filter=latest&per_page=100")
+  old=$(gh api "$runs/$OLD")
+  new=$(gh api "$runs/$NEW")
+  pr=$(gh api "repos/$repo/pulls/$PR")
+  printf '%s\n' "$old" "$new" "$pr" "$jobs" |
+    jq -es --arg repo "$repo" --argjson n "$PR" --argjson a "$OLD" --argjson b "$NEW" '
+    . as [$old, $new, $pr, $jobs] | length == 4 and
+    $pr.number == $n and $pr.state == "open" and $pr.head.repo.full_name == $repo and
+    $old.id == $a and $new.id == $b and $a != $b and $old.run_number < $new.run_number and
+    $old.status == "in_progress" and ($new.status == "pending" or $new.status == "queued") and
+    $new.head_sha == $pr.head.sha and $old.head_sha != $new.head_sha and
+    all(($old, $new); (.run_number | type == "number") and
+      .event == "pull_request" and .run_attempt == 1 and
+      .path == ".github/workflows/validate-schemas.yml" and
+      .head_repository.full_name == $repo and (.head_sha | test("^[0-9a-f]{40}$")) and
+      [.pull_requests[].number] == [$n]) and
+    $jobs.total_count == ($jobs.jobs | length) and
+    ([$jobs.jobs[] | select(.status != "completed") | [.name, .status]] ==
+      [["CI Status Summary", "queued"]])' >/dev/null || exit 1
+  printf 'gh api --method POST %s/%s/force-cancel\n' "$runs" "$OLD"
+)
+```
+
+If the check fails or prints nothing, wait and investigate. Never cancel
+the current head. Recheck immediately before using the printed command.
+If the head, run attempt or queue changed, stop. After cancellation, verify
+that the new run starts and that **CI Status Summary** succeeds on the
+latest head before merging.
+
 ### Re-running Failed Jobs
+
+Before rerunning a push to `main`, check the workflow queue. Rerunning an
+older push can displace the newest waiting validation even with
+`cancel-in-progress` disabled. Let the latest main run finish first and
+confirm its commit. If a newer push replaced a waiting run, inspect every
+merge since the last passing push when diagnosing the next failure.
 
 ```bash
 # Re-run failed jobs only
