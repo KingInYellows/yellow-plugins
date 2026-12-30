@@ -11,6 +11,7 @@ import {
   delegate,
   followUp,
   status,
+  unarchive,
   type RuntimeDeps,
 } from '../src/runtime.js';
 import { CursorSdkAdapter } from '../src/sdk-adapter.js';
@@ -714,6 +715,37 @@ describe('an unresolved launch and later work on its agent', () => {
     await seed({ ...launch, status: 'running' });
     await cancel(deps, { agentId, runId: 'run-active', yes: true });
     expect((await records())['fixed-key']?.status).toBe('running');
+  });
+
+  it('does not replace the launch of another agent that reused the key', async () => {
+    const other = { ...launch, agentId: 'bc-deadbeef-0002' };
+    await seed(other);
+    await followUp(deps, follow);
+    await status(deps, { agentId, reconcile: true });
+    expect((await records())['fixed-key']).toEqual(other);
+    expect((await records())['follow-key']?.status).toBe('finished');
+  });
+
+  it('is not what a settled record becomes when Cursor reports no status', async () => {
+    await seed({ ...launch, status: 'running' });
+    adapter.getRun = async (id) => ({
+      id,
+      agentId,
+      status: 'unknown',
+      branches: [],
+    });
+    adapter.cancelRun = async () => undefined;
+    await cancel(deps, { agentId, runId: 'run-launch', yes: true });
+    expect((await records())['fixed-key']?.status).toBe('running');
+
+    await archive(deps, { agentId, yes: true, force: true });
+    const getAgent = adapter.getAgent.bind(adapter);
+    adapter.getAgent = async (id) => {
+      const { status: _, ...info } = await getAgent(id);
+      return info;
+    };
+    await unarchive(deps, { agentId, yes: true });
+    expect((await records())['fixed-key']?.status).toBe('archived');
   });
 
   it('needs a reconcile, not just any finished run, when no run was recorded', async () => {

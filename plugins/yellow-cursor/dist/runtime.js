@@ -205,9 +205,13 @@ async function readHealthyIndex(stateFilePath) {
 }
 /**
  * Record a cancel (which names its run) or an archive. An unresolved launch
- * keeps its key and evidence unless the cancelled run is its own.
+ * keeps its key and evidence unless the cancelled run is its own. A status that
+ * Cursor does not report changes nothing: writing `unknown` would make a settled
+ * record look like an unresolved launch.
  */
 async function touchLocalRecordsForAgent(deps, agentId, status, runId) {
+    if (status === 'unknown')
+        return;
     await (0, state_js_1.withStateLock)(deps.stateFilePath, async () => {
         const index = await readHealthyIndex(deps.stateFilePath);
         const touched = (0, state_js_1.recordsForAgent)(index, agentId).filter((record) => runId !== undefined && record.runId !== undefined
@@ -519,14 +523,19 @@ async function status(deps, args) {
             ? undefined
             : keyRecord;
         // A follow-up can have its own record beside an unresolved launch. Update the
-        // record that names this run, or else the launch.
+        // record that names this run, or else the launch. A reused key can lead to
+        // another agent's launch, so this agent's own records come before that one.
         const records = (0, state_js_1.recordsForAgent)(index, agentId);
+        const ownLaunch = launchRecord?.agentId === undefined || launchRecord.agentId === agentId
+            ? launchRecord
+            : undefined;
         const localRecord = (run !== undefined
             ? [launchRecord, ...records].find((record) => record?.runId === run.id)
             : undefined) ??
-            launchRecord ??
+            ownLaunch ??
             records.find(state_js_1.isUnresolved) ??
-            records[0];
+            records[0] ??
+            launchRecord;
         const idempotencyKey = localRecord?.idempotencyKey ?? agentKey;
         if ((args.reconcile || localRecord !== undefined) &&
             idempotencyKey !== undefined) {
