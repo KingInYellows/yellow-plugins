@@ -1700,18 +1700,47 @@ function pluginHandoffVars(markdownByPlugin) {
   return vars;
 }
 
-// SHC-011: the words after `mktemp`, up to the end of the command. Quoted
-// parts may hold spaces; a `\` line ending continues the command.
-const MKTEMP_CALL_RE =
-  /\bmktemp(?=[ \t\\])((?:(?:[ \t]|\\\r?\n)+(?:"[^"\n]*"|'[^'\n]*'|\\[^\r\n]|[^\s"'`;|&()<>\\])+)+)/g;
-const MKTEMP_WORD_RE = /(?:"[^"\n]*"|'[^'\n]*'|\\[^\r\n]|[^\s"'\\])+/g;
+// The text the command receives. Double quotes keep a backslash before an
+// ordinary character; single quotes keep everything.
+function unquoteWord(word) {
+  const splice = (esc) => (esc.endsWith('\n') ? '' : esc.slice(1));
+  return word.replace(
+    /"((?:[^"\\]|\\[^])*)"|'([^']*)'|(\\(?:\r?\n|.))/g,
+    (_match, double, single, esc) => {
+      if (double !== undefined)
+        return double.replace(/\\(?:\r?\n|[$`"\\])/g, splice);
+      return single !== undefined ? single : splice(esc);
+    }
+  );
+}
+
+// SHC-011: read one argument at a time. A comment starts only at a word
+// boundary. A backslash-newline can join parts of a word, even in double
+// quotes. Match escapes in pairs so a literal backslash still ends a line.
+function badMktempWord(content, start) {
+  const arg =
+    /(?:[ \t]|\\\r?\n)+((?:"(?:[^"\\\r\n]|\\(?:\r?\n|.))*"|'[^'\r\n]*'|\\(?:\r?\n|.)|[^\s"'`;|&()<>\\])+)/y;
+  arg.lastIndex = start;
+  let match;
+  while ((match = arg.exec(content))) {
+    if (match[1].startsWith('#')) break;
+    const word = unquoteWord(match[1]);
+    if (
+      (/X{3,}[^X]/.test(word) && !/X{3,}$/.test(word)) ||
+      /^--suffix\b/.test(word)
+    ) {
+      return word;
+    }
+  }
+  return '';
+}
 
 function lintMktempTemplates(content, rel) {
   const findings = [];
-  for (const call of content.matchAll(MKTEMP_CALL_RE)) {
-    const word = (call[1].match(MKTEMP_WORD_RE) || [])
-      .map((w) => w.replace(/["']/g, ''))
-      .find((w) => (/X{3,}[^X]/.test(w) && !/X{3,}$/.test(w)) || /^--suffix\b/.test(w));
+  // An example inside a comment is still checked. Skipping comments needs the
+  // full quote state, and a wrong guess hides a real call.
+  for (const call of content.matchAll(/\bmktemp(?=[ \t\\])/g)) {
+    const word = badMktempWord(content, call.index + call[0].length);
     if (!word) continue;
     const line = content.slice(0, call.index).split('\n').length;
     findings.push({

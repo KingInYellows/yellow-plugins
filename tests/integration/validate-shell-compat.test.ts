@@ -49,8 +49,8 @@ function rules(text: string): string[] {
 }
 
 describe('SHC-011 mktemp templates', () => {
-  const details = (text: string): string[] =>
-    (lintMktempTemplates(text, 'plugins/p/x.md') as Finding[]).map(
+  const details = (text: string, rel = 'plugins/p/x.md'): string[] =>
+    (lintMktempTemplates(text, rel) as Finding[]).map(
       (f) => `${f.line}:${f.detail}`
     );
 
@@ -74,11 +74,38 @@ describe('SHC-011 mktemp templates', () => {
       '2:/tmp/a-XXXXXX.txt',
     ],
     ['continued line', 'mktemp \\\n  /tmp/a-XXXXXX.txt', '1:/tmp/a-XXXXXX.txt'],
+    [
+      'suffix continued within a word',
+      'mktemp /tmp/a-XXXXXX\\\n.txt',
+      '1:/tmp/a-XXXXXX.txt',
+    ],
+    [
+      'continued X run in double quotes',
+      'x\nmktemp "/tmp/a-XX\\\r\nXXXX.txt"',
+      '2:/tmp/a-XXXXXX.txt',
+    ],
+    ['hash inside a word', 'mktemp /tmp/a-XXXXXX#x', '1:/tmp/a-XXXXXX#x'],
+    ['quoted hash', 'mktemp "#a-XXXXXX.txt"', '1:#a-XXXXXX.txt'],
+    [
+      'next call after a comment',
+      'mktemp /tmp/a-XXXXXX # --suffix=.txt\nmktemp b-XXXXXX.md',
+      '2:b-XXXXXX.md',
+    ],
     ['suffix with an X', 'mktemp /tmp/a-XXXXXX.TXT', '1:/tmp/a-XXXXXX.TXT'],
     [
       'escaped space',
       'mktemp /tmp/work\\ dir/a-XXXXXX.txt',
-      '1:/tmp/work\\ dir/a-XXXXXX.txt',
+      '1:/tmp/work dir/a-XXXXXX.txt',
+    ],
+    [
+      'literal quote after a splice in double quotes',
+      'mktemp "/tmp/a-XXXXXX\\\n\'"',
+      "1:/tmp/a-XXXXXX'",
+    ],
+    [
+      'literal backslash in double quotes',
+      'mktemp "/tmp/a-XXXXXX\\X"',
+      '1:/tmp/a-XXXXXX\\X',
     ],
   ])('flags %s', (_name, text, expected) => {
     expect(details(text)).toEqual([expected]);
@@ -86,6 +113,13 @@ describe('SHC-011 mktemp templates', () => {
 
   it.each([
     ['trailing X', 'f=$(mktemp /tmp/a-XXXXXX)'],
+    ['trailing comment', 'mktemp /tmp/a-XXXXXX # rename to a-XXXXXX.txt'],
+    [
+      'comment after a continuation',
+      'mktemp /tmp/a-XXXXXX \\\n# --suffix=.txt',
+    ],
+    ['continued trailing X run', 'mktemp /tmp/a-XXX\\\nXXX'],
+    ['escaped X after a splice', 'mktemp /tmp/a-XXXXXX\\\n\\X'],
     ['earlier X run', 'f=$(mktemp /tmp/XXX-a/b-XXXXXX)'],
     ['no template', 'f=$(mktemp)\necho a-XXXXXX.txt'],
     ['directory with a file inside', 'f="$(mktemp -d /tmp/a-XXXXXX)/a.txt"'],
@@ -96,6 +130,23 @@ describe('SHC-011 mktemp templates', () => {
     ['prose about mktemp', 'the exact mktemp shape (/tmp/a-XXXXXX.txt)'],
   ])('accepts %s', (_name, text) => {
     expect(details(text)).toEqual([]);
+  });
+
+  it.each([
+    ["printf '%s\\n' 'mktemp # example'; mktemp /tmp/b-XXXXXX.txt", 1],
+    ['echo "it\'s mktemp # here"; mktemp /tmp/b-XXXXXX.txt', 1],
+    ['echo "label\nmktemp # example"; mktemp /tmp/b-XXXXXX.txt', 2],
+    ["echo 'label\nmktemp # example'; mktemp /tmp/b-XXXXXX.txt", 2],
+    ['echo "mktemp # $(mktemp /tmp/b-XXXXXX.txt)\n"', 1],
+  ])('checks a call after a quoted hash: %s', (text, line) => {
+    expect(details(text, 'plugins/p/x.sh')).toEqual([
+      `${line}:/tmp/b-XXXXXX.txt`,
+    ]);
+  });
+
+  it('does not continue a trailing comment past a backslash', () => {
+    const text = 'mktemp /tmp/a-XXXXXX #\\\nmktemp /tmp/b-XXXXXX.txt';
+    expect(details(text, 'plugins/p/x.sh')).toEqual(['2:/tmp/b-XXXXXX.txt']);
   });
 });
 
