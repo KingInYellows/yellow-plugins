@@ -780,6 +780,9 @@ SH
 }
 
 @test "two parallel edits in one session still count their pair" {
+  # Test serialization even if the first writer is descheduled. The busy
+  # lock test below covers the hook's shorter production wait budget.
+  export COEDIT_LOCK_TRIES=40
   for i in $(seq 1 5); do
     rm -f "$COEDIT" "$RUVECTOR_DIR/coedit-sessions/p$i"
     ( edit "p$i" "$PROJECT_ROOT/src/a.ts" ) &
