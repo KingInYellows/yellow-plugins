@@ -203,8 +203,10 @@ claude plugin validate ./plugins/hello-world
 
 1. Remove plugin directory: `rm -rf plugins/old-plugin`
 2. Remove entry from `.claude-plugin/marketplace.json`
-3. Validate: `claude plugin validate .`
-4. Commit and push
+3. Remove its `claude plugin validate ./plugins/old-plugin` line from the
+   pre-commit hook and the CI workflow
+4. Validate: `claude plugin validate .`
+5. Commit and push
 
 ## Troubleshooting
 

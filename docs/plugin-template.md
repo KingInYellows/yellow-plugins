@@ -504,7 +504,9 @@ These examples assume a repository root with the default `.git/hooks`
 directory and a plugin containing `config/default.json` and
 `hooks/pre-commit`. Run the scripts from the target repository root. A
 hard link lets uninstall distinguish the installed hook from a replacement
-with identical contents. Uninstall preserves user configuration.
+with identical contents, and a saved copy shows whether the hook was edited,
+even after a plugin update ships a different one. Uninstall preserves user
+configuration.
 
 ### Install Script
 
@@ -516,20 +518,39 @@ set -euo pipefail
 plugin=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 hook=.git/hooks/pre-commit
 owned=.git/hooks/.my-plugin-pre-commit
-if [[ ! -d .git/hooks || -e "$hook" || -L "$hook" || -e "$owned" || -L "$owned" ]]; then
-  echo "Need a free pre-commit hook in .git/hooks. Check the repository root and existing hooks." >&2
+saved=$owned.saved
+if [[ ! -d .git/hooks ]]; then
+  echo "No .git/hooks here. Run this from the repository root." >&2
   exit 1
 fi
+for path in "$hook" "$owned" "$saved"; do
+  if [[ -e "$path" || -L "$path" ]]; then
+    echo "$path already exists. Check the existing hooks." >&2
+    exit 1
+  fi
+done
 
+# Copy to temporary files first, so a failed copy leaves nothing behind. ln
+# publishes a complete file and never replaces one.
 config="${HOME:?}/.config/my-plugin/config.json"
 mkdir -p -- "${config%/*}"
+hook_tmp='' config_tmp=''
+trap 'rm -rf -- ${hook_tmp:+"$hook_tmp"} ${config_tmp:+"$config_tmp"}' EXIT
+hook_tmp=$(mktemp -d .git/hooks/.my-plugin-XXXXXX)
+config_tmp=$(mktemp -d "${config%/*}/.new-XXXXXX")
+cat "$plugin/hooks/pre-commit" > "$hook_tmp/hook"
+cat "$hook_tmp/hook" > "$hook_tmp/saved"
+chmod +x "$hook_tmp/hook"
 if [[ ! -e "$config" && ! -L "$config" ]]; then
-  (set -C; cat "$plugin/config/default.json" > "$config")
+  cat "$plugin/config/default.json" > "$config_tmp/config.json"
+  ln "$config_tmp/config.json" "$config"
 fi
 
-(set -C; cat "$plugin/hooks/pre-commit" > "$owned")
-chmod +x "$owned"
-ln "$owned" "$hook"
+ln "$hook_tmp/saved" "$saved"
+if ! { ln "$hook_tmp/hook" "$owned" && ln "$hook_tmp/hook" "$hook"; }; then
+  rm -f -- "$owned" "$saved"
+  exit 1
+fi
 ```
 
 ### Uninstall Script
@@ -539,14 +560,14 @@ ln "$owned" "$hook"
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
-plugin=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 hook=.git/hooks/pre-commit
 owned=.git/hooks/.my-plugin-pre-commit
+saved=$owned.saved
 if [[ -f "$owned" && ! -L "$owned" && ! -L "$hook" && "$hook" -ef "$owned" ]] &&
-   cmp -s "$plugin/hooks/pre-commit" "$owned"; then
-  rm -- "$hook" "$owned"
-elif [[ -e "$owned" || -L "$owned" ]]; then
-  echo "Hook changed. Inspect $hook and $owned before manual cleanup." >&2
+   [[ -f "$saved" && ! -L "$saved" ]] && cmp -s "$saved" "$owned"; then
+  rm -- "$hook" "$owned" "$saved"
+elif [[ -e "$owned" || -L "$owned" || -e "$saved" || -L "$saved" ]]; then
+  echo "Hook changed. Inspect $hook, $owned and $saved before manual cleanup." >&2
   exit 1
 fi
 ```
@@ -701,20 +722,31 @@ node scripts/validate-plugin.js plugins/my-plugin
 # 2. Test the optional scripts above in a temporary home and Git repository.
 (
   set -euo pipefail
-  plugin="$PWD/plugins/my-plugin"
   tmp=$(mktemp -d /tmp/my-plugin-XXXXXX)
   trap 'rm -rf -- "$tmp"' EXIT
+  plugin="$tmp/plugin"
+  cp -R "$PWD/plugins/my-plugin" "$plugin"
   export HOME="$tmp/home"
   mkdir "$HOME"
   unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE
   git init -q "$tmp/repo"
   cd "$tmp/repo"
+  # A failed copy leaves nothing behind, so the retry works.
+  for source in config/default.json hooks/pre-commit; do
+    mv "$plugin/$source" "$tmp/held"
+    if bash "$plugin/scripts/install.sh"; then exit 1; fi
+    test ! -e "$HOME/.config/my-plugin/config.json"
+    test ! -e .git/hooks/.my-plugin-pre-commit
+    mv "$tmp/held" "$plugin/$source"
+  done
   bash "$plugin/scripts/install.sh"
   test -x .git/hooks/pre-commit
   test -f "$HOME/.config/my-plugin/config.json"
+  echo '# shipped by an update' >> "$plugin/hooks/pre-commit"
   bash "$plugin/scripts/uninstall.sh"
   test ! -e .git/hooks/pre-commit
   test ! -e .git/hooks/.my-plugin-pre-commit
+  test ! -e .git/hooks/.my-plugin-pre-commit.saved
 )
 
 # 3. Load the plugin into a Claude Code session without installing it
