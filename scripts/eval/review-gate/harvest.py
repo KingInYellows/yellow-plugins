@@ -17,8 +17,8 @@ Sources:
   the other bot P1s.
 - ci (--ci): GitHub Actions push runs on the default branch that failed in
   [--since, --until] after the same workflow's previous run passed. Each is
-  tied to the commit it ran on, that commit's squash-merged PR, and the lines
-  the PR changed at its head.
+  tied to the run SHA and every first-parent commit since that success,
+  including merges whose validation was cancelled or never started.
 
 Every fetched string (commit messages, comment bodies, workflow and job names)
 is untrusted data: it is truncated and stored in the output, and never
@@ -95,6 +95,10 @@ def parse_log(text):
 def own_pr(subject):
     m = OWN_PR_RE.search(subject)
     return int(m.group(1)) if m else None
+
+
+def pr_url(repo, number):
+    return "https://github.com/%s/pull/%d" % (repo, number) if repo and number else None
 
 
 def referenced_prs(commit):
@@ -284,7 +288,7 @@ def git_candidates(commits, repo, show, since=None, until=None, between=None):
             merged = by_pr.get(n)
             target = {
                 "pr": n,
-                "pr_url": "https://github.com/%s/pull/%d" % (repo, n) if repo else None,
+                "pr_url": pr_url(repo, n),
                 "head": merged["sha"] if merged else None,
                 "base": merged["parents"][0] if merged and merged["parents"] else None,
                 "note": None if merged else "PR not found on this ref; look up its SHAs by hand",
@@ -478,13 +482,42 @@ def tag_reviewed(candidates, reviews):
 
 # --- ci source --------------------------------------------------------------------
 
-def ci_candidates(runs, commits, repo, show, branch, since=None, until=None, jobs=None):
+def ci_targets(commits, positions, passed, failed, repo, between):
+    """First-parent commits in (passed, failed], oldest first. Never infer
+    a single bad merge from a missing baseline or a same-SHA rerun.
+    `between(a, b)` diffs from the first parent: a plain `git show` of a
+    two-parent merge prints a combined diff, which omits what it brought in."""
+    if failed not in positions:
+        return [], "commit not on this ref's first-parent history"
+    if passed not in positions:
+        return [], "previous successful commit unavailable; inspect the range manually"
+    if positions[passed] <= positions[failed]:
+        return [], "no forward first-parent range from the previous success"
+    targets = []
+    parent = passed
+    for c in reversed(commits[positions[failed]:positions[passed]]):
+        if c["parents"][:1] != [parent]:
+            return [], "incomplete first-parent range; inspect the history manually"
+        n = own_pr(c["subject"])
+        targets.append({
+            "pr": n,
+            "pr_url": pr_url(repo, n),
+            "head": c["sha"],
+            "base": parent,
+            "hunks_at_head": new_side_hunks(between(parent, c["sha"])),
+        })
+        parent = c["sha"]
+    note = "multiple commits since the previous success; inspect all targets" if len(targets) > 1 else None
+    return targets, note
+
+
+def ci_candidates(runs, commits, repo, between, branch, since=None, until=None, jobs=None):
     """Candidates from Actions runs (the /actions/runs `workflow_runs` shape):
     push runs on `branch` that failed in [since, until] after the same
     workflow's previous decided run passed. A failure with no earlier run in
     the list has `previous: "unknown"`; one after another failure is dropped,
     since the break came earlier. `jobs` maps a run id to its failed jobs."""
-    by_sha = {c["sha"]: c for c in commits}
+    positions = {c["sha"]: i for i, c in enumerate(commits)}
     groups = {}
     for r in runs:
         if not isinstance(r, dict) or r.get("event") != "push" or r.get("head_branch") != branch:
@@ -500,15 +533,18 @@ def ci_candidates(runs, commits, repo, show, branch, since=None, until=None, job
             conclusion = r.get("conclusion")
             if conclusion not in CI_RED + CI_GREEN:
                 continue
-            before, previous = previous, conclusion
-            if conclusion not in CI_RED or before in CI_RED:
+            before, previous = previous, r
+            if conclusion not in CI_RED or (before and before["conclusion"] in CI_RED):
                 continue
             day = str(r.get("created_at") or "")[:10]
             if (since and day < since) or (until and day > until):
                 continue
             sha = str(r.get("head_sha") or "")
-            commit = by_sha.get(sha)
-            n = own_pr(commit["subject"]) if commit else None
+            passed = str(before.get("head_sha") or "") if before else None
+            targets, note = ci_targets(commits, positions, passed, sha, repo, between)
+            # Keep one job lookup per run. Populate the legacy single-PR
+            # fields only if exactly one change separates the two runs.
+            single = targets[0] if len(targets) == 1 else {}
             out.append({
                 "kind": "ci-failure",
                 "workflow": excerpt(r.get("name"), 100),
@@ -519,13 +555,14 @@ def ci_candidates(runs, commits, repo, show, branch, since=None, until=None, job
                 "previous": "success" if before else "unknown",
                 "commit": sha,
                 "commit_url": "https://github.com/%s/commit/%s" % (repo, sha) if repo and sha else None,
-                "pr": n,
-                "pr_url": "https://github.com/%s/pull/%d" % (repo, n) if repo and n else None,
-                "head": sha if commit else None,
-                "base": commit["parents"][0] if commit and commit["parents"] else None,
-                "hunks": new_side_hunks(show(sha)) if commit else [],
+                "targets": targets,
+                "pr": single.get("pr"),
+                "pr_url": single.get("pr_url"),
+                "head": single.get("head"),
+                "base": single.get("base"),
+                "hunks": single.get("hunks_at_head", []),
                 "failed_jobs": (jobs or {}).get(r.get("id"), []),
-                "note": None if commit else "commit not on this ref's first-parent history",
+                "note": note,
             })
     out.sort(key=lambda c: str(c["created_at"] or ""), reverse=True)
     return out
@@ -542,7 +579,7 @@ def failed_jobs(payload):
     return out[:10]
 
 
-def harvest_ci(repo, branch, since, until, commits, show, max_pages=20, get=gh_get):
+def harvest_ci(repo, branch, since, until, commits, between, max_pages=20, get=gh_get):
     """(candidates, truncated). Reads push runs on `branch` from
     CI_LOOKBACK_DAYS before --since, so the first failure in range can see
     the run before it, then fetches the failed jobs of each candidate."""
@@ -563,7 +600,7 @@ def harvest_ci(repo, branch, since, until, commits, show, max_pages=20, get=gh_g
             break
     else:
         truncated = True
-    found = ci_candidates(runs, commits, repo, show, branch, since, until)
+    found = ci_candidates(runs, commits, repo, between, branch, since, until)
     for c in found:
         if isinstance(c["run_id"], int):
             c["failed_jobs"] = run_failed_jobs(repo, c["run_id"], get)
@@ -678,7 +715,7 @@ def main(argv=None):
         result["sources"]["ci"] = "skipped: gh not found"
     else:
         try:
-            found, truncated = harvest_ci(repo, branch, a.since, a.until, history[0], history[1])
+            found, truncated = harvest_ci(repo, branch, a.since, a.until, history[0], history[2])
             result["candidates"] += found
             result["sources"]["ci"] = ("truncated: hit the page cap; older runs were not read, "
                                        "narrow --since" if truncated else "ok")
