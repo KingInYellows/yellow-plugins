@@ -1,0 +1,23 @@
+docs/solutions/integration-issues/ruvector-recall-store-identity.md
+  s_bf17e4f24f56a1::t_15156c4c00385d 78-83
+plugins/yellow-ruvector/hooks/scripts/session-start.sh
+  s_bf17e4f24f56a1::t_e2968dd5410a5f 326-344,381
+plugins/yellow-ruvector/tests/session-start.bats
+  s_bf17e4f24f56a1::t_d2b7126acc10d3 1035,1055-1082
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8f3c5fdc40ab7c6c4c17ea525bde0d5cfe331aac",
+  "prompts": {},
+  "sessions": {
+    "s_bf17e4f24f56a1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c302-941b-7012-9c31-5631bd22944e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
