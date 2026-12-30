@@ -1,7 +1,7 @@
 ---
 name: semgrep:scan
 # prettier-ignore
-description: "Run Semgrep locally and compare the results with platform findings."
+description: "Run a local Semgrep scan, optionally comparing the results with platform findings."
 argument-hint: '[--changed-only] [--severity critical,high]'
 allowed-tools:
   - Bash
