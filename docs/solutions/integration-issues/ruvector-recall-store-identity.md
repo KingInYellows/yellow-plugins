@@ -29,9 +29,9 @@ different one during recall. The outer link and physical store may never change.
 Before taking the shared stamp, require a real directory or a link whose text is
 the physical store's absolute path. Check the link in the worker as well. A
 relative or indirect link still allows a validated cache read. Check the path
-before looking at the age of the stamp because the age check can also remove an
-invalid stamp. Use the main checkout or a worktree with a direct link to refresh
-the cache.
+before touching the shared stamp. Only the launcher holding the publication lock
+may remove an invalid stamp. Use the main checkout or a worktree with a direct
+link to refresh the cache.
 
 When a refresh is due, the launcher replaces the `.refresh` stamp before
 starting the worker. A failed worker check leaves the prior cache and the new
@@ -59,6 +59,51 @@ leaves identical metadata, for example on a filesystem with coarse timestamps. A
 concurrent write can also mask a move, and a change can occur between the final
 check and the atomic cache rename.
 
+## When a successful refresh leaves the next session cold
+
+A CLI can return two valid JSON documents. Parsing them one at a time would
+replace the cache with a stream that the next session rejects. Require one
+object with a results array. Measure the serialized UTF-8 bytes after dropping
+unused fields and adding the cache version. Include the final newline in the
+65,536-byte limit. Check both sides of that limit with multibyte content and
+verify the next session can still read the last good result.
+
+Two refreshes can finish in reverse order. Keep the launch stamp open in the
+worker. Compare that file with the current stamp while holding the same lock
+used to replace the stamp. An atomic rename changes the file identity even if
+both launches have identical timestamps. Open the stamp under the lock, then
+release the lock before starting the worker. Otherwise a fast publisher can lose
+its own result while the launcher records the install lease.
+
+On platforms where `/dev/fd/8` identifies a device, comparing its path with the
+stamp can reject every refresh. The detached worker uses Node to compare the
+open descriptor's device and inode with those of the current regular stamp. Use
+integer precision and refuse symlinks. If the descriptor path resolves to the
+open regular file, Bash can compare the paths directly with `-ef`.
+
+A second launcher can find a fresh stamp under the lock and skip the refresh.
+The launcher never waits for a busy lock. A detached publisher that finds it
+busy retries once after 0.2 seconds, then checks its pinned stamp under the lock
+before publishing. If the lock remains busy, keep the prior cache.
+
+This ordering applies only to workers using the shared lock and stamp check.
+During a live upgrade a worker from an older version can still write the same v2
+cache without either check. Let earlier refreshes finish before upgrading if
+publication order matters.
+
+A publisher can pause between the stamp check and the rename. Age cannot prove
+it has stopped. Use a nonblocking `flock` on a persistent regular file. Open it
+for reading and writing without truncation because an exclusive lock on NFS
+requires write access. Keep the descriptor open through the rename. Keep the
+portable watcher’s sleep from inheriting the lock descriptor. Without `flock`,
+create an exclusive directory at the same path and never reclaim it by age.
+Record the host, process id and a nonce in it, and reclaim it only when that
+process on this host has exited. Take a marker directory named after that owner
+first and read the owner again, so a late reclaimer cannot remove a successor's
+lock. A directory with no readable owner, or a file on a system that has lost
+`flock`, still prevents further refreshes. Stop all users of the cache before
+moving such a lock aside.
+
 ## What distinguishes stores
 
 Replacing a directory can reuse its device and inode within the same second.
@@ -74,16 +119,37 @@ exits successfully. Verify the 32-bit CRC range and the exact input byte count
 from `cksum`. Bash needs the C locale to count bytes in a UTF-8 path.
 
 SessionStart limits each store existence check that follows a link and each
-physical directory lookup to 0.2 seconds. Apply the deadline to the read before
-deciding whether a worktree link is dangling. A timeout leaves that link alone.
-The link operation itself and the launcher's checks are unchanged. The detached
-sweep checks its own session directory. An absent or rejected store stays quiet.
-A timed-out probe, including Git's lookup of a linked store's main worktree,
-skips both jobs, warns once and allows the session immediately. Changing into
-the project or testing the provenance file could hit the same stalled mount
-again. A project-local `TMPDIR` can also stall before the timer starts.
-Foreground watchers use private directories in `/tmp` and leave the CLI's
-`TMPDIR` unchanged. The deadline covers the lookup. Creating the watcher
+physical directory lookup to 0.2 seconds. Give Git's root lookup and the
+combined Git discovery for link repair a 0.2-second budget each. Only the hook
+can create a link after discovery succeeds. On timeout, keep both missing and
+dangling links unchanged. The MCP launcher still uses its ordinary checks.
+
+The launcher checks an expired stamp before taking the launch lock and again
+under it. Check the stamp type and modification time together within each
+0.2-second probe. A missing or invalid stamp permits replacement under lock. A
+timeout keeps the stamp and returns warm context. Skip busy locks without
+looking up their inode or timestamp.
+
+A process blocked in the filesystem can outlive both TERM and KILL. SessionStart
+reads probe results through a private pipe. The sender closes the hook's stderr
+and reports a complete result only after the budgeted call returns. The receiver
+gives up after one second even if the process is still blocked. Only read-only
+checks can use this fallback. Include the compatibility check for the timeout
+utility itself. If that check hangs, continue with the portable watcher.
+
+Silence diagnostics inside the worker. A temporary redirection around a shell
+function can leave a saved copy of stdout or stderr in its subshells. The hook
+process can then exit on time while the caller still waits for the pipe to
+close. Capture both streams through pipes in the deadline test. Exercise the GNU
+identity lookup, the BSD fallback and the physical store lookup separately.
+
+The detached sweep checks its own session directory. An absent or rejected store
+stays quiet. A timed-out probe, including Git's lookup of a linked store's main
+worktree, skips both jobs, warns once and allows the session immediately.
+Changing into the project or testing the provenance file could hit the same
+stalled mount again. A project-local `TMPDIR` can also stall before the timer
+starts. Foreground watchers use private directories in `/tmp` and leave the
+CLI's `TMPDIR` unchanged. The deadline covers the lookup. Creating the watcher
 directory still needs a responsive `/tmp`. After a successful lookup the later
 key check revalidates the path. Use builtins for each bounded lookup. The
 separate link check replaces its process with `readlink` when needed. Apply

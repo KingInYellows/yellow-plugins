@@ -375,7 +375,10 @@ yellow-ruvector has the most hooks. Its shell scripts:
   in a linked git worktree (`.git` is a file), the local entry is absent or a
   dangling symlink, and the main checkout has a store. The link target derives
   from `git rev-parse --git-common-dir` (never user input); a pre-existing
-  non-symlink path (directory or regular file) is never replaced (warn-only)
+  non-symlink path (directory or regular file) is never replaced (warn-only).
+  SessionStart bounds Git discovery and abandons a blocked read-only probe
+  after one second even if cancellation is delayed. Only the hook can repair
+  the link after a successful lookup.
 - SessionStart keys the recall cache and refresh stamp in plugin data by
   physical store path checksum, device, inode and birth time. A different
   device or timestamp format gets a separate key. If the initial key lookup
@@ -389,7 +392,16 @@ yellow-ruvector has the most hooks. Its shell scripts:
   can read a validated cache but cannot start a refresh. An intermediate
   alias could change without affecting the outer link. Coarse timestamps and
   concurrent writes can hide a brief swap. The final check and cache
-  update are separate operations.
+  update are separate operations. Before replacement, the worker requires
+  one recall object and at most 65,536 bytes of normalized JSON including
+  the newline. The launcher and publisher share a short lock so a worker
+  can publish only while its exact launch stamp is current. A failed check
+  leaves the existing cache untouched.
+  A worker from an earlier version can still write the same cache during
+  a live upgrade. Foreground stamp type and age checks share a deadline.
+  Only a detached publisher retries a busy lock once. It holds a descriptor
+  lock or exclusive directory through the rename, regardless of lock age.
+  Only a directory whose recorded owner process has exited is reclaimed.
 - Queue files are append-only JSONL with `flock` for concurrency safety
 - No network calls in any hook script except `prewarm.sh`'s detached background
   install (`npm ci`) and model download
