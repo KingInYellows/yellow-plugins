@@ -1,0 +1,26 @@
+docs/solutions/logic-errors/flow-work-resume-evidence.md
+  s_bf17e4f24f56a1::t_eae26128dd3574 73-76
+  s_bf17e4f24f56a1::t_88f1e9b3d41a58 77-83
+tests/integration/flow-work-resume.test.ts
+  s_bf17e4f24f56a1::t_4fb834215e9bdd 687-716,718
+  s_bf17e4f24f56a1::t_6107eaf3da2743 717,719
+plugins/yellow-core/lib/flow-work-resume.js
+  s_bf17e4f24f56a1::t_eae26128dd3574 482,506,521-525,542-548,597-607
+  s_bf17e4f24f56a1::t_ec4869f0a07b2a 608,615,617,621,653
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "458491e0e8edf4e95fa0a92b280a43c88c0db6f6",
+  "prompts": {},
+  "sessions": {
+    "s_bf17e4f24f56a1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c302-941b-7012-9c31-5631bd22944e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "KingInYellow18 <145942014+KingInYellow18@users.noreply.github.com>"
+    }
+  }
+}
