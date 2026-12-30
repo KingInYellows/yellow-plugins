@@ -123,6 +123,18 @@ refused() {
   clean
 }
 
+@test "start warns about a shared stash and preserves dirty work and older entries" {
+  printf 'older\n' >> other.py
+  git stash push -q -- other.py
+  local older
+  older="$(git rev-parse refs/stash)"
+  printf 'mine\n' >> src/app.py
+  refused 'uncommitted changes' start src/app.py
+  [[ "$output" == *'Abort'*'stash'*'worktrees'* ]]
+  [ "$(git rev-parse refs/stash)" = "$older" ]
+  [ "$(git status --porcelain)" = ' M src/app.py' ]
+}
+
 @test "start refuses a dirty, untracked, linked or outside file" {
   printf 'mine\n' >> src/app.py
   refused 'uncommitted changes' start src/app.py
