@@ -51,7 +51,10 @@ def shim(args):
 
 
 def fence(text, section):
-    return text.split(section, 1)[1].split("```bash\n", 1)[1].split("\n```", 1)[0]
+    body = text.split(section, 1)[1]
+    block = re.search(r"^[ \t]*```bash\n(.*?)\n[ \t]*```[ \t]*$", body, re.M | re.S)
+    assert block, section
+    return block[1]
 
 
 def write_tools(tmp):
@@ -208,7 +211,8 @@ def check_target(repo, env, token):
     one = fence(RESCUE, "Right before the first edit of a file")
     one = one.replace("<file-list>", str(listed)).replace("<number>", "1")
     one = one.replace("<id>", result[0].split()[1])
-    assert run_block(one, repo, env).stdout == "file unchanged\n"
+    checked = run_block(one, repo, env)
+    assert checked.returncode == 0 and checked.stdout == "file unchanged\n", checked
     (repo / "color.txt").write_text("blue\n")
     assert run_block(one, repo, env).stdout == "file changed\n"
     assert run_block(body, repo, env).stdout.splitlines()[-1] == "target changed"

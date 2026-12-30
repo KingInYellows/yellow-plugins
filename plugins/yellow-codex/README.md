@@ -73,6 +73,14 @@ approve. Rescue also stops when Git cannot record the state of your files, for
 example outside a repository or with Git older than 2.31. The state shows later
 whether the files moved.
 
+`/codex:rescue` checks each file again just before its first edit. An
+ambiguous missing path can stop the whole proposal. Use paths from the
+repository root and omit Git's diff prefixes, including `./a/` and `./b/`.
+If the edits must land together, discard the proposal before applying any
+changes. A later save can cause rescue to skip a file after applying other
+edits. If that happens, inspect the combined diff and test the result or
+revert only the applied edits. Discarding a proposal cannot undo them.
+
 A diagnosis that needs a build or test which writes files is reported as a
 limitation.
 

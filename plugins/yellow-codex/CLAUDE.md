@@ -50,7 +50,13 @@ reviews, a rescue path for stuck tasks, and an alternative research lens.
 - **Rescue is proposal-only:** the parent (`/codex:rescue` or `/flow:work`) shows
   the diffs and collects every approval, checks that the target has not moved
   before the first edit, and applies the edits. `/codex:rescue` also rechecks
-  each file right before its own first edit.
+  each file right before its own first edit. The `files` check rejects a
+  missing root-relative name when a file or symlink matches it from the
+  invoking subdirectory or without a diff prefix, including `./a/` and
+  `./b/`. A directory alone does not block creation. The list contains paths
+  only, so a different typo can still look like a new file. A failed
+  initial check stops the proposal. A later failed `file` check skips that
+  file and reports it. Other approved edits can still be applied.
 - **Session persistence:** `--ephemeral` for review, analysis and setup (prevent
   session accumulation), non-ephemeral for rescue (may want resume).
 - **Output parsing:** Use `-o <file>` for final message capture. Use `--json`
