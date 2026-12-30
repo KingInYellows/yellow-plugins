@@ -339,7 +339,12 @@ CLAUDE_PLUGIN_ROOT="$PLUGIN" bash -c '. "$CLAUDE_PLUGIN_ROOT/lib/validate.sh" &&
 `debt_backfill_todos` adds only missing or empty fields, never changes a present
 one, and takes the same per-todo lock as state transitions. It reports todos
 missing `category` or `affected_files`, which cannot be derived, for a hand
-edit.
+edit. It leaves a todo unchanged and reports it when the priority is missing
+and the severity is not a known one, or when filling a field would change
+another one. A blank `status` takes the status in the file name, so a todo named
+`pending` then counts as pending and an approved `/debt:audit` cleanup may
+delete it. Before running the backfill, set the status by hand on any todo you
+want to keep.
 
 ## License
 
