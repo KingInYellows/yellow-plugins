@@ -7,15 +7,18 @@ patterns. Read [Common Workflows](./common-workflows.md) first.
 
 ## Product to Code Pipeline
 
-**Plugins required:** yellow-linear and one `remote-agent` provider
-(yellow-cursor preferred, yellow-devin legacy)
-**Credentials:** Linear OAuth, plus `CURSOR_API_KEY` for Cursor or
-`DEVIN_SERVICE_USER_TOKEN` + `DEVIN_ORG_ID` for Devin
+Use yellow-linear with Linear OAuth and one of these providers.
+
+| Provider | Setup |
+| --- | --- |
+| yellow-cursor (preferred remote) | Use a stored Cursor login or `CURSOR_API_KEY`. Run `/cursor:setup` to check credentials and the SDK. |
+| yellow-devin (legacy remote) | Set `DEVIN_SERVICE_USER_TOKEN` and `DEVIN_ORG_ID`. |
+| yellow-agy (local) | Sign in to the Antigravity CLI with Google AI Pro, run `/agy:setup` and supply an owner-written grant covering the issue. |
 
 ### Chain
 
-```
-/linear:create → /linear:delegate → /cursor:status or /devin:status
+```text
+/linear:create → /linear:delegate → /cursor:status, /devin:status or /agy:approve
 ```
 
 ### Step by Step
@@ -24,12 +27,13 @@ patterns. Read [Common Workflows](./common-workflows.md) first.
    issue (write the PRD in your product tool of choice first; paste the
    relevant requirements into the issue description).
 
-2. **`/linear:delegate`** — Delegate the Linear issue to the enabled
-   `remote-agent` provider for autonomous implementation. The output reports
-   the agent or session ID in its "Next steps" section.
+2. **`/linear:delegate`** — The command selects the enabled remote provider
+   or uses yellow-agy if no remote provider is enabled and the local agent is
+   ready. Use `--provider agy` to select the local agent explicitly.
 
-3. **`/cursor:status --agent-id <agentId>`** or **`/devin:status
-   [session-id]`** — Check progress with the ID from that output.
+3. For remote work, use the returned ID with `/cursor:status --agent-id <agentId>`
+   or `/devin:status [session-id]`. For a local task in `PLAN_PENDING`, review
+   the plan and run `/agy:approve --task <localId>` only if you approve the edits.
 
 ### Graceful Degradation
 

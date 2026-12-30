@@ -1,6 +1,7 @@
 ---
 name: architecture-scanner
-description: "Architecture and module design analysis. Use when auditing code for circular dependencies, god modules, boundary violations, or structural issues."
+# prettier-ignore
+description: "Audit structural debt such as dependency cycles, oversized modules and broken boundaries."
 model: sonnet
 effort: low
 background: true

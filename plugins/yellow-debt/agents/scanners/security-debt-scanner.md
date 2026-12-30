@@ -1,6 +1,7 @@
 ---
 name: security-debt-scanner
-description: "Security tech debt detection (deprecated crypto, missing validation, hardcoded config — NOT active vulnerabilities). Use when auditing code for debt patterns that could become vulnerabilities. For active/exploitable vulnerability audits, use security-sentinel (yellow-core)."
+# prettier-ignore
+description: "Audit security debt such as missing validation, hardcoded config and deprecated crypto. Route active vulnerability reviews to yellow-core's security-sentinel."
 model: sonnet
 effort: low
 background: true

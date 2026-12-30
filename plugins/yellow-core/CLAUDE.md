@@ -29,6 +29,11 @@ Comprehensive dev toolkit for TypeScript, Python, Rust, and Go projects.
   Offer only eligible rows and require explicit consent for setup, including
   the optional statusline refresh. Stop on cancellation. A recommendation
   alone ends with the dashboard and no setup or refresh.
+- On Git Bash for Windows, the host supplies the plugin path and the user can't
+  change it. Known limits: `/statusline:setup` stops silently on a trailing
+  separator (`/setup:all` trims it) and accepts a bare drive, and the stack
+  provider lookup accepts only slash-prefixed paths. Keep the lookup independent
+  of the checkout.
 - In `/statusline:setup`, preview before writing. On cancellation, return
   immediately without touching the script or settings or starting the
   observer flow. Complete any requested backup before replacing the script.
@@ -108,7 +113,12 @@ it before editing a command, library or the staging pipeline.
   `/flow:work` edits the PR description when a local reviewer failed or a
   finding was knowingly left open: after showing the diff and asking, it writes
   or replaces `## Review notes` between two marker comments, and removes them
-  after a clean run
+  after a clean run. With no marked block, a Review notes heading stops
+  both update and clear, including inside a list. The scanner skips quoted
+  and fenced examples. The README describes the markers. Publication
+  checks that the PR is open and its ID, URL, fork status, branch, body and
+  reviewed tip still match the preview. The local branch must still point at
+  that commit.
 - `/compound:review-staged` — manual drain of the compounding staging ledger
   behind an M3 gate
 - `/plan:status` (thin wrapper over the `plan-status` skill), `/plan:complete`
@@ -188,6 +198,12 @@ the reference.
 - `stack-operation-registry.js` — maps the nine neutral stack operations to one
   Graphite and one GitHub implementation or `null`; `/flow:work` and
   `worktree-restack.sh` derive from it in prose, so change all together
+- `flow-work-submit-check.js` — [manual, read-only validator](README.md#checking-a-submit-message-by-hand)
+  for a draft or pinned commit. It compares the supplied feature branch,
+  tip and explicit Linear decision. It checks for shortcut links when a block
+  interrupts a reference and for approved lines hidden in multiline examples.
+  Its internal `flow-work-submit-markdown.js` keeps quoted closing tags
+  inside nested examples. The validator has no automatic submit hook.
 - Every shell block that reads `claude plugin list --json` uses the generated
   `plugin_list_json "$repo_root"` helper (`scripts/snippets/plugin-list-json.sh`):
   the CLI applies project and local overrides only for its current directory,
@@ -207,9 +223,16 @@ the reference.
   `/linear:delegate` and `/setup:all` Step 2.5
 - `compound-apply.js` — the only writer behind `/flow:compound`; start, preview,
   apply. One save at a time holds `docs/solutions/.compound-lock`
-- `flow-work-resume.js` — `/flow:work` resume evidence: `Flow-Work-Step`
-  commit trailers for single-branch runs, the item's PR (via `gh`, never `gt`)
-  for stack runs. Read-only; the command applies the repair
+- `flow-work-resume.js` — read-only evidence for `/flow:work`. Git parses
+  `Flow-Work-Step` trailers with colon and configured separators. When a
+  separator splits the key, the helper normalizes legacy delimiters in
+  memory and asks Git to parse each affected message as a whole.
+  The command repairs missing task boxes on resume and repeats the check
+  before a single-branch Graphite submit. Its first check uses the Git
+  default base, which can differ from Graphite's trunk. Stack items use
+  `gh` and require the resolved host and repository, a matching PR and
+  stable local branch evidence. More than 20 results stops reconciliation
+  because the list may be incomplete.
 - `run-github-stack-runtime.js` — entry to github-workflow's runtime;
   yellow-review, yellow-debt, yellow-devin and yellow-semgrep ship
   byte-identical copies
@@ -224,7 +247,9 @@ the reference.
   Git does not ignore, outside submodules; `/flow:work` applies a rescue only on
   `target unchanged`
 - `flow-work-review-notes.js` — previews and publishes those review notes; refuses
-  when the PR head is not the local branch tip or the body changed since the preview
+  to edit an unmarked section alone or an unfinished example. Warns when
+  separate unmarked notes will remain. Checks the open PR, node ID, fork
+  status, branch, body and reviewed tip, then publishes using the verified URL.
 - `context-observer.py`, `statusline-settings.py` (only writer of
   `statusLine.command`), `jev-category-eval.py` (manual, offline)
 - `run-research-helper.sh` — check `claude plugin list --json` at the Git root
@@ -237,6 +262,11 @@ the reference.
   rank registry installs within the enabled session scopes. Use the data directory for the matching plugin ID only, including
   `yellow-research@inline` for source siblings with a matching install path. Unknown or disabled state at
   either location returns empty success, even for writes.
+- `delegation-worktree.py` and `delegation/` — use `python3 -I` from the caller
+  root to isolate selected local edits and recover worker-only patches. Requires
+  Git 2.33.0 or newer and Python 3.9+ on POSIX with `flock`.
+  Follow the [host contract](references/delegation-worktree.md) and stop writers
+  before collection or cleanup.
 - Sourceable shell: `credential-status.sh`, `compound-staging.sh`,
   `plan-gate-provenance.sh`, `jev-prefilter.sh`, `validate-fs.sh`,
   `repo-profile.sh`, `plugin-identity.sh`, `context-observer.sh`

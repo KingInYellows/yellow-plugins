@@ -1,6 +1,7 @@
 ---
 name: app-discoverer
-description: "Discover web app configuration from codebase. Use when setting up browser testing, detecting dev server commands, mapping routes, or identifying authentication flows for a web application project."
+# prettier-ignore
+description: "Read project files to discover dev server commands, routes and auth flows for browser test setup."
 model: haiku
 effort: medium
 skills:

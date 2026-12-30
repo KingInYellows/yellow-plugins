@@ -1,7 +1,7 @@
 ---
 name: debt:fix
 # prettier-ignore
-description: 'Agent-driven remediation of specific debt findings with human approval. Use when you want to fix a specific technical debt item.'
+description: "Remediate a specific accepted debt finding with user approval."
 argument-hint: '<todo-id | todo-path>'
 allowed-tools:
   - Bash

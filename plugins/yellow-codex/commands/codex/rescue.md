@@ -1,6 +1,7 @@
 ---
 name: codex:rescue
-description: "Delegate a debugging or investigation task to Codex for independent exploration and fix proposal. Use when stuck on a bug, need a fresh perspective, or want parallel investigation."
+# prettier-ignore
+description: "Ask Codex to investigate a stuck task or debug a failure independently and propose a fix."
 argument-hint: '<task description>'
 allowed-tools:
   - Bash

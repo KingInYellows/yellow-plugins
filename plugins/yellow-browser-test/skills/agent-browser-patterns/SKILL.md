@@ -1,6 +1,7 @@
 ---
 name: agent-browser-patterns
-description: "agent-browser usage patterns and conventions reference. Use when agents or commands need agent-browser context, ref-based workflow, session persistence, semantic locator fallbacks, or error handling patterns."
+# prettier-ignore
+description: "Use when working with agent-browser refs, sessions, semantic locators or errors."
 user-invocable: false
 ---
 

@@ -1,6 +1,7 @@
 ---
 name: gemini-reviewer
-description: "Cross-lineage code reviewer that invokes the Google Antigravity CLI (agy) for an independent verdict. Spawned by /council via the Agent tool. Returns structured findings with Verdict / Confidence / Findings / Summary."
+# prettier-ignore
+description: "Get an independent /council verdict and structured findings through the Google Antigravity CLI (agy)."
 model: sonnet
 effort: medium
 tools:

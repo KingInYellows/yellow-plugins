@@ -1,0 +1,90 @@
+{
+  "source": "plugins/yellow-debt/commands/debt/audit.md",
+  "queries": [
+    {
+      "q": "Run a technical debt audit across this codebase and give me a prioritized report.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Scan our backend folder for accumulated maintenance debt.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "I want a fresh assessment of technical debt, including repeated code and complex functions.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Audit src/ for AI-generated debt like unnecessary comments and boilerplate.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Run the technical debt scanners over this repo and report high-severity findings.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Check the health of packages/ui by doing a new debt audit before the migration.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Find structural debt and duplication across this project with a new scan.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Reassess our codebase for tech debt from scratch after the refactor.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Show me the existing tech debt dashboard without rescanning.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Accept the first pending debt finding and defer the others.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Fix accepted debt item 017 in its own worktree.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Create Linear issues from accepted debt findings.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Check whether the debt plugin and its optional Linear integration are installed correctly.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Export the metrics from our last technical debt run.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "Help me decide which of the existing debt findings to mark as won't fix.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "Apply the approved remediation for debt ticket 034 and show me the diff.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "Inspect src/router.ts for hard-to-follow control flow and report here. Don't write reports or todos.",
+      "trigger": false,
+      "split": "heldout"
+    }
+  ]
+}

@@ -53,12 +53,15 @@ Bubblewrap, Git and native Claude Code on PATH. Install the system package
 `/usr/lib/python3/dist-packages` with Python site initialization disabled. Pip
 installations under `/usr/local` or a user home are outside its mounts.
 
-Run `/usr/bin/python3 scripts/eval/frontmatter/smoke.py` from a trusted
-checkout. The launcher creates a disposable root with no user profiles or
-managed settings, an empty environment and only loopback networking. It exposes
-the system tools, the probe, the six command files and the CLI read-only. It
-stops if isolation fails. A temporary home alone can still load host-managed
-hooks.
+Run `/usr/bin/python3 scripts/eval/frontmatter/smoke.py` from a trusted checkout
+with Claude Code **2.1.355 or newer** on PATH. The probe stops before installing
+the fixture if the CLI is older or the version is unreadable. It checks newer
+clients against the same 2.1.355 expectation for resumed turns.
+
+The launcher creates a disposable root with no user profiles or managed
+settings, an empty environment and only loopback networking. It exposes the
+system tools, the probe, the six command files and the CLI read-only. It stops
+if isolation fails. A temporary home alone can still load host-managed hooks.
 
 The script installs from a temporary marketplace and serves scripted Messages
 responses locally. The lead requests a foreground agent so its tool result
@@ -81,10 +84,10 @@ took one main turn and the next turn used the command model. All six foreground
 forks took zero main turns, ran on their pinned model with the supplied argument
 and resumed on Opus. On December 22, with Claude Code 2.1.355, the turn counts
 and command models were the same, but the session also resumed on Opus after all
-six direct commands. The probe now requires that, so it fails on 2.1.335. On
-December 27, 2.1.358 reproduced all three agent results above and passed the six
-direct and six forked command checks. The parent resumed on Opus 5.6 in all
-twelve. These scripted replies verify dispatch and field handling only. Quality,
+six direct commands. This is the baseline the probe now requires. On December
+27, 2.1.358 reproduced all three agent results above and passed the six direct
+and six forked command checks. The parent resumed on Opus 5.6 in all twelve.
+These scripted replies verify dispatch and field handling only. Quality,
 interactive consent and cache hit share require live trials. Running the fixture
 as the main session with `--agent` exercises different loading semantics.
 [Claude Code subagent frontmatter](https://code.claude.com/docs/en/sub-agents#frontmatter-reference)
@@ -106,9 +109,10 @@ fixture.
   `run_in_background`. Supplying `false` and testing an explicit
   `background: false` on a disposable child copy did not restore the dialog.
 
-The scripted command check above cannot establish interactive consent. Keep the
-current routes. Test both approval and cancellation with real command inputs and
-verify the resulting file changes before moving either setup. The four other
+Since #2079, `/ci:setup-self-hosted` asks about the proposed changes in the
+command. The December 12 diagnostic predates that change. Test approval and
+cancellation in the command and verify the resulting files before moving
+either setup to a fork. The scripted check cannot establish consent. The four other
 commands still need output comparisons. No before/after `Prompt cache (main)`
 readings were available, so no cache saving is claimed.
 
@@ -144,8 +148,8 @@ Preserve project context for all of them.
 
 ## Two focused trials
 
-Stage private plugin copies and four synthetic projects from the repository
-root. The harness prepares input only. It refuses an existing destination. The
+Stage private plugin copies and four synthetic cases from the repository root.
+The harness prepares input only. It refuses an existing destination. The
 [decision table](agent-turn-decisions.md) explains the two selections.
 
 ```sh
@@ -155,16 +159,21 @@ python3 -B -m unittest discover -s scripts/eval/frontmatter
 ```
 
 Run the unchanged A1 and A2 first. Each build has two cases per role and three
-repetitions per case. Use fresh isolated state, identical tool permissions, an
-empty project memory and only that role’s plugin. Use
-`--setting-sources project` in the isolated fixture. An empty source list
-excluded its CLAUDE.md in a negative control on 2.1.358. Keep the manifest and
-grading keys out of the project. Launch as a real subagent through Agent. Record
-the full stream through process exit and verify the parent received and used the
-final message. Never infer that from a queued task or terminal marker alone.
-Track the native turn count if available, distinct child messages, repeated
-calls returning unchanged data, cost, elapsed time, stop reason and any side
-effects separately.
+repetitions per case. From `$work/trials`, use a different
+`ROLE/ARM/CASE/REP/project/` for every observation, with `ROLE/CASE/prompt.txt`
+and just the plugin under `ROLE/ARM/`. Arms are `a1`, `a2`, `b`. Case and
+repetition numbers start at one. Verify the files against `manifest.json`. Use
+identical tool permissions and an empty profile for each run. The analyst has
+`memory: project` so never reuse a touched project, even for a retry. Restage in
+a new destination for retries or doubled repetitions (`--reps 6`, then
+`--reps 12` and so on). Use `--setting-sources project` in the isolated fixture.
+An empty source list excluded its CLAUDE.md in a negative control on 2.1.358.
+Keep the manifest and grading keys out of the project. Launch as a real subagent
+through Agent. Record the full stream through process exit and verify the parent
+received and used the final message. Never infer that from a queued task or
+terminal marker alone. Track the native turn count if available, distinct child
+messages, repeated calls returning unchanged data, cost, elapsed time, stop
+reason and any side effects separately.
 
 - **repo-research-analyst**, Sonnet 5.6 medium. Compare a small workspace with a
   multi-package investigation containing historical guidance. Check the current
@@ -202,8 +211,20 @@ missing handback, incomplete evidence, new false positive or side effect.
 Require a demonstrated reduction in the wasted work greater than repeat noise.
 If B qualifies, also compare the full planning corpus at R3 for the analyst and
 the review corpus at R2 for the reviewer. Verify the intended child actually ran
-and the review grader passes against the baseline with no increase in control
-false positives.
+and require the review grader to pass against the baseline with no increase in
+control false positives. At equal Important recall, `grade --baseline` requires
+a lower mean agent count. Saving turns or usage alone cannot pass that rule.
+
+For the reviewer, add a paired `/review:pr --report-only` comparison on the same
+fixed large change and clean twin, at R2 per case and arm. Keep project settings
+on (`--setting-sources project`) and use the default background panel. Verify
+that the adversarial reviewer sees the project rule and that the parent receives
+and uses its complete handback. Run each observation in a disposable clone with
+its own fresh Git directory. Report-only still records its findings in the local
+review ledger there, so allow that write. Reject any change to the reviewed tree
+or remote state, missing dispatches, truncation, and any new control false
+positive. The focused single-child pair and the review corpus with empty setting
+sources leave this path untested.
 
 ## Project instructions
 

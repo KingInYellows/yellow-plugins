@@ -1,7 +1,7 @@
 ---
 name: agy:abandon
 # prettier-ignore
-description: "Give the owner the terminal command that abandons a yellow-agy task: it collects the work first, removes the worktree and keeps the branch. Use when the user wants to drop or clean up an agy task."
+description: "Drop an agy task. Give the owner the terminal command to collect changes and remove the worktree while retaining the branch."
 argument-hint: '--task <localId>'
 allowed-tools:
   - Bash

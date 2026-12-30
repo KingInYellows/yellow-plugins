@@ -1,6 +1,7 @@
 ---
 name: browser-test:setup
-description: "Install agent-browser and discover app configuration. Use when user says 'set up browser testing', 'install agent-browser', or wants to initialize browser testing for a web project."
+# prettier-ignore
+description: "Install agent-browser and discover the app configuration for browser testing."
 argument-hint: ''
 allowed-tools:
   - Bash

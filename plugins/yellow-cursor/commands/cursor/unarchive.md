@@ -1,6 +1,7 @@
 ---
 name: cursor:unarchive
-description: "Restore an archived Cursor Cloud Agent to default listing, after user confirmation. Use when user wants to bring back a previously archived Cursor agent."
+# prettier-ignore
+description: "Restore an archived Cursor Cloud Agent to the default list after confirmation."
 argument-hint: '--agent-id <id>'
 allowed-tools:
   - Bash

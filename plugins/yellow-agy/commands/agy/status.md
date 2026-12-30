@@ -1,7 +1,7 @@
 ---
 name: agy:status
 # prettier-ignore
-description: "Show yellow-agy delegate tasks: state, plan, branch, worktree and any live run, from the local journal. Use when the user asks how an agy task is going or wants to list agy tasks."
+description: "List agy tasks or check their plan, state, branch, worktree and current run in the local journal."
 argument-hint: '[--task <localId>]'
 allowed-tools:
   - Bash

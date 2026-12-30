@@ -20,7 +20,23 @@ resolution, and sequential stack review.
 - Clean working directory before running review commands
 - For the review-findings ledger: `flock`, `realpath`, git 2.31+ and the
   yellow-core plugin (credential redaction). On macOS:
-  `brew install flock coreutils`. universal-ctags is optional.
+  `brew install flock coreutils`. Universal Ctags is optional. With a working
+  `end` field and `timeout` or `gtimeout` supporting `-k`, the ledger can
+  distinguish a class and its method even on the same line. Probes and
+  extraction ignore local Ctags options. Each call gets two seconds by
+  default (`RL_CTAGS_TIMEOUT`) and one more second to stop after termination.
+  Use a positive duration such as `2` or `1.5s`. Failed and timed-out
+  probes leave scopes unverified. If extraction fails while rechecking a
+  previously verified scope, the ledger reports `unverifiable`.
+
+If Ctags is slow or fails, check it before running `/review:setup`. Setup
+retries the version check without a deadline and can stall. It can also
+report `missing end field` after a failed probe. Run
+`timeout -k 1 2 ctags --options=NONE --version` and
+`timeout -k 1 2 ctags --options=NONE --list-fields` separately. Substitute
+`gtimeout` if needed. If either exits nonzero, investigate the failure or timeout
+first. Only a successful listing without the exact `e end` field confirms
+that the field is missing.
 
 Run `/review:setup` after install to verify the local prerequisites and optional
 yellow-core integration before reviewing real PRs.
@@ -93,6 +109,15 @@ an unattended run, in `permissions.allow` or with `--allowedTools`:
 The rule needs the plugin prefix: `Skill(review:sweep)` does not match. Checked
 on Claude Code 2.1.325, where scheduled tasks and `/loop` started asking too;
 headless runs already denied on 2.1.322.
+
+### When the checkout moves
+
+`/review:resolve-stack` and `/review:all` in its default `scope=stack` compare
+the current branch and the length of the `HEAD` reflog before and after listing
+the stack. If either changes, they stop before acting on the list. Even a switch
+away and back can trigger this check. `/review:resolve-stack` reports
+`aborted=1` and exits 1. Return to the intended branch and rerun once the
+checkout is stable.
 
 ### Dispositions
 
@@ -500,13 +525,82 @@ at a time:
 `--non-interactive` reconciles and applies nothing, and keeps the ledger of a PR
 that has merged or closed. Attended triage of such a PR asks before deleting its
 ledger. `--prune <PR#>` archives reviewer counts before deleting the ledger of a
-merged or closed PR. An archive failure preserves the ledger for retry; add
-`--discard-yield` to delete a ledger whose counts cannot be read. To archive
-counts and keep the ledger, run
+merged or closed PR. If archiving fails, the ledger stays in place for retry.
+Only an explicit `--discard-yield` can waive counts for unreadable records. A
+failed tool or marker write still blocks deletion.
+
+To archive counts and keep the ledger, run
 `"${CLAUDE_PLUGIN_ROOT}/lib/review-ledger.sh" export-yield <PR#>` from the
 reviewed clone (`plugins/yellow-review/lib/review-ledger.sh` in this
-repository). The [quality scorecard](../../docs/research/quality-scorecard.md)
-documents the archive and monthly rollup.
+repository). If the PR reopens, the first writer must confirm it is `OPEN`. That
+writer resets only the reviewer counts. Open findings keep their IDs and still
+block merge as before. Dismissals still apply until the anchor or a dependency
+changes. Each finding observed again earns credit once for each reviewer who
+reports it in the new period. A triage pass alone adds no sample. The
+[quality scorecard](../../docs/research/quality-scorecard.md) explains the
+monthly rollup.
+
+If a ledger write fails, retry the entire request with its original inputs. A
+new run ID is fine. Keep every observation in its original order, including
+duplicates. Committed findings can retry after Ctags recovers if the same rows
+still group together and match the same ledger entries. For worktree anchors,
+restore the original content and scope evidence too. If the ledger cannot verify
+a dismissal, restore the needed Git history and access to its dependencies.
+Retry the full batch even if all findings were dismissed. Include the original
+pre-existing rows. They stay excluded from this review.
+
+The ledger marks the cache incomplete before appending. Until it verifies the
+append and saves the review marker, merge readiness reports the ledger as
+unknown and export and prune stop. A retry checks the original history and
+saves any verified interrupted rows in a `.corrupt-*` file before replaying the
+batch. A crash can leave a partial batch with no proof of where it stopped.
+If the files disagree or the proof is missing, keep them and restore a matching
+backup.
+
+If storage cannot record a receipt safely, the ledger stops before appending.
+A `<pr>.blocked` file means the fallback write may be incomplete. Stop writers,
+back up the entire store and verify or restore matching history and markers
+before moving that file aside. If storage refused even that file, disregard
+any earlier clean result until you recover the store and repeat the request.
+
+A reopened ledger requires an export receipt for any archive newer than the
+retained boundary, even when its reviewer totals differ from the log. An older
+receipt cannot move that boundary back. A receipt matching the boundary cannot
+cover a later review, even one with zero findings. If the receipt conflicts with
+the current window, preserve the store and restore the log, markers and archives
+from a consistent backup.
+
+An older archive may require counting a repaired copy of the log. The export
+records that copy's byte count before repairing the original. Retry a failed
+export at the same closure to finish the repair.
+
+Upgrade all writers sharing the clone together. Older versions can clear the
+retained log. Retry failed exports with `export-yield` while the PR is still
+closed. If the export stopped before writing its marker, only that command
+can recover a staged file that exactly matches a fresh count for the same
+closure. New export markers include the archive checksum and the log's
+byte count. A missing cache cannot erase that lower bound before reopen.
+An older timestamp alone cannot authorize publishing a staged file. Prune
+cannot use an uncommitted file to authorize deletion.
+
+Even a readable log may be missing rows from an earlier closure. The
+summary checks the retained line count, the last recorded byte count and
+the archives named by the current export and reopen markers. New reopen
+markers keep the export checksum. Older archives without a marker need
+a separate comparison with a backup before pruning. Tail repair stops
+if removing a partial row would shorten retained history. A malformed
+marker, directory, dangling link or missing required archive makes the
+merge check report an unknown ledger. Only a complete prune record can
+retire retained evidence when the log is gone.
+Use `fold` to inspect an intact
+log while restoring an archive. If the log and cache both roll back to
+the last recorded boundary, later observations can be lost without detection.
+If the log is short, the archive is missing or the checksum differs, stop
+writers in every worktree and restore matching files from one backup of
+this clone. The
+[ledger recovery guide](../../docs/solutions/logic-errors/review-ledger-reopen-yield.md#recover-a-missing-log-or-archive)
+lists the files and checks. If prune reports incomplete cleanup, fix the
+storage problem and retry prune.
 
 Triage Step 3, sweep Step 3b and sweep-all Step 2b each record a closed or
 merged PR's live state via `review-ledger.sh refresh-state`, so the SessionStart
@@ -518,8 +612,11 @@ A SessionStart hook prints one line when any open PR in this clone has pending
 or attention findings, for example
 `[yellow-review] Review ledger: 3 pending, 1 need attention (PRs #12, #34). Run /review:triage 12.`
 It names PRs whose last-seen state is not OPEN, or is over a week old, as
-unverified instead of counting them. It reads only small sidecar files and never
-prints finding text.
+unverified instead of counting them. It uses cached counts or a bounded fold
+of existing logs and never prints finding text. A missing log can be absent
+from this notice. Use `/review:merge-ready` to check a PR. It also checks
+for retained history when only an export or reopen marker remains and
+reports an unknown ledger when the missing history cannot be verified.
 
 Trade-offs: the ledger is local to one clone on one machine. Deleting the clone
 deletes it, and nothing is posted to GitHub.

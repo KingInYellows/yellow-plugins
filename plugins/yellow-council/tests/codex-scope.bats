@@ -192,8 +192,20 @@ assert_skip() {
   [[ "$output" == "CODEX_SCOPE=ok "* ]]
 }
 
+# Match codex-reviewer. BSD mktemp only replaces trailing Xs.
+discard_fixture() {
+  local base
+  base=$(mktemp /tmp/council-codex-fenced-XXXXXX) || return 1
+  if ! ln "$base" "$base.txt" || [ ! -f "$base.txt" ] || [ -L "$base.txt" ]; then
+    rm -f "$base"
+    return 1
+  fi
+  rm -f "$base"
+  printf '%s\n' "$base.txt"
+}
+
 @test "discard removes only a path codex-reviewer mints" {
-  fenced=$(mktemp /tmp/council-codex-fenced-XXXXXX.txt)
+  fenced=$(discard_fixture)
   suffix=${fenced#/tmp/council-codex-fenced-}
   suffix=${suffix%.txt}
   bash "$SCOPE" discard "$suffix"
@@ -208,10 +220,21 @@ assert_skip() {
 }
 
 @test "discard leaves a file that someone else owns" {
-  [ "$(id -u)" -eq 0 ] || skip "needs root to change the owner"
-  fenced=$(mktemp /tmp/council-codex-fenced-XXXXXX.txt)
+  fenced=$(discard_fixture)
   suffix=${fenced#/tmp/council-codex-fenced-}
-  chown 65534 "$fenced"
+  if [ "$(id -u)" -eq 0 ]; then
+    chown 65534 "$fenced"
+  else
+    # Only fake the ownership predicate. A missing guard will delete the
+    # disposable regular file and fail the assertion below.
+    export BASH_ENV="$BATS_TEST_TMPDIR/foreign-owner"
+    cat > "$BASH_ENV" <<'SH'
+function [ {
+  [[ "$1" != -O ]] || return 1
+  builtin [ "$@"
+}
+SH
+  fi
   run bash "$SCOPE" discard "${suffix%.txt}"
   [ -e "$fenced" ] || { echo "removed"; return 1; }
   rm -f "$fenced"
@@ -285,6 +308,14 @@ resolve() {
     # No default branch is known: say that only unpushed commits are reviewed.
     ARGUMENTS=review run resolve "${cmd[@]}"
     [[ "$output" == *"only unpushed commits"*"BASE_REF=$HEAD_OID"* ]] || { echo "$shell: $output"; return 1; }
+    # With both branches available but no remote HEAD the fallback is
+    # main, even if the remote's real default is trunk. --base overrides it.
+    git update-ref refs/remotes/origin/main "$HEAD_OID"
+    ARGUMENTS=review run resolve "${cmd[@]}"
+    [[ "$output" == *"using refs/remotes/origin/main"*"BASE_REF=$HEAD_OID"* ]] || { echo "$shell: $output"; return 1; }
+    ARGUMENTS="review --base origin/trunk" run resolve "${cmd[@]}"
+    [ "$output" = "BASE_REF=$BASE"$'\n'"HEAD_OID=$HEAD_OID" ] || { echo "$shell: $output"; return 1; }
+    git update-ref -d refs/remotes/origin/main
     git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
     ARGUMENTS=review run resolve "${cmd[@]}"
     [[ "$output" == *"using refs/remotes/origin/trunk"*"BASE_REF=$BASE"* ]] || { echo "$shell: $output"; return 1; }

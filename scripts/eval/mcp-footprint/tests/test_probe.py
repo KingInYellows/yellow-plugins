@@ -1,9 +1,14 @@
+import http.server
+import io
 import json
 import os
 import sys
 import textwrap
+import threading
 import time
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import probe  # noqa: E402
@@ -55,11 +60,11 @@ class MeasureTest(unittest.TestCase):
 class ParseTest(unittest.TestCase):
     def test_sse_picks_matching_id(self):
         body = 'event: message\ndata: {"jsonrpc":"2.0","method":"x"}\n\ndata: {"jsonrpc":"2.0","id":2,"result":{"ok":1}}\n\n'
-        self.assertEqual(probe.parse_response(body, "text/event-stream", 2), {"ok": 1})
+        self.assertEqual(probe._read_sse(io.BytesIO(body.encode()), 2), {"ok": 1})
 
     def test_sse_batch_is_unpacked(self):
         body = 'data: [{"jsonrpc":"2.0","id":1,"result":{}},{"jsonrpc":"2.0","id":2,"result":{"ok":1}}]\n\n'
-        self.assertEqual(probe.parse_response(body, "text/event-stream", 2), {"ok": 1})
+        self.assertEqual(probe._read_sse(io.BytesIO(body.encode()), 2), {"ok": 1})
 
     def test_sse_stream_stops_at_the_answer(self):
         chunks = [b'data: {"jsonrpc":"2.0","id":3,"result":{"ok":1}}\n', b"\n"]
@@ -114,22 +119,72 @@ class ParseTest(unittest.TestCase):
 
     def test_server_request_with_same_id_is_skipped(self):
         body = 'data: {"jsonrpc":"2.0","id":1,"method":"ping"}\n\ndata: {"jsonrpc":"2.0","id":1,"result":{"ok":1}}\n\n'
-        self.assertEqual(probe.parse_response(body, "text/event-stream", 1), {"ok": 1})
+        self.assertEqual(probe._read_sse(io.BytesIO(body.encode()), 1), {"ok": 1})
 
     def test_credential_never_goes_over_plain_http(self):
         with self.assertRaises(RuntimeError):
             probe.HttpSession("http://example.com/mcp", "Bearer k")
 
-    def test_non_object_result_raises(self):
-        with self.assertRaises(RuntimeError):
-            probe.parse_response('{"id":1,"result":[]}', "application/json", 1)
+    def test_missing_or_non_object_result_raises(self):
+        for fields in ({}, {"result": None}, {"result": []}):
+            with self.subTest(fields=fields), self.assertRaisesRegex(RuntimeError, "result"):
+                probe.parse_response(json.dumps({"id": 1, **fields}), 1)
+
+    def test_only_an_explicit_tools_array_can_report_zero_tools(self):
+        session = mock.Mock()
+        for page in ({}, {"tools": None}, {"tools": {}}, {"tools": [None]},
+                     {"tools": [{"inputSchema": {}}]}, {"tools": [{"name": "a"}]},
+                     {"tools": [], "nextCursor": 0}, {"tools": [], "nextCursor": []},
+                     {"tools": [], "nextCursor": ["x"]}):
+            session.request.side_effect = [{}, page]
+            with self.subTest(page=page), self.assertRaisesRegex(RuntimeError, "tools/list"):
+                probe.probe(session, "fake")
+        session.request.side_effect = [{}, {"tools": []}]
+        self.assertEqual(probe.probe(session, "fake")["tools"], 0)
 
     def test_json_error_raises(self):
         with self.assertRaises(RuntimeError):
-            probe.parse_response('{"id":1,"error":{"code":-1}}', "application/json", 1)
+            probe.parse_response('{"id":1,"error":{"code":-1}}', 1)
 
 
 class StdioTest(unittest.TestCase):
+    def test_invalid_utf8_log_does_not_hide_the_next_reply(self):
+        child = textwrap.dedent(r"""
+            import sys
+            sys.stdin.readline()
+            sys.stdout.buffer.write(b'bad log \xff\n{"id":1,"result":{}}\n')
+            sys.stdout.flush()
+            sys.stdin.readline()
+        """)
+        session = probe.StdioSession([sys.executable, "-c", child], timeout=2)
+        self.addCleanup(session.close)
+        self.assertEqual(session.request("initialize", {}), {})
+
+    def test_cr_terminated_progress_does_not_hide_the_reply(self):
+        child = textwrap.dedent(r"""
+            import sys
+            sys.stdin.readline()
+            sys.stdout.buffer.write(b'fetching 100%\r{"id":1,"result":{}}\r\n')
+            sys.stdout.flush()
+            sys.stdin.readline()
+        """)
+        session = probe.StdioSession([sys.executable, "-c", child], timeout=2)
+        self.addCleanup(session.close)
+        self.assertEqual(session.request("initialize", {}), {})
+
+    def test_invalid_utf8_reply_is_never_measured(self):
+        child = textwrap.dedent(r"""
+            import sys
+            sys.stdin.readline()
+            sys.stdout.buffer.write(b'{"id":1,"result":{"instructions":"bad \xff"}}\n')
+            sys.stdout.flush()
+            sys.stdin.readline()
+        """)
+        session = probe.StdioSession([sys.executable, "-c", child], timeout=1)
+        self.addCleanup(session.close)
+        with self.assertRaisesRegex(RuntimeError, "did not answer"):
+            session.request("initialize", {})
+
     def test_paginates_and_skips_non_json(self):
         session = probe.StdioSession([sys.executable, "-c", FAKE_SERVER])
         try:
@@ -434,6 +489,109 @@ def mock_stdio(seen):
 
     return mock.patch.multiple(probe, StdioSession=Fake,
                                probe=lambda session, name: {"server": name, "tools": 0})
+
+
+class CatalogHttpTest(unittest.TestCase):
+    def setUp(self):
+        self.posts = posts = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                msg = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                auth = self.headers.get("Authorization")
+                posts.append((self.path, auth, self.headers.get("Mcp-Session-Id"), msg))
+                if self.path == "/denied":
+                    self.send_error(401)
+                    return
+                if msg["method"] == "notifications/initialized":
+                    self.send_response(202)
+                    self.end_headers()
+                    return
+                reply = {"jsonrpc": "2.0", "id": msg["id"]}
+                if self.path == "/echo":
+                    reply["error"] = {"code": -1, "message": "rejected " + auth}
+                elif msg["method"] == "initialize":
+                    reply["result"] = {}
+                elif msg["params"] == {}:
+                    reply["result"] = {"tools": [{"name": "a", "inputSchema": {}}], "nextCursor": "page2"}
+                else:
+                    reply["result"] = {"tools": [{"name": "b", "inputSchema": {}}]}
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                if msg["method"] == "initialize":
+                    self.send_header("Mcp-Session-Id", "session1")
+                self.end_headers()
+                self.wfile.write(json.dumps(reply).encode())
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
+        self.addCleanup(server.shutdown)
+        base = "http://127.0.0.1:%d" % server.server_port
+        catalog = [
+            ("p", "one-key", {"url": base + "/first", "enabled_tools": ["b"]}),
+            ("p", "public", {"url": base + "/second"}),
+            ("q", "echo", {"url": base + "/echo"}),
+            ("q", "denied", {"url": base + "/denied"}),
+            ("q", "local", {"command": "unused"}),
+        ]
+        self.enterContext(mock.patch.object(probe, "catalog_servers", return_value=catalog))
+        self.enterContext(mock.patch.dict(os.environ, {
+            "no_proxy": "127.0.0.1",
+            "MCP_FOOTPRINT_AUTH_ONE_KEY": "Bearer synthetic-one",
+            "MCP_FOOTPRINT_AUTH_ECHO": "Bearer synthetic-echo",
+        }, clear=True))
+
+    def test_filter_auth_allowlist_and_session_across_json_pages(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            status = probe.main(["catalog", "--only", "one-key", "public"])
+        self.assertEqual(status, 0)
+        rows = [json.loads(line) for line in out.getvalue().splitlines()]
+        self.assertEqual([(r["server"], r["authenticated"], r["tool_names"]) for r in rows],
+                         [("one-key", True, ["b"]), ("public", False, ["a", "b"])])
+        for i, (path, auth) in enumerate([("/first", "Bearer synthetic-one"), ("/second", None)]):
+            posts = self.posts[i * 4:(i + 1) * 4]
+            self.assertEqual([p[:3] for p in posts],
+                             [(path, auth, None)] + [(path, auth, "session1")] * 3)
+            init, notify, first, second = [p[3] for p in posts]
+            self.assertEqual(init["method"], "initialize")
+            self.assertEqual(notify, {"jsonrpc": "2.0", "method": "notifications/initialized"})
+            self.assertEqual([m["method"] for m in (first, second)], ["tools/list"] * 2)
+            self.assertEqual([first["params"], second["params"]], [{}, {"cursor": "page2"}])
+
+    def test_redacted_server_error_and_unauthenticated_http_error_hint(self):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            status = probe.main(["catalog"])
+        self.assertEqual(status, 1)
+        self.assertNotIn("synthetic-echo", out.getvalue() + err.getvalue())
+        rows = [json.loads(line) for line in out.getvalue().splitlines()]
+        self.assertEqual([r["server"] for r in rows], ["one-key", "public", "echo", "denied"])
+        echo, denied = rows[-2:]
+        self.assertIn("rejected [redacted]", echo["error"])
+        self.assertNotIn("set MCP_FOOTPRINT_AUTH", echo["error"])
+        self.assertIn("HTTP 401", denied["error"])
+        self.assertIn("set MCP_FOOTPRINT_AUTH_DENIED", denied["error"])
+
+    def test_unknown_filter_is_rejected_before_any_requests(self):
+        for names, invalid in [
+            ([], "--only"),
+            (["typo"], "typo"),
+            (["public", "typo"], "typo"),
+            (["typo", "--only", "public"], "typo"),
+            (["local"], "local"),
+        ]:
+            err = io.StringIO()
+            with self.subTest(names=names), redirect_stderr(err), redirect_stdout(io.StringIO()):
+                with self.assertRaises(SystemExit) as cm:
+                    probe.main(["catalog", "--only", *names])
+                self.assertEqual(cm.exception.code, 2)
+                self.assertIn(invalid, err.getvalue())
+                self.assertEqual(self.posts, [])
 
 
 class CatalogTest(unittest.TestCase):

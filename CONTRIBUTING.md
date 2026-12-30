@@ -566,12 +566,12 @@ on `main`. Run while on the feature branch with an open draft PR:
 /flow:compound --in-pr
 ```
 
-The `knowledge-compounder` agent reads your PR body and commit subjects
-(via `gh pr view`), drafts both the solution doc and the one-line MEMORY.md
-index entry, runs Related Docs Finder against the existing corpus to detect
-updates to existing topics, and gates on AskUserQuestion before writing.
-Commit the resulting files to the same PR through the enabled stacked-PR
-provider.
+The command reads your PR body and commit subjects with `gh pr view`.
+The `knowledge-compounder` agent checks for related docs and returns drafts
+for the solution and its MEMORY.md index line. The command previews the
+paths and contents and asks for approval before writing.
+Commit the solution doc to the same PR through the enabled stacked-PR
+provider. `MEMORY.md` is local and stays out of the commit.
 
 ### When a doc is required
 
@@ -648,12 +648,9 @@ Without `--in-pr`, `/flow:compound` extracts the solution from the
 the full 6-subagent extraction pipeline and is best when the learning was
 just figured out and the PR body has not yet been written.
 
-
-With `--in-pr`, the agent skips the 6-subagent pipeline and uses the PR
-
-body + commit subjects directly as the canonical source. Use `--in-pr`
-once the PR description is in good shape; use the bare command earlier,
-while the analysis is still in your head.
+With `--in-pr`, the agent skips the six extractions and uses the PR body
+and commit subjects. Use this once the PR description is in good shape.
+Use the bare command earlier while the analysis is still in your head.
 
 Both modes route to the same M3 AskUserQuestion gate, which shows the
 solution doc draft and the MEMORY.md entry side-by-side before any write.

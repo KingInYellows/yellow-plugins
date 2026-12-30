@@ -1,6 +1,7 @@
 ---
 name: devin:review-prs
-description: Discover Devin PRs for current repo, review with multi-agent pipeline, and remediate. Use when user says "review Devin PRs", "check Devin's work", "babysit PRs", or wants to process all Devin-created PRs.
+# prettier-ignore
+description: "Find, review and remediate Devin's pull requests in this repository."
 argument-hint: '[--tag TAG] [--session SESSION_ID]'
 allowed-tools:
   - Bash

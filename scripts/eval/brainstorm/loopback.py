@@ -19,6 +19,7 @@ import textwrap
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import count
 from pathlib import Path
 from threading import Event, Lock, Thread, Timer
 
@@ -121,7 +122,7 @@ def child_step(case, messages, legacy):
 
 
 def reports(messages):
-    """What the agent returned, oldest first: tool results, then completion notices."""
+    """Pair each report with its own host receipt, oldest first."""
     found = []
     for message in messages:
         if message["role"] == "assistant":
@@ -132,10 +133,14 @@ def reports(messages):
                     "toolu_lead_agent", part["tool_use_id"]):
                 body = text_of(part["content"])
                 if "Async agent launched" not in body:
-                    found.append(body)
+                    # The host appends the ID at column zero after the report.
+                    ids = re.findall(r"^agentId: ([\w-]+)", body, re.M)
+                    found.append((ids[-1] if ids else None, body))
             elif part.get("type") == "text":
-                found += re.findall(r"<task-notification>.*?</task-notification>",
-                                    part["text"], re.S)
+                for note in re.findall(r"<task-notification>.*?</task-notification>",
+                                       part["text"], re.S):
+                    task = re.search(r"<task-id>([\w-]+)</task-id>", note)
+                    found.append((task[1] if task else None, note))
     return found
 
 
@@ -162,8 +167,8 @@ def lead_step(case, messages, shell):
     if "agent" not in seen:
         return launch("agent")
     resent = False
-    decided, agent = {}, re.search(r"agentId: (\w+)", json.dumps(messages))
-    for n, report in enumerate(reports(messages)):
+    decided, replayed, answers = {}, set(), 0
+    for n, (agent, report) in enumerate(reports(messages)):
         line = report.find(RESULT)
         if line < 0:
             if resent:
@@ -171,7 +176,7 @@ def lead_step(case, messages, shell):
             resent = True
             if f"send{n}" not in seen:
                 return f"send{n}", "SendMessage", {
-                    "to": agent[1] if agent else "none", "summary": "Send the result again",
+                    "to": agent or "none", "summary": "Send the result again",
                     "message": RESEND}
             continue
         value, _ = json.JSONDecoder().raw_decode(report[line + len(RESULT):])
@@ -179,23 +184,32 @@ def lead_step(case, messages, shell):
             return f"{value['reason']} Nothing is saved."
         if value["status"] == "question":
             key, text = value["id"], value["question"]
-            if key not in decided:
+            if answers == CAP:  # Neither replay nor ask again after FINISH.
+                return "The agent asked another question after the limit. Nothing is saved."
+            question = (key, text)
+            if question in decided and question not in replayed:
+                replayed.add(question)
+            else:
                 if f"ask{n}" not in seen:
                     return f"ask{n}", "AskUserQuestion", ask(
                         text, [o["label"] for o in value["options"]] + [STOP])
-                decided[key] = replied(f"ask{n}", text)
-                if decided[key] in {None, STOP}:
+                decided[question] = replied(f"ask{n}", text)
+                if decided[question] in {None, STOP}:
                     return "Brainstorm stopped. Nothing is saved."
+                answers += 1
+            choice = decided[question]
         else:
             key, lines = "draft", report[line:].split("\n")
             marks = [i for i, item in enumerate(lines) if item.strip().startswith((BEGIN, END))]
             draft = textwrap.dedent("\n".join(lines[marks[0] + 1:marks[1]])) + "\n"
-            for turn in range(2):
+            for turn in count():
                 tag = f"{n}_{turn}"
                 if f"path{tag}" not in seen:
                     return f"path{tag}", "Bash", {
                         "command": shell[1].replace("<slug>", SLUG),
                         "description": "Resolve the path"}
+                if seen[f"path{tag}"].get("is_error"):  # The resolver ran out of suffixes.
+                    return "Error: no free path. Nothing is saved."
                 target = text_of(seen[f"path{tag}"]["content"]).strip()
                 if f"save{tag}" not in seen:
                     return f"save{tag}", "AskUserQuestion", ask(
@@ -204,7 +218,6 @@ def lead_step(case, messages, shell):
                 if choice in {None, "Cancel"}:
                     return "[brainstorm] Brainstorm not saved."
                 if choice != "Save":
-                    decided[key] = choice
                     break
                 if f"folder{tag}" not in seen:
                     return f"folder{tag}", "Bash", {
@@ -221,18 +234,18 @@ def lead_step(case, messages, shell):
                 if outcome != "taken":
                     return (f"Brainstorm saved to: {target}" if outcome == "saved"
                             else "Error: nothing is saved.")
-        finish = f"\n{FINISH}" if key != "draft" and len(decided) == CAP else ""
+        finish = f"\n{FINISH}" if key != "draft" and answers == CAP else ""
         if f"send{n}" not in seen:
             return f"send{n}", "SendMessage", {
-                "to": agent[1] if agent else "none", "summary": "The user's answer",
-                "message": ANSWER + json.dumps({"id": key, "answer": decided[key]}) + finish}
+                "to": agent or "none", "summary": "The user's answer",
+                "message": ANSWER + json.dumps({"id": key, "answer": choice}) + finish}
         # An agent the host cannot resume is a normal result, not a tool error.
         if '"success":true' not in text_of(seen[f"send{n}"]["content"]) and (
                 f"agent{n}" not in seen):
             extra = "\nDecisions so far:\n" + "\n".join(
-                f"- {k}: {v}" for k, v in decided.items() if k != "draft") + finish
+                f"- {k}: {q} {v}" for (k, q), v in decided.items()) + finish
             if key == "draft":
-                extra += f"\n{BEGIN}\n{draft}{END}\n{CHANGED}{decided[key]}"
+                extra += f"\n{BEGIN}\n{draft}{END}\n{CHANGED}{choice}"
             return launch(f"agent{n}", extra)
     return "Waiting for the brainstorm agent. Nothing is saved."
 

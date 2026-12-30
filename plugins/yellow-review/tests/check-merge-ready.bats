@@ -319,6 +319,129 @@ state_body() {
   [ ! -d "$LEDGER_DIR" ]
 }
 
+@test "CLAUDE-423: a retained boundary still requires evidence after losing log and cache" {
+  # Exercise summary itself, including its distinction between a creation
+  # timestamp and retained history.
+  cp "$PLUGIN_DIR"/lib/{review-ledger.sh,sibling-plugin.sh,review-ledger-vocab.json} "$ROOT/lib/"
+  mkdir -p "$LEDGER_DIR"
+  printf 'after 2026-06-01T00:00:00Z 3\n' >"$LEDGER_DIR/7.fresh"
+  run --separate-stderr -3 "$SCRIPT" test/repo 7
+  jq -e '.verdict == "unknown" and .ledger.status == "unavailable" and .unknowns == ["ledger"]' <<<"$output"
+  [[ "$stderr" == *'retained history missing'* ]]
+
+  local marker
+  for marker in '' 'aft' 'after' '1710000000\nextra' '1710000000'; do
+    printf '%b' "$marker" >"$LEDGER_DIR/7.fresh"
+    run --separate-stderr -3 "$SCRIPT" test/repo 7
+    jq -e '.verdict == "unknown" and .ledger.status == "unavailable" and .unknowns == ["ledger"]' <<<"$output"
+  done
+
+  printf '1710000000\n' >"$LEDGER_DIR/7.fresh"
+  run --separate-stderr -0 "$SCRIPT" test/repo 7
+  jq -e '.verdict == "ready" and .ledger.status == "none"' <<<"$output"
+}
+
+@test "CLAUDE-423: restore of a review marker needs a clean cache for readiness without a log" {
+  cp "$PLUGIN_DIR"/lib/{review-ledger.sh,sibling-plugin.sh,review-ledger-vocab.json} "$ROOT/lib/"
+  mkdir -p "$LEDGER_DIR"
+  printf '%040d 1710000000\n' 1 >"$LEDGER_DIR/7.reviewed"
+  run --separate-stderr -3 "$SCRIPT" test/repo 7
+  jq -e '.verdict == "unknown" and .ledger.status == "unavailable"' <<<"$output"
+  printf '1710000000\n' >"$LEDGER_DIR/7.fresh"
+  run --separate-stderr -3 "$SCRIPT" test/repo 7
+  jq -e '.verdict == "unknown" and .ledger.status == "unavailable"' <<<"$output"
+  printf '0 0 0\n' >"$LEDGER_DIR/7.pending"
+  run --separate-stderr -0 "$SCRIPT" test/repo 7
+  jq -e '.verdict == "ready" and .ledger.status == "read"' <<<"$output"
+}
+
+@test "CLAUDE-423: a clean cache cannot certify a malformed review marker" {
+  cp "$PLUGIN_DIR"/lib/{review-ledger.sh,sibling-plugin.sh,review-ledger-vocab.json} "$ROOT/lib/"
+  mkdir -p "$LEDGER_DIR"
+  printf '0 0 0\n' >"$LEDGER_DIR/7.pending"
+  local head marker
+  head=$(printf '%040d' 1)
+  for marker in "$head 1710000000" "broken 1710000000\n" "$head damaged\n" \
+    "$head 1710000000 2026-10-20T19:34:32Z\n"; do
+    printf '%b' "$marker" >"$LEDGER_DIR/7.reviewed"
+    run --separate-stderr -3 "$SCRIPT" test/repo 7
+    jq -e '.verdict == "unknown" and .ledger.status == "unavailable"' <<<"$output"
+  done
+}
+
+@test "CLAUDE-423: an isolated receipt guard prevents a ready verdict for its PR" {
+  cp "$PLUGIN_DIR"/lib/{review-ledger.sh,sibling-plugin.sh,review-ledger-vocab.json} "$ROOT/lib/"
+  mkdir -p "$LEDGER_DIR"
+  : >"$LEDGER_DIR/7.blocked"
+  run --separate-stderr -3 "$SCRIPT" test/repo 7
+  jq -e '.verdict == "unknown" and .ledger.status == "unavailable" and .unknowns == ["ledger"]' <<<"$output"
+  mv "$LEDGER_DIR/7.blocked" "$LEDGER_DIR/77.blocked"
+  run --separate-stderr -0 "$SCRIPT" test/repo 7
+  jq -e '.verdict == "ready" and .ledger.status == "none"' <<<"$output"
+}
+
+@test "CLAUDE-423: an uncommitted stage alone prevents a ready verdict" {
+  cp "$PLUGIN_DIR"/lib/{review-ledger.sh,sibling-plugin.sh,review-ledger-vocab.json} "$ROOT/lib/"
+  local archive="${LEDGER_DIR%/*}/findings-yield"
+  mkdir -p "$LEDGER_DIR" "$archive"
+  printf '1710000000\n' >"$LEDGER_DIR/7.fresh"
+  printf '{}\n' >"$archive/7-20261020T193432Z.json.pending"
+  run --separate-stderr -3 "$SCRIPT" test/repo 7
+  jq -e '.verdict == "unknown" and .ledger.status == "unavailable"' <<<"$output"
+  rm "$LEDGER_DIR/7.fresh"
+  run --separate-stderr -3 "$SCRIPT" test/repo 7
+  jq -e '.verdict == "unknown" and .ledger.status == "unavailable"' <<<"$output"
+  mv "$archive/7-20261020T193432Z.json.pending" "$archive/77-20261020T193432Z.json.pending"
+  run --separate-stderr -0 "$SCRIPT" test/repo 7
+  jq -e '.verdict == "ready" and .ledger.status == "none"' <<<"$output"
+}
+
+@test "CLAUDE-423: a directory or dangling link cannot masquerade as an absent ledger" {
+  cp "$PLUGIN_DIR"/lib/{review-ledger.sh,sibling-plugin.sh,review-ledger-vocab.json} "$ROOT/lib/"
+  mkdir -p "$LEDGER_DIR"
+  local path
+  for path in "$LEDGER_DIR/7".{fresh,exported,jsonl,pending,reviewed}; do
+    mkdir "$path"
+    run --separate-stderr -3 "$SCRIPT" test/repo 7
+    jq -e '.verdict == "unknown" and .ledger.status == "unavailable" and .unknowns == ["ledger"]' <<<"$output"
+    run --separate-stderr -0 "$ROOT/lib/review-ledger.sh" summary --all
+    jq -e '. == {"7": null}' <<<"$output"
+    rmdir "$path"
+    ln -s missing "$path"
+    run --separate-stderr -3 "$SCRIPT" test/repo 7
+    jq -e '.verdict == "unknown" and .ledger.status == "unavailable" and .unknowns == ["ledger"]' <<<"$output"
+    run --separate-stderr -0 "$ROOT/lib/review-ledger.sh" summary --all
+    jq -e '. == {"7": null}' <<<"$output"
+    [ -L "$path" ]
+    rm "$path"
+  done
+}
+
+@test "CLAUDE-423: an export receipt with no log or cache cannot grant readiness" {
+  cp "$PLUGIN_DIR"/lib/{review-ledger.sh,sibling-plugin.sh,review-ledger-vocab.json} "$ROOT/lib/"
+  mkdir -p "$LEDGER_DIR"
+  printf '2026-06-01T00:00:00Z\n' >"$LEDGER_DIR/7.exported"
+  run --separate-stderr -3 "$SCRIPT" test/repo 7
+  jq -e '.verdict == "unknown" and .ledger.status == "unavailable" and .unknowns == ["ledger"]' <<<"$output"
+
+  # A partial restore can leave a file without a complete prune record.
+  local bad state
+  for bad in '' '1710000000' 'CLOSED' 'OPEN 1710000000' 'MERGED bad' 'CLOSED 1 extra' $'CLOSED 1\nextra'; do
+    printf '%s\n' "$bad" >"$LEDGER_DIR/7.closed"
+    run --separate-stderr -3 "$SCRIPT" test/repo 7
+    jq -e '.verdict == "unknown" and .ledger.status == "unavailable"' <<<"$output"
+  done
+  printf 'CLOSED 1710000000' >"$LEDGER_DIR/7.closed"
+  run --separate-stderr -3 "$SCRIPT" test/repo 7
+
+  # Only a complete record from prune retires the boundary.
+  for state in CLOSED MERGED; do
+    printf '%s 1710000000\n' "$state" >"$LEDGER_DIR/7.closed"
+    run --separate-stderr -0 "$SCRIPT" test/repo 7
+    jq -e '.verdict == "ready" and .ledger.status == "none"' <<<"$output"
+  done
+}
+
 @test "an unreadable ledger is unknown, not ready" {
   with_ledger_files
   export MR_LEDGER_FAIL=1

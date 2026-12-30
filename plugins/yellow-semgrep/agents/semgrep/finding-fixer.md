@@ -1,6 +1,7 @@
 ---
 name: finding-fixer
-description: "Security finding fix specialist. Proposes a minimal code fix for a finding that has no usable autofix, without editing files. Spawned by /semgrep:fix and /semgrep:fix-batch."
+# prettier-ignore
+description: "Propose a minimal patch without editing files when a Semgrep finding lacks a usable autofix."
 model: sonnet
 effort: medium
 color: yellow

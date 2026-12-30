@@ -140,31 +140,55 @@ _ruvector_any_clean() {
   return 1
 }
 
-# ruvector_heal_store <project-root>
+# Run only the metadata test under SessionStart's portable watcher.
+# A timeout following a link must never look like a dangling link.
+ruvector_store_test() {
+  local budget="$1"
+  shift
+  if [ -n "$budget" ]; then
+    # Bash 3.2 can report a cancelled watcher on the next command.
+    # Isolate the job and return only its status to the hook.
+    ( TIMEOUT_CMD='' run_budgeted "$budget" test "$@" ) 2>/dev/null
+  else
+    test "$@"
+  fi
+}
+
+# ruvector_heal_store <project-root> [probe-seconds]
 # In a linked git worktree whose .ruvector is missing (or a dangling
 # symlink), link it to the main checkout's store — the shared-store contract
 # yellow-core's worktree-manager sets up at creation. Never replaces a real
 # directory or file (it may hold per-worktree data); warns instead. No-op for
 # ordinary checkouts, non-git dirs, and git < 2.31 (no --path-format).
-# Always returns 0; diagnostics go to stderr.
+# A failed probe returns 124 to SessionStart. The launcher sets no budget.
 ruvector_heal_store() {
-  local root="${1:-}" target common gitdir main
+  local root="${1:-}" budget="${2:-}" target common gitdir main
   [ -n "$root" ] || return 0
   target="${root}/.ruvector"
   # A linked worktree's .git is a FILE; ordinary checkouts skip here with
   # zero subprocesses.
   [ -f "${root}/.git" ] || return 0
-  [ -L "$target" ] && [ -e "$target" ] && return 0
+  if [ -L "$target" ]; then
+    ruvector_store_test "$budget" -e "$target" && return 0
+    [ "$?" -eq 1 ] || return 124
+  fi
   common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
   gitdir=$(git -C "$root" rev-parse --path-format=absolute --git-dir 2>/dev/null) || return 0
   [ -n "$common" ] && [ -n "$gitdir" ] && [ "$common" != "$gitdir" ] || return 0
   # The main worktree as git reports it: never the parent of a bare repo or
   # of a --separate-git-dir common dir.
   main=$(ruvector_main_worktree "$root") || return 0
-  [ "$main" != "$root" ] && [ -d "${main}/.ruvector" ] || return 0
-  if [ -e "$target" ] && [ ! -L "$target" ]; then
+  [ "$main" != "$root" ] || return 0
+  ruvector_store_test "$budget" -d "${main}/.ruvector" || {
+    [ "$?" -eq 1 ] && return 0
+    return 124
+  }
+  if ruvector_store_test "$budget" -e "$target"; then
+    [ -L "$target" ] && return 0
     printf '[ruvector] Warning: %s is a non-symlink path diverged from the shared store %s/.ruvector — merge or relink manually\n' "$target" "$main" >&2
     return 0
+  elif [ "$?" -ne 1 ]; then
+    return 124
   fi
   # -sfn also heals a dangling symlink (plain ln -s fails with EEXIST).
   ln -sfn "${main}/.ruvector" "$target" 2>/dev/null \
@@ -288,6 +312,10 @@ ruvector_proc_tree() {
   for c in $(pgrep -P "$1" 2>/dev/null); do ruvector_proc_tree "$c"; done
 }
 
+# A detached reader can keep the watcher's temporary files out of the
+# directory it is observing without changing TMPDIR for child commands.
+_RUVECTOR_WATCH_DIR=''
+
 # run_budgeted <seconds> <cmd...> — run for at most <seconds>: under
 # TIMEOUT_CMD when available, otherwise (stock macOS) with a background
 # watcher that sends TERM to the command's whole process tree (a function or
@@ -314,7 +342,7 @@ run_budgeted() {
   # knows to let it finish escalating even when the timed command exited 0
   # after handling TERM while a descendant ignored it.
   local flag
-  flag=$(mktemp -d "${TMPDIR:-/tmp}/rvwatch.XXXXXX" 2>/dev/null) || flag=""
+  flag=$(mktemp -d "${_RUVECTOR_WATCH_DIR:-${TMPDIR:-/tmp}}/rvwatch.XXXXXX" 2>/dev/null) || flag=""
   ( sleep "$cap"; [ -n "$flag" ] && : > "$flag/fired"; tree=$(ruvector_proc_tree "$pid")
     # shellcheck disable=SC2086
     kill -TERM $tree 2>/dev/null
@@ -352,22 +380,80 @@ run_budgeted() {
   return "$rc"
 }
 
-# ruvector_recall_key <physical-store-dir> — used for both cached recall and its refresh stamp.
-# The store directory can be deleted and recreated at the same path and
-# even reuse the same inode. Its birth time survives ordinary store writes.
-ruvector_recall_key() {
-  local identity path_sum gnu_identity
-  [ -d "$1" ] && [ ! -L "$1" ] || return 1
+RUVECTOR_RECALL_KEY_BUDGET=0.2
+
+# ruvector_recall_stat birth <store> | change <store> <parent> [worktree-link ancestor...]
+# Birth records retain the v2 key format. For a single refresh, compare
+# device-inode:ctime,mtime instead. Without -L the link describes itself.
+ruvector_recall_stat() {
+  local gnu bsd records stamp pattern line count=0 kind=${1:-}
+  case "${1:-}:$#" in
+    birth:2) gnu=%d-%i-%w bsd=%d-%i-%.9FB ;;
+    change:*) [ "$#" -ge 3 ] || return 1
+      gnu=%d-%i:%z,%y bsd=%d-%i:%.9Fc,%.9Fm ;;
+    *) return 1 ;;
+  esac
+  shift
   # GNU and uutils stat both retain nanoseconds in %w. On Ubuntu 26.04
   # uutils rounds %.9W to seconds. An unavailable birth time prints "-".
-  if identity=$(LC_ALL=C TZ=UTC stat -c '%d-%i-%w' -- "$1" 2>/dev/null); then
-    gnu_identity='^[0-9]+-[0-9]+-[0-9]{4}-[0-9-]+ [0-9:]+\.[0-9]{9} \+0000$'
-    [[ "$identity" =~ $gnu_identity ]] || return 1
-    identity=${identity//[ :+]/-}
+  # Give the watcher the utility's PID directly. Without pgrep, timing a
+  # shell function around these calls would leave a stalled child running.
+  if records=$(LC_ALL=C TZ=UTC run_budgeted "$RUVECTOR_RECALL_KEY_BUDGET" stat -c "$gnu" -- "$@" 2>/dev/null); then
+    stamp='[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])'
+    stamp+=' ([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\.[0-9]{9} \+0000'
   else
-    identity=$(LC_ALL=C stat -f '%d-%i-%.9FB' "$1" 2>/dev/null) || return 1
-    [[ "$identity" =~ ^[0-9]+-[0-9]+-[1-9][0-9]*\.[0-9]{9}$ ]] || return 1
+    case $? in 124|137|143) return 1 ;; esac
+    records=$(LC_ALL=C run_budgeted "$RUVECTOR_RECALL_KEY_BUDGET" stat -f "$bsd" "$@" 2>/dev/null) || return 1
+    # A zero birth time cannot identify the store. Change and modification
+    # times can legitimately be at or before the Unix epoch.
+    stamp='-?[0-9]+\.[0-9]{9}'
+    if [ "$kind" = birth ]; then stamp='[1-9][0-9]*\.[0-9]{9}'; fi
   fi
-  path_sum=$(printf '%s' "$1" | cksum) || return 1
-  printf 'v2-%s-%s' "$identity" "${path_sum%% *}"
+  if [ "$kind" = birth ]; then
+    pattern="^[0-9]+-[0-9]+-${stamp}$"
+  else
+    pattern="^[0-9]+-[0-9]+:${stamp},${stamp}$"
+  fi
+  while IFS= read -r line; do
+    [[ "$line" =~ $pattern ]] || return 1
+    count=$((count + 1))
+  done <<< "$records"
+  [ "$count" -eq "$#" ] || return 1
+  printf '%s' "$records"
+}
+
+# A second alias can change without touching the outer link or the
+# physical store. For a refresh, require the link itself to point directly
+# at the store. A validated cache read only needs the physical destination.
+_ruvector_recall_path() {
+  [ ! -L "$1" ] || return 1
+  if [ "$3" = direct ] && [ -L "$2" ]; then exec readlink -- "$2"; fi
+  CDPATH='' cd -P -- "$2" && pwd -P
+}
+
+# ruvector_recall_path_matches <physical-store-dir> <entry> physical|direct
+# Use the portable watcher for a shell function. The job uses only builtins
+# or replaces itself with readlink, so it works without pgrep. Preserve
+# trailing newlines in a link name across command substitution.
+ruvector_recall_path_matches() {
+  local path
+  path=$(TIMEOUT_CMD='' run_budgeted "$RUVECTOR_RECALL_KEY_BUDGET" _ruvector_recall_path "$@" 2>/dev/null && printf .) || return 1
+  [ "$path" = "$1"$'\n.' ]
+}
+
+# ruvector_recall_key <physical-store-dir> [project-store-entry]
+# Recreating a directory can reuse its inode. Its birth time survives
+# ordinary store writes, so use it for the persistent key.
+ruvector_recall_key() {
+  local identity path_sum
+  ruvector_recall_path_matches "$1" "${2:-$1}" physical || return 1
+  identity=$(ruvector_recall_stat birth "$1") || return 1
+  identity=${identity//[ :+]/-}
+  # cksum reports a 32-bit CRC and the input byte count. Use the C locale
+  # so Bash counts bytes even when the physical path contains UTF-8.
+  local LC_ALL=C
+  path_sum=$(printf '%s' "$1" | run_budgeted "$RUVECTOR_RECALL_KEY_BUDGET" cksum 2>/dev/null) || return 1
+  [[ "$path_sum" =~ ^(0|[1-9][0-9]{0,9})[[:blank:]]+${#1}$ ]] || return 1
+  [ "${BASH_REMATCH[1]}" -le 4294967295 ] || return 1
+  printf 'v2-%s-%s' "$identity" "${BASH_REMATCH[1]}"
 }

@@ -8,6 +8,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -86,6 +87,32 @@ class RawTest(unittest.TestCase):
         other = item(title="Bad exit code", line=90, reason=refuted)
         self.assertEqual(stage(trace([shown], [merged, other]))[0], ls.MATCHING)
 
+    def test_a_possible_vote_outweighs_a_dismissal(self):
+        dismissal = item(reason="dismissed earlier")
+        for field in ("line", "file", "reason"):
+            drop = item(reason="refuted (1)")
+            del drop[field]
+            got, receipts = stage(trace(dropped=[dismissal, drop]))
+            self.assertEqual(got, ls.UNKNOWN, field)
+            self.assertEqual(len(receipts), 2)
+        blank = item(line=0, reason="  ")
+        self.assertEqual(stage(trace(dropped=[dismissal, blank]))[0], ls.UNKNOWN)
+        cap = item(line=0, reason="nit cap (5)")
+        self.assertEqual(stage(trace(dropped=[dismissal, cap]))[0], ls.UNKNOWN)
+        other = item(file="lib/y.sh", line=0, reason="refuted (1)")
+        self.assertEqual(stage(trace(dropped=[dismissal, other]))[0], ls.MATCHING)
+
+    def test_absence_from_a_saved_reply_cannot_locate_a_loss(self):
+        label, receipts = stage(trace())
+        self.assertIn("saved reply", receipts[0]["note"])
+        self.assertFalse(ls.worksheet([ls.sheet_entry("c", 0, GOLDEN, label, receipts)])["distinguishes_losses"])
+
+    def test_out_of_window_important_is_not_a_lower_severity_loss(self):
+        wf = trace([item(line=90, display="Important"), item()])
+        self.assertEqual(stage(wf)[0], ls.UNKNOWN)
+        earlier = trace([item(line=9, display="Important")])
+        self.assertIn("outside", ls.attribute_raw(GOLDEN, earlier, None, "s")[1][0]["note"])
+
     def test_an_important_finding_is_never_called_below_threshold(self):
         for path, shown, want in (
             ("/w/repo/lib/x.sh", "Important", ls.UNKNOWN),
@@ -154,7 +181,9 @@ class RawTest(unittest.TestCase):
             ([important, item()], None, ls.UNKNOWN),
             ([important, item(display="Important")], None, ls.REPORTED),
         ):
-            self.assertEqual(ls.attribute_raw(GOLDEN, trace(findings), lines, "s")[0], want)
+            got, proof = ls.attribute_raw(GOLDEN, trace(findings), lines, "s")
+            self.assertEqual(got, want)
+            self.assertEqual(len(proof), 1)
 
     def test_another_file_or_bug_is_not_evidence(self):
         got, receipts = stage(trace([item(file="lib/y.sh"), item(title="Bad exit code")], skipped=["c"]))
@@ -223,6 +252,41 @@ class RawTest(unittest.TestCase):
             ls.receipt("s", {}, "n")])]), "s", "d")
         self.assertIn("s: `?:?` n |", text)
 
+    def test_a_hit_at_another_entry_does_not_hide_this_loss(self):
+        refuted = "refuted (0 confirmed, 1 refuted, 0 unverifiable)"
+        other = {**GOLDEN, "line": 10}
+        hit = item(line=10, severity="P1", display="Important")
+        for wf, want in ((trace([hit, item(id="F2")]), ls.BELOW),
+                         (trace([hit], [item(reason=refuted)]), ls.VOTE)):
+            self.assertEqual(ls.attribute_raw(GOLDEN, wf, 100, "s")[0], ls.UNKNOWN)
+            self.assertEqual(ls.attribute_raw(GOLDEN, wf, 100, "s", others=[other])[0], want)
+            self.assertEqual(ls.attribute_raw(other, wf, 100, "s", others=[GOLDEN])[0], ls.REPORTED)
+
+    def test_a_surviving_line_can_rule_out_a_drop_without_a_file(self):
+        refuted = "refuted (0 confirmed, 1 refuted, 0 unverifiable)"
+        dismissed = item(reason="dismissed earlier")
+        for line, lines, want in ((90, 100, ls.MATCHING), (55, 100, ls.UNKNOWN), (0, 100, ls.UNKNOWN),
+                                  (101, 100, ls.UNKNOWN), (90, None, ls.UNKNOWN), (10, None, ls.MATCHING)):
+            wf = trace(dropped=[dismissed, item(file="", line=line, reason=refuted)])
+            self.assertEqual(ls.attribute_raw(GOLDEN, wf, lines, "s")[0], want, (line, lines))
+
+    def test_the_documented_command_never_replaces_a_worksheet(self):
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as handle:
+            code, = re.findall(r"python3 -c '(import os, sys; os\.link[^']+)'", handle.read())
+        with tempfile.TemporaryDirectory() as tmp:
+            sheet, taken = os.path.join(tmp, "sheet"), os.path.join(tmp, "sheet.md")
+            with open(sheet, "w", encoding="utf-8") as handle:
+                handle.write("new")
+
+            def publish():
+                return subprocess.run([sys.executable, "-c", code, sheet, taken], stderr=subprocess.DEVNULL).returncode
+            os.mkdir(taken)
+            self.assertNotEqual(publish(), 0)
+            self.assertEqual(os.listdir(taken), [])
+            os.rmdir(taken)
+            self.assertEqual(publish(), 0)
+            self.assertNotEqual(publish(), 0)
+
     def test_a_drop_whose_location_was_left_out_rules_nothing_out(self):
         refuted = "refuted (0 confirmed, 1 refuted, 0 unverifiable)"
         for field, want in (("file", ls.UNKNOWN), ("line", ls.UNKNOWN), ("title", ls.UNKNOWN)):
@@ -281,6 +345,12 @@ class SummaryTest(unittest.TestCase):
         # The unmatched finding in the same file is a pointer, not a stage.
         self.assertEqual([r["line"] for r in sheet["entries"][1]["receipts"]], [50, 9])
         self.assertIn("Draw no conclusion", ls.markdown(sheet, "s", "d"))
+
+    def test_wrong_hit_count_or_case_id_is_refused(self):
+        for change in ({"hits": [True]}, {"id": "unknown"}):
+            self.summary["rows"][0] = {"kind": "case", "id": "c", "hits": [True, False], **change}
+            with self.assertRaisesRegex(SystemExit, "case file does not match"):
+                self.read()
 
     def test_a_changed_case_file_is_refused(self):
         # The same number of entries, so only the hash can tell.

@@ -20,7 +20,10 @@ Three-layer plugin where each layer is independently useful:
   no GitHub remote found.
 - **Run ID validation:** `^[1-9][0-9]{0,19}$` (no leading zeros, max JS safe
   integer 9007199254740991)
-- **Runner name validation:** `^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]$` (DNS-safe)
+- **SSH and configured runner names:** `^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]$`
+  (DNS-safe). A GitHub display name in a placement preview can include
+  spaces or underscores. Keep it separate from SSH targets and validate
+  proposed labels independently.
 - **SSH host validation:** Private IPv4 (192.168.x.x, 10.x.x.x) or FQDN only
 - **Secret redaction:** All CI log content must pass through `redact_secrets()`
   before display (30+ patterns). The pipeline is inlined in four skill
@@ -200,6 +203,10 @@ routing_rules:
   - prefer pool:ares for heavy CI
   - prefer pool:atlas for lightweight checks
 ```
+
+The preview merge requires Bash 4.3 or newer. An empty result can mean
+missing config, invalid config or a resolver failure. Check stderr before
+relying on label-only scoring.
 
 Resolution: local file wins per runner name, routing_rules replace wholesale.
 Routing summary surfaced via session-start hook `systemMessage`.

@@ -41,3 +41,14 @@ old releases are short stand-ins, and the script does what their text says. The
 reviewers and the findings ledger are outside the fixture. Claude Code runs a
 plugin from a directory marketplace in place, so the lookup in the versioned
 cache is covered by `plugins/yellow-core/tests/review-report-only.bats` instead.
+
+The stale-session case updates both the manifest and the review command before
+Phase 5 checks the version. It requires the current command on disk and the old
+command in the host response. A skip alone cannot pass this case.
+
+The registry cannot identify every session install. A disabled older marketplace
+record can still block a current copy. A source sibling can pass the version
+check while an older `--plugin-dir` command is loaded. Keep the loaded-command
+check even when the version is recent. If reloading does not restore the
+`references/review-pr/report-only.md` marker, skip automation and verify the
+loaded plugin before requesting a manual review.

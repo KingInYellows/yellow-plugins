@@ -1,7 +1,7 @@
 ---
 name: agy:delegate
 # prettier-ignore
-description: "Hand one coding task to the Antigravity CLI (agy) on this machine, in a new git worktree and branch, under an owner-written grant. agy plans first and edits nothing until /agy:approve. Use when the user says to have agy or Antigravity do a task, or to delegate work to agy."
+description: "Hand a new coding task to local Antigravity (agy) under an owner grant. It plans in a new worktree and waits for /agy:approve before edits."
 argument-hint:
   '--repo <path> --branch <name> --base <branch> [--remote <name>] [--request-id
   <id>] -- <task text>'

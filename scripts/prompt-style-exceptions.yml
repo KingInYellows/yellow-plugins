@@ -3,7 +3,7 @@
   reason: The create-agent-skills authoring guide requires this exact security heading.
   lineSha256: 28a3b0ad6f86e19590af6879c03fe87d26e62b5544636272af9b2ab22718af20
   locations:
-    plugins/yellow-browser-test/agents/testing/app-discoverer.md:30: 72c91460c9908dfc2190c49fead1833fe6c05e3f6250a6702d23dc59b94b209a
+    plugins/yellow-browser-test/agents/testing/app-discoverer.md:31: cedc4d0a83ebb10bc45ff81a1b34d9c80f92b45f9c1879296e3dcc82e4f3dc57
     plugins/yellow-ci/agents/ci/failure-analyst.md:34: 1a12b98d46268f3f07ca50a80fbc5062b5453946aad0c11e21d6c86fa3f9246e
     plugins/yellow-ci/agents/ci/runner-assignment.md:32: 03325e1210a957021d98daae55cf6ac549ca8fb7e877f59d6fbc18e159f0268f
     plugins/yellow-ci/agents/ci/workflow-optimizer.md:32: bb8e445ff15249a4b354be21dbdf3f5ebd9d02a9fa24b35d5e1d82fecd5206de
@@ -22,11 +22,11 @@
     plugins/yellow-core/agents/workflow/staging-promoter.md:48: 37774cca1d98882ec726871072aff2ce3450595d9c2395a4a4ab1b6fac2ac749
     plugins/yellow-core/agents/workflow/staging-reviewer.md:36: 6993e198ac269f496de726b1d9b6e60f925622e4560a185e272687c2b1385435
     plugins/yellow-core/agents/workflow/staging-scorer.md:28: e73eb4c56d52df12d651b6c42a60e27847c74237e6798863703d3d11f6af1c47
-    plugins/yellow-debt/agents/scanners/ai-pattern-scanner.md:46: d4ad64498b6155ad959162d62f10cced20b0184a4bd03e4d369a9ec0addcfb1b
-    plugins/yellow-debt/agents/scanners/architecture-scanner.md:46: 24cb9673f4bc1512df56eb8e184ec1cbb0cf6396a9691c383c7c99dc42f25b0d
-    plugins/yellow-debt/agents/scanners/complexity-scanner.md:48: 194049bed9cd822940605b4d5c537995ff27611ab59daad5d6891a1ca738f244
-    plugins/yellow-debt/agents/scanners/duplication-scanner.md:48: c94fea185d741984e6e3c3558c8cccd875904427e356ec8cfd76c847735887a2
-    plugins/yellow-debt/agents/scanners/security-debt-scanner.md:46: 37d9b58f68099a1a29c91c4a950f4ca8cdf301b0024e38bed176255a0e1a1c0e
+    plugins/yellow-debt/agents/scanners/ai-pattern-scanner.md:47: 819cb1bdc1d83b513286c8edfdc0c4d0c2ab6248b6c3f50da3ec5f08e5b57db4
+    plugins/yellow-debt/agents/scanners/architecture-scanner.md:47: c0914f155a19e503130bbda706a3260a48427a9369a87f304aed8d0cb1c70e8d
+    plugins/yellow-debt/agents/scanners/complexity-scanner.md:48: 4ca9a53d7099a3b7b7800d8dce55720f25938b244a615e88b89f5f0042ec9132
+    plugins/yellow-debt/agents/scanners/duplication-scanner.md:48: 0c44ed758630e8b869b1e4e0371987591b1d0321dcef37199e722b971f07cb36
+    plugins/yellow-debt/agents/scanners/security-debt-scanner.md:47: a3d81508feb55c4b5cd0b789f811ba2f957414bda4ea3fd109145baa5053bf45
     plugins/yellow-docs/agents/review/adversarial-document-reviewer.md:19: 52168bb883cc7f99125172f44205b5556b66fe833c12b78773e4e9c8eb26dc82
     plugins/yellow-docs/agents/review/coherence-reviewer.md:17: 837fc6b07ed0c59914aa39e064d2c20e4fa015abf7b77a74f931e697989072d3
     plugins/yellow-docs/agents/review/design-lens-reviewer.md:19: 5f36f34824b8621020739782dc647525e83c0d889734b4c7397099f1e23ade33
@@ -64,11 +64,11 @@
     plugins/yellow-core/agents/review/polyglot-reviewer.md:49: 8df5d0c2dffdf447723ea5411e4c97f7050a2c4d1f9f714546645779a4fc4dc4
     plugins/yellow-core/agents/review/security-sentinel.md:68: 633929f7965fc7c8c8fca00ae6b4f2ae324f401d89243b66bd31e531f96c3f51
     plugins/yellow-core/agents/review/test-coverage-analyst.md:48: db233b1ebb35ab4a3b833515020482213ef93648e3067baac06d148e76c379dd
-    plugins/yellow-debt/agents/scanners/ai-pattern-scanner.md:48: d4ad64498b6155ad959162d62f10cced20b0184a4bd03e4d369a9ec0addcfb1b
-    plugins/yellow-debt/agents/scanners/architecture-scanner.md:48: 24cb9673f4bc1512df56eb8e184ec1cbb0cf6396a9691c383c7c99dc42f25b0d
-    plugins/yellow-debt/agents/scanners/complexity-scanner.md:50: 194049bed9cd822940605b4d5c537995ff27611ab59daad5d6891a1ca738f244
-    plugins/yellow-debt/agents/scanners/duplication-scanner.md:50: c94fea185d741984e6e3c3558c8cccd875904427e356ec8cfd76c847735887a2
-    plugins/yellow-debt/agents/scanners/security-debt-scanner.md:48: 37d9b58f68099a1a29c91c4a950f4ca8cdf301b0024e38bed176255a0e1a1c0e
+    plugins/yellow-debt/agents/scanners/ai-pattern-scanner.md:49: 819cb1bdc1d83b513286c8edfdc0c4d0c2ab6248b6c3f50da3ec5f08e5b57db4
+    plugins/yellow-debt/agents/scanners/architecture-scanner.md:49: c0914f155a19e503130bbda706a3260a48427a9369a87f304aed8d0cb1c70e8d
+    plugins/yellow-debt/agents/scanners/complexity-scanner.md:50: 4ca9a53d7099a3b7b7800d8dce55720f25938b244a615e88b89f5f0042ec9132
+    plugins/yellow-debt/agents/scanners/duplication-scanner.md:50: 0c44ed758630e8b869b1e4e0371987591b1d0321dcef37199e722b971f07cb36
+    plugins/yellow-debt/agents/scanners/security-debt-scanner.md:49: a3d81508feb55c4b5cd0b789f811ba2f957414bda4ea3fd109145baa5053bf45
     plugins/yellow-review/agents/review/code-simplifier.md:47: 758f19d37785da7e6b85229048e9c8917b4f33990161c80801bf5d84c55361a0
     plugins/yellow-review/agents/review/comment-analyzer.md:45: bc84ecfdedd9845cead0077649331e7f4f30b95641c6af483e4fa588dd5aec04
     plugins/yellow-review/agents/review/pr-test-analyzer.md:55: 30df80293bccb21095bf57e3077bf1c1c008b00d3b7457e0d2604fdbde6b0302

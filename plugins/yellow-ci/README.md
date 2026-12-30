@@ -127,9 +127,17 @@ yellow-linear.
 ### `/ci:setup-self-hosted`
 
 Inventory available self-hosted runners and move workflow jobs onto the best
-runner by labels, OS, and live load. It shows the exact `runs-on` changes and
-edits nothing until you approve them. A job that changes in the meantime is
-skipped.
+runner by labels, OS, and live load. The command asks before applying the
+previewed `runs-on` changes. The helper checks jobs and workflow settings
+against that preview. It cannot detect changes between the agent's analysis
+and the preview. Request a fresh preview if a job changed or another runner
+could now match the proposed labels.
+
+GitHub display names can contain spaces or underscores. SSH checks require
+DNS-safe runner names. The optional routing config merge needs Bash 4.3
+or newer on PATH. If no JSON appears, check the resolver's messages for
+an unsupported Bash version, invalid config or a read or write failure.
+Without routing hints the agent scores by labels and can miss JIT pools.
 
 ```text
 /ci:setup-self-hosted

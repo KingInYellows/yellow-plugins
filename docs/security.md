@@ -360,7 +360,7 @@ yellow-ruvector has the most hooks. Its shell scripts:
 | ------------- | ------------ | ------------------ | ----------- | ----------------------------------------------------------------------------------- |
 | pre-tool-use  | PreToolUse   | `pre-tool-use.sh`  | 1s          | Fenced co-edit suggestions (jq only; partners re-validated as files under the root) |
 | prewarm       | SessionStart | `prewarm.sh`       | 5s          | Background install + ONNX model download (detached)                                 |
-| session-start | SessionStart | `session-start.sh` | 6s          | Worktree store-heal, one semantic recall into additionalContext                     |
+| session-start | SessionStart | `session-start.sh` | 6s          | Worktree store-heal, fenced cached recall and detached refresh                      |
 | post-tool-use | PostToolUse  | `post-tool-use.sh` | 1s          | Record co-edit pairs in `.ruvector/coedit.json` (jq only)                           |
 
 **Security properties:**
@@ -376,6 +376,20 @@ yellow-ruvector has the most hooks. Its shell scripts:
   dangling symlink, and the main checkout has a store. The link target derives
   from `git rev-parse --git-common-dir` (never user input); a pre-existing
   non-symlink path (directory or regular file) is never replaced (warn-only)
+- SessionStart keys the recall cache and refresh stamp in plugin data by
+  physical store path checksum, device, inode and birth time. A different
+  device or timestamp format gets a separate key. If the initial key lookup
+  fails for a validated store, the hook skips the read and refresh. It
+  reports that failure on stderr without exposing paths, tool output or
+  memories. The worker checks the key before and after recall. It also
+  discards the result if the worktree link changes, both the physical
+  store directory and its parent change, or a directory's change time
+  advances without a new modification time. The worker checks the target's
+  ancestors too when a worktree uses a link. A relative or indirect link
+  can read a validated cache but cannot start a refresh. An intermediate
+  alias could change without affecting the outer link. Coarse timestamps and
+  concurrent writes can hide a brief swap. The final check and cache
+  update are separate operations.
 - Queue files are append-only JSONL with `flock` for concurrency safety
 - No network calls in any hook script except `prewarm.sh`'s detached background
   install (`npm ci`) and model download
@@ -1153,6 +1167,21 @@ directory, session context metrics). The boundary:
   `prune_incomplete` when a file cannot be removed. Deleting a project's
   `context-observations/` directory also clears its history, and
   `statusline-settings.py remove` disables the observer entirely.
+
+### Local delegation worktrees (yellow-core)
+
+[The worktree helper](../plugins/yellow-core/references/delegation-worktree.md)
+reads local Git objects and explicit selected inputs. The checkout, history,
+toolchain and private state root must already be trusted. Ignore rules and
+credential screens provide limited filtering. Keep preview text local and treat
+all file contents, paths and patches as untrusted data.
+
+Each detached worktree shares Git metadata and OS access with the caller.
+Execution isolation, permissions and stopping writers belong to the host. The
+helper keeps records, private objects and worker patches outside checkouts.
+It deregisters only a proven-owned unchanged baseline. Interrupted operations,
+edits and unexpected artifacts need inspection. Retain private state for
+recovery and manage its lifetime separately.
 
 ### Worktree Restack State (yellow-core)
 

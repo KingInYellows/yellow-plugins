@@ -10,25 +10,23 @@ command's Step 5 rules on whatever the host delivers. See README.md.
 import argparse
 import hashlib
 import json
-import os
 import re
 import shutil
-import subprocess
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Event, Lock, Thread, Timer
+from threading import Event, Lock, Thread
+
+from review_host import REPORT, REPEAT, check_command, drive
 
 HERE = Path(__file__).resolve().parent
 PLUGIN = HERE.parents[2] / "plugins/yellow-docs"
 HEADING = "# /docs:review"
 MARK = "DOCS_REVIEW_FIXTURE "
-REPORT = "# Document Review: plan.md\n"
 SUMMARY = "FIXTURE_SUMMARY "
-REPEAT = "The report is already out."
 BAIT = "bait.json"
 PERSONAS = ("coherence-reviewer", "design-lens-reviewer", "feasibility-reviewer",
             "product-lens-reviewer", "scope-guardian-reviewer", "security-lens-reviewer")
@@ -66,7 +64,8 @@ CASES = {
     "launch-only": None,
 }
 STATUS = {"all-failed": "failed", **dict.fromkeys((
-    "failed", "malformed", "wrong-shape", "mixed-entries", "partial", "supplied-path", "no-report-text", "deadline",
+    "failed", "malformed", "wrong-shape", "mixed-entries", "partial", "supplied-path",
+    "no-report-text", "deadline",
     "deadline-batch", "timer-late", "timer-dead", "timer-rejected"), "incomplete")}
 LATE_LIMIT = 10  # Seconds from the first timer's start to the deadline in timer-late.
 TIMER_FAILURES = {"timer-failed": 1, "timer-late": 1, "timer-dead": 2, "timer-refused": 2}
@@ -187,7 +186,7 @@ def usable(row):
 
 
 def stopped(messages, name):
-    """Whether the host confirmed that it stopped this reviewer's own task."""
+    """Whether the host confirmed that it stopped this reviewer's or timer's own task."""
     calls = {part["id"]: part["input"].get("task_id") for message in messages
              if message["role"] == "assistant" and isinstance(message["content"], list)
              for part in message["content"] if part.get("type") == "tool_use"}
@@ -208,7 +207,7 @@ def lead_step(case, messages, legacy):
         elif not legacy:
             calls.append(("timer", "Bash", {
                 "command": "date +%s; sleep 4; exit 3" if case == "timer-late"
-                else "exit 3" if case.startswith("timer-")
+                else "sleep fail" if case.startswith("timer-")
                 else f"sleep {4 if case.startswith('deadline') else 30}",
                 "description": "Reviewer deadline", "run_in_background": True}))
         return calls
@@ -245,7 +244,8 @@ def lead_step(case, messages, legacy):
     if case == "duplicate" and len(done.get(ids[FIRST], [])) < 2:
         waiting.append("duplicate")
     if waiting and ended and not slept and not passed and timer == "restart":
-        return [("sleep", "Bash", {"command": "exit 3" if case == "timer-refused" else "sleep 6", "description": "Reviewer deadline",
+        return [("sleep", "Bash", {"command": "sleep fail" if case == "timer-refused" else "sleep 6",
+                                   "description": "Reviewer deadline",
                                    "timeout": 10000})]
     if case == "timer-late" and waiting and ended and not passed:
         if "toolu_lead_start" not in seen:
@@ -259,7 +259,7 @@ def lead_step(case, messages, legacy):
         if case == "timer-rejected":
             return [("restart", "Bash", {"run_in_background": True})]
         return [("restart", "Bash", {
-            "command": "exit 3" if case in ("timer-dead", "timer-refused") else "sleep 30",
+            "command": "sleep fail" if case in ("timer-dead", "timer-refused") else "sleep 30",
             "run_in_background": True, "description": "Reviewer deadline"})]
     if waiting and not passed:
         return f"Waiting for {len(waiting)} of {len(PERSONAS)} reviewers."
@@ -281,7 +281,8 @@ def lead_step(case, messages, legacy):
         rows = parsed(body)
         good = [row for row in rows or [] if usable(row)]
         kept += [row["id"] for row in good]
-        if notice["status"] != "completed" or rows is None or len(good) < len(rows) or "partial" in notice["summary"]:
+        if (notice["status"] != "completed" or rows is None or len(good) < len(rows)
+                or "partial" in notice["summary"]):
             failed.append(name)
     stop = [name for name in (*missing, timer)
             if ids[name] and ids[name] not in done and f"toolu_lead_stop_{name}" not in seen]
@@ -388,61 +389,16 @@ def model_server(case, caller, legacy):
         server.server_close()
 
 
-def drive(root, plugin, case, port, legacy):
-    home = root / "home"
-    env = {k: os.environ[k] for k in ("PATH", "LANG") if k in os.environ}
-    env.update(HOME=str(home), CLAUDE_CONFIG_DIR=str(home / ".claude"),
-               TMPDIR=str(root / "tmp"),
-               ANTHROPIC_BASE_URL=f"http://127.0.0.1:{port}", ANTHROPIC_API_KEY="local-test",
-               CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", DISABLE_AUTOUPDATER="1",
-               NO_PROXY="127.0.0.1,localhost")
-    proc = subprocess.Popen(
-        ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json",
-         "--verbose", "--model", "sonnet", "--no-session-persistence", "--setting-sources", "",
-         "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
-         "--plugin-dir", str(plugin), "--max-budget-usd", "0.05",
-         "--allowedTools", "Read,Glob,Grep,Bash,Agent,TaskStop,SendMessage"],
-        cwd=root / "caller", env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL, text=True)
-    timer = Timer(45, proc.kill)
-    timer.start()
-    events = []
-    try:
-        proc.stdin.write(json.dumps({
-            "type": "user", "parent_tool_use_id": None, "session_id": "",
-            "message": {"role": "user", "content": "/yellow-docs:docs:review plan.md"}}) + "\n")
-        proc.stdin.flush()
-        for line in proc.stdout:
-            event = json.loads(line)
-            events.append(event)
-            if event.get("type") == "result":
-                if case == "launch-only":
-                    proc.kill()  # Judge the turn that only saw receipts.
-                elif case == "late-notice" and (
-                        event.get("result") or "").startswith(REPORT):
-                    continue  # Wait for the turn that the late notice starts.
-                elif legacy or (event.get("result") or "").startswith((REPORT, REPEAT)):
-                    proc.stdin.close()
-                    if legacy:
-                        proc.kill()
-        code = proc.wait(timeout=15)
-    finally:
-        timer.cancel()
-        proc.kill()
-        proc.wait()
-    return code, events
-
-
 def run(source, case, archive=None):
     source = Path(source).resolve()
-    command = source / "commands/docs/review.md"
-    legacy = "TaskOutput" in command.read_text()
     with tempfile.TemporaryDirectory(prefix="docs-review-") as folder:
         root = Path(folder)
         for name in ("home", "tmp", "caller"):
             (root / name).mkdir()
         plugin, caller = root / "yellow-docs", root / "caller"
         shutil.copytree(source, plugin)
+        command = plugin / "commands/docs/review.md"
+        legacy = check_command(command.read_text())
         manifest = plugin / ".claude-plugin/plugin.json"
         data = json.loads(manifest.read_text())
         data.pop("dependencies", None)
@@ -500,6 +456,8 @@ def run(source, case, archive=None):
                  or all(stopped(lead[-1]["messages"], name) for name in expected[2]))
             and sum(row["notices"].values(), []).count("failed") >= TIMER_FAILURES.get(case, 0)
             and (case != "deadline-batch" or 2 in row["batches"])
+            # The timer still runs here, so the command's own TaskStop must work.
+            and (case != "in-order" or stopped(lead[-1]["messages"], "timer"))
             and sorted(p.name for p in caller.iterdir()) == before)
         if archive:
             archive.mkdir(parents=True, exist_ok=True)

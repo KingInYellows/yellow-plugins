@@ -2,8 +2,8 @@
 # session-start.sh — Initialize ruvector session and load past learnings
 # NOTE: SessionStart hooks run in parallel across plugins. This hook must be independent.
 # Receives hook input as JSON on stdin. Must complete within 6 seconds.
-# Injects the semantic recall a background job saved at the previous session
-# start, then starts the next one (no model load on the critical path).
+# Injects the last successful semantic recall, then starts the next one
+# in the background (no model load on the critical path).
 set -uo pipefail
 # Note: -e omitted intentionally — hook must output allow JSON on all paths
 
@@ -28,27 +28,48 @@ CWD=$(printf '%s' "$INPUT" | jq -r '.cwd // ""' 2>/dev/null) || CWD=""
 PROJECT_DIR=$(ruvector_resolve_root "${CWD:-${CLAUDE_PROJECT_DIR:-$PWD}}")
 RUVECTOR_DIR="${PROJECT_DIR}/.ruvector"
 
+recall_identity_warning() {
+  printf '%s\n' '[ruvector] store identity unavailable, skipping cached recall and refresh' >&2
+}
+
+# A project-local TMPDIR can stall before the timer even starts. Use the
+# watcher's normal fallback here without changing the CLI environment.
+_RUVECTOR_WATCH_DIR=/tmp
+
 # Worktree store-heal: a linked worktree whose .ruvector is missing gets a
 # symlink to the main checkout's store (see ruvector_heal_store). The MCP
 # launcher (scripts/start-ruvector.sh) runs the same heal before the server
 # starts, so this is a second chance for worktrees created mid-session.
-ruvector_heal_store "$PROJECT_DIR"
-
-# Exit silently if ruvector is not initialized in this project
-if [ ! -d "$RUVECTOR_DIR" ]; then
+# Keep the link operation itself outside the watchdog. A missing store
+# stays quiet. On an inconclusive check, avoid touching the store again.
+ruvector_heal_store "$PROJECT_DIR" "$RUVECTOR_RECALL_KEY_BUDGET" || {
+  recall_identity_warning
   json_exit
-fi
+}
+ruvector_store_test "$RUVECTOR_RECALL_KEY_BUDGET" -d "$RUVECTOR_DIR" || {
+  if [ "$?" -ne 1 ]; then recall_identity_warning; fi
+  json_exit
+}
 
 # Drop co-edit session state older than 7 days (lib/coedit.sh).
 # shellcheck source=lib/coedit.sh
 . "$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/coedit.sh"
-coedit_prune_sessions "$PROJECT_DIR"
+# Use the same validated physical path for the sweep and the first key.
+# Missing or rejected stores stay quiet. A timed-out probe is diagnostic.
+STORE_DIR=$(coedit_session_store "$PROJECT_DIR" "$RUVECTOR_RECALL_KEY_BUDGET") || {
+  if [ "$?" -eq 124 ]; then
+    # The project root and provenance file may be on the same stalled mount.
+    recall_identity_warning
+    json_exit
+  fi
+  STORE_DIR=""
+}
 # ruvector picks its store from process.cwd(); run every CLI call from the
 # root so a subdirectory session reads <root>/.ruvector.
 cd "$PROJECT_DIR" 2>/dev/null || json_exit "cannot cd to project root; skipping session-start"
 
-# Budget inside the 6s SessionStart watchdog: a 0.2s provenance parse and a
-# 0.2s cache read, each with a --kill-after=0.1 escalation. The semantic
+# Budget inside the 6s SessionStart watchdog: 0.2s each for provenance,
+# each recall key utility and the cache read. The semantic
 # recall runs in a detached job (below), never on this path. See
 # ruvector_probe_timeout for why BusyBox/non-GNU timeout is skipped; without
 # one (stock macOS), run_budgeted bounds every call with its portable
@@ -125,10 +146,8 @@ finish() {
 # --- Recall: read last session's prefetch, refresh it in the background ---
 # A semantic recall loads the ONNX model (1.2-2.1s warm), which would set the
 # floor for every session start (SessionStart budget: p95 500ms). The hook
-# instead injects the recall a background job saved at the previous session
-# start (in the plugin data dir, see recall_paths) and starts a new one for the next
-# session. The query is fixed, so the saved results are one session old at
-# most; a project's first session after the upgrade gets none.
+# instead injects the last successful refresh (in the plugin data dir, see
+# recall_paths). A failed or skipped refresh can leave an older result.
 RECALL_QUERY="recent mistakes, fixes, and useful patterns for this project"
 # Results scoring under this (cosine, onnx-minilm) are noise for the fixed
 # query and are dropped; nothing is injected when none pass.
@@ -142,10 +161,6 @@ RECALL_MAX_BYTES=1500
 RECALL_REFRESH_SECS="${RUVECTOR_RECALL_REFRESH_SECS:-30}"
 case "$RECALL_REFRESH_SECS" in ''|*[!0-9]*) RECALL_REFRESH_SECS=30 ;; esac
 
-# The physical store dir as coedit validates it (a worktree's symlinked
-# .ruvector must resolve to the main checkout's store).
-STORE_DIR=$(coedit_store_dir "$PROJECT_DIR") || STORE_DIR=""
-
 # Keep the cache and refresh stamp in the validated plugin data directory.
 # Worktree artifacts would trip yellow-review's ignored-file guard. Both names
 # include the physical store's identity so replacing it starts a fresh cache.
@@ -158,7 +173,10 @@ recall_paths() {
   : "${CLAUDE_PLUGIN_ROOT:=$RUVECTOR_PLUGIN_ROOT}"
   export CLAUDE_PLUGIN_ROOT
   yellow_ruvector_validate_paths --data-only >/dev/null 2>&1 || return 1
-  key=$(ruvector_recall_key "$STORE_DIR") || return 1
+  key=$(ruvector_recall_key "$STORE_DIR" .ruvector 2>/dev/null) || {
+    recall_identity_warning
+    return 1
+  }
   RECALL_DIR="${RUVECTOR_DATA}/recall"
   RECALL_CACHE="${RECALL_DIR}/${key}.json"
   RECALL_STAMP="${RECALL_DIR}/${key}.refresh"
@@ -218,8 +236,48 @@ refresh_due() {
   [ -f "$RECALL_STAMP" ] || return 0
   coedit_older_than "$(coedit_mtime "$RECALL_STAMP")" "$RECALL_REFRESH_GAP"
 }
+recall_key_matches() {
+  local key
+  key=$(ruvector_recall_key "$STORE_DIR" .ruvector) || return 1
+  [ "$RECALL_CACHE" = "$RECALL_DIR/$key.json" ]
+}
+recall_snapshot() {
+  local parent="${STORE_DIR%/*}"
+  set -- "$STORE_DIR" "${parent:-/}"
+  if [ -L .ruvector ]; then
+    ruvector_recall_path_matches "$STORE_DIR" .ruvector direct || return 1
+    # An absolute link can be redirected by moving any directory above
+    # its target. Include the whole path in the same bounded stat call.
+    set -- "$@" .ruvector
+    while [[ "$parent" == /*/* ]]; do
+      parent=${parent%/*}
+      set -- "$@" "$parent"
+    done
+  fi
+  ruvector_recall_stat change "$@"
+}
+recall_snapshot_matches() {
+  local -a original current
+  local i old new
+  # The validated records contain no pipes. Compare the store and its
+  # parent first, then the optional link and the target's ancestors.
+  IFS='|' read -r -a original <<< "${1//$'\n'/|}" || return 1
+  IFS='|' read -r -a current <<< "${2//$'\n'/|}" || return 1
+  [ "${#original[@]}" -eq "${#current[@]}" ] && [ "${#original[@]}" -ge 2 ] || return 1
+  # A store rename can change both the directory and its parent.
+  [ "${original[0]}" = "${current[0]}" ] || [ "${original[1]}" = "${current[1]}" ] || return 1
+  for ((i = 0; i < ${#original[@]}; i++)); do
+    old=${original[i]} new=${current[i]}
+    [ "$old" != "$new" ] || continue
+    [ "$i" -ne 2 ] || return 1 # The worktree link itself must not change.
+    # Ordinary entry writes can also affect shared ancestors such as /tmp.
+    # A move can change just ctime while leaving mtime unchanged.
+    [ "${old%%:*}" = "${new%%:*}" ] && [ "${old##*,}" != "${new##*,}" ] || return 1
+  done
+  return 0
+}
 if [ -n "$RECALL_CACHE" ] && [ ! -L "$RECALL_DIR" ] && mkdir -p "$RECALL_DIR" 2>/dev/null \
-   && refresh_due && ruvector_resolve_bin \
+   && ruvector_recall_path_matches "$STORE_DIR" .ruvector direct && refresh_due && ruvector_resolve_bin \
    && { [ -n "${RUVECTOR_BIN:-}" ] || ruvector_hash_selected || yellow_ruvector_model_cached; } \
    && date +%s | coedit_write_atomic "$RECALL_STAMP"; then
   # Detached: the hook prints its JSON without waiting. `hooks recall` does
@@ -227,13 +285,24 @@ if [ -n "$RECALL_CACHE" ] && [ ! -L "$RECALL_DIR" ] && mkdir -p "$RECALL_DIR" 2>
   # the cache, reduced to the fields read above, through coedit's atomic
   # write (temp file + rename, never through a symlink). Two sessions
   # starting together each refresh; the last rename wins.
-  ( out=$(run_budgeted "$RECALL_REFRESH_SECS" "${RUVECTOR_CMD[@]}" hooks recall --top-k 5 "$RECALL_QUERY" 2>/dev/null) || exit 0
+  (
+    # A checkout-root TMPDIR would make every watchdog change the
+    # observed parent between snapshots, even on an ordinary store write.
+    _RUVECTOR_WATCH_DIR=$RECALL_DIR
+    # A rename and restore can leave the same key. Compare change times
+    # across this read only, since normal writes can also change them.
+    before=$(recall_snapshot) || exit 0
+    recall_key_matches || exit 0
+    out=$(run_budgeted "$RECALL_REFRESH_SECS" "${RUVECTOR_CMD[@]}" hooks recall --top-k 5 "$RECALL_QUERY" 2>/dev/null) || exit 0
     out=$(printf '%s' "$out" | jq -c '
       if type == "object" and (.results | type) == "array"
       then {version: 1, results: [.results[] | select(type == "object")
             | {type, content, score}]}
       else error("not a recall") end' 2>/dev/null) || exit 0
     [ -n "$out" ] || exit 0
+    recall_key_matches || exit 0
+    after=$(recall_snapshot) || exit 0
+    recall_snapshot_matches "$before" "$after" || exit 0
     printf '%s\n' "$out" | coedit_write_atomic "$RECALL_CACHE"
   ) </dev/null >/dev/null 2>&1 &
   # Lease the install for the job, so a prune cannot remove it mid-recall.

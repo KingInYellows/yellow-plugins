@@ -26,7 +26,7 @@ REPORTED = "correctly reported"
 BELOW = "emitted below threshold"
 VOTE = "lost at vote or limit"
 MATCHING = "suppressed by matching"
-ABSENT = "absent hunter evidence"
+ABSENT = "absent from saved reply"
 UNKNOWN = "unobservable"
 STAGES = (REPORTED, BELOW, VOTE, MATCHING, ABSENT, UNKNOWN)
 
@@ -85,54 +85,62 @@ def receipt(source, entry, note):
             "title": entry.get("title"), "note": note}
 
 
-def attribute_raw(golden, wf, file_lines, source):
+def attribute_raw(golden, wf, file_lines, source, others=()):
     """(stage, receipts) for one golden entry of a complete workflow result.
-    findings plus dropped hold every finding a hunter returned, so an entry
-    that is in neither was never emitted by a hunter that ran."""
-    located, unsure, voted, late, nearby, maybe_hit = {}, [], [], [], [], []
+    others holds the case's remaining golden entries.
+    The saved reply may omit findings or drops from the original run."""
+    located, unsure, voted, late, nearby, uncertain_important = {}, [], [], [], [], []
     for i, f in enumerate(wf["findings"]):
         where = "%s findings[%d]" % (source, i)
         if rg.finding_matches(golden, f, file_lines):
             return REPORTED, [receipt(where, f, "Important, %s" % f.get("id"))]
-        if file_lines is None and rg.finding_matches(golden, f, 1):
+        if file_lines is None and rg.finding_matches(golden, f, golden["line"]):
             # Past the end counts as a hit, and only the worktree gives the length.
-            maybe_hit.append(receipt(where, f, "file length unknown, so this may be a hit"))
+            uncertain_important.append(receipt(where, f, "file length unknown, so this may be a hit"))
+            continue
         if not same_file(golden, f):
             continue
         if text_matches(golden, f):
             if in_window(golden, f, file_lines) and rg.is_important(f):
                 # Shown at the threshold, but the grader did not accept its location.
-                maybe_hit.append(receipt(where, f, "Important, but the grader rejects its path or line"))
+                uncertain_important.append(receipt(where, f, "Important, but the grader rejects its path or line"))
             elif in_window(golden, f, file_lines):
                 located.setdefault(BELOW, []).append(
                     receipt(where, f, "%s, %s" % (f.get("severity"), f.get("display"))))
             else:
                 unsure.append(receipt(where, f, "matches the text outside the line window"))
-                if file_lines is None and in_window(golden, f, golden["line"]):
+                if any(rg.finding_matches(o, f) for o in others):
+                    pass  # Located at another entry, so it is no copy of this one.
+                elif rg.is_important(f):
+                    uncertain_important.append(unsure[-1])
+                elif file_lines is None and in_window(golden, f, golden["line"]):
                     late.append(unsure[-1])
         elif in_window(golden, f, file_lines):
             nearby.append(receipt(where, f, "nearby, but the text does not match"))
-    if maybe_hit:
-        return UNKNOWN, maybe_hit
+    if uncertain_important:
+        return UNKNOWN, uncertain_important
     drops = wf.get("dropped")
     if not isinstance(drops, list) or not all(isinstance(d, dict) for d in drops):
         drops = None
     for i, d in enumerate(drops or []):
-        where, reason = "%s dropped[%d]" % (source, i), str(d.get("reason") or "")
-        if lost_details(golden, d):
-            unsure.append(receipt(where, d, reason))
-            continue
-        if not same_file(golden, d):
+        where, reason = "%s dropped[%d]" % (source, i), str(d.get("reason") or "").strip()
+        incomplete = lost_details(golden, d)
+        if not incomplete and not same_file(golden, d):
             continue
         stage = dropped_stage(reason)
-        if text_matches(golden, d) and in_window(golden, d, file_lines) and stage:
+        if not incomplete and stage and text_matches(golden, d) and in_window(golden, d, file_lines):
             located.setdefault(stage, []).append(receipt(where, d, reason))
-        elif (in_window(golden, d, file_lines) or text_matches(golden, d)
+        elif (incomplete or in_window(golden, d, file_lines) or text_matches(golden, d)
               or (file_lines is None and in_window(golden, d, golden["line"]))):
             # dropped[] keeps no suggested_fix, so the title alone cannot rule it out,
             # and with an unknown file length neither can a later line.
-            unsure.append(receipt(where, d, reason))
-            if stage == VOTE:
+            unsure.append(receipt(where, d, reason or "missing drop reason"))
+            # A surviving line can still rule out a drop whose file is missing.
+            line = d.get("line")
+            elsewhere = (incomplete and isinstance(line, int) and line
+                         and not in_window(golden, d, file_lines)
+                         and not (file_lines is None and line > golden["line"]))
+            if (stage == VOTE or not reason) and not elsewhere:
                 voted.append(unsure[-1])
     if late and BELOW not in located:
         return UNKNOWN, late  # a Nit past an unknown end may be the furthest copy
@@ -153,7 +161,7 @@ def attribute_raw(golden, wf, file_lines, source):
     skipped = wf["coverage"].get("skipped")
     if not isinstance(skipped, list) or not all(isinstance(name, str) for name in skipped):
         skipped = []  # The grader does not check this optional field.
-    note = "no matching finding from %d hunters" % len(wf["coverage"]["ran"])
+    note = "no matching finding in the saved reply for %d hunters" % len(wf["coverage"]["ran"])
     return ABSENT, [receipt(source, {"file": golden["file"], "line": golden["line"]},
                             note + (", skipped: %s" % ", ".join(skipped) if skipped else ""))] + nearby
 
@@ -192,7 +200,9 @@ def from_work(work):
             if why:
                 stage, receipts = UNKNOWN, [receipt(source, g, why)]
             else:
-                stage, receipts = attribute_raw(g, saved["workflow"], n, source)
+                stage, receipts = attribute_raw(
+                    g, saved["workflow"], n, source,
+                    others=item["golden"][:i] + item["golden"][i + 1:])
             out.append(sheet_entry(rid, i, g, stage, receipts, file_length=length_note(n)))
     return out
 
@@ -282,7 +292,7 @@ def worksheet(entries):
     misses = len(entries) - counts[REPORTED]
     return {"golden_total": len(entries), "counts": counts,
             # A worksheet that cannot place a single miss supports no conclusion.
-            "distinguishes_losses": misses == 0 or counts[UNKNOWN] < misses,
+            "distinguishes_losses": misses == 0 or counts[UNKNOWN] + counts[ABSENT] < misses,
             "entries": entries}
 
 

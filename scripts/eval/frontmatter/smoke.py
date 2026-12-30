@@ -525,8 +525,14 @@ def run(base, server):
     git_env = init_isolated_repo(base, work)
     env = build_claude_env(base, server, git_env)
     cli = make_cli(work, env, server.key)
+    version = cli(["--version"]).strip()
+    print(version, flush=True)
+    match = re.match(r"(\d+)\.(\d+)\.(\d+)(?:\s|$)", version)
+    if not match:
+        sys.exit("Cannot read the Claude Code version. This probe requires 2.1.355 or newer.")
+    if tuple(map(int, match.groups())) < (2, 1, 355):
+        sys.exit(f"Claude Code {match[0].strip()} is older than the 2.1.355 smoke baseline.")
     turn = make_turn(cli, server)
-    print(cli(["--version"]).strip(), flush=True)
     command_rows = install_fixture(base, cli)
     _run_agent_cases(server, turn)
     server.agent = None

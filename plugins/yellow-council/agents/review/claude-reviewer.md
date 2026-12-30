@@ -1,6 +1,7 @@
 ---
 name: claude-reviewer
-description: "In-process council reviewer that analyzes the council pack with pure reasoning — no CLI subprocess. Spawned by /council via the Agent tool. Returns the shared 6-key contract (verdict / confidence / summary / fenced_output_path / findings block)."
+# prettier-ignore
+description: "Assess a /council pack in process without a CLI and return the shared six-key verdict."
 model: inherit
 tools:
   - Read

@@ -1,6 +1,7 @@
 ---
 name: linear:triage
-description: "Review and assign incoming Linear issues. Use when user says \"triage issues\", \"assign incoming tickets\", \"what needs triage\", or \"review new issues\"."
+# prettier-ignore
+description: "Review and assign incoming Linear tickets in the triage queue."
 argument-hint: '[filter query]'
 allowed-tools:
   - Bash

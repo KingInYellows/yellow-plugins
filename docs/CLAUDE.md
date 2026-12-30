@@ -110,7 +110,8 @@ session keeps its loaded version until then.
 authoring pattern is **in-PR co-shipped** — while on a feature branch with
 an open draft PR, run `/flow:compound --in-pr` and the
 `knowledge-compounder` agent will draft both the solution doc and the
-MEMORY.md index line from the PR body and commits. CI gates new docs on
+MEMORY.md index line from the PR body and commits. The command asks you
+to approve the preview before writing. CI gates new docs on
 exact-slug uniqueness (`ERROR-SOL-001`) and required frontmatter
 (`ERROR-SOL-002`) via `scripts/validate-solutions.js`, wired into
 `pnpm validate:schemas`. Full policy, skip criteria, and CI behavior in
