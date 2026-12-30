@@ -1,6 +1,7 @@
 ---
 name: library-context
-description: "Use when an agent needs official library docs, API examples, or migration guides. Canonical fallback chain: context7 → EXA → WebSearch. Preloaded by within-plugin agents; inlined verbatim by cross-plugin consumers."
+# prettier-ignore
+description: "Use when looking up library docs, API examples or migrations. Try context7, EXA, then WebSearch."
 user-invocable: true
 ---
 
