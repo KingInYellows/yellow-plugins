@@ -684,6 +684,39 @@ describe('committed-steps (CLAUDE-384)', () => {
     }
   );
 
+  it('preserves a configured legacy trailer with a colon inside its value', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    sh('git', ['config', 'trailer.separators', 'W%']);
+    sh('git', ['config', 'trailer.link.key', 'Refs']);
+    for (const [index, key] of ['Refs', 'link', 'Other'].entries()) {
+      commit(
+        `feat: task\n\nflow-work-step: ${PLAN}#${index + 1}\n${key}Wissue:42\nMore detail.`,
+        `file-${index}`
+      );
+    }
+    const format = '--format=%(trailers:key=Flow-Work-Step,valueonly)';
+    const native = sh('git', ['-c', 'trailer.separators=:W%', 'log', format]);
+    expect(native.trim().split(/\n+/)).toEqual([`${PLAN}#2`, `${PLAN}#1`]);
+    expect(cli(['committed-steps', '--plan', PLAN])).toMatchObject({
+      status: 'OK',
+      steps: [1, 2],
+    });
+  });
+
+  it('recognizes the output key of an empty trailer subsection', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    sh('git', ['config', 'trailer..key', 'Refs']);
+    commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1`, 'a');
+    commit(
+      `feat: task\n\nFlow-Work-Step: ${PLAN}#2\nRefs: issue\nMore detail.`,
+      'b'
+    );
+    expect(cli(['committed-steps', '--plan', PLAN])).toMatchObject({
+      status: 'OK',
+      steps: [1, 2],
+    });
+  });
+
   it('keeps literal keys in mixed trailer blocks without invoking configured helpers', () => {
     sh('git', ['switch', '-qc', 'feat/x']);
     commit(

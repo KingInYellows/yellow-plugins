@@ -70,14 +70,17 @@ In this case the reader selects messages containing the key and normalizes
 legacy delimiters in memory. This includes an attribution such as
 `Reviewed-byW A <a@example.invalid>`. Converting only the step would leave an
 unrecognized line beside it and Git could reject the whole paragraph. The reader
-preserves colon keys and leaves indented continuations alone. When a comment
-marker is configured, `git stripspace --comment-lines` on one blank line gives
-the active marker, including any carriage return. Leave matching lines intact.
-Turning `NoteW retained` into `Note: retained` can otherwise give a paragraph of
-prose enough trailers to count a step. Conversely, replacing a legacy delimiter
-with a colon can turn a real step into a comment. In that case, insert a space
-before the colon or use the space alone if it is already a separator. The reader
-passes each message to
+leaves indented continuations and literal step keys alone. With `Refs`
+configured, `RefsWissue:42` uses the legacy delimiter and the colon belongs to
+the value. Use the configured name or output key for that check. Even an empty
+`[trailer ""]` subsection can supply an output key. When a comment marker is
+configured, `git stripspace --comment-lines` on one blank line gives the active
+marker, including any carriage return. Leave matching lines intact. Turning
+`NoteW retained` into `Note: retained` can otherwise give a paragraph of prose
+enough trailers to count a step. Conversely, replacing a legacy delimiter with a
+colon can turn a real step into a comment. In that case, insert a space before
+the colon or use the space alone if it is already a separator. The reader passes
+each message to
 [`git interpret-trailers --parse --no-divider`](https://git-scm.com/docs/git-interpret-trailers)
 so Git evaluates the whole block, including attribution and continuation lines.
 A failed read or parse stops recovery without returning partial results. A
