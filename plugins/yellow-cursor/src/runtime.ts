@@ -422,10 +422,7 @@ export async function delegate(
   await withStateLock(deps.stateFilePath, async () => {
     const readResult = await readIndex(deps.stateFilePath);
     throwIfQuarantined(readResult);
-    const existing = findByIdempotencyKey(
-      readResult.index,
-      idempotencyKey
-    );
+    const existing = findByIdempotencyKey(readResult.index, idempotencyKey);
     if (existing && !isTerminalStatus(existing.status)) {
       throwAppError(
         'CURSOR_DUPLICATE_LAUNCH',
@@ -443,10 +440,7 @@ export async function delegate(
   await withStateLock(deps.stateFilePath, async () => {
     const readResult = await readIndex(deps.stateFilePath);
     throwIfQuarantined(readResult);
-    const existing = findByIdempotencyKey(
-      readResult.index,
-      idempotencyKey
-    );
+    const existing = findByIdempotencyKey(readResult.index, idempotencyKey);
     if (existing && !isTerminalStatus(existing.status)) {
       throwAppError(
         'CURSOR_DUPLICATE_LAUNCH',
@@ -732,11 +726,15 @@ export async function status(
   // A send whose agent could not be named left a record without this agent ID.
   // Find it by key, or the write below would replace its run and request IDs.
   const agentKey = info.metadata['yellowIdempotencyKey'];
+  const keyRecord =
+    agentKey !== undefined ? findByIdempotencyKey(index, agentKey) : undefined;
+  // A pending launch may still be writing its own record, or may have failed to
+  // save its IDs. Only an explicit reconcile may replace it.
   const localRecord =
     findByAgentId(index, agentId) ??
-    (agentKey !== undefined
-      ? findByIdempotencyKey(index, agentKey)
-      : undefined);
+    (keyRecord?.status === 'pending-launch' && !args.reconcile
+      ? undefined
+      : keyRecord);
   const idempotencyKey = localRecord?.idempotencyKey ?? agentKey;
   let drift: boolean | undefined;
 

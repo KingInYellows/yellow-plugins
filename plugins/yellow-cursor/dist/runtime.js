@@ -478,10 +478,13 @@ async function status(deps, args) {
     // A send whose agent could not be named left a record without this agent ID.
     // Find it by key, or the write below would replace its run and request IDs.
     const agentKey = info.metadata['yellowIdempotencyKey'];
+    const keyRecord = agentKey !== undefined ? (0, state_js_1.findByIdempotencyKey)(index, agentKey) : undefined;
+    // A pending launch may still be writing its own record, or may have failed to
+    // save its IDs. Only an explicit reconcile may replace it.
     const localRecord = (0, state_js_1.findByAgentId)(index, agentId) ??
-        (agentKey !== undefined
-            ? (0, state_js_1.findByIdempotencyKey)(index, agentKey)
-            : undefined);
+        (keyRecord?.status === 'pending-launch' && !args.reconcile
+            ? undefined
+            : keyRecord);
     const idempotencyKey = localRecord?.idempotencyKey ?? agentKey;
     let drift;
     if ((args.reconcile || localRecord !== undefined) &&

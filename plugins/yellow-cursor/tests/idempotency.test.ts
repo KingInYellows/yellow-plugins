@@ -293,8 +293,30 @@ describe('unknown-outcome marking', () => {
         recoveryAction: expect.stringContaining('local'),
       },
     });
+    const before = await readIndex(deps.stateFilePath);
+    expect(before.index['fixed-key']?.status).toBe('pending-launch');
+
+    // A plain read must not release the key. Only a reconcile may.
+    adapter.getAgentImpl = async () => ({
+      agentId: 'bc-deadbeef-0002',
+      name: '',
+      summary: '',
+      archived: false,
+      metadata: { yellowIdempotencyKey: 'fixed-key' },
+      status: 'finished',
+    });
+    const read = { agentId: 'bc-deadbeef-0002', reconcile: false };
+    await status(deps, read);
+    expect(await readIndex(deps.stateFilePath)).toEqual(before);
+    await expect(delegate(deps, baseArgs())).rejects.toMatchObject({
+      appError: { code: 'CURSOR_DUPLICATE_LAUNCH' },
+    });
+    await status(deps, { ...read, reconcile: true });
     const { index } = await readIndex(deps.stateFilePath);
-    expect(index['fixed-key']?.status).toBe('pending-launch');
+    expect(index['fixed-key']).toMatchObject({
+      agentId: 'bc-deadbeef-0002',
+      status: 'finished',
+    });
   });
 
   it('reports the confirmed follow-up even if the index cannot be updated', async () => {
