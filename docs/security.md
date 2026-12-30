@@ -1716,6 +1716,12 @@ include prompt injection defenses:
 
 ## Local npm Dependencies
 
+Morph and RuVector keep their install lock directories in place during
+stale recovery. This prevents another installer from entering while a
+waiter checks ownership. The prewarm hooks transfer ownership through a
+checked open PID file. Cleanup checks the owner inside the directory it
+will modify. RuVector applies the same rules to its model cache lock.
+
 ### yellow-morph
 
 The installer runs `npm ci` with an environment allowlist. It forwards HOME,

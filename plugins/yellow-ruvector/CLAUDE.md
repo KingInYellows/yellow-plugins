@@ -169,8 +169,13 @@ progress.
 
 - `prewarm.sh` (SessionStart, 5s) — installs the pinned ruvector and
   downloads the ONNX model in a detached background job under the install
-  lock (yellow-morph's prewarm pattern). Purely an optimization: the MCP
-  launcher installs synchronously when needed.
+  lock. Install and model locks retain their directory names throughout
+  stale recovery. On filesystems without hard links, a writer and a waiter
+  reclaiming an empty PID compete to create `.decision` exclusively.
+  An ownerless lock keeps a live claimant's process-start stamp. The hook
+  transfers ownership through a pinned PID file. The MCP launcher installs
+  synchronously if the handoff fails. The model download also waits for a
+  successful handoff and skips the cache if the lock has changed.
 - `session-start.sh` (SessionStart, 6s; ~60–90ms) — injects the recall a
   detached job saved at the last successful refresh for this store
   (`<plugin data>/recall/<key>.json`, never in the worktree; keyed by physical

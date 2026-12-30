@@ -52,6 +52,10 @@ with ruvector, cost/credit details, and privacy notes.
   shell `MORPH_API_KEY` export is accepted as a fallback.
 - **Network access** to api.morphllm.com (port 443)
 
+Background setup and the launcher share an install lock. On timeout,
+check the reported PID file and retry once the installer exits. Removing
+a live lock can let two installers overwrite the same dependencies.
+
 Behind a proxy, the installer forwards the uppercase and lowercase forms of
 `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, and `NO_PROXY`. For a custom CA,
 set `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, or `npm_config_cafile`.

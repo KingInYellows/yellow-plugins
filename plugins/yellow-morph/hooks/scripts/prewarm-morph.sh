@@ -96,6 +96,7 @@ fi
     [ "$tries" -le 600 ] || exit 0
     sleep 0.1
   done
+  _YELLOW_MORPH_LOCK_OWNER=$me
   trap 'yellow_morph_release_install_lock' INT TERM
   if ! yellow_morph_do_install; then
     yellow_morph_cleanup_failed_install
@@ -104,13 +105,16 @@ fi
 sub_pid=$!
 disown
 
-# acquire_install_lock wrote $$ (parent's PID) to the lock's pid file; the
-# parent is about to exit. Overwrite with $! (the subshell's PID, captured
-# in the parent — works on bash 3.2 unlike $BASHPID) so any concurrent
-# stale-lock check sees a live owner. Only while the lock is still this one: the
-# child keeps it until this process has ended.
-if [ "$(yellow_morph_inode "${CLAUDE_PLUGIN_DATA}/.install.lock/pid")" = "$_YELLOW_MORPH_LOCK_INODE" ]; then
-  printf '%s' "$sub_pid" > "${CLAUDE_PLUGIN_DATA}/.install.lock/pid" 2>/dev/null || true
-fi
+# Pin the file before checking its identity. A replacement between the
+# check and the write must never receive this child's pid. Pad with newlines
+# (stripped by command substitution) so a shorter pid overwrites all digits
+# without truncating the file, even when the pid counter wraps.
+(
+  cd -- "${CLAUDE_PLUGIN_DATA}/.install.lock" || exit 1
+  [ ! -L pid ] && [ -f pid ] && exec 3<> pid || exit 1
+  [ "$(yellow_morph_inode pid)" = "$_YELLOW_MORPH_LOCK_INODE" ] &&
+    [ pid -ef /dev/fd/3 ] && [ "$(cat pid)" = "$$" ] &&
+    printf '%s\n\n\n\n\n\n\n\n\n\n' "$sub_pid" >&3
+) 2>/dev/null || :
 
 json_exit

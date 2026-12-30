@@ -101,10 +101,10 @@ yellow_morph_lock_id() {
 # `sh -C` is an O_EXCL open in every shell (zsh's CLOBBER_EMPTY would not be).
 # Returns 1 when another caller holds the lock, 2 when the pid could not be
 # written (full disk). On success _YELLOW_MORPH_LOCK_INODE names the pid file for
-# the release. It is read before the link, because a waiter can have the lock
-# aside right after it.
+# the release. Never publish a claim without that identity.
 yellow_morph_claim_pid() {
   local tmp="$1.pid.$$" inode
+  _YELLOW_MORPH_LOCK_OWNER=$$
   # Created anew, so that the write never goes through a link left at that name.
   rm -f -- "$tmp" 2>/dev/null
   # shellcheck disable=SC2016 # The child expands its arguments.
@@ -112,25 +112,27 @@ yellow_morph_claim_pid() {
     rm -f -- "$tmp" 2>/dev/null
     return 2
   fi
-  inode=$(yellow_morph_inode "$tmp")
+  if ! inode=$(yellow_morph_inode "$tmp") || [ -z "$inode" ]; then
+    rm -f -- "$tmp" 2>/dev/null
+    return 2
+  fi
   if command ln -- "$tmp" "$1/pid" 2>/dev/null; then
     _YELLOW_MORPH_LOCK_INODE="$inode"
     rm -f -- "$tmp" 2>/dev/null
     return 0
   fi
   rm -f -- "$tmp" 2>/dev/null
-  # The child reads the inode from inside the directory and writes through the
-  # open file, so both still work while a waiter has the lock aside. No pid in
-  # there means that the name was another directory by then: give up the claim.
+  # In the fallback, both the writer after writing and a reaper after
+  # reading an empty pid must create .decision exclusively. If a reaper
+  # already finished, the open file no longer names the pid in this lock.
   # shellcheck disable=SC2016 # The child expands its arguments.
   inode=$(command sh -C -c '
     cd -- "$1" || exit 1
-    exec 3> "$1/pid" || exit 1
+    exec 3> pid || exit 1
     stat -c "%i" pid 2>/dev/null || stat -f "%i" pid 2>/dev/null \
-      || { [ "$1/pid" -ef /dev/fd/3 ] && rm -f -- "$1/pid"; exit 1; }
+      || { [ pid -ef /dev/fd/3 ] && rm -f -- pid; exit 1; }
     printf "%s" "$2" >&3 || { rm -f pid; exit 3; }
-    # A waiter that saw the pid empty for a second has reaped this lock.
-    [ -e pid ] || exit 1
+    [ pid -ef /dev/fd/3 ] && ( : > .decision ) && [ pid -ef /dev/fd/3 ] && [ . -ef "$1" ] || exit 1
   ' sh "$1" "$$" 2>/dev/null) || {
     # dash ends a failed exec with 2, so 3 is the write.
     [ $? -eq 3 ] && return 2
@@ -139,31 +141,10 @@ yellow_morph_claim_pid() {
   _YELLOW_MORPH_LOCK_INODE="$inode"
 }
 
-# yellow_morph_restore_lock <aside-dir> <lock-dir> — put a wrongly moved lock back.
-# Returns 1 when it is not put back: another caller has the name by now, or
-# nobody holds the moved lock. A plain mv would then move
-# the directory inside that caller's lock, so GNU `mv -T` is tried first, and
-# without it a nested copy is removed again.
-yellow_morph_restore_lock() {
-  # With no pid, its maker was still claiming it and fails to now. Put back, it
-  # would be a lock that nobody holds and that is never reclaimed.
-  [ -e "$1/pid" ] || return 1
-  [ ! -e "$2" ] && [ ! -L "$2" ] || return 1
-  command mv -T -- "$1" "$2" 2>/dev/null && return 0
-  [ ! -e "$2" ] || return 1
-  command mv -- "$1" "$2" 2>/dev/null || return 1
-  [ -e "$2/${1##*/}" ] || return 0
-  rm -rf -- "$2/${1##*/}" 2>/dev/null
-  return 1
-}
-
-# yellow_morph_clear_stale_lock <lock-dir> <id> — remove the lock judged stale,
-# but not one that another caller has taken since <id> was read. The lock is
-# renamed aside, checked again, and put back if it changed hands in between.
-# One caller at a time clears a given holding, under a marker file. Without it,
-# a second caller that judged the same holding stale could move the lock that the
-# first one has taken since, and a third could take the free name meanwhile. A
-# marker older than a minute was left by a caller that was killed.
+# yellow_morph_clear_stale_lock <lock-dir> <id> — remove the stale holding
+# without ever freeing the name for a third installer during recovery.
+# One caller at a time clears a given holding, under a marker file.
+# A marker older than a minute was left by a caller that was killed.
 # Returns 1 when it left the lock in place.
 yellow_morph_clear_stale_lock() {
   local marker="$1.reclaim.${2##*@}" rc=0
@@ -184,17 +165,25 @@ yellow_morph_clear_stale_lock() {
 # _yellow_morph_clear_marked_lock <lock-dir> <id> — the clear itself, for the
 # caller that holds the marker.
 _yellow_morph_clear_marked_lock() {
-  local gone="$1.drop.$$"
-  [ "$(yellow_morph_lock_id "$1")" = "$2" ] || return 1
-  rm -rf -- "$gone" 2>/dev/null
-  command mv -- "$1" "$gone" 2>/dev/null || return 0
-  if [ "$(yellow_morph_lock_id "$gone")" != "$2" ] \
-     && yellow_morph_restore_lock "$gone" "$1"; then
-    return 1
-  fi
-  rm -f -- "$gone/pid" 2>/dev/null
-  rmdir -- "$gone" 2>/dev/null
-  return 0
+  local owner
+  (
+    cd -- "$1" || exit 1
+    [ "$(yellow_morph_lock_id .)" = "$2" ] || exit 1
+    if [ -f pid ]; then
+      exec 4< pid || exit 1
+      owner=$(cat <&4) && [ "$owner" = "${2%@*}" ] || exit 1
+      # A decision already beside a still-empty pid belongs to an
+      # interrupted reaper. A successful writer always wrote first.
+      if [ -z "$owner" ]; then
+        command sh -C -c ': > .decision' ||
+          { [ -f .decision ] && [ ! -s pid ]; } || exit 1
+      fi
+      [ pid -ef /dev/fd/4 ] && rm -- pid || exit 1
+    fi
+    if [ -e .decision ] && [ ! -e pid ]; then rm -f -- .decision; fi
+  ) 2>/dev/null || return 1
+  # With no pid at the check above a late link wins atomically over rmdir.
+  rmdir -- "$1" 2>/dev/null
 }
 
 # Try to acquire the mkdir-based install lock (see yellow_morph_claim_pid).
@@ -274,51 +263,23 @@ yellow_morph_acquire_install_lock() {
   return 1
 }
 
-# Release the install lock. Idempotent — safe to call from EXIT/INT/TERM
-# traps and again before exec. Only the lock whose pid file the claim recorded
-# is removed: by inode, because the prewarm hook hands the lock to a background
-# child and rewrites the pid in place. A waiter that judged an earlier holding stale can
-# have this one aside for a moment and then put it back, so look in both
-# places, and again.
+# Release from the directory checked here. The inode alone can be reused
+# immediately after a manual removal, so also require the recorded owner.
 yellow_morph_release_install_lock() {
   local lock_dir="${CLAUDE_PLUGIN_DATA}/.install.lock"
-  local gone="${lock_dir}.drop.$$" mine="${_YELLOW_MORPH_LOCK_INODE:-}" held
+  local mine="${_YELLOW_MORPH_LOCK_INODE:-}"
   [ -n "$mine" ] || return 0
   _YELLOW_MORPH_LOCK_INODE=""
-  for _ in 1 2 3; do
-    held="$lock_dir"
-    [ "$(yellow_morph_inode "$lock_dir/pid")" = "$mine" ] || held=$(yellow_morph_lock_aside "$lock_dir" "$mine")
-    [ -n "$held" ] || continue
-    if [ "$held" != "$gone" ]; then
-      rm -rf -- "$gone" 2>/dev/null || :
-      command mv -- "$held" "$gone" 2>/dev/null || continue
-    fi
-    # Not ours: it changed hands between the check and the rename.
-    if [ "$(yellow_morph_inode "$gone/pid")" != "$mine" ] \
-       && yellow_morph_restore_lock "$gone" "$lock_dir"; then
-      continue
-    fi
-    rm -f -- "${gone}/pid" 2>/dev/null || :
-    rmdir -- "$gone" 2>/dev/null || :
-    return 0
-  done
-  return 0
+  (
+    [ ! -L "$lock_dir" ] && cd -- "$lock_dir" && [ "$(yellow_morph_inode pid)" = "$mine" ] &&
+      [ "$(cat pid)" = "${_YELLOW_MORPH_LOCK_OWNER:-$$}" ] &&
+      rm -f -- .decision && rm -- pid
+  ) 2>/dev/null && rmdir -- "$lock_dir" 2>/dev/null || :
 }
 
 # yellow_morph_inode <path> — print its inode number, which a rename keeps.
 yellow_morph_inode() {
   stat -c '%i' -- "$1" 2>/dev/null || stat -f '%i' -- "$1" 2>/dev/null
-}
-
-# yellow_morph_lock_aside <lock-dir> <inode> — print where a waiter has moved
-# the lock whose pid file has that inode, if it has. Always succeeds, because
-# start-morph.sh releases under `set -e`.
-yellow_morph_lock_aside() {
-  local d
-  find "$(dirname -- "$1")" -maxdepth 1 -name "${1##*/}.drop.*" -type d 2>/dev/null \
-    | while IFS= read -r d; do
-        [ "$(yellow_morph_inode "$d/pid")" = "$2" ] && printf '%s' "$d" && break
-      done || :
 }
 
 # Copy the manifest+lockfile from the plugin install into the data dir,

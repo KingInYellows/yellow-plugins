@@ -70,7 +70,7 @@ yellow_ruvector_acquire_install_lock "$_attempts" \
   # The handoff token is this job's own pid (what the parent writes as
   # $!): any other value (a launcher that reclaimed a dead parent's lock)
   # is not ours, and the job exits without touching that lock.
-  _me=${BASHPID:-$(sh -c 'echo "$PPID"')}
+  _me=${BASHPID:-$(exec sh -c 'echo "$PPID"')}
   _YR_LOCK_OWNER=""
   for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
     [ "$(cat "${RUVECTOR_DATA}/.install.lock/pid" 2>/dev/null)" = "$_me" ] && { _YR_LOCK_OWNER=$_me; break; }
@@ -90,8 +90,7 @@ disown
 # exiting shell (or nothing) and a waiter would reclaim it mid-install: stop
 # the child and release the lock instead.
 # The start-time stamp goes first, so the lock never names a pid without it.
-yellow_ruvector_stamp_pid "${RUVECTOR_DATA}/.install.lock" "$sub_pid"
-if ! printf '%s' "$sub_pid" > "${RUVECTOR_DATA}/.install.lock/pid" 2>/dev/null; then
+if ! yellow_ruvector_handoff_pid "${RUVECTOR_DATA}/.install.lock" "$$" "$sub_pid"; then
   # Stop the job and wait (up to ~2s, then KILL) until it and its direct
   # children are gone before the lock path is released, so nothing the lock
   # protects can still be running when another installer takes it.
@@ -104,7 +103,7 @@ if ! printf '%s' "$sub_pid" > "${RUVECTOR_DATA}/.install.lock/pid" 2>/dev/null; 
   pkill -KILL -P "$sub_pid" 2>/dev/null
   kill -KILL "$sub_pid" 2>/dev/null
   if ! kill -0 "$sub_pid" 2>/dev/null; then
-    yellow_ruvector_unlock_dir "${RUVECTOR_DATA}/.install.lock"
+    yellow_ruvector_drop_lock "${RUVECTOR_DATA}/.install.lock" "$$" "$sub_pid"
   fi
   json_exit "could not hand the install lock to the background job; skipping prewarm"
 fi

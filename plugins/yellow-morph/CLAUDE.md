@@ -107,15 +107,15 @@ do not apply.
 - `lib/install-morphmcp.sh` is the shared primitive library sourced by the MCP
   wrapper (`scripts/start-morph.sh`), the SessionStart prewarm hook
   (`hooks/scripts/prewarm-morph.sh`), and `/morph:setup`.
-- Install lock: `${CLAUDE_PLUGIN_DATA}/.install.lock` (`mkdir`, held by whoever
-  links its already written `pid` file in first, since uutils `mkdir` is not
-  exclusive under a race; stale-PID recovery, which leaves a lock alone once
-  its pid, inode or mtime has changed, runs under a `.install.lock.reclaim.*`
-  marker so that one waiter at a time clears a holding, and where a missing or invalid `pid`
-  counts as stale only when it is unchanged a second later). The wrapper waits 20s, then
-  fails and tells the user to `rm -rf` it — the most likely cause of "morph MCP
-  won't start". The lock is released explicitly before `exec` because bash EXIT
-  traps do not survive exec.
+- The wrapper, prewarm hook and setup command share
+  `${CLAUDE_PLUGIN_DATA}/.install.lock`. A hard link publishes the PID.
+  Without hard links, the writer and a waiter reclaiming an empty PID
+  compete to create `.decision` exclusively. Recovery checks a missing or
+  invalid PID twice a second apart and removes only an empty directory.
+  The wrapper waits up to 20s and reports the owner file on timeout.
+  Release checks the PID and inode before `exec`, since EXIT traps do
+  not survive exec. Run `bats plugins/yellow-morph/tests/install-lock.bats`
+  to exercise the races with local fixtures.
 - SessionStart contract: manifest `timeout: 5`; every code path must print
   `{"continue": true}` or session startup blocks. Hook config lives in
   `catalog/plugins/yellow-morph.json` and is generated into `plugin.json` by
