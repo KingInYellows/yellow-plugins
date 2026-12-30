@@ -62,8 +62,8 @@ describe('validate-agent-authoring description rules', () => {
   }
 
   // stdout and stderr together: errors go to stderr, the rest to stdout.
-  function runBudget(args: string[] = []) {
-    const result = spawnSync('node', [VALIDATOR, ...args], {
+  function runBudget(args: string[] = [], nodeArgs: string[] = []) {
+    const result = spawnSync('node', [...nodeArgs, VALIDATOR, ...args], {
       env: {
         ...process.env,
         VALIDATE_PLUGINS_DIR: plugins,
@@ -323,6 +323,38 @@ describe('validate-agent-authoring description rules', () => {
   });
 
   describe('RULE 23 description budget', () => {
+    it('reads each Markdown path once across the budget and per-file rules', () => {
+      writeAlpha();
+      const overlap = 'alpha/commands/demo/agents/both.md';
+      writeAgent(plugins, overlap, '\uFEFF' + command(`description: ${TEN}`));
+      writeBaseline({ alpha: 35 });
+
+      // Observe disk reads in the validator process, below the shared cache.
+      const hook = join(root, 'reads.cjs');
+      writeFileSync(
+        hook,
+        `const fs = require('node:fs');
+         const read = fs.readFileSync;
+         fs.readFileSync = (file, ...args) => {
+           if (typeof file === 'string' && file.endsWith('.md')) {
+             fs.appendFileSync(__dirname + '/reads.log', file + '\\n');
+           }
+           return read(file, ...args);
+         };`
+      );
+      const { status, output } = runBudget([], ['--require', hook]);
+      expect(status).toBe(1);
+      expect(output.match(/leading UTF-8 BOM/g)).toHaveLength(1);
+      expect(output).toContain('Description budget: 35 chars');
+      const reads = readFileSync(join(root, 'reads.log'), 'utf8');
+      expect(reads.trimEnd().split('\n').sort()).toEqual([
+        join(plugins, 'alpha/agents/demo-agent.md'),
+        join(plugins, overlap),
+        join(plugins, 'alpha/commands/demo/cmd.md'),
+        join(plugins, 'alpha/skills/demo-skill/SKILL.md'),
+      ]);
+    });
+
     it('is skipped in a fixture run that names no baseline', () => {
       writeAlpha();
       const { status, stdout } = runValidator(plugins);

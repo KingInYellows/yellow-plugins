@@ -2,7 +2,13 @@
  * Unit-level tests for scripts/lib/description-budget.js BOM handling
  * and kind coverage (command, agent, skill) without going through the CLI.
  */
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -69,6 +75,34 @@ describe('description-budget BOM handling', () => {
     writeFileSync(abs, body);
     return abs;
   }
+
+  it('calls the injected reader once per distinct path, including BOM files', () => {
+    const command = writeRel(
+      'alpha/commands/demo/agents/both.md',
+      '---\ndescription: abc\n---\n'
+    );
+    const agent = writeRel(
+      'alpha/agents/demo.md',
+      '\uFEFF---\ndescription: hidden\n---\n'
+    );
+    const reads: string[] = [];
+    const budget = collectDescriptionBudget({
+      pluginsDir,
+      pluginNames: ['alpha'],
+      files: [command, agent, command, agent],
+      extractFrontmatter,
+      parseFrontmatter,
+      readFile(filePath: string) {
+        reads.push(filePath);
+        return readFileSync(filePath, 'utf8');
+      },
+    });
+    expect(reads.sort()).toEqual([agent, command]);
+    expect(budget.kinds).toEqual({ commands: 3, agents: 0, skills: 0 });
+    expect(budget.issues).toEqual([
+      { filePath: agent, kind: 'agents', reason: 'bom' },
+    ]);
+  });
 
   it.each([
     [

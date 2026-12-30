@@ -1858,11 +1858,6 @@ function validateSkillFiles(skillFiles, ctx) {
 function checkDescriptionSingleLine(frontmatter, filePath, warnings) {
   if (!frontmatter) return;
   const doc = YAML.parseDocument(frontmatter);
-  // An unindented continuation that contains `: ` is valid YAML: it becomes
-  // a new key and truncates `description`. We do not warn on that shape
-  // (no RULE 15d, no RULE 23) because the same syntax is legitimate in
-  // plugin frontmatter and a warning would false-positive until a measured
-  // check exists. See the RULE 15d colon-continuation fixture.
   if (doc.errors.length > 0 || !YAML.isMap(doc.contents)) return;
   const pair = doc.contents.items.find(
     (item) => YAML.isScalar(item.key) && item.key.value === 'description'
