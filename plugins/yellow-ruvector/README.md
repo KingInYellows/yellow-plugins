@@ -151,9 +151,21 @@ bash "/absolute/path/to/yellow-ruvector/scripts/queue-flush.sh" cancel '<approve
 ```
 
 This keeps the whole queue, so check for writes
-that already succeeded before approving a retry. If the script reports
-`moved.jsonl`, preserve the lock directory and reconcile that saved copy
-with any newer queue entries before cleanup.
+that already succeeded before approving a retry.
+
+The lock is `.ruvector/pending-updates.lock` in the checkout that owns the
+queue, which is the main checkout when you work in a linked worktree. Look
+inside it before any cleanup:
+
+- **`moved.jsonl` is there.** It may be the only copy of the queue. Preserve
+  the lock directory and reconcile that copy with any newer queue entries
+  first. `cancel` refuses to run while it exists.
+- **You no longer have the approved digest.** Read it from the `digest` file.
+  The digest that `check` prints describes the current queue, so it does not
+  match once another entry was added.
+- **There is no `digest` file.** The flush stopped while it was starting, and
+  `cancel` cannot clear the lock. The queue itself is unchanged. Once you are
+  sure that no flush is running, move the lock directory aside.
 
 ## License
 
