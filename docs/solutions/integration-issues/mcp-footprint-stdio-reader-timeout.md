@@ -20,8 +20,12 @@ Increasing the deadline only delayed the same error.
 The probe now decodes one line at a time and skips a line that is not valid
 UTF-8, so the reader can reach the next JSON-RPC reply. A reply that is itself
 invalid is skipped too and ends as a timeout. Replacing its bytes would report
-altered text and a wrong size. The probe still requires an object for `result` and an explicit
-`tools` array on each list page. An empty array remains valid.
+altered text and a wrong size. A bare carriage return also ends a line, so a
+progress line cannot hide the reply after it.
+
+The probe still requires an object for `result` and an explicit `tools` array
+on each list page. An empty array remains valid. Each tool needs a `name` and
+an `inputSchema`, and `nextCursor` must be a string when it is present.
 
 Run `python3 -m unittest discover -s scripts/eval/mcp-footprint/tests` to
 check a bad log line followed by a valid reply, and a reply that is invalid.

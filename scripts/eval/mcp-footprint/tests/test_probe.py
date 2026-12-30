@@ -132,7 +132,10 @@ class ParseTest(unittest.TestCase):
 
     def test_only_an_explicit_tools_array_can_report_zero_tools(self):
         session = mock.Mock()
-        for page in ({}, {"tools": None}, {"tools": {}}, {"tools": [None]}):
+        for page in ({}, {"tools": None}, {"tools": {}}, {"tools": [None]},
+                     {"tools": [{"inputSchema": {}}]}, {"tools": [{"name": "a"}]},
+                     {"tools": [], "nextCursor": 0}, {"tools": [], "nextCursor": []},
+                     {"tools": [], "nextCursor": ["x"]}):
             session.request.side_effect = [{}, page]
             with self.subTest(page=page), self.assertRaisesRegex(RuntimeError, "tools/list"):
                 probe.probe(session, "fake")
@@ -150,6 +153,18 @@ class StdioTest(unittest.TestCase):
             import sys
             sys.stdin.readline()
             sys.stdout.buffer.write(b'bad log \xff\n{"id":1,"result":{}}\n')
+            sys.stdout.flush()
+            sys.stdin.readline()
+        """)
+        session = probe.StdioSession([sys.executable, "-c", child], timeout=2)
+        self.addCleanup(session.close)
+        self.assertEqual(session.request("initialize", {}), {})
+
+    def test_cr_terminated_progress_does_not_hide_the_reply(self):
+        child = textwrap.dedent(r"""
+            import sys
+            sys.stdin.readline()
+            sys.stdout.buffer.write(b'fetching 100%\r{"id":1,"result":{}}\r\n')
             sys.stdout.flush()
             sys.stdin.readline()
         """)
@@ -498,9 +513,9 @@ class CatalogHttpTest(unittest.TestCase):
                 elif msg["method"] == "initialize":
                     reply["result"] = {}
                 elif msg["params"] == {}:
-                    reply["result"] = {"tools": [{"name": "a"}], "nextCursor": "page2"}
+                    reply["result"] = {"tools": [{"name": "a", "inputSchema": {}}], "nextCursor": "page2"}
                 else:
-                    reply["result"] = {"tools": [{"name": "b"}]}
+                    reply["result"] = {"tools": [{"name": "b", "inputSchema": {}}]}
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 if msg["method"] == "initialize":

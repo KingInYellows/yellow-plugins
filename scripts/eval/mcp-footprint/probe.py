@@ -266,10 +266,12 @@ class StdioSession:
 
     def _pump(self):
         for raw in self.proc.stdout:
-            try:
-                self.lines.put(raw.decode("utf-8"))
-            except UnicodeDecodeError:
-                continue  # Replacing bytes here would measure altered text.
+            # A progress line can end in a bare CR, with the reply right after it.
+            for line in raw.split(b"\r"):
+                try:
+                    self.lines.put(line.decode("utf-8"))
+                except UnicodeDecodeError:
+                    continue  # Replacing bytes here would measure altered text.
         self.lines.put(None)
 
     def _drain(self):
@@ -351,8 +353,12 @@ def probe(session, name, enabled=None):
         page = result.get("tools")
         if not isinstance(page, list) or not all(isinstance(t, dict) for t in page):
             raise RuntimeError("tools/list returned a malformed tools array")
+        if not all(isinstance(t.get("name"), str) and isinstance(t.get("inputSchema"), dict) for t in page):
+            raise RuntimeError("tools/list returned a tool without a name or inputSchema")
         tools.extend(page)
         cursor = result.get("nextCursor")
+        if cursor is not None and not isinstance(cursor, str):
+            raise RuntimeError("tools/list returned a nextCursor that is not a string")
         if not cursor:
             break
         if cursor in seen:
