@@ -29,6 +29,11 @@ Comprehensive dev toolkit for TypeScript, Python, Rust, and Go projects.
   Offer only eligible rows and require explicit consent for setup, including
   the optional statusline refresh. Stop on cancellation. A recommendation
   alone ends with the dashboard and no setup or refresh.
+- On Git Bash for Windows, the host supplies the plugin path and the user can't
+  change it. Known limits: `/statusline:setup` stops silently on a trailing
+  separator (`/setup:all` trims it) and accepts a bare drive, and the stack
+  provider lookup accepts only slash-prefixed paths. Keep the lookup independent
+  of the checkout.
 - In `/statusline:setup`, preview before writing. On cancellation, return
   immediately without touching the script or settings or starting the
   observer flow. Complete any requested backup before replacing the script.

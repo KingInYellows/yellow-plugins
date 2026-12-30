@@ -155,6 +155,14 @@ labels each recorded worktree `on branch`, `detached`, `moved`, `missing`,
 
 ## Statusline
 
+In Git Bash on Windows, Claude Code passes the plugin path to these commands.
+You can't pass one yourself, so these are known limits, not settings.
+`/setup:all` and `/statusline:setup` accept a drive path such as
+`C:/Users/me/plugins/yellow-core`. With a trailing slash or backslash,
+`/setup:all` still works and `/statusline:setup` stops without a message. The
+stack provider lookup accepts only slash-prefixed paths such as
+`/c/Users/me/plugins/yellow-core`.
+
 `/statusline:setup` copies a generated `yellow-statusline.py` into your Claude
 config directory. That copy does not change when yellow-core updates, so re-run
 `/statusline:setup` after an upgrade to pick up template fixes. The command
