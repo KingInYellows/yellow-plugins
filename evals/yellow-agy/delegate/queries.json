@@ -1,0 +1,85 @@
+{
+  "source": "plugins/yellow-agy/commands/agy/delegate.md",
+  "queries": [
+    {
+      "q": "Delegate a new task to local Antigravity to add the settings page in my repo.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Have agy plan a change to the CLI argument parser in a fresh worktree.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Give Antigravity a coding task on this machine to add a date filter. I want to see its plan first.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Start an agy task off main in my checkout to update the examples under our existing grant.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Ask agy to take on the test cleanup as a separate new task.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Hand off the README rewrite to the local Antigravity CLI in a new branch.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Launch a new agy planning task for the search migration on my machine.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Use Antigravity locally to work on the import wizard from scratch. Wait for approval before editing.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "I approve the plan agy already proposed. Let it edit its worktree now.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Tell agy to revise its current plan to include the migration.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "List my outstanding Antigravity tasks and show me the active branches.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Collect the patches from my finished agy task for review.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Show the grants that let Antigravity work on this machine.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Drop the old agy task and keep its branch.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "Check whether my Antigravity installation and subscription are configured correctly.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "Reply to the question in my ongoing agy conversation and ask it to use the old API.",
+      "trigger": false,
+      "split": "heldout"
+    }
+  ]
+}

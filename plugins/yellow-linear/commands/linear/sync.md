@@ -1,6 +1,7 @@
 ---
 name: linear:sync
-description: "Sync current branch with its Linear issue — load context, link PR, update status. Use when user says \"sync with linear\", \"link my branch\", or \"update issue status\"."
+# prettier-ignore
+description: "Sync the current branch with its Linear issue, link its PR or update issue status."
 argument-hint: '[issue-id]'
 allowed-tools:
   - Bash

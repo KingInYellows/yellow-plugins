@@ -1,6 +1,7 @@
 ---
 name: devin:wiki
-description: Query DeepWiki or Devin Wiki about a GitHub repository's indexed wiki. Use when user asks "how does X work in repo Y", "explain the architecture of <repo>", or wants AI-generated docs for a codebase (defaults to the origin repo when --repo is omitted). Not for quick questions answerable by reading the local code directly — use Grep/semantic search for those.
+# prettier-ignore
+description: "Ask DeepWiki or Devin Wiki about a GitHub repository's indexed architecture or docs. Defaults to origin. Use local search for quick code lookups."
 argument-hint: '<question> [--repo owner/repo]'
 allowed-tools:
   - Bash

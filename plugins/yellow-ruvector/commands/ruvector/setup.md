@@ -1,6 +1,7 @@
 ---
 name: ruvector:setup
-description: 'Install ruvector and initialize vector storage. Use when user says "set up ruvector", "install vector search", "enable semantic search", "initialize ruvector", or wants persistent agent memory for a project.'
+# prettier-ignore
+description: "Install ruvector or initialize vector storage for semantic search and persistent project memory."
 argument-hint: ''
 allowed-tools:
   - Bash

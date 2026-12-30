@@ -1,6 +1,7 @@
 ---
 name: cursor:cancel
-description: 'Cancel a running Cursor Cloud Agent run after user confirmation. Use when user wants to stop a Cursor agent, says "cancel Cursor", "stop that run", or "kill that task".'
+# prettier-ignore
+description: "Stop a running Cursor Cloud Agent after confirmation."
 argument-hint: '--run-id <id> --agent-id <id>'
 allowed-tools:
   - Bash

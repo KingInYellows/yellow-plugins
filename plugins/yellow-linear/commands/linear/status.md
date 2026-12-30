@@ -1,6 +1,7 @@
 ---
 name: linear:status
-description: "Generate project and initiative health report. Use when user asks \"project status\", \"how are we tracking\", \"what's blocked\", or \"sprint health\"."
+# prettier-ignore
+description: "Check Linear project or initiative health, sprint progress and blockers."
 argument-hint: ''
 allowed-tools:
   - Bash

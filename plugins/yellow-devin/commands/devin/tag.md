@@ -1,6 +1,7 @@
 ---
 name: devin:tag
-description: Manage session tags. Use when user wants to tag a session, says "tag session", "add tag to Devin", "list tags", or "remove tag".
+# prettier-ignore
+description: "Add, remove or list tags on a Devin session."
 argument-hint: '<session-id> <add|remove|list> [tags...]'
 allowed-tools:
   - Bash

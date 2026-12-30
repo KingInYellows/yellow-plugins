@@ -1,6 +1,7 @@
 ---
 name: devin:cancel
-description: Terminate a running Devin session. Use when user wants to stop a session, says "cancel Devin", "stop the session", or "kill that task".
+# prettier-ignore
+description: "Stop or cancel a running Devin session."
 argument-hint: '<session-id>'
 allowed-tools:
   - Bash
