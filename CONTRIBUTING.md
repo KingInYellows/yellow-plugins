@@ -570,8 +570,8 @@ The command reads your PR body and commit subjects with `gh pr view`.
 The `knowledge-compounder` agent checks for related docs and returns drafts
 for the solution and its MEMORY.md index line. The command previews the
 paths and contents and asks for approval before writing.
-Commit the resulting files to the same PR through the enabled stacked-PR
-provider.
+Commit the solution doc to the same PR through the enabled stacked-PR
+provider. `MEMORY.md` is local and stays out of the commit.
 
 ### When a doc is required
 

@@ -107,9 +107,10 @@ uncommitted changes first and exit without submitting if there are none.
 
 1. **`/flow:brainstorm`** — Explore the problem space through dialogue.
    Answer in the command and check the path and draft before choosing Save.
-   Save only to a private destination in `docs/brainstorms/`. If another
-   writer replaces the reserved path during Save, the command can overwrite
-   or remove their file.
+   The command picks a free filename in this checkout's `docs/brainstorms/`.
+   If someone else is writing there too, choose Cancel and rerun it from your
+   own checkout or worktree, because a file that replaces the chosen path
+   during Save can be overwritten or removed.
    Skip if requirements are already clear.
 
 2. **`/flow:plan`** — Transform the brainstorm into an actionable plan at
@@ -254,12 +255,17 @@ Cancel or leave the question unanswered to keep the drafts unsaved.
 ### Capture during review
 
 For P0, P1 or P2 findings, interactive `/review:pr` calls `/flow:compound`
-for a preview and a decision. Non-interactive runs stage findings for
-later review. Report-only runs skip compounding entirely.
+for a preview and a decision. Report-only runs skip compounding entirely.
 
-After the last PR, `/review:all` offers one preview per eligible PR. Saves
-remain uncommitted on the last PR's branch. Check the files and commit
-them before the next review command.
+Non-interactive runs stage findings instead, and nobody is asked before those
+are saved. Once enough are waiting, or the oldest is old enough, a background
+run at session start can write eligible ones to solution docs and `MEMORY.md`.
+Run `/compound:review-staged` to go through them yourself first.
+
+After the last PR, `/review:all` offers one preview per eligible PR. Saved
+files inside the repository stay uncommitted on the last PR's branch. Check and
+commit them before the next review command. `MEMORY.md` is in Claude's local
+project memory outside the checkout, so there is nothing to commit for it.
 
 ---
 
