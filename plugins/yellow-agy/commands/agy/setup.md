@@ -1,7 +1,7 @@
 ---
 name: agy:setup
 # prettier-ignore
-description: "Check agy installation, subscription login, overage, API and MCP settings and register the host at setup or after an AGY_* refusal."
+description: "Check agy installation, subscription login, overage, API and MCP settings and register the host at install or after an agy prerequisite error."
 argument-hint: ''
 allowed-tools:
   - Bash
