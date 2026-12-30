@@ -52,3 +52,15 @@ user.
 The script picks each action, so a pass shows what the host and the shell blocks
 do, not that a model follows the text or asks good questions. Recall, research,
 the learnings pre-pass and the `ideation` hand-off are outside the fixture.
+
+Run the transcript tests without the CLI or a server from the repository root
+with `python3 -B -m unittest discover -s scripts/eval/brainstorm`. They cover a
+failed first resume followed by a successful send to a replacement agent, a
+reused ID with different wording and a second exact repeat. They test the
+scripted caller with synthetic receipts.
+
+The `target-raced` case covers a collision before the exclusive create. The save
+block then reopens the path for copying. A later replacement can be overwritten
+and an interrupted copy can leave a partial document. Avoid concurrent saves to
+that path. The temporary root is discarded at the end of a fixture run, so it
+cannot establish that the command removed its private draft.
