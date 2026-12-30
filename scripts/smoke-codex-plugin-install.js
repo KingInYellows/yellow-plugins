@@ -550,6 +550,20 @@ async function main() {
           );
           artifactHash.update(name + '/' + file + '\0').update(bytes);
         }
+        // A skill may run a helper from the plugin root, outside its own tree.
+        const body = readFileSync(join(sourceSkill, 'SKILL.md'), 'utf8');
+        for (const [helper] of body.matchAll(
+          /\blib\/[a-zA-Z0-9_-]+\.(?:js|py|sh)\b/g
+        )) {
+          const installed = within(installedPath, join(installedPath, helper));
+          check(
+            lstatSync(installed).isFile() &&
+              readFileSync(installed).equals(
+                readFileSync(within(source, join(source, helper)))
+              ),
+            'Installed skill helper differs'
+          );
+        }
         return {
           name: plugin.name + ':' + name,
           path: join(installedSkill, 'SKILL.md'),

@@ -324,6 +324,95 @@ refuse() {
   jq -e '.mode == "advice"' <<< "$output"
 }
 
+@test "a limited, vague or oddly joined request asks instead of guessing a mode" {
+  while IFS= read -r request; do
+    preview "$(jq -nc --arg r "$request" '{host:"claude", target:"codex", request:($r | gsub("%";"\n"))}')"
+    jq -e '.mode == null and .status == "needs-input"' <<< "$output"
+  done <<'EOF'
+Implement the fix. Change no files.
+Fix the crash without changing any files
+Fix the parser; don't change test files
+Change nothing except the parser to fix the crash.
+Update no dependencies, only report outdated ones.
+Investigate then edit the parser
+Investigate the crash and also fix it
+Investigate the crash / fix it
+Investigate:%- the crash%- fix the parser
+Investigate:%1) the crash%2) fix the parser
+Review the parser and write a patch
+Update me on the parser
+Write a report
+EOF
+}
+
+@test "a limit that does not change the action keeps the clear mode" {
+  while IFS='|' read -r mode request; do
+    preview "$(jq -nc --arg r "$request" '{host:"claude", target:"codex", request:$r}')"
+    jq -e --arg m "$mode" '.mode == $m and .status == "preview"' <<< "$output"
+  done <<'EOF'
+advice|Investigate the crash. Change no files.
+advice|Investigate without editing anything
+advice|Do not change any code. Investigate the crash.
+advice|Review the change to parser.py
+advice|Change nothing. Explain why all but one test fails.
+implementation|Fix the parser without changing its API
+implementation|Fix the parser. Add no dependencies.
+implementation|Fix the crash when no config exists
+implementation|Refactor the parser and write tests
+EOF
+}
+
+@test "an answer that contradicts a clear request says so instead of repeating the question" {
+  preview '{"host":"claude","target":"codex","request":"Investigate rows","mode":"implementation"}'
+  jq -e '.mode == null and (.question | contains("reads as advice") and contains("Which mode"))' <<< "$output"
+  preview '{"host":"claude","target":"codex","request":"Implement rows","mode":"advice"}'
+  jq -e '.mode == null and (.question | contains("reads as implementation"))' <<< "$output"
+}
+
+@test "plan headings match in every ATX form, also after a byte order mark" {
+  printf '\xef\xbb\xbf## Acceptance Criteria ##\nKeep both rows.\n  ##\tConstraints\nKeep the API.\n##No heading\n' > plans/rows.md
+  before=$(state)
+  for lines in null '[2,5]'; do
+    preview "$(jq -nc --argjson l "$lines" '{host:"claude",request:"Investigate",plan:"plans/rows.md"}
+      + if $l then {lines:$l} else {} end')"
+    jq -e '.brief | contains("Reference done: Keep both rows.")
+           and contains("Reference constraints: Keep the API.\n  | ##No heading")' <<< "$output"
+  done
+}
+
+@test "characters that render as nothing are refused, but ordinary emoji and auth prose pass" {
+  before=$(state)
+  # Hangul filler, a variation selector supplement and stacked selectors.
+  for hidden in '\u3164' '\udb40\udd01' '\ufe0f\ufe0f' '\ufe01'; do
+    refuse '{"host":"claude","request":"Investigate","evidence":"a'"$hidden"'b"}'
+    jq -e '.error | contains("invisible")' <<< "$output"
+  done
+  preview '{"host":"claude","target":"codex","request":"Fix bearer handling in auth.ts","evidence":"\u26a0\ufe0f Fails"}'
+  jq -e '.mode == "implementation"' <<< "$output"
+}
+
+@test "text output survives a terminal encoding without the needed characters" {
+  run env -i PATH="$tools" HOME="$BATS_TEST_TMPDIR" PYTHONIOENCODING=ascii "$python" -B \
+    "$runtime/delegation-preview.py" <<< '{"host":"claude","target":"codex","request":"Delegate this"}'
+  [ "$status" = 0 ]
+  [[ "$output" == *"Mode undecided"* ]]
+  run "$python" -I -B "$runtime/delegation-preview.py" <<< '{"host":"claude","cancel":true}'
+  [ "$output" = "Preview cancelled." ]
+}
+
+@test "a system without safe file opens gets the documented invalid result" {
+  run "$python" -I -B - "$runtime/delegation-preview.py" <<'EOF'
+import io, os, runpy, sys
+del os.O_NOFOLLOW
+path = sys.argv.pop()
+sys.stdin = io.TextIOWrapper(io.BytesIO(
+    b'{"host":"codex","request":"Investigate","plan":"plans/rows.md"}'))
+runpy.run_path(path, run_name="__main__")
+EOF
+  [ "$status" = 2 ]
+  jq -e '.status == "invalid" and (.error | contains("evidence"))' <<< "$output"
+}
+
 @test "ordinary risk and task names pass while a standalone credential pattern fails closed" {
   cp plans/rows.md plans/risk-tiered-review-pipeline.md
   before=$(state)

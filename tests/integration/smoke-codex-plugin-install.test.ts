@@ -128,6 +128,7 @@ describe('Codex subprocess boundary', { timeout: 20_000 }, () => {
     ['symlink', 'Symlink in expected path'],
     ['bytes', 'Installed skill resource bytes differ'],
     ['resource', 'Unexpected skill resource'],
+    ['helper', 'Installed skill helper differs'],
     ['foreign-user-skill', 'Unexpected non-plugin skill'],
     ['extra-hook', 'Discovered hook inventory mismatch'],
     ['disabled-plugin', 'Installed plugin not enabled/listed'],

@@ -14,9 +14,12 @@ MODES = {
     "advice": "findings or a plan, no edits",
     "implementation": "tested changes in a separate worktree for host review",
 }
+EDITS = "implement fix add change update edit modify refactor rewrite remove delete rename replace"
 ACTIONS = {
-    **dict.fromkeys(("investigate", "diagnose", "analyze", "review", "explain", "plan"), "advice"),
-    **dict.fromkeys(("implement", "fix", "add", "change", "update"), "implementation"),
+    **dict.fromkeys("investigate diagnose analyze review explain plan".split(), "advice"),
+    **dict.fromkeys(EDITS.split(), "implementation"),
+    # These make a file or a report. After advice, only the operator can tell.
+    **dict.fromkeys("write create build apply make".split(), "unclear"),
 }
 PARTS = {
     "Goal and done condition": {"request": "Request", "done": "Done"},
@@ -76,6 +79,14 @@ def checked(text):
         for char in text
     ):
         raise InvalidInput("Remove control or invisible characters.")
+    # These are not format characters, but they render as nothing. Allow one
+    # emoji or text selector after a visible character, as in “⚠️”.
+    if re.search(
+        r"[\u034f\u115f\u1160\u180b-\u180f\u3164\ufe00-\ufe0d\uffa0\U000e0100-\U000e01ef]"
+        r"|(?:^|[\s\ufe0e\ufe0f])[\ufe0e\ufe0f]",
+        text,
+    ):
+        raise InvalidInput("Remove control or invisible characters.")
     if re.search(
         r"(?i)-----BEGIN .*PRIVATE KEY"
         # Quoted keys always introduce data. For unquoted keys, distinguish
@@ -87,7 +98,8 @@ def checked(text):
         r"|\bauthorization\s*:\s*(?:basic|bearer)\s+\S"
         # Plain prose can name the scheme. Keep the stricter header rule above
         # and still reject unlabelled values made entirely of letters.
-        r"|\bbearer\s+(?!(?:authentication|authorization|credentials?|headers?|schemes?|tokens?)"
+        r"|\bbearer\s+(?!(?:authentication|authorization|credentials?|headers?|schemes?|tokens?"
+        r"|handling|middleware|validation|support)"
         r"[.,;:!?]?(?:\s|$))[a-z0-9._+/=-]{8,}"
         r"|(?<![a-z0-9])(?:gh[pousr]_|github_pat_|sk-)[\w-]{16,}"
         r"|https?://[^/\s]+@",
@@ -106,11 +118,18 @@ def next_fence(line, fence):
     return marker[1] if marker else None
 
 
+def heading(line):
+    """Return a level-two heading's lowercase title, or None for other lines."""
+    marker = re.match(r" {0,3}##[ \t]+", line)
+    if not marker:
+        return None
+    return re.sub(r"(?:^|[ \t])#+$", "", line[marker.end() :].strip()).strip().lower()
+
+
 def section_key(line):
     """Map a level-two heading to its field. None means the line is no heading."""
-    if not line.startswith("## "):
-        return None
-    return HEADINGS.get(line[3:].strip().lower(), "evidence")
+    title = heading(line)
+    return None if title is None else HEADINGS.get(title, "evidence")
 
 
 def skip_prefix(plan, count):
@@ -161,6 +180,10 @@ def read_plan(path, lines):
     # Pin each directory as we descend. A symlinked ancestor must not turn
     # an operator-selected relative path into a read outside the project.
     parts = plan_path_parts(path)
+    if not hasattr(os, "O_NOFOLLOW") or os.open not in os.supports_dir_fd:
+        raise InvalidInput(
+            "This system cannot open a plan safely. Copy the needed lines into evidence."
+        )
     flags = os.O_RDONLY | os.O_NOFOLLOW
     parent = os.open(".", flags | os.O_DIRECTORY)
     try:
@@ -175,6 +198,8 @@ def read_plan(path, lines):
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
             raise InvalidInput("Select a regular plan without links.")
+        if plan.read(3) != b"\xef\xbb\xbf":  # Skip a UTF-8 byte order mark.
+            plan.seek(0)
         text, context = excerpt(plan, lines)
     if lines is not None:
         path += f":{lines[0]}-{lines[1]}"
@@ -185,11 +210,11 @@ def plan_rows(text, fence, key):
     """Recognize section headings outside Markdown code fences."""
     for line in text.splitlines():
         fence = next_fence(line.encode("utf-8"), fence)
-        heading = None if fence else section_key(line)
-        if heading:
-            key = heading
+        section = None if fence else section_key(line)
+        if section:
+            key = section
             # Keep an unrecognized heading as part of the evidence.
-            if line[3:].strip().lower() in HEADINGS:
+            if heading(line) in HEADINGS:
                 continue
         yield key, line
 
@@ -251,45 +276,62 @@ def recipient(name):
     return {"agy": "antigravity", "claude code": "claude"}.get(name, name)
 
 
-# A prohibition such as “change nothing” is read-only even when its first word
-# normally asks for edits. Allow two words such as “source” or “production”
-# before the noun. Keep “implement no-op” distinct.
-PROHIBITION = re.compile(
-    r"(?:change|edit|modify|implement|update|fix|add)\s+"
-    r"(?:nothing|(?:no|none\s+of)\s+(?:[\w-]+\s+){0,2}(?:files?|code|changes?|edits?))\b"
+# Read the action at the start of each clause. Anything short of one plain
+# action asks the operator, because a wrong guess can turn advice into edits.
+CLAUSE = re.compile(
+    r"(?:^|\b(?:or|and|then)\s+|[,;:(]\s*|[.!?]\s+|\s[-+&/–—]\s+"
+    r"|\n[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?)"
+    r"(?:(?:and|or|then|also|please|just|only|finally|now|maybe)\s+)*"
+    r"(?=(\w+)\s*([\w-]*))"
+)
+VERB = rf"(?:{EDITS.replace(' ', '|')}|make|touch|write)"
+# “Change no source files” and “without changing any code” rule out edits.
+# “Add no dependencies” only limits them, and “implement no-op” does neither.
+TARGET = r"(?:[\w-]+\s+){0,2}(?:files?|code|changes?|edits?)\b"
+NO_EDITS = re.compile(
+    rf"\b(?:{VERB}\s+(?:nothing\b|(?:no|none\s+of)\s+{TARGET})"
+    rf"|(?:(?:do\s+not|don['’]?t|never)\s+{VERB}|without\s+\w+ing)\s+(?:anything\b|{TARGET}))"
+)
+EXCEPTION = re.compile(
+    r"[^.!?;\n]*\b(?:except|outside|but|besides|beyond|unless|until|other\s+than|apart\s+from)\b"
 )
 
 
-def leading_mode(request):
-    if PROHIBITION.match(request):
-        return "advice"
-    first = re.match(r"(\w+)\b", request)
-    return ACTIONS.get(first[1]) if first else None
+def clause_mode(verb, following):
+    mode = ACTIONS.get(verb)
+    # “Update me” asks for a report. A negated edit is a limit, not an edit.
+    if mode == "implementation" and following in ("me", "us", "no", "none", "nothing"):
+        return "unclear"
+    return mode
 
 
 def named_modes(request):
     """Return the leading action's mode and every mode the request names."""
-    # Only the leading action can select a mode. An explicit alternative
-    # can make that selection ambiguous, never turn advice into edits.
-    # Leave the next word available as a conjunction in “, then review”.
-    # A later sentence counts too: “Investigate the failure. Fix it.” and
-    # “Add no new files. Fix the parser.” both leave the mode unclear.
-    alternatives = re.findall(
-        r"(?:\b(?:or|and|then)\s+|[,;:\n]\s*|[.!?]\s+)(?=(\w+))", request
-    )
-    leading = leading_mode(request)
-    named = {leading, *(ACTIONS.get(verb) for verb in alternatives)} - {None}
-    return leading, named
+    modes = []
+
+    def ruled_out(match):
+        # “Change nothing except the parser” still allows some edits.
+        limited = EXCEPTION.match(request, match.end())
+        modes.append("unclear" if limited else "advice")
+        return "nothing"
+
+    rest = NO_EDITS.sub(ruled_out, request)
+    clauses = [clause_mode(*clause) for clause in CLAUSE.findall(rest)]
+    leading = modes[0] if rest.startswith("nothing") and modes else clauses[0] if clauses else None
+    return leading, {*modes, *clauses} - {None}
 
 
 def choose_mode(request, answer):
-    """Return the mode, and whether the answer overrules part of the request."""
+    """Return the mode, whether the answer overrules part of the request, and
+    the mode of a clear request that the answer contradicts."""
     if answer not in (None, *MODES):
         raise InvalidInput("Expected advice or implementation.")
     leading, named = named_modes(request)
-    if leading and len(named) == 1:
-        return (leading if answer in (None, leading) else None), False
-    return answer, bool(answer and named - {answer})
+    # Making something is part of an implementation, but not of advice.
+    clear = named == {"advice"} or named - {"unclear"} == {"implementation"}
+    if clear and leading in named - {"unclear"}:
+        return (leading, False, None) if answer in (None, leading) else (None, False, leading)
+    return answer, bool(answer and named - {answer}), None
 
 
 def unavailable(route):
@@ -310,25 +352,34 @@ def choose_target(host, explicit, named):
     return target, unavailable(target)
 
 
-def missing_choices(host, target, mode):
+def missing_choices(host, target, mode, conflict):
     missing = []
     if not target:
         choices = [unavailable(route) or NAMES[route] for route in ROUTES[host]]
         missing.append("delegate (" + " or ".join(choices) + ")")
     if not mode:
         missing.append("mode (advice or implementation)")
-    return "Which " + " and which ".join(missing) + "?" if missing else None
+    question = "Which " + " and which ".join(missing) + "?" if missing else None
+    if conflict:
+        # Say why the answer did not settle it, or the host asks the same again.
+        question = (
+            f"The request reads as {conflict}, but the chosen mode differs. {question} "
+            "Reword the request if the action changed."
+        )
+    return question
 
 
 def selection(task):
     host = task["host"]
     request = re.sub(r"^please\s+", "", task["request"].strip().lower())
     named = re.match(r"ask (claude code|[\w-]+) to\s+", request)
-    mode, overruled = choose_mode(request[named.end() :] if named else request, task.get("mode"))
+    mode, overruled, conflict = choose_mode(
+        request[named.end() :] if named else request, task.get("mode")
+    )
     target, blocker = choose_target(
         host, recipient(task.get("target", "").lower()), recipient(named[1]) if named else None
     )
-    question = None if blocker else missing_choices(host, target, mode)
+    question = None if blocker else missing_choices(host, target, mode, conflict)
     result = {
         "host": host,
         "target": target,
@@ -416,6 +467,8 @@ def main():
     if sys.argv[1:]:
         print(json.dumps(result))
     else:
+        # A brief can hold characters that the terminal's encoding lacks.
+        sys.stdout.reconfigure(errors="backslashreplace")
         print_preview(result)
     return 0
 
