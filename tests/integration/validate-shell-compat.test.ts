@@ -140,10 +140,14 @@ describe('SHC-011 mktemp templates', () => {
   });
 
   it.each([
-    ["printf '%s\\n' 'mktemp # example'; mktemp /tmp/b-XXXXXX.txt"],
-    ['echo "it\'s mktemp # here"; mktemp /tmp/b-XXXXXX.txt'],
-  ])('checks a call after a quoted hash: %s', (text) => {
-    expect(details(text, 'plugins/p/x.sh')).toEqual(['1:/tmp/b-XXXXXX.txt']);
+    ["printf '%s\\n' 'mktemp # example'; mktemp /tmp/b-XXXXXX.txt", 1],
+    ['echo "it\'s mktemp # here"; mktemp /tmp/b-XXXXXX.txt', 1],
+    ['echo "label\nmktemp # example"; mktemp /tmp/b-XXXXXX.txt', 2],
+    ["echo 'label\nmktemp # example'; mktemp /tmp/b-XXXXXX.txt", 2],
+  ])('checks a call after a quoted hash: %s', (text, line) => {
+    expect(details(text, 'plugins/p/x.sh')).toEqual([
+      `${line}:/tmp/b-XXXXXX.txt`,
+    ]);
   });
 
   it('does not continue a trailing comment past a backslash', () => {

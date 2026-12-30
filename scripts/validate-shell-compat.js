@@ -1714,11 +1714,6 @@ function unquoteWord(word) {
   );
 }
 
-// True when the text leaves a quote open.
-function opensQuote(text) {
-  return /["']/.test(text.replace(/\\.|"(?:[^"\\]|\\.)*"|'[^']*'/g, ''));
-}
-
 // SHC-011: read one argument at a time. A comment starts only at a word
 // boundary. A backslash-newline can join parts of a word, even in double
 // quotes. Match escapes in pairs so a literal backslash still ends a line.
@@ -1729,13 +1724,14 @@ function badMktempWord(content, start) {
   let match;
   while ((match = arg.exec(content))) {
     if (match[1].startsWith('#')) {
-      const hash = arg.lastIndex - match[1].length;
-      // Inside quoted text the `#` is literal, and a real call can follow it.
-      if (opensQuote(content.slice(content.lastIndexOf('\n', hash) + 1, hash)))
-        return { word: '', commentEnd: 0 };
       // A backslash does not continue a comment, so stop at its first newline.
-      const end = content.indexOf('\n', hash);
-      return { word: '', commentEnd: end < 0 ? content.length : end };
+      const hash = arg.lastIndex - match[1].length;
+      const newline = content.indexOf('\n', hash);
+      const end = newline < 0 ? content.length : newline;
+      // The `#` can be inside quoted text, even text opened on an earlier line.
+      // Code can follow it on this line only after a closing quote.
+      const quoted = /["']/.test(content.slice(hash, end));
+      return { word: '', commentEnd: quoted ? 0 : end };
     }
     const word = unquoteWord(match[1]);
     if (
