@@ -93,30 +93,24 @@ good_path() {
 # holds this one file, so `git stash apply <id>` can restore it by hand too.
 STASH_REF='refs/yellow-semgrep'
 
-# Usage: file_tree INDEX staged|work: HEAD's tree with that version of $path.
-file_tree() {
-  GIT_INDEX_FILE="$1" git read-tree HEAD \
-    && if [ "$2" = staged ]; then
-      git --literal-pathspecs ls-files -s -z -- "$path" | GIT_INDEX_FILE="$1" git update-index -z --index-info
-    else
-      GIT_INDEX_FILE="$1" git update-index --add --remove -- "$path"
-    fi && GIT_INDEX_FILE="$1" git write-tree
-}
-
 stash() {
-  local path="$1" head dir staged work entry
+  local path="$1" head dir tree index entry
   good_path "$path"
   git --literal-pathspecs ls-files --error-unmatch -- "$path" >/dev/null 2>&1 || die 'git does not track this file. Nothing was stashed.'
   head=$(git rev-parse --verify --quiet HEAD) && git cat-file -e "$head:$path" 2>/dev/null \
     || die 'the file was never committed. Commit it first. Nothing was stashed.'
+  # The entry holds one version, so a second one must not get lost.
+  git --literal-pathspecs diff --cached --quiet HEAD -- "$path" || git --literal-pathspecs diff --quiet -- "$path" \
+    || die 'the staged version of the file differs from the file itself. Stage or unstage all of it first. Nothing was stashed.'
   dir=$(mktemp -d "$TMP/yellow-semgrep-stash.XXXXXX") || die 'cannot create a private folder'
-  staged=$(file_tree "$dir/staged" staged) && work=$(file_tree "$dir/work" work) || work=''
+  tree=$(export GIT_INDEX_FILE="$dir/index" && git read-tree HEAD && git update-index --add --remove -- "$path" && git write-tree) || tree=''
   rm -rf -- "$dir"
-  [ -n "$work" ] || die 'git could not read the edits. Nothing was stashed.'
-  [ "$staged$work" != "$(git rev-parse "$head^{tree}" "$head^{tree}" | tr -d '\n')" ] || die 'the file has no changes to stash'
-  staged=$(git commit-tree "$staged" -p "$head" -m "index of $path") \
-    && entry=$(git commit-tree "$work" -p "$head" -p "$staged" -m "yellow-semgrep-fix: $path") \
-    && git update-ref "$STASH_REF/$entry" "$entry" '' || die 'git could not save the edits. Nothing was stashed.'
+  [ -n "$tree" ] || die 'git could not read the edits. Nothing was stashed.'
+  [ "$tree" != "$(git rev-parse "$head^{tree}")" ] || die 'the file has no changes to stash'
+  # `git stash apply` expects a second parent, for the index.
+  { index=$(git commit-tree "$head^{tree}" -p "$head" -m "index of $path") \
+    && entry=$(git commit-tree "$tree" -p "$head" -p "$index" -m "yellow-semgrep-fix: $path") \
+    && git update-ref "$STASH_REF/$entry" "$entry" ''; } || die 'git could not save the edits. Nothing was stashed.'
   git --literal-pathspecs checkout -q HEAD -- "$path" >&2 \
     || die "the edits are saved, but the file could not be cleaned. \`git stash apply $entry\` restores them."
   printf 'stash: %s\n' "$entry"

@@ -360,6 +360,9 @@ seed_verified_site() {
     CTAGS_VERSION_MODE=$mode RL_CTAGS_TIMEOUT=0.5 observe "$head" "[$minor]" | jq -e '.merged == 1'
     fold | jq -e '.merge_blocking == 1'
   done
+  observe "$head" "[$blocker]" >/dev/null
+  CTAGS_FIELD=none CTAGS_FIELDS_MODE=fail observe "$head" "[$minor]" | jq -e '.merged == 1'
+  fold | jq -e '.merge_blocking == 1'
   # Exuberant Ctags has another banner. BSD ctags exits with a usage error.
   for mode in ok fail; do
     observe "$head" "[$blocker]" >/dev/null
@@ -367,6 +370,14 @@ seed_verified_site() {
     CTAGS_BANNER='usage: ctags' CTAGS_VERSION_MODE=$mode observe "$head" "[$minor]" | jq -e '.merged == 1'
     fold | jq -e '.merge_blocking == 0'
   done
+  # Without timeout or gtimeout, no lookup can ever run.
+  observe "$head" "[$blocker]" >/dev/null
+  (
+    command() { case "$*" in '-v timeout' | '-v gtimeout') return 1 ;; *) builtin command "$@" ;; esac; }
+    export -f command
+    observe "$head" "[$minor]" | jq -e '.merged == 1'
+  )
+  fold | jq -e '.merge_blocking == 0'
 }
 
 @test "a residual P3 dismissal cannot hide a residual P1 during a Ctags outage" {

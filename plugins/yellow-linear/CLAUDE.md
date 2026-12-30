@@ -24,7 +24,8 @@ cycles, and documents.
 - **PR creation:** Use the active stacked-PR provider (see `/stack:status`), not
   `gh pr create`. Use `gh pr view` / `gh api` for reading PR state only.
 - **Status transitions:** Read valid statuses from `list_issue_statuses`, never
-  hardcode status names.
+  hardcode status names. A name may only pick between fetched statuses of the
+  same type. Ask when it does not settle it.
 - **Input validation:** All `$ARGUMENTS` values must be validated before use.
   See `linear-workflows` skill for format rules.
 

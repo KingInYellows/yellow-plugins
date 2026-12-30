@@ -162,24 +162,35 @@ saved() { git for-each-ref --format='%(refname:lstrip=2)' refs/yellow-semgrep; }
 @test "unstash leaves another file alone that was staged before and changed since" {
   printf 'mine\n' >> src/app.py
   git add src/app.py
-  printf 'more\n' >> src/app.py
   printf 'first\n' >> other.py
   git add other.py
   run --separate-stderr fix stash src/app.py
   local entry index
   entry="$(value stash)"
   [ "$(git diff --name-only HEAD "$entry")" = src/app.py ]
-  # The staged version is not lost either.
-  [ "$(git show "$entry^2:src/app.py" | tail -n 1)" = mine ]
   printf 'second\n' >> other.py
   git add other.py
   printf 'third\n' >> other.py
   index="$(git ls-files -s other.py)"
   run --separate-stderr fix unstash "$entry"
   [ "$output" = 'restored: yes' ]
-  [ "$(cat src/app.py)" = $'a\neval(x)\nb\nmine\nmore' ]
+  [ "$(cat src/app.py)" = $'a\neval(x)\nb\nmine' ]
   [ "$(git ls-files -s other.py)" = "$index" ]
   [ "$(tail -n 1 other.py)" = third ]
+}
+
+@test "stash refuses a staged version that the file itself does not hold" {
+  printf 'staged\n' >> src/app.py
+  git add src/app.py
+  local index
+  index="$(git ls-files -s src/app.py)"
+  # Once with more edits on top, once with the file back at HEAD.
+  printf 'more\n' >> src/app.py
+  refused 'staged version of the file differs' stash src/app.py
+  git show HEAD:src/app.py > src/app.py
+  refused 'staged version of the file differs' stash src/app.py
+  [ "$(git ls-files -s src/app.py)" = "$index" ]
+  [ -z "$(saved)" ]
 }
 
 @test "unstash works after the approved fix is committed" {

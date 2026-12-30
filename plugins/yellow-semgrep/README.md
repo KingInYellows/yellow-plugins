@@ -83,7 +83,8 @@ verify MCP tool availability.
 If the target file has uncommitted changes, `/semgrep:fix` offers to stash
 them. It saves that one file under a private ref, `refs/yellow-semgrep/<id>`,
 and restores it once. It never touches your own `git stash` list or other files.
-Staged changes to the file come back unstaged.
+Staged changes to the file come back unstaged. If only part of the file is
+staged, the command stops and changes nothing.
 
 If the command stops while your edits are still stashed, it prints the ID.
 `git stash apply <id>` restores them once the file is clean. After a session

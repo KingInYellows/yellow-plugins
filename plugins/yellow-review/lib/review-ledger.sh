@@ -1463,8 +1463,9 @@ rl_ctags_probe() {
     124 | 137) rl_err "ctags probe timed out: scope unverified" ;;
     *)
       # BSD ctags rejects the options and never names Universal Ctags. Codes
-      # from 125 up come from timeout or a signal, so they may pass.
-      if [ "${status[1]}" != 0 ] && [ "${status[0]}" -lt 124 ]; then RL_CTAGS_ABSENT=yes; fi
+      # from 125 up come from timeout or a signal, so they may pass. So may a
+      # later failure of a ctags that did name itself.
+      if [ "$1" = --version ] && [ "${status[1]}" != 0 ] && [ "${status[0]}" -lt 124 ]; then RL_CTAGS_ABSENT=yes; fi
       rl_err "ctags probe exited ${status[0]}: scope unverified"
       ;;
   esac

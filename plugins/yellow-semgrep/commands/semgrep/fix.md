@@ -135,8 +135,9 @@ If the user chooses stash, run this and then `start` again:
 bash "${CLAUDE_PLUGIN_ROOT}/lib/semgrep-fix.sh" stash '<path>'
 ```
 
-Keep the ID it prints after `stash:`. The edits are not in `git stash list`, so
-only that ID names them. **Restore the stash** always means this:
+If it fails, report the error and stop. Keep the ID it prints after `stash:`.
+The edits are not in `git stash list`, so only that ID names them. **Restore the
+stash** always means this:
 
 ```bash
 bash "${CLAUDE_PLUGIN_ROOT}/lib/semgrep-fix.sh" unstash '<stash>'
