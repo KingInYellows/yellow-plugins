@@ -1,6 +1,7 @@
 ---
 name: devin:setup
-description: "Validate Devin V3 credentials and permissions. Use when first installing the plugin, after rotating the service user token, or when other commands return 401 or 403 errors."
+# prettier-ignore
+description: "Check Devin V3 credentials and permissions at install, after token rotation or on 401 or 403 errors."
 argument-hint: ''
 allowed-tools:
   - Bash
