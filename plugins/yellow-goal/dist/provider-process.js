@@ -26,16 +26,16 @@ exports.APPROVED_RUN_SIGKILL_GRACE_MS = 30_000;
 /** How long a surviving descendant may hold the pipes open after the child
  *  itself ended with a pending output failure. */
 const PIPE_DRAIN_MS = 2000;
-function mapSpawnError(error) {
-    switch (error.code) {
-        case 'ENOENT':
-            return new errors_js_1.GoalEngineError('GOAL_ENGINE_MISSING', `protocol engine binary not found (${error.message})`);
-        case 'EACCES':
-        case 'EPERM':
-            return new errors_js_1.GoalEngineError('GOAL_ENGINE_UNRUNNABLE', `protocol engine binary could not be executed (${error.code})`);
-        default:
-            return new errors_js_1.GoalEngineError('GOAL_PROTOCOL_TRANSPORT', `protocol child spawn error: ${error.message}`);
+function mapSpawnError(error, env) {
+    if (error instanceof Error && 'code' in error) {
+        if (error.code === 'ENOENT') {
+            return new errors_js_1.GoalEngineError('GOAL_ENGINE_MISSING', `protocol engine binary not found (${(0, errors_js_1.redactSecrets)(error.message, env)})`, { cause: error });
+        }
+        if (error.code === 'EACCES' || error.code === 'EPERM') {
+            return new errors_js_1.GoalEngineError('GOAL_ENGINE_UNRUNNABLE', `protocol engine binary could not be executed (${error.code})`, { cause: error });
+        }
     }
+    return errors_js_1.GoalEngineError.unexpected('GOAL_PROTOCOL_TRANSPORT', error, env, 'protocol child spawn error: ');
 }
 /**
  * Spawn one protocol child under one shared abort signal and one absolute
@@ -53,13 +53,21 @@ function mapSpawnError(error) {
  */
 function spawnProtocolChild(opts) {
     return new Promise((resolve, reject) => {
-        const child = (0, node_child_process_1.spawn)(opts.bin, [...opts.argv], {
-            cwd: opts.cwd,
-            env: opts.env,
-            stdio: ['ignore', 'pipe', 'pipe'],
-            shell: false,
-            windowsHide: true,
-        });
+        const redactionEnv = opts.redactionEnv ?? opts.env;
+        let child;
+        try {
+            child = (0, node_child_process_1.spawn)(opts.bin, [...opts.argv], {
+                cwd: opts.cwd,
+                env: opts.env,
+                stdio: ['ignore', 'pipe', 'pipe'],
+                shell: false,
+                windowsHide: true,
+            });
+        }
+        catch (error) {
+            reject(mapSpawnError(error, redactionEnv));
+            return;
+        }
         if (child.pid !== undefined)
             opts.onSpawned?.();
         let settled = false;
@@ -168,7 +176,7 @@ function spawnProtocolChild(opts) {
                 return;
             const failure = err instanceof errors_js_1.GoalEngineError
                 ? err
-                : new errors_js_1.GoalEngineError('GOAL_PROTOCOL_TRANSPORT', String(err));
+                : errors_js_1.GoalEngineError.unexpected('GOAL_PROTOCOL_TRANSPORT', err, redactionEnv);
             if (opts.onOutputFailure === undefined) {
                 killSigkill();
                 finish(() => reject(failure));
@@ -181,8 +189,8 @@ function spawnProtocolChild(opts) {
         const onChildError = (error) => {
             // A child that started can still report an error, from a failed kill().
             finish(() => reject(child.pid === undefined
-                ? mapSpawnError(error)
-                : new errors_js_1.GoalEngineError('GOAL_PROTOCOL_TRANSPORT', `protocol child error, and it may still be running: ${error.message}`)));
+                ? mapSpawnError(error, redactionEnv)
+                : errors_js_1.GoalEngineError.unexpected('GOAL_PROTOCOL_TRANSPORT', error, redactionEnv, 'protocol child error, and it may still be running: ')));
         };
         const onStdoutData = (chunk) => {
             if (settled)
@@ -226,18 +234,19 @@ function spawnProtocolChild(opts) {
             stderrChunks.push(chunk);
         };
         const onStdoutError = (error) => {
-            failOutput(new errors_js_1.GoalEngineError('GOAL_PROTOCOL_TRANSPORT', `stdout stream error: ${error.message}`));
+            failOutput(errors_js_1.GoalEngineError.unexpected('GOAL_PROTOCOL_TRANSPORT', error, redactionEnv, 'stdout stream error: '));
             if (!settled)
                 terminate();
         };
         const onStderrError = (error) => {
-            failOutput(new errors_js_1.GoalEngineError('GOAL_PROTOCOL_TRANSPORT', `stderr stream error: ${error.message}`));
+            failOutput(errors_js_1.GoalEngineError.unexpected('GOAL_PROTOCOL_TRANSPORT', error, redactionEnv, 'stderr stream error: '));
         };
         const onClose = (code, signal) => {
             const failure = outputFailure;
             if (failure !== undefined) {
                 const end = signal ?? `exit ${String(code)}`;
                 finish(() => reject(new errors_js_1.GoalEngineError(failure.code, `${failure.message}; later output was discarded until the engine ended (${end})`, {
+                    cause: errors_js_1.GoalEngineError.originalCause(failure),
                     localCause,
                     engineStderr: (0, errors_js_1.describeEngineStderr)(Buffer.concat(stderrChunks)),
                 })));

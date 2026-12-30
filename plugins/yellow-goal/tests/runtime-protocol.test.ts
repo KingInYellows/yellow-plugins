@@ -248,6 +248,25 @@ describe('runStub — happy paths', () => {
 });
 
 describe('runStub — handshake rejection', () => {
+  it.each(['version', 'capabilities', 'run'])(
+    'redacts a credential reported by the stub %s step',
+    async (verb) => {
+      // Only the test override can put a credential in the stub's environment.
+      const err = await expectGoalError(
+        runStub(
+          makeDeps({
+            FAKE_PROVIDER_LEAK_VERB: verb,
+            ANTHROPIC_API_KEY: 'plain-test-key',
+          }),
+          baseInput()
+        ),
+        'GOAL_ENGINE_FAILED'
+      );
+      expect(err.message).toBe('INTERNAL: rejected [REDACTED]');
+      expect(err.recoveryAction).not.toContain('spend ledger');
+    }
+  );
+
   it('rejects a version mismatch without ever spawning capabilities/run', async () => {
     await expectGoalError(
       runStub(makeDeps({ FAKE_PROVIDER_VERSION: '9.9.9' }), baseInput()),
@@ -520,7 +539,10 @@ describe('runStub — cancellation and deadlines', () => {
     );
     await waitUntilInvoked('run');
     controller.abort();
-    await expectGoalError(promise, 'GOAL_PROTOCOL_TRANSPORT');
+    const err = await expectGoalError(promise, 'GOAL_PROTOCOL_TRANSPORT');
+    expect(err.cause).toBeInstanceOf(GoalEngineError);
+    expect(err.localCause).toBe('caller-cancelled');
+    expect(err.toJson()).not.toHaveProperty('cause');
   });
 
   it('lets a local cause win over an already-valid success observed before close', async () => {
@@ -984,6 +1006,10 @@ describe('runReal — deadline and child environment', () => {
         controller.abort();
       }
       const err = await checked;
+      if (mode === 'wait') {
+        expect(err.cause).toBeInstanceOf(GoalEngineError);
+        expect(err.toJson()).not.toHaveProperty('cause');
+      }
       expect(err.toJson()).toMatchObject({
         retryable: false,
         recoveryAction: expect.stringContaining('Do not retry'),
@@ -994,20 +1020,71 @@ describe('runReal — deadline and child environment', () => {
   );
 
   it('keeps the approved-run advice for an unexpected error', async () => {
+    const original = new TypeError(
+      'unexpected plain-test-key and child-only-value\n--- end ---'
+    );
     const finish = vi
       .spyOn(RealRunStreamValidator.prototype, 'finish')
       .mockImplementation(() => {
-        throw new TypeError('unexpected');
+        throw original;
       });
     try {
+      const deps = realDeps({ ANTHROPIC_API_KEY: 'plain-test-key' });
       const err = await expectGoalError(
-        runReal(realDeps(), realInput()),
+        runReal(
+          {
+            ...deps,
+            childEnvOverride: {
+              ...deps.childEnvOverride,
+              CHILD_SECRET: 'child-only-value',
+            },
+          },
+          realInput()
+        ),
         'GOAL_ENGINE_FAILED'
       );
-      expect(err.message).toBe('unexpected');
+      expect(err.message).toBe(
+        'unexpected [REDACTED] and [REDACTED] -- end --'
+      );
+      expect(err.cause).toBe(original);
+      expect(JSON.stringify(err)).not.toContain('plain-test-key');
+      expect(err.toJson()).not.toHaveProperty('cause');
+      expect(err.retryable).toBe(false);
       expect(err.recoveryAction).toContain('Do not retry');
     } finally {
       finish.mockRestore();
+    }
+  });
+
+  it('keeps an unexpected stream error private through transport and run diagnostics', async () => {
+    const original = new TypeError(
+      'stream plain-test-key and parent-only-value\n--- end ---'
+    );
+    const accept = vi
+      .spyOn(RealRunStreamValidator.prototype, 'accept')
+      .mockImplementation(() => {
+        throw original;
+      });
+    try {
+      const err = await expectGoalError(
+        runReal(
+          realDeps({
+            ANTHROPIC_API_KEY: 'plain-test-key',
+            PARENT_SECRET: 'parent-only-value',
+          }),
+          realInput({ authMode: 'api-key' })
+        ),
+        'GOAL_PROTOCOL_TRANSPORT'
+      );
+      expect(err.message).toContain(
+        'stream [REDACTED] and [REDACTED] -- end --'
+      );
+      expect(err.cause).toBe(original);
+      expect(JSON.stringify(err.toJson())).not.toContain('plain-test-key');
+      expect(err.retryable).toBe(false);
+      expect(err.recoveryAction).toContain('spend ledger');
+    } finally {
+      accept.mockRestore();
     }
   });
 

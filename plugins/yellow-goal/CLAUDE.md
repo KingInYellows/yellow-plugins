@@ -16,7 +16,13 @@ second source of truth.
   the repo-root `scripts/verify-goal-release.sh` (not this plugin's own
   `scripts/`) in agreement with the pin.
 - Consumer CLI: `node ${CLAUDE_PLUGIN_ROOT}/dist/cli.js` — one JSON object on
-  stdout, diagnostics on stderr, exit 0 / 1 / 2.
+  stdout, diagnostics on stderr, exit 0 / 1 / 2. JSON escapes protect report
+  delimiters on the wire. Decoded paths, summary fields and manifests retain
+  their exact contents and need escaping before display in a fenced report.
+- Keep unexpected exceptions in `Error.cause` for local debugging only. Use
+  the redacted message for display. Omit oversized run metadata and redact
+  diagnostics before truncating. A failed spawn keeps its own recovery
+  advice. An unexpected error after an approved start requires a ledger check.
 - Engine argv is always an array (`spawnSync`, `shell: false`), with a 30-second
   timeout and forced termination. Override the binary with `GOAL_GEN_BIN` (and
   pin the run-stub scratch directory with `GOAL_GEN_SCRATCH`) in tests only.

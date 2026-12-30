@@ -125,11 +125,9 @@ function describeEngineStderr(stderr) {
         : `${String(code)}: ${meaning}`;
 }
 function capDiagnostic(value) {
-    if (value === undefined)
-        return undefined;
-    return value.length > MAX_DIAGNOSTIC_STRING
-        ? value.slice(0, MAX_DIAGNOSTIC_STRING)
-        : value;
+    return value !== undefined && value.length <= MAX_DIAGNOSTIC_STRING
+        ? value
+        : undefined;
 }
 function normalizeEventCount(value) {
     if (value === undefined)
@@ -219,7 +217,8 @@ class GoalEngineError extends Error {
     localCause;
     engineStderr;
     constructor(code, message, extras = {}, defaults = CODE_TABLE[code]) {
-        super(message);
+        // Native Error.cause stays non-enumerable and out of the CLI response.
+        super(message, extras);
         this.name = 'GoalEngineError';
         this.code = code;
         this.retryable = defaults.retryable;
@@ -234,12 +233,30 @@ class GoalEngineError extends Error {
         this.localCause = extras.localCause;
         this.engineStderr = extras.engineStderr;
     }
+    /** Keep the original exception for local inspection only. */
+    static unexpected(code, cause, env, prefix = '') {
+        const text = cause instanceof Error ? cause.message : cause;
+        const message = typeof text === 'string'
+            ? redactSecrets(text, env)
+            : 'unexpected failure';
+        return new GoalEngineError(code, prefix + message, { cause });
+    }
+    /** Retain the original thrown value across successive diagnostic wrappers. */
+    static originalCause(error) {
+        return error instanceof GoalEngineError && 'cause' in error
+            ? error.cause
+            : error;
+    }
     /** This error as reported once the approved run's process had started. */
     afterApprovedStart(engineStderr) {
         // The engine rejects its arguments before it reads the approval.
         if (this.code === 'GOAL_ENGINE_USAGE_ERROR')
             return this;
-        return new GoalEngineError(this.code, this.message, { ...this, engineStderr: this.engineStderr ?? engineStderr }, { retryable: false, recoveryAction: APPROVED_RUN_RECOVERY_ACTION });
+        return new GoalEngineError(this.code, this.message, {
+            ...this,
+            cause: GoalEngineError.originalCause(this),
+            engineStderr: this.engineStderr ?? engineStderr,
+        }, { retryable: false, recoveryAction: APPROVED_RUN_RECOVERY_ACTION });
     }
     toJson() {
         return {

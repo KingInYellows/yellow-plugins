@@ -55,7 +55,14 @@ const KNOWN_OPERATIONS = [
     'run-target-bound',
 ];
 function printJson(value) {
-    process.stdout.write(`${JSON.stringify(value)}\n`);
+    // Escape report delimiters on the wire only. JSON.parse must recover
+    // exact engine paths and the full manifest used for approval.
+    const json = JSON.stringify(value)
+        .replaceAll('---', '--\\u002d')
+        .replaceAll('\u0085', '\\u0085')
+        .replaceAll('\u2028', '\\u2028')
+        .replaceAll('\u2029', '\\u2029');
+    process.stdout.write(`${json}\n`);
 }
 class UsageError extends Error {
 }
@@ -402,24 +409,32 @@ async function main() {
         printJson({ ok: true, operation: resolvedOperation, ...result });
     }
     catch (err) {
-        if (isUsageError(err)) {
-            process.stderr.write(`${err.message}\n`);
-            printJson({
-                ok: false,
-                operation: resolvedOperation,
-                error: new errors_js_1.GoalEngineError('GOAL_INVALID_INPUT', err.message).toJson(),
-            });
-            process.exitCode = 2;
-            return;
+        const usage = isUsageError(err);
+        const error = {
+            ...(usage
+                ? new errors_js_1.GoalEngineError('GOAL_INVALID_INPUT', err.message).toJson()
+                : (0, errors_js_1.toGoalError)(err)),
+        };
+        // Even a rejected event may have supplied the run ID before validation failed.
+        for (const field of [
+            'message',
+            'engineVersion',
+            'runId',
+            'terminalStatus',
+            'terminationReason',
+            'gateKind',
+        ]) {
+            const value = error[field];
+            if (value !== undefined)
+                error[field] = (0, errors_js_1.redactSecrets)(value, process.env);
         }
-        const appError = (0, errors_js_1.toGoalError)(err);
-        process.stderr.write(`${appError.code}: ${appError.message}\n`);
+        process.stderr.write(usage ? `${error.message}\n` : `${error.code}: ${error.message}\n`);
         printJson({
             ok: false,
-            operation: resolvedOperation,
-            error: appError,
+            operation: (0, errors_js_1.redactSecrets)(resolvedOperation, process.env),
+            error,
         });
-        process.exitCode = 1;
+        process.exitCode = usage ? 2 : 1;
     }
     finally {
         removeSignalForwarding();

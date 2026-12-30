@@ -156,19 +156,24 @@ describe('spawnProtocolChild', () => {
 
     it('lets the child finish, reports the first failure once and keeps draining', async () => {
       let chunks = 0;
+      const original = new GoalEngineError(
+        'GOAL_PROTOCOL_INVALID',
+        'bad record'
+      );
       await expect(
         spawn(
           `process.stdout.write('a\\n'); setTimeout(() => process.stdout.write('b'.repeat(4e6), () => { ${end}'finished'); process.exit(0); }), 100)`,
           {
             onStdout: () => {
               chunks += 1;
-              reject();
+              throw original;
             },
             onOutputFailure: () => 'finish',
           }
         )
       ).rejects.toMatchObject({
         code: 'GOAL_PROTOCOL_INVALID',
+        cause: original,
         message: expect.stringMatching(/^bad record; .*\(exit 0\)$/),
       });
       expect(chunks).toBe(1);
@@ -344,6 +349,26 @@ describe('spawnProtocolChild', () => {
     }
   });
 
+  it('redacts a synchronous spawn failure without reporting a start', async () => {
+    const onSpawned = vi.fn();
+    const promise = spawnProtocolChild({
+      bin: 'private-fixture\0invalid',
+      argv: [],
+      env: {},
+      redactionEnv: { PARENT_SECRET: 'private-fixture' },
+      deadlineAt: farFutureDeadline(),
+      signal: neverAbortingSignal(),
+      limits: GENEROUS_LIMITS,
+      onSpawned,
+    });
+    await expect(promise).rejects.toMatchObject({
+      code: 'GOAL_PROTOCOL_TRANSPORT',
+      message: expect.not.stringContaining('private-fixture'),
+      cause: expect.any(TypeError),
+    });
+    expect(onSpawned).not.toHaveBeenCalled();
+  });
+
   it('does not report a start when the binary cannot be spawned', async () => {
     const onSpawned = vi.fn();
     await expect(
@@ -388,7 +413,11 @@ describe('spawnProtocolChild', () => {
           signal: neverAbortingSignal(),
           limits: GENEROUS_LIMITS,
         })
-      ).rejects.toMatchObject({ code: 'GOAL_ENGINE_UNRUNNABLE' });
+      ).rejects.toMatchObject({
+        code: 'GOAL_ENGINE_UNRUNNABLE',
+        message: expect.not.stringContaining(file),
+        cause: expect.objectContaining({ code: 'EACCES' }),
+      });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

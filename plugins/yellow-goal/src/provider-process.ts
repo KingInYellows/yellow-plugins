@@ -5,7 +5,7 @@
  * mechanically spawns/kills/collects — protocol interpretation (JSON
  * shape, terminal agreement) lives in provider-protocol.ts and runtime.ts.
  */
-import { spawn as spawnChild } from 'node:child_process';
+import { spawn as spawnChild, type ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +14,7 @@ import {
   GoalEngineError,
   STDERR_TAIL_BYTES,
   describeEngineStderr,
+  redactSecrets,
 } from './errors.js';
 
 const SIGKILL_GRACE_MS = 5000;
@@ -47,6 +48,8 @@ export interface SpawnProtocolChildOptions {
   readonly argv: readonly string[];
   readonly cwd?: string;
   readonly env: NodeJS.ProcessEnv;
+  /** Environment for diagnostics only. Includes parent and child credentials. */
+  readonly redactionEnv?: NodeJS.ProcessEnv;
   /** Absolute epoch ms; this child's own cancellation race, not a fresh one. */
   readonly deadlineAt: number;
   readonly signal: AbortSignal;
@@ -73,25 +76,32 @@ export interface SpawnProtocolChildOptions {
   readonly onOutputFailure?: () => 'finish' | 'stop';
 }
 
-function mapSpawnError(error: NodeJS.ErrnoException): GoalEngineError {
-  switch (error.code) {
-    case 'ENOENT':
+function mapSpawnError(
+  error: unknown,
+  env: NodeJS.ProcessEnv
+): GoalEngineError {
+  if (error instanceof Error && 'code' in error) {
+    if (error.code === 'ENOENT') {
       return new GoalEngineError(
         'GOAL_ENGINE_MISSING',
-        `protocol engine binary not found (${error.message})`
+        `protocol engine binary not found (${redactSecrets(error.message, env)})`,
+        { cause: error }
       );
-    case 'EACCES':
-    case 'EPERM':
+    }
+    if (error.code === 'EACCES' || error.code === 'EPERM') {
       return new GoalEngineError(
         'GOAL_ENGINE_UNRUNNABLE',
-        `protocol engine binary could not be executed (${error.code})`
+        `protocol engine binary could not be executed (${error.code})`,
+        { cause: error }
       );
-    default:
-      return new GoalEngineError(
-        'GOAL_PROTOCOL_TRANSPORT',
-        `protocol child spawn error: ${error.message}`
-      );
+    }
   }
+  return GoalEngineError.unexpected(
+    'GOAL_PROTOCOL_TRANSPORT',
+    error,
+    env,
+    'protocol child spawn error: '
+  );
 }
 
 /**
@@ -112,13 +122,20 @@ export function spawnProtocolChild(
   opts: SpawnProtocolChildOptions
 ): Promise<ProtocolChildResult> {
   return new Promise((resolve, reject) => {
-    const child = spawnChild(opts.bin, [...opts.argv], {
-      cwd: opts.cwd,
-      env: opts.env,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      shell: false,
-      windowsHide: true,
-    });
+    const redactionEnv = opts.redactionEnv ?? opts.env;
+    let child: ChildProcess;
+    try {
+      child = spawnChild(opts.bin, [...opts.argv], {
+        cwd: opts.cwd,
+        env: opts.env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        shell: false,
+        windowsHide: true,
+      });
+    } catch (error) {
+      reject(mapSpawnError(error, redactionEnv));
+      return;
+    }
 
     if (child.pid !== undefined) opts.onSpawned?.();
 
@@ -233,7 +250,11 @@ export function spawnProtocolChild(
       const failure =
         err instanceof GoalEngineError
           ? err
-          : new GoalEngineError('GOAL_PROTOCOL_TRANSPORT', String(err));
+          : GoalEngineError.unexpected(
+              'GOAL_PROTOCOL_TRANSPORT',
+              err,
+              redactionEnv
+            );
       if (opts.onOutputFailure === undefined) {
         killSigkill();
         finish(() => reject(failure));
@@ -249,10 +270,12 @@ export function spawnProtocolChild(
       finish(() =>
         reject(
           child.pid === undefined
-            ? mapSpawnError(error as NodeJS.ErrnoException)
-            : new GoalEngineError(
+            ? mapSpawnError(error, redactionEnv)
+            : GoalEngineError.unexpected(
                 'GOAL_PROTOCOL_TRANSPORT',
-                `protocol child error, and it may still be running: ${error.message}`
+                error,
+                redactionEnv,
+                'protocol child error, and it may still be running: '
               )
         )
       );
@@ -310,18 +333,22 @@ export function spawnProtocolChild(
     };
     const onStdoutError = (error: Error): void => {
       failOutput(
-        new GoalEngineError(
+        GoalEngineError.unexpected(
           'GOAL_PROTOCOL_TRANSPORT',
-          `stdout stream error: ${error.message}`
+          error,
+          redactionEnv,
+          'stdout stream error: '
         )
       );
       if (!settled) terminate();
     };
     const onStderrError = (error: Error): void => {
       failOutput(
-        new GoalEngineError(
+        GoalEngineError.unexpected(
           'GOAL_PROTOCOL_TRANSPORT',
-          `stderr stream error: ${error.message}`
+          error,
+          redactionEnv,
+          'stderr stream error: '
         )
       );
     };
@@ -338,6 +365,7 @@ export function spawnProtocolChild(
               failure.code,
               `${failure.message}; later output was discarded until the engine ended (${end})`,
               {
+                cause: GoalEngineError.originalCause(failure),
                 localCause,
                 engineStderr: describeEngineStderr(Buffer.concat(stderrChunks)),
               }

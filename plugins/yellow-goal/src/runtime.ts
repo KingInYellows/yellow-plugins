@@ -4,7 +4,6 @@ import {
   GoalEngineError,
   redactSecrets,
   describeEngineStderr,
-  toGoalError,
   type GoalErrorLocalCause,
 } from './errors.js';
 import { PINNED_ENGINE_VERSION } from './pin.js';
@@ -86,7 +85,7 @@ function firstJsonLine(text: string): unknown {
   } catch {
     throw new GoalEngineError(
       'GOAL_ENGINE_UNPARSEABLE',
-      `goal-gen stdout was not JSON: ${line.slice(0, 200)}`
+      'goal-gen stdout was not JSON'
     );
   }
 }
@@ -106,7 +105,7 @@ function isValidationError(value: unknown): boolean {
 function isSchemaInvalidValidationResult(
   value: unknown,
   validationPath: string
-): boolean {
+): value is { errors: { path: string; message: string }[] } {
   if (!isRecord(value)) return false;
   if (value['valid'] !== false || value['path'] !== validationPath)
     return false;
@@ -119,6 +118,7 @@ function isSchemaInvalidValidationResult(
 
 function engineErrorMessage(
   result: SpawnResult,
+  env: NodeJS.ProcessEnv,
   validationPath?: string
 ): string {
   if (result.stderr.trim()) {
@@ -138,7 +138,10 @@ function engineErrorMessage(
         typeof parsed.error.message === 'string' &&
         (result.exitCode === 2) === (parsed.error.code === 'USAGE_ERROR')
       ) {
-        return `${parsed.error.code}: ${parsed.error.message}`;
+        return redactSecrets(
+          `${parsed.error.code}: ${parsed.error.message}`,
+          env
+        );
       }
     } catch {
       throw new GoalEngineError(
@@ -158,7 +161,11 @@ function engineErrorMessage(
     result.exitCode === 1 &&
     isSchemaInvalidValidationResult(parsed, validationPath)
   ) {
-    return `request validation failed: ${JSON.stringify(parsed).slice(0, 400)}`;
+    // JSON quoting can hide part of a credential. Only use decoded fields.
+    const details = parsed.errors
+      .map(({ path, message }) => `${path}: ${message}`)
+      .join(' | ');
+    return `request validation failed: ${redactSecrets(details, env).slice(0, 400)}`;
   }
   throw new GoalEngineError(
     'GOAL_ENGINE_UNPARSEABLE',
@@ -168,6 +175,7 @@ function engineErrorMessage(
 
 function throwOnEngineFailure(
   result: SpawnResult,
+  env: NodeJS.ProcessEnv,
   validationPath?: string
 ): void {
   if (![0, 1, 2].includes(result.exitCode)) {
@@ -188,18 +196,18 @@ function throwOnEngineFailure(
   if (result.exitCode === 2) {
     throw new GoalEngineError(
       'GOAL_ENGINE_USAGE_ERROR',
-      engineErrorMessage(result, validationPath)
+      engineErrorMessage(result, env, validationPath)
     );
   }
   throw new GoalEngineError(
     'GOAL_ENGINE_FAILED',
-    engineErrorMessage(result, validationPath)
+    engineErrorMessage(result, env, validationPath)
   );
 }
 
 export function setup(deps: RuntimeDeps): SetupResult {
   const result = deps.spawn(['version', '--json']);
-  throwOnEngineFailure(result);
+  throwOnEngineFailure(result, deps.env);
   const parsed = firstJsonLine(result.stdout);
   if (
     parsed === null ||
@@ -243,7 +251,7 @@ export function requestCreate(
     input.output,
     '--json',
   ]);
-  throwOnEngineFailure(result);
+  throwOnEngineFailure(result, deps.env);
   const parsed = firstJsonLine(result.stdout);
   if (
     parsed === null ||
@@ -274,7 +282,7 @@ export function requestValidate(
     '--',
     input.request,
   ]);
-  throwOnEngineFailure(result, input.request);
+  throwOnEngineFailure(result, deps.env, input.request);
   const parsed = firstJsonLine(result.stdout);
   if (
     parsed === null ||
@@ -283,7 +291,7 @@ export function requestValidate(
   ) {
     throw new GoalEngineError(
       'GOAL_ENGINE_FAILED',
-      `request validate did not return valid:true (${JSON.stringify(parsed).slice(0, 200)})`
+      'request validate did not return valid:true'
     );
   }
   return { valid: true, request: input.request };
@@ -409,6 +417,7 @@ function attachRunDiagnostics(
 ): never {
   if (err instanceof GoalEngineError) {
     throw new GoalEngineError(err.code, err.message, {
+      cause: GoalEngineError.originalCause(err),
       engineVersion: err.engineVersion,
       pinnedVersion: err.pinnedVersion,
       runId: err.runId ?? runId,
@@ -618,6 +627,7 @@ async function runStubPhases(
     scratchDir,
     childEnvOverride: deps.childEnvOverride,
   });
+  const redactionEnv = { ...deps.env, ...env };
 
   function runChild(
     argv: readonly string[],
@@ -628,6 +638,7 @@ async function runStubPhases(
       bin,
       argv,
       env,
+      redactionEnv,
       deadlineAt,
       signal: controller.signal,
       limits,
@@ -644,7 +655,7 @@ async function runStubPhases(
       signal: versionResult.signal,
       stdout: versionResult.stdout,
       stderr: versionResult.stderr,
-      env,
+      env: redactionEnv,
     });
   }
   const engineVersion = validateVersionProbe(
@@ -670,7 +681,7 @@ async function runStubPhases(
       signal: capabilitiesResult.signal,
       stdout: capabilitiesResult.stdout,
       stderr: capabilitiesResult.stderr,
-      env,
+      env: redactionEnv,
     });
   }
   const capabilities = validateCapabilities(
@@ -785,7 +796,7 @@ async function runStubPhases(
         signal: runResult.signal,
         stdout: Buffer.alloc(0),
         stderr: runResult.stderr,
-        env,
+        env: redactionEnv,
       });
     }
     validator.finish();
@@ -817,6 +828,7 @@ async function runStubPhases(
         'GOAL_PROTOCOL_TRANSPORT',
         'run stream was incomplete after cancellation',
         {
+          cause: GoalEngineError.originalCause(err),
           runId: validator.snapshot.runId,
           eventCount: validator.snapshot.eventCount,
           localCause: runResult.localCause,
@@ -1095,7 +1107,8 @@ async function runApproved(
 
 /** What the approved run got to, for errors raised after it. */
 interface ApprovedRunState {
-  started: boolean;
+  /** Only a child with a PID sets this. Keep the same snapshot through finalization. */
+  started?: { redactionEnv: NodeJS.ProcessEnv };
   engineStderr?: string | undefined;
 }
 
@@ -1120,7 +1133,7 @@ async function runRealInScratch(
     if (input.signal.aborted) onCallerAbort();
     else input.signal.addEventListener('abort', onCallerAbort, { once: true });
   }
-  const approvedRun: ApprovedRunState = { started: false };
+  const approvedRun: ApprovedRunState = {};
   try {
     return await runRealPhases(
       deps,
@@ -1140,7 +1153,11 @@ async function runRealInScratch(
     const failure =
       err instanceof GoalEngineError
         ? err
-        : new GoalEngineError('GOAL_ENGINE_FAILED', toGoalError(err).message);
+        : GoalEngineError.unexpected(
+            'GOAL_ENGINE_FAILED',
+            err,
+            approvedRun.started.redactionEnv
+          );
     throw failure.afterApprovedStart(approvedRun.engineStderr);
   } finally {
     input.signal?.removeEventListener('abort', onCallerAbort);
@@ -1179,6 +1196,7 @@ async function runRealPhases(
           ? 'api-key'
           : 'subscription',
   });
+  const redactionEnv = { ...deps.env, ...env };
   function runChild(
     argv: readonly string[],
     limits: ProtocolChildLimits,
@@ -1193,6 +1211,7 @@ async function runRealPhases(
       bin,
       argv,
       env,
+      redactionEnv,
       deadlineAt,
       signal: controller.signal,
       limits,
@@ -1209,7 +1228,7 @@ async function runRealPhases(
       signal: versionResult.signal,
       stdout: versionResult.stdout,
       stderr: versionResult.stderr,
-      env,
+      env: redactionEnv,
     });
   }
   const engineVersion = validateVersionProbe(
@@ -1234,7 +1253,7 @@ async function runRealPhases(
       signal: capabilitiesResult.signal,
       stdout: capabilitiesResult.stdout,
       stderr: capabilitiesResult.stderr,
-      env,
+      env: redactionEnv,
     });
   }
   const discover =
@@ -1266,7 +1285,7 @@ async function runRealPhases(
       signal: manifestResult.signal,
       stdout: manifestResult.stdout,
       stderr: manifestResult.stderr,
-      env,
+      env: redactionEnv,
     });
   }
   const manifest = parseSingleJsonObject(
@@ -1348,7 +1367,7 @@ async function runRealPhases(
       onStdout,
       {
         onSpawned: () => {
-          approvedRun.started = true;
+          approvedRun.started = { redactionEnv };
         },
         killGraceMs: APPROVED_RUN_SIGKILL_GRACE_MS,
         tapStdout: (chunk) => spendWatch.push(chunk),
@@ -1362,7 +1381,11 @@ async function runRealPhases(
         ? new GoalEngineError(
             err.code,
             `${err.message}. The approval may be used and money spent: check the spend ledger and bundle before another run`,
-            { localCause: err.localCause, engineStderr: err.engineStderr }
+            {
+              cause: GoalEngineError.originalCause(err),
+              localCause: err.localCause,
+              engineStderr: err.engineStderr,
+            }
           )
         : err,
       validator.snapshot.runId,
@@ -1415,7 +1438,7 @@ async function runRealPhases(
         signal: runResult.signal,
         stdout: Buffer.alloc(0),
         stderr: runResult.stderr,
-        env,
+        env: redactionEnv,
       });
     }
     if (runResult.exitCode !== 1) {
@@ -1425,13 +1448,13 @@ async function runRealPhases(
       );
     }
     const refusal = validateRealRunRefusal(runResult.stderr);
+    const { approvalId } = refusal;
     if (
       protocol === 'v3' &&
       (['RUN_VERIFICATION_REJECTED', 'RUN_WORKER_FAILED'].includes(
         refusal.code
       ) ||
-        (refusal.approvalId !== undefined &&
-          !validApprovalId(refusal.approvalId)))
+        (approvalId !== undefined && !validApprovalId(approvalId)))
     ) {
       throw new GoalEngineError(
         'GOAL_PROTOCOL_INVALID',
@@ -1442,10 +1465,13 @@ async function runRealPhases(
       ...base,
       outcome: 'refused',
       eventCount: 0,
-      refusalCode: redactSecrets(refusal.code, env),
-      refusalMessage: redactSecrets(refusal.message, env),
-      ...(refusal.approvalId !== undefined
-        ? { approvalId: refusal.approvalId }
+      refusalCode: redactSecrets(refusal.code, redactionEnv),
+      refusalMessage: redactSecrets(refusal.message, redactionEnv),
+      // A v2 refusal can supply arbitrary text here. Never display a partial
+      // or redacted ID that an operator might mistake for a usable reference.
+      ...(validApprovalId(approvalId) &&
+      redactSecrets(approvalId, redactionEnv) === approvalId
+        ? { approvalId }
         : {}),
     };
   }
@@ -1459,6 +1485,7 @@ async function runRealPhases(
         'GOAL_PROTOCOL_TRANSPORT',
         'run stream was incomplete after cancellation',
         {
+          cause: GoalEngineError.originalCause(err),
           runId: validator.snapshot.runId,
           eventCount: validator.snapshot.eventCount,
           localCause: runResult.localCause,
