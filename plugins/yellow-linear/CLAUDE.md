@@ -178,10 +178,9 @@ there, not in the commands. Setup steps are in `README.md`.
 
 ## Known Limitations
 
-- `/linear:sync` may write the PR comment before status confirmation.
-  `/linear:work` may miss warnings for renamed states because the team
-  lookup comes after the initial check. See the README for both limits.
-
+- `/linear:sync` may write the PR comment before status confirmation (README)
+- `/linear:work` may miss warnings for renamed states because the team lookup
+  comes after the initial check (README)
 - MCP-only — no offline mode, no direct GraphQL fallback
 - Manual retry on transient failures (MCP client doesn't auto-retry)
 - Pagination capped at 30-50 items per query to stay within rate limits
