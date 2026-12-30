@@ -18,8 +18,15 @@ export type AdapterErrorKind =
   | 'malformed_response'
   | 'unknown';
 
+/** A run can be identifiable even if its status is not understood. */
+export interface RunReference {
+  readonly runId: string;
+  readonly agentId?: string;
+}
+
 export interface AdapterErrorOptions {
   readonly requestId?: string;
+  readonly run?: RunReference;
   readonly isRetryable?: boolean;
   readonly cause?: unknown;
 }
@@ -27,6 +34,7 @@ export interface AdapterErrorOptions {
 export class AdapterError extends Error {
   readonly kind: AdapterErrorKind;
   readonly requestId: string | undefined;
+  readonly run: RunReference | undefined;
   readonly isRetryable: boolean;
 
   constructor(
@@ -41,6 +49,7 @@ export class AdapterError extends Error {
     this.name = 'AdapterError';
     this.kind = kind;
     this.requestId = options.requestId;
+    this.run = options.run;
     this.isRetryable = options.isRetryable ?? false;
   }
 }
@@ -77,6 +86,9 @@ interface CodeDefaults {
   readonly recoveryAction: string;
 }
 // replica:AppError:end
+
+/** Cursor send errors can carry additional evidence for reconciliation. */
+export type CursorAppError = AppError & Partial<RunReference>;
 
 const CODE_TABLE: Record<AppErrorCode, CodeDefaults> = {
   CURSOR_AUTH_FAILED: {
@@ -217,7 +229,7 @@ export function mapAdapterError(err: AdapterError): AppError {
 }
 
 /** Converts anything caught at a layer boundary into an AppError, without ever leaking a raw stack trace into the value. */
-export function toAppError(err: unknown): AppError {
+export function toAppError(err: unknown): CursorAppError {
   if (err instanceof AppErrorException) {
     return err.appError;
   }

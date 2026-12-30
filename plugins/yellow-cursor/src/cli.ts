@@ -8,7 +8,7 @@
 
 import * as crypto from 'node:crypto';
 import * as os from 'node:os';
-import { parseArgs } from 'node:util';
+import { parseArgs as parseNodeArgs, type ParseArgsConfig } from 'node:util';
 
 import { resolveDataDir, resolveStateFilePath } from './config.js';
 import { toAppError } from './errors.js';
@@ -35,6 +35,25 @@ function printJson(value: unknown): void {
 }
 
 class UsageError extends Error {}
+
+// Only a failure at the argument boundary proves that dispatch never began.
+function parseArgs<T extends ParseArgsConfig>(
+  config: T
+): ReturnType<typeof parseNodeArgs<T>> {
+  try {
+    return parseNodeArgs(config);
+  } catch (err) {
+    if (
+      err instanceof Error &&
+      (err as NodeJS.ErrnoException).code?.startsWith('ERR_PARSE_ARGS_')
+    ) {
+      throw new UsageError(
+        'Invalid CLI arguments. Check option names and values.'
+      );
+    }
+    throw err;
+  }
+}
 
 function requireString(value: string | undefined, flag: string): string {
   if (value === undefined) {

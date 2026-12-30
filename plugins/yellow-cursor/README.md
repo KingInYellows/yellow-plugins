@@ -80,15 +80,16 @@ asks you to confirm before the real, billable launch happens.
   without asking first.
 - **No delete.** Nothing here can delete an agent. `archive`/`unarchive` are the
   only lifecycle-management operations, and both are idempotent.
-- **Idempotency.** Every delegate/follow-up call carries an idempotency key
-  (yours, or one generated for you). If a launch fails ambiguously — a network
-  error _after_ the message was actually sent — the command tells you to check
-  status rather than silently retrying, and any retry you do choose to run must
-  reuse that same key so it can't accidentally create a second paid run.
+- **Idempotency.** Every launch and follow-up carries your idempotency key or
+  a generated one. If the outcome is uncertain, [match the original
+  request](#recovering-a-retained-prompt) before retrying. Reuse the key to
+  avoid paying for a second run.
 - **Busy prompt file.** Wait for the active call before retrying or discarding
-  the draft. If it was interrupted, check the agent status and keep the file
-  and key. Only after confirming that no helper or CLI is still running, use
-  `rmdir` on the empty numbered directory inside `lock`, then on `lock` itself.
+  the draft. If it was interrupted, keep the file and key and
+  [reconcile the original attempt](#recovering-a-retained-prompt). Only after
+  confirming that no helper or CLI is still running, remove the draft's `lock`
+  file. If an older helper left a directory instead, use `rmdir` on the empty
+  numbered directory inside it, then on `lock` itself.
 - **Concurrency cap.** `delegate` checks the number of active agents for a
   repository against a limit (`--max-active`, default 3) before launching.
 - **No nested delegation.** An agent that is itself running inside a
@@ -113,21 +114,56 @@ dependency install is needed for the offline plan: the runtime is committed.
 
 ## Recovering a retained prompt
 
-If a send may have reached Cursor, keep the prompt and its saved key. Check
-`/cursor:status --agent-id <id> --reconcile` for the original agent, or
-`/cursor:list` if a launch returned no ID. Do not send the same request from a
-new file. A draft from an older version may have a key but no retry plan. The
-helper refuses to retry that draft because it cannot verify the original text
-and options.
+If a send may have reached Cursor, keep the prompt and its saved key. Check the
+helper's exit status and any `OUTCOME UNKNOWN` message before interpreting the
+response. The helper withholds inconsistent success responses.
+
+Use `/cursor:list` to look for a launch that returned no ID, or
+`/cursor:status --agent-id <id> --reconcile` to check the original agent. Neither
+identifies a specific send. An idle agent may already have finished the run.
+When you have the original run ID, check
+`/cursor:status --agent-id <id> --run-id <run-id> --reconcile`. If you cannot
+match a run or other evidence to this exact request, keep the draft and key.
+Do not retry, discard it or send the same request from a new file.
+
+A draft from an older version may have a key but no retry plan. The helper
+refuses to retry that draft because it cannot verify the original text and
+options.
+
+If a connection drops and a later attempt reports a busy agent, the earlier send
+may still have reached Cursor. A saved key alone cannot tell the helper whether
+that attempt was refused or its reply was lost. The warning about an earlier
+attempt can therefore also appear after two refusals.
+
+If Cursor accepted a send but the local record could not be saved, the CLI
+error includes `runId` and any confirmed `agentId` and `requestId`. Keep that
+response for reconciliation. Do not resend an accepted request.
+
+An unfamiliar status on a send leaves the outcome uncertain. The error still
+includes any returned run ID so you can check that attempt. A status lookup
+can show `unknown` for a run state this version does not recognize. You can
+still request cancellation with confirmation.
+
+You can revise a new launch preview until the first send. If a send returns no
+run ID or no recognized status, or if the saved key has changed or disappeared,
+keep the draft for reconciliation. Older plans that recorded the prompt and
+options still work with their saved key. Confirm an older preview with that
+exact key and options. For a key beginning with a dash, use
+`--idempotency-key=<value>` so the CLI reads it as a value.
 
 If a **first dry run** rejects a redacted key, repeat it without
 `--idempotency-key`. If a saved key is unreadable or redacted after an attempt,
 reconcile the earlier request before proceeding.
 
-A CLI usage error (exit 2) on the first attempt means the send never started. To
-correct invalid options, discard that draft and allocate a new one. A later
-usage error cannot resolve an earlier uncertain outcome. Once any uncertainty is
-resolved, abandon a draft by running
+Exit 2 means only that the current invocation did not send. It cannot resolve an
+earlier attempt. If the first send failed to save its retry record, fix the
+storage problem and try the same unsent draft again. If the helper reports
+incomplete state, keep it for reconciliation.
+
+For invalid options on the very first call, discard the draft and allocate
+a new one. If the helper cannot check the key, keep the draft and check the
+plugin installation. Once any uncertainty is resolved, abandon a draft by
+running
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/cursor-prompt.sh" discard '<allocated prompt path>'`
 from the same checkout. This removes the local prompt and retry files.
 

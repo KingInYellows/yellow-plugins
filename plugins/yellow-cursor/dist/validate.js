@@ -43,6 +43,7 @@ exports.validateRepoUrl = validateRepoUrl;
 exports.validateRef = validateRef;
 exports.validateModelId = validateModelId;
 exports.validateAgentId = validateAgentId;
+exports.isRunId = isRunId;
 exports.validateRunId = validateRunId;
 exports.validateIdempotencyKey = validateIdempotencyKey;
 exports.validatePrompt = validatePrompt;
@@ -134,8 +135,12 @@ function validateAgentId(input) {
     return input;
 }
 const SAFE_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+/** The run IDs that `status --run-id` and `cancel` accept. */
+function isRunId(input) {
+    return typeof input === 'string' && SAFE_ID_RE.test(input);
+}
 function validateRunId(input) {
-    if (!SAFE_ID_RE.test(input)) {
+    if (!isRunId(input)) {
         return (0, errors_js_1.throwAppError)('CURSOR_INVALID_INPUT', 'run id must be 1-128 characters of [A-Za-z0-9_-]');
     }
     return input;

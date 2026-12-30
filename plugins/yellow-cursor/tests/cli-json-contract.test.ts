@@ -207,6 +207,22 @@ describe('stdout/stderr/exit-code contract', () => {
     expect(body.error.code).toBe('CURSOR_INVALID_INPUT');
   });
 
+  it.each([
+    ['follow-up', '--idempotency-key', '--test'],
+    ['follow-up', '--unknown-option'],
+    ['delegate', '--dry-run', 'extra'],
+  ])(
+    'reports an argument parsing failure before dispatch (%s %s)',
+    async (...args) => {
+      const result = await runCli(args);
+      expect(result.exitCode).toBe(2);
+      expect(parseSingleJsonLine(result.stdout)).toMatchObject({
+        ok: false,
+        error: { code: 'CURSOR_INVALID_INPUT', retryable: false },
+      });
+    }
+  );
+
   it('a missing required flag exits 2 with a CURSOR_INVALID_INPUT usage error', async () => {
     const result = await runCli(['delegate', '--prompt', 'missing repo']);
     expect(result.exitCode).toBe(2);

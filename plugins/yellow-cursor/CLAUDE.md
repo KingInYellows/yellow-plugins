@@ -7,7 +7,7 @@ of their own.
 
 ## Architecture
 
-```
+```text
 plugins/yellow-cursor/
   package.json          # yellow-cursor, private, @cursor/sdk "1.0.28" (exact)
   tsconfig.json          # extends ../../tsconfig.base.json, module node16 (CJS emit)
@@ -61,7 +61,11 @@ separate escaped blocks. Only stdout determines the result alongside the exit
 code. A usage exit precedes dispatch. After a confirmed send, reconcile missing
 or inconsistent output and unknown errors. Even a local state failure can follow
 a successful send. Keep the original key and plan together. A saved key alone
-cannot establish which prompt and options Cursor may have received.
+cannot establish which prompt and options Cursor may have received. The first
+line of a new plan records `preview`, `delegate` or `follow-up` and the key.
+Only an unused preview may be replaced. Keep accepting older fingerprints
+with their existing keys. A send response needs a run ID and a recognized
+status for the helper to remove the draft.
 
 ### Error catalog
 
@@ -95,7 +99,20 @@ mutating call has been dispatched, a network-level failure genuinely cannot tell
 you whether the run was created server-side. This distinction applies only to
 the `send()` step inside `delegate`/`follow-up`, never to reads. Bounded retries
 (max 2, exponential backoff from 500ms, same `idempotencyKey`) apply only around
-`send()`, and only when the SDK error's `isRetryable` flag is true.
+`send()`, and only when the SDK error's `isRetryable` flag is true. A later
+refusal cannot settle an earlier ambiguous send. Keep the request ID from
+the ambiguous attempt until a send succeeds or the operator reconciles it.
+A local write failure after launch must leave the key reserved. Keep the
+confirmed agent and run IDs in the recovery record when storage permits.
+If agent lookup or a local write fails after a send succeeds, retain the run
+ID and any known request and canonical agent IDs in the error response. A
+second write failure must preserve the first error. A later refusal with a
+saved key cannot settle the earlier attempt. An unrecognized status on
+`getRun` maps to nonterminal `unknown` so a confirmed cancellation still
+works. A send requires a recognized status and a run ID that `--run-id`
+accepts. Malformed optional fields on a confirmed send are dropped, never its
+IDs. `status` keeps an uncertain launch reserved until it reads the recorded
+run, or gets `--reconcile` when no usable run ID was recorded.
 
 ### Local state
 

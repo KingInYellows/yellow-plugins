@@ -16,17 +16,18 @@ exports.toAppError = toAppError;
 class AdapterError extends Error {
     kind;
     requestId;
+    run;
     isRetryable;
     constructor(kind, message, options = {}) {
         super(message, options.cause !== undefined ? { cause: options.cause } : undefined);
         this.name = 'AdapterError';
         this.kind = kind;
         this.requestId = options.requestId;
+        this.run = options.run;
         this.isRetryable = options.isRetryable ?? false;
     }
 }
 exports.AdapterError = AdapterError;
-// replica:AppError:end
 const CODE_TABLE = {
     CURSOR_AUTH_FAILED: {
         retryable: false,
