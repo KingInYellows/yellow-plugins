@@ -17,9 +17,11 @@ stdout before the probe can skip log lines. A single invalid byte used to
 terminate the reader thread, leaving the request waiting on an empty queue.
 Increasing the deadline only delayed the same error.
 
-The probe now decodes with `errors="replace"` so the reader can reach the next
-JSON-RPC reply. It still requires an object for `result` and an explicit
+The probe now decodes one line at a time and skips a line that is not valid
+UTF-8, so the reader can reach the next JSON-RPC reply. A reply that is itself
+invalid is skipped too and ends as a timeout. Replacing its bytes would report
+altered text and a wrong size. The probe still requires an object for `result` and an explicit
 `tools` array on each list page. An empty array remains valid.
 
 Run `python3 -m unittest discover -s scripts/eval/mcp-footprint/tests` to
-check the local fixture that writes a bad log line followed by a valid reply.
+check a bad log line followed by a valid reply, and a reply that is invalid.

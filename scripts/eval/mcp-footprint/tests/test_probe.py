@@ -157,6 +157,19 @@ class StdioTest(unittest.TestCase):
         self.addCleanup(session.close)
         self.assertEqual(session.request("initialize", {}), {})
 
+    def test_invalid_utf8_reply_is_never_measured(self):
+        child = textwrap.dedent(r"""
+            import sys
+            sys.stdin.readline()
+            sys.stdout.buffer.write(b'{"id":1,"result":{"instructions":"bad \xff"}}\n')
+            sys.stdout.flush()
+            sys.stdin.readline()
+        """)
+        session = probe.StdioSession([sys.executable, "-c", child], timeout=1)
+        self.addCleanup(session.close)
+        with self.assertRaisesRegex(RuntimeError, "did not answer"):
+            session.request("initialize", {})
+
     def test_paginates_and_skips_non_json(self):
         session = probe.StdioSession([sys.executable, "-c", FAKE_SERVER])
         try:

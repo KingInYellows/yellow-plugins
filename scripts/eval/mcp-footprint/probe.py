@@ -251,8 +251,7 @@ class StdioSession:
     def __init__(self, argv, timeout=60):
         self.proc = subprocess.Popen(
             argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
-            start_new_session=True,
+            stderr=subprocess.DEVNULL, start_new_session=True,
         )
         self.timeout = timeout
         self.next_id = 0
@@ -266,8 +265,11 @@ class StdioSession:
         self._writer.start()
 
     def _pump(self):
-        for line in self.proc.stdout:
-            self.lines.put(line)
+        for raw in self.proc.stdout:
+            try:
+                self.lines.put(raw.decode("utf-8"))
+            except UnicodeDecodeError:
+                continue  # Replacing bytes here would measure altered text.
         self.lines.put(None)
 
     def _drain(self):
@@ -276,7 +278,7 @@ class StdioSession:
             if text is None:
                 return
             try:
-                self.proc.stdin.write(text)
+                self.proc.stdin.write(text.encode("utf-8"))
                 self.proc.stdin.flush()
             except (OSError, ValueError):
                 return
