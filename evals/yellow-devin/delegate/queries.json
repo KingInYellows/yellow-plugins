@@ -80,6 +80,16 @@
       "q": "Add the urgent tag to the current Devin session.",
       "trigger": false,
       "split": "heldout"
+    },
+    {
+      "q": "Pass a note to the Devin session I already have open: use pnpm instead of npm.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "Have Devin work through plans/billing.md, reviewing and fixing after every cycle until it passes.",
+      "trigger": false,
+      "split": "heldout"
     }
   ]
 }

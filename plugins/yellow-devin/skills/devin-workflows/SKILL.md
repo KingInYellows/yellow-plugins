@@ -1,7 +1,7 @@
 ---
 name: devin-workflows
 # prettier-ignore
-description: "Use when managing Devin V3 API sessions or handling API errors."
+description: "Use when managing Devin V3 sessions or handling Devin API errors."
 user-invocable: false
 ---
 
