@@ -118,7 +118,8 @@ branch activity again after its final head read. If the arrival changed or
 could not be verified, `head_time_unknown` means the label cannot prove
 approval. Check the script's diagnostic for the cause and retry. An approving
 review by a listed human on the head SHA still counts, unless the activity
-shows that the branch now points at a different commit.
+shows that the branch now points at a different commit. In that case the verdict
+is `unknown` with `head`, under `advisory` too. Run the check again.
 
 ### Running unattended
 

@@ -205,7 +205,8 @@ the resolve scripts: `references/resolve/dispositions.md`.
   arrived and that is still on the PR (medium, high). Recheck branch activity
   after reading the final head. Changed activity, a missing or invalid ID or
   an unverifiable arrival time leaves label approval unknown
-  (`head_time_unknown`). Unreadable label events are
+  (`head_time_unknown`). A later read that names another commit is the unknown
+  `head` in `advisory` mode too. Unreadable label events are
   unknown while the label is on the PR and a definite miss when it is off.
   High also needs a cross-lineage bot review on the head, and
   its fresh-review check stays unknown until the ledger records each run's
