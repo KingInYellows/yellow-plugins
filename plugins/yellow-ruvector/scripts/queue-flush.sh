@@ -3,10 +3,14 @@
 #
 #   queue-flush.sh check                     print the digest and the counts; change nothing
 #   queue-flush.sh start <digest>            take the flush lock and print the entries file
-#   queue-flush.sh finish <digest> [<line>...]
+#   queue-flush.sh finish <digest> [--done <lines>] [<line>...]
 #                                            clear what was flushed; keep the entries on these
 #                                            lines of the entries file, which failed
 #   queue-flush.sh cancel <digest>           drop the lock, leave the queue alone
+#
+# With --done, finish clears only the entries it names (1-40,42 or none). It keeps every
+# entry named neither there nor as failed, and does not count that as a failed attempt.
+# Without --done, an entry not named as failed counts as flushed, also when it was never tried.
 #
 # The counts, the digest and the entries come from one copy of the queue. No hook of
 # this plugin writes the queue any more, but an older version may append to it without
@@ -120,21 +124,39 @@ put_back() {
 }
 
 finish() {
-  local digest="$1" line total size kept failed
+  local digest="$1" lines='' line total size
   shift
   own_lock "$digest"
   total=$(($(wc -l <"$LOCK/entries.jsonl")))
+  if [ "${1:-}" = --done ]; then
+    lines="${2:-}"
+    [[ "$lines" =~ ^(none|[1-9][0-9]{0,6}(-[1-9][0-9]{0,6})?(,[1-9][0-9]{0,6}(-[1-9][0-9]{0,6})?)*)$ ]] \
+      || die '--done needs line numbers such as 1-40,42, or none. Nothing was changed. Run finish again.'
+    shift 2
+  fi
   for line in "$@"; do
     [[ "$line" =~ ^[1-9][0-9]{0,6}$ ]] && [ "$line" -le "$total" ] || die "there is no entry on line $line. Nothing was changed. Run finish again."
   done
-  # An entry is kept through its first failures and dropped on the one after.
-  jq -cs --argjson max "$MAX_ATTEMPTS" '
-    ($ARGS.positional | map(tonumber) | unique) as $failed
-    | [to_entries[] | select(.key + 1 | IN($failed[])) | {line: (.key + 1), entry: .value}
-       | .entry.flush_attempts = ((.entry.flush_attempts | if type == "number" then . else 0 end) + 1)]
-    | {keep: map(select(.entry.flush_attempts <= $max)), drop: map(select(.entry.flush_attempts > $max).line)}' \
+  # Ranges are [first, last] pairs. They are checked, not expanded.
+  jq -en --arg lines "$lines" --argjson total "$total" '
+    [$lines | select(. != "" and . != "none") | split(",")[] | split("-") | map(tonumber) | [first, last]] as $done
+    | ($done | all(.[0] <= .[1] and .[1] <= $total))
+      and ($ARGS.positional | map(tonumber) | all(. as $n | $done | all($n < .[0] or $n > .[1])))' --args "$@" >/dev/null \
+    || die '--done names a line that does not exist or that is also named as failed. Nothing was changed. Run finish again.'
+  # A failed entry is kept through its first failures and dropped on the one after. An
+  # untried one is kept as it is.
+  jq -cs --argjson max "$MAX_ATTEMPTS" --arg lines "$lines" '
+    ($ARGS.positional | map(tonumber)) as $failed
+    | [$lines | select(. != "" and . != "none") | split(",")[] | split("-") | map(tonumber) | [first, last]] as $done
+    | [to_entries[] | (.key + 1) as $n
+       | if $n | IN($failed[]) then
+           .value.flush_attempts = ((.value.flush_attempts | if type == "number" then . else 0 end) + 1)
+           | {line: $n, entry: .value, state: (if .value.flush_attempts <= $max then "failed" else "dropped" end)}
+         elif $lines == "" or ($done | any($n >= .[0] and $n <= .[1])) then {line: $n, state: "flushed"}
+         else {line: $n, entry: .value, state: "untried"} end]' \
     "$LOCK/entries.jsonl" --args "$@" >|"$LOCK/result.json" \
-    && jq -c '.keep[].entry' "$LOCK/result.json" >|"$LOCK/keep.jsonl" || die 'cannot sort the failed entries. The queue is unchanged.'
+    && jq -c '.[] | select(.state == "failed" or .state == "untried").entry' "$LOCK/result.json" >|"$LOCK/keep.jsonl" \
+    || die 'cannot sort the entries. The queue is unchanged.'
 
   mv -- "$QUEUE" "$LOCK/moved.jsonl" 2>/dev/null || die "the queue file is gone. Nothing was changed. Use cancel to drop the lock."
   size=$(($(wc -c <"$LOCK/copy.jsonl")))
@@ -145,11 +167,13 @@ finish() {
   tail -c "+$((size + 1))" "$LOCK/moved.jsonl" >|"$LOCK/added.jsonl" \
     && cat -- "$LOCK/keep.jsonl" "$LOCK/added.jsonl" >>"$QUEUE" \
     || die "the queue could not be written completely. Its content is in $LOCK/moved.jsonl."
-  kept=$(jq -r '.keep | length' "$LOCK/result.json")
-  failed=$(jq -r '(.keep | length) + (.drop | length)' "$LOCK/result.json")
-  printf 'flushed: %s\nretained: %s\ndropped: %s\nadded-meanwhile: %s\n' "$((total - failed))" "$kept" \
-    "$(jq -r '.drop | if length == 0 then "none" else "lines \(map(tostring) | join(" "))" end' "$LOCK/result.json")" \
-    "$(grep -c . "$LOCK/added.jsonl")"
+  jq -r --arg lines "$lines" '
+    def count($state): map(select(.state == $state)) | length;
+    (map(select(.state == "dropped").line | tostring) | join(" ")) as $dropped
+    | "flushed: \(count("flushed"))", "retained: \(count("failed"))",
+      (if $lines == "" then empty else "untried: \(count("untried"))" end),
+      "dropped: \(if $dropped == "" then "none" else "lines \($dropped)" end)"' "$LOCK/result.json"
+  printf 'added-meanwhile: %s\n' "$(grep -c . "$LOCK/added.jsonl")"
   rm -rf -- "$LOCK"
 }
 
@@ -160,5 +184,5 @@ case "${1:-}:$#" in
   finish:1 | finish:0) die 'finish needs the digest' ;;
   finish:*) shift && finish "$@" ;;
   cancel:2) own_lock "$2" && rm -rf -- "$LOCK" && printf 'cancelled: the queue is unchanged\n' ;;
-  *) die 'usage: queue-flush.sh check | start <digest> | finish <digest> [<line>...] | cancel <digest>' ;;
+  *) die 'usage: queue-flush.sh check | start <digest> | finish <digest> [--done <lines>] [<line>...] | cancel <digest>' ;;
 esac
