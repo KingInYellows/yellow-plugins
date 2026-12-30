@@ -11,6 +11,8 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
+  rmdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -382,6 +384,90 @@ describe('the record of filed issues', () => {
     expect(readFileSync(seen, 'utf8')).toBe('true');
     expect(existsSync(lock())).toBe(false);
   });
+
+  it('names the guard that blocks takeover of a dead filing lock', () => {
+    write([draft()]);
+    const gone = spawnSync(process.execPath, ['-e', '']).pid;
+    const held = `${gone} ${hostname()}\n`;
+    writeFileSync(lock(), held);
+    const guard = `${lock()}.guard`;
+    mkdirSync(guard);
+
+    const blocked = create();
+    expect(blocked.status).toBe(1);
+    expect(blocked.stderr).toContain('test-reports/issues-filed.lock.guard');
+    expect(blocked.stderr).toContain('all filing and recovery attempts');
+    expect(blocked.stderr).toContain('prevent new attempts');
+    expect(blocked.stderr).toContain('one session');
+    expect(readFileSync(lock(), 'utf8')).toBe(held);
+    expect(existsSync(guard)).toBe(true);
+    expect(filedCalls()).toHaveLength(0);
+    rmdirSync(guard);
+    expect(create().status).toBe(0);
+    expect(filedCalls()).toHaveLength(1);
+  });
+
+  it.each(['file', 'symlink'])(
+    'leaves a %s blocking the guard untouched',
+    (kind) => {
+      write([draft()]);
+      const gone = spawnSync(process.execPath, ['-e', '']).pid;
+      const held = `${gone} ${hostname()}\n`;
+      writeFileSync(lock(), held);
+      const guard = `${lock()}.guard`;
+      if (kind === 'file') writeFileSync(guard, 'keep');
+      else symlinkSync(work, guard);
+      const blocked = create();
+      expect(blocked.status).toBe(1);
+      expect(blocked.stderr).toContain(
+        'issues-filed.lock.guard is not a directory'
+      );
+      expect(blocked.stderr).not.toContain('rmdir');
+      expect(readFileSync(lock(), 'utf8')).toBe(held);
+      if (kind === 'file') expect(readFileSync(guard, 'utf8')).toBe('keep');
+      else expect(readlinkSync(guard)).toBe(work);
+      expect(filedCalls()).toHaveLength(0);
+    }
+  );
+
+  it.each(['ENOSPC', 'live recovery'])(
+    'handles %s at guard creation',
+    (mode) => {
+      write([draft()]);
+      const gone = spawnSync(process.execPath, ['-e', '']).pid;
+      const held = `${gone} ${hostname()}\n`;
+      writeFileSync(lock(), held);
+      // Simulate a full disk, then a competing clearer between unlink and rmdir.
+      writeFileSync(
+        join(work, 'guard.cjs'),
+        `const fs = require('node:fs');
+       const mkdir = fs.mkdirSync;
+       fs.mkdirSync = (path, ...args) => {
+         if (path.endsWith('.lock.guard')) {
+           if (!fs.existsSync(path)) throw Object.assign(new Error('no space left'), { code: 'ENOSPC' });
+           fs.unlinkSync('test-reports/issues-filed.lock');
+         }
+         return mkdir(path, ...args);
+       };`
+      );
+      const env = { NODE_OPTIONS: '--require=./guard.cjs' };
+      if (mode === 'ENOSPC') {
+        const failed = create(env);
+        expect(failed.status).toBe(1);
+        expect(failed.stderr).toContain('issues-filed.lock.guard');
+        expect(failed.stderr).toContain('no space left');
+        expect(readFileSync(lock(), 'utf8')).toBe(held);
+        expect(filedCalls()).toHaveLength(0);
+        return;
+      }
+
+      const guard = `${lock()}.guard`;
+      mkdirSync(guard);
+      expect(create(env).status).toBe(0);
+      expect(existsSync(guard)).toBe(true);
+      expect(filedCalls()).toHaveLength(1);
+    }
+  );
 
   it('takes over the lock of a process that is gone, and no other', () => {
     write([draft()]);

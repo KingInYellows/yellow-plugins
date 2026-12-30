@@ -41,6 +41,19 @@ flows, exploratory testing, and bug reporting.
 | `agent-browser-patterns` | Ref workflow, session persistence, error recovery |
 | `test-conventions`       | Report format, severity levels, config schema     |
 
+## Interrupted issue filing
+
+An empty `test-reports/issues-filed.lock.guard` directory can belong to a
+live recovery attempt even when the filing PID is dead. Wait for **all**
+filing and recovery attempts to finish. Prevent new attempts during cleanup.
+If you cannot ensure both conditions, leave the guard alone.
+
+If the guard is still present, check that it is an empty directory. Leave
+files, links and nonempty directories untouched and investigate. Only then
+use `rmdir test-reports/issues-filed.lock.guard` on an abandoned empty guard.
+Keep the lock and `issues-filed.json`. Retry from one session only. The
+script checks the filing lock owner again before takeover.
+
 ## Limitations
 
 - Chromium only (agent-browser uses Chromium)
