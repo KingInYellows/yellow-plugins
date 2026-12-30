@@ -209,8 +209,13 @@ codex-reviewer rebuilds a Git diff and never sees the pack, so
 `lib/codex-scope.sh` gates it: `review` only and the whole packed diff only.
 council passes it the commit and the diff ID, and it sends Codex that diff or
 nothing. `start` skips Codex when the installed yellow-codex is missing or too
-old to copy the committed files; a session that loaded an old version before an
-update is not noticed. Its vote is dropped if
+old to copy the committed files. The compatibility check looks for the
+`RUN_DIR=` assignment in the installed reviewer. The versions immediately
+before and after the private copy change both say `0.7.0`, so a version
+check alone cannot distinguish them. The probe cannot detect a session
+that loaded an older reviewer before an update. Copying stops above 20 MB
+of changed files. A base `AGENTS.md` symlink supplies the link text only.
+Codex's vote is dropped if
 `HEAD`, the diff or the working tree changed between the start of the pack and
 its return. `replay.py --require-scope` in the `claude-453-scope`
 fixture (`scripts/eval/model-swap/fixtures/`) checks the diff the CLI receives.
@@ -306,7 +311,8 @@ fresh-machine install CI (see Known Limitations).
 - **Antigravity error text is withheld.** A failed `agy` call exits before the
   Step 5 redactor runs, so the reviewer reports only an error class and exit
   code, or for a quota error a reset time made entirely of bounded time words
-  and, if zoned, a name found in the host's zoneinfo. Any other wording becomes
+  and, for region names such as `America/New_York`, a match in the host's
+  zoneinfo. A missing database or a bare name such as `Japan` yields
   "reset time not reported". Run `agy` in a terminal to read the
   provider's message.
 - **Quota detection is best-effort and string-matched.** Gemini (agy) detection is

@@ -37,7 +37,10 @@ rapidfuzz` elsewhere). Run `/council:setup` to check them.
   question. It is also skipped, with the reason in the report, when that diff
   would not match the one the other reviewers got: the diff is over 60K bytes
   (so the pack is truncated), a file the diff deletes still exists locally, or
-  `HEAD` or the working tree changed meanwhile.
+  `HEAD` or the working tree changed meanwhile. Its private copy of the
+  changed files has a 20 MB total limit. One large file can make Codex
+  unavailable. A symlinked `AGENTS.md` in the base supplies only the link
+  text, so Codex can miss project rules.
 
 ## Usage
 
@@ -58,11 +61,18 @@ The `/council` command takes a mode and arguments:
 /council review --single-pass
 ```
 
-Defaults to the merge-base with the branch's configured upstream when `--base`
-is omitted, or with `origin/main` when no upstream is configured. When that
-upstream is the pushed copy of the branch itself, the base is the remote's
-default branch, so commits you already pushed are reviewed too. `--single-pass` skips the
-order-swapped second synthesis pass; it is accepted in every mode.
+Without `--base`, review uses the merge base with the configured upstream,
+or `origin/main` when there is no upstream. If the upstream tracks a remote
+branch with the same name, review prefers the remote's locally recorded
+default branch so it includes commits already pushed. If the local remote
+`HEAD` is missing, it tries that remote's `main`, then falls back to the
+upstream.
+
+Check the reported base when you pushed under a different name or the
+remote defaults to a branch other than `main`. Use an explicit base such
+as `/council review --base origin/trunk` to include the intended commits.
+
+`--single-pass` skips the order-swapped second synthesis pass in every mode.
 
 ### `debug` — investigate a symptom
 
