@@ -937,6 +937,19 @@ GIT
   chmod +x "$WORK/bin/git"
 }
 
+@test "an explicit stop after the list was recovered does not claim later saves" {
+  ready_a
+  break_git_reads
+  echo both >"$WORK/broken"
+  h finish >/dev/null
+  rm "$WORK/broken"
+  h finish | jq -e '.tree == "clean"'
+  printf 'later\n' >later.txt
+  h stop feat/a --reason 'tests failed' | jq -e '.tree == "clean"'
+  h finish | jq -e '.tree == "clean" and .restore.safe'
+  [ "$(cat later.txt)" = later ]
+}
+
 @test "finish records the missed file list even when status fails too" {
   ready_a
   break_git_reads

@@ -1134,7 +1134,9 @@ function stopLayer(state, layer, reason) {
   const headless = problemOf(() => {
     layer.local = localHead(layer.branch);
   });
-  const unlisted = from === 'ready' && recordLeftover(state, layer);
+  // A recovered list already covers this fix. A new read would add later saves.
+  const unlisted =
+    from === 'ready' && !layer.recoveredList && recordLeftover(state, layer);
   // A commit that failed or never reached its check is looked at first. A
   // provider can also fail after it made one, for example while restacking.
   // A last restack or submit may have changed the remote before it failed.
@@ -1284,6 +1286,7 @@ function ready(run, branch) {
   if (changed) return stop(changed);
   // What this branch ignores can differ from the one that the user started on.
   layer.untracked = [...state.untracked, ...newFiles()];
+  delete layer.recoveredList;
   layer.before = layer.local;
   layer.step = 'ready';
   save(state);
