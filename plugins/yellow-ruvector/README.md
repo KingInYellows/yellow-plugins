@@ -112,9 +112,11 @@ here — `PROVENANCE: MISMATCH` / `UNSTAMPED` prints the remediation block.
   A busy lock or slow stamp check skips launch and keeps cached context.
   Only the detached publisher retries a busy lock, once after 0.2 seconds.
   With `flock`, the empty `.refresh.lock` file stays in place between uses.
-  Without it, the hook uses a directory at the same path. If a crash leaves
-  that directory behind, or `flock` is no longer installed, stop all sessions
-  and workers using the cache before moving the abandoned lock aside.
+  Without it, the hook uses a directory at the same path that names its owner
+  process. The next due refresh removes that directory once the owner has
+  exited. If a lock names no owner or another host, or `flock` is no longer
+  installed, stop all sessions and workers using the cache before moving the
+  abandoned lock aside.
   A timeout during Git discovery leaves missing or dangling links alone.
   A stalled compatibility check for GNU `timeout` falls back to the
   portable watcher.

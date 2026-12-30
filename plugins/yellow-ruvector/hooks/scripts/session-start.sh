@@ -250,11 +250,37 @@ refresh_due() {
 # A paused publisher can resume its rename at any age. Never reclaim a
 # refresh lock by timestamp. Leave the file in place so all callers lock
 # the same inode. A directory on that same path excludes flock users too.
+# Only a directory whose recorded owner process has exited is reclaimed.
+reclaim_dead_refresh_lock() {
+  local lock="$1" owner again marker
+  # "<host> <pid> <nonce>". An owner on another host, or none recorded,
+  # cannot be judged, so that lock stays.
+  owner=$(ruvector_read_probe "$RUVECTOR_RECALL_KEY_BUDGET" cat -- "$lock/.owner") || return 1
+  [[ "$owner" =~ ^([^[:space:]]+)\ ([1-9][0-9]*)\ ([0-9]+)$ ]] || return 1
+  [ "${BASH_REMATCH[1]}" = "${HOSTNAME:-unknown}" ] || return 1
+  ! kill -0 "${BASH_REMATCH[2]}" 2>/dev/null || return 1
+  # One reclaimer per owner. The second read, made while holding the
+  # marker, keeps a late reclaimer from moving a successor's lock.
+  marker="$lock.reclaim.${BASH_REMATCH[2]}-${BASH_REMATCH[3]}"
+  mkdir -- "$marker" 2>/dev/null || return 1
+  again=$(ruvector_read_probe "$RUVECTOR_RECALL_KEY_BUDGET" cat -- "$lock/.owner") || again=''
+  if [ "$again" != "$owner" ] || ! mv -- "$lock" "$marker/lock" 2>/dev/null; then
+    rmdir -- "$marker" 2>/dev/null
+    return 1
+  fi
+  coedit_unlock_path "$marker/lock"
+  rmdir -- "$marker" 2>/dev/null
+  return 0
+}
 lock_refresh() {
-  local lock="$RECALL_STAMP.lock" reply
+  local lock="$RECALL_STAMP.lock" reply self
   [ ! -L "$lock" ] || return 1
+  if [ -d "$lock" ]; then reclaim_dead_refresh_lock "$lock" || return 1; fi
   if ! command -v flock >/dev/null 2>&1; then
     coedit_mkdir_excl "$lock" || return 1
+    # Bash 3.2 has no BASHPID, and $$ is the launcher even in the worker.
+    self=$(exec sh -c 'printf %s "$PPID"') || self=''
+    printf '%s %s %s\n' "${HOSTNAME:-unknown}" "$self" "$RANDOM$RANDOM" 2>/dev/null > "$lock/.owner"
     refresh_lock=directory
     return 0
   fi

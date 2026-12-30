@@ -1145,6 +1145,93 @@ SH
   check_paused_publisher directory
 }
 
+seed_directory_lock() { # <owner line>
+  mkdir "$RECALL_STAMP.lock"
+  printf '%s\n' "$1" > "$RECALL_STAMP.lock/.owner"
+}
+
+dead_pid() {
+  local pid
+  sleep 0 &
+  pid=$!
+  wait "$pid"
+  printf '%s' "$pid"
+}
+
+@test "a directory lock left by a dead process is reclaimed with and without flock" {
+  local mode
+  export MOCK_BIN
+  cat > "$MOCK_BIN/no-flock" <<'SH'
+command() {
+  [ "$*" != '-v flock' ] || return 1
+  builtin command "$@"
+}
+SH
+  make_recall_stub fresh 0.9
+  for mode in without with; do
+    seed_warm_recall
+    if [ "$mode" = without ]; then
+      export BASH_ENV="$MOCK_BIN/no-flock"
+    else
+      unset BASH_ENV
+      command -v flock >/dev/null || continue
+    fi
+    seed_directory_lock "$HOSTNAME $(dead_pid) 12345"
+    run run_hook_and_wait_for_refresh '{}'
+    [ "$status" -eq 0 ]
+    jq -e '.results[0].content == "fresh"' "$RECALL_CACHE"
+    [ ! -d "$RECALL_STAMP.lock" ]
+    [ -z "$(find "$CLAUDE_PLUGIN_DATA/recall" -name '*.reclaim.*')" ]
+  done
+}
+
+@test "a directory lock stays when its owner may still be running" {
+  export MOCK_BIN BASH_ENV="$MOCK_BIN/no-flock"
+  cat > "$BASH_ENV" <<'SH'
+command() {
+  [ "$*" != '-v flock' ] || return 1
+  builtin command "$@"
+}
+SH
+  make_recall_stub fresh 0.9
+  local owner dead
+  dead=$(dead_pid)
+  # Live owner, another host, no owner recorded, and a malformed record.
+  for owner in "$HOSTNAME $$ 12345" "other-$HOSTNAME $dead 12345" '' "$HOSTNAME $dead"; do
+    seed_warm_recall
+    seed_directory_lock "$owner"
+    touch -t 202001010000 "$RECALL_STAMP.lock"
+    run run_hook_and_wait_for_refresh '{}'
+    [ "$status" -eq 0 ]
+    [ "$(cat "$RECALL_STAMP.lock/.owner")" = "$owner" ]
+    cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"
+    rm -r -- "$RECALL_STAMP.lock"
+  done
+}
+
+@test "a late reclaimer leaves a successor's directory lock alone" {
+  seed_warm_recall
+  export MOCK_BIN RECALL_STAMP
+  make_recall_stub fresh 0.9
+  seed_directory_lock "$HOSTNAME $(dead_pid) 12345"
+  # Another reclaimer finishes and a new owner locks after the first read.
+  cat > "$MOCK_BIN/mkdir" <<'SH'
+#!/bin/bash
+case "${!#}" in
+  *.lock.reclaim.*) printf '%s\n' "$SUCCESSOR" > "$RECALL_STAMP.lock/.owner" ;;
+esac
+exec "$REAL_MKDIR" "$@"
+SH
+  chmod +x "$MOCK_BIN/mkdir"
+  export SUCCESSOR="$HOSTNAME $$ 67890" REAL_MKDIR
+  REAL_MKDIR=$(PATH=/usr/bin:/bin command -v mkdir)
+  run run_hook_and_wait_for_refresh '{}'
+  [ "$status" -eq 0 ]
+  [ "$(cat "$RECALL_STAMP.lock/.owner")" = "$SUCCESSOR" ]
+  [ -z "$(find "$CLAUDE_PLUGIN_DATA/recall" -name '*.reclaim.*')" ]
+  cmp "$RECALL_CACHE" "$BATS_TEST_TMPDIR/original"
+}
+
 @test "the stamp type check shares the age probe deadline before and under the lock" {
   seed_warm_recall
   export MOCK_BIN RECALL_STAMP SLOW_CHECK

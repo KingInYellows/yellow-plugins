@@ -209,8 +209,10 @@ progress.
   after 0.2 seconds. The launcher bounds the combined stamp type and
   modification time check and never steals a lock by age. With
   `flock` the lock file persists and its descriptor protects the rename.
-  Otherwise an exclusive directory serves as the lock. Move a stranded
-  lock aside only after all sessions and workers using the cache stop.
+  Otherwise an exclusive directory serves as the lock. Its `.owner` file
+  holds the host, process id and a nonce, and the lock is reclaimed only
+  when that process on this host has exited. Move any other stranded lock
+  aside only after all sessions and workers using the cache stop.
   `RUVECTOR_RECALL_REFRESH_SECS` bounds the CLI call (30 seconds by default).
   Version 0.3.3 loads the ONNX model in 1.2–2.1s warm. Before and after
   recall, the worker checks the physical store path and key. It also

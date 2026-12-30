@@ -96,10 +96,13 @@ it has stopped. Use a nonblocking `flock` on a persistent regular file. Open it
 for reading and writing without truncation because an exclusive lock on NFS
 requires write access. Keep the descriptor open through the rename. Keep the
 portable watcher’s sleep from inheriting the lock descriptor. Without `flock`,
-create an exclusive directory at the same path and never reclaim it by age. A
-directory left after a crash, or a file on a system that has lost `flock`,
-prevents further refreshes. Stop all users of the cache before moving an
-abandoned lock aside.
+create an exclusive directory at the same path and never reclaim it by age.
+Record the host, process id and a nonce in it, and reclaim it only when that
+process on this host has exited. Take a marker directory named after that owner
+first and read the owner again, so a late reclaimer cannot remove a successor's
+lock. A directory with no readable owner, or a file on a system that has lost
+`flock`, still prevents further refreshes. Stop all users of the cache before
+moving such a lock aside.
 
 ## What distinguishes stores
 

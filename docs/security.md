@@ -401,6 +401,7 @@ yellow-ruvector has the most hooks. Its shell scripts:
   a live upgrade. Foreground stamp type and age checks share a deadline.
   Only a detached publisher retries a busy lock once. It holds a descriptor
   lock or exclusive directory through the rename, regardless of lock age.
+  Only a directory whose recorded owner process has exited is reclaimed.
 - Queue files are append-only JSONL with `flock` for concurrency safety
 - No network calls in any hook script except `prewarm.sh`'s detached background
   install (`npm ci`) and model download
