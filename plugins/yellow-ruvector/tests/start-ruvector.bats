@@ -820,6 +820,24 @@ SH
   [ "$status" -eq 0 ]
 }
 
+@test "install lock: the waiter that deferred to a live claimant reclaims it once it dies" {
+  run bash -c '
+    . "$1"; export HOME="$2" RUVECTOR_DATA="$2/data"
+    d="$RUVECTOR_DATA/.install.lock"; mkdir -p "$d"
+    command sleep 30 & claimant=$!
+    yellow_ruvector_stamp_pid "$d" "$claimant"
+    n=0
+    # The claimant dies before it publishes its pid, after the first deferral.
+    sleep() {
+      n=$((n + 1))
+      [ "$n" -ne 3 ] || { kill "$claimant"; wait "$claimant" 2>/dev/null; }
+    }
+    yellow_ruvector_acquire_install_lock 10 || exit 9
+    [ "$n" -ge 3 ] || exit 8
+    [ "$(cat "$d/pid")" = "$$" ]' _ "$PLUGIN/lib/install-ruvector.sh" "$BATS_TEST_TMPDIR"
+  [ "$status" -eq 0 ]
+}
+
 @test "a late link keeps the name taken until release, for both locks" {
   run bash -c '
     . "$1"; export HOME="$2" RUVECTOR_DATA="$2/data"

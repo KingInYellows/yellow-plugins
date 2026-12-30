@@ -403,8 +403,9 @@ yellow_ruvector_acquire_install_lock() {
             owner_pid=${owner_pid%@*}
             printf 'yellow-ruvector: lock pid file invalid (got %q); clearing stale lock\n' "$owner_pid" >&2
             yellow_ruvector_reclaim_lock "$owner_pid"
-            stale_recovered=1
-            continue
+            # A live claimant defers the reclaim. Wait and judge it again.
+            [ -d "$lock_dir" ] || { stale_recovered=1; continue; }
+            owner_pid="unset"
           fi
           prev_invalid="$owner_pid"
           ;;
@@ -413,8 +414,7 @@ yellow_ruvector_acquire_install_lock() {
           if ! yellow_ruvector_pid_alive "$lock_dir" "$owner_pid"; then
             printf 'yellow-ruvector: stale lock owner PID %s no longer running; clearing\n' "$owner_pid" >&2
             yellow_ruvector_reclaim_lock "$owner_pid"
-            stale_recovered=1
-            continue
+            [ -d "$lock_dir" ] || { stale_recovered=1; continue; }
           fi
           ;;
       esac
