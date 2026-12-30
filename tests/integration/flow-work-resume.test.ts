@@ -13,6 +13,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readlinkSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -66,7 +67,10 @@ function amend(message: string, file: string): void {
 }
 
 // Run the CLI with PATH limited to `bin` (stubs plus a real git link).
-function cli(args: string[]): Record<string, unknown> {
+function cli(
+  args: string[],
+  repoUrl = 'https://github.com/owner/repo'
+): Record<string, unknown> {
   const out = execFileSync(process.execPath, [LIB, ...args], {
     cwd: repo,
     encoding: 'utf8',
@@ -74,6 +78,7 @@ function cli(args: string[]): Record<string, unknown> {
       PATH: bin,
       HOME: tmp,
       GH_FIXTURE: join(tmp, 'gh.json'),
+      GH_FIXTURE_REPO: repoUrl,
       GH_LOG: join(tmp, 'gh.log'),
       GT_LOG: join(tmp, 'gt.log'),
     },
@@ -81,12 +86,13 @@ function cli(args: string[]): Record<string, unknown> {
   return JSON.parse(out);
 }
 
-function stubGh(rows: unknown, exitCode = 0): void {
+function stubGh(rows: unknown, exitCode = 0, beforeList = ''): void {
   writeFileSync(join(tmp, 'gh.json'), JSON.stringify(rows));
   const script = `#!/bin/sh
 printf '%s\\n' "$*" >> "$GH_LOG"
-if [ "$1" = repo ]; then printf 'owner/repo\\n'; exit 0; fi
+if [ "$1" = repo ]; then printf '%s\\n' "$GH_FIXTURE_REPO"; exit 0; fi
 if [ ${exitCode} -ne 0 ]; then echo 'HTTP 401: Bad credentials' >&2; exit ${exitCode}; fi
+${beforeList}
 cat "$GH_FIXTURE"
 `;
   writeFileSync(join(bin, 'gh'), script);
@@ -100,7 +106,7 @@ function stubGhRaw(body: string, repoViewOk = true): void {
   const script = `#!/bin/sh
 printf '%s\\n' "$*" >> "$GH_LOG"
 if [ "$1" = repo ]; then
-  if [ ${repoViewOk ? 1 : 0} -eq 1 ]; then printf 'owner/repo\\n'; exit 0; fi
+  if [ ${repoViewOk ? 1 : 0} -eq 1 ]; then printf '%s\\n' "$GH_FIXTURE_REPO"; exit 0; fi
   echo 'no git remotes found' >&2; exit 1
 fi
 cat "$GH_FIXTURE"
@@ -115,6 +121,25 @@ function stubGt(): void {
     '#!/bin/sh\nprintf "%s\\n" "$*" >> "$GT_LOG"\nexit 1\n'
   );
   chmodSync(join(bin, 'gt'), 0o755);
+}
+
+function interceptGit(pattern: string, action: string): void {
+  const file = join(bin, 'git');
+  // Apple's command-line tools dispatch on the executable's basename.
+  mkdirSync(join(tmp, 'real'));
+  symlinkSync(readlinkSync(file), join(tmp, 'real', 'git'));
+  rmSync(file);
+  writeFileSync(
+    file,
+    `#!/bin/sh
+real_git() { "$HOME/real/git" "$@"; }
+case " $* " in
+  *"${pattern}"*) ${action} ;;
+esac
+real_git "$@"
+`,
+    { mode: 0o755 }
+  );
 }
 
 function head(ref: string): string {
@@ -170,6 +195,44 @@ afterEach(() => {
 });
 
 describe('committed-steps (CLAUDE-384)', () => {
+  it('refuses steps if another branch takes over the checkout mid-read', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+    sh('git', ['branch', 'feat/also']);
+    interceptGit(' log ', 'real_git switch -q feat/also || exit 1');
+    const result = cli(['committed-steps', '--plan', PLAN, '--base', 'main']);
+    expect(sh('git', ['branch', '--show-current']).trim()).toBe('feat/also');
+    expect(result.status).toBe('ERROR');
+    expect(result.steps).toBeUndefined();
+  });
+
+  it('detects a branch switch during the final tip read', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    commit('feat: task\n\nFlow-Work-Step: ' + PLAN + '#1', 'a.txt');
+    sh('git', ['branch', 'feat/also']);
+    interceptGit(
+      ' show-ref --verify --hash refs/heads/feat/x ',
+      'if [ -e "$HOME/read-tip" ]; then real_git switch -q feat/also || exit 1; else : >"$HOME/read-tip"; fi'
+    );
+    const result = cli(['committed-steps', '--plan', PLAN, '--base', 'main']);
+    expect(sh('git', ['branch', '--show-current']).trim()).toBe('feat/also');
+    expect(result.status).toBe('ERROR');
+    expect(result.steps).toBeUndefined();
+  });
+
+  it.each([
+    ' symbolic-ref -q HEAD ',
+    ' show-ref --verify --hash refs/heads/main ',
+    ' trailer.separators ',
+  ])(
+    'does not report a fresh start on a Git read failure for %s',
+    (pattern) => {
+      interceptGit(pattern, 'exit 128');
+      const result = cli(['committed-steps', '--plan', PLAN, '--base', 'main']);
+      expect(result.status).toBe('ERROR');
+      expect(result.steps).toBeUndefined();
+    }
+  );
   it('finds the first committed task of a two-task plan with both boxes empty', () => {
     sh('git', ['checkout', '-q', '-b', 'feat/x']);
     commit(`feat: task one\n\n- body\n\nFlow-Work-Step: ${PLAN}#1\n`, 'a.txt');
@@ -239,6 +302,450 @@ describe('committed-steps (CLAUDE-384)', () => {
       base: 'main',
       steps: [2],
     });
+  });
+
+  it('refuses a redirect of origin/HEAD during the scan', () => {
+    sh('git', ['update-ref', 'refs/remotes/origin/main', 'main']);
+    sh('git', [
+      'symbolic-ref',
+      'refs/remotes/origin/HEAD',
+      'refs/remotes/origin/main',
+    ]);
+    sh('git', ['switch', '-qc', 'feat/x']);
+    commit(`feat: landed\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+    sh('git', ['update-ref', 'refs/remotes/origin/develop', 'HEAD']);
+    commit(`feat: current\n\nFlow-Work-Step: ${PLAN}#2`, 'b.txt');
+    interceptGit(
+      ' log ',
+      'real_git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/develop || exit 1'
+    );
+    const args = ['committed-steps', '--plan', PLAN];
+    expect(cli(args).status).toBe('ERROR');
+    expect(cli(args)).toMatchObject({
+      status: 'OK',
+      base: 'origin/develop',
+      steps: [2],
+    });
+  });
+
+  it.each([
+    [' refs/remotes/origin/HEAD ', 'exit 128'],
+    [' refs/remotes/origin/main ', 'echo unreadable >&2; exit 1'],
+    [' trailer.separators ', 'echo unreadable >&2; exit 1'],
+  ])('does not fall back on a failed read of %s', (pattern, action) => {
+    interceptGit(pattern, action);
+    const result = cli(['committed-steps', '--plan', PLAN]);
+    expect(result.status).toBe('ERROR');
+    expect(result.detail).not.toContain('no trunk ref found');
+  });
+
+  it('refuses stale main after a renamed trunk leaves a dangling origin/HEAD', () => {
+    const head = 'refs/remotes/origin/HEAD';
+    const remote = 'refs/remotes/origin/trunk';
+    sh('git', ['symbolic-ref', head, 'refs/remotes/origin/old']);
+    sh('git', ['switch', '-qc', 'trunk']);
+    commit(`feat: landed\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+    sh('git', ['update-ref', remote, 'HEAD']);
+    sh('git', ['switch', '-qc', 'feat/x']);
+    commit(`feat: current\n\nFlow-Work-Step: ${PLAN}#2`, 'b.txt');
+    const args = ['committed-steps', '--plan', PLAN];
+    const stale = cli(args);
+    expect(stale.status).toBe('ERROR');
+    expect(stale.detail).toContain('origin/old');
+    expect(stale.detail).toContain('--base');
+    expect(stale.steps).toBeUndefined();
+    sh('git', ['update-ref', 'refs/remotes/origin/main', 'main']);
+    sh('git', ['tag', 'refs/remotes/origin/old']);
+    expect(cli(args).status).toBe('ERROR');
+    expect(cli([...args, '--base', remote])).toMatchObject({
+      status: 'OK',
+      steps: [2],
+    });
+    sh('git', ['symbolic-ref', head, remote]);
+    expect(cli(args)).toMatchObject({
+      status: 'OK',
+      base: 'origin/trunk',
+      steps: [2],
+    });
+  });
+
+  it('does not guess from a non-symbolic origin/HEAD', () => {
+    sh('git', ['update-ref', 'refs/remotes/origin/HEAD', 'HEAD']);
+    const result = cli(['committed-steps', '--plan', PLAN]);
+    expect(result.status).toBe('ERROR');
+    expect(result.steps).toBeUndefined();
+  });
+
+  it('distinguishes a dangling origin/HEAD from a missing default without a fallback', () => {
+    sh('git', [
+      'symbolic-ref',
+      'refs/remotes/origin/HEAD',
+      'refs/remotes/origin/old',
+    ]);
+    sh('git', ['branch', '-m', 'main', 'trunk']);
+    const args = ['committed-steps', '--plan', PLAN];
+    expect(cli(args)).toMatchObject({
+      status: 'ERROR',
+      detail: expect.stringContaining('origin/old'),
+    });
+    expect(cli([...args, '--base', 'trunk'])).toMatchObject({
+      status: 'OK',
+      base: 'trunk',
+      steps: [],
+    });
+  });
+
+  it('does not hide a broken default ref by falling through to local main', () => {
+    const remote = join(repo, '.git', 'refs', 'remotes', 'origin');
+    mkdirSync(remote, { recursive: true });
+    writeFileSync(join(remote, 'main'), 'broken\n');
+    const result = cli(['committed-steps', '--plan', PLAN]);
+    expect(result.status).toBe('ERROR');
+    expect(result.detail).not.toContain('no trunk ref found');
+  });
+
+  it('never reads a tag as the default trunk and refuses ambiguous explicit bases', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+    sh('git', ['tag', 'main']);
+    sh('git', ['config', 'core.warnAmbiguousRefs', 'false']);
+    const args = ['committed-steps', '--plan', PLAN];
+    expect(cli(args).steps).toEqual([1]);
+    expect(cli([...args, '--base', 'main'])).toMatchObject({
+      status: 'ERROR',
+      detail: expect.stringContaining('unambiguously'),
+    });
+    expect(cli([...args, '--base', 'refs/heads/main']).steps).toEqual([1]);
+  });
+
+  it('uses an exact branch even with a tag named after its full ref', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+    sh('git', ['tag', 'refs/heads/feat/x', 'main']);
+    sh('git', ['tag', 'refs/heads/main']);
+    const args = ['committed-steps', '--plan', PLAN];
+    expect(cli(args)).toMatchObject({ status: 'OK', steps: [1] });
+    expect(cli([...args, '--base', 'refs/heads/main'])).toMatchObject({
+      status: 'OK',
+      steps: [1],
+    });
+    sh('git', ['tag', '-a', 'landed', '-m', 'landed', 'main']);
+    expect(cli([...args, '--base', 'refs/tags/landed']).steps).toEqual([1]);
+  });
+
+  it('never substitutes a tag for a missing qualified --base', () => {
+    sh('git', ['tag', 'refs/heads/missing']);
+    const result = cli([
+      'committed-steps',
+      '--plan',
+      PLAN,
+      '--base',
+      'refs/heads/missing',
+    ]);
+    expect(result.status).toBe('ERROR');
+    expect(result.steps).toBeUndefined();
+    expect(result.detail).toContain('base ref not found');
+  });
+
+  it('stops before reporting steps if Graphite and origin disagree in a linked worktree', () => {
+    stubGt();
+    sh('git', ['update-ref', 'refs/remotes/origin/main', 'main']);
+    sh('git', [
+      'symbolic-ref',
+      'refs/remotes/origin/HEAD',
+      'refs/remotes/origin/main',
+    ]);
+    sh('git', ['switch', '-qc', 'develop']);
+    commit(`feat: landed\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+    writeFileSync(
+      join(repo, '.git', '.graphite_repo_config'),
+      JSON.stringify({ trunk: 'develop', trunks: [{ name: 'develop' }] })
+    );
+    const linked = join(tmp, 'linked');
+    sh('git', ['worktree', 'add', '-q', '-b', 'feat/x', linked]);
+    repo = linked;
+    mkdirSync(join(repo, 'plans'));
+    writeFileSync(join(repo, PLAN), '# Plan\n');
+    commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#2`, 'b.txt');
+    const planFile = join(tmp, 'path');
+    writeFileSync(planFile, PLAN + '\n');
+    const args = ['committed-steps', '--plan-file', planFile];
+    const result = cli(args);
+    expect(result.status).toBe('ERROR');
+    expect(result.detail).toContain('--base');
+    expect(result.steps).toBeUndefined();
+    expect(cli([...args, '--base', 'develop'])).toMatchObject({
+      status: 'OK',
+      steps: [2],
+    });
+    expect(existsSync(join(tmp, 'gt.log'))).toBe(false);
+  });
+
+  it('accepts a fetched trunk ahead of local but refuses a failed ancestry check', () => {
+    writeFileSync(
+      join(repo, '.git', '.graphite_repo_config'),
+      '{"trunk":"main"}'
+    );
+    sh('git', ['switch', '-qc', 'feat/x']);
+    commit(`feat: upstream\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+    sh('git', ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+    commit(`feat: new work\n\nFlow-Work-Step: ${PLAN}#2`, 'b.txt');
+    const args = ['committed-steps', '--plan', PLAN];
+    expect(cli(args)).toMatchObject({
+      status: 'OK',
+      base: 'origin/main',
+      steps: [2],
+    });
+    interceptGit(' merge-base --is-ancestor ', 'exit 128');
+    const failed = cli(args);
+    expect(failed.status).toBe('ERROR');
+    expect(failed.steps).toBeUndefined();
+  });
+
+  it('rejects a default remote that diverged from the local trunk', () => {
+    writeFileSync(
+      join(repo, '.git', '.graphite_repo_config'),
+      '{"trunk":"main"}'
+    );
+    sh('git', ['switch', '-qc', 'feat/x']);
+    commit('feat: upstream', 'upstream.txt');
+    sh('git', ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+    sh('git', ['switch', '-q', 'main']);
+    commit(`feat: local\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+    const result = cli(['committed-steps', '--plan', PLAN]);
+    expect(result.status).toBe('ERROR');
+    expect(result.steps).toBeUndefined();
+  });
+
+  it('rejects a default remote behind the recorded local trunk', () => {
+    sh('git', ['update-ref', 'refs/remotes/origin/main', 'main']);
+    writeFileSync(
+      join(repo, '.git', '.graphite_repo_config'),
+      '{"trunk":"main","trunks":[{"name":"main"}]}'
+    );
+    const args = ['committed-steps', '--plan', PLAN];
+    expect(cli(args)).toMatchObject({
+      status: 'OK',
+      base: 'origin/main',
+      steps: [],
+    });
+    commit(`feat: landed\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+    sh('git', ['switch', '-qc', 'feat/x']);
+    const result = cli(args);
+    expect(result.status).toBe('ERROR');
+    expect(result.steps).toBeUndefined();
+    expect(cli([...args, '--base', 'refs/heads/main']).steps).toEqual([]);
+  });
+
+  it('rechecks the recorded trunk before returning steps', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+    const config = join(repo, '.git', '.graphite_repo_config');
+    writeFileSync(config, JSON.stringify({ trunk: 'main' }));
+    const args = ['committed-steps', '--plan', PLAN];
+    expect(cli(args)).toMatchObject({ status: 'OK', steps: [1] });
+    interceptGit(
+      ' log ',
+      `printf '%s' '{"trunk":"develop"}' > .git/.graphite_repo_config`
+    );
+    const changed = cli(args);
+    expect(changed.status).toBe('ERROR');
+    expect(changed.steps).toBeUndefined();
+  });
+
+  it.each([
+    '{',
+    '{}',
+    '{"trunk":"main","trunks":[{"name":"main"},{"name":"develop"}]}',
+  ])('requires an explicit base for ambiguous Graphite metadata %s', (text) => {
+    writeFileSync(join(repo, '.git', '.graphite_repo_config'), text);
+    const args = ['committed-steps', '--plan', PLAN];
+    expect(cli(args)).toMatchObject({
+      status: 'ERROR',
+      detail: expect.stringContaining('--base'),
+    });
+    expect(cli([...args, '--base', 'main']).status).toBe('OK');
+  });
+
+  it('uses the supplied trunk even with a different origin/HEAD and an empty child', () => {
+    sh('git', ['update-ref', 'refs/remotes/origin/main', 'main']);
+    sh('git', [
+      'symbolic-ref',
+      'refs/remotes/origin/HEAD',
+      'refs/remotes/origin/main',
+    ]);
+    sh('git', ['switch', '-qc', 'develop']);
+    commit(`feat: landed\n\nFlow-Work-Step: ${PLAN}#1`, 'old.txt');
+    sh('git', ['switch', '-qc', 'feat/parent']);
+    commit(`feat: parent\n\nFlow-Work-Step: ${PLAN}#2`, 'parent.txt');
+    sh('git', ['switch', '-qc', 'feat/child']);
+    const steps = (base: string) =>
+      cli(['committed-steps', '--plan', PLAN, '--base', base]).steps;
+    expect(steps('develop')).toEqual([2]);
+    expect(steps('feat/parent')).toEqual([]);
+    expect(existsSync(join(tmp, 'gt.log'))).toBe(false);
+  });
+
+  it('retains a case-sensitive separator that does not split the trailer key', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    sh('git', ['config', 'trailer.separators', 'O']);
+    commit(`feat: task\n\nFlow-Work-StepO ${PLAN}#1`, 'a.txt');
+    expect(cli(['committed-steps', '--plan', PLAN]).steps).toEqual([1]);
+  });
+
+  it.each([
+    ['f', 'flow-work-step'],
+    ['L', 'FLOW-WORK-STEP'],
+    ['T', 'Flow-Work-STep'],
+  ])(
+    'protects colon trailers when %s occurs only in the older spelling %s',
+    (separator, key) => {
+      sh('git', ['switch', '-qc', 'feat/x']);
+      sh('git', ['config', 'trailer.separators', separator]);
+      commit(`feat: old\n\n${key}: ${PLAN}#1`, 'a.txt');
+      commit(
+        `feat: configured\n\nFlow-Work-Step${separator} ${PLAN}#2`,
+        'b.txt'
+      );
+      expect(cli(['committed-steps', '--plan', PLAN])).toMatchObject({
+        status: 'OK',
+        steps: [1, 2],
+      });
+    }
+  );
+
+  it('never passes a leading-dash base to the revision parser', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    interceptGit(
+      ' rev-parse ',
+      'case "$*" in *-leading*) : >"$HOME/flag" ;; esac'
+    );
+    expect(
+      cli(['committed-steps', '--plan', PLAN, '--base', '-leading']).status
+    ).toBe('ERROR');
+    expect(existsSync(join(tmp, 'flag'))).toBe(false);
+  });
+
+  it('reads qualified refs when Git lacks the newer rev-parse option terminator', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+    interceptGit(' --end-of-options ', 'exit 129');
+    expect(
+      cli(['committed-steps', '--plan', PLAN, '--base', 'refs/heads/main'])
+    ).toMatchObject({ status: 'OK', steps: [1] });
+  });
+
+  it('keeps legacy keys with different casing alongside canonical steps', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    sh('git', ['config', 'trailer.separators', 'W']);
+    commit(`feat: old\n\nflow-work-stepW ${PLAN}#1`, 'a.txt');
+    commit(`feat: current\n\nFlow-Work-Step: ${PLAN}#2`, 'b.txt');
+    expect(cli(['committed-steps', '--plan', PLAN])).toMatchObject({
+      status: 'OK',
+      steps: [1, 2],
+    });
+  });
+
+  it('preserves Git evidence when the attribution also uses the legacy delimiter', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    sh('git', ['config', 'trailer.separators', 'W']);
+    commit(
+      `feat: old\n\nReviewed-byW A <a@example.invalid>\nflow-work-stepW ${PLAN}#1`,
+      'a.txt'
+    );
+    const format = '--format=%(trailers:key=Flow-Work-Step,valueonly)';
+    expect(sh('git', ['log', '-1', format]).trim()).toBe(`${PLAN}#1`);
+    expect(cli(['committed-steps', '--plan', PLAN])).toMatchObject({
+      status: 'OK',
+      steps: [1],
+    });
+  });
+
+  it.each([
+    '',
+    'Reviewed-by: A <a@example.invalid>\n',
+    'Reviewed-byW A <a@example.invalid>\n',
+    'Reviewed-by W A <a@example.invalid>\n',
+  ])(
+    'reads mixed separator spellings in one trailer block with attribution %j',
+    (attribution) => {
+      sh('git', ['switch', '-qc', 'feat/x']);
+      sh('git', ['config', 'trailer.separators', 'W']);
+      commit(
+        `feat: work\n\nFlow-Work-Step: ${PLAN}#1\n${attribution}flow-work-stepW ${PLAN}#2`,
+        'a.txt'
+      );
+      const result = cli(['committed-steps', '--plan', PLAN]);
+      expect(result).toMatchObject({ status: 'OK', steps: [1, 2] });
+      expect(sh('git', ['config', '--get', 'trailer.separators']).trim()).toBe(
+        'W'
+      );
+    }
+  );
+
+  it('keeps mixed trailer-like prose out of the resume result', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    sh('git', ['config', 'trailer.separators', 'W']);
+    commit(
+      `feat: flow-work-stepW ${PLAN}#1\n\nflow-work-stepW ${PLAN}#2\n\nExample only.\n\nFlow-Work-Step: ${PLAN}#3`,
+      'a.txt'
+    );
+    expect(cli(['committed-steps', '--plan', PLAN])).toMatchObject({
+      status: 'OK',
+      steps: [3],
+    });
+  });
+
+  it('returns no partial answer when Git cannot parse a mixed block', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    sh('git', ['config', 'trailer.separators', 'W']);
+    commit(
+      `feat: work\n\nFlow-Work-Step: ${PLAN}#1\nflow-work-stepW ${PLAN}#2`,
+      'a.txt'
+    );
+    interceptGit(' interpret-trailers ', 'exit 128');
+    const result = cli(['committed-steps', '--plan', PLAN]);
+    expect(result.status).toBe('ERROR');
+    expect(result.steps).toBeUndefined();
+  });
+
+  it('returns no partial answer if the legacy trailer scan fails', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    sh('git', ['config', 'trailer.separators', 'W']);
+    commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+    interceptGit(' --format=%B ', 'exit 128');
+    const result = cli(['committed-steps', '--plan', PLAN]);
+    expect(result.status).toBe('ERROR');
+    expect(result.steps).toBeUndefined();
+  });
+
+  it.each(['%', '%:', ':%', '-%', 'W%'])(
+    'recovers a missing checkbox under trailer.separators=%s',
+    (separators) => {
+      sh('git', ['switch', '-qc', 'feat/x']);
+      sh('git', ['config', 'trailer.separators', separators]);
+      commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+      amend(
+        `feat: revised\n\nPart of TEAM-123\n\nFlow-Work-Step: ${PLAN}#1\nFlow-Work-Step% ${PLAN}#2`,
+        'a.txt'
+      );
+      expect(cli(['committed-steps', '--plan', PLAN])).toMatchObject({
+        status: 'OK',
+        steps: [1, 2],
+      });
+      expect(sh('git', ['config', '--get', 'trailer.separators']).trim()).toBe(
+        separators
+      );
+    }
+  );
+
+  it('cannot turn a delimiter in another trailer into a finished step', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    commit(
+      `feat: task\n\nFlow-Work-Step: plans/other.md#1\x1f${PLAN}#2\nFlow-Work-Step: ${PLAN}#1`,
+      'a.txt'
+    );
+    expect(cli(['committed-steps', '--plan', PLAN]).steps).toEqual([1]);
   });
 
   it('rejects absolute and traversal forms before normalising them', () => {
@@ -330,23 +837,39 @@ describe('committed-steps (CLAUDE-384)', () => {
     expect(result.status).toBe('ERROR');
   });
 
-  it('exits 2 on a usage error', () => {
-    const run = spawnSync(process.execPath, [LIB, 'bogus-mode'], {
+  it.each([
+    [undefined, 'cannot read --plan-file'],
+    ['', 'exactly one line'],
+    ['\r\n', 'exactly one line'],
+    ['  \n', 'unsafe plan path'],
+    ['plans/fea\rture.md\n', 'unsafe plan path'],
+  ])(
+    'returns ERROR for missing or malformed --plan-file input %j',
+    (content, detail) => {
+      const file = join(tmp, 'plan-arg.txt');
+      if (content !== undefined) writeFileSync(file, content);
+      const result = cli(['committed-steps', '--plan-file', file]);
+      expect(result.status).toBe('ERROR');
+      expect(result.detail).toContain(detail);
+      expect(result.steps).toBeUndefined();
+    }
+  );
+
+  it.each([
+    ['bogus-mode'],
+    ['committed-steps', '--nope', 'x'],
+    ['committed-steps', '--plan-file'],
+    ['committed-steps', '--plan-file', '--base', 'main'],
+    ['committed-steps', PLAN],
+  ])('exits 2 on usage error (case %#)', (...args) => {
+    const run = spawnSync(process.execPath, [LIB, ...args], {
       cwd: repo,
       encoding: 'utf8',
       env: { PATH: bin, HOME: tmp },
     });
     expect(run.status).toBe(2);
-    const missing = spawnSync(
-      process.execPath,
-      [LIB, 'committed-steps', '--nope', 'x'],
-      {
-        cwd: repo,
-        encoding: 'utf8',
-        env: { PATH: bin, HOME: tmp },
-      }
-    );
-    expect(missing.status).toBe(2);
+    expect(run.stdout).toBe('');
+    expect(run.stderr).toContain('usage:');
   });
 
   it('reports ERROR when HEAD and the base share no history (CLAUDE-399)', () => {
@@ -362,6 +885,26 @@ describe('committed-steps (CLAUDE-384)', () => {
     sh('git', ['checkout', '-q', '--orphan', 'fresh']);
     const result = cli(['committed-steps', '--plan', PLAN, '--base', 'main']);
     expect(result).toMatchObject({ status: 'OK', steps: [] });
+  });
+
+  it('never reads step evidence from a tag called HEAD on an unborn branch', () => {
+    sh('git', ['switch', '-qc', 'feat/x']);
+    commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+    sh('git', ['update-ref', 'refs/tags/HEAD', 'HEAD']);
+    sh('git', ['symbolic-ref', 'HEAD', 'refs/heads/fresh']);
+    expect(cli(['committed-steps', '--plan', PLAN])).toMatchObject({
+      status: 'OK',
+      steps: [],
+    });
+  });
+
+  it('reads a detached HEAD and stops on an unreadable detached commit', () => {
+    sh('git', ['switch', '-q', '--detach', 'main']);
+    commit(`feat: task\n\nFlow-Work-Step: ${PLAN}#1`, 'a.txt');
+    const args = ['committed-steps', '--plan', PLAN];
+    expect(cli(args)).toMatchObject({ status: 'OK', steps: [1] });
+    interceptGit(' HEAD^{commit} ', 'exit 1');
+    expect(cli(args).status).toBe('ERROR');
   });
 
   it('falls back to a local master when there is no origin or main (CLAUDE-399)', () => {
@@ -382,6 +925,7 @@ describe('committed-steps (CLAUDE-384)', () => {
   it('reports ERROR, not an empty list, when the base cannot be read', () => {
     const result = cli(['committed-steps', '--plan', PLAN, '--base', 'nope']);
     expect(result.status).toBe('ERROR');
+    expect(result.detail).toContain('base ref not found');
     expect(result.steps).toBeUndefined();
   });
 });
@@ -412,6 +956,21 @@ describe('stack-item (CLAUDE-385)', () => {
     });
   }
 
+  it.each([{ state: 'CLOSED' }, { isCrossRepository: true }])(
+    'ignores an unrelated row with missing refs (%o)',
+    (ignored) => {
+      stubGh([pr({ ...ignored, baseRefName: null, headRefOid: null })]);
+      const result = cli([
+        'stack-item',
+        '--branch',
+        'feat/one',
+        '--base',
+        'main',
+      ]);
+      expect(result.status).toBe('NOT_SUBMITTED');
+    }
+  );
+
   it('negative control: a branch with no pull request stays NOT_SUBMITTED', () => {
     stubGt();
     stubGh([]);
@@ -435,21 +994,234 @@ describe('stack-item (CLAUDE-385)', () => {
     ).toBe('MISMATCH');
   });
 
-  it('passes the intended repository to gh', () => {
-    stubGh([pr()]);
-    cli([
+  it('pins an explicit repository to its resolved host', () => {
+    stubGh([pr({ url: 'https://github.com/me/proj/pull/41' })]);
+    const result = cli(
+      [
+        'stack-item',
+        '--branch',
+        'feat/one',
+        '--base',
+        'main',
+        '--repo',
+        'me/proj',
+      ],
+      'https://github.com/me/proj'
+    );
+    const log = execFileSync('cat', [join(tmp, 'gh.log')], {
+      encoding: 'utf8',
+    });
+    expect(log).toContain('repo view me/proj --json url');
+    expect(log).toContain('pr list --repo github.com/me/proj --head feat/one');
+    expect(result.status).toBe('SUBMITTED');
+  });
+
+  it('pins the requested enterprise host even with a different CLI default', () => {
+    const target = 'git.example.invalid/owner/repo';
+    stubGh([pr({ url: `https://${target}/pull/41` })]);
+    const args = [
       'stack-item',
       '--branch',
       'feat/one',
       '--base',
       'main',
       '--repo',
-      'me/proj',
+      target,
+    ];
+    const result = cli(args, 'https://' + target);
+    expect(result).toMatchObject({ status: 'SUBMITTED', repo: 'owner/repo' });
+    const log = sh('cat', [join(tmp, 'gh.log')]);
+    expect(log).toContain('repo view ' + target + ' --json url');
+    expect(log).toContain('pr list --repo ' + target + ' --head feat/one');
+    stubGh([]);
+    expect(cli(args, 'https://' + target).status).toBe('NOT_SUBMITTED');
+  });
+
+  it.each(['github.com/owner/repo', 'git.example.invalid/other/repo'])(
+    'rejects a different host or slug before listing PRs on %s',
+    (mirror) => {
+      stubGh([]);
+      const result = cli(
+        [
+          'stack-item',
+          '--branch',
+          'feat/one',
+          '--base',
+          'main',
+          '--repo',
+          'git.example.invalid/owner/repo',
+        ],
+        'https://' + mirror
+      );
+      expect(result.status).toBe('UNAVAILABLE');
+      const log = sh('cat', [join(tmp, 'gh.log')]);
+      expect(log).toContain('repo view git.example.invalid/owner/repo');
+      expect(log).not.toContain('pr list');
+    }
+  );
+
+  it('binds even an empty list to the host from the checkout', () => {
+    stubGh([]);
+    const result = cli(
+      ['stack-item', '--branch', 'feat/one', '--base', 'main'],
+      'https://git.example.invalid/owner/repo'
+    );
+    expect(result.status).toBe('NOT_SUBMITTED');
+    expect(sh('cat', [join(tmp, 'gh.log')])).toContain(
+      'pr list --repo git.example.invalid/owner/repo --head feat/one'
+    );
+  });
+
+  it('rejects a mirror PR with the same slug, number, branch and commit', () => {
+    stubGh([pr()]);
+    const result = cli(
+      ['stack-item', '--branch', 'feat/one', '--base', 'main'],
+      'https://git.example.invalid/owner/repo'
+    );
+    expect(result.status).toBe('UNAVAILABLE');
+    expect(sh('cat', [join(tmp, 'gh.log')])).toContain(
+      'pr list --repo git.example.invalid/owner/repo'
+    );
+  });
+
+  it.each([
+    'owner/repo',
+    'https://github.com/owner/other',
+    'https://github.com/owner/repo/extra',
+  ])('refuses ambiguous or mismatched repository evidence %s', (url) => {
+    stubGh([]);
+    const args = ['stack-item', '--branch', 'feat/one', '--base', 'main'];
+    expect(cli([...args, '--repo', 'owner/repo'], url).status).toBe(
+      'UNAVAILABLE'
+    );
+    expect(sh('cat', [join(tmp, 'gh.log')])).not.toContain('pr list');
+  });
+
+  it('stops on incomplete, ambiguous or mismatched PR evidence', () => {
+    const args = ['stack-item', '--branch', 'feat/one', '--base', 'main'];
+    for (const rows of [
+      [{}],
+      [null],
+      [pr({ isCrossRepository: undefined })],
+      [pr(), pr({ state: 'CLOSED' })],
+      [pr({ state: 'UNKNOWN' })],
+      [pr({ number: 42 })],
+      [pr({ url: 'https://github.com/owner/elsewhere/pull/41' })],
+      [pr({ headRefName: 'feat/other' })],
+      [pr({ url: 'https://host/?redirect=/owner/repo/pull/41' })],
+    ]) {
+      stubGh(rows);
+      expect(cli(args).status, JSON.stringify(rows[0])).toBe('UNAVAILABLE');
+    }
+  });
+
+  it('accepts exactly 20 rows from an enterprise host and stops on overflow', () => {
+    const args = ['stack-item', '--branch', 'feat/one', '--base', 'main'];
+    const item = pr();
+    const rows = Array.from({ length: 21 }, (_, i) => ({
+      ...item,
+      state: i === 0 ? 'OPEN' : 'CLOSED',
+      number: i + 1,
+      url: `https://git.example.invalid/Owner/Repo/pull/${i + 1}`,
+    }));
+    const url = 'https://git.example.invalid/owner/repo';
+    stubGh(rows.slice(0, 20));
+    expect(cli(args, url).status).toBe('SUBMITTED');
+    expect(sh('cat', [join(tmp, 'gh.log')])).toContain('--limit 21');
+    stubGh(rows);
+    expect(cli(args, url).status).toBe('UNAVAILABLE');
+  });
+
+  it('does not tick a stale submission when the item moves during the lookup', () => {
+    const row = pr();
+    stubGh(
+      [row],
+      0,
+      'git -c user.name=t -c user.email=t@example.invalid commit --allow-empty -qm later || exit 1'
+    );
+    const result = cli([
+      'stack-item',
+      '--branch',
+      'feat/one',
+      '--base',
+      'main',
+      '--repo',
+      'owner/repo',
     ]);
-    const log = execFileSync('cat', [join(tmp, 'gh.log')], {
-      encoding: 'utf8',
+    expect(head('feat/one')).not.toBe(row['headRefOid']);
+    expect(result.status).toBe('MISMATCH');
+  });
+
+  it.each([true, false])(
+    'refuses a branch deleted or restored during PR lookup (initially present: %s)',
+    (present) => {
+      const row = pr({ state: 'MERGED' });
+      sh('git', ['switch', '-q', 'main']);
+      if (!present) sh('git', ['branch', '-D', 'feat/one']);
+      const change = present
+        ? 'git branch -D feat/one >/dev/null'
+        : `git branch feat/one ${row['headRefOid']}`;
+      stubGh([row], 0, `${change} || exit 1`);
+      const result = cli([
+        'stack-item',
+        '--branch',
+        'feat/one',
+        '--base',
+        'main',
+      ]);
+      expect(result).toMatchObject({
+        status: 'MISMATCH',
+        localBranch: !present,
+        detail: expect.stringContaining('changed during'),
+      });
+      expect(result.branchDeleted).toBeUndefined();
+    }
+  );
+
+  it('sees a branch advance just before the final exact ref lookup', () => {
+    const row = pr();
+    stubGh([row]);
+    interceptGit(
+      ' refs/heads/feat/one ',
+      'if [ -f "$GH_LOG" ]; then real_git -c user.name=t -c user.email=t@example.invalid commit --allow-empty -qm later || exit 1; fi'
+    );
+    const result = cli([
+      'stack-item',
+      '--branch',
+      'feat/one',
+      '--base',
+      'main',
+    ]);
+    expect(head('feat/one')).not.toBe(row['headRefOid']);
+    expect(result).toMatchObject({ status: 'MISMATCH', localBranch: true });
+  });
+
+  it('stops on an unreadable branch recheck after the PR lookup', () => {
+    stubGh([pr()]);
+    interceptGit(
+      ' show-ref --verify --hash refs/heads/feat/one ',
+      'if [ -f "$GH_LOG" ]; then exit 128; fi'
+    );
+    const result = cli([
+      'stack-item',
+      '--branch',
+      'feat/one',
+      '--base',
+      'main',
+    ]);
+    expect(result).toMatchObject({
+      status: 'UNAVAILABLE',
+      detail: 'cannot recheck the local branch tip',
     });
-    expect(log).toContain('pr list --repo me/proj --head feat/one');
+  });
+
+  it('stops when the pinned branch object cannot be read as a commit', () => {
+    stubGh([]);
+    interceptGit(` ${head('feat/one')}^{commit} `, 'exit 1');
+    expect(
+      cli(['stack-item', '--branch', 'feat/one', '--base', 'main']).status
+    ).toBe('UNAVAILABLE');
+    expect(existsSync(join(tmp, 'gh.log'))).toBe(false);
   });
 
   it('an invalid --repo is UNAVAILABLE before gh runs', () => {
@@ -474,11 +1246,36 @@ describe('stack-item (CLAUDE-385)', () => {
     ).toBe('UNAVAILABLE');
   });
 
-  it('gh missing is UNAVAILABLE', () => {
-    expect(
-      cli(['stack-item', '--branch', 'feat/one', '--base', 'main']).status
-    ).toBe('UNAVAILABLE');
-  });
+  it.each([1, 128])(
+    'distinguishes Git exit %i on an existing ref from deletion',
+    (status) => {
+      stubGh([]);
+      interceptGit(
+        ' show-ref --verify --hash refs/heads/feat/one ',
+        `exit ${status}`
+      );
+      expect(
+        cli(['stack-item', '--branch', 'feat/one', '--base', 'main']).status
+      ).toBe('UNAVAILABLE');
+      expect(existsSync(join(tmp, 'gh.log'))).toBe(false);
+    }
+  );
+
+  it.each([[], ['--repo', 'owner/repo']])(
+    'gh missing is UNAVAILABLE (case %#)',
+    (...repoArgs) => {
+      const result = cli([
+        'stack-item',
+        '--branch',
+        'feat/one',
+        '--base',
+        'main',
+        ...repoArgs,
+      ]);
+      expect(result.status).toBe('UNAVAILABLE');
+      expect(result.detail).toContain('gh is not installed');
+    }
+  );
 
   it('missing --branch or --base is UNAVAILABLE (CLAUDE-399)', () => {
     stubGh([pr()]);
@@ -541,6 +1338,19 @@ describe('stack-item (CLAUDE-385)', () => {
     expect(result).toMatchObject({ status: 'MISMATCH', localBranch: false });
   });
 
+  it('does not use a tag named for the missing local branch as submission evidence', () => {
+    const row = deleteFeatOne();
+    sh('git', ['tag', 'refs/heads/feat/one', String(row['headRefOid'])]);
+    const args = ['stack-item', '--branch', 'feat/one', '--base', 'main'];
+    stubGh([row]);
+    expect(cli(args)).toMatchObject({ status: 'MISMATCH', localBranch: false });
+    stubGh([]);
+    expect(cli(args)).toMatchObject({
+      status: 'NOT_SUBMITTED',
+      localBranch: false,
+    });
+  });
+
   it('a merged PR whose branch was deleted is SUBMITTED, so resume does not rebuild it (CLAUDE-399)', () => {
     stubGh([deleteFeatOne({ state: 'MERGED' })]);
     const result = cli([
@@ -558,6 +1368,45 @@ describe('stack-item (CLAUDE-385)', () => {
       branchDeleted: true,
       pr: { number: 41 },
     });
+  });
+
+  it.each([
+    ['real_git branch feat/one main || exit 1', 'MISMATCH'],
+    ['exit 128', 'UNAVAILABLE'],
+  ])(
+    'rejects unreliable deleted-branch evidence during reflog lookup (%s)',
+    (action, status) => {
+      stubGh([deleteFeatOne({ state: 'MERGED' })]);
+      interceptGit(' reflog show ', action);
+      const result = cli([
+        'stack-item',
+        '--branch',
+        'feat/one',
+        '--base',
+        'main',
+        '--trunk',
+        'main',
+      ]);
+      expect(result.status).toBe(status);
+      expect(result.branchDeleted).toBeUndefined();
+    }
+  );
+
+  it('does not treat the planned parent of a deleted branch as a verified trunk', () => {
+    stubGh([deleteFeatOne({ state: 'MERGED', baseRefName: 'feat/zero' })]);
+    const result = cli([
+      'stack-item',
+      '--branch',
+      'feat/one',
+      '--base',
+      'feat/zero',
+    ]);
+    expect(result).toMatchObject({
+      status: 'UNAVAILABLE',
+      localBranch: false,
+      detail: expect.stringContaining('--trunk'),
+    });
+    expect(result.branchDeleted).toBeUndefined();
   });
 
   it('a deleted branch whose PR merged into its parent, not trunk, is MISMATCH', () => {
@@ -582,6 +1431,8 @@ describe('stack-item (CLAUDE-385)', () => {
       '--branch',
       'feat/one',
       '--base',
+      'main',
+      '--trunk',
       'main',
     ]);
     expect(result.status).toBe('MISMATCH');
@@ -705,6 +1556,18 @@ describe('classifyStackItem', () => {
     expect(
       resume.classifyStackItem({ ...base, localHead: null, rows: [row] }).status
     ).toBe('MISMATCH');
+  });
+
+  it('keeps a failed reflog read distinct from an unseen merged commit', () => {
+    const result = resume.classifyStackItem({
+      ...base,
+      localHead: null,
+      trunk: 'main',
+      rows: [{ ...row, state: 'MERGED' }],
+      inReflog: () => null,
+    });
+    expect(result.status).toBe('UNAVAILABLE');
+    expect(result.branchDeleted).toBeUndefined();
   });
 });
 

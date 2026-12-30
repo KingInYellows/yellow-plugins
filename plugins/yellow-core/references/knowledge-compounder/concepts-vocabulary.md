@@ -13,10 +13,9 @@ would need it defined to follow conversations, tickets, or code. General
 programming vocabulary (caches, queues, jobs, sessions) does not belong,
 even when used heavily.
 
-**Hold the bar conservatively.** Clear core domain nouns qualify; borderline
-terms wait for a later run. A class, table, or file name dressed up as an
-entity is excluded — if the "term" is an implementation identifier, it is
-not vocabulary. Conservatism is about quality, not count.
+Include clear core domain nouns regardless of count. Defer borderline
+terms to a later run. Exclude implementation identifiers such as class,
+table and file names.
 
 ## Where terms come from
 

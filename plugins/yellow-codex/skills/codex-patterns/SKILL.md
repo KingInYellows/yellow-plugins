@@ -144,8 +144,8 @@ mode via `-c 'approval_policy="never"'` instead.
 | Mode | Behavior | When to Use |
 |------|----------|-------------|
 | `read-only` | No file writes; commands still run | Every run from this plugin |
-| `workspace-write` | Can write to workspace | **NEVER use from plugin** |
-| `danger-full-access` | Full system access | **NEVER use from plugin** |
+| `workspace-write` | Can write to workspace | Prohibited in this plugin |
+| `danger-full-access` | Full system access | Prohibited in this plugin |
 
 `-s` is valid on plain `codex exec` but NOT on `codex exec review` — set the
 sandbox there via `-c 'sandbox_mode="read-only"'`. Always pass the mode

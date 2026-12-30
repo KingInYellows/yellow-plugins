@@ -60,7 +60,7 @@ holds shells from more than one spec). On a tie, choose via AskUserQuestion.
 
 ## Step 3: Deadlock / Unsatisfiable Detection
 
-If there are no candidates but unexpanded shells remain, do NOT return silently.
+If there are no candidates but unexpanded shells remain, do not return silently.
 Run the checks below **in this order** — each classifies a distinct failure
 mode and prunes its edges before the next runs, so the same shell never produces
 two contradictory diagnoses (e.g. an unsatisfiable dep being miscounted as a
@@ -83,11 +83,11 @@ cycle participant):
      and deleted, but the resulting plan has not been archived yet). Report
      "blocked on in-progress plan `plans/<dep-slug>.md` — implement it and run
      `/plan:complete`, then re-run `/flow:pick-next-shell`." and stop. Do
-     NOT treat it as unsatisfiable (a dep is satisfied only once archived in
+     not treat it as unsatisfiable (a dep is satisfied only once archived in
      `plans/complete/`, but an open plan means work-in-flight, not a missing
      requirement).
    - **Unsatisfiable:** no plan exists anywhere for the slug. Report each by
-     name, REMOVE its edges from the graph (so it is not later miscounted as a
+     name, remove its edges from the graph (so it is not later miscounted as a
      cycle node), then offer recovery via AskUserQuestion: re-run
      `/flow:decompose` / edit the dependent shell's frontmatter yourself /
      Cancel (stop and reconcile manually). Then stop. (Do not offer a "treat as

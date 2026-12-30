@@ -80,7 +80,7 @@ routes:
 
 ## Safe Exploration Rules
 
-During autonomous exploration, the test-runner agent MUST:
+Apply these limits to every autonomous test-runner exploration.
 
 1. Follow safety rules from agent-browser-patterns skill
 2. **Limit depth** — Max 3 levels from starting page

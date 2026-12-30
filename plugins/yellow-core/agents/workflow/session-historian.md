@@ -200,10 +200,14 @@ mcp__plugin_yellow-devin_devin__devin_session_search(
 )
 ```
 
-If only `devin-orchestrator` is available, dispatch via the Agent tool with
+Delegate only the Devin history lookup, and only when the search tool is
+unavailable and `devin-orchestrator` is available. Use the Agent tool with
 `subagent_type: "yellow-devin:workflow:devin-orchestrator"` (verify the
 literal subagent type with ToolSearch first; if the agent's exact subagent
 type differs, use the discovered form). Pass the keywords and time window.
+Request only existing session history. Do not start a Devin session.
+If read-only lookup is unavailable,
+report the limitation and continue without Devin results.
 
 For each Devin session result, capture:
 

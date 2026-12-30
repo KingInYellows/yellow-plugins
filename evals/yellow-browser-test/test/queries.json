@@ -42,6 +42,11 @@
       "split": "heldout"
     },
     {
+      "q": "Test the app and tell me if the UI works.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
       "q": "Explore the app freely in a browser and look for bugs outside the scripted paths.",
       "trigger": false,
       "split": "train"

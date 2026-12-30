@@ -76,11 +76,9 @@ function monthlySnapshots(month) {
     if (error.code === 'ENOENT') return [];
     throw error;
   }
-  // A v2 archive is one closure: the ledger restarts after every archived
-  // closure (prune tombstones it; the writer gate resets it on reopen). A v1
-  // archive may also hold earlier closures, because export-yield used to keep
-  // the ledger across a reopen. So per PR, the latest v1 archive stands for
-  // every closure up to it, and each later v2 archive is added to it.
+  // Each v2 covers one period of observations. A reopened PR keeps the
+  // same finding IDs, so a finding observed in two periods counts in both.
+  // The last cumulative v1 for a PR subsumes all earlier snapshots.
   const byPr = new Map();
   for (const entry of entries) {
     const match = ARCHIVE_NAME.exec(entry.name);
@@ -140,7 +138,7 @@ function report(month, snapshots) {
   const { totals, reworked, findingCount } = aggregateSnapshots(snapshots);
   const prs = snapshots.map((snapshot) => `#${snapshot.pr}`).join(', ');
   lines.push(
-    `Captured PRs: ${snapshots.length} (${prs}). Unique findings across PRs: ${findingCount}.`,
+    `Captured PRs: ${snapshots.length} (${prs}). Findings summed across closures: ${findingCount}.`,
     `Rework: ${reworked}/${snapshots.length} PRs (${((100 * reworked) / snapshots.length).toFixed(1)}%).`,
     ''
   );

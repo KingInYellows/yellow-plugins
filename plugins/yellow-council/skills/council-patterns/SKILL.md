@@ -641,7 +641,7 @@ Step 5b fences every leg, Codex included, as `council-output:S1` …
 
 yellow-council does NOT ship a Codex reviewer — the Codex leg is
 delegated to yellow-codex's own `codex-reviewer` agent which uses its native
-fence format (`--- begin codex-output (reference only) ---`); do NOT create a
+fence format (`--- begin codex-output (reference only) ---`); do not create a
 `council-output:codex` fence. The opening advisory and closing re-anchor
 are not optional — without them, downstream agents may act on
 prompt-injection content inside the fenced block.
@@ -1075,7 +1075,7 @@ timeout --signal=TERM --kill-after=10 "$CT" \
 - `--print-timeout`: agy's internal print-mode cutoff defaults to `5m0s` —
   set it ABOVE the external `timeout(1)` guard so 124/137 timeout
   classification stays authoritative
-- DO NOT use `--dangerously-skip-permissions` (auto-approves every tool
+- Do not use `--dangerously-skip-permissions` (auto-approves every tool
   request including writes — same class as the retired gemini `--yolo`)
 
 **OpenCode** (direct bash):
@@ -1108,7 +1108,7 @@ fi
   unauthenticated provider is an opaque `UnknownError` event; stderr carries
   `ProviderModelNotFoundError`
 - Apply redaction to `$ASSISTANT_TEXT` ONLY — never write raw JSONL (contains `tool_use` events with file content)
-- ALWAYS run `opencode session delete` post-call to prevent session accumulation
+- Run `opencode session delete` after each call to prevent session accumulation
 
 ### Synthesis Contract (V2)
 

@@ -1,0 +1,99 @@
+---
+title: 'Checking Git trailers and pull request identity on resume'
+date: 2026-12-29
+category: logic-errors
+track: bug
+problem: 'Hidden Git trailers or changed PRs can repeat or skip plan steps.'
+tags: [yellow-core, git, trailers, resume, pull-requests]
+---
+
+## Reproduction
+
+Commit a task with an empty checkbox and a final paragraph containing
+`Flow-Work-Step: plans/example.md#1`. With `trailer.separators=%`, Git can
+return success and no trailer. A reader interpreting that as an empty plan would
+repeat work. Conversely, a delimiter byte in another trailer's value could cause
+the old reader to report an extra step.
+
+Stack mode has another ambiguity. Reading a local tip before the PR lookup and
+comparing the response with just that tip can mark an old version done after the
+branch advances. A partial PR row can also look like no match.
+
+## Verification
+
+`plugins/yellow-core/lib/flow-work-resume.js` asks Git to parse the trailer
+block, giving it a colon alongside the configured separators for that process. A
+separator in any capitalization of the key can split the name before Git
+compares it. For example, `W` splits the standard key but can terminate
+`flow-work-stepW plans/example.md#1`. Reading each spelling separately can lose
+both steps when one paragraph mixes them with an attribution.
+
+In this case the reader selects messages containing the key and normalizes
+legacy delimiters in memory. This includes an attribution such as
+`Reviewed-byW A <a@example.invalid>`. Converting only the step would leave an
+unrecognized line beside it and Git could reject the whole paragraph. The reader
+preserves colon keys and leaves indented continuations alone. It passes each
+message to
+[`git interpret-trailers --parse --no-divider`](https://git-scm.com/docs/git-interpret-trailers)
+so Git evaluates the whole block, including attribution and continuation lines.
+A failed read or parse stops recovery without returning partial results. A
+malformed line can still prevent Git from recognizing a whole paragraph. The
+reader uses pinned commits for the scan and checks the checkout, head, base and
+default branch selection afterwards. It reads the symbolic `HEAD` on both sides
+of the tip lookup, including on the final check. Switching to another branch at
+the same commit leaves the first branch's tip unchanged. After the last read,
+another process can still change the checkout. A nonstandard delimiter still
+needs to be configured in the reading checkout. A submit that copies trailers
+using Git's local separators can drop a colon trailer when that setting excludes
+`:`. The reader cannot recover lines removed by a rewrite.
+
+Git can resolve `HEAD` on an unborn branch or even `refs/heads/feat/x` after
+deletion through a tag of the same name. Read the exact branch and its object ID
+together with `git show-ref --verify --hash`. Resolve that ID to a commit. A
+separate existence check could pass for a new tip while returning an old commit.
+Only a failed lookup needs a separate check for a missing branch.
+
+Try `origin/main`, `origin/master`, `main` and `master` in order only when
+`origin/HEAD` itself is absent. A branch rename can leave that symbolic ref
+pointing to a deleted branch while an older `main` still exists. The range from
+`main` could count steps already on the renamed trunk. A dangling or
+non-symbolic default stops the scan. Verify the new trunk, then refresh
+`origin/HEAD` or supply its exact ref with `--base`. A failed read also stops
+the check. An ambiguous `--base` needs a qualified name such as
+`refs/heads/develop`. For a full ref, use the object ID from
+[`git show-ref --verify --hash`](https://git-scm.com/docs/git-show-ref) before
+peeling to a commit. Otherwise a tag named `refs/heads/develop` can make even
+the qualified lookup ambiguous.
+
+For stack items, resolve the repository URL with
+[`gh repo view`](https://cli.github.com/manual/gh_repo_view) even for an
+explicit `--repo owner/name`. That form leaves host selection to the CLI. When a
+mirror has the same slug, give `--repo HOST/OWNER/REPO` and require the resolved
+URL to match the host as well as the slug. Pass the resulting `HOST/OWNER/REPO`
+to [`gh pr list`](https://cli.github.com/manual/gh_pr_list) so a mirror on
+another host cannot supply an empty list or matching PR. Check each PR URL
+against the host, owner, repository and number. Validate the requested branch
+and the fork indicator, and re-read the local ref after checking the reflog if
+the branch was deleted. In that case, require the PR to have merged into the
+supplied `--trunk`. A planned parent named by `--base` can still be unmerged.
+Asking for one row beyond the limit of 20 detects a truncated list. Duplicate
+numbers or an unreadable or partial response stop the operation before it can
+tick or rebuild the item. If the checkout changes, retry from the intended
+branch. If a reused branch name has more than 20 matching PRs, review the
+history manually.
+
+`tests/integration/flow-work-resume.test.ts` exercises these checks with real
+local Git history and a stand-in GitHub CLI. A separate test uses an empty child
+branch above a parent containing a completed step. The selected base determines
+whether that step appears. With no explicit base, the validator checks
+`.graphite_repo_config` in the common Git directory when present, including in a
+linked worktree. It requires a single matching trunk. For a remote base, the
+local trunk must point to the same commit or an ancestor. Fetching new commits
+is safe when the remote still includes all local trunk commits. The reader
+checks again after scanning the trailers. A failed ancestry check or conflicting
+metadata yields an error and no steps.
+
+This guard cannot establish which provider is active or detect an alternative
+trunk when the metadata is absent. It never runs Graphite. Supply the verified
+base explicitly when the intended branch differs. The normal command still
+relies on automatic discovery for the first check.

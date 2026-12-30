@@ -52,7 +52,7 @@ Call `mcp__plugin_yellow-ruvector_ruvector__hooks_recall` with:
 If the MCP call errors with timeout, connection refused, or service
 unavailable: wait approximately 500 milliseconds and retry exactly once.
 If the retry also fails, fall back to Grep with extracted keywords.
-Do NOT invent `namespace`, `metadata`, or other unsupported parameters.
+Omit `namespace`, `metadata` and any other unsupported parameters.
 
 ### Step 4: Display Results
 
