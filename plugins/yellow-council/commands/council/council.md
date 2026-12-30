@@ -1,7 +1,7 @@
 ---
 name: council
 # prettier-ignore
-description: "Ask a cross-model panel for advisory consensus on a plan, code review, debugging task or question using Claude, Codex, Gemini and OpenCode."
+description: "Ask a cross-model panel for advisory consensus on a plan, code review, debugging task or question using Claude, Gemini and OpenCode, plus Codex for code reviews."
 argument-hint: '<plan|review|debug|question> [args]'
 allowed-tools:
   - Bash
