@@ -1,6 +1,7 @@
 ---
 name: cursor:delegate
-description: 'Launch a Cursor Cloud Agent against a repository with a task prompt, always dry-run validated and user-confirmed before the billable launch. Use when user says "have Cursor do X", "send this to Cursor", or "delegate to Cursor".'
+# prettier-ignore
+description: "Launch a new Cursor Cloud Agent on a repository task. Validate the dry run and confirm before the paid launch."
 argument-hint: '--repo <url> --prompt <text> [--ref <ref>] [--model <id>] [--idempotency-key <key>] [--max-active <n>] [--no-auto-create-pr] [--linear-issue <id>] [--calling-host <name>]'
 allowed-tools:
   - Bash

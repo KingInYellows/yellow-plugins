@@ -3,7 +3,7 @@
   "plugins": {
     "github-workflow": 3322,
     "gt-workflow": 2523,
-    "yellow-agy": 1895,
+    "yellow-agy": 909,
     "yellow-browser-test": 1743,
     "yellow-ci": 3599,
     "yellow-claudemod": 174,
@@ -11,17 +11,17 @@
     "yellow-composio": 590,
     "yellow-core": 13103,
     "yellow-council": 1293,
-    "yellow-cursor": 2226,
+    "yellow-cursor": 1032,
     "yellow-debt": 1318,
-    "yellow-devin": 2271,
+    "yellow-devin": 852,
     "yellow-docs": 3730,
     "yellow-goal": 743,
     "yellow-jules": 3132,
-    "yellow-linear": 2859,
+    "yellow-linear": 1187,
     "yellow-morph": 348,
     "yellow-research": 1904,
     "yellow-review": 7527,
-    "yellow-ruvector": 3222,
-    "yellow-semgrep": 1681
+    "yellow-ruvector": 1318,
+    "yellow-semgrep": 746
   }
 }

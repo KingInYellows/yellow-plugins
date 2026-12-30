@@ -1,6 +1,7 @@
 ---
 name: cursor:archive
-description: 'Archive a Cursor Cloud Agent to hide it from default listing, after user confirmation. Use when user wants to clean up old Cursor agents, says "archive that agent", or "hide that Cursor session".'
+# prettier-ignore
+description: "Hide a Cursor Cloud Agent from the default list by archiving it after confirmation."
 argument-hint: '--agent-id <id> [--force]'
 allowed-tools:
   - Bash

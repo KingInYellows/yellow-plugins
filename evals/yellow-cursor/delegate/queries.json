@@ -1,0 +1,85 @@
+{
+  "source": "plugins/yellow-cursor/commands/cursor/delegate.md",
+  "queries": [
+    {
+      "q": "Have Cursor start a new cloud agent on acme/site to fix the broken sitemap.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Launch a Cursor Cloud Agent against github.com/example/ledger to add a CSV export.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Delegate the navbar cleanup in our repository to a fresh Cursor agent and show me the plan before launch.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Send a new task to Cursor Cloud for this repo to update the Go toolchain.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Create a Cursor cloud run on the main branch of acme/docs to check internal links.",
+      "trigger": true,
+      "split": "train"
+    },
+    {
+      "q": "Give Cursor a new remote job to split the settings panel into components in acme/app.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Start a separate Cursor Cloud Agent for github.com/example/cli to add completion tests.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Kick off a new cloud task in Cursor to improve the error messages in this repository.",
+      "trigger": true,
+      "split": "heldout"
+    },
+    {
+      "q": "Tell the existing Cursor agent to fix the failing snapshot as well.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Check whether the Cursor run for the sitemap has finished.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "List my Cursor cloud agents so I can find the right ID.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Download the screenshots from my last Cursor Cloud Agent run.",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "How much did the last Cursor run cost in tokens?",
+      "trigger": false,
+      "split": "train"
+    },
+    {
+      "q": "Continue the finished Cursor agent with a follow-up about the README.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "Cancel the Cursor Cloud Agent that is still working on the export.",
+      "trigger": false,
+      "split": "heldout"
+    },
+    {
+      "q": "Set up the Cursor SDK on this machine and check the credentials.",
+      "trigger": false,
+      "split": "heldout"
+    }
+  ]
+}

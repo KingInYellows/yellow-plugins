@@ -1,6 +1,7 @@
 ---
 name: cursor:artifacts
-description: 'List or download artifacts produced by a Cursor Cloud Agent run. Use when user asks "what did Cursor produce", "show artifacts", or wants to download a specific output file.'
+# prettier-ignore
+description: "List or download output files from a Cursor Cloud Agent run."
 argument-hint: '--agent-id <id> [--download <remote-path> --out <local-path>]'
 allowed-tools:
   - Bash

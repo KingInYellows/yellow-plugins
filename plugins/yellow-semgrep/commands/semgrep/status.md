@@ -1,6 +1,7 @@
 ---
 name: semgrep:status
-description: "Show findings dashboard grouped by triage state and severity. Use when user asks 'semgrep status', 'what needs fixing', 'how many findings', or wants to see the current state of security findings."
+# prettier-ignore
+description: "View current Semgrep findings and counts by triage state and severity."
 argument-hint: '[--severity high,critical] [--repo org/name]'
 allowed-tools:
   - Bash

@@ -1,6 +1,7 @@
 ---
 name: linear-workflows
-description: "Linear workflow patterns and conventions reference. Use when commands or agents need Linear workflow context, issue writing guidance, or branch naming conventions."
+# prettier-ignore
+description: "Use when writing Linear issues, naming branches or choosing workflow steps."
 user-invocable: false
 ---
 

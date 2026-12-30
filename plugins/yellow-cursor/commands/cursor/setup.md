@@ -1,6 +1,7 @@
 ---
 name: cursor:setup
-description: "Detect Cursor SDK/credential availability and optionally install the @cursor/sdk runtime. Use when first installing yellow-cursor, after CURSOR_API_KEY changes, or when cursor commands fail with CURSOR_SDK_MISSING."
+# prettier-ignore
+description: "Check Cursor SDK and credentials, optionally install @cursor/sdk, or troubleshoot CURSOR_SDK_MISSING and key changes."
 argument-hint: '[--install-sdk]'
 allowed-tools:
   - Bash

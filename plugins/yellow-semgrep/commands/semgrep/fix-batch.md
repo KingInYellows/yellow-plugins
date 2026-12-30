@@ -1,6 +1,7 @@
 ---
 name: semgrep:fix-batch
-description: "Fix multiple 'to-fix' Semgrep findings with human approval between each fix. Use when user says 'fix all findings', 'batch fix', 'remediate everything', or wants to work through the to-fix queue."
+# prettier-ignore
+description: "Work through multiple Semgrep findings in the to-fix queue with approval between fixes."
 argument-hint: '[--severity critical,high] [--max N] [--rule check-id]'
 allowed-tools:
   - Bash

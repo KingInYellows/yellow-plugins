@@ -1,6 +1,7 @@
 ---
 name: devin:status
-description: Check status of Devin sessions. Use when user asks "how's Devin doing", "check Devin status", "is my task done", or "what's the progress".
+# prettier-ignore
+description: "Check Devin session progress or completion."
 argument-hint: '[session-id] [--tag TAG] [--status STATUS] [--archived]'
 allowed-tools:
   - Bash

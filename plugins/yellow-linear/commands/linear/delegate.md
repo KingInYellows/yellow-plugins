@@ -1,6 +1,7 @@
 ---
 name: linear:delegate
-description: "Delegate a Linear issue to a coding agent: a Cursor cloud agent or a Devin AI session (the remote-agent group), or the local Antigravity agent (yellow-agy). Resolves the enabled provider automatically (yellow-cursor is preferred; yellow-devin is the legacy path; yellow-agy runs a plan turn on this machine under an owner-written grant; deprecated yellow-jules stops after 2026-11-11). Use --provider to break a remote-agent tie, or --provider agy to pick the local agent."
+# prettier-ignore
+description: "Send a Linear issue to the enabled agent: Cursor, Devin or a local agy plan under an owner grant. --provider breaks a tie or picks agy."
 argument-hint: '[issue-id] [--provider cursor|devin|jules|agy]'
 allowed-tools:
   - Bash
