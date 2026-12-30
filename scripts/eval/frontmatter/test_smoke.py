@@ -33,6 +33,7 @@ from smoke import (
     init_isolated_repo,
     isolated_smoke,
     make_turn,
+    run,
     write_command_variants,
 )
 
@@ -65,6 +66,24 @@ class CommandDefinitionTest(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "ci:status direct"):
                     verify_profile_turn("ci:status", "haiku", "direct", turn)
                 self.assertEqual(turn.call_count, 2)
+
+    @mock.patch("smoke.install_fixture", side_effect=StopIteration)
+    @mock.patch("smoke.make_cli")
+    def test_smoke_checks_client_before_installing(self, make_cli, install):
+        for version, error, message in (
+            ("2.1.335", SystemExit, r"2\.1\.335.*older.*2\.1\.355"),
+            ("unknown", SystemExit, r"version.*2\.1\.355"),
+            ("2.1.355", StopIteration, ""),
+            ("2.1.358", StopIteration, ""),
+            ("2.1.1000", StopIteration, ""),
+        ):
+            with self.subTest(version=version), tempfile.TemporaryDirectory() as tmp:
+                make_cli.return_value = mock.Mock(return_value=f"{version} (Claude Code)")
+                install.reset_mock()
+                with self.assertRaisesRegex(error, message):
+                    run(Path(tmp), mock.Mock(key="fixture", server_port=0))
+                make_cli.return_value.assert_called_once_with(["--version"])
+                self.assertEqual(install.called, error is StopIteration)
 
     @mock.patch("smoke.subprocess.run")
     @mock.patch("smoke.shutil.which", return_value=None)
