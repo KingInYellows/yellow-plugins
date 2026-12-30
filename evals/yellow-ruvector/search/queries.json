@@ -80,6 +80,11 @@
       "q": "Set up persistent memory and vector storage for this repo for the first time.",
       "trigger": false,
       "split": "heldout"
+    },
+    {
+      "q": "Find every use of the identifier parseInvoiceId in this project.",
+      "trigger": false,
+      "split": "heldout"
     }
   ]
 }
