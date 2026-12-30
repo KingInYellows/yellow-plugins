@@ -114,8 +114,9 @@ confirmed send are dropped, never its IDs. `status` keeps an uncertain launch
 reserved until it reads the recorded run, or gets `--reconcile` when no usable
 run ID was recorded. While a launch is unresolved, a follow-up gets a record
 under its own key, and `cancel` of another run or `archive` leaves the launch
-record alone. A follow-up that reuses the unresolved launch's key is refused
-before it is sent. A launch keeps only an agent ID that `--agent-id` accepts.
+record alone. A follow-up that reuses the key of an unresolved launch, or of
+another agent's active one, is refused before it is sent. `status` never writes
+to another agent's launch that shares a reused key. A launch keeps only an agent ID that `--agent-id` accepts.
 
 ### Local state
 

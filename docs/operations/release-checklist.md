@@ -973,13 +973,14 @@ outputs.
       [ -f "$file" ] || { echo "Missing $file" >&2; exit 1; }
     done
     # A checksum file that omits a payload would still pass sha256sum -c.
-    listed=$(sed -E 's#^[0-9a-f]{64} [ *](\./)?##' SHA256SUMS.txt | LC_ALL=C sort)
+    # So would a row without a checksum, so mark any row of another shape.
+    listed=$(sed -E -e 's#^[0-9a-f]{64} [ *](\./)?##' -e t -e 's#^#invalid: #' SHA256SUMS.txt | LC_ALL=C sort)
     expected=$(printf '%s\n' "yellow-plugins-v$VERSION.tar.gz" sbom.json dependencies.txt | LC_ALL=C sort)
     [ "$listed" = "$expected" ] || {
       echo 'SHA256SUMS.txt does not list exactly the three expected files.' >&2
       exit 1
     }
-    sha256sum -c SHA256SUMS.txt
+    sha256sum --strict -c SHA256SUMS.txt
   )
   # Expected: OK for all three files
   ```

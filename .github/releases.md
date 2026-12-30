@@ -144,14 +144,21 @@ a published Release with files missing.
    rebuilds the tagged commit and uploads the files again. Then go to step 4.
 3. Otherwise a maintainer must replace the whole Release. Do not upload only the
    missing files: they come from another build, so the published checksums would
-   not cover them. Deleting a Release cannot be undone, so save its details
-   first with
-   `gh release view vX.Y.Z --json name,body,isPrerelease,assets > release-vX.Y.Z.json`.
-   Then run `gh release delete vX.Y.Z` without `--cleanup-tag`, which keeps the
-   tag, and follow Section 5.2 of the release checklist. It reuses the tag,
+   not cover them. Deleting a Release cannot be undone, so first make sure that
+   the recovery can run:
+   - Do the steps of Section 5.2 of the release checklist up to and including
+     the one that verifies the tag. They check for active runs, the
+     `production` environment, the repository and the tag. If any of them
+     stops, keep the Release and settle that first.
+   - In the same shell, save the details with
+     `gh release view vX.Y.Z --repo "$REPO" --json name,body,isPrerelease,assets > release-vX.Y.Z.json`
+     and check that the file has them.
+
+   Then run `gh release delete vX.Y.Z --repo "$REPO"` without `--cleanup-tag`,
+   which keeps the tag, and do the rest of Section 5.2. It reuses the tag,
    rebuilds that commit and publishes a new Release with all four files. If the
    notes had been edited by hand, put them back with
-   `gh release edit vX.Y.Z --notes-file <file>`.
+   `gh release edit vX.Y.Z --repo "$REPO" --notes-file <file>`.
 4. Verify all four files and their checksums with Section 5.4 of the checklist.
    Until that passes, treat the Release as incomplete.
 

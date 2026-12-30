@@ -717,13 +717,56 @@ describe('an unresolved launch and later work on its agent', () => {
     expect((await records())['fixed-key']?.status).toBe('running');
   });
 
-  it('does not replace the launch of another agent that reused the key', async () => {
-    const other = { ...launch, agentId: 'bc-deadbeef-0002' };
-    await seed(other);
+  it('keeps each of two follow-ups under its own key', async () => {
+    await seed(launch);
     await followUp(deps, follow);
+    const send = adapter.sendImpl;
+    adapter.sendImpl = async (...args) => ({
+      ...(await send(...args)),
+      id: 'run-second',
+    });
+    await followUp(deps, { ...follow, idempotencyKey: 'second-key' });
+    const index = await records();
+    expect(index['fixed-key']).toEqual(launch);
+    expect(index['follow-key']?.runId).toBe('run-follow');
+    expect(index['second-key']?.runId).toBe('run-second');
+  });
+
+  it.each(['unknown', 'running'])(
+    'leaves the %s launch of another agent that reused the key alone',
+    async (launchStatus) => {
+      const other = {
+        ...launch,
+        agentId: 'bc-deadbeef-0002',
+        status: launchStatus,
+      };
+      await seed(other);
+      await status(deps, { agentId, reconcile: false });
+      await status(deps, { agentId, runId: 'run-other', reconcile: true });
+      expect(await records()).toEqual({ 'fixed-key': other });
+
+      await expect(
+        followUp(deps, { ...follow, idempotencyKey: 'fixed-key' })
+      ).rejects.toMatchObject({
+        appError: { code: 'CURSOR_DUPLICATE_LAUNCH' },
+      });
+      await followUp(deps, follow);
+      await status(deps, { agentId, reconcile: true });
+      expect((await records())['fixed-key']).toEqual(other);
+      expect((await records())['follow-key']?.status).toBe('finished');
+    }
+  );
+
+  it('matches a launch saved with a provisional agent ID only on a reconcile', async () => {
+    const provisional = { ...withoutRun, agentId: 'bc-deadbeef-0009' };
+    await seed(provisional);
+    await status(deps, { agentId, reconcile: false });
+    expect(await records()).toEqual({ 'fixed-key': provisional });
     await status(deps, { agentId, reconcile: true });
-    expect((await records())['fixed-key']).toEqual(other);
-    expect((await records())['follow-key']?.status).toBe('finished');
+    expect((await records())['fixed-key']).toMatchObject({
+      agentId,
+      status: 'finished',
+    });
   });
 
   it('is not what a settled record becomes when Cursor reports no status', async () => {

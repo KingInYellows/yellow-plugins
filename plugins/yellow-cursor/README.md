@@ -84,7 +84,8 @@ asks you to confirm before the real, billable launch happens.
   a generated one. If the outcome is uncertain, [match the original
   request](#recovering-a-retained-prompt) before retrying. Reuse the key to
   avoid paying for a second run. A follow-up needs its own key: one that belongs
-  to an unresolved launch is refused before anything is sent.
+  to an unresolved launch, or to another agent's active one, is refused before
+  anything is sent.
 - **Busy prompt file.** Wait for the active call before retrying or discarding
   the draft. If it was interrupted, keep the file and key and
   [reconcile the original attempt](#recovering-a-retained-prompt). Only after

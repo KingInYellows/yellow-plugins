@@ -637,13 +637,24 @@ export interface FollowUpResult {
   readonly pullRequestUrl?: string;
 }
 
-/** A follow-up sent with an unresolved launch's key would replace its record. */
-function assertKeyNotReserved(index: AgentIndex, idempotencyKey: string): void {
+/**
+ * A follow-up sent with the key of an unresolved launch, or of another agent's
+ * active one, would replace that record.
+ */
+function assertKeyNotReserved(
+  index: AgentIndex,
+  idempotencyKey: string,
+  agentId: string
+): void {
   const record = findByIdempotencyKey(index, idempotencyKey);
-  if (record === undefined || !isUnresolved(record)) return;
+  if (record === undefined) return;
+  const reserved =
+    isUnresolved(record) ||
+    (record.agentId !== agentId && !isTerminalStatus(record.status));
+  if (!reserved) return;
   throwAppError(
     'CURSOR_DUPLICATE_LAUNCH',
-    `idempotency key "${idempotencyKey}" belongs to an unresolved launch (status: ${record.status}); use a new key for the follow-up.`
+    `idempotency key "${idempotencyKey}" belongs to another launch (status: ${record.status}); use a new key for the follow-up.`
   );
 }
 
@@ -678,7 +689,8 @@ export async function followUp(
 
   assertKeyNotReserved(
     await readHealthyIndex(deps.stateFilePath),
-    idempotencyKey
+    idempotencyKey,
+    agentId
   );
 
   const handle = await deps.adapter.resumeAgent(agentId);
@@ -694,11 +706,14 @@ export async function followUp(
   try {
     await withStateLock(deps.stateFilePath, async () => {
       const index = await readHealthyIndex(deps.stateFilePath);
-      assertKeyNotReserved(index, idempotencyKey);
+      assertKeyNotReserved(index, idempotencyKey, agentId);
       // An unresolved launch keeps its own record. Its run and request IDs are
-      // the only evidence that can settle it.
+      // the only evidence that can settle it. Beside one, each follow-up also
+      // keeps its own. Otherwise the agent has one record, which this updates.
       const records = recordsForAgent(index, agentId);
-      const existing = records.find((record) => !isUnresolved(record));
+      const existing = records.some(isUnresolved)
+        ? records.find((record) => record.idempotencyKey === idempotencyKey)
+        : records[0];
       await upsertRecordUnderLock(deps.stateFilePath, {
         repository: info.repository ?? records[0]?.repository ?? '',
         idempotencyKey,
@@ -782,27 +797,30 @@ export async function status(
         : undefined;
     // A pending launch may still be writing its own record, or may have failed to
     // save its IDs. Only an explicit reconcile may replace it.
+    // A reused key can lead to another agent's launch, which this must not
+    // write to. An agent ID saved without a run can be the provisional one, so
+    // only an explicit reconcile may match that launch to this agent.
+    const otherAgent =
+      keyRecord?.agentId !== undefined && keyRecord.agentId !== agentId;
     const launchRecord =
-      keyRecord?.status === 'pending-launch' && !args.reconcile
+      (keyRecord?.status === 'pending-launch' && !args.reconcile) ||
+      (otherAgent && (keyRecord.runId !== undefined || !args.reconcile))
         ? undefined
         : keyRecord;
     // A follow-up can have its own record beside an unresolved launch. Update the
-    // record that names this run, or else the launch. A reused key can lead to
-    // another agent's launch, so this agent's own records come before that one.
+    // record that names this run, or else the launch.
     const records = recordsForAgent(index, agentId);
-    const ownLaunch =
-      launchRecord?.agentId === undefined || launchRecord.agentId === agentId
-        ? launchRecord
-        : undefined;
     const localRecord =
       (run !== undefined
         ? [launchRecord, ...records].find((record) => record?.runId === run.id)
         : undefined) ??
-      ownLaunch ??
+      (otherAgent ? undefined : launchRecord) ??
       records.find(isUnresolved) ??
       records[0] ??
       launchRecord;
-    const idempotencyKey = localRecord?.idempotencyKey ?? agentKey;
+    const idempotencyKey =
+      localRecord?.idempotencyKey ??
+      (keyRecord === undefined ? agentKey : undefined);
     if (
       (args.reconcile || localRecord !== undefined) &&
       idempotencyKey !== undefined

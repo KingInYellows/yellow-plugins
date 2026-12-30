@@ -437,12 +437,19 @@ async function resolveCanonicalAgentId(deps, provisionalId, run, idempotencyKey)
     }
     return (0, errors_js_1.throwAppError)('CURSOR_UNKNOWN_OUTCOME', 'launch succeeded but the canonical agent id could not be resolved.');
 }
-/** A follow-up sent with an unresolved launch's key would replace its record. */
-function assertKeyNotReserved(index, idempotencyKey) {
+/**
+ * A follow-up sent with the key of an unresolved launch, or of another agent's
+ * active one, would replace that record.
+ */
+function assertKeyNotReserved(index, idempotencyKey, agentId) {
     const record = (0, state_js_1.findByIdempotencyKey)(index, idempotencyKey);
-    if (record === undefined || !(0, state_js_1.isUnresolved)(record))
+    if (record === undefined)
         return;
-    (0, errors_js_1.throwAppError)('CURSOR_DUPLICATE_LAUNCH', `idempotency key "${idempotencyKey}" belongs to an unresolved launch (status: ${record.status}); use a new key for the follow-up.`);
+    const reserved = (0, state_js_1.isUnresolved)(record) ||
+        (record.agentId !== agentId && !(0, state_js_1.isTerminalStatus)(record.status));
+    if (!reserved)
+        return;
+    (0, errors_js_1.throwAppError)('CURSOR_DUPLICATE_LAUNCH', `idempotency key "${idempotencyKey}" belongs to another launch (status: ${record.status}); use a new key for the follow-up.`);
 }
 async function followUp(deps, args) {
     const agentId = (0, validate_js_1.validateAgentId)(args.agentId);
@@ -458,7 +465,7 @@ async function followUp(deps, args) {
     if (info.archived) {
         (0, errors_js_1.throwAppError)('CURSOR_INVALID_INPUT', `agent ${agentId} is archived; unarchive it before sending a follow-up.`);
     }
-    assertKeyNotReserved(await readHealthyIndex(deps.stateFilePath), idempotencyKey);
+    assertKeyNotReserved(await readHealthyIndex(deps.stateFilePath), idempotencyKey, agentId);
     const handle = await deps.adapter.resumeAgent(agentId);
     const run = await sendWithOutcomeTracking(handle, prompt, idempotencyKey, deps.clock);
     const branch = run.branches[0];
@@ -466,11 +473,14 @@ async function followUp(deps, args) {
     try {
         await (0, state_js_1.withStateLock)(deps.stateFilePath, async () => {
             const index = await readHealthyIndex(deps.stateFilePath);
-            assertKeyNotReserved(index, idempotencyKey);
+            assertKeyNotReserved(index, idempotencyKey, agentId);
             // An unresolved launch keeps its own record. Its run and request IDs are
-            // the only evidence that can settle it.
+            // the only evidence that can settle it. Beside one, each follow-up also
+            // keeps its own. Otherwise the agent has one record, which this updates.
             const records = (0, state_js_1.recordsForAgent)(index, agentId);
-            const existing = records.find((record) => !(0, state_js_1.isUnresolved)(record));
+            const existing = records.some(state_js_1.isUnresolved)
+                ? records.find((record) => record.idempotencyKey === idempotencyKey)
+                : records[0];
             await (0, state_js_1.upsertRecordUnderLock)(deps.stateFilePath, {
                 repository: info.repository ?? records[0]?.repository ?? '',
                 idempotencyKey,
@@ -519,24 +529,26 @@ async function status(deps, args) {
             : undefined;
         // A pending launch may still be writing its own record, or may have failed to
         // save its IDs. Only an explicit reconcile may replace it.
-        const launchRecord = keyRecord?.status === 'pending-launch' && !args.reconcile
+        // A reused key can lead to another agent's launch, which this must not
+        // write to. An agent ID saved without a run can be the provisional one, so
+        // only an explicit reconcile may match that launch to this agent.
+        const otherAgent = keyRecord?.agentId !== undefined && keyRecord.agentId !== agentId;
+        const launchRecord = (keyRecord?.status === 'pending-launch' && !args.reconcile) ||
+            (otherAgent && (keyRecord.runId !== undefined || !args.reconcile))
             ? undefined
             : keyRecord;
         // A follow-up can have its own record beside an unresolved launch. Update the
-        // record that names this run, or else the launch. A reused key can lead to
-        // another agent's launch, so this agent's own records come before that one.
+        // record that names this run, or else the launch.
         const records = (0, state_js_1.recordsForAgent)(index, agentId);
-        const ownLaunch = launchRecord?.agentId === undefined || launchRecord.agentId === agentId
-            ? launchRecord
-            : undefined;
         const localRecord = (run !== undefined
             ? [launchRecord, ...records].find((record) => record?.runId === run.id)
             : undefined) ??
-            ownLaunch ??
+            (otherAgent ? undefined : launchRecord) ??
             records.find(state_js_1.isUnresolved) ??
             records[0] ??
             launchRecord;
-        const idempotencyKey = localRecord?.idempotencyKey ?? agentKey;
+        const idempotencyKey = localRecord?.idempotencyKey ??
+            (keyRecord === undefined ? agentKey : undefined);
         if ((args.reconcile || localRecord !== undefined) &&
             idempotencyKey !== undefined) {
             // An uncertain launch keeps its key reserved. Agent status says nothing
