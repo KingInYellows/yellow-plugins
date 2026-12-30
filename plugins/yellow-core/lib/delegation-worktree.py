@@ -34,7 +34,7 @@ from delegation.plumbing import (
     RECORD_VERSION,
     TREE_LIMIT,
     Refusal,
-    caller_base,
+    checkout_identity,
     digest,
     encode,
     git,
@@ -161,7 +161,7 @@ def create(root, directory, task, files, expected):
     require(not ignored(work, list(selected)), "ignored-at-baseline")
     recheck(root, task, files, expected)
     require(ownership(root, work, record) == record["owner"], "ownership-mismatch")
-    record["admin"] = admin_state(location(work)[1])
+    record["admin"] = admin_state(location(work)[1], base["head"])
     record["phase"] = "ready"
     save_record(recovery, record)
     return record
@@ -187,7 +187,7 @@ def deregister(root, work, admin, record, index_hash):
     def unchanged():
         require(still_owned(), "ownership-mismatch")
         require(
-            admin_state(admin) == record["admin"]
+            admin_state(admin, record["snapshot"]["base"]["head"]) == record["admin"]
             and digest(regular(admin / "index", TREE_LIMIT)[1]) == index_hash,
             "worker-busy",
         )
@@ -218,7 +218,7 @@ def cleanup(root, directory, record):
     entries = tree_entries(root, snapshot["baselineTree"], env=env)
     _, admin = location(work)
     require(not os.path.lexists(retiring), "ownership-mismatch")
-    require(admin_state(admin) == record["admin"], "worker-busy")
+    require(admin_state(admin, snapshot["base"]["head"]) == record["admin"], "worker-busy")
     index_hash = digest(regular(admin / "index", TREE_LIMIT)[1])
     require(index_entries(work) == tree_entries(root, snapshot["base"]["head"]), "worker-index")
     pristine(work, entries)
@@ -283,11 +283,10 @@ def verify_request(root, record, task, req, expected):
         and encode(req.get("files", snapshot["files"])) == encode(snapshot["files"]),
         "task-collision",
     )
-    base = caller_base(root)
+    # The caller may have moved to a branch without commits. Its status reports
+    # that drift, so only the checkout itself has to match here.
     require(
-        all(
-            base[key] == snapshot["base"][key] for key in ("instance", "repositoryId", "worktreeId")
-        ),
+        all(snapshot["base"][key] == value for key, value in checkout_identity(root).items()),
         "caller-mismatch",
     )
     return snapshot

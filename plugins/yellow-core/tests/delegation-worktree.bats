@@ -1089,3 +1089,89 @@ runpy.run_path(sys.argv[0], run_name="__main__")
   done
   [ "$(caller_state)" = "$before" ]
 }
+
+@test "a caller on a branch without commits can still resume and collect worker changes" {
+  capture
+  printf 'worker\n' >> "$work/code.txt"
+  git checkout -q --orphan unborn
+  jq -e '.status=="resumed" and .caller=="changed-or-unreadable"' <<< "$(call_helper resume "$handle")"
+  collected=$(call_helper collect "$handle")
+  jq -e '.changedPaths==["code.txt"] and .caller=="changed-or-unreadable"' <<< "$collected"
+  grep -Fx '+worker' "$(jq -r .patch <<< "$collected")"
+  printf 'working\n' > "$work/code.txt"
+  blocked stale-input cleanup "$handle"
+  [ -d "$work" ]
+}
+
+@test "known tool caches never block collection or reach the patch, but lookalikes still block" {
+  capture
+  printf 'worker\n' >> "$work/code.txt"
+  for cache in .pytest_cache tests/.ruff_cache .mypy_cache; do
+    mkdir -p "$work/$cache/v"
+    printf '# Created automatically.\n*\n' > "$work/$cache/.gitignore"
+    printf 'generated\n' > "$work/$cache/v/nodeids"
+  done
+  collected=$(call_helper collect "$handle")
+  jq -e '.ignoredCount==6 and .changedPaths==["code.txt"]' <<< "$collected"
+  blocked worker-changes cleanup "$handle"
+  printf '*\n!v\n' > "$work/.pytest_cache/.gitignore"
+  blocked unsupported-policy-file collect "$handle"
+  printf '*\n' > "$work/.pytest_cache/.gitignore"
+  mkdir "$work/cache"
+  printf '*\n' > "$work/cache/.gitignore"
+  blocked unsupported-policy-file collect "$handle"
+  [ "$(caller_state)" = "$before" ]
+}
+
+@test "a cache directory with committed files keeps its policy check" {
+  mkdir .pytest_cache
+  printf 'tracked\n' > .pytest_cache/notes
+  git add .pytest_cache/notes
+  git commit -qm 'tracked cache file' -- .pytest_cache/notes
+  capture
+  printf '*\n' > "$work/.pytest_cache/.gitignore"
+  printf 'worker\n' > "$work/.pytest_cache/added"
+  blocked unsupported-policy-file collect "$handle"
+}
+
+@test "a worker reset to the pinned commit can be collected and cleaned up, a moved commit cannot" {
+  capture
+  printf 'worker\n' >> "$work/code.txt"
+  git -C "$work" add code.txt
+  git -C "$work" reset -q
+  collected=$(call_helper collect "$handle")
+  jq -e '.changedPaths==["code.txt"]' <<< "$collected"
+  printf 'working\n' > "$work/code.txt"
+  call_helper cleanup "$handle"
+  [ ! -e "$work" ]
+  [ "$(caller_state)" = "$before" ]
+
+  task='moved'
+  capture
+  git -C "$work" commit -q --allow-empty -m 'worker commit'
+  git -C "$work" reset -q --soft HEAD~
+  blocked worker-busy collect "$handle"
+  blocked worker-busy cleanup "$handle"
+  git -C "$work" reflog | grep -F 'worker commit'
+}
+
+@test "a committed relative link may climb to a regular file inside the tree only" {
+  mkdir -p docs/deep
+  ln -s ../../code.txt docs/deep/up
+  git add docs
+  git commit -qm 'relative link' -- docs
+  capture
+  [ "$(readlink "$work/docs/deep/up")" = ../../code.txt ]
+  [ "$(cat "$work/docs/deep/up")" = working ]
+  printf 'worker\n' >> "$work/local.txt"
+  jq -e '.changedPaths==["local.txt"]' <<< "$(call_helper collect "$handle")"
+  for target in ../../../code.txt ../deep/../../code.txt ../deep /etc/hosts; do
+    ln -sfn "$target" docs/deep/up
+    git commit -qm 'other link' -- docs
+    task="link $target"
+    approve_preview
+    run call_helper capture "$approved"
+    [ "$status" -eq 1 ]
+    jq -e '.reason=="unsafe-symlink" or .reason=="unsafe-path"' <<< "$output"
+  done
+}

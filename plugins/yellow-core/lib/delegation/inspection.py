@@ -38,6 +38,9 @@ from .selection import (
     recheck,
 )
 
+# Test and lint tools write a "*" ignore file in these on every run.
+TOOL_CACHES = {".mypy_cache", ".pytest_cache", ".ruff_cache"}
+
 
 def lock_reason(record):
     return "yellow-delegation-" + identifier(record["snapshot"])
@@ -91,7 +94,28 @@ def changed_file(parent, leaf, entry):
     return None
 
 
+def tool_caches(work, untracked, entries):
+    """Find untracked cache directories that a known tool marked as ignored."""
+    found = set()
+    for name in untracked:
+        path = Path(name)
+        directory = path.parent
+        if path.name != ".gitignore" or directory.name not in TOOL_CACHES:
+            continue
+        if directory in parents(entries):
+            continue
+        rules = regular(work / path)[1].splitlines()
+        if [rule for rule in rules if rule and not rule.startswith(b"#")] == [b"*"]:
+            found.update(other for other in untracked if directory in Path(other).parents)
+    return found
+
+
 def worker_exclusions(work, untracked, entries):
+    caches = tool_caches(work, untracked, entries)
+    return caches | policy_exclusions(work, untracked - caches, entries)
+
+
+def policy_exclusions(work, untracked, entries):
     policies = {name for name in untracked if Path(name).name.lower() in POLICY_FILES}
     if not policies:
         return ignored(work, untracked)
@@ -171,15 +195,29 @@ def caller_status(root, snapshot, paths=()):
         return "changed-or-unreadable"
 
 
-def admin_state(admin):
+def stayed_at(name, data, head):
+    """Tell whether a HEAD log or ORIG_HEAD only ever names the pinned commit."""
+    if name == "ORIG_HEAD":
+        return data.strip() == head.encode()
+    pinned = {head.encode(), b"0" * len(head)}
+    return name == "logs/HEAD" and all(
+        set(row.split(b" ", 2)[:2]) <= pinned for row in data.splitlines()
+    )
+
+
+def admin_state(admin, head):
     # Index stat-cache refreshes are benign. Compare actual index entries
-    # separately. Preserve other Git state, including detached reflog history.
+    # separately. A reset to the pinned commit is benign too. Preserve other
+    # Git state, including reflog history that names any other commit.
     rows = {}
     for path in admin.rglob("*"):
         name = str(path.relative_to(admin))
         require(not path.is_symlink() and not name.endswith(".lock"), "worker-busy")
-        if name not in ("index", "locked"):
-            rows[name] = None if path.is_dir() else digest(regular(path)[1])
+        if name in ("index", "locked"):
+            continue
+        data = None if path.is_dir() else regular(path)[1]
+        if data is None or not stayed_at(name, data, head):
+            rows[name] = None if data is None else digest(data)
     return identifier(rows)
 
 
@@ -263,7 +301,7 @@ def collect(root, directory, record):
     env = object_store(root, directory)
     entries = tree_entries(root, tree, env=env)
     admin = location(work)[1]
-    require(admin_state(admin) == record["admin"], "worker-busy")
+    require(admin_state(admin, snapshot["base"]["head"]) == record["admin"], "worker-busy")
     changes, excluded = worker_changes(work, entries)
     # Existing case-distinct pairs already fit this filesystem. Only a new
     # spelling can introduce a collision with the selected baseline.
@@ -280,7 +318,7 @@ def collect(root, directory, record):
     require(worker_changes(work, entries) == (changes, excluded), "worker-changed")
     require(ownership(root, work, record) == record["owner"], "ownership-mismatch")
     verify_index(work, head, entries, candidate_entries)
-    require(admin_state(admin) == record["admin"], "worker-busy")
+    require(admin_state(admin, snapshot["base"]["head"]) == record["admin"], "worker-busy")
     patch_id = digest(patch)
     candidate_id = identifier([snapshot["inputId"], tree, candidate, patch_id])
     path = directory / (candidate_id + ".patch")

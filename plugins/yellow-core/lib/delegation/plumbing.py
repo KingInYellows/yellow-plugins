@@ -128,18 +128,20 @@ def revision(root):
     return head, branch or None
 
 
-def caller_base(root):
-    common, admin = location(root)
-    head, branch = revision(root)
+def checkout_identity(root):
     # Use the same canonical path hashes as session-handoff plus a binding
     # to these directory instances, including the worktree's own Git directory.
+    common, admin = location(root)
     return {
         "repositoryId": "sha256:" + digest(os.fsencode(common)),
         "worktreeId": "sha256:" + digest(os.fsencode(root)),
         "instance": identifier([inode(p) for p in (common, admin, root)]),
-        "head": head,
-        "branch": branch,
     }
+
+
+def caller_base(root):
+    head, branch = revision(root)
+    return {**checkout_identity(root), "head": head, "branch": branch}
 
 
 RECORD_VERSION = 1

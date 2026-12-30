@@ -23,7 +23,8 @@ Preview uses `rev-parse --path-format=absolute`. Capture needs
 `worktree add --lock --reason` to identify the owner before checkout. To verify
 the minimum, put Git 2.33.0 first on `PATH`, check `git --version` and run
 `bats plugins/yellow-core/tests/delegation-worktree.bats` from the marketplace
-root.
+root. That suite also needs `jq` and the GNU versions of `find`, `sha256sum` and
+`stat`. On macOS, put GNU findutils and coreutils first on `PATH`.
 
 Supply one JSON object on stdin (up to 1 MiB) and parse one JSON object on
 stdout. Exit 0 includes decisions to wait or cancel. Exit 1 returns
@@ -115,7 +116,10 @@ appear as deletion plus addition. The worker should leave edits on disk. Busy
 Git state, distinct index-only edits and worker commits require manual
 reconciliation. Ignored outputs stay in place and cannot qualify as returned
 changes. Generated policy files are tolerated only beneath directories already
-excluded by baseline rules. A new ignore file cannot exclude its own changes.
+excluded by baseline rules, or in an untracked `.mypy_cache`, `.pytest_cache` or
+`.ruff_cache` whose own ignore file is just `*`. Any other new ignore file
+cannot exclude its own changes. A reset to the pinned commit does not block
+collection. Reflog entries that name another commit do.
 
 If collection stops during patch publication, repeat `collect` after checking
 that writers have stopped. For the same candidate the helper verifies the
@@ -165,7 +169,8 @@ prune, force removal or infer success from absent files.
   names, new or selected case aliases, nested repositories, linked inputs, hard
   links and changes to Git policy files are unsupported. Existing case pairs
   require a case-sensitive destination. Committed symlinks may point directly to
-  a regular file inside the tree. Gitlinks are unsupported.
+  a regular file inside the tree, with `..` only at the start. Gitlinks are
+  unsupported.
 - Selected versions and changed files must be UTF-8 text without NUL, up to 1
   MiB per file. The preview limits the product of old and new line counts to 25
   million per comparison. The baseline and the combined contents of changed

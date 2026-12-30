@@ -272,6 +272,17 @@ def overlay(root, directory, tree, changes):
         return oid(line(root, "write-tree", "--missing-ok", env=private))
 
 
+def link_target(name, link):
+    # Climb only through leading "..", where every parent is a real directory
+    # in the tree. A later ".." could pass through another link.
+    parent = Path(name).parent.parts
+    while link.startswith("../"):
+        require(parent, "unsafe-symlink")
+        parent, link = parent[:-1], link[3:]
+    path_check(link, change=False)
+    return "/".join((*parent, link))
+
+
 def baseline_files(root, env, tree):
     # Validate before registering a worktree. Use the committed bytes directly,
     # without smudge filters, checkout conversions or sparse checkout rules.
@@ -294,9 +305,7 @@ def baseline_files(root, env, tree):
         cursor += 1
         require(blob_id(data, blob) == blob, "corrupt-blob")
         if mode == "120000":
-            link = data.decode()
-            path_check(link, change=False)
-            dest = str(Path(name).parent / link)
+            dest = link_target(name, data.decode())
             require(dest in entries and entries[dest][0] in MODES, "unsafe-symlink")
         else:
             check_committed(data)
