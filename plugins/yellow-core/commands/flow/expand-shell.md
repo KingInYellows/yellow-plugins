@@ -65,7 +65,7 @@ For each `Consumes` entry:
 
 On any failure, gate with AskUserQuestion — do not proceed silently:
 1. The upstream shell's PR also renamed it — show me that PR to reconcile.
-2. Skip this Consumes check — accept stale references. (Choosing this MUST emit
+2. Skip this Consumes check — accept stale references. (Choosing this must emit
    a visible `> WARNING: Consumes '<X>' could not be found at expand time` into
    the generated plan so it is not lost.)
 3. Stop — I will reconcile `Consumes` manually before re-expanding. (Choosing
@@ -126,8 +126,8 @@ Write `plans/<shell-slug>.md` using yellow's standard plan shape so
 - `path/to/file.ts` — <why it matters>
 ```
 
-Tasks MUST be `- [ ]` checkbox items (that is what `/flow:work` parses).
-The shell's Produces/Consumes/Covers are NOT carried verbatim into the plan —
+Write each task as a `- [ ]` checkbox so `/flow:work` can parse it.
+The shell's Produces/Consumes/Covers are not carried verbatim into the plan —
 they are captured by the `## Origin` block and realized by the Implementation
 steps.
 

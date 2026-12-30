@@ -1,7 +1,7 @@
 ---
 name: agy:setup
 # prettier-ignore
-description: "Check that the Antigravity CLI (agy) is installed, new enough, signed in on the Google AI Pro subscription with no API-key or Vertex variables, has AI-credit overages off and no enabled MCP servers, then record the host. Use after installing yellow-agy or when a delegate refuses with an AGY_* setup code."
+description: "Check agy installation, subscription login, overage, API and MCP settings and register the host at install or after an agy prerequisite error."
 argument-hint: ''
 allowed-tools:
   - Bash

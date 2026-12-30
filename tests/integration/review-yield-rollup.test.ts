@@ -75,7 +75,7 @@ it('sums every closure of a PR in the month and the reviewer yield', () => {
   const october = run('2026-10');
   expect(october.status).toBe(0);
   expect(october.stdout).toContain('Captured PRs: 3 (#12, #13, #14).');
-  expect(october.stdout).toContain('Unique findings across PRs: 4.');
+  expect(october.stdout).toContain('Findings summed across closures: 4.');
   expect(october.stdout).toContain('Rework: 2/3 PRs (66.7%).');
   expect(october.stdout).toContain('| `alpha` | 3 | 2 | 1 | 0 |');
   expect(october.stdout).toContain('| `beta` | 1 | 0 | 0 | 1 |');
@@ -105,7 +105,7 @@ it('keeps the latest cumulative v1 archive and adds later v2 closures', () => {
   snapshot(12, '2026-10-20T10:00:00Z', [kept], 1, true, 2);
   const result = run('2026-10');
   expect(result.status).toBe(0);
-  expect(result.stdout).toContain('Unique findings across PRs: 3.');
+  expect(result.stdout).toContain('Findings summed across closures: 3.');
   expect(result.stdout).toContain('Rework: 1/1 PRs (100.0%).');
   expect(result.stdout).toContain('| `alpha` | 2 | 0 | 0 | 2 |');
   expect(result.stdout).toContain('| `beta` | 1 | 1 | 0 | 0 |');

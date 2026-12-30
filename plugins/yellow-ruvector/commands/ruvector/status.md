@@ -1,6 +1,7 @@
 ---
 name: ruvector:status
-description: "Show ruvector health, DB stats, queue status, and embedder provenance (PROVENANCE: FRESH | OK | MISMATCH | UNSTAMPED | UNKNOWN, with reembed remediation). Use when user says \"ruvector status\", \"check vector DB\", \"how many vectors\", \"is ruvector working\", or wants to verify the installation."
+# prettier-ignore
+description: "Check ruvector health, vector count, queue or embedder provenance and see when to reembed."
 argument-hint: ''
 allowed-tools:
   - Bash

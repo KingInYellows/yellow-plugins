@@ -74,7 +74,7 @@ preflight reports `unsupported` with reason `legacy-note`.
 - When the user asks to "create a handoff" or "save session state"
 - When a fresh session is asked to resume from a named `plans/handoff/` file
 
-Do NOT use for `/flow:pick-next-shell` halts — that workflow's expansion
+Do not use for `/flow:pick-next-shell` halts — that workflow's expansion
 artifact in `plans/` already is the handoff. Do not duplicate plan state that
 `/flow:work` writes back to the plan file; link to the plan instead.
 

@@ -32,7 +32,7 @@ skills from Claude command wrappers. See
 | `/flow:pick-next-shell` | Pick the lowest-numbered shell whose `depends_on` are archived in `plans/complete/`, expand it, and halt for a fresh `/flow:work` session; reports cycles and the terminal state |
 | `/flow:expand-shell` | Expand one shell into a concrete `- [ ]` checkbox plan in `plans/`, verifying `Consumes` against the live codebase and deleting the shell only after approval |
 | `/flow:plan`       | Transform feature descriptions into structured plans; carries settled decisions forward and stops when research invalidates one; stack decomposition uses `gt-stack-plan` on `READY_GRAPHITE` with tooling confirmed and `stack-decompose` otherwise |
-| `/flow:work`       | Execute work plans systematically; resumes a partly done plan, with or without Graphite (stack-mode resume needs a ready provider). Ticked items: one whose branch was deleted is skipped automatically once its PR is verified merged, otherwise it asks whether to re-execute or skip it. Unticked items: one whose open PR matches its branch, base and tip is skipped; a merged PR whose branch was deleted and whose head this checkout built asks whether to mark it done or rebuild it; a branch with no PR stops reconciliation; an item with no branch and no PR is built; a mismatched or unreadable PR stops reconciliation. When a local reviewer failed or a finding was knowingly left open, it shows the change and, once you agree, writes a `## Review notes` section into the submitted PR's description, replacing an earlier one and keeping the rest |
+| `/flow:work`       | Execute work plans systematically; resumes a partly done plan, with or without Graphite (stack-mode resume needs a ready provider). Ticked items: one whose branch was deleted is skipped automatically once its PR is verified merged, otherwise it asks whether to re-execute or skip it. Unticked items: one whose open PR matches its branch, base and tip is skipped; a merged PR whose branch was deleted and whose head this checkout built asks whether to mark it done or rebuild it; a branch with no PR stops reconciliation; an item with no branch and no PR is built; a mismatched or unreadable PR stops reconciliation. When a local reviewer failed or a finding was knowingly left open, it shows the change and, once you agree, writes a `## Review notes` section into the submitted PR's description, replacing only a [marked section](#earlier-review-notes) and keeping the rest |
 | `/flow:review`     | Session-level review of plan adherence, cross-PR coherence, and scope drift. Asks before it fixes, tests or pushes P1 findings, and always writes a report when there are P1 or P2 findings |
 | `/flow:compound`   | Document a recently solved problem to compound knowledge. Shows the complete draft and its paths, and writes only after you choose Save. Pass `--in-pr` while on a feature branch with an open PR to draft the doc + MEMORY.md line from the PR body and commits (the default pattern in CONTRIBUTING.md "Solution Docs") |
 | `/compound:review-staged` | Manually drain the background-compounding staging ledger (M3-gated) |
@@ -45,6 +45,48 @@ skills from Claude command wrappers. See
 | `/setup:claude-web`     | Prepare cloud session bootstrap files. Add `--github-actions` to review an optional inactive example. |
 | `/worktree:cleanup`     | Scan git worktrees, classify by state, and remove stale worktrees with safeguards |
 | `/worktree:restack` | Restack branches in separate worktrees; restore after; pause with `--continue` / `--abort` |
+
+### Earlier review notes
+
+After a review, `/flow:work` previews the change to the PR description and asks
+before updating or clearing its marked notes. If a Review notes heading has
+no markers and there are no marked notes, the preview stops. This includes
+`## Review notes` and a heading underlined with dashes, even inside a list
+item. Quoted and fenced examples remain untouched. Capitalization, extra
+spaces and tabs between the words do not affect the warning.
+Earlier versions used that heading without
+identifying where the notes ended. The text below it may be yours.
+If a marked block and an unmarked heading coexist, the helper warns that
+the unmarked section will remain. Check it for stale notes before approving.
+An unchanged preview needs no approval, so the command may omit this warning.
+Clearing the managed block leaves that heading on its own, so later updates
+will stop until you rename or mark it. If clearing stops, the existing text
+remains on the PR.
+
+The preview displays CR, CRLF and LF as line breaks. If the only difference
+is the line endings in the marked notes, the preview says so. Approving that
+update changes those line endings to LF.
+
+Use ordinary spaces or tabs around table delimiters. If the preview asks
+for a blank line before a list, separate it from the preceding table or
+paragraph so the preview can tell which lines belong to a code example.
+
+To keep your own section, rename the heading. To let a later run manage the
+old notes, put these markers on separate lines with no indentation or
+trailing spaces. Enclose just the heading and its notes. Leave any footer
+outside. Close any unfinished code fence or HTML comment before retrying.
+
+```md
+<!-- flow:work review notes: start -->
+## Review notes
+
+Existing notes
+<!-- flow:work review notes: end -->
+```
+
+The update requires the same open PR, URL, branch, reviewed commit and
+description at the final check. A change requires a fresh preview. The edit
+uses the verified PR URL even if the default repository changes after the check.
 
 ### Cloud setup
 
@@ -223,6 +265,97 @@ supplied during consolidation.
 | `stack-provider-router` | Resolves which stacked-PR provider is active from `stack-provider-state.js` (`CLAUDE_PLUGIN_ROOT`, then the first enabled `installPath` with the library for this repository; never the open repository's tree) and routes provider-specific work to it; a failed plugin list is UNKNOWN before any library runs, and any other non-READY state stops rather than guessing |
 | `worktree-inventory` | Read-only list of Git worktrees with branch, detached, lock and prune status, for inspecting worktree locations or diagnosing isolation |
 
+## Checking a submit message by hand
+
+Use `lib/flow-work-submit-check.js` to check a draft before a manual commit
+or an existing commit before a manual submission. It reads the current Git
+checkout. It never commits or submits. Neither `/flow:work` nor the provider
+skills run it automatically.
+
+Run from the intended working tree with `core` pointing to the yellow-core
+plugin directory. Record the exact branch, trunk and full lowercase commit
+ID when you review the work. In the draft example, `before` holds that ID.
+For the committed example, `approved` holds the full ID of the commit you
+intend to submit. A new commit or amend needs its own review and ID.
+Reusing the latest HEAD without checking it defeats the comparison.
+Choose a branch whose name differs from trunk by more than letter case.
+
+```sh
+node "$core/lib/flow-work-submit-check.js" draft --tip "$before" --trunk main \
+  --linear-line feat/ENG-123-login closes ENG-123 < message.txt
+```
+
+Draft mode checks the input before Git cleans up the message. For example,
+with `commit.cleanup=strip` and `core.commentChar=C`, Git can remove the
+`Closes` line and keep the step trailers. If cleanup or a hook may change
+the message, review the saved commit and run `committed` with its approved
+tip and the same decision before submitting.
+
+```sh
+node "$core/lib/flow-work-submit-check.js" committed --tip "$approved" --trunk main \
+  --linear-line feat/ENG-123-login none
+```
+
+The examples show different decisions. Supply the decision you actually
+made in either mode. `part-of ENG-123` requires `Part of ENG-123` and
+`closes ENG-123` requires `Closes ENG-123`. Use `none` without an ID to
+require no directive, even on a branch named for an issue. IDs match
+`^[A-Z]{2,7}-[0-9]{1,6}$`. Other link phrases such as `Fixes ENG-123`
+or `Refs ENG-123` cause a stop in every mode, even in examples, across
+line breaks or with emphasis around individual words. The check looks
+for issue IDs and destinations in common inline tags, Markdown links
+and references, including links whose label has no ID. For example,
+a malformed destination in `[ticket](see notes)` can still link to
+an issue through a separate `[ticket]:` definition. The same can happen
+if a list or heading interrupts a link title or reference label. Keep
+each link in a single paragraph.
+
+Separate the subject from the body with a blank line. A required link
+occupies the last body line and may directly follow prose. Close code
+fences and HTML examples first, including a `<pre>` that starts after
+prose or spans several lines. A `</pre>` shown inside a code span or
+quoted attribute leaves the example open, even inside a `<div>` or
+`<details>` block. A blank line can interrupt a wrapped attribute.
+Use a fenced example to keep the directive visible. In raw HTML, close
+comments on the same line. Use only spaces or tabs after a closing
+fence. Leave Git's scissors marker out of the message because it can hide
+later trailers. Only a separate paragraph of
+`Flow-Work-Step: plans/example.md#1`, `Co-authored-by:` or `Signed-off-by:`
+trailers may follow.
+
+Use a shell without inherited Git command-line overrides. The checker
+stops on runtime configuration from `GIT_CONFIG_COUNT` or
+`GIT_CONFIG_PARAMETERS`. It also refuses `GIT_OBJECT_DIRECTORY` and
+`GIT_ALTERNATE_OBJECT_DIRECTORIES` because they can change which objects
+Git can read.
+
+The check reads one UTF-8 message. A commit declaring another encoding
+stops the check because Git can display different text from the stored
+bytes. Review earlier commits separately before submitting a range.
+Choosing `none` checks for directives in that message.
+Linear can still link a PR by its branch name or title. A bare ID in
+prose is allowed. Relation and suppression instructions such as
+`Relates to ENG-123` and `Skip ENG-123` also cause a stop.
+
+The checker treats an issue-like token after a linking word as a possible
+directive. For example, `fix: utf-8 decoding` stops with `linear-line`.
+Use a descriptive verb such as `fix: handle UTF-8 decoding`.
+
+An `OK` result exits 0 for the snapshot checked. `STOP` exits 1 for a
+mismatch or unreadable evidence. A local trunk that points through symbolic
+refs to the approved branch also stops the check. A replacement ref for the approved
+tip returns `STOP` with `replaced-tip` because the provider may see a different
+message. Check the repository before proceeding.
+
+Draft mode needs a redirected file or a pipe closed after the draft.
+It returns `STOP` when Node detects a terminal on standard input.
+An open pipe or a terminal presented as a pipe can wait indefinitely.
+`ERROR` exits 2 for invalid arguments.
+Keep the checkout stable through the next operation. This check neither
+locks the branch nor establishes that every expected trailer was copied.
+See the [message and Git checks](https://github.com/KingInYellows/yellow-plugins/blob/main/docs/solutions/logic-errors/submit-message-and-tip.md)
+for exact limits.
+
 ## Prompt cache TTL
 
 No yellow-core agent sets `experimental.cacheTtl`. `learnings-researcher` was
@@ -291,6 +424,39 @@ network request. Each status query has a 10-second limit; set
 Without `perl`, only the CLI process itself is sure to be killed, so a child it
 leaves running can hold the lookup open longer. Older
 yellow-research versions that keep the cache helpers in `bin/` also work.
+
+## Resuming a plan
+
+If a task commit landed on the working branch before its plan checkbox was
+ticked, `/flow:work` uses Git's `Flow-Work-Step: plans/example.md#1` trailer to
+repair that box. For single-branch Graphite work it repeats the check before
+`smart-submit` can replace the last commit message. A failed check or write
+stops that submit unless you already chose to continue after the same error.
+
+The reader accepts the usual colon and configured Git trailer separators.
+If a separator splits any capitalization of the key, the reader converts
+legacy delimiters in memory and lets Git parse each matching message.
+This includes attributions in the same block as the steps. A custom
+separator used only in another checkout may still be unreadable here.
+
+The reader tries main or master only when `origin/HEAD` is absent. If
+`origin/HEAD` points to a deleted branch, verify the new default before
+refreshing the pointer or passing a qualified `--base` for a manual check.
+A fetched base can be ahead of the single local Graphite trunk if it
+contains all that trunk's commits. Conflicting histories, multiple trunks
+or unreadable metadata stop the check before it reports any steps.
+Verify the intended trunk before continuing. To inspect the range manually,
+use `committed-steps --plan plans/example.md --base refs/heads/develop`.
+This read-only check leaves the plan unchanged.
+
+For stack items the reader asks `gh` for the repository URL and uses its host
+for the PR lookup. When the same repository name exists on two hosts, use
+`stack-item --repo git.example.org/owner/repo` with the branch and base.
+A bare `owner/repo` uses the CLI's default host. An incomplete list, a
+different host, repository or branch, or a local tip change stops
+reconciliation. For a deleted branch, supply `--trunk` to confirm that
+its PR landed there. A merge into the planned parent alone cannot verify
+that. The command leaves an unverified item's checkbox alone.
 
 ## Quote grounding
 

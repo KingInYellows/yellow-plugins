@@ -1,6 +1,7 @@
 ---
 name: cursor-delegation
-description: "Host-neutral reference for the Cursor Cloud Agent delegation lifecycle, the yellow-cursor CLI's JSON contract, and its safety/idempotency rules. Use when building or reasoning about a surface that delegates work to a Cursor Cloud Agent through the CLI."
+# prettier-ignore
+description: "Use when building Cursor Cloud Agent integrations with the CLI lifecycle, JSON contract and idempotency rules."
 user-invocable: false
 ---
 

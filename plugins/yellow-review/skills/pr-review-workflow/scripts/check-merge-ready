@@ -601,25 +601,51 @@ fi
 # Ledger files are keyed by PR number alone, so read them only from a checkout
 # of the same repository, and call the library only when the PR has files:
 # the summary would otherwise create the ledger directory.
+ledger_has_entry() {
+    for ledger_suffix do
+        if [ -e "$LEDGER_PREFIX.$ledger_suffix" ] || [ -L "$LEDGER_PREFIX.$ledger_suffix" ]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+# After an interrupted export the staged counts can be the only file
+# left. Ask summary to check them before assuming there was no ledger.
+ledger_has_stage() {
+    for stage in "$COMMON_DIR/yellow-review/findings-yield/$PR_NUMBER-"*.json.pending; do
+        if [ -e "$stage" ] || [ -L "$stage" ]; then return 0; fi
+    done
+    return 1
+}
+
 LEDGER_STATUS=none
 LEDGER_BLOCKING=null
 LEDGER_SKIPPED=null
 if [ -n "$COMMON_DIR" ]; then
-    LEDGER_DIR="$COMMON_DIR/yellow-review/findings"
+    LEDGER_PREFIX="$COMMON_DIR/yellow-review/findings/$PR_NUMBER"
     if [ "$SAME_REPO" != true ]; then
         LEDGER_STATUS=other_repo
-    elif [ -f "$LEDGER_DIR/$PR_NUMBER.jsonl" ] || [ -f "$LEDGER_DIR/$PR_NUMBER.pending" ]; then
+    elif ledger_has_entry jsonl pending fresh exported reviewed blocked || ledger_has_stage; then
         LEDGER_STATUS=unavailable
         if [ -x "$LEDGER_LIB" ] \
-            && "$LEDGER_LIB" summary "$PR_NUMBER" >"$WORK/ledger" 2>"$WORK/ledger.err" \
-            && LEDGER_BLOCKING=$(jq -e --arg pr "$PR_NUMBER" '.[$pr].merge_blocking | numbers' "$WORK/ledger" 2>/dev/null); then
-            LEDGER_STATUS=read
-            LEDGER_SKIPPED=$(jq -e --arg pr "$PR_NUMBER" '.[$pr].skipped // 0 | numbers' "$WORK/ledger" 2>/dev/null) || LEDGER_SKIPPED=0
-            if [ "$LEDGER_SKIPPED" -gt 0 ]; then
-                LEDGER_STATUS=partial
-                note "ledger has $LEDGER_SKIPPED unreadable records; ledger unknown"
+            && "$LEDGER_LIB" summary "$PR_NUMBER" >"$WORK/ledger" 2>"$WORK/ledger.err"; then
+            # Let summary distinguish a retained boundary from a creation
+            # timestamp or an explicitly pruned record. Never infer absence
+            # just because both the log and the cache disappeared.
+            if ! ledger_has_entry jsonl pending blocked \
+                && jq -se '. == [{}]' "$WORK/ledger" >/dev/null 2>&1; then
+                LEDGER_STATUS=none
+            elif LEDGER_BLOCKING=$(jq -e --arg pr "$PR_NUMBER" '.[$pr].merge_blocking | numbers' "$WORK/ledger" 2>/dev/null); then
+                LEDGER_STATUS='read'
+                LEDGER_SKIPPED=$(jq -e --arg pr "$PR_NUMBER" '.[$pr].skipped // 0 | numbers' "$WORK/ledger" 2>/dev/null) || LEDGER_SKIPPED=0
+                if [ "$LEDGER_SKIPPED" -gt 0 ]; then
+                    LEDGER_STATUS=partial
+                    note "ledger has $LEDGER_SKIPPED unreadable records; ledger unknown"
+                fi
             fi
-        else
+        fi
+        if [ "$LEDGER_STATUS" = unavailable ]; then
             LEDGER_BLOCKING=null
             note "ledger summary unavailable; ledger unknown: $(head -c 200 "$WORK/ledger.err" 2>/dev/null | tr '\n' ' ')"
         fi

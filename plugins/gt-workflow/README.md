@@ -53,8 +53,93 @@ Stage, audit, and submit changes via Graphite in one flow.
 /smart-submit
 /smart-submit --amend
 /smart-submit --dry-run
+/smart-submit --linear-line feat/ENG-123-login part-of ENG-123
 /smart-submit --linear-line feat/ENG-123-login closes ENG-123
+/smart-submit --linear-line feat/ENG-123-login none
 ```
+
+Since gt-workflow 2.3.0, `--linear-line` supplies a settled choice.
+`part-of` writes `Part of ENG-123`, `closes` writes `Closes ENG-123`, and
+`none` takes no ID and suppresses the branch-derived line. Older versions
+can still infer a line despite `none`. The skill checks the exact current
+feature branch and an ID matching `^[A-Z]{2,7}-[0-9]{1,6}$` before audit.
+Keep the checkout and tip stable and verify the line or omission afterwards.
+
+On a feature branch, `smart-submit` copies the tip's `Flow-Work-Step`
+trailers into the final trailer block, creating a new paragraph after any
+Linear line if needed. Earlier commits retain their own trailers. An empty child can share its parent's tip, so
+check which branch owns those steps before rewriting. A custom Git trailer
+separator can also make the result unreadable in a default checkout.
+
+#### When all changes are already committed
+
+`/smart-submit` exits on a clean checkout. To submit an existing Graphite stack,
+run `/stack:status` first. Continue only on `READY_GRAPHITE`. Confirm the
+repository, stack membership, branch, tip, intended PRs and Linear line or
+omission. The CLI does not read `.graphite.yml`. Check its `submit` settings
+directly. The skill's `yq` expression can turn an explicit
+`restack_before: false` into an empty value.
+
+- **Identify both scopes before rewriting.** Inspect `gt log short --stack`
+  and `git worktree list`. List every branch that may move locally and every
+  branch you intend to submit. Save each full local tip before any restack.
+  If `restack_before` is false, skip the separate restack. Otherwise (the
+  default), confirm approval for every local rewrite.
+- Choose the
+  [submission scope](https://graphite.com/docs/command-reference#gt-submit)
+  separately. Use `gt submit --no-interactive --no-stack` for the current branch
+  and its ancestors. Use `--stack` instead of `--no-stack` only if the requested
+  PRs include all descendants too.
+- For `draft: true`, include `--draft` for new PRs unless publishing was
+  requested. The flag does not convert an existing ready PR to a draft. Check
+  the draft state of every existing PR first. If any state conflicts with the
+  requested outcome, stop and agree on that transition separately. Include
+  `--merge-when-ready` only when `merge_when_ready: true` and merging is
+  authorized for every submitted PR. Both settings default to false.
+- Verify which Git remote Graphite will push to. Check its fetch and push URLs
+  privately, including SSH routing. Require a single approved repository for
+  both. Stop if the destination is uncertain. Set `remote` to that remote name
+  and `branch` to each layer in either scope, even if it has no PR. Run
+  `git ls-remote --refs --exit-code "${remote:?}" "refs/heads/${branch:?}"`.
+  Record one exact ref and its full ID, or absence on
+  [exit 2](https://git-scm.com/docs/git-ls-remote) with no output. Stop on
+  an ambiguous match or any other error.
+- **Check remote work before restacking.** For each existing remote branch,
+  set `remote_tip` to the observed full ID and `saved_tip` to the full local
+  ID saved for that branch. Require exit 0 from
+  `git --no-replace-objects merge-base --is-ancestor "${remote_tip:?}" "${saved_tip:?}"`.
+  If either commit is unavailable or the check fails, stop and reconcile the
+  branch with its owner. Two later reads can agree even when the original
+  local branch was missing a teammate's commit.
+- Even if restacking is off, confirm PR absence or the expected open PR for each
+  layer. Verify the exact head repository and branch and the base repository and
+  branch against the approved stack. Require the PR head SHA to match the remote
+  branch. Record the PR number and draft flag. Stop on a mismatch, closed or
+  merged PR, ambiguous match or incomplete result.
+- If enabled, choose a
+  [restack scope](https://graphite.com/docs/command-reference#gt-restack)
+  supported by `gt restack --help`. Use `gt restack --downstack` for the current
+  branch and its ancestors, or `gt restack --only` for just this branch. Plain
+  `gt restack` can also rewrite descendants. Run it only if the entire stack is
+  approved for local rewrites. If no supported scope fits the approval, stop.
+  After a restack, check the new tips and any branches skipped in other
+  worktrees. Stop on conflicts or unexpected changes. Identify open PRs above a
+  rewritten parent. They can still show the old parent commits until their
+  owners restack and submit them. Confirm that impact before updating the
+  parent.
+- After any restack, repeat the remote checks. Stop if a ref appeared,
+  disappeared or changed. Compare each remote tip with the proposed local
+  tip using the same ancestry check. A non-fast-forward update needs
+  separate approval and a procedure that enforces the approved old remote
+  ID at the time of the write. Stop here for that layer and any submission
+  that includes it. Never add `--force` to bypass a conflict.
+- Preview the chosen flags with `--dry-run` and confirm the proposed PRs and
+  local tips. Immediately before submitting, recheck the destination, stack,
+  local tips, remote refs and PRs. Repeat the identity and target checks above.
+  Compare the ordered layers and local tips, each ref's presence and full ID,
+  and each PR's number, state and draft flag with the approved values.
+  Stop on any change or missing evidence. Check `gt log short` and the
+  resulting PRs before retrying a partial run.
 
 ### `/gt-amend`
 
@@ -64,8 +149,23 @@ branch commit.
 - Runs 1-3 parallel code review agents (configurable via `audit.agents`,
   default 3)
 - Stages specific files (never `git add .`)
-- Amends the existing branch commit via `gt commit amend --no-edit`
-- Re-submits the stack to update the open PR
+- Amends the existing branch commit via `gt commit amend --no-edit`.
+  Keep this default for the code change. The optional replacement prompt
+  uses `gt commit amend -m`. Do not put arbitrary text into that shell
+  command. By default, the skill submits the stack after the amend.
+  Use `/gt-amend --no-submit` to skip publication and keep the original
+  message when prompted.
+- For a separately approved message edit, check that the worktree and index are
+  clean, confirm the branch and tip again and check which branches may restack.
+  Stop if a rewrite would go beyond the approved scope. Run `gt modify --edit`
+  in a terminal and choose **Just edit the commit message** if prompted. Enter
+  the replacement in the editor. Keep the Linear line and all `Flow-Work-Step`
+  trailers. Omitting them can make a resumed plan repeat completed work.
+  [Git cleanup](https://git-scm.com/docs/git-commit) can strip lines that start
+  with the comment character, including `##` headings. Compare the full saved
+  message in `git log -1 --format=%B` with the intended text. Stop on a
+  mismatch. Check the saved changes and stack tips before following the
+  existing-commit procedure above.
 - Supports `--no-verify`, `--no-submit`, and `--publish` (leave out the
   `--draft` flag that `submit.draft: true` in `.graphite.yml` would add)
 

@@ -4,6 +4,7 @@
 # and the worktree store heal.
 
 bats_require_minimum_version 1.5.0
+load recall-stat
 
 LIB="$BATS_TEST_DIRNAME/../hooks/scripts/lib/resolve.sh"
 PLUGIN_ROOT="$BATS_TEST_DIRNAME/.."
@@ -484,20 +485,186 @@ fake_install() {
   [ $(( (end - start) / 1000000 )) -lt 900 ]
 }
 
-@test "recall keys distinguish reused inodes on BSD and skip filesystems without birth times" {
-  cat >"$STUBS/stat" <<'SH'
+@test "recall keys retain the native GNU stat birth timestamp in UTC" {
+  mkdir "$WORK/été-雪"
+  store=$(cd "$WORK/été-雪" && pwd -P)
+  raw=$(LC_ALL=C TZ=UTC stat -c '%d-%i-%w' -- "$store" 2>/dev/null) || skip "no GNU stat"
+  [[ "$raw" != *-- ]] || skip "filesystem has no birth time"
+  sum=$(printf '%s' "$store" | cksum)
+  . "$LIB"
+  for locale in C C.UTF-8; do
+    LC_ALL=$locale run ruvector_recall_key "$store"
+    [ "$status" -eq 0 ]
+    [ "$output" = "v2-${raw//[ :+]/-}-${sum%% *}" ]
+  done
+}
+
+@test "recall keys distinguish reused device and inode one nanosecond apart on GNU and BSD" {
+  . "$LIB"
+  stub_recall_stat "$STUBS"
+  export PATH="$STUBS:$PATH" STAT_KIND
+  store=$(cd "$WORK" && pwd -P)
+  for STAT_KIND in gnu bsd; do
+    if [ "$STAT_KIND" = gnu ]; then
+      birth='5-42-2000-01-01 00:00:00.12345678' zone=' +0000'
+    else
+      birth='5-42-946684800.12345678' zone=''
+    fi
+    one=$(STAT_IDENTITY="${birth}1$zone" ruvector_recall_key "$store")
+    two=$(STAT_IDENTITY="${birth}2$zone" ruvector_recall_key "$store")
+    [ -n "$one" ] && [ -n "$two" ] && [ "$one" != "$two" ]
+  done
+}
+
+@test "recall keys refuse links, non-directories and missing paths even with a valid stat answer" {
+  . "$LIB"
+  stub_recall_stat "$STUBS"
+  export PATH="$STUBS:$PATH" STAT_KIND=gnu STAT_IDENTITY='5-42-2000-01-01 00:00:00.123456789 +0000'
+  store=$(cd "$WORK" && pwd -P)
+  ln -s "$store" "$store/link"
+  touch "$store/file"
+  for target in link link/ link/. file absent; do
+    run ruvector_recall_key "$store/$target"
+    [ "$status" -ne 0 ]
+    [ -z "$output" ]
+  done
+}
+
+@test "recall keys require the project entry to resolve to the approved physical directory" {
+  . "$LIB"
+  stub_recall_stat "$STUBS"
+  export PATH="$STUBS:$PATH" STAT_KIND=gnu STAT_IDENTITY='5-42-2000-01-01 00:00:00.123456789 +0000'
+  store=$(cd "$WORK" && pwd -P)
+  entry="$BATS_TEST_TMPDIR/project-store"
+  ln -s "$store" "$entry"
+  expected=$(ruvector_recall_key "$store")
+  run ruvector_recall_key "$store" "$entry"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$expected" ]
+  # Both directories exist and stat always returns the same identity.
+  ln -sfn "$DATA" "$entry"
+  run ruvector_recall_key "$store" "$entry"
+  [ "$status" -ne 0 ]
+  [ -z "$output" ]
+}
+
+@test "a refresh requires the exact direct path even when an alias resolves to the same store" {
+  . "$LIB"
+  local store entry="$BATS_TEST_TMPDIR/entry" alias
+  store=$(cd "$WORK" && pwd -P)
+  ln -s "$store" "$entry"
+  ruvector_recall_path_matches "$store" "$entry" direct
+  # A trailing newline in a link target is part of its name.
+  alias="$store"$'\n'
+  ln -s "$store" "$alias"
+  ln -sfn "$alias" "$entry"
+  ruvector_recall_path_matches "$store" "$entry" physical
+  run ruvector_recall_path_matches "$store" "$entry" direct
+  [ "$status" -ne 0 ]
+  [ -z "$output" ]
+}
+
+@test "recall observations require precise GNU or BSD change and modification times for each path" {
+  . "$LIB"
+  cat > "$STUBS/stat" <<'SH'
 #!/bin/sh
-case "$1 $2" in
-  '-c %d-%i-%w') [ "$STAT_KIND" = gnu ] || exit 1; echo '5-42--' ;;
-  '-f %d-%i-%.9FB') [ "$STAT_KIND" = bsd ] || exit 1; printf '5-42-%s\n' "$BIRTH" ;;
+case "$STAT_KIND $1 $2" in
+  'gnu -c %d-%i:%z,%y') [ "$3" = -- ] && [ "$TZ" = UTC ] || exit 1; shift ;;
+  'bsd -f %d-%i:%.9Fc,%.9Fm') ;;
   *) exit 1 ;;
 esac
+[ "$LC_ALL" = C ] && [ "$3" = "$TARGET" ] && [ "$4" = "${TARGET%/*}" ] || exit 1
+[ "$#" -eq 4 ] || [ "$5" = .ruvector ] || exit 1
+printf '%s\n' "$OBSERVATION"
 SH
   chmod +x "$STUBS/stat"
+  export PATH="$STUBS:$PATH" STAT_KIND OBSERVATION TARGET="$DATA"
+  for STAT_KIND in gnu bsd; do
+    if [ "$STAT_KIND" = gnu ]; then
+      stamp='2000-01-01 00:00:00.123456789 +0000'
+    else
+      stamp='946684800.123456789'
+      # Directory times can predate the epoch or be normalized to zero.
+      OBSERVATION="5-11:$stamp,0.000000000"$'\n'"5-12:0.000000000,-1.123456789"
+      run ruvector_recall_stat change "$TARGET" "${TARGET%/*}"
+      [ "$status" -eq 0 ]
+      [ "$output" = "$OBSERVATION" ]
+    fi
+    row="5-11:$stamp,$stamp"
+    pair="$row"$'\n'"5-12:$stamp,$stamp"
+    OBSERVATION=$pair
+    run ruvector_recall_stat change "$TARGET" "${TARGET%/*}"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$pair" ]
+    for OBSERVATION in "$row" "${pair/123456789/123}" "$row"$'\n'"5-12:$stamp" \
+      "$row"$'\n'"5-12:$stamp,${stamp/123456789/123}" "$pair"$'\n'"5-13:$stamp,$stamp"; do
+      run ruvector_recall_stat change "$TARGET" "${TARGET%/*}"
+      [ "$status" -ne 0 ]
+      [ -z "$output" ]
+    done
+    OBSERVATION=$pair
+    run ruvector_recall_stat change "$TARGET" "${TARGET%/*}" .ruvector
+    [ "$status" -ne 0 ]
+    [ -z "$output" ]
+    OBSERVATION=$pair$'\n'"5-13:$stamp,$stamp"
+    run ruvector_recall_stat change "$TARGET" "${TARGET%/*}" .ruvector
+    [ "$status" -eq 0 ]
+    [ "$output" = "$OBSERVATION" ]
+  done
+}
+
+@test "recall keys require a complete birth timestamp" {
   . "$LIB"
-  run env PATH="$STUBS:$PATH" STAT_KIND=gnu bash -c '. "$1"; ruvector_recall_key "$2"' _ "$LIB" "$WORK"
+  stub_recall_stat "$STUBS"
+  export PATH="$STUBS:$PATH" STAT_KIND=gnu STAT_IDENTITY
+  store=$(cd "$WORK" && pwd -P)
+  for STAT_IDENTITY in '5-42--' '5-42-2000-- 11:.123456789 +0000' '5-42-2000-01-01 00:00:00.123 +0000'; do
+    run ruvector_recall_key "$store"
+    [ "$status" -ne 0 ]
+    [ -z "$output" ]
+  done
+  STAT_KIND=bsd STAT_IDENTITY='5-42-0.000000000'
+  run ruvector_recall_key "$store"
   [ "$status" -ne 0 ]
-  one=$(PATH="$STUBS:$PATH" STAT_KIND=bsd BIRTH=123.123456781 ruvector_recall_key "$WORK")
-  two=$(PATH="$STUBS:$PATH" STAT_KIND=bsd BIRTH=123.123456782 ruvector_recall_key "$WORK")
-  [ "$one" != "$two" ]
+  [ -z "$output" ]
+}
+
+@test "recall keys reject out-of-range GNU birth time fields" {
+  . "$LIB"
+  stub_recall_stat "$STUBS"
+  export PATH="$STUBS:$PATH" STAT_KIND=gnu STAT_IDENTITY
+  store=$(cd "$WORK" && pwd -P)
+  for fields in '99-99 60:00:00' '00-01 00:00:00' '13-01 00:00:00' '01-00 00:00:00' \
+    '01-32 00:00:00' '01-01 24:00:00' '01-01 23:60:00' '01-01 23:59:60'; do
+    STAT_IDENTITY="5-42-2000-$fields.123456789 +0000"
+    run ruvector_recall_key "$store"
+    [ "$status" -ne 0 ]
+    [ -z "$output" ]
+  done
+}
+
+@test "recall keys require a 32-bit checksum and the exact path byte count" {
+  . "$LIB"
+  stub_recall_stat "$STUBS"
+  export PATH="$STUBS:$PATH" STAT_KIND=gnu STAT_IDENTITY='5-42-2000-12-31 23:59:59.123456789 +0000'
+  store=$(cd "$WORK" && pwd -P)
+  bytes=$(printf '%s' "$store" | wc -c | tr -d ' ')
+  cat >"$STUBS/cksum" <<'SH'
+#!/bin/sh
+cat >/dev/null
+printf '%s\n' "$STUB_SUM"
+SH
+  chmod +x "$STUBS/cksum"
+  export STUB_SUM
+  for STUB_SUM in '' '123456 0' "123456 $((bytes + 1))" "4294967296 $bytes"; do
+    run ruvector_recall_key "$store"
+    [ "$status" -ne 0 ]
+    [ -z "$output" ]
+  done
+  for crc in 0 4294967295; do
+    STUB_SUM="$crc $bytes"
+    run ruvector_recall_key "$store"
+    [ "$status" -eq 0 ]
+    [ "$output" = "v2-5-42-2000-12-31-23-59-59.123456789--0000-$crc" ]
+  done
 }

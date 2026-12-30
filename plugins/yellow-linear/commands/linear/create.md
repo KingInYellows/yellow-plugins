@@ -1,6 +1,7 @@
 ---
 name: linear:create
-description: "Create a Linear issue from current context. Use when user describes a bug, requests a feature, says \"file an issue\", \"track this\", or \"create ticket for X\"."
+# prettier-ignore
+description: "File a new Linear issue for a bug, feature request or task from the current context."
 argument-hint: '[title]'
 allowed-tools:
   - Read

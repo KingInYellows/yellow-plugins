@@ -1,6 +1,7 @@
 ---
 name: cursor:list
-description: 'List Cursor Cloud Agents merged with local state. Use when user asks "what Cursor agents are running", "show my Cursor sessions", or wants to find an agent id for status/cancel/archive.'
+# prettier-ignore
+description: "Find Cursor Cloud Agent IDs or list sessions using remote and local state."
 argument-hint: '[--cursor <token>] [--archived]'
 allowed-tools:
   - Bash

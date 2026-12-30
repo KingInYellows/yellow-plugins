@@ -135,9 +135,10 @@ If the user chooses stash, run this and then `start` again:
 git --literal-pathspecs stash push -- "${FILE_PATH}"
 ```
 
-**IMPORTANT:** If stash was performed, ALL subsequent exit paths (revert, skip,
-abort, triage failure) MUST run `git stash pop` before exiting to restore the
-user's original changes, except where a step says to leave the stash.
+If Step 5 created a stash, run `git stash pop` to restore the user’s changes
+before every exit, including revert, skip, abort and triage failure. Leave the
+stash in place when a later step explicitly says to keep it. If Step 5 did not
+stash anything, do not pop a stash.
 
 On every exit from here on, also drop each plan you started. This never touches
 the checkout:

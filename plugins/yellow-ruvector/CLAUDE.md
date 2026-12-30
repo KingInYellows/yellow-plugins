@@ -95,12 +95,12 @@ ruvector.
 - **Hook architecture:** Hooks run the plugin-managed CLI resolved by
   `hooks/scripts/lib/resolve.sh` (`RUVECTOR_BIN` overrides it in tests;
   a global `ruvector` on PATH is never used) from the git toplevel.
-  `session-start.sh` injects the cached recall saved by the previous session's
-  background refresh into `hookSpecificOutput.additionalContext` and triggers a
+  `session-start.sh` injects the last successful background refresh for this
+  store into `hookSpecificOutput.additionalContext` and triggers a
   detached `hooks recall` refresh for the next session; the co-edit hooks
   (`pre-tool-use.sh`, `post-tool-use.sh`) use jq only. Every hook prints dual-client allow JSON.
-  Operator warnings stay on `systemMessage`. **No hook writes
-  `.ruvector/intelligence.json`** — memories come only from MCP
+  Embedder warnings use `systemMessage`. Cache diagnostics go to stderr.
+  **No hook writes `.ruvector/intelligence.json`** — memories come only from MCP
   `hooks_remember`. Do not re-add `hooks post-edit` / `post-command`: each
   writes a near-empty hash-embedded memory that stamps a fresh store
   hash/64d (ADR-210), and their co-edit tracking never worked (ruvector's
@@ -172,24 +172,42 @@ progress.
   lock (yellow-morph's prewarm pattern). Purely an optimization: the MCP
   launcher installs synchronously when needed.
 - `session-start.sh` (SessionStart, 6s; ~60–90ms) — injects the recall a
-  detached job saved at the previous session start
+  detached job saved at the last successful refresh for this store
   (`<plugin data>/recall/<key>.json`, never in the worktree; keyed by physical
   store path and stable store directory identity — `dev`, `inode`, and birth
-  time — so a replaced store at the same path never reads the
-  previous store's memories or refresh stamp, while ordinary writes inside
+  time — so a change to any field invalidates both cached memories and
+  the refresh stamp, while ordinary writes inside
   `.ruvector/` preserve cache hits; one JSON document, a regular file under
   64 KB, never a symlink): results scoring at least `RUVECTOR_RECALL_MIN_SCORE`
   (0.3), one `- [type] content` bullet each, at most 1,500 bytes, so the fenced
   block stays under the 2 KB SessionStart budget; nothing when none pass.
-  Filesystems without a usable birth timestamp skip cached recall.
-  For an identifiable store, the hook starts the next
-  `hooks recall --top-k 5` in a detached job (bounded by
-  `RUVECTOR_RECALL_REFRESH_SECS`, 30; 0.3.3 recall loads the ONNX model,
-  1.2–2.1s warm), which replaces the cache atomically only with a recall
-  object. No refresh within `RUVECTOR_RECALL_REFRESH_GAP` (60) seconds of
-  the last one (the `.refresh` stamp beside the cache), and none until
-  prewarm has verified the ONNX model, so the two never download it
-  concurrently (always run when the env selects hash). A project's first
+  GNU `stat` supplies the UTC birth time with nine fractional digits.
+  BSD `stat` supplies fractional epoch seconds. The two formats and
+  different device IDs after a remount get separate cache and refresh
+  files. The hook leaves earlier files intact. The co-edit sweep and
+  recall share one validated store path. Each physical directory lookup
+  for store validation and each recall key probe has a 0.2 s budget.
+  A timeout during validation or a failed key lookup skips cached recall
+  and refresh and prints one fixed line to stderr. Missing and rejected
+  stores stay silent. Provenance warnings still reach the operator.
+  A worktree refresh requires a link directly to the absolute physical
+  store path. Relative or indirect links can still read a validated cache
+  but leave the shared launch stamp alone. The worker rechecks the link.
+  When a refresh is due, the launcher writes a new `.refresh` stamp beside
+  the cache before starting the detached `hooks recall --top-k 5` job.
+  `RUVECTOR_RECALL_REFRESH_SECS` bounds the CLI call (30 seconds by default).
+  Version 0.3.3 loads the ONNX model in 1.2–2.1s warm. Before and after
+  recall, the worker checks the physical store path and key. It also
+  compares the worktree link and checks the store directory, its parent and
+  any ancestors of the link target. A move can change a directory's status time
+  without changing its modification time. An ordinary file creation changes
+  both times on just one directory. A detected swap, failed check or invalid
+  recall object leaves the prior cache and the new launch stamp in place.
+  Cached results can then be older than one
+  session. Only a successful refresh replaces the cache atomically.
+  `RUVECTOR_RECALL_REFRESH_GAP` (60 seconds by default) counts from launch.
+  ONNX refreshes wait until prewarm has verified the model, so the two
+  never download it concurrently. Hash mode skips this wait. A project's first
   session after the upgrade injects nothing (CLAUDE-368). Plus a jq-only embedder-provenance check:
   a `hash`-stamped store with the default (onnx-minilm) embedder, or a
   stamp-less store that already holds vectors (`ERR_LEGACY_STORE_READONLY`),
@@ -269,8 +287,7 @@ progress.
 - **`/ruvector:search`** — Manual semantic search. Use when you want to find
   code by meaning.
 - **`ruvector-semantic-search` agent** — Auto-triggers when other agents need to
-  find code by concept. Also responds to "find similar code", "search by
-  concept".
+  find implementations or similar patterns by meaning.
 - **`/ruvector:learn`** — Manually record a learning. Use when you want to save
   a mistake, pattern, or insight.
 - **`ruvector-memory-manager` agent** — Auto-triggers for storing/retrieving

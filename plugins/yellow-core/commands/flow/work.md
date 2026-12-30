@@ -96,7 +96,7 @@ assurance.
       If MCP execution error (timeout, connection refused, service
       unavailable): wait approximately 500 milliseconds, retry exactly once.
       If retry also fails: note "[ruvector] Warning: recall unavailable after
-      retry" and proceed to Clarify Ambiguities (Step 3). Do NOT retry on
+      retry" and proceed to Clarify Ambiguities (Step 3). Do not retry on
       validation or parameter errors.
    6. Discard results with score < 0.5. If none remain: proceed to Step 3.
       Take top 3. Truncate combined content to 800 chars at word boundary.
@@ -359,7 +359,7 @@ in order from bottom (item 1) to top:
    - **Linear topology, resuming or continuing a later item:** checkout
      only —
      `node "${CLAUDE_PLUGIN_ROOT}/lib/run-github-stack-runtime.js" checkout --target <last-completed-branch>`.
-     Do NOT create the new branch here: this adapter has no branch-only
+     Do not create the new branch here: this adapter has no branch-only
      primitive — `add` stages, commits, AND creates the branch in one
      atomic call — so this item's branch is created together with its
      first commit in step 5, once step 3 has produced a diff to stage.
@@ -548,7 +548,7 @@ in order from bottom (item 1) to top:
    `$()`/backticks. `tr -d '\r'` strips CRLF the Write tool can emit on
    WSL2.)
 
-   If `gt submit` fails, do NOT proceed to step 6. Report the failure and ask
+   If `gt submit` fails, do not proceed to step 6. Report the failure and ask
    the user: "Submit failed for [item]. Retry / Continue without submit (mark
    incomplete) / Stop here."
 
@@ -572,7 +572,7 @@ in order from bottom (item 1) to top:
    metacharacter validation before it reaches this call.)
 
    (No `--open` — draft by default.) If the adapter's `status` is not
-   `SUCCESS`, do NOT proceed to step 6. Report the `recoveryAction` and ask
+   `SUCCESS`, do not proceed to step 6. Report the `recoveryAction` and ask
    the user the same "Retry / Continue without submit (mark incomplete) /
    Stop here" question as the Graphite branch above.
 
@@ -636,7 +636,7 @@ Phase 3 (Quality Check) in stack summary mode.
    Otherwise: Read the plan file, scoping this check to the section that
    holds the Phase 1 step 6 step list (e.g. `## Implementation Plan`).
    Other checkbox lists elsewhere in the plan (acceptance criteria,
-   manual testing checklists) are NOT execution steps — ignore them here
+   manual testing checklists) are not execution steps — ignore them here
    and in step 1j.
 
    **Repair from commit evidence first.** Step 1i commits a step before
@@ -681,8 +681,8 @@ Phase 3 (Quality Check) in stack summary mode.
      explicitly asks for a re-run.
    - **Some boxes ticked:** announce resume mode — "Resuming <plan>:
      N of M steps already complete — skipping them." Start execution
-     from the FIRST unchecked (`- [ ]`) box, and run the loop over
-     unchecked boxes ONLY, skipping each already-ticked box
+     from the first unchecked (`- [ ]`) box, and run the loop over
+     unchecked boxes only, skipping each already-ticked box
      individually. Completed work is not guaranteed to be a contiguous
      prefix: a failed step-1j writeback leaves an earlier box unticked
      while later boxes are ticked. The evidence repair above has already
@@ -818,7 +818,7 @@ Phase 3 (Quality Check) in stack summary mode.
    `## Stack Progress` lines), so build the Edit `old_string` from the
    checkbox line PLUS enough surrounding context (its step number or
    preceding heading) to match exactly one location — never the bare
-   checkbox text alone. Do NOT add a separate `## Progress` section —
+   checkbox text alone. Do not add a separate `## Progress` section —
    the plan's existing checkboxes are the single progress surface
    (`validate-plans.js` and `/plan:complete` Gate A scan checkboxes
    section-blind, so a parallel checkbox section would corrupt both).
@@ -982,7 +982,7 @@ it at a Phase 1b checkpoint.
    - Important issues (P2): Should fix now or create follow-up
    - Nice-to-have (P3): Optional improvements
    - Failed agents (if any): agent name + failure reason, so the user knows
-     which concerns were NOT evaluated. If all four failed, say "no parallel
+     which concerns were not evaluated. If all four failed, say "no parallel
      review coverage", or "no complete review" when some returned findings.
 
    Hold **review notes** for the PR, in your own words and without quoted code:
@@ -1056,7 +1056,7 @@ it at a Phase 1b checkpoint.
      later pass.
    - **Stuck or capped → ask, never exit silently.** If an iteration produces no
      file changes while P1/P2 still remain (the fixer cannot resolve them), OR
-     the iteration count reaches the cap (3) with P1/P2 still outstanding, do NOT
+     the iteration count reaches the cap (3) with P1/P2 still outstanding, do not
      exit — use AskUserQuestion: "Review hasn't stabilized; N P1/P2 issue(s)
      remain. [Continue another pass / Stop and ship as-is / Escalate to /council
      for cross-lineage review]."
@@ -1325,14 +1325,14 @@ step 5. Phase 4 submits the Phase 3 fixes and then summarizes:
       query=content, top_k=1. If score > 0.82, skip (near-duplicate). If
       hooks_recall errors (timeout, connection refused, service unavailable):
       wait approximately 500 milliseconds, retry exactly once. If retry also
-      fails, skip dedup and proceed to step 6. Do NOT retry on validation or
+      fails, skip dedup and proceed to step 6. Do not retry on validation or
       parameter errors.
    6. Call mcp__plugin_yellow-ruvector_ruvector__hooks_remember with the
       composed learning as `content` and the selected `type`. If error
       (timeout, connection refused, service unavailable): wait approximately
       500 milliseconds, retry exactly once. If retry also fails: note
       "[ruvector] Warning: remember failed after retry — learning not
-      persisted" and continue. Do NOT retry on validation or parameter errors.
+      persisted" and continue. Do not retry on validation or parameter errors.
 
 ## Phase 5: Review
 

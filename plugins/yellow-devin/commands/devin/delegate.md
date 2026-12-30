@@ -1,6 +1,7 @@
 ---
 name: devin:delegate
-description: Create a single Devin session with a task prompt (fire-and-track, no review loop). Use when user says "have Devin do X", "send this to Devin", or "delegate to Devin". For a multi-cycle plan-implement-review-fix loop driven from an existing plan, use the devin-orchestrator agent instead.
+# prettier-ignore
+description: "Send a task to Devin in one new session. Use devin-orchestrator to implement a plan with repeated review and fixes."
 argument-hint: '<task description> [--tags t1,t2] [--max-acu N] | [--tags t1,t2] [--max-acu N] -- <task description>'
 allowed-tools:
   - Bash

@@ -1,7 +1,7 @@
 ---
 name: agy:collect
 # prettier-ignore
-description: "Write a yellow-agy task's work out as patch files (commits and uncommitted changes) and scan them for secret-shaped content, ready for the stack provider to open a PR. Use when an agy task is done and the user wants its changes, or before opening a PR from agy's work."
+description: "Export an agy task's commits and uncommitted work as patches and check for secrets before PR submission."
 argument-hint: '--task <localId>'
 allowed-tools:
   - Bash

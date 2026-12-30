@@ -1,7 +1,7 @@
 ---
 name: agy:approve
 # prettier-ignore
-description: "Approve a yellow-agy task's plan and let agy implement it in the task's worktree, file edits only. Use when the user approves an agy plan or says to go ahead with an agy task."
+description: "Approve an existing agy plan and allow file edits in its task worktree."
 argument-hint: '--task <localId> [--keep-partial | --reset-partial] [--request-id <id>]'
 allowed-tools:
   - Bash

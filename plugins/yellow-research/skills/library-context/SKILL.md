@@ -166,14 +166,11 @@ and skip directly to step 2.
    context7 at user level."
 ```
 
-The sentinel phrase `context7 unavailable — falling back to` MUST appear on
-a single line when copied — do not let your editor wrap it. The drift-
-detection grep (see `reference.md`) is line-based and will silently miss
-wrapped occurrences.
+Keep `context7 unavailable — falling back to` on one line when copying
+it. The drift check in `reference.md` misses wrapped occurrences.
 
-The cross-plugin safe chain MUST NOT reference any `mcp__plugin_yellow-research_*`
-tool — yellow-research is not a declared dependency of other plugins, and
-the tool may be absent.
+Exclude all `mcp__plugin_yellow-research_*` tool references from the
+cross-plugin safe chain. Other plugins can run without yellow-research.
 
 ### Disambiguation — multiple resolve-library-id candidates
 
@@ -206,8 +203,8 @@ trace provenance back to the chain step that produced it.
   the next step (same path as zero-result resolve).
 - **Restricted-tool subagent spawn** — if ToolSearch cannot locate
   `mcp__context7__resolve-library-id`, proceed silently to the next step.
-  Do NOT surface "context7 missing" as an error; a parent orchestrator may
-  have intentionally restricted the spawn's `tools:` list.
+  Do not report "context7 missing" as an error. The parent may have
+  restricted the agent’s `tools:` list.
 - **All fallbacks exhausted** (context7 unavailable/rate-limited, EXA error,
   WebSearch error) — stop and report. Never silently return empty output.
 

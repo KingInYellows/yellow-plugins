@@ -1,6 +1,7 @@
 ---
 name: devin:wiki
-description: Query DeepWiki or Devin Wiki about a GitHub repository's indexed wiki. Use when user asks "how does X work in repo Y", "explain the architecture of <repo>", or wants AI-generated docs for a codebase (defaults to the origin repo when --repo is omitted). Not for quick questions answerable by reading the local code directly — use Grep/semantic search for those.
+# prettier-ignore
+description: "Ask DeepWiki or Devin Wiki about a GitHub repository's indexed architecture or docs. Defaults to origin. Use local search for quick code lookups."
 argument-hint: '<question> [--repo owner/repo]'
 allowed-tools:
   - Bash
@@ -88,11 +89,12 @@ Determine visibility with
     yellow-research to keep DeepWiki working after upgrading."
   - Else, do not attempt the query. Report: "DeepWiki now ships with the
     yellow-research plugin — install/enable yellow-research."
-- If the lookup fails (`gh` missing, unauthenticated, network error) —
-  visibility is unknown: do NOT query DeepWiki silently, since the repo
-  identifier and question would go to a third-party service that only
-  serves public repos. Ask the user to confirm the repository is public
-  (or authenticate `gh`) before falling back.
+- If the lookup fails (missing `gh`, failed authentication or network
+  error), visibility is unknown. DeepWiki receives the repository identifier
+  and question and serves only public repositories. Ask the user to confirm
+  the repository is public, or to authenticate `gh` so you can check. Query
+  DeepWiki only after an explicit yes or a successful check that shows the
+  repository is public. Otherwise stop without calling it.
 
 **Important:** The Devin MCP tool names are pinned in this command's
 `allowed-tools` frontmatter and called directly — no discovery needed for

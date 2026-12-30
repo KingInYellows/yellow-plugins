@@ -1,6 +1,7 @@
 ---
 name: ruvector:learn
-description: "Record a learning, mistake, or pattern for future sessions. Use when user says \"remember this\", \"save this pattern\", \"record this mistake\", \"record a decision\", \"save a memory\", \"add a fact\", \"learn from this\", \"don't forget X\", or wants to persist an insight."
+# prettier-ignore
+description: "Remember a new decision, mistake, fact or pattern for future sessions. Save one learning to project memory."
 argument-hint: '[learning description]'
 allowed-tools:
   - ToolSearch
@@ -73,7 +74,7 @@ Build a structured plain-text entry:
    "dedup check unavailable — entry not stored; retry when ruvector is
    healthy" (per the `memory-query` canonical write path, which routes
    dedup-check failures to the failure handler rather than storing
-   undeduplicated). Do NOT retry on validation or parameter errors.
+   undeduplicated). Do not retry on validation or parameter errors.
 
 ### Step 5: Store Entry
 

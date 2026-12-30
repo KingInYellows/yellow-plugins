@@ -1,6 +1,7 @@
 ---
 name: linear:plan-cycle
-description: "Plan sprint cycle by selecting backlog issues. Use when user says \"plan the sprint\", \"fill the cycle\", \"what should we work on next\", or \"sprint planning\"."
+# prettier-ignore
+description: "Plan a sprint or fill a Linear cycle by selecting backlog issues."
 argument-hint: '[cycle name]'
 allowed-tools:
   - Bash
