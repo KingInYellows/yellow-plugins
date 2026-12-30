@@ -150,7 +150,9 @@ ruvector.
   sessions. A flush needs two runs: the first returns counts and a digest, the
   calling session asks the user, the second gets `flush-approved: <sha256>`.
   `scripts/queue-flush.sh` makes every read, check and write of the queue, under a
-  lock (`.ruvector/pending-updates.lock`)
+  lock (`.ruvector/pending-updates.lock`). `finish --done <lines>` keeps entries that
+  were never tried; the agent does not pass it yet, so its `finish` still clears them
+  (CLAUDE-516)
 
 ### Skills (3)
 

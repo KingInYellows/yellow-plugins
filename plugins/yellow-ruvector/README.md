@@ -176,10 +176,14 @@ asking, removes them (a `settings.json.bak-<time>` backup is kept).
 
 ### Interrupted queue flush
 
-If processing stopped before every entry was accounted for, avoid `finish`.
-It treats every line outside the failure list as complete. Let the memory
-manager handle the queue. If the worker has stopped and left a lock,
-run the installed helper from the affected project. Substitute the
+If processing stopped before every entry was accounted for, avoid a plain
+`finish`. It treats every line outside the failure list as complete. If you
+know which lines of `entries.jsonl` were stored, add `--done <lines>` (such as
+`1-40,42`, or `none`) after the digest. `finish` then clears only those and
+keeps the entries that were never tried. Otherwise cancel the flush.
+
+Let the memory manager handle the queue. If the worker has stopped and left a
+lock, run the installed helper from the affected project. Substitute the
 absolute path to the installed yellow-ruvector plugin and the digest
 approved for the interrupted flush.
 

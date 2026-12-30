@@ -156,6 +156,57 @@ started() {
   [ "$(jq -c '[.file_path, .flush_attempts]' "$QUEUE")" = $'["a.ts",1]\n["c.ts",null]' ]
 }
 
+@test "finish --done keeps the entries that were never tried, without a failed attempt" {
+  started
+  printf '{"type":"file_change","file_path":"c.ts"}\n' >> "$QUEUE"
+  run queue finish "$DIGEST" --done 1 2
+  [ "$status" -eq 0 ]
+  [ "$(value flushed)" = 1 ]
+  [ "$(value retained)" = 1 ]
+  [ "$(value untried)" = 1 ]
+  [ "$(value dropped)" = none ]
+  [ "$(value added-meanwhile)" = 1 ]
+  [ "$(jq -c '[.file_path, .flush_attempts]' "$QUEUE")" = $'["a.ts",1]\n["b.ts",3]\n["c.ts",null]' ]
+  [ ! -e "$LOCK" ]
+}
+
+@test "finish --done takes ranges, lists and none" {
+  started
+  run queue finish "$DIGEST" --done none
+  [ "$status" -eq 0 ]
+  [ "$(value flushed)" = 0 ]
+  [ "$(value untried)" = 3 ]
+  [ "$(jq -r '.n // .command // .file_path' "$QUEUE")" = $'x\n2\nb.ts' ]
+  DIGEST="$(queue check | sed -n 's/^digest: //p')"
+  queue start "$DIGEST"
+  run queue finish "$DIGEST" --done 1,3
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .file_path "$QUEUE")" = a.ts ]
+  printf '{"type":"file_change","file_path":"%s.ts"}\n' b c d >> "$QUEUE"
+  DIGEST="$(queue check | sed -n 's/^digest: //p')"
+  queue start "$DIGEST"
+  run queue finish "$DIGEST" --done 1-2,4 3
+  [ "$status" -eq 0 ]
+  [ "$(value flushed)" = 3 ]
+  [ "$(value untried)" = 0 ]
+  [ "$(jq -r .file_path "$QUEUE")" = c.ts ]
+}
+
+@test "finish refuses an unusable --done and changes nothing" {
+  started
+  cp "$QUEUE" before.jsonl
+  for args in '--done' '--done 0' '--done 4' '--done 2-1' '--done 1-4' '--done 1,' '--done all' '--done 1-2 2' '--done none 4'; do
+    # shellcheck disable=SC2086
+    run queue finish "$DIGEST" $args
+    [ "$status" -eq 1 ]
+    [[ "$output" == *'Nothing was changed. Run finish again.'* ]]
+    cmp before.jsonl "$QUEUE"
+    [ -f "$LOCK/entries.jsonl" ]
+  done
+  run queue finish "$DIGEST" --done ''
+  [ "$status" -eq 1 ]
+}
+
 @test "finish leaves a rewritten queue alone" {
   started
   printf '{"type":"file_change","file_path":"z.ts"}\n' >| "$QUEUE"
