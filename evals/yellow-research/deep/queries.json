@@ -80,6 +80,11 @@
       "q": "Check a few sources on whether Postgres LISTEN/NOTIFY survives a failover and answer here in two sentences.",
       "trigger": false,
       "split": "heldout"
+    },
+    {
+      "q": "Enrich the existing plan at plans/offline-sync.md with research annotations, editing that file in place.",
+      "trigger": false,
+      "split": "heldout"
     }
   ]
 }
