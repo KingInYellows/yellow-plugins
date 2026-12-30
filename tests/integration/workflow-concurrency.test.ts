@@ -17,6 +17,8 @@ type WorkflowPolicy = {
     | 'operational-exemption';
   reason?: string;
   workflowKey?: string;
+  /** Must also run on pushes to main; every other workflow must not. */
+  pushMain?: true;
 };
 
 /**
@@ -40,6 +42,7 @@ const WORKFLOW_POLICIES: Record<string, WorkflowPolicy> = {
   'lint-plugins.yml': {
     category: 'supersedable-pr-validation',
     workflowKey: 'lint-plugins',
+    pushMain: true,
   },
   'review-gate.yml': {
     category: 'supersedable-pr-validation',
@@ -57,11 +60,13 @@ const WORKFLOW_POLICIES: Record<string, WorkflowPolicy> = {
   'validate-schemas.yml': {
     category: 'supersedable-pr-validation',
     workflowKey: 'validate-schemas',
+    pushMain: true,
   },
   'version-packages.yml': {
     category: 'operational-exemption',
     reason:
       'Release, publication, tag, and manual recovery operations must not be interrupted or auto-cancelled.',
+    pushMain: true,
   },
 };
 
@@ -123,6 +128,17 @@ describe('GitHub Actions workflow concurrency contracts', () => {
     }
   });
 
+  it('runs exactly the listed workflows on pushes to main', () => {
+    for (const [file, policy] of Object.entries(WORKFLOW_POLICIES)) {
+      const push = workflows.get(file)?.triggers.push as
+        | { branches?: string[] }
+        | undefined;
+      expect(push?.branches, `${file} push branches`).toEqual(
+        policy.pushMain ? ['main'] : undefined
+      );
+    }
+  });
+
   it('preserves the on key with YAML 1.1 and 1.2 parsers', () => {
     for (const file of workflows.keys()) {
       const source = readFileSync(join(WORKFLOWS_DIR, file), 'utf8');
@@ -176,10 +192,6 @@ describe('GitHub Actions workflow concurrency contracts', () => {
           expect(group as string, `${file} shared main group`).toContain(
             "(github.event_name == 'push' && 'main') || github.run_id"
           );
-          expect(
-            (triggers.push as { branches?: string[] } | undefined)?.branches,
-            `${file} push trigger is main only`
-          ).toEqual(['main']);
         } else {
           expect(group as string, `${file} per-run fallback`).toContain(
             'github.event.pull_request.number || github.run_id'
