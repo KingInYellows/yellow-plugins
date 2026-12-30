@@ -1,6 +1,7 @@
 ---
 name: debt:audit
-description: "Run comprehensive technical debt audit with parallel scanner agents. Use when you need to assess codebase health, identify AI-generated debt patterns, or scan for technical debt."
+# prettier-ignore
+description: "Audit a codebase or path for technical debt, including AI-generated patterns, with parallel scanners."
 argument-hint: '[path] [--category <name>] [--severity <level>]'
 allowed-tools:
   - Bash

@@ -1,6 +1,7 @@
 ---
 name: debt:status
-description: "Dashboard of current technical debt levels. Use when you want to check debt status, see aggregated metrics, or export debt data."
+# prettier-ignore
+description: "Check existing debt totals, view the dashboard or export metrics."
 argument-hint: '[--json]'
 allowed-tools:
   - Bash

@@ -1,6 +1,7 @@
 ---
 name: ai-pattern-scanner
-description: "AI-specific anti-pattern detection. Use when auditing code for excessive comments, boilerplate, over-specification, or other AI-generated debt patterns."
+# prettier-ignore
+description: "Audit AI-generated debt such as excessive comments, boilerplate or over-specification."
 model: haiku
 effort: low
 background: true

@@ -1,6 +1,7 @@
 ---
 name: debt:setup
-description: "Validate debt audit prerequisites and optional Linear integration. Use when first installing the plugin or when debt commands fail before scanning begins."
+# prettier-ignore
+description: "Check debt audit prerequisites and optional Linear integration at install or when scanning fails to start."
 argument-hint: ''
 allowed-tools:
   - Bash
