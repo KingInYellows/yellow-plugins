@@ -1,0 +1,7 @@
+{
+  "host": "codex",
+  "request": "Implement the preview parser fix.",
+  "scope": "Preview parser only.",
+  "plan": "plans/rows.md",
+  "lines": [3, 29]
+}

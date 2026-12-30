@@ -90,6 +90,7 @@ Details: [plugins/yellow-core/README.md](../plugins/yellow-core/README.md)
 | `compound-lifecycle`                    | Audit, refresh, and consolidate `docs/solutions/` to keep the institutional knowledge catalog from rotting.                                           |
 | `create-agent-skills`                   | Expert guidance for creating Claude Code skills and agents.                                                                                           |
 | `debugging`                             | Find root causes systematically before fixing — trace the causal chain and form hypotheses with predictions for uncertain links.                      |
+| `delegation-preview`                    | Preview a local coding brief from chat or a plan and choose a recipient and mode without starting a worker.                                           |
 | `git-worktree`                          | Git worktree management for isolated parallel development, and restacking a stack whose branches live in separate worktrees.                          |
 | `ideation`                              | Generate three approaches to a problem and pass the chosen one to `/flow:brainstorm`.                                                                 |
 | `multi-host-fleet`                      | Multi-host plugin credential and config reference for yellow-plugins.                                                                                 |

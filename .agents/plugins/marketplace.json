@@ -19,7 +19,7 @@
     },
     {
       "name": "yellow-core",
-      "description": "Four read-only skills: agent-native architecture and audit references, plan-status dashboard, and existing-worktree inventory. Excludes commands, agents, hooks and all other skills.",
+      "description": "Read-only skills for agent-native architecture and audits, delegation previews, plan status and worktree inventory. Excludes commands, agents and hooks.",
       "category": "Developer Tools",
       "source": {
         "source": "local",

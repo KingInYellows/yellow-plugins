@@ -1,0 +1,13 @@
+{
+  "host": "claude",
+  "target": "codex",
+  "request": "Investigate why the preview drops the final row.",
+  "done": "Explain which fixture loses a row and why.",
+  "evidence": "The two-row fixture shows one row.",
+  "scope": "Preview parser only.",
+  "exclusions": "Leave the exporter alone.",
+  "constraints": "Keep the public API stable.",
+  "verification": "Compare one-row and two-row previews.",
+  "report": "Cite the failing input and the smallest correction.",
+  "unknowns": "Whether blank lines matter."
+}
