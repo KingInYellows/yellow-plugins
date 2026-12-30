@@ -98,7 +98,10 @@ both blocks.
 A link title such as `[docs](url "</code>")` cannot close a real example. Put
 the closing tag after the link. The check also distrusts closing tags after a
 possible reference definition or incomplete destination in the same paragraph.
-Put a real closing tag in a separate paragraph if needed.
+An image description becomes alt text. A closing tag there cannot close an
+example either. Nested brackets can make the end of an image ambiguous, so the
+scanner ignores closing tags from the first `![` through the last `]` in that
+paragraph. Put a real closing tag in a separate paragraph if needed.
 
 The scanner does not fully resolve links, lists or quotes. An opening `<code>`
 in a link title, an image description or a quoted fence stops the check even

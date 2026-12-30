@@ -271,6 +271,15 @@ describe('Linear decisions and trailer placement', () => {
     ['Example: <code>\n\n[ref]: /url "</code>"', false],
     ['Example: <code> see [docs](url "</code>")</code>', true],
     ['Example: <code> see [docs](url) sample</code> [more](url)', true],
+    // Image descriptions are alt text, even with nested brackets.
+    ['Example: <code> ![</code>](icon.png)', false],
+    ['Example: <pre> ![sample </pre>](icon.png "</pre>")', false],
+    ['Example: <code> ![start\n</code>](icon.png)', false],
+    ['Example: <code> ![[x](url) </code>](icon.png)', false],
+    ['Example: <code> ![`]` </code>](icon.png)', false],
+    ['[icon]: /url\n\nExample: <code> ![</code>][icon]', false],
+    ['Example: <code> ![</code>](icon.png)</code>', true],
+    ['Example: <code> [</code>](url)', true],
     // An empty bullet leaves the following definition active. The inner
     // link prevents the outer title from hiding the opening pre tag.
     ['-\n[ref]: /u\n\n[outer [ref]](url "<pre>")\n', false],

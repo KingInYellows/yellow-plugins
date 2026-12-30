@@ -314,9 +314,9 @@ Separate the subject from the body with a blank line. A required link
 occupies the last body line and may directly follow prose. Close code
 fences and HTML examples first, including `<code>` and `<pre>` elements
 that start after prose or span several lines. In prose, a closing tag
-shown inside a code span or link title leaves the example open. A quoted attribute
-can also contain a literal closing tag, even in a `<div>` or `<details>`
-block. A blank line can interrupt a wrapped attribute.
+shown inside a code span, link title or image description leaves the
+example open. A quoted attribute can also contain a literal closing tag,
+even in a `<div>` or `<details>` block. A blank line can interrupt a wrapped attribute.
 Use a fenced example to keep the directive visible. In raw HTML, close
 comments on the same line. Use only spaces or tabs after a closing
 fence. Leave Git's scissors marker out of the message because it can hide

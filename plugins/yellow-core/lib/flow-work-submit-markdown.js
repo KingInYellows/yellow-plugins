@@ -75,14 +75,24 @@ function inlineLinkEnd(text, start) {
 function linkClosers(text) {
   const offsets = new Set();
   if (!text.includes('</')) return offsets;
+  function remember(start, end) {
+    for (const close of text.slice(start, end).matchAll(/<\//g))
+      offsets.add(start + close.index);
+  }
+
+  // Image descriptions render as alt text. Nested links and code spans
+  // can contain ']', so only the last bracket is a safe outer bound.
+  const image = text.indexOf('![');
+  const lastBracket = text.lastIndexOf(']');
+  if (image >= 0 && lastBracket > image) remember(image, lastBracket);
+
   const marker = /\][(:]/g;
   let match;
   while ((match = marker.exec(text))) {
     const start = marker.lastIndex;
     const end =
       (match[0] === '](' && inlineLinkEnd(text, start)) || text.length;
-    for (const close of text.slice(start, end).matchAll(/<\//g))
-      offsets.add(start + close.index);
+    remember(start, end);
     marker.lastIndex = end;
   }
   return offsets;
