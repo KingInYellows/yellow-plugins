@@ -85,6 +85,11 @@
       "q": "Find and close Linear tickets still open after their pull requests were merged.",
       "trigger": false,
       "split": "heldout"
+    },
+    {
+      "q": "Show me the requirements on Linear issue ENG-230. I'm not starting work on it.",
+      "trigger": false,
+      "split": "heldout"
     }
   ]
 }

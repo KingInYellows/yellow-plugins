@@ -1,7 +1,7 @@
 ---
 name: linear:sync-all
 # prettier-ignore
-description: "Reconcile stale open Linear issues across the workspace and close those with merged PRs."
+description: "Reconcile one Linear team's stale open issues with this repository's merged PRs, confirming before closing any."
 argument-hint: '[--team <name>]'
 allowed-tools:
   - Bash
