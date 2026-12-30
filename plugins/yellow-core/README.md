@@ -215,6 +215,20 @@ installed version with:
 grep '^STATUSLINE_VERSION' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/yellow-statusline.py"
 ```
 
+## Review safeguards
+
+If Git cannot list untracked files when a `/flow:review` fix stops, the
+first successful list can include your later saves. The review reports the
+new files as having uncertain origin and holds the return to the original
+branch while they remain untracked. Keep those files safe and inspect them
+before resuming. Do not delete them to clear the warning. A replacement at
+the same path stays uncertain until the review observes the path missing.
+
+For an SSH alias, a failed or empty `ssh -G` result can still pass the
+address check for a local proxy. The probe does not use Git's
+`core.sshCommand` or `GIT_SSH_COMMAND`. Verify the effective destination
+before approving any fix or push. When unsure, use a report-only review.
+
 ## Agents
 
 ### Review (10)

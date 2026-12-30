@@ -240,19 +240,25 @@ const stagedFiles = () =>
   );
 
 /**
- * Which new files stopped fixes left behind. Files from before a fix are not the
- * review's. A layer stays `unlisted` until Git could list them.
+ * Record names at the stop. A retry can see the user's later saves too.
+ * Keep those candidates separate and never claim them as the fix's.
+ * The caller saves this with the stop or the first successful retry.
  */
-function listLeftover(state) {
-  const layers = state.layers.filter((l) => l.unlisted);
-  if (layers.length === 0) return;
-  const now = newFiles();
-  for (const layer of layers) {
-    const own = now.filter((file) => !layer.untracked.includes(file));
-    state.leftover = [...new Set([...(state.leftover || []), ...own])];
-    delete layer.unlisted;
-  }
-  save(state);
+function recordLeftover(state, layer) {
+  const error = problemOf(() => {
+    const key = layer.unlisted ? 'uncertain' : 'leftover';
+    const added = newFiles().filter(
+      (file) =>
+        !layer.untracked.includes(file) && !state.uncertain?.includes(file)
+    );
+    state[key] = [...new Set([...(state[key] || []), ...added])];
+    // An implicit stop stays ready. Later finishes must not classify fresh
+    // saves against the baseline of the fix that already stopped.
+    if (layer.unlisted && layer.step === 'ready') layer.recoveredList = true;
+  });
+  if (error) layer.unlisted = error;
+  else delete layer.unlisted;
+  return error;
 }
 
 /**
@@ -276,12 +282,15 @@ function treeProblem(state, starting = false) {
   if (!starting) status.push('--ignore-submodules=all');
   if (git(...status) !== '' || (!starting && stagedFiles().length > 0))
     return 'tracked files have uncommitted changes';
-  const unlisted = problemOf(() => listLeftover(state));
-  if (unlisted)
-    return `the new files of a stopped fix are unknown (${unlisted})`;
-  if (state.leftover?.length) {
+  const pending = state.layers.find((l) => l.unlisted);
+  if (pending)
+    return `the new files of a stopped fix are unknown (${pending.unlisted})`;
+  if (state.uncertain?.length || state.leftover?.length) {
     const now = newFiles();
-    const left = state.leftover.filter((file) => now.includes(file));
+    const uncertain = state.uncertain?.filter((file) => now.includes(file));
+    if (uncertain?.length)
+      return `new files of uncertain origin after a stopped fix (${uncertain.join(', ')})`;
+    const left = (state.leftover || []).filter((file) => now.includes(file));
     if (left.length > 0)
       return `a stopped fix left new files (${left.join(', ')})`;
   }
@@ -1125,8 +1134,9 @@ function stopLayer(state, layer, reason) {
   const headless = problemOf(() => {
     layer.local = localHead(layer.branch);
   });
-  if (from === 'ready') layer.unlisted = true;
-  const unlisted = problemOf(() => listLeftover(state));
+  // A recovered list already covers this fix. A new read would add later saves.
+  const unlisted =
+    from === 'ready' && !layer.recoveredList && recordLeftover(state, layer);
   // A commit that failed or never reached its check is looked at first. A
   // provider can also fail after it made one, for example while restacking.
   // A last restack or submit may have changed the remote before it failed.
@@ -1224,6 +1234,14 @@ function check(run, branch, files) {
     throw new Stop(
       `${stopped.branch} in the same stack stopped: ${stopped.reason}`
     );
+  // Recover missed lists before deciding whether another stack can start.
+  // A failed read must not permanently stop an unrelated pending branch.
+  for (const pending of state.layers) {
+    if (!pending.unlisted) continue;
+    const error = recordLeftover(state, pending);
+    if (error) return { status: 'STOP', branch, reason: error, retry: true };
+    save(state);
+  }
   const problem =
     layer.held ||
     treeProblem(state) ||
@@ -1268,6 +1286,7 @@ function ready(run, branch) {
   if (changed) return stop(changed);
   // What this branch ignores can differ from the one that the user started on.
   layer.untracked = [...state.untracked, ...newFiles()];
+  delete layer.recoveredList;
   layer.before = layer.local;
   layer.step = 'ready';
   save(state);
@@ -1445,8 +1464,26 @@ function resume(run, branch) {
 function finish(run) {
   const state = loadActive(run);
   // A fix that was left without a commit or a stop can have new files too.
-  for (const l of state.layers) if (l.step === 'ready') l.unlisted = true;
-  const problem = treeProblem(state);
+  for (const l of state.layers)
+    if (l.unlisted || (l.step === 'ready' && !l.recoveredList))
+      recordLeftover(state, l);
+  // Retire a name only after observing its absence. An ignored file or a
+  // replacement at the same path may still be the user's only copy.
+  if (state.uncertain?.length) {
+    const top = tryGit('rev-parse', '--show-toplevel');
+    if (top)
+      state.uncertain = state.uncertain.filter((file) => {
+        if (file.includes('\uFFFD')) return true;
+        try {
+          fs.lstatSync(path.join(top, file));
+          return true;
+        } catch (error) {
+          return error.code !== 'ENOENT';
+        }
+      });
+  }
+  // A second read failure must not lose an unlisted marker before save().
+  const problem = problemOf(() => treeProblem(state));
   const restack = [];
   const submit = [];
   const held = [];
