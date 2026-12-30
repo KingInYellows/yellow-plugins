@@ -174,6 +174,36 @@ allow JSON. Do not re-run `ruvector hooks init` afterward. Its other entries
 and can stamp a fresh store hash; `/ruvector:setup` lists them and, after
 asking, removes them (a `settings.json.bak-<time>` backup is kept).
 
+### Interrupted queue flush
+
+If processing stopped before every entry was accounted for, avoid `finish`.
+It treats every line outside the failure list as complete. Let the memory
+manager handle the queue. If the worker has stopped and left a lock,
+run the installed helper from the affected project. Substitute the
+absolute path to the installed yellow-ruvector plugin and the digest
+approved for the interrupted flush.
+
+```bash
+bash "/absolute/path/to/yellow-ruvector/scripts/queue-flush.sh" cancel '<approved-digest>'
+```
+
+This keeps the whole queue, so check for writes
+that already succeeded before approving a retry.
+
+The lock is `.ruvector/pending-updates.lock` in the checkout that owns the
+queue, which is the main checkout when you work in a linked worktree. Look
+inside it before any cleanup:
+
+- **`moved.jsonl` is there.** It may be the only copy of the queue. Preserve
+  the lock directory and reconcile that copy with any newer queue entries
+  first. `cancel` refuses to run while it exists.
+- **You no longer have the approved digest.** Read it from the `digest` file.
+  The digest that `check` prints describes the current queue, so it does not
+  match once another entry was added.
+- **There is no `digest` file.** The flush stopped while it was starting, and
+  `cancel` cannot clear the lock. The queue itself is unchanged. Once you are
+  sure that no flush is running, move the lock directory aside.
+
 ## License
 
 MIT
