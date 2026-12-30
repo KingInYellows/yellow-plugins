@@ -134,6 +134,43 @@ permissions are granted: `UseDevinSessions`, `ViewOrgSessions`,
 **"Authentication failed (401)"** — Your token was rejected. Create a new
 service user at Enterprise Settings > Service Users.
 
+### If delivery is uncertain
+
+The message helper masks Devin tokens and checks the 2,000-character limit after
+redaction. A timeout, server error or unreadable success response can still mean
+the message reached Devin. Check the session and confirm with the user before
+sending again.
+
+After an uncertain GitHub post, retry the comment with the original draft.
+The helper checks the user ID from `gh api user`, full feedback and marker
+on the PR. A token that cannot identify the user cannot post. An identical
+fresh draft in the same checkout can verify a pending post even if the
+original directory was lost. A missing or edited comment leaves the attempt
+unresolved. Ordinary discard cannot clear it.
+
+Only after confirming the original post **did not land**, use the path
+reported by the helper in
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/devin-message.sh" discard '<reported message path>' --confirmed-not-posted`.
+This is the original draft while its directory exists. If that directory
+vanished, retry the lookup with identical feedback and the original account.
+The helper can then accept confirmation from the draft linked to that same
+pending attempt. An older draft cannot release a newer attempt.
+
+If a draft lost a race before a marker was available, check the PR and
+discard that draft before starting over. Once resolved, a new draft can
+intentionally repeat the feedback.
+
+**Busy draft.** Wait for the active helper and CLI to finish. If interrupted,
+check the PR or session. Only after ruling out an active caller, use `rmdir` on
+the empty numbered directory inside the reported lock and then on the lock
+itself. Leave pending records intact.
+
+Comment recovery requires Git and a filesystem supporting hard links. It is
+local to one OS user and scratch directory, normally `tmp` under the worktree's
+Git directory. The fallback is `TMPDIR` or `/tmp`. Do not rely on recovery
+across separate checkouts or machines. For drafts from older versions, use the
+original file to check its marker.
+
 ## Limitations
 
 - V3 session endpoints promoted from `/v3beta1/` to `/v3/` (Feb 2026)
